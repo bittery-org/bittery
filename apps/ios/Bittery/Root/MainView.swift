@@ -178,7 +178,7 @@ struct MainView: View {
 
 	private var notice: UnsavedNotice? {
 		guard let ways = items.places, !ways.unsaved.isEmpty else { return nil }
-		return UnsavedNotice(changes: ways.unsaved, vaults: ways.vaults, model: unsaved) { places.open(.item($0)) }
+		return UnsavedNotice(changes: ways.unsaved, vaults: ways.vaults, model: unsaved, me: account.displayName, deeds: deeds) { places.open(.item($0)) }
 	}
 
 	/// The Vault that somebody looks at, or the first one that takes something new.

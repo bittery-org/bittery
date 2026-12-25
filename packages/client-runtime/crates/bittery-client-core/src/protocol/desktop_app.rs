@@ -29,6 +29,15 @@ pub enum ToDesktopApp {
     RequestUnlockKey {
         request: UnlockKeyRequest,
     },
+    /// The person has no Account here yet and clicked to get the ones of the app. The app asks them, every
+    /// time and in its own window.
+    RequestAccounts {
+        request: AccountsRequest,
+    },
+    /// Everything of `Accounts` is stored. Without this the app ends the Sessions again.
+    AccountsTaken {
+        request_id: String,
+    },
     /// The person has locked the extension.
     Lock,
     /// Somebody uses the extension, so the app does not lock itself.
@@ -55,6 +64,13 @@ pub enum FromDesktopApp {
     UnlockKey {
         answer: SealedUnlockKey,
     },
+    Accounts {
+        answer: SealedAccounts,
+    },
+    /// The person said no, or nobody has answered.
+    AccountsRefused {
+        request_id: String,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,4 +81,27 @@ pub enum AppColors {
     Dark,
     #[default]
     System,
+}
+
+/// Whom the Accounts are for. Nothing in it proves who asks.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AccountsRequest {
+    pub request_id: String,
+    /// The answer can only be opened with the other half of this.
+    pub public_key: String,
+    /// What the Server will know the extension as, and the browser that it is in.
+    pub client_id: String,
+    pub user_agent: String,
+}
+
+/// Address, Secret Key and a Session of each Account, sealed for the extension.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SealedAccounts {
+    pub request_id: String,
+    pub public_key: String,
+    pub sealed: String,
 }

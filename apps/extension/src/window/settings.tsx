@@ -57,7 +57,7 @@ export function Settings({ onBack }: { onBack: () => void }) {
 				)}
 				<LanguageLine />
 			</Sheet>
-			<QuietWebsites />
+			<OwnWebsites />
 			<Button
 				variant="quiet"
 				onClick={() => openWebsite(`${serverUrl}/settings`)}
@@ -70,26 +70,67 @@ export function Settings({ onBack }: { onBack: () => void }) {
 	);
 }
 
-/** Where somebody said that they never want to be asked. */
-function QuietWebsites() {
+/** What somebody decided for single websites, only in this browser. */
+function OwnWebsites() {
 	const { m } = useI18n();
 	const { accountId } = useItems();
 	const runtime = useRuntimeClient();
-	const [websites, setWebsites] = useState<readonly string[]>([]);
+	const [quiet, setQuiet] = useState<readonly string[]>([]);
+	const [signedIn, setSignedIn] = useState<readonly string[]>([]);
 	const look = useCallback(async () => {
 		if (accountId === null) return;
-		setWebsites(await runtime.quietWebsites(accountId).catch(() => []));
+		setQuiet(await runtime.quietWebsites(accountId).catch(() => []));
+		const own = await runtime.serverSignIns(accountId).catch(() => []);
+		setSignedIn(own.map(({ website }) => website));
 	}, [runtime, accountId]);
 	useEffect(() => void look(), [look]);
-	if (accountId === null || websites.length === 0) return null;
-	const askAgain = (address: string) =>
-		attempt(async () => {
-			await runtime.setQuietWebsite({ accountId, address, isQuiet: false });
+	if (accountId === null) return null;
+	const end = (work: () => Promise<void>) =>
+		void attempt(async () => {
+			await work();
 			await look();
 		});
 	return (
 		<>
-			<Heading>{m.window_quiet()}</Heading>
+			<Websites
+				title={m.window_quiet()}
+				websites={quiet}
+				word={(website) => m.window_quiet_end({ website })}
+				onEnd={(address) =>
+					end(() =>
+						runtime.setQuietWebsite({ accountId, address, isQuiet: false }),
+					)
+				}
+			/>
+			<Websites
+				title={m.window_server_own()}
+				websites={signedIn}
+				word={(website) => m.window_server_own_end({ website })}
+				onEnd={(address) =>
+					end(() =>
+						runtime.setServerSignIn({ accountId, address, itemId: null }),
+					)
+				}
+			/>
+		</>
+	);
+}
+
+function Websites({
+	title,
+	websites,
+	word,
+	onEnd,
+}: {
+	title: string;
+	websites: readonly string[];
+	word: (website: string) => string;
+	onEnd: (address: string) => void;
+}) {
+	if (websites.length === 0) return null;
+	return (
+		<>
+			<Heading>{title}</Heading>
 			<Sheet>
 				{websites.map((address) => (
 					<li
@@ -98,8 +139,8 @@ function QuietWebsites() {
 					>
 						<span className="min-w-0 flex-1 truncate">{hostOf(address)}</span>
 						<IconButton
-							label={m.window_quiet_end({ website: hostOf(address) })}
-							onClick={() => void askAgain(address)}
+							label={word(hostOf(address))}
+							onClick={() => onEnd(address)}
 						>
 							<IconX />
 						</IconButton>

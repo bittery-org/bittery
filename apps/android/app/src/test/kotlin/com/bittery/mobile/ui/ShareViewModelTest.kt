@@ -24,10 +24,12 @@ import com.bittery.mobile.core.protocol.ServerSearch
 import com.bittery.mobile.core.protocol.ShareAccessMode
 import com.bittery.mobile.ui.sharing.Left
 import com.bittery.mobile.ui.sharing.MOST_ADDRESSES
+import com.bittery.mobile.ui.sharing.ShareTime
 import com.bittery.mobile.ui.sharing.ShareViewModel
 import com.bittery.mobile.ui.sharing.leftUntil
 import java.time.OffsetDateTime
 import java.time.ZoneId
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -51,6 +53,9 @@ class ShareViewModelTest {
 		val refused = mutableMapOf<String?, RuntimeErrorCode>()
 		val asked = mutableListOf<RuntimeRequest.CreateShare>()
 
+		/** The Server takes its time as long as this is open. */
+		var answers = CompletableDeferred(Unit)
+
 		/** The Item, or nothing when somebody has deleted it. */
 		val item = MutableStateFlow<OpenedItem?>(null)
 
@@ -63,6 +68,7 @@ class ShareViewModelTest {
 				is RuntimeRequest.ListItemShareLinks -> RuntimeOutcome.Succeeded(RuntimeResponse.ItemShareLinks("lena", "https://share", "item", emptyList()))
 				is RuntimeRequest.CreateShare -> {
 					asked += request
+					answers.await()
 					val email = request.draft.allowedEmail
 					refused[email]?.let { RuntimeOutcome.Failed(RuntimeError(it, "")) }
 						?: RuntimeOutcome.Succeeded(
@@ -96,6 +102,32 @@ class ShareViewModelTest {
 		core.refused.clear()
 		model.retry("mila@example.org")
 		assertTrue(model.links.all { it.url != null })
+	}
+
+	@Test
+	fun `every link holds what was chosen when somebody began, and the page says the same`() {
+		val core = Links().apply {
+			refused["mila@example.org"] = RuntimeErrorCode.RetryableTransport
+			answers = CompletableDeferred()
+		}
+		val model = open(core)
+		model.isForPeople = true
+		model.addresses += listOf("lisa@example.org", "mila@example.org")
+		model.time = ShareTime.Day
+		model.create()
+		model.isOnce = true
+		model.isNamed = false
+		model.time = ShareTime.Month
+		core.answers.complete(Unit)
+		core.refused.clear()
+		model.retry("mila@example.org")
+		assertEquals(3, core.asked.size)
+		for (link in core.asked) {
+			assertFalse(link.draft.isOneTimeUse)
+			assertTrue(link.draft.showSenderName)
+			assertEquals(ShareTime.Day.expires, link.draft.expiresIn)
+		}
+		assertEquals(false, model.terms?.isOnce)
 	}
 
 	@Test

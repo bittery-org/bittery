@@ -39,6 +39,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -159,4 +160,17 @@ class TeamViewModelTest {
 		assertEquals(listOf("Lena"), model.found("lena@").map { it.userId })
 		assertEquals(emptyList<Any>(), model.found("m"))
 	}
+
+	@Test
+	fun `a link of an Invitation is not left alone before somebody has copied it`() =
+		runTest {
+			val model = InviteViewModel(open())
+			assertFalse(model.isUncopied)
+			answer = RuntimeResponse.TeamInvitationCreated("invitation", "https://bittery.brandt.example/invite#1")
+			model.email.setTextAndPlaceCursorAtEnd("jonas@brandt.example")
+			model.send()
+			assertTrue(model.isUncopied)
+			model.markCopied()
+			assertFalse(model.isUncopied)
+		}
 }

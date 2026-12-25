@@ -1,5 +1,6 @@
 package com.bittery.mobile.ui.team
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -46,6 +47,7 @@ import com.bittery.mobile.ui.components.FormHead
 import com.bittery.mobile.ui.components.LinkToCopy
 import com.bittery.mobile.ui.components.ManyChoiceSheet
 import com.bittery.mobile.ui.components.NameAbove
+import com.bittery.mobile.ui.components.Question
 import com.bittery.mobile.ui.components.Segmented
 import com.bittery.mobile.ui.components.VaultSign
 import com.bittery.mobile.ui.peopleWord
@@ -73,6 +75,14 @@ class InviteViewModel(private val team: TeamViewModel) : ViewModel() {
 
 	var link by mutableStateOf<String?>(null)
 		private set
+	private var isCopied by mutableStateOf(false)
+
+	/** Whether nobody has the link yet, also while it is being made. */
+	val isUncopied get() = isSending || link != null && !isCopied
+
+	fun markCopied() {
+		isCopied = true
+	}
 
 	init {
 		viewModelScope.launch { snapshotFlow { email.text.toString() }.drop(1).collect { isEmailWrong = false } }
@@ -96,9 +106,15 @@ fun InviteScreen(model: InviteViewModel, vaults: List<VaultProjection>, copied: 
 	val scope = rememberCoroutineScope()
 	val focus = LocalFocusManager.current
 	val link = model.link
+	var isLeaving by remember { mutableStateOf(false) }
+	fun leave() {
+		if (model.isUncopied) isLeaving = true else onBack()
+	}
+	BackHandler(model.isUncopied) { isLeaving = true }
 	FormFrame(
+		isStill = model.isSending,
 		button = {
-			if (link != null) Button(stringResource(R.string.done), onBack, size = ButtonSize.Wide)
+			if (link != null) Button(stringResource(R.string.done), ::leave, size = ButtonSize.Wide)
 			else
 				Button(
 					stringResource(R.string.invite_make),
@@ -112,16 +128,28 @@ fun InviteScreen(model: InviteViewModel, vaults: List<VaultProjection>, copied: 
 				)
 		},
 	) {
-		FormHead(stringResource(R.string.invite_person), onBack)
+		FormHead(stringResource(R.string.invite_person), ::leave)
 		if (link == null) InviteForm(model, vaults)
 		else {
 			val later =
 				if (model.vaults.isEmpty()) stringResource(R.string.invite_vaults_later)
 				else stringResource(R.string.invite_then_give, LocalResources.current.peopleWord(model.vaults.map { it.name }))
 			Text("${stringResource(R.string.invite_send_link, model.address)} $later", color = look.inkSoft)
-			LinkToCopy(link, isCopied = copied?.place == INVITATION) { onCopy(link) }
+			LinkToCopy(link, isCopied = copied?.place == INVITATION) {
+				onCopy(link)
+				model.markCopied()
+			}
 		}
 	}
+	if (isLeaving)
+		Question(
+			stringResource(R.string.share_leave_title),
+			stringResource(R.string.share_leave),
+			onConfirm = onBack,
+			onLeave = { isLeaving = false },
+			cancel = stringResource(R.string.share_stay),
+			text = stringResource(R.string.share_leave_text),
+		)
 }
 
 /** The place where the copy of an Invitation is said. */

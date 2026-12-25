@@ -113,6 +113,7 @@ export const iosSurface = {
 		"restoreItem",
 		"revokeDeviceSession",
 		"revokeShareLink",
+		"saveNewerItems",
 		"saveUnsavedChange",
 		"searchItems",
 		"sendRecoveryCode",

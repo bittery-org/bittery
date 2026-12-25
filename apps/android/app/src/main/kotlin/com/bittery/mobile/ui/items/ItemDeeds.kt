@@ -32,8 +32,8 @@ class ItemDeeds(
 ) {
 	private val busy = mutableStateListOf<String>()
 
-	/** Whether somebody has just decided about this change. */
-	fun isBusy(operationId: String) = operationId in busy
+	/** Whether somebody has just decided about this change, or about everything that this Account has newer here. */
+	fun isBusy(id: String) = id in busy
 
 	/** The question is about the Item as [content] shows it. */
 	fun chooseVersion(accountId: String, content: ItemProjection, keep: VersionToKeep) {
@@ -54,6 +54,18 @@ class ItemDeeds(
 	/** Keeps what somebody wrote, as a new Item. */
 	fun saveUnsaved(accountId: String, operationId: String, vaultId: String) =
 		decide(accountId, operationId, RuntimeRequest.SaveUnsavedChange(accountId = accountId, operationId = operationId, vaultId = vaultId)) { words.get(R.string.unsaved_toast_saved) }
+
+	/** Saves everything again that the Server has lost. [vaultId] is for what has no Vault of its own any more. */
+	fun saveNewer(accountId: String, vaultId: String? = null, onAnswer: (isLeft: Boolean) -> Unit) =
+		decide(accountId, accountId, RuntimeRequest.SaveNewerItems(accountId = accountId, vaultId = vaultId)) { answer ->
+			val (left, saved) = answer as RuntimeResponse.NewerItemsSaved
+			onAnswer(left > 0)
+			when (saved) {
+				0L -> null
+				1L -> words.get(R.string.newer_toast_saved)
+				else -> words.get(R.string.newer_toast_saved_plural, saved)
+			}
+		}
 
 	fun dismissUnsaved(accountId: String, operationId: String) = decide(accountId, operationId, RuntimeRequest.DismissUnsavedChange(accountId, operationId)) { null }
 

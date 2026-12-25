@@ -2,6 +2,7 @@ package com.bittery.mobile
 
 import android.content.Context
 import androidx.core.content.edit
+import com.bittery.mobile.core.protocol.AccountAccessState
 import com.bittery.mobile.core.protocol.AccountStatus
 import com.bittery.mobile.core.protocol.ItemSorting
 import com.bittery.mobile.ui.items.SortingChoices
@@ -19,8 +20,8 @@ interface ActiveAccount {
 	fun keepOnly(accountIds: Set<String>)
 }
 
-/** Without a pointer to one that is here, the first one counts. */
-fun List<AccountStatus>.active(id: String?) = find { it.accountId == id } ?: firstOrNull()
+/** Without a pointer to one that is here, the first one counts that nobody has to sign in to. */
+fun List<AccountStatus>.active(id: String?) = find { it.accountId == id } ?: find { it.access != AccountAccessState.SignedOut } ?: firstOrNull()
 
 enum class Colors { Light, Dark, System }
 

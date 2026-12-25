@@ -41,6 +41,27 @@ struct ItemsTests {
 		#expect(messages.shown?.isProblem == true)
 	}
 
+	/// Two Items came back, and the Vault of a third is gone.
+	private actor Restored: CoreClient {
+		private(set) var vaultIds: [String?] = []
+		func request(_ request: RuntimeRequest) -> RuntimeOutcome {
+			guard case .saveNewerItems(_, let vaultId) = request else { return .succeeded(.languageSet) }
+			vaultIds.append(vaultId)
+			return .succeeded(vaultId == nil ? .newerItemsSaved(left: 1, saved: 2) : .newerItemsSaved(left: 0, saved: 1))
+		}
+		nonisolated func observe(_: ObservationRequest) -> AsyncThrowingStream<RuntimeProjection?, any Error> { .init { $0.finish() } }
+	}
+
+	@Test func whatTheServerHasLostGoesBackInOneStepAndTheRestIsAskedAbout() async {
+		let (core, messages) = (Restored(), Messages())
+		let model = UnsavedModel(core: core, accountId: "a", messages: messages)
+		await model.saveNewer()
+		#expect(model.isLeft && messages.shown?.isProblem == false)
+		await model.saveNewer(in: "own")
+		#expect(!model.isLeft)
+		#expect(await core.vaultIds == [nil, "own"])
+	}
+
 	@Test func aChangeThatOnlyWaitsWasNotRefused() {
 		#expect(unsavedReason("server_is_older") == .unsavedReasonServerOlder)
 		#expect(unsavedReason("vault_key_unconfirmed") == .unsavedReasonKeyUnconfirmed)

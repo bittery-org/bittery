@@ -29,7 +29,9 @@ mod passkeys;
 mod password_report;
 #[cfg(feature = "mobile")]
 mod phone_passkeys;
+mod server_logins;
 mod server_search;
+mod shown_forms;
 #[cfg(feature = "mobile")]
 mod suggestions;
 mod team_admin;
@@ -38,7 +40,9 @@ mod unlock_handover;
 #[cfg(feature = "mobile")]
 pub use app_logins::{AppOfLogin, PhoneApp};
 pub use current_user::{CurrentUserData, EmergencyKit};
-pub use desktop_app::{AppColors, DesktopAppAccount, FromDesktopApp, ToDesktopApp};
+pub use desktop_app::{
+    AccountsRequest, AppColors, DesktopAppAccount, FromDesktopApp, SealedAccounts, ToDesktopApp,
+};
 pub use device_sessions::DeviceSession;
 pub use form_draft::{DraftPlace, FormDraft};
 pub use give_access::{GivenAccess, KeyWords, NamedVaultAccess, VaultAccess};
@@ -64,7 +68,9 @@ pub use password_report::{
 };
 #[cfg(feature = "mobile")]
 pub use phone_passkeys::{NewPhonePasskey, PasskeyCaller, PhonePasskeyUse};
+pub use server_logins::{ServerLogins, ServerSignIn, VaultPlace};
 pub use server_search::ServerSearch;
+pub use shown_forms::ShownForm;
 #[cfg(feature = "mobile")]
 pub use suggestions::LoginSuggestion;
 pub use team_admin::{
@@ -568,6 +574,13 @@ pub enum RuntimeRequest {
     /// Answers `AccessChanged`. `AccessDenied` means that the answer opens nothing, and
     /// `AuthenticationRequired` that this Device needs the password.
     UnlockWithKey { answer: SealedUnlockKey },
+    /// In a browser extension without an Account, after a click of the person: asks the desktop app for
+    /// its Accounts. The answer is `AccountsRequested`, and what the app answers goes into
+    /// `TakeAccounts` within 90 seconds.
+    RequestAccounts { asker: String, user_agent: String },
+    /// Answers `AccountsTaken` with those that were not here yet. `AccessDenied` means that nothing was
+    /// stored.
+    TakeAccounts { answer: SealedAccounts },
     SetMasterPasswordReentryPeriod {
         #[serde(with = "decimal_i64")]
         #[cfg_attr(
@@ -785,6 +798,34 @@ pub enum RuntimeRequest {
         #[serde(default)]
         user_name: Option<String>,
         wanted: Vec<PageValue>,
+    },
+    /// A server asks who somebody is before it shows this page. `address` comes from the browser, and
+    /// `account_id` is the one that is shown. Answers `ServerLogins`.
+    FindServerLogins {
+        address: String,
+        #[cfg_attr(feature = "generators", schemars(with = "Option<String>"))]
+        #[serde(default)]
+        account_id: Option<AccountId>,
+    },
+    /// Hands out user name and password of a Login for exactly this server. Answers `FilledIn`.
+    UseServerLogin {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        item_id: String,
+        address: String,
+    },
+    /// From now on the server gets this Login by itself, only on this Device and only with encryption.
+    /// Without `item_id` nobody goes there by itself any more.
+    SetServerSignIn {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        address: String,
+        item_id: Option<String>,
+    },
+    /// Answers `ServerSignIns`, the last one first.
+    ReadServerSignIns {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
     },
     /// Says whether the website of this page belongs to a Login. It counts for everybody who sees the
     /// Login, and the other answer takes it back.
@@ -1007,6 +1048,16 @@ pub enum RuntimeRequest {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
+    /// Somebody showed which fields of this page are for a Login. It counts for exactly this address,
+    /// without what stands behind the path, and only on this Device.
+    NoteShownForm {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        address: String,
+        form: ShownForm,
+    },
+    /// Answers `ShownForms` with those for this page, from every open Account.
+    FindShownForms { address: String },
     /// What the system may show above its keyboard for this Account. Nothing of a Vault that stays at home.
     #[cfg(feature = "mobile")]
     #[cfg_attr(feature = "generators", schemars(extend("x-mobile" = true)))]
@@ -1419,6 +1470,8 @@ impl fmt::Debug for RuntimeRequest {
                 formatter.write_str("RequestUnlockKey([redacted scope])")
             }
             Self::UnlockWithKey { .. } => formatter.write_str("UnlockWithKey([redacted scope])"),
+            Self::RequestAccounts { .. } => formatter.write_str("RequestAccounts([redacted])"),
+            Self::TakeAccounts { .. } => formatter.write_str("TakeAccounts([redacted])"),
             Self::SetMasterPasswordReentryPeriod { period_ms } => formatter
                 .debug_struct("SetMasterPasswordReentryPeriod")
                 .field("period_ms", period_ms)
@@ -1541,6 +1594,10 @@ impl fmt::Debug for RuntimeRequest {
             Self::FindLogins { .. }
             | Self::FillIn { .. }
             | Self::FillInNext { .. }
+            | Self::FindServerLogins { .. }
+            | Self::UseServerLogin { .. }
+            | Self::SetServerSignIn { .. }
+            | Self::ReadServerSignIns { .. }
             | Self::SetLoginAddress { .. }
             | Self::FindWhatToSave { .. }
             | Self::SetLoginPassword { .. } => formatter.write_str("LoginOfPage([redacted])"),
@@ -1563,6 +1620,8 @@ impl fmt::Debug for RuntimeRequest {
             Self::NoteVaultOpened { .. } => formatter.write_str("NoteVaultOpened([redacted])"),
             Self::NoteMadePassword { .. } => formatter.write_str("NoteMadePassword([redacted])"),
             Self::ReadMadePasswords { .. } => formatter.write_str("ReadMadePasswords([redacted])"),
+            Self::NoteShownForm { .. } => formatter.write_str("NoteShownForm([redacted])"),
+            Self::FindShownForms { .. } => formatter.write_str("FindShownForms([redacted])"),
             #[cfg(feature = "mobile")]
             Self::ReadLoginSuggestions { .. } => {
                 formatter.write_str("ReadLoginSuggestions([redacted])")
@@ -1813,6 +1872,8 @@ impl RuntimeRequest {
             | Self::NetworkReturned
             | Self::SetLanguage { .. }
             | Self::FindLogins { .. }
+            | Self::FindShownForms { .. }
+            | Self::FindServerLogins { .. }
             | Self::ReadTotpLink { .. }
             | Self::FindWhatToSave { .. }
             | Self::FillInNext { .. }
@@ -1823,6 +1884,8 @@ impl RuntimeRequest {
             | Self::BiometricUnlockAccounts { .. }
             | Self::FollowDesktopApp { .. }
             | Self::UnlockWithKey { .. }
+            | Self::RequestAccounts { .. }
+            | Self::TakeAccounts { .. }
             | Self::SetMasterPasswordReentryPeriod { .. } => None,
             Self::SetBiometricEnabled { account_id, .. }
             | Self::BiometricUnlock { account_id, .. }
@@ -1846,6 +1909,9 @@ impl RuntimeRequest {
             | Self::ReadDraft { account_id }
             | Self::DropDraft { account_id }
             | Self::FillIn { account_id, .. }
+            | Self::UseServerLogin { account_id, .. }
+            | Self::SetServerSignIn { account_id, .. }
+            | Self::ReadServerSignIns { account_id }
             | Self::SetLoginAddress { account_id, .. }
             | Self::SetLoginPassword { account_id, .. }
             | Self::UsePasskey { account_id, .. }
@@ -1857,6 +1923,7 @@ impl RuntimeRequest {
             | Self::NoteMadePassword { account_id, .. }
             | Self::ReadMadePasswords { account_id }
             | Self::SetQuietWebsite { account_id, .. }
+            | Self::NoteShownForm { account_id, .. }
             | Self::ReadQuietWebsites { account_id }
             | Self::NotePasswordHandled { account_id, .. }
             | Self::SetLeakCheck { account_id, .. }
@@ -3060,6 +3127,13 @@ pub enum RuntimeResponse {
     UnlockKeysRequested {
         requests: Vec<UnlockKeyRequest>,
     },
+    AccountsRequested {
+        request: AccountsRequest,
+    },
+    AccountsTaken {
+        #[cfg_attr(feature = "generators", schemars(with = "Vec<String>"))]
+        account_ids: Vec<AccountId>,
+    },
     MasterPasswordReentryPeriod {
         #[serde(with = "decimal_i64")]
         #[cfg_attr(
@@ -3254,6 +3328,15 @@ pub enum RuntimeResponse {
     },
     QuietWebsites {
         websites: Vec<String>,
+    },
+    ShownForms {
+        forms: Vec<ShownForm>,
+    },
+    ServerLogins {
+        answer: ServerLogins,
+    },
+    ServerSignIns {
+        own: Vec<ServerSignIn>,
     },
     FilledIn {
         /// Only what was asked for and what the Item has.

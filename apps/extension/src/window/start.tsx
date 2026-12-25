@@ -15,10 +15,13 @@ import {
 	Input,
 	KeyField,
 	SecretInput,
+	Spinner,
 	Switch,
 } from "@bittery/ui";
+import { IconLaptop } from "@bittery/ui/icons";
 import { type ReactNode, useState } from "react";
 import { useI18n } from "@/providers/i18n-provider";
+import { tellApp, useApp } from "./app";
 import { Door } from "./frame";
 
 /**
@@ -44,8 +47,52 @@ function readKnown(): Known {
 	}
 }
 
+/** With the desktop app one click is enough. Without it somebody types who they are. */
+export function Start(props: Parameters<typeof SignIn>[0]) {
+	const app = useApp();
+	const [types, setTypes] = useState(false);
+	const isFirst = !props.onDone && !props.onCancel;
+	if (!isFirst || types || !app?.canConnect) return <SignIn {...props} />;
+	return <Welcome connecting={app.connecting} onTypes={() => setTypes(true)} />;
+}
+
+function Welcome({
+	connecting,
+	onTypes,
+}: {
+	connecting: "asks" | "refused" | null;
+	onTypes: () => void;
+}) {
+	const { m } = useI18n();
+	const asks = connecting === "asks";
+	return (
+		<Door title={m.window_welcome()} text={m.window_welcome_text()}>
+			<Button
+				variant="main"
+				size="big"
+				disabled={asks}
+				onClick={() => void tellApp({ type: "connect" })}
+			>
+				{asks ? <Spinner /> : <IconLaptop />}
+				{asks ? m.window_connect_asks() : m.window_connect()}
+			</Button>
+			<Button variant="quiet" size="big" onClick={onTypes} className="mt-2">
+				{m.window_sign_in_self()}
+			</Button>
+			{connecting === "refused" && (
+				<p role="alert" className="mt-4 text-pretty text-center text-small">
+					{m.window_connect_refused()}
+				</p>
+			)}
+			<p className="mt-auto text-balance pt-5 text-center text-ink-soft text-small">
+				{m.window_password_only_here()}
+			</p>
+		</Door>
+	);
+}
+
 /** Where the Server is, who somebody is, and the Secret Key. */
-export function Start({
+function SignIn({
 	account,
 	onDone,
 	onCancel,

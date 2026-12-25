@@ -39,7 +39,8 @@ class VaultFormViewModel(
 ) : ViewModel() {
 	val name = TextFieldState(vault?.name.orEmpty())
 	val shortForm = TextFieldState(vault?.shortForm.orEmpty())
-	var color by mutableStateOf(vault?.color ?: places.value?.nextVaultColor ?: VaultColor.Teal)
+	private val firstColor = vault?.color ?: places.value?.nextVaultColor ?: VaultColor.Teal
+	var color by mutableStateOf(firstColor)
 
 	var icon by mutableStateOf(vault?.icon ?: "folder")
 		private set
@@ -61,6 +62,12 @@ class VaultFormViewModel(
 	var isSaving by mutableStateOf(false)
 		private set
 	val isNameless get() = name.text.isBlank()
+
+	/** Whether anything here would be lost. The sign that Bittery suggests is nobody's work. */
+	val isChanged
+		get() =
+			name.text.toString() != vault?.name.orEmpty() || shortForm.text.toString() != vault?.shortForm.orEmpty() || color != firstColor ||
+				isIconOwn && icon != (vault?.icon ?: "folder") || newPicture != null || pictureUrl != vault?.imageUrl || chosen.isNotEmpty()
 
 	init {
 		viewModelScope.launch {

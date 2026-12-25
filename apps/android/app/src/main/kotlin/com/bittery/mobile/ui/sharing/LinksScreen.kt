@@ -138,7 +138,12 @@ private fun Accesses(accesses: List<ShareAccessLog>?) {
 			accesses.isEmpty() -> Text(stringResource(R.string.share_accesses_none), color = look.inkSoft, style = Type.small)
 			else ->
 				for (access in accesses) {
-					val word = stringResource(if (access.success) R.string.share_access_ok else R.string.share_access_no)
+					val word =
+						when {
+							access.success -> stringResource(R.string.share_access_ok)
+							access.tries > 1 -> stringResource(R.string.share_access_no_often, access.tries)
+							else -> stringResource(R.string.share_access_no)
+						}
 					val rest = listOfNotNull(dayAndTime(access.accessedAt), access.accessedByEmail, access.ipAddress).joinToString(", ")
 					val ink = if (access.success) look.ink else look.dangerInk
 					Text(

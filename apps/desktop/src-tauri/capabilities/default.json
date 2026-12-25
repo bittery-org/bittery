@@ -7,7 +7,9 @@
   ],
   "permissions": [
     "client-runtime:default",
+    "allow-answer-browser",
     "allow-ask-server",
+    "allow-browser-question",
     "allow-browsers-connected",
     "allow-connect-browsers",
     "allow-copy-to-clipboard",
