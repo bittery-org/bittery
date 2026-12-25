@@ -52,8 +52,12 @@ interface Place {
 	stop: AbortController;
 	list?: OpenFrame;
 	isOpening?: boolean;
-	/** Somebody has written something, so Enter belongs to the page again. */
+	/** Something was written, so Enter belongs to the page again. */
 	hasWritten?: boolean;
+	/** What somebody has typed with their own keys, for as long as nothing else stands there. */
+	typed?: string;
+	/** The key that they have just pressed, until the field has it. */
+	key?: string;
 	/** Nothing had this in it, so nothing has more than this in it either. */
 	missed?: string;
 	/** They write while the list is on its way. */
@@ -194,7 +198,8 @@ function stand(field: Control, kind: Place["kind"]): Place {
 
 	const stop = new AbortController();
 	const { signal } = stop;
-	const mine: Place = { field, kind, host, root, stop, height: 0 };
+	const typed = field.value === "" ? "" : undefined;
+	const mine: Place = { field, kind, host, root, stop, height: 0, typed };
 	// The field keeps the focus.
 	sign.addEventListener("pointerdown", (event) => event.preventDefault());
 	sign.addEventListener("click", ({ isTrusted }) => {
@@ -237,20 +242,36 @@ function stand(field: Control, kind: Place["kind"]): Place {
 const takesEnter = ({ field, list, hasWritten }: Place) =>
 	list?.isMarked() && !hasWritten && field.value === "";
 
-/** Whoever writes a name or a title finds it in the list. */
+/**
+ * What stands in the field now, if somebody has typed all of it. A page can write there as well, and see
+ * whether the list goes. So only a key counts, and only for the letter that is on it.
+ */
+function typedNow({ field: { value }, typed, key = "" }: Place) {
+	if (value === "") return value;
+	const isLetter = key.length === 1 && value.endsWith(key);
+	const isShorter = key === "Backspace" || key === "Delete";
+	if (typed === undefined || !(isLetter || isShorter)) return undefined;
+	const rest = isLetter ? value.slice(0, -1) : value;
+	return typed.startsWith(rest) ? value : undefined;
+}
+
+/** Whoever types the name or the title of a login finds it in the list. */
 function write(mine: Place) {
 	const { field, kind, list, missed } = mine;
 	mine.hasWritten = true;
-	const isName = field.type !== "password" && !takesCode(mine);
-	if (!isName || kind === "newPassword" || kind === "card") {
+	const isName =
+		kind === "login" && field.type !== "password" && !takesCode(mine);
+	const typed = isName ? typedNow(mine) : undefined;
+	mine.typed = typed;
+	mine.key = undefined;
+	if (typed === undefined) {
 		mine.isUnwanted = true;
 		return list?.close();
 	}
-	const { value } = field;
 	if (mine.isUnwanted) return;
 	mine.isBehind = mine.isOpening;
-	if (list) list.filter(value);
-	else if (missed !== undefined && !value.startsWith(missed)) {
+	if (list) list.filter(typed);
+	else if (missed !== undefined && !typed.startsWith(missed)) {
 		mine.isBehind = true;
 		void open();
 	}
@@ -260,6 +281,7 @@ const takesCode = ({ only, isCode }: Place) => isCode || only === "oneTimeCode";
 
 function onKey(mine: Place, event: Event) {
 	if (!(event instanceof KeyboardEvent) || !event.isTrusted) return;
+	mine.key = event.key;
 	if (event.key === "ArrowDown") {
 		event.preventDefault();
 		// From here on the keys belong to the frame, where no page can press them.
@@ -333,7 +355,7 @@ async function open(): Promise<void> {
 			},
 			closed: (isFieldNext) => {
 				// Nobody closed it: what they wrote is nowhere.
-				if (mine.hasWritten && !mine.isUnwanted) mine.missed = mine.field.value;
+				if (mine.hasWritten && !mine.isUnwanted) mine.missed = mine.typed;
 				mine.list = undefined;
 				mine.height = 0;
 				if (!isFieldNext) return;
@@ -344,7 +366,7 @@ async function open(): Promise<void> {
 		// They went on while it was on its way.
 		if (place !== mine || mine.isUnwanted) return list.close();
 		mine.list = list;
-		if (mine.isBehind) list.filter(mine.field.value);
+		if (mine.isBehind) list.filter(mine.typed ?? "");
 	} catch {
 		leave();
 	} finally {

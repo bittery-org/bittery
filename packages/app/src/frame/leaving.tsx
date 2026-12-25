@@ -1,6 +1,10 @@
 import { useI18n } from "@bittery/i18n/react";
 import { isLayerOpen, Question } from "@bittery/ui";
-import { type BlockerFn, useRouter } from "@tanstack/react-router";
+import {
+	type BlockerFn,
+	type RouterHistory,
+	useRouter,
+} from "@tanstack/react-router";
 import {
 	createContext,
 	type ReactNode,
@@ -75,6 +79,20 @@ export function useChangeLoss(changed: string | false | undefined) {
 	);
 }
 
+export function useNewItemLoss(isChanged: boolean) {
+	const { m } = useI18n();
+	useLoss(
+		isChanged
+			? {
+					title: m.form_new_leave_title(),
+					text: m.form_new_leave_text(),
+					leave: m.form_leave(),
+					stay: m.form_stay(),
+				}
+			: null,
+	);
+}
+
 /**
  * For what lies on a page and has no address of its own: the back button of the browser closes it. A
  * dialog needs no step, because back does the same as Escape there.
@@ -98,6 +116,17 @@ export function useBackStep(isOpen: boolean, goBack: () => void) {
  */
 export function LeavingProvider({ children }: { children: ReactNode }) {
 	const { history } = useRouter();
+	return <LeaveQuestions history={history}>{children}</LeaveQuestions>;
+}
+
+/** The small window has the same questions, and no router. */
+export function LeaveQuestions({
+	children,
+	history,
+}: {
+	children: ReactNode;
+	history?: RouterHistory;
+}) {
 	const [question, setQuestion] = useState<{
 		loss: Loss;
 		answer: (isLeaving: boolean) => void;
@@ -118,7 +147,7 @@ export function LeavingProvider({ children }: { children: ReactNode }) {
 
 	useEffect(() => {
 		const { losses, steps } = leaving;
-		return history.block({
+		return history?.block({
 			enableBeforeUnload: () => findLoss(losses) !== null,
 			blockerFn: ({
 				action,

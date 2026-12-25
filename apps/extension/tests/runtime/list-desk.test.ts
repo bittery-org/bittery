@@ -159,8 +159,9 @@ function setUp({
 		await end.say({ type: "hello", id });
 		return end;
 	};
-	const change = (access: string) =>
-		session.change({ state: access, accounts: [{ accountId: "a", access }] });
+	const changeTo = (accounts: { accountId: string; access: string }[]) =>
+		session.change({ state: accounts[0]?.access ?? "", accounts });
+	const change = (access: string) => changeTo([{ accountId: "a", access }]);
 	return {
 		allowed,
 		noted,
@@ -172,6 +173,7 @@ function setUp({
 		open,
 		frame,
 		change,
+		changeTo,
 	};
 }
 
@@ -252,6 +254,30 @@ test("cards show four digits, the last used one first, and nothing without encry
 	const { page } = await open("card", shop, { values });
 	expect(page.received).toEqual([]);
 	expect(page.end.isClosed).toBe(true);
+});
+
+test("a list goes with the Account that is in it", async () => {
+	const codes = { codes: [] as string[] };
+	const both = [
+		{ accountId: "a", access: "unlocked" },
+		{ accountId: "b", access: "unlocked" },
+	];
+	for (const [kind, more] of [
+		["login", {}],
+		["card", { values: ["cardNumber"] }],
+	] as const) {
+		const { open, frame, changeTo } = setUp({ ...codes, accounts: both });
+		const { page, id } = await open(kind, bank, more);
+		const list = await frame(id);
+		await changeTo([both[0], { accountId: "b", access: "locked" }]);
+		expect(list.end.isClosed).toBe(kind === "card");
+		await changeTo([
+			{ accountId: "a", access: "locked" },
+			{ accountId: "b", access: "locked" },
+		]);
+		expect(list.end.isClosed).toBe(true);
+		expect(page.received.at(-1)).toEqual({ type: "close", isFieldNext: false });
+	}
 });
 
 test("while it is locked, and for a similar address, the list only leads to the window", async () => {
@@ -464,6 +490,12 @@ test("whoever writes finds a login among all of them, and without a hit the list
 	const none = await other.open("login");
 	await none.page.say({ type: "filter", text: "nobody" });
 	expect(none.page.received.at(-1)?.type).toBe("close");
+	// A card belongs to no website, so none hears whether there is one like this.
+	for (const text of ["Own", "nobody"]) {
+		const { page } = await other.open("card", bank, { values: ["cardNumber"] });
+		await page.say({ type: "filter", text });
+		expect(page.received.at(-1)?.type).toBe("close");
+	}
 });
 
 test("only the frame decides whether somebody has seen the marked row", async () => {

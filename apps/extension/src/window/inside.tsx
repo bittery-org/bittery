@@ -1,6 +1,7 @@
 import {
 	type Item,
 	type ItemChange,
+	LeaveQuestions,
 	useDeleteItem,
 	useItemEditor,
 	useItems,
@@ -60,7 +61,7 @@ export function Inside({
 
 	const { item } = editor;
 	return (
-		<>
+		<LeaveQuestions>
 			<Activity
 				mode={item || newIn || makesPassword || setsUp ? "hidden" : "visible"}
 			>
@@ -93,6 +94,6 @@ export function Inside({
 			{makesPassword && (
 				<Generator page={page} onBack={() => setMakesPassword(false)} />
 			)}
-		</>
+		</LeaveQuestions>
 	);
 }

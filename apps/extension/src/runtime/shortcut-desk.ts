@@ -67,7 +67,8 @@ export function createShortcutDesk(
 		const canSetUp =
 			wantsCode && (await targetsFor(client, found.logins)).length > 0;
 		const login = meant(shortcut, logins);
-		if (login && !login.losesEncryption && hasEncryption(origin)) {
+		const isClear = login?.isExact && !login.losesEncryption;
+		if (isClear && hasEncryption(origin)) {
 			const { accountId, itemId } = login;
 			const only = shortcut === "login" ? undefined : [shortcut];
 			allow({ tabId, origin, accountId, itemId, isForeign: false, only });

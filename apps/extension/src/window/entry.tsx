@@ -119,6 +119,13 @@ export function Entry({
 				/>
 				<ItemTile item={item} />
 				<span
+					id={item.id}
+					role="option"
+					tabIndex={-1}
+					aria-selected={isChosen}
+					aria-label={[item.title, account, vault?.name]
+						.filter(Boolean)
+						.join(", ")}
 					className={cn(
 						"min-w-0 flex-1",
 						!isOpen && (login?.losesEncryption ? "pr-21" : "pr-15"),

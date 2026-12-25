@@ -5,8 +5,11 @@ import {
 	type ItemChange,
 	newDraft,
 	useAcceptItem,
+	useChangeLoss,
 	useEntryForm,
 	useItems,
+	useLeave,
+	useNewItemLoss,
 	useWithCodeKey,
 } from "@bittery/app/for-extension";
 import { creatableVaults } from "@bittery/client-runtime/presentation";
@@ -15,7 +18,7 @@ import { IconTrash } from "@bittery/ui/icons";
 import { useEffect, useState } from "react";
 import { useI18n } from "@/providers/i18n-provider";
 import { Page } from "./frame";
-import { fillIn, type PageBelow } from "./page";
+import { fillIn, hasFieldsFor, type PageBelow } from "./page";
 
 const look =
 	"flex-1 content-start [--form-label:var(--spacing-label)] has-[[data-slot=field-aside]]:[--form-aside:1.875rem]";
@@ -45,10 +48,15 @@ export function NewLogin({
 		start,
 		known: page ? ["url"] : [],
 	});
+	useNewItemLoss(form.isChanged);
+	const leave = useLeave();
+	const back = () => !form.isSaving && leave(onBack);
 	const isForPage =
-		page !== null &&
-		page.kinds.includes("login") &&
-		page.hasEncryption &&
+		page?.hasEncryption &&
+		hasFieldsFor(page, {
+			category: "login",
+			hasTotp: form.draft.text.totpSecret.trim() !== "",
+		}) &&
 		form.draft.text.url === start.text.url;
 	/** The page has a name, so the next question is who signs in there. */
 	const hasName = form.start.text.title !== "";
@@ -56,14 +64,14 @@ export function NewLogin({
 		document.getElementById(hasName ? "username" : "title")?.focus();
 	}, [hasName]);
 	return (
-		<Page title={m.item_new_login()} onBack={onBack}>
+		<Page title={m.item_new_login()} onBack={back}>
 			<EntryForm
 				isShort
 				form={form}
 				testId="window-new-login"
 				className={look}
 				saveWord={isForPage ? m.window_save_and_fill() : undefined}
-				onCancel={onBack}
+				onCancel={back}
 				onSave={async (finished) => {
 					const { data, vaultId } = form.changeOf(finished);
 					if (!data || accountId === null) return;
@@ -115,14 +123,17 @@ function EditForm({ item, onSave, onTrash, onBack }: EditLoginProps) {
 		start,
 		before: item,
 	});
+	useChangeLoss(form.isChanged && (item.title || m.untitled()));
+	const leave = useLeave();
+	const back = () => !form.isSaving && leave(onBack);
 	return (
-		<Page title={m.item_edit()} onBack={onBack}>
+		<Page title={m.item_edit()} onBack={back}>
 			<EntryForm
 				isShort
 				form={form}
 				testId="window-edit-login"
 				className={look}
-				onCancel={onBack}
+				onCancel={back}
 				onSave={(finished) => onSave(form.changeOf(finished), form.files)}
 			>
 				<Button

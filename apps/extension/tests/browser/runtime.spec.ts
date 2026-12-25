@@ -158,6 +158,36 @@ const serviceWorkers = (page: Page) =>
 		return found.map(({ contextId }) => contextId);
 	});
 
+test("the window distinguishes an empty Account from a copy that has yet to arrive", async () => {
+	const page = await openWindow();
+	await expectItems(page);
+	const search = page.getByRole("combobox", { name: "What do you need?" });
+	const empty = page.getByText("Nothing saved yet");
+	await expect(empty).toBeVisible();
+	// Only this window is offline. The Server stays available to the rest of the browser.
+	const offline = (completeAt: string | null) =>
+		page.evaluate((completeAt) => {
+			const session = window.client.session();
+			const snapshot = { ...session.getSnapshot(), offline: { completeAt } };
+			session.getSnapshot = () => snapshot;
+		}, completeAt);
+	await offline(null);
+	await search.fill("Bakery");
+	await expect(
+		page.getByText("Offline, and nothing is loaded here yet"),
+	).toBeVisible();
+	await search.clear();
+	await expect(empty).toBeHidden();
+	await offline(new Date().toISOString());
+	await search.fill("Bakery");
+	await expect(
+		page.getByRole("status").filter({ hasText: "Offline" }),
+	).toContainText("What you change is sent later.");
+	await search.clear();
+	await expect(empty).toBeVisible();
+	await page.close();
+});
+
 test("it stays unlocked while the window is closed and the service worker restarts", async () => {
 	const before = await openWindow();
 	await expect.poll(() => session(before)).toBe("unlocked");
@@ -528,6 +558,7 @@ test("a login goes from the window only into the page that somebody means", asyn
 
 		await openOver("zugvogel.example", "login");
 		await expect.poll(text).toContain("Nothing for this page");
+		await expect.poll(text).toContain("Last used");
 		// Another login only after both addresses were seen.
 		await click("Leine Bank");
 		await click("Fill in here");
@@ -937,8 +968,124 @@ test("the keys and the right mouse button fill in, and whatever is unclear is as
 	});
 });
 
-test("a login gets its one-time codes from the QR code of the page", async () => {
+test("only what a person types finds something in the list, and only a login", async () => {
 	await withWindow(async ({ page, helper }) => {
+		const { port } = new URL(website.url);
+		const own = `http://rowing.localhost:${port}`;
+		await expectItems(helper);
+		await helper.evaluate(
+			async ({ accountId, url }) => {
+				const items = window.client.items(accountId).getSnapshot();
+				if (items.state !== "ready") throw new Error("nothing is here");
+				const [vault] = items.value.vaults;
+				const place = { accountId, vaultId: vault?.vaultId ?? "" };
+				const none = { customFields: [], tags: [] };
+				const login = { title: "Rowing", url, username: "mira", ...none };
+				const street = "Uferweg 3";
+				const home = {
+					id: "1",
+					street,
+					city: "",
+					state: "",
+					zip: "",
+					country: "",
+				};
+				const person = {
+					title: "At home",
+					addresses: [home],
+					phoneNumbers: [],
+				};
+				await window.client.createItem({
+					...place,
+					draft: {
+						category: "login",
+						data: { ...login, password: "never-shown" },
+					},
+				});
+				await window.client.createItem({
+					...place,
+					draft: { category: "identity", data: { ...person, ...none } },
+				});
+			},
+			{ accountId: await accountId(helper), url: own },
+		);
+		const list = () =>
+			page.frames().find((it) => it.url().includes("list.html"));
+		const isThere = (text: string) =>
+			expect
+				.poll(async () => (await list()?.locator("body").textContent()) ?? "")
+				.toContain(text);
+		const isGone = () => expect.poll(() => page.frames().length).toBe(1);
+		const openAt = async (path: string, field: string, text: string) => {
+			await page.goto(`${own}/${path}`);
+			await page.click(`[name=${field}]`);
+			await isThere(text);
+		};
+		const openLogin = () => openAt("login", "user", "mira");
+		/** The page writes into its field, and looks whether anything of Bittery stands below it then. */
+		const write = (name: string, text: string) =>
+			page.evaluate(
+				async ([name = "", text = ""]) => {
+					const field = document.querySelector<HTMLInputElement>(
+						`[name=${name}]`,
+					);
+					if (!field) throw new Error("no field");
+					field.select();
+					document.execCommand("insertText", false, text);
+					await new Promise((resolve) => setTimeout(resolve, 700));
+					const { left, bottom } = field.getBoundingClientRect();
+					return document
+						.elementsFromPoint(left + 20, bottom + 25)
+						.some((it) => it.matches("[popover]"));
+				},
+				[name, text],
+			);
+		const seen: Record<string, boolean> = {};
+		for (const guess of ["mir", "rowing", "personal", "nobody"]) {
+			await openLogin();
+			seen[guess] = await write("user", guess);
+		}
+		for (const guess of ["ufer", "nowhere"]) {
+			await openAt("checkout", "street", "Uferweg 3");
+			seen[guess] = await write("street", guess);
+		}
+		expect(Object.values(seen)).toEqual(Array(6).fill(false));
+
+		// The page puts something before the letter that somebody types, or after it.
+		for (const type of ["keydown", "keyup"]) {
+			await openLogin();
+			await page.evaluate((type) => {
+				const field = document.querySelector<HTMLInputElement>("[name=user]");
+				field?.addEventListener(type, () => {
+					if (type === "keydown") field.value = "mi";
+					else document.execCommand("insertText", false, "ira");
+				});
+			}, type);
+			await page.keyboard.press(type === "keydown" ? "r" : "m");
+			await isGone();
+		}
+		// Whatever comes in one piece is no typing either.
+		await openLogin();
+		await page.keyboard.insertText("mira");
+		await isGone();
+
+		await openLogin();
+		await page.keyboard.type("mix");
+		await isGone();
+		await page.keyboard.press("Backspace");
+		await isThere("mira");
+		await page.keyboard.type("r");
+		await isThere("mira");
+		await page.keyboard.press("ControlOrMeta+a");
+		await page.keyboard.type("m");
+		await isThere("mira");
+		await page.keyboard.press("Backspace");
+		await isThere("mira");
+	});
+});
+
+test("a login gets its one-time codes from the QR code of the page", async () => {
+	await withWindow(async ({ page, helper, text, click }) => {
 		const { port } = new URL(website.url);
 		const own = `http://cloud.localhost:${port}`;
 		await expectItems(helper);
@@ -946,14 +1093,17 @@ test("a login gets its one-time codes from the QR code of the page", async () =>
 			async ({ accountId, url }) => {
 				const items = window.client.items(accountId).getSnapshot();
 				if (items.state !== "ready") throw new Error("nothing is here");
-				for (const username of ["karla@example.com", "mira@example.com"])
+				for (const [title, username] of [
+					["Cloud work", "karla@example.com"],
+					["Cloud", "mira@example.com"],
+				] as const)
 					await window.client.createItem({
 						accountId,
 						vaultId: items.value.vaults[0]?.vaultId ?? "",
 						draft: {
 							category: "login",
 							data: {
-								title: "Cloud",
+								title,
 								url,
 								username,
 								password: "never-shown",
@@ -1019,6 +1169,19 @@ test("a login gets its one-time codes from the QR code of the page", async () =>
 		await code.click();
 		await expect.poll(words).toContain("mira@example.com");
 		expect(await words()).not.toContain(setUp);
+
+		await page.keyboard.press("Escape");
+		await helper.evaluate(() => chrome.action.openPopup());
+		await click("Cloud");
+		await expect.poll(text).toContain("Fill in");
+		await click("Cloud work");
+		await expect.poll(text).not.toContain("Fill in");
+		await click("New");
+		await expect.poll(text).toContain("New login");
+		expect(await text()).not.toContain("Save and fill in");
+		await helper.evaluate(() =>
+			chrome.extension.getViews({ type: "popup" })[0]?.close(),
+		);
 	});
 });
 
@@ -1457,7 +1620,13 @@ test("a server that asks before its page gets only what somebody gives it", asyn
 		expect(await text()).toContain("agency");
 		expect(await text()).not.toContain("old");
 		expect(knocks("stage")).toEqual(["stage.localhost "]);
-		await page.waitForTimeout(600);
+		const focus = () =>
+			helper.evaluate(() => {
+				const [view] = chrome.extension.getViews({ type: "popup" });
+				const at = view?.document.activeElement;
+				return at?.getAttribute("role") ?? at?.closest("button")?.textContent;
+			});
+		await expect.poll(focus).toBe("Sign in");
 		await click("Sign in");
 		await expect.poll(text).toContain("This login no longer works");
 		expect(knocks("stage")).toHaveLength(2);
@@ -1493,9 +1662,13 @@ test("a server that asks before its page gets only what somebody gives it", asyn
 		await expect.poll(text).toContain("Sign in by itself");
 		await helper.evaluate(() => {
 			const [view] = chrome.extension.getViews({ type: "popup" });
-			view?.document.querySelector<HTMLElement>("[role=switch]")?.click();
+			const byItself =
+				view?.document.querySelector<HTMLElement>("[role=switch]");
+			byItself?.focus();
+			byItself?.click();
 		});
 		await page.waitForTimeout(600);
+		expect(await focus()).toBe("switch");
 		await click("Sign in");
 		await third;
 		await expect(heading).toBeVisible();
@@ -1614,6 +1787,13 @@ test("somebody creates a login for the page, changes it and throws it away", asy
 				);
 		await open();
 		await click("Create login");
+		await type("Draft", "#title");
+		await click("Back");
+		await expect.poll(text).toContain("Discard the new item?");
+		await click("Keep editing");
+		await click("Cancel");
+		await click("Discard");
+		await click("Create login");
 		// The website stands there already, and has no name that anybody could guess.
 		await type("Workshop", "#title");
 		await type("mira", "#username");
@@ -1626,6 +1806,11 @@ test("somebody creates a login for the page, changes it and throws it away", asy
 		await expect.poll(text).toContain("Workshop");
 		await click("Edit");
 		await type("second-one", "#password");
+		await click("Cancel");
+		await expect.poll(text).toContain("Discard your changes?");
+		await click("Keep editing");
+		await click("Back");
+		await click("Keep editing");
 		await click("Save");
 		await click("Fill in");
 		await expect.poll(typed).toEqual(["mira", "second-one"]);
@@ -1871,6 +2056,122 @@ test("one browser holds two Accounts, and the settings belong to the open one", 
 			return window.client.setInactivityTimeout(id, 600_000);
 		}, first);
 		await unlock(helper);
+	});
+});
+
+test("the marked search result stays in sight and says whose login it is", async () => {
+	const page = await openWindow();
+	await page.setViewportSize({ width: 388, height: 320 });
+	await expectItems(page);
+	await page.evaluate(
+		async (accountId) => {
+			const client = window.client;
+			const items = client.items(accountId).getSnapshot();
+			if (items.state !== "ready") throw new Error("nothing is here");
+			await client.importItems({
+				accountId,
+				vaultId: items.value.vaults[0]?.vaultId ?? "",
+				items: Array.from({ length: 8 }, (_, at) => ({
+					draft: {
+						category: "login",
+						data: { title: `Bakery ${at}`, username: `baker${at}` },
+					},
+					favorite: false,
+				})),
+			});
+		},
+		await accountId(page),
+	);
+	const search = page.getByRole("combobox", { name: "What do you need?" });
+	await search.fill("Bakery");
+	await expect(page.getByText("Bakery 7")).toBeVisible();
+	const marked = page.getByRole("option", { selected: true });
+	for (const [key, index] of [
+		["ArrowDown", 7],
+		["ArrowUp", 0],
+	] as const) {
+		for (let n = 0; n < 7; n++) await search.press(key);
+		await expect(search).toBeFocused();
+		await expect(marked).toHaveAccessibleName(
+			`Bakery ${index}, baker${index}, Personal`,
+		);
+		await expect(search).toHaveAttribute(
+			"aria-activedescendant",
+			(await marked.getAttribute("id")) ?? "",
+		);
+		await expect
+			.poll(() =>
+				marked.evaluate((row) => {
+					const box = (row.closest("li") ?? row).getBoundingClientRect();
+					const header = document.querySelector("header");
+					const footer = document.querySelector("footer");
+					return (
+						box.top >= (header?.getBoundingClientRect().bottom ?? 0) &&
+						box.bottom <= (footer?.getBoundingClientRect().top ?? innerHeight)
+					);
+				}),
+			)
+			.toBe(true);
+	}
+	await page.close();
+});
+
+test("somebody finds a vault by name when saving a login", async () => {
+	await withWindow(async ({ page, helper }) => {
+		await expectItems(helper);
+		const name = "Tübingen office, purchasing and deliveries";
+		const target = { accountId: await accountId(helper), name };
+		await helper.evaluate(async ({ accountId, name }) => {
+			for (let at = 0; at < 9; at++)
+				await window.client.createVault({
+					accountId,
+					name: at === 8 ? name : `Office ${at}`,
+					icon: "folder",
+					vaultType: "personal",
+					shortForm: null,
+				});
+		}, target);
+		// Once the last vault has its member, the list of places is ready.
+		await expect
+			.poll(() =>
+				helper.evaluate(({ accountId, name }) => {
+					const items = window.client.items(accountId).getSnapshot();
+					return (
+						items.state === "ready" &&
+						items.value.vaults.some(
+							(vault) => vault.name === name && vault.members.length > 0,
+						)
+					);
+				}, target),
+			)
+			.toBe(true);
+		const { card, signIn, words, answer } = signingIn(page, helper);
+		await signIn("fresh bread", "bakery");
+		await expect.poll(words).toContain("Save login?");
+		expect(await words()).not.toContain(name);
+		const frame = card();
+		if (!frame) throw new Error("No card");
+		await frame.getByRole("button", { name: /only for you/ }).click();
+		const find = frame.getByPlaceholder("Find a vault");
+		await find.fill("Tübingen");
+		await expect(frame.getByRole("option")).toHaveCount(1);
+		await find.press("Enter");
+		const chosen = frame.getByRole("button", { name: new RegExp(name) });
+		await expect(chosen).toBeVisible();
+		expect(
+			await chosen.evaluate((button) =>
+				[...button.querySelectorAll("span")].every(
+					(part) => part.scrollWidth <= part.clientWidth,
+				),
+			),
+		).toBe(true);
+		await answer("Save");
+		await expect.poll(words).toContain(`Saved in ${name}`);
+		expect(
+			await frame
+				.getByText(`Saved in ${name}`)
+				.evaluate((line) => line.scrollWidth <= line.clientWidth),
+		).toBe(true);
 	});
 });
 

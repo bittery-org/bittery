@@ -6,8 +6,11 @@ import {
 	lastCopied,
 	latestFirst,
 	NewAddressNotice,
+	NothingHereYet,
+	OfflineLine,
 	readShortForm,
 	useCopyKeys,
+	useHasNothingYet,
 	useItems,
 	usePlatform,
 	VaultSign,
@@ -114,7 +117,8 @@ export function Home({
 	);
 	const input = useRef<HTMLInputElement>(null);
 	useEffect(() => input.current?.focus(), []);
-	const parts = isSearching ? found : start.parts;
+	const hasNothingYet = useHasNothingYet();
+	const parts = hasNothingYet ? [] : isSearching ? found : start.parts;
 	const rows = parts.flatMap((part) =>
 		part.kind === "items"
 			? part.items.map(({ id }) => id)
@@ -214,6 +218,10 @@ export function Home({
 			<header className="sticky top-0 z-1 flex items-center gap-2.5 bg-page px-4 pt-3 pb-2.5">
 				<SearchField
 					ref={input}
+					role="combobox"
+					aria-expanded={rows.length > 0}
+					aria-controls="results"
+					aria-activedescendant={rows[chosen]}
 					value={query}
 					onChange={search}
 					onClear={query ? () => search("") : undefined}
@@ -236,8 +244,14 @@ export function Home({
 					</MenuItem>
 				</AccountMenu>
 			</header>
-			<div className="flex flex-1 flex-col px-4 pb-4 [&>*]:shrink-0">
+			<div
+				id="results"
+				role="listbox"
+				aria-label={m.search_hits()}
+				className="isolate flex flex-1 flex-col px-4 pb-4 [&>*]:shrink-0"
+			>
 				<NewAddressNotice />
+				{hasNothingYet ? <NothingHereYet /> : <OfflineLine />}
 				{vault && (
 					<div className="flex items-center gap-2 px-1 pt-1 pb-2.5">
 						<IconButton label={m.ui_back()} onClick={() => enter(undefined)}>
@@ -247,7 +261,7 @@ export function Home({
 						<b className="truncate font-medium">{vault.name}</b>
 					</div>
 				)}
-				{state === "loading" ? (
+				{state === "loading" && !hasNothingYet ? (
 					<div className="grid flex-1 animate-late place-items-center text-ink-quiet">
 						<Spinner className="size-5" />
 					</div>
@@ -328,9 +342,17 @@ function VaultDoor({
 	const { m } = useI18n();
 	const { items } = useItems();
 	const count = items.filter((item) => item.vaultId === vault.id).length;
+	const row = useRef<HTMLButtonElement>(null);
+	useEffect(() => {
+		if (isChosen) row.current?.scrollIntoView({ block: "nearest" });
+	}, [isChosen]);
 	return (
 		<li className="not-first:border-t">
 			<button
+				ref={row}
+				id={`vault:${vault.id}`}
+				role="option"
+				aria-selected={isChosen}
 				type="button"
 				onClick={onEnter}
 				data-chosen={isChosen || undefined}

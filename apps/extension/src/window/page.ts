@@ -52,12 +52,20 @@ const KINDS: Partial<Record<Item["category"], FillKind>> = {
 };
 
 /** Whether the page has fields for this Item. Whether a Login belongs to the page is another question. */
-export function hasFieldsFor(page: PageBelow | null, item: Item): boolean {
+export function hasFieldsFor(
+	page: PageBelow | null,
+	item: Pick<Item, "category" | "hasTotp">,
+): boolean {
 	const kind = KINDS[item.category];
 	if (page === null || kind === undefined || !page.kinds.includes(kind))
 		return false;
+	if (kind === "login") {
+		const values = page.values.login;
+		const needsCode = values?.length === 1 && values[0] === "oneTimeCode";
+		return !needsCode || item.hasTotp;
+	}
 	// Core hands out a card or a person only with encryption, whoever wants it.
-	return kind === "login" || page.hasEncryption;
+	return page.hasEncryption;
 }
 
 /** What of a card or a person goes into the page. A login needs no words for that. */

@@ -4,10 +4,10 @@ import { createShortcutDesk } from "../../src/runtime/shortcut-desk";
 import type { Shortcut } from "../../src/runtime/shortcut-messages";
 
 const origin = "https://leine-bank.example";
-const login = (itemId: string, losesEncryption = false) => ({
+const login = (itemId: string, losesEncryption = false, isExact = true) => ({
 	accountId: "a",
 	itemId,
-	isExact: true,
+	isExact,
 	losesEncryption,
 });
 
@@ -94,6 +94,8 @@ test("whatever needs a word first only opens the list", async () => {
 	for (const page of [
 		{ access: "locked" },
 		{ logins: [login("bank", true)] },
+		// It was saved for another address of the same domain.
+		{ logins: [login("bank", false, false)] },
 		{ address: "http://leine-bank.example/login" },
 		{ logins: [], more: { similar } },
 		{ logins: [], more: { sameHost: [login("nas")] } },
