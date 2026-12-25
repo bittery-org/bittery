@@ -25,6 +25,26 @@ async fn both() -> Both {
 }
 
 impl Both {
+    async fn has_kept_session(&self) -> bool {
+        let runtime = &self.extension.runtime;
+        let state = runtime.require_snapshot(&account()).unwrap();
+        let kept = runtime
+            .platform_storage
+            .load_kept_session(&state.account_id, &state.incarnation);
+        kept.await.unwrap().is_some()
+    }
+
+    /// The browser ends and starts again.
+    async fn after_a_new_start(self) -> Self {
+        let (extension, opened) = self.extension.start_another_tab().await;
+        opened.unwrap();
+        assert!(!extension.has_session().await);
+        extension.observe(ObservationRequest::RuntimeStatus {
+            account_id: Some(account()),
+        });
+        Self { extension, ..self }
+    }
+
     async fn follow(&self, said: Option<Vec<DesktopAppAccount>>) -> Vec<UnlockKeyRequest> {
         let request = RuntimeRequest::FollowDesktopApp {
             asker: EXTENSION.into(),
@@ -40,7 +60,7 @@ impl Both {
 
     /// The app sends its state, and the host passes on what follows. Answers how many were asked for.
     async fn hear(&self) -> usize {
-        let said = self.app.runtime.accounts_for_extension();
+        let said = self.app.runtime.accounts_for_extension().unwrap();
         let requests = self.follow(Some(said)).await;
         for request in &requests {
             let _ = self.pass_on(request).await;
@@ -147,6 +167,88 @@ async fn a_kept_session_is_sealed_and_goes_with_the_sign_out() {
 }
 
 #[tokio::test]
+async fn the_kept_session_goes_when_the_app_does_not_have_the_account_any_more() {
+    let both = both().await;
+    both.hear().await;
+    assert!(both.has_kept_session().await);
+    let request = RuntimeRequest::SignOut {
+        account_id: account(),
+    };
+    both.app.request(request).await.unwrap();
+    both.hear().await;
+    assert!(!both.has_kept_session().await);
+    // Nothing brings it back, and the password still opens the Account here.
+    assert!(both.is_open());
+    both.extension.runtime.keep_session(&account()).await;
+    assert!(!both.has_kept_session().await);
+}
+
+/// The last thing an app says that somebody disconnects.
+#[tokio::test]
+async fn the_kept_session_goes_with_the_goodbye_of_the_app_also_while_it_is_locked() {
+    let both = after_the_start().await;
+    both.hear().await;
+    both.extension.lock().await;
+    assert!(both.has_kept_session().await);
+    both.follow(Some(Vec::new())).await;
+    both.follow(None).await;
+    assert!(!both.has_kept_session().await);
+}
+
+#[tokio::test]
+async fn the_kept_session_stays_when_the_connection_only_ends() {
+    let both = both().await;
+    both.hear().await;
+    both.follow(None).await;
+    assert!(both.has_kept_session().await);
+    let both = both.after_a_new_start().await;
+    both.hear().await;
+    assert!(both.is_open());
+}
+
+#[tokio::test]
+async fn a_new_master_password_from_elsewhere_ends_with_the_question_for_it() {
+    for app_knows_it in [false, true] {
+        let mut both = both().await;
+        both.hear().await;
+        let server = both.app.server.clone();
+        server.state().change_password("another master password");
+        server.end_sessions(None);
+        if app_knows_it {
+            let unlocked = both.app.enter_password("another master password").await;
+            unlocked.unwrap();
+        }
+        both = both.after_a_new_start().await;
+        // It asks once, gets no further and does not try again by itself.
+        assert_eq!(both.hear().await, 1);
+        both.extension.settle().await;
+        assert!(!both.is_open());
+        assert_eq!(both.hear().await, 0);
+
+        let unlocked = both.extension.enter_password("another master password");
+        unlocked.await.unwrap();
+        assert!(both.is_open());
+    }
+}
+
+#[tokio::test]
+async fn an_extension_that_was_signed_out_from_elsewhere_keeps_nothing() {
+    let both = both().await;
+    both.hear().await;
+    let both = both.after_a_new_start().await;
+    both.app.server.end_sessions(Some("DEVICE_SIGNED_OUT"));
+    both.hear().await;
+    both.extension.settle().await;
+
+    let status = both.extension.status();
+    assert_eq!(status.access, AccountAccessState::SignedOut);
+    let reason = Some(AccountWaitingReason::DeviceSignedOut);
+    assert_eq!(status.waiting_reason, reason);
+    assert!(!both.has_kept_session().await);
+    assert!(!both.extension.has_unlock_material().await);
+}
+
+#[tokio::test]
 async fn what_was_locked_here_by_hand_stays_locked_until_the_app_was_locked_too() {
     let both = after_the_start().await;
     both.hear().await;
@@ -172,7 +274,7 @@ async fn what_was_locked_here_by_hand_stays_locked_until_the_app_was_locked_too(
 #[tokio::test]
 async fn a_lock_by_hand_also_wins_over_a_request_that_is_on_its_way() {
     let both = after_the_start().await;
-    let said = both.app.runtime.accounts_for_extension();
+    let said = both.app.runtime.accounts_for_extension().unwrap();
     let requests = both.follow(Some(said)).await;
     both.extension.lock().await;
     both.pass_on(&requests[0]).await.unwrap_err();
@@ -182,7 +284,7 @@ async fn a_lock_by_hand_also_wins_over_a_request_that_is_on_its_way() {
 #[tokio::test]
 async fn the_app_is_asked_once_for_as_long_as_it_is_open() {
     let both = after_the_start().await;
-    let said = both.app.runtime.accounts_for_extension();
+    let said = both.app.runtime.accounts_for_extension().unwrap();
     // Nobody answers.
     assert_eq!(both.follow(Some(said.clone())).await.len(), 1);
     for _ in 0..3 {
@@ -209,7 +311,7 @@ async fn nothing_opens_it_while_the_app_is_locked() {
 #[tokio::test]
 async fn an_answer_that_comes_after_the_end_of_the_connection_opens_nothing() {
     let both = after_the_start().await;
-    let said = both.app.runtime.accounts_for_extension();
+    let said = both.app.runtime.accounts_for_extension().unwrap();
     let requests = both.follow(Some(said)).await;
     both.follow(None).await;
     both.pass_on(&requests[0]).await.unwrap_err();
@@ -231,7 +333,7 @@ async fn an_account_that_the_app_does_not_have_is_left_alone() {
     let elsewhere = DesktopAppAccount {
         server_url: "https://other.example.test".into(),
         is_open: false,
-        ..both.app.runtime.accounts_for_extension().remove(0)
+        ..both.app.runtime.accounts_for_extension().unwrap().remove(0)
     };
     both.follow(Some(vec![elsewhere])).await;
     assert!(both.is_open());
@@ -241,7 +343,12 @@ async fn an_account_that_the_app_does_not_have_is_left_alone() {
         account_id: account(),
     };
     both.app.request(request).await.unwrap();
-    assert!(both.app.runtime.accounts_for_extension().is_empty());
+    assert!(both
+        .app
+        .runtime
+        .accounts_for_extension()
+        .unwrap()
+        .is_empty());
 }
 
 #[tokio::test]

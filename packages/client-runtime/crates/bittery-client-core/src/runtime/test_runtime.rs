@@ -773,7 +773,7 @@ impl TestRuntime {
         tab
     }
 
-    fn observe(&self, request: ObservationRequest) {
+    pub(super) fn observe(&self, request: ObservationRequest) {
         let handle = self.runtime.observe(request, self.seen.clone()).unwrap();
         self.observations.lock().unwrap().push(handle);
     }

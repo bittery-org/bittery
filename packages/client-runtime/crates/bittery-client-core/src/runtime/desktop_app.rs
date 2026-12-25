@@ -20,8 +20,12 @@ fn sealed_as(state: &AccountState) -> AadContext {
 /// In the app. Only its native part calls these.
 impl Runtime {
     /// The whole state for the extension. An Account that is signed out here is no business of the app.
-    pub fn accounts_for_extension(&self) -> Vec<DesktopAppAccount> {
+    /// `None` when the Runtime ends: then it has no Accounts any more, but the computer still does.
+    pub fn accounts_for_extension(&self) -> Option<Vec<DesktopAppAccount>> {
         let access = self.access();
+        if self.is_closed() {
+            return None;
+        }
         let account = |state: Arc<AccountState>| {
             let account = access.accounts.get(&state.account_id)?;
             let access = account.state();
@@ -33,7 +37,7 @@ impl Runtime {
             })
         };
         let states = self.replica.snapshots().into_iter();
-        states.filter_map(account).collect()
+        Some(states.filter_map(account).collect())
     }
 
     /// The person has locked the extension, and that means Bittery as a whole.
@@ -112,6 +116,9 @@ impl Runtime {
         self.ensure_open()?;
         let mut to_lock = Vec::new();
         let mut to_ask = Vec::new();
+        let mut to_forget = Vec::new();
+        // Somebody who only starts the app or the browser again still has the Account in both.
+        let is_there = said.is_some();
         {
             let mut access = self.access();
             for state in self.replica.snapshots() {
@@ -135,6 +142,9 @@ impl Runtime {
                 if is_open && is_over {
                     to_lock.push(state.account_id.clone());
                 }
+                if is_there && said.is_none() {
+                    to_forget.push(state.account_id.clone());
+                }
             }
             access.touch();
         }
@@ -142,7 +152,11 @@ impl Runtime {
         self.publish_all();
         // The clock of the app has counted for these, or it does from now on.
         self.inactivity.wake.notify_waiters();
-        locked?;
+        let mut forgotten = Ok(());
+        for account_id in &to_forget {
+            forgotten = forgotten.and(self.forget_kept_session(account_id).await);
+        }
+        locked.and(forgotten)?;
         for account_id in self.unlocked_accounts() {
             self.keep_session(&account_id).await;
         }
@@ -158,16 +172,19 @@ impl Runtime {
     /// nobody is signed in to. So as long as the app has the Account, its Session also stays here, sealed
     /// under that key. Without it the person types the password once more, so a failure is none.
     pub(super) async fn keep_session(&self, account_id: &AccountId) {
-        let is_in_app = {
-            let access = self.access();
-            let account = access.accounts.get(account_id);
-            account.is_some_and(|account| account.desktop_app.access.is_some())
-        };
-        let Some(open) = self.opened(account_id).filter(|_| is_in_app) else {
+        let Some(open) = self.opened(account_id) else {
             return;
         };
         let keep = async {
             let _storage = self.storage_of(account_id).await?;
+            let is_in_app = {
+                let access = self.access();
+                let account = access.accounts.get(account_id);
+                account.is_some_and(|account| account.desktop_app.access.is_some())
+            };
+            if !is_in_app {
+                return Ok(());
+            }
             let state = self.require_snapshot(account_id)?;
             let incarnation = &open.scope.incarnation;
             let Some(session) = self.stored_session(account_id, incarnation).await? else {
@@ -184,6 +201,14 @@ impl Runtime {
             self.platform_storage.store_kept_session(&kept).await
         };
         let _ = open.alive.run(&RequestCancellation::new(), keep).await;
+    }
+
+    /// The app does not have the Account any more, or it says goodbye.
+    async fn forget_kept_session(&self, account_id: &AccountId) -> Result<(), RuntimeError> {
+        let _storage = self.storage_of(account_id).await?;
+        let incarnation = self.require_snapshot(account_id)?.incarnation.clone();
+        let storage = &self.platform_storage;
+        storage.remove_kept_session(account_id, &incarnation).await
     }
 
     pub(super) async fn kept_session(

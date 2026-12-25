@@ -23,7 +23,7 @@ async fn both() -> Both {
     extension.lock().await;
     let request = RuntimeRequest::FollowDesktopApp {
         asker: EXTENSION.into(),
-        accounts: Some(app.runtime.accounts_for_extension()),
+        accounts: app.runtime.accounts_for_extension(),
     };
     extension.request(request).await.unwrap();
     Both { app, extension }

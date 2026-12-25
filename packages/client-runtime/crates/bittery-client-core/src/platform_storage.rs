@@ -1497,9 +1497,17 @@ impl PlatformStorage {
         let biometric_unlock = self.remove_biometric_unlock(account_id, incarnation).await;
         let quick_unlock = self.remove_quick_unlock(account_id, incarnation).await;
         let session = self.remove_current_session(account_id, incarnation).await;
-        let kept = PlatformStorageValue::KeptSession(account_id.clone(), incarnation.clone());
-        let kept = self.delete(kept).await;
+        let kept = self.remove_kept_session(account_id, incarnation).await;
         biometric_unlock.and(quick_unlock).and(session).and(kept)
+    }
+
+    pub(crate) async fn remove_kept_session(
+        &self,
+        account_id: &AccountId,
+        incarnation: &Incarnation,
+    ) -> Result<(), RuntimeError> {
+        let kept = PlatformStorageValue::KeptSession(account_id.clone(), incarnation.clone());
+        self.delete(kept).await
     }
 
     pub(crate) async fn store_kept_session(
