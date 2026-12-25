@@ -415,6 +415,9 @@ type: "madePasswords"
 type: "quietWebsites"
 websites: string[]
 } | {
+forms: ShownForm[]
+type: "shownForms"
+} | {
 /**
  * Something of the Login is still to come, see `FillInNext`.
  */
@@ -1292,6 +1295,14 @@ type: "readMadePasswords"
 } | {
 accountId: string
 address: string
+form: ShownForm
+type: "noteShownForm"
+} | {
+address: string
+type: "findShownForms"
+} | {
+accountId: string
+address: string
 isQuiet: boolean
 type: "setQuietWebsite"
 } | {
@@ -2087,6 +2098,20 @@ usedAt: string
  */
 waitsFor?: (string | null)
 website?: (string | null)
+}
+/**
+ * One form of a page where somebody showed the fields for a Login. Only places, never what was in them.
+ */
+export interface ShownForm {
+/**
+ * What it looked like, in the words of the host. When it looks different, the places mean nothing.
+ */
+form: string
+password: (number | null)
+/**
+ * Which field it is, counted from the top.
+ */
+userName: (number | null)
 }
 /**
  * One value that goes into a page.

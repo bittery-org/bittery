@@ -28,6 +28,7 @@ import type {
 	RuntimeResponse,
 	RuntimeStatusProjection,
 	SealedUnlockKey,
+	ShownForm,
 	TotpSetup,
 	TravelModeProjection,
 	UnlockKeyRequest,
@@ -99,6 +100,7 @@ export type {
 	SecureNoteItemData,
 	ShareAccessLog,
 	ShareLinkSummary,
+	ShownForm,
 	ToDesktopApp,
 	TotpAlgorithm,
 	TotpDigits,
@@ -1115,6 +1117,15 @@ export interface RuntimeClient {
 		accountId: string,
 		options?: RuntimeCallOptions,
 	): Promise<readonly MadePassword[]>;
+	/** Somebody showed which fields of this page are for a Login. Only on this Device. */
+	noteShownForm(
+		input: Omit<Extract<RuntimeRequest, { type: "noteShownForm" }>, "type">,
+	): Promise<void>;
+	/** From every open Account. */
+	shownForms(
+		address: string,
+		options?: RuntimeCallOptions,
+	): Promise<readonly ShownForm[]>;
 	/** Whether `findWhatToSave` stays silent on the website of this page. Only on this Device. */
 	setQuietWebsite(
 		input: Omit<Extract<RuntimeRequest, { type: "setQuietWebsite" }>, "type">,
@@ -2100,6 +2111,17 @@ export function createRuntimeClient(
 				callOptions,
 			);
 			return passwords;
+		},
+		async noteShownForm(input) {
+			await call({ type: "noteShownForm", ...input }, "noted", undefined);
+		},
+		async shownForms(address, callOptions) {
+			const { forms } = await call(
+				{ type: "findShownForms", address },
+				"shownForms",
+				callOptions,
+			);
+			return forms;
 		},
 		async setQuietWebsite(input) {
 			await call({ type: "setQuietWebsite", ...input }, "noted", undefined);

@@ -2,7 +2,9 @@
 use super::test_runtime::*;
 use super::test_server::*;
 use super::*;
-use crate::protocol::{LoginsForPage, PageValue, PublicItemDraft, TypedLogin, WhatToSave};
+use crate::protocol::{
+    LoginsForPage, PageValue, PublicItemDraft, ShownForm, TypedLogin, WhatToSave,
+};
 use crate::ItemDraft;
 
 const HOME: &str = "vault-home";
@@ -447,4 +449,61 @@ async fn nobody_is_asked_where_they_never_want_it() {
     assert_eq!(known(&device).await, ["https://wiki.example"]);
     let answer = what_to_save(&device, typed, shop).await;
     assert!(matches!(answer, WhatToSave::New { .. }));
+}
+
+#[tokio::test]
+async fn shown_fields_count_for_exactly_this_address_while_it_is_open() {
+    let device = device().await;
+    let page = "https://leine-bank.example/login";
+    let form = |form: &str, password| ShownForm {
+        form: form.into(),
+        user_name: Some(0),
+        password: Some(password),
+    };
+    let show = async |device: &TestRuntime, address: &str, form: ShownForm| {
+        let account_id = account();
+        let address = address.into();
+        let request = RuntimeRequest::NoteShownForm {
+            account_id,
+            address,
+            form,
+        };
+        device.request(request).await
+    };
+    let found = async |device: &TestRuntime, address: &str| {
+        let address = address.into();
+        let request = RuntimeRequest::FindShownForms { address };
+        match device.request(request).await {
+            Ok(RuntimeResponse::ShownForms { forms }) => forms,
+            other => panic!("expected forms, got {other:?}"),
+        }
+    };
+    let secret = format!("{page}?token=never-kept#more");
+    show(&device, &secret, form("a form", 1)).await.unwrap();
+    show(&device, page, form("a form", 2)).await.unwrap();
+    assert_eq!(found(&device, &secret).await, [form("a form", 2)]);
+    for other in [
+        "https://leine-bank.example/",
+        "https://leine-bank.example/login/2",
+        "http://leine-bank.example/login",
+        "https://konto.leine-bank.example/login",
+        "about:blank",
+    ] {
+        assert!(found(&device, other).await.is_empty(), "{other}");
+    }
+    for number in 0..9 {
+        let form = form(&number.to_string(), 1);
+        show(&device, page, form).await.unwrap();
+    }
+    assert_eq!(found(&device, page).await.len(), 4);
+    let long = form(&"a".repeat(16_001), 1);
+    assert!(show(&device, page, long).await.is_err());
+    let stored = device.everything_stored().await;
+    assert!(!stored.contains("leine-bank.example/login") && !stored.contains("a form"));
+
+    device.lock().await;
+    assert!(found(&device, page).await.is_empty());
+    let device = device.crash_and_restart().await;
+    device.unlock().await;
+    assert_eq!(found(&device, page).await.len(), 4);
 }

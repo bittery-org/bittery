@@ -62,6 +62,7 @@ mod rotation;
 mod sealed_notes;
 mod session;
 mod share_management;
+mod shown_forms;
 mod shown_items;
 mod sync;
 mod team_admin;
@@ -745,6 +746,7 @@ impl Runtime {
                     .await
             }
             Request::FindLogins { address } => return self.find_logins(&address),
+            Request::FindShownForms { address } => self.shown_forms(&address),
             Request::FillInNext {
                 place,
                 address,
@@ -884,6 +886,9 @@ impl Runtime {
                 address, is_quiet, ..
             } => self.set_quiet_website(session, &address, is_quiet).await,
             Request::ReadQuietWebsites { .. } => self.quiet_websites(session),
+            Request::NoteShownForm { address, form, .. } => {
+                self.note_shown_form(session, &address, form).await
+            }
             request @ Request::FillIn { .. } => self.fill_in(session, request).await,
             Request::UsePasskey {
                 account_id,

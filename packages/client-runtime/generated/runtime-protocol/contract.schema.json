@@ -7672,6 +7672,50 @@
           ]
         },
         {
+          "description": "Somebody showed which fields of this page are for a Login. It counts for exactly this address,\nwithout what stands behind the path, and only on this Device.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "address": {
+              "type": "string"
+            },
+            "form": {
+              "$ref": "#/$defs/ShownForm"
+            },
+            "type": {
+              "type": "string",
+              "const": "noteShownForm"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "address",
+            "form"
+          ]
+        },
+        {
+          "description": "Answers `ShownForms` with those for this page, from every open Account.",
+          "type": "object",
+          "properties": {
+            "address": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "findShownForms"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "address"
+          ]
+        },
+        {
           "description": "Whether `FindWhatToSave` stays silent on the website of this page. Only on this Device.",
           "type": "object",
           "properties": {
@@ -10019,6 +10063,26 @@
         {
           "type": "object",
           "properties": {
+            "forms": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ShownForm"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "shownForms"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "forms"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
             "hasMore": {
               "description": "Something of the Login is still to come, see `FillInNext`.",
               "type": "boolean"
@@ -10822,6 +10886,39 @@
         "title",
         "vaultId",
         "vaultName"
+      ]
+    },
+    "ShownForm": {
+      "description": "One form of a page where somebody showed the fields for a Login. Only places, never what was in them.",
+      "type": "object",
+      "properties": {
+        "form": {
+          "description": "What it looked like, in the words of the host. When it looks different, the places mean nothing.",
+          "type": "string"
+        },
+        "password": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "maximum": 4294967295,
+          "minimum": 0
+        },
+        "userName": {
+          "description": "Which field it is, counted from the top.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "maximum": 4294967295,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "form",
+        "userName",
+        "password"
       ]
     },
     "SimilarLogin": {

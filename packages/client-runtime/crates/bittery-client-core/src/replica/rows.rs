@@ -148,6 +148,7 @@ struct Head {
     checks_leaks: bool,
     made_passwords: Option<String>,
     quiet_websites: Option<String>,
+    shown_forms: Option<String>,
 }
 
 pub(super) fn mark(state: &AccountState) -> String {
@@ -181,6 +182,7 @@ pub(super) fn difference(
                 checks_leaks: after.checks_leaks,
                 made_passwords: after.made_passwords.clone(),
                 quiet_websites: after.quiet_websites.clone(),
+                shown_forms: after.shown_forms.clone(),
             })?,
         },
         put: Vec::new(),
@@ -242,6 +244,7 @@ pub(super) fn read_head(account_id: &AccountId, stored: &StoredHead) -> Option<A
         checks_leaks: head.checks_leaks,
         made_passwords: head.made_passwords,
         quiet_websites: head.quiet_websites,
+        shown_forms: head.shown_forms,
         ..AccountState::new(account_id.clone(), head.user_id, head.incarnation)
     };
     (mark(&state) == stored.mark).then_some(state)

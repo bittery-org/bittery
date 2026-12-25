@@ -25,6 +25,7 @@ mod passkeys;
 #[cfg(feature = "mobile")]
 mod password_report;
 mod server_search;
+mod shown_forms;
 mod team_admin;
 mod team_page;
 mod unlock_handover;
@@ -53,6 +54,7 @@ pub use password_report::{
     ReportedPassword,
 };
 pub use server_search::ServerSearch;
+pub use shown_forms::ShownForm;
 pub use team_admin::{
     AuditActionGroup, AuditActionGroupFilter, AuditEventActor, AuditEventEntity, AuditEventNetwork,
     AuditEventResult, AuditEventSource, AuditLogData, AuditLogEvent, AuditLogQuery,
@@ -866,6 +868,16 @@ pub enum RuntimeRequest {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
+    /// Somebody showed which fields of this page are for a Login. It counts for exactly this address,
+    /// without what stands behind the path, and only on this Device.
+    NoteShownForm {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        address: String,
+        form: ShownForm,
+    },
+    /// Answers `ShownForms` with those for this page, from every open Account.
+    FindShownForms { address: String },
     /// Whether `FindWhatToSave` stays silent on the website of this page. Only on this Device.
     SetQuietWebsite {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
@@ -1386,6 +1398,8 @@ impl fmt::Debug for RuntimeRequest {
             Self::NoteVaultOpened { .. } => formatter.write_str("NoteVaultOpened([redacted])"),
             Self::NoteMadePassword { .. } => formatter.write_str("NoteMadePassword([redacted])"),
             Self::ReadMadePasswords { .. } => formatter.write_str("ReadMadePasswords([redacted])"),
+            Self::NoteShownForm { .. } => formatter.write_str("NoteShownForm([redacted])"),
+            Self::FindShownForms { .. } => formatter.write_str("FindShownForms([redacted])"),
             Self::SetQuietWebsite { .. } => formatter.write_str("SetQuietWebsite([redacted])"),
             Self::ReadQuietWebsites { .. } => formatter.write_str("ReadQuietWebsites([redacted])"),
             Self::SetLeakCheck { is_on, .. } => formatter
@@ -1611,6 +1625,7 @@ impl RuntimeRequest {
             | Self::NetworkReturned
             | Self::SetLanguage { .. }
             | Self::FindLogins { .. }
+            | Self::FindShownForms { .. }
             | Self::ReadTotpLink { .. }
             | Self::FindWhatToSave { .. }
             | Self::FillInNext { .. }
@@ -1651,6 +1666,7 @@ impl RuntimeRequest {
             | Self::NoteMadePassword { account_id, .. }
             | Self::ReadMadePasswords { account_id }
             | Self::SetQuietWebsite { account_id, .. }
+            | Self::NoteShownForm { account_id, .. }
             | Self::ReadQuietWebsites { account_id }
             | Self::NotePasswordHandled { account_id, .. }
             | Self::SetLeakCheck { account_id, .. }
@@ -3028,6 +3044,9 @@ pub enum RuntimeResponse {
     },
     QuietWebsites {
         websites: Vec<String>,
+    },
+    ShownForms {
+        forms: Vec<ShownForm>,
     },
     FilledIn {
         /// Only what was asked for and what the Item has.
