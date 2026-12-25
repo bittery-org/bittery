@@ -91,7 +91,7 @@ pub(crate) fn icon_for(name: &str) -> &'static str {
     };
     let fitting = HINTS
         .iter()
-        .find(|(_, hints)| hints.iter().any(|it| is_in(&it)));
+        .find(|(_, hints)| hints.iter().any(is_in));
     fitting.map_or(USUAL, |(icon, _)| icon)
 }
 
