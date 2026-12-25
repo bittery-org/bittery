@@ -1,3 +1,4 @@
+use super::former_members::moment;
 use super::vault_key::{
     sealing_key, unwrap_vault_key, wrap_for_this_account, wrap_sealing_key, VaultKeyMaterial,
 };
@@ -52,6 +53,17 @@ pub(super) fn apply_login_password_history(
         } else {
             entry.password.zeroize();
             entry.changed_at.zeroize();
+        }
+    }
+}
+
+/// The next change moves the time of the Item, and the history must not name one after the time it had. A
+/// clock that was ahead has written such a time.
+fn date_history(login: &mut crate::LoginItemData, item: &AuthorityItemRecord) {
+    let latest = moment(&item.updated_at);
+    for entry in &mut login.password_history {
+        if latest.is_some_and(|latest| moment(&entry.changed_at) > Some(latest)) {
+            entry.changed_at.clone_from(&item.updated_at);
         }
     }
 }
@@ -568,7 +580,10 @@ impl Runtime {
         let open_login = || {
             let content = open_current(state, master_unlock_key, source_vault, item, content_key)?;
             match super::item_content::decode_item_plaintext(&content, &item.category)? {
-                ItemDraft::Login(login) => Ok(login),
+                ItemDraft::Login(mut login) => {
+                    date_history(&mut login, item);
+                    Ok(login)
+                }
                 _ => Err(invalid("only a Login Item can hold a credential")),
             }
         };
@@ -925,6 +940,9 @@ fn complete_form(
         ));
     }
     let mut stored = super::item_content::decode_item_plaintext(stored, &item.category)?;
+    if let ItemDraft::Login(stored) = &mut stored {
+        date_history(stored, item);
+    }
     draft.keep_what_no_form_decides(&stored);
     if let (ItemDraft::Login(login), ItemDraft::Login(stored)) = (&mut *draft, &mut stored) {
         login.passkeys = std::mem::take(&mut stored.passkeys);
