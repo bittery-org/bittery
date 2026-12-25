@@ -112,6 +112,8 @@ pub(super) struct TestDisk {
     writes_left: Mutex<Option<usize>>,
     /// How many more writes work before the disk is full.
     room: Mutex<Option<usize>>,
+    /// Only one write does not fit any more.
+    is_full_once: std::sync::atomic::AtomicBool,
     calls: AtomicU64,
     /// How often somebody read all rows of the Account.
     full_reads: AtomicU64,
@@ -181,16 +183,26 @@ impl TestDisk {
             .await
     }
 
-    /// A write after the power went out never answers, because nobody is there to hear it.
-    async fn write(&self) -> Result<(), RuntimeError> {
-        let is_full = match &mut *self.room.lock().unwrap() {
-            Some(0) => true,
+    fn has_no_room(&self) -> bool {
+        let mut left = self.room.lock().unwrap();
+        match &mut *left {
+            Some(0) => {
+                if self.is_full_once.load(Ordering::SeqCst) {
+                    *left = None;
+                }
+                true
+            }
             Some(room) => {
                 *room -= 1;
                 false
             }
             None => false,
-        };
+        }
+    }
+
+    /// A write after the power went out never answers, because nobody is there to hear it.
+    async fn write(&self) -> Result<(), RuntimeError> {
+        let is_full = self.has_no_room();
         if is_full || self.is_full.load(Ordering::SeqCst) {
             let code = RuntimeErrorCode::StorageUnavailable;
             return Err(RuntimeError::new(code, "the disk is full"));
@@ -230,6 +242,13 @@ impl TestDisk {
     /// The disk is full after this many writes. `None` makes room again.
     pub(super) fn fail_after(&self, writes: impl Into<Option<usize>>) {
         *self.room.lock().unwrap() = writes.into();
+        self.is_full_once.store(false, Ordering::SeqCst);
+    }
+
+    /// The write after these does not fit. Whatever comes then is smaller and does.
+    pub(super) fn fail_once_after(&self, writes: usize) {
+        self.fail_after(writes);
+        self.is_full_once.store(true, Ordering::SeqCst);
     }
 
     pub(super) fn is_stopped(&self) -> bool {
@@ -536,6 +555,7 @@ async fn installed_disk(
         documents: MemoryPlatform::new(),
         writes_left: Mutex::new(None),
         room: Mutex::new(None),
+        is_full_once: Default::default(),
         calls: AtomicU64::new(0),
         full_reads: AtomicU64::new(0),
         turns: Mutex::default(),

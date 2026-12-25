@@ -1,11 +1,16 @@
 import {
 	type Item,
 	type ItemChange,
+	LeaveQuestions,
 	useDeleteItem,
+	useDropDraft,
 	useItemEditor,
 	useItems,
+	useKeptForm,
 	useRestoreItem,
+	type Writing,
 } from "@bittery/app/for-extension";
+import { creatableVaults } from "@bittery/client-runtime/presentation";
 import { toast } from "@bittery/ui";
 import { Activity, useState } from "react";
 import { useI18n } from "@/providers/i18n-provider";
@@ -25,14 +30,25 @@ export function Inside({
 	onAddAccount: () => void;
 }) {
 	const { m } = useI18n();
-	const { accountId, listedItems, vaultById } = useItems();
+	const { accountId, listedItems, sortedVaults, vaultById } = useItems();
 	const page = usePageBelow(listedItems);
 	const editor = useItemEditor(accountId);
 	const deleteItem = useDeleteItem();
 	const restoreItem = useRestoreItem();
-	const [newIn, setNewIn] = useState<{ vaultId?: string } | null>(null);
+	const [newIn, setNewIn] = useState<{
+		vaultId?: string;
+		written?: Writing;
+	} | null>(null);
 	const [makesPassword, setMakesPassword] = useState(false);
 	const [setsUp, setSetsUp] = useState(false);
+	const dropDraft = useDropDraft(accountId);
+	// The window closed while somebody was writing, or Bittery locked.
+	useKeptForm({
+		isBusy: Boolean(editor.item || newIn || makesPassword || setsUp),
+		newVaultId: creatableVaults(sortedVaults)[0]?.id,
+		onEdit: editor.open,
+		onNew: (written) => setNewIn({ written }),
+	});
 
 	const save = async (
 		item: Item,
@@ -50,6 +66,7 @@ export function Inside({
 		const address = { accountId, itemId, vaultId };
 		await deleteItem.mutateAsync(address);
 		editor.close();
+		dropDraft();
 		toast(m.item_trashed({ title }), {
 			action: {
 				label: m.undo(),
@@ -60,7 +77,7 @@ export function Inside({
 
 	const { item } = editor;
 	return (
-		<>
+		<LeaveQuestions>
 			<Activity
 				mode={item || newIn || makesPassword || setsUp ? "hidden" : "visible"}
 			>
@@ -77,6 +94,7 @@ export function Inside({
 			{item && (
 				<EditLogin
 					item={item}
+					written={editor.written}
 					onSave={(change, files) => save(item, change, files)}
 					onTrash={() => void attempt(() => trash(item))}
 					onBack={editor.close}
@@ -86,6 +104,7 @@ export function Inside({
 				<NewLogin
 					page={page}
 					vaultId={newIn.vaultId}
+					written={newIn.written}
 					onBack={() => setNewIn(null)}
 				/>
 			)}
@@ -93,6 +112,6 @@ export function Inside({
 			{makesPassword && (
 				<Generator page={page} onBack={() => setMakesPassword(false)} />
 			)}
-		</>
+		</LeaveQuestions>
 	);
 }

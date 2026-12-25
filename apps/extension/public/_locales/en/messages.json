@@ -4,5 +4,20 @@
 	},
 	"extDescription": {
 		"message": "Passwords and passkeys, encrypted on your device. Zero-knowledge autofill."
+	},
+	"menuLogin": {
+		"message": "Fill in the login"
+	},
+	"menuUserName": {
+		"message": "Only the user name"
+	},
+	"menuPassword": {
+		"message": "Only the password"
+	},
+	"menuCode": {
+		"message": "Only the code"
+	},
+	"menuNewPassword": {
+		"message": "Strong password"
 	}
 }

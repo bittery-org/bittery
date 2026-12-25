@@ -28,6 +28,11 @@ html {
 	scrollbar-width: thin;
 }
 
+/* Leave the search field and the tools at the bottom in sight while moving through the results. */
+html:has(#results) {
+	scroll-padding-block: 4rem 3rem;
+}
+
 body {
 	width: 24.25rem;
 	margin: 0;

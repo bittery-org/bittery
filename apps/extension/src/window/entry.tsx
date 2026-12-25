@@ -13,6 +13,7 @@ import {
 	useAttempt,
 	useCopy,
 	useItems,
+	useNextStep,
 	useOneTimeCode,
 	usePlatform,
 	VaultSign,
@@ -40,8 +41,10 @@ import {
 	IconTriangleAlert,
 } from "@bittery/ui/icons";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { namesOf } from "@/lib/value-names";
 import { useI18n } from "@/providers/i18n-provider";
 import {
+	givesTo,
 	hasFieldsFor,
 	openWebsite,
 	type PageBelow,
@@ -64,6 +67,7 @@ export function Entry({
 	/** Instead of the Vault and the account: the address it was saved for. */
 	detail,
 	login,
+	savedFor,
 	page,
 	onFill,
 	onPoint,
@@ -77,6 +81,8 @@ export function Entry({
 	detail?: ReactNode;
 	/** If it belongs to the page below the window. */
 	login?: LoginForPage;
+	/** If it is for another service of the same computer. */
+	savedFor?: string;
 	page: PageBelow | null;
 	onFill: Fill;
 	onPoint: Point;
@@ -113,6 +119,13 @@ export function Entry({
 				/>
 				<ItemTile item={item} />
 				<span
+					id={item.id}
+					role="option"
+					tabIndex={-1}
+					aria-selected={isChosen}
+					aria-label={[item.title, account, vault?.name]
+						.filter(Boolean)
+						.join(", ")}
 					className={cn(
 						"min-w-0 flex-1",
 						!isOpen && (login?.losesEncryption ? "pr-21" : "pr-15"),
@@ -160,6 +173,7 @@ export function Entry({
 				<Open
 					item={item}
 					login={login}
+					savedFor={savedFor}
 					page={page}
 					onFill={onFill}
 					onPoint={onPoint}
@@ -173,6 +187,7 @@ export function Entry({
 function Open({
 	item,
 	login,
+	savedFor,
 	page,
 	onFill,
 	onPoint,
@@ -180,6 +195,7 @@ function Open({
 }: {
 	item: Item;
 	login: LoginForPage | undefined;
+	savedFor: string | undefined;
 	page: PageBelow | null;
 	onFill: Fill;
 	onPoint: Point;
@@ -197,6 +213,7 @@ function Open({
 	const website = login ? null : websiteOf(item);
 	const canFill = hasFieldsFor(page, item);
 	const isLogin = item.category === "login";
+	const gives = givesTo(page, item);
 	const unclear =
 		login && !canFill && (item.username || item.password)
 			? page?.unclear
@@ -215,7 +232,7 @@ function Open({
 	if (asksForeign && page)
 		return (
 			<ForeignPage
-				item={item}
+				savedFor={savedFor ?? item.url ?? ""}
 				page={page}
 				isBusy={attempt.isRunning}
 				onBack={() => setAsksForeign(false)}
@@ -236,6 +253,11 @@ function Open({
 				>
 					{m.window_fill()}
 				</Button>
+			)}
+			{canFill && gives && (
+				<p className="-mt-1 mb-2.5 px-1 text-pretty text-small">
+					{m.list_gives({ values: namesOf(gives, m) })}
+				</p>
 			)}
 			{login?.isExact && page?.serverWaits && (
 				<Button
@@ -340,6 +362,7 @@ function StepRow({
 	const { m } = useI18n();
 	const { copyStep } = useCopy();
 	const label = stepLabel(step.name);
+	const isNext = useNextStep(item.id) === step.name;
 	const isCode = step.name === "code";
 	const hides = step.isSecret && !isCode;
 	return (
@@ -376,7 +399,8 @@ function StepRow({
 			)}
 			<span
 				{...useCopied(placeOf(item, step.name))}
-				className="group/copy pointer-events-none grid size-tap place-items-center text-ink-quiet group-hover/value:text-ink"
+				data-next={isNext || undefined}
+				className="group/copy pointer-events-none grid size-tap place-items-center text-ink-quiet group-hover/value:text-ink data-next:text-brand"
 			>
 				<CopySign />
 			</span>

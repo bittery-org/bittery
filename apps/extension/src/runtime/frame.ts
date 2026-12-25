@@ -13,6 +13,11 @@ export interface OpenFrame {
 	close(): void;
 	/** Says what comes next, where somebody shows the fields. */
 	point(step: PointStep): void;
+	/** Leaves only what has this in it. */
+	filter(text: string): void;
+	/** Takes the row that is marked, if there is one now. */
+	take(): void;
+	isMarked(): boolean;
 }
 
 interface Hears {
@@ -44,6 +49,7 @@ export async function openFrame(
 	const port = await connectToRuntime(LIST_PORT);
 	const element = document.createElement("iframe");
 	let isOpen = true;
+	let isMarked = false;
 	const close = (isFieldNext = false) => {
 		if (!isOpen) return;
 		isOpen = false;
@@ -68,6 +74,9 @@ export async function openFrame(
 				root.append(element);
 				return;
 			}
+			case "marked":
+				isMarked = message.isMarked;
+				return;
 			case "height":
 				return hears.height(Math.max(message.height, 0));
 			case "fill":
@@ -84,5 +93,9 @@ export async function openFrame(
 		close,
 		point: (step) =>
 			port.postMessage({ type: "point", step } satisfies FromListPage),
+		filter: (text) =>
+			port.postMessage({ type: "filter", text } satisfies FromListPage),
+		isMarked: () => isMarked,
+		take: () => port.postMessage({ type: "take" } satisfies FromListPage),
 	};
 }

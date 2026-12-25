@@ -78,6 +78,22 @@ function setUp(
 	return { asked, next, later, tab, window, page, desk };
 }
 
+test("of a card or a person the page gets only what somebody has read", async () => {
+	const { asked, desk, page } = setUp();
+	desk.allow({ ...wish, only: ["name", "postalCode"] });
+	const values = ["postalCode", "phone", "name", "dateOfBirth"];
+	await page().say({ type: "wanted", values });
+	expect(asked).toMatchObject([{ wanted: ["name", "postalCode"] }]);
+	// Nothing of it is left when the page wants something else altogether.
+	desk.allow({ ...wish, only: ["name"] });
+	const other = page();
+	await other.say({ type: "wanted", values: ["phone"] });
+	desk.allow(wish);
+	await page().say({ type: "wanted", values: ["name", "cardNumber"] });
+	expect(asked).toHaveLength(1);
+	expect(other.end.isClosed).toBe(true);
+});
+
 test("the page that was chosen gets the values, for the address of its Port", async () => {
 	const { asked, window, page } = setUp();
 	await window.say(wish);
@@ -257,4 +273,32 @@ test("a made password goes once into the page that it is for, and nothing of an 
 	await wrong.say(wanted);
 	expect(wrong.received).toEqual([]);
 	expect(wrong.end.isClosed).toBe(true);
+});
+
+test("a login that has nothing for the page has filled in nothing", async () => {
+	const { window, page } = setUp(async () => [], true);
+	await window.say(wish);
+	const tab = page();
+	await tab.say(wanted);
+	expect(tab.received).toEqual([]);
+	expect(tab.end.isClosed).toBe(true);
+	expect(window.received).toEqual(["ready", "nothing"]);
+});
+
+test("whoever wants a single value gets only this one, here and later", async () => {
+	const { asked, tab, desk, page } = setUp(undefined, false);
+	desk.allow({ ...wish, only: ["password"] });
+	await page().say(wanted);
+	expect(asked).toEqual([
+		{
+			accountId: "a",
+			itemId: "bank",
+			isForeign: false,
+			address: bank.origin,
+			wanted: ["password"],
+			place: null,
+		},
+	]);
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	expect(tab.looks).toBe(0);
 });

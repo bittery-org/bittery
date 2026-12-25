@@ -3,10 +3,14 @@ import {
 	ItemSearch,
 	kindName,
 	labelOf,
+	lastCopied,
 	latestFirst,
 	NewAddressNotice,
+	NothingHereYet,
+	OfflineLine,
 	readShortForm,
 	useCopyKeys,
+	useHasNothingYet,
 	useItems,
 	usePlatform,
 	VaultSign,
@@ -53,6 +57,7 @@ import { Entry } from "./entry";
 import { Heading, Sheet } from "./frame";
 import {
 	fillIn,
+	givesTo,
 	hasFieldsFor,
 	hostOf,
 	openWebsite,
@@ -112,7 +117,8 @@ export function Home({
 	);
 	const input = useRef<HTMLInputElement>(null);
 	useEffect(() => input.current?.focus(), []);
-	const parts = isSearching ? found : start.parts;
+	const hasNothingYet = useHasNothingYet();
+	const parts = hasNothingYet ? [] : isSearching ? found : start.parts;
 	const rows = parts.flatMap((part) =>
 		part.kind === "items"
 			? part.items.map(({ id }) => id)
@@ -120,8 +126,10 @@ export function Home({
 				? part.vaults.map(({ id }) => `vault:${id}`)
 				: [],
 	);
-	// A single Login for this page is the answer, so it lies open until somebody closes it.
-	const shownId = openId === undefined && !isSearching ? start.onlyId : openId;
+	// Whoever copies wants the next value. A single Login for this page is the answer.
+	const [copiedId] = useState(() => lastCopied()?.itemId ?? "");
+	const firstId = rows.includes(copiedId) ? copiedId : start.onlyId;
+	const shownId = openId === undefined && !isSearching ? firstId : openId;
 	useCopyKeys(shownId ?? rows[chosen] ?? null);
 
 	const search = (next: string) => {
@@ -137,11 +145,13 @@ export function Home({
 	};
 	const wishFor = (
 		{ tabId, address }: PageBelow,
-		{ accountId, id: itemId }: Item,
+		item: Item,
 		isForeign: boolean,
 	) => {
 		const { origin } = new URL(address);
-		return { tabId, origin, accountId, itemId, isForeign };
+		const { accountId, id: itemId } = item;
+		const only = givesTo(page, item);
+		return { tabId, origin, accountId, itemId, isForeign, only };
 	};
 	const fill = async (item: Item, isForeign: boolean): Promise<boolean> => {
 		if (page === null) return false;
@@ -176,8 +186,9 @@ export function Home({
 			const row = rows[Math.max(0, chosen)];
 			const item = listedItems.find(({ id }) => id === row);
 			const login = item && start.loginOf(item);
-			// Whoever searched, or whose page has no encryption, sees first what it is.
-			const isClear = !isSearching && !login?.losesEncryption;
+			// Whoever searched, or whose page has no encryption, sees first what it is. Of a card or a person
+			// they read what goes over.
+			const isClear = !isSearching && login && !login.losesEncryption;
 			const isMeant = login !== undefined || item?.category !== "login";
 			if (
 				item &&
@@ -207,6 +218,10 @@ export function Home({
 			<header className="sticky top-0 z-1 flex items-center gap-2.5 bg-page px-4 pt-3 pb-2.5">
 				<SearchField
 					ref={input}
+					role="combobox"
+					aria-expanded={rows.length > 0}
+					aria-controls="results"
+					aria-activedescendant={rows[chosen]}
 					value={query}
 					onChange={search}
 					onClear={query ? () => search("") : undefined}
@@ -229,8 +244,14 @@ export function Home({
 					</MenuItem>
 				</AccountMenu>
 			</header>
-			<div className="flex flex-1 flex-col px-4 pb-4 [&>*]:shrink-0">
+			<div
+				id="results"
+				role="listbox"
+				aria-label={m.search_hits()}
+				className="isolate flex flex-1 flex-col px-4 pb-4 [&>*]:shrink-0"
+			>
 				<NewAddressNotice />
+				{hasNothingYet ? <NothingHereYet /> : <OfflineLine />}
 				{vault && (
 					<div className="flex items-center gap-2 px-1 pt-1 pb-2.5">
 						<IconButton label={m.ui_back()} onClick={() => enter(undefined)}>
@@ -240,7 +261,7 @@ export function Home({
 						<b className="truncate font-medium">{vault.name}</b>
 					</div>
 				)}
-				{state === "loading" ? (
+				{state === "loading" && !hasNothingYet ? (
 					<div className="grid flex-1 animate-late place-items-center text-ink-quiet">
 						<Spinner className="size-5" />
 					</div>
@@ -255,6 +276,7 @@ export function Home({
 											item={item}
 											query={query}
 											login={start.loginOf(item)}
+											savedFor={start.besideOf(item)?.address}
 											page={page}
 											onFill={fill}
 											onPoint={point}
@@ -320,9 +342,17 @@ function VaultDoor({
 	const { m } = useI18n();
 	const { items } = useItems();
 	const count = items.filter((item) => item.vaultId === vault.id).length;
+	const row = useRef<HTMLButtonElement>(null);
+	useEffect(() => {
+		if (isChosen) row.current?.scrollIntoView({ block: "nearest" });
+	}, [isChosen]);
 	return (
 		<li className="not-first:border-t">
 			<button
+				ref={row}
+				id={`vault:${vault.id}`}
+				role="option"
+				aria-selected={isChosen}
 				type="button"
 				onClick={onEnter}
 				data-chosen={isChosen || undefined}
@@ -372,11 +402,14 @@ function useStart(
 	const people = fitting("identity");
 	const cards = fitting("credit-card");
 	const isAnyHere = here.length + people.length + cards.length > 0;
+	/** Other services of the same computer at home. None of them is meant here. */
+	const sameHost = page?.found.sameHost ?? [];
+	const beside = sameHost.flatMap(({ itemId }) => byId.get(itemId) ?? []);
 	const recent = usedLast
 		.filter(
 			(item) =>
 				item.lastUsedAt !== null &&
-				![...here, ...people, ...cards].includes(item),
+				![...here, ...beside, ...people, ...cards].includes(item),
 		)
 		.slice(0, MOST_RECENT);
 	const similar = page?.found.similar;
@@ -427,9 +460,18 @@ function useStart(
 				<SimilarPage
 					login={similar.login}
 					isSuspicious={similar.isSuspicious}
-					host={hostOf(page.host)}
+					host={page.host}
 				/>,
 			),
+		);
+	else if (page && here.length === 0 && beside.length > 0)
+		parts.push(
+			{
+				kind: "heading",
+				key: "for-beside",
+				children: m.window_same_host(),
+			},
+			{ kind: "items", key: "beside", items: beside, isHere: true },
 		);
 	else if (page && here.length > 0) {
 		parts.push({
@@ -486,10 +528,14 @@ function useStart(
 	return {
 		parts,
 		onlyId: here.length === 1 ? here[0]?.id : null,
+		/** What it was saved for, where that is another service of the same computer. */
+		besideOf: (item: Item) => sameHost.find((it) => it.itemId === item.id),
 		loginOf: (item: Item) => logins.find(({ itemId }) => itemId === item.id),
 		/** Only where it is not the address of the page itself. */
 		addressOf: (item: Item): string | undefined => {
-			const login = logins.find(({ itemId }) => itemId === item.id);
+			const login = [...logins, ...sameHost].find(
+				({ itemId }) => itemId === item.id,
+			);
 			if (login === undefined || login.isExact) return undefined;
 			return [hostOf(login.address), login.userName]
 				.filter(Boolean)

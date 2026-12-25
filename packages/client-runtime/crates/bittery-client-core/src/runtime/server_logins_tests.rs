@@ -19,6 +19,8 @@ async fn device() -> TestRuntime {
         ("www", "https://www.stage.leine-bank.example"),
         ("port", "https://stage.leine-bank.example:8443"),
         ("local", "http://localhost:3000"),
+        ("photos", "http://nas.fritz.box:5000"),
+        ("printer", "http://drucker.fritz.box"),
     ] {
         let mut draft = login(item_id);
         if let ItemDraft::Login(login) = &mut draft {
@@ -83,7 +85,11 @@ async fn only_a_login_for_exactly_this_host_and_port_counts() {
         ["port"]
     );
     assert_eq!(ids(&device, "http://localhost:3000/").await, ["local"]);
+    assert_eq!(ids(&device, "http://nas.fritz.box:5000/").await, ["photos"]);
+    assert_eq!(ids(&device, "http://drucker.fritz.box/").await, ["printer"]);
     for other in [
+        "http://nas.fritz.box:8080",
+        "http://nas.fritz.box",
         "http://localhost:3001",
         "https://other.leine-bank.example",
         "https://stage.leine-bank.example.evil.example",

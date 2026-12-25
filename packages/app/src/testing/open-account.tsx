@@ -9,6 +9,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render } from "@testing-library/react";
 import type { ReactNode } from "react";
 
+/** For the packages that have no testing library of their own. */
+export { cleanup, fireEvent, screen } from "@testing-library/react";
+
 // The DOM of the tests has these only at its window.
 Object.assign(globalThis, {
 	innerHeight: 800,
@@ -156,6 +159,8 @@ export async function openAccounts(...accountIds: string[]) {
 			vaults: ReturnType<typeof vault>[],
 			items: ReturnType<typeof login>[],
 			accountId = first,
+			/** When somebody used an Item last. */
+			lastUsed: Record<string, string> = {},
 		) =>
 			answersIn(() => {
 				revision += 1;
@@ -165,7 +170,7 @@ export async function openAccounts(...accountIds: string[]) {
 						accountId,
 						replicaRevision: String(revision),
 						nextVaultColor: "blue",
-						lastUsed: { items: {}, vaults: {} },
+						lastUsed: { items: lastUsed, vaults: {} },
 						vaults,
 						items: items.map((item) => ({ ...item, accountId })),
 					},

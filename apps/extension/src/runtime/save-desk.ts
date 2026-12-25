@@ -13,6 +13,7 @@ import type {
 	SentLogin,
 } from "./save-messages";
 import { ready } from "./store";
+import { whoseOf } from "./whose";
 
 type Port = Pick<
 	chrome.runtime.Port,
@@ -99,6 +100,11 @@ export function createSaveDesk(
 		savedAt?: number;
 	}
 	const typedIn = new Map<number, Typed>();
+	/** Who signed in there last. */
+	const names = new Map<
+		number,
+		{ origin: string; userName: string; until: number }
+	>();
 
 	const forget = (tabId: number) => {
 		const typed = typedIn.get(tabId);
@@ -108,8 +114,9 @@ export function createSaveDesk(
 	};
 	client.session().subscribe(() => {
 		const { state, accounts } = client.session().getSnapshot();
-		if (state !== "loading" && accounts.length === 0)
-			for (const tabId of [...typedIn.keys()]) forget(tabId);
+		if (state === "loading" || accounts.length > 0) return;
+		for (const tabId of [...typedIn.keys()]) forget(tabId);
+		names.clear();
 	});
 
 	const watch = (tabId: number, typed: Typed) => {
@@ -179,15 +186,18 @@ export function createSaveDesk(
 				if (userName === "" && password === "") return;
 				const { state, accounts } = client.session().getSnapshot();
 				if (state !== "loading" && accounts.length === 0) return;
-				const before = typedIn.get(tabId);
-				const isNext =
-					before?.origin === origin &&
-					before.password === "" &&
-					userName === "";
 				forget(tabId);
+				// The page for the password does not say whose it is, however often it is sent.
+				const before = names.get(tabId);
+				const isKnown = before?.origin === origin && Date.now() < before.until;
+				const name = userName.trim() || (isKnown ? before.userName : "");
+				if (name) {
+					const until = Date.now() + forgetAfterMs;
+					names.set(tabId, { origin, userName: name, until });
+				} else names.delete(tabId);
 				const typed: Typed = {
 					origin,
-					userName: isNext ? before.userName : userName.trim(),
+					userName: name,
 					password,
 					since: Date.now(),
 				};
@@ -235,8 +245,15 @@ async function ask(
 				act: async () => null,
 			};
 		case "changed": {
+			const whose = whoseOf(
+				client.session().getSnapshot().accounts,
+				answer.logins,
+				({ title, userName, vaultName }) =>
+					JSON.stringify([title, userName, vaultName]),
+			);
 			const logins = answer.logins.map(
-				(it): LoginToChange => ({
+				(it, at): LoginToChange => ({
+					account: whose[at] ?? null,
 					title: it.title,
 					userName: it.userName,
 					vaultName: it.vaultName,
@@ -392,10 +409,16 @@ const askWhere = (
 		const place =
 			chosen.type === "save" ? about.places[chosen.place] : undefined;
 		if (place === undefined) throw nothingChosen();
-		const { accountId, vaultId: targetVaultId, name } = place;
-		if (place !== now)
-			await client.moveItem({ accountId, itemId, targetVaultId });
-		return saved(name, "undo", undoNew(client, place, itemId));
+		if (place === now)
+			return saved(now.name, "undo", undoNew(client, now, itemId));
+		const moveTo = ({ accountId, vaultId: targetVaultId }: PlaceToSave) =>
+			client.moveItem({ accountId, itemId, targetVaultId });
+		await moveTo(place);
+		// Only the move goes back. The login itself was saved before.
+		return saved(place.name, "undo", async () => {
+			await moveTo(now);
+			return saved(now.name, null);
+		});
 	},
 });
 

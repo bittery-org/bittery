@@ -156,3 +156,37 @@ async fn a_first_load_that_fails_does_not_go_on_for_ever() {
         assert_eq!(new.offline(), None);
     }
 }
+
+/// Nobody waits for the first load to begin something.
+#[tokio::test]
+async fn what_somebody_makes_before_everything_is_here_is_shown() {
+    let server = server();
+    server.add_item(HOME, "bank", &login("Bank"));
+    let new = signed_in(&server, stall).await;
+    let account_id = status(&new.device).account_id;
+    let create = RuntimeRequest::CreateVault {
+        account_id: account_id.clone(),
+        name: "New".into(),
+        vault_type: crate::CreateVaultType::Personal,
+        icon: "house".into(),
+        short_form: None,
+        color: None,
+    };
+    let created = new.device.request(create).await.unwrap();
+    let RuntimeResponse::VaultCreationAccepted { vault_id, .. } = created else {
+        panic!("the Vault is accepted")
+    };
+    assert_eq!(new.shows(), all(0));
+    new.device.advance(1_000).await;
+    let create = RuntimeRequest::CreateItem {
+        account_id,
+        vault_id,
+        draft: login("Made here"),
+    };
+    new.device.accept(create).await;
+    assert_eq!(new.shows(), all(1));
+
+    server.change(|state| state.stalled = None);
+    new.device.settle().await;
+    assert_eq!(new.shows(), all(2));
+}

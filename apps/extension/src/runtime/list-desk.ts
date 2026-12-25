@@ -8,11 +8,18 @@
 
 import type {
 	BiometricHardware,
+	PageValue,
 	RuntimeClient,
 } from "@bittery/client-runtime/client";
 import type { AppLink } from "./app-link";
-import type { FillDesk } from "./fill-desk";
-import type { FillKind, FillWish, MadeWish } from "./fill-messages";
+import { type CodeTarget, readCode, targetsFor, withCodes } from "./code-desk";
+import { type FillDesk, wantedOf } from "./fill-desk";
+import {
+	type FillKind,
+	type FillWish,
+	KIND_OF,
+	type MadeWish,
+} from "./fill-messages";
 import type {
 	FromListFrame,
 	FromListPage,
@@ -20,13 +27,16 @@ import type {
 	ListRow,
 	PointContent,
 	PointStep,
+	TakeMarked,
 	ToListPage,
 } from "./list-messages";
 import type { Website } from "./passkey-desk";
 import type { Question } from "./save-desk";
 import { UNDO_FOR_MS } from "./save-desk";
 import type { SaveContent, SaveFailed } from "./save-messages";
+import type { OnlyValue } from "./shortcut-messages";
 import { ready } from "./store";
+import { whoseOf } from "./whose";
 
 type Port = Pick<
 	chrome.runtime.Port,
@@ -34,19 +44,39 @@ type Port = Pick<
 >;
 type Client = Pick<
 	RuntimeClient,
-	"session" | "items" | "findLogins" | "makePassword" | "noteMadePassword"
+	| "session"
+	| "items"
+	| "findLogins"
+	| "makePassword"
+	| "noteMadePassword"
+	| "readTotpLink"
+	| "setLoginCode"
 >;
 
 const MOST_ROWS = 20;
+/** Until the list is off the page, so that it covers no code. */
+const HIDDEN_AFTER_MS = 150;
+/** As long as somebody may take to unlock and go on where they were. */
+const BACK_FOR_MS = 2 * 60_000;
 /** How long "Saved" stands there. */
 const SAID_FOR_MS = 2_500;
 const KINDS: readonly FillKind[] = ["login", "card", "person"];
+const ONLY: readonly OnlyValue[] = ["userName", "password", "oneTimeCode"];
 /** As long as anywhere in Bittery, and what Core can make. */
 const USUAL_LENGTH = 16;
 const SHORTEST = 8;
 const LONGEST = 40;
 
 type ListKind = FillKind | "newPassword";
+
+/** What the page says about the field. */
+interface Wanted {
+	/** The most characters of a new password. */
+	longest: number;
+	values: PageValue[];
+	/** It takes a one-time code. */
+	isCode: boolean;
+}
 
 interface Choice {
 	accountId: string;
@@ -55,7 +85,14 @@ interface Choice {
 
 interface Found {
 	content: ListContent | SaveContent | PointContent;
+	/** One for each of `all`. */
 	choices: Choice[];
+	/** Every row, with what somebody can write to find it. */
+	all?: { row: ListRow; words: string }[];
+	/** Logins that may get one-time codes. */
+	targets?: CodeTarget[];
+	/** What the page showed for that. */
+	link?: string;
 	/** Set while somebody shows the fields. */
 	pointing?: ReturnType<FillDesk["pointing"]>;
 	/** Set for the question whether to save something. */
@@ -73,7 +110,10 @@ export function createListDesk(
 		allow,
 		pointing,
 		openWindow,
+		closeWindow,
+		listAgain,
 		questionFor,
+		takePicture,
 		activeAccount,
 		app,
 	}: {
@@ -81,7 +121,12 @@ export function createListDesk(
 		allow: (wish: FillWish | MadeWish) => void;
 		pointing: FillDesk["pointing"];
 		openWindow: (tabId: number) => Promise<boolean>;
+		closeWindow: () => void;
+		/** Opens the list at the same field, if the page still has it. */
+		listAgain: (tabId: number) => Promise<boolean>;
 		questionFor: (tabId: number) => Question | undefined;
+		/** What somebody sees of this page now. */
+		takePicture: (tabId: number, origin: string) => Promise<string | null>;
 		/** The one that the small window shows. */
 		activeAccount: () => string | null;
 		app: Pick<
@@ -93,12 +138,15 @@ export function createListDesk(
 	interface Open extends Found {
 		id: string;
 		kind?: ListKind;
-		longest: number;
+		asked: Wanted;
+		only?: OnlyValue;
 		website: Website;
 		page: Port;
 		frame?: Port;
 		isAnswered?: boolean;
 		isBusy?: boolean;
+		isMarked?: boolean;
+		height: number;
 		timer?: ReturnType<typeof setTimeout>;
 	}
 	/** By their ids. */
@@ -118,21 +166,60 @@ export function createListDesk(
 		list.frame?.disconnect();
 	};
 
+	/** Where somebody was when they went to the window to unlock. */
+	let cameFrom: { tabId: number; isList: boolean; until: number } | undefined;
+	const goToWindow = async (list: Open) => {
+		const { type } = list.content;
+		const { tabId } = list.website;
+		if (type === "locked" || type === "saveLocked") {
+			const until = Date.now() + BACK_FOR_MS;
+			cameFrom = { tabId, isList: type === "locked", until };
+		}
+		close(list);
+		await openWindow(tabId);
+	};
+	const goBack = async () => {
+		const from = cameFrom;
+		cameFrom = undefined;
+		if (!from || Date.now() > from.until) return;
+		// A question comes back by itself, below the window.
+		if (!from.isList || (await listAgain(from.tabId))) closeWindow();
+	};
+
+	/** The page only hears whether there is a marked row. */
+	const showNow = (list: Open, content: Open["content"]) => {
+		list.content = content;
+		list.frame?.postMessage(content);
+		const isMarked = content.type === "rows" && content.marked !== null;
+		if (isMarked === (list.isMarked ?? false)) return;
+		list.isMarked = isMarked;
+		list.page.postMessage({ type: "marked", isMarked } satisfies ToListPage);
+	};
+
 	const act = async (list: Open, message: FromListFrame) => {
 		const { origin, tabId } = list.website;
 		switch (message.type) {
-			case "height":
+			case "height": {
+				const height = Number(message.height) || 0;
+				list.height = height;
 				return list.page.postMessage({
 					type: "height",
-					height: Number(message.height) || 0,
+					height,
 				} satisfies ToListPage);
+			}
 			case "choose": {
 				const choice = list.choices[message.row];
 				if (choice === undefined) return;
 				app.noteUse();
 				if (isLocked()) await app.settled();
 				if (!lists.has(list.id)) return;
-				allow({ ...choice, tabId, origin, isForeign: false });
+				// Of a card or a person only what the row says goes over.
+				const { content, only: single } = list;
+				const only =
+					content.type === "rows" && content.kind !== "login"
+						? content.gives
+						: single && [single];
+				allow({ ...choice, tabId, origin, isForeign: false, only });
 				list.page.postMessage({ type: "fill" } satisfies ToListPage);
 				return close(list);
 			}
@@ -149,16 +236,54 @@ export function createListDesk(
 				}
 				return close(list);
 			}
-			case "openWindow":
-				// The question comes back by itself once Bittery is open.
-				close(list);
-				await openWindow(tabId);
+			case "readCode": {
+				const { targets, content } = list;
+				if (!targets || content.type !== "code" || list.isBusy) return;
+				list.isBusy = true;
+				app.noteUse();
+				const height = (height: number) =>
+					list.page.postMessage({
+						type: "height",
+						height,
+					} satisfies ToListPage);
+				height(0);
+				await new Promise((resolve) => setTimeout(resolve, HIDDEN_AFTER_MS));
+				const code = await takePicture(tabId, origin)
+					.then((picture) => readCode(client, picture, targets))
+					.catch(() => null);
+				list.isBusy = false;
+				if (!lists.has(list.id)) return;
+				list.link = code?.link;
+				list.content = { ...content, step: code?.step ?? { type: "notFound" } };
+				height(list.height);
+				list.frame?.postMessage(list.content);
 				return;
+			}
+			case "setUpCode": {
+				const { link } = list;
+				const target = list.targets?.[message.login];
+				if (!link || !target || list.isBusy) return;
+				list.isBusy = true;
+				const { accountId, itemId } = target;
+				try {
+					await client.setLoginCode({ accountId, itemId, link });
+				} catch {
+					list.isBusy = false;
+					list.frame?.postMessage({ type: "failed" } satisfies SaveFailed);
+					return;
+				}
+				if (!lists.has(list.id)) return;
+				// The website wants to see the first code at once.
+				const only = ["oneTimeCode"] as const;
+				allow({ tabId, origin, accountId, itemId, isForeign: false, only });
+				list.page.postMessage({ type: "fill" } satisfies ToListPage);
+				return close(list);
+			}
+			case "openWindow":
+				return goToWindow(list);
 			case "unlock": {
 				if (await app.unlock()) return;
-				close(list);
-				await openWindow(tabId);
-				return;
+				return goToWindow(list);
 			}
 			case "answer": {
 				const { question } = list;
@@ -222,19 +347,26 @@ export function createListDesk(
 			!accounts.some(({ access }) => access === "unlocked")
 		);
 	};
-	/** A list that was locked shows what is in it as soon as it is open. */
+	/** A list goes with its Account. One that was locked shows what is in it as soon as it is open. */
 	client.session().subscribe(() => {
 		const { accounts } = client.session().getSnapshot();
-		if (!accounts.some(({ access }) => access === "unlocked")) return;
+		const open = accounts.filter(({ access }) => access === "unlocked");
+		const isOpen = (it: { accountId: string }) =>
+			open.some(({ accountId }) => accountId === it.accountId);
+		for (const list of [...lists.values()])
+			if (![...list.choices, ...(list.targets ?? [])].every(isOpen))
+				close(list);
+		if (open.length === 0) return;
+		void goBack().catch(() => {});
 		for (const list of lists.values()) {
 			if (list.content.type !== "locked" || list.kind === undefined) continue;
-			const { kind, website } = list;
+			const { kind, website, asked } = list;
 			list.kind = undefined;
-			void find(client, kind, website.origin, null, list.longest).then(
+			void find(client, kind, website.origin, null, asked).then(
 				(found) => {
 					if (found === null) return close(list, true);
 					Object.assign(list, found);
-					list.frame?.postMessage(found.content);
+					showNow(list, found.content);
 				},
 				() => close(list, true),
 			);
@@ -246,6 +378,8 @@ export function createListDesk(
 			const { tabId, origin } = website;
 			let mine: Open | undefined;
 			let isGone = false;
+			/** What somebody has written into the field meanwhile. */
+			let text: string | undefined;
 			port.onDisconnect.addListener(() => {
 				isGone = true;
 				if (!mine || !lists.delete(mine.id)) return;
@@ -253,6 +387,19 @@ export function createListDesk(
 				mine.frame?.disconnect();
 			});
 			port.onMessage.addListener(async (message: FromListPage) => {
+				if (message.type === "filter") {
+					// It may still look for them.
+					text = textFrom(message);
+					const next = mine && filtered(mine, text);
+					if (mine && next) showNow(mine, next);
+					else if (mine) close(mine);
+					return;
+				}
+				if (message.type === "take") {
+					if (mine?.content.type === "rows" && mine.content.marked !== null)
+						mine.frame?.postMessage({ type: "take" } satisfies TakeMarked);
+					return;
+				}
 				if (mine !== undefined) {
 					if (mine.content.type !== "point") return;
 					const step = stepFrom(message);
@@ -273,7 +420,11 @@ export function createListDesk(
 					asked === "newPassword"
 						? "newPassword"
 						: KINDS.find((it) => it === asked);
-				const longest = longestFrom(message);
+				const wanted: Wanted = {
+					longest: longestFrom(message),
+					values: wantedOf(message),
+					isCode: Object(message).isCode === true,
+				};
 				const question = questionFor(tabId);
 				const shows = asked === "point" ? pointing(website) : undefined;
 				const found: Found | null = shows
@@ -294,15 +445,20 @@ export function createListDesk(
 									kind,
 									origin,
 									app.biometrics(),
-									longest,
+									wanted,
 								).catch(() => null)
 							: null;
 				if (isGone) return;
-				if (found === null) return port.disconnect();
+				const content =
+					found && text !== undefined ? filtered(found, text) : found?.content;
+				if (!found || !content) return port.disconnect();
 				const list: Open = {
 					...found,
+					content,
 					kind,
-					longest,
+					asked: wanted,
+					only: ONLY.find((it) => it === Object(message).only),
+					height: 0,
 					id: crypto.randomUUID(),
 					website,
 					page: port,
@@ -315,6 +471,7 @@ export function createListDesk(
 					if (!list.isAnswered) close(list);
 				});
 				port.postMessage({ type: "show", id: mine.id } satisfies ToListPage);
+				showNow(mine, content);
 			});
 		},
 		serveFrame(port, tabId) {
@@ -353,13 +510,43 @@ const stepFrom = (message: unknown): PointStep => {
 	return step === "password" || step === "done" ? step : "userName";
 };
 
+/** Far more than anybody writes to find something. */
+const MOST_CHARACTERS = 200;
+
+const textFrom = (message: unknown): string => {
+	const { text } = Object(message);
+	return typeof text === "string" ? text.slice(0, MOST_CHARACTERS) : "";
+};
+
+/** Without marks and capitals, so that "muller" finds "Müller". */
+const plain = (text: string) =>
+	text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
+/**
+ * Only what fits stays there, and without a hit nothing does. The page sees whether the list is there, so
+ * it is only for logins, which belong to this page.
+ */
+function filtered({ all, content }: Found, text: string) {
+	if (content.type !== "rows" || content.kind !== "login" || !all) return null;
+	const rows = rowsFor(all, text);
+	return rows.length > 0 ? { ...content, rows, marked: null } : null;
+}
+
+function rowsFor(all: NonNullable<Found["all"]>, text: string): ListRow[] {
+	const wanted = plain(text).split(/\s+/).filter(Boolean);
+	return all
+		.filter(({ words }) => wanted.every((word) => words.includes(word)))
+		.slice(0, MOST_ROWS)
+		.map(({ row }) => row);
+}
+
 /** `null` when there is nothing to say at this field. */
 async function find(
 	client: Client,
 	kind: ListKind,
 	origin: string,
 	biometrics: BiometricHardware | null,
-	longest: number,
+	{ longest, values, isCode }: Wanted,
 ): Promise<Found | null> {
 	// Whoever makes one there would send it for everybody to read.
 	if (kind === "newPassword" && !hasEncryption(origin)) return null;
@@ -397,58 +584,103 @@ async function find(
 		const vaults = shown.get(accountId)?.vaults ?? [];
 		return vaults.find((vault) => vault.vaultId === vaultId);
 	};
-	const rowOf = (
-		accountId: string,
-		vaultId: string,
-		title: string,
-		note: string,
-		losesEncryption = false,
-	): ListRow => {
-		const vault = vaultOf(accountId, vaultId);
+	interface Entry extends Choice {
+		vaultId: string;
+		title: string;
+		note: string;
+		losesEncryption?: boolean;
+	}
+	const listOf = (
+		kind: FillKind,
+		gives: PageValue[],
+		entries: readonly Entry[],
+	): Found => {
+		const nameOf = (it: Entry) => vaultOf(it.accountId, it.vaultId)?.name ?? "";
+		const whose = whoseOf(accounts, entries, (it) =>
+			JSON.stringify([it.title, it.note, nameOf(it)]),
+		);
+		const all = entries.map((it, at) => {
+			const vault = vaultOf(it.accountId, it.vaultId);
+			const note = [it.note, vault?.name, whose[at]].filter(Boolean);
+			const row: ListRow = {
+				at,
+				title: it.title,
+				note: note.join(" · "),
+				vault: {
+					color: vault?.color ?? "neutral",
+					icon: vault?.icon ?? null,
+					imageUrl: vault?.imageUrl ?? null,
+				},
+				losesEncryption: it.losesEncryption ?? false,
+			};
+			return { row, words: plain(`${row.title} ${row.note}`) };
+		});
 		return {
-			title,
-			note: [note, vault?.name].filter(Boolean).join(" · "),
-			vault: {
-				color: vault?.color ?? "neutral",
-				icon: vault?.icon ?? null,
-				imageUrl: vault?.imageUrl ?? null,
+			all,
+			choices: entries.map(({ accountId, itemId }) => ({ accountId, itemId })),
+			content: {
+				type: "rows",
+				kind,
+				gives,
+				// Of a card or a person somebody has to read first what goes over.
+				marked: kind === "login" ? 0 : null,
+				rows: rowsFor(all, ""),
 			},
-			losesEncryption,
 		};
 	};
 
 	if (kind === "login") {
-		const { logins, similar } = await client.findLogins(origin);
+		const found = await client.findLogins(origin);
+		const { similar, sameHost } = found;
+		// Where a page wants nothing but a code, the others have nothing for it.
+		const logins = isCode
+			? await withCodes(client, found.logins)
+			: found.logins;
+		const targets =
+			isCode && hasEncryption(origin)
+				? await targetsFor(client, found.logins)
+				: [];
+		if (targets.length > 0)
+			return {
+				content: {
+					type: "code",
+					host: new URL(origin).host,
+					logins: targets.map(
+						({ accountId: _, itemId: __, ...login }) => login,
+					),
+					step: { type: "offer" },
+				},
+				choices: [],
+				targets,
+			};
 		if (logins.length === 0)
-			return similar
+			// Which one it could be is said in the window, with both addresses.
+			return similar || sameHost?.length
 				? {
-						content: { type: "similar", isSuspicious: similar.isSuspicious },
+						content: {
+							type: "similar",
+							isSuspicious: similar?.isSuspicious ?? false,
+						},
 						choices: [],
 					}
 				: null;
-		const first = logins.slice(0, MOST_ROWS);
-		const hasTwins = new Set(first.map(({ title }) => title)).size > 1;
-		return {
-			choices: first.map(({ accountId, itemId }) => ({ accountId, itemId })),
-			content: {
-				type: "rows",
-				kind,
-				rows: first.map((it) =>
-					rowOf(
-						it.accountId,
-						it.vaultId,
-						it.userName || it.title,
-						hasTwins && it.userName ? it.title : "",
-						it.losesEncryption,
-					),
-				),
-			},
-		};
+		const hasTwins = new Set(logins.map(({ title }) => title)).size > 1;
+		return listOf(
+			kind,
+			[],
+			logins.map((it) => ({
+				...it,
+				title: it.userName || it.title,
+				note: hasTwins && it.userName ? it.title : "",
+			})),
+		);
 	}
 	// Core refuses them there, whoever chooses.
 	if (!hasEncryption(origin)) return null;
+	const gives = values.filter((it) => KIND_OF[it] === kind);
+	if (gives.length === 0) return null;
 	const category = kind === "card" ? "credit-card" : "identity";
-	const rows = [...shown].flatMap(([accountId, items]) =>
+	const entries = [...shown].flatMap(([accountId, items]) =>
 		(items?.items ?? [])
 			.filter((it) => !it.deletedAt && !it.unsaved)
 			.flatMap(({ itemId, vaultId, data }) => {
@@ -461,23 +693,15 @@ async function find(
 							? (data.data.addresses?.[0]?.street ?? "")
 							: "";
 				const usedAt = items?.lastUsed.items[itemId] ?? "";
-				return [
-					{
-						usedAt,
-						choice: { accountId, itemId },
-						row: rowOf(accountId, vaultId, title, note),
-					},
-				];
+				return [{ accountId, itemId, vaultId, title, note, usedAt }];
 			}),
 	);
-	if (rows.length === 0) return null;
-	const first = rows
-		.sort((a, b) => b.usedAt.localeCompare(a.usedAt))
-		.slice(0, MOST_ROWS);
-	return {
-		choices: first.map(({ choice }) => choice),
-		content: { type: "rows", kind, rows: first.map(({ row }) => row) },
-	};
+	if (entries.length === 0) return null;
+	return listOf(
+		kind,
+		gives,
+		entries.sort((a, b) => b.usedAt.localeCompare(a.usedAt)),
+	);
 }
 
 export function hasEncryption(origin: string): boolean {

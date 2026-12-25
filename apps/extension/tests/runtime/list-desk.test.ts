@@ -65,20 +65,26 @@ function setUp({
 	access = "unlocked",
 	logins = [LOGIN],
 	similar = undefined as unknown,
+	sameHost = undefined as unknown,
 	question = undefined as Question | undefined,
 	appHelps = false,
 	isPointing = false,
 	canNote = true,
+	accounts = undefined as { accountId: string; access: string }[] | undefined,
+	codes = [] as string[],
+	hasField = true,
 } = {}) {
 	const session = store({
 		state: access,
-		accounts: [{ accountId: "a", access }],
+		accounts: accounts ?? [{ accountId: "a", access }],
 	});
 	const allowed: (FillWish | MadeWish)[] = [];
 	const noted: unknown[] = [];
 	const recipes: unknown[] = [];
 	const windows: number[] = [];
 	const cancelled: number[] = [];
+	/** The way back from the window. */
+	const went: string[] = [];
 	const asked: string[] = [];
 	const client = {
 		session: () => session,
@@ -87,7 +93,16 @@ function setUp({
 				state: "ready",
 				value: {
 					vaults: [{ vaultId: "home", name: "Private", color: "teal" }],
-					items: [card("Family card", "5100"), card("Own card", "4242")],
+					items: [
+						card("Family card", "5100"),
+						card("Own card", "4242"),
+						...codes.map((itemId) => ({
+							itemId,
+							vaultId: "home",
+							hasTotp: true,
+							data: { category: "login", data: { title: itemId } },
+						})),
+					],
 					lastUsed: { items: { "Own card": "2026-12-24T10:00:00Z" } },
 				},
 			}),
@@ -101,7 +116,7 @@ function setUp({
 		},
 		findLogins: async (origin: string) => {
 			asked.push(origin);
-			return { logins, similar };
+			return { logins, similar, sameHost };
 		},
 	} as unknown as RuntimeClient;
 	const desk = createListDesk(client, {
@@ -111,6 +126,11 @@ function setUp({
 				? { accountId: "a", cancel: () => cancelled.push(tabId) }
 				: undefined,
 		openWindow: async (tabId) => windows.push(tabId) > 0,
+		closeWindow: () => went.push("close"),
+		listAgain: async (tabId) => {
+			went.push(`list ${tabId}`);
+			return hasField;
+		},
 		questionFor: () => question,
 		activeAccount: () => "a",
 		app: {
@@ -139,18 +159,21 @@ function setUp({
 		await end.say({ type: "hello", id });
 		return end;
 	};
-	const change = (access: string) =>
-		session.change({ state: access, accounts: [{ accountId: "a", access }] });
+	const changeTo = (accounts: { accountId: string; access: string }[]) =>
+		session.change({ state: accounts[0]?.access ?? "", accounts });
+	const change = (access: string) => changeTo([{ accountId: "a", access }]);
 	return {
 		allowed,
 		noted,
 		recipes,
 		windows,
 		cancelled,
+		went,
 		asked,
 		open,
 		frame,
 		change,
+		changeTo,
 	};
 }
 
@@ -167,7 +190,10 @@ test("a choice in the frame lets the page ask for this one login", async () => {
 	const { allowed, asked, open, frame } = setUp();
 	const { page, id } = await open("login");
 	// The page itself hears nothing about what is in the list.
-	expect(page.received).toEqual([{ type: "show", id }]);
+	expect(page.received).toEqual([
+		{ type: "show", id },
+		{ type: "marked", isMarked: true },
+	]);
 	expect(asked).toEqual([bank.origin]);
 	const list = await frame(id);
 	expect(list.received).toMatchObject([
@@ -179,6 +205,7 @@ test("a choice in the frame lets the page ask for this one login", async () => {
 		{ ...bank, accountId: "a", itemId: "bank", isForeign: false },
 	]);
 	expect(page.received.slice(1)).toEqual([
+		{ type: "marked", isMarked: true },
 		{ type: "fill" },
 		{ type: "close", isFieldNext: false },
 	]);
@@ -212,7 +239,8 @@ test("a list that is gone chooses nothing", async () => {
 
 test("cards show four digits, the last used one first, and nothing without encryption", async () => {
 	const { open, frame } = setUp();
-	const { id } = await open("card");
+	const values = ["cardNumber"];
+	const { id } = await open("card", bank, { values });
 	const [content] = (await frame(id)).received;
 	expect(content).toMatchObject({
 		rows: [
@@ -222,12 +250,34 @@ test("cards show four digits, the last used one first, and nothing without encry
 	});
 	expect(JSON.stringify(content)).not.toContain("4242424242");
 	expect(JSON.stringify(content)).not.toContain("123");
-	const { page } = await open("card", {
-		...bank,
-		origin: "http://shop.example",
-	});
+	const shop = { ...bank, origin: "http://shop.example" };
+	const { page } = await open("card", shop, { values });
 	expect(page.received).toEqual([]);
 	expect(page.end.isClosed).toBe(true);
+});
+
+test("a list goes with the Account that is in it", async () => {
+	const codes = { codes: [] as string[] };
+	const both = [
+		{ accountId: "a", access: "unlocked" },
+		{ accountId: "b", access: "unlocked" },
+	];
+	for (const [kind, more] of [
+		["login", {}],
+		["card", { values: ["cardNumber"] }],
+	] as const) {
+		const { open, frame, changeTo } = setUp({ ...codes, accounts: both });
+		const { page, id } = await open(kind, bank, more);
+		const list = await frame(id);
+		await changeTo([both[0], { accountId: "b", access: "locked" }]);
+		expect(list.end.isClosed).toBe(kind === "card");
+		await changeTo([
+			{ accountId: "a", access: "locked" },
+			{ accountId: "b", access: "locked" },
+		]);
+		expect(list.end.isClosed).toBe(true);
+		expect(page.received.at(-1)).toEqual({ type: "close", isFieldNext: false });
+	}
 });
 
 test("while it is locked, and for a similar address, the list only leads to the window", async () => {
@@ -243,8 +293,34 @@ test("while it is locked, and for a similar address, the list only leads to the 
 	const fake = setUp({ logins: [], similar: { isSuspicious: true } });
 	const warning = await fake.frame((await fake.open("login")).id);
 	expect(warning.received).toEqual([{ type: "similar", isSuspicious: true }]);
+	const beside = setUp({ logins: [], sameHost: [LOGIN] });
+	const other = await beside.frame((await beside.open("login")).id);
+	expect(other.received).toEqual([{ type: "similar", isSuspicious: false }]);
+	await other.say({ type: "choose", row: 0 });
+	expect(beside.allowed).toEqual([]);
 	const nobody = setUp({ access: "signedOut" });
 	expect((await nobody.open("login")).page.end.isClosed).toBe(true);
+});
+
+test("whoever unlocks in the window goes on at the same field", async () => {
+	const unlockFrom = async (hasField: boolean, isAgain = false) => {
+		const it = setUp({ access: "locked", hasField });
+		const list = await it.frame((await it.open("login")).id);
+		await list.say({ type: "unlock" });
+		expect(it.went).toEqual([]);
+		await it.change("unlocked");
+		if (isAgain) await it.change("unlocked");
+		return it.went;
+	};
+	expect(await unlockFrom(true, true)).toEqual(["list 7", "close"]);
+	// The page has gone on. Then the window shows what there is.
+	expect(await unlockFrom(false)).toEqual(["list 7"]);
+
+	// Nobody came from a page.
+	const window = setUp({ access: "locked" });
+	await window.open("login");
+	await window.change("unlocked");
+	expect(window.went).toEqual([]);
 });
 
 test("what was refused is never called saved, and can be tried again", async () => {
@@ -369,4 +445,116 @@ test("a new password fits into its field, and is not made without encryption", a
 	expect(await lengthOf(6)).toBeNull();
 	const open = { ...bank, origin: "http://leine-bank.example" };
 	expect(await lengthOf(null, open)).toBeNull();
+});
+
+test("the row says what of a card goes into the page, and that is all", async () => {
+	const { allowed, open, frame } = setUp();
+	const values = ["cardNumber", "phone", "cardExpiry", "secret"];
+	const { id } = await open("card", bank, { values });
+	const list = await frame(id);
+	const gives = ["cardNumber", "cardExpiry"];
+	expect(list.received).toMatchObject([{ type: "rows", kind: "card", gives }]);
+	await list.say({ type: "choose", row: 0 });
+	expect(allowed).toMatchObject([{ itemId: "Own card", only: gives }]);
+	expect((await open("card", bank, { values: [] })).page.end.isClosed).toBe(
+		true,
+	);
+});
+
+const many = Array.from({ length: 30 }, (_, at) => ({
+	...LOGIN,
+	itemId: `login-${at}`,
+	userName: at === 27 ? "Jörg@müller.example" : `person-${at}`,
+}));
+
+test("whoever writes finds a login among all of them, and without a hit the list goes", async () => {
+	const { allowed, open, frame } = setUp({ logins: many });
+	const { page, id } = await open("login");
+	const list = await frame(id);
+	const rows = () => {
+		const last = list.received.at(-1);
+		return last?.type === "rows" ? last.rows.map(({ title }) => title) : [];
+	};
+	expect(rows()).toHaveLength(20);
+	expect(page.received.at(-1)).toEqual({ type: "marked", isMarked: true });
+	await page.say({ type: "filter", text: "jorg MULLER" });
+	expect(rows()).toEqual(["Jörg@müller.example"]);
+	// Enter belongs to the page again.
+	expect(page.received.at(-1)).toEqual({ type: "marked", isMarked: false });
+	await page.say({ type: "take" });
+	expect(list.received.at(-1)?.type).toBe("rows");
+	await list.say({ type: "choose", row: 27 });
+	expect(allowed).toMatchObject([{ itemId: "login-27" }]);
+
+	const other = setUp({ logins: many });
+	const none = await other.open("login");
+	await none.page.say({ type: "filter", text: "nobody" });
+	expect(none.page.received.at(-1)?.type).toBe("close");
+	// A card belongs to no website, so none hears whether there is one like this.
+	for (const text of ["Own", "nobody"]) {
+		const { page } = await other.open("card", bank, { values: ["cardNumber"] });
+		await page.say({ type: "filter", text });
+		expect(page.received.at(-1)?.type).toBe("close");
+	}
+});
+
+test("only the frame decides whether somebody has seen the marked row", async () => {
+	const { allowed, open, frame } = setUp();
+	const { page, id } = await open("login");
+	const list = await frame(id);
+	await page.say({ type: "take" });
+	expect(list.received.at(-1) as unknown).toEqual({ type: "take" });
+	expect(allowed).toEqual([]);
+	// A list without rows has nothing for it.
+	const locked = setUp({ access: "locked" });
+	const { page: closed } = await locked.open("login");
+	expect(closed.received).toHaveLength(1);
+});
+
+test("two that look the same say whose they are", async () => {
+	const person = (accountId: string, email: string, host: string) => ({
+		accountId,
+		access: "unlocked",
+		displayIdentity: { email, serverUrl: `https://${host}` },
+	});
+	const notes = async (...accounts: ReturnType<typeof person>[]) => {
+		const logins = accounts.map(({ accountId }) => ({ ...LOGIN, accountId }));
+		const { open, frame } = setUp({ logins, accounts });
+		const list = await frame((await open("login")).id);
+		const [content] = list.received;
+		return content?.type === "rows" ? content.rows.map(({ note }) => note) : [];
+	};
+	expect(await notes(person("a", "mira@home.example", "one.example"))).toEqual([
+		"Private",
+	]);
+	expect(
+		await notes(
+			person("a", "mira@home.example", "one.example"),
+			person("b", "mira@work.example", "one.example"),
+		),
+	).toEqual(["Private · mira@home.example", "Private · mira@work.example"]);
+	expect(
+		await notes(
+			person("a", "mira@home.example", "one.example"),
+			person("b", "mira@home.example", "two.example"),
+		),
+	).toEqual([
+		"Private · mira@home.example · one.example",
+		"Private · mira@home.example · two.example",
+	]);
+});
+
+test("where a page wants only a code, only logins that have one are there", async () => {
+	const logins = [LOGIN, { ...LOGIN, itemId: "with-code", userName: "karla" }];
+	const rows = async (codes: string[]) => {
+		const { open, frame } = setUp({ logins, codes });
+		const { page, id } = await open("login", bank, { isCode: true });
+		if (page.end.isClosed) return "nothing";
+		const [content] = (await frame(id)).received;
+		return content?.type === "rows"
+			? content.rows.map(({ title }) => title)
+			: content?.type;
+	};
+	expect(await rows(["with-code"])).toEqual(["karla"]);
+	expect(await rows([])).toBe("nothing");
 });

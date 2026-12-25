@@ -16,7 +16,14 @@ import {
 	Tile,
 } from "@bittery/ui";
 import { IconGlobe } from "@bittery/ui/icons";
-import { type FormEvent, type ReactNode, useId, useState } from "react";
+import {
+	type FormEvent,
+	type ReactNode,
+	useEffect,
+	useId,
+	useRef,
+	useState,
+} from "react";
 import { useI18n } from "@/providers/i18n-provider";
 import {
 	type FromServerWindow,
@@ -248,6 +255,11 @@ function Card({
 	const { m } = useI18n();
 	const isReadable = useIsReadable();
 	const [isBusy, setIsBusy] = useState(false);
+	const button = useRef<HTMLButtonElement>(null);
+	useEffect(() => {
+		if (isReadable && isReady && document.activeElement === document.body)
+			button.current?.focus();
+	}, [isReadable, isReady]);
 	const submit = (event: FormEvent) => {
 		event.preventDefault();
 		if (isBusy || !isReadable || !isReady || action === null) return;
@@ -294,7 +306,7 @@ function Card({
 						type="submit"
 						variant={isSuggested ? "main" : "normal"}
 						size="big"
-						autoFocus={isReady}
+						ref={button}
 						disabled={isBusy || !isReadable || !isReady}
 					>
 						{action}

@@ -23,6 +23,8 @@ export interface LoginToChange {
 	title: string;
 	userName: string;
 	vaultName: string;
+	/** Only where another one looks the same. */
+	account: string | null;
 	/** Everybody else who would get the new password. */
 	otherPeople: number;
 }

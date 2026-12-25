@@ -1311,6 +1311,11 @@ itemId: string
 password: string
 type: "setLoginPassword"
 } | {
+accountId: string
+itemId: string
+link: string
+type: "setLoginCode"
+} | {
 allowed: string[]
 origin: string
 rpId: (string | null)

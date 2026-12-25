@@ -1,8 +1,12 @@
-import { Button, cn } from "@bittery/ui";
+import { Button, Chooser } from "@bittery/ui";
 import { IconCheck, IconChevronDown } from "@bittery/ui/icons";
 import { type ReactNode, useState } from "react";
 import { useI18n } from "@/providers/i18n-provider";
-import type { SaveAnswer, SaveContent } from "@/runtime/save-messages";
+import type {
+	LoginToChange,
+	SaveAnswer,
+	SaveContent,
+} from "@/runtime/save-messages";
 import type { Really } from "./use-seen";
 
 /** Asks once, and says who will see it. The password itself is never here. */
@@ -31,7 +35,7 @@ export function SaveCard({
 		return (
 			<div role="status" className="flex min-h-10 items-center gap-2.5 px-2">
 				<IconCheck className="shrink-0 text-good" />
-				<span className="min-w-0 flex-1 truncate">
+				<span className="min-w-0 flex-1 py-1 [overflow-wrap:anywhere]">
 					{m.save_done({ vault: vaultName })}
 				</span>
 				{next && (
@@ -121,7 +125,7 @@ export function SaveCard({
 	);
 }
 
-function Failed() {
+export function Failed() {
 	const { m } = useI18n();
 	return (
 		<p role="alert" className="mt-2 text-danger-ink text-small">
@@ -148,42 +152,38 @@ function Places({
 	onChoose: (place: number) => void;
 }) {
 	const { m } = useI18n();
-	const [isOpen, setIsOpen] = useState(false);
-	const wordFor = (people: number) =>
-		people === 1 ? m.vault_only_you() : m.vault_people({ count: people });
-	const shown = isOpen ? places.map((_, at) => at) : [chosen];
+	const options = places.map(({ name, people }, at) => ({
+		value: String(at),
+		label: name,
+		note: people === 1 ? m.vault_only_you() : m.vault_people({ count: people }),
+	}));
+	const place = options[chosen];
+	if (!place) return null;
+	const name = (
+		<span className="block min-w-0 flex-1 [overflow-wrap:anywhere]">
+			{place.label}
+			<span className="block text-ink-soft text-small">{place.note}</span>
+		</span>
+	);
+	if (places.length === 1) return name;
 	return (
-		<div className="-my-1 max-h-52 overflow-y-auto">
-			{shown.map((at) => {
-				const place = places[at];
-				if (place === undefined) return null;
-				return (
-					<button
-						type="button"
-						key={place.vaultId}
-						aria-expanded={isOpen}
-						onClick={() => {
-							onChoose(at);
-							setIsOpen(!isOpen);
-						}}
-						className={cn(
-							"flex w-full items-center gap-2 rounded-in py-1 text-left",
-							isOpen && at === chosen && "font-medium",
-						)}
-					>
-						<span className="min-w-0 flex-1">
-							<span className="block truncate">{place.name}</span>
-							<span className="block font-normal text-ink-soft text-small">
-								{wordFor(place.people)}
-							</span>
-						</span>
-						{!isOpen && places.length > 1 && (
-							<IconChevronDown className="text-ink-quiet" />
-						)}
-					</button>
-				);
-			})}
-		</div>
+		<Chooser
+			title={m.vault()}
+			ask={m.vault_find()}
+			options={options}
+			value={place.value}
+			onChoose={(value) => onChoose(Number(value))}
+			trigger={
+				<button
+					type="button"
+					// The frame grows with the card. Leave room for the list while it is open.
+					className="-my-1 flex w-full items-center gap-2 rounded-in py-1 text-left aria-expanded:mb-44"
+				>
+					{name}
+					<IconChevronDown className="text-ink-quiet" />
+				</button>
+			}
+		/>
 	);
 }
 
@@ -206,34 +206,56 @@ function Changes({
 					{m.save_change_text({ name: only.userName || only.title })}
 				</p>
 			) : (
-				<fieldset className="rounded-in bg-well shadow-well">
-					<legend className="mb-1.5 text-ink-soft">{m.save_which()}</legend>
-					{logins.map((login, at) => (
-						<label
-							key={`${login.vaultName}:${login.title}:${login.userName}`}
-							className="flex items-center gap-2.5 px-3 py-2 not-first:border-t"
-						>
-							<input
-								type="radio"
-								name="login"
-								checked={chosen === at}
-								onChange={() => onChoose(at)}
-							/>
-							<span className="min-w-0">
-								<span className="block truncate font-medium">
-									{login.userName || login.title}
-								</span>
-								<span className="block truncate text-ink-soft">
-									{login.vaultName}
-								</span>
-							</span>
-						</label>
-					))}
-				</fieldset>
+				<Logins
+					legend={m.save_which()}
+					logins={logins}
+					chosen={chosen}
+					onChoose={onChoose}
+				/>
 			)}
 			{others > 0 && (
 				<p className="mt-1.5">{m.save_change_people({ count: others })}</p>
 			)}
 		</div>
+	);
+}
+
+/** Whose it is, and in which Vault. */
+export function Logins({
+	legend,
+	logins,
+	chosen,
+	onChoose,
+}: {
+	legend: string;
+	logins: readonly LoginToChange[];
+	chosen: number | null;
+	onChoose: (login: number) => void;
+}) {
+	return (
+		<fieldset className="rounded-in bg-well shadow-well">
+			<legend className="mb-1.5 text-ink-soft">{legend}</legend>
+			{logins.map((login, at) => (
+				<label
+					key={at}
+					className="flex items-center gap-2.5 px-3 py-2 not-first:border-t"
+				>
+					<input
+						type="radio"
+						name="login"
+						checked={chosen === at}
+						onChange={() => onChoose(at)}
+					/>
+					<span className="min-w-0">
+						<span className="block truncate font-medium">
+							{login.userName || login.title}
+						</span>
+						<span className="block truncate text-ink-soft">
+							{[login.vaultName, login.account].filter(Boolean).join(" · ")}
+						</span>
+					</span>
+				</label>
+			))}
+		</fieldset>
 	);
 }

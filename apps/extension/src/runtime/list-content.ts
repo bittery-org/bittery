@@ -3,16 +3,26 @@
  * so neither the page nor this script can read it or choose for the person.
  */
 
-import { isUnclear } from "../lib/field-detection/shown";
+import { NOT_FILLED_IN } from "../lib/field-detection/recognize";
+import { isTypedIn, isUnclear } from "../lib/field-detection/shown";
 import {
+	fieldAt,
+	fillField,
 	fillNewPassword,
 	fillPage,
-	newPasswordFields,
+	hasLoginFields,
+	offeredValues,
 	pageFields,
 } from "./fill-content";
 import type { FillKind } from "./fill-messages";
 import { type OpenFrame, openFrame, standOnTop } from "./frame";
-import type { OpenList } from "./list-messages";
+import { LIST_AGAIN, type OpenList } from "./list-messages";
+import {
+	AT_FIELD,
+	type AtField,
+	type OnlyValue,
+	type Shortcut,
+} from "./shortcut-messages";
 import { knowsShown, learnShown } from "./shown-content";
 
 const SIGN_PX = 26;
@@ -20,6 +30,8 @@ const NARROWEST_PX = 304;
 const WIDEST_PX = 384;
 const HIGHEST_PX = 344;
 const GAP_PX = 6;
+/** From pressing to letting go. */
+const SAME_CLICK_MS = 1_000;
 
 /** The b of the word Bittery. */
 const SIGN =
@@ -30,12 +42,26 @@ type Control = HTMLInputElement | HTMLSelectElement;
 interface Place {
 	field: Control;
 	kind: FillKind | "newPassword";
+	/** Set when somebody wants only this, and in this field. */
+	only?: OnlyValue;
+	/** The page wants a one-time code here. */
+	isCode?: boolean;
 	/** Holds the sign, and the list as long as it is open. */
 	host: HTMLElement;
 	root: ShadowRoot;
 	stop: AbortController;
 	list?: OpenFrame;
 	isOpening?: boolean;
+	/** Something was written, so Enter belongs to the page again. */
+	hasWritten?: boolean;
+	/** What somebody has typed with their own keys, for as long as nothing else stands there. */
+	typed?: string;
+	/** The key that they have just pressed, until the field has it. */
+	key?: string;
+	/** Nothing had this in it, so nothing has more than this in it either. */
+	missed?: string;
+	/** They write while the list is on its way. */
+	isBehind?: boolean;
 	/** Somebody closed the list. In this field it only comes back when they ask for it. */
 	isUnwanted?: boolean;
 	height: number;
@@ -44,11 +70,21 @@ interface Place {
 let place: Place | undefined;
 
 export function offerTheList(): void {
-	const enter = ({ target, isTrusted }: Event) => {
+	/** The field that got the focus just now. The click for that says nothing new. */
+	let entered: { field: EventTarget; at: number } | undefined;
+	const enter = ({ target, isTrusted, type }: Event) => {
 		// A page that sets the focus itself has asked for nothing.
 		if (!isTrusted || !navigator.userActivation.isActive) return;
 		if (place?.field === target) return offer();
 		if (place !== undefined && target !== place.host) leave();
+		// A page can have hundreds of fields, and most clicks are for none of them.
+		if (!(target instanceof HTMLInputElement) || NOT_FILLED_IN.has(target.type))
+			return;
+		const now = performance.now();
+		const isSame =
+			entered?.field === target && now - entered.at < SAME_CLICK_MS;
+		entered = type === "focusin" ? { field: target, at: now } : undefined;
+		if (type === "click" && isSame) return;
 		if (stands(target) || knowsShown() || !isUnclear(target)) return;
 		// Somebody may have shown it before.
 		void learnShown().then(
@@ -58,12 +94,13 @@ export function offerTheList(): void {
 	};
 	/** Whether the sign is in this field now. */
 	const stands = (target: EventTarget | null): boolean => {
-		const fields = [...pageFields(document), ...newPasswordFields(document)];
-		const field = fields.find(({ input }) => input === target);
-		if (field === undefined || field.input instanceof HTMLSelectElement)
-			return false;
+		if (!(target instanceof HTMLInputElement)) return false;
+		const { field, values } = fieldAt(target) ?? {};
+		if (!field) return false;
 		const isNew = field.value === "newPassword";
-		place = stand(field.input, isNew ? "newPassword" : field.kind);
+		place = stand(target, isNew ? "newPassword" : field.kind);
+		// Beside other fields somebody wants the whole login.
+		place.isCode = values?.join() === "oneTimeCode";
 		offer();
 		return true;
 	};
@@ -74,6 +111,71 @@ export function offerTheList(): void {
 	document.addEventListener("focusin", enter, true);
 	// Somebody can click a field that has the focus already.
 	document.addEventListener("click", enter, true);
+}
+
+/** Where somebody pressed the right mouse button last. */
+let pressed: EventTarget | null = null;
+
+/** For the keys, the right mouse button and the way back from the window. No page can say it. */
+export function listenToRuntime(): void {
+	document.addEventListener(
+		"contextmenu",
+		(event) => {
+			if (event.isTrusted) pressed = event.composedPath()[0] ?? null;
+		},
+		true,
+	);
+	chrome.runtime.onMessage.addListener((message, _sender, answer) => {
+		if (message === LIST_AGAIN) return answer(openAgain());
+		const { type, shortcut, how } = Object(message) as Partial<AtField>;
+		if (type !== AT_FIELD || !shortcut) return;
+		void atField(shortcut, how === "fill").then(answer, () => answer(false));
+		return true;
+	});
+}
+
+/** Whether the field is still there. */
+function openAgain(): boolean {
+	if (!place?.field.isConnected) return false;
+	place.field.focus();
+	void open();
+	return true;
+}
+
+/** Whether there is a field for it. */
+async function atField(shortcut: Shortcut, fills: boolean): Promise<boolean> {
+	if (shortcut === "login") {
+		if (!(await hasLoginFields())) return false;
+		if (fills) await fillPage();
+		else showAt(loginField(), "login");
+		return true;
+	}
+	if (!isTypedIn(pressed)) return false;
+	if (shortcut === "newPassword") showAt(pressed, "newPassword");
+	else if (fills) await fillField(pressed, shortcut);
+	else showAt(pressed, "login", shortcut);
+	return true;
+}
+
+/** The one that somebody is in, or the first one. */
+function loginField(): Control | undefined {
+	const fields = pageFields(document)
+		.filter(({ kind }) => kind === "login")
+		.map(({ input }) => input);
+	return fields.find((it) => it === document.activeElement) ?? fields[0];
+}
+
+function showAt(
+	field: Control | undefined,
+	kind: Place["kind"],
+	only?: Place["only"],
+): void {
+	if (!field) return;
+	field.focus();
+	// The focus may have brought the sign already.
+	leave();
+	place = { ...stand(field, kind), only };
+	void open();
 }
 
 /** Puts the sign into the field, in the top layer, where nothing of the page stands above it. */
@@ -96,7 +198,8 @@ function stand(field: Control, kind: Place["kind"]): Place {
 
 	const stop = new AbortController();
 	const { signal } = stop;
-	const mine: Place = { field, kind, host, root, stop, height: 0 };
+	const typed = field.value === "" ? "" : undefined;
+	const mine: Place = { field, kind, host, root, stop, height: 0, typed };
 	// The field keeps the focus.
 	sign.addEventListener("pointerdown", (event) => event.preventDefault());
 	sign.addEventListener("click", ({ isTrusted }) => {
@@ -112,16 +215,14 @@ function stand(field: Control, kind: Place["kind"]): Place {
 	watcher.observe(field);
 	watcher.observe(document.documentElement);
 	signal.addEventListener("abort", () => watcher.disconnect());
-	field.addEventListener("keydown", (event) => onKey(mine, event), { signal });
-	// Whoever writes knows what they want.
-	field.addEventListener(
-		"input",
-		() => {
-			mine.isUnwanted = true;
-			mine.list?.close();
-		},
-		{ signal },
-	);
+	// Before the page hears them.
+	field.addEventListener("keydown", (event) => onKey(mine, event), {
+		signal,
+		capture: true,
+	});
+	field.addEventListener("input", ({ isTrusted }) => isTrusted && write(mine), {
+		signal,
+	});
 	field.addEventListener(
 		"blur",
 		() =>
@@ -137,13 +238,59 @@ function stand(field: Control, kind: Place["kind"]): Place {
 	return mine;
 }
 
+/** In an empty field Enter takes the first row, as long as nobody has written anything. */
+const takesEnter = ({ field, list, hasWritten }: Place) =>
+	list?.isMarked() && !hasWritten && field.value === "";
+
+/**
+ * What stands in the field now, if somebody has typed all of it. A page can write there as well, and see
+ * whether the list goes. So only a key counts, and only for the letter that is on it.
+ */
+function typedNow({ field: { value }, typed, key = "" }: Place) {
+	if (value === "") return value;
+	const isLetter = key.length === 1 && value.endsWith(key);
+	const isShorter = key === "Backspace" || key === "Delete";
+	if (typed === undefined || !(isLetter || isShorter)) return undefined;
+	const rest = isLetter ? value.slice(0, -1) : value;
+	return typed.startsWith(rest) ? value : undefined;
+}
+
+/** Whoever types the name or the title of a login finds it in the list. */
+function write(mine: Place) {
+	const { field, kind, list, missed } = mine;
+	mine.hasWritten = true;
+	const isName =
+		kind === "login" && field.type !== "password" && !takesCode(mine);
+	const typed = isName ? typedNow(mine) : undefined;
+	mine.typed = typed;
+	mine.key = undefined;
+	if (typed === undefined) {
+		mine.isUnwanted = true;
+		return list?.close();
+	}
+	if (mine.isUnwanted) return;
+	mine.isBehind = mine.isOpening;
+	if (list) list.filter(typed);
+	else if (missed !== undefined && !typed.startsWith(missed)) {
+		mine.isBehind = true;
+		void open();
+	}
+}
+
+const takesCode = ({ only, isCode }: Place) => isCode || only === "oneTimeCode";
+
 function onKey(mine: Place, event: Event) {
 	if (!(event instanceof KeyboardEvent) || !event.isTrusted) return;
+	mine.key = event.key;
 	if (event.key === "ArrowDown") {
 		event.preventDefault();
 		// From here on the keys belong to the frame, where no page can press them.
 		if (mine.list) mine.list.element.focus();
 		else void open();
+	} else if (event.key === "Enter" && mine.list && takesEnter(mine)) {
+		event.preventDefault();
+		event.stopImmediatePropagation();
+		mine.list.take();
 	} else if (event.key === "Escape" && mine.list) {
 		event.preventDefault();
 		event.stopPropagation();
@@ -174,8 +321,18 @@ function arrange({ field, host, root, list, height }: Place) {
 	list.element.style.top = `${isBelow ? box.height + GAP_PX : -height - GAP_PX}px`;
 }
 
-function whatFor({ kind, field }: Place): OpenList {
-	if (kind !== "newPassword") return { type: "open", kind };
+function fillFrom({ kind, only, field }: Place): Promise<boolean> {
+	if (only) return fillField(field, only);
+	return kind === "newPassword" ? fillNewPassword(field) : fillPage(field);
+}
+
+function whatFor(mine: Place): OpenList {
+	const { kind, only, field } = mine;
+	if (kind === "login") {
+		return { type: "open", kind, only, isCode: takesCode(mine) };
+	}
+	if (kind !== "newPassword")
+		return { type: "open", kind, values: offeredValues(kind, field) };
 	const { maxLength = -1 } = field as HTMLInputElement;
 	return { type: "open", kind, longest: maxLength > 0 ? maxLength : null };
 }
@@ -185,17 +342,20 @@ async function open(): Promise<void> {
 	if (mine === undefined || mine.list || mine.isOpening) return;
 	mine.isOpening = true;
 	mine.isUnwanted = false;
+	mine.missed = undefined;
 	try {
 		const list = await openFrame(whatFor(mine), mine.root, {
 			height: (px) => {
 				mine.height = Math.min(px, HIGHEST_PX);
 				arrange(mine);
 			},
-			fill: () =>
-				void (
-					mine.kind === "newPassword" ? fillNewPassword() : fillPage()
-				).catch(() => {}),
+			fill: () => {
+				mine.isUnwanted = true;
+				void fillFrom(mine).catch(() => {});
+			},
 			closed: (isFieldNext) => {
+				// Nobody closed it: what they wrote is nowhere.
+				if (mine.hasWritten && !mine.isUnwanted) mine.missed = mine.typed;
 				mine.list = undefined;
 				mine.height = 0;
 				if (!isFieldNext) return;
@@ -206,10 +366,12 @@ async function open(): Promise<void> {
 		// They went on while it was on its way.
 		if (place !== mine || mine.isUnwanted) return list.close();
 		mine.list = list;
+		if (mine.isBehind) list.filter(mine.typed ?? "");
 	} catch {
 		leave();
 	} finally {
 		mine.isOpening = false;
+		mine.isBehind = false;
 	}
 }
 

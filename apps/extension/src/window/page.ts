@@ -1,5 +1,5 @@
 import type { Item } from "@bittery/app/for-extension";
-import type { LoginsForPage } from "@bittery/client-runtime/client";
+import type { LoginsForPage, PageValue } from "@bittery/client-runtime/client";
 import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { useEffect, useState } from "react";
 import {
@@ -9,6 +9,7 @@ import {
 	type FillWish,
 	LOOK_FOR_FIELDS,
 	type MadeWish,
+	type OfferedValues,
 	type PageFields,
 	POINT_AT_FIELDS,
 	type PointAtFields,
@@ -27,6 +28,7 @@ export interface PageBelow {
 	address: string;
 	/** What there are fields for. */
 	kinds: readonly FillKind[];
+	values: OfferedValues;
 	/** It has none for a login, but one that somebody can show. */
 	unclear: PageFields["unclear"];
 	takesNew: boolean;
@@ -50,12 +52,30 @@ const KINDS: Partial<Record<Item["category"], FillKind>> = {
 };
 
 /** Whether the page has fields for this Item. Whether a Login belongs to the page is another question. */
-export function hasFieldsFor(page: PageBelow | null, item: Item): boolean {
+export function hasFieldsFor(
+	page: PageBelow | null,
+	item: Pick<Item, "category" | "hasTotp">,
+): boolean {
 	const kind = KINDS[item.category];
 	if (page === null || kind === undefined || !page.kinds.includes(kind))
 		return false;
+	if (kind === "login") {
+		const values = page.values.login;
+		const needsCode = values?.length === 1 && values[0] === "oneTimeCode";
+		return !needsCode || item.hasTotp;
+	}
 	// Core hands out a card or a person only with encryption, whoever wants it.
-	return kind === "login" || page.hasEncryption;
+	return page.hasEncryption;
+}
+
+/** What of a card or a person goes into the page. A login needs no words for that. */
+export function givesTo(
+	page: PageBelow | null,
+	item: Item,
+): readonly PageValue[] | undefined {
+	const kind = KINDS[item.category];
+	if (kind === undefined || kind === "login") return undefined;
+	return page?.values[kind] ?? [];
 }
 
 /** `null` over a page that is no website, and until Core has answered. */
@@ -80,7 +100,12 @@ export function usePageBelow(items: unknown): PageBelow | null {
 			let before: string | undefined;
 			while (isCurrent) {
 				const answer = await askPage<PageFields>(tabId, LOOK_FOR_FIELDS);
-				const fields = answer ?? { kinds: [], takesNew: false, unclear: null };
+				const fields = answer ?? {
+					kinds: [],
+					values: {},
+					takesNew: false,
+					unclear: null,
+				};
 				const isThere = fields.kinds.length > 0 || fields.takesNew;
 				const now = JSON.stringify(fields);
 				if (isCurrent && now !== before)
@@ -189,10 +214,11 @@ export async function pointAtFields(
 	if (!isThere) throw new Error("The page does not answer.");
 }
 
+/** With its port, if that is not the usual one. At home it says which service of a computer is meant. */
 export function hostOf(address: string): string {
 	try {
 		return new URL(address.includes("://") ? address : `https://${address}`)
-			.hostname;
+			.host;
 	} catch {
 		return address;
 	}

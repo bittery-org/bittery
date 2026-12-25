@@ -15,6 +15,8 @@ import { PASSKEY_WINDOW_PORT } from "./passkey-messages";
 import type { SaveDesk } from "./save-desk";
 import type { ServerDesk } from "./server-desk";
 import { SERVER_PORT, SERVER_WINDOW_PORT } from "./server-messages";
+import type { ShortcutDesk } from "./shortcut-desk";
+import { SHORTCUT_PORT } from "./shortcut-messages";
 import type { ShownDesk } from "./shown-desk";
 import {
 	APP_WINDOW_PORT,
@@ -82,6 +84,7 @@ interface Desks {
 	clipboard: ReturnType<typeof createClipboardDesk>;
 	app: AppLink;
 	servers: ServerDesk;
+	shortcuts: ShortcutDesk;
 }
 
 export function serveCallers(
@@ -96,6 +99,7 @@ export function serveCallers(
 		clipboard,
 		app,
 		servers,
+		shortcuts,
 	}: Desks,
 ): void {
 	const forWindow: Record<string, (port: chrome.runtime.Port) => void> = {
@@ -123,6 +127,7 @@ export function serveCallers(
 		if (
 			name !== LIST_FRAME_PORT &&
 			name !== SERVER_PORT &&
+			name !== SHORTCUT_PORT &&
 			!Object.hasOwn({ ...forWindow, ...forWebsite }, name)
 		)
 			return;
@@ -131,6 +136,8 @@ export function serveCallers(
 			list.serveFrame(port, caller.tabId);
 		else if (caller?.kind === "browser" && name === SERVER_PORT)
 			servers.serveBrowser(port);
+		else if (caller?.kind === "browser" && name === SHORTCUT_PORT)
+			shortcuts.serveBrowser(port);
 		else if (caller?.kind === "window" && Object.hasOwn(forWindow, name))
 			forWindow[name]?.(port);
 		else if (caller?.kind === "website" && Object.hasOwn(forWebsite, name))

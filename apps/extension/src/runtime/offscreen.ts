@@ -23,17 +23,21 @@ import { createClipboardDesk } from "./clipboard-desk";
 import { createFillDesk } from "./fill-desk";
 import { NEXT_STEP } from "./fill-messages";
 import { createListDesk } from "./list-desk";
+import { LIST_AGAIN } from "./list-messages";
 import { createPasskeyDesk } from "./passkey-desk";
 import { createSaveDesk } from "./save-desk";
 import { HAS_PASSWORD_FIELD, SHOW_QUESTION } from "./save-messages";
 import { createServerDesk } from "./server-desk";
+import { createShortcutDesk } from "./shortcut-desk";
 import { createShownDesk } from "./shown-desk";
 import {
 	APP_PORT,
 	type AskTab,
+	CLOSE_WINDOW,
 	type OpenApp,
 	type OpenWindow,
 	type TabAnswer,
+	type TakePicture,
 } from "./wake";
 
 const BROWSER_ID_KEY = "bittery_browser_id";
@@ -152,16 +156,32 @@ serveCallers(chrome.runtime.onConnect, {
 		allow: fill.allow,
 		pointing: fill.pointing,
 		openWindow,
+		closeWindow: () => new BroadcastChannel(CLOSE_WINDOW).postMessage(null),
+		listAgain: async (tabId) =>
+			(await askTab(tabId, LIST_AGAIN))?.answer === true,
 		questionFor: save.questionFor,
+		takePicture: async (tabId, origin) =>
+			(await chrome.runtime.sendMessage({
+				type: "bittery:take-picture",
+				tabId,
+				origin,
+			} satisfies TakePicture)) || null,
 		activeAccount: () => activeAccount.read(),
 		app,
 	}),
-	clipboard: createClipboardDesk(),
+	clipboard: createClipboardDesk(client),
 	app,
 	servers: createServerDesk(client, {
 		openWindow,
 		tell: save.tell,
 		noteUse: app.noteUse,
 		activeAccount: () => activeAccount.read(),
+	}),
+	shortcuts: createShortcutDesk(client, {
+		allow: fill.allow,
+		tellPage: async (tabId, message) =>
+			(await askTab(tabId, message))?.answer === true,
+		openWindow,
+		app,
 	}),
 });

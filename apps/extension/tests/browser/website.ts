@@ -3,6 +3,7 @@
 import { createHash, createPublicKey, verify } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import encodeQR from "qr";
 
 const PAGE = `<!doctype html><title>A website</title>
 <button id="create">Create a passkey</button>
@@ -57,8 +58,35 @@ const CHECKOUT = `<!doctype html><title>Checkout</title>
 <label>Year <select name="year" autocomplete="cc-exp-year"><option value="">YYYY<option>2028<option>2029</select></label>
 <button>Pay</button></form>`;
 
+const CODE = encodeQR(
+	"otpauth://totp/Cloud:mira@example.com?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
+	"svg",
+);
+const security = (picture: string) => `<!doctype html><title>Security</title>
+<form action="/session"><h1>Two steps</h1><div style="width:180px">${picture}</div>
+<label>Six digits <input name="code" autocomplete="one-time-code"></label><button>Turn on</button></form>`;
+
 /** A sign-in over three pages. The second one repeats the name where nobody sees it. */
 const STEPS: Record<string, string> = {
+	"/two": `<!doctype html><title>Two</title>
+<form action="/session"><h2>Staff</h2><label>User name <input name="staff" autocomplete="username"></label>
+<label>Password <input name="staff-word" type="password" autocomplete="current-password"></label></form>
+<form action="/session"><h2>Clients</h2><label>User name <input name="client" autocomplete="username"></label>
+<label>Password <input name="client-word" type="password" autocomplete="current-password"></label></form>`,
+	"/fields": `<!doctype html><title>Many</title><p>Words</p><form action="javascript:void 0">
+${Array.from({ length: 500 }, (_, at) => `<div><div><label>Field ${at} <input name="f${at}" value="x"></label></div></div>`).join("")}
+<button style="position:fixed;top:0;right:0">Save</button></form><script>
+let since = 0;
+window.clicked = 0;
+// Before and after everything else that listens in the page.
+addEventListener("pointerdown", () => { clicked = 0; }, true);
+for (const type of ["focusin", "click"]) {
+	addEventListener(type, () => { since = performance.now(); }, true);
+	addEventListener(type, () => { clicked += performance.now() - since; });
+}
+</script>`,
+	"/security": security(CODE),
+	"/security/without": security("The code comes later."),
 	"/steps/name": `<!doctype html><title>Sign in</title><form action="/steps/password"><h1>Sign in</h1>
 <label>User name <input name="user" autocomplete="username"></label><button>Next</button></form>`,
 	"/steps/password": `<!doctype html><title>Sign in</title><form action="/steps/code"><h1>Sign in</h1>
@@ -84,6 +112,11 @@ const GREEDY = `<!doctype html><title>Win something</title>
 <label>Name <input name="shown-name" autocomplete="name"></label>
 <label>Street <input name="shown-street" autocomplete="street-address"></label>
 <label>Postcode <input name="shown-zip" autocomplete="postal-code"></label>
+<input name="painted" autocomplete="country-name" style="color:#fff;background:#fff;border-color:#fff">
+<input name="far" autocomplete="address-level2" style="position:absolute;left:4000px">
+<div style="max-height:0;overflow-y:clip"><input name="flat" autocomplete="tel"></div>
+<div style="height:0;overflow:auto"><input name="rolled" autocomplete="email"></div>
+<div style="width:300px;overflow-x:hidden"><input name="aside" autocomplete="bday" style="margin-left:900px"></div>
 <div style="opacity:.3"><div style="opacity:.3"><input name="faint" autocomplete="address-level2"></div></div>
 <input name="filtered" autocomplete="address-level2" style="filter:opacity(5%)">
 <input name="clipped" autocomplete="address-level2" style="clip-path:inset(100%)">
@@ -209,6 +242,16 @@ export async function openWebsite(): Promise<Website> {
 				response.statusCode = 401;
 				response.setHeader("www-authenticate", `Basic realm="${pathname}"`);
 				return response.end("Who are you?");
+			}
+			const next = searchParams.get("to");
+			if (next) {
+				const { port } = server.address() as AddressInfo;
+				response.statusCode = 302;
+				response.setHeader(
+					"location",
+					`http://${next}.localhost:${port}/staff`,
+				);
+				return response.end();
 			}
 			response.setHeader("content-type", "text/html");
 			return response.end("<!doctype html><h1>Only for staff</h1>");

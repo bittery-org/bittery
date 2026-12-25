@@ -28,6 +28,22 @@ window.Element.prototype.getBoundingClientRect = function (this: Element) {
 	return new window.DOMRect(x, 0, size(width), size(height)) as DOMRect;
 };
 
+/** How often somebody asked for one, because that is what takes a browser its time. */
+export const styles = { asked: 0 };
+
+// Nor does it know that `overflow` stands for both directions.
+const styleOf = window.getComputedStyle.bind(window);
+Object.defineProperty(globalThis, "getComputedStyle", {
+	configurable: true,
+	value: (element: Element) => {
+		styles.asked += 1;
+		const style = styleOf(element);
+		if (style.overflow !== "visible")
+			style.overflowX = style.overflowY = style.overflow;
+		return style;
+	},
+});
+
 export function openPage(html: string): void {
 	window.document.body.innerHTML = html;
 }
