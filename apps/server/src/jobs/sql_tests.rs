@@ -97,7 +97,8 @@ async fn time_based_pruning_deletes_only_expired_database_rows() {
         }
 
         for (id, created_at) in [
-            ("sync_jobs_expired", now - Duration::days(31)),
+            ("sync_jobs_expired", now - Duration::days(32)),
+            ("sync_jobs_last_expired", now - Duration::days(31)),
             ("sync_jobs_live", now - Duration::days(29)),
         ] {
             query(
@@ -145,7 +146,7 @@ async fn time_based_pruning_deletes_only_expired_database_rows() {
             .fetch_all(&app.pool)
             .await
             .unwrap();
-        assert_eq!(events, ["sync_jobs_live"]);
+        assert_eq!(events, ["sync_jobs_last_expired", "sync_jobs_live"]);
         let limiter_keys = query_scalar::<_, String>(
             "SELECT key FROM rate_limit_state WHERE scope = 'jobs' ORDER BY key",
         )

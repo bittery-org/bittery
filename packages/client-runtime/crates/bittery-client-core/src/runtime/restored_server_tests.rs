@@ -54,6 +54,21 @@ async fn save_all(device: &TestRuntime, vault_id: Option<&str>) -> (u32, u32) {
     }
 }
 
+/// Somebody has the same Account on another Device, which knows everything and is locked now.
+async fn locked_device_beside(device: &TestRuntime) -> TestRuntime {
+    let rows = crate::replica::InMemoryReplica::default();
+    let other = TestRuntime::start_on(&device.server, PlainReplica::new(rows)).await;
+    other.wait_a_while().await;
+    other.lock().await;
+    other
+}
+
+async fn unlock_again(device: &TestRuntime) {
+    device.sign_in_again().await;
+    device.unlock().await;
+    device.wait_a_while().await;
+}
+
 fn is_all_known(device: &TestRuntime) -> bool {
     let known = |(_, status): &(String, ItemProjectionStatus)| {
         *status == ItemProjectionStatus::Authoritative
@@ -165,6 +180,58 @@ async fn several_devices_bring_back_one_item_and_not_several() {
     assert!(other.unsaved().is_empty());
     assert_eq!(titles(&other), titles(&device));
     assert_eq!(device.server.contents().len(), 3);
+}
+
+/// The Device stopped at a place from before the backup, so it hears what happened after it.
+#[tokio::test]
+async fn what_ended_before_the_backup_does_not_come_back() {
+    let device = device().await;
+    device.server.add_vault("shared", Holds::AsMember);
+    device.server.add_item("shared", "door", &login("Door"));
+    let other = locked_device_beside(&device).await;
+    device.wait_a_while().await;
+    device.accept(trash("mail")).await;
+    let delete = RuntimeRequest::PermanentlyDeleteItem {
+        account_id: account(),
+        item_id: "mail".into(),
+    };
+    device.accept(delete).await;
+    device.deliver().await;
+    for with_a_vault in [false, true] {
+        if with_a_vault {
+            other.lock().await;
+            device.server.revoke_access("shared");
+        }
+        let backup = device.server.state().backup();
+        device.server.change(|state| state.restore(&backup));
+
+        unlock_again(&other).await;
+        assert!(other.unsaved().is_empty(), "{:?}", other.unsaved());
+        let left = ["Door", "Wiki"];
+        assert_eq!(titles(&other), left[usize::from(with_a_vault)..]);
+    }
+}
+
+/// The answer to its own change is newer than the last place that this Device knows, and the Server still knows
+/// that place. No event names the Item, so the next refresh finds out that it is lost.
+#[tokio::test]
+async fn what_a_device_has_saved_a_moment_ago_is_not_taken_for_deleted() {
+    let device = device().await;
+    let backup = device.server.state().backup();
+    device.server.state().stalled = Some("/sync/changes".into());
+    device.accept(create(HOME, "Made today")).await;
+    device.settle().await;
+    assert_eq!(device.server.contents().len(), 3);
+    device.server.change(|state| {
+        state.restore(&backup);
+        state.stalled = None;
+    });
+    device.wait_a_while().await;
+    assert_eq!(titles(&device), ["Made today", "Mail", "Wiki"]);
+
+    device.server.add_vault("another", Holds::AsOwner);
+    device.wait_a_while().await;
+    assert_eq!(newer(&device), ["Made today"]);
 }
 
 #[tokio::test]

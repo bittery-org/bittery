@@ -847,9 +847,9 @@ impl FakeServer {
             serde_json::to_vec(&json!({
                 "events": events,
                 "cursor": { "id": cursor },
-                "historyId": "history",
                 "hasMore": false,
                 "requiresFullRefresh": false,
+                "wasRestored": false,
             }))
             .unwrap(),
         )

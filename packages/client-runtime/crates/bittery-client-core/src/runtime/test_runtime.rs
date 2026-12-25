@@ -465,7 +465,6 @@ impl Runtime {
                 id: "history_0".into(),
             };
             state.replace_cache(vec![vault], Vec::new(), cursor);
-            state.history = Some("history".into());
         });
     }
 

@@ -134,7 +134,6 @@ pub(crate) async fn seed_cache(
                 id: "history_0".into(),
             };
             state.replace_cache(vaults.clone(), items.clone(), cursor);
-            state.history = Some("history".into());
             Ok(())
         })
         .await

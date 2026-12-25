@@ -26,9 +26,6 @@ pub(crate) struct AccountState {
     pub opened_with: Option<String>,
     /// Up to which change of the Server the Vaults and Items are complete.
     pub cursor: SyncCursor,
-    /// Which history of the Server they belong to. A Server that was restored from a backup has another
-    /// one, and may miss what is here.
-    pub history: Option<String>,
     /// The Vaults and Items have to be fetched again as a whole. They stay usable until then.
     pub needs_refresh: bool,
     /// Unknown until the Server named it once.
@@ -287,7 +284,6 @@ impl AccountState {
             lock_epoch: 0,
             opened_with: None,
             cursor: SyncCursor::Cold,
-            history: None,
             needs_refresh: true,
             travel_policy: None,
             complete_at_ms: None,
@@ -771,7 +767,6 @@ impl AccountState {
         self.lost_changes = 0;
         self.complete_at_ms = None;
         self.cursor = SyncCursor::Cold;
-        self.history = None;
         self.needs_refresh = true;
     }
 }

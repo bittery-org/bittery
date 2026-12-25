@@ -23,7 +23,7 @@ use crate::{
         SyncEntityType, SyncEventType, VaultMemberResponse, VaultRole, VaultType,
     },
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 const MAX_BOOTSTRAP_PAGES: usize = 4_096;
 
@@ -40,7 +40,27 @@ pub(super) struct Refresh {
     vaults: Vec<AuthorityVaultRecord>,
     items: Vec<AuthorityItemRecord>,
     cursor: SyncCursor,
-    history: String,
+}
+
+/// What the Server says about the time since this Device heard of the last change.
+enum Meanwhile {
+    /// It knows that change, and this names every Item that was deleted since and every Vault that is gone.
+    Ended(HashSet<String>),
+    /// It was restored from a backup and has never had that change.
+    Restored,
+    /// It does not keep changes for so long. What it does not have was deleted.
+    Unknown,
+}
+
+impl Meanwhile {
+    /// Every deletion is a change of its own. So whatever is missing without one is lost.
+    fn has_lost(&self, vault_id: &str, item_id: &str) -> bool {
+        match self {
+            Self::Ended(ended) => !ended.contains(item_id) && !ended.contains(vault_id),
+            Self::Restored => true,
+            Self::Unknown => false,
+        }
+    }
 }
 
 /// How far one step brought the Account.
@@ -88,11 +108,16 @@ impl Runtime {
     async fn refresh(&self, link: &Link<'_>) -> Result<Fetched, Failure> {
         let refresh = self.fetch_everything(link).await?;
         let before = refresh.before.as_ref().expect("a refresh knows its start");
+        let meanwhile = self.ask_what_ended(link, before, &refresh).await?;
         // Read after the pages: a change of the policy that they do not cover is a later event.
         let policy = self.read_travel_policy(link).await;
         if let Err(failure) = &policy {
-            // The previous policy stays in force until a later refresh can read it.
-            if before.travel_policy.is_none() || end_of_session(failure).is_some() {
+            // The previous policy stays in force until a later refresh can read it. But nobody can say of an
+            // Item that is missing whether it only stays at home.
+            if before.travel_policy.is_none()
+                || end_of_session(failure).is_some()
+                || !matches!(meanwhile, Meanwhile::Unknown)
+            {
                 return Err(failure.clone());
             }
         }
@@ -125,12 +150,11 @@ impl Runtime {
                 vaults.retain(|vault| state.stays(&vault.id));
                 items.retain(|item| state.stays(&item.vault_id));
                 let waits_for_unlock = confirm_keys(state, &mut vaults, &mut items, keys);
-                let fetched = (&vaults[..], &items[..], &refresh.history);
+                let fetched = (&vaults[..], &items[..], &meanwhile);
                 if !keep_what_is_newer_here(state, before, fetched, keys) {
                     return Ok(false);
                 }
                 state.replace_cache(vaults, items, refresh.cursor.clone());
-                state.history = Some(refresh.history.clone());
                 self.seal_waiting_work_again(state, keys);
                 self.settle_equal_versions(state, keys);
                 for operation in before.waiting().filter(|operation| operation.applied) {
@@ -152,6 +176,71 @@ impl Runtime {
         policy.map(|_| Fetched::Page)
     }
 
+    /// Asked only if the Server does not have something that is here.
+    async fn ask_what_ended(
+        &self,
+        link: &Link<'_>,
+        before: &AccountState,
+        refresh: &Refresh,
+    ) -> Result<Meanwhile, Failure> {
+        let there = refresh.items.iter().map(|item| (item.id.as_str(), item));
+        let there: HashMap<_, _> = there.collect();
+        let is_the_same = |item: &AuthorityItemRecord| {
+            there.get(item.id.as_str()).is_some_and(|now| {
+                now.version != item.version || now.encrypted_data == item.encrypted_data
+            })
+        };
+        let is_missing = |work: &OperationRecord| match work.imported() {
+            Some(body) => {
+                let mut items = body.items.iter();
+                items.any(|item| !there.contains_key(item.item_id.as_str()))
+            }
+            None => work
+                .target
+                .item_id()
+                .is_some_and(|id| !there.contains_key(id)),
+        };
+        let mut applied = before.waiting().filter(|work| work.applied);
+        let has_everything = before.items.values().all(|item| is_the_same(item))
+            && !applied.any(|it| is_missing(it));
+        if has_everything || before.cursor == SyncCursor::Cold {
+            return Ok(Meanwhile::Unknown);
+        }
+        let mut ended = HashSet::new();
+        let mut cursor = before.cursor.clone();
+        for _ in 0..MAX_BOOTSTRAP_PAGES {
+            let changes = match self.fetch_changes(link, &cursor).await {
+                Err(failure) if react(&failure, About::Changes) == Reaction::Refetch => {
+                    return Ok(Meanwhile::Unknown);
+                }
+                changes => changes?,
+            };
+            if changes.requires_full_refresh {
+                return Ok(match changes.was_restored {
+                    true => Meanwhile::Restored,
+                    false => Meanwhile::Unknown,
+                });
+            }
+            let named = changes.events.into_iter().filter(|event| {
+                event.entity_type == SyncEntityType::Item
+                    || matches!(
+                        event.r#type,
+                        SyncEventType::VaultDeleted | SyncEventType::VaultAccessRevoked
+                    )
+            });
+            ended.extend(named.map(|event| event.entity_id));
+            if !changes.has_more {
+                // Somebody may have got a Vault back.
+                for vault in &refresh.vaults {
+                    ended.remove(&vault.id);
+                }
+                return Ok(Meanwhile::Ended(ended));
+            }
+            cursor = place(&changes.cursor);
+        }
+        Err(Failure::NoAnswer)
+    }
+
     async fn fetch_everything(&self, link: &Link<'_>) -> Result<Refresh, Failure> {
         let unfinished = || link.unfinished.lock().expect("refresh lock poisoned");
         let mut refresh = unfinished().take().unwrap_or_default();
@@ -170,8 +259,7 @@ impl Runtime {
             };
             pages += 1;
             let is_first = refresh.cursor == SyncCursor::Cold;
-            let is_same_moment =
-                page.watermark == refresh.cursor && page.history == refresh.history;
+            let is_same_moment = page.watermark == refresh.cursor;
             let belongs = page.phase == *phase
                 && (is_first || is_same_moment)
                 && pages <= MAX_BOOTSTRAP_PAGES;
@@ -180,7 +268,6 @@ impl Runtime {
                 return Err(Failure::NoAnswer);
             }
             refresh.cursor = page.watermark;
-            refresh.history = page.history;
             refresh.vaults.extend(page.vaults);
             refresh.items.extend(page.items);
             refresh.next = following.filter(|_| page.has_more);
@@ -243,13 +330,12 @@ impl Runtime {
     async fn catch_up(&self, link: &Link<'_>, before: &AccountState) -> Result<Fetched, Failure> {
         let account_id = &link.scope.account_id;
         let changes = self.fetch_changes(link, &before.cursor).await?;
-        let is_same_history = before.history.as_ref() == Some(&changes.history_id);
-        let vaults = match changes.requires_full_refresh || !is_same_history {
+        let vaults = match changes.requires_full_refresh {
             false if concerns_vaults(&changes) => Some(self.fetch_vaults(link).await?),
             _ => None,
         };
         let has_other_vaults = vaults.as_ref().is_some_and(|it| !before.has_vaults(it));
-        if changes.requires_full_refresh || !is_same_history || has_other_vaults {
+        if changes.requires_full_refresh || has_other_vaults {
             self.require_authority_refresh(account_id).await?;
             return Ok(Fetched::StartAgain);
         }
@@ -473,22 +559,20 @@ pub(super) fn take_item(
 /// Keeps what the Server does not have any more as changes that were not saved, and the person decides.
 ///
 /// Every change of an Item raises its version, and what was here before the first page was at the Server
-/// by then. So an honest Server that sends an older version was restored from a backup. Whether an Item
-/// that is missing was deleted or is not in the backup, only the history tells.
+/// by then. So an honest Server that sends an older version was restored from a backup. Whether an Item that
+/// is missing was deleted, `meanwhile` tells.
 ///
 /// Answers `false` when nobody can compare, because the Account is locked.
 fn keep_what_is_newer_here(
     state: &mut AccountState,
     before: &AccountState,
-    (vaults, items, history): (&[AuthorityVaultRecord], &[AuthorityItemRecord], &String),
+    (vaults, items, meanwhile): (&[AuthorityVaultRecord], &[AuthorityItemRecord], &Meanwhile),
     material: Option<&VaultKeyMaterial>,
 ) -> bool {
-    let known = before.history.as_ref();
-    let was_restored = known.is_some_and(|known| known != history);
     let items: HashMap<_, _> = items.iter().map(|item| (item.id.as_str(), item)).collect();
-    let lost = |item_id: &str, version: i32| match items.get(item_id) {
+    let lost = |vault_id: &str, item_id: &str, version: i32| match items.get(item_id) {
         Some(now) => now.version < version,
-        None => was_restored,
+        None => meanwhile.has_lost(vault_id, item_id),
     };
     let is_newer = |item: &&Arc<AuthorityItemRecord>| {
         let is_another = || {
@@ -500,10 +584,12 @@ fn keep_what_is_newer_here(
         // Whoever put it into the Trash does not miss it.
         item.deleted_at.is_none()
             && state.stays(&item.vault_id)
-            && (lost(&item.id, item.version) || was_restored && is_another())
+            && (lost(&item.vault_id, &item.id, item.version)
+                || matches!(meanwhile, Meanwhile::Restored) && is_another())
     };
     let newer: Vec<_> = before.items.values().filter(is_newer).cloned().collect();
     let applied = before.waiting().filter(|work| work.applied).filter(|work| {
+        let lost = |item_id: &str, version| lost(work.vault_id(), item_id, version);
         match (work.target.item_id(), &work.overlay, work.imported()) {
             (Some(item_id), Some(overlay), _) => {
                 work.has_content() && lost(item_id, overlay.version)
@@ -614,7 +700,6 @@ struct Page {
     has_more: bool,
     next_cursor: Option<String>,
     watermark: SyncCursor,
-    history: String,
     vaults: Vec<AuthorityVaultRecord>,
     items: Vec<AuthorityItemRecord>,
 }
@@ -624,7 +709,6 @@ fn read_page(page: BootstrapItemsResponse) -> Option<Page> {
     Some(match page {
         BootstrapItemsResponse::Vaults {
             has_more,
-            history_id,
             next_cursor,
             sync_cursor,
             vaults,
@@ -635,14 +719,12 @@ fn read_page(page: BootstrapItemsResponse) -> Option<Page> {
                 has_more,
                 next_cursor,
                 watermark: place(&sync_cursor),
-                history: history_id,
                 vaults: vaults.ok()?,
                 items: Vec::new(),
             }
         }
         BootstrapItemsResponse::Items {
             has_more,
-            history_id,
             items,
             next_cursor,
             sync_cursor,
@@ -651,7 +733,6 @@ fn read_page(page: BootstrapItemsResponse) -> Option<Page> {
             has_more,
             next_cursor,
             watermark: place(&sync_cursor),
-            history: history_id,
             vaults: Vec::new(),
             items: items.iter().map(authority_item_from_bootstrap).collect(),
         },
