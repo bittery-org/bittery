@@ -9,6 +9,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render } from "@testing-library/react";
 import type { ReactNode } from "react";
 
+/** For the packages that have no testing library of their own. */
+export { cleanup, fireEvent, screen } from "@testing-library/react";
+
 // The DOM of the tests has these only at its window.
 Object.assign(globalThis, {
 	innerHeight: 800,

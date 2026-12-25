@@ -1826,6 +1826,67 @@ test("somebody creates a login for the page, changes it and throws it away", asy
 	});
 });
 
+test("what somebody writes stays when a click beside the window closes it", async () => {
+	await withWindow(async ({ page, helper, text, click, type }) => {
+		const { port } = new URL(website.url);
+		const open = async () => {
+			await page.bringToFront();
+			await helper.evaluate(() => chrome.action.openPopup());
+		};
+		const written = () =>
+			helper.evaluate(() => {
+				const [view] = chrome.extension.getViews({ type: "popup" });
+				return ["#title", "#username", "#password"].map(
+					(field) =>
+						view?.document.querySelector<HTMLInputElement>(field)?.value,
+				);
+			});
+		await page.goto(`http://library.localhost:${port}/login`);
+		await open();
+		await click("Create login");
+		await type("Library", "#title");
+		await type("mira", "#username");
+		await type("half", "#password");
+		// The window is gone in the same moment as the last letter is there.
+		await helper.evaluate(() => {
+			const [view] = chrome.extension.getViews({ type: "popup" });
+			const field = view?.document.querySelector("#password");
+			if (!view || !field) throw new Error("nothing to type into");
+			Object.getOwnPropertyDescriptor(
+				Object.getPrototypeOf(field),
+				"value",
+			)?.set?.call(field, "half-writ");
+			field.dispatchEvent(new Event("input", { bubbles: true }));
+			view.close();
+		});
+		await expect.poll(text).toBe("");
+		const kept = await helper.evaluate(async () =>
+			JSON.stringify([
+				await chrome.storage.local.get(),
+				await chrome.storage.session.get(),
+				{ ...localStorage },
+				{ ...sessionStorage },
+			]),
+		);
+		expect(kept).not.toContain("half-writ");
+		expect(kept).not.toContain("Library");
+
+		await open();
+		await expect.poll(written).toEqual(["Library", "mira", "half-writ"]);
+		await click("Cancel");
+		await click("Discard");
+		await helper.evaluate(() =>
+			chrome.extension.getViews({ type: "popup" })[0]?.close(),
+		);
+		await expect.poll(text).toBe("");
+		await open();
+		await expect.poll(text).toContain("Create login");
+		await helper.evaluate(() =>
+			chrome.extension.getViews({ type: "popup" })[0]?.close(),
+		);
+	});
+});
+
 test("a card and an address go into a checkout", async () => {
 	await withWindow(async ({ page, helper, visit, text, click }) => {
 		await expectItems(helper);

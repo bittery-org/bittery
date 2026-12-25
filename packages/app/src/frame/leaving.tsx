@@ -85,7 +85,7 @@ export function useChangeLoss(
 	);
 }
 
-export function useNewItemLoss(isChanged: boolean, onLeave?: () => void) {
+export function useNewItemLoss(isChanged: boolean, onLeave: () => void) {
 	const { m } = useI18n();
 	useLoss(
 		isChanged

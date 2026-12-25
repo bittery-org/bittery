@@ -42,6 +42,8 @@ interface FormStart {
 	kept?: { current: Writing | null };
 	/** The Item that the form is for, or `null` for a new one. Without it a Lock ends what is written. */
 	outlivesLock?: Item | null;
+	/** How long somebody has to pause before Core keeps it. */
+	keepAfterMs?: number;
 }
 
 type Guess = Partial<Record<TextName, string>>;
@@ -54,6 +56,7 @@ export function useEntryForm({
 	known,
 	kept,
 	outlivesLock,
+	keepAfterMs = 1_000,
 }: FormStart) {
 	const runtime = useRuntimeClient();
 	const [writing] = useState(() => {
@@ -65,7 +68,7 @@ export function useEntryForm({
 		writing.subscribe,
 		writing.now,
 	);
-	useKeptOverLock(writing, accountId, outlivesLock);
+	useKeptOverLock(writing, accountId, outlivesLock, keepAfterMs);
 	const [usernames, setUsernames] = useState<readonly string[]>([]);
 	/** The last question to Core. The answer to an older one does not count any more. */
 	const asked = useRef<Promise<unknown>>(undefined);

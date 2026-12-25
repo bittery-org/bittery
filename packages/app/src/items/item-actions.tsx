@@ -1,6 +1,5 @@
 import {
 	type DuplicateItemInput,
-	type FormDraft,
 	RuntimeRequestError,
 } from "@bittery/client-runtime/client";
 import {
@@ -24,7 +23,6 @@ import {
 	type ReactNode,
 	useContext,
 	useEffect,
-	useEffectEvent,
 	useState,
 } from "react";
 import { useBackStep, useLeave, useLoss } from "../frame/leaving";
@@ -39,7 +37,7 @@ import {
 } from "../runtime/use-runtime-item-mutations";
 import { CreatedLinkProvider } from "../sharing/created-link";
 import { useVaultKeyTalk } from "../vaults/vault-key-talk";
-import { readKept, useDropDraft } from "./entry/kept-draft";
+import { useDropDraft, useKeptForm } from "./entry/kept-draft";
 import type { FileProgress, ItemChange } from "./entry/use-entry-form";
 import type { Writing } from "./entry/writing";
 import { type Item, ItemsWithOpened, useItems } from "./items-provider";
@@ -103,8 +101,7 @@ export function ItemActionsProvider({ children }: { children: ReactNode }) {
 	const toast = useToast();
 	const runtime = useRuntimeClient();
 	const navigate = useNavigate();
-	const { accountId, items, state, vaults, vaultById, sortedVaults } =
-		useItems();
+	const { accountId, vaults, vaultById, sortedVaults } = useItems();
 	const { vaultId } = useParams({ strict: false }) as { vaultId?: string };
 	const [newItem, setNewItem] = useState<{
 		title: string;
@@ -306,34 +303,17 @@ export function ItemActionsProvider({ children }: { children: ReactNode }) {
 	const newVaultId = (writable.find(({ id }) => id === vaultId) ?? writable[0])
 		?.id;
 
-	/** Bittery locked while somebody was writing. The form stands there again as it was. */
-	const goOn = useEffectEvent(({ place, vaultId, content }: FormDraft) => {
-		if (view !== undefined || newItem) return;
-		const kept = readKept(content);
-		const now =
-			place.type === "item" && items.find(({ id }) => id === place.itemId);
-		if (kept.item && now && actions.canWrite(now)) {
-			editor.open(kept.item, kept.writing);
+	// Bittery locked while somebody was writing.
+	useKeptForm({
+		isBusy: view !== undefined || newItem !== null,
+		newVaultId,
+		onEdit: (item, writing) => {
+			editor.open(item, writing);
 			// The form stands where the Item was.
-			return void openNew(kept.item.vaultId, now.id);
-		}
-		const isThere = writable.some(({ id }) => id === vaultId);
-		const target = isThere ? vaultId : (newVaultId ?? "");
-		const written = kept.item ? kept.writing.asNew(target) : kept.writing;
-		setNewItem({ title: "", written });
+			void openNew(item.vaultId, item.id);
+		},
+		onNew: (written) => setNewItem({ title: "", written }),
 	});
-	const isReady = state === "ready";
-	useEffect(() => {
-		if (!isReady || accountId === null) return;
-		let isHere = true;
-		runtime.readDraft(accountId).then(
-			(draft) => draft && isHere && goOn(draft),
-			() => {},
-		);
-		return () => {
-			isHere = false;
-		};
-	}, [runtime, accountId, isReady]);
 	return (
 		<ActionsContext.Provider value={actions}>
 			<ItemsWithOpened opened={editor.item} shared={shared}>

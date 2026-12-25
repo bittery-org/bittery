@@ -6,11 +6,13 @@ import {
 	newDraft,
 	useAcceptItem,
 	useChangeLoss,
+	useDropDraft,
 	useEntryForm,
 	useItems,
 	useLeave,
 	useNewItemLoss,
 	useWithCodeKey,
+	type Writing,
 } from "@bittery/app/for-extension";
 import { creatableVaults } from "@bittery/client-runtime/presentation";
 import { Button, toast } from "@bittery/ui";
@@ -23,14 +25,20 @@ import { fillIn, hasFieldsFor, type PageBelow } from "./page";
 const look =
 	"flex-1 content-start [--form-label:var(--spacing-label)] has-[[data-slot=field-aside]]:[--form-aside:1.875rem]";
 
+/** Any click beside the window closes it, so nothing waits for somebody to pause. */
+const AT_ONCE = 0;
+
 /** Begins with the page below the window. */
 export function NewLogin({
 	page,
 	vaultId,
+	written = null,
 	onBack,
 }: {
 	page: PageBelow | null;
 	vaultId?: string;
+	/** What somebody had written before the window closed. */
+	written?: Writing | null;
 	onBack: () => void;
 }) {
 	const { m } = useI18n();
@@ -43,12 +51,17 @@ export function NewLogin({
 		const url = page?.host.replace(/^www\./, "") ?? "";
 		return { ...draft, text: { ...draft.text, url } };
 	});
+	const [kept] = useState({ current: written });
 	const form = useEntryForm({
 		accountId: accountId ?? "",
 		start,
 		known: page ? ["url"] : [],
+		kept,
+		outlivesLock: null,
+		keepAfterMs: AT_ONCE,
 	});
-	useNewItemLoss(form.isChanged);
+	const dropDraft = useDropDraft(accountId);
+	useNewItemLoss(form.isChanged, dropDraft);
 	const leave = useLeave();
 	const back = () => !form.isSaving && leave(onBack);
 	const isForPage =
@@ -81,6 +94,7 @@ export function NewLogin({
 						category: "login",
 						data,
 					});
+					dropDraft();
 					if (isForPage) {
 						const { tabId, address } = page;
 						const { origin } = new URL(address);
@@ -102,11 +116,13 @@ export function NewLogin({
 /** What it does goes on after the form is gone, so it is done where the form comes from. */
 export function EditLogin(props: EditLoginProps) {
 	const whole = useWithCodeKey(props.item);
-	return whole && <EditForm {...props} item={whole} />;
+	return whole && <EditForm {...props} item={whole} opened={props.item} />;
 }
 
 interface EditLoginProps {
 	item: Item;
+	/** Holds what somebody has written in the form so far. */
+	written: { current: Writing | null } | undefined;
 	onSave: (
 		change: ItemChange,
 		files: ReturnType<typeof useEntryForm>["files"],
@@ -115,15 +131,28 @@ interface EditLoginProps {
 	onBack: () => void;
 }
 
-function EditForm({ item, onSave, onTrash, onBack }: EditLoginProps) {
+function EditForm({
+	item,
+	opened,
+	written,
+	onSave,
+	onTrash,
+	onBack,
+}: EditLoginProps & { opened: Item }) {
 	const { m } = useI18n();
 	const [start] = useState(() => draftOf("login", item.vaultId, item));
 	const form = useEntryForm({
 		accountId: item.accountId,
 		start,
 		before: item,
+		kept: written,
+		outlivesLock: opened,
+		keepAfterMs: AT_ONCE,
 	});
-	useChangeLoss(form.isChanged && (item.title || m.untitled()));
+	useChangeLoss(
+		form.isChanged && (item.title || m.untitled()),
+		useDropDraft(item.accountId),
+	);
 	const leave = useLeave();
 	const back = () => !form.isSaving && leave(onBack);
 	return (

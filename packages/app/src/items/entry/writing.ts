@@ -33,6 +33,8 @@ export class Writing {
 	made: string | undefined;
 	/** Files that somebody had chosen before Bittery locked. Nobody but them can choose them again. */
 	hasLostFiles = false;
+	/** What Core has of it, so that nothing goes there twice. */
+	kept: Draft | undefined;
 	private written: Written;
 	private readonly listeners = new Set<() => void>();
 
@@ -84,6 +86,7 @@ export class Writing {
 		writing.made = made;
 		writing.hasLostFiles = hasLostFiles;
 		writing.set({ draft });
+		writing.kept = writing.now().draft;
 		return writing;
 	}
 
