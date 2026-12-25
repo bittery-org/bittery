@@ -1543,7 +1543,7 @@ test("a server that asks before its page gets only what somebody gives it", asyn
 });
 
 test("a copied password leaves the clipboard after the window has closed", async () => {
-	await withWindow(async ({ page, helper, visit, text, click }) => {
+	await withWindow(async ({ page, helper, visit, text, click, type }) => {
 		await browser.grantPermissions(["clipboard-read"], {
 			origin: new URL(website.url).origin,
 		});
@@ -1551,6 +1551,9 @@ test("a copied password leaves the clipboard after the window has closed", async
 		await visit();
 		await page.bringToFront();
 		await helper.evaluate(() => chrome.action.openPopup());
+		// It is not among the ones used last, and not for this page.
+		await expect.poll(text).toContain("Last used");
+		await type("Leine Bank", "header input");
 		await click("Leine Bank");
 		const press = (shiftKey: boolean) =>
 			helper.evaluate((shiftKey) => {
