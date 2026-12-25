@@ -2,7 +2,6 @@ import { execFileSync } from "node:child_process";
 import { cpSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { signerOf } from "./signing.mjs";
 
 const desktopDir = join(dirname(fileURLToPath(import.meta.url)), "..");
 const tauriDir = join(desktopDir, "src-tauri");
@@ -35,11 +34,7 @@ const binaryName = target.includes("windows")
 const bundleResourcesDir = join(tauriDir, "target", "bundle-resources");
 
 mkdirSync(bundleResourcesDir, { recursive: true });
-const bundled = join(bundleResourcesDir, binaryName);
-cpSync(join(tauriDir, "target", target, "release", binaryName), bundled);
-
-const signer = signerOf(target);
-if (signer) {
-	const [command, ...args] = signer;
-	execFileSync(command, [...args, bundled], { stdio: "inherit" });
-}
+cpSync(
+	join(tauriDir, "target", target, "release", binaryName),
+	join(bundleResourcesDir, binaryName),
+);
