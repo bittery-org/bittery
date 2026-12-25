@@ -158,18 +158,38 @@ test("a finger opens both, and the lock closes both", async () => {
 
 test("a passkey also asks for the app while that has locked, and not for a password", async () => {
 	await ask("lock", "locked");
+	// The real window closes as soon as another tab opens, so another page looks into it.
+	const helper = await openWindow();
 	const page = await browser.newPage();
 	await page.goto(website.url);
+	const look = () =>
+		helper.evaluate(() => {
+			const [view] = chrome.extension.getViews({ type: "popup" });
+			return {
+				text: view?.document.body.textContent ?? "",
+				passwords:
+					view?.document.querySelectorAll("[type=password]").length ?? 0,
+			};
+		});
+	const press = (name: string) =>
+		helper.evaluate((name) => {
+			const [view] = chrome.extension.getViews({ type: "popup" });
+			const buttons = [...(view?.document.querySelectorAll("button") ?? [])];
+			const button = buttons.find((it) => it.textContent === name);
+			button?.click();
+			return button !== undefined && !button.disabled;
+		}, name);
 	await page.click("#create");
-	const window = await openWindow();
-	await expect(window.getByText("Create a passkey?")).toBeVisible();
-	await expect(window.getByPlaceholder("Master password")).toHaveCount(0);
-	await expect(window.getByLabel("Master password")).toHaveCount(0);
-	await clickCalmly(window, "Touch ID");
+	await expect.poll(async () => (await look()).text).toContain("Touch ID");
+	expect((await look()).text).toContain("Create a passkey?");
+	expect((await look()).passwords).toBe(0);
+	await page.waitForTimeout(700);
+	expect(await press("Touch ID")).toBe(true);
 	await expectApp("finger");
-	await window.getByRole("button", { name: "Create" }).click();
+	await expect.poll(() => press("Create")).toBe(true);
 	await expect(page.locator("output")).toContainText("made");
 	await page.close();
+	await helper.close();
 });
 
 test("the list at a field opens with a finger, and a website cannot do that", async () => {
