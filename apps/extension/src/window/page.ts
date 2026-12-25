@@ -52,7 +52,10 @@ const KINDS: Partial<Record<Item["category"], FillKind>> = {
 };
 
 /** Whether the page has fields for this Item. Whether a Login belongs to the page is another question. */
-export function hasFieldsFor(page: PageBelow | null, item: Item): boolean {
+export function hasFieldsFor(
+	page: PageBelow | null,
+	item: Pick<Item, "category" | "hasTotp">,
+): boolean {
 	const kind = KINDS[item.category];
 	if (page === null || kind === undefined || !page.kinds.includes(kind))
 		return false;

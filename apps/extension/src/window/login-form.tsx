@@ -18,7 +18,7 @@ import { IconTrash } from "@bittery/ui/icons";
 import { useEffect, useState } from "react";
 import { useI18n } from "@/providers/i18n-provider";
 import { Page } from "./frame";
-import { fillIn, type PageBelow } from "./page";
+import { fillIn, hasFieldsFor, type PageBelow } from "./page";
 
 const look =
 	"flex-1 content-start [--form-label:var(--spacing-label)] has-[[data-slot=field-aside]]:[--form-aside:1.875rem]";
@@ -52,9 +52,11 @@ export function NewLogin({
 	const leave = useLeave();
 	const back = () => !form.isSaving && leave(onBack);
 	const isForPage =
-		page !== null &&
-		page.kinds.includes("login") &&
-		page.hasEncryption &&
+		page?.hasEncryption &&
+		hasFieldsFor(page, {
+			category: "login",
+			hasTotp: form.draft.text.totpSecret.trim() !== "",
+		}) &&
 		form.draft.text.url === start.text.url;
 	/** The page has a name, so the next question is who signs in there. */
 	const hasName = form.start.text.title !== "";

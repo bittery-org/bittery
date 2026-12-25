@@ -1088,6 +1088,9 @@ test("a login gets its one-time codes from the QR code of the page", async () =>
 		await expect.poll(text).toContain("Fill in");
 		await click("Cloud work");
 		await expect.poll(text).not.toContain("Fill in");
+		await click("New");
+		await expect.poll(text).toContain("New login");
+		expect(await text()).not.toContain("Save and fill in");
 		await helper.evaluate(() =>
 			chrome.extension.getViews({ type: "popup" })[0]?.close(),
 		);
