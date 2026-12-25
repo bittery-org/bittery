@@ -10,6 +10,8 @@ pub mod account_handover;
 pub mod attachment_blob;
 pub mod encryption;
 pub mod error;
+#[cfg(test)]
+mod format_vectors;
 mod identity;
 pub mod kdf_policy;
 pub mod key_derivation;

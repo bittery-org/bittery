@@ -336,7 +336,7 @@ impl AttachmentBlobEncryptor {
         Self::new_with_iv(key, scope, iv)
     }
 
-    #[cfg(any(test, feature = "attachment-blob-test-vectors"))]
+    #[cfg(test)]
     pub fn new_with_test_iv(
         key: [u8; 32],
         scope: AttachmentBlobScope,

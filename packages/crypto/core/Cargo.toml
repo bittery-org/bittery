@@ -1,7 +1,6 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/bittery-crypto-api",
     "crates/bittery-crypto-core",
 ]
 
@@ -39,8 +38,6 @@ ciborium = "0.2"
 
 # Bindings
 js-sys = "0.3"
-# The JS backend has to be turned on explicitly for wasm32-unknown-unknown.
-getrandom = { version = "0.4", features = ["wasm_js"] }
 
 # Serialization
 serde = { version = "1.0", features = ["derive"] }

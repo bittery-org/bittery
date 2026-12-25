@@ -1,9 +1,7 @@
 # Bittery Crypto
 
 The Rust core is the only implementation of Bittery's crypto formats and primitives. The server and the
-Runtime link the core crate directly, and every client uses it through the Runtime. The
-`bittery-crypto-api` UniFFI crate generates WASM bindings that lie in the same file as the Runtime for the
-browser. No client calls them directly any more.
+Runtime link the core crate directly, and every client uses it through the Runtime.
 
 ## Features
 
@@ -38,8 +36,7 @@ pnpm run build:crypto-wasm
 
 ```
 crates/
-├── bittery-crypto-core/    # Core crypto primitives (no platform deps)
-└── bittery-crypto-api/     # UniFFI API of the WASM bindings, and the format vectors
+└── bittery-crypto-core/    # Core crypto primitives (no platform deps), and the format vectors
 ```
 
 ## API Usage
@@ -80,7 +77,7 @@ All cryptographic operations use audited RustCrypto implementations:
 
 ## Testing
 
-Run the full core and generated API test suite:
+Run the full test suite:
 
 ```bash
 cargo test
