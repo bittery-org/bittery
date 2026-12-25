@@ -7,7 +7,6 @@ import {
 	QuietPlace,
 	Row,
 	type RowCard,
-	toast,
 } from "@bittery/ui";
 import {
 	IconChevronDown,
@@ -19,6 +18,7 @@ import {
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef } from "react";
 import { useFrame } from "../frame/frame-context";
+import { useToast } from "../frame/messages";
 import { useMadePasswords } from "../items/entry/made-passwords";
 import { ItemUnder } from "../items/item-card";
 import { ItemTile } from "../items/item-tile";
@@ -252,6 +252,7 @@ function PasswordRow({
 /** Whoever closes the card after they have taken the new password along learns that it is still here. */
 function useWordAboutWaiting(openId: string | null) {
 	const { m } = useI18n();
+	const toast = useToast();
 	const { items } = useItems();
 	const { waitingFor } = useMadePasswords();
 	const lastId = useRef(openId);

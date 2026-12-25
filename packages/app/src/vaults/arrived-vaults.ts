@@ -1,6 +1,6 @@
 import { useI18n } from "@bittery/i18n/react";
-import { toast } from "@bittery/ui";
 import { useEffect, useRef } from "react";
+import { useToast } from "../frame/messages";
 import { useItems } from "../items/items-provider";
 import { peopleWord } from "./people";
 
@@ -10,6 +10,7 @@ const TOGETHER_MS = 10_000;
 /** Says when somebody has given this person Vaults, on whatever page they are. */
 export function useArrivedVaults() {
 	const { m } = useI18n();
+	const toast = useToast();
 	const { state, vaults } = useItems();
 	/** Every Vault since the app was opened, so that one that was only hidden for a while is not new. */
 	const known = useRef<Set<string> | null>(null);

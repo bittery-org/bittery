@@ -18,7 +18,6 @@ import {
 	MenuTrigger,
 	Problem,
 	Question,
-	toast,
 } from "@bittery/ui";
 import {
 	IconChevronRight,
@@ -31,6 +30,7 @@ import {
 	IconUsers,
 } from "@bittery/ui/icons";
 import { useState } from "react";
+import { useToast } from "../frame/messages";
 import { DeleteVaultQuestion } from "./delete-vault-question";
 import { DownloadVaultDialog } from "./download-vault-dialog";
 import { EditVaultDialog } from "./edit-vault-dialog";
@@ -236,6 +236,7 @@ function ShareQuestions({
 	onShared: () => void;
 }) {
 	const { m } = useI18n();
+	const toast = useToast();
 	const runtime = useRuntimeClient();
 	const convert = useRuntimeMutation({
 		accountId: () => accountId,

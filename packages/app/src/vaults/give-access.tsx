@@ -6,8 +6,8 @@ import {
 import type { VaultRole } from "@bittery/client-runtime/protocol";
 import { useRuntimeGiveAccess } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
-import { toast } from "@bittery/ui";
 import { createContext, type ReactNode, useContext, useState } from "react";
+import { useToast } from "../frame/messages";
 import { TEAM_KEYS } from "../team/use-team";
 import { firstNameOf, peopleWord } from "./people";
 
@@ -33,6 +33,7 @@ export function useGiveAccess(): GiveAccess {
 /** Stands around the pages, because the place that asks is often gone before the answer is there. */
 export function GiveAccessProvider({ children }: { children: ReactNode }) {
 	const { m } = useI18n();
+	const toast = useToast();
 	const access = useRuntimeGiveAccess(TEAM_KEYS);
 	const [giving, setGiving] = useState<readonly string[]>([]);
 

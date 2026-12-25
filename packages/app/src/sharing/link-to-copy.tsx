@@ -1,6 +1,7 @@
 import { useI18n } from "@bittery/i18n/react";
-import { CopyButton, copyText, toast } from "@bittery/ui";
+import { CopyButton, copyText } from "@bittery/ui";
 import type { ReactNode } from "react";
+import { useToast } from "../frame/messages";
 
 /** A link that somebody sends to another person, with the one button for that. */
 export function LinkToCopy({
@@ -22,6 +23,7 @@ export function LinkToCopy({
 	onCopied?: () => void;
 }) {
 	const { m } = useI18n();
+	const toast = useToast();
 	const copy = async () => {
 		try {
 			await copyText(url, {

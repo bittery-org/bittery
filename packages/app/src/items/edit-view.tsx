@@ -1,6 +1,4 @@
-import { useI18n } from "@bittery/i18n/react";
 import { useState } from "react";
-import { useLoss } from "../frame/leaving";
 import { draftOf } from "./entry/draft";
 import { EntryForm } from "./entry/entry-form";
 import { useEntryForm } from "./entry/use-entry-form";
@@ -15,8 +13,7 @@ export function EditView({ item }: { item: Item }) {
 }
 
 function EditForm({ item }: { item: Item }) {
-	const { m } = useI18n();
-	const { saveEdit, closeView } = useItemActions();
+	const { saveEdit, closeView, written } = useItemActions();
 	const [start] = useState(() =>
 		draftOf(item.category, item.vaultId, item, item.attachments),
 	);
@@ -24,17 +21,8 @@ function EditForm({ item }: { item: Item }) {
 		accountId: item.accountId,
 		start,
 		before: item,
+		kept: written,
 	});
-	useLoss(
-		form.isChanged
-			? {
-					title: m.form_leave_title(),
-					text: m.form_leave_text({ title: item.title }),
-					leave: m.form_leave(),
-					stay: m.form_stay(),
-				}
-			: null,
-	);
 	return (
 		<EntryForm
 			form={form}

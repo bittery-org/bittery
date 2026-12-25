@@ -1,9 +1,10 @@
 import { errorText } from "@bittery/client-runtime/presentation";
 import { useRuntimeAccountIdentity } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
-import { Button, Problem, toast } from "@bittery/ui";
+import { Button, Problem } from "@bittery/ui";
 import { IconDownload, IconOffline, IconRefresh } from "@bittery/ui/icons";
 import { type ReactNode, useState } from "react";
+import { useToast } from "../frame/messages";
 import { useItems } from "../items/items-provider";
 import { useCheckKit } from "../kit/use-check-kit";
 import { useSaveKit } from "../kit/use-save-kit";
@@ -33,6 +34,7 @@ export function NewKit({
 	onCancel: () => void;
 }) {
 	const { m } = useI18n();
+	const toast = useToast();
 	const { turnTo, close } = useSettings();
 	const checkKit = useCheckKit();
 	const { accountId } = useItems();

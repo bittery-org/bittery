@@ -1,8 +1,9 @@
 import { useRuntimeCurrentUser } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
-import { Button, toast } from "@bittery/ui";
+import { Button } from "@bittery/ui";
 import { IconPasskey } from "@bittery/ui/icons";
 import { useState } from "react";
+import { useToast } from "../frame/messages";
 import {
 	SHORTEST_PASSWORD,
 	usePasswordHint,
@@ -49,6 +50,7 @@ export function PasswordSetting() {
 
 function PasswordForm() {
 	const { m } = useI18n();
+	const toast = useToast();
 	const { close, openNewSheet } = useSettings();
 	const { change, prepareKit } = useCredentials();
 	const [current, setCurrent] = useState("");

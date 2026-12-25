@@ -83,6 +83,8 @@ const client = {
 	},
 };
 let isTravelling = false;
+const { toast } = await import("@bittery/ui");
+mock.module("../frame/messages", () => ({ useToast: () => toast }));
 mock.module("@bittery/client-runtime/react", () => ({
 	DEVICE_SESSIONS_RESOURCE: "deviceSessions",
 	useRuntimeClient: () => client,

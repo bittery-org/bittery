@@ -5,9 +5,10 @@ import {
 	useRuntimeRemoveTeamMember,
 } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
-import { Question, Switch, toast } from "@bittery/ui";
+import { Question, Switch } from "@bittery/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
+import { useToast } from "../frame/messages";
 import { useItems } from "../items/items-provider";
 import { firstNameOf, peopleWord } from "../vaults/people";
 import { useStrangers } from "../vaults/remembered-here";
@@ -28,6 +29,7 @@ export function RemoveQuestion({
 	onRemoved: () => void;
 }) {
 	const { m } = useI18n();
+	const toast = useToast();
 	const { sortedVaults } = useItems();
 	const removal = useRuntimeRemoveTeamMember(TEAM_KEYS);
 	const { rememberKnown } = useStrangers();
@@ -136,6 +138,7 @@ export function LeaveQuestion({
 	onClose: () => void;
 }) {
 	const { m } = useI18n();
+	const toast = useToast();
 	const runtime = useRuntimeClient();
 	const queryClient = useQueryClient();
 	const { accountId } = useItems();

@@ -36,10 +36,15 @@ function useLeaving(): Leaving {
 
 export const useLeave = () => useLeaving().leave;
 
-/** As long as there is something to lose, Bittery asks, whichever way somebody leaves. */
-export function useLoss(loss: Loss | null) {
+/**
+ * As long as there is something to lose, Bittery asks, whichever way somebody leaves. A function answers
+ * at that moment, for whoever is not drawn again with each letter.
+ */
+export function useLoss(loss: Loss | null | (() => Loss | null)) {
 	const { losses } = useLeaving();
-	const current = useEffectEvent(() => loss);
+	const current = useEffectEvent(() =>
+		typeof loss === "function" ? loss() : loss,
+	);
 	useEffect(() => {
 		const entry = () => current();
 		losses.add(entry);

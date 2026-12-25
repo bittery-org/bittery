@@ -31,6 +31,7 @@ export * from "./components/shortcut";
 export * from "./components/slider";
 export * from "./components/spinner";
 export * from "./components/step-marks";
+export * from "./components/still";
 export * from "./components/switch";
 export * from "./components/tag";
 export * from "./components/tile";

@@ -12,10 +12,10 @@ import {
 	Input,
 	Question,
 	Row,
-	toast,
 } from "@bittery/ui";
 import { IconChevronDown, IconGlobe } from "@bittery/ui/icons";
 import { useState } from "react";
+import { useToast } from "../frame/messages";
 import { useItems } from "../items/items-provider";
 import { isEmail } from "../outside/email";
 import { useAttempt } from "../outside/use-attempt";
@@ -82,6 +82,7 @@ type Problem = Partial<Record<"name" | "email" | "password" | "code", string>>;
 
 function PersonForm({ name, email }: { name: string; email: string }) {
 	const { m } = useI18n();
+	const toast = useToast();
 	const runtime = useRuntimeClient();
 	const { accountId } = useItems();
 	const { close, turnTo, openNewSheet } = useSettings();

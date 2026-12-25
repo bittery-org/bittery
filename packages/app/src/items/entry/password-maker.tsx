@@ -7,9 +7,10 @@ import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { getLocale } from "@bittery/i18n/paraglide/runtime";
 import { useI18n } from "@bittery/i18n/react";
 import { ratePassword } from "@bittery/shared/password-analysis";
-import { cn, Segmented, Slider, Switch, toast } from "@bittery/ui";
+import { cn, Segmented, Slider, Switch } from "@bittery/ui";
 import { IconCheck } from "@bittery/ui/icons";
 import { useId, useRef, useState } from "react";
+import { useToast } from "../../frame/messages";
 
 type Kind = PasswordRecipe["type"];
 type Recipes = { [Each in Kind]: Extract<PasswordRecipe, { type: Each }> };
@@ -18,6 +19,7 @@ type PasswordMaker = ReturnType<typeof usePasswordMaker>;
 
 /** Asks Core for a password, and keeps how the last one of each kind was made. */
 export function usePasswordMaker(onMade?: (password: string) => void) {
+	const toast = useToast();
 	const runtime = useRuntimeClient();
 	const [made, setMade] = useState<NewPassword | null>(null);
 	const [kind, setKind] = useState<Kind>("characters");

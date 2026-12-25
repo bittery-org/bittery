@@ -5,6 +5,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen } from "@testing-library/react";
 import { PlatformProvider } from "../platform";
 
+const { toast } = await import("@bittery/ui");
+mock.module("../frame/messages", () => ({ useToast: () => toast }));
 mock.module("@bittery/client-runtime/react", () => ({
 	useRuntimeServerAddress: () => ({
 		status: "ready",

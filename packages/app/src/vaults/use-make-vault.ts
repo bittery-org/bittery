@@ -5,7 +5,8 @@ import {
 	useRuntimeClient,
 } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
-import { type SignColor, toast } from "@bittery/ui";
+import type { SignColor } from "@bittery/ui";
+import { useToast } from "../frame/messages";
 import { useItems } from "../items/items-provider";
 
 export interface NewVault {
@@ -24,6 +25,7 @@ export interface NewVault {
  */
 export function useMakeVault() {
 	const { m } = useI18n();
+	const toast = useToast();
 	const runtime = useRuntimeClient();
 	const { accountId } = useItems();
 	const createVault = useCreateVault();

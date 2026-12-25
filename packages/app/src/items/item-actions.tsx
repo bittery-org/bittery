@@ -16,7 +16,7 @@ import {
 	useRuntimeMutation,
 } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
-import { toast } from "@bittery/ui";
+import { toast as sayAnywhere } from "@bittery/ui";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import {
 	createContext,
@@ -25,7 +25,8 @@ import {
 	useEffect,
 	useState,
 } from "react";
-import { useBackStep, useLeave } from "../frame/leaving";
+import { useBackStep, useLeave, useLoss } from "../frame/leaving";
+import { messagesAbout, useToast } from "../frame/messages";
 import { useAcceptItem } from "../runtime/use-accept-item";
 import {
 	useDeleteItem,
@@ -96,6 +97,7 @@ export function ItemActionsProvider({ children }: { children: ReactNode }) {
 	const runtime = useRuntimeClient();
 	const navigate = useNavigate();
 	const { accountId, vaults, vaultById, sortedVaults } = useItems();
+	const toast = useToast();
 	const { vaultId } = useParams({ strict: false }) as { vaultId?: string };
 	const [newTitle, setNewTitle] = useState<string | null>(null);
 	const askAboutKey = useVaultKeyTalk();
@@ -179,20 +181,21 @@ export function ItemActionsProvider({ children }: { children: ReactNode }) {
 		const { account } = target;
 		const id = `move-${item.id}`;
 		if (!(await attempt(() => askAboutKeys(item.vaultId)))) return;
-		toast.loading(m.item_moving_to_account({ title, account }), { id });
+		about.loading(m.item_moving_to_account({ title, account }), { id });
 		try {
 			await runtime.moveItemToAccount({
 				accountId: item.accountId,
+		const about = messagesAbout(runtime, [item.accountId, target.accountId]);
 				itemId: item.id,
 				targetAccountId: target.accountId,
 				targetVaultId: target.vaultId,
 			});
-			toast(m.item_moved_to_account({ title, vault: target.name, account }), {
+			about(m.item_moved_to_account({ title, vault: target.name, account }), {
 				id,
 			});
 		} catch (error) {
-			// The lock page may be there by now, so this names nothing.
-			toast.error(
+			// Whoever has locked meanwhile has to know it too, so this names nothing.
+			sayAnywhere.error(
 				isCancelled(error) ? m.item_move_interrupted() : errorText(error),
 				{ id },
 			);

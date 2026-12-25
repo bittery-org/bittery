@@ -6,8 +6,9 @@ import {
 } from "@bittery/client-runtime/react";
 import { formatDate } from "@bittery/i18n/format/browser";
 import { useI18n } from "@bittery/i18n/react";
-import { Avatar, Button, Paper, PaperHeading, Row, toast } from "@bittery/ui";
+import { Avatar, Button, Paper, PaperHeading, Row } from "@bittery/ui";
 import { useQueryClient } from "@tanstack/react-query";
+import { useToast } from "../frame/messages";
 import { useItems } from "../items/items-provider";
 import { firstNameOf } from "../vaults/people";
 import { TEAM_KEYS } from "./use-team";
@@ -23,6 +24,7 @@ export function LockedAccounts({
 	accounts: readonly LockedAccount[];
 }) {
 	const { m } = useI18n();
+	const toast = useToast();
 	const runtime = useRuntimeClient();
 	const queryClient = useQueryClient();
 	const { accountId } = useItems();

@@ -4,9 +4,10 @@ import {
 	useRuntimeTravelMode,
 } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
-import { Button, toast } from "@bittery/ui";
+import { Button } from "@bittery/ui";
 import { IconPlane } from "@bittery/ui/icons";
 import { useState } from "react";
+import { useToast } from "../frame/messages";
 import { useItems } from "../items/items-provider";
 import { useAttempt } from "../outside/use-attempt";
 import { MasterPasswordField } from "./master-password-field";
@@ -40,6 +41,7 @@ export function TravelSetting() {
 
 function BeginTravel() {
 	const { m } = useI18n();
+	const toast = useToast();
 	const runtime = useRuntimeClient();
 	const { close } = useSettings();
 	const { accountId, sortedVaults } = useItems();
@@ -95,6 +97,7 @@ function BeginTravel() {
 
 function EndTravel() {
 	const { m } = useI18n();
+	const toast = useToast();
 	const runtime = useRuntimeClient();
 	const { close } = useSettings();
 	const { accountId } = useItems();
