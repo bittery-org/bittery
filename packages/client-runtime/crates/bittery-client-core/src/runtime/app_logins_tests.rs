@@ -132,6 +132,25 @@ async fn an_app_gets_the_logins_of_the_website_that_names_it() {
         .all(|it| it["url"].as_str().unwrap().contains("shop.example/")));
 }
 
+/// Android hides an app until it has opened a page of Bittery.
+#[tokio::test]
+async fn nobody_is_asked_about_an_app_without_a_certificate() {
+    let device = device().await;
+    let hidden = || PhoneApp {
+        package_name: SHOP.into(),
+        certificates: Vec::new(),
+    };
+    assert!(find(&device, hidden()).await.is_empty());
+    let refused = fill(&device, "shop", hidden(), false).await;
+    assert_eq!(refused.unwrap_err(), RuntimeErrorCode::AccessDenied);
+    assert!(device.server.state().asked_for_links.is_empty());
+    // What a person has chosen needs no answer from anybody.
+    assert_eq!(
+        fill(&device, "shop", hidden(), true).await.unwrap(),
+        "secret"
+    );
+}
+
 #[tokio::test]
 async fn a_lock_tells_nobody_whether_there_is_a_login() {
     let device = device().await;

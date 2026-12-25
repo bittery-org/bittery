@@ -849,9 +849,7 @@ impl Runtime {
                     .await
             }
             #[cfg(feature = "mobile")]
-            Request::FindPhonePasskeys { .. } | Request::FindPhonePasskeyPlaces { .. }
-                if !self.is_any_open() =>
-            {
+            Request::FindPhonePasskeyPlaces { .. } if !self.is_any_open() => {
                 Ok(RuntimeResponse::PasskeyChoices {
                     choices: Vec::new(),
                 })
@@ -861,13 +859,11 @@ impl Runtime {
                 caller,
                 rp_id,
                 allowed,
-            } => match self
-                .party_for(&caller, rp_id.as_deref(), cancellation)
-                .await
-            {
-                Ok(party) => return self.find_passkeys(&party.origin, Some(&party.id), &allowed),
-                Err(error) => Err(error),
-            },
+            } => {
+                return self
+                    .find_phone_passkeys(&caller, rp_id.as_deref(), &allowed, cancellation)
+                    .await
+            }
             #[cfg(feature = "mobile")]
             Request::FindPhonePasskeyPlaces {
                 caller,

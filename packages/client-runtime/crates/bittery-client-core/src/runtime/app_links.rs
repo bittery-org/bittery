@@ -72,6 +72,10 @@ impl Runtime {
         let Some(app) = with_fingerprints(app.clone()) else {
             return false;
         };
+        // Nobody could tell it from another app, whatever the website says.
+        if app.certificates.is_empty() {
+            return false;
+        }
         let link = AppLink {
             host: host.to_owned(),
             app,
