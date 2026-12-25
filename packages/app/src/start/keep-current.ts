@@ -59,6 +59,8 @@ export function keepCurrent(
 	};
 	const comeBack = () => {
 		if (!isSeen()) return;
+		// Nobody tells a page that was asleep that the network is there again.
+		void client.networkReturned().catch(() => {});
 		if (document.body.style.opacity === "") return recheckSoon();
 		// Without an answer nothing may be shown. A new document starts locked.
 		void recheck().then(() => {

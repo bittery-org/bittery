@@ -12,6 +12,7 @@ import {
 	toast,
 } from "@bittery/ui";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { filesThatFit } from "../file-size";
 import { CardLines, LongLine, NoteLine } from "./card-lines";
 import { AuthenticatorLines } from "./code-lines";
 import { type Draft, newEntry } from "./draft";
@@ -127,7 +128,9 @@ export function EntryForm({
 							hidden
 							data-testid="file-input"
 							onChange={({ target }) => {
-								const added = [...(target.files ?? [])].map(newEntry.file);
+								const added = filesThatFit([...(target.files ?? [])]).map(
+									newEntry.file,
+								);
 								target.value = "";
 								form.change((now) => ({
 									...now,
