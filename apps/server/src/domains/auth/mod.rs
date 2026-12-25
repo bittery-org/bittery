@@ -114,6 +114,7 @@ pub struct SignupInput {
     pub encrypted_private_key: String,
     pub encrypted_master_key: String,
     pub recovery_key_hint: String,
+    pub recovery_key_proof: String,
     pub encrypted_vault_key: String,
     pub kdf_params: KdfParamsInput,
 }
@@ -135,6 +136,7 @@ pub struct SignupWithInvitationInput {
     pub encrypted_private_key: String,
     pub encrypted_master_key: String,
     pub recovery_key_hint: String,
+    pub recovery_key_proof: String,
     pub encrypted_vault_key: String,
     pub kdf_params: KdfParamsInput,
 }
@@ -315,6 +317,8 @@ pub struct ResetPasswordInput {
     pub encrypted_private_key: String,
     pub encrypted_master_key: String,
     pub recovery_key_hint: String,
+    pub recovery_key_proof: String,
+    pub current_recovery_key_proof: String,
     pub secret_key_hint: Option<String>,
     pub encrypted_vault_keys: Vec<EncryptedVaultKeyInput>,
     pub kdf_params: KdfParamsInput,
@@ -368,7 +372,10 @@ pub struct RegenerateSecretKeyInput {
 pub struct StoreRecoveryKeyInput {
     pub encrypted_master_key: String,
     pub recovery_key_hint: String,
+    pub recovery_key_proof: String,
 }
+
+use crate::db::events::hash_token;
 
 mod account_deletion;
 mod credentials;
@@ -459,6 +466,15 @@ fn validate_hex_string(value: &str, message: &str) -> Result<(), AppError> {
         return Err(bad_request_handler_error(message));
     }
     Ok(())
+}
+
+/// What the Server keeps of the value that a Recovery Key gives.
+fn recovery_key_proof_hash(proof: &str) -> Result<String, AppError> {
+    if proof.len() != 64 {
+        return Err(bad_request_handler_error("Invalid Recovery Key proof"));
+    }
+    validate_hex_string(proof, "Invalid Recovery Key proof")?;
+    Ok(hash_token(proof))
 }
 
 /// The name of a person, without the space around it. Others read it, also on the page of a share link.

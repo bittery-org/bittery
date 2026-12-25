@@ -1,4 +1,3 @@
-import type { Page } from "@playwright/test";
 import {
 	enterCredentials,
 	expect,
@@ -11,7 +10,11 @@ import {
 	type TestUser,
 	test,
 } from "../fixtures/auth";
-import { mailOutboxNow, waitForCode } from "../fixtures/mail-outbox";
+import {
+	mailOutboxNow,
+	waitForCode,
+	waitForMail,
+} from "../fixtures/mail-outbox";
 import { uiText } from "../fixtures/messages";
 import {
 	confirmEmailChange,
@@ -102,19 +105,12 @@ test("a changed email address is the one that recovery then uses", async ({
 test.describe("recovery", () => {
 	test.describe.configure({ mode: "serial" });
 
-	/** The page recovery ended on, for the last test to pick up. */
-	let recoveredPage: Page;
+	let usedRecoveryKey: string;
 
-	test.afterAll(async () => {
-		await recoveredPage?.context().close();
-	});
-
-	test("the 5-step /recover flow resets the password and issues a new Secret Key", async ({
-		browser,
+	test("the 5-step /recover flow gives a new password and a new kit, and opens the Account", async ({
+		page,
 	}) => {
 		test.setTimeout(420000);
-		const page = await (await browser.newContext()).newPage();
-		recoveredPage = page;
 
 		const newPassword = `${user.password}-Recovered1!`;
 		const since = mailOutboxNow();
@@ -165,8 +161,6 @@ test.describe("recovery", () => {
 			"R1-ABCDEF-GHIJKL-MNOPQ-RSTUV-WXYZ2-BCDEF-GHIJK",
 		);
 		await next.click();
-		await page.locator("#password").fill(newPassword);
-		await page.keyboard.press("Enter");
 		await expect(page.getByRole("alert")).toHaveText(
 			uiText("recover_key_rejected"),
 			{ timeout: KEY_WORK_MS },
@@ -175,12 +169,10 @@ test.describe("recovery", () => {
 		await next.click();
 
 		// Step 4 - the new master password.
-		await expect(page.locator("#password")).toHaveValue("");
-		await page.locator("#password").fill(newPassword);
+		await page.locator("#password").fill(newPassword, { timeout: KEY_WORK_MS });
 		await page.keyboard.press("Enter");
 
-		// Step 5 - the new Secret Key. Resetting the password mints a fresh one, so
-		// the Emergency Kit from signup is now stale. There is no way on without saving it.
+		// Step 5 - the new sheet. Both keys are new, and they count once it is saved.
 		await expect(page.getByTestId("kit-download")).toBeVisible({
 			timeout: 240000,
 		});
@@ -188,11 +180,18 @@ test.describe("recovery", () => {
 		const shown = page.getByTestId("kit-secretKey");
 		const newSecretKey = (await shown.innerText()).replace(/\s/g, "");
 		expect(newSecretKey).not.toBe(user.secretKey);
-		expect(await saveEmergencyKit(page)).toEqual({
-			secretKey: newSecretKey,
-			recoveryKey,
+		const saved = await saveEmergencyKit(page);
+		expect(saved.secretKey).toBe(newSecretKey);
+		expect(saved.recoveryKey).not.toBe(recoveryKey);
+		usedRecoveryKey = recoveryKey;
+		recoveryKey = saved.recoveryKey;
+		await showKit(page, newSecretKey);
+		await expect(appShell(page)).toBeVisible({ timeout: 240000 });
+		await waitForMail({
+			purpose: "account_recovered_notice",
+			email: user.email,
+			since,
 		});
-		await expect(page.getByTestId("kit-done")).toBeEnabled();
 
 		recoveredUser = {
 			...user,
@@ -226,9 +225,35 @@ test.describe("recovery", () => {
 		await expect(page).toHaveURL(/\/login/);
 	});
 
-	// Last, because a failure here skips every test after it.
-	test("recovering ends in an unlocked Account", async () => {
-		await showKit(recoveredPage, recoveredUser.secretKey);
-		await expect(appShell(recoveredPage)).toBeVisible();
+	test("the used Recovery Key opens nothing any more, and the new one does", async ({
+		page,
+	}) => {
+		test.setTimeout(KEY_WORK_MS * 2);
+		const since = mailOutboxNow();
+		await page.goto("/recover");
+		await page.locator("#email").fill(user.email, { timeout: COLD_START_MS });
+		await page.keyboard.press("Enter");
+		const digits = page.getByTestId("code-input").locator("input");
+		await expect(digits.first()).toBeFocused({ timeout: COLD_START_MS });
+		const code = await waitForCode({
+			purpose: "recovery",
+			email: user.email,
+			since,
+		});
+		for (const digit of code) await page.keyboard.press(digit);
+		await page.keyboard.press("Enter");
+
+		const field = page.locator("#recoveryKey");
+		await field.fill(usedRecoveryKey, { timeout: COLD_START_MS });
+		await page.keyboard.press("Enter");
+		await expect(page.getByRole("alert")).toHaveText(
+			uiText("recover_key_rejected"),
+			{ timeout: KEY_WORK_MS },
+		);
+		await field.fill(recoveryKey);
+		await page.keyboard.press("Enter");
+		await expect(page.locator("#password")).toBeVisible({
+			timeout: KEY_WORK_MS,
+		});
 	});
 });

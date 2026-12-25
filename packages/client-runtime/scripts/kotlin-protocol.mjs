@@ -74,6 +74,7 @@ export const androidSurface = {
 		"permanentlyDeleteItem",
 		"prepareAccountKey",
 		"prepareEmailChange",
+		"prepareRecovery",
 		"quickUnlock",
 		"quickUnlockAccounts",
 		"ratePassword",

@@ -1980,10 +1980,17 @@ sealed interface RuntimeRequest {
 	}
 
 	@Serializable
+	@SerialName("prepareRecovery")
+	data class PrepareRecovery(
+		val recoveryKey: String,
+	) : RuntimeRequest {
+		override fun toString() = "PrepareRecovery"
+	}
+
+	@Serializable
 	@SerialName("recoverAccount")
 	data class RecoverAccount(
 		val newMasterPassword: String,
-		val recoveryKey: String,
 	) : RuntimeRequest {
 		override fun toString() = "RecoverAccount"
 	}
@@ -3016,10 +3023,18 @@ sealed interface RuntimeResponse {
 	data object RecoveryKeyRejected : RuntimeResponse
 
 	@Serializable
+	@SerialName("recoveryPrepared")
+	data class RecoveryPrepared(
+		val recoveryKey: String,
+		val secretKey: String,
+	) : RuntimeResponse {
+		override fun toString() = "RecoveryPrepared"
+	}
+
+	@Serializable
 	@SerialName("accountRecovered")
 	data class AccountRecovered(
 		val accountId: String?,
-		val secretKey: String,
 	) : RuntimeResponse {
 		override fun toString() = "AccountRecovered"
 	}

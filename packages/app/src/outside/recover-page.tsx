@@ -1,5 +1,7 @@
-import type { EmergencyKit } from "@bittery/client-runtime/client";
-import { transportErrorCode } from "@bittery/client-runtime/client";
+import {
+	type EmergencyKit,
+	transportErrorCode,
+} from "@bittery/client-runtime/client";
 import {
 	deriveActiveAccountDisplayIdentity,
 	errorText,
@@ -36,40 +38,38 @@ import { useAttempt } from "./use-attempt";
 import { useSignUpIsOpen } from "./use-sign-up-is-open";
 import { useStep } from "./use-step";
 
-const STEPS = ["email", "code", "recoveryKey", "password"] as const;
+const STEPS = ["email", "code", "recoveryKey", "password", "kit"] as const;
 
-/** How the last try ended without new credentials that this page could show. */
+/** How the last try ended without new credentials that this page knows of. */
 type Ended = "notChanged" | "unknown";
 
-/** Forgot the master password: email, code, Recovery Key, a new password, a new kit. */
+/**
+ * Forgot the master password: email, code, Recovery Key, a new password, a new kit. Nothing changes before
+ * the new kit is saved, so one of the two sheets always opens the Account.
+ */
 export function RecoverPage() {
 	const { m } = useI18n();
 	const navigate = useNavigate();
 	const runtime = useRuntimeClient();
 	const session = useRuntimeSession();
-	const { api, url: serverUrl, wholeAddress } = useAccountServer();
+	const { api, wholeAddress } = useAccountServer();
 	// Whoever lost the password should hear at once if this browser is not let in.
 	useSignUpIsOpen();
-	const checkKit = useCheckKit();
 	const sendsMail = useServerSendsMail(() => api);
 	const [email, setEmail] = useState(
 		() => deriveActiveAccountDisplayIdentity(session)?.email ?? "",
 	);
 	const [isProved, setIsProved] = useState(false);
 	const [recoveryKey, setRecoveryKey] = useState("");
-	const [isKeyRejected, setIsKeyRejected] = useState(false);
+	const [kit, setKit] = useState<EmergencyKit | null>(null);
+	const [masterPassword, setMasterPassword] = useState("");
 	const [ended, setEnded] = useState<Ended | null>(null);
-	const [recovered, setRecovered] = useState<{
-		kit: EmergencyKit;
-		name: string | undefined;
-		/** `null` if this Device could not open the Account. */
-		accountId: string | null;
-	} | null>(null);
-	const { step, goTo, goBack } = useStep(STEPS, (step) =>
-		step === "email" || step === "code"
-			? step === "email" || email !== ""
-			: isProved && (step === "recoveryKey" || recoveryKey !== ""),
-	);
+	const { step, goTo, goBack } = useStep(STEPS, (step) => {
+		if (step === "email") return true;
+		if (step === "code") return email !== "";
+		if (step === "recoveryKey") return isProved;
+		return kit !== null && (step === "password" || masterPassword !== "");
+	});
 
 	// Core keeps the proof of the email address until the recovery ends, or this page is left.
 	useEffect(
@@ -79,27 +79,6 @@ export function RecoverPage() {
 		[runtime],
 	);
 
-	if (recovered)
-		return (
-			<KitStep
-				title={m.kit_title_new()}
-				text={recovered.accountId ? m.kit_text_new() : m.recover_done_sign_in()}
-				step={[5, 5]}
-				kit={recovered.kit}
-				name={recovered.name || email}
-				onDone={(lastCharacters) => {
-					const { accountId } = recovered;
-					// The settings say from now on that somebody has seen the sheet.
-					if (accountId !== null && lastCharacters)
-						void checkKit(accountId, lastCharacters).catch(() => undefined);
-					toast.success(m.recover_done());
-					void navigate({
-						to: recovered.accountId ? "/vaults" : "/login",
-						replace: true,
-					});
-				}}
-			/>
-		);
 	if (sendsMail === false)
 		return (
 			<MessagePage
@@ -113,6 +92,15 @@ export function RecoverPage() {
 			</MessagePage>
 		);
 
+	const startAgain = (how: Ended) => {
+		setEnded(how);
+		setIsProved(false);
+		setRecoveryKey("");
+		setMasterPassword("");
+		setKit(null);
+		goTo("email");
+	};
+
 	switch (step) {
 		case "email":
 			return (
@@ -123,6 +111,7 @@ export function RecoverPage() {
 						setEmail(address);
 						setEnded(null);
 						setIsProved(false);
+						setKit(null);
 						goTo("code");
 					}}
 				/>
@@ -140,59 +129,160 @@ export function RecoverPage() {
 			);
 		case "recoveryKey":
 			return (
-				<OutsidePage beside={<KitPicture asked="recoveryKey" />}>
-					<PageHead title={m.recover_key_title()} step={[3, 5]}>
-						{m.recover_key_text()}
-					</PageHead>
-					<KeyForm
-						kind={RECOVERY_KEY}
-						email={email}
-						value={recoveryKey}
-						onChange={(next) => {
-							setIsKeyRejected(false);
-							setRecoveryKey(next);
-						}}
-						error={isKeyRejected ? m.recover_key_rejected() : undefined}
-						onDone={() => goTo("password")}
-						onBack={goBack}
-					/>
-				</OutsidePage>
+				<RecoveryKeyStep
+					email={email}
+					value={recoveryKey}
+					onChange={setRecoveryKey}
+					onPrepared={async (keys) => {
+						setKit({ serverUrl: await wholeAddress(), email, ...keys });
+						goTo("password");
+					}}
+					onEnded={startAgain}
+					onBack={goBack}
+				/>
 			);
 		case "password":
 			return (
 				<PasswordStep
-					recoveryKey={recoveryKey}
-					onRecovered={async ({ secretKey, accountId }) =>
-						setRecovered({
-							kit: {
-								// The keys are shown only now, so a missing address must not hold them back.
-								serverUrl: await wholeAddress().catch(() => serverUrl),
-								email,
-								secretKey,
-								recoveryKey,
-							},
-							accountId,
-							name: runtime
-								.session()
-								.getSnapshot()
-								.accounts.find((account) => account.accountId === accountId)
-								?.displayIdentity?.name,
-						})
-					}
-					onKeyRejected={() => {
-						setIsKeyRejected(true);
-						goTo("recoveryKey");
-					}}
-					onEnded={(how) => {
-						setEnded(how);
-						setIsProved(false);
-						setRecoveryKey("");
-						goTo("email");
+					onDone={(password) => {
+						setMasterPassword(password);
+						goTo("kit");
 					}}
 					onBack={goBack}
 				/>
 			);
+		case "kit":
+			// The step is only reachable with a kit.
+			return (
+				kit && (
+					<NewKitStep
+						kit={kit}
+						newMasterPassword={masterPassword}
+						onRecovered={(accountId) => {
+							toast.success(m.recover_done());
+							void navigate({
+								to: accountId ? "/vaults" : "/login",
+								replace: true,
+							});
+						}}
+						onEnded={startAgain}
+					/>
+				)
+			);
 	}
+}
+
+/** Whether the same keys can be sent again, because the Server has changed nothing. */
+function canTryAgain(error: unknown): boolean {
+	const code = transportErrorCode(error);
+	return (
+		code === "RATE_LIMITED" ||
+		code === "CONNECTION_REQUIRED" ||
+		code === "RETRYABLE_TRANSPORT"
+	);
+}
+
+function RecoveryKeyStep({
+	email,
+	value,
+	onChange,
+	onPrepared,
+	onEnded,
+	onBack,
+}: {
+	email: string;
+	value: string;
+	onChange: (value: string) => void;
+	onPrepared: (keys: {
+		secretKey: string;
+		recoveryKey: string;
+	}) => Promise<void>;
+	onEnded: (how: Ended) => void;
+	onBack: () => void;
+}) {
+	const { m } = useI18n();
+	const runtime = useRuntimeClient();
+	const [error, setError] = useState<string>();
+	const checking = useAttempt();
+	const check = () =>
+		checking.run(async () => {
+			try {
+				const keys = await runtime.prepareRecovery(value);
+				if (keys) await onPrepared(keys);
+				else setError(m.recover_key_rejected());
+			} catch (cause) {
+				if (canTryAgain(cause)) setError(errorText(cause));
+				else onEnded("notChanged");
+			}
+		});
+	return (
+		<OutsidePage beside={<KitPicture asked="recoveryKey" />}>
+			<PageHead title={m.recover_key_title()} step={[3, 5]}>
+				{m.recover_key_text()}
+			</PageHead>
+			<KeyForm
+				kind={RECOVERY_KEY}
+				email={email}
+				value={value}
+				onChange={(next) => {
+					setError(undefined);
+					onChange(next);
+				}}
+				error={error}
+				busy={checking.isRunning && m.recover_key_busy()}
+				onDone={check}
+				onBack={onBack}
+			/>
+		</OutsidePage>
+	);
+}
+
+/** The keys on the sheet count once somebody has saved it. */
+function NewKitStep({
+	kit,
+	newMasterPassword,
+	onRecovered,
+	onEnded,
+}: {
+	kit: EmergencyKit;
+	newMasterPassword: string;
+	/** `null` if this Device could not open the Account. */
+	onRecovered: (accountId: string | null) => void;
+	onEnded: (how: Ended) => void;
+}) {
+	const { m } = useI18n();
+	const runtime = useRuntimeClient();
+	const checkKit = useCheckKit();
+	const setting = useAttempt();
+	const recover = (lastCharacters: string | null) =>
+		setting.run(async () => {
+			try {
+				const { accountId } = await runtime.recoverAccount({
+					newMasterPassword,
+				});
+				// The settings say from now on that somebody has seen the sheet.
+				if (accountId !== null && lastCharacters)
+					void checkKit(accountId, lastCharacters).catch(() => undefined);
+				onRecovered(accountId);
+			} catch (cause) {
+				if (transportErrorCode(cause) === "RATE_LIMITED")
+					toast.error(errorText(cause));
+				else if (canTryAgain(cause))
+					toast.error(m.recover_password_no_connection());
+				else onEnded(mayHaveBeenApplied(cause) ? "unknown" : "notChanged");
+			}
+		});
+	return (
+		<KitStep
+			title={m.kit_title_new()}
+			text={m.kit_text_new()}
+			step={[5, 5]}
+			kit={kit}
+			name={kit.email}
+			busy={setting.isRunning && m.recover_password_busy()}
+			onDone={recover}
+		/>
+	);
 }
 
 /** Has a code sent. The Server never says whether there is an Account for this address. */
@@ -377,59 +467,28 @@ function CodeStep({
 }
 
 function PasswordStep({
-	recoveryKey,
-	onRecovered,
-	onKeyRejected,
-	onEnded,
+	onDone,
 	onBack,
 }: {
-	recoveryKey: string;
-	onRecovered: (result: {
-		secretKey: string;
-		accountId: string | null;
-	}) => void;
-	onKeyRejected: () => void;
-	onEnded: (how: Ended) => void;
+	onDone: (newMasterPassword: string) => void;
 	onBack: () => void;
 }) {
 	const { m } = useI18n();
-	const runtime = useRuntimeClient();
 	const [password, setPassword] = useState("");
 	const [error, setError] = useState<string>();
-	const setting = useAttempt();
-
-	const recover = () =>
-		setting.run(async () => {
-			if (password.length < SHORTEST_PASSWORD) {
-				setError(m.master_password_too_short());
-				return document.getElementById("password")?.focus();
-			}
-			try {
-				const answer = await runtime.recoverAccount({
-					recoveryKey,
-					newMasterPassword: password,
-				});
-				if (answer.type === "recoveryKeyRejected") return onKeyRejected();
-				onRecovered({
-					secretKey: answer.secretKey,
-					accountId: answer.accountId ?? null,
-				});
-			} catch (cause) {
-				const code = transportErrorCode(cause);
-				// The proof of the address still counts, so the person stays here and tries again later.
-				if (code === "RATE_LIMITED") return setError(errorText(cause));
-				if (code === "CONNECTION_REQUIRED" || code === "RETRYABLE_TRANSPORT")
-					return setError(m.recover_password_no_connection());
-				onEnded(mayHaveBeenApplied(cause) ? "unknown" : "notChanged");
-			}
-		});
-
 	return (
 		<OutsidePage>
 			<PageHead title={m.recover_password_title()} step={[4, 5]}>
 				{m.recover_password_text()}
 			</PageHead>
-			<OutsideForm testId="recover-password-form" onSubmit={recover}>
+			<OutsideForm
+				testId="recover-password-form"
+				onSubmit={() => {
+					if (password.length >= SHORTEST_PASSWORD) return onDone(password);
+					setError(m.master_password_too_short());
+					document.getElementById("password")?.focus();
+				}}
+			>
 				<NewPasswordField
 					autoFocus
 					value={password}
@@ -439,22 +498,12 @@ function PasswordStep({
 					}}
 					error={error}
 				/>
-				<Button
-					type="submit"
-					variant="main"
-					size="wide"
-					busy={setting.isRunning && m.recover_password_busy()}
-				>
-					{m.recover_password_action()}
+				<Button type="submit" variant="main" size="wide">
+					{m.outside_continue()}
 				</Button>
 			</OutsideForm>
 			<QuietLinks>
-				<button
-					type="button"
-					onClick={onBack}
-					disabled={setting.isRunning}
-					className={quietLink}
-				>
+				<button type="button" onClick={onBack} className={quietLink}>
 					{m.ui_back()}
 				</button>
 			</QuietLinks>

@@ -469,12 +469,17 @@ pub enum RuntimeRequest {
         code: String,
         insecure_transport_confirmed: bool,
     },
-    /// Opens the Account with its Recovery Key and gives it a new master password and Secret Key. Every
-    /// error but `OutcomeUnknown` means that the old credentials stay. After `ConnectionRequired` and
-    /// `RetryableTransport` the host may ask again; every other error ends the recovery.
-    RecoverAccount {
+    /// Checks the Recovery Key and creates the two keys that take the place of the old ones, so that the
+    /// person can save them before they count. Nothing changes yet. Core answers with them only here.
+    PrepareRecovery {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         recovery_key: crate::SecretString,
+    },
+    /// Gives the Account the new master password and the two prepared keys. The old ones open nothing
+    /// from then on. Every error but `OutcomeUnknown` means that the old credentials stay. After
+    /// `ConnectionRequired`, `RetryableTransport` and `RateLimited` the host may ask again with the same
+    /// keys; every other error ends the recovery.
+    RecoverAccount {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         new_master_password: crate::SecretString,
     },
@@ -1233,6 +1238,7 @@ impl fmt::Debug for RuntimeRequest {
             Self::CompleteSignup { .. } => formatter.write_str("CompleteSignup([redacted])"),
             Self::SendRecoveryCode { .. } => formatter.write_str("SendRecoveryCode([redacted])"),
             Self::VerifyRecovery { .. } => formatter.write_str("VerifyRecovery([redacted])"),
+            Self::PrepareRecovery { .. } => formatter.write_str("PrepareRecovery([redacted])"),
             Self::RecoverAccount { .. } => formatter.write_str("RecoverAccount([redacted])"),
             Self::DiscardAccountSetup => formatter.write_str("DiscardAccountSetup"),
             Self::PrepareAccountKey { account_id, .. } => formatter
@@ -1620,6 +1626,7 @@ impl RuntimeRequest {
             | Self::CompleteSignup { .. }
             | Self::SendRecoveryCode { .. }
             | Self::VerifyRecovery { .. }
+            | Self::PrepareRecovery { .. }
             | Self::RecoverAccount { .. }
             | Self::DiscardAccountSetup
             | Self::InspectLocalData
@@ -2921,12 +2928,16 @@ pub enum RuntimeResponse {
     },
     /// This Recovery Key does not open the Account. The recovery goes on with another one.
     RecoveryKeyRejected,
+    RecoveryPrepared {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        secret_key: crate::SecretString,
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        recovery_key: crate::SecretString,
+    },
     /// The Account has the new credentials. `account_id` as in `SignupCompleted`.
     AccountRecovered {
         #[cfg_attr(feature = "generators", schemars(with = "Option<String>"))]
         account_id: Option<AccountId>,
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
-        secret_key: crate::SecretString,
     },
     AccountSetupDiscarded,
     AccountKeyPrepared {
