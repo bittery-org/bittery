@@ -93,8 +93,7 @@ enum RotationErrorResponses {
     Internal(ProblemDetails),
 }
 
-/// A client sends an Item that nobody can open back as it is. The Server never checked that text, and
-/// quoting it twice can make it seven times as long.
+/// Several Items of the largest size fit into one request.
 const STAGE_BODY_LIMIT_BYTES: usize = 8 * ITEM_CIPHERTEXT_BYTES as usize;
 
 #[derive(Deserialize)]

@@ -92,6 +92,7 @@ enum AccountWaitingReason: String, Decodable, Hashable, Sendable {
 	case reauthenticationRequired
 	case deviceSignedOut
 	case removedFromTeam
+	case accountDeleted
 	case serverClosed
 }
 
@@ -108,6 +109,11 @@ struct Address: Encodable, Decodable, Hashable, Sendable, Unprinted {
 	var state: String
 	var street: String
 	var zip: String
+}
+
+struct AppOfLogin: Decodable, Hashable, Sendable, Unprinted {
+	var name: String
+	var packageName: String
 }
 
 struct AttachmentProjection: Decodable, Hashable, Sendable, Unprinted {
@@ -441,6 +447,7 @@ enum ErrorCode: String, Decodable, Hashable, Sendable {
 	case unauthorized = "UNAUTHORIZED"
 	case deviceSignedOut = "DEVICE_SIGNED_OUT"
 	case removedFromTeam = "REMOVED_FROM_TEAM"
+	case accountDeleted = "ACCOUNT_DELETED"
 	case serverClosed = "SERVER_CLOSED"
 	case conflict = "CONFLICT"
 	case rateLimited = "RATE_LIMITED"
@@ -1004,8 +1011,22 @@ struct OpenItemProjection: Decodable, Hashable, Sendable, Unprinted {
 }
 
 struct OpenedItem: Decodable, Hashable, Sendable, Unprinted {
+	var apps: [AppOfLogin] = []
 	var content: ItemProjection
 	var listed: ListedItem
+}
+
+extension OpenedItem {
+	init(from decoder: any Decoder) throws {
+		let fields = try decoder.container(keyedBy: CodingKeys.self)
+		apps = try fields.decodeIfPresent([AppOfLogin].self, forKey: .apps) ?? []
+		content = try fields.decode(ItemProjection.self, forKey: .content)
+		listed = try fields.decode(ListedItem.self, forKey: .listed)
+	}
+
+	private enum CodingKeys: String, CodingKey {
+		case apps, content, listed
+	}
 }
 
 enum OperationProjectionKind: String, Decodable, Hashable, Sendable {
@@ -2343,6 +2364,7 @@ struct ShareAccessLog: Decodable, Hashable, Sendable, Unprinted {
 	var id: String
 	var ipAddress: String?
 	var success: Bool
+	var tries: Int
 	var userAgent: String?
 }
 

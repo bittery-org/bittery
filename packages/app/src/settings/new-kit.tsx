@@ -1,9 +1,10 @@
 import { errorText } from "@bittery/client-runtime/presentation";
 import { useRuntimeAccountIdentity } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
-import { Button, Problem, toast } from "@bittery/ui";
+import { Button, Problem } from "@bittery/ui";
 import { IconDownload, IconOffline, IconRefresh } from "@bittery/ui/icons";
 import { type ReactNode, useState } from "react";
+import { useToast } from "../frame/messages";
 import { useItems } from "../items/items-provider";
 import { useCheckKit } from "../kit/use-check-kit";
 import { useSaveKit } from "../kit/use-save-kit";
@@ -33,7 +34,8 @@ export function NewKit({
 	onCancel: () => void;
 }) {
 	const { m } = useI18n();
-	const { turnTo, close } = useSettings();
+	const toast = useToast();
+	const { turnTo, finish } = useSettings();
 	const checkKit = useCheckKit();
 	const { accountId } = useItems();
 	const [sheet, setSheet] = useState(readySheet);
@@ -54,7 +56,7 @@ export function NewKit({
 				</SettingText>
 			</PasswordForNewSheet>
 		);
-	if (counts) return <CheckKit isNew onDone={close} />;
+	if (counts) return <CheckKit isNew onDone={finish} />;
 	return (
 		<SaveSheet
 			sheet={sheet}
@@ -65,7 +67,7 @@ export function NewKit({
 				}
 				// Nobody has to type the same characters twice.
 				void checkKit(accountId ?? "", lastCharacters).catch(() => undefined);
-				close();
+				finish();
 				toast(m.secret_key_done());
 			}}
 		/>

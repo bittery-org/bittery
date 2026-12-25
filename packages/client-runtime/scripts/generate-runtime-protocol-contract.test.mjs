@@ -721,6 +721,7 @@ test("the Web cannot ask for what only the native apps have", () => {
 	});
 	const report = { report: { $ref: "#/$defs/Report" } };
 	const both = { item: { $ref: "#/$defs/Item" } };
+	const text = { type: "string" };
 	const { $defs } = withoutMobile({
 		properties: { answer: { $ref: "#/$defs/Answer" } },
 		$defs: {
@@ -730,12 +731,16 @@ test("the Web cannot ask for what only the native apps have", () => {
 					{ ...tagged("report", { ...both, ...report }), "x-mobile": true },
 				],
 			},
-			Item: { type: "string" },
+			Item: {
+				type: "object",
+				properties: { title: text, apps: { ...text, "x-mobile": true } },
+			},
 			Report: { type: "string" },
 		},
 	});
 	assert.deepEqual(Object.keys($defs), ["Answer", "Item"]);
 	assert.equal($defs.Answer.oneOf.length, 1);
+	assert.deepEqual($defs.Item.properties, { title: text });
 });
 
 test("an app understands every answer to what it asks", () => {

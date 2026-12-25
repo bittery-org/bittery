@@ -6,6 +6,8 @@ mod answering;
 mod answering_tests;
 #[cfg(feature = "mobile")]
 mod app_links;
+#[cfg(feature = "mobile")]
+mod app_logins;
 mod attachment;
 mod audit_log;
 #[cfg(feature = "binding-test-harness")]
@@ -93,6 +95,8 @@ mod worker;
 mod account_page_tests;
 #[cfg(test)]
 mod account_setup_tests;
+#[cfg(all(test, feature = "mobile"))]
+mod app_logins_tests;
 #[cfg(test)]
 mod attachment_tests;
 #[cfg(test)]
@@ -832,6 +836,41 @@ impl Runtime {
                 step,
             } => return self.read_item_value(&account_id, &item_id, step),
             #[cfg(feature = "mobile")]
+            Request::FindLoginsForApp { app } => {
+                return self.find_logins_for_app(app, cancellation).await
+            }
+            #[cfg(feature = "mobile")]
+            Request::FindWhatToSaveForApp {
+                app,
+                user_name,
+                password,
+                account_id,
+            } => {
+                let preferred = account_id.as_ref();
+                return self
+                    .find_what_to_save_for_app(app, &user_name, &password, preferred, cancellation)
+                    .await;
+            }
+            #[cfg(feature = "mobile")]
+            Request::RememberLoginApp {
+                account_id,
+                item_id,
+                app,
+                name,
+            } => {
+                self.remember_login_app(account_id, &item_id, app, &name)
+                    .await
+            }
+            #[cfg(feature = "mobile")]
+            Request::ForgetLoginApp {
+                account_id,
+                item_id,
+                package_name,
+            } => {
+                self.forget_login_app(account_id, &item_id, &package_name)
+                    .await
+            }
+            #[cfg(feature = "mobile")]
             Request::FindPhonePasskeys { .. } | Request::FindPhonePasskeyPlaces { .. }
                 if !self.is_any_open() =>
             {
@@ -913,8 +952,11 @@ impl Runtime {
                 | RuntimeRequest::GiveAccess { .. }
         );
         #[cfg(feature = "mobile")]
-        let uses_content =
-            uses_content || matches!(request, RuntimeRequest::UsePhonePasskey { .. });
+        let uses_content = uses_content
+            || matches!(
+                request,
+                RuntimeRequest::UsePhonePasskey { .. } | RuntimeRequest::FillInApp { .. }
+            );
         belongs_to.extend(uses_content.then(|| session.transfers()));
         let work = Box::pin(self.work_with(&session, request, file, cancellation));
         let outcome = match &belongs_to[..] {
@@ -959,6 +1001,10 @@ impl Runtime {
             } => self.set_quiet_website(session, &address, is_quiet).await,
             Request::ReadQuietWebsites { .. } => self.quiet_websites(session),
             request @ Request::FillIn { .. } => self.fill_in(session, request).await,
+            #[cfg(feature = "mobile")]
+            request @ Request::FillInApp { .. } => {
+                self.fill_in_app(session, request, cancelled()).await
+            }
             #[cfg(feature = "mobile")]
             Request::UsePhonePasskey {
                 account_id,

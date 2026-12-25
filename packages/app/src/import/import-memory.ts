@@ -40,6 +40,9 @@ export const begunImports = (accountId: string) => notes.of(accountId);
 export const useBegunImports = (accountId: string | null) =>
 	useAccountNotes(notes, accountId);
 
+/** Calls back when some tab has gone on with an import. */
+export const followImports = notes.subscribe;
+
 const others = (accountId: string, hash: string) =>
 	begunImports(accountId).filter((begun) => begun.hash !== hash);
 
@@ -53,6 +56,30 @@ export const rememberImport = (accountId: string, begun: BegunImport) =>
 /** The import is done, or somebody does not want to go on with it. */
 export const forgetImport = (accountId: string, hash: string) =>
 	notes.write(accountId, others(accountId, hash));
+
+const lockOf = (accountId: string) => `bittery:import:${accountId}`;
+
+/**
+ * One import into an Account at a time, whichever tab it is in: two of them would bring everything twice.
+ * Answers whether this one could begin.
+ */
+export async function importAlone(
+	accountId: string,
+	work: () => Promise<void>,
+): Promise<boolean> {
+	return navigator.locks.request(
+		lockOf(accountId),
+		{ ifAvailable: true },
+		async (lock) => {
+			if (lock) await work();
+			return lock !== null;
+		},
+	);
+}
+
+/** Answers once no tab imports into this Account any more. */
+export const otherImportEnds = (accountId: string, signal: AbortSignal) =>
+	navigator.locks.request(lockOf(accountId), { signal }, async () => {});
 
 export async function hashOf(file: File): Promise<string> {
 	const hash = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());

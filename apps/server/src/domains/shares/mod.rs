@@ -1,23 +1,24 @@
 use regex::Regex;
 use serde::{Deserialize, Serialize};
-use sqlx::{query, query_scalar, PgPool, Postgres};
+use sqlx::{query, query_scalar, PgPool, Postgres, Transaction};
 
 use crate::{
     config::{format_timestamp, ServerConfig},
-    db::events::{
-        begin_sync_event_transaction, generate_resource_id, insert_audit_event,
-        load_scoped_item_access,
-    },
+    db::events::{begin_sync_event_transaction, insert_vault_audit_event, load_scoped_item_access},
     db::{
         enums::{ShareLinkAccessMode, ShareLinkStatus},
         models::*,
     },
-    domains::auth::verification_code::{
-        LockoutVerificationCodeOutcome, VerificationCodeService, VerificationPurpose,
+    domains::auth::{
+        enforce_window_limit,
+        verification_code::{
+            LockoutVerificationCodeOutcome, VerificationCodeService, VerificationPurpose,
+        },
     },
+    domains::sessions::service::RequestMetadata,
     domains::shares::records::{
         load_own_open_share_links, load_public_share_link_by_token, load_share_access_logs,
-        load_share_links_for_item, log_share_access, open_share_link,
+        load_share_links_for_item, log_share_access, log_share_refusal, open_share_link,
     },
     error::AppError,
     shapes::{
@@ -27,8 +28,6 @@ use crate::{
     shared::{language::Language, rate_limit, transaction::database_error},
     AppState,
 };
-
-const MAX_VERIFICATION_CODES_PER_EMAIL: i64 = 5;
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -179,7 +178,7 @@ pub(crate) async fn revoke_share_link(
     let mut transaction = begin_sync_event_transaction(pool)
         .await
         .map_err(|error| database_error(error, "Failed to start share link revocation"))?;
-    require_visible_share_link(&mut *transaction, &input.link_id, user_id).await?;
+    let vault_id = require_visible_share_link(&mut *transaction, &input.link_id, user_id).await?;
     // A link that ended before keeps its reason.
     let ended = query("UPDATE share_link SET status = 'revoked', ended_at = now(), encrypted_item_data = NULL, encryption_iv = NULL WHERE id = $1 AND status = 'active'")
         .bind(&input.link_id)
@@ -188,9 +187,9 @@ pub(crate) async fn revoke_share_link(
         .map_err(|error| database_error(error, "Failed to revoke share link"))?
         .rows_affected();
     if ended > 0 {
-        insert_audit_event(
+        insert_vault_audit_event(
             &mut *transaction,
-            &generate_resource_id("audit"),
+            &vault_id,
             user_id,
             "share_revoked",
             "share_link",
@@ -226,9 +225,24 @@ pub(crate) async fn get_share_access_logs(
             user_agent: log.user_agent,
             success: log.success,
             failure_reason: log.failure_reason,
+            tries: log.tries,
             accessed_at: format_timestamp(log.accessed_at),
         })
         .collect())
+}
+
+/// Everything that somebody does with a link without an Account counts together, for their address.
+pub(crate) async fn enforce_visitor_limit(
+    app_state: &AppState,
+    request: &RequestMetadata,
+) -> Result<(), AppError> {
+    enforce_window_limit(
+        app_state.rate_limiter.as_ref(),
+        rate_limit::SCOPE_SHARE_LINK_IP,
+        &rate_limit::address_key(request.ip_address.as_deref()),
+        rate_limit::SHARE_LINK_LIMIT,
+    )
+    .await
 }
 
 pub(crate) async fn get_public_info(
@@ -274,21 +288,35 @@ pub(crate) async fn access_public(
         }
     };
     if let Some((logged, message)) = refusal {
-        log_share_access(pool, &link.id, None, false, Some(logged)).await?;
+        log_share_refusal(pool, &link.id, None, logged).await?;
         return Err(AppError::bad_request(message));
     }
 
-    let Some(content) = open_share_link(pool, &link.id, time::OffsetDateTime::now_utc()).await?
-    else {
-        log_share_access(pool, &link.id, None, false, Some("Access limit reached")).await?;
+    let mut transaction = begin_access(pool).await?;
+    let now = time::OffsetDateTime::now_utc();
+    let Some(content) = open_share_link(&mut *transaction, &link.id, now).await? else {
+        drop(transaction);
+        log_share_refusal(pool, &link.id, None, "Access limit reached").await?;
         return Err(AppError::bad_request(
             "This share link has reached its access limit",
         ));
     };
 
-    log_share_access(pool, &link.id, None, true, None).await?;
+    log_share_access(&mut *transaction, &link.id, None, None).await?;
+    commit_access(transaction).await?;
 
     Ok(content.into())
+}
+
+/// Opening may end the link and delete its content, so it only counts together with everything around it.
+async fn begin_access(pool: &PgPool) -> Result<Transaction<'_, Postgres>, AppError> {
+    let begun = pool.begin().await;
+    begun.map_err(|error| database_error(error, "Failed to start share link access"))
+}
+
+async fn commit_access(transaction: Transaction<'_, Postgres>) -> Result<(), AppError> {
+    let committed = transaction.commit().await;
+    committed.map_err(|error| database_error(error, "Failed to commit share link access"))
 }
 
 impl From<DbShareLinkContentRow> for PublicShareAccessResponse {
@@ -317,7 +345,6 @@ pub(crate) async fn request_email_verification(
         return Err(AppError::bad_request("This share link is no longer valid"));
     }
 
-    let now = time::OffsetDateTime::now_utc();
     let normalized_email = input.email.to_ascii_lowercase();
     if link.allowed_email.as_ref() != Some(&normalized_email) {
         return Err(AppError::forbidden(
@@ -325,28 +352,8 @@ pub(crate) async fn request_email_verification(
         ));
     }
 
-    let codes = VerificationCodeService::new(pool, &app_state.config);
-    let purpose = VerificationPurpose::ShareEmail {
-        share_link_id: &link.id,
-    };
-    if codes.count_codes(purpose, &normalized_email).await? >= MAX_VERIFICATION_CODES_PER_EMAIL {
-        return Err(AppError::too_many_requests(
-            "Too many verification attempts for this email. Contact the link creator.",
-            None,
-        ));
-    }
-    let newest = codes.newest_active_code(purpose, &normalized_email, None);
-    let next_at = newest
-        .await?
-        .map(|code| code.created_at + time::Duration::minutes(1));
-    if let Some(next_at) = next_at.filter(|next_at| *next_at > now) {
-        return Err(AppError::too_many_requests(
-            "Please wait before requesting another code",
-            (next_at - now).try_into().ok(),
-        ));
-    }
-    codes
-        .issue_and_deliver(purpose, &normalized_email, language)
+    VerificationCodeService::new(pool, &app_state.config)
+        .issue_for_share_link(&link.id, &normalized_email, language)
         .await?;
 
     Ok(RequestEmailVerificationResponse {
@@ -373,26 +380,18 @@ pub(crate) async fn verify_email_and_access(
         .ok_or_else(|| AppError::not_found("Share link not found"))?;
 
     if public_status(&link) != ShareLinkStatus::Active {
-        log_share_access(
-            pool,
-            &link.id,
-            Some(&input.email),
-            false,
-            Some("Link no longer valid"),
-        )
-        .await?;
+        log_share_refusal(pool, &link.id, Some(&input.email), "Link no longer valid").await?;
         return Err(AppError::bad_request("This share link is no longer valid"));
     }
 
     let now = time::OffsetDateTime::now_utc();
     let normalized_email = input.email.to_ascii_lowercase();
     if link.allowed_email.as_ref() != Some(&normalized_email) {
-        log_share_access(
+        log_share_refusal(
             pool,
             &link.id,
             Some(&input.email),
-            false,
-            Some("Email not authorized for this link"),
+            "Email not authorized for this link",
         )
         .await?;
         return Err(AppError::forbidden(
@@ -413,39 +412,17 @@ pub(crate) async fn verify_email_and_access(
         .await?
     {
         LockoutVerificationCodeOutcome::Valid { verification_id } => verification_id,
-        LockoutVerificationCodeOutcome::Exhausted => {
-            log_share_access(
-                pool,
-                &link.id,
-                Some(&input.email),
-                false,
-                Some("Max verification attempts exceeded"),
-            )
-            .await?;
-            return Err(AppError::too_many_requests(
-                "Maximum verification attempts exceeded. Please request a new code.",
-                None,
-            ));
-        }
         LockoutVerificationCodeOutcome::Locked { again_in }
         | LockoutVerificationCodeOutcome::LockoutTriggered { again_in } => {
-            log_share_access(
-                pool,
-                &link.id,
-                Some(&input.email),
-                false,
-                Some("Verification lockout"),
-            )
-            .await?;
+            log_share_refusal(pool, &link.id, Some(&input.email), "Verification lockout").await?;
             return Err(rate_limit::rate_limited_error(again_in));
         }
         LockoutVerificationCodeOutcome::Invalid => {
-            log_share_access(
+            log_share_refusal(
                 pool,
                 &link.id,
                 Some(&input.email),
-                false,
-                Some("Invalid or expired verification code"),
+                "Invalid or expired verification code",
             )
             .await?;
             return Err(AppError::bad_request(
@@ -454,11 +431,7 @@ pub(crate) async fn verify_email_and_access(
         }
     };
 
-    // Opening may end the link and delete its content, so it only counts together with the code.
-    let mut transaction = pool
-        .begin()
-        .await
-        .map_err(|error| database_error(error, "Failed to start share link access"))?;
+    let mut transaction = begin_access(pool).await?;
     let opened = match open_share_link(&mut *transaction, &link.id, now).await? {
         None => Err((
             "Access limit reached",
@@ -480,39 +453,31 @@ pub(crate) async fn verify_email_and_access(
                 .rollback()
                 .await
                 .map_err(|error| database_error(error, "Failed to refuse share link access"))?;
-            log_share_access(pool, &link.id, Some(&input.email), false, Some(logged)).await?;
+            log_share_refusal(pool, &link.id, Some(&input.email), logged).await?;
             return Err(AppError::bad_request(message));
         }
     };
-    transaction
-        .commit()
-        .await
-        .map_err(|error| database_error(error, "Failed to commit share link access"))?;
-
-    log_share_access(pool, &link.id, Some(&input.email), true, None).await?;
+    log_share_access(&mut *transaction, &link.id, Some(&input.email), None).await?;
+    commit_access(transaction).await?;
 
     Ok(content.into())
 }
 
-/// Refuses unless the User is in the Vault of the link's Item and made the link or manages the Vault.
+/// Answers the Vault of the link's Item. Refuses unless the User is in it and made the link or manages it.
 async fn require_visible_share_link<'e>(
     executor: impl sqlx::Executor<'e, Database = Postgres>,
     link_id: &str,
     user_id: &str,
-) -> Result<(), AppError> {
-    let visible = query_scalar::<_, bool>(
-        "SELECT EXISTS (SELECT 1 FROM share_link sl INNER JOIN item i ON i.id = sl.item_id INNER JOIN vault_key vk ON vk.vault_id = i.vault_id AND vk.user_id = $2 WHERE sl.id = $1 AND stays_with($2, i.vault_id) AND (sl.created_by_id = $2 OR vk.role IN ('owner', 'admin')))",
+) -> Result<String, AppError> {
+    query_scalar(
+        "SELECT i.vault_id FROM share_link sl INNER JOIN item i ON i.id = sl.item_id INNER JOIN vault_key vk ON vk.vault_id = i.vault_id AND vk.user_id = $2 WHERE sl.id = $1 AND stays_with($2, i.vault_id) AND (sl.created_by_id = $2 OR vk.role IN ('owner', 'admin'))",
     )
     .bind(link_id)
     .bind(user_id)
-    .fetch_one(executor)
+    .fetch_optional(executor)
     .await
-    .map_err(|error| database_error(error, "Failed to load share link"))?;
-    if visible {
-        Ok(())
-    } else {
-        Err(AppError::not_found("Share link not found"))
-    }
+    .map_err(|error| database_error(error, "Failed to load share link"))?
+    .ok_or_else(|| AppError::not_found("Share link not found"))
 }
 
 fn public_status(link: &DbPublicShareLinkRow) -> ShareLinkStatus {

@@ -20,7 +20,7 @@ import {
 	IconRefresh,
 	IconStar,
 } from "@bittery/ui/icons";
-import { Link, useNavigate, useRouter } from "@tanstack/react-router";
+import { Link, Navigate, useNavigate, useRouter } from "@tanstack/react-router";
 import { type ReactNode, useMemo } from "react";
 import { KeepAddress } from "../door/keep-address";
 import {
@@ -86,7 +86,17 @@ export function FavoritesPage() {
 	);
 }
 
-export function TagPage({ tag }: { tag: string }) {
+/** After a Lock or a reload nobody knows any more which tag it was, and then all Items are there. */
+export function TagPage({ tagId }: { tagId: string }) {
+	const tag = useItems().tagAddresses.tagOf(tagId);
+	return tag === undefined ? (
+		<Navigate to="/vaults" replace />
+	) : (
+		<Tagged key={tag} tag={tag} />
+	);
+}
+
+function Tagged({ tag }: { tag: string }) {
 	const { m } = useI18n();
 	const navigate = useNavigate();
 	const { tagColor } = useItems();

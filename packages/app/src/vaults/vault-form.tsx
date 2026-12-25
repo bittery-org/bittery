@@ -9,6 +9,7 @@ import {
 	PICTURE_ACCEPT,
 	SignChoice,
 	type SignColor,
+	Still,
 } from "@bittery/ui";
 import { IconImage, IconPencil } from "@bittery/ui/icons";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -105,63 +106,65 @@ export function VaultForm({
 			}}
 			className="grid gap-2 phone:flex phone:flex-1 phone:flex-col phone:gap-2.5"
 		>
-			<NameField
-				id="vault-name"
-				autoFocus
-				label={m.item_value_name()}
-				placeholder={m.vault_name_ask()}
-				value={draft.name}
-				onValueChange={(name) => change({ name })}
-				picture={
-					<button
-						type="button"
-						aria-expanded={isLookOpen}
-						aria-label={m.vault_look_change()}
-						title={m.vault_look_change()}
-						data-testid="vault-look-button"
-						onClick={() => setIsLookOpen(!isLookOpen)}
-						onDragOver={(event) => event.preventDefault()}
-						onDrop={(event) => {
-							event.preventDefault();
-							choosePicture(event.dataTransfer.files[0]);
-						}}
-						className="group/face relative rounded-mark text-ink"
-					>
-						<VaultSign
-							vault={{
-								color: draft.color,
-								icon: draft.icon,
-								imageUrl: pictureUrl,
+			<Still isStill={isSaving}>
+				<NameField
+					id="vault-name"
+					autoFocus
+					label={m.item_value_name()}
+					placeholder={m.vault_name_ask()}
+					value={draft.name}
+					onValueChange={(name) => change({ name })}
+					picture={
+						<button
+							type="button"
+							aria-expanded={isLookOpen}
+							aria-label={m.vault_look_change()}
+							title={m.vault_look_change()}
+							data-testid="vault-look-button"
+							onClick={() => setIsLookOpen(!isLookOpen)}
+							onDragOver={(event) => event.preventDefault()}
+							onDrop={(event) => {
+								event.preventDefault();
+								choosePicture(event.dataTransfer.files[0]);
 							}}
-							look="tile"
-							className="size-18 transition-[filter] group-hover/face:brightness-106 [&_svg]:size-8"
-						/>
-						<span className="absolute -right-1.5 -bottom-1.5 grid size-6 place-items-center rounded-full bg-key text-ink-soft shadow-[var(--shadow-key),0_0_0_3px_var(--color-sheet-end)] group-hover/face:text-ink [&_svg]:size-3">
-							<IconPencil />
-						</span>
-					</button>
-				}
-			/>
-			{isLookOpen && (
-				<Look
-					draft={draft}
-					onChange={(look) => {
-						if (look.icon) setIsIconOwn(true);
-						change(look);
-					}}
-					onChoosePicture={choosePicture}
+							className="group/face relative rounded-mark text-ink"
+						>
+							<VaultSign
+								vault={{
+									color: draft.color,
+									icon: draft.icon,
+									imageUrl: pictureUrl,
+								}}
+								look="tile"
+								className="size-18 transition-[filter] group-hover/face:brightness-106 [&_svg]:size-8"
+							/>
+							<span className="absolute -right-1.5 -bottom-1.5 grid size-6 place-items-center rounded-full bg-key text-ink-soft shadow-[var(--shadow-key),0_0_0_3px_var(--color-sheet-end)] group-hover/face:text-ink [&_svg]:size-3">
+								<IconPencil />
+							</span>
+						</button>
+					}
 				/>
-			)}
-			<ShortFormLine
-				value={draft.shortForm}
-				onChange={(shortForm) => {
-					setIsShortFormWrong(false);
-					change({ shortForm });
-				}}
-				vaultId={vaultId}
-				isWrong={isShortFormWrong}
-			/>
-			{children}
+				{isLookOpen && (
+					<Look
+						draft={draft}
+						onChange={(look) => {
+							if (look.icon) setIsIconOwn(true);
+							change(look);
+						}}
+						onChoosePicture={choosePicture}
+					/>
+				)}
+				<ShortFormLine
+					value={draft.shortForm}
+					onChange={(shortForm) => {
+						setIsShortFormWrong(false);
+						change({ shortForm });
+					}}
+					vaultId={vaultId}
+					isWrong={isShortFormWrong}
+				/>
+				{children}
+			</Still>
 			<DialogFooter className="mt-1 phone:mt-auto">
 				<Button onClick={onCancel} disabled={isSaving} className="phone:hidden">
 					{m.cancel()}

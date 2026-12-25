@@ -15,7 +15,6 @@ import {
 	Problem,
 	Question,
 	Spinner,
-	toast,
 } from "@bittery/ui";
 import {
 	IconCircleCheck,
@@ -29,6 +28,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { AnotherDevice } from "../door/another-device";
+import { useToast } from "../frame/messages";
 import {
 	type Device,
 	lastUsed,
@@ -68,6 +68,7 @@ export function DevicesSetting() {
 
 function Devices() {
 	const { m } = useI18n();
+	const toast = useToast();
 	const queryClient = useQueryClient();
 	const read = useRuntimeDeviceSessions();
 	// One owner for all rows, so a row that goes does not take its own command along.

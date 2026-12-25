@@ -52,7 +52,11 @@ Desktop from `usePlatform()`. Pages link with the TanStack `Link` and the paths 
   line with several controls.
 - **Nothing that somebody wrote is lost without a question.** `useLoss` says what would be lost, and
   whatever leads away goes through `useLeave`. The back button and a reload ask as well.
-- **What can be undone needs no question.** Do it, say it (`toast`) and offer the way back.
+- **What can be undone needs no question.** Do it, say it (`useToast`) and offer the way back. A message
+  belongs to its Account and goes when that is locked or left.
+- **While something is saved nobody changes it** (`Still`), and what somebody writes about an Item lives above
+  the list, because a row can go at any time.
+- **No name in an address.** It reaches the Server with a reload and stays in the history. An id says nothing.
 - **Escape, back, the X and a click beside** do the same. Only the top layer closes. What opens above the
   page carries `data-layer`, so that the layers below it know.
 - **A place to choose works with 60 Vaults**: `Chooser` and `ManyChooser`, not a menu. Up to eight options
@@ -74,7 +78,7 @@ Desktop from `usePlatform()`. Pages link with the TanStack `Link` and the paths 
 ## Widths
 
 `phone` up to 704 px, `columns` from 800 px, `shelf` from 1180 px; `low` is a low window. The smallest
-Desktop window is 850 px wide. On the phone a target is at least 44 px high, fields have 16 px letters, and
+Desktop window is 850 px wide. On the phone a target is at least 44 px high (`finger`, if it looks lower), fields have 16 px letters, and
 menus come from below.
 
 ## Words

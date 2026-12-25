@@ -62,7 +62,7 @@ private const val SHOWN_IN_SECONDS = 90
 
 /** Somebody Bittery knows. The list sleeps below. */
 @Composable
-fun UnlockScreen(core: CoreClient, account: AccountStatus, asksAtOnce: Boolean, onOpen: (masterPassword: String) -> Unit, onRefused: (RuntimeErrorCode) -> Unit, onOtherAccount: () -> Unit, onForgotten: () -> Unit) {
+fun UnlockScreen(core: CoreClient, account: AccountStatus, asksAtOnce: Boolean, onOpen: (masterPassword: String?) -> Unit, onRefused: (RuntimeErrorCode) -> Unit, onOtherAccount: () -> Unit, onForgotten: () -> Unit) {
 	val prompt = stringResource(R.string.biometric_prompt_unlock_bittery)
 	// It ends with this page, and what somebody typed ends with it.
 	val model =

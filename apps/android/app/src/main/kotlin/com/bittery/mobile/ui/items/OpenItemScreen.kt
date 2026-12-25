@@ -45,6 +45,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bittery.mobile.R
+import com.bittery.mobile.core.protocol.AppOfLogin
 import com.bittery.mobile.core.protocol.AttachmentProjection
 import com.bittery.mobile.core.protocol.ItemCategory
 import com.bittery.mobile.core.protocol.ItemProjectionStatus
@@ -88,6 +89,7 @@ class ItemActions(
 	val busyFile: String?,
 	val onOpenFile: (AttachmentProjection) -> Unit,
 	val onSaveFile: (AttachmentProjection) -> Unit,
+	val onForgetApp: (AppOfLogin) -> Unit,
 	/** Says that the open change was not saved, or asks which of two versions counts. */
 	val decision: @Composable (OpenedItem) -> Unit,
 )
@@ -374,6 +376,7 @@ private fun Rest(
 			if (!rest.notes.isNullOrEmpty()) add { Said(stringResource(R.string.item_value_note)) { Text(rest.notes, style = Type.value) } }
 			for (value in rest.values) add { ValueLine(item, value, isShown, actions, onToggle.takeIf { needsShow && value === firstSecret }) }
 			if (rest.passkeys.isNotEmpty()) add { Passkeys(rest.passkeys) }
+			if (item.apps.isNotEmpty()) add { Apps(item.apps, actions.onForgetApp) }
 			val files = item.content.attachments
 			if (files.isNotEmpty()) add { Files(files, actions) }
 			if (rest.earlier.isNotEmpty()) add { Earlier(rest.earlier, isShown) }
@@ -422,6 +425,22 @@ private fun Passkeys(passkeys: List<PublicPasskey>) {
 				listOf(passkey.rpName.ifEmpty { passkey.rpId }, passkey.userName).filter(String::isNotEmpty).joinToString("  "),
 				style = Type.value,
 			)
+	}
+}
+
+/** Other apps that somebody wants this Login for, although no website names them. */
+@Composable
+private fun Apps(apps: List<AppOfLogin>, onForget: (AppOfLogin) -> Unit) {
+	Column(Modifier.fillMaxWidth().padding(start = 16.dp, top = 10.dp, bottom = 4.dp)) {
+		Text(stringResource(R.string.mobile_fill_apps), color = look.inkQuiet, style = Type.small)
+		for (app in apps)
+			Row(verticalAlignment = Alignment.CenterVertically) {
+				Column(Modifier.weight(1f)) {
+					Text(app.name, style = Type.value)
+					Text(app.packageName, color = look.inkQuiet, style = Type.small)
+				}
+				SignButton(R.drawable.lucide_x, stringResource(R.string.mobile_fill_app_forget, app.name), { onForget(app) })
+			}
 	}
 }
 

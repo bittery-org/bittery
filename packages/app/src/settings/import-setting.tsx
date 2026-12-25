@@ -8,6 +8,7 @@ import {
 	ChooseFile,
 	ChooseProvider,
 	Done,
+	Elsewhere,
 	Found,
 	Running,
 } from "../import/import-steps";
@@ -32,6 +33,7 @@ export function ImportSetting({ importing }: { importing: Importing }) {
 	}, [isOpen, state.at, reset]);
 
 	const isRunning = state.at === "running";
+	const isElsewhere = state.at === "elsewhere";
 	// Whoever has only chosen an old file again has nothing to lose yet.
 	useLoss(
 		isRunning && !state.isFromBefore
@@ -40,6 +42,7 @@ export function ImportSetting({ importing }: { importing: Importing }) {
 					text: m.import_leave_text(),
 					leave: m.import_leave(),
 					stay: m.import_stay(),
+					isOfPage: true,
 				}
 			: null,
 	);
@@ -57,7 +60,7 @@ export function ImportSetting({ importing }: { importing: Importing }) {
 			state={
 				isRunning && state.isHeld
 					? m.import_is_held()
-					: isRunning || isSending
+					: isRunning || isElsewhere || isSending
 						? m.import_is_running()
 						: begun.length > 0
 							? m.import_is_open()
@@ -67,6 +70,7 @@ export function ImportSetting({ importing }: { importing: Importing }) {
 			{state.at === "provider" && (
 				<ChooseProvider
 					begun={begun}
+					isOverElsewhere={state.isOverElsewhere}
 					onChoose={importing.choose}
 					onForget={importing.forget}
 				/>
@@ -104,6 +108,7 @@ export function ImportSetting({ importing }: { importing: Importing }) {
 					onStartOver={importing.startOver}
 				/>
 			)}
+			{isElsewhere && <Elsewhere onBack={reset} />}
 			{state.at === "done" && <Done {...state} />}
 		</SettingRow>
 	);

@@ -8,6 +8,7 @@ import { useOpenCard } from "../frame/open-card";
 import { useItems } from "../items/items-provider";
 import { timeWord } from "../items/time-word";
 import type { TeamPerson } from "../team/use-team";
+import { firstNameOf } from "../vaults/people";
 import { DeedCard } from "./deed-card";
 import { eventWord, type KnownNames } from "./event-words";
 
@@ -16,6 +17,8 @@ interface Deed {
 	/** The last one first. */
 	events: [AuditLogEvent, ...AuditLogEvent[]];
 	who: string;
+	/** Tells people with the same name apart. */
+	address: string | null;
 	what: string;
 }
 
@@ -33,6 +36,14 @@ export function Events({
 	const { m } = useI18n();
 	const known = useKnownNames(people);
 	const days = useMemo(() => {
+		/** Everybody with this name, here and in the Team. */
+		const namesakes = new Map<string, Set<string>>();
+		for (const { userId, name } of [
+			...people,
+			...events.map(({ actor }) => actor),
+		])
+			if (name && userId)
+				namesakes.set(name, (namesakes.get(name) ?? new Set()).add(userId));
 		const byDay = new Map<string, Deed[]>();
 		for (const event of events) {
 			const day = timeWord(event.timestamp);
@@ -47,13 +58,23 @@ export function Events({
 					: m.admin_somebody());
 			const what = eventWord(event, known);
 			const last = deeds.at(-1);
-			const isAgain = last?.who === who && last.what === what;
+			const isAgain =
+				last?.who === who &&
+				last.events[0].actor.userId === event.actor.userId &&
+				last.what === what;
+			const isShared = name !== null && (namesakes.get(name)?.size ?? 0) > 1;
 			if (last && isAgain && !HAS_NUMBER.has(event.action))
 				last.events.push(event);
-			else deeds.push({ events: [event], who, what });
+			else
+				deeds.push({
+					events: [event],
+					who,
+					address: isShared ? email : null,
+					what,
+				});
 		}
 		return [...byDay];
-	}, [events, known, m]);
+	}, [events, people, known, m]);
 	return days.map(([day, deeds]) => (
 		<RowGroup key={day} heading={<GroupWord>{day}</GroupWord>}>
 			<Paper aria-label={day}>
@@ -69,7 +90,7 @@ export function Events({
 const isFromOutside = ({ source }: AuditLogEvent) =>
 	source === "share_access_log";
 
-function DeedRow({ deed: { events, who, what } }: { deed: Deed }) {
+function DeedRow({ deed: { events, who, address, what } }: { deed: Deed }) {
 	const { m } = useI18n();
 	const { openId, open, close } = useOpenCard("event");
 	const [latest] = events;
@@ -84,7 +105,15 @@ function DeedRow({ deed: { events, who, what } }: { deed: Deed }) {
 					sign={isFromOutside(latest) ? <IconLink /> : undefined}
 				/>
 			}
-			title={who}
+			title={
+				address ? (
+					<>
+						{who} <span className="font-normal text-ink-quiet">{address}</span>
+					</>
+				) : (
+					who
+				)
+			}
 			titleText={latest.actor.email ?? undefined}
 			columns="grid-cols-[var(--spacing-tile)_minmax(0,0.6fr)_minmax(0,1.6fr)_auto]"
 			detail={
@@ -123,7 +152,19 @@ function DeedRow({ deed: { events, who, what } }: { deed: Deed }) {
 function useKnownNames(people: readonly TeamPerson[]): KnownNames {
 	const { items, trashedItems, vaultById } = useItems();
 	return useMemo(() => {
-		const names = new Map(people.map(({ userId, name }) => [userId, name]));
+		/** The first name is enough as long as nobody else has it, and then the whole one. */
+		const names = new Map(
+			people.map(({ userId, name, email }) => {
+				const others = people.filter((other) => other.userId !== userId);
+				const first = firstNameOf(name);
+				const word = !others.some((other) => firstNameOf(other.name) === first)
+					? first
+					: !others.some((other) => other.name === name)
+						? name
+						: `${name} (${email})`;
+				return [userId, word];
+			}),
+		);
 		const known = new Map(
 			[...items, ...trashedItems].map((item) => [item.id, item]),
 		);

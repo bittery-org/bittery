@@ -121,6 +121,9 @@ impl ApiError {
                 ErrorCode::RemovedFromTeam,
                 "The user was removed from their team.",
             ),
+            SignedOutBecause::AccountDeleted => {
+                Self::no_session(ErrorCode::AccountDeleted, "This account was deleted.")
+            }
         }
     }
 

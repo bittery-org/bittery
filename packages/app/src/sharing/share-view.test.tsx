@@ -17,6 +17,8 @@ let card: { view: string | undefined; openId: string } = {
 	openId: "a",
 };
 let offline: { completeAt: string | null } | null = null;
+const { toast } = await import("@bittery/ui");
+mock.module("../frame/messages", () => ({ useToast: () => toast }));
 mock.module("@bittery/client-runtime/react", () => ({
 	useRuntimeClient: () => ({ createShare }),
 	useRuntimeSession: () => ({ offline }),

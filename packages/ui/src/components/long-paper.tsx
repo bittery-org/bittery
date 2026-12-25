@@ -12,31 +12,33 @@ export function LongPaper<Entry>({
 	entries: readonly Entry[];
 	/** The open row stays drawn wherever somebody scrolls. */
 	openIndex: number;
+	/** Answers with a row that has a key. */
 	children: (entry: Entry, index: number) => ReactNode;
 }) {
 	const list = useRef<HTMLUListElement>(null);
 	const near = useNearRows(list, entries.length);
-	const isFar = (index: number) => index < near.from || index >= near.to;
-	const open = entries[openIndex];
-	const farOpen = open !== undefined && isFar(openIndex);
+	// One list, so that the open row is the same one near and far, and at its own place.
+	const drawn: ReactNode[] = [];
+	let next = 0;
+	const draw = (index: number) => {
+		const entry = entries[index];
+		if (entry === undefined || index < next) return;
+		if (index > next)
+			drawn.push(<Gap key={`gap-${index}`} rows={index - next} />);
+		drawn.push(children(entry, index));
+		next = index + 1;
+	};
+	if (openIndex < near.from) draw(openIndex);
+	for (let index = near.from; index < near.to; index += 1) draw(index);
+	if (openIndex >= near.to) draw(openIndex);
 	return (
 		<Paper ref={list} {...props}>
-			<Gap rows={near.from - (farOpen && openIndex < near.from ? 1 : 0)} />
-			{farOpen && openIndex < near.from && children(open, openIndex)}
-			{entries
-				.slice(near.from, near.to)
-				.map((entry, index) => children(entry, near.from + index))}
-			{farOpen && openIndex >= near.to && children(open, openIndex)}
-			<Gap
-				rows={
-					entries.length - near.to - (farOpen && openIndex >= near.to ? 1 : 0)
-				}
-			/>
+			{drawn}
+			{next < entries.length && <Gap rows={entries.length - next} />}
 		</Paper>
 	);
 }
 
-const Gap = ({ rows }: { rows: number }) =>
-	rows > 0 && (
-		<li aria-hidden style={{ height: `calc(${rows} * var(--spacing-row))` }} />
-	);
+const Gap = ({ rows }: { rows: number }) => (
+	<li aria-hidden style={{ height: `calc(${rows} * var(--spacing-row))` }} />
+);

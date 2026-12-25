@@ -4,12 +4,16 @@
 
 import { normalizeServerUrl } from "./server-url";
 
+/** Most people write an address without its protocol, and the name of a website can begin with "http" too. */
+export const withProtocol = (address: string): string =>
+	/^https?:\/\//i.test(address) ? address : `https://${address}`;
+
 /**
  * Extract domain from a URL
  */
 export function getDomainFromUrl(url: string): string | null {
 	try {
-		const urlObj = new URL(url.startsWith("http") ? url : `https://${url}`);
+		const urlObj = new URL(withProtocol(url));
 		return urlObj.hostname;
 	} catch {
 		return null;

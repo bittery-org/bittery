@@ -101,7 +101,8 @@ jobs:
             apps/desktop/src-tauri/Cargo.lock \
             apps/server/Cargo.toml \
             apps/server/Cargo.lock \
-            apps/ios/Config/Project.xcconfig
+            apps/ios/Config/Project.xcconfig \
+            apps/android/app/build.gradle.kts
           git commit -m "chore(release): v${VERSION}"
           # Re-running the workflow deliberately resets the release branch from
           # current main, so a lease against the remote would only be decorative.

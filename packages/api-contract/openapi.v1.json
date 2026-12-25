@@ -722,6 +722,24 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Seconds before retrying"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -871,6 +889,16 @@
                 "description": "Seconds before retrying"
               }
             },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1127,6 +1155,16 @@
                 "description": "Seconds before retrying"
               }
             },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3487,7 +3525,7 @@
             }
           },
           "500": {
-            "description": "Internal error",
+            "description": "Internal Server Error",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3608,7 +3646,7 @@
             }
           },
           "500": {
-            "description": "Internal error",
+            "description": "Internal Server Error",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4411,6 +4449,16 @@
                 "description": "Seconds before retrying"
               }
             },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -8457,6 +8505,16 @@
           },
           "403": {
             "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -14235,6 +14293,7 @@
               "required": [
                 "id",
                 "success",
+                "tries",
                 "accessedAt"
               ],
               "properties": {
@@ -14264,6 +14323,11 @@
                 },
                 "success": {
                   "type": "boolean"
+                },
+                "tries": {
+                  "type": "integer",
+                  "format": "int32",
+                  "description": "Refusals for the same reason with less than an hour between them are one entry."
                 },
                 "userAgent": {
                   "type": [
@@ -15067,6 +15131,7 @@
           "UNAUTHORIZED",
           "DEVICE_SIGNED_OUT",
           "REMOVED_FROM_TEAM",
+          "ACCOUNT_DELETED",
           "SERVER_CLOSED",
           "CONFLICT",
           "RATE_LIMITED",
@@ -17026,6 +17091,7 @@
         "required": [
           "id",
           "success",
+          "tries",
           "accessedAt"
         ],
         "properties": {
@@ -17055,6 +17121,11 @@
           },
           "success": {
             "type": "boolean"
+          },
+          "tries": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Refusals for the same reason with less than an hour between them are one entry."
           },
           "userAgent": {
             "type": [

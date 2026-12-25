@@ -14,7 +14,7 @@ Bittery keeps track of all devices where you're signed in. You can view active s
 Go to **Settings → Devices** in the web or desktop app to see all active sessions. Each entry shows:
 
 - **Device name** (e.g., "MacBook Pro", "Work laptop")
-- **Platform** (web, desktop, browser extension)
+- **Platform** (web, desktop, browser extension, phone)
 - **Browser / OS** information
 - **Last active** timestamp
 - **Current device** indicator
@@ -35,17 +35,17 @@ Locate the device in your active sessions list.
 Confirm the action. The session will be immediately invalidated.
 </Step>
 <Step title="The device is signed out">
-The next time the device tries to communicate with Bittery, it will be required to sign in again with the full credentials (email + password + Secret Key).
+As soon as the device is online, it deletes everything of your account. Whoever has it then needs the full credentials (email + password + Secret Key).
 </Step>
 </Steps>
 
 <Callout type="tip">
-If you suspect unauthorized access, use **"Sign out all devices"** to revoke every session at once, then change your password immediately.
+If you suspect unauthorized access, sign out the devices you do not know, then change your password. That ends every session.
 </Callout>
 
 ## Session security
 
-- Sessions are encrypted and expire after **14 days** of inactivity
-- Each device has a unique **device key** for session persistence
-- The Master Unlock Key is never stored on disk — it's kept in memory only
-- Quick unlock (biometric/PIN) is available on supported devices but never stores the master password
+- A session lasts **24 hours** on the web, **7 days** in the browser extension and **30 days** in the apps for desktop and phones. An app in use renews it
+- The server keeps only a hash of the session, so a copy of its database signs nobody in
+- The Master Unlock Key is kept in memory only. While biometric unlock is on, the device also keeps a wrapped copy of it
+- No device stores the master password

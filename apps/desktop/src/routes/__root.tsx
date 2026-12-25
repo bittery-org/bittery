@@ -34,17 +34,15 @@ function Root() {
 		<>
 			<Outlet />
 			{link && (
-				<div className="fixed inset-0 z-50 overflow-auto" data-layer>
-					<ServerLinkPage
-						host={link.host}
-						onCancel={() => setLink(null)}
-						onConnect={() => {
-							offerAddress(link.address);
-							setLink(null);
-							void navigate({ to: "/login", search: { isAdding: true } });
-						}}
-					/>
-				</div>
+				<ServerLinkPage
+					host={link.host}
+					onCancel={() => setLink(null)}
+					onConnect={() => {
+						offerAddress(link.address);
+						setLink(null);
+						void navigate({ to: "/login", search: { isAdding: true } });
+					}}
+				/>
 			)}
 		</>
 	);

@@ -7,6 +7,7 @@
 //!
 //! [`PostgresRateLimiter`] keeps them in the `rate_limit_state` table. Tests put others in its place.
 
+use std::net::IpAddr;
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -19,8 +20,14 @@ use crate::{config::RateLimitConfig, error::AppError, shared::transaction::datab
 // Scope names
 // ---------------------------------------------------------------------------
 
+/// Sign-ins that begin. Each costs the Server some work.
+pub const SCOPE_LOGIN_START_IP: &str = "auth_login_start_ip";
+/// Refused sign-ins of one address, of one address with one email, and of one email from everywhere.
 pub const SCOPE_LOGIN_IP: &str = "auth_login_ip";
+pub const SCOPE_LOGIN_EMAIL_IP: &str = "auth_login_email_ip";
 pub const SCOPE_LOGIN_EMAIL: &str = "auth_login_email";
+pub const SCOPE_EMAIL_CHECK_IP: &str = "auth_email_check_ip";
+pub const SCOPE_SHARE_LINK_IP: &str = "share_link_ip";
 pub const SCOPE_SIGNUP_IP: &str = "auth_signup_ip";
 pub const SCOPE_SIGNUP_EMAIL: &str = "auth_signup_email";
 pub const SCOPE_RECOVERY_REQUEST_EMAIL: &str = "auth_recovery_request_email";
@@ -47,7 +54,25 @@ pub const SCOPE_TEST_MAIL_USER: &str = "test_mail_user";
 
 /// Sentinel key used when a per-IP scope has no client IP available, so
 /// unproxied deployments still get a shared global backstop rather than no limit.
-pub const UNKNOWN_IP_KEY: &str = "unknown";
+const UNKNOWN_IP_KEY: &str = "unknown";
+
+/// What a limit for one address counts by. Whoever has one IPv6 address has all of its /64.
+pub fn address_key(address: Option<&str>) -> String {
+    let Some(address) = address.filter(|address| !address.is_empty()) else {
+        return UNKNOWN_IP_KEY.to_owned();
+    };
+    match address
+        .parse::<IpAddr>()
+        .map(|address| address.to_canonical())
+    {
+        Ok(IpAddr::V6(address)) => {
+            let [a, b, c, d, ..] = address.segments();
+            format!("{a:x}:{b:x}:{c:x}:{d:x}::/64")
+        }
+        Ok(address) => address.to_string(),
+        Err(_) => address.to_owned(),
+    }
+}
 
 /// Generic, non-enumerating message surfaced to clients when a limit trips.
 pub const RATE_LIMITED_MESSAGE: &str = "Too many requests. Please try again later.";
@@ -84,6 +109,27 @@ pub fn login_email_limit(config: &RateLimitConfig) -> WindowLimit {
         window: FIFTEEN_MINUTES,
     }
 }
+
+/// Far more than one person needs, and far too few to guess anything. It is high, because somebody else
+/// can use it up.
+pub const LOGIN_EMAIL_EVERYWHERE_LIMIT: WindowLimit = WindowLimit {
+    max: 100,
+    window: ONE_HOUR,
+};
+
+/// Whoever begins does not have to finish, so this is more than what may be refused.
+pub fn login_start_limit(config: &RateLimitConfig) -> WindowLimit {
+    WindowLimit {
+        max: config.login_ip.saturating_mul(10),
+        window: FIFTEEN_MINUTES,
+    }
+}
+
+/// Everything that somebody does with share links without an Account. A whole office may share one address.
+pub const SHARE_LINK_LIMIT: WindowLimit = WindowLimit {
+    max: 300,
+    window: FIFTEEN_MINUTES,
+};
 
 pub fn signup_ip_limit(config: &RateLimitConfig) -> WindowLimit {
     WindowLimit {
@@ -223,6 +269,9 @@ pub trait RateLimiter: Send + Sync {
         window: Duration,
     ) -> Result<RateLimitOutcome, AppError>;
 
+    /// Takes back one request that `check_and_increment` has allowed.
+    async fn take_back(&self, scope: &str, key: &str) -> Result<(), AppError>;
+
     /// Records a failed attempt against `(scope, key)`. Once `max_attempts` failures
     /// accumulate, a lock lasting `lock_duration` is set. Returns
     /// [`RateLimitOutcome::Limited`] when the lock is (now) active.
@@ -261,6 +310,10 @@ impl RateLimiter for NoopRateLimiter {
         _window: Duration,
     ) -> Result<RateLimitOutcome, AppError> {
         Ok(RateLimitOutcome::Allowed)
+    }
+
+    async fn take_back(&self, _scope: &str, _key: &str) -> Result<(), AppError> {
+        Ok(())
     }
 
     async fn record_failure(
@@ -347,6 +400,16 @@ impl RateLimiter for PostgresRateLimiter {
         .map_err(|error| database_error(error, "Failed to read rate limit window"))?;
         let end = started_at.flatten().unwrap_or(now) + window;
         Ok(RateLimitOutcome::until(end, now))
+    }
+
+    async fn take_back(&self, scope: &str, key: &str) -> Result<(), AppError> {
+        query("UPDATE rate_limit_state SET count = GREATEST(count - 1, 0) WHERE scope = $1 AND key = $2")
+            .bind(scope)
+            .bind(key)
+            .execute(&self.pool)
+            .await
+            .map_err(|error| database_error(error, "Failed to take back a counted request"))?;
+        Ok(())
     }
 
     async fn record_failure(

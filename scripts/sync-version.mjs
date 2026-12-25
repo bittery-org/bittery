@@ -111,6 +111,11 @@ function main() {
 		/^MARKETING_VERSION = (.+)$/m,
 		`MARKETING_VERSION = ${version}`,
 	);
+	replace(
+		"apps/android/app/build.gradle.kts",
+		/^val bitteryVersion = "([^"]+)"/m,
+		`val bitteryVersion = "${version}"`,
+	);
 
 	const status = checkOnly
 		? "All release surfaces are synced at"

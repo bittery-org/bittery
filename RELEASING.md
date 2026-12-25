@@ -24,6 +24,7 @@ Running the workflow again for the same version updates the existing release bra
 Before merging:
 
 - Fetch the current Public Suffix List with `node packages/client-runtime/scripts/update-public-suffix-list.mjs`. It decides which website may use a passkey.
+- Fetch the current list of browsers with `node apps/android/scripts/update-browser-list.mjs`, and read what has changed: Bittery on Android believes these apps when they say which website is open.
 - Confirm the proposed version is appropriate.
 - Review the comparison link in the pull request description.
 - Confirm user-facing changes are ready to publish.
@@ -68,6 +69,7 @@ The GitHub Release is currently the project changelog. If Bittery later adds a t
 - Desktop and extension `package.json`
 - Desktop `tauri.conf.json`
 - Server and desktop `Cargo.toml`
+- `bitteryVersion` in `apps/android/app/build.gradle.kts`
 - The Bittery package entries in the server and desktop Cargo lockfiles
 - `MARKETING_VERSION` of the iOS app in `apps/ios/Config/Project.xcconfig`
 
