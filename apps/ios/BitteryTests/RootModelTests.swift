@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import Bittery
 
@@ -113,16 +114,18 @@ struct RootModelTests {
 		}
 	}
 
-	/// The Account opens before the new kit is saved, and the keys are shown only once.
+	/// The Account opens before the page has said so.
 	@Test(.timeLimit(.minutes(1))) func aRecoveryStaysUntilItIsDoneAlsoWhenTheAccountIsOpen() async {
 		let who = Forgotten(serverUrl: "https://bittery.brandt.example", email: "lena@brandt.example", allowsPlainHttp: false)
 		await watching(FakeCore(accounts: [open])) { model in
 			await shows(.main(open), model)
 			model.startRecovery(who)
 			#expect(model.root == .recover(who) && model.root.hasSecrets)
-			model.noteRecovered("lena")
-			#expect(model.root == .recover(who) && model.active == open)
-			model.endRecovery("lena")
+			model.recovered("lena")
+			#expect(model.root == .main(open))
+			#expect(model.messages.shown?.text.key == LocalizedStringResource.recoverDone.key)
+			model.startRecovery(who)
+			model.endRecovery()
 			#expect(model.root == .main(open))
 		}
 	}

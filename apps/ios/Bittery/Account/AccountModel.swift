@@ -93,11 +93,6 @@ final class AccountModel {
 		}
 	}
 
-	/// The line that Bittery reads back from the code on the sheet and from the file.
-	func codeText(of kit: EmergencyKit) async -> String? {
-		if case .succeeded(.emergencyKitWritten(let text)) = await core.request(.writeEmergencyKit(kit: kit)) { text } else { nil }
-	}
-
 	// MARK: Devices
 
 	func rename(_ device: DeviceSession, to name: String) async -> Bool {
@@ -131,6 +126,9 @@ final class AccountModel {
 }
 
 extension RuntimeErrorCode {
+	/// Nothing has changed, and the same can be sent again.
+	var isWorthAnotherTry: Bool { [.rateLimited, .connectionRequired, .retryableTransport].contains(self) }
+
 	/// Core stopped in the middle, for example because of a Lock. The Server may have done it.
 	var mayHaveCounted: Bool { [.outcomeUnknown, .runtimeClosed, .cancelled, .invariantViolation].contains(self) }
 

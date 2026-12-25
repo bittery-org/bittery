@@ -14,6 +14,7 @@ struct TeamPage: View {
 	@State private var changed: Asked?
 	@State private var withdrawn: Asked?
 	@Environment(\.look) private var look
+	@Environment(\.dynamicTypeSize) private var typeSize
 
 	private struct Asked: Identifiable {
 		let invitation: TeamPageInvitation
@@ -127,17 +128,24 @@ struct TeamPage: View {
 	}
 
 	private func line(_ picture: Avatar, _ title: String, _ detail: String, mark: String? = nil, @ViewBuilder end: () -> some View) -> some View {
-		HStack(spacing: Sizes.spacingMid) {
+		// Large text needs the whole width for the name.
+		let isLarge = typeSize.isAccessibilitySize
+		let (row, name) = (isLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 8)),
+			isLarge ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 6)))
+		return HStack(spacing: Sizes.spacingMid) {
 			picture
-			VStack(alignment: .leading, spacing: 0) {
-				HStack(spacing: 6) {
-					Text(verbatim: title).writing(.row.medium).lineLimit(1)
-					if let mark { Text(verbatim: mark).writing(.small).foregroundStyle(look.inkQuiet) }
+			row {
+				VStack(alignment: .leading, spacing: 0) {
+					name {
+						Text(verbatim: title).writing(.row.medium).lineLimit(isLarge ? 3 : 1)
+						if let mark { Text(verbatim: mark).writing(.small).foregroundStyle(look.inkQuiet) }
+					}
+					Text(verbatim: detail).writing(.small).foregroundStyle(look.inkSoft).lineLimit(isLarge ? 3 : 2)
 				}
-				Text(verbatim: detail).writing(.small).foregroundStyle(look.inkSoft).lineLimit(2)
+				if !isLarge { Spacer(minLength: 0) }
+				end()
 			}
-			Spacer(minLength: 8)
-			end()
+			if isLarge { Spacer(minLength: 0) }
 		}
 		.padding(.horizontal, Sizes.spacingInset)
 		.padding(.vertical, 6)

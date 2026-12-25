@@ -10,7 +10,7 @@ enum Root: Equatable {
 	case signIn(AccountStatus?)
 	/// One more Account beside those that are here.
 	case addAccount
-	/// Somebody has forgotten their master password. It stays until the new kit is saved, also when the Account is open by then.
+	/// Somebody has forgotten their master password.
 	case recover(Forgotten)
 	case unlock(AccountStatus)
 	case main(AccountStatus)
@@ -90,13 +90,16 @@ final class RootModel {
 		decide()
 	}
 
-	/// From here on it is the Account in sight, also if the app ends before the kit is saved.
-	func noteRecovered(_ accountId: String) { activeAccount.id = accountId }
-
-	/// With the Account that is open now. Without one somebody signs in, or goes on as before.
-	func endRecovery(_ accountId: String? = nil) {
+	func endRecovery() {
 		forgotten = nil
-		if let accountId { show(accountId) } else { decide() }
+		decide()
+	}
+
+	/// With the Account that is open now. Without one this Device could not open it, and somebody signs in.
+	func recovered(_ accountId: String?) {
+		forgotten = nil
+		if let accountId { show(accountId) } else { addAccount() }
+		messages.say(.recoverDone)
 	}
 
 	func enterAddress(_ needsAddress: Bool = true) {

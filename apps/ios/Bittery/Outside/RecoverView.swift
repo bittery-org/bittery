@@ -4,18 +4,14 @@ import SwiftUI
 /// the keys that somebody typed end with it.
 struct RecoverView: View {
 	let onLeave: () -> Void
-	let onRecovered: (_ accountId: String) -> Void
-	/// Without an Account this Device could not open it.
-	let onDone: (_ accountId: String?) -> Void
 	private let core: any CoreClient
 	@State private var model: RecoverModel
+	@State private var isSaving = false
+	@Environment(\.look) private var look
 
-	init(
-		core: any CoreClient, who: Forgotten, onLeave: @escaping () -> Void, onRecovered: @escaping (_ accountId: String) -> Void,
-		onDone: @escaping (_ accountId: String?) -> Void
-	) {
-		(self.core, self.onLeave, self.onRecovered, self.onDone) = (core, onLeave, onRecovered, onDone)
-		_model = State(initialValue: RecoverModel(core: core, who: who))
+	init(core: any CoreClient, who: Forgotten, onLeave: @escaping () -> Void, onDone: @escaping (_ accountId: String?) -> Void) {
+		(self.core, self.onLeave) = (core, onLeave)
+		_model = State(initialValue: RecoverModel(core: core, who: who, onDone: onDone))
 	}
 
 	var body: some View {
@@ -31,16 +27,14 @@ struct RecoverView: View {
 						case .code: code
 						case .recoveryKey: recoveryKey
 						case .password: password
-						case .kit: if let recovered = model.recovered { KitStep(core: core, who: model.who, email: model.address, recovered: recovered, onDone: onDone) }
+						case .kit: kit
 						}
 					}
-					// The old password is worth nothing any more, so nobody goes back behind the new one.
-					.navigationBarBackButtonHidden(model.isWorking || step == .kit)
+					.navigationBarBackButtonHidden(model.isWorking)
 				}
 		}
 		.task { await model.open() }
 		.onDisappear { model.leave() }
-		.onChange(of: model.recovered?.accountId) { _, accountId in if let accountId { onRecovered(accountId) } }
 		.sensoryFeedback(.error, trigger: model.problem?.key) { _, now in now != nil }
 	}
 
@@ -94,7 +88,7 @@ struct RecoverView: View {
 		page(.recoveryKey, .recoverKeyTitle, .recoverKeyText) {
 			KeyForm(
 				kind: .recovery, label: .kitRecoveryKey, key: $model.recoveryKey, error: model.problem, isReading: model.isWorking,
-				onCode: model.readCode, onFile: { file in Task { await model.readFile(file) } }, onNext: model.takeKey)
+				onCode: model.readCode, onFile: { file in Task { await model.readFile(file) } }, onNext: { Task { await model.takeKey() } })
 		}
 	}
 
@@ -105,10 +99,34 @@ struct RecoverView: View {
 				// Nobody can look at a hidden field, so a slip has to be found in another way.
 				Field(label: .passwordAgain, text: $model.again, error: model.isNotTheSame ? .passwordNotTheSame : nil, isSecret: true)
 					.submitLabel(.go)
-					.onSubmit(recover)
+					.onSubmit(model.takePassword)
 			}
-			.disabled(model.isWorking)
-			main(.recoverPasswordAction, busy: .recoverPasswordBusy, recover)
+			main(.outsideContinue, busy: .outsideWaiting, model.takePassword)
+		}
+	}
+
+	/// The only time that the new keys are shown. Once they are saved they can count.
+	@ViewBuilder private var kit: some View {
+		if model.isSaved {
+			page(.kit, .kitCheckTitle, .kitCheckText) {
+				LastCharactersField(typed: $model.lastCharacters, problem: model.problem).onSubmit(checkKit)
+				main(.kitOpen, busy: .recoverPasswordBusy, checkKit)
+				HStack {
+					QuietLink(.kitDownloadAgain) { isSaving = true }
+					Spacer()
+					QuietLink(.later) { Task { await model.recover() } }
+				}
+				.disabled(model.isWorking)
+				.padding(.top, 4)
+			}
+			.savesKit(isPresented: $isSaving, kit: model.kit, owner: model.address, core: core, onSaved: model.noteSaved)
+		} else if let kit = model.kit {
+			page(.kit, .kitTitleNew, .kitTextNew) {
+				KitKeys(kit: kit)
+				main(.kitDownload, busy: .kitDownloadBusy) { isSaving = true }
+				Text(.kitNote).writing(.small).foregroundStyle(look.inkQuiet).padding(.top, 12)
+			}
+			.savesKit(isPresented: $isSaving, kit: kit, owner: model.address, core: core, onSaved: model.noteSaved)
 		}
 	}
 
@@ -118,45 +136,5 @@ struct RecoverView: View {
 
 	private func sendCode() { Task { await model.sendCode() } }
 	private func check() { Task { await model.checkCode() } }
-	private func recover() { Task { await model.recover() } }
-}
-
-/// The only time that the new keys are shown.
-private struct KitStep: View {
-	let core: any CoreClient
-	let who: Forgotten
-	let email: String
-	let recovered: Recovered
-	let onDone: (_ accountId: String?) -> Void
-	@State private var sheet: NewSheet?
-	@State private var isAsking = true
-	@State private var isSaved = false
-
-	var body: some View {
-		OutsidePage {
-			PageHead(
-				title: .kitTitleNew, text: recovered.accountId == nil ? .recoverDoneSignIn : .recoverDone,
-				step: (RecoverStep.allCases.count, of: RecoverStep.allCases.count))
-			VStack(alignment: .leading, spacing: 16) {
-				if recovered.accountId == nil { newSecretKey }
-				else if isAsking { Spinner().frame(maxWidth: .infinity) }
-				else { NewKit(model: model, owner: email, sheet: sheet) { onDone(recovered.accountId) } }
-			}
-		}
-		.task {
-			guard isAsking, recovered.accountId != nil else { return }
-			sheet = try? await model.prepareSheet(.recoveryKey, with: recovered.masterPassword).get()
-			isAsking = false
-		}
-	}
-
-	/// The Account is closed here, so there is no Recovery Key yet. Without this sheet nobody could sign in any more.
-	@ViewBuilder private var newSecretKey: some View {
-		let kit = EmergencyKit(email: email, recoveryKey: nil, secretKey: recovered.secretKey, serverUrl: who.serverUrl)
-		KitKeys(kit: kit)
-		SaveKitButton(model: model, kit: kit, owner: email, isSaved: false, isBusy: false) { isSaved = true }
-		if isSaved { Button { onDone(nil) } label: { Text(.signInAction) }.bitteryButton(.normal, .wide) }
-	}
-
-	private var model: AccountModel { AccountModel(core: core, accountId: recovered.accountId ?? "", messages: Messages()) }
+	private func checkKit() { Task { await model.check() } }
 }

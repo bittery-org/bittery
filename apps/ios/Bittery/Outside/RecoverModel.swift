@@ -18,11 +18,13 @@ enum NotRecovered {
 	var text: LocalizedStringResource { self == .unknown ? .recoverUnknownText : .recoverNotChangedText }
 }
 
-/// Email, code, Recovery Key, a new password. The keys live only here.
+/// Email, code, Recovery Key, a new password, a new kit. Nothing changes before the new kit is saved, so one of the two
+/// sheets always opens the Account. The keys live only here.
 @MainActor @Observable
 final class RecoverModel {
 	private static let shortest = 8
 	static let codeLength = 6
+	static let checkedLength = 5
 
 	/// The steps after the first one.
 	var steps: [RecoverStep] = [] { didSet { if steps != oldValue { (problem, isSentAgain) = (nil, false) } } }
@@ -37,12 +39,20 @@ final class RecoverModel {
 	private(set) var isWorking = false
 	private(set) var sendsMail = true
 	private(set) var ended: NotRecovered?
-	private(set) var recovered: Recovered?
+	/// The new sheet. It does not count yet.
+	private(set) var kit: EmergencyKit?
+	private(set) var isSaved = false
+	/// The end of the new Secret Key, from whoever has looked at the sheet.
+	var lastCharacters = "" { didSet { if lastCharacters != oldValue { problem = nil } } }
+	/// With the whole address, also for an Account that is here and closed.
+	private var serverUrl: String
+	private let onDone: (_ accountId: String?) -> Void
 	let who: Forgotten
 	private let core: any CoreClient
 
-	init(core: any CoreClient, who: Forgotten) {
-		(self.core, self.who, email) = (core, who, who.email)
+	/// `onDone` comes without an Account if this Device could not open it.
+	init(core: any CoreClient, who: Forgotten, onDone: @escaping (_ accountId: String?) -> Void) {
+		(self.core, self.who, self.onDone, email, serverUrl) = (core, who, onDone, who.email, who.serverUrl)
 	}
 
 	var address: String { email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
@@ -50,7 +60,9 @@ final class RecoverModel {
 	/// Without mail there is no code, and nobody should learn that at the end.
 	func open() async {
 		let request = RuntimeRequest.findServer(address: who.serverUrl, insecureTransportConfirmed: who.allowsPlainHttp)
-		if case .succeeded(.serverSearched(.found(let sendsMail, _))) = await core.request(request) { self.sendsMail = sendsMail }
+		if case .succeeded(.serverSearched(.found(let sendsMail, let serverUrl))) = await core.request(request) {
+			(self.sendsMail, self.serverUrl) = (sendsMail, serverUrl)
+		}
 	}
 
 	func sendCode() async {
@@ -101,33 +113,51 @@ final class RecoverModel {
 		}
 	}
 
-	func takeKey() {
+	func takeKey() async {
 		recoveryKey = PrintedKey.recovery.grouped(recoveryKey)
 		if recoveryKey.hasPrefix(PrintedKey.secret.prefix) { return problem = .recoverKeyOther }
 		if PrintedKey.recovery.missing(in: recoveryKey) > 0 { return }
 		if !PrintedKey.recovery.hasOnlyItsSigns(recoveryKey) { return problem = .keyMistyped }
-		steps.append(.password)
+		await work {
+			switch await core.request(.prepareRecovery(recoveryKey: recoveryKey)) {
+			case .succeeded(.recoveryPrepared(let newRecoveryKey, let secretKey)):
+				kit = EmergencyKit(email: address, recoveryKey: newRecoveryKey, secretKey: secretKey, serverUrl: serverUrl)
+				isSaved = false
+				steps.append(.password)
+			case .succeeded: problem = .recoverKeyRejected
+			case .failed(let error): if error.code.isWorthAnotherTry { problem = error.code.text } else { begin(.notChanged) }
+			}
+		}
 	}
 
-	func recover() async {
+	func takePassword() {
 		if password.count < Self.shortest { return problem = .masterPasswordTooShort }
 		if password != again { return isNotTheSame = true }
+		steps.append(.kit)
+	}
+
+	func noteSaved() { isSaved = true }
+
+	/// Whoever has looked at the sheet writes its end. The settings say that from then on.
+	func check() async {
+		guard lastCharacters.count == Self.checkedLength, kit?.secretKey?.hasSuffix(lastCharacters) == true else { return problem = .kitCheckWrong }
+		await recover()
+	}
+
+	/// Only now the new password and the new sheet count.
+	func recover() async {
 		await work {
-			switch await core.request(.recoverAccount(newMasterPassword: password, recoveryKey: recoveryKey)) {
-			case .succeeded(.accountRecovered(let accountId, let secretKey)):
-				recovered = Recovered(accountId: accountId, secretKey: secretKey, masterPassword: password)
-				forget()
-				steps = [.kit]
-			case .succeeded:
-				steps.removeLast()
-				problem = .recoverKeyRejected
-			case .failed(let error):
-				switch error.code {
-				// The code still counts, so the person stays here and tries again later.
-				case .rateLimited: problem = error.code.text
-				case .connectionRequired, .retryableTransport: problem = .recoverPasswordNoConnection
-				default: begin(error.code.mayHaveCounted ? .unknown : .notChanged)
+			switch await core.request(.recoverAccount(newMasterPassword: password)) {
+			case .succeeded(.accountRecovered(let accountId)):
+				if let accountId, !lastCharacters.isEmpty {
+					_ = await core.request(.checkEmergencyKit(accountId: accountId, lastCharacters: lastCharacters))
 				}
+				forget()
+				onDone(accountId)
+			case .succeeded: begin(.unknown)
+			case .failed(let error):
+				if error.code.isWorthAnotherTry { problem = error.code == .rateLimited ? error.code.text : .recoverPasswordNoConnection }
+				else { begin(error.code.mayHaveCounted ? .unknown : .notChanged) }
 			}
 		}
 	}
@@ -135,7 +165,6 @@ final class RecoverModel {
 	/// Core keeps the proof of the address until then.
 	func leave() {
 		forget()
-		recovered = nil
 		Task { [core] in _ = await core.request(.discardAccountSetup) }
 	}
 
@@ -145,7 +174,7 @@ final class RecoverModel {
 		forget()
 	}
 
-	private func forget() { (code, recoveryKey, password, again) = ("", "", "", "") }
+	private func forget() { (code, recoveryKey, password, again, lastCharacters, kit) = ("", "", "", "", "", nil) }
 
 	private func work(_ action: () async -> Void) async {
 		if isWorking { return }
@@ -153,11 +182,4 @@ final class RecoverModel {
 		await action()
 		isWorking = false
 	}
-}
-
-/// The new credentials count. The kit comes next, for whoever has the Account open here.
-struct Recovered {
-	let accountId: String?
-	let secretKey: String
-	let masterPassword: String
 }
