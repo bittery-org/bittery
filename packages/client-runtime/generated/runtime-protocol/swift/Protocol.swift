@@ -110,6 +110,11 @@ struct Address: Encodable, Decodable, Hashable, Sendable, Unprinted {
 	var zip: String
 }
 
+struct AppOfLogin: Decodable, Hashable, Sendable, Unprinted {
+	var name: String
+	var packageName: String
+}
+
 struct AttachmentProjection: Decodable, Hashable, Sendable, Unprinted {
 	var accountId: String
 	var attachmentId: String
@@ -937,8 +942,22 @@ struct OpenItemProjection: Decodable, Hashable, Sendable, Unprinted {
 }
 
 struct OpenedItem: Decodable, Hashable, Sendable, Unprinted {
+	var apps: [AppOfLogin] = []
 	var content: ItemProjection
 	var listed: ListedItem
+}
+
+extension OpenedItem {
+	init(from decoder: any Decoder) throws {
+		let fields = try decoder.container(keyedBy: CodingKeys.self)
+		apps = try fields.decodeIfPresent([AppOfLogin].self, forKey: .apps) ?? []
+		content = try fields.decode(ItemProjection.self, forKey: .content)
+		listed = try fields.decode(ListedItem.self, forKey: .listed)
+	}
+
+	private enum CodingKeys: String, CodingKey {
+		case apps, content, listed
+	}
 }
 
 enum OperationProjectionKind: String, Decodable, Hashable, Sendable {
