@@ -51,6 +51,7 @@ struct Behaviour {
     lose_finalize_replies: usize,
     plans_unreachable: bool,
     member_is_gone: bool,
+    names_no_vault: bool,
     leave_unreachable: bool,
     omit_caller: bool,
     hold_stage: bool,
@@ -172,7 +173,11 @@ impl SerializedHttpExecutor for VaultServer {
                 completed(404, b"{}".to_vec())
             } else {
                 self.state.lock().unwrap().changed = true;
-                answer(&json!({ "sharedVaultIds": [TEST_VAULT_ID, "vault-of-others"] }))
+                let shared = match behaviour.names_no_vault {
+                    true => json!([]),
+                    false => json!([TEST_VAULT_ID, "vault-of-others"]),
+                };
+                answer(&json!({ "sharedVaultIds": shared }))
             }
         } else if call.starts_with("DELETE /api/v1/vaults/") {
             answer(&json!({ "success": true }))
@@ -865,5 +870,30 @@ async fn a_key_is_replaced_again_only_after_the_last_new_one_is_confirmed() {
 
     assert!(matches!(answer, RuntimeResponse::VaultKeyReplaced { .. }));
     assert_eq!(setup.server_version(), 3);
+    setup.runtime.close().await;
+}
+
+/// This Device knows that the person was in the Vault, whatever the Server says.
+#[tokio::test]
+async fn a_vault_that_the_server_does_not_name_gets_a_new_key_all_the_same() {
+    let setup = setup(Behaviour {
+        names_no_vault: true,
+        ..Behaviour::default()
+    })
+    .await;
+    setup.runtime.edit_account(&setup.account_id, |state| {
+        let vault = state.vaults.get_mut(TEST_VAULT_ID).unwrap();
+        let mut members = vault.members.clone();
+        members.push(crate::replica::VaultMember {
+            user_id: "member-2".into(),
+            name: "Jonas".into(),
+            email: "jonas@example.com".into(),
+            role: AuthorityVaultRole::Member,
+        });
+        Arc::make_mut(vault).members = members;
+    });
+    let before = setup.server_version();
+    setup.remove_from_team().await.unwrap();
+    assert_eq!(setup.server_version(), before + 1);
     setup.runtime.close().await;
 }

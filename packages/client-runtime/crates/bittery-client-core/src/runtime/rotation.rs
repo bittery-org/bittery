@@ -154,6 +154,7 @@ impl Runtime {
                 )
                 .await?
                 .map_or_else(Vec::new, |answer| answer.shared_vault_ids);
+                let affected = with_vaults_of(&flow.expected, &member_id, affected);
                 Ok(self.finish_removal(&mut flow, &member_id, affected).await)
             }
             RuntimeRequest::RemoveVaultMember {
@@ -518,6 +519,18 @@ struct AttachmentInput {
 }
 
 /// One page of the plan. Pages move strictly forward, so reading them always ends.
+/// The Server says where somebody was, and this Device knows it as well. A Vault that only one of them
+/// names needs a new key all the same.
+fn with_vaults_of(state: &AccountState, member_id: &str, named: Vec<String>) -> Vec<String> {
+    let here = state.vaults.values().filter(|vault| {
+        let mut members = vault.members.iter();
+        members.any(|member| member.user_id == member_id)
+    });
+    let here = here.map(|vault| vault.id.clone());
+    let all: std::collections::BTreeSet<_> = named.into_iter().chain(here).collect();
+    all.into_iter().collect()
+}
+
 async fn read_page(
     flow: &mut ForegroundServerFlow<'_>,
     plan_id: &str,
