@@ -1,6 +1,15 @@
 package com.bittery.mobile.passkeys
 
 import android.app.PendingIntent
+import android.credentials.ClearCredentialStateException
+import android.credentials.CreateCredentialException
+import android.credentials.GetCredentialException
+import android.service.credentials.BeginCreateCredentialRequest
+import android.service.credentials.BeginCreateCredentialResponse
+import android.service.credentials.BeginGetCredentialRequest
+import android.service.credentials.BeginGetCredentialResponse
+import android.service.credentials.ClearCredentialStateRequest
+import android.service.credentials.CredentialProviderService
 import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.Icon
@@ -8,19 +17,11 @@ import android.os.Build
 import android.os.CancellationSignal
 import android.os.OutcomeReceiver
 import androidx.annotation.RequiresApi
-import androidx.credentials.exceptions.ClearCredentialException
-import androidx.credentials.exceptions.CreateCredentialException
-import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.provider.AuthenticationAction
-import androidx.credentials.provider.BeginCreateCredentialRequest
-import androidx.credentials.provider.BeginCreateCredentialResponse
 import androidx.credentials.provider.BeginCreatePublicKeyCredentialRequest
-import androidx.credentials.provider.BeginGetCredentialRequest
-import androidx.credentials.provider.BeginGetCredentialResponse
 import androidx.credentials.provider.BeginGetPublicKeyCredentialOption
 import androidx.credentials.provider.CallingAppInfo
 import androidx.credentials.provider.CreateEntry
-import androidx.credentials.provider.CredentialProviderService
 import androidx.credentials.provider.ProviderClearCredentialStateRequest
 import androidx.credentials.provider.PublicKeyCredentialEntry
 import com.bittery.mobile.AppGraph
@@ -31,6 +32,7 @@ import com.bittery.mobile.autofill.accounts
 import com.bittery.mobile.autofill.answer
 import com.bittery.mobile.autofill.nextNumber
 import com.bittery.mobile.autofill.orElse
+import com.bittery.mobile.autofill.readOr
 import com.bittery.mobile.core.protocol.AccountAccessState
 import com.bittery.mobile.core.protocol.PasskeyCaller
 import com.bittery.mobile.core.protocol.RuntimeRequest
@@ -38,6 +40,10 @@ import com.bittery.mobile.platform.inOwnLanguage
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+
+/** What AndroidX makes of the shapes of Android, which have the same names. */
+typealias Asked = androidx.credentials.provider.BeginGetCredentialRequest
+typealias Offered = androidx.credentials.provider.BeginGetCredentialResponse
 
 private const val TASK = "com.bittery.mobile.PASSKEY"
 
@@ -63,52 +69,79 @@ private fun Context.pendingPasskey(task: PasskeyTask): PendingIntent {
 	return PendingIntent.getActivity(this, nextNumber(), intent, PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_CANCEL_CURRENT)
 }
 
-/** Android asks it whether Bittery has a passkey. Before Android 14 no app can answer that. */
+/**
+ * Android asks it whether Bittery has a passkey. Before Android 14 no app can answer that. AndroidX reads the
+ * request first and throws at one that makes no sense, so it is called from here and cannot end the app.
+ */
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 class PasskeyService : CredentialProviderService() {
-	private val graph
-		get() = (application as BitteryApp).graph
+	private val answers = PasskeyAnswers { (application as BitteryApp).graph to this }
 
+	override fun onBeginGetCredential(request: BeginGetCredentialRequest, cancellation: CancellationSignal, callback: OutcomeReceiver<BeginGetCredentialResponse, GetCredentialException>) {
+		val isRead = readOr(false) {
+			answers.onBeginGetCredential(request, cancellation, callback)
+			true
+		}
+		if (!isRead) callback.onResult(BeginGetCredentialResponse.Builder().build())
+	}
+
+	override fun onBeginCreateCredential(request: BeginCreateCredentialRequest, cancellation: CancellationSignal, callback: OutcomeReceiver<BeginCreateCredentialResponse, CreateCredentialException>) {
+		val isRead = readOr(false) {
+			answers.onBeginCreateCredential(request, cancellation, callback)
+			true
+		}
+		if (!isRead) callback.onResult(BeginCreateCredentialResponse.Builder().build())
+	}
+
+	/** An app that signs somebody out has nothing to do with what is saved here. */
+	override fun onClearCredentialState(request: ClearCredentialStateRequest, cancellation: CancellationSignal, callback: OutcomeReceiver<Void, ClearCredentialStateException>) = callback.onResult(null)
+}
+
+/** Never started by Android itself. It only knows the shapes of AndroidX. */
+@RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+private class PasskeyAnswers(private val service: () -> Pair<AppGraph, Context>) : androidx.credentials.provider.CredentialProviderService() {
 	override fun onBeginGetCredentialRequest(
-		request: BeginGetCredentialRequest,
+		request: Asked,
 		cancellationSignal: CancellationSignal,
-		callback: OutcomeReceiver<BeginGetCredentialResponse, GetCredentialException>,
+		callback: OutcomeReceiver<Offered, androidx.credentials.exceptions.GetCredentialException>,
 	) {
-		val job = graph.scope.launch { callback.onResult(orElse(BeginGetCredentialResponse()) { graph.passkeysFor(this@PasskeyService, request) }) }
+		val (graph, context) = service()
+		val job = graph.scope.launch { callback.onResult(orElse(Offered()) { graph.passkeysFor(context, request) }) }
 		cancellationSignal.setOnCancelListener(job::cancel)
 	}
 
 	override fun onBeginCreateCredentialRequest(
-		request: BeginCreateCredentialRequest,
+		request: androidx.credentials.provider.BeginCreateCredentialRequest,
 		cancellationSignal: CancellationSignal,
-		callback: OutcomeReceiver<BeginCreateCredentialResponse, CreateCredentialException>,
+		callback: OutcomeReceiver<androidx.credentials.provider.BeginCreateCredentialResponse, androidx.credentials.exceptions.CreateCredentialException>,
 	) {
+		val (graph, context) = service()
 		val job = graph.scope.launch {
 			val isPossible = orElse(false) {
 				request is BeginCreatePublicKeyCredentialRequest && newPasskeyWish(request.requestJson)?.isPossible == true && graph.accounts().any { it.access != AccountAccessState.SignedOut }
 			}
 			// Where it goes is asked in Bittery, behind the lock.
-			val entry = CreateEntry.Builder(getString(R.string.mobile_app_name), pendingPasskey(PasskeyTask.Create)).setIcon(Icon.createWithResource(this@PasskeyService, R.mipmap.ic_launcher)).build()
-			callback.onResult(BeginCreateCredentialResponse(createEntries = if (isPossible) listOf(entry) else emptyList()))
+			val entry = CreateEntry.Builder(context.getString(R.string.mobile_app_name), context.pendingPasskey(PasskeyTask.Create)).setIcon(Icon.createWithResource(context, R.mipmap.ic_launcher)).build()
+			callback.onResult(androidx.credentials.provider.BeginCreateCredentialResponse(createEntries = if (isPossible) listOf(entry) else emptyList()))
 		}
 		cancellationSignal.setOnCancelListener(job::cancel)
 	}
 
-	/** An app that signs somebody out has nothing to do with what is saved here. */
-	override fun onClearCredentialStateRequest(request: ProviderClearCredentialStateRequest, cancellationSignal: CancellationSignal, callback: OutcomeReceiver<Void?, ClearCredentialException>) = callback.onResult(null)
+	/** `PasskeyService` answers it itself. */
+	override fun onClearCredentialStateRequest(request: ProviderClearCredentialStateRequest, cancellationSignal: CancellationSignal, callback: OutcomeReceiver<Void?, androidx.credentials.exceptions.ClearCredentialException>) = callback.onResult(null)
 }
 
 /** The passkeys for this request, as Core is now. */
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
-suspend fun AppGraph.passkeysFor(context: Context, request: BeginGetCredentialRequest): BeginGetCredentialResponse {
+suspend fun AppGraph.passkeysFor(context: Context, request: Asked): Offered {
 	core.answer(RuntimeRequest.RecheckDevice)
 	val options = request.beginGetCredentialOptions.filterIsInstance<BeginGetPublicKeyCredentialOption>()
 	val app = request.callingAppInfo
 	val accounts = accounts().filter { it.access != AccountAccessState.SignedOut }
-	if (options.isEmpty() || app == null || accounts.isEmpty()) return BeginGetCredentialResponse()
+	if (options.isEmpty() || app == null || accounts.isEmpty()) return Offered()
 	if (accounts.none { it.access == AccountAccessState.Unlocked }) {
 		val unlock = AuthenticationAction(context.inOwnLanguage().getString(R.string.mobile_fill_unlock), context.pendingPasskey(PasskeyTask.Unlock))
-		return BeginGetCredentialResponse(authenticationActions = listOf(unlock))
+		return Offered(authenticationActions = listOf(unlock))
 	}
 	val caller = callers.passkeyCaller(app)
 	val entries = options.flatMap { option ->
@@ -118,7 +151,7 @@ suspend fun AppGraph.passkeysFor(context: Context, request: BeginGetCredentialRe
 			PublicKeyCredentialEntry.Builder(context, choice.userName.ifEmpty { choice.title }, context.pendingPasskey(task), option).setDisplayName(choice.title).build()
 		}
 	}
-	return BeginGetCredentialResponse(credentialEntries = entries)
+	return Offered(credentialEntries = entries)
 }
 
 /**

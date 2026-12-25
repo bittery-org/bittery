@@ -23,11 +23,8 @@ import com.bittery.mobile.core.protocol.RuntimeProjection
 import com.bittery.mobile.core.protocol.RuntimeRequest
 import com.bittery.mobile.core.protocol.WhatToSave
 import com.bittery.mobile.platform.inOwnLanguage
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /** Android asks it for each form in another app. It decides nothing by itself: Core knows what belongs to whom. */
 class FillService : AutofillService() {
@@ -70,23 +67,6 @@ class FillService : AutofillService() {
 		return Typed(graph.callers.asking(last.screen), userName?.typed.orEmpty(), password.typed)
 	}
 }
-
-/**
- * Another app has written what is read here, and it must not end this process with it. So whatever goes wrong,
- * also a tree that is too deep, gives [nothing]. It is away from the main thread, because it can be long.
- */
-suspend fun <T> orElse(nothing: T, work: suspend () -> T): T =
-	try {
-		withContext(Dispatchers.Default) { work() }
-	} catch (cancelled: CancellationException) {
-		throw cancelled
-	} catch (_: Exception) {
-		nothing
-	} catch (_: StackOverflowError) {
-		nothing
-	} catch (_: OutOfMemoryError) {
-		nothing
-	}
 
 /** The lines below these fields, as Core is now. `null` before anybody has signed in. */
 suspend fun AppGraph.linesFor(context: Context, screen: Screen, fields: List<Pair<AutofillId, FieldUse>>, keyboard: InlineSuggestionsRequest?): FillResponse? {
