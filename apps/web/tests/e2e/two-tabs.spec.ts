@@ -418,7 +418,7 @@ test("a new master password opens the other tab and the other browser again", as
 		await openVault(first, vaultId);
 		await expect(itemRow(first, "After the new password")).toBeVisible();
 		await nobodyHasTheTurn(first);
-		expect(sent).toEqual([created]);
+		expect([...sent]).toEqual([created]);
 
 		await expect(notice(other)).toBeVisible({
 			timeout: VAULT_READY_TIMEOUT_MS,

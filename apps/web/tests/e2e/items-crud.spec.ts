@@ -160,6 +160,21 @@ test("a password can be made, adjusted and made of words, and the form asks befo
 		.click();
 	await expect(password).toHaveValue(/^[a-z]+(-[a-z]+){3}-\d\d$/);
 
+	// Another kind keeps the password, although a note has no place for it.
+	const written = await password.inputValue();
+	const chooseKind = async (name: string) => {
+		await page.getByTestId("kind-choice").click();
+		await page.getByRole("menuitemradio", { name }).click();
+	};
+	await chooseKind(uiText("item_kind_note"));
+	const leftover = form.getByText(uiText("form_kind_leftover"));
+	await expect(leftover).toBeVisible();
+	await form.locator("#note").fill("Ring twice");
+	await chooseKind(uiText("item_kind_login"));
+	await expect(leftover).toHaveCount(0);
+	await expect(password).toHaveValue(written);
+	await expect(form.locator("#notes")).toHaveValue("Ring twice");
+
 	// A menu takes the first Escape for itself.
 	await form.getByTestId("form-more").click();
 	await expect(page.getByRole("menu")).toBeVisible();
