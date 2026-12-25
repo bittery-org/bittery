@@ -17,10 +17,11 @@ use super::{
 };
 use crate::domains::auth::email::emailed_code_capture;
 use crate::test_support::{
-    assign_user_to_team, authenticated_json_headers, install_account_deletion_after_decision_hook,
-    install_account_deletion_before_commit_hook, overtaken_by, seed_team, seed_user, seed_vault,
-    seed_vault_key, wait_for_advisory_waiters, with_api_test_app, with_api_test_app_state,
-    with_raw_test_db, with_test_config, ApiTestApp, LiveTab,
+    accept_log_entries, assign_user_to_team, authenticated_json_headers,
+    install_account_deletion_after_decision_hook, install_account_deletion_before_commit_hook,
+    overtaken_by, seed_team, seed_user, seed_vault, seed_vault_key, wait_for_advisory_waiters,
+    with_api_test_app, with_api_test_app_state, with_raw_test_db, with_test_config, ApiTestApp,
+    LiveTab,
 };
 use crate::{db::events::hash_token, domains::sessions::service::now_utc};
 use time::{Duration, OffsetDateTime};
@@ -960,6 +961,54 @@ async fn a_credential_change_needs_a_recent_sign_in() {
             let accepted = send(session.token).await;
             assert_eq!(accepted.status, StatusCode::OK, "{change}: {}", accepted.body);
             assert_ne!(user().await, before, "{change}");
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_change_that_cannot_be_logged_did_not_happen() {
+    with_api_test_app("credential_change_unlogged", |app| async move {
+        let fixture = build_seeded_auth_account_fixture(&app.pool, "unlogged").await;
+        let next = build_auth_crypto_fixture("unlogged-next", "next-pass");
+        let session = app.issue_session(&fixture.user_id).await;
+        let other = app.issue_session(&fixture.user_id).await;
+        let stored = || async {
+            sqlx::query_as::<_, (String, Option<String>, i64)>(
+                "SELECT srp_verifier, encrypted_master_key, (SELECT count(*) FROM session WHERE user_id = u.id) FROM \"user\" u WHERE id = $1",
+            )
+            .bind(&fixture.user_id)
+            .fetch_one(&app.pool)
+            .await
+            .unwrap()
+        };
+        let before = stored().await;
+        let credentials = json!({
+            "srpSalt": next.srp_salt,
+            "srpVerifier": next.srp_verifier,
+            "encryptedPrivateKey": next.encrypted_private_key,
+            "encryptedVaultKeys": [{ "vaultId": fixture.vault_id, "encryptedVaultKey": "rewrapped", "vaultKeyVersion": 1 }],
+            "kdfParams": floor_kdf_params_json(),
+        });
+        let recovery_key = json!({ "encryptedMasterKey": "sealed", "recoveryKeyHint": "R1-ABCDEF", "recoveryKeyProof": "ab".repeat(32) });
+        let device = format!("sessions/{}", other.session_id);
+        let changes = [
+            (Method::DELETE, device.as_str(), None),
+            (Method::PUT, "users/me/recovery-key", Some(recovery_key)),
+            (Method::POST, "users/me/password-changes", Some(credentials)),
+        ];
+        for (accepted, status) in [
+            (false, StatusCode::INTERNAL_SERVER_ERROR),
+            (true, StatusCode::OK),
+        ] {
+            accept_log_entries(&app, "audit_log", accepted).await;
+            for (method, path, body) in changes.clone() {
+                let headers = authenticated_json_headers(&session.token);
+                let path = format!("/api/v1/{path}");
+                let answer = app.api_json(method, &path, body, headers).await;
+                assert_eq!(answer.status, status, "{path}: {}", answer.body);
+                assert_eq!(stored().await == before, !accepted, "{path}");
+            }
         }
     })
     .await;

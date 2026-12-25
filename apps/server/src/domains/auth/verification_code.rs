@@ -288,27 +288,6 @@ impl<'a> VerificationCodeService<'a> {
         Ok(LockoutVerificationCodeOutcome::Invalid)
     }
 
-    pub(crate) async fn verify_with_lockout_and_consume(
-        &self,
-        purpose: VerificationPurpose<'_>,
-        email: &str,
-        code: &str,
-        limiter: &dyn RateLimiter,
-    ) -> Result<LockoutVerificationCodeOutcome, AppError> {
-        let outcome = self
-            .verify_with_lockout(purpose, email, code, limiter)
-            .await?;
-        let LockoutVerificationCodeOutcome::Valid { verification_id } = outcome else {
-            return Ok(outcome);
-        };
-
-        if self.consume(self.pool, &verification_id).await? {
-            Ok(LockoutVerificationCodeOutcome::Valid { verification_id })
-        } else {
-            Ok(LockoutVerificationCodeOutcome::Invalid)
-        }
-    }
-
     /// Uses up a code that [`Self::verify`] found, if it still counts. With the transaction of the
     /// change it allows, one code allows one change.
     pub(crate) async fn consume<'e>(

@@ -4,11 +4,9 @@ use time::OffsetDateTime;
 
 use crate::{
     db::enums::{TeamRole, TeamType},
-    db::events::{hash_token, insert_audit_event},
     domains::sessions::service::{
-        format_rfc3339, generate_opaque_session_token, is_grouped_client_session,
-        DeviceSessionResponse, RefreshSessionResponse, RenameDeviceInput, SessionIdInput,
-        VerifiedSession,
+        format_rfc3339, is_grouped_client_session, DeviceSessionResponse, RefreshSessionResponse,
+        RenameDeviceInput, SessionIdInput, VerifiedSession,
     },
     error::AppError,
     shared::{
@@ -113,23 +111,6 @@ pub(crate) async fn revoke_device(
 
     if !revoked_session_ids.is_empty() {
         app_state.notify_sessions_ended(&session.user_id);
-        insert_audit_event(
-            &app_state.db_pool,
-            &format!(
-                "audit_{}",
-                &hash_token(&generate_opaque_session_token())[..16]
-            ),
-            &session.user_id,
-            "device_revoked",
-            "session",
-            &input.session_id,
-            None,
-        )
-        .await
-        .map_err(|error| {
-            tracing::error!(error = %error, "Failed to record device revoke audit event");
-            AppError::internal("Failed to record device revoke audit event")
-        })?;
     }
 
     Ok(LogoutResponse { success: true })

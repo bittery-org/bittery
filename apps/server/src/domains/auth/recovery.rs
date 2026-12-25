@@ -22,7 +22,7 @@ const RECOVERY_JWT_AUDIENCE: &str = "bittery-recovery";
 const RECOVERY_VERIFICATION_TTL_MINUTES: i64 = 15;
 
 use crate::{
-    config::{AuthConfig, Config},
+    config::AuthConfig,
     db::events::begin_sync_event_transaction,
     db::models::DbVerificationCodeRow,
     domains::{
@@ -113,8 +113,9 @@ pub(crate) async fn verify_recovery_code(
     )
     .await?;
 
-    let outcome = VerificationCodeService::new(pool, &app_state.config)
-        .verify_with_lockout_and_consume(
+    let codes = VerificationCodeService::new(pool, &app_state.config);
+    let outcome = codes
+        .verify_with_lockout(
             VerificationPurpose::Recovery,
             &normalized_email,
             &input.code,
@@ -125,14 +126,12 @@ pub(crate) async fn verify_recovery_code(
     // Asked in every case, so that nobody learns from the time whether there is an Account.
     let user_id = load_user_id_by_email(pool, &normalized_email).await?;
     let verification_id = match outcome {
-        LockoutVerificationCodeOutcome::Valid { verification_id } => verification_id,
-        LockoutVerificationCodeOutcome::Invalid => {
-            record_failure(app_state, request, user_id, "recovery_code_failed");
-            return Ok(VerifyRecoveryCodeResponse {
-                success: false,
-                recovery_token: None,
-            });
+        LockoutVerificationCodeOutcome::Valid { verification_id } => {
+            use_recovery_code(&codes, pool, request, &verification_id, user_id.as_deref())
+                .await?
+                .then_some(verification_id)
         }
+        LockoutVerificationCodeOutcome::Invalid => None,
         LockoutVerificationCodeOutcome::Locked { again_in } => {
             return Err(rate_limited_error(again_in));
         }
@@ -141,18 +140,17 @@ pub(crate) async fn verify_recovery_code(
             return Err(rate_limited_error(again_in));
         }
     };
-    let recovery_token = match user_id {
-        Some(user_id) => {
-            record(pool, request, &user_id, "recovery_code_accepted", None).await?;
-            Some(create_recovery_token(
-                &app_state.config.auth,
-                &verification_id,
-                &user_id,
-                &normalized_email,
-            )?)
-        }
-        None => None,
+    let Some(verification_id) = verification_id else {
+        record_failure(app_state, request, user_id, "recovery_code_failed");
+        return Ok(VerifyRecoveryCodeResponse {
+            success: false,
+            recovery_token: None,
+        });
     };
+    let auth = &app_state.config.auth;
+    let recovery_token = user_id
+        .map(|user_id| create_recovery_token(auth, &verification_id, &user_id, &normalized_email))
+        .transpose()?;
     Ok(VerifyRecoveryCodeResponse {
         success: recovery_token.is_some(),
         recovery_token,
@@ -231,31 +229,21 @@ pub(crate) async fn reset_password(
             .ok_or_else(|| unauthorized_handler_error("Invalid recovery session"))?;
     require_recovery_key(app_state, &recovery_claims, &current_proof_hash).await?;
     let user_id = reset_user_password_with_recovery(
-        pool,
-        &recovery_claims.verification_id,
-        &recovery_claims.user_id,
+        app_state,
+        request,
+        &recovery_claims,
         &input,
         &current_proof_hash,
         &new_proof_hash,
         kdf_profile,
-        &app_state.config,
     )
     .await?;
     deliver_recovered_notice(&app_state.config, &recovery_claims.email, request.language);
     app_state.notify_sessions_ended(&user_id);
     let session = app_state
         .sessions
-        .create_session(&user_id, &input.srp_verifier, request)
+        .create_session(&user_id, &input.srp_verifier, request, None)
         .await?;
-
-    record(
-        pool,
-        request,
-        &user_id,
-        "password_reset_via_recovery",
-        Some(json!({ "vaultKeysUpdated": input.encrypted_vault_keys.len() })),
-    )
-    .await?;
 
     Ok(ResetPasswordResponse {
         token: session.token,
@@ -263,6 +251,27 @@ pub(crate) async fn reset_password(
         expires_at: format_rfc3339(session.expires_at),
         user_id,
     })
+}
+
+/// Whether nobody was faster. The code is only used up together with its entry in the log.
+async fn use_recovery_code(
+    codes: &VerificationCodeService<'_>,
+    pool: &PgPool,
+    request: &RequestMetadata,
+    verification_id: &str,
+    user_id: Option<&str>,
+) -> Result<bool, AppError> {
+    let failed = |error| database_error(error, "Failed to use up a verification code");
+    let mut transaction = pool.begin().await.map_err(failed)?;
+    if !codes.consume(&mut *transaction, verification_id).await? {
+        return Ok(false);
+    }
+    if let Some(user_id) = user_id {
+        let action = "recovery_code_accepted";
+        record(&mut *transaction, request, user_id, action, None).await?;
+    }
+    transaction.commit().await.map_err(failed)?;
+    Ok(true)
 }
 
 /// The code from the mail alone changes nothing. A wrong Recovery Key counts like a wrong code.
@@ -327,17 +336,16 @@ async fn load_recovery_vault_keys(
         .collect())
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn reset_user_password_with_recovery(
-    pool: &PgPool,
-    verification_id: &str,
-    user_id: &str,
+    app_state: &AppState,
+    request: &RequestMetadata,
+    claims: &RecoveryTokenClaims,
     input: &ResetPasswordInput,
     current_proof_hash: &str,
     new_proof_hash: &str,
     kdf_profile: ValidatedKdfProfile,
-    config: &Config,
 ) -> Result<String, AppError> {
+    let pool = &app_state.db_pool;
     let now = OffsetDateTime::now_utc();
     let mut transaction = begin_sync_event_transaction(pool)
         .await
@@ -346,7 +354,7 @@ async fn reset_user_password_with_recovery(
     let verification = query_as::<_, DbVerificationCodeRow>(
         "SELECT id, email, attempts, max_attempts, created_at FROM verification_code WHERE id = $1 AND purpose = 'recovery' AND expires_at > $2 AND used_at IS NOT NULL AND attempts < max_attempts FOR UPDATE",
     )
-    .bind(verification_id)
+    .bind(&claims.verification_id)
     .bind(now)
     .fetch_optional(transaction.as_mut())
     .await
@@ -356,7 +364,7 @@ async fn reset_user_password_with_recovery(
     let user_id = query_scalar::<_, String>(
         "SELECT id FROM \"user\" u WHERE id = $1 AND LOWER(email) = LOWER($2) AND recovery_key_proof_hash = $3 AND NOT EXISTS (SELECT 1 FROM account_lock WHERE user_id = u.id) FOR UPDATE",
     )
-    .bind(user_id)
+    .bind(&claims.user_id)
     .bind(&verification.email)
     .bind(current_proof_hash)
     .fetch_optional(transaction.as_mut())
@@ -389,12 +397,15 @@ async fn reset_user_password_with_recovery(
     .await?;
 
     end_sessions(&mut transaction, &user_id, None).await?;
-    if !VerificationCodeService::new(pool, config)
+    if !VerificationCodeService::new(pool, &app_state.config)
         .consume_recovery_session(&mut transaction, &verification.id)
         .await?
     {
         return Err(AppError::unauthorized("Invalid recovery session"));
     }
+    let metadata = json!({ "vaultKeysUpdated": input.encrypted_vault_keys.len() });
+    let action = "password_reset_via_recovery";
+    record(&mut *transaction, request, &user_id, action, Some(metadata)).await?;
 
     transaction
         .commit()

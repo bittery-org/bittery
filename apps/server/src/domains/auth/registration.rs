@@ -136,7 +136,7 @@ pub(crate) async fn signup(
 
     let session = app_state
         .sessions
-        .create_session(&user_id, &input.srp_verifier, request)
+        .create_session(&user_id, &input.srp_verifier, request, None)
         .await?;
     let vault_keys =
         load_auth_vault_keys_page(pool, app_state.object_storage.as_ref(), &user_id, None, 101)
@@ -249,7 +249,7 @@ pub(crate) async fn signup_with_invitation(
 
     let session = app_state
         .sessions
-        .create_session(&user_id, &input.srp_verifier, request)
+        .create_session(&user_id, &input.srp_verifier, request, None)
         .await?;
     let vault_keys =
         load_auth_vault_keys_page(pool, app_state.object_storage.as_ref(), &user_id, None, 101)

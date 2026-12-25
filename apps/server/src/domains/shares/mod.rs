@@ -1,6 +1,6 @@
 use regex::Regex;
 use serde::{Deserialize, Serialize};
-use sqlx::{query, query_scalar, PgPool, Postgres};
+use sqlx::{query, query_scalar, PgPool, Postgres, Transaction};
 
 use crate::{
     config::{format_timestamp, ServerConfig},
@@ -21,7 +21,7 @@ use crate::{
     domains::sessions::service::RequestMetadata,
     domains::shares::records::{
         load_own_open_share_links, load_public_share_link_by_token, load_share_access_logs,
-        load_share_links_for_item, log_share_access, open_share_link,
+        load_share_links_for_item, log_share_access, log_share_refusal, open_share_link,
     },
     error::AppError,
     shapes::{
@@ -291,21 +291,35 @@ pub(crate) async fn access_public(
         }
     };
     if let Some((logged, message)) = refusal {
-        log_share_access(pool, &link.id, None, false, Some(logged)).await?;
+        log_share_refusal(pool, &link.id, None, logged).await?;
         return Err(AppError::bad_request(message));
     }
 
-    let Some(content) = open_share_link(pool, &link.id, time::OffsetDateTime::now_utc()).await?
-    else {
-        log_share_access(pool, &link.id, None, false, Some("Access limit reached")).await?;
+    let mut transaction = begin_access(pool).await?;
+    let now = time::OffsetDateTime::now_utc();
+    let Some(content) = open_share_link(&mut *transaction, &link.id, now).await? else {
+        drop(transaction);
+        log_share_refusal(pool, &link.id, None, "Access limit reached").await?;
         return Err(AppError::bad_request(
             "This share link has reached its access limit",
         ));
     };
 
-    log_share_access(pool, &link.id, None, true, None).await?;
+    log_share_access(&mut *transaction, &link.id, None, None).await?;
+    commit_access(transaction).await?;
 
     Ok(content.into())
+}
+
+/// Opening may end the link and delete its content, so it only counts together with everything around it.
+async fn begin_access(pool: &PgPool) -> Result<Transaction<'_, Postgres>, AppError> {
+    let begun = pool.begin().await;
+    begun.map_err(|error| database_error(error, "Failed to start share link access"))
+}
+
+async fn commit_access(transaction: Transaction<'_, Postgres>) -> Result<(), AppError> {
+    let committed = transaction.commit().await;
+    committed.map_err(|error| database_error(error, "Failed to commit share link access"))
 }
 
 impl From<DbShareLinkContentRow> for PublicShareAccessResponse {
@@ -369,26 +383,18 @@ pub(crate) async fn verify_email_and_access(
         .ok_or_else(|| AppError::not_found("Share link not found"))?;
 
     if public_status(&link) != ShareLinkStatus::Active {
-        log_share_access(
-            pool,
-            &link.id,
-            Some(&input.email),
-            false,
-            Some("Link no longer valid"),
-        )
-        .await?;
+        log_share_refusal(pool, &link.id, Some(&input.email), "Link no longer valid").await?;
         return Err(AppError::bad_request("This share link is no longer valid"));
     }
 
     let now = time::OffsetDateTime::now_utc();
     let normalized_email = input.email.to_ascii_lowercase();
     if link.allowed_email.as_ref() != Some(&normalized_email) {
-        log_share_access(
+        log_share_refusal(
             pool,
             &link.id,
             Some(&input.email),
-            false,
-            Some("Email not authorized for this link"),
+            "Email not authorized for this link",
         )
         .await?;
         return Err(AppError::forbidden(
@@ -411,23 +417,15 @@ pub(crate) async fn verify_email_and_access(
         LockoutVerificationCodeOutcome::Valid { verification_id } => verification_id,
         LockoutVerificationCodeOutcome::Locked { again_in }
         | LockoutVerificationCodeOutcome::LockoutTriggered { again_in } => {
-            log_share_access(
-                pool,
-                &link.id,
-                Some(&input.email),
-                false,
-                Some("Verification lockout"),
-            )
-            .await?;
+            log_share_refusal(pool, &link.id, Some(&input.email), "Verification lockout").await?;
             return Err(rate_limit::rate_limited_error(again_in));
         }
         LockoutVerificationCodeOutcome::Invalid => {
-            log_share_access(
+            log_share_refusal(
                 pool,
                 &link.id,
                 Some(&input.email),
-                false,
-                Some("Invalid or expired verification code"),
+                "Invalid or expired verification code",
             )
             .await?;
             return Err(AppError::bad_request(
@@ -436,11 +434,7 @@ pub(crate) async fn verify_email_and_access(
         }
     };
 
-    // Opening may end the link and delete its content, so it only counts together with the code.
-    let mut transaction = pool
-        .begin()
-        .await
-        .map_err(|error| database_error(error, "Failed to start share link access"))?;
+    let mut transaction = begin_access(pool).await?;
     let opened = match open_share_link(&mut *transaction, &link.id, now).await? {
         None => Err((
             "Access limit reached",
@@ -462,16 +456,12 @@ pub(crate) async fn verify_email_and_access(
                 .rollback()
                 .await
                 .map_err(|error| database_error(error, "Failed to refuse share link access"))?;
-            log_share_access(pool, &link.id, Some(&input.email), false, Some(logged)).await?;
+            log_share_refusal(pool, &link.id, Some(&input.email), logged).await?;
             return Err(AppError::bad_request(message));
         }
     };
-    transaction
-        .commit()
-        .await
-        .map_err(|error| database_error(error, "Failed to commit share link access"))?;
-
-    log_share_access(pool, &link.id, Some(&input.email), true, None).await?;
+    log_share_access(&mut *transaction, &link.id, Some(&input.email), None).await?;
+    commit_access(transaction).await?;
 
     Ok(content.into())
 }

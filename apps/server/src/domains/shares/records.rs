@@ -61,46 +61,54 @@ pub async fn load_public_share_link_by_token(
 	.map_err(|error| database_error(error, "Failed to load public share link"))
 }
 
+const LOG_FAILED: &str = "Failed to record share access log";
+
 /// A refusal for the same reason with less than an hour between them is one entry with its number and the
 /// time of the last one. So nobody can fill the log from outside.
-pub async fn log_share_access(
+pub async fn log_share_refusal(
     pool: &PgPool,
     share_link_id: &str,
     email: Option<&str>,
-    success: bool,
-    failure_reason: Option<&str>,
+    reason: &str,
 ) -> Result<(), AppError> {
-    const FAILED: &str = "Failed to record share access log";
-    let failed = |error| database_error(error, FAILED);
+    let failed = |error| database_error(error, LOG_FAILED);
     let mut transaction = pool.begin().await.map_err(failed)?;
-    if !success {
-        // Two refusals at once would both find no entry to count on.
-        let key = format!("share-refusal:{share_link_id}");
-        acquire_advisory_lock(&mut *transaction, &key, FAILED).await?;
-        let counted = query("UPDATE share_access_log SET tries = tries + 1, accessed_by_email = $3, accessed_at = clock_timestamp() WHERE id = (SELECT id FROM share_access_log WHERE share_link_id = $1 AND NOT success AND failure_reason IS NOT DISTINCT FROM $2 AND accessed_at > now() - interval '1 hour' ORDER BY accessed_at DESC LIMIT 1)")
-            .bind(share_link_id)
-            .bind(failure_reason)
-            .bind(email)
-            .execute(&mut *transaction)
-            .await
-            .map_err(failed)?;
-        if counted.rows_affected() > 0 {
-            return transaction.commit().await.map_err(failed);
-        }
+    // Two refusals at once would both find no entry to count on.
+    let key = format!("share-refusal:{share_link_id}");
+    acquire_advisory_lock(&mut *transaction, &key, LOG_FAILED).await?;
+    let counted = query("UPDATE share_access_log SET tries = tries + 1, accessed_by_email = $3, accessed_at = clock_timestamp() WHERE id = (SELECT id FROM share_access_log WHERE share_link_id = $1 AND NOT success AND failure_reason = $2 AND accessed_at > now() - interval '1 hour' ORDER BY accessed_at DESC LIMIT 1)")
+        .bind(share_link_id)
+        .bind(reason)
+        .bind(email)
+        .execute(&mut *transaction)
+        .await
+        .map_err(failed)?;
+    if counted.rows_affected() == 0 {
+        log_share_access(&mut *transaction, share_link_id, email, Some(reason)).await?;
     }
+    transaction.commit().await.map_err(failed)
+}
+
+/// Without a `refusal` the link was opened. That is written together with the opening.
+pub async fn log_share_access<'e>(
+    executor: impl sqlx::Executor<'e, Database = Postgres>,
+    share_link_id: &str,
+    email: Option<&str>,
+    refusal: Option<&str>,
+) -> Result<(), AppError> {
     query(
 		"INSERT INTO share_access_log (id, share_link_id, accessed_by_email, ip_address, user_agent, success, failure_reason, accessed_at) VALUES ($1, $2, $3, NULL, NULL, $4, $5, $6)",
 	)
 	.bind(generate_resource_id("share_access"))
 	.bind(share_link_id)
 	.bind(email)
-	.bind(success)
-	.bind(failure_reason)
+	.bind(refusal.is_none())
+	.bind(refusal)
 	.bind(time::OffsetDateTime::now_utc())
-	.execute(&mut *transaction)
+	.execute(executor)
 	.await
-	.map_err(failed)?;
-    transaction.commit().await.map_err(failed)
+	.map_err(|error| database_error(error, LOG_FAILED))?;
+    Ok(())
 }
 
 /// Counts one access and answers the content, unless the link has ended. The last access that a link

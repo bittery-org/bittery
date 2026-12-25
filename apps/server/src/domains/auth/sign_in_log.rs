@@ -11,7 +11,7 @@ use crate::{
 };
 
 /// Somebody proved who they are.
-pub(super) async fn record<'e>(
+pub(crate) async fn record<'e>(
     executor: impl sqlx::Executor<'e, Database = Postgres>,
     request: &RequestMetadata,
     user_id: &str,

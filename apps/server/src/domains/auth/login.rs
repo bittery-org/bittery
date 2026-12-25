@@ -1,10 +1,9 @@
 use super::{
     bad_request_handler_error, enforce_window_limit, format_rfc3339, hash_normalized_email,
-    request_ip_key,
-    sign_in_log::{record, record_failure},
-    validate_hex_string, AuthVaultKeyPage, AuthVaultKeyResponse, FinishLoginInput,
-    FinishLoginResponse, LoginKdfParamsResponse, LoginUserResponse, StartLoginInput,
-    StartLoginResponse, CURRENT_KDF_ALGORITHM, CURRENT_KDF_ITERATIONS, CURRENT_KDF_SCHEMA_VERSION,
+    request_ip_key, sign_in_log::record_failure, validate_hex_string, AuthVaultKeyPage,
+    AuthVaultKeyResponse, FinishLoginInput, FinishLoginResponse, LoginKdfParamsResponse,
+    LoginUserResponse, StartLoginInput, StartLoginResponse, CURRENT_KDF_ALGORITHM,
+    CURRENT_KDF_ITERATIONS, CURRENT_KDF_SCHEMA_VERSION,
 };
 use bittery_crypto_core::{
     normalize_email,
@@ -299,11 +298,13 @@ pub(crate) async fn finish_login(
     };
     let session = app_state
         .sessions
-        .create_session(&verified.user.id, &verified.user.srp_verifier, request)
+        .create_session(
+            &verified.user.id,
+            &verified.user.srp_verifier,
+            request,
+            Some("sign_in"),
+        )
         .await?;
-    if !session.is_unlock {
-        record(pool, request, &verified.user.id, "sign_in", None).await?;
-    }
     // It replaced the one that this tab or device had before.
     app_state.notify_sessions_ended(&verified.user.id);
     let vault_keys = load_auth_vault_keys_page(

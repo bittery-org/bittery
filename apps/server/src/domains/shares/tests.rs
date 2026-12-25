@@ -13,9 +13,9 @@ use crate::error::AppErrorCode;
 use crate::jobs::sql::cleanup_share_links;
 use crate::shared::generate_secure_token;
 use crate::test_support::{
-    assign_user_to_team, authenticated_json_headers, seed_item, seed_team, seed_user, seed_vault,
-    seed_vault_key, with_api_test_app, with_api_test_app_state, with_test_config, ApiTestApp,
-    ApiTestResponse,
+    accept_log_entries, assign_user_to_team, authenticated_json_headers, seed_item, seed_team,
+    seed_user, seed_vault, seed_vault_key, with_api_test_app, with_api_test_app_state,
+    with_test_config, ApiTestApp, ApiTestResponse,
 };
 
 struct ShareActorFixture {
@@ -768,6 +768,34 @@ async fn open(app: &ApiTestApp, token: &str) -> ApiTestResponse {
     let path = format!("/api/v1/public/share-links/{token}/accesses");
     app.api_json(Method::POST, &path, None, unauthenticated_json_headers())
         .await
+}
+
+#[tokio::test]
+async fn an_opening_that_cannot_be_logged_takes_nothing_from_the_link() {
+    with_api_test_app("share_opening_log", |app| async move {
+        let fixture = build_share_router_fixture(&app.pool).await;
+        let code = json!({ "email": fixture.allowed_email, "code": fixture.verification_code });
+        let with_code = |token: &str| {
+            let path = format!("/api/v1/public/share-links/{token}/email-accesses");
+            let headers = unauthenticated_json_headers();
+            let body = Some(code.clone());
+            let app = &app;
+            async move { app.api_json(Method::POST, &path, body, headers).await }
+        };
+
+        accept_log_entries(&app, "share_access_log", false).await;
+        let refused = open(&app, &fixture.one_time_token).await;
+        assert_eq!(refused.status, StatusCode::INTERNAL_SERVER_ERROR);
+        let refused = with_code(&fixture.email_link_token).await;
+        assert_eq!(refused.status, StatusCode::INTERNAL_SERVER_ERROR);
+
+        accept_log_entries(&app, "share_access_log", true).await;
+        let opened = open(&app, &fixture.one_time_token).await;
+        assert_eq!(opened.status, StatusCode::OK, "{}", opened.body);
+        let opened = with_code(&fixture.email_link_token).await;
+        assert_eq!(opened.status, StatusCode::OK, "{}", opened.body);
+    })
+    .await;
 }
 
 #[tokio::test]
@@ -2384,14 +2412,14 @@ async fn refusals_of_a_link_are_one_entry_with_their_number() {
             .execute(&app.pool)
             .await
             .unwrap();
-        let refuse = |reason| log_share_access(&app.pool, &link, None, false, Some(reason));
+        let refuse = |reason| log_share_refusal(&app.pool, &link, None, reason);
         for logged in futures_util::future::join_all((0..20).map(|_| refuse("Link expired"))).await
         {
             logged.unwrap();
         }
         refuse("Verification lockout").await.unwrap();
         for _ in 0..2 {
-            log_share_access(&app.pool, &link, None, true, None)
+            log_share_access(&app.pool, &link, None, None)
                 .await
                 .unwrap();
         }

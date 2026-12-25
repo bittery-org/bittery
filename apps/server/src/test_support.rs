@@ -801,6 +801,19 @@ impl Drop for EnvVarGuard {
     }
 }
 
+/// Lets the database refuse every new entry of this log, or take them again.
+pub(crate) async fn accept_log_entries(app: &ApiTestApp, log: &str, accepted: bool) {
+    let change = if accepted {
+        "DROP CONSTRAINT refuses_entries"
+    } else {
+        "ADD CONSTRAINT refuses_entries CHECK (false) NOT VALID"
+    };
+    query(AssertSqlSafe(format!("ALTER TABLE {log} {change}")))
+        .execute(&app.pool)
+        .await
+        .unwrap();
+}
+
 pub(crate) async fn seed_user(pool: &PgPool, user_id: &str, name: &str, email: &str) {
     seed_user_with_kdf(pool, user_id, name, email, 600_000).await;
 }
