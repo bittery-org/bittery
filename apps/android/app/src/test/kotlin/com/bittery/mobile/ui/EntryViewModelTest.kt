@@ -85,8 +85,11 @@ class EntryViewModelTest {
 	private class Notebook(private val stored: PublicItemDraft? = null, private val hasTotp: Boolean = false) : CoreClient {
 		val saved = mutableListOf<RuntimeRequest>()
 
-		private val vault = MutableStateFlow("private")
+		val vault = MutableStateFlow("private")
 		var refusesMoves = false
+
+		/** What a file hears whose Item the Server did not let go to its new Vault. */
+		var refusal: RuntimeErrorCode? = null
 
 		/** What Core keeps over a Lock. */
 		var draft: FormDraft? = null
@@ -127,6 +130,7 @@ class EntryViewModelTest {
 		val placesOfFiles = mutableListOf<String?>()
 
 		override suspend fun request(request: RuntimeRequest, file: Int): RuntimeOutcome {
+			refusal?.let { return RuntimeOutcome.Failed(RuntimeError(it, "")) }
 			if (!isOnline) return RuntimeOutcome.Failed(RuntimeError(RuntimeErrorCode.ConnectionRequired, ""))
 			saved += request
 			placesOfFiles += (request as RuntimeRequest.UploadAttachment).vaultId
@@ -512,9 +516,33 @@ class EntryViewModelTest {
 		val model = open(core, "item")
 		model.form.vaultId = "team"
 		model.form.add(picked("one.pdf"))
-		assertTrue(model.save(listOf("private", "team")) is Saved.FilesMissing)
+		assertTrue(model.save(listOf("private", "team")) is Saved.NotSaved)
 		assertFalse(model.isSaving)
 		assertTrue("no file goes to a Vault where the Item is not", core.placesOfFiles.isEmpty())
+	}
+
+	@Test
+	fun `a move that is refused while a file waits was not saved, now and with another try`() = runTest {
+		suspend fun saveWith(first: Notebook.() -> Unit, then: Notebook.() -> Unit): List<Saved?> {
+			val core = Notebook(PublicItemDraft.Login(PublicLoginItemData(title = "Shop")))
+			val model = open(core, "item")
+			model.form.vaultId = "team"
+			model.form.add(picked("one.pdf"))
+			core.first()
+			return listOf(model.save(listOf("private", "team")), model.run { core.then(); save(listOf("private", "team")) })
+		}
+		assertTrue(saveWith({ refusal = RuntimeErrorCode.NotApplied }, {}).first() is Saved.NotSaved)
+		val (missing, refused) = saveWith({ isOnline = false }, { refusal = RuntimeErrorCode.NotApplied })
+		assertTrue(missing is Saved.FilesMissing)
+		assertTrue("trying again can never help", refused is Saved.NotSaved)
+		// After a time without a connection Core only says that something is not there.
+		fun Notebook.missing() { refusal = RuntimeErrorCode.AuthorityMissing }
+		val (_, back) = saveWith({ isOnline = false }) {
+			vault.value = "private"
+			missing()
+		}
+		assertTrue("the Item is where it was", back is Saved.NotSaved)
+		assertTrue("only a file is gone", saveWith({ missing() }, {}).first() is Saved.FilesMissing)
 	}
 
 	@Test
@@ -584,6 +612,24 @@ class EntryViewModelTest {
 		assertEquals("new", (model.sendAgain() as Saved.Done).itemId)
 		assertEquals(1, core.saved.count { it is RuntimeRequest.CreateItem })
 		assertEquals(listOf("one.pdf", "two.pdf"), core.saved.filterIsInstance<RuntimeRequest.UploadAttachment>().map { it.name })
+	}
+
+	@Test
+	fun `a new Item that is refused while its file waits was not saved, now and with another try`() = runTest {
+		val core = Notebook().apply { refusal = RuntimeErrorCode.NotApplied }
+		fun new() = open(core).apply {
+			write(Line.Title, "Passport")
+			form.add(picked("one.pdf"))
+		}
+		assertTrue((new().save(listOf("private")) as Saved.NotSaved).hadFiles)
+		core.refusal = null
+		core.isOnline = false
+		val later = new()
+		assertNull(later.save(listOf("private")))
+		core.refusal = RuntimeErrorCode.NotApplied
+		assertTrue("sending it again can never help", later.sendAgain() is Saved.NotSaved)
+		core.refusal = RuntimeErrorCode.AuthorityMissing
+		assertTrue(new().save(listOf("private")) is Saved.NotSaved)
 	}
 
 	@Test

@@ -47,6 +47,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
@@ -61,7 +62,11 @@ sealed interface Saved {
 	class Done(val itemId: String, val title: String) : Saved
 
 	/** Somebody else changed the Item meanwhile. Core keeps what was written, and the person decides. */
-	class NotSaved(val itemId: String) : Saved
+	class NotSaved(
+		val itemId: String,
+		/** Somebody has to choose them again. */
+		val hadFiles: Boolean = false,
+	) : Saved
 
 	/** The Item is where somebody has put it, and [count] of its files are not. The form stays for them. */
 	class FilesMissing(val title: String, val count: Int, @StringRes val text: Int) : Saved
@@ -129,6 +134,9 @@ class EntryViewModel(
 	private val areFilesChanged
 		get() = form.files.any(::isFileChanged)
 
+	private val hasNewFiles
+		get() = form.files.any { it.new != null }
+
 	private fun isFileChanged(file: AttachedFile) = file.new != null || file in form.removed || file.name.text.toString() != namesBefore[file.id]
 
 	/** Somebody had chosen some before Bittery locked, and only they can do it again. */
@@ -185,7 +193,7 @@ class EntryViewModel(
 			delay(PAUSE_MS)
 			val place = itemId?.let(DraftPlace::Item) ?: DraftPlace.New(form.category)
 			// It only helps. The form works without it.
-			if (writing.form != null) answerTo(RuntimeRequest.KeepDraft(accountId, Json.encodeToString(KeptForm(before, start, writing.form, hadFiles = areFilesGone || form.files.any { it.new != null })), place, form.vaultId.orEmpty()))
+			if (writing.form != null) answerTo(RuntimeRequest.KeepDraft(accountId, Json.encodeToString(KeptForm(before, start, writing.form, hadFiles = areFilesGone || hasNewFiles)), place, form.vaultId.orEmpty()))
 			else if (isKept) answerTo(RuntimeRequest.DropDraft(accountId))
 			isKept = writing.form != null
 		}
@@ -327,7 +335,9 @@ class EntryViewModel(
 						return null
 					}
 				}
-				changeFiles(opened.content.itemId)?.let { return Saved.Problem(it.text) }
+				changeFiles(opened.content.itemId)?.let { problem ->
+					return if (wasRefused(problem, opened.content.itemId)) Saved.NotSaved(opened.content.itemId, hasNewFiles) else Saved.Problem(problem.text)
+				}
 			}
 			val outcome =
 				when {
@@ -366,9 +376,13 @@ class EntryViewModel(
 					movedTo = vaultId
 					// The Server may have refused it by now, and then it never gets there.
 					val there = withTimeoutOrNull(THERE_WITHIN_MS) { read(opened.content.itemId) { it.content.vaultId == vaultId } }
-					before = there ?: opened
-					val problem = if (there == null) RuntimeErrorCode.AuthorityMissing else changeFiles(opened.content.itemId)
-					problem?.let { Saved.FilesMissing(title, form.files.count(::isFileChanged), it.text) } ?: Saved.Done(opened.content.itemId, title)
+					before = there ?: return Saved.NotSaved(opened.content.itemId, hasNewFiles)
+					val problem = changeFiles(opened.content.itemId)
+					when {
+						problem == null -> Saved.Done(opened.content.itemId, title)
+						wasRefused(problem, opened.content.itemId) -> Saved.NotSaved(opened.content.itemId, hasNewFiles)
+						else -> Saved.FilesMissing(title, form.files.count(::isFileChanged), problem.text)
+					}
 				}
 			}
 		} finally {
@@ -406,10 +420,26 @@ class EntryViewModel(
 		return null
 	}
 
+	/**
+	 * Whether the Server has refused the move by now. Then trying again can never help, and what somebody wrote is among
+	 * the changes that were not saved.
+	 */
+	private suspend fun wasRefused(problem: RuntimeErrorCode, itemId: String): Boolean {
+		val vaultId = movedTo ?: return false
+		if (problem == RuntimeErrorCode.NotApplied) return true
+		// A file that is gone is told in the same way, so only the Item itself can say it.
+		return problem == RuntimeErrorCode.AuthorityMissing && current(itemId)?.content?.vaultId != vaultId
+	}
+
+	private suspend fun current(itemId: String) =
+		(core.observeOpen(ObservationRequest.OpenItem(accountId, itemId)).filterNotNull().firstOrNull() as RuntimeProjection.OpenItem?)?.value?.item
+
 	/** The Item does not wait for its files. Whatever does not arrive stays here for another try. */
 	private suspend fun send(files: List<AttachedFile>, item: Saved.Done): Saved? {
 		files.forEachIndexed { index, file ->
 			val code = codeOf(upload(item.itemId, file)) ?: return@forEachIndexed
+			// The Server has refused the Item itself, so no file can ever get to it.
+			if (code == RuntimeErrorCode.NotApplied || code == RuntimeErrorCode.AuthorityMissing) return Saved.NotSaved(item.itemId, hadFiles = true)
 			val isUnreachable = code == RuntimeErrorCode.ConnectionRequired || code == RuntimeErrorCode.RetryableTransport
 			left = FilesLeft(item, files.drop(index), if (isUnreachable) R.string.files_left_offline else code.text)
 			return null
