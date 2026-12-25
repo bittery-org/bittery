@@ -1200,6 +1200,7 @@
 	"members_add_people": "Add people",
 	"members_choose": "Who is in it?",
 	"members_who_sees": "Who should see {vault}?",
+	"members_new_role": "Role of the new people",
 	"members_find": "Find a person",
 	"members_only_you": "Only you see this vault.",
 	"members_role_of": "{name}, role: {role}",

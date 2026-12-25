@@ -1200,6 +1200,7 @@
 	"members_add_people": "Personen hinzufügen",
 	"members_choose": "Wer ist dabei?",
 	"members_who_sees": "Wer soll {vault} sehen?",
+	"members_new_role": "Rolle der neuen Personen",
 	"members_find": "Person suchen",
 	"members_only_you": "Diesen Tresor siehst nur du.",
 	"members_role_of": "{name}, Rolle: {role}",

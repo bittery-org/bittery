@@ -1,4 +1,5 @@
 import type { RuntimeVaultOption } from "@bittery/client-runtime/presentation";
+import type { VaultRole } from "@bittery/client-runtime/protocol";
 import { useI18n } from "@bittery/i18n/react";
 import {
 	Avatar,
@@ -11,6 +12,7 @@ import {
 	Lines,
 	ManyChooser,
 	Notice,
+	Segmented,
 } from "@bittery/ui";
 import { IconUserPlus } from "@bittery/ui/icons";
 import { useState } from "react";
@@ -20,6 +22,7 @@ import { useGiveAccess } from "./give-access";
 import { MemberRole, RemoveFromVault, type VaultMember } from "./member-role";
 import { peopleWord } from "./people";
 import { useStrangers } from "./remembered-here";
+import { ROLES, vaultRoleName } from "./role-menu";
 import { VaultSign } from "./vault-look";
 
 /** From here on people are chosen from a list with a search instead of standing here one by one. */
@@ -78,11 +81,12 @@ function Members({ vault, onShare }: MembersProps) {
 		(person) => !waiting.some((each) => each.person === person),
 	);
 	const { give, isGiving } = useGiveAccess();
-	const add = (people: typeof missing) =>
+	const add = (people: typeof missing, role: VaultRole = "member") =>
 		give({
 			people,
-			vaults: [{ vaultId: vault.id, name: vault.name, role: "member" }],
+			vaults: [{ vaultId: vault.id, name: vault.name, role }],
 		});
+	const [newRole, setNewRole] = useState<VaultRole>("member");
 	const { strangersIn, acceptStrangers } = useStrangers();
 	const strangers = strangersIn(vault);
 	const hasMany = missing.length > MANY;
@@ -108,19 +112,35 @@ function Members({ vault, onShare }: MembersProps) {
 				</Notice>
 			)}
 			{canManage && <FormerMemberNotices vaultId={vault.id} />}
-			{hasMany && (
+			{canManage && hasMany && (
 				<div className="pt-1 pb-2">
 					<ManyChooser
 						title={m.members_who_sees({ vault: vault.name })}
 						ask={m.members_find()}
-						options={missing.map(({ userId, name }) => ({
+						options={missing.map(({ userId, name, email }) => ({
 							value: userId,
 							label: name,
+							detail: email,
 							sign: <Avatar name={name} className="size-6 text-[0.5625rem]" />,
 						}))}
 						values={[]}
 						onApply={(userIds) =>
-							void add(missing.filter(({ userId }) => userIds.includes(userId)))
+							void add(
+								missing.filter(({ userId }) => userIds.includes(userId)),
+								newRole,
+							)
+						}
+						extra={
+							<Segmented
+								label={m.members_new_role()}
+								value={newRole}
+								onChange={setNewRole}
+								options={ROLES.map((value) => ({
+									value,
+									label: vaultRoleName[value](m),
+								}))}
+								className="flex *:flex-1"
+							/>
 						}
 						applyLabel={m.members_add()}
 						trigger={
