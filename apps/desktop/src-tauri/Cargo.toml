@@ -24,7 +24,6 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
-tauri-plugin-biometry = { version = "=0.2.8", path = "vendor/tauri-plugin-biometry" }
 tauri-plugin-deep-link = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
@@ -74,10 +73,13 @@ objc2-foundation = { version = "0.3", default-features = false, features = [
 	"std",
 	"block2",
 	"NSDistributedNotificationCenter",
+	"NSError",
 	"NSNotification",
 	"NSOperation",
 	"NSString",
 ] }
+# Touch ID.
+objc2-local-authentication = { version = "0.3", default-features = false, features = ["std", "LABiometryType", "LAContext", "LAError", "block2"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.19"
@@ -88,6 +90,14 @@ tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"
+# Windows Hello, in the versions that Tauri brings along.
+windows = { version = "0.61", features = [
+	"Foundation",
+	"Security_Credentials_UI",
+	"Win32_Foundation",
+	"Win32_UI_WindowsAndMessaging",
+] }
+windows-future = "0.2"
 # The clipboard, and the pipe to the native host. Already in the graph via tauri.
 windows-sys = { version = "0.61", features = [
 	"Win32_Foundation",

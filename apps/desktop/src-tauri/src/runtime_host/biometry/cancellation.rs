@@ -1,21 +1,22 @@
-//! Cancellation signal for a single OS prompt, independent of any application's Runtime policy.
+//! The wish that the system stops asking.
+
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
 };
 
 #[derive(Clone, Default)]
-pub struct PromptCancellation(Arc<AtomicBool>);
+pub(super) struct PromptCancellation(Arc<AtomicBool>);
 impl PromptCancellation {
-    pub fn cancel(&self) {
+    pub(super) fn cancel(&self) {
         self.0.store(true, Ordering::Release);
     }
-    pub fn is_cancelled(&self) -> bool {
+    pub(super) fn is_cancelled(&self) -> bool {
         self.0.load(Ordering::Acquire)
     }
 
     #[cfg(any(target_os = "macos", target_os = "windows", test))]
-    pub(crate) fn wait<T>(
+    pub(super) fn wait<T>(
         &self,
         receiver: &std::sync::mpsc::Receiver<T>,
         cancel_native: impl FnOnce(),

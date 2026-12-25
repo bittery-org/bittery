@@ -1,65 +1,70 @@
-//! Primitive OS status/prompt adapter. Core owns eligibility, grace, keys, and Account lifecycle.
+//! The sensor of the computer, and its question. Core decides who may use it, how long that counts, and what
+//! it opens.
+
+mod cancellation;
+#[cfg(target_os = "macos")]
+#[path = "macos.rs"]
+mod system;
+#[cfg(target_os = "windows")]
+#[path = "windows.rs"]
+mod system;
+
 use async_trait::async_trait;
 use bittery_client_core::{
-    BiometricHardware, BiometricKind, BiometricPort, BiometricPromptResult, RequestCancellation,
-    RuntimeError,
+    BiometricHardware, BiometricPort, BiometricPromptResult, RequestCancellation, RuntimeError,
 };
+use cancellation::PromptCancellation;
 use std::sync::Arc;
-use tauri::{AppHandle, Runtime};
-use tauri_plugin_biometry::{AuthOptions, BiometryExt, BiometryType, PromptCancellation, Status};
 use tokio::sync::Semaphore;
 
-/// Adapts the installed plugin only; never reads or writes the plugin's biometric data store.
-///
-/// The patched plugin cancels the OS operation and drains its callback. The native job owns the
-/// prompt permit until that callback finishes, including when the Core awaiting future is dropped.
-/// Actual OS dismissal still requires macOS/Windows hardware acceptance.
-pub(super) struct NativeBiometricPort<R: Runtime> {
-    app: AppHandle<R>,
+/// No such sensor here.
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+mod system {
+    use super::*;
+
+    pub(super) fn hardware() -> BiometricHardware {
+        unavailable_hardware()
+    }
+
+    pub(super) fn authenticate(_: &str, _: &PromptCancellation) -> BiometricPromptResult {
+        BiometricPromptResult::Unavailable
+    }
+}
+
+/// One question at a time. The system gets the wish to stop, and the next question waits until it has
+/// answered this one, also when Core does not wait any more.
+pub(super) struct NativeBiometricPort {
     prompt: Arc<Semaphore>,
 }
-impl<R: Runtime> NativeBiometricPort<R> {
-    pub(super) fn new(app: AppHandle<R>) -> Self {
+
+impl NativeBiometricPort {
+    pub(super) fn new() -> Self {
         Self {
-            app,
             prompt: Arc::new(Semaphore::new(1)),
         }
     }
 }
+
 #[async_trait]
-impl<R: Runtime> BiometricPort for NativeBiometricPort<R> {
+impl BiometricPort for NativeBiometricPort {
     async fn hardware(&self) -> Result<BiometricHardware, RuntimeError> {
-        let app = self.app.clone();
-        Ok(
-            match tokio::task::spawn_blocking(move || app.biometry().status()).await {
-                Ok(Ok(status)) => hardware_status(status),
-                _ => unavailable_hardware(),
-            },
-        )
+        let looked = tokio::task::spawn_blocking(system::hardware).await;
+        Ok(looked.unwrap_or_else(|_| unavailable_hardware()))
     }
+
     async fn authenticate(
         &self,
         reason: &str,
         cancellation: RequestCancellation,
     ) -> BiometricPromptResult {
-        let app = self.app.clone();
         let reason = reason.to_owned();
         run_prompt(self.prompt.clone(), cancellation, move |signal| {
-            match app.biometry().authenticate_cancellable(
-                reason,
-                AuthOptions {
-                    allow_device_credential: Some(false),
-                    ..AuthOptions::default()
-                },
-                &signal,
-            ) {
-                Ok(()) => BiometricPromptResult::Authenticated,
-                Err(error) => prompt_error(error.code()),
-            }
+            system::authenticate(&reason, &signal)
         })
         .await
     }
 }
+
 struct CancelOnDrop(PromptCancellation);
 impl Drop for CancelOnDrop {
     fn drop(&mut self) {
@@ -67,7 +72,7 @@ impl Drop for CancelOnDrop {
     }
 }
 
-pub(super) async fn run_prompt(
+async fn run_prompt(
     prompt: Arc<Semaphore>,
     cancellation: RequestCancellation,
     invoke: impl FnOnce(PromptCancellation) -> BiometricPromptResult + Send + 'static,
@@ -115,81 +120,9 @@ fn unavailable_hardware() -> BiometricHardware {
         kind: None,
     }
 }
-fn hardware_status(status: Status) -> BiometricHardware {
-    let has_hardware =
-        status.is_available || status.error_code.as_deref() == Some("biometryNotEnrolled");
-    let kind = if status.is_available {
-        match status.biometry_type {
-            BiometryType::None => None,
-            BiometryType::TouchID => Some(BiometricKind::TouchId),
-            BiometryType::FaceID => Some(BiometricKind::FaceId),
-            BiometryType::Auto if cfg!(target_os = "windows") => Some(BiometricKind::WindowsHello),
-            BiometryType::Auto => Some(BiometricKind::Other),
-        }
-    } else {
-        None
-    };
-    BiometricHardware {
-        has_hardware,
-        is_enrolled: status.is_available,
-        kind,
-    }
-}
-fn prompt_error(code: Option<&str>) -> BiometricPromptResult {
-    // Only the typed plugin code crosses this mapping; localized native text carries no authority.
-    match code {
-        Some("appCancel" | "systemCancel" | "userCancel") => BiometricPromptResult::Cancelled,
-        Some("biometryLockout") => BiometricPromptResult::LockedOut,
-        Some("biometryNotAvailable") => BiometricPromptResult::Unavailable,
-        Some("biometryNotEnrolled") => BiometricPromptResult::NotEnrolled,
-        _ => BiometricPromptResult::Failed,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn hardware_status_preserves_plugin_enrollment_and_type_evidence() {
-        let enrolled = hardware_status(Status {
-            is_available: true,
-            biometry_type: BiometryType::TouchID,
-            error: None,
-            error_code: None,
-        });
-        assert!(enrolled.has_hardware && enrolled.is_enrolled);
-        assert_eq!(enrolled.kind, Some(BiometricKind::TouchId));
-        let unconfigured = hardware_status(Status {
-            is_available: false,
-            biometry_type: BiometryType::None,
-            error: None,
-            error_code: Some("biometryNotEnrolled".into()),
-        });
-        assert!(unconfigured.has_hardware);
-        assert!(!unconfigured.is_enrolled);
-        let absent = hardware_status(Status {
-            is_available: false,
-            biometry_type: BiometryType::None,
-            error: None,
-            error_code: Some("biometryNotAvailable".into()),
-        });
-        assert!(!absent.has_hardware && !absent.is_enrolled);
-    }
-    #[test]
-    fn prompt_failure_uses_only_closed_plugin_codes_and_discards_native_text() {
-        for (code, expected) in [
-            ("userCancel", BiometricPromptResult::Cancelled),
-            ("systemCancel", BiometricPromptResult::Cancelled),
-            ("appCancel", BiometricPromptResult::Cancelled),
-            ("biometryLockout", BiometricPromptResult::LockedOut),
-            ("biometryNotAvailable", BiometricPromptResult::Unavailable),
-            ("biometryNotEnrolled", BiometricPromptResult::NotEnrolled),
-            ("authenticationFailed", BiometricPromptResult::Failed),
-        ] {
-            assert_eq!(prompt_error(Some(code)), expected);
-        }
-        assert_eq!(prompt_error(None), BiometricPromptResult::Failed);
-    }
     #[tokio::test]
     async fn dropped_awaiter_cancels_native_prompt_and_keeps_permit_until_it_finishes() {
         let prompt = Arc::new(Semaphore::new(1));
