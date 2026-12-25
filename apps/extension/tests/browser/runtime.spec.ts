@@ -44,7 +44,7 @@ test.beforeAll(async () => {
 		args: [
 			`--disable-extensions-except=${BUILT_EXTENSION}`,
 			`--load-extension=${BUILT_EXTENSION}`,
-			"--host-resolver-rules=MAP *.example localhost",
+			"--host-resolver-rules=MAP *.example localhost, MAP *.home localhost",
 		],
 	});
 	const [worker = await browser.waitForEvent("serviceworker")] =
@@ -542,6 +542,53 @@ test("a login goes from the window only into the page that somebody means", asyn
 		await click("Fill in");
 		await expect.poll(typed).toEqual(["4471 0082", "never-shown"]);
 		await expect.poll(text).toBe("");
+	});
+});
+
+test("another service of the same computer at home gets a login only after a question", async () => {
+	await withWindow(async ({ page, helper, text, click }) => {
+		const { port } = new URL(website.url);
+		await expectItems(helper);
+		await helper.evaluate(
+			async ({ accountId, url }) => {
+				const items = window.client.items(accountId).getSnapshot();
+				if (items.state !== "ready") throw new Error("nothing is here");
+				await window.client.createItem({
+					accountId,
+					vaultId: items.value.vaults[0]?.vaultId ?? "",
+					draft: {
+						category: "login",
+						data: {
+							title: "Photos at home",
+							url,
+							username: "at-home",
+							password: "never-shown",
+							customFields: [],
+							tags: [],
+						},
+					},
+				});
+			},
+			{ accountId: await accountId(helper), url: "http://nas.home:5000" },
+		);
+		const typed = () => page.locator("[name=user]").inputValue();
+		await page.goto(`http://nas.home:${port}/login`);
+		await page.bringToFront();
+		await helper.evaluate(() => chrome.action.openPopup());
+		await expect.poll(text).toContain("another service on this device");
+		expect(await text()).toContain("nas.home:5000");
+		await click("Photos at home");
+		await click("Fill in here");
+		await expect.poll(text).toContain("Does not belong to this page");
+		// Without the ports both lines would say the same.
+		expect(await text()).toContain("nas.home:5000");
+		expect(await text()).toContain(`nas.home:${port}`);
+		expect(await typed()).toBe("");
+		await click("Fill in anyway");
+		await expect.poll(typed).toBe("at-home");
+		await helper.evaluate(() =>
+			chrome.extension.getViews({ type: "popup" })[0]?.close(),
+		);
 	});
 });
 

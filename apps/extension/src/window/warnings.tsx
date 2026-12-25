@@ -129,13 +129,13 @@ function TwoHosts({ saved, shown }: { saved: string; shown: string }) {
 
 /** Before a Login goes into a page that it was not saved for. */
 export function ForeignPage({
-	item,
+	savedFor,
 	page,
 	isBusy,
 	onBack,
 	onFill,
 }: {
-	item: Item;
+	savedFor: string;
 	page: PageBelow;
 	isBusy: boolean;
 	onBack: () => void;
@@ -145,7 +145,7 @@ export function ForeignPage({
 	return (
 		<section role="alert" className="px-3 pt-1 pb-3">
 			<h3 className="font-semibold text-value">{m.window_foreign_title()}</h3>
-			<TwoHosts saved={hostOf(item.url ?? "")} shown={hostOf(page.address)} />
+			<TwoHosts saved={hostOf(savedFor)} shown={hostOf(page.address)} />
 			<p className="mt-1 text-ink-soft text-small">{m.window_foreign_text()}</p>
 			<div className="mt-3 flex justify-end gap-1.5">
 				<Button size="big" autoFocus onClick={onBack}>

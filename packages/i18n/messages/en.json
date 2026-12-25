@@ -1723,6 +1723,7 @@
 	"window_fake_title": "Careful, this may be a fake",
 	"window_fake_text": "Bittery does not fill in {title} here.",
 	"window_other_title": "Not saved for this address",
+	"window_same_host": "For another service on this device",
 	"window_saved_for": "Saved for",
 	"window_shown_is": "Open is",
 	"window_real_page": "Go to the real page",

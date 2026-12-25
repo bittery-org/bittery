@@ -255,6 +255,7 @@ export function Home({
 											item={item}
 											query={query}
 											login={start.loginOf(item)}
+											savedFor={start.besideOf(item)?.address}
 											page={page}
 											onFill={fill}
 											onPoint={point}
@@ -376,10 +377,13 @@ function useStart(
 		.filter(
 			(item) =>
 				item.lastUsedAt !== null &&
-				![...here, ...people, ...cards].includes(item),
+				![...here, ...beside, ...people, ...cards].includes(item),
 		)
 		.slice(0, MOST_RECENT);
 	const similar = page?.found.similar;
+	/** Other services of the same computer at home. None of them is meant here. */
+	const sameHost = page?.found.sameHost ?? [];
+	const beside = sameHost.flatMap(({ itemId }) => byId.get(itemId) ?? []);
 	/** Core looks into every open Account, and the window shows one. */
 	const elsewhere = accounts.filter(
 		(it) =>
@@ -427,9 +431,18 @@ function useStart(
 				<SimilarPage
 					login={similar.login}
 					isSuspicious={similar.isSuspicious}
-					host={hostOf(page.host)}
+					host={page.host}
 				/>,
 			),
+		);
+	else if (page && here.length === 0 && beside.length > 0)
+		parts.push(
+			{
+				kind: "heading",
+				key: "for-beside",
+				children: m.window_same_host(),
+			},
+			{ kind: "items", key: "beside", items: beside, isHere: true },
 		);
 	else if (page && here.length > 0) {
 		parts.push({
@@ -486,10 +499,14 @@ function useStart(
 	return {
 		parts,
 		onlyId: here.length === 1 ? here[0]?.id : null,
+		/** What it was saved for, where that is another service of the same computer. */
+		besideOf: (item: Item) => sameHost.find((it) => it.itemId === item.id),
 		loginOf: (item: Item) => logins.find(({ itemId }) => itemId === item.id),
 		/** Only where it is not the address of the page itself. */
 		addressOf: (item: Item): string | undefined => {
-			const login = logins.find(({ itemId }) => itemId === item.id);
+			const login = [...logins, ...sameHost].find(
+				({ itemId }) => itemId === item.id,
+			);
 			if (login === undefined || login.isExact) return undefined;
 			return [hostOf(login.address), login.userName]
 				.filter(Boolean)

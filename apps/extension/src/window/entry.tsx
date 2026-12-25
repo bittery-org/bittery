@@ -64,6 +64,7 @@ export function Entry({
 	/** Instead of the Vault and the account: the address it was saved for. */
 	detail,
 	login,
+	savedFor,
 	page,
 	onFill,
 	onPoint,
@@ -77,6 +78,8 @@ export function Entry({
 	detail?: ReactNode;
 	/** If it belongs to the page below the window. */
 	login?: LoginForPage;
+	/** If it is for another service of the same computer. */
+	savedFor?: string;
 	page: PageBelow | null;
 	onFill: Fill;
 	onPoint: Point;
@@ -160,6 +163,7 @@ export function Entry({
 				<Open
 					item={item}
 					login={login}
+					savedFor={savedFor}
 					page={page}
 					onFill={onFill}
 					onPoint={onPoint}
@@ -173,6 +177,7 @@ export function Entry({
 function Open({
 	item,
 	login,
+	savedFor,
 	page,
 	onFill,
 	onPoint,
@@ -180,6 +185,7 @@ function Open({
 }: {
 	item: Item;
 	login: LoginForPage | undefined;
+	savedFor: string | undefined;
 	page: PageBelow | null;
 	onFill: Fill;
 	onPoint: Point;
@@ -215,7 +221,7 @@ function Open({
 	if (asksForeign && page)
 		return (
 			<ForeignPage
-				item={item}
+				savedFor={savedFor ?? item.url ?? ""}
 				page={page}
 				isBusy={attempt.isRunning}
 				onBack={() => setAsksForeign(false)}

@@ -65,6 +65,7 @@ function setUp({
 	access = "unlocked",
 	logins = [LOGIN],
 	similar = undefined as unknown,
+	sameHost = undefined as unknown,
 	question = undefined as Question | undefined,
 	appHelps = false,
 	isPointing = false,
@@ -101,7 +102,7 @@ function setUp({
 		},
 		findLogins: async (origin: string) => {
 			asked.push(origin);
-			return { logins, similar };
+			return { logins, similar, sameHost };
 		},
 	} as unknown as RuntimeClient;
 	const desk = createListDesk(client, {
@@ -243,6 +244,11 @@ test("while it is locked, and for a similar address, the list only leads to the 
 	const fake = setUp({ logins: [], similar: { isSuspicious: true } });
 	const warning = await fake.frame((await fake.open("login")).id);
 	expect(warning.received).toEqual([{ type: "similar", isSuspicious: true }]);
+	const beside = setUp({ logins: [], sameHost: [LOGIN] });
+	const other = await beside.frame((await beside.open("login")).id);
+	expect(other.received).toEqual([{ type: "similar", isSuspicious: false }]);
+	await other.say({ type: "choose", row: 0 });
+	expect(beside.allowed).toEqual([]);
 	const nobody = setUp({ access: "signedOut" });
 	expect((await nobody.open("login")).page.end.isClosed).toBe(true);
 });

@@ -418,11 +418,15 @@ async function find(
 	};
 
 	if (kind === "login") {
-		const { logins, similar } = await client.findLogins(origin);
+		const { logins, similar, sameHost } = await client.findLogins(origin);
 		if (logins.length === 0)
-			return similar
+			// Which one it could be is said in the window, with both addresses.
+			return similar || sameHost?.length
 				? {
-						content: { type: "similar", isSuspicious: similar.isSuspicious },
+						content: {
+							type: "similar",
+							isSuspicious: similar?.isSuspicious ?? false,
+						},
 						choices: [],
 					}
 				: null;

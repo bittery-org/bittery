@@ -1723,6 +1723,7 @@
 	"window_fake_title": "Vorsicht, vielleicht gefälscht",
 	"window_fake_text": "Bittery füllt {title} hier nicht aus.",
 	"window_other_title": "Nicht für diese Adresse gespeichert",
+	"window_same_host": "Für einen anderen Dienst auf diesem Gerät",
 	"window_saved_for": "Gespeichert für",
 	"window_shown_is": "Offen ist",
 	"window_real_page": "Zur echten Seite",
