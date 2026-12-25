@@ -1,7 +1,6 @@
 package com.bittery.mobile.ui.sharing
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -21,12 +20,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -42,7 +38,10 @@ import com.bittery.mobile.platform.Copied
 import com.bittery.mobile.ui.components.Button
 import com.bittery.mobile.ui.components.ButtonKind
 import com.bittery.mobile.ui.components.ButtonSize
+import com.bittery.mobile.ui.components.Chosen
+import com.bittery.mobile.ui.components.CopyButton
 import com.bittery.mobile.ui.components.Field
+import com.bittery.mobile.ui.components.LinkToCopy
 import com.bittery.mobile.ui.components.LocalMessages
 import com.bittery.mobile.ui.components.Message
 import com.bittery.mobile.ui.components.NameAbove
@@ -175,23 +174,7 @@ private fun Addresses(model: ShareViewModel) {
 	Column {
 		if (model.addresses.isNotEmpty())
 			FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-				for (address in model.addresses) {
-					val remove = stringResource(R.string.form_remove, address)
-					Row(
-						Modifier.padding(vertical = 4.dp)
-							.surface(Shapes.round, look.quiet)
-							.clip(Shapes.round)
-							.clickable(role = Role.Button) { model.addresses -= address }
-							.clearAndSetSemantics { contentDescription = remove }
-							.heightIn(min = 40.dp)
-							.padding(horizontal = 14.dp),
-						Arrangement.spacedBy(8.dp),
-						Alignment.CenterVertically,
-					) {
-						Text(address, style = Type.small)
-						Sign(R.drawable.lucide_x, size = 14.dp, tint = look.inkQuiet)
-					}
-				}
+				for (address in model.addresses) Chosen(address, stringResource(R.string.form_remove, address), { model.addresses -= address })
 			}
 		Field(
 			model.address,
@@ -262,13 +245,9 @@ private fun NewLinks(model: ShareViewModel, actions: ShareActions, onLeave: (go:
 	val first = made.firstOrNull()
 	if (model.links.size > 1) ManyLinks(model, made, actions)
 	else if (first != null)
-		Column(Modifier.fillMaxWidth().surface(Shapes.inner, look.well, look.shadowWell).padding(16.dp)) {
-			Text(stringResource(R.string.share_link_only_now), color = look.inkQuiet, style = Type.tiny)
-			Text(first.url.orEmpty(), Modifier.padding(top = 4.dp, bottom = 14.dp), style = Type.secret.copy(fontSize = Type.small.fontSize))
-			CopyButton("link", actions, R.string.share_copy) {
-				actions.onCopy("link", first.url.orEmpty())
-				model.markCopied(listOf(first.email))
-			}
+		LinkToCopy(first.url.orEmpty(), isCopied = actions.copied?.place == "link", stringResource(R.string.share_link_only_now)) {
+			actions.onCopy("link", first.url.orEmpty())
+			model.markCopied(listOf(first.email))
 		}
 	if (first?.endsAt != null) Text(whatHolds(model, first), color = look.inkSoft)
 	Button(stringResource(R.string.done), { onLeave(actions.onBack) }, Modifier.padding(top = 4.dp), size = ButtonSize.Wide)
@@ -293,24 +272,12 @@ private fun whatHolds(model: ShareViewModel, first: MadeLink): String {
 	return "$who $once"
 }
 
-@Composable
-private fun CopyButton(place: String, actions: ShareActions, text: Int, onClick: () -> Unit) {
-	val isCopied = actions.copied?.place == place
-	Button(
-		stringResource(if (isCopied) R.string.share_is_copied else text),
-		onClick,
-		kind = ButtonKind.Main,
-		size = ButtonSize.Wide,
-		sign = if (isCopied) R.drawable.lucide_check else R.drawable.lucide_copy,
-	)
-}
-
 /** One link for each person. Each of them goes to somebody else. */
 @Composable
 private fun ManyLinks(model: ShareViewModel, made: List<MadeLink>, actions: ShareActions) {
 	Column(Modifier.fillMaxWidth().surface(Shapes.inner, look.well, look.shadowWell).padding(16.dp), Arrangement.spacedBy(8.dp)) {
 		Text(stringResource(R.string.share_links_only_now), color = look.inkQuiet, style = Type.small)
-		CopyButton("links", actions, R.string.share_copy_all) {
+		CopyButton(stringResource(R.string.share_copy_all), isCopied = actions.copied?.place == "links") {
 			actions.onCopy("links", made.joinToString("\n") { "${it.email} ${it.url}" })
 			model.markCopied(made.map(MadeLink::email))
 		}

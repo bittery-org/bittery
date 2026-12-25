@@ -1750,6 +1750,8 @@
 	"mobile_open_file": "Öffnen",
 	"mobile_no_app_for_file": "Keine App auf diesem Gerät zeigt so eine Datei. Du kannst sie speichern.",
 	"mobile_file_saved": "Datei gespeichert",
+	"mobile_unfolded": "Aufgeklappt",
+	"mobile_folded": "Zugeklappt",
 	"mobile_open_settings": "Einstellungen öffnen",
 	"mobile_open_website": "{website} im Browser öffnen",
 	"mobile_fingerprint_not_set_up": "Richte zuerst in den Einstellungen von Android einen Fingerabdruck ein.",

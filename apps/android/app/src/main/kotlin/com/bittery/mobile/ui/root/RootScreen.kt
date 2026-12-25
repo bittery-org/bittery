@@ -76,7 +76,15 @@ fun RootScreen(graph: AppGraph) {
 		) { shown ->
 			when (shown) {
 				Root.Loading -> WaitingPage()
-				Root.BrokenStorage -> BrokenStorageScreen(graph.core, onRetry = model::retry)
+				Root.BrokenStorage ->
+					BrokenStorageScreen(
+						graph.core,
+						onRetry = model::retry,
+						onReset = {
+							graph.settings.forgetNotes()
+							model.retry()
+						},
+					)
 				is Root.Stopped ->
 					MessagePage(
 						sign = R.drawable.lucide_triangle_alert,
@@ -93,6 +101,7 @@ fun RootScreen(graph: AppGraph) {
 								onSignedIn = model::choose,
 								onLeave = if (shown.isOneMore) ({ model.addAccount(false) }) else null,
 								onOtherAccount = onOtherAccount.takeIf { shown.account != null && !shown.isOneMore },
+								refusal = shown.refusal,
 							)
 						}
 					}
@@ -103,6 +112,7 @@ fun RootScreen(graph: AppGraph) {
 							shown.account,
 							asksAtOnce = !model.isLockedByHand,
 							onOpen = { graph.otherAccounts.open(shown.account.accountId, shown.all, it) },
+							onRefused = model::noteRefusal,
 							onOtherAccount,
 						)
 					}

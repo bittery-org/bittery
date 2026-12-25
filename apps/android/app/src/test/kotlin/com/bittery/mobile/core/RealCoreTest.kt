@@ -9,6 +9,7 @@ import com.bittery.mobile.core.protocol.ActivityKind
 import com.bittery.mobile.core.protocol.CreateVaultType
 import com.bittery.mobile.core.protocol.EditableItemDraft
 import com.bittery.mobile.core.protocol.EditableLoginItemData
+import com.bittery.mobile.core.protocol.ItemCategory
 import com.bittery.mobile.core.protocol.ItemDraftField
 import com.bittery.mobile.core.protocol.ItemPlace
 import com.bittery.mobile.core.protocol.ItemStep
@@ -326,6 +327,25 @@ class RealCoreTest {
 			assertEquals(before.toString().replace("\"title\":\"Old\"", "\"title\":\"New\""), after.toString())
 			assertEquals(key, keyAfter)
 		}
+		writeWhileSomebodyDeletes(core, accountId, imported.first { it.category == ItemCategory.SecureNote }.itemId)
+	}
+
+	/** Whatever somebody has written in the form is still there, and it is kept as a change that was not saved. */
+	private suspend fun writeWhileSomebodyDeletes(core: CoreClient, accountId: String, itemId: String) {
+		val saved =
+			withContext(Dispatchers.Main) {
+				val form = EntryViewModel(core, accountId, itemId, "", null, "", Locale.GERMAN)
+				while (!form.isOpen) delay(20)
+				form.form.text(Line.Text).setTextAndPlaceCursorAtEnd("written meanwhile")
+				core.answer(RuntimeRequest.TrashItem(accountId, itemId))
+				core.answer(RuntimeRequest.PermanentlyDeleteItem(accountId, itemId))
+				core.observe(ObservationRequest.OpenItem(accountId, itemId)).first { (it as RuntimeProjection.OpenItem?)?.value?.item == null }
+				assertTrue(form.isChanged)
+				form.save()
+			}
+		assertTrue("$saved", saved is Saved.NotSaved)
+		val places = core.observe(ObservationRequest.ItemPlaces(accountId)).first { it != null && it.places.unsaved.isNotEmpty() }.places
+		assertTrue(places.unsaved.single().hasContent)
 	}
 
 	private val RuntimeProjection?.places get() = (this as RuntimeProjection.ItemPlaces).value

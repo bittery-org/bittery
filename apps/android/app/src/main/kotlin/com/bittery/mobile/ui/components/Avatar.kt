@@ -1,12 +1,18 @@
 package com.bittery.mobile.ui.components
 
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
@@ -42,9 +48,12 @@ fun Avatar(
 	@DrawableRes sign: Int? = null,
 	ground: Ground = if (look.isDark) darkGround else lightGround,
 	layers: List<Layer> = look.shadowTile,
+	picture: ImageBitmap? = null,
+	shape: CornerBasedShape = Shapes.round,
 ) {
-	Box(modifier.size(size).surface(Shapes.round, ground, layers), Alignment.Center) {
-		if (sign != null) Sign(sign, size = size * 0.47f, tint = look.inkSoft)
+	Box(modifier.size(size).surface(shape, ground, layers), Alignment.Center) {
+		if (picture != null) Image(picture, null, Modifier.fillMaxSize().clip(shape), contentScale = ContentScale.Crop)
+		else if (sign != null) Sign(sign, size = size * 0.47f, tint = look.inkSoft)
 		else
 			Text(
 				initials(name),

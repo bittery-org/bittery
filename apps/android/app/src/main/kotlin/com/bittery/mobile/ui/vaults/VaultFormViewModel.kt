@@ -15,12 +15,13 @@ import com.bittery.mobile.core.protocol.RuntimeResponse
 import com.bittery.mobile.core.protocol.VaultColor
 import com.bittery.mobile.core.protocol.VaultProjection
 import com.bittery.mobile.platform.OwnPicture
+import com.bittery.mobile.ui.team.TeamViewModel
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 const val LONGEST_SHORT_FORM = 5
 private const val SHOWN_WITHIN_MS = 5_000L
@@ -33,6 +34,8 @@ class VaultFormViewModel(
 	/** The one that is changed. */
 	val vault: VaultProjection?,
 	private val places: StateFlow<ItemPlacesProjection?>,
+	/** Who could see a new one. */
+	val team: TeamViewModel?,
 ) : ViewModel() {
 	val name = TextFieldState(vault?.name.orEmpty())
 	val shortForm = TextFieldState(vault?.shortForm.orEmpty())
@@ -51,7 +54,6 @@ class VaultFormViewModel(
 		private set
 	val hasPicture get() = newPicture != null || pictureUrl != null
 
-	val team = if (vault == null) TeamPeople(core, accountId, viewModelScope) else null
 	var chosen by mutableStateOf(emptyList<String>())
 
 	var isShortFormWrong by mutableStateOf(false)
@@ -97,7 +99,7 @@ class VaultFormViewModel(
 		try {
 			val look = VaultLook(name.text.trim().toString(), icon, color, shortForm.text.toString())
 			if (vault == null) {
-				val made = deeds.make(accountId, look, newPicture, team?.all.orEmpty().filter { it.userId in chosen }) ?: return null
+				val made = deeds.make(accountId, look, newPicture, team?.others.orEmpty().filter { it.userId in chosen }) ?: return null
 				// Whoever goes there must not read that it does not exist.
 				withTimeoutOrNull(SHOWN_WITHIN_MS) { places.first { shown -> shown?.vaults?.any { it.vaultId == made } == true } }
 				return made

@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.BasicSecureTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextObfuscationMode
@@ -20,8 +19,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -40,6 +39,7 @@ import com.bittery.mobile.R
 import com.bittery.mobile.core.CoreClient
 import com.bittery.mobile.core.protocol.AccountStatus
 import com.bittery.mobile.core.protocol.AccountWaitingReason
+import com.bittery.mobile.core.protocol.RuntimeErrorCode
 import com.bittery.mobile.ui.components.Avatar
 import com.bittery.mobile.ui.components.Button
 import com.bittery.mobile.ui.components.ButtonKind
@@ -59,11 +59,11 @@ private const val SHOWN_IN_SECONDS = 90
 
 /** Somebody Bittery knows. The list sleeps below. */
 @Composable
-fun UnlockScreen(core: CoreClient, account: AccountStatus, asksAtOnce: Boolean, onOpen: (masterPassword: String) -> Unit, onOtherAccount: () -> Unit) {
+fun UnlockScreen(core: CoreClient, account: AccountStatus, asksAtOnce: Boolean, onOpen: (masterPassword: String) -> Unit, onRefused: (RuntimeErrorCode) -> Unit, onOtherAccount: () -> Unit) {
 	val prompt = stringResource(R.string.biometric_prompt_unlock_bittery)
 	// It ends with this page, and what somebody typed ends with it.
 	val model =
-		viewModel(rememberViewModelStoreOwner(), key = account.accountId) { UnlockViewModel(core, account.accountId, prompt, asksAtOnce, onOpen) }
+		viewModel(rememberViewModelStoreOwner(), key = account.accountId) { UnlockViewModel(core, account.accountId, prompt, asksAtOnce, onOpen, onRefused) }
 	val biometrics by model.biometrics.collectAsStateWithLifecycle()
 	val unlock by model.unlock.collectAsStateWithLifecycle()
 	val name = account.displayIdentity?.let { it.name.ifEmpty { it.email } }.orEmpty()
@@ -147,7 +147,7 @@ private fun Said(unlock: Unlock, account: AccountStatus, biometrics: Biometrics,
 }
 
 @Composable
-private fun PasswordField(model: UnlockViewModel, isPaused: Boolean) {
+fun PasswordField(model: UnlockViewModel, isPaused: Boolean) {
 	val label = stringResource(R.string.master_password)
 	BasicSecureTextField(
 		model.masterPassword,

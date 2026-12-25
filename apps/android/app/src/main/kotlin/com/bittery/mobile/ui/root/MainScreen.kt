@@ -1,5 +1,6 @@
 package com.bittery.mobile.ui.root
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -62,12 +63,15 @@ import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import com.bittery.mobile.AppGraph
 import com.bittery.mobile.R
+import com.bittery.mobile.core.CoreClient
 import com.bittery.mobile.core.protocol.AccountStatus
 import com.bittery.mobile.core.protocol.AccountWaitingReason
 import com.bittery.mobile.core.protocol.ItemPlace
 import com.bittery.mobile.core.protocol.ItemPlacesProjection
 import com.bittery.mobile.core.protocol.ListedItem
 import com.bittery.mobile.core.protocol.RuntimeErrorCode
+import com.bittery.mobile.core.protocol.TeamPageInvitation
+import com.bittery.mobile.core.protocol.TeamPageMember
 import com.bittery.mobile.core.protocol.VaultProjection
 import com.bittery.mobile.core.protocol.VaultProjectionType
 import com.bittery.mobile.platform.OpenedFiles
@@ -90,13 +94,16 @@ import com.bittery.mobile.ui.items.OpenItemScreen
 import com.bittery.mobile.ui.items.OpenItemViewModel
 import com.bittery.mobile.ui.items.PlaceFrame
 import com.bittery.mobile.ui.items.RowCopies
+import com.bittery.mobile.ui.items.SearchResults
 import com.bittery.mobile.ui.items.TrashScreen
 import com.bittery.mobile.ui.items.TrashViewModel
+import com.bittery.mobile.ui.items.WaitingNotice
 import com.bittery.mobile.ui.items.address
 import com.bittery.mobile.ui.items.entry.EntryScreen
 import com.bittery.mobile.ui.items.entry.EntryViewModel
 import com.bittery.mobile.ui.items.entry.Saved
 import com.bittery.mobile.ui.items.placeOf
+import com.bittery.mobile.ui.outside.SessionEndedQuestion
 import com.bittery.mobile.ui.settings.AccountActions
 import com.bittery.mobile.ui.settings.AccountSheet
 import com.bittery.mobile.ui.settings.SettingsScreen
@@ -110,6 +117,16 @@ import com.bittery.mobile.ui.sharing.OwnLinksViewModel
 import com.bittery.mobile.ui.sharing.ShareActions
 import com.bittery.mobile.ui.sharing.ShareScreen
 import com.bittery.mobile.ui.sharing.ShareViewModel
+import com.bittery.mobile.ui.team.INVITATION
+import com.bittery.mobile.ui.team.InvitationVaultsScreen
+import com.bittery.mobile.ui.team.InviteScreen
+import com.bittery.mobile.ui.team.InviteViewModel
+import com.bittery.mobile.ui.team.PersonScreen
+import com.bittery.mobile.ui.team.TeamLookScreen
+import com.bittery.mobile.ui.team.TeamScreen
+import com.bittery.mobile.ui.team.TeamToday
+import com.bittery.mobile.ui.team.TeamViewModel
+import com.bittery.mobile.ui.team.TeamWays
 import com.bittery.mobile.ui.text
 import com.bittery.mobile.ui.theme.Shapes
 import com.bittery.mobile.ui.theme.Type
@@ -118,7 +135,6 @@ import com.bittery.mobile.ui.theme.look
 import com.bittery.mobile.ui.theme.medium
 import com.bittery.mobile.ui.theme.surface
 import com.bittery.mobile.ui.vaults.MembersScreen
-import com.bittery.mobile.ui.vaults.MembersViewModel
 import com.bittery.mobile.ui.vaults.UnreadableQuestion
 import com.bittery.mobile.ui.vaults.VaultFormScreen
 import com.bittery.mobile.ui.vaults.VaultFormViewModel
@@ -147,23 +163,44 @@ fun MainScreen(graph: AppGraph, root: RootViewModel, shown: Root.Main, places: N
 	) {
 		val items = viewModel { ItemsViewModel(graph.core, accountId, graph.settings) }
 		val ways by items.places.collectAsStateWithLifecycle()
+		val team = viewModel { TeamViewModel(graph.core, accountId, messages, graph.words, graph.vaultDeeds.memoryOf(accountId)) }
 		val copies = rowCopies(graph.copying, accountId)
-		val frame: @Composable (@Composable () -> Unit) -> Unit = { content ->
-			val isClosed = account.waitingReason == AccountWaitingReason.ServerClosed
-			PlaceFrame(
-				items.query,
-				vaultHere(items, ways)?.let { stringResource(R.string.search_in_vault, it.name) } ?: stringResource(R.string.search_ask),
-				account.shownName,
-				onPerson = { isAccountOpen = true },
-				onNewAddress = if (isClosed) ({ root.enterNewAddress(accountId) }) else null,
-				content,
-			)
-		}
 		// What somebody was looking for is no part of the saved state.
 		var newTitle by remember { mutableStateOf("") }
 		fun make(title: String) {
 			newTitle = title
 			places.open(Place.NewItem((items.place.value as? ItemPlace.Vault)?.vaultId))
+		}
+		val frame: @Composable (@Composable () -> Unit) -> Unit = { content ->
+			PlaceFrame(
+				items.query,
+when {
+					places.last() == Place.Team -> stringResource(R.string.search_ask_team)
+					else -> vaultHere(items, ways)?.let { stringResource(R.string.search_in_vault, it.name) } ?: stringResource(R.string.search_ask)
+				},
+				account.shownName,
+				onPerson = { isAccountOpen = true },
+				notice = { Waiting(graph.core, account, root) },
+			) {
+				val found = items.found.collectAsStateWithLifecycle().value
+				BackHandler(items.query.text.isNotEmpty(), items.query::clearText)
+				if (found == null) content()
+				else
+					SearchResults(
+						found,
+						ways,
+						copies,
+						onOpen = { places.open(Place.Item(it)) },
+						onGo = {
+							items.query.clearText()
+							places.goTo(MainPlace.Items)
+							items.goTo(it)
+						},
+						people = team.found(found.query),
+						onPerson = { places.open(Place.Person(it.userId)) },
+						onNew = { make(found.query) },
+					)
+			}
 		}
 		var moving by remember { mutableStateOf<ListedItem?>(null) }
 		val isWide = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() } >= WIDE.dp
@@ -183,9 +220,11 @@ fun MainScreen(graph: AppGraph, root: RootViewModel, shown: Root.Main, places: N
 									onOpen = { places.open(Place.Item(it)) },
 									onNew = ::make,
 									onNewVault = { places.open(Place.NewVault) },
-								) { vault, count, isClosed ->
+									today = { TeamToday(graph.core, team, ways?.vaults.orEmpty(), graph.vaultDeeds, accountId) { places.goTo(MainPlace.Team) } },
+									vaultHead = { vault, count, isClosed ->
 									VaultHead(vault, count, isClosed, accountId, account.shownName, graph.vaultDeeds, vaultWays(places) { items.goTo(ItemPlace.Everything) })
-								}
+									},
+								)
 							}
 						}
 						entry<Place.Item>(metadata = asDetail) { place ->
@@ -240,17 +279,30 @@ fun MainScreen(graph: AppGraph, root: RootViewModel, shown: Root.Main, places: N
 						}
 						entry<Place.NewItem> { place -> Form(graph, account, itemId = null, place.vaultId, ways, places, newTitle, onNew = items.query::clearText) }
 						entry<Place.EditItem> { place -> Form(graph, account, place.itemId, vaultId = null, ways, places) }
-						entry<Place.NewVault> { VaultForm(graph, accountId, vaultId = null, items.places, places, onNew = { items.goTo(ItemPlace.Vault(it)) }) }
-						entry<Place.EditVault> { place -> VaultForm(graph, accountId, place.vaultId, items.places, places) }
+						entry<Place.NewVault> { VaultForm(graph, accountId, vaultId = null, items.places, team, places, onNew = { items.goTo(ItemPlace.Vault(it)) }) }
+						entry<Place.EditVault> { place -> VaultForm(graph, accountId, place.vaultId, items.places, team, places) }
 						entry<Place.Members> { place ->
 							// Somebody else may take it away meanwhile.
 							val vault = ways?.vaults?.find { it.vaultId == place.vaultId }
 							if (vault != null)
-								MembersScreen(viewModel { MembersViewModel(graph.core, accountId, place.vaultId) }, vault, accountId, graph.vaultDeeds) { places.removeLastOrNull() }
+								MembersScreen(team, vault, accountId, graph.vaultDeeds) { places.removeLastOrNull() }
 							else if (ways != null) LaunchedEffect(Unit) { places.removeLastOrNull() }
 						}
 						entry<Place.Security> { frame {} }
-						entry<Place.Team> { frame {} }
+						entry<Place.Team> { frame { TeamScreen(graph.core, team, ways?.vaults.orEmpty(), graph.vaultDeeds, accountId, teamWays(places, graph.copying)) } }
+						entry<Place.Person> { place ->
+							val person = team.page?.members?.find { it.userId == place.userId }
+							OnlyWith(person, team, places) { PersonScreen(graph.core, team, it, ways ?: return@OnlyWith, graph.vaultDeeds, accountId) { places.removeLastOrNull() } }
+						}
+						entry<Place.Invite> {
+							val copied by graph.copying.copied.collectAsStateWithLifecycle()
+							InviteScreen(viewModel { InviteViewModel(team) }, ways?.vaults.orEmpty(), copied, { graph.copying.copyLink(INVITATION, it) }) { places.removeLastOrNull() }
+						}
+						entry<Place.InvitationVaults> { place ->
+							val invitation = team.page?.invitations?.find { it.id == place.invitationId }
+							OnlyWith(invitation, team, places) { InvitationVaultsScreen(team, it, ways?.vaults ?: return@OnlyWith) { places.removeLastOrNull() } }
+						}
+						entry<Place.TeamLook> { OnlyWith(team.page?.team, team, places) { TeamLookScreen(team, it) { places.removeLastOrNull() } } }
 						entry<Place.Links> { frame { OwnLinksScreen(viewModel { OwnLinksViewModel(graph.core, accountId) }) } }
 						entry<Place.Trash> { frame { TrashScreen(viewModel { TrashViewModel(graph.core, accountId) }, account.offline, ways?.vaults.orEmpty()) { item, vault -> graph.deeds.restore(accountId, item, vault) } } }
 						entry<Place.Settings> {
@@ -273,7 +325,15 @@ fun MainScreen(graph: AppGraph, root: RootViewModel, shown: Root.Main, places: N
 				val above = if (places.last().isForm) 84.dp else 12.dp
 				MessageLine(messages, if (isDockShown) Modifier else Modifier.safeDrawingPadding().padding(bottom = above))
 				// Whoever writes needs the room.
-				if (isDockShown) Dock(places, onNew = { make("") })
+				if (isDockShown)
+					Dock(
+						places,
+						onGo = {
+							items.query.clearText()
+							places.goTo(it)
+						},
+						onNew = { make("") },
+					)
 			}
 		}
 	}
@@ -304,12 +364,45 @@ fun MainScreen(graph: AppGraph, root: RootViewModel, shown: Root.Main, places: N
 	graph.vaultDeeds.unreadable?.let { UnreadableQuestion(it) }
 }
 
+/** Why nothing is sent at the moment, and what somebody can do about it. */
+@Composable
+private fun Waiting(core: CoreClient, account: AccountStatus, root: RootViewModel) {
+	var isAsking by remember { mutableStateOf(false) }
+	when (account.waitingReason) {
+		AccountWaitingReason.ServerClosed ->
+			WaitingNotice(stringResource(R.string.door_new_address), stringResource(R.string.door_new_address_action)) { root.enterNewAddress(account.accountId) }
+		AccountWaitingReason.ReauthenticationRequired -> WaitingNotice(stringResource(R.string.session_ended_notice), stringResource(R.string.session_ended_action)) { isAsking = true }
+		else -> Unit
+	}
+	if (isAsking) SessionEndedQuestion(core, account.accountId, root::noteRefusal) { isAsking = false }
+}
+
 /** The Vault that somebody looks at. */
 @Composable
 private fun vaultHere(items: ItemsViewModel, ways: ItemPlacesProjection?): VaultProjection? {
 	val place by items.place.collectAsStateWithLifecycle()
 	return (place as? ItemPlace.Vault)?.let { here -> ways?.vaults?.find { it.vaultId == here.vaultId } }
 }
+
+/** After the app began anew the Team has to be asked for first. When the answer does not name [what] any more, there is nothing to show. */
+@Composable
+private fun <T : Any> OnlyWith(what: T?, team: TeamViewModel, places: NavBackStack<NavKey>, content: @Composable (T) -> Unit) {
+	if (what != null) return content(what)
+	LaunchedEffect(team.page) { if (team.page == null) team.load() else places.removeLastOrNull() }
+}
+
+private fun teamWays(places: NavBackStack<NavKey>, copying: Copying) =
+	object : TeamWays {
+		override fun invite() = places.open(Place.Invite)
+
+		override fun open(person: TeamPageMember) = places.open(Place.Person(person.userId))
+
+		override fun openTeam() = places.open(Place.TeamLook)
+
+		override fun openVaults(invitation: TeamPageInvitation) = places.open(Place.InvitationVaults(invitation.id))
+
+		override fun copyLink(link: String) = copying.copyLink(INVITATION, link)
+	}
 
 private fun vaultWays(places: NavBackStack<NavKey>, onLeave: () -> Unit) =
 	object : VaultWays {
@@ -321,12 +414,13 @@ private fun vaultWays(places: NavBackStack<NavKey>, onLeave: () -> Unit) =
 	}
 
 @Composable
-private fun VaultForm(graph: AppGraph, accountId: String, vaultId: String?, shown: StateFlow<ItemPlacesProjection?>, places: NavBackStack<NavKey>, onNew: (vaultId: String) -> Unit = {}) {
+private fun VaultForm(graph: AppGraph, accountId: String, vaultId: String?, shown: StateFlow<ItemPlacesProjection?>, team: TeamViewModel, places: NavBackStack<NavKey>, onNew: (vaultId: String) -> Unit = {}) {
 	val ways = shown.collectAsStateWithLifecycle().value ?: return
 	val vault = ways.vaults.find { it.vaultId == vaultId }
 	if (vaultId != null && vault == null) return LaunchedEffect(Unit) { places.removeLastOrNull() }
+	LaunchedEffect(Unit) { if (vaultId == null) team.load() }
 	VaultFormScreen(
-		viewModel { VaultFormViewModel(graph.core, graph.vaultDeeds, accountId, vault, shown) },
+		viewModel { VaultFormViewModel(graph.core, graph.vaultDeeds, accountId, vault, shown, team) },
 		ways.vaults,
 		onBack = { places.removeLastOrNull() },
 		onSaved = {
@@ -464,7 +558,7 @@ private fun itemActions(copying: Copying, openedFiles: OpenedFiles, accountId: S
 }
 
 @Composable
-private fun Dock(places: NavBackStack<NavKey>, onNew: () -> Unit, modifier: Modifier = Modifier) {
+private fun Dock(places: NavBackStack<NavKey>, onGo: (MainPlace) -> Unit, onNew: () -> Unit, modifier: Modifier = Modifier) {
 	val page = look.page
 	Row(
 		modifier
@@ -483,7 +577,7 @@ private fun Dock(places: NavBackStack<NavKey>, onNew: () -> Unit, modifier: Modi
 				.selectableGroup(),
 		) {
 			for (main in MainPlace.entries)
-				DockPlace(main, isHere = main.place == (places.last().takeIf { it !is Place.Item } ?: Place.Items), Modifier.weight(1f)) { places.goTo(main) }
+				DockPlace(main, isHere = main.place == (places.last().takeIf { it !is Place.Item } ?: Place.Items), Modifier.weight(1f)) { onGo(main) }
 		}
 		val label = stringResource(R.string.item_new)
 		Box(

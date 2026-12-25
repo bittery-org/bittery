@@ -43,6 +43,7 @@ import com.bittery.mobile.R
 import com.bittery.mobile.core.CoreClient
 import com.bittery.mobile.core.protocol.AccountStatus
 import com.bittery.mobile.core.protocol.AccountWaitingReason
+import com.bittery.mobile.core.protocol.RuntimeErrorCode
 import com.bittery.mobile.platform.AndroidLocalNetwork
 import com.bittery.mobile.platform.openAppSettings
 import com.bittery.mobile.ui.components.BottomSheet
@@ -60,6 +61,7 @@ import com.bittery.mobile.ui.kit.KitPicture
 import com.bittery.mobile.ui.kit.PrintedKey
 import com.bittery.mobile.ui.kit.Scanned
 import com.bittery.mobile.ui.kit.textInKitFile
+import com.bittery.mobile.ui.text
 import com.bittery.mobile.ui.theme.Shapes
 import com.bittery.mobile.ui.theme.Type
 import com.bittery.mobile.ui.theme.look
@@ -76,6 +78,8 @@ fun SignInScreen(
 	/** Back to the Accounts that are here already. */
 	onLeave: (() -> Unit)? = null,
 	onOtherAccount: (() -> Unit)? = null,
+	/** Why the Server opens the Account that was here no more. */
+	refusal: RuntimeErrorCode? = null,
 ) {
 	if (onLeave != null) BackHandler(onBack = onLeave)
 	val context = LocalContext.current.applicationContext
@@ -87,7 +91,7 @@ fun SignInScreen(
 		onBack = model::back,
 		entryProvider =
 			entryProvider {
-				entry(SignInStep.Server) { ServerStep(model, now, known?.waitingReason, onLeave, onOtherAccount) }
+				entry(SignInStep.Server) { ServerStep(model, now, known?.waitingReason, refusal, onLeave, onOtherAccount) }
 				entry(SignInStep.Email) { EmailStep(model, now) }
 				entry(SignInStep.SecretKey) { SecretKeyStep(model, now) }
 				entry(SignInStep.Password) { PasswordStep(model, now) }
@@ -145,12 +149,14 @@ private fun ServerStep(
 	model: SignInViewModel,
 	now: SignIn,
 	why: AccountWaitingReason?,
+	refusal: RuntimeErrorCode?,
 	onLeave: (() -> Unit)?,
 	onOtherAccount: (() -> Unit)?,
 ) {
 	// Another Device or the Team ended this one. The person did nothing here, so the page says what happened.
 	val (title, text) =
-		when (why) {
+		if (refusal != null) R.string.signed_out_title to refusal.text
+		else when (why) {
 			AccountWaitingReason.DeviceSignedOut -> R.string.signed_out_title to R.string.signed_out_text
 			AccountWaitingReason.RemovedFromTeam -> R.string.left_team_title to R.string.left_team_text
 			AccountWaitingReason.ServerClosed -> R.string.closed_title to R.string.closed_text_refused

@@ -52,7 +52,7 @@ import com.bittery.mobile.ui.theme.surface
 
 /** The search and the person stand above every place. */
 @Composable
-fun PlaceFrame(query: TextFieldState, ask: String, name: String, onPerson: () -> Unit, onNewAddress: (() -> Unit)?, content: @Composable () -> Unit) {
+fun PlaceFrame(query: TextFieldState, ask: String, name: String, onPerson: () -> Unit, notice: @Composable () -> Unit, content: @Composable () -> Unit) {
 	Column(
 		Modifier.fillMaxSize()
 			.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
@@ -81,21 +81,17 @@ fun PlaceFrame(query: TextFieldState, ask: String, name: String, onPerson: () ->
 				)
 			}
 		}
-		if (onNewAddress != null) NewAddressNotice(onNewAddress)
+		notice()
 		content()
 	}
 }
 
-/** Whoever runs the Server has given it a new secret. Everything here stays and waits. */
+/** Nothing is sent before somebody has done this. Everything here stays and waits. */
 @Composable
-private fun NewAddressNotice(onEnter: () -> Unit) {
-	Row(
-		Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().surface(Shapes.inner, look.quiet).padding(start = 16.dp, top = 8.dp, end = 8.dp, bottom = 8.dp),
-		Arrangement.spacedBy(12.dp),
-		Alignment.CenterVertically,
-	) {
-		Text(stringResource(R.string.door_new_address), Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, style = Type.small)
-		Button(stringResource(R.string.door_new_address_action), onEnter)
+fun WaitingNotice(text: String, action: String, onAction: () -> Unit) {
+	Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().surface(Shapes.inner, look.quiet).padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 6.dp)) {
+		Text(text, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = Type.small)
+		Button(action, onAction)
 	}
 }
 

@@ -33,6 +33,15 @@ sealed interface Place : NavKey {
 
 	@Serializable data object Team : Place
 
+	@Serializable data class Person(val userId: String) : Place
+
+	@Serializable data object Invite : Place
+
+	@Serializable data class InvitationVaults(val invitationId: String) : Place
+
+	/** What the Team is called and how it looks. */
+	@Serializable data object TeamLook : Place
+
 	/** The links of all Items. */
 	@Serializable data object Links : Place
 
@@ -45,7 +54,8 @@ sealed interface Place : NavKey {
 val NavKey.isForm
 	get() =
 		when (this) {
-			is Place.NewItem, is Place.EditItem, is Place.ShareItem, is Place.ItemLinks, Place.NewVault, is Place.EditVault, is Place.Members -> true
+			is Place.NewItem, is Place.EditItem, is Place.ShareItem, is Place.ItemLinks, Place.NewVault, is Place.EditVault, is Place.Members,
+			is Place.Person, Place.Invite, is Place.InvitationVaults, Place.TeamLook -> true
 			else -> false
 		}
 
