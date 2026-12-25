@@ -1,22 +1,14 @@
-use std::{
-    collections::HashMap,
-    sync::{
-        atomic::{AtomicU64, Ordering},
-        Arc,
-    },
-};
+use std::collections::HashMap;
 
 use base64::Engine;
-use parking_lot::RwLock;
 use rand::rand_core::UnwrapErr;
 use rand::rngs::SysRng;
-use rand::{random, Rng};
+use rand::Rng;
 use serde::{Deserialize, Serialize};
 use sqlx::{query, query_as, query_scalar, FromRow, PgPool, Postgres, Transaction};
 use time::{format_description::well_known::Rfc3339, Duration, OffsetDateTime};
 
 use crate::{
-    db,
     db::events::{generate_resource_id, hash_token, insert_audit_event},
     domains::auth::sign_in_log,
     error::AppError,
@@ -80,54 +72,9 @@ struct DbSessionRecord {
     password_proved_at: Option<OffsetDateTime>,
 }
 
-#[derive(Clone, Debug)]
-struct SessionRecord {
-    token: String,
-    session_id: String,
-    user_id: String,
-    expires_at: OffsetDateTime,
-    created_at: OffsetDateTime,
-    last_active_at: OffsetDateTime,
-    platform: String,
-    client_id: Option<String>,
-    client_tab: Option<String>,
-    device_name: Option<String>,
-    ip_address: Option<String>,
-    browser_name: Option<String>,
-    browser_version: Option<String>,
-    os_name: Option<String>,
-    os_version: Option<String>,
-    password_proved_at: Option<OffsetDateTime>,
-}
-
 #[derive(Clone)]
 pub struct SessionService {
-    backend: SessionBackend,
-}
-
-#[derive(Clone)]
-enum SessionBackend {
-    Memory(Arc<SessionServiceInner>),
-    Postgres(PostgresSessionStore),
-}
-
-struct SessionServiceInner {
-    sessions_by_token: RwLock<HashMap<String, SessionRecord>>,
-    next_id: AtomicU64,
-    seeded_session: SeededSession,
-}
-
-#[derive(Clone)]
-struct PostgresSessionStore {
     pool: PgPool,
-}
-
-#[derive(Clone, Debug)]
-pub struct SeededSession {
-    pub token: String,
-    pub session_id: String,
-    pub user_id: String,
-    pub expires_at: String,
 }
 
 refresh_session_shape!(service_struct {
@@ -177,284 +124,6 @@ pub(crate) struct CreatedSession {
     pub(crate) expires_at: OffsetDateTime,
 }
 
-impl SessionService {
-    pub async fn from_database_url(database_url: &str) -> Result<Self, sqlx::Error> {
-        let pool = db::connect(database_url).await?;
-        Ok(Self::from_pool(pool))
-    }
-
-    pub fn from_pool(pool: PgPool) -> Self {
-        Self {
-            backend: SessionBackend::Postgres(PostgresSessionStore { pool }),
-        }
-    }
-
-    pub fn with_dev_seed() -> Self {
-        let initial_expiry = now_utc() + session_duration_for_platform("desktop");
-        let issued_at = now_utc();
-        let seeded_record = SessionRecord {
-            token: "dev-session-token".to_string(),
-            session_id: "dev-session-1".to_string(),
-            user_id: "dev-user".to_string(),
-            expires_at: initial_expiry,
-            created_at: issued_at,
-            last_active_at: issued_at,
-            platform: "desktop".to_string(),
-            client_id: None,
-            client_tab: None,
-            device_name: Some("Development Device".to_string()),
-            ip_address: None,
-            browser_name: None,
-            browser_version: None,
-            os_name: None,
-            os_version: None,
-            password_proved_at: Some(issued_at),
-        };
-        let seeded_session = SeededSession {
-            token: seeded_record.token.clone(),
-            session_id: seeded_record.session_id.clone(),
-            user_id: seeded_record.user_id.clone(),
-            expires_at: format_rfc3339(seeded_record.expires_at),
-        };
-
-        let mut sessions_by_token = HashMap::new();
-        sessions_by_token.insert(seeded_record.token.clone(), seeded_record);
-
-        Self {
-            backend: SessionBackend::Memory(Arc::new(SessionServiceInner {
-                sessions_by_token: RwLock::new(sessions_by_token),
-                next_id: AtomicU64::new(2),
-                seeded_session,
-            })),
-        }
-    }
-
-    pub fn seeded_session(&self) -> Option<SeededSession> {
-        match &self.backend {
-            SessionBackend::Memory(inner) => Some(inner.seeded_session.clone()),
-            SessionBackend::Postgres(_) => None,
-        }
-    }
-
-    pub async fn verify_token(&self, token: &str) -> Result<Option<VerifiedSession>, AppError> {
-        match &self.backend {
-            SessionBackend::Memory(inner) => Ok(verify_memory_token(inner, token)),
-            SessionBackend::Postgres(store) => store.verify_token(token).await,
-        }
-    }
-
-    /// Why the Session of this token is over, if its device has to give up what it has.
-    pub(crate) async fn signed_out_because(
-        &self,
-        token: &str,
-    ) -> Result<Option<SignedOutBecause>, AppError> {
-        match &self.backend {
-            SessionBackend::Memory(_) => Ok(None),
-            SessionBackend::Postgres(store) => query_scalar(
-                "SELECT reason FROM ended_session WHERE token_id = $1 AND expires_at > now()",
-            )
-            .bind(hash_token(token))
-            .fetch_optional(&store.pool)
-            .await
-            .map_err(|error| database_error(error, "Session store is unavailable")),
-        }
-    }
-
-    pub async fn refresh_session(
-        &self,
-        current_session: &VerifiedSession,
-    ) -> Result<RefreshSessionResponse, AppError> {
-        match &self.backend {
-            SessionBackend::Memory(inner) => refresh_memory_session(inner, current_session),
-            SessionBackend::Postgres(store) => store.refresh_session(current_session).await,
-        }
-    }
-
-    pub async fn delete_session(&self, session_id: &str) -> Result<Vec<String>, AppError> {
-        match &self.backend {
-            SessionBackend::Memory(inner) => Ok(delete_memory_session(inner, session_id)),
-            SessionBackend::Postgres(store) => store.delete_session(session_id).await,
-        }
-    }
-
-    pub async fn delete_all_user_sessions(&self, user_id: &str) -> Result<Vec<String>, AppError> {
-        match &self.backend {
-            SessionBackend::Memory(inner) => Ok(delete_all_memory_sessions(inner, user_id)),
-            SessionBackend::Postgres(store) => store.delete_all_user_sessions(user_id).await,
-        }
-    }
-
-    pub async fn delete_other_user_sessions(
-        &self,
-        user_id: &str,
-        current_session_id: &str,
-    ) -> Result<Vec<String>, AppError> {
-        match &self.backend {
-            SessionBackend::Memory(inner) => Ok(delete_other_memory_sessions(
-                inner,
-                user_id,
-                current_session_id,
-            )),
-            SessionBackend::Postgres(store) => {
-                store
-                    .delete_other_user_sessions(user_id, current_session_id)
-                    .await
-            }
-        }
-    }
-
-    pub async fn list_devices(
-        &self,
-        user_id: &str,
-        current_session_id: &str,
-    ) -> Result<Vec<DeviceSessionResponse>, AppError> {
-        match &self.backend {
-            SessionBackend::Memory(inner) => {
-                Ok(list_memory_devices(inner, user_id, current_session_id))
-            }
-            SessionBackend::Postgres(store) => {
-                store.list_devices(user_id, current_session_id).await
-            }
-        }
-    }
-
-    pub(crate) async fn get_owned_session(
-        &self,
-        session_id: &str,
-        user_id: &str,
-    ) -> Result<Option<SessionSnapshot>, AppError> {
-        match &self.backend {
-            SessionBackend::Memory(inner) => {
-                Ok(get_owned_memory_session(inner, session_id, user_id))
-            }
-            SessionBackend::Postgres(store) => store.get_owned_session(session_id, user_id).await,
-        }
-    }
-
-    pub async fn revoke_device(
-        &self,
-        session_id: &str,
-        user_id: &str,
-    ) -> Result<Vec<String>, AppError> {
-        match &self.backend {
-            SessionBackend::Memory(inner) => Ok(revoke_memory_device(inner, session_id, user_id)),
-            SessionBackend::Postgres(store) => store.revoke_device(session_id, user_id).await,
-        }
-    }
-
-    pub async fn rename_device(
-        &self,
-        session_id: &str,
-        user_id: &str,
-        device_name: &str,
-    ) -> Result<(), AppError> {
-        match &self.backend {
-            SessionBackend::Memory(inner) => {
-                rename_memory_device(inner, session_id, user_id, device_name);
-                Ok(())
-            }
-            SessionBackend::Postgres(store) => {
-                store.rename_device(session_id, user_id, device_name).await
-            }
-        }
-    }
-
-    pub async fn heartbeat(&self, session_id: &str) -> Result<(), AppError> {
-        match &self.backend {
-            SessionBackend::Memory(inner) => {
-                touch_memory_session(inner, session_id);
-                Ok(())
-            }
-            SessionBackend::Postgres(store) => store.heartbeat(session_id).await,
-        }
-    }
-
-    /// `proved_verifier` is what the caller verified the credentials with, or has just stored. With
-    /// `logged_as` the sign-in is in the log of the Team, unless it only unlocks the device.
-    pub(crate) async fn create_session(
-        &self,
-        user_id: &str,
-        proved_verifier: &str,
-        request: &RequestMetadata,
-        logged_as: Option<&str>,
-    ) -> Result<CreatedSession, AppError> {
-        match &self.backend {
-            SessionBackend::Memory(inner) => Ok(issue_memory_session(
-                inner,
-                user_id,
-                request,
-                Some(now_utc()),
-            )),
-            SessionBackend::Postgres(store) => {
-                store
-                    .create_session(user_id, proved_verifier, request, logged_as)
-                    .await
-            }
-        }
-    }
-
-    /// A Session of the browser extension that the Session `by` of the app asks for. Nobody proves a
-    /// password here, so the new one does not count as a recent sign-in.
-    pub(crate) async fn create_extension_session(
-        &self,
-        by: &VerifiedSession,
-        request: &RequestMetadata,
-    ) -> Result<CreatedSession, AppError> {
-        match &self.backend {
-            SessionBackend::Memory(inner) => {
-                Ok(issue_memory_session(inner, &by.user_id, request, None))
-            }
-            SessionBackend::Postgres(store) => store.create_extension_session(by, request).await,
-        }
-    }
-
-    #[cfg(test)]
-    pub(crate) async fn issue_session_for_tests(
-        &self,
-        user_id: &str,
-        platform: &str,
-        client_id: Option<&str>,
-    ) -> VerifiedSession {
-        match &self.backend {
-            SessionBackend::Memory(inner) => {
-                issue_memory_session_for_tests(inner, user_id, platform, client_id)
-            }
-            SessionBackend::Postgres(store) => {
-                let request = RequestMetadata {
-                    auth_token: None,
-                    client_id: client_id.map(ToOwned::to_owned),
-                    client_tab: None,
-                    app_platform: Some(platform.to_string()),
-                    user_agent: Some("integration-test".to_string()),
-                    ip_address: Some("127.0.0.1".to_string()),
-                    language: Language::default(),
-                };
-                let verifier: String =
-                    query_scalar("SELECT srp_verifier FROM \"user\" WHERE id = $1")
-                        .bind(user_id)
-                        .fetch_one(&store.pool)
-                        .await
-                        .expect("the test user should exist");
-                let created = store
-                    .create_session(user_id, &verifier, &request, None)
-                    .await
-                    .expect("test session issuance should succeed");
-                store
-                    .verify_token(&created.token)
-                    .await
-                    .expect("created test session lookup should succeed")
-                    .expect("created test session should verify")
-            }
-        }
-    }
-}
-
-impl Default for SessionService {
-    fn default() -> Self {
-        Self::with_dev_seed()
-    }
-}
-
 /// Replaces the Session that this device had, and commits what the caller has checked.
 async fn store_session(
     mut transaction: Transaction<'_, Postgres>,
@@ -464,8 +133,7 @@ async fn store_session(
     logged_as: Option<&str>,
 ) -> Result<CreatedSession, AppError> {
     let platform = normalize_session_platform(request.app_platform.as_deref());
-    let client_id =
-        normalized_session_client_id(request.app_platform.as_deref(), request.client_id.clone());
+    let client_id = normalized_session_client_id(request.client_id.clone());
     let client_tab = request.client_tab.clone();
     let issued_at = now_utc();
     let expires_at = issued_at + session_duration_for_platform(&platform);
@@ -569,8 +237,26 @@ async fn store_session(
     })
 }
 
-impl PostgresSessionStore {
-    async fn create_session(
+impl SessionService {
+    pub fn from_pool(pool: PgPool) -> Self {
+        Self { pool }
+    }
+
+    /// Why the Session of this token is over, if its device has to give up what it has.
+    pub(crate) async fn signed_out_because(
+        &self,
+        token: &str,
+    ) -> Result<Option<SignedOutBecause>, AppError> {
+        query_scalar("SELECT reason FROM ended_session WHERE token_id = $1 AND expires_at > now()")
+            .bind(hash_token(token))
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(|error| database_error(error, "Session store is unavailable"))
+    }
+
+    /// `proved_verifier` is what the caller verified the credentials with, or has just stored. With
+    /// `logged_as` the sign-in is in the log of the Team, unless it only unlocks the device.
+    pub(crate) async fn create_session(
         &self,
         user_id: &str,
         proved_verifier: &str,
@@ -584,7 +270,9 @@ impl PostgresSessionStore {
         store_session(transaction, user_id, request, Some(now_utc()), logged_as).await
     }
 
-    async fn create_extension_session(
+    /// A Session of the browser extension that the Session `by` of the app asks for. Nobody proves a
+    /// password here, so the new one does not count as a recent sign-in.
+    pub(crate) async fn create_extension_session(
         &self,
         by: &VerifiedSession,
         request: &RequestMetadata,
@@ -605,7 +293,7 @@ impl PostgresSessionStore {
             .map_err(|error| database_error(error, "Session store is unavailable"))
     }
 
-    async fn verify_token(&self, token: &str) -> Result<Option<VerifiedSession>, AppError> {
+    pub async fn verify_token(&self, token: &str) -> Result<Option<VerifiedSession>, AppError> {
         let hashed_id = hash_token(token);
         let session = sqlx::query_as::<_, DbSessionRecord>(
             r#"
@@ -641,7 +329,7 @@ impl PostgresSessionStore {
             user_id: row.user_id,
             expires_at: row.expires_at,
             platform: normalize_session_platform(row.platform.as_deref()),
-            client_id: normalized_session_client_id(row.platform.as_deref(), row.client_id),
+            client_id: normalized_session_client_id(row.client_id),
             password_proved_at: row.password_proved_at,
         }))
     }
@@ -649,7 +337,7 @@ impl PostgresSessionStore {
     /// Replaces the token of this one Session. Other tabs of the browser keep theirs. The presented
     /// token stays valid for a minute, so whoever did not get the reply asks again. Asking again does
     /// not start another minute.
-    async fn refresh_session(
+    pub async fn refresh_session(
         &self,
         current_session: &VerifiedSession,
     ) -> Result<RefreshSessionResponse, AppError> {
@@ -681,7 +369,7 @@ impl PostgresSessionStore {
     }
 
     /// Also finds the Session when it was renewed since the caller looked.
-    async fn delete_session(&self, session_id: &str) -> Result<Vec<String>, AppError> {
+    pub async fn delete_session(&self, session_id: &str) -> Result<Vec<String>, AppError> {
         query_scalar::<_, String>(
             "DELETE FROM session WHERE id = $1 OR replaced_id = $1 RETURNING id",
         )
@@ -691,30 +379,7 @@ impl PostgresSessionStore {
         .map_err(|error| database_error(error, "Session store is unavailable"))
     }
 
-    async fn delete_all_user_sessions(&self, user_id: &str) -> Result<Vec<String>, AppError> {
-        query_scalar::<_, String>("DELETE FROM session WHERE user_id = $1 RETURNING id")
-            .bind(user_id)
-            .fetch_all(&self.pool)
-            .await
-            .map_err(|error| database_error(error, "Session store is unavailable"))
-    }
-
-    async fn delete_other_user_sessions(
-        &self,
-        user_id: &str,
-        current_session_id: &str,
-    ) -> Result<Vec<String>, AppError> {
-        query_scalar::<_, String>(
-            "DELETE FROM session WHERE user_id = $1 AND id != $2 RETURNING id",
-        )
-        .bind(user_id)
-        .bind(current_session_id)
-        .fetch_all(&self.pool)
-        .await
-        .map_err(|error| database_error(error, "Session store is unavailable"))
-    }
-
-    async fn list_devices(
+    pub async fn list_devices(
         &self,
         user_id: &str,
         current_session_id: &str,
@@ -752,7 +417,7 @@ impl PostgresSessionStore {
         Ok(build_device_session_responses(sessions, current_session_id))
     }
 
-    async fn get_owned_session(
+    pub(crate) async fn get_owned_session(
         &self,
         session_id: &str,
         user_id: &str,
@@ -787,7 +452,7 @@ impl PostgresSessionStore {
         Ok(row.map(snapshot_from_db_session))
     }
 
-    async fn revoke_device(
+    pub async fn revoke_device(
         &self,
         session_id: &str,
         user_id: &str,
@@ -817,7 +482,7 @@ impl PostgresSessionStore {
         Ok(ended)
     }
 
-    async fn rename_device(
+    pub async fn rename_device(
         &self,
         session_id: &str,
         user_id: &str,
@@ -851,319 +516,33 @@ impl PostgresSessionStore {
         Ok(())
     }
 
-    async fn heartbeat(&self, session_id: &str) -> Result<(), AppError> {
-        query("UPDATE session SET last_active_at = $1 WHERE id = $2")
-            .bind(now_utc())
-            .bind(session_id)
-            .execute(&self.pool)
+    #[cfg(test)]
+    pub(crate) async fn issue_session_for_tests(
+        &self,
+        user_id: &str,
+        platform: &str,
+        client_id: Option<&str>,
+    ) -> VerifiedSession {
+        let request = RequestMetadata {
+            client_id: client_id.map(ToOwned::to_owned),
+            app_platform: Some(platform.to_string()),
+            user_agent: Some("integration-test".to_string()),
+            ip_address: Some("127.0.0.1".to_string()),
+            ..RequestMetadata::default()
+        };
+        let verifier: String = query_scalar("SELECT srp_verifier FROM \"user\" WHERE id = $1")
+            .bind(user_id)
+            .fetch_one(&self.pool)
             .await
-            .map_err(|error| database_error(error, "Session store is unavailable"))?;
-        Ok(())
-    }
-}
-
-fn verify_memory_token(inner: &Arc<SessionServiceInner>, token: &str) -> Option<VerifiedSession> {
-    let sessions = inner.sessions_by_token.read();
-    let session = sessions.get(token)?;
-
-    if session.expires_at <= now_utc() {
-        return None;
-    }
-
-    Some(VerifiedSession {
-        token: session.token.clone(),
-        session_id: session.session_id.clone(),
-        user_id: session.user_id.clone(),
-        expires_at: session.expires_at,
-        platform: session.platform.clone(),
-        client_id: session.client_id.clone(),
-        password_proved_at: session.password_proved_at,
-    })
-}
-
-fn refresh_memory_session(
-    inner: &Arc<SessionServiceInner>,
-    current_session: &VerifiedSession,
-) -> Result<RefreshSessionResponse, AppError> {
-    if current_session.expires_at <= now_utc() {
-        return Err(handler_unauthorized_error("Session expired"));
-    }
-
-    let next_id = inner.next_id.fetch_add(1, Ordering::Relaxed);
-    let next_expiry = now_utc() + session_duration_for_platform(&current_session.platform);
-    let issued_at = now_utc();
-    let mut sessions = inner.sessions_by_token.write();
-    let Some(existing) = sessions
-        .remove(&current_session.token)
-        .filter(|existing| existing.expires_at > issued_at)
-    else {
-        return Err(handler_unauthorized_error("Session expired"));
-    };
-    let next_record = SessionRecord {
-        token: format!("dev-session-token-{next_id}"),
-        session_id: format!("dev-session-{next_id}"),
-        expires_at: next_expiry,
-        created_at: issued_at,
-        last_active_at: issued_at,
-        ..existing
-    };
-    sessions.insert(next_record.token.clone(), next_record.clone());
-
-    Ok(RefreshSessionResponse {
-        token: next_record.token,
-        session_id: next_record.session_id,
-        expires_at: format_rfc3339(next_record.expires_at),
-    })
-}
-
-fn list_memory_devices(
-    inner: &Arc<SessionServiceInner>,
-    user_id: &str,
-    current_session_id: &str,
-) -> Vec<DeviceSessionResponse> {
-    let sessions = inner
-        .sessions_by_token
-        .read()
-        .values()
-        .filter(|record| record.user_id == user_id && record.expires_at > now_utc())
-        .cloned()
-        .map(snapshot_from_memory_session)
-        .collect::<Vec<_>>();
-
-    build_device_session_responses(sessions, current_session_id)
-}
-
-fn get_owned_memory_session(
-    inner: &Arc<SessionServiceInner>,
-    session_id: &str,
-    user_id: &str,
-) -> Option<SessionSnapshot> {
-    inner
-        .sessions_by_token
-        .read()
-        .values()
-        .find(|record| record.session_id == session_id && record.user_id == user_id)
-        .cloned()
-        .map(snapshot_from_memory_session)
-}
-
-fn revoke_memory_device(
-    inner: &Arc<SessionServiceInner>,
-    session_id: &str,
-    user_id: &str,
-) -> Vec<String> {
-    let Some(existing_session) = get_owned_memory_session(inner, session_id, user_id) else {
-        return Vec::new();
-    };
-
-    let mut sessions = inner.sessions_by_token.write();
-
-    if is_grouped_client_session(&existing_session) {
-        let revoked_ids = sessions
-            .values()
-            .filter(|record| {
-                record.user_id == user_id
-                    && record.platform == existing_session.platform
-                    && record.client_id == existing_session.client_id
-            })
-            .map(|record| record.session_id.clone())
-            .collect::<Vec<_>>();
-
-        sessions.retain(|_, record| {
-            !(record.user_id == user_id
-                && record.platform == existing_session.platform
-                && record.client_id == existing_session.client_id)
-        });
-
-        return revoked_ids;
-    }
-
-    sessions.retain(|_, record| !(record.user_id == user_id && record.session_id == session_id));
-    vec![existing_session.id]
-}
-
-fn rename_memory_device(
-    inner: &Arc<SessionServiceInner>,
-    session_id: &str,
-    user_id: &str,
-    device_name: &str,
-) {
-    let Some(existing_session) = get_owned_memory_session(inner, session_id, user_id) else {
-        return;
-    };
-
-    let mut sessions = inner.sessions_by_token.write();
-
-    for record in sessions.values_mut() {
-        if is_grouped_client_session(&existing_session) {
-            if record.user_id == user_id
-                && record.platform == existing_session.platform
-                && record.client_id == existing_session.client_id
-                && record.expires_at > now_utc()
-            {
-                record.device_name = Some(device_name.to_string());
-            }
-        } else if record.user_id == user_id && record.session_id == session_id {
-            record.device_name = Some(device_name.to_string());
-        }
-    }
-}
-
-fn touch_memory_session(inner: &Arc<SessionServiceInner>, session_id: &str) {
-    let mut sessions = inner.sessions_by_token.write();
-    if let Some(record) = sessions
-        .values_mut()
-        .find(|record| record.session_id == session_id)
-    {
-        record.last_active_at = now_utc();
-    }
-}
-
-fn delete_memory_session(inner: &Arc<SessionServiceInner>, session_id: &str) -> Vec<String> {
-    let mut sessions = inner.sessions_by_token.write();
-    let mut revoked_ids = Vec::new();
-    sessions.retain(|_, record| {
-        let keep = record.session_id != session_id;
-        if !keep {
-            revoked_ids.push(record.session_id.clone());
-        }
-        keep
-    });
-    revoked_ids
-}
-
-fn delete_all_memory_sessions(inner: &Arc<SessionServiceInner>, user_id: &str) -> Vec<String> {
-    let mut sessions = inner.sessions_by_token.write();
-    let mut revoked_ids = Vec::new();
-    sessions.retain(|_, record| {
-        let keep = record.user_id != user_id;
-        if !keep {
-            revoked_ids.push(record.session_id.clone());
-        }
-        keep
-    });
-    revoked_ids
-}
-
-fn delete_other_memory_sessions(
-    inner: &Arc<SessionServiceInner>,
-    user_id: &str,
-    current_session_id: &str,
-) -> Vec<String> {
-    let mut sessions = inner.sessions_by_token.write();
-    let mut revoked_ids = Vec::new();
-    sessions.retain(|_, record| {
-        let keep = record.user_id != user_id || record.session_id == current_session_id;
-        if !keep {
-            revoked_ids.push(record.session_id.clone());
-        }
-        keep
-    });
-    revoked_ids
-}
-
-fn issue_memory_session(
-    inner: &Arc<SessionServiceInner>,
-    user_id: &str,
-    request: &RequestMetadata,
-    password_proved_at: Option<OffsetDateTime>,
-) -> CreatedSession {
-    let next_id = inner.next_id.fetch_add(1, Ordering::Relaxed);
-    let issued_at = now_utc();
-    let platform = normalize_session_platform(request.app_platform.as_deref());
-    let client_id =
-        normalized_session_client_id(request.app_platform.as_deref(), request.client_id.clone());
-    let token = format!("session-token-{next_id}-{:#x}", random::<u64>());
-    let session_id = hash_token(&token);
-    let mut sessions = inner.sessions_by_token.write();
-    let before = sessions
-        .values()
-        .filter(|existing| {
-            client_id.is_some()
-                && existing.user_id == user_id
-                && existing.platform == platform
-                && existing.client_id == client_id
-        })
-        .max_by_key(|existing| existing.last_active_at)
-        .cloned();
-    let device_name = before.and_then(|existing| existing.device_name);
-    let record = SessionRecord {
-        token: token.clone(),
-        session_id: session_id.clone(),
-        user_id: user_id.to_string(),
-        expires_at: issued_at + session_duration_for_platform(&platform),
-        created_at: issued_at,
-        last_active_at: issued_at,
-        platform: platform.clone(),
-        client_id: client_id.clone(),
-        client_tab: request.client_tab.clone(),
-        device_name,
-        ip_address: None,
-        browser_name: None,
-        browser_version: None,
-        os_name: None,
-        os_version: None,
-        password_proved_at,
-    };
-
-    if client_id.is_some() {
-        sessions.retain(|_, existing| {
-            !(existing.user_id == user_id
-                && existing.platform == platform
-                && existing.client_id == client_id
-                && existing.client_tab == request.client_tab)
-        });
-    }
-    sessions.insert(token.clone(), record.clone());
-
-    CreatedSession {
-        token,
-        session_id,
-        expires_at: record.expires_at,
-    }
-}
-
-#[cfg(test)]
-fn issue_memory_session_for_tests(
-    inner: &Arc<SessionServiceInner>,
-    user_id: &str,
-    platform: &str,
-    client_id: Option<&str>,
-) -> VerifiedSession {
-    let next_id = inner.next_id.fetch_add(1, Ordering::Relaxed);
-    let issued_at = now_utc();
-    let record = SessionRecord {
-        token: format!("test-token-{next_id}"),
-        session_id: format!("test-session-{next_id}"),
-        user_id: user_id.to_string(),
-        expires_at: now_utc() + session_duration_for_platform(platform),
-        created_at: issued_at,
-        last_active_at: issued_at,
-        platform: platform.to_string(),
-        client_id: client_id.map(ToOwned::to_owned),
-        client_tab: None,
-        device_name: None,
-        ip_address: None,
-        browser_name: None,
-        browser_version: None,
-        os_name: None,
-        os_version: None,
-        password_proved_at: Some(issued_at),
-    };
-
-    inner
-        .sessions_by_token
-        .write()
-        .insert(record.token.clone(), record.clone());
-
-    VerifiedSession {
-        token: record.token,
-        session_id: record.session_id,
-        user_id: record.user_id,
-        expires_at: record.expires_at,
-        platform: record.platform,
-        client_id: record.client_id,
-        password_proved_at: record.password_proved_at,
+            .expect("the test user should exist");
+        let created = self
+            .create_session(user_id, &verifier, &request, None)
+            .await
+            .expect("test session issuance should succeed");
+        self.verify_token(&created.token)
+            .await
+            .expect("created test session lookup should succeed")
+            .expect("created test session should verify")
     }
 }
 
@@ -1171,7 +550,6 @@ fn session_duration_for_platform(platform: &str) -> Duration {
     match platform {
         "web" => Duration::hours(24),
         "extension" => Duration::days(7),
-        "ios" | "android" | "mobile" | "desktop" => Duration::days(30),
         _ => Duration::days(30),
     }
 }
@@ -1192,10 +570,7 @@ fn normalize_session_platform(platform: Option<&str>) -> String {
     }
 }
 
-fn normalized_session_client_id(
-    _platform: Option<&str>,
-    client_id: Option<String>,
-) -> Option<String> {
+fn normalized_session_client_id(client_id: Option<String>) -> Option<String> {
     client_id.and_then(|value| {
         let trimmed = value.trim().to_string();
         if trimmed.is_empty() {
@@ -1227,29 +602,13 @@ fn snapshot_from_db_session(row: DbSessionRecord) -> SessionSnapshot {
         created_at: row.created_at,
         last_active_at: row.last_active_at,
         platform: normalize_session_platform(row.platform.as_deref()),
-        client_id: normalized_session_client_id(row.platform.as_deref(), row.client_id),
+        client_id: normalized_session_client_id(row.client_id),
         device_name: row.device_name,
         ip_address: row.ip_address,
         browser_name: row.browser_name,
         browser_version: row.browser_version,
         os_name: row.os_name,
         os_version: row.os_version,
-    }
-}
-
-fn snapshot_from_memory_session(record: SessionRecord) -> SessionSnapshot {
-    SessionSnapshot {
-        id: record.session_id,
-        created_at: record.created_at,
-        last_active_at: record.last_active_at,
-        platform: record.platform,
-        client_id: record.client_id,
-        device_name: record.device_name,
-        ip_address: record.ip_address,
-        browser_name: record.browser_name,
-        browser_version: record.browser_version,
-        os_name: record.os_name,
-        os_version: record.os_version,
     }
 }
 
