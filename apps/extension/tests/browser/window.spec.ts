@@ -477,16 +477,13 @@ test("what somebody writes stays when a click beside the window closes it", asyn
 			view.close();
 		});
 		await expect.poll(text).toBe("");
-		const kept = await helper.evaluate(async () =>
-			JSON.stringify([
-				await chrome.storage.local.get(),
-				await chrome.storage.session.get(),
-				{ ...localStorage },
-				{ ...sessionStorage },
-			]),
+		const kept = await helper.evaluate(() =>
+			JSON.stringify([{ ...localStorage }, { ...sessionStorage }]),
 		);
 		expect(kept).not.toContain("half-writ");
 		expect(kept).not.toContain("Library");
+		// It has no permission for another place.
+		expect(await helper.evaluate(() => "storage" in chrome)).toBe(false);
 
 		await open();
 		await expect.poll(written).toEqual(["Library", "mira", "half-writ"]);

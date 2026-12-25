@@ -953,7 +953,7 @@ test("a card and an address go into a checkout", async () => {
 			page
 				.frames()
 				.find((it) => it.url().endsWith("/list.html"))
-				?.getByRole("menuitem");
+				?.getByRole("menuitem", { name: "Mira at home" });
 		await expect.poll(() => row()?.textContent()).toContain(named);
 		await page.evaluate(() => {
 			const more = document.createElement("input");
