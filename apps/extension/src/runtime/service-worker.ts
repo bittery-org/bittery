@@ -5,6 +5,7 @@
  */
 
 import { answerServers } from "./ask-server";
+import { listenToShortcuts } from "./shortcuts";
 import {
 	APP_PORT,
 	type AskTab,
@@ -108,3 +109,4 @@ chrome.runtime.onMessage.addListener((message, sender, answer) => {
 });
 
 answerServers(wake);
+listenToShortcuts(wake);

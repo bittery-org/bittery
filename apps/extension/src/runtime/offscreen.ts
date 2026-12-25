@@ -27,6 +27,7 @@ import { createPasskeyDesk } from "./passkey-desk";
 import { createSaveDesk } from "./save-desk";
 import { HAS_PASSWORD_FIELD, SHOW_QUESTION } from "./save-messages";
 import { createServerDesk } from "./server-desk";
+import { createShortcutDesk } from "./shortcut-desk";
 import { createShownDesk } from "./shown-desk";
 import {
 	APP_PORT,
@@ -163,5 +164,12 @@ serveCallers(chrome.runtime.onConnect, {
 		tell: save.tell,
 		noteUse: app.noteUse,
 		activeAccount: () => activeAccount.read(),
+	}),
+	shortcuts: createShortcutDesk(client, {
+		allow: fill.allow,
+		tellPage: async (tabId, message) =>
+			(await askTab(tabId, message))?.answer === true,
+		openWindow,
+		app,
 	}),
 });

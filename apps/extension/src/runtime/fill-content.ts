@@ -22,6 +22,7 @@ import {
 	type ToFillPage,
 	type WantedValue,
 } from "./fill-messages";
+import type { Shortcut } from "./shortcut-messages";
 import { learnShown, shownFields, wasShown } from "./shown-content";
 import { connectToRuntime, FILL_PORT } from "./wake";
 
@@ -50,6 +51,13 @@ const FROM_ITEM: Partial<Record<FieldValue, [FillKind, PageValue]>> = {
 	country: ["person", "country"],
 	dateOfBirth: ["person", "dateOfBirth"],
 };
+
+const MEANS = {
+	userName: "username",
+	password: "currentPassword",
+	oneTimeCode: "code",
+	newPassword: "newPassword",
+} satisfies Record<Exclude<Shortcut, "login">, FieldValue>;
 
 export interface Field {
 	input: Control;
@@ -202,8 +210,13 @@ export function newPasswordFields(root: Document): Field[] {
 	return fields.filter(({ part }) => part === was?.part);
 }
 
-export const fillNewPassword = () =>
-	askFor(newPasswordFields(document), (values) => ({ type: "wanted", values }));
+/** Into the field that somebody named, with the one to repeat it when Bittery knows both. */
+export function fillNewPassword(input?: Control): Promise<void> {
+	const known = newPasswordFields(document);
+	if (input && !known.some((it) => it.input === input))
+		return fillField(input, "newPassword");
+	return askFor(known, (values) => ({ type: "wanted", values }));
+}
 
 async function lookForFields(): Promise<PageFields> {
 	await learnFields().catch(() => {});
@@ -219,6 +232,23 @@ async function lookForFields(): Promise<PageFields> {
 export async function fillPage(): Promise<void> {
 	await learnFields();
 	return askFor(pageFields(document), (values) => ({ type: "wanted", values }));
+}
+
+/** Into exactly this field, also where Bittery does not know what it is for. */
+export function fillField(
+	input: Control,
+	value: Exclude<Shortcut, "login">,
+): Promise<void> {
+	const field = { input, part: input, kind: "login", value } as const;
+	return askFor([{ ...field, meaning: MEANS[value] }], (values) => ({
+		type: "wanted",
+		values,
+	}));
+}
+
+export async function hasLoginFields(): Promise<boolean> {
+	await learnFields().catch(() => {});
+	return pageFields(document).some(({ kind }) => kind === "login");
 }
 
 /** What the page wants after the first step, and whose sign-in it says that this is. */

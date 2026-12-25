@@ -1,0 +1,93 @@
+import { expect, test } from "bun:test";
+import type { RuntimeClient } from "@bittery/client-runtime/client";
+import { createShortcutDesk } from "../../src/runtime/shortcut-desk";
+import type { Shortcut } from "../../src/runtime/shortcut-messages";
+
+const origin = "https://leine-bank.example";
+const login = (itemId: string, losesEncryption = false) => ({
+	accountId: "a",
+	itemId,
+	losesEncryption,
+});
+
+async function press(
+	shortcut: Shortcut,
+	{
+		logins = [login("bank")],
+		address = `${origin}/login?token=secret`,
+		access = "unlocked",
+		hasField = true,
+		more = {},
+	}: {
+		logins?: ReturnType<typeof login>[];
+		address?: string;
+		access?: string;
+		hasField?: boolean;
+		more?: object;
+	} = {},
+) {
+	const did: unknown[] = [];
+	const client = {
+		session: () => ({
+			getSnapshot: () => ({ accounts: [{ accountId: "a", access }] }),
+		}),
+		findLogins: async () => ({ logins, ...more }),
+	} as unknown as RuntimeClient;
+	const desk = createShortcutDesk(client, {
+		allow: ({ itemId, origin }) => did.push(`allow ${itemId} ${origin}`),
+		tellPage: async (_tabId, { how }) => {
+			did.push(how);
+			return hasField;
+		},
+		openWindow: async () => did.push("window") > 0,
+		app: { noteUse: () => {}, settled: async () => {} },
+	});
+	desk.serveBrowser({
+		disconnect: () => {},
+		onMessage: {
+			addListener: (say: (it: unknown) => void) =>
+				say({ shortcut, tabId: 7, address }),
+		},
+	} as unknown as chrome.runtime.Port);
+	await new Promise((resolve) => setTimeout(resolve, 2));
+	return did;
+}
+
+test("the keys take the login that was used last, and a single value asks whose it is", async () => {
+	const two = { logins: [login("last"), login("other")] };
+	const allowed = `allow last ${origin}`;
+	expect(await press("login", two)).toEqual([allowed, "fill"]);
+	expect(await press("password", two)).toEqual(["list"]);
+	expect(await press("password")).toEqual([`allow bank ${origin}`, "fill"]);
+});
+
+test("whatever needs a word first only opens the list", async () => {
+	const similar = { login: login("bank"), isSuspicious: true };
+	for (const page of [
+		{ access: "locked" },
+		{ logins: [login("bank", true)] },
+		{ address: "http://leine-bank.example/login" },
+		{ logins: [], more: { similar } },
+		{ logins: [], more: { sameHost: [login("nas")] } },
+	])
+		for (const shortcut of ["login", "password"] as const)
+			expect({ page, did: await press(shortcut, page) }).toEqual({
+				page,
+				did: ["list"],
+			});
+	// Nobody has a new password before they have seen how long it is.
+	expect(await press("newPassword")).toEqual(["list"]);
+});
+
+test("without a login or a field the window opens", async () => {
+	expect(await press("login", { logins: [] })).toEqual(["window"]);
+	const plain = { address: "http://leine-bank.example/join" };
+	expect(await press("newPassword", plain)).toEqual(["window"]);
+	expect(await press("login", { hasField: false })).toEqual([
+		`allow bank ${origin}`,
+		"fill",
+		"window",
+	]);
+	const locked = { access: "locked", hasField: false };
+	expect(await press("password", locked)).toEqual(["list", "window"]);
+});

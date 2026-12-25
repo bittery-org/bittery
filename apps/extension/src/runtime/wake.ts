@@ -1,5 +1,6 @@
 import type { NEXT_STEP } from "./fill-messages";
 import type { HAS_PASSWORD_FIELD, SHOW_QUESTION } from "./save-messages";
+import type { AtField } from "./shortcut-messages";
 
 export const OFFSCREEN_PAGE = "offscreen.html";
 export const WAKE = "bittery:wake";
@@ -38,7 +39,11 @@ export interface OpenApp {
 export interface AskTab {
 	type: "bittery:ask-tab";
 	tabId: number;
-	question: typeof HAS_PASSWORD_FIELD | typeof SHOW_QUESTION | typeof NEXT_STEP;
+	question:
+		| typeof HAS_PASSWORD_FIELD
+		| typeof SHOW_QUESTION
+		| typeof NEXT_STEP
+		| AtField;
 }
 
 /** `null` when the tab is gone or shows nothing that Bittery can talk to. */

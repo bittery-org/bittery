@@ -4,5 +4,20 @@
 	},
 	"extDescription": {
 		"message": "Passwörter und Passkeys, auf deinem Gerät verschlüsselt. Zero-Knowledge-Autofill."
+	},
+	"menuLogin": {
+		"message": "Login ausfüllen"
+	},
+	"menuUserName": {
+		"message": "Nur Benutzername"
+	},
+	"menuPassword": {
+		"message": "Nur Passwort"
+	},
+	"menuCode": {
+		"message": "Nur Code"
+	},
+	"menuNewPassword": {
+		"message": "Starkes Passwort"
 	}
 }

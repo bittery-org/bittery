@@ -20,6 +20,7 @@ export default defineManifest({
 	minimum_chrome_version: "127",
 	permissions: [
 		"clipboardWrite",
+		"contextMenus",
 		"nativeMessaging",
 		"offscreen",
 		"unlimitedStorage",
@@ -35,6 +36,13 @@ export default defineManifest({
 			32: "icons/icon-32.png",
 			48: "icons/icon-48.png",
 			128: "icons/icon-128.png",
+		},
+	},
+	commands: {
+		// Somebody can choose other keys in the browser.
+		"fill-in": {
+			suggested_key: { default: "Ctrl+Shift+L", mac: "Command+Shift+L" },
+			description: "__MSG_menuLogin__",
 		},
 	},
 	background: {
