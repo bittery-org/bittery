@@ -795,7 +795,7 @@ function buildJsonIdentityData(
 
 	const phone = readString(identity?.phone)?.trim();
 	const phoneNumbers: PhoneNumber[] = phone
-		? [{ id: `${itemId}-phone-1`, label: "Phone", number: phone }]
+		? [{ id: `${itemId}-phone-1`, label: "Other", number: phone }]
 		: [];
 
 	// Bittery has no dedicated slots for these, so they become custom fields
