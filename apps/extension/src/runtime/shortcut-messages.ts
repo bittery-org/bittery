@@ -12,6 +12,9 @@ export type Shortcut =
 			"userName" | "password" | "oneTimeCode" | "newPassword"
 	  >;
 
+/** What a login has for a single field. */
+export type OnlyValue = Exclude<Shortcut, "login" | "newPassword">;
+
 /** From the service worker. The browser names the page, and no website can send this. */
 export interface FromKeys {
 	shortcut: Shortcut;

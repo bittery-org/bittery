@@ -5,6 +5,7 @@ import type {
 import type { ShownValue } from "../lib/field-detection/shown";
 import type { FillKind } from "./fill-messages";
 import type { SaveAnswer } from "./save-messages";
+import type { OnlyValue } from "./shortcut-messages";
 
 /** To the page: open the list again at the field where it was. It answers whether that field is there. */
 export const LIST_AGAIN = "bittery:list-again";
@@ -15,7 +16,9 @@ export type PointStep = ShownValue | "done";
 /** From the content script. */
 export type OpenList =
 	/** Somebody went into a field of this kind, or there is a question for them. */
-	| { type: "open"; kind: "login" | "question" }
+	| { type: "open"; kind: "question" }
+	/** With `only` nothing else goes into the page, and `isCode` stands for a field for a one-time code. */
+	| { type: "open"; kind: "login"; only?: OnlyValue; isCode: boolean }
 	/** The page has fields for these. */
 	| { type: "open"; kind: "card" | "person"; values: PageValue[] }
 	/** Into a field for a new password, which takes this many characters at most. */
@@ -41,6 +44,19 @@ export interface ListRow {
 	losesEncryption: boolean;
 }
 
+export interface CodeLogin {
+	title: string;
+	userName: string;
+	vaultName: string;
+	/** Everybody else who would get the codes. */
+	otherPeople: number;
+}
+
+export type CodeStep =
+	| { type: "offer" | "notFound" }
+	/** The page has a code. `chosen` is the login that it names, if there is one. */
+	| { type: "confirm"; chosen: number | null };
+
 /** What the list says. A name of an entry, never a secret. */
 export type ListContent =
 	/** With `gives` the rows say what goes into the page. */
@@ -50,7 +66,9 @@ export type ListContent =
 	/** The address looks like the one of a saved login. */
 	| { type: "similar"; isSuspicious: boolean }
 	/** How long a new password can be here. */
-	| { type: "newPassword"; length: number; longest: number };
+	| { type: "newPassword"; length: number; longest: number }
+	/** These logins have no one-time codes yet. */
+	| { type: "code"; host: string; logins: CodeLogin[]; step: CodeStep };
 
 export interface PointContent {
 	type: "point";
@@ -65,6 +83,10 @@ export type FromListFrame =
 	| { type: "choose"; row: number }
 	/** A new password like this. */
 	| { type: "makePassword"; length: number; symbols: boolean }
+	/** Bittery is to look for the QR code of the page. */
+	| { type: "readCode" }
+	/** The place in `logins`. */
+	| { type: "setUpCode"; login: number }
 	| { type: "openWindow" }
 	/** With the desktop app where that is possible, and else with the window. */
 	| { type: "unlock" }

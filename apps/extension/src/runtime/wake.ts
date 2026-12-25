@@ -32,6 +32,13 @@ export interface OpenWindow {
 	tabId: number;
 }
 
+/** What somebody sees in this tab now. The answer is the address of the picture. */
+export interface TakePicture {
+	type: "bittery:take-picture";
+	tabId: number;
+	origin: string;
+}
+
 /** Asks for a Port with this name behind `APP_PORT`. No website can know it. */
 export interface OpenApp {
 	type: "bittery:open-app";

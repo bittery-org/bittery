@@ -4,6 +4,7 @@
  */
 
 import type { RuntimeClient } from "@bittery/client-runtime/client";
+import { targetsFor } from "./code-desk";
 import type { FillWish } from "./fill-messages";
 import { hasEncryption } from "./list-desk";
 import {
@@ -20,7 +21,10 @@ export interface ShortcutDesk {
 }
 
 export function createShortcutDesk(
-	client: Pick<RuntimeClient, "session" | "findLogins">,
+	client: Pick<
+		RuntimeClient,
+		"session" | "findLogins" | "items" | "readTotpLink" | "setLoginCode"
+	>,
 	{
 		allow,
 		tellPage,
@@ -55,9 +59,18 @@ export function createShortcutDesk(
 		}
 		const { logins, similar, sameHost } = await client.findLogins(origin);
 		const login = meant(shortcut, logins);
-		if (login && !login.losesEncryption && hasEncryption(origin)) {
+		const lacksCode =
+			shortcut === "oneTimeCode" &&
+			(await targetsFor(client, logins)).length > 0;
+		if (
+			login &&
+			!lacksCode &&
+			!login.losesEncryption &&
+			hasEncryption(origin)
+		) {
 			const { accountId, itemId } = login;
-			allow({ tabId, origin, accountId, itemId, isForeign: false });
+			const only = shortcut === "login" ? undefined : [shortcut];
+			allow({ tabId, origin, accountId, itemId, isForeign: false, only });
 			if (await show("fill")) return;
 		} else if (logins.length > 0 || similar || sameHost?.length) {
 			if (await show("list")) return;

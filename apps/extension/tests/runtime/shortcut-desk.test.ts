@@ -7,6 +7,7 @@ const origin = "https://leine-bank.example";
 const login = (itemId: string, losesEncryption = false) => ({
 	accountId: "a",
 	itemId,
+	isExact: true,
 	losesEncryption,
 });
 
@@ -17,12 +18,14 @@ async function press(
 		address = `${origin}/login?token=secret`,
 		access = "unlocked",
 		hasField = true,
+		hasCode = true,
 		more = {},
 	}: {
 		logins?: ReturnType<typeof login>[];
 		address?: string;
 		access?: string;
 		hasField?: boolean;
+		hasCode?: boolean;
 		more?: object;
 	} = {},
 ) {
@@ -32,9 +35,25 @@ async function press(
 			getSnapshot: () => ({ accounts: [{ accountId: "a", access }] }),
 		}),
 		findLogins: async () => ({ logins, ...more }),
+		items: () => ({
+			subscribe: () => () => {},
+			getSnapshot: () => ({
+				state: "ready",
+				value: {
+					vaults: [{ vaultId: "home", name: "Private", members: [{}] }],
+					items: logins.map(({ itemId }) => ({
+						itemId,
+						vaultId: "home",
+						hasTotp: hasCode,
+						data: { category: "login", data: { title: itemId } },
+					})),
+				},
+			}),
+		}),
 	} as unknown as RuntimeClient;
 	const desk = createShortcutDesk(client, {
-		allow: ({ itemId, origin }) => did.push(`allow ${itemId} ${origin}`),
+		allow: ({ itemId, origin, only }) =>
+			did.push(`allow ${itemId} ${origin}${only ? ` ${only}` : ""}`),
 		tellPage: async (_tabId, { how }) => {
 			did.push(how);
 			return hasField;
@@ -58,7 +77,16 @@ test("the keys take the login that was used last, and a single value asks whose 
 	const allowed = `allow last ${origin}`;
 	expect(await press("login", two)).toEqual([allowed, "fill"]);
 	expect(await press("password", two)).toEqual(["list"]);
-	expect(await press("password")).toEqual([`allow bank ${origin}`, "fill"]);
+	expect(await press("password")).toEqual([
+		`allow bank ${origin} password`,
+		"fill",
+	]);
+	expect(await press("oneTimeCode")).toEqual([
+		`allow bank ${origin} oneTimeCode`,
+		"fill",
+	]);
+	// The list offers to set them up.
+	expect(await press("oneTimeCode", { hasCode: false })).toEqual(["list"]);
 });
 
 test("whatever needs a word first only opens the list", async () => {

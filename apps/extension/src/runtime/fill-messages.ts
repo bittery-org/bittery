@@ -66,7 +66,7 @@ export interface FillWish {
 	itemId: string;
 	/** They saw that the Login belongs to another address. */
 	isForeign: boolean;
-	/** What they have read that goes into the page, for a card or a person. Nothing else does. */
+	/** Nothing else goes over, neither here nor later. Of a card or a person it is what they have read. */
 	only?: readonly PageValue[];
 	/** They show the page's fields first, and that takes a while. */
 	points?: boolean;
