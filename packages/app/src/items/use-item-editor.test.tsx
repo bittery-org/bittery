@@ -104,8 +104,20 @@ const shown = {
 	id: "item",
 	accountId: "account",
 	vaultId: "vault",
-	projection: { itemId: "item", editGuard: { contentId: "as it was" } },
-} as unknown as RuntimeListItem;
+	title: "Shop",
+	projection: {
+		accountId: "account",
+		itemId: "item",
+		vaultId: "vault",
+		data: { category: "login", data: { title: "Shop" } },
+		favorite: false,
+		changedBy: { type: "you" },
+		status: "authoritative",
+		editGuard: { contentId: "as it was", itemId: "item", vaultId: "vault" },
+		createdAt: "2026-01-01",
+		updatedAt: "2026-01-01",
+	},
+} as RuntimeListItem;
 const files = { added: [], renamed: [], removed: [] };
 const typed: ItemChange = {
 	data: { title: "Typed" },
@@ -494,7 +506,13 @@ test("no file is touched when Core refuses the rest of the form", async () => {
 	});
 	const form = openedForm();
 	const change = { ...typed, files: { ...files, removed: ["old"] } };
-	await expect(form.result.current.submit(change, done)).rejects.toThrow();
+	await expect(form.result.current.submit(change, done)).rejects.toThrow(
+		"refused",
+	);
+	expect(checkItem.mock.calls).toEqual([
+		[{ item: shown.projection, data: typed.data }],
+	]);
 	expect(remove).not.toHaveBeenCalled();
+	expect(updateItem).not.toHaveBeenCalled();
 	expect(form.result.current.item).not.toBeNull();
 });

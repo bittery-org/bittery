@@ -74,7 +74,7 @@ const drafts: ItemDraft[] = [
 	},
 ];
 const attachmentBytes = new Uint8Array(140_000).map((_, index) => index % 256);
-async function fixture(withAttachment = false) {
+async function fixture(...fileNames: string[]) {
 	const transport = createFakeRuntimeTransport();
 	const runtime = createRuntimeClient({ transport });
 	const releases = [
@@ -153,20 +153,18 @@ async function fixture(withAttachment = false) {
 			updatedAt: "2026-09-01",
 			changedBy: { type: "you" as const },
 			attachments:
-				withAttachment && index === 0
-					? [
-							{
-								accountId,
-								itemId: "item-0",
-								vaultId: "vault",
-								attachmentId: "attachment",
-								name: "../résumé.bin",
-								contentType: "application/octet-stream",
-								fileSize: attachmentBytes.length,
-								uploadedBy: "user",
-								createdAt: "2026-01-01",
-							},
-						]
+				index === 0
+					? fileNames.map((name, number) => ({
+							accountId,
+							itemId: "item-0",
+							vaultId: "vault",
+							attachmentId: `attachment-${number}`,
+							name,
+							contentType: "application/octet-stream",
+							fileSize: attachmentBytes.length,
+							uploadedBy: "user",
+							createdAt: "2026-01-01",
+						}))
 					: [],
 		})),
 	};
@@ -204,14 +202,14 @@ async function fixture(withAttachment = false) {
 					},
 				},
 			}),
-		answerDownload: () =>
+		answerDownload: (number = 0) =>
 			transport.answer(
 				{
 					type: "succeeded",
 					value: {
 						type: "attachmentDownloaded",
 						accountId,
-						attachmentId: "attachment",
+						attachmentId: `attachment-${number}`,
 					},
 				},
 				new Blob([attachmentBytes]),
@@ -274,7 +272,7 @@ test("archives all categories, favorites and fields from Runtime without a beare
 });
 
 test("contains the bytes of each file once, and says which Item they belong to", async () => {
-	const f = await fixture(true);
+	const f = await fixture("../résumé.bin");
 	try {
 		const exporting = f.export();
 		await f.transport.settled();
@@ -315,7 +313,7 @@ test("contains the bytes of each file once, and says which Item they belong to",
 });
 
 test("an unauthenticated or failed Attachment never produces a completed partial archive", async () => {
-	const f = await fixture(true);
+	const f = await fixture("../résumé.bin");
 	try {
 		const exporting = f.export();
 		const rejected = exporting.catch((error: unknown) => error);
@@ -403,3 +401,31 @@ for (const moment of ["before", "building-archive"] as const) {
 		}
 	});
 }
+
+test("whoever reads the archive again hears which files stay behind, and of which Item", async () => {
+	const f = await fixture("contract.pdf", "film.mov");
+	try {
+		const exporting = f.export();
+		await f.transport.settled();
+		f.answerExport();
+		for (const number of [0, 1]) {
+			await f.transport.settled();
+			f.answerDownload(number);
+		}
+		const archive = new File([await exporting], "own.bttrx");
+		const { sourceItems, warnings } =
+			await bitteryBttrxImportProvider.parse(archive);
+		expect(sourceItems).toHaveLength(drafts.length);
+		expect(warnings).toEqual([
+			{
+				code: "attachments-skipped",
+				params: {
+					title: drafts[0]?.data.title ?? "",
+					files: "contract.pdf, film.mov",
+				},
+			},
+		]);
+	} finally {
+		await f.close();
+	}
+});
