@@ -248,9 +248,16 @@ test("the buttons that show and copy have names in both languages", async ({
 					}),
 				),
 			).toHaveCount(1);
-		const show = button(PASSWORD, uiTextIn(locale, "ui_show"));
+		const names = { label: uiTextIn(locale, PASSWORD) };
+		const show = button(
+			PASSWORD,
+			uiTextIn(locale, "vaults_detail_items_detail_action_show_field", names),
+		);
 		await show.click();
-		await button(PASSWORD, uiTextIn(locale, "ui_hide")).click();
+		await button(
+			PASSWORD,
+			uiTextIn(locale, "vaults_detail_items_detail_action_hide_field", names),
+		).click();
 		await expect(show).toHaveCount(1);
 	}
 
