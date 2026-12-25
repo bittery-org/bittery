@@ -315,6 +315,9 @@ jobs:
         working-directory: apps/android
         run: ./gradlew -Pabis=arm64-v8a :app:testDebugUnitTest :app:lintDebug :app:assembleRelease
 
+      - name: Other apps can start only what they should
+        run: node apps/android/scripts/check-exported.mjs
+
       - name: The libraries fit phones with large memory pages
         run: node scripts/check-android-page-size.mjs apps/android/app/build/outputs/apk/release/*.apk
 
