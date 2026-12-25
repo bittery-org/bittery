@@ -1,4 +1,6 @@
-use super::vault_key::{sealing_key, unwrap_vault_key, wrap_sealing_key, VaultKeyMaterial};
+use super::vault_key::{
+    sealing_key, unwrap_vault_key, wrap_for_this_account, wrap_sealing_key, VaultKeyMaterial,
+};
 use super::*;
 use crate::{
     http_transport::{HttpHeader, HttpMethod},
@@ -75,9 +77,15 @@ pub(super) fn edit_conflict(
     if item.vault_id != guard.vault_id {
         return Ok(Some(RejectionCode::SourceVaultMismatch));
     }
+    if item.deleted_at.is_some() {
+        return Ok(Some(RejectionCode::ItemTrashed));
+    }
     let vault = state
         .vault(&item.vault_id)
         .ok_or_else(|| invalid("the selected Vault is not visible in this Replica"))?;
+    if vault.role == AuthorityVaultRole::ReadOnly {
+        return Ok(Some(RejectionCode::VaultReadOnly));
+    }
     let content = open_current(state, material, vault, item, content_key.as_ref())?;
     let content = super::item_content::decode_item_plaintext(&content, &item.category)?;
     let is_same = content_id(&content) == guard.content_id;
@@ -146,11 +154,6 @@ pub(super) enum ExistingItemIntent {
     Update {
         draft: Box<ItemDraft>,
         guard: crate::protocol::ItemEditGuard,
-    },
-    /// An edit that does not fit any more. It is never sent.
-    Refused {
-        draft: Box<ItemDraft>,
-        reason: RejectionCode,
     },
     RemovePasskey {
         guard: crate::protocol::ItemEditGuard,
@@ -453,7 +456,7 @@ impl Runtime {
         intent: ExistingItemIntent,
         accepted_at: &str,
     ) -> Result<OperationRecord, RuntimeError> {
-        let mut current = state.current_item(item_id);
+        let current = state.current_item(item_id);
         let intent = match intent {
             ExistingItemIntent::Update { mut draft, guard } => {
                 if guard.item_id != item_id {
@@ -477,9 +480,14 @@ impl Runtime {
                     // Nothing of the current Item may be overwritten, and nothing the person typed may
                     // get lost.
                     (Some(reason), _) => {
-                        let shown = item_of_the_form(&guard, &draft, accepted_at);
-                        current = Some((shown, None));
-                        ExistingItemIntent::Refused { draft, reason }
+                        return keep_refused_form(
+                            state,
+                            material,
+                            &guard,
+                            &draft,
+                            reason,
+                            accepted_at,
+                        );
                     }
                 }
             }
@@ -618,13 +626,8 @@ impl Runtime {
             value: format!("\"{expected_version}\""),
         };
         let private_update = matches!(&intent, ExistingItemIntent::PrivateUpdate { .. });
-        let rejected = match &intent {
-            ExistingItemIntent::Refused { reason, .. } => Some(*reason),
-            _ => None,
-        };
         let (kind, method, path, mut headers, body, operation_vault_id) = match intent {
             ExistingItemIntent::Update { mut draft, .. }
-            | ExistingItemIntent::Refused { mut draft, .. }
             | ExistingItemIntent::PrivateUpdate { mut draft } => {
                 if authority_item_category(draft.category()) != item.category {
                     return Err(RuntimeError::new(
@@ -641,27 +644,19 @@ impl Runtime {
                             "ordinary Item edits cannot submit private credentials",
                         ));
                     }
-                    // A refused edit takes over nothing from the Item that it does not fit.
-                    if rejected.is_none() {
-                        let stored = open_current(
-                            state,
-                            master_unlock_key,
-                            source_vault,
-                            item,
-                            content_key,
-                        )?;
-                        let mut stored =
-                            super::item_content::decode_item_plaintext(&stored, &item.category)?;
-                        draft.keep_what_no_form_decides(&stored);
-                        if let (ItemDraft::Login(login), ItemDraft::Login(stored)) =
-                            (draft.as_mut(), &mut stored)
-                        {
-                            login.passkeys = std::mem::take(&mut stored.passkeys);
-                            let previous = stored.password.as_deref();
-                            apply_login_password_history(login, previous, accepted_at);
-                        }
-                        stored.zeroize();
+                    let stored =
+                        open_current(state, master_unlock_key, source_vault, item, content_key)?;
+                    let mut stored =
+                        super::item_content::decode_item_plaintext(&stored, &item.category)?;
+                    draft.keep_what_no_form_decides(&stored);
+                    if let (ItemDraft::Login(login), ItemDraft::Login(stored)) =
+                        (draft.as_mut(), &mut stored)
+                    {
+                        login.passkeys = std::mem::take(&mut stored.passkeys);
+                        let previous = stored.password.as_deref();
+                        apply_login_password_history(login, previous, accepted_at);
                     }
+                    stored.zeroize();
                 }
                 let plaintext = Zeroizing::new(item_plaintext(&draft).map_err(|_| {
                     RuntimeError::new(
@@ -853,37 +848,78 @@ impl Runtime {
             sealed_under,
             superseded: false,
             applied: false,
-            rejected,
+            rejected: None,
             position: 0,
         })
     }
 }
 
-/// Stands for the Item as the form showed it, so that an edit which does not fit any more can be kept
-/// in the Vault where the person made it. The content comes from the form.
-fn item_of_the_form(
+/// Keeps what somebody wrote for an Item that they can no longer change like this, until they save it as a
+/// new one or let it go. It is never sent. The Vault may be gone together with its key, so it is sealed
+/// under a key of its own that only this Account opens.
+fn keep_refused_form(
+    state: &AccountState,
+    material: &VaultKeyMaterial,
     guard: &crate::protocol::ItemEditGuard,
     draft: &ItemDraft,
+    reason: RejectionCode,
     accepted_at: &str,
-) -> AuthorityItemRecord {
-    AuthorityItemRecord {
-        id: guard.item_id.clone(),
+) -> Result<OperationRecord, RuntimeError> {
+    const VERSION: i32 = 1;
+    let key = Zeroizing::new(bittery_crypto_core::generate_encryption_key());
+    let encrypted_vault_key = wrap_for_this_account(key.as_slice(), material)
+        .ok_or_else(|| invalid("the changed Item could not be kept"))?;
+    let plaintext =
+        Zeroizing::new(item_plaintext(draft).map_err(|_| operation_serialization_error())?);
+    let context = AadContext {
         vault_id: guard.vault_id.clone(),
-        category: authority_item_category(draft.category()),
-        favorite: false,
-        encrypted_data: String::new(),
-        encryption_iv: String::new(),
-        encryption_algorithm: String::new(),
-        version: 1,
-        encryption_version: 1,
-        encrypted_by_user_id: String::new(),
-        last_modified_by: String::new(),
-        created_at: accepted_at.to_owned(),
-        updated_at: accepted_at.to_owned(),
-        in_vault_since: accepted_at.to_owned(),
-        deleted_at: None,
-        attachments: Vec::new(),
-    }
+        entity_id: guard.item_id.clone(),
+        entity_type: "item".into(),
+        version: VERSION as u64,
+        user_id: state.user_id.clone(),
+    };
+    let sealed = encrypt_with_aad(&plaintext, key.as_slice(), &context)
+        .map_err(|_| invalid("the changed Item could not be encrypted"))?;
+    require_storable_item(&sealed.ciphertext)?;
+    Ok(OperationRecord {
+        operation_id: bittery_crypto_core::generate_uuid(),
+        accepted_as: None,
+        stands_for: Vec::new(),
+        accepted_at: accepted_at.to_owned(),
+        kind: OperationKind::UpdateItem,
+        request: ImmutableHttpRequest {
+            method: HttpMethod::Patch,
+            path: format!("/api/v1/items/{}", guard.item_id),
+            headers: Vec::new(),
+            body: Vec::new(),
+        },
+        target: ResourceRef::Item {
+            item_id: guard.item_id.clone(),
+            vault_id: guard.vault_id.clone(),
+        },
+        overlay: Some(ItemOverlay {
+            category: authority_item_category(draft.category()),
+            encrypted_data: sealed.ciphertext,
+            encryption_iv: sealed.iv,
+            encryption_algorithm: sealed.algorithm,
+            encryption_version: VERSION,
+            encrypted_by_user_id: state.user_id.clone(),
+            version: VERSION,
+            created_at: accepted_at.to_owned(),
+            updated_at: accepted_at.to_owned(),
+            deleted_at: None,
+            attachments: Vec::new(),
+            permanently_deleted: false,
+        }),
+        sealed_under: Some(SealedUnder {
+            key_version: 0,
+            encrypted_vault_key,
+        }),
+        superseded: false,
+        applied: false,
+        rejected: Some(reason),
+        position: 0,
+    })
 }
 
 /// The content of an Item under the key of its Vault, or under the one that a waiting change used.

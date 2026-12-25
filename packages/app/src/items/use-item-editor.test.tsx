@@ -12,6 +12,7 @@ const checkItem = mock(async (_input: object) => {});
 const success = mock((_message: string) => {});
 const failed = mock((_message: string, _options: object) => {});
 let vaults = [{ id: "vault" }];
+let isOn = false;
 const ui = await import("@bittery/ui");
 mock.module("@bittery/ui", () => ({
 	...ui,
@@ -20,7 +21,8 @@ mock.module("@bittery/ui", () => ({
 const { useState } = await import("react");
 mock.module("@bittery/client-runtime/react", () => ({
 	useAccountPresentationState: () => useState(null),
-	useRuntimeItemsView: () => ({ vaults }),
+	useRuntimeItemsView: () => ({ accountId: "account", vaults }),
+	useRuntimeTravelMode: () => ({ state: "ready", value: { isOn } }),
 }));
 mock.module("../runtime/use-runtime-item-mutations", () => ({
 	useUpdateItem: () => ({ mutateAsync: updateItem, isPending: false }),
@@ -48,6 +50,7 @@ const { useItemEditor } = await import("./use-item-editor");
 afterEach(() => {
 	cleanup();
 	vaults = [{ id: "vault" }];
+	isOn = false;
 	for (const spy of [
 		updateItem,
 		checkItem,
@@ -109,7 +112,7 @@ test("a form says when the edit was kept and not saved", async () => {
 	expect(form.result.current.item).toBeNull();
 });
 
-test("a form stays open when the edit fails, and closes with its Vault", async () => {
+test("a form stays open when the edit fails or its Vault is gone, and a journey closes it", async () => {
 	updateItem.mockImplementationOnce(async () => {
 		throw new Error("full");
 	});
@@ -121,6 +124,9 @@ test("a form stays open when the edit fails, and closes with its Vault", async (
 	});
 	expect(form.result.current.item).toBe(shown);
 	vaults = [];
+	form.rerender();
+	expect(form.result.current.item).toBe(shown);
+	isOn = true;
 	form.rerender();
 	expect(form.result.current.item).toBeNull();
 });

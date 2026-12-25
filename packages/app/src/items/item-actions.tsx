@@ -40,7 +40,7 @@ import type { FileProgress, ItemChange } from "./entry/use-entry-form";
 import { type Item, ItemsWithOpened, useItems } from "./items-provider";
 import { NewItemDialog } from "./new-item-dialog";
 import { useOpenItem } from "./open-item";
-import { useItemEditor } from "./use-item-editor";
+import { useIsLeftBehind, useItemEditor } from "./use-item-editor";
 
 /** What the open card shows instead of the Item. */
 export type CardView = "edit" | "share" | "links";
@@ -111,7 +111,8 @@ export function ItemActionsProvider({ children }: { children: ReactNode }) {
 		mutationFn: (input: DuplicateItemInput, signal) =>
 			runtime.duplicateItem(input, { signal }),
 	});
-	const { editor, view, show, turnBack, closeView } = useCardView(accountId);
+	const { editor, shared, view, show, turnBack, closeView } =
+		useCardView(accountId);
 	const leave = useLeave();
 
 	/** Nothing is saved with a key that nobody has confirmed. Once it is cleared up, the work goes on. */
@@ -286,7 +287,7 @@ export function ItemActionsProvider({ children }: { children: ReactNode }) {
 		?.id;
 	return (
 		<ActionsContext.Provider value={actions}>
-			<ItemsWithOpened opened={editor.item}>
+			<ItemsWithOpened opened={editor.item} shared={shared}>
 				<CreatedLinkProvider>{children}</CreatedLinkProvider>
 			</ItemsWithOpened>
 			<NewItemDialog
@@ -322,10 +323,11 @@ function useCardView(accountId: string | null) {
 	const leave = useLeave();
 	const editor = useItemEditor(accountId);
 	const [turned, setTurned] = useAccountPresentationState<{
-		itemId: string;
+		item: Item;
 		view: Exclude<CardView, "edit">;
 	}>(accountId);
-	const turnedId = editor.item?.id ?? turned?.itemId;
+	const isLeftBehind = useIsLeftBehind();
+	const turnedId = editor.item?.id ?? turned?.item.id;
 	const view: CardView | undefined =
 		openId === null || turnedId !== openId
 			? undefined
@@ -344,14 +346,16 @@ function useCardView(accountId: string | null) {
 	useBackStep(view !== undefined, closeView);
 	return {
 		editor,
+		shared:
+			turned?.view === "share" && !isLeftBehind(turned.item)
+				? turned.item
+				: null,
 		view,
 		turnBack,
 		closeView,
 		show: (next: CardView, item: Item) =>
 			leave(() =>
-				next === "edit"
-					? editor.open(item)
-					: setTurned({ itemId: item.id, view: next }),
+				next === "edit" ? editor.open(item) : setTurned({ item, view: next }),
 			),
 	};
 }

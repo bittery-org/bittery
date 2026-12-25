@@ -541,3 +541,63 @@ async fn a_new_form_gets_its_suggestions_from_what_the_account_has() {
     };
     assert!(device.request(request).await.is_err());
 }
+
+/// Somebody else deletes the Item, or takes its Vault away, while the form is open. What this person
+/// wrote is kept, and they can save it as a new Item.
+#[tokio::test]
+async fn a_form_whose_item_is_gone_is_kept_as_not_saved() {
+    for gone in ["in the Trash", "deleted for good", "with its Vault"] {
+        let server = TestServer::new();
+        server.add_vault(HOME, Holds::AsOwner);
+        server.add_vault("vault-work", Holds::AsMember);
+        server.add_item("vault-work", "mail", &login("Mail"));
+        let device = TestRuntime::start(&server).await;
+        let form = device.edit("mail", "Typed");
+        server.change(|state| match gone {
+            "in the Trash" => {
+                state.items[0].deleted_at = Some(CREATED_AT.into());
+                state.items[0].version += 1;
+                state.event("item_deleted", "item", "mail", Some("vault-work"));
+            }
+            "deleted for good" => {
+                state.items.clear();
+                state.event("item_deleted", "item", "mail", Some("vault-work"));
+            }
+            _ => {
+                state.items.clear();
+                state.vaults.retain(|vault| vault.id != "vault-work");
+                state.event(
+                    "vault_access_revoked",
+                    "vault",
+                    "vault-work",
+                    Some("vault-work"),
+                );
+            }
+        });
+        device.settle().await;
+
+        let answer = device.request(form).await;
+        assert!(answer.is_ok(), "{gone}: {answer:?}");
+        device.wait_a_while().await;
+        let device = device.crash_and_restart().await;
+        device.unlock().await;
+        let unsaved = device.unsaved();
+        assert_eq!(unsaved.len(), 1, "{gone}");
+        let (change, item) = (&unsaved[0], &unsaved[0].items[0]);
+        assert_eq!(item.title.as_deref(), Some("Typed"), "{gone}");
+        let save = RuntimeRequest::SaveUnsavedChange {
+            account_id: account(),
+            operation_id: change.operation_id.clone(),
+            vault_id: HOME.into(),
+        };
+        device.request(save).await.unwrap();
+        device.deliver().await;
+        assert!(device.unsaved().is_empty(), "{gone}");
+        let titles: Vec<_> = device
+            .items()
+            .iter()
+            .map(|it| it.data.title().to_owned())
+            .collect();
+        assert!(titles.contains(&"Typed".to_owned()), "{gone}: {titles:?}");
+    }
+}

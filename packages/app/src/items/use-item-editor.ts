@@ -3,6 +3,7 @@ import { unsavedReason } from "@bittery/client-runtime/presentation";
 import {
 	useAccountPresentationState,
 	useRuntimeItemsView,
+	useRuntimeTravelMode,
 } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
 import { toast } from "@bittery/ui";
@@ -25,19 +26,27 @@ export function reportItemEdit(
 		toast.error(notSaved, { description: unsavedReason(edit.rejectionCode) });
 }
 
+/** Whether an Item that is still on the page lies in a Vault that somebody has left at home. */
+export function useIsLeftBehind() {
+	const { accountId, vaults } = useRuntimeItemsView();
+	const travel = useRuntimeTravelMode(accountId);
+	const isTravelling = travel.state === "ready" && travel.value.isOn;
+	return ({ vaultId }: Pick<Item, "vaultId">) =>
+		isTravelling && !vaults.some(({ id }) => id === vaultId);
+}
+
 /**
  * The form of an Item. It keeps the Item as it was when the form opened, because what the person types
- * belongs to that, whatever happens to the Item meanwhile. It closes with its Account and when its
- * Vault is not visible any more.
+ * belongs to that, whatever happens to the Item meanwhile. If the Item or its Vault is gone by then, Core
+ * keeps the change as not saved. It closes with its Account, and a journey takes it away with its Vault.
  */
 export function useItemEditor(accountId: string | null) {
 	const { m } = useI18n();
-	const { vaults } = useRuntimeItemsView();
 	const updateItem = useUpdateItem();
 	const checkItem = useCheckItem();
 	const [opened, setOpened] = useAccountPresentationState<Item>(accountId);
-	const isVisible = vaults.some((vault) => vault.id === opened?.vaultId);
-	const item = isVisible ? opened : null;
+	const isGone = useIsLeftBehind();
+	const item = opened && !isGone(opened) ? opened : null;
 	const files = useRuntimeItemAttachments(item);
 
 	return {

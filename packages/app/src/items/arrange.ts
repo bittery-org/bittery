@@ -67,7 +67,8 @@ export function arrange(items: readonly Item[], order: Order): Arrangement {
 	};
 	const keys =
 		sorting === "vault"
-			? vaultIds
+			? // An Item stays in its form when somebody takes its Vault away. It comes last then.
+				[...new Set([...vaultIds, ...parts.keys()])]
 					.filter((id) => parts.has(id))
 					.sort((a, b) => latestFirst(usedIn(a), usedIn(b)))
 			: [...parts.keys()];
