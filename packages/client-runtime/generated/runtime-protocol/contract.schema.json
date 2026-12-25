@@ -7085,6 +7085,14 @@
             "itemId": {
               "type": "string"
             },
+            "place": {
+              "description": "Where somebody is, for example a tab. With it the rest of a Login comes by itself on the pages\nafter this one, through `FillInNext`.",
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
+            },
             "type": {
               "type": "string",
               "const": "fillIn"
@@ -7103,7 +7111,45 @@
             "itemId",
             "address",
             "wanted",
-            "isForeign"
+            "isForeign",
+            "place"
+          ]
+        },
+        {
+          "description": "The page that is there now after a `FillIn` with this `place`. Core hands out the password and the\none-time code once each, for three minutes, until the next Lock and only to a page that fits the\nLogin like the first one. `address` comes from the browser, and `user_name` is the one that the page\nshows. Without `has_more` in the answer it is over.",
+          "type": "object",
+          "properties": {
+            "address": {
+              "type": "string"
+            },
+            "place": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "fillInNext"
+            },
+            "userName": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
+            },
+            "wanted": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/PageValue"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "place",
+            "address",
+            "userName",
+            "wanted"
           ]
         },
         {
@@ -9874,6 +9920,10 @@
         {
           "type": "object",
           "properties": {
+            "hasMore": {
+              "description": "Something of the Login is still to come, see `FillInNext`.",
+              "type": "boolean"
+            },
             "type": {
               "type": "string",
               "const": "filledIn"
@@ -9889,7 +9939,8 @@
           "additionalProperties": false,
           "required": [
             "type",
-            "values"
+            "values",
+            "hasMore"
           ]
         },
         {

@@ -173,9 +173,11 @@ async fn fill_with(
         address: address.into(),
         wanted: wanted.to_vec(),
         is_foreign,
+        place: None,
     };
     match device.request(request).await? {
-        RuntimeResponse::FilledIn { values } => {
+        RuntimeResponse::FilledIn { values, has_more } => {
+            assert!(!has_more, "nobody asked for the pages after this one");
             assert!(values
                 .iter()
                 .all(|it| !format!("{it:?}").contains(&it.text)));

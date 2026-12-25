@@ -379,6 +379,13 @@ export type RuntimeTestMailOutcome = Extract<
 	RuntimeResponse,
 	{ type: "testMail" }
 >["outcome"];
+/** What goes into a page. */
+export interface FilledIn {
+	values: FilledValue[];
+	/** Something of the Login is still to come, on a page after this one. */
+	hasMore: boolean;
+}
+
 export type RuntimeServerSearch = Extract<
 	RuntimeResponse,
 	{ type: "serverSearched" }
@@ -1040,7 +1047,15 @@ export interface RuntimeClient {
 	fillIn(
 		input: Omit<Extract<RuntimeRequest, { type: "fillIn" }>, "type">,
 		options?: RuntimeCallOptions,
-	): Promise<FilledValue[]>;
+	): Promise<FilledIn>;
+	/**
+	 * The page that is there now, after somebody chose a Login in the same `place`. Core decides whether the
+	 * next value goes into it. Without `hasMore` there is nothing to wait for any more.
+	 */
+	fillInNext(
+		input: Omit<Extract<RuntimeRequest, { type: "fillInNext" }>, "type">,
+		options?: RuntimeCallOptions,
+	): Promise<FilledIn>;
 	/** Whether to ask about what somebody typed into a website, now that `page` is open. */
 	findWhatToSave(
 		input: Omit<Extract<RuntimeRequest, { type: "findWhatToSave" }>, "type">,
@@ -1991,12 +2006,20 @@ export function createRuntimeClient(
 			return logins;
 		},
 		async fillIn(input, callOptions) {
-			const { values } = await call(
+			const { values, hasMore } = await call(
 				{ type: "fillIn", ...input },
 				"filledIn",
 				callOptions,
 			);
-			return values;
+			return { values, hasMore };
+		},
+		async fillInNext(input, callOptions) {
+			const { values, hasMore } = await call(
+				{ type: "fillInNext", ...input },
+				"filledIn",
+				callOptions,
+			);
+			return { values, hasMore };
 		},
 		async findWhatToSave(input, callOptions) {
 			const { answer } = await call(

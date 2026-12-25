@@ -705,6 +705,21 @@ pub enum RuntimeRequest {
         address: String,
         wanted: Vec<PageValue>,
         is_foreign: bool,
+        /// Where somebody is, for example a tab. With it the rest of a Login comes by itself on the pages
+        /// after this one, through `FillInNext`.
+        #[serde(default)]
+        place: Option<String>,
+    },
+    /// The page that is there now after a `FillIn` with this `place`. Core hands out the password and the
+    /// one-time code once each, for three minutes, until the next Lock and only to a page that fits the
+    /// Login like the first one. `address` comes from the browser, and `user_name` is the one that the page
+    /// shows. Without `has_more` in the answer it is over.
+    FillInNext {
+        place: String,
+        address: String,
+        #[serde(default)]
+        user_name: Option<String>,
+        wanted: Vec<PageValue>,
     },
     /// Says whether the website of this page belongs to a Login. It counts for everybody who sees the
     /// Login, and the other answer takes it back.
@@ -1346,6 +1361,7 @@ impl fmt::Debug for RuntimeRequest {
                 .finish(),
             Self::FindLogins { .. }
             | Self::FillIn { .. }
+            | Self::FillInNext { .. }
             | Self::SetLoginAddress { .. }
             | Self::FindWhatToSave { .. }
             | Self::SetLoginPassword { .. } => formatter.write_str("LoginOfPage([redacted])"),
@@ -1580,6 +1596,7 @@ impl RuntimeRequest {
             | Self::FindLogins { .. }
             | Self::ReadTotpLink { .. }
             | Self::FindWhatToSave { .. }
+            | Self::FillInNext { .. }
             | Self::FindPasskeys { .. }
             | Self::FindPasskeyPlaces { .. }
             | Self::QuickUnlockAccounts { .. }
@@ -3014,6 +3031,8 @@ pub enum RuntimeResponse {
     FilledIn {
         /// Only what was asked for and what the Item has.
         values: Vec<FilledValue>,
+        /// Something of the Login is still to come, see `FillInNext`.
+        has_more: bool,
     },
     ItemsFound {
         found: ItemSearchResult,

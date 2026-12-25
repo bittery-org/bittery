@@ -115,6 +115,30 @@ fn value_of(item: &PublicItemDraft, value: PageValue) -> Option<String> {
     }
 }
 
+/// What the Item has of what a page wants.
+pub(super) fn values_of(
+    shown: &super::shown_items::ShownItems,
+    session: &Session,
+    item: &ItemProjection,
+    wanted: &[PageValue],
+    now_ms: u64,
+) -> Vec<FilledValue> {
+    let filled = wanted.iter().filter_map(|value| {
+        let text = match value {
+            // With a damaged key the rest is filled in all the same.
+            PageValue::OneTimeCode if item.has_totp => {
+                code_of(shown.state.as_ref()?, session, item, now_ms).ok()?
+            }
+            _ => value_of(&item.data, *value)?,
+        };
+        (!text.is_empty()).then_some(FilledValue {
+            value: *value,
+            text,
+        })
+    });
+    filled.collect()
+}
+
 impl Runtime {
     /// Goes through the Logins of every open Account. What a host gets of it counts until one of them
     /// locks, so the caller hands the lifetimes over with its answer.
@@ -165,12 +189,13 @@ impl Runtime {
             address,
             wanted,
             is_foreign,
+            place,
         } = request
         else {
             unreachable!("only this request fills in")
         };
         let page = page(&address).ok_or_else(not_here)?;
-        let values = {
+        let (values, has_more) = {
             let shown = session.shown();
             let mut items = shown.items.iter().filter(|item| is_here(item));
             let item = items.find(|item| item.item_id == item_id);
@@ -189,24 +214,17 @@ impl Runtime {
             if !is_allowed {
                 return Err(not_here());
             }
-            let now_ms = self.clock.now_ms()?;
-            let filled = wanted.iter().filter_map(|value| {
-                let text = match value {
-                    // With a damaged key the rest is filled in all the same.
-                    PageValue::OneTimeCode if item.has_totp => {
-                        code_of(shown.state.as_ref()?, session, item, now_ms).ok()?
-                    }
-                    _ => value_of(&item.data, *value)?,
-                };
-                (!text.is_empty()).then_some(FilledValue {
-                    value: *value,
-                    text,
-                })
+            let now = self.moment()?;
+            let values = values_of(&shown, session, item, &wanted, now.clock_ms);
+            let has_more = place.is_some_and(|place| {
+                let given = values.iter().map(|filled| filled.value).collect();
+                let steps = &session.steps;
+                steps.begin(place, item, page, is_foreign, given, now)
             });
-            filled.collect()
+            (values, has_more)
         };
         let _ = self.note_item_used(account_id, &item_id).await;
-        Ok(RuntimeResponse::FilledIn { values })
+        Ok(RuntimeResponse::FilledIn { values, has_more })
     }
 
     pub(super) fn find_what_to_save(

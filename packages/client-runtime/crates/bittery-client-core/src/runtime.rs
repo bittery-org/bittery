@@ -18,6 +18,7 @@ mod device_notes;
 mod device_sessions;
 mod export;
 mod failure;
+mod fill_steps;
 mod find_server;
 mod foreground_server;
 mod former_members;
@@ -100,6 +101,8 @@ mod desktop_app_tests;
 mod device_notes_tests;
 #[cfg(test)]
 mod device_sessions_tests;
+#[cfg(test)]
+mod fill_steps_tests;
 #[cfg(test)]
 mod find_server_tests;
 #[cfg(test)]
@@ -726,6 +729,12 @@ impl Runtime {
                     .await
             }
             Request::FindLogins { address } => return self.find_logins(&address),
+            Request::FillInNext {
+                place,
+                address,
+                user_name,
+                wanted,
+            } => return self.fill_in_next(&place, &address, user_name.as_deref(), &wanted),
             Request::FindWhatToSave {
                 typed,
                 page,
