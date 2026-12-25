@@ -1808,6 +1808,63 @@ test("one browser holds two Accounts, and the settings belong to the open one", 
 	});
 });
 
+test("the marked search result stays in sight and says whose login it is", async () => {
+	const page = await openWindow();
+	await page.setViewportSize({ width: 388, height: 320 });
+	await expectItems(page);
+	await page.evaluate(
+		async (accountId) => {
+			const client = window.client;
+			const items = client.items(accountId).getSnapshot();
+			if (items.state !== "ready") throw new Error("nothing is here");
+			await client.importItems({
+				accountId,
+				vaultId: items.value.vaults[0]?.vaultId ?? "",
+				items: Array.from({ length: 8 }, (_, at) => ({
+					draft: {
+						category: "login",
+						data: { title: `Bakery ${at}`, username: `baker${at}` },
+					},
+					favorite: false,
+				})),
+			});
+		},
+		await accountId(page),
+	);
+	const search = page.getByRole("combobox", { name: "What do you need?" });
+	await search.fill("Bakery");
+	await expect(page.getByText("Bakery 7")).toBeVisible();
+	const marked = page.getByRole("option", { selected: true });
+	for (const [key, index] of [
+		["ArrowDown", 7],
+		["ArrowUp", 0],
+	] as const) {
+		for (let n = 0; n < 7; n++) await search.press(key);
+		await expect(search).toBeFocused();
+		await expect(marked).toHaveAccessibleName(
+			`Bakery ${index}, baker${index}, Personal`,
+		);
+		await expect(search).toHaveAttribute(
+			"aria-activedescendant",
+			(await marked.getAttribute("id")) ?? "",
+		);
+		await expect
+			.poll(() =>
+				marked.evaluate((row) => {
+					const box = (row.closest("li") ?? row).getBoundingClientRect();
+					const header = document.querySelector("header");
+					const footer = document.querySelector("footer");
+					return (
+						box.top >= (header?.getBoundingClientRect().bottom ?? 0) &&
+						box.bottom <= (footer?.getBoundingClientRect().top ?? innerHeight)
+					);
+				}),
+			)
+			.toBe(true);
+	}
+	await page.close();
+});
+
 test("without its document everything is locked", async () => {
 	const page = await openWindow();
 	await expect.poll(() => session(page)).toBe("unlocked");
