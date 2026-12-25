@@ -13,6 +13,7 @@ struct AutoFillView: View {
 				}
 		}
 		.task(id: model.rounds) { await model.watch() }
+		.task(id: model.openId) { await model.followVaults() }
 		.bitteryLook()
 	}
 

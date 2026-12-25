@@ -10,6 +10,37 @@ extension ListedItem {
 
 @MainActor
 struct ItemsTests {
+	private actor Trash: CoreClient {
+		private(set) var deleted: [String] = []
+		func request(_ request: RuntimeRequest) -> RuntimeOutcome {
+			guard case .permanentlyDeleteItem(_, let id) = request else { return .succeeded(.languageSet) }
+			if id == "stuck" { return .failed(RuntimeError(code: .accessDenied, message: "")) }
+			deleted.append(id)
+			return .succeeded(.languageSet)
+		}
+		nonisolated func observe(_: ObservationRequest) -> AsyncThrowingStream<RuntimeProjection?, any Error> {
+			let items = [("one", "own"), ("read", "guest"), ("stuck", "own"), ("two", "own")].map {
+				ListedItem(category: .login, favorite: false, itemId: $0.0, status: .authoritative, steps: [], title: $0.0, vaultId: $0.1)
+			}
+			let list = ItemListProjection(accountId: "a", sections: [ItemSection(items: items)], sorting: .byName, unreadable: 0, usedSections: 0)
+			return AsyncThrowingStream { $0.yield(.itemList(list)); $0.finish() }
+		}
+	}
+
+	@Test func emptyingTheTrashLeavesWhatSomebodyOnlyReadsAndGoesOnAfterAProblem() async {
+		func vault(_ id: String, _ role: VaultProjectionRole) -> VaultProjection {
+			VaultProjection(color: .blue, keyRotationDue: false, members: [], name: id, role: role, vaultId: id, vaultType: .team)
+		}
+		let (core, messages) = (Trash(), Messages())
+		let model = TrashModel(core: core, accountId: "a", messages: messages)
+		await model.watch()
+		model.doomed = model.deletable(in: [vault("own", .owner), vault("guest", .readOnly)])
+		#expect(model.doomed.map(\.itemId) == ["one", "stuck", "two"])
+		await model.deleteForGood()
+		#expect(await core.deleted == ["one", "two"])
+		#expect(messages.shown?.isProblem == true)
+	}
+
 	@Test func aChangeThatOnlyWaitsWasNotRefused() {
 		#expect(unsavedReason("server_is_older") == .unsavedReasonServerOlder)
 		#expect(unsavedReason("vault_key_unconfirmed") == .unsavedReasonKeyUnconfirmed)

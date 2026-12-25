@@ -24,7 +24,7 @@ struct SignInView: View {
 						switch step {
 						case .server: EmptyView()
 						case .email: EmailStep(model: model)
-						case .secretKey: SecretKeyStep(model: model)
+						case .secretKey: SecretKeyStep(model: model, onForgotten: onForgotten)
 						case .password: PasswordStep(model: model, onForgotten: onForgotten)
 						}
 					}
@@ -186,6 +186,7 @@ private struct EmailStep: View {
 
 private struct SecretKeyStep: View {
 	@Bindable var model: SignInModel
+	let onForgotten: (Forgotten) -> Void
 	@State private var isMissing = false
 
 	var body: some View {
@@ -196,6 +197,8 @@ private struct SecretKeyStep: View {
 				kind: .secret, label: .kitSecretKey, key: $model.secretKey, begins: model.keyBegins, error: model.problem, isReading: model.isWorking,
 				onCode: model.readCode, onFile: { file in Task { await model.readFile(file) } }, onNext: { Task { await model.next() } })
 			QuietLink(.kitMissing) { isMissing = true }.padding(.top, 4)
+			// Whoever still has the Recovery Key needs no Secret Key.
+			QuietLink(.secretKeyLost) { onForgotten(model.forgotten) }
 		}
 		.question(isPresented: $isMissing) {
 			Question(title: .kitMissingTitle, text: .kitMissingSignIn, confirm: .understood, onConfirm: { isMissing = false }) {}

@@ -8,8 +8,12 @@ struct ShareTests {
 	private actor ShareCore: CoreClient {
 		private(set) var drafts: [CreateShareDraft] = []
 		private var failures: [String: RuntimeErrorCode]
+		/// Runs while the Server makes the first link.
+		private let meanwhile: @Sendable () async -> Void
 
-		init(failures: [String: RuntimeErrorCode] = [:]) { self.failures = failures }
+		init(failures: [String: RuntimeErrorCode] = [:], meanwhile: @escaping @Sendable () async -> Void = {}) {
+			(self.failures, self.meanwhile) = (failures, meanwhile)
+		}
 
 		func request(_ request: RuntimeRequest) async -> RuntimeOutcome {
 			if case .findServer = request { return .succeeded(.serverSearched(answer: .found(sendsMail: false, serverUrl: ""))) }
@@ -17,6 +21,7 @@ struct ShareTests {
 				return .succeeded(.itemShareLinks(accountId: "lena", baseShareUrl: "", itemId: "shop", links: []))
 			}
 			drafts.append(draft)
+			if drafts.count == 1 { await meanwhile() }
 			if let code = failures.removeValue(forKey: draft.allowedEmail ?? "") { return .failed(RuntimeError(code: code, message: "")) }
 			let link = CreatedShareLink(
 				expiresAt: "2027-01-01T10:00:00Z", shareLinkId: "\(drafts.count)", shareUrl: "https://example.org/share/\(drafts.count)")
@@ -93,6 +98,27 @@ struct ShareTests {
 		await model.retry(model.links[1])
 		#expect(model.links[1].url != nil && model.links[1].problem == nil)
 		#expect(await core.drafts.allSatisfy { $0.accessMode == .emailRestricted })
+	}
+
+	/// Somebody touches the switches while the links are being made.
+	@Test func whatWasChosenAtTheStartCountsForEveryLinkAndEveryTry() async {
+		final class Late: @unchecked Sendable { @MainActor var model: ShareModel? }
+		let late = Late()
+		let core = ShareCore(failures: ["tom@example.org": .accessDenied]) {
+			await MainActor.run {
+				guard let model = late.model else { return }
+				(model.isOnce, model.isNamed, model.validity, model.hasCode) = (false, true, ._30days, true)
+			}
+		}
+		let model = model(core)
+		late.model = model
+		(model.isForPeople, model.isOnce, model.isNamed, model.validity) = (true, true, false, ._1hour)
+		model.written = "lisa@example.org tom@example.org"
+		await model.create()
+		await model.retry(model.links[1])
+		#expect(await core.drafts.count == 3)
+		#expect(await core.drafts.allSatisfy { $0.isOneTimeUse && !$0.showSenderName && $0.expiresIn == ._1hour && !$0.includeOneTimeSecret })
+		#expect(model.terms?.isOnce == true)
 	}
 
 	@Test func withoutAnAnswerNobodyElseIsAsked() async {

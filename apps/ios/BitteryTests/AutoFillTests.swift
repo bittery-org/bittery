@@ -226,6 +226,40 @@ struct AutoFillTests {
 		#expect(await !core.requests.contains { if case .setLoginAddress = $0 { true } else { false } })
 	}
 
+	/// The Vaults of this Core stay at home as soon as somebody asks which there are.
+	private actor LeavingCore: CoreClient {
+		private var hasLeft = false
+		func leave() { hasLeft = true }
+		func request(_ request: RuntimeRequest) -> RuntimeOutcome {
+			guard case .findLogins = request else { return .succeeded(.languageSet) }
+			let login = LoginForPage(
+				accountId: "a", address: "http://shop.example", canAddAddress: true, isExact: true, itemId: "shop", losesEncryption: true, otherPeople: 0,
+				title: "Shop", userName: "lena", vaultId: "v", vaultName: "Private")
+			return .succeeded(.loginsFound(logins: LoginsForPage(logins: hasLeft ? [] : [login])))
+		}
+		nonisolated func observe(_ asked: ObservationRequest) -> AsyncThrowingStream<RuntimeProjection?, any Error> {
+			let places = ItemPlacesProjection(accountId: "a", itemCount: 0, nextVaultColor: .blue, recentVaultIds: [], tags: [], vaults: [])
+			return AsyncThrowingStream { stream in
+				Task {
+					if case .itemPlaces = asked {
+						await leave()
+						stream.yield(.itemPlaces(places))
+					}
+					stream.finish()
+				}
+			}
+		}
+	}
+
+	@Test func aVaultThatStaysAtHomeLeavesTheOpenList() async throws {
+		let model = AutoFillModel(core: LeavingCore(), asked: .password(websites: ["http://shop.example"]), activeId: nil) { _ in }
+		await model.opened(Self.lena)
+		await model.pick(try #require(model.offers.first))
+		#expect(model.readable != nil)
+		await model.followVaults()
+		#expect(model.offers.isEmpty && model.readable == nil && model.openId == "a")
+	}
+
 	@Test func whatClosedMeanwhileIsUnlockedAgain() async throws {
 		let given = Given()
 		let model = await opened(.password(websites: ["https://shop.example"]), FillCore(isClosed: true), given)

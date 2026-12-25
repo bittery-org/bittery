@@ -2,6 +2,8 @@ import Foundation
 
 extension VaultProjection {
 	var canWrite: Bool { role != .readOnly }
+	/// Where there is little room.
+	var short: String { shortForm ?? name }
 	var isOwned: Bool { role == .owner }
 	/// Whoever manages a Vault decides who sees it and how it looks.
 	var isManaged: Bool { isOwned || role == .admin }

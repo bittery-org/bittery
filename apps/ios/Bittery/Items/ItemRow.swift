@@ -36,28 +36,43 @@ struct ItemRow: View {
 			}
 			.buttonStyle(PressedStyle())
 			.accessibilityElement(children: .combine)
-			QuickCopies(item: item)
+			QuickCopies(item: item, vault: vault)
 		}
 		.padding(.horizontal, Sizes.spacingInset)
 	}
 
 	private var title: String { item.title.isEmpty ? String(localized: .untitled) : item.title }
 
-	/// The name of the Vault stands there as a whole or not at all, and its sign always.
+	/// Many Items are called the same and differ only in their Vault. So its name keeps a place, and the detail gives way.
 	private var second: some View {
-		ViewThatFits(in: .horizontal) {
-			HStack(spacing: 10) {
-				about.fixedSize()
-				place(isNamed: true)
-			}
-			HStack(spacing: 10) {
-				about
-				place(isNamed: false)
+		Group {
+			if typeSize.isAccessibilitySize {
+				VStack(alignment: .leading, spacing: 2) {
+					about
+					place { Text(verbatim: $0.name) }
+				}
+				.lineLimit(3)
+			} else {
+				ViewThatFits(in: .horizontal) {
+					HStack(spacing: 10) {
+						about.fixedSize()
+						place { Text(verbatim: $0.name).fixedSize() }
+					}
+					HStack(spacing: 10) {
+						about.frame(minWidth: 72, idealWidth: 72, alignment: .leading)
+						place { Text(verbatim: $0.short).fixedSize() }.layoutPriority(1)
+					}
+					// Of a long name the end often says which one it is.
+					HStack(spacing: 10) {
+						about
+						place { Text(verbatim: $0.short).truncationMode(.middle) }
+					}
+				}
+				.lineLimit(1)
 			}
 		}
 		.writing(.small)
 		.foregroundStyle(look.inkSoft)
-		.lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
 	}
 
 	@ViewBuilder private var about: some View {
@@ -70,11 +85,11 @@ struct ItemRow: View {
 		}
 	}
 
-	@ViewBuilder private func place(isNamed: Bool) -> some View {
+	@ViewBuilder private func place(@ViewBuilder _ name: (VaultProjection) -> some View) -> some View {
 		if let vault, item.status != .failed {
 			HStack(spacing: 6) {
-				VaultSign(vault: vault, size: 14).accessibilityHidden(false).accessibilityLabel(Text(verbatim: vault.name))
-				if isNamed { Text(verbatim: vault.name).fixedSize().accessibilityHidden(true) }
+				VaultSign(vault: vault, size: 14)
+				name(vault).accessibilityLabel(Text(verbatim: vault.name))
 			}
 		}
 	}
@@ -119,11 +134,12 @@ struct FoundText: View {
 /// Always the same two places: the @ is the user name, the key is the password.
 struct QuickCopies: View {
 	let item: ListedItem
+	var vault: VaultProjection?
 	@Environment(Copier.self) private var copier
 
 	var body: some View {
 		HStack(spacing: 0) {
-			ForEach(steps, id: \.self) { step in QuickCopy(item: item, step: step, isNext: next == step) }
+			ForEach(steps, id: \.self) { step in QuickCopy(item: item, vault: vault, step: step, isNext: next == step) }
 		}
 		.padding(.trailing, -8)
 	}
@@ -139,6 +155,7 @@ struct QuickCopies: View {
 
 private struct QuickCopy: View {
 	let item: ListedItem
+	let vault: VaultProjection?
 	let step: ItemStep
 	let isNext: Bool
 	@Environment(Copier.self) private var copier
@@ -159,8 +176,11 @@ private struct QuickCopy: View {
 			.contentShape(.rect)
 		}
 		.buttonStyle(PressedStyle())
-		.accessibilityLabel(Text(.itemCopyStepOf(step: String(localized: .itemCopyStep(label: String(localized: step.label))), title: item.title)))
+		.accessibilityLabel(Text(.itemCopyStepOf(step: String(localized: .itemCopyStep(label: String(localized: step.label))), title: whose)))
 	}
+
+	/// Two Items with one name are told apart by their Vault, also for whoever listens.
+	private var whose: String { [item.title, vault?.name].compactMap { $0 }.joined(separator: ", ") }
 
 	private var isCode: Bool { step == .code && item.category == .login }
 
