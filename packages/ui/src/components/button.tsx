@@ -23,11 +23,13 @@ const buttonVariants = cva(
 				quietDanger:
 					"text-danger-ink hover:bg-quiet-strong disabled:opacity-45",
 				quietLink:
-					"h-auto rounded-in px-0 font-normal text-ink-soft underline decoration-line-strong underline-offset-[0.1875rem] hover:text-ink disabled:opacity-45 aria-pressed:text-ink aria-pressed:decoration-brand phone:min-h-8",
+					"h-auto rounded-in px-0 font-normal text-ink-soft underline decoration-line-strong underline-offset-[0.1875rem] hover:text-ink disabled:opacity-45 aria-pressed:text-ink aria-pressed:decoration-brand phone:min-h-9",
 				link: "h-auto rounded-in px-0 text-brand hover:underline hover:underline-offset-[0.2em] disabled:opacity-45",
 			},
 			size: {
-				normal: "",
+				// On the phone it takes the finger a little above and below too.
+				normal:
+					"phone:after:absolute phone:after:inset-x-0 phone:after:-inset-y-1",
 				big: "h-9 px-3.5 phone:h-11",
 				wide: "h-12 w-full text-value phone:text-row",
 			},

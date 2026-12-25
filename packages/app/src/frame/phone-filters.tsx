@@ -8,7 +8,7 @@ import { MOST_RECENT, VaultSign, vaultChoices } from "../vaults/vault-look";
 import { useFrame } from "./frame-context";
 
 const pill =
-	"inline-flex h-7 shrink-0 items-center gap-2 whitespace-nowrap rounded-full px-2 font-quiet text-ink-soft text-small transition-colors hover:text-ink data-popup-open:bg-quiet-strong data-popup-open:text-ink aria-[current]:bg-key aria-[current]:font-medium aria-[current]:text-ink aria-[current]:shadow-key phone:h-9 phone:px-3 [&>.lucide]:-mr-0.5 [&>.lucide]:size-3.5";
+	"inline-flex h-7 shrink-0 items-center gap-2 whitespace-nowrap rounded-full px-2 font-quiet text-ink-soft text-small transition-colors hover:text-ink data-popup-open:bg-quiet-strong data-popup-open:text-ink aria-[current]:bg-key aria-[current]:font-medium aria-[current]:text-ink aria-[current]:shadow-key phone:relative phone:h-9 phone:px-3 phone:after:absolute phone:after:inset-x-0 phone:after:-inset-y-1 [&>.lucide]:-mr-0.5 [&>.lucide]:size-3.5";
 
 /** What the left column is for, where there is no room for one. */
 export function PhoneFilters() {
@@ -36,7 +36,7 @@ export function PhoneFilters() {
 		<nav
 			aria-label={m.vaults()}
 			className={cn(
-				"steps-back mt-1.5 flex h-8 items-center gap-1 columns:hidden phone:-mx-4 phone:mt-0 phone:h-9 phone:overflow-x-auto phone:px-4 phone:[scrollbar-width:none]",
+				"steps-back mt-1.5 flex h-8 items-center gap-1 columns:hidden phone:-mx-4 phone:-my-1 phone:h-11 phone:overflow-x-auto phone:px-4 phone:[scrollbar-width:none]",
 				hasNothing && "invisible",
 			)}
 		>
