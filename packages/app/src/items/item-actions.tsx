@@ -240,7 +240,6 @@ export function ItemActionsProvider({ children }: { children: ReactNode }) {
 			const { item } = editor;
 			if (item) await askAboutKeys(item.vaultId, change.vaultId);
 			const isSaved = await editor.submit(change, files);
-			if (isSaved) dropDraft();
 			const target = vaultById.get(change.vaultId);
 			if (!isSaved || !item || !target || target.id === item.vaultId) return;
 			await follow(item, target);
@@ -323,7 +322,8 @@ export function ItemActionsProvider({ children }: { children: ReactNode }) {
 			place.type === "item" && items.find(({ id }) => id === place.itemId);
 		if (kept.item && now && actions.canWrite(now)) {
 			editor.open(kept.item, kept.writing);
-			return void openNew(now.vaultId, now.id);
+			// The form stands where the Item was.
+			return void openNew(kept.item.vaultId, now.id);
 		}
 		const isThere = writable.some(({ id }) => id === vaultId);
 		const target = isThere ? vaultId : (newVaultId ?? "");

@@ -1,6 +1,12 @@
 import { afterEach, expect, test } from "bun:test";
 import { cleanup, fireEvent, screen } from "@testing-library/react";
-import { login, openAccounts, page, vault } from "../testing/open-account";
+import {
+	login,
+	navigate,
+	openAccounts,
+	page,
+	vault,
+} from "../testing/open-account";
 
 const { ItemsProvider, useItems } = await import("./items-provider");
 const { ItemActionsProvider, useItemActions } = await import("./item-actions");
@@ -13,6 +19,8 @@ const { VaultKeyTalkProvider } = await import("../vaults/vault-key-talk");
 afterEach(() => {
 	cleanup();
 	page.search = {};
+	page.params = {};
+	navigate.mockClear();
 });
 
 function Page() {
@@ -143,4 +151,56 @@ test("an edit goes on with the Item as it was, and without its Item it becomes a
 	screen.getByTestId("new-item-dialog");
 	expect(field("title")?.value).toBe("Cinema at the park");
 	await gone.runtime.close();
+});
+
+test("an edit whose Item is in another Vault by now goes on where the form can be seen", async () => {
+	page.search = { itemId: "Cinema" };
+	const before = await open(null);
+	fireEvent.click(screen.getByTestId("item-edit-button"));
+	await before.settled();
+	write("title", "Cinema at the park");
+	const draft = await kept(before);
+	cleanup();
+	await before.runtime.close();
+
+	page.params = { vaultId: "Office" };
+	const after = await open(draft, [login("Cinema", "Office")]);
+	await after.settled();
+	// The form is for the Item as it was, so it does not stand in the list of this Vault.
+	expect(navigate.mock.calls.at(-1)?.[0]).toMatchObject({
+		to: "/vaults",
+		search: { itemId: "Cinema" },
+	});
+	await after.runtime.close();
+});
+
+test("the file of a new Item names the Vault that it is for", async () => {
+	const account = await open(null);
+	const noHelp = {
+		type: "failed" as const,
+		value: { code: "ACCOUNT_LOCKED" as const, message: "" },
+	};
+	fireEvent.click(screen.getByText("Something new"));
+	await account.settled();
+	write("title", "Bakery");
+	fireEvent.change(screen.getByTestId("file-input"), {
+		target: { files: [new File(["x"], "contract.pdf")] },
+	});
+	fireEvent.submit(screen.getByTestId("new-item-form"));
+	await account.settled();
+	const next = () => account.transport.pendingRequests()[0]?.request.type;
+	while (next() !== "createItem") await account.answer(noHelp);
+	await account.answer({
+		type: "succeeded",
+		value: {
+			type: "accepted",
+			operationId: "operation",
+			itemId: "bakery",
+			replicaRevision: "2",
+		},
+	});
+	expect(account.sent("uploadAttachment")).toMatchObject([
+		{ itemId: "bakery", vaultId: "Home" },
+	]);
+	await account.runtime.close();
 });

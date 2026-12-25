@@ -314,6 +314,7 @@ export function useEntryForm({
 			removedPasskeys: removedPasskeysOf(finished),
 			files: fileChangesOf(finished, start),
 			vaultId: finished.vaultId,
+			savedIn: start.vaultId,
 		}),
 	};
 }
@@ -326,6 +327,8 @@ export interface ItemChange {
 	removedPasskeys: string[];
 	files: FileChanges;
 	vaultId: string;
+	/** Where this form has put the Item already. It is another Vault only while files of a move are missing. */
+	savedIn: string;
 }
 
 /** Hears what the Server has done with the files, one by one. */
