@@ -29,6 +29,8 @@ mod password_report;
 #[cfg(feature = "mobile")]
 mod phone_passkeys;
 mod server_search;
+#[cfg(feature = "mobile")]
+mod suggestions;
 mod team_admin;
 mod team_page;
 mod unlock_handover;
@@ -61,6 +63,8 @@ pub use password_report::{
 #[cfg(feature = "mobile")]
 pub use phone_passkeys::{NewPhonePasskey, PasskeyCaller, PhonePasskeyUse};
 pub use server_search::ServerSearch;
+#[cfg(feature = "mobile")]
+pub use suggestions::LoginSuggestion;
 pub use team_admin::{
     AuditActionGroup, AuditActionGroupFilter, AuditEventActor, AuditEventEntity, AuditEventNetwork,
     AuditEventResult, AuditEventSource, AuditLogData, AuditLogEvent, AuditLogQuery,
@@ -968,6 +972,13 @@ pub enum RuntimeRequest {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
+    /// What the system may show above its keyboard for this Account. Nothing of a Vault that stays at home.
+    #[cfg(feature = "mobile")]
+    #[cfg_attr(feature = "generators", schemars(extend("x-mobile" = true)))]
+    ReadLoginSuggestions {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+    },
     /// Whether `FindWhatToSave` stays silent on the website of this page. Only on this Device.
     SetQuietWebsite {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
@@ -1508,6 +1519,10 @@ impl fmt::Debug for RuntimeRequest {
             Self::NoteVaultOpened { .. } => formatter.write_str("NoteVaultOpened([redacted])"),
             Self::NoteMadePassword { .. } => formatter.write_str("NoteMadePassword([redacted])"),
             Self::ReadMadePasswords { .. } => formatter.write_str("ReadMadePasswords([redacted])"),
+            #[cfg(feature = "mobile")]
+            Self::ReadLoginSuggestions { .. } => {
+                formatter.write_str("ReadLoginSuggestions([redacted])")
+            }
             Self::SetQuietWebsite { .. } => formatter.write_str("SetQuietWebsite([redacted])"),
             Self::ReadQuietWebsites { .. } => formatter.write_str("ReadQuietWebsites([redacted])"),
             Self::SetLeakCheck { is_on, .. } => formatter
@@ -1720,7 +1735,8 @@ impl RuntimeRequest {
             | Self::FindPhonePasskeys { .. }
             | Self::FindPhonePasskeyPlaces { .. } => None,
             #[cfg(feature = "mobile")]
-            Self::FillInApp { account_id, .. }
+            Self::ReadLoginSuggestions { account_id }
+            | Self::FillInApp { account_id, .. }
             | Self::RememberLoginApp { account_id, .. }
             | Self::ForgetLoginApp { account_id, .. }
             | Self::UsePhonePasskey { account_id, .. }
@@ -3174,6 +3190,11 @@ pub enum RuntimeResponse {
     Noted,
     MadePasswords {
         passwords: Vec<MadePassword>,
+    },
+    #[cfg(feature = "mobile")]
+    #[cfg_attr(feature = "generators", schemars(extend("x-mobile" = true)))]
+    LoginSuggestions {
+        suggestions: Vec<LoginSuggestion>,
     },
     QuietWebsites {
         websites: Vec<String>,

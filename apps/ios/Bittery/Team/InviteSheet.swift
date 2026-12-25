@@ -59,7 +59,7 @@ struct InviteSheet: View {
 
 	@ViewBuilder private var form: some View {
 		Field(label: .signInEmail, text: $email, error: problem)
-			.keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
+			.keyboardType(.emailAddress).textInputAutocapitalization(.never)
 			.onChange(of: email) { problem = nil }
 		VStack(alignment: .leading, spacing: 6) {
 			Text(.inviteRole).writing(.small).foregroundStyle(look.inkQuiet)

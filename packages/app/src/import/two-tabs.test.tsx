@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, expect, mock, test } from "bun:test";
+import type { OperationProjection } from "@bittery/client-runtime/protocol";
 import { act, cleanup, renderHook } from "@testing-library/react";
+import type { BegunImport, PartMark } from "./import-memory";
 
 /** The locks of one browser: one holder for each name, and the others wait in line. */
 const held = new Map<string, Promise<void>>();
@@ -208,12 +210,48 @@ test("the same file comes again once Core has brought everything that a closed p
 		{ operationId: "sending", kind: "importItems", resolution: "pending" },
 	];
 	await store("sending");
-	expect((await tab()).at()).toMatchObject({ at: "running" });
+	expect((await tab()).at()).toMatchObject({
+		at: "running",
+		progress: { done: 0 },
+	});
 	await store("long there");
 	const later = await tab();
 	expect(later.at().at).toBe("found");
 	await later.start();
 	expect(batches).toHaveLength(1);
+});
+
+test("whoever comes back sees what Core has brought meanwhile", async () => {
+	const begun = {
+		hash: await hashOf("Bakery"),
+		total: 1,
+		parts: [
+			{
+				vaultId: "home",
+				next: 0,
+				underWay: [],
+				missing: 0,
+				isTidied: false,
+				isReady: true,
+			},
+		],
+	};
+	const batches = [
+		{ operationId: "there", count: 200 },
+		{ operationId: "forgotten", count: 200 },
+		{ operationId: "sending", count: 50 },
+		{ operationId: "refused", count: 5 },
+	];
+	const [part] = begun.parts;
+	const left = { ...begun, parts: [{ ...part, next: 455, underWay: batches }] };
+	const answers = [
+		{ operationId: "there", resolution: "applied" },
+		{ operationId: "sending", resolution: "pending" },
+		{ operationId: "refused", resolution: "rejected" },
+	] as OperationProjection[];
+	const { arrivedOf, withArrived } = await import("./import-memory");
+	const [now] = withArrived(left as BegunImport, answers).parts;
+	expect(arrivedOf(now as PartMark)).toBe(400);
 });
 
 async function hashOf(content: string) {

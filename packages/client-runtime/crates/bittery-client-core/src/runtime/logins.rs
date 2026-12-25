@@ -7,8 +7,11 @@ use crate::{
         FilledValue, LoginForPage, LoginsForPage, PageValue, PublicItemDraft, PublicLoginItemData,
         SimilarLogin, TypedLogin, WhatToSave,
     },
-    websites::{fit, has_encryption, is_named, likeness, loses_encryption, page, Fit, Likeness},
-    VaultProjection, VaultProjectionRole,
+    websites::{
+        self, fit, has_encryption, has_same_host, is_named, likeness, loses_encryption, page, Fit,
+        Likeness,
+    },
+    ClientPlatform, VaultProjection, VaultProjectionRole,
 };
 use std::cmp::Reverse;
 use url::Url;
@@ -208,6 +211,13 @@ impl Runtime {
         Ok(belongs_to)
     }
 
+    /// A browser names every port. The system of a phone does not.
+    pub(super) fn leaves_port_open(&self, address: &str) -> bool {
+        let config = self.auth_client_config.as_ref();
+        config.is_some_and(|config| matches!(config.platform, ClientPlatform::Mobile))
+            && websites::leaves_port_open(address)
+    }
+
     /// The host has the choice of a person. Whether the Item may go into the page is decided here.
     pub(super) async fn fill_in(
         &self,
@@ -226,6 +236,7 @@ impl Runtime {
             unreachable!("only this request fills in")
         };
         let page = page(&address).ok_or_else(not_here)?;
+        let is_port_open = self.leaves_port_open(&address);
         let (values, has_more) = {
             let shown = session.shown();
             let mut items = shown.items.iter().filter(|item| is_here(item));
@@ -234,7 +245,8 @@ impl Runtime {
             let is_allowed = match &item.data {
                 PublicItemDraft::Login(login) => {
                     let mut addresses = login.url.iter().chain(&login.urls);
-                    is_foreign || addresses.any(|address| fit(address, &page).is_some())
+                    let mut fits = || addresses.any(|address| fit(address, &page).is_some());
+                    is_foreign || (!is_port_open && fits())
                 }
                 // They belong to no website. Whoever listens on the way must not get them.
                 PublicItemDraft::CreditCard(_) | PublicItemDraft::Identity(_) => {
@@ -282,7 +294,15 @@ impl Runtime {
             return nothing();
         }
         let (user_name, password) = (&typed.user_name, &typed.password);
+        let is_port_open = self.leaves_port_open(&typed.address);
         self.what_is_new(user_name, password, Some(&page), preferred, |login| {
+            if is_port_open {
+                // It may be the password of another service, so none of them is changed.
+                let mut addresses = login.addresses();
+                let address = addresses.find(|address| has_same_host(address, &page))?;
+                let is_known = login.data.password.as_deref() == Some(&**password);
+                return is_known.then(|| login.for_page(&page, address, false));
+            }
             let (fit, address) = login.best_address(&page)?;
             Some(login.for_page(&page, address, fit == Fit::Exact))
         })
@@ -385,14 +405,22 @@ impl Runtime {
         let mut similar = Vec::new();
         // A page that is no website simply has no login.
         let page = page(address);
+        let is_port_open = self.leaves_port_open(address);
+        let mut same_host = Vec::new();
         let looked = self.each_login(|login| {
             let Some(page) = &page else { return };
             let found = |address, is_exact| Found {
                 login: login.for_page(page, address, is_exact),
                 used: login.used,
             };
-            if let Some((fit, address)) = login.best_address(page) {
+            let fitting_address = login.best_address(page).filter(|_| !is_port_open);
+            if let Some((fit, address)) = fitting_address {
                 fitting.push(found(address, fit == Fit::Exact));
+                return;
+            }
+            let mut addresses = login.addresses();
+            if let Some(address) = addresses.find(|address| has_same_host(address, page)) {
+                same_host.push(found(address, false));
                 return;
             }
             let alike = login
@@ -409,6 +437,7 @@ impl Runtime {
         if fitting.iter().any(|found| found.login.is_exact) {
             fitting.retain(|found| found.login.is_exact);
         }
+        same_host.retain(|_| fitting.is_empty());
         similar.sort_by_cached_key(|(likeness, found)| (*likeness, order(found)));
         let similar = similar.into_iter().next().filter(|_| fitting.is_empty());
         let logins = LoginsForPage {
@@ -417,6 +446,8 @@ impl Runtime {
                 login: found.login,
                 is_suspicious: likeness == Likeness::Similar,
             }),
+            is_port_open,
+            same_host: in_order(same_host),
         };
         Answer {
             outcome: Ok(RuntimeResponse::LoginsFound { logins }),

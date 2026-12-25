@@ -2,7 +2,7 @@
  * Writes what the iOS app shares with the Web: texts, design tokens, signs, fonts and the symbol of the
  * app. `apps/ios/prepare.sh` calls it, and nothing of it is in Git.
  *
- *     node scripts/generate-ios-resources.mjs <folder for the result> <Swift sources>
+ *     node scripts/generate-ios-resources.mjs <folder for the result> <Swift sources>...
  */
 import { readdir, readFile, rm } from "node:fs/promises";
 import path from "node:path";
@@ -199,11 +199,12 @@ export function signSvg(nodes) {
 
 /** The signs that the Swift sources name, as `.lucideKeyRound`. */
 async function usedSigns(sources) {
-	const files = await readdir(sources, { recursive: true });
-	const texts = await Promise.all(
-		files
+	const read = async (folder) =>
+		(await readdir(folder, { recursive: true }))
 			.filter((file) => file.endsWith(".swift"))
-			.map((file) => readFile(path.join(sources, file), "utf8")),
+			.map((file) => readFile(path.join(folder, file), "utf8"));
+	const texts = await Promise.all(
+		(await Promise.all(sources.map(read))).flat(),
 	);
 	const known = new Map(
 		(await signNames()).map((name) => [camel(`lucide-${name}`), name]),
@@ -288,8 +289,8 @@ export const cardMarks = (source) =>
 		),
 	);
 
-async function main([target, sources]) {
-	if (!sources) throw new Error("Which folders?");
+async function main([target, ...sources]) {
+	if (sources.length === 0) throw new Error("Which folders?");
 	const text = (file) => readFile(path.join(root, file), "utf8");
 	const [en, de, css, wordmark, cards, signs, inter] = await Promise.all([
 		text("packages/i18n/messages/en.json"),

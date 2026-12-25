@@ -15,6 +15,7 @@ import {
 	isHandedOver,
 	otherImportEnds,
 	rememberImport,
+	withArrived,
 } from "./import-memory";
 import {
 	type ImportProgress,
@@ -118,11 +119,17 @@ export function useImport() {
 						: [],
 				),
 			};
-			const begun = begunOf(found);
-			// Core has brought everything meanwhile, so this is a new import of the same file.
-			if (begun && isHandedOver(begun) && !(await isUnderWay(begun, signal)))
+			let begun = await begunNow(found, signal);
+			// Everything of it has arrived meanwhile, so this is a new import of the same file.
+			if (
+				begun &&
+				isHandedOver(begun) &&
+				begun.parts.every(({ underWay }) => underWay.length === 0)
+			) {
 				forgetImport(accountId, hash);
-			setState(goOnWith(found) ?? { at: "found", ...found });
+				begun = undefined;
+			}
+			setState(goOnWith(found, begun) ?? { at: "found", ...found });
 		} catch (error) {
 			if (signal?.aborted) return;
 			setState({ at: "file", providerId, error: importErrorText(error, m) });
@@ -182,24 +189,26 @@ export function useImport() {
 				each.total === found.itemCount &&
 				each.parts.length === found.vaults.length,
 		);
-	const isUnderWay = async ({ parts }: BegunImport, signal?: AbortSignal) => {
-		const ids = parts.flatMap(({ underWay }) =>
-			underWay.map(({ operationId }) => operationId),
-		);
-		return waitForOperations(
+	/** The same, as Core knows it now. */
+	const begunNow = async (
+		found: Found,
+		signal = new AbortController().signal,
+	) => {
+		const begun = begunOf(found);
+		if (!begun || accountId === null) return undefined;
+		const operations = await waitForOperations(
 			runtime,
-			accountId ?? "",
-			signal ?? new AbortController().signal,
-			({ operations }) =>
-				operations.some(
-					({ operationId, resolution }) =>
-						resolution !== "applied" && ids.includes(operationId),
-				),
+			accountId,
+			signal,
+			(now) => now.operations,
 		);
+		return withArrived(begun, operations);
 	};
 	/** Shows how far this file is, if an import of it has begun. */
-	const goOnWith = (found: Found): ImportState | null => {
-		const begun = begunOf(found);
+	const goOnWith = (
+		found: Found,
+		begun: BegunImport | undefined,
+	): ImportState | null => {
 		if (!begun) return null;
 		const begunRun = makeRun(found, begun);
 		run.current = { run: begunRun, found, isBegun: true };
@@ -228,7 +237,7 @@ export function useImport() {
 			await otherImportEnds(accountId, signal).finally(stop);
 			if (run.current !== current) return;
 			const next: ImportState =
-				goOnWith(current.found) ??
+				goOnWith(current.found, await begunNow(current.found, signal)) ??
 				(isSame
 					? { at: "provider", isOverElsewhere: true }
 					: { at: "found", ...current.found });

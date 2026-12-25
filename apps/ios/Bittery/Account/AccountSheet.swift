@@ -153,7 +153,7 @@ struct PersonSheet: View {
 	@ViewBuilder private var form: some View {
 		Field(label: .signUpName, text: $newName, error: said(0)).textContentType(.name)
 		Field(label: .signInEmail, text: $newEmail, hint: isTravelling ? .travelFirstEmail : .signUpEmailHint, error: said(1))
-			.keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled().disabled(isTravelling)
+			.keyboardType(.emailAddress).textInputAutocapitalization(.never).disabled(isTravelling)
 		if isNewEmail {
 			Field(label: .masterPassword, text: $masterPassword, error: said(2), isSecret: true).onSubmit { Task { await save() } }
 			Paragraph(.settingKitEnds)
@@ -381,6 +381,8 @@ struct TravelSheet: View {
 		if isBusy { return }
 		(isBusy, problem) = (true, nil)
 		defer { isBusy = false }
+		// Before the first Vault goes. What stays comes back with the next look at the Items.
+		await Suggestions.shared.empty()
 		switch await model.core.request(.enableTravelMode(accountId: model.accountId, stayingVaultIds: vaults.map(\.vaultId).filter(staying.contains))) {
 		case .succeeded(.travelMode(_, .confirmed)):
 			model.messages.say(.travelOnNow)
@@ -453,7 +455,7 @@ struct DeleteSheet: View {
 		case .succeeded(.accountDeletion(.blocked)): problem = .accountDeleteBlocked
 		case .succeeded(.accountDeletion(.confirmationEmailMismatch)): problem = .accountDeleteOtherEmail
 		case .succeeded: problem = .accountNotDeleted
-		case .failed(let error) where error.code == .outcomeUnknown: problem = .accountDeleteUnknown
+		case .failed(let error) where error.code.mayHaveCounted: problem = .accountDeleteUnknown
 		case .failed(let error): problem = error.code.said(or: .accountNotDeleted)
 		}
 	}

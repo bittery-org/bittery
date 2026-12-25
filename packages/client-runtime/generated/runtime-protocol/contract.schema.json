@@ -3360,8 +3360,19 @@
       "description": "The logins for a page. When none fits, `similar` says whether its address looks like a saved one.",
       "type": "object",
       "properties": {
+        "isPortOpen": {
+          "description": "A phone named a page at home without its port, so nobody knows which service is open there. Then\nnothing fits, and nothing may be offered beforehand. Every choice needs `is_foreign`, and no Login\ncan keep the address.",
+          "type": "boolean"
+        },
         "logins": {
           "description": "Only those for exactly this address, or if there is none, those of the same domain. The one that\nwas used last comes first.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LoginForPage"
+          }
+        },
+        "sameHost": {
+          "description": "When none fits: those at the same host in a network at home, each with its own port. They need a\nquestion that shows the address.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/LoginForPage"

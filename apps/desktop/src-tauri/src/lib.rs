@@ -34,7 +34,7 @@ pub fn run() {
     builder
         .plugin(tauri_plugin_deep_link::init())
         .manage(server_link::WaitingLink::default())
-        .plugin(tauri_plugin_opener::init())
+        .plugin(opener())
         .plugin(tauri_plugin_biometry::init())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
@@ -42,6 +42,7 @@ pub fn run() {
             browsers_connected,
             clipboard::copy_to_clipboard,
             connect_browsers,
+            has_key,
             save_file::save_file,
             server_link::take_server_link,
             restart,
@@ -50,12 +51,12 @@ pub fn run() {
         .manage(clipboard::LastSecret::default())
         .manage(ask_server::PublicClient::new().expect("the HTTP client has a fixed configuration"))
         .setup(|app| {
-            let runtime = tauri::async_runtime::block_on(runtime_host::open(app.handle()))?;
-            app.manage(runtime.clone());
-            if runtime.startup_error().is_none() {
-                app.manage(Browsers::start(app.handle(), runtime.core().clone())?);
+            let key = keychain::device_key(&app.config().identifier);
+            match tauri::async_runtime::block_on(key) {
+                Ok(key) => start_runtime(app, key)?,
+                // The page says so. Everything stored is still there.
+                Err(error) => eprintln!("[keychain] {error}"),
             }
-            app.handle().plugin(runtime_host::plugin(runtime))?;
             // Only now, so that a page never asks for a Runtime that is not there yet.
             open_window(app)?;
             let handle = app.handle().clone();
@@ -85,6 +86,16 @@ pub fn run() {
         });
 }
 
+fn start_runtime(app: &App, key: keychain::DeviceKey) -> Result<(), Box<dyn std::error::Error>> {
+    let runtime = tauri::async_runtime::block_on(runtime_host::open(app.handle(), key))?;
+    app.manage(runtime.clone());
+    if runtime.startup_error().is_none() {
+        app.manage(Browsers::start(app.handle(), runtime.core().clone())?);
+    }
+    app.handle().plugin(runtime_host::plugin(runtime))?;
+    Ok(())
+}
+
 fn open_window(app: &App) -> tauri::Result<()> {
     let config = &app.config().app.windows[0];
     let handle = app.handle().clone();
@@ -98,6 +109,13 @@ fn open_window(app: &App) -> tauri::Result<()> {
         })
         .build()?;
     Ok(())
+}
+
+/// By itself the plugin takes every click on a link, before `open_in_browser` can look at the address.
+fn opener<R: tauri::Runtime>() -> impl tauri::plugin::Plugin<R> {
+    tauri_plugin_opener::Builder::new()
+        .open_js_links_on_click(false)
+        .build()
 }
 
 /// Somebody has started Bittery once more, or comes from the browser, and expects to see it.
@@ -114,6 +132,12 @@ fn open_in_browser(app: &tauri::AppHandle, url: &tauri::Url) {
     if matches!(url.scheme(), "https" | "http" | "mailto") {
         let _ = app.opener().open_url(url.as_str(), None::<&str>);
     }
+}
+
+/// Without the key from the store of the system there is no Runtime, and the page asks for nothing else.
+#[tauri::command]
+fn has_key(app: tauri::AppHandle) -> bool {
+    app.try_state::<Arc<NativeRuntime>>().is_some()
 }
 
 /// After "Reset local data", because only a new process opens the new databases.
@@ -159,6 +183,17 @@ fn close_runtime(app: &tauri::AppHandle) {
         Ok(Ok(())) => {}
         Ok(Err(error)) => eprintln!("[runtime] closing failed: {:?}", error.code),
         Err(_) => eprintln!("[runtime] closing took too long"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tauri::plugin::Plugin;
+
+    #[test]
+    fn no_script_takes_a_click_on_a_link_away_from_the_window() {
+        let opener = super::opener::<tauri::test::MockRuntime>();
+        assert!(opener.initialization_script_2().is_none());
     }
 }
 

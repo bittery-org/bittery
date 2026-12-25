@@ -23,7 +23,7 @@ LOCALIZATION_PREFERS_STRING_CATALOGS = YES
 SWIFT_EMIT_LOC_STRINGS = NO
 
 MARKETING_VERSION = 0.5.2
-CURRENT_PROJECT_VERSION = 1
+CURRENT_PROJECT_VERSION = 5002
 
 // The repository names no team. Whoever signs writes theirs into this file, which Git ignores.
 CODE_SIGN_STYLE = Automatic

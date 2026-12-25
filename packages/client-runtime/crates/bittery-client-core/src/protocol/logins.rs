@@ -10,6 +10,15 @@ pub struct LoginsForPage {
     pub logins: Vec<LoginForPage>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub similar: Option<SimilarLogin>,
+    /// A phone named a page at home without its port, so nobody knows which service is open there. Then
+    /// nothing fits, and nothing may be offered beforehand. Every choice needs `is_foreign`, and no Login
+    /// can keep the address.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_port_open: bool,
+    /// When none fits: those at the same host in a network at home, each with its own port. They need a
+    /// question that shows the address.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub same_host: Vec<LoginForPage>,
 }
 
 /// A Login in the list for a page. It carries no secret.

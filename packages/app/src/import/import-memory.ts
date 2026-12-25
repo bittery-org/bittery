@@ -1,3 +1,4 @@
+import type { OperationProjection } from "@bittery/client-runtime/protocol";
 import { AccountNotes, useAccountNotes } from "../start/account-notes";
 
 /** Items that Core has accepted together. */
@@ -12,6 +13,25 @@ export const arrivedOf = ({
 	underWay,
 }: Pick<PartMark, "next" | "underWay">): number =>
 	underWay.reduce((sum, { count }) => sum - count, next);
+
+/** Core goes on without the page, so what it says now counts more than what was noted then. */
+export const withArrived = (
+	begun: BegunImport,
+	operations: readonly OperationProjection[],
+): BegunImport => {
+	// Of what has arrived Core keeps only the last answers. What waits or was refused is always there.
+	const isOpen = ({ operationId }: Batch) =>
+		operations.some(
+			(it) => it.operationId === operationId && it.resolution !== "applied",
+		);
+	return {
+		...begun,
+		parts: begun.parts.map((part) => ({
+			...part,
+			underWay: part.underWay.filter(isOpen),
+		})),
+	};
+};
 
 /** Core has everything and sends it by itself, so nobody has to choose the file again. */
 export const isHandedOver = ({ parts, total }: BegunImport): boolean =>

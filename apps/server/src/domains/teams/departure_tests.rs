@@ -7,6 +7,9 @@ use crate::test_support::{
     assign_user_to_team, authenticated_json_headers, overtaken_by, seed_item, seed_team, seed_user,
     seed_vault, seed_vault_key, with_api_test_app, ApiTestApp, ApiTestResponse, LiveTab,
 };
+use crate::{
+    db::events::begin_sync_event_transaction, domains::vaults::departure::end_vault_access,
+};
 
 /// Alice owns the Team, Adam administers it, Bob and Carol are Members. Bob owns `shared`, where
 /// Carol only reads, and `own`, where nobody else is. Adam is in neither of them.
@@ -479,6 +482,39 @@ async fn a_handover_is_in_the_audit_log() {
                 json!({ "previousOwnerId": "bob", "newOwnerId": "carol" })
             )]
         );
+    })
+    .await;
+}
+
+/// Only the administrators of a Team read the log.
+#[tokio::test]
+async fn a_handover_of_a_personal_vault_is_not_in_the_audit_log() {
+    with_api_test_app("departure_handover_personal", |app| async move {
+        seed(&app.pool).await;
+        query("UPDATE vault SET type = 'personal', team_id = NULL WHERE id = 'shared'")
+            .execute(&app.pool)
+            .await
+            .unwrap();
+
+        let mut transaction = begin_sync_event_transaction(&app.pool).await.unwrap();
+        let shared = ["shared".to_owned()];
+        end_vault_access(&mut transaction, "bob", "bob", &shared, None)
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+
+        let owner: String = query_scalar(
+            "SELECT user_id FROM vault_key WHERE vault_id = 'shared' AND role = 'owner'",
+        )
+        .fetch_one(&app.pool)
+        .await
+        .unwrap();
+        assert_eq!(owner, "carol");
+        let entries: i64 = query_scalar("SELECT count(*) FROM audit_log")
+            .fetch_one(&app.pool)
+            .await
+            .unwrap();
+        assert_eq!(entries, 0);
     })
     .await;
 }

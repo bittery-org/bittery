@@ -26,6 +26,8 @@ enum Colors: String, CaseIterable {
 /// What has so few possibilities that all of them stand in its line. It counts at once.
 struct ThisDevice: View {
 	let model: DeviceSettingsModel
+	/// iOS may now know the websites, or no longer.
+	let onSuggestions: () -> Void
 	@AppStorage(Colors.key) private var colors = Colors.system
 	@Environment(\.look) private var look
 	@Environment(\.openURL) private var openURL
@@ -57,6 +59,8 @@ struct ThisDevice: View {
 				}
 			}
 			if model.hasBiometrics { biometrics }
+			divider
+			AutoFillSetting(onChange: onSuggestions)
 		}
 	}
 
@@ -100,7 +104,7 @@ struct ThisDevice: View {
 	}
 }
 
-private struct SettingLine<Content: View>: View {
+struct SettingLine<Content: View>: View {
 	let name: LocalizedStringResource
 	@ViewBuilder let content: () -> Content
 

@@ -10,11 +10,21 @@ enum Root: Equatable {
 	case signIn(AccountStatus?)
 	/// One more Account beside those that are here.
 	case addAccount
+	/// Somebody has forgotten their master password.
+	case recover(Forgotten)
 	case unlock(AccountStatus)
 	case main(AccountStatus)
 }
 
 extension Root {
+	/// The new keys after a recovery are as good as what lies behind the gate.
+	var hasSecrets: Bool {
+		switch self {
+		case .main, .recover: true
+		default: false
+		}
+	}
+
 	fileprivate var openAccount: String? { if case .main(let account) = self { account.accountId } else { nil } }
 }
 
@@ -42,6 +52,7 @@ final class RootModel {
 	/// so nobody tries it a second time on its own.
 	private var refusing: Set<String> = []
 	private var isAdding = false
+	private var forgotten: Forgotten?
 	/// Why the Server opens the Account in sight no more.
 	private(set) var refusal: RuntimeErrorCode?
 	/// The Server has a new address, and somebody is about to enter it. Everything of the Account stays here.
@@ -72,6 +83,23 @@ final class RootModel {
 	func addAccount(_ isAdding: Bool = true) {
 		self.isAdding = isAdding
 		decide()
+	}
+
+	func startRecovery(_ who: Forgotten) {
+		forgotten = who
+		decide()
+	}
+
+	func endRecovery() {
+		forgotten = nil
+		decide()
+	}
+
+	/// With the Account that is open now. Without one this Device could not open it, and somebody signs in.
+	func recovered(_ accountId: String?) {
+		forgotten = nil
+		if let accountId { show(accountId) } else { addAccount() }
+		messages.say(.recoverDone)
 	}
 
 	func enterAddress(_ needsAddress: Bool = true) {
@@ -145,6 +173,7 @@ final class RootModel {
 	}
 
 	private func decide() {
+		if let forgotten { return root = .recover(forgotten) }
 		if isAdding, !accounts.isEmpty { return root = .addAccount }
 		if needsAddress, let active { return root = .signIn(active) }
 		root = switch active?.access {

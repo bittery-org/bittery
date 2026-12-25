@@ -1,16 +1,12 @@
 //! What the hardware of the Device protects. The app has the keys and Rust has what they seal.
 
-use crate::DeviceSecrets;
+use crate::SealingKey;
 use async_trait::async_trait;
 use bittery_client_core::{
     AccountId, BiometricHardware, BiometricKind, BiometricPort, BiometricPromptResult,
-    RequestCancellation, RuntimeError, RuntimeErrorCode, SecretString,
+    RequestCancellation, RuntimeError, RuntimeErrorCode,
 };
-use rusqlite::{Connection, OptionalExtension};
-use std::{
-    path::Path,
-    sync::{Arc, Mutex},
-};
+use std::sync::Arc;
 use zeroize::Zeroizing;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Error)]
@@ -84,91 +80,19 @@ fn unavailable() -> RuntimeError {
     }
 }
 
-/// Everything secret in one file, each value sealed by the key of the Device.
-pub(super) struct SealedSecrets {
-    records: Mutex<Connection>,
-    keys: Arc<dyn DeviceKeys>,
-}
-
-impl SealedSecrets {
-    pub(super) fn open(path: &Path, keys: Arc<dyn DeviceKeys>) -> Result<Self, RuntimeError> {
-        let records = Connection::open(path).map_err(|_| unavailable())?;
-        records
-            .execute_batch(
-                "PRAGMA synchronous = FULL;
-                PRAGMA secure_delete = ON;
-                CREATE TABLE IF NOT EXISTS secrets (key TEXT PRIMARY KEY NOT NULL, sealed BLOB NOT NULL);",
-            )
-            .map_err(|_| unavailable())?;
-        Ok(Self {
-            records: Mutex::new(records),
-            keys,
-        })
+/// The key of the Device seals the secrets.
+impl SealingKey for Arc<dyn DeviceKeys> {
+    fn seal(&self, mut plain: Zeroizing<Vec<u8>>) -> Result<Vec<u8>, RuntimeError> {
+        let sealed = DeviceKeys::seal(&**self, std::mem::take(&mut *plain));
+        sealed.map_err(|_| unavailable())
     }
 
-    fn records(&self) -> Result<std::sync::MutexGuard<'_, Connection>, RuntimeError> {
-        self.records.lock().map_err(|_| unavailable())
-    }
-}
-
-/// The name goes with the value, so nobody can put one secret in the place of another.
-fn named(key: &str, value: &str) -> Zeroizing<Vec<u8>> {
-    let mut named = Zeroizing::new(Vec::with_capacity(key.len() + 1 + value.len()));
-    named.extend_from_slice(key.as_bytes());
-    named.push(0);
-    named.extend_from_slice(value.as_bytes());
-    named
-}
-
-impl DeviceSecrets for SealedSecrets {
-    fn get(&self, key: &str) -> Result<Option<SecretString>, RuntimeError> {
-        let sealed = self
-            .records()?
-            .query_row("SELECT sealed FROM secrets WHERE key = ?1", [key], |row| {
-                row.get::<_, Vec<u8>>(0)
-            })
-            .optional()
-            .map_err(|_| unavailable())?;
-        let Some(sealed) = sealed else {
-            return Ok(None);
-        };
-        let opened = match self.keys.unseal(sealed) {
-            Ok(opened) => Zeroizing::new(opened),
-            // Nothing brings it back, so it counts as never stored.
-            Err(KeyError::Invalidated) => return Ok(None),
-            Err(_) => return Err(unavailable()),
-        };
-        let value = opened.strip_prefix(named(key, "").as_slice());
-        let value = value.and_then(|value| std::str::from_utf8(value).ok());
-        Ok(Some(value.ok_or_else(unavailable)?.into()))
-    }
-
-    fn set(&self, key: &str, value: &str) -> Result<(), RuntimeError> {
-        let plain = std::mem::take(&mut *named(key, value));
-        let sealed = self.keys.seal(plain).map_err(|_| unavailable())?;
-        let written = self.records()?.execute(
-            "INSERT INTO secrets (key, sealed) VALUES (?1, ?2)
-            ON CONFLICT(key) DO UPDATE SET sealed = excluded.sealed",
-            rusqlite::params![key, sealed],
-        );
-        written.map(|_| ()).map_err(|_| unavailable())
-    }
-
-    fn delete(&self, key: &str) -> Result<(), RuntimeError> {
-        let deleted = self
-            .records()?
-            .execute("DELETE FROM secrets WHERE key = ?1", [key]);
-        deleted.map(|_| ()).map_err(|_| unavailable())
-    }
-
-    fn delete_prefix(&self, prefix: &str) -> Result<(), RuntimeError> {
-        // Compared as bytes, because a key may contain the wildcards of SQL.
-        let deleted = self.records()?.execute(
-            "DELETE FROM secrets WHERE
-            substr(CAST(key AS BLOB), 1, length(CAST(?1 AS BLOB))) = CAST(?1 AS BLOB)",
-            [prefix],
-        );
-        deleted.map(|_| ()).map_err(|_| unavailable())
+    fn unseal(&self, sealed: Vec<u8>) -> Result<Option<Zeroizing<Vec<u8>>>, RuntimeError> {
+        match DeviceKeys::unseal(&**self, sealed) {
+            Ok(opened) => Ok(Some(Zeroizing::new(opened))),
+            Err(KeyError::Invalidated) => Ok(None),
+            Err(_) => Err(unavailable()),
+        }
     }
 }
 

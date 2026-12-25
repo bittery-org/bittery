@@ -48,8 +48,7 @@ rusqlite = { version = "0.43", features = ["blob", "bundled"] }
 tauri = { version = "2", features = ["test"] }
 bittery-client-core = { path = "../../../packages/client-runtime/crates/bittery-client-core", features = ["binding-test-harness"] }
 
-# OS keychain access (macOS Keychain, Windows Credential Manager, Linux Secret Service)
-# Platform-specific features must be enabled for actual keychain storage
+# Where the system keeps the key of the app. Without its feature a system would get a store that forgets.
 [target.'cfg(target_os = "macos")'.dependencies.keyring]
 version = "3"
 features = ["apple-native"]
@@ -60,7 +59,8 @@ features = ["windows-native"]
 
 [target.'cfg(target_os = "linux")'.dependencies.keyring]
 version = "3"
-features = ["linux-native"]
+# Pure Rust, so nothing has to be installed for building.
+features = ["async-secret-service", "crypto-rust", "tokio"]
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
