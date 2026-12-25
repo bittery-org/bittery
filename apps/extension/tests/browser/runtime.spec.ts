@@ -1880,7 +1880,27 @@ test("what somebody writes stays when a click beside the window closes it", asyn
 		);
 		await expect.poll(text).toBe("");
 		await open();
-		await expect.poll(text).toContain("Create login");
+		await click("Create login");
+		await type("Library", "#title");
+		await type("mira", "#username");
+		await type("whole-one", "#password");
+		await helper.evaluate(() =>
+			chrome.extension.getViews({ type: "popup" })[0]?.close(),
+		);
+		await expect.poll(text).toBe("");
+		await open();
+		// It still belongs to the page below the window.
+		await click("Save and fill in");
+		await expect(page.locator("[name=password], [type=password]")).toHaveValue(
+			"whole-one",
+		);
+		await expect.poll(text).toBe("");
+		await open();
+		await expect.poll(text).toContain("Library");
+		await expect.poll(text).not.toContain("New login");
+		await click("Edit");
+		await click("Delete");
+		await expect.poll(text).not.toContain("Save");
 		await helper.evaluate(() =>
 			chrome.extension.getViews({ type: "popup" })[0]?.close(),
 		);
