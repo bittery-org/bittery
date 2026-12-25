@@ -9,6 +9,7 @@ import {
 	cn,
 	Lines,
 	LogoSign,
+	plain,
 	QuietPlace,
 	Tile,
 } from "@bittery/ui";
@@ -25,14 +26,14 @@ import { useNavigate } from "@tanstack/react-router";
 import { type DragEvent, type ReactNode, useId, useRef, useState } from "react";
 import { useItems } from "../items/items-provider";
 import { SettingEnd, SettingText, settingStack } from "../settings/setting-row";
-import { vaultChoices } from "../vaults/vault-look";
+import { useVaultChoices } from "../vaults/vault-look";
 import {
 	getImportProvider,
 	type ImportProviderId,
 	type ImportWarning,
 	importProviders,
 } from "./formats";
-import { arrivedOf, type BegunImport } from "./import-memory";
+import { type BegunImport, thereOf } from "./import-memory";
 import type { ImportProgress, ImportReport } from "./import-run";
 import { warningText } from "./import-texts";
 import { providerMark } from "./provider-marks";
@@ -71,7 +72,7 @@ export function ChooseProvider({
 					<b>
 						{m.import_open({
 							done: formatNumber(
-								parts.reduce((sum, part) => sum + arrivedOf(part), 0),
+								parts.reduce((sum, part) => sum + thereOf(part), 0),
 							),
 							total: formatNumber(total),
 						})}
@@ -232,7 +233,20 @@ export function Found({
 	onBack: () => void;
 }) {
 	const { m } = useI18n();
+	const { sortedVaults } = useItems();
 	const [isAll, setIsAll] = useState(vaults.length <= FEW);
+	// Where other people see the Items, or could be meant to, is in sight until the import begins.
+	const shared = sortedVaults.filter(
+		({ type, writable }) => type === "team" && writable,
+	);
+	const shown = isAll
+		? vaults
+		: vaults.filter((vault) =>
+				shared.some(
+					({ id, name }) =>
+						id === targets[vault.id] || plain(name) === plain(vault.name),
+				),
+			);
 	if (itemCount === 0)
 		return (
 			<div className="pb-4 [&>section]:pt-2">
@@ -264,9 +278,9 @@ export function Found({
 			<SettingText>
 				{vaults.length > FEW ? m.import_each_vault() : m.import_where_to()}
 			</SettingText>
-			{isAll ? (
+			{shown.length > 0 && (
 				<Lines className="max-h-76 overflow-y-auto overscroll-contain [scrollbar-color:var(--color-line-strong)_transparent] [scrollbar-width:thin] phone:max-h-none">
-					{vaults.map((vault) => (
+					{shown.map((vault) => (
 						<Target
 							key={vault.id}
 							vault={vault}
@@ -275,7 +289,8 @@ export function Found({
 						/>
 					))}
 				</Lines>
-			) : (
+			)}
+			{!isAll && (
 				<Button
 					variant="quietLink"
 					className="justify-self-start"
@@ -321,7 +336,7 @@ function Target({
 	const { sortedVaults } = useItems();
 	const options: Choice[] = [
 		{ value: NEW, label: m.vault_new(), sign: <IconPlus /> },
-		...vaultChoices(sortedVaults.filter(({ writable }) => writable)),
+		...useVaultChoices(sortedVaults.filter(({ writable }) => writable)),
 	];
 	const value = vaultId ?? NEW;
 	const count = vault.items.length;
@@ -502,7 +517,7 @@ export function Elsewhere({ onBack }: { onBack: () => void }) {
 }
 
 export function Done({
-	report: { importedCount, vaultCount, shortFormCount, failures },
+	report: { importedCount, vaultCount, shortFormCount, failures, unclear },
 	isShared,
 }: {
 	report: ImportReport;
@@ -513,58 +528,64 @@ export function Done({
 	const navigate = useNavigate();
 	const isToShare = importedCount > 0 && (isShared || vaultCount > FEW);
 	const missing = failures.reduce((sum, { count }) => sum + count, 0);
+	const open = unclear.reduce((sum, { count }) => sum + count, 0);
 	const toItems = () => navigate({ to: "/vaults" });
 	return (
 		<div className={settingStack} data-testid="import-done">
-			<p role="status" className="mb-2 flex items-center gap-2.5 text-ink-soft">
-				{importedCount > 0 ? (
-					<IconCircleCheck className="size-6 shrink-0 text-good" />
-				) : (
-					<IconCircleAlert className="size-6 shrink-0 text-danger-ink" />
-				)}
-				<b className="font-strong text-ink">
-					{importedCount === 0
-						? m.import_done_none()
-						: importedCount === 1
-							? m.import_done_one()
-							: vaultCount === 1
-								? m.import_done_vault({ count: formatNumber(importedCount) })
-								: m.import_done({
-										count: formatNumber(importedCount),
-										vaults: vaultCount,
-									})}
-				</b>
-				{shortFormCount > 0 && (
-					<span>
-						{shortFormCount === 1
-							? m.import_done_short_form()
-							: m.import_done_short_forms({ count: shortFormCount })}
-					</span>
-				)}
-			</p>
-			{missing > 0 && importedCount > 0 && (
-				<div
-					role="alert"
-					data-testid="import-failures"
-					className="mb-1 rounded-in bg-well p-4 text-ink-soft text-small shadow-well"
+			{(importedCount > 0 || open === 0) && (
+				<p
+					role="status"
+					className="mb-2 flex items-center gap-2.5 text-ink-soft"
 				>
-					<b className="block font-medium text-ink text-row">
-						{missing === 1
-							? m.import_failed_one()
-							: m.import_failed({ count: formatNumber(missing) })}
+					{importedCount > 0 ? (
+						<IconCircleCheck className="size-6 shrink-0 text-good" />
+					) : (
+						<IconCircleAlert className="size-6 shrink-0 text-danger-ink" />
+					)}
+					<b className="font-strong text-ink">
+						{importedCount === 0
+							? m.import_done_none()
+							: importedCount === 1
+								? m.import_done_one()
+								: vaultCount === 1
+									? m.import_done_vault({ count: formatNumber(importedCount) })
+									: m.import_done({
+											count: formatNumber(importedCount),
+											vaults: vaultCount,
+										})}
 					</b>
-					{m.import_failed_text()}
-					<ul className="mt-1.5">
-						{failures.map(({ name, count }) => (
-							<li key={name}>
-								{m.import_failed_in({
-									vault: name,
-									count: formatNumber(count),
-								})}
-							</li>
-						))}
-					</ul>
-				</div>
+					{shortFormCount > 0 && (
+						<span>
+							{shortFormCount === 1
+								? m.import_done_short_form()
+								: m.import_done_short_forms({ count: shortFormCount })}
+						</span>
+					)}
+				</p>
+			)}
+			{missing > 0 && (
+				<Left
+					title={
+						missing === 1
+							? m.import_failed_one()
+							: m.import_failed({ count: formatNumber(missing) })
+					}
+					text={m.import_failed_text()}
+					counts={failures}
+					testId="import-failures"
+				/>
+			)}
+			{open > 0 && (
+				<Left
+					title={
+						open === 1
+							? m.import_unclear_one()
+							: m.import_unclear({ count: formatNumber(open) })
+					}
+					text={m.import_unclear_text()}
+					counts={unclear}
+					testId="import-unclear"
+				/>
 			)}
 			<ol className="grid gap-1 [counter-reset:step]">
 				{isToShare && (
@@ -582,10 +603,13 @@ export function Done({
 						}
 					/>
 				)}
-				<Next
-					title={m.import_next_delete()}
-					text={m.import_next_delete_text()}
-				/>
+				{/* Until then the file is the only place where something is. */}
+				{missing + open === 0 && importedCount > 0 && (
+					<Next
+						title={m.import_next_delete()}
+						text={m.import_next_delete_text()}
+					/>
+				)}
 			</ol>
 			<SettingEnd>
 				<Button
@@ -596,6 +620,38 @@ export function Done({
 					{m.import_to_items()}
 				</Button>
 			</SettingEnd>
+		</div>
+	);
+}
+
+/** Items that somebody has to look after, for each Vault of the file. */
+function Left({
+	title,
+	text,
+	counts,
+	testId,
+}: {
+	title: string;
+	text: string;
+	counts: ImportReport["failures"];
+	testId: string;
+}) {
+	const { m } = useI18n();
+	return (
+		<div
+			role="alert"
+			data-testid={testId}
+			className="mb-1 rounded-in bg-well p-4 text-ink-soft text-small shadow-well"
+		>
+			<b className="block font-medium text-ink text-row">{title}</b>
+			{text}
+			<ul className="mt-1.5">
+				{counts.map(({ name, count }) => (
+					<li key={name}>
+						{m.import_failed_in({ vault: name, count: formatNumber(count) })}
+					</li>
+				))}
+			</ul>
 		</div>
 	);
 }

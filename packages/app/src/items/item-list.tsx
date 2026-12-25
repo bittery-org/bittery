@@ -26,7 +26,7 @@ import { useItemCards } from "./item-card";
 import { ItemRow } from "./item-row";
 import { type Item, useItems } from "./items-provider";
 import { useArrival, useSorting } from "./sorting";
-import { timeWord } from "./time-word";
+import { timeWords } from "./time-word";
 
 /** So few are in sight at once, and nobody has to sort them. */
 const WORTH_SORTING = 4;
@@ -57,18 +57,18 @@ export function ItemList({
 		vaults: vaults.length,
 	});
 	const pathname = useLocation({ select: (location) => location.pathname });
-	const arrival = useArrival(items, `${pathname}:${sorting}`);
-	// biome-ignore lint/correctness/useExhaustiveDependencies: `arrival` answers the same for the same Items
+	const { usedAt, changedAt } = useArrival(items, `${pathname}:${sorting}`);
 	const { groups, hasHeadings, usedVaults } = useMemo(
 		() =>
 			arrange(items, {
 				sorting: where === "vault" && sorting === "vault" ? "name" : sorting,
 				vaultIds: sortedVaults.map(({ id }) => id),
-				...arrival,
-				timeWord,
+				usedAt,
+				changedAt,
+				timeWord: timeWords(),
 				neverWord: m.used_never(),
 			}),
-		[items, sorting, sortedVaults, where, m],
+		[items, sorting, sortedVaults, where, usedAt, changedAt, m],
 	);
 
 	const paper = (

@@ -138,11 +138,13 @@ function AddressLine({
 	isFirst: boolean;
 }) {
 	const { m } = useI18n();
-	const { change, fresh } = useEntry();
+	const { start, change, fresh } = useEntry();
+	const before = start.addresses.find(({ id }) => id === address.id);
 	const field = (
 		<AddressInput
 			value={address}
-			hasState={address.state !== ""}
+			// It stays while somebody empties it.
+			hasState={Boolean(before?.state || address.state)}
 			autoFocus={fresh === address.id}
 			onChange={(part) =>
 				change((now) => ({

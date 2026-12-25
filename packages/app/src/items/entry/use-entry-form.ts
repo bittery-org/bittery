@@ -1,5 +1,8 @@
 import type { ItemSuggestions } from "@bittery/client-runtime/client";
-import type { WrittenLine } from "@bittery/client-runtime/protocol";
+import type {
+	ItemProjection,
+	WrittenLine,
+} from "@bittery/client-runtime/protocol";
 import { useRuntimeClient } from "@bittery/client-runtime/react";
 import type {
 	DecryptedItemData,
@@ -270,45 +273,7 @@ export function useEntryForm({
 			const written = lineOf(writing.now().draft, "title");
 			if (written) suggest(written);
 		},
-		/** What the Server has done already, whatever becomes of the rest of the form. */
-		files: {
-			stored: (id: string, storedId: string) => {
-				const asStored = (files: Draft["files"]) =>
-					files.map(({ file, ...each }) =>
-						each.id === id ? { ...each, id: storedId } : { ...each, file },
-					);
-				const stored = writing
-					.now()
-					.draft.files.filter((each) => each.id === id);
-				setStart((start) => ({
-					...start,
-					files: [...start.files, ...asStored(stored)],
-				}));
-				set((draft) => ({ ...draft, files: asStored(draft.files) }));
-			},
-			/** Everything but the files is saved, and the Item is in the Vault that somebody has chosen. */
-			moved: () => {
-				const { draft, start } = writing.now();
-				const saved = {
-					...draft,
-					passkeys: draft.passkeys.filter(
-						({ id }) => !draft.removed.includes(id),
-					),
-				};
-				writing.set({
-					draft: saved,
-					start: { ...saved, files: start.files },
-				});
-			},
-			removed: (id: string) => {
-				const without = (now: Draft) => ({
-					...now,
-					files: now.files.filter((each) => each.id !== id),
-				});
-				setStart(without);
-				set(without);
-			},
-		},
+		files: writing.files,
 		changeOf: (finished: Draft): ItemChange => ({
 			data:
 				isNew || isContentChanged(finished, start, before)
@@ -317,7 +282,7 @@ export function useEntryForm({
 			removedPasskeys: removedPasskeysOf(finished),
 			files: fileChangesOf(finished, start),
 			vaultId: finished.vaultId,
-			savedIn: start.vaultId,
+			moved: writing.moved,
 		}),
 	};
 }
@@ -330,12 +295,12 @@ export interface ItemChange {
 	removedPasskeys: string[];
 	files: FileChanges;
 	vaultId: string;
-	/** Where this form has put the Item already. It is another Vault only while files of a move are missing. */
-	savedIn: string;
+	/** The Item as this form has moved it already, while files of it are missing. */
+	moved: ItemProjection | null;
 }
 
 /** Hears what the Server has done with the files, one by one. */
-export type FileProgress = EntryForm["files"];
+export type FileProgress = Writing["files"];
 
 export type EntryForm = ReturnType<typeof useEntryForm>;
 

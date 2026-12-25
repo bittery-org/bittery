@@ -318,6 +318,7 @@ impl Runtime {
                 answer => break (answer?, body),
             }
         };
+        let is_created = matches!(created, Some(AttachmentMetadataCreateAnswer::Created(_)));
         match created {
             Some(AttachmentMetadataCreateAnswer::Created(created))
                 if created.attachment_id != grant.attachment_id =>
@@ -340,9 +341,14 @@ impl Runtime {
             item.vault_id == target.vault.id
                 && files.any(|file| is_registered(file, &body, item_id, user_id))
         };
-        let replica_revision = self
-            .store_changed_item(&flow, &target.vault, item_id, is_there)
-            .await?;
+        let stored = self.store_changed_item(&flow, &target.vault, item_id, is_there);
+        let replica_revision = match stored.await {
+            // The Server has confirmed the file, and its event brings it here.
+            Err(error) if is_created && error.code == RuntimeErrorCode::RetryableTransport => {
+                self.require_snapshot(account_id)?.revision
+            }
+            stored => stored?,
+        };
         Ok(RuntimeResponse::AttachmentUploaded {
             attachment_id: grant.attachment_id,
             replica_revision,

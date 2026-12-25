@@ -1,7 +1,13 @@
-import { afterEach, expect, test } from "bun:test";
-import { act, cleanup, fireEvent, screen } from "@testing-library/react";
+import { afterEach, expect, mock, test } from "bun:test";
+import {
+	act,
+	cleanup,
+	fireEvent,
+	renderHook,
+	screen,
+} from "@testing-library/react";
 import { useRef } from "react";
-import { login, openAccounts, vault } from "../testing/open-account";
+import { login, openAccounts, page, vault } from "../testing/open-account";
 
 const { ItemsProvider } = await import("../items/items-provider");
 const { ItemActionsProvider } = await import("../items/item-actions");
@@ -12,7 +18,14 @@ const { FrameContext } = await import("../frame/frame-context");
 const { PlatformProvider } = await import("../platform");
 const { VaultKeyTalkProvider } = await import("../vaults/vault-key-talk");
 
-afterEach(cleanup);
+const { useQuery } = await import("./use-query");
+
+const left = mock(() => {});
+afterEach(() => {
+	cleanup();
+	left.mockClear();
+	page.search = {};
+});
 
 function Search({ query = "bakery" }: { query?: string }) {
 	const input = useRef<HTMLInputElement>(null);
@@ -32,7 +45,7 @@ function Search({ query = "bakery" }: { query?: string }) {
 				vaultId={undefined}
 				keys={keys}
 				field={input}
-				onLeave={() => {}}
+				onLeave={left}
 				onLeaveTop={() => {}}
 			/>
 		</>
@@ -134,4 +147,47 @@ test("a hit that holds no value offers none to copy", async () => {
 	);
 	expect(hints().join()).not.toContain("Ctrl");
 	await account.runtime.close();
+});
+
+test("nothing out of the Trash of a Vault that somebody only reads is offered to them", async () => {
+	const trashed = (id: string, vaultId: string) => ({
+		...login(id, vaultId),
+		deletedAt: "2026-01-02",
+	});
+	const account = await search(
+		"bakery",
+		[trashed("Old bakery", "Home"), trashed("Other bakery", "Office")],
+		[vault("Home"), vault("Office", { role: "read-only" })],
+	);
+	expect(screen.getAllByText("Restore")).toHaveLength(1);
+	expect(document.body.textContent).toContain("Old bakery");
+	expect(document.body.textContent).not.toContain("Other bakery");
+	await account.runtime.close();
+});
+
+test("a new Item is in sight, whatever somebody was looking for when they made it", async () => {
+	const items = [login("Bakery", "Home"), login("Cinema", "Home")];
+	const account = await search("bakery", items);
+	for (const [itemId, times] of [
+		["Bakery", 0],
+		["Cinema", 1],
+	] as const) {
+		page.search = { itemId };
+		// The address has changed, and the page looks at it again.
+		await account.show([vault("Home")], items);
+		expect(left).toHaveBeenCalledTimes(times);
+	}
+	await account.runtime.close();
+});
+
+test("a search ends with its page, and does not come back with it", () => {
+	const { result, rerender } = renderHook(useQuery, {
+		initialProps: "/vaults",
+	});
+	act(() => result.current[1]("bakery"));
+	expect(result.current[0]).toBe("bakery");
+	for (const pathname of ["/team", "/vaults"]) {
+		rerender(pathname);
+		expect(result.current[0]).toBeNull();
+	}
 });

@@ -29,6 +29,8 @@ pub(super) struct MoveToAccount {
 struct Copy {
     item_id: String,
     operation_id: String,
+    /// The original may be in the Trash, so whatever ends the Move leaves this one.
+    is_needed: bool,
 }
 
 /// What the person sees now, and what the Server says about it.
@@ -60,7 +62,7 @@ impl Runtime {
                 item_id: copy.item_id,
             }),
             (moved, copy) => {
-                if let Some(copy) = copy {
+                if let Some(copy) = copy.filter(|copy| !copy.is_needed) {
                     self.discard_copy(request.target_account_id, copy).await;
                 }
                 Err(moved.err().unwrap_or_else(changed_meanwhile))
@@ -97,6 +99,7 @@ impl Runtime {
         let copy = made.insert(Copy {
             item_id,
             operation_id,
+            is_needed: false,
         });
         // From here on the Server has it.
         self.at_the_server(to, &copy.item_id, cancellation).await?;
@@ -112,27 +115,40 @@ impl Runtime {
         self.check_copy(to, &copy.item_id, &original, cancellation)
             .await?;
         self.fetch_from_server(from, cancellation).await?;
-        let trashed = self.trash_unchanged(from, &original.record).await?;
-        self.look_again(from, &original.record, trashed).await
+        copy.is_needed = true;
+        let is_back = match self.trash_unchanged(from, &original.record).await {
+            Ok(trashed) => self.look_again(from, &original.record, trashed).await?,
+            Err(error) => {
+                copy.is_needed = false;
+                return Err(error);
+            }
+        };
+        copy.is_needed = !is_back;
+        if is_back {
+            return Err(changed_meanwhile());
+        }
+        Ok(())
     }
 
     /// Somebody may have added a file after the last look and before the Trash. It is not in the copy, so
     /// the original comes back. The same happens if the Server refused the Trash.
     ///
     /// Without an answer the copy counts. The original is in the Trash with everything that it has.
+    ///
+    /// Answers whether the original is back.
     async fn look_again(
         &self,
         account_id: &AccountId,
         copied: &AuthorityItemRecord,
         trashed: String,
-    ) -> Result<(), RuntimeError> {
+    ) -> Result<bool, RuntimeError> {
         let never = RequestCancellation::new();
         let item_id = copied.id.clone();
         match self.at_the_server(account_id, &item_id, &never).await {
             Ok(state) => {
                 let now = state.item(&item_id);
                 if now.is_none_or(|now| now.attachments == copied.attachments) {
-                    return Ok(());
+                    return Ok(false);
                 }
                 let account_id = account_id.clone();
                 let back = ItemChange::restore(account_id, item_id);
@@ -142,9 +158,9 @@ impl Runtime {
                 let let_go = self.dismiss_unsaved_change(account_id.clone(), trashed);
                 let_go.await?;
             }
-            Err(_) => return Ok(()),
+            Err(_) => return Ok(false),
         }
-        Err(changed_meanwhile())
+        Ok(true)
     }
 
     async fn fetch_from_server(

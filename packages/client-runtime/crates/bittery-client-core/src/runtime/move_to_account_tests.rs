@@ -282,3 +282,23 @@ async fn what_happens_to_the_original_at_the_last_moment_is_not_lost() {
         assert!(two.device.unsaved().is_empty());
     }
 }
+
+/// The other Account loses another Vault while the original is on its way to the Trash. That ends every
+/// transfer, and nobody can say any more what became of this one.
+#[tokio::test]
+async fn an_interruption_at_the_last_moment_never_leaves_both_in_the_trash() {
+    let two = two().await;
+    two.there.add_vault("vault-other", Holds::AsMember);
+    two.device.settle().await;
+    two.here.state().stalled = Some("/api/v1/items/bank".into());
+    let moved = two.device.begin(moving(), None);
+    two.device.settle().await;
+    assert_eq!(found(&two.there).len(), 1, "only the Trash is left to do");
+    two.there.revoke_access("vault-other");
+    two.device.settle().await;
+    two.here.change(|state| state.stalled = None);
+
+    assert!(moved.await.unwrap().is_err());
+    two.device.wait_a_while().await;
+    assert_eq!(found(&two.there).len(), 1);
+}

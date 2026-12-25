@@ -117,3 +117,30 @@ test("rows below a very high open one are drawn", async () => {
 	await scrollTo(200);
 	screen.getByText("100");
 });
+
+test("of many lists below each other only the rows near the window are ever made", () => {
+	const lists = Array.from({ length: 55 }, (_, index) => index);
+	const { getBoundingClientRect } = window.HTMLElement.prototype;
+	window.HTMLElement.prototype.getBoundingClientRect = function () {
+		return { top: 1300 * Number(this.getAttribute("aria-label")) } as DOMRect;
+	};
+	let made = 0;
+	render(
+		lists.map((list) => (
+			<LongPaper
+				key={list}
+				aria-label={String(list)}
+				entries={entries.slice(0, 28)}
+				openIndex={-1}
+			>
+				{(entry) => {
+					made += 1;
+					return <li key={entry} data-testid="row" />;
+				}}
+			</LongPaper>
+		)),
+	);
+	window.HTMLElement.prototype.getBoundingClientRect = getBoundingClientRect;
+	expect(screen.getAllByTestId("row").length).toBeGreaterThan(20);
+	expect(made).toBeLessThan(100);
+});

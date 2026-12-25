@@ -4,16 +4,14 @@ import {
 	isCancelled,
 } from "@bittery/client-runtime/presentation";
 import type { UnsavedChange } from "@bittery/client-runtime/protocol";
-import {
-	useRuntimeClient,
-	useRuntimeItemsView,
-} from "@bittery/client-runtime/react";
+import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
 import { Button, Chooser } from "@bittery/ui";
 import { type ReactNode, useState } from "react";
 import { useToast } from "../frame/messages";
 import { useVaultKeyTalk } from "../vaults/vault-key-talk";
 import { useVaultChoices } from "../vaults/vault-look";
+import { useItems } from "./items-provider";
 
 /** The Server has lost it, or only has an older version. Everything of it goes back in one step. */
 export const isNewerHere = (change: UnsavedChange) =>
@@ -76,7 +74,7 @@ export function NewerItems({
 	const { m } = useI18n();
 	const ask = useVaultKeyTalk();
 	const { save, isBusy, isLeft } = useSaveNewer(accountId, wasLeft);
-	const { vaults } = useRuntimeItemsView();
+	const { vaults } = useItems();
 	const choices = useVaultChoices(creatableVaults(vaults));
 	const [isOpen, setIsOpen] = useState(false);
 	const count = itemsIn(changes);

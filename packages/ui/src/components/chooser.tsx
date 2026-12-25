@@ -178,7 +178,10 @@ export function ManyChooser({
 		setAdded([]);
 		if (open) return setDraft([...values]);
 		setDraft(null);
-		if (draft && String(draft) !== String(values)) onApply(draft);
+		const isSame =
+			draft?.length === values.length &&
+			draft.every((value, index) => value === values[index]);
+		if (draft && !isSame) onApply(draft);
 	};
 	const found = list.query
 		? list.root.filteredItems.flatMap(({ items }) => items)

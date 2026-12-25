@@ -69,7 +69,11 @@ mock.module("../frame/leaving", () => ({
 	useLoss: (loss: Loss | (() => Loss)) =>
 		asked((typeof loss === "function" ? loss() : loss)?.title ?? null),
 }));
-mock.module("./share-preview", () => ({ SharePreview: () => null }));
+mock.module("./share-preview", () => ({
+	SharePreview: ({ item }: { item: Item }) => (
+		<span data-testid="preview">{item.password}</span>
+	),
+}));
 const { CreatedLinkProvider } = await import("./created-link");
 const { ShareView } = await import("./share-view");
 
@@ -311,4 +315,79 @@ test("without a connection nobody waits for a link that cannot come", () => {
 	expect(screen.getByText("share_offline")).toBeTruthy();
 	submit();
 	expect(createShare).not.toHaveBeenCalled();
+});
+
+/** Answers that come when the test says so, for whichever Item. */
+function slowLinks() {
+	const arrive = new Map<string, (answer: object | Error) => void>();
+	createShare.mockImplementation(
+		(input) =>
+			new Promise((resolve, reject) => {
+				arrive.set((input as { itemId: string }).itemId, (answer) =>
+					answer instanceof Error ? reject(answer) : resolve(answer),
+				);
+			}),
+	);
+	return (itemId: string, answer?: Error) =>
+		act(async () =>
+			arrive.get(itemId)?.(answer ?? link(`https://share.test/${itemId}#key`)),
+		);
+}
+
+for (const order of ["ab", "ba"])
+	test(`two links on their way do not push each other out, in the order ${order}`, async () => {
+		const arrive = slowLinks();
+		const { rerender } = render(page());
+		const look = (openId: string) => {
+			card = { view: "share", openId };
+			rerender(page());
+		};
+		submit();
+		look("b");
+		submit();
+		for (const id of order) await arrive(id);
+		expect(shownLink()).toBe("https://share.test/b#key");
+		look("a");
+		expect(shownLink()).toBe("https://share.test/a#key");
+	});
+
+test("whoever comes back while a link is on its way cannot ask for a second one", async () => {
+	const arrive = slowLinks();
+	const { rerender } = render(page());
+	submit();
+	card = { view: undefined, openId: "a" };
+	rerender(page());
+	card = { view: "share", openId: "a" };
+	rerender(page());
+	submit();
+	expect(createShare).toHaveBeenCalledTimes(1);
+	await arrive("a");
+	expect(shownLink()).toBe("https://share.test/a#key");
+});
+
+test("a link that fails elsewhere takes nothing away from the form that is open", async () => {
+	const arrive = slowLinks();
+	const { rerender } = render(page());
+	submit();
+	card = { view: "share", openId: "b" };
+	rerender(page());
+	askForPeople("lisa@exam");
+	await arrive("a", new Error("no answer"));
+	expect(screen.getByTestId<HTMLInputElement>("share-email").value).toBe(
+		"lisa@exam",
+	);
+	expect(screen.queryByTestId("share-problem")).toBeNull();
+});
+
+test("the preview shows what is in the link, also after somebody has changed the Item", async () => {
+	more = { password: "as shared" } as Partial<Item>;
+	createShare.mockImplementationOnce(async () =>
+		link("https://share.test/a#b"),
+	);
+	const { rerender } = render(page());
+	submit();
+	await act(async () => {});
+	more = { password: "a new one" } as Partial<Item>;
+	rerender(page());
+	expect(screen.getByTestId("preview").textContent).toBe("as shared");
 });

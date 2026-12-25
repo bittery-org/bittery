@@ -12,8 +12,9 @@ type Version = Partial<Item> | OwnVersion;
 export interface DifferingField {
 	name: string;
 	label: string;
-	own: string;
-	theirs: string;
+	/** What each version says, or `null` where it says nothing. */
+	own: string | null;
+	theirs: string | null;
 	isSecret: boolean;
 }
 
@@ -117,7 +118,7 @@ export function differingFields(item: Item): DifferingField[] {
 		.map((name) => {
 			const field = FIELDS[name];
 			const say = (version: Version) =>
-				(field ? field.read(version) : undefined) || m.version_nothing();
+				(field ? field.read(version) : undefined) || null;
 			const own = say(ownVersion);
 			const theirs = say(item);
 			const isUnseen = own === theirs;
