@@ -64,17 +64,7 @@ WASM_TARGET_ROOT="${CARGO_TARGET_DIR:-$PWD/crate/target}"
 wasm-bindgen --target web --omit-default-module-path --out-name index \
 	--out-dir "$WASM_BINDINGS_OUTPUT" \
 	"$WASM_TARGET_ROOT/wasm32-unknown-unknown/release/bittery_crypto_wasm.wasm"
-# What stands in Git has to be the same wherever somebody builds it, because CI compares it. Two things are not: a
-# number in comments, and the hash of a crate in names that the JavaScript calls in the WASM. The hash is another
-# one on Linux than on a Mac. Both sides get the same one here, and it is as long as before, so nothing moves.
-# A hash that begins with a zero is a sign shorter and stays as it is. CI would say so.
-(
-	cd "$WASM_BINDINGS_OUTPUT"
-	export LC_ALL=C
-	perl -pi -e 's/shim_idx: \d+/shim_idx: _/g' index.js
-	perl -pi -e 's/(wasm_bindgen|js_sys)_[0-9a-f]{16}(?=___)/$1_0000000000000000/g' \
-		index.js index.d.ts index_bg.wasm.d.ts index_bg.wasm
-)
+node "$SCRIPT_DIR/same-names.mjs" "$WASM_BINDINGS_OUTPUT"
 pnpm exec prettier --write \
 	"$WASM_BINDINGS_OUTPUT"/*.js \
 	"$WASM_BINDINGS_OUTPUT"/*.d.ts >/dev/null
