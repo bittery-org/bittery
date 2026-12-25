@@ -112,6 +112,27 @@ pub(crate) fn is_same_server(address: &str, page: &Url) -> bool {
     saved(address, page).is_some_and(|saved| place(&saved) == place(page))
 }
 
+/// Whether this address leaves open which service it means: nobody owns the name, as in a network at home,
+/// and no port is written. A phone names a page like that also if it has one.
+pub(crate) fn leaves_port_open(address: &str) -> bool {
+    let Some(page) = page(address) else {
+        return false;
+    };
+    // The parsed address does not say whether the usual port was written.
+    let (_, rest) = address.split_once("://").unwrap_or_default();
+    let place = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let place = place.rsplit(['@', ']']).next().unwrap_or_default();
+    let writes_port = place
+        .split_once(':')
+        .is_some_and(|(_, port)| !port.is_empty());
+    registered_host(&page).is_none() && !writes_port
+}
+
+/// The same name, whatever the port.
+pub(crate) fn has_same_host(address: &str, page: &Url) -> bool {
+    saved(address, page).is_some_and(|saved| saved.host() == page.host())
+}
+
 /// What stays on this computer needs none.
 pub(crate) fn has_encryption(page: &Url) -> bool {
     page.scheme() == "https" || page.host_str().is_some_and(is_local)
@@ -170,6 +191,33 @@ pub(crate) fn is_named(page: &Url, vault: &str) -> bool {
         && host.is_some_and(|host| has_word(&written(&as_words(host)), &first))
 }
 
+/// Who could say that this app belongs to the saved website: its domain, but only if its name is in the
+/// name of the package, like `leine-bank.de` in `de.leinebank.app`. So nobody else is asked about it.
+#[cfg(feature = "mobile")]
+pub(crate) fn hosts_of_app(address: &str, package_name: &str) -> Vec<String> {
+    let letters = |text: &str| {
+        let letters = text.chars().filter(|sign| sign.is_alphanumeric());
+        letters.collect::<String>().to_lowercase()
+    };
+    let address = address.trim();
+    let address = match address.contains("://") {
+        true => address.to_owned(),
+        false => format!("https://{address}"),
+    };
+    let hosts = || {
+        let page = page(&address)?;
+        let host = domain_of(&page)?;
+        let (domain, name) = (registrable(host)?, letters(&name_of(host)?));
+        let is_in = package_name.split('.').any(|part| letters(part) == name);
+        let mut hosts = vec![domain.to_owned(), format!("www.{domain}")];
+        if !hosts.iter().any(|it| it == host) {
+            hosts.push(host.to_owned());
+        }
+        is_in.then_some(hosts)
+    };
+    hosts().unwrap_or_default()
+}
+
 /// `leine-bank-de` of `leine-bank.de`, in the letters that a person sees.
 fn as_words(host: &str) -> String {
     let (host, _) = idna::domain_to_unicode(host);
@@ -190,9 +238,28 @@ fn saved(address: &str, page: &Url) -> Option<Url> {
     url.ok()
 }
 
+/// Names in a network at home. Every router gives them out anew, so nobody owns one, and each port can be
+/// another service. The last one is what a widespread router in Germany calls them.
+const AT_HOME: [&str; 7] = [
+    "local",
+    "lan",
+    "home",
+    "internal",
+    "localdomain",
+    "home.arpa",
+    "fritz.box",
+];
+
+fn is_at_home(host: &str) -> bool {
+    AT_HOME.iter().any(|ending| {
+        let name = host.strip_suffix(ending);
+        name.is_some_and(|name| name.is_empty() || name.ends_with('.'))
+    })
+}
+
 /// The host of a registered domain. With `www.` in front it is the same address.
 fn registered_host(url: &Url) -> Option<&str> {
-    let host = domain_of(url).filter(|host| registrable(host).is_some())?;
+    let host = domain_of(url).filter(|host| registrable(host).is_some() && !is_at_home(host))?;
     let short = host.strip_prefix("www.");
     Some(
         short
@@ -353,6 +420,29 @@ mod tests {
             ("192.0.2.7:8080", "http://192.0.2.7/", Err(None)),
             ("http://192.0.2.7", "http://192.0.2.8/", Err(None)),
             ("http://router", "http://router/", Ok(Exact)),
+            ("http://nas.local:5000", "http://nas.local:5000/", Ok(Exact)),
+            ("nas.local:5000", "http://nas.local:8096/", Err(None)),
+            (
+                "http://nas.fritz.box:5000",
+                "http://nas.fritz.box:8096/",
+                Err(None),
+            ),
+            ("http://fritz.box", "http://nas.fritz.box/", Err(None)),
+            (
+                "http://nas.fritz.box:5000",
+                "http://drucker.fritz.box:5000/",
+                Err(None),
+            ),
+            // Without a port the usual one is meant.
+            ("http://nas.lan", "http://nas.lan:80/", Ok(Exact)),
+            ("http://nas.lan", "http://nas.lan:8080/", Err(None)),
+            ("nas.home.arpa", "https://nas.home.arpa:443/", Ok(Exact)),
+            ("nas.internal", "https://nas.internal:8443/", Err(None)),
+            (
+                "https://notlocal.example",
+                "https://www.notlocal.example/",
+                Ok(Exact),
+            ),
             // Perhaps a fake.
             (
                 "https://leine-bank.de",
@@ -470,6 +560,32 @@ mod tests {
             let shown = page(shown).unwrap();
             let found = fit(saved, &shown).ok_or_else(|| likeness(saved, &shown));
             assert_eq!(found, expected, "{saved} on {shown}");
+        }
+    }
+
+    #[test]
+    fn only_a_name_that_nobody_owns_leaves_its_port_open() {
+        for address in [
+            "http://nas.home",
+            "https://nas.home/login?next=http://nas.home:80",
+            "http://localhost",
+            "http://192.0.2.7/",
+            "http://[2001:db8::7]/",
+            "http://mira:secret@router/",
+            "http://nas.home:",
+        ] {
+            assert!(leaves_port_open(address), "{address}");
+        }
+        for address in [
+            "http://nas.home:80",
+            "https://nas.home:443/login",
+            "http://[2001:db8::7]:80",
+            "https://leine-bank.de",
+            "http://konto.leine-bank.de/",
+            "file:///tmp/a.html",
+            "nas.home",
+        ] {
+            assert!(!leaves_port_open(address), "{address}");
         }
     }
 

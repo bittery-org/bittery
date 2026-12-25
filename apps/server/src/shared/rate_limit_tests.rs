@@ -117,3 +117,13 @@ async fn postgres_record_failure_locks_and_clear_resets() {
     })
     .await;
 }
+
+#[test]
+fn an_address_counts_as_what_one_person_has() {
+    let key = |address| address_key(Some(address));
+    assert_eq!(key("203.0.113.7"), "203.0.113.7");
+    assert_eq!(key("::ffff:203.0.113.7"), "203.0.113.7");
+    assert_eq!(key("2001:db8:1:2::1"), key("2001:db8:1:2:ffff:1:2:3"));
+    assert_ne!(key("2001:db8:1:2::1"), key("2001:db8:1:3::1"));
+    assert_eq!(address_key(None), address_key(Some("")));
+}

@@ -222,12 +222,21 @@ pub(super) struct ServerState {
     /// Answers to requests whose path contains this are ready, and arrive one by one with `let_arrive`.
     pub(super) on_the_way: Option<String>,
     pub(super) refuses_files: bool,
+    /// Every place in the events belongs to it. A Server that is restored begins another one.
+    history: String,
     /// Cursors that this Server does not know any more.
     pub(super) forgotten_cursors: Vec<String>,
     /// Refuses the key of every Vault as replaced.
     pub(super) always_superseded: bool,
     /// Always says that there are more changes.
     pub(super) never_ends: bool,
+}
+
+#[derive(Clone)]
+pub(super) struct Backup {
+    vaults: Vec<ServerVault>,
+    items: Vec<AuthorityItemRecord>,
+    events: Vec<Value>,
 }
 
 /// What a Device waits for: something on this Device, which always comes to an end, or the network.
@@ -471,6 +480,22 @@ impl ServerState {
         self.sessions.clear();
     }
 
+    /// What a backup has of it.
+    pub(super) fn backup(&self) -> Backup {
+        Backup {
+            vaults: self.vaults.clone(),
+            items: self.items.clone(),
+            events: self.events.clone(),
+        }
+    }
+
+    pub(super) fn restore(&mut self, backup: &Backup) {
+        self.vaults = backup.vaults.clone();
+        self.items = backup.items.clone();
+        self.events = backup.events.clone();
+        self.history = format!("{}-restored", self.history);
+    }
+
     pub(super) fn open_sessions(&self) -> usize {
         self.sessions.len()
     }
@@ -644,10 +669,12 @@ impl ServerState {
     }
 
     fn cursor(&self) -> Value {
-        match self.events.last() {
-            Some(event) => json!({ "id": event["id"] }),
-            None => Value::Null,
-        }
+        let last = self.events.last();
+        self.place(last.map_or("", |event| event["id"].as_str().unwrap()))
+    }
+
+    fn place(&self, event_id: &str) -> Value {
+        json!({ "id": format!("{}_{event_id}", self.history) })
     }
 
     fn refusal(&self, vault_id: &str, key_version: &Value) -> Option<&'static str> {
@@ -950,7 +977,7 @@ impl ServerState {
                         "attachmentId": id, "itemId": file.item_id, "vaultId": file.vault_id,
                         "blobVaultId": file.blob_vault_id, "storageKey": file.storage_key,
                         "envelopeVersion": file.envelope_version, "uploadedBy": file.uploaded_by,
-                        "downloadUrl": format!("https://objects.example.test/{id}"),
+                        "downloadUrl": format!("https://objects.example.test/{id}?signature={}", self.received.len()),
                         "encryptedName": file.encrypted_name, "encryptionIv": file.encryption_iv,
                         "encryptedContentType": file.encrypted_content_type,
                         "encryptedContentTypeIv": file.encrypted_content_type_iv,
@@ -1014,11 +1041,11 @@ impl ServerState {
             .into_owned()
             .collect();
         let rows: Vec<Value> = if query["phase"] == "vaults" {
+            self.vaults.iter().map(ServerVault::json).collect()
+        } else {
             if !query.contains_key("cursor") {
                 self.refreshes += 1;
             }
-            self.vaults.iter().map(ServerVault::json).collect()
-        } else {
             let readable = self
                 .items
                 .iter()
@@ -1029,15 +1056,16 @@ impl ServerState {
             cursor.strip_prefix("row-").unwrap().parse().unwrap()
         });
         let end = rows.len().min(start + self.page_size);
-        let watermark = match query.get("syncCursorCaptured") {
-            Some(_) => query.get("syncCursor").map(|id| json!({ "id": id })),
-            None => Some(self.cursor()),
+        let watermark = match query.get("syncCursor") {
+            Some(id) => json!({ "id": id }),
+            None => self.cursor(),
         };
         let mut page = json!({
             "phase": query["phase"],
             "hasMore": end < rows.len(),
             "nextCursor": (end < rows.len()).then(|| format!("row-{end}")),
-            "syncCursor": watermark.unwrap_or(Value::Null),
+            "syncCursor": watermark,
+            "historyId": self.history,
         });
         page[query["phase"].as_str()] = json!(rows[start.min(end)..end]);
         completed(200, &page)
@@ -1060,22 +1088,33 @@ impl ServerState {
             return completed(
                 200,
                 &json!({ "events": [event], "cursor": { "id": id },
-                "hasMore": true, "requiresFullRefresh": false }),
+                "hasMore": true, "requiresFullRefresh": false, "historyId": self.history }),
             );
         }
+        let Some((_, since)) = since
+            .rsplit_once('_')
+            .filter(|(history, _)| *history == self.history)
+        else {
+            return completed(
+                200,
+                &json!({ "events": [], "cursor": self.cursor(), "hasMore": false,
+                "requiresFullRefresh": true, "historyId": self.history }),
+            );
+        };
         let mut newer = self
             .events
             .iter()
             .filter(|event| event["id"].as_str().unwrap() > since);
         let events: Vec<_> = newer.by_ref().take(100).collect();
-        let cursor = events
+        let last = events
             .last()
-            .map_or(json!({ "id": since }), |event| json!({ "id": event["id"] }));
+            .map_or(since, |event| event["id"].as_str().unwrap());
         completed(
             200,
             &json!({
                 "events": events,
-                "cursor": if cursor["id"] == "" { Value::Null } else { cursor },
+                "cursor": self.place(last),
+                "historyId": self.history,
                 "hasMore": newer.next().is_some(),
                 "requiresFullRefresh": false,
             }),
@@ -1365,6 +1404,7 @@ impl TestServer {
                 stalled: None,
                 on_the_way: None,
                 refuses_files: false,
+                history: "history-1".into(),
                 forgotten_cursors: Vec::new(),
                 always_superseded: false,
                 never_ends: false,

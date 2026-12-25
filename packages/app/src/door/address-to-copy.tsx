@@ -1,13 +1,15 @@
 import { useI18n } from "@bittery/i18n/react";
-import { CopyButton, copyText, IconButton, toast } from "@bittery/ui";
+import { CopyButton, copyText, IconButton } from "@bittery/ui";
 import { IconEye, IconEyeOff } from "@bittery/ui/icons";
 import { type ReactNode, useState } from "react";
+import { useToast } from "../frame/messages";
 
 const HIDDEN = "•••• •••• •••• •••• ••••";
 
 /** Copies the whole address. It opens the Server, so it leaves the clipboard again like a password. */
 export function useCopyAddress(place: string, onCopied?: () => void) {
 	const { m } = useI18n();
+	const toast = useToast();
 	return async (address: string) => {
 		try {
 			await copyText(address, {

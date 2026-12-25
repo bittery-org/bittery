@@ -34,6 +34,8 @@ fun reasonOf(rejectionCode: String, kind: OperationProjectionKind? = null): Int 
 		"vault_access_denied", "target_vault_access_denied", "team_membership_required" ->
 			if (isAboutVault) R.string.unsaved_reason_not_manager else R.string.unsaved_reason_no_access
 		"vault_read_only", "target_vault_read_only" -> R.string.unsaved_reason_read_only
+		"server_is_older" -> R.string.unsaved_reason_server_older
+		"vault_key_unconfirmed" -> R.string.unsaved_reason_key_unconfirmed
 		else -> R.string.unsaved_reason_refused
 	}
 }

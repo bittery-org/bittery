@@ -1,8 +1,9 @@
 import { errorText } from "@bittery/client-runtime/presentation";
 import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
-import { copyText, toast } from "@bittery/ui";
+import { copyText } from "@bittery/ui";
 import { useSyncExternalStore } from "react";
+import { useToast } from "../frame/messages";
 import type { Item } from "./items-provider";
 import { noteItemUsed } from "./note-use";
 import { type Step, type StepName, stepLabel, stepsOf } from "./steps";
@@ -43,6 +44,7 @@ export const placeOf = (item: Item, name: string) => `${item.id}:${name}`;
 /** Copies a step, or any other value of an Item, and says so. */
 export function useCopy() {
 	const { m } = useI18n();
+	const toast = useToast();
 	const runtime = useRuntimeClient();
 
 	const copyValue = async (

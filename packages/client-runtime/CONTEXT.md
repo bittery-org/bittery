@@ -9,8 +9,8 @@ Core's Serde definitions directly.
 
 `bittery-client-native` is what every native app hands to Core: HTTP, the SQLite files, the files on their
 way, and the life of the Runtime from its start to its end (`NativeRuntime`). It knows no app framework. The
-app adds a `DeviceSecrets`, such as its keychain, and a `BiometricPort`. Desktop links it, and the Android
-and iOS apps get their bindings from it.
+app adds a `BiometricPort` and the key for `SealedSecrets`, which the system keeps for it. Desktop links it,
+and the Android and iOS apps get their bindings from it.
 
 The generic Worker transport lives in `src/worker/`. It carries correlation, cancellation,
 lifetime and a clone-safe wire vocabulary for every channel, and contains no crypto. `src/web/` holds
@@ -120,6 +120,11 @@ and what is stored is shown. A refresh (`runtime/sync.rs`) collects every page f
 Vaults and Items at once, together with the Travel policy and the proof of a new Vault key
 (`runtime/confirmed_keys.rs`). Whatever seals or shares under a Vault key takes it from
 `vault_key::sealing_key`, which refuses one that is not confirmed. Reading uses `unwrap_vault_key`.
+
+Every answer of the Sync names the history that its events belong to. A Server that was restored from a
+backup has another one. If it misses an Item that this Device has, or has an older version of it, the
+content stays here as a change that was not saved, with the reason `server_is_older`. The same happens if
+one Item comes with a lower version in the same history, because no honest change lowers one.
 
 `runtime/worker.rs` is the only background work. It runs one loop per Account: send what waits, in
 order, then fetch what changed, then wait for a hint of the Server, a local write or a timer. No lock is

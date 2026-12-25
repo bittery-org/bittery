@@ -11,6 +11,8 @@ use tokio::sync::watch;
 use zeroize::{Zeroize, ZeroizeOnDrop};
 #[cfg(test)]
 pub(crate) mod answers;
+#[cfg(feature = "mobile")]
+mod app_logins;
 mod current_user;
 mod desktop_app;
 mod device_sessions;
@@ -29,9 +31,13 @@ mod phone_passkeys;
 mod server_logins;
 mod server_search;
 mod shown_forms;
+#[cfg(feature = "mobile")]
+mod suggestions;
 mod team_admin;
 mod team_page;
 mod unlock_handover;
+#[cfg(feature = "mobile")]
+pub use app_logins::{AppOfLogin, PhoneApp};
 pub use current_user::{CurrentUserData, EmergencyKit};
 pub use desktop_app::{
     AccountsRequest, AppColors, DesktopAppAccount, FromDesktopApp, SealedAccounts, ToDesktopApp,
@@ -63,6 +69,8 @@ pub use phone_passkeys::{NewPhonePasskey, PasskeyCaller, PhonePasskeyUse};
 pub use server_logins::{ServerLogins, ServerSignIn, VaultPlace};
 pub use server_search::ServerSearch;
 pub use shown_forms::ShownForm;
+#[cfg(feature = "mobile")]
+pub use suggestions::LoginSuggestion;
 pub use team_admin::{
     AuditActionGroup, AuditActionGroupFilter, AuditEventActor, AuditEventEntity, AuditEventNetwork,
     AuditEventResult, AuditEventSource, AuditLogData, AuditLogEvent, AuditLogQuery,
@@ -399,7 +407,6 @@ pub enum RuntimeRequest {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
-    /// Deletes one of them for good.
     /// Saves the content of a change that was refused as new Items, and lets the change go.
     SaveUnsavedChange {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
@@ -407,10 +414,19 @@ pub enum RuntimeRequest {
         operation_id: String,
         vault_id: String,
     },
+    /// Lets one of them go for good.
     DismissUnsavedChange {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         operation_id: String,
+    },
+    /// Saves every change that was refused with `server_is_older`, in one step. Each Item goes back to
+    /// its place. `vault_id` is for those whose own Vault is gone. Without it they stay as they are.
+    SaveNewerItems {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        vault_id: Option<String>,
     },
     /// Answers which version of an Item counts that two people changed. `guard` is that of the Item as
     /// the person saw it with the question.
@@ -829,6 +845,54 @@ pub enum RuntimeRequest {
         account_id: AccountId,
         passkey: NewPasskey,
     },
+    /// The Logins for another app on the phone: those whose website names it, and those that the person
+    /// wants for it.
+    #[cfg(feature = "mobile")]
+    #[cfg_attr(feature = "generators", schemars(extend("x-mobile" = true)))]
+    FindLoginsForApp { app: PhoneApp },
+    /// `FillIn` for another app. `is_foreign` says that the person saw the app beside the website of the
+    /// Login and wants it all the same.
+    #[cfg(feature = "mobile")]
+    #[cfg_attr(feature = "generators", schemars(extend("x-mobile" = true)))]
+    FillInApp {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        item_id: String,
+        app: PhoneApp,
+        wanted: Vec<PageValue>,
+        is_foreign: bool,
+    },
+    #[cfg(feature = "mobile")]
+    #[cfg_attr(feature = "generators", schemars(extend("x-mobile" = true)))]
+    FindWhatToSaveForApp {
+        app: PhoneApp,
+        user_name: String,
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        password: crate::SecretString,
+        #[serde(default)]
+        #[cfg_attr(feature = "generators", schemars(with = "Option<String>"))]
+        account_id: Option<AccountId>,
+    },
+    /// The person wants this Login for the app next time too. It counts on this Device, and for no other
+    /// app that takes the same name.
+    #[cfg(feature = "mobile")]
+    #[cfg_attr(feature = "generators", schemars(extend("x-mobile" = true)))]
+    RememberLoginApp {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        item_id: String,
+        app: PhoneApp,
+        /// As the app calls itself.
+        name: String,
+    },
+    #[cfg(feature = "mobile")]
+    #[cfg_attr(feature = "generators", schemars(extend("x-mobile" = true)))]
+    ForgetLoginApp {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        item_id: String,
+        package_name: String,
+    },
     /// `FindPasskeys` for whatever asks a phone.
     #[cfg(feature = "mobile")]
     #[cfg_attr(feature = "generators", schemars(extend("x-mobile" = true)))]
@@ -959,6 +1023,13 @@ pub enum RuntimeRequest {
     },
     /// Answers `ShownForms` with those for this page, from every open Account.
     FindShownForms { address: String },
+    /// What the system may show above its keyboard for this Account. Nothing of a Vault that stays at home.
+    #[cfg(feature = "mobile")]
+    #[cfg_attr(feature = "generators", schemars(extend("x-mobile" = true)))]
+    ReadLoginSuggestions {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+    },
     /// Whether `FindWhatToSave` stays silent on the website of this page. Only on this Device.
     SetQuietWebsite {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
@@ -1305,6 +1376,14 @@ impl fmt::Debug for RuntimeRequest {
                 .field("account_id", account_id)
                 .field("operation_id", operation_id)
                 .finish(),
+            Self::SaveNewerItems {
+                account_id,
+                vault_id,
+            } => formatter
+                .debug_struct("SaveNewerItems")
+                .field("account_id", account_id)
+                .field("vault_id", vault_id)
+                .finish(),
             Self::FindServer { .. } => formatter.write_str("FindServer([redacted])"),
             Self::ReadSecretKeyHint { .. } => formatter.write_str("ReadSecretKeyHint([redacted])"),
             Self::SignIn { email, .. } => formatter
@@ -1479,6 +1558,12 @@ impl fmt::Debug for RuntimeRequest {
             | Self::FindWhatToSave { .. }
             | Self::SetLoginPassword { .. } => formatter.write_str("LoginOfPage([redacted])"),
             #[cfg(feature = "mobile")]
+            Self::FindLoginsForApp { .. }
+            | Self::FillInApp { .. }
+            | Self::FindWhatToSaveForApp { .. }
+            | Self::RememberLoginApp { .. }
+            | Self::ForgetLoginApp { .. } => formatter.write_str("LoginOfApp([redacted])"),
+            #[cfg(feature = "mobile")]
             Self::FindPhonePasskeys { .. }
             | Self::FindPhonePasskeyPlaces { .. }
             | Self::UsePhonePasskey { .. }
@@ -1493,6 +1578,10 @@ impl fmt::Debug for RuntimeRequest {
             Self::ReadMadePasswords { .. } => formatter.write_str("ReadMadePasswords([redacted])"),
             Self::NoteShownForm { .. } => formatter.write_str("NoteShownForm([redacted])"),
             Self::FindShownForms { .. } => formatter.write_str("FindShownForms([redacted])"),
+            #[cfg(feature = "mobile")]
+            Self::ReadLoginSuggestions { .. } => {
+                formatter.write_str("ReadLoginSuggestions([redacted])")
+            }
             Self::SetQuietWebsite { .. } => formatter.write_str("SetQuietWebsite([redacted])"),
             Self::ReadQuietWebsites { .. } => formatter.write_str("ReadQuietWebsites([redacted])"),
             Self::SetLeakCheck { is_on, .. } => formatter
@@ -1692,6 +1781,7 @@ impl RuntimeRequest {
             | Self::RecordActivity { account_id, .. } => Some(account_id),
             Self::AcknowledgeLostChanges { account_id }
             | Self::DismissUnsavedChange { account_id, .. }
+            | Self::SaveNewerItems { account_id, .. }
             | Self::ChooseVersion { account_id, .. }
             | Self::SaveUnsavedChange { account_id, .. }
             | Self::PrepareAccountKey { account_id, .. }
@@ -1699,10 +1789,16 @@ impl RuntimeRequest {
             | Self::ChangeCredentials { account_id, .. } => Some(account_id),
             #[cfg(feature = "mobile")]
             Self::RatePassword { .. }
+            | Self::FindLoginsForApp { .. }
+            | Self::FindWhatToSaveForApp { .. }
             | Self::FindPhonePasskeys { .. }
             | Self::FindPhonePasskeyPlaces { .. } => None,
             #[cfg(feature = "mobile")]
-            Self::UsePhonePasskey { account_id, .. }
+            Self::ReadLoginSuggestions { account_id }
+            | Self::FillInApp { account_id, .. }
+            | Self::RememberLoginApp { account_id, .. }
+            | Self::ForgetLoginApp { account_id, .. }
+            | Self::UsePhonePasskey { account_id, .. }
             | Self::CreatePhonePasskey { account_id, .. } => Some(account_id),
             Self::SignIn { .. }
             | Self::FindServer { .. }
@@ -1896,6 +1992,9 @@ pub struct ShareAccessLog {
     pub user_agent: Option<String>,
     pub success: bool,
     pub failure_reason: Option<String>,
+    /// Refusals for the same reason within an hour are one entry. This says how many they were.
+    #[cfg_attr(feature = "generators", schemars(schema_with = "plain_i32_schema"))]
+    pub tries: i32,
     pub accessed_at: String,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -3005,6 +3104,14 @@ pub enum RuntimeResponse {
         account_id: AccountId,
         operation_id: String,
     },
+    /// How many Items. They wait to be sent like any other change. The rest stays among the changes that
+    /// were not saved.
+    NewerItemsSaved {
+        #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
+        saved: u32,
+        #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
+        left: u32,
+    },
     ServerSearched {
         answer: ServerSearch,
     },
@@ -3157,6 +3264,11 @@ pub enum RuntimeResponse {
     Noted,
     MadePasswords {
         passwords: Vec<MadePassword>,
+    },
+    #[cfg(feature = "mobile")]
+    #[cfg_attr(feature = "generators", schemars(extend("x-mobile" = true)))]
+    LoginSuggestions {
+        suggestions: Vec<LoginSuggestion>,
     },
     QuietWebsites {
         websites: Vec<String>,
@@ -4174,6 +4286,9 @@ pub enum AccountWaitingReason {
     DeviceSignedOut,
     /// The person is not in the Team any more, so nothing of the Account is left here.
     RemovedFromTeam,
+    /// The person deleted the Account on another Device, so nothing of it is left here. Nobody can sign in
+    /// to it again.
+    AccountDeleted,
     /// The Server wants the secret part of its address, which is a new one now. Everything here stays,
     /// and a sign-in with the whole address goes on.
     ServerClosed,

@@ -15,9 +15,9 @@ import {
 	MenuItem,
 	MenuTrigger,
 	Question,
-	toast,
 } from "@bittery/ui";
 import { useState } from "react";
+import { useToast } from "../frame/messages";
 
 interface UnsavedChangeActionsProps {
 	accountId: string;
@@ -33,6 +33,7 @@ export function UnsavedChangeActions({
 	hasContent,
 }: UnsavedChangeActionsProps) {
 	const { m } = useI18n();
+	const toast = useToast();
 	const client = useRuntimeClient();
 	const vaults = creatableVaults(useRuntimeItemsView().vaults);
 	const [isBusy, setIsBusy] = useState(false);

@@ -79,17 +79,17 @@ impl SerializedHttpExecutor for MyInvitationServer {
                 let body = if phase == "vaults" {
                     json!({"phase":"vaults", "vaults":self.bootstrap_vaults,
                         "hasMore":false, "nextCursor":null,
-                        "syncCursor":{"id":"post-accept"}})
+                        "syncCursor":{"id":"post-accept"}, "historyId":"history"})
                 } else {
                     json!({"phase":"items", "items":[],
                         "hasMore":false, "nextCursor":null,
-                        "syncCursor":{"id":"post-accept"}})
+                        "syncCursor":{"id":"post-accept"}, "historyId":"history"})
                 };
                 return Ok(completed(200, serde_json::to_vec(&body).unwrap()).to_string());
             }
             ("GET", "/api/v1/sync/changes") => json!({
                 "events":[], "cursor":{"id":"post-accept"},
-                "hasMore":false, "requiresFullRefresh":false
+                "hasMore":false, "requiresFullRefresh":false, "historyId":"history"
             }),
             (method, path) => panic!("unexpected current-User Invitation request: {method} {path}"),
         };

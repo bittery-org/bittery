@@ -13,6 +13,7 @@
     "allow-browsers-connected",
     "allow-connect-browsers",
     "allow-copy-to-clipboard",
+    "allow-has-key",
     "allow-restart",
     "allow-save-file",
     "allow-take-server-link",

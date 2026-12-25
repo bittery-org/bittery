@@ -26,6 +26,9 @@ pub(crate) struct AccountState {
     pub opened_with: Option<String>,
     /// Up to which change of the Server the Vaults and Items are complete.
     pub cursor: SyncCursor,
+    /// Which history of the Server they belong to. A Server that was restored from a backup has another
+    /// one, and may miss what is here.
+    pub history: Option<String>,
     /// The Vaults and Items have to be fetched again as a whole. They stay usable until then.
     pub needs_refresh: bool,
     /// Unknown until the Server named it once.
@@ -85,7 +88,6 @@ impl From<crate::server_contract::TravelModeResponse> for TravelPolicy {
 pub(crate) enum SyncCursor {
     #[default]
     Cold,
-    CapturedEmpty,
     CapturedValue {
         id: String,
     },
@@ -285,6 +287,7 @@ impl AccountState {
             lock_epoch: 0,
             opened_with: None,
             cursor: SyncCursor::Cold,
+            history: None,
             needs_refresh: true,
             travel_policy: None,
             complete_at_ms: None,
@@ -477,6 +480,22 @@ impl AccountState {
         operations.filter(|operation| operation.rejected.is_some() && !self.is_hidden(operation))
     }
 
+    /// Whether this waits for the person: its Vault has a new key that nobody has confirmed. It is sent
+    /// by itself once somebody does. Until then it can be saved somewhere else or let go.
+    pub(crate) fn waits_for_a_key(&self, operation: &OperationRecord) -> bool {
+        let vault = self.vault(operation.vault_id());
+        operation.superseded
+            && operation.rejected.is_none()
+            && !self.is_hidden(operation)
+            && vault.is_some_and(|vault| !self.is_key_confirmed(vault))
+    }
+
+    /// Everything that is not saved until the person decides.
+    pub(crate) fn undecided(&self) -> impl Iterator<Item = &Arc<OperationRecord>> {
+        let waiting = self.waiting().filter(|work| self.waits_for_a_key(work));
+        self.unsaved().chain(waiting)
+    }
+
     /// Whether Travel mode hides any Vault of this work. Then nothing of it may be shown.
     pub(crate) fn is_hidden(&self, operation: &OperationRecord) -> bool {
         operation.vault_ids().iter().any(|id| !self.stays(id))
@@ -615,11 +634,17 @@ impl AccountState {
         }
     }
 
-    /// Stores an Item that the Server just sent, unless a newer one is here or its Vault is not.
+    /// Stores an Item that the Server just sent, unless its Vault is not here. A Server that sends an
+    /// older one than before has lost something, and the refresh deals with that.
     pub(crate) fn put_item(&mut self, item: AuthorityItemRecord) {
+        if self.item(&item.id) == Some(&item) {
+            // The same row stays the same object, so nobody opens it again.
+            return;
+        }
         let is_older = self
             .item(&item.id)
             .is_some_and(|stored| stored.version > item.version);
+        self.needs_refresh |= is_older;
         let Some(vault) = self.vaults.get(&item.vault_id).filter(|_| !is_older) else {
             return;
         };
@@ -627,6 +652,23 @@ impl AccountState {
         if self.items.insert(item.id.clone(), Arc::new(item)).is_none() {
             self.remember(&vault);
         }
+    }
+
+    /// Whether these are the Vaults that are here, with the same keys. Then their Items fit as well.
+    pub(crate) fn has_vaults(&self, vaults: &[AuthorityVaultRecord]) -> bool {
+        let is_here = |vault: &AuthorityVaultRecord| {
+            self.vault(&vault.id).is_some_and(|here| {
+                here.encrypted_vault_key == vault.encrypted_vault_key
+                    && here.key_version == vault.key_version
+            })
+        };
+        let mut staying = vaults.iter().filter(|vault| self.stays(&vault.id));
+        staying.clone().count() == self.vaults.len() && staying.all(is_here)
+    }
+
+    pub(crate) fn replace_vaults(&mut self, mut vaults: Vec<AuthorityVaultRecord>) {
+        vaults.retain(|vault| self.stays(&vault.id));
+        self.vaults = shared(vaults, &self.vaults, |vault| &vault.id);
     }
 
     /// Replaces everything that came from the Server at once, and leaves the waiting work alone.
@@ -730,7 +772,27 @@ impl AccountState {
         self.lost_changes = 0;
         self.complete_at_ms = None;
         self.cursor = SyncCursor::Cold;
+        self.history = None;
         self.needs_refresh = true;
+    }
+}
+
+impl AccountState {
+    /// Another tab may have changed one row. All others stay the objects that they are here.
+    pub(super) fn sharing_with(mut self, held: &Self) -> Self {
+        fn keep<T: PartialEq>(
+            rows: &mut BTreeMap<String, Arc<T>>,
+            held: &BTreeMap<String, Arc<T>>,
+        ) {
+            for (id, row) in rows {
+                if let Some(same) = held.get(id).filter(|same| *same == row) {
+                    *row = Arc::clone(same);
+                }
+            }
+        }
+        keep(&mut self.items, &held.items);
+        keep(&mut self.operations, &held.operations);
+        self
     }
 }
 

@@ -1,10 +1,11 @@
 import { errorText } from "@bittery/client-runtime/presentation";
 import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
-import { announce, Segmented, Switch, toast } from "@bittery/ui";
+import { announce, Segmented, Switch } from "@bittery/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTheme } from "next-themes";
 import { useBiometrics, wayOf } from "../account/biometrics";
+import { useToast } from "../frame/messages";
 import { useItems } from "../items/items-provider";
 import { SettingLine } from "./setting-line";
 
@@ -64,6 +65,7 @@ const TIMES = [5 * MINUTE, 10 * MINUTE, 30 * MINUTE, 60 * MINUTE, NEVER];
 /** After how long without a key or a click Bittery locks itself on this Device. */
 export function LockLine({ noteForNever }: { noteForNever?: string }) {
 	const { m } = useI18n();
+	const toast = useToast();
 	const runtime = useRuntimeClient();
 	const queryClient = useQueryClient();
 	const { accountId } = useItems();
@@ -120,6 +122,7 @@ const PERIODS = [14 * DAY, 30 * DAY, 60 * DAY, 90 * DAY];
 /** Only where there is something that knows the finger or the face of the person. */
 export function BiometricLines() {
 	const { m } = useI18n();
+	const toast = useToast();
 	const runtime = useRuntimeClient();
 	const queryClient = useQueryClient();
 	const { accountId } = useItems();
@@ -164,6 +167,7 @@ export function BiometricLines() {
 /** Whoever only ever uses a finger forgets the master password. So it is asked for now and then. */
 function ReentryLine() {
 	const { m } = useI18n();
+	const toast = useToast();
 	const runtime = useRuntimeClient();
 	const queryClient = useQueryClient();
 	const { accountId } = useItems();

@@ -5,20 +5,23 @@ import {
 	useRuntimeMutation,
 } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
-import { Avatar, Button, Paper, Row, toast } from "@bittery/ui";
+import { Avatar, Button, Paper, Row } from "@bittery/ui";
 import { IconMail } from "@bittery/ui/icons";
+import { useToast } from "../frame/messages";
 import { useItems } from "../items/items-provider";
 import { usePlatform } from "../platform";
-import { useServerSendsMail } from "../runtime/use-server-sends-mail";
+import { useServerSendsMail } from "../runtime/use-server-meta";
 
 const GUIDE = "https://bittery.com/docs/self-hosting/configuration#email";
 
 /** Whether the Server sends emails, and a way to try it. */
 export function MailRow() {
 	const { m } = useI18n();
+	const toast = useToast();
 	const runtime = useRuntimeClient();
 	const { accountId } = useItems();
-	const sendsMail = useServerSendsMail(usePlatform().publicApi);
+	const { publicApi, serverUrl } = usePlatform();
+	const sendsMail = useServerSendsMail(publicApi, serverUrl);
 	const test = useRuntimeMutation({
 		accountId: () => accountId,
 		mutationFn: (account: string, signal) =>

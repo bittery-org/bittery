@@ -262,6 +262,11 @@
           "const": "removedFromTeam"
         },
         {
+          "description": "The person deleted the Account on another Device, so nothing of it is left here. Nobody can sign in\nto it again.",
+          "type": "string",
+          "const": "accountDeleted"
+        },
+        {
           "description": "The Server wants the secret part of its address, which is a new one now. Everything here stays,\nand a sign-in with the whole address goes on.",
           "type": "string",
           "const": "serverClosed"
@@ -1620,6 +1625,7 @@
         "UNAUTHORIZED",
         "DEVICE_SIGNED_OUT",
         "REMOVED_FROM_TEAM",
+        "ACCOUNT_DELETED",
         "SERVER_CLOSED",
         "CONFLICT",
         "RATE_LIMITED",
@@ -3416,8 +3422,19 @@
       "description": "The logins for a page. When none fits, `similar` says whether its address looks like a saved one.",
       "type": "object",
       "properties": {
+        "isPortOpen": {
+          "description": "A phone named a page at home without its port, so nobody knows which service is open there. Then\nnothing fits, and nothing may be offered beforehand. Every choice needs `is_foreign`, and no Login\ncan keep the address.",
+          "type": "boolean"
+        },
         "logins": {
           "description": "Only those for exactly this address, or if there is none, those of the same domain. The one that\nwas used last comes first.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LoginForPage"
+          }
+        },
+        "sameHost": {
+          "description": "When none fits: those at the same host in a network at home, each with its own port. They need a\nquestion that shows the address.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/LoginForPage"
@@ -6050,7 +6067,7 @@
           ]
         },
         {
-          "description": "Deletes one of them for good.\nSaves the content of a change that was refused as new Items, and lets the change go.",
+          "description": "Saves the content of a change that was refused as new Items, and lets the change go.",
           "type": "object",
           "properties": {
             "accountId": {
@@ -6076,6 +6093,7 @@
           ]
         },
         {
+          "description": "Lets one of them go for good.",
           "type": "object",
           "properties": {
             "accountId": {
@@ -6094,6 +6112,30 @@
             "type",
             "accountId",
             "operationId"
+          ]
+        },
+        {
+          "description": "Saves every change that was refused with `server_is_older`, in one step. Each Item goes back to\nits place. `vault_id` is for those whose own Vault is gone. Without it they stay as they are.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "saveNewerItems"
+            },
+            "vaultId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId"
           ]
         },
         {
@@ -9713,6 +9755,32 @@
           ]
         },
         {
+          "description": "How many Items. They wait to be sent like any other change. The rest stays among the changes that\nwere not saved.",
+          "type": "object",
+          "properties": {
+            "left": {
+              "type": "integer",
+              "maximum": 4294967295,
+              "minimum": 0
+            },
+            "saved": {
+              "type": "integer",
+              "maximum": 4294967295,
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "newerItemsSaved"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "saved",
+            "left"
+          ]
+        },
+        {
           "type": "object",
           "properties": {
             "answer": {
@@ -11132,6 +11200,12 @@
         "success": {
           "type": "boolean"
         },
+        "tries": {
+          "description": "Refusals for the same reason within an hour are one entry. This says how many they were.",
+          "type": "integer",
+          "maximum": 2147483647,
+          "minimum": -2147483648
+        },
         "userAgent": {
           "type": [
             "string",
@@ -11147,6 +11221,7 @@
         "userAgent",
         "success",
         "failureReason",
+        "tries",
         "accessedAt"
       ]
     },

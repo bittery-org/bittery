@@ -50,7 +50,8 @@ fn the_app_for_the_browser_test() {
         }
     });
     tauri::async_runtime::block_on(async move {
-        let runtime = crate::runtime_host::open(&handle).await.unwrap();
+        let key = crate::keychain::device_key("browser-test").await.unwrap();
+        let runtime = crate::runtime_host::open(&handle, key).await.unwrap();
         let core = runtime.core();
         core.install_biometric_port(Arc::new(Finger));
         let ask = |request| core.request(request, RequestCancellation::new());

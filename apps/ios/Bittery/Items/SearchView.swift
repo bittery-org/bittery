@@ -44,7 +44,6 @@ extension View {
 				text: model.query, isWriting: model.isWriting,
 				prompt: Text(vault.map { .searchInVault(vault: $0) } ?? .searchAsk)
 			)
-			.autocorrectionDisabled()
 			.textInputAutocapitalization(.never)
 		} else {
 			self

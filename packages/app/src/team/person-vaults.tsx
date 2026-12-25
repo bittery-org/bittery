@@ -5,9 +5,10 @@ import type {
 } from "@bittery/client-runtime/protocol";
 import { useRuntimeDismissWaitingVault } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
-import { FieldGroup, IconButton, Line, Lines, toast } from "@bittery/ui";
+import { FieldGroup, IconButton, Line, Lines } from "@bittery/ui";
 import { IconFolder, IconX } from "@bittery/ui/icons";
 import { useState } from "react";
+import { useToast } from "../frame/messages";
 import { useItems } from "../items/items-provider";
 import { MemberRole, RemoveFromVault } from "../vaults/member-role";
 import { vaultRoleName } from "../vaults/role-menu";
@@ -110,6 +111,7 @@ function WaitingVault({
 	wish: NamedVaultAccess;
 }) {
 	const { m } = useI18n();
+	const toast = useToast();
 	const vault = useItems().vaultById.get(vaultId);
 	const dismissal = useRuntimeDismissWaitingVault(TEAM_KEYS);
 	return (

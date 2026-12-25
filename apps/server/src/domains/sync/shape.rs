@@ -61,7 +61,9 @@ macro_rules! sync_changes_shape {
         $crate::shapes::$emit! { $args {
             @schema(max_items = 500)
             events: Vec<$event> = each,
-            cursor: Option<SyncCursorResponse> = maybe,
+            cursor: SyncCursorResponse = into,
+            // Another one than before means that this Server was restored from a backup.
+            history_id: String,
             has_more: bool,
             requires_full_refresh: bool,
         } }

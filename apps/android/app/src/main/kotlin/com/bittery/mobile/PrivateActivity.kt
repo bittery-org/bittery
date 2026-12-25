@@ -1,0 +1,104 @@
+package com.bittery.mobile
+
+import android.os.Build
+import android.os.Bundle
+import android.view.View
+import android.view.WindowManager.LayoutParams.FLAG_SECURE
+import android.view.inputmethod.EditorInfo
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.InterceptPlatformTextInput
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.bittery.mobile.ui.theme.BitteryTheme
+
+/** A window of Bittery. As long as one is seen, Core knows that somebody is there. */
+abstract class PrivateActivity : ComponentActivity() {
+	protected val graph
+		get() = (application as BitteryApp).graph
+
+	override fun onCreate(savedInstanceState: Bundle?) {
+		enableEdgeToEdge()
+		super.onCreate(savedInstanceState)
+		keepPrivate()
+	}
+
+	protected fun show(content: @Composable () -> Unit) = setContent {
+		val colors by graph.settings.colors.collectAsStateWithLifecycle()
+		val isDark = if (colors == Colors.System) isSystemInDarkTheme() else colors == Colors.Dark
+		// The signs in the bars of the system have to be seen on the ground of the app.
+		LaunchedEffect(isDark) {
+			val none = Color.Transparent.toArgb()
+			val bars = SystemBarStyle.auto(none, none) { isDark }
+			enableEdgeToEdge(bars, bars)
+		}
+		BitteryTheme(isDark) { LearnsNothing(content) }
+	}
+
+	override fun onStart() {
+		super.onStart()
+		graph.biometricGate.showIn(this)
+		graph.presence.come()
+	}
+
+	override fun onStop() {
+		graph.presence.leave()
+		super.onStop()
+	}
+
+	override fun onUserInteraction() {
+		super.onUserInteraction()
+		graph.presence.use()
+	}
+
+	/** It knows no window. The context of the app would look for the one in front. */
+	private val nowhere by lazy { applicationContext.createConfigurationContext(resources.configuration) }
+
+	/**
+	 * Compose offers its fields to the password manager of the phone, whatever the window says. This one belongs
+	 * to no window, so it never begins.
+	 */
+	override fun getSystemService(name: String): Any? = if (name == AUTOFILL) nowhere.getSystemService(name) else super.getSystemService(name)
+
+	/** Nobody takes a picture of it, and nothing of another app lies above it. */
+	private fun keepPrivate() {
+		// Tests and developers need their pictures.
+		if (!BuildConfig.DEBUG) window.setFlags(FLAG_SECURE, FLAG_SECURE)
+		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) window.setHideOverlayWindows(true)
+		window.decorView.keepPrivate()
+	}
+}
+
+/** For the root of each window, because a sheet has one of its own. */
+fun View.keepPrivate() {
+	// Android 11 cannot hide what other apps lay above it. A touch through that counts for nothing.
+	filterTouchesWhenObscured = true
+	// Nobody else has any business in these fields.
+	importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+	importantForContentCapture = View.IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS
+	if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) setAccessibilityDataSensitive(View.ACCESSIBILITY_DATA_SENSITIVE_YES)
+}
+
+/** Android has a name for it, but hides it from apps. */
+private const val AUTOFILL = "autofill"
+
+/** A keyboard forgets what somebody writes here: the names of Items, addresses, notes. */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun LearnsNothing(content: @Composable () -> Unit) =
+	InterceptPlatformTextInput(
+		{ request, next ->
+			next.startInputMethod { info ->
+				request.createInputConnection(info).also { info.imeOptions = info.imeOptions or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING }
+			}
+		},
+		content,
+	)

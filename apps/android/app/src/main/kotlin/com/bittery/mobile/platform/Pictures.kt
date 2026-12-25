@@ -1,7 +1,7 @@
 package com.bittery.mobile.platform
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.net.Uri
 import android.util.LruCache
 import androidx.compose.runtime.Composable
@@ -14,6 +14,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import com.bittery.mobile.core.CoreClient
 import com.bittery.mobile.ui.components.PictureLook
 import com.bittery.mobile.ui.components.lookOf
+import java.nio.ByteBuffer
+import kotlin.math.max
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -22,7 +24,30 @@ import kotlinx.coroutines.async
 
 private const val KNOWN_PICTURES = 400
 
+/** Larger than any place that shows one. */
+private const val LONGEST_SIDE = 256
+
+/** No sign of a website is as large as this, but a few bytes can say that they are. */
+private const val TOO_LARGE = 8192
+
 class Picture(val bitmap: Bitmap, val look: PictureLook)
+
+/** Somebody else has made it. Whatever cannot be drawn is no picture. */
+fun readPicture(bytes: ByteArray): Picture? =
+	try {
+		val bitmap =
+			ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
+				val longest = max(info.size.width, info.size.height)
+				require(longest <= TOO_LARGE)
+				decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+				if (longest > LONGEST_SIDE) decoder.setTargetSize((info.size.width * LONGEST_SIDE / longest).coerceAtLeast(1), (info.size.height * LONGEST_SIDE / longest).coerceAtLeast(1))
+			}
+		lookOf(bitmap)?.let { Picture(bitmap, it) }
+	} catch (_: Exception) {
+		null
+	} catch (_: OutOfMemoryError) {
+		null
+	}
 
 /**
  * The pictures of websites and Vaults, from the person's own Server. They tell which services somebody uses, so they
@@ -40,11 +65,7 @@ class Pictures(private val core: CoreClient, private val scope: CoroutineScope) 
 	/** After a Lock nothing here tells any more which websites were in the list. */
 	fun forget() = synchronized(pictures) { pictures.evictAll() }
 
-	private suspend fun load(address: String): Picture? {
-		val bytes = core.picture(address) ?: return null
-		val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
-		return lookOf(bitmap)?.let { Picture(bitmap, it) }
-	}
+	private suspend fun load(address: String): Picture? = core.picture(address)?.let(::readPicture)
 }
 
 val LocalPictures = staticCompositionLocalOf<Pictures> { error("Outside of the app") }

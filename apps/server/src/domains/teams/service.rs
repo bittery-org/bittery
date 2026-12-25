@@ -10,7 +10,10 @@ use crate::{
     db::enums::TeamRole,
     db::events::{begin_sync_event_transaction, generate_resource_id, insert_audit_event},
     db::models::*,
-    domains::stored_objects::{self, Picture},
+    domains::{
+        stored_objects::{self, Picture},
+        vaults::VAULT_NAME_MAX_CHARS,
+    },
     error::AppError,
     integrations::storage,
     shared::transaction::database_error,
@@ -221,6 +224,10 @@ pub(crate) async fn update_team(
     input: UpdateTeamInput,
 ) -> Result<SuccessResponse, AppError> {
     assert_manages_team(pool, user_id, &input.team_id).await?;
+    let fits = |name: &str| !name.trim().is_empty() && name.chars().count() <= VAULT_NAME_MAX_CHARS;
+    if !input.name.as_deref().is_none_or(fits) {
+        return Err(AppError::bad_request("Invalid team name"));
+    }
     query("UPDATE team SET name = COALESCE($1, name), updated_at = $2 WHERE id = $3")
         .bind(input.name)
         .bind(OffsetDateTime::now_utc())

@@ -64,7 +64,7 @@ impl Runtime {
                 .iter()
                 .any(|login| login.account_id == own.account_id && login.item_id == own.item_id)
         });
-        let place = page.and_then(|page| self.vault_for(&page, preferred));
+        let place = page.and_then(|page| self.vault_for(Some(&page), preferred));
         let answer = ServerLogins {
             logins,
             own,

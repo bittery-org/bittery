@@ -106,9 +106,10 @@ function Access({
 	onChange: (userIds: string[]) => void;
 }) {
 	const { m } = useI18n();
-	const options = people.map(({ userId, name }) => ({
+	const options = people.map(({ userId, name, email }) => ({
 		value: userId,
 		label: name,
+		detail: email,
 		sign: <Avatar name={name} className="size-6 text-[0.5625rem]" />,
 	}));
 	const names = people

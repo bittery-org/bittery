@@ -15,6 +15,7 @@ use url::{Host, Url};
 const FETCH_TIMEOUT_SECONDS: u64 = 5;
 const MAX_DOWNLOAD_BYTES: usize = 1_000_000;
 const MAX_REDIRECTS: usize = 5;
+const MAX_ICONS_OF_A_PAGE: usize = 8;
 const PICTURE_TYPES: [&str; 8] = [
     "image/avif",
     "image/gif",
@@ -285,7 +286,7 @@ async fn resolve_candidate_urls(
     Ok(candidates)
 }
 
-/// The icons that a page names, the bigger ones first and those without a size last.
+/// The icons that a page names, eight at most, the bigger ones first and those without a size last.
 fn extract_icon_links(html: &str, base_url: &str) -> Vec<String> {
     static RE_LINK: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r#"<link\b[^>]*>"#).expect("link regex should compile"));
@@ -345,6 +346,7 @@ fn extract_icon_links(html: &str, base_url: &str) -> Vec<String> {
 
     // Stable, so icons of the same size keep the order of the page.
     links.sort_by_key(|(size, _)| std::cmp::Reverse(*size));
+    links.truncate(MAX_ICONS_OF_A_PAGE);
     links.into_iter().map(|(_, link)| link).collect()
 }
 
@@ -610,6 +612,16 @@ mod tests {
                 "https://example.com/apple-touch-icon.png",
             ]
         );
+    }
+
+    #[test]
+    fn a_page_with_many_icons_is_asked_for_eight() {
+        let page: String = (1..=500)
+            .map(|size| format!(r#"<link rel="icon" sizes="{size}x{size}" href="/{size}.png">"#))
+            .collect();
+        let links = extract_icon_links(&page, "https://example.com/");
+        assert_eq!(links.len(), 8);
+        assert_eq!(links[0], "https://example.com/500.png");
     }
 
     #[tokio::test]

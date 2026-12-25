@@ -48,8 +48,8 @@ Only a real project can prove these. Make one from the unpublished template:
 - [ ] A domain of one's own at Caddy changes `BITTERY_ADDRESS`, and both services get it with the next deployment.
 - [ ] A backup of the volume of Postgres can be made and restored.
 
-Then publish it, put its address into `apps/marketing/src/content/docs/self-hosting/railway.mdx` in place of
-`PLACEHOLDER`, and answer the questions in the queue of the template. Without answers Bittery gets a smaller share.
+Then publish it. In `apps/marketing/src/content/docs/self-hosting/railway.mdx`, take out the warning at the top and let
+"Open the template" lead to it. In `overview.mdx` beside it, take out "as soon as its template is public". And answer the questions in the queue of the template. Without answers Bittery gets a smaller share.
 
 ## With every release
 

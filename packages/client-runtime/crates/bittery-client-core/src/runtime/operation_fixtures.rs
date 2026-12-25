@@ -728,7 +728,7 @@ impl FakeServer {
         let file = files.iter().find(|file| file["id"] == id).unwrap();
         let mut grant = json!({
             "attachmentId": id,
-            "downloadUrl": "https://objects.example.test/attachment",
+            "downloadUrl": format!("https://objects.example.test/attachment?{}", bittery_crypto_core::generate_uuid()),
         });
         for field in [
             "itemId",
@@ -841,12 +841,13 @@ impl FakeServer {
             .lock()
             .unwrap()
             .clone()
-            .map(|id| json!({ "id": id }));
+            .unwrap_or("history_0".into());
         completed(
             200,
             serde_json::to_vec(&json!({
                 "events": events,
-                "cursor": cursor,
+                "cursor": { "id": cursor },
+                "historyId": "history",
                 "hasMore": false,
                 "requiresFullRefresh": false,
             }))

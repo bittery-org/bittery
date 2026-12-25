@@ -346,7 +346,7 @@ async fn an_item_of_the_largest_allowed_size_can_be_rotated() {
 async fn an_item_nobody_can_open_passes_through_unchanged() {
     with_api_test_app("rotation_damaged_item", |app| async move {
         seed(&app.pool).await;
-        let damaged = "\u{1}".repeat(ITEM_CIPHERTEXT_BYTES as usize);
+        let damaged = "-".repeat(ITEM_CIPHERTEXT_BYTES as usize);
         seed_item(&app.pool, "large", "vault", "login", &damaged, "iv", "member").await;
         let plan = staged_plan(&app, "alice").await;
         let page = read(&app, "alice", &plan, "item?cursor=item").await;
@@ -488,18 +488,14 @@ async fn an_item_id_that_no_client_would_choose_is_refused() {
     .await;
 }
 
-/// Rows from before the check still get a new key, and pages are in the byte order Core expects.
+/// Core goes on behind the last ID of a page, so the order has to be the one of the bytes.
 #[tokio::test]
-async fn items_that_already_exist_pass_in_byte_order() {
-    with_api_test_app("rotation_existing_items", |app| async move {
+async fn items_come_in_byte_order() {
+    with_api_test_app("rotation_item_order", |app| async move {
         seed(&app.pool).await;
         for id in ["B", "a", "C", "_"] {
-            seed_item(&app.pool, id, "vault", "login", "", "", "member").await;
+            seed_item(&app.pool, id, "vault", "login", "data", "iv", "member").await;
         }
-        query("UPDATE item_attachment SET encrypted_attachment_key = '', attachment_key_iv = '', attachment_key_algorithm = ''")
-            .execute(&app.pool)
-            .await
-            .unwrap();
         let plan = staged_plan(&app, "alice").await;
         let mut seen = Vec::new();
         let mut query = String::from("item?limit=2");
@@ -514,9 +510,8 @@ async fn items_that_already_exist_pass_in_byte_order() {
             }
         }
         assert_eq!(seen, ["B", "C", "_", "a", "item"]);
-        let empty = json!({ "encryptedData": "", "encryptionIv": "", "encryptionAlgorithm": "" });
         for id in ["B", "a", "C", "_"] {
-            let stored = stage(&app, "alice", &plan, "item", output(id, empty.clone())).await;
+            let stored = stage(&app, "alice", &plan, "item", output(id, item_output())).await;
             assert_eq!(stored.status, StatusCode::NO_CONTENT, "{}", stored.body);
         }
         assert_eq!(finalize(&app, "alice", &plan).await.status, StatusCode::OK);
@@ -595,5 +590,40 @@ async fn plans_are_limited_for_each_user() {
             assert_eq!(create(&app, "admin").await.status, StatusCode::OK);
         },
     )
+    .await;
+}
+
+#[tokio::test]
+async fn a_page_of_outputs_is_stored_as_a_whole_or_not_at_all() {
+    with_api_test_app("rotation_page_as_a_whole", |app| async move {
+        seed(&app.pool).await;
+        let created = create(&app, "alice").await;
+        let plan = created.body["id"].as_str().unwrap().to_owned();
+        let page = |member: &str, admin: &str| {
+            let key = |key: &str| json!({ "encryptedVaultKey": key }).to_string();
+            json!([
+                { "id": "member", "payload": key(member) },
+                { "id": "admin", "payload": key(admin) },
+            ])
+        };
+        let mut with_a_stranger = page("one", "one");
+        with_a_stranger[1]["id"] = "nobody".into();
+        for (outputs, status) in [
+            (with_a_stranger, StatusCode::BAD_REQUEST),
+            (page("one", "one"), StatusCode::NO_CONTENT),
+            // Sent again after a lost answer.
+            (page("one", "one"), StatusCode::NO_CONTENT),
+            (page("one", "two"), StatusCode::CONFLICT),
+        ] {
+            let stored = stage(&app, "alice", &plan, "member", outputs).await;
+            assert_eq!(stored.status, status, "{}", stored.body);
+        }
+        let stored: Vec<(String, String)> = query_as("SELECT entity_id, output::jsonb->>'encryptedVaultKey' FROM vault_key_rotation_plan_record WHERE output IS NOT NULL ORDER BY entity_id")
+            .fetch_all(&app.pool)
+            .await
+            .unwrap();
+        let one = |id: &str| (id.to_owned(), "one".to_owned());
+        assert_eq!(stored, [one("admin"), one("member")]);
+    })
     .await;
 }

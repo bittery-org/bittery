@@ -13,7 +13,12 @@ interface Words {
 	fun people(names: List<String>): String
 }
 
-class AppWords(private val resources: Resources) : Words {
+class AppWords(private val read: () -> Resources) : Words {
+	constructor(resources: Resources) : this({ resources })
+
+	private val resources
+		get() = read()
+
 	override fun get(text: Int, vararg parts: Any): String = resources.getString(text, *parts)
 
 	override fun people(names: List<String>) = resources.peopleWord(names)

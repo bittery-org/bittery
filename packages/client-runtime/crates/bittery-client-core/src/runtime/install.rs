@@ -356,7 +356,34 @@ impl Runtime {
                 .await;
         }
         storage.store_device_catalog(&installed).await?;
+        // Another tab that starts meanwhile may take an unfinished sign-in back. It does that once.
+        if !self.is_listed(account_id, incarnation).await? {
+            storage.store_account_metadata(metadata).await?;
+            storage.store_quick_unlock(&prepared.quick_unlock).await?;
+            storage.store_device_catalog(&installed).await?;
+            if !self.is_listed(account_id, incarnation).await? {
+                return Err(crate::replica::unreadable_local_data());
+            }
+        }
         Ok(state)
+    }
+
+    /// Whether the next start finds this sign-in, with everything that it needs.
+    async fn is_listed(
+        &self,
+        account_id: &AccountId,
+        incarnation: &Incarnation,
+    ) -> Result<bool, RuntimeError> {
+        let storage = &self.platform_storage;
+        let catalog = storage.load_device_catalog().await?;
+        let mut accounts = catalog.iter().flat_map(|catalog| &catalog.accounts);
+        let is_named = accounts.any(|account| {
+            account.account_id == *account_id
+                && account.active_incarnation.as_ref() == Some(incarnation)
+        });
+        let metadata = storage.load_account_metadata(account_id, incarnation);
+        let quick_unlock = storage.load_quick_unlock(account_id, incarnation);
+        Ok(is_named && metadata.await?.is_some() && quick_unlock.await?.is_some())
     }
 
     pub(super) async fn forget_incarnation(&self, account_id: &AccountId, gone: &Incarnation) {

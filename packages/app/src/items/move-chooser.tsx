@@ -34,7 +34,7 @@ export function MoveChooser({
 			options={[
 				...useVaultChoices(creatableVaults(sortedVaults)),
 				...elsewhere.map((vault) => ({
-					value: vault.vaultId,
+					value: placeOf(vault),
 					label: vault.name,
 					sign: <VaultSign vault={vault} />,
 					alias: vault.shortForm ?? undefined,
@@ -45,16 +45,20 @@ export function MoveChooser({
 				.filter((id) => id !== item.vaultId)
 				.slice(0, MOST_RECENT)}
 			value={item.vaultId}
-			onChoose={(vaultId) => {
-				const target = vaultById.get(vaultId);
-				const other = elsewhere.find((vault) => vault.vaultId === vaultId);
+			onChoose={(chosen) => {
+				const target = vaultById.get(chosen);
+				const other = elsewhere.find((vault) => placeOf(vault) === chosen);
 				if (other) void moveToAccount(item, other);
-				else if (target && vaultId !== item.vaultId) void move(item, target);
+				else if (target && chosen !== item.vaultId) void move(item, target);
 			}}
 			opened={{ isOpen, onChange, at }}
 		/>
 	);
 }
+
+/** Two Accounts can be in the same Vault, so it needs its Account beside it. */
+const placeOf = ({ accountId, vaultId }: TargetElsewhere) =>
+	`${accountId} ${vaultId}`;
 
 /** The Vaults of the other Accounts that are open here. A locked Account takes nothing. */
 function useVaultsElsewhere(accountId: string, isNeeded: boolean) {

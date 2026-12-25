@@ -1,4 +1,5 @@
 //! Which Logins belong to the page that somebody looks at. The rules are in `websites.rs`.
+use super::item_list::vaults_in_order;
 use super::item_totp::code_of;
 use super::*;
 use crate::{
@@ -6,8 +7,11 @@ use crate::{
         FilledValue, LoginForPage, LoginsForPage, PageValue, PublicItemDraft, PublicLoginItemData,
         SimilarLogin, TypedLogin, WhatToSave,
     },
-    websites::{fit, has_encryption, is_named, likeness, loses_encryption, page, Fit, Likeness},
-    VaultProjection, VaultProjectionRole,
+    websites::{
+        self, fit, has_encryption, has_same_host, is_named, likeness, loses_encryption, page, Fit,
+        Likeness,
+    },
+    ClientPlatform, VaultProjection, VaultProjectionRole,
 };
 use std::cmp::Reverse;
 use url::Url;
@@ -20,6 +24,8 @@ pub(super) struct OpenLogin<'a> {
     pub(super) vault: &'a VaultProjection,
     /// When it was used last on this Device.
     pub(super) used: Option<u64>,
+    #[cfg(feature = "mobile")]
+    pub(super) apps: Option<&'a super::device_notes::Apps>,
 }
 
 impl OpenLogin<'_> {
@@ -34,6 +40,15 @@ impl OpenLogin<'_> {
     }
 
     pub(super) fn for_page(&self, page: &Url, address: &str, is_exact: bool) -> LoginForPage {
+        self.shown_as(address, is_exact, loses_encryption(address, page))
+    }
+
+    pub(super) fn shown_as(
+        &self,
+        address: &str,
+        is_exact: bool,
+        loses_encryption: bool,
+    ) -> LoginForPage {
         let others = self.vault.members.iter().filter(|it| !it.is_you).count();
         LoginForPage {
             account_id: self.account_id.clone(),
@@ -44,7 +59,7 @@ impl OpenLogin<'_> {
             vault_name: self.vault.name.clone(),
             address: address.to_owned(),
             is_exact,
-            loses_encryption: loses_encryption(address, page),
+            loses_encryption,
             can_add_address: self.vault.role != VaultProjectionRole::ReadOnly,
             other_people: u32::try_from(others).unwrap_or(u32::MAX),
         }
@@ -59,12 +74,29 @@ fn may_write(vault: &VaultProjection) -> bool {
     vault.role != VaultProjectionRole::ReadOnly && vault.unconfirmed_key_id.is_none()
 }
 
-struct Found {
-    login: LoginForPage,
-    used: Option<u64>,
+pub(super) struct Found {
+    pub(super) login: LoginForPage,
+    pub(super) used: Option<u64>,
 }
 
-fn not_here() -> RuntimeError {
+/// The one that was used last comes first.
+fn order(found: &Found) -> (Reverse<Option<u64>>, String, String, String) {
+    let name = |name: &str| name.to_lowercase();
+    let login = &found.login;
+    (
+        Reverse(found.used),
+        name(&login.vault_name),
+        name(&login.title),
+        name(&login.user_name),
+    )
+}
+
+pub(super) fn in_order(mut found: Vec<Found>) -> Vec<LoginForPage> {
+    found.sort_by_cached_key(order);
+    found.into_iter().map(|found| found.login).collect()
+}
+
+pub(super) fn not_here() -> RuntimeError {
     RuntimeError::new(
         RuntimeErrorCode::AccessDenied,
         "this Item does not go into the page",
@@ -170,11 +202,20 @@ impl Runtime {
                     data,
                     vault,
                     used: shown.notes.of_item(&item.item_id),
+                    #[cfg(feature = "mobile")]
+                    apps: shown.notes.apps_of(&item.item_id),
                 });
             }
             belongs_to.push(session.alive.clone());
         }
         Ok(belongs_to)
+    }
+
+    /// A browser names every port. The system of a phone does not.
+    pub(super) fn leaves_port_open(&self, address: &str) -> bool {
+        let config = self.auth_client_config.as_ref();
+        config.is_some_and(|config| matches!(config.platform, ClientPlatform::Mobile))
+            && websites::leaves_port_open(address)
     }
 
     /// The host has the choice of a person. Whether the Item may go into the page is decided here.
@@ -195,6 +236,7 @@ impl Runtime {
             unreachable!("only this request fills in")
         };
         let page = page(&address).ok_or_else(not_here)?;
+        let is_port_open = self.leaves_port_open(&address);
         let (values, has_more) = {
             let shown = session.shown();
             let mut items = shown.items.iter().filter(|item| is_here(item));
@@ -203,7 +245,8 @@ impl Runtime {
             let is_allowed = match &item.data {
                 PublicItemDraft::Login(login) => {
                     let mut addresses = login.url.iter().chain(&login.urls);
-                    is_foreign || addresses.any(|address| fit(address, &page).is_some())
+                    let mut fits = || addresses.any(|address| fit(address, &page).is_some());
+                    is_foreign || (!is_port_open && fits())
                 }
                 // They belong to no website. Whoever listens on the way must not get them.
                 PublicItemDraft::CreditCard(_) | PublicItemDraft::Identity(_) => {
@@ -250,26 +293,50 @@ impl Runtime {
         if self.is_quiet(&page) {
             return nothing();
         }
-        let user_name = typed.user_name.trim().to_lowercase();
+        let (user_name, password) = (&typed.user_name, &typed.password);
+        let is_port_open = self.leaves_port_open(&typed.address);
+        self.what_is_new(user_name, password, Some(&page), preferred, |login| {
+            if is_port_open {
+                // It may be the password of another service, so none of them is changed.
+                let mut addresses = login.addresses();
+                let address = addresses.find(|address| has_same_host(address, &page))?;
+                let is_known = login.data.password.as_deref() == Some(&**password);
+                return is_known.then(|| login.for_page(&page, address, false));
+            }
+            let (fit, address) = login.best_address(&page)?;
+            Some(login.for_page(&page, address, fit == Fit::Exact))
+        })
+    }
+
+    /// `belongs` says which Logins are for the page or the app that somebody typed this into.
+    pub(super) fn what_is_new(
+        &self,
+        user_name: &str,
+        password: &str,
+        page: Option<&Url>,
+        preferred: Option<&AccountId>,
+        belongs: impl Fn(&OpenLogin<'_>) -> Option<LoginForPage>,
+    ) -> Answer {
+        let user_name = user_name.trim().to_lowercase();
         let mut is_known = false;
         let mut changed = Vec::new();
         let mut homes = Vec::new();
         let looked = self.each_login(|login| {
-            let Some((fit, address)) = login.best_address(&page) else {
+            let Some(shown) = belongs(&login) else {
                 return;
             };
             let saved_name = login.data.username.as_deref().unwrap_or_default();
             // A page that only asks for the password does not say whose it is.
             let is_same = user_name.is_empty() || saved_name.trim().to_lowercase() == user_name;
-            is_known |= is_same && login.data.password.as_deref() == Some(&*typed.password);
+            is_known |= is_same && login.data.password.as_deref() == Some(password);
             if !may_write(login.vault) {
                 return;
             }
-            if is_same {
-                changed.push(login.for_page(&page, address, fit == Fit::Exact));
-            }
-            if fit == Fit::Exact {
+            if shown.is_exact {
                 homes.push((login.account_id.clone(), login.vault.vault_id.clone()));
+            }
+            if is_same {
+                changed.push(shown);
             }
         });
         let belongs_to = match looked {
@@ -284,7 +351,7 @@ impl Runtime {
             homes.dedup();
             let home = match homes.as_slice() {
                 [home] => Some(home.clone()),
-                _ => self.vault_for(&page, preferred),
+                _ => self.vault_for(page, preferred),
             };
             home.map_or(WhatToSave::Nothing, |(account_id, vault_id)| {
                 WhatToSave::New {
@@ -299,34 +366,37 @@ impl Runtime {
         }
     }
 
-    /// The only Vault whose name is in the address, otherwise one that nobody else is in.
+    /// The only Vault whose name is in the address. Otherwise one that nobody else is in: the one that was
+    /// used last on this Device, or the one that came with the Account. An app has no address.
     pub(super) fn vault_for(
         &self,
-        page: &Url,
+        page: Option<&Url>,
         preferred: Option<&AccountId>,
     ) -> Option<(AccountId, String)> {
         let mut accounts = self.unlocked_accounts();
         accounts.sort_by_key(|id| (Some(id) != preferred, id.as_str().to_owned()));
         let mut named = Vec::new();
-        let mut own = Vec::new();
+        let mut own = None;
         for account_id in accounts {
             let Some(session) = self.opened(&account_id) else {
                 continue;
             };
             let shown = session.shown();
-            for vault in shown.vaults.list.iter().filter(|vault| may_write(vault)) {
-                let place = (account_id.clone(), vault.vault_id.clone());
-                if is_named(page, &vault.name) {
-                    named.push(place.clone());
-                }
-                if vault.members.iter().all(|member| member.is_you) {
-                    own.push(place);
-                }
-            }
+            let place = |vault: &VaultProjection| (account_id.clone(), vault.vault_id.clone());
+            let writable = || vaults_in_order(&shown.vaults.list).filter(|vault| may_write(vault));
+            named.extend(
+                writable()
+                    .filter(|vault| page.is_some_and(|page| is_named(page, &vault.name)))
+                    .map(place),
+            );
+            let mine = writable().filter(|vault| vault.members.iter().all(|member| member.is_you));
+            let last =
+                mine.min_by_key(|vault| Reverse(shown.last_used.vaults.get(&vault.vault_id)));
+            own = own.or(last.map(place));
         }
         match named.as_slice() {
             [only] => Some(only.clone()),
-            _ => own.into_iter().next(),
+            _ => own,
         }
     }
 
@@ -335,14 +405,22 @@ impl Runtime {
         let mut similar = Vec::new();
         // A page that is no website simply has no login.
         let page = page(address);
+        let is_port_open = self.leaves_port_open(address);
+        let mut same_host = Vec::new();
         let looked = self.each_login(|login| {
             let Some(page) = &page else { return };
             let found = |address, is_exact| Found {
                 login: login.for_page(page, address, is_exact),
                 used: login.used,
             };
-            if let Some((fit, address)) = login.best_address(page) {
+            let fitting_address = login.best_address(page).filter(|_| !is_port_open);
+            if let Some((fit, address)) = fitting_address {
                 fitting.push(found(address, fit == Fit::Exact));
+                return;
+            }
+            let mut addresses = login.addresses();
+            if let Some(address) = addresses.find(|address| has_same_host(address, page)) {
+                same_host.push(found(address, false));
                 return;
             }
             let alike = login
@@ -359,25 +437,17 @@ impl Runtime {
         if fitting.iter().any(|found| found.login.is_exact) {
             fitting.retain(|found| found.login.is_exact);
         }
-        let order = |found: &Found| {
-            let name = |name: &str| name.to_lowercase();
-            let login = &found.login;
-            (
-                Reverse(found.used),
-                name(&login.vault_name),
-                name(&login.title),
-                name(&login.user_name),
-            )
-        };
-        fitting.sort_by_cached_key(order);
+        same_host.retain(|_| fitting.is_empty());
         similar.sort_by_cached_key(|(likeness, found)| (*likeness, order(found)));
         let similar = similar.into_iter().next().filter(|_| fitting.is_empty());
         let logins = LoginsForPage {
-            logins: fitting.into_iter().map(|found| found.login).collect(),
+            logins: in_order(fitting),
             similar: similar.map(|(likeness, found)| SimilarLogin {
                 login: found.login,
                 is_suspicious: likeness == Likeness::Similar,
             }),
+            is_port_open,
+            same_host: in_order(same_host),
         };
         Answer {
             outcome: Ok(RuntimeResponse::LoginsFound { logins }),

@@ -1231,6 +1231,14 @@ export interface RuntimeClient {
 		input: Omit<Extract<RuntimeRequest, { type: "chooseVersion" }>, "type">,
 		options?: RuntimeCallOptions,
 	): Promise<boolean>;
+	/**
+	 * Gives the Server back everything that it has lost, in one step: every change that was refused with
+	 * `server_is_older`. `vaultId` is for Items whose own Vault is gone. `left` of them stay as they are.
+	 */
+	saveNewerItems(
+		input: Omit<Extract<RuntimeRequest, { type: "saveNewerItems" }>, "type">,
+		options?: RuntimeCallOptions,
+	): Promise<{ saved: number; left: number }>;
 	/** The person lets a refused change go. Its content is gone afterwards. */
 	dismissUnsavedChange(
 		input: DismissUnsavedChangeInput,
@@ -2282,6 +2290,14 @@ export function createRuntimeClient(
 				callOptions,
 			);
 			return answer.type === "versionChosen";
+		},
+		async saveNewerItems(input, callOptions) {
+			const { saved, left } = await call(
+				{ type: "saveNewerItems", ...input },
+				"newerItemsSaved",
+				callOptions,
+			);
+			return { saved, left };
 		},
 		async dismissUnsavedChange(input, callOptions) {
 			await call(

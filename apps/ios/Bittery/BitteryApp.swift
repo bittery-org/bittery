@@ -25,12 +25,7 @@ struct BitteryApp: App {
 		// Invented people, to look at a screen without a Server.
 		if ProcessInfo.processInfo.arguments.contains("--fake-core") { return FakeCore() }
 		#endif
-		let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
-		return NativeCoreClient {
-			let keys = AppleDeviceKeys()
-			let folder = try DataFolder.prepare(keys: keys)
-			return try await BitteryCore.open(config: CoreConfig(dataDir: folder.path, appVersion: version), keys: keys)
-		}
+		return CoreAtHome.open()
 	}
 }
 

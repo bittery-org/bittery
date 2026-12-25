@@ -1,10 +1,9 @@
 use super::{
     bad_request_handler_error, enforce_window_limit, format_rfc3339, hash_normalized_email,
-    request_ip_key,
-    sign_in_log::{record, record_failure},
-    validate_hex_string, AuthVaultKeyPage, AuthVaultKeyResponse, FinishLoginInput,
-    FinishLoginResponse, LoginKdfParamsResponse, LoginUserResponse, StartLoginInput,
-    StartLoginResponse, CURRENT_KDF_ALGORITHM, CURRENT_KDF_ITERATIONS, CURRENT_KDF_SCHEMA_VERSION,
+    request_ip_key, sign_in_log::record_failure, validate_hex_string, AuthVaultKeyPage,
+    AuthVaultKeyResponse, FinishLoginInput, FinishLoginResponse, LoginKdfParamsResponse,
+    LoginUserResponse, StartLoginInput, StartLoginResponse, CURRENT_KDF_ALGORITHM,
+    CURRENT_KDF_ITERATIONS, CURRENT_KDF_SCHEMA_VERSION,
 };
 use bittery_crypto_core::{
     normalize_email,
@@ -30,7 +29,10 @@ use crate::{
     error::AppError,
     integrations::storage,
     shared::{
-        rate_limit::{self, generic_ip_limit, login_email_limit, login_ip_limit},
+        rate_limit::{
+            self, login_email_limit, login_ip_limit, login_start_limit,
+            LOGIN_EMAIL_EVERYWHERE_LIMIT,
+        },
         transaction::database_error,
     },
     AppState,
@@ -74,16 +76,9 @@ pub(crate) async fn start_login(
     let limiter = app_state.rate_limiter.as_ref();
     enforce_window_limit(
         limiter,
-        rate_limit::SCOPE_LOGIN_IP,
+        rate_limit::SCOPE_LOGIN_START_IP,
         &request_ip_key(request),
-        login_ip_limit(&app_state.config.rate_limit),
-    )
-    .await?;
-    enforce_window_limit(
-        limiter,
-        rate_limit::SCOPE_LOGIN_EMAIL,
-        &normalized_email_hash,
-        login_email_limit(&app_state.config.rate_limit),
+        login_start_limit(&app_state.config.rate_limit),
     )
     .await?;
 
@@ -171,9 +166,49 @@ enum LoginProof {
     },
 }
 
+/// Counts a proof as refused before anybody looks at it, so that many at once do not get past a limit.
+/// Answers what to take back once it was right.
+async fn count_as_refused(
+    app_state: &AppState,
+    request: &RequestMetadata,
+    email_hash: &str,
+) -> Result<[(&'static str, String); 3], AppError> {
+    let config = &app_state.config.rate_limit;
+    let address = request_ip_key(request);
+    let email_from_here = format!("{email_hash}:{address}");
+    let counts = [
+        (rate_limit::SCOPE_LOGIN_IP, address),
+        (rate_limit::SCOPE_LOGIN_EMAIL_IP, email_from_here),
+        (rate_limit::SCOPE_LOGIN_EMAIL, email_hash.to_owned()),
+    ];
+    let limits = [
+        login_ip_limit(config),
+        login_email_limit(config),
+        LOGIN_EMAIL_EVERYWHERE_LIMIT,
+    ];
+    let limiter = app_state.rate_limiter.as_ref();
+    for (index, ((scope, key), limit)) in counts.iter().zip(limits).enumerate() {
+        let allowed = enforce_window_limit(limiter, scope, key, limit).await;
+        if allowed.is_err() {
+            // Nobody looks at this proof, so it is not refused either.
+            take_back(app_state, &counts[..index]).await?;
+            allowed?;
+        }
+    }
+    Ok(counts)
+}
+
+async fn take_back(app_state: &AppState, counts: &[(&str, String)]) -> Result<(), AppError> {
+    for (scope, key) in counts {
+        app_state.rate_limiter.take_back(scope, key).await?;
+    }
+    Ok(())
+}
+
 /// Without an Account it does the same work, so that nobody learns from the time whether there is one.
 async fn check_login_proof(
     app_state: &AppState,
+    request: &RequestMetadata,
     input: &FinishLoginInput,
 ) -> Result<LoginProof, AppError> {
     let pool = &app_state.db_pool;
@@ -189,6 +224,7 @@ async fn check_login_proof(
 	.map_err(|error| database_error(error, "Failed to consume login attempt"))?
 	.ok_or_else(|| AppError::unauthorized("Invalid credentials"))?;
 
+    let counted = count_as_refused(app_state, request, &attempt.normalized_email_hash).await?;
     if attempt.expires_at <= now_utc() || attempt.client_public_key != input.client_public_key {
         return Err(AppError::unauthorized("Invalid credentials"));
     }
@@ -218,6 +254,9 @@ async fn check_login_proof(
         verifier,
         &input.client_proof,
     );
+    if user.is_some() && session.is_ok() {
+        take_back(app_state, &counted).await?;
+    }
     Ok(match (user, session) {
         (Some(user), Ok(session)) => LoginProof::Verified(Box::new(VerifiedLoginProof {
             user,
@@ -232,10 +271,11 @@ async fn check_login_proof(
 /// Answers the verifier that the proof fits, for `require_current_verifier` where it takes effect.
 pub(crate) async fn verify_login_proof_for_user(
     app_state: &AppState,
+    request: &RequestMetadata,
     expected_user_id: &str,
     input: &FinishLoginInput,
 ) -> Result<String, AppError> {
-    match check_login_proof(app_state, input).await? {
+    match check_login_proof(app_state, request, input).await? {
         LoginProof::Verified(verified) if verified.user.id == expected_user_id => {
             Ok(verified.user.srp_verifier)
         }
@@ -249,14 +289,7 @@ pub(crate) async fn finish_login(
     input: FinishLoginInput,
 ) -> Result<FinishLoginResponse, AppError> {
     let pool = &app_state.db_pool;
-    enforce_window_limit(
-        app_state.rate_limiter.as_ref(),
-        rate_limit::SCOPE_GENERIC_IP,
-        &request_ip_key(request),
-        generic_ip_limit(&app_state.config.rate_limit),
-    )
-    .await?;
-    let verified = match check_login_proof(app_state, &input).await? {
+    let verified = match check_login_proof(app_state, request, &input).await? {
         LoginProof::Verified(verified) => *verified,
         LoginProof::Wrong { user_id } => {
             record_failure(app_state, request, user_id, "sign_in_failed");
@@ -265,11 +298,13 @@ pub(crate) async fn finish_login(
     };
     let session = app_state
         .sessions
-        .create_session(&verified.user.id, &verified.user.srp_verifier, request)
+        .create_session(
+            &verified.user.id,
+            &verified.user.srp_verifier,
+            request,
+            Some("sign_in"),
+        )
         .await?;
-    if !session.is_unlock {
-        record(pool, request, &verified.user.id, "sign_in", None).await?;
-    }
     // It replaced the one that this tab or device had before.
     app_state.notify_sessions_ended(&verified.user.id);
     let vault_keys = load_auth_vault_keys_page(

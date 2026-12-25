@@ -90,7 +90,7 @@ struct CheckKit: View {
 }
 
 private struct LastCharacters: View {
-	static let count = 5
+	static let count = RecoverModel.checkedLength
 	let lead: LocalizedStringResource
 	let text: LocalizedStringResource
 	@Binding var typed: String
@@ -98,13 +98,21 @@ private struct LastCharacters: View {
 
 	var body: some View {
 		Paragraph(text, lead: lead)
+		LastCharactersField(typed: $typed, problem: problem).onChange(of: typed) { problem = nil }
+	}
+}
+
+struct LastCharactersField: View {
+	@Binding var typed: String
+	let problem: LocalizedStringResource?
+
+	var body: some View {
 		Field(
 			label: .kitCheckField,
-			text: Binding { typed } set: { typed = String($0.uppercased().filter(PrintedKey.isSign).prefix(Self.count)) }, error: problem, writing: .secret
+			text: Binding { typed } set: { typed = String($0.uppercased().filter(PrintedKey.isSign).prefix(LastCharacters.count)) },
+			error: problem, writing: .secret
 		)
 		.textInputAutocapitalization(.characters)
-		.autocorrectionDisabled()
-		.onChange(of: typed) { problem = nil }
 	}
 }
 
@@ -214,7 +222,7 @@ private struct NoAnswer: View {
 }
 
 /// The keys, the only time they are shown.
-private struct KitKeys: View {
+struct KitKeys: View {
 	let kit: EmergencyKit
 	@Environment(\.look) private var look
 	@Environment(\.isSceneCaptured) private var isCaptured
@@ -240,7 +248,7 @@ private struct KitKeys: View {
 	}
 }
 
-private struct SaveKitButton: View {
+struct SaveKitButton: View {
 	let model: AccountModel
 	let kit: EmergencyKit
 	let owner: String
@@ -248,19 +256,44 @@ private struct SaveKitButton: View {
 	let isBusy: Bool
 	/// Only once the file lies where somebody has chosen, or again for what comes after it.
 	let onSaved: () -> Void
-	@State private var paper: KitPaper?
+	@State private var isSaving = false
 
 	var body: some View {
-		Button {
-			if isSaved { onSaved() } else { Task { paper = KitPaper(kit: kit, name: owner, code: await model.codeText(of: kit)) } }
-		} label: { Text(isSaved ? .tryAgain : .kitDownload) }
-		.bitteryButton(.main, .wide, busy: isBusy ? .kitDownloadBusy : nil)
-		.fileExporter(
-			isPresented: Binding { paper != nil } set: { if !$0 { paper = nil } }, document: paper, contentType: .pdf,
-			defaultFilename: String(localized: .kitFileName)
-		) { result in
-			if case .success = result { onSaved() }
-		}
+		Button { if isSaved { onSaved() } else { isSaving = true } } label: { Text(isSaved ? .tryAgain : .kitDownload) }
+			.bitteryButton(.main, .wide, busy: isBusy ? .kitDownloadBusy : nil)
+			.savesKit(isPresented: $isSaving, kit: kit, owner: owner, core: model.core, onSaved: onSaved)
+	}
+}
+
+extension View {
+	func savesKit(isPresented: Binding<Bool>, kit: EmergencyKit?, owner: String, core: any CoreClient, onSaved: @escaping () -> Void) -> some View {
+		modifier(SavesKit(isPresented: isPresented, kit: kit, owner: owner, core: core, onSaved: onSaved))
+	}
+}
+
+/// Asks where the sheet goes. The file exists only there.
+private struct SavesKit: ViewModifier {
+	@Binding var isPresented: Bool
+	let kit: EmergencyKit?
+	let owner: String
+	let core: any CoreClient
+	let onSaved: () -> Void
+	@State private var paper: KitPaper?
+
+	func body(content: Content) -> some View {
+		content
+			.task(id: isPresented) {
+				guard isPresented, let kit else { return }
+				// The line that Bittery reads back from the code on the sheet and from the file.
+				let code: String? = if case .succeeded(.emergencyKitWritten(let text)) = await core.request(.writeEmergencyKit(kit: kit)) { text } else { nil }
+				(paper, isPresented) = (KitPaper(kit: kit, name: owner, code: code), false)
+			}
+			.fileExporter(
+				isPresented: Binding { paper != nil } set: { if !$0 { paper = nil } }, document: paper, contentType: .pdf,
+				defaultFilename: String(localized: .kitFileName)
+			) { result in
+				if case .success = result { onSaved() }
+			}
 	}
 }
 

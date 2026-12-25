@@ -51,6 +51,32 @@ pub fn hash_token(token: &str) -> String {
     hex::encode(Sha256::digest(token.as_bytes()))
 }
 
+/// An entry about a Vault or something in it. Only the administrators of a Team read the log, so there is
+/// none about a personal Vault.
+pub async fn insert_vault_audit_event<'e>(
+    executor: impl sqlx::Executor<'e, Database = Postgres>,
+    vault_id: &str,
+    user_id: &str,
+    action: &str,
+    entity_type: &str,
+    entity_id: &str,
+    metadata: Option<Value>,
+) -> Result<(), AppError> {
+    query("INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, metadata, created_at) SELECT $1, $2, $3, $4, $5, $6, $7 FROM vault WHERE id = $8 AND team_id IS NOT NULL")
+        .bind(generate_resource_id("audit"))
+        .bind(user_id)
+        .bind(action)
+        .bind(entity_type)
+        .bind(entity_id)
+        .bind(metadata.map(|metadata| metadata.to_string()))
+        .bind(OffsetDateTime::now_utc())
+        .bind(vault_id)
+        .execute(executor)
+        .await
+        .map_err(|error| database_error(error, "Failed to insert audit log entry"))?;
+    Ok(())
+}
+
 /// Insert an audit log entry.
 ///
 /// The `metadata` field is optional — when `None`, the column is omitted from the insert.
@@ -157,6 +183,44 @@ pub async fn insert_sync_event(
         tracing::error!(error = %e, "Failed to create sync event");
         AppError::internal("Failed to create sync event")
     })?;
+    Ok(())
+}
+
+/// The same event for each of these Vaults, in one statement. It is about `entity_id`, or else about the
+/// Vault itself.
+#[allow(clippy::too_many_arguments)]
+pub async fn insert_sync_event_for_vaults(
+    transaction: &mut Transaction<'_, Postgres>,
+    event_type: SyncEventType,
+    entity_id: Option<&str>,
+    entity_type: SyncEntityType,
+    vault_ids: &[String],
+    user_id: &str,
+    client_id: Option<&str>,
+    metadata: Option<&str>,
+) -> Result<(), AppError> {
+    lock_sync_event_order(transaction)
+        .await
+        .map_err(|error| database_error(error, "Failed to serialize sync event order"))?;
+    let ids: Vec<String> = vault_ids
+        .iter()
+        .map(|_| generate_resource_id("sync"))
+        .collect();
+    query(
+        "INSERT INTO sync_event (id, event_type, entity_id, entity_type, vault_id, user_id, version, client_id, metadata, created_at) SELECT event.id, $3::sync_event_type, coalesce($4, event.vault_id), $5::sync_entity_type, event.vault_id, $6, 1, $7, $8, $9 FROM unnest($1::text[], $2::text[]) WITH ORDINALITY AS event(id, vault_id, position) ORDER BY event.position",
+    )
+    .bind(&ids)
+    .bind(vault_ids)
+    .bind(event_type)
+    .bind(entity_id)
+    .bind(entity_type)
+    .bind(user_id)
+    .bind(client_id)
+    .bind(metadata)
+    .bind(OffsetDateTime::now_utc())
+    .execute(&mut **transaction)
+    .await
+    .map_err(|error| database_error(error, "Failed to create sync events"))?;
     Ok(())
 }
 

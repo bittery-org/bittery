@@ -13,7 +13,7 @@ repository=$(cd "$app/../.." && pwd)
 generated="$app/Generated"
 mkdir -p "$generated"
 
-node "$repository/scripts/generate-ios-resources.mjs" "$generated/Resources" "$app/Bittery"
+node "$repository/scripts/generate-ios-resources.mjs" "$generated/Resources" "$app/Bittery" "$app/Shared" "$app/BitteryAutoFill"
 [ "${1:-}" = "--resources" ] && exit
 
 case "${1:-}" in

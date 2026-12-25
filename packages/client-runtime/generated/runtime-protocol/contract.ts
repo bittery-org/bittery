@@ -320,6 +320,10 @@ accountId: string
 operationId: string
 type: "unsavedChangeDismissed"
 } | {
+left: number
+saved: number
+type: "newerItemsSaved"
+} | {
 answer: ServerSearch
 type: "serverSearched"
 } | {
@@ -677,7 +681,7 @@ type: "account"
 type: "device"
 })
 export type TeardownStatus = ("complete" | "incomplete")
-export type ErrorCode = ("INTERNAL_ERROR" | "BAD_REQUEST" | "NOT_FOUND" | "FORBIDDEN" | "UNAUTHORIZED" | "DEVICE_SIGNED_OUT" | "REMOVED_FROM_TEAM" | "SERVER_CLOSED" | "CONFLICT" | "RATE_LIMITED" | "PAYLOAD_TOO_LARGE" | "INVALID_REQUEST" | "UNSUPPORTED_MEDIA_TYPE" | "PRECONDITION_REQUIRED" | "VERSION_CONFLICT" | "API_ROUTE_NOT_FOUND" | "METHOD_NOT_ALLOWED" | "SERVICE_UNAVAILABLE" | "INVALID_QUERY" | "INVALID_PAGE_LIMIT" | "INVALID_LIMIT" | "INVALID_CURSOR" | "INVALID_IF_MATCH" | "INVALID_VERSION" | "INVALID_ITEM_STATE" | "INVALID_EMAIL" | "ACCOUNT_DELETION_CONFIRMATION_MISMATCH" | "ACCOUNT_DELETION_BLOCKED" | "FIELD_CANNOT_BE_CLEARED" | "SEARCH_TOO_LONG" | "INVALID_IDEMPOTENCY_KEY" | "IDEMPOTENCY_NOT_ALLOWED" | "INVALID_OPERATION_ID" | "OPERATION_ID_REUSED" | "OPERATION_OUTCOME_NOT_FOUND" | "VAULT_KEY_SUPERSEDED" | "ALREADY_VAULT_MEMBER" | "RECENT_SIGN_IN_REQUIRED" | "ACCOUNT_LOCKED")
+export type ErrorCode = ("INTERNAL_ERROR" | "BAD_REQUEST" | "NOT_FOUND" | "FORBIDDEN" | "UNAUTHORIZED" | "DEVICE_SIGNED_OUT" | "REMOVED_FROM_TEAM" | "ACCOUNT_DELETED" | "SERVER_CLOSED" | "CONFLICT" | "RATE_LIMITED" | "PAYLOAD_TOO_LARGE" | "INVALID_REQUEST" | "UNSUPPORTED_MEDIA_TYPE" | "PRECONDITION_REQUIRED" | "VERSION_CONFLICT" | "API_ROUTE_NOT_FOUND" | "METHOD_NOT_ALLOWED" | "SERVICE_UNAVAILABLE" | "INVALID_QUERY" | "INVALID_PAGE_LIMIT" | "INVALID_LIMIT" | "INVALID_CURSOR" | "INVALID_IF_MATCH" | "INVALID_VERSION" | "INVALID_ITEM_STATE" | "INVALID_EMAIL" | "ACCOUNT_DELETION_CONFIRMATION_MISMATCH" | "ACCOUNT_DELETION_BLOCKED" | "FIELD_CANNOT_BE_CLEARED" | "SEARCH_TOO_LONG" | "INVALID_IDEMPOTENCY_KEY" | "IDEMPOTENCY_NOT_ALLOWED" | "INVALID_OPERATION_ID" | "OPERATION_ID_REUSED" | "OPERATION_OUTCOME_NOT_FOUND" | "VAULT_KEY_SUPERSEDED" | "ALREADY_VAULT_MEMBER" | "RECENT_SIGN_IN_REQUIRED" | "ACCOUNT_LOCKED")
 export type RuntimeProjection = ({
 type: "travelMode"
 value: TravelModeProjection
@@ -768,7 +772,7 @@ year: number
 type: "neverUsed"
 })
 export type OperationResolution = ("pending" | "applied" | "rejected")
-export type AccountWaitingReason = ("reauthenticationRequired" | "deviceSignedOut" | "removedFromTeam" | "serverClosed")
+export type AccountWaitingReason = ("reauthenticationRequired" | "deviceSignedOut" | "removedFromTeam" | "accountDeleted" | "serverClosed")
 export type RuntimeRequest = ({
 accountId: string
 type: "giveAccess"
@@ -979,6 +983,10 @@ vaultId: string
 accountId: string
 operationId: string
 type: "dismissUnsavedChange"
+} | {
+accountId: string
+type: "saveNewerItems"
+vaultId?: (string | null)
 } | {
 accountId: string
 guard: ItemEditGuard
@@ -2365,10 +2373,21 @@ secret: string
  */
 export interface LoginsForPage {
 /**
+ * A phone named a page at home without its port, so nobody knows which service is open there. Then
+ * nothing fits, and nothing may be offered beforehand. Every choice needs `is_foreign`, and no Login
+ * can keep the address.
+ */
+isPortOpen?: boolean
+/**
  * Only those for exactly this address, or if there is none, those of the same domain. The one that
  * was used last comes first.
  */
 logins: LoginForPage[]
+/**
+ * When none fits: those at the same host in a network at home, each with its own port. They need a
+ * question that shows the address.
+ */
+sameHost?: LoginForPage[]
 similar?: (SimilarLogin | null)
 }
 export interface SimilarLogin {
@@ -2440,6 +2459,10 @@ failureReason: (string | null)
 id: string
 ipAddress: (string | null)
 success: boolean
+/**
+ * Refusals for the same reason within an hour are one entry. This says how many they were.
+ */
+tries: number
 userAgent: (string | null)
 }
 export interface RuntimeError {

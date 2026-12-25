@@ -13,13 +13,12 @@ import {
 	useEffectEvent,
 	useRef,
 	useState,
+	useSyncExternalStore,
 } from "react";
 import {
 	type Draft,
 	type FileChanges,
 	fileChangesOf,
-	hasLeftover,
-	isChanged,
 	isContentChanged,
 	itemDataOf,
 	type Problem,
@@ -28,6 +27,7 @@ import {
 	withCategory,
 	withCodeSetup,
 } from "./draft";
+import { Writing } from "./writing";
 
 interface FormStart {
 	accountId: string;
@@ -36,6 +36,8 @@ interface FormStart {
 	before?: Partial<PublicDecryptedItemData>;
 	/** What is known from the beginning, so that no guess takes its place. */
 	known?: readonly TextName[];
+	/** Where somebody holds what is written, for a form that may be taken down and drawn again. */
+	kept?: { current: Writing | null };
 }
 
 type Guess = Partial<Record<TextName, string>>;
@@ -45,31 +47,31 @@ export function useEntryForm({
 	accountId,
 	start: first,
 	before,
-	known = [],
+	known,
+	kept,
 }: FormStart) {
 	const runtime = useRuntimeClient();
-	const [start, setStart] = useState(first);
-	const [draft, setDraft] = useState(first);
-	const [fresh, setFresh] = useState<string | null>(null);
-	const [problem, setProblem] = useState<Problem | null>(null);
+	const [writing] = useState(() => {
+		const writing = kept?.current ?? new Writing(first, before, known);
+		if (kept) kept.current = writing;
+		return writing;
+	});
+	const { start, draft, fresh, problem, isSaving } = useSyncExternalStore(
+		writing.subscribe,
+		writing.now,
+	);
 	const [usernames, setUsernames] = useState<readonly string[]>([]);
-	/**
-	 * What stands there right now, because Core answers between two renders. `own` is what somebody has
-	 * written themselves. Bittery does not change it any more.
-	 */
-	const now = useRef({ draft: first, own: known });
 	/** The last question to Core. The answer to an older one does not count any more. */
 	const asked = useRef<Promise<unknown>>(undefined);
 	/** What a website in the line for the name becomes once somebody goes on. */
 	const onceDone = useRef<Guess | null>(null);
-	/** The last password that Bittery made for this form. */
-	const made = useRef<string>(undefined);
 	const isNew = before === undefined;
 
-	const set = (update: (draft: Draft) => Draft) => {
-		now.current.draft = update(now.current.draft);
-		setDraft(now.current.draft);
-	};
+	const set = (update: (draft: Draft) => Draft) =>
+		writing.set({ draft: update(writing.now().draft) });
+	const setStart = (update: (start: Draft) => Draft) =>
+		writing.set({ start: update(writing.now().start) });
+	const setProblem = (problem: Problem | null) => writing.set({ problem });
 	const write = (text: Guess) =>
 		set((draft) => ({ ...draft, text: { ...draft.text, ...text } }));
 
@@ -94,11 +96,11 @@ export function useEntryForm({
 		ask(
 			runtime.suggestItemValues({
 				accountId,
-				vaultId: now.current.draft.vaultId,
+				vaultId: writing.now().draft.vaultId,
 				written,
 			}),
 			(answer) => {
-				const { own } = now.current;
+				const { own } = writing;
 				if (written.line === "loginTitle" && answer.title != null)
 					onceDone.current = {
 						...guessOf({ website: answer.website }, own),
@@ -145,31 +147,32 @@ export function useEntryForm({
 	};
 
 	const writeLine = (name: TextName, value: string) => {
+		if (writing.now().isSaving) return;
 		if (name === problem) setProblem(null);
 		if (name === "title") onceDone.current = null;
-		now.current.own = [
-			...now.current.own.filter((each) => each !== name),
+		writing.own = [
+			...writing.own.filter((each) => each !== name),
 			...(value === "" ? [] : [name]),
 		];
 		write({ [name]: value });
 		if (name === "totpSecret" && /^\s*otpauth:/i.test(value))
 			return ask(runtime.readTotpLink(value), (setup) => {
-				if (setup && now.current.draft.text.totpSecret === value)
+				if (setup && writing.now().draft.text.totpSecret === value)
 					set((draft) => withCodeSetup(draft, setup));
 			});
-		const written = isNew && lineOf(now.current.draft, name);
+		const written = isNew && lineOf(writing.now().draft, name);
 		if (written) suggest(written);
 	};
 	/** Whatever becomes of the form, a password that somebody wanted to save can be found again. */
 	const noteMade = ({ category, text }: Draft) => {
 		if (category !== "login" || !text.password) return;
-		if (text.password !== made.current) return;
+		if (text.password !== writing.made) return;
 		const { password, url: address } = text;
 		runtime
 			.noteMadePassword({ accountId, password, address, waitsFor: null })
 			.catch(() => {});
 	};
-	const isMissingSome = isNew && hasLeftover(draft, start);
+	const { isMissingSome } = writing;
 
 	return {
 		accountId,
@@ -182,24 +185,33 @@ export function useEntryForm({
 		/** The line that somebody has just added or brought back. It takes the focus. */
 		fresh,
 		problem,
-		isChanged: isMissingSome || isChanged(draft, start, before),
+		isChanged: writing.isChanged,
+		/** Nothing can be changed meanwhile. */
+		isSaving,
 		change: (
 			update: (draft: Draft) => Draft,
 			nowFresh: string | null = null,
 		) => {
-			set(update);
-			setFresh(nowFresh);
+			const { draft, problem, isSaving } = writing.now();
+			if (isSaving) return;
+			const next = update(draft);
+			const isElsewhere = next.vaultId !== draft.vaultId;
+			writing.set({
+				draft: next,
+				fresh: nowFresh,
+				problem: problem === "vault" && isElsewhere ? null : problem,
+			});
 		},
 		write: writeLine,
 		writeMade: (password: string) => {
-			made.current = password;
+			if (!writing.now().isSaving) writing.made = password;
 			writeLine("password", password);
 		},
 		finishName,
 		/** What to save, or nothing if a line is missing that Core cannot know about. */
 		finish: async (): Promise<Draft | null> => {
 			await finishName();
-			const { draft } = now.current;
+			const { draft } = writing.now();
 			const { category, text } = draft;
 			// To Core an empty key means that the stored one stays, and here somebody has emptied it.
 			const isKeyMissing =
@@ -218,12 +230,23 @@ export function useEntryForm({
 		},
 		/** Core has refused this line. */
 		refuse: setProblem,
+		/** Does this with the form as it is. */
+		save: async (work: () => Promise<void>) => {
+			if (writing.now().isSaving) return;
+			writing.set({ isSaving: true });
+			try {
+				await work();
+			} finally {
+				writing.set({ isSaving: false });
+			}
+		},
 		start,
 		/** Another kind of Item. What Bittery has filled in by itself goes, and it may do so again. */
 		chooseKind: (category: ItemCategory) => {
+			if (writing.now().isSaving) return;
 			asked.current = undefined;
 			onceDone.current = null;
-			const { own } = now.current;
+			const { own } = writing;
 			const guessed = GUESSED.filter((name) => !own.includes(name));
 			const blank = Object.fromEntries(guessed.map((name) => [name, ""]));
 			setStart((start) => withCategory(start, category));
@@ -231,9 +254,9 @@ export function useEntryForm({
 				withCategory({ ...draft, text: { ...draft.text, ...blank } }, category),
 			);
 			setProblem(null);
-			if (!now.current.draft.text.title) return;
-			now.current.own = [...new Set<TextName>([...own, "title"])];
-			const written = lineOf(now.current.draft, "title");
+			if (!writing.now().draft.text.title) return;
+			writing.own = [...new Set<TextName>([...own, "title"])];
+			const written = lineOf(writing.now().draft, "title");
 			if (written) suggest(written);
 		},
 		/** What the Server has done already, whatever becomes of the rest of the form. */
@@ -243,7 +266,9 @@ export function useEntryForm({
 					files.map(({ file, ...each }) =>
 						each.id === id ? { ...each, id: storedId } : { ...each, file },
 					);
-				const stored = now.current.draft.files.filter((each) => each.id === id);
+				const stored = writing
+					.now()
+					.draft.files.filter((each) => each.id === id);
 				setStart((start) => ({
 					...start,
 					files: [...start.files, ...asStored(stored)],

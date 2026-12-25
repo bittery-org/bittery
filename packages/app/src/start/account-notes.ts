@@ -69,8 +69,11 @@ export class AccountNotes<Entry> {
 
 	readonly subscribe = (listener: () => void) => {
 		this.#listeners.add(listener);
+		// Another tab has written.
+		window.addEventListener("storage", listener);
 		return () => {
 			this.#listeners.delete(listener);
+			window.removeEventListener("storage", listener);
 		};
 	};
 

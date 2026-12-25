@@ -71,12 +71,26 @@ pub async fn cleanup_verification_codes(pool: &PgPool) -> Result<u64, sqlx::Erro
 
 pub async fn prune_sync_events(pool: &PgPool) -> Result<u64, sqlx::Error> {
     let cutoff = OffsetDateTime::now_utc() - Duration::days(SYNC_EVENT_RETENTION_DAYS);
-    let deleted = query("DELETE FROM sync_event WHERE created_at < $1")
-        .bind(cutoff)
-        .execute(pool)
+    // Always everything up to one place, which is noted in the same step.
+    let mut transaction = pool.begin().await?;
+    let through: Option<i64> =
+        query_scalar("SELECT max(seq) FROM sync_event WHERE created_at < $1")
+            .bind(cutoff)
+            .fetch_one(&mut *transaction)
+            .await?;
+    let Some(through) = through else {
+        return Ok(0);
+    };
+    query("UPDATE sync_history SET pruned_through = $1")
+        .bind(through)
+        .execute(&mut *transaction)
         .await?;
-
-    let deleted = deleted.rows_affected();
+    let deleted = query("DELETE FROM sync_event WHERE seq <= $1")
+        .bind(through)
+        .execute(&mut *transaction)
+        .await?
+        .rows_affected();
+    transaction.commit().await?;
     if deleted > 0 {
         info!(
             deleted,

@@ -392,6 +392,7 @@ async fn a_new_login_goes_where_its_neighbours_are() {
         server.add_vault(vault_id, Holds::AsOwner);
         server.state().rename_vault(vault_id, name);
     }
+    server.state().vault_mut(HOME).icon = Some("lock".into());
     server.add_item("wiki", "wiki", &saved("wiki", "https://wiki.example"));
     let device = TestRuntime::start(&server).await;
     for (address, expected) in [
@@ -405,6 +406,51 @@ async fn a_new_login_goes_where_its_neighbours_are() {
         };
         assert_eq!(vault_id, expected, "{address}");
     }
+}
+
+/// No Item of the website is here yet, so nothing says where the new one belongs.
+#[tokio::test]
+async fn a_new_login_without_neighbours_goes_where_the_person_works() {
+    let server = TestServer::new();
+    for (vault_id, name, holds) in [
+        ("a-nursery", "Nursery", Holds::AsOwner),
+        ("b-garden", "Garden", Holds::AsOwner),
+        ("c-private", "Private", Holds::AsOwner),
+        ("d-company", "Company", Holds::AsMember),
+    ] {
+        server.add_vault(vault_id, holds);
+        server.state().rename_vault(vault_id, name);
+    }
+    server.state().vault_mut("c-private").icon = Some("lock".into());
+    let device = TestRuntime::start(&server).await;
+    let place = async |address: &str| {
+        let answer = what_to_save(&device, (address, "mira", "new one"), address).await;
+        let WhatToSave::New { vault_id, .. } = answer else {
+            panic!("expected something new, got {answer:?}");
+        };
+        vault_id
+    };
+    let open = async |vault_id: &str| {
+        device.advance(60_000).await;
+        let opened = RuntimeRequest::NoteVaultOpened {
+            account_id: account(),
+            vault_id: vault_id.into(),
+        };
+        device.request(opened).await.unwrap();
+        device.settle().await;
+    };
+
+    // Nothing was used here, so it is the Vault that came with the Account.
+    assert_eq!(place("https://kornblume.example").await, "c-private");
+
+    // Then the one of their own that was used last, and never one that others see.
+    open("b-garden").await;
+    open("d-company").await;
+    assert_eq!(place("https://kornblume.example").await, "b-garden");
+
+    // A name in the address says more, but only when it is one name.
+    assert_eq!(place("https://company.example").await, "d-company");
+    assert_eq!(place("https://company-nursery.example").await, "b-garden");
 }
 
 #[tokio::test]
@@ -506,4 +552,82 @@ async fn shown_fields_count_for_exactly_this_address_while_it_is_open() {
     let device = device.crash_and_restart().await;
     device.unlock().await;
     assert_eq!(found(&device, page).await.len(), 4);
+}
+
+#[tokio::test]
+async fn a_phone_that_names_no_port_offers_nothing_and_asks_about_each_service_at_home() {
+    let server = TestServer::new();
+    server.add_vault(HOME, Holds::AsOwner);
+    for (item_id, address) in [
+        ("photos", "http://nas.home:5000"),
+        ("films", "nas.home:8096"),
+        ("nas", "http://nas.home"),
+        ("router", "http://192.0.2.1"),
+        ("bank", "https://leine-bank.example"),
+    ] {
+        server.add_item(HOME, item_id, &saved(item_id, address));
+    }
+    let phone = TestRuntime::on_a_phone(&server).await;
+    let found = find(&phone, "http://nas.home/login").await;
+    assert!(found.is_port_open && found.logins.is_empty());
+    let same_host = found.same_host.iter().map(|login| login.item_id.as_str());
+    let same_host: std::collections::BTreeSet<_> = same_host.collect();
+    assert_eq!(same_host, ["films", "nas", "photos"].into());
+
+    // Also the one without a port needs a person who has looked at it.
+    let fill = |item_id: &str, address: &str, is_foreign| RuntimeRequest::FillIn {
+        account_id: account(),
+        item_id: item_id.into(),
+        address: address.into(),
+        wanted: vec![PageValue::Password],
+        is_foreign,
+        place: None,
+    };
+    for item_id in ["nas", "photos"] {
+        let silent = phone.request(fill(item_id, "http://nas.home", false));
+        assert_eq!(
+            silent.await.unwrap_err().code,
+            RuntimeErrorCode::AccessDenied
+        );
+        let asked = phone.request(fill(item_id, "http://nas.home", true));
+        assert!(asked.await.is_ok());
+    }
+    // No Login keeps an address that would count for every service there.
+    let kept = phone.request(set_address("photos", "http://nas.home", true));
+    assert_eq!(
+        kept.await.unwrap_err().code,
+        RuntimeErrorCode::InvariantViolation
+    );
+
+    // With a port, and at a domain that somebody owns, everything is as in a browser.
+    let found = find(&phone, "http://nas.home:80/login").await;
+    assert_eq!((ids(&found), found.is_port_open), (vec!["nas"], false));
+    assert_eq!(ids(&find(&phone, "http://nas.home:5000").await), ["photos"]);
+    // A service that nobody has saved yet. The others there are named, but none of them fits.
+    let found = find(&phone, "http://nas.home:9000").await;
+    assert!(found.logins.is_empty() && !found.is_port_open);
+    assert_eq!(found.same_host.len(), 3);
+    assert!(find(&phone, "http://tv.home:9000")
+        .await
+        .same_host
+        .is_empty());
+    assert_eq!(
+        ids(&find(&phone, "https://leine-bank.example").await),
+        ["bank"]
+    );
+    let browser = TestRuntime::start(&server).await;
+    assert_eq!(ids(&find(&browser, "http://nas.home").await), ["nas"]);
+}
+
+#[tokio::test]
+async fn a_phone_that_names_no_port_changes_no_password_at_home() {
+    let server = TestServer::new();
+    server.add_vault(HOME, Holds::AsOwner);
+    server.add_item(HOME, "photos", &saved("photos", "http://nas.home:5000"));
+    let phone = TestRuntime::on_a_phone(&server).await;
+    let page = "http://nas.home/";
+    let known = what_to_save(&phone, (page, "", "secret"), page).await;
+    assert_eq!(known, WhatToSave::Nothing);
+    let other = what_to_save(&phone, (page, "", "a new one"), page).await;
+    assert!(matches!(other, WhatToSave::New { .. }), "{other:?}");
 }

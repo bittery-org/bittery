@@ -2,6 +2,16 @@ export const GITHUB_REPO = "bittery-org/bittery";
 
 export const RELEASES_PAGE_URL = `https://github.com/${GITHUB_REPO}/releases`;
 
+/** Whether the first release is newer. One that is no plain number, like "1.2.3", says nothing. */
+export function isNewerRelease(release: string, than: string): boolean {
+	const parts = (text: string) =>
+		/^v?(\d+)\.(\d+)\.(\d+)$/.exec(text)?.slice(1);
+	const [a, b] = [parts(release), parts(than)];
+	if (!a || !b) return false;
+	const at = a.findIndex((part, index) => part !== b[index]);
+	return at >= 0 && Number(a[at]) > Number(b[at]);
+}
+
 export const RELEASE_ASSETS = {
 	macos: "Bittery.dmg",
 	windowsSetup: "Bittery-setup.exe",

@@ -16,7 +16,7 @@ const VERIFIED: u8 = 0x04;
 const PACKAGE: &str = "example.shop.app";
 const HASH: [u8; 32] = [7; 32];
 
-fn certificate() -> String {
+pub(super) fn certificate() -> String {
     "ab".repeat(32)
 }
 
@@ -34,7 +34,7 @@ fn a_browser() -> PasskeyCaller {
 }
 
 /// As a website writes it, with colons and capital letters.
-fn statement(package_name: &str, certificate: &str) -> Value {
+pub(super) fn statement(package_name: &str, certificate: &str) -> Value {
     let pairs: Vec<_> = certificate.as_bytes().chunks(2).collect();
     let pairs = pairs
         .iter()
@@ -51,7 +51,7 @@ fn statement(package_name: &str, certificate: &str) -> Value {
     ])
 }
 
-fn answer(device: &TestRuntime, status: u16, body: &str) {
+pub(super) fn answer(device: &TestRuntime, status: u16, body: &str) {
     let mut state = device.server.state();
     let links = &mut state.asset_links;
     links.insert("https://shop.example".into(), (status, body.to_owned()));
@@ -193,6 +193,37 @@ async fn an_app_that_nobody_names_gets_nothing() {
     // A no is no answer for the next time.
     answer(&device, 200, &right);
     create(&device, new_passkey(the_app(), None)).await;
+}
+
+#[tokio::test]
+async fn a_website_is_asked_about_an_app_only_when_there_is_a_passkey_for_it() {
+    let device = device().await;
+    let links = statement(PACKAGE, &certificate()).to_string();
+    answer(&device, 200, &links);
+    let find = || RuntimeRequest::FindPhonePasskeys {
+        caller: the_app(),
+        rp_id: Some("shop.example".into()),
+        allowed: Vec::new(),
+    };
+    let count = async || match device.request(find()).await.unwrap() {
+        RuntimeResponse::PasskeyChoices { choices } => choices.len(),
+        other => panic!("expected choices, got {other:?}"),
+    };
+    assert_eq!(count().await, 0);
+    let created = create(&device, new_passkey(a_browser(), Some(&HASH))).await;
+    let unknown = PhonePasskeyUse {
+        credential_id: "AAAA".into(),
+        ..use_of(the_app(), None, &created)
+    };
+    let request = RuntimeRequest::UsePhonePasskey {
+        account_id: account(),
+        passkey: unknown,
+    };
+    let refused = device.request(request).await.unwrap_err();
+    assert_eq!(refused.code, RuntimeErrorCode::AccessDenied);
+    assert!(device.server.state().asked_for_links.is_empty());
+    assert_eq!(count().await, 1);
+    assert_eq!(device.server.state().asked_for_links.len(), 1);
 }
 
 #[tokio::test]

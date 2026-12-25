@@ -10,6 +10,7 @@ import {
 import { useRef, useState } from "react";
 import type { Item } from "../items/items-provider";
 
+type Loss = { title: string } | null;
 const createShare = mock(async (_input: object): Promise<object> => ({}));
 const asked = mock((_loss: string | null) => {});
 let card: { view: string | undefined; openId: string } = {
@@ -17,6 +18,8 @@ let card: { view: string | undefined; openId: string } = {
 	openId: "a",
 };
 let offline: { completeAt: string | null } | null = null;
+const { toast } = await import("@bittery/ui");
+mock.module("../frame/messages", () => ({ useToast: () => toast }));
 mock.module("@bittery/client-runtime/react", () => ({
 	useRuntimeClient: () => ({ createShare }),
 	useRuntimeSession: () => ({ offline }),
@@ -56,14 +59,15 @@ mock.module("../items/open-item", () => ({
 }));
 mock.module("../items/move-chooser", () => ({ MoveChooser: () => null }));
 mock.module("../platform", () => ({ usePlatform: () => ({}) }));
-mock.module("../runtime/use-server-sends-mail", () => ({
+mock.module("../runtime/use-server-meta", () => ({
 	useServerSendsMail: () => true,
 }));
 mock.module("../runtime/use-runtime-share-history", () => ({
 	useRuntimeShareHistory: () => ({ links: [] }),
 }));
 mock.module("../frame/leaving", () => ({
-	useLoss: (loss: { title: string } | null) => asked(loss?.title ?? null),
+	useLoss: (loss: Loss | (() => Loss)) =>
+		asked((typeof loss === "function" ? loss() : loss)?.title ?? null),
 }));
 mock.module("./share-preview", () => ({ SharePreview: () => null }));
 const { CreatedLinkProvider } = await import("./created-link");
@@ -203,6 +207,29 @@ test("several people get one link each, and leaving names whoever's link is not 
 	await act(async () =>
 		fireEvent.click(screen.getByTestId("share-copy-all-button")),
 	);
+	expect(asked).toHaveBeenLastCalledWith(null);
+});
+
+test("a written address does not go without a question, and none is left once there are links", async () => {
+	Object.assign(navigator, { clipboard: { writeText: async () => {} } });
+	createShare.mockImplementation(async () => linkFor("lisa@example.org"));
+	render(page());
+	expect(asked).toHaveBeenLastCalledWith(null);
+	const field = askForPeople("lisa");
+	expect(asked).toHaveBeenLastCalledWith("share_form_leave_title");
+	fireEvent.change(field, { target: { value: "" } });
+	expect(asked).toHaveBeenLastCalledWith(null);
+	fireEvent.change(field, { target: { value: "lisa@example.org" } });
+	fireEvent.keyDown(field, { key: "Enter" });
+	expect(asked).toHaveBeenLastCalledWith("share_form_leave_title");
+	submit();
+	await act(async () => {});
+	expect(asked).toHaveBeenLastCalledWith("share_leave_title");
+	asked.mockClear();
+	await act(async () =>
+		fireEvent.click(screen.getByTestId("share-copy-button")),
+	);
+	expect(asked).not.toHaveBeenCalledWith("share_form_leave_title");
 	expect(asked).toHaveBeenLastCalledWith(null);
 });
 

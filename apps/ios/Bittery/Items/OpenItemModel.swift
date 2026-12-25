@@ -257,8 +257,3 @@ func birthday(_ stored: String) -> String {
 func longDate(_ moment: String) -> String {
 	Bittery.moment(moment)?.formatted(date: .long, time: .omitted) ?? ""
 }
-
-/// Core writes moments with and without parts of a second.
-func moment(_ text: String) -> Date? {
-	(try? Date(text, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true))) ?? (try? Date(text, strategy: .iso8601))
-}

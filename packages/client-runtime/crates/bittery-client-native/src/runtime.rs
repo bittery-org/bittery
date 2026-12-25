@@ -47,7 +47,7 @@ impl NativeRuntime {
         let storage_directory = directory.clone();
         let (platform, device_lease) = tokio::task::spawn_blocking(move || {
             let directory = storage_directory;
-            std::fs::create_dir_all(&directory).map_err(|_| storage_unavailable())?;
+            create_private_directory(&directory).map_err(|_| storage_unavailable())?;
             let device_lease = NativeDeviceLease::try_acquire(&directory, DeviceLeaseMode::Shared)?
                 .ok_or_else(storage_unavailable)?;
             Ok::<_, RuntimeError>((
@@ -200,9 +200,37 @@ fn storage_unavailable() -> RuntimeError {
     }
 }
 
+/// Other people with an account on the same computer cannot look into it, also when it is there already.
+fn create_private_directory(directory: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(directory)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(directory, std::fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn only_the_person_can_look_into_the_directory() {
+        use std::os::unix::fs::PermissionsExt;
+        let parent = tempfile::tempdir().unwrap();
+        let directory = parent.path().join("runtime");
+        for is_there in [false, true] {
+            if is_there {
+                let open = std::fs::Permissions::from_mode(0o755);
+                std::fs::set_permissions(&directory, open).unwrap();
+            }
+            create_private_directory(&directory).unwrap();
+            let mode = std::fs::metadata(&directory).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o700, "{is_there}");
+        }
+    }
     use bittery_client_core::{
         ClientPlatform, ObservationRequest, ObservationSink, RuntimeProjection, SecretString,
     };

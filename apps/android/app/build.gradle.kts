@@ -11,6 +11,12 @@ val repository = rootDir.resolve("../..")
 /** One of them is enough for the phone or emulator at hand: -Pabis=arm64-v8a */
 val phoneAbis = providers.gradleProperty("abis").getOrElse("arm64-v8a,x86_64").split(",")
 
+/** `scripts/sync-version.mjs` writes it. */
+val bitteryVersion = "0.5.2"
+
+/** The key of a release stays outside of the repository. Without it the release is not signed. */
+val releaseKey = providers.environmentVariable("BITTERY_ANDROID_KEYSTORE").orNull
+
 android {
 	namespace = "com.bittery.mobile"
 	compileSdk {
@@ -21,18 +27,29 @@ android {
 		applicationId = "com.bittery.mobile"
 		minSdk = 30
 		targetSdk = 37
-		versionCode = 1
-		versionName = "0.5.2"
+		// 1.2.3 is 1002003, so a newer version always has the higher number.
+		versionCode = bitteryVersion.split(".").fold(0) { sum, part -> sum * 1_000 + part.toInt() }
+		versionName = bitteryVersion
 		testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 	}
 	// JNA brings its library for more kinds of phones than Core is built for.
 	defaultConfig.ndk.abiFilters += phoneAbis
+	if (releaseKey != null)
+		signingConfigs.register("release") {
+			storeFile = file(releaseKey)
+			storePassword = System.getenv("BITTERY_ANDROID_KEYSTORE_PASSWORD")
+			keyAlias = System.getenv("BITTERY_ANDROID_KEY_ALIAS")
+			keyPassword = System.getenv("BITTERY_ANDROID_KEY_PASSWORD")
+		}
+	// The smoke test runs on what is published, and all the others on what is developed.
+	testBuildType = providers.gradleProperty("testBuildType").getOrElse("debug")
 	buildTypes {
 		debug {
 			// Beside the real app, so its data stays apart.
 			applicationIdSuffix = ".debug"
 		}
 		release {
+			signingConfig = signingConfigs.findByName("release")
 			isMinifyEnabled = true
 			isShrinkResources = true
 			proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -41,6 +58,8 @@ android {
 	androidResources {
 		generateLocaleConfig = true
 	}
+	// Somebody can choose the other language in the app, so it always comes along.
+	bundle.language.enableSplit = false
 	buildFeatures {
 		compose = true
 		buildConfig = true
@@ -53,6 +72,8 @@ android {
 		disable += listOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion")
 		// x86_64 is there, but Lint does not look into `phoneAbis`.
 		disable += "ChromeOsAbiSupport"
+		// Bittery answers for passkeys and asks nobody for one, so it needs no Google Play services.
+		disable += "CredentialDependency"
 	}
 	sourceSets["main"].kotlin.directories +=
 		repository.resolve("packages/client-runtime/generated/runtime-protocol/kotlin").path
@@ -243,6 +264,8 @@ dependencies {
 	implementation(libs.camera.compose)
 	implementation(libs.camera.lifecycle)
 	implementation(libs.zxing)
+	implementation(libs.autofill)
+	implementation(libs.credentials)
 	implementation(libs.rustls.verifier)
 	implementation(variantOf(libs.jna) { artifactType("aar") })
 	testImplementation(libs.junit)
@@ -250,4 +273,5 @@ dependencies {
 	testImplementation(libs.coroutines.test)
 	androidTestImplementation(libs.android.test.runner)
 	androidTestImplementation(libs.android.test.junit)
+	androidTestImplementation(libs.android.test.uiautomator)
 }

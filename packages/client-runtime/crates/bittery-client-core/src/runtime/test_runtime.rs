@@ -107,7 +107,7 @@ impl DeviceTimer for ManualClock {
 pub(super) struct TestDisk {
     steps: Arc<Steps>,
     rows: Arc<dyn SerializedReplicaExecutor>,
-    documents: Arc<MemoryPlatform>,
+    pub(super) documents: Arc<MemoryPlatform>,
     /// How many more writes happen before the power goes out.
     writes_left: Mutex<Option<usize>>,
     /// How many more writes work before the disk is full.
@@ -461,8 +461,11 @@ impl Runtime {
     pub(crate) fn seed_personal_vault(&self, account_id: &AccountId) {
         self.edit_account(account_id, |state| {
             let vault = crate::test_fixtures::personal_vault("vault-1", &state.user_id);
-            let cursor = crate::replica::SyncCursor::CapturedEmpty;
+            let cursor = crate::replica::SyncCursor::CapturedValue {
+                id: "history_0".into(),
+            };
             state.replace_cache(vec![vault], Vec::new(), cursor);
+            state.history = Some("history".into());
         });
     }
 
@@ -609,6 +612,11 @@ async fn new_tab(server: &TestServer) -> Arc<MemoryPlatform> {
 }
 
 async fn sign_in(tab: &Arc<MemoryPlatform>, account_id: AccountId, server: &TestServer) {
+    let storage = PlatformStorage::for_platform(tab.clone(), crate::ClientPlatform::Web);
+    sign_in_to(storage, account_id, server).await;
+}
+
+async fn sign_in_to(storage: PlatformStorage, account_id: AccountId, server: &TestServer) {
     let (token, expires) = server.state().sign_in();
     let mut session = CurrentSessionDocument::new(
         account_id,
@@ -621,10 +629,7 @@ async fn sign_in(tab: &Arc<MemoryPlatform>, account_id: AccountId, server: &Test
     )
     .unwrap();
     session.renew_halfway(server.state().now_ms);
-    PlatformStorage::for_platform(tab.clone(), crate::ClientPlatform::Web)
-        .store_current_session(&session)
-        .await
-        .unwrap();
+    storage.store_current_session(&session).await.unwrap();
 }
 
 impl TestRuntime {
@@ -639,6 +644,22 @@ impl TestRuntime {
     ) -> Self {
         let disk = installed_disk(rows, &[(account(), HOME_SERVER)], &server.steps).await;
         let device = Self::open(server.clone(), disk, new_tab(server).await, Arc::default()).await;
+        device.unlock().await;
+        device
+    }
+
+    /// The same person with a phone, whose system names a page without its port.
+    pub(super) async fn on_a_phone(server: &Arc<TestServer>) -> Self {
+        let rows = PlainReplica::new(InMemoryReplica::default());
+        let disk = installed_disk(rows, &[(account(), HOME_SERVER)], &server.steps).await;
+        let mut config = auth_config();
+        config.platform = crate::ClientPlatform::Mobile;
+        // A phone keeps its Session, and there is no tab.
+        let storage = PlatformStorage::for_platform(disk.clone(), config.platform);
+        sign_in_to(storage, account(), server).await;
+        let tab = MemoryPlatform::new();
+        let device = Self::start_as(config, server.clone(), disk, tab, Arc::default());
+        let device = device.opened().await;
         device.unlock().await;
         device
     }
@@ -676,16 +697,19 @@ impl TestRuntime {
         tab: Arc<MemoryPlatform>,
         clock: Arc<ManualClock>,
     ) -> Self {
-        let device = Self::start_up(server, disk, tab, clock);
-        device.runtime.open().await.unwrap();
-        device.observe(ObservationRequest::Operations {
+        Self::start_up(server, disk, tab, clock).opened().await
+    }
+
+    async fn opened(self) -> Self {
+        self.runtime.open().await.unwrap();
+        self.observe(ObservationRequest::Operations {
             account_id: account(),
         });
-        device.observe(ObservationRequest::RuntimeStatus {
+        self.observe(ObservationRequest::RuntimeStatus {
             account_id: Some(account()),
         });
-        device.settle().await;
-        device
+        self.settle().await;
+        self
     }
 
     fn start_up(
@@ -694,7 +718,16 @@ impl TestRuntime {
         tab: Arc<MemoryPlatform>,
         clock: Arc<ManualClock>,
     ) -> Self {
-        let config = auth_config();
+        Self::start_as(auth_config(), server, disk, tab, clock)
+    }
+
+    fn start_as(
+        config: crate::AuthClientConfig,
+        server: Arc<TestServer>,
+        disk: Arc<TestDisk>,
+        tab: Arc<MemoryPlatform>,
+        clock: Arc<ManualClock>,
+    ) -> Self {
         let runtime = Runtime::with_persistence(
             Arc::new(SerializedReplicaPersistence::new(disk.clone())),
             Arc::new(PlatformStorage::for_platform(
@@ -754,6 +787,16 @@ impl TestRuntime {
         );
         let opened = device.runtime.open().await;
         (device, opened)
+    }
+
+    /// The process beside the app that only answers. It has the same databases and the same stored Session.
+    #[cfg(feature = "mobile")]
+    pub(super) async fn answering_beside(&self) -> Self {
+        let config = auth_config().only_for_answers();
+        let (server, disk) = (self.server.clone(), self.disk.clone());
+        let beside = Self::start_as(config, server, disk, self.tab.clone(), self.clock.clone());
+        beside.runtime.open().await.unwrap();
+        beside
     }
 
     /// Somebody opens another tab of the same browser.
@@ -853,6 +896,14 @@ impl TestRuntime {
         let shared = self.disk.documents.values.lock().unwrap().clone();
         let of_the_tab = self.tab.values.lock().unwrap().clone();
         format!("{shared:?}{of_the_tab:?}{}", self.disk.stored().await)
+    }
+
+    /// Takes away how many there were. Nothing else of the Device changes.
+    pub(super) fn forget_wrong_passwords(&self) {
+        let mut documents = self.disk.documents.values.lock().unwrap();
+        let before = documents.len();
+        documents.retain(|(_, key), _| !key.ends_with(":wrong-passwords"));
+        assert_eq!(documents.len(), before - 1);
     }
 
     /// How many sign-ins have left something on this Device.

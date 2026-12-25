@@ -3,13 +3,19 @@ import { useI18n } from "@bittery/i18n/react";
 import { plain } from "@bittery/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useItems } from "../items/items-provider";
+import { waitForOperations } from "../runtime/runtime-import-progress";
 import type { ImportProviderId } from "./formats";
 import {
 	type BegunImport,
 	begunImports,
+	followImports,
 	forgetImport,
 	hashOf,
+	importAlone,
+	isHandedOver,
+	otherImportEnds,
 	rememberImport,
+	withArrived,
 } from "./import-memory";
 import {
 	type ImportProgress,
@@ -41,7 +47,8 @@ interface Found {
 }
 
 type ImportState =
-	| { at: "provider" }
+	/** `isOverElsewhere`: another tab has ended the import that somebody wanted to go on with here. */
+	| { at: "provider"; isOverElsewhere?: boolean }
 	| {
 			at: "file";
 			providerId: ImportProviderId;
@@ -58,6 +65,8 @@ type ImportState =
 			/** It began before this page was open, and nobody has gone on yet. */
 			isFromBefore?: boolean;
 	  }
+	/** Another tab imports into this Account right now. */
+	| { at: "elsewhere" }
 	| { at: "done"; report: ImportReport; isShared: boolean };
 
 const BEGIN: ImportState = { at: "provider" };
@@ -72,8 +81,11 @@ export function useImport() {
 	const { accountId, sortedVaults, vaultById } = useItems();
 	const [state, setState] = useState<ImportState>(BEGIN);
 	const run = useRef<{
-		run: ImportRun;
 		found: Found;
+		/** Made anew whenever it goes on. */
+		run?: ImportRun;
+		/** This Device has a note about it, as long as it is not over. */
+		isBegun: boolean;
 	} | null>(null);
 	const left = useRef<AbortController>(null);
 	useEffect(() => {
@@ -107,20 +119,17 @@ export function useImport() {
 						: [],
 				),
 			};
-			const begun = begunImports(accountId).find(
-				(each) =>
-					each.hash === hash &&
-					each.total === exported.itemCount &&
-					each.parts.length === exported.vaults.length,
-			);
-			if (!begun) return setState({ at: "found", ...found });
-			run.current = { run: makeRun(found, begun), found };
-			setState({
-				at: "running",
-				progress: run.current.run.progress,
-				isHeld: true,
-				isFromBefore: true,
-			});
+			let begun = await begunNow(found, signal);
+			// Everything of it has arrived meanwhile, so this is a new import of the same file.
+			if (
+				begun &&
+				isHandedOver(begun) &&
+				begun.parts.every(({ underWay }) => underWay.length === 0)
+			) {
+				forgetImport(accountId, hash);
+				begun = undefined;
+			}
+			setState(goOnWith(found, begun) ?? { at: "found", ...found });
 		} catch (error) {
 			if (signal?.aborted) return;
 			setState({ at: "file", providerId, error: importErrorText(error, m) });
@@ -173,30 +182,101 @@ export function useImport() {
 		);
 	};
 
+	const begunOf = ({ hash, found }: Found) =>
+		begunImports(accountId ?? "").find(
+			(each) =>
+				each.hash === hash &&
+				each.total === found.itemCount &&
+				each.parts.length === found.vaults.length,
+		);
+	/** The same, as Core knows it now. */
+	const begunNow = async (
+		found: Found,
+		signal = new AbortController().signal,
+	) => {
+		const begun = begunOf(found);
+		if (!begun || accountId === null) return undefined;
+		const operations = await waitForOperations(
+			runtime,
+			accountId,
+			signal,
+			(now) => now.operations,
+		);
+		return withArrived(begun, operations);
+	};
+	/** Shows how far this file is, if an import of it has begun. */
+	const goOnWith = (
+		found: Found,
+		begun: BegunImport | undefined,
+	): ImportState | null => {
+		if (!begun) return null;
+		const begunRun = makeRun(found, begun);
+		run.current = { run: begunRun, found, isBegun: true };
+		return {
+			at: "running",
+			progress: begunRun.progress,
+			isHeld: true,
+			isFromBefore: true,
+		};
+	};
+
 	const go = async () => {
-		const signal = left.current?.signal;
+		const { signal } = left.current ?? {};
 		const current = run.current;
 		if (!current || !signal || accountId === null) return;
-		const { hash, found } = current.found;
-		const show = (isHeld: boolean) => {
-			if (!signal.aborted)
-				setState({ at: "running", progress: current.run.progress, isHeld });
-		};
-		show(false);
 		try {
-			const report = await current.run.go(signal, () => show(false));
-			if (report === null) return show(true);
-			run.current = null;
-			forgetImport(accountId, hash);
-			setState({ at: "done", report, isShared: found.isShared });
+			if (await importAlone(accountId, () => goAlone(current, signal))) return;
+			if (signal.aborted) return;
+			setState({ at: "elsewhere" });
+			let isSame = false;
+			const look = () => {
+				isSame ||= begunOf(current.found) !== undefined;
+			};
+			look();
+			const stop = followImports(look);
+			await otherImportEnds(accountId, signal).finally(stop);
+			if (run.current !== current) return;
+			const next: ImportState =
+				goOnWith(current.found, await begunNow(current.found, signal)) ??
+				(isSame
+					? { at: "provider", isOverElsewhere: true }
+					: { at: "found", ...current.found });
+			// Somebody may have closed the card meanwhile.
+			setState((now) => (now.at === "elsewhere" ? next : now));
 		} catch (error) {
 			if (!signal.aborted) throw error;
 		}
 	};
+	/** Another tab may have gone on with the same file since, so what is stored counts. */
+	const goAlone = async (
+		current: NonNullable<typeof run.current>,
+		signal: AbortSignal,
+	) => {
+		if (accountId === null) return;
+		const { hash, found } = current.found;
+		const begun = begunOf(current.found);
+		if (current.isBegun && !begun) {
+			run.current = null;
+			return setState({ at: "provider", isOverElsewhere: true });
+		}
+		const running = makeRun(current.found, begun);
+		current.run = running;
+		current.isBegun = true;
+		const show = (isHeld: boolean) => {
+			if (!signal.aborted)
+				setState({ at: "running", progress: running.progress, isHeld });
+		};
+		show(false);
+		const report = await running.go(signal, () => show(false));
+		if (report === null) return show(true);
+		run.current = null;
+		forgetImport(accountId, hash);
+		setState({ at: "done", report, isShared: found.isShared });
+	};
 	const start = (tidies: boolean) => {
 		if (state.at !== "found" && state.at !== "shortForms") return;
 		const found = tidies ? state : { ...state, suggestions: [] };
-		run.current = { run: makeRun(found), found };
+		run.current = { found, isBegun: false };
 		void go();
 	};
 	const change = (next: (found: Found) => Partial<Found>) =>
@@ -214,7 +294,7 @@ export function useImport() {
 				: [],
 		read,
 		start,
-		hold: () => run.current?.run.hold(),
+		hold: () => run.current?.run?.hold(),
 		goOn: () => void go(),
 		/** Forgets how far this file was, and shows again what is in it. */
 		startOver: () => {

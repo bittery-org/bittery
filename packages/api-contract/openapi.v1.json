@@ -722,6 +722,24 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Seconds before retrying"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -871,6 +889,16 @@
                 "description": "Seconds before retrying"
               }
             },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1127,6 +1155,16 @@
                 "description": "Seconds before retrying"
               }
             },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3487,7 +3525,7 @@
             }
           },
           "500": {
-            "description": "Internal error",
+            "description": "Internal Server Error",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3608,7 +3646,7 @@
             }
           },
           "500": {
-            "description": "Internal error",
+            "description": "Internal Server Error",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4418,6 +4456,16 @@
                 }
               }
             }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4932,17 +4980,10 @@
           {
             "name": "syncCursor",
             "in": "query",
+            "description": "The place in the event log that the first page named. All pages of one bootstrap belong to it.",
             "required": false,
             "schema": {
               "type": "string"
-            }
-          },
-          {
-            "name": "syncCursorCaptured",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "boolean"
             }
           },
           {
@@ -8464,6 +8505,16 @@
           },
           "403": {
             "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -13314,12 +13365,18 @@
             "type": "object",
             "required": [
               "vaults",
+              "historyId",
+              "syncCursor",
               "hasMore",
               "phase"
             ],
             "properties": {
               "hasMore": {
                 "type": "boolean"
+              },
+              "historyId": {
+                "type": "string",
+                "description": "Another one than before means that this Server was restored from a backup."
               },
               "nextCursor": {
                 "type": [
@@ -13334,14 +13391,7 @@
                 ]
               },
               "syncCursor": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/SyncCursorResponse"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+                "$ref": "#/components/schemas/SyncCursorResponse"
               },
               "vaults": {
                 "type": "array",
@@ -13355,12 +13405,18 @@
             "type": "object",
             "required": [
               "items",
+              "historyId",
+              "syncCursor",
               "hasMore",
               "phase"
             ],
             "properties": {
               "hasMore": {
                 "type": "boolean"
+              },
+              "historyId": {
+                "type": "string",
+                "description": "Another one than before means that this Server was restored from a backup."
               },
               "items": {
                 "type": "array",
@@ -13381,14 +13437,7 @@
                 ]
               },
               "syncCursor": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/SyncCursorResponse"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+                "$ref": "#/components/schemas/SyncCursorResponse"
               }
             }
           }
@@ -14244,6 +14293,7 @@
               "required": [
                 "id",
                 "success",
+                "tries",
                 "accessedAt"
               ],
               "properties": {
@@ -14273,6 +14323,11 @@
                 },
                 "success": {
                   "type": "boolean"
+                },
+                "tries": {
+                  "type": "integer",
+                  "format": "int32",
+                  "description": "Refusals for the same reason with less than an hour between them are one entry."
                 },
                 "userAgent": {
                   "type": [
@@ -15076,6 +15131,7 @@
           "UNAUTHORIZED",
           "DEVICE_SIGNED_OUT",
           "REMOVED_FROM_TEAM",
+          "ACCOUNT_DELETED",
           "SERVER_CLOSED",
           "CONFLICT",
           "RATE_LIMITED",
@@ -17035,6 +17091,7 @@
         "required": [
           "id",
           "success",
+          "tries",
           "accessedAt"
         ],
         "properties": {
@@ -17064,6 +17121,11 @@
           },
           "success": {
             "type": "boolean"
+          },
+          "tries": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Refusals for the same reason with less than an hour between them are one entry."
           },
           "userAgent": {
             "type": [
@@ -17377,19 +17439,14 @@
         "type": "object",
         "required": [
           "events",
+          "cursor",
+          "historyId",
           "hasMore",
           "requiresFullRefresh"
         ],
         "properties": {
           "cursor": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/SyncCursorResponse"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/SyncCursorResponse"
           },
           "events": {
             "type": "array",
@@ -17400,6 +17457,9 @@
           },
           "hasMore": {
             "type": "boolean"
+          },
+          "historyId": {
+            "type": "string"
           },
           "requiresFullRefresh": {
             "type": "boolean"

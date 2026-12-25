@@ -155,6 +155,14 @@ fn server_closed() -> RuntimeError {
 
 fn refused(status: u16, headers: &[HttpHeader], body: &[u8]) -> Failure {
     match server_problem(headers, body) {
+        // Another request got in the way, and the Server asks for the same one again. That says as much
+        // about it as a Server that is busy.
+        Some(problem) if status == 409 && problem.status == 409 && problem.retryable => {
+            Failure::Refused {
+                status: 503,
+                code: problem.code,
+            }
+        }
         Some(problem) if problem.status == i32::from(status) => Failure::Refused {
             status,
             code: problem.code,

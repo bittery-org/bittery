@@ -3,11 +3,16 @@ import { useI18n } from "@bittery/i18n/react";
 import { IconImport } from "@bittery/ui/icons";
 import { useEffect } from "react";
 import { useLoss } from "../frame/leaving";
-import { useBegunImports } from "../import/import-memory";
+import {
+	isHandedOver,
+	useBegunImports,
+	withArrived,
+} from "../import/import-memory";
 import {
 	ChooseFile,
 	ChooseProvider,
 	Done,
+	Elsewhere,
 	Found,
 	Running,
 } from "../import/import-steps";
@@ -24,7 +29,12 @@ export function ImportSetting({ importing }: { importing: Importing }) {
 	const { openId } = useSettings();
 	const operations = useRuntimeOperations(accountId);
 	const { state, suggestions, reset } = importing;
-	const begun = useBegunImports(accountId);
+	// What Core has completely needs nobody any more.
+	const noted = useBegunImports(accountId).filter((it) => !isHandedOver(it));
+	const begun =
+		operations.state === "ready"
+			? noted.map((it) => withArrived(it, operations.value.operations))
+			: noted;
 	const isOpen = openId === "import";
 	// What somebody has only looked at is not kept. An import that has begun is.
 	useEffect(() => {
@@ -32,14 +42,16 @@ export function ImportSetting({ importing }: { importing: Importing }) {
 	}, [isOpen, state.at, reset]);
 
 	const isRunning = state.at === "running";
-	// Whoever has only chosen an old file again has nothing to lose yet.
+	const isElsewhere = state.at === "elsewhere";
+	// Whoever has only chosen an old file again has nothing to lose yet, and what Core has it brings itself.
 	useLoss(
-		isRunning && !state.isFromBefore
+		isRunning && !state.isFromBefore && !state.progress.isHandedOver
 			? {
 					title: m.import_leave_question(),
 					text: m.import_leave_text(),
 					leave: m.import_leave(),
 					stay: m.import_stay(),
+					isOfPage: true,
 				}
 			: null,
 	);
@@ -57,7 +69,7 @@ export function ImportSetting({ importing }: { importing: Importing }) {
 			state={
 				isRunning && state.isHeld
 					? m.import_is_held()
-					: isRunning || isSending
+					: isRunning || isElsewhere || isSending
 						? m.import_is_running()
 						: begun.length > 0
 							? m.import_is_open()
@@ -67,6 +79,7 @@ export function ImportSetting({ importing }: { importing: Importing }) {
 			{state.at === "provider" && (
 				<ChooseProvider
 					begun={begun}
+					isOverElsewhere={state.isOverElsewhere}
 					onChoose={importing.choose}
 					onForget={importing.forget}
 				/>
@@ -104,6 +117,7 @@ export function ImportSetting({ importing }: { importing: Importing }) {
 					onStartOver={importing.startOver}
 				/>
 			)}
+			{isElsewhere && <Elsewhere onBack={reset} />}
 			{state.at === "done" && <Done {...state} />}
 		</SettingRow>
 	);

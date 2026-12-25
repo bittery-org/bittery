@@ -5,6 +5,8 @@ import { I18nProvider } from "@bittery/i18n/react/browser";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 
 const chosen: { keep: string }[] = [];
+const { toast } = await import("@bittery/ui");
+mock.module("../frame/messages", () => ({ useToast: () => toast }));
 mock.module("@bittery/client-runtime/react", () => ({
 	useRuntimeClient: () => ({
 		chooseVersion: async (input: { keep: string }) => {

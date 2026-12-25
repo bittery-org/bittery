@@ -173,6 +173,7 @@ impl From<server_contract::ShareAccessLogResponse> for ShareAccessLog {
             user_agent: value.user_agent,
             success: value.success,
             failure_reason: value.failure_reason,
+            tries: value.tries,
             accessed_at: value.accessed_at,
         }
     }

@@ -37,15 +37,15 @@ jobs:
           echo "Prepare release must be dispatched from main, not ${GITHUB_REF_NAME}."
           exit 1
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: ${{ env.PNPM_VERSION }}
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           cache: pnpm
@@ -100,7 +100,9 @@ jobs:
             apps/desktop/src-tauri/Cargo.toml \
             apps/desktop/src-tauri/Cargo.lock \
             apps/server/Cargo.toml \
-            apps/server/Cargo.lock
+            apps/server/Cargo.lock \
+            apps/android/app/build.gradle.kts \
+            apps/ios/Config/Project.xcconfig
           git commit -m "chore(release): v${VERSION}"
           # Re-running the workflow deliberately resets the release branch from
           # current main, so a lease against the remote would only be decorative.

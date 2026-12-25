@@ -155,6 +155,12 @@ pub(super) fn open_item(
         item: item.map(|item| OpenedItem {
             listed: titles.listed(item),
             content: item.clone(),
+            #[cfg(feature = "mobile")]
+            apps: shown
+                .notes
+                .apps_of(item_id)
+                .map(super::device_notes::Apps::listed)
+                .unwrap_or_default(),
         }),
     }
 }
@@ -531,7 +537,12 @@ pub(super) fn website(data: &PublicItemDraft) -> Option<String> {
     let PublicItemDraft::Login(login) = data else {
         return None;
     };
-    let address = login.url.as_deref()?.trim();
+    host_of(login.url.as_deref()?)
+}
+
+/// Most people save an address without what stands in front of it.
+pub(super) fn host_of(address: &str) -> Option<String> {
+    let address = address.trim();
     let address = if address.starts_with("http") {
         address.to_owned()
     } else {

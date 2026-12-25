@@ -24,6 +24,8 @@ struct MainView: View {
 	/// Some Vaults stay at home, and nothing says which.
 	@State private var isTravelling = false
 	@State private var isSigningIn = false
+	/// Somebody has answered whether iOS may show suggestions.
+	@State private var suggestionsAsked = 0
 	@Namespace private var rows
 	@Environment(\.look) private var look
 	@Environment(\.horizontalSizeClass) private var width
@@ -85,6 +87,7 @@ struct MainView: View {
 		.environment(\.pictures, pictures)
 		.task(id: ObjectIdentifier(items)) { await items.watchPlaces() }
 		.task { await security.watch() }
+		.task(id: suggestionsAsked) { await suggest() }
 		.task { await core.watch(.travelMode(accountId: account.accountId)) { if case .travelMode(let mode)? = $0 { isTravelling = mode.isOn } } }
 		// Nothing tells this Device that somebody has joined or invited this person.
 		.task(id: root.visits) { await team.read() }
@@ -92,6 +95,19 @@ struct MainView: View {
 		.onChange(of: vault == nil) { _, isGone in if isGone, case .vault = items.place, items.places != nil { places.show(.everything) } }
 		.task(id: ObjectIdentifier(items)) { await items.noteOpened() }
 		.task(id: Order(model: ObjectIdentifier(items), sorting: items.sorting)) { await items.watchList() }
+	}
+
+	/// What iOS shows above the keyboard follows the Items for as long as the Account is open.
+	private func suggest() async {
+		guard Home.suggests == true else { return await Suggestions.shared.empty() }
+		let everything = ObservationRequest.itemList(accountId: account.accountId, place: .everything, sorting: nil, utcOffsetMinutes: 0)
+		do {
+			for try await projection in core.observe(everything) {
+				// A Lock leaves them, or they would be missing whenever somebody needs them.
+				guard case .itemList? = projection else { continue }
+				await Suggestions.shared.follow(account.accountId, core)
+			}
+		} catch {}
 	}
 
 	private enum OfVault: Hashable, Identifiable {
@@ -154,7 +170,7 @@ struct MainView: View {
 		switch account.waitingReason {
 		case .serverClosed: WaitingNotice(text: .doorNewAddress, action: .doorNewAddressAction) { root.enterAddress() }
 		case .reauthenticationRequired: WaitingNotice(text: .sessionEndedNotice, action: .sessionEndedAction) { isSigningIn = true }
-		case .deviceSignedOut, .removedFromTeam, nil: nil
+		case .deviceSignedOut, .removedFromTeam, .accountDeleted, nil: nil
 		}
 	}
 
@@ -224,7 +240,7 @@ struct MainView: View {
 		case .settings, .devices:
 			SettingsView(
 				core: core, account: account, messages: messages, vaults: vaults, team: team, isTravelling: isTravelling, showsDevices: place == .devices,
-				onDeleted: root.noteDeleted, onLogOut: { isLeaving = true })
+				onSuggestions: { suggestionsAsked += 1 }, onDeleted: root.noteDeleted, onLogOut: { isLeaving = true })
 				.background { AppGround().ignoresSafeArea() }
 		case .trash:
 			TrashView(core: core, accountId: account.accountId, messages: messages, vaults: vaults)

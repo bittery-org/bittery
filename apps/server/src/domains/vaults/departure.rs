@@ -6,7 +6,7 @@ use super::former_members::note_former_member;
 use crate::{
     db::{
         enums::{SyncEntityType, SyncEventType},
-        events::{generate_resource_id, insert_audit_event, insert_sync_event},
+        events::{generate_resource_id, insert_sync_event_for_vaults},
     },
     error::AppError,
     shared::transaction::database_error,
@@ -51,49 +51,47 @@ pub(crate) async fn end_vault_access(
         .fetch_all(&mut **transaction)
         .await
         .map_err(|error| database_error(error, "Failed to hand over Vaults"))?;
-    for (vault_id, new_owner_id) in handovers {
-        insert_audit_event(
-            &mut **transaction,
-            &generate_resource_id("audit"),
-            actor_id,
-            "vault_ownership_transferred",
-            "vault",
-            &vault_id,
-            Some(json!({ "previousOwnerId": user_id, "newOwnerId": new_owner_id })),
-        )
-        .await?;
-    }
+    // As `insert_vault_audit_event` has it: nothing about a personal Vault.
+    let ids: Vec<String> = handovers
+        .iter()
+        .map(|_| generate_resource_id("audit"))
+        .collect();
+    let (handed_over, new_owners): (Vec<String>, Vec<String>) = handovers.into_iter().unzip();
+    query("INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, metadata, created_at) SELECT handover.id, $4, 'vault_ownership_transferred', 'vault', vault_id, jsonb_build_object('previousOwnerId', $5::text, 'newOwnerId', new_owner_id), now() FROM unnest($1::text[], $2::text[], $3::text[]) AS handover(id, vault_id, new_owner_id) JOIN vault ON vault.id = vault_id AND vault.team_id IS NOT NULL")
+        .bind(&ids)
+        .bind(&handed_over)
+        .bind(&new_owners)
+        .bind(actor_id)
+        .bind(user_id)
+        .execute(&mut **transaction)
+        .await
+        .map_err(|error| database_error(error, "Failed to record who owns the Vaults now"))?;
     query("UPDATE vault SET key_rotation_due = true WHERE id = ANY($1)")
         .bind(vault_ids)
         .execute(&mut **transaction)
         .await
         .map_err(|error| database_error(error, "Failed to mark Vaults as due for a new key"))?;
     let metadata = json!({ "removedUserId": user_id }).to_string();
-    for vault_id in vault_ids {
-        insert_sync_event(
-            transaction,
-            SyncEventType::VaultMemberRemoved,
-            user_id,
-            SyncEntityType::VaultMember,
-            vault_id,
-            actor_id,
-            1,
-            client_id,
-            Some(&metadata),
-        )
-        .await?;
-        insert_sync_event(
-            transaction,
-            SyncEventType::VaultAccessRevoked,
-            vault_id,
-            SyncEntityType::Vault,
-            vault_id,
-            user_id,
-            1,
-            client_id,
-            None,
-        )
-        .await?;
-    }
-    Ok(())
+    insert_sync_event_for_vaults(
+        transaction,
+        SyncEventType::VaultMemberRemoved,
+        Some(user_id),
+        SyncEntityType::VaultMember,
+        vault_ids,
+        actor_id,
+        client_id,
+        Some(&metadata),
+    )
+    .await?;
+    insert_sync_event_for_vaults(
+        transaction,
+        SyncEventType::VaultAccessRevoked,
+        None,
+        SyncEntityType::Vault,
+        vault_ids,
+        user_id,
+        client_id,
+        None,
+    )
+    .await
 }

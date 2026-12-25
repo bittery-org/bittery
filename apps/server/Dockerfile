@@ -24,7 +24,7 @@ COPY packages/crypto/kdf-policy.json /app/packages/crypto/kdf-policy.json
 
 ENV SQLX_OFFLINE=true
 
-RUN cargo build --release
+RUN cargo build --release --locked
 
 FROM debian:trixie-slim
 

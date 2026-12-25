@@ -1,0 +1,197 @@
+import { afterEach, expect, test } from "bun:test";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { useState } from "react";
+import { login, openAccounts, page, vault } from "../testing/open-account";
+
+const { ItemsProvider, useItems } = await import("./items-provider");
+const { ItemActionsProvider } = await import("./item-actions");
+const { ItemList } = await import("./item-list");
+const { useSorting } = await import("./sorting");
+const { LeavingProvider } = await import("../frame/leaving");
+const { FrameContext } = await import("../frame/frame-context");
+const { PlatformProvider } = await import("../platform");
+const { VaultKeyTalkProvider } = await import("../vaults/vault-key-talk");
+
+afterEach(() => {
+	cleanup();
+	page.search = {};
+});
+
+function List() {
+	const { listedItems, items, vaults } = useItems();
+	const counts = { items: items.length, vaults: vaults.length };
+	const [sorting, setSorting] = useSorting("list", counts);
+	const [isThere, setIsThere] = useState(true);
+	return (
+		<>
+			<button type="button" onClick={() => setIsThere(!isThere)}>
+				Another page
+			</button>
+			<button
+				type="button"
+				onClick={() => setSorting(sorting === "name" ? "vault" : "name")}
+			>
+				Another order
+			</button>
+			{isThere && <ItemList items={listedItems} where="list" />}
+		</>
+	);
+}
+
+const items = [
+	login("Bakery", "Home"),
+	login("Cinema", "Home"),
+	login("Drugstore", "Office"),
+	login("Eyewear", "Office"),
+	login("Flowers", "Office"),
+];
+
+/** "Cinema" is open, and this button of it was pressed. */
+async function openForm(button = "item-edit-button") {
+	const account = await openAccounts("mine");
+	await account.show([vault("Home"), vault("Office")], items);
+	page.search = { itemId: "Cinema" };
+	account.render(
+		<PlatformProvider
+			platform={
+				{
+					serverUrl: "https://mine.example.test",
+					publicApi: () => ({
+						meta: { get: async () => ({ capabilities: ["mail"] }) },
+					}),
+				} as never
+			}
+		>
+			<ItemsProvider>
+				<LeavingProvider>
+					<VaultKeyTalkProvider>
+						<ItemActionsProvider>
+							<FrameContext.Provider
+								value={{
+									focusSearch() {},
+									newVault() {},
+									invite() {},
+								}}
+							>
+								<List />
+							</FrameContext.Provider>
+						</ItemActionsProvider>
+					</VaultKeyTalkProvider>
+				</LeavingProvider>
+			</ItemsProvider>
+		</PlatformProvider>,
+	);
+	await account.settled();
+	fireEvent.click(screen.getByTestId(button));
+	await account.settled();
+	return account;
+}
+
+const title = () => document.querySelector<HTMLInputElement>("#title");
+const writeTitle = (text: string) =>
+	fireEvent.change(title() as HTMLInputElement, { target: { value: text } });
+const save = async (account: Awaited<ReturnType<typeof openAccounts>>) => {
+	fireEvent.submit(screen.getByTestId("edit-item-form"));
+	await account.settled();
+};
+
+test("what somebody writes stays when the list gets another order, and leaving still asks", async () => {
+	const account = await openForm();
+	writeTitle("Cinema at the park");
+	for (const _ of ["vault", "name"]) {
+		fireEvent.click(screen.getByText("Another order"));
+		await account.settled();
+		expect(title()?.value).toBe("Cinema at the park");
+	}
+	const leaving = page.leaves?.({
+		action: "PUSH",
+		currentLocation: { pathname: "/vaults" },
+		nextLocation: { pathname: "/vaults/Office" },
+	});
+	await account.settled();
+	const question = screen.getByTestId("loss-question");
+	expect(question.textContent).toContain("Cinema");
+	fireEvent.click(screen.getByText("Discard"));
+	expect(await leaving).toBe(false);
+	await account.runtime.close();
+});
+
+test("leaving asks also while the row of the form is not there", async () => {
+	const account = await openForm();
+	writeTitle("Cinema at the park");
+	fireEvent.click(screen.getByText("Another page"));
+	expect(title() === null).toBe(true);
+	const asked = page.leaves?.({
+		action: "PUSH",
+		currentLocation: { pathname: "/vaults" },
+		nextLocation: { pathname: "/vaults/Office" },
+	});
+	await account.settled();
+	screen.getByTestId("loss-question");
+	fireEvent.click(screen.getByText("Keep editing"));
+	expect(await asked).toBe(true);
+	fireEvent.click(screen.getByText("Another page"));
+	expect(title()?.value).toBe("Cinema at the park");
+	await account.runtime.close();
+});
+
+test("a Vault that is gone is said at its field, and nothing is sent", async () => {
+	const account = await openForm();
+	writeTitle("Cinema at the park");
+	fireEvent.click(screen.getByTestId("vault-field"));
+	await account.settled();
+	fireEvent.click(screen.getByRole("option", { name: /Office/ }));
+	await account.settled();
+	await account.show([vault("Home")], items.slice(0, 2));
+	await save(account);
+	expect(screen.getByTestId("edit-item-form").textContent).toContain(
+		"Choose a vault.",
+	);
+	expect(title()?.value).toBe("Cinema at the park");
+	expect(account.sent("updateItem")).toEqual([]);
+	expect(account.sent("moveItem")).toEqual([]);
+	await account.runtime.close();
+});
+
+test("nothing can be changed while it is saved", async () => {
+	const account = await openForm();
+	writeTitle("Cinema at the park");
+	await save(account);
+	writeTitle("Written too late");
+	await account.settled();
+	expect(title()?.value).toBe("Cinema at the park");
+	expect(title()?.closest("[inert]") !== null).toBe(true);
+	await save(account);
+	const sent = account.transport.pendingRequests();
+	expect(sent.length).toBe(1);
+	await account.answer({
+		type: "failed",
+		value: { code: "STORAGE_UNAVAILABLE", message: "full" },
+	});
+	writeTitle("Another try");
+	expect(title()?.value).toBe("Another try");
+	expect(title()?.closest("[inert]") === null).toBe(true);
+	await account.runtime.close();
+});
+
+test("what somebody writes for a link stays when the list gets another order", async () => {
+	const account = await openForm("item-share-button");
+	fireEvent.click(screen.getByRole("radio", { name: "Only certain people" }));
+	fireEvent.click(screen.getByRole("radio", { name: "30 days" }));
+	const field = () => screen.getByTestId<HTMLInputElement>("share-email");
+	fireEvent.change(field(), { target: { value: "ada@example.test" } });
+	fireEvent.keyDown(field(), { key: "Enter" });
+	fireEvent.change(field(), { target: { value: "berta@exam" } });
+	for (const _ of ["vault", "name"]) {
+		fireEvent.click(screen.getByText("Another order"));
+		await account.settled();
+		screen.getByText("ada@example.test");
+		expect(field().value).toBe("berta@exam");
+		expect(
+			screen
+				.getByRole("radio", { name: "30 days" })
+				.getAttribute("aria-checked"),
+		).toBe("true");
+	}
+	await account.runtime.close();
+});

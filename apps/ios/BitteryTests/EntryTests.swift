@@ -136,6 +136,40 @@ struct EntryTests {
 		}
 	}
 
+	/// Holds the answer back until the test has written on.
+	private actor WaitingCore: CoreClient {
+		private(set) var isAsked = false
+		private var answer: CheckedContinuation<Void, Never>?
+
+		func go() { answer?.resume() }
+
+		func request(_ request: RuntimeRequest) async -> RuntimeOutcome {
+			guard case .createItem = request else { return .failed(RuntimeError(code: .invariantViolation, message: "")) }
+			await withCheckedContinuation { (answer, isAsked) = ($0, true) }
+			return .succeeded(.accepted(itemId: "new", operationId: "1", replicaRevision: "1"))
+		}
+
+		func request(_ request: RuntimeRequest, file _: Int32) async -> RuntimeOutcome { await self.request(request) }
+
+		nonisolated func observe(_: ObservationRequest) -> AsyncThrowingStream<RuntimeProjection?, any Error> {
+			AsyncThrowingStream { $0.finish() }
+		}
+	}
+
+	@Test(.timeLimit(.minutes(1))) func nobodyWritesIntoAFormThatIsOnItsWay() async {
+		let core = WaitingCore()
+		let model = EntryModel(core: core, accountId: "lena", messages: Messages(), draft: EntryDraft(category: .secureNote, vaultId: "privat", title: "Door"))
+		model.write(.note, "Below the mat")
+		let saving = Task { await model.save() }
+		while await !core.isAsked { await Task.yield() }
+		model.write(.note, "In the shed")
+		model.change { $0.tags = ["House"] }
+		// It would close with the form and be gone.
+		#expect(model.draft[.note] == "Below the mat" && model.draft.tags.isEmpty)
+		await core.go()
+		#expect(await saving.value == "new")
+	}
+
 	/// Whoever changes only the name must find everything else as it was, also what the form does not show.
 	@Test func aFormThatNobodyTouchesSaysWhatTheItemSaid() throws {
 		let fields = [CustomField(id: "f", label: "Number", type: .text, value: "4711")]

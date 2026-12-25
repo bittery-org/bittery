@@ -5,8 +5,9 @@ import {
 } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
 import { getDomainFromUrl } from "@bittery/shared/favicon";
-import { CopySign, copyText, Secret, toast, useCopied } from "@bittery/ui";
+import { CopySign, copyText, Secret, useCopied } from "@bittery/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useToast } from "../../frame/messages";
 import type { Item } from "../items-provider";
 
 const KEY = ["made-passwords"] as const;
@@ -81,6 +82,7 @@ export function MadeEarlier({ now }: { now: string }) {
 
 function Earlier({ password, usedAt, website }: MadePassword) {
 	const { m } = useI18n();
+	const toast = useToast();
 	const place = `made:${usedAt}`;
 	const copy = async () => {
 		try {

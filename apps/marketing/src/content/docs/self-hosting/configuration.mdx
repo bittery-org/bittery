@@ -7,7 +7,8 @@ order: 5
 
 # Configuration Reference
 
-All configuration is done through environment variables on the **server** service. The web app needs none: it talks to the server that it was loaded from.
+With Docker Compose, everything here goes into `.env`. Then run `docker compose up -d` and `./bittery check`. The web app
+needs no settings: it talks to the server that it was loaded from.
 
 ## Required variables
 
@@ -18,7 +19,7 @@ All configuration is done through environment variables on the **server** servic
 | `BITTERY_DOOR_KEY` | Secret part of the address, 20 characters of `23456789abcdefghjkmnpqrstuvwxyz`. Without it the server answers only share links. See [Who Gets In](/docs/self-hosting/address) |
 | `WEB_APP_URL` | Address people open in the browser. Share links lead there. The Compose stack sets it to `https://${DOMAIN}` |
 | `DOMAIN` | Your domain name (used by Caddy for TLS) |
-| `BITTERY_RELEASE` | Exact release tag used by both the server and web images |
+| `BITTERY_RELEASE` | Release of the server and the web app. [Change it](/docs/self-hosting/updating) with `./bittery update` |
 
 <Callout type="danger">
 Never reuse `JWT_SECRET` across instances or commit it to version control. Rotating it ends account recoveries and uploads that are under way. Sessions stay valid.
@@ -41,9 +42,7 @@ are managed outside Bittery.
 | `REQUEST_TIMEOUT_SECONDS` | `30` | Maximum duration for ordinary HTTP requests. The long-lived sync event stream is exempt |
 | `DATABASE_MAX_CONNECTIONS` | `5` | Maximum Postgres connections per server instance. Required when `NODE_ENV=production` |
 | `DATABASE_ACQUIRE_TIMEOUT_SECONDS` | `5` | Maximum wait for a Postgres pool connection before failing the request |
-| `TRUST_PROXY_MODE` | `none` | How to read client IPs. Options: `none`, `cloudflare`, `forwarded`. See the warning under [Rate limiting](#rate-limiting) |
-| `PORT` | `3000` | Port the API server listens on |
-| `MIGRATIONS_FOLDER` | `/app/migrations` | Path to SQL migration files |
+| `TRUST_PROXY_MODE` | `forwarded` | How to read client IPs. Options: `none`, `cloudflare`, `forwarded`. Without Docker Compose the default is `none`. See the warning under [Rate limiting](#rate-limiting) |
 
 Size `DATABASE_MAX_CONNECTIONS` per server instance, not for the deployment as a whole. For a
 managed database such as Railway Postgres, start with
@@ -85,7 +84,7 @@ says what is wrong if it fails.
 ## Rate limiting
 
 The per-IP limits key on the client address resolved via `TRUST_PROXY_MODE`. With
-the default `none`, that is the TCP peer address, which a caller cannot forge.
+`none`, that is the TCP peer address, which a caller cannot forge.
 
 Only set `cloudflare` or `forwarded` if the server is genuinely behind a proxy
 that **overwrites** `CF-Connecting-IP` / `X-Forwarded-For` on every request. If
@@ -107,8 +106,8 @@ Override the maximum request counts below. The time windows are fixed in code; o
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `RATE_LIMIT_LOGIN_IP` | `20` | Login attempts per 15 minutes per IP |
-| `RATE_LIMIT_LOGIN_EMAIL` | `10` | Login attempts per 15 minutes per email |
+| `RATE_LIMIT_LOGIN_IP` | `20` | Refused sign-ins per 15 minutes per IP. Ten times as many may be started |
+| `RATE_LIMIT_LOGIN_EMAIL` | `10` | Refused sign-ins per 15 minutes for one email from one IP |
 | `RATE_LIMIT_SIGNUP_IP` | `10` | Signups per hour per IP |
 | `RATE_LIMIT_SIGNUP_EMAIL` | `5` | Signups per hour per email |
 | `RATE_LIMIT_RECOVERY_REQUEST` | `5` | Recovery requests per hour |
@@ -141,10 +140,8 @@ external providers.
 
 ## Built-in PostgreSQL
 
-These apply when using the `builtin-db` profile:
+With `builtin-db` in `COMPOSE_PROFILES`, the database runs beside the server:
 
 | Variable | Description |
 |----------|-------------|
-| `DB_PASSWORD` | Password for the built-in PostgreSQL instance |
-| `POSTGRES_DB` | Database name (default: `bittery`) |
-| `POSTGRES_USER` | Database user (default: `bittery`) |
+| `DB_PASSWORD` | Password of the built-in database. It counts when the database starts for the first time. An external database does not need it |

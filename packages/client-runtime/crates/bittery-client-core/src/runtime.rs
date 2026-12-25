@@ -2,7 +2,13 @@ mod account_deletion;
 mod account_handover;
 mod account_setup;
 #[cfg(feature = "mobile")]
+mod answering;
+#[cfg(all(test, feature = "mobile"))]
+mod answering_tests;
+#[cfg(feature = "mobile")]
 mod app_links;
+#[cfg(feature = "mobile")]
+mod app_logins;
 mod attachment;
 mod audit_log;
 #[cfg(feature = "binding-test-harness")]
@@ -70,6 +76,10 @@ mod session;
 mod share_management;
 mod shown_forms;
 mod shown_items;
+#[cfg(feature = "mobile")]
+mod suggestions;
+#[cfg(all(test, feature = "mobile"))]
+mod suggestions_tests;
 mod sync;
 mod team_admin;
 mod team_page;
@@ -90,6 +100,8 @@ mod account_handover_tests;
 mod account_page_tests;
 #[cfg(test)]
 mod account_setup_tests;
+#[cfg(all(test, feature = "mobile"))]
+mod app_logins_tests;
 #[cfg(test)]
 mod attachment_tests;
 #[cfg(test)]
@@ -158,6 +170,8 @@ mod password_report_tests;
 mod phone_passkeys_tests;
 #[cfg(test)]
 mod reseal_tests;
+#[cfg(test)]
+mod restored_server_tests;
 #[cfg(test)]
 mod rotation_tests;
 #[cfg(test)]
@@ -265,6 +279,8 @@ pub struct Runtime {
     /// Held while the list of Accounts changes, and before any of `storage`.
     catalog: tokio::sync::Mutex<()>,
     storage: Locks<AccountId>,
+    /// Two passwords at the same moment count as two.
+    password_tries: Locks<AccountId>,
     /// Renaming a file changes the version of its Item, so the changes of one Item wait for it.
     item_changes: Locks<(AccountId, String)>,
     ready: AtomicBool,
@@ -419,6 +435,7 @@ impl Runtime {
             access: Mutex::default(),
             catalog: tokio::sync::Mutex::default(),
             storage: Locks::default(),
+            password_tries: Locks::default(),
             item_changes: Locks::default(),
             ready: AtomicBool::new(ready),
             closed: AtomicBool::new(false),
@@ -516,6 +533,12 @@ impl Runtime {
         cancellation: &RequestCancellation,
     ) -> Answer {
         use RuntimeRequest as Request;
+        #[cfg(feature = "mobile")]
+        if self.only_answers() {
+            if let Err(error) = self.before_an_answer(&request).await {
+                return Answer::from(Err(error));
+            }
+        }
         let cancelled = || cancellation.clone();
         let outcome = match request {
             Request::FindServer {
@@ -548,6 +571,11 @@ impl Runtime {
                 master_password,
             } => {
                 let password = Zeroizing::new(master_password);
+                #[cfg(feature = "mobile")]
+                if self.only_answers() {
+                    let opened = self.open_to_answer(account_id, &password, cancellation);
+                    return Answer::from(opened.await);
+                }
                 self.quick_unlock(account_id, &password, cancellation).await
             }
             Request::QuickUnlockAccounts {
@@ -654,6 +682,10 @@ impl Runtime {
                 self.choose_version(account_id, operation_id, keep, guard, cancelled())
                     .await
             }
+            Request::SaveNewerItems {
+                account_id,
+                vault_id,
+            } => self.save_newer_items(account_id, vault_id).await,
             Request::DismissUnsavedChange {
                 account_id,
                 operation_id,
@@ -821,9 +853,42 @@ impl Runtime {
                 step,
             } => return self.read_item_value(&account_id, &item_id, step),
             #[cfg(feature = "mobile")]
-            Request::FindPhonePasskeys { .. } | Request::FindPhonePasskeyPlaces { .. }
-                if !self.is_any_open() =>
-            {
+            Request::FindLoginsForApp { app } => {
+                return self.find_logins_for_app(app, cancellation).await
+            }
+            #[cfg(feature = "mobile")]
+            Request::FindWhatToSaveForApp {
+                app,
+                user_name,
+                password,
+                account_id,
+            } => {
+                let preferred = account_id.as_ref();
+                return self
+                    .find_what_to_save_for_app(app, &user_name, &password, preferred, cancellation)
+                    .await;
+            }
+            #[cfg(feature = "mobile")]
+            Request::RememberLoginApp {
+                account_id,
+                item_id,
+                app,
+                name,
+            } => {
+                self.remember_login_app(account_id, &item_id, app, &name)
+                    .await
+            }
+            #[cfg(feature = "mobile")]
+            Request::ForgetLoginApp {
+                account_id,
+                item_id,
+                package_name,
+            } => {
+                self.forget_login_app(account_id, &item_id, &package_name)
+                    .await
+            }
+            #[cfg(feature = "mobile")]
+            Request::FindPhonePasskeyPlaces { .. } if !self.is_any_open() => {
                 Ok(RuntimeResponse::PasskeyChoices {
                     choices: Vec::new(),
                 })
@@ -833,13 +898,11 @@ impl Runtime {
                 caller,
                 rp_id,
                 allowed,
-            } => match self
-                .party_for(&caller, rp_id.as_deref(), cancellation)
-                .await
-            {
-                Ok(party) => return self.find_passkeys(&party.origin, Some(&party.id), &allowed),
-                Err(error) => Err(error),
-            },
+            } => {
+                return self
+                    .find_phone_passkeys(&caller, rp_id.as_deref(), &allowed, cancellation)
+                    .await
+            }
             #[cfg(feature = "mobile")]
             Request::FindPhonePasskeyPlaces {
                 caller,
@@ -902,8 +965,11 @@ impl Runtime {
                 | RuntimeRequest::GiveAccess { .. }
         );
         #[cfg(feature = "mobile")]
-        let uses_content =
-            uses_content || matches!(request, RuntimeRequest::UsePhonePasskey { .. });
+        let uses_content = uses_content
+            || matches!(
+                request,
+                RuntimeRequest::UsePhonePasskey { .. } | RuntimeRequest::FillInApp { .. }
+            );
         belongs_to.extend(uses_content.then(|| session.transfers()));
         let work = Box::pin(self.work_with(&session, request, file, cancellation));
         let outcome = match &belongs_to[..] {
@@ -941,6 +1007,8 @@ impl Runtime {
                     .await
             }
             Request::ReadMadePasswords { .. } => self.made_passwords(session),
+            #[cfg(feature = "mobile")]
+            Request::ReadLoginSuggestions { .. } => Ok(suggestions::suggestions(session)),
             Request::SetQuietWebsite {
                 address, is_quiet, ..
             } => self.set_quiet_website(session, &address, is_quiet).await,
@@ -961,6 +1029,10 @@ impl Runtime {
             } => self.set_server_sign_in(session, &address, item_id).await,
             Request::ReadServerSignIns { .. } => self.server_sign_ins(session),
             request @ Request::FillIn { .. } => self.fill_in(session, request).await,
+            #[cfg(feature = "mobile")]
+            request @ Request::FillInApp { .. } => {
+                self.fill_in_app(session, request, cancelled()).await
+            }
             #[cfg(feature = "mobile")]
             Request::UsePhonePasskey {
                 account_id,

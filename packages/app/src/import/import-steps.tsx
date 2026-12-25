@@ -32,7 +32,7 @@ import {
 	type ImportWarning,
 	importProviders,
 } from "./formats";
-import type { BegunImport } from "./import-memory";
+import { arrivedOf, type BegunImport } from "./import-memory";
 import type { ImportProgress, ImportReport } from "./import-run";
 import { warningText } from "./import-texts";
 import { providerMark } from "./provider-marks";
@@ -47,9 +47,12 @@ const endingsOf = (id: ImportProviderId) =>
 
 export function ChooseProvider({
 	begun,
+	isOverElsewhere = false,
 	onChoose,
 	onForget,
 }: {
+	/** Another tab was faster, so there is nothing left to do for this file. */
+	isOverElsewhere?: boolean;
 	/** What stopped in the middle, until the same file comes again. */
 	begun: readonly BegunImport[];
 	onChoose: (id: ImportProviderId) => void;
@@ -58,12 +61,17 @@ export function ChooseProvider({
 	const { m } = useI18n();
 	return (
 		<div className={settingStack}>
+			{isOverElsewhere && (
+				<SettingText role="status">
+					<b>{m.import_elsewhere_over()}</b>
+				</SettingText>
+			)}
 			{begun.map(({ hash, parts, total }) => (
 				<SettingText key={hash} data-testid="import-begun">
 					<b>
 						{m.import_open({
 							done: formatNumber(
-								parts.reduce((sum, { next }) => sum + next, 0),
+								parts.reduce((sum, part) => sum + arrivedOf(part), 0),
 							),
 							total: formatNumber(total),
 						})}
@@ -388,7 +396,7 @@ function Warnings({ warnings }: { warnings: readonly ImportWarning[] }) {
 }
 
 export function Running({
-	progress: { name, done, total },
+	progress: { name, done, total, isHandedOver },
 	isHeld,
 	isFromBefore = false,
 	onHold,
@@ -432,7 +440,9 @@ export function Running({
 						? m.import_before_text()
 						: isHeld
 							? m.import_held_text()
-							: m.import_running_text()}
+							: isHandedOver
+								? m.import_handed_over_text()
+								: m.import_running_text()}
 				</small>
 			</div>
 			<SettingEnd>
@@ -457,16 +467,35 @@ export function Running({
 						{m.import_go_on()}
 					</Button>
 				) : (
-					<Button
-						busy={isHolding && m.import_holding()}
-						onClick={() => {
-							setIsHolding(true);
-							onHold();
-						}}
-					>
-						{m.import_hold()}
-					</Button>
+					!isHandedOver && (
+						<Button
+							busy={isHolding && m.import_holding()}
+							onClick={() => {
+								setIsHolding(true);
+								onHold();
+							}}
+						>
+							{m.import_hold()}
+						</Button>
+					)
 				)}
+			</SettingEnd>
+		</div>
+	);
+}
+
+/** Two imports at once would bring everything twice. */
+export function Elsewhere({ onBack }: { onBack: () => void }) {
+	const { m } = useI18n();
+	return (
+		<div className={settingStack} data-testid="import-elsewhere">
+			<SettingText role="status">
+				<b>{m.import_elsewhere()}</b> {m.import_elsewhere_text()}
+			</SettingText>
+			<SettingEnd>
+				<Button data-first-focus onClick={onBack}>
+					{m.ui_back()}
+				</Button>
 			</SettingEnd>
 		</div>
 	);
