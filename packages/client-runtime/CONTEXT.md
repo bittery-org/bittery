@@ -9,8 +9,8 @@ Core's Serde definitions directly.
 
 `bittery-client-native` is what every native app hands to Core: HTTP, the SQLite files, the files on their
 way, and the life of the Runtime from its start to its end (`NativeRuntime`). It knows no app framework. The
-app adds a `DeviceSecrets`, such as its keychain, and a `BiometricPort`. Desktop links it, and the Android
-and iOS apps get their bindings from it.
+app adds a `BiometricPort` and the key for `SealedSecrets`, which the system keeps for it. Desktop links it,
+and the Android and iOS apps get their bindings from it.
 
 The generic Worker transport lives in `src/worker/`. It carries correlation, cancellation,
 lifetime and a clone-safe wire vocabulary for every channel, and contains no crypto. `src/web/` holds

@@ -42,6 +42,7 @@ pub fn run() {
             browsers_connected,
             clipboard::copy_to_clipboard,
             connect_browsers,
+            has_key,
             save_file::save_file,
             server_link::take_server_link,
             restart,
@@ -50,12 +51,12 @@ pub fn run() {
         .manage(clipboard::LastSecret::default())
         .manage(ask_server::PublicClient::new().expect("the HTTP client has a fixed configuration"))
         .setup(|app| {
-            let runtime = tauri::async_runtime::block_on(runtime_host::open(app.handle()))?;
-            app.manage(runtime.clone());
-            if runtime.startup_error().is_none() {
-                app.manage(Browsers::start(app.handle(), runtime.core().clone())?);
+            let key = keychain::device_key(&app.config().identifier);
+            match tauri::async_runtime::block_on(key) {
+                Ok(key) => start_runtime(app, key)?,
+                // The page says so. Everything stored is still there.
+                Err(error) => eprintln!("[keychain] {error}"),
             }
-            app.handle().plugin(runtime_host::plugin(runtime))?;
             // Only now, so that a page never asks for a Runtime that is not there yet.
             open_window(app)?;
             let handle = app.handle().clone();
@@ -83,6 +84,16 @@ pub fn run() {
                 close_runtime(app);
             }
         });
+}
+
+fn start_runtime(app: &App, key: keychain::DeviceKey) -> Result<(), Box<dyn std::error::Error>> {
+    let runtime = tauri::async_runtime::block_on(runtime_host::open(app.handle(), key))?;
+    app.manage(runtime.clone());
+    if runtime.startup_error().is_none() {
+        app.manage(Browsers::start(app.handle(), runtime.core().clone())?);
+    }
+    app.handle().plugin(runtime_host::plugin(runtime))?;
+    Ok(())
 }
 
 fn open_window(app: &App) -> tauri::Result<()> {
@@ -114,6 +125,12 @@ fn open_in_browser(app: &tauri::AppHandle, url: &tauri::Url) {
     if matches!(url.scheme(), "https" | "http" | "mailto") {
         let _ = app.opener().open_url(url.as_str(), None::<&str>);
     }
+}
+
+/// Without the key from the store of the system there is no Runtime, and the page asks for nothing else.
+#[tauri::command]
+fn has_key(app: tauri::AppHandle) -> bool {
+    app.try_state::<Arc<NativeRuntime>>().is_some()
 }
 
 /// After "Reset local data", because only a new process opens the new databases.

@@ -369,6 +369,7 @@ pub(crate) fn plugin<R: tauri::Runtime>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::keychain::tests::TestStore;
     use bittery_client_core::{AuthClientConfig, ClientPlatform, RuntimeOutcome};
 
     #[tokio::test]
@@ -378,7 +379,7 @@ mod tests {
         let owner = Arc::new(
             native::open(
                 directory.path(),
-                "bridge-test",
+                TestStore::new(directory.path()).key().unwrap(),
                 AuthClientConfig::new(
                     "bridge-command-test".into(),
                     ClientPlatform::Desktop,
@@ -557,7 +558,7 @@ mod tests {
         let owner = Arc::new(
             native::open(
                 directory.path(),
-                "bridge-test",
+                TestStore::new(directory.path()).key().unwrap(),
                 AuthClientConfig::new("bridge-test".into(), ClientPlatform::Desktop, "test".into())
                     .unwrap(),
             )

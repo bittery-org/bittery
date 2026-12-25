@@ -185,7 +185,9 @@ jobs:
             libxdo-dev \
             libssl-dev \
             libayatana-appindicator3-dev \
-            librsvg2-dev
+            librsvg2-dev \
+            dbus-daemon \
+            gnome-keyring
 
       - run: rustup toolchain install
 
@@ -201,6 +203,15 @@ jobs:
 
       - name: Desktop tests
         run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
+
+      # The other tests have a store of their own. This one keeps a key in a real GNOME Keyring.
+      - name: Desktop key in the Secret Service
+        run: |
+          dbus-run-session -- bash -euo pipefail -c '
+            printf test | gnome-keyring-daemon --unlock --components=secrets > /dev/null
+            cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --lib \
+              the_secret_service_keeps_the_key -- --ignored
+          '
 
       # `cargo test` above regenerates apps/desktop/src/generated (ts-rs writes
       # the bindings from a #[test]), so the diff has to come after it. ADR 0012

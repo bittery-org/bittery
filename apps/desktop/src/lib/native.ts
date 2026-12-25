@@ -49,6 +49,9 @@ export const listenAway = (listener: (isAway: boolean) => void) =>
 		listener(payload),
 	);
 
+/** Whether the store of the system has handed over the key. Without it there is no Runtime to attach to. */
+export const hasKey = () => invoke<boolean>("has_key");
+
 /** A new process, for what a new page cannot open again. */
 export const restart = () => invoke<void>("restart");
 

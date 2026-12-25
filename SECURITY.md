@@ -334,7 +334,10 @@ Where an app offers biometric unlock through the shared Rust runtime, a wrapped 
 ### What the Desktop App Stores on Your Device
 
 - in a local database: your email address, the server address with its secret part, and your vaults and items as the server stores them, encrypted
-- in the keychain of the system: your **full Secret Key**, the session token, and, while biometric unlock is on, the wrapped Master Unlock Key with the key that opens it
+- in a file beside it, sealed with AES-256-GCM: your **full Secret Key**, the session token, and, while biometric unlock is on, the wrapped Master Unlock Key with the key that opens it
+- in the password store of the system: the random key that opens this file. That is the Keychain on macOS, the Credential Manager on Windows, and the Secret Service on Linux, such as GNOME Keyring or KWallet
+
+Somebody with a copy of the files alone reads none of this. Without the key in the password store, the app counts as signed out.
 
 No key that opens your items is kept anywhere else, so the app is locked after every start.
 
