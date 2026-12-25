@@ -220,7 +220,12 @@ impl Runtime {
             // Nobody can sign in here.
             return;
         }
+        #[cfg(feature = "mobile")]
+        let ratings = self.rate_passwords();
+        #[cfg(not(feature = "mobile"))]
+        let ratings = async {};
         tokio::join!(
+            ratings,
             self.run_workers(),
             self.run_inactivity(),
             self.end_sessions_at_server()

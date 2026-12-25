@@ -5,6 +5,7 @@ import androidx.core.content.edit
 import com.bittery.mobile.core.protocol.AccountStatus
 import com.bittery.mobile.core.protocol.ItemSorting
 import com.bittery.mobile.ui.items.SortingChoices
+import com.bittery.mobile.ui.vaults.KeptIds
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -21,7 +22,7 @@ fun List<AccountStatus>.active(id: String?) = find { it.accountId == id } ?: fir
 enum class Colors { Light, Dark, System }
 
 /** What this phone remembers of how somebody wants the app. Nothing here is a secret. */
-class AppSettings(context: Context) : ActiveAccount, SortingChoices {
+class AppSettings(context: Context) : ActiveAccount, SortingChoices, KeptIds {
 	private val store = context.getSharedPreferences("app", Context.MODE_PRIVATE)
 	private val chosenColors = MutableStateFlow(read<Colors>("colors") ?: Colors.System)
 
@@ -44,6 +45,10 @@ class AppSettings(context: Context) : ActiveAccount, SortingChoices {
 	override fun set(isInVault: Boolean, sorting: ItemSorting) = store.edit { putString(sortingKey(isInVault), sorting.name) }
 
 	private fun sortingKey(isInVault: Boolean) = if (isInVault) "sortingInVault" else "sorting"
+
+	override fun read(name: String): Set<String> = store.getStringSet(name, null)?.toSet().orEmpty()
+
+	override fun write(name: String, ids: Set<String>) = store.edit { putStringSet(name, ids) }
 
 	private inline fun <reified T : Enum<T>> read(key: String): T? =
 		enumValues<T>().find { it.name == store.getString(key, null) }

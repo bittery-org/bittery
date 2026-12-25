@@ -9,10 +9,12 @@ struct OpenItemView: View {
 	/// The other places of this Account, for the form.
 	let ways: ItemPlacesProjection?
 	let onOpen: (String) -> Void
+	let account: AccountStatus
 	private let core: any CoreClient
 	private let accountId: String
 	private let messages: Messages
-	@State private var isEditing = false
+	/// What lies above the page. It keeps the Item as it was, whatever another Device does with it meanwhile.
+	@State private var above: Above?
 	@State private var isMoving = false
 	@Namespace private var sheets
 	@State private var model: OpenItemModel
@@ -21,11 +23,13 @@ struct OpenItemView: View {
 	@Environment(\.isSceneCaptured) private var isCaptured
 
 	init(
-		core: any CoreClient, accountId: String, itemId: String, messages: Messages, ways: ItemPlacesProjection?,
+		core: any CoreClient, account: AccountStatus, itemId: String, messages: Messages, ways: ItemPlacesProjection?,
 		onTag: @escaping (String) -> Void, onOpen: @escaping (String) -> Void, onGone: @escaping () -> Void
 	) {
 		(vaults, tags, self.ways) = (ways?.vaults ?? [], ways?.tags ?? [], ways)
-		(self.onTag, self.onOpen, self.onGone, self.core, self.accountId, self.messages) = (onTag, onOpen, onGone, core, accountId, messages)
+		(self.onTag, self.onOpen, self.onGone, self.core, self.messages) = (onTag, onOpen, onGone, core, messages)
+		let accountId = account.accountId
+		(self.account, self.accountId) = (account, accountId)
 		_unsaved = State(initialValue: UnsavedModel(core: core, accountId: accountId, messages: messages))
 		_model = State(initialValue: OpenItemModel(core: core, accountId: accountId, itemId: itemId, messages: messages))
 	}
@@ -56,11 +60,17 @@ struct OpenItemView: View {
 		}
 		.toolbar { tools }
 		.background { LinearGradient(colors: [look.lift.top, look.lift.bottom], startPoint: .top, endPoint: .bottom).ignoresSafeArea() }
-		.sheet(isPresented: $isEditing) {
-			if let item = model.item?.content {
+		.sheet(item: $above, onDismiss: leaveIfGone) { above in
+			switch above {
+			case .form(let item):
 				EntryForm(
 					model: EntryModel(core: core, accountId: accountId, messages: messages, editing: item), ways: ways, person: "",
 					onSaved: { _, _ in })
+			case .link(let item):
+				ShareView(
+					core: core, item: item, account: account, messages: messages, onTeam: teamWay(item),
+					onAllLinks: { self.above = .links(item) })
+			case .links(let item): ItemLinksView(core: core, item: item, messages: messages) { self.above = .link(item) }
 			}
 		}
 		.sheet(isPresented: $isMoving) {
@@ -75,7 +85,31 @@ struct OpenItemView: View {
 			}
 		}
 		.task { await model.watch() }
-		.onChange(of: model.isGone) { _, isGone in if isGone { onGone() } }
+		.onChange(of: model.isGone) { leaveIfGone() }
+	}
+
+	private enum Above: Identifiable {
+		case form(ItemProjection), link(ItemProjection), links(ItemProjection)
+
+		var id: Int {
+			switch self {
+			case .form: 0
+			case .link: 1
+			case .links: 2
+			}
+		}
+	}
+
+	/// What somebody writes, and a link that stands here only once, stay until they are done with it.
+	private func leaveIfGone() { if model.isGone, above == nil { onGone() } }
+
+	/// Whoever has Bittery gets the Item in a Vault, and sees every change.
+	private func teamWay(_ item: ItemProjection) -> (() -> Void)? {
+		guard canWrite(item), targets(item).contains(where: { $0.vaultType == .team }) else { return nil }
+		return {
+			above = nil
+			isMoving = true
+		}
 	}
 
 	/// While somebody records the screen or shows it elsewhere, secrets stay hidden.
@@ -83,7 +117,8 @@ struct OpenItemView: View {
 
 	@ToolbarContentBuilder private var tools: some ToolbarContent {
 		ToolbarItemGroup(placement: .topBarTrailing) {
-			if let item = model.item {
+			// What was not saved has only its question.
+			if let item = model.item, item.content.unsaved == nil {
 				let isFavorite = item.content.favorite
 				Button { Task { await model.toggleFavorite() } } label: {
 					if isFavorite { Image(systemName: "star.fill").font(.system(size: 17)) } else { Image(.lucideStar) }
@@ -91,8 +126,13 @@ struct OpenItemView: View {
 				.accessibilityLabel(Text(isFavorite ? .itemFavoriteRemove : .itemFavoriteAdd))
 				.sensoryFeedback(.selection, trigger: isFavorite)
 				if canWrite(item.content) {
-					Button { isEditing = true } label: { Image(.lucidePencil) }.accessibilityLabel(Text(.itemEdit))
-					Menu {
+					Button { above = .form(item.content) } label: { Image(.lucidePencil) }.accessibilityLabel(Text(.itemEdit))
+				}
+				Menu {
+					Button { above = .link(item.content) } label: { Label { Text(.itemShareWithLink) } icon: { Image(.lucideShare) } }
+					Button { above = .links(item.content) } label: { Label { Text(.itemShareHistory) } icon: { Image(.lucideLink) } }
+					if canWrite(item.content) {
+						Divider()
 						Button { Task { if let copy = await model.duplicate() { onOpen(copy) } } } label: {
 							Label { Text(.itemDuplicate) } icon: { Image(.lucideCopy) }
 						}
@@ -102,15 +142,15 @@ struct OpenItemView: View {
 						Button(role: .destructive) { Task { await model.trash() } } label: {
 							Label { Text(.unsavedKindTrash) } icon: { Image(.lucideTrash2) }
 						}
-					} label: { Image(.lucideEllipsis) }
-					.accessibilityLabel(Text(.itemMore))
-				}
+					}
+				} label: { Image(.lucideEllipsis) }
+				.accessibilityLabel(Text(.itemMore))
 			}
 		}
 	}
 
 	private func canWrite(_ item: ItemProjection) -> Bool {
-		item.unsaved == nil && item.editGuard != nil && vaults.contains { $0.vaultId == item.vaultId && $0.canWrite }
+		item.editGuard != nil && vaults.contains { $0.vaultId == item.vaultId && $0.canWrite }
 	}
 
 	private func targets(_ item: ItemProjection) -> [VaultProjection] { vaults.filter { $0.canWrite && $0.vaultId != item.vaultId } }

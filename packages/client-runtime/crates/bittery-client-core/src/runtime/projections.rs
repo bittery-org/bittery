@@ -1,5 +1,7 @@
 //! What a host sees of the Accounts. Everything here runs under the mutex of `session.rs`.
 use super::item_list::{item_list, item_places, open_item, Visit, Wanted};
+#[cfg(feature = "mobile")]
+use super::password_report::SeenReport;
 use super::session::Access;
 use super::shown_items::{ShownItems, ShownVaults};
 use super::*;
@@ -25,6 +27,8 @@ pub(super) struct SeenParts {
     /// Of a list: which Items it was made of, and where its rows were as somebody came to it.
     list: Option<u64>,
     visit: Visit,
+    #[cfg(feature = "mobile")]
+    pub(super) report: Option<SeenReport>,
 }
 
 impl SeenParts {
@@ -36,7 +40,7 @@ impl SeenParts {
     }
 
     /// Answers whether they are other ones than before.
-    fn take_over(&mut self, vaults: Vec<VaultsOf>) -> bool {
+    pub(super) fn take_over(&mut self, vaults: Vec<VaultsOf>) -> bool {
         let is_new = !self.has(&vaults);
         self.vaults = vaults;
         is_new
@@ -126,6 +130,10 @@ impl Runtime {
                 let shown = session.shown();
                 let vaults = vaults_that_are_here(&shown, &state);
                 RuntimeProjection::ItemPlaces(item_places(account_id, &shown, &vaults, &state))
+            }
+            #[cfg(feature = "mobile")]
+            ObservationRequest::PasswordReport { account_id } => {
+                self.password_report(access, account_id, seen)?
             }
             ObservationRequest::OpenItem {
                 account_id,
@@ -232,15 +240,18 @@ impl Runtime {
         }))
     }
 
-    /// Whether this observer got the same list already. A use changes no row, and rows keep their place.
-    pub(super) fn has_same_list(
+    /// Whether this observer got the same already. A use changes no row, and rows keep their place.
+    pub(super) fn has_same_answer(
         &self,
         access: &Access,
         request: &ObservationRequest,
         seen: &SeenParts,
     ) -> bool {
-        let ObservationRequest::ItemList { account_id, .. } = request else {
-            return false;
+        let account_id = match request {
+            ObservationRequest::ItemList { account_id, .. } => account_id,
+            #[cfg(feature = "mobile")]
+            ObservationRequest::PasswordReport { account_id } => account_id,
+            _ => return false,
         };
         let state = self.replica.snapshot(account_id);
         let (Some(state), Some(session)) = (state, access.session(account_id)) else {
@@ -248,7 +259,10 @@ impl Runtime {
         };
         let shown = session.shown();
         let vaults = vaults_that_are_here(&shown, &state);
-        seen.list == Some(shown.items_number) && seen.has(&[(account_id.clone(), vaults)])
+        let is_same = seen.list == Some(shown.items_number);
+        #[cfg(feature = "mobile")]
+        let is_same = is_same || SeenReport::of(&shown, &session.ratings()).is(&seen.report);
+        is_same && seen.has(&[(account_id.clone(), vaults)])
     }
 
     /// The Vaults of every Account that is open.
@@ -328,7 +342,7 @@ fn open_pictures(
     }
 }
 
-fn locked() -> RuntimeError {
+pub(super) fn locked() -> RuntimeError {
     RuntimeError::new(
         RuntimeErrorCode::AuthenticationRequired,
         "the selected Account is signed out or locked",
@@ -336,7 +350,7 @@ fn locked() -> RuntimeError {
 }
 
 /// What is shown may be one change behind, and nothing of a Vault that is gone meanwhile may be.
-fn vaults_that_are_here(shown: &ShownItems, state: &AccountState) -> Arc<ShownVaults> {
+pub(super) fn vaults_that_are_here(shown: &ShownItems, state: &AccountState) -> Arc<ShownVaults> {
     let is_here = |vault: &&VaultProjection| state.vaults.contains_key(&vault.vault_id);
     let vaults = &shown.vaults;
     if vaults.list.iter().all(|vault| is_here(&vault)) {

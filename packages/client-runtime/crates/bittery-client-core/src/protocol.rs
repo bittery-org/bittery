@@ -19,6 +19,8 @@ mod item_list;
 mod logins;
 mod my_invitations;
 mod passkeys;
+#[cfg(feature = "mobile")]
+mod password_report;
 mod server_search;
 mod team_admin;
 mod team_page;
@@ -40,6 +42,11 @@ pub use logins::{
 pub use my_invitations::{MyInvitationAction, MyTeamInvitation};
 pub use passkeys::{
     CreatedPasskey, NewPasskey, PasskeyAssertion, PasskeyChoice, PasskeyPlace, PasskeyUse,
+};
+#[cfg(feature = "mobile")]
+pub use password_report::{
+    LeakProgress, PasswordGroup, PasswordProblem, PasswordReportProjection, Protects,
+    ReportedPassword,
 };
 pub use server_search::ServerSearch;
 pub use team_admin::{
@@ -778,6 +785,12 @@ pub enum RuntimeRequest {
         category: ItemCategory,
         title: String,
     },
+    /// How many passwords somebody could see in these Vaults, also counting where else one of them is used.
+    CountPasswordsSeen {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        vault_ids: Vec<String>,
+    },
     /// Reads the text of a clipboard or a camera that sets up one-time codes, if it is one.
     ReadTotpLink { link: String },
     /// One value of an Item to copy it, for a host whose list has none. A code has a request of its own.
@@ -1319,6 +1332,9 @@ impl fmt::Debug for RuntimeRequest {
             Self::ReadItemValue { .. } => formatter.write_str("ReadItemValue([redacted])"),
             Self::SuggestVaultIcon { .. } => formatter.write_str("SuggestVaultIcon([redacted])"),
             Self::CountTwins { .. } => formatter.write_str("CountTwins([redacted])"),
+            Self::CountPasswordsSeen { .. } => {
+                formatter.write_str("CountPasswordsSeen([redacted])")
+            }
             Self::SuggestItemValues { .. } => formatter.write_str("SuggestItemValues([redacted])"),
             Self::ReadTotpLink { .. } => formatter.write_str("ReadTotpLink([redacted])"),
             Self::TrashItem {
@@ -1567,6 +1583,7 @@ impl RuntimeRequest {
             | Self::ReadItemValue { account_id, .. }
             | Self::SuggestItemValues { account_id, .. }
             | Self::CountTwins { account_id, .. }
+            | Self::CountPasswordsSeen { account_id, .. }
             | Self::TrashItem { account_id, .. }
             | Self::RestoreItem { account_id, .. }
             | Self::MoveItem { account_id, .. }
@@ -2966,6 +2983,10 @@ pub enum RuntimeResponse {
     VaultIconSuggested {
         icon: String,
     },
+    PasswordsSeenCounted {
+        #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
+        count: u32,
+    },
     TwinsCounted {
         #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
         count: u32,
@@ -3157,6 +3178,13 @@ pub enum ObservationRequest {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
+    /// Which passwords somebody should change, and what matters most.
+    #[cfg(feature = "mobile")]
+    #[cfg_attr(feature = "generators", schemars(extend("x-mobile" = true)))]
+    PasswordReport {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+    },
     /// One Item with everything in it.
     OpenItem {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
@@ -3174,6 +3202,22 @@ pub enum ObservationRequest {
 }
 
 impl ObservationRequest {
+    /// The Account whose open Items this shows.
+    pub(crate) fn shows_items_of(&self) -> Option<&AccountId> {
+        match self {
+            Self::Items { account_id }
+            | Self::ItemList { account_id, .. }
+            | Self::ItemPlaces { account_id }
+            | Self::OpenItem { account_id, .. } => Some(account_id),
+            #[cfg(feature = "mobile")]
+            Self::PasswordReport { account_id } => Some(account_id),
+            Self::TravelMode { .. }
+            | Self::WritableVaultCatalog
+            | Self::Operations { .. }
+            | Self::RuntimeStatus { .. } => None,
+        }
+    }
+
     pub fn account_id(&self) -> Option<&AccountId> {
         match self {
             Self::TravelMode { account_id }
@@ -3182,6 +3226,8 @@ impl ObservationRequest {
             | Self::ItemPlaces { account_id }
             | Self::OpenItem { account_id, .. }
             | Self::Operations { account_id } => Some(account_id),
+            #[cfg(feature = "mobile")]
+            Self::PasswordReport { account_id } => Some(account_id),
             Self::RuntimeStatus { account_id } => account_id.as_ref(),
             Self::WritableVaultCatalog => None,
         }
@@ -3225,6 +3271,9 @@ pub enum RuntimeProjection {
     ItemsUpdate(ItemsUpdate),
     ItemList(ItemListProjection),
     ItemPlaces(ItemPlacesProjection),
+    #[cfg(feature = "mobile")]
+    #[cfg_attr(feature = "generators", schemars(extend("x-mobile" = true)))]
+    PasswordReport(PasswordReportProjection),
     OpenItem(Box<OpenItemProjection>),
     Operations(OperationsProjection),
     RuntimeStatus(RuntimeStatusProjection),

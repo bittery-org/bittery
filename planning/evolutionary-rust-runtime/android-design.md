@@ -109,6 +109,9 @@ Core already. Coming back to the app is `recheckDevice` followed by `networkRetu
   IDs, and the same screen returns after unlocking.
 - **Lock in the background.** The time keeps running, and the same `JobService` wakes Core at its end. The job never opens
   Core. On return a plain cover hides the content until Core has answered.
+  Android decides when a job really runs: a phone that lies still or saves energy may delay it for hours, and some makers
+  drop it. The keys then stay in the memory of the frozen process for that long. Nobody gets to see anything, because Core
+  locks first when somebody comes back, and if Android ends the process, the keys are gone with it.
 - **Components.** Only `MainActivity` and the two system services of part 4 are exported. No deep links: any app can claim a
   scheme. CI compares the exported components of the merged manifest with a fixed list.
 - **Network.** Core decides about plain HTTP. `usesCleartextTraffic="false"` stays on for everything else. Apps that target

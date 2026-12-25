@@ -9,6 +9,8 @@
 use super::account_setup::AccountSetup;
 use super::changes::AccountScope;
 use super::desktop_app::OpenedBy;
+#[cfg(feature = "mobile")]
+use super::password_report::Ratings;
 use super::projections::{is_empty_update, SeenParts};
 use super::shown_items::{show, ShownItems};
 use super::vault_key::VaultKeyMaterial;
@@ -134,6 +136,9 @@ pub(super) struct Session {
     pub(super) scope: AccountScope,
     pub(super) keys: VaultKeyMaterial,
     shown: Mutex<ShownItems>,
+    /// Whoever holds both has taken `shown` first.
+    #[cfg(feature = "mobile")]
+    ratings: Mutex<Ratings>,
     /// Files on their way and exports. They end as soon as one Vault disappears.
     transfers: Mutex<Lifetime>,
     /// The last field, so that the keys are gone before the end of the lifetime is known.
@@ -146,9 +151,16 @@ impl Session {
             scope,
             keys,
             shown: Mutex::default(),
+            #[cfg(feature = "mobile")]
+            ratings: Mutex::default(),
             transfers: Mutex::default(),
             alive,
         }
+    }
+
+    #[cfg(feature = "mobile")]
+    pub(super) fn ratings(&self) -> MutexGuard<'_, Ratings> {
+        self.ratings.lock().expect("ratings lock poisoned")
     }
 
     pub(super) fn shown(&self) -> MutexGuard<'_, ShownItems> {
@@ -318,18 +330,8 @@ impl Access {
 
     /// Takes back what no host has read yet. Whatever may still be seen comes again.
     fn show_items_again(&mut self, account_id: &AccountId) {
-        let of_the_account = |request: &ObservationRequest| {
-            matches!(
-                request,
-                ObservationRequest::Items { account_id: shown }
-                    | ObservationRequest::ItemList { account_id: shown, .. }
-                    | ObservationRequest::ItemPlaces { account_id: shown }
-                    | ObservationRequest::OpenItem { account_id: shown, .. }
-                    if shown == account_id
-            )
-        };
         for observer in self.observers.values_mut() {
-            if of_the_account(&observer.request) {
+            if observer.request.shows_items_of() == Some(account_id) {
                 observer.sink.retract();
                 observer.seen = None;
                 observer.parts = SeenParts::default();
@@ -617,7 +619,7 @@ impl Runtime {
             {
                 continue;
             }
-            if self.has_same_list(access, &observer.request, &observer.parts) {
+            if self.has_same_answer(access, &observer.request, &observer.parts) {
                 observer.seen = revision;
                 continue;
             }
@@ -632,23 +634,44 @@ impl Runtime {
         access.observers = observers;
     }
 
-    fn revision_of(&self, access: &Access, request: &ObservationRequest) -> Option<u64> {
-        match request {
-            ObservationRequest::Items { account_id }
-            | ObservationRequest::ItemList { account_id, .. }
-            | ObservationRequest::ItemPlaces { account_id }
-            | ObservationRequest::OpenItem { account_id, .. } => {
-                let session = access.session(account_id)?;
-                let shown = session.shown();
-                shown.state.as_ref().map(|state| state.revision)
+    /// The Accounts whose report somebody observes.
+    #[cfg(feature = "mobile")]
+    pub(super) fn reported_accounts(&self) -> Vec<AccountId> {
+        let access = self.access();
+        let requests = access.observers.values().map(|observer| &observer.request);
+        let reported = requests.filter_map(|request| match request {
+            ObservationRequest::PasswordReport { account_id } => Some(account_id.clone()),
+            _ => None,
+        });
+        reported.collect()
+    }
+
+    /// Something about the passwords is known now that no change of the Account says.
+    #[cfg(feature = "mobile")]
+    pub(super) fn report_again(&self, account_id: &AccountId) {
+        let mut access = self.access();
+        for observer in access.observers.values_mut() {
+            let request = &observer.request;
+            if matches!(request, ObservationRequest::PasswordReport { account_id: of } if of == account_id)
+            {
+                observer.seen = None;
             }
+        }
+        self.publish_in(&mut access);
+    }
+
+    fn revision_of(&self, access: &Access, request: &ObservationRequest) -> Option<u64> {
+        if let Some(account_id) = request.shows_items_of() {
+            let session = access.session(account_id)?;
+            let shown = session.shown();
+            return shown.state.as_ref().map(|state| state.revision);
+        }
+        match request {
             ObservationRequest::Operations { account_id } => {
                 let state = self.replica.snapshot(account_id);
                 state.map(|state| state.revision)
             }
-            ObservationRequest::TravelMode { .. }
-            | ObservationRequest::WritableVaultCatalog
-            | ObservationRequest::RuntimeStatus { .. } => Some(access.revision),
+            _ => Some(access.revision),
         }
     }
 
@@ -672,6 +695,9 @@ impl Runtime {
             parts,
         };
         access.observers.insert(id, observer);
+        drop(access);
+        // The first look at a report is the reason to rate the passwords.
+        self.work.wake.notify_waiters();
         Ok(Arc::new(ObservationHandle {
             id,
             runtime: Arc::downgrade(self),

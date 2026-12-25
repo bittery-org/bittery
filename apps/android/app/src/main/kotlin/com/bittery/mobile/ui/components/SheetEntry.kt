@@ -23,7 +23,10 @@ import com.bittery.mobile.ui.theme.look
 
 /** One thing that somebody can do, in a sheet of several. */
 @Composable
-fun SheetEntry(@DrawableRes sign: Int, @StringRes text: Int, onClick: () -> Unit, ink: Color = Color.Unspecified) {
+fun SheetEntry(@DrawableRes sign: Int, @StringRes text: Int, onClick: () -> Unit, ink: Color = Color.Unspecified) = SheetEntry(sign, stringResource(text), onClick, ink)
+
+@Composable
+fun SheetEntry(@DrawableRes sign: Int, text: String, onClick: () -> Unit, ink: Color = Color.Unspecified) {
 	Row(
 		Modifier.fillMaxWidth()
 			.clip(Shapes.inner)
@@ -34,6 +37,6 @@ fun SheetEntry(@DrawableRes sign: Int, @StringRes text: Int, onClick: () -> Unit
 		Alignment.CenterVertically,
 	) {
 		Sign(sign, tint = ink.takeOrElse { look.inkSoft })
-		Text(stringResource(text), color = ink)
+		Text(text, color = ink)
 	}
 }

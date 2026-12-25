@@ -8,10 +8,13 @@ import com.bittery.mobile.platform.OpenedFiles
 import com.bittery.mobile.platform.Pictures
 import com.bittery.mobile.platform.Presence
 import com.bittery.mobile.platform.SecretClipboard
+import com.bittery.mobile.ui.AppWords
 import com.bittery.mobile.ui.components.Message
 import com.bittery.mobile.ui.components.Messages
 import com.bittery.mobile.ui.items.Copying
 import com.bittery.mobile.ui.items.ItemDeeds
+import com.bittery.mobile.ui.vaults.VaultDeeds
+import com.bittery.mobile.ui.vaults.VaultMemory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -27,6 +30,8 @@ class AppGraph(context: Context) {
 	val openedFiles = OpenedFiles(context, core, scope)
 	val messages = Messages()
 	val otherAccounts = OtherAccounts(core, scope) { names -> messages.say(Message(context.getString(R.string.accounts_still_locked, names))) }
-	val deeds = ItemDeeds(core, scope, messages, context.resources)
+	private val words = AppWords(context.resources)
+	val deeds = ItemDeeds(core, scope, messages, words)
+	val vaultDeeds = VaultDeeds(core, scope, messages, words, VaultMemory(settings))
 	val copying = Copying(core, SecretClipboard(context, scope), scope)
 }

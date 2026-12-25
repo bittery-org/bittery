@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.Text
@@ -56,6 +57,10 @@ fun <T> ChoiceSheet(
 	ask: String = "",
 	usual: List<Choice<T>> = emptyList(),
 	usualTitle: String = "",
+	/** Also with few of them, because what somebody types can become a new one. */
+	hasSearch: Boolean = choices.size > WORTH_SEARCHING,
+	/** Something else that somebody can do here, below all of them. */
+	more: (@Composable (typed: String) -> Unit)? = null,
 ) {
 	val query = rememberTextFieldState()
 	val typed = query.text.trim().toString()
@@ -63,7 +68,7 @@ fun <T> ChoiceSheet(
 	val fitting = choices.filter { it.alias.equals(typed, ignoreCase = true) || foundIn(it.label, typed).isNotEmpty() }
 	BottomSheet(onLeave) {
 		Text(title, Modifier.padding(bottom = 10.dp).semantics { heading() }, style = Type.lead)
-		if (isLong) Field(query, ask, Modifier.padding(bottom = 10.dp), placeholder = ask, hasNameInside = false)
+		if (hasSearch) Field(query, ask, Modifier.padding(bottom = 10.dp), placeholder = ask, hasNameInside = false)
 		val rows: @Composable (List<Choice<T>>) -> Unit = { all ->
 			for (choice in all)
 				ChoiceRow(choice, typed, isChosen = choice.value == chosen) {
@@ -83,6 +88,7 @@ fun <T> ChoiceSheet(
 			}
 			else -> rows(choices)
 		}
+		more?.invoke(typed)
 	}
 }
 
@@ -95,7 +101,8 @@ fun ManyChoiceSheet(
 	onApply: (List<String>) -> Unit,
 	onLeave: () -> Unit,
 	ask: String,
-	create: @Composable (typed: String) -> String,
+	/** Without it only what is there can be chosen. */
+	create: (@Composable (typed: String) -> String)? = null,
 ) {
 	val query = rememberTextFieldState()
 	val typed = query.text.trim().toString()
@@ -109,10 +116,10 @@ fun ManyChoiceSheet(
 	BottomSheet(onLeave) {
 		Text(title, Modifier.padding(bottom = 10.dp).semantics { heading() }, style = Type.lead)
 		Field(query, ask, Modifier.padding(bottom = 10.dp), placeholder = ask, hasNameInside = false)
-		if (typed.isNotEmpty() && all.none { it.label.equals(typed, ignoreCase = true) })
-			ChoiceRow(Choice(typed, create(typed)) { Sign(R.drawable.lucide_plus, size = 16.dp, tint = look.inkSoft) }, "", isChosen = false) { toggle(typed) }
+		if (create != null && typed.isNotEmpty() && all.none { it.label.equals(typed, ignoreCase = true) })
+			ChoiceRow(Choice(typed, create(typed)) { Sign(R.drawable.lucide_plus, size = 16.dp, tint = look.inkSoft) }, "", isChosen = false, Role.Checkbox) { toggle(typed) }
 		for (choice in all.filter { typed.isEmpty() || foundIn(it.label, typed).isNotEmpty() })
-			ChoiceRow(choice, typed, isChosen = choice.value in picked) { toggle(choice.value) }
+			ChoiceRow(choice, typed, isChosen = choice.value in picked, Role.Checkbox) { toggle(choice.value) }
 		Button(
 			stringResource(R.string.ui_apply),
 			{
@@ -137,11 +144,11 @@ private fun ChoiceWord(text: String) {
 }
 
 @Composable
-private fun <T> ChoiceRow(choice: Choice<T>, typed: String, isChosen: Boolean, onClick: () -> Unit) {
+private fun <T> ChoiceRow(choice: Choice<T>, typed: String, isChosen: Boolean, role: Role = Role.RadioButton, onClick: () -> Unit) {
 	Row(
 		Modifier.fillMaxWidth()
 			.clip(Shapes.inner)
-			.selectable(isChosen, role = Role.RadioButton, onClick = onClick)
+			.then(if (role == Role.Checkbox) Modifier.toggleable(isChosen, role = role) { onClick() } else Modifier.selectable(isChosen, role = role, onClick = onClick))
 			.heightIn(min = 48.dp)
 			.padding(horizontal = 10.dp, vertical = 8.dp),
 		Arrangement.spacedBy(12.dp),

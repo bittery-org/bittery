@@ -24,6 +24,7 @@ import androidx.compose.foundation.text.input.clearText
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -95,7 +96,6 @@ import com.bittery.mobile.ui.items.address
 import com.bittery.mobile.ui.items.entry.EntryScreen
 import com.bittery.mobile.ui.items.entry.EntryViewModel
 import com.bittery.mobile.ui.items.entry.Saved
-import com.bittery.mobile.ui.items.entry.isWritable
 import com.bittery.mobile.ui.items.placeOf
 import com.bittery.mobile.ui.settings.AccountActions
 import com.bittery.mobile.ui.settings.AccountSheet
@@ -117,6 +117,15 @@ import com.bittery.mobile.ui.theme.appGround
 import com.bittery.mobile.ui.theme.look
 import com.bittery.mobile.ui.theme.medium
 import com.bittery.mobile.ui.theme.surface
+import com.bittery.mobile.ui.vaults.MembersScreen
+import com.bittery.mobile.ui.vaults.MembersViewModel
+import com.bittery.mobile.ui.vaults.UnreadableQuestion
+import com.bittery.mobile.ui.vaults.VaultFormScreen
+import com.bittery.mobile.ui.vaults.VaultFormViewModel
+import com.bittery.mobile.ui.vaults.VaultHead
+import com.bittery.mobile.ui.vaults.VaultWays
+import com.bittery.mobile.ui.vaults.isWritable
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
 /**
@@ -143,6 +152,7 @@ fun MainScreen(graph: AppGraph, root: RootViewModel, shown: Root.Main, places: N
 			val isClosed = account.waitingReason == AccountWaitingReason.ServerClosed
 			PlaceFrame(
 				items.query,
+				vaultHere(items, ways)?.let { stringResource(R.string.search_in_vault, it.name) } ?: stringResource(R.string.search_ask),
 				account.shownName,
 				onPerson = { isAccountOpen = true },
 				onNewAddress = if (isClosed) ({ root.enterNewAddress(accountId) }) else null,
@@ -164,7 +174,20 @@ fun MainScreen(graph: AppGraph, root: RootViewModel, shown: Root.Main, places: N
 				entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator(), rememberViewModelStoreNavEntryDecorator()),
 				entryProvider =
 					entryProvider {
-						entry<Place.Items>(metadata = asList) { frame { ItemsScreen(items, account.offline, copies, onOpen = { places.open(Place.Item(it)) }, onNew = ::make) } }
+						entry<Place.Items>(metadata = asList) { 
+							frame {
+								ItemsScreen(
+									items,
+									account.offline,
+									copies,
+									onOpen = { places.open(Place.Item(it)) },
+									onNew = ::make,
+									onNewVault = { places.open(Place.NewVault) },
+								) { vault, count, isClosed ->
+									VaultHead(vault, count, isClosed, accountId, account.shownName, graph.vaultDeeds, vaultWays(places) { items.goTo(ItemPlace.Everything) })
+								}
+							}
+						}
 						entry<Place.Item>(metadata = asDetail) { place ->
 							val model = viewModel { OpenItemViewModel(graph.core, accountId, place.itemId) }
 							OpenItemScreen(
@@ -217,6 +240,15 @@ fun MainScreen(graph: AppGraph, root: RootViewModel, shown: Root.Main, places: N
 						}
 						entry<Place.NewItem> { place -> Form(graph, account, itemId = null, place.vaultId, ways, places, newTitle, onNew = items.query::clearText) }
 						entry<Place.EditItem> { place -> Form(graph, account, place.itemId, vaultId = null, ways, places) }
+						entry<Place.NewVault> { VaultForm(graph, accountId, vaultId = null, items.places, places, onNew = { items.goTo(ItemPlace.Vault(it)) }) }
+						entry<Place.EditVault> { place -> VaultForm(graph, accountId, place.vaultId, items.places, places) }
+						entry<Place.Members> { place ->
+							// Somebody else may take it away meanwhile.
+							val vault = ways?.vaults?.find { it.vaultId == place.vaultId }
+							if (vault != null)
+								MembersScreen(viewModel { MembersViewModel(graph.core, accountId, place.vaultId) }, vault, accountId, graph.vaultDeeds) { places.removeLastOrNull() }
+							else if (ways != null) LaunchedEffect(Unit) { places.removeLastOrNull() }
+						}
 						entry<Place.Security> { frame {} }
 						entry<Place.Team> { frame {} }
 						entry<Place.Links> { frame { OwnLinksScreen(viewModel { OwnLinksViewModel(graph.core, accountId) }) } }
@@ -237,7 +269,9 @@ fun MainScreen(graph: AppGraph, root: RootViewModel, shown: Root.Main, places: N
 				if (isBesideItem) Modifier.fillMaxWidth(LIST_SHARE).align(Alignment.BottomStart)
 				else Modifier.widthIn(max = 480.dp).align(Alignment.BottomCenter),
 			) {
-				MessageLine(messages, if (isDockShown) Modifier else Modifier.safeDrawingPadding().padding(bottom = 12.dp))
+				// The button of a form stays free.
+				val above = if (places.last().isForm) 84.dp else 12.dp
+				MessageLine(messages, if (isDockShown) Modifier else Modifier.safeDrawingPadding().padding(bottom = above))
 				// Whoever writes needs the room.
 				if (isDockShown) Dock(places, onNew = { make("") })
 			}
@@ -267,6 +301,39 @@ fun MainScreen(graph: AppGraph, root: RootViewModel, shown: Root.Main, places: N
 			onLeave = { isAccountOpen = false },
 		)
 	if (isSigningOut) SignOutQuestion(graph.core, account) { isSigningOut = false }
+	graph.vaultDeeds.unreadable?.let { UnreadableQuestion(it) }
+}
+
+/** The Vault that somebody looks at. */
+@Composable
+private fun vaultHere(items: ItemsViewModel, ways: ItemPlacesProjection?): VaultProjection? {
+	val place by items.place.collectAsStateWithLifecycle()
+	return (place as? ItemPlace.Vault)?.let { here -> ways?.vaults?.find { it.vaultId == here.vaultId } }
+}
+
+private fun vaultWays(places: NavBackStack<NavKey>, onLeave: () -> Unit) =
+	object : VaultWays {
+		override fun edit(vault: VaultProjection) = places.open(Place.EditVault(vault.vaultId))
+
+		override fun showMembers(vault: VaultProjection) = places.open(Place.Members(vault.vaultId))
+
+		override fun leave() = onLeave()
+	}
+
+@Composable
+private fun VaultForm(graph: AppGraph, accountId: String, vaultId: String?, shown: StateFlow<ItemPlacesProjection?>, places: NavBackStack<NavKey>, onNew: (vaultId: String) -> Unit = {}) {
+	val ways = shown.collectAsStateWithLifecycle().value ?: return
+	val vault = ways.vaults.find { it.vaultId == vaultId }
+	if (vaultId != null && vault == null) return LaunchedEffect(Unit) { places.removeLastOrNull() }
+	VaultFormScreen(
+		viewModel { VaultFormViewModel(graph.core, graph.vaultDeeds, accountId, vault, shown) },
+		ways.vaults,
+		onBack = { places.removeLastOrNull() },
+		onSaved = {
+			places.removeLastOrNull()
+			if (vaultId == null) onNew(it)
+		},
+	)
 }
 
 /** The form of an Item. When it is saved, the Item itself is there again. */
@@ -289,7 +356,7 @@ private fun Form(
 		val into = writable.find { it.vaultId == vaultId } ?: writable.firstOrNull()
 		EntryViewModel(graph.core, account.accountId, itemId, title, into?.vaultId, account.displayIdentity?.name.orEmpty(), words.configuration.locales[0])
 	}
-	EntryScreen(model, ways, onBack = { places.removeLastOrNull() }) { saved ->
+	EntryScreen(model, ways, onNewVault = { name -> graph.vaultDeeds.make(account.accountId, name) }, onBack = { places.removeLastOrNull() }) { saved ->
 		if (saved !is Saved.Problem) places.removeLastOrNull()
 		when (saved) {
 			is Saved.Problem -> messages.say(Message(words.getString(saved.text), isProblem = true))

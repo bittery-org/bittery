@@ -20,7 +20,17 @@ extension Root {
 
 @MainActor @Observable
 final class RootModel {
-	private(set) var root = Root.loading { didSet { if root.openAccount != oldValue.openAccount { onLeave() } } }
+	private(set) var root = Root.loading {
+		didSet {
+			if root.openAccount == oldValue.openAccount { return }
+			onLeave()
+			if oldValue.openAccount == nil { return }
+			messages.end()
+			messages = Messages()
+		}
+	}
+	/// Those of the Account that is open end with it.
+	private(set) var messages = Messages()
 	/// Comes with every Lock and whenever another Account opens. No page can miss it, whatever lies above it.
 	var onLeave: () -> Void = {}
 	private(set) var accounts: [AccountStatus] = []
@@ -32,6 +42,8 @@ final class RootModel {
 	/// so nobody tries it a second time on its own.
 	private var refusing: Set<String> = []
 	private var isAdding = false
+	/// Why the Server opens the Account in sight no more.
+	private(set) var refusal: RuntimeErrorCode?
 	/// The Server has a new address, and somebody is about to enter it. Everything of the Account stays here.
 	private(set) var needsAddress = false
 	private let core: any CoreClient
@@ -48,9 +60,11 @@ final class RootModel {
 
 	func show(_ accountId: String) {
 		activeAccount.id = accountId
-		(isAdding, needsAddress) = (false, false)
+		(isAdding, needsAddress, refusal) = (false, false, nil)
 		decide()
 	}
+
+	func noteRefusal(_ code: RuntimeErrorCode) { refusal = code }
 
 	func addAccount(_ isAdding: Bool = true) {
 		self.isAdding = isAdding

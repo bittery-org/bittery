@@ -177,9 +177,13 @@ impl OperationRecord {
     }
 
     /// Whether it creates, changes or fills one of these Vaults itself.
+    pub(crate) fn changes_the_vault(&self, vault_id: &str) -> bool {
+        self.target.item_id().is_none() && self.vault_id() == vault_id
+    }
+
     pub(crate) fn changes_a_vault(&self, vaults: &[crate::VaultAccess]) -> bool {
         let mut vaults = vaults.iter();
-        self.target.item_id().is_none() && vaults.any(|vault| vault.vault_id == self.vault_id())
+        vaults.any(|vault| self.changes_the_vault(&vault.vault_id))
     }
 
     pub(crate) fn vault_id(&self) -> &str {

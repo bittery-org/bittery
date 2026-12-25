@@ -422,6 +422,9 @@ icon: string
 type: "vaultIconSuggested"
 } | {
 count: number
+type: "passwordsSeenCounted"
+} | {
+count: number
 type: "twinsCounted"
 } | {
 /**
@@ -1218,6 +1221,10 @@ category: ItemCategory
 title: string
 type: "countTwins"
 vaultId: string
+} | {
+accountId: string
+type: "countPasswordsSeen"
+vaultIds: string[]
 } | {
 link: string
 type: "readTotpLink"

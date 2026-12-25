@@ -23,6 +23,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.rememberNavBackStack
 import com.bittery.mobile.AppGraph
 import com.bittery.mobile.R
+import com.bittery.mobile.core.protocol.AccountAccessState
 import com.bittery.mobile.core.protocol.AccountStatus
 import com.bittery.mobile.platform.LocalPictures
 import com.bittery.mobile.ui.outside.BrokenStorageScreen
@@ -56,12 +57,14 @@ fun RootScreen(graph: AppGraph) {
 		opened?.let(behind::removeState)
 	}
 	LaunchedEffect(here) {
+		graph.messages.open = (here as? Root.Main)?.all?.filter { it.access == AccountAccessState.Unlocked }?.map { it.accountId }?.toSet().orEmpty()
 		if (here is Root.SignIn && !here.isOneMore) forget()
 		if (accountId != null && opened != null && opened != accountId) forget()
 		if (accountId != null) opened = accountId
 		if (here !is Root.Main) {
 			graph.pictures.forget()
 			graph.messages.forget()
+			graph.vaultDeeds.forget()
 		}
 	}
 	CompositionLocalProvider(LocalPictures provides graph.pictures) {
