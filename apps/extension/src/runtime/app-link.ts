@@ -122,7 +122,6 @@ export function createAppLink(
 		shown = state.colors;
 		showColors(shown);
 	};
-	client.session().subscribe(lookAlike);
 
 	/** Resolves to whether one of them is open then. */
 	const ask = async (requests: readonly UnlockKeyRequest[]) => {
@@ -184,27 +183,51 @@ export function createAppLink(
 			if (app !== mine) return;
 			if (message === NO_APP)
 				return void client.followDesktopApp(id, []).catch(() => {});
-			// Whoever cannot follow must not go on with what was said before.
-			if (message.type === "state")
-				follow(mine, message).catch(() => mine.disconnect());
+			if (message.type === "state") followOrLeave(mine, message);
 			else void open(message.answer);
 		});
-		mine.onDisconnect.addListener(() => {
-			if (app !== mine) return;
-			const wasThere = state !== undefined;
-			app = undefined;
-			state = undefined;
-			hasRefused = false;
-			for (const answer of [...waiting.values()]) answer(false);
-			tellWindows();
-			void client.followDesktopApp(id, null).catch(() => {});
-			if (!wasThere) return settle();
-			begin();
-			// The next native host waits for the app by itself.
-			lookedAt = Number.NEGATIVE_INFINITY;
-			setTimeout(look, againAfterMs);
-		});
+		mine.onDisconnect.addListener(() => leave(mine, againAfterMs));
 	};
+	/** Whoever cannot follow must not go on with what was said before. */
+	const followOrLeave = (mine: Port, next: State) =>
+		void follow(mine, next).catch(() => {
+			// Chrome tells only the other end about this.
+			mine.disconnect();
+			leave(mine, lookEveryMs);
+		});
+	/** The app is gone, whoever has ended it. Core hears it, and the own clock counts again. */
+	const leave = (mine: Port, againAfter: number) => {
+		if (app !== mine) return;
+		const wasThere = state !== undefined;
+		app = undefined;
+		state = undefined;
+		hasRefused = false;
+		for (const answer of [...waiting.values()]) answer(false);
+		tellWindows();
+		void client.followDesktopApp(id, null).catch(() => {});
+		if (!wasThere) return settle();
+		begin();
+		// The next native host waits for the app by itself.
+		setTimeout(() => {
+			lookedAt = Number.NEGATIVE_INFINITY;
+			look();
+		}, againAfter);
+	};
+	/** Somebody signed in after the app had said this. It is about that Account as well. */
+	const known = () =>
+		client
+			.session()
+			.getSnapshot()
+			.accounts.filter(({ access }) => access !== "signedOut")
+			.map(({ accountId }) => accountId);
+	let followedBy: readonly string[] = [];
+	client.session().subscribe(() => {
+		lookAlike();
+		const accounts = known();
+		const isNew = accounts.some((it) => !followedBy.includes(it));
+		followedBy = accounts;
+		if (isNew && app && state) followOrLeave(app, state);
+	});
 
 	const unlock = async (withBiometrics = biometrics() !== null) => {
 		const locked = inApp().filter(({ access }) => access === "locked");

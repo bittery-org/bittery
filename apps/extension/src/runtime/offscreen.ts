@@ -3,7 +3,8 @@
  * Extension is locked as soon as this document is gone.
  *
  * Its storage is `localStorage`, `sessionStorage` and IndexedDB, as on the Web. No content script can
- * read those, unlike `chrome.storage`. The Session at the Server ends with the document.
+ * read those, unlike `chrome.storage`. The Session is gone with the document, unless the desktop app has the
+ * Account: then Core also keeps it sealed.
  */
 
 import {

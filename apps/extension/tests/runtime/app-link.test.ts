@@ -14,8 +14,10 @@ function port<Received>() {
 	const received: Received[] = [];
 	const onMessage: ((message: unknown) => void)[] = [];
 	const onDisconnect: (() => void)[] = [];
+	const end = { isClosed: false };
 	return {
 		received,
+		end,
 		say: (message: unknown) => {
 			for (const listen of onMessage) listen(message);
 			return settle();
@@ -26,7 +28,10 @@ function port<Received>() {
 		},
 		port: {
 			postMessage: (message: Received) => received.push(message),
-			disconnect: () => {},
+			// As in Chrome, only the other end hears of it.
+			disconnect: () => {
+				end.isClosed = true;
+			},
 			onMessage: { addListener: (it: never) => onMessage.push(it) },
 			onDisconnect: { addListener: (it: never) => onDisconnect.push(it) },
 		} as unknown as chrome.runtime.Port,
@@ -46,15 +51,21 @@ async function setUp() {
 		},
 		asksFor: [] as string[],
 		opens: true,
+		refuses: false,
 	};
+	const listeners = new Set<() => void>();
 	const requests = () => core.asksFor.map((requestId) => ({ requestId }));
 	const client = {
 		session: () => ({
-			subscribe: () => () => {},
+			subscribe: (listener: () => void) => {
+				listeners.add(listener);
+				return () => listeners.delete(listener);
+			},
 			getSnapshot: () => ({ state: "locked", accounts: [core.account] }),
 		}),
 		followDesktopApp: async (_: string, accounts: unknown) => {
 			followed.push(accounts);
+			if (core.refuses && accounts !== null) throw new Error("no storage");
 			return requests();
 		},
 		requestUnlockKey: async () => requests(),
@@ -85,7 +96,11 @@ async function setUp() {
 			biometrics: TOUCH_ID,
 			...more,
 		});
-	return { link, core, followed, colors, apps, last, hear };
+	const change = () => {
+		for (const listener of listeners) listener();
+		return settle();
+	};
+	return { link, core, followed, colors, apps, last, hear, change };
 }
 
 test("Core hears all that the app says, and its requests go to the app", async () => {
@@ -224,4 +239,33 @@ test("the colours follow only an app that has the same Account", async () => {
 	await hear();
 	await hear({ colors: "light" });
 	expect(colors).toEqual(["dark", "light"]);
+});
+
+test("when Core cannot follow, it hears that the app is gone, and later it is tried again", async () => {
+	const { core, followed, apps, last, hear } = await setUp();
+	core.refuses = true;
+	const accounts = [{ serverUrl: "s", userId: "u", isOpen: true }];
+	await hear({ accounts });
+	expect(last().end.isClosed).toBe(true);
+	expect(followed).toEqual([accounts, null]);
+	core.refuses = false;
+	expect(apps).toHaveLength(1);
+	await settle(130);
+	expect(apps).toHaveLength(2);
+	await hear({ accounts });
+	expect(followed.at(-1)).toEqual(accounts);
+});
+
+test("what the app has said counts for an Account that comes later", async () => {
+	const { core, followed, hear, change } = await setUp();
+	await change();
+	const accounts = [{ serverUrl: "s", userId: "u", isOpen: false }];
+	await hear({ accounts });
+	await change();
+	expect(followed).toEqual([accounts]);
+	core.account = { accountId: "b", access: "unlocked" };
+	await change();
+	expect(followed).toEqual([accounts, accounts]);
+	await change();
+	expect(followed).toHaveLength(2);
 });

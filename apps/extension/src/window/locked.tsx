@@ -1,9 +1,4 @@
-import {
-	pauseAfter,
-	useAttempt,
-	usePause,
-	wayOf,
-} from "@bittery/app/for-extension";
+import { pauseAfter, useAttempt, usePause } from "@bittery/app/for-extension";
 import { transportErrorCode } from "@bittery/client-runtime/client";
 import {
 	deriveActiveAccountDisplayIdentity,
@@ -15,79 +10,27 @@ import {
 	useRuntimeSession,
 } from "@bittery/client-runtime/react";
 import { Avatar, Button, cn, toast } from "@bittery/ui";
-import { IconChevronDown, IconFingerprint } from "@bittery/ui/icons";
+import { IconChevronDown } from "@bittery/ui/icons";
 import { type ReactNode, useRef, useState } from "react";
 import { useI18n } from "@/providers/i18n-provider";
 import { AccountMenu } from "./account-menu";
-import { tellApp, useApp } from "./app";
+import { useIsOpenedByApp } from "./app";
 import { Door } from "./frame";
+import { OpenInApp } from "./open-in-app";
 
-/** The desktop app opens it, unless it does not have the Account or cannot open it here. */
 export function Locked({ onAddAccount }: { onAddAccount: () => void }) {
-	const { accounts, accountId, waitingReason } = useRuntimeSession();
-	const app = useApp();
-	const { inDesktopApp } =
-		accounts.find((it) => it.accountId === accountId) ?? {};
-	const isHere =
-		!inDesktopApp ||
-		(inDesktopApp === "unlocked" &&
-			(app?.hasRefused || waitingReason === "reauthenticationRequired"));
-	return isHere ? (
-		<WithPassword onAddAccount={onAddAccount} />
-	) : (
-		<WithApp
-			onAddAccount={onAddAccount}
-			isOpenThere={inDesktopApp === "unlocked"}
-		/>
-	);
-}
-
-function WithApp({
-	onAddAccount,
-	isOpenThere,
-}: {
-	onAddAccount: () => void;
-	isOpenThere: boolean;
-}) {
-	const { m } = useI18n();
-	const biometrics = useApp()?.biometrics ?? null;
-	const unlock = (withBiometrics: boolean) =>
-		void tellApp({ type: "unlock", withBiometrics });
-	const hasFinger = biometrics !== null && !isOpenThere;
+	const { accounts, accountId } = useRuntimeSession();
+	const account = accounts.find((it) => it.accountId === accountId);
+	if (!useIsOpenedByApp(account))
+		return <WithPassword onAddAccount={onAddAccount} />;
 	return (
-		<Who
-			text={
-				!hasFinger
-					? m.window_app_text_password()
-					: biometrics.kind === "touchId"
-						? m.window_app_text_touch()
-						: m.window_app_text_way({ way: wayOf(biometrics, m) })
-			}
-			onAddAccount={onAddAccount}
-		>
-			<div className="mt-auto grid gap-1.5">
-				<Button
-					// biome-ignore lint/a11y/noAutofocus: the window asks for nothing else
-					autoFocus
-					variant="main"
-					size="big"
-					className="h-11"
-					onClick={() => unlock(hasFinger)}
-				>
-					{hasFinger && <IconFingerprint />}
-					{hasFinger
-						? wayOf(biometrics, m)
-						: isOpenThere
-							? m.unlock_action()
-							: m.window_app_password()}
-				</Button>
-				{hasFinger && (
-					<Button variant="quiet" onClick={() => unlock(false)}>
-						{m.window_app_password()}
-					</Button>
-				)}
-			</div>
-		</Who>
+		<OpenInApp account={account}>
+			{(text, buttons) => (
+				<Who text={text} onAddAccount={onAddAccount}>
+					{buttons}
+				</Who>
+			)}
+		</OpenInApp>
 	);
 }
 

@@ -4,7 +4,6 @@
  */
 
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { wholeAddress } from "@bittery/shared/server-address";
 import {
@@ -38,7 +37,10 @@ let start: () => DesktopApp;
 
 test.beforeAll(async () => {
 	test.setTimeout(900_000);
-	home = mkdtempSync(path.join(tmpdir(), "bittery-desktop-"));
+	// The app takes only a place where nobody else can write, and that is no folder for temporary files.
+	const cache = path.dirname(BUILT_EXTENSION);
+	mkdirSync(cache, { recursive: true });
+	home = mkdtempSync(path.join(cache, "desktop-"));
 	program = buildDesktopApp(home);
 	await build({ ...config, configFile: false, logLevel: "warn" });
 	website = await openWebsite();
@@ -95,6 +97,12 @@ const expectSession = (page: Page, state: string) =>
 	expect.poll(() => session(page), { timeout: 20_000 }).toBe(state);
 const expectApp = (said: string) =>
 	expect.poll(() => app.said, { timeout: 20_000 }).toContain(said);
+/** The window waits a moment, because a website can choose when it opens. */
+const clickCalmly = async (page: Page, name: string) => {
+	await expect(page.getByRole("button", { name })).toBeVisible();
+	await page.waitForTimeout(700);
+	await page.getByRole("button", { name }).click();
+};
 const ask = async (order: string, said: string) => {
 	app.said.length = 0;
 	app.tell(order);
@@ -116,7 +124,7 @@ test("whoever has unlocked the app has unlocked the extension", async () => {
 	// Somebody has locked the extension by hand, so it waits for a click or for the app to lock.
 	await page.reload();
 	await expect(page.getByText("opens together with")).toBeVisible();
-	await page.getByRole("button", { name: "Unlock" }).click();
+	await clickCalmly(page, "Unlock");
 	await expectSession(page, "unlocked");
 	await expect.poll(() => inApp(page)).toBe("unlocked");
 
@@ -135,10 +143,32 @@ test("a finger opens both, and the lock closes both", async () => {
 	await expectSession(page, "locked");
 	await ask("look", "locked");
 
+	// What comes too early was meant for something else.
+	await page.reload();
 	await page.getByRole("button", { name: "Touch ID" }).click();
+	await page.keyboard.press("Enter");
+	await ask("look", "locked");
+	expect(app.said).not.toContain("finger");
+	await clickCalmly(page, "Touch ID");
 	await expectApp("finger");
 	await expectSession(page, "unlocked");
 	await ask("look", "open");
+	await page.close();
+});
+
+test("a passkey also asks for the app while that has locked, and not for a password", async () => {
+	await ask("lock", "locked");
+	const page = await browser.newPage();
+	await page.goto(website.url);
+	await page.click("#create");
+	const window = await openWindow();
+	await expect(window.getByText("Create a passkey?")).toBeVisible();
+	await expect(window.getByPlaceholder("Master password")).toHaveCount(0);
+	await expect(window.getByLabel("Master password")).toHaveCount(0);
+	await clickCalmly(window, "Touch ID");
+	await expectApp("finger");
+	await window.getByRole("button", { name: "Create" }).click();
+	await expect(page.locator("output")).toContainText("made");
 	await page.close();
 });
 
