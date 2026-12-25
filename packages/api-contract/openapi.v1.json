@@ -16493,13 +16493,17 @@
         "type": "object",
         "required": [
           "encryptedMasterKey",
-          "recoveryKeyHint"
+          "recoveryKeyHint",
+          "recoveryKeyProof"
         ],
         "properties": {
           "encryptedMasterKey": {
             "type": "string"
           },
           "recoveryKeyHint": {
+            "type": "string"
+          },
+          "recoveryKeyProof": {
             "type": "string"
           }
         },
@@ -16652,10 +16656,16 @@
           "encryptedPrivateKey",
           "encryptedMasterKey",
           "recoveryKeyHint",
+          "recoveryKeyProof",
+          "currentRecoveryKeyProof",
           "encryptedVaultKeys",
           "kdfParams"
         ],
         "properties": {
+          "currentRecoveryKeyProof": {
+            "type": "string",
+            "description": "Of the Recovery Key that the person has typed."
+          },
           "encryptedMasterKey": {
             "type": "string"
           },
@@ -16674,6 +16684,10 @@
           },
           "recoveryKeyHint": {
             "type": "string"
+          },
+          "recoveryKeyProof": {
+            "type": "string",
+            "description": "Of the new Recovery Key."
           },
           "recoveryToken": {
             "type": "string"
@@ -17092,6 +17106,7 @@
           "encryptedPrivateKey",
           "encryptedMasterKey",
           "recoveryKeyHint",
+          "recoveryKeyProof",
           "encryptedVaultKey",
           "kdfParams"
         ],
@@ -17126,6 +17141,10 @@
           },
           "recoveryKeyHint": {
             "type": "string"
+          },
+          "recoveryKeyProof": {
+            "type": "string",
+            "description": "Proves the Recovery Key at a recovery. The Server stores only its SHA-256."
           },
           "secretKeyHint": {
             "type": "string"

@@ -519,6 +519,7 @@ impl Runtime {
             | Request::CompleteSignup { .. }
             | Request::SendRecoveryCode { .. }
             | Request::VerifyRecovery { .. }
+            | Request::PrepareRecovery { .. }
             | Request::RecoverAccount { .. }
             | Request::DiscardAccountSetup) => {
                 self.request_account_setup(request, cancelled()).await

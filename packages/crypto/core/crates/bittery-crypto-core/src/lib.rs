@@ -48,8 +48,8 @@ pub use passkey::{
     FLAG_BS, FLAG_UP, FLAG_UV, PASSKEY_AAGUID,
 };
 pub use recovery::{
-    decrypt_master_key, derive_recovery_encryption_key, encrypt_master_key, generate_recovery_key,
-    validate_recovery_key,
+    decrypt_master_key, derive_recovery_encryption_key, derive_recovery_key_proof,
+    encrypt_master_key, generate_recovery_key, validate_recovery_key,
 };
 pub use rsa::{generate_rsa_key_pair, rsa_decrypt, rsa_encrypt, RsaKeyPair};
 pub use secret_key::{generate_secret_key, get_secret_key_hint, validate_secret_key};

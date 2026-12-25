@@ -210,9 +210,9 @@ export type RecoverAccountInput = Omit<
 	"type"
 >;
 /** `accountId: null`: the Account has the new credentials, but this Device could not open it. */
-export type RuntimeAccountRecovery = Extract<
-	RuntimeResponse,
-	{ type: "accountRecovered" | "recoveryKeyRejected" }
+export type RuntimeAccountRecovery = Omit<
+	Extract<RuntimeResponse, { type: "accountRecovered" }>,
+	"type"
 >;
 export type PrepareAccountKeyInput = Omit<
 	Extract<RuntimeRequest, { type: "prepareAccountKey" }>,
@@ -801,7 +801,15 @@ export interface RuntimeClient {
 		options?: RuntimeCallOptions,
 	): Promise<boolean>;
 	/**
-	 * Replaces the master password and the Secret Key. After `CONNECTION_REQUIRED`,
+	 * Checks the Recovery Key and answers with the two keys of the new sheet, which count from
+	 * `recoverAccount` on. `null` means that this Recovery Key does not open the Account.
+	 */
+	prepareRecovery(
+		recoveryKey: string,
+		options?: RuntimeCallOptions,
+	): Promise<RuntimeSignupKit | null>;
+	/**
+	 * Replaces the master password and both keys. After `CONNECTION_REQUIRED`,
 	 * `RETRYABLE_TRANSPORT` and `RATE_LIMITED` nothing was changed and the call can be repeated; any
 	 * other error ends the recovery. `OUTCOME_UNKNOWN` is the only one after which the credentials may be new.
 	 */
@@ -1596,15 +1604,23 @@ export function createRuntimeClient(
 			);
 			return accepted;
 		},
-		async recoverAccount(input, callOptions) {
+		async prepareRecovery(recoveryKey, callOptions) {
 			const answer = await call(
-				{ type: "recoverAccount", ...input },
-				["accountRecovered", "recoveryKeyRejected"] as const,
+				{ type: "prepareRecovery", recoveryKey },
+				["recoveryPrepared", "recoveryKeyRejected"] as const,
 				callOptions,
 			);
-			if (answer.type === "accountRecovered" && answer.accountId !== null)
-				session.select(answer.accountId);
-			return answer;
+			if (answer.type === "recoveryKeyRejected") return null;
+			return { secretKey: answer.secretKey, recoveryKey: answer.recoveryKey };
+		},
+		async recoverAccount(input, callOptions) {
+			const { accountId } = await call(
+				{ type: "recoverAccount", ...input },
+				"accountRecovered",
+				callOptions,
+			);
+			if (accountId !== null) session.select(accountId);
+			return { accountId };
 		},
 		async prepareAccountKey(input, callOptions) {
 			const { key } = await call(

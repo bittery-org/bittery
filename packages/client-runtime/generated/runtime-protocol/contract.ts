@@ -335,8 +335,11 @@ type: "recoveryCodeChecked"
 } | {
 type: "recoveryKeyRejected"
 } | {
-accountId: (string | null)
+recoveryKey: string
 secretKey: string
+type: "recoveryPrepared"
+} | {
+accountId: (string | null)
 type: "accountRecovered"
 } | {
 type: "accountSetupDiscarded"
@@ -1001,8 +1004,10 @@ insecureTransportConfirmed: boolean
 serverUrl: string
 type: "verifyRecovery"
 } | {
-newMasterPassword: string
 recoveryKey: string
+type: "prepareRecovery"
+} | {
+newMasterPassword: string
 type: "recoverAccount"
 } | {
 type: "discardAccountSetup"

@@ -1,9 +1,9 @@
 use super::{
     bad_request_handler_error, enforce_window_limit, hash_normalized_email,
-    login::load_auth_vault_keys_page, request_ip_key, validate_hex_string, validate_resource_id,
-    validated_name, AuthSessionUserResponse, CheckEmailInput, CheckEmailResponse,
-    RegistrationStatusResponse, SignupInput, SignupResponse, SignupWithInvitationInput,
-    ValidatedKdfProfile,
+    login::load_auth_vault_keys_page, recovery_key_proof_hash, request_ip_key, validate_hex_string,
+    validate_resource_id, validated_name, AuthSessionUserResponse, CheckEmailInput,
+    CheckEmailResponse, RegistrationStatusResponse, SignupInput, SignupResponse,
+    SignupWithInvitationInput, ValidatedKdfProfile,
 };
 use bittery_crypto_core::normalize_email;
 use sha2::{Digest, Sha256};
@@ -103,6 +103,7 @@ pub(crate) async fn signup(
             encrypted_private_key: &input.encrypted_private_key,
             encrypted_master_key: Some(&input.encrypted_master_key),
             recovery_key_hint: Some(&input.recovery_key_hint),
+            recovery_key_proof_hash: &recovery_key_proof_hash(&input.recovery_key_proof)?,
             kdf_profile,
         },
     )
@@ -215,6 +216,7 @@ pub(crate) async fn signup_with_invitation(
             encrypted_private_key: &input.encrypted_private_key,
             encrypted_master_key: Some(&input.encrypted_master_key),
             recovery_key_hint: Some(&input.recovery_key_hint),
+            recovery_key_proof_hash: &recovery_key_proof_hash(&input.recovery_key_proof)?,
             kdf_profile,
         },
     )
@@ -352,6 +354,7 @@ struct CreateUserParams<'a> {
     encrypted_private_key: &'a str,
     encrypted_master_key: Option<&'a str>,
     recovery_key_hint: Option<&'a str>,
+    recovery_key_proof_hash: &'a str,
     kdf_profile: ValidatedKdfProfile,
 }
 
@@ -360,7 +363,7 @@ async fn insert_user_account(
     params: CreateUserParams<'_>,
 ) -> Result<(), AppError> {
     query(
-        "INSERT INTO \"user\" (id, email, name, email_verified, secret_key_hint, srp_salt, srp_verifier, public_key, encrypted_private_key, encrypted_master_key, recovery_key_hint, kdf_algorithm, kdf_iterations, kdf_schema_version, recovery_key_created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, CASE WHEN $10::text IS NOT NULL THEN now() END)",
+        "INSERT INTO \"user\" (id, email, name, email_verified, secret_key_hint, srp_salt, srp_verifier, public_key, encrypted_private_key, encrypted_master_key, recovery_key_hint, kdf_algorithm, kdf_iterations, kdf_schema_version, recovery_key_proof_hash, recovery_key_created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, CASE WHEN $10::text IS NOT NULL THEN now() END)",
     )
     .bind(params.user_id)
     .bind(params.email)
@@ -376,6 +379,7 @@ async fn insert_user_account(
     .bind(params.kdf_profile.algorithm)
     .bind(params.kdf_profile.iterations)
     .bind(params.kdf_profile.schema_version)
+    .bind(params.recovery_key_proof_hash)
     .execute(transaction.as_mut())
     .await
     .map_err(|e| {
@@ -453,6 +457,7 @@ fn validate_signup_input(input: &SignupInput) -> Result<ValidatedKdfProfile, App
     validate_hex_string(&input.srp_verifier, "Invalid SRP verifier")?;
     validate_encrypted_vault_key(&input.encrypted_vault_key)?;
     validate_first_vault_name(input.vault_name.as_deref())?;
+    recovery_key_proof_hash(&input.recovery_key_proof)?;
     ValidatedKdfProfile::try_from(&input.kdf_params)
 }
 
@@ -470,6 +475,7 @@ fn validate_signup_with_invitation_input(
     validate_hex_string(&input.srp_verifier, "Invalid SRP verifier")?;
     validate_encrypted_vault_key(&input.encrypted_vault_key)?;
     validate_first_vault_name(input.vault_name.as_deref())?;
+    recovery_key_proof_hash(&input.recovery_key_proof)?;
     ValidatedKdfProfile::try_from(&input.kdf_params)
 }
 

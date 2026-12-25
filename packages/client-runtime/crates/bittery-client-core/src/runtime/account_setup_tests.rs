@@ -39,6 +39,7 @@ struct StoredUser {
     public_key: String,
     encrypted_private_key: String,
     encrypted_master_key: String,
+    recovery_key_proof: String,
     srp_salt: String,
     srp_verifier: String,
     secret_key_hint: String,
@@ -242,6 +243,7 @@ impl SetupServer {
         let mut user = state.users.remove(&email).unwrap();
         if change == "recovery-key" {
             user.encrypted_master_key = text("encryptedMasterKey");
+            user.recovery_key_proof = text("recoveryKeyProof");
             state.users.insert(email, user);
             return Some((200, json!({ "success": true })));
         }
@@ -254,6 +256,7 @@ impl SetupServer {
         user.srp_verifier = text("srpVerifier");
         user.encrypted_private_key = text("encryptedPrivateKey");
         user.encrypted_master_key.clear();
+        user.recovery_key_proof.clear();
         let email = match change {
             "email-changes" => text("newEmail"),
             "secret-key-rotations" => {
@@ -367,6 +370,7 @@ impl SetupServer {
                         public_key: text("publicKey"),
                         encrypted_private_key: text("encryptedPrivateKey"),
                         encrypted_master_key: text("encryptedMasterKey"),
+                        recovery_key_proof: text("recoveryKeyProof"),
                         srp_salt: text("srpSalt"),
                         srp_verifier: text("srpVerifier"),
                         secret_key_hint: text("secretKeyHint"),
@@ -445,6 +449,9 @@ impl SetupServer {
                     return (401, problem(401, "Invalid recovery session"));
                 }
                 let user = state.users.get_mut(EMAIL).unwrap();
+                if user.recovery_key_proof != text("currentRecoveryKeyProof") {
+                    return (401, problem(401, "Invalid Recovery Key"));
+                }
                 user.vault_keys.extend(state.vaults_created_meanwhile.pop());
                 if let Some(next) = state.next_key.take() {
                     let replaced = user.vault_keys.iter_mut().find(|(id, ..)| *id == next.0);
@@ -458,6 +465,7 @@ impl SetupServer {
                 user.srp_verifier = text("srpVerifier");
                 user.encrypted_private_key = text("encryptedPrivateKey");
                 user.encrypted_master_key = text("encryptedMasterKey");
+                user.recovery_key_proof = text("recoveryKeyProof");
                 user.secret_key_hint = text("secretKeyHint");
                 (200, json!({}))
             }
@@ -660,24 +668,44 @@ impl Device {
         .unwrap()
     }
 
-    async fn recover(&self, recovery_key: &str) -> Result<RuntimeResponse, RuntimeError> {
+    async fn try_recovery_key(&self, key: &str) -> Result<RuntimeResponse, RuntimeError> {
+        self.request(RuntimeRequest::PrepareRecovery {
+            recovery_key: key.into(),
+        })
+        .await
+    }
+
+    /// Answers the new sheet, which does not count yet.
+    async fn prepare_recovery(&self, kit: &Kit) -> Kit {
+        match self.try_recovery_key(&kit.recovery_key).await.unwrap() {
+            RuntimeResponse::RecoveryPrepared {
+                secret_key,
+                recovery_key,
+            } => Kit {
+                secret_key: secret_key.to_string(),
+                recovery_key: recovery_key.to_string(),
+            },
+            _ => panic!("the Recovery Key must open the Account"),
+        }
+    }
+
+    async fn recover(&self) -> Result<RuntimeResponse, RuntimeError> {
         self.request(RuntimeRequest::RecoverAccount {
-            recovery_key: recovery_key.into(),
             new_master_password: NEW_PASSWORD.into(),
         })
         .await
     }
 
-    /// Answers the new Secret Key.
-    async fn change_the_password(&self, kit: &Kit) -> String {
+    async fn change_the_password(&self, kit: &Kit) -> Kit {
         self.verify(CODE).await;
-        match self.recover(&kit.recovery_key).await.unwrap() {
+        let new = self.prepare_recovery(kit).await;
+        assert!(matches!(
+            self.recover().await.unwrap(),
             RuntimeResponse::AccountRecovered {
-                account_id: Some(_),
-                secret_key,
-            } => secret_key.to_string(),
-            _ => panic!("the recovery must open the Account"),
-        }
+                account_id: Some(_)
+            }
+        ));
+        new
     }
 
     async fn sign_in(
@@ -797,29 +825,34 @@ async fn no_secret_leaves_core_except_the_two_keys_of_the_kit() {
     let server = SetupServer::new();
     let (device, kit, _) = Device::signed_up(&server).await;
     device.verify(CODE).await;
-    let recovered = device.recover(&kit.recovery_key).await.unwrap();
-    let RuntimeResponse::AccountRecovered { secret_key, .. } = &recovered else {
-        panic!("the recovery must succeed")
-    };
+    let new = device.prepare_recovery(&kit).await;
+    let recovered = device.recover().await.unwrap();
 
     let sent = server.all_sent();
     let status = serde_json::to_string(&runtime_status(&device.runtime)).unwrap();
     let debug = format!(
-        "{recovered:?} {:?} {:?} {:?}",
+        "{recovered:?} {:?} {:?} {:?} {:?} {:?}",
         signup_with(Some("invitation-token-secret")),
-        RuntimeRequest::RecoverAccount {
+        RuntimeRequest::PrepareRecovery {
             recovery_key: kit.recovery_key.as_str().into(),
+        },
+        RuntimeRequest::RecoverAccount {
             new_master_password: NEW_PASSWORD.into(),
         },
         RuntimeResponse::SignupPrepared {
             secret_key: kit.secret_key.as_str().into(),
             recovery_key: kit.recovery_key.as_str().into(),
+        },
+        RuntimeResponse::RecoveryPrepared {
+            secret_key: new.secret_key.as_str().into(),
+            recovery_key: new.recovery_key.as_str().into(),
         }
     );
     for secret in [
         &*kit.secret_key,
         &*kit.recovery_key,
-        secret_key,
+        &*new.secret_key,
+        &*new.recovery_key,
         PASSWORD,
         NEW_PASSWORD,
         "PRIVATE KEY",
@@ -830,7 +863,7 @@ async fn no_secret_leaves_core_except_the_two_keys_of_the_kit() {
     }
     assert!(!debug.contains("token-secret"));
     let answered = serde_json::to_string(&recovered).unwrap();
-    assert!(!answered.contains("token-secret") && !answered.contains(&kit.recovery_key));
+    assert!(!answered.contains("token-secret") && !answered.contains(&new.secret_key));
 }
 
 #[tokio::test]
@@ -962,7 +995,7 @@ async fn every_request_names_the_language_of_the_app() {
 }
 
 #[tokio::test]
-async fn recovery_replaces_the_credentials_and_keeps_the_recovery_key() {
+async fn recovery_replaces_the_password_and_both_keys() {
     let server = SetupServer::new();
     let (_, kit, _) = Device::signed_up(&server).await;
     let master_unlock_key = open_as_the_person(&server.user(), PASSWORD, &kit);
@@ -986,8 +1019,9 @@ async fn recovery_replaces_the_credentials_and_keeps_the_recovery_key() {
         device.verify("000000").await,
         RuntimeResponse::RecoveryCodeChecked { accepted: false }
     );
+    let too_early = device.try_recovery_key(&kit.recovery_key).await;
     assert_eq!(
-        device.recover(&kit.recovery_key).await.unwrap_err().code,
+        too_early.unwrap_err().code,
         RuntimeErrorCode::AuthorityMissing
     );
     assert_eq!(
@@ -998,16 +1032,28 @@ async fn recovery_replaces_the_credentials_and_keeps_the_recovery_key() {
     let another = bittery_crypto_core::generate_recovery_key();
     for wrong in ["R1-ABC", &another] {
         assert_eq!(
-            device.recover(wrong).await.unwrap(),
+            device.try_recovery_key(wrong).await.unwrap(),
             RuntimeResponse::RecoveryKeyRejected
         );
     }
     server.set_offline(true);
+    let offline = device.try_recovery_key(&kit.recovery_key).await;
     assert_eq!(
-        device.recover(&kit.recovery_key).await.unwrap_err().code,
+        offline.unwrap_err().code,
         RuntimeErrorCode::ConnectionRequired
     );
     server.set_offline(false);
+    let new_kit = device.prepare_recovery(&kit).await;
+    assert_ne!(new_kit.secret_key, kit.secret_key);
+    assert_ne!(new_kit.recovery_key, kit.recovery_key);
+    // Whoever only looks at the new sheet has changed nothing, and a lost connection keeps it.
+    server.set_offline(true);
+    assert_eq!(
+        device.recover().await.unwrap_err().code,
+        RuntimeErrorCode::ConnectionRequired
+    );
+    server.set_offline(false);
+    open_as_the_person(&server.user(), PASSWORD, &kit);
     assert!(server
         .sent("auth/recovery-sessions/reset-password")
         .is_empty());
@@ -1015,24 +1061,18 @@ async fn recovery_replaces_the_credentials_and_keeps_the_recovery_key() {
     for request in ["recovery-sessions/data", "/reset-password"] {
         server.state.lock().unwrap().too_often = Some(request);
         assert_eq!(
-            device.recover(&kit.recovery_key).await.unwrap_err().code,
+            device.recover().await.unwrap_err().code,
             RuntimeErrorCode::RateLimited
         );
     }
 
-    let RuntimeResponse::AccountRecovered {
-        account_id: Some(_),
-        secret_key,
-    } = device.recover(&kit.recovery_key).await.unwrap()
-    else {
-        panic!("the recovery must open the Account")
-    };
+    assert!(matches!(
+        device.recover().await.unwrap(),
+        RuntimeResponse::AccountRecovered {
+            account_id: Some(_)
+        }
+    ));
     assert_eq!(device.access(), [AccountAccessState::Unlocked]);
-    let new_kit = Kit {
-        secret_key: secret_key.to_string(),
-        recovery_key: kit.recovery_key.clone(),
-    };
-    assert_ne!(new_kit.secret_key, kit.secret_key);
     open_as_the_person(&server.user(), NEW_PASSWORD, &new_kit);
     let sent = &server.sent("auth/recovery-sessions/reset-password")[1];
     assert_eq!(sent["encryptedVaultKeys"].as_array().unwrap().len(), 2);
@@ -1044,6 +1084,14 @@ async fn recovery_replaces_the_credentials_and_keeps_the_recovery_key() {
         .sign_in(NEW_PASSWORD, &new_kit.secret_key)
         .await
         .unwrap();
+
+    // The old sheet opens nothing any more, also with a new code. The new one does.
+    other.verify(CODE).await;
+    assert_eq!(
+        other.try_recovery_key(&kit.recovery_key).await.unwrap(),
+        RuntimeResponse::RecoveryKeyRejected
+    );
+    other.prepare_recovery(&new_kit).await;
 }
 
 #[tokio::test]
@@ -1062,9 +1110,8 @@ async fn a_recovery_goes_on_when_a_vault_gets_a_new_key_meanwhile() {
     server.state.lock().unwrap().next_key = Some((vault_id.clone(), wrapped.unwrap(), 2));
     let device = Device::new(&server).await;
 
-    let secret_key = device.change_the_password(&kit).await;
+    let kit = device.change_the_password(&kit).await;
 
-    let kit = Kit { secret_key, ..kit };
     let master_unlock_key = open_as_the_person(&server.user(), NEW_PASSWORD, &kit);
     let context = VaultKeyWrapContext::new(&vault_id, &user.id, 2);
     let stored = &server.user().vault_keys[0].1;
@@ -1102,8 +1149,9 @@ async fn a_lost_reset_reply_is_settled_by_signing_in() {
             .insert(EMAIL.into(), user);
         let device = Device::new(&server).await;
         device.verify(CODE).await;
+        let new = device.prepare_recovery(&kit).await;
         server.next_submission(fate);
-        let result = device.recover(&kit.recovery_key).await;
+        let result = device.recover().await;
 
         assert_eq!(result.as_ref().err().map(|error| error.code), expected);
         assert_eq!(
@@ -1111,11 +1159,19 @@ async fn a_lost_reset_reply_is_settled_by_signing_in() {
             fate != Fate::NeverArrived
         );
         assert_eq!(device.access().len(), usize::from(expected.is_none()));
-        // The submission ended this recovery. The person starts again with the same Recovery Key.
+        // The submission ended this recovery. One of the two sheets always opens the Account.
         assert_eq!(
-            device.recover(&kit.recovery_key).await.unwrap_err().code,
+            device.recover().await.unwrap_err().code,
             RuntimeErrorCode::AuthorityMissing
         );
+        server.set_offline(false);
+        device.verify(CODE).await;
+        let counts = if fate == Fate::NeverArrived {
+            &kit
+        } else {
+            &new
+        };
+        device.prepare_recovery(counts).await;
     }
 }
 
@@ -1173,13 +1229,13 @@ async fn a_waiting_vault_opens_with_the_new_password() {
             .await
             .unwrap();
 
-        let secret_key = if recovered_here {
+        let kit = if recovered_here {
             device.change_the_password(&kit).await
         } else {
             let other = Device::new(&server).await;
-            let secret_key = other.change_the_password(&kit).await;
-            device.sign_in(NEW_PASSWORD, &secret_key).await.unwrap();
-            secret_key
+            let new = other.change_the_password(&kit).await;
+            device.sign_in(NEW_PASSWORD, &new.secret_key).await.unwrap();
+            new
         };
 
         assert_eq!(device.access(), [AccountAccessState::Unlocked]);
@@ -1193,7 +1249,6 @@ async fn a_waiting_vault_opens_with_the_new_password() {
         assert_eq!(new.target, old.target);
         assert_ne!(new.operation_id, old.operation_id);
         assert_eq!(new.accepted_as, Some(old.operation_id));
-        let kit = Kit { secret_key, ..kit };
         let master_unlock_key = open_as_the_person(&server.user(), NEW_PASSWORD, &kit);
         let context = VaultKeyWrapContext::new(new.vault_id(), &server.user().id, 1);
         decrypt_vault_key_with_muk(&sent_key(&new), &master_unlock_key, &context)
@@ -1214,11 +1269,11 @@ async fn a_vault_that_the_server_already_has_is_not_created_again() {
     }
 
     let other = Device::new(&server).await;
-    let secret_key = other.change_the_password(&kit).await;
-    device.sign_in(NEW_PASSWORD, &secret_key).await.unwrap();
+    let new = other.change_the_password(&kit).await;
+    device.sign_in(NEW_PASSWORD, &new.secret_key).await.unwrap();
 
     let waiting = device.waiting_vault(&account_id);
     assert_eq!(waiting.operation_id, creation.operation_id);
     assert_eq!(waiting.request, creation.request);
-    open_as_the_person(&server.user(), NEW_PASSWORD, &Kit { secret_key, ..kit });
+    open_as_the_person(&server.user(), NEW_PASSWORD, &new);
 }

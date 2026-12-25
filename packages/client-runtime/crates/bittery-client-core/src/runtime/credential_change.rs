@@ -10,8 +10,9 @@
 //! go on meanwhile. Lock and removal cancel its requests instead of waiting for them.
 
 use super::account_setup::{
-    kdf_params, not_applied, outcome_unknown, require_not_cancelled, settle_submission,
-    vault_keys_were_outdated, AccountSetup, SubmittedCredentials, MAX_SUBMISSIONS,
+    kdf_params, not_applied, outcome_unknown, recovery_key_proof, require_not_cancelled,
+    settle_submission, vault_keys_were_outdated, AccountSetup, SubmittedCredentials,
+    MAX_SUBMISSIONS,
 };
 use super::changes::AccountScope;
 use super::session::ended_meanwhile;
@@ -450,6 +451,7 @@ impl Runtime {
                 &recovery_key,
             )?,
             recovery_key_hint: get_secret_key_hint(&recovery_key),
+            recovery_key_proof: recovery_key_proof(&recovery_key)?,
         });
         require_not_cancelled(cancellation)?;
         let never = RequestCancellation::new();
