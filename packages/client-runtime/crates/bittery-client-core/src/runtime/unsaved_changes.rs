@@ -118,9 +118,11 @@ impl Runtime {
             let (mut saved, mut left) = (0, 0);
             for operation in newer {
                 let other = vault_id.as_deref();
+                // An Import is one change and many Items.
+                let items = overlays_of(state, &operation).len() as u32;
                 match self.save_again(state, &session.keys, &operation, other, &now) {
-                    Ok(()) => saved += 1,
-                    Err(_) => left += 1,
+                    Ok(()) => saved += items,
+                    Err(_) => left += items,
                 }
             }
             Ok((saved, left))
@@ -161,6 +163,10 @@ impl Runtime {
                 prepare_create_as(&changed, material, place, &own, now)
             };
             let creation = match (create(operation.vault_id()), other_vault) {
+                // Its own Vault is there and only waits for the person.
+                (Err(error), _) if error.code == RuntimeErrorCode::VaultKeyUnconfirmed => {
+                    return Err(error);
+                }
                 (Err(_), Some(other)) => create(other)?,
                 (creation, _) => creation?,
             };
