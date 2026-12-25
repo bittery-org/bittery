@@ -1,8 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
 import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { useRef, useState } from "react";
-import { openAccounts } from "../testing/open-account";
 import type { Query } from "../search/use-query";
+import { openAccounts } from "../testing/open-account";
 
 const { SearchLine } = await import("./search-line");
 afterEach(cleanup);

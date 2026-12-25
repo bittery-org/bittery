@@ -181,12 +181,9 @@ test("a new Item is in sight, whatever somebody was looking for when they made i
 });
 
 test("whoever searches while an Item is open keeps the search, although the card closes a moment later", async () => {
-	const account = await openAccounts("mine");
 	const items = [login("Bakery", "Home"), login("Cinema", "Home")];
-	await account.show([vault("Home")], items);
 	page.search = { itemId: "Cinema" };
-	show(account);
-	await account.settled();
+	const account = await search("bakery", items);
 	expect(left).not.toHaveBeenCalled();
 	// What opens after that is something new.
 	for (const search of [{}, { itemId: "Cinema" }]) {
