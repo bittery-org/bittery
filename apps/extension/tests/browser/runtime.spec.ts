@@ -660,6 +660,81 @@ test("the list at a field fills in what a person has seen and clicked", async ()
 	await page.close();
 });
 
+test("one choice is enough for a sign-in over three pages, and only there", async () => {
+	const { port } = new URL(website.url);
+	const own = `http://steps.localhost:${port}`;
+	const helper = await openWindow();
+	await expect.poll(() => session(helper)).toBe("unlocked");
+	await helper.evaluate(
+		async ({ accountId, url }) => {
+			const items = window.client.items(accountId).getSnapshot();
+			if (items.state !== "ready") throw new Error("nothing is here");
+			await window.client.createItem({
+				accountId,
+				vaultId: items.value.vaults[0]?.vaultId ?? "",
+				draft: {
+					category: "login",
+					data: {
+						title: "Three steps",
+						url,
+						username: "mira",
+						password: "second page",
+						totpSecret: "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
+						customFields: [],
+						tags: [],
+					},
+				},
+			});
+		},
+		{ accountId: await accountId(helper), url: own },
+	);
+	const page = await browser.newPage();
+	const choose = async () => {
+		await page.goto(`${own}/steps/name`);
+		await page.click("[name=user]");
+		const find = () =>
+			page.frames().find((it) => it.url().endsWith("/list.html"));
+		await expect.poll(() => find() !== undefined).toBe(true);
+		const row = find()?.getByRole("menuitem");
+		if (!row) throw new Error("no list");
+		await row.hover();
+		await page.waitForTimeout(800);
+		await row.click();
+		await expect(page.locator("[name=user]")).toHaveValue("mira");
+	};
+	const password = page.locator("[name=password]");
+
+	await choose();
+	await page.click("button");
+	await expect(password).toHaveValue("second page");
+	await page.click("button");
+	await expect(page.locator("[name=code]")).toHaveValue(/^\d{6}$/);
+
+	// The page says that somebody else signs in.
+	await choose();
+	await page.goto(`${own}/steps/password?user=karla`);
+	await page.waitForTimeout(1_500);
+	await expect(password).toHaveValue("");
+
+	// Another website came in between.
+	await choose();
+	await page.goto(`http://stranger.localhost:${port}/steps/password`);
+	await page.waitForTimeout(1_500);
+	await expect(password).toHaveValue("");
+	await page.goto(`${own}/steps/password`);
+	await page.waitForTimeout(1_500);
+	await expect(password).toHaveValue("");
+
+	// An embedded page is not the page.
+	await choose();
+	await page.goto(`${own}/steps/embedded`);
+	await page.waitForTimeout(1_500);
+	const embedded = page.frameLocator("iframe").locator("[name=password]");
+	await expect(embedded).toHaveValue("");
+	await page.close();
+	await helper.close();
+});
+
 test("a website that names another one still gets only what is its own", async () => {
 	const page = await browser.newPage();
 	const { port } = new URL(website.url);

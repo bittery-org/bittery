@@ -4,7 +4,12 @@
  */
 
 import type { PageValue, RuntimeClient } from "@bittery/client-runtime/client";
-import type { FillWish, FromFillPage, ToFillWindow } from "./fill-messages";
+import type {
+	FillWish,
+	FromFillPage,
+	ToFillPage,
+	ToFillWindow,
+} from "./fill-messages";
 import type { Website } from "./passkey-desk";
 
 type Port = Pick<

@@ -57,6 +57,19 @@ const CHECKOUT = `<!doctype html><title>Checkout</title>
 <label>Year <select name="year" autocomplete="cc-exp-year"><option value="">YYYY<option>2028<option>2029</select></label>
 <button>Pay</button></form>`;
 
+/** A sign-in over three pages. The second one repeats the name where nobody sees it. */
+const STEPS: Record<string, string> = {
+	"/steps/name": `<!doctype html><title>Sign in</title><form action="/steps/password"><h1>Sign in</h1>
+<label>User name <input name="user" autocomplete="username"></label><button>Next</button></form>`,
+	"/steps/password": `<!doctype html><title>Sign in</title><form action="/steps/code"><h1>Sign in</h1>
+<input name="user" autocomplete="username" hidden>
+<label>Password <input name="password" type="password" autocomplete="current-password"></label><button>Next</button></form>
+<script>document.querySelector("[name=user]").value = new URLSearchParams(location.search).get("user") ?? "";</script>`,
+	"/steps/code": `<!doctype html><title>Sign in</title><form action="/session"><h1>Your code</h1>
+<label>Code <input name="code" autocomplete="one-time-code"></label><button>Sign in</button></form>`,
+	"/steps/embedded": `<!doctype html><title>Something else</title><iframe src="/steps/password" width="400"></iframe>`,
+};
+
 /** Shows three fields, and wants more than those. */
 const GREEDY = `<!doctype html><title>Win something</title>
 <form action="/session"><h1>Delivery address</h1>
@@ -186,6 +199,7 @@ export async function openWebsite(): Promise<Website> {
 }, 1500)</script>`,
 			"/checkout": CHECKOUT,
 			"/greedy": GREEDY,
+			...STEPS,
 		};
 		response.end(pages[pathname] ?? PAGE);
 	}).listen(0, "localhost");
