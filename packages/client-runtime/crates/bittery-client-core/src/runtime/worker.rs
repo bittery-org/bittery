@@ -43,7 +43,7 @@ type Answer = oneshot::Sender<Result<(), RuntimeError>>;
 pub(crate) struct ServerWork {
     /// Something changed that a worker may care about.
     pub(super) wake: tokio::sync::Notify,
-    is_running: AtomicBool,
+    pub(super) is_running: AtomicBool,
     /// How often the network came back.
     returns: AtomicU64,
     asked: Mutex<HashMap<AccountId, Vec<Answer>>>,
@@ -415,6 +415,7 @@ impl Runtime {
             let Ok(link) = link else {
                 // A pause ends by itself. Everything else needs the person.
                 if !self.work.is_paused(&account_id) {
+                    self.note_failed_load(&account_id, &session_required().into());
                     for asked in self.work.take_asked(&account_id) {
                         let _ = asked.send(Err(session_required()));
                     }
@@ -737,7 +738,7 @@ impl Runtime {
                     let waits = plan.attempts_for_an_item < MAX_ATTEMPTS_FOR_AN_ITEM
                         || self.require_authority_refresh(account_id).await.is_err();
                     if waits {
-                        self.fetch_later(plan, failure);
+                        self.fetch_later(account_id, plan, failure);
                     }
                 }
                 Ok(Fetched::Everything) => {
@@ -751,19 +752,20 @@ impl Runtime {
                 Ok(_) if !is_endless => {}
                 Ok(_) => {
                     (plan.pages, plan.refreshes) = (0, 0);
-                    self.fetch_later(plan, Failure::NoAnswer);
+                    self.fetch_later(account_id, plan, Failure::NoAnswer);
                 }
                 Err(failure) => {
                     self.note_failure(link, &failure).await;
-                    self.fetch_later(plan, failure);
+                    self.fetch_later(account_id, plan, failure);
                 }
             }
         }
     }
 
-    fn fetch_later(&self, plan: &mut Plan, failure: Failure) {
+    fn fetch_later(&self, account_id: &AccountId, plan: &mut Plan, failure: Failure) {
         plan.fetch.get_or_insert_default().later(self.elapsed());
         plan.fetch_was_silent = matches!(failure, Failure::NoAnswer);
+        self.note_failed_load(account_id, &failure);
         plan.answer(&Err(failure.into()));
     }
 

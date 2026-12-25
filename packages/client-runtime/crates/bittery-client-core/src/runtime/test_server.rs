@@ -219,6 +219,8 @@ pub(super) struct ServerState {
     pub(super) travel_policy_unreadable: bool,
     /// Requests whose path contains this wait until it is cleared.
     pub(super) stalled: Option<String>,
+    /// Answers only that it cannot say what it has.
+    pub(super) sync_fails: bool,
     /// Answers to requests whose path contains this are ready, and arrive one by one with `let_arrive`.
     pub(super) on_the_way: Option<String>,
     pub(super) refuses_files: bool,
@@ -1271,6 +1273,8 @@ impl ServerState {
             }
         } else if path.starts_with("/api/v1/travel-mode") {
             self.travel_mode(request)
+        } else if self.sync_fails && path.starts_with("/api/v1/sync/") {
+            problem(503, "UNAVAILABLE")
         } else if path == "/api/v1/sync/changes" {
             self.changes(request)
         } else if path == "/api/v1/sync/bootstrap" {
@@ -1402,6 +1406,7 @@ impl TestServer {
                 ended: BTreeMap::new(),
                 travel_policy_unreadable: false,
                 stalled: None,
+                sync_fails: false,
                 on_the_way: None,
                 refuses_files: false,
                 history: "history-1".into(),
