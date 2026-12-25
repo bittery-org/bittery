@@ -2000,7 +2000,7 @@ test("the marked search result stays in sight and says whose login it is", async
 test("somebody finds a vault by name when saving a login", async () => {
 	await withWindow(async ({ page, helper }) => {
 		await expectItems(helper);
-		const name = "Bakery in Tübingen, purchasing and deliveries";
+		const name = "Tübingen office, purchasing and deliveries";
 		const target = { accountId: await accountId(helper), name };
 		await helper.evaluate(async ({ accountId, name }) => {
 			for (let at = 0; at < 9; at++)
@@ -2029,6 +2029,7 @@ test("somebody finds a vault by name when saving a login", async () => {
 		const { card, signIn, words, answer } = signingIn(page, helper);
 		await signIn("fresh bread", "bakery");
 		await expect.poll(words).toContain("Save login?");
+		expect(await words()).not.toContain(name);
 		const frame = card();
 		if (!frame) throw new Error("No card");
 		await frame.getByRole("button", { name: /only for you/ }).click();
@@ -2047,6 +2048,11 @@ test("somebody finds a vault by name when saving a login", async () => {
 		).toBe(true);
 		await answer("Save");
 		await expect.poll(words).toContain(`Saved in ${name}`);
+		expect(
+			await frame
+				.getByText(`Saved in ${name}`)
+				.evaluate((line) => line.scrollWidth <= line.clientWidth),
+		).toBe(true);
 	});
 });
 

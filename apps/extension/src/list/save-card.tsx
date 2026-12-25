@@ -35,7 +35,7 @@ export function SaveCard({
 		return (
 			<div role="status" className="flex min-h-10 items-center gap-2.5 px-2">
 				<IconCheck className="shrink-0 text-good" />
-				<span className="min-w-0 flex-1 truncate">
+				<span className="min-w-0 flex-1 py-1 [overflow-wrap:anywhere]">
 					{m.save_done({ vault: vaultName })}
 				</span>
 				{next && (
