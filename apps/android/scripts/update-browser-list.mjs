@@ -27,6 +27,8 @@ const kept = apps
 		},
 	}))
 	.filter(({ info }) => info.signatures.length > 0)
+	// A build for testing is no browser that somebody uses, and its key is not kept like that of a release.
+	.filter(({ info }) => !info.package_name.endsWith(".debug"))
 	.sort((one, other) =>
 		one.info.package_name < other.info.package_name ? -1 : 1,
 	);
