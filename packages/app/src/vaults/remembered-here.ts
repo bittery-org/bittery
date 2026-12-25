@@ -1,79 +1,45 @@
 import type { RuntimeVaultOption } from "@bittery/client-runtime/presentation";
-import { useSyncExternalStore } from "react";
+import { useRuntimeSession } from "@bittery/client-runtime/react";
+import { AccountNotes } from "../start/account-notes";
 
-/** A list of names that this Device keeps, and for as long as the page is open where storage is forbidden. */
-class Remembered {
-	#known: readonly string[] | null = null;
-	#listeners = new Set<() => void>();
+const refusedKeys = new AccountNotes<string>("refused_vault_keys");
+const hiddenWishes = new AccountNotes<string>("hidden_wishes");
+const knownMembers = new AccountNotes<string>("known_members");
 
-	constructor(private readonly place: string) {}
-
-	read = (): readonly string[] => {
-		if (this.#known) return this.#known;
-		try {
-			const stored: unknown = JSON.parse(
-				localStorage.getItem(this.place) ?? "[]",
-			);
-			this.#known = Array.isArray(stored) ? stored.map(String) : [];
-		} catch {
-			this.#known = [];
-		}
-		return this.#known;
-	};
-
-	write(names: readonly string[]) {
-		this.#known = names;
-		try {
-			localStorage.setItem(this.place, JSON.stringify(names));
-		} catch {
-			// It holds until the page is loaded again.
-		}
-		for (const listener of this.#listeners) listener();
-	}
-
-	subscribe = (listener: () => void) => {
-		this.#listeners.add(listener);
-		return () => {
-			this.#listeners.delete(listener);
-		};
+/** The notes about the Account on the page, and how to change them. */
+function useNotes(notes: AccountNotes<string>) {
+	const { accountId } = useRuntimeSession();
+	return {
+		noted: notes.use(accountId),
+		note: (change: (now: readonly string[]) => readonly string[]) => {
+			if (accountId !== null)
+				notes.write(accountId, change(notes.of(accountId)));
+		},
 	};
 }
-
-const none: readonly string[] = [];
-const refusedKeys = new Remembered("bittery_refused_vault_keys");
-const hiddenWishes = new Remembered("bittery_hidden_wishes");
-const knownMembers = new Remembered("bittery_known_members");
 
 /**
  * New keys of which somebody has said that nobody they know made them. This Device remembers it, so that
  * the question does not start from the beginning. Core saves nothing with such a key either way.
  */
 export function useRefusedKeys() {
-	const refused = useSyncExternalStore(
-		refusedKeys.subscribe,
-		refusedKeys.read,
-		() => none,
-	);
+	const { noted, note } = useNotes(refusedKeys);
 	return {
-		isRefused: (keyId: string) => refused.includes(keyId),
+		isRefused: (keyId: string) => noted.includes(keyId),
 		refuse: (keyId: string) =>
-			refusedKeys.write([...refused.filter((each) => each !== keyId), keyId]),
+			note((now) => [...now.filter((each) => each !== keyId), keyId]),
 		accept: (keyId: string) =>
-			refusedKeys.write(refused.filter((each) => each !== keyId)),
+			note((now) => now.filter((each) => each !== keyId)),
 	};
 }
 
 /** Who waits for which Vault, as far as somebody does not want to see it on the first page any more. */
 export function useHiddenWishes() {
-	const hidden = useSyncExternalStore(
-		hiddenWishes.subscribe,
-		hiddenWishes.read,
-		() => none,
-	);
+	const { noted, note } = useNotes(hiddenWishes);
 	return {
-		isHidden: (wish: string) => hidden.includes(wish),
+		isHidden: (wish: string) => noted.includes(wish),
 		hide: (wishes: readonly string[]) =>
-			hiddenWishes.write([...new Set([...hidden, ...wishes])]),
+			note((now) => [...new Set([...now, ...wishes])]),
 	};
 }
 
@@ -84,11 +50,7 @@ type VaultWithMembers = Pick<RuntimeVaultOption, "id" | "members">;
  * whoever replaces it has to see them first. Until then this Device remembers who was in the list before.
  */
 export function useStrangers() {
-	const known = useSyncExternalStore(
-		knownMembers.subscribe,
-		knownMembers.read,
-		() => none,
-	);
+	const { noted: known, note } = useNotes(knownMembers);
 	const isOf = (vaultId: string) => (each: string) =>
 		each.startsWith(`${vaultId}/`);
 	return {
@@ -104,10 +66,8 @@ export function useStrangers() {
 		/** These people were in the list when somebody decided to replace the key. */
 		rememberKnown: (vaults: readonly VaultWithMembers[]) => {
 			const ids = vaults.map(({ id }) => id);
-			knownMembers.write([
-				...knownMembers
-					.read()
-					.filter((each) => !ids.some((id) => isOf(id)(each))),
+			note((now) => [
+				...now.filter((each) => !ids.some((id) => isOf(id)(each))),
 				...vaults.flatMap(({ id, members }) =>
 					members.map(({ userId }) => `${id}/${userId}`),
 				),
@@ -115,8 +75,6 @@ export function useStrangers() {
 		},
 		/** The person has looked at the list. */
 		acceptStrangers: (vaultId: string) =>
-			knownMembers.write(
-				knownMembers.read().filter((each) => !isOf(vaultId)(each)),
-			),
+			note((now) => now.filter((each) => !isOf(vaultId)(each))),
 	};
 }
