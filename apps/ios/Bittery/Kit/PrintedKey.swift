@@ -1,7 +1,7 @@
 import Foundation
 
 /// The two keys of the Emergency Kit, as they are printed. Core says whether one is right.
-struct PrintedKey: Sendable {
+struct PrintedKey: Equatable, Sendable {
 	let prefix: String
 	private let groups: [Int]
 

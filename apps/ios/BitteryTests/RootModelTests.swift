@@ -113,6 +113,20 @@ struct RootModelTests {
 		}
 	}
 
+	/// The Account opens before the new kit is saved, and the keys are shown only once.
+	@Test(.timeLimit(.minutes(1))) func aRecoveryStaysUntilItIsDoneAlsoWhenTheAccountIsOpen() async {
+		let who = Forgotten(serverUrl: "https://bittery.brandt.example", email: "lena@brandt.example", allowsPlainHttp: false)
+		await watching(FakeCore(accounts: [open])) { model in
+			await shows(.main(open), model)
+			model.startRecovery(who)
+			#expect(model.root == .recover(who) && model.root.hasSecrets)
+			model.show("lena")
+			#expect(model.root == .recover(who))
+			model.endRecovery("lena")
+			#expect(model.root == .main(open))
+		}
+	}
+
 	@Test func onlyTheBackgroundCountsAsLeaving() {
 		let model = RootModel(core: FakeCore(), activeAccount: Pointer())
 		// What the prompt for a face does.

@@ -213,7 +213,7 @@ private struct NoAnswer: View {
 }
 
 /// The keys, the only time they are shown.
-private struct KitKeys: View {
+struct KitKeys: View {
 	let kit: EmergencyKit
 	@Environment(\.look) private var look
 	@Environment(\.isSceneCaptured) private var isCaptured
@@ -239,7 +239,7 @@ private struct KitKeys: View {
 	}
 }
 
-private struct SaveKitButton: View {
+struct SaveKitButton: View {
 	let model: AccountModel
 	let kit: EmergencyKit
 	let owner: String

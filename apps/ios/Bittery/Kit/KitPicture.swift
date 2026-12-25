@@ -3,8 +3,9 @@ import SwiftUI
 /// The top of the sheet as it lies in the drawer, with the key that somebody has to type. It is paper, so it is
 /// white in the dark too, and as a picture it does not grow with the text of the phone.
 struct KitPicture: View {
+	let asked: PrintedKey
 	/// The start of the key, if the Server knows it: whoever has two kits sees which one it is.
-	let begins: String?
+	var begins: String?
 	private let look = Look.light
 
 	var body: some View {
@@ -15,9 +16,8 @@ struct KitPicture: View {
 			}
 			.padding(.leading, 10)
 			.padding(.bottom, 12)
-			key(.kitSecretKey, begins.map { "\($0)-••••••-…" } ?? "A3-••••••-••••••-…", .kitSecretKeyUse)
-				.surface(.inner, look.brand.opacity(0.13), look.shadowRing)
-			key(.kitRecoveryKey, "R1-••••••-••••••-…", .kitRecoveryKeyUse).opacity(0.4)
+			key(.secret, .kitSecretKey, begins.map { "\($0)-••••••-…" } ?? "A3-••••••-••••••-…", .kitSecretKeyUse)
+			key(.recovery, .kitRecoveryKey, "R1-••••••-••••••-…", .kitRecoveryKeyUse)
 		}
 		.padding(.init(top: 24, leading: 12, bottom: 34, trailing: 12))
 		.frame(width: 304)
@@ -35,6 +35,11 @@ struct KitPicture: View {
 				stops: [.init(color: .black, location: 0.72), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom)
 		}
 		.accessibilityHidden(true)
+	}
+
+	@ViewBuilder private func key(_ kind: PrintedKey, _ name: LocalizedStringResource, _ key: String, _ use: LocalizedStringResource) -> some View {
+		if kind == asked { self.key(name, key, use).surface(.inner, look.brand.opacity(0.13), look.shadowRing) }
+		else { self.key(name, key, use).opacity(0.4) }
 	}
 
 	private func key(_ name: LocalizedStringResource, _ key: String, _ use: LocalizedStringResource) -> some View {

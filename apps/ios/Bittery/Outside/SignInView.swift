@@ -3,15 +3,16 @@ import UniformTypeIdentifiers
 
 /// Its model ends with this page, and the keys that somebody typed end with it.
 struct SignInView: View {
+	let onForgotten: (Forgotten) -> Void
 	/// Back to the Accounts that are here already.
 	var onLeave: (() -> Void)?
 	@State private var model: SignInModel
 
 	init(
 		core: any CoreClient, known: AccountDisplayIdentity?, ended: AccountWaitingReason? = nil,
-		onSignedIn: @escaping (String) -> Void, onLeave: (() -> Void)? = nil
+		onSignedIn: @escaping (String) -> Void, onForgotten: @escaping (Forgotten) -> Void, onLeave: (() -> Void)? = nil
 	) {
-		self.onLeave = onLeave
+		(self.onForgotten, self.onLeave) = (onForgotten, onLeave)
 		_model = State(initialValue: SignInModel(core: core, known: known, ended: ended, onSignedIn: onSignedIn))
 	}
 
@@ -24,7 +25,7 @@ struct SignInView: View {
 						case .server: EmptyView()
 						case .email: EmailStep(model: model)
 						case .secretKey: SecretKeyStep(model: model)
-						case .password: PasswordStep(model: model)
+						case .password: PasswordStep(model: model, onForgotten: onForgotten)
 						}
 					}
 					.navigationBarBackButtonHidden(model.isWorking)
@@ -65,19 +66,9 @@ extension EnvironmentValues {
 private struct Ended: View {
 	let reason: AccountWaitingReason?
 	@Environment(\.refusal) private var refusal
-	@Environment(\.look) private var look
 
 	var body: some View {
-		if let said {
-			VStack(alignment: .leading, spacing: 4) {
-				if let title = said.title { Text(title).writing(.row.medium).accessibilityAddTraits(.isHeader) }
-				Text(said.text).writing(.small).foregroundStyle(look.inkSoft)
-			}
-			.padding(16)
-			.frame(maxWidth: .infinity, alignment: .leading)
-			.surface(.inner, look.quiet)
-			.padding(.bottom, 24)
-		}
+		if let said { WhatHappened(title: said.title, text: said.text) }
 	}
 
 	private var said: (title: LocalizedStringResource?, text: LocalizedStringResource)? {
@@ -193,66 +184,21 @@ private struct EmailStep: View {
 private struct SecretKeyStep: View {
 	@Bindable var model: SignInModel
 	@State private var isMissing = false
-	@State private var isScanning = false
-	@State private var isChoosing = false
-	@Environment(\.look) private var look
 
 	var body: some View {
 		Step(step: .secretKey, model: model, title: .signInKeyTitle, text: .signInKeyText) {
-			KitPicture(begins: model.keyBegins).padding(.horizontal, -36).padding(.top, -24).padding(.bottom, 12)
+			KitPicture(asked: .secret, begins: model.keyBegins).padding(.horizontal, -36).padding(.top, -24).padding(.bottom, 12)
 		} content: {
-			if model.secretKey.isEmpty {
-				scan(.kitScanSheet).mainButton()
-				Text(.outsideOr).writing(.small).foregroundStyle(look.inkQuiet)
-					.frame(maxWidth: .infinity)
-					.padding(.vertical, 10)
-			}
-			KeyField(label: .kitSecretKey, kind: .secret, key: $model.secretKey, hint: hint, error: model.problem)
-				.submitLabel(.continue)
-				.onSubmit { Task { await model.next() } }
-			VStack(spacing: 0) {
-				Button { isChoosing = true } label: {
-					Label { Text(.kitOpenFile) } icon: { Sign(.lucideFileUp, size: 16) }.frame(maxWidth: .infinity)
-				}
-				.bitteryButton(busy: model.isWorking ? .kitReadBusy : nil)
-				if !model.secretKey.isEmpty { scan(.kitScan).bitteryButton() }
-			}
-			.padding(.top, 8)
-			Button { Task { await model.next() } } label: { Text(.outsideContinue) }
-				.mainButton()
-				.disabled(missing > 0)
-				.padding(.top, 8)
+			KeyForm(
+				kind: .secret, label: .kitSecretKey, key: $model.secretKey, begins: model.keyBegins, error: model.problem, isReading: model.isWorking,
+				onCode: model.readCode, onFile: { file in Task { await model.readFile(file) } }, onNext: { Task { await model.next() } })
 			QuietLink(.kitMissing) { isMissing = true }.padding(.top, 4)
-		}
-		.question(isPresented: $isScanning) {
-			CodeScanner { code in
-				let isKit = await model.readCode(code)
-				if isKit { isScanning = false }
-				return isKit
-			}
 		}
 		.question(isPresented: $isMissing) {
 			Question(title: .kitMissingTitle, text: .kitMissingSignIn, confirm: .understood, onConfirm: { isMissing = false }) {}
 		}
 		.question(isPresented: Binding { model.otherKit != nil } set: { if !$0 { model.otherKit = nil } }) {
 			if let other = model.otherKit { OtherKitQuestion(other: other, model: model) }
-		}
-		.fileImporter(isPresented: $isChoosing, allowedContentTypes: [.pdf, .plainText]) { file in
-			if case .success(let file) = file { Task { await model.readFile(file) } }
-		}
-		.sensoryFeedback(.success, trigger: missing == 0) { _, isComplete in isComplete }
-	}
-
-	private var missing: Int { PrintedKey.secret.missing(in: model.secretKey) }
-
-	private var hint: LocalizedStringResource? {
-		if model.secretKey.isEmpty { return model.keyBegins.map { .signInKeyBegins(hint: $0) } }
-		return missing > 0 ? .uiKeyMissing(count: "\(missing)") : .uiKeyComplete
-	}
-
-	private func scan(_ text: LocalizedStringResource) -> some View {
-		Button { isScanning = true } label: {
-			Label { Text(text) } icon: { Sign(.lucideCamera, size: 16) }.frame(maxWidth: .infinity)
 		}
 	}
 }
@@ -279,6 +225,7 @@ private struct OtherKitQuestion: View {
 
 private struct PasswordStep: View {
 	@Bindable var model: SignInModel
+	let onForgotten: (Forgotten) -> Void
 
 	var body: some View {
 		Step(step: .password, model: model, title: .signInPasswordTitle, text: .signInPasswordText(email: model.writtenEmail)) {
@@ -287,6 +234,7 @@ private struct PasswordStep: View {
 				.onSubmit { Task { await model.next() } }
 				.disabled(model.isWorking)
 			NextButton(text: .signInAction, model: model, busy: .signInBusy)
+			QuietLink(.masterPasswordForgot) { onForgotten(model.forgotten) }.disabled(model.isWorking).padding(.top, 4)
 		}
 	}
 }

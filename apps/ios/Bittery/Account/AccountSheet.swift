@@ -453,7 +453,7 @@ struct DeleteSheet: View {
 		case .succeeded(.accountDeletion(.blocked)): problem = .accountDeleteBlocked
 		case .succeeded(.accountDeletion(.confirmationEmailMismatch)): problem = .accountDeleteOtherEmail
 		case .succeeded: problem = .accountNotDeleted
-		case .failed(let error) where error.code == .outcomeUnknown: problem = .accountDeleteUnknown
+		case .failed(let error) where error.code.mayHaveCounted: problem = .accountDeleteUnknown
 		case .failed(let error): problem = error.code.said(or: .accountNotDeleted)
 		}
 	}

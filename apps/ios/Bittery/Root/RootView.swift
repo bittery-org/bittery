@@ -29,12 +29,15 @@ struct RootView: View {
 			case .signIn(let account):
 				SignInView(
 					core: core, known: account?.displayIdentity, ended: account?.waitingReason, onSignedIn: model.show,
-					onLeave: model.needsAddress ? { model.enterAddress(false) } : model.others.first.map { other in { model.show(other.accountId) } }
+					onForgotten: model.startRecovery, onLeave: model.needsAddress ? { model.enterAddress(false) } : model.others.first.map { other in { model.show(other.accountId) } }
 				)
 				.environment(\.refusal, model.refusal)
 				.transition(.opacity)
 			case .addAccount:
-				SignInView(core: core, known: nil, onSignedIn: model.show, onLeave: { model.addAccount(false) }).transition(.opacity)
+				SignInView(core: core, known: nil, onSignedIn: model.show, onForgotten: model.startRecovery, onLeave: { model.addAccount(false) })
+					.transition(.opacity)
+			case .recover(let who):
+				RecoverView(core: core, who: who, onLeave: { model.endRecovery() }, onDone: model.endRecovery).transition(.opacity)
 			case .unlock(let account):
 				NavigationStack { UnlockView(core: core, account: account, root: model) { opened(account, with: $0) } }
 					.id(account.accountId)
@@ -53,7 +56,7 @@ struct RootView: View {
 		.onAppear { life.onStale = model.retry }
 		.task(id: model.tries) { await model.watch() }
 		.onChange(of: model.root, initial: true) { _, root in
-			if case .main = root { life.hasContent = true } else { life.hasContent = false }
+			life.hasContent = root.hasSecrets
 			// Whoever signs in anew begins at the beginning.
 			let here = model.accounts.filter { $0.access != .signedOut }.map(\.accountId)
 			places.forget(allBut: here)

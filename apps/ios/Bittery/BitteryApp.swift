@@ -29,8 +29,15 @@ struct BitteryApp: App {
 		return NativeCoreClient {
 			let keys = AppleDeviceKeys()
 			let folder = try DataFolder.prepare(keys: keys)
-			return try await BitteryCore.open(config: CoreConfig(dataDir: folder.path, appVersion: version), keys: keys)
+			return try await BitteryCore.open(config: CoreConfig(dataDir: folder.path, appVersion: version, system: Self.system), keys: keys)
 		}
+	}
+
+	/// What the devices of an Account say about this one. Nothing that tells it from others of its kind.
+	private static var system: String {
+		let version = ProcessInfo.processInfo.operatingSystemVersion
+		let isPad = UIDevice.current.userInterfaceIdiom == .pad
+		return "\(isPad ? "iPad" : "iPhone") OS \(version.majorVersion).\(version.minorVersion)"
 	}
 }
 

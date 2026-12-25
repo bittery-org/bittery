@@ -54,6 +54,8 @@ final class SignInModel {
 
 	var writtenEmail: String { email.trimmingCharacters(in: .whitespacesAndNewlines) }
 
+	var forgotten: Forgotten { Forgotten(serverUrl: serverUrl ?? "", email: writtenEmail, allowsPlainHttp: allowsPlainHttp) }
+
 	func next() async {
 		if isWorking { return }
 		switch steps.last ?? .server {

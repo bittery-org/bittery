@@ -75,7 +75,10 @@ struct UnlockView: View {
 	}
 
 	@ViewBuilder private var links: some View {
-		QuietLink(.masterPasswordForgot) {}
+		QuietLink(.masterPasswordForgot) {
+			guard let who = account.displayIdentity else { return }
+			root.startRecovery(Forgotten(serverUrl: who.serverUrl, email: who.email, allowsPlainHttp: who.serverUrl.hasPrefix("http://")))
+		}
 		Menu {
 			Section { OtherAccounts(model: root) } header: { if !root.others.isEmpty { Text(.accountsOther) } }
 			Button(role: .destructive) { isLeaving = true } label: {

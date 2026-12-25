@@ -43,7 +43,7 @@ func shortWebsite(_ url: String?) -> String? {
 
 /// A date as people write it in the language of the app. Core knows it as "1984-05-14".
 enum Birthday {
-	private static var isGerman: Bool { Bundle.main.preferredLocalizations.first?.hasPrefix("de") == true }
+	private static var isGerman: Bool { WordLanguage.ofApp == .de }
 	private static var sign: String { isGerman ? "." : "/" }
 
 	/// Whatever an import brought along stays as it is.

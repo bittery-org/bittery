@@ -65,7 +65,7 @@ final class AccountModel {
 		case .succeeded: return .refused(refused)
 		case .failed(let error):
 			switch error.code {
-			case .outcomeUnknown: return .unknown
+			case let code where code.mayHaveCounted: return .unknown
 			case .credentialsRejected: return .wrongPassword
 			default: return .refused(error.code.said(or: refused))
 			}
@@ -131,6 +131,9 @@ final class AccountModel {
 }
 
 extension RuntimeErrorCode {
+	/// Core stopped in the middle, for example because of a Lock. The Server may have done it.
+	var mayHaveCounted: Bool { [.outcomeUnknown, .runtimeClosed, .cancelled, .invariantViolation].contains(self) }
+
 	/// Some codes only say that it did not work, and then the page knows more.
 	func said(or other: LocalizedStringResource) -> LocalizedStringResource {
 		switch self {

@@ -14,7 +14,7 @@ final class PasswordMaker {
 
 	private var recipe: PasswordRecipe {
 		isOfWords
-			? .words(count: words, language: Bundle.main.preferredLocalizations.first?.hasPrefix("de") == true ? .de : .en)
+			? .words(count: words, language: .ofApp)
 			: .characters(digits: characters.digits, length: characters.length, symbols: characters.symbols)
 	}
 
