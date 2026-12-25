@@ -333,9 +333,8 @@ async fn apply_import_items(
     }
 
     if let Some(code) = rejection {
-        // The rejection audit row every sibling Operation writes: `vault_create_rejected` in
-        // `catalog.rs`, `share_create_rejected` in `operations/mod.rs`, `item_create_rejected`
-        // above. It records that the Server decided and why.
+        // The rejection audit row every sibling Operation writes: `share_create_rejected` in
+        // `operations/mod.rs`, `item_create_rejected` above. It records that the Server decided and why.
         //
         // It is on the Operation, not on the Vault, and its action is not `vault_updated`. That
         // keeps it strictly separate from the applied batch's Vault audit row, so "an applied

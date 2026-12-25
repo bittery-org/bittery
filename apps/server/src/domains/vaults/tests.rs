@@ -116,22 +116,14 @@ async fn assert_create_vault_rejection_history(
             None,
         )]
     );
-    let audits = query_as::<_, (String, Option<String>, String, Option<Value>)>(
-		"SELECT action, entity_type, entity_id, metadata::jsonb FROM audit_log WHERE user_id = $1 AND entity_id = $2",
-	)
-	.bind(user_id)
-	.bind(operation_id)
-	.fetch_all(pool)
-	.await
-	.unwrap();
+    // Nothing happened in any Vault, so no Team reads about it.
     assert_eq!(
-        audits,
-        vec![(
-            "vault_create_rejected".into(),
-            Some("operation".into()),
-            operation_id.into(),
-            Some(json!({ "code": code })),
-        )]
+        query_scalar::<_, i64>("SELECT COUNT(*) FROM audit_log WHERE entity_id = $1")
+            .bind(operation_id)
+            .fetch_one(pool)
+            .await
+            .unwrap(),
+        0
     );
     let events = query_as::<_, (String, Option<String>, String, String, Option<String>, i32, Option<String>)>(
 		"SELECT event_type::text, vault_id, entity_id, entity_type::text, client_id, version, metadata FROM sync_event WHERE user_id = $1 AND entity_id = $2",
@@ -1154,7 +1146,7 @@ async fn vault_create_audit_failure_rolls_back_mutation() {
                 &format!("/api/v1/vaults/{vault_id}"),
                 Some(json!({
                     "name": "Atomic Audit Vault",
-                    "vaultType": "personal",
+                    "vaultType": "team",
 					"encryptedVaultKey": "atomic-audit-key",
 					"icon": "lock"
                 })),
@@ -3447,7 +3439,7 @@ async fn create_vault_operation_rolls_back_effect_outcome_audit_and_events_toget
                 "/api/v1/vaults/runtime-rollback-vault",
                 Some(json!({
                     "name": "Rollback Vault",
-                    "vaultType": "personal",
+                    "vaultType": "team",
                     "encryptedVaultKey": "runtime-owner-key",
                     "icon": "lock"
                 })),
@@ -3659,11 +3651,11 @@ async fn concurrent_distinct_operations_for_one_fresh_vault_id_resolve_apply_the
                     &session,
                     super::CreateVaultOperationInput {
                         operation_id: operation_id.into(),
-                        raw_body: format!(r#"{{"name":"Same Vault","vaultType":"personal","encryptedVaultKey":"{operation_id}-key","icon":"lock"}}"#).into_bytes(),
+                        raw_body: format!(r#"{{"name":"Same Vault","vaultType":"team","encryptedVaultKey":"{operation_id}-key","icon":"lock"}}"#).into_bytes(),
                         vault: super::CreateVaultInput {
                             vault_id: Some("concurrent-same-vault".into()),
                             name: "Same Vault".into(),
-                            vault_type: crate::db::enums::VaultType::Personal,
+                            vault_type: crate::db::enums::VaultType::Team,
                             encrypted_vault_key: format!("{operation_id}-key"),
                             icon: Some("lock".into()),
                             short_form: None,
@@ -3772,11 +3764,11 @@ async fn concurrent_distinct_operations_for_one_fresh_vault_id_resolve_apply_the
                 &app.issue_session(user_id).await,
                 super::CreateVaultOperationInput {
                     operation_id: operation_id.into(),
-                    raw_body: format!(r#"{{"name":"Same Vault","vaultType":"personal","encryptedVaultKey":"{operation_id}-key","icon":"lock"}}"#).into_bytes(),
+                    raw_body: format!(r#"{{"name":"Same Vault","vaultType":"team","encryptedVaultKey":"{operation_id}-key","icon":"lock"}}"#).into_bytes(),
                     vault: super::CreateVaultInput {
                         vault_id: Some("concurrent-same-vault".into()),
                         name: "Same Vault".into(),
-                        vault_type: crate::db::enums::VaultType::Personal,
+                        vault_type: crate::db::enums::VaultType::Team,
                         encrypted_vault_key: format!("{operation_id}-key"),
                         icon: Some("lock".into()),
                         short_form: None,

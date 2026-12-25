@@ -617,22 +617,20 @@ pub(crate) async fn reject_operation(
     transaction: &mut Transaction<'_, Postgres>,
     user_id: &str,
     operation_id: &str,
-    vault_id: Option<&str>,
+    vault_id: &str,
     audit_action: &str,
     code: OperationRejectionCode,
 ) -> Result<Decision, AppError> {
-    if let Some(vault_id) = vault_id {
-        insert_vault_audit_event(
-            &mut **transaction,
-            vault_id,
-            user_id,
-            audit_action,
-            "operation",
-            operation_id,
-            Some(json!({ "vaultId": vault_id, "code": code })),
-        )
-        .await?;
-    }
+    insert_vault_audit_event(
+        &mut **transaction,
+        vault_id,
+        user_id,
+        audit_action,
+        "operation",
+        operation_id,
+        Some(json!({ "vaultId": vault_id, "code": code })),
+    )
+    .await?;
     Ok(Decision::rejected(code))
 }
 
@@ -729,7 +727,7 @@ pub(crate) async fn execute_create_share_operation(
 async fn reject_share(
     transaction: &mut Transaction<'_, Postgres>,
     input: &CreateShareOperationInput,
-    vault_id: Option<&str>,
+    vault_id: &str,
     code: OperationRejectionCode,
 ) -> Result<Decision, AppError> {
     reject_operation(
@@ -756,19 +754,13 @@ async fn apply_create_share(
     .await
     .map_err(|error| database_error(error, "Failed to load Share Item access"))?;
     let Some(access) = access else {
-        return reject_share(
-            transaction,
-            input,
-            None,
-            OperationRejectionCode::ItemNotFound,
-        )
-        .await;
+        return Ok(Decision::rejected(OperationRejectionCode::ItemNotFound));
     };
     if !access.role.can_write() {
         return reject_share(
             transaction,
             input,
-            Some(&access.vault_id),
+            &access.vault_id,
             OperationRejectionCode::VaultReadOnly,
         )
         .await;

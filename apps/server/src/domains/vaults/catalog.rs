@@ -28,8 +28,8 @@ use crate::{
     },
     domains::{
         operations::{
-            begin_operation, finish_operation, operation_fingerprint, reject_operation, Decision,
-            Operation, OperationResolution,
+            begin_operation, finish_operation, operation_fingerprint, Decision, Operation,
+            OperationResolution,
         },
         sessions::{control::require_session, service::VerifiedSession},
         vaults::key::validate_encrypted_vault_key,
@@ -265,17 +265,7 @@ pub(crate) async fn execute_create_vault_operation(
                 insert_vault_created_audit_log(&mut *transaction, vault_id, user_id).await?;
                 Decision::Applied(json!({ "vaultId": vault_id }))
             }
-            Err(code) => {
-                reject_operation(
-                    &mut transaction,
-                    user_id,
-                    &input.operation_id,
-                    None,
-                    "vault_create_rejected",
-                    code,
-                )
-                .await?
-            }
+            Err(code) => Decision::rejected(code),
         };
     finish_operation(transaction, &operation, decision).await
 }

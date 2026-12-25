@@ -401,7 +401,7 @@ async fn execute_vault_mutation(
             &mut transaction,
             user_id,
             &operation_id,
-            Some(mutation.vault_id()),
+            mutation.vault_id(),
             mutation.rejected_audit_action(),
             OperationRejectionCode::VaultAccessDenied,
         )
