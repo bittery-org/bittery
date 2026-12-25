@@ -1,14 +1,5 @@
-use crate::server_contract::{ErrorCode, InvitationStatus};
+use crate::server_contract::{ErrorCode, InvitationStatus, TeamRole};
 use serde::{Deserialize, Serialize};
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub enum TeamPageRole {
-    Owner,
-    Admin,
-    Member,
-}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
@@ -26,7 +17,7 @@ pub struct TeamPageDetails {
     pub id: String,
     pub name: String,
     pub image_url: Option<String>,
-    pub user_role: TeamPageRole,
+    pub user_role: TeamRole,
     pub created_at: String,
     pub updated_at: String,
     /// How many Vaults the reader still waits for. Somebody who manages them has to give them.
@@ -43,7 +34,7 @@ pub struct TeamPageMember {
     pub user_id: String,
     pub name: String,
     pub email: String,
-    pub role: TeamPageRole,
+    pub role: TeamRole,
     pub joined_at: String,
     /// What this person waits for, of the Vaults that the reader manages.
     pub waiting_vaults: Vec<super::NamedVaultAccess>,
@@ -69,7 +60,7 @@ pub struct TeamPageLockedAccount {
 pub struct TeamPageInvitation {
     pub id: String,
     pub email: String,
-    pub role: TeamPageRole,
+    pub role: TeamRole,
     pub status: InvitationStatus,
     pub invited_by: String,
     pub created_at: String,

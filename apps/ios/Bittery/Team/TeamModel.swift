@@ -238,7 +238,7 @@ final class TeamModel {
 	}
 }
 
-extension TeamPageRole {
+extension TeamRole {
 	var label: LocalizedStringResource {
 		switch self {
 		case .owner: .teamRoleOwner

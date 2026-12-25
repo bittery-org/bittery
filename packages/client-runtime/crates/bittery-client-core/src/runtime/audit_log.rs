@@ -9,9 +9,8 @@ use super::*;
 use crate::{
     auth_http::{AuditEventsFilter, TeamPageHttpRoute},
     protocol::{
-        AuditActionGroup, AuditActionGroupFilter, AuditEventActor, AuditEventEntity,
-        AuditEventNetwork, AuditEventResult, AuditEventSource, AuditLogData, AuditLogEvent,
-        AuditLogQuery, AuditResultFilter, MAX_AUDIT_LOG_EVENTS,
+        AuditActionGroupFilter, AuditEventActor, AuditEventEntity, AuditEventNetwork, AuditLogData,
+        AuditLogEvent, AuditLogQuery, AuditResultFilter, MAX_AUDIT_LOG_EVENTS,
     },
     server_contract,
 };
@@ -169,19 +168,9 @@ fn audit_event(event: server_contract::TeamEvent) -> AuditLogEvent {
     AuditLogEvent {
         id: event.id,
         timestamp: event.timestamp,
-        source: match event.source {
-            server_contract::EventSource::AuditLog => AuditEventSource::AuditLog,
-            server_contract::EventSource::ShareAccessLog => AuditEventSource::ShareAccessLog,
-        },
+        source: event.source,
         action: event.action,
-        action_group: match event.action_group {
-            server_contract::AuditActionGroup::Auth => AuditActionGroup::Auth,
-            server_contract::AuditActionGroup::Team => AuditActionGroup::Team,
-            server_contract::AuditActionGroup::Vault => AuditActionGroup::Vault,
-            server_contract::AuditActionGroup::Item => AuditActionGroup::Item,
-            server_contract::AuditActionGroup::Share => AuditActionGroup::Share,
-            server_contract::AuditActionGroup::Other => AuditActionGroup::Other,
-        },
+        action_group: event.action_group,
         actor: AuditEventActor {
             user_id: event.actor.user_id,
             name: event.actor.name,
@@ -191,10 +180,7 @@ fn audit_event(event: server_contract::TeamEvent) -> AuditLogEvent {
             entity_type: event.entity.r#type,
             id: event.entity.id,
         },
-        result: match event.result {
-            server_contract::TeamEventResult::Success => AuditEventResult::Success,
-            server_contract::TeamEventResult::Failure => AuditEventResult::Failure,
-        },
+        result: event.result,
         network: AuditEventNetwork {
             masked_ip: event.network.masked_ip,
             masked_user_agent: event.network.masked_user_agent,

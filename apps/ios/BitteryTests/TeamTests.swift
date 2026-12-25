@@ -28,13 +28,13 @@ struct TeamTests {
 		nonisolated func observe(_: ObservationRequest) -> AsyncThrowingStream<RuntimeProjection?, any Error> { AsyncThrowingStream { _ in } }
 	}
 
-	private func person(_ id: String, _ name: String, joined: String, role: TeamPageRole = .member, waits: Bool = false) -> TeamPageMember {
+	private func person(_ id: String, _ name: String, joined: String, role: TeamRole = .member, waits: Bool = false) -> TeamPageMember {
 		TeamPageMember(
 			canBeLocked: true, email: "\(id)@brandt.example", joinedAt: joined, name: name, role: role, userId: id,
 			waitingVaults: waits ? [NamedVaultAccess(name: "Haus", role: .member, vaultId: "haus")] : [])
 	}
 
-	private func page(role: TeamPageRole = .owner) -> TeamPageData {
+	private func page(role: TeamRole = .owner) -> TeamPageData {
 		TeamPageData(
 			invitations: [], lockedAccounts: [],
 			members: [person("mila", "Mila Brandt", joined: "3", waits: true), person("jonas", "Jonas Brandt", joined: "2"), person("lena", "Lena Brandt", joined: "4", role: role)],

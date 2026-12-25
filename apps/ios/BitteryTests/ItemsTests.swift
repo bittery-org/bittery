@@ -28,7 +28,7 @@ struct ItemsTests {
 	}
 
 	@Test func emptyingTheTrashLeavesWhatSomebodyOnlyReadsAndGoesOnAfterAProblem() async {
-		func vault(_ id: String, _ role: VaultProjectionRole) -> VaultProjection {
+		func vault(_ id: String, _ role: VaultRole) -> VaultProjection {
 			VaultProjection(color: .blue, keyRotationDue: false, members: [], name: id, role: role, vaultId: id, vaultType: .team)
 		}
 		let (core, messages) = (Trash(), Messages())

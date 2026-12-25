@@ -6,7 +6,6 @@
 use super::foreground_server::{
     AttemptFuture, ForegroundServerErrors, ForegroundServerFlow, ServerCommandAttempt,
 };
-use super::team_page::role;
 use super::*;
 use crate::{
     auth_http::{AccountPageCommand, TeamPageHttpRoute},
@@ -38,7 +37,7 @@ impl Runtime {
         }
         // Map only what callers need; `encryptedPrivateKey` and `publicKey` stay behind.
         let result = CurrentUserData {
-            role: role(user.role),
+            role: user.role,
             has_recovery_key: user.has_recovery_key,
             password_changed_at: user.password_changed_at,
             recovery_key_created_at: user.recovery_key_created_at,

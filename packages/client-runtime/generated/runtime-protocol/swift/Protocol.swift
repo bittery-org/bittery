@@ -203,7 +203,7 @@ enum CardScheme: String, Decodable, Hashable, Sendable {
 }
 
 struct CreateShareDraft: Encodable, Hashable, Sendable, Unprinted {
-	var accessMode: ShareAccessMode
+	var accessMode: ShareLinkAccessMode
 	var allowedEmail: String? = nil
 	var expiresIn: ShareExpiration
 	var includeOneTimeSecret: Bool
@@ -308,7 +308,7 @@ struct CurrentUserData: Decodable, Hashable, Sendable, Unprinted {
 	var kitCheckedAt: String? = nil
 	var passwordChangedAt: String
 	var recoveryKeyCreatedAt: String? = nil
-	var role: TeamPageRole
+	var role: TeamRole
 }
 
 struct CustomField: Encodable, Decodable, Hashable, Sendable, Unprinted {
@@ -2437,17 +2437,17 @@ struct ShareAccessLog: Decodable, Hashable, Sendable, Unprinted {
 	var userAgent: String?
 }
 
-enum ShareAccessMode: String, Encodable, Decodable, Hashable, Sendable {
-	case anyone
-	case emailRestricted = "email-restricted"
-}
-
 enum ShareExpiration: String, Encodable, Hashable, Sendable {
 	case _1hour = "1hour"
 	case _1day = "1day"
 	case _7days = "7days"
 	case _14days = "14days"
 	case _30days = "30days"
+}
+
+enum ShareLinkAccessMode: String, Encodable, Decodable, Hashable, Sendable {
+	case anyone
+	case emailRestricted = "email-restricted"
 }
 
 enum ShareLinkStatus: String, Decodable, Hashable, Sendable {
@@ -2459,7 +2459,7 @@ enum ShareLinkStatus: String, Decodable, Hashable, Sendable {
 
 struct ShareLinkSummary: Decodable, Hashable, Sendable, Unprinted {
 	var accessCount: Int
-	var accessMode: ShareAccessMode
+	var accessMode: ShareLinkAccessMode
 	var allowedEmail: String?
 	var createdAt: String
 	var expiresAt: String
@@ -2511,14 +2511,7 @@ struct TeamMemberShareLink: Decodable, Hashable, Sendable, Unprinted {
 	var expiresAt: String
 	var id: String
 	var isExpired: Bool
-	var status: TeamMemberShareLinkStatus
-}
-
-enum TeamMemberShareLinkStatus: String, Decodable, Hashable, Sendable {
-	case active
-	case expired
-	case exhausted
-	case revoked
+	var status: ShareLinkStatus
 }
 
 struct TeamMemberVaultAccess: Decodable, Hashable, Sendable, Unprinted {
@@ -2543,7 +2536,7 @@ struct TeamPageDetails: Decodable, Hashable, Sendable, Unprinted {
 	var invitedBy: String?
 	var name: String
 	var updatedAt: String
-	var userRole: TeamPageRole
+	var userRole: TeamRole
 	var waitingVaultCount: Int
 }
 
@@ -2553,7 +2546,7 @@ struct TeamPageInvitation: Decodable, Hashable, Sendable, Unprinted {
 	var expiresAt: String
 	var id: String
 	var invitedBy: String
-	var role: TeamPageRole
+	var role: TeamRole
 	var status: InvitationStatus
 	var vaults: [NamedVaultAccess]
 }
@@ -2571,7 +2564,7 @@ struct TeamPageMember: Decodable, Hashable, Sendable, Unprinted {
 	var email: String
 	var joinedAt: String
 	var name: String
-	var role: TeamPageRole
+	var role: TeamRole
 	var userId: String
 	var waitingVaults: [NamedVaultAccess]
 }
@@ -2583,12 +2576,6 @@ struct TeamPageProblem: Decodable, Hashable, Sendable, Unprinted {
 	var retryAfterSeconds: Int?
 	var retryable: Bool
 	var status: Int
-}
-
-enum TeamPageRole: String, Decodable, Hashable, Sendable {
-	case owner
-	case admin
-	case member
 }
 
 struct TeamPageUser: Decodable, Hashable, Sendable, Unprinted {
@@ -2724,7 +2711,7 @@ struct VaultMemberProjection: Decodable, Hashable, Sendable, Unprinted {
 	var email: String
 	var isYou: Bool
 	var name: String
-	var role: VaultProjectionRole
+	var role: VaultRole
 	var userId: String
 }
 
@@ -2735,19 +2722,12 @@ struct VaultProjection: Decodable, Hashable, Sendable, Unprinted {
 	var keyRotationDue: Bool
 	var members: [VaultMemberProjection]
 	var name: String
-	var role: VaultProjectionRole
+	var role: VaultRole
 	var shortForm: String? = nil
 	var unconfirmedKeyId: String? = nil
 	var unconfirmedKeyReason: UnconfirmedKeyReason? = nil
 	var vaultId: String
 	var vaultType: VaultProjectionType
-}
-
-enum VaultProjectionRole: String, Decodable, Hashable, Sendable {
-	case owner
-	case admin
-	case member
-	case readOnly = "read-only"
 }
 
 enum VaultProjectionType: String, Decodable, Hashable, Sendable {

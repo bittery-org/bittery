@@ -233,7 +233,7 @@ async fn pending_deletion_refuses_existing_item_and_share_work_only_in_its_vault
             account_id: account_id.clone(),
             item_id,
             draft: crate::CreateShareDraft {
-                access_mode: crate::ShareAccessMode::Anyone,
+                access_mode: crate::server_contract::ShareLinkAccessMode::Anyone,
                 expires_in: crate::ShareExpiration::SevenDays,
                 is_one_time_use: false,
                 allowed_email: None,

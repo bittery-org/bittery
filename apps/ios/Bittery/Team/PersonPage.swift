@@ -131,7 +131,7 @@ struct PersonPage: View {
 					// Nobody changes the owner, and admins do not change each other.
 					if vault.isShared, vault.isManaged, !member.isYou, member.role != .owner, vault.isOwned || member.role != .admin {
 						if deeds.isBusy(userId) { Spinner() } else {
-							RoleMenu(role: VaultRole(rawValue: member.role.rawValue) ?? .member, name: vault.name, remove: .membersRemoveFrom(vault: vault.name)) { role in
+							RoleMenu(role: member.role, name: vault.name, remove: .membersRemoveFrom(vault: vault.name)) { role in
 								Task {
 									if let role { await deeds.changeRole(of: userId, in: vault.vaultId, to: role) }
 									else { leaving = Leaving(vault: (vault, member), seen: await countSeen([vault])) }

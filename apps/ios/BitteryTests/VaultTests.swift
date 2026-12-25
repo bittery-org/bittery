@@ -30,7 +30,7 @@ struct VaultTests {
 		VaultDeeds(core: core, accountId: "lena", messages: messages, memory: VaultMemory(accountId: "lena", store: store()))
 	}
 
-	private func person(_ id: String, _ name: String, role: VaultProjectionRole = .member, isYou: Bool = false) -> VaultMemberProjection {
+	private func person(_ id: String, _ name: String, role: VaultRole = .member, isYou: Bool = false) -> VaultMemberProjection {
 		VaultMemberProjection(email: "\(id)@brandt.example", isYou: isYou, name: name, role: role, userId: id)
 	}
 

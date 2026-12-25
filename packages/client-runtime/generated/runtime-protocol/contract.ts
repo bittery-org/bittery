@@ -543,7 +543,6 @@ export type RuntimeErrorCode = (("RUNTIME_CLOSED" | "CANCELLED" | "ACCOUNT_MISSI
 export type TeamRole = ("owner" | "admin" | "member")
 export type MyInvitationAction = ("accept" | "decline")
 export type InvitationAdminAction = ("cancel" | "resend")
-export type TeamPageRole = ("owner" | "admin" | "member")
 export type InvitationStatus = ("pending" | "accepted" | "declined" | "expired")
 export type VaultRole = ("owner" | "admin" | "member" | "read-only")
 export type WordLanguage = ("en" | "de")
@@ -551,10 +550,10 @@ export type WordLanguage = ("en" | "de")
  * How good a password is. For one that Bittery made it follows from the recipe.
  */
 export type NewPasswordStrength = ("weak" | "fair" | "strong")
-export type TeamMemberShareLinkStatus = ("active" | "expired" | "exhausted" | "revoked")
+export type ShareLinkStatus = ("active" | "expired" | "exhausted" | "revoked")
 export type AuditActionGroup = ("auth" | "team" | "vault" | "item" | "share" | "other")
-export type AuditEventResult = ("success" | "failure")
-export type AuditEventSource = ("audit_log" | "share_access_log")
+export type TeamEventResult = ("success" | "failure")
+export type EventSource = ("audit_log" | "share_access_log")
 export type TestMailOutcome = ("sent" | "notSetUp" | "unreachable" | "noTls" | "signInRefused" | "refused" | "other")
 export type TravelModeCommandResult = ({
 type: "confirmed"
@@ -585,14 +584,6 @@ export type PasskeyStatusReason = ("manual" | "unknown-credential" | "signing-er
 export type TotpAlgorithm = ("SHA1" | "SHA256" | "SHA512")
 export type TotpDigits = (6 | 7 | 8)
 export type VaultColor = ("teal" | "blue" | "green" | "ochre" | "orange" | "red" | "pink" | "gray")
-/**
- * One Account's membership in one Vault.
- *
- * The values are the Server's own closed `VaultRole` set, spelled the way the Server spells
- * them, so a host that already renders a role does not need a second vocabulary and a
- * translation table between the two.
- */
-export type VaultProjectionRole = ("owner" | "admin" | "member" | "read-only")
 export type UnconfirmedKeyReason = ("replaced" | "notMadeByYou")
 export type VaultProjectionType = ("personal" | "team")
 export type BiometricFailure = (("unavailable" | "notEnrolled" | "notEnabled" | "passwordRequired" | "cancelled" | "failed" | "lockedOut" | "accountChanged" | "travelUnverified" | "storageUnavailable") | "enrollmentChanged")
@@ -637,8 +628,7 @@ export type TeardownPhase = ("platformStorage" | "replica")
  */
 export type ItemDraftField = ("title" | "cardNumber" | "expiryDate" | "dateOfBirth" | "totpSecret")
 export type ShareRefusal = (("itemMissing" | "readOnly") | "nothingToShare")
-export type ShareAccessMode = ("anyone" | "email-restricted")
-export type ShareLinkStatus = ("active" | "expired" | "exhausted" | "revoked")
+export type ShareLinkAccessMode = ("anyone" | "email-restricted")
 /**
  * What a page has a field for. The first three are in a Login, then come cards and identities.
  */
@@ -1706,7 +1696,7 @@ email: string
 expiresAt: string
 id: string
 invitedBy: string
-role: TeamPageRole
+role: TeamRole
 status: InvitationStatus
 /**
  * What the person shall get, of the Vaults that the reader manages.
@@ -1739,7 +1729,7 @@ canBeLocked: boolean
 email: string
 joinedAt: string
 name: string
-role: TeamPageRole
+role: TeamRole
 userId: string
 /**
  * What this person waits for, of the Vaults that the reader manages.
@@ -1756,7 +1746,7 @@ imageUrl: (string | null)
 invitedBy: (string | null)
 name: string
 updatedAt: string
-userRole: TeamPageRole
+userRole: TeamRole
 /**
  * How many Vaults the reader still waits for. Somebody who manages them has to give them.
  */
@@ -1782,7 +1772,7 @@ passwordChangedAt: string
  * Absent without a Recovery Key.
  */
 recoveryKeyCreatedAt?: (string | null)
-role: TeamPageRole
+role: TeamRole
 }
 export interface NewPassword {
 password: string
@@ -1857,7 +1847,7 @@ allowedEmail: (string | null)
 expiresAt: string
 id: string
 isExpired: boolean
-status: TeamMemberShareLinkStatus
+status: ShareLinkStatus
 }
 export interface TeamMemberVaultAccess {
 id: string
@@ -1886,8 +1876,8 @@ id: string
  */
 metadataJson: (string | null)
 network: AuditEventNetwork
-result: AuditEventResult
-source: AuditEventSource
+result: TeamEventResult
+source: EventSource
 timestamp: string
 }
 export interface AuditEventActor {
@@ -2071,11 +2061,10 @@ keyRotationDue: boolean
 members: VaultMemberProjection[]
 name: string
 /**
- * One Account's membership in one Vault.
- *
- * The values are the Server's own closed `VaultRole` set, spelled the way the Server spells
- * them, so a host that already renders a role does not need a second vocabulary and a
- * translation table between the two.
+ * This Account's membership in the Vault. A host derives "may I write an Item here"
+ * from it (anything but `ReadOnly`), and the manage affordances an Owner or Admin has
+ * and a Member does not. The first slice's narrower create rule filters on the Vault
+ * type as well.
  */
 role: ("owner" | "admin" | "member" | "read-only")
 /**
@@ -2104,7 +2093,7 @@ email: string
  */
 isYou: boolean
 name: string
-role: VaultProjectionRole
+role: VaultRole
 userId: string
 }
 export interface AccountUnlockResult {
@@ -2196,7 +2185,7 @@ shareUrl: string
 }
 export interface ShareLinkSummary {
 accessCount: number
-accessMode: ShareAccessMode
+accessMode: ShareLinkAccessMode
 /**
  * Whom an email-restricted link is for. Once this person has opened it, `access_count` is above 0.
  */
@@ -2545,7 +2534,7 @@ icon?: (string | null)
 imageUrl?: (string | null)
 members: VaultMemberProjection[]
 name: string
-role: VaultProjectionRole
+role: VaultRole
 shortForm?: (string | null)
 vaultId: string
 vaultType: VaultProjectionType
@@ -3117,7 +3106,7 @@ userId: string
 userName: string
 }
 export interface CreateShareDraft {
-accessMode: ShareAccessMode
+accessMode: ShareLinkAccessMode
 /**
  * Whom an email-restricted link is for. Everybody else gets a link of their own.
  */

@@ -1,7 +1,7 @@
 use super::operation_fixtures::*;
 use super::*;
 use crate::http_transport::SerializedHttpExecutor;
-use crate::protocol::TeamPageRole;
+use crate::server_contract::TeamRole;
 use async_trait::async_trait;
 use serde_json::{json, Value};
 
@@ -155,7 +155,7 @@ async fn current_user_reads_one_exact_route_and_returns_no_key_material() {
     let RuntimeResponse::CurrentUser { user } = answer else {
         panic!("Current User result");
     };
-    assert_eq!(user.role, TeamPageRole::Admin);
+    assert_eq!(user.role, TeamRole::Admin);
     assert!(!value.to_string().contains("NOT-FOR-HOST"));
     assert_eq!(server.paths(), vec!["/api/v1/users/me".to_owned()]);
     {

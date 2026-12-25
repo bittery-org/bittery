@@ -113,8 +113,13 @@ const WIRE_FIELD_ORDER = new Map([
 // These closed Server enums also cross the Runtime protocol. Derive their schema from the same
 // generated Rust definition so the Runtime cannot widen them into a second string vocabulary.
 const RUNTIME_PROTOCOL_ENUMS = new Set([
+	"AuditActionGroup",
 	"ErrorCode",
+	"EventSource",
 	"InvitationStatus",
+	"ShareLinkAccessMode",
+	"ShareLinkStatus",
+	"TeamEventResult",
 	"TeamRole",
 	"TestMailOutcome",
 	"VaultColor",
@@ -347,7 +352,7 @@ function renderEnum(name, schema) {
 			`    #[serde(rename = ${JSON.stringify(value)})]\n    ${pascalCase(value)},`,
 	);
 	return [
-		`#[derive(Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize${RUNTIME_PROTOCOL_ENUMS.has(name) ? ", Debug" : ""})]`,
+		"#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]",
 		...(RUNTIME_PROTOCOL_ENUMS.has(name)
 			? ['#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]']
 			: []),

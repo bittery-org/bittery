@@ -7,7 +7,7 @@ use crate::{
     platform_storage::AccountMetadataDocument,
     protocol::{
         TeamPageData, TeamPageDetails, TeamPageInvitation, TeamPageLockedAccount, TeamPageMember,
-        TeamPageRole, TeamPageUser,
+        TeamPageUser,
     },
     server_contract,
 };
@@ -113,7 +113,7 @@ impl Runtime {
         let invitations = invitations.into_iter().map(|item| TeamPageInvitation {
             id: item.id,
             email: item.email,
-            role: role(item.role),
+            role: item.role,
             status: item.status,
             invited_by: item.invited_by,
             created_at: item.created_at,
@@ -148,7 +148,7 @@ pub(super) fn team_details(
         id: details.id,
         name: details.name,
         image_url,
-        user_role: role(details.user_role),
+        user_role: details.user_role,
         created_at: details.created_at,
         updated_at: details.updated_at,
         waiting_vault_count: details.waiting_vault_count.unsigned_abs(),
@@ -164,7 +164,7 @@ pub(super) fn team_members(
         user_id: member.user_id,
         name: member.name,
         email: member.email,
-        role: role(member.role),
+        role: member.role,
         joined_at: member.joined_at,
         waiting_vaults: vaults_here(state, member.waiting_vaults),
         can_be_locked: member.can_be_locked,
@@ -172,13 +172,6 @@ pub(super) fn team_members(
     members.collect()
 }
 
-pub(super) fn role(role: server_contract::TeamRole) -> TeamPageRole {
-    match role {
-        server_contract::TeamRole::Owner => TeamPageRole::Owner,
-        server_contract::TeamRole::Admin => TeamPageRole::Admin,
-        server_contract::TeamRole::Member => TeamPageRole::Member,
-    }
-}
 fn authentication_required() -> RuntimeError {
     RuntimeError::new(
         RuntimeErrorCode::AuthenticationRequired,

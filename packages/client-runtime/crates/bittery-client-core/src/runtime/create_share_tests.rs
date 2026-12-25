@@ -5,11 +5,12 @@ use super::operation_fixtures::{
     existing_item_of, seeded_with, seeded_with_share_item, Fault, Harness, USER,
 };
 use super::*;
+use crate::server_contract::ShareLinkAccessMode;
 use crate::{
     open_shared_item,
     test_fixtures::{personal_vault, TEST_VAULT_ID},
 };
-use crate::{CreateShareDraft, ShareAccessMode, ShareExpiration};
+use crate::{CreateShareDraft, ShareExpiration};
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use bittery_crypto_core::encrypt;
 use serde_json::Value;
@@ -17,7 +18,7 @@ use sha2::Digest;
 
 async fn create(harness: &Harness) -> Result<RuntimeResponse, RuntimeError> {
     let draft = CreateShareDraft {
-        access_mode: ShareAccessMode::EmailRestricted,
+        access_mode: ShareLinkAccessMode::EmailRestricted,
         expires_in: ShareExpiration::SevenDays,
         is_one_time_use: true,
         allowed_email: Some("reader@example.test".into()),
@@ -101,7 +102,7 @@ async fn a_link_opens_each_kind_of_item_with_everything_that_was_shared() {
 
         let shared = async |include_one_time_secret| {
             let draft = CreateShareDraft {
-                access_mode: ShareAccessMode::Anyone,
+                access_mode: ShareLinkAccessMode::Anyone,
                 expires_in: ShareExpiration::OneDay,
                 is_one_time_use: false,
                 allowed_email: None,
@@ -263,10 +264,10 @@ async fn a_refusal_says_why() {
 async fn invalid_access_controls_and_a_locked_account_never_reach_the_server() {
     let harness = seeded_with_share_item(false).await;
     for (access_mode, allowed_email) in [
-        (ShareAccessMode::Anyone, Some("reader@example.test")),
-        (ShareAccessMode::EmailRestricted, None),
+        (ShareLinkAccessMode::Anyone, Some("reader@example.test")),
+        (ShareLinkAccessMode::EmailRestricted, None),
         (
-            ShareAccessMode::EmailRestricted,
+            ShareLinkAccessMode::EmailRestricted,
             Some("reader@extra@example.test"),
         ),
     ] {

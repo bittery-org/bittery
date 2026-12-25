@@ -2,7 +2,9 @@
 //! one member's access inventory, and the Team's bounded audit log. Every field is projected by
 //! Core from a fixed Server route; nothing here carries key material or a Session.
 use super::{TeamPageDetails, TeamPageMember};
-use crate::server_contract::VaultRole;
+use crate::server_contract::{
+    AuditActionGroup, EventSource, ShareLinkStatus, TeamEventResult, VaultRole,
+};
 use serde::{Deserialize, Serialize};
 
 /// Core never returns more audit events than this for one read, however large the requested
@@ -53,22 +55,12 @@ pub struct TeamMemberDevice {
     pub last_active_at: String,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub enum TeamMemberShareLinkStatus {
-    Active,
-    Expired,
-    Exhausted,
-    Revoked,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TeamMemberShareLink {
     pub id: String,
-    pub status: TeamMemberShareLinkStatus,
+    pub status: ShareLinkStatus,
     pub is_expired: bool,
     #[cfg_attr(
         feature = "generators",
@@ -122,34 +114,6 @@ pub struct AuditLogQuery {
     pub limit: u32,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub enum AuditActionGroup {
-    Auth,
-    Team,
-    Vault,
-    Item,
-    Share,
-    Other,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "snake_case")]
-pub enum AuditEventSource {
-    AuditLog,
-    ShareAccessLog,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub enum AuditEventResult {
-    Success,
-    Failure,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -184,12 +148,12 @@ pub struct AuditEventNetwork {
 pub struct AuditLogEvent {
     pub id: String,
     pub timestamp: String,
-    pub source: AuditEventSource,
+    pub source: EventSource,
     pub action: String,
     pub action_group: AuditActionGroup,
     pub actor: AuditEventActor,
     pub entity: AuditEventEntity,
-    pub result: AuditEventResult,
+    pub result: TeamEventResult,
     pub network: AuditEventNetwork,
     /// The event's metadata as indented JSON text for display, or `None` when it has none.
     pub metadata_json: Option<String>,

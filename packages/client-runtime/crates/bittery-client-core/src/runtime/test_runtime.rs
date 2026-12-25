@@ -1097,7 +1097,7 @@ impl TestRuntime {
     }
 
     pub(super) fn next_vault_color(&self) -> crate::server_contract::VaultColor {
-        let next = self.seen.next_vault_color.lock().unwrap().clone();
+        let next = *self.seen.next_vault_color.lock().unwrap();
         next.expect("the Vaults were shown")
     }
 

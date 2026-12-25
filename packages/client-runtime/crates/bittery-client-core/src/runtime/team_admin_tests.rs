@@ -1,8 +1,7 @@
 use super::operation_fixtures::*;
 use super::*;
 use crate::http_transport::SerializedHttpExecutor;
-use crate::protocol::{TeamMemberShareLinkStatus, TeamPageRole};
-use crate::server_contract::{ErrorCode, VaultRole};
+use crate::server_contract::{ErrorCode, ShareLinkStatus, TeamRole, VaultRole};
 use async_trait::async_trait;
 use serde_json::{json, Value};
 
@@ -394,9 +393,9 @@ async fn the_admin_read_reuses_the_team_routes() {
     };
     let team = admin.team.unwrap();
     assert_eq!(team.id, "team-1");
-    assert_eq!(team.user_role, TeamPageRole::Owner);
+    assert_eq!(team.user_role, TeamRole::Owner);
     assert_eq!(admin.members.len(), 2);
-    assert_eq!(admin.members[1].role, TeamPageRole::Member);
+    assert_eq!(admin.members[1].role, TeamRole::Member);
     assert_eq!(
         server.calls(),
         vec![
@@ -438,10 +437,7 @@ async fn member_access_reads_the_current_team_then_one_members_access() {
     assert_eq!(access.vaults[0].item_count, 3);
     assert_eq!(access.devices[0].browser_name.as_deref(), Some("Firefox"));
     assert_eq!(access.devices[0].device_name, None);
-    assert_eq!(
-        access.share_links[0].status,
-        TeamMemberShareLinkStatus::Active
-    );
+    assert_eq!(access.share_links[0].status, ShareLinkStatus::Active);
     assert_eq!(access.share_links[0].access_count, 2);
     let for_whom = access.share_links[0].allowed_email.as_deref();
     assert_eq!(for_whom, Some("lisa@example.org"));

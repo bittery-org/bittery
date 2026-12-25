@@ -16,7 +16,7 @@ use crate::{
     auth_http::{AccountPageCommand, TeamAdminMutationRoute, TeamPageHttpRoute},
     protocol::{
         TeamAdminData, TeamMemberAccess, TeamMemberDevice, TeamMemberShareLink,
-        TeamMemberShareLinkStatus, TeamMemberVaultAccess,
+        TeamMemberVaultAccess,
     },
     server_contract, CreateVaultType,
 };
@@ -356,20 +356,7 @@ fn member_access(
             .map(|link| {
                 Ok(TeamMemberShareLink {
                     id: link.id,
-                    status: match link.status {
-                        server_contract::ShareLinkStatus::Active => {
-                            TeamMemberShareLinkStatus::Active
-                        }
-                        server_contract::ShareLinkStatus::Expired => {
-                            TeamMemberShareLinkStatus::Expired
-                        }
-                        server_contract::ShareLinkStatus::Exhausted => {
-                            TeamMemberShareLinkStatus::Exhausted
-                        }
-                        server_contract::ShareLinkStatus::Revoked => {
-                            TeamMemberShareLinkStatus::Revoked
-                        }
-                    },
+                    status: link.status,
                     is_expired: link.is_expired,
                     allowed_email: link.allowed_email,
                     access_count: count(link.access_count)?,

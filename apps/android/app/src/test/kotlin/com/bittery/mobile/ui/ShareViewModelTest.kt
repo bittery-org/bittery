@@ -21,7 +21,7 @@ import com.bittery.mobile.core.protocol.RuntimeRequest
 import com.bittery.mobile.core.protocol.RuntimeResponse
 import com.bittery.mobile.core.protocol.SecureNoteItemData
 import com.bittery.mobile.core.protocol.ServerSearch
-import com.bittery.mobile.core.protocol.ShareAccessMode
+import com.bittery.mobile.core.protocol.ShareLinkAccessMode
 import com.bittery.mobile.ui.sharing.Left
 import com.bittery.mobile.ui.sharing.MOST_ADDRESSES
 import com.bittery.mobile.ui.sharing.ShareTime
@@ -98,7 +98,7 @@ class ShareViewModelTest {
 		model.create()
 		assertEquals(listOf("lisa@example.org", "mila@example.org", "jonas@example.org"), model.links.map { it.email })
 		assertEquals(listOf(true, false, true), model.links.map { it.url != null })
-		assertTrue(core.asked.all { it.draft.accessMode == ShareAccessMode.EmailRestricted })
+		assertTrue(core.asked.all { it.draft.accessMode == ShareLinkAccessMode.EmailRestricted })
 		core.refused.clear()
 		model.retry("mila@example.org")
 		assertTrue(model.links.all { it.url != null })

@@ -109,7 +109,7 @@ struct MembersView: View {
 		} else if canChange {
 			Menu {
 				Picker(selection: Binding { member.role } set: { role in change(member, to: role) }) {
-					ForEach([VaultProjectionRole.admin, .member, .readOnly], id: \.self) { Text($0.label).tag($0) }
+					ForEach([VaultRole.admin, .member, .readOnly], id: \.self) { Text($0.label).tag($0) }
 				} label: { EmptyView() }
 				Button(role: .destructive) { Task { leaving = Leaving(member: member, seen: await countSeen()) } } label: {
 					Label { Text(.membersRemoveFrom(vault: vault.name)) } icon: { Image(.lucideLogOut) }
@@ -177,9 +177,9 @@ struct MembersView: View {
 		}
 	}
 
-	private func change(_ member: VaultMemberProjection, to role: VaultProjectionRole) {
-		guard role != member.role, let new = VaultRole(rawValue: role.rawValue) else { return }
-		Task { await deeds.changeRole(of: member.userId, in: vault.vaultId, to: new) }
+	private func change(_ member: VaultMemberProjection, to role: VaultRole) {
+		if role == member.role { return }
+		Task { await deeds.changeRole(of: member.userId, in: vault.vaultId, to: role) }
 	}
 
 	private func add(_ people: [TeamPageMember]) {

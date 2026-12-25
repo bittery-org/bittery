@@ -66,7 +66,7 @@ impl Runtime {
                     &session.keys,
                     &vault_id,
                     &vault,
-                    vault.color.clone().unwrap_or(state.least_used_color()),
+                    vault.color.unwrap_or(state.least_used_color()),
                     now,
                 )?;
                 Ok((operation, vault_id))

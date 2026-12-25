@@ -1,4 +1,4 @@
-use crate::server_contract::VaultColor;
+use crate::server_contract::{ShareLinkAccessMode, ShareLinkStatus, VaultColor, VaultRole};
 use crate::wire::{decimal_i64, decimal_u64};
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -74,14 +74,13 @@ pub use shown_forms::ShownForm;
 #[cfg(feature = "mobile")]
 pub use suggestions::LoginSuggestion;
 pub use team_admin::{
-    AuditActionGroup, AuditActionGroupFilter, AuditEventActor, AuditEventEntity, AuditEventNetwork,
-    AuditEventResult, AuditEventSource, AuditLogData, AuditLogEvent, AuditLogQuery,
-    AuditResultFilter, TeamAdminData, TeamMemberAccess, TeamMemberDevice, TeamMemberShareLink,
-    TeamMemberShareLinkStatus, TeamMemberVaultAccess, MAX_AUDIT_LOG_EVENTS,
+    AuditActionGroupFilter, AuditEventActor, AuditEventEntity, AuditEventNetwork, AuditLogData,
+    AuditLogEvent, AuditLogQuery, AuditResultFilter, TeamAdminData, TeamMemberAccess,
+    TeamMemberDevice, TeamMemberShareLink, TeamMemberVaultAccess, MAX_AUDIT_LOG_EVENTS,
 };
 pub use team_page::{
     TeamPageData, TeamPageDetails, TeamPageInvitation, TeamPageLockedAccount, TeamPageMember,
-    TeamPageProblem, TeamPageRole, TeamPageUser,
+    TeamPageProblem, TeamPageUser,
 };
 pub use unlock_handover::{SealedUnlockKey, UnlockKeyRequest};
 
@@ -1338,7 +1337,7 @@ pub enum CreateVaultType {
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct CreateShareDraft {
-    pub access_mode: ShareAccessMode,
+    pub access_mode: ShareLinkAccessMode,
     pub expires_in: ShareExpiration,
     #[serde(default)]
     pub is_one_time_use: bool,
@@ -1360,7 +1359,7 @@ pub struct CreateShareDraft {
 pub struct ShareLinkSummary {
     pub id: String,
     pub status: ShareLinkStatus,
-    pub access_mode: ShareAccessMode,
+    pub access_mode: ShareLinkAccessMode,
     pub is_one_time_use: bool,
     #[cfg_attr(feature = "generators", schemars(schema_with = "plain_i32_schema"))]
     pub access_count: i32,
@@ -1419,24 +1418,6 @@ pub struct ShareAccessLog {
     pub tries: i32,
     pub accessed_at: String,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "snake_case")]
-pub enum ShareLinkStatus {
-    Active,
-    Expired,
-    Exhausted,
-    Revoked,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "kebab-case")]
-pub enum ShareAccessMode {
-    Anyone,
-    EmailRestricted,
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 pub enum ShareExpiration {
@@ -3019,7 +3000,7 @@ pub struct WritableVaultProjection {
     pub icon: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image_url: Option<String>,
-    pub role: VaultProjectionRole,
+    pub role: VaultRole,
     pub members: Vec<VaultMemberProjection>,
 }
 
@@ -3245,7 +3226,7 @@ pub struct VaultProjection {
     /// from it (anything but `ReadOnly`), and the manage affordances an Owner or Admin has
     /// and a Member does not. The first slice's narrower create rule filters on the Vault
     /// type as well.
-    pub role: VaultProjectionRole,
+    pub role: VaultRole,
     /// Somebody lost access since the last new key. Owners and admins can replace it.
     pub key_rotation_due: bool,
     /// Set while the Vault has a key that Core could not check. The Vault can be read, and
@@ -3280,7 +3261,7 @@ pub struct VaultMemberProjection {
     pub user_id: String,
     pub name: String,
     pub email: String,
-    pub role: VaultProjectionRole,
+    pub role: VaultRole,
     /// This is the person who looks at it.
     pub is_you: bool,
 }
@@ -3296,21 +3277,6 @@ pub enum ItemAuthor {
     },
     /// They are not in the Vault any more, so nobody says their name.
     FormerMember,
-}
-
-/// One Account's membership in one Vault.
-///
-/// The values are the Server's own closed `VaultRole` set, spelled the way the Server spells
-/// them, so a host that already renders a role does not need a second vocabulary and a
-/// translation table between the two.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "kebab-case")]
-pub enum VaultProjectionRole {
-    Owner,
-    Admin,
-    Member,
-    ReadOnly,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

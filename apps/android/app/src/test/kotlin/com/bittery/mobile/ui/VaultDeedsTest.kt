@@ -13,12 +13,12 @@ import com.bittery.mobile.core.protocol.RuntimeProjection
 import com.bittery.mobile.core.protocol.RuntimeRequest
 import com.bittery.mobile.core.protocol.RuntimeResponse
 import com.bittery.mobile.core.protocol.TeamPageMember
-import com.bittery.mobile.core.protocol.TeamPageRole
+import com.bittery.mobile.core.protocol.TeamRole
 import com.bittery.mobile.core.protocol.VaultColor
 import com.bittery.mobile.core.protocol.VaultMemberProjection
 import com.bittery.mobile.core.protocol.VaultProjection
-import com.bittery.mobile.core.protocol.VaultProjectionRole
 import com.bittery.mobile.core.protocol.VaultProjectionType
+import com.bittery.mobile.core.protocol.VaultRole
 import com.bittery.mobile.core.protocol.VaultTextPatch
 import com.bittery.mobile.ui.components.Messages
 import com.bittery.mobile.ui.vaults.KeptNotes
@@ -73,7 +73,7 @@ class VaultDeedsTest {
 
 	private fun TestScope.deeds(server: Server) = VaultDeeds(server, backgroundScope, messages, PlainWords, phone)
 
-	private fun member(id: String, role: VaultProjectionRole = VaultProjectionRole.Member) =
+	private fun member(id: String, role: VaultRole = VaultRole.Member) =
 		VaultMemberProjection(userId = id, name = "$id Brandt", email = "$id@brandt.example", role = role, isYou = id == "Lena")
 
 	private fun vault(vararg members: VaultMemberProjection, isKeyDue: Boolean = false) =
@@ -83,12 +83,12 @@ class VaultDeedsTest {
 			color = VaultColor.Ochre,
 			icon = "heart",
 			vaultType = VaultProjectionType.Team,
-			role = VaultProjectionRole.Owner,
+			role = VaultRole.Owner,
 			keyRotationDue = isKeyDue,
 			members = members.toList(),
 		)
 
-	private val mila = TeamPageMember(userId = "Mila", name = "Mila Brandt", email = "mila@brandt.example", role = TeamPageRole.Member, joinedAt = "", waitingVaults = emptyList(), canBeLocked = false)
+	private val mila = TeamPageMember(userId = "Mila", name = "Mila Brandt", email = "mila@brandt.example", role = TeamRole.Member, joinedAt = "", waitingVaults = emptyList(), canBeLocked = false)
 
 	@Test
 	fun `a new Vault is there at once, and whoever shall see it gets it afterwards`() =

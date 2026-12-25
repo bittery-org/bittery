@@ -16,8 +16,9 @@ use crate::{
     replica::{AuthorityItemCategory, AuthorityItemRecord, AuthorityVaultRole},
     server_contract::{
         CreateShareOperationRejectionCode, CreateShareOperationResult, ItemCategory,
+        ShareLinkAccessMode,
     },
-    CreateShareDraft, ShareAccessMode,
+    CreateShareDraft,
 };
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use bittery_crypto_core::{decrypt, encrypt, generate_encryption_key, EncryptedData};
@@ -36,7 +37,7 @@ const ATTEMPTS: usize = 3;
 #[serde(rename_all = "camelCase")]
 struct CreateShareBody {
     token_hash: String,
-    access_mode: crate::ShareAccessMode,
+    access_mode: crate::server_contract::ShareLinkAccessMode,
     expires_in: crate::ShareExpiration,
     is_one_time_use: bool,
     allowed_email: Option<String>,
@@ -251,8 +252,8 @@ pub(super) fn is_email(address: &str) -> bool {
 
 fn validate_share_draft(draft: &CreateShareDraft) -> Result<(), RuntimeError> {
     let valid = match (draft.access_mode, &draft.allowed_email) {
-        (ShareAccessMode::Anyone, None) => true,
-        (ShareAccessMode::EmailRestricted, Some(email)) => is_email(email),
+        (ShareLinkAccessMode::Anyone, None) => true,
+        (ShareLinkAccessMode::EmailRestricted, Some(email)) => is_email(email),
         _ => false,
     };
     if valid {

@@ -495,20 +495,6 @@
         "fullUserAgent"
       ]
     },
-    "AuditEventResult": {
-      "type": "string",
-      "enum": [
-        "success",
-        "failure"
-      ]
-    },
-    "AuditEventSource": {
-      "type": "string",
-      "enum": [
-        "audit_log",
-        "share_access_log"
-      ]
-    },
     "AuditLogData": {
       "type": "object",
       "properties": {
@@ -559,10 +545,10 @@
           "$ref": "#/$defs/AuditEventNetwork"
         },
         "result": {
-          "$ref": "#/$defs/AuditEventResult"
+          "$ref": "#/$defs/TeamEventResult"
         },
         "source": {
-          "$ref": "#/$defs/AuditEventSource"
+          "$ref": "#/$defs/EventSource"
         },
         "timestamp": {
           "type": "string"
@@ -847,7 +833,7 @@
       "type": "object",
       "properties": {
         "accessMode": {
-          "$ref": "#/$defs/ShareAccessMode"
+          "$ref": "#/$defs/ShareLinkAccessMode"
         },
         "allowedEmail": {
           "description": "Whom an email-restricted link is for. Everybody else gets a link of their own.",
@@ -1153,7 +1139,7 @@
           ]
         },
         "role": {
-          "$ref": "#/$defs/TeamPageRole"
+          "$ref": "#/$defs/TeamRole"
         }
       },
       "additionalProperties": false,
@@ -1646,6 +1632,13 @@
         "ALREADY_VAULT_MEMBER",
         "RECENT_SIGN_IN_REQUIRED",
         "ACCOUNT_LOCKED"
+      ]
+    },
+    "EventSource": {
+      "type": "string",
+      "enum": [
+        "audit_log",
+        "share_access_log"
       ]
     },
     "FilledValue": {
@@ -11379,13 +11372,6 @@
         "accessedAt"
       ]
     },
-    "ShareAccessMode": {
-      "type": "string",
-      "enum": [
-        "anyone",
-        "email-restricted"
-      ]
-    },
     "ShareExpiration": {
       "type": "string",
       "enum": [
@@ -11394,6 +11380,13 @@
         "7days",
         "14days",
         "30days"
+      ]
+    },
+    "ShareLinkAccessMode": {
+      "type": "string",
+      "enum": [
+        "anyone",
+        "email-restricted"
       ]
     },
     "ShareLinkStatus": {
@@ -11414,7 +11407,7 @@
           "minimum": -2147483648
         },
         "accessMode": {
-          "$ref": "#/$defs/ShareAccessMode"
+          "$ref": "#/$defs/ShareLinkAccessMode"
         },
         "allowedEmail": {
           "description": "Whom an email-restricted link is for. Once this person has opened it, `access_count` is above 0.",
@@ -11583,6 +11576,13 @@
         "members"
       ]
     },
+    "TeamEventResult": {
+      "type": "string",
+      "enum": [
+        "success",
+        "failure"
+      ]
+    },
     "TeamMemberAccess": {
       "type": "object",
       "properties": {
@@ -11677,7 +11677,7 @@
           "type": "boolean"
         },
         "status": {
-          "$ref": "#/$defs/TeamMemberShareLinkStatus"
+          "$ref": "#/$defs/ShareLinkStatus"
         }
       },
       "additionalProperties": false,
@@ -11688,15 +11688,6 @@
         "accessCount",
         "expiresAt",
         "allowedEmail"
-      ]
-    },
-    "TeamMemberShareLinkStatus": {
-      "type": "string",
-      "enum": [
-        "active",
-        "expired",
-        "exhausted",
-        "revoked"
       ]
     },
     "TeamMemberVaultAccess": {
@@ -11798,7 +11789,7 @@
           "type": "string"
         },
         "userRole": {
-          "$ref": "#/$defs/TeamPageRole"
+          "$ref": "#/$defs/TeamRole"
         },
         "waitingVaultCount": {
           "description": "How many Vaults the reader still waits for. Somebody who manages them has to give them.",
@@ -11837,7 +11828,7 @@
           "type": "string"
         },
         "role": {
-          "$ref": "#/$defs/TeamPageRole"
+          "$ref": "#/$defs/TeamRole"
         },
         "status": {
           "$ref": "#/$defs/InvitationStatus"
@@ -11908,7 +11899,7 @@
           "type": "string"
         },
         "role": {
-          "$ref": "#/$defs/TeamPageRole"
+          "$ref": "#/$defs/TeamRole"
         },
         "userId": {
           "type": "string"
@@ -11967,14 +11958,6 @@
         "requestId",
         "retryable",
         "retryAfterSeconds"
-      ]
-    },
-    "TeamPageRole": {
-      "type": "string",
-      "enum": [
-        "owner",
-        "admin",
-        "member"
       ]
     },
     "TeamPageUser": {
@@ -12592,7 +12575,7 @@
           "type": "string"
         },
         "role": {
-          "$ref": "#/$defs/VaultProjectionRole"
+          "$ref": "#/$defs/VaultRole"
         },
         "userId": {
           "type": "string"
@@ -12658,7 +12641,7 @@
         },
         "role": {
           "description": "This Account's membership in the Vault. A host derives \"may I write an Item here\"\nfrom it (anything but `ReadOnly`), and the manage affordances an Owner or Admin has\nand a Member does not. The first slice's narrower create rule filters on the Vault\ntype as well.",
-          "$ref": "#/$defs/VaultProjectionRole"
+          "$ref": "#/$defs/VaultRole"
         },
         "shortForm": {
           "description": "The short form of a customer, for example. Two Vaults may have the same one.",
@@ -12700,16 +12683,6 @@
         "role",
         "keyRotationDue",
         "members"
-      ]
-    },
-    "VaultProjectionRole": {
-      "description": "One Account's membership in one Vault.\n\nThe values are the Server's own closed `VaultRole` set, spelled the way the Server spells\nthem, so a host that already renders a role does not need a second vocabulary and a\ntranslation table between the two.",
-      "type": "string",
-      "enum": [
-        "owner",
-        "admin",
-        "member",
-        "read-only"
       ]
     },
     "VaultProjectionType": {
@@ -12930,7 +12903,7 @@
           "type": "string"
         },
         "role": {
-          "$ref": "#/$defs/VaultProjectionRole"
+          "$ref": "#/$defs/VaultRole"
         },
         "shortForm": {
           "type": [

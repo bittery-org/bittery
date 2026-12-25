@@ -14,13 +14,11 @@ import com.bittery.mobile.core.protocol.RuntimeResponse
 import com.bittery.mobile.core.protocol.TeamPageData
 import com.bittery.mobile.core.protocol.TeamPageDetails
 import com.bittery.mobile.core.protocol.TeamPageMember
-import com.bittery.mobile.core.protocol.TeamPageRole
 import com.bittery.mobile.core.protocol.TeamPageUser
 import com.bittery.mobile.core.protocol.TeamRole
 import com.bittery.mobile.core.protocol.VaultColor
 import com.bittery.mobile.core.protocol.VaultMemberProjection
 import com.bittery.mobile.core.protocol.VaultProjection
-import com.bittery.mobile.core.protocol.VaultProjectionRole
 import com.bittery.mobile.core.protocol.VaultProjectionType
 import com.bittery.mobile.core.protocol.VaultRole
 import com.bittery.mobile.ui.components.Messages
@@ -47,7 +45,7 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class TeamViewModelTest {
-	private fun person(id: String, role: TeamPageRole = TeamPageRole.Member, vararg waiting: String) =
+	private fun person(id: String, role: TeamRole = TeamRole.Member, vararg waiting: String) =
 		TeamPageMember(
 			userId = id,
 			name = "$id Brandt",
@@ -64,13 +62,13 @@ class TeamViewModelTest {
 			name = id,
 			color = VaultColor.Ochre,
 			vaultType = VaultProjectionType.Team,
-			role = VaultProjectionRole.Owner,
+			role = VaultRole.Owner,
 			keyRotationDue = false,
-			members = members.map { VaultMemberProjection(userId = it, name = it, email = "", role = VaultProjectionRole.Member, isYou = it == "Lena") },
+			members = members.map { VaultMemberProjection(userId = it, name = it, email = "", role = VaultRole.Member, isYou = it == "Lena") },
 		)
 
-	private val team = TeamPageDetails("", "team", null, null, "Familie Brandt", "", TeamPageRole.Owner, 0)
-	private var members = listOf(person("Lena", TeamPageRole.Owner), person("Mila", waiting = arrayOf("Familie", "Urlaub")))
+	private val team = TeamPageDetails("", "team", null, null, "Familie Brandt", "", TeamRole.Owner, 0)
+	private var members = listOf(person("Lena", TeamRole.Owner), person("Mila", waiting = arrayOf("Familie", "Urlaub")))
 	private val asked = mutableListOf<RuntimeRequest>()
 	private var answer: Any = RuntimeErrorCode.ConnectionRequired
 

@@ -87,12 +87,12 @@ pub use protocol::{
     PublicLoginItemData, PublicPasskey, RequestCancellation, RuntimeError, RuntimeErrorCode,
     RuntimeOutcome, RuntimeProjection, RuntimeRequest, RuntimeResponse, RuntimeStatusProjection,
     SealedAccounts, SealedUnlockKey, SecureNoteItemData, SeenPassword, ServerSearch,
-    ShareAccessLog, ShareAccessMode, ShareExpiration, ShareLinkStatus, ShareLinkSummary,
-    ShareRefusal, SharedItemName, TeardownPhase, TeardownScope, TeardownStatus, ToDesktopApp,
-    TotpAlgorithm, TotpDigits, TravelModeCommandResult, TravelModeProjection, UnconfirmedKeyReason,
-    UnlockKeyRequest, UnreadableItem, UnsavedChange, UnsavedItem, UnsavedMark, VaultAccess,
-    VaultExport, VaultExportItem, VaultMemberProjection, VaultProjection, VaultProjectionRole,
-    VaultProjectionType, VaultTextPatch, WritableVaultCatalogProjection, WritableVaultProjection,
+    ShareAccessLog, ShareExpiration, ShareLinkSummary, ShareRefusal, SharedItemName, TeardownPhase,
+    TeardownScope, TeardownStatus, ToDesktopApp, TotpAlgorithm, TotpDigits,
+    TravelModeCommandResult, TravelModeProjection, UnconfirmedKeyReason, UnlockKeyRequest,
+    UnreadableItem, UnsavedChange, UnsavedItem, UnsavedMark, VaultAccess, VaultExport,
+    VaultExportItem, VaultMemberProjection, VaultProjection, VaultProjectionType, VaultTextPatch,
+    WritableVaultCatalogProjection, WritableVaultProjection,
 };
 
 #[doc(hidden)]

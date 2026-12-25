@@ -5,8 +5,8 @@ use super::test_runtime::*;
 use super::test_server::*;
 use super::*;
 use crate::{
-    server_contract::{TeamRole, VaultRole},
-    AccountKeyKind, CredentialChange, ShareAccessMode, ShareExpiration,
+    server_contract::{ShareLinkAccessMode, TeamRole, VaultRole},
+    AccountKeyKind, CredentialChange, ShareExpiration,
 };
 use std::time::Duration;
 
@@ -144,7 +144,7 @@ fn online_requests() -> Vec<RuntimeRequest> {
             account_id: account_id(),
             item_id: item_id.clone(),
             draft: crate::CreateShareDraft {
-                access_mode: ShareAccessMode::Anyone,
+                access_mode: ShareLinkAccessMode::Anyone,
                 expires_in: ShareExpiration::OneDay,
                 is_one_time_use: true,
                 allowed_email: None,

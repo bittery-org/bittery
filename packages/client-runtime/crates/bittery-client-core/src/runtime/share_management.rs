@@ -5,7 +5,7 @@
 use super::foreground_server::{ForegroundServerErrors, ForegroundServerFlow};
 use super::*;
 use crate::{
-    protocol::{OwnShareLink, ShareAccessLog, ShareLinkStatus, ShareLinkSummary, SharedItemName},
+    protocol::{OwnShareLink, ShareAccessLog, ShareLinkSummary, SharedItemName},
     server_contract,
 };
 use std::collections::HashSet;
@@ -179,18 +179,8 @@ impl From<server_contract::ShareLinkListEntryResponse> for ShareLinkSummary {
     fn from(value: server_contract::ShareLinkListEntryResponse) -> Self {
         Self {
             id: value.id,
-            status: match value.status {
-                server_contract::ShareLinkStatus::Active => ShareLinkStatus::Active,
-                server_contract::ShareLinkStatus::Expired => ShareLinkStatus::Expired,
-                server_contract::ShareLinkStatus::Exhausted => ShareLinkStatus::Exhausted,
-                server_contract::ShareLinkStatus::Revoked => ShareLinkStatus::Revoked,
-            },
-            access_mode: match value.access_mode {
-                server_contract::ShareLinkAccessMode::Anyone => crate::ShareAccessMode::Anyone,
-                server_contract::ShareLinkAccessMode::EmailRestricted => {
-                    crate::ShareAccessMode::EmailRestricted
-                }
-            },
+            status: value.status,
+            access_mode: value.access_mode,
             is_one_time_use: value.is_one_time_use,
             access_count: value.access_count,
             allowed_email: value.allowed_email,

@@ -1,11 +1,8 @@
 use super::operation_fixtures::*;
 use super::*;
 use crate::http_transport::SerializedHttpExecutor;
-use crate::protocol::{
-    AuditActionGroup, AuditActionGroupFilter, AuditEventResult, AuditEventSource, AuditLogData,
-    AuditLogQuery, AuditResultFilter,
-};
-use crate::server_contract::ErrorCode;
+use crate::protocol::{AuditActionGroupFilter, AuditLogData, AuditLogQuery, AuditResultFilter};
+use crate::server_contract::{AuditActionGroup, ErrorCode, EventSource, TeamEventResult};
 use async_trait::async_trait;
 use serde_json::{json, Value};
 
@@ -276,9 +273,9 @@ async fn events_are_projected_closed_with_metadata_as_display_text() {
     };
     let first = &log.events[0];
     assert_eq!(first.id, "event-0");
-    assert_eq!(first.source, AuditEventSource::AuditLog);
+    assert_eq!(first.source, EventSource::AuditLog);
     assert_eq!(first.action_group, AuditActionGroup::Item);
-    assert_eq!(first.result, AuditEventResult::Success);
+    assert_eq!(first.result, TeamEventResult::Success);
     assert_eq!(first.actor.user_id.as_deref(), Some(USER));
     assert_eq!(first.actor.name, None);
     assert_eq!(first.entity.id.as_deref(), Some("item-0"));

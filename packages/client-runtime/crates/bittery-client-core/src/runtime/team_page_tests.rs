@@ -1,7 +1,7 @@
 use super::operation_fixtures::*;
 use super::*;
 use crate::http_transport::SerializedHttpExecutor;
-use crate::protocol::TeamPageRole;
+use crate::server_contract::TeamRole;
 use async_trait::async_trait;
 use serde_json::{json, Value};
 
@@ -211,7 +211,7 @@ async fn member_reads_a_valid_team_without_requesting_owner_only_invitations() {
         panic!("Team page result");
     };
     let team = page.team.unwrap();
-    assert_eq!(team.user_role, TeamPageRole::Member);
+    assert_eq!(team.user_role, TeamRole::Member);
     assert_eq!(team.waiting_vault_count, 3);
     assert_eq!(team.invited_by.as_deref(), Some("Lena"));
     assert!(page.invitations.is_empty());

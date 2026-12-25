@@ -224,7 +224,7 @@ enum class CardScheme {
 
 @Serializable
 data class CreateShareDraft(
-	val accessMode: ShareAccessMode,
+	val accessMode: ShareLinkAccessMode,
 	val allowedEmail: String? = null,
 	val expiresIn: ShareExpiration,
 	val includeOneTimeSecret: Boolean,
@@ -318,7 +318,7 @@ data class CurrentUserData(
 	val kitCheckedAt: String? = null,
 	val passwordChangedAt: String,
 	val recoveryKeyCreatedAt: String? = null,
-	val role: TeamPageRole,
+	val role: TeamRole,
 ) {
 	override fun toString() = "CurrentUserData"
 }
@@ -3846,14 +3846,6 @@ data class ShareAccessLog(
 }
 
 @Serializable
-enum class ShareAccessMode {
-	@SerialName("anyone")
-	Anyone,
-	@SerialName("email-restricted")
-	EmailRestricted,
-}
-
-@Serializable
 enum class ShareExpiration {
 	@SerialName("1hour")
 	_1hour,
@@ -3865,6 +3857,14 @@ enum class ShareExpiration {
 	_14days,
 	@SerialName("30days")
 	_30days,
+}
+
+@Serializable
+enum class ShareLinkAccessMode {
+	@SerialName("anyone")
+	Anyone,
+	@SerialName("email-restricted")
+	EmailRestricted,
 }
 
 @Serializable
@@ -3882,7 +3882,7 @@ enum class ShareLinkStatus {
 @Serializable
 data class ShareLinkSummary(
 	val accessCount: Int,
-	val accessMode: ShareAccessMode,
+	val accessMode: ShareLinkAccessMode,
 	val allowedEmail: String?,
 	val createdAt: String,
 	val expiresAt: String,
@@ -3956,21 +3956,9 @@ data class TeamMemberShareLink(
 	val expiresAt: String,
 	val id: String,
 	val isExpired: Boolean,
-	val status: TeamMemberShareLinkStatus,
+	val status: ShareLinkStatus,
 ) {
 	override fun toString() = "TeamMemberShareLink"
-}
-
-@Serializable
-enum class TeamMemberShareLinkStatus {
-	@SerialName("active")
-	Active,
-	@SerialName("expired")
-	Expired,
-	@SerialName("exhausted")
-	Exhausted,
-	@SerialName("revoked")
-	Revoked,
 }
 
 @Serializable
@@ -4002,7 +3990,7 @@ data class TeamPageDetails(
 	val invitedBy: String?,
 	val name: String,
 	val updatedAt: String,
-	val userRole: TeamPageRole,
+	val userRole: TeamRole,
 	val waitingVaultCount: Long,
 ) {
 	override fun toString() = "TeamPageDetails"
@@ -4015,7 +4003,7 @@ data class TeamPageInvitation(
 	val expiresAt: String,
 	val id: String,
 	val invitedBy: String,
-	val role: TeamPageRole,
+	val role: TeamRole,
 	val status: InvitationStatus,
 	val vaults: List<NamedVaultAccess>,
 ) {
@@ -4039,7 +4027,7 @@ data class TeamPageMember(
 	val email: String,
 	val joinedAt: String,
 	val name: String,
-	val role: TeamPageRole,
+	val role: TeamRole,
 	val userId: String,
 	val waitingVaults: List<NamedVaultAccess>,
 ) {
@@ -4056,16 +4044,6 @@ data class TeamPageProblem(
 	val status: Long,
 ) {
 	override fun toString() = "TeamPageProblem"
-}
-
-@Serializable
-enum class TeamPageRole {
-	@SerialName("owner")
-	Owner,
-	@SerialName("admin")
-	Admin,
-	@SerialName("member")
-	Member,
 }
 
 @Serializable
@@ -4254,7 +4232,7 @@ data class VaultMemberProjection(
 	val email: String,
 	val isYou: Boolean,
 	val name: String,
-	val role: VaultProjectionRole,
+	val role: VaultRole,
 	val userId: String,
 ) {
 	override fun toString() = "VaultMemberProjection"
@@ -4268,7 +4246,7 @@ data class VaultProjection(
 	val keyRotationDue: Boolean,
 	val members: List<VaultMemberProjection>,
 	val name: String,
-	val role: VaultProjectionRole,
+	val role: VaultRole,
 	val shortForm: String? = null,
 	val unconfirmedKeyId: String? = null,
 	val unconfirmedKeyReason: UnconfirmedKeyReason? = null,
@@ -4276,18 +4254,6 @@ data class VaultProjection(
 	val vaultType: VaultProjectionType,
 ) {
 	override fun toString() = "VaultProjection"
-}
-
-@Serializable
-enum class VaultProjectionRole {
-	@SerialName("owner")
-	Owner,
-	@SerialName("admin")
-	Admin,
-	@SerialName("member")
-	Member,
-	@SerialName("read-only")
-	ReadOnly,
 }
 
 @Serializable
@@ -4393,7 +4359,7 @@ data class WritableVaultProjection(
 	val imageUrl: String? = null,
 	val members: List<VaultMemberProjection>,
 	val name: String,
-	val role: VaultProjectionRole,
+	val role: VaultRole,
 	val shortForm: String? = null,
 	val vaultId: String,
 	val vaultType: VaultProjectionType,

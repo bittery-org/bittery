@@ -181,7 +181,7 @@ const COLORS: [VaultColor; 8] = [
 impl AuthorityVaultRecord {
     /// Everybody sees the same one, also when nobody has chosen any.
     pub(crate) fn shown_color(&self) -> VaultColor {
-        self.color.clone().unwrap_or(COLORS[0].clone())
+        self.color.unwrap_or(COLORS[0])
     }
 
     /// Tells one wrapped key from another. It opens nothing.
@@ -541,11 +541,7 @@ impl AccountState {
             .chain(waiting)
             .collect();
         let count = |color: &&VaultColor| used.iter().filter(|used| *used == *color).count();
-        COLORS
-            .iter()
-            .min_by_key(count)
-            .expect("there are colours")
-            .clone()
+        *COLORS.iter().min_by_key(count).expect("there are colours")
     }
 
     /// Which key this Device trusts for each Vault, without what changes with every new Item.
