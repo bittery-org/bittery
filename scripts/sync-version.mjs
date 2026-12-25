@@ -106,6 +106,12 @@ function main() {
 		);
 	}
 
+	replace(
+		"apps/ios/Config/Project.xcconfig",
+		/^MARKETING_VERSION = (.+)$/m,
+		`MARKETING_VERSION = ${version}`,
+	);
+
 	const status = checkOnly
 		? "All release surfaces are synced at"
 		: "Synced release surfaces to";

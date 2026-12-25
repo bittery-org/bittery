@@ -69,6 +69,7 @@ The GitHub Release is currently the project changelog. If Bittery later adds a t
 - Desktop `tauri.conf.json`
 - Server and desktop `Cargo.toml`
 - The Bittery package entries in the server and desktop Cargo lockfiles
+- `MARKETING_VERSION` of the iOS app in `apps/ios/Config/Project.xcconfig`
 
 The browser extension manifest is not on that list because `apps/extension/manifest.config.js` derives its version from `apps/extension/package.json`, so it cannot drift.
 
