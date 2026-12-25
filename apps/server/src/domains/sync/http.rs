@@ -234,9 +234,6 @@ enum BootstrapItemsResponse {
         vaults: Vec<BootstrapVaultSummary>,
         #[serde(rename = "nextCursor")]
         next_cursor: Option<String>,
-        /// Another one than before means that this Server was restored from a backup.
-        #[serde(rename = "historyId")]
-        history_id: String,
         #[serde(rename = "syncCursor")]
         sync_cursor: SyncCursorResponse,
         #[serde(rename = "hasMore")]
@@ -246,9 +243,6 @@ enum BootstrapItemsResponse {
         items: Vec<BootstrapItemResponse>,
         #[serde(rename = "nextCursor")]
         next_cursor: Option<String>,
-        /// Another one than before means that this Server was restored from a backup.
-        #[serde(rename = "historyId")]
-        history_id: String,
         #[serde(rename = "syncCursor")]
         sync_cursor: SyncCursorResponse,
         #[serde(rename = "hasMore")]
@@ -262,26 +256,22 @@ impl From<sync::BootstrapItemsResponse> for BootstrapItemsResponse {
             sync::BootstrapItemsResponse::Vaults {
                 vaults,
                 next_cursor,
-                history_id,
                 sync_cursor,
                 has_more,
             } => Self::Vaults {
                 vaults: vaults.into_iter().map(Into::into).collect(),
                 next_cursor,
-                history_id,
                 sync_cursor: sync_cursor.into(),
                 has_more,
             },
             sync::BootstrapItemsResponse::Items {
                 items,
                 next_cursor,
-                history_id,
                 sync_cursor,
                 has_more,
             } => Self::Items {
                 items: items.into_iter().map(Into::into).collect(),
                 next_cursor,
-                history_id,
                 sync_cursor: sync_cursor.into(),
                 has_more,
             },
@@ -516,7 +506,6 @@ mod tests {
                 }],
             }],
             next_cursor: Some("item_test".to_string()),
-            history_id: "history_test".to_string(),
             sync_cursor: ServiceSyncCursorResponse {
                 id: "history_test_7".to_string(),
             },
@@ -528,7 +517,6 @@ mod tests {
         assert_eq!(json["phase"], json!("items"));
         assert_eq!(json["nextCursor"], json!("item_test"));
         assert_eq!(json["syncCursor"]["id"], json!("history_test_7"));
-        assert_eq!(json["historyId"], json!("history_test"));
         assert_eq!(json["items"][0]["lastModifiedBy"], json!("user_test"));
         assert_eq!(json["items"][0]["attachments"][0]["fileSize"], json!(42));
         assert_eq!(
@@ -559,7 +547,6 @@ mod tests {
                 former_members: Vec::new(),
             }],
             next_cursor: None,
-            history_id: "history_test".to_string(),
             sync_cursor: ServiceSyncCursorResponse {
                 id: "history_test_7".to_string(),
             },
@@ -570,7 +557,7 @@ mod tests {
             .expect("ordinary bootstrap vault response should serialize");
         assert_eq!(
             vault_bytes,
-            r#"{"phase":"vaults","vaults":[{"id":"vault_test","name":"encrypted-vault-name","vaultType":"personal","icon":null,"imageUrl":null,"shortForm":"AB","color":null,"encryptedVaultKey":"wrapped-key","role":"owner","keyVersion":1,"keyRotationDue":true,"members":[{"userId":"user_test","name":"Karla","email":"karla@example.com","role":"owner"}],"formerMembers":[]}],"nextCursor":null,"historyId":"history_test","syncCursor":{"id":"history_test_7"},"hasMore":false}"#
+            r#"{"phase":"vaults","vaults":[{"id":"vault_test","name":"encrypted-vault-name","vaultType":"personal","icon":null,"imageUrl":null,"shortForm":"AB","color":null,"encryptedVaultKey":"wrapped-key","role":"owner","keyVersion":1,"keyRotationDue":true,"members":[{"userId":"user_test","name":"Karla","email":"karla@example.com","role":"owner"}],"formerMembers":[]}],"nextCursor":null,"syncCursor":{"id":"history_test_7"},"hasMore":false}"#
         );
         let vault_json =
             serde_json::to_value(vault_response).expect("vault response should serialize");
@@ -611,9 +598,9 @@ mod tests {
             cursor: ServiceSyncCursorResponse {
                 id: "history_test_7".to_string(),
             },
-            history_id: "history_test".to_string(),
             has_more: false,
             requires_full_refresh: false,
+            was_restored: false,
         }
         .into();
 

@@ -35,7 +35,6 @@ impl Runtime {
                         id: "history_0".into(),
                     },
                 );
-                state.history = Some("history".into());
                 Ok(())
             })
             .await?;

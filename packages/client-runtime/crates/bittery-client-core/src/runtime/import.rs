@@ -83,15 +83,26 @@ pub(super) fn prepare_import(
     drafts: &[ImportItemDraft],
     accepted_at: &str,
 ) -> Result<(OperationRecord, Vec<String>), RuntimeError> {
+    let ids = drafts.iter().map(|_| bittery_crypto_core::generate_uuid());
+    let drafts = (drafts, ids.collect());
+    prepare_import_as(state, material, vault_id, drafts, accepted_at)
+}
+
+/// The same for Items that had an ID before, one for each draft.
+pub(super) fn prepare_import_as(
+    state: &AccountState,
+    material: &VaultKeyMaterial,
+    vault_id: &str,
+    (drafts, item_ids): (&[ImportItemDraft], Vec<String>),
+    accepted_at: &str,
+) -> Result<(OperationRecord, Vec<String>), RuntimeError> {
     state.require_vault_accepting_work(vault_id)?;
     let vault = state
         .vault(vault_id)
         .ok_or_else(|| invalid_request("the selected Vault is not visible"))?;
     let vault_key = sealing_key(state, vault, material)?;
     let mut items = Vec::with_capacity(drafts.len());
-    let mut item_ids = Vec::with_capacity(drafts.len());
-    for draft in drafts {
-        let item_id = bittery_crypto_core::generate_uuid();
+    for (draft, item_id) in drafts.iter().zip(&item_ids) {
         let plaintext = Zeroizing::new(
             super::create::item_plaintext(&draft.draft)
                 .map_err(|_| invalid_request("Import Item draft could not be serialized"))?,
@@ -118,7 +129,6 @@ pub(super) fn prepare_import(
             encryption_iv: sealed.iv,
             encryption_algorithm: sealed.algorithm,
         });
-        item_ids.push(item_id);
     }
     let body = serde_json::to_vec(&ImportRequestBody {
         vault_key_version: vault.key_version,

@@ -1565,8 +1565,6 @@ export interface components {
         };
         readonly BootstrapItemsResponse: {
             readonly hasMore: boolean;
-            /** @description Another one than before means that this Server was restored from a backup. */
-            readonly historyId: string;
             readonly nextCursor?: string | null;
             /** @enum {string} */
             readonly phase: "vaults";
@@ -1574,8 +1572,6 @@ export interface components {
             readonly vaults: readonly components["schemas"]["BootstrapVaultSummary"][];
         } | {
             readonly hasMore: boolean;
-            /** @description Another one than before means that this Server was restored from a backup. */
-            readonly historyId: string;
             readonly items: readonly components["schemas"]["BootstrapItemResponse"][];
             readonly nextCursor?: string | null;
             /** @enum {string} */
@@ -2572,8 +2568,8 @@ export interface components {
             readonly cursor: components["schemas"]["SyncCursorResponse"];
             readonly events: readonly components["schemas"]["SyncEventResponse"][];
             readonly hasMore: boolean;
-            readonly historyId: string;
             readonly requiresFullRefresh: boolean;
+            readonly wasRestored: boolean;
         };
         readonly SyncCursor: string;
         readonly SyncCursorResponse: {

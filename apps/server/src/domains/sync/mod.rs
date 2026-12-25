@@ -10,7 +10,7 @@ use crate::{
     domains::sync::records::{
         begin_consistent_read, fetch_bootstrap_item, fetch_bootstrap_items, fetch_bootstrap_vaults,
         fetch_user_vault_ids, fetch_visible_events_since, load_bootstrap_attachment_rows,
-        load_sync_history,
+        load_sync_history, FoundPlace,
     },
     domains::vaults::VaultMemberResponse,
     error::AppError,
@@ -96,8 +96,6 @@ pub enum BootstrapItemsResponse {
         vaults: Vec<BootstrapVaultSummary>,
         #[serde(rename = "nextCursor")]
         next_cursor: Option<String>,
-        #[serde(rename = "historyId")]
-        history_id: String,
         #[serde(rename = "syncCursor")]
         sync_cursor: SyncCursorResponse,
         #[serde(rename = "hasMore")]
@@ -107,8 +105,6 @@ pub enum BootstrapItemsResponse {
         items: Vec<BootstrapItemResponse>,
         #[serde(rename = "nextCursor")]
         next_cursor: Option<String>,
-        #[serde(rename = "historyId")]
-        history_id: String,
         #[serde(rename = "syncCursor")]
         sync_cursor: SyncCursorResponse,
         #[serde(rename = "hasMore")]
@@ -120,14 +116,23 @@ pub(crate) const DEFAULT_EVENTS_LIMIT: i32 = 100;
 const DEFAULT_BOOTSTRAP_LIMIT: i32 = 500;
 pub(crate) const SYNC_STREAM_HEARTBEAT_INTERVAL_MS: u64 = 15_000;
 
+/// A history, a number and the ID of an event.
+fn validate_sync_cursor(cursor: &str) -> Result<(), AppError> {
+    let is_sign = |byte: u8| byte.is_ascii_alphanumeric() || b"-_".contains(&byte);
+    if (1..=128).contains(&cursor.len()) && cursor.bytes().all(is_sign) {
+        Ok(())
+    } else {
+        Err(AppError::bad_request("Invalid sync cursor"))
+    }
+}
+
 pub(crate) async fn get_events_since(
     pool: &PgPool,
     user_id: &str,
     input: GetEventsSinceInput,
 ) -> Result<GetEventsSinceResponse, AppError> {
-    if let Some(since_id) = &input.since_id {
-        validate_resource_id(since_id)?;
-    }
+    let since_id = input.since_id.as_deref();
+    since_id.map_or(Ok(()), validate_sync_cursor)?;
     if let Some(vault_ids) = &input.vault_ids {
         if vault_ids.len() > 200 {
             return Err(AppError::bad_request("Invalid params"));
@@ -142,14 +147,17 @@ pub(crate) async fn get_events_since(
     }
     let mut read = begin_consistent_read(pool).await?;
     let history = load_sync_history(&mut read).await?;
-    let Some(since) = history.place_of(input.since_id.as_deref()) else {
-        return Ok(GetEventsSinceResponse {
-            events: Vec::new(),
-            cursor: history.latest(),
-            history_id: history.id,
-            has_more: false,
-            requires_full_refresh: true,
-        });
+    let since = match history.find(&mut read, since_id).await? {
+        FoundPlace::Here(since) => since,
+        FoundPlace::Gone { was_restored } => {
+            return Ok(GetEventsSinceResponse {
+                events: Vec::new(),
+                cursor: history.latest(),
+                has_more: false,
+                requires_full_refresh: true,
+                was_restored,
+            });
+        }
     };
     let user_vault_ids = fetch_user_vault_ids(&mut read, user_id).await?;
     let target_vault_ids = match input.vault_ids {
@@ -161,7 +169,7 @@ pub(crate) async fn get_events_since(
     };
 
     let events =
-        fetch_visible_events_since(&mut read, user_id, &target_vault_ids, since, limit).await?;
+        fetch_visible_events_since(&mut read, user_id, &target_vault_ids, since.seq, limit).await?;
     let count_has_more = events.rows.len() > limit as usize;
     let has_more = events.has_more || count_has_more;
     let result_events = if count_has_more {
@@ -173,7 +181,10 @@ pub(crate) async fn get_events_since(
     } else {
         events.rows
     };
-    let cursor = history.cursor(result_events.last().map_or(since, |event| event.seq));
+    let cursor = match result_events.last() {
+        Some(event) => history.cursor(event.seq, &event.id),
+        None => history.cursor(since.seq, &since.event_id),
+    };
     let mapped_events = result_events
         .into_iter()
         .map(sync_event_dto)
@@ -182,9 +193,9 @@ pub(crate) async fn get_events_since(
     Ok(GetEventsSinceResponse {
         events: mapped_events,
         cursor,
-        history_id: history.id,
         has_more,
         requires_full_refresh: false,
+        was_restored: false,
     })
 }
 
@@ -197,9 +208,8 @@ pub(crate) async fn bootstrap_items(
     if let Some(cursor) = &input.cursor {
         validate_resource_id(cursor)?;
     }
-    if let Some(sync_cursor) = &input.sync_cursor {
-        validate_resource_id(sync_cursor)?;
-    }
+    let sync_cursor = input.sync_cursor.as_deref();
+    sync_cursor.map_or(Ok(()), validate_sync_cursor)?;
     let limit = input.limit.unwrap_or(DEFAULT_BOOTSTRAP_LIMIT);
     if !(1..=1000).contains(&limit) {
         return Err(AppError::bad_request("Invalid params"));
@@ -207,14 +217,16 @@ pub(crate) async fn bootstrap_items(
 
     let mut read = begin_consistent_read(pool).await?;
     let history = load_sync_history(&mut read).await?;
-    let sync_cursor = match input.sync_cursor.as_deref() {
-        Some(sync_cursor) => {
-            let place = history.place_of(Some(sync_cursor));
-            history.cursor(place.ok_or_else(|| AppError::bad_request("Invalid params"))?)
-        }
+    let sync_cursor = match sync_cursor {
+        // The pages belong together, so all of them come from before a restore or after it.
+        Some(pinned) => match history.find(&mut read, Some(pinned)).await? {
+            FoundPlace::Here(place) if history.is_current(pinned) => {
+                history.cursor(place.seq, &place.event_id)
+            }
+            _ => return Err(AppError::bad_request("Invalid params")),
+        },
         None => history.latest(),
     };
-    let history_id = history.id;
 
     match input.phase {
         BootstrapPhase::Vaults => {
@@ -260,7 +272,6 @@ pub(crate) async fn bootstrap_items(
             return Ok(BootstrapItemsResponse::Vaults {
                 vaults,
                 next_cursor,
-                history_id,
                 sync_cursor,
                 has_more,
             });
@@ -290,7 +301,6 @@ pub(crate) async fn bootstrap_items(
     Ok(BootstrapItemsResponse::Items {
         items: compose_bootstrap_items(&mut read, result_items).await?,
         next_cursor,
-        history_id,
         sync_cursor,
         has_more,
     })

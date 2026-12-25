@@ -384,8 +384,8 @@ describe("Bittery API facade", () => {
 						],
 						cursor: { id: "history_1" },
 						hasMore: false,
-						historyId: "history",
 						requiresFullRefresh: false,
+						wasRestored: false,
 					}),
 					{ headers: { "Content-Type": "application/json" } },
 				),
@@ -417,7 +417,6 @@ describe("Bittery API facade", () => {
 					phase,
 					...(phase === "vaults" ? { vaults: [] } : { items: [] }),
 					hasMore: false,
-					historyId: "history",
 					syncCursor: { id: malformed ? 42 : "history_1" },
 				});
 			},

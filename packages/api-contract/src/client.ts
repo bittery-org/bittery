@@ -466,7 +466,6 @@ function validateBootstrap(value: unknown): SyncBootstrapPage {
 	if (page.nextCursor !== undefined && page.nextCursor !== null) {
 		string(page.nextCursor, "/sync/bootstrap/nextCursor");
 	}
-	string(page.historyId, "/sync/bootstrap/historyId");
 	const cursor = object(page.syncCursor, "/sync/bootstrap/syncCursor");
 	string(cursor.id, "/sync/bootstrap/syncCursor/id");
 	return value as SyncBootstrapPage;
@@ -479,7 +478,7 @@ function validateSyncChanges(value: unknown): SyncChanges {
 	}
 	boolean(page.hasMore, "/sync/changes/hasMore");
 	boolean(page.requiresFullRefresh, "/sync/changes/requiresFullRefresh");
-	string(page.historyId, "/sync/changes/historyId");
+	boolean(page.wasRestored, "/sync/changes/wasRestored");
 	const cursor = object(page.cursor, "/sync/changes/cursor");
 	string(cursor.id, "/sync/changes/cursor/id");
 	return {
