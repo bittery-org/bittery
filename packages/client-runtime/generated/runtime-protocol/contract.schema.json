@@ -2958,31 +2958,6 @@
         "unchecked"
       ]
     },
-    "LeakProgress": {
-      "description": "How far the check for data leaks is. What nobody has answered yet is never called safe.",
-      "type": "object",
-      "properties": {
-        "checkedAt": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "isOn": {
-          "type": "boolean"
-        },
-        "unchecked": {
-          "type": "integer",
-          "maximum": 4294967295,
-          "minimum": 0
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "isOn",
-        "unchecked"
-      ]
-    },
     "ListedItem": {
       "type": "object",
       "properties": {
@@ -3554,23 +3529,6 @@
           ]
         },
         {
-          "description": "Which passwords somebody should change, and what matters most.",
-          "type": "object",
-          "properties": {
-            "accountId": {
-              "type": "string"
-            },
-            "type": {
-              "type": "string",
-              "const": "passwordReport"
-            }
-          },
-          "required": [
-            "type",
-            "accountId"
-          ]
-        },
-        {
           "description": "One Item with everything in it.",
           "type": "object",
           "properties": {
@@ -4124,32 +4082,6 @@
         "masterPassword"
       ]
     },
-    "PasswordGroup": {
-      "description": "Items that belong together: each is in a data leak or easy to guess, or they have the same password.",
-      "type": "object",
-      "properties": {
-        "isAlsoWeak": {
-          "description": "Several Items with one password that is easy to guess as well.",
-          "type": "boolean"
-        },
-        "passwords": {
-          "description": "What matters most first.",
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/ReportedPassword"
-          }
-        },
-        "problem": {
-          "$ref": "#/$defs/PasswordProblem"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "problem",
-        "passwords",
-        "isAlsoWeak"
-      ]
-    },
     "PasswordHistoryEntry": {
       "type": "object",
       "properties": {
@@ -4164,14 +4096,6 @@
       "required": [
         "password",
         "changedAt"
-      ]
-    },
-    "PasswordProblem": {
-      "type": "string",
-      "enum": [
-        "leaked",
-        "reused",
-        "weak"
       ]
     },
     "PasswordRecipe": {
@@ -4235,65 +4159,6 @@
         }
       ]
     },
-    "PasswordReportProjection": {
-      "type": "object",
-      "properties": {
-        "accountId": {
-          "type": "string"
-        },
-        "formerMembers": {
-          "description": "Who lost access and could see passwords that still count. They are not in `to_change`.",
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/FormerMember"
-          }
-        },
-        "groups": {
-          "description": "Leaked ones first, then what is used several times, then what is easy to guess. An Item stands in\none group at most.",
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/PasswordGroup"
-          }
-        },
-        "isRated": {
-          "description": "Bittery has looked at every password. Until then some that are easy to guess may be missing, and\nthat is so again for a moment after somebody has changed one. Only a build with the feature\n`mobile` looks at them at all.",
-          "type": "boolean"
-        },
-        "leaks": {
-          "$ref": "#/$defs/LeakProgress"
-        },
-        "seen": {
-          "description": "The Items that `former_members` name, what matters most first. They can be in a group as well.",
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/ReportedPassword"
-          }
-        },
-        "toChange": {
-          "description": "How many really have to be changed: the last one with the same password may keep it.",
-          "type": "integer",
-          "maximum": 4294967295,
-          "minimum": 0
-        },
-        "total": {
-          "description": "All passwords of Logins.",
-          "type": "integer",
-          "maximum": 4294967295,
-          "minimum": 0
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "accountId",
-        "isRated",
-        "total",
-        "toChange",
-        "groups",
-        "leaks",
-        "formerMembers",
-        "seen"
-      ]
-    },
     "PhoneNumber": {
       "type": "object",
       "properties": {
@@ -4312,20 +4177,6 @@
         "id",
         "label",
         "number"
-      ]
-    },
-    "Protects": {
-      "description": "What somebody gets into with a password, besides the website itself. What matters most comes first.",
-      "type": "string",
-      "enum": [
-        "money",
-        "home",
-        "server",
-        "domain",
-        "accounts",
-        "code",
-        "person",
-        "files"
       ]
     },
     "PublicItemDraft": {
@@ -4633,40 +4484,6 @@
         "createdAt"
       ]
     },
-    "ReportedPassword": {
-      "type": "object",
-      "properties": {
-        "item": {
-          "$ref": "#/$defs/ListedItem"
-        },
-        "protects": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Protects"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "sameAs": {
-          "description": "The first Item with this password, if there are several. It is the same one for all of them.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "since": {
-          "description": "A password is as old as its Item, or as the change that brought it.",
-          "type": "string"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "item",
-        "since"
-      ]
-    },
     "RuntimeError": {
       "type": "object",
       "properties": {
@@ -4912,22 +4729,6 @@
             },
             "value": {
               "$ref": "#/$defs/ItemPlacesProjection"
-            }
-          },
-          "required": [
-            "type",
-            "value"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "type": {
-              "type": "string",
-              "const": "passwordReport"
-            },
-            "value": {
-              "$ref": "#/$defs/PasswordReportProjection"
             }
           },
           "required": [

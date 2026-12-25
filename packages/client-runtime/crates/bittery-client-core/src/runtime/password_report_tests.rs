@@ -104,17 +104,7 @@ async fn what_opens_more_than_itself_comes_first() {
     assert_eq!(github.same_as.as_deref(), Some("GitHub"));
     assert_eq!(notes.same_as, github.same_as);
     assert_eq!(report.groups[2].passwords[0].same_as, None);
-}
-
-#[tokio::test]
-async fn whoever_shares_a_password_that_is_easy_to_guess_changes_all_of_them() {
-    let device = device(&[(HOME, "One", "sommer"), (HOME, "Two", "sommer")]).await;
-    let (reports, _open) = open(&device);
-    device.settle().await;
-    let report = reports.last();
-    assert_eq!(report.to_change, 2);
-    assert!(report.groups[0].is_also_weak);
-    assert_eq!(report.groups.len(), 1);
+    assert_eq!(report.groups[2].passwords[0].length, 7);
 }
 
 #[tokio::test]

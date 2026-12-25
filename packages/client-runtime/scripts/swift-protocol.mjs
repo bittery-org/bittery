@@ -63,6 +63,8 @@ export const iosSurface = {
 		"setBiometricEnabled",
 		"setInactivityTimeout",
 		"setItemFavorite",
+		"setLeakCheck",
+		"setLoginPassword",
 		"setMasterPasswordReentryPeriod",
 		"signIn",
 		"suggestItemValues",

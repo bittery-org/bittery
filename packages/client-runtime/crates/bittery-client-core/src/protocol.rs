@@ -18,6 +18,7 @@ mod item_list;
 mod logins;
 mod my_invitations;
 mod passkeys;
+#[cfg(feature = "mobile")]
 mod password_report;
 mod server_search;
 mod team_admin;
@@ -39,6 +40,7 @@ pub use my_invitations::{MyInvitationAction, MyTeamInvitation};
 pub use passkeys::{
     CreatedPasskey, NewPasskey, PasskeyAssertion, PasskeyChoice, PasskeyPlace, PasskeyUse,
 };
+#[cfg(feature = "mobile")]
 pub use password_report::{
     LeakProgress, PasswordGroup, PasswordProblem, PasswordReportProjection, Protects,
     ReportedPassword,
@@ -3128,6 +3130,8 @@ pub enum ObservationRequest {
         account_id: AccountId,
     },
     /// Which passwords somebody should change, and what matters most.
+    #[cfg(feature = "mobile")]
+    #[cfg_attr(feature = "generators", schemars(extend("x-mobile" = true)))]
     PasswordReport {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
@@ -3149,15 +3153,32 @@ pub enum ObservationRequest {
 }
 
 impl ObservationRequest {
+    /// The Account whose open Items this shows.
+    pub(crate) fn shows_items_of(&self) -> Option<&AccountId> {
+        match self {
+            Self::Items { account_id }
+            | Self::ItemList { account_id, .. }
+            | Self::ItemPlaces { account_id }
+            | Self::OpenItem { account_id, .. } => Some(account_id),
+            #[cfg(feature = "mobile")]
+            Self::PasswordReport { account_id } => Some(account_id),
+            Self::TravelMode { .. }
+            | Self::WritableVaultCatalog
+            | Self::Operations { .. }
+            | Self::RuntimeStatus { .. } => None,
+        }
+    }
+
     pub fn account_id(&self) -> Option<&AccountId> {
         match self {
             Self::TravelMode { account_id }
             | Self::Items { account_id }
             | Self::ItemList { account_id, .. }
             | Self::ItemPlaces { account_id }
-            | Self::PasswordReport { account_id }
             | Self::OpenItem { account_id, .. }
             | Self::Operations { account_id } => Some(account_id),
+            #[cfg(feature = "mobile")]
+            Self::PasswordReport { account_id } => Some(account_id),
             Self::RuntimeStatus { account_id } => account_id.as_ref(),
             Self::WritableVaultCatalog => None,
         }
@@ -3201,6 +3222,8 @@ pub enum RuntimeProjection {
     ItemsUpdate(ItemsUpdate),
     ItemList(ItemListProjection),
     ItemPlaces(ItemPlacesProjection),
+    #[cfg(feature = "mobile")]
+    #[cfg_attr(feature = "generators", schemars(extend("x-mobile" = true)))]
     PasswordReport(PasswordReportProjection),
     OpenItem(Box<OpenItemProjection>),
     Operations(OperationsProjection),

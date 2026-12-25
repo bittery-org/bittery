@@ -1,5 +1,5 @@
-//! What somebody should do about their passwords. It names Items and reasons, and never a password or
-//! anything that is made from one.
+//! What somebody should do about their passwords. It names Items and reasons, and never a
+//! password.
 use super::*;
 
 /// What somebody gets into with a password, besides the website itself. What matters most comes first.
@@ -35,6 +35,9 @@ pub struct ReportedPassword {
     pub protects: Option<Protects>,
     /// A password is as old as its Item, or as the change that brought it.
     pub since: String,
+    /// How many characters it has.
+    #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
+    pub length: u32,
     /// The first Item with this password, if there are several. It is the same one for all of them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub same_as: Option<String>,
@@ -71,8 +74,7 @@ pub struct PasswordReportProjection {
     #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub account_id: AccountId,
     /// Bittery has looked at every password. Until then some that are easy to guess may be missing, and
-    /// that is so again for a moment after somebody has changed one. Only a build with the feature
-    /// `mobile` looks at them at all.
+    /// that is so again for a moment after somebody has changed one.
     pub is_rated: bool,
     /// All passwords of Logins.
     #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
