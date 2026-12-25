@@ -54,11 +54,19 @@ impl Runtime {
         rp_id: Option<&str>,
         cancellation: &RequestCancellation,
     ) -> Result<RelyingParty, RuntimeError> {
-        if let PasskeyCaller::Browser { origin } = caller {
-            return party_of(origin, rp_id);
-        }
-        let rp_id = rp_id.ok_or_else(|| denied("nobody says which website this is"))?;
-        let party = party_of(&format!("https://{rp_id}"), Some(rp_id))?;
+        let party = claimed_party(caller, rp_id)?;
+        self.vouch_for(caller, &party, cancellation).await?;
+        Ok(party)
+    }
+
+    /// Asks the website whether an app is its own. It is asked only when the answer can count, so that
+    /// no app can send this Device to a host of its choice.
+    async fn vouch_for(
+        &self,
+        caller: &PasskeyCaller,
+        party: &RelyingParty,
+        cancellation: &RequestCancellation,
+    ) -> Result<(), RuntimeError> {
         let is_allowed = match caller {
             PasskeyCaller::App {
                 package_name,
@@ -73,8 +81,31 @@ impl Runtime {
             PasskeyCaller::Browser { .. } | PasskeyCaller::System => true,
         };
         is_allowed
-            .then_some(party)
+            .then_some(())
             .ok_or_else(|| denied("the website does not name this app"))
+    }
+
+    pub(super) async fn find_phone_passkeys(
+        &self,
+        caller: &PasskeyCaller,
+        rp_id: Option<&str>,
+        allowed: &[String],
+        cancellation: &RequestCancellation,
+    ) -> Answer {
+        let party = match claimed_party(caller, rp_id) {
+            Ok(party) => party,
+            Err(error) => return Answer::from(Err(error)),
+        };
+        // Whoever cannot get one hears the same, whether it is not here or the website does not name the app.
+        let found = self.find_passkeys(&party.origin, Some(&party.id), allowed);
+        let is_here = matches!(&found.outcome, Ok(RuntimeResponse::PasskeyChoices { choices }) if !choices.is_empty());
+        if !is_here {
+            return found;
+        }
+        match self.vouch_for(caller, &party, cancellation).await {
+            Ok(()) => found,
+            Err(error) => Answer::from(Err(error)),
+        }
     }
 
     /// Nothing is asked while nobody could get an answer.
@@ -91,8 +122,12 @@ impl Runtime {
         asked: PhonePasskeyUse,
         cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
-        let rp_id = asked.rp_id.as_deref();
-        let party = self.party_for(&asked.caller, rp_id, &cancellation).await?;
+        let party = claimed_party(&asked.caller, asked.rp_id.as_deref())?;
+        let wanted = std::slice::from_ref(&asked.credential_id);
+        if !self.knows_one_of(&party, wanted)? {
+            return Err(denied("there is no such passkey"));
+        }
+        self.vouch_for(&asked.caller, &party, &cancellation).await?;
         let (challenge, hash) = (&asked.challenge, asked.client_data_hash.as_deref());
         let client_data = client_data_of(&asked.caller, false, challenge, hash)?;
         let is_verified = self.take_person(&account_id);
@@ -143,6 +178,19 @@ impl Runtime {
         self.store_new_passkey(account_id, making, new, cancellation)
             .await
     }
+}
+
+/// The website that the caller names. For a browser its origin has to allow it, and for everybody else
+/// `vouch_for` still has to.
+fn claimed_party(
+    caller: &PasskeyCaller,
+    rp_id: Option<&str>,
+) -> Result<RelyingParty, RuntimeError> {
+    if let PasskeyCaller::Browser { origin } = caller {
+        return party_of(origin, rp_id);
+    }
+    let rp_id = rp_id.ok_or_else(|| denied("nobody says which website this is"))?;
+    party_of(&format!("https://{rp_id}"), Some(rp_id))
 }
 
 fn client_data_of(

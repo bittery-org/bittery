@@ -20,6 +20,7 @@ import androidx.credentials.provider.PendingIntentHandler
 import androidx.lifecycle.lifecycleScope
 import com.bittery.mobile.PrivateActivity
 import com.bittery.mobile.autofill.answer
+import com.bittery.mobile.autofill.readOr
 import com.bittery.mobile.core.protocol.PasskeyChoice
 import com.bittery.mobile.core.protocol.RuntimeRequest
 import com.bittery.mobile.ui.filling.PasskeyPlaceScreen
@@ -69,14 +70,14 @@ class PasskeyActivity : PrivateActivity() {
 	}
 
 	private suspend fun offer() {
-		val request = PendingIntentHandler.retrieveBeginGetCredentialRequest(intent) ?: return cancel()
+		val request = readOr(null) { PendingIntentHandler.retrieveBeginGetCredentialRequest(intent) } ?: return cancel()
 		done { PendingIntentHandler.setBeginGetCredentialResponse(it, graph.passkeysFor(this, request)) }
 	}
 
 	private fun use(task: PasskeyTask.Use): Unit = work(task.accountId, { use(task) }) {
-		val request = PendingIntentHandler.retrieveProviderGetCredentialRequest(intent)
+		val request = readOr(null) { PendingIntentHandler.retrieveProviderGetCredentialRequest(intent) }
 		val option = request?.credentialOptions?.filterIsInstance<GetPublicKeyCredentialOption>()?.firstOrNull() ?: return@work null
-		graph.passkeys.use(graph.callers.passkeyCaller(request.callingAppInfo), PasskeyWish(option.requestJson), option.clientDataHash, task)
+		graph.passkeys.use(graph.callers.passkeyCaller(request.callingAppInfo), passkeyWish(option.requestJson) ?: return@work null, option.clientDataHash, task)
 	}
 
 	private fun create(place: PasskeyChoice): Unit = work(place.accountId, { create(place) }) {
@@ -85,8 +86,8 @@ class PasskeyActivity : PrivateActivity() {
 	}
 
 	private fun newPasskey() =
-		PendingIntentHandler.retrieveProviderCreateCredentialRequest(intent)?.let { request ->
-			(request.callingRequest as? CreatePublicKeyCredentialRequest)?.let { Triple(graph.callers.passkeyCaller(request.callingAppInfo), NewPasskeyWish(it.requestJson), it.clientDataHash) }
+		readOr(null) { PendingIntentHandler.retrieveProviderCreateCredentialRequest(intent) }?.let { request ->
+			(request.callingRequest as? CreatePublicKeyCredentialRequest)?.let { asked -> newPasskeyWish(asked.requestJson)?.let { Triple(graph.callers.passkeyCaller(request.callingAppInfo), it, asked.clientDataHash) } }
 		}
 
 	private fun work(accountId: String, again: () -> Unit, ask: suspend () -> PasskeyOutcome?) {

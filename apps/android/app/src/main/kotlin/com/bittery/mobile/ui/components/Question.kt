@@ -19,12 +19,15 @@ import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.bittery.mobile.keepPrivate
 import com.bittery.mobile.ui.theme.Shapes
 import com.bittery.mobile.ui.theme.Type
 import com.bittery.mobile.ui.theme.look
@@ -47,6 +50,8 @@ fun BottomSheet(onLeave: () -> Unit, isBusy: Boolean = false, content: @Composab
 		scrimColor = look.veil,
 		dragHandle = null,
 	) {
+		val view = LocalView.current
+		SideEffect { view.rootView.keepPrivate() }
 		Column(Modifier.navigationBarsPadding().padding(8.dp)) {
 			// The page below cannot be seen now, and so neither can what is said there.
 			MessageLine(LocalMessages.current, Modifier.padding(bottom = 8.dp))

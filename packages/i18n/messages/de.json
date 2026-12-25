@@ -1926,11 +1926,16 @@
 	"mobile_fill_apps": "Auch in diesen Apps",
 	"mobile_fill_app_forget": "In {app} nicht mehr vorschlagen",
 	"mobile_fill_setting": "In anderen Apps ausfüllen",
-	"mobile_fill_setting_text": "Bittery schlägt deine Logins in Apps und im Browser vor.",
+	"mobile_fill_setting_text": "Bittery schlägt deine Logins in Apps und im Browser vor. Der Browser muss dafür aktuell sein.",
 	"mobile_fill_chrome": "Chrome braucht noch deine Erlaubnis: in seinen Einstellungen unter „Autofill-Dienste“ die Wahl „Mit einem anderen Dienst ausfüllen“.",
 	"mobile_fill_chrome_open": "Chrome öffnen",
 	"mobile_passkey_title": "Kein Passkey",
 	"mobile_passkey_exists": "Bittery hat für dieses Konto schon einen Passkey. Melde dich damit an.",
 	"mobile_passkey_denied": "Die Website bestätigt nicht, dass diese App zu ihr gehört. Deshalb benutzt Bittery hier keinen Passkey.",
-	"mobile_passkey_other_vault": "Anderer Tresor"
+	"mobile_passkey_other_vault": "Anderer Tresor",
+	"mobile_fill_page_title": "Bittery kann diese Seite nicht prüfen",
+	"mobile_fill_page_text": "Füll den Login nur aus, wenn du der Seite und der App vertraust. Beide sehen dann dein Passwort.",
+	"mobile_fill_page_says": "Die Seite sagt, sie sei",
+	"mobile_fill_page_silent": "Sie nennt keine Adresse",
+	"mobile_fill_page_shown_by": "Gezeigt von"
 }
