@@ -81,6 +81,7 @@ import com.bittery.mobile.core.protocol.NewPassword
 import com.bittery.mobile.core.protocol.ObservationRequest
 import com.bittery.mobile.core.protocol.RuntimeErrorCode
 import com.bittery.mobile.core.protocol.RuntimeProjection
+import com.bittery.mobile.core.protocol.RuntimeRequest
 import com.bittery.mobile.core.protocol.TeamPageInvitation
 import com.bittery.mobile.core.protocol.TeamPageMember
 import com.bittery.mobile.core.protocol.VaultProjection
@@ -131,6 +132,7 @@ import com.bittery.mobile.ui.items.address
 import com.bittery.mobile.ui.items.entry.EntryScreen
 import com.bittery.mobile.ui.items.entry.EntryViewModel
 import com.bittery.mobile.ui.items.entry.Saved
+import com.bittery.mobile.ui.items.entry.keptForm
 import com.bittery.mobile.ui.items.isSecret
 import com.bittery.mobile.ui.items.placeOf
 import com.bittery.mobile.ui.items.unsaved.UnsavedBar
@@ -216,6 +218,11 @@ fun MainScreen(graph: AppGraph, root: RootViewModel, shown: Root.Main, places: N
 		val team = viewModel { TeamViewModel(graph.core, accountId, messages, graph.words, graph.vaultDeeds.memoryOf(accountId)) }
 		val security = viewModel { SecurityViewModel(graph.core, accountId, messages, graph.words) }
 		val copies = rowCopies(graph.copying, accountId)
+		// Bittery locked while somebody was writing. The form stands there again, and reads itself what was in it.
+		LaunchedEffect(accountId) {
+			val kept = graph.core.keptForm(accountId)
+			if (kept != null) places.goOnWriting(kept.itemId, kept.form.form.vaultId)
+		}
 		var before by remember { mutableStateOf(places.toList()) }
 		val here = places.toList()
 		LaunchedEffect(here) {
@@ -608,13 +615,20 @@ private fun Form(
 	if (ways == null) return
 	val messages = LocalMessages.current
 	val words = LocalResources.current
+	val writable = ways.vaults.filter(VaultProjection::isWritable)
+	val into = writable.find { it.vaultId == vaultId } ?: writable.firstOrNull()
 	val model = viewModel {
-		val writable = ways.vaults.filter(VaultProjection::isWritable)
-		val into = writable.find { it.vaultId == vaultId } ?: writable.firstOrNull()
 		EntryViewModel(graph.core, account.accountId, itemId, title, into?.vaultId, account.displayIdentity?.name.orEmpty(), words.configuration.locales[0])
 	}
 	LeavesWith(model.listed?.vaultId, isTravelling, ways, places)
-	EntryScreen(model, ways, onNewVault = { name -> graph.vaultDeeds.make(account.accountId, name) }, onBack = { places.removeLastOrNull() }) { saved ->
+	LaunchedEffect(into?.vaultId) { into?.let { model.offerVault(it.vaultId) } }
+	fun dropDraft() = graph.scope.launch { graph.core.request(RuntimeRequest.DropDraft(account.accountId)) }
+	EntryScreen(model, ways, onNewVault = { name -> graph.vaultDeeds.make(account.accountId, name) }, onBack = {
+		// Whoever closes the form has seen the question, so nothing of it comes back.
+		dropDraft()
+		places.removeLastOrNull()
+	}) { saved ->
+		if (saved !is Saved.Problem && saved !is Saved.FilesMissing) dropDraft()
 		if (saved !is Saved.Problem && saved !is Saved.FilesMissing) places.removeLastOrNull()
 		when (saved) {
 			is Saved.Problem -> messages.say(Message(words.getString(saved.text), isProblem = true))

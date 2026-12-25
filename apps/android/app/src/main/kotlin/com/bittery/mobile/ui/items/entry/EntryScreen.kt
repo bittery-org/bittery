@@ -115,6 +115,7 @@ fun EntryScreen(
 		Head(model, ::leave)
 		if (!model.isOpen || places == null) return@FormFrame
 		if (model.isNew) NewName(model) else Name(model)
+		if (model.areFilesGone) Text(stringResource(R.string.form_kept_files), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, look.inkSoft, style = Type.small)
 		if (model.hasLeftover) Text(stringResource(R.string.form_kind_hides), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, look.inkSoft, style = Type.small)
 		when (form.category) {
 			ItemCategory.Login -> LoginLines(form, model)
