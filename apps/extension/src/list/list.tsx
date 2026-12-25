@@ -10,13 +10,7 @@ import {
 	IconSearch,
 	IconTriangleAlert,
 } from "@bittery/ui/icons";
-import {
-	type ReactNode,
-	useEffect,
-	useEffectEvent,
-	useRef,
-	useState,
-} from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { applyTheme } from "@/lib/theme";
 import { namesOf } from "@/lib/value-names";
@@ -121,9 +115,7 @@ function Frame({
 	const isMarkedSeen = () => isSeen(new Event("take"));
 	return (
 		<div ref={box} className="bg-paper p-1">
-			{content.type === "rows" ||
-			content.type === "locked" ||
-			content.type === "similar" ? (
+			{content.type === "rows" || content.type === "locked" ? (
 				<List
 					content={content}
 					really={really}
@@ -221,36 +213,22 @@ function List({
 					)}
 				</>
 			) : (
-				<Say
-					sign={
-						content.type === "locked" ? (
-							<IconLock />
-						) : (
-							<IconTriangleAlert
-								className={cn(content.isSuspicious && "text-danger-ink")}
-							/>
-						)
-					}
-					action={
-						content.type !== "locked" ? (
-							m.list_look()
-						) : content.biometrics ? (
+				<div className="flex min-h-12 items-center gap-2.5 px-2.5">
+					<IconLock />
+					<span className="min-w-0 flex-1 font-medium text-row">
+						{m.list_locked()}
+					</span>
+					<Button variant="main" onClick={unlock}>
+						{content.biometrics ? (
 							<>
 								<IconFingerprint />
 								{wayOf(content.biometrics, m)}
 							</>
 						) : (
 							m.unlock_action()
-						)
-					}
-					onAct={content.type === "locked" ? unlock : openWindow}
-				>
-					{content.type === "locked"
-						? m.list_locked()
-						: content.isSuspicious
-							? m.window_fake_title()
-							: m.window_other_title()}
-				</Say>
+						)}
+					</Button>
+				</div>
 			)}
 		</div>
 	);
@@ -318,27 +296,5 @@ function Row({
 			</span>
 			{losesEncryption && <IconTriangleAlert className="size-4 text-symbol" />}
 		</button>
-	);
-}
-
-function Say({
-	sign,
-	action,
-	onAct,
-	children,
-}: {
-	sign: ReactNode;
-	action: ReactNode;
-	onAct: (event: { nativeEvent: Event }) => void;
-	children: ReactNode;
-}) {
-	return (
-		<div className="flex min-h-12 items-center gap-2.5 px-2.5">
-			{sign}
-			<span className="min-w-0 flex-1 font-medium text-row">{children}</span>
-			<Button variant="main" onClick={onAct}>
-				{action}
-			</Button>
-		</div>
 	);
 }

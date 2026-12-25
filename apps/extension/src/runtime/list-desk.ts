@@ -114,6 +114,7 @@ export function createListDesk(
 		listAgain,
 		questionFor,
 		takePicture,
+		hint,
 		activeAccount,
 		app,
 	}: {
@@ -127,6 +128,8 @@ export function createListDesk(
 		questionFor: (tabId: number) => Question | undefined;
 		/** What somebody sees of this page now. */
 		takePicture: (tabId: number, origin: string) => Promise<string | null>;
+		/** Says at the sign of Bittery whether the window has something to say about this page. */
+		hint: (tabId: number, isThere: boolean) => void;
 		/** The one that the small window shows. */
 		activeAccount: () => string | null;
 		app: Pick<
@@ -158,6 +161,25 @@ export function createListDesk(
 				it.website.tabId === website.tabId &&
 				(it.question === undefined) === (question === undefined),
 		);
+
+	const hinted = new Set<number>();
+	const hintAt = (tabId: number, isThere: boolean) => {
+		// The browser takes it away itself when the page goes.
+		if (!hinted.delete(tabId) && !isThere) return;
+		if (isThere) hinted.add(tabId);
+		hint(tabId, isThere);
+	};
+	const findFor = async (
+		{ origin, tabId }: Website,
+		kind: ListKind,
+		biometrics: BiometricHardware | null,
+		wanted: Wanted,
+		isGone: () => boolean,
+	): Promise<Found | null> => {
+		const found = await find(client, kind, origin, biometrics, wanted);
+		if (kind === "login" && !isGone()) hintAt(tabId, found === "hint");
+		return found === "hint" ? null : found;
+	};
 
 	const close = (list: Open, isFieldNext = false) => {
 		if (!lists.delete(list.id)) return;
@@ -356,13 +378,16 @@ export function createListDesk(
 		for (const list of [...lists.values()])
 			if (![...list.choices, ...(list.targets ?? [])].every(isOpen))
 				close(list);
-		if (open.length === 0) return;
+		if (open.length === 0) {
+			for (const tabId of hinted) hintAt(tabId, false);
+			return;
+		}
 		void goBack().catch(() => {});
 		for (const list of lists.values()) {
 			if (list.content.type !== "locked" || list.kind === undefined) continue;
 			const { kind, website, asked } = list;
 			list.kind = undefined;
-			void find(client, kind, website.origin, null, asked).then(
+			void findFor(website, kind, null, asked, () => !lists.has(list.id)).then(
 				(found) => {
 					if (found === null) return close(list, true);
 					Object.assign(list, found);
@@ -440,12 +465,12 @@ export function createListDesk(
 					: asked === "question" && question
 						? { content: question.content, choices: [], question }
 						: kind
-							? await find(
-									client,
+							? await findFor(
+									website,
 									kind,
-									origin,
 									app.biometrics(),
 									wanted,
+									() => isGone,
 								).catch(() => null)
 							: null;
 				if (isGone) return;
@@ -540,14 +565,17 @@ function rowsFor(all: NonNullable<Found["all"]>, text: string): ListRow[] {
 		.map(({ row }) => row);
 }
 
-/** `null` when there is nothing to say at this field. */
+/**
+ * `null` when there is nothing to say at this field. With `"hint"` there is something that only the person
+ * may hear: a page chooses its own name, and would learn from it where somebody has a login.
+ */
 async function find(
 	client: Client,
 	kind: ListKind,
 	origin: string,
 	biometrics: BiometricHardware | null,
 	{ longest, values, isCode }: Wanted,
-): Promise<Found | null> {
+): Promise<Found | "hint" | null> {
 	// Whoever makes one there would send it for everybody to read.
 	if (kind === "newPassword" && !hasEncryption(origin)) return null;
 	const accounts = await ready(client.session(), (it) =>
@@ -653,17 +681,7 @@ async function find(
 				choices: [],
 				targets,
 			};
-		if (logins.length === 0)
-			// Which one it could be is said in the window, with both addresses.
-			return similar || sameHost?.length
-				? {
-						content: {
-							type: "similar",
-							isSuspicious: similar?.isSuspicious ?? false,
-						},
-						choices: [],
-					}
-				: null;
+		if (logins.length === 0) return similar || sameHost?.length ? "hint" : null;
 		const hasTwins = new Set(logins.map(({ title }) => title)).size > 1;
 		return listOf(
 			kind,

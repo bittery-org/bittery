@@ -1785,7 +1785,6 @@
 	"window_people": "Addresses",
 	"window_cards": "Cards",
 	"list_other": "Another login",
-	"list_look": "Look",
 	"list_locked": "Bittery is locked",
 	"list_no_encryption": "Not encrypted. Click again to fill in.",
 	"list_gives": "Goes into the page: {values}",

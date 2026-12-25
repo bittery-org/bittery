@@ -1785,7 +1785,6 @@
 	"window_people": "Adressen",
 	"window_cards": "Karten",
 	"list_other": "Anderer Login",
-	"list_look": "Ansehen",
 	"list_locked": "Bittery ist gesperrt",
 	"list_no_encryption": "Nicht verschlüsselt. Noch ein Klick füllt aus.",
 	"list_gives": "Kommt auf die Seite: {values}",

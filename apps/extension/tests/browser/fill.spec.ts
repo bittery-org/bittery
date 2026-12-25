@@ -10,6 +10,7 @@ import {
 	PASSWORD,
 	pressAway,
 	session,
+	unlock,
 	useExtension,
 	website,
 	windowUrl,
@@ -354,6 +355,110 @@ test("the list at a field fills in what a person has seen and clicked", async ()
 	// Its address outside is another one, so the browser does not even open it.
 	expect(page.frames().map((it) => it.url())).not.toContain(url);
 	await page.close();
+});
+
+test("where no login belongs to the page, a field shows nothing, and the sign of Bittery has the hint", async () => {
+	await withWindow(async ({ page, helper, text }) => {
+		const { port } = new URL(website.url);
+		for (const [title, url] of [
+			["Segelclub", "https://segelclub.example"],
+			["Printer", "http://printer.home:5000"],
+		] as const)
+			await addLogin(helper, { title, url, username: "mira" });
+		const visit = (host: string) => page.goto(`http://${host}:${port}/login`);
+		/** With one click anywhere the page brings a field of its own, and looks how much stands below it. */
+		const heightAt = async (host: string) => {
+			await visit(host);
+			await page.evaluate(() => {
+				document.body.innerHTML = "<h1>Welcome</h1>";
+				const field = document.createElement("input");
+				field.autocomplete = "username";
+				field.style.cssText = "width:3px;height:3px;padding:0;border:0";
+				addEventListener("click", () => {
+					document.body.append(field);
+					field.focus();
+				});
+			});
+			await page.click("h1");
+			return page.evaluate(async () => {
+				const { left = 0, bottom = 0 } =
+					document.querySelector("input")?.getBoundingClientRect() ?? {};
+				let most = 0;
+				for (const end = performance.now() + 1_500; performance.now() < end; ) {
+					// The sign in the field is there for everybody.
+					for (let below = 20; below < 340; below += 4)
+						if (
+							document
+								.elementsFromPoint(left + 20, bottom + below)
+								.some((it) => it.matches("[popover]"))
+						)
+							most = Math.max(most, below);
+					await new Promise(requestAnimationFrame);
+				}
+				return most;
+			});
+		};
+		const badge = () =>
+			browser.serviceWorkers()[0]?.evaluate(async () => {
+				const [tab] = await chrome.tabs.query({
+					active: true,
+					lastFocusedWindow: true,
+				});
+				return chrome.action.getBadgeText({ tabId: tab?.id });
+			});
+		const own = "segelclub.example";
+		const none = "radrunde.quiz.example";
+		const others = [
+			// It may be a fake, has the same name, or is another service of the same computer.
+			"segelclub-login.example",
+			"segelclub.quiz.example",
+			"printer.home",
+		];
+		await page.bringToFront();
+		const heights: Record<string, number | undefined> = {};
+		const badges: Record<string, string | undefined> = {};
+		for (const host of [own, none, ...others]) {
+			heights[host] = await heightAt(host);
+			badges[host] = await badge();
+		}
+		expect(heights[own]).toBeGreaterThan(0);
+		const each = (hosts: string[], value: unknown) =>
+			Object.fromEntries(hosts.map((host) => [host, value]));
+		expect(heights).toMatchObject(each([none, ...others], 0));
+		expect(badges).toEqual({ ...each([own, none], ""), ...each(others, "!") });
+
+		// With the keys the window opens at once, and has both addresses.
+		await visit("segelclub-login.example");
+		await browser.serviceWorkers()[0]?.evaluate(async () => {
+			const [tab] = await chrome.tabs.query({
+				active: true,
+				lastFocusedWindow: true,
+			});
+			const { onCommand } = chrome.commands as unknown as {
+				onCommand: { dispatch(...what: unknown[]): void };
+			};
+			onCommand.dispatch("fill-in", tab);
+		});
+		await expect.poll(text).toContain("this may be a fake");
+		expect(page.frames()).toHaveLength(1);
+		await helper.evaluate(() =>
+			chrome.extension.getViews({ type: "popup" })[0]?.close(),
+		);
+
+		// While it is locked, every page sees the same.
+		await helper.evaluate(
+			(id) => window.client.lock(id),
+			await accountId(helper),
+		);
+		await expect.poll(() => session(helper)).toBe("locked");
+		await page.bringToFront();
+		for (const host of [own, none, ...others])
+			heights[host] = await heightAt(host);
+		expect(heights[own]).toBeGreaterThan(0);
+		expect(heights).toEqual(each([own, none, ...others], heights[own]));
+		await page.goto("about:blank");
+		await unlock(helper);
+	});
 });
 
 test("the keys and the right mouse button fill in, and whatever is unclear is asked first", async () => {

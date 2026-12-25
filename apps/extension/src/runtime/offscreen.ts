@@ -36,6 +36,7 @@ import {
 	CLOSE_WINDOW,
 	type OpenApp,
 	type OpenWindow,
+	type ShowHint,
 	type TabAnswer,
 	type TakePicture,
 } from "./wake";
@@ -166,6 +167,12 @@ serveCallers(chrome.runtime.onConnect, {
 				tabId,
 				origin,
 			} satisfies TakePicture)) || null,
+		hint: (tabId, isThere) =>
+			void chrome.runtime.sendMessage({
+				type: "bittery:show-hint",
+				tabId,
+				isThere,
+			} satisfies ShowHint),
 		activeAccount: () => activeAccount.read(),
 		app,
 	}),

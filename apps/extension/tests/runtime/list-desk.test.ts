@@ -85,6 +85,8 @@ function setUp({
 	const cancelled: number[] = [];
 	/** The way back from the window. */
 	const went: string[] = [];
+	/** The tabs with a hint at the sign of Bittery, as it comes and goes. */
+	const hints: [number, boolean][] = [];
 	const asked: string[] = [];
 	const client = {
 		session: () => session,
@@ -132,6 +134,7 @@ function setUp({
 			return hasField;
 		},
 		questionFor: () => question,
+		hint: (tabId, isThere) => hints.push([tabId, isThere]),
 		activeAccount: () => "a",
 		app: {
 			unlock: async () => appHelps,
@@ -169,6 +172,7 @@ function setUp({
 		windows,
 		cancelled,
 		went,
+		hints,
 		asked,
 		open,
 		frame,
@@ -183,6 +187,8 @@ const LOGIN = {
 	vaultId: "home",
 	title: "Leine Bank",
 	userName: "mira",
+	address: "https://leine-bank.example",
+	isExact: true,
 	losesEncryption: false,
 };
 
@@ -280,7 +286,7 @@ test("a list goes with the Account that is in it", async () => {
 	}
 });
 
-test("while it is locked, and for a similar address, the list only leads to the window", async () => {
+test("while it is locked the list only leads to the window", async () => {
 	const locked = setUp({ access: "locked" });
 	const list = await locked.frame((await locked.open("login")).id);
 	expect(list.received).toEqual([{ type: "locked", biometrics: null }]);
@@ -289,17 +295,30 @@ test("while it is locked, and for a similar address, the list only leads to the 
 	await list.say({ type: "unlock" });
 	expect(locked.windows).toEqual([7]);
 	expect(list.end.isClosed).toBe(true);
-
-	const fake = setUp({ logins: [], similar: { isSuspicious: true } });
-	const warning = await fake.frame((await fake.open("login")).id);
-	expect(warning.received).toEqual([{ type: "similar", isSuspicious: true }]);
-	const beside = setUp({ logins: [], sameHost: [LOGIN] });
-	const other = await beside.frame((await beside.open("login")).id);
-	expect(other.received).toEqual([{ type: "similar", isSuspicious: false }]);
-	await other.say({ type: "choose", row: 0 });
-	expect(beside.allowed).toEqual([]);
 	const nobody = setUp({ access: "signedOut" });
 	expect((await nobody.open("login")).page.end.isClosed).toBe(true);
+});
+
+test("a page without a login of its own hears nothing, and only the sign of Bittery has a hint", async () => {
+	const none = { logins: [] };
+	for (const [found, hints] of [
+		[none, []],
+		[{ ...none, similar: { isSuspicious: true } }, [[7, true]]],
+		[{ ...none, similar: { isSuspicious: false } }, [[7, true]]],
+		[{ ...none, sameHost: [LOGIN] }, [[7, true]]],
+	] as const) {
+		const it = setUp({ ...found, logins: [] });
+		const { page } = await it.open("login");
+		expect(page.received).toEqual([]);
+		expect(page.end.isClosed).toBe(true);
+		expect(it.hints).toEqual([...hints] as never);
+		// It says that there is something, so it goes with the lock.
+		await it.change("locked");
+		expect(it.hints).toHaveLength(hints.length * 2);
+		expect(it.hints.slice(hints.length)).toEqual(
+			hints.map(([tabId]) => [tabId, false]) as never,
+		);
+	}
 });
 
 test("whoever unlocks in the window goes on at the same field", async () => {
