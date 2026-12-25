@@ -468,16 +468,10 @@ async fn an_answer_that_was_not_handed_over_before_the_lock_never_is() {
         },
     ];
     for request in secret_answers {
-        device
-            .request(request.clone())
-            .await
-            .expect("without a Lock it works");
-        let session = device.runtime.session(&account()).unwrap();
-        let answer = Answer {
-            outcome: Ok(RuntimeResponse::ActivityRecorded),
-            belongs_to: vec![session.alive.clone()],
-        };
-        drop(session);
+        let (mut no_file, never) = (None, RequestCancellation::new());
+        let handling = device.runtime.handle(request.clone(), &mut no_file, &never);
+        let answer = handling.await;
+        assert!(answer.outcome.is_ok(), "without a Lock it works");
         // The Lock has begun, and the host has not got the answer yet.
         let locking = device.begin(lock(), None);
         while device.runtime.is_unlocked(&account()) {
@@ -486,7 +480,7 @@ async fn an_answer_that_was_not_handed_over_before_the_lock_never_is() {
         assert!(!locking.is_finished());
         let handed_over = device.runtime.hand_over(answer, None, |outcome| outcome);
         assert_eq!(handed_over.unwrap_err().code, RuntimeErrorCode::Cancelled);
-        locking.await.unwrap().unwrap();
+        soon("the Lock", locking).await.unwrap().unwrap();
 
         let refused = device.request(request).await.unwrap_err();
         assert_eq!(refused.code, RuntimeErrorCode::AuthenticationRequired);

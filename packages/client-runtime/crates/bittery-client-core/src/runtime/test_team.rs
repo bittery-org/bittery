@@ -91,12 +91,11 @@ impl ServerState {
     pub(super) fn team_request(&mut self, request: &Received) -> Option<Value> {
         if let Some(path) = request.path.strip_suffix("/image") {
             let vault_id = path.strip_prefix("/api/v1/vaults/")?;
-            let is_here = self.vaults.iter().any(|vault| vault.id == vault_id);
-            return Some(if is_here {
-                done()
-            } else {
-                problem(404, "NOT_FOUND")
-            });
+            if !self.vaults.iter().any(|vault| vault.id == vault_id) {
+                return Some(problem(404, "NOT_FOUND"));
+            }
+            self.event("vault_updated", "vault", vault_id, Some(vault_id));
+            return Some(done());
         }
         let body = request.json();
         let method = request.method.as_str();
@@ -172,11 +171,13 @@ impl ServerState {
                         self.team.locked.push(user_id.to_string());
                     }
                     self.team.people.retain(|person| person.id != *user_id);
-                    let mut shared = Vec::new();
-                    for vault in &mut self.vaults {
-                        let before = vault.others.len();
-                        vault.others.retain(|other| other.id != *user_id);
-                        shared.extend((vault.others.len() < before).then(|| vault.id.clone()));
+                    let is_in = |vault: &&ServerVault| {
+                        vault.others.iter().any(|other| other.id == *user_id)
+                    };
+                    let shared = self.vaults.iter().filter(is_in);
+                    let shared: Vec<_> = shared.map(|vault| vault.id.clone()).collect();
+                    for vault_id in &shared {
+                        self.end_access(vault_id, user_id);
                     }
                     completed(200, &json!({ "sharedVaultIds": shared }))
                 }
