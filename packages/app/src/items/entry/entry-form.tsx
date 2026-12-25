@@ -1,5 +1,9 @@
 import { ItemDraftRefused } from "@bittery/client-runtime/client";
-import { errorText, isCancelled } from "@bittery/client-runtime/presentation";
+import {
+	creatableVaults,
+	errorText,
+	isCancelled,
+} from "@bittery/client-runtime/presentation";
 import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
 import {
@@ -9,10 +13,12 @@ import {
 	Field,
 	Input,
 	NameField,
-	toast,
+	Still,
 } from "@bittery/ui";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useToast } from "../../frame/messages";
 import { filesThatFit } from "../file-size";
+import { useItems } from "../items-provider";
 import { CardLines, LongLine, NoteLine } from "./card-lines";
 import { AuthenticatorLines } from "./code-lines";
 import { type Draft, newEntry } from "./draft";
@@ -66,24 +72,30 @@ export function EntryForm({
 	className?: string;
 }) {
 	const { m } = useI18n();
-	const [isSaving, setIsSaving] = useState(false);
+	const toast = useToast();
 	const file = useRef<HTMLInputElement>(null);
-	const { draft, isNew } = form;
+	const { draft, start, isNew, isSaving } = form;
+	const { vaults } = useItems();
+	/** An Item that is there may stay where it is. Every other Vault has to be there to take it. */
+	const isThere = (vaultId: string) =>
+		(!isNew && vaultId === start.vaultId) ||
+		creatableVaults(vaults).some(({ id }) => id === vaultId);
 	const KindLines = kindLines[draft.category];
 	const isNothingYet =
 		isNew && !draft.text.title.trim() && draft.text.cardNumber === "";
 
 	const save = async () => {
-		if (isSaving || isNothingYet) return;
-		setIsSaving(true);
+		if (isNothingYet) return;
 		try {
-			const finished = await form.finish();
-			if (finished) await onSave(finished);
+			await form.save(async () => {
+				const finished = await form.finish();
+				if (!finished) return;
+				if (!isThere(finished.vaultId)) return form.refuse("vault");
+				await onSave(finished);
+			});
 		} catch (error) {
 			if (error instanceof ItemDraftRefused) form.refuse(error.field);
 			else if (!isCancelled(error)) toast.error(errorText(error));
-		} finally {
-			setIsSaving(false);
 		}
 	};
 
@@ -101,46 +113,49 @@ export function EntryForm({
 					className,
 				)}
 			>
-				{isNew || isShort ? <NewName /> : <Name />}
-				<KindLines />
-				{draft.category !== "secure-note" && (
-					<LongLine
-						line="notes"
-						label={m.item_value_note()}
-						isAlwaysThere={isShort}
-					/>
-				)}
-				{!isShort && (
-					<>
-						<OwnFields />
-						<FileLines />
-						<TagsLine />
-					</>
-				)}
-				<VaultLine />
-				{!isShort && (
-					<>
-						<MoreLines onChooseFile={() => file.current?.click()} />
-						<input
-							ref={file}
-							type="file"
-							multiple
-							hidden
-							data-testid="file-input"
-							onChange={({ target }) => {
-								const added = filesThatFit([...(target.files ?? [])]).map(
-									newEntry.file,
-								);
-								target.value = "";
-								form.change((now) => ({
-									...now,
-									files: [...now.files, ...added],
-								}));
-							}}
+				<Still isStill={isSaving}>
+					{isNew || isShort ? <NewName /> : <Name />}
+					<KindLines />
+					{draft.category !== "secure-note" && (
+						<LongLine
+							line="notes"
+							label={m.item_value_note()}
+							isAlwaysThere={isShort}
 						/>
-					</>
-				)}
-				{children}
+					)}
+					{!isShort && (
+						<>
+							<OwnFields />
+							<FileLines />
+							<TagsLine />
+						</>
+					)}
+					<VaultLine />
+					{!isShort && (
+						<>
+							<MoreLines onChooseFile={() => file.current?.click()} />
+							<input
+								ref={file}
+								type="file"
+								multiple
+								hidden
+								data-testid="file-input"
+								onChange={({ target }) => {
+									const added = filesThatFit(
+										[...(target.files ?? [])],
+										toast,
+									).map(newEntry.file);
+									target.value = "";
+									form.change((now) => ({
+										...now,
+										files: [...now.files, ...added],
+									}));
+								}}
+							/>
+						</>
+					)}
+					{children}
+				</Still>
 				<DialogFooter className="mt-1 pr-[calc(var(--sheet-inset)+var(--form-aside,0px))] phone:mt-auto phone:pr-(--sheet-inset)">
 					{/* On the phone the arrow at the top does the same. */}
 					<Button

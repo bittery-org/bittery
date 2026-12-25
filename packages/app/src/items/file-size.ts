@@ -1,6 +1,6 @@
 import { formatNumber } from "@bittery/i18n/format/browser";
 import { m } from "@bittery/i18n/paraglide/messages";
-import { toast } from "@bittery/ui";
+import type { Messages } from "../frame/messages";
 
 /** Encrypted it grows by more than half, and then no Server takes more. Core refuses the same. */
 const MOST_BYTES = 1_207_959_498;
@@ -19,7 +19,10 @@ export function formatFileSize(bytes: number): string {
 }
 
 /** Says it at once when a chosen file is too large, and leaves the others. */
-export function filesThatFit(files: readonly File[]): File[] {
+export function filesThatFit(
+	files: readonly File[],
+	toast: Pick<Messages, "error">,
+): File[] {
 	const tooLarge = files.filter(({ size }) => size > MOST_BYTES);
 	if (tooLarge.length > 0)
 		toast.error(

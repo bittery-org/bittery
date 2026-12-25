@@ -85,6 +85,7 @@ private struct Ended: View {
 		return switch reason {
 		case .deviceSignedOut: (.signedOutTitle, .signedOutText)
 		case .removedFromTeam: (.leftTeamTitle, .leftTeamText)
+		case .accountDeleted: (.goneAccountTitle, .goneAccountText)
 		case .reauthenticationRequired, .serverClosed, nil: nil
 		}
 	}

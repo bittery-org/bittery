@@ -6,9 +6,10 @@ import {
 } from "@bittery/client-runtime/presentation";
 import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
-import { Button, Notice, Question, toast } from "@bittery/ui";
+import { Button, Notice, Question } from "@bittery/ui";
 import { IconUserPlus, IconKey as Key } from "@bittery/ui/icons";
 import { useState } from "react";
+import { useToast } from "../frame/messages";
 import { replaceVaultKey } from "../runtime/replace-vault-key";
 import { peopleWord } from "./people";
 import { useStrangers } from "./remembered-here";
@@ -34,6 +35,7 @@ export function VaultKeyNotice({
 		answer: (leave: boolean) => void;
 	} | null>(null);
 	const { m } = useI18n();
+	const toast = useToast();
 
 	// The notice disappears as soon as the Vault has its new key, before the answer arrives. The
 	// request is not tied to it, or the person would never learn that it worked.

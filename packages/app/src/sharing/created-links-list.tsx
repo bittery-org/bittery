@@ -6,9 +6,9 @@ import {
 	Line,
 	Lines,
 	Spinner,
-	toast,
 } from "@bittery/ui";
 import { IconCheck, IconCircleAlert, IconMail } from "@bittery/ui/icons";
+import { useToast } from "../frame/messages";
 import type { Item } from "../items/items-provider";
 import { type CreatedLink, useCreatedLinks } from "./created-link";
 
@@ -21,6 +21,7 @@ export function CreatedLinksList({
 	links: readonly CreatedLink[];
 }) {
 	const { m } = useI18n();
+	const toast = useToast();
 	const { markCopied, retry } = useCreatedLinks();
 	const made = links.flatMap(({ email, made }) =>
 		made && email ? [{ email, url: made.url }] : [],

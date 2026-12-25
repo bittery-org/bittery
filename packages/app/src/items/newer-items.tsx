@@ -9,8 +9,9 @@ import {
 	useRuntimeItemsView,
 } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
-import { Button, Chooser, toast } from "@bittery/ui";
+import { Button, Chooser } from "@bittery/ui";
 import { type ReactNode, useState } from "react";
+import { useToast } from "../frame/messages";
 import { useVaultKeyTalk } from "../vaults/vault-key-talk";
 import { useVaultChoices } from "../vaults/vault-look";
 
@@ -25,6 +26,7 @@ export const itemsIn = (changes: readonly UnsavedChange[]) =>
 export function useSaveNewer(accountId: string | null, wasLeft = false) {
 	const { m } = useI18n();
 	const client = useRuntimeClient();
+	const toast = useToast();
 	const [isBusy, setIsBusy] = useState(false);
 	const [isLeft, setIsLeft] = useState(wasLeft);
 	// The last one takes the button along, so the request is not tied to it.

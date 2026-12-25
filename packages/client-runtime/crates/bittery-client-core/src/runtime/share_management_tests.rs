@@ -96,7 +96,7 @@ fn revoke(account_id: &AccountId) -> RuntimeRequest {
     }
 }
 fn log(id: &str) -> Value {
-    json!({"id":id,"success":true,"accessedAt":"2026-01-01T00:00:00Z","accessedByEmail":null,"ipAddress":"127.0.0.1","userAgent":null,"failureReason":null})
+    json!({"id":id,"success":true,"accessedAt":"2026-01-01T00:00:00Z","accessedByEmail":null,"ipAddress":"127.0.0.1","userAgent":null,"failureReason":null,"tries":1})
 }
 fn bearer(request: &Value) -> &str {
     request["headers"]

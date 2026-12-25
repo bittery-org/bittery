@@ -254,7 +254,7 @@ function SortLine({
 				<MenuTrigger
 					aria-label={m.sort_current({ sorting: label })}
 					title={m.sort()}
-					className="pointer-events-auto mr-0.5 inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-small transition-colors hover:bg-hover hover:text-ink data-popup-open:bg-hover data-popup-open:text-ink phone:h-10 [&_.lucide]:size-3.5"
+					className="finger pointer-events-auto mr-0.5 inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-small transition-colors hover:bg-hover hover:text-ink data-popup-open:bg-hover data-popup-open:text-ink phone:h-10 [&_.lucide]:size-3.5"
 				>
 					{label}
 					<IconChevronDown />

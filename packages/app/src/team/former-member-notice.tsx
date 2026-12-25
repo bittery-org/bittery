@@ -2,10 +2,11 @@ import type { RuntimeFormerMember } from "@bittery/client-runtime/presentation";
 import { errorText, isCancelled } from "@bittery/client-runtime/presentation";
 import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
-import { Button, Notice, Question, toast } from "@bittery/ui";
+import { Button, Notice, Question } from "@bittery/ui";
 import { IconEye } from "@bittery/ui/icons";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
+import { useToast } from "../frame/messages";
 import { useItems } from "../items/items-provider";
 import { firstNameOf } from "../vaults/people";
 import { countOf } from "./former-member";
@@ -86,6 +87,7 @@ function HideQuestion({
 	onChange: (isOpen: boolean) => void;
 }) {
 	const { m } = useI18n();
+	const toast = useToast();
 	const runtime = useRuntimeClient();
 	const { accountId } = useItems();
 	const [isHiding, setIsHiding] = useState(false);

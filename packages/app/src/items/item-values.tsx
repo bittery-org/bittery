@@ -8,7 +8,6 @@ import {
 	HiddenSecret,
 	IconButton,
 	Secret,
-	toast,
 	useCopied,
 } from "@bittery/ui";
 import {
@@ -18,6 +17,7 @@ import {
 	IconRestore,
 } from "@bittery/ui/icons";
 import { type ReactNode, useState } from "react";
+import { useToast } from "../frame/messages";
 import { usePlatform } from "../platform";
 import { useRuntimeItemAttachments } from "../runtime/use-runtime-item-attachments";
 import { useUpdateItem } from "../runtime/use-runtime-item-mutations";
@@ -282,6 +282,7 @@ function Passkeys({ passkeys }: { passkeys: NonNullable<Item["passkeys"]> }) {
 
 function Files({ item }: { item: Item }) {
 	const { m } = useI18n();
+	const toast = useToast();
 	const { openFile } = usePlatform();
 	const { attachments, download } = useRuntimeItemAttachments(item);
 	const [loadingId, setLoadingId] = useState<string | null>(null);
@@ -342,6 +343,7 @@ function EarlierPasswords({
 	canWrite: boolean;
 }) {
 	const { m } = useI18n();
+	const toast = useToast();
 	const updateItem = useUpdateItem();
 	const [isOpen, setIsOpen] = useState(false);
 	const earlier = item.passwordHistory ?? [];
@@ -351,7 +353,12 @@ function EarlierPasswords({
 				item: item.projection,
 				data: { password },
 			});
-			reportItemEdit(edit, m.item_earlier_restored(), m.unsaved_status());
+			reportItemEdit(
+				toast,
+				edit,
+				m.item_earlier_restored(),
+				m.unsaved_status(),
+			);
 		} catch (error) {
 			toast.error(errorText(error));
 		}

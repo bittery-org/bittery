@@ -1,4 +1,4 @@
-import { getDomainFromUrl } from "@bittery/shared/favicon";
+import { getDomainFromUrl, withProtocol } from "@bittery/shared/favicon";
 import type { Item } from "./items-provider";
 import { isServerAddress } from "./steps";
 
@@ -8,6 +8,6 @@ export function websiteOf({
 }: Pick<Item, "url">): { name: string; href: string } | null {
 	const name = url ? getDomainFromUrl(url) : null;
 	if (!url || !name || isServerAddress(name)) return null;
-	if (!/^(https?:\/\/)?[^:]+$/.test(url)) return null;
-	return { name, href: url.startsWith("http") ? url : `https://${url}` };
+	if (!/^(https?:\/\/)?[^:]+$/i.test(url)) return null;
+	return { name, href: withProtocol(url) };
 }

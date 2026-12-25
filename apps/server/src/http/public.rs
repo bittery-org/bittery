@@ -25,7 +25,7 @@ use crate::{
     },
     http::error::ApiError,
     integrations::favicon::normalize_favicon_domain,
-    shared::rate_limit::{SCOPE_WEBSITE_ICON_IP, UNKNOWN_IP_KEY, WEBSITE_ICON_LIMIT},
+    shared::rate_limit::{address_key, SCOPE_WEBSITE_ICON_IP, WEBSITE_ICON_LIMIT},
     AppState,
 };
 
@@ -151,7 +151,7 @@ async fn favicon(
     if let Err(error) = enforce_window_limit(
         app_state.rate_limiter.as_ref(),
         SCOPE_WEBSITE_ICON_IP,
-        ip.as_deref().unwrap_or(UNKNOWN_IP_KEY),
+        &address_key(ip.as_deref()),
         WEBSITE_ICON_LIMIT,
     )
     .await

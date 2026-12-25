@@ -18,7 +18,6 @@ import {
 	MenuTrigger,
 	Problem,
 	Question,
-	toast,
 } from "@bittery/ui";
 import {
 	IconChevronRight,
@@ -31,6 +30,7 @@ import {
 	IconUsers,
 } from "@bittery/ui/icons";
 import { useState } from "react";
+import { useToast } from "../frame/messages";
 import { DeleteVaultQuestion } from "./delete-vault-question";
 import { DownloadVaultDialog } from "./download-vault-dialog";
 import { EditVaultDialog } from "./edit-vault-dialog";
@@ -82,7 +82,7 @@ export function VaultHead({
 					<button
 						type="button"
 						onClick={showMembers}
-						className="-mb-0.5 flex min-h-6 max-w-full items-center gap-1 phone:-mb-1 phone:min-h-7 phone:gap-0.5 rounded-mark text-ink-quiet text-small transition-colors hover:text-ink [&_.lucide]:size-3.5"
+						className="finger -mb-0.5 flex min-h-6 max-w-full items-center gap-1 phone:-mb-1 phone:min-h-7 phone:gap-0.5 rounded-mark text-ink-quiet text-small transition-colors hover:text-ink [&_.lucide]:size-3.5"
 					>
 						<span className="truncate phone:hidden">{seenBy(vault)}</span>
 						<span className="hidden truncate phone:block">
@@ -236,6 +236,7 @@ function ShareQuestions({
 	onShared: () => void;
 }) {
 	const { m } = useI18n();
+	const toast = useToast();
 	const runtime = useRuntimeClient();
 	const convert = useRuntimeMutation({
 		accountId: () => accountId,

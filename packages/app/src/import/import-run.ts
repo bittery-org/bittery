@@ -122,6 +122,8 @@ export class ImportRun {
 	): Promise<ImportReport | null> {
 		this.isHeld = false;
 		try {
+			// From here on another tab with the same file knows about it.
+			this.remember();
 			await this.findSent(signal);
 			// All Vaults first, so that nobody has to say again after a break what they chose for them.
 			for (const step of [this.prepare, this.fill])

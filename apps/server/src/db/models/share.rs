@@ -28,6 +28,7 @@ pub struct DbShareAccessLogRow {
     pub user_agent: Option<String>,
     pub success: bool,
     pub failure_reason: Option<String>,
+    pub tries: i32,
     pub accessed_at: OffsetDateTime,
 }
 

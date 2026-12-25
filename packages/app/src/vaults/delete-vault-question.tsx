@@ -5,9 +5,10 @@ import {
 } from "@bittery/client-runtime/presentation";
 import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
-import { Question, toast } from "@bittery/ui";
+import { Question } from "@bittery/ui";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
+import { useToast } from "../frame/messages";
 import { useItems } from "../items/items-provider";
 
 /** Asks before a Vault is gone for everybody, with everything in it. */
@@ -24,6 +25,7 @@ export function DeleteVaultQuestion({
 	onClose: () => void;
 }) {
 	const { m } = useI18n();
+	const toast = useToast();
 	const runtime = useRuntimeClient();
 	const navigate = useNavigate();
 	const { items } = useItems();

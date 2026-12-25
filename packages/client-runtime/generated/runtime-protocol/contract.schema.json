@@ -262,6 +262,11 @@
           "const": "removedFromTeam"
         },
         {
+          "description": "The person deleted the Account on another Device, so nothing of it is left here. Nobody can sign in\nto it again.",
+          "type": "string",
+          "const": "accountDeleted"
+        },
+        {
           "description": "The Server wants the secret part of its address, which is a new one now. Everything here stays,\nand a sign-in with the whole address goes on.",
           "type": "string",
           "const": "serverClosed"
@@ -1593,6 +1598,7 @@
         "UNAUTHORIZED",
         "DEVICE_SIGNED_OUT",
         "REMOVED_FROM_TEAM",
+        "ACCOUNT_DELETED",
         "SERVER_CLOSED",
         "CONFLICT",
         "RATE_LIMITED",
@@ -10764,6 +10770,12 @@
         "success": {
           "type": "boolean"
         },
+        "tries": {
+          "description": "Refusals for the same reason within an hour are one entry. This says how many they were.",
+          "type": "integer",
+          "maximum": 2147483647,
+          "minimum": -2147483648
+        },
         "userAgent": {
           "type": [
             "string",
@@ -10779,6 +10791,7 @@
         "userAgent",
         "success",
         "failureReason",
+        "tries",
         "accessedAt"
       ]
     },

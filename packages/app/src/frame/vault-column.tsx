@@ -134,9 +134,9 @@ const MOST_TAGS = 6;
 function Tags() {
 	const { m } = useI18n();
 	const navigate = useNavigate();
-	const { tags, tagColor, sortedVaults } = useItems();
-	const { tagName } = useParams({ strict: false }) as { tagName?: string };
-	const current = tagName && decodeURIComponent(tagName);
+	const { tags, tagColor, tagAddresses, sortedVaults } = useItems();
+	const { tagId } = useParams({ strict: false }) as { tagId?: string };
+	const current = tagAddresses.tagOf(tagId);
 	const room = useRoom() - Math.min(sortedVaults.length, 7) - 2;
 	const most = Math.max(3, Math.min(MOST_TAGS, room));
 	if (tags.length === 0) return null;
@@ -151,8 +151,8 @@ function Tags() {
 				.map((tag) => (
 					<ColumnLink
 						key={tag}
-						to="/vaults/tag/$tagName"
-						params={{ tagName: encodeURIComponent(tag) }}
+						to="/vaults/tag/$tagId"
+						params={{ tagId: tagAddresses.wordFor(tag) }}
 						sign={
 							<TagDot
 								color={tagColor(tag)}
@@ -175,8 +175,8 @@ function Tags() {
 					value={current ?? null}
 					onChoose={(tag) =>
 						navigate({
-							to: "/vaults/tag/$tagName",
-							params: { tagName: encodeURIComponent(tag) },
+							to: "/vaults/tag/$tagId",
+							params: { tagId: tagAddresses.wordFor(tag) },
 						})
 					}
 					side="right"

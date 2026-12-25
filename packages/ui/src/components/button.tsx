@@ -23,11 +23,11 @@ const buttonVariants = cva(
 				quietDanger:
 					"text-danger-ink hover:bg-quiet-strong disabled:opacity-45",
 				quietLink:
-					"h-auto rounded-in px-0 font-normal text-ink-soft underline decoration-line-strong underline-offset-[0.1875rem] hover:text-ink disabled:opacity-45 aria-pressed:text-ink aria-pressed:decoration-brand phone:min-h-8",
+					"h-auto rounded-in px-0 font-normal text-ink-soft underline decoration-line-strong underline-offset-[0.1875rem] hover:text-ink disabled:opacity-45 aria-pressed:text-ink aria-pressed:decoration-brand phone:min-h-8 finger",
 				link: "h-auto rounded-in px-0 text-brand hover:underline hover:underline-offset-[0.2em] disabled:opacity-45",
 			},
 			size: {
-				normal: "",
+				normal: "finger",
 				big: "h-9 px-3.5 phone:h-11",
 				wide: "h-12 w-full text-value phone:text-row",
 			},
@@ -49,6 +49,7 @@ export function Button({
 	size,
 	render,
 	busy,
+	disabled,
 	children,
 	...props
 }: ButtonProps) {
@@ -58,7 +59,6 @@ export function Button({
 		props: mergeProps<"button">(
 			{
 				className: cn(buttonVariants({ variant, size, className })),
-				...(busy && { disabled: true, "aria-label": busy }),
 				children: busy ? (
 					<>
 						<Spinner className="absolute" />
@@ -68,7 +68,14 @@ export function Button({
 					children
 				),
 			},
-			{ "data-slot": "button", type: "button", ...props } as typeof props,
+			{
+				"data-slot": "button",
+				type: "button",
+				...props,
+				disabled,
+				// Whatever its owner says besides.
+				...(busy && { disabled: true, "aria-label": busy }),
+			} as typeof props,
 		),
 	});
 }

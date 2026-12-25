@@ -2,7 +2,7 @@ import { errorText, isCancelled } from "@bittery/client-runtime/presentation";
 import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { formatNumber } from "@bittery/i18n/format/browser";
 import { useI18n } from "@bittery/i18n/react";
-import { Button, toast } from "@bittery/ui";
+import { Button } from "@bittery/ui";
 import { IconDownload, IconFileDown } from "@bittery/ui/icons";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -10,6 +10,7 @@ import {
 	type ExportProgress,
 	NO_EXPORT,
 } from "../export/vault-archive";
+import { useToast } from "../frame/messages";
 import { useItems } from "../items/items-provider";
 import { saveFile } from "../items/save-file";
 import { MasterPasswordField } from "./master-password-field";
@@ -44,8 +45,9 @@ export function ExportSetting() {
 
 function ExportForm() {
 	const { m } = useI18n();
+	const toast = useToast();
 	const runtime = useRuntimeClient();
-	const { close } = useSettings();
+	const { close, finish } = useSettings();
 	const { items } = useItems();
 	/** `null` is all of them, also the ones that come later. */
 	const [vaultIds, setVaultIds] = useState<readonly string[] | null>(null);
@@ -59,6 +61,7 @@ function ExportForm() {
 		({ vaultId }) => vaultIds === null || vaultIds.includes(vaultId),
 	).length;
 	const download = async () => {
+		if (attempt.current) return;
 		if (masterPassword === "") return setError(m.master_password_missing());
 		const controller = new AbortController();
 		attempt.current = controller;
@@ -72,12 +75,13 @@ function ExportForm() {
 				vaultIds ?? undefined,
 			);
 			if (!(await saveFile(archive, `${m.export_file_name()}.bttrx`))) return;
-			close();
+			finish();
 			toast(m.export_done());
 		} catch (error) {
 			if (isAboutPassword(error)) setError(errorText(error));
 			else if (!isCancelled(error)) toast.error(errorText(error));
 		} finally {
+			attempt.current = null;
 			setProgress(null);
 		}
 	};

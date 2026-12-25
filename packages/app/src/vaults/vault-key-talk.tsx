@@ -8,9 +8,10 @@ import {
 	useRuntimeClient,
 } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
-import { Button, Conversation, QuestionPoints, toast } from "@bittery/ui";
+import { Button, Conversation, QuestionPoints } from "@bittery/ui";
 import { IconMessage, IconPasskey, IconVault } from "@bittery/ui/icons";
 import { createContext, type ReactNode, useContext, useState } from "react";
+import { useToast } from "../frame/messages";
 import { firstNameOf, hostOf } from "./people";
 import { useRefusedKeys } from "./remembered-here";
 
@@ -72,6 +73,7 @@ function KeyConversation({
 	onEnd: (isConfirmed: boolean) => void;
 }) {
 	const { m } = useI18n();
+	const toast = useToast();
 	const runtime = useRuntimeClient();
 	const me = useRuntimeAccountIdentity();
 	const { refuse, accept } = useRefusedKeys();

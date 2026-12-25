@@ -7,6 +7,7 @@ import {
 	DialogFooter,
 	FieldGroup,
 	Segmented,
+	Still,
 	SwitchField,
 } from "@bittery/ui";
 import {
@@ -109,68 +110,70 @@ function LinkForm({ item }: { item: Item }) {
 				{m.share_intro()}
 			</p>
 			<OpenLinks item={item} />
-			<FieldGroup
-				label={m.share_who()}
-				hint={sendsMail ? undefined : m.share_no_mail()}
-			>
-				<Segmented
+			<Still isStill={isCreating}>
+				<FieldGroup
 					label={m.share_who()}
-					value={who}
-					onChange={setWho}
-					options={[
-						{ value: "anyone", label: m.share_anyone() },
-						...(sendsMail
-							? [
-									{
-										value: "people" as const,
-										label: m.share_certain_people(),
-									},
-								]
-							: []),
-					]}
-				/>
-			</FieldGroup>
-			{who === "people" && <AddressField {...people} />}
-			<FieldGroup
-				className="pb-0.5"
-				label={m.share_valid()}
-				hint={m.share_ends({
-					moment: momentOf(new Date(Date.now() + validMs)),
-				})}
-			>
-				<Segmented
+					hint={sendsMail ? undefined : m.share_no_mail()}
+				>
+					<Segmented
+						label={m.share_who()}
+						value={who}
+						onChange={setWho}
+						options={[
+							{ value: "anyone", label: m.share_anyone() },
+							...(sendsMail
+								? [
+										{
+											value: "people" as const,
+											label: m.share_certain_people(),
+										},
+									]
+								: []),
+						]}
+					/>
+				</FieldGroup>
+				{who === "people" && <AddressField {...people} />}
+				<FieldGroup
+					className="pb-0.5"
 					label={m.share_valid()}
-					value={duration}
-					onChange={setDuration}
-					options={(Object.keys(DURATIONS) as Duration[]).map((value) => ({
-						value,
-						label: DURATIONS[value].label(),
-					}))}
-				/>
-			</FieldGroup>
-			<SwitchField
-				label={m.share_once()}
-				note={isOnce && m.share_once_hint()}
-				checked={isOnce}
-				onCheckedChange={setIsOnce}
-				data-testid="share-once"
-			/>
-			<SwitchField
-				label={m.share_name()}
-				note={isNamed ? m.share_name_on() : m.share_name_off()}
-				checked={isNamed}
-				onCheckedChange={setIsNamed}
-				data-testid="share-name"
-			/>
-			{item.hasTotp && !isOnlyCode && (
+					hint={m.share_ends({
+						moment: momentOf(new Date(Date.now() + validMs)),
+					})}
+				>
+					<Segmented
+						label={m.share_valid()}
+						value={duration}
+						onChange={setDuration}
+						options={(Object.keys(DURATIONS) as Duration[]).map((value) => ({
+							value,
+							label: DURATIONS[value].label(),
+						}))}
+					/>
+				</FieldGroup>
 				<SwitchField
-					label={m.share_code()}
-					note={hasCode ? m.share_code_on() : m.share_code_off()}
-					checked={hasCode}
-					onCheckedChange={setHasCode}
-					data-testid="share-code"
+					label={m.share_once()}
+					note={isOnce && m.share_once_hint()}
+					checked={isOnce}
+					onCheckedChange={setIsOnce}
+					data-testid="share-once"
 				/>
-			)}
+				<SwitchField
+					label={m.share_name()}
+					note={isNamed ? m.share_name_on() : m.share_name_off()}
+					checked={isNamed}
+					onCheckedChange={setIsNamed}
+					data-testid="share-name"
+				/>
+				{item.hasTotp && !isOnlyCode && (
+					<SwitchField
+						label={m.share_code()}
+						note={hasCode ? m.share_code_on() : m.share_code_off()}
+						checked={hasCode}
+						onCheckedChange={setHasCode}
+						data-testid="share-code"
+					/>
+				)}
+			</Still>
 			{hasCode && (
 				<p className="my-1 flex max-w-xl gap-2.5 text-pretty text-ink-soft [&_svg]:mt-1 [&_svg]:text-symbol">
 					<IconCircleAlert />

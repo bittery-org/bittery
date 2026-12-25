@@ -13,6 +13,7 @@ const EXPECTED: &[&str] = &[
     "UNAUTHORIZED",
     "DEVICE_SIGNED_OUT",
     "REMOVED_FROM_TEAM",
+    "ACCOUNT_DELETED",
     "SERVER_CLOSED",
     "CONFLICT",
     "RATE_LIMITED",

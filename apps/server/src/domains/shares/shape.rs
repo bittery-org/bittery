@@ -48,6 +48,8 @@ macro_rules! share_access_log_shape {
             success: bool,
             #[serde(skip_serializing_if = "Option::is_none")]
             failure_reason: Option<String>,
+            /// Refusals for the same reason with less than an hour between them are one entry.
+            tries: i32,
             accessed_at: String,
         } }
     };

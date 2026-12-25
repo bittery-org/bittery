@@ -17,7 +17,8 @@ use time::{format_description::well_known::Rfc3339, Duration, OffsetDateTime};
 
 use crate::{
     db,
-    db::events::hash_token,
+    db::events::{generate_resource_id, hash_token, insert_audit_event},
+    domains::auth::sign_in_log,
     error::AppError,
     shapes::{refresh_session_shape, session_shape},
     shared::{language::Language, transaction::database_error},
@@ -174,8 +175,6 @@ pub(crate) struct CreatedSession {
     pub(crate) token: String,
     pub(crate) session_id: String,
     pub(crate) expires_at: OffsetDateTime,
-    /// The device was signed in already, so somebody has only unlocked it.
-    pub(crate) is_unlock: bool,
 }
 
 impl SessionService {
@@ -370,12 +369,14 @@ impl SessionService {
         }
     }
 
-    /// `proved_verifier` is what the caller verified the credentials with, or has just stored.
+    /// `proved_verifier` is what the caller verified the credentials with, or has just stored. With
+    /// `logged_as` the sign-in is in the log of the Team, unless it only unlocks the device.
     pub(crate) async fn create_session(
         &self,
         user_id: &str,
         proved_verifier: &str,
         request: &RequestMetadata,
+        logged_as: Option<&str>,
     ) -> Result<CreatedSession, AppError> {
         match &self.backend {
             SessionBackend::Memory(inner) => Ok(issue_memory_session(
@@ -386,7 +387,7 @@ impl SessionService {
             )),
             SessionBackend::Postgres(store) => {
                 store
-                    .create_session(user_id, proved_verifier, request)
+                    .create_session(user_id, proved_verifier, request, logged_as)
                     .await
             }
         }
@@ -435,7 +436,7 @@ impl SessionService {
                         .await
                         .expect("the test user should exist");
                 let created = store
-                    .create_session(user_id, &verifier, &request)
+                    .create_session(user_id, &verifier, &request, None)
                     .await
                     .expect("test session issuance should succeed");
                 store
@@ -460,6 +461,7 @@ async fn store_session(
     user_id: &str,
     request: &RequestMetadata,
     password_proved_at: Option<OffsetDateTime>,
+    logged_as: Option<&str>,
 ) -> Result<CreatedSession, AppError> {
     let platform = normalize_session_platform(request.app_platform.as_deref());
     let client_id =
@@ -492,6 +494,7 @@ async fn store_session(
                 .map_err(|error| database_error(error, "Session store is unavailable"))?;
     }
 
+    // A device that was signed in already is only unlocked.
     let (device_name, is_unlock) = before.unwrap_or_default();
     let device_info = request
         .user_agent
@@ -550,6 +553,9 @@ async fn store_session(
     .execute(transaction.as_mut())
     .await
     .map_err(|error| database_error(error, "Session store is unavailable"))?;
+    if let (Some(action), false) = (logged_as, is_unlock) {
+        sign_in_log::record(&mut *transaction, request, user_id, action, None).await?;
+    }
 
     transaction
         .commit()
@@ -560,7 +566,6 @@ async fn store_session(
         token,
         session_id,
         expires_at,
-        is_unlock,
     })
 }
 
@@ -570,12 +575,13 @@ impl PostgresSessionStore {
         user_id: &str,
         proved_verifier: &str,
         request: &RequestMetadata,
+        logged_as: Option<&str>,
     ) -> Result<CreatedSession, AppError> {
         let mut transaction = self.begin().await?;
         require_current_verifier(&mut transaction, user_id, proved_verifier).await?;
         // After the password, so that nobody else learns it. Locking waits for the row that is held here.
         require_unlocked_account(&mut transaction, user_id).await?;
-        store_session(transaction, user_id, request, Some(now_utc())).await
+        store_session(transaction, user_id, request, Some(now_utc()), logged_as).await
     }
 
     async fn create_extension_session(
@@ -589,7 +595,7 @@ impl PostgresSessionStore {
         hold_user(&mut transaction, &by.user_id).await?;
         require_session(&mut transaction, &by.session_id).await?;
         require_unlocked_account(&mut transaction, &by.user_id).await?;
-        store_session(transaction, &by.user_id, request, None).await
+        store_session(transaction, &by.user_id, request, None, Some("sign_in")).await
     }
 
     async fn begin(&self) -> Result<Transaction<'_, Postgres>, AppError> {
@@ -789,8 +795,26 @@ impl PostgresSessionStore {
         let Some(device) = self.get_owned_session(session_id, user_id).await? else {
             return Ok(Vec::new());
         };
+        let mut transaction = self.begin().await?;
         let reason = SignedOutBecause::SignedOut;
-        sign_out_devices(&self.pool, user_id, Some(&device), reason).await
+        let ended = sign_out_devices(&mut *transaction, user_id, Some(&device), reason).await?;
+        if !ended.is_empty() {
+            insert_audit_event(
+                &mut *transaction,
+                &generate_resource_id("audit"),
+                user_id,
+                "device_revoked",
+                "session",
+                session_id,
+                None,
+            )
+            .await?;
+        }
+        transaction
+            .commit()
+            .await
+            .map_err(|error| database_error(error, "Session store is unavailable"))?;
+        Ok(ended)
     }
 
     async fn rename_device(
@@ -1062,7 +1086,6 @@ fn issue_memory_session(
         })
         .max_by_key(|existing| existing.last_active_at)
         .cloned();
-    let is_unlock = before.is_some();
     let device_name = before.and_then(|existing| existing.device_name);
     let record = SessionRecord {
         token: token.clone(),
@@ -1097,7 +1120,6 @@ fn issue_memory_session(
         token,
         session_id,
         expires_at: record.expires_at,
-        is_unlock,
     }
 }
 
