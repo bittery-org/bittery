@@ -188,8 +188,7 @@ private struct People: View {
 							Text(verbatim: address).writing(.row)
 							Sign(.lucideX, size: 14).foregroundStyle(look.inkQuiet)
 						}
-						.frame(minHeight: 36)
-						.contentShape(.rect)
+						.touchable(36)
 					}
 					.buttonStyle(PressedStyle())
 					.accessibilityLabel(Text(.formRemove(name: address)))

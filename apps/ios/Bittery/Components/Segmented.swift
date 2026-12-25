@@ -18,7 +18,7 @@ struct Segmented<Value: Hashable>: View {
 					Text(option.label).writing(isChosen ? .small.medium : .small).lineLimit(1).minimumScaleFactor(0.8)
 						.foregroundStyle(isChosen ? look.ink : look.inkSoft)
 						.padding(.horizontal, 10)
-						.frame(maxWidth: .infinity, minHeight: 40)
+						.frame(maxWidth: .infinity, minHeight: 44)
 						.background { if isChosen { Color.clear.surface(.capsule, look.key, look.shadowKey) } }
 						.contentShape(.capsule)
 				}
@@ -27,7 +27,7 @@ struct Segmented<Value: Hashable>: View {
 			}
 		}
 		.padding(2)
-		.surface(RoundedRectangle(cornerRadius: 22), look.well, look.shadowWell)
+		.surface(RoundedRectangle(cornerRadius: 24), look.well, look.shadowWell)
 		.accessibilityElement(children: .contain)
 		.accessibilityLabel(Text(label))
 		.sensoryFeedback(.selection, trigger: value)

@@ -309,7 +309,7 @@ struct PeopleChooser: View {
 
 	var body: some View {
 		ManyChooser(
-			title: title, ask: .membersFind, choices: people.map { Choice(id: $0.userId, label: $0.name, alias: $0.email) }, chosen: chosen, onApply: onApply
+			title: title, ask: .membersFind, choices: people.map { Choice(id: $0.userId, label: $0.name, alias: $0.email, detail: $0.email) }, chosen: chosen, onApply: onApply
 		) { id in Avatar(name: people.first { $0.userId == id }?.name ?? "", size: 28, writing: .tiny.strong) }
 	}
 }
@@ -354,7 +354,7 @@ struct ManyChooser<ChoiceSign: View>: View {
 				Button { if isIn { chosen.remove(choice.id) } else { chosen.insert(choice.id) } } label: {
 					HStack(spacing: 10) {
 						sign(choice.id)
-						Text(verbatim: choice.label).writing(.row.quiet)
+						ChoiceWords(choice: choice)
 						Spacer()
 						if isIn { Sign(.lucideCheck, size: 16) }
 					}

@@ -136,7 +136,7 @@ struct WritingField: View {
 			.frame(minHeight: 28)
 			if isSecret {
 				Button { isShown.toggle() } label: {
-					Sign(isShown ? .lucideEyeOff : .lucideEye).foregroundStyle(look.inkSoft).frame(width: 44, height: 32).contentShape(.rect)
+					Sign(isShown ? .lucideEyeOff : .lucideEye).foregroundStyle(look.inkSoft).frame(width: 44).touchable(32)
 				}
 				.buttonStyle(PressedStyle())
 				.accessibilityLabel(Text(isShown ? .uiHide : .uiShow))
