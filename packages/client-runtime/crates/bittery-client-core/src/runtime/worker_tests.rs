@@ -333,6 +333,29 @@ async fn trouble_with_one_change_stops_neither_the_others_nor_what_others_change
     }
 }
 
+/// Two changes at the Server got in the way of each other, and it asks for the same one again.
+#[tokio::test]
+async fn a_conflict_that_the_server_wants_to_try_again_refuses_nothing() {
+    for retryable in [true, false] {
+        let device = device().await;
+        let conflict = serde_json::json!({
+            "type": "about:blank", "title": "Conflict", "status": 409, "detail": "Conflict",
+            "instance": "/", "requestId": "request-1", "code": "CONFLICT", "retryable": retryable
+        });
+        let in_home = format!("/vaults/{HOME}/items/");
+        device.server.state().strange = Some((in_home, completed(409, &conflict)));
+        let work = device.accept(create(HOME, "Mine")).await;
+        device.settle().await;
+        assert_eq!(refusal(&device, &work).is_none(), retryable);
+        if retryable {
+            device.server.state().strange = None;
+            device.deliver().await;
+            assert!(applied(&device, &work));
+            assert_eq!(device.server.state().effects.len(), 1);
+        }
+    }
+}
+
 #[tokio::test]
 async fn a_cursor_that_the_server_forgot_leads_to_a_new_start() {
     let device = device().await;
