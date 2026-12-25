@@ -1,3 +1,4 @@
+import type { ItemProjection } from "@bittery/client-runtime/protocol";
 import type { PublicDecryptedItemData } from "@bittery/shared/types";
 import {
 	type Draft,
@@ -35,6 +36,11 @@ export class Writing {
 	hasLostFiles = false;
 	/** What Core has of it, so that nothing goes there twice. */
 	kept: Draft | undefined;
+	/**
+	 * The Item as this form has saved it in another Vault, while files of it are missing there. What somebody
+	 * writes after that belongs to this one, and not to what others make of it.
+	 */
+	moved: ItemProjection | null = null;
 	private written: Written;
 	private readonly listeners = new Set<() => void>();
 
@@ -75,16 +81,19 @@ export class Writing {
 			own: this.own,
 			made: this.made,
 			hasLostFiles: this.hasLostFiles || isWithoutSome,
+			moved: this.moved,
 			start,
 			draft: { ...draft, files },
 		});
 	}
 
 	static fromText(text: string): Writing {
-		const { before, own, made, hasLostFiles, start, draft } = JSON.parse(text);
+		const { before, own, made, hasLostFiles, moved, start, draft } =
+			JSON.parse(text);
 		const writing = new Writing(start, before, own);
 		writing.made = made;
 		writing.hasLostFiles = hasLostFiles;
+		writing.moved = moved;
 		writing.set({ draft });
 		writing.kept = writing.now().draft;
 		return writing;
@@ -115,4 +124,47 @@ export class Writing {
 		this.written = { ...this.written, ...next };
 		for (const listener of this.listeners) listener();
 	}
+
+	/** What the Server has done already, whatever becomes of the rest of the form. */
+	readonly files = {
+		stored: (id: string, storedId: string) => {
+			const { start, draft } = this.written;
+			const files = draft.files.map((each) =>
+				each.id === id
+					? { id: storedId, name: each.name, size: each.size }
+					: each,
+			);
+			const stored = files.filter((each) => each.id === storedId);
+			this.set({
+				start: { ...start, files: [...start.files, ...stored] },
+				draft: { ...draft, files },
+			});
+		},
+		renamed: (id: string, name: string) => {
+			const { start } = this.written;
+			const files = start.files.map((each) =>
+				each.id === id ? { ...each, name } : each,
+			);
+			this.set({ start: { ...start, files } });
+		},
+		removed: (id: string) => {
+			const { start, draft } = this.written;
+			const without = (now: Draft) => ({
+				...now,
+				files: now.files.filter((each) => each.id !== id),
+			});
+			this.set({ start: without(start), draft: without(draft) });
+		},
+		/** Everything but the files is saved, and the Item is in the Vault that somebody has chosen. */
+		moved: (as: ItemProjection) => {
+			this.moved = as;
+			const { draft, start } = this.written;
+			const { passkeys, removed } = draft;
+			const saved = {
+				...draft,
+				passkeys: passkeys.filter(({ id }) => !removed.includes(id)),
+			};
+			this.set({ draft: saved, start: { ...saved, files: start.files } });
+		},
+	};
 }

@@ -1393,6 +1393,8 @@
 	"item_value_id_card": "Personalausweis",
 	"files_left_title": "{title} ist gespeichert, die Datei noch nicht",
 	"files_left_title_many": "{title} ist gespeichert, {count} Dateien noch nicht",
+	"files_left_name": "{title} ist gespeichert, der neue Name {name} noch nicht",
+	"files_left_there": "{title} ist gespeichert, {name} ist noch nicht entfernt",
 	"files_left_offline": "Eine Datei braucht eine Verbindung zum Server. Den Eintrag sendet Bittery später von selbst.",
 	"files_left_again": "Noch einmal senden",
 	"files_left_without": "Ohne Datei schließen",

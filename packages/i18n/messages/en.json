@@ -1393,6 +1393,8 @@
 	"item_value_id_card": "ID card",
 	"files_left_title": "{title} is saved, the file is not yet",
 	"files_left_title_many": "{title} is saved, {count} files are not yet",
+	"files_left_name": "{title} is saved, the new name {name} is not yet",
+	"files_left_there": "{title} is saved, {name} is not removed yet",
 	"files_left_offline": "A file needs a connection to the server. Bittery sends the item later by itself.",
 	"files_left_again": "Send again",
 	"files_left_without": "Close without the file",

@@ -16,6 +16,8 @@ const success = mock((_message: string) => {});
 const failed = mock((_message: string, _options: object) => {});
 let vaults = [{ id: "vault" }];
 let items: object[] = [];
+/** The Items as Core shows them at this moment. */
+let projections: object[] = [];
 let isOn = false;
 const ui = await import("@bittery/ui");
 mock.module("@bittery/ui", () => ({
@@ -35,7 +37,12 @@ mock.module("@bittery/client-runtime/react", () => ({
 		};
 		return [value, set, () => current.current];
 	},
-	useRuntimeClient: () => ({ dropDraft }),
+	useRuntimeClient: () => ({
+		dropDraft,
+		items: () => ({
+			getSnapshot: () => ({ state: "ready", value: { items: projections } }),
+		}),
+	}),
 	useRuntimeItemsView: () => ({ accountId: "account", vaults, items }),
 	useRuntimeTravelMode: () => ({ state: "ready", value: { isOn } }),
 }));
@@ -67,6 +74,7 @@ afterEach(() => {
 	cleanup();
 	vaults = [{ id: "vault" }];
 	items = [];
+	projections = [];
 	isOn = false;
 	for (const spy of [
 		updateItem,
@@ -80,6 +88,7 @@ afterEach(() => {
 		rename,
 		remove,
 		stored,
+		renamed,
 		removed,
 	])
 		spy.mockClear();
@@ -97,12 +106,13 @@ const typed: ItemChange = {
 	removedPasskeys: [],
 	files,
 	vaultId: "vault",
-	savedIn: "vault",
+	moved: null,
 };
 const stored = mock((_id: string, _storedId: string) => {});
 const removed = mock((_id: string) => {});
-const moved = mock(() => {});
-const done = { stored, removed, moved };
+const renamed = mock((_id: string, _name: string) => {});
+const moved = mock((_as: object) => {});
+const done = { stored, renamed, removed, moved };
 
 function openedForm() {
 	const form = renderHook(() => useItemEditor("account"));
@@ -205,6 +215,12 @@ test("a file that does not follow keeps the form open for the next try", async (
 	const form = openedForm();
 	const added = [{ id: "a", name: "a.txt", file: new File(["x"], "a") }];
 	const change = { ...typed, files: { ...files, added }, vaultId: "other" };
+	const mine = {
+		itemId: "item",
+		vaultId: "other",
+		editGuard: { contentId: "mine" },
+	};
+	projections = [mine];
 	await act(async () => {
 		expect(await form.result.current.submit(change, done)).toBe(false);
 	});
@@ -212,16 +228,18 @@ test("a file that does not follow keeps the form open for the next try", async (
 	// It stays where it stands on the page, and still belongs to the Item as it was.
 	expect(form.result.current.item).toBe(shown);
 
-	const projection = { itemId: "item", editGuard: { contentId: "newer" } };
-	items = [{ ...shown, vaultId: "other", projection }];
+	// Meanwhile somebody else has changed the Item there.
+	const theirs = { ...mine, editGuard: { contentId: "theirs" } };
+	items = [{ ...shown, vaultId: "other", projection: theirs }];
 	form.rerender();
+	const [[as]] = moved.mock.calls as [[ItemChange["moved"]]];
 	await act(async () => {
-		const again = { ...change, savedIn: "other" };
+		const again = { ...change, moved: as };
 		expect(await form.result.current.submit(again, done)).toBe(true);
 	});
-	// Somebody may have written more meanwhile, and that belongs to the Item as it is now.
+	// What somebody writes now belongs to what this form has saved. Core asks which version counts.
 	expect(updateItem.mock.calls[1]?.[0]).toMatchObject({
-		item: projection,
+		item: mine,
 		targetVaultId: "other",
 	});
 	expect(upload.mock.calls.map(([{ vaultId }]) => vaultId)).toEqual([
@@ -259,8 +277,37 @@ test("a file that somebody else has deleted meanwhile says nothing about the res
 	await act(async () => {
 		expect(await form.result.current.submit(change, done)).toBe(false);
 	});
-	expect(failed.mock.calls[0]?.[0]).toBe("files_left_title");
+	expect(failed.mock.calls[0]?.[0]).toBe("files_left_name");
 	expect(form.result.current.item).toBe(shown);
+});
+
+test("only the files that are missing are counted, and what is done is not done again", async () => {
+	upload.mockImplementationOnce(async () => ({ attachmentId: "stored-a" }));
+	upload.mockImplementationOnce(async () => {
+		throw new Error("offline");
+	});
+	const form = openedForm();
+	const added = ["a", "b"].map((id) => ({
+		id,
+		name: `${id}.txt`,
+		file: new File(["x"], id),
+	}));
+	const change = { ...typed, files: { ...files, added }, vaultId: "other" };
+	await act(async () => {
+		expect(await form.result.current.submit(change, done)).toBe(false);
+	});
+	expect(failed.mock.calls[0]?.[0]).toBe("files_left_title");
+
+	rename.mockImplementationOnce(async () => {});
+	rename.mockImplementationOnce(async () => {
+		throw new Error("offline");
+	});
+	const names = ["c", "d"].map((id) => ({ id, name: `${id}.txt` }));
+	const again = { ...change, files: { ...files, renamed: names } };
+	await act(async () => {
+		expect(await form.result.current.submit(again, done)).toBe(false);
+	});
+	expect(renamed.mock.calls).toEqual([["c", "c.txt"]]);
 });
 
 test("after a move that was refused later, nothing goes to the Vault that the Item is in", async () => {
@@ -285,7 +332,7 @@ test("after a move that was refused later, nothing goes to the Vault that the It
 				data,
 				files: { ...files, added, removed: ["old"] },
 				vaultId: "other",
-				savedIn: "other",
+				moved: { ...shown.projection, vaultId: "other" },
 			};
 			await act(async () => {
 				expect(await form.result.current.submit(change, done)).toBe(false);
