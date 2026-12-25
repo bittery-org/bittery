@@ -1,14 +1,10 @@
 import {
-	findRuntimeVault,
 	type RuntimeListItem,
 	unsavedChangeText,
 	unsavedReason,
 } from "@bittery/client-runtime/presentation";
 import type { UnsavedChange } from "@bittery/client-runtime/protocol";
-import {
-	useRuntimeItemsView,
-	useRuntimeSession,
-} from "@bittery/client-runtime/react";
+import { useRuntimeSession } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
 import {
 	Button,
@@ -22,6 +18,7 @@ import {
 	noticeLook,
 } from "@bittery/ui";
 import { useState } from "react";
+import { useItems } from "./items-provider";
 import { isNewerHere, itemsIn, NewerItems, useSaveNewer } from "./newer-items";
 import { UnsavedChangeActions } from "./unsaved-change-actions";
 import { VersionChoice } from "./version-question";
@@ -55,7 +52,7 @@ export function UnsavedChangesNotice() {
 /** What the Server has lost has a reason of its own, and it is no fault of the person. */
 function NoticeText({ count }: { count: number }) {
 	const { m } = useI18n();
-	const newer = useRuntimeItemsView().unsaved.filter(isNewerHere);
+	const newer = useItems().unsaved.filter(isNewerHere);
 	const items = itemsIn(newer);
 	const others = count - newer.length;
 	return (
@@ -83,7 +80,7 @@ function NoticeText({ count }: { count: number }) {
 
 function NoticeButtons() {
 	const { m } = useI18n();
-	const { accountId, unsaved } = useRuntimeItemsView();
+	const { accountId, unsaved } = useItems();
 	const { save, isBusy, isLeft } = useSaveNewer(accountId);
 	const [isOpen, setIsOpen] = useState(false);
 	const items = itemsIn(unsaved.filter(isNewerHere));
@@ -154,7 +151,7 @@ const SHOWN_ROWS = 30;
 
 function UnsavedChanges({ wasLeft }: { wasLeft?: boolean }) {
 	const { m } = useI18n();
-	const { accountId, items, unsaved, vaults } = useRuntimeItemsView();
+	const { accountId, items, unsaved, vaultById } = useItems();
 	if (accountId === null) return null;
 	const newer = unsaved.filter(isNewerHere).sort(byTitle);
 	const others = unsaved.filter((change) => !isNewerHere(change));
@@ -164,7 +161,7 @@ function UnsavedChanges({ wasLeft }: { wasLeft?: boolean }) {
 				key={change.operationId}
 				accountId={accountId}
 				change={change}
-				vaultName={findRuntimeVault(vaults, change.vaultId)?.name}
+				vaultName={vaultById.get(change.vaultId)?.name}
 				asked={items.find(
 					({ ownVersion }) => ownVersion?.operationId === change.operationId,
 				)}

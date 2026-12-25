@@ -10,7 +10,6 @@ import {
 import {
 	useAccountPresentationState,
 	useRuntimeClient,
-	useRuntimeItemsView,
 	useRuntimeTravelMode,
 } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
@@ -24,7 +23,7 @@ import {
 import { useDropDraft } from "./entry/kept-draft";
 import type { FileProgress, ItemChange } from "./entry/use-entry-form";
 import type { Writing } from "./entry/writing";
-import type { Item } from "./items-provider";
+import { type Item, useItems } from "./items-provider";
 
 /** Says how an edit ended. One that was not saved is in the list, with everything the person typed. */
 export function reportItemEdit(
@@ -40,11 +39,11 @@ export function reportItemEdit(
 
 /** Whether an Item that is still on the page lies in a Vault that somebody has left at home. */
 export function useIsLeftBehind() {
-	const { accountId, vaults } = useRuntimeItemsView();
+	const { accountId, vaultById } = useItems();
 	const travel = useRuntimeTravelMode(accountId);
 	const isTravelling = travel.state === "ready" && travel.value.isOn;
 	return ({ vaultId }: Pick<Item, "vaultId">) =>
-		isTravelling && !vaults.some(({ id }) => id === vaultId);
+		isTravelling && !vaultById.has(vaultId);
 }
 
 /**
@@ -57,7 +56,7 @@ export function useItemEditor(accountId: string | null) {
 	const toast = useToast();
 	const runtime = useRuntimeClient();
 	const dropDraft = useDropDraft(accountId);
-	const { items } = useRuntimeItemsView();
+	const { items } = useItems();
 	const updateItem = useUpdateItem();
 	const moveItem = useMoveItem();
 	const checkItem = useCheckItem();

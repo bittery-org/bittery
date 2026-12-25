@@ -43,8 +43,14 @@ mock.module("@bittery/client-runtime/react", () => ({
 			getSnapshot: () => ({ state: "ready", value: { items: projections } }),
 		}),
 	}),
-	useRuntimeItemsView: () => ({ accountId: "account", vaults, items }),
 	useRuntimeTravelMode: () => ({ state: "ready", value: { isOn } }),
+}));
+mock.module("./items-provider", () => ({
+	useItems: () => ({
+		accountId: "account",
+		items,
+		vaultById: new Map(vaults.map((vault) => [vault.id, vault])),
+	}),
 }));
 mock.module("../runtime/use-runtime-item-mutations", () => ({
 	useUpdateItem: () => ({ mutateAsync: updateItem, isPending: false }),

@@ -76,13 +76,13 @@ export function SearchResults({
 
 	const activate = (entry: Entry) => {
 		if (entry.kind === "item")
-			return entry.hit.item.id === openId ? close() : open(entry.hit.item.id);
+			return entry.id === openId ? close() : open(entry.id);
 		if (entry.kind === "elsewhere") return widen();
 		run(entry);
 	};
 	const copy = (entry: Entry) => {
 		if (entry.kind !== "item") return;
-		const { item } = entry.hit;
+		const { item } = entry;
 		const steps = stepsOf(item);
 		const step = steps.find(({ name }) => name === "password") ?? steps[0];
 		if (step) void copyStep(item, step);
@@ -186,7 +186,7 @@ export function SearchResults({
 									query={entry.kind === "item" ? marked : query}
 									isSelected={entry === selected && openId === null}
 									isBest={entry === entries[0] && query !== "" && !isGuess}
-									card={entry.kind === "item" ? cardOf(entry.hit.item) : null}
+									card={entry.kind === "item" ? cardOf(entry.item) : null}
 									onOpenItem={open}
 									onActivate={() => activate(entry)}
 								/>
