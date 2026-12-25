@@ -42,7 +42,22 @@ impl Runtime {
             .account_id()
             .expect("Team administration requests are Account scoped")
             .clone();
-        let mut flow = ForegroundServerFlow::open(self, &account_id, &cancellation, ERRORS).await?;
+        let mut flow = match &request {
+            // Somebody may have made this Vault a moment ago.
+            RuntimeRequest::SetVaultImage { vault_id, .. }
+            | RuntimeRequest::ConvertVaultType { vault_id, .. } => {
+                let of_the_vault = |change: &OperationRecord| change.changes_the_vault(vault_id);
+                ForegroundServerFlow::open_after(
+                    self,
+                    &account_id,
+                    of_the_vault,
+                    &cancellation,
+                    ERRORS,
+                )
+                .await?
+            }
+            _ => ForegroundServerFlow::open(self, &account_id, &cancellation, ERRORS).await?,
+        };
         // Every input is validated before the first request: refused input never reaches
         // the Server.
         match request {

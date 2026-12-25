@@ -140,6 +140,13 @@ async fn a_vault_that_was_just_created_can_be_given_at_once() {
     else {
         panic!("the Vault is created")
     };
+    let picture = RuntimeRequest::SetVaultImage {
+        account_id: account(),
+        vault_id: vault_id.clone(),
+        image: "AP8K".into(),
+    };
+    let answer = device.request(picture).await;
+    assert!(matches!(answer, Ok(RuntimeResponse::VaultChanged { .. })));
     assert_eq!(refused(&device, give(&["karla"], &[&vault_id])).await, []);
     assert_eq!(device.members(&vault_id), ["User One", "KARLA"]);
 }
