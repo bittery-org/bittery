@@ -15,8 +15,11 @@ IMAGES=()
 
 leave() {
   local status=$?
+  set +e
+  # Broken off between its creation and its start, a container stays and holds the volume.
+  docker ps -aq --filter "volume=${COMPOSE_PROJECT_NAME}_storage_data" | xargs docker rm -fv &>/dev/null
   cd "$place/bittery" 2>/dev/null && docker compose --profile '*' down --volumes --timeout 1 &>/dev/null
-  docker image rm ${IMAGES[@]+"${IMAGES[@]}"} &>/dev/null
+  [[ ${#IMAGES[@]} -eq 0 ]] || docker image rm "${IMAGES[@]}" &>/dev/null
   rm -rf "$place"
   [[ $status -eq 0 ]] && echo "Everything works." || echo "Failed: ${step:-the start}" >&2
   exit "$status"
@@ -66,6 +69,7 @@ BITTERY_DOOR_KEY=test-test-test-test-test
 COMPOSE_PROFILES=builtin-db,storage
 DB_PASSWORD=invented
 BITTERY_STORAGE_ENDPOINT=https://bittery.localhost
+BITTERY_STORAGE_BUCKET=bittery-storage
 BITTERY_STORAGE_ACCESS_KEY_ID=bittery
 BITTERY_STORAGE_SECRET_ACCESS_KEY=invented-secret
 SETTINGS
