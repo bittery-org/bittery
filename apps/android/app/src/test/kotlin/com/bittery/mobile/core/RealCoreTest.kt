@@ -1,12 +1,21 @@
 package com.bittery.mobile.core
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import com.bittery.mobile.core.ffi.BitteryCore
 import com.bittery.mobile.core.ffi.CoreConfig
 import com.bittery.mobile.core.protocol.AccountAccessState
+import com.bittery.mobile.core.protocol.AccountDeletionOutcome
+import com.bittery.mobile.core.protocol.AccountKeyKind
 import com.bittery.mobile.core.protocol.AccountStatus
+import com.bittery.mobile.core.protocol.AccountWaitingReason
 import com.bittery.mobile.core.protocol.ActivityKind
 import com.bittery.mobile.core.protocol.CreateVaultType
+import com.bittery.mobile.core.protocol.CredentialChange
 import com.bittery.mobile.core.protocol.EditableItemDraft
 import com.bittery.mobile.core.protocol.EditableLoginItemData
 import com.bittery.mobile.core.protocol.ItemCategory
@@ -21,6 +30,8 @@ import com.bittery.mobile.core.protocol.RuntimeOutcome
 import com.bittery.mobile.core.protocol.RuntimeProjection
 import com.bittery.mobile.core.protocol.RuntimeRequest
 import com.bittery.mobile.core.protocol.RuntimeResponse
+import com.bittery.mobile.core.protocol.TeamRole
+import com.bittery.mobile.core.protocol.TravelModeCommandResult
 import com.bittery.mobile.core.protocol.VaultAccess
 import com.bittery.mobile.core.protocol.VaultColor
 import com.bittery.mobile.core.protocol.VaultProjection
@@ -29,13 +40,22 @@ import com.bittery.mobile.core.protocol.VaultRole
 import com.bittery.mobile.core.protocol.VaultTextPatch
 import com.bittery.mobile.core.protocol.WordLanguage
 import com.bittery.mobile.core.protocol.WrittenLine
+import com.bittery.mobile.platform.save
+import com.bittery.mobile.ui.Words
+import com.bittery.mobile.ui.components.Secret
+import com.bittery.mobile.ui.items.OpenItem
 import com.bittery.mobile.ui.items.entry.EntryViewModel
 import com.bittery.mobile.ui.items.entry.Line
+import com.bittery.mobile.ui.items.entry.Phone
 import com.bittery.mobile.ui.items.entry.Saved
+import com.bittery.mobile.ui.outside.SignIn
+import com.bittery.mobile.ui.root.open
+import com.bittery.mobile.ui.text
 import java.io.File
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.Executors
+import javax.crypto.SecretKey
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -44,6 +64,7 @@ import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -53,7 +74,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.encodeToJsonElement
@@ -94,7 +114,7 @@ class RealCoreTest {
 
 	private val status = ObservationRequest.RuntimeStatus(accountId = null)
 
-	private fun test(body: suspend () -> Unit) = runBlocking { withTimeout(60.seconds) { body() } }
+	private fun test(body: suspend () -> Unit) = runBlocking { withTimeout(120.seconds) { body() } }
 
 	@Test
 	fun `a new Device has no Account, and nobody answers at a closed door`() = test {
@@ -145,6 +165,7 @@ class RealCoreTest {
 		useAnItem(first, raw, accountId, server)
 		useAVault(first, accountId)
 		renameWhatWasImported(first, raw, accountId)
+		liveThroughAnAccount(first, accountId, server)
 		first.shutdown()
 
 		// Another process of the same phone.
@@ -348,6 +369,111 @@ class RealCoreTest {
 		assertTrue(places.unsaved.single().hasContent)
 	}
 
+	/**
+	 * A mistake here locks somebody out, so it is played through with two phones: what the old kit still opens,
+	 * what the other phone may do, and what is left on both.
+	 */
+	private suspend fun liveThroughAnAccount(host: CoreClient, hostId: String, server: String) {
+		val email = "jonas-${UUID.randomUUID()}@brandt.example"
+		val team = (host.answer(RuntimeRequest.ReadTeamPage(hostId)) as RuntimeResponse.TeamPage).page.team
+		val invited = host.answer(RuntimeRequest.CreateTeamInvitation(hostId, email, TeamRole.Member, checkNotNull(team).id, emptyList()))
+		val invitation = (invited as RuntimeResponse.TeamInvitationCreated).link.substringAfterLast('/')
+		suspend fun phone(): Phone {
+			lateinit var raw: BitteryCore
+			val directory = folder.newFolder()
+			val client = NativeCoreClient { open(directory).also { raw = it } }
+			client.observe(status).first()
+			return Phone(client, raw, directory)
+		}
+		fun signIn(password: String, secretKey: String) = RuntimeRequest.SignIn(email, false, password, secretKey, server)
+		suspend fun Phone.signIn(password: String, secretKey: String) = (core.answer(signIn(password, secretKey)) as RuntimeResponse.SignedIn).accountId
+		suspend fun Phone.isRefused(password: String, secretKey: String) =
+			assertEquals(RuntimeErrorCode.CredentialsRejected, (core.request(signIn(password, secretKey)) as RuntimeOutcome.Failed).value.code)
+		/** Its Session is over, and until somebody signs in again it goes on with what it has. */
+		suspend fun Phone.hasToSignInAgain() {
+			core.request(RuntimeRequest.NetworkReturned)
+			core.observe(status).first { (it as RuntimeProjection.RuntimeStatus).value.accounts.single().waitingReason == AccountWaitingReason.ReauthenticationRequired }
+		}
+		suspend fun Phone.opensWith(id: String, password: String): Boolean {
+			core.request(RuntimeRequest.Lock(id))
+			return core.request(RuntimeRequest.QuickUnlock(id, password)) is RuntimeOutcome.Succeeded
+		}
+		suspend fun Phone.titles(accountId: String) =
+			core.observe(ObservationRequest.ItemList(accountId, ItemPlace.Everything, null, 0)).first { it != null }.items.map { it.title }.toSet()
+
+		val own = phone()
+		val firstKey = own.raw.ask("prepareSignup").getValue("secretKey").jsonPrimitive.content
+		val accountId = own.raw.completeSignup(server, email, invitation)
+		val home = own.core.observe(ObservationRequest.ItemPlaces(accountId)).first { it != null && it.places.vaults.isNotEmpty() }.places.vaults.single().vaultId
+		val office = (own.core.answer(RuntimeRequest.CreateVault(accountId = accountId, name = "Büro", icon = "briefcase", vaultType = CreateVaultType.Personal)) as RuntimeResponse.VaultCreationAccepted).vaultId
+		own.core.observe(ObservationRequest.ItemPlaces(accountId)).first { places -> places != null && places.places.vaults.any { it.vaultId == office } }
+		suspend fun make(vaultId: String, title: String) =
+			(own.core.answer(RuntimeRequest.CreateItem(accountId, EditableItemDraft.Login(EditableLoginItemData(title = title, password = "x")), vaultId)) as RuntimeResponse.Accepted).itemId
+		make(home, "Zu Hause")
+		val inOffice = make(office, "Im Büro")
+		val both = setOf("Zu Hause", "Im Büro")
+		own.core.observe(status).first { (it as RuntimeProjection.RuntimeStatus).value.accounts.single().unsentChanges == 0L }
+
+		// The master password. The other phone has to sign in again, and the old one opens nothing.
+		val other = phone()
+		val otherId = other.signIn(PASSWORD, firstKey)
+		other.core.observe(ObservationRequest.ItemList(otherId, ItemPlace.Everything, null, 0)).first { it.items.map { item -> item.title }.toSet() == both }
+		own.core.answer(RuntimeRequest.ChangeCredentials(accountId, CredentialChange.MasterPassword(NEXT_PASSWORD), PASSWORD))
+		assertEquals(both, own.titles(accountId))
+		other.hasToSignInAgain()
+		assertFalse(other.opensWith(otherId, PASSWORD))
+		assertTrue(other.opensWith(otherId, NEXT_PASSWORD))
+		other.isRefused(PASSWORD, firstKey)
+
+		// A new Secret Key. It counts only once somebody has saved it.
+		val prepared = own.core.answer(RuntimeRequest.PrepareAccountKey(accountId = accountId, currentMasterPassword = NEXT_PASSWORD, kind = AccountKeyKind.SecretKey)) as RuntimeResponse.AccountKeyPrepared
+		val nextKey = checkNotNull(prepared.kit.secretKey)
+		phone().signIn(NEXT_PASSWORD, firstKey)
+		own.core.answer(RuntimeRequest.ChangeCredentials(accountId, CredentialChange.SecretKey, NEXT_PASSWORD))
+		assertEquals(both, own.titles(accountId))
+		other.hasToSignInAgain()
+		assertFalse("it needs the new Secret Key too", other.opensWith(otherId, NEXT_PASSWORD))
+		other.isRefused(NEXT_PASSWORD, firstKey)
+		val again = other.signIn(NEXT_PASSWORD, nextKey)
+		other.core.observe(ObservationRequest.ItemList(again, ItemPlace.Everything, null, 0)).first { it.items.map { item -> item.title }.toSet() == both }
+
+		// A journey. What stays at home is on neither phone, and comes back after it.
+		assertEquals(TravelModeCommandResult.Confirmed, (own.core.answer(RuntimeRequest.EnableTravelMode(accountId, listOf(home))) as RuntimeResponse.TravelMode).result)
+		other.core.request(RuntimeRequest.NetworkReturned)
+		for ((phone, id) in listOf(own to accountId, other to again)) {
+			phone.core.observe(ObservationRequest.ItemList(id, ItemPlace.Everything, null, 0)).first { it.items.map { item -> item.title } == listOf("Zu Hause") }
+			assertEquals("nothing of its Items is on the disk", emptyList<File>(), phone.filesWith(inOffice))
+		}
+		val wrong = own.core.answer(RuntimeRequest.DisableTravelMode(accountId, PASSWORD)) as RuntimeResponse.TravelMode
+		assertEquals(TravelModeCommandResult.RetryRequired, wrong.result)
+		assertEquals("the old password ends no journey", setOf("Zu Hause"), own.titles(accountId))
+		assertEquals(TravelModeCommandResult.Confirmed, (own.core.answer(RuntimeRequest.DisableTravelMode(accountId, NEXT_PASSWORD)) as RuntimeResponse.TravelMode).result)
+		own.core.observe(ObservationRequest.ItemList(accountId, ItemPlace.Everything, null, 0)).first { it.items.map { item -> item.title }.toSet() == both }
+
+		// A restart shows whether the phone has kept what belongs to the new credentials.
+		own.core.shutdown()
+		val restarted = NativeCoreClient { open(own.directory) }
+		assertTrue(restarted.request(RuntimeRequest.QuickUnlock(accountId, PASSWORD)) is RuntimeOutcome.Failed)
+		restarted.answer(RuntimeRequest.QuickUnlock(accountId, NEXT_PASSWORD))
+
+		// The end.
+		val mismatch = restarted.answer(RuntimeRequest.DeleteAccount(accountId, "somebody@else.example", NEXT_PASSWORD)) as RuntimeResponse.AccountDeletion
+		assertEquals(AccountDeletionOutcome.ConfirmationEmailMismatch, mismatch.outcome)
+		val deleted = restarted.answer(RuntimeRequest.DeleteAccount(accountId, email, NEXT_PASSWORD)) as RuntimeResponse.AccountDeletion
+		assertTrue(deleted.outcome is AccountDeletionOutcome.Deleted)
+		restarted.shutdown()
+		assertEquals(emptyList<File>(), own.filesWith(accountId))
+		other.hasToSignInAgain()
+		assertFalse(other.opensWith(again, NEXT_PASSWORD))
+		other.isRefused(NEXT_PASSWORD, nextKey)
+		other.core.shutdown()
+	}
+
+	/** Somebody's phone, with everything that it keeps. */
+	private class Phone(val core: NativeCoreClient, val raw: BitteryCore, val directory: File) {
+		fun filesWith(id: String) = directory.walk().filter { it.isFile && id in it.readText(Charsets.ISO_8859_1) }.toList()
+	}
+
 	private val RuntimeProjection?.places get() = (this as RuntimeProjection.ItemPlaces).value
 
 	private val RuntimeProjection?.items
@@ -362,14 +488,18 @@ class RealCoreTest {
 	/** Answers with the ID of a new Account. */
 	private suspend fun BitteryCore.signUp(server: String): String {
 		ask("prepareSignup")
+		return completeSignup(server, "lena-${UUID.randomUUID()}@brandt.example")
+	}
+
+	private suspend fun BitteryCore.completeSignup(server: String, email: String, invitation: String? = null): String {
 		val signedUp =
 			ask("completeSignup") {
 				put("serverUrl", server)
-				put("email", "lena-${UUID.randomUUID()}@brandt.example")
+				put("email", email)
 				put("name", "Lena Brandt")
 				put("vaultName", "Privat")
 				put("masterPassword", PASSWORD)
-				put("invitationToken", JsonNull)
+				put("invitationToken", invitation)
 				put("insecureTransportConfirmed", false)
 			}
 		return signedUp.getValue("accountId").jsonPrimitive.content
@@ -400,6 +530,7 @@ class RealCoreTest {
 
 	private companion object {
 		const val PASSWORD = "correct horse battery staple"
+		const val NEXT_PASSWORD = "another horse battery staple"
 		const val SECRET_KEY = "A3-ABCDEF-GHIJKL-MNOPQ-RSTUV-WXYZ2"
 	}
 }
