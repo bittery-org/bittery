@@ -314,7 +314,7 @@ function arrange({ field, host, root, list, height }: Place) {
 	if (!list) return;
 	const width = Math.min(Math.max(box.width, NARROWEST_PX), WIDEST_PX);
 	const below = innerHeight - box.bottom;
-	const isBelow = GAP_PX + height <= below || box.top < below;
+	const isBelow = 2 * GAP_PX + height <= below || box.top < below;
 	// What does not fit there scrolls in the frame.
 	const room = Math.max(isBelow ? below : box.top, LOWEST_PX) - 2 * GAP_PX;
 	const high = Math.min(height, room);

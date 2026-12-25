@@ -128,7 +128,7 @@ function DeleteForm({ onSettled }: { onSettled: Settle }) {
 		<SettingForm onSubmit={deleteAccount} data-testid="delete-account-form">
 			<SettingText>
 				<b>{m.account_delete_all()}</b>{" "}
-				{mine.length > 0 &&
+				{count > 0 &&
 					`${
 						count === 1
 							? m.account_delete_items_one({ vaults })

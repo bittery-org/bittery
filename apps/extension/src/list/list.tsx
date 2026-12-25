@@ -103,7 +103,9 @@ function Frame({
 	say: Say;
 }) {
 	const box = useRef<HTMLDivElement>(null);
-	const isSeen = useSeen(box);
+	/** As high as the frame. In a low window the rest of the box scrolls in it, and nobody presses that. */
+	const sight = useRef<HTMLDivElement>(null);
+	const isSeen = useSeen(sight);
 	// Whoever was in here with the keys goes on in what stands here now.
 	useEffect(focusFirst, []);
 	useEffect(() => {
@@ -125,47 +127,49 @@ function Frame({
 	const unlock = () => say({ type: "unlock" });
 	const isMarkedSeen = () => isSeen(new Event("take"));
 	return (
-		<div ref={box} className="bg-paper p-1 dark:bg-page">
-			{content.type === "rows" ||
-			content.type === "locked" ||
-			content.type === "similar" ? (
-				<List
-					content={content}
-					really={really}
-					isMarkedSeen={isMarkedSeen}
-					say={say}
-					onOpenWindow={really(openWindow)}
-					onUnlock={really(unlock)}
-				/>
-			) : content.type === "newPassword" ? (
-				<StrongPassword
-					{...content}
-					really={really}
-					onUse={(length, symbols) =>
-						say({ type: "makePassword", length, symbols })
-					}
-					onClose={() => say({ type: "close" })}
-				/>
-			) : content.type === "code" ? (
-				<CodeCard
-					content={content}
-					hasFailed={hasFailed}
-					really={really}
-					onRead={() => say({ type: "readCode" })}
-					onSetUp={(login) => say({ type: "setUpCode", login })}
-					onClose={() => say({ type: "close" })}
-				/>
-			) : content.type === "point" ? (
-				<Pointing content={content} onCancel={() => say({ type: "close" })} />
-			) : (
-				<SaveCard
-					content={content}
-					hasFailed={hasFailed}
-					really={really}
-					onAnswer={(answer) => say({ type: "answer", answer })}
-					onUnlock={unlock}
-				/>
-			)}
+		<div ref={sight} className="max-h-dvh overflow-y-auto">
+			<div ref={box} className="bg-paper p-1 dark:bg-page">
+				{content.type === "rows" ||
+				content.type === "locked" ||
+				content.type === "similar" ? (
+					<List
+						content={content}
+						really={really}
+						isMarkedSeen={isMarkedSeen}
+						say={say}
+						onOpenWindow={really(openWindow)}
+						onUnlock={really(unlock)}
+					/>
+				) : content.type === "newPassword" ? (
+					<StrongPassword
+						{...content}
+						really={really}
+						onUse={(length, symbols) =>
+							say({ type: "makePassword", length, symbols })
+						}
+						onClose={() => say({ type: "close" })}
+					/>
+				) : content.type === "code" ? (
+					<CodeCard
+						content={content}
+						hasFailed={hasFailed}
+						really={really}
+						onRead={() => say({ type: "readCode" })}
+						onSetUp={(login) => say({ type: "setUpCode", login })}
+						onClose={() => say({ type: "close" })}
+					/>
+				) : content.type === "point" ? (
+					<Pointing content={content} onCancel={() => say({ type: "close" })} />
+				) : (
+					<SaveCard
+						content={content}
+						hasFailed={hasFailed}
+						really={really}
+						onAnswer={(answer) => say({ type: "answer", answer })}
+						onUnlock={unlock}
+					/>
+				)}
+			</div>
 		</div>
 	);
 }

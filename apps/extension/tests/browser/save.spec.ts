@@ -62,6 +62,33 @@ test("after signing in it asks once whether to save what is new", async () => {
 	await helper.close();
 });
 
+test("the question stays in a small window, and Escape answers it", async () => {
+	const helper = await openWindow();
+	const page = await browser.newPage();
+	await page.setViewportSize({ width: 320, height: 240 });
+	const { card, words, signIn } = signingIn(page, helper);
+	await signIn("another secret");
+	await expect.poll(words).toContain("password");
+	const box = await (await card()?.frameElement())?.boundingBox();
+	expect(box?.x).toBeGreaterThanOrEqual(0);
+	expect((box?.x ?? 0) + (box?.width ?? 999)).toBeLessThanOrEqual(320);
+	expect((box?.y ?? 0) + (box?.height ?? 999)).toBeLessThanOrEqual(240);
+	// What is further down scrolls in the frame, and a click on it counts.
+	const later = card()?.getByRole("button", { name: "Not now" });
+	await later?.scrollIntoViewIfNeeded();
+	await page.waitForTimeout(800);
+	await later?.click();
+	await expect.poll(card).toBeUndefined();
+
+	await signIn("another secret");
+	await expect.poll(words).toContain("password");
+	await card()?.getByRole("button", { name: "Not now" }).focus();
+	await page.keyboard.press("Escape");
+	await expect.poll(card).toBeUndefined();
+	await page.close();
+	await helper.close();
+});
+
 test("somebody new signs in over two pages, and nobody else's login is touched", async () => {
 	await withWindow(async ({ page, helper }) => {
 		const { signIn, words, answer, saved } = signingIn(page, helper);
