@@ -3,6 +3,7 @@
 import { expect, test } from "@playwright/test";
 import {
 	accountId,
+	addLogin,
 	browser,
 	expectItems,
 	openWindow,
@@ -62,6 +63,126 @@ test("after signing in it asks once whether to save what is new", async () => {
 	await helper.close();
 });
 
+test("only a password that a person has put there leads to a question, and each looks the same", async () => {
+	await withWindow(async ({ page, helper }) => {
+		const { port } = new URL(website.url);
+		const { words } = signingIn(page, helper);
+		await addLogin(helper, {
+			title: "Herbarium",
+			url: `http://herbarium.localhost:${port}`,
+			username: "mira",
+		});
+		/** The page takes its form away once it is sent, and looks how much stands at the edge then. */
+		const open = async () => {
+			await page.goto(`http://herbarium.localhost:${port}/login`);
+			await page.evaluate(() => {
+				const form = document.querySelector("form");
+				form?.addEventListener("submit", (event) => {
+					event.preventDefault();
+					form.hidden = true;
+				});
+				form?.before(
+					Object.assign(document.createElement("h2"), { textContent: "Hello" }),
+				);
+			});
+		};
+		const height = () =>
+			page.evaluate(async () => {
+				let most = 0;
+				for (const end = performance.now() + 2_500; performance.now() < end; ) {
+					for (let y = 16; y < 600; y += 4)
+						if (
+							document
+								.elementsFromPoint(innerWidth - 40, y)
+								.some((it) => it.matches("[popover]"))
+						)
+							most = Math.max(most, y);
+					await new Promise(requestAnimationFrame);
+				}
+				return most;
+			});
+		const type = async (field: string, value: string) => {
+			await page.click(`[name=${field}]`);
+			await page.keyboard.type(value);
+			await page.keyboard.press("Escape");
+		};
+		const people = {
+			new: ["nobody", "some words"],
+			changed: ["mira", "some words"],
+			known: ["mira", "never-shown"],
+		} as const;
+
+		/** The page writes both itself, and sends them with the next click. */
+		const written: Record<string, number> = {};
+		for (const [name, values] of Object.entries(people)) {
+			await open();
+			await page.evaluate(
+				([user = "", password = ""]) => {
+					const form = document.querySelector("form");
+					document.querySelector("h2")?.addEventListener("click", () => {
+						for (const [name, value] of Object.entries({ user, password })) {
+							const field = form?.elements.namedItem(name) as HTMLInputElement;
+							field.value = value;
+						}
+						form?.requestSubmit();
+					});
+				},
+				[...values],
+			);
+			await page.click("h2");
+			written[name] = await height();
+		}
+		expect(written).toEqual({ new: 0, changed: 0, known: 0 });
+
+		// It puts something else in place of what somebody types.
+		await open();
+		await page.evaluate(() => {
+			const field = document.querySelector<HTMLInputElement>("[name=password]");
+			field?.addEventListener("keydown", () => {
+				field.value = "some word";
+			});
+		});
+		await type("user", "nobody");
+		await type("password", "s");
+		await page.click("button");
+		expect(await height()).toBe(0);
+
+		const typed: Record<string, number> = {};
+		for (const [name, [user, password]] of Object.entries(people)) {
+			await open();
+			await type("user", user);
+			await type("password", password);
+			await page.click("button");
+			typed[name] = await height();
+		}
+		expect(typed.new).toBeGreaterThan(0);
+		expect(typed).toEqual({ new: typed.new, changed: typed.new, known: 0 });
+
+		// One click or one Enter is one sign-in, whatever the page sends after it.
+		for (const isEnter of [false, true]) {
+			await open();
+			await page.evaluate(() => {
+				const form = document.querySelector("form");
+				form?.addEventListener(
+					"submit",
+					() => {
+						const field = form.elements.namedItem("user") as HTMLInputElement;
+						field.value = "somebody else";
+						form.requestSubmit();
+					},
+					{ once: true },
+				);
+			});
+			await type("user", "nobody");
+			await type("password", "some words");
+			if (isEnter) await page.keyboard.press("Enter");
+			else await page.click("button");
+			await expect.poll(words).toContain("nobody");
+			expect(await words()).not.toContain("somebody else");
+		}
+	});
+});
+
 test("somebody new signs in over two pages, and nobody else's login is touched", async () => {
 	await withWindow(async ({ page, helper }) => {
 		const { signIn, words, answer, saved } = signingIn(page, helper);
@@ -77,7 +198,7 @@ test("somebody new signs in over two pages, and nobody else's login is touched",
 		await page.waitForURL("**/steps/password**");
 		// This page does not say who it is.
 		await page.evaluate(() => document.querySelector("[name=user]")?.remove());
-		await page.fill("[name=password]", "two");
+		await page.locator("[name=password]").pressSequentially("two");
 		await page.keyboard.press("Escape");
 		await page.click("button");
 		await expect.poll(words).toContain("new.person");

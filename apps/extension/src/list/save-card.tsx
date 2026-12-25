@@ -53,32 +53,35 @@ export function SaveCard({
 	const isNew = content.type === "save" && !content.isSaved;
 	const { host } = content;
 	return (
-		<div data-testid="save-card" className="p-2">
-			<h1 className="font-semibold text-value">
-				{content.type === "change"
-					? m.save_change_title()
-					: content.type === "save" && content.isSaved
-						? m.save_where()
-						: m.save_title()}
-			</h1>
-			<p className="truncate text-ink-soft text-small">{host}</p>
-			{content.type === "change" ? (
-				<Changes content={content} chosen={login} onChoose={setLogin} />
-			) : (
-				<dl className="mt-2.5 rounded-in bg-well shadow-well">
-					{content.userName && (
-						<Fact name={m.item_step_username()}>
-							<span className="block truncate">{content.userName}</span>
-						</Fact>
-					)}
-					{content.type === "save" && (
-						<Fact name={m.vault()}>
-							<Places content={content} chosen={place} onChoose={setPlace} />
-						</Fact>
-					)}
-				</dl>
-			)}
-			{hasFailed && <Failed />}
+		// The page around it sees how high it is. So each question has the same height, whatever it is about.
+		<div data-testid="save-card" className="flex h-53 flex-col p-2">
+			<div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">
+				<h1 className="font-semibold text-value">
+					{content.type === "change"
+						? m.save_change_title()
+						: content.type === "save" && content.isSaved
+							? m.save_where()
+							: m.save_title()}
+				</h1>
+				<p className="truncate text-ink-soft text-small">{host}</p>
+				{content.type === "change" ? (
+					<Changes content={content} chosen={login} onChoose={setLogin} />
+				) : (
+					<dl className="mt-2.5 rounded-in bg-well shadow-well">
+						{content.userName && (
+							<Fact name={m.item_step_username()}>
+								<span className="block truncate">{content.userName}</span>
+							</Fact>
+						)}
+						{content.type === "save" && (
+							<Fact name={m.vault()}>
+								<Places content={content} chosen={place} onChoose={setPlace} />
+							</Fact>
+						)}
+					</dl>
+				)}
+				{hasFailed && <Failed />}
+			</div>
 			<div className="mt-3 flex items-center justify-end gap-1.5">
 				{isNew && (
 					<Button
@@ -176,8 +179,7 @@ function Places({
 			trigger={
 				<button
 					type="button"
-					// The frame grows with the card. Leave room for the list while it is open.
-					className="-my-1 flex w-full items-center gap-2 rounded-in py-1 text-left aria-expanded:mb-44"
+					className="-my-1 flex w-full items-center gap-2 rounded-in py-1 text-left"
 				>
 					{name}
 					<IconChevronDown className="text-ink-quiet" />

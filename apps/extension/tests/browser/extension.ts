@@ -320,7 +320,8 @@ export function signingIn(page: Page, helper: Page) {
 		signIn: async (password: string, host = "kornblume") => {
 			await page.goto(`http://${host}.localhost:${port}/login`);
 			await page.fill("[name=user]", "mira@example.com");
-			await page.fill("[name=password]", password);
+			// Only what somebody types leads to a question.
+			await page.locator("[name=password]").pressSequentially(password);
 			await page.keyboard.press("Escape");
 			await page.click("button");
 			await page.waitForURL("**/session**");
