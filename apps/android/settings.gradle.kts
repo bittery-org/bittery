@@ -11,10 +11,11 @@ dependencyResolutionManagement {
 	repositories {
 		google()
 		mavenCentral()
-		// The Kotlin part of rustls-platform-verifier. Nothing else may come from here.
+		// The Kotlin part of rustls-platform-verifier. Its project publishes it only on GitHub, which is often too busy, so
+		// it lies here. A new version comes from the branch `maven-archive` there. Nothing else may come from this folder.
 		exclusiveContent {
 			forRepository {
-				maven("https://raw.githubusercontent.com/rustls/rustls-platform-verifier/maven-archive/android-release-support/maven")
+				maven(rootDir.resolve("maven"))
 			}
 			filter { includeGroup("org.rustls") }
 		}
