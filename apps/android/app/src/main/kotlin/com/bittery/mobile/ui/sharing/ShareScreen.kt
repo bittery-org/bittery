@@ -48,6 +48,7 @@ import com.bittery.mobile.ui.components.Problem
 import com.bittery.mobile.ui.components.Question
 import com.bittery.mobile.ui.components.Segmented
 import com.bittery.mobile.ui.components.Sign
+import com.bittery.mobile.ui.components.SignButton
 import com.bittery.mobile.ui.components.Spinner
 import com.bittery.mobile.ui.components.Switch
 import com.bittery.mobile.platform.Copied
@@ -264,7 +265,7 @@ private fun NewLinks(model: ShareViewModel, actions: ShareActions, onLeave: (go:
 		Column(Modifier.fillMaxWidth().surface(Shapes.inner, look.well, look.shadowWell).padding(16.dp)) {
 			Text(stringResource(R.string.share_link_only_now), color = look.inkQuiet, style = Type.tiny)
 			Text(first.url.orEmpty(), Modifier.padding(top = 4.dp, bottom = 14.dp), style = Type.secret.copy(fontSize = Type.small.fontSize))
-			CopyButton("link", actions, R.string.share_copy, isWide = true) {
+			CopyButton("link", actions, R.string.share_copy) {
 				actions.onCopy("link", first.url.orEmpty())
 				model.markCopied(listOf(first.email))
 			}
@@ -293,15 +294,14 @@ private fun whatHolds(model: ShareViewModel, first: MadeLink): String {
 }
 
 @Composable
-private fun CopyButton(place: String, actions: ShareActions, text: Int, isWide: Boolean = false, isEnabled: Boolean = true, onClick: () -> Unit) {
+private fun CopyButton(place: String, actions: ShareActions, text: Int, onClick: () -> Unit) {
 	val isCopied = actions.copied?.place == place
 	Button(
 		stringResource(if (isCopied) R.string.share_is_copied else text),
 		onClick,
-		kind = if (isWide) ButtonKind.Main else ButtonKind.Normal,
-		size = if (isWide) ButtonSize.Wide else ButtonSize.Normal,
+		kind = ButtonKind.Main,
+		size = ButtonSize.Wide,
 		sign = if (isCopied) R.drawable.lucide_check else R.drawable.lucide_copy,
-		isEnabled = isEnabled,
 	)
 }
 
@@ -310,7 +310,7 @@ private fun CopyButton(place: String, actions: ShareActions, text: Int, isWide: 
 private fun ManyLinks(model: ShareViewModel, made: List<MadeLink>, actions: ShareActions) {
 	Column(Modifier.fillMaxWidth().surface(Shapes.inner, look.well, look.shadowWell).padding(16.dp), Arrangement.spacedBy(8.dp)) {
 		Text(stringResource(R.string.share_links_only_now), color = look.inkQuiet, style = Type.small)
-		CopyButton("links", actions, R.string.share_copy_all, isWide = true) {
+		CopyButton("links", actions, R.string.share_copy_all) {
 			actions.onCopy("links", made.joinToString("\n") { "${it.email} ${it.url}" })
 			model.markCopied(made.map(MadeLink::email))
 		}
@@ -327,11 +327,18 @@ private fun ManyLinks(model: ShareViewModel, made: List<MadeLink>, actions: Shar
 				when {
 					link.problem != null -> Button(stringResource(R.string.share_again), { model.retry(link.email) })
 					link.url == null -> Spinner()
-					else ->
-						CopyButton("link ${link.email}", actions, R.string.share_copy) {
-							actions.onCopy("link ${link.email}", link.url)
-							model.markCopied(listOf(link.email))
-						}
+					else -> {
+						val place = "link ${link.email}"
+						// The address needs the room.
+						SignButton(
+							if (actions.copied?.place == place) R.drawable.lucide_check else R.drawable.lucide_copy,
+							stringResource(R.string.share_copy_for, link.email.orEmpty()),
+							{
+								actions.onCopy(place, link.url)
+								model.markCopied(listOf(link.email))
+							},
+						)
+					}
 				}
 			}
 	}

@@ -24,7 +24,7 @@ fun nothingOf(kind: ItemCategory): EditableItemDraft =
 		ItemCategory.Authenticator -> EditableItemDraft.Authenticator(AuthenticatorItemData(title = "", totpSecret = ""))
 	}
 
-/** Core keeps Passkeys and the old passwords with the Item by itself. [codeKey] is no part of what a page gets. */
+/** Core keeps Passkeys with the Item by itself. [codeKey] is no part of what a page gets. */
 fun PublicItemDraft.editable(codeKey: String?): EditableItemDraft =
 	when (this) {
 		is PublicItemDraft.Login ->
@@ -35,6 +35,8 @@ fun PublicItemDraft.editable(codeKey: String?): EditableItemDraft =
 						note = note,
 						notes = notes,
 						password = password,
+						// Core adds the one that is replaced, and without these the others would be gone.
+						passwordHistory = passwordHistory,
 						tags = tags,
 						title = title,
 						totpAccountName = totpAccountName,
