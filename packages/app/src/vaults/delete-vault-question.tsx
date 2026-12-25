@@ -47,6 +47,7 @@ export function DeleteVaultQuestion({
 		};
 	}, [runtime, accountId, vaultId, isOpen]);
 	const what = goes && whatGoes(m, goes);
+	const isEmpty = goes?.items === 0 && goes.trashed === 0;
 	const run = async () => {
 		setIsDeleting(true);
 		try {
@@ -69,7 +70,7 @@ export function DeleteVaultQuestion({
 			onOpenChange={(open) => !open && onClose()}
 			title={m.vault_delete_title({ vault: vault.name })}
 			description={[
-				people > 1
+				people > 1 && !isEmpty
 					? m.vault_delete_for_all({ what: what ?? "", count: people })
 					: `${what}.`,
 				m.cannot_be_undone(),
