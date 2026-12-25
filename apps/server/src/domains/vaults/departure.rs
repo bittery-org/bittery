@@ -6,7 +6,7 @@ use super::former_members::note_former_member;
 use crate::{
     db::{
         enums::{SyncEntityType, SyncEventType},
-        events::{generate_resource_id, insert_audit_event, insert_sync_event},
+        events::{insert_sync_event, insert_vault_audit_event},
     },
     error::AppError,
     shared::transaction::database_error,
@@ -52,9 +52,9 @@ pub(crate) async fn end_vault_access(
         .await
         .map_err(|error| database_error(error, "Failed to hand over Vaults"))?;
     for (vault_id, new_owner_id) in handovers {
-        insert_audit_event(
+        insert_vault_audit_event(
             &mut **transaction,
-            &generate_resource_id("audit"),
+            &vault_id,
             actor_id,
             "vault_ownership_transferred",
             "vault",

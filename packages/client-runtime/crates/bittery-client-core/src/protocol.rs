@@ -1846,6 +1846,9 @@ pub struct ShareAccessLog {
     pub user_agent: Option<String>,
     pub success: bool,
     pub failure_reason: Option<String>,
+    /// Refusals for the same reason within an hour are one entry. This says how many they were.
+    #[cfg_attr(feature = "generators", schemars(schema_with = "plain_i32_schema"))]
+    pub tries: i32,
     pub accessed_at: String,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -4115,6 +4118,9 @@ pub enum AccountWaitingReason {
     DeviceSignedOut,
     /// The person is not in the Team any more, so nothing of the Account is left here.
     RemovedFromTeam,
+    /// The person deleted the Account on another Device, so nothing of it is left here. Nobody can sign in
+    /// to it again.
+    AccountDeleted,
     /// The Server wants the secret part of its address, which is a new one now. Everything here stays,
     /// and a sign-in with the whole address goes on.
     ServerClosed,

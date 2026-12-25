@@ -12,10 +12,16 @@ use crate::{
     shared::rate_limit::{
         self, recovery_verify_lock_duration, recovery_verify_max_attempts, RateLimiter,
     },
-    shared::{language::Language, transaction::database_error},
+    shared::{
+        language::Language,
+        transaction::{acquire_advisory_lock, database_error},
+    },
 };
 
 const VERIFICATION_CODE_TTL: Duration = Duration::minutes(15);
+/// How many codes one share link gets in its life, and how long somebody waits for the next.
+const CODES_PER_SHARE_LINK: i64 = 5;
+const BETWEEN_SHARE_LINK_CODES: Duration = Duration::minutes(1);
 
 /// What a code proves. It is worth nothing for another purpose, link, User or address.
 #[derive(Clone, Copy)]
@@ -58,14 +64,12 @@ pub(crate) struct VerificationCodeService<'a> {
 pub(crate) enum VerificationCodeOutcome {
     Valid { verification_id: String },
     Invalid,
-    Exhausted,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum LockoutVerificationCodeOutcome {
     Valid { verification_id: String },
     Invalid,
-    Exhausted,
     Locked { again_in: std::time::Duration },
     LockoutTriggered { again_in: std::time::Duration },
 }
@@ -87,15 +91,40 @@ impl<'a> VerificationCodeService<'a> {
         email: &str,
         language: Language,
     ) -> Result<(), AppError> {
-        let (verification_id, code) = self.issue(purpose, email).await?;
-        deliver_code(
-            self.config,
-            &purpose,
-            email,
-            &code,
-            &verification_id,
-            language,
-        );
+        let mut transaction = self.begin(purpose, email).await?;
+        let issued = self.issue(&mut transaction, purpose, email).await?;
+        commit(transaction).await?;
+        self.deliver(purpose, email, &issued, language);
+        Ok(())
+    }
+
+    /// The same for a share link, which has only so many codes, one after the other.
+    pub(crate) async fn issue_for_share_link(
+        &self,
+        share_link_id: &str,
+        email: &str,
+        language: Language,
+    ) -> Result<(), AppError> {
+        let purpose = VerificationPurpose::ShareEmail { share_link_id };
+        let mut transaction = self.begin(purpose, email).await?;
+        if count_codes(&mut *transaction, purpose, email).await? >= CODES_PER_SHARE_LINK {
+            return Err(AppError::too_many_requests(
+                "Too many verification attempts for this email. Contact the link creator.",
+                None,
+            ));
+        }
+        let now = OffsetDateTime::now_utc();
+        let newest = newest_active_code(&mut *transaction, purpose, email, None).await?;
+        let next_at = newest.map(|code| code.created_at + BETWEEN_SHARE_LINK_CODES);
+        if let Some(next_at) = next_at.filter(|next_at| *next_at > now) {
+            return Err(AppError::too_many_requests(
+                "Please wait before requesting another code",
+                (next_at - now).try_into().ok(),
+            ));
+        }
+        let issued = self.issue(&mut transaction, purpose, email).await?;
+        commit(transaction).await?;
+        self.deliver(purpose, email, &issued, language);
         Ok(())
     }
 
@@ -105,11 +134,49 @@ impl<'a> VerificationCodeService<'a> {
         purpose: VerificationPurpose<'_>,
         email: &str,
     ) -> Result<(), AppError> {
-        self.issue(purpose, email).await.map(drop)
+        let mut transaction = self.begin(purpose, email).await?;
+        self.issue(&mut transaction, purpose, email).await?;
+        commit(transaction).await
+    }
+
+    /// Two requests for a code of the same address follow each other.
+    async fn begin(
+        &self,
+        purpose: VerificationPurpose<'_>,
+        email: &str,
+    ) -> Result<Transaction<'static, Postgres>, AppError> {
+        const FAILED: &str = "Failed to create a verification code";
+        let mut transaction = self
+            .pool
+            .begin()
+            .await
+            .map_err(|error| database_error(error, FAILED))?;
+        let of = purpose.share_link_id().or(purpose.user_id());
+        let key = format!("code:{}:{}:{email}", purpose.slug(), of.unwrap_or_default());
+        acquire_advisory_lock(&mut *transaction, &key, FAILED).await?;
+        Ok(transaction)
+    }
+
+    fn deliver(
+        &self,
+        purpose: VerificationPurpose<'_>,
+        email: &str,
+        (verification_id, code): &(String, String),
+        language: Language,
+    ) {
+        deliver_code(
+            self.config,
+            &purpose,
+            email,
+            code,
+            verification_id,
+            language,
+        );
     }
 
     async fn issue(
         &self,
+        transaction: &mut Transaction<'_, Postgres>,
         purpose: VerificationPurpose<'_>,
         email: &str,
     ) -> Result<(String, String), AppError> {
@@ -118,7 +185,7 @@ impl<'a> VerificationCodeService<'a> {
         }
         // Somebody who opens a share link may still use an earlier code.
         if !matches!(purpose, VerificationPurpose::ShareEmail { .. }) {
-            self.invalidate_pending_codes(purpose, email).await?;
+            invalidate_pending_codes(&mut **transaction, purpose, email).await?;
         }
         let code = generate_code();
         let verification_id = generate_resource_id("verification");
@@ -130,13 +197,16 @@ impl<'a> VerificationCodeService<'a> {
             .bind(email)
             .bind(hash_token(&code))
             .bind(OffsetDateTime::now_utc() + VERIFICATION_CODE_TTL)
-            .execute(self.pool)
+            .execute(&mut **transaction)
             .await
             .map_err(|error| database_error(error, "Failed to create a verification code"))?;
         Ok((verification_id, code))
     }
 
-    /// Checks a code and counts a wrong one. It stays unused until [`Self::consume`].
+    /// Checks a code. It stays unused until [`Self::consume`].
+    ///
+    /// The try is counted before the code is compared, and taken back if it was right. So many tries at
+    /// the same moment are no more than one after the other.
     pub(crate) async fn verify(
         &self,
         purpose: VerificationPurpose<'_>,
@@ -146,27 +216,40 @@ impl<'a> VerificationCodeService<'a> {
         if !Self::is_valid_code(code) {
             return Ok(VerificationCodeOutcome::Invalid);
         }
-        let matching = self
-            .newest_active_code(purpose, email, Some(&hash_token(code)))
-            .await?;
-        if let Some(verification) = matching {
-            return Ok(if verification.attempts >= verification.max_attempts {
-                VerificationCodeOutcome::Exhausted
-            } else {
-                VerificationCodeOutcome::Valid {
-                    verification_id: verification.id,
-                }
-            });
-        }
-        if let Some(verification) = self.newest_active_code(purpose, email, None).await? {
-            query("UPDATE verification_code SET attempts = attempts + 1, used_at = CASE WHEN attempts + 1 >= max_attempts THEN $1 END WHERE id = $2")
+        let failed = |error| database_error(error, "Failed to count a try of a code");
+        let tried: Option<String> = query_scalar("UPDATE verification_code SET attempts = attempts + 1 WHERE id = (SELECT id FROM verification_code WHERE purpose = $1 AND share_link_id IS NOT DISTINCT FROM $2 AND user_id IS NOT DISTINCT FROM $3 AND email = $4 AND expires_at > $5 AND used_at IS NULL AND attempts < max_attempts ORDER BY created_at DESC LIMIT 1) AND used_at IS NULL AND attempts < max_attempts RETURNING id")
+            .bind(purpose.slug())
+            .bind(purpose.share_link_id())
+            .bind(purpose.user_id())
+            .bind(email)
+            .bind(OffsetDateTime::now_utc())
+            .fetch_optional(self.pool)
+            .await
+            .map_err(failed)?;
+        let Some(tried) = tried else {
+            return Ok(VerificationCodeOutcome::Invalid);
+        };
+        let hash = hash_token(code);
+        let matching = newest_active_code(self.pool, purpose, email, Some(&hash));
+        let Some(matching) = matching.await? else {
+            query("UPDATE verification_code SET used_at = $1 WHERE id = $2 AND attempts >= max_attempts AND used_at IS NULL")
                 .bind(OffsetDateTime::now_utc())
-                .bind(verification.id)
+                .bind(tried)
                 .execute(self.pool)
                 .await
-                .map_err(|error| database_error(error, "Failed to count a wrong code"))?;
-        }
-        Ok(VerificationCodeOutcome::Invalid)
+                .map_err(failed)?;
+            return Ok(VerificationCodeOutcome::Invalid);
+        };
+        query(
+            "UPDATE verification_code SET attempts = attempts - 1 WHERE id = $1 AND attempts > 0",
+        )
+        .bind(tried)
+        .execute(self.pool)
+        .await
+        .map_err(failed)?;
+        Ok(VerificationCodeOutcome::Valid {
+            verification_id: matching.id,
+        })
     }
 
     pub(crate) async fn verify_with_lockout(
@@ -188,47 +271,21 @@ impl<'a> VerificationCodeService<'a> {
             return Ok(LockoutVerificationCodeOutcome::Invalid);
         }
 
-        let had_active_code = self
-            .newest_active_code(purpose, email, None)
-            .await?
-            .is_some();
-        let refused = match self.verify(purpose, email, code).await? {
-            VerificationCodeOutcome::Valid { verification_id } => {
-                limiter.clear(scope, &lockout_key).await?;
-                return Ok(LockoutVerificationCodeOutcome::Valid { verification_id });
-            }
-            VerificationCodeOutcome::Invalid => LockoutVerificationCodeOutcome::Invalid,
-            VerificationCodeOutcome::Exhausted => LockoutVerificationCodeOutcome::Exhausted,
-        };
+        let newest = newest_active_code(self.pool, purpose, email, None);
+        let had_active_code = newest.await?.is_some();
+        let verified = self.verify(purpose, email, code).await?;
+        if let VerificationCodeOutcome::Valid { verification_id } = verified {
+            limiter.clear(scope, &lockout_key).await?;
+            return Ok(LockoutVerificationCodeOutcome::Valid { verification_id });
+        }
         if had_active_code {
             let failure = limiter.record_failure(scope, &lockout_key, max_attempts, lock_duration);
             if let Some(again_in) = failure.await?.again_in() {
-                self.invalidate_pending_codes(purpose, email).await?;
+                invalidate_pending_codes(self.pool, purpose, email).await?;
                 return Ok(LockoutVerificationCodeOutcome::LockoutTriggered { again_in });
             }
         }
-        Ok(refused)
-    }
-
-    pub(crate) async fn verify_with_lockout_and_consume(
-        &self,
-        purpose: VerificationPurpose<'_>,
-        email: &str,
-        code: &str,
-        limiter: &dyn RateLimiter,
-    ) -> Result<LockoutVerificationCodeOutcome, AppError> {
-        let outcome = self
-            .verify_with_lockout(purpose, email, code, limiter)
-            .await?;
-        let LockoutVerificationCodeOutcome::Valid { verification_id } = outcome else {
-            return Ok(outcome);
-        };
-
-        if self.consume(self.pool, &verification_id).await? {
-            Ok(LockoutVerificationCodeOutcome::Valid { verification_id })
-        } else {
-            Ok(LockoutVerificationCodeOutcome::Invalid)
-        }
+        Ok(LockoutVerificationCodeOutcome::Invalid)
     }
 
     /// Uses up a code that [`Self::verify`] found, if it still counts. With the transaction of the
@@ -277,58 +334,63 @@ impl<'a> VerificationCodeService<'a> {
 
         Ok(rows_affected == 1)
     }
+}
 
-    /// The newest code that can still be used, or the newest one with this hash.
-    pub(crate) async fn newest_active_code(
-        &self,
-        purpose: VerificationPurpose<'_>,
-        email: &str,
-        code_hash: Option<&str>,
-    ) -> Result<Option<DbVerificationCodeRow>, AppError> {
-        query_as("SELECT id, email, attempts, max_attempts, created_at FROM verification_code WHERE purpose = $1 AND share_link_id IS NOT DISTINCT FROM $2 AND user_id IS NOT DISTINCT FROM $3 AND email = $4 AND ($5::text IS NULL OR code_hash = $5) AND expires_at > $6 AND used_at IS NULL ORDER BY created_at DESC LIMIT 1")
-            .bind(purpose.slug())
-            .bind(purpose.share_link_id())
-            .bind(purpose.user_id())
-            .bind(email)
-            .bind(code_hash)
-            .bind(OffsetDateTime::now_utc())
-            .fetch_optional(self.pool)
-            .await
-            .map_err(|error| database_error(error, "Failed to load a verification code"))
-    }
+async fn commit(transaction: Transaction<'_, Postgres>) -> Result<(), AppError> {
+    let committed = transaction.commit().await;
+    committed.map_err(|error| database_error(error, "Failed to create a verification code"))
+}
 
-    /// How many codes were ever made for this purpose and address.
-    pub(crate) async fn count_codes(
-        &self,
-        purpose: VerificationPurpose<'_>,
-        email: &str,
-    ) -> Result<i64, AppError> {
-        query_scalar("SELECT COUNT(*) FROM verification_code WHERE purpose = $1 AND share_link_id IS NOT DISTINCT FROM $2 AND user_id IS NOT DISTINCT FROM $3 AND email = $4")
-            .bind(purpose.slug())
-            .bind(purpose.share_link_id())
-            .bind(purpose.user_id())
-            .bind(email)
-            .fetch_one(self.pool)
-            .await
-            .map_err(|error| database_error(error, "Failed to count verification codes"))
-    }
+/// The newest code that can still be used, or the newest one with this hash.
+async fn newest_active_code<'e>(
+    executor: impl sqlx::Executor<'e, Database = Postgres>,
+    purpose: VerificationPurpose<'_>,
+    email: &str,
+    code_hash: Option<&str>,
+) -> Result<Option<DbVerificationCodeRow>, AppError> {
+    query_as("SELECT id, email, attempts, max_attempts, created_at FROM verification_code WHERE purpose = $1 AND share_link_id IS NOT DISTINCT FROM $2 AND user_id IS NOT DISTINCT FROM $3 AND email = $4 AND ($5::text IS NULL OR code_hash = $5) AND expires_at > $6 AND used_at IS NULL ORDER BY created_at DESC LIMIT 1")
+        .bind(purpose.slug())
+        .bind(purpose.share_link_id())
+        .bind(purpose.user_id())
+        .bind(email)
+        .bind(code_hash)
+        .bind(OffsetDateTime::now_utc())
+        .fetch_optional(executor)
+        .await
+        .map_err(|error| database_error(error, "Failed to load a verification code"))
+}
 
-    async fn invalidate_pending_codes(
-        &self,
-        purpose: VerificationPurpose<'_>,
-        email: &str,
-    ) -> Result<(), AppError> {
-        query("UPDATE verification_code SET used_at = $1 WHERE purpose = $2 AND share_link_id IS NOT DISTINCT FROM $3 AND user_id IS NOT DISTINCT FROM $4 AND email = $5 AND used_at IS NULL")
-            .bind(OffsetDateTime::now_utc())
-            .bind(purpose.slug())
-            .bind(purpose.share_link_id())
-            .bind(purpose.user_id())
-            .bind(email)
-            .execute(self.pool)
-            .await
-            .map_err(|error| database_error(error, "Failed to invalidate verification codes"))?;
-        Ok(())
-    }
+/// How many codes were ever made for this purpose and address.
+async fn count_codes<'e>(
+    executor: impl sqlx::Executor<'e, Database = Postgres>,
+    purpose: VerificationPurpose<'_>,
+    email: &str,
+) -> Result<i64, AppError> {
+    query_scalar("SELECT COUNT(*) FROM verification_code WHERE purpose = $1 AND share_link_id IS NOT DISTINCT FROM $2 AND user_id IS NOT DISTINCT FROM $3 AND email = $4")
+        .bind(purpose.slug())
+        .bind(purpose.share_link_id())
+        .bind(purpose.user_id())
+        .bind(email)
+        .fetch_one(executor)
+        .await
+        .map_err(|error| database_error(error, "Failed to count verification codes"))
+}
+
+async fn invalidate_pending_codes<'e>(
+    executor: impl sqlx::Executor<'e, Database = Postgres>,
+    purpose: VerificationPurpose<'_>,
+    email: &str,
+) -> Result<(), AppError> {
+    query("UPDATE verification_code SET used_at = $1 WHERE purpose = $2 AND share_link_id IS NOT DISTINCT FROM $3 AND user_id IS NOT DISTINCT FROM $4 AND email = $5 AND used_at IS NULL")
+        .bind(OffsetDateTime::now_utc())
+        .bind(purpose.slug())
+        .bind(purpose.share_link_id())
+        .bind(purpose.user_id())
+        .bind(email)
+        .execute(executor)
+        .await
+        .map_err(|error| database_error(error, "Failed to invalidate verification codes"))?;
+    Ok(())
 }
 
 fn generate_code() -> String {

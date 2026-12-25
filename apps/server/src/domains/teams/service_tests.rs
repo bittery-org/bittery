@@ -590,6 +590,13 @@ async fn team_list_get_and_update_paths() {
             "Insufficient permissions",
         );
 
+        for name in [" ".to_owned(), "x".repeat(201)] {
+            let path = format!("/api/v1/teams/{}", fixture.team_id);
+            let headers = owner_headers.clone();
+            let refused =
+                app.api_json(Method::PATCH, &path, Some(json!({ "name": name })), headers);
+            assert_eq!(refused.await.status, StatusCode::BAD_REQUEST);
+        }
         let update_response = app
             .api_json(
                 Method::PATCH,

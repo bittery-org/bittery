@@ -9,7 +9,10 @@ use crate::{
     db::events::{
         begin_sync_event_transaction, generate_resource_id, hash_token, insert_audit_event,
     },
-    domains::vaults::departure::end_vault_access,
+    domains::{
+        sessions::control::{sign_out_devices, SignedOutBecause},
+        vaults::departure::end_vault_access,
+    },
     http::{error::ApiError, error_code::ErrorCode},
     shared::{
         rate_limit::{account_mutation_limit, SCOPE_DELETE_ACCOUNT_USER},
@@ -155,6 +158,9 @@ pub(crate) async fn delete_server_account(
         .map_err(|error| {
             database_error(error, "Failed to delete the Vaults only this Account can open")
         })?;
+        // Every device hears it as long as its Session would have lasted. That says nothing about who it was.
+        let reason = SignedOutBecause::AccountDeleted;
+        sign_out_devices(&mut *transaction, &authority.user_id, None, reason).await?;
         query("DELETE FROM \"user\" WHERE id = $1")
             .bind(&authority.user_id)
             .execute(&mut *transaction)

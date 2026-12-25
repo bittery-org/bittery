@@ -14,8 +14,8 @@ use crate::{
         AuthCryptoFixture, TEST_SRP_ITERATIONS,
     },
     test_support::{
-        assign_user_to_team, authenticated_json_headers, seed_team, seed_user, ApiTestApp,
-        ApiTestResponse,
+        accept_log_entries, assign_user_to_team, authenticated_json_headers, seed_team, seed_user,
+        ApiTestApp, ApiTestResponse,
     },
 };
 
@@ -309,6 +309,34 @@ async fn unlocking_a_device_is_no_sign_in() {
             .unwrap();
         sign_in(&app, BOB, HOME, Some(&bob)).await;
         assert_eq!(lines(&app, "").await.len(), 3);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_sign_in_or_a_recovery_code_that_cannot_be_logged_did_not_happen() {
+    with_rate_limit_test_app("sign_in_unlogged", MANY, |app| async move {
+        let bob = seed(&app.pool).await;
+        let sessions = || {
+            query_scalar::<_, i64>("SELECT count(*) FROM session WHERE user_id = 'bob'")
+                .fetch_one(&app.pool)
+        };
+        let request = json!({ "email": BOB });
+        let sent = post(&app, "recovery-verifications", request, HOME).await;
+        assert_eq!(sent.status, StatusCode::ACCEPTED, "{}", sent.body);
+        let code = json!({ "email": BOB, "code": latest_recovery_code(&app.pool, BOB).await });
+        let recover = || post(&app, "recovery-verifications/verify", code.clone(), HOME);
+
+        accept_log_entries(&app, "audit_log", false).await;
+        let refused = sign_in(&app, BOB, HOME, Some(&bob)).await;
+        assert_eq!(refused.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(sessions().await.unwrap(), 0);
+        assert_eq!(recover().await.status, StatusCode::INTERNAL_SERVER_ERROR);
+
+        accept_log_entries(&app, "audit_log", true).await;
+        let accepted = sign_in(&app, BOB, HOME, Some(&bob)).await;
+        assert_eq!(accepted.status, StatusCode::OK, "{}", accepted.body);
+        assert_eq!(recover().await.body["success"], json!(true));
     })
     .await;
 }

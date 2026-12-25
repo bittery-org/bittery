@@ -157,7 +157,11 @@ function LinkLine({
 										access.success ? "text-ink" : "text-danger-ink",
 									)}
 								>
-									{access.success ? m.share_access_ok() : m.share_access_no()}
+									{access.success
+										? m.share_access_ok()
+										: access.tries > 1
+											? m.share_access_no_often({ count: access.tries })
+											: m.share_access_no()}
 								</b>{" "}
 								{[
 									dayAndTime(access.accessedAt),

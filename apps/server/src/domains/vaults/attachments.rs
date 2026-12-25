@@ -13,7 +13,7 @@ use time::OffsetDateTime;
 
 use super::{
     access::{assert_item_write_access, assert_read_access, insert_item_sync_event, load_item_row},
-    key::require_current_vault_key,
+    key::{is_storable_ciphertext, require_current_vault_key, FILE_NAME_CIPHERTEXT_MAX_BYTES},
     AttachmentDownloadResponse, AttachmentIdInput, CreateAttachmentInput, CreateAttachmentResponse,
     CreateAttachmentUploadInput, CreateAttachmentUploadResponse, ItemIdInput, SuccessResponse,
     UpdateAttachmentInput, VaultAttachmentResponse,
@@ -31,6 +31,8 @@ use crate::{
 };
 
 const ATTACHMENT_ENVELOPE_VERSION: i32 = 1;
+/// An Item comes with the names of all its files, so together they have to fit into one answer.
+const FILES_PER_ITEM: i64 = 100;
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -352,6 +354,13 @@ pub(crate) async fn update_vault_attachment(
     let (mut transaction, attachment) =
         begin_attachment_change(pool, user_id, &input.attachment_id).await?;
     assert_item_write_access(attachment.role, "Access denied")?;
+    if !is_storable_ciphertext(
+        &input.encrypted_name,
+        FILE_NAME_CIPHERTEXT_MAX_BYTES,
+        [&input.encryption_iv, &input.encryption_algorithm],
+    ) {
+        return Err(AppError::bad_request("Invalid encrypted attachment name"));
+    }
     // The new name is encrypted for the Vault that the request names.
     if attachment.vault_id != input.vault_id {
         return Err(AppError::conflict("Attachment authority changed"));
