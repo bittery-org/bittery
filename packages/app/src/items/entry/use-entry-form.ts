@@ -3,6 +3,7 @@ import type { WrittenLine } from "@bittery/client-runtime/protocol";
 import { useRuntimeClient } from "@bittery/client-runtime/react";
 import type {
 	DecryptedItemData,
+	ItemCategory,
 	PublicDecryptedItemData,
 } from "@bittery/shared/types";
 import {
@@ -17,12 +18,14 @@ import {
 	type Draft,
 	type FileChanges,
 	fileChangesOf,
+	hasLeftover,
 	isChanged,
 	isContentChanged,
 	itemDataOf,
 	type Problem,
 	removedPasskeysOf,
 	type TextName,
+	withCategory,
 	withCodeSetup,
 } from "./draft";
 
@@ -139,16 +142,20 @@ export function useEntryForm({
 		onceDone.current = null;
 	};
 
+	const isMissingSome = isNew && hasLeftover(draft, start);
+
 	return {
 		accountId,
 		draft,
 		isNew,
+		/** Something that somebody wrote for another kind has no place in this one. */
+		isMissingSome,
 		/** The addresses that somebody signs in with most. */
 		usernames,
 		/** The line that somebody has just added or brought back. It takes the focus. */
 		fresh,
 		problem,
-		isChanged: isChanged(draft, start, before),
+		isChanged: isMissingSome || isChanged(draft, start, before),
 		change: (
 			update: (draft: Draft) => Draft,
 			nowFresh: string | null = null,
@@ -194,14 +201,22 @@ export function useEntryForm({
 		/** Core has refused this line. */
 		refuse: setProblem,
 		start,
-		/** Another kind of Item. What somebody has written so far goes along as far as it fits. */
-		startOver: (nextStart: Draft, nextDraft: Draft) => {
-			setStart(nextStart);
-			set(() => nextDraft);
-			setProblem(null);
+		/** Another kind of Item. What Bittery has filled in by itself goes, and it may do so again. */
+		chooseKind: (category: ItemCategory) => {
 			asked.current = undefined;
 			onceDone.current = null;
-			now.current.own = nextDraft.text.title ? ["title"] : [];
+			const { own } = now.current;
+			const guessed = GUESSED.filter((name) => !own.includes(name));
+			const blank = Object.fromEntries(guessed.map((name) => [name, ""]));
+			setStart((start) => withCategory(start, category));
+			set((draft) =>
+				withCategory({ ...draft, text: { ...draft.text, ...blank } }, category),
+			);
+			setProblem(null);
+			if (!now.current.draft.text.title) return;
+			now.current.own = [...new Set<TextName>([...own, "title"])];
+			const written = lineOf(now.current.draft, "title");
+			if (written) suggest(written);
 		},
 		/** What the Server has done already, whatever becomes of the rest of the form. */
 		files: {
@@ -274,6 +289,9 @@ function lineOf(
 		}
 	}
 }
+
+/** Besides the title, which stays in every kind. */
+const GUESSED: readonly TextName[] = ["url", "firstName", "lastName"];
 
 /** What Core said something about and nobody has written themselves. */
 function guessOf(

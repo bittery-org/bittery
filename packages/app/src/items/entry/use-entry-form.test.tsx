@@ -153,3 +153,25 @@ test("an Item that nobody has changed is not sent again", async () => {
 	expect(result.current.changeOf(result.current.draft).data).toBeNull();
 	expect(transport.pendingRequests()).toEqual([]);
 });
+
+test("another kind keeps what somebody wrote and asks again for the rest", async () => {
+	const form = await opened({ start: blank() });
+	const { result, suggest, write, text } = form;
+	await suggest({});
+	await write("title", "Netflix");
+	await suggest({ website: "netflix.com" });
+	await write("password", "secret");
+	const choose = (kind: Parameters<typeof result.current.chooseKind>[0]) =>
+		act(async () => {
+			result.current.chooseKind(kind);
+			await form.transport.settled();
+		});
+	await choose("secure-note");
+	expect(result.current.isMissingSome).toBe(true);
+	expect(result.current.isChanged).toBe(true);
+	await choose("login");
+	expect(result.current.isMissingSome).toBe(false);
+	expect(text()).toMatchObject({ title: "Netflix", password: "secret" });
+	await suggest({ website: "netflix.com" });
+	expect(text().url).toBe("netflix.com");
+});

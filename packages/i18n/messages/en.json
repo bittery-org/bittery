@@ -774,6 +774,7 @@
 	"form_problem_email": "This is not an email address yet.",
 	"form_leave_title": "Discard your changes?",
 	"form_leave_text": "What you changed in “{title}” is not saved yet.",
+	"form_kind_leftover": "Some of what you entered does not fit this kind and will not be saved. Switch back and it is there again.",
 	"form_new_leave_title": "Discard the new item?",
 	"form_new_leave_text": "You have not saved it yet.",
 	"form_leave": "Discard",

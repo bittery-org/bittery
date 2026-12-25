@@ -32,12 +32,7 @@ import {
 import { type ReactNode, useState } from "react";
 import { useLeave, useLoss } from "../frame/leaving";
 import { useUploadFile } from "../runtime/use-runtime-item-attachments";
-import {
-	type Draft,
-	type FileChanges,
-	newDraft,
-	withCategory,
-} from "./entry/draft";
+import { type Draft, type FileChanges, newDraft } from "./entry/draft";
 import { EntryForm } from "./entry/entry-form";
 import { type ItemChange, useEntryForm } from "./entry/use-entry-form";
 import { kindName } from "./item-kind";
@@ -94,7 +89,11 @@ function NewItem({
 	const { m } = useI18n();
 	const me = useRuntimeAccountIdentity();
 	const { accountId } = useItems();
-	const [start] = useState(() => newDraft("login", vaultId, title));
+	const [start] = useState((): Draft => {
+		const draft = newDraft("login", vaultId, title);
+		const cardholderName = me?.name ?? "";
+		return { ...draft, text: { ...draft.text, cardholderName } };
+	});
 	const form = useEntryForm({ accountId: accountId ?? "", start });
 	const uploadFile = useUploadFile();
 	const [left, setLeft] = useState<{
@@ -113,16 +112,6 @@ function NewItem({
 			: null,
 	);
 	const { draft } = form;
-	const chooseKind = (category: ItemCategory) => {
-		const next = newDraft(category, draft.vaultId);
-		const holder =
-			category === "credit-card" ? { cardholderName: me?.name ?? "" } : {};
-		const withHolder = (each: Draft): Draft => ({
-			...each,
-			text: { ...each.text, ...holder },
-		});
-		form.startOver(withHolder(next), withHolder(withCategory(draft, category)));
-	};
 	/** The Item does not wait for its files. Whatever does not arrive stays here for another try. */
 	const sendFiles = async (created: CreatedItem, files: readonly NewFile[]) => {
 		const { accountId, itemId } = created;
@@ -151,7 +140,7 @@ function NewItem({
 		<>
 			<DialogHeader>
 				<DialogTitle className="flex h-6 items-center phone:h-15">
-					<KindChoice kind={draft.category} onChoose={chooseKind} />
+					<KindChoice kind={draft.category} onChoose={form.chooseKind} />
 				</DialogTitle>
 			</DialogHeader>
 			<EntryForm
@@ -167,7 +156,13 @@ function NewItem({
 					const created = await onCreate(finished.category, change);
 					if (created) await sendFiles(created, change.files.added);
 				}}
-			/>
+			>
+				{form.isMissingSome && (
+					<p role="status" className="text-pretty text-ink-soft text-small">
+						{m.form_kind_leftover()}
+					</p>
+				)}
+			</EntryForm>
 		</>
 	);
 }
