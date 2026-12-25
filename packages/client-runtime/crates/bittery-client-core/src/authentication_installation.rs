@@ -256,7 +256,6 @@ pub(crate) fn prepare_quick_unlock(
 ) -> Result<PreparedQuickUnlock, RuntimeError> {
     if verified.normalized_server_url != metadata.normalized_server_url
         || verified.user.id != metadata.user_id
-        || verified.kdf_profile != metadata.pinned_kdf_profile
     {
         return Err(RuntimeError::new(
             RuntimeErrorCode::AuthenticationUnavailable,
@@ -291,7 +290,8 @@ pub(crate) fn prepare_quick_unlock(
         metadata.added_at_ms,
         metadata.last_active_at_ms,
         metadata.insecure_transport_confirmed,
-        metadata.pinned_kdf_profile,
+        // Another device may have made it stronger.
+        authenticated.kdf_profile.clone(),
     )?;
     updated_metadata.door = metadata.door;
     let updated_quick_unlock = quick_unlock.record_master_password_entry(authenticated.now_ms)?;

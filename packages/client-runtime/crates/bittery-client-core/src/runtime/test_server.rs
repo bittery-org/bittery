@@ -41,8 +41,11 @@ pub(super) struct Credentials {
 }
 
 impl Credentials {
-    fn new(password: &str) -> Self {
-        let created = crate::account_keys::AccountCredentials::create(EMAIL, password, SECRET_KEY);
+    fn new(password: &str, iterations: Option<u32>) -> Self {
+        let mut kdf = bittery_crypto_core::current_kdf_profile();
+        kdf.iterations = iterations.unwrap_or(kdf.iterations);
+        let created =
+            crate::account_keys::AccountCredentials::with_profile(EMAIL, password, SECRET_KEY, kdf);
         let created = created.unwrap();
         let private_key = &rsa_identity().private_key;
         let sealed = bittery_crypto_core::encrypt(private_key, &*created.master_unlock_key);
@@ -57,7 +60,7 @@ impl Credentials {
     /// Those of every new Server.
     pub(super) fn first() -> &'static Self {
         static FIRST: std::sync::OnceLock<Credentials> = std::sync::OnceLock::new();
-        FIRST.get_or_init(|| Self::new(PASSWORD))
+        FIRST.get_or_init(|| Self::new(PASSWORD, None))
     }
 }
 
@@ -504,7 +507,8 @@ impl ServerState {
 
     /// The person changes the master password on another device.
     pub(super) fn change_password(&mut self, password: &str) {
-        let old = std::mem::replace(&mut self.credentials, Credentials::new(password));
+        let new = Credentials::new(password, self.kdf_iterations);
+        let old = std::mem::replace(&mut self.credentials, new);
         let new = self.credentials.master_unlock_key;
         for vault in &mut self.vaults {
             if vault.holds == Holds::AsOwner {
@@ -1375,6 +1379,8 @@ impl ServerState {
             completed(200, &self.me())
         } else if path == "/api/v1/users/me/kit-check" {
             self.kit_checked_at = Some(CREATED_AT);
+            completed(200, &json!({ "success": true }))
+        } else if path == "/api/v1/users/me/recovery-key" {
             completed(200, &json!({ "success": true }))
         } else if path == "/api/v1/users/me/password-changes" {
             self.take_credentials(&request.json());

@@ -35,7 +35,15 @@ impl AccountCredentials {
         master_password: &str,
         secret_key: &str,
     ) -> Result<Self, RuntimeError> {
-        let kdf_profile = current_kdf_profile();
+        Self::with_profile(email, master_password, secret_key, current_kdf_profile())
+    }
+
+    pub(crate) fn with_profile(
+        email: &str,
+        master_password: &str,
+        secret_key: &str,
+        kdf_profile: KdfProfile,
+    ) -> Result<Self, RuntimeError> {
         let master_key = account_master_key(email, master_password, secret_key, &kdf_profile)?;
         let keys = derive_keys_from_master_key(master_key.as_slice(), email)
             .map_err(|_| RuntimeError::invariant("Account keys could not be derived"))?;
