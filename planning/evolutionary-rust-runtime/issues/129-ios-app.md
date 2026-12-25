@@ -12,8 +12,9 @@ differs from Android and why: [ios-design.md](../ios-design.md). Everything else
 4. AutoFill, one-time codes and passkeys through the credential provider extension of the system
 5. Leaving the workshop: smoke test, signing, version, privacy manifest, CI
 
-Steps 1 to 4 are done, and so are the version, the privacy manifest and CI. The smoke test is missing. Nobody has decided yet
-who signs and where the app is published, and the release workflow does not build it.
+All five steps are done. `apps/ios/smoke-test.sh` runs the published build against a real Server; CI does not start it. What is
+left is for a person: the checks on an iPhone (section 6 of the design), who signs, and where the app is published. The release
+workflow does not build it yet.
 
 Importing from other managers and the administration stay on the Web, and the app says so.
 

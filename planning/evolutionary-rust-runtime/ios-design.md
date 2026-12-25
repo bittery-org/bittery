@@ -51,6 +51,8 @@ apps/ios/
   `@MainActor @Observable`, one for each screen. JSON is read away from the main thread.
 - The gate is decided from `runtimeStatus`, as on Android. The places behind it are IDs in memory. After the process ended the
   app starts at the list, so there is no saved state that could hold anything.
+- What somebody is writing goes to Core a second after the last letter, and at once when they leave the app. Core keeps it sealed
+  and only in memory (`KeepDraft`), so the form is open again after a Lock. Chosen files are not part of it, and the form says so.
 
 ## 4. Security, where the means differ
 
@@ -177,10 +179,10 @@ none above 2048 pixels and draw it with 256 at most.
 
 **What was proved, and what was not**
 
-| | On a simulator (iOS 26.5) | On an iPhone |
+| | On a simulator (iOS 26.5 and 18.6) | On an iPhone |
 | --- | --- | --- |
 | App Group and Keychain group without a team in the repository | Yes | Needs a team |
-| Memory | 38 MB while locked, at most 49 MB while the key comes out of the master password (debug build, few Items) | Open, also with 1,500 Items |
+| Memory | 38 MB while locked, at most 49 MB while the key comes out of the master password, and 44 MB with a list of 1,386 Items (debug build) | Open |
 | The app shows after `wake` what the extension wrote, and sends it | Yes | Open |
 | The extension writes while the app sleeps, and iOS ends neither | Yes | Open |
 | Passkeys that iOS does not know from its suggestions | It says that there are none, and offers Bittery one step further | Open |
@@ -198,11 +200,11 @@ If a backup or iCloud has the suggestions, the question to the person has to say
 | Models with `FakeCore` (Swift Testing) | The decisions Swift makes |
 | `RealCoreTests` with a real Server, on a simulator | The real binding, JSON, threads and freeing |
 | `DeviceKeysTests`, on a simulator | The Keychain |
-| `SmokeTests` against the real Server, on a simulator | The product works |
+| `SmokeTests` against the real Server, on a simulator (`apps/ios/smoke-test.sh`) | The product works, as it is published |
 
 By hand on a real iPhone, because a simulator has no Secure Enclave with a real finger or face: Face ID, a newly added face,
 file protection while the phone is locked, the picture in the app switcher, the clipboard after 30 seconds, the camera, Auto-lock
-in the pocket.
+in the pocket, AutoFill and passkeys in Safari and in other apps, and everything that is open in the table above.
 
 ## 7. Decided
 

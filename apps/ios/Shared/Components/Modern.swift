@@ -117,3 +117,8 @@ struct BarGap: ToolbarContent {
 		if #available(iOS 26, *) { ToolbarSpacer(.fixed, placement: .topBarTrailing) }
 	}
 }
+
+extension SearchFieldPlacement {
+	/// Always there. Before iOS 26 the field would hide behind the title until somebody pulls the page down.
+	static var inSight: SearchFieldPlacement { if #available(iOS 26, *) { .automatic } else { .navigationBarDrawer(displayMode: .always) } }
+}
