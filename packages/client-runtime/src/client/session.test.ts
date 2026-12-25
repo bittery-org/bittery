@@ -68,14 +68,28 @@ describe("active Account reconciliation", () => {
 		release();
 	});
 
-	test("a stored pointer the catalog denies never wins", async () => {
-		const storage = createMemoryActiveAccountStorage("account-removed");
-		const { client, session, release } = await openSession(storage, [
-			account("account-1", "locked"),
-			account("account-2", "locked"),
-		]);
+	test("without a pointer that counts, an Account that is still here comes first", async () => {
+		for (const [accounts, here] of [
+			[["signedOut", "signedOut", "locked"], "account-2"],
+			[["signedOut", "locked", "unlocked"], "account-2"],
+			[["locked", "signedOut", "signedOut"], "account-0"],
+		] as const)
+			for (const stored of ["account-removed", null]) {
+				const { client, session, release } = await openSession(
+					createMemoryActiveAccountStorage(stored),
+					accounts.map((access, at) => account(`account-${at}`, access)),
+				);
+				expect(client.resolveAccount()).toBe(here);
+				expect(session.getSnapshot().accountId).toBe(here);
+				release();
+			}
+	});
 
-		expect(client.resolveAccount()).toBe(null);
+	test("where every Account has ended, nobody is chosen", async () => {
+		const { session, release } = await openSession(
+			createMemoryActiveAccountStorage("account-removed"),
+			[account("account-1", "signedOut"), account("account-2", "signedOut")],
+		);
 		expect(session.getSnapshot()).toMatchObject({
 			state: "missing",
 			accountId: null,

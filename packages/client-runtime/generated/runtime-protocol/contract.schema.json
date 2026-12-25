@@ -7178,6 +7178,13 @@
                 "type": "string"
               }
             },
+            "targetVaultId": {
+              "description": "The Vault that the Item goes to with this edit. It is one change, so nobody in the Vault that it\nleaves gets the new content, also when the Server refuses it. New files and new names follow\nafterwards, each with `vault_id`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "type": {
               "type": "string",
               "const": "updateItem"
@@ -7190,6 +7197,28 @@
             "itemId",
             "guard",
             "draft"
+          ]
+        },
+        {
+          "description": "How many Items go when this Vault is deleted, with those that nobody can read.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "countVaultItems"
+            },
+            "vaultId": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "vaultId"
           ]
         },
         {
@@ -8337,6 +8366,13 @@
             "type": {
               "type": "string",
               "const": "renameAttachment"
+            },
+            "vaultId": {
+              "description": "Where the Item has to be. If it is somewhere else by then, the Server hears nothing.",
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "additionalProperties": false,
@@ -8359,6 +8395,13 @@
             "type": {
               "type": "string",
               "const": "deleteAttachment"
+            },
+            "vaultId": {
+              "description": "As in `RenameAttachment`.",
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "additionalProperties": false,
@@ -8490,6 +8533,13 @@
             "type": {
               "type": "string",
               "const": "uploadAttachment"
+            },
+            "vaultId": {
+              "description": "As in `RenameAttachment`.",
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "additionalProperties": false,
@@ -10591,6 +10641,32 @@
           "required": [
             "type",
             "count"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "items": {
+              "description": "Without those in the Trash.",
+              "type": "integer",
+              "maximum": 4294967295,
+              "minimum": 0
+            },
+            "trashed": {
+              "type": "integer",
+              "maximum": 4294967295,
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "vaultItemsCounted"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "items",
+            "trashed"
           ]
         },
         {

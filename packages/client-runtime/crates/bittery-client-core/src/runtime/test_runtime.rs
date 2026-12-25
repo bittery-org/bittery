@@ -1209,6 +1209,7 @@ impl TestRuntime {
             guard: shown.edit_guard.expect("the Item can be edited"),
             draft,
             removed_passkeys: Vec::new(),
+            target_vault_id: None,
         }
     }
 }
@@ -1247,6 +1248,7 @@ pub(super) fn upload(item_id: &str, content: &[u8]) -> RuntimeRequest {
         name: "report.txt".into(),
         content_type: "text/plain".into(),
         file_size: content.len() as u64,
+        vault_id: None,
     }
 }
 

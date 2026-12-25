@@ -3004,12 +3004,7 @@ async fn create_vault_rejects_every_malformed_intent_before_domain_history() {
                 json!("Valid Vault"),
             ),
             ("long-id", "a".repeat(65), "name", json!("Valid Vault")),
-            (
-                "short-name",
-                "invalid-short-name".into(),
-                "name",
-                json!("x"),
-            ),
+            ("blank-name", "invalid-blank-name".into(), "name", json!("")),
             (
                 "trim-name",
                 "invalid-trim-name".into(),
@@ -4486,6 +4481,18 @@ async fn vault_management_handlers_enforce_access_and_validation() {
 				"create_vault",
 				"team_membership_required",
 			);
+
+			for (method, path, body, kind) in [
+				(Method::PUT, "", json!({ "name": "X", "vaultType": "personal", "encryptedVaultKey": "wrapped", "icon": "lock" }), "create_vault"),
+				(Method::POST, "/metadata-updates", json!({ "name": "Y" }), "update_vault"),
+			] {
+				let one_character = app
+					.api_json(method, &format!("/api/v1/vaults/vault_one_character{path}"), Some(body), idempotency_headers(&solo_session.token, kind))
+					.await;
+				one_character.assert_contract_status();
+				assert_eq!(one_character.body["kind"], kind);
+				assert_eq!(one_character.body["result"]["status"], "applied");
+			}
 
 			let blank_update_response = app
 				.api_json(Method::PATCH, &format!("/api/v1/vaults/{}", fixture.main_vault_id), Some(json!({ "name": "   " })), owner_headers.clone())

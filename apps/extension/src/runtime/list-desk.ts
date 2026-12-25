@@ -655,7 +655,6 @@ async function find(
 						choices: [],
 					}
 				: null;
-		if (logins.length === 0) return null;
 		const hasTwins = new Set(logins.map(({ title }) => title)).size > 1;
 		return listOf(
 			kind,

@@ -134,6 +134,7 @@ import com.bittery.mobile.ui.items.entry.Saved
 import com.bittery.mobile.ui.items.isSecret
 import com.bittery.mobile.ui.items.placeOf
 import com.bittery.mobile.ui.items.unsaved.UnsavedBar
+import com.bittery.mobile.ui.items.unsaved.UnsavedNotice
 import com.bittery.mobile.ui.items.unsaved.UnsavedScreen
 import com.bittery.mobile.ui.items.unsaved.VersionQuestion
 import com.bittery.mobile.ui.outside.SessionEndedQuestion
@@ -215,6 +216,12 @@ fun MainScreen(graph: AppGraph, root: RootViewModel, shown: Root.Main, places: N
 		val team = viewModel { TeamViewModel(graph.core, accountId, messages, graph.words, graph.vaultDeeds.memoryOf(accountId)) }
 		val security = viewModel { SecurityViewModel(graph.core, accountId, messages, graph.words) }
 		val copies = rowCopies(graph.copying, accountId)
+		var before by remember { mutableStateOf(places.toList()) }
+		val here = places.toList()
+		LaunchedEffect(here) {
+			if (here.endsSearch(before)) items.query.clearText()
+			before = here
+		}
 		// What somebody was looking for is no part of the saved state.
 		var newTitle by remember { mutableStateOf("") }
 		fun make(title: String) {
@@ -232,11 +239,7 @@ when {
 				onPerson = { isAccountOpen = true },
 				notice = {
 					Waiting(graph.core, account, root)
-					val count = ways?.unsaved?.size ?: 0
-					if (count > 0)
-						WaitingNotice(if (count == 1) stringResource(R.string.unsaved_notice) else stringResource(R.string.unsaved_notice_plural, count), stringResource(R.string.unsaved_notice_action)) {
-							places.open(Place.Unsaved)
-						}
+					UnsavedNotice(ways?.unsaved.orEmpty(), accountId, graph.deeds) { wasLeft -> places.open(Place.Unsaved(wasLeft)) }
 				},
 			) {
 				val found = items.found.collectAsStateWithLifecycle().value
@@ -279,8 +282,8 @@ when {
 									onNew = ::make,
 									onNewVault = { places.open(Place.NewVault) },
 									today = { TeamToday(graph.core, team, ways?.vaults.orEmpty(), graph.vaultDeeds, accountId) { places.goTo(MainPlace.Team) } },
-									vaultHead = { vault, count, isClosed ->
-									VaultHead(vault, count, isClosed, accountId, account.shownName, graph.vaultDeeds, vaultWays(places) { items.goTo(ItemPlace.Everything) })
+									vaultHead = { vault, isClosed ->
+									VaultHead(vault, isClosed, accountId, account.shownName, graph.vaultDeeds, vaultWays(places) { items.goTo(ItemPlace.Everything) })
 									},
 								)
 							}
@@ -291,7 +294,8 @@ when {
 								model,
 								ways?.vaults.orEmpty(),
 								tagColor = { tag -> ways?.tags?.find { it.name == tag }?.color?.toInt() ?: 0 },
-								itemActions(graph, accountId, model, ways?.vaults.orEmpty(), onUnsaved = { places.open(Place.Unsaved) }) { tag ->
+								itemActions(graph, accountId, model, ways?.vaults.orEmpty(), onUnsaved = { places.open(Place.Unsaved()) }) { tag ->
+									items.query.clearText()
 									items.goTo(ItemPlace.Tag(tag))
 									places.goTo(MainPlace.Items)
 								},
@@ -342,7 +346,7 @@ when {
 						}
 						entry<Place.NewItem> { place -> Form(graph, account, itemId = null, place.vaultId, ways, isTravelling = travel, places, newTitle, onNew = items.query::clearText) }
 						entry<Place.EditItem> { place -> Form(graph, account, place.itemId, vaultId = null, ways, isTravelling = travel, places) }
-						entry<Place.Unsaved> { ways?.let { UnsavedScreen(it, accountId, graph.deeds, onOpen = { id -> places.open(Place.Item(id)) }) { places.removeLastOrNull() } } }
+						entry<Place.Unsaved> { place -> ways?.let { UnsavedScreen(it, accountId, account.shownName, place.wasLeft, graph.deeds, graph.vaultDeeds, onOpen = { id -> places.open(Place.Item(id)) }) { places.removeLastOrNull() } } }
 						entry<Place.NewVault> { VaultForm(graph, accountId, vaultId = null, items.places, team, places, onNew = { items.goTo(ItemPlace.Vault(it)) }) }
 						entry<Place.EditVault> { place -> VaultForm(graph, accountId, place.vaultId, items.places, team, places) }
 						entry<Place.Members> { place ->
@@ -611,9 +615,13 @@ private fun Form(
 	}
 	LeavesWith(model.listed?.vaultId, isTravelling, ways, places)
 	EntryScreen(model, ways, onNewVault = { name -> graph.vaultDeeds.make(account.accountId, name) }, onBack = { places.removeLastOrNull() }) { saved ->
-		if (saved !is Saved.Problem) places.removeLastOrNull()
+		if (saved !is Saved.Problem && saved !is Saved.FilesMissing) places.removeLastOrNull()
 		when (saved) {
 			is Saved.Problem -> messages.say(Message(words.getString(saved.text), isProblem = true))
+			is Saved.FilesMissing -> {
+				val what = if (saved.count == 1) words.getString(R.string.files_left_title, saved.title) else words.getString(R.string.files_left_title_many, saved.title, saved.count.toString())
+				messages.say(Message("$what. ${words.getString(saved.text)}", isProblem = true, about = setOf(account.accountId)))
+			}
 			is Saved.NotSaved -> messages.say(Message(words.getString(R.string.unsaved_status), isProblem = true))
 			is Saved.Done -> {
 				if (itemId == null) {

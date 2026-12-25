@@ -23,6 +23,7 @@ import { daysInTrash, daysLeft } from "./trash-days";
 export function TrashPage() {
 	const { m } = useI18n();
 	const { trashedItems, state } = useItems();
+	const { canWrite } = useItemActions();
 	/** One of them, or all. */
 	const [doomed, setDoomed] = useState<readonly Item[]>([]);
 	const items = useMemo(
@@ -34,12 +35,14 @@ export function TrashPage() {
 	);
 	if (state === "loading") return <LoadingRows label={m.items_loading()} />;
 	const isEmpty = items.length === 0;
+	/** Whoever only reads a Vault takes nothing out of it, also not out of its Trash. */
+	const own = items.filter(canWrite);
 	return (
 		<>
 			<AsideTitle title={m.trash()}>
-				{!isEmpty && (
+				{own.length > 0 && (
 					<Button
-						onClick={() => setDoomed(items)}
+						onClick={() => setDoomed(own)}
 						data-testid="empty-trash-button"
 					>
 						<IconTrash />
@@ -64,7 +67,11 @@ export function TrashPage() {
 					))}
 				</AsideRows>
 			)}
-			<DeleteQuestion items={doomed} onClose={() => setDoomed([])} />
+			<DeleteQuestion
+				items={doomed}
+				kept={items.length - own.length}
+				onClose={() => setDoomed([])}
+			/>
 		</>
 	);
 }
@@ -72,7 +79,7 @@ export function TrashPage() {
 function TrashRow({ item, onDelete }: { item: Item; onDelete: () => void }) {
 	const { m } = useI18n();
 	const { vaultById } = useItems();
-	const { restore } = useItemActions();
+	const { restore, canWrite } = useItemActions();
 	const vault = vaultById.get(item.vaultId)?.name;
 	const title = item.title || m.untitled();
 	const days = daysInTrash(item.deletedAt);
@@ -122,27 +129,29 @@ function TrashRow({ item, onDelete }: { item: Item; onDelete: () => void }) {
 				</>
 			}
 			actions={
-				<span className="relative flex items-center gap-1 phone:-mr-2 phone:gap-2">
-					<Button
-						variant="quiet"
-						aria-label={m.trash_restore_named({ title })}
-						data-testid="trash-restore-button"
-						data-item-id={item.id}
-						onClick={() => void restore(item)}
-						className="phone:h-11 phone:px-2"
-					>
-						{m.restore()}
-					</Button>
-					<IconButton
-						label={m.delete_for_good_named({ title })}
-						data-testid="trash-delete-button"
-						data-item-id={item.id}
-						onClick={onDelete}
-						className="text-ink-quiet phone:size-11"
-					>
-						<IconTrash />
-					</IconButton>
-				</span>
+				canWrite(item) && (
+					<span className="relative flex items-center gap-1 phone:-mr-2 phone:gap-2">
+						<Button
+							variant="quiet"
+							aria-label={m.trash_restore_named({ title })}
+							data-testid="trash-restore-button"
+							data-item-id={item.id}
+							onClick={() => void restore(item)}
+							className="phone:h-11 phone:px-2"
+						>
+							{m.restore()}
+						</Button>
+						<IconButton
+							label={m.delete_for_good_named({ title })}
+							data-testid="trash-delete-button"
+							data-item-id={item.id}
+							onClick={onDelete}
+							className="text-ink-quiet phone:size-11"
+						>
+							<IconTrash />
+						</IconButton>
+					</span>
+				)
 			}
 		/>
 	);
@@ -151,9 +160,12 @@ function TrashRow({ item, onDelete }: { item: Item; onDelete: () => void }) {
 /** Nobody can take this back, so it is asked, for one Item and for all of them. */
 function DeleteQuestion({
 	items,
+	kept,
 	onClose,
 }: {
 	items: readonly Item[];
+	/** How many stay when somebody empties the Trash. */
+	kept: number;
 	onClose: () => void;
 }) {
 	const { m } = useI18n();
@@ -167,16 +179,33 @@ function DeleteQuestion({
 	const isAll = asked.length > 1;
 	const run = async () => {
 		setIsDeleting(true);
-		try {
-			for (const { id, vaultId, accountId } of items)
+		let deleted = 0;
+		let problem: unknown;
+		for (const { id, vaultId, accountId } of items)
+			try {
 				await deleteForGood.mutateAsync({ itemId: id, vaultId, accountId });
-			toast(isAll ? m.trash_emptied() : m.deleted_for_good());
-			onClose();
-		} catch (error) {
-			if (!isCancelled(error)) toast.error(errorText(error));
-		} finally {
-			setIsDeleting(false);
-		}
+				deleted += 1;
+			} catch (error) {
+				// The Account is locked, and nothing more happens.
+				if (isCancelled(error)) return setIsDeleting(false);
+				problem ??= error;
+			}
+		setIsDeleting(false);
+		if (problem) {
+			toast.error(errorText(problem), {
+				description:
+					deleted > 1 ? m.trash_deleted_many({ count: deleted }) : undefined,
+			});
+			if (deleted === 0) return;
+		} else
+			toast(
+				!isAll
+					? m.deleted_for_good()
+					: kept > 0
+						? m.trash_deleted_many({ count: deleted })
+						: m.trash_emptied(),
+			);
+		onClose();
 	};
 	return (
 		<Question
@@ -189,7 +218,14 @@ function DeleteQuestion({
 			}
 			description={
 				isAll
-					? m.trash_empty_text({ count: asked.length })
+					? [
+							m.trash_empty_text({ count: asked.length }),
+							kept === 1
+								? m.trash_kept_one()
+								: kept > 1 && m.trash_kept({ count: kept }),
+						]
+							.filter(Boolean)
+							.join(" ")
 					: m.trash_delete_text()
 			}
 			cancelLabel={m.cancel()}

@@ -4,18 +4,18 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -49,6 +49,12 @@ import com.bittery.mobile.ui.theme.look
 import com.bittery.mobile.ui.theme.medium
 import com.bittery.mobile.ui.theme.surface
 
+/** From this size of the text on, the Vault gets a line of its own. */
+private const val LARGE_FONT = 1.3f
+
+/** The rest belongs to the name and to whose it is. */
+private val WIDEST_VAULT = 120.dp
+
 /** What a row shows of the copies that are made in it. */
 class RowCopies(val copied: Copied?, val next: NextStep?, val onCopy: (ListedItem, ItemStep) -> Unit)
 
@@ -68,7 +74,9 @@ fun ItemRow(
 	reason: HitReason? = null,
 ) {
 	val steps = quickSteps(item, copies.next)
-	val copyWords = steps.associateWith { stringResource(R.string.item_copy_step, stringResource(it.label)) }
+	// Two logins with the same name belong to different customers, so TalkBack says which one is copied.
+	val copyWords = steps.associateWith { listOfNotNull(stringResource(R.string.item_copy_step, stringResource(it.label)), vault?.name).joinToString(", ") }
+	val isLarge = LocalDensity.current.fontScale >= LARGE_FONT
 	Row(
 		modifier.fillMaxWidth()
 			.clickable(onClick = onOpen)
@@ -87,8 +95,9 @@ fun ItemRow(
 	) {
 		ItemTile(item)
 		Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
-			Title(item, query, vault.takeIf { hasManyVaults })
-			Below(item, query, reason, vault.takeIf { !hasManyVaults })
+			Title(item, query, vault.takeIf { hasManyVaults && !isLarge })
+			Below(item, query, reason, vault.takeIf { !hasManyVaults && !isLarge })
+			if (isLarge && vault != null) VaultWord(vault, query, hasSign = true)
 		}
 		Row(Modifier.clearAndSetSemantics {}) {
 			for (step in steps) QuickCopy(item, step, copies)
@@ -110,7 +119,7 @@ private fun Title(item: ListedItem, query: String, vault: VaultProjection?) {
 			style = Type.row.medium,
 		)
 		if (vault != null)
-			Text(vault.name, Modifier.weight(0.6f, fill = false), look.inkSoft, overflow = TextOverflow.Ellipsis, maxLines = 1, style = Type.small)
+			VaultWord(vault, query, hasSign = false, Modifier.widthIn(max = WIDEST_VAULT))
 		if (item.favorite) {
 			val said = stringResource(R.string.item_favorite)
 			Sign(R.drawable.star_full, Modifier.semantics { contentDescription = said }, 12.dp, look.inkQuiet)
@@ -122,23 +131,26 @@ private fun Title(item: ListedItem, query: String, vault: VaultProjection?) {
 	}
 }
 
-/** Whose it is and where it lies. What does not fit any more is left out as a whole. */
+/** Whose it is and where it lies. */
 @Composable
 private fun Below(item: ListedItem, query: String, reason: HitReason?, vault: VaultProjection?) {
 	val detail = if (reason != null) reasonText(reason) else foundText(detailOf(item), query)
-	FlowRow(
-		horizontalArrangement = Arrangement.spacedBy(10.dp),
-		itemVerticalAlignment = Alignment.CenterVertically,
-		maxLines = 1,
-	) {
+	Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
 		if (item.status == ItemProjectionStatus.Failed)
 			Text(stringResource(R.string.unsaved_status), color = look.dangerInk, maxLines = 1, style = Type.small)
 		if (detail.isNotEmpty())
-			Text(detail, color = look.inkSoft, overflow = TextOverflow.Ellipsis, maxLines = 1, style = Type.small)
-		if (vault != null) {
-			VaultSign(vault, size = 14.dp)
-			Text(foundText(vault.name, query), Modifier.offset(x = (-4).dp), look.inkSoft, maxLines = 1, style = Type.small)
-		}
+			Text(detail, Modifier.weight(1f, fill = false), look.inkSoft, overflow = TextOverflow.Ellipsis, maxLines = 1, style = Type.small)
+		if (vault != null) VaultWord(vault, query, hasSign = true, Modifier.widthIn(max = WIDEST_VAULT))
+	}
+}
+
+/** Where an Item lies. The short form is there so that somebody can tell the Vaults apart, so it is never cut. */
+@Composable
+private fun VaultWord(vault: VaultProjection, query: String, hasSign: Boolean, modifier: Modifier = Modifier) {
+	Row(modifier, Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+		if (hasSign) VaultSign(vault, size = 14.dp)
+		Text(foundText(vault.name, query), Modifier.weight(1f, fill = false), look.inkSoft, overflow = TextOverflow.Ellipsis, maxLines = 1, style = Type.small)
+		vault.shortForm?.let { Text(it, color = look.inkQuiet, maxLines = 1, softWrap = false, style = Type.small.medium) }
 	}
 }
 

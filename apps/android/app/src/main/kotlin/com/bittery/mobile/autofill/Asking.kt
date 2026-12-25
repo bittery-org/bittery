@@ -7,7 +7,6 @@ import android.content.pm.SigningInfo
 import android.text.TextUtils
 import com.bittery.mobile.R
 import com.bittery.mobile.core.protocol.PhoneApp
-import java.net.IDN
 import java.security.MessageDigest
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -44,20 +43,13 @@ data class Screen(
 )
 
 /**
- * As a browser writes it, so letters that only look alike show up as `xn--…`. Empty for a name that no website can
- * have: then it is a page all the same, and one without an address.
+ * Browsers write other letters as `xn--…`, so nobody can take one for another. Empty for every other name: then it is
+ * a page all the same, and one without an address. Bittery does not write it that way itself, because the rules for it
+ * have changed, and `faß.example` would become somebody else's website.
  */
-fun addressOf(scheme: String?, domain: String): String {
-	val host =
-		try {
-			IDN.toASCII(domain).lowercase()
-		} catch (_: IllegalArgumentException) {
-			""
-		}
-	return if (HOST.matches(host)) "${scheme ?: "http"}://$host" else ""
-}
+fun addressOf(scheme: String?, domain: String) = if (HOST.matches(domain)) "${scheme ?: "http"}://${domain.lowercase()}" else ""
 
-private val HOST = Regex("""[a-z0-9_-]+(\.[a-z0-9_-]+)*\.?|\[[0-9a-f:.]+]""")
+private val HOST = Regex("""[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*\.?|\[[0-9A-Fa-f:.]+]""")
 
 /** The browsers whose word about the open page counts: the name of the package, and the certificates of each. */
 fun browsersIn(list: String): Map<String, Set<String>> =

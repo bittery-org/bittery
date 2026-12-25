@@ -96,7 +96,7 @@ fn require_vault_manager(
 fn update_body(change: &VaultChange) -> Result<Vec<u8>, RuntimeError> {
     let mut fields = serde_json::Map::new();
     if let Some(name) = change.name.as_deref().map(str::trim) {
-        if !(2..=VAULT_NAME_MAX_CHARS).contains(&name.chars().count()) {
+        if !(1..=VAULT_NAME_MAX_CHARS).contains(&name.chars().count()) {
             return Err(outside_the_bounds());
         }
         fields.insert("name".into(), name.into());

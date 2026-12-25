@@ -92,6 +92,38 @@ async fn what_a_backup_does_not_have_stays_until_the_person_decides() {
     assert!(contents[&made.item_ids[0]].contains("Made today"));
 }
 
+/// What waited while the Server was away is sent before anybody asks what the Server has. It does not find
+/// the Item, and this Device still has it.
+#[tokio::test]
+async fn an_item_that_is_not_in_the_backup_stays_whatever_is_sent_about_it_first() {
+    let changes: [fn(&str) -> RuntimeRequest; 3] =
+        [favorite, |item_id| move_item(item_id, WORK), trash];
+    for change in changes {
+        let device = device().await;
+        let backup = device.server.state().backup();
+        let made = device.accept(create(HOME, "Made today")).await;
+        device.deliver().await;
+        device.wait_a_while().await;
+        device.server.state().offline = true;
+        device.accept(change(&made.item_ids[0])).await;
+        device.settle().await;
+        device.server.change(|state| {
+            state.restore(&backup);
+            state.offline = false;
+        });
+        device.wait_a_while().await;
+
+        let unsaved = device.unsaved().into_iter();
+        let lost: Vec<_> = unsaved.filter(|it| it.has_content).collect();
+        assert_eq!(lost.len(), 1, "{lost:?}");
+        assert_eq!(lost[0].rejection_code, "server_is_older");
+        assert_eq!(save_all(&device, None).await, (1, 0));
+        device.deliver().await;
+        let contents = device.server.contents();
+        assert!(contents[&made.item_ids[0]].contains("Made today"));
+    }
+}
+
 /// One click is enough, however many there are.
 #[tokio::test]
 async fn hundreds_of_items_come_back_in_one_step() {

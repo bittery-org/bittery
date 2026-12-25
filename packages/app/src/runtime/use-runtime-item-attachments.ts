@@ -23,13 +23,17 @@ export function useUploadFile() {
 	const runtime = useRuntimeClient();
 	return useRuntimeMutation({
 		accountId: ({ accountId }: FileUpload) => accountId,
-		mutationFn: ({ accountId, itemId, name, file }: FileUpload, signal) =>
+		mutationFn: (
+			{ accountId, itemId, name, file, vaultId }: FileUpload,
+			signal,
+		) =>
 			runtime.uploadAttachment(
 				{
 					accountId,
 					itemId,
 					name: name.trim() || file.name,
 					contentType: file.type.trim() || "application/octet-stream",
+					vaultId,
 				},
 				file,
 				{ signal },
@@ -42,7 +46,11 @@ interface FileUpload {
 	itemId: string;
 	name: string;
 	file: File;
+	/** Where the Item has to be by then, if it was on its way to another Vault. */
+	vaultId?: string;
 }
+
+type FileAddress = Pick<FileUpload, "vaultId"> & { attachmentId: string };
 
 /** The files of an Item. Everything that runs ends when the Account is locked or left. */
 export function useRuntimeItemAttachments(item: AttachmentOwner | null) {
@@ -69,21 +77,24 @@ export function useRuntimeItemAttachments(item: AttachmentOwner | null) {
 	const rename = useRuntimeMutation({
 		accountId: owner,
 		mutationFn: (
-			{ attachmentId, newName }: { attachmentId: string; newName: string },
+			{ attachmentId, newName, vaultId }: FileAddress & { newName: string },
 			signal,
 		) => {
 			const { accountId } = target();
 			return runtime.renameAttachment(
-				{ accountId, attachmentId, name: newName },
+				{ accountId, attachmentId, name: newName, vaultId },
 				{ signal },
 			);
 		},
 	});
 	const remove = useRuntimeMutation({
 		accountId: owner,
-		mutationFn: (attachmentId: string, signal) => {
+		mutationFn: ({ attachmentId, vaultId }: FileAddress, signal) => {
 			const { accountId } = target();
-			return runtime.deleteAttachment({ accountId, attachmentId }, { signal });
+			return runtime.deleteAttachment(
+				{ accountId, attachmentId, vaultId },
+				{ signal },
+			);
 		},
 	});
 

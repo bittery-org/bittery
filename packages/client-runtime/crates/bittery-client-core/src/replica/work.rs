@@ -30,6 +30,9 @@ pub(crate) struct OperationRecord {
     #[serde(with = "decimal_u64")]
     pub position: u64,
     pub kind: OperationKind,
+    /// A Move that also brings what the person wrote. Everything else about a Move follows the Item.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub edited: bool,
     pub target: ResourceRef,
     pub request: ImmutableHttpRequest,
     /// The Item as the person sees it until the Server has answered.
@@ -222,10 +225,11 @@ impl OperationRecord {
 
     /// Whether the person wrote something that exists nowhere else when this is refused.
     pub(crate) fn has_content(&self) -> bool {
-        matches!(
-            self.kind,
-            OperationKind::CreateItem | OperationKind::UpdateItem | OperationKind::ImportItems
-        )
+        self.edited
+            || matches!(
+                self.kind,
+                OperationKind::CreateItem | OperationKind::UpdateItem | OperationKind::ImportItems
+            )
     }
 
     /// Every Vault this is about: both sides of a Move, otherwise one.

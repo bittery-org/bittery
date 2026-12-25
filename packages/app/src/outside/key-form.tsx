@@ -1,6 +1,7 @@
 import { useI18n } from "@bittery/i18n/react";
 import { Button, cn, KeyField, Question } from "@bittery/ui";
 import { IconCamera, IconFileUp } from "@bittery/ui/icons";
+import { Link } from "@tanstack/react-router";
 import { type DragEvent, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import {
@@ -11,7 +12,7 @@ import {
 	SECRET_KEY,
 } from "../kit/keys";
 import { useKitReader } from "../kit/use-kit-reader";
-import { OutsideForm, QuietLinks, quietLink } from "./outside-page";
+import { OutsideForm, QuietLinks, quietLink, SmallPrint } from "./outside-page";
 
 /**
  * Asks for a key of the Emergency Kit: typed, from its file or with the camera. The way on opens once it
@@ -141,24 +142,30 @@ export function KeyForm({
 				</Button>
 			</OutsideForm>
 			<QuietLinks>
-				<button
-					type="button"
-					onClick={() => setIsMissing(true)}
-					className={quietLink}
-				>
-					{m.kit_missing()}
-				</button>
+				{isSecretKey ? (
+					// The Recovery Key alone is enough there.
+					<Link to="/recover" className={quietLink}>
+						{m.secret_key_lost()}
+					</Link>
+				) : (
+					<button
+						type="button"
+						onClick={() => setIsMissing(true)}
+						className={quietLink}
+					>
+						{m.kit_missing()}
+					</button>
+				)}
 				<button type="button" onClick={onBack} className={quietLink}>
 					{m.ui_back()}
 				</button>
 			</QuietLinks>
+			{isSecretKey && <SmallPrint>{m.kit_missing_sign_in()}</SmallPrint>}
 			<Question
 				open={isMissing}
 				onOpenChange={setIsMissing}
 				title={m.kit_missing_title()}
-				description={
-					isSecretKey ? m.kit_missing_sign_in() : m.kit_missing_recover()
-				}
+				description={m.kit_missing_recover()}
 				confirmLabel={m.understood()}
 				onConfirm={() => {}}
 			/>

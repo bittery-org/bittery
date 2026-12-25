@@ -5,7 +5,6 @@ import {
 	useDeleteItem,
 	useItemEditor,
 	useItems,
-	useMoveItem,
 	useRestoreItem,
 } from "@bittery/app/for-extension";
 import { toast } from "@bittery/ui";
@@ -30,7 +29,6 @@ export function Inside({
 	const { accountId, listedItems, vaultById } = useItems();
 	const page = usePageBelow(listedItems);
 	const editor = useItemEditor(accountId);
-	const moveItem = useMoveItem();
 	const deleteItem = useDeleteItem();
 	const restoreItem = useRestoreItem();
 	const [newIn, setNewIn] = useState<{ vaultId?: string } | null>(null);
@@ -45,11 +43,6 @@ export function Inside({
 		const { vaultId } = change;
 		if (!(await editor.submit(change, files)) || vaultId === item.vaultId)
 			return;
-		await moveItem.mutateAsync({
-			accountId: item.accountId,
-			itemId: item.id,
-			targetVaultId: vaultId,
-		});
 		const title = change.data?.title.trim() ?? item.title;
 		const vault = vaultById.get(vaultId)?.name ?? "";
 		toast(m.item_moved({ title, vault }));

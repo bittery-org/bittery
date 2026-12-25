@@ -66,8 +66,8 @@ final class RootModel {
 
 	var active: AccountStatus? { accounts.active(activeAccount.id) }
 	var others: [AccountStatus] { accounts.filter { $0.accountId != active?.accountId } }
-	/// Where "cancel" leads. There is nothing behind an Account that has ended as well.
-	var wayBack: AccountStatus? { others.first { $0.access != .signedOut } }
+	/// Where "cancel" leads: to an Account that is still here, or else to one that somebody can sign in to again.
+	var wayBack: AccountStatus? { others.first { $0.access != .signedOut } ?? others.first { $0.waitingReason != .accountDeleted } }
 
 	var lockedIds: [String] { accounts.filter { $0.access == .locked }.map(\.accountId).sorted() }
 
