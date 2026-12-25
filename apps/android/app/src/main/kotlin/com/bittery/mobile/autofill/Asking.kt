@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.content.pm.PackageManager.NameNotFoundException
 import android.content.pm.SigningInfo
+import android.text.TextUtils
 import com.bittery.mobile.R
 import com.bittery.mobile.core.protocol.PhoneApp
 import java.net.IDN
@@ -78,6 +79,9 @@ fun askingOf(app: PhoneApp, label: String, screen: Screen, browsers: Map<String,
 	}
 }
 
+private const val LONGEST_LABEL = 200
+private const val WIDEST_LABEL = 400f
+
 /** Looks at the apps of this phone. */
 class Callers(private val context: Context) {
 	private val packages = context.packageManager
@@ -113,7 +117,8 @@ class Callers(private val context: Context) {
 
 	private fun labelOf(packageName: String) =
 		try {
-			packages.getApplicationInfo(packageName, 0).loadLabel(packages).toString()
+			// An app writes its own name, and it could be a whole page of text.
+			TextUtils.makeSafeForPresentation(packages.getApplicationInfo(packageName, 0).loadLabel(packages).toString(), LONGEST_LABEL, WIDEST_LABEL, TextUtils.SAFE_STRING_FLAG_TRIM or TextUtils.SAFE_STRING_FLAG_FIRST_LINE).toString().ifEmpty { packageName }
 		} catch (_: NameNotFoundException) {
 			packageName
 		}

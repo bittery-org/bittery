@@ -51,20 +51,24 @@ import com.bittery.mobile.ui.theme.medium
 fun PasskeyPlaceScreen(desk: PasskeyDesk, accountId: String, caller: PasskeyCaller, wish: NewPasskeyWish, isWorking: Boolean, onCreate: (PasskeyChoice) -> Unit, onLeave: () -> Unit) {
 	var places by remember { mutableStateOf<List<PasskeyChoice>?>(null) }
 	var chosen by remember { mutableStateOf<PasskeyChoice?>(null) }
+	var isDenied by remember { mutableStateOf(false) }
 	LaunchedEffect(Unit) {
 		// Those of the Account that somebody looks at come first.
-		val found = desk.places(caller, wish).sortedByDescending { it.accountId == accountId }
+		val answer = desk.places(caller, wish)
+		isDenied = answer == null
+		val found = answer.orEmpty().sortedByDescending { it.accountId == accountId }
 		chosen = found.firstOrNull()
 		places = found
 	}
 	BackHandler(!isWorking, onLeave)
 	val all = places ?: return WaitingPage()
+	if (isDenied) return PasskeyTrouble(PasskeyOutcome.Failed(RuntimeErrorCode.AccessDenied), onLeave)
 	// A company can have many Vaults, so a new login is one line, and another Vault for it is a choice of its own.
 	val (logins, vaults) = all.partition { it.itemId != null }
 	val vault = chosen?.takeIf { it.itemId == null } ?: vaults.firstOrNull()
 	var isChoosing by remember { mutableStateOf(false) }
 	OutsidePage {
-		PageHead(stringResource(R.string.ext_passkey_ask_create), listOf(wish.rpName, wish.userName).filter(String::isNotEmpty).joinToString("  ·  "))
+		PageHead(stringResource(R.string.ext_passkey_ask_create), listOf(websiteOf(caller, wish), wish.userName).filter(String::isNotEmpty).joinToString("  ·  "))
 		if (all.isEmpty()) Text(stringResource(R.string.ext_passkey_ask_no_place), color = look.inkSoft)
 		else
 			Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -87,6 +91,9 @@ fun PasskeyPlaceScreen(desk: PasskeyDesk, accountId: String, caller: PasskeyCall
 			ask = stringResource(R.string.vault_find),
 		)
 }
+
+/** What Core checks, and not the name that the website gives itself. */
+private fun websiteOf(caller: PasskeyCaller, wish: NewPasskeyWish) = wish.rpId ?: (caller as? PasskeyCaller.Browser)?.origin?.substringAfter("://").orEmpty()
 
 /** The website wants to be sure who holds the phone. Core notes the answer by itself. */
 @Composable
