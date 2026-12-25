@@ -38,9 +38,37 @@ While both run, they lock and open together: unlock the desktop app, and the ext
 
 ## Filling in
 
-Click into a field for a user name or password. Bittery shows a list with the logins that fit the page. You can also click the sign of Bittery in the field, or press the arrow down key to get into the list. The window at the Bittery icon in the toolbar fills in as well.
+Click into a field for a user name or password. Bittery shows a list with the logins that fit the page, and one click fills in. While Bittery is locked, the list offers to unlock.
 
-Cards and addresses work in the same way.
+- **Type to find.** With several logins, type a part of the user name or the title into the field for the user name. Only what fits stays in the list. If nothing fits, it goes.
+- **With the keys.** In an empty field, **Enter** takes the marked login. The **arrow down** key leads into the list, and brings back one that is closed. **Escape** closes it.
+- **Another login** at the end of the list leads to all others.
+
+The window at the Bittery icon in the toolbar fills in as well.
+
+Cards and addresses have a list too. Each row says what goes into the page, and nothing else does. Typing does not search there.
+
+### With one shortcut
+
+Press `⌘⇧L` on a Mac, or `Ctrl+Shift+L` on Windows and Linux. Bittery fills in the login that you used last on this page.
+
+It does so at once only if the login is saved for exactly this address and the page is encrypted. Otherwise the list or the window opens, and you choose. You can change the keys at `chrome://extensions/shortcuts`.
+
+### With the right mouse button
+
+Click into a field with the right mouse button and choose **Bittery**:
+
+- **Fill in the login**
+- **Only the user name**, **Only the password** or **Only the code**, for this one field
+- **Strong password**, a new one
+
+The last four also work in a text field that Bittery does not recognise. If several logins fit, you choose one in the list.
+
+### One-time codes from a QR code
+
+A website that sets up one-time codes shows a QR code and asks for the first code. Click into the field for the code and choose **Set up one-time codes**. Bittery reads the QR code in the part of the page that you see, and shows which login gets it. After **Set up** it fills in the first code.
+
+This is offered if the page is encrypted and a login that you may change is saved for exactly this address, and as long as no login there has codes yet.
 
 <Callout type="tip">
 Your passwords are decrypted in the extension. Your server does not learn where you fill something in.
@@ -48,7 +76,11 @@ Your passwords are decrypted in the extension. Your server does not learn where 
 
 ## Saving new passwords
 
-When you sign up somewhere or change a password, Bittery offers a strong one in the field, and asks afterwards whether to save it. To add a login yourself, click **New** in the window of the extension.
+When you sign up somewhere or change a password, Bittery offers a strong one in the field.
+
+After you have signed in with something new, it asks whether to save it. Click the vault to choose another one. If you have many, type a part of the name to find it. A login with a password that Bittery made for this website is saved without a question if only you see the vault, and Bittery tells you where.
+
+To add a login yourself, click **New** in the window of the extension.
 
 ## If it does not work on a page
 
