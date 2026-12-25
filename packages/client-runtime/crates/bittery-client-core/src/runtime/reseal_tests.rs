@@ -6,7 +6,8 @@ use super::*;
 use crate::{
     http_transport::SerializedHttpExecutor,
     replica::{
-        AuthorityAttachmentRecord, AuthorityItemRecord, AuthorityVaultRecord, AuthorityVaultType,
+        AuthorityAttachmentRecord, AuthorityItemRecord, AuthorityVaultRecord, AuthorityVaultRole,
+        AuthorityVaultType, VaultMember,
     },
     test_fixtures::{
         personal_vault, rsa_identity, TEST_MASTER_UNLOCK_KEY, TEST_VAULT_ID, TEST_VAULT_KEY,
@@ -454,6 +455,15 @@ async fn setup(holds: Holds) -> Setup {
     let vaults = [TEST_VAULT_ID, TARGET].map(|id| AuthorityVaultRecord {
         vault_type: AuthorityVaultType::Team,
         encrypted_vault_key: wrapped(holds, id, &TEST_VAULT_KEY, 1),
+        members: vec![VaultMember {
+            user_id: "user-vera".into(),
+            name: "Vera".into(),
+            email: "vera@example.com".into(),
+            role: match holds {
+                Holds::AsOwner => AuthorityVaultRole::Admin,
+                Holds::AsMember => AuthorityVaultRole::Owner,
+            },
+        }],
         ..personal_vault(id, USER)
     });
     let mut item = existing_item();

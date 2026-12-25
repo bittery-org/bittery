@@ -14,13 +14,14 @@ use crate::{
     auth_http::SubmissionAnswer,
     authentication::try_authenticate,
     server_contract::{
-        KdfParamsRequest, RecoveryDataResponse, ResetPasswordRequest, SignupRequest,
+        EncryptedVaultKeyRequest, KdfParamsRequest, RecoveryDataResponse, ResetPasswordRequest,
+        SignupRequest,
     },
     AccountKeyKind, SecretString,
 };
 use bittery_crypto_core::{
-    generate_recovery_key, generate_secret_key, generate_uuid, get_secret_key_hint,
-    normalize_email, validate_recovery_key, KdfProfile,
+    derive_recovery_key_proof, generate_recovery_key, generate_secret_key, generate_uuid,
+    get_secret_key_hint, normalize_email, validate_recovery_key, KdfProfile,
 };
 
 /// Another Device can create a Vault or replace a Vault key between a read and the submission.
@@ -32,18 +33,31 @@ pub(super) enum AccountSetup {
         secret_key: Zeroizing<String>,
         recovery_key: Zeroizing<String>,
     },
-    Recovery {
-        server_url: String,
-        insecure_transport_confirmed: bool,
-        email: String,
-        recovery_token: Zeroizing<String>,
-    },
+    Recovery(Recovery),
     /// The person saves it before it counts.
     NewKey {
         account_id: AccountId,
         kind: AccountKeyKind,
         key: Zeroizing<String>,
     },
+}
+
+/// A recovery whose email address is proved.
+#[derive(Clone)]
+pub(super) struct Recovery {
+    server_url: String,
+    insecure_transport_confirmed: bool,
+    email: String,
+    recovery_token: Zeroizing<String>,
+    keys: Option<RecoveryKeys>,
+}
+
+#[derive(Clone)]
+struct RecoveryKeys {
+    /// The one that the person has typed. It opens the Account until the new ones count.
+    current: SecretString,
+    new_secret_key: SecretString,
+    new_recovery_key: SecretString,
 }
 
 /// The credentials that the Server was asked to store.
@@ -91,20 +105,26 @@ impl Runtime {
                 let accepted = token.is_some();
                 let mut access = self.access();
                 if !alive.is_over() {
-                    access.setup = token.map(|recovery_token| AccountSetup::Recovery {
-                        server_url,
-                        insecure_transport_confirmed,
-                        email,
-                        recovery_token,
+                    access.setup = token.map(|recovery_token| {
+                        AccountSetup::Recovery(Recovery {
+                            server_url,
+                            insecure_transport_confirmed,
+                            email,
+                            recovery_token,
+                            keys: None,
+                        })
                     });
                 }
                 Ok(RuntimeResponse::RecoveryCodeChecked { accepted })
             }
+            RuntimeRequest::PrepareRecovery { recovery_key } => {
+                self.prepare_recovery(alive, recovery_key, cancellation)
+                    .await
+            }
             RuntimeRequest::RecoverAccount {
-                recovery_key,
                 new_master_password,
             } => {
-                self.recover_account(alive, &recovery_key, &new_master_password, cancellation)
+                self.recover_account(alive, &new_master_password, cancellation)
                     .await
             }
             RuntimeRequest::DiscardAccountSetup => {
@@ -204,7 +224,7 @@ impl Runtime {
         let keys = NewAccountKeys::create(&user_id, &vault_id, &credentials.master_unlock_key)?;
         let mut request = SignupRequest {
             user_id: Some(user_id.clone()),
-            vault_id: Some(vault_id),
+            vault_id: Some(vault_id.clone()),
             email: email.clone(),
             invitation_token: invitation_token.map(|token| token.expose_for_delivery().to_owned()),
             name,
@@ -217,6 +237,7 @@ impl Runtime {
             encrypted_private_key: keys.encrypted_private_key,
             // The hint of either key is its first two segments.
             recovery_key_hint: get_secret_key_hint(&recovery_key),
+            recovery_key_proof: recovery_key_proof(&recovery_key)?,
             encrypted_vault_key: keys.encrypted_vault_key,
             kdf_params: kdf_params(&credentials.kdf_profile)?,
         };
@@ -237,79 +258,83 @@ impl Runtime {
         let evidence = AuthenticationInstallationEvidence::new(
             secret_key.to_string(),
             insecure_transport_confirmed,
-        );
+        )
+        .with_own_keys(vec![EncryptedVaultKeyRequest {
+            vault_id,
+            encrypted_vault_key: std::mem::take(&mut request.encrypted_vault_key),
+            vault_key_version: 1,
+        }]);
         Ok(RuntimeResponse::SignupCompleted {
             account_id: self.open_account(alive, verified, evidence).await,
         })
     }
 
+    /// Nothing changes yet: the person saves the new keys first, so that no lost reply locks them out.
+    async fn prepare_recovery(
+        &self,
+        alive: Alive,
+        recovery_key: SecretString,
+        cancellation: RequestCancellation,
+    ) -> Result<RuntimeResponse, RuntimeError> {
+        let mut recovery = self.take_recovery()?;
+        let opened = self.open_recovery(&alive, &recovery, &recovery_key, &cancellation);
+        if opened.await?.is_none() {
+            self.keep_recovery(&alive, recovery);
+            return Ok(RuntimeResponse::RecoveryKeyRejected);
+        }
+        let keys = RecoveryKeys {
+            current: recovery_key,
+            new_secret_key: SecretString::from(generate_secret_key()),
+            new_recovery_key: SecretString::from(generate_recovery_key()),
+        };
+        let response = RuntimeResponse::RecoveryPrepared {
+            secret_key: keys.new_secret_key.clone(),
+            recovery_key: keys.new_recovery_key.clone(),
+        };
+        recovery.keys = Some(keys);
+        self.keep_recovery(&alive, recovery);
+        Ok(response)
+    }
+
     async fn recover_account(
         &self,
         alive: Alive,
-        recovery_key: &str,
         new_master_password: &str,
         cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
-        let Some(AccountSetup::Recovery {
-            server_url,
-            insecure_transport_confirmed,
-            email,
-            recovery_token,
-        }) = self.access().setup.take()
-        else {
+        let recovery = self.take_recovery()?;
+        let Some(keys) = &recovery.keys else {
             return Err(setup_missing());
         };
-        let http = self.sessionless_http(&server_url, insecure_transport_confirmed)?;
-        // While the Server changed nothing, the person tries again with the same emailed code.
-        let keep_the_code = || {
-            let mut access = self.access();
-            if !alive.is_over() {
-                access.setup = Some(AccountSetup::Recovery {
-                    server_url: server_url.clone(),
-                    insecure_transport_confirmed,
-                    email: email.clone(),
-                    recovery_token: recovery_token.clone(),
-                });
-            }
-        };
+        let http =
+            self.sessionless_http(&recovery.server_url, recovery.insecure_transport_confirmed)?;
+        let email = &recovery.email;
         let open = || async {
-            let cancelled = cancellation.clone();
-            let opened = open_recovery(&http, &recovery_token, recovery_key, &email, cancelled);
-            let opened = alive.run(&cancellation, opened).await;
-            if match &opened {
-                Ok(opened) => opened.is_none(),
-                Err(error) => matches!(
-                    error.code,
-                    RuntimeErrorCode::ConnectionRequired
-                        | RuntimeErrorCode::RetryableTransport
-                        | RuntimeErrorCode::RateLimited
-                        | RuntimeErrorCode::ServerClosed
-                ),
-            } {
-                keep_the_code();
-            }
-            opened
+            self.open_recovery(&alive, &recovery, &keys.current, &cancellation)
+                .await?
+                // Somebody made a new Recovery Key since this one was checked.
+                .ok_or_else(not_applied)
         };
-        let Some((mut data, mut old_master_unlock_key)) = open().await? else {
-            return Ok(RuntimeResponse::RecoveryKeyRejected);
-        };
+        let (mut data, mut old_master_unlock_key) = open().await?;
 
-        let secret_key = Zeroizing::new(generate_secret_key());
-        let credentials = AccountCredentials::create(&email, new_master_password, &secret_key)?;
+        let credentials =
+            AccountCredentials::create(email, new_master_password, &keys.new_secret_key)?;
         let mut request = ResetPasswordRequest {
-            recovery_token: recovery_token.to_string(),
+            recovery_token: recovery.recovery_token.to_string(),
             encrypted_private_key: String::new(),
             encrypted_vault_keys: Vec::new(),
-            encrypted_master_key: credentials.seal_for_recovery(recovery_key, &email)?,
+            encrypted_master_key: credentials.seal_for_recovery(&keys.new_recovery_key, email)?,
             srp_salt: credentials.srp_salt,
             srp_verifier: credentials.srp_verifier,
-            recovery_key_hint: get_secret_key_hint(recovery_key),
-            secret_key_hint: Some(get_secret_key_hint(&secret_key)),
+            recovery_key_hint: get_secret_key_hint(&keys.new_recovery_key),
+            recovery_key_proof: recovery_key_proof(&keys.new_recovery_key)?,
+            current_recovery_key_proof: recovery_key_proof(&keys.current)?,
+            secret_key_hint: Some(get_secret_key_hint(&keys.new_secret_key)),
             kdf_params: kdf_params(&credentials.kdf_profile)?,
         };
         let mut submission = 1;
         let answer = loop {
-            let keys = ResealedAccountKeys::create(
+            let sealed = ResealedAccountKeys::create(
                 &data.user_id,
                 &data.encrypted_private_key,
                 data.vault_keys
@@ -318,8 +343,8 @@ impl Runtime {
                 &old_master_unlock_key,
                 &credentials.master_unlock_key,
             )?;
-            request.encrypted_private_key = keys.encrypted_private_key;
-            request.encrypted_vault_keys = keys.encrypted_vault_keys;
+            request.encrypted_private_key = sealed.encrypted_private_key;
+            request.encrypted_vault_keys = sealed.encrypted_vault_keys;
             let submitted = http.reset_password(&request, cancellation.clone());
             let answer = alive.run(&cancellation, submitted).await;
             if submission == MAX_SUBMISSIONS || !answer.as_ref().is_ok_and(vault_keys_were_outdated)
@@ -327,32 +352,78 @@ impl Runtime {
                 break answer;
             }
             submission += 1;
-            let Some(current) = open().await? else {
-                return Ok(RuntimeResponse::RecoveryKeyRejected);
-            };
-            (data, old_master_unlock_key) = current;
+            (data, old_master_unlock_key) = open().await?;
         };
         request.recovery_token.zeroize();
         let submitted = SubmittedCredentials {
             user_id: &data.user_id,
-            email: &email,
+            email,
             master_password: new_master_password,
-            secret_key: &secret_key,
+            secret_key: &keys.new_secret_key,
             kdf_profile: &credentials.kdf_profile,
         };
         let settled = settle_submission(&http, answer?, submitted, cancellation.clone());
         let verified = alive.run(&cancellation, settled).await;
         if matches!(&verified, Err(error) if error.proves_nothing_was_done()) {
-            keep_the_code();
+            self.keep_recovery(&alive, recovery.clone());
         }
         let evidence = AuthenticationInstallationEvidence::new(
-            secret_key.to_string(),
-            insecure_transport_confirmed,
-        );
+            keys.new_secret_key.to_string(),
+            recovery.insecure_transport_confirmed,
+        )
+        .with_own_keys(std::mem::take(&mut request.encrypted_vault_keys));
         Ok(RuntimeResponse::AccountRecovered {
             account_id: self.open_account(alive, verified?, evidence).await,
-            secret_key: SecretString::from(secret_key.as_str()),
         })
+    }
+
+    fn take_recovery(&self) -> Result<Recovery, RuntimeError> {
+        match self.access().setup.take() {
+            Some(AccountSetup::Recovery(recovery)) => Ok(recovery),
+            _ => Err(setup_missing()),
+        }
+    }
+
+    /// While the Server changed nothing, the person tries again with the same emailed code.
+    fn keep_recovery(&self, alive: &Alive, recovery: Recovery) {
+        let mut access = self.access();
+        if !alive.is_over() {
+            access.setup = Some(AccountSetup::Recovery(recovery));
+        }
+    }
+
+    /// The Account's keys as they are now, and the master unlock key that opens them. `None` means that
+    /// this Recovery Key does not.
+    async fn open_recovery(
+        &self,
+        alive: &Alive,
+        recovery: &Recovery,
+        recovery_key: &str,
+        cancellation: &RequestCancellation,
+    ) -> Result<Option<(RecoveryDataResponse, MasterUnlockKey)>, RuntimeError> {
+        let read = async {
+            if !validate_recovery_key(recovery_key) {
+                return Ok(None);
+            }
+            let http =
+                self.sessionless_http(&recovery.server_url, recovery.insecure_transport_confirmed)?;
+            let data = http.recovery_data(&recovery.recovery_token, cancellation.clone());
+            let data = data.await?;
+            let sealed = &data.encrypted_master_key;
+            let opened = open_with_recovery_key(sealed, recovery_key, &recovery.email)?;
+            Ok(opened.map(|master_unlock_key| (data, master_unlock_key)))
+        };
+        let opened = alive.run(cancellation, read).await;
+        if matches!(&opened, Err(error) if matches!(
+            error.code,
+            RuntimeErrorCode::ConnectionRequired
+                | RuntimeErrorCode::RetryableTransport
+                | RuntimeErrorCode::RateLimited
+                | RuntimeErrorCode::ServerClosed
+        )) {
+            self.keep_recovery(alive, recovery.clone());
+        }
+        opened
     }
 
     /// `None` means that the Server has the new credentials and this Device could not open the Account
@@ -365,23 +436,6 @@ impl Runtime {
     ) -> Option<AccountId> {
         self.install(alive, verified?, evidence).await.ok()
     }
-}
-
-/// The Account's keys, read right before they are sealed again, and the master unlock key that opens
-/// them. `None` means that this Recovery Key does not.
-async fn open_recovery(
-    http: &AuthHttpClient<'_>,
-    recovery_token: &str,
-    recovery_key: &str,
-    email: &str,
-    cancellation: RequestCancellation,
-) -> Result<Option<(RecoveryDataResponse, MasterUnlockKey)>, RuntimeError> {
-    if !validate_recovery_key(recovery_key) {
-        return Ok(None);
-    }
-    let data = http.recovery_data(recovery_token, cancellation).await?;
-    let opened = open_with_recovery_key(&data.encrypted_master_key, recovery_key, email)?;
-    Ok(opened.map(|master_unlock_key| (data, master_unlock_key)))
 }
 
 /// Signs in with what was submitted. `None` means that the Server has it, but the sign-in failed.
@@ -429,6 +483,12 @@ pub(super) fn outcome_unknown() -> RuntimeError {
         RuntimeErrorCode::OutcomeUnknown,
         "The Server may have applied the request, and signing in did not tell",
     )
+}
+
+pub(super) fn recovery_key_proof(recovery_key: &str) -> Result<String, RuntimeError> {
+    derive_recovery_key_proof(recovery_key)
+        .map(|proof| proof.to_string())
+        .map_err(|_| startup_invariant("The Recovery Key gives no proof"))
 }
 
 pub(super) fn kdf_params(profile: &KdfProfile) -> Result<KdfParamsRequest, RuntimeError> {

@@ -23,7 +23,7 @@ impl Runtime {
 
         let incarnation = crate::Incarnation::from(format!("{}-incarnation", account_id.as_str()));
         self.replica
-            .install(account_id.clone(), user_id.into(), incarnation, None)
+            .install(account_id.clone(), user_id.into(), incarnation, None, &[])
             .await?;
         let vault = personal_vault(TEST_VAULT_ID, user_id);
         self.replica

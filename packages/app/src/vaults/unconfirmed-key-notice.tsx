@@ -6,7 +6,7 @@ import { firstNameOf, hostOf } from "./people";
 import { useRefusedKeys } from "./remembered-here";
 import { useVaultKeyTalk } from "./vault-key-talk";
 
-/** A Vault has a new key, and Bittery could not check who made it. Until somebody has asked, nothing is saved here. */
+/** Bittery could not check who made the key of a Vault. Until the person has cleared it up, nothing is saved here. */
 export function UnconfirmedKeyNotice({
 	vault,
 	keyId,
@@ -24,7 +24,13 @@ export function UnconfirmedKeyNotice({
 			role="status"
 			data-testid="unconfirmed-key-notice"
 			sign={<IconPasskey />}
-			title={isRefused ? m.key_notice_refused() : m.key_notice_new()}
+			title={
+				isRefused
+					? m.key_notice_refused()
+					: vault.isKeyNotMadeByYou
+						? m.key_own_notice()
+						: m.key_notice_new()
+			}
 			action={
 				<Button variant="main" onClick={() => void ask(vault)}>
 					{isRefused ? m.key_notice_ask_again() : m.key_notice_ask()}
@@ -33,9 +39,11 @@ export function UnconfirmedKeyNotice({
 		>
 			{isRefused
 				? m.key_notice_refused_text()
-				: name
-					? m.key_notice_new_text({ name })
-					: m.key_notice_new_text_somebody()}
+				: vault.isKeyNotMadeByYou
+					? m.key_own_notice_text()
+					: name
+						? m.key_notice_new_text({ name })
+						: m.key_notice_new_text_somebody()}
 		</Notice>
 	);
 }

@@ -37,6 +37,8 @@ export type RuntimeVaultOption = VaultOption & {
 	 * here. The person has to confirm it first.
 	 */
 	readonly unconfirmedKeyId: string | null;
+	/** That key is not one that this person made, although the Vault belongs to them. */
+	readonly isKeyNotMadeByYou: boolean;
 	/** When this person used it last on this Device, or `null`. */
 	readonly lastUsedAt: string | null;
 	/** Everybody who can open it, this person included, in the order they joined. */
@@ -321,6 +323,7 @@ export function mapRuntimeVaults(
 			(vault.role === "owner" || vault.role === "admin"),
 		unconfirmedKeyId:
 			vault.role === "read-only" ? null : (vault.unconfirmedKeyId ?? null),
+		isKeyNotMadeByYou: vault.unconfirmedKeyReason === "notMadeByYou",
 		lastUsedAt: projection.lastUsed.vaults[vault.vaultId] ?? null,
 		members: vault.members,
 		accountId: projection.accountId,

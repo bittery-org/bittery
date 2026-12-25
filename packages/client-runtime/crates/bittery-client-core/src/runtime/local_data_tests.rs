@@ -86,7 +86,7 @@ impl Device {
         let replica = Replica::new(Arc::new(SerializedReplicaPersistence::new(file)));
         now(async {
             let generation = incarnation("generation");
-            let installed = replica.install(id.clone(), "user-1".into(), generation, None);
+            let installed = replica.install(id.clone(), "user-1".into(), generation, None, &[]);
             installed.await.unwrap();
             let vault = personal_vault(TEST_VAULT_ID, "user-1");
             seed_cache(&replica, &id, vec![vault], Vec::new()).await;

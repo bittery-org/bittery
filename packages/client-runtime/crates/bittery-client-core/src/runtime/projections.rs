@@ -10,8 +10,9 @@ use crate::{
         AuthorityVaultRecord, AuthorityVaultRole, AuthorityVaultType, OperationRecord, VaultMember,
     },
     AccountStatus, FormerMember, ItemsProjection, ItemsUpdate, LastUsed, LeakCheck,
-    RuntimeStatusProjection, VaultMemberProjection, VaultProjection, VaultProjectionRole,
-    VaultProjectionType, WritableVaultCatalogProjection, WritableVaultProjection,
+    RuntimeStatusProjection, UnconfirmedKeyReason, VaultMemberProjection, VaultProjection,
+    VaultProjectionRole, VaultProjectionType, WritableVaultCatalogProjection,
+    WritableVaultProjection,
 };
 
 type VaultsOf = (AccountId, Arc<ShownVaults>);
@@ -457,6 +458,13 @@ pub(super) fn visible_vaults(state: &AccountState) -> Vec<VaultProjection> {
             image_url: vault.image_url.clone(),
             key_rotation_due: vault.key_rotation_due,
             unconfirmed_key_id: (!state.is_key_confirmed(vault)).then(|| vault.key_id()),
+            unconfirmed_key_reason: (!state.is_key_confirmed(vault)).then(|| {
+                if vault.has_a_foreign_key(&state.user_id) {
+                    UnconfirmedKeyReason::NotMadeByYou
+                } else {
+                    UnconfirmedKeyReason::Replaced
+                }
+            }),
             role: shown_role(&vault.role),
             members: members(vault, &state.user_id),
         })

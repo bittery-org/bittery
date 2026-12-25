@@ -115,7 +115,7 @@ async fn the_dates_follow_the_credentials() {
             assert!(before["kitCheckedAt"].is_string());
 
             let answer = if change == "recovery-key" {
-                let body = json!({ "encryptedMasterKey": "sealed", "recoveryKeyHint": "R1" });
+                let body = json!({ "encryptedMasterKey": "sealed", "recoveryKeyHint": "R1", "recoveryKeyProof": "ab".repeat(32) });
                 send(&app, user, Method::PUT, "users/me/recovery-key", Some(body)).await
             } else {
                 let (path, body, headers) = credential_change(&app, &fixture, change).await;

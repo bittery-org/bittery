@@ -1980,10 +1980,17 @@ sealed interface RuntimeRequest {
 	}
 
 	@Serializable
+	@SerialName("prepareRecovery")
+	data class PrepareRecovery(
+		val recoveryKey: String,
+	) : RuntimeRequest {
+		override fun toString() = "PrepareRecovery"
+	}
+
+	@Serializable
 	@SerialName("recoverAccount")
 	data class RecoverAccount(
 		val newMasterPassword: String,
-		val recoveryKey: String,
 	) : RuntimeRequest {
 		override fun toString() = "RecoverAccount"
 	}
@@ -3016,10 +3023,18 @@ sealed interface RuntimeResponse {
 	data object RecoveryKeyRejected : RuntimeResponse
 
 	@Serializable
+	@SerialName("recoveryPrepared")
+	data class RecoveryPrepared(
+		val recoveryKey: String,
+		val secretKey: String,
+	) : RuntimeResponse {
+		override fun toString() = "RecoveryPrepared"
+	}
+
+	@Serializable
 	@SerialName("accountRecovered")
 	data class AccountRecovered(
 		val accountId: String?,
-		val secretKey: String,
 	) : RuntimeResponse {
 		override fun toString() = "AccountRecovered"
 	}
@@ -3717,6 +3732,14 @@ data class TravelModeProjection(
 }
 
 @Serializable
+enum class UnconfirmedKeyReason {
+	@SerialName("replaced")
+	Replaced,
+	@SerialName("notMadeByYou")
+	NotMadeByYou,
+}
+
+@Serializable
 data class UnsavedChange(
 	val acceptedAt: String,
 	val hasContent: Boolean,
@@ -3806,6 +3829,7 @@ data class VaultProjection(
 	val role: VaultProjectionRole,
 	val shortForm: String? = null,
 	val unconfirmedKeyId: String? = null,
+	val unconfirmedKeyReason: UnconfirmedKeyReason? = null,
 	val vaultId: String,
 	val vaultType: VaultProjectionType,
 ) {
