@@ -28,7 +28,7 @@ finish() {
   set +e
   if [[ $status -ne 0 && -n "$ON_FAILURE" ]]; then
     # Docker would end itself at its first word to somebody who is gone.
-    { echo "  Stopped before the end. One moment." >&2; } 2>/dev/null || exec &>/dev/null
+    echo "  Stopped before the end. One moment." >&2 2>/dev/null || exec &>/dev/null
     "$ON_FAILURE"
   fi
   [[ -z "$WORK" ]] || rm -rf "$WORK"

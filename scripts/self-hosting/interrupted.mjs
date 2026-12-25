@@ -40,8 +40,10 @@ break_off() {
 case "$*" in *" stop") rm -f "$STATE/running" ;; esac
 if here; then break_off "$@"; fi
 if [ "\${0##*/}" = mv ]; then PATH="$REAL_PATH" exec mv "$@"; fi
-# Docker ends at a word that nobody reads.
-(echo "docker is at work" >&2) 2>/dev/null || exit 141
+# Docker Compose tells how far it is, and ends at a word that nobody reads.
+case "$*" in *" stop"|*" up "*|*" restart "*|*" create "*)
+  (echo "Container at work" >&2 2>/dev/null) || exit 141 ;;
+esac
 
 env=.env before=""
 for each in "$@"; do [ "$before" = --env-file ] && env="$each"; before="$each"; done
