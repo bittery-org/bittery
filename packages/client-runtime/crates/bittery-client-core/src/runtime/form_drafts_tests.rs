@@ -91,9 +91,10 @@ async fn it_ends_when_its_item_is_saved_and_only_then() {
     device.accept(device.edit("wiki", "Wiki of today")).await;
     assert!(read(&device).await.is_none());
 
+    // A new one can also come from filling in, so only the form knows whether it was its own.
     keep(&device, a_login(), HOME, WORDS).await;
     device.accept(create(HOME, "New")).await;
-    assert!(read(&device).await.is_none());
+    assert!(read(&device).await.is_some());
 }
 
 #[tokio::test]

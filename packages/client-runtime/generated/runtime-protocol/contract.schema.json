@@ -7261,7 +7261,7 @@
           ]
         },
         {
-          "description": "Keeps what somebody is writing in a form until the next unlock, so that a Lock takes nothing away.\nIt is in memory only, sealed, and the last one replaces the one before. One that is longer than\n256 KiB is not kept. It goes when its Item is saved or its Vault stays at home.",
+          "description": "Keeps what somebody is writing in a form until the next unlock, so that a Lock takes nothing away.\nIt is in memory only, sealed, and the last one replaces the one before. One that is longer than\n256 KiB is not kept. It goes when its Item is changed with `UpdateItem` or its Vault stays at home.",
           "type": "object",
           "properties": {
             "accountId": {
@@ -7310,7 +7310,7 @@
           ]
         },
         {
-          "description": "Somebody has closed the form.",
+          "description": "Somebody has closed the form, or has saved a new Item with it.",
           "type": "object",
           "properties": {
             "accountId": {

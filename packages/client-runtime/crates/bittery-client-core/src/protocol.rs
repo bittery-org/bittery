@@ -734,7 +734,7 @@ pub enum RuntimeRequest {
     },
     /// Keeps what somebody is writing in a form until the next unlock, so that a Lock takes nothing away.
     /// It is in memory only, sealed, and the last one replaces the one before. One that is longer than
-    /// 256 KiB is not kept. It goes when its Item is saved or its Vault stays at home.
+    /// 256 KiB is not kept. It goes when its Item is changed with `UpdateItem` or its Vault stays at home.
     KeepDraft {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
@@ -749,7 +749,7 @@ pub enum RuntimeRequest {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
-    /// Somebody has closed the form.
+    /// Somebody has closed the form, or has saved a new Item with it.
     DropDraft {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
