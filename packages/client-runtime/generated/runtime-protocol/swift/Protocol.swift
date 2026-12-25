@@ -903,8 +903,24 @@ enum LoginSuggestion: Decodable, Hashable, Sendable, Unprinted {
 }
 
 struct LoginsForPage: Decodable, Hashable, Sendable, Unprinted {
+	var isPortOpen: Bool = false
 	var logins: [LoginForPage]
+	var sameHost: [LoginForPage] = []
 	var similar: SimilarLogin? = nil
+}
+
+extension LoginsForPage {
+	init(from decoder: any Decoder) throws {
+		let fields = try decoder.container(keyedBy: CodingKeys.self)
+		isPortOpen = try fields.decodeIfPresent(Bool.self, forKey: .isPortOpen) ?? false
+		logins = try fields.decode([LoginForPage].self, forKey: .logins)
+		sameHost = try fields.decodeIfPresent([LoginForPage].self, forKey: .sameHost) ?? []
+		similar = try fields.decodeIfPresent(SimilarLogin.self, forKey: .similar)
+	}
+
+	private enum CodingKeys: String, CodingKey {
+		case isPortOpen, logins, sameHost, similar
+	}
 }
 
 struct MadePassword: Decodable, Hashable, Sendable, Unprinted {

@@ -22,6 +22,8 @@ pub(super) fn suggestions(session: &Session) -> RuntimeResponse {
             .iter()
             .chain(&login.urls)
             .filter_map(|address| host_of(address))
+            // At home the system could not say which service is open, so nothing is offered beforehand.
+            .filter(|host| !crate::websites::leaves_port_open(&format!("https://{host}")))
             // With it in front it is the same address, and the system compares the letters.
             .map(|host| host.strip_prefix("www.").map(str::to_owned).unwrap_or(host))
             .collect();

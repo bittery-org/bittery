@@ -612,6 +612,11 @@ async fn new_tab(server: &TestServer) -> Arc<MemoryPlatform> {
 }
 
 async fn sign_in(tab: &Arc<MemoryPlatform>, account_id: AccountId, server: &TestServer) {
+    let storage = PlatformStorage::for_platform(tab.clone(), crate::ClientPlatform::Web);
+    sign_in_to(storage, account_id, server).await;
+}
+
+async fn sign_in_to(storage: PlatformStorage, account_id: AccountId, server: &TestServer) {
     let (token, expires) = server.state().sign_in();
     let mut session = CurrentSessionDocument::new(
         account_id,
@@ -624,10 +629,7 @@ async fn sign_in(tab: &Arc<MemoryPlatform>, account_id: AccountId, server: &Test
     )
     .unwrap();
     session.renew_halfway(server.state().now_ms);
-    PlatformStorage::for_platform(tab.clone(), crate::ClientPlatform::Web)
-        .store_current_session(&session)
-        .await
-        .unwrap();
+    storage.store_current_session(&session).await.unwrap();
 }
 
 impl TestRuntime {
@@ -642,6 +644,22 @@ impl TestRuntime {
     ) -> Self {
         let disk = installed_disk(rows, &[(account(), HOME_SERVER)], &server.steps).await;
         let device = Self::open(server.clone(), disk, new_tab(server).await, Arc::default()).await;
+        device.unlock().await;
+        device
+    }
+
+    /// The same person with a phone, whose system names a page without its port.
+    pub(super) async fn on_a_phone(server: &Arc<TestServer>) -> Self {
+        let rows = PlainReplica::new(InMemoryReplica::default());
+        let disk = installed_disk(rows, &[(account(), HOME_SERVER)], &server.steps).await;
+        let mut config = auth_config();
+        config.platform = crate::ClientPlatform::Mobile;
+        // A phone keeps its Session, and there is no tab.
+        let storage = PlatformStorage::for_platform(disk.clone(), config.platform);
+        sign_in_to(storage, account(), server).await;
+        let tab = MemoryPlatform::new();
+        let device = Self::start_as(config, server.clone(), disk, tab, Arc::default());
+        let device = device.opened().await;
         device.unlock().await;
         device
     }
@@ -679,16 +697,19 @@ impl TestRuntime {
         tab: Arc<MemoryPlatform>,
         clock: Arc<ManualClock>,
     ) -> Self {
-        let device = Self::start_up(server, disk, tab, clock);
-        device.runtime.open().await.unwrap();
-        device.observe(ObservationRequest::Operations {
+        Self::start_up(server, disk, tab, clock).opened().await
+    }
+
+    async fn opened(self) -> Self {
+        self.runtime.open().await.unwrap();
+        self.observe(ObservationRequest::Operations {
             account_id: account(),
         });
-        device.observe(ObservationRequest::RuntimeStatus {
+        self.observe(ObservationRequest::RuntimeStatus {
             account_id: Some(account()),
         });
-        device.settle().await;
-        device
+        self.settle().await;
+        self
     }
 
     fn start_up(

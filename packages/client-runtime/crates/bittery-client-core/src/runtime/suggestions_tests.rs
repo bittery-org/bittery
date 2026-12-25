@@ -34,6 +34,12 @@ async fn device() -> TestRuntime {
     server.add_item(HOME, "shop", &shop);
     server.add_item(WORK, "wiki", &at("Wiki", "wiki.example", &[], None));
     server.add_item(HOME, "note", &login("no website"));
+    // The system would name neither of them with its port.
+    server.add_item(
+        HOME,
+        "nas",
+        &at("NAS", "http://nas.home:5000", &["192.0.2.1"], None),
+    );
     TestRuntime::start(&server).await
 }
 
