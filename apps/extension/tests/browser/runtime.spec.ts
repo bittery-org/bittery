@@ -582,6 +582,10 @@ test("somebody shows the fields once, and then it works by itself in this page",
 		await expect.poll(typed).toEqual(["4471 0082", "never-shown"]);
 		await expect.poll(text).toBe("");
 
+		// The profile of the browser does not say where somebody has a login.
+		const kept = await helper.evaluate(() => JSON.stringify(localStorage));
+		expect(kept).not.toContain("unclear");
+
 		await openOver("unclear?changed");
 		await expect.poll(text).toContain("looks different than last time");
 		expect(await typed()).toEqual(["", "", ""]);

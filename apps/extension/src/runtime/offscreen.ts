@@ -113,12 +113,8 @@ function connectApp(): Promise<chrome.runtime.Port> {
 	});
 }
 
-const shown = createShownDesk(localStorage);
 // The session has to be known by the time somebody clicks.
-client.session().subscribe(() => {
-	const { state, accounts } = client.session().getSnapshot();
-	if (state !== "loading" && accounts.length === 0) shown.forget();
-});
+client.session().subscribe(() => {});
 const app = createAppLink(client, {
 	id: chrome.runtime.id,
 	connect: connectApp,
@@ -150,7 +146,7 @@ serveCallers(chrome.runtime.onConnect, {
 	),
 	fill,
 	save,
-	shown,
+	shown: createShownDesk(client, fill.pointing),
 	list: createListDesk(client, {
 		allow: fill.allow,
 		pointing: fill.pointing,
