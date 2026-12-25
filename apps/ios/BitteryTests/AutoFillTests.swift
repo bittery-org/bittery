@@ -103,7 +103,10 @@ struct AutoFillTests {
 		#expect(given.answers == [.code("123456")])
 		let gone = Given()
 		let model = await opened(.code(websites: ["https://shop.example"]), suggested: Suggested(record: "a/gone"), gone)
-		#expect(gone.answers.isEmpty && model.offers.count == 1)
+		#expect(gone.answers.isEmpty && model.offers.count == 1 && model.query.isEmpty)
+		// A machine at home, whose port iOS does not name.
+		let home = await opened(.password(websites: ["https://nas.home"]), suggested: Suggested(record: "a/nas"), gone)
+		#expect(gone.answers.isEmpty && home.query == "nas.home")
 	}
 
 	@Test func aLoginThatDoesNotBelongThereNeedsASecondYes() async {

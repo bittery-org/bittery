@@ -79,10 +79,11 @@ final class AutoFillModel {
 	func opened(_ account: AccountStatus) async {
 		(stage, asksAgain) = (.open(account), false)
 		await find()
+		guard let suggested else { return }
 		// Somebody has chosen above the keyboard already.
-		if let suggested, let offer = offers.first(where: { $0.itemId == suggested.itemId && $0.accountId == suggested.accountId }) {
-			await choose(offer)
-		}
+		if let offer = offers.first(where: { $0.itemId == suggested.itemId && $0.accountId == suggested.accountId }) { return await choose(offer) }
+		// iOS names no port, and at home two of them can be two machines. So somebody looks at both addresses.
+		if offers.isEmpty { query = website ?? "" }
 	}
 
 	private func find() async {
