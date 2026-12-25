@@ -1,7 +1,7 @@
 # 153 — Which login belongs to which address
 
 Status: ready-for-agent
-Blocked by: 76 for the Extension
+Blocked by: none
 Core: done. `findLogins` answers for a page, and `setLoginAddress` adds its website to a Login or takes it back. The table of
 examples is in `websites.rs`. What a page may be filled in with comes with 76.
 
