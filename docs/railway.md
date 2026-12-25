@@ -11,12 +11,12 @@ variable **`BITTERY_ADDRESS`** and open that address in your browser. The first 
 The address has a secret part behind the `#`. Without it, strangers get no further than a closed page. Keep the whole address:
 you need it for every new device, and everybody you invite gets it with the invitation.
 
-The template starts five services and a bucket:
+The template starts four services and a bucket:
 
 - **Caddy** is the only public one and leads visitors to the others.
 - **Server** keeps the encrypted data and checks who may see it.
 - **Web** is the app in the browser.
-- **Postgres** and **Valkey** belong to the server.
+- **Postgres** is the database of the server.
 - **Bucket** holds files, encrypted.
 
 ## Common Use Cases
@@ -27,7 +27,7 @@ The template starts five services and a bucket:
 
 ## Dependencies for Bittery Hosting
 
-- The PostgreSQL of Railway, Valkey and a bucket. All of them are in the template.
+- The PostgreSQL of Railway and a bucket. Both are in the template.
 
 ### Deployment Dependencies
 

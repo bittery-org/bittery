@@ -7,8 +7,7 @@ use crate::db::events::begin_sync_event_transaction;
 const EXPIRED_SESSION_BATCH_SIZE: i64 = 1000;
 const SYNC_EVENT_RETENTION_DAYS: i64 = 30;
 /// Comfortably longer than the longest limiter window (the 24h share-link
-/// counter) and the 24h Redis attempt retention it mirrors, so pruning can never
-/// reset a window that is still in force.
+/// counter), so pruning can never reset a window that is still in force.
 const RATE_LIMIT_STATE_RETENTION_DAYS: i64 = 2;
 /// How long the page behind a link can say why it ended.
 const ENDED_SHARE_LINK_DAYS: i64 = 30;
@@ -72,12 +71,26 @@ pub async fn cleanup_verification_codes(pool: &PgPool) -> Result<u64, sqlx::Erro
 
 pub async fn prune_sync_events(pool: &PgPool) -> Result<u64, sqlx::Error> {
     let cutoff = OffsetDateTime::now_utc() - Duration::days(SYNC_EVENT_RETENTION_DAYS);
-    let deleted = query("DELETE FROM sync_event WHERE created_at < $1")
-        .bind(cutoff)
-        .execute(pool)
+    // Always everything up to one place, which is noted in the same step.
+    let mut transaction = pool.begin().await?;
+    let through: Option<i64> =
+        query_scalar("SELECT max(seq) FROM sync_event WHERE created_at < $1")
+            .bind(cutoff)
+            .fetch_one(&mut *transaction)
+            .await?;
+    let Some(through) = through else {
+        return Ok(0);
+    };
+    query("UPDATE sync_history SET pruned_through = $1")
+        .bind(through)
+        .execute(&mut *transaction)
         .await?;
-
-    let deleted = deleted.rows_affected();
+    let deleted = query("DELETE FROM sync_event WHERE seq <= $1")
+        .bind(through)
+        .execute(&mut *transaction)
+        .await?
+        .rows_affected();
+    transaction.commit().await?;
     if deleted > 0 {
         info!(
             deleted,

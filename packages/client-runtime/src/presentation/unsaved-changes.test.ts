@@ -12,6 +12,8 @@ describe("why a change was not saved", () => {
 				"item_version_conflict",
 				"item_trashed",
 				"item_not_found",
+				"server_is_older",
+				"vault_key_unconfirmed",
 				"vault_access_denied",
 				"target_vault_read_only",
 				"invalid_ciphertext",

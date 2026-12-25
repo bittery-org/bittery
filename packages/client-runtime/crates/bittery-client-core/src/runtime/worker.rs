@@ -8,7 +8,7 @@ use super::changes::AccountScope;
 use super::failure::{end_of_session, leaves_nothing_here};
 use super::hints::Hints;
 use super::lock::SessionToEnd;
-use super::sync::Fetched;
+use super::sync::{Fetched, Refresh};
 use super::*;
 use crate::{auth_http::Failure, server_contract::ErrorCode, AccountId, SecretString};
 use std::{
@@ -112,6 +112,8 @@ pub(super) struct Link<'a> {
     pub(super) cancellation: RequestCancellation,
     /// The token of the last request.
     used: Mutex<Option<SecretString>>,
+    /// What a refresh has read before the line broke. The next one goes on there.
+    pub(super) unfinished: Mutex<Option<Refresh>>,
 }
 
 /// When something may be tried again, in the time of `DeviceTimer::elapsed_ms`.
@@ -143,6 +145,8 @@ struct Plan {
     tries: HashMap<String, Retry>,
     /// There may be something to fetch.
     fetch: Option<Retry>,
+    /// The last time nobody answered. A new stream shows that somebody is there again.
+    fetch_was_silent: bool,
     /// Steps of a fetch that has not come to an end.
     pages: u32,
     refreshes: u32,
@@ -450,6 +454,7 @@ impl Runtime {
             cancellation: alive.cancellation(),
             alive,
             used: Mutex::default(),
+            unfinished: Mutex::default(),
         };
         self.token(&link).await?;
         Ok(link)
@@ -483,6 +488,9 @@ impl Runtime {
             }
             if hints.is_connected() {
                 plan.note_answer();
+                if std::mem::take(&mut plan.fetch_was_silent) {
+                    plan.fetch.get_or_insert_default().at_ms = 0;
+                }
             }
             if hints.take() {
                 // After a failure it waits all the same. News do not mean that the Server can answer.
@@ -742,6 +750,7 @@ impl Runtime {
 
     fn fetch_later(&self, plan: &mut Plan, failure: Failure) {
         plan.fetch.get_or_insert_default().later(self.elapsed());
+        plan.fetch_was_silent = matches!(failure, Failure::NoAnswer);
         plan.answer(&Err(failure.into()));
     }
 

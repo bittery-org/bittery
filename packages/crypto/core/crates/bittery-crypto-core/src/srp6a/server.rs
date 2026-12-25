@@ -49,7 +49,7 @@ impl SrpServer {
         let b = SrpInt::random(hash_bytes);
 
         // k = H(N, PAD(g))
-        let padded_g = self.g.pad(self.hex_length);
+        let padded_g = self.g.pad(self.hex_length)?;
         let k = self.hash_values(&[&self.n, &padded_g]);
 
         // B = kv + g^b mod N
@@ -58,7 +58,7 @@ impl SrpServer {
         let big_b = kv.add(&g_b).modulo(&self.n);
 
         Ok(Ephemeral {
-            secret: b.pad(hash_bytes * 2).to_hex(),
+            secret: b.to_hex(),
             public: big_b.to_hex(),
         })
     }
@@ -90,7 +90,7 @@ impl SrpServer {
         let v = SrpInt::from_hex(verifier)?;
 
         // k = H(N, PAD(g))
-        let padded_g = self.g.pad(self.hex_length);
+        let padded_g = self.g.pad(self.hex_length)?;
         let k = self.hash_values(&[&self.n, &padded_g]);
 
         // B = kv + g^b mod N
@@ -104,8 +104,8 @@ impl SrpServer {
         }
 
         // u = H(PAD(A), PAD(B))
-        let padded_a = big_a.pad(self.hex_length);
-        let padded_b = big_b.pad(self.hex_length);
+        let padded_a = big_a.pad(self.hex_length)?;
+        let padded_b = big_b.pad(self.hex_length)?;
         let u = self.hash_values(&[&padded_a, &padded_b]);
 
         // S = (A * v^u)^b mod N
@@ -192,6 +192,28 @@ impl SrpServer {
 mod tests {
     use super::super::client::SrpClient;
     use super::*;
+
+    #[test]
+    fn a_number_that_no_client_sends_is_refused() {
+        let server = SrpServer::new(HashAlgorithm::Sha256, PrimeGroup::G4096);
+        let verifier = "ab".repeat(512);
+        let ephemeral = server.generate_ephemeral(&verifier).unwrap();
+        for public in ["abc".to_string(), "ab".repeat(513), String::new()] {
+            let salt = "ab".repeat(16);
+            let session = server.derive_session(
+                &ephemeral.secret,
+                &public,
+                &salt,
+                "",
+                &verifier,
+                &"ab".repeat(32),
+            );
+            assert!(!matches!(
+                session,
+                Ok(_) | Err(CryptoError::InvalidSessionProof)
+            ));
+        }
+    }
 
     #[test]
     fn test_full_srp_flow() {
@@ -374,7 +396,7 @@ mod tests {
         fn rfc5054_multiplier_k_matches_vector() {
             let server = server();
             // k = H(N, PAD(g))
-            let padded_g = server.g.pad(server.hex_length);
+            let padded_g = server.g.pad(server.hex_length).unwrap();
             let k = server.hash_values(&[&server.n, &padded_g]);
             assert_eq!(k.to_hex(), v::K_MULTIPLIER);
         }
@@ -382,7 +404,7 @@ mod tests {
         #[test]
         fn rfc5054_server_public_ephemeral_matches_vector() {
             let server = server();
-            let k = server.hash_values(&[&server.n, &server.g.pad(server.hex_length)]);
+            let k = server.hash_values(&[&server.n, &server.g.pad(server.hex_length).unwrap()]);
             let verifier = SrpInt::from_hex(v::VERIFIER).unwrap();
             let b = SrpInt::from_hex(v::SERVER_SECRET).unwrap();
 

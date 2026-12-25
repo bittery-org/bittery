@@ -129,8 +129,11 @@ pub(crate) async fn seed_cache(
 ) {
     replica
         .update(account_id, |state| {
-            let cursor = crate::replica::SyncCursor::CapturedEmpty;
+            let cursor = crate::replica::SyncCursor::CapturedValue {
+                id: "history_0".into(),
+            };
             state.replace_cache(vaults.clone(), items.clone(), cursor);
+            state.history = Some("history".into());
             Ok(())
         })
         .await

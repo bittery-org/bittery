@@ -31,8 +31,11 @@ impl Runtime {
                 state.replace_cache(
                     vec![vault.clone()],
                     Vec::new(),
-                    crate::replica::SyncCursor::CapturedEmpty,
+                    crate::replica::SyncCursor::CapturedValue {
+                        id: "history_0".into(),
+                    },
                 );
+                state.history = Some("history".into());
                 Ok(())
             })
             .await?;

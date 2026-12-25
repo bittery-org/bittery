@@ -4932,17 +4932,10 @@
           {
             "name": "syncCursor",
             "in": "query",
+            "description": "The place in the event log that the first page named. All pages of one bootstrap belong to it.",
             "required": false,
             "schema": {
               "type": "string"
-            }
-          },
-          {
-            "name": "syncCursorCaptured",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "boolean"
             }
           },
           {
@@ -13314,12 +13307,18 @@
             "type": "object",
             "required": [
               "vaults",
+              "historyId",
+              "syncCursor",
               "hasMore",
               "phase"
             ],
             "properties": {
               "hasMore": {
                 "type": "boolean"
+              },
+              "historyId": {
+                "type": "string",
+                "description": "Another one than before means that this Server was restored from a backup."
               },
               "nextCursor": {
                 "type": [
@@ -13334,14 +13333,7 @@
                 ]
               },
               "syncCursor": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/SyncCursorResponse"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+                "$ref": "#/components/schemas/SyncCursorResponse"
               },
               "vaults": {
                 "type": "array",
@@ -13355,12 +13347,18 @@
             "type": "object",
             "required": [
               "items",
+              "historyId",
+              "syncCursor",
               "hasMore",
               "phase"
             ],
             "properties": {
               "hasMore": {
                 "type": "boolean"
+              },
+              "historyId": {
+                "type": "string",
+                "description": "Another one than before means that this Server was restored from a backup."
               },
               "items": {
                 "type": "array",
@@ -13381,14 +13379,7 @@
                 ]
               },
               "syncCursor": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/SyncCursorResponse"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+                "$ref": "#/components/schemas/SyncCursorResponse"
               }
             }
           }
@@ -17377,19 +17368,14 @@
         "type": "object",
         "required": [
           "events",
+          "cursor",
+          "historyId",
           "hasMore",
           "requiresFullRefresh"
         ],
         "properties": {
           "cursor": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/SyncCursorResponse"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/SyncCursorResponse"
           },
           "events": {
             "type": "array",
@@ -17400,6 +17386,9 @@
           },
           "hasMore": {
             "type": "boolean"
+          },
+          "historyId": {
+            "type": "string"
           },
           "requiresFullRefresh": {
             "type": "boolean"

@@ -382,7 +382,9 @@ describe("Bittery API facade", () => {
 								metadata: {},
 							},
 						],
+						cursor: { id: "history_1" },
 						hasMore: false,
+						historyId: "history",
 						requiresFullRefresh: false,
 					}),
 					{ headers: { "Content-Type": "application/json" } },
@@ -415,7 +417,8 @@ describe("Bittery API facade", () => {
 					phase,
 					...(phase === "vaults" ? { vaults: [] } : { items: [] }),
 					hasMore: false,
-					syncCursor: malformed ? { id: 42 } : null,
+					historyId: "history",
+					syncCursor: { id: malformed ? 42 : "history_1" },
 				});
 			},
 		});
@@ -423,22 +426,17 @@ describe("Bittery API facade", () => {
 		const result = await client.sync.bootstrap({
 			phase: "items",
 			cursor: "page-2",
-			syncCursor: "evt-bootstrap",
-			syncCursorCaptured: true,
+			syncCursor: "history_1",
 		});
-		expect(result.data.syncCursor).toBeNull();
+		expect(result.data.syncCursor.id).toBe("history_1");
 		expect(new URL(requests[0]?.url ?? "").searchParams).toEqual(
 			new URLSearchParams({
 				phase: "items",
 				cursor: "page-2",
-				syncCursor: "evt-bootstrap",
-				syncCursorCaptured: "true",
+				syncCursor: "history_1",
 			}),
 		);
-		const vaultResult = await client.sync.bootstrap({
-			phase: "vaults",
-			syncCursorCaptured: true,
-		});
+		const vaultResult = await client.sync.bootstrap({ phase: "vaults" });
 		expect(vaultResult.data.phase).toBe("vaults");
 		if (vaultResult.data.phase === "vaults") {
 			expect(vaultResult.data.vaults).toEqual([]);

@@ -11,7 +11,7 @@ Only Caddy is public. It takes its Caddyfile from a variable, so there is no ima
 
 1. In the workspace: **Templates → New Template**. Name it `Bittery`.
 2. Add a **bucket** and name it `Bucket`. Add the **PostgreSQL** of Railway and name it `Postgres`.
-3. Add the services `Caddy`, `Server`, `Web` and `Valkey` from their Docker images. `X.Y.Z` is the newest release, the same
+3. Add the services `Caddy`, `Server` and `Web` from their Docker images. `X.Y.Z` is the newest release, the same
    for Server and Web.
 4. Copy the variables with their descriptions, the start commands and the healthcheck paths from `template.json`.
    `CADDYFILE` gets the whole content of `Caddyfile`.

@@ -481,8 +481,7 @@ impl<'transport> AuthHttpClient<'transport> {
         token: &str,
         phase: &str,
         request_cursor: Option<&str>,
-        pinned_sync_cursor: Option<&str>,
-        sync_cursor_captured: bool,
+        sync_cursor: Option<&str>,
         cancellation: RequestCancellation,
     ) -> Result<crate::server_contract::BootstrapItemsResponse, Failure> {
         let mut url = self.endpoint(&["api", "v1", "sync", "bootstrap"])?;
@@ -493,11 +492,8 @@ impl<'transport> AuthHttpClient<'transport> {
             if let Some(cursor) = request_cursor {
                 query.append_pair("cursor", cursor);
             }
-            if sync_cursor_captured {
-                query.append_pair("syncCursorCaptured", "true");
-                if let Some(sync_cursor) = pinned_sync_cursor {
-                    query.append_pair("syncCursor", sync_cursor);
-                }
+            if let Some(sync_cursor) = sync_cursor {
+                query.append_pair("syncCursor", sync_cursor);
             }
         }
         self.read(url, token, VAULT_KEY_RESPONSE_BYTES, cancellation)

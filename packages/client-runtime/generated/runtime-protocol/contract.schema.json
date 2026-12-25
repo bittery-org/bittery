@@ -5988,7 +5988,7 @@
           ]
         },
         {
-          "description": "Deletes one of them for good.\nSaves the content of a change that was refused as new Items, and lets the change go.",
+          "description": "Saves the content of a change that was refused as new Items, and lets the change go.",
           "type": "object",
           "properties": {
             "accountId": {
@@ -6014,6 +6014,7 @@
           ]
         },
         {
+          "description": "Lets one of them go for good.",
           "type": "object",
           "properties": {
             "accountId": {
@@ -6032,6 +6033,30 @@
             "type",
             "accountId",
             "operationId"
+          ]
+        },
+        {
+          "description": "Saves every change that was refused with `server_is_older`, in one step. Each Item goes back to\nits place. `vault_id` is for those whose own Vault is gone. Without it they stay as they are.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "saveNewerItems"
+            },
+            "vaultId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId"
           ]
         },
         {
@@ -9428,6 +9453,32 @@
             "type",
             "accountId",
             "operationId"
+          ]
+        },
+        {
+          "description": "They wait to be sent like any other change. The rest stays among the changes that were not saved.",
+          "type": "object",
+          "properties": {
+            "left": {
+              "type": "integer",
+              "maximum": 4294967295,
+              "minimum": 0
+            },
+            "saved": {
+              "type": "integer",
+              "maximum": 4294967295,
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "newerItemsSaved"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "saved",
+            "left"
           ]
         },
         {

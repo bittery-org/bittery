@@ -83,9 +83,21 @@ impl Runtime {
         let operation_id = &operation.operation_id;
         let is_new_vault = operation.kind == OperationKind::CreateVault;
         if outcome == Outcome::Applied && operation.target.item_id().is_none() && !is_new_vault {
+            let vaults = match operation.kind {
+                OperationKind::UpdateVault => Some(self.fetch_vaults(link).await?),
+                _ => None,
+            };
             self.change_account(&link.scope, |state| {
-                state.needs_refresh |=
-                    state.change_waiting(operation_id, |operation| operation.applied = true);
+                match &vaults {
+                    Some(vaults) if state.has_vaults(vaults) => {
+                        state.replace_vaults(vaults.clone());
+                        state.end_applied(operation_id);
+                    }
+                    _ => {
+                        state.needs_refresh |= state
+                            .change_waiting(operation_id, |operation| operation.applied = true);
+                    }
+                }
                 Ok(())
             })
             .await?;

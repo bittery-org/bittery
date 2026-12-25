@@ -121,7 +121,7 @@ impl SrpClient {
         let big_a = self.g.mod_pow(&a, &self.n);
 
         Ephemeral {
-            secret: a.pad(hash_bytes * 2).to_hex(),
+            secret: a.to_hex(),
             public: big_a.to_hex(),
         }
     }
@@ -159,12 +159,12 @@ impl SrpClient {
         }
 
         // u = H(PAD(A), PAD(B))
-        let padded_a = big_a.pad(self.hex_length);
-        let padded_b = big_b.pad(self.hex_length);
+        let padded_a = big_a.pad(self.hex_length)?;
+        let padded_b = big_b.pad(self.hex_length)?;
         let u = self.hash_values(&[&padded_a, &padded_b]);
 
         // k = H(N, PAD(g))
-        let padded_g = self.g.pad(self.hex_length);
+        let padded_g = self.g.pad(self.hex_length)?;
         let k = self.hash_values(&[&self.n, &padded_g]);
 
         // S = (B - k * g^x)^(a + u*x) mod N
@@ -317,6 +317,27 @@ mod tests {
     }
 
     #[test]
+    fn a_number_that_no_server_sends_is_refused() {
+        let client = SrpClient::new(HashAlgorithm::Sha256, PrimeGroup::G4096);
+        let ephemeral = client.generate_ephemeral();
+        let (salt, number) = ("ab".repeat(16), "ab".repeat(512));
+        let session = |public: &str, salt: &str| {
+            client.derive_session(&ephemeral.secret, public, salt, "", &"cd".repeat(32))
+        };
+        assert!(session(&number, &salt).is_ok());
+        for public in [&number[1..], &format!("00{number}"), "", "abc", "zz"] {
+            assert!(session(public, &salt).is_err());
+        }
+        assert!(session(&number, &salt[1..]).is_err());
+
+        let session = session(&number, &salt).unwrap();
+        for proof in ["abc", "", "zz"] {
+            let verified = client.verify_session(&ephemeral.public, &session, proof);
+            assert!(verified.is_err());
+        }
+    }
+
+    #[test]
     fn test_derive_safe_private_key_invalid_salt_returns_error() {
         let client = SrpClient::new(HashAlgorithm::Sha256, PrimeGroup::G4096);
         let result = client.derive_safe_private_key("ZZZZ", "password123", None);
@@ -356,7 +377,7 @@ mod tests {
         fn rfc5054_multiplier_k_matches_vector() {
             let client = client();
             // k = H(N, PAD(g))
-            let padded_g = client.g.pad(client.hex_length);
+            let padded_g = client.g.pad(client.hex_length).unwrap();
             let k = client.hash_values(&[&client.n, &padded_g]);
             assert_eq!(k.to_hex(), v::K_MULTIPLIER);
         }
@@ -376,8 +397,10 @@ mod tests {
             let big_a = SrpInt::from_hex(v::CLIENT_PUBLIC).unwrap();
             let big_b = SrpInt::from_hex(v::SERVER_PUBLIC).unwrap();
             // u = H(PAD(A), PAD(B))
-            let u =
-                client.hash_values(&[&big_a.pad(client.hex_length), &big_b.pad(client.hex_length)]);
+            let u = client.hash_values(&[
+                &big_a.pad(client.hex_length).unwrap(),
+                &big_b.pad(client.hex_length).unwrap(),
+            ]);
             assert_eq!(u.to_hex(), v::U);
         }
 
@@ -442,7 +465,8 @@ mod tests {
             let unpadded_g = SrpInt::from_hex("02").unwrap();
             assert_eq!(unpadded_g.to_hex(), "02");
 
-            let with_pad = client.hash_values(&[&client.n, &client.g.pad(client.hex_length)]);
+            let with_pad =
+                client.hash_values(&[&client.n, &client.g.pad(client.hex_length).unwrap()]);
             let without_pad = client.hash_values(&[&client.n, &unpadded_g]);
 
             assert_eq!(with_pad.to_hex(), v::K_MULTIPLIER);

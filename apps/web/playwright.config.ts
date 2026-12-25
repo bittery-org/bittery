@@ -111,11 +111,6 @@ function apiServerEnv(options: {
 		CORS_ORIGIN: WEB_APP_URL,
 		BITTERY_DOOR_KEY: E2E_DOOR_KEY,
 		WEB_APP_URL,
-		// Postgres-backed limits keep the run off the shared valkey, which the dev
-		// stack also uses and which no `--fresh` reset would clear.
-		RATE_LIMIT_ADAPTER: "postgres",
-		RATE_LIMIT_REDIS_URL: "",
-		REDIS_URL: "",
 		TRUST_PROXY_MODE: "none",
 	};
 }

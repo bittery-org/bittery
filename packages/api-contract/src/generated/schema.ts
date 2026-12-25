@@ -1565,18 +1565,22 @@ export interface components {
         };
         readonly BootstrapItemsResponse: {
             readonly hasMore: boolean;
+            /** @description Another one than before means that this Server was restored from a backup. */
+            readonly historyId: string;
             readonly nextCursor?: string | null;
             /** @enum {string} */
             readonly phase: "vaults";
-            readonly syncCursor?: components["schemas"]["SyncCursorResponse"] | null;
+            readonly syncCursor: components["schemas"]["SyncCursorResponse"];
             readonly vaults: readonly components["schemas"]["BootstrapVaultSummary"][];
         } | {
             readonly hasMore: boolean;
+            /** @description Another one than before means that this Server was restored from a backup. */
+            readonly historyId: string;
             readonly items: readonly components["schemas"]["BootstrapItemResponse"][];
             readonly nextCursor?: string | null;
             /** @enum {string} */
             readonly phase: "items";
-            readonly syncCursor?: components["schemas"]["SyncCursorResponse"] | null;
+            readonly syncCursor: components["schemas"]["SyncCursorResponse"];
         };
         readonly BootstrapVaultSummary: {
             readonly color?: components["schemas"]["VaultColor"] | null;
@@ -2555,9 +2559,10 @@ export interface components {
             readonly success: boolean;
         };
         readonly SyncChangesResponse: {
-            readonly cursor?: components["schemas"]["SyncCursorResponse"] | null;
+            readonly cursor: components["schemas"]["SyncCursorResponse"];
             readonly events: readonly components["schemas"]["SyncEventResponse"][];
             readonly hasMore: boolean;
+            readonly historyId: string;
             readonly requiresFullRefresh: boolean;
         };
         readonly SyncCursor: string;
@@ -6583,8 +6588,8 @@ export interface operations {
             readonly query: {
                 readonly phase: "vaults" | "items";
                 readonly cursor?: string;
+                /** @description The place in the event log that the first page named. All pages of one bootstrap belong to it. */
                 readonly syncCursor?: string;
-                readonly syncCursorCaptured?: boolean;
                 readonly limit?: number;
             };
             readonly header?: never;

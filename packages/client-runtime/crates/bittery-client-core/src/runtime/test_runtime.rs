@@ -461,8 +461,11 @@ impl Runtime {
     pub(crate) fn seed_personal_vault(&self, account_id: &AccountId) {
         self.edit_account(account_id, |state| {
             let vault = crate::test_fixtures::personal_vault("vault-1", &state.user_id);
-            let cursor = crate::replica::SyncCursor::CapturedEmpty;
+            let cursor = crate::replica::SyncCursor::CapturedValue {
+                id: "history_0".into(),
+            };
             state.replace_cache(vec![vault], Vec::new(), cursor);
+            state.history = Some("history".into());
         });
     }
 
