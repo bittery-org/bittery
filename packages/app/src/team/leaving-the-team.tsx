@@ -5,7 +5,7 @@ import {
 	useRuntimeRemoveTeamMember,
 } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
-import { Question, Switch } from "@bittery/ui";
+import { Question, Switch, toast } from "@bittery/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { useToast } from "../frame/messages";
@@ -138,7 +138,6 @@ export function LeaveQuestion({
 	onClose: () => void;
 }) {
 	const { m } = useI18n();
-	const toast = useToast();
 	const runtime = useRuntimeClient();
 	const queryClient = useQueryClient();
 	const { accountId } = useItems();
@@ -148,6 +147,7 @@ export function LeaveQuestion({
 		setIsLeaving(true);
 		try {
 			await runtime.leaveTeam({ accountId, teamId: team.id });
+			// Leaving ends the Session, so this is read on the page to unlock. It names nobody.
 			toast(m.team_left());
 		} catch (error) {
 			toast.error(errorText(error));
