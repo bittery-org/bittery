@@ -1864,5 +1864,22 @@
 	"window_app_password": "Passwort in der Desktop-App eingeben",
 	"window_app_connected": "Mit der Desktop-App verbunden",
 	"window_app_connected_text": "Beide sperren und öffnen sich gemeinsam",
-	"window_app_lock": "Wie die Desktop-App"
+	"window_app_lock": "Wie die Desktop-App",
+	"mobile_fill_unlock": "Bittery entsperren",
+	"mobile_fill_choose": "In Bittery wählen",
+	"mobile_fill_choose_title": "Login wählen",
+	"mobile_fill_foreign_app_title": "Gehört nicht zu dieser App",
+	"mobile_fill_foreign_app_text": "Füll den Login nur aus, wenn du der App vertraust. Sie sieht dann dein Passwort.",
+	"mobile_fill_remember": "Nächstes Mal in {app} vorschlagen",
+	"mobile_fill_saved": "In Bittery gespeichert",
+	"mobile_fill_apps": "Auch in diesen Apps",
+	"mobile_fill_app_forget": "In {app} nicht mehr vorschlagen",
+	"mobile_fill_setting": "In anderen Apps ausfüllen",
+	"mobile_fill_setting_text": "Bittery schlägt deine Logins in Apps und im Browser vor.",
+	"mobile_fill_chrome": "Chrome braucht noch deine Erlaubnis: in seinen Einstellungen unter „Autofill-Dienste“ die Wahl „Mit einem anderen Dienst ausfüllen“.",
+	"mobile_fill_chrome_open": "Chrome öffnen",
+	"mobile_passkey_title": "Kein Passkey",
+	"mobile_passkey_exists": "Bittery hat für dieses Konto schon einen Passkey. Melde dich damit an.",
+	"mobile_passkey_denied": "Die Website bestätigt nicht, dass diese App zu ihr gehört. Deshalb benutzt Bittery hier keinen Passkey.",
+	"mobile_passkey_other_vault": "Anderer Tresor"
 }

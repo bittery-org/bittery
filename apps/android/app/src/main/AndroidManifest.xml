@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -8,6 +9,15 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- For a Server at home. Android asks for it since version 17. -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+
+    <!-- Only browsers, because a page that asks for a login counts only if Bittery knows who shows it. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
+        </intent>
+    </queries>
 
     <!-- It only reads the code of an Emergency Kit, and the key can be typed as well. -->
     <uses-feature
@@ -36,6 +46,60 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- For other apps. Only Bittery itself opens these pages. -->
+        <activity
+            android:name=".autofill.FillActivity"
+            android:configChanges="colorMode|density|fontScale|keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Bittery.Over"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".autofill.SaveActivity"
+            android:configChanges="colorMode|density|fontScale|keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Bittery.Over"
+            android:windowSoftInputMode="adjustResize" />
+        <service
+            android:name=".autofill.FillService"
+            android:exported="true"
+            android:label="@string/mobile_app_name"
+            android:permission="android.permission.BIND_AUTOFILL_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.autofill.AutofillService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.autofill"
+                android:resource="@xml/fill_service" />
+        </service>
+
+        <activity
+            android:name=".passkeys.PasskeyActivity"
+            android:configChanges="colorMode|density|fontScale|keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Bittery.Over"
+            android:windowSoftInputMode="adjustResize"
+            tools:targetApi="34" />
+        <!-- Android knows it since version 14. An older one never asks. -->
+        <service
+            android:name=".passkeys.PasskeyService"
+            android:exported="true"
+            android:label="@string/mobile_app_name"
+            android:permission="android.permission.BIND_CREDENTIAL_PROVIDER_SERVICE"
+            tools:targetApi="34">
+            <intent-filter>
+                <action android:name="android.service.credentials.CredentialProviderService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.credentials.provider"
+                android:resource="@xml/passkey_service" />
+        </service>
 
         <service
             android:name=".platform.ClearClipboard"

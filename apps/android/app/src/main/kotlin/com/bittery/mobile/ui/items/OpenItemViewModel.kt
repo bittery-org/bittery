@@ -104,6 +104,10 @@ class OpenItemViewModel(
 	}
 
 	/** Answers with what went wrong. */
+	suspend fun forgetApp(packageName: String): RuntimeErrorCode? =
+		(core.request(RuntimeRequest.ForgetLoginApp(accountId, itemId, packageName)) as? RuntimeOutcome.Failed)?.value?.code
+
+	/** Answers with what went wrong. */
 	suspend fun setFavorite(isFavorite: Boolean): RuntimeErrorCode? =
 		(core.request(RuntimeRequest.SetItemFavorite(accountId, isFavorite, itemId)) as? RuntimeOutcome.Failed)?.value?.code
 }

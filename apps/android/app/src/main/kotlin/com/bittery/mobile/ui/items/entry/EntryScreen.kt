@@ -127,7 +127,7 @@ fun EntryScreen(
 		OwnFields(form)
 		FileLines(form)
 		TagsLine(form, places)
-		VaultLine(form, places) { name -> scope.launch { onNewVault(name)?.let { form.vaultId = it } } }
+		VaultLine(form.vaultId, places, { form.vaultId = it }, form.isVaultMissing) { name -> scope.launch { onNewVault(name)?.let { form.vaultId = it } } }
 		MoreLines(form) { chooseFile.launch(arrayOf("*/*")) }
 	}
 	if (isLeaving)

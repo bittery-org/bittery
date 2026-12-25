@@ -117,6 +117,7 @@ fun SettingsScreen(model: SettingsViewModel, account: AccountViewModel, me: Acco
 				}
 			}
 		}
+		FillingSettings()
 		DataSettings(isTravelling, ways)
 		Text(
 			"Bittery ${BuildConfig.VERSION_NAME}  ·  ${stringResource(R.string.about_license)}",
