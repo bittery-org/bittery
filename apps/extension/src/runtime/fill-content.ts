@@ -69,20 +69,29 @@ export interface Field {
 }
 
 /** The field that somebody was in last. */
-let visited: EventTarget | null = null;
+let visited: Control | null = null;
 
 export function rememberFields(): void {
 	const remember = ({ target }: Event) => {
-		visited = target;
+		// The list stands in the page as well, and nothing goes into it.
+		if (
+			target instanceof HTMLInputElement ||
+			target instanceof HTMLSelectElement
+		)
+			visited = target;
 	};
 	document.addEventListener("focusin", remember, true);
 }
 
 /**
- * The fields that something goes into. Of each kind only those that stand together with the one
- * somebody was in, or with the first one: whatever a page has elsewhere, nobody thinks of there.
+ * The fields that something goes into. Of each kind only those that stand together with `from`, the one
+ * somebody is in or was in last, or with the first one: whatever a page has elsewhere, nobody thinks of
+ * there.
  */
-export function pageFields(root: Document): Field[] {
+export function pageFields(
+	root: Document,
+	from: Control | null = visited,
+): Field[] {
 	const fields = recognizeFields(root).flatMap(
 		({ input, part, meaning }): Field[] => {
 			const value = FROM_ITEM[meaning.value];
@@ -104,7 +113,7 @@ export function pageFields(root: Document): Field[] {
 	const partFor = (kind: FillKind) => {
 		const all = fields.filter((it) => it.kind === kind);
 		const first = (value: PageValue) => all.find((it) => it.value === value);
-		const was = all.find(({ input }) => input === visited);
+		const was = all.find(({ input }) => input === from);
 		return (was ?? first("password") ?? first("userName") ?? all[0])?.part;
 	};
 	const parts = {
@@ -207,7 +216,10 @@ async function learnFields(): Promise<void> {
 }
 
 /** For a new password, with the one to repeat it, where somebody was last or in the first form. */
-export function newPasswordFields(root: Document): Field[] {
+export function newPasswordFields(
+	root: Document,
+	from: Control | null = visited,
+): Field[] {
 	const fields = recognizeFields(root).flatMap(
 		({ input, part, meaning }): Field[] =>
 			meaning.value === "newPassword"
@@ -222,21 +234,21 @@ export function newPasswordFields(root: Document): Field[] {
 					]
 				: [],
 	);
-	const was = fields.find(({ input }) => input === visited) ?? fields[0];
+	const was = fields.find(({ input }) => input === from) ?? fields[0];
 	return fields.filter(({ part }) => part === was?.part);
 }
 
 /** Into the field that somebody named, with the one to repeat it when Bittery knows both. */
 export function fillNewPassword(input?: Control): Promise<void> {
-	const known = newPasswordFields(document);
+	const known = newPasswordFields(document, input);
 	if (input && !known.some((it) => it.input === input))
 		return fillField(input, "newPassword");
 	return askFor(known, (values) => ({ type: "wanted", values }));
 }
 
 /** What the page has fields for, of a card or of a person. */
-export function offeredValues(kind: FillKind): PageValue[] {
-	const values = pageFields(document)
+export function offeredValues(kind: FillKind, from?: Control): PageValue[] {
+	const values = pageFields(document, from)
 		.filter((it) => it.kind === kind)
 		.map(({ value }) => value);
 	return [...new Set(values)].filter((it) => it !== "newPassword");
@@ -258,9 +270,13 @@ async function lookForFields(): Promise<PageFields> {
 	};
 }
 
-export async function fillPage(): Promise<void> {
+/** With the field that the choice was made at, wherever the focus went for that. */
+export async function fillPage(from?: Control): Promise<void> {
 	await learnFields();
-	return askFor(pageFields(document), (values) => ({ type: "wanted", values }));
+	return askFor(pageFields(document, from), (values) => ({
+		type: "wanted",
+		values,
+	}));
 }
 
 /** Into exactly this field, also where Bittery does not know what it is for. */

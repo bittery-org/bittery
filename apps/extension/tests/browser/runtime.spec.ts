@@ -862,6 +862,25 @@ test("the keys and the right mouse button fill in, and whatever is unclear is as
 		await expect.poll(said).toContain("16 characters");
 		expect(await typed()).toEqual(["", "never-shown"]);
 
+		// The form where the list stands gets it, with the mouse and with the keys.
+		for (const withKeys of [false, true]) {
+			await at("boat.localhost", "two");
+			await page.click("[name=client]");
+			await expect.poll(said).toContain("mira");
+			await page.waitForTimeout(800);
+			if (withKeys) {
+				await page.keyboard.press("ArrowDown");
+				await page.waitForTimeout(300);
+				await page.keyboard.press("Enter");
+			} else {
+				const list = page.frames().find((it) => it.url().includes("list.html"));
+				await list?.getByRole("menuitem").hover();
+				await page.waitForTimeout(300);
+				await list?.getByRole("menuitem").click();
+			}
+			await expect.poll(typed).toEqual(["", "", "mira", "never-shown"]);
+		}
+
 		// For a single value with two logins somebody says whose it is.
 		await add("karla");
 		await at("boat.localhost", "login");
@@ -1186,6 +1205,35 @@ test("after signing in it asks once whether to save what is new", async () => {
 	expect(card()).toBeUndefined();
 	await page.close();
 	await helper.close();
+});
+
+test("somebody new signs in over two pages, and nobody else's login is touched", async () => {
+	await withWindow(async ({ page, helper }) => {
+		const { signIn, words, answer, saved } = signingIn(page, helper);
+		const { port } = new URL(website.url);
+		await signIn("one", "segelclub");
+		await expect.poll(words).toContain("mira@example.com");
+		await answer("Save");
+		await expect.poll(words).toContain("Saved in Personal");
+		await page.goto(`http://segelclub.localhost:${port}/steps/name`);
+		await page.fill("[name=user]", "new.person");
+		await page.keyboard.press("Escape");
+		await page.click("button");
+		await page.waitForURL("**/steps/password**");
+		// This page does not say who it is.
+		await page.evaluate(() => document.querySelector("[name=user]")?.remove());
+		await page.fill("[name=password]", "two");
+		await page.keyboard.press("Escape");
+		await page.click("button");
+		await expect.poll(words).toContain("new.person");
+		await answer("Save");
+		await expect.poll(words).toContain("Saved in Personal");
+		const all = await saved("Segelclub");
+		expect(all.sort()).toEqual([
+			["mira@example.com", "one"],
+			["new.person", "two"],
+		]);
+	});
 });
 
 test("a strong password is saved by itself, but only once the website has taken it", async () => {

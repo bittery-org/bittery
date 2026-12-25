@@ -4,8 +4,14 @@ import type { FilledValue } from "@bittery/client-runtime/client";
 import { alphaOf } from "../../src/lib/field-detection/recognize";
 import { openPage } from "../page";
 
-const { fillFields, newPasswordFields, nextStep, offeredValues, pageFields } =
-	await import("../../src/runtime/fill-content");
+const {
+	fillFields,
+	newPasswordFields,
+	nextStep,
+	offeredValues,
+	pageFields,
+	rememberFields,
+} = await import("../../src/runtime/fill-content");
 
 const form = (name: string) =>
 	readFileSync(`${import.meta.dir}/../lib/forms/${name}.html`, "utf8");
@@ -169,4 +175,29 @@ test("a new password goes into its field and the one to repeat it, and never int
 	]);
 	openPage(form("steps-2-password"));
 	expect(newPasswordFields(document)).toEqual([]);
+});
+
+test("the form of the field that somebody chose at gets it, whatever stands before it", () => {
+	const login = (name: string) =>
+		`<form><h2>Sign in</h2><input id="${name}-name" autocomplete="username"><input id="${name}-word" type="password" autocomplete="current-password"></form>`;
+	openPage(login("staff") + login("client"));
+	const at = (id: string) => document.getElementById(id) as HTMLInputElement;
+	const ids = (from: HTMLInputElement) =>
+		pageFields(document, from).map(({ input }) => input.id);
+	expect(ids(at("client-name"))).toEqual(["client-name", "client-word"]);
+	expect(ids(at("staff-word"))).toEqual(["staff-name", "staff-word"]);
+});
+
+test("whoever goes from a field into the list was in this field last", () => {
+	const login = (name: string) =>
+		`<form><h2>Sign in</h2><input id="${name}" autocomplete="username"><input type="password" autocomplete="current-password"></form>`;
+	openPage(
+		`${login("staff")}${login("client")}<div id="list" tabindex="0"></div>`,
+	);
+	rememberFields();
+	for (const id of ["client", "list"])
+		document
+			.getElementById(id)
+			?.dispatchEvent(new Event("focusin", { bubbles: true }));
+	expect(pageFields(document)[0]?.input.id).toBe("client");
 });

@@ -255,7 +255,7 @@ function arrange({ field, host, root, list, height }: Place) {
 
 function fillFrom({ kind, only, field }: Place): Promise<void> {
 	if (only) return fillField(field, only);
-	return kind === "newPassword" ? fillNewPassword(field) : fillPage();
+	return kind === "newPassword" ? fillNewPassword(field) : fillPage(field);
 }
 
 function whatFor({ kind, only, isCode, field }: Place): OpenList {
@@ -264,7 +264,7 @@ function whatFor({ kind, only, isCode, field }: Place): OpenList {
 		return { type: "open", kind, only, isCode: takesCode };
 	}
 	if (kind !== "newPassword")
-		return { type: "open", kind, values: offeredValues(kind) };
+		return { type: "open", kind, values: offeredValues(kind, field) };
 	const { maxLength = -1 } = field as HTMLInputElement;
 	return { type: "open", kind, longest: maxLength > 0 ? maxLength : null };
 }

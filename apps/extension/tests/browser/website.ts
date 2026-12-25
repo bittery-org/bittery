@@ -68,6 +68,11 @@ const security = (picture: string) => `<!doctype html><title>Security</title>
 
 /** A sign-in over three pages. The second one repeats the name where nobody sees it. */
 const STEPS: Record<string, string> = {
+	"/two": `<!doctype html><title>Two</title>
+<form action="/session"><h2>Staff</h2><label>User name <input name="staff" autocomplete="username"></label>
+<label>Password <input name="staff-word" type="password" autocomplete="current-password"></label></form>
+<form action="/session"><h2>Clients</h2><label>User name <input name="client" autocomplete="username"></label>
+<label>Password <input name="client-word" type="password" autocomplete="current-password"></label></form>`,
 	"/security": security(CODE),
 	"/security/without": security("The code comes later."),
 	"/steps/name": `<!doctype html><title>Sign in</title><form action="/steps/password"><h1>Sign in</h1>
