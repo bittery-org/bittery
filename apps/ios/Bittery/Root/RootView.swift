@@ -8,12 +8,15 @@ struct RootView: View {
 	@State private var model: RootModel
 	@State private var places = Places()
 	@State private var messages = Messages()
+	@State private var opened: OpenedFiles
 	@AppStorage(Colors.key) private var colors = Colors.system
 	@Environment(\.scenePhase) private var scenePhase
 
 	init(core: any CoreClient, activeAccount: any ActiveAccount, life: Life) {
 		(self.core, self.life) = (core, life)
-		_model = State(initialValue: RootModel(core: core, activeAccount: activeAccount))
+		let (model, opened) = (RootModel(core: core, activeAccount: activeAccount), OpenedFiles(core: core))
+		model.onLeave = opened.forget
+		(_model, _opened) = (State(initialValue: model), State(initialValue: opened))
 	}
 
 	var body: some View {
@@ -37,7 +40,7 @@ struct RootView: View {
 					.id(account.accountId)
 					.transition(.opacity)
 			case .main(let account):
-				MainView(core: core, account: account, root: model, places: places, messages: messages)
+				MainView(core: core, account: account, root: model, places: places, messages: messages, opened: opened)
 					.id(account.accountId)
 					.transition(.opacity)
 			}

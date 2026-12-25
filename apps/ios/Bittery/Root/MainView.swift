@@ -7,6 +7,7 @@ struct MainView: View {
 	let root: RootModel
 	@Bindable var places: Places
 	let messages: Messages
+	let opened: OpenedFiles
 	@State private var items: ItemsModel
 	/// What the search shows before somebody writes.
 	@State private var lately: ItemsModel
@@ -14,22 +15,22 @@ struct MainView: View {
 	@State private var copier: Copier
 	@State private var pictures: Pictures
 	@State private var unsaved: UnsavedModel
-	@State private var opened: OpenedFiles
 	@State private var isLeaving = false
 	@State private var isWriting = false
 	@Namespace private var rows
 	@Environment(\.look) private var look
 	@Environment(\.horizontalSizeClass) private var width
 
-	init(core: any CoreClient, account: AccountStatus, root: RootModel, places: Places, messages: Messages) {
-		(self.core, self.account, self.root, self.places, self.messages) = (core, account, root, places, messages)
+	init(
+		core: any CoreClient, account: AccountStatus, root: RootModel, places: Places, messages: Messages, opened: OpenedFiles
+	) {
+		(self.core, self.account, self.root, self.places, self.messages, self.opened) = (core, account, root, places, messages, opened)
 		let id = account.accountId
 		_items = State(initialValue: ItemsModel(core: core, accountId: id, place: places.items))
 		_lately = State(initialValue: ItemsModel(core: core, accountId: id, place: .everything, sorting: .byUse))
 		_search = State(initialValue: SearchModel(core: core, accountId: id))
 		_copier = State(initialValue: Copier(core: core, accountId: id, messages: messages))
 		_unsaved = State(initialValue: UnsavedModel(core: core, accountId: id, messages: messages))
-		_opened = State(initialValue: OpenedFiles(core: core))
 		_pictures = State(initialValue: Pictures(core: core, serverUrl: account.displayIdentity?.serverUrl ?? ""))
 	}
 

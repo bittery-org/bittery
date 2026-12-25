@@ -46,7 +46,7 @@ struct FileValues: View {
 }
 
 extension View {
-	/// Stands above every page of an Account, so that a Lock takes it away together with them.
+	/// Stands above every page of an Account.
 	func showing(_ opened: OpenedFiles) -> some View {
 		fullScreenCover(isPresented: Binding { opened.shown != nil || opened.document != nil } set: { if !$0 { opened.close() } }) {
 			if let document = opened.document { ShownDocument(document: document, onClose: opened.close) }
@@ -54,7 +54,6 @@ extension View {
 		}
 			.fileMover(isPresented: Binding { opened.saving != nil } set: { if !$0 { opened.saved() } }, file: opened.saving) { _ in opened.saved() }
 			.environment(opened)
-			.onDisappear { opened.forget() }
 	}
 }
 
