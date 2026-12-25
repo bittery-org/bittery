@@ -1,7 +1,7 @@
 use crate::server_contract::VaultColor;
 use crate::wire::{decimal_i64, decimal_u64};
 use serde::{Deserialize, Deserializer, Serialize};
-use sha2::{Digest, Sha256};
+
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
@@ -649,6 +649,9 @@ pub enum RuntimeRequest {
         #[serde(deserialize_with = "deserialize_editable_item_draft")]
         #[cfg_attr(feature = "generators", schemars(with = "EditableItemDraft"))]
         draft: ItemDraft,
+        /// The credential IDs of passkeys that the Login loses with this edit. All others stay with it.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        removed_passkeys: Vec<String>,
     },
     /// Whether `UpdateItem` would take this form. A host asks before it changes the files of the Item,
     /// because a file that is gone does not come back with the form.
@@ -659,15 +662,6 @@ pub enum RuntimeRequest {
         #[serde(deserialize_with = "deserialize_editable_item_draft")]
         #[cfg_attr(feature = "generators", schemars(with = "EditableItemDraft"))]
         draft: ItemDraft,
-    },
-    RemovePasskey {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
-        account_id: AccountId,
-        item_id: String,
-        guard: ItemEditGuard,
-        rp_id: String,
-        credential_id: String,
-        public_key_fingerprint: String,
     },
     /// The Logins that belong to the page at `address`, in every open Account. The host takes it from
     /// the browser or the system. What a page may get still needs a choice of the person.
@@ -1263,15 +1257,6 @@ impl fmt::Debug for RuntimeRequest {
                 .field("item_id", item_id)
                 .field("draft", draft)
                 .finish(),
-            Self::RemovePasskey {
-                account_id,
-                item_id,
-                ..
-            } => formatter
-                .debug_struct("RemovePasskey")
-                .field("account_id", account_id)
-                .field("item_id", item_id)
-                .finish(),
             Self::DuplicateItem {
                 account_id,
                 source_item_id,
@@ -1548,7 +1533,6 @@ impl RuntimeRequest {
             | Self::ImportItems { account_id, .. }
             | Self::UpdateItem { account_id, .. }
             | Self::CheckItemDraft { account_id, .. }
-            | Self::RemovePasskey { account_id, .. }
             | Self::FillIn { account_id, .. }
             | Self::SetLoginAddress { account_id, .. }
             | Self::SetLoginPassword { account_id, .. }
@@ -2206,8 +2190,6 @@ pub struct PublicPasskey {
     pub user_name: String,
     pub user_display_name: String,
     pub public_key: String,
-    /// Stale-selection evidence over the exact persisted public-key String, not a trust root.
-    pub public_key_fingerprint: String,
     #[cfg_attr(feature = "generators", schemars(schema_with = "plain_i32_schema"))]
     pub algorithm: i32,
     #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
@@ -2236,7 +2218,6 @@ impl From<&Passkey> for PublicPasskey {
             user_name: value.user_name.clone(),
             user_display_name: value.user_display_name.clone(),
             public_key: value.public_key.clone(),
-            public_key_fingerprint: public_key_fingerprint(&value.public_key),
             algorithm: value.algorithm,
             sign_count: value.sign_count,
             transports: value.transports.clone(),
@@ -2246,25 +2227,6 @@ impl From<&Passkey> for PublicPasskey {
             status_reason: value.status_reason,
             status_updated_at: value.status_updated_at.clone(),
         }
-    }
-}
-
-pub(crate) fn public_key_fingerprint(public_key: &str) -> String {
-    hex::encode(Sha256::digest(public_key.as_bytes()))
-}
-
-#[cfg(test)]
-mod public_key_fingerprint_tests {
-    #[test]
-    fn hashes_exact_utf8_bytes_in_lowercase_hex() {
-        assert_eq!(
-            super::public_key_fingerprint("abc"),
-            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-        );
-        assert_ne!(
-            super::public_key_fingerprint("abc"),
-            super::public_key_fingerprint("ABC")
-        );
     }
 }
 

@@ -8,6 +8,7 @@ import {
 	itemDataOf,
 	newDraft,
 	newEntry,
+	removedPasskeysOf,
 	removeEntry,
 	removeLine,
 	withCategory,
@@ -160,4 +161,22 @@ test("a file is no content of the Item, whatever somebody does with it", () => {
 	expect(isContentChanged(without, start, { title: "Shop" })).toBe(false);
 	const typed = { ...without, text: { ...start.text, username: "lena" } };
 	expect(isContentChanged(typed, start, { title: "Shop" })).toBe(true);
+});
+
+test("a passkey goes when the form is saved, and is no text that anybody sends", () => {
+	const passkey = (credentialId: string) =>
+		({
+			credentialId,
+			rpId: "shop.example",
+			rpName: "",
+			userName: "lena",
+		}) as never;
+	const login = { title: "Shop", passkeys: [passkey("old"), passkey("new")] };
+	const start = draftOf("login", "vault", login);
+	const without = removeEntry(start, "passkeys", "old");
+	expect(without.passkeys).toHaveLength(2);
+	expect(removedPasskeysOf(without)).toEqual(["old"]);
+	expect(isContentChanged(without, start, login)).toBe(true);
+	expect(isChanged(bringBack(without, "old"), start, login)).toBe(false);
+	expect(itemDataOf(without, login)).not.toHaveProperty("passkeys");
 });

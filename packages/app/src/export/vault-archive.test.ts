@@ -1,5 +1,4 @@
 import { expect, test } from "bun:test";
-import { createHash } from "node:crypto";
 import { createRuntimeClient } from "@bittery/client-runtime/client";
 import type {
 	ItemDraft,
@@ -26,9 +25,6 @@ const credential = {
 	transports: ["internal"],
 	createdAt: "2026-01-01T00:00:00Z",
 };
-const credentialFingerprint = createHash("sha256")
-	.update(credential.publicKey)
-	.digest("hex");
 const drafts: ItemDraft[] = [
 	{
 		category: "login",
@@ -146,7 +142,6 @@ async function fixture(withAttachment = false) {
 								passkeys: privateDraft.data.passkeys?.map(
 									({ privateKey: _privateKey, ...publicMetadata }) => ({
 										...publicMetadata,
-										publicKeyFingerprint: credentialFingerprint,
 									}),
 								),
 							},

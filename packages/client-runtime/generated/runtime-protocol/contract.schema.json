@@ -4411,10 +4411,6 @@
         "publicKey": {
           "type": "string"
         },
-        "publicKeyFingerprint": {
-          "description": "Stale-selection evidence over the exact persisted public-key String, not a trust root.",
-          "type": "string"
-        },
         "rpId": {
           "type": "string"
         },
@@ -4477,7 +4473,6 @@
         "userName",
         "userDisplayName",
         "publicKey",
-        "publicKeyFingerprint",
         "algorithm",
         "signCount",
         "transports",
@@ -6768,6 +6763,13 @@
             "itemId": {
               "type": "string"
             },
+            "removedPasskeys": {
+              "description": "The credential IDs of passkeys that the Login loses with this edit. All others stay with it.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
             "type": {
               "type": "string",
               "const": "updateItem"
@@ -6806,43 +6808,6 @@
             "accountId",
             "guard",
             "draft"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "accountId": {
-              "type": "string"
-            },
-            "credentialId": {
-              "type": "string"
-            },
-            "guard": {
-              "$ref": "#/$defs/ItemEditGuard"
-            },
-            "itemId": {
-              "type": "string"
-            },
-            "publicKeyFingerprint": {
-              "type": "string"
-            },
-            "rpId": {
-              "type": "string"
-            },
-            "type": {
-              "type": "string",
-              "const": "removePasskey"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "accountId",
-            "itemId",
-            "guard",
-            "rpId",
-            "credentialId",
-            "publicKeyFingerprint"
           ]
         },
         {

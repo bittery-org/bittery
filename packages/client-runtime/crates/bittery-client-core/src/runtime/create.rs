@@ -55,6 +55,14 @@ pub(super) fn apply_login_password_history(
     }
 }
 
+fn remove_passkeys(draft: &mut ItemDraft, removed: &[String]) {
+    if let ItemDraft::Login(login) = draft {
+        login
+            .passkeys
+            .retain(|passkey| !removed.contains(&passkey.credential_id));
+    }
+}
+
 /// Tells one content of an Item from another. Only this Runtime can compare, so it says nothing about
 /// the content to anybody else.
 pub(super) fn content_id(content: &ItemDraft) -> String {
@@ -154,12 +162,7 @@ pub(super) enum ExistingItemIntent {
     Update {
         draft: Box<ItemDraft>,
         guard: crate::protocol::ItemEditGuard,
-    },
-    RemovePasskey {
-        guard: crate::protocol::ItemEditGuard,
-        rp_id: String,
-        credential_id: String,
-        public_key_fingerprint: String,
+        removed_passkeys: Vec<String>,
     },
     AddPasskey {
         passkey: Zeroizing<crate::Passkey>,
@@ -220,24 +223,12 @@ impl ItemChange {
                 item_id,
                 guard,
                 draft,
+                removed_passkeys,
             } => {
-                let draft = Box::new(draft);
-                let intent = ExistingItemIntent::Update { draft, guard };
-                (account_id, item_id, intent)
-            }
-            Request::RemovePasskey {
-                account_id,
-                item_id,
-                guard,
-                rp_id,
-                credential_id,
-                public_key_fingerprint,
-            } => {
-                let intent = ExistingItemIntent::RemovePasskey {
+                let intent = ExistingItemIntent::Update {
+                    draft: Box::new(draft),
                     guard,
-                    rp_id,
-                    credential_id,
-                    public_key_fingerprint,
+                    removed_passkeys,
                 };
                 (account_id, item_id, intent)
             }
@@ -366,7 +357,7 @@ impl Runtime {
             mut intent,
         } = change;
         let _item = self.item_turn(&account_id, &item_id, &cancellation).await?;
-        if let ExistingItemIntent::Update { draft, guard } = &mut intent {
+        if let ExistingItemIntent::Update { draft, guard, .. } = &mut intent {
             if let Some(field) = self.read_changed_form(&account_id, draft, guard)? {
                 return Ok(RuntimeResponse::ItemDraftRefused { field });
             }
@@ -458,9 +449,20 @@ impl Runtime {
     ) -> Result<OperationRecord, RuntimeError> {
         let current = state.current_item(item_id);
         let intent = match intent {
-            ExistingItemIntent::Update { mut draft, guard } => {
+            ExistingItemIntent::Update {
+                mut draft,
+                guard,
+                removed_passkeys,
+            } => {
                 if guard.item_id != item_id {
                     return Err(invalid("the edit guard belongs to another Item"));
+                }
+                // Not even encrypted: a key of this Device would open it on the way.
+                if !state.stays(&guard.vault_id) {
+                    return Err(RuntimeError::new(
+                        RuntimeErrorCode::AuthorityMissing,
+                        "the selected Item is not there any more",
+                    ));
                 }
                 let conflict = edit_conflict(state, material, current.as_ref(), &guard)?;
                 let theirs = conflict.and_then(|_| {
@@ -469,11 +471,16 @@ impl Runtime {
                     Some(theirs)
                 });
                 match (conflict, theirs) {
-                    (None, _) => ExistingItemIntent::Update { draft, guard },
+                    (None, _) => ExistingItemIntent::Update {
+                        draft,
+                        guard,
+                        removed_passkeys,
+                    },
                     (Some(RejectionCode::ItemVersionConflict), Some(theirs))
                         if versions::is_same(&draft, &theirs) =>
                     {
-                        let draft = versions::with_the_rest_of(theirs, &draft, accepted_at);
+                        let mut draft = versions::with_the_rest_of(theirs, &draft, accepted_at);
+                        remove_passkeys(&mut draft, &removed_passkeys);
                         let draft = Box::new(draft);
                         ExistingItemIntent::PrivateUpdate { draft }
                     }
@@ -490,12 +497,6 @@ impl Runtime {
                         );
                     }
                 }
-            }
-            ExistingItemIntent::RemovePasskey { ref guard, .. } => {
-                if edit_conflict(state, material, current.as_ref(), guard)?.is_some() {
-                    return Err(invalid("the selected Item says something else by now"));
-                }
-                intent
             }
             intent => intent,
         };
@@ -560,43 +561,6 @@ impl Runtime {
                     draft: Box::new(ItemDraft::Login(login)),
                 }
             }
-            ExistingItemIntent::RemovePasskey {
-                rp_id,
-                credential_id,
-                public_key_fingerprint,
-                ..
-            } => {
-                let mut login = open_login()?;
-                let mut matches =
-                    login
-                        .passkeys
-                        .iter()
-                        .enumerate()
-                        .filter_map(|(index, passkey)| {
-                            (passkey.rp_id == rp_id
-                                && passkey.credential_id == credential_id
-                                && crate::protocol::public_key_fingerprint(&passkey.public_key)
-                                    == public_key_fingerprint)
-                                .then_some(index)
-                        });
-                let Some(index) = matches.next() else {
-                    return Err(RuntimeError::new(
-                        RuntimeErrorCode::InvariantViolation,
-                        "the selected credential is no longer current",
-                    ));
-                };
-                if matches.next().is_some() {
-                    return Err(RuntimeError::new(
-                        RuntimeErrorCode::InvariantViolation,
-                        "the selected credential identity is ambiguous",
-                    ));
-                }
-                let mut removed = login.passkeys.remove(index);
-                removed.private_key.zeroize();
-                ExistingItemIntent::PrivateUpdate {
-                    draft: Box::new(ItemDraft::Login(login)),
-                }
-            }
             other => other,
         };
         // Whatever does not change the content still has to open what it shows.
@@ -626,6 +590,12 @@ impl Runtime {
             value: format!("\"{expected_version}\""),
         };
         let private_update = matches!(&intent, ExistingItemIntent::PrivateUpdate { .. });
+        let removed_passkeys = match &intent {
+            ExistingItemIntent::Update {
+                removed_passkeys, ..
+            } => removed_passkeys.clone(),
+            _ => Vec::new(),
+        };
         let (kind, method, path, mut headers, body, operation_vault_id) = match intent {
             ExistingItemIntent::Update { mut draft, .. }
             | ExistingItemIntent::PrivateUpdate { mut draft } => {
@@ -657,6 +627,7 @@ impl Runtime {
                         apply_login_password_history(login, previous, accepted_at);
                     }
                     stored.zeroize();
+                    remove_passkeys(&mut draft, &removed_passkeys);
                 }
                 let plaintext = Zeroizing::new(item_plaintext(&draft).map_err(|_| {
                     RuntimeError::new(
@@ -821,7 +792,6 @@ impl Runtime {
                 )
             }
             ExistingItemIntent::AddPasskey { .. }
-            | ExistingItemIntent::RemovePasskey { .. }
             | ExistingItemIntent::SetAddress { .. }
             | ExistingItemIntent::SetPassword { .. } => {
                 unreachable!("a change of one part was normalized to a private Update")
@@ -855,8 +825,8 @@ impl Runtime {
 }
 
 /// Keeps what somebody wrote for an Item that they can no longer change like this, until they save it as a
-/// new one or let it go. It is never sent. The Vault may be gone together with its key, so it is sealed
-/// under a key of its own that only this Account opens.
+/// new one or let it go. It is never sent. If the Vault is gone together with its key, it is sealed under a
+/// key of its own that only this Account opens, and a journey takes such a change away.
 fn keep_refused_form(
     state: &AccountState,
     material: &VaultKeyMaterial,
@@ -866,8 +836,22 @@ fn keep_refused_form(
     accepted_at: &str,
 ) -> Result<OperationRecord, RuntimeError> {
     const VERSION: i32 = 1;
-    let key = Zeroizing::new(bittery_crypto_core::generate_encryption_key());
-    let encrypted_vault_key = wrap_for_this_account(key.as_slice(), material)
+    let of_the_vault = state.vault(&guard.vault_id).and_then(|vault| {
+        let key = sealing_key(state, vault, material).ok()?;
+        let sealed_under = wrap_sealing_key(vault, &key, material)?;
+        Some((Zeroizing::new(key.to_vec()), sealed_under))
+    });
+    let of_its_own = || {
+        let key = Zeroizing::new(bittery_crypto_core::generate_encryption_key().to_vec());
+        let encrypted_vault_key = wrap_for_this_account(&key, material)?;
+        let sealed_under = SealedUnder {
+            key_version: SealedUnder::A_KEY_OF_ITS_OWN,
+            encrypted_vault_key,
+        };
+        Some((key, sealed_under))
+    };
+    let (key, sealed_under) = of_the_vault
+        .or_else(of_its_own)
         .ok_or_else(|| invalid("the changed Item could not be kept"))?;
     let plaintext =
         Zeroizing::new(item_plaintext(draft).map_err(|_| operation_serialization_error())?);
@@ -878,7 +862,7 @@ fn keep_refused_form(
         version: VERSION as u64,
         user_id: state.user_id.clone(),
     };
-    let sealed = encrypt_with_aad(&plaintext, key.as_slice(), &context)
+    let sealed = encrypt_with_aad(&plaintext, &key, &context)
         .map_err(|_| invalid("the changed Item could not be encrypted"))?;
     require_storable_item(&sealed.ciphertext)?;
     Ok(OperationRecord {
@@ -911,10 +895,7 @@ fn keep_refused_form(
             attachments: Vec::new(),
             permanently_deleted: false,
         }),
-        sealed_under: Some(SealedUnder {
-            key_version: 0,
-            encrypted_vault_key,
-        }),
+        sealed_under: Some(sealed_under),
         superseded: false,
         applied: false,
         rejected: Some(reason),

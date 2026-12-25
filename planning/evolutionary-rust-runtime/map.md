@@ -38,6 +38,7 @@ Finished tickets and older specifications are in Git under the tag `planning-arc
 | Without a connection | The master password opens a Device that has the Account already. |
 | Data leaks | Each Device asks the service itself, with five characters of a hash, and only after the person agreed. |
 | Last used | Stays on each Device; the Server learns nothing about use. |
+| List and search | The phones ask Core. Web, Desktop and Extension arrange and search by themselves, because they hold every Item anyway: with 5,000 Items one key press takes 4 ms there and 45 ms through Core. Both sides read `packages/client-runtime/item-list-cases.json` in their tests, so they show the same. |
 | Trash | Items are deleted for good after 90 days, and the page says so. |
 | Biometrics | Local unlock only ([ADR 0015](../../docs/adr/0015-keep-biometric-unlock-local.md)). |
 | Auto-lock | On every client, 10 minutes by default. |
