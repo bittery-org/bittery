@@ -302,7 +302,6 @@ struct EditableLoginItemData: Encodable, Hashable, Sendable, Unprinted {
 	var note: String? = nil
 	var notes: String? = nil
 	var password: String? = nil
-	var passwordHistory: [PasswordHistoryEntry] = []
 	var tags: [String] = []
 	var title: String
 	var totpAccountName: String? = nil
@@ -817,7 +816,7 @@ enum PasskeyStatusReason: String, Decodable, Hashable, Sendable {
 	case other
 }
 
-struct PasswordHistoryEntry: Encodable, Decodable, Hashable, Sendable, Unprinted {
+struct PasswordHistoryEntry: Decodable, Hashable, Sendable, Unprinted {
 	var changedAt: String
 	var password: String
 }

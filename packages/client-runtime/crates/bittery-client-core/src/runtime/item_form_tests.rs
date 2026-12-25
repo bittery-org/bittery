@@ -123,6 +123,60 @@ async fn a_line_that_nobody_filled_in_is_none_and_an_emptied_one_stays_empty() {
     assert_eq!(refused(&device, nameless).await, ItemDraftField::Title);
 }
 
+/// The earlier passwords belong to the Item. No form decides about them, also not one that comes too late.
+#[tokio::test]
+async fn an_edit_keeps_the_earlier_passwords_whatever_the_form_says_about_them() {
+    let old = |password: &str| json!({ "password": password, "changedAt": "2020-01-01T00:00:00Z" });
+    let shop = json!({
+        "title": "Shop",
+        "password": "third",
+        "passwordHistory": [old("second"), old("first")],
+    });
+    let passwords = |device: &TestRuntime| -> Vec<String> {
+        let now = content(device, "shop");
+        let history = now["passwordHistory"].as_array().into_iter().flatten();
+        let all = std::iter::once(&now).chain(history);
+        all.map(|it| it["password"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let device = device(&[("shop", draft("login", shop))]).await;
+    let form = device.edit_to(
+        "shop",
+        draft("login", json!({ "title": "Shop", "password": "mine" })),
+    );
+
+    let renamed = json!({ "title": "Laden", "password": "third" });
+    device
+        .accept(device.edit_to("shop", draft("login", renamed)))
+        .await;
+    assert_eq!(passwords(&device), ["third", "second", "first"]);
+    let ItemDraft::Login(mut made_up) =
+        draft("login", json!({ "title": "Laden", "password": "fourth" }))
+    else {
+        unreachable!("a Login")
+    };
+    made_up.password_history = vec![serde_json::from_value(old("made up")).unwrap()];
+    device
+        .accept(device.edit_to("shop", ItemDraft::Login(made_up)))
+        .await;
+    let expected = ["fourth", "third", "second", "first"];
+    assert_eq!(passwords(&device), expected);
+    device.deliver().await;
+
+    device.request(form).await.unwrap();
+    let shown = device.item("shop").unwrap();
+    let answer = RuntimeRequest::ChooseVersion {
+        account_id: account(),
+        operation_id: shown.own_version.unwrap().operation_id,
+        keep: crate::protocol::VersionToKeep::Own,
+        guard: shown.edit_guard.unwrap(),
+    };
+    device.request(answer).await.unwrap();
+    device.deliver().await;
+    let expected = ["mine", "fourth", "third", "second", "first"];
+    assert_eq!(passwords(&device), expected);
+}
+
 #[tokio::test]
 async fn an_entry_that_somebody_left_empty_goes_and_an_imported_one_stays() {
     let field = |id: &str, label: &str, value: &str| json!({ "id": id, "label": label, "value": value, "type": "text" });
