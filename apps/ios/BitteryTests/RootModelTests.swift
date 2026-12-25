@@ -68,6 +68,22 @@ struct RootModelTests {
 		}
 	}
 
+	@Test func anAccountThatTheServerRefusesLeavesAReason() async {
+		let model = RootModel(core: FakeCore(), activeAccount: Pointer("lena"))
+		let unlock = UnlockModel(core: Refusing(), accountId: "lena", onRefused: model.noteRefusal)
+		unlock.masterPassword = "richtig"
+		await unlock.open()
+		#expect(model.refusal == .accountLocked)
+		model.show("lena")
+		#expect(model.refusal == nil)
+	}
+
+	private actor Refusing: CoreClient {
+		func request(_: RuntimeRequest) async -> RuntimeOutcome { .failed(RuntimeError(code: .accountLocked, message: "")) }
+		func request(_ request: RuntimeRequest, file _: Int32) async -> RuntimeOutcome { await self.request(request) }
+		nonisolated func observe(_: ObservationRequest) -> AsyncThrowingStream<RuntimeProjection?, any Error> { AsyncThrowingStream { _ in } }
+	}
+
 	@Test(.timeLimit(.minutes(1))) func withoutAnAccountSomebodySignsIn() async {
 		await watching(FakeCore(accounts: [])) { await shows(.signIn(nil), $0) }
 	}

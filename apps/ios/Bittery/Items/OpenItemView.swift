@@ -13,9 +13,9 @@ struct OpenItemView: View {
 	private let core: any CoreClient
 	private let accountId: String
 	private let messages: Messages
-	@State private var isEditing = false
+	/// What lies above the page. It keeps the Item as it was, whatever another Device does with it meanwhile.
+	@State private var above: Above?
 	@State private var isMoving = false
-	@State private var sharing: Sharing?
 	@Namespace private var sheets
 	@State private var model: OpenItemModel
 	@State private var unsaved: UnsavedModel
@@ -60,11 +60,17 @@ struct OpenItemView: View {
 		}
 		.toolbar { tools }
 		.background { LinearGradient(colors: [look.lift.top, look.lift.bottom], startPoint: .top, endPoint: .bottom).ignoresSafeArea() }
-		.sheet(isPresented: $isEditing) {
-			if let item = model.item?.content {
+		.sheet(item: $above, onDismiss: leaveIfGone) { above in
+			switch above {
+			case .form(let item):
 				EntryForm(
 					model: EntryModel(core: core, accountId: accountId, messages: messages, editing: item), ways: ways, person: "",
 					onSaved: { _, _ in })
+			case .link(let item):
+				ShareView(
+					core: core, item: item, account: account, messages: messages, onTeam: teamWay(item),
+					onAllLinks: { self.above = .links(item) })
+			case .links(let item): ItemLinksView(core: core, item: item, messages: messages) { self.above = .link(item) }
 			}
 		}
 		.sheet(isPresented: $isMoving) {
@@ -78,31 +84,30 @@ struct OpenItemView: View {
 				) { id in if let vault = targets.first(where: { $0.vaultId == id }) { VaultSign(vault: vault, size: 18) } }
 			}
 		}
-		.sheet(item: $sharing) { page in
-			if let item = model.item?.content {
-				switch page {
-				case .link:
-					ShareView(
-						core: core, item: item, account: account, messages: messages, onTeam: teamWay(item),
-						onAllLinks: { sharing = .links })
-				case .links: ItemLinksView(core: core, item: item, messages: messages) { sharing = .link }
-				}
-			}
-		}
 		.task { await model.watch() }
-		.onChange(of: model.isGone) { _, isGone in if isGone { onGone() } }
+		.onChange(of: model.isGone) { leaveIfGone() }
 	}
 
-	private enum Sharing: Identifiable {
-		case link, links
-		var id: Self { self }
+	private enum Above: Identifiable {
+		case form(ItemProjection), link(ItemProjection), links(ItemProjection)
+
+		var id: Int {
+			switch self {
+			case .form: 0
+			case .link: 1
+			case .links: 2
+			}
+		}
 	}
+
+	/// What somebody writes, and a link that stands here only once, stay until they are done with it.
+	private func leaveIfGone() { if model.isGone, above == nil { onGone() } }
 
 	/// Whoever has Bittery gets the Item in a Vault, and sees every change.
 	private func teamWay(_ item: ItemProjection) -> (() -> Void)? {
 		guard canWrite(item), targets(item).contains(where: { $0.vaultType == .team }) else { return nil }
 		return {
-			sharing = nil
+			above = nil
 			isMoving = true
 		}
 	}
@@ -112,7 +117,8 @@ struct OpenItemView: View {
 
 	@ToolbarContentBuilder private var tools: some ToolbarContent {
 		ToolbarItemGroup(placement: .topBarTrailing) {
-			if let item = model.item {
+			// What was not saved has only its question.
+			if let item = model.item, item.content.unsaved == nil {
 				let isFavorite = item.content.favorite
 				Button { Task { await model.toggleFavorite() } } label: {
 					if isFavorite { Image(systemName: "star.fill").font(.system(size: 17)) } else { Image(.lucideStar) }
@@ -120,11 +126,11 @@ struct OpenItemView: View {
 				.accessibilityLabel(Text(isFavorite ? .itemFavoriteRemove : .itemFavoriteAdd))
 				.sensoryFeedback(.selection, trigger: isFavorite)
 				if canWrite(item.content) {
-					Button { isEditing = true } label: { Image(.lucidePencil) }.accessibilityLabel(Text(.itemEdit))
+					Button { above = .form(item.content) } label: { Image(.lucidePencil) }.accessibilityLabel(Text(.itemEdit))
 				}
 				Menu {
-					Button { sharing = .link } label: { Label { Text(.itemShareWithLink) } icon: { Image(.lucideShare) } }
-					Button { sharing = .links } label: { Label { Text(.itemShareHistory) } icon: { Image(.lucideLink) } }
+					Button { above = .link(item.content) } label: { Label { Text(.itemShareWithLink) } icon: { Image(.lucideShare) } }
+					Button { above = .links(item.content) } label: { Label { Text(.itemShareHistory) } icon: { Image(.lucideLink) } }
 					if canWrite(item.content) {
 						Divider()
 						Button { Task { if let copy = await model.duplicate() { onOpen(copy) } } } label: {
@@ -144,7 +150,7 @@ struct OpenItemView: View {
 	}
 
 	private func canWrite(_ item: ItemProjection) -> Bool {
-		item.unsaved == nil && item.editGuard != nil && vaults.contains { $0.vaultId == item.vaultId && $0.canWrite }
+		item.editGuard != nil && vaults.contains { $0.vaultId == item.vaultId && $0.canWrite }
 	}
 
 	private func targets(_ item: ItemProjection) -> [VaultProjection] { vaults.filter { $0.canWrite && $0.vaultId != item.vaultId } }

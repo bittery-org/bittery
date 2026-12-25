@@ -42,6 +42,8 @@ final class RootModel {
 	/// so nobody tries it a second time on its own.
 	private var refusing: Set<String> = []
 	private var isAdding = false
+	/// Why the Server opens the Account in sight no more.
+	private(set) var refusal: RuntimeErrorCode?
 	/// The Server has a new address, and somebody is about to enter it. Everything of the Account stays here.
 	private(set) var needsAddress = false
 	private let core: any CoreClient
@@ -58,9 +60,11 @@ final class RootModel {
 
 	func show(_ accountId: String) {
 		activeAccount.id = accountId
-		(isAdding, needsAddress) = (false, false)
+		(isAdding, needsAddress, refusal) = (false, false, nil)
 		decide()
 	}
+
+	func noteRefusal(_ code: RuntimeErrorCode) { refusal = code }
 
 	func addAccount(_ isAdding: Bool = true) {
 		self.isAdding = isAdding

@@ -56,15 +56,21 @@ private struct Step<Behind: View, Content: View>: View {
 	}
 }
 
+extension EnvironmentValues {
+	/// Why the Server opens the Account that was here no more. It can come after the page.
+	@Entry var refusal: RuntimeErrorCode?
+}
+
 /// Nobody did anything here, so the page has to say what happened.
 private struct Ended: View {
 	let reason: AccountWaitingReason?
+	@Environment(\.refusal) private var refusal
 	@Environment(\.look) private var look
 
 	var body: some View {
 		if let said {
 			VStack(alignment: .leading, spacing: 4) {
-				Text(said.title).writing(.row.medium).accessibilityAddTraits(.isHeader)
+				if let title = said.title { Text(title).writing(.row.medium).accessibilityAddTraits(.isHeader) }
 				Text(said.text).writing(.small).foregroundStyle(look.inkSoft)
 			}
 			.padding(16)
@@ -74,8 +80,9 @@ private struct Ended: View {
 		}
 	}
 
-	private var said: (title: LocalizedStringResource, text: LocalizedStringResource)? {
-		switch reason {
+	private var said: (title: LocalizedStringResource?, text: LocalizedStringResource)? {
+		if let refusal { return (nil, refusal.text) }
+		return switch reason {
 		case .deviceSignedOut: (.signedOutTitle, .signedOutText)
 		case .removedFromTeam: (.leftTeamTitle, .leftTeamText)
 		case .reauthenticationRequired, .serverClosed, nil: nil

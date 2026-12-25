@@ -31,6 +31,7 @@ struct RootView: View {
 					core: core, known: account?.displayIdentity, ended: account?.waitingReason, onSignedIn: model.show,
 					onLeave: model.needsAddress ? { model.enterAddress(false) } : model.others.first.map { other in { model.show(other.accountId) } }
 				)
+				.environment(\.refusal, model.refusal)
 				.transition(.opacity)
 			case .addAccount:
 				SignInView(core: core, known: nil, onSignedIn: model.show, onLeave: { model.addAccount(false) }).transition(.opacity)

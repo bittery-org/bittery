@@ -17,6 +17,7 @@ struct MainView: View {
 	@State private var unsaved: UnsavedModel
 	@State private var isLeaving = false
 	@State private var isWriting = false
+	@State private var isSigningIn = false
 	@Namespace private var rows
 	@Environment(\.look) private var look
 	@Environment(\.horizontalSizeClass) private var width
@@ -47,6 +48,7 @@ struct MainView: View {
 		.sensoryFeedback(.selection, trigger: places.main)
 		.onChange(of: places.main) { _, main in if main != .search { search.end() } }
 		.question(isPresented: $isLeaving, from: "person", in: rows) { LogOutQuestion(core: core, account: account) }
+		.question(isPresented: $isSigningIn) { SessionEndedQuestion(core: core, account: account, root: root) }
 		.sheet(isPresented: $isWriting) {
 			if let newVaultId {
 				EntryForm(
@@ -99,6 +101,15 @@ struct MainView: View {
 		}
 	}
 
+	/// Nothing is sent before somebody has done this.
+	private var waiting: WaitingNotice? {
+		switch account.waitingReason {
+		case .serverClosed: WaitingNotice(text: .doorNewAddress, action: .doorNewAddressAction) { root.enterAddress() }
+		case .reauthenticationRequired: WaitingNotice(text: .sessionEndedNotice, action: .sessionEndedAction) { isSigningIn = true }
+		case .deviceSignedOut, .removedFromTeam, nil: nil
+		}
+	}
+
 	private var notice: UnsavedNotice? {
 		guard let ways = items.places, !ways.unsaved.isEmpty else { return nil }
 		return UnsavedNotice(changes: ways.unsaved, vaults: ways.vaults, model: unsaved) { places.open(.item($0)) }
@@ -133,7 +144,7 @@ struct MainView: View {
 	@ViewBuilder private func first(_ main: MainPlace) -> some View {
 		switch main {
 		case .items: ItemsPage(model: items, places: places, rows: rows, offline: account.offline, unsaved: notice,
-			newAddress: account.waitingReason == .serverClosed ? NewAddressNotice { root.enterAddress() } : nil)
+			waiting: waiting)
 		case .search: SearchPage(model: search, lately: lately, items: items, places: places, rows: rows)
 		case .security, .team: Color.clear.navigationTitle(Text(main.label)).toolbarTitleDisplayMode(.inlineLarge)
 		}
