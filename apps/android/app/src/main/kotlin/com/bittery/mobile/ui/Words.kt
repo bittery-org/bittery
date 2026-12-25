@@ -21,6 +21,6 @@ class AppWords(private val resources: Resources) : Words {
 
 /** "you, Jonas and Mila". From [shown] + 2 names on it says "and 3 more". */
 fun Resources.peopleWord(names: List<String>, shown: Int = 4): String {
-	val some = if (names.size <= shown + 1) names else names.take(shown) + getString(R.string.more_people, names.size - shown)
+	val some = if (names.size <= shown + 1) names else names.take(shown) + getString(R.string.more_people, "${names.size - shown}")
 	return ListFormatter.getInstance(configuration.locales[0]).format(some)
 }
