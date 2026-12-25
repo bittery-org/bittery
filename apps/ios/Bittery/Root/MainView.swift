@@ -14,6 +14,7 @@ struct MainView: View {
 	@State private var copier: Copier
 	@State private var pictures: Pictures
 	@State private var unsaved: UnsavedModel
+	@State private var opened: OpenedFiles
 	@State private var isLeaving = false
 	@State private var isWriting = false
 	@Namespace private var rows
@@ -28,6 +29,7 @@ struct MainView: View {
 		_search = State(initialValue: SearchModel(core: core, accountId: id))
 		_copier = State(initialValue: Copier(core: core, accountId: id, messages: messages))
 		_unsaved = State(initialValue: UnsavedModel(core: core, accountId: id, messages: messages))
+		_opened = State(initialValue: OpenedFiles(core: core))
 		_pictures = State(initialValue: Pictures(core: core, serverUrl: account.displayIdentity?.serverUrl ?? ""))
 	}
 
@@ -59,6 +61,7 @@ struct MainView: View {
 			let before = items.places
 			items = ItemsModel(core: core, accountId: account.accountId, place: place, places: before)
 		}
+		.showing(opened)
 		// Sheets need them, too.
 		.environment(copier)
 		.environment(\.pictures, pictures)
