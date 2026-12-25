@@ -18,6 +18,16 @@ asStranger: boolean,
 insecureTransportConfirmed: boolean, method: string, path: string, body: string | null, };
 
 /**
+ * Whether the extension in the browsers of this person may talk to the app.
+ */
+export type BrowserLink = "on" | "off" | "notInstalled";
+
+/**
+ * `connect_browsers(isOn)`
+ */
+export type ConnectBrowsersArgs = { isOn: boolean, };
+
+/**
  * `copy_to_clipboard(text, isSecret)`
  */
 export type CopyToClipboardArgs = { text: string, 
@@ -59,3 +69,12 @@ address: string,
  * What the person has to recognise, in ASCII, so that no letter can look like another one.
  */
 host: string, };
+
+/**
+ * `tell_browsers(colors, promptMessage)`
+ */
+export type TellBrowsersArgs = { colors: "light" | "dark" | "system", 
+/**
+ * What the system says when somebody in a browser wants to unlock with a finger.
+ */
+promptMessage: string, };

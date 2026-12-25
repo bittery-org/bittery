@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-connect-browsers"
+description = "Enables the connect_browsers command without any pre-configured scope."
+commands.allow = ["connect_browsers"]
+
+[[permission]]
+identifier = "deny-connect-browsers"
+description = "Denies the connect_browsers command without any pre-configured scope."
+commands.deny = ["connect_browsers"]

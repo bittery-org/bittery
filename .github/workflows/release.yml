@@ -213,13 +213,6 @@ jobs:
       - name: Generate i18n
         run: pnpm run i18n:generate
 
-      - name: Configure desktop production env
-        shell: bash
-        run: |
-          cat > apps/desktop/.env.production <<EOF
-          BITTERY_EXTENSION_ID=${{ vars.BITTERY_EXTENSION_ID || 'YOUR_PRODUCTION_EXTENSION_ID_HERE' }}
-          EOF
-
       - name: Build desktop native host
         run: node apps/desktop/scripts/prepare-native-host.mjs ${{ matrix.target }}
 
@@ -227,7 +220,6 @@ jobs:
         uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          BITTERY_EXTENSION_ID: ${{ vars.BITTERY_EXTENSION_ID || 'YOUR_PRODUCTION_EXTENSION_ID_HERE' }}
         with:
           projectPath: apps/desktop
           args: --target ${{ matrix.target }} --config src-tauri/${{ matrix.bundle_config }}

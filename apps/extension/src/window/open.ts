@@ -13,6 +13,8 @@ import { showWindow } from "./window";
 /** The window starts anew each time somebody opens it. What is open lives in the document of the Runtime. */
 export function connectWindow(): RuntimeClient {
 	applyTheme();
+	// The desktop app may have changed it.
+	window.addEventListener("storage", applyTheme);
 	return createRuntimeClient({
 		transport: createWindowTransport(
 			() => connectToRuntime(WINDOW_PORT),

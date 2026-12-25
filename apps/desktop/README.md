@@ -8,7 +8,8 @@ A window around the pages of `packages/app`, and the shared Rust Runtime (`packa
 | `src/routes` | One small file for each page. The pages themselves are in `packages/app`. |
 | `src/lib/native.ts` | Every command the page may call. `src-tauri/capabilities/default.json` allows them. |
 | `src-tauri/src/runtime_host` | What only this app hands to the Runtime: the page, the keychain, Touch ID. The rest is in `bittery-client-native`. |
-| `src-tauri/src/native_host.rs` | The native messaging host. It refuses everything until ticket 76. |
+| `src-tauri/src/browsers` | The connection to the browser extension ([ADR 0004](../../docs/adr/0004-reachable-desktop-app-owns-lock-state.md)): the entries in the browsers, the place where both meet, and who is at the other end. |
+| `src-tauri/src/native_host.rs` | The program that a browser starts for the extension. It passes messages on and reads none. |
 
 ## Working on it
 
@@ -23,4 +24,4 @@ The data and the entry in the keychain carry the identifier of the app. A build 
 `tauri build --config '{"identifier":"com.bittery.desktop.test"}'`, never touches those of an installed Bittery. An
 unsigned build has a new signature each time, so macOS asks before it opens the entry of the build before it.
 
-After a change in `src-tauri/src/tauri_api.rs` or `desktop_ipc.rs`, run `pnpm --filter desktop generate:bindings`.
+After a change in `src-tauri/src/tauri_api.rs`, run `pnpm --filter desktop generate:bindings`.

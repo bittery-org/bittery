@@ -1,9 +1,9 @@
 # 154 — The Extension saves what is new
 
 Status: ready-for-agent
-Blocked by: 76, 153
+Blocked by: 153
 
-After signing in with something new, Bittery asks once and never insists. The question itself is there with 76: when to
+After signing in with something new, Bittery asks once and never insists. The question itself is there: when to
 ask, another password, the suggested Vault and waiting while it is locked. Still missing: the strong password, "never" and
 undo.
 

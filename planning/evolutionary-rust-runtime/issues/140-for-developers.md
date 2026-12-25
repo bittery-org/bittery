@@ -13,5 +13,5 @@ kind of entry in them. The content is in the issues:
 - MCP for AI agents: [#214](https://github.com/bittery-org/bittery/issues/214)
 
 **What they share** is one local door to the unlocked Desktop app with a clear question to the person. The connection
-between Desktop and Extension (step 13 of [124](124-simplify-core.md)) is the first door of this kind. Build it so that
+between Desktop and Extension ([ADR 0004](../../../docs/adr/0004-reachable-desktop-app-owns-lock-state.md)) is the first door of this kind. Build it so that
 a second one can follow, but build nothing for it in advance.

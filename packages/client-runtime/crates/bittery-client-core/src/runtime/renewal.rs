@@ -52,7 +52,7 @@ impl Runtime {
 
         // A sign-in may have stored its own Session meanwhile, and that one counts. After a Lock the
         // Server still takes the old token for a while, and after a Sign out nothing may come back.
-        let _storage = self.storage_of(account_id).await?;
+        let storage_held = self.storage_of(account_id).await?;
         let storage = &self.platform_storage;
         let current = storage
             .load_current_session(account_id, incarnation)
@@ -61,6 +61,8 @@ impl Runtime {
             return Ok(now_ms);
         }
         storage.store_current_session(&renewed).await?;
+        drop(storage_held);
+        self.keep_session(account_id).await;
         Ok(renewed.renew_at_ms)
     }
 

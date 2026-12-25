@@ -1,3 +1,4 @@
+import type { BiometricHardware } from "@bittery/client-runtime/client";
 import type { FillKind } from "./fill-messages";
 import type { SaveAnswer } from "./save-messages";
 
@@ -24,7 +25,8 @@ export interface ListRow {
 /** What the list says. A name of an entry, never a secret. */
 export type ListContent =
 	| { type: "rows"; kind: FillKind; rows: ListRow[] }
-	| { type: "locked" }
+	/** With the way to open it, if that works without the window. */
+	| { type: "locked"; biometrics: BiometricHardware | null }
 	/** The address looks like the one of a saved login. */
 	| { type: "similar"; isSuspicious: boolean };
 
@@ -34,5 +36,7 @@ export type FromListFrame =
 	/** The place in `rows`. */
 	| { type: "choose"; row: number }
 	| { type: "openWindow" }
+	/** With the desktop app where that is possible, and else with the window. */
+	| { type: "unlock" }
 	| { type: "answer"; answer: SaveAnswer }
 	| { type: "close" };

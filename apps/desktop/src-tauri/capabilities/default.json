@@ -8,10 +8,13 @@
   "permissions": [
     "client-runtime:default",
     "allow-ask-server",
+    "allow-browsers-connected",
+    "allow-connect-browsers",
     "allow-copy-to-clipboard",
     "allow-restart",
     "allow-save-file",
     "allow-take-server-link",
+    "allow-tell-browsers",
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "core:window:allow-start-dragging",

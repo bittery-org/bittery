@@ -3,6 +3,7 @@
 mod ask_server;
 #[cfg(target_os = "macos")]
 mod away;
+mod browsers;
 mod clipboard;
 mod keychain;
 mod runtime_host;
@@ -10,11 +11,14 @@ mod save_file;
 mod server_link;
 mod tauri_api;
 
+use bittery_client_core::AppColors;
 use bittery_client_native::NativeRuntime;
 use std::{sync::Arc, time::Duration};
 use tauri::{webview::NewWindowResponse, App, Manager, WebviewWindowBuilder};
 use tauri_plugin_deep_link::DeepLinkExt;
 use tauri_plugin_opener::OpenerExt;
+
+type Browsers = browsers::Browsers<tauri::Wry>;
 
 /// Longer than Core needs to store what it is working on, and shorter than anybody waits for an app.
 const SHUTDOWN: Duration = Duration::from_secs(5);
@@ -35,16 +39,22 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             ask_server::ask_server,
+            browsers_connected,
             clipboard::copy_to_clipboard,
+            connect_browsers,
             save_file::save_file,
             server_link::take_server_link,
             restart,
+            tell_browsers,
         ])
         .manage(clipboard::LastSecret::default())
         .manage(ask_server::PublicClient::new().expect("the HTTP client has a fixed configuration"))
         .setup(|app| {
             let runtime = tauri::async_runtime::block_on(runtime_host::open(app.handle()))?;
             app.manage(runtime.clone());
+            if runtime.startup_error().is_none() {
+                app.manage(Browsers::start(app.handle(), runtime.core().clone())?);
+            }
             app.handle().plugin(runtime_host::plugin(runtime))?;
             // Only now, so that a page never asks for a Runtime that is not there yet.
             open_window(app)?;
@@ -90,9 +100,8 @@ fn open_window(app: &App) -> tauri::Result<()> {
     Ok(())
 }
 
-/// Somebody has started Bittery once more and expects to see it.
-#[cfg(any(windows, target_os = "linux"))]
-fn show_window(app: &tauri::AppHandle) {
+/// Somebody has started Bittery once more, or comes from the browser, and expects to see it.
+fn show_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     for window in app.webview_windows().values() {
         let _ = window.unminimize();
         let _ = window.show();
@@ -111,6 +120,34 @@ fn open_in_browser(app: &tauri::AppHandle, url: &tauri::Url) {
 #[tauri::command]
 fn restart(app: tauri::AppHandle) {
     app.request_restart();
+}
+
+/// Without its storage the app has no connection to a browser either.
+#[tauri::command]
+fn browsers_connected(app: tauri::AppHandle) -> tauri_api::BrowserLink {
+    let browsers = app.try_state::<Arc<Browsers>>();
+    browsers.map_or(tauri_api::BrowserLink::Off, |browsers| browsers.link())
+}
+
+#[tauri::command]
+async fn connect_browsers(
+    browsers: tauri::State<'_, Arc<Browsers>>,
+    is_on: bool,
+) -> Result<(), String> {
+    let _shape = tauri_api::ConnectBrowsersArgs { is_on };
+    let turned = browsers.turn(is_on).await;
+    turned.map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn tell_browsers(app: tauri::AppHandle, colors: AppColors, prompt_message: String) {
+    let told = tauri_api::TellBrowsersArgs {
+        colors,
+        prompt_message,
+    };
+    if let Some(browsers) = app.try_state::<Arc<Browsers>>() {
+        browsers.tell(told.colors, told.prompt_message);
+    }
 }
 
 fn close_runtime(app: &tauri::AppHandle) {

@@ -8,6 +8,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import type {
 	AskServerArgs,
+	BrowserLink,
+	ConnectBrowsersArgs,
 	CopyToClipboardArgs,
 	RuntimeBridgeAttachment,
 	RuntimeBridgeCallArgs,
@@ -16,6 +18,7 @@ import type {
 	RuntimeBridgeMessage,
 	ServerAnswer,
 	ServerLink,
+	TellBrowsersArgs,
 } from "../generated/tauri-commands";
 
 /** Only the questions that `ask_server.rs` names get through. */
@@ -48,6 +51,16 @@ export const listenAway = (listener: (isAway: boolean) => void) =>
 
 /** A new process, for what a new page cannot open again. */
 export const restart = () => invoke<void>("restart");
+
+/** Whether the extension in the browsers of this person may talk to the app. */
+export const browsersConnected = () =>
+	invoke<BrowserLink>("browsers_connected");
+
+export const connectBrowsers = (args: ConnectBrowsersArgs) =>
+	invoke<void>("connect_browsers", { ...args });
+
+export const tellBrowsers = (args: TellBrowsersArgs) =>
+	invoke<void>("tell_browsers", { ...args });
 
 const RUNTIME = "plugin:client-runtime|";
 

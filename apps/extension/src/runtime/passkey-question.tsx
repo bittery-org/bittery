@@ -24,6 +24,8 @@ import {
 	useSyncExternalStore,
 } from "react";
 import { useI18n } from "@/providers/i18n-provider";
+import { useIsOpenedByApp, useIsReadable } from "@/window/app";
+import { OpenInApp } from "@/window/open-in-app";
 import type {
 	AskedPasskey,
 	PasskeyDecision,
@@ -88,12 +90,13 @@ export function PasskeyQuestionPage({
 			? (locked.find(({ accountId }) => accountId === selected) ?? locked[0])
 			: undefined;
 	const isLocked = toUnlock !== undefined;
+	const isOpenedByApp = useIsOpenedByApp(toUnlock);
 	const canDecide = useIsReadable();
 	const [chosen, setChosen] = useState(0);
 	const [password, setPassword] = useState("");
 	const [error, setError] = useState<string>();
 	const [isBusy, setIsBusy] = useState(false);
-	const asksForPassword = isLocked || question.mustVerify;
+	const asksForPassword = isLocked ? !isOpenedByApp : question.mustVerify;
 	const choice = choices?.[chosen];
 
 	useEffect(
@@ -107,7 +110,7 @@ export function PasskeyQuestionPage({
 
 	const submit = async (event: FormEvent) => {
 		event.preventDefault();
-		if (isBusy || !canDecide) return;
+		if (isBusy || !canDecide || isOpenedByApp) return;
 		setError(undefined);
 		if (toUnlock === undefined) {
 			if (choice === undefined) return;
@@ -196,6 +199,16 @@ export function PasskeyQuestionPage({
 					{isUse ? m.ext_passkey_ask_none() : m.ext_passkey_ask_no_place()}
 				</p>
 			)}
+			{isOpenedByApp && (
+				<OpenInApp account={toUnlock}>
+					{(text, buttons) => (
+						<>
+							<p className="text-ink-soft text-small">{text}</p>
+							{buttons}
+						</>
+					)}
+				</OpenInApp>
+			)}
 			{asksForPassword && !isEmpty && (
 				<Field
 					label={m.master_password()}
@@ -231,7 +244,7 @@ export function PasskeyQuestionPage({
 				<Button variant="quiet" size="big" onClick={onCancel}>
 					{m.ext_passkey_cancel()}
 				</Button>
-				{!isEmpty && (
+				{!isEmpty && !isOpenedByApp && (
 					<Button
 						type="submit"
 						variant="main"
@@ -253,18 +266,6 @@ export function PasskeyQuestionPage({
 			</footer>
 		</form>
 	);
-}
-
-const READABLE_AFTER_MS = 500;
-
-/** The website chooses when the window opens. The second half of a double click must not decide. */
-function useIsReadable(): boolean {
-	const [isReadable, setIsReadable] = useState(false);
-	useEffect(() => {
-		const timer = setTimeout(() => setIsReadable(true), READABLE_AFTER_MS);
-		return () => clearTimeout(timer);
-	}, []);
-	return isReadable;
 }
 
 function useSnapshot(client: Client) {
