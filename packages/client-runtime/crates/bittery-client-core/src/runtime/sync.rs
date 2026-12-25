@@ -364,36 +364,38 @@ fn concerns_vaults(changes: &SyncChangesResponse) -> bool {
 /// A Vault that is unknown here, or an Item that does not open, means that the Vaults here are
 /// outdated. A refresh brings both together. Until then nothing changes here, because the refresh
 /// compares the Items this Device had. It says nothing about the health of the Account.
+///
+/// Answers whether this Device now has what the Server says. Otherwise a refresh has to bring it.
 pub(super) fn take_item(
     state: &mut AccountState,
     material: Option<&VaultKeyMaterial>,
     item_id: &str,
     fetched: &FetchedItem,
-) {
+) -> bool {
     let item = match fetched {
         FetchedItem::Here(item) => item,
         FetchedItem::Gone => {
             state.items.remove(item_id);
-            return;
+            return true;
         }
         FetchedItem::Unusable => {
             state.needs_refresh = true;
-            return;
+            return false;
         }
     };
     if !state.stays(&item.vault_id) {
         state.items.remove(item_id);
-        return;
+        return true;
     }
     let Some(vault) = state.vault(&item.vault_id) else {
         state.items.remove(item_id);
         state.needs_refresh = true;
-        return;
+        return false;
     };
     let Some(material) = material else {
         // A locked Account keeps what it has, because the next unlock may need it as a proof.
         state.needs_refresh = true;
-        return;
+        return false;
     };
     let opens = unwrap_vault_key(vault, &state.user_id, material)
         .and_then(|key| open_sealed_item(&key, &SealedItem::from_authority(item)))
@@ -403,6 +405,7 @@ pub(super) fn take_item(
     } else {
         state.needs_refresh = true;
     }
+    opens
 }
 
 fn captured_watermark(cursor: Option<&SyncCursorResponse>) -> SyncCursor {

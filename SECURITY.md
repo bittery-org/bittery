@@ -205,7 +205,7 @@ What this cannot do:
 
 ### Travel Mode
 
-For a journey you name the vaults that stay with you. The server then leaves every other vault out of everything it sends you, and your devices delete theirs as soon as they are online. A new sign-in does not bring them back, and neither does somebody who shares a vault with you on the way. Only your master password ends it. While it is on you cannot change your master password, your email or your Secret Key, because that has to reach every vault.
+For a journey you name the vaults that stay with you. The server then leaves every other vault out of everything it sends you, and your devices delete theirs as soon as they are online, together with the passwords that Bittery made before the journey. A new sign-in does not bring them back, and neither does somebody who shares a vault with you on the way. Only your master password ends it. While it is on you cannot change your master password, your email or your Secret Key, because that has to reach every vault.
 
 A recovery is the exception. It needs a code from your email and your Recovery Key, and replaces the wrapped keys of all your vaults. So the server then sends the ID and the wrapped key of every vault, also of those at home, but neither their names nor what is in them. Travel Mode stays on. Leave your Recovery Key at home if that matters.
 

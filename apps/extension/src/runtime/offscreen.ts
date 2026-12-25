@@ -21,10 +21,12 @@ import { createAppLink } from "./app-link";
 import { serveCallers } from "./callers";
 import { createClipboardDesk } from "./clipboard-desk";
 import { createFillDesk } from "./fill-desk";
+import { NEXT_STEP } from "./fill-messages";
 import { createListDesk } from "./list-desk";
 import { createPasskeyDesk } from "./passkey-desk";
 import { createSaveDesk } from "./save-desk";
 import { HAS_PASSWORD_FIELD, SHOW_QUESTION } from "./save-messages";
+import { createShownDesk } from "./shown-desk";
 import {
 	APP_PORT,
 	type AskTab,
@@ -111,14 +113,18 @@ function connectApp(): Promise<chrome.runtime.Port> {
 	});
 }
 
+const shown = createShownDesk(localStorage);
 // The session has to be known by the time somebody clicks.
-client.session().subscribe(() => {});
+client.session().subscribe(() => {
+	const { state, accounts } = client.session().getSnapshot();
+	if (state !== "loading" && accounts.length === 0) shown.forget();
+});
 const app = createAppLink(client, {
 	id: chrome.runtime.id,
 	connect: connectApp,
 	showColors: chooseTheme,
 });
-const fill = createFillDesk(client);
+const fill = createFillDesk(client, (tabId) => askTab(tabId, NEXT_STEP));
 const save = createSaveDesk(client, {
 	look: async (tabId) => {
 		const tab = await askTab(tabId, HAS_PASSWORD_FIELD);
@@ -144,10 +150,13 @@ serveCallers(chrome.runtime.onConnect, {
 	),
 	fill,
 	save,
+	shown,
 	list: createListDesk(client, {
 		allow: fill.allow,
+		pointing: fill.pointing,
 		openWindow,
 		questionFor: save.questionFor,
+		activeAccount: () => activeAccount.read(),
 		app,
 	}),
 	clipboard: createClipboardDesk(),

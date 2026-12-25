@@ -57,6 +57,7 @@ import {
 	hostOf,
 	openWebsite,
 	type PageBelow,
+	pointAtFields,
 } from "./page";
 import { SimilarPage } from "./warnings";
 
@@ -134,15 +135,29 @@ export function Home({
 		setOpenId(undefined);
 		setChosen(-1);
 	};
+	const wishFor = (
+		{ tabId, address }: PageBelow,
+		{ accountId, id: itemId }: Item,
+		isForeign: boolean,
+	) => {
+		const { origin } = new URL(address);
+		return { tabId, origin, accountId, itemId, isForeign };
+	};
 	const fill = async (item: Item, isForeign: boolean): Promise<boolean> => {
 		if (page === null) return false;
-		const { tabId, address } = page;
-		const { origin } = new URL(address);
-		const { accountId, id: itemId } = item;
-		const wish = { tabId, origin, accountId, itemId, isForeign };
+		const wish = wishFor(page, item, isForeign);
 		const isFilled = await fillIn(wish).catch(() => false);
 		if (!isFilled) toast.error(m.window_fill_nothing());
 		return isFilled;
+	};
+	const point = async (item: Item) => {
+		if (page === null || item.category !== "login") return;
+		const values = [
+			...(item.username ? (["userName"] as const) : []),
+			...(item.password ? (["password"] as const) : []),
+		];
+		await pointAtFields(wishFor(page, item, false), values);
+		window.close();
 	};
 	const fillAndClose = async (item: Item) => {
 		if (await fill(item, false)) window.close();
@@ -242,6 +257,7 @@ export function Home({
 											login={start.loginOf(item)}
 											page={page}
 											onFill={fill}
+											onPoint={point}
 											onEdit={onEdit}
 											detail={part.isHere ? start.addressOf(item) : undefined}
 											isOpen={item.id === shownId}

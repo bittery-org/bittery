@@ -415,6 +415,13 @@ type: "noted"
 passwords: MadePassword[]
 type: "madePasswords"
 } | {
+type: "quietWebsites"
+websites: string[]
+} | {
+/**
+ * Something of the Login is still to come, see `FillInNext`.
+ */
+hasMore: boolean
 type: "filledIn"
 /**
  * Only what was asked for and what the Item has.
@@ -1173,7 +1180,18 @@ accountId: string
 address: string
 isForeign: boolean
 itemId: string
+/**
+ * Where somebody is, for example a tab. With it the rest of a Login comes by itself on the pages
+ * after this one, through `FillInNext`.
+ */
+place: (string | null)
 type: "fillIn"
+wanted: PageValue[]
+} | {
+address: string
+place: string
+type: "fillInNext"
+userName: (string | null)
 wanted: PageValue[]
 } | {
 accountId: string
@@ -1277,6 +1295,14 @@ waitsFor: (string | null)
 } | {
 accountId: string
 type: "readMadePasswords"
+} | {
+accountId: string
+address: string
+isQuiet: boolean
+type: "setQuietWebsite"
+} | {
+accountId: string
+type: "readQuietWebsites"
 } | {
 accountId: string
 isOn: boolean

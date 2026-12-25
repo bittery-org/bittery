@@ -117,7 +117,7 @@ Override the maximum request counts below. The time windows are fixed in code; o
 | `RATE_LIMIT_SHARE_EMAIL_VERIFY_MAX` | `5` | Failed share-link email verification attempts before lockout |
 | `RATE_LIMIT_SHARE_EMAIL_VERIFY_LOCK_MINUTES` | `15` | Share-link email verification lockout duration in minutes |
 | `RATE_LIMIT_AUTH_IP` | `30` | Requests per 15 minutes per IP for other auth endpoints |
-| `RATE_LIMIT_ACCOUNT_MUTATION` | `5` | Attempts per hour per user and operation for email, password, secret-key, and account-deletion mutations |
+| `RATE_LIMIT_ACCOUNT_MUTATION` | `5` | Attempts per hour per user and operation for email, password, secret-key, and account-deletion mutations, and for signing in the browser extension from the desktop app |
 | `RATE_LIMIT_KEY_ROTATION` | `100` | Started vault key replacements per hour per user. Removing a member starts one for each vault the person manages |
 | `RATE_LIMIT_DEVICE_REVOKE` | `10` | Session revocations per 15 minutes per authenticated device |
 | `RATE_LIMIT_DEVICE_RENAME` | `30` | Session renames per 15 minutes per authenticated device |

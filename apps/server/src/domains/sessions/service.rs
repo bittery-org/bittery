@@ -12,7 +12,7 @@ use rand::rand_core::UnwrapErr;
 use rand::rngs::SysRng;
 use rand::{random, Rng};
 use serde::{Deserialize, Serialize};
-use sqlx::{query, query_as, query_scalar, FromRow, PgPool};
+use sqlx::{query, query_as, query_scalar, FromRow, PgPool, Postgres, Transaction};
 use time::{format_description::well_known::Rfc3339, Duration, OffsetDateTime};
 
 use crate::{
@@ -25,7 +25,8 @@ use crate::{
 };
 
 use super::control::{
-    require_current_verifier, require_unlocked_account, sign_out_devices, SignedOutBecause,
+    hold_user, require_current_verifier, require_session, require_unlocked_account,
+    sign_out_devices, SignedOutBecause,
 };
 use super::user_agent::parse_user_agent;
 #[cfg(test)]
@@ -378,12 +379,32 @@ impl SessionService {
         logged_as: Option<&str>,
     ) -> Result<CreatedSession, AppError> {
         match &self.backend {
-            SessionBackend::Memory(inner) => Ok(issue_memory_session(inner, user_id, request)),
+            SessionBackend::Memory(inner) => Ok(issue_memory_session(
+                inner,
+                user_id,
+                request,
+                Some(now_utc()),
+            )),
             SessionBackend::Postgres(store) => {
                 store
                     .create_session(user_id, proved_verifier, request, logged_as)
                     .await
             }
+        }
+    }
+
+    /// A Session of the browser extension that the Session `by` of the app asks for. Nobody proves a
+    /// password here, so the new one does not count as a recent sign-in.
+    pub(crate) async fn create_extension_session(
+        &self,
+        by: &VerifiedSession,
+        request: &RequestMetadata,
+    ) -> Result<CreatedSession, AppError> {
+        match &self.backend {
+            SessionBackend::Memory(inner) => {
+                Ok(issue_memory_session(inner, &by.user_id, request, None))
+            }
+            SessionBackend::Postgres(store) => store.create_extension_session(by, request).await,
         }
     }
 
@@ -434,38 +455,27 @@ impl Default for SessionService {
     }
 }
 
-impl PostgresSessionStore {
-    async fn create_session(
-        &self,
-        user_id: &str,
-        proved_verifier: &str,
-        request: &RequestMetadata,
-        logged_as: Option<&str>,
-    ) -> Result<CreatedSession, AppError> {
-        let platform = normalize_session_platform(request.app_platform.as_deref());
-        let client_id = normalized_session_client_id(
-            request.app_platform.as_deref(),
-            request.client_id.clone(),
-        );
-        let client_tab = request.client_tab.clone();
-        let issued_at = now_utc();
-        let expires_at = issued_at + session_duration_for_platform(&platform);
-        let token = generate_opaque_session_token();
-        let session_id = hash_token(&token);
+/// Replaces the Session that this device had, and commits what the caller has checked.
+async fn store_session(
+    mut transaction: Transaction<'_, Postgres>,
+    user_id: &str,
+    request: &RequestMetadata,
+    password_proved_at: Option<OffsetDateTime>,
+    logged_as: Option<&str>,
+) -> Result<CreatedSession, AppError> {
+    let platform = normalize_session_platform(request.app_platform.as_deref());
+    let client_id =
+        normalized_session_client_id(request.app_platform.as_deref(), request.client_id.clone());
+    let client_tab = request.client_tab.clone();
+    let issued_at = now_utc();
+    let expires_at = issued_at + session_duration_for_platform(&platform);
+    let token = generate_opaque_session_token();
+    let session_id = hash_token(&token);
 
-        let mut transaction = self
-            .pool
-            .begin()
-            .await
-            .map_err(|error| database_error(error, "Session store is unavailable"))?;
-        require_current_verifier(&mut transaction, user_id, proved_verifier).await?;
-        // After the password, so that nobody else learns it. Locking waits for the row that is held here.
-        require_unlocked_account(&mut transaction, user_id).await?;
-
-        // Another tab of the same browser keeps its Session. The name belongs to the browser.
-        let mut before = None;
-        if client_id.is_some() {
-            before = query_as::<_, (Option<String>, bool)>(
+    // Another tab of the same browser keeps its Session. The name belongs to the browser.
+    let mut before = None;
+    if client_id.is_some() {
+        before = query_as::<_, (Option<String>, bool)>(
                 "SELECT device_name, expires_at > now() FROM session WHERE user_id = $1 AND platform = $2 AND client_id = $3 ORDER BY last_active_at DESC, id DESC LIMIT 1",
             )
             .bind(user_id)
@@ -474,7 +484,7 @@ impl PostgresSessionStore {
             .fetch_optional(transaction.as_mut())
             .await
             .map_err(|error| database_error(error, "Session store is unavailable"))?;
-            query("DELETE FROM session WHERE user_id = $1 AND platform = $2 AND client_id = $3 AND client_tab IS NOT DISTINCT FROM $4")
+        query("DELETE FROM session WHERE user_id = $1 AND platform = $2 AND client_id = $3 AND client_tab IS NOT DISTINCT FROM $4")
                 .bind(user_id)
                 .bind(&platform)
                 .bind(client_id.as_deref())
@@ -482,17 +492,17 @@ impl PostgresSessionStore {
                 .execute(transaction.as_mut())
                 .await
                 .map_err(|error| database_error(error, "Session store is unavailable"))?;
-        }
+    }
 
-        // A device that was signed in already is only unlocked.
-        let (device_name, is_unlock) = before.unwrap_or_default();
-        let device_info = request
-            .user_agent
-            .as_deref()
-            .map(|ua| parse_user_agent(ua, request.app_platform.as_deref()));
+    // A device that was signed in already is only unlocked.
+    let (device_name, is_unlock) = before.unwrap_or_default();
+    let device_info = request
+        .user_agent
+        .as_deref()
+        .map(|ua| parse_user_agent(ua, request.app_platform.as_deref()));
 
-        query(
-            r#"
+    query(
+        r#"
 			INSERT INTO session (
 				id,
 				expires_at,
@@ -513,49 +523,86 @@ impl PostgresSessionStore {
 				client_tab,
 				password_proved_at
 			) VALUES (
-				$1, $2, $3, $3, $4, $5, $6, $7, $8, NULL, $9, $10, $11, $12, $3, $13, $14, $3
+				$1, $2, $3, $3, $4, $5, $6, $7, $8, NULL, $9, $10, $11, $12, $3, $13, $14, $15
 			)
 			"#,
-        )
-        .bind(&session_id)
-        .bind(expires_at)
-        .bind(issued_at)
-        .bind(request.ip_address.as_deref())
-        .bind(request.user_agent.as_deref())
-        .bind(
-            device_name
-                .as_deref()
-                .or(device_info.as_ref().map(|d| d.device_name.as_str())),
-        )
-        .bind(&platform)
-        .bind(client_id.as_deref())
-        .bind(device_info.as_ref().and_then(|d| d.browser_name.as_deref()))
-        .bind(
-            device_info
-                .as_ref()
-                .and_then(|d| d.browser_version.as_deref()),
-        )
-        .bind(device_info.as_ref().and_then(|d| d.os_name.as_deref()))
-        .bind(device_info.as_ref().and_then(|d| d.os_version.as_deref()))
-        .bind(user_id)
-        .bind(client_tab.as_deref())
-        .execute(transaction.as_mut())
+    )
+    .bind(&session_id)
+    .bind(expires_at)
+    .bind(issued_at)
+    .bind(request.ip_address.as_deref())
+    .bind(request.user_agent.as_deref())
+    .bind(
+        device_name
+            .as_deref()
+            .or(device_info.as_ref().map(|d| d.device_name.as_str())),
+    )
+    .bind(&platform)
+    .bind(client_id.as_deref())
+    .bind(device_info.as_ref().and_then(|d| d.browser_name.as_deref()))
+    .bind(
+        device_info
+            .as_ref()
+            .and_then(|d| d.browser_version.as_deref()),
+    )
+    .bind(device_info.as_ref().and_then(|d| d.os_name.as_deref()))
+    .bind(device_info.as_ref().and_then(|d| d.os_version.as_deref()))
+    .bind(user_id)
+    .bind(client_tab.as_deref())
+    .bind(password_proved_at)
+    .execute(transaction.as_mut())
+    .await
+    .map_err(|error| database_error(error, "Session store is unavailable"))?;
+    if let (Some(action), false) = (logged_as, is_unlock) {
+        sign_in_log::record(&mut *transaction, request, user_id, action, None).await?;
+    }
+
+    transaction
+        .commit()
         .await
         .map_err(|error| database_error(error, "Session store is unavailable"))?;
-        if let (Some(action), false) = (logged_as, is_unlock) {
-            sign_in_log::record(&mut *transaction, request, user_id, action, None).await?;
-        }
 
-        transaction
-            .commit()
+    Ok(CreatedSession {
+        token,
+        session_id,
+        expires_at,
+    })
+}
+
+impl PostgresSessionStore {
+    async fn create_session(
+        &self,
+        user_id: &str,
+        proved_verifier: &str,
+        request: &RequestMetadata,
+        logged_as: Option<&str>,
+    ) -> Result<CreatedSession, AppError> {
+        let mut transaction = self.begin().await?;
+        require_current_verifier(&mut transaction, user_id, proved_verifier).await?;
+        // After the password, so that nobody else learns it. Locking waits for the row that is held here.
+        require_unlocked_account(&mut transaction, user_id).await?;
+        store_session(transaction, user_id, request, Some(now_utc()), logged_as).await
+    }
+
+    async fn create_extension_session(
+        &self,
+        by: &VerifiedSession,
+        request: &RequestMetadata,
+    ) -> Result<CreatedSession, AppError> {
+        let mut transaction = self.begin().await?;
+        // Whatever ends all Sessions of the User holds this row. So it either ends the new one as well,
+        // or `by` is over here.
+        hold_user(&mut transaction, &by.user_id).await?;
+        require_session(&mut transaction, &by.session_id).await?;
+        require_unlocked_account(&mut transaction, &by.user_id).await?;
+        store_session(transaction, &by.user_id, request, None, Some("sign_in")).await
+    }
+
+    async fn begin(&self) -> Result<Transaction<'_, Postgres>, AppError> {
+        self.pool
+            .begin()
             .await
-            .map_err(|error| database_error(error, "Session store is unavailable"))?;
-
-        Ok(CreatedSession {
-            token,
-            session_id,
-            expires_at,
-        })
+            .map_err(|error| database_error(error, "Session store is unavailable"))
     }
 
     async fn verify_token(&self, token: &str) -> Result<Option<VerifiedSession>, AppError> {
@@ -748,8 +795,7 @@ impl PostgresSessionStore {
         let Some(device) = self.get_owned_session(session_id, user_id).await? else {
             return Ok(Vec::new());
         };
-        let failed = |error| database_error(error, "Session store is unavailable");
-        let mut transaction = self.pool.begin().await.map_err(failed)?;
+        let mut transaction = self.begin().await?;
         let reason = SignedOutBecause::SignedOut;
         let ended = sign_out_devices(&mut *transaction, user_id, Some(&device), reason).await?;
         if !ended.is_empty() {
@@ -764,7 +810,10 @@ impl PostgresSessionStore {
             )
             .await?;
         }
-        transaction.commit().await.map_err(failed)?;
+        transaction
+            .commit()
+            .await
+            .map_err(|error| database_error(error, "Session store is unavailable"))?;
         Ok(ended)
     }
 
@@ -1017,6 +1066,7 @@ fn issue_memory_session(
     inner: &Arc<SessionServiceInner>,
     user_id: &str,
     request: &RequestMetadata,
+    password_proved_at: Option<OffsetDateTime>,
 ) -> CreatedSession {
     let next_id = inner.next_id.fetch_add(1, Ordering::Relaxed);
     let issued_at = now_utc();
@@ -1053,7 +1103,7 @@ fn issue_memory_session(
         browser_version: None,
         os_name: None,
         os_version: None,
-        password_proved_at: Some(issued_at),
+        password_proved_at,
     };
 
     if client_id.is_some() {
