@@ -7,15 +7,15 @@ use crate::tauri_api::{
 };
 use bittery_client_core::{ObservationSink, RuntimeError, RuntimeErrorCode, RuntimeProjection};
 use bittery_client_native::NativeRuntime;
-use std::{
-    collections::HashMap,
-    sync::{Arc, Mutex},
-};
+use std::sync::{Arc, Mutex, MutexGuard};
 use tauri::{
     ipc::{InvokeBody, Request, Response},
     Emitter, Manager, State, Webview,
 };
 use zeroize::Zeroizing;
+
+/// The one window of the app.
+const MAIN: &str = "main";
 
 struct Attached {
     descriptor: RuntimeBridgeAttachment,
@@ -24,75 +24,60 @@ struct Attached {
 
 struct RendererBridge {
     owner: Arc<NativeRuntime>,
-    callers: Mutex<HashMap<String, Attached>>,
+    /// The page that is open now.
+    attached: Mutex<Option<Attached>>,
 }
 
 impl RendererBridge {
     fn new(owner: Arc<NativeRuntime>) -> Self {
         Self {
             owner,
-            callers: Mutex::new(HashMap::new()),
+            attached: Mutex::new(None),
         }
     }
 
-    fn attach(&self, caller: &str) -> RuntimeBridgeAttachment {
+    fn attached(&self) -> MutexGuard<'_, Option<Attached>> {
+        self.attached.lock().expect("Renderer bridge poisoned")
+    }
+
+    /// Takes the place of the page before.
+    fn attach(&self) -> RuntimeBridgeAttachment {
         let connection_id = bittery_crypto_core::generate_uuid();
         let descriptor = RuntimeBridgeAttachment {
             event_name: format!("runtime-message-{connection_id}"),
             connection_id,
         };
-        let previous = self
-            .callers
-            .lock()
-            .expect("Renderer registry poisoned")
-            .insert(
-                caller.into(),
-                Attached {
-                    descriptor: descriptor.clone(),
-                    connection: Arc::new(native::connection(&self.owner)),
-                },
-            );
+        let previous = self.attached().replace(Attached {
+            descriptor: descriptor.clone(),
+            connection: Arc::new(native::connection(&self.owner)),
+        });
         if let Some(previous) = previous {
             previous.connection.close();
         }
         descriptor
     }
 
-    fn connection(&self, caller: &str, id: &str) -> Result<Arc<RuntimeConnection>, RuntimeError> {
-        self.callers
-            .lock()
-            .expect("Renderer registry poisoned")
-            .get(caller)
-            .filter(|entry| entry.descriptor.connection_id == id)
-            .map(|entry| entry.connection.clone())
-            .ok_or_else(|| failure(RuntimeErrorCode::RuntimeClosed))
+    fn connection(&self, id: &str) -> Result<Arc<RuntimeConnection>, RuntimeError> {
+        let attached = self.attached();
+        let attached = attached.as_ref();
+        let attached = attached.filter(|it| it.descriptor.connection_id == id);
+        let connection = attached.map(|it| it.connection.clone());
+        connection.ok_or_else(|| failure(RuntimeErrorCode::RuntimeClosed))
     }
 
-    fn detach(&self, caller: &str, id: &str) -> Result<(), RuntimeError> {
-        let entry = {
-            let mut callers = self.callers.lock().expect("Renderer registry poisoned");
-            if !callers
-                .get(caller)
-                .is_some_and(|entry| entry.descriptor.connection_id == id)
-            {
-                return Err(failure(RuntimeErrorCode::RuntimeClosed));
-            }
-            callers.remove(caller)
-        };
-        if let Some(entry) = entry {
-            entry.connection.close();
-        }
+    fn detach(&self, id: &str) -> Result<(), RuntimeError> {
+        let mut attached = self.attached();
+        let gone = attached.take_if(|it| it.descriptor.connection_id == id);
+        drop(attached);
+        let gone = gone.ok_or_else(|| failure(RuntimeErrorCode::RuntimeClosed))?;
+        gone.connection.close();
         Ok(())
     }
 
-    fn retire_caller(&self, caller: &str) {
-        let entry = self
-            .callers
-            .lock()
-            .expect("Renderer registry poisoned")
-            .remove(caller);
-        if let Some(entry) = entry {
-            entry.connection.close();
+    fn retire(&self) {
+        let gone = self.attached().take();
+        if let Some(gone) = gone {
+            gone.connection.close();
         }
     }
 }
@@ -106,7 +91,7 @@ fn failure(code: RuntimeErrorCode) -> RuntimeError {
 }
 
 fn is_trusted_caller(label: &str, url: &tauri::Url, development_url: Option<&tauri::Url>) -> bool {
-    label == "main" && is_app_url(url, development_url)
+    label == MAIN && is_app_url(url, development_url)
 }
 
 /// Whether this is a page that came with the app.
@@ -128,15 +113,22 @@ pub(crate) fn development_url<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> O
     url.filter(|_| cfg!(debug_assertions))
 }
 
-fn trusted_caller<R: tauri::Runtime>(webview: &Webview<R>) -> Result<String, RuntimeError> {
-    let url = webview
-        .url()
-        .map_err(|_| failure(RuntimeErrorCode::AccessDenied))?;
+fn check_caller<R: tauri::Runtime>(webview: &Webview<R>) -> Result<(), RuntimeError> {
+    let denied = || failure(RuntimeErrorCode::AccessDenied);
+    let url = webview.url().map_err(|_| denied())?;
     let development_url = development_url(webview.app_handle());
-    if !is_trusted_caller(webview.label(), &url, development_url.as_ref()) {
-        return Err(failure(RuntimeErrorCode::AccessDenied));
-    }
-    Ok(webview.label().into())
+    is_trusted_caller(webview.label(), &url, development_url.as_ref())
+        .then_some(())
+        .ok_or_else(denied)
+}
+
+fn connection_of<R: tauri::Runtime>(
+    webview: &Webview<R>,
+    bridge: &RendererBridge,
+    connection_id: &str,
+) -> Result<Arc<RuntimeConnection>, RuntimeError> {
+    check_caller(webview)?;
+    bridge.connection(connection_id)
 }
 
 struct ProjectionDelivery<R: tauri::Runtime> {
@@ -176,23 +168,17 @@ fn runtime_attach<R: tauri::Runtime>(
     webview: Webview<R>,
     state: State<'_, RendererBridge>,
 ) -> Result<RuntimeBridgeAttachment, RuntimeError> {
-    Ok(state.attach(&trusted_caller(&webview)?))
+    check_caller(&webview)?;
+    Ok(state.attach())
 }
 
 #[tauri::command]
 fn runtime_request<R: tauri::Runtime>(
     webview: Webview<R>,
     state: State<'_, RendererBridge>,
-    connection_id: String,
-    call_id: String,
-    payload_json: String,
+    args: RuntimeBridgeCallArgs,
 ) -> Result<(), RuntimeError> {
-    let args = RuntimeBridgeCallArgs {
-        connection_id,
-        call_id,
-        payload_json,
-    };
-    let connection = state.connection(&trusted_caller(&webview)?, &args.connection_id)?;
+    let connection = connection_of(&webview, &state, &args.connection_id)?;
     let (id, event) = (
         args.call_id.clone(),
         format!("runtime-message-{}", args.connection_id),
@@ -231,8 +217,7 @@ fn runtime_give_file<R: tauri::Runtime>(
     else {
         return Err(failure(RuntimeErrorCode::InvariantViolation));
     };
-    state
-        .connection(&trusted_caller(&webview)?, connection_id)?
+    connection_of(&webview, &state, connection_id)?
         .give_file(call_id.into(), Zeroizing::new(bytes.clone()))
 }
 
@@ -241,14 +226,9 @@ fn runtime_give_file<R: tauri::Runtime>(
 fn runtime_take_file<R: tauri::Runtime>(
     webview: Webview<R>,
     state: State<'_, RendererBridge>,
-    connection_id: String,
-    call_id: String,
+    args: RuntimeBridgeCancelArgs,
 ) -> Result<Response, RuntimeError> {
-    let args = RuntimeBridgeCancelArgs {
-        connection_id,
-        call_id,
-    };
-    let connection = state.connection(&trusted_caller(&webview)?, &args.connection_id)?;
+    let connection = connection_of(&webview, &state, &args.connection_id)?;
     let file = connection.take_file(&args.call_id);
     let mut file = file.ok_or_else(|| failure(RuntimeErrorCode::InvariantViolation))?;
     Ok(Response::new(std::mem::take(&mut *file)))
@@ -258,16 +238,9 @@ fn runtime_take_file<R: tauri::Runtime>(
 fn runtime_observe<R: tauri::Runtime>(
     webview: Webview<R>,
     state: State<'_, RendererBridge>,
-    connection_id: String,
-    call_id: String,
-    payload_json: String,
+    args: RuntimeBridgeCallArgs,
 ) -> Result<(), RuntimeError> {
-    let args = RuntimeBridgeCallArgs {
-        connection_id,
-        call_id,
-        payload_json,
-    };
-    let connection = state.connection(&trusted_caller(&webview)?, &args.connection_id)?;
+    let connection = connection_of(&webview, &state, &args.connection_id)?;
     connection.observe(
         args.call_id.clone(),
         &args.payload_json,
@@ -283,16 +256,9 @@ fn runtime_observe<R: tauri::Runtime>(
 fn runtime_unobserve<R: tauri::Runtime>(
     webview: Webview<R>,
     state: State<'_, RendererBridge>,
-    connection_id: String,
-    call_id: String,
+    args: RuntimeBridgeCancelArgs,
 ) -> Result<(), RuntimeError> {
-    let args = RuntimeBridgeCancelArgs {
-        connection_id,
-        call_id,
-    };
-    state
-        .connection(&trusted_caller(&webview)?, &args.connection_id)?
-        .unobserve(&args.call_id);
+    connection_of(&webview, &state, &args.connection_id)?.unobserve(&args.call_id);
     Ok(())
 }
 
@@ -300,16 +266,9 @@ fn runtime_unobserve<R: tauri::Runtime>(
 fn runtime_cancel<R: tauri::Runtime>(
     webview: Webview<R>,
     state: State<'_, RendererBridge>,
-    connection_id: String,
-    call_id: String,
+    args: RuntimeBridgeCancelArgs,
 ) -> Result<(), RuntimeError> {
-    let args = RuntimeBridgeCancelArgs {
-        connection_id,
-        call_id,
-    };
-    state
-        .connection(&trusted_caller(&webview)?, &args.connection_id)?
-        .cancel(&args.call_id);
+    connection_of(&webview, &state, &args.connection_id)?.cancel(&args.call_id);
     Ok(())
 }
 
@@ -317,10 +276,10 @@ fn runtime_cancel<R: tauri::Runtime>(
 fn runtime_detach<R: tauri::Runtime>(
     webview: Webview<R>,
     state: State<'_, RendererBridge>,
-    connection_id: String,
+    args: RuntimeBridgeConnectionArgs,
 ) -> Result<(), RuntimeError> {
-    let args = RuntimeBridgeConnectionArgs { connection_id };
-    state.detach(&trusted_caller(&webview)?, &args.connection_id)
+    check_caller(&webview)?;
+    state.detach(&args.connection_id)
 }
 
 /// The app closes the same Runtime when it exits.
@@ -345,9 +304,10 @@ pub(crate) fn plugin<R: tauri::Runtime>(
             runtime_detach
         ])
         .on_page_load(|webview, payload| {
-            if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
+            let is_new = matches!(payload.event(), tauri::webview::PageLoadEvent::Started);
+            if is_new && webview.label() == MAIN {
                 if let Some(state) = webview.try_state::<RendererBridge>() {
-                    state.retire_caller(webview.label());
+                    state.retire();
                 }
             }
         })
@@ -358,8 +318,8 @@ pub(crate) fn plugin<R: tauri::Runtime>(
                 ..
             } = event
             {
-                if let Some(state) = app.try_state::<RendererBridge>() {
-                    state.retire_caller(label);
+                if let Some(state) = app.try_state::<RendererBridge>().filter(|_| label == MAIN) {
+                    state.retire();
                 }
             }
         })
@@ -433,7 +393,7 @@ mod tests {
             call_id: "status".into(),
             payload_json: r#"{"type":"runtimeStatus","accountId":null}"#.into(),
         };
-        invoke("runtime_observe", serde_json::to_value(args).unwrap()).unwrap();
+        invoke("runtime_observe", serde_json::json!({ "args": args })).unwrap();
         let projection = events_rx
             .recv_timeout(std::time::Duration::from_secs(1))
             .unwrap();
@@ -444,7 +404,7 @@ mod tests {
             call_id: "request".into(),
             payload_json: r#"{"type":"lock","accountId":"missing"}"#.into(),
         };
-        invoke("runtime_request", serde_json::to_value(args).unwrap()).unwrap();
+        invoke("runtime_request", serde_json::json!({ "args": args })).unwrap();
         let response = events_rx
             .recv_timeout(std::time::Duration::from_secs(1))
             .unwrap();
@@ -457,29 +417,26 @@ mod tests {
         for command in ["runtime_cancel", "runtime_unobserve"] {
             invoke(
                 command,
-                serde_json::to_value(RuntimeBridgeCancelArgs {
+                serde_json::json!({ "args": RuntimeBridgeCancelArgs {
                     connection_id: attachment.connection_id.clone(),
                     call_id: "status".into(),
-                })
-                .unwrap(),
+                } }),
             )
             .unwrap();
         }
         invoke(
             "runtime_detach",
-            serde_json::to_value(RuntimeBridgeConnectionArgs {
+            serde_json::json!({ "args": RuntimeBridgeConnectionArgs {
                 connection_id: attachment.connection_id.clone(),
-            })
-            .unwrap(),
+            } }),
         )
         .unwrap();
         let error = invoke(
             "runtime_cancel",
-            serde_json::to_value(RuntimeBridgeCancelArgs {
+            serde_json::json!({ "args": RuntimeBridgeCancelArgs {
                 connection_id: attachment.connection_id,
                 call_id: "request".into(),
-            })
-            .unwrap(),
+            } }),
         )
         .err()
         .unwrap();
@@ -553,7 +510,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn attachment_ids_are_caller_scoped_and_navigation_retires_only_the_caller() {
+    async fn a_new_page_takes_the_place_of_the_one_before() {
         let directory = tempfile::tempdir().unwrap();
         let owner = Arc::new(
             native::open(
@@ -566,14 +523,11 @@ mod tests {
             .unwrap(),
         );
         let bridge = RendererBridge::new(owner.clone());
-        let first = bridge.attach("main");
-        let other = bridge.attach("another");
-        assert!(bridge.connection("main", &first.connection_id).is_ok());
-        assert!(bridge.connection("another", &first.connection_id).is_err());
-        assert!(bridge.detach("another", &first.connection_id).is_err());
-        let old = bridge.connection("main", &first.connection_id).unwrap();
-        let replacement = bridge.attach("main");
-        assert!(bridge.connection("main", &first.connection_id).is_err());
+        let first = bridge.attach();
+        let old = bridge.connection(&first.connection_id).unwrap();
+        let next = bridge.attach();
+        assert!(bridge.connection(&first.connection_id).is_err());
+        assert!(bridge.detach(&first.connection_id).is_err());
         assert_eq!(
             old.request("request".into(), r#"{"type":"wipe"}"#, |_, _| {})
                 .err()
@@ -581,12 +535,12 @@ mod tests {
                 .code,
             RuntimeErrorCode::RuntimeClosed
         );
-        bridge.retire_caller("main");
-        assert!(bridge
-            .connection("main", &replacement.connection_id)
-            .is_err());
-        assert!(bridge.connection("another", &other.connection_id).is_ok());
-        bridge.detach("another", &other.connection_id).unwrap();
+        assert!(bridge.connection(&next.connection_id).is_ok());
+        bridge.retire();
+        assert!(bridge.connection(&next.connection_id).is_err());
+        let last = bridge.attach();
+        bridge.detach(&last.connection_id).unwrap();
+        assert!(bridge.connection(&last.connection_id).is_err());
         owner.shutdown().await.unwrap();
     }
 }
