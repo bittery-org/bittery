@@ -342,18 +342,14 @@ impl Runtime {
             }
             _ => {}
         }
-        let item = fetch_item(&flow, item_id).await?;
-        let is_there = item.vault_id == target.vault.id
-            && item
-                .attachments
-                .iter()
-                .any(|file| is_registered(file, &body, item_id, user_id));
-        if !is_there {
-            return Err(retryable(
-                "authoritative state did not prove the Attachment Upload",
-            ));
-        }
-        let replica_revision = self.store_changed_item(&flow, &target.vault, item).await?;
+        let is_there = |item: &AuthorityItemRecord| {
+            let mut files = item.attachments.iter();
+            item.vault_id == target.vault.id
+                && files.any(|file| is_registered(file, &body, item_id, user_id))
+        };
+        let replica_revision = self
+            .store_changed_item(&flow, &target.vault, item_id, is_there)
+            .await?;
         Ok(RuntimeResponse::AttachmentUploaded {
             attachment_id: grant.attachment_id,
             replica_revision,
@@ -380,15 +376,12 @@ impl Runtime {
         if let Some(AttachmentDeleteAnswer::AccessDenied) = answer.await? {
             return Err(denied("Attachment Delete was denied"));
         }
-        let item = fetch_item(&flow, &file.item_id).await?;
-        if item.vault_id != file.vault_id
-            || item.attachments.iter().any(|file| file.id == attachment_id)
-        {
-            return Err(retryable(
-                "authoritative state did not prove the Attachment Delete",
-            ));
-        }
-        self.store_changed_item(&flow, &vault, item).await?;
+        let is_gone = |item: &AuthorityItemRecord| {
+            let mut files = item.attachments.iter();
+            item.vault_id == file.vault_id && files.all(|file| file.id != attachment_id)
+        };
+        self.store_changed_item(&flow, &vault, &file.item_id, is_gone)
+            .await?;
         Ok(RuntimeResponse::AttachmentDeleted {
             account_id,
             attachment_id,
@@ -447,49 +440,67 @@ impl Runtime {
             }
             Some(AttachmentRenameAnswer::Updated | AttachmentRenameAnswer::Ambiguous) | None => {}
         }
-        let item = fetch_item(&flow, &item_id).await?;
-        let is_renamed = item.attachments.iter().any(|current| {
-            current.id == attachment_id
-                && current.encrypted_name == body.encrypted_name
-                && current.encryption_iv == body.encryption_iv
-                && current.encryption_algorithm == body.encryption_algorithm
-                && has_the_same_key(&file, current)
-        });
-        if !is_renamed {
-            return Err(retryable(
-                "authoritative state did not retain the requested Attachment Rename",
-            ));
-        }
-        self.store_changed_item(&flow, &vault, item).await?;
+        let is_renamed = |item: &AuthorityItemRecord| {
+            item.attachments.iter().any(|current| {
+                current.id == attachment_id
+                    && current.encrypted_name == body.encrypted_name
+                    && current.encryption_iv == body.encryption_iv
+                    && current.encryption_algorithm == body.encryption_algorithm
+                    && has_the_same_key(&file, current)
+            })
+        };
+        self.store_changed_item(&flow, &vault, &item_id, is_renamed)
+            .await?;
         Ok(RuntimeResponse::AttachmentRenamed {
             account_id,
             attachment_id,
         })
     }
 
-    /// Stores the Item that a file command read after the Server did what it asked for. Other changes
-    /// in between do not matter, but under another Vault key the Item has to be fetched again, and one
-    /// that is gone by now does not come back.
+    /// Reads the Item after a file command and stores it. The Server did what was asked for if
+    /// `is_done` says so.
+    ///
+    /// The worker may store something newer while the answer is on its way, so the answer only counts if
+    /// the Item is still what it was before. Under another Vault key the Item has to be fetched again, and
+    /// one that is gone by now does not come back.
     async fn store_changed_item(
         &self,
         flow: &ForegroundServerFlow<'_>,
         vault: &AuthorityVaultRecord,
-        item: AuthorityItemRecord,
+        item_id: &str,
+        is_done: impl Fn(&AuthorityItemRecord) -> bool,
     ) -> Result<u64, RuntimeError> {
-        self.change_account(&AccountScope::from(&flow.expected), |state| {
-            if state.item(&item.id).is_none() {
-                return Ok(());
+        let account_id = &flow.expected.account_id;
+        let mut was_done = false;
+        loop {
+            let before = self.require_snapshot(account_id)?;
+            let item = fetch_item(flow, item_id).await?;
+            // Somebody may have changed it again since the first look.
+            was_done = was_done || is_done(&item);
+            if !was_done {
+                return Err(retryable("the Server does not show what was asked for"));
             }
-            let current = state.vault(&item.vault_id);
-            if current.is_some_and(|current| current.key_version == vault.key_version) {
-                state.put_item(item.clone());
-            } else {
-                state.needs_refresh = true;
+            let is_stored = self
+                .change_account(&AccountScope::from(&flow.expected), |state| {
+                    let stored = state.item(item_id);
+                    if stored.is_some() && stored != before.item(item_id) {
+                        return Ok(false);
+                    }
+                    let current = state.vault(&item.vault_id);
+                    if stored.is_none() {
+                        // It does not come back.
+                    } else if current.is_some_and(|it| it.key_version == vault.key_version) {
+                        state.put_item(item.clone());
+                    } else {
+                        state.needs_refresh = true;
+                    }
+                    Ok(true)
+                })
+                .await?;
+            if is_stored {
+                return Ok(self.require_snapshot(account_id)?.revision);
             }
-            Ok(())
-        })
-        .await?;
-        Ok(self.require_snapshot(&flow.expected.account_id)?.revision)
+        }
     }
 }
 

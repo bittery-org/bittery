@@ -433,6 +433,10 @@ pub(super) fn shown_operation(operation: &OperationRecord) -> crate::OperationPr
         operation_id: operation.given_id().to_owned(),
         kind: operation.kind.into(),
         resolution: match operation.rejected {
+            // Whoever waits for anything else looks at the new Items or the new name next.
+            None if operation.applied && operation.target.item_id().is_some() => {
+                crate::OperationResolution::Applied
+            }
             None => crate::OperationResolution::Pending,
             Some(_) => crate::OperationResolution::Rejected,
         },

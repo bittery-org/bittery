@@ -6,7 +6,9 @@ use super::{
 };
 use crate::{sqlite_file::SqliteFile, AccountId, RuntimeError, RuntimeErrorCode};
 use async_trait::async_trait;
-use rusqlite::{params, types::ValueRef, Connection, OptionalExtension, Transaction};
+use rusqlite::{
+    params, types::ValueRef, Connection, OptionalExtension, Transaction, TransactionBehavior,
+};
 use std::path::Path;
 
 pub(crate) const APPLICATION_ID: i32 = 0x4254_5259; // BTRY
@@ -58,7 +60,18 @@ impl SqliteReplica {
         request: ReplicaPersistenceRequest,
     ) -> Result<ReplicaPersistenceResponse, RuntimeError> {
         let mut connection = self.file.connection()?;
-        let transaction = connection.transaction().map_err(unavailable)?;
+        // Another process may write as well. Whoever reads first and writes then would fail instead of
+        // waiting for it.
+        let behavior = match &request {
+            ReplicaPersistenceRequest::Load { .. } | ReplicaPersistenceRequest::LoadHead { .. } => {
+                TransactionBehavior::Deferred
+            }
+            ReplicaPersistenceRequest::Commit { .. }
+            | ReplicaPersistenceRequest::DeleteAccount { .. }
+            | ReplicaPersistenceRequest::WipeDevice => TransactionBehavior::Immediate,
+        };
+        let transaction = connection.transaction_with_behavior(behavior);
+        let transaction = transaction.map_err(unavailable)?;
         let response = match request {
             ReplicaPersistenceRequest::Load { account_id } => load(&transaction, &account_id),
             ReplicaPersistenceRequest::LoadHead { account_id } => {
@@ -90,7 +103,9 @@ fn prepare(mut connection: Connection) -> Result<Connection, RuntimeError> {
     connection
         .pragma_update(None, "secure_delete", true)
         .map_err(unavailable)?;
-    let transaction = connection.transaction().map_err(unavailable)?;
+    // Two processes may create it at the same time.
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate);
+    let transaction = transaction.map_err(unavailable)?;
     let stamp = |name| transaction.pragma_query_value(None, name, |row| row.get::<_, i32>(0));
     let stamps = (
         stamp("application_id").map_err(unavailable)?,
