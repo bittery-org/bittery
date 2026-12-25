@@ -64,9 +64,11 @@ Any provider works that offers SMTP. Copy the values from its settings page:
 SMTP_HOST=smtp.example.com
 SMTP_PORT=587
 SMTP_USERNAME=bittery@example.com
-SMTP_PASSWORD=your-smtp-password
-MAIL_FROM=Bittery <bittery@example.com>
+SMTP_PASSWORD='your-smtp-password'
+MAIL_FROM="Bittery <bittery@example.com>"
 ```
+
+Single quotes keep a `$` in the password as it is.
 
 | Variable | Default | Description |
 |----------|---------|-------------|

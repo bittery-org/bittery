@@ -54,6 +54,22 @@ jobs:
           fi
           echo "version=${version}" >> "$GITHUB_OUTPUT"
 
+      # A tag cannot be taken back, so whatever is red has to end the release here. Only this run of CI has the
+      # browser tests of the web app and the Extension.
+      - name: CI of the release pull request has to be green
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          result="$(gh run list --workflow ci.yml --commit "$COMMIT" --limit 1 --json status,conclusion,url \
+            --jq '.[0] | "\(.conclusion // "") \(.status) \(.url)"')"
+          echo "CI of ${COMMIT}: ${result}"
+          if [[ "$result" != success\ * ]]; then
+            echo "::error::Nothing was tagged. Once CI of this commit is green, run this job again."
+            exit 1
+          fi
+
       - name: Create release tag
         env:
           GH_TOKEN: ${{ github.token }}
@@ -63,4 +79,4 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git tag -a "v${VERSION}" -m "Bittery v${VERSION}"
           git push origin "v${VERSION}"
-          gh workflow run release.yml --ref "v${VERSION}" -f push_images=true
+          gh workflow run release.yml --ref "v${VERSION}"

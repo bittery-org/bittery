@@ -2,9 +2,13 @@
 // RELEASING.md says where the values come from. Tauri signs what it builds itself, but not the native
 // host, which lies among the files of the bundle.
 //
-//     node apps/desktop/scripts/signing.mjs <target>        prints the part of the Tauri configuration
+//     node apps/desktop/scripts/signing.mjs <target>
+//
+// signs the native host that `tauri build` has left there, and prints the part of the configuration for
+// `tauri bundle`.
 
-import { pathToFileURL } from "node:url";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 /** The command without the file, which comes last. */
 export function signerOf(target, env = process.env) {
@@ -43,5 +47,18 @@ export function signingConfig(target, env = process.env) {
 	};
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href)
-	console.log(JSON.stringify(signingConfig(process.argv[2])));
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+	const target = process.argv[2];
+	const [command, ...args] = signerOf(target) ?? [];
+	if (command) {
+		const name = `bittery-native-host${target.includes("windows") ? ".exe" : ""}`;
+		const host = new URL(
+			`../src-tauri/target/bundle-resources/${name}`,
+			import.meta.url,
+		);
+		// Only the configuration goes to the output.
+		const stdio = ["ignore", process.stderr, process.stderr];
+		execFileSync(command, [...args, fileURLToPath(host)], { stdio });
+	}
+	console.log(JSON.stringify(signingConfig(target)));
+}
