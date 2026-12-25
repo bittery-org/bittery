@@ -7,6 +7,8 @@ struct SecurityTests {
 	private actor SecurityCore: CoreClient {
 		private(set) var requests: [RuntimeRequest] = []
 		private var made = 0
+		/// Like Core: an Item waits until it has another password.
+		private var noted: [MadePassword] = []
 		private let (reports, sender) = AsyncThrowingStream.makeStream(of: RuntimeProjection?.self)
 
 		nonisolated func send(_ report: PasswordReportProjection?) { sender.yield(report.map(RuntimeProjection.passwordReport)) }
@@ -17,7 +19,14 @@ struct SecurityTests {
 			case .makePassword(let recipe):
 				made += 1
 				return .succeeded(.passwordMade(made: NewPassword(password: "new-\(made)", recipe: recipe, strength: .strong)))
-			case .setLoginPassword(_, let id, _): return .succeeded(.accepted(itemId: id, operationId: "1", replicaRevision: "1"))
+			case .setLoginPassword(_, let id, _):
+				for index in noted.indices where noted[index].waitsFor == id { noted[index].waitsFor = nil }
+				return .succeeded(.accepted(itemId: id, operationId: "1", replicaRevision: "1"))
+			case .noteMadePassword(_, _, let password, let itemId):
+				noted.removeAll { $0.password == password }
+				noted.insert(MadePassword(password: password, usedAt: "2026-12-25T00:00:00Z", waitsFor: itemId), at: 0)
+				return .succeeded(.noted)
+			case .readMadePasswords: return .succeeded(.madePasswords(passwords: noted))
 			default: return .succeeded(.noted)
 			}
 		}
@@ -103,26 +112,38 @@ struct SecurityTests {
 		#expect(model.step == 1 && model.password == nil)
 		await model.begin()
 		#expect(model.step == 2 && model.password == "new-1")
-		model.takeAlong()
-		// Somebody comes back to the page.
-		let again = ChangePasswordModel(core: core, item: shop, security: security, messages: messages)
-		#expect(again.step == 3 && again.password == "new-1" && security.hasTaken("shop"))
+		await model.takeAlong()
+		// Bittery was locked in between.
+		let unlocked = SecurityModel(core: core, accountId: "lena", messages: messages)
+		#expect(unlocked.taken(for: "shop") == nil)
+		await unlocked.readMade()
+		let again = ChangePasswordModel(core: core, item: shop, security: unlocked, messages: messages)
+		#expect(again.step == 3 && again.password == "new-1")
 		// The website did not want it.
 		await again.makeOther()
-		#expect(again.step == 2 && again.password == "new-2" && !security.hasTaken("shop"))
-		#expect(await core.requests.last == .makePassword(recipe: .characters(digits: true, length: 12, symbols: false)))
-		again.takeAlong()
+		#expect(again.step == 2 && again.password == "new-2" && unlocked.taken(for: "shop") == nil)
+		#expect(await core.requests.contains(.makePassword(recipe: .characters(digits: true, length: 12, symbols: false))))
+		await again.takeAlong()
 		#expect(await again.save())
-		#expect(await core.requests.last == .setLoginPassword(accountId: "lena", itemId: "shop", password: "new-2"))
-		#expect(!security.hasTaken("shop"))
-		#expect(messages.shown?.text.key == LocalizedStringResource.changeSavedBoth(title: "blog").key)
+		#expect(await core.requests.contains(.setLoginPassword(accountId: "lena", itemId: "shop", password: "new-2")))
+		#expect(unlocked.taken(for: "shop") == nil)
+		#expect(unlocked.made.map(\.password) == ["new-2", "new-1"])
+		#expect(messages.shown?.text.key == LocalizedStringResource.changeSaved.key)
 	}
 
-	@Test func whatWaitsEndsWithTheOldPassword() {
-		let security = SecurityModel(core: SecurityCore(), accountId: "lena", messages: Messages())
-		security.take("new", along: "shop", insteadOf: "old")
-		#expect(security.taken(for: "shop", now: "old") == "new")
-		#expect(security.taken(for: "shop", now: "from elsewhere") == nil)
+	/// The first answer after the Lock can come before Core has the Items.
+	@Test(.timeLimit(.minutes(1))) func everyReportLooksAgainForWhatWaits() async {
+		let core = SecurityCore()
+		let model = SecurityModel(core: core, accountId: "lena", messages: Messages())
+		let watch = Task { await model.watch() }
+		core.send(report([reported("shop")]))
+		while model.report == nil, !Task.isCancelled { await Task.yield() }
+		_ = await core.request(.noteMadePassword(accountId: "lena", address: nil, password: "new", waitsFor: "shop"))
+		core.send(nil)
+		core.send(report([reported("shop"), reported("blog")]))
+		while model.taken(for: "shop") == nil, !Task.isCancelled { await Task.yield() }
+		watch.cancel()
+		#expect(model.taken(for: "shop") == "new")
 	}
 
 	@Test func aRowSaysWhyItMattersOrHowOldItIs() throws {

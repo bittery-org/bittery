@@ -196,7 +196,7 @@ struct MainView: View {
 		case .items: ItemsPage(model: items, places: places, rows: rows, offline: account.offline, unsaved: notice,
 			waiting: waiting, team: TeamNotices(model: team, deeds: deeds, vaults: vaults) { places.main = .team }, head: head, onNewVault: { ofVault = .new })
 		case .search: SearchPage(model: search, lately: lately, items: items, places: places, rows: rows)
-		case .security: SecurityPage(model: security, vaults: vaults) { places.open(.newPassword($0)) }
+		case .security: SecurityPage(model: security, vaults: vaults, onLostDevice: { places.open(.devices) }) { places.open(.newPassword($0)) }
 		case .team:
 			TeamPage(
 				model: team, deeds: deeds, vaults: vaults, formerMembers: security.report?.formerMembers ?? [], onPerson: { places.open(.person($0)) },
@@ -221,10 +221,10 @@ struct MainView: View {
 
 	@ViewBuilder private func opened(_ place: Place, in main: MainPlace) -> some View {
 		switch place {
-		case .settings:
+		case .settings, .devices:
 			SettingsView(
-				core: core, account: account, messages: messages, vaults: vaults, team: team, isTravelling: isTravelling, onDeleted: root.noteDeleted,
-				onLogOut: { isLeaving = true })
+				core: core, account: account, messages: messages, vaults: vaults, team: team, isTravelling: isTravelling, showsDevices: place == .devices,
+				onDeleted: root.noteDeleted, onLogOut: { isLeaving = true })
 				.background { AppGround().ignoresSafeArea() }
 		case .trash:
 			TrashView(core: core, accountId: account.accountId, messages: messages, vaults: vaults)

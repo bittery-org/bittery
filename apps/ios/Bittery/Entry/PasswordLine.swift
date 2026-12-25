@@ -40,6 +40,8 @@ struct PasswordLine: View {
 	let model: EntryModel
 	@State private var maker = PasswordMaker()
 	@State private var isAdjusting = false
+	@State private var lately: [MadePassword] = []
+	@Environment(Copier.self) private var copier
 	/// How easily somebody guesses what was typed.
 	@State private var rating: NewPasswordStrength?
 	@Environment(\.look) private var look
@@ -57,6 +59,11 @@ struct PasswordLine: View {
 						}
 						.buttonStyle(PressedStyle())
 						.accessibilityLabel(Text(.formPasswordAnother))
+						Button { takeAlong() } label: {
+							CopySign(place: Copier.place("form", "password")).foregroundStyle(look.inkSoft).frame(width: 44, height: 32).contentShape(.rect)
+						}
+						.buttonStyle(PressedStyle())
+						.accessibilityLabel(Text(.itemCopyStep(label: String(localized: .itemStepPassword))))
 					}
 				}
 			}
@@ -71,15 +78,31 @@ struct PasswordLine: View {
 				}
 			}
 			.padding(.horizontal, 16)
-			if isAdjusting, maker.made != nil { RecipeFields(maker: maker, onChange: make) }
+			if isAdjusting, maker.made != nil {
+				RecipeFields(maker: maker, onChange: make)
+				if !lately.isEmpty { MadeLately(passwords: lately, onUse: use) }
+			}
 		}
+		.task(id: isAdjusting) { if isAdjusting { lately = await model.madeLately() } }
 		.task(id: model.draft[.password]) { rating = maker.made == nil ? await model.rating() : nil }
 	}
 
 	/// The fields for the recipe need the room of the keyboard.
 	private func make() {
 		UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-		Task { if let password = await maker.make(with: model.core) { model.write(.password, password) } }
+		Task { if let password = await maker.make(with: model.core) { model.use(made: password) } }
+	}
+
+	private func use(_ password: String) {
+		maker.forget()
+		isAdjusting = false
+		model.use(made: password)
+	}
+
+	/// Whoever takes it to the website finds it again, also if Bittery is locked before they save.
+	private func takeAlong() {
+		copier.copySecret(model.draft[.password], of: "form", named: "password")
+		Task { await model.noteMade(isTakenAlong: true) }
 	}
 
 	private func own(_ text: String) {
@@ -87,6 +110,36 @@ struct PasswordLine: View {
 		maker.forget()
 		isAdjusting = false
 		model.write(.password, text)
+	}
+}
+
+/// Whoever was locked out before they saved finds the password here again.
+private struct MadeLately: View {
+	let passwords: [MadePassword]
+	let onUse: (String) -> Void
+	@Environment(\.look) private var look
+	@Environment(\.isSceneCaptured) private var isCaptured
+
+	var body: some View {
+		VStack(alignment: .leading, spacing: 0) {
+			Text(.passwordMadeLately).writing(.small.medium).foregroundStyle(look.inkSoft).accessibilityAddTraits(.isHeader)
+				.padding(.bottom, 4)
+			ForEach(Array(passwords.enumerated()), id: \.offset) { _, made in
+				Button { onUse(made.password) } label: {
+					VStack(alignment: .leading, spacing: 0) {
+						if isCaptured { HiddenSecret().frame(minHeight: 22) } else { ShownSecret(text: made.password).lineLimit(1) }
+						Text(verbatim: [made.website, ago(made.usedAt)].compactMap(\.self).joined(separator: ", "))
+							.writing(.small).foregroundStyle(look.inkQuiet).lineLimit(1)
+					}
+					.frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+					.contentShape(.rect)
+				}
+				.buttonStyle(PressedStyle())
+				.accessibilityHint(Text(.passwordMadeUse))
+			}
+		}
+		.padding(16)
+		.surface(.inner, look.quiet)
 	}
 }
 

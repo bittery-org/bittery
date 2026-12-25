@@ -16,6 +16,8 @@ final class EntryModel {
 	/// The line that somebody has just added or brought back. It takes the focus.
 	private(set) var fresh: String?
 	private var start: EntryDraft
+	/// The last password that Bittery made for this form.
+	private var made: String?
 	/// What somebody has written themselves. Bittery does not change it any more.
 	private var own: Set<TextName> = []
 	/// The answer to the last letters counts, and no older one.
@@ -41,8 +43,11 @@ final class EntryModel {
 
 	/// Whether somebody would lose something.
 	var isChanged: Bool {
-		left == nil && (draft.written != start.written || draft.vaultId != start.vaultId || areFilesChanged || hidesSomething)
+		left == nil && (isRewritten || draft.vaultId != start.vaultId || areFilesChanged || hidesSomething)
 	}
+
+	/// Whether Core has something to change in the Item itself.
+	private var isRewritten: Bool { draft.written != start.written || !draft.removedPasskeys.isEmpty }
 
 	/// Somebody wrote something for another kind of Item, and this one has no line for it.
 	var hidesSomething: Bool {
@@ -64,6 +69,11 @@ final class EntryModel {
 		if text.isEmpty { own.remove(name) } else { own.insert(name) }
 		if name == .codeKey, text.lowercased().hasPrefix("otpauth:") { return readLink(text) }
 		if isNew, let line = line(for: name) { suggest(line) }
+	}
+
+	func use(made password: String) {
+		made = password
+		write(.password, password)
 	}
 
 	/// Once somebody goes on: a website written as the name is both.
@@ -134,6 +144,8 @@ final class EntryModel {
 		if isEmpty { draft[keyPath: list].removeAll { $0.id == entry.id } } else { draft.removed.insert(entry.id) }
 	}
 
+	func remove(_ passkey: PublicPasskey) { draft.removed.insert(passkey.credentialId) }
+
 	func bringBack(_ id: String) {
 		draft.removed.remove(id)
 		fresh = id
@@ -165,13 +177,14 @@ final class EntryModel {
 				messages.problem(problem.text)
 				return nil
 			}
-			if draft.written == start.written { return await moved(edits.itemId) }
-			request = .updateItem(accountId: accountId, draft: draft.written, guard: asShown, itemId: edits.itemId)
+			if !isRewritten { return await moved(edits.itemId) }
+			request = .updateItem(accountId: accountId, draft: draft.written, guard: asShown, itemId: edits.itemId, removedPasskeys: draft.removedPasskeys)
 		} else {
 			request = .createItem(accountId: accountId, draft: draft.written, vaultId: draft.vaultId)
 		}
 		switch await core.request(request) {
 		case .succeeded(.accepted(let itemId, _, _)):
+			await noteMade()
 			if !isNew { return await moved(itemId) }
 			return await send(draft.files, of: itemId)
 		case .succeeded(.itemDraftRefused(let field)): wrong = field.name
@@ -183,6 +196,19 @@ final class EntryModel {
 		case .failed(let error): messages.problem(error.code.text)
 		}
 		return nil
+	}
+
+	/// The last ones that Bittery made. Somebody may have set one on a website and saved nothing.
+	func madeLately() async -> [MadePassword] {
+		guard case .succeeded(.madePasswords(let passwords)) = await core.request(.readMadePasswords(accountId: accountId)) else { return [] }
+		return Array(passwords.prefix(3))
+	}
+
+	/// Whoever takes along or saves a password that Bittery made finds it among those that were made lately.
+	func noteMade(isTakenAlong: Bool = false) async {
+		let password = draft[.password]
+		guard draft.category == .login, password == made, password != start[.password] else { return }
+		_ = await core.request(.noteMadePassword(accountId: accountId, address: draft[.website], password: password, waitsFor: isTakenAlong ? edits?.itemId : nil))
 	}
 
 	/// Another Vault is a change of its own, after everything else.

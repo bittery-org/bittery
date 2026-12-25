@@ -70,7 +70,7 @@ struct CheckKit: View {
 	@State private var isBusy = false
 
 	var body: some View {
-		LastCharacters(lead: lead, text: text, typed: $typed, problem: $problem)
+		LastCharacters(lead: lead, text: text, typed: $typed, problem: $problem).onSubmit { Task { await check() } }
 		Button { Task { await check() } } label: { Text(.kitCheck) }.bitteryButton(.main, .wide, busy: isBusy ? .kitCheckBusy : nil)
 		Button(action: onOther) { Text(other) }.bitteryButton(.quiet, .wide).disabled(isBusy)
 	}
@@ -119,6 +119,7 @@ private struct PasswordForSheet: View {
 
 	var body: some View {
 		Field(label: .masterPassword, text: $masterPassword, error: problem, isSecret: true).onChange(of: masterPassword) { problem = nil }
+			.onSubmit { Task { await prepare() } }
 		Button { Task { await prepare() } } label: { Text(kind == .recoveryKey ? .kitNewAction : .outsideContinue) }
 			.bitteryButton(.main, .wide, busy: isBusy ? .kitNewBusy : nil)
 	}
