@@ -14,6 +14,8 @@ use crate::{
 };
 
 const BOOTSTRAP_QUERY_BYTES: i64 = 4 * 1024 * 1024 - 16 * 1024;
+/// What an Item counts at least, so no more than 204 of them fit into a page.
+const BOOTSTRAP_ITEM_BYTES: i64 = 20 * 1024;
 
 // Deleting a vault nulls sync_event.vault_id, so its owner-targeted tombstone stays user-scoped.
 // Access revocations are already user-scoped for the same reason.
@@ -238,9 +240,17 @@ async fn fetch_scoped_bootstrap_items(
     } else {
         "$5::text IS NULL"
     };
+    // The Items come in their order, and measuring them ends as soon as the page is full: `OFFSET 0` keeps
+    // PostgreSQL from measuring all of them first.
     let weights = query_as::<_, BootstrapPageWeight>(AssertSqlSafe(format!(r#"WITH sized AS (
-            SELECT i.id,
-                   (20480 + octet_length(i.id) + octet_length(i.vault_id) + octet_length(i.category::text)
+            SELECT visible.id, size.estimated_bytes
+            FROM (SELECT i.id FROM item i
+                WHERE EXISTS (SELECT 1 FROM vault_key access WHERE access.vault_id = i.vault_id AND access.user_id = $1
+                    AND stays_with(access.user_id, access.vault_id))
+                  AND ($2::text IS NULL OR i.id > $2)
+                  AND {item_filter}
+                ORDER BY i.id ASC OFFSET 0) visible
+            CROSS JOIN LATERAL (SELECT ({BOOTSTRAP_ITEM_BYTES} + octet_length(i.id) + octet_length(i.vault_id) + octet_length(i.category::text)
                     + octet_length(i.encrypted_data) + octet_length(i.encryption_iv)
                     + octet_length(i.encryption_algorithm) + octet_length(i.last_modified_by)
                     + coalesce((SELECT sum(1024 + octet_length(a.id) + octet_length(a.item_id)
@@ -254,15 +264,11 @@ async fn fetch_scoped_bootstrap_items(
                         + octet_length(vk.encrypted_vault_key) + octet_length(vk.role::text)
                       FROM vault v JOIN vault_key vk ON vk.vault_id = v.id
                       WHERE v.id = i.vault_id AND vk.user_id = $1 LIMIT 1), 4096))::bigint AS estimated_bytes
-            FROM item i
-            WHERE EXISTS (SELECT 1 FROM vault_key access WHERE access.vault_id = i.vault_id AND access.user_id = $1
-                AND stays_with(access.user_id, access.vault_id))
-              AND ($2::text IS NULL OR i.id > $2)
-              AND {item_filter}
+                FROM item i WHERE i.id = visible.id OFFSET 0) size
+            WHERE $5::text IS NOT NULL OR size.estimated_bytes <= $4
+            ORDER BY visible.id ASC LIMIT $3
         ), candidates AS (
-            SELECT id, ROW_NUMBER() OVER (ORDER BY id ASC)::bigint AS position, estimated_bytes
-            FROM sized WHERE $5::text IS NOT NULL OR estimated_bytes <= $4
-            ORDER BY id ASC LIMIT $3
+            SELECT id, ROW_NUMBER() OVER (ORDER BY id ASC)::bigint AS position, estimated_bytes FROM sized
         ), weighted AS (
             SELECT id, position, count(*) OVER ()::bigint AS candidate_count,
                    sum(estimated_bytes) OVER (ORDER BY position)::bigint AS cumulative_bytes
@@ -273,7 +279,8 @@ async fn fetch_scoped_bootstrap_items(
     )
     .bind(user_id)
     .bind(cursor)
-    .bind(limit + 1)
+    // One more says whether another page follows.
+    .bind(i64::from(limit).min(BOOTSTRAP_QUERY_BYTES / BOOTSTRAP_ITEM_BYTES) + 1)
     .bind(BOOTSTRAP_QUERY_BYTES)
     .bind(item_id)
     .fetch_all(&mut *connection)

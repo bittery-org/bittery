@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE vault_key_rotation_plan_record record SET output = given.payload FROM unnest($3::text[], $4::text[]) AS given(id, payload) WHERE record.plan_id = $1 AND record.kind = $2::vault_key_rotation_manifest_kind AND record.entity_id = given.id AND (record.output IS NULL OR record.output = given.payload)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        {
+          "Custom": {
+            "name": "vault_key_rotation_manifest_kind",
+            "kind": {
+              "Enum": [
+                "member",
+                "item",
+                "attachment"
+              ]
+            }
+          }
+        },
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "676a771c0e35dc0cae7e30dbc7362dbcd1427695b6a6317aa18f333a7f7058ff"
+}

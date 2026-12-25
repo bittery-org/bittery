@@ -14,10 +14,11 @@ import {
 import { setHostClipboard, Toaster } from "@bittery/ui";
 import { createRouter, RouterProvider } from "@tanstack/react-router";
 import { ThemeProvider } from "next-themes";
-import { StrictMode } from "react";
+import { type ReactNode, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { TellBrowsers } from "./lib/browsers";
-import { copyToClipboard, listenAway, saveFile } from "./lib/native";
+import { MissingKey } from "./lib/missing-key";
+import { copyToClipboard, hasKey, listenAway, saveFile } from "./lib/native";
 import { connectDesktopRuntime } from "./lib/runtime-transport";
 import { makeTopDragWindow } from "./lib/window";
 import { routeTree } from "./routeTree.gen";
@@ -40,8 +41,18 @@ declare module "@tanstack/react-router" {
 async function start() {
 	// The Tauri process keeps a secret out of histories and clears it, also in the background.
 	setHostClipboard(copyToClipboard);
-	setHostSaveFile(saveFile);
+	setHostSaveFile((file, name) => saveFile(file, name, { isOwn: true }));
 	makeTopDragWindow();
+
+	const root = createRoot(document.getElementById("root") as HTMLElement);
+	if (!(await hasKey())) {
+		root.render(
+			<Themed>
+				<MissingKey />
+			</Themed>,
+		);
+		return;
+	}
 
 	// The Runtime lives in the Tauri process. This page is attached to it until it closes.
 	const runtimeClient = createRuntimeClient({
@@ -53,7 +64,19 @@ async function start() {
 	keepCurrent(runtimeClient, { onAway: listenAway });
 	reportActivity(runtimeClient);
 
-	createRoot(document.getElementById("root") as HTMLElement).render(
+	root.render(
+		<Themed>
+			<AppProviders queryClient={queryClient} runtimeClient={runtimeClient}>
+				<TellBrowsers />
+				<RouterProvider router={createDesktopRouter(runtimeClient)} />
+			</AppProviders>
+			<Toaster />
+		</Themed>,
+	);
+}
+
+function Themed({ children }: { children: ReactNode }) {
+	return (
 		<StrictMode>
 			<ThemeProvider
 				attribute="class"
@@ -61,13 +84,9 @@ async function start() {
 				enableSystem
 				disableTransitionOnChange
 			>
-				<AppProviders queryClient={queryClient} runtimeClient={runtimeClient}>
-					<TellBrowsers />
-					<RouterProvider router={createDesktopRouter(runtimeClient)} />
-				</AppProviders>
-				<Toaster />
+				{children}
 			</ThemeProvider>
-		</StrictMode>,
+		</StrictMode>
 	);
 }
 

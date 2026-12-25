@@ -9,6 +9,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::{PgPool, Postgres, Transaction};
+use std::collections::HashMap;
 use time::{Duration, OffsetDateTime};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -336,33 +337,43 @@ pub(crate) async fn stage_outputs(
     }
     let mut transaction = pool.begin().await.map_err(failed)?;
     load_open_plan(&mut transaction, plan_id, user_id).await?;
+    let ids: Vec<String> = outputs.iter().map(|output| output.id.clone()).collect();
+    let planned: HashMap<String, i32> = sqlx::query!(
+        "SELECT entity_id, expected_version FROM vault_key_rotation_plan_record WHERE plan_id = $1 AND kind = $2::vault_key_rotation_manifest_kind AND entity_id = ANY($3)",
+        plan_id,
+        kind as _,
+        &ids,
+    )
+    .fetch_all(&mut *transaction)
+    .await
+    .map_err(failed)?
+    .into_iter()
+    .map(|record| (record.entity_id, record.expected_version))
+    .collect();
     for output in outputs {
-        let expected_version = sqlx::query_scalar!(
-            "SELECT expected_version FROM vault_key_rotation_plan_record WHERE plan_id = $1 AND kind = $2::vault_key_rotation_manifest_kind AND entity_id = $3",
-            plan_id,
-            kind as _,
-            &output.id,
-        )
-        .fetch_optional(&mut *transaction)
-        .await
-        .map_err(failed)?
-        .ok_or_else(|| AppError::bad_request("Staged output is not part of the plan"))?;
+        let expected_version = *planned
+            .get(&output.id)
+            .ok_or_else(|| AppError::bad_request("Staged output is not part of the plan"))?;
         validate_output(kind, &output.payload, expected_version)?;
-        let stored = sqlx::query!(
-            "UPDATE vault_key_rotation_plan_record SET output = $4 WHERE plan_id = $1 AND kind = $2::vault_key_rotation_manifest_kind AND entity_id = $3 AND (output IS NULL OR output = $4)",
-            plan_id,
-            kind as _,
-            &output.id,
-            &output.payload,
-        )
-        .execute(&mut *transaction)
-        .await
-        .map_err(failed)?;
-        if stored.rows_affected() == 0 {
-            return Err(AppError::conflict(
-                "Staged output conflicts with an earlier upload",
-            ));
-        }
+    }
+    let payloads: Vec<String> = outputs
+        .iter()
+        .map(|output| output.payload.clone())
+        .collect();
+    let stored = sqlx::query!(
+        "UPDATE vault_key_rotation_plan_record record SET output = given.payload FROM unnest($3::text[], $4::text[]) AS given(id, payload) WHERE record.plan_id = $1 AND record.kind = $2::vault_key_rotation_manifest_kind AND record.entity_id = given.id AND (record.output IS NULL OR record.output = given.payload)",
+        plan_id,
+        kind as _,
+        &ids,
+        &payloads,
+    )
+    .execute(&mut *transaction)
+    .await
+    .map_err(failed)?;
+    if stored.rows_affected() != outputs.len() as u64 {
+        return Err(AppError::conflict(
+            "Staged output conflicts with an earlier upload",
+        ));
     }
     transaction.commit().await.map_err(failed)
 }

@@ -37,6 +37,7 @@
 		"@bittery/config": "workspace:*",
 		"@tanstack/router-plugin": "^1.170.1",
 		"@tauri-apps/cli": "~2.13.1",
+		"@testing-library/react": "catalog:",
 		"@types/react": "catalog:",
 		"@types/react-dom": "catalog:",
 		"@vitejs/plugin-react": "catalog:",

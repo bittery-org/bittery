@@ -28,12 +28,12 @@ services:
     image: ghcr.io/bittery-org/bittery-server:${BITTERY_RELEASE:?BITTERY_RELEASE must pin an exact release}
     restart: unless-stopped
     environment:
-      - DATABASE_URL=${DATABASE_URL:-postgresql://bittery:${DB_PASSWORD}@postgres:5432/bittery}
+      - DATABASE_URL=${DATABASE_URL:-postgresql://bittery:${DB_PASSWORD:-}@postgres:5432/bittery}
       - DATABASE_MAX_CONNECTIONS=${DATABASE_MAX_CONNECTIONS:-5}
       - DATABASE_ACQUIRE_TIMEOUT_SECONDS=${DATABASE_ACQUIRE_TIMEOUT_SECONDS:-5}
       - JWT_SECRET=${JWT_SECRET:?JWT_SECRET is required}
       - BITTERY_DOOR_KEY=${BITTERY_DOOR_KEY:?BITTERY_DOOR_KEY is required. It is the secret part of the address}
-      - CORS_ORIGIN=https://${DOMAIN}
+      - CORS_ORIGIN=${CORS_ORIGIN:-https://${DOMAIN}}
       - WEB_APP_URL=https://${DOMAIN}
       - REQUEST_TIMEOUT_SECONDS=${REQUEST_TIMEOUT_SECONDS:-30}
       - BITTERY_ALLOW_INSECURE_HTTP=${BITTERY_ALLOW_INSECURE_HTTP:-false}
@@ -61,6 +61,8 @@ services:
       - RATE_LIMIT_RECOVERY_REQUEST=${RATE_LIMIT_RECOVERY_REQUEST:-}
       - RATE_LIMIT_RECOVERY_VERIFY_MAX=${RATE_LIMIT_RECOVERY_VERIFY_MAX:-}
       - RATE_LIMIT_RECOVERY_LOCK_MINUTES=${RATE_LIMIT_RECOVERY_LOCK_MINUTES:-}
+      - RATE_LIMIT_SHARE_EMAIL_VERIFY_MAX=${RATE_LIMIT_SHARE_EMAIL_VERIFY_MAX:-}
+      - RATE_LIMIT_SHARE_EMAIL_VERIFY_LOCK_MINUTES=${RATE_LIMIT_SHARE_EMAIL_VERIFY_LOCK_MINUTES:-}
       - RATE_LIMIT_AUTH_IP=${RATE_LIMIT_AUTH_IP:-}
       - RATE_LIMIT_ACCOUNT_MUTATION=${RATE_LIMIT_ACCOUNT_MUTATION:-}
       - RATE_LIMIT_KEY_ROTATION=${RATE_LIMIT_KEY_ROTATION:-}
@@ -99,7 +101,9 @@ services:
     environment:
       - POSTGRES_DB=bittery
       - POSTGRES_USER=bittery
-      - POSTGRES_PASSWORD=${DB_PASSWORD:?DB_PASSWORD is required when using built-in database}
+      # Not asked for here, because Compose would then ask everybody, also with an external database.
+      # Without it this container stops and says so.
+      - POSTGRES_PASSWORD=${DB_PASSWORD:-}
     volumes:
       - postgres_data:/var/lib/postgresql
     healthcheck:
