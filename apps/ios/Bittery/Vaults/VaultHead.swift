@@ -8,7 +8,6 @@ struct VaultHead: View {
 	}
 
 	let vault: VaultProjection
-	let itemCount: Int
 	/// This Device cannot open anything in it.
 	let isClosed: Bool
 	/// Who is looking.
@@ -19,6 +18,8 @@ struct VaultHead: View {
 	/// After it is gone.
 	let onLeave: () -> Void
 	@State private var asking: Asking?
+	/// What is deleted with the Vault, before somebody is asked.
+	@State private var goes: VaultDeeds.Goes?
 	/// Whoever has opened a Vault for others wants to choose them next.
 	@State private var wantsMembers = false
 	/// Another key could come while somebody is on the phone, and nobody has asked about that one.
@@ -74,7 +75,7 @@ struct VaultHead: View {
 			}
 			if vault.isOwned {
 				Divider()
-				Button(role: .destructive) { asking = .delete } label: { Label { Text(.vaultDelete) } icon: { Image(.lucideTrash2) } }
+				Button(role: .destructive) { Task { await askToDelete() } } label: { Label { Text(.vaultDelete) } icon: { Image(.lucideTrash2) } }
 			}
 		} label: {
 			Sign(.lucideEllipsis).foregroundStyle(look.ink).frame(width: 44, height: 44).contentShape(.rect)
@@ -109,9 +110,15 @@ struct VaultHead: View {
 		}
 	}
 
+	/// Nobody is asked before Core has counted, also what lies in the Trash and what does not open here.
+	private func askToDelete() async {
+		guard let goes = await deeds.goesWith(vault) else { return }
+		(self.goes, asking) = (goes, .delete)
+	}
+
 	private var whatIsLost: String {
-		let what = String(localized: itemCount == 0 ? .vaultDeleteEmpty : itemCount == 1 ? .vaultDeleteOne : .vaultDeleteMany(count: "\(itemCount)"))
-		return itemCount > 0 && vault.peopleCount > 1 ? String(localized: .vaultDeleteForAll(what: what, count: "\(vault.peopleCount)")) : "\(what)."
+		let what = String(localized: goes?.words ?? .vaultDeleteEmpty)
+		return vault.peopleCount > 1 ? String(localized: .vaultDeleteForAll(what: what, count: "\(vault.peopleCount)")) : "\(what)."
 	}
 
 	/// Bittery could not check who made the new key. Until somebody has asked, nothing is saved here.

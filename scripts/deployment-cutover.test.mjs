@@ -57,6 +57,16 @@ test("installer persists the exact coordinated release", () => {
 	assert.match(installer, /\/v\$\{BITTERY_RELEASE\}/);
 });
 
+test("the first process of a database is not Postgres, which ends for a late health check", () => {
+	for (const path of [
+		"deploy/docker/docker-compose.yml",
+		"apps/server/docker-compose.yml",
+	]) {
+		const database = read(path).split(/^ {2}postgres:$/m)[1];
+		assert.match(database.split(/^ {2}\w+:$/m)[0], /^ {4}init: true$/m, path);
+	}
+});
+
 test("the Compose server counts sign-ins for each address behind its Caddy", () => {
 	const compose = read("deploy/docker/docker-compose.yml");
 	assert.match(compose, /TRUST_PROXY_MODE=\$\{TRUST_PROXY_MODE:-forwarded\}/);
