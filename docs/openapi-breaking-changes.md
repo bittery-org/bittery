@@ -118,7 +118,6 @@ Operation.
 - PUT /api/v1/vaults/{vaultId} the request property `icon` became required
 - PUT /api/v1/vaults/{vaultId} the `icon` request property's maxLength was set to `128`
 - PUT /api/v1/vaults/{vaultId} the `icon` request property's minLength was set to `1`
-- PUT /api/v1/vaults/{vaultId} the `name` request property's minLength was set to `2`
 - PUT /api/v1/vaults/{vaultId} added `subschema #1, subschema #2, subschema #3, subschema #4, subschema #5, subschema #6, subschema #7, subschema #8, subschema #9, subschema #10, subschema #11, subschema #12` to the response body `oneOf` list for the response status `200`
 - PUT /api/v1/vaults/{vaultId} the response's body `type` changed from `object` to `any` for status `200`
 - POST /api/v1/vaults/{vaultId}/item-imports added the new required `header` request parameter `Idempotency-Key`
@@ -156,3 +155,40 @@ A Server has no plans, no billing and no code at signup any more
 - GET /api/v1/billing/team-seats/addition-preview api path removed without deprecation
 - POST /api/v1/teams api path removed without deprecation
 - DELETE /api/v1/teams/{teamId} api removed without deprecation
+
+## Before the first release
+
+A Server is closed ([ADR 0018](adr/0018-the-address-opens-the-server.md)), every person gets a share link of their own, an
+invitation never carries keys, Travel mode names the Vaults that stay at home, and a Recovery Key proves itself. Nobody uses the
+old contract yet.
+
+- GET /api/meta removed the required property `registration` from the response with the `200` status
+- POST /api/v1/auth/recovery-sessions/reset-password added the new required request property `currentRecoveryKeyProof`
+- POST /api/v1/auth/recovery-sessions/reset-password added the new required request property `recoveryKeyProof`
+- POST /api/v1/auth/signups added the new required request property `recoveryKeyProof`
+- GET /api/v1/items/{itemId}/share-links removed the required property `links/items/allowedEmails` from the response with the `200` status
+- POST /api/v1/items/{itemId}/share-links removed the request property `allowedEmails`
+- POST /api/v1/items/{itemId}/share-links removed the request property `encryptedShareKey`
+- POST /api/v1/items/{itemId}/share-links removed the request property `shareKeyIv`
+- POST /api/v1/public/share-links/{token}/accesses removed the required property `encryptedShareKey` from the response with the `200` status
+- POST /api/v1/public/share-links/{token}/accesses removed the required property `shareKeyIv` from the response with the `200` status
+- POST /api/v1/public/share-links/{token}/email-accesses removed the required property `encryptedShareKey` from the response with the `200` status
+- POST /api/v1/public/share-links/{token}/email-accesses removed the required property `shareKeyIv` from the response with the `200` status
+- GET /api/v1/public/team-invitations/{token} api path removed without deprecation
+- POST /api/v1/public/team-invitations/{token}/accept api path removed without deprecation
+- POST /api/v1/public/team-invitations/{token}/decline api path removed without deprecation
+- POST /api/v1/teams/{teamId}/invitations removed the request property `pendingVaultKeys`
+- POST /api/v1/teams/{teamId}/invitations removed the required property `token` from the response with the `200` status
+- POST /api/v1/teams/{teamId}/invitations/{invitationId}/resend removed the required property `token` from the response with the `200` status
+- GET /api/v1/travel-mode removed the required property `hiddenVaultIds` from the response with the `200` status
+- GET /api/v1/travel-mode removed the required property `updatedAt` from the response with the `200` status
+- POST /api/v1/travel-mode/disable removed the required property `hiddenVaultIds` from the response with the `200` status
+- POST /api/v1/travel-mode/disable removed the required property `updatedAt` from the response with the `200` status
+- POST /api/v1/travel-mode/enable added the new required request property `stayingVaultIds`
+- POST /api/v1/travel-mode/enable removed the request property `hiddenVaultIds`
+- POST /api/v1/travel-mode/enable removed the required property `hiddenVaultIds` from the response with the `200` status
+- POST /api/v1/travel-mode/enable removed the required property `updatedAt` from the response with the `200` status
+- PUT /api/v1/travel-mode/hidden-vaults api path removed without deprecation
+- PUT /api/v1/users/me/recovery-key added the new required request property `recoveryKeyProof`
+- PUT /api/v1/vaults/{vaultId} the `name` request property's minLength was set to `1`
+- GET /api/v1/vaults/{vaultId}/available-team-members api path removed without deprecation
