@@ -1,4 +1,4 @@
-import { Button, cn } from "@bittery/ui";
+import { Button, Chooser } from "@bittery/ui";
 import { IconCheck, IconChevronDown } from "@bittery/ui/icons";
 import { type ReactNode, useState } from "react";
 import { useI18n } from "@/providers/i18n-provider";
@@ -152,42 +152,38 @@ function Places({
 	onChoose: (place: number) => void;
 }) {
 	const { m } = useI18n();
-	const [isOpen, setIsOpen] = useState(false);
-	const wordFor = (people: number) =>
-		people === 1 ? m.vault_only_you() : m.vault_people({ count: people });
-	const shown = isOpen ? places.map((_, at) => at) : [chosen];
+	const options = places.map(({ name, people }, at) => ({
+		value: String(at),
+		label: name,
+		note: people === 1 ? m.vault_only_you() : m.vault_people({ count: people }),
+	}));
+	const place = options[chosen];
+	if (!place) return null;
+	const name = (
+		<span className="block min-w-0 flex-1 [overflow-wrap:anywhere]">
+			{place.label}
+			<span className="block text-ink-soft text-small">{place.note}</span>
+		</span>
+	);
+	if (places.length === 1) return name;
 	return (
-		<div className="-my-1 max-h-52 overflow-y-auto">
-			{shown.map((at) => {
-				const place = places[at];
-				if (place === undefined) return null;
-				return (
-					<button
-						type="button"
-						key={place.vaultId}
-						aria-expanded={isOpen}
-						onClick={() => {
-							onChoose(at);
-							setIsOpen(!isOpen);
-						}}
-						className={cn(
-							"flex w-full items-center gap-2 rounded-in py-1 text-left",
-							isOpen && at === chosen && "font-medium",
-						)}
-					>
-						<span className="min-w-0 flex-1">
-							<span className="block truncate">{place.name}</span>
-							<span className="block font-normal text-ink-soft text-small">
-								{wordFor(place.people)}
-							</span>
-						</span>
-						{!isOpen && places.length > 1 && (
-							<IconChevronDown className="text-ink-quiet" />
-						)}
-					</button>
-				);
-			})}
-		</div>
+		<Chooser
+			title={m.vault()}
+			ask={m.vault_find()}
+			options={options}
+			value={place.value}
+			onChoose={(value) => onChoose(Number(value))}
+			trigger={
+				<button
+					type="button"
+					// The frame grows with the card. Leave room for the list while it is open.
+					className="-my-1 flex w-full items-center gap-2 rounded-in py-1 text-left aria-expanded:mb-44"
+				>
+					{name}
+					<IconChevronDown className="text-ink-quiet" />
+				</button>
+			}
+		/>
 	);
 }
 

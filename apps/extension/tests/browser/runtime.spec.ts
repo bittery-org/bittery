@@ -1907,6 +1907,47 @@ test("the marked search result stays in sight and says whose login it is", async
 	await page.close();
 });
 
+test("somebody finds a vault by name when saving a login", async () => {
+	await withWindow(async ({ page, helper }) => {
+		await expectItems(helper);
+		const name = "Bakery in Tübingen, purchasing and deliveries";
+		await helper.evaluate(
+			async ({ accountId, name }) => {
+				for (let at = 0; at < 9; at++)
+					await window.client.createVault({
+						accountId,
+						name: at === 8 ? name : `Office ${at}`,
+						icon: "folder",
+						vaultType: "personal",
+						shortForm: null,
+					});
+			},
+			{ accountId: await accountId(helper), name },
+		);
+		const { card, signIn, words, answer } = signingIn(page, helper);
+		await signIn("fresh bread", "bakery");
+		await expect.poll(words).toContain("Save login?");
+		const frame = card();
+		if (!frame) throw new Error("No card");
+		await frame.getByRole("button", { name: /only for you/ }).click();
+		const find = frame.getByPlaceholder("Find a vault");
+		await find.fill("Tübingen");
+		await expect(frame.getByRole("option")).toHaveCount(1);
+		await find.press("Enter");
+		const chosen = frame.getByRole("button", { name: new RegExp(name) });
+		await expect(chosen).toBeVisible();
+		expect(
+			await chosen.evaluate((button) =>
+				[...button.querySelectorAll("span")].every(
+					(part) => part.scrollWidth <= part.clientWidth,
+				),
+			),
+		).toBe(true);
+		await answer("Save");
+		await expect.poll(words).toContain(`Saved in ${name}`);
+	});
+});
+
 test("without its document everything is locked", async () => {
 	const page = await openWindow();
 	await expect.poll(() => session(page)).toBe("unlocked");
