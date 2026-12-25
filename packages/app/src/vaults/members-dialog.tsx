@@ -17,7 +17,7 @@ import {
 import { IconUserPlus } from "@bittery/ui/icons";
 import { useState } from "react";
 import { FormerMemberNotices } from "../team/former-member-notice";
-import { useTeam } from "../team/use-team";
+import { byName, useTeam } from "../team/use-team";
 import { useGiveAccess } from "./give-access";
 import { MemberRole, RemoveFromVault, type VaultMember } from "./member-role";
 import { peopleWord } from "./people";
@@ -77,9 +77,9 @@ function Members({ vault, onShare }: MembersProps) {
 		);
 		return wish ? [{ person, wish }] : [];
 	});
-	const missing = others.filter(
-		(person) => !waiting.some((each) => each.person === person),
-	);
+	const missing = others
+		.filter((person) => !waiting.some((each) => each.person === person))
+		.sort(byName);
 	const { give, isGiving } = useGiveAccess();
 	const add = (people: typeof missing, role: VaultRole = "member") =>
 		give({

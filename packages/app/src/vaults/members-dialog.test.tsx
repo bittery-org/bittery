@@ -11,13 +11,16 @@ import {
 } from "@testing-library/react";
 
 const give = mock(async (_gift: object) => {});
+const team = await import("../team/use-team");
 mock.module("../team/use-team", () => ({
+	...team,
 	TEAM_KEYS: [],
 	useTeam: () => ({
 		data: {
 			members: Array.from({ length: 12 }, (_, index) => ({
 				userId: `user-${index}`,
-				name: "Alex Example",
+				// The Server does not go by the name.
+				name: index < 2 ? "Zoe Example" : "Alex Example",
 				email: `alex${index}@example.test`,
 				waitingVaults: [],
 			})),
@@ -61,6 +64,9 @@ test("only whoever manages the Vault can add people", () => {
 test("people with the same name are told apart, and get the chosen role", async () => {
 	open("owner");
 	await act(async () => fireEvent.click(screen.getByText("Add people")));
+	const names = screen.getAllByRole("option").map((one) => one.textContent);
+	expect(names[0]).toContain("Alex");
+	expect(names.at(-1)).toContain("Zoe");
 	fireEvent.click(screen.getByRole("option", { name: /alex7@example/ }));
 	fireEvent.click(screen.getByRole("radio", { name: "Read-only" }));
 	await act(async () =>

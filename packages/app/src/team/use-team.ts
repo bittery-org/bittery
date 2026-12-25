@@ -55,11 +55,16 @@ export type OpenInvitation = TeamPageData["invitations"][number];
 
 const NOBODY: readonly TeamPerson[] = [];
 
-/** Everybody else in the Team. */
+export const byName = (a: TeamPerson, b: TeamPerson) =>
+	a.name.localeCompare(b.name);
+
+/** Everybody else in the Team, in the order in which somebody looks for them. */
 export function useTeamPeople(): readonly TeamPerson[] {
 	const me = useRuntimeAccountIdentity();
 	return (
-		useTeam().data?.members.filter(({ email }) => email !== me?.email) ?? NOBODY
+		useTeam()
+			.data?.members.filter(({ email }) => email !== me?.email)
+			.sort(byName) ?? NOBODY
 	);
 }
 
