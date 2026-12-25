@@ -70,6 +70,17 @@ const session = (page: Page) =>
 const accountId = (page: Page) =>
 	page.evaluate(() => window.client.session().getSnapshot().accountId ?? "");
 
+/** A window that has just opened does not have the entries yet. */
+const expectItems = (page: Page) =>
+	expect
+		.poll(() =>
+			page.evaluate(() => {
+				const { accountId } = window.client.session().getSnapshot();
+				return window.client.items(accountId ?? "").getSnapshot().state;
+			}),
+		)
+		.toBe("ready");
+
 const unlock = async (page: Page) =>
 	page.evaluate(
 		([accountId = "", masterPassword = ""]) =>
@@ -728,6 +739,7 @@ test("one choice is enough for a sign-in over three pages, and only there", asyn
 	const own = `http://steps.localhost:${port}`;
 	const helper = await openWindow();
 	await expect.poll(() => session(helper)).toBe("unlocked");
+	await expectItems(helper);
 	await helper.evaluate(
 		async ({ accountId, url }) => {
 			const items = window.client.items(accountId).getSnapshot();
@@ -1034,6 +1046,7 @@ test("with several logins the person says which one gets the new password", asyn
 	const page = await browser.newPage();
 	const { card, words, signIn, answer, saved } = signingIn(page, helper);
 	const { port } = new URL(website.url);
+	await expectItems(helper);
 	await helper.evaluate(
 		async ({ accountId, url }) => {
 			const items = window.client.items(accountId).getSnapshot();
@@ -1090,6 +1103,7 @@ test("a server that asks before its page gets only what somebody gives it", asyn
 		const at = (host: string, path = "staff") =>
 			`http://${host}.localhost:${port}/${path}`;
 		const { saved, words } = signingIn(page, helper);
+		await expectItems(helper);
 		const add = async (host: string, title: string, password: string) =>
 			helper.evaluate(
 				async ({ accountId, url, title, password }) => {
@@ -1280,6 +1294,7 @@ test("somebody creates a login for the page, changes it and throws it away", asy
 
 test("a card and an address go into a checkout", async () => {
 	await withWindow(async ({ page, helper, visit, text, click }) => {
+		await expectItems(helper);
 		await helper.evaluate(
 			async (accountId) => {
 				const { client } = window;
