@@ -106,8 +106,8 @@ fun TeamScreen(core: CoreClient, model: TeamViewModel, vaults: List<VaultProject
 
 @Composable
 private fun Title(onInvite: (() -> Unit)?) =
-	Row(Modifier.fillMaxWidth().padding(start = Sizes.spacingInset, top = 12.dp, bottom = 8.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-		Text(stringResource(R.string.nav_item_team), Modifier.weight(1f).semantics { heading() }, style = Type.title)
+	FlowRow(Modifier.fillMaxWidth().padding(start = Sizes.spacingInset, top = 12.dp, bottom = 8.dp).heightIn(min = 48.dp), Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
+		Text(stringResource(R.string.nav_item_team), Modifier.semantics { heading() }, style = Type.title)
 		if (onInvite != null) Button(stringResource(R.string.invite_person), onInvite, sign = R.drawable.lucide_user_plus)
 	}
 
