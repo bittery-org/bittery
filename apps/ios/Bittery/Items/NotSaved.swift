@@ -12,6 +12,9 @@ func unsavedReason(_ code: String, _ kind: OperationProjectionKind? = nil) -> Lo
 	case "vault_access_denied", "target_vault_access_denied", "team_membership_required":
 		kind == .updateVault || kind == .deleteVault ? .unsavedReasonNotManager : .unsavedReasonNoAccess
 	case "vault_read_only", "target_vault_read_only": .unsavedReasonReadOnly
+	// Not refused: the Server came back from a backup, or a key waits for somebody to confirm it.
+	case "server_is_older": .unsavedReasonServerOlder
+	case "vault_key_unconfirmed": .unsavedReasonKeyUnconfirmed
 	default: .unsavedReasonRefused
 	}
 }

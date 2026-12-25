@@ -13,7 +13,6 @@ struct KeyField: View {
 			// It is no word, and a keyboard must not learn it.
 			.keyboardType(.asciiCapable)
 			.textInputAutocapitalization(.characters)
-			.autocorrectionDisabled()
 			.privacySensitive()
 			.onChange(of: key) { before, typed in key = kind.grouped(typed, after: before) }
 	}

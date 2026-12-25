@@ -174,7 +174,7 @@ struct VaultForm: View {
 			.accessibilityLabel(Text(.vaultLookChange))
 			EntryLine(label: .itemValueName) {
 				TextField(text: $model.look.name, prompt: Text(.vaultNameAsk).foregroundStyle(look.inkQuiet)) { Text(.itemValueName) }
-					.writing(.row.medium).focused($isNaming).frame(minHeight: 28).autocorrectionDisabled()
+					.writing(.row.medium).focused($isNaming).frame(minHeight: 28)
 			}
 		}
 	}
@@ -189,7 +189,7 @@ struct VaultForm: View {
 			error: model.isShortFormWrong ? .shortFormWrong : nil
 		) {
 			TextField(text: Binding { written } set: { model.look.shortForm = VaultFormModel.shortForm($0) }, prompt: Text(verbatim: "")) { Text(.shortForm) }
-				.writing(.row).textInputAutocapitalization(.characters).autocorrectionDisabled().frame(minHeight: 28)
+				.writing(.row).textInputAutocapitalization(.characters).frame(minHeight: 28)
 		}
 	}
 
@@ -309,7 +309,7 @@ struct PeopleChooser: View {
 
 	var body: some View {
 		ManyChooser(
-			title: title, ask: .membersFind, choices: people.map { Choice(id: $0.userId, label: $0.name, alias: $0.email) }, chosen: chosen, onApply: onApply
+			title: title, ask: .membersFind, choices: people.map { Choice(id: $0.userId, label: $0.name, alias: $0.email, detail: $0.email) }, chosen: chosen, onApply: onApply
 		) { id in Avatar(name: people.first { $0.userId == id }?.name ?? "", size: 28, writing: .tiny.strong) }
 	}
 }
@@ -354,7 +354,7 @@ struct ManyChooser<ChoiceSign: View>: View {
 				Button { if isIn { chosen.remove(choice.id) } else { chosen.insert(choice.id) } } label: {
 					HStack(spacing: 10) {
 						sign(choice.id)
-						Text(verbatim: choice.label).writing(.row.quiet)
+						ChoiceWords(choice: choice)
 						Spacer()
 						if isIn { Sign(.lucideCheck, size: 16) }
 					}

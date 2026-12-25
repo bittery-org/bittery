@@ -2223,10 +2223,21 @@ secret: string
  */
 export interface LoginsForPage {
 /**
+ * A phone named a page at home without its port, so nobody knows which service is open there. Then
+ * nothing fits, and nothing may be offered beforehand. Every choice needs `is_foreign`, and no Login
+ * can keep the address.
+ */
+isPortOpen?: boolean
+/**
  * Only those for exactly this address, or if there is none, those of the same domain. The one that
  * was used last comes first.
  */
 logins: LoginForPage[]
+/**
+ * When none fits: those at the same host in a network at home, each with its own port. They need a
+ * question that shows the address.
+ */
+sameHost?: LoginForPage[]
 similar?: (SimilarLogin | null)
 }
 /**

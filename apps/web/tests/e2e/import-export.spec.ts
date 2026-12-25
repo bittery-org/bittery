@@ -580,7 +580,8 @@ test("short forms go from the titles to the Vaults, and an import whose page clo
 				name: uiText("import_short_form_take", { vault: sonnleitner }),
 			})
 			.click();
-		// The Server gets the first part, and the second one is still on its way when the page closes.
+		// Core has all parts of the first Vault. The Server gets one, and the second is still on its way when
+		// the page closes.
 		let parts = 0;
 		await first.route(/\/item-imports$/, async (route) => {
 			parts += 1;
@@ -588,7 +589,6 @@ test("short forms go from the titles to the Vaults, and an import whose page clo
 		});
 		await asking.getByTestId("import-tidy-button").click();
 		await expect.poll(() => parts, { timeout: VAULT_READY_TIMEOUT_MS }).toBe(2);
-		await expect(card.getByTestId("import-running")).toContainText("200");
 		await first.close();
 
 		const second = await context.newPage();
@@ -599,9 +599,10 @@ test("short forms go from the titles to the Vaults, and an import whose page clo
 			timeout: VAULT_READY_TIMEOUT_MS,
 		});
 		const again = await openSetting(second, "import");
-		// Core had the second part already, and sends it without the page.
+		// Core sends the rest without the page.
 		await expect(again.getByTestId("import-begun")).toContainText(
-			uiText("import_open", { done: 400, total: 460 }),
+			uiText("import_open", { done: 450, total: 460 }),
+			{ timeout: VAULT_READY_TIMEOUT_MS },
 		);
 		await chooseProvider(again, "bitwarden");
 		await again.getByTestId("import-file-input").setInputFiles(filePath);

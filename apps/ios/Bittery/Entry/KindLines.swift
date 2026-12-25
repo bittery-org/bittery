@@ -95,7 +95,7 @@ private struct CardLines: View {
 		.keyboardType(.numberPad)
 		TextLine(model: model, name: .pin, label: .itemValuePin, isSecret: !model.isNew, isMono: true, format: { text, _ in digits(text, 12) })
 			.keyboardType(.numberPad)
-		TextLine(model: model, name: .holder, label: .formHolder).textInputAutocapitalization(.words).autocorrectionDisabled()
+		TextLine(model: model, name: .holder, label: .formHolder).textInputAutocapitalization(.words)
 		TextLine(model: model, name: .billingAddress, label: .itemValueBillingAddress, isOptional: true, isLong: true)
 	}
 
@@ -112,7 +112,6 @@ private struct IdentityLines: View {
 			TextLine(model: model, name: .lastName, label: .formLastName)
 		}
 		.textInputAutocapitalization(.words)
-		.autocorrectionDisabled()
 		ForEach(model.draft.addresses) { address in
 			let isFirst = address.id == model.draft.addresses.first?.id
 			let label: LocalizedStringResource = isFirst ? .itemStepPostalAddress : .itemValueAnotherAddress
@@ -241,7 +240,6 @@ private struct CodeKeyLine: View {
 		)
 		.keyboardType(.asciiCapable)
 		.textInputAutocapitalization(.characters)
-		.autocorrectionDisabled()
 	}
 }
 
@@ -275,7 +273,7 @@ private struct CodeKindLine: View {
 
 extension View {
 	fileprivate func addressKeyboard(_ kind: UIKeyboardType) -> some View {
-		keyboardType(kind).textInputAutocapitalization(.never).autocorrectionDisabled()
+		keyboardType(kind).textInputAutocapitalization(.never)
 	}
 }
 

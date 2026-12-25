@@ -65,6 +65,7 @@ struct EntryForm: View {
 						VaultLine(model: model, ways: ways)
 						MoreLines(model: model)
 					}
+					.disabled(model.isSaving)
 					.padding(.horizontal, 16)
 					.padding(.vertical, 12)
 				}
@@ -88,11 +89,14 @@ struct EntryForm: View {
 				ToolbarItem(placement: .confirmationAction) {
 					Button { save() } label: { if model.isSaving { ProgressView() } else { Text(.save) } }
 						.savingButton()
-						.disabled(!model.canSave || model.isSaving)
+						.disabled(!model.canSave || model.isSaving || isVaultGone)
 						.accessibilityLabel(Text(model.isSaving ? .formSaving : .save))
 				}
 			}
 	}
+
+	/// Somebody has deleted it meanwhile, or taken it away. The Item needs another place first.
+	private var isVaultGone: Bool { ways.map { ways in !ways.vaults.contains { $0.vaultId == model.draft.vaultId } } ?? false }
 
 	/// Which kind of Item it becomes. What does not fit waits until somebody changes back.
 	private var kinds: some View {
@@ -146,7 +150,6 @@ private struct NameLine: View {
 				.focused($isWriting)
 				.frame(minHeight: 28)
 				.submitLabel(.next)
-				.autocorrectionDisabled()
 			}
 		}
 		.task(id: model.draft[.website]) {
@@ -237,7 +240,7 @@ private struct VaultLine: View {
 	var body: some View {
 		let vaults = (ways?.vaults ?? []).filter(\.canWrite)
 		let vault = ways?.vaults.first { $0.vaultId == model.draft.vaultId }
-		EntryLine(label: .vault) {
+		EntryLine(label: .vault, error: ways != nil && vault == nil ? .vaultMissing : nil) {
 			Button { isChoosing = true } label: {
 				HStack(spacing: 8) {
 					if let vault {

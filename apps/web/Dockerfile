@@ -20,12 +20,13 @@ RUN rustup toolchain install
 # Copy the generator's locked dependency graph and Rust workspace.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY packages/crypto/wasm/package.json packages/crypto/wasm/package.json
+COPY packages/crypto/wasm/crate/Cargo.lock packages/crypto/wasm/crate/Cargo.lock
 COPY packages/crypto/core packages/crypto/core
 COPY packages/client-runtime packages/client-runtime
 COPY packages/crypto/kdf-policy.json packages/crypto/kdf-policy.json
 RUN pnpm install --frozen-lockfile --ignore-scripts --filter @bittery/crypto-wasm
 
-RUN packages/crypto/core/build-wasm.sh
+RUN CI=true packages/crypto/core/build-wasm.sh
 
 # ============================================================
 # Stage 2: JS builder — install deps and build Vite SPA
@@ -68,6 +69,7 @@ USER root
 RUN rm /etc/nginx/conf.d/default.conf
 
 COPY --from=js-builder --chown=101:101 /app/apps/web/.generated/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --chown=101:101 apps/web/nginx-headers.conf /etc/nginx/headers.conf
 COPY --from=js-builder --chown=101:101 /app/apps/web/dist/client /usr/share/nginx/html
 USER 101:101
 

@@ -12,7 +12,7 @@ use crate::{
         enums::{SyncEntityType, SyncEventType, TeamRole, TeamType},
         events::{
             begin_sync_event_transaction, generate_resource_id, insert_audit_event,
-            insert_sync_event,
+            insert_sync_event_for_vaults,
         },
     },
     domains::{
@@ -174,21 +174,17 @@ async fn take_own_vaults_along(
     .fetch_all(&mut **transaction)
     .await
     .map_err(|error| database_error(error, "Failed to detach Vaults from the Team"))?;
-    for vault_id in taken {
-        insert_sync_event(
-            transaction,
-            SyncEventType::VaultUpdated,
-            &vault_id,
-            SyncEntityType::Vault,
-            &vault_id,
-            user_id,
-            1,
-            client_id,
-            None,
-        )
-        .await?;
-    }
-    Ok(())
+    insert_sync_event_for_vaults(
+        transaction,
+        SyncEventType::VaultUpdated,
+        None,
+        SyncEntityType::Vault,
+        &taken,
+        user_id,
+        client_id,
+        None,
+    )
+    .await
 }
 
 #[cfg(test)]

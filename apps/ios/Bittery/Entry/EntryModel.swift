@@ -60,10 +60,11 @@ final class EntryModel {
 
 	var canSave: Bool { !isNew || !draft[.title].isEmpty || !draft[.cardNumber].isEmpty }
 
-	func change(_ change: (inout EntryDraft) -> Void) { change(&draft) }
+	/// Whatever somebody changes while the form is on its way would be gone when it closes.
+	func change(_ change: (inout EntryDraft) -> Void) { if !isSaving { change(&draft) } }
 
 	func write(_ name: TextName, _ text: String) {
-		if text == draft[name] { return }
+		if text == draft[name] || isSaving { return }
 		draft[name] = text
 		if wrong == name { wrong = nil }
 		if text.isEmpty { own.remove(name) } else { own.insert(name) }

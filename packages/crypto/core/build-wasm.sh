@@ -19,6 +19,13 @@ if ! command -v wasm-bindgen >/dev/null 2>&1 ||
 	cargo install wasm-bindgen-cli --version "$WASM_BINDGEN_VERSION" --locked
 fi
 
+# In CI and in the images the lockfiles hold. On the computer of a developer this script brings them up to date.
+locked=()
+if [[ -n "${CI:-}" ]]; then
+	locked=(--locked)
+	cargo metadata --locked --format-version 1 --manifest-path ../core/Cargo.toml >/dev/null
+fi
+
 pnpm exec ubrn build web --config ../core/ubrn.config.yaml --release --no-wasm-pack
 
 GENERATED_ENTRYPOINT="$SCRIPT_DIR/../wasm/crate/src/lib.rs"
@@ -48,7 +55,8 @@ fi
 # cannot merge the string "z" over that number, so the level is set here.
 export CARGO_PROFILE_RELEASE_OPT_LEVEL=z
 # macOS ships bash 3.2, where `set -u` rejects expanding an empty array.
-cargo build --manifest-path crate/Cargo.toml --release --target wasm32-unknown-unknown ${cargo_features[@]+"${cargo_features[@]}"}
+cargo build --manifest-path crate/Cargo.toml --release --target wasm32-unknown-unknown \
+	${locked[@]+"${locked[@]}"} ${cargo_features[@]+"${cargo_features[@]}"}
 WASM_TARGET_ROOT="${CARGO_TARGET_DIR:-$PWD/crate/target}"
 wasm-bindgen --target web --omit-default-module-path --out-name index \
 	--out-dir "$WASM_BINDINGS_OUTPUT" \

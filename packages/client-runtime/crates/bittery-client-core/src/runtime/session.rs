@@ -210,7 +210,6 @@ pub(super) struct AccountAccess {
     /// What opens its Server. No host sees it here.
     pub(super) door: Option<DoorSecret>,
     pub(super) waiting_reason: Option<AccountWaitingReason>,
-    pub(super) wrong_passwords: super::password_here::WrongPasswords,
     /// The Server refused a password that fits here, so somebody has changed it elsewhere.
     pub(super) has_other_password: bool,
     pub(super) contact: super::freshness::Contact,
@@ -230,7 +229,6 @@ impl Default for AccountAccess {
             identity: None,
             door: None,
             waiting_reason: None,
-            wrong_passwords: Default::default(),
             has_other_password: false,
             contact: Default::default(),
             asked_unlock: None,

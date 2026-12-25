@@ -99,6 +99,7 @@ struct TeamTests {
 		#expect(ago("2026-12-25T11:48:00Z", now: now).contains("12"))
 		#expect(ago("2026-12-22T11:00:00Z", now: now).contains("3"))
 		#expect(nameOfDevice("Firefox on Windows", browser: "Firefox", system: "Windows") == String(localized: .deviceSoftware(browser: "Firefox", system: "Windows")))
+		#expect(nameOfDevice("Bittery on iOS 26.5", browser: nil, system: "iOS") == String(localized: .deviceSoftware(browser: "Bittery", system: "iOS 26.5")))
 		#expect(nameOfDevice("Werkstatt-PC", browser: "Firefox", system: "Windows") == "Werkstatt-PC")
 	}
 }

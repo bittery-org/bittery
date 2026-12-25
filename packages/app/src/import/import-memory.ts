@@ -1,10 +1,49 @@
+import type { OperationProjection } from "@bittery/client-runtime/protocol";
 import { AccountNotes, useAccountNotes } from "../start/account-notes";
+
+/** Items that Core has accepted together. */
+export interface Batch {
+	operationId: string;
+	count: number;
+}
+
+/** So many Items of a Vault are at the Server, or cannot be saved. */
+export const arrivedOf = ({
+	next,
+	underWay,
+}: Pick<PartMark, "next" | "underWay">): number =>
+	underWay.reduce((sum, { count }) => sum - count, next);
+
+/** Core goes on without the page, so what it says now counts more than what was noted then. */
+export const withArrived = (
+	begun: BegunImport,
+	operations: readonly OperationProjection[],
+): BegunImport => {
+	// Of what has arrived Core keeps only the last answers. What waits or was refused is always there.
+	const isOpen = ({ operationId }: Batch) =>
+		operations.some(
+			(it) => it.operationId === operationId && it.resolution !== "applied",
+		);
+	return {
+		...begun,
+		parts: begun.parts.map((part) => ({
+			...part,
+			underWay: part.underWay.filter(isOpen),
+		})),
+	};
+};
+
+/** Core has everything and sends it by itself, so nobody has to choose the file again. */
+export const isHandedOver = ({ parts, total }: BegunImport): boolean =>
+	parts.reduce((sum, { next }) => sum + next, 0) >= total;
 
 /** How far one Vault of the file is. */
 export interface PartMark {
 	vaultId: string | null;
 	/** So many of its Items Core has accepted, or cannot save. */
 	next: number;
+	/** The batches among them of which nobody knows yet whether the Server has them. */
+	underWay: readonly Batch[];
 	/** So many of these did not come along. */
 	missing: number;
 	/** The short form goes from its titles to the Vault. */

@@ -7,13 +7,13 @@ mod files;
 mod keys;
 mod picture;
 
-use crate::{device_id, works_without_storage, NativeRuntime};
+use crate::{device_id, works_without_storage, NativeRuntime, SealedSecrets};
 use bittery_client_core::{
     AuthClientConfig, ClientPlatform, ObservationHandle, ObservationSink, RequestCancellation,
     RuntimeError, RuntimeErrorCode, RuntimeOutcome, RuntimeProjection, RuntimeRequest,
 };
+use keys::BoundBiometrics;
 pub use keys::{BiometricStatus, DeviceKeys, KeyError};
-use keys::{BoundBiometrics, SealedSecrets};
 use picture::Pictures;
 use std::{
     os::fd::{FromRawFd, OwnedFd},
@@ -34,6 +34,9 @@ pub struct CoreConfig {
     /// Like "Android 16". Without it the devices of an Account show a phone without a name.
     #[uniffi(default = None)]
     pub system: Option<String>,
+    /// For a process beside the app that opens an Account for one answer, like the AutoFill extension of iOS.
+    #[uniffi(default = false)]
+    pub only_answers: bool,
 }
 
 /// Why something could not even begin. The code is one of the protocol's `RuntimeErrorCode`.
@@ -317,7 +320,7 @@ async fn open_native(
     let (client_id, secrets) = tokio::task::spawn_blocking(move || {
         std::fs::create_dir_all(&prepared).map_err(|_| unavailable())?;
         let id = device_id(&prepared).map_err(|_| unavailable())?;
-        let secrets = SealedSecrets::open(&prepared.join("secrets.sqlite"), sealing)?;
+        let secrets = SealedSecrets::open(&prepared.join("secrets.sqlite"), Box::new(sealing))?;
         Ok::<_, RuntimeError>((id, secrets))
     })
     .await
@@ -326,6 +329,10 @@ async fn open_native(
     let client = match config.system {
         Some(system) => client.with_system(system)?,
         None => client,
+    };
+    let client = match config.only_answers {
+        true => client.only_for_answers(),
+        false => client,
     };
     let native = NativeRuntime::open(directory, Arc::new(secrets), client).await?;
     let biometrics = Arc::new(BoundBiometrics::new(keys));
