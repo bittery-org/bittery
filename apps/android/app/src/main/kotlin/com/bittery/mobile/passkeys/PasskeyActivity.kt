@@ -76,7 +76,7 @@ class PasskeyActivity : PrivateActivity() {
 	private fun use(task: PasskeyTask.Use): Unit = work(task.accountId, { use(task) }) {
 		val request = PendingIntentHandler.retrieveProviderGetCredentialRequest(intent)
 		val option = request?.credentialOptions?.filterIsInstance<GetPublicKeyCredentialOption>()?.firstOrNull() ?: return@work null
-		graph.passkeys.use(graph.callers.passkeyCaller(request.callingAppInfo), PasskeyWish(option.requestJson), option.clientDataHash, task)
+		graph.passkeys.use(graph.callers.passkeyCaller(request.callingAppInfo), passkeyWish(option.requestJson) ?: return@work null, option.clientDataHash, task)
 	}
 
 	private fun create(place: PasskeyChoice): Unit = work(place.accountId, { create(place) }) {
@@ -86,7 +86,7 @@ class PasskeyActivity : PrivateActivity() {
 
 	private fun newPasskey() =
 		PendingIntentHandler.retrieveProviderCreateCredentialRequest(intent)?.let { request ->
-			(request.callingRequest as? CreatePublicKeyCredentialRequest)?.let { Triple(graph.callers.passkeyCaller(request.callingAppInfo), NewPasskeyWish(it.requestJson), it.clientDataHash) }
+			(request.callingRequest as? CreatePublicKeyCredentialRequest)?.let { asked -> newPasskeyWish(asked.requestJson)?.let { Triple(graph.callers.passkeyCaller(request.callingAppInfo), it, asked.clientDataHash) } }
 		}
 
 	private fun work(accountId: String, again: () -> Unit, ask: suspend () -> PasskeyOutcome?) {

@@ -23,8 +23,11 @@ import com.bittery.mobile.core.protocol.RuntimeProjection
 import com.bittery.mobile.core.protocol.RuntimeRequest
 import com.bittery.mobile.core.protocol.WhatToSave
 import com.bittery.mobile.platform.inOwnLanguage
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Android asks it for each form in another app. It decides nothing by itself: Core knows what belongs to whom. */
 class FillService : AutofillService() {
@@ -33,7 +36,7 @@ class FillService : AutofillService() {
 
 	override fun onFillRequest(request: FillRequest, cancellation: CancellationSignal, callback: FillCallback) {
 		val context = request.fillContexts.last()
-		val job = graph.scope.launch { callback.onSuccess(answer(context, request.inlineSuggestionsRequest)) }
+		val job = graph.scope.launch { callback.onSuccess(orElse(null) { answer(context, request.inlineSuggestionsRequest) }) }
 		cancellation.setOnCancelListener(job::cancel)
 	}
 
@@ -44,8 +47,8 @@ class FillService : AutofillService() {
 	}
 
 	override fun onSaveRequest(request: SaveRequest, callback: SaveCallback) {
-		val typed = typedIn(request.fillContexts) ?: return callback.onSuccess()
 		graph.scope.launch {
+			val typed = orElse(null) { typedIn(request.fillContexts) } ?: return@launch callback.onSuccess()
 			graph.core.answer(RuntimeRequest.RecheckDevice)
 			if (graph.logins.whatToSave(typed, accountId = null) == WhatToSave.Nothing) return@launch callback.onSuccess()
 			graph.typed.keep(typed)
@@ -67,6 +70,23 @@ class FillService : AutofillService() {
 		return Typed(graph.callers.asking(last.screen), userName?.typed.orEmpty(), password.typed)
 	}
 }
+
+/**
+ * Another app has written what is read here, and it must not end this process with it. So whatever goes wrong,
+ * also a tree that is too deep, gives [nothing]. It is away from the main thread, because it can be long.
+ */
+suspend fun <T> orElse(nothing: T, work: suspend () -> T): T =
+	try {
+		withContext(Dispatchers.Default) { work() }
+	} catch (cancelled: CancellationException) {
+		throw cancelled
+	} catch (_: Exception) {
+		nothing
+	} catch (_: StackOverflowError) {
+		nothing
+	} catch (_: OutOfMemoryError) {
+		nothing
+	}
 
 /** The lines below these fields, as Core is now. `null` before anybody has signed in. */
 suspend fun AppGraph.linesFor(context: Context, screen: Screen, fields: List<Pair<AutofillId, FieldUse>>, keyboard: InlineSuggestionsRequest?): FillResponse? {

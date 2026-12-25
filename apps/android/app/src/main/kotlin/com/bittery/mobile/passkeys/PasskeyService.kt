@@ -30,6 +30,7 @@ import com.bittery.mobile.autofill.Callers
 import com.bittery.mobile.autofill.accounts
 import com.bittery.mobile.autofill.answer
 import com.bittery.mobile.autofill.nextNumber
+import com.bittery.mobile.autofill.orElse
 import com.bittery.mobile.core.protocol.AccountAccessState
 import com.bittery.mobile.core.protocol.PasskeyCaller
 import com.bittery.mobile.core.protocol.RuntimeRequest
@@ -73,7 +74,7 @@ class PasskeyService : CredentialProviderService() {
 		cancellationSignal: CancellationSignal,
 		callback: OutcomeReceiver<BeginGetCredentialResponse, GetCredentialException>,
 	) {
-		val job = graph.scope.launch { callback.onResult(graph.passkeysFor(this@PasskeyService, request)) }
+		val job = graph.scope.launch { callback.onResult(orElse(BeginGetCredentialResponse()) { graph.passkeysFor(this@PasskeyService, request) }) }
 		cancellationSignal.setOnCancelListener(job::cancel)
 	}
 
@@ -83,7 +84,9 @@ class PasskeyService : CredentialProviderService() {
 		callback: OutcomeReceiver<BeginCreateCredentialResponse, CreateCredentialException>,
 	) {
 		val job = graph.scope.launch {
-			val isPossible = request is BeginCreatePublicKeyCredentialRequest && NewPasskeyWish(request.requestJson).isPossible && graph.accounts().any { it.access != AccountAccessState.SignedOut }
+			val isPossible = orElse(false) {
+				request is BeginCreatePublicKeyCredentialRequest && newPasskeyWish(request.requestJson)?.isPossible == true && graph.accounts().any { it.access != AccountAccessState.SignedOut }
+			}
 			// Where it goes is asked in Bittery, behind the lock.
 			val entry = CreateEntry.Builder(getString(R.string.mobile_app_name), pendingPasskey(PasskeyTask.Create)).setIcon(Icon.createWithResource(this@PasskeyService, R.mipmap.ic_launcher)).build()
 			callback.onResult(BeginCreateCredentialResponse(createEntries = if (isPossible) listOf(entry) else emptyList()))
@@ -109,7 +112,8 @@ suspend fun AppGraph.passkeysFor(context: Context, request: BeginGetCredentialRe
 	}
 	val caller = callers.passkeyCaller(app)
 	val entries = options.flatMap { option ->
-		passkeys.find(caller, PasskeyWish(option.requestJson)).mapNotNull { choice ->
+		val wish = passkeyWish(option.requestJson) ?: return@flatMap emptyList()
+		passkeys.find(caller, wish).mapNotNull { choice ->
 			val task = PasskeyTask.Use(choice.accountId, choice.itemId ?: return@mapNotNull null, choice.credentialId ?: return@mapNotNull null)
 			PublicKeyCredentialEntry.Builder(context, choice.userName.ifEmpty { choice.title }, context.pendingPasskey(task), option).setDisplayName(choice.title).build()
 		}

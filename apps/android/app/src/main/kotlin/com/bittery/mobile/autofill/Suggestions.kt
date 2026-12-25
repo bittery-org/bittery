@@ -42,7 +42,8 @@ class Suggestions(private val context: Context, private val screen: Screen, priv
 			.build()
 
 	/** [accountId] keeps a new password. */
-	fun open(logins: List<LoginForPage>, accountId: String?, save: SaveInfo?): FillResponse {
+	fun open(logins: List<LoginForPage>, accountId: String?, save: SaveInfo?): FillResponse? {
+		if (forLogin.isEmpty() && (forNew.isEmpty() || accountId == null)) return null
 		val response = FillResponse.Builder()
 		if (forLogin.isNotEmpty()) {
 			// Without encryption somebody has to see that first.
