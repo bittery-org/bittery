@@ -108,6 +108,10 @@ export function RecoverPage() {
 					email={email}
 					ended={ended}
 					onSent={(address) => {
+						if (address !== email) {
+							setRecoveryKey("");
+							setMasterPassword("");
+						}
 						setEmail(address);
 						setEnded(null);
 						setIsProved(false);
