@@ -24,6 +24,9 @@ const wrapping = cn(
  * Dots, and an eye that shows what is behind them. A shown secret has its colours and as many lines as
  * it needs, because somebody wants to read all of it. Colours and dots are painted above the field, whose
  * own writing is transparent.
+ *
+ * The browser fills in a password that it has saved, also where `autocomplete` is "off", and the user name
+ * above it. Only `new-password` stops it. A field to sign in or to unlock says that it is one.
  */
 export function SecretInput({
 	value,
@@ -52,6 +55,7 @@ export function SecretInput({
 				<>
 					<SilentInput
 						render={<textarea rows={1} />}
+						autoComplete="new-password"
 						value={value}
 						// It has several lines only to show them. A new secret is one line.
 						onValueChange={(next, details) =>
@@ -83,6 +87,7 @@ export function SecretInput({
 			) : (
 				<SilentInput
 					type="password"
+					autoComplete="new-password"
 					value={value}
 					onValueChange={onValueChange}
 					className={cn(

@@ -115,7 +115,6 @@ function PasswordForm() {
 			<MasterPasswordField
 				id="password-next"
 				label={m.password_new()}
-				isNew
 				value={next}
 				onChange={write(setNext)}
 				hint={hint}
@@ -124,7 +123,6 @@ function PasswordForm() {
 			<MasterPasswordField
 				id="password-again"
 				label={m.password_again()}
-				isNew
 				value={again}
 				onChange={write(setAgain)}
 				error={problem.again}
