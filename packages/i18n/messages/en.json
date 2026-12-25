@@ -85,6 +85,7 @@
 	"vaults_import_warning_missing_title": "Item {itemNumber} in \"{vaultName}\" is missing a title and was renamed to \"{title}\".",
 	"vaults_import_warning_documents_skipped": "{title}: document items are skipped in v1 (attachments skipped).",
 	"vaults_import_warning_attachments_skipped": "{title}: attachments skipped during import.",
+	"vaults_import_warning_files_skipped": "{title}: files do not come along yet. Add these by hand: {files}.",
 	"vaults_import_warning_category_fallback": "{title}: unrecognized category \"{sourceCategory}\", imported as login.",
 	"vaults_import_warning_totp_secret_missing": "{title}: no TOTP secret found, imported as secure note.",
 	"vaults_import_warning_totp_kept_in_field": "{title}: Bittery cannot make a one-time code from one of its keys here. The key is in a hidden field.",

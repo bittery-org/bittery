@@ -72,10 +72,13 @@ export function warningText(warning: ImportWarning, m: Messages): string {
 			return m.vaults_import_warning_documents_skipped({
 				title: text(warning.params, "title"),
 			});
-		case "attachments-skipped":
-			return m.vaults_import_warning_attachments_skipped({
-				title: text(warning.params, "title"),
-			});
+		case "attachments-skipped": {
+			const title = text(warning.params, "title");
+			const files = text(warning.params, "files");
+			return files
+				? m.vaults_import_warning_files_skipped({ title, files })
+				: m.vaults_import_warning_attachments_skipped({ title });
+		}
 		case "category-fallback": {
 			const sourceCategory = text(warning.params, "sourceCategory");
 			return m.vaults_import_warning_category_fallback({

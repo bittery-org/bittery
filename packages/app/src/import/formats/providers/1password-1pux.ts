@@ -130,7 +130,7 @@ function parseItem(
 	const itemId = readString(item.uuid) ?? `${vault.id}-item-${index + 1}`;
 	const sourceCategory = extractSourceCategory(item);
 	const fields = collectFields(item);
-	const attachmentCount = getAttachmentCount(item);
+	const files = attachedFiles(item);
 	const { title, usedFallbackTitle } = extractTitle(item, index);
 	const hasTotpField = fields.some((field) => isTotpField(field));
 	const state = readString(item.state)?.toLowerCase();
@@ -156,8 +156,11 @@ function parseItem(
 		return null;
 	}
 
-	if (attachmentCount > 0) {
-		warnings.push({ code: "attachments-skipped", params: { title } });
+	if (files.length > 0) {
+		warnings.push({
+			code: "attachments-skipped",
+			params: { title, files: files.filter(Boolean).join(", ") },
+		});
 	}
 
 	const categoryResolution = resolveCategory(sourceCategory, hasTotpField);
@@ -420,23 +423,30 @@ function extractTitle(
 	};
 }
 
-function getAttachmentCount(item: Record<string, unknown>): number {
+/** The names of the files of an Item. One without a name counts as an empty one. */
+function attachedFiles(item: Record<string, unknown>): string[] {
 	const details = asRecord(item.details);
-	let count = 0;
-	count += toArray(details?.files).length;
-	count += toArray(details?.attachments).length;
-	count += toArray(item.files).length;
-	count += toArray(item.attachments).length;
-	if (asRecord(details?.file) || asRecord(item.file)) {
-		count += 1;
-	}
-	if (
-		asRecord(details?.documentAttributes) ||
-		asRecord(item.documentAttributes)
-	) {
-		count += 1;
-	}
-	return count;
+	const inFields = toArray(details?.sections)
+		.flatMap((section) => toArray(asRecord(section)?.fields))
+		.map((field) => asRecord(asRecord(field)?.value)?.file);
+	const files: unknown[] = [
+		...toArray(details?.files),
+		...toArray(details?.attachments),
+		...toArray(item.files),
+		...toArray(item.attachments),
+		...inFields,
+		details?.file,
+		item.file,
+		details?.documentAttributes,
+		item.documentAttributes,
+	];
+	const names = files.flatMap((each) => {
+		const file = asRecord(each);
+		if (!file) return [];
+		const name = [file.fileName, file.name, asRecord(file.attrs)?.name];
+		return name.flatMap((part) => readString(part) ?? [])[0] ?? "";
+	});
+	return [...new Set(names)];
 }
 
 function isDocumentItem(
@@ -893,7 +903,7 @@ function collectFields(item: Record<string, unknown>): ParsedField[] {
 
 	const pushField = (rawField: unknown, isOwn = false) => {
 		const field = asRecord(rawField);
-		if (!field) return;
+		if (!field || asRecord(field.value)?.file) return;
 
 		const rawValue = readFieldValue(field);
 		if (!rawValue) return;

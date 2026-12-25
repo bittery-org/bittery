@@ -21,12 +21,17 @@ export const bitteryBttrxImportProvider: ImportProvider = {
 				data,
 			})),
 			// The files of an Item do not come along yet.
-			warnings: items
-				.filter(({ attachments }) => attachments?.length)
-				.map(({ data }) => ({
-					code: "attachments-skipped",
-					params: { title: data?.title || "(no title)" },
-				})),
+			warnings: items.flatMap(({ data, attachments = [] }) =>
+				attachments.length > 0
+					? {
+							code: "attachments-skipped",
+							params: {
+								title: data?.title || "(no title)",
+								files: attachments.map(({ filename }) => filename).join(", "),
+							},
+						}
+					: [],
+			),
 		};
 	},
 };

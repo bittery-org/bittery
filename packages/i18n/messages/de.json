@@ -85,6 +85,7 @@
 	"vaults_import_warning_missing_title": "Eintrag {itemNumber} in \"{vaultName}\" hat keinen Titel und wurde in \"{title}\" umbenannt.",
 	"vaults_import_warning_documents_skipped": "{title}: Dokumenteinträge werden in v1 übersprungen (Anhänge übersprungen).",
 	"vaults_import_warning_attachments_skipped": "{title}: Anhänge wurden beim Import übersprungen.",
+	"vaults_import_warning_files_skipped": "{title}: Dateien kommen noch nicht mit. Füge diese von Hand hinzu: {files}.",
 	"vaults_import_warning_category_fallback": "{title}: Unbekannte Kategorie \"{sourceCategory}\", als Login importiert.",
 	"vaults_import_warning_totp_secret_missing": "{title}: Kein TOTP-Geheimnis gefunden, als sichere Notiz importiert.",
 	"vaults_import_warning_totp_kept_in_field": "{title}: Aus einem Schlüssel kann Bittery hier keinen Einmalcode erzeugen. Er steht in einem verdeckten Feld.",
