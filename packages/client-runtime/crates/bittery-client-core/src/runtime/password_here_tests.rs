@@ -186,6 +186,50 @@ async fn an_export_needs_the_right_password() {
     );
 }
 
+/// Somebody at a Device that is open tries passwords wherever it asks for one.
+#[tokio::test]
+async fn everything_that_asks_for_the_password_shares_one_pause() {
+    let device = device().await;
+    let export = |password: &str| RuntimeRequest::ExportVaults {
+        account_id: account(),
+        master_password: password.into(),
+        vault_ids: vec![HOME.into()],
+    };
+    let new_key = |password: &str| RuntimeRequest::PrepareAccountKey {
+        account_id: account(),
+        current_master_password: password.into(),
+        kind: crate::protocol::AccountKeyKind::RecoveryKey,
+    };
+    let passkey = |password: &str| RuntimeRequest::UsePasskey {
+        account_id: account(),
+        passkey: crate::protocol::PasskeyUse {
+            origin: "https://shop.example".into(),
+            rp_id: None,
+            challenge: "Y2hhbGxlbmdl".into(),
+            item_id: "bank".into(),
+            credential_id: "none".into(),
+            master_password: Some(password.into()),
+        },
+    };
+    for wrong in [
+        passkey("1"),
+        new_key("2"),
+        export("3"),
+        passkey("4"),
+        new_key("5"),
+    ] {
+        let refused = device.request(wrong).await.unwrap_err();
+        assert_eq!(refused.code, RuntimeErrorCode::CredentialsRejected);
+    }
+    for right in [passkey(PASSWORD), new_key(PASSWORD), export(PASSWORD)] {
+        let paused = device.request(right).await.unwrap_err();
+        assert_eq!(paused.code, RuntimeErrorCode::RateLimited);
+        assert_eq!(wait_of(&paused), Some(30));
+    }
+    device.advance(30_000).await;
+    device.request(new_key(PASSWORD)).await.unwrap();
+}
+
 /// The connection stays open, and nobody answers any more. Nobody touches the page either.
 #[tokio::test]
 async fn a_server_that_hangs_shows_as_offline_after_about_a_minute() {
