@@ -398,6 +398,7 @@
 	"item_copied_until_back": "copied until you are back",
 	"item_code_left": "{seconds} s",
 	"item_code_new_in": "new in {seconds} s",
+	"item_code_valid": "valid for up to {seconds} more seconds",
 	"item_code_broken": "The key for this code is damaged",
 	"item_code_copied": "Code copied",
 	"item_value_note": "Note",

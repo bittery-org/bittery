@@ -430,7 +430,7 @@ struct DeleteSheet: View {
 	var body: some View {
 		AccountSheet(title: .accountDelete, isBusy: isBusy) {
 			Text(.accountDeleteAll).writing(.row.medium)
-			if !mine.isEmpty {
+			if count > 0 {
 				let names = mine.map(\.name)
 				let words = names.count > 3 ? Array(names.prefix(2)) + [String(localized: .vaultsMoreCount(count: "\(names.count - 2)"))] : names
 				let which = words.formatted(.list(type: .and))

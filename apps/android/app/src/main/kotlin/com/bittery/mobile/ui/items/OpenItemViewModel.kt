@@ -1,5 +1,8 @@
 package com.bittery.mobile.ui.items
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.bittery.mobile.core.CoreClient
@@ -39,6 +42,17 @@ sealed interface OpenItem {
 /** The code of this moment. Without a [value] the key for it is broken. */
 data class OneTimeCode(val value: String?, val secondsLeft: Int, val period: Int)
 
+/** Which of the hidden values somebody looks at, each by a name of its own. */
+class Shown {
+	private var names by mutableStateOf(emptySet<String>())
+
+	operator fun contains(name: String) = name in names
+
+	fun toggle(name: String) {
+		names = if (name in names) names - name else names + name
+	}
+}
+
 /** The one Item that is open. Nobody else in the app holds its secrets, and they go with the page. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class OpenItemViewModel(
@@ -65,7 +79,7 @@ class OpenItemViewModel(
 			.stateIn(viewModelScope, SharingStarted.WhileSubscribed(), null)
 
 	/** Whether the secrets of this Item can be read. The next one starts hidden again. */
-	val isShown = MutableStateFlow(false)
+	val shown = Shown()
 
 	private fun codes(period: Int) = flow {
 		var value: String? = null

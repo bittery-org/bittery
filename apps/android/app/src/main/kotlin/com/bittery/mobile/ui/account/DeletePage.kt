@@ -91,7 +91,7 @@ fun DeletePage(
 	SettingPage(stringResource(R.string.account_delete), onBack, stringResource(R.string.account_delete), model::delete, if (model.isBusy) stringResource(R.string.account_delete_busy) else null, ButtonKind.Danger) {
 		val here =
 			when {
-				mine.isEmpty() || ownItems == null -> null
+				mine.isEmpty() || ownItems == null || ownItems == 0 -> null
 				ownItems == 1 -> stringResource(R.string.account_delete_items_one, names)
 				else -> stringResource(R.string.account_delete_items, ownItems, names)
 			}
