@@ -17,7 +17,12 @@ node "$repository/scripts/generate-ios-resources.mjs" "$generated/Resources" "$a
 [ "${1:-}" = "--resources" ] && exit
 
 case "${1:-}" in
-	--release) targets="aarch64-apple-ios aarch64-apple-ios-sim" profile=mobile folder=mobile ;;
+	--release)
+		targets="aarch64-apple-ios aarch64-apple-ios-sim" profile=mobile folder=mobile
+		# Rust writes the place of each source file into the library, and whoever gets the app would read the name of
+		# whoever built it.
+		export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$HOME=home --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo --remap-path-prefix=$repository=bittery"
+		;;
 	*) targets="aarch64-apple-ios-sim" profile=dev folder=debug ;;
 esac
 
