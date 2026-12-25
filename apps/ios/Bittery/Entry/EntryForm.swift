@@ -161,6 +161,7 @@ private struct NameLine: View {
 					text: Binding { model.draft[.title] } set: { model.write(.title, $0) },
 					prompt: Text(ask).foregroundStyle(look.inkQuiet)
 				) { Text(.itemValueName) }
+				.accessibilityLabel(Text(.itemValueName))
 				.writing(.row.medium)
 				.focused($isWriting)
 				.frame(minHeight: 28)
