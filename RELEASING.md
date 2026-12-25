@@ -29,7 +29,7 @@ Before merging:
 - Confirm the proposed version is appropriate.
 - Review the comparison link in the pull request description.
 - Confirm user-facing changes are ready to publish.
-- Wait for all required CI checks to pass.
+- Wait for all required CI checks to pass. After the merge nothing is tagged as long as CI of the last commit is not green.
 - Edit the pull request description if maintainers need additional release context.
 
 The release pull request must keep its generated `release/vX.Y.Z` branch name and hidden release marker. The tagging workflow uses both to distinguish a prepared release from an ordinary pull request.
@@ -42,6 +42,7 @@ Merging the release pull request is the publication decision. Do not merge it un
 
 The **Tag release** workflow checks out the exact merge commit and verifies that:
 
+- CI of the release pull request is green, with the browser tests of the web app and the extension.
 - Every tracked release surface contains the same version.
 - The repository version is not behind release history.
 - The release branch, pull request marker, and repository version agree.
@@ -50,7 +51,7 @@ The **Tag release** workflow checks out the exact merge commit and verifies that
 
 It then creates an annotated `vX.Y.Z` tag on the merge commit and dispatches the **Release** workflow for that tag.
 
-The release workflow validates the tag against the repository before building anything. It then builds and publishes the server and web container images for Intel, AMD and ARM processors, the installer for people who run Bittery themselves, desktop installers, browser extension archive, checksums, provenance attestations, and GitHub Release.
+The release workflow validates the tag against the repository before building anything. It then builds the server and web container images for Intel, AMD and ARM processors, the desktop installers and the browser extension, all without a cache. Only when every file is there do the images get their names. The GitHub Release comes last, with the installer for people who run Bittery themselves, checksums and provenance attestations.
 
 It does not build the apps for Android and iOS. They carry the same version, and CI builds and tests them when they or Core have changed, but nobody publishes them anywhere yet. Who signs them and where they go is not decided.
 
@@ -109,7 +110,7 @@ Windows may still warn about a signed app until enough people have installed it.
 
 ### Try it
 
-Run the **Release** workflow by hand with **Push Docker images** turned off. It builds the desktop apps and publishes nothing. The steps **Check the signature** show the result.
+Run the **Release** workflow by hand from a branch. It builds everything and publishes nothing. The steps **Check the signature** show the result, and the artifact `release` holds the files and the text of the GitHub Release.
 
 ## Release notes and changelog
 
@@ -156,6 +157,8 @@ Fix the reported problem on `main`, then run **Prepare release** again. No tag o
 Fix the failure before merging. For a release-only correction, update the generated release branch through a reviewed commit. Re-running **Prepare release** resets that branch from current `main`, reapplies the version, and updates the pull request.
 
 ### Tagging fails after merge
+
+If CI of the release pull request was not green yet, wait for it or repair it, then run the failed job again.
 
 Do not create a different tag or increment the version to work around the failure. Inspect the **Tag release** run and repair the automation or inconsistent repository state. Re-run the failed job only when its validations are satisfied and `vX.Y.Z` still does not exist.
 

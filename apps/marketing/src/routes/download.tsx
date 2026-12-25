@@ -73,13 +73,9 @@ const desktopDownloads: DownloadOption[] = [
 	},
 	{
 		label: "Windows",
-		description: "Installer or portable .exe",
+		description: "Installer for 64-bit Windows",
 		href: DESKTOP_DOWNLOADS.windows.url,
 		icon: WindowsIcon,
-		secondaryHref: {
-			label: "Portable .exe",
-			href: DESKTOP_DOWNLOADS.windowsPortable.url,
-		},
 	},
 	{
 		label: "Linux",
