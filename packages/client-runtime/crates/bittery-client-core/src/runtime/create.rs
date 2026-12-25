@@ -462,6 +462,13 @@ impl Runtime {
                 if guard.item_id != item_id {
                     return Err(invalid("the edit guard belongs to another Item"));
                 }
+                // Not even encrypted: a key of this Device would open it on the way.
+                if !state.stays(&guard.vault_id) {
+                    return Err(RuntimeError::new(
+                        RuntimeErrorCode::AuthorityMissing,
+                        "the selected Item is not there any more",
+                    ));
+                }
                 let conflict = edit_conflict(state, material, current.as_ref(), &guard)?;
                 let theirs = conflict.and_then(|_| {
                     let theirs = versions::current_content(state, material, item_id).ok()?;
@@ -855,8 +862,8 @@ impl Runtime {
 }
 
 /// Keeps what somebody wrote for an Item that they can no longer change like this, until they save it as a
-/// new one or let it go. It is never sent. The Vault may be gone together with its key, so it is sealed
-/// under a key of its own that only this Account opens.
+/// new one or let it go. It is never sent. If the Vault is gone together with its key, it is sealed under a
+/// key of its own that only this Account opens, and a journey takes such a change away.
 fn keep_refused_form(
     state: &AccountState,
     material: &VaultKeyMaterial,
@@ -866,8 +873,22 @@ fn keep_refused_form(
     accepted_at: &str,
 ) -> Result<OperationRecord, RuntimeError> {
     const VERSION: i32 = 1;
-    let key = Zeroizing::new(bittery_crypto_core::generate_encryption_key());
-    let encrypted_vault_key = wrap_for_this_account(key.as_slice(), material)
+    let of_the_vault = state.vault(&guard.vault_id).and_then(|vault| {
+        let key = sealing_key(state, vault, material).ok()?;
+        let sealed_under = wrap_sealing_key(vault, &key, material)?;
+        Some((Zeroizing::new(key.to_vec()), sealed_under))
+    });
+    let of_its_own = || {
+        let key = Zeroizing::new(bittery_crypto_core::generate_encryption_key().to_vec());
+        let encrypted_vault_key = wrap_for_this_account(&key, material)?;
+        let sealed_under = SealedUnder {
+            key_version: SealedUnder::A_KEY_OF_ITS_OWN,
+            encrypted_vault_key,
+        };
+        Some((key, sealed_under))
+    };
+    let (key, sealed_under) = of_the_vault
+        .or_else(of_its_own)
         .ok_or_else(|| invalid("the changed Item could not be kept"))?;
     let plaintext =
         Zeroizing::new(item_plaintext(draft).map_err(|_| operation_serialization_error())?);
@@ -878,7 +899,7 @@ fn keep_refused_form(
         version: VERSION as u64,
         user_id: state.user_id.clone(),
     };
-    let sealed = encrypt_with_aad(&plaintext, key.as_slice(), &context)
+    let sealed = encrypt_with_aad(&plaintext, &key, &context)
         .map_err(|_| invalid("the changed Item could not be encrypted"))?;
     require_storable_item(&sealed.ciphertext)?;
     Ok(OperationRecord {
@@ -911,10 +932,7 @@ fn keep_refused_form(
             attachments: Vec::new(),
             permanently_deleted: false,
         }),
-        sealed_under: Some(SealedUnder {
-            key_version: 0,
-            encrypted_vault_key,
-        }),
+        sealed_under: Some(sealed_under),
         superseded: false,
         applied: false,
         rejected: Some(reason),

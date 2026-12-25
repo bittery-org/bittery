@@ -119,6 +119,11 @@ pub(crate) struct SealedUnder {
     pub encrypted_vault_key: String,
 }
 
+impl SealedUnder {
+    /// Vaults count from one.
+    pub(crate) const A_KEY_OF_ITS_OWN: i32 = 0;
+}
+
 /// Accepted work that the Server applied. Its row is gone, and a host may still wait for the answer.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

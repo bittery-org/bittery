@@ -601,3 +601,73 @@ async fn a_form_whose_item_is_gone_is_kept_as_not_saved() {
         assert!(titles.contains(&"Typed".to_owned()), "{gone}: {titles:?}");
     }
 }
+
+async fn two_vaults() -> TestRuntime {
+    let server = TestServer::new();
+    server.add_vault(HOME, Holds::AsOwner);
+    server.add_vault("vault-work", Holds::AsOwner);
+    server.add_item("vault-work", "mail", &login("Mail"));
+    TestRuntime::start(&server).await
+}
+
+fn work_on_disk(device: &TestRuntime) -> usize {
+    let state = device.runtime.replica().snapshot(&account()).unwrap();
+    state.operations.len()
+}
+
+/// A Vault stays at home. A form that is still open somewhere must not leave its content on the Device.
+#[tokio::test]
+async fn during_a_journey_nothing_is_kept_of_a_vault_that_does_not_stay() {
+    let device = two_vaults().await;
+    let form = device.edit("mail", "Typed");
+    device.server.hide_vaults(&["vault-work"]);
+    device.settle().await;
+
+    let answer = device.request(form).await;
+    assert_eq!(answer.unwrap_err().code, RuntimeErrorCode::AuthorityMissing);
+    assert_eq!(work_on_disk(&device), 0);
+}
+
+/// Nobody can open a form that was refused before while they travel. Afterwards its Vault opens it again.
+#[tokio::test]
+async fn a_form_that_was_refused_before_a_journey_is_there_again_afterwards() {
+    let device = two_vaults().await;
+    let form = device.edit("mail", "Typed");
+    device.server.change(|state| {
+        state.items[0].deleted_at = Some(CREATED_AT.into());
+        state.event("item_deleted", "item", "mail", Some("vault-work"));
+    });
+    device.settle().await;
+    device.request(form).await.unwrap();
+    assert_eq!(device.unsaved().len(), 1);
+
+    device.server.hide_vaults(&["vault-work"]);
+    device.settle().await;
+    assert!(device.unsaved().is_empty());
+    let state = device.runtime.replica().snapshot(&account()).unwrap();
+    let mut kept = state.operations.values();
+    assert!(kept.all(|change| change.sealed_under.is_none()));
+
+    device.server.hide_vaults(&[]);
+    device.settle().await;
+    let unsaved = device.unsaved();
+    assert_eq!(unsaved[0].items[0].title.as_deref(), Some("Typed"));
+}
+
+/// Without its Vault only a key on this Device opens it, and that one goes with the journey.
+#[tokio::test]
+async fn a_refused_form_without_its_vault_goes_with_a_journey() {
+    let device = two_vaults().await;
+    let form = device.edit("mail", "Typed");
+    device.server.revoke_access("vault-work");
+    device.settle().await;
+    device.request(form).await.unwrap();
+    assert_eq!(device.unsaved().len(), 1);
+
+    device.server.hide_vaults(&["vault-work"]);
+    device.settle().await;
+    assert_eq!(work_on_disk(&device), 0);
+    device.server.hide_vaults(&[]);
+    device.settle().await;
+    assert!(device.unsaved().is_empty());
+}
