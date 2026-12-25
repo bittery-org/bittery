@@ -138,4 +138,14 @@ describe("headers of the web app", () => {
 			"apps/web/nginx-headers.conf /etc/nginx/headers.conf",
 		);
 	});
+
+	test("an installation decides nothing for the other hosts of its domain", () => {
+		for (const place of ["docker", "railway"]) {
+			const caddy = readFileSync(
+				resolve(repoRoot, `deploy/${place}/Caddyfile`),
+				"utf8",
+			);
+			expect(caddy).toContain('Strict-Transport-Security "max-age=31536000"');
+		}
+	});
 });
