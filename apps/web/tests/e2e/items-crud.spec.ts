@@ -167,7 +167,7 @@ test("a password can be made, adjusted and made of words, and the form asks befo
 		await page.getByRole("menuitemradio", { name }).click();
 	};
 	await chooseKind(uiText("item_kind_note"));
-	const leftover = form.getByText(uiText("form_kind_leftover"));
+	const leftover = form.getByText(uiText("form_kind_hides"));
 	await expect(leftover).toBeVisible();
 	await form.locator("#note").fill("Ring twice");
 	await chooseKind(uiText("item_kind_login"));

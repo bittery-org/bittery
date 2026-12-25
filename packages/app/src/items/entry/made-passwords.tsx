@@ -4,6 +4,7 @@ import {
 	useRuntimeSession,
 } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
+import { getDomainFromUrl } from "@bittery/shared/favicon";
 import { CopySign, copyText, Secret, toast, useCopied } from "@bittery/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Item } from "../items-provider";
@@ -92,9 +93,13 @@ function Earlier({ password, usedAt, website }: MadePassword) {
 			onClick={() => void copy()}
 			className="group/copy flex min-h-9 w-full items-center gap-3 rounded-in px-2 text-left hover:bg-hover phone:min-h-11"
 		>
-			<Secret className="min-w-0 flex-1 truncate text-ink">{password}</Secret>
+			<Secret className="min-w-0 flex-1 truncate text-ink text-small">
+				{password}
+			</Secret>
 			{website && (
-				<span className="max-w-[40%] truncate text-ink-quiet">{website}</span>
+				<span className="max-w-[40%] truncate text-ink-quiet">
+					{getDomainFromUrl(website)}
+				</span>
 			)}
 			<CopySign />
 		</button>

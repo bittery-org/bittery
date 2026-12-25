@@ -159,7 +159,7 @@ function NewItem({
 			>
 				{form.isMissingSome && (
 					<p role="status" className="text-pretty text-ink-soft text-small">
-						{m.form_kind_leftover()}
+						{m.form_kind_hides()}
 					</p>
 				)}
 			</EntryForm>
