@@ -577,6 +577,22 @@
 				"hits": ["proton"]
 			},
 			{
+				"query": "https://www.mueller.example/wp-login.php?next=1",
+				"hits": ["wp-mueller"]
+			},
+			{
+				"query": "HTTP://yandex.example:8443",
+				"hits": ["yandex"]
+			},
+			{
+				"query": "www.netflix.com",
+				"hits": ["netflix"]
+			},
+			{
+				"query": "account.proton.me/u/0/inbox lena",
+				"hits": ["proton"]
+			},
+			{
 				"query": "keller",
 				"hits": ["printer"]
 			},

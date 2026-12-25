@@ -65,10 +65,6 @@ const UNDOCUMENTED_SERVER_VARS = new Map([
 		"NODE_ENV",
 		"production detection inherited from the Node-era server; set by the images, not by operators",
 	],
-	[
-		"REDIS_POOL_SIZE",
-		"connection-pool tuning; defaults to 4 and is not part of the supported surface",
-	],
 ]);
 
 // Matches the accessors the server reads environment variables through:

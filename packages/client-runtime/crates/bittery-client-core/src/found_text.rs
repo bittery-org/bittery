@@ -67,8 +67,31 @@ pub(crate) fn words_of(text: &str) -> Vec<String> {
     words
 }
 
+/// The words that somebody typed. The Web does the same in `find.ts`.
 pub(crate) fn query_words(query: &str) -> Vec<String> {
-    plain(query).split_whitespace().map(str::to_owned).collect()
+    let query = plain(query);
+    query.split_whitespace().map(without_address).collect()
+}
+
+/// Of an address from the browser only the website counts: "https://www.shop.example/login" is
+/// "shop.example".
+fn without_address(word: &str) -> String {
+    let rest = word.strip_prefix("https://");
+    let rest = rest.or_else(|| word.strip_prefix("http://"));
+    let has_scheme = rest.is_some();
+    let rest = rest.unwrap_or(word);
+    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let has_path = host != rest && host.contains('.');
+    if !has_scheme && !has_path && !word.starts_with("www.") {
+        return word.to_owned();
+    }
+    let host = host.rsplit('@').next().unwrap_or_default();
+    let host = match host.rsplit_once(':') {
+        Some((name, port)) if port.bytes().all(|sign| sign.is_ascii_digit()) => name,
+        _ => host,
+    };
+    let host = host.strip_prefix("www.").unwrap_or(host);
+    if host.is_empty() { word } else { host }.to_owned()
 }
 
 /// Whether every word of the query begins a word of the text, or stands in it from three letters on.
@@ -176,6 +199,17 @@ mod tests {
     fn a_query_may_be_half_a_word_or_a_slip_of_the_finger() {
         assert!(fits("WordPress, Müller GmbH", "mueller word"));
         assert!(fits("WordPress", "press") && !fits("WordPress", "ss"));
+        for address in [
+            "https://www.shop.example/login",
+            "HTTP://lena@shop.example:8080?a=b",
+            "www.shop.example",
+            "shop.example/a/b",
+        ] {
+            assert_eq!(query_words(address), ["shop.example"]);
+        }
+        // Nobody has typed enough of an address here, and these are none.
+        let typed = "https:// www. 24/7 ab:12 lena@home.example";
+        assert_eq!(query_words(typed).join(" "), typed);
         assert_eq!(letters_apart("netflux", "netflix"), 1);
         assert_eq!(letters_apart("", "abc"), 3);
     }

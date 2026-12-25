@@ -63,8 +63,7 @@ BITTERY_RELEASE=0.5.0
 JWT_SECRET=$(openssl rand -hex 32)
 DB_PASSWORD=$(openssl rand -hex 16)
 BITTERY_DOOR_KEY=$(head -c 4096 /dev/urandom | LC_ALL=C tr -dc 23456789abcdefghjkmnpqrstuvwxyz | head -c 20)
-REDIS_URL=redis://valkey:6379
-COMPOSE_PROFILES=cache,builtin-db
+COMPOSE_PROFILES=builtin-db
 EOF
 ```
 
@@ -152,20 +151,9 @@ MAIL_FROM="Bittery <bittery@example.com>"
 
 See [Email](/docs/self-hosting/configuration#email) for all settings and the test email.
 
-### Cache (Valkey)
+### Limits
 
-Enable Redis-compatible caching for rate limiting and pub/sub:
-
-```bash
-# Add to .env
-REDIS_URL=valkey://valkey:6379
-RATE_LIMIT_ADAPTER=auto
-RATE_LIMIT_REDIS_URL=valkey://valkey:6379
-```
-
-Add `cache` to `COMPOSE_PROFILES` in `.env`, then run `docker compose up -d`. The installer has done both already.
-
-`RATE_LIMIT_ADAPTER` accepts `auto`, `postgres`, or `redis`. With `auto` (the default) the server uses Redis when `RATE_LIMIT_REDIS_URL` is set and falls back to Postgres otherwise, so rate limiting works even without the `cache` profile. Setting `redis` requires `RATE_LIMIT_REDIS_URL` and fails at startup if it is missing. There is no in-memory backend.
+The server counts requests in the database, so that nobody can guess passwords or codes quickly.
 
 The per-endpoint limits can be tuned via optional environment variables (the time windows are fixed in code):
 
