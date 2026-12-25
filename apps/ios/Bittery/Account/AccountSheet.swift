@@ -77,7 +77,7 @@ struct PasswordSheet: View {
 				if isTravelling { JourneyFirst() } else {
 					field(0, .passwordCurrent, $current)
 					field(1, .passwordNew, $next, hint: .passwordNewHint)
-					field(2, .passwordAgain, $again)
+					field(2, .passwordAgain, $again).onSubmit { Task { await save() } }
 					Paragraph(.settingKitEnds)
 					Button { Task { await save() } } label: { Text(.passwordChange) }.bitteryButton(.main, .wide, busy: isBusy ? .passwordBusy : nil)
 				}
@@ -155,7 +155,7 @@ struct PersonSheet: View {
 		Field(label: .signInEmail, text: $newEmail, hint: isTravelling ? .travelFirstEmail : .signUpEmailHint, error: said(1))
 			.keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled().disabled(isTravelling)
 		if isNewEmail {
-			Field(label: .masterPassword, text: $masterPassword, error: said(2), isSecret: true)
+			Field(label: .masterPassword, text: $masterPassword, error: said(2), isSecret: true).onSubmit { Task { await save() } }
 			Paragraph(.settingKitEnds)
 		}
 		Button { Task { await save() } } label: { Text(.save) }.bitteryButton(.main, .wide, busy: isBusy ? .saving : nil)
@@ -373,6 +373,7 @@ struct TravelSheet: View {
 	@ViewBuilder private var end: some View {
 		Paragraph(.travelOnText)
 		Field(label: .masterPassword, text: $masterPassword, error: problem, isSecret: true).onChange(of: masterPassword) { problem = nil }
+			.onSubmit { Task { await stop() } }
 		Button { Task { await stop() } } label: { Text(.travelEnd) }.bitteryButton(.main, .wide, busy: isBusy ? .travelEndBusy : nil)
 	}
 
