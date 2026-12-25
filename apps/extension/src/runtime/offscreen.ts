@@ -21,6 +21,7 @@ import { createAppLink } from "./app-link";
 import { serveCallers } from "./callers";
 import { createClipboardDesk } from "./clipboard-desk";
 import { createFillDesk } from "./fill-desk";
+import { NEXT_STEP } from "./fill-messages";
 import { createListDesk } from "./list-desk";
 import { createPasskeyDesk } from "./passkey-desk";
 import { createSaveDesk } from "./save-desk";
@@ -118,7 +119,7 @@ const app = createAppLink(client, {
 	connect: connectApp,
 	showColors: chooseTheme,
 });
-const fill = createFillDesk(client);
+const fill = createFillDesk(client, (tabId) => askTab(tabId, NEXT_STEP));
 const save = createSaveDesk(client, {
 	look: async (tabId) => {
 		const tab = await askTab(tabId, HAS_PASSWORD_FIELD);

@@ -15,6 +15,7 @@ import {
 	type FillKind,
 	type FromFillPage,
 	LOOK_FOR_FIELDS,
+	NEXT_STEP,
 	type ToFillPage,
 } from "./fill-messages";
 import { connectToRuntime, FILL_PORT } from "./wake";
@@ -152,15 +153,55 @@ export function fillFields(
 	last?.focus();
 }
 
-export async function fillPage(): Promise<void> {
+async function askFor(
+	fields: readonly Field[],
+	question: (values: PageValue[]) => FromFillPage,
+): Promise<void> {
 	const port = await connectToRuntime(FILL_PORT);
-	const fields = pageFields(document);
 	port.onMessage.addListener((values: ToFillPage) => {
 		fillFields(fields, values);
 		port.postMessage({ type: "done" } satisfies FromFillPage);
 	});
-	const values = [...new Set(fields.map(({ value }) => value))];
-	port.postMessage({ type: "wanted", values } satisfies FromFillPage);
+	port.postMessage(question([...new Set(fields.map(({ value }) => value))]));
+}
+
+export function fillPage(): Promise<void> {
+	return askFor(pageFields(document), (values) => ({ type: "wanted", values }));
+}
+
+/** What the page wants after the first step, and whose sign-in it says that this is. */
+export function nextStep(root: Document): {
+	fields: Field[];
+	userName: string | null;
+} {
+	const fields = pageFields(root).filter(({ kind }) => kind === "login");
+	const name =
+		fields.find(({ value }) => value === "userName")?.input ??
+		// On its own page for the password a website repeats the name where only we see it.
+		fields[0]?.part.querySelector<HTMLInputElement>(
+			"input[autocomplete~=username i]",
+		);
+	return {
+		// Whoever has begun to type wants to go on.
+		fields: fields.filter(
+			({ value, input }) => value !== "userName" && input.value === "",
+		),
+		userName: name?.value || null,
+	};
+}
+
+/** Only once at a time, because the document asks again and again. */
+let isAsking = false;
+
+async function fillNext(): Promise<void> {
+	const { fields, userName } = nextStep(document);
+	if (isAsking || fields.length === 0) return;
+	isAsking = true;
+	try {
+		await askFor(fields, (values) => ({ type: "next", values, userName }));
+	} finally {
+		isAsking = false;
+	}
 }
 
 export function answerTheWindow(): void {
@@ -168,5 +209,9 @@ export function answerTheWindow(): void {
 		if (message === LOOK_FOR_FIELDS)
 			answer([...new Set(pageFields(document).map(({ kind }) => kind))]);
 		if (message === FILL_IN) void fillPage().catch(() => {});
+		if (message === NEXT_STEP) {
+			answer(true);
+			void fillNext().catch(() => {});
+		}
 	});
 }

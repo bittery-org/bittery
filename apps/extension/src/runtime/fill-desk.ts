@@ -35,6 +35,9 @@ const VALUES = Object.keys({
 } satisfies Record<PageValue, true>) as PageValue[];
 /** The page answers at once, or it never will. */
 const PAGE_ANSWERS_MS = 3_000;
+const LOOK_EVERY_MS = 500;
+/** Core has the same limit, and its own counts. After it nobody has to look any more. */
+const STEPS_FOR_MS = 3 * 60_000;
 
 export interface FillDesk {
 	serveWindow(port: Port): void;
@@ -44,13 +47,58 @@ export interface FillDesk {
 }
 
 export function createFillDesk(
-	client: Pick<RuntimeClient, "fillIn">,
-	pageAnswersMs = PAGE_ANSWERS_MS,
+	client: Pick<RuntimeClient, "fillIn" | "fillInNext">,
+	/** Asks the page in a tab for its next step, and says where the tab is. `null` while nobody knows. */
+	lookAtNext: (tabId: number) => Promise<{ address: string } | null>,
+	{
+		pageAnswersMs = PAGE_ANSWERS_MS,
+		lookEveryMs = LOOK_EVERY_MS,
+		stepsForMs = STEPS_FOR_MS,
+	} = {},
 ): FillDesk {
 	interface Open extends FillWish {
 		tell(outcome: ToFillWindow): void;
 	}
 	let open: Open | undefined;
+	/** The tabs where more of a Login may come, each with its latest choice. */
+	const steps = new Map<number, symbol>();
+
+	const watch = async (tabId: number, first: string) => {
+		const mine = Symbol();
+		steps.set(tabId, mine);
+		const until = Date.now() + stepsForMs;
+		let origin = first;
+		while (steps.get(tabId) === mine && Date.now() < until) {
+			await new Promise((resolve) => setTimeout(resolve, lookEveryMs));
+			if (steps.get(tabId) !== mine) return;
+			const tab = await lookAtNext(tabId).catch(() => null);
+			const now = tab && URL.parse(tab.address)?.origin;
+			if (!now || now === origin) continue;
+			// Core decides whether it goes on there, also when the page has no field.
+			origin = now;
+			await next(tabId, now, [], null).catch(() => {});
+		}
+		if (steps.get(tabId) === mine) steps.delete(tabId);
+	};
+	const next = async (
+		tabId: number,
+		origin: string,
+		wanted: PageValue[],
+		userName: string | null,
+	) => {
+		const place = String(tabId);
+		const filled = await client
+			.fillInNext({ place, address: origin, wanted, userName })
+			.catch(() => ({ values: [], hasMore: false }));
+		if (!filled.hasMore) steps.delete(tabId);
+		return filled.values;
+	};
+	const wantedOf = (message: unknown): PageValue[] => {
+		const asked: unknown = Object(message).values;
+		return VALUES.filter(
+			(value) => Array.isArray(asked) && asked.includes(value),
+		);
+	};
 
 	return {
 		allow(wish) {
@@ -81,8 +129,23 @@ export function createFillDesk(
 		},
 		serveWebsite(port, { origin, tabId }) {
 			const wish = open;
-			// Nobody chose anything for this page.
-			if (wish?.tabId !== tabId) return port.disconnect();
+			if (wish?.tabId !== tabId) {
+				// Nobody chose anything for this page, or for one before it.
+				if (!steps.has(tabId)) return port.disconnect();
+				port.onMessage.addListener(async (message: FromFillPage) => {
+					if (Object(message).type !== "next") return port.disconnect();
+					const { userName } = Object(message);
+					const values = await next(
+						tabId,
+						origin,
+						wantedOf(message),
+						typeof userName === "string" ? userName : null,
+					);
+					if (values.length > 0) port.postMessage(values satisfies ToFillPage);
+					else port.disconnect();
+				});
+				return;
+			}
 			// One choice fills in one page once.
 			open = undefined;
 			if (wish.origin !== origin) {
@@ -92,23 +155,23 @@ export function createFillDesk(
 			port.onDisconnect.addListener(() => wish.tell("nothing"));
 			port.onMessage.addListener(async (message: FromFillPage) => {
 				if (Object(message).type === "done") return wish.tell("filled");
-				const asked: unknown = Object(message).values;
-				const wanted = VALUES.filter(
-					(value) => Array.isArray(asked) && asked.includes(value),
-				);
+				const wanted = wantedOf(message);
 				try {
 					if (wanted.length === 0) throw new Error("There is no field.");
 					const { accountId, itemId, isForeign } = wish;
 					const address = origin;
-					port.postMessage(
-						await client.fillIn({
-							accountId,
-							itemId,
-							isForeign,
-							address,
-							wanted,
-						}),
-					);
+					const { values, hasMore } = await client.fillIn({
+						accountId,
+						itemId,
+						isForeign,
+						address,
+						wanted,
+						place: String(tabId),
+					});
+					port.postMessage(values satisfies ToFillPage);
+					// The rest of a Login comes by itself, on the pages after this one.
+					if (hasMore) void watch(tabId, origin);
+					else steps.delete(tabId);
 				} catch {
 					port.disconnect();
 					wish.tell("nothing");
