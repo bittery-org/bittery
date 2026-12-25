@@ -19,7 +19,7 @@ import {
 	TEAM_ADMIN_SERVER_READS,
 	teamAdminServerReadKeys,
 } from "../../presentation/team-admin";
-import { useRuntimeItemsView } from "./use-runtime-items-view";
+import { useShownVaultIds } from "../hooks";
 import { useRuntimeServerCommand } from "./use-runtime-server-command";
 import {
 	type ServerReadResult,
@@ -32,9 +32,10 @@ import {
  * names Vaults, so another set of them, for example with Travel mode, needs another answer.
  */
 export function useRuntimeTeamAdmin(): ServerReadState<RuntimeTeamAdmin> {
-	const { vaults } = useRuntimeItemsView();
+	const vaultIds = useShownVaultIds();
 	return useRuntimeServerRead(TEAM_ADMIN_SERVER_READS.team, readTeamAdmin, {
-		variables: vaults.map((vault) => vault.id),
+		variables: vaultIds,
+		enabled: vaultIds !== null,
 		rereadOnOpen: true,
 		isDecrypted: true,
 	});
