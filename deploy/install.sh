@@ -28,12 +28,11 @@ DOMAIN=""
 DATABASE_URL=""
 INSTALL_DIR=""
 BITTERY_RELEASE=""
-USE_BUILTIN_DB=true
 
 while [[ $# -gt 0 ]]; do
   case $1 in
     --domain)       DOMAIN="$2"; shift 2 ;;
-    --database-url) DATABASE_URL="$2"; USE_BUILTIN_DB=false; shift 2 ;;
+    --database-url) DATABASE_URL="$2"; shift 2 ;;
     --install-dir)  INSTALL_DIR="$2"; shift 2 ;;
     --release)      BITTERY_RELEASE="${2#v}"; shift 2 ;;
     -h|--help)
@@ -96,13 +95,20 @@ prompt_config() {
   echo -e "${BLUE}╚══════════════════════════════════════╝${NC}"
   echo ""
 
-  # Domain
+  # Whoever names the domain wants no questions.
+  local asks=false
   if [[ -z "$DOMAIN" ]]; then
+    asks=true
     read -rp "Enter your domain (e.g. bittery.example.com): " DOMAIN
-    if [[ -z "$DOMAIN" ]]; then
-      error "Domain is required"
-      exit 1
-    fi
+  fi
+  # Copied from the browser, it has more around it.
+  local typed="$DOMAIN"
+  read -r DOMAIN <<< "$(tr '[:upper:]' '[:lower:]' <<< "$typed")"
+  DOMAIN="${DOMAIN#*://}"
+  DOMAIN="${DOMAIN%%/*}"
+  if [[ ! "$DOMAIN" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]]; then
+    error "\"${typed}\" is no domain. It looks like bittery.example.com, without a port."
+    exit 1
   fi
   log "Domain: $DOMAIN"
 
@@ -118,7 +124,7 @@ prompt_config() {
   log "Release: $BITTERY_RELEASE"
 
   # Database
-  if [[ -z "$DATABASE_URL" ]]; then
+  if [[ -z "$DATABASE_URL" && "$asks" == true ]]; then
     echo ""
     echo "Database options:"
     echo "  1) Built-in PostgreSQL (recommended for most setups)"
@@ -132,22 +138,22 @@ prompt_config() {
         error "Database URL is required for external database"
         exit 1
       fi
-      USE_BUILTIN_DB=false
     fi
   fi
 
   # Install directory
-  if [[ -z "$INSTALL_DIR" ]]; then
+  if [[ -z "$INSTALL_DIR" && "$asks" == true ]]; then
     read -rp "Install directory [${DEFAULT_INSTALL_DIR}]: " INSTALL_DIR
-    INSTALL_DIR=${INSTALL_DIR:-$DEFAULT_INSTALL_DIR}
     # Nobody else turns a typed ~ into the home directory.
     INSTALL_DIR="${INSTALL_DIR/#\~/$HOME}"
   fi
+  INSTALL_DIR=${INSTALL_DIR:-$DEFAULT_INSTALL_DIR}
 
   # New secrets would no longer fit the database that is there.
   if [[ -e "${INSTALL_DIR}/.env" ]]; then
     error "Bittery is already installed in ${INSTALL_DIR}, so nothing was changed."
     error "Go there and use ./bittery update VERSION for another release, or ./bittery address for your address."
+    error "If it does not run yet: docker compose up -d && ./bittery check"
     exit 1
   fi
 }
@@ -189,7 +195,7 @@ setup_files() {
   chmod +x "${INSTALL_DIR}/bittery"
 
   COMPOSE_PROFILES=""
-  if [[ "$USE_BUILTIN_DB" == true ]]; then
+  if [[ -z "$DATABASE_URL" ]]; then
     COMPOSE_PROFILES="builtin-db"
   fi
 
@@ -224,7 +230,8 @@ COMPOSE_PROFILES=${COMPOSE_PROFILES}
 EOF
 
   if [[ -n "$DATABASE_URL" ]]; then
-    echo "DATABASE_URL=${DATABASE_URL}" >> "$settings"
+    # The quotes keep a $ in the password.
+    echo "DATABASE_URL='${DATABASE_URL}'" >> "$settings"
   else
     echo "DB_PASSWORD=${DB_PASSWORD}" >> "$settings"
   fi
@@ -237,7 +244,12 @@ start_services() {
   cd "$INSTALL_DIR"
 
   log "Pulling Docker images..."
-  docker compose pull
+  docker compose pull || {
+    error "The images could not be loaded, so nothing runs yet. Once the cause is gone:"
+    error "  cd ${INSTALL_DIR}"
+    error "  docker compose up -d && ./bittery check"
+    exit 1
+  }
 
   log "Starting Bittery..."
   # What does not start is named below.

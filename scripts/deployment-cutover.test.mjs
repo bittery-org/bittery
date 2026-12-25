@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
 	chmodSync,
+	existsSync,
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
@@ -168,16 +169,19 @@ function install(
 	}
 }
 
-const withoutQuestions = (target, options) =>
-	spawnSync(
-		"bash",
-		[
-			resolve(repositoryRoot, "deploy/install.sh"),
-			...["--domain", "bittery.example.com"],
-			...["--release", "0.6.0", "--install-dir", target],
-		],
-		{ ...options, input: "", detached: true },
-	);
+const installWith =
+	(domain, ...flags) =>
+	(target, options) =>
+		spawnSync(
+			"bash",
+			[
+				resolve(repositoryRoot, "deploy/install.sh"),
+				...["--domain", domain, ...flags],
+				...["--release", "0.6.0", "--install-dir", target],
+			],
+			{ ...options, input: "", detached: true },
+		);
+const withoutQuestions = installWith("bittery.example.com");
 
 test("the documented one-line command asks its questions in the terminal", () => {
 	const script = resolve(repositoryRoot, "deploy/install.sh");
@@ -192,6 +196,82 @@ test("the documented one-line command asks its questions in the terminal", () =>
 			assert.match(read(".env"), /^BITTERY_RELEASE=0\.6\.0$/m);
 		},
 	);
+});
+
+test("a domain that was copied from the browser is taken as it is meant", () => {
+	for (const typed of [
+		"https://Bittery.example.com/",
+		"http://bittery.example.com/sign-in?next=1",
+		" bittery.example.com ",
+	])
+		install(installWith(typed), ({ read }) => {
+			assert.match(read(".env"), /^DOMAIN=bittery\.example\.com$/m, typed);
+		});
+});
+
+test("the installer refuses what is no domain and changes nothing", () => {
+	for (const typed of ["https://", "bittery.example.com:8443", "my server"])
+		install(
+			installWith(typed),
+			({ target, stderr }) => {
+				assert.match(stderr, /is no domain/, typed);
+				assert.equal(existsSync(target), false);
+			},
+			{ expectedStatus: 1 },
+		);
+});
+
+test("the installer asks nothing when the domain is named", () => {
+	const script = resolve(repositoryRoot, "deploy/install.sh");
+	install(
+		(target, options) => {
+			const flags = `--domain bittery.example.com --install-dir ${target}`;
+			const command = `bash ${script} ${flags}`;
+			// Whoever asks here waits for an answer that never comes.
+			const program = ["-c", IN_A_TERMINAL.replace('cat "$1" | bash', command)];
+			return spawnSync("python3", [...program, script, ""], options);
+		},
+		({ read, stdout }) => {
+			assert.match(read(".env"), /^COMPOSE_PROFILES=builtin-db$/m);
+			assert.doesNotMatch(stdout, /Choose/);
+		},
+	);
+});
+
+test("the password of an own database keeps its $", () => {
+	const url = "postgresql://bittery:pa$word@db.example.com:5432/bittery";
+	install(
+		installWith("bittery.example.com", "--database-url", url),
+		({ read }) => {
+			assert.ok(read(".env").includes(`\nDATABASE_URL='${url}'\n`));
+		},
+	);
+});
+
+test("images that cannot be loaded do not leave somebody without a next step", () => {
+	install(
+		withoutQuestions,
+		({ target, stderr }) => {
+			assert.match(stderr, /could not be loaded/);
+			assert.ok(stderr.includes(`cd ${realpathSync(target)}`));
+			assert.match(stderr, /docker compose up -d && \.\/bittery check/);
+		},
+		{ failsAt: "compose pull", expectedStatus: 1 },
+	);
+});
+
+test("a slow computer gets time for its first start, and no log grows without an end", () => {
+	const compose = read("deploy/docker/docker-compose.yml");
+	const services = compose
+		.split(/^volumes:$/m)[0]
+		.split(/^ {2}(?=\w+:$)/m)
+		.slice(1);
+	assert.equal(services.length, 5);
+	for (const service of services) {
+		assert.match(service, /^ {4}logging: \*log$/m);
+		if (/^(postgres|server):/.test(service))
+			assert.match(service, /^ {6}start_period: 5m$/m);
+	}
 });
 
 test("the installer makes the secret part of the address and shows the whole one", () => {
