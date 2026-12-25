@@ -40,7 +40,16 @@ final class EntryModel {
 	var startTitle: String { start[.title] }
 
 	/// Whether somebody would lose something.
-	var isChanged: Bool { left == nil && (draft.written != start.written || draft.vaultId != start.vaultId || areFilesChanged) }
+	var isChanged: Bool {
+		left == nil && (draft.written != start.written || draft.vaultId != start.vaultId || areFilesChanged || hidesSomething)
+	}
+
+	/// Somebody wrote something for another kind of Item, and this one has no line for it.
+	var hidesSomething: Bool {
+		own.contains { !draft.shows($0) && !draft[$0].isEmpty }
+			|| draft.category != .login && draft.websites.contains { !$0.url.isEmpty }
+			|| draft.category != .identity && (draft.phones != start.phones || draft.addresses != start.addresses)
+	}
 
 	private var areFilesChanged: Bool { draft.files != start.files || draft.files.contains { draft.removed.contains($0.id) } }
 
@@ -86,10 +95,12 @@ final class EntryModel {
 	}
 
 	func startOver(as category: ItemCategory, holder: String) {
-		draft = draft.changed(to: category)
-		start = EntryDraft(category: category, vaultId: draft.vaultId)
-		if category == .creditCard { (draft[.holder], start[.holder]) = (holder, holder) }
-		(wrong, own) = (nil, draft[.title].isEmpty ? [] : [.title])
+		let blank = EntryDraft(category: category, vaultId: draft.vaultId)
+		draft.change(to: blank)
+		start.change(to: blank)
+		if category == .creditCard, !own.contains(.holder) { (draft[.holder], start[.holder]) = (holder, holder) }
+		if !draft[.title].isEmpty { own.insert(.title) }
+		wrong = nil
 	}
 
 	func add(_ line: OptionalLine) {

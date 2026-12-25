@@ -50,6 +50,11 @@ struct EntryForm: View {
 				ScrollView {
 					VStack(spacing: 10) {
 						NameLine(model: model)
+						if model.hidesSomething {
+							Text(.formKindHides)
+								.writing(.small).foregroundStyle(look.inkSoft)
+								.frame(maxWidth: .infinity, alignment: .leading)
+						}
 						KindLines(model: model)
 						if model.draft.category != .secureNote {
 							TextLine(model: model, name: .notes, label: .itemValueNote, isOptional: true, isLong: true)
@@ -89,7 +94,7 @@ struct EntryForm: View {
 			}
 	}
 
-	/// Which kind of Item it becomes. What somebody has written so far goes along as far as it fits.
+	/// Which kind of Item it becomes. What does not fit waits until somebody changes back.
 	private var kinds: some View {
 		Picker(selection: Binding { model.draft.category } set: { model.startOver(as: $0, holder: person) }) {
 			ForEach([ItemCategory.login, .secureNote, .creditCard, .identity, .authenticator], id: \.self) { kind in
