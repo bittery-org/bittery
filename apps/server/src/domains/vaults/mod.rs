@@ -9,7 +9,7 @@ use crate::{
     },
 };
 
-pub(crate) const VAULT_NAME_MIN_CHARS: usize = 2;
+pub(crate) const VAULT_NAME_MIN_CHARS: usize = 1;
 pub(crate) const VAULT_NAME_MAX_CHARS: usize = 200;
 pub(crate) const VAULT_ICON_MAX_CHARS: usize = 128;
 pub(crate) const VAULT_SHORT_FORM_MIN_CHARS: usize = 2;

@@ -5,7 +5,7 @@ use super::vault_key::{unwrap_vault_key, VaultKeyMaterial};
 use super::versions::{current_content, with_the_rest_of};
 use super::*;
 use super::{
-    create::{prepare_create, prepare_create_as},
+    create::{prepare_create, prepare_create_as, ExistingItemIntent},
     import::prepare_import,
 };
 use crate::{
@@ -146,11 +146,28 @@ impl Runtime {
         let key = key.as_ref().map(|key| key.as_slice());
         for (item_id, overlay) in overlays_of(state, operation) {
             let own = decrypt_overlay(material, key, operation, &item_id, &overlay)?;
-            let current = changed.current_item(&item_id);
-            if current.is_some_and(|(item, _)| item.deleted_at.is_none()) {
+            let current = changed.current_item(&item_id).map(|(item, _)| item);
+            if let Some(item) = current.filter(|item| item.deleted_at.is_none()) {
                 let theirs = current_content(&changed, material, &item_id)?;
-                let content = (with_the_rest_of(own, &theirs, now), &theirs);
-                self.store_content(&mut changed, material, &item_id, content, now)?;
+                let own = with_the_rest_of(own, &theirs, now);
+                if item.vault_id == operation.vault_id() {
+                    let content = (own, &theirs);
+                    self.store_content(&mut changed, material, &item_id, content, now)?;
+                    continue;
+                }
+                let change = in_its_place(operation, other_vault, |vault_id| {
+                    let content = Box::new(own.clone());
+                    let intent = match item.vault_id == vault_id {
+                        true => ExistingItemIntent::PrivateUpdate { draft: content },
+                        false => ExistingItemIntent::Move {
+                            target_vault_id: vault_id.to_owned(),
+                            content: Some(content),
+                        },
+                    };
+                    self.prepare_existing_item_operation(&changed, material, &item_id, intent, now)
+                })?;
+                device_notes::follow_item(&mut changed, material, &item_id, change.vault_id());
+                changed.accept(change)?;
                 continue;
             }
             // One in the Trash still has the ID.
@@ -158,23 +175,29 @@ impl Runtime {
                 Some(_) => bittery_crypto_core::generate_uuid(),
                 None => item_id,
             };
-            let create = |vault_id| {
+            let creation = in_its_place(operation, other_vault, |vault_id| {
                 let place = (vault_id, item_id.clone());
                 prepare_create_as(&changed, material, place, &own, now)
-            };
-            let creation = match (create(operation.vault_id()), other_vault) {
-                // Its own Vault is there and only waits for the person.
-                (Err(error), _) if error.code == RuntimeErrorCode::VaultKeyUnconfirmed => {
-                    return Err(error);
-                }
-                (Err(_), Some(other)) => create(other)?,
-                (creation, _) => creation?,
-            };
+            })?;
             changed.accept(creation)?;
         }
         changed.operations.remove(&operation.operation_id);
         *state = changed;
         Ok(())
+    }
+}
+
+/// In the Vault where it was. The other one is only for what no longer has a place there.
+fn in_its_place(
+    lost: &OperationRecord,
+    other_vault: Option<&str>,
+    make: impl Fn(&str) -> Result<OperationRecord, RuntimeError>,
+) -> Result<OperationRecord, RuntimeError> {
+    match (make(lost.vault_id()), other_vault) {
+        // Its own Vault is there and only waits for the person.
+        (Err(error), _) if error.code == RuntimeErrorCode::VaultKeyUnconfirmed => Err(error),
+        (Err(_), Some(other)) => make(other),
+        (made, _) => made,
     }
 }
 

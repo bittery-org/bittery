@@ -33,6 +33,7 @@ fn rename(name: &str) -> RuntimeRequest {
         account_id: account(),
         attachment_id: "file".into(),
         name: name.into(),
+        vault_id: None,
     }
 }
 
@@ -40,6 +41,7 @@ fn delete() -> RuntimeRequest {
     RuntimeRequest::DeleteAttachment {
         account_id: account(),
         attachment_id: "file".into(),
+        vault_id: None,
     }
 }
 

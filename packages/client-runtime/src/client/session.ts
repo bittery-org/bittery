@@ -114,8 +114,8 @@ export const LOADING_SESSION: RuntimeSessionSnapshot = Object.freeze({
  * `preferred` is the Account the caller is acting on right now — the one a login form is
  * offering to unlock. It outranks the stored pointer, because the stored pointer is a
  * memory of a past session and the offer is the present one. Both must survive the catalog.
- * With neither, a Device holding exactly one Account has no ambiguity to resolve, so that
- * Account is adopted; several Accounts and no pointer means the host must still choose.
+ * With neither it is an Account that is still here: one that is open, or one that somebody can open.
+ * An Account that has ended is only taken when it is the only one, because its page says why.
  */
 export function reconcileAccount(
 	accounts: readonly AccountStatus[],
@@ -127,6 +127,10 @@ export function reconcileAccount(
 		accounts.some((account) => account.accountId === candidate);
 	if (known(preferred)) return preferred;
 	if (known(stored)) return stored;
+	for (const access of ["unlocked", "locked"] as const) {
+		const here = accounts.find((account) => account.access === access);
+		if (here) return here.accountId;
+	}
 	return accounts.length === 1 ? (accounts[0]?.accountId ?? null) : null;
 }
 

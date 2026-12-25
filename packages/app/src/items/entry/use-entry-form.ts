@@ -275,6 +275,20 @@ export function useEntryForm({
 				}));
 				set((draft) => ({ ...draft, files: asStored(draft.files) }));
 			},
+			/** Everything but the files is saved, and the Item is in the Vault that somebody has chosen. */
+			moved: () => {
+				const { draft, start } = writing.now();
+				const saved = {
+					...draft,
+					passkeys: draft.passkeys.filter(
+						({ id }) => !draft.removed.includes(id),
+					),
+				};
+				writing.set({
+					draft: saved,
+					start: { ...saved, files: start.files },
+				});
+			},
 			removed: (id: string) => {
 				const without = (now: Draft) => ({
 					...now,

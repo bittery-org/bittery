@@ -109,6 +109,7 @@ pub(super) struct Upload {
     pub(super) name: String,
     pub(super) content_type: String,
     pub(super) file_size: u64,
+    pub(super) vault_id: Option<String>,
 }
 
 impl Runtime {
@@ -351,7 +352,7 @@ impl Runtime {
     pub(super) async fn delete_attachment(
         &self,
         account_id: AccountId,
-        attachment_id: String,
+        (attachment_id, vault_id): (String, Option<String>),
         cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
         let state = self.require_snapshot(&account_id)?;
@@ -361,6 +362,7 @@ impl Runtime {
             ForegroundServerFlow::open_after(self, &account_id, of_the_item, &cancellation, ERRORS)
                 .await?;
         let (file, vault) = changeable_attachment(&flow.expected, &attachment_id)?;
+        require_place(&vault, vault_id.as_deref())?;
         let answer = flow.answered(|token| {
             let (http, id, cancelled) = (&flow.http, &attachment_id, cancellation.clone());
             async move { http.delete_attachment(&token, id, cancelled).await }
@@ -383,7 +385,7 @@ impl Runtime {
     pub(super) async fn rename_attachment(
         &self,
         account_id: AccountId,
-        attachment_id: String,
+        (attachment_id, vault_id): (String, Option<String>),
         name: String,
         cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
@@ -400,6 +402,7 @@ impl Runtime {
                 .await?;
         let keys = &flow.session.keys;
         let (mut file, mut vault) = changeable_attachment(&flow.expected, &attachment_id)?;
+        require_place(&vault, vault_id.as_deref())?;
         let mut body = encrypt_attachment_name(keys, &flow.expected, &file, &vault, &name)?;
         let mut is_refreshed = false;
         let answer = loop {
@@ -586,6 +589,7 @@ impl UploadTarget {
     fn of(flow: &ForegroundServerFlow<'_>, upload: &Upload) -> Result<Self, RuntimeError> {
         let state = flow.runtime.require_snapshot(&upload.account_id)?;
         let (_, vault) = item_and_vault(&state, &upload.item_id)?;
+        require_place(&vault, upload.vault_id.as_deref())?;
         require_changeable(&state, &upload.item_id, &vault)?;
         Ok(Self {
             vault_key: sealing_key(&state, &vault, &flow.session.keys)?,
@@ -707,6 +711,14 @@ fn changeable_attachment(
     let (file, vault) = attachment_and_vault(state, attachment_id)?;
     require_changeable(state, &file.item_id, &vault)?;
     Ok((file, vault))
+}
+
+/// The Item was to be moved first, and the Server may have refused that.
+fn require_place(vault: &AuthorityVaultRecord, wanted: Option<&str>) -> Result<(), RuntimeError> {
+    match wanted {
+        Some(wanted) if wanted != vault.id => Err(missing("the Item is in another Vault")),
+        _ => Ok(()),
+    }
 }
 
 fn require_changeable(

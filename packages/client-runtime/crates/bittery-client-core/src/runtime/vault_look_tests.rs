@@ -121,3 +121,27 @@ async fn a_short_form_has_two_to_five_visible_characters() {
         assert!(changed.is_ok(), "{right:?}");
     }
 }
+
+#[tokio::test]
+async fn one_character_is_a_name() {
+    let device = device().await;
+    let named = |name: &str| {
+        let mut created = new_vault(None, None);
+        let mut changed = change(VaultTextPatch::Unchanged, None);
+        if let RuntimeRequest::CreateVault { name: new, .. } = &mut created {
+            *new = name.into();
+        }
+        if let RuntimeRequest::UpdateVault { name: new, .. } = &mut changed {
+            *new = Some(name.into());
+        }
+        [created, changed]
+    };
+    for request in named(" ") {
+        assert!(device.request(request).await.is_err());
+    }
+    for request in named(" X ") {
+        device.request(request).await.unwrap();
+        device.deliver().await;
+        assert_eq!(device.server.writes().pop().unwrap().1["name"], "X");
+    }
+}

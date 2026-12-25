@@ -724,6 +724,17 @@ pub enum RuntimeRequest {
         /// The credential IDs of passkeys that the Login loses with this edit. All others stay with it.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         removed_passkeys: Vec<String>,
+        /// The Vault that the Item goes to with this edit. It is one change, so nobody in the Vault that it
+        /// leaves gets the new content, also when the Server refuses it. New files and new names follow
+        /// afterwards, each with `vault_id`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        target_vault_id: Option<String>,
+    },
+    /// How many Items go when this Vault is deleted, with those that nobody can read.
+    CountVaultItems {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        vault_id: String,
     },
     /// Whether `UpdateItem` would take this form. A host asks before it changes the files of the Item,
     /// because a file that is gone does not come back with the form.
@@ -1121,11 +1132,17 @@ pub enum RuntimeRequest {
         account_id: AccountId,
         attachment_id: String,
         name: String,
+        /// Where the Item has to be. If it is somewhere else by then, the Server hears nothing.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        vault_id: Option<String>,
     },
     DeleteAttachment {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         attachment_id: String,
+        /// As in `RenameAttachment`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        vault_id: Option<String>,
     },
     /// Everything in these Vaults in the clear, for somebody who enters the master password again.
     ExportVaults {
@@ -1168,6 +1185,9 @@ pub enum RuntimeRequest {
             schemars(schema_with = "decimal_u64::json_schema")
         )]
         file_size: u64,
+        /// As in `RenameAttachment`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        vault_id: Option<String>,
     },
 }
 
@@ -1595,6 +1615,10 @@ impl fmt::Debug for RuntimeRequest {
             Self::ReadItemValue { .. } => formatter.write_str("ReadItemValue([redacted])"),
             Self::SuggestVaultIcon { .. } => formatter.write_str("SuggestVaultIcon([redacted])"),
             Self::CheckItemDraft { .. } => formatter.write_str("CheckItemDraft([redacted])"),
+            Self::CountVaultItems { vault_id, .. } => formatter
+                .debug_struct("CountVaultItems")
+                .field("vault_id", vault_id)
+                .finish(),
             Self::CountTwins { .. } => formatter.write_str("CountTwins([redacted])"),
             Self::CountPasswordsSeen { .. } => {
                 formatter.write_str("CountPasswordsSeen([redacted])")
@@ -1702,6 +1726,7 @@ impl fmt::Debug for RuntimeRequest {
             Self::DeleteAttachment {
                 account_id,
                 attachment_id,
+                ..
             } => formatter
                 .debug_struct("DeleteAttachment")
                 .field("account_id", account_id)
@@ -1852,6 +1877,7 @@ impl RuntimeRequest {
             | Self::ImportItems { account_id, .. }
             | Self::UpdateItem { account_id, .. }
             | Self::CheckItemDraft { account_id, .. }
+            | Self::CountVaultItems { account_id, .. }
             | Self::FillIn { account_id, .. }
             | Self::UseServerLogin { account_id, .. }
             | Self::SetServerSignIn { account_id, .. }
@@ -3304,6 +3330,13 @@ pub enum RuntimeResponse {
     PasswordsSeenCounted {
         #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
         count: u32,
+    },
+    VaultItemsCounted {
+        /// Without those in the Trash.
+        #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
+        items: u32,
+        #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
+        trashed: u32,
     },
     TwinsCounted {
         #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]

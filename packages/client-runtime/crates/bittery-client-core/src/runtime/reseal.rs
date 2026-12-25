@@ -82,7 +82,8 @@ impl Runtime {
     }
 
     /// Repeats a refused Move for the Item, the files and the target key as they are now. There is
-    /// nothing to repeat when the Item left its Vault or is in the Trash.
+    /// nothing to repeat when the Item left its Vault or is in the Trash. What the person wrote belongs to
+    /// the version that they saw, so it goes again only for that one.
     fn repeat_move(
         &self,
         state: &AccountState,
@@ -93,6 +94,16 @@ impl Runtime {
         let item = state
             .item(refused.target.item_id()?)
             .filter(|item| item.vault_id == body.source_vault_id && item.deleted_at.is_none())?;
+        let content = if refused.edited {
+            let overlay = refused.overlay.as_ref()?;
+            if item.version.checked_add(1) != Some(overlay.version) {
+                return None;
+            }
+            let draft = decrypt_overlay(material, None, refused, &item.id, overlay);
+            Some(Box::new(draft.ok()?))
+        } else {
+            None
+        };
         let work = self
             .prepare_change_of(
                 state,
@@ -100,6 +111,7 @@ impl Runtime {
                 (item, None),
                 ExistingItemIntent::Move {
                     target_vault_id: body.target_vault_id,
+                    content,
                 },
                 &refused.accepted_at,
             )
