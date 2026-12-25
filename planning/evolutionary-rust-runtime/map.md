@@ -38,18 +38,22 @@ Finished tickets and older specifications are in Git under the tag `planning-arc
 | Without a connection | The master password opens a Device that has the Account already. |
 | Data leaks | Each Device asks the service itself, with five characters of a hash, and only after the person agreed. |
 | Last used | Stays on each Device; the Server learns nothing about use. |
-| List and search | The phones ask Core. Web, Desktop and Extension arrange and search by themselves, because they hold every Item anyway: with 5,000 Items one key press takes 4 ms there and 45 ms through Core. Both sides read `packages/client-runtime/item-list-cases.json` in their tests, so they show the same. |
+| List and search | The phones ask Core. Web, Desktop and Extension arrange and search by themselves, because they hold every Item anyway: with 5,000 Items one key press takes 4 ms there and 45 ms through Core. Both sides read `packages/client-runtime/item-list-cases.json` in their tests, so they show the same. Words are made of the letters of every script; where one has no spaces, a word begins at every sign. |
+| Copied secrets | Passwords, codes, card numbers, PINs, keys and links leave the clipboard after 30 seconds, on every client and without a setting. Desktop also keeps them out of the history of the system. |
+| Choosing another kind | A new Item keeps everything somebody typed until it is saved, and the form says when some of it has no place in this kind. |
+| Passwords made lately | Core keeps the last 20 for 30 days on this Device, sealed, and every one that a login still waits for. |
 | Trash | Items are deleted for good after 90 days, and the page says so. |
 | Biometrics | Local unlock only ([ADR 0015](../../docs/adr/0015-keep-biometric-unlock-local.md)). |
 | Auto-lock | On every client, 10 minutes by default. |
 | Removing an Account | Explicit, and never reported as done while data is left. |
+| Tests that always stay | One Server effect after a lost reply, no keys or plaintext after a Lock, no accepted work lost in a crash, and nothing stored under an outdated Vault key. |
 | Cargo workspaces | Server, Desktop, Runtime and crypto stay separate for now. Since `sqlx` 0.9 and `rusqlite` 0.43 they can probably share one; [131](issues/131-one-cargo-workspace.md) tries it. |
 
 ## Order
 
 1. Done: a green build with fast tests, and current dependencies.
-2. Review fixes and a simpler Core: [124](issues/124-simplify-core.md)
-3. Web: done, also in the new look of [136](issues/136-new-design.md). What it still misses is in the table below.
+2. Done: review fixes and a simpler Core. The rest of [124](issues/124-simplify-core.md) can wait.
+3. Web: done, also in the new look. [136](issues/136-new-design.md) is what the maintainer still has to look at.
 4. Desktop runs on the Runtime. [73](issues/73-desktop-acceptance.md) is what a person has to try.
 5. The Extension runs on the Runtime and is connected to Desktop. Next are 152 to 156 below
 6. Clean up: [131](issues/131-one-cargo-workspace.md)
@@ -62,7 +66,6 @@ Before this branch reaches `main`: [135](issues/135-self-hosted-only.md).
 
 | Ticket | What it does |
 | --- | --- |
-| [151](issues/151-clipboard.md) | A copied password does not stay |
 | [152](issues/152-extension-fills-in.md) to [156](issues/156-extension-small-window.md) | The Extension: filling in, addresses, saving, Basic Auth, the small window |
 
 **The Extension:** 152, 154 and 155 side by side, then 156.
