@@ -5,7 +5,7 @@
 	"type": "module",
 	"scripts": {
 		"check-types": "tsc --noEmit",
-		"test": "node ./scripts/run-tests.mjs",
+		"test": "node ../../packages/config/run-tests.mjs tests/lib tests/runtime tests/window",
 		"dev": "node ./scripts/generate-manifest-locales.mjs && vite dev",
 		"build:release": "node ./scripts/generate-manifest-locales.mjs && vite build && node ./scripts/check-service-worker-bundle.mjs && node ./scripts/check-package-pages.mjs",
 		"preview": "vite preview",

@@ -156,6 +156,8 @@ export async function openAccounts(...accountIds: string[]) {
 			vaults: ReturnType<typeof vault>[],
 			items: ReturnType<typeof login>[],
 			accountId = first,
+			/** When somebody used an Item last. */
+			lastUsed: Record<string, string> = {},
 		) =>
 			answersIn(() => {
 				revision += 1;
@@ -165,7 +167,7 @@ export async function openAccounts(...accountIds: string[]) {
 						accountId,
 						replicaRevision: String(revision),
 						nextVaultColor: "blue",
-						lastUsed: { items: {}, vaults: {} },
+						lastUsed: { items: lastUsed, vaults: {} },
 						vaults,
 						items: items.map((item) => ({ ...item, accountId })),
 					},
