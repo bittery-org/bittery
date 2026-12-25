@@ -3002,7 +3002,9 @@ inDesktopApp?: (AccountAccessState | null)
  */
 lostChanges?: number
 /**
- * Set while the Server does not answer.
+ * Set while the Server does not answer. On a Device that never had anything of the Account also while the
+ * Server cannot give it. Until one of the two is clear, its Items are not shown as empty: no answer about
+ * them comes at all.
  */
 offline?: (OfflineStatus | null)
 replicaRevision: string

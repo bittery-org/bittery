@@ -470,15 +470,31 @@ test("a new document asks for the master password and leads back to its page wit
 	await waitForAppReady(page);
 });
 
-test("a deep link on a new device lands on its page after the sign-in", async ({
+test("a deep link on a new device lands on its page after the sign-in, which only then says what is there", async ({
 	page,
 }) => {
 	test.setTimeout(SIGN_IN_MS + COLD_START_MS);
+	let answer = () => {};
+	const loaded = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	let tries = 0;
+	await page.route("**/api/v1/sync/bootstrap*", async (route) => {
+		tries += 1;
+		// The sign-in waits for the first try, and the page for all others.
+		if (tries === 1) return route.abort();
+		await loaded;
+		await route.continue();
+	});
 
 	await page.goto("/vaults");
 	await page.waitForURL(/\/login/, { timeout: COLD_START_MS });
 	await enterCredentials(page, user);
 
 	await page.waitForURL(/\/vaults/, { timeout: SIGN_IN_MS });
+	await expect(page.getByText(uiText("items_loading"))).toBeAttached();
+	await expect(page.getByText(uiText("welcome_text"))).toHaveCount(0);
+	answer();
 	await waitForAppReady(page);
+	await expect(page.getByText(uiText("items_loading"))).toHaveCount(0);
 });
