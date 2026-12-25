@@ -125,10 +125,11 @@ function NewItem({
 	const { draft } = form;
 	/** The Item does not wait for its files. Whatever does not arrive stays here for another try. */
 	const sendFiles = async (created: CreatedItem, files: readonly NewFile[]) => {
-		const { accountId, itemId } = created;
+		const { accountId, vaultId, itemId } = created;
 		for (const [sent, { name, file }] of files.entries()) {
 			try {
-				await uploadFile.mutateAsync({ accountId, itemId, name, file });
+				const upload = { accountId, vaultId, itemId, name, file };
+				await uploadFile.mutateAsync(upload);
 			} catch (error) {
 				if (isCancelled(error)) return;
 				const problem = isUnreachable(error)
