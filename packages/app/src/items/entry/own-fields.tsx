@@ -1,6 +1,6 @@
 import { useI18n } from "@bittery/i18n/react";
 import type { CustomField } from "@bittery/shared/types";
-import { Input, LabelInput, SecretInput } from "@bittery/ui";
+import { Input, LabelInput, SecretInput, Textarea } from "@bittery/ui";
 import { EntryLine } from "./lines";
 import { useEntry } from "./use-entry-form";
 
@@ -20,7 +20,10 @@ function OwnField({ field }: { field: CustomField }) {
 				each.id === field.id ? { ...each, ...part } : each,
 			),
 		}));
-	const isNew = !start.fields.some(({ id }) => id === field.id);
+	const before = start.fields.find(({ id }) => id === field.id);
+	const isNew = before === undefined;
+	// An import can bring several lines. A field of one line would drop their ends.
+	const hasLines = /[\r\n]/.test(before?.value ?? "");
 	const value = {
 		"aria-label": field.label || m.form_field_value(),
 		value: field.value,
@@ -43,6 +46,12 @@ function OwnField({ field }: { field: CustomField }) {
 		>
 			{field.type === "password" ? (
 				<SecretInput {...value} isOpen={isNew} />
+			) : hasLines ? (
+				<Textarea
+					aria-label={value["aria-label"]}
+					value={field.value}
+					onChange={(event) => set({ value: event.target.value })}
+				/>
 			) : (
 				<Input {...value} />
 			)}

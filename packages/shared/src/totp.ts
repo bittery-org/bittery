@@ -10,7 +10,7 @@ import type { TotpAlgorithm, TotpDigits } from "./types";
 /**
  * TOTP configuration options
  */
-export interface TotpOptions {
+interface TotpOptions {
 	/** The shared secret key (base32 encoded) */
 	secret: string;
 	/** Hash algorithm (default: SHA1) */
@@ -19,30 +19,12 @@ export interface TotpOptions {
 	digits?: TotpDigits;
 	/** Time step in seconds (default: 30) */
 	period?: number;
-	/** Issuer name for the authenticator */
-	issuer?: string;
-	/** Account name for the authenticator */
-	accountName?: string;
-}
-
-/**
- * Result of generating a TOTP code
- */
-export interface TotpResult {
-	/** The generated TOTP code */
-	code: string;
-	/** Seconds remaining until the code expires */
-	remainingSeconds: number;
-	/** Total period in seconds */
-	period: number;
-	/** Progress percentage (0-100) of time elapsed in current period */
-	progress: number;
 }
 
 /**
  * Parsed otpauth URI
  */
-export interface ParsedOtpAuthUri {
+interface ParsedOtpAuthUri {
 	type: "totp" | "hotp";
 	secret: string;
 	issuer?: string;
@@ -129,36 +111,6 @@ export function base32Decode(input: string): Uint8Array<ArrayBuffer> {
 	}
 
 	return output;
-}
-
-/**
- * Encode a Uint8Array to base32 string
- */
-export function base32Encode(input: Uint8Array<ArrayBuffer>): string {
-	if (input.length === 0) {
-		return "";
-	}
-
-	let result = "";
-	let buffer = 0;
-	let bitsLeft = 0;
-
-	for (const byte of input) {
-		buffer = (buffer << 8) | byte;
-		bitsLeft += 8;
-
-		while (bitsLeft >= 5) {
-			bitsLeft -= 5;
-			result += BASE32_ALPHABET[(buffer >> bitsLeft) & 0x1f];
-		}
-	}
-
-	// Handle remaining bits
-	if (bitsLeft > 0) {
-		result += BASE32_ALPHABET[(buffer << (5 - bitsLeft)) & 0x1f];
-	}
-
-	return result;
 }
 
 /**
@@ -259,40 +211,7 @@ async function generateHotp(
 	return otp.toString().padStart(digits, "0");
 }
 
-/**
- * Generate a TOTP code for the current time
- */
-export async function generateTotp(options: TotpOptions): Promise<TotpResult> {
-	const { secret, algorithm = "SHA1", digits = 6, period = 30 } = options;
-	assertValidDigits(digits);
-	assertValidPeriod(period);
-
-	// Decode the base32 secret
-	const secretBytes = base32Decode(secret);
-
-	// Calculate time counter
-	const now = Math.floor(Date.now() / 1000);
-	const counter = Math.floor(now / period);
-
-	// Generate HOTP code
-	const code = await generateHotp(secretBytes, counter, algorithm, digits);
-
-	// Calculate remaining seconds
-	const elapsed = now % period;
-	const remainingSeconds = period - elapsed;
-	const progress = (elapsed / period) * 100;
-
-	return {
-		code,
-		remainingSeconds,
-		period,
-		progress,
-	};
-}
-
-/**
- * Generate a TOTP code for a specific timestamp (useful for testing)
- */
+/** The code at a time in seconds. */
 export async function generateTotpAt(
 	options: TotpOptions,
 	timestamp: number,
@@ -305,39 +224,6 @@ export async function generateTotpAt(
 	const counter = Math.floor(timestamp / period);
 
 	return generateHotp(secretBytes, counter, algorithm, digits);
-}
-
-/**
- * Verify a TOTP code with optional time skew tolerance
- * Returns true if the code is valid within the tolerance window
- */
-export async function verifyTotp(
-	code: string,
-	options: TotpOptions,
-	tolerance = 1,
-): Promise<boolean> {
-	const { secret, algorithm = "SHA1", digits = 6, period = 30 } = options;
-	assertValidDigits(digits);
-	assertValidPeriod(period);
-
-	const secretBytes = base32Decode(secret);
-	const now = Math.floor(Date.now() / 1000);
-	const currentCounter = Math.floor(now / period);
-
-	// Check within tolerance window
-	for (let i = -tolerance; i <= tolerance; i++) {
-		const expectedCode = await generateHotp(
-			secretBytes,
-			currentCounter + i,
-			algorithm,
-			digits,
-		);
-		if (expectedCode === code) {
-			return true;
-		}
-	}
-
-	return false;
 }
 
 /**
@@ -418,60 +304,6 @@ export function parseOtpAuthUri(uri: string): ParsedOtpAuthUri {
 		period,
 		counter,
 	};
-}
-
-/**
- * Generate an otpauth:// URI from TOTP options
- */
-export function generateOtpAuthUri(options: TotpOptions): string {
-	const {
-		secret,
-		algorithm = "SHA1",
-		digits = 6,
-		period = 30,
-		issuer,
-		accountName,
-	} = options;
-
-	// Build label
-	let label = "";
-	if (issuer && accountName) {
-		label = `${encodeURIComponent(issuer)}:${encodeURIComponent(accountName)}`;
-	} else if (accountName) {
-		label = encodeURIComponent(accountName);
-	} else if (issuer) {
-		label = encodeURIComponent(issuer);
-	}
-
-	const url = new URL(`otpauth://totp/${label}`);
-	url.searchParams.set("secret", secret.replace(/\s/g, "").toUpperCase());
-
-	if (issuer) {
-		url.searchParams.set("issuer", issuer);
-	}
-
-	if (algorithm !== "SHA1") {
-		url.searchParams.set("algorithm", algorithm);
-	}
-
-	if (digits !== 6) {
-		url.searchParams.set("digits", digits.toString());
-	}
-
-	if (period !== 30) {
-		url.searchParams.set("period", period.toString());
-	}
-
-	return url.toString();
-}
-
-/**
- * Generate a random base32-encoded secret
- */
-export function generateTotpSecret(length = 20): string {
-	const bytes = new Uint8Array(length);
-	crypto.getRandomValues(bytes);
-	return base32Encode(bytes);
 }
 
 /**

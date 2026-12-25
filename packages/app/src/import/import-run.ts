@@ -14,7 +14,7 @@ import type { PartMark, SentItems } from "./import-memory";
 const BATCH = 200;
 
 /** What comes from one Vault of the file, and where it goes. */
-export interface ImportPart {
+interface ImportPart {
 	name: string;
 	/** `null` makes a new Vault with this name. */
 	vaultId: string | null;

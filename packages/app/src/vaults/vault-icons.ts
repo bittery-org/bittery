@@ -71,29 +71,3 @@ export const vaultIcons = [
 		Icon: IconTerminal,
 	},
 ];
-
-/** Words in a name, German and English, that say which sign fits. */
-const HINTS: readonly [string, RegExp][] = [
-	["house", /haus|wohn|hotel|ferien|immobil|garten|miet|\bhome|house|garden/],
-	["school", /schul|kita|\buni|studi|kurs|school|course/],
-	["car", /auto|kfz|fahr|werkstatt|\bcars?\b|vehicle|garage/],
-	[
-		"heart",
-		/famil|\boma|\bopa|eltern|kinder|praxis|arzt|pflege|parents|health/,
-	],
-	["plane", /reise|urlaub|flug|travel|trip|holiday|vacation/],
-	["piggy_bank", /bank|geld|steuer|finanz|buchhalt|money|\btax|savings/],
-	["music", /musik|\bband|chor|music|choir/],
-	["games", /spiel|game/],
-	["hammer", /\bbau|handwerk|schreiner|tischler|elektro|workshop/],
-	["leaf", /blum|\bbio|gärtner|\bwein|flower/],
-	["square_terminal", /server|admin|technik|hosting|develop/],
-	[
-		"briefcase",
-		/gmbh|kanzlei|büro|firma|arbeit|agentur|verein|\bag\b|\bwork\b|office|client/,
-	],
-];
-
-/** The sign that a name suggests, until somebody chooses one. */
-export const iconFor = (name: string): string =>
-	HINTS.find(([, words]) => words.test(name.toLowerCase()))?.[0] ?? "folder";

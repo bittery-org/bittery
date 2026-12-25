@@ -19,7 +19,7 @@ export interface ShareLinkPublicInfo {
 	expiresAt?: string | null;
 }
 
-export type ShareLinkInfoStatus = "loading" | "error" | "ready";
+type ShareLinkInfoStatus = "loading" | "error" | "ready";
 
 export type ShareAccessStage =
 	/** `share.getPublicInfo` is still in flight. */

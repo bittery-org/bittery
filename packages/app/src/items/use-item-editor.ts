@@ -3,11 +3,15 @@ import { unsavedReason } from "@bittery/client-runtime/presentation";
 import {
 	useAccountPresentationState,
 	useRuntimeItemsView,
+	useRuntimeTravelMode,
 } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
 import { toast } from "@bittery/ui";
 import { useRuntimeItemAttachments } from "../runtime/use-runtime-item-attachments";
-import { useUpdateItem } from "../runtime/use-runtime-item-mutations";
+import {
+	useCheckItem,
+	useUpdateItem,
+} from "../runtime/use-runtime-item-mutations";
 import type { FileProgress, ItemChange } from "./entry/use-entry-form";
 import type { Item } from "./items-provider";
 
@@ -22,18 +26,27 @@ export function reportItemEdit(
 		toast.error(notSaved, { description: unsavedReason(edit.rejectionCode) });
 }
 
+/** Whether an Item that is still on the page lies in a Vault that somebody has left at home. */
+export function useIsLeftBehind() {
+	const { accountId, vaults } = useRuntimeItemsView();
+	const travel = useRuntimeTravelMode(accountId);
+	const isTravelling = travel.state === "ready" && travel.value.isOn;
+	return ({ vaultId }: Pick<Item, "vaultId">) =>
+		isTravelling && !vaults.some(({ id }) => id === vaultId);
+}
+
 /**
  * The form of an Item. It keeps the Item as it was when the form opened, because what the person types
- * belongs to that, whatever happens to the Item meanwhile. It closes with its Account and when its
- * Vault is not visible any more.
+ * belongs to that, whatever happens to the Item meanwhile. If the Item or its Vault is gone by then, Core
+ * keeps the change as not saved. It closes with its Account, and a journey takes it away with its Vault.
  */
 export function useItemEditor(accountId: string | null) {
 	const { m } = useI18n();
-	const { vaults } = useRuntimeItemsView();
 	const updateItem = useUpdateItem();
+	const checkItem = useCheckItem();
 	const [opened, setOpened] = useAccountPresentationState<Item>(accountId);
-	const isVisible = vaults.some((vault) => vault.id === opened?.vaultId);
-	const item = isVisible ? opened : null;
+	const isGone = useIsLeftBehind();
+	const item = opened && !isGone(opened) ? opened : null;
 	const files = useRuntimeItemAttachments(item);
 
 	return {
@@ -50,6 +63,10 @@ export function useItemEditor(accountId: string | null) {
 			progress: FileProgress,
 		): Promise<boolean> {
 			if (!item) return false;
+			const hasFileChanges = Object.values(changes).some((it) => it.length > 0);
+			// A file that is gone does not come back when Core refuses the rest.
+			if (data && hasFileChanges)
+				await checkItem.mutateAsync({ item: item.projection, data });
 			for (const { id, name, file } of changes.added) {
 				const { attachmentId } = await files.upload.mutateAsync({
 					accountId: item.accountId,

@@ -11,7 +11,7 @@ export const RELEASE_ASSETS = {
 	extension: "bittery-extension.zip",
 } as const;
 
-export type DesktopPlatform = "macos" | "windows" | "linux" | "unknown";
+type DesktopPlatform = "macos" | "windows" | "linux" | "unknown";
 
 export function latestDownloadUrl(filename: string): string {
 	return `${RELEASES_PAGE_URL}/latest/download/${encodeURIComponent(filename)}`;

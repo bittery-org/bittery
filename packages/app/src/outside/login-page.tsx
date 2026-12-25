@@ -6,7 +6,7 @@ import { IconCircleAlert, IconRefresh } from "@bittery/ui/icons";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useEffectEvent, useState } from "react";
 import { whyGivenUp } from "../account/given-up";
-import { useForgottenImports } from "../import/import-memory";
+import { useForgottenNotes } from "../start/account-notes";
 import { useAccountServer } from "./account-server";
 import { MessagePage } from "./message-page";
 import { WaitingPage } from "./outside-page";
@@ -27,7 +27,7 @@ export function LoginPage({
 }) {
 	const { state, accountId } = useRuntimeSession();
 	const navigate = useNavigate();
-	useForgottenImports();
+	useForgottenNotes();
 	const givenUp = useGivenUp();
 	// What let somebody in stays until the next page is there.
 	const [shown, setShown] = useState(state);

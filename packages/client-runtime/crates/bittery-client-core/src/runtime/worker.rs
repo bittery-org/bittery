@@ -74,6 +74,11 @@ impl ServerWork {
         asked.remove(account_id).unwrap_or_default()
     }
 
+    fn is_asked(&self, account_id: &AccountId) -> bool {
+        let asked = self.asked.lock().expect("asked work lock poisoned");
+        asked.contains_key(account_id)
+    }
+
     fn is_paused(&self, account_id: &AccountId) -> bool {
         let pauses = self.pauses.lock().expect("pause lock poisoned");
         pauses.get(account_id).is_some_and(|count| *count > 0)
@@ -167,6 +172,12 @@ impl Plan {
         self.renewal.at_ms = 0;
         self.permission.at_ms = 0;
         self.fetch.get_or_insert_default().at_ms = 0;
+    }
+
+    /// Somebody waits for an answer, and it may need a change that waits for its next attempt.
+    fn send_now(&mut self) {
+        self.silence.at_ms = 0;
+        self.tries.values_mut().for_each(|retry| retry.at_ms = 0);
     }
 
     fn answer(&mut self, result: &Result<(), RuntimeError>) {
@@ -495,6 +506,9 @@ impl Runtime {
     /// Does everything that is due and answers how long nothing else will be.
     async fn round(&self, link: &Link<'_>, plan: &mut Plan) -> Option<u64> {
         let account_id = &link.scope.account_id;
+        if self.work.is_asked(account_id) {
+            plan.send_now();
+        }
         if self.renewal_in(plan) == 0 && self.needs_session(account_id, plan) {
             match self.renew_session(link).await {
                 Ok(at_ms) => (plan.renew_at_ms, plan.renewal) = (at_ms, Retry::default()),

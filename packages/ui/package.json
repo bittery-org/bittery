@@ -21,17 +21,14 @@
 	"dependencies": {
 		"@base-ui/react": "catalog:",
 		"@bittery/i18n": "workspace:*",
-		"@bittery/shared": "workspace:*",
 		"class-variance-authority": "catalog:",
 		"clsx": "catalog:",
-		"cmdk": "catalog:",
 		"lucide-react": "catalog:",
 		"next-themes": "catalog:",
 		"sonner": "^2.0.8",
 		"tailwind-merge": "catalog:"
 	},
 	"devDependencies": {
-		"@tanstack/react-form": "catalog:",
 		"@bittery/config": "workspace:*",
 		"@testing-library/react": "catalog:",
 		"@types/jsdom": "catalog:",

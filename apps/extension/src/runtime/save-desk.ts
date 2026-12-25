@@ -20,7 +20,12 @@ type Port = Pick<
 >;
 type Client = Pick<
 	RuntimeClient,
-	"session" | "items" | "findWhatToSave" | "createItem" | "setLoginPassword"
+	| "session"
+	| "items"
+	| "findWhatToSave"
+	| "suggestItemValues"
+	| "createItem"
+	| "setLoginPassword"
 >;
 
 const FORGET_AFTER_MS = 5 * 60_000;
@@ -223,13 +228,18 @@ async function ask(
 					if (chosen.type !== "save" || place === undefined)
 						throw new Error("Nothing was chosen.");
 					const { accountId, vaultId } = place;
+					const { title } = await client.suggestItemValues({
+						accountId,
+						vaultId,
+						written: { line: "website", text: host },
+					});
 					await client.createItem({
 						accountId,
 						vaultId,
 						draft: {
 							category: "login",
 							data: {
-								title: chosen.title.trim() || host,
+								title: title || host,
 								url: origin,
 								username: userName,
 								password,

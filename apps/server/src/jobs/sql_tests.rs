@@ -43,13 +43,27 @@ async fn events_go_after_a_year_and_the_id_of_a_deleted_user_stays_taken() {
                 .unwrap();
         }
 
-        assert_eq!(prune_events(&app.pool).await.unwrap(), 3);
+        for (id, days) in [("ended", 366), ("just ended", 364)] {
+            query("INSERT INTO share_link (id, item_id, created_by_id, access_mode, allowed_email, status, expires_at, ended_at) VALUES ($1, 'item', 'alice', 'email-restricted', 'receiver@example.com', 'expired', now(), now() - make_interval(days => $2))")
+                .bind(id)
+                .bind(days)
+                .execute(&app.pool)
+                .await
+                .unwrap();
+        }
+
+        assert_eq!(prune_events(&app.pool).await.unwrap(), 4);
 
         let left = query_scalar::<_, String>("SELECT id FROM audit_log UNION ALL SELECT 'link ' || id FROM share_access_log ORDER BY 1")
             .fetch_all(&app.pool)
             .await
             .unwrap();
         assert_eq!(left, ["deleted", "link new", "new"]);
+        let links = query_scalar::<_, String>("SELECT id FROM share_link ORDER BY id")
+            .fetch_all(&app.pool)
+            .await
+            .unwrap();
+        assert_eq!(links, ["just ended", "link"]);
     })
     .await;
 }

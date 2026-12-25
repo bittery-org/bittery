@@ -27,12 +27,7 @@
 	},
 	"devDependencies": {
 		"@bittery/config": "workspace:*",
-		"@types/react": "catalog:",
 		"@types/zxcvbn": "^4.4.5",
-		"react": "catalog:",
 		"typescript": "catalog:"
-	},
-	"peerDependencies": {
-		"react": "^18.0.0 || ^19.0.0"
 	}
 }

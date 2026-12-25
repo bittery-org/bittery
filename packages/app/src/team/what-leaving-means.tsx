@@ -1,8 +1,9 @@
+import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
 import { QuestionPoints } from "@bittery/ui";
 import { IconEye, IconLogOut } from "@bittery/ui/icons";
+import { useEffect, useState } from "react";
 import { useItems } from "../items/items-provider";
-import { countPasswordsSeen } from "./passwords-seen";
 
 /** What somebody has to know before they take these Vaults from a person. */
 export function WhatLeavingMeans({
@@ -16,8 +17,21 @@ export function WhatLeavingMeans({
 	vaultIds: readonly string[];
 }) {
 	const { m } = useI18n();
-	const { items, trashedItems } = useItems();
-	const count = countPasswordsSeen(items, trashedItems, vaultIds);
+	const runtime = useRuntimeClient();
+	const { accountId } = useItems();
+	const [count, setCount] = useState(0);
+	const vaults = vaultIds.join(" ");
+	useEffect(() => {
+		if (accountId === null || vaults === "") return setCount(0);
+		let isAsked = true;
+		runtime.countPasswordsSeen({ accountId, vaultIds: vaults.split(" ") }).then(
+			(count) => isAsked && setCount(count),
+			() => {},
+		);
+		return () => {
+			isAsked = false;
+		};
+	}, [runtime, accountId, vaults]);
 	return (
 		<QuestionPoints
 			points={[

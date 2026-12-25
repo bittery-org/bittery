@@ -34,7 +34,7 @@ export function ItemTile({
 			name={item.title}
 			picture={
 				item.url
-					? getFaviconUrl(item.url, 64, serverUrl, pictureKey)
+					? getFaviconUrl(item.url, serverUrl, pictureKey)
 					: cardMark(item.cardNumber)
 			}
 			sign={Sign && <Sign />}

@@ -108,7 +108,8 @@ A user-named extra field on an item, encrypted along with the rest of the item's
 _Avoid_: extra field, attribute
 
 **Password history**:
-The previous passwords an item carried, kept inside its encrypted payload so a change can be undone.
+The previous passwords an item carried, kept inside its encrypted payload so a change can be undone. Core
+keeps it by itself: no form sends it, and only an import brings one along.
 _Avoid_: revisions, versions (a version is the item's sync counter)
 
 **Attachment**:

@@ -105,7 +105,7 @@ export const fullName = (
 	[item.firstName, item.middleName, item.lastName].filter(Boolean).join(" ");
 
 /** An address as it stands on a letter. */
-export function postalAddressOf(item: Item): string | undefined {
+function postalAddressOf(item: Item): string | undefined {
 	const address = item.addresses?.[0];
 	if (!address) return undefined;
 	return [
@@ -125,14 +125,16 @@ export function accountOf(item: Item): string {
 			return item.username ?? "";
 		case "credit-card":
 			return item.cardNumber
-				? m.item_card_ends_in({ end: item.cardNumber.slice(-4) })
+				? m.item_card_ends_in({
+						end: item.cardNumber.replace(/\D/g, "").slice(-4),
+					})
 				: "";
 		case "totp":
-			return item.totpAccountName ?? item.totpIssuer ?? "";
+			return item.totpAccountName || item.totpIssuer || "";
 		case "identity": {
 			const name = [item.firstName, item.lastName].filter(Boolean).join(" ");
 			return name === item.title
-				? (item.email ?? item.addresses?.[0]?.city ?? "")
+				? item.email || item.addresses?.[0]?.city || ""
 				: name;
 		}
 		case "secure-note":

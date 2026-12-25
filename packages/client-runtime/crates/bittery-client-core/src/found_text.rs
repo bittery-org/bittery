@@ -4,13 +4,25 @@ use std::cmp::Ordering;
 use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 use zeroize::Zeroizing;
 
-/// Small letters without their dots and accents.
+/// Small letters without their dots, accents and strokes.
 pub(crate) fn plain(text: &str) -> String {
     let small = text.to_lowercase();
-    small
-        .nfkd()
-        .filter(|sign| !is_combining_mark(*sign))
-        .collect()
+    let without_marks = small.nfkd().filter(|sign| !is_combining_mark(*sign));
+    let without_strokes = without_marks.map(|sign| match sign {
+        'ø' => 'o',
+        'ł' => 'l',
+        'đ' => 'd',
+        _ => sign,
+    });
+    without_strokes.collect()
+}
+
+/// Where a name stands in the alphabet. A search takes these letters as they are written.
+fn in_alphabet(text: &str) -> String {
+    plain(text)
+        .replace('ß', "ss")
+        .replace('æ', "ae")
+        .replace('œ', "oe")
 }
 
 fn words_in(plain: &str) -> impl Iterator<Item = String> + '_ {
@@ -72,7 +84,7 @@ pub(crate) struct Name<'a> {
 
 impl<'a> Name<'a> {
     pub(crate) fn of(spelled: &'a str) -> Self {
-        let plain = Zeroizing::new(plain(spelled));
+        let plain = Zeroizing::new(in_alphabet(spelled));
         Self { plain, spelled }
     }
 }

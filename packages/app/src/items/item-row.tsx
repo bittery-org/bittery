@@ -22,7 +22,7 @@ const columns = {
 		"grid-cols-[var(--spacing-tile)_minmax(0,0.85fr)_minmax(0,1.2fr)_minmax(0,0.9fr)]",
 } as const;
 
-export interface ItemRowProps {
+interface ItemRowProps {
 	item: Item;
 	where: keyof typeof columns;
 	onOpen: (itemId: string) => void;

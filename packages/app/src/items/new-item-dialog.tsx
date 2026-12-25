@@ -39,12 +39,11 @@ import {
 	withCategory,
 } from "./entry/draft";
 import { EntryForm } from "./entry/entry-form";
-import { Naming } from "./entry/naming";
 import { type ItemChange, useEntryForm } from "./entry/use-entry-form";
 import { kindName } from "./item-kind";
 import { useItems } from "./items-provider";
 
-export interface CreatedItem {
+interface CreatedItem {
 	accountId: string;
 	vaultId: string;
 	itemId: string;
@@ -94,14 +93,9 @@ function NewItem({
 }: NewItemProps & { onCancel: () => void }) {
 	const { m } = useI18n();
 	const me = useRuntimeAccountIdentity();
-	const { items } = useItems();
-	const [naming] = useState(() => new Naming(items));
-	const [start] = useState((): Draft => {
-		const draft = newDraft("login", vaultId, title);
-		const url = naming.websiteFor(title);
-		return { ...draft, text: { ...draft.text, url } };
-	});
-	const form = useEntryForm({ start, naming });
+	const { accountId } = useItems();
+	const [start] = useState(() => newDraft("login", vaultId, title));
+	const form = useEntryForm({ accountId: accountId ?? "", start });
 	const uploadFile = useUploadFile();
 	const [left, setLeft] = useState<{
 		created: CreatedItem;

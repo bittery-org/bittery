@@ -55,27 +55,32 @@ export function ItemsProvider({ children }: { children: ReactNode }) {
 
 /**
  * The Item in a form stays in the lists as it was when the form opened. What somebody writes belongs to
- * that, whatever another Device does with the Item meanwhile.
+ * that, whatever another Device does with the Item meanwhile. One whose new link is on the page only stays
+ * if it is gone, because the link stands nowhere else.
  */
 export function ItemsWithOpened({
 	opened,
+	shared,
 	children,
 }: {
 	opened: Item | null;
+	shared: Item | null;
 	children: ReactNode;
 }) {
 	const items = useItems();
 	const shown = useMemo((): Items => {
-		if (!opened) return items;
+		const kept = opened ?? shared;
+		if (!kept) return items;
 		const { listedItems } = items;
-		const isListed = listedItems.some(({ id }) => id === opened.id);
+		const isListed = listedItems.some(({ id }) => id === kept.id);
+		if (isListed && !opened) return items;
 		return {
 			...items,
 			listedItems: isListed
-				? listedItems.map((item) => (item.id === opened.id ? opened : item))
-				: [...listedItems, opened],
+				? listedItems.map((item) => (item.id === kept.id ? kept : item))
+				: [...listedItems, kept],
 		};
-	}, [items, opened]);
+	}, [items, opened, shared]);
 	return (
 		<ItemsContext.Provider value={shown}>{children}</ItemsContext.Provider>
 	);

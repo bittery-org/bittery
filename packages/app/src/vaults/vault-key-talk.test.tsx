@@ -24,6 +24,7 @@ mock.module("@bittery/ui", () => ({
 mock.module("@bittery/client-runtime/react", () => ({
 	useRuntimeClient: () => ({ confirmVaultKey }),
 	useRuntimeAccountIdentity: () => ({ name: "Lena", email: "lena@test" }),
+	useRuntimeSession: () => ({ accountId: "lena" }),
 }));
 mock.module("@bittery/i18n/react", () => ({
 	useI18n: () => ({

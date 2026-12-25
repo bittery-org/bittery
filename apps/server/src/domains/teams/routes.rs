@@ -332,7 +332,7 @@ async fn update_team(
     ))
 }
 
-#[utoipa::path(put, path = "/teams/{teamId}/image", operation_id = "setTeamImage", tag = "teams", params(("teamId" = String, Path)), request_body(description = "A JPEG, PNG, WebP, GIF or AVIF picture of at most 5 MiB", content(("application/octet-stream"))), responses((status = 200, body = SuccessResponse), (status = 413, description = "Picture too large", body = ProblemDetails, content_type = "application/problem+json"), TeamErrorResponses))]
+#[utoipa::path(put, path = "/teams/{teamId}/image", operation_id = "setTeamImage", tag = "teams", params(("teamId" = String, Path)), request_body(description = "A JPEG, PNG, WebP, GIF or AVIF picture of at most 2 MiB", content(("application/octet-stream"))), responses((status = 200, body = SuccessResponse), (status = 413, description = "Picture too large", body = ProblemDetails, content_type = "application/problem+json"), TeamErrorResponses))]
 async fn set_image(
     State(state): State<AppState>,
     request: AuthenticatedRequest,

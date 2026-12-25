@@ -11,7 +11,7 @@ export type SeenPassword = RuntimeFormerMember["passwords"][number];
 /** What of the passwords belongs together: what they open, those in danger already, and the rest. */
 export type SeenKind = Protected | "unsafe" | "rest";
 
-export interface SeenGroup {
+interface SeenGroup {
 	kind: SeenKind;
 	passwords: readonly SeenPassword[];
 }

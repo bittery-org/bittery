@@ -155,7 +155,7 @@ function Removable({
 }
 
 /** Stands where something was that goes when the form is saved. */
-export function Gone({ onBringBack }: { onBringBack: () => void }) {
+function Gone({ onBringBack }: { onBringBack: () => void }) {
 	const { m } = useI18n();
 	return (
 		<>

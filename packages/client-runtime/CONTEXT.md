@@ -195,9 +195,8 @@ or with nothing to choose the browser asks as always.
 its own, sealed under the master unlock key. So the times go with their Vault, also while the Account is
 locked, and new credentials start again without them. Nothing of it is ever sent.
 
-The first Login shape is a closed subset of the existing TypeScript `DecryptedItemData`: `title`,
-optional `url`, `urls`, optional `username`, optional `password`, optional `notes`, optional `note`,
-`customFields`, and `tags`. A Custom field retains the existing `id`, `label`, `value`, and closed
-`type` (`text`, `password`, `email`, or `url`). Password history, passkeys, and TOTP remain outside
-the first create slice. Optional strings stay optional; an empty string is never a missing-value
-sentinel.
+A form sends what somebody wrote, and `item_form.rs` brings it into the shape that is stored. A line that
+cannot be right is refused by its name, and `CheckItemDraft` says so before a host changes the files of the
+Item. What nobody touched stays as it was, however an import wrote it. A line that nobody filled in is none,
+and one that somebody emptied stays empty. No form can name passkeys or the Password history. An edit whose
+Item, Vault or right to write is gone is sealed under a key of its own and waits as not saved.

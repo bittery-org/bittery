@@ -3,12 +3,12 @@ import { ImportProviderError } from "./types";
 /**
  * Result of a strict CSV parse: a header row plus data rows of equal width.
  */
-export interface CsvTable {
+interface CsvTable {
 	headers: string[];
 	rows: string[][];
 }
 
-export interface ParseCsvOptions {
+interface ParseCsvOptions {
 	/**
 	 * Headers that must all be present. Comparison is case-insensitive and
 	 * whitespace-trimmed, matching how exporters vary their casing.

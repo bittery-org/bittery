@@ -21,7 +21,6 @@
 		"@bittery/client-runtime": "workspace:*",
 		"@bittery/i18n": "workspace:*",
 		"@bittery/shared": "workspace:*",
-		"@bittery/types": "workspace:*",
 		"@bittery/ui": "workspace:*",
 		"@tanstack/react-query": "catalog:",
 		"@tanstack/react-router": "catalog:",
