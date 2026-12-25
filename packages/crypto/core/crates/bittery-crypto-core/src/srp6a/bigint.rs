@@ -13,10 +13,17 @@ use crate::error::CryptoError;
 use crate::system_rng;
 
 /// SRP integer with optional hex length for padding
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct SrpInt {
     value: BigUint,
     hex_length: Option<usize>,
+}
+
+/// Many of them are secret.
+impl std::fmt::Debug for SrpInt {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("SrpInt([redacted])")
+    }
 }
 
 impl SrpInt {
