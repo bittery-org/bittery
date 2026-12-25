@@ -336,3 +336,48 @@ async fn one_value_can_be_copied_while_the_account_is_open() {
     device.lock().await;
     assert!(device.request(read(ItemStep::Password)).await.is_err());
 }
+
+/// Keeps the last way into the lists.
+#[derive(Default)]
+struct Ways(Mutex<Option<crate::protocol::ItemPlacesProjection>>);
+
+impl ObservationSink for Ways {
+    fn publish(&self, projection: RuntimeProjection) {
+        if let RuntimeProjection::ItemPlaces(places) = projection {
+            *self.0.lock().unwrap() = Some(places);
+        }
+    }
+    fn retract(&self) {
+        *self.0.lock().unwrap() = None;
+    }
+}
+
+#[tokio::test]
+async fn the_places_name_what_was_not_saved_until_somebody_decides() {
+    let device = device(&[(HOME, "bank", login("Bank"))]).await;
+    let ways = Arc::new(Ways::default());
+    let request = ObservationRequest::ItemPlaces {
+        account_id: account(),
+    };
+    let _observation = device.runtime.observe(request, ways.clone()).unwrap();
+    let unsaved = || {
+        let ways = ways.0.lock().unwrap();
+        ways.as_ref().expect("a frame").unsaved.clone()
+    };
+    assert!(unsaved().is_empty());
+    let late = device.edit("bank", "Mine");
+    device.server.edit_item("bank", &login("Theirs"));
+    device.settle().await;
+    device.request(late).await.unwrap();
+    let [change] = &unsaved()[..] else {
+        panic!("expected one change");
+    };
+    assert!(change.is_question);
+    assert_eq!(change.items[0].title.as_deref(), Some("Mine"));
+    let request = RuntimeRequest::DismissUnsavedChange {
+        account_id: account(),
+        operation_id: change.operation_id.clone(),
+    };
+    device.request(request).await.unwrap();
+    assert!(unsaved().is_empty());
+}

@@ -45,9 +45,7 @@ final class TrashModel {
 	}
 
 	static func daysLeft(_ deletedAt: String?, now: Date = .now) -> Int {
-		let precise = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
-		guard let deletedAt, let date = (try? Date(deletedAt, strategy: precise)) ?? (try? Date(deletedAt, strategy: .iso8601))
-		else { return keptDays }
+		guard let date = deletedAt.flatMap(moment) else { return keptDays }
 		return max(0, Int((Double(keptDays) - now.timeIntervalSince(date) / 86_400).rounded(.up)))
 	}
 }

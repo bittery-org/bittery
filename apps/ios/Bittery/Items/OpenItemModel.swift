@@ -70,6 +70,18 @@ final class OpenItemModel {
 		return nil
 	}
 
+	/// One of two versions counts from now on. The other password is among the earlier ones.
+	func choose(_ keep: VersionToKeep) async {
+		guard let item = item?.content, let own = item.ownVersion, let asShown = item.editGuard else { return }
+		switch await core.request(.chooseVersion(accountId: accountId, guard: asShown, keep: keep, operationId: own.operationId)) {
+		case .succeeded(.versionChosen):
+			let isPassword = own.differs.contains("password")
+			messages.say(!isPassword ? .versionChosen : keep == .own ? .versionOwnCounts : .versionTheirsCounts)
+		case .succeeded: messages.problem(.versionChangedAgain)
+		case .failed(let error): messages.problem(error.code.text)
+		}
+	}
+
 	private func done(_ request: RuntimeRequest) async -> Bool {
 		guard case .failed(let error) = await core.request(request) else { return true }
 		messages.problem(error.code.text)
@@ -233,7 +245,7 @@ extension PhoneNumber {
 }
 
 /// "14. Mai 1984" for what is stored as "1984-05-14". Whatever an import brought along stays as it is.
-private func birthday(_ stored: String) -> String {
+func birthday(_ stored: String) -> String {
 	let format = Date.ISO8601FormatStyle(timeZone: .gmt).year().month().day()
 	guard let date = try? Date(stored, strategy: format) else { return stored }
 	var shown = Date.FormatStyle(date: .long, time: .omitted)
@@ -243,7 +255,10 @@ private func birthday(_ stored: String) -> String {
 
 /// "12. Oktober 2026" for a moment as Core writes it.
 func longDate(_ moment: String) -> String {
-	let precise = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
-	guard let date = (try? Date(moment, strategy: precise)) ?? (try? Date(moment, strategy: .iso8601)) else { return "" }
-	return date.formatted(date: .long, time: .omitted)
+	Bittery.moment(moment)?.formatted(date: .long, time: .omitted) ?? ""
+}
+
+/// Core writes moments with and without parts of a second.
+func moment(_ text: String) -> Date? {
+	(try? Date(text, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true))) ?? (try? Date(text, strategy: .iso8601))
 }

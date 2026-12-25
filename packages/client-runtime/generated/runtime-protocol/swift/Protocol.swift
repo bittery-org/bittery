@@ -574,7 +574,25 @@ struct ItemPlacesProjection: Decodable, Hashable, Sendable, Unprinted {
 	var nextVaultColor: VaultColor
 	var recentVaultIds: [String]
 	var tags: [TagLook]
+	var unsaved: [UnsavedChange] = []
 	var vaults: [VaultProjection]
+}
+
+extension ItemPlacesProjection {
+	init(from decoder: any Decoder) throws {
+		let fields = try decoder.container(keyedBy: CodingKeys.self)
+		accountId = try fields.decode(String.self, forKey: .accountId)
+		itemCount = try fields.decode(Int.self, forKey: .itemCount)
+		nextVaultColor = try fields.decode(VaultColor.self, forKey: .nextVaultColor)
+		recentVaultIds = try fields.decode([String].self, forKey: .recentVaultIds)
+		tags = try fields.decode([TagLook].self, forKey: .tags)
+		unsaved = try fields.decodeIfPresent([UnsavedChange].self, forKey: .unsaved) ?? []
+		vaults = try fields.decode([VaultProjection].self, forKey: .vaults)
+	}
+
+	private enum CodingKeys: String, CodingKey {
+		case accountId, itemCount, nextVaultColor, recentVaultIds, tags, unsaved, vaults
+	}
 }
 
 struct ItemProjection: Decodable, Hashable, Sendable, Unprinted {
@@ -750,6 +768,20 @@ struct OpenItemProjection: Decodable, Hashable, Sendable, Unprinted {
 struct OpenedItem: Decodable, Hashable, Sendable, Unprinted {
 	var content: ItemProjection
 	var listed: ListedItem
+}
+
+enum OperationProjectionKind: String, Decodable, Hashable, Sendable {
+	case createVault
+	case updateVault
+	case deleteVault
+	case createItem
+	case updateItem
+	case setItemFavorite
+	case trashItem
+	case restoreItem
+	case moveItem
+	case permanentlyDeleteItem
+	case importItems
 }
 
 struct OwnVersion: Decodable, Hashable, Sendable, Unprinted {
@@ -1003,9 +1035,13 @@ enum RuntimeProjection: Decodable, Hashable, Sendable, Unprinted {
 
 enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 	case makePassword(recipe: PasswordRecipe)
+	case ratePassword(password: String)
 	case readEmergencyKit(text: String)
 	case inspectLocalData
 	case resetLocalData
+	case saveUnsavedChange(accountId: String, operationId: String, vaultId: String)
+	case dismissUnsavedChange(accountId: String, operationId: String)
+	case chooseVersion(accountId: String, guard: ItemEditGuard, keep: VersionToKeep, operationId: String)
 	case findServer(address: String, insecureTransportConfirmed: Bool)
 	case readSecretKeyHint(email: String, insecureTransportConfirmed: Bool, serverUrl: String)
 	case signIn(email: String, insecureTransportConfirmed: Bool, masterPassword: String, secretKey: String, serverUrl: String)
@@ -1036,7 +1072,11 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 	case restoreItem(accountId: String, itemId: String)
 	case moveItem(accountId: String, itemId: String, targetVaultId: String)
 	case permanentlyDeleteItem(accountId: String, itemId: String)
+	case renameAttachment(accountId: String, attachmentId: String, name: String)
+	case deleteAttachment(accountId: String, attachmentId: String)
 	case itemTotp(accountId: String, itemId: String)
+	case downloadAttachment(accountId: String, attachmentId: String)
+	case uploadAttachment(accountId: String, contentType: String, fileSize: String, itemId: String, name: String)
 
 	func encode(to encoder: any Encoder) throws {
 		var fields = encoder.container(keyedBy: CodingKeys.self)
@@ -1044,6 +1084,9 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 		case let .makePassword(recipe):
 			try fields.encode("makePassword", forKey: .type)
 			try fields.encode(recipe, forKey: .recipe)
+		case let .ratePassword(password):
+			try fields.encode("ratePassword", forKey: .type)
+			try fields.encode(password, forKey: .password)
 		case let .readEmergencyKit(text):
 			try fields.encode("readEmergencyKit", forKey: .type)
 			try fields.encode(text, forKey: .text)
@@ -1051,6 +1094,21 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 			try fields.encode("inspectLocalData", forKey: .type)
 		case .resetLocalData:
 			try fields.encode("resetLocalData", forKey: .type)
+		case let .saveUnsavedChange(accountId, operationId, vaultId):
+			try fields.encode("saveUnsavedChange", forKey: .type)
+			try fields.encode(accountId, forKey: .accountId)
+			try fields.encode(operationId, forKey: .operationId)
+			try fields.encode(vaultId, forKey: .vaultId)
+		case let .dismissUnsavedChange(accountId, operationId):
+			try fields.encode("dismissUnsavedChange", forKey: .type)
+			try fields.encode(accountId, forKey: .accountId)
+			try fields.encode(operationId, forKey: .operationId)
+		case let .chooseVersion(accountId, `guard`, keep, operationId):
+			try fields.encode("chooseVersion", forKey: .type)
+			try fields.encode(accountId, forKey: .accountId)
+			try fields.encode(`guard`, forKey: .`guard`)
+			try fields.encode(keep, forKey: .keep)
+			try fields.encode(operationId, forKey: .operationId)
 		case let .findServer(address, insecureTransportConfirmed):
 			try fields.encode("findServer", forKey: .type)
 			try fields.encode(address, forKey: .address)
@@ -1175,20 +1233,41 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 			try fields.encode("permanentlyDeleteItem", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
 			try fields.encode(itemId, forKey: .itemId)
+		case let .renameAttachment(accountId, attachmentId, name):
+			try fields.encode("renameAttachment", forKey: .type)
+			try fields.encode(accountId, forKey: .accountId)
+			try fields.encode(attachmentId, forKey: .attachmentId)
+			try fields.encode(name, forKey: .name)
+		case let .deleteAttachment(accountId, attachmentId):
+			try fields.encode("deleteAttachment", forKey: .type)
+			try fields.encode(accountId, forKey: .accountId)
+			try fields.encode(attachmentId, forKey: .attachmentId)
 		case let .itemTotp(accountId, itemId):
 			try fields.encode("itemTotp", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
 			try fields.encode(itemId, forKey: .itemId)
+		case let .downloadAttachment(accountId, attachmentId):
+			try fields.encode("downloadAttachment", forKey: .type)
+			try fields.encode(accountId, forKey: .accountId)
+			try fields.encode(attachmentId, forKey: .attachmentId)
+		case let .uploadAttachment(accountId, contentType, fileSize, itemId, name):
+			try fields.encode("uploadAttachment", forKey: .type)
+			try fields.encode(accountId, forKey: .accountId)
+			try fields.encode(contentType, forKey: .contentType)
+			try fields.encode(fileSize, forKey: .fileSize)
+			try fields.encode(itemId, forKey: .itemId)
+			try fields.encode(name, forKey: .name)
 		}
 	}
 
 	private enum CodingKeys: String, CodingKey {
-		case `guard`, accountId, accountIds, address, draft, email, enabled, favorite, insecureTransportConfirmed, itemId, kind, link, masterPassword, periodMs, promptMessage, query, recipe, secretKey, serverUrl, sourceGuard, sourceItemId, step, targetVaultId, text, timeoutMs, title, type, vaultId, written
+		case `guard`, accountId, accountIds, address, attachmentId, contentType, draft, email, enabled, favorite, fileSize, insecureTransportConfirmed, itemId, keep, kind, link, masterPassword, name, operationId, password, periodMs, promptMessage, query, recipe, secretKey, serverUrl, sourceGuard, sourceItemId, step, targetVaultId, text, timeoutMs, title, type, vaultId, written
 	}
 }
 
 enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 	case passwordMade(made: NewPassword)
+	case passwordRated(strength: NewPasswordStrength)
 	case itemTotp(code: String)
 	case emergencyKitRead(kit: EmergencyKit?)
 	case activityRecorded
@@ -1202,6 +1281,8 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 	case masterPasswordReentryPeriod(periodMs: String)
 	case localData(accounts: [LocalDataAccount])
 	case localDataReset
+	case versionChosen(itemId: String)
+	case unsavedChangeDismissed(accountId: String, operationId: String)
 	case serverSearched(answer: ServerSearch)
 	case secretKeyHintRead(hint: String?)
 	case signedIn(accountId: String, userId: String)
@@ -1209,17 +1290,23 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 	case accepted(itemId: String, operationId: String, replicaRevision: String)
 	case itemEditNotSaved(operationId: String, rejectionCode: String)
 	case itemDraftRefused(field: ItemDraftField)
+	case importBatchAccepted(itemIds: [String], operationId: String, replicaRevision: String, vaultId: String)
 	case noted
 	case itemsFound(found: ItemSearchResult)
 	case itemValueRead(String)
 	case itemValuesSuggested(suggestions: ItemSuggestions)
 	case totpLinkRead(setup: TotpSetup?)
+	case attachmentRenamed(accountId: String, attachmentId: String)
+	case attachmentDeleted(accountId: String, attachmentId: String)
+	case attachmentDownloaded(accountId: String, attachmentId: String)
+	case attachmentUploaded(attachmentId: String, replicaRevision: String)
 	case teardown(failures: [TeardownPhase] = [], scope: TeardownScope, status: TeardownStatus)
 
 	init(from decoder: any Decoder) throws {
 		let fields = try decoder.container(keyedBy: CodingKeys.self)
 		switch try fields.decode(String.self, forKey: .type) {
 		case "passwordMade": self = try .passwordMade(made: fields.decode(NewPassword.self, forKey: .made))
+		case "passwordRated": self = try .passwordRated(strength: fields.decode(NewPasswordStrength.self, forKey: .strength))
 		case "itemTotp": self = try .itemTotp(code: fields.decode(String.self, forKey: .code))
 		case "emergencyKitRead": self = try .emergencyKitRead(kit: fields.decodeIfPresent(EmergencyKit.self, forKey: .kit))
 		case "activityRecorded": self = .activityRecorded
@@ -1233,6 +1320,8 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 		case "masterPasswordReentryPeriod": self = try .masterPasswordReentryPeriod(periodMs: fields.decode(String.self, forKey: .periodMs))
 		case "localData": self = try .localData(accounts: fields.decode([LocalDataAccount].self, forKey: .accounts))
 		case "localDataReset": self = .localDataReset
+		case "versionChosen": self = try .versionChosen(itemId: fields.decode(String.self, forKey: .itemId))
+		case "unsavedChangeDismissed": self = try .unsavedChangeDismissed(accountId: fields.decode(String.self, forKey: .accountId), operationId: fields.decode(String.self, forKey: .operationId))
 		case "serverSearched": self = try .serverSearched(answer: fields.decode(ServerSearch.self, forKey: .answer))
 		case "secretKeyHintRead": self = try .secretKeyHintRead(hint: fields.decodeIfPresent(String.self, forKey: .hint))
 		case "signedIn": self = try .signedIn(accountId: fields.decode(String.self, forKey: .accountId), userId: fields.decode(String.self, forKey: .userId))
@@ -1240,18 +1329,23 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 		case "accepted": self = try .accepted(itemId: fields.decode(String.self, forKey: .itemId), operationId: fields.decode(String.self, forKey: .operationId), replicaRevision: fields.decode(String.self, forKey: .replicaRevision))
 		case "itemEditNotSaved": self = try .itemEditNotSaved(operationId: fields.decode(String.self, forKey: .operationId), rejectionCode: fields.decode(String.self, forKey: .rejectionCode))
 		case "itemDraftRefused": self = try .itemDraftRefused(field: fields.decode(ItemDraftField.self, forKey: .field))
+		case "importBatchAccepted": self = try .importBatchAccepted(itemIds: fields.decode([String].self, forKey: .itemIds), operationId: fields.decode(String.self, forKey: .operationId), replicaRevision: fields.decode(String.self, forKey: .replicaRevision), vaultId: fields.decode(String.self, forKey: .vaultId))
 		case "noted": self = .noted
 		case "itemsFound": self = try .itemsFound(found: fields.decode(ItemSearchResult.self, forKey: .found))
 		case "itemValueRead": self = try .itemValueRead(fields.decode(String.self, forKey: .value))
 		case "itemValuesSuggested": self = try .itemValuesSuggested(suggestions: fields.decode(ItemSuggestions.self, forKey: .suggestions))
 		case "totpLinkRead": self = try .totpLinkRead(setup: fields.decodeIfPresent(TotpSetup.self, forKey: .setup))
+		case "attachmentRenamed": self = try .attachmentRenamed(accountId: fields.decode(String.self, forKey: .accountId), attachmentId: fields.decode(String.self, forKey: .attachmentId))
+		case "attachmentDeleted": self = try .attachmentDeleted(accountId: fields.decode(String.self, forKey: .accountId), attachmentId: fields.decode(String.self, forKey: .attachmentId))
+		case "attachmentDownloaded": self = try .attachmentDownloaded(accountId: fields.decode(String.self, forKey: .accountId), attachmentId: fields.decode(String.self, forKey: .attachmentId))
+		case "attachmentUploaded": self = try .attachmentUploaded(attachmentId: fields.decode(String.self, forKey: .attachmentId), replicaRevision: fields.decode(String.self, forKey: .replicaRevision))
 		case "teardown": self = try .teardown(failures: fields.decodeIfPresent([TeardownPhase].self, forKey: .failures) ?? [], scope: fields.decode(TeardownScope.self, forKey: .scope), status: fields.decode(TeardownStatus.self, forKey: .status))
 		default: throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "RuntimeResponse"))
 		}
 	}
 
 	private enum CodingKeys: String, CodingKey {
-		case access, accountId, accounts, answer, code, enabled, failures, field, found, hardware, hint, inactivityTimeoutMs, itemId, kit, made, masterPasswordReentryPeriodMs, operationId, periodMs, rejectionCode, replicaRevision, restartRequired, scope, setup, status, suggestions, type, userId, value
+		case access, accountId, accounts, answer, attachmentId, code, enabled, failures, field, found, hardware, hint, inactivityTimeoutMs, itemId, itemIds, kit, made, masterPasswordReentryPeriodMs, operationId, periodMs, rejectionCode, replicaRevision, restartRequired, scope, setup, status, strength, suggestions, type, userId, value, vaultId
 	}
 }
 
@@ -1372,6 +1466,22 @@ struct TotpSetup: Decodable, Hashable, Sendable, Unprinted {
 	var secret: String
 }
 
+struct UnsavedChange: Decodable, Hashable, Sendable, Unprinted {
+	var acceptedAt: String
+	var hasContent: Bool
+	var isQuestion: Bool
+	var items: [UnsavedItem]
+	var kind: OperationProjectionKind
+	var operationId: String
+	var rejectionCode: String
+	var vaultId: String
+}
+
+struct UnsavedItem: Decodable, Hashable, Sendable, Unprinted {
+	var itemId: String
+	var title: String?
+}
+
 struct UnsavedMark: Decodable, Hashable, Sendable, Unprinted {
 	var itemCount: Int
 	var operationId: String
@@ -1427,6 +1537,11 @@ enum VaultProjectionRole: String, Decodable, Hashable, Sendable {
 enum VaultProjectionType: String, Decodable, Hashable, Sendable {
 	case personal
 	case team
+}
+
+enum VersionToKeep: String, Encodable, Hashable, Sendable {
+	case own
+	case theirs
 }
 
 enum WordLanguage: String, Encodable, Decodable, Hashable, Sendable {

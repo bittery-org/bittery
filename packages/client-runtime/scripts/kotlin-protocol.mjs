@@ -8,8 +8,10 @@ export const androidSurface = {
 	RuntimeRequest: [
 		"biometricAvailability",
 		"biometricUnlock",
+		"chooseVersion",
 		"createItem",
 		"deleteAttachment",
+		"dismissUnsavedChange",
 		"downloadAttachment",
 		"duplicateItem",
 		"findServer",
@@ -37,6 +39,7 @@ export const androidSurface = {
 		"renameAttachment",
 		"resetLocalData",
 		"restoreItem",
+		"saveUnsavedChange",
 		"searchItems",
 		"setBiometricEnabled",
 		"setInactivityTimeout",
@@ -63,6 +66,7 @@ export const androidSurface = {
 		"biometricUnlock",
 		"deviceRechecked",
 		"emergencyKitRead",
+		"importBatchAccepted",
 		"itemDraftRefused",
 		"itemEditNotSaved",
 		"itemTotp",
@@ -83,6 +87,8 @@ export const androidSurface = {
 		"signedIn",
 		"teardown",
 		"totpLinkRead",
+		"unsavedChangeDismissed",
+		"versionChosen",
 	],
 };
 

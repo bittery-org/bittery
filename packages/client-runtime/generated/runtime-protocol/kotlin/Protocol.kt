@@ -642,6 +642,7 @@ data class ItemPlacesProjection(
 	val nextVaultColor: VaultColor,
 	val recentVaultIds: List<String>,
 	val tags: List<TagLook>,
+	val unsaved: List<UnsavedChange> = emptyList(),
 	val vaults: List<VaultProjection>,
 ) {
 	override fun toString() = "ItemPlacesProjection"
@@ -853,6 +854,32 @@ data class OpenedItem(
 	val listed: ListedItem,
 ) {
 	override fun toString() = "OpenedItem"
+}
+
+@Serializable
+enum class OperationProjectionKind {
+	@SerialName("createVault")
+	CreateVault,
+	@SerialName("updateVault")
+	UpdateVault,
+	@SerialName("deleteVault")
+	DeleteVault,
+	@SerialName("createItem")
+	CreateItem,
+	@SerialName("updateItem")
+	UpdateItem,
+	@SerialName("setItemFavorite")
+	SetItemFavorite,
+	@SerialName("trashItem")
+	TrashItem,
+	@SerialName("restoreItem")
+	RestoreItem,
+	@SerialName("moveItem")
+	MoveItem,
+	@SerialName("permanentlyDeleteItem")
+	PermanentlyDeleteItem,
+	@SerialName("importItems")
+	ImportItems,
 }
 
 @Serializable
@@ -1177,6 +1204,36 @@ sealed interface RuntimeRequest {
 	@Serializable
 	@SerialName("resetLocalData")
 	data object ResetLocalData : RuntimeRequest
+
+	@Serializable
+	@SerialName("saveUnsavedChange")
+	data class SaveUnsavedChange(
+		val accountId: String,
+		val operationId: String,
+		val vaultId: String,
+	) : RuntimeRequest {
+		override fun toString() = "SaveUnsavedChange"
+	}
+
+	@Serializable
+	@SerialName("dismissUnsavedChange")
+	data class DismissUnsavedChange(
+		val accountId: String,
+		val operationId: String,
+	) : RuntimeRequest {
+		override fun toString() = "DismissUnsavedChange"
+	}
+
+	@Serializable
+	@SerialName("chooseVersion")
+	data class ChooseVersion(
+		val accountId: String,
+		val guard: ItemEditGuard,
+		val keep: VersionToKeep,
+		val operationId: String,
+	) : RuntimeRequest {
+		override fun toString() = "ChooseVersion"
+	}
 
 	@Serializable
 	@SerialName("findServer")
@@ -1637,6 +1694,23 @@ sealed interface RuntimeResponse {
 	data object LocalDataReset : RuntimeResponse
 
 	@Serializable
+	@SerialName("versionChosen")
+	data class VersionChosen(
+		val itemId: String,
+	) : RuntimeResponse {
+		override fun toString() = "VersionChosen"
+	}
+
+	@Serializable
+	@SerialName("unsavedChangeDismissed")
+	data class UnsavedChangeDismissed(
+		val accountId: String,
+		val operationId: String,
+	) : RuntimeResponse {
+		override fun toString() = "UnsavedChangeDismissed"
+	}
+
+	@Serializable
 	@SerialName("serverSearched")
 	data class ServerSearched(
 		val answer: ServerSearch,
@@ -1695,6 +1769,17 @@ sealed interface RuntimeResponse {
 		val field: ItemDraftField,
 	) : RuntimeResponse {
 		override fun toString() = "ItemDraftRefused"
+	}
+
+	@Serializable
+	@SerialName("importBatchAccepted")
+	data class ImportBatchAccepted(
+		val itemIds: List<String>,
+		val operationId: String,
+		val replicaRevision: String,
+		val vaultId: String,
+	) : RuntimeResponse {
+		override fun toString() = "ImportBatchAccepted"
 	}
 
 	@Serializable
@@ -1915,6 +2000,28 @@ data class TotpSetup(
 }
 
 @Serializable
+data class UnsavedChange(
+	val acceptedAt: String,
+	val hasContent: Boolean,
+	val isQuestion: Boolean,
+	val items: List<UnsavedItem>,
+	val kind: OperationProjectionKind,
+	val operationId: String,
+	val rejectionCode: String,
+	val vaultId: String,
+) {
+	override fun toString() = "UnsavedChange"
+}
+
+@Serializable
+data class UnsavedItem(
+	val itemId: String,
+	val title: String?,
+) {
+	override fun toString() = "UnsavedItem"
+}
+
+@Serializable
 data class UnsavedMark(
 	val itemCount: Long,
 	val operationId: String,
@@ -1998,6 +2105,14 @@ enum class VaultProjectionType {
 	Personal,
 	@SerialName("team")
 	Team,
+}
+
+@Serializable
+enum class VersionToKeep {
+	@SerialName("own")
+	Own,
+	@SerialName("theirs")
+	Theirs,
 }
 
 @Serializable

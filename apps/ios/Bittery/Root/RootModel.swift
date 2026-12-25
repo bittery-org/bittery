@@ -26,6 +26,8 @@ final class RootModel {
 	/// so nobody tries it a second time on its own.
 	private var refusing: Set<String> = []
 	private var isAdding = false
+	/// The Server has a new address, and somebody is about to enter it. Everything of the Account stays here.
+	private(set) var needsAddress = false
 	private let core: any CoreClient
 	private let activeAccount: any ActiveAccount
 
@@ -40,12 +42,17 @@ final class RootModel {
 
 	func show(_ accountId: String) {
 		activeAccount.id = accountId
-		isAdding = false
+		(isAdding, needsAddress) = (false, false)
 		decide()
 	}
 
 	func addAccount(_ isAdding: Bool = true) {
 		self.isAdding = isAdding
+		decide()
+	}
+
+	func enterAddress(_ needsAddress: Bool = true) {
+		self.needsAddress = needsAddress
 		decide()
 	}
 
@@ -92,7 +99,7 @@ final class RootModel {
 	func label(of account: AccountStatus) -> String {
 		guard let identity = account.displayIdentity else { return "" }
 		let hasTwin = accounts.contains { $0.accountId != account.accountId && $0.displayIdentity?.email == identity.email }
-		return hasTwin ? "\(identity.email), \(serverOnKit(identity.serverUrl))" : identity.email
+		return hasTwin ? "\(identity.email), \(hostOf(identity.serverUrl))" : identity.email
 	}
 
 	func watch() async {
@@ -116,6 +123,7 @@ final class RootModel {
 
 	private func decide() {
 		if isAdding, !accounts.isEmpty { return root = .addAccount }
+		if needsAddress, let active { return root = .signIn(active) }
 		root = switch active?.access {
 		case nil, .signedOut: .signIn(active)
 		case .locked: active.map(Root.unlock) ?? .signIn(nil)

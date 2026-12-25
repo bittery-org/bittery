@@ -104,6 +104,66 @@ struct EntryTests {
 		#expect(login(model.draft).totpSecret == "")
 	}
 
+	/// Whoever changes only the name must find everything else as it was, also what the form does not show.
+	@Test func aFormThatNobodyTouchesSaysWhatTheItemSaid() throws {
+		let fields = [CustomField(id: "f", label: "Number", type: .text, value: "4711")]
+		let address = Address(city: "Kassel", country: "DE", id: "a", state: "Hessen", street: "Weg 1", zip: "34117")
+		let phone = PhoneNumber(id: "p", label: "Shop", number: "0551")
+		var login = PublicLoginItemData(title: "All")
+		(login.customFields, login.tags, login.note, login.notes) = (fields, ["Travel"], "old", "new")
+		(login.username, login.password, login.url, login.urls) = ("lena", "secret", "https://a.example/", ["https://b.example/in", "c.example"])
+		login.passwordHistory = [PasswordHistoryEntry(changedAt: "2025-01-01T00:00:00Z", password: "older")]
+		(login.totpIssuer, login.totpAccountName, login.totpAlgorithm) = ("Service", "lena", .sha256)
+		(login.totpDigits, login.totpPeriod) = (8, 60)
+		var plain = login
+		(plain.totpAlgorithm, plain.totpDigits, plain.totpPeriod) = (nil, nil, nil)
+		let note = SecureNoteItemData(customFields: fields, note: "a\nb", notes: "more", tags: ["Travel"], title: "All")
+		var card = CreditCardItemData(title: "All")
+		(card.customFields, card.tags, card.notes, card.billingAddress) = (fields, ["Travel"], "new", "Weg 1")
+		(card.cardNumber, card.expiryDate, card.cvv, card.pin) = ("4111 1111 1111 1112", "some day", "123", "4711")
+		(card.cardholderName, card.totpSecret, card.totpIssuer) = ("Lena", "KEY", "Service")
+		var person = IdentityItemData(title: "All")
+		(person.customFields, person.tags, person.notes, person.addresses) = (fields, ["Travel"], "new", [address])
+		(person.phoneNumbers, person.firstName, person.middleName, person.lastName) = ([phone], "Lena", "Maria", "Brandt")
+		(person.email, person.dateOfBirth, person.ssn) = ("lena@brandt.example", "14.05.1984", "1")
+		(person.passportNumber, person.driversLicense, person.identityCardNumber) = ("2", "3", "4")
+		(person.totpIssuer, person.totpDigits) = ("Service", 8)
+		var code = AuthenticatorItemData(title: "All", totpSecret: "")
+		(code.customFields, code.tags, code.notes, code.linkedItemId) = (fields, ["Travel"], "new", "other")
+		(code.totpIssuer, code.totpAccountName, code.totpAlgorithm) = ("Service", "lena", .sha512)
+		(code.totpDigits, code.totpPeriod) = (7, 90)
+
+		for item in [PublicItemDraft.login(data: login), .login(data: plain), .secureNote(data: note), .creditCard(data: card), .identity(data: person), .authenticator(data: code)] {
+			let written = EntryDraft(shop(data: item, hasTotp: true)).written
+			let says = try said(written)
+			// Core counts these as untouched. `item_form.rs` has the tests for it.
+			var expected = try said(try same(item))
+			for shownShort in ["url", "urls"] where says[shownShort] != nil { expected[shownShort] = says[shownShort] }
+			#expect(NSDictionary(dictionary: says) == NSDictionary(dictionary: expected), "\(item.category)")
+		}
+	}
+
+	private func said(_ draft: EditableItemDraft) throws -> [String: Any] {
+		let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(draft)) as? [String: Any]
+		return try #require(json?["data"] as? [String: Any])
+	}
+
+	private func same(_ item: PublicItemDraft) throws -> EditableItemDraft {
+		switch item {
+		case .login(let was):
+			var data = EditableLoginItemData(title: was.title)
+			(data.customFields, data.tags, data.note, data.notes) = (was.customFields, was.tags, was.note, was.notes)
+			(data.username, data.password, data.url, data.urls) = (was.username, was.password, was.url, was.urls)
+			(data.passwordHistory, data.totpIssuer, data.totpAccountName) = (was.passwordHistory, was.totpIssuer, was.totpAccountName)
+			(data.totpAlgorithm, data.totpDigits, data.totpPeriod) = (was.totpAlgorithm, was.totpDigits, was.totpPeriod)
+			return .login(data: data)
+		case .secureNote(let data): return .secureNote(data: data)
+		case .creditCard(let data): return .creditCard(data: data)
+		case .identity(let data): return .identity(data: data)
+		case .authenticator(let data): return .authenticator(data: data)
+		}
+	}
+
 	@Test func anotherKindKeepsTheNameTheNoteAndTheTags() {
 		let model = new()
 		model.write(.title, "Door")
@@ -120,11 +180,20 @@ struct EntryTests {
 		#expect(shownCardNumber(shown) == shown)
 	}
 
+	@Test(arguments: [("some day", "some day"), ("08/2029", "08 / 29"), ("8/29", "08 / 29"), ("0829", "08 / 29"), ("08/1999", "08/1999"), ("829", "829")])
+	func anExpiryDateThatNobodyWritesLikeThatIsShownAsItIs(stored: String, shown: String) {
+		#expect(Stored.expiryDate(stored) == shown)
+	}
+
+	@Test(arguments: [("4111-1111", "4111 1111"), ("see app", "see app"), ("12345678901234567890", "12345678901234567890"), ("4111 x", "4111 x")])
+	func aCardNumberThatNobodyWritesLikeThatIsShownAsItIs(stored: String, shown: String) {
+		#expect(Stored.cardNumber(stored) == shown)
+	}
+
 	@Test func theLineInADateComesAndGoesByItself() {
 		#expect(shownExpiry("08", after: "0") == "08 / ")
 		#expect(shownExpiry("08 / ", after: "08 / 2") == "08")
-		#expect(shownExpiry("0829") == "08 / 29")
-		#expect(shownExpiry("08/2029") == "08 / 29")
+		#expect(shownExpiry("0829", after: "") == "08 / 29")
 	}
 
 	@Test func aBirthdayIsWrittenAsPeopleDoAndStoredAsCoreKnowsIt() {
@@ -178,9 +247,13 @@ struct EntryTests {
 	private func shop(_ login: EditableLogin = EditableLogin()) -> ItemProjection {
 		var data = PublicLoginItemData(title: "Shop")
 		(data.notes, data.password, data.url) = (login.notes, "secret", "https://shop.example/")
-		return ItemProjection(
-			accountId: "lena", changedBy: .you, createdAt: "2026-01-01T00:00:00Z", data: .login(data: data),
-			editGuard: ItemEditGuard(contentId: "1", itemId: "shop", vaultId: "privat"), favorite: false, hasTotp: login.hasTotp,
+		return shop(data: .login(data: data), hasTotp: login.hasTotp)
+	}
+
+	private func shop(data: PublicItemDraft, hasTotp: Bool) -> ItemProjection {
+		ItemProjection(
+			accountId: "lena", changedBy: .you, createdAt: "2026-01-01T00:00:00Z", data: data,
+			editGuard: ItemEditGuard(contentId: "1", itemId: "shop", vaultId: "privat"), favorite: false, hasTotp: hasTotp,
 			itemId: "shop", status: .authoritative, updatedAt: "2026-01-01T00:00:00Z", vaultId: "privat")
 	}
 

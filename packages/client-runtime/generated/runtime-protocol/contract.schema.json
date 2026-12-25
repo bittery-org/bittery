@@ -2519,6 +2519,13 @@
             "$ref": "#/$defs/TagLook"
           }
         },
+        "unsaved": {
+          "description": "Changes that the Server refused, until the person has decided about them. Also those that no list\nshows, such as a change in a Vault that is gone.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UnsavedChange"
+          }
+        },
         "vaults": {
           "description": "In the order in which people look for them.",
           "type": "array",
