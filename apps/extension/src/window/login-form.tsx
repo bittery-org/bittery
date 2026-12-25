@@ -5,6 +5,7 @@ import {
 	type ItemChange,
 	newDraft,
 	useAcceptItem,
+	useAttempt,
 	useChangeLoss,
 	useDropDraft,
 	useEntryForm,
@@ -127,7 +128,8 @@ interface EditLoginProps {
 		change: ItemChange,
 		files: ReturnType<typeof useEntryForm>["files"],
 	) => Promise<void>;
-	onTrash: () => void;
+	/** Whether it is in the trash now. Then this form is gone. */
+	onTrash: () => Promise<boolean>;
 	onBack: () => void;
 }
 
@@ -154,7 +156,16 @@ function EditForm({
 		useDropDraft(item.accountId),
 	);
 	const leave = useLeave();
-	const back = () => !form.isSaving && leave(onBack);
+	const trashing = useAttempt();
+	const isBusy = form.isSaving || trashing.isRunning;
+	const back = () => !isBusy && leave(onBack);
+	const trash = () =>
+		leave(
+			() =>
+				void trashing.run(async () => {
+					await onTrash();
+				}),
+		);
 	return (
 		<Page title={m.item_edit()} onBack={back}>
 			<EntryForm
@@ -167,7 +178,8 @@ function EditForm({
 			>
 				<Button
 					variant="quiet"
-					onClick={onTrash}
+					onClick={trash}
+					disabled={isBusy}
 					className="-ml-3 justify-self-start"
 				>
 					<IconTrash />

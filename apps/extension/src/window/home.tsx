@@ -387,7 +387,10 @@ function useStart(
 	const { accounts, accountId } = useRuntimeSession();
 	const { listedItems, items } = useItems();
 	const byId = new Map(listedItems.map((item) => [item.id, item]));
-	const logins = page?.found.logins ?? [];
+	/** Core looks into every open Account, and the window shows one. */
+	const isHere = (login: { accountId: string }) =>
+		login.accountId === accountId;
+	const logins = (page?.found.logins ?? []).filter(isHere);
 	const here = logins.flatMap(({ itemId }) => byId.get(itemId) ?? []);
 	const shown =
 		here.length > MANY_HERE && !showsAll ? here.slice(0, FIRST_HERE) : here;
@@ -403,7 +406,7 @@ function useStart(
 	const cards = fitting("credit-card");
 	const isAnyHere = here.length + people.length + cards.length > 0;
 	/** Other services of the same computer at home. None of them is meant here. */
-	const sameHost = page?.found.sameHost ?? [];
+	const sameHost = (page?.found.sameHost ?? []).filter(isHere);
 	const beside = sameHost.flatMap(({ itemId }) => byId.get(itemId) ?? []);
 	const recent = usedLast
 		.filter(
@@ -413,11 +416,10 @@ function useStart(
 		)
 		.slice(0, MOST_RECENT);
 	const similar = page?.found.similar;
-	/** Core looks into every open Account, and the window shows one. */
 	const elsewhere = accounts.filter(
 		(it) =>
-			it.accountId !== accountId &&
-			logins.some((login) => login.accountId === it.accountId),
+			!isHere(it) &&
+			page?.found.logins.some((login) => login.accountId === it.accountId),
 	);
 	const place = (key: string, children: ReactNode): Part => ({
 		kind: "place",

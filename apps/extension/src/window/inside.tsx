@@ -96,7 +96,7 @@ export function Inside({
 					item={item}
 					written={editor.written}
 					onSave={(change, files) => save(item, change, files)}
-					onTrash={() => void attempt(() => trash(item))}
+					onTrash={() => attempt(() => trash(item))}
 					onBack={editor.close}
 				/>
 			)}

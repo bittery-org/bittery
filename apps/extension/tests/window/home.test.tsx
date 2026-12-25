@@ -35,8 +35,8 @@ const over = (logins: Partial<Page["found"]>): Page => ({
 });
 
 /** With an open Account, whose Items somebody has used before. */
-async function show(page: Page | null) {
-	const account = await openAccounts("home");
+async function show(page: Page | null, ...others: string[]) {
+	const account = await openAccounts("home", ...others);
 	const nothing = () => {};
 	const { container, unmount } = account.render(
 		<PlatformProvider
@@ -97,4 +97,11 @@ test("the window shows each entry once, whatever page is below it", async () => 
 	const { text } = await show(pages["with another service"]);
 	expect(text).toContain("another service on this device");
 	expect(text.indexOf("Photos")).toBeLessThan(text.indexOf("Printer"));
+});
+
+test("a login that two open Accounts have stands there once, with the way to the other one", async () => {
+	const both = [found("Bank", { accountId: "work" }), found("Bank")];
+	const { text, count } = await show(over({ logins: both }), "work");
+	expect(count).toBe(3);
+	expect(text).toContain("Also in ada@example.test, work.example.test");
 });
