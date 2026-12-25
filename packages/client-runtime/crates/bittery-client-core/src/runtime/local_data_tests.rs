@@ -230,6 +230,32 @@ async fn a_reset_replaces_an_unreadable_database_and_keeps_quick_unlock() {
     assert_eq!(*device.platform.values.lock().unwrap(), secrets);
 }
 
+/// Whoever is in the list and has nothing else can only sign in again. The others go on.
+#[tokio::test]
+async fn a_reset_also_repairs_an_account_without_its_metadata() {
+    let device = Device::new(&["first", "second"]);
+    let mut stored = device.platform.values.lock().unwrap();
+    let before = stored.len();
+    stored.retain(|(_, key), _| !(key.contains("first") && key.contains("metadata")));
+    assert_eq!(stored.len(), before - 1);
+    drop(stored);
+
+    let broken = device.start(Fault::None);
+    let error = broken.open().await.unwrap_err();
+    assert_eq!(error.code, RuntimeErrorCode::StorageUnavailable);
+    let reset = request(&broken, RuntimeRequest::ResetLocalData).await;
+    assert_eq!(reset.unwrap(), RuntimeResponse::LocalDataReset);
+    broken.close().await;
+
+    let runtime = device.start(Fault::None);
+    runtime.open().await.unwrap();
+    assert_eq!(
+        status(&runtime, "second").access,
+        AccountAccessState::Locked
+    );
+    assert!(runtime.replica.snapshot(&account("first")).is_none());
+}
+
 /// The version before this one kept more in these two documents.
 #[tokio::test]
 async fn after_an_update_with_another_layout_a_reset_is_enough() {

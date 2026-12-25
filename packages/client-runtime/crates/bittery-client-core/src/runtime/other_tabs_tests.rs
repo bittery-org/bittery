@@ -226,6 +226,37 @@ async fn a_tab_that_starts_while_somebody_signs_in_again_breaks_nothing() {
     assert_a_start_breaks_nothing(async || two_tabs().await.0).await;
 }
 
+/// The other tab waited for its turn as long as it may, and then went on without it.
+#[tokio::test]
+async fn a_start_that_did_not_wait_for_the_first_sign_in_breaks_nothing_either() {
+    let mut steps = 0;
+    loop {
+        let server = TestServer::new();
+        let first = TestRuntime::empty(&server).await;
+        first.disk.has_no_turns.store(true, Ordering::SeqCst);
+        server.steps.hold_one_after(steps);
+        let mut signing_in = first.begin(full_sign_in(PASSWORD), None);
+        let is_over = tokio::select! {
+            biased;
+            _ = &mut signing_in => true,
+            () = server.steps.reached() => false,
+        };
+        if is_over {
+            break;
+        }
+        let _other = first.start_another_tab().await;
+        server.steps.go_on();
+        let signed_in = signing_in.await.unwrap();
+
+        let (next, opened) = first.start_another_tab().await;
+        opened.unwrap_or_else(|error| panic!("{steps}: {error:?}"));
+        let accounts = next.runtime.replica.snapshots().len();
+        assert_eq!(accounts, usize::from(signed_in.is_ok()), "{steps}");
+        steps += 1;
+    }
+    assert!(steps > 12);
+}
+
 /// The change finds the lock number first. The look that follows still has to find the sign-out.
 #[tokio::test]
 async fn a_tab_that_finds_a_sign_out_with_a_change_starts_again() {
