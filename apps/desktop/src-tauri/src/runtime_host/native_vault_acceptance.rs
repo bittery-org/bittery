@@ -144,7 +144,7 @@ pub(super) async fn accept(
         ),
         (
             "credit-card",
-            json!({"title":"Delete race Card","cardNumber":"4111111111111111"}),
+            json!({"title":"Delete race Card","cardNumber":"4111111111111111","expiryDate":"12/30"}),
         ),
         (
             "identity",

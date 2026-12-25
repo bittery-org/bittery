@@ -2,6 +2,7 @@ import { readFileSync, unwatchFile, watchFile, writeFileSync } from "node:fs";
 import { createServer, request } from "node:http";
 import type { Socket } from "node:net";
 import { join } from "node:path";
+import { E2E_DOOR_KEY } from "./door";
 
 interface SyncDiagnostic {
 	path: string;
@@ -324,7 +325,7 @@ export async function nativeNetwork(directory: string) {
 	};
 	watchFile(control, { interval: 20 }, update);
 	return {
-		serverUrl: `http://127.0.0.1:${address.port}`,
+		serverUrl: `http://127.0.0.1:${address.port}/open#${E2E_DOOR_KEY}`,
 		control,
 		acknowledgement,
 		blockedMove,
