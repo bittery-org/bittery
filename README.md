@@ -131,7 +131,7 @@ Bittery is free software, licensed under the GNU AGPLv3 and GPLv3. The split fol
 | `apps/web`, `apps/extension`, `apps/desktop`, `apps/android`, `apps/ios`, `apps/marketing` | [GPL-3.0-only](LICENSE-GPL) |
 | `packages/*` (including `packages/crypto/*`) | [GPL-3.0-only](LICENSE-GPL) |
 
-Most apps and packages also carry their own `LICENSE` file, which says the same.
+Each app and package carries its own `LICENSE` file, so the boundary is unambiguous in any subtree you vendor or redistribute.
 
 The crypto core is GPLv3 rather than AGPLv3 so that it links cleanly into both the AGPL server (via AGPLv3 §13 cross-compatibility) and the GPL clients.
 
