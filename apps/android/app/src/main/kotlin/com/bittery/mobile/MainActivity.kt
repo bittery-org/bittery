@@ -58,11 +58,14 @@ class MainActivity : ComponentActivity() {
 		graph.presence.use()
 	}
 
+	/** It knows no window. The context of the app would look for the one in front. */
+	private val nowhere by lazy { applicationContext.createConfigurationContext(resources.configuration) }
+
 	/**
-	 * Compose offers its fields to the password manager of the phone, whatever the window says. The one of the
-	 * app belongs to no window, so it never begins.
+	 * Compose offers its fields to the password manager of the phone, whatever the window says. This one belongs
+	 * to no window, so it never begins.
 	 */
-	override fun getSystemService(name: String): Any? = if (name == AUTOFILL) applicationContext.getSystemService(name) else super.getSystemService(name)
+	override fun getSystemService(name: String): Any? = if (name == AUTOFILL) nowhere.getSystemService(name) else super.getSystemService(name)
 
 	/** Nobody takes a picture of it, and nothing of another app lies above it. */
 	private fun keepPrivate() {
