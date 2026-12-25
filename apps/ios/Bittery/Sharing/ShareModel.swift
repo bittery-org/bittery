@@ -47,6 +47,13 @@ final class ShareModel {
 	private(set) var sendsMail = true
 	private(set) var isCreating = false
 	private(set) var problem: LocalizedStringResource?
+	/// What the links say, from the first one on. Each person, each new try and the words about them read this and no
+	/// longer what the switches say.
+	struct Terms: Equatable {
+		let validity: ShareExpiration
+		let isOnce, isNamed, hasCode: Bool
+	}
+	private(set) var terms: Terms?
 	private var made: [CreatedLink] = []
 	/// From the first one on they are in sight.
 	var links: [CreatedLink] { made.contains { $0.url != nil } ? made : [] }
@@ -102,6 +109,7 @@ final class ShareModel {
 		}
 		isCreating = true
 		defer { isCreating = false }
+		terms = Terms(validity: validity, isOnce: isOnce, isNamed: isNamed, hasCode: hasCode)
 		made = isForPeople ? addresses.map { CreatedLink(email: $0) } : [CreatedLink(email: nil)]
 		// They follow one by one. What stops one of them for a reason of its own does not stop the others.
 		for index in made.indices where await make(index) {
@@ -124,10 +132,11 @@ final class ShareModel {
 
 	/// Answers whether the others would fail for the same reason.
 	private func make(_ index: Int) async -> Bool {
+		guard let terms else { return true }
 		let email = made[index].email
 		let draft = CreateShareDraft(
-			accessMode: email == nil ? .anyone : .emailRestricted, allowedEmail: email, expiresIn: validity,
-			includeOneTimeSecret: hasCode, isOneTimeUse: isOnce, showSenderName: isNamed)
+			accessMode: email == nil ? .anyone : .emailRestricted, allowedEmail: email, expiresIn: terms.validity,
+			includeOneTimeSecret: terms.hasCode, isOneTimeUse: terms.isOnce, showSenderName: terms.isNamed)
 		switch await core.request(.createShare(accountId: item.accountId, draft: draft, itemId: item.itemId)) {
 		case .succeeded(.shareLinkCreated(_, _, let link)):
 			(made[index].url, made[index].endsAt) = (link.shareUrl, moment(link.expiresAt))
