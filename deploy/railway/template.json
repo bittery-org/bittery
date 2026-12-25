@@ -68,10 +68,6 @@
 					"value": "5",
 					"description": "How many connections to the database are open at once."
 				},
-				"REDIS_URL": {
-					"value": "redis://${{Valkey.RAILWAY_PRIVATE_DOMAIN}}:6379",
-					"description": "Tells devices about changes and counts sign-ins."
-				},
 				"TRUST_PROXY_MODE": {
 					"value": "forwarded",
 					"description": "Limits count for each visitor, whose address Caddy passes on."
@@ -121,13 +117,6 @@
 					"description": "The web app listens here."
 				}
 			}
-		},
-		{
-			"name": "Valkey",
-			"image": "valkey/valkey:9-alpine",
-			"public": false,
-			"start": "docker-entrypoint.sh valkey-server --save \"\" --appendonly no",
-			"variables": {}
 		},
 		{
 			"name": "Postgres",

@@ -16,7 +16,6 @@ pub struct Config {
     pub(crate) smtp: Option<SmtpConfig>,
     pub storage: StorageConfig,
     pub server: ServerConfig,
-    pub redis: RedisConfig,
     pub rate_limit: RateLimitConfig,
 }
 
@@ -76,7 +75,6 @@ pub struct S3Config {
 pub struct ServerConfig {
     pub host: String,
     pub port: u16,
-    pub node_environment: String,
     pub allow_insecure_http: bool,
     pub trust_proxy_mode: TrustProxyMode,
     pub cors_origin: Option<String>,
@@ -91,23 +89,8 @@ impl ServerConfig {
     }
 }
 
-#[derive(Clone, Default)]
-pub struct RedisConfig {
-    pub url: Option<String>,
-    pub pool_size: usize,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RateLimitAdapter {
-    Auto,
-    Postgres,
-    Redis,
-}
-
 #[derive(Clone)]
 pub struct RateLimitConfig {
-    pub adapter: RateLimitAdapter,
-    pub redis_url: Option<String>,
     pub login_ip: i64,
     pub login_email: i64,
     pub signup_ip: i64,
@@ -169,9 +152,8 @@ impl Config {
     }
 
     fn from_lookup(mut lookup: impl FnMut(&str) -> Option<String>) -> Result<Self, ConfigError> {
-        let node_environment =
-            optional(&mut lookup, "NODE_ENV").unwrap_or_else(|| "development".to_string());
-        let production = node_environment.eq_ignore_ascii_case("production");
+        let production = optional(&mut lookup, "NODE_ENV")
+            .is_some_and(|environment| environment.eq_ignore_ascii_case("production"));
         let database_max_connections = match optional(&mut lookup, "DATABASE_MAX_CONNECTIONS") {
             Some(value) => parse_positive(&value, "DATABASE_MAX_CONNECTIONS")?,
             None if production => {
@@ -232,21 +214,6 @@ impl Config {
             }
         };
 
-        let rate_limit_adapter_value =
-            optional(&mut lookup, "RATE_LIMIT_ADAPTER").map(|value| value.to_ascii_lowercase());
-        let rate_limit_adapter = match rate_limit_adapter_value.as_deref() {
-            None | Some("auto") => RateLimitAdapter::Auto,
-            Some("postgres") => RateLimitAdapter::Postgres,
-            Some("redis") => RateLimitAdapter::Redis,
-            Some(_) => return Err(invalid("RATE_LIMIT_ADAPTER", "auto, postgres, or redis")),
-        };
-        let rate_limit_redis_url = optional(&mut lookup, "RATE_LIMIT_REDIS_URL");
-        if rate_limit_adapter == RateLimitAdapter::Redis && rate_limit_redis_url.is_none() {
-            return Err(ConfigError::new(
-                "RATE_LIMIT_ADAPTER=redis requires RATE_LIMIT_REDIS_URL",
-            ));
-        }
-
         let dev_stubs_enabled = boolean(
             optional(&mut lookup, "BITTERY_ENABLE_DEV_AUTH_STUBS"),
             "BITTERY_ENABLE_DEV_AUTH_STUBS",
@@ -283,7 +250,6 @@ impl Config {
                     .map(|value| parse_positive(&value, "PORT"))
                     .transpose()?
                     .unwrap_or(3000),
-                node_environment,
                 allow_insecure_http: boolean(
                     optional(&mut lookup, "BITTERY_ALLOW_INSECURE_HTTP"),
                     "BITTERY_ALLOW_INSECURE_HTTP",
@@ -316,16 +282,7 @@ impl Config {
                     DEFAULT_REQUEST_TIMEOUT_SECONDS,
                 )?,
             },
-            redis: RedisConfig {
-                url: optional(&mut lookup, "REDIS_URL"),
-                pool_size: optional(&mut lookup, "REDIS_POOL_SIZE")
-                    .map(|value| parse_positive(&value, "REDIS_POOL_SIZE"))
-                    .transpose()?
-                    .unwrap_or(4),
-            },
             rate_limit: RateLimitConfig {
-                adapter: rate_limit_adapter,
-                redis_url: rate_limit_redis_url,
                 login_ip: positive_i64(&mut lookup, "RATE_LIMIT_LOGIN_IP", 20)?,
                 login_email: positive_i64(&mut lookup, "RATE_LIMIT_LOGIN_EMAIL", 10)?,
                 signup_ip: positive_i64(&mut lookup, "RATE_LIMIT_SIGNUP_IP", 10)?,
@@ -637,7 +594,6 @@ mod tests {
         assert_eq!(config.server.port, 3000);
         assert_eq!(config.server.web_app_url, "https://named.example");
         assert_eq!(config.server.trust_proxy_mode, TrustProxyMode::Forwarded);
-        assert!(config.redis.url.is_some());
         assert!(config.storage.s3.unwrap().is_bucket_in_host);
     }
 
@@ -669,7 +625,6 @@ mod tests {
 
         let config = Config::for_test();
 
-        assert_eq!(config.server.node_environment, "development");
         assert!(config.auth.dev_stubs_enabled);
         assert_eq!(config.database.max_connections, 5);
         assert_eq!(config.auth.jwt_secret, "bittery-test-jwt-secret");
@@ -682,7 +637,6 @@ mod tests {
         assert_eq!(config.database.max_connections, 5);
         assert_eq!(config.database.acquire_timeout, Duration::from_secs(5));
         assert_eq!(config.server.request_timeout, Duration::from_secs(30));
-        assert_eq!(config.rate_limit.adapter, RateLimitAdapter::Auto);
         assert_eq!(config.rate_limit.login_ip, 20);
         assert_eq!(config.rate_limit.account_mutation, 5);
         assert_eq!(config.rate_limit.key_rotation, 100);
@@ -693,13 +647,9 @@ mod tests {
         assert_eq!(config.server.bind_address(), "0.0.0.0:3000");
 
         let mut case_insensitive = required_values();
-        case_insensitive.extend([
-            ("TRUST_PROXY_MODE", "Cloudflare"),
-            ("RATE_LIMIT_ADAPTER", "POSTGRES"),
-        ]);
+        case_insensitive.extend([("TRUST_PROXY_MODE", "Cloudflare")]);
         let config = parse(&case_insensitive).expect("legacy enum casing should remain accepted");
         assert_eq!(config.server.trust_proxy_mode, TrustProxyMode::Cloudflare);
-        assert_eq!(config.rate_limit.adapter, RateLimitAdapter::Postgres);
     }
 
     #[test]
@@ -713,7 +663,6 @@ mod tests {
             ("RATE_LIMIT_KEY_ROTATION", "0"),
             ("RATE_LIMIT_DEVICE_REVOKE", "-1"),
             ("RATE_LIMIT_DEVICE_RENAME", "0"),
-            ("RATE_LIMIT_ADAPTER", "memory"),
         ] {
             let mut values = required_values();
             values.push((name, value));

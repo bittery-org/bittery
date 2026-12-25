@@ -71,7 +71,19 @@ export function wordsOf(text: string): string[] {
 }
 
 export const queryWords = (query: string): string[] =>
-	plain(query).split(/\s+/).filter(Boolean);
+	plain(query).split(/\s+/).filter(Boolean).map(withoutAddress);
+
+/** Of an address from the browser only the website counts: "https://www.shop.example/login" is "shop.example". */
+function withoutAddress(word: string): string {
+	const rest = word.replace(/^https?:\/\//, "");
+	const host = rest.split(/[/?#]/, 1)[0] ?? "";
+	const isAddress =
+		rest !== word ||
+		(host !== rest && host.includes(".")) ||
+		/^www\./.test(word);
+	if (!isAddress) return word;
+	return host.replace(/^.*@|:\d*$/g, "").replace(/^www\./, "") || word;
+}
 
 /** Whether every word of the query begins a word of the text, or stands in it from three letters on. */
 export function fits(text: string, query: string): boolean {

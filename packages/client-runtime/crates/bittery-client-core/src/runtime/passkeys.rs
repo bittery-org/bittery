@@ -21,7 +21,6 @@ use base64::{
 use bittery_crypto_core as crypto;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use subtle::ConstantTimeEq;
 
 const ES256: i32 = -7;
 const TRANSPORTS: [&str; 2] = ["internal", "hybrid"];
@@ -214,7 +213,7 @@ impl Runtime {
     ) -> Result<RuntimeResponse, RuntimeError> {
         let party = party_of(&asked.origin, asked.rp_id.as_deref())?;
         let password = asked.master_password.as_ref();
-        let is_verified = self.is_verified(session, &account_id, password).await?;
+        let is_verified = self.is_verified(session, password).await?;
         let client_data = ClientDataOf::core(false, &asked.challenge, &party.origin)?;
         let which = (&*asked.item_id, &*asked.credential_id);
         self.sign_in_with_passkey(session, account_id, &party, which, client_data, is_verified)
@@ -251,7 +250,7 @@ impl Runtime {
             return Ok(RuntimeResponse::PasskeyExists);
         }
         let password = asked.master_password.as_ref();
-        let is_verified = self.is_verified(session, &account_id, password).await?;
+        let is_verified = self.is_verified(session, password).await?;
         let making = Making {
             party: &party,
             user_id: &user_id,
@@ -307,31 +306,13 @@ impl Runtime {
     async fn is_verified(
         &self,
         session: &Session,
-        account_id: &AccountId,
         master_password: Option<&SecretString>,
     ) -> Result<bool, RuntimeError> {
         let Some(master_password) = master_password else {
             return Ok(false);
         };
-        let (storage, incarnation) = (&self.platform_storage, &session.scope.incarnation);
-        let metadata = storage.load_account_metadata(account_id, incarnation);
-        let metadata = metadata.await?.ok_or_else(local_access::sign_in_required)?;
-        let quick_unlock = storage.load_quick_unlock(account_id, incarnation);
-        let quick_unlock = quick_unlock
-            .await?
-            .ok_or_else(local_access::sign_in_required)?;
-        let derived = crypto::derive_keys(
-            master_password,
-            &quick_unlock.secret_key,
-            &crypto::normalize_email(&metadata.email),
-            &metadata.pinned_kdf_profile,
-        )
-        .map_err(|_| credentials_rejected())?;
-        let key = Zeroizing::new(derived.master_unlock_key);
-        if bool::from(key.ct_eq(&*session.keys.master_unlock_key)) {
-            return Ok(true);
-        }
-        Err(credentials_rejected())
+        self.require_password(session, master_password).await?;
+        Ok(true)
     }
 }
 

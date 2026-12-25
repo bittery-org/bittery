@@ -100,6 +100,51 @@ fn a_database_of_another_version_or_program_is_refused_until_it_is_replaced() {
     }
 }
 
+/// The app and its extension for AutoFill are two processes with one file.
+#[test]
+fn whoever_writes_waits_for_another_process_that_writes() {
+    let account = "a";
+    let writes = [
+        serde_json::json!({ "type": "commit", "commit": {
+            "accountId": account, "expectedMark": "1",
+            "head": { "mark": "2", "payload": "head" }, "put": [], "delete": []
+        } }),
+        serde_json::json!({ "type": "deleteAccount", "accountId": account }),
+        serde_json::json!({ "type": "wipeDevice" }),
+    ];
+    let while_another_writes = |file: &TemporaryFile, act: &(dyn Fn() + Sync)| {
+        let other = rusqlite::Connection::open(&file.0).unwrap();
+        other.execute_batch("BEGIN IMMEDIATE;").unwrap();
+        std::thread::scope(|scope| {
+            let acting = scope.spawn(act);
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            assert!(!acting.is_finished());
+            other.execute_batch("COMMIT;").unwrap();
+            acting.join().unwrap();
+        });
+    };
+    for write in writes {
+        let file = TemporaryFile::new();
+        let store = SqliteReplica::open(&file.0).unwrap();
+        let first = rusqlite::Connection::open(&file.0).unwrap();
+        let head = "INSERT INTO heads VALUES ('a', '1', 'head');";
+        first.execute_batch(head).unwrap();
+        while_another_writes(&file, &|| {
+            let request = serde_json::from_value(write.clone()).unwrap();
+            let answer = now(store.invoke(request)).unwrap();
+            assert_ne!(
+                answer,
+                ReplicaPersistenceResponse::Committed { applied: false }
+            );
+        });
+    }
+    // Both start for the first time.
+    let file = TemporaryFile::new();
+    while_another_writes(&file, &|| {
+        SqliteReplica::open(&file.0).unwrap();
+    });
+}
+
 /// Core finds a damaged row and decides what it means. The adapter only must not hide it.
 #[test]
 fn a_damaged_sqlite_row_is_loaded_like_any_other() {

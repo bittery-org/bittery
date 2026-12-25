@@ -208,6 +208,7 @@ impl JobRunner {
         self.shutdown_tx.send_replace(true);
     }
 
+    #[cfg(test)]
     pub(crate) fn shutdown_receiver(&self) -> watch::Receiver<bool> {
         self.shutdown_tx.subscribe()
     }

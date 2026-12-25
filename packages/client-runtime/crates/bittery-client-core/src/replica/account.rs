@@ -407,8 +407,8 @@ impl AccountState {
             .insert(kept.operation_id.clone(), Arc::new(kept));
     }
 
-    /// Whether an earlier change has to arrive first. Changes of one Item, and those of a Vault and
-    /// what is in it or leaves it, keep their order.
+    /// Whether an earlier change has to arrive at the Server first. Changes of one Item, and those of a
+    /// Vault and what is in it or leaves it, keep their order.
     pub(crate) fn waits_for_another(&self, operation: &OperationRecord) -> bool {
         let concerns_a_vault = |operation: &OperationRecord| {
             matches!(
@@ -421,7 +421,8 @@ impl AccountState {
             one.vault_ids().iter().any(|id| of_the_other.contains(id))
         };
         self.waiting().any(|earlier| {
-            earlier.position < operation.position
+            !earlier.applied
+                && earlier.position < operation.position
                 && match (earlier.target.item_id(), operation.target.item_id()) {
                     (Some(earlier), Some(item)) if earlier == item => true,
                     _ => {
