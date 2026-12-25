@@ -147,7 +147,6 @@ updates:
     directories:
       - "/apps/server"
       - "/apps/web"
-      - "/deploy/railway"
     schedule:
       interval: weekly
       day: monday

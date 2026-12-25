@@ -50,6 +50,8 @@ It then creates an annotated `vX.Y.Z` tag on the merge commit and dispatches the
 
 The release workflow validates the tag against the repository before building anything. It then builds and publishes the server and web container images, desktop installers, browser extension archive, checksums, provenance attestations, and GitHub Release.
 
+Then change the release in the template for Railway, see [its README](deploy/railway/README.md#with-every-release).
+
 ## Release notes and changelog
 
 GitHub generates release notes from pull requests merged since the previous release. `.github/release.yml` groups those changes into Security, Features, Fixes, Maintenance, and Other changes.

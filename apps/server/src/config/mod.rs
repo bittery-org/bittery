@@ -68,6 +68,8 @@ pub struct S3Config {
     pub bucket: String,
     pub access_key_id: String,
     pub secret_access_key: String,
+    /// The bucket is a subdomain of the endpoint, and otherwise the first part of the path.
+    pub is_bucket_in_host: bool,
 }
 
 #[derive(Clone)]
@@ -212,6 +214,15 @@ impl Config {
                     bucket,
                     access_key_id,
                     secret_access_key,
+                    is_bucket_in_host: match optional(&mut lookup, "BITTERY_STORAGE_URL_STYLE")
+                        .as_deref()
+                    {
+                        None | Some("path") => false,
+                        Some("virtual") => true,
+                        Some(_) => {
+                            return Err(invalid("BITTERY_STORAGE_URL_STYLE", "path or virtual"))
+                        }
+                    },
                 })
             }
             _ => {
@@ -588,6 +599,46 @@ mod tests {
             assert!(error.contains("BITTERY_DOOR_KEY") && error.contains("/dev/urandom"));
             assert!(!error.contains("k7qm"));
         }
+    }
+
+    /// The template of Railway starts without a question, so it has to bring everything by itself.
+    #[test]
+    fn the_template_for_railway_starts_the_server() {
+        let template: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../deploy/railway/template.json")).unwrap();
+        let services = template["services"].as_array().unwrap();
+        let server = services.iter().find(|it| it["name"] == "Server").unwrap();
+        let made = regex::Regex::new(r#"\$\{\{secret\((\d+)(?:, "(\w+)")?\)\}\}"#).unwrap();
+        let named = regex::Regex::new(r"\$\{\{[^}]+\}\}").unwrap();
+        let values: std::collections::HashMap<String, String> = server["variables"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .map(|(name, variable)| {
+                // What Railway puts in there when somebody uses the template.
+                let value = variable["value"].as_str().unwrap();
+                let value = made.replace_all(value, |found: &regex::Captures| {
+                    let signs = found.get(2).map_or("x", |signs| signs.as_str());
+                    signs
+                        .chars()
+                        .cycle()
+                        .take(found[1].parse().unwrap())
+                        .collect::<String>()
+                });
+                (
+                    name.clone(),
+                    named.replace_all(&value, "named.example").into_owned(),
+                )
+            })
+            .chain([("NODE_ENV".to_owned(), "production".to_owned())])
+            .collect();
+
+        let config = Config::from_lookup(|name| values.get(name).cloned()).unwrap();
+        assert_eq!(config.server.port, 3000);
+        assert_eq!(config.server.web_app_url, "https://named.example");
+        assert_eq!(config.server.trust_proxy_mode, TrustProxyMode::Forwarded);
+        assert!(config.redis.url.is_some());
+        assert!(config.storage.s3.unwrap().is_bucket_in_host);
     }
 
     #[test]
