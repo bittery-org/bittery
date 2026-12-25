@@ -31,6 +31,15 @@ class ChooseViewModel(
 	val fitting
 		get() = found?.logins
 
+	/**
+	 * Logins of the same machine at home. Android does not say at which port the page is, so somebody has to say which
+	 * service it is.
+	 */
+	val sameHost
+		get() = found?.sameHost.orEmpty()
+	val isPortOpen
+		get() = found?.isPortOpen == true
+
 	/** The page only looks like one that a Login belongs to. */
 	val isSuspicious
 		get() = found?.similar?.isSuspicious == true
@@ -53,7 +62,7 @@ class ChooseViewModel(
 		viewModelScope.launch { found = desk.find(asking) }
 	}
 
-	fun pick(login: LoginForPage) = pick(Picked(login.chosen, login.title, login.address.ifEmpty { null }, isForeign = false))
+	fun pick(login: LoginForPage) = pick(Picked(login.chosen, login.title, login.address.ifEmpty { null }, isForeign = login !in fitting.orEmpty()))
 
 	fun pick(accountId: String, item: ListedItem) {
 		val login = ChosenLogin(accountId, item.itemId)

@@ -35,6 +35,7 @@ import kotlinx.coroutines.launch
  */
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 class PasskeyActivity : PrivateActivity() {
+	override val isOpenedByOthers = true
 	/** The Account that has to prove who holds the phone, and what happens then. */
 	private class Proof(val accountId: String, val goOn: () -> Unit)
 

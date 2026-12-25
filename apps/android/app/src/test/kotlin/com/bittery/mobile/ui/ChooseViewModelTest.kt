@@ -38,6 +38,7 @@ import org.junit.Test
 class ChooseViewModelTest {
 	private val asked = mutableListOf<RuntimeRequest>()
 	private var filled: Map<FieldUse, String>? = null
+	private var isAtHome = false
 	private val app = Asking.App(PhoneApp(listOf("ab".repeat(32)), "example.game"), "The game")
 	private val fitting =
 		LoginForPage("lena", "https://shop.example", canAddAddress = true, isExact = true, itemId = "shop", losesEncryption = false, otherPeople = 0, title = "Shop", userName = "lena", vaultId = "home", vaultName = "Home")
@@ -47,7 +48,7 @@ class ChooseViewModelTest {
 				asked += request
 				return RuntimeOutcome.Succeeded(
 					when (request) {
-						is RuntimeRequest.FindLogins, is RuntimeRequest.FindLoginsForApp -> RuntimeResponse.LoginsFound(LoginsForPage(listOf(fitting)))
+						is RuntimeRequest.FindLogins, is RuntimeRequest.FindLoginsForApp -> RuntimeResponse.LoginsFound(if (isAtHome) LoginsForPage(isPortOpen = true, logins = emptyList(), sameHost = listOf(fitting)) else LoginsForPage(logins = listOf(fitting)))
 						is RuntimeRequest.FillIn, is RuntimeRequest.FillInApp -> RuntimeResponse.FilledIn(hasMore = false, values = listOf(FilledValue("secret", PageValue.Password)))
 						else -> RuntimeResponse.Noted
 					},
@@ -105,6 +106,17 @@ class ChooseViewModelTest {
 	fun `what somebody typed into a page in an app takes the place of nothing`() = runBlocking {
 		LoginDesk(core).whatToSave(Typed(Asking.Page("https://shop.example", "example.game", "The game"), "lena", "new"), accountId = null)
 		assertEquals(emptyList<String>(), (asked.single() as RuntimeRequest.FindWhatToSaveForApp).app.certificates)
+	}
+
+	@Test
+	fun `a service at home is filled in only after somebody has compared the address`() {
+		isAtHome = true
+		val model = choosing(Asking.Website("https://nas.home"))
+		assertEquals(emptyList<LoginForPage>(), model.fitting)
+		model.pick(model.sameHost.single())
+		assertNull(filled)
+		model.fill(checkNotNull(model.picked))
+		assertEquals(true, asked.filterIsInstance<RuntimeRequest.FillIn>().single().isForeign)
 	}
 
 	@Test

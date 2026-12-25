@@ -7,12 +7,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -64,6 +66,7 @@ private fun New(model: SaveViewModel) {
 	Field(model.title, stringResource(R.string.item_value_name))
 	if (model.userName.isNotEmpty())
 		Column(Modifier.fillMaxWidth().surface(Shapes.inner, look.well, look.shadowWell).padding(horizontal = 16.dp, vertical = 10.dp)) { Fact(stringResource(R.string.item_step_username), model.userName) }
+	model.address?.let { Field(it, stringResource(R.string.server_step_address), hint = stringResource(R.string.mobile_fill_port_hint), keyboard = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri)) }
 	model.places?.let { VaultLine(model.vaultId, it, onChoose = { id -> model.vaultId = id }) }
 	val asking = model.asking
 	if (asking is Asking.App && asking.app.certificates.isNotEmpty()) SwitchRow(stringResource(R.string.mobile_fill_remember, asking.label), model.isRemembered) { model.isRemembered = it }
