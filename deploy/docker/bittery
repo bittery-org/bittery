@@ -145,7 +145,7 @@ check() {
     sleep 2
   done
   fail "  ✗ ${problem}
-    Then try again with: ./bittery check"
+    Then try again with: docker compose up -d && ./bittery check"
 }
 
 # ── Backup ─────────────────────────────────────────────────

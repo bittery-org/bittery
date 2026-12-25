@@ -1,7 +1,12 @@
+# Docker keeps every line for ever if nobody says otherwise. This one keeps the newest 100 MB of each service.
+x-log: &log
+  driver: local
+
 services:
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
+    logging: *log
     ports:
       - "80:80"
       - "443:443"
@@ -27,6 +32,7 @@ services:
   server:
     image: ghcr.io/bittery-org/bittery-server:${BITTERY_RELEASE:?BITTERY_RELEASE must pin an exact release}
     restart: unless-stopped
+    logging: *log
     environment:
       - DATABASE_URL=${DATABASE_URL:-postgresql://bittery:${DB_PASSWORD:-}@postgres:5432/bittery}
       - DATABASE_MAX_CONNECTIONS=${DATABASE_MAX_CONNECTIONS:-5}
@@ -76,12 +82,14 @@ services:
       test: ["CMD", "wget", "-q", "--spider", "http://localhost:3000/healthz"]
       interval: 10s
       timeout: 5s
-      start_period: 15s
+      # As long as nothing is wrong, the first answer counts at once.
+      start_period: 5m
       retries: 3
 
   web:
     image: ghcr.io/bittery-org/bittery-web:${BITTERY_RELEASE:?BITTERY_RELEASE must pin an exact release}
     restart: unless-stopped
+    logging: *log
     healthcheck:
       # 127.0.0.1, not `localhost`: the web image's busybox wget only tries the
       # first address getaddrinfo returns ([::1]) and nginx listens on IPv4 only.
@@ -99,6 +107,7 @@ services:
     # its own that has crashed, and start anew. So something else is the first process here.
     init: true
     restart: unless-stopped
+    logging: *log
     profiles:
       - builtin-db
     environment:
@@ -113,6 +122,8 @@ services:
       test: ["CMD-SHELL", "pg_isready -U bittery -d bittery"]
       interval: 5s
       timeout: 3s
+      # A small computer needs a while to make a new database.
+      start_period: 5m
       retries: 5
 
   # Optional S3 storage for attachments and images — activate with: docker compose --profile storage up -d
@@ -121,6 +132,7 @@ services:
   storage:
     image: pgsty/silo:RELEASE.2026-12-16T00-00-00Z
     restart: unless-stopped
+    logging: *log
     profiles:
       - storage
     # Without credentials Silo would start with its well-known defaults, so refuse that.
