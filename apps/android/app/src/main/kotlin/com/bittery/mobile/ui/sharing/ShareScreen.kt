@@ -13,6 +13,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -20,9 +21,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -52,6 +55,7 @@ import com.bittery.mobile.ui.components.Sign
 import com.bittery.mobile.ui.components.SignButton
 import com.bittery.mobile.ui.components.Spinner
 import com.bittery.mobile.ui.components.Switch
+import com.bittery.mobile.ui.components.stopsTouch
 import com.bittery.mobile.ui.items.ItemSubPage
 import com.bittery.mobile.ui.text
 import com.bittery.mobile.ui.theme.Shapes
@@ -77,7 +81,10 @@ class ShareActions(
 fun ShareScreen(model: ShareViewModel, offline: OfflineStatus?, actions: ShareActions) {
 	val item by model.item.collectAsStateWithLifecycle()
 	var isLeaving by remember { mutableStateOf(false) }
-	val lost = model.links.filter { it.url != null && !it.isCopied }
+	val focus = LocalFocusManager.current
+	LaunchedEffect(model.isCreating) { if (model.isCreating) focus.clearFocus() }
+	// A link that is on its way would be there without anybody who has it.
+	val lost = if (model.isCreating) model.asked else model.links.filter { it.url != null && !it.isCopied }.map { it.email }
 	var goOn by remember { mutableStateOf(actions.onBack) }
 	fun leave(go: () -> Unit) {
 		goOn = go
@@ -88,7 +95,7 @@ fun ShareScreen(model: ShareViewModel, offline: OfflineStatus?, actions: ShareAc
 		if (model.links.isEmpty()) LinkForm(model, item?.content?.hasTotp == true, offline, actions) else NewLinks(model, actions, ::leave)
 	}
 	if (isLeaving) {
-		val isForMany = model.links.size > 1
+		val isForMany = lost.size > 1 || model.links.size > 1
 		Question(
 			stringResource(if (isForMany) R.string.share_leave_many_title else R.string.share_leave_title),
 			stringResource(R.string.share_leave),
@@ -96,7 +103,7 @@ fun ShareScreen(model: ShareViewModel, offline: OfflineStatus?, actions: ShareAc
 			onLeave = { isLeaving = false },
 			cancel = stringResource(if (isForMany) R.string.share_stay_many else R.string.share_stay),
 			text =
-				if (isForMany) stringResource(R.string.share_leave_many_text, lost.joinToString(", ") { it.email.orEmpty() })
+				if (isForMany) stringResource(R.string.share_leave_many_text, lost.joinToString(", ") { it.orEmpty() })
 				else stringResource(R.string.share_leave_text),
 		)
 	}
@@ -104,6 +111,26 @@ fun ShareScreen(model: ShareViewModel, offline: OfflineStatus?, actions: ShareAc
 
 @Composable
 private fun LinkForm(model: ShareViewModel, hasTotp: Boolean, offline: OfflineStatus?, actions: ShareActions) {
+	// The link is made with what was chosen when somebody pressed the button.
+	Column(if (model.isCreating) Modifier.stopsTouch().clearAndSetSemantics {} else Modifier, Arrangement.spacedBy(12.dp)) { LinkChoices(model, hasTotp, actions) }
+	if (offline != null) WithSign(R.drawable.lucide_wifi_off, stringResource(R.string.share_offline))
+	model.problem?.let { Problem(stringResource(it)) }
+	val count = if (model.isForPeople) model.addresses.size else 1
+	Button(
+		if (count > 1) stringResource(R.string.share_create_many, count) else stringResource(R.string.share_create),
+		model::create,
+		Modifier.padding(top = 4.dp),
+		ButtonKind.Main,
+		ButtonSize.Wide,
+		isEnabled = offline == null,
+		busy = if (model.isCreating) stringResource(R.string.share_creating) else null,
+	)
+	if (actions.onShareWithTeam != null)
+		Button(stringResource(R.string.share_with_team), actions.onShareWithTeam, Modifier.fillMaxWidth(), ButtonKind.Quiet, sign = R.drawable.lucide_users, isEnabled = !model.isCreating)
+}
+
+@Composable
+private fun LinkChoices(model: ShareViewModel, hasTotp: Boolean, actions: ShareActions) {
 	Text(stringResource(R.string.share_intro), color = look.inkSoft)
 	OpenLinks(model.earlier, model.item.collectAsStateWithLifecycle().value?.listed?.title.orEmpty(), actions.onShowLinks)
 	NameAbove(stringResource(R.string.share_who)) {
@@ -128,20 +155,6 @@ private fun LinkForm(model: ShareViewModel, hasTotp: Boolean, offline: OfflineSt
 			Choice(R.string.share_code, stringResource(if (model.hasCode) R.string.share_code_on else R.string.share_code_off), model.hasCode) { model.hasCode = it }
 	}
 	if (model.hasCode) WithSign(R.drawable.lucide_circle_alert, stringResource(R.string.share_code_warning))
-	if (offline != null) WithSign(R.drawable.lucide_wifi_off, stringResource(R.string.share_offline))
-	model.problem?.let { Problem(stringResource(it)) }
-	val count = if (model.isForPeople) model.addresses.size else 1
-	Button(
-		if (count > 1) stringResource(R.string.share_create_many, count) else stringResource(R.string.share_create),
-		model::create,
-		Modifier.padding(top = 4.dp),
-		ButtonKind.Main,
-		ButtonSize.Wide,
-		isEnabled = offline == null,
-		busy = if (model.isCreating) stringResource(R.string.share_creating) else null,
-	)
-	if (actions.onShareWithTeam != null)
-		Button(stringResource(R.string.share_with_team), actions.onShareWithTeam, Modifier.fillMaxWidth(), ButtonKind.Quiet, sign = R.drawable.lucide_users)
 }
 
 @Composable
@@ -266,7 +279,7 @@ private fun whatHolds(model: ShareViewModel, first: MadeLink): String {
 			else -> stringResource(R.string.share_says_person, first.email)
 		}
 	val once =
-		if (!model.isOnce) stringResource(if (isForMany) R.string.share_says_end_many else R.string.share_says_end, moment)
+		if (model.terms?.isOnce != true) stringResource(if (isForMany) R.string.share_says_end_many else R.string.share_says_end, moment)
 		else if (isForMany) stringResource(R.string.share_says_once_each) + " " + stringResource(R.string.share_says_once_end_many, moment)
 		else stringResource(R.string.share_says_once) + " " + stringResource(R.string.share_says_once_end, moment)
 	return "$who $once"
