@@ -222,7 +222,9 @@ struct MainView: View {
 	@ViewBuilder private func opened(_ place: Place, in main: MainPlace) -> some View {
 		switch place {
 		case .settings:
-			SettingsView(core: core, account: account, messages: messages) { isLeaving = true }
+			SettingsView(
+				core: core, account: account, messages: messages, vaults: vaults, team: team, isTravelling: isTravelling, onDeleted: root.noteDeleted,
+				onLogOut: { isLeaving = true })
 				.background { AppGround().ignoresSafeArea() }
 		case .trash:
 			TrashView(core: core, accountId: account.accountId, messages: messages, vaults: vaults)

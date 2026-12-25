@@ -34,6 +34,8 @@ actor NativeCoreClient: CoreClient {
 			if case .succeeded(.localDataReset) = outcome { leave(core) }
 			return outcome
 		} catch {
+			// `iosSurface` names what the app asks and what it understands, and nothing else notices a missing answer.
+			if error is DecodingError { assertionFailure("Core has answered something that this app does not know") }
 			return .failed(RuntimeError(code: code(of: error), message: ""))
 		}
 	}

@@ -98,7 +98,7 @@ struct TeamTests {
 		#expect(ago("2026-12-25T11:59:40Z", now: now) == String(localized: .timeJustNow))
 		#expect(ago("2026-12-25T11:48:00Z", now: now).contains("12"))
 		#expect(ago("2026-12-22T11:00:00Z", now: now).contains("3"))
-		#expect(deviceName("Firefox on Windows", browser: "Firefox", system: "Windows") == String(localized: .deviceSoftware(browser: "Firefox", system: "Windows")))
-		#expect(deviceName("Werkstatt-PC", browser: "Firefox", system: "Windows") == "Werkstatt-PC")
+		#expect(nameOfDevice("Firefox on Windows", browser: "Firefox", system: "Windows") == String(localized: .deviceSoftware(browser: "Firefox", system: "Windows")))
+		#expect(nameOfDevice("Werkstatt-PC", browser: "Firefox", system: "Windows") == "Werkstatt-PC")
 	}
 }

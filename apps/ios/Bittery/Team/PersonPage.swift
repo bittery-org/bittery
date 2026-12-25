@@ -194,7 +194,7 @@ struct PersonPage: View {
 		return Unfolding(label: .devices, summary: summary) {
 			ForEach(all, id: \.id) { device in
 				VStack(alignment: .leading, spacing: 0) {
-					Text(verbatim: deviceName(device.deviceName, browser: device.browserName, system: device.osName)).writing(.row)
+					Text(verbatim: nameOfDevice(device.deviceName, browser: device.browserName, system: device.osName)).writing(.row)
 					Text(.deviceLast(when: ago(device.lastActiveAt))).writing(.small).foregroundStyle(look.inkSoft)
 				}
 			}
