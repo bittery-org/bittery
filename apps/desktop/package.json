@@ -20,6 +20,7 @@
 		"@bittery/api-contract": "workspace:*",
 		"@bittery/app": "workspace:*",
 		"@bittery/client-runtime": "workspace:*",
+		"@bittery/i18n": "workspace:*",
 		"@bittery/shared": "workspace:*",
 		"@bittery/ui": "workspace:*",
 		"@tailwindcss/vite": "catalog:",

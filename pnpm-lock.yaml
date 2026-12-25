@@ -298,6 +298,9 @@ importers:
       '@bittery/client-runtime':
         specifier: workspace:*
         version: link:../../packages/client-runtime
+      '@bittery/i18n':
+        specifier: workspace:*
+        version: link:../../packages/i18n
       '@bittery/shared':
         specifier: workspace:*
         version: link:../../packages/shared
