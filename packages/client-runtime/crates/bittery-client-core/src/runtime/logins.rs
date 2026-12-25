@@ -247,6 +247,9 @@ impl Runtime {
         if self.unlocked_accounts().is_empty() {
             return Answer::from(Ok(what_to_save(WhatToSave::Locked)));
         }
+        if self.is_quiet(&page) {
+            return nothing();
+        }
         let user_name = typed.user_name.trim().to_lowercase();
         let mut is_known = false;
         let mut changed = Vec::new();

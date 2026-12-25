@@ -1099,6 +1099,15 @@ export interface RuntimeClient {
 		accountId: string,
 		options?: RuntimeCallOptions,
 	): Promise<readonly MadePassword[]>;
+	/** Whether `findWhatToSave` stays silent on the website of this page. Only on this Device. */
+	setQuietWebsite(
+		input: Omit<Extract<RuntimeRequest, { type: "setQuietWebsite" }>, "type">,
+	): Promise<void>;
+	/** The last one first. */
+	quietWebsites(
+		accountId: string,
+		options?: RuntimeCallOptions,
+	): Promise<readonly string[]>;
 	/**
 	 * Whether Core asks Have I Been Pwned about the passwords on this Device. Ask the person first: the
 	 * service gets five characters of a hash and sees the address of the Device.
@@ -2065,6 +2074,17 @@ export function createRuntimeClient(
 				callOptions,
 			);
 			return passwords;
+		},
+		async setQuietWebsite(input) {
+			await call({ type: "setQuietWebsite", ...input }, "noted", undefined);
+		},
+		async quietWebsites(accountId, callOptions) {
+			const { websites } = await call(
+				{ type: "readQuietWebsites", accountId },
+				"quietWebsites",
+				callOptions,
+			);
+			return websites;
 		},
 		async setLeakCheck(accountId, isOn) {
 			await call({ type: "setLeakCheck", accountId, isOn }, "noted", undefined);

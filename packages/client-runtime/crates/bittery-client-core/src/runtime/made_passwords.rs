@@ -1,12 +1,10 @@
 //! The passwords that Bittery made lately. Whoever sets one on a website and is locked out before it is
 //! saved finds it here again, and the Item that waits for it says so.
 //!
-//! They are on this Device only, sealed under the master unlock key like every other note. A new master
-//! password makes them unreadable, and then the list starts again empty.
+//! They are on this Device only, see `sealed_notes`.
 use super::vault_key::VaultKeyMaterial;
 use super::*;
 use crate::{protocol::MadePassword, websites, PublicItemDraft, SecretString};
-use bittery_crypto_core::{decrypt_with_aad, encrypt_with_aad, AadContext};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -45,34 +43,13 @@ fn password_of(session: &Session, item_id: &str) -> Option<String> {
     Some(hex::encode(Sha256::digest(password)))
 }
 
-fn scope_of(state: &AccountState) -> AadContext {
-    AadContext {
-        vault_id: String::new(),
-        entity_id: state.account_id.as_str().into(),
-        entity_type: "made_passwords".into(),
-        version: 1,
-        user_id: state.user_id.clone(),
-    }
-}
+const KIND: &str = "made_passwords";
 
 /// The newest first, without what is too old. Another setting of the clock keeps them longer.
 fn open(state: &AccountState, keys: &VaultKeyMaterial, now: u64) -> Vec<Note> {
-    let notes = state.made_passwords.as_ref().and_then(|sealed| {
-        let sealed = serde_json::from_str(sealed).ok()?;
-        let key = keys.master_unlock_key.as_slice();
-        let notes = decrypt_with_aad(&sealed, key, &scope_of(state)).ok()?;
-        serde_json::from_str::<Vec<Note>>(&Zeroizing::new(notes)).ok()
-    });
-    let mut notes = notes.unwrap_or_default();
+    let mut notes: Vec<Note> = sealed_notes::open(state, keys, KIND, state.made_passwords.as_ref());
     notes.retain(|note| now.saturating_sub(note.at) < DAYS_30_MS);
     notes
-}
-
-fn seal(state: &AccountState, keys: &VaultKeyMaterial, notes: &[Note]) -> Option<String> {
-    let notes = Zeroizing::new(serde_json::to_string(notes).ok()?);
-    let key = keys.master_unlock_key.as_slice();
-    let sealed = encrypt_with_aad(&notes, key, &scope_of(state)).ok()?;
-    serde_json::to_string(&sealed).ok()
 }
 
 impl Runtime {
@@ -126,9 +103,7 @@ impl Runtime {
                     others <= MOST
                 }
             });
-            let sealed = seal(state, &session.keys, &notes);
-            state.made_passwords =
-                Some(sealed.ok_or_else(|| startup_invariant("a note was not sealed"))?);
+            state.made_passwords = Some(sealed_notes::seal(state, &session.keys, KIND, &notes)?);
             Ok(())
         })
         .await?;

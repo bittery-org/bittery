@@ -85,6 +85,7 @@
 	"readItemValue": ["itemValueRead"],
 	"readKeyWords": ["keyWordsRead"],
 	"readMadePasswords": ["madePasswords"],
+	"readQuietWebsites": ["quietWebsites"],
 	"readSecretKeyHint": ["secretKeyHintRead"],
 	"readServerAddress": ["serverAddress"],
 	"readTeamAdmin": ["teamAdmin"],
@@ -124,6 +125,7 @@
 	"setLoginAddress": ["accepted", "itemEditNotSaved"],
 	"setLoginPassword": ["accepted", "itemEditNotSaved"],
 	"setMasterPasswordReentryPeriod": ["masterPasswordReentryPeriod"],
+	"setQuietWebsite": ["noted"],
 	"setShareLinksOpen": ["shareLinksOpenSet"],
 	"setTeamImage": ["teamUpdated"],
 	"setTeamInvitationVaults": [

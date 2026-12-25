@@ -206,12 +206,19 @@ async fn nothing_from_before_a_journey_comes_along() {
     device.settle().await;
     device.request(note("made-1", None)).await.unwrap();
     device.request(take_along("bank", "made-2")).await.unwrap();
+    let quiet = RuntimeRequest::SetQuietWebsite {
+        account_id: account(),
+        address: "https://shop.example".into(),
+        is_quiet: true,
+    };
+    device.request(quiet).await.unwrap();
 
     device.server.hide_vaults(&["vault-2"]);
     device.settle().await;
     assert!(made(&device).await.unwrap().is_empty());
     let state = device.runtime.require_snapshot(&account()).unwrap();
     assert!(state.made_passwords.is_none(), "not even sealed");
+    assert!(state.quiet_websites.is_none(), "it names websites as well");
 
     // What is made on the way stays, also after the next unlock.
     device.request(note("made-3", None)).await.unwrap();

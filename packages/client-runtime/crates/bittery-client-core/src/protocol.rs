@@ -857,6 +857,18 @@ pub enum RuntimeRequest {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
+    /// Whether `FindWhatToSave` stays silent on the website of this page. Only on this Device.
+    SetQuietWebsite {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        address: String,
+        is_quiet: bool,
+    },
+    /// Answers `QuietWebsites`, the last one first.
+    ReadQuietWebsites {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+    },
     /// Whether Core asks Have I Been Pwned about the passwords on this Device. It sends five characters
     /// of a hash, and the service sees the address of this Device.
     SetLeakCheck {
@@ -1360,6 +1372,8 @@ impl fmt::Debug for RuntimeRequest {
             Self::NoteVaultOpened { .. } => formatter.write_str("NoteVaultOpened([redacted])"),
             Self::NoteMadePassword { .. } => formatter.write_str("NoteMadePassword([redacted])"),
             Self::ReadMadePasswords { .. } => formatter.write_str("ReadMadePasswords([redacted])"),
+            Self::SetQuietWebsite { .. } => formatter.write_str("SetQuietWebsite([redacted])"),
+            Self::ReadQuietWebsites { .. } => formatter.write_str("ReadQuietWebsites([redacted])"),
             Self::SetLeakCheck { is_on, .. } => formatter
                 .debug_struct("SetLeakCheck")
                 .field("is_on", is_on)
@@ -1620,6 +1634,8 @@ impl RuntimeRequest {
             | Self::NoteVaultOpened { account_id, .. }
             | Self::NoteMadePassword { account_id, .. }
             | Self::ReadMadePasswords { account_id }
+            | Self::SetQuietWebsite { account_id, .. }
+            | Self::ReadQuietWebsites { account_id }
             | Self::NotePasswordHandled { account_id, .. }
             | Self::SetLeakCheck { account_id, .. }
             | Self::SearchItems { account_id, .. }
@@ -2991,6 +3007,9 @@ pub enum RuntimeResponse {
     Noted,
     MadePasswords {
         passwords: Vec<MadePassword>,
+    },
+    QuietWebsites {
+        websites: Vec<String>,
     },
     FilledIn {
         /// Only what was asked for and what the Item has.

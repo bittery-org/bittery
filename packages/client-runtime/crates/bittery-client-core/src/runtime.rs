@@ -55,9 +55,11 @@ mod private_item_commands;
 mod projections;
 #[cfg(feature = "mobile")]
 mod protects;
+mod quiet_websites;
 mod renewal;
 mod reseal;
 mod rotation;
+mod sealed_notes;
 mod session;
 mod share_management;
 mod shown_items;
@@ -870,6 +872,10 @@ impl Runtime {
                     .await
             }
             Request::ReadMadePasswords { .. } => self.made_passwords(session),
+            Request::SetQuietWebsite {
+                address, is_quiet, ..
+            } => self.set_quiet_website(session, &address, is_quiet).await,
+            Request::ReadQuietWebsites { .. } => self.quiet_websites(session),
             request @ Request::FillIn { .. } => self.fill_in(session, request).await,
             Request::UsePasskey {
                 account_id,

@@ -408,6 +408,9 @@ type: "noted"
 passwords: MadePassword[]
 type: "madePasswords"
 } | {
+type: "quietWebsites"
+websites: string[]
+} | {
 /**
  * Something of the Login is still to come, see `FillInNext`.
  */
@@ -1274,6 +1277,14 @@ waitsFor: (string | null)
 } | {
 accountId: string
 type: "readMadePasswords"
+} | {
+accountId: string
+address: string
+isQuiet: boolean
+type: "setQuietWebsite"
+} | {
+accountId: string
+type: "readQuietWebsites"
 } | {
 accountId: string
 isOn: boolean

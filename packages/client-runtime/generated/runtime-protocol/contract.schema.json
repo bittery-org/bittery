@@ -7628,6 +7628,50 @@
           ]
         },
         {
+          "description": "Whether `FindWhatToSave` stays silent on the website of this page. Only on this Device.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "address": {
+              "type": "string"
+            },
+            "isQuiet": {
+              "type": "boolean"
+            },
+            "type": {
+              "type": "string",
+              "const": "setQuietWebsite"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "address",
+            "isQuiet"
+          ]
+        },
+        {
+          "description": "Answers `QuietWebsites`, the last one first.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "readQuietWebsites"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId"
+          ]
+        },
+        {
           "description": "Whether Core asks Have I Been Pwned about the passwords on this Device. It sends five characters\nof a hash, and the service sees the address of this Device.",
           "type": "object",
           "properties": {
@@ -9880,6 +9924,26 @@
           "required": [
             "type",
             "passwords"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "quietWebsites"
+            },
+            "websites": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "websites"
           ]
         },
         {
