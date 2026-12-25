@@ -30,6 +30,8 @@ const NARROWEST_PX = 304;
 const WIDEST_PX = 384;
 const HIGHEST_PX = 344;
 const GAP_PX = 6;
+/** From pressing to letting go. */
+const SAME_CLICK_MS = 1_000;
 
 /** The b of the word Bittery. */
 const SIGN =
@@ -64,7 +66,9 @@ interface Place {
 let place: Place | undefined;
 
 export function offerTheList(): void {
-	const enter = ({ target, isTrusted }: Event) => {
+	/** The field that got the focus just now. The click for that says nothing new. */
+	let entered: { field: EventTarget; at: number } | undefined;
+	const enter = ({ target, isTrusted, type }: Event) => {
 		// A page that sets the focus itself has asked for nothing.
 		if (!isTrusted || !navigator.userActivation.isActive) return;
 		if (place?.field === target) return offer();
@@ -72,6 +76,11 @@ export function offerTheList(): void {
 		// A page can have hundreds of fields, and most clicks are for none of them.
 		if (!(target instanceof HTMLInputElement) || NOT_FILLED_IN.has(target.type))
 			return;
+		const now = performance.now();
+		const isSame =
+			entered?.field === target && now - entered.at < SAME_CLICK_MS;
+		entered = type === "focusin" ? { field: target, at: now } : undefined;
+		if (type === "click" && isSame) return;
 		if (stands(target) || knowsShown() || !isUnclear(target)) return;
 		// Somebody may have shown it before.
 		void learnShown().then(

@@ -42,6 +42,7 @@ export function labelOf(input: Control): string {
 		.filter(Boolean)
 		.map((id) => textOf(root.getElementById(id)));
 	const labels = Array.from(input.labels ?? [], (label) => {
+		if (!label.querySelector("select, button")) return textOf(label);
 		// A label around a list would bring all its options along.
 		const copy = label.cloneNode(true) as HTMLElement;
 		for (const control of copy.querySelectorAll("select, button")) {
@@ -208,6 +209,7 @@ export function alphaOf(color: string): number {
 
 export function describe(input: Control): FieldDescription {
 	const isInput = input instanceof HTMLInputElement;
+	let isVisible: boolean | undefined;
 	return {
 		type: input.type,
 		autocomplete: input.getAttribute("autocomplete") ?? "",
@@ -218,11 +220,14 @@ export function describe(input: Control): FieldDescription {
 			isInput ? input.placeholder : "",
 		].join(" "),
 		maxLength: isInput ? input.maxLength : -1,
-		isVisible:
-			!input.disabled &&
-			!(isInput && input.readOnly) &&
-			!input.closest("[aria-hidden=true]") &&
-			isFieldVisible(input),
+		isVisible: () => {
+			isVisible ??=
+				!input.disabled &&
+				!(isInput && input.readOnly) &&
+				!input.closest("[aria-hidden=true]") &&
+				isFieldVisible(input);
+			return isVisible;
+		},
 	};
 }
 
