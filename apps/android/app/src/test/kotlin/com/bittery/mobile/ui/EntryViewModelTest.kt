@@ -41,6 +41,7 @@ import com.bittery.mobile.ui.items.entry.EntryViewModel
 import com.bittery.mobile.ui.items.entry.Line
 import com.bittery.mobile.ui.items.entry.NewFile
 import com.bittery.mobile.ui.items.entry.Saved
+import com.bittery.mobile.ui.items.entry.editable
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -50,6 +51,11 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -98,6 +104,7 @@ class EntryViewModelTest {
 			val answer =
 				when (request) {
 					is RuntimeRequest.SuggestItemValues -> RuntimeResponse.ItemValuesSuggested(suggest(request.written))
+					is RuntimeRequest.CountTwins -> RuntimeResponse.TwinsCounted(0)
 					is RuntimeRequest.ReadTotpLink ->
 						RuntimeResponse.TotpLinkRead(TotpSetup("lena", TotpAlgorithm.Sha256, 6, "Stripe", 30, KEY).takeIf { request.link.startsWith("otpauth://") })
 					is RuntimeRequest.ItemTotpKey -> RuntimeResponse.ItemTotpKey(KEY)
@@ -219,6 +226,55 @@ class EntryViewModelTest {
 			assertEquals(emptyList<RuntimeRequest>(), core.saved)
 		}
 	}
+
+	@Test
+	fun `what an old import has brought is still the same after somebody changes the name`() = runTest {
+		val strange =
+			listOf(
+				PublicItemDraft.CreditCard(CreditCardItemData(cardNumber = "ends in 4242", expiryDate = "someday", title = "Card")),
+				PublicItemDraft.CreditCard(CreditCardItemData(cardNumber = "42424242424242424242424242", expiryDate = "0829", pin = "12345678", title = "Card")),
+				PublicItemDraft.CreditCard(CreditCardItemData(cardNumber = "3782 822463 10005", expiryDate = "8/2029", title = "Card")),
+				PublicItemDraft.Identity(
+					IdentityItemData(dateOfBirth = "19840514", phoneNumbers = listOf(PhoneNumber("phone", "Fax", "0221 1")), title = "Lena"),
+				),
+				PublicItemDraft.Identity(IdentityItemData(dateOfBirth = "14.05.1984", ssn = "one\ntwo", title = "Lena")),
+				PublicItemDraft.Login(login.copy(password = "two\nlines", totpIssuer = null)),
+				PublicItemDraft.Login(
+					login.copy(
+						customFields =
+							listOf(
+								CustomField("a", "", CustomFieldKind.Text, "without a name"),
+								CustomField("b", "Shop", CustomFieldKind.Url, "https://shop.example"),
+								CustomField("c", "Mail", CustomFieldKind.Email, "lena@brandt.example"),
+							),
+						note = "an older kind of note",
+						totpDigits = 5,
+						totpPeriod = 300,
+						url = "HTTP://Old.example/ ",
+					),
+				),
+			)
+		for (draft in strange) {
+			val core = Notebook(draft, hasTotp = draft is PublicItemDraft.Login)
+			val model = open(core, "item")
+			model.write(Line.Title, "Another name")
+			assertTrue(model.save() is Saved.Done)
+			val sent = (core.saved.single() as RuntimeRequest.UpdateItem).draft
+			val expected = draft.editable(codeKey = null).let {
+				when (it) {
+					is EditableItemDraft.CreditCard -> EditableItemDraft.CreditCard(it.data.copy(title = "Another name"))
+					is EditableItemDraft.Identity -> EditableItemDraft.Identity(it.data.copy(title = "Another name"))
+					is EditableItemDraft.Login -> EditableItemDraft.Login(it.data.copy(title = "Another name"))
+					else -> it
+				}
+			}
+			assertEquals(expected.withoutEmpty(), sent.withoutEmpty())
+		}
+	}
+
+	/** Core reads an empty text where there was none as nothing. */
+	private fun EditableItemDraft.withoutEmpty(): Any =
+		Json.parseToJsonElement(Json.encodeToString(this)).jsonObject.getValue("data").jsonObject.filterValues { it != JsonPrimitive("") && it != JsonNull && it != JsonArray(emptyList()) }
 
 	@Test
 	fun `what was taken away can be brought back until the form is saved`() = runTest {

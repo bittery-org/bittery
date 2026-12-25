@@ -58,6 +58,9 @@ class Copying(private val core: CoreClient, private val clipboard: Clipboard, pr
 		noteUse(accountId, itemId)
 	}
 
+	/** A link opens an Item for whoever has it, so it leaves the clipboard again like a password. */
+	fun copyLink(place: String, text: String) = clipboard.copy(place, text, isSecret = true)
+
 	/** Also when somebody only opens the website. */
 	fun noteUse(accountId: String, itemId: String) {
 		scope.launch { core.request(RuntimeRequest.NoteItemUsed(accountId, itemId)) }

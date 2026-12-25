@@ -36,7 +36,14 @@ import kotlinx.coroutines.delay
 private const val SHOWN_MS = 5_000L
 
 /** [action] is offered as long as the message is there. */
-class Message(val text: String, val isProblem: Boolean = false, @StringRes val action: Int? = null, val onAction: () -> Unit = {})
+class Message(
+	val text: String,
+	val isProblem: Boolean = false,
+	@StringRes val action: Int? = null,
+	/** Until something else is said, for work that takes its time. */
+	val stays: Boolean = false,
+	val onAction: () -> Unit = {},
+)
 
 /** What the app has to say about something that somebody just did. One at a time, and the newest counts. */
 class Messages {
@@ -59,7 +66,7 @@ fun MessageLine(messages: Messages, modifier: Modifier = Modifier) {
 	val message = messages.shown
 	val accessibility = LocalAccessibilityManager.current
 	LaunchedEffect(message) {
-		if (message == null) return@LaunchedEffect
+		if (message == null || message.stays) return@LaunchedEffect
 		// Whoever needs more time to read or to press has said so in the settings of the phone.
 		val time = accessibility?.calculateRecommendedTimeoutMillis(SHOWN_MS, containsText = true, containsControls = message.action != null)
 		delay(time ?: SHOWN_MS)

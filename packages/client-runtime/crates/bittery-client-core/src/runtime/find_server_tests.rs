@@ -27,10 +27,14 @@ fn json_answer(body: &Value) -> Value {
 }
 
 fn metadata() -> Value {
+    metadata_with(&[])
+}
+
+fn metadata_with(capabilities: &[&str]) -> Value {
     json!({
         "serverRelease": "1.0.0",
         "api": {"preferredMajor": 1, "supportedMajors": [1]},
-        "capabilities": [],
+        "capabilities": capabilities,
         "limits": {
             "bulkImportBytes": "1",
             "bulkImportItems": 1,
@@ -59,6 +63,13 @@ async fn ask(answer: Value, request: RuntimeRequest) -> (RuntimeResponse, Vec<St
     (answer.unwrap(), asked)
 }
 
+fn found_without_mail(server_url: String) -> ServerSearch {
+    ServerSearch::Found {
+        server_url,
+        sends_mail: false,
+    }
+}
+
 async fn find(answer: Value, address: &str, confirmed: bool) -> (ServerSearch, Vec<String>) {
     let request = RuntimeRequest::FindServer {
         address: address.into(),
@@ -74,7 +85,7 @@ async fn find(answer: Value, address: &str, confirmed: bool) -> (ServerSearch, V
 async fn a_bittery_is_found_under_what_people_type() {
     let (found, asked) = find(json_answer(&metadata()), " bittery.brandt.example/ ", false).await;
     let server_url = "https://bittery.brandt.example".to_owned();
-    assert_eq!(found, ServerSearch::Found { server_url });
+    assert_eq!(found, found_without_mail(server_url));
     assert_eq!(
         asked,
         [
@@ -85,16 +96,23 @@ async fn a_bittery_is_found_under_what_people_type() {
 }
 
 #[tokio::test]
+async fn a_server_says_whether_it_sends_mail() {
+    let answer = json_answer(&metadata_with(&["attachments", "mail"]));
+    let (found, _) = find(answer, "bittery.brandt.example", false).await;
+    let ServerSearch::Found { sends_mail, .. } = found else {
+        panic!("it is there")
+    };
+    assert!(sends_mail);
+}
+
+#[tokio::test]
 async fn nobody_is_asked_without_encryption_before_the_person_agrees() {
     let address = "http://nas.brandt.example";
     let (found, asked) = find(json_answer(&metadata()), address, false).await;
     assert_eq!((found, asked.len()), (ServerSearch::NotEncrypted, 0));
     let (found, asked) = find(json_answer(&metadata()), address, true).await;
     let server_url = address.to_owned();
-    assert_eq!(
-        (found, asked.len()),
-        (ServerSearch::Found { server_url }, 2)
-    );
+    assert_eq!((found, asked.len()), (found_without_mail(server_url), 2));
 }
 
 /// The page says whether the part behind the `#` is missing or a wrong one.
@@ -125,7 +143,7 @@ async fn what_is_found_opens_with_the_secret_that_was_typed() {
     let address = "bittery.brandt.example/open#K7QMX2PD9RTWH4VZC3NB/invitation";
     let (found, asked) = find(json_answer(&metadata()), address, false).await;
     let server_url = "https://bittery.brandt.example/open#k7qm-x2pd-9rtw-h4vz-c3nb".to_owned();
-    assert_eq!(found, ServerSearch::Found { server_url });
+    assert_eq!(found, found_without_mail(server_url));
     assert!(asked.iter().all(|url| !url.contains('#')));
 }
 

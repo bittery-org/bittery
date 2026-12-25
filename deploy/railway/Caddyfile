@@ -1,5 +1,5 @@
 {
-	# Railway terminates TLS at the edge; Caddy only receives plain HTTP on $PORT.
+	# Railway ends HTTPS in front of this.
 	auto_https off
 
 	# Caddy writes the headers of a request with every error of the server. The one that opens Bittery
@@ -17,38 +17,29 @@
 	}
 }
 
-:{$PORT:8080} {
-	# Upstreams use Railway private networking (servicename.railway.internal).
-	# Wire these on the caddy service via reference variables — see deploy/railway/README.md
-
+# The variables come from template.json.
+:{$PORT} {
 	handle /api/v1/sync/events {
-		reverse_proxy {$SERVER_PRIVATE_DOMAIN:server.railway.internal}:{$SERVER_PORT:3000} {
+		reverse_proxy {$SERVER} {
 			flush_interval -1
+			header_up X-Forwarded-For {header.X-Real-IP}
 		}
 	}
 
-	handle /api/* {
-		reverse_proxy {$SERVER_PRIVATE_DOMAIN:server.railway.internal}:{$SERVER_PORT:3000}
-	}
-
-	handle /cdn/* {
-		reverse_proxy {$SERVER_PRIVATE_DOMAIN:server.railway.internal}:{$SERVER_PORT:3000}
-	}
-
-	handle /favicon/* {
-		reverse_proxy {$SERVER_PRIVATE_DOMAIN:server.railway.internal}:{$SERVER_PORT:3000}
-	}
-
-	handle /healthz {
-		reverse_proxy {$SERVER_PRIVATE_DOMAIN:server.railway.internal}:{$SERVER_PORT:3000}
-	}
-
-	handle /webhooks/* {
-		reverse_proxy {$SERVER_PRIVATE_DOMAIN:server.railway.internal}:{$SERVER_PORT:3000}
+	@server path /api/* /cdn/* /favicon/* /healthz
+	handle @server {
+		reverse_proxy {$SERVER} {
+			# Railway writes the address of the visitor into this header and replaces what they sent.
+			# Without this line the Server would see one address for everybody.
+			header_up X-Forwarded-For {header.X-Real-IP}
+		}
 	}
 
 	handle {
-		reverse_proxy {$WEB_PRIVATE_DOMAIN:web.railway.internal}:{$WEB_PORT:8080}
+		reverse_proxy {$WEB} {
+			# The web app may only connect to its own address, and here also to this one bucket.
+			header_down Content-Security-Policy "connect-src 'self'" "connect-src 'self' {$STORAGE}"
+		}
 	}
 
 	header {

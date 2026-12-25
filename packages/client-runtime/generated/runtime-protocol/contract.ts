@@ -398,6 +398,12 @@ value: string
 suggestions: ItemSuggestions
 type: "itemValuesSuggested"
 } | {
+icon: string
+type: "vaultIconSuggested"
+} | {
+count: number
+type: "twinsCounted"
+} | {
 /**
  * Nothing if the text sets up no codes.
  */
@@ -518,6 +524,10 @@ export type BiometricKind = ("touchId" | "faceId" | "windowsHello" | "fingerprin
  * What is at an address that somebody typed.
  */
 export type ServerSearch = ({
+/**
+ * Without mail nobody gets a code, neither for a link nor for a new master password.
+ */
+sendsMail: boolean
 serverUrl: string
 type: "found"
 } | {
@@ -913,6 +923,9 @@ keep: VersionToKeep
 operationId: string
 type: "chooseVersion"
 } | {
+name: string
+type: "suggestVaultIcon"
+} | {
 address: string
 /**
  * The person allows plain HTTP to another computer.
@@ -1169,6 +1182,12 @@ vaultId: string
  * The line that somebody writes in. Nothing for a form that has just opened.
  */
 written: (WrittenLine | null)
+} | {
+accountId: string
+category: ItemCategory
+title: string
+type: "countTwins"
+vaultId: string
 } | {
 link: string
 type: "readTotpLink"

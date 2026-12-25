@@ -85,6 +85,10 @@ class EntryViewModel(
 	/** `false` until the Item is there. */
 	val isOpen get() = isNew || before != null
 
+	/** How many Items in this Vault have the name of a new one already. */
+	var twins by mutableStateOf(0)
+		private set
+
 	/** The addresses that somebody signs in with most. */
 	var usernames by mutableStateOf<List<String>>(emptyList())
 		private set
@@ -149,7 +153,7 @@ class EntryViewModel(
 	}
 
 	private fun beginWith(draft: EditableItemDraft) {
-		form.startOver(draft.kind)
+		form.startOver(draft.kind, isNew = false)
 		form.fill(draft, dates)
 		form.begin()
 		first = form.draft(draft, dates)
@@ -166,6 +170,12 @@ class EntryViewModel(
 
 	/** Lets the name and the website of a new Item complete each other. */
 	private fun help() {
+		viewModelScope.launch {
+			snapshotFlow { Triple(form.vaultId, form.category, form.text(Line.Title).text.toString()) }.collectLatest { (vaultId, category, title) ->
+				val answer = vaultId?.let { answerTo(RuntimeRequest.CountTwins(accountId, category, title, it)) }
+				twins = (answer as? RuntimeResponse.TwinsCounted)?.count?.toInt() ?: 0
+			}
+		}
 		viewModelScope.launch {
 			snapshotFlow { form.vaultId }.collectLatest { usernames = suggestions(null)?.usernames.orEmpty() }
 		}
