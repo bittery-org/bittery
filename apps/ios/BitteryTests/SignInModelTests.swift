@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import Bittery
 
@@ -10,13 +11,19 @@ struct SignInModelTests {
 		func request(_ request: RuntimeRequest) -> RuntimeOutcome {
 			requests.append(request)
 			return switch request {
-			case .findServer("bittery.test", _): .succeeded(.serverSearched(answer: .found(serverUrl: "https://bittery.test", sendsMail: false)))
+			case .findServer("bittery.test", _): .succeeded(.serverSearched(answer: .found(serverUrl: SignInModelTests.address, sendsMail: false)))
+			case .findServer(SignInModelTests.address, _): .succeeded(.serverSearched(answer: .found(serverUrl: SignInModelTests.address, sendsMail: false)))
+			case .findServer("closed.test", _): .succeeded(.serverSearched(answer: .closed(hasSecret: false)))
+			case .findServer("closed.test/open#k7qm", _): .succeeded(.serverSearched(answer: .closed(hasSecret: false)))
+			case .findServer("closed.test/open#aaaa-bbbb-cccc-dddd-eeee", _): .succeeded(.serverSearched(answer: .closed(hasSecret: true)))
 			case .findServer("http://home", false): .succeeded(.serverSearched(answer: .notEncrypted))
 			case .findServer("http://home", true): .succeeded(.serverSearched(answer: .found(serverUrl: "http://home", sendsMail: false)))
 			case .findServer: .succeeded(.serverSearched(answer: .silent))
 			case .readSecretKeyHint: .succeeded(.secretKeyHintRead(hint: "A3-ABCDEF"))
 			case .readEmergencyKit("kit"):
-				.succeeded(.emergencyKitRead(kit: EmergencyKit(email: "lena@brandt.example", secretKey: SignInModelTests.key, serverUrl: "https://bittery.test")))
+				.succeeded(.emergencyKitRead(kit: EmergencyKit(email: "lena@brandt.example", secretKey: SignInModelTests.key, serverUrl: SignInModelTests.address)))
+			case .readEmergencyKit("older kit"):
+				.succeeded(.emergencyKitRead(kit: EmergencyKit(email: "lena@brandt.example", secretKey: SignInModelTests.key, serverUrl: "https://bittery.test/open#aaaa-bbbb-cccc-dddd-eeee")))
 			case .readEmergencyKit: .succeeded(.emergencyKitRead(kit: nil))
 			case .signIn: .succeeded(.signedIn(accountId: "lena", userId: "user"))
 			default: .failed(RuntimeError(code: .invariantViolation, message: ""))
@@ -29,6 +36,8 @@ struct SignInModelTests {
 	}
 
 	private nonisolated static let key = "A3-ABCDEF-GHIJKL-MNOPQ-RSTUV-WXYZ2"
+	/// What stands behind the # opens the Server.
+	private nonisolated static let address = "https://bittery.test/open#k7qm-x2pd-9rtw-h4vz-c3nb"
 
 	private func model(_ core: OneServer = OneServer(), email: String = "Lena@Brandt.example ", onSignedIn: @escaping (String) -> Void = { _ in }) async -> SignInModel {
 		let model = SignInModel(core: core, known: nil, onSignedIn: onSignedIn)
@@ -53,7 +62,43 @@ struct SignInModelTests {
 		#expect(model.secretKey.isEmpty && model.masterPassword.isEmpty)
 		#expect(await core.requests.last == .signIn(
 			email: "Lena@Brandt.example", insecureTransportConfirmed: false, masterPassword: "correct horse",
-			secretKey: Self.key, serverUrl: "https://bittery.test"))
+			secretKey: Self.key, serverUrl: Self.address))
+	}
+
+	@Test(arguments: [
+		("closed.test", LocalizedStringResource.closedPartMissing), ("closed.test/open#k7qm", .closedCutOff),
+		("closed.test/open#aaaa-bbbb-cccc-dddd-eeee", .closedRefused),
+	])
+	func aClosedServerSaysWhatIsWrongWithTheAddress(address: String, problem: LocalizedStringResource) async {
+		let model = SignInModel(core: OneServer(), known: nil) { _ in }
+		model.address = address
+		await model.next()
+		#expect(model.problem?.key == problem.key)
+		#expect(model.steps.isEmpty)
+	}
+
+	@Test func aKitBringsTheWholeAddressAndThePageShowsOnlyItsHost() async {
+		let core = OneServer()
+		let model = SignInModel(core: core, known: nil) { _ in }
+		#expect(await model.readAddress(ofCode: "something else") == false)
+		#expect(await model.readAddress(ofCode: "kit"))
+		#expect(model.steps == [.email])
+		#expect(model.address == "bittery.test")
+		#expect(model.serverHost == "bittery.test")
+		#expect(model.secretKey.isEmpty)
+		#expect(await core.requests.last == .findServer(address: Self.address, insecureTransportConfirmed: false))
+	}
+
+	@Test func aKitFromBeforeTheNewAddressIsForTheSameServer() async {
+		let model = await model()
+		#expect(await model.readCode("older kit"))
+		#expect(model.otherKit == nil)
+		#expect(model.secretKey == Self.key)
+	}
+
+	@Test(arguments: [("https://a.example/open#k7qm-x2pd", "a.example"), ("http://localhost:3710", "localhost:3710"), ("", "")])
+	func onlyTheHostIsShown(address: String, host: String) {
+		#expect(hostOf(address) == host)
 	}
 
 	@Test func aWayWithoutEncryptionNeedsAYesForThisAddress() async {

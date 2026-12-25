@@ -17,6 +17,8 @@ extension RuntimeErrorCode {
 		case .versionEvidenceUnavailable: .errorVaultUpdating
 		case .authorityMissing: .mobileErrorGone
 		case .accessDenied: .errorNotAllowed
+		case .serverClosed: .errorServerClosed
+		case .accountLocked: .errorAccountLocked
 		case .readOnly: .errorReadOnly
 		case .quotaExceeded: .errorLimitReached
 		case .sizeRejected: .errorTooLarge
