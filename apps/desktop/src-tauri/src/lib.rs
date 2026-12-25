@@ -34,7 +34,7 @@ pub fn run() {
     builder
         .plugin(tauri_plugin_deep_link::init())
         .manage(server_link::WaitingLink::default())
-        .plugin(tauri_plugin_opener::init())
+        .plugin(opener())
         .plugin(tauri_plugin_biometry::init())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
@@ -111,6 +111,13 @@ fn open_window(app: &App) -> tauri::Result<()> {
     Ok(())
 }
 
+/// By itself the plugin takes every click on a link, before `open_in_browser` can look at the address.
+fn opener<R: tauri::Runtime>() -> impl tauri::plugin::Plugin<R> {
+    tauri_plugin_opener::Builder::new()
+        .open_js_links_on_click(false)
+        .build()
+}
+
 /// Somebody has started Bittery once more, or comes from the browser, and expects to see it.
 fn show_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     for window in app.webview_windows().values() {
@@ -176,6 +183,17 @@ fn close_runtime(app: &tauri::AppHandle) {
         Ok(Ok(())) => {}
         Ok(Err(error)) => eprintln!("[runtime] closing failed: {:?}", error.code),
         Err(_) => eprintln!("[runtime] closing took too long"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tauri::plugin::Plugin;
+
+    #[test]
+    fn no_script_takes_a_click_on_a_link_away_from_the_window() {
+        let opener = super::opener::<tauri::test::MockRuntime>();
+        assert!(opener.initialization_script_2().is_none());
     }
 }
 
