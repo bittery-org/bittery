@@ -1307,7 +1307,8 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 	case signIn(email: String, insecureTransportConfirmed: Bool, masterPassword: String, secretKey: String, serverUrl: String)
 	case sendRecoveryCode(email: String, insecureTransportConfirmed: Bool, serverUrl: String)
 	case verifyRecovery(code: String, email: String, insecureTransportConfirmed: Bool, serverUrl: String)
-	case recoverAccount(newMasterPassword: String, recoveryKey: String)
+	case prepareRecovery(recoveryKey: String)
+	case recoverAccount(newMasterPassword: String)
 	case discardAccountSetup
 	case prepareAccountKey(accountId: String, currentMasterPassword: String, kind: AccountKeyKind)
 	case prepareEmailChange(accountId: String, currentMasterPassword: String, newEmail: String)
@@ -1592,10 +1593,12 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 			try fields.encode(email, forKey: .email)
 			try fields.encode(insecureTransportConfirmed, forKey: .insecureTransportConfirmed)
 			try fields.encode(serverUrl, forKey: .serverUrl)
-		case let .recoverAccount(newMasterPassword, recoveryKey):
+		case let .prepareRecovery(recoveryKey):
+			try fields.encode("prepareRecovery", forKey: .type)
+			try fields.encode(recoveryKey, forKey: .recoveryKey)
+		case let .recoverAccount(newMasterPassword):
 			try fields.encode("recoverAccount", forKey: .type)
 			try fields.encode(newMasterPassword, forKey: .newMasterPassword)
-			try fields.encode(recoveryKey, forKey: .recoveryKey)
 		case .discardAccountSetup:
 			try fields.encode("discardAccountSetup", forKey: .type)
 		case let .prepareAccountKey(accountId, currentMasterPassword, kind):
@@ -1904,7 +1907,8 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 	case recoveryCodeSent
 	case recoveryCodeChecked(accepted: Bool)
 	case recoveryKeyRejected
-	case accountRecovered(accountId: String?, secretKey: String)
+	case recoveryPrepared(recoveryKey: String, secretKey: String)
+	case accountRecovered(accountId: String?)
 	case accountSetupDiscarded
 	case accountKeyPrepared(key: String, kit: EmergencyKit)
 	case emailChangePrepared(codeRequired: Bool)
@@ -2004,7 +2008,8 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 		case "recoveryCodeSent": self = .recoveryCodeSent
 		case "recoveryCodeChecked": self = try .recoveryCodeChecked(accepted: fields.decode(Bool.self, forKey: .accepted))
 		case "recoveryKeyRejected": self = .recoveryKeyRejected
-		case "accountRecovered": self = try .accountRecovered(accountId: fields.decodeIfPresent(String.self, forKey: .accountId), secretKey: fields.decode(String.self, forKey: .secretKey))
+		case "recoveryPrepared": self = try .recoveryPrepared(recoveryKey: fields.decode(String.self, forKey: .recoveryKey), secretKey: fields.decode(String.self, forKey: .secretKey))
+		case "accountRecovered": self = try .accountRecovered(accountId: fields.decodeIfPresent(String.self, forKey: .accountId))
 		case "accountSetupDiscarded": self = .accountSetupDiscarded
 		case "accountKeyPrepared": self = try .accountKeyPrepared(key: fields.decode(String.self, forKey: .key), kit: fields.decode(EmergencyKit.self, forKey: .kit))
 		case "emailChangePrepared": self = try .emailChangePrepared(codeRequired: fields.decode(Bool.self, forKey: .codeRequired))
@@ -2044,7 +2049,7 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 	}
 
 	private enum CodingKeys: String, CodingKey {
-		case accepted, access, accountId, accounts, action, address, answer, attachmentId, baseShareUrl, code, codeRequired, count, currentTeamId, deviceName, enabled, failures, field, found, hardware, hint, icon, inactivityTimeoutMs, invitationId, invitations, isRight, itemId, itemIds, key, kit, link, linkId, links, logs, made, masterPasswordReentryPeriodMs, membersChanged, operationId, outcome, page, passwords, pending, periodMs, reason, rejectionCode, replicaRevision, restartRequired, result, results, role, scope, secretKey, sessionId, sessions, setup, shareLinksOpen, status, strength, suggestions, teamId, teamName, text, type, unlocked, user, userId, value, vaultId, vaultIdsDue, vaultsDueForOthers, words
+		case accepted, access, accountId, accounts, action, address, answer, attachmentId, baseShareUrl, code, codeRequired, count, currentTeamId, deviceName, enabled, failures, field, found, hardware, hint, icon, inactivityTimeoutMs, invitationId, invitations, isRight, itemId, itemIds, key, kit, link, linkId, links, logs, made, masterPasswordReentryPeriodMs, membersChanged, operationId, outcome, page, passwords, pending, periodMs, reason, recoveryKey, rejectionCode, replicaRevision, restartRequired, result, results, role, scope, secretKey, sessionId, sessions, setup, shareLinksOpen, status, strength, suggestions, teamId, teamName, text, type, unlocked, user, userId, value, vaultId, vaultIdsDue, vaultsDueForOthers, words
 	}
 }
 

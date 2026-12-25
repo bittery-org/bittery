@@ -72,6 +72,7 @@ export const iosSurface = {
 		"permanentlyDeleteItem",
 		"prepareAccountKey",
 		"prepareEmailChange",
+		"prepareRecovery",
 		"quickUnlock",
 		"quickUnlockAccounts",
 		"ratePassword",
