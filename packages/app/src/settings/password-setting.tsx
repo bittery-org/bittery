@@ -51,7 +51,7 @@ export function PasswordSetting() {
 function PasswordForm() {
 	const { m } = useI18n();
 	const toast = useToast();
-	const { close, finish, openNewSheet } = useSettings();
+	const { close, openNewSheet } = useSettings();
 	const { change, prepareKit } = useCredentials();
 	const [current, setCurrent] = useState("");
 	const [next, setNext] = useState("");
@@ -93,8 +93,8 @@ function PasswordForm() {
 					masterPassword: next,
 				});
 			} catch {
-				// The row of the kit says that it is missing.
-				finish();
+				toast.warning(m.kit_is_due());
+				openNewSheet(null);
 			}
 		});
 

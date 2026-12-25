@@ -197,14 +197,23 @@ function SignIn({
 							spellCheck={false}
 							placeholder={m.server_step_placeholder()}
 							value={address}
-							onValueChange={(address) => know({ address })}
+							onValueChange={(address) => {
+								know({ address });
+								// Whoever said yes meant the address that stood there.
+								setAllowsHttp(false);
+							}}
 						/>
 					</Field>
 					{needsConsent && (
 						// biome-ignore lint/a11y/noLabelWithoutControl: the switch inside is one
 						<label className="flex cursor-pointer items-start gap-3 rounded-in bg-quiet px-4 py-3 text-small">
 							<span className="flex-1">
-								{m.auth_insecure_http_confirmation_label()}
+								<b className="block font-medium">
+									{m.auth_insecure_http_confirmation_label()}
+								</b>
+								<span className="text-pretty text-ink-soft">
+									{m.auth_insecure_http_confirmation_description()}
+								</span>
 							</span>
 							<Switch checked={allowsHttp} onCheckedChange={setAllowsHttp} />
 						</label>

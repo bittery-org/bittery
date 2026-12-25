@@ -104,8 +104,9 @@ struct PasswordSheet: View {
 		case .locked: break
 		case .changed:
 			model.messages.say(.passwordChanged)
-			// Without it the row of the kit says that it is missing.
-			if case .success(let sheet) = await model.prepareSheet(.recoveryKey, with: next) { self.sheet = sheet } else { dismiss() }
+			if case .success(let sheet) = await model.prepareSheet(.recoveryKey, with: next) { return self.sheet = sheet }
+			model.messages.say(.kitIsDue)
+			dismiss()
 		}
 	}
 }
@@ -207,7 +208,9 @@ struct PersonSheet: View {
 		case .locked: break
 		case .changed:
 			model.messages.say(.emailChanged(email: address))
-			if case .success(let sheet) = await model.prepareSheet(.recoveryKey, with: masterPassword) { self.sheet = sheet } else { dismiss() }
+			if case .success(let sheet) = await model.prepareSheet(.recoveryKey, with: masterPassword) { return self.sheet = sheet }
+			model.messages.say(.kitIsDue)
+			dismiss()
 		}
 	}
 }

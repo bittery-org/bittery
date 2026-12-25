@@ -39,12 +39,14 @@ let deletion: () => unknown;
 let removal: () => unknown;
 let sendsMail: boolean;
 let isSaved: boolean;
+let isKitMade: boolean;
 
 function onlyWithPassword(typed: string) {
 	if (typed !== PASSWORD) fails("CREDENTIALS_REJECTED")();
 }
 const client = {
 	prepareEmergencyKit: async (input: { currentMasterPassword: string }) => {
+		if (!isKitMade) fails("OUTCOME_UNKNOWN")();
 		onlyWithPassword(input.currentMasterPassword);
 		calls.push("new key");
 		return kit;
@@ -90,7 +92,12 @@ const toast = Object.assign(
 	(text: string) => {
 		message = text;
 	},
-	{ error: () => {} },
+	{
+		error: () => {},
+		warning: (text: string) => {
+			message = text;
+		},
+	},
 );
 mock.module("../frame/messages", () => ({ useToast: () => toast }));
 mock.module("@bittery/client-runtime/react", () => ({
@@ -170,6 +177,7 @@ const { SettingsProvider } = await import("./settings-context");
 const { PersonSetting } = await import("./person-setting");
 const { KitSetting } = await import("./kit-setting");
 const { DeleteSetting } = await import("./delete-setting");
+const { PasswordSetting } = await import("./password-setting");
 
 function Page({ children }: { children: ReactNode }) {
 	const [queryClient] = useState(() => new QueryClient());
@@ -189,6 +197,7 @@ const show = (id: string) => {
 	render(
 		<Page>
 			<PersonSetting />
+			<PasswordSetting />
 			<KitSetting />
 			<DeleteSetting />
 		</Page>,
@@ -201,6 +210,7 @@ beforeEach(() => {
 	change = made;
 	sendsMail = true;
 	isSaved = true;
+	isKitMade = true;
 	isTravelling = false;
 });
 afterEach(async () => {
@@ -349,6 +359,19 @@ test("somebody who made a typing error goes back and gets a code for the right a
 		`code for ${NEW_EMAIL}`,
 		"code for right@brandt.example",
 	]);
+});
+
+test("whoever has a new password but no new kit yet hears it at once, and stands at the kit", async () => {
+	isKitMade = false;
+	await show("password");
+	write("password-current", PASSWORD);
+	write("password-next", "am Seeblick liegt ein Steg");
+	write("password-again", "am Seeblick liegt ein Steg");
+	await press(m.password_change(), "password-form");
+	expect(calls).toEqual(["change masterPassword"]);
+	expect(message).toBe(m.kit_is_due());
+	expect(openId).toBe("kit");
+	expect(screen.getByText(m.kit_what())).toBeTruthy();
 });
 
 test("without mail Bittery shows the address once more before it counts", async () => {
