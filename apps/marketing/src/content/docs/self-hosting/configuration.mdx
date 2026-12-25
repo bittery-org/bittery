@@ -53,8 +53,8 @@ limit.
 
 ## Email
 
-Bittery sends email for four things: the code to recover an account, the code to open a share link that
-is limited to certain addresses, the code for a new email address, and the notice to the old one.
+Bittery sends email for five things: the code to recover an account, the code to open a share link that
+is limited to certain addresses, the code for a new email address, the notice to the old one, and the notice after a recovery.
 Without these settings it sends none. Nobody can then recover an account with a code or limit a share
 link to addresses, and an email address changes without a code.
 
@@ -78,7 +78,7 @@ MAIL_FROM=Bittery <bittery@example.com>
 | `SMTP_TLS` | — | Only `none` is possible. It sends everything unencrypted, including the password and the codes. Use it only for a mail server in the same private network |
 
 The server does not start with only half of these settings. Restart it after a change, then open
-**Admin** in the web app and choose **Send a test email**. It goes to your own address, and the page
+**Administration** in the web app and choose **Send a test email**. It goes to your own address, and the page
 says what is wrong if it fails.
 
 ## Rate limiting

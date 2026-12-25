@@ -19,9 +19,8 @@ thread.
 
 `packages/crypto/wasm` holds the combined WebAssembly artifact, and its Rust crate depends on
 `crates/bittery-client-bindings`. A Runtime host loads it through `@bittery/crypto-wasm/runtime`, which
-leaves out the crypto bindings of the TypeScript client. That edge is a Cargo path dependency, so the
-package graph holds a cycle neither pnpm, turbo, nor `scripts/check-architecture.mjs` can see. Rehoming
-the artifact is its own ticket.
+leaves out the crypto bindings that lie in the same file. That edge is a Cargo path dependency, so the
+package graph holds a cycle neither pnpm, turbo, nor `scripts/check-architecture.mjs` can see.
 
 A host starts its Runtime where an Account is needed, once per tab. Opening a share link needs no Account
 and therefore no Runtime: `open_shared_item` is a plain function next to the one that seals a link, so
@@ -107,7 +106,7 @@ fails on either OpenAPI drift or generator drift. Expanding the allowlist is an 
 network-contract change; unrelated Server schemas never enter this package automatically.
 
 The local store is `replica/` in Core. An Account is one head and four kinds of rows: `vault`, `item`,
-`operation` and `lastUsed`. `Replica::update` is the only way to change it: a change runs on a copy of the Account,
+`operation` and `deviceNotes`. `Replica::update` is the only way to change it: a change runs on a copy of the Account,
 and what differs afterwards is stored in one transaction. When another tab was faster, the change runs
 again on what is there now, so every check belongs into the change itself. The head also remembers
 which key this Device trusts for each Vault (`known_keys`), because that has to outlive the row of the
@@ -190,19 +189,21 @@ The Extension has one Runtime for the whole browser, in an offscreen document (`
 It is the host of the Web without tabs: `offscreen.ts` owns the Worker, `service-worker.ts` only opens the
 document, and whoever asks connects to the document itself. So no answer passes the service worker, and
 its restart interrupts nobody. `callers.ts` is the one place that decides who may ask what. It believes
-only what the browser says about a sender. When the document is gone, everything is locked. The browser
-tests build it with a manifest of their own until the Extension moves over.
+only what the browser says about a sender. When the document is gone, everything is locked.
 
-A website may ask for two things. One is what a person has just chosen for it in the small window: the window
+A website gets only what a person has chosen for it. In the small window: the window
 names the Login and the tab to `fill-desk.ts`, `fill-content.ts` in the page opens a Port, and Core looks at the
-origin of that Port before it hands out a value. The other is a passkey. `passkey-page.iife.ts` stands before `navigator.credentials`,
+origin of that Port before it hands out a value. The list at a field works in the same way
+(`list-desk.ts`). It stands in a frame of the Extension, which the page cannot read, and so does the question whether to
+save (`save-desk.ts`). For a passkey, `passkey-page.iife.ts` stands before `navigator.credentials`,
 `passkey-content.iife.ts` opens a Port, and `passkey-desk.ts` holds the one open question until the person
 decides in the window at the icon. The origin is the one of the Port. Without a click, in an embedded page
 or with nothing to choose the browser asks as always.
 
-`runtime/last_used.rs` remembers when this person used an Item or a Vault here. Each Vault has one row of
-its own, sealed under the master unlock key. So the times go with their Vault, also while the Account is
-locked, and new credentials start again without them. Nothing of it is ever sent.
+`runtime/device_notes.rs` keeps what only this Device knows: when this person used an Item or a Vault, which
+passwords are in a data leak, and which ones they ticked off after somebody lost access. Each Vault has one
+row of its own, sealed under the master unlock key. So the notes go with their Vault, also while the Account
+is locked, and new credentials start again without them. Nothing of it is ever sent.
 
 A form sends what somebody wrote, and `item_form.rs` brings it into the shape that is stored. A line that
 cannot be right is refused by its name, and `CheckItemDraft` says so before a host changes the files of the

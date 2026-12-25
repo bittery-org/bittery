@@ -1,5 +1,8 @@
 # Evolve the existing product around a shared Rust runtime
 
+Carried out. Web, Desktop, the Extension and the native apps for Android and iOS run on `packages/client-runtime`.
+`packages/core` and the other packages of the TypeScript client are gone, so ADR 0008 is superseded and not only narrowed.
+
 Bittery evolves the existing Server, Web, Desktop, and Extension applications instead of rebuilding
 the product from a clean slate. A shared Rust client runtime will absorb replica, operation, and Sync
 behavior behind a small interface; the existing applications migrate first, followed by a native
