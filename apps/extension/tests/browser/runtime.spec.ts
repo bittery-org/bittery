@@ -968,6 +968,122 @@ test("the keys and the right mouse button fill in, and whatever is unclear is as
 	});
 });
 
+test("only what a person types finds something in the list, and only a login", async () => {
+	await withWindow(async ({ page, helper }) => {
+		const { port } = new URL(website.url);
+		const own = `http://rowing.localhost:${port}`;
+		await expectItems(helper);
+		await helper.evaluate(
+			async ({ accountId, url }) => {
+				const items = window.client.items(accountId).getSnapshot();
+				if (items.state !== "ready") throw new Error("nothing is here");
+				const [vault] = items.value.vaults;
+				const place = { accountId, vaultId: vault?.vaultId ?? "" };
+				const none = { customFields: [], tags: [] };
+				const login = { title: "Rowing", url, username: "mira", ...none };
+				const street = "Uferweg 3";
+				const home = {
+					id: "1",
+					street,
+					city: "",
+					state: "",
+					zip: "",
+					country: "",
+				};
+				const person = {
+					title: "At home",
+					addresses: [home],
+					phoneNumbers: [],
+				};
+				await window.client.createItem({
+					...place,
+					draft: {
+						category: "login",
+						data: { ...login, password: "never-shown" },
+					},
+				});
+				await window.client.createItem({
+					...place,
+					draft: { category: "identity", data: { ...person, ...none } },
+				});
+			},
+			{ accountId: await accountId(helper), url: own },
+		);
+		const list = () =>
+			page.frames().find((it) => it.url().includes("list.html"));
+		const isThere = (text: string) =>
+			expect
+				.poll(async () => (await list()?.locator("body").textContent()) ?? "")
+				.toContain(text);
+		const isGone = () => expect.poll(() => page.frames().length).toBe(1);
+		const openAt = async (path: string, field: string, text: string) => {
+			await page.goto(`${own}/${path}`);
+			await page.click(`[name=${field}]`);
+			await isThere(text);
+		};
+		const openLogin = () => openAt("login", "user", "mira");
+		/** The page writes into its field, and looks whether anything of Bittery stands below it then. */
+		const write = (name: string, text: string) =>
+			page.evaluate(
+				async ([name = "", text = ""]) => {
+					const field = document.querySelector<HTMLInputElement>(
+						`[name=${name}]`,
+					);
+					if (!field) throw new Error("no field");
+					field.select();
+					document.execCommand("insertText", false, text);
+					await new Promise((resolve) => setTimeout(resolve, 700));
+					const { left, bottom } = field.getBoundingClientRect();
+					return document
+						.elementsFromPoint(left + 20, bottom + 25)
+						.some((it) => it.matches("[popover]"));
+				},
+				[name, text],
+			);
+		const seen: Record<string, boolean> = {};
+		for (const guess of ["mir", "rowing", "personal", "nobody"]) {
+			await openLogin();
+			seen[guess] = await write("user", guess);
+		}
+		for (const guess of ["ufer", "nowhere"]) {
+			await openAt("checkout", "street", "Uferweg 3");
+			seen[guess] = await write("street", guess);
+		}
+		expect(Object.values(seen)).toEqual(Array(6).fill(false));
+
+		// The page puts something before the letter that somebody types, or after it.
+		for (const type of ["keydown", "keyup"]) {
+			await openLogin();
+			await page.evaluate((type) => {
+				const field = document.querySelector<HTMLInputElement>("[name=user]");
+				field?.addEventListener(type, () => {
+					if (type === "keydown") field.value = "mi";
+					else document.execCommand("insertText", false, "ira");
+				});
+			}, type);
+			await page.keyboard.press(type === "keydown" ? "r" : "m");
+			await isGone();
+		}
+		// Whatever comes in one piece is no typing either.
+		await openLogin();
+		await page.keyboard.insertText("mira");
+		await isGone();
+
+		await openLogin();
+		await page.keyboard.type("mix");
+		await isGone();
+		await page.keyboard.press("Backspace");
+		await isThere("mira");
+		await page.keyboard.type("r");
+		await isThere("mira");
+		await page.keyboard.press("ControlOrMeta+a");
+		await page.keyboard.type("m");
+		await isThere("mira");
+		await page.keyboard.press("Backspace");
+		await isThere("mira");
+	});
+});
+
 test("a login gets its one-time codes from the QR code of the page", async () => {
 	await withWindow(async ({ page, helper, text, click }) => {
 		const { port } = new URL(website.url);

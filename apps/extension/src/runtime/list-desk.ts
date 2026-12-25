@@ -347,10 +347,16 @@ export function createListDesk(
 			!accounts.some(({ access }) => access === "unlocked")
 		);
 	};
-	/** A list that was locked shows what is in it as soon as it is open. */
+	/** A list goes with its Account. One that was locked shows what is in it as soon as it is open. */
 	client.session().subscribe(() => {
 		const { accounts } = client.session().getSnapshot();
-		if (!accounts.some(({ access }) => access === "unlocked")) return;
+		const open = accounts.filter(({ access }) => access === "unlocked");
+		const isOpen = (it: { accountId: string }) =>
+			open.some(({ accountId }) => accountId === it.accountId);
+		for (const list of [...lists.values()])
+			if (![...list.choices, ...(list.targets ?? [])].every(isOpen))
+				close(list);
+		if (open.length === 0) return;
 		void goBack().catch(() => {});
 		for (const list of lists.values()) {
 			if (list.content.type !== "locked" || list.kind === undefined) continue;
@@ -516,9 +522,12 @@ const textFrom = (message: unknown): string => {
 const plain = (text: string) =>
 	text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
-/** Only what fits stays there, and without a hit nothing does. */
+/**
+ * Only what fits stays there, and without a hit nothing does. The page sees whether the list is there, so
+ * it is only for logins, which belong to this page.
+ */
 function filtered({ all, content }: Found, text: string) {
-	if (content.type !== "rows" || !all) return null;
+	if (content.type !== "rows" || content.kind !== "login" || !all) return null;
 	const rows = rowsFor(all, text);
 	return rows.length > 0 ? { ...content, rows, marked: null } : null;
 }
