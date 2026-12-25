@@ -261,6 +261,7 @@ function useChoices(
 ) {
 	const { m } = useI18n();
 	const [query, setQuery] = useState("");
+	const [isByKeys, setIsByKeys] = useState(false);
 	const isTyped = options.length > FEW || create !== undefined;
 	const groups = ((): Group[] => {
 		const byValue = new Map(options.map((option) => [option.value, option]));
@@ -300,7 +301,10 @@ function useChoices(
 		query,
 		setQuery,
 		isTyped,
+		isByKeys,
 		root: {
+			onItemHighlighted: (_: unknown, { reason }: { reason: string }) =>
+				setIsByKeys(reason === "keyboard"),
 			items: [{ items: [...options] }] as Group[],
 			filteredItems: groups,
 			inputValue: query,
@@ -328,6 +332,7 @@ function ChooserLayer({
 	query,
 	setQuery,
 	isTyped,
+	isByKeys,
 	root,
 	isMany = false,
 	above,
@@ -394,6 +399,7 @@ function ChooserLayer({
 					<Combobox.Popup
 						ref={popup}
 						data-layer
+						data-keys={isByKeys || undefined}
 						aria-label={title}
 						// On the phone nobody wants the keyboard before they have seen the list.
 						initialFocus={() => (matches("phone") ? popup.current : true)}
@@ -479,7 +485,7 @@ function ChooserLayer({
 }
 
 const line =
-	"flex min-h-8 w-full items-center gap-2.5 rounded-in px-2.5 py-1.5 text-left font-quiet text-small leading-5 outline-none phone:min-h-12 phone:px-3.5 phone:text-row";
+	"flex min-h-8 w-full items-center gap-2.5 rounded-in px-2.5 py-1.5 text-left font-quiet text-small leading-5 phone:min-h-12 phone:px-3.5 phone:text-row";
 
 function Option({
 	option,
@@ -495,7 +501,7 @@ function Option({
 			value={option}
 			className={cn(
 				line,
-				"group/option cursor-pointer select-none data-highlighted:bg-quiet-strong",
+				"group/option cursor-pointer select-none outline-none data-highlighted:bg-quiet-strong in-data-keys:data-highlighted:shadow-ring",
 			)}
 		>
 			{option.sign}
@@ -504,16 +510,18 @@ function Option({
 			>
 				<FoundText query={query}>{option.label}</FoundText>
 				{option.detail && (
-					<span className="block text-ink-quiet text-tiny leading-4 [overflow-wrap:anywhere]">
+					<span className="block text-ink-quiet text-tiny leading-4 [overflow-wrap:anywhere] group-data-highlighted/option:text-ink-soft">
 						<FoundText query={query}>{option.detail}</FoundText>
 					</span>
 				)}
 			</span>
 			{option.note && (
-				<span className="shrink-0 text-ink-quiet text-tiny">{option.note}</span>
+				<span className="shrink-0 text-ink-quiet text-tiny group-data-highlighted/option:text-ink-soft">
+					{option.note}
+				</span>
 			)}
 			{isMany ? (
-				<span className="grid size-4.25 shrink-0 place-items-center rounded-mark shadow-[inset_0_0_0_1.5px_var(--color-line-strong)] group-data-selected/option:bg-main group-data-selected/option:shadow-none">
+				<span className="grid size-4.25 shrink-0 place-items-center rounded-mark shadow-[inset_0_0_0_1.5px_var(--color-ink-quiet)] group-data-selected/option:bg-main group-data-selected/option:shadow-none">
 					<Combobox.ItemIndicator>
 						<IconCheck className="size-3 stroke-3 text-on-main" />
 					</Combobox.ItemIndicator>
@@ -538,7 +546,10 @@ function ListButton({
 		<button
 			type="button"
 			onClick={onClick}
-			className={cn(line, "font-medium text-brand hover:bg-quiet-strong")}
+			className={cn(
+				line,
+				"font-medium text-brand outline-none focus-visible:shadow-ring hover:bg-quiet-strong",
+			)}
 		>
 			{children}
 		</button>

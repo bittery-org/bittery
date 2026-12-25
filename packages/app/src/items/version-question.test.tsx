@@ -38,14 +38,10 @@ const item = (changedBy: RuntimeListItem["changedBy"]) =>
 		},
 	}) as unknown as RuntimeListItem;
 
-const ask = (changedBy: RuntimeListItem["changedBy"], isShown = false) =>
+const ask = (changedBy: RuntimeListItem["changedBy"]) =>
 	render(
 		<I18nProvider>
-			<VersionQuestion
-				item={item(changedBy)}
-				isShown={isShown}
-				onToggleShown={() => {}}
-			/>
+			<VersionQuestion item={item(changedBy)} />
 		</I18nProvider>,
 	);
 
@@ -68,9 +64,7 @@ test("it names who was faster, also when nobody may say their name any more", ()
 test("both passwords stay hidden until somebody asks, and one of them is taken", () => {
 	ask({ type: "member", name: "Jonas Brandt" });
 	expect(document.body.textContent).not.toContain("von Lena");
-	cleanup();
-
-	ask({ type: "member", name: "Jonas Brandt" }, true);
+	fireEvent.click(screen.getByText(m.version_show_both()));
 	expect(screen.getByTestId("version-own").textContent).toContain("von Lena");
 	expect(screen.getByTestId("version-theirs").textContent).toContain(
 		"von Jonas",

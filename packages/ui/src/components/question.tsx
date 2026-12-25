@@ -33,7 +33,7 @@ interface QuestionProps {
 
 /** The end of a question: the safe answer first. On the phone both are as wide as the thumb needs. */
 export const questionEnd =
-	"mt-5 flex justify-end gap-2 phone:*:h-12 phone:*:flex-1 phone:*:text-row phone:*:last:flex-[1.6]";
+	"mt-5 flex flex-wrap justify-end gap-2 phone:*:h-12 phone:*:flex-1 phone:*:text-row phone:*:last:flex-[1.6]";
 
 /** Asks before something happens that nobody can take back. The safe answer has the focus. */
 export function Question({

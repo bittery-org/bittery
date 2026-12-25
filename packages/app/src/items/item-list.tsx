@@ -83,9 +83,10 @@ export function ItemList({
 				openId === null ? -1 : entries.findIndex(({ id }) => id === openId)
 			}
 		>
-			{(item, index) => (
+			{(item, index, place) => (
 				<ItemRow
 					key={item.id}
+					{...place}
 					item={item}
 					where={isInVault ? "vault" : "list"}
 					onOpen={open}

@@ -68,17 +68,6 @@
 	box-shadow: 0 1px 0 var(--color-line);
 }
 
-/* An open card fills the phone, so nobody can reach or hear what it covers, once it has grown over it. */
-@media (width <= 44rem) {
-	:root:has([data-card]) .app-frame {
-		visibility: hidden;
-		transition: visibility 0s var(--transition-duration-slow);
-	}
-	:is([data-card], .card-ghost) {
-		visibility: visible;
-	}
-}
-
 @media (width >= 50rem) {
 	:root {
 		--frame-top: 4.5rem;
@@ -258,5 +247,16 @@
 	:root:has(:is(input:not([type="range"]), textarea, select):focus) .app-dock,
 	:root:has([data-layer]) .app-dock {
 		display: none;
+	}
+}
+
+/* An open card fills the phone, so nobody can reach or hear what it covers, once it has grown over it. */
+@media (width <= 44rem) {
+	:root:has([data-card]) .app-frame {
+		visibility: hidden;
+		transition: visibility 0s var(--transition-duration-slow);
+	}
+	:is([data-card], .card-ghost) {
+		visibility: visible;
 	}
 }

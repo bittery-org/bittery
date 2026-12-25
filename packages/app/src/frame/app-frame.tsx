@@ -1,5 +1,6 @@
 import { useRuntimeSession } from "@bittery/client-runtime/react";
-import { TipLayer } from "@bittery/ui";
+import { useI18n } from "@bittery/i18n/react";
+import { Button, TipLayer } from "@bittery/ui";
 import { useLocation, useParams } from "@tanstack/react-router";
 import {
 	type ReactNode,
@@ -59,6 +60,7 @@ export function AppFrame(props: AppFrameProps) {
 }
 
 function Frame({ notices, children }: AppFrameProps) {
+	const { m } = useI18n();
 	const pathname = useLocation({ select: (location) => location.pathname });
 	const { vaultId } = useParams({ strict: false }) as { vaultId?: string };
 	const { vaultById } = useItems();
@@ -79,6 +81,12 @@ function Frame({ notices, children }: AppFrameProps) {
 	// In a form ⌘C copies what is marked, as everywhere else.
 	useCopyKeys(view ? null : openId);
 	useBackStep(query !== null && openId === null, () => setQuery(null));
+	const toContent = () => page.current?.focus({ preventScroll: true });
+	// biome-ignore lint/correctness/useExhaustiveDependencies: another page is there
+	useEffect(() => {
+		const { activeElement } = document;
+		if (activeElement?.closest(".app-header nav, .app-dock")) toContent();
+	}, [pathname]);
 
 	const frame = useMemo(
 		() => ({
@@ -99,6 +107,12 @@ function Frame({ notices, children }: AppFrameProps) {
 	return (
 		<FrameContext.Provider value={frame}>
 			<div className="app-frame">
+				<Button
+					onClick={toContent}
+					className="fixed top-2 left-2 z-tip not-focus-visible:sr-only"
+				>
+					{m.frame_to_content()}
+				</Button>
 				<Header />
 				<SearchLine
 					input={input}
@@ -115,7 +129,7 @@ function Frame({ notices, children }: AppFrameProps) {
 				) : (
 					<VaultColumn isSearching={query !== null && !vaultId} />
 				)}
-				<main ref={page} className="app-page">
+				<main ref={page} tabIndex={-1} className="app-page outline-none">
 					{notices}
 					{query === null ? (
 						children

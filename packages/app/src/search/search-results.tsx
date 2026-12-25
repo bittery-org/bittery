@@ -4,6 +4,7 @@ import {
 	announce,
 	Button,
 	CardList,
+	cn,
 	hitId,
 	QuietPlace,
 	Shortcut,
@@ -65,14 +66,19 @@ export function SearchResults({
 	const run = useRun(onLeave);
 	const { openId, view, open, close, cardOf } = useItemCards();
 	const { copyStep } = useCopy();
-	const [selection, setSelection] = useState({ query, index: 0 });
+	const [selection, setSelection] = useState({
+		query,
+		index: 0,
+		isByKeys: false,
+	});
 	const index =
 		selection.query === query
 			? Math.min(selection.index, entries.length - 1)
 			: 0;
 	const selected = entries[index];
 	const box = useRef<HTMLDivElement>(null);
-	const select = (next: number) => setSelection({ query, index: next });
+	const select = (next: number, isByKeys = false) =>
+		setSelection({ query, index: next, isByKeys });
 
 	const activate = (entry: Entry) => {
 		if (entry.kind === "item")
@@ -95,7 +101,7 @@ export function SearchResults({
 	useImperativeHandle(keys, () => ({
 		move: (step) => {
 			const next = Math.max(0, Math.min(entries.length - 1, index + step));
-			select(next);
+			select(next, true);
 			box.current
 				?.querySelectorAll("[data-entry]")
 				[next]?.scrollIntoView({ block: "nearest" });
@@ -192,7 +198,12 @@ export function SearchResults({
 						)}
 					</section>
 				))}
-				{openId === null && <Highlight at={`${query}:${index}`} />}
+				{openId === null && (
+					<Highlight
+						at={`${query}:${index}`}
+						isByKeys={selection.query === query && selection.isByKeys}
+					/>
+				)}
 				{isGuess ? (
 					<div className="flex px-inset pt-4 phone:*:flex-auto">
 						<MakeNew query={query} />
@@ -274,9 +285,12 @@ function useKeyForHits(
 /** The surface behind the chosen hit. It glides from one to the next. */
 function Highlight({
 	at,
+	isByKeys,
 }: {
 	/** Changes whenever another row is chosen. */
 	at: string;
+	/** Then it looks like the focus, which stays in the field. */
+	isByKeys: boolean;
 }) {
 	const surface = useRef<HTMLDivElement>(null);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: `at` says that another row is chosen
@@ -296,7 +310,10 @@ function Highlight({
 		<div
 			ref={surface}
 			aria-hidden
-			className="absolute inset-x-0 top-0 -z-1 rounded-in bg-key shadow-key transition-[transform,opacity] ease-move phone:hidden"
+			className={cn(
+				"absolute inset-x-0 top-0 -z-1 rounded-in bg-key transition-[transform,opacity] ease-move",
+				isByKeys ? "shadow-ring" : "shadow-key phone:hidden",
+			)}
 		/>
 	);
 }

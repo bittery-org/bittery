@@ -45,7 +45,7 @@ export function MenuContent({
 }
 
 const item =
-	"flex h-8 w-full select-none items-center gap-2.5 rounded-in px-2.5 font-quiet text-small outline-none data-highlighted:bg-quiet-strong data-disabled:pointer-events-none data-disabled:opacity-45 phone:h-12 phone:px-3.5 phone:text-row [&_.lucide]:text-ink-soft";
+	"flex h-8 w-full select-none items-center gap-2.5 rounded-in px-2.5 font-quiet text-small outline-none focus-visible:shadow-ring data-highlighted:bg-quiet-strong data-disabled:pointer-events-none data-disabled:opacity-45 phone:h-12 phone:px-3.5 phone:text-row [&_.lucide]:text-ink-soft";
 
 /** `isDangerous` things stand last, below a line. */
 export function MenuItem({

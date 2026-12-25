@@ -9,33 +9,29 @@ import {
 	spokenShortcut,
 } from "@bittery/ui";
 import { IconPlus } from "@bittery/ui/icons";
+import { useState } from "react";
 import { PasswordHint } from "../security/password-hint";
 import { CodeRing } from "./code-ring";
 import { CopyClock } from "./copy-clock";
 import { placeOf, useCopy, useNextStep } from "./copying";
+import { showLabel } from "./item-values";
 import type { Item } from "./items-provider";
 import { useOneTimeCode } from "./one-time-code";
 import { type Step, stepLabel, stepsOf } from "./steps";
-
-interface StepsProps {
-	item: Item;
-	isShown: boolean;
-	onToggleShown: () => void;
-}
 
 /**
  * What a website asks for, below each other and in its order. The next step has the main button, and
  * the whole line copies, not only the button.
  */
 export function SignInSteps({
+	item,
 	onAddPassword,
-	...props
-}: StepsProps & {
+}: {
+	item: Item;
 	/** For a login without one. Nothing if this Vault is read-only. */
 	onAddPassword?: () => void;
 }) {
 	const { m } = useI18n();
-	const { item } = props;
 	const isAsked = item.ownVersion?.differs.includes("password") === true;
 	// The question above shows both passwords.
 	const steps = stepsOf(item).filter(
@@ -53,10 +49,10 @@ export function SignInSteps({
 			{steps.map((step) => (
 				<StepLine
 					key={step.name}
+					item={item}
 					step={step}
 					// Which version counts is the first thing to say.
 					isNext={!isAsked && step === first}
-					{...props}
 				/>
 			))}
 			{needsPassword && (
@@ -90,14 +86,17 @@ function StepLine({
 	item,
 	step,
 	isNext,
-	isShown,
-	onToggleShown,
-}: StepsProps & { step: Step; isNext: boolean }) {
+}: {
+	item: Item;
+	step: Step;
+	isNext: boolean;
+}) {
 	const { m } = useI18n();
 	const { copyStep } = useCopy();
 	const place = placeOf(item, step.name);
 	const label = stepLabel(step.name);
 	const copy = () => void copyStep(item, step);
+	const [isShown, setIsShown] = useState(false);
 	const isHidden = step.isSecret && step.name !== "code";
 	return (
 		<div className={line} data-step={step.name}>
@@ -120,7 +119,8 @@ function StepLine({
 					<Button
 						variant="quiet"
 						size="big"
-						onClick={onToggleShown}
+						aria-label={showLabel(label, isShown)}
+						onClick={() => setIsShown(!isShown)}
 						className="min-w-22 phone:min-w-0 phone:px-3 phone:text-ink phone:text-row"
 					>
 						{isShown ? m.ui_hide() : m.ui_show()}
@@ -216,7 +216,8 @@ function StepValue({
 function Code({ item, className }: { item: Item; className: string }) {
 	const { m } = useI18n();
 	const code = useOneTimeCode(item);
-	if (!code)
+	if (code === undefined) return null;
+	if (code === null)
 		return <span className="text-ink-soft">{m.item_code_broken()}</span>;
 	return (
 		<span
