@@ -315,6 +315,12 @@ jobs:
 
       - run: cargo install cargo-ndk --version "$CARGO_NDK_VERSION" --locked
 
+      # Gradle fetches the other parts of the SDK by itself, but not this one, because only Rust uses it.
+      - name: NDK
+        run: |
+          version="$(sed -n 's/.*ndkVersion = "\(.*\)".*/\1/p' apps/android/app/build.gradle.kts)"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$version" > /dev/null
+
       - name: Tests, lint and a release that nobody has signed
         working-directory: apps/android
         run: ./gradlew -Pabis=arm64-v8a :app:testDebugUnitTest :app:lintDebug :app:assembleRelease
