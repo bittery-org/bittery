@@ -3,7 +3,7 @@
 Background for [ticket 128](issues/128-android-app.md). The iOS app (129) follows on the same native crate, so everything
 that is not a screen serves both.
 
-**In one paragraph.** One Gradle module in Kotlin and Compose. All behaviour stays in the Rust Core, reached through
+**In one paragraph.** One Gradle module in Kotlin and Compose, and a second one with only the smoke test. All behaviour stays in the Rust Core, reached through
 `request`, `observe` and `shutdown` with JSON. HTTP, SQLite, time and randomness run in Rust. Kotlin supplies what Rust
 cannot do: the Android Keystore with its biometric prompt, a folder and a few signals.
 
@@ -107,6 +107,8 @@ Core already. Coming back to the app is `recheckDevice` followed by `networkRetu
 - **Backup and transfer.** Off, and the rules exclude everything as well. On a new phone the person signs in again.
 - **Process death.** Keys exist only in memory, so the app starts locked. The saved state holds only the back stack with
   IDs, and the same screen returns after unlocking.
+- **A form and a Lock.** What somebody is writing goes to Core one second after they pause. Core keeps it sealed and in memory,
+  and the form stands there again after the unlock, without its files. It ends with the process.
 - **Lock in the background.** The time keeps running, and the same `JobService` wakes Core at its end. The job never opens
   Core. On return a plain cover hides the content until Core has answered.
   Android decides when a job really runs: a phone that lies still or saves energy may delay it for hours, and some makers
@@ -150,7 +152,7 @@ apps/android/                    Gradle root: settings, gradle/libs.versions.tom
 | Core tests for the additions | Rust | Behaviour, including: no plaintext after Lock |
 | `RealCoreTest` with the crate built for the host and a real Server | JVM | The real binding, JSON, threads and freeing |
 | ViewModel tests with `FakeCore` | JVM | The decisions Kotlin makes |
-| Manifest list, page sizes, `lintRelease`, release build | CI | Packaging and exported components |
+| Manifest list, page sizes, folders of the computer that built it, Lint, release build | CI | What is in the published app, and what other apps can start |
 | `DeviceKeysTest` | Emulator | The real Keystore |
 | `SmokeTest` in the module `smoke`, against the real Server | Emulator, Android 11 and the newest | The published app works. The test has a process of its own, so R8 keeps nothing for it |
 
