@@ -17,7 +17,7 @@ const SHOP: &str = "https://login.shop.example";
 const PRESENT: u8 = 0x01;
 const VERIFIED: u8 = 0x04;
 
-async fn device() -> TestRuntime {
+pub(super) async fn device() -> TestRuntime {
     let server = TestServer::new();
     server.add_vault(HOME, Holds::AsOwner);
     for (item_id, address) in [
@@ -33,7 +33,7 @@ async fn device() -> TestRuntime {
     TestRuntime::start(&server).await
 }
 
-fn wanted(place: PasskeyPlace) -> NewPasskey {
+pub(super) fn wanted(place: PasskeyPlace) -> NewPasskey {
     NewPasskey {
         origin: SHOP.into(),
         rp_id: Some("shop.example".into()),
@@ -48,7 +48,7 @@ fn wanted(place: PasskeyPlace) -> NewPasskey {
     }
 }
 
-fn at_the_shop() -> PasskeyPlace {
+pub(super) fn at_the_shop() -> PasskeyPlace {
     PasskeyPlace::Login {
         item_id: "shop".into(),
     }
@@ -111,7 +111,7 @@ async fn try_use(
     }
 }
 
-fn bytes(text: &str) -> Vec<u8> {
+pub(super) fn bytes(text: &str) -> Vec<u8> {
     BASE64URL.decode(text).unwrap()
 }
 
