@@ -972,18 +972,8 @@ impl Runtime {
             Request::ReadQuietWebsites { .. } => self.quiet_websites(session),
             request @ Request::FillIn { .. } => self.fill_in(session, request).await,
             #[cfg(feature = "mobile")]
-            Request::FillInApp {
-                account_id,
-                item_id,
-                app,
-                wanted,
-                is_foreign,
-            } => {
-                let cancelled = cancelled();
-                self.fill_in_app(
-                    session, account_id, &item_id, app, &wanted, is_foreign, cancelled,
-                )
-                .await
+            request @ Request::FillInApp { .. } => {
+                self.fill_in_app(session, request, cancelled()).await
             }
             #[cfg(feature = "mobile")]
             Request::UsePhonePasskey {

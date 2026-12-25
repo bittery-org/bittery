@@ -4,7 +4,7 @@ use super::app_links::with_fingerprints;
 use super::logins::{in_order, is_here, not_here, values_of, Found, OpenLogin};
 use super::*;
 use crate::{
-    protocol::{LoginForPage, LoginsForPage, PageValue, PhoneApp, PublicItemDraft, WhatToSave},
+    protocol::{LoginForPage, LoginsForPage, PhoneApp, PublicItemDraft, WhatToSave},
     websites::hosts_of_app,
 };
 use std::{collections::HashSet, future::Future as _, task::Poll};
@@ -142,20 +142,26 @@ impl Runtime {
     pub(super) async fn fill_in_app(
         &self,
         session: &Session,
-        account_id: AccountId,
-        item_id: &str,
-        app: PhoneApp,
-        wanted: &[PageValue],
-        is_foreign: bool,
+        request: RuntimeRequest,
         cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
+        let RuntimeRequest::FillInApp {
+            account_id,
+            item_id,
+            app,
+            wanted,
+            is_foreign,
+        } = request
+        else {
+            unreachable!("only this request fills in an app")
+        };
         let app = with_fingerprints(app).ok_or_else(not_here)?;
         let to_ask = {
             let shown = session.shown();
             let item = shown.items.iter().find(|it| it.item_id == item_id);
             match item.filter(|item| is_here(item)).map(|item| &item.data) {
                 Some(PublicItemDraft::Login(login)) => {
-                    let apps = shown.notes.apps_of(item_id);
+                    let apps = shown.notes.apps_of(&item_id);
                     let is_known = is_foreign || apps.is_some_and(|apps| apps.have(&app));
                     let addresses = login.url.iter().chain(&login.urls);
                     let hosts = addresses.flat_map(|it| hosts_of_app(it, &app.package_name));
@@ -176,9 +182,9 @@ impl Runtime {
             let shown = session.shown();
             let item = shown.items.iter().find(|it| it.item_id == item_id);
             let item = item.filter(|item| is_here(item)).ok_or_else(not_here)?;
-            values_of(&shown, session, item, wanted, self.clock.now_ms()?)
+            values_of(&shown, session, item, &wanted, self.clock.now_ms()?)
         };
-        let _ = self.note_item_used(account_id, item_id).await;
+        let _ = self.note_item_used(account_id, &item_id).await;
         // The next page of an app asks for itself.
         let has_more = false;
         Ok(RuntimeResponse::FilledIn { values, has_more })
