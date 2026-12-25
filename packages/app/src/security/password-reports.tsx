@@ -1,4 +1,3 @@
-import { isWeakPassword } from "@bittery/shared/password-analysis";
 import {
 	createContext,
 	type ReactNode,
@@ -8,14 +7,15 @@ import {
 	useState,
 } from "react";
 import { type Item, useItems } from "../items/items-provider";
+import { loadPasswordRating } from "./password-rating";
 import {
 	type PasswordReport,
 	passwordsOf,
 	reportPasswords,
 } from "./password-report";
 
-/** Guessing how good a password is takes about a millisecond, so there is a pause after a few. */
-const AT_ONCE = 12;
+/** Guessing takes from half a millisecond to thirteen for one password. After so long there is a pause. */
+const MOST_MS = 8;
 
 const pause = () =>
 	new Promise<void>((resolve) => {
@@ -67,20 +67,26 @@ function useWeakPasswords(
 		)
 			return;
 		let isCurrent = true;
-		void (async () => {
+		const look = async () => {
 			const next = new Map<string, boolean>();
-			let looked = 0;
+			let restedAt = Number.NEGATIVE_INFINITY;
 			for (const password of passwords) {
 				let isWeak = known?.get(password);
 				if (isWeak === undefined) {
-					if (looked++ % AT_ONCE === 0) await pause();
+					const { isWeakPassword } = await loadPasswordRating();
+					if (performance.now() - restedAt >= MOST_MS) {
+						await pause();
+						restedAt = performance.now();
+					}
 					if (!isCurrent) return;
 					isWeak = isWeakPassword(password);
 				}
 				next.set(password, isWeak);
 			}
 			if (isCurrent) setKnown(next);
-		})();
+		};
+		// If it does not come, nothing is said about the passwords.
+		look().catch(() => {});
 		return () => {
 			isCurrent = false;
 		};
