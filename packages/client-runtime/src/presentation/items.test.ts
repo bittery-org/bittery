@@ -636,7 +636,6 @@ describe("the draft the Runtime is asked to seal", () => {
 				category: "login",
 				data: {
 					title: "Login",
-					passwordHistory: [{ password: "old", changedAt: "2026-09-01" }],
 					totpSecret: "JBSWY3DPEHPK3PXP",
 				},
 			},

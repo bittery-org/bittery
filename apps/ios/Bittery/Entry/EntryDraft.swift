@@ -147,7 +147,7 @@ struct EntryDraft: Hashable {
 		switch category {
 		case .login:
 			var data = EditableLoginItemData(title: title)
-			if case .login(let was)? = before { (data.note, data.passwordHistory) = (was.note, was.passwordHistory) }
+			if case .login(let was)? = before { data.note = was.note }
 			(data.customFields, data.tags) = (custom, tags)
 			(data.url, data.urls) = (text(.website), left(websites).map(\.url))
 			(data.username, data.password, data.notes) = (text(.username), text(.password), text(.notes))

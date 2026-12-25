@@ -154,7 +154,7 @@ struct EntryTests {
 			var data = EditableLoginItemData(title: was.title)
 			(data.customFields, data.tags, data.note, data.notes) = (was.customFields, was.tags, was.note, was.notes)
 			(data.username, data.password, data.url, data.urls) = (was.username, was.password, was.url, was.urls)
-			(data.passwordHistory, data.totpIssuer, data.totpAccountName) = (was.passwordHistory, was.totpIssuer, was.totpAccountName)
+			(data.totpIssuer, data.totpAccountName) = (was.totpIssuer, was.totpAccountName)
 			(data.totpAlgorithm, data.totpDigits, data.totpPeriod) = (was.totpAlgorithm, was.totpDigits, was.totpPeriod)
 			return .login(data: data)
 		case .secureNote(let data): return .secureNote(data: data)

@@ -1294,7 +1294,7 @@
       ]
     },
     "EditableItemDraft": {
-      "description": "A normal Create or Update cannot submit a credential, even if the caller forges JSON.",
+      "description": "A normal Create or Update cannot submit a credential or the Password history, even if the caller\nforges JSON. Core keeps both with the Item.",
       "oneOf": [
         {
           "type": "object",
@@ -1384,7 +1384,7 @@
       ]
     },
     "EditableLoginItemData": {
-      "description": "Ordinary callers can edit the Login fields shown in the UI, never its credential array.",
+      "description": "Ordinary callers can edit the Login fields shown in the UI, never its credentials or its earlier\npasswords.",
       "type": "object",
       "properties": {
         "customFields": {
@@ -1410,12 +1410,6 @@
             "string",
             "null"
           ]
-        },
-        "passwordHistory": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/PasswordHistoryEntry"
-          }
         },
         "tags": {
           "type": "array",
@@ -4276,7 +4270,7 @@
       ]
     },
     "PublicLoginItemData": {
-      "description": "Ordinary callers can edit the Login fields shown in the UI, never its credential array.",
+      "description": "Ordinary callers can edit the Login fields shown in the UI, never its credentials or its earlier\npasswords.",
       "type": "object",
       "properties": {
         "customFields": {
