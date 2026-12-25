@@ -115,7 +115,7 @@ function Frame({ notices, children }: AppFrameProps) {
 				) : (
 					<VaultColumn isSearching={query !== null && !vaultId} />
 				)}
-				<main ref={page} id="results" className="app-page">
+				<main ref={page} className="app-page">
 					{notices}
 					{query === null ? (
 						children
@@ -124,6 +124,7 @@ function Frame({ notices, children }: AppFrameProps) {
 							query={query}
 							vaultId={vaultId}
 							keys={keys}
+							field={input}
 							onLeave={() => setQuery(null)}
 							onLeaveTop={frame.focusSearch}
 						/>

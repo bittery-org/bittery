@@ -427,6 +427,8 @@
 	"search_nothing_text": "Search for part of the name, the username or the vault.",
 	"search_more": "and {count} more. Keep typing.",
 	"search_found": "{count} items found",
+	"search_found_first": "{count} items found, the first {shown} are shown",
+	"search_hits": "Results",
 	"search_found_one": "1 item found",
 	"search_key_choose": "choose",
 	"search_key_open": "open",

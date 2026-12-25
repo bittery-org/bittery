@@ -427,6 +427,8 @@
 	"search_nothing_text": "Such nach einem Teil vom Namen, dem Benutzernamen oder dem Tresor.",
 	"search_more": "und {count} weitere. Tippe weiter.",
 	"search_found": "{count} Einträge gefunden",
+	"search_found_first": "{count} Einträge gefunden, die ersten {shown} stehen hier",
+	"search_hits": "Treffer",
 	"search_found_one": "1 Eintrag gefunden",
 	"search_key_choose": "wählen",
 	"search_key_open": "öffnen",

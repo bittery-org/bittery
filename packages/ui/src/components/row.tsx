@@ -71,6 +71,9 @@ const looks = {
 	},
 };
 
+/** The hits of a search are a grid, because a row has several things to press. The field names the marked one. */
+export const hitId = (id: string) => `hit-${encodeURIComponent(id)}`;
+
 /** A line of the paper. An Item, a person, a setting: all of them have the same axes, and all open here. */
 export function Row({
 	id,
@@ -93,13 +96,19 @@ export function Row({
 }: RowProps) {
 	const Title = onOpen ? "button" : "span";
 	const isTwoLines = look !== "line" && !card;
+	const isHit = isSelected !== undefined;
 	return (
 		<li
 			data-row={id}
 			data-moves
 			data-open={card ? "" : undefined}
 			data-selected={isSelected || undefined}
-			data-entry={isSelected === undefined ? undefined : ""}
+			data-entry={isHit ? "" : undefined}
+			{...(isHit && {
+				id: hitId(id),
+				role: "row",
+				"aria-selected": isSelected,
+			})}
 			data-testid={testId}
 			data-item-id={id}
 			className={cn(
@@ -113,6 +122,7 @@ export function Row({
 		>
 			<div
 				data-card={card ? "" : undefined}
+				role={isHit ? "gridcell" : undefined}
 				data-testid={card?.testId}
 				className={cn(
 					"relative",
