@@ -1,8 +1,5 @@
 import type { TeamPageData } from "@bittery/client-runtime/protocol";
-import {
-	useRuntimeAccountIdentity,
-	useRuntimeClient,
-} from "@bittery/client-runtime/react";
+import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { apiQueryKeys } from "@bittery/shared/api-query";
 import { useQuery } from "@tanstack/react-query";
 import { useItems } from "../items/items-provider";
@@ -13,8 +10,9 @@ export const TEAM_KEYS = [apiQueryKeys.teams.all];
 /**
  * The Team as the Server knows it. Without a connection there is none. It names the Vaults that somebody
  * waits for, so it is asked again when this Device shows other ones, and nothing of it stays behind.
+ * `isAskedAgain` is for whoever comes to look at the people: a hint takes what the app has.
  */
-export function useTeam() {
+export function useTeam({ isAskedAgain = false } = {}) {
 	const runtime = useRuntimeClient();
 	const { accountId, sortedVaults } = useItems();
 	const vaultIds = sortedVaults.map(({ id }) => id);
@@ -44,7 +42,7 @@ export function useTeam() {
 		gcTime: 0,
 		// Others join, leave and answer Invitations, and nothing tells this Device about it.
 		refetchOnWindowFocus: "always",
-		refetchOnMount: "always",
+		refetchOnMount: isAskedAgain ? "always" : true,
 		// Who shows the Team says so in its place. A Vault can be made without it.
 		meta: { showsOwnError: true },
 	});
@@ -60,12 +58,9 @@ export const byName = (a: TeamPerson, b: TeamPerson) =>
 
 /** Everybody else in the Team, in the order in which somebody looks for them. */
 export function useTeamPeople(): readonly TeamPerson[] {
-	const me = useRuntimeAccountIdentity();
-	return (
-		useTeam()
-			.data?.members.filter(({ email }) => email !== me?.email)
-			.sort(byName) ?? NOBODY
-	);
+	const { data } = useTeam();
+	const others = data?.members.filter(({ userId }) => userId !== data.user.id);
+	return others?.sort(byName) ?? NOBODY;
 }
 
 /** Owners and admins invite people and remove them. */

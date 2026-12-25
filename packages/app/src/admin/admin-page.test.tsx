@@ -106,18 +106,20 @@ test("below a filter stand only events that it lets through", async () => {
 
 test("somebody who has left the Team is no filter any more", async () => {
 	const people = [person("ada", "Ada Example"), person("ben", "Ben Example")];
-	const { runtime, team, queries, answer, wait, show } = await open(people);
+	const { runtime, team, queries, answer, wait, show, rows } =
+		await open(people);
 	await answer("Ada");
 	fireEvent.click(screen.getByRole("button", { name: "Everybody" }));
 	await wait();
 	fireEvent.click(screen.getByRole("option", { name: "Ben Example" }));
 	await wait();
 	expect(queries.at(-1)?.actorUserId).toBe("ben");
+	expect(rows()).toEqual([]);
 	team.people = people.slice(0, 1);
 	// Another set of Vaults asks for the Team again.
 	await show([{ ...vault("Home") }], []);
 	await wait();
 	screen.getByRole("button", { name: "Everybody" });
-	expect(queries.at(-1)?.actorUserId).toBeNull();
+	expect(rows()[0]).toContain("Ada");
 	await runtime.close();
 });

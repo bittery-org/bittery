@@ -94,6 +94,9 @@ export const login = (itemId: string, vaultId: string, data: object = {}) => ({
 	updatedAt: "2026-01-01",
 });
 
+/** What a page has read a moment ago is not read again. */
+const AS_IN_THE_APP = { defaultOptions: { queries: { staleTime: 60_000 } } };
+
 /** Opens Accounts on this Device. The first one is on the page. */
 export async function openAccounts(...accountIds: string[]) {
 	const transport = createFakeRuntimeTransport();
@@ -196,7 +199,7 @@ export async function openAccounts(...accountIds: string[]) {
 		settled: () => answersIn(() => {}),
 		render: (children: ReactNode) =>
 			render(
-				<QueryClientProvider client={new QueryClient()}>
+				<QueryClientProvider client={new QueryClient(AS_IN_THE_APP)}>
 					<RuntimeProvider client={runtime}>{children}</RuntimeProvider>
 				</QueryClientProvider>,
 				{ wrapper: I18nProvider },
