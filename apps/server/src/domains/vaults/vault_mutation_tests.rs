@@ -263,7 +263,7 @@ async fn syntactically_invalid_mutations_do_not_retain_outcomes() {
         let session = app.issue_session(user).await;
         for (suffix, body) in [
             ("metadata-updates", json!({"name":null})),
-            ("metadata-updates", json!({"name":" x "})),
+            ("metadata-updates", json!({"name":"  "})),
             ("metadata-updates", json!({"imageKey":"not-a-wire-field"})),
             ("metadata-updates", json!({"shortForm":"A"})),
             ("metadata-updates", json!({"icon": "x".repeat(129)})),

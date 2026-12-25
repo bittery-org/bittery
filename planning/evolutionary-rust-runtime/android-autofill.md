@@ -58,7 +58,8 @@ Never the name of a package alone. Android gives the package, and the app reads 
 The list is the public one that Google Password Manager uses, without its test builds. A script copies it into the
 repository, as with the public suffixes, and a person reads the difference. The app never loads it.
 
-An address is always written so that no letter can pass for another one (`xn--…`).
+Browsers write a name in other letters as `xn--…`. Any other spelling counts as a page without an address, because the
+rules for turning letters into that form have changed, and the old ones lead to another website.
 
 ## What comes from other apps
 

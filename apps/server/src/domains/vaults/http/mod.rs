@@ -62,7 +62,7 @@ pub(crate) const BULK_IMPORT_BODY_LIMIT_BYTES: usize = BULK_IMPORT_BYTES as usiz
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct CreateVaultBody {
-    #[schema(min_length = 2, max_length = 200)]
+    #[schema(min_length = 1, max_length = 200)]
     name: String,
     vault_type: VaultType,
     #[schema(max_length = 65536)]

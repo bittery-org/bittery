@@ -25,6 +25,7 @@ import {
 	openVault,
 	openVaultMembers,
 	toastWithText,
+	trashItem,
 	VAULT_READY_TIMEOUT_MS,
 	vaultNavLink,
 } from "../fixtures/vault";
@@ -213,12 +214,19 @@ test("deleting a vault removes it from the column and leaves its route", async (
 	const name = `Doomed ${nanoid(6)}`;
 	const vaultId = await createVault(page, name);
 	await expect(vaultNavLink(page, vaultId)).toBeVisible();
+	const title = `Thrown away ${nanoid(6)}`;
+	await createItem(page, "login", async (sheet) => {
+		await sheet.locator("#title").fill(title);
+	});
+	await openItem(page, title);
+	await trashItem(page, title);
 
 	await page.getByTestId("vault-menu-button").click();
 	await page.getByTestId("delete-vault-button").click();
 	const dialog = page.getByTestId("delete-vault-question");
 	await expect(dialog).toBeVisible();
 	await expect(dialog).toContainText(name);
+	await expect(dialog).toContainText(uiText("vault_delete_only_trash_one"));
 	await page.getByTestId("delete-vault-confirm").click();
 
 	await expect(dialog).toBeHidden();

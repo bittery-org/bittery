@@ -85,28 +85,8 @@ private struct ShareForm: View {
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: 18) {
-			Text(.shareIntro).writing(.row).foregroundStyle(look.inkSoft)
-			openLinks
-			part(.shareWho, hint: model.sendsMail ? nil : .shareNoMail) {
-				if model.sendsMail {
-					Segmented(label: .shareWho, value: model.isForPeople, options: [(false, .shareAnyone), (true, .shareCertainPeople)]) {
-						model.isForPeople = $0
-					}
-				} else {
-					Text(.shareAnyone).writing(.row)
-				}
-			}
-			if model.isForPeople { People(model: model) }
-			part(.shareValid, hint: .shareEnds(moment: momentWord(.now.addingTimeInterval(model.validity.seconds)))) {
-				Segmented(label: .shareValid, value: model.validity, options: ShareExpiration.choices.map { ($0, $0.label) }) { model.validity = $0 }
-			}
-			VStack(spacing: 0) {
-				choice(.shareOnce, model.isOnce ? .shareOnceHint : nil, $model.isOnce)
-				choice(.shareName, model.isNamed ? .shareNameOn : .shareNameOff, $model.isNamed)
-				if model.item.hasTotp, model.item.data.category != .authenticator {
-					choice(.shareCode, model.hasCode ? .shareCodeOn : .shareCodeOff, $model.hasCode)
-				}
-			}
+			// The links say what was chosen when the first one was made.
+			VStack(alignment: .leading, spacing: 18) { questions }.disabled(model.isCreating)
 			if model.hasCode { Text(.shareCodeWarning).writing(.small).foregroundStyle(look.symbol) }
 			if isOffline { Text(.shareOffline).writing(.row).foregroundStyle(look.inkSoft) }
 			if let problem = model.problem { Problem(problem) }
@@ -116,9 +96,35 @@ private struct ShareForm: View {
 				.disabled(isOffline)
 			if let onTeam {
 				Button(action: onTeam) { Label { Text(.shareWithTeam) } icon: { Sign(.lucideUsers, size: 16) } }.bitteryButton(.quiet, .wide)
+					.disabled(model.isCreating)
 			}
 		}
 		.revoking($revoked, core: core, messages: messages) { _ in Task { await model.readOpenLinks() } }
+	}
+
+	@ViewBuilder private var questions: some View {
+		Text(.shareIntro).writing(.row).foregroundStyle(look.inkSoft)
+		openLinks
+		part(.shareWho, hint: model.sendsMail ? nil : .shareNoMail) {
+			if model.sendsMail {
+				Segmented(label: .shareWho, value: model.isForPeople, options: [(false, .shareAnyone), (true, .shareCertainPeople)]) {
+					model.isForPeople = $0
+				}
+			} else {
+				Text(.shareAnyone).writing(.row)
+			}
+		}
+		if model.isForPeople { People(model: model) }
+		part(.shareValid, hint: .shareEnds(moment: momentWord(.now.addingTimeInterval(model.validity.seconds)))) {
+			Segmented(label: .shareValid, value: model.validity, options: ShareExpiration.choices.map { ($0, $0.label) }) { model.validity = $0 }
+		}
+		VStack(spacing: 0) {
+			choice(.shareOnce, model.isOnce ? .shareOnceHint : nil, $model.isOnce)
+			choice(.shareName, model.isNamed ? .shareNameOn : .shareNameOff, $model.isNamed)
+			if model.item.hasTotp, model.item.data.category != .authenticator {
+				choice(.shareCode, model.hasCode ? .shareCodeOn : .shareCodeOff, $model.hasCode)
+			}
+		}
 	}
 
 	/// Whoever makes another link should know about the ones that are open.
@@ -276,7 +282,7 @@ private struct NewLinks: View {
 		let who: LocalizedStringResource =
 			isForMany ? .shareSaysPeople : model.links.first?.email.map { .shareSaysPerson(email: $0) } ?? .shareSaysAnyone
 		let once: [LocalizedStringResource] =
-			model.isOnce
+			model.terms?.isOnce == true
 			? (isForMany ? [.shareSaysOnceEach, .shareSaysOnceEndMany(moment: end)] : [.shareSaysOnce, .shareSaysOnceEnd(moment: end)])
 			: [isForMany ? .shareSaysEndMany(moment: end) : .shareSaysEnd(moment: end)]
 		return ([who] + once).map { String(localized: $0) }.joined(separator: " ")

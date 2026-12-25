@@ -119,6 +119,23 @@ class RootViewModelTest {
 	}
 
 	@Test
+	fun `an Account that is still here can be reached past two that are not, and a deleted one leaves the phone`() = runTest(dispatcher) {
+		val out = FakeCore.lena.copy(access = AccountAccessState.SignedOut, waitingReason = AccountWaitingReason.DeviceSignedOut)
+		val deleted = out.copy(accountId = "jonas", waitingReason = AccountWaitingReason.AccountDeleted)
+		val mila = FakeCore.lena.copy(accountId = "mila")
+		val all = listOf(out, deleted, mila)
+		val core = FakeCore(*all.toTypedArray())
+		assertEquals("the one that somebody had chosen is gone", Root.Unlock(mila, all), watch(core, Pointer("gone")).root.value)
+		val model = watch(core, Pointer("lena"))
+		assertEquals("the page names all of them", Root.SignIn(out, all), model.root.value)
+		model.choose("jonas")
+		assertTrue(core.requests.isEmpty())
+		model.choose("mila")
+		assertEquals(Root.Unlock(mila, all), model.root.value)
+		assertEquals(listOf<RuntimeRequest>(RuntimeRequest.RemoveAccount("jonas")), core.requests)
+	}
+
+	@Test
 	fun `whoever has a new kit sees it, although their Account is open by then`() = runTest(dispatcher) {
 		val core = FakeCore()
 		val model = watch(core)

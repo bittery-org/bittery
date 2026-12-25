@@ -163,7 +163,11 @@ final class EntryModel {
 			// Files need the Server and the rest does not, and Core changes no file while an edit of the Item
 			// waits to be sent. So they go first, and the form knows what is done already. A file that is gone does not come
 			// back when Core refuses the rest, so that is asked before.
-			if areFilesChanged, draft.written != start.written {
+			//
+			// An Item that goes to another Vault goes there first, together with what somebody wrote, and its files follow. So
+			// nobody in the Vault that it leaves gets to see any of it.
+			let isMoving = draft.vaultId != start.vaultId
+			if !isMoving, areFilesChanged, draft.written != start.written {
 				switch await core.request(.checkItemDraft(accountId: accountId, draft: draft.written, guard: asShown)) {
 				case .succeeded(.itemDraftRefused(let field)):
 					wrong = field.name
@@ -174,19 +178,27 @@ final class EntryModel {
 				case .succeeded: break
 				}
 			}
-			if let problem = await changeFiles(of: edits.itemId) {
+			if !isMoving, let problem = await changeFiles(of: edits.itemId, in: nil) {
 				messages.problem(problem.text)
 				return nil
 			}
-			if !isRewritten { return await moved(edits.itemId) }
-			request = .updateItem(accountId: accountId, draft: draft.written, guard: asShown, itemId: edits.itemId, removedPasskeys: draft.removedPasskeys)
+			if isRewritten {
+				request = .updateItem(
+					accountId: accountId, draft: draft.written, guard: asShown, itemId: edits.itemId, removedPasskeys: draft.removedPasskeys,
+					targetVaultId: isMoving ? draft.vaultId : nil)
+			} else if isMoving {
+				request = .moveItem(accountId: accountId, itemId: edits.itemId, targetVaultId: draft.vaultId)
+			} else {
+				messages.say(.itemChangesSaved)
+				return edits.itemId
+			}
 		} else {
 			request = .createItem(accountId: accountId, draft: draft.written, vaultId: draft.vaultId)
 		}
 		switch await core.request(request) {
 		case .succeeded(.accepted(let itemId, _, _)):
 			await noteMade()
-			if !isNew { return await moved(itemId) }
+			if !isNew { return await finishFiles(of: itemId) }
 			return await send(draft.files, of: itemId)
 		case .succeeded(.itemDraftRefused(let field)): wrong = field.name
 		case .succeeded(.itemEditNotSaved):
@@ -212,18 +224,20 @@ final class EntryModel {
 		_ = await core.request(.noteMadePassword(accountId: accountId, address: draft[.website], password: password, waitsFor: isTakenAlong ? edits?.itemId : nil))
 	}
 
-	/// Another Vault is a change of its own, after everything else.
-	private func moved(_ itemId: String) async -> String? {
-		if draft.vaultId != start.vaultId {
-			let request = RuntimeRequest.moveItem(accountId: accountId, itemId: itemId, targetVaultId: draft.vaultId)
-			if case .failed(let error) = await core.request(request) {
-				// What was written is saved by now, and only the Vault is still the old one.
-				messages.problem(error.code.text)
-				return itemId
-			}
+	/// The Item is in its new Vault. What is left of its files goes there, and to no other.
+	private func finishFiles(of itemId: String) async -> String? {
+		if let problem = await changeFiles(of: itemId, in: draft.vaultId) {
+			let files = draft.files.filter { isChanged($0) }
+			left = FilesLeft(itemId: itemId, files: files, problem: problem.isUnreachable ? .filesLeftOffline : problem.text)
+			return nil
 		}
+		left = nil
 		messages.say(.itemChangesSaved)
 		return itemId
+	}
+
+	private func isChanged(_ file: EntryFile) -> Bool {
+		draft.removed.contains(file.id) || file.chosen != nil || start.files.first { $0.id == file.id }?.name != file.name
 	}
 
 	/// Sends again what did not arrive.
@@ -231,15 +245,14 @@ final class EntryModel {
 		guard let left, !isSaving else { return nil }
 		isSaving = true
 		defer { isSaving = false }
-		return await send(left.files, of: left.itemId)
+		return isNew ? await send(left.files, of: left.itemId) : await finishFiles(of: left.itemId)
 	}
 
 	/// A new Item does not wait for its files. Whatever does not arrive stays here for another try.
 	private func send(_ files: [EntryFile], of itemId: String) async -> String? {
 		for (index, file) in files.enumerated() {
 			if case .failed(let error) = await upload(file, to: itemId) {
-				let isUnreachable = error.code == .connectionRequired || error.code == .retryableTransport
-				left = FilesLeft(itemId: itemId, files: Array(files[index...]), problem: isUnreachable ? .filesLeftOffline : error.code.text)
+				left = FilesLeft(itemId: itemId, files: Array(files[index...]), problem: error.code.isUnreachable ? .filesLeftOffline : error.code.text)
 				return nil
 			}
 		}
@@ -248,16 +261,17 @@ final class EntryModel {
 		return itemId
 	}
 
-	private func changeFiles(of itemId: String) async -> RuntimeErrorCode? {
+	/// `vaultId` is where the Item has to be by then. If it is somewhere else, the Server hears nothing.
+	private func changeFiles(of itemId: String, in vaultId: String?) async -> RuntimeErrorCode? {
 		for file in draft.files {
 			let index = { [self] in draft.files.firstIndex { $0.id == file.id } }
 			if draft.removed.contains(file.id) {
-				if case .failed(let error) = await core.request(.deleteAttachment(accountId: accountId, attachmentId: file.id)) { return error.code }
+				if case .failed(let error) = await core.request(.deleteAttachment(accountId: accountId, attachmentId: file.id, vaultId: vaultId)) { return error.code }
 				if let index = index() { draft.files.remove(at: index) }
 				draft.removed.remove(file.id)
 				start.files.removeAll { $0.id == file.id }
 			} else if file.chosen != nil {
-				switch await upload(file, to: itemId) {
+				switch await upload(file, to: itemId, in: vaultId) {
 				case .failed(let error): return error.code
 				case .succeeded(.attachmentUploaded(let id, _)):
 					let stored = EntryFile(id: id, name: file.shownName, size: file.size)
@@ -266,7 +280,7 @@ final class EntryModel {
 				case .succeeded: return .invariantViolation
 				}
 			} else if let before = start.files.first(where: { $0.id == file.id }), !file.shownName.isEmpty, before.name != file.shownName {
-				let request = RuntimeRequest.renameAttachment(accountId: accountId, attachmentId: file.id, name: file.shownName)
+				let request = RuntimeRequest.renameAttachment(accountId: accountId, attachmentId: file.id, name: file.shownName, vaultId: vaultId)
 				if case .failed(let error) = await core.request(request) { return error.code }
 				if let index = start.files.firstIndex(where: { $0.id == file.id }) { start.files[index].name = file.name }
 			}
@@ -274,12 +288,12 @@ final class EntryModel {
 		return nil
 	}
 
-	private func upload(_ file: EntryFile, to itemId: String) async -> RuntimeOutcome {
+	private func upload(_ file: EntryFile, to itemId: String, in vaultId: String? = nil) async -> RuntimeOutcome {
 		guard let chosen = file.chosen, let descriptor = chosen.descriptor() else {
 			return .failed(RuntimeError(code: .sourceFailure, message: ""))
 		}
 		let request = RuntimeRequest.uploadAttachment(
-			accountId: accountId, contentType: chosen.type, fileSize: "\(chosen.size)", itemId: itemId, name: file.shownName)
+			accountId: accountId, contentType: chosen.type, fileSize: "\(chosen.size)", itemId: itemId, name: file.shownName, vaultId: vaultId)
 		return await core.request(request, file: descriptor)
 	}
 
@@ -332,6 +346,10 @@ struct FilesLeft {
 	let itemId: String
 	let files: [EntryFile]
 	let problem: LocalizedStringResource
+}
+
+extension RuntimeErrorCode {
+	fileprivate var isUnreachable: Bool { self == .connectionRequired || self == .retryableTransport }
 }
 
 extension EntryFile {

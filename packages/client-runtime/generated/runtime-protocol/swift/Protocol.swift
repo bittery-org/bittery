@@ -1499,6 +1499,7 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 	case resetLocalData
 	case saveUnsavedChange(accountId: String, operationId: String, vaultId: String)
 	case dismissUnsavedChange(accountId: String, operationId: String)
+	case saveNewerItems(accountId: String, vaultId: String? = nil)
 	case chooseVersion(accountId: String, guard: ItemEditGuard, keep: VersionToKeep, operationId: String)
 	case suggestVaultIcon(name: String)
 	case findServer(address: String, insecureTransportConfirmed: Bool)
@@ -1531,7 +1532,8 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 	case updateVault(accountId: String, color: VaultColor? = nil, icon: VaultTextPatch, name: String?, shortForm: VaultTextPatch? = nil, vaultId: String)
 	case createVault(accountId: String, color: VaultColor? = nil, icon: String, name: String, shortForm: String? = nil, vaultType: CreateVaultType)
 	case createItem(accountId: String, draft: EditableItemDraft, vaultId: String)
-	case updateItem(accountId: String, draft: EditableItemDraft, guard: ItemEditGuard, itemId: String, removedPasskeys: [String] = [])
+	case updateItem(accountId: String, draft: EditableItemDraft, guard: ItemEditGuard, itemId: String, removedPasskeys: [String] = [], targetVaultId: String? = nil)
+	case countVaultItems(accountId: String, vaultId: String)
 	case checkItemDraft(accountId: String, draft: EditableItemDraft, guard: ItemEditGuard)
 	case findLogins(address: String)
 	case fillIn(accountId: String, address: String, isForeign: Bool, itemId: String, place: String?, wanted: [PageValue])
@@ -1565,11 +1567,11 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 	case listOwnShareLinks(accountId: String)
 	case listShareAccessLogs(accountId: String, itemId: String, linkId: String)
 	case revokeShareLink(accountId: String, itemId: String, linkId: String)
-	case renameAttachment(accountId: String, attachmentId: String, name: String)
-	case deleteAttachment(accountId: String, attachmentId: String)
+	case renameAttachment(accountId: String, attachmentId: String, name: String, vaultId: String? = nil)
+	case deleteAttachment(accountId: String, attachmentId: String, vaultId: String? = nil)
 	case itemTotp(accountId: String, itemId: String)
 	case downloadAttachment(accountId: String, attachmentId: String)
-	case uploadAttachment(accountId: String, contentType: String, fileSize: String, itemId: String, name: String)
+	case uploadAttachment(accountId: String, contentType: String, fileSize: String, itemId: String, name: String, vaultId: String? = nil)
 
 	func encode(to encoder: any Encoder) throws {
 		var fields = encoder.container(keyedBy: CodingKeys.self)
@@ -1764,6 +1766,10 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 			try fields.encode("dismissUnsavedChange", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
 			try fields.encode(operationId, forKey: .operationId)
+		case let .saveNewerItems(accountId, vaultId):
+			try fields.encode("saveNewerItems", forKey: .type)
+			try fields.encode(accountId, forKey: .accountId)
+			try fields.encodeIfPresent(vaultId, forKey: .vaultId)
 		case let .chooseVersion(accountId, `guard`, keep, operationId):
 			try fields.encode("chooseVersion", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
@@ -1899,13 +1905,18 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 			try fields.encode(accountId, forKey: .accountId)
 			try fields.encode(draft, forKey: .draft)
 			try fields.encode(vaultId, forKey: .vaultId)
-		case let .updateItem(accountId, draft, `guard`, itemId, removedPasskeys):
+		case let .updateItem(accountId, draft, `guard`, itemId, removedPasskeys, targetVaultId):
 			try fields.encode("updateItem", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
 			try fields.encode(draft, forKey: .draft)
 			try fields.encode(`guard`, forKey: .`guard`)
 			try fields.encode(itemId, forKey: .itemId)
 			try fields.encode(removedPasskeys, forKey: .removedPasskeys)
+			try fields.encodeIfPresent(targetVaultId, forKey: .targetVaultId)
+		case let .countVaultItems(accountId, vaultId):
+			try fields.encode("countVaultItems", forKey: .type)
+			try fields.encode(accountId, forKey: .accountId)
+			try fields.encode(vaultId, forKey: .vaultId)
 		case let .checkItemDraft(accountId, draft, `guard`):
 			try fields.encode("checkItemDraft", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
@@ -2058,15 +2069,17 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 			try fields.encode(accountId, forKey: .accountId)
 			try fields.encode(itemId, forKey: .itemId)
 			try fields.encode(linkId, forKey: .linkId)
-		case let .renameAttachment(accountId, attachmentId, name):
+		case let .renameAttachment(accountId, attachmentId, name, vaultId):
 			try fields.encode("renameAttachment", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
 			try fields.encode(attachmentId, forKey: .attachmentId)
 			try fields.encode(name, forKey: .name)
-		case let .deleteAttachment(accountId, attachmentId):
+			try fields.encodeIfPresent(vaultId, forKey: .vaultId)
+		case let .deleteAttachment(accountId, attachmentId, vaultId):
 			try fields.encode("deleteAttachment", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
 			try fields.encode(attachmentId, forKey: .attachmentId)
+			try fields.encodeIfPresent(vaultId, forKey: .vaultId)
 		case let .itemTotp(accountId, itemId):
 			try fields.encode("itemTotp", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
@@ -2075,13 +2088,14 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 			try fields.encode("downloadAttachment", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
 			try fields.encode(attachmentId, forKey: .attachmentId)
-		case let .uploadAttachment(accountId, contentType, fileSize, itemId, name):
+		case let .uploadAttachment(accountId, contentType, fileSize, itemId, name, vaultId):
 			try fields.encode("uploadAttachment", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
 			try fields.encode(contentType, forKey: .contentType)
 			try fields.encode(fileSize, forKey: .fileSize)
 			try fields.encode(itemId, forKey: .itemId)
 			try fields.encode(name, forKey: .name)
+			try fields.encodeIfPresent(vaultId, forKey: .vaultId)
 		}
 	}
 
@@ -2146,6 +2160,7 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 	case localDataReset
 	case versionChosen(itemId: String)
 	case unsavedChangeDismissed(accountId: String, operationId: String)
+	case newerItemsSaved(left: Int, saved: Int)
 	case serverSearched(answer: ServerSearch)
 	case secretKeyHintRead(hint: String?)
 	case signedIn(accountId: String, userId: String)
@@ -2180,6 +2195,7 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 	case itemValuesSuggested(suggestions: ItemSuggestions)
 	case vaultIconSuggested(icon: String)
 	case passwordsSeenCounted(count: Int)
+	case vaultItemsCounted(items: Int, trashed: Int)
 	case twinsCounted(count: Int)
 	case totpLinkRead(setup: TotpSetup?)
 	case loginsFound(logins: LoginsForPage)
@@ -2255,6 +2271,7 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 		case "localDataReset": self = .localDataReset
 		case "versionChosen": self = try .versionChosen(itemId: fields.decode(String.self, forKey: .itemId))
 		case "unsavedChangeDismissed": self = try .unsavedChangeDismissed(accountId: fields.decode(String.self, forKey: .accountId), operationId: fields.decode(String.self, forKey: .operationId))
+		case "newerItemsSaved": self = try .newerItemsSaved(left: fields.decode(Int.self, forKey: .left), saved: fields.decode(Int.self, forKey: .saved))
 		case "serverSearched": self = try .serverSearched(answer: fields.decode(ServerSearch.self, forKey: .answer))
 		case "secretKeyHintRead": self = try .secretKeyHintRead(hint: fields.decodeIfPresent(String.self, forKey: .hint))
 		case "signedIn": self = try .signedIn(accountId: fields.decode(String.self, forKey: .accountId), userId: fields.decode(String.self, forKey: .userId))
@@ -2289,6 +2306,7 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 		case "itemValuesSuggested": self = try .itemValuesSuggested(suggestions: fields.decode(ItemSuggestions.self, forKey: .suggestions))
 		case "vaultIconSuggested": self = try .vaultIconSuggested(icon: fields.decode(String.self, forKey: .icon))
 		case "passwordsSeenCounted": self = try .passwordsSeenCounted(count: fields.decode(Int.self, forKey: .count))
+		case "vaultItemsCounted": self = try .vaultItemsCounted(items: fields.decode(Int.self, forKey: .items), trashed: fields.decode(Int.self, forKey: .trashed))
 		case "twinsCounted": self = try .twinsCounted(count: fields.decode(Int.self, forKey: .count))
 		case "totpLinkRead": self = try .totpLinkRead(setup: fields.decodeIfPresent(TotpSetup.self, forKey: .setup))
 		case "loginsFound": self = try .loginsFound(logins: fields.decode(LoginsForPage.self, forKey: .logins))
@@ -2310,7 +2328,7 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 	}
 
 	private enum CodingKeys: String, CodingKey {
-		case accepted, access, accountId, accounts, action, address, answer, assertion, attachmentId, baseShareUrl, choices, code, codeRequired, count, created, currentTeamId, deviceName, enabled, failures, field, found, hardware, hasMore, hint, icon, inactivityTimeoutMs, invitationId, invitations, isRight, itemId, itemIds, key, kit, link, linkId, links, logins, logs, made, masterPasswordReentryPeriodMs, membersChanged, operationId, outcome, page, passwords, pending, periodMs, reason, recoveryKey, rejectionCode, replicaRevision, restartRequired, result, results, role, scope, secretKey, sessionId, sessions, setup, shareLinksOpen, status, strength, suggestions, teamId, teamName, text, type, unlocked, user, userId, value, values, vaultId, vaultIdsDue, vaultsDueForOthers, words
+		case accepted, access, accountId, accounts, action, address, answer, assertion, attachmentId, baseShareUrl, choices, code, codeRequired, count, created, currentTeamId, deviceName, enabled, failures, field, found, hardware, hasMore, hint, icon, inactivityTimeoutMs, invitationId, invitations, isRight, itemId, itemIds, items, key, kit, left, link, linkId, links, logins, logs, made, masterPasswordReentryPeriodMs, membersChanged, operationId, outcome, page, passwords, pending, periodMs, reason, recoveryKey, rejectionCode, replicaRevision, restartRequired, result, results, role, saved, scope, secretKey, sessionId, sessions, setup, shareLinksOpen, status, strength, suggestions, teamId, teamName, text, trashed, type, unlocked, user, userId, value, values, vaultId, vaultIdsDue, vaultsDueForOthers, words
 	}
 }
 

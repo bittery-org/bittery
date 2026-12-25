@@ -1,5 +1,6 @@
 package com.bittery.mobile.ui
 
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import com.bittery.mobile.R
 import com.bittery.mobile.core.CoreClient
 import com.bittery.mobile.core.protocol.CreateVaultType
@@ -22,15 +23,21 @@ import com.bittery.mobile.core.protocol.VaultTextPatch
 import com.bittery.mobile.ui.components.Messages
 import com.bittery.mobile.ui.vaults.KeptNotes
 import com.bittery.mobile.ui.vaults.VaultDeeds
+import com.bittery.mobile.ui.vaults.VaultFormViewModel
 import com.bittery.mobile.ui.vaults.VaultLook
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -153,5 +160,42 @@ class VaultDeedsTest {
 			assertEquals(2, deeds.unreadable?.count)
 			deeds.unreadable?.answer(true)
 			assertEquals("${R.string.vault_key_notice_toast_replaced}", messages.shown?.text)
+		}
+
+	@Test
+	fun `a form for a Vault knows whether somebody has written in it`() =
+		runTest(UnconfinedTestDispatcher()) {
+			Dispatchers.setMain(UnconfinedTestDispatcher())
+			val core = Server { RuntimeResponse.VaultIconSuggested("plane") }
+			fun form(vault: VaultProjection?) = VaultFormViewModel(core, deeds(core), "lena", vault, MutableStateFlow(null), team = null)
+			val new = form(null)
+			assertFalse(new.isChanged)
+			new.name.setTextAndPlaceCursorAtEnd("Urlaub")
+			assertTrue(new.isChanged)
+			new.name.setTextAndPlaceCursorAtEnd("")
+			assertFalse("the sign was Bittery's idea", new.isChanged)
+			val old = form(vault())
+			assertFalse(old.isChanged)
+			old.color = VaultColor.Teal
+			assertTrue(old.isChanged)
+			old.color = VaultColor.Ochre
+			old.chooseIcon("plane")
+			assertTrue(old.isChanged)
+			Dispatchers.resetMain()
+		}
+
+	@Test
+	fun `whoever deletes a Vault reads what goes, also from the Trash`() =
+		runTest(UnconfinedTestDispatcher()) {
+			suspend fun said(items: Long, trashed: Long, vararg members: VaultMemberProjection) =
+				deeds(Server { RuntimeResponse.VaultItemsCounted(items = items, trashed = trashed) }).whatGoesWith("lena", vault(*members))
+			fun word(text: Int, vararg parts: Any) = PlainWords.get(text, *parts)
+			assertEquals(word(R.string.vault_delete_empty) + ".", said(0, 0))
+			assertEquals(word(R.string.vault_delete_only_trash_one) + ".", said(0, 1))
+			assertEquals(word(R.string.vault_delete_only_trash, 3) + ".", said(0, 3))
+			assertEquals(word(R.string.vault_delete_with_trash, 5, 3) + ".", said(2, 3))
+			assertEquals(word(R.string.vault_delete_one) + ".", said(1, 0))
+			assertEquals(word(R.string.vault_delete_for_all, word(R.string.vault_delete_many, 2), 2), said(2, 0, member("Lena"), member("Jonas")))
+			assertNull(deeds(Server { RuntimeErrorCode.StorageUnavailable }).whatGoesWith("lena", vault()))
 		}
 }

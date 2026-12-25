@@ -66,6 +66,8 @@ final class RootModel {
 
 	var active: AccountStatus? { accounts.active(activeAccount.id) }
 	var others: [AccountStatus] { accounts.filter { $0.accountId != active?.accountId } }
+	/// Where "cancel" leads: to an Account that is still here, or else to one that somebody can sign in to again.
+	var wayBack: AccountStatus? { others.first { $0.access != .signedOut } ?? others.first { $0.waitingReason != .accountDeleted } }
 
 	var lockedIds: [String] { accounts.filter { $0.access == .locked }.map(\.accountId).sorted() }
 
@@ -102,6 +104,14 @@ final class RootModel {
 		forgotten = nil
 		if let accountId { show(accountId) } else { addAccount() }
 		messages.say(.recoverDone)
+	}
+
+	/// Somebody has read what became of the Account in sight, and goes back to one that is still here.
+	func leaveEnded() async {
+		guard let wayBack, let ended = active else { return }
+		show(wayBack.accountId)
+		// Nobody can sign in there again, so its name would only stand in the way.
+		if ended.waitingReason == .accountDeleted { _ = await core.request(.removeAccount(accountId: ended.accountId)) }
 	}
 
 	func enterAddress(_ needsAddress: Bool = true) {

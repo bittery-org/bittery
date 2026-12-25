@@ -41,6 +41,8 @@ extension OperationProjectionKind {
 @MainActor @Observable
 final class UnsavedModel {
 	private(set) var isBusy = false
+	/// Somebody has saved the newer ones again, and some are still here.
+	private(set) var isLeft = false
 	private let core: any CoreClient
 	private let accountId: String
 	private let messages: Messages
@@ -54,6 +56,20 @@ final class UnsavedModel {
 	}
 
 	func discard(_ operationId: String) async { await run(.dismissUnsavedChange(accountId: accountId, operationId: operationId)) {} }
+
+	/// What the Server has lost goes back in one step. The Vault is for those whose own one is gone.
+	func saveNewer(in vaultId: String? = nil) async {
+		if isBusy { return }
+		isBusy = true
+		defer { isBusy = false }
+		switch await core.request(.saveNewerItems(accountId: accountId, vaultId: vaultId)) {
+		case .succeeded(.newerItemsSaved(let left, let saved)):
+			isLeft = left > 0
+			if saved > 0 { messages.say(saved == 1 ? .newerToastSaved : .newerToastSavedPlural(count: "\(saved)")) }
+		case .failed(let error): messages.problem(error.code.text)
+		case .succeeded: messages.problem(.mobileErrorUnexpected)
+		}
+	}
 
 	private func run(_ request: RuntimeRequest, _ done: () -> Void) async {
 		if isBusy { return }
@@ -121,12 +137,17 @@ struct UnsavedNotice: View {
 	let changes: [UnsavedChange]
 	let vaults: [VaultProjection]
 	let model: UnsavedModel
+	let me: String
+	let deeds: VaultDeeds
 	let onOpen: (String) -> Void
 	@State private var isShown = false
 	@Environment(\.look) private var look
 
 	var body: some View {
-		if !changes.isEmpty {
+		let newer = changes.filter(\.isNewerHere)
+		if !newer.isEmpty {
+			NewerNotice(count: newer.itemCount, model: model, onShow: { isShown = true }).modifier(sheet)
+		} else if !changes.isEmpty {
 			HStack(spacing: 12) {
 				Text(changes.count == 1 ? .unsavedNotice : .unsavedNoticePlural(count: "\(changes.count)")).writing(.small)
 				Spacer(minLength: 0)
@@ -137,13 +158,26 @@ struct UnsavedNotice: View {
 			.padding(.vertical, 4)
 			.surface(.inner, look.quiet)
 			.padding(.horizontal, 16)
-			.sheet(isPresented: $isShown) {
-				UnsavedList(changes: changes, vaults: vaults, model: model) { itemId in
-					isShown = false
-					onOpen(itemId)
-				}
+			.modifier(sheet)
+		}
+	}
+
+	private var sheet: Shown {
+		Shown(isShown: $isShown, isEmpty: changes.isEmpty) {
+			UnsavedList(changes: changes, vaults: vaults, model: model, me: me, deeds: deeds) { itemId in
+				isShown = false
+				onOpen(itemId)
 			}
-			.onChange(of: changes.isEmpty) { _, isEmpty in if isEmpty { isShown = false } }
+		}
+	}
+
+	private struct Shown: ViewModifier {
+		@Binding var isShown: Bool
+		let isEmpty: Bool
+		let list: () -> UnsavedList
+
+		func body(content: Content) -> some View {
+			content.sheet(isPresented: $isShown, content: list).onChange(of: isEmpty) { if isEmpty { isShown = false } }
 		}
 	}
 }
@@ -154,15 +188,19 @@ private struct UnsavedList: View {
 	let changes: [UnsavedChange]
 	let vaults: [VaultProjection]
 	let model: UnsavedModel
+	let me: String
+	let deeds: VaultDeeds
 	let onOpen: (String) -> Void
 	@Environment(\.look) private var look
 
 	var body: some View {
+		let newer = changes.filter(\.isNewerHere)
 		NavigationStack {
 			ScrollView {
-				VStack(alignment: .leading, spacing: 10) {
-					Text(.unsavedDialogDescription).writing(.row).foregroundStyle(look.inkSoft).padding(.bottom, 6)
-					ForEach(changes, id: \.operationId) { change in row(change) }
+				LazyVStack(alignment: .leading, spacing: 10) {
+					if newer.count < changes.count { Text(.unsavedDialogDescription).writing(.row).foregroundStyle(look.inkSoft).padding(.bottom, 6) }
+					if !newer.isEmpty { NewerItems(changes: newer, vaults: vaults, model: model, me: me, deeds: deeds) { row($0) } }
+					ForEach(changes.filter { !$0.isNewerHere }, id: \.operationId) { change in row(change) }
 				}
 				.padding(16)
 			}

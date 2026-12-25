@@ -8,6 +8,7 @@ import com.bittery.mobile.core.CoreClient
 import com.bittery.mobile.core.CoreFailure
 import com.bittery.mobile.core.protocol.AccountAccessState
 import com.bittery.mobile.core.protocol.AccountStatus
+import com.bittery.mobile.core.protocol.AccountWaitingReason
 import com.bittery.mobile.core.protocol.ObservationRequest
 import com.bittery.mobile.core.protocol.RuntimeErrorCode
 import com.bittery.mobile.core.protocol.RuntimeProjection
@@ -112,6 +113,9 @@ class RootViewModel(private val core: CoreClient, private val activeAccount: Act
 	}
 
 	fun choose(accountId: String) {
+		// One that was deleted is only here so that somebody reads it, and they have.
+		val gone = (root.value as? Root.SignIn)?.account?.takeIf { it.waitingReason == AccountWaitingReason.AccountDeleted && it.accountId != accountId }
+		if (gone != null) viewModelScope.launch { core.request(RuntimeRequest.RemoveAccount(gone.accountId)) }
 		refusal.value = null
 		isAdding.value = false
 		moving.value = null

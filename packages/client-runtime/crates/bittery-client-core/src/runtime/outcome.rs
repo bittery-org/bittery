@@ -133,7 +133,15 @@ impl Runtime {
                         {
                             return Ok(false);
                         }
-                        is_here = take_item(state, keys, item_id, &fetched);
+                        let is_gone = matches!(fetched, FetchedItem::Gone);
+                        if is_gone && operation.kind != OperationKind::PermanentlyDeleteItem {
+                            // Somebody has deleted it, or the Server was restored from a backup and has lost
+                            // it. Only a refresh can tell, and this may be the last copy.
+                            state.needs_refresh = true;
+                            is_here = false;
+                        } else {
+                            is_here = take_item(state, keys, item_id, &fetched);
+                        }
                     }
                     match outcome {
                         Outcome::Applied => {

@@ -64,7 +64,7 @@ mock.module("@tanstack/react-router", () => ({
 	useParams: (options?: Select) => chosen(page.params, options),
 	useSearch: (options?: Select) => chosen(page.search, options),
 	useLocation: (options?: Select) =>
-		chosen({ pathname: page.pathname }, options),
+		chosen({ pathname: page.pathname, state: {} }, options),
 	useRouter: () => router,
 	Link,
 }));
@@ -102,7 +102,8 @@ export async function openAccounts(...accountIds: string[]) {
 			work();
 			await transport.settled();
 		});
-	const access = (states: Record<string, "unlocked" | "locked">) => {
+	type Access = "unlocked" | "locked" | "signedOut";
+	const access = (states: Record<string, Access>) => {
 		revision += 1;
 		transport.publish({
 			type: "runtimeStatus",
@@ -140,6 +141,14 @@ export async function openAccounts(...accountIds: string[]) {
 		runtime,
 		lock: (accountId = first) =>
 			answersIn(() => access({ ...open, [accountId]: "locked" })),
+		/** Somebody has ended these from elsewhere. */
+		end: (...ended: string[]) =>
+			answersIn(() =>
+				access({
+					...open,
+					...Object.fromEntries(ended.map((id) => [id, "signedOut" as const])),
+				}),
+			),
 		select: (accountId: string) =>
 			answersIn(() => runtime.selectAccount(accountId)),
 		/** What Core shows of an Account from now on. */

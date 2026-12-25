@@ -1,6 +1,7 @@
 package com.bittery.mobile.ui.vaults
 
 import android.content.res.Resources
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -50,6 +51,7 @@ import com.bittery.mobile.ui.components.FormHead
 import com.bittery.mobile.ui.components.ManyChoiceSheet
 import com.bittery.mobile.ui.components.NameAbove
 import com.bittery.mobile.ui.components.PictureButton
+import com.bittery.mobile.ui.components.Question
 import com.bittery.mobile.ui.components.Sign
 import com.bittery.mobile.ui.components.SignChoice
 import com.bittery.mobile.ui.components.VaultTile
@@ -70,7 +72,10 @@ fun VaultFormScreen(model: VaultFormViewModel, others: List<VaultProjection>, on
 	val focus = LocalFocusManager.current
 	val isNew = model.vault == null
 	var isLookOpen by remember { mutableStateOf(!isNew) }
+	var isLeaving by remember { mutableStateOf(false) }
+	BackHandler(model.isChanged) { isLeaving = true }
 	FormFrame(
+		isStill = model.isSaving,
 		button = {
 			Button(
 				stringResource(if (isNew) R.string.vault_make else R.string.save),
@@ -85,12 +90,22 @@ fun VaultFormScreen(model: VaultFormViewModel, others: List<VaultProjection>, on
 			)
 		},
 	) {
-		FormHead(stringResource(if (isNew) R.string.vault_new else R.string.vault_edit), onBack)
+		FormHead(stringResource(if (isNew) R.string.vault_new else R.string.vault_edit), { if (model.isChanged) isLeaving = true else onBack() })
 		Name(model) { isLookOpen = !isLookOpen }
 		if (isLookOpen) VaultLookChoice(model)
 		ShortFormLine(model, others)
 		if (model.team?.others?.isNotEmpty() == true) Access(model.team.others, model.chosen) { model.chosen = it }
 	}
+	if (isLeaving)
+		Question(
+			stringResource(R.string.form_leave_title),
+			stringResource(R.string.form_leave),
+			onConfirm = onBack,
+			onLeave = { isLeaving = false },
+			cancel = stringResource(R.string.form_stay),
+			text = model.vault?.let { stringResource(R.string.form_leave_text, it.name) },
+			isDangerous = true,
+		)
 }
 
 @Composable

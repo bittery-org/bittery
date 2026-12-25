@@ -119,7 +119,7 @@ struct EntryTests {
 		#expect(!model.isChanged)
 		model.remove(login.passkeys[1])
 		#expect(await model.save() == "shop")
-		let sent = await core.requests.compactMap { if case .updateItem(_, _, _, _, let removed) = $0 { removed } else { nil } }
+		let sent = await core.requests.compactMap { if case .updateItem(_, _, _, _, let removed, _) = $0 { removed } else { nil } }
 		#expect(sent == [["second"]])
 	}
 

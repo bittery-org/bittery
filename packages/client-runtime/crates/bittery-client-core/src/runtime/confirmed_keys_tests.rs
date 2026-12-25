@@ -141,6 +141,7 @@ async fn a_vault_can_be_read_but_not_written_until_its_key_is_confirmed() {
             account_id: account(),
             attachment_id: "file".into(),
             name: "renamed.txt".into(),
+            vault_id: None,
         },
     ];
     for request in refused {

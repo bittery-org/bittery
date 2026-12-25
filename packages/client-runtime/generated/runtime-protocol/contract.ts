@@ -468,6 +468,13 @@ type: "vaultIconSuggested"
 count: number
 type: "passwordsSeenCounted"
 } | {
+/**
+ * Without those in the Trash.
+ */
+items: number
+trashed: number
+type: "vaultItemsCounted"
+} | {
 count: number
 type: "twinsCounted"
 } | {
@@ -1202,7 +1209,17 @@ itemId: string
  * The credential IDs of passkeys that the Login loses with this edit. All others stay with it.
  */
 removedPasskeys?: string[]
+/**
+ * The Vault that the Item goes to with this edit. It is one change, so nobody in the Vault that it
+ * leaves gets the new content, also when the Server refuses it. New files and new names follow
+ * afterwards, each with `vault_id`.
+ */
+targetVaultId?: (string | null)
 type: "updateItem"
+} | {
+accountId: string
+type: "countVaultItems"
+vaultId: string
 } | {
 accountId: string
 draft: EditableItemDraft
@@ -1428,10 +1445,18 @@ accountId: string
 attachmentId: string
 name: string
 type: "renameAttachment"
+/**
+ * Where the Item has to be. If it is somewhere else by then, the Server hears nothing.
+ */
+vaultId?: (string | null)
 } | {
 accountId: string
 attachmentId: string
 type: "deleteAttachment"
+/**
+ * As in `RenameAttachment`.
+ */
+vaultId?: (string | null)
 } | {
 accountId: string
 masterPassword: string
@@ -1456,6 +1481,10 @@ fileSize: string
 itemId: string
 name: string
 type: "uploadAttachment"
+/**
+ * As in `RenameAttachment`.
+ */
+vaultId?: (string | null)
 })
 /**
  * What a new password is made of. What is left out has the value that suits most people.

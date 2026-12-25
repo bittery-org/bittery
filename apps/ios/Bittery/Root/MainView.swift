@@ -132,7 +132,7 @@ struct MainView: View {
 
 	private func head(_ vault: VaultProjection) -> VaultHead {
 		VaultHead(
-			vault: vault, itemCount: items.count, isClosed: items.count == 0 && (items.list?.unreadable ?? 0) > 0, me: account.displayName,
+			vault: vault, isClosed: items.count == 0 && (items.list?.unreadable ?? 0) > 0, me: account.displayName,
 			deeds: deeds, onEdit: { ofVault = .edit(vault.vaultId) }, onMembers: { ofVault = .members(vault.vaultId) },
 			onLeave: { places.show(.everything) })
 	}
@@ -178,7 +178,7 @@ struct MainView: View {
 
 	private var notice: UnsavedNotice? {
 		guard let ways = items.places, !ways.unsaved.isEmpty else { return nil }
-		return UnsavedNotice(changes: ways.unsaved, vaults: ways.vaults, model: unsaved) { places.open(.item($0)) }
+		return UnsavedNotice(changes: ways.unsaved, vaults: ways.vaults, model: unsaved, me: account.displayName, deeds: deeds) { places.open(.item($0)) }
 	}
 
 	/// The Vault that somebody looks at, or the first one that takes something new.
