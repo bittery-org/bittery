@@ -21,7 +21,10 @@ use std::collections::BTreeMap;
 /// is gone, there is nothing to compare, and the change can only be saved as a new Item or let go.
 pub(super) fn is_question(state: &AccountState, operation: &OperationRecord) -> bool {
     let is_refused_edit = operation.kind == OperationKind::UpdateItem
-        && operation.rejected == Some(RejectionCode::ItemVersionConflict)
+        && matches!(
+            operation.rejected,
+            Some(RejectionCode::ItemVersionConflict | RejectionCode::ServerIsOlder)
+        )
         && operation.has_content()
         && !state.is_hidden(operation);
     let vault = state.vault(operation.vault_id());
@@ -235,7 +238,7 @@ impl Runtime {
         }
     }
 
-    fn store_content(
+    pub(super) fn store_content(
         &self,
         state: &mut AccountState,
         material: &VaultKeyMaterial,

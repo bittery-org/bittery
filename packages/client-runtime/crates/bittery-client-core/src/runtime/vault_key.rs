@@ -166,6 +166,15 @@ pub(super) fn wrap_sealing_key(
     vault_key: &SealingKey,
     material: &VaultKeyMaterial,
 ) -> Option<SealedUnder> {
+    seal_for_this_account(vault, vault_key, material)
+}
+
+/// The same for content that is here already, whatever this Device thinks of its key.
+pub(super) fn seal_for_this_account(
+    vault: &AuthorityVaultRecord,
+    vault_key: &[u8],
+    material: &VaultKeyMaterial,
+) -> Option<SealedUnder> {
     let encrypted_vault_key = if is_owner_vault_key(&vault.encrypted_vault_key) {
         wrap_for_this_account(vault_key, material)?
     } else {

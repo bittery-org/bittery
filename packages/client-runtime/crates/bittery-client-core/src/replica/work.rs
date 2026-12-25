@@ -154,6 +154,8 @@ pub(crate) enum RejectionCode {
     VaultKeySuperseded,
     VaultIdConflict,
     TeamMembershipRequired,
+    /// Not from the Server: it only has an older version than this Device, or none any more.
+    ServerIsOlder,
     /// The Server took none of it and gave no reason of its own.
     Refused,
 }

@@ -6,14 +6,16 @@ use super::changes::AccountScope;
 use super::confirmed_keys::confirm_keys;
 use super::failure::{end_of_session, react, About, Reaction};
 use super::item_content::{open_sealed_item, SealedItem};
-use super::vault_key::{unwrap_vault_key, VaultKeyMaterial};
+use super::vault_key::{seal_for_this_account, unwrap_vault_key, VaultKeyMaterial};
 use super::worker::Link;
 use super::*;
 use crate::{
     auth_http::Failure,
+    http_transport::HttpMethod,
     replica::{
         AuthorityAttachmentRecord, AuthorityItemRecord, AuthorityVaultRecord, AuthorityVaultRole,
-        AuthorityVaultType, FormerMemberRecord, SyncCursor, VaultMember,
+        AuthorityVaultType, FormerMemberRecord, ImmutableHttpRequest, ItemOverlay, OperationKind,
+        RejectionCode, ResourceRef, SealedUnder, SyncCursor, VaultMember,
     },
     server_contract::{
         BootstrapAttachmentResponse, BootstrapItemResponse, BootstrapItemsResponse,
@@ -30,6 +32,7 @@ struct Refresh {
     vaults: Vec<AuthorityVaultRecord>,
     items: Vec<AuthorityItemRecord>,
     cursor: SyncCursor,
+    history: String,
 }
 
 /// How far one step brought the Account.
@@ -113,11 +116,20 @@ impl Runtime {
                 vaults.retain(|vault| state.stays(&vault.id));
                 items.retain(|item| state.stays(&item.vault_id));
                 let waits_for_unlock = confirm_keys(state, &mut vaults, &mut items, keys);
+                let fetched = (&vaults[..], &items[..], &refresh.history);
+                if !keep_what_is_newer_here(state, before, fetched, keys) {
+                    return Ok(false);
+                }
                 state.replace_cache(vaults, items, refresh.cursor.clone());
+                state.history = Some(refresh.history.clone());
                 self.seal_waiting_work_again(state, keys);
                 self.settle_equal_versions(state, keys);
                 for operation in before.waiting().filter(|operation| operation.applied) {
-                    state.end_applied(&operation.operation_id);
+                    // What the Server has lost since then is refused by now.
+                    let now = state.operation(&operation.operation_id);
+                    if now.is_some_and(|now| now.rejected.is_none()) {
+                        state.end_applied(&operation.operation_id);
+                    }
                 }
                 // These pages are older than what was applied since the first of them.
                 let is_behind = state.waiting().any(|operation| operation.applied);
@@ -136,11 +148,12 @@ impl Runtime {
             vaults: Vec::new(),
             items: Vec::new(),
             cursor: SyncCursor::Cold,
+            history: String::new(),
         };
         for phase in ["vaults", "items"] {
             let mut next: Option<String> = None;
             for page_number in 1.. {
-                let is_captured = refresh.cursor != SyncCursor::Cold;
+                let is_first = refresh.cursor == SyncCursor::Cold;
                 let token = self.token(link).await?;
                 let page = link
                     .http
@@ -149,18 +162,20 @@ impl Runtime {
                         phase,
                         next.as_deref(),
                         since(&refresh.cursor),
-                        is_captured,
                         link.cancellation.clone(),
                     )
                     .await?;
                 let page = read_page(page).ok_or(Failure::NoAnswer)?;
+                let is_same_moment =
+                    page.watermark == refresh.cursor && page.history == refresh.history;
                 let belongs = page.phase == phase
-                    && (!is_captured || page.watermark == refresh.cursor)
+                    && (is_first || is_same_moment)
                     && page_number <= MAX_BOOTSTRAP_PAGES;
                 if !belongs {
                     return Err(Failure::NoAnswer);
                 }
                 refresh.cursor = page.watermark;
+                refresh.history = page.history;
                 refresh.vaults.extend(page.vaults);
                 refresh.items.extend(page.items);
                 if !page.has_more {
@@ -191,15 +206,16 @@ impl Runtime {
     async fn catch_up(&self, link: &Link<'_>, before: &AccountState) -> Result<Fetched, Failure> {
         let account_id = &link.scope.account_id;
         let changes = self.fetch_changes(link, &before.cursor).await?;
-        if changes.requires_full_refresh || concerns_vaults(&changes) {
+        let is_same_history = before.history.as_ref() == Some(&changes.history_id);
+        if changes.requires_full_refresh || !is_same_history || concerns_vaults(&changes) {
             self.require_authority_refresh(account_id).await?;
             return Ok(Fetched::StartAgain);
         }
         if changes.events.is_empty() && !changes.has_more {
             return Ok(Fetched::Everything);
         }
-        let next = captured_watermark(changes.cursor.as_ref());
-        if next == before.cursor || next == SyncCursor::CapturedEmpty {
+        let next = place(&changes.cursor);
+        if next == before.cursor {
             // It says that there is more, and not where.
             return Err(Failure::NoAnswer);
         }
@@ -341,7 +357,7 @@ fn is_trouble_with(item: &Failure) -> bool {
 fn since(cursor: &SyncCursor) -> Option<&str> {
     match cursor {
         SyncCursor::CapturedValue { id } => Some(id),
-        SyncCursor::Cold | SyncCursor::CapturedEmpty => None,
+        SyncCursor::Cold => None,
     }
 }
 
@@ -400,20 +416,149 @@ pub(super) fn take_item(
     let opens = unwrap_vault_key(vault, &state.user_id, material)
         .and_then(|key| open_sealed_item(&key, &SealedItem::from_authority(item)))
         .is_ok();
-    if opens {
-        state.put_item(item.as_ref().clone());
-    } else {
+    if !opens {
         state.needs_refresh = true;
+        return false;
     }
-    opens
+    state.put_item(item.as_ref().clone());
+    state.item(item_id) == Some(item.as_ref())
 }
 
-fn captured_watermark(cursor: Option<&SyncCursorResponse>) -> SyncCursor {
-    match cursor {
-        Some(cursor) if !cursor.id.is_empty() => SyncCursor::CapturedValue {
-            id: cursor.id.clone(),
+/// Keeps what the Server does not have any more as changes that were not saved, and the person decides.
+///
+/// Every change of an Item raises its version, and what was here before the first page was at the Server
+/// by then. So an honest Server that sends an older version was restored from a backup. Whether an Item
+/// that is missing was deleted or is not in the backup, only the history tells.
+///
+/// Answers `false` when nobody can compare, because the Account is locked.
+fn keep_what_is_newer_here(
+    state: &mut AccountState,
+    before: &AccountState,
+    (vaults, items, history): (&[AuthorityVaultRecord], &[AuthorityItemRecord], &String),
+    material: Option<&VaultKeyMaterial>,
+) -> bool {
+    let known = before.history.as_ref();
+    let was_restored = known.is_some_and(|known| known != history);
+    let items: HashMap<_, _> = items.iter().map(|item| (item.id.as_str(), item)).collect();
+    let lost = |item_id: &str, version: i32| match items.get(item_id) {
+        Some(now) => now.version < version,
+        None => was_restored,
+    };
+    let is_newer = |item: &&Arc<AuthorityItemRecord>| {
+        let is_another = || {
+            let now = items.get(item.id.as_str());
+            now.is_some_and(|now| {
+                now.version == item.version && now.encrypted_data != item.encrypted_data
+            })
+        };
+        // Whoever put it into the Trash does not miss it.
+        item.deleted_at.is_none()
+            && state.stays(&item.vault_id)
+            && (lost(&item.id, item.version) || was_restored && is_another())
+    };
+    let newer: Vec<_> = before.items.values().filter(is_newer).cloned().collect();
+    let applied = before.waiting().filter(|work| work.applied).filter(|work| {
+        match (work.target.item_id(), &work.overlay, work.imported()) {
+            (Some(item_id), Some(overlay), _) => {
+                work.has_content() && lost(item_id, overlay.version)
+            }
+            (_, _, Some(body)) => body.items.iter().any(|item| lost(&item.item_id, 1)),
+            _ => false,
+        }
+    });
+    let applied: Vec<_> = applied.map(|work| work.operation_id.clone()).collect();
+    if newer.is_empty() && applied.is_empty() {
+        return true;
+    }
+    let Some(material) = material else {
+        return false;
+    };
+    let key_of = |vault: Option<&AuthorityVaultRecord>| {
+        unwrap_vault_key(vault?, &state.user_id, material).ok()
+    };
+    let mut kept = Vec::new();
+    let mut sealed_under = HashMap::new();
+    for item in &newer {
+        let Some(key) = key_of(before.vault(&item.vault_id)) else {
+            continue;
+        };
+        let says_the_same = items.get(item.id.as_str()).is_some_and(|now| {
+            let there = key_of(vaults.iter().find(|vault| vault.id == now.vault_id));
+            let there = there.and_then(|key| open(&key, now));
+            now.encrypted_data == item.encrypted_data
+                || there.is_some_and(|there| open(&key, item).as_ref() == Some(&there))
+        });
+        let is_changed_since = state
+            .waiting_change_of(&item.id)
+            .is_some_and(|change| change.has_content());
+        if says_the_same || is_changed_since {
+            continue;
+        }
+        let vault = &before.vaults[&item.vault_id];
+        let sealed_under = sealed_under
+            .entry(item.vault_id.clone())
+            .or_insert_with(|| seal_for_this_account(vault, &key, material))
+            .clone();
+        kept.push(newer_here(item, sealed_under));
+    }
+    for operation_id in applied {
+        state.refuse(&operation_id, RejectionCode::ServerIsOlder);
+    }
+    for work in kept {
+        // Only a Vault that the person is deleting takes nothing more.
+        let _ = state.accept(work);
+    }
+    true
+}
+
+fn open(key: &[u8], item: &AuthorityItemRecord) -> Option<Zeroizing<String>> {
+    open_sealed_item(key, &SealedItem::from_authority(item)).ok()
+}
+
+/// An Item as this Device had it, in the form of an edit that the Server has refused.
+fn newer_here(item: &AuthorityItemRecord, sealed_under: Option<SealedUnder>) -> OperationRecord {
+    OperationRecord {
+        operation_id: bittery_crypto_core::generate_uuid(),
+        accepted_as: None,
+        stands_for: Vec::new(),
+        accepted_at: item.updated_at.clone(),
+        position: 0,
+        kind: OperationKind::UpdateItem,
+        target: ResourceRef::Item {
+            item_id: item.id.clone(),
+            vault_id: item.vault_id.clone(),
         },
-        _ => SyncCursor::CapturedEmpty,
+        // It is never sent. Whatever the person decides is a change of its own.
+        request: ImmutableHttpRequest {
+            method: HttpMethod::Patch,
+            path: String::new(),
+            headers: Vec::new(),
+            body: Vec::new(),
+        },
+        overlay: Some(ItemOverlay {
+            category: item.category.clone(),
+            encrypted_data: item.encrypted_data.clone(),
+            encryption_iv: item.encryption_iv.clone(),
+            encryption_algorithm: item.encryption_algorithm.clone(),
+            encryption_version: item.encryption_version,
+            encrypted_by_user_id: item.encrypted_by_user_id.clone(),
+            version: item.version,
+            created_at: item.created_at.clone(),
+            updated_at: item.updated_at.clone(),
+            deleted_at: None,
+            attachments: item.attachments.clone(),
+            permanently_deleted: false,
+        }),
+        sealed_under,
+        superseded: false,
+        applied: false,
+        rejected: Some(RejectionCode::ServerIsOlder),
+    }
+}
+
+fn place(cursor: &SyncCursorResponse) -> SyncCursor {
+    SyncCursor::CapturedValue {
+        id: cursor.id.clone(),
     }
 }
 
@@ -422,6 +567,7 @@ struct Page {
     has_more: bool,
     next_cursor: Option<String>,
     watermark: SyncCursor,
+    history: String,
     vaults: Vec<AuthorityVaultRecord>,
     items: Vec<AuthorityItemRecord>,
 }
@@ -431,6 +577,7 @@ fn read_page(page: BootstrapItemsResponse) -> Option<Page> {
     Some(match page {
         BootstrapItemsResponse::Vaults {
             has_more,
+            history_id,
             next_cursor,
             sync_cursor,
             vaults,
@@ -440,13 +587,15 @@ fn read_page(page: BootstrapItemsResponse) -> Option<Page> {
                 phase: "vaults",
                 has_more,
                 next_cursor,
-                watermark: captured_watermark(sync_cursor.as_ref()),
+                watermark: place(&sync_cursor),
+                history: history_id,
                 vaults: vaults.ok()?,
                 items: Vec::new(),
             }
         }
         BootstrapItemsResponse::Items {
             has_more,
+            history_id,
             items,
             next_cursor,
             sync_cursor,
@@ -454,7 +603,8 @@ fn read_page(page: BootstrapItemsResponse) -> Option<Page> {
             phase: "items",
             has_more,
             next_cursor,
-            watermark: captured_watermark(sync_cursor.as_ref()),
+            watermark: place(&sync_cursor),
+            history: history_id,
             vaults: Vec::new(),
             items: items.iter().map(authority_item_from_bootstrap).collect(),
         },

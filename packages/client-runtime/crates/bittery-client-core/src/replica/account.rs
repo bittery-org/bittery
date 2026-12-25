@@ -26,6 +26,9 @@ pub(crate) struct AccountState {
     pub opened_with: Option<String>,
     /// Up to which change of the Server the Vaults and Items are complete.
     pub cursor: SyncCursor,
+    /// Which history of the Server they belong to. A Server that was restored from a backup has another
+    /// one, and may miss what is here.
+    pub history: Option<String>,
     /// The Vaults and Items have to be fetched again as a whole. They stay usable until then.
     pub needs_refresh: bool,
     /// Unknown until the Server named it once.
@@ -81,7 +84,6 @@ impl From<crate::server_contract::TravelModeResponse> for TravelPolicy {
 pub(crate) enum SyncCursor {
     #[default]
     Cold,
-    CapturedEmpty,
     CapturedValue {
         id: String,
     },
@@ -281,6 +283,7 @@ impl AccountState {
             lock_epoch: 0,
             opened_with: None,
             cursor: SyncCursor::Cold,
+            history: None,
             needs_refresh: true,
             travel_policy: None,
             complete_at_ms: None,
@@ -609,11 +612,13 @@ impl AccountState {
         }
     }
 
-    /// Stores an Item that the Server just sent, unless a newer one is here or its Vault is not.
+    /// Stores an Item that the Server just sent, unless its Vault is not here. A Server that sends an
+    /// older one than before has lost something, and the refresh deals with that.
     pub(crate) fn put_item(&mut self, item: AuthorityItemRecord) {
         let is_older = self
             .item(&item.id)
             .is_some_and(|stored| stored.version > item.version);
+        self.needs_refresh |= is_older;
         let Some(vault) = self.vaults.get(&item.vault_id).filter(|_| !is_older) else {
             return;
         };
@@ -720,6 +725,7 @@ impl AccountState {
         self.lost_changes = 0;
         self.complete_at_ms = None;
         self.cursor = SyncCursor::Cold;
+        self.history = None;
         self.needs_refresh = true;
     }
 }

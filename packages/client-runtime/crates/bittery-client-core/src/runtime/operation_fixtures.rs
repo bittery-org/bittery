@@ -841,12 +841,13 @@ impl FakeServer {
             .lock()
             .unwrap()
             .clone()
-            .map(|id| json!({ "id": id }));
+            .unwrap_or("history_0".into());
         completed(
             200,
             serde_json::to_vec(&json!({
                 "events": events,
-                "cursor": cursor,
+                "cursor": { "id": cursor },
+                "historyId": "history",
                 "hasMore": false,
                 "requiresFullRefresh": false,
             }))

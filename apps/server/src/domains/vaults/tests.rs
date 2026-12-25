@@ -1911,6 +1911,11 @@ async fn a_move_reaches_the_members_of_the_vault_the_item_left() {
             .execute(&app.pool)
             .await
             .unwrap();
+        let seen: String =
+            query_scalar("SELECT id || '_' || (SELECT max(seq) FROM sync_event) FROM sync_history")
+                .fetch_one(&app.pool)
+                .await
+                .unwrap();
         let owner = app.issue_session(&fixture.owner_user_id).await;
         let moved = app
             .api_json(Method::POST, &format!("/api/v1/items/{item_id}/moves"), Some(json!({ "sourceVaultId": fixture.main_vault_id, "targetVaultId": fixture.target_vault_id, "targetVaultKeyVersion": 1, "attachments": [], "encryptedData": "moved-encrypted-data", "encryptionIv": "moved-iv", "encryptionAlgorithm": "aes-gcm" })), idempotent_item_headers(&owner.token, 1, "move-away"))
@@ -1922,7 +1927,7 @@ async fn a_move_reaches_the_members_of_the_vault_the_item_left() {
         let changes = app
             .api_json(
                 Method::GET,
-                "/api/v1/sync/changes?sinceId=event_seen",
+                &format!("/api/v1/sync/changes?sinceId={seen}"),
                 None,
                 headers.clone(),
             )
