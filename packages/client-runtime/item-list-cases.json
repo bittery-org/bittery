@@ -763,7 +763,7 @@
 			{
 				"query": "büro",
 				"hits": ["wp-b", "printer", "server-9", "server-10"],
-				"vaults": ["office-9", "office-10"],
+				"vaults": ["office-10", "office-9"],
 				"isPlaceMeant": true
 			},
 			{

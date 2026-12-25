@@ -12,6 +12,14 @@ import { timeWord } from "./time-word";
 // Core reads the same list, so that a phone and the Web show the same.
 const { expected } = cases;
 const now = new Date(cases.now);
+/** Core notes the use of an Item for its Vault too. */
+const lastUseIn = (vaultId: string) =>
+	cases.items
+		.flatMap((item) =>
+			item.vaultId === vaultId && item.usedAt ? [item.usedAt] : [],
+		)
+		.sort()
+		.at(-1) ?? null;
 const vaults = sortedVaults(
 	cases.vaults.map(
 		({ vaultId, vaultType, name, icon = null, shortForm = null }) =>
@@ -21,7 +29,7 @@ const vaults = sortedVaults(
 				name,
 				icon,
 				shortForm,
-				lastUsedAt: null,
+				lastUsedAt: lastUseIn(vaultId),
 			}) as RuntimeVaultOption,
 	),
 );
