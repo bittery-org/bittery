@@ -231,8 +231,9 @@ impl Runtime {
     /// how long it runs. It ends with the Runtime.
     #[doc(hidden)]
     pub async fn run_background_work(self: Arc<Self>) {
-        if self.auth_client_config.is_none() {
-            // Nobody can sign in here.
+        let config = self.auth_client_config.as_ref();
+        if config.is_none_or(|config| config.only_answers) {
+            // Nobody can sign in here, or somebody else does all of it.
             return;
         }
         #[cfg(feature = "mobile")]

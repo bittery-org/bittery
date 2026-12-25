@@ -221,6 +221,7 @@ pub(crate) enum PlatformStorageValue {
     LocalSecurity,
     LastActivity,
     AccountLocalSecurity(AccountId),
+    WrongPasswords(AccountId),
     AccountMetadata(AccountId, Incarnation),
     KnownKeys(AccountId),
     AccountQuickUnlock(AccountId, Incarnation),
@@ -236,6 +237,7 @@ impl PlatformStorageValue {
             | Self::LocalSecurity
             | Self::LastActivity
             | Self::AccountLocalSecurity(..)
+            | Self::WrongPasswords(..)
             | Self::KnownKeys(..)
             | Self::AccountMetadata(..) => PlatformStorageArea::DevicePlain,
             Self::AccountQuickUnlock(..) | Self::BiometricUnlock(..) | Self::KeptSession(..) => {
@@ -255,6 +257,9 @@ impl PlatformStorageValue {
             Self::LastActivity => Ok(format!("{KEY_PREFIX}:last-activity")),
             Self::AccountLocalSecurity(account_id) => {
                 Ok(format!("{}local-security", account_prefix(account_id)?))
+            }
+            Self::WrongPasswords(account_id) => {
+                Ok(format!("{}wrong-passwords", account_prefix(account_id)?))
             }
             Self::AccountMetadata(account_id, incarnation) => {
                 account_key(account_id, incarnation, "metadata")
@@ -450,6 +455,25 @@ impl AccountLocalSecurityDocument {
 pub(crate) struct LastActivityDocument {
     version: u32,
     at_ms: u64,
+}
+
+/// Wrong master passwords in a row on this Device. Every process and tab counts here.
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(remote = "Self", rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct WrongPasswordsDocument {
+    version: u32,
+    pub(crate) count: u32,
+    pub(crate) pause_ends_at_ms: u64,
+}
+
+impl WrongPasswordsDocument {
+    pub(crate) fn new(count: u32, pause_ends_at_ms: u64) -> Self {
+        Self {
+            version: DOCUMENT_VERSION,
+            count,
+            pause_ends_at_ms,
+        }
+    }
 }
 
 /// Device-wide local access policy. This document contains no authentication material.
@@ -730,6 +754,7 @@ map_only_serde!(
     AccountLocalSecurityDocument,
     LocalSecurityDocument,
     LastActivityDocument,
+    WrongPasswordsDocument,
     AccountMetadataDocument,
     BiometricUnlockDocument,
     QuickUnlockDocument,
@@ -1234,6 +1259,26 @@ impl PlatformStorage {
             },
         )
         .await
+    }
+
+    pub(crate) async fn load_wrong_passwords(
+        &self,
+        account_id: &AccountId,
+    ) -> Result<WrongPasswordsDocument, RuntimeError> {
+        let document = self.load_document(
+            PlatformStorageValue::WrongPasswords(account_id.clone()),
+            |value: &WrongPasswordsDocument| require_version(value.version, "Wrong passwords"),
+        );
+        Ok(document.await?.unwrap_or_default())
+    }
+
+    pub(crate) async fn store_wrong_passwords(
+        &self,
+        account_id: &AccountId,
+        wrong: &WrongPasswordsDocument,
+    ) -> Result<(), RuntimeError> {
+        let place = PlatformStorageValue::WrongPasswords(account_id.clone());
+        self.store_document(place, wrong).await
     }
 
     pub(crate) async fn load_local_security(

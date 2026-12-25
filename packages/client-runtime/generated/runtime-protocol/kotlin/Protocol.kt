@@ -1002,7 +1002,9 @@ data class LoginForPage(
 
 @Serializable
 data class LoginsForPage(
+	val isPortOpen: Boolean = false,
 	val logins: List<LoginForPage>,
+	val sameHost: List<LoginForPage> = emptyList(),
 	val similar: SimilarLogin? = null,
 ) {
 	override fun toString() = "LoginsForPage"

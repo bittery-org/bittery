@@ -74,6 +74,24 @@ struct PageHead: View {
 	}
 }
 
+/// What happened before this page, above its question.
+struct WhatHappened: View {
+	var title: LocalizedStringResource?
+	let text: LocalizedStringResource
+	@Environment(\.look) private var look
+
+	var body: some View {
+		VStack(alignment: .leading, spacing: 4) {
+			if let title { Text(title).writing(.row.medium).accessibilityAddTraits(.isHeader) }
+			Text(text).writing(.small).foregroundStyle(look.inkSoft)
+		}
+		.padding(16)
+		.frame(maxWidth: .infinity, alignment: .leading)
+		.surface(.inner, look.quiet)
+		.padding(.bottom, 24)
+	}
+}
+
 /// How far somebody is: one mark for each step.
 private struct StepMarks: View {
 	let done: Int

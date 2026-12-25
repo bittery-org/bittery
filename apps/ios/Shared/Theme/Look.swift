@@ -71,5 +71,7 @@ private struct SystemLook: ViewModifier {
 			.font(Writing.row.font(typeSize))
 			// What somebody writes here goes to no model, on this Device or elsewhere.
 			.writingToolsBehavior(.disabled)
+			// The keyboard learns words only where it corrects them. Names of Items, tags and Vaults are nobody's business.
+			.autocorrectionDisabled()
 	}
 }

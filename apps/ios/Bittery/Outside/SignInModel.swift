@@ -54,6 +54,8 @@ final class SignInModel {
 
 	var writtenEmail: String { email.trimmingCharacters(in: .whitespacesAndNewlines) }
 
+	var forgotten: Forgotten { Forgotten(serverUrl: serverUrl ?? "", email: writtenEmail, allowsPlainHttp: allowsPlainHttp) }
+
 	func next() async {
 		if isWorking { return }
 		switch steps.last ?? .server {
@@ -176,10 +178,4 @@ final class SignInModel {
 
 	/// What was wrong is no longer said once somebody corrects it.
 	private func corrected(_ before: String, _ now: String) { if before != now, !now.isEmpty { problem = nil } }
-}
-
-/// The Server as people read it. What stands behind the address opens it, so no page shows that.
-func hostOf(_ serverUrl: String) -> String {
-	guard let url = URLComponents(string: serverUrl), let host = url.host else { return "" }
-	return url.port.map { "\(host):\($0)" } ?? host
 }

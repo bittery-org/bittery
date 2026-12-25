@@ -11,6 +11,7 @@ struct SettingsView: View {
 	let vaults: [VaultProjection]
 	let team: TeamModel
 	let isTravelling: Bool
+	let onSuggestions: () -> Void
 	let onDeleted: () -> Void
 	let onLogOut: () -> Void
 	@State private var model: DeviceSettingsModel
@@ -22,10 +23,10 @@ struct SettingsView: View {
 
 	init(
 		core: any CoreClient, account: AccountStatus, messages: Messages, vaults: [VaultProjection], team: TeamModel, isTravelling: Bool,
-		showsDevices: Bool = false, onDeleted: @escaping () -> Void, onLogOut: @escaping () -> Void
+		showsDevices: Bool = false, onSuggestions: @escaping () -> Void, onDeleted: @escaping () -> Void, onLogOut: @escaping () -> Void
 	) {
 		(self.account, self.vaults, self.team, self.isTravelling) = (account, vaults, team, isTravelling)
-		(self.onDeleted, self.onLogOut) = (onDeleted, onLogOut)
+		(self.onSuggestions, self.onDeleted, self.onLogOut) = (onSuggestions, onDeleted, onLogOut)
 		_open = State(initialValue: showsDevices ? .devices : nil)
 		_own = State(initialValue: AccountModel(core: core, accountId: account.accountId, messages: messages))
 		_model = State(initialValue: DeviceSettingsModel(core: core, accountId: account.accountId, messages: messages))
@@ -47,7 +48,7 @@ struct SettingsView: View {
 				}
 				.surface(.box, look.paper, look.shadowPaper)
 				heading(.settingsThisDevice)
-				ThisDevice(model: model).surface(.box, look.paper, look.shadowPaper)
+				ThisDevice(model: model, onSuggestions: onSuggestions).surface(.box, look.paper, look.shadowPaper)
 				heading(.settingsData)
 				line(.travel, String(localized: isTravelling ? .travelIsOn : .travelWhat)) { open = .travel }.surface(.box, look.paper, look.shadowPaper)
 				line(.accountDelete, String(localized: .accountDeleteWhat), isDangerous: true) { open = .delete }.surface(.box, look.paper, look.shadowPaper)

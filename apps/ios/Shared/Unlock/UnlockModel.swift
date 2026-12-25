@@ -20,6 +20,8 @@ final class UnlockModel {
 	}
 	/// What a face or a finger can open, if this Account is among them.
 	private(set) var biometricIds: [String] = []
+	/// It is set up on this Device, and not yet used for this Account.
+	private(set) var couldUseBiometrics = false
 	/// The periodic question for the master password.
 	private(set) var isPasswordDue = false
 	private(set) var unlock = Unlock.asking
@@ -54,10 +56,11 @@ final class UnlockModel {
 	}
 
 	func readBiometrics(of accountIds: [String]) async {
-		guard case .succeeded(.biometricAvailability(let accounts, _, _)) =
+		guard case .succeeded(.biometricAvailability(let accounts, let hardware, _)) =
 			await core.request(.biometricAvailability(accountIds: accountIds))
 		else { return }
 		let own = accounts.first { $0.accountId == accountId }
+		couldUseBiometrics = hardware.isEnrolled && own?.enabled == false
 		isPasswordDue = own?.enabled == true && own?.failure == .passwordRequired
 		let isUsable = own?.enabled == true && own?.failure == nil
 		biometricIds = isUsable ? accounts.filter { $0.enabled && $0.failure == nil }.map(\.accountId) : []

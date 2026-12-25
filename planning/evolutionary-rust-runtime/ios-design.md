@@ -29,7 +29,9 @@ apps/ios/
   prepare.sh                 writes Generated/: Core, its bindings, texts, colours, signs, fonts
   Config/*.xcconfig          every build setting, with comments
   Bittery.xcodeproj          only targets and folders
-  Bittery/                   the app: Core/ Platform/ Theme/ Components/ and one folder for each area
+  Bittery/                   the app, with one folder for each area
+  BitteryAutoFill/           the AutoFill extension: what iOS asks, and its one page
+  Shared/                    in both: Core/ Platform/ Theme/ Components/, the unlock and the choice of a login
   BitteryTests/ BitteryUITests/
 ```
 
@@ -71,8 +73,8 @@ apps/ios/
 
 ## 5. AutoFill extension
 
-A process of its own that lives for one answer: a password, a one-time code or a passkey. Not built yet. Part 4 begins with a
-proof of the points at the end.
+A process of its own that lives for one answer: a password, a one-time code or a passkey. What was proved so far stands at the
+end.
 
 **Who holds what, and how long**
 
@@ -94,21 +96,20 @@ proof of the points at the end.
 - **Signed out elsewhere** or Travel mode turned on: the question at the unlock finds out, and nothing is filled in. Without a
   connection the last known answer counts, as in the app.
 
-**One device at the Server.** Both have the same device ID and the same stored Session. Today the master password signs in again
-as long as there is a connection, and the Server then ends the Session before it. The extension must not do that. Its Core is
-opened as one that only answers, with these differences, which are Core's and not the host's:
+**One device at the Server.** Both have the same device ID and the same stored Session. In the app the master password signs in
+again as long as there is a connection, and the Server then ends the Session before it. The extension must not do that. Its Core is
+opened as one that only answers (`only_answers`), with these differences, which are Core's and not the host's:
 
 - The master password is checked on the Device, against the private key that is stored there, as without a connection. Face ID
   works like that already. Then Core asks the Server with the stored Session about Travel mode.
 - It makes no Session, renews none and ends none, so nothing of it is left at the Server. No worker runs, so there is no Sync.
 - If the Server refuses the stored Session, nothing is filled in, and the page leads to the app. Somebody signs in there.
 
-**Wrong passwords.** Five in a row bring a pause of 30 seconds. Core counts them in memory today, and a new process would begin
-again at zero. The count and the end of the pause move into the shared database, for each Account and before the answer is given, so
-they count for both processes and after a new start. A clock that is set back does not make the pause longer than 30 seconds.
+**Wrong passwords.** Five in a row bring a pause of 30 seconds. The count and the end of the pause are in the shared database, for
+each Account. Core writes them before it looks at the password, so they count for both processes and after a new start. A clock that is set back does not make the pause longer than 30 seconds.
 
-**Without Face ID in Bittery** every single answer needs the master password. The page says so and offers to turn Face ID on right
-there, with the password that was just typed and right.
+**Without Face ID in Bittery** every single answer needs the master password. The page says so below the field, with a switch that
+is off. Whoever turns it on and then types the right password has Face ID from the next time on.
 
 **What lies in the shared folder.** The same three databases as today, excluded from backups and with file protection
 `complete`. Titles, user names, addresses of logins and everything secret are encrypted. Readable are the Accounts with their
@@ -116,7 +117,9 @@ Server, the names of Vaults and of the people in them with their emails, the kin
 into a Keychain group that only these two targets have, with the same protection as now.
 
 **What iOS gets for its suggestions.** `ASCredentialIdentityStore` belongs to iOS and shows its entries above the keyboard, also
-while Bittery is locked. It takes the website, the user name and an ID.
+while Bittery is locked. It takes the website, the user name and an ID, and for a passkey its credential ID and user handle, which
+the website has got, too. Core names them (`ReadLoginSuggestions`), all addresses of a login and nothing of a Vault that stays at
+home.
 
 - Bittery asks on the page that turns AutoFill on, with both answers side by side and none of them chosen: "Show suggestions above
   the keyboard" and "Only open Bittery's list". Beside the first one stands what it means: "iOS then knows on which websites you
@@ -128,8 +131,8 @@ while Bittery is locked. It takes the website, the user name and an ID.
 
 **What Core decides.** `FindLogins` and `FillIn` with the address that iOS names, never with something from the app that asks.
 iOS answers for an app only with the websites that this app has proved to be its own. For an app without one the person looks for
-the login and sees both names, as with a foreign page in the browser. Nothing is remembered for that app unless they say yes to a
-second question.
+the login and sees both names, as with a foreign page in the browser. If iOS did name a website, a second question follows: whether
+the login gets this address, and for how many other people that counts. For an app without a website nothing is remembered.
 
 **Passkeys.** iOS hands over a finished hash of the client data, so Core signs what it did not write. It needs a shape only for
 `mobile`:
@@ -148,19 +151,20 @@ second question.
 - Not for now: signing in large blobs or PRF, and passkeys that iOS wants to create without asking (they would change an Item without
   the person).
 
-**To be proved first, on a simulator and then on an iPhone**
+**What was proved, and what was not**
 
-1. App Group and Keychain group without a team in the repository.
-2. Memory and time of the extension: opening Core, the key from the master password, 1,500 Items.
-3. Both write at the same time, and the app shows after `wake` what the extension wrote.
-4. The app sleeps while the extension writes, and iOS ends neither of them.
-5. Whether iOS offers passkeys when it knows none of them from `ASCredentialIdentityStore`.
-6. The keyboard: the master password in the extension must not reach a keyboard of another app.
-7. What the extension and iOS write into the log of the system while they answer: names, websites, codes, passwords.
-8. Where `ASCredentialIdentityStore` keeps its entries, whether they are in a backup of the iPhone and whether they reach other
-   devices over iCloud. Apple's documentation does not say it. If they do, the question to the person has to say it too.
+| | On a simulator (iOS 26.5) | On an iPhone |
+| --- | --- | --- |
+| App Group and Keychain group without a team in the repository | Yes | Needs a team |
+| Memory | 38 MB while locked, at most 49 MB while the key comes out of the master password (debug build, few Items) | Open, also with 1,500 Items |
+| The app shows after `wake` what the extension wrote, and sends it | Yes | Open |
+| The extension writes while the app sleeps, and iOS ends neither | Yes | Open |
+| Passkeys that iOS does not know from its suggestions | It says that there are none, and offers Bittery one step further | Open |
+| The master password reaches no keyboard of another app | A simulator has none | Open |
+| The log of the system has no name, website, code or password from the extension | Yes | Open |
+| Where the suggestions lie | In the folder that iOS keeps for the app, readable for whoever reads that folder | Whether a backup has them, and iCloud |
 
-5 and 6 also on a real iPhone, and 8 with a real backup.
+If a backup or iCloud has the suggestions, the question to the person has to say it, too.
 
 ## 6. Tests
 

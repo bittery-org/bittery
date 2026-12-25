@@ -1,6 +1,10 @@
 mod account_deletion;
 mod account_setup;
 #[cfg(feature = "mobile")]
+mod answering;
+#[cfg(all(test, feature = "mobile"))]
+mod answering_tests;
+#[cfg(feature = "mobile")]
 mod app_links;
 #[cfg(feature = "mobile")]
 mod app_logins;
@@ -69,6 +73,10 @@ mod sealed_notes;
 mod session;
 mod share_management;
 mod shown_items;
+#[cfg(feature = "mobile")]
+mod suggestions;
+#[cfg(all(test, feature = "mobile"))]
+mod suggestions_tests;
 mod sync;
 mod team_admin;
 mod team_page;
@@ -263,6 +271,8 @@ pub struct Runtime {
     /// Held while the list of Accounts changes, and before any of `storage`.
     catalog: tokio::sync::Mutex<()>,
     storage: Locks<AccountId>,
+    /// Two passwords at the same moment count as two.
+    password_tries: Locks<AccountId>,
     /// Renaming a file changes the version of its Item, so the changes of one Item wait for it.
     item_changes: Locks<(AccountId, String)>,
     ready: AtomicBool,
@@ -417,6 +427,7 @@ impl Runtime {
             access: Mutex::default(),
             catalog: tokio::sync::Mutex::default(),
             storage: Locks::default(),
+            password_tries: Locks::default(),
             item_changes: Locks::default(),
             ready: AtomicBool::new(ready),
             closed: AtomicBool::new(false),
@@ -514,6 +525,12 @@ impl Runtime {
         cancellation: &RequestCancellation,
     ) -> Answer {
         use RuntimeRequest as Request;
+        #[cfg(feature = "mobile")]
+        if self.only_answers() {
+            if let Err(error) = self.before_an_answer(&request).await {
+                return Answer::from(Err(error));
+            }
+        }
         let cancelled = || cancellation.clone();
         let outcome = match request {
             Request::FindServer {
@@ -546,6 +563,11 @@ impl Runtime {
                 master_password,
             } => {
                 let password = Zeroizing::new(master_password);
+                #[cfg(feature = "mobile")]
+                if self.only_answers() {
+                    let opened = self.open_to_answer(account_id, &password, cancellation);
+                    return Answer::from(opened.await);
+                }
                 self.quick_unlock(account_id, &password, cancellation).await
             }
             Request::QuickUnlockAccounts {
@@ -972,6 +994,8 @@ impl Runtime {
                     .await
             }
             Request::ReadMadePasswords { .. } => self.made_passwords(session),
+            #[cfg(feature = "mobile")]
+            Request::ReadLoginSuggestions { .. } => Ok(suggestions::suggestions(session)),
             Request::SetQuietWebsite {
                 address, is_quiet, ..
             } => self.set_quiet_website(session, &address, is_quiet).await,

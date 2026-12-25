@@ -65,7 +65,7 @@ final class AccountModel {
 		case .succeeded: return .refused(refused)
 		case .failed(let error):
 			switch error.code {
-			case .outcomeUnknown: return .unknown
+			case let code where code.mayHaveCounted: return .unknown
 			case .credentialsRejected: return .wrongPassword
 			default: return .refused(error.code.said(or: refused))
 			}
@@ -91,11 +91,6 @@ final class AccountModel {
 		case .succeeded: return .failure(CoreFailure(code: .invariantViolation))
 		case .failed(let error): return .failure(CoreFailure(code: error.code))
 		}
-	}
-
-	/// The line that Bittery reads back from the code on the sheet and from the file.
-	func codeText(of kit: EmergencyKit) async -> String? {
-		if case .succeeded(.emergencyKitWritten(let text)) = await core.request(.writeEmergencyKit(kit: kit)) { text } else { nil }
 	}
 
 	// MARK: Devices
@@ -131,6 +126,12 @@ final class AccountModel {
 }
 
 extension RuntimeErrorCode {
+	/// Nothing has changed, and the same can be sent again.
+	var isWorthAnotherTry: Bool { [.rateLimited, .connectionRequired, .retryableTransport].contains(self) }
+
+	/// Core stopped in the middle, for example because of a Lock. The Server may have done it.
+	var mayHaveCounted: Bool { [.outcomeUnknown, .runtimeClosed, .cancelled, .invariantViolation].contains(self) }
+
 	/// Some codes only say that it did not work, and then the page knows more.
 	func said(or other: LocalizedStringResource) -> LocalizedStringResource {
 		switch self {

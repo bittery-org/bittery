@@ -540,6 +540,10 @@ impl Runtime {
         };
         let intent = match intent {
             ExistingItemIntent::SetAddress { address, belongs } => {
+                // Without a port it would count for every service at this host.
+                if belongs && self.leaves_port_open(&address) {
+                    return Err(invalid("nobody knows which service this address means"));
+                }
                 let page = crate::websites::page(&address);
                 let page = page.ok_or_else(|| invalid("this address is no website"))?;
                 let website = crate::websites::website(&page);
