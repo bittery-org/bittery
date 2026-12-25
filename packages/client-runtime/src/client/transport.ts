@@ -1,4 +1,5 @@
 import type {
+	ItemDraftField,
 	RuntimeErrorCode,
 	TeamPageProblem,
 } from "../../generated/runtime-protocol/contract";
@@ -47,6 +48,17 @@ export class RuntimeRequestError extends Error {
 		this.code = code;
 		this.detail = detail;
 		if (teamPageProblem !== undefined) this.teamPageProblem = teamPageProblem;
+	}
+}
+
+/** A line of a form cannot be right. Nothing was saved, so the form stays open and shows it there. */
+export class ItemDraftRefused extends Error {
+	readonly field: ItemDraftField;
+
+	constructor(field: ItemDraftField) {
+		super("A line of the form cannot be saved like this.");
+		this.name = "ItemDraftRefused";
+		this.field = field;
 	}
 }
 

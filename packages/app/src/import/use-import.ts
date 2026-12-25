@@ -40,7 +40,7 @@ interface Found {
 	suggestions: readonly Suggestion[];
 }
 
-export type ImportState =
+type ImportState =
 	| { at: "provider" }
 	| {
 			at: "file";

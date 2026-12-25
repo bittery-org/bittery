@@ -313,6 +313,8 @@ fn arrange(
         }
     };
     let count = rows.len();
+    // Without headings nothing may move, and two sections can take turns in the order of the names.
+    let in_order = || rows.iter().map(|row| titles.listed(row.item)).collect();
     let mut sections: Vec<(ItemHeading, Option<u64>, Vec<ListedItem>)> = Vec::new();
     for row in &rows {
         let heading = heading(row);
@@ -353,10 +355,7 @@ fn arrange(
     } else {
         vec![ItemSection {
             heading: None,
-            items: sections
-                .into_iter()
-                .flat_map(|(_, _, items)| items)
-                .collect(),
+            items: in_order(),
         }]
     };
     (sections, u32::try_from(used).unwrap_or(u32::MAX))
@@ -605,12 +604,18 @@ fn whose(data: &PublicItemDraft) -> Option<ItemDetail> {
 
 /// The same as words to search for. A card is not found by its number.
 pub(super) fn whose_text(data: &PublicItemDraft) -> String {
+    let words = |parts: &[&Option<String>]| {
+        let parts: Vec<_> = parts.iter().filter_map(|part| part.as_deref()).collect();
+        parts.join(" ")
+    };
     match data {
-        PublicItemDraft::Login(login) => login.username.clone().unwrap_or_default(),
+        PublicItemDraft::Login(login) => words(&[
+            &login.username,
+            &login.totp_account_name,
+            &login.totp_issuer,
+        ]),
         PublicItemDraft::Authenticator(code) => {
-            let parts = [&code.totp_account_name, &code.totp_issuer];
-            let parts: Vec<_> = parts.into_iter().flatten().map(String::as_str).collect();
-            parts.join(" ")
+            words(&[&code.totp_account_name, &code.totp_issuer])
         }
         PublicItemDraft::Identity(person) => person.email.clone().unwrap_or_default(),
         PublicItemDraft::CreditCard(_) | PublicItemDraft::SecureNote(_) => String::new(),

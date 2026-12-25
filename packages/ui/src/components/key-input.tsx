@@ -18,7 +18,7 @@ function withBeginning(raw: string, beginning: string): string {
 }
 
 /** Letters and digits in the groups that are printed on the Emergency Kit. */
-export function groupKey(
+function groupKey(
 	raw: string,
 	groups: readonly number[],
 	prefix: string,

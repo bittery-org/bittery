@@ -1,12 +1,18 @@
-import {
-	detectCardBrand,
-	getCardBrandDisplayName,
-} from "@bittery/shared/credit-card";
+import type { ItemSuggestions } from "@bittery/client-runtime/client";
+import type { WrittenLine } from "@bittery/client-runtime/protocol";
+import { useRuntimeClient } from "@bittery/client-runtime/react";
 import type {
 	DecryptedItemData,
 	PublicDecryptedItemData,
 } from "@bittery/shared/types";
-import { createContext, useContext, useState } from "react";
+import {
+	createContext,
+	useContext,
+	useEffect,
+	useEffectEvent,
+	useRef,
+	useState,
+} from "react";
 import {
 	type Draft,
 	type FileChanges,
@@ -15,40 +21,129 @@ import {
 	isContentChanged,
 	itemDataOf,
 	type Problem,
-	problemIn,
 	type TextName,
 	withCodeSetup,
 } from "./draft";
-import { isWebsite, type Naming } from "./naming";
 
 interface FormStart {
+	accountId: string;
 	start: Draft;
-	/** The Item as it was. Nothing for a new one. */
+	/** The Item as it was. Nothing for a new one, whose lines complete each other. */
 	before?: Partial<PublicDecryptedItemData>;
-	/** Lets the name and the website of a new Item complete each other. */
-	naming?: Naming;
 	/** What is known from the beginning, so that no guess takes its place. */
 	known?: readonly TextName[];
 }
 
+type Guess = Partial<Record<TextName, string>>;
+
 /** What somebody writes about one Item, new or not. */
 export function useEntryForm({
+	accountId,
 	start: first,
 	before,
-	naming,
 	known = [],
 }: FormStart) {
+	const runtime = useRuntimeClient();
 	const [start, setStart] = useState(first);
-	const [draft, setDraft] = useState(start);
+	const [draft, setDraft] = useState(first);
 	const [fresh, setFresh] = useState<string | null>(null);
 	const [problem, setProblem] = useState<Problem | null>(null);
-	/** What somebody has written themselves. Bittery does not change it any more. */
-	const [own, setOwn] = useState(known);
+	const [usernames, setUsernames] = useState<readonly string[]>([]);
+	/**
+	 * What stands there right now, because Core answers between two renders. `own` is what somebody has
+	 * written themselves. Bittery does not change it any more.
+	 */
+	const now = useRef({ draft: first, own: known });
+	/** The last question to Core. The answer to an older one does not count any more. */
+	const asked = useRef<Promise<unknown>>(undefined);
+	/** What a website in the line for the name becomes once somebody goes on. */
+	const onceDone = useRef<Guess | null>(null);
 	const isNew = before === undefined;
 
+	const set = (update: (draft: Draft) => Draft) => {
+		now.current.draft = update(now.current.draft);
+		setDraft(now.current.draft);
+	};
+	const write = (text: Guess) =>
+		set((draft) => ({ ...draft, text: { ...draft.text, ...text } }));
+
+	/** The letters stand there at once. Whatever Core says about them comes a moment later. */
+	const ask = <Answer>(
+		question: Promise<Answer>,
+		take: (answer: Answer) => void,
+	) => {
+		const mine = question.then(
+			(answer) => {
+				if (asked.current === mine) take(answer);
+			},
+			// A form works without help.
+			() => {},
+		);
+		asked.current = mine;
+	};
+	const suggest = (
+		written: WrittenLine,
+		take: (guess: Guess) => void = write,
+	) =>
+		ask(
+			runtime.suggestItemValues({
+				accountId,
+				vaultId: now.current.draft.vaultId,
+				written,
+			}),
+			(answer) => {
+				const { own } = now.current;
+				if (written.line === "loginTitle" && answer.title != null)
+					onceDone.current = {
+						...guessOf({ website: answer.website }, own),
+						title: answer.title,
+					};
+				else take(guessOf(answer, own));
+			},
+		);
+
+	const begin = useEffectEvent(() => {
+		const { title, url } = first.text;
+		if (!isNew || !(title || url)) return;
+		suggest(
+			title
+				? { line: "loginTitle", text: title }
+				: { line: "website", text: url },
+			(guess) => {
+				write(guess);
+				// Nobody loses anything that Bittery has filled in by itself.
+				setStart((start) => ({ ...start, text: { ...start.text, ...guess } }));
+			},
+		);
+	});
+	useEffect(() => begin(), []);
+
+	const { vaultId } = draft;
+	useEffect(() => {
+		if (!isNew) return;
+		let isShown = true;
+		runtime.suggestItemValues({ accountId, vaultId, written: null }).then(
+			({ usernames }) => isShown && setUsernames(usernames),
+			() => {},
+		);
+		return () => {
+			isShown = false;
+		};
+	}, [runtime, accountId, vaultId, isNew]);
+
+	/** Once somebody goes on: a website written as the name is both. */
+	const finishName = async () => {
+		await asked.current;
+		if (onceDone.current) write(onceDone.current);
+		onceDone.current = null;
+	};
+
 	return {
+		accountId,
 		draft,
 		isNew,
+		/** The addresses that somebody signs in with most. */
+		usernames,
 		/** The line that somebody has just added or brought back. It takes the focus. */
 		fresh,
 		problem,
@@ -57,45 +152,55 @@ export function useEntryForm({
 			update: (draft: Draft) => Draft,
 			nowFresh: string | null = null,
 		) => {
-			setDraft(update);
+			set(update);
 			setFresh(nowFresh);
 		},
 		write: (name: TextName, value: string) => {
 			if (name === problem) setProblem(null);
-			const isOwn = value !== "";
-			setOwn([
-				...own.filter((each) => each !== name),
-				...(isOwn ? [name] : []),
-			]);
-			setDraft((now) => {
-				const setup = name === "totpSecret" && withCodeSetup(now, value);
-				if (setup) return setup;
-				const text = { ...now.text, [name]: value };
-				if (naming)
-					for (const [other, guess] of guesses(now, name, value, naming, text))
-						if (!own.includes(other)) text[other] = guess;
-				return { ...now, text };
-			});
+			if (name === "title") onceDone.current = null;
+			now.current.own = [
+				...now.current.own.filter((each) => each !== name),
+				...(value === "" ? [] : [name]),
+			];
+			write({ [name]: value });
+			if (name === "totpSecret" && /^\s*otpauth:/i.test(value))
+				return ask(runtime.readTotpLink(value), (setup) => {
+					if (setup && now.current.draft.text.totpSecret === value)
+						set((draft) => withCodeSetup(draft, setup));
+				});
+			const written = isNew && lineOf(now.current.draft, name);
+			if (written) suggest(written);
 		},
-		/** Once somebody goes on: a website written as the name is both. */
-		finishName: () => {
-			if (naming) setDraft((now) => withWebsiteAsName(now, naming, own));
+		finishName,
+		/** What to save, or nothing if a line is missing that Core cannot know about. */
+		finish: async (): Promise<Draft | null> => {
+			await finishName();
+			const { draft } = now.current;
+			const { category, text } = draft;
+			// To Core an empty key means that the stored one stays, and here somebody has emptied it.
+			const isKeyMissing =
+				category === "totp" &&
+				start.text.totpSecret !== "" &&
+				text.totpSecret.trim() === "";
+			const missing = isKeyMissing
+				? "totpSecret"
+				: draft.vaultId
+					? null
+					: "vault";
+			setProblem(missing);
+			return missing ? null : draft;
 		},
-		/** What to save, or nothing if a line is not right yet. */
-		finish: (): Draft | null => {
-			const finished = naming ? withWebsiteAsName(draft, naming, own) : draft;
-			const found = problemIn(finished, isNew ? null : start);
-			setDraft(finished);
-			setProblem(found);
-			return found ? null : finished;
-		},
+		/** Core has refused this line. */
+		refuse: setProblem,
 		start,
 		/** Another kind of Item. What somebody has written so far goes along as far as it fits. */
 		startOver: (nextStart: Draft, nextDraft: Draft) => {
 			setStart(nextStart);
-			setDraft(nextDraft);
+			set(() => nextDraft);
 			setProblem(null);
-			setOwn(nextDraft.text.title ? ["title"] : []);
+			asked.current = undefined;
+			onceDone.current = null;
+			now.current.own = nextDraft.text.title ? ["title"] : [];
 		},
 		/** What the Server has done already, whatever becomes of the rest of the form. */
 		files: {
@@ -104,11 +209,12 @@ export function useEntryForm({
 					files.map(({ file, ...each }) =>
 						each.id === id ? { ...each, id: storedId } : { ...each, file },
 					);
-				setStart((now) => {
-					const stored = draft.files.filter((each) => each.id === id);
-					return { ...now, files: [...now.files, ...asStored(stored)] };
-				});
-				setDraft((now) => ({ ...now, files: asStored(now.files) }));
+				const stored = now.current.draft.files.filter((each) => each.id === id);
+				setStart((start) => ({
+					...start,
+					files: [...start.files, ...asStored(stored)],
+				}));
+				set((draft) => ({ ...draft, files: asStored(draft.files) }));
 			},
 			removed: (id: string) => {
 				const without = (now: Draft) => ({
@@ -116,7 +222,7 @@ export function useEntryForm({
 					files: now.files.filter((each) => each.id !== id),
 				});
 				setStart(without);
-				setDraft(without);
+				set(without);
 			},
 		},
 		changeOf: (finished: Draft): ItemChange => ({
@@ -143,55 +249,38 @@ export type FileProgress = EntryForm["files"];
 
 export type EntryForm = ReturnType<typeof useEntryForm>;
 
-function withWebsiteAsName(
-	draft: Draft,
-	naming: Naming,
-	own: readonly TextName[],
-): Draft {
-	const { title, url } = draft.text;
-	if (draft.category !== "login" || !isWebsite(title)) return draft;
-	return {
-		...draft,
-		text: {
-			...draft.text,
-			title: naming.nameFor(title),
-			url: own.includes("url") ? url : naming.websiteFor(title),
-		},
-	};
+/** The lines that say something about other ones. */
+function lineOf(
+	{ category, text }: Draft,
+	name: TextName,
+): WrittenLine | undefined {
+	switch (`${category} ${name}`) {
+		case "login title":
+			return { line: "loginTitle", text: text.title };
+		case "login url":
+			return { line: "website", text: text.url };
+		case "credit-card cardNumber":
+			return { line: "cardNumber", text: text.cardNumber };
+		case "identity title":
+			return { line: "identityTitle", text: text.title };
+		case "identity firstName":
+		case "identity lastName": {
+			const { firstName, lastName } = text;
+			return { line: "personName", firstName, lastName };
+		}
+	}
 }
 
-/** What one line says about another one. */
-function guesses(
-	{ category }: Draft,
-	name: TextName,
-	value: string,
-	naming: Naming,
-	text: Draft["text"],
-): [TextName, string][] {
-	if (category === "login") {
-		if (name === "title" && !isWebsite(value))
-			return [["url", naming.websiteFor(value)]];
-		if (name === "url") return [["title", naming.nameFor(value)]];
-	}
-	if (category === "credit-card" && name === "cardNumber") {
-		const digits = value.replace(/\D/g, "");
-		const brand = detectCardBrand(digits);
-		if (brand === "unknown") return [["title", ""]];
-		const end = digits.length > 14 ? ` ${digits.slice(-4)}` : "";
-		return [["title", getCardBrandDisplayName(brand) + end]];
-	}
-	if (category === "identity") {
-		if (name === "title") {
-			const words = value.trim().split(/\s+/);
-			return [
-				["lastName", words.length > 1 ? (words.pop() ?? "") : ""],
-				["firstName", words.join(" ")],
-			];
-		}
-		if (name === "firstName" || name === "lastName")
-			return [["title", `${text.firstName} ${text.lastName}`.trim()]];
-	}
-	return [];
+/** What Core said something about and nobody has written themselves. */
+function guessOf(
+	answer: Partial<ItemSuggestions>,
+	own: readonly TextName[],
+): Guess {
+	const { title, website: url, firstName, lastName } = answer;
+	const said = Object.entries({ title, url, firstName, lastName }).filter(
+		([name, text]) => text != null && !own.includes(name as TextName),
+	);
+	return Object.fromEntries(said);
 }
 
 const EntryContext = createContext<EntryForm | null>(null);

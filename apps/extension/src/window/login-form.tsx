@@ -3,7 +3,6 @@ import {
 	EntryForm,
 	type Item,
 	type ItemChange,
-	Naming,
 	newDraft,
 	useAcceptItem,
 	useEntryForm,
@@ -15,7 +14,6 @@ import { Button, toast } from "@bittery/ui";
 import { IconTrash } from "@bittery/ui/icons";
 import { useEffect, useState } from "react";
 import { useI18n } from "@/providers/i18n-provider";
-import { attempt } from "./attempt";
 import { Page } from "./frame";
 import { fillIn, type PageBelow } from "./page";
 
@@ -33,20 +31,18 @@ export function NewLogin({
 	onBack: () => void;
 }) {
 	const { m } = useI18n();
-	const { accountId, items, sortedVaults } = useItems();
+	const { accountId, sortedVaults } = useItems();
 	const { accept } = useAcceptItem();
-	const [naming] = useState(() => new Naming(items));
 	const [start] = useState(() => {
 		const vaults = creatableVaults(sortedVaults);
 		const vault = vaults.find(({ id }) => id === vaultId) ?? vaults[0];
 		const draft = newDraft("login", vault?.id ?? "");
 		const url = page?.host.replace(/^www\./, "") ?? "";
-		const title = naming.nameFor(url);
-		return { ...draft, text: { ...draft.text, title, url } };
+		return { ...draft, text: { ...draft.text, url } };
 	});
 	const form = useEntryForm({
+		accountId: accountId ?? "",
 		start,
-		naming,
 		known: page ? ["url"] : [],
 	});
 	const isForPage =
@@ -54,10 +50,11 @@ export function NewLogin({
 		page.kinds.includes("login") &&
 		page.hasEncryption &&
 		form.draft.text.url === start.text.url;
+	/** The page has a name, so the next question is who signs in there. */
+	const hasName = form.start.text.title !== "";
 	useEffect(() => {
-		const first = start.text.title === "" ? "title" : "username";
-		document.getElementById(first)?.focus();
-	}, [start]);
+		document.getElementById(hasName ? "username" : "title")?.focus();
+	}, [hasName]);
 	return (
 		<Page title={m.item_new_login()} onBack={onBack}>
 			<EntryForm
@@ -70,17 +67,12 @@ export function NewLogin({
 				onSave={async (finished) => {
 					const { data, vaultId } = form.changeOf(finished);
 					if (!data || accountId === null) return;
-					let itemId = "";
-					const isSaved = await attempt(async () => {
-						const saved = {
-							accountId,
-							vaultId,
-							category: "login",
-							data,
-						} as const;
-						itemId = (await accept(saved)).itemId ?? "";
+					const { itemId } = await accept({
+						accountId,
+						vaultId,
+						category: "login",
+						data,
 					});
-					if (!isSaved) return;
 					if (isForPage) {
 						const { tabId, address } = page;
 						const { origin } = new URL(address);
@@ -91,7 +83,7 @@ export function NewLogin({
 							return window.close();
 						toast.error(m.window_fill_nothing());
 					}
-					toast(m.item_saved({ title: data.title }));
+					toast(m.item_saved({ title: data.title.trim() }));
 					onBack();
 				}}
 			/>
@@ -118,7 +110,11 @@ interface EditLoginProps {
 function EditForm({ item, onSave, onTrash, onBack }: EditLoginProps) {
 	const { m } = useI18n();
 	const [start] = useState(() => draftOf("login", item.vaultId, item));
-	const form = useEntryForm({ start, before: item });
+	const form = useEntryForm({
+		accountId: item.accountId,
+		start,
+		before: item,
+	});
 	return (
 		<Page title={m.item_edit()} onBack={onBack}>
 			<EntryForm

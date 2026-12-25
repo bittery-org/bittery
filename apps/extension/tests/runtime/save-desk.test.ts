@@ -39,6 +39,10 @@ function setUp(times = {}) {
 			asked.push(input);
 			return state.answer;
 		},
+		suggestItemValues: async ({ written }: { written: unknown }) => {
+			expect(written).toEqual({ line: "website", text: "kornblume.example" });
+			return { usernames: [], title: "Kornblume" };
+		},
 		createItem: async (input: unknown) => done.push(input),
 		setLoginPassword: async (input: unknown) => done.push(input),
 	} as unknown as RuntimeClient;
@@ -106,7 +110,7 @@ test("it asks once the page has gone on, and never says the password", async () 
 	});
 	expect(JSON.stringify(question?.content)).not.toContain("secret");
 	expect(desk.questionFor(8)).toBeUndefined();
-	await question?.answer({ type: "save", place: 1, title: "Kornblume" });
+	await question?.answer({ type: "save", place: 1 });
 	expect(done).toMatchObject([
 		{
 			accountId: "a",
@@ -193,7 +197,7 @@ test("on the way over another website it waits, and what fails can be tried agai
 	await wait();
 	const question = desk.questionFor(7);
 	expect(question?.content.type).toBe("save");
-	const wrong = question?.answer({ type: "save", place: 9, title: "" });
+	const wrong = question?.answer({ type: "save", place: 9 });
 	await expect(wrong).rejects.toThrow();
 	expect(desk.questionFor(7)).toBe(question);
 });

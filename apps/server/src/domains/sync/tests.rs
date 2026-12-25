@@ -1950,7 +1950,7 @@ async fn signing_out_ends_a_session_that_is_renewed_at_the_same_moment() {
 }
 
 #[tokio::test]
-async fn a_device_that_somebody_revokes_hears_why() {
+async fn a_device_that_somebody_signs_out_hears_it_at_once() {
     with_sync_test_app("sync_revoked_device", |app| async move {
         let fixture = build_sync_router_fixture(&app.pool).await;
         let user = &fixture.owner_user_id;
@@ -1969,12 +1969,14 @@ async fn a_device_that_somebody_revokes_hears_why() {
             .await;
         assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
 
-        let event = stream.next().await.unwrap();
-        assert!(event.starts_with("event: session_revoked"), "{event}");
-        assert!(event.contains(r#""reason":"device_revoked""#), "{event}");
-        assert!(event.contains(&revoked.session_id), "{event}");
+        // It asks again then, and the answer says why.
         assert_eq!(stream.next().await, None);
         assert!(staying.is_live(&app).await);
+        let events: Vec<String> = sqlx::query_scalar("SELECT action FROM audit_log")
+            .fetch_all(&app.pool)
+            .await
+            .unwrap();
+        assert_eq!(events, ["device_revoked"]);
     })
     .await;
 }

@@ -5,7 +5,7 @@ import { cn } from "../lib/utils";
 import { Button } from "./button";
 import { IconButton } from "./icon-button";
 
-export interface RowProps {
+interface RowProps {
 	id: string;
 	/** A `Tile`, an `Avatar` or a `ColorSign`. */
 	picture?: ReactNode;

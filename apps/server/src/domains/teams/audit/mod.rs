@@ -52,14 +52,28 @@ struct ShareAccessEventRow {
     accessed_at: OffsetDateTime,
 }
 
-/// Flat filter for audit/share-access event queries.
+/// Flat filter for audit/share-access event queries. The database applies all of it, so a page is only
+/// short when there is nothing more to find.
 struct AuditEventFilter<'a> {
+    /// Who reads the log. While they travel, they hear of nothing that does not stay with them.
+    reader_id: &'a str,
     member_ids: &'a [String],
     actor_user_id: Option<&'a str>,
     from: Option<OffsetDateTime>,
     to: Option<OffsetDateTime>,
     search_pattern: Option<&'a str>,
-    scan_limit: i64,
+    after: Option<&'a Place>,
+    /// One more than the page has, to know whether there is another one.
+    limit: i64,
+}
+
+/// Where the page before ended. The newest event comes first, and of two at one time the one of the log
+/// comes before the opened link.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Place {
+    at: OffsetDateTime,
+    source: EventSource,
+    id: String,
 }
 
 pub(super) async fn load_actor(pool: &PgPool, user_id: &str) -> Result<AuditActorRow, AppError> {
@@ -98,8 +112,8 @@ async fn load_audit_events(
 		 WHERE user_id = ANY($1)
 		   AND created_at >= (SELECT u.team_joined_at FROM \"user\" u WHERE u.id = event.user_id)
 		   AND ($2::text IS NULL OR user_id = $2)
-		   AND ($3::timestamp IS NULL OR created_at >= $3)
-		   AND ($4::timestamp IS NULL OR created_at <= $4)
+		   AND ($3::timestamptz IS NULL OR created_at >= $3)
+		   AND ($4::timestamptz IS NULL OR created_at <= $4)
 		   AND (
 		     $5::text IS NULL
 		     OR action ILIKE $5
@@ -110,7 +124,7 @@ async fn load_audit_events(
 		   )
 		   AND (
 		     $6::text = 'all'
-		     OR $6::text = 'other'
+		     OR ($6::text = 'other' AND action NOT ILIKE ALL(ARRAY['team\\_%', 'vault\\_%', 'item\\_%', 'share\\_%']) AND action <> ALL($7))
 		     OR ($6::text = 'team' AND action ILIKE 'team_%')
 		     OR ($6::text = 'vault' AND action ILIKE 'vault_%')
 		     OR ($6::text = 'item' AND action ILIKE 'item_%')
@@ -118,8 +132,18 @@ async fn load_audit_events(
 		     OR ($6::text = 'auth' AND action = ANY($7))
 		   )
 		   AND ($8::text = 'all' OR failed = ($8::text = 'failure'))
-		 ORDER BY created_at DESC, id DESC
-		 LIMIT $9",
+		   AND ($9::timestamptz IS NULL OR created_at < $9 OR (created_at = $9 AND $10 AND id COLLATE \"C\" < $11))
+		   AND (
+		     NOT EXISTS (SELECT 1 FROM user_travel_mode WHERE user_id = $12)
+		     OR CASE entity_type
+		       WHEN 'vault' THEN stays_with($12, entity_id)
+		       WHEN 'item' THEN EXISTS (SELECT 1 FROM item i WHERE i.id = entity_id AND stays_with($12, i.vault_id))
+		       WHEN 'share_link' THEN EXISTS (SELECT 1 FROM share_link sl JOIN item i ON i.id = sl.item_id WHERE sl.id = entity_id AND stays_with($12, i.vault_id))
+		       ELSE metadata IS NULL OR stays_with($12, metadata::jsonb->>'vaultId')
+		     END
+		   )
+		 ORDER BY created_at DESC, id COLLATE \"C\" DESC
+		 LIMIT $13",
 	)
 	.bind(filter.member_ids)
 	.bind(filter.actor_user_id)
@@ -129,7 +153,11 @@ async fn load_audit_events(
 	.bind(action_group)
 	.bind(AUTH_ACTIONS)
 	.bind(result_filter)
-	.bind(filter.scan_limit)
+	.bind(filter.after.map(|after| after.at))
+	.bind(filter.after.is_some_and(|after| after.source == EventSource::AuditLog))
+	.bind(filter.after.map(|after| after.id.as_str()))
+	.bind(filter.reader_id)
+	.bind(filter.limit)
 	.fetch_all(pool)
 	.await
 	.map_err(|error| database_error(error, "Failed to load audit events"))
@@ -144,11 +172,12 @@ async fn load_share_access_events(
 		"SELECT sal.id, sal.share_link_id, sl.created_by_id, sal.accessed_by_email, sal.ip_address, sal.user_agent, sal.success, sal.failure_reason, sal.accessed_at
 		 FROM share_access_log sal
 		 INNER JOIN share_link sl ON sal.share_link_id = sl.id
+		 INNER JOIN item i ON i.id = sl.item_id
 		 WHERE sl.created_by_id = ANY($1)
 		   AND sl.created_at >= (SELECT u.team_joined_at FROM \"user\" u WHERE u.id = sl.created_by_id)
 		   AND ($2::text IS NULL OR sl.created_by_id = $2)
-		   AND ($3::timestamp IS NULL OR sal.accessed_at >= $3)
-		   AND ($4::timestamp IS NULL OR sal.accessed_at <= $4)
+		   AND ($3::timestamptz IS NULL OR sal.accessed_at >= $3)
+		   AND ($4::timestamptz IS NULL OR sal.accessed_at <= $4)
 		   AND (
 		     $5::text IS NULL
 		     OR sal.share_link_id ILIKE $5
@@ -160,8 +189,10 @@ async fn load_share_access_events(
 		     OR ($6::text = 'success' AND sal.success = true)
 		     OR ($6::text = 'failure' AND sal.success = false)
 		   )
-		 ORDER BY sal.accessed_at DESC, sal.id DESC
-		 LIMIT $7",
+		   AND ($7::timestamptz IS NULL OR sal.accessed_at < $7 OR (sal.accessed_at = $7 AND ($8 OR sal.id COLLATE \"C\" < $9)))
+		   AND stays_with($10, i.vault_id)
+		 ORDER BY sal.accessed_at DESC, sal.id COLLATE \"C\" DESC
+		 LIMIT $11",
 	)
 	.bind(filter.member_ids)
 	.bind(filter.actor_user_id)
@@ -169,7 +200,11 @@ async fn load_share_access_events(
 	.bind(filter.to)
 	.bind(filter.search_pattern)
 	.bind(result_filter)
-	.bind(filter.scan_limit)
+	.bind(filter.after.map(|after| after.at))
+	.bind(filter.after.is_some_and(|after| after.source == EventSource::AuditLog))
+	.bind(filter.after.map(|after| after.id.as_str()))
+	.bind(filter.reader_id)
+	.bind(filter.limit)
 	.fetch_all(pool)
 	.await
 	.map_err(|error| database_error(error, "Failed to load share access events"))
@@ -177,7 +212,6 @@ async fn load_share_access_events(
 
 pub(crate) const DEFAULT_LIMIT: u32 = 50;
 pub(crate) const MAX_LIMIT: u32 = 100;
-const MAX_SCAN_ROWS: i64 = 512;
 
 const AUTH_ACTIONS: &[&str] = &[
     "sign_in",
@@ -343,7 +377,9 @@ pub(crate) async fn get_team_events(
         from: normalized.from,
         to: normalized.to,
         search_pattern: normalized.search_pattern.as_deref(),
-        scan_limit: MAX_SCAN_ROWS,
+        reader_id: user_id,
+        after: normalized.after.as_ref(),
+        limit: i64::from(normalized.limit) + 1,
     };
     let include_share = matches!(
         normalized.action_group,
@@ -364,35 +400,32 @@ pub(crate) async fn get_team_events(
         Vec::new()
     };
 
-    let mut events = Vec::with_capacity(audit_rows.len() + share_rows.len());
+    let mut events: Vec<(Place, TeamEvent)> = Vec::new();
     for row in audit_rows {
-        events.push(to_audit_event(row, &member_map));
+        let place = Place {
+            at: row.created_at,
+            source: EventSource::AuditLog,
+            id: row.id.clone(),
+        };
+        events.push((place, to_audit_event(row, &member_map)));
     }
     for row in share_rows {
-        events.push(to_share_access_event(row, &member_map));
+        let place = Place {
+            at: row.accessed_at,
+            source: EventSource::ShareAccessLog,
+            id: row.id.clone(),
+        };
+        events.push((place, to_share_access_event(row, &member_map)));
     }
-
-    if normalized.action_group == AuditActionGroupFilter::Other {
-        events.retain(|event| event.action_group == AuditActionGroup::Other);
-    }
-
-    events.sort_by(compare_event_order);
-    if let Some(cursor) = normalized.cursor.as_ref() {
-        events.retain(|event| event_after_cursor(event, cursor));
-    }
+    events.sort_by(|(one, _), (other, _)| newest_first(one, other));
 
     let limit = normalized.limit as usize;
     let has_more = events.len() > limit;
-    let page_events = events.into_iter().take(limit).collect::<Vec<_>>();
-    let next_cursor = if has_more {
-        page_events.last().map(encode_cursor)
-    } else {
-        None
-    };
-
+    events.truncate(limit);
+    let last = events.last().filter(|_| has_more);
     Ok(TeamEventsResponse {
-        events: page_events,
-        next_cursor,
+        next_cursor: last.map(|(place, _)| encode_cursor(place)),
+        events: events.into_iter().map(|(_, event)| event).collect(),
     })
 }
 
@@ -410,7 +443,7 @@ fn normalize_input(input: &TeamEventsInput) -> Result<NormalizedInput, AppError>
         }
     }
 
-    let cursor = input.cursor.as_deref().map(decode_cursor).transpose()?;
+    let after = input.cursor.as_deref().map(decode_cursor).transpose()?;
     let search_pattern = input.search.as_deref().and_then(|value| {
         let trimmed = value.trim();
         if trimmed.is_empty() {
@@ -428,7 +461,7 @@ fn normalize_input(input: &TeamEventsInput) -> Result<NormalizedInput, AppError>
         actor_user_id: input.actor_user_id.clone(),
         result,
         search_pattern,
-        cursor,
+        after,
     })
 }
 
@@ -437,21 +470,24 @@ fn parse_timestamp(value: &str) -> Result<OffsetDateTime, AppError> {
         .map_err(|_| AppError::bad_request("Invalid RFC3339 timestamp"))
 }
 
-fn decode_cursor(raw: &str) -> Result<CursorPayload, AppError> {
+fn decode_cursor(raw: &str) -> Result<Place, AppError> {
     let decoded = URL_SAFE_NO_PAD
         .decode(raw)
         .map_err(|_| AppError::bad_request("Invalid pagination cursor"))?;
     let cursor = serde_json::from_slice::<CursorPayload>(&decoded)
         .map_err(|_| AppError::bad_request("Invalid pagination cursor"))?;
-    parse_timestamp(&cursor.timestamp)?;
-    Ok(cursor)
+    Ok(Place {
+        at: parse_timestamp(&cursor.timestamp)?,
+        source: cursor.source,
+        id: cursor.id,
+    })
 }
 
-fn encode_cursor(event: &TeamEvent) -> String {
+fn encode_cursor(place: &Place) -> String {
     let payload = CursorPayload {
-        timestamp: event.timestamp.clone(),
-        source: event.source,
-        id: event.id.clone(),
+        timestamp: place.at.format(&Rfc3339).expect("timestamp should format"),
+        source: place.source,
+        id: place.id.clone(),
     };
     URL_SAFE_NO_PAD
         .encode(serde_json::to_vec(&payload).expect("cursor serialization should succeed"))
@@ -561,32 +597,11 @@ fn action_group_for_action(action: &str) -> AuditActionGroup {
     }
 }
 
-fn compare_event_order(left: &TeamEvent, right: &TeamEvent) -> std::cmp::Ordering {
-    right
-        .timestamp
-        .cmp(&left.timestamp)
-        .then_with(|| source_rank(right.source).cmp(&source_rank(left.source)))
-        .then_with(|| right.id.cmp(&left.id))
-}
-
-fn event_after_cursor(event: &TeamEvent, cursor: &CursorPayload) -> bool {
-    if event.timestamp < cursor.timestamp {
-        return true;
-    }
-    if event.timestamp > cursor.timestamp {
-        return false;
-    }
-
-    let event_rank = source_rank(event.source);
-    let cursor_rank = source_rank(cursor.source);
-    if event_rank < cursor_rank {
-        return true;
-    }
-    if event_rank > cursor_rank {
-        return false;
-    }
-
-    event.id < cursor.id
+fn newest_first(one: &Place, other: &Place) -> std::cmp::Ordering {
+    let by_time = other.at.cmp(&one.at);
+    by_time
+        .then_with(|| source_rank(other.source).cmp(&source_rank(one.source)))
+        .then_with(|| other.id.cmp(&one.id))
 }
 
 fn source_rank(source: EventSource) -> u8 {
@@ -646,7 +661,7 @@ struct NormalizedInput {
     actor_user_id: Option<String>,
     result: AuditResultFilter,
     search_pattern: Option<String>,
-    cursor: Option<CursorPayload>,
+    after: Option<Place>,
 }
 
 impl AuditActionGroupFilter {

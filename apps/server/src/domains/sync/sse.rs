@@ -15,7 +15,6 @@ use tokio::sync::broadcast::error::RecvError;
 use tracing::warn;
 
 use crate::{
-    domains::sessions::control::load_session_revocation,
     domains::sessions::service::VerifiedSession,
     domains::sync::{
         generate_sync_connection_id, sse_heartbeat_event, sse_json_event, timestamp_millis,
@@ -73,9 +72,6 @@ pub(crate) async fn sync_events(
                 _ = heartbeat.tick() => is_beat = true,
             }
             if is_over(&state, &session).await {
-                if let Some(event) = revocation(&state, &session).await {
-                    yield Ok(event);
-                }
                 break;
             }
             if is_beat {
@@ -99,24 +95,6 @@ async fn is_over(state: &AppState, session: &VerifiedSession) -> bool {
             true
         }
     }
-}
-
-/// Why somebody else ended the Session, if that is why it is over.
-async fn revocation(state: &AppState, session: &VerifiedSession) -> Option<Event> {
-    let (user_id, session_id) = (&session.user_id, &session.session_id);
-    let revocation = match load_session_revocation(&state.db_pool, user_id, session_id).await {
-        Ok(revocation) => revocation?,
-        Err(error) => {
-            warn!(user_id = %user_id, error = %error, "failed to check session revocation");
-            return None;
-        }
-    };
-    let event = json!({
-        "session_id": session_id,
-        "reason": revocation.reason,
-        "timestamp": revocation.timestamp,
-    });
-    sse_json_event("session_revoked", &event).ok()
 }
 
 #[cfg(test)]

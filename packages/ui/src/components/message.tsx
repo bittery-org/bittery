@@ -4,7 +4,7 @@ import { Toaster as Sonner, toast as sonner } from "sonner";
 import { IconCircleAlert, IconTriangleAlert } from "../icons";
 import { Spinner } from "./spinner";
 
-export interface MessageOptions {
+interface MessageOptions {
 	id?: string | number;
 	description?: ReactNode;
 	/** "Undo", and only where it really goes back. */

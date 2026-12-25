@@ -7,7 +7,7 @@ import {
 import type { DecryptedItemData, ItemCategory } from "@bittery/shared/types";
 import { useCallback } from "react";
 
-export interface AcceptItemInput {
+interface AcceptItemInput {
 	accountId: string | null;
 	vaultId: string;
 	category: ItemCategory;

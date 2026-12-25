@@ -3,7 +3,7 @@ import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
 import { Question } from "@bittery/ui";
 import { useState } from "react";
-import { forgetImportsExceptOf } from "../import/import-memory";
+import { forgetNotesExceptOf } from "../start/account-notes";
 import { quietLink } from "./outside-page";
 
 type Problem = "inspect" | "reset";
@@ -67,7 +67,7 @@ export function ResetLocalData({ onReset }: { onReset: () => void }) {
 					void run("reset", async () => {
 						await client.resetLocalData();
 						// What was accepted but not sent is gone.
-						forgetImportsExceptOf([]);
+						forgetNotesExceptOf([]);
 						onReset();
 					})
 				}

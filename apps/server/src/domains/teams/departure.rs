@@ -1,7 +1,6 @@
 //! A Member stops belonging to a Team, by leaving or by being removed.
 use serde_json::json;
 use sqlx::{query, query_as, query_scalar, PgPool, Postgres, Transaction};
-use uuid::Uuid;
 
 use super::account_lock;
 use super::service::{
@@ -17,7 +16,7 @@ use crate::{
         },
     },
     domains::{
-        sessions::control::{self, sign_out_devices, SignedOutBecause},
+        sessions::control::{end_sessions, sign_out_devices, SignedOutBecause},
         vaults::departure::end_vault_access,
     },
     error::AppError,
@@ -32,7 +31,8 @@ pub(crate) struct RemoveTeamMemberInput {
     pub locks_account: bool,
 }
 
-/// Ends a Team membership in one transaction and returns the Vaults that are now due for a new key.
+/// Ends a Team membership in one transaction and returns the Vaults that are now due for a new key, as far
+/// as the actor may hear of them.
 /// Removing yourself is leaving.
 pub(crate) async fn remove_team_member(
     pool: &PgPool,
@@ -103,7 +103,13 @@ pub(crate) async fn remove_team_member(
         .execute(&mut *transaction)
         .await
         .map_err(|error| database_error(error, "Failed to settle waiting Vaults"))?;
-    end_sessions(&mut transaction, &user_id, leaving).await?;
+    // Whoever leaves keeps what their devices have until they sign in again. Whoever is removed does not.
+    if leaving {
+        end_sessions(&mut transaction, &user_id, None).await?;
+    } else {
+        let reason = SignedOutBecause::RemovedFromTeam;
+        sign_out_devices(&mut *transaction, &user_id, None, reason).await?;
+    }
     create_personal_team_for_user(&mut transaction, &user_id, &name).await?;
     insert_audit_event(
         &mut *transaction,
@@ -115,16 +121,21 @@ pub(crate) async fn remove_team_member(
         Some(json!({
             "teamId": team_id,
             "reason": if leaving { "voluntary_leave" } else { "administrative_removal" },
-            "sharedVaults": shared.len(),
         })),
     )
     .await?;
+    let shown = query_scalar("SELECT id FROM unnest($1::text[]) AS id WHERE stays_with($2, id)")
+        .bind(&shared)
+        .bind(actor_id)
+        .fetch_all(&mut *transaction)
+        .await
+        .map_err(|error| database_error(error, "Failed to load shared Vaults"))?;
     transaction
         .commit()
         .await
         .map_err(|error| database_error(error, "Failed to commit Team departure"))?;
 
-    Ok(shared)
+    Ok(shown)
 }
 
 /// A personal Team ends when its owner joins another one. Their Vaults stay theirs.
@@ -173,35 +184,6 @@ async fn take_own_vaults_along(
             1,
             client_id,
             None,
-        )
-        .await?;
-    }
-    Ok(())
-}
-
-/// Whoever leaves keeps what their devices have until they sign in again. Whoever is removed does not.
-async fn end_sessions(
-    transaction: &mut Transaction<'_, Postgres>,
-    user_id: &str,
-    leaving: bool,
-) -> Result<(), AppError> {
-    let (session_ids, reason) = if leaving {
-        let ended = control::end_sessions(transaction, user_id, None).await?;
-        (ended, "team_left")
-    } else {
-        let reason = SignedOutBecause::RemovedFromTeam;
-        let ended = sign_out_devices(&mut **transaction, user_id, None, reason).await?;
-        (ended, "team_member_removed")
-    };
-    for session_id in session_ids {
-        insert_audit_event(
-            &mut **transaction,
-            &format!("audit_{}", Uuid::new_v4()),
-            user_id,
-            "session_revoked",
-            "session",
-            &session_id,
-            Some(json!({ "reason": reason })),
         )
         .await?;
     }

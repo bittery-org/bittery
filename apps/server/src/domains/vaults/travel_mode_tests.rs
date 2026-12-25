@@ -37,6 +37,12 @@ async fn seed(app: &ApiTestApp) -> HeaderMap {
         for statement in [
             "INSERT INTO item_attachment (id, item_id, vault_id, blob_vault_id, storage_key, encrypted_name, encrypted_content_type, encryption_iv, encrypted_content_type_iv, encryption_algorithm, encrypted_attachment_key, attachment_key_iv, attachment_key_algorithm, file_size, uploaded_by) VALUES ($1 || '_file', $1 || '_item', $1, $1, $1 || '_key', 'name', 'type', 'iv', 'iv', 'AES-GCM', 'key', 'iv', 'AES-GCM', 1, 'alice')",
             "INSERT INTO share_link (id, item_id, created_by_id, token_hash, status, encrypted_item_data, encryption_iv, expires_at) VALUES ($1 || '_link', $1 || '_item', 'alice', $1, 'active', 'data', 'iv', now() + interval '1 day')",
+            "INSERT INTO share_link (id, item_id, created_by_id, token_hash, status, encrypted_item_data, encryption_iv, expires_at) VALUES ($1 || '_link_of_bob', $1 || '_item', 'bob', 'bob' || $1, 'active', 'data', 'iv', now() + interval '1 day')",
+            "INSERT INTO share_access_log (id, share_link_id, success) VALUES ('opened_' || $1, $1 || '_link', true)",
+            "INSERT INTO audit_log (id, user_id, action, entity_type, entity_id) VALUES ('vault_' || $1, 'bob', 'vault_updated', 'vault', $1)",
+            "INSERT INTO audit_log (id, user_id, action, entity_type, entity_id) VALUES ('item_' || $1, 'bob', 'item_updated', 'item', $1 || '_item')",
+            "INSERT INTO audit_log (id, user_id, action, entity_type, entity_id) VALUES ('link_' || $1, 'bob', 'share_created', 'share_link', $1 || '_link')",
+            "INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, metadata) VALUES ('import_' || $1, 'bob', 'item_import_rejected', 'operation', 'operation', json_build_object('vaultId', $1))",
             "INSERT INTO vault_access_waiting (vault_id, user_id, role) VALUES ($1, 'carol', 'member')",
             "INSERT INTO team_invitation_vault (invitation_id, vault_id, role, requested_by_id) VALUES ('invitation', $1, 'member', 'alice')",
             "INSERT INTO sync_event (id, event_type, entity_id, entity_type, vault_id, user_id) VALUES ('created_' || $1, 'vault_created', $1, 'vault', $1, 'alice')",
@@ -78,6 +84,7 @@ async fn nothing_that_is_sent_names_a_vault_that_does_not_stay() {
             "/api/v1/teams/team/members",
             "/api/v1/teams/team/invitations",
             "/api/v1/teams/team/members/bob/access",
+            "/api/v1/audit-events",
         ];
         for path in lists {
             let (status, body) = get(&app, &headers, path).await;
@@ -134,7 +141,12 @@ async fn nothing_that_is_sent_names_a_vault_that_does_not_stay() {
         // Somebody who changes what they see does not take away what they do not see.
         let path = "/api/v1/teams/team/invitations/invitation/vaults";
         let answer = app
-            .api_json(Method::PUT, path, Some(json!({ "vaults": [] })), headers)
+            .api_json(
+                Method::PUT,
+                path,
+                Some(json!({ "vaults": [] })),
+                headers.clone(),
+            )
             .await;
         assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
         let left: i64 = query_scalar("SELECT count(*) FROM team_invitation_vault")
@@ -146,6 +158,12 @@ async fn nothing_that_is_sent_names_a_vault_that_does_not_stay() {
         let bob = authenticated_json_headers(&app.issue_session("bob").await.token);
         let (_, all) = get(&app, &bob, "/api/v1/vaults").await;
         assert_eq!(all["items"].as_array().unwrap().len(), 3);
+        let path = "/api/v1/teams/team/members/bob";
+        let removed = app.api_json(Method::DELETE, path, None, headers).await;
+        assert_eq!(
+            removed.body,
+            json!({ "sharedVaultIds": ["passport_vault"] })
+        );
     })
     .await;
 }
