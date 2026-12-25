@@ -110,8 +110,11 @@ struct RootModelTests {
 			await model.leaveEnded()
 			await shows(.unlock(.lena), model)
 		}
+		// Without one, to the other that can be signed in to again. The deleted one goes.
 		await watching(FakeCore(accounts: [nora, jonas]), "nora") { model in
 			await shows(.signIn(nora), model)
+			await model.leaveEnded()
+			await shows(.signIn(jonas), model)
 			#expect(model.wayBack == nil)
 		}
 	}
