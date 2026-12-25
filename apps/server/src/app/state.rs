@@ -41,13 +41,9 @@ impl AppState {
         Self::from_pool_with_config(pool, Arc::new(Config::for_test()))
     }
 
-    pub fn with_rate_limiter(mut self, rate_limiter: Arc<dyn RateLimiter>) -> Self {
+    #[cfg(test)]
+    pub(crate) fn with_rate_limiter(mut self, rate_limiter: Arc<dyn RateLimiter>) -> Self {
         self.rate_limiter = rate_limiter;
-        self
-    }
-
-    pub fn with_sync_pubsub(mut self, pubsub: SyncPubSub) -> Self {
-        self.sync_pubsub = pubsub;
         self
     }
 
