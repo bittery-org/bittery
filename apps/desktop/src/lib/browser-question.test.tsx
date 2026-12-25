@@ -85,7 +85,7 @@ test("it says who asks and what that means, and the yes waits for the person", a
 	// Only what is open goes over, and the one that the app shows comes first.
 	const shown = screen.getAllByRole("listitem").map((it) => it.textContent);
 	expect(shown).toEqual(["lena@brandt.example", "work@brandt.example"]);
-	expect(document.activeElement).not.toBe(button("Connect"));
+	expect(document.activeElement === button("Connect")).toBe(false);
 
 	const field = screen.getByLabelText("Master password");
 	fireEvent.input(field, { target: { value: "right" } });
@@ -113,7 +113,7 @@ test("a finger is enough, and when it fails the password takes its place", async
 	app.hasFinger = true;
 	app.refusal = "noFinger";
 	await show();
-	expect(screen.queryByLabelText("Master password")).toBeNull();
+	expect(screen.queryByLabelText("Master password") === null).toBe(true);
 	const yes = button("Connect with Touch ID");
 	await waitFor(() => expect(yes.disabled).toBe(false));
 	fireEvent.click(yes);
@@ -133,7 +133,7 @@ test("the question goes when nobody waits for it any more", async () => {
 	await show();
 	app.question = null;
 	app.changed();
-	await waitFor(() =>
-		expect(screen.queryByTestId("browser-question")).toBeNull(),
-	);
+	// Not the element itself: whatever does not fit is written out whole, with everything that hangs on it.
+	const isThere = () => screen.queryByTestId("browser-question") !== null;
+	await waitFor(() => expect(isThere()).toBe(false));
 });
