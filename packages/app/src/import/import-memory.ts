@@ -14,6 +14,13 @@ export const arrivedOf = ({
 }: Pick<PartMark, "next" | "underWay">): number =>
 	underWay.reduce((sum, { count }) => sum - count, next);
 
+/** Whether the Server has said how much of a batch it has, or that it has nothing. */
+export const isKnown = ({
+	resolution,
+	importedCount,
+}: OperationProjection): boolean =>
+	resolution !== "pending" || importedCount !== null;
+
 /** Core goes on without the page, so what it says now counts more than what was noted then. */
 export const withArrived = (
 	begun: BegunImport,
@@ -22,7 +29,9 @@ export const withArrived = (
 	// Of what has arrived Core keeps only the last answers. What waits or was refused is always there.
 	const isOpen = ({ operationId }: Batch) =>
 		operations.some(
-			(it) => it.operationId === operationId && it.resolution !== "applied",
+			(it) =>
+				it.operationId === operationId &&
+				(!isKnown(it) || it.resolution === "rejected"),
 		);
 	return {
 		...begun,

@@ -3,11 +3,15 @@ import {
 	type RuntimeClient,
 	RuntimeRequestError,
 } from "@bittery/client-runtime/client";
-import type { RuntimeErrorCode } from "@bittery/client-runtime/protocol";
+import type {
+	OperationProjection,
+	RuntimeErrorCode,
+} from "@bittery/client-runtime/protocol";
 import { waitForOperations } from "../runtime/runtime-import-progress";
 import {
 	arrivedOf,
 	type Batch,
+	isKnown,
 	type PartMark,
 	type SentItems,
 } from "./import-memory";
@@ -329,7 +333,10 @@ export class ImportRun {
 		return batch;
 	}
 
-	/** Waits until the Server has the batch or refuses it. */
+	/**
+	 * Counts the batch once the Server has it or refuses it, and answers when its Items are here. In between
+	 * Core reads the Account again, once for all batches.
+	 */
 	private async arrive(
 		part: RunningPart,
 		batch: Batch,
@@ -338,25 +345,28 @@ export class ImportRun {
 		onProgress: () => void,
 	) {
 		const { operationId, count } = batch;
-		const imported = await waitForOperations(
-			this.runtime,
-			this.accountId,
-			signal,
-			({ operations, replicaRevision }) => {
-				const found = operations.find((it) => it.operationId === operationId);
-				// Core keeps what was refused, and of the others only the last hundred.
-				if (!found)
-					return BigInt(replicaRevision) < acceptedAt ? undefined : count;
-				if (found.resolution === "pending") return undefined;
-				return found.resolution === "rejected"
-					? 0
-					: (found.importedCount ?? count);
-			},
-		);
+		const waitUntil = (isEnough: (it: OperationProjection) => boolean) =>
+			waitForOperations(
+				this.runtime,
+				this.accountId,
+				signal,
+				({ operations, replicaRevision }) => {
+					const found = operations.find((it) => it.operationId === operationId);
+					// Core keeps what was refused, and of the others only the last hundred.
+					if (!found)
+						return BigInt(replicaRevision) < acceptedAt ? undefined : count;
+					if (!isEnough(found)) return undefined;
+					return found.resolution === "rejected"
+						? 0
+						: (found.importedCount ?? count);
+				},
+			);
+		const imported = await waitUntil(isKnown);
 		part.missing += count - imported;
 		part.underWay = part.underWay.filter((each) => each !== batch);
 		this.remember();
 		onProgress();
+		await waitUntil(({ resolution }) => resolution !== "pending");
 	}
 
 	/** Core puts Items only into a Vault that the Server knows. */
