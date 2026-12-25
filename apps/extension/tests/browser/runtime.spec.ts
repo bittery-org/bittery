@@ -2001,19 +2001,31 @@ test("somebody finds a vault by name when saving a login", async () => {
 	await withWindow(async ({ page, helper }) => {
 		await expectItems(helper);
 		const name = "Bakery in Tübingen, purchasing and deliveries";
-		await helper.evaluate(
-			async ({ accountId, name }) => {
-				for (let at = 0; at < 9; at++)
-					await window.client.createVault({
-						accountId,
-						name: at === 8 ? name : `Office ${at}`,
-						icon: "folder",
-						vaultType: "personal",
-						shortForm: null,
-					});
-			},
-			{ accountId: await accountId(helper), name },
-		);
+		const target = { accountId: await accountId(helper), name };
+		await helper.evaluate(async ({ accountId, name }) => {
+			for (let at = 0; at < 9; at++)
+				await window.client.createVault({
+					accountId,
+					name: at === 8 ? name : `Office ${at}`,
+					icon: "folder",
+					vaultType: "personal",
+					shortForm: null,
+				});
+		}, target);
+		// Once the last vault has its member, the list of places is ready.
+		await expect
+			.poll(() =>
+				helper.evaluate(({ accountId, name }) => {
+					const items = window.client.items(accountId).getSnapshot();
+					return (
+						items.state === "ready" &&
+						items.value.vaults.some(
+							(vault) => vault.name === name && vault.members.length > 0,
+						)
+					);
+				}, target),
+			)
+			.toBe(true);
 		const { card, signIn, words, answer } = signingIn(page, helper);
 		await signIn("fresh bread", "bakery");
 		await expect.poll(words).toContain("Save login?");
