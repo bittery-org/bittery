@@ -21,8 +21,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -34,15 +37,16 @@ import com.bittery.mobile.ui.theme.look
 private val WIDEST = 640.dp
 private val RUNS_OUT = 24.dp
 
-/** A page of its own for something that somebody fills in. Its [button] stays in sight. */
+/** A page of its own for something that somebody fills in. Its [button] stays in sight. While it [isStill] nothing in it can be changed. */
 @Composable
-fun FormFrame(button: (@Composable () -> Unit)?, content: @Composable ColumnScope.() -> Unit) {
+fun FormFrame(button: (@Composable () -> Unit)?, isStill: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
 	Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(look.sheet, look.sheetEnd))).safeDrawingPadding().imePadding()) {
 		Column(
-			Modifier.align(Alignment.TopCenter).widthIn(max = WIDEST).fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 96.dp),
+			Modifier.align(Alignment.TopCenter).widthIn(max = WIDEST).fillMaxSize().verticalScroll(rememberScrollState()).then(if (isStill) Modifier.clearAndSetSemantics {} else Modifier).padding(start = 20.dp, end = 20.dp, bottom = 96.dp),
 			Arrangement.spacedBy(10.dp),
 			content = content,
 		)
+		if (isStill) Box(Modifier.matchParentSize().stopsTouch())
 		if (button == null) return@Box
 		Box(
 			Modifier.align(Alignment.BottomCenter)
@@ -64,3 +68,7 @@ fun FormHead(title: String, onBack: () -> Unit) =
 		SignButton(R.drawable.lucide_chevron_left, stringResource(R.string.ui_back), onBack, Modifier.offset(x = (-15).dp), look.ink)
 		Text(title, Modifier.offset(x = (-5).dp).semantics { heading() }, style = Type.lead)
 	}
+
+/** Lies above something that rests. A finger and TalkBack find nothing below it. */
+private fun Modifier.stopsTouch() =
+	pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } } }
