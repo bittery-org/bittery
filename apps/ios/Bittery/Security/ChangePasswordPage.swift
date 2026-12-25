@@ -143,7 +143,7 @@ private struct Change: View {
 				oldAccess
 				steps
 			} else {
-				Text(host.map { .changeNotYoursAsk(person: $0) } ?? .changeNotYours).writing(.row)
+				Text(vault?.host.map { .changeNotYoursAsk(person: $0) } ?? .changeNotYours).writing(.row)
 			}
 		}
 		.frame(maxWidth: .infinity, alignment: .leading)
@@ -159,12 +159,6 @@ private struct Change: View {
 		if !others.isEmpty { words.append(.changeWhyReused(titles: peopleWord(others.map(\.title), shown: 3))) }
 		if !isWeak, !others.isEmpty { words.append(others.count == 1 ? .changeWhyOne : .changeWhyMany) }
 		return words.map { String(localized: $0) }.joined(separator: " ")
-	}
-
-	/// Whoever looks after the Vault, besides the person who asks.
-	private var host: String? {
-		let others = (vault?.members ?? []).filter { !$0.isYou }
-		return (others.first { $0.role == .owner } ?? others.first { $0.role == .admin })?.name
 	}
 
 	/// What the website asks for before it lets somebody set a new password.
@@ -240,5 +234,3 @@ private struct Change: View {
 		.accessibilityElement(children: .contain)
 	}
 }
-
-func firstName(_ name: String) -> String { name.split(separator: " ").first.map(String.init) ?? name }

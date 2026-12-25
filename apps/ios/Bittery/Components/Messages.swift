@@ -30,13 +30,29 @@ final class Messages {
 	}
 }
 
+extension EnvironmentValues {
+	@Entry var messages: Messages?
+}
+
 extension View {
 	/// Floats above the bar for the thumb.
-	func showing(_ messages: Messages) -> some View { modifier(ShownMessages(messages: messages)) }
+	func showing(_ messages: Messages) -> some View { modifier(ShownMessages(messages: messages, bottom: 88)).environment(\.messages, messages) }
+
+	/// The same on a sheet, which lies above the page and everything it says.
+	func showingMessages() -> some View { modifier(MessagesOnSheet()) }
+}
+
+private struct MessagesOnSheet: ViewModifier {
+	@Environment(\.messages) private var messages
+
+	func body(content: Content) -> some View {
+		if let messages { content.modifier(ShownMessages(messages: messages, bottom: 24)) } else { content }
+	}
 }
 
 private struct ShownMessages: ViewModifier {
 	let messages: Messages
+	let bottom: CGFloat
 	@Environment(\.look) private var look
 
 	func body(content: Content) -> some View {
@@ -59,7 +75,7 @@ private struct ShownMessages: ViewModifier {
 				.frame(minHeight: 40)
 				.floating(.rect(cornerRadius: 20))
 				.padding(.horizontal, 16)
-				.padding(.bottom, 88)
+				.padding(.bottom, bottom)
 				.accessibilityHidden(message.undo == nil)
 				.onTapGesture { messages.shown = nil }
 				.transition(.move(edge: .bottom).combined(with: .opacity))

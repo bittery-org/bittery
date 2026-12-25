@@ -17,6 +17,8 @@ struct MainView: View {
 	@State private var unsaved: UnsavedModel
 	@State private var isLeaving = false
 	@State private var security: SecurityModel
+	@State private var deeds: VaultDeeds
+	@State private var ofVault: OfVault?
 	@State private var isWriting = false
 	@State private var isSigningIn = false
 	@Namespace private var rows
@@ -33,6 +35,7 @@ struct MainView: View {
 		_search = State(initialValue: SearchModel(core: core, accountId: id))
 		_copier = State(initialValue: Copier(core: core, accountId: id, messages: messages))
 		_security = State(initialValue: SecurityModel(core: core, accountId: id, messages: messages))
+		_deeds = State(initialValue: VaultDeeds(core: core, accountId: id, messages: messages))
 		_unsaved = State(initialValue: UnsavedModel(core: core, accountId: id, messages: messages))
 		_pictures = State(initialValue: Pictures(core: core, serverUrl: account.displayIdentity?.serverUrl ?? ""))
 	}
@@ -52,6 +55,10 @@ struct MainView: View {
 		.onChange(of: places.main) { _, main in if main != .search { search.end() } }
 		.question(isPresented: $isLeaving, from: "person", in: rows) { LogOutQuestion(core: core, account: account) }
 		.question(isPresented: $isSigningIn) { SessionEndedQuestion(core: core, account: account, root: root) }
+		.sheet(item: $ofVault, content: sheet)
+		.question(isPresented: Binding { deeds.unreadable != nil } set: { if !$0 { deeds.unreadable = nil } }) {
+			if let unreadable = deeds.unreadable { UnreadableQuestion(unreadable: unreadable, deeds: deeds) }
+		}
 		.sheet(isPresented: $isWriting) {
 			if let newVaultId {
 				EntryForm(
@@ -75,6 +82,33 @@ struct MainView: View {
 		.task { await security.watch() }
 		.task(id: ObjectIdentifier(items)) { await items.noteOpened() }
 		.task(id: Order(model: ObjectIdentifier(items), sorting: items.sorting)) { await items.watchList() }
+	}
+
+	private enum OfVault: Hashable, Identifiable {
+		case new, edit(String), members(String)
+		var id: Self { self }
+	}
+
+	@ViewBuilder private func sheet(_ ofVault: OfVault) -> some View {
+		switch ofVault {
+		case .new: form(nil)
+		case .edit(let id): if let vault = items.vault(id) { form(vault) }
+		case .members(let id): if let vault = items.vault(id) { MembersView(core: core, accountId: account.accountId, vault: vault, deeds: deeds) }
+		}
+	}
+
+	private func form(_ vault: VaultProjection?) -> some View {
+		VaultForm(
+			model: VaultFormModel(
+				core: core, accountId: account.accountId, deeds: deeds, vault: vault, nextColor: items.places?.nextVaultColor ?? .teal),
+			vaults: { items.places?.vaults ?? [] }, messages: messages, onSaved: { if vault == nil { places.show(.vault(vaultId: $0)) } })
+	}
+
+	private func head(_ vault: VaultProjection) -> VaultHead {
+		VaultHead(
+			vault: vault, itemCount: items.count, isClosed: items.count == 0 && (items.list?.unreadable ?? 0) > 0, me: account.displayName,
+			deeds: deeds, onEdit: { ofVault = .edit(vault.vaultId) }, onMembers: { ofVault = .members(vault.vaultId) },
+			onLeave: { places.show(.everything) })
 	}
 
 	private struct Order: Hashable {
@@ -148,7 +182,7 @@ struct MainView: View {
 	@ViewBuilder private func first(_ main: MainPlace) -> some View {
 		switch main {
 		case .items: ItemsPage(model: items, places: places, rows: rows, offline: account.offline, unsaved: notice,
-			waiting: waiting)
+			waiting: waiting, head: head, onNewVault: { ofVault = .new })
 		case .search: SearchPage(model: search, lately: lately, items: items, places: places, rows: rows)
 		case .security: SecurityPage(model: security, vaults: items.places?.vaults ?? []) { places.open(.newPassword($0)) }
 		case .team: Color.clear.navigationTitle(Text(main.label)).toolbarTitleDisplayMode(.inlineLarge)

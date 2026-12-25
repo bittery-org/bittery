@@ -39,6 +39,7 @@ struct EntryForm: View {
 		} message: {
 			model.isNew ? Text(.formNewLeaveText) : Text(.formLeaveText(title: model.startTitle))
 		}
+		.showingMessages()
 		.sensoryFeedback(.error, trigger: model.wrong) { _, now in now != nil }
 		.task { await model.open() }
 		.bitteryLook()

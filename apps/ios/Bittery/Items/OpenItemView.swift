@@ -18,6 +18,8 @@ struct OpenItemView: View {
 	/// What lies above the page. It keeps the Item as it was, whatever another Device does with it meanwhile.
 	@State private var above: Above?
 	@State private var isMoving = false
+	/// iOS shows no sheet while another one goes.
+	@State private var wantsToMove = false
 	@Namespace private var sheets
 	@State private var model: OpenItemModel
 	@State private var unsaved: UnsavedModel
@@ -65,7 +67,7 @@ struct OpenItemView: View {
 		}
 		.toolbar { tools }
 		.background { LinearGradient(colors: [look.lift.top, look.lift.bottom], startPoint: .top, endPoint: .bottom).ignoresSafeArea() }
-		.sheet(item: $above, onDismiss: leaveIfGone) { above in
+		.sheet(item: $above, onDismiss: { afterwards() }) { above in
 			switch above {
 			case .form(let item):
 				EntryForm(
@@ -105,6 +107,12 @@ struct OpenItemView: View {
 		}
 	}
 
+	private func afterwards() {
+		if wantsToMove { isMoving = true }
+		wantsToMove = false
+		leaveIfGone()
+	}
+
 	/// What somebody writes, and a link that stands here only once, stay until they are done with it.
 	private func leaveIfGone() { if model.isGone, above == nil { onGone() } }
 
@@ -112,8 +120,8 @@ struct OpenItemView: View {
 	private func teamWay(_ item: ItemProjection) -> (() -> Void)? {
 		guard canWrite(item), targets(item).contains(where: { $0.vaultType == .team }) else { return nil }
 		return {
+			wantsToMove = true
 			above = nil
-			isMoving = true
 		}
 	}
 
@@ -149,6 +157,7 @@ struct OpenItemView: View {
 						}
 					}
 				} label: { Image(.lucideEllipsis) }
+				.tint(look.ink)
 				.accessibilityLabel(Text(.itemMore))
 			}
 		}
