@@ -6,8 +6,11 @@ import {
 	lastCopied,
 	latestFirst,
 	NewAddressNotice,
+	NothingHereYet,
+	OfflineLine,
 	readShortForm,
 	useCopyKeys,
+	useHasNothingYet,
 	useItems,
 	usePlatform,
 	VaultSign,
@@ -114,7 +117,8 @@ export function Home({
 	);
 	const input = useRef<HTMLInputElement>(null);
 	useEffect(() => input.current?.focus(), []);
-	const parts = isSearching ? found : start.parts;
+	const hasNothingYet = useHasNothingYet();
+	const parts = hasNothingYet ? [] : isSearching ? found : start.parts;
 	const rows = parts.flatMap((part) =>
 		part.kind === "items"
 			? part.items.map(({ id }) => id)
@@ -247,6 +251,7 @@ export function Home({
 				className="isolate flex flex-1 flex-col px-4 pb-4 [&>*]:shrink-0"
 			>
 				<NewAddressNotice />
+				{hasNothingYet ? <NothingHereYet /> : <OfflineLine />}
 				{vault && (
 					<div className="flex items-center gap-2 px-1 pt-1 pb-2.5">
 						<IconButton label={m.ui_back()} onClick={() => enter(undefined)}>
@@ -256,7 +261,7 @@ export function Home({
 						<b className="truncate font-medium">{vault.name}</b>
 					</div>
 				)}
-				{state === "loading" ? (
+				{state === "loading" && !hasNothingYet ? (
 					<div className="grid flex-1 animate-late place-items-center text-ink-quiet">
 						<Spinner className="size-5" />
 					</div>
