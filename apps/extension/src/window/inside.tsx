@@ -11,9 +11,9 @@ import {
 	type Writing,
 } from "@bittery/app/for-extension";
 import { creatableVaults } from "@bittery/client-runtime/presentation";
+import { useI18n } from "@bittery/i18n/react";
 import { toast } from "@bittery/ui";
 import { Activity, useState } from "react";
-import { useI18n } from "@/providers/i18n-provider";
 import { attempt } from "./attempt";
 import { Generator } from "./generator";
 import { Home } from "./home";

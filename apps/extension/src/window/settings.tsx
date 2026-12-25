@@ -7,6 +7,7 @@ import {
 	usePlatform,
 } from "@bittery/app/for-extension";
 import { useRuntimeClient } from "@bittery/client-runtime/react";
+import { useI18n } from "@bittery/i18n/react";
 import { Button, IconButton } from "@bittery/ui";
 import { IconArrowUpRight, IconX } from "@bittery/ui/icons";
 import { useCallback, useEffect, useState } from "react";
@@ -16,7 +17,6 @@ import {
 	readStoredThemePreference,
 	type ThemePreference,
 } from "@/lib/theme";
-import { useI18n } from "@/providers/i18n-provider";
 import { useIsInApp } from "./app";
 import { attempt } from "./attempt";
 import { Heading, Page, Sheet } from "./frame";

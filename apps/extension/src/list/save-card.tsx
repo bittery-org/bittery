@@ -1,7 +1,7 @@
+import { useI18n } from "@bittery/i18n/react";
 import { Button, Chooser } from "@bittery/ui";
 import { IconCheck, IconChevronDown } from "@bittery/ui/icons";
 import { type ReactNode, useState } from "react";
-import { useI18n } from "@/providers/i18n-provider";
 import type {
 	LoginToChange,
 	SaveAnswer,

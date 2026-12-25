@@ -16,10 +16,10 @@ import {
 	type Writing,
 } from "@bittery/app/for-extension";
 import { creatableVaults } from "@bittery/client-runtime/presentation";
+import { useI18n } from "@bittery/i18n/react";
 import { Button, toast } from "@bittery/ui";
 import { IconTrash } from "@bittery/ui/icons";
 import { useEffect, useState } from "react";
-import { useI18n } from "@/providers/i18n-provider";
 import { Page } from "./frame";
 import { fillIn, hasFieldsFor, type PageBelow } from "./page";
 

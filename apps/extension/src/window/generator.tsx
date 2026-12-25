@@ -7,6 +7,7 @@ import {
 	usePasswordMaker,
 } from "@bittery/app/for-extension";
 import { useRuntimeClient } from "@bittery/client-runtime/react";
+import { useI18n } from "@bittery/i18n/react";
 import {
 	Button,
 	CopySign,
@@ -18,7 +19,6 @@ import {
 } from "@bittery/ui";
 import { IconRefresh } from "@bittery/ui/icons";
 import { useEffect } from "react";
-import { useI18n } from "@/providers/i18n-provider";
 import { Page } from "./frame";
 import { fillIn, type PageBelow } from "./page";
 

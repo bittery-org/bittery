@@ -4,7 +4,6 @@ import {
 	useRuntimeClient,
 	useRuntimeMutation,
 } from "@bittery/client-runtime/react";
-import { formatDate } from "@bittery/i18n/format/browser";
 import { useI18n } from "@bittery/i18n/react";
 import {
 	Avatar,
@@ -24,6 +23,7 @@ import { useToast } from "../frame/messages";
 import { useItems } from "../items/items-provider";
 import { InvitationVaultsDialog } from "./invitation-vaults-dialog";
 import { InvitationLinkDialog, type SentInvitation } from "./invite-dialog";
+import { lastDayOf } from "./last-day";
 import { type OpenInvitation, TEAM_KEYS } from "./use-team";
 import { useVaultsToGive } from "./wished-vaults";
 
@@ -114,10 +114,7 @@ function InvitationRow({
 	onRemove: () => void;
 }) {
 	const { m } = useI18n();
-	const date = formatDate(new Date(expiresAt), {
-		day: "numeric",
-		month: "long",
-	});
+	const date = lastDayOf({ expiresAt });
 	const isOver = Date.parse(expiresAt) < Date.now();
 	const hasDeclined = status === "declined";
 	return (

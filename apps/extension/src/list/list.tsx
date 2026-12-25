@@ -3,6 +3,7 @@
 import "./list.css";
 import { VaultSign, wayOf } from "@bittery/app/for-extension";
 import type { PageValue } from "@bittery/client-runtime/client";
+import { I18nProvider, useI18n } from "@bittery/i18n/react/browser";
 import { Button, cn, type SignColor } from "@bittery/ui";
 import {
 	IconFingerprint,
@@ -14,7 +15,6 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { applyTheme } from "@/lib/theme";
 import { namesOf } from "@/lib/value-names";
-import { I18nProvider, useI18n } from "@/providers/i18n-provider";
 import type {
 	FromListFrame,
 	ListContent,
