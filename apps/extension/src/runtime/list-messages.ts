@@ -25,11 +25,19 @@ export type OpenList =
 	| { type: "open"; kind: "newPassword"; longest: number | null }
 	/** They want to show the fields. */
 	| { type: "open"; kind: "point"; step: PointStep };
-export type FromListPage = OpenList | { type: "point"; step: PointStep };
+export type FromListPage =
+	| OpenList
+	| { type: "point"; step: PointStep }
+	/** Somebody writes into the field. */
+	| { type: "filter"; text: string }
+	/** They pressed Enter in the empty field, and want the row that is marked. */
+	| { type: "take" };
 
 export type ToListPage =
 	/** There is something to show. Only the frame that knows `id` gets it. */
 	| { type: "show"; id: string }
+	/** Whether Enter in the empty field takes the first row now. */
+	| { type: "marked"; isMarked: boolean }
 	/** The frame has drawn it, so high. */
 	| { type: "height"; height: number }
 	/** Somebody chose. The page may ask for its values now, once. */
@@ -37,6 +45,8 @@ export type ToListPage =
 	| { type: "close"; isFieldNext: boolean };
 
 export interface ListRow {
+	/** Its place among all of them, also of those that are not shown now. */
+	at: number;
 	title: string;
 	note: string;
 	vault: { color: string; icon: string | null; imageUrl: string | null };
@@ -48,6 +58,8 @@ export interface CodeLogin {
 	title: string;
 	userName: string;
 	vaultName: string;
+	/** Only where another one looks the same. */
+	account: string | null;
 	/** Everybody else who would get the codes. */
 	otherPeople: number;
 }
@@ -59,8 +71,14 @@ export type CodeStep =
 
 /** What the list says. A name of an entry, never a secret. */
 export type ListContent =
-	/** With `gives` the rows say what goes into the page. */
-	| { type: "rows"; kind: FillKind; rows: ListRow[]; gives: PageValue[] }
+	/** With `gives` the rows say what goes into the page. Enter in the field takes the marked one. */
+	| {
+			type: "rows";
+			kind: FillKind;
+			rows: ListRow[];
+			gives: PageValue[];
+			marked: number | null;
+	  }
 	/** With the way to open it, if that works without the window. */
 	| { type: "locked"; biometrics: BiometricHardware | null }
 	/** The address looks like the one of a saved login. */
@@ -76,10 +94,13 @@ export interface PointContent {
 	host: string;
 }
 
+/** The frame knows whether somebody has seen the marked row for long enough. */
+export type TakeMarked = { type: "take" };
+
 export type FromListFrame =
 	| { type: "hello"; id: string }
 	| { type: "height"; height: number }
-	/** The place in `rows`. */
+	/** `at` of the row. */
 	| { type: "choose"; row: number }
 	/** A new password like this. */
 	| { type: "makePassword"; length: number; symbols: boolean }

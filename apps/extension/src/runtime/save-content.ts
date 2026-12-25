@@ -27,7 +27,8 @@ export function noticeLogins(): void {
 	document.addEventListener(
 		"keydown",
 		(event) => {
-			if (event.key === "Enter") send(event);
+			if (event.key === "Enter" && event.target instanceof HTMLInputElement)
+				send(event);
 		},
 		true,
 	);
@@ -49,11 +50,9 @@ export function noticeLogins(): void {
 }
 
 function partOf(target: EventTarget | null): RecognizedField[] {
-	const fields = recognizeFields(document);
-	const { part } =
-		fields.find(
-			({ part }) => target instanceof Node && part.contains(target),
-		) ?? {};
+	if (!(target instanceof Element)) return [];
+	const fields = recognizeFields(document, target);
+	const { part } = fields.find(({ part }) => part.contains(target)) ?? {};
 	return fields.filter((it) => it.part === part);
 }
 

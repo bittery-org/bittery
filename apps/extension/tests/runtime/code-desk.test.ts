@@ -16,6 +16,13 @@ const found = (itemId: string, isExact = true) =>
 
 const clientWith = (items: object[]) =>
 	({
+		session: () => ({
+			getSnapshot: () => ({
+				accounts: [
+					{ accountId: "a", displayIdentity: { email: "a@x.example" } },
+				],
+			}),
+		}),
 		items: () => ({
 			subscribe: () => () => {},
 			getSnapshot: () => ({

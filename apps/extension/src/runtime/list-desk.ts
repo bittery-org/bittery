@@ -12,7 +12,7 @@ import type {
 	RuntimeClient,
 } from "@bittery/client-runtime/client";
 import type { AppLink } from "./app-link";
-import { type CodeTarget, readCode, targetsFor } from "./code-desk";
+import { type CodeTarget, readCode, targetsFor, withCodes } from "./code-desk";
 import { type FillDesk, wantedOf } from "./fill-desk";
 import {
 	type FillKind,
@@ -27,6 +27,7 @@ import type {
 	ListRow,
 	PointContent,
 	PointStep,
+	TakeMarked,
 	ToListPage,
 } from "./list-messages";
 import type { Website } from "./passkey-desk";
@@ -35,6 +36,7 @@ import { UNDO_FOR_MS } from "./save-desk";
 import type { SaveContent, SaveFailed } from "./save-messages";
 import type { OnlyValue } from "./shortcut-messages";
 import { ready } from "./store";
+import { whoseOf } from "./whose";
 
 type Port = Pick<
 	chrome.runtime.Port,
@@ -83,7 +85,10 @@ interface Choice {
 
 interface Found {
 	content: ListContent | SaveContent | PointContent;
+	/** One for each of `all`. */
 	choices: Choice[];
+	/** Every row, with what somebody can write to find it. */
+	all?: { row: ListRow; words: string }[];
 	/** Logins that may get one-time codes. */
 	targets?: CodeTarget[];
 	/** What the page showed for that. */
@@ -140,6 +145,7 @@ export function createListDesk(
 		frame?: Port;
 		isAnswered?: boolean;
 		isBusy?: boolean;
+		isMarked?: boolean;
 		height: number;
 		timer?: ReturnType<typeof setTimeout>;
 	}
@@ -178,6 +184,16 @@ export function createListDesk(
 		if (!from || Date.now() > from.until) return;
 		// A question comes back by itself, below the window.
 		if (!from.isList || (await listAgain(from.tabId))) closeWindow();
+	};
+
+	/** The page only hears whether there is a marked row. */
+	const showNow = (list: Open, content: Open["content"]) => {
+		list.content = content;
+		list.frame?.postMessage(content);
+		const isMarked = content.type === "rows" && content.marked !== null;
+		if (isMarked === (list.isMarked ?? false)) return;
+		list.isMarked = isMarked;
+		list.page.postMessage({ type: "marked", isMarked } satisfies ToListPage);
 	};
 
 	const act = async (list: Open, message: FromListFrame) => {
@@ -344,7 +360,7 @@ export function createListDesk(
 				(found) => {
 					if (found === null) return close(list, true);
 					Object.assign(list, found);
-					list.frame?.postMessage(found.content);
+					showNow(list, found.content);
 				},
 				() => close(list, true),
 			);
@@ -356,6 +372,8 @@ export function createListDesk(
 			const { tabId, origin } = website;
 			let mine: Open | undefined;
 			let isGone = false;
+			/** What somebody has written into the field meanwhile. */
+			let text: string | undefined;
 			port.onDisconnect.addListener(() => {
 				isGone = true;
 				if (!mine || !lists.delete(mine.id)) return;
@@ -363,6 +381,19 @@ export function createListDesk(
 				mine.frame?.disconnect();
 			});
 			port.onMessage.addListener(async (message: FromListPage) => {
+				if (message.type === "filter") {
+					// It may still look for them.
+					text = textFrom(message);
+					const next = mine && filtered(mine, text);
+					if (mine && next) showNow(mine, next);
+					else if (mine) close(mine);
+					return;
+				}
+				if (message.type === "take") {
+					if (mine?.content.type === "rows" && mine.content.marked !== null)
+						mine.frame?.postMessage({ type: "take" } satisfies TakeMarked);
+					return;
+				}
 				if (mine !== undefined) {
 					if (mine.content.type !== "point") return;
 					const step = stepFrom(message);
@@ -412,9 +443,12 @@ export function createListDesk(
 								).catch(() => null)
 							: null;
 				if (isGone) return;
-				if (found === null) return port.disconnect();
+				const content =
+					found && text !== undefined ? filtered(found, text) : found?.content;
+				if (!found || !content) return port.disconnect();
 				const list: Open = {
 					...found,
+					content,
 					kind,
 					asked: wanted,
 					only: ONLY.find((it) => it === Object(message).only),
@@ -431,6 +465,7 @@ export function createListDesk(
 					if (!list.isAnswered) close(list);
 				});
 				port.postMessage({ type: "show", id: mine.id } satisfies ToListPage);
+				showNow(mine, content);
 			});
 		},
 		serveFrame(port, tabId) {
@@ -468,6 +503,33 @@ const stepFrom = (message: unknown): PointStep => {
 	const { step } = Object(message);
 	return step === "password" || step === "done" ? step : "userName";
 };
+
+/** Far more than anybody writes to find something. */
+const MOST_CHARACTERS = 200;
+
+const textFrom = (message: unknown): string => {
+	const { text } = Object(message);
+	return typeof text === "string" ? text.slice(0, MOST_CHARACTERS) : "";
+};
+
+/** Without marks and capitals, so that "muller" finds "Müller". */
+const plain = (text: string) =>
+	text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
+/** Only what fits stays there, and without a hit nothing does. */
+function filtered({ all, content }: Found, text: string) {
+	if (content.type !== "rows" || !all) return null;
+	const rows = rowsFor(all, text);
+	return rows.length > 0 ? { ...content, rows, marked: null } : null;
+}
+
+function rowsFor(all: NonNullable<Found["all"]>, text: string): ListRow[] {
+	const wanted = plain(text).split(/\s+/).filter(Boolean);
+	return all
+		.filter(({ words }) => wanted.every((word) => words.includes(word)))
+		.slice(0, MOST_ROWS)
+		.map(({ row }) => row);
+}
 
 /** `null` when there is nothing to say at this field. */
 async function find(
@@ -513,41 +575,62 @@ async function find(
 		const vaults = shown.get(accountId)?.vaults ?? [];
 		return vaults.find((vault) => vault.vaultId === vaultId);
 	};
-	const rowOf = (
-		accountId: string,
-		vaultId: string,
-		title: string,
-		note: string,
-		losesEncryption = false,
-	): ListRow => {
-		const vault = vaultOf(accountId, vaultId);
+	interface Entry extends Choice {
+		vaultId: string;
+		title: string;
+		note: string;
+		losesEncryption?: boolean;
+	}
+	const listOf = (
+		kind: FillKind,
+		gives: PageValue[],
+		entries: readonly Entry[],
+	): Found => {
+		const nameOf = (it: Entry) => vaultOf(it.accountId, it.vaultId)?.name ?? "";
+		const whose = whoseOf(accounts, entries, (it) =>
+			JSON.stringify([it.title, it.note, nameOf(it)]),
+		);
+		const all = entries.map((it, at) => {
+			const vault = vaultOf(it.accountId, it.vaultId);
+			const note = [it.note, vault?.name, whose[at]].filter(Boolean);
+			const row: ListRow = {
+				at,
+				title: it.title,
+				note: note.join(" · "),
+				vault: {
+					color: vault?.color ?? "neutral",
+					icon: vault?.icon ?? null,
+					imageUrl: vault?.imageUrl ?? null,
+				},
+				losesEncryption: it.losesEncryption ?? false,
+			};
+			return { row, words: plain(`${row.title} ${row.note}`) };
+		});
 		return {
-			title,
-			note: [note, vault?.name].filter(Boolean).join(" · "),
-			vault: {
-				color: vault?.color ?? "neutral",
-				icon: vault?.icon ?? null,
-				imageUrl: vault?.imageUrl ?? null,
+			all,
+			choices: entries.map(({ accountId, itemId }) => ({ accountId, itemId })),
+			content: {
+				type: "rows",
+				kind,
+				gives,
+				// Of a card or a person somebody has to read first what goes over.
+				marked: kind === "login" ? 0 : null,
+				rows: rowsFor(all, ""),
 			},
-			losesEncryption,
 		};
 	};
 
 	if (kind === "login") {
-		const { logins, similar, sameHost } = await client.findLogins(origin);
-		if (logins.length === 0)
-			// Which one it could be is said in the window, with both addresses.
-			return similar || sameHost?.length
-				? {
-						content: {
-							type: "similar",
-							isSuspicious: similar?.isSuspicious ?? false,
-						},
-						choices: [],
-					}
-				: null;
+		const found = await client.findLogins(origin);
+		const { similar, sameHost } = found;
+		// Where a page wants nothing but a code, the others have nothing for it.
+		const logins = isCode
+			? await withCodes(client, found.logins)
+			: found.logins;
 		const targets =
-			isCode && hasEncryption(origin) ? await targetsFor(client, logins) : [];
+			isCode && hasEncryption(origin)
+				? await targetsFor(client, found.logins)
+				: [];
 		if (targets.length > 0)
 			return {
 				content: {
@@ -561,32 +644,35 @@ async function find(
 				choices: [],
 				targets,
 			};
-		const first = logins.slice(0, MOST_ROWS);
-		const hasTwins = new Set(first.map(({ title }) => title)).size > 1;
-		return {
-			choices: first.map(({ accountId, itemId }) => ({ accountId, itemId })),
-			content: {
-				type: "rows",
-				kind,
-				gives: [],
-				rows: first.map((it) =>
-					rowOf(
-						it.accountId,
-						it.vaultId,
-						it.userName || it.title,
-						hasTwins && it.userName ? it.title : "",
-						it.losesEncryption,
-					),
-				),
-			},
-		};
+		if (logins.length === 0)
+			// Which one it could be is said in the window, with both addresses.
+			return similar || sameHost?.length
+				? {
+						content: {
+							type: "similar",
+							isSuspicious: similar?.isSuspicious ?? false,
+						},
+						choices: [],
+					}
+				: null;
+		if (logins.length === 0) return null;
+		const hasTwins = new Set(logins.map(({ title }) => title)).size > 1;
+		return listOf(
+			kind,
+			[],
+			logins.map((it) => ({
+				...it,
+				title: it.userName || it.title,
+				note: hasTwins && it.userName ? it.title : "",
+			})),
+		);
 	}
 	// Core refuses them there, whoever chooses.
 	if (!hasEncryption(origin)) return null;
 	const gives = values.filter((it) => KIND_OF[it] === kind);
 	if (gives.length === 0) return null;
 	const category = kind === "card" ? "credit-card" : "identity";
-	const rows = [...shown].flatMap(([accountId, items]) =>
+	const entries = [...shown].flatMap(([accountId, items]) =>
 		(items?.items ?? [])
 			.filter((it) => !it.deletedAt && !it.unsaved)
 			.flatMap(({ itemId, vaultId, data }) => {
@@ -599,23 +685,15 @@ async function find(
 							? (data.data.addresses?.[0]?.street ?? "")
 							: "";
 				const usedAt = items?.lastUsed.items[itemId] ?? "";
-				return [
-					{
-						usedAt,
-						choice: { accountId, itemId },
-						row: rowOf(accountId, vaultId, title, note),
-					},
-				];
+				return [{ accountId, itemId, vaultId, title, note, usedAt }];
 			}),
 	);
-	if (rows.length === 0) return null;
-	const first = rows
-		.sort((a, b) => b.usedAt.localeCompare(a.usedAt))
-		.slice(0, MOST_ROWS);
-	return {
-		choices: first.map(({ choice }) => choice),
-		content: { type: "rows", kind, gives, rows: first.map(({ row }) => row) },
-	};
+	if (entries.length === 0) return null;
+	return listOf(
+		kind,
+		gives,
+		entries.sort((a, b) => b.usedAt.localeCompare(a.usedAt)),
+	);
 }
 
 export function hasEncryption(origin: string): boolean {

@@ -70,11 +70,13 @@ function setUp({
 	appHelps = false,
 	isPointing = false,
 	canNote = true,
+	accounts = undefined as { accountId: string; access: string }[] | undefined,
+	codes = [] as string[],
 	hasField = true,
 } = {}) {
 	const session = store({
 		state: access,
-		accounts: [{ accountId: "a", access }],
+		accounts: accounts ?? [{ accountId: "a", access }],
 	});
 	const allowed: (FillWish | MadeWish)[] = [];
 	const noted: unknown[] = [];
@@ -91,7 +93,16 @@ function setUp({
 				state: "ready",
 				value: {
 					vaults: [{ vaultId: "home", name: "Private", color: "teal" }],
-					items: [card("Family card", "5100"), card("Own card", "4242")],
+					items: [
+						card("Family card", "5100"),
+						card("Own card", "4242"),
+						...codes.map((itemId) => ({
+							itemId,
+							vaultId: "home",
+							hasTotp: true,
+							data: { category: "login", data: { title: itemId } },
+						})),
+					],
 					lastUsed: { items: { "Own card": "2026-12-24T10:00:00Z" } },
 				},
 			}),
@@ -177,7 +188,10 @@ test("a choice in the frame lets the page ask for this one login", async () => {
 	const { allowed, asked, open, frame } = setUp();
 	const { page, id } = await open("login");
 	// The page itself hears nothing about what is in the list.
-	expect(page.received).toEqual([{ type: "show", id }]);
+	expect(page.received).toEqual([
+		{ type: "show", id },
+		{ type: "marked", isMarked: true },
+	]);
 	expect(asked).toEqual([bank.origin]);
 	const list = await frame(id);
 	expect(list.received).toMatchObject([
@@ -189,6 +203,7 @@ test("a choice in the frame lets the page ask for this one login", async () => {
 		{ ...bank, accountId: "a", itemId: "bank", isForeign: false },
 	]);
 	expect(page.received.slice(1)).toEqual([
+		{ type: "marked", isMarked: true },
 		{ type: "fill" },
 		{ type: "close", isFieldNext: false },
 	]);
@@ -418,4 +433,96 @@ test("the row says what of a card goes into the page, and that is all", async ()
 	expect((await open("card", bank, { values: [] })).page.end.isClosed).toBe(
 		true,
 	);
+});
+
+const many = Array.from({ length: 30 }, (_, at) => ({
+	...LOGIN,
+	itemId: `login-${at}`,
+	userName: at === 27 ? "Jörg@müller.example" : `person-${at}`,
+}));
+
+test("whoever writes finds a login among all of them, and without a hit the list goes", async () => {
+	const { allowed, open, frame } = setUp({ logins: many });
+	const { page, id } = await open("login");
+	const list = await frame(id);
+	const rows = () => {
+		const last = list.received.at(-1);
+		return last?.type === "rows" ? last.rows.map(({ title }) => title) : [];
+	};
+	expect(rows()).toHaveLength(20);
+	expect(page.received.at(-1)).toEqual({ type: "marked", isMarked: true });
+	await page.say({ type: "filter", text: "jorg MULLER" });
+	expect(rows()).toEqual(["Jörg@müller.example"]);
+	// Enter belongs to the page again.
+	expect(page.received.at(-1)).toEqual({ type: "marked", isMarked: false });
+	await page.say({ type: "take" });
+	expect(list.received.at(-1)?.type).toBe("rows");
+	await list.say({ type: "choose", row: 27 });
+	expect(allowed).toMatchObject([{ itemId: "login-27" }]);
+
+	const other = setUp({ logins: many });
+	const none = await other.open("login");
+	await none.page.say({ type: "filter", text: "nobody" });
+	expect(none.page.received.at(-1)?.type).toBe("close");
+});
+
+test("only the frame decides whether somebody has seen the marked row", async () => {
+	const { allowed, open, frame } = setUp();
+	const { page, id } = await open("login");
+	const list = await frame(id);
+	await page.say({ type: "take" });
+	expect(list.received.at(-1) as unknown).toEqual({ type: "take" });
+	expect(allowed).toEqual([]);
+	// A list without rows has nothing for it.
+	const locked = setUp({ access: "locked" });
+	const { page: closed } = await locked.open("login");
+	expect(closed.received).toHaveLength(1);
+});
+
+test("two that look the same say whose they are", async () => {
+	const person = (accountId: string, email: string, host: string) => ({
+		accountId,
+		access: "unlocked",
+		displayIdentity: { email, serverUrl: `https://${host}` },
+	});
+	const notes = async (...accounts: ReturnType<typeof person>[]) => {
+		const logins = accounts.map(({ accountId }) => ({ ...LOGIN, accountId }));
+		const { open, frame } = setUp({ logins, accounts });
+		const list = await frame((await open("login")).id);
+		const [content] = list.received;
+		return content?.type === "rows" ? content.rows.map(({ note }) => note) : [];
+	};
+	expect(await notes(person("a", "mira@home.example", "one.example"))).toEqual([
+		"Private",
+	]);
+	expect(
+		await notes(
+			person("a", "mira@home.example", "one.example"),
+			person("b", "mira@work.example", "one.example"),
+		),
+	).toEqual(["Private · mira@home.example", "Private · mira@work.example"]);
+	expect(
+		await notes(
+			person("a", "mira@home.example", "one.example"),
+			person("b", "mira@home.example", "two.example"),
+		),
+	).toEqual([
+		"Private · mira@home.example · one.example",
+		"Private · mira@home.example · two.example",
+	]);
+});
+
+test("where a page wants only a code, only logins that have one are there", async () => {
+	const logins = [LOGIN, { ...LOGIN, itemId: "with-code", userName: "karla" }];
+	const rows = async (codes: string[]) => {
+		const { open, frame } = setUp({ logins, codes });
+		const { page, id } = await open("login", bank, { isCode: true });
+		if (page.end.isClosed) return "nothing";
+		const [content] = (await frame(id)).received;
+		return content?.type === "rows"
+			? content.rows.map(({ title }) => title)
+			: content?.type;
+	};
+	expect(await rows(["with-code"])).toEqual(["karla"]);
+	expect(await rows([])).toBe("nothing");
 });

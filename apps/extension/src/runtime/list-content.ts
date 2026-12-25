@@ -3,13 +3,14 @@
  * so neither the page nor this script can read it or choose for the person.
  */
 
+import { NOT_FILLED_IN } from "../lib/field-detection/recognize";
 import { isTypedIn, isUnclear } from "../lib/field-detection/shown";
 import {
+	fieldAt,
 	fillField,
 	fillNewPassword,
 	fillPage,
 	hasLoginFields,
-	newPasswordFields,
 	offeredValues,
 	pageFields,
 } from "./fill-content";
@@ -49,6 +50,12 @@ interface Place {
 	stop: AbortController;
 	list?: OpenFrame;
 	isOpening?: boolean;
+	/** Somebody has written something, so Enter belongs to the page again. */
+	hasWritten?: boolean;
+	/** Nothing had this in it, so nothing has more than this in it either. */
+	missed?: string;
+	/** They write while the list is on its way. */
+	isBehind?: boolean;
 	/** Somebody closed the list. In this field it only comes back when they ask for it. */
 	isUnwanted?: boolean;
 	height: number;
@@ -62,6 +69,9 @@ export function offerTheList(): void {
 		if (!isTrusted || !navigator.userActivation.isActive) return;
 		if (place?.field === target) return offer();
 		if (place !== undefined && target !== place.host) leave();
+		// A page can have hundreds of fields, and most clicks are for none of them.
+		if (!(target instanceof HTMLInputElement) || NOT_FILLED_IN.has(target.type))
+			return;
 		if (stands(target) || knowsShown() || !isUnclear(target)) return;
 		// Somebody may have shown it before.
 		void learnShown().then(
@@ -71,13 +81,13 @@ export function offerTheList(): void {
 	};
 	/** Whether the sign is in this field now. */
 	const stands = (target: EventTarget | null): boolean => {
-		const fields = [...pageFields(document), ...newPasswordFields(document)];
-		const field = fields.find(({ input }) => input === target);
-		if (field === undefined || field.input instanceof HTMLSelectElement)
-			return false;
+		if (!(target instanceof HTMLInputElement)) return false;
+		const { field, values } = fieldAt(target) ?? {};
+		if (!field) return false;
 		const isNew = field.value === "newPassword";
-		place = stand(field.input, isNew ? "newPassword" : field.kind);
-		place.isCode = field.value === "oneTimeCode";
+		place = stand(target, isNew ? "newPassword" : field.kind);
+		// Beside other fields somebody wants the whole login.
+		place.isCode = values?.join() === "oneTimeCode";
 		offer();
 		return true;
 	};
@@ -191,16 +201,14 @@ function stand(field: Control, kind: Place["kind"]): Place {
 	watcher.observe(field);
 	watcher.observe(document.documentElement);
 	signal.addEventListener("abort", () => watcher.disconnect());
-	field.addEventListener("keydown", (event) => onKey(mine, event), { signal });
-	// Whoever writes knows what they want.
-	field.addEventListener(
-		"input",
-		() => {
-			mine.isUnwanted = true;
-			mine.list?.close();
-		},
-		{ signal },
-	);
+	// Before the page hears them.
+	field.addEventListener("keydown", (event) => onKey(mine, event), {
+		signal,
+		capture: true,
+	});
+	field.addEventListener("input", ({ isTrusted }) => isTrusted && write(mine), {
+		signal,
+	});
 	field.addEventListener(
 		"blur",
 		() =>
@@ -216,6 +224,31 @@ function stand(field: Control, kind: Place["kind"]): Place {
 	return mine;
 }
 
+/** In an empty field Enter takes the first row, as long as nobody has written anything. */
+const takesEnter = ({ field, list, hasWritten }: Place) =>
+	list?.isMarked() && !hasWritten && field.value === "";
+
+/** Whoever writes a name or a title finds it in the list. */
+function write(mine: Place) {
+	const { field, kind, list, missed } = mine;
+	mine.hasWritten = true;
+	const isName = field.type !== "password" && !takesCode(mine);
+	if (!isName || kind === "newPassword" || kind === "card") {
+		mine.isUnwanted = true;
+		return list?.close();
+	}
+	const { value } = field;
+	if (mine.isUnwanted) return;
+	mine.isBehind = mine.isOpening;
+	if (list) list.filter(value);
+	else if (missed !== undefined && !value.startsWith(missed)) {
+		mine.isBehind = true;
+		void open();
+	}
+}
+
+const takesCode = ({ only, isCode }: Place) => isCode || only === "oneTimeCode";
+
 function onKey(mine: Place, event: Event) {
 	if (!(event instanceof KeyboardEvent) || !event.isTrusted) return;
 	if (event.key === "ArrowDown") {
@@ -223,6 +256,10 @@ function onKey(mine: Place, event: Event) {
 		// From here on the keys belong to the frame, where no page can press them.
 		if (mine.list) mine.list.element.focus();
 		else void open();
+	} else if (event.key === "Enter" && mine.list && takesEnter(mine)) {
+		event.preventDefault();
+		event.stopImmediatePropagation();
+		mine.list.take();
 	} else if (event.key === "Escape" && mine.list) {
 		event.preventDefault();
 		event.stopPropagation();
@@ -253,15 +290,15 @@ function arrange({ field, host, root, list, height }: Place) {
 	list.element.style.top = `${isBelow ? box.height + GAP_PX : -height - GAP_PX}px`;
 }
 
-function fillFrom({ kind, only, field }: Place): Promise<void> {
+function fillFrom({ kind, only, field }: Place): Promise<boolean> {
 	if (only) return fillField(field, only);
 	return kind === "newPassword" ? fillNewPassword(field) : fillPage(field);
 }
 
-function whatFor({ kind, only, isCode, field }: Place): OpenList {
+function whatFor(mine: Place): OpenList {
+	const { kind, only, field } = mine;
 	if (kind === "login") {
-		const takesCode = isCode || only === "oneTimeCode";
-		return { type: "open", kind, only, isCode: takesCode };
+		return { type: "open", kind, only, isCode: takesCode(mine) };
 	}
 	if (kind !== "newPassword")
 		return { type: "open", kind, values: offeredValues(kind, field) };
@@ -274,14 +311,20 @@ async function open(): Promise<void> {
 	if (mine === undefined || mine.list || mine.isOpening) return;
 	mine.isOpening = true;
 	mine.isUnwanted = false;
+	mine.missed = undefined;
 	try {
 		const list = await openFrame(whatFor(mine), mine.root, {
 			height: (px) => {
 				mine.height = Math.min(px, HIGHEST_PX);
 				arrange(mine);
 			},
-			fill: () => void fillFrom(mine).catch(() => {}),
+			fill: () => {
+				mine.isUnwanted = true;
+				void fillFrom(mine).catch(() => {});
+			},
 			closed: (isFieldNext) => {
+				// Nobody closed it: what they wrote is nowhere.
+				if (mine.hasWritten && !mine.isUnwanted) mine.missed = mine.field.value;
 				mine.list = undefined;
 				mine.height = 0;
 				if (!isFieldNext) return;
@@ -292,10 +335,12 @@ async function open(): Promise<void> {
 		// They went on while it was on its way.
 		if (place !== mine || mine.isUnwanted) return list.close();
 		mine.list = list;
+		if (mine.isBehind) list.filter(mine.field.value);
 	} catch {
 		leave();
 	} finally {
 		mine.isOpening = false;
+		mine.isBehind = false;
 	}
 }
 

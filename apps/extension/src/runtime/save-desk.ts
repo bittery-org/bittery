@@ -13,6 +13,7 @@ import type {
 	SentLogin,
 } from "./save-messages";
 import { ready } from "./store";
+import { whoseOf } from "./whose";
 
 type Port = Pick<
 	chrome.runtime.Port,
@@ -244,8 +245,15 @@ async function ask(
 				act: async () => null,
 			};
 		case "changed": {
+			const whose = whoseOf(
+				client.session().getSnapshot().accounts,
+				answer.logins,
+				({ title, userName, vaultName }) =>
+					JSON.stringify([title, userName, vaultName]),
+			);
 			const logins = answer.logins.map(
-				(it): LoginToChange => ({
+				(it, at): LoginToChange => ({
+					account: whose[at] ?? null,
 					title: it.title,
 					userName: it.userName,
 					vaultName: it.vaultName,
@@ -401,10 +409,16 @@ const askWhere = (
 		const place =
 			chosen.type === "save" ? about.places[chosen.place] : undefined;
 		if (place === undefined) throw nothingChosen();
-		const { accountId, vaultId: targetVaultId, name } = place;
-		if (place !== now)
-			await client.moveItem({ accountId, itemId, targetVaultId });
-		return saved(name, "undo", undoNew(client, place, itemId));
+		if (place === now)
+			return saved(now.name, "undo", undoNew(client, now, itemId));
+		const moveTo = ({ accountId, vaultId: targetVaultId }: PlaceToSave) =>
+			client.moveItem({ accountId, itemId, targetVaultId });
+		await moveTo(place);
+		// Only the move goes back. The login itself was saved before.
+		return saved(place.name, "undo", async () => {
+			await moveTo(now);
+			return saved(now.name, null);
+		});
 	},
 });
 

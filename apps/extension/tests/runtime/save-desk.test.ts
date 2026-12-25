@@ -208,6 +208,12 @@ test("a password that Bittery made here is saved by itself, and can go elsewhere
 	expect(done.slice(1)).toEqual([
 		{ accountId: "a", itemId: "new", targetVaultId: "team" },
 	]);
+	// Only the move goes back, and nobody loses the login.
+	const back = await question?.answer({ type: "undo" });
+	expect(back).toEqual({ type: "saved", vaultName: "Private", next: null });
+	expect(done.slice(2)).toEqual([
+		{ accountId: "a", itemId: "new", targetVaultId: "home" },
+	]);
 });
 
 test("nothing is saved by itself for others to see, or when it was typed or made elsewhere", async () => {

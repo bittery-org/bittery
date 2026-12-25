@@ -2,9 +2,10 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import type { FilledValue } from "@bittery/client-runtime/client";
 import { alphaOf } from "../../src/lib/field-detection/recognize";
-import { openPage } from "../page";
+import { openPage, styles } from "../page";
 
 const {
+	fieldAt,
 	fillFields,
 	newPasswordFields,
 	nextStep,
@@ -175,6 +176,27 @@ test("a new password goes into its field and the one to repeat it, and never int
 	]);
 	openPage(form("steps-2-password"));
 	expect(newPasswordFields(document)).toEqual([]);
+});
+
+test("a click looks at its own form, and at each style once", () => {
+	const fields = (form: number) =>
+		Array.from({ length: 10 }, (_, at) => `<input name="f${form}-${at}">`).join(
+			"",
+		);
+	const forms = [1, 2, 3, 4].map(
+		(form) => `<form><div><div>${fields(form)}</div></div></form>`,
+	);
+	openPage(
+		`${forms.join("")}<form id="own"><input id="name" autocomplete="username"><input type="password"></form>`,
+	);
+	styles.asked = 0;
+	const at = document.getElementById("name") as HTMLInputElement;
+	expect(fieldAt(at)?.values).toEqual(["userName", "password"]);
+	expect(styles.asked).toBeLessThan(15);
+	styles.asked = 0;
+	pageFields(document);
+	// Not for all that is around it once more at every field.
+	expect(styles.asked).toBeLessThan(120);
 });
 
 test("the form of the field that somebody chose at gets it, whatever stands before it", () => {

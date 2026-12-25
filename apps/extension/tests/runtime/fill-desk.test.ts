@@ -275,6 +275,16 @@ test("a made password goes once into the page that it is for, and nothing of an 
 	expect(wrong.end.isClosed).toBe(true);
 });
 
+test("a login that has nothing for the page has filled in nothing", async () => {
+	const { window, page } = setUp(async () => [], true);
+	await window.say(wish);
+	const tab = page();
+	await tab.say(wanted);
+	expect(tab.received).toEqual([]);
+	expect(tab.end.isClosed).toBe(true);
+	expect(window.received).toEqual(["ready", "nothing"]);
+});
+
 test("whoever wants a single value gets only this one, here and later", async () => {
 	const { asked, tab, desk, page } = setUp(undefined, false);
 	desk.allow({ ...wish, only: ["password"] });
