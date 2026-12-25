@@ -66,8 +66,8 @@ struct ManualClock {
     passed_ms: AtomicU64,
     /// How long the computer slept. Its clocks go on then, and whoever waits for a timer waits longer.
     slept_ms: AtomicU64,
-    /// How far somebody set the clock back. It shows another time then, and a timer runs on.
-    set_back_ms: AtomicU64,
+    /// How far the clock is set wrong. It shows another time then, and a timer runs on.
+    wrong_by_ms: std::sync::atomic::AtomicI64,
     moved: tokio::sync::Notify,
 }
 
@@ -80,7 +80,8 @@ impl ManualClock {
 impl Clock for ManualClock {
     fn now_ms(&self) -> Result<u64, RuntimeError> {
         let slept_ms = self.slept_ms.load(Ordering::SeqCst);
-        Ok(self.now() + slept_ms - self.set_back_ms.load(Ordering::SeqCst))
+        let wrong_by_ms = self.wrong_by_ms.load(Ordering::SeqCst);
+        Ok((self.now() + slept_ms).saturating_add_signed(wrong_by_ms))
     }
 }
 
@@ -1023,8 +1024,13 @@ impl TestRuntime {
     }
 
     pub(super) fn set_clock_back(&self, milliseconds: u64) {
-        let set_back = &self.clock.set_back_ms;
-        set_back.fetch_add(milliseconds, Ordering::SeqCst);
+        let wrong_by = &self.clock.wrong_by_ms;
+        wrong_by.fetch_sub(milliseconds as i64, Ordering::SeqCst);
+    }
+
+    pub(super) fn set_clock_ahead(&self, milliseconds: u64) {
+        let wrong_by = &self.clock.wrong_by_ms;
+        wrong_by.fetch_add(milliseconds as i64, Ordering::SeqCst);
     }
 
     /// Ten minutes in which somebody uses the page now and then.

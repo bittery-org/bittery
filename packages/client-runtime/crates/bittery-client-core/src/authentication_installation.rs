@@ -19,7 +19,6 @@ use crate::{
 
 const MASTER_UNLOCK_KEY_BYTES: usize = 32;
 const NANOS_PER_MILLISECOND: i128 = 1_000_000;
-const DEFAULT_SESSION_EXPIRY_MS: u64 = 14 * 24 * 60 * 60 * 1_000;
 
 /// The local evidence a full Sign-in must commit after remote authentication succeeds.
 /// Master password is intentionally not representable here.
@@ -126,7 +125,6 @@ struct ValidatedAuthentication {
     user: crate::server_contract::LoginUserResponse,
     travel_policy: TravelPolicy,
     expires_at_ms: u64,
-    server_expires_at_ms: u64,
 }
 
 fn validate_authenticated_session(
@@ -157,21 +155,13 @@ fn validate_authenticated_session(
         }
     }
 
-    let server_expires_at_ms = parse_session_expiry_ms(&verified.expires_at)?;
-    if server_expires_at_ms <= now_ms {
+    let expires_at_ms = parse_session_expiry_ms(&verified.expires_at)?;
+    if expires_at_ms <= now_ms {
         return Err(RuntimeError::new(
             RuntimeErrorCode::AuthenticationUnavailable,
             "Server Session is already expired",
         ));
     }
-    let expires_at_ms = now_ms
-        .checked_add(DEFAULT_SESSION_EXPIRY_MS)
-        .ok_or_else(|| {
-            RuntimeError::new(
-                RuntimeErrorCode::InvariantViolation,
-                "Device Session expiry overflowed",
-            )
-        })?;
 
     Ok(ValidatedAuthentication {
         now_ms,
@@ -184,7 +174,6 @@ fn validate_authenticated_session(
         user: verified.user,
         travel_policy: verified.travel_mode.into(),
         expires_at_ms,
-        server_expires_at_ms,
     })
 }
 
@@ -240,7 +229,7 @@ pub(crate) fn prepare_authenticated_installation(
         std::mem::take(&mut *authenticated.token),
         Some(authenticated.session_id),
         authenticated.expires_at_ms,
-        Some(authenticated.server_expires_at_ms),
+        Some(authenticated.expires_at_ms),
         authenticated.user.encrypted_private_key,
     )?;
     current_session.renew_halfway(authenticated.now_ms);
@@ -316,7 +305,7 @@ pub(crate) fn prepare_quick_unlock(
         std::mem::take(&mut *authenticated.token),
         Some(authenticated.session_id),
         authenticated.expires_at_ms,
-        Some(authenticated.server_expires_at_ms),
+        Some(authenticated.expires_at_ms),
         authenticated.user.encrypted_private_key,
     )?;
     current_session.renew_halfway(authenticated.now_ms);
@@ -648,7 +637,7 @@ mod tests {
         );
         assert_eq!(prepared.metadata.name, "Alice");
         assert_eq!(prepared.metadata.last_active_at_ms, 1_700_000_000_000);
-        assert_eq!(prepared.current_session.expires_at_ms, 1_701_209_600_000);
+        assert_eq!(prepared.current_session.expires_at_ms, 1_893_456_000_000);
         assert_eq!(
             prepared.current_session.server_expires_at_ms,
             Some(1_893_456_000_000)

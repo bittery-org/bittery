@@ -358,7 +358,8 @@ impl Runtime {
             _ => None,
         };
         let has_other_vaults = vaults.as_ref().is_some_and(|it| !before.has_vaults(it));
-        if changes.requires_full_refresh || has_other_vaults {
+        let has_imported = changes.events.iter().any(is_import);
+        if changes.requires_full_refresh || has_other_vaults || has_imported {
             self.require_authority_refresh(account_id).await?;
             return Ok(Fetched::StartAgain);
         }
@@ -520,6 +521,12 @@ fn changes_the_policy(event: &crate::server_contract::SyncEventResponse) -> bool
     event.r#type == SyncEventType::TravelModeUpdated
 }
 
+/// An Import is one change of its Vault, and no event names its Items.
+fn is_import(event: &crate::server_contract::SyncEventResponse) -> bool {
+    let metadata = event.metadata.as_ref();
+    metadata.is_some_and(|metadata| metadata["reason"] == "bulk_import")
+}
+
 /// Whether anything about a Vault itself changed, such as its name, its key or who is in it.
 fn concerns_vaults(changes: &SyncChangesResponse) -> bool {
     changes.events.iter().any(|event| {
@@ -610,7 +617,10 @@ fn keep_what_is_newer_here(
                     && is_another(&item.id, item.version, &item.encrypted_data))
     };
     let newer: Vec<_> = before.items.values().filter(is_newer).cloned().collect();
-    let applied = before.waiting().filter(|work| work.applied).filter(|work| {
+    // The Server says nothing about a Vault that stays at home, so nothing of it is lost.
+    let applied = before.waiting();
+    let applied = applied.filter(|work| work.applied && !state.is_hidden(work));
+    let applied = applied.filter(|work| {
         let lost = |id: &str, version| lost(work.vault_id(), id, version, &work.accepted_at);
         match (work.target.item_id(), &work.overlay, work.imported()) {
             // The Server has taken it. Another content under its number is of another history, unless the
