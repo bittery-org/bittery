@@ -116,9 +116,13 @@ function ToDo({ report }: { report: PasswordReport }) {
 		>
 			<AsideTitle title={title} />
 			<AsideLead>
-				{isComplete
-					? m.security_lead_checked({ count: report.total })
-					: m.security_lead({ count: report.total })}
+				{report.total === 1
+					? isComplete
+						? m.security_lead_checked_one()
+						: m.security_lead_one()
+					: isComplete
+						? m.security_lead_checked({ count: report.total })
+						: m.security_lead({ count: report.total })}
 			</AsideLead>
 			<LeakQuestion />
 			{report.groups.map((group) => (

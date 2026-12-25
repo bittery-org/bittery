@@ -28,9 +28,9 @@ const { PlatformProvider } = await import("../platform");
 
 afterEach(cleanup);
 
-test("of thousands of equal passwords only the rows that are near are drawn", async () => {
+async function show(count: number) {
 	const account = await openAccounts("mine");
-	const items = Array.from({ length: 2000 }, (_, index) =>
+	const items = Array.from({ length: count }, (_, index) =>
 		login(`Bakery ${index}`, "Home"),
 	);
 	await account.show([vault("Home")], items);
@@ -48,7 +48,19 @@ test("of thousands of equal passwords only the rows that are near are drawn", as
 		</ItemsProvider>,
 	);
 	await account.settled();
+	return account;
+}
+
+test("of thousands of equal passwords only the rows that are near are drawn", async () => {
+	const account = await show(2000);
 	expect(screen.getAllByTestId("password-row").length).toBeLessThan(100);
 	expect(account.sent("madePasswords").length).toBeLessThan(3);
+	await account.runtime.close();
+});
+
+test('a single password is no "all 1"', async () => {
+	const account = await show(1);
+	expect(document.body.textContent).toContain("You should change one password");
+	expect(document.body.textContent).not.toContain("all 1");
 	await account.runtime.close();
 });
