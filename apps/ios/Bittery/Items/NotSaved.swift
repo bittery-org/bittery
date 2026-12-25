@@ -160,7 +160,7 @@ private struct UnsavedList: View {
 	var body: some View {
 		NavigationStack {
 			ScrollView {
-				VStack(alignment: .leading, spacing: 10) {
+				LazyVStack(alignment: .leading, spacing: 10) {
 					Text(.unsavedDialogDescription).writing(.row).foregroundStyle(look.inkSoft).padding(.bottom, 6)
 					ForEach(changes, id: \.operationId) { change in row(change) }
 				}
