@@ -180,9 +180,9 @@ test("the window distinguishes an empty Account from a copy that has yet to arri
 	await expect(empty).toBeHidden();
 	await offline(new Date().toISOString());
 	await search.fill("Bakery");
-	await expect(page.getByRole("status")).toContainText(
-		"What you change is sent later.",
-	);
+	await expect(
+		page.getByRole("status").filter({ hasText: "Offline" }),
+	).toContainText("What you change is sent later.");
 	await search.clear();
 	await expect(empty).toBeVisible();
 	await page.close();
