@@ -146,6 +146,24 @@ test("a new Item is in sight, whatever somebody was looking for when they made i
 	await account.runtime.close();
 });
 
+test("whoever searches while an Item is open keeps the search, although the card closes a moment later", async () => {
+	const account = await openAccounts("mine");
+	const items = [login("Bakery", "Home"), login("Cinema", "Home")];
+	await account.show([vault("Home")], items);
+	page.search = { itemId: "Cinema" };
+	show(account);
+	await account.settled();
+	expect(left).not.toHaveBeenCalled();
+	// What opens after that is something new.
+	for (const search of [{}, { itemId: "Cinema" }]) {
+		page.search = search as Record<string, string>;
+		await account.show([vault("Home")], items);
+		await account.settled();
+	}
+	expect(left).toHaveBeenCalledTimes(1);
+	await account.runtime.close();
+});
+
 test("a search ends with its page, and does not come back with it", () => {
 	const { result, rerender } = renderHook(useQuery, {
 		initialProps: "/vaults",
