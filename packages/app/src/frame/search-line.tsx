@@ -15,9 +15,7 @@ import {
 } from "react";
 import { useFieldTravel } from "../outside/field-travel";
 import { HITS, type ResultKeys } from "../search/search-results";
-
-/** What somebody looks for. `null` means that nobody is searching and the page is there. */
-export type Query = string | null;
+import type { Query } from "../search/use-query";
 
 /**
  * The search stands on every page in the same place. ⌘K leads here and shows what can be done, and `/`

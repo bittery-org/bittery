@@ -13,10 +13,10 @@ import { latestFirst } from "../items/arrange";
 import type { Item } from "../items/items-provider";
 import { hideNumbers } from "../items/steps";
 
-/** A hit, and why it is one if not even its name says so. */
 export interface ItemHit {
 	item: Item;
-	reason?: Reason;
+	/** Less than 2 if not even its name says why it is one. */
+	score: number;
 }
 
 /** The place in a note where the words stand. Longer numbers are dots: a list shows no door code. */
@@ -57,21 +57,20 @@ export class ItemSearch {
 	find(query: string, vaultIds?: ReadonlySet<string>): ItemHit[] {
 		const words = queryWords(query).filter((word) => wordsIn(word).length > 0);
 		if (words.length === 0 && !vaultIds) return [];
-		const scored: { item: Item; score: number }[] = [];
+		const hits: ItemHit[] = [];
 		for (const item of this.items) {
 			if (vaultIds && !vaultIds.has(item.vaultId)) continue;
 			const score = words.length === 0 ? 1 : scoreOf(this.indexOf(item), words);
-			if (score > 0) scored.push({ item, score });
+			if (score > 0) hits.push({ item, score });
 		}
-		return scored
-			.sort((a, b) => b.score - a.score || this.byUse(a.item, b.item))
-			.map(({ item, score }) => ({
-				item,
-				...(score < 2 &&
-					!fits(item.title, query) && {
-						reason: reasonOf(this.indexOf(item).text, words),
-					}),
-			}));
+		return hits.sort((a, b) => b.score - a.score || this.byUse(a.item, b.item));
+	}
+
+	/** Why it is a hit, if its name does not say so. Asked only for the hits that somebody gets to see. */
+	reasonOf({ item, score }: ItemHit, query: string): Reason | undefined {
+		return score < 2 && !fits(item.title, query)
+			? reasonIn(this.indexOf(item).text, queryWords(query))
+			: undefined;
 	}
 
 	/** "Did you mean": names that are a slip of the finger away. */
@@ -208,7 +207,7 @@ function placeIn(text: string, part: string): number {
 
 const LEAD = 14;
 
-function reasonOf(text: string, words: string[]): Reason | undefined {
+function reasonIn(text: string, words: string[]): Reason | undefined {
 	for (const word of words) {
 		const at = placeIn(text, word);
 		if (at < 0) continue;

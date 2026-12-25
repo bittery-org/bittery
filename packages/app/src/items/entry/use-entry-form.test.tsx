@@ -7,7 +7,7 @@ import { RuntimeProvider } from "@bittery/client-runtime/react";
 import { createFakeRuntimeTransport } from "@bittery/client-runtime/testing";
 import { act, cleanup, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { draftOf, newDraft } from "./draft";
+import { draftOf, newDraft, newEntry, removeEntry } from "./draft";
 import { useEntryForm } from "./use-entry-form";
 
 afterEach(cleanup);
@@ -195,4 +195,41 @@ test("a made password that somebody wants to save is noted, and one of their own
 	]);
 	await write("password", "my own");
 	expect(await noted()).toHaveLength(1);
+});
+
+test("after a part of the files is done, the form knows what is left, whatever somebody does next", async () => {
+	const before = { title: "Contract" };
+	const stored = ["one", "two", "three"].map((id) => ({
+		id,
+		name: `${id}.txt`,
+		fileSize: 1,
+	}));
+	const start = draftOf("login", "vault", before, stored);
+	const { result } = await opened({ start, before });
+	const change = (update: Parameters<typeof result.current.change>[0]) =>
+		act(() => result.current.change(update));
+	const rename = (id: string, name: string) =>
+		change((draft) => ({
+			...draft,
+			files: draft.files.map((each) =>
+				each.id === id ? { ...each, name } : each,
+			),
+		}));
+	const file = newEntry.file(new File(["x"], "new.txt"));
+	change((draft) => ({ ...draft, files: [...draft.files, file] }));
+	rename("one", "other.txt");
+	act(() => {
+		result.current.files.stored(file.id, "stored-new");
+		result.current.files.renamed("one", "other.txt");
+	});
+	expect(result.current.isChanged).toBe(false);
+
+	rename("one", "one.txt");
+	change((draft) => removeEntry(draft, "files", "two"));
+	const { files } = result.current.changeOf(result.current.draft);
+	expect(files).toEqual({
+		added: [],
+		renamed: [{ id: "one", name: "one.txt" }],
+		removed: ["two"],
+	});
 });

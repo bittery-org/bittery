@@ -9,7 +9,7 @@ import {
 } from "@bittery/client-runtime/presentation";
 import {
 	useAccountPresentationState,
-	useRuntimeItemsView,
+	useRuntimeClient,
 	useRuntimeTravelMode,
 } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
@@ -23,7 +23,7 @@ import {
 import { useDropDraft } from "./entry/kept-draft";
 import type { FileProgress, ItemChange } from "./entry/use-entry-form";
 import type { Writing } from "./entry/writing";
-import type { Item } from "./items-provider";
+import { type Item, useItems } from "./items-provider";
 
 /** Says how an edit ended. One that was not saved is in the list, with everything the person typed. */
 export function reportItemEdit(
@@ -39,11 +39,11 @@ export function reportItemEdit(
 
 /** Whether an Item that is still on the page lies in a Vault that somebody has left at home. */
 export function useIsLeftBehind() {
-	const { accountId, vaults } = useRuntimeItemsView();
+	const { accountId, vaultById } = useItems();
 	const travel = useRuntimeTravelMode(accountId);
 	const isTravelling = travel.state === "ready" && travel.value.isOn;
 	return ({ vaultId }: Pick<Item, "vaultId">) =>
-		isTravelling && !vaults.some(({ id }) => id === vaultId);
+		isTravelling && !vaultById.has(vaultId);
 }
 
 /**
@@ -54,8 +54,9 @@ export function useIsLeftBehind() {
 export function useItemEditor(accountId: string | null) {
 	const { m } = useI18n();
 	const toast = useToast();
+	const runtime = useRuntimeClient();
 	const dropDraft = useDropDraft(accountId);
-	const { items } = useRuntimeItemsView();
+	const { items } = useItems();
 	const updateItem = useUpdateItem();
 	const moveItem = useMoveItem();
 	const checkItem = useCheckItem();
@@ -84,19 +85,29 @@ export function useItemEditor(accountId: string | null) {
 		 * Answers whether the Item has everything now.
 		 */
 		async submit(
-			{ data, removedPasskeys, files: changes, vaultId, savedIn }: ItemChange,
+			{ data, removedPasskeys, files: changes, vaultId, moved }: ItemChange,
 			progress: FileProgress,
 		): Promise<boolean> {
 			if (!item) return false;
-			const hasMoved = savedIn !== item.vaultId;
-			const arrived = items.find(
-				({ id, vaultId, unsaved }) =>
-					id === item.id && vaultId === savedIn && !unsaved,
-			);
-			const now = hasMoved && arrived ? arrived : item;
-			const isMoving = hasMoved || vaultId !== item.vaultId;
+			/** Whether the Item is still where this form has put it. */
+			const isThere =
+				moved !== null &&
+				items.some(
+					({ id, vaultId, unsaved }) =>
+						id === item.id && vaultId === moved.vaultId && !unsaved,
+				);
+			const now = isThere ? moved : item.projection;
+			const isMoving = moved !== null || vaultId !== item.vaultId;
+			const title = data?.title.trim() ?? item.title;
+			/** What to say if the next file fails. */
+			let missing = "";
 			const changeFiles = async () => {
-				for (const { id, name, file } of changes.added) {
+				for (const [sent, { id, name, file }] of changes.added.entries()) {
+					const count = changes.added.length - sent;
+					missing =
+						count === 1
+							? m.files_left_title({ title })
+							: m.files_left_title_many({ title, count });
 					const { attachmentId } = await files.upload.mutateAsync({
 						accountId: item.accountId,
 						itemId: item.id,
@@ -106,13 +117,18 @@ export function useItemEditor(accountId: string | null) {
 					});
 					progress.stored(id, attachmentId);
 				}
-				for (const { id, name } of changes.renamed)
+				for (const { id, name } of changes.renamed) {
+					missing = m.files_left_name({ title, name });
 					await files.rename.mutateAsync({
 						attachmentId: id,
 						newName: name,
 						vaultId,
 					});
+					progress.renamed(id, name);
+				}
 				for (const id of changes.removed) {
+					const name = item.attachments?.find((it) => it.id === id)?.name ?? "";
+					missing = m.files_left_there({ title, name });
 					await files.remove.mutateAsync({ attachmentId: id, vaultId });
 					progress.removed(id);
 				}
@@ -131,6 +147,16 @@ export function useItemEditor(accountId: string | null) {
 				close();
 				return false;
 			};
+			/** Core shows what it has accepted before it answers, so nobody else has changed this. */
+			const shownIn = (vaultId: string) => {
+				const shown = runtime.items(item.accountId).getSnapshot();
+				return shown.state === "ready"
+					? shown.value.items.find(
+							(it) =>
+								it.itemId === item.id && it.vaultId === vaultId && !it.unsaved,
+						)
+					: undefined;
+			};
 			const count = Object.values(changes).flat().length;
 			if (!isMoving && count > 0) {
 				// A file that is gone does not come back when Core refuses the rest.
@@ -139,7 +165,7 @@ export function useItemEditor(accountId: string | null) {
 			}
 			const edit = data
 				? await updateItem.mutateAsync({
-						item: now.projection,
+						item: now,
 						data,
 						removedPasskeys,
 						targetVaultId: vaultId,
@@ -157,7 +183,7 @@ export function useItemEditor(accountId: string | null) {
 			}
 			if (!edit) {
 				// The Server has refused the move since.
-				if (hasMoved && !arrived) return giveUp();
+				if (moved && !isThere) return giveUp();
 				if (vaultId !== now.vaultId)
 					await moveItem.mutateAsync({
 						accountId: item.accountId,
@@ -166,7 +192,7 @@ export function useItemEditor(accountId: string | null) {
 					});
 			}
 			if (count > 0) {
-				progress.moved();
+				progress.moved(shownIn(vaultId) ?? { ...item.projection, vaultId });
 				try {
 					await changeFiles();
 				} catch (error) {
@@ -177,13 +203,7 @@ export function useItemEditor(accountId: string | null) {
 						error.code === "NOT_APPLIED"
 					)
 						return giveUp();
-					const title = data?.title.trim() ?? item.title;
-					toast.error(
-						count === 1
-							? m.files_left_title({ title })
-							: m.files_left_title_many({ title, count }),
-						{ description: errorText(error) },
-					);
+					toast.error(missing, { description: errorText(error) });
 					return false;
 				}
 			}

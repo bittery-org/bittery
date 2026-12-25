@@ -35,6 +35,7 @@ const begun = (hash: string, next = 0): BegunImport => ({
 			next,
 			underWay: [],
 			missing: 0,
+			unclear: 0,
 			isTidied: false,
 			isReady: false,
 		},

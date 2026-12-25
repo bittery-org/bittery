@@ -51,11 +51,14 @@ mock.module("@bittery/client-runtime/react", () => ({
 			{ accountId: "account-1", unsavedChanges: unsaved.length },
 		],
 	}),
-	useRuntimeItemsView: () => ({
+}));
+mock.module("./items-provider", () => ({
+	useItems: () => ({
 		accountId: "account-1",
 		items: [],
 		unsaved,
 		vaults,
+		vaultById: new Map(vaults.map((vault) => [vault.id, vault])),
 	}),
 }));
 mock.module("../vaults/vault-key-talk", () => ({

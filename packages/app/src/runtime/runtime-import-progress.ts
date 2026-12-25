@@ -1,18 +1,14 @@
 import {
-	type RuntimeClient,
 	RuntimeRequestError,
+	type RuntimeStore,
 } from "@bittery/client-runtime/client";
 
-import type { OperationsProjection } from "@bittery/client-runtime/protocol";
-
-/** Looks at the Operations until `find` finds in them what it wants to know. */
-export function waitForOperations<Answer>(
-	client: Pick<RuntimeClient, "operations">,
-	accountId: string,
+/** Looks at what Core shows until `find` finds in it what it wants to know. */
+export function waitFor<Shown, Answer>(
+	store: RuntimeStore<Shown>,
 	signal: AbortSignal,
-	find: (projection: OperationsProjection) => Answer | undefined,
+	find: (shown: Shown) => Answer | undefined,
 ) {
-	const store = client.operations(accountId);
 	return new Promise<Answer>((resolve, reject) => {
 		let unsubscribe = () => {};
 		let settled = false;
@@ -23,19 +19,14 @@ export function waitForOperations<Answer>(
 		};
 		const abort = () => {
 			cleanup();
-			reject(new DOMException("Import presentation detached", "AbortError"));
+			reject(new DOMException("Nobody waits any more", "AbortError"));
 		};
 		const read = () => {
 			if (settled) return;
 			const snapshot = store.getSnapshot();
 			if (snapshot.state === "failed") {
 				cleanup();
-				reject(
-					new RuntimeRequestError(
-						snapshot.code,
-						"Operation observation failed",
-					),
-				);
+				reject(new RuntimeRequestError(snapshot.code, "Observation failed"));
 				return;
 			}
 			if (snapshot.state !== "ready") return;

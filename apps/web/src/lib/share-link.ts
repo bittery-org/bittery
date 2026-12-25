@@ -29,9 +29,13 @@ export function shareLinkApi(): ApiClient {
 	});
 }
 
-/** The key stands behind the `#`, which the browser never sends to a Server. */
+/**
+ * The key stands behind the `#`, which the browser never sends to a Server: 32 bytes in Base64. If a chat
+ * has cut off its end, it is no key, and nobody uses up the link with it.
+ */
 export function readShareKey(url: string): string | null {
-	return new URL(url).hash.slice(1) || null;
+	const key = new URL(url).hash.slice(1);
+	return /^[A-Za-z0-9+/]{43}=$/.test(key) ? key : null;
 }
 
 interface SealedItem {

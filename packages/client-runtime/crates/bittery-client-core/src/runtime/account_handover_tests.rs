@@ -238,6 +238,32 @@ async fn an_answer_counts_once_for_the_last_request_and_for_a_short_time() {
     assert_eq!(both.extension.everything_stored().await, before);
 }
 
+/// The person clicks once more, the app stays silent, and they go on without it.
+#[tokio::test]
+async fn a_request_that_nobody_answers_holds_up_nothing() {
+    let lock = |account_id| RuntimeRequest::Lock { account_id };
+    let sign_out = |account_id| RuntimeRequest::SignOut { account_id };
+    let wipe = |_| RuntimeRequest::Wipe;
+    let endings: [(fn(AccountId) -> RuntimeRequest, bool); 3] =
+        [(lock, true), (sign_out, false), (wipe, false)];
+    for (ending, keeps_secret_key) in endings {
+        let both = both().await;
+        let request = both.ask().await;
+        let handed = both.hand_over(&request, password(PASSWORD)).await.unwrap();
+        let taken = both.take(handed.answer).await.unwrap();
+        both.ask().await;
+
+        let ending = ending(taken[0].clone());
+        let label = format!("{ending:?}");
+        let limit = std::time::Duration::from_secs(20);
+        let ended = tokio::time::timeout(limit, both.extension.request(ending)).await;
+        ended.expect(&label).expect(&label);
+
+        let stored = both.extension.everything_stored().await;
+        assert_eq!(stored.contains(SECRET_KEY), keeps_secret_key, "{label}");
+    }
+}
+
 #[tokio::test]
 async fn a_session_that_nobody_took_ends_again_also_after_a_lock() {
     let both = both().await;

@@ -57,19 +57,48 @@ export function useSorting(
 
 type Times = Pick<Item, "lastUsedAt" | "updatedAt">;
 
+interface Arrival {
+	visit: string;
+	items: readonly Item[];
+	times: ReadonlyMap<string, Times>;
+	usedAt: (item: Item) => string | null;
+	changedAt: (item: Item) => string;
+}
+
+/** What this visit knows already stays, and the same visit with the same Items answers the same. */
+function arrivalOf(
+	items: readonly Item[],
+	visit: string,
+	last?: Arrival,
+): Arrival {
+	const known = last?.visit === visit ? last : null;
+	const added = items.filter(({ id }) => !known?.times.has(id));
+	if (known && added.length === 0) return { ...known, items };
+	const times = new Map<string, Times>([
+		...(known?.times ?? []),
+		...added.map((item) => [item.id, item] as const),
+	]);
+	const timesOf = (item: Item): Times => times.get(item.id) ?? item;
+	return {
+		visit,
+		items,
+		times,
+		usedAt: (item) => timesOf(item).lastUsedAt,
+		changedAt: (item) => timesOf(item).updatedAt,
+	};
+}
+
 /**
  * When Items were used and changed, as of the moment somebody came here. Rows keep their place while
  * somebody works with them, and only the next visit puts them where they belong now.
  */
-export function useArrival(items: readonly Item[], visit: string) {
-	const [last, setLast] = useState({ visit, times: new Map<string, Times>() });
-	const now = last.visit === visit ? last : { visit, times: new Map() };
-	if (now !== last) setLast(now);
-	for (const { id, lastUsedAt, updatedAt } of items)
-		if (!now.times.has(id)) now.times.set(id, { lastUsedAt, updatedAt });
-	const timesOf = (item: Item): Times => now.times.get(item.id) ?? item;
-	return {
-		usedAt: (item: Item) => timesOf(item).lastUsedAt,
-		changedAt: (item: Item) => timesOf(item).updatedAt,
-	};
+export function useArrival(
+	items: readonly Item[],
+	visit: string,
+): Pick<Arrival, "usedAt" | "changedAt"> {
+	const [last, setLast] = useState(() => arrivalOf(items, visit));
+	if (last.visit === visit && last.items === items) return last;
+	const now = arrivalOf(items, visit, last);
+	setLast(now);
+	return now;
 }

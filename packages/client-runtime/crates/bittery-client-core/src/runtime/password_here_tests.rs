@@ -105,6 +105,26 @@ async fn it_says_since_when_a_change_may_be_missing() {
     assert_eq!(offline.complete_at, Some(complete_at));
 }
 
+/// The clock of this Device was a day ahead, and now it is right.
+#[tokio::test]
+async fn it_never_says_that_what_is_here_is_from_tomorrow() {
+    const DAY: u64 = 24 * 3_600_000;
+    let device = device().await;
+    device.server.state().session_ms = 30 * DAY;
+    device.set_clock_ahead(DAY);
+    device.enter_password(PASSWORD).await.unwrap();
+    device.server.add_item(HOME, "new", &login("New"));
+    device.wait_a_while().await;
+    device.set_clock_back(DAY);
+    device.wait_a_while().await;
+    device.server.change(|state| state.offline = true);
+    device.wait_a_while().await;
+
+    let complete_at = device.status().offline.unwrap().complete_at.unwrap();
+    let now = super::create::rfc3339(device.runtime.now()).unwrap();
+    assert!(complete_at <= now, "{complete_at}, and now it is {now}");
+}
+
 #[tokio::test]
 async fn a_wrong_password_opens_nothing_and_five_of_them_bring_a_pause() {
     let device = device().await;

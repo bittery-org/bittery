@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, mock, test } from "bun:test";
 import type { OperationProjection } from "@bittery/client-runtime/protocol";
 import { act, cleanup, renderHook } from "@testing-library/react";
-import type { BegunImport, PartMark } from "./import-memory";
+import type { PartMark } from "./import-memory";
 
 /** The locks of one browser: one holder for each name, and the others wait in line. */
 const held = new Map<string, Promise<void>>();
@@ -45,6 +45,10 @@ const runtime = {
 			listeners.add(listener);
 			return () => listeners.delete(listener);
 		},
+	}),
+	items: () => ({
+		getSnapshot: () => ({ state: "ready", value: { items: [] } }),
+		subscribe: () => () => {},
 	}),
 	importItems: async ({ items }: { items: { draft: { data: object } }[] }) => {
 		const operationId = `import-${batches.length}`;
@@ -170,6 +174,7 @@ test("an import on hold that another tab has ended does not begin again", async 
 				next: 0,
 				underWay: [],
 				missing: 0,
+				unclear: 0,
 				isTidied: false,
 				isReady: true,
 			},
@@ -201,6 +206,7 @@ test("the same file comes again once Core has brought everything that a closed p
 					next: 1,
 					underWay: [{ operationId, count: 1 }],
 					missing: 0,
+					unclear: 0,
 					isTidied: false,
 					isReady: true,
 				},
@@ -241,6 +247,7 @@ test("whoever comes back sees what Core has brought meanwhile", async () => {
 				next: 0,
 				underWay: [],
 				missing: 0,
+				unclear: 0,
 				isTidied: false,
 				isReady: true,
 			},
@@ -262,8 +269,44 @@ test("whoever comes back sees what Core has brought meanwhile", async () => {
 		{ operationId: "refused", resolution: "rejected" },
 	] as OperationProjection[];
 	const { arrivedOf, withArrived } = await import("./import-memory");
-	const [now] = withArrived(left as BegunImport, answers).parts;
-	expect(arrivedOf(now as PartMark)).toBe(430);
+	const [now] = left.parts;
+	expect(arrivedOf(withArrived(now as PartMark, answers))).toBe(430);
+});
+
+test("what was on its way when the page closed is not taken for a file that came in between", async () => {
+	const begun = {
+		hash: await hashOf("Bakery"),
+		total: 1,
+		parts: [
+			{
+				vaultId: "home",
+				next: 0,
+				underWay: [],
+				missing: 0,
+				unclear: 0,
+				isTidied: false,
+				isReady: true,
+			},
+		],
+		sent: { part: 0, count: 1, knownIds: [], alike: 0 },
+	};
+	localStorage.setItem(
+		"bittery_begun_imports_account",
+		JSON.stringify([begun]),
+	);
+	const other = await tab("Cinema");
+	await other.start();
+	await theAnswer();
+	expect(other.at().at).toBe("done");
+
+	const first = await tab("Bakery");
+	await first.goOn();
+	await theAnswer();
+	expect(first.at()).toMatchObject({
+		at: "done",
+		report: { importedCount: 1, unclear: [] },
+	});
+	expect(batches).toEqual([['{"title":"Cinema"}'], ['{"title":"Bakery"}']]);
 });
 
 async function hashOf(content: string) {

@@ -1,5 +1,5 @@
 import { useI18n } from "@bittery/i18n/react";
-import { Button, Field, Input } from "@bittery/ui";
+import { Button, Field, Input, Still } from "@bittery/ui";
 import { IconMail } from "@bittery/ui/icons";
 import { useState } from "react";
 import { CodeInput } from "../outside/code-input";
@@ -28,7 +28,8 @@ export function LinkForOne({
 	const { m } = useI18n();
 	const [email, setEmail] = useState("");
 	const [code, setCode] = useState("");
-	const [hasCode, setHasCode] = useState(false);
+	/** Where the code went. What belongs to it never follows what somebody writes afterwards. */
+	const [sentTo, setSentTo] = useState<string | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	const [isBusy, setIsBusy] = useState(false);
 	const run = async (work: () => Promise<string | null>) => {
@@ -38,14 +39,14 @@ export function LinkForOne({
 		setError(problem);
 		return problem === null;
 	};
-	const address = email.trim().toLowerCase();
 
 	const sendCode = async () => {
+		const address = email.trim().toLowerCase();
 		if (!isEmail(address)) return setError(m.sign_in_email_invalid());
-		if (await run(() => onSendCode(address))) setHasCode(true);
+		if (await run(() => onSendCode(address))) setSentTo(address);
 	};
 
-	if (!hasCode)
+	if (sentTo === null)
 		return (
 			<SheetMessage
 				key="address"
@@ -61,20 +62,22 @@ export function LinkForOne({
 			>
 				<div className="w-full text-left">
 					<OutsideForm onSubmit={() => void sendCode()}>
-						<Field label={m.sign_in_email()} error={error} isTall>
-							<Input
-								id="email"
-								type="email"
-								autoComplete="email"
-								autoCapitalize="off"
-								autoFocus
-								value={email}
-								onValueChange={(next) => {
-									setError(null);
-									setEmail(next);
-								}}
-							/>
-						</Field>
+						<Still isStill={isBusy}>
+							<Field label={m.sign_in_email()} error={error} isTall>
+								<Input
+									id="email"
+									type="email"
+									autoComplete="email"
+									autoCapitalize="off"
+									autoFocus
+									value={email}
+									onValueChange={(next) => {
+										setError(null);
+										setEmail(next);
+									}}
+								/>
+							</Field>
+						</Still>
 						<Button
 							type="submit"
 							variant="main"
@@ -94,13 +97,13 @@ export function LinkForOne({
 			sign={<IconMail />}
 			from={from}
 			title={m.recover_code_title()}
-			text={m.recover_code_text({ email: address })}
+			text={m.recover_code_text({ email: sentTo })}
 			hasField
 		>
 			<div className="w-full text-left">
 				<OutsideForm
 					onSubmit={() => {
-						if (code.length === 6) void run(() => onOpen(address, code));
+						if (code.length === 6) void run(() => onOpen(sentTo, code));
 					}}
 				>
 					<CodeInput
@@ -126,7 +129,7 @@ export function LinkForOne({
 					<button
 						type="button"
 						disabled={isBusy}
-						onClick={() => void run(() => onSendCode(address))}
+						onClick={() => void run(() => onSendCode(sentTo))}
 						className={quietLink}
 					>
 						{m.recover_code_again()}
@@ -134,7 +137,7 @@ export function LinkForOne({
 					<button
 						type="button"
 						onClick={() => {
-							setHasCode(false);
+							setSentTo(null);
 							setCode("");
 							setError(null);
 						}}
