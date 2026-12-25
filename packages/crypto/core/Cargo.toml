@@ -49,9 +49,6 @@ subtle = "2"
 zeroize = { version = "1", features = ["derive"] }
 unicode-normalization = "0.1"
 
-# Internal crates
-bittery-crypto-core = { path = "crates/bittery-crypto-core" }
-
 [profile.release]
 lto = true
 opt-level = "z"
