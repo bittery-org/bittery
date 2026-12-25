@@ -64,6 +64,10 @@ WASM_TARGET_ROOT="${CARGO_TARGET_DIR:-$PWD/crate/target}"
 wasm-bindgen --target web --omit-default-module-path --out-name index \
 	--out-dir "$WASM_BINDINGS_OUTPUT" \
 	"$WASM_TARGET_ROOT/wasm32-unknown-unknown/release/bittery_crypto_wasm.wasm"
+# This number stands only in comments, and it is another one in every folder that somebody builds in. The file is
+# in Git, and CI compares it.
+sed -i.numbered -E 's/shim_idx: [0-9]+/shim_idx: _/' "$WASM_BINDINGS_OUTPUT/index.js"
+rm "$WASM_BINDINGS_OUTPUT/index.js.numbered"
 pnpm exec prettier --write \
 	"$WASM_BINDINGS_OUTPUT"/*.js \
 	"$WASM_BINDINGS_OUTPUT"/*.d.ts >/dev/null
