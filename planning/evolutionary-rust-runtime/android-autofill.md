@@ -20,6 +20,7 @@ answer for them. What is marked with (?) is proved first, on the emulator.
 | Locked | One line, "Unlock Bittery". It says nothing about whether there is a login |
 | Open | Title and user name of the logins that fit, at the field and in the keyboard |
 | Nothing fits | "Choose in Bittery". The page there names the app or website that asks |
+| In the keyboard | The same names, on a surface that Android keeps to itself: a keyboard gives them a place and cannot read them. It learns only that something was chosen |
 | After a choice | Only now Core hands out the values, with `fillIn`, and only for fields that are there |
 
 So Android gets names of logins that fit, and the password of the one that was chosen. It never gets the others: each line
@@ -37,9 +38,11 @@ Never the name of a package alone. Android gives the package, and the app reads 
   (`delegate_permission/common.get_login_creds`). **Core checks it**, because it is a rule about secrets: it asks only
   websites of saved logins whose name is in the package, over https, without redirects, with a limit for size and time.
 - **An app without such a link** gets no suggestion. Whoever chooses a login by hand sees the app and the website side by
-  side. Core can remember the choice on this phone, for the package with its certificate.
-- **Without a connection** an app that was not checked since the last unlock is one without a link: choosing by hand works,
-  passkeys do not.
+  side. "Next time too" is a question of its own. Core then remembers the yes on this phone, for the package with its
+  certificate. It stands at the login, can be taken away there, and goes with the sign-out.
+- **No answer, a wrong one and one that is too long** all mean "no link", and so does having no connection: choosing by hand
+  works, passkeys do not. A yes counts until the next Lock, a no is asked again. The request says nothing about Bittery or
+  the person.
 
 The list is the public one that Google Password Manager uses, without its test builds. A script copies it into the
 repository, as with the public suffixes, and a person reads the difference. The app never loads it.
@@ -56,7 +59,9 @@ Web does not know them, so neither the Web nor the Extension can send one by mis
   the relying party has to name the app in its Digital Asset Links. No connection, no signature.
 - `system { relyingParty, clientDataHash }` is for iOS, where the system has checked the origin.
 
-A passkey is "verified" only if the person has just used their finger or typed the master password for this one request.
+**Core alone says whether the person is verified**, in the same way for both phones. It notes the moment of the last unlock
+or prompt in this process, and says yes only within one minute after it and once for each of them. No request has a field in
+which a host could claim it.
 
 ## Saving
 
@@ -73,7 +78,7 @@ a switch of its own; Bittery says so and opens that page. A line in Bittery show
 
 - Android keeps the structure of the form, also for the services that somebody has turned on. Bittery reads it and stores
   none of it.
-- Names of logins are drawn by the system and the keyboard. That is why a locked Bittery shows none.
+- The names of the logins that fit are with Android as long as they are shown. That is why a locked Bittery gives none.
 - Old browsers that only work with the "compatibility mode" are left out: there the address comes from a text on the screen.
 
 ## Order and proof
@@ -85,4 +90,4 @@ a switch of its own; Bittery says so and opens that page. A line in Bittery show
 4. On the emulator with Chrome, a small app signed with another key, and one that only copies the name of a browser.
 
 (?) Whether the app may read the certificate of every app that asks, without the permission to see all apps. If not,
-Bittery treats it as an app without a link.
+Bittery treats it as an app without a link. It never asks for that permission.
