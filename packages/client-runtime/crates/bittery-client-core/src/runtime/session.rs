@@ -8,6 +8,7 @@
 //! Session, so nothing that was opened reaches it once a Lock has begun.
 use super::account_setup::AccountSetup;
 use super::changes::AccountScope;
+use super::desktop_app::OpenedBy;
 #[cfg(feature = "mobile")]
 use super::password_report::Ratings;
 use super::projections::{is_empty_update, SeenParts};
@@ -35,6 +36,12 @@ struct Shared {
     /// Nothing is ever sent. The receivers see when it is dropped.
     _gone: watch::Sender<()>,
 }
+
+/// A Lock whose number is not stored yet. Whoever unlocks waits for it, or the number that comes then
+/// would close the Account again.
+pub(super) struct Storing(
+    #[allow(dead_code, reason = "it only has to be dropped")] watch::Sender<()>,
+);
 
 /// Lifetimes that are over. Some of the work may still have to notice.
 #[must_use = "whoever ends something decides whether to wait for it"]
@@ -194,6 +201,7 @@ pub(super) struct AccountAccess {
     session: Option<Arc<Session>>,
     /// Every unlock on its way, the Session that comes of it, and all work with it.
     until_lock: Lifetime,
+    storing: Ended,
     /// What it is without a Session.
     pub(super) closed_as: AccountAccessState,
     pub(super) identity: Option<AccountDisplayIdentity>,
@@ -204,6 +212,8 @@ pub(super) struct AccountAccess {
     /// The Server refused a password that fits here, so somebody has changed it elsewhere.
     pub(super) has_other_password: bool,
     pub(super) contact: super::freshness::Contact,
+    pub(super) asked_unlock: Option<super::unlock_handover::AskedUnlock>,
+    pub(super) desktop_app: super::desktop_app::InDesktopApp,
     /// It is being removed. Nothing starts for it any more.
     pub(super) is_leaving: bool,
 }
@@ -213,6 +223,7 @@ impl Default for AccountAccess {
         Self {
             session: None,
             until_lock: Lifetime::default(),
+            storing: Ended::default(),
             closed_as: AccountAccessState::SignedOut,
             identity: None,
             door: None,
@@ -220,12 +231,21 @@ impl Default for AccountAccess {
             wrong_passwords: Default::default(),
             has_other_password: false,
             contact: Default::default(),
+            asked_unlock: None,
+            desktop_app: Default::default(),
             is_leaving: false,
         }
     }
 }
 
 impl AccountAccess {
+    pub(super) fn begin_storing(&mut self) -> Storing {
+        let (sender, stored) = watch::channel(());
+        self.storing.0.retain(|stored| stored.has_changed().is_ok());
+        self.storing.0.push(stored);
+        Storing(sender)
+    }
+
     pub(super) fn describe(&mut self, metadata: &AccountMetadataDocument) {
         self.identity = Some(account_presentation(metadata));
         self.door = metadata.door.clone();
@@ -299,6 +319,8 @@ impl Access {
     ) -> Ended {
         let account = self.account(account_id);
         account.session = None;
+        account.asked_unlock = None;
+        account.desktop_app.has_opened = false;
         account.closed_as = closed_as.unwrap_or(account.closed_as);
         let ended = account.until_lock.end();
         self.show_items_again(account_id);
@@ -401,6 +423,15 @@ impl Runtime {
         Ok(access.account(account_id).until_lock.alive())
     }
 
+    pub(super) async fn until_locks_are_stored(&self, account_id: &AccountId) {
+        let storing = {
+            let access = self.access();
+            let account = access.accounts.get(account_id);
+            account.map(|account| account.storing.clone())
+        };
+        storing.unwrap_or_default().gone().await;
+    }
+
     pub(super) fn until_any_lock(&self) -> Result<Alive, RuntimeError> {
         self.ensure_open()?;
         let access = self.access();
@@ -459,9 +490,20 @@ impl Runtime {
         Ok(guard)
     }
 
-    /// The one place that opens an Account. `alive` is from before the unlock began.
+    /// Opens an Account. `alive` is from before the unlock began.
     pub(super) fn open_session(
         &self,
+        alive: Alive,
+        state: &Arc<AccountState>,
+        keys: VaultKeyMaterial,
+    ) -> Result<(), RuntimeError> {
+        self.open_session_by(OpenedBy::ThisDevice, alive, state, keys)
+    }
+
+    /// The one place that opens an Account.
+    pub(super) fn open_session_by(
+        &self,
+        opened_by: OpenedBy,
         alive: Alive,
         state: &Arc<AccountState>,
         keys: VaultKeyMaterial,
@@ -476,6 +518,7 @@ impl Runtime {
             return Err(ended_meanwhile());
         }
         let account = access.account(account_id);
+        account.desktop_app.allow(opened_by)?;
         account.waiting_reason = None;
         account.has_other_password = false;
         account.closed_as = AccountAccessState::Locked;
@@ -491,6 +534,8 @@ impl Runtime {
             }
             access.show_items_again(account_id);
         }
+        let desktop_app = &mut access.account(account_id).desktop_app;
+        desktop_app.note_opened(opened_by, is_open);
         access.touch();
         self.publish_in(&mut access);
         drop(access);

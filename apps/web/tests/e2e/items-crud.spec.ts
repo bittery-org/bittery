@@ -476,3 +476,52 @@ test("a file of a new Item that finds no connection is not lost unnoticed", asyn
 		timeout: VAULT_READY_TIMEOUT_MS,
 	});
 });
+
+test("a passkey that its website has forgotten goes with the edit that takes it out", async ({
+	page,
+}) => {
+	test.setTimeout(TEST_BUDGET_MS);
+	await signIn(page, user);
+	await createVault(page, `Passkeys ${nanoid(6)}`);
+	const itemId = await createItem(page, "login", (sheet) =>
+		sheet.locator("#title").fill("Shop"),
+	);
+	const label = uiText("item_value_passkey");
+	const names = ["Old shop", "New shop"];
+	// Only the Extension creates one for a website. This asks Core for the same.
+	await page.evaluate(
+		async ([module, itemId, ...names]) => {
+			const { runtimeClient } = await import(module ?? "");
+			for (const rpName of names)
+				await runtimeClient.createPasskey(runtimeClient.resolveAccount(), {
+					origin: "https://shop.example",
+					rpId: null,
+					rpName,
+					userId: "dXNlci03",
+					userName: "lena",
+					userDisplayName: "Lena",
+					challenge: "Zmlyc3Q",
+					excluded: [],
+					place: { type: "login", itemId },
+					masterPassword: null,
+				});
+		},
+		["/src/lib/runtime.ts", itemId, ...names],
+	);
+	const card = itemCard(page);
+	for (const name of names) await expect(card).toContainText(name);
+
+	const old = `${label} Old shop`;
+	await editItem(page, async (form) => {
+		const remove = form.getByRole("button", {
+			name: uiText("form_remove", { name: old }),
+		});
+		await remove.click();
+		await form.getByRole("button", { name: uiText("form_bring_back") }).click();
+		await expect(form.getByTestId("passkey-line")).toHaveCount(2);
+		await remove.click();
+		await expect(form).toContainText(uiText("form_goes_when_saved"));
+	});
+	await expect(card).not.toContainText("Old shop");
+	await expect(card).toContainText("New shop");
+});

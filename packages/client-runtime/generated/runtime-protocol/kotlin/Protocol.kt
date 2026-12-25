@@ -61,6 +61,7 @@ data class AccountStatus(
 	val access: AccountAccessState,
 	val accountId: String,
 	val displayIdentity: AccountDisplayIdentity? = null,
+	val inDesktopApp: AccountAccessState? = null,
 	val lostChanges: Long = 0,
 	val offline: OfflineStatus? = null,
 	val replicaRevision: String,
@@ -951,6 +952,16 @@ data class LocalDataAccount(
 }
 
 @Serializable
+data class MadePassword(
+	val password: String,
+	val usedAt: String,
+	val waitsFor: String? = null,
+	val website: String? = null,
+) {
+	override fun toString() = "MadePassword"
+}
+
+@Serializable
 enum class MyInvitationAction {
 	@SerialName("accept")
 	Accept,
@@ -1313,7 +1324,6 @@ data class PublicPasskey(
 	val credentialId: String,
 	val lastUsedAt: String? = null,
 	val publicKey: String,
-	val publicKeyFingerprint: String,
 	val rpId: String,
 	val rpName: String,
 	val signCount: Long,
@@ -2192,6 +2202,7 @@ sealed interface RuntimeRequest {
 		val draft: EditableItemDraft,
 		val guard: ItemEditGuard,
 		val itemId: String,
+		val removedPasskeys: List<String> = emptyList(),
 	) : RuntimeRequest {
 		override fun toString() = "UpdateItem"
 	}
@@ -2311,6 +2322,25 @@ sealed interface RuntimeRequest {
 		val vaultId: String,
 	) : RuntimeRequest {
 		override fun toString() = "NoteVaultOpened"
+	}
+
+	@Serializable
+	@SerialName("noteMadePassword")
+	data class NoteMadePassword(
+		val accountId: String,
+		val address: String?,
+		val password: String,
+		val waitsFor: String?,
+	) : RuntimeRequest {
+		override fun toString() = "NoteMadePassword"
+	}
+
+	@Serializable
+	@SerialName("readMadePasswords")
+	data class ReadMadePasswords(
+		val accountId: String,
+	) : RuntimeRequest {
+		override fun toString() = "ReadMadePasswords"
 	}
 
 	@Serializable
@@ -3144,6 +3174,14 @@ sealed interface RuntimeResponse {
 	@Serializable
 	@SerialName("noted")
 	data object Noted : RuntimeResponse
+
+	@Serializable
+	@SerialName("madePasswords")
+	data class MadePasswords(
+		val passwords: List<MadePassword>,
+	) : RuntimeResponse {
+		override fun toString() = "MadePasswords"
+	}
 
 	@Serializable
 	@SerialName("itemsFound")

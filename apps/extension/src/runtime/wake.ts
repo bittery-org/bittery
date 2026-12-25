@@ -9,6 +9,14 @@ export const CLIPBOARD_PORT = "bittery:clipboard";
 export const LIST_PORT = "bittery:list";
 export const SAVE_PORT = "bittery:save";
 export const LIST_FRAME_PORT = "bittery:list-frame";
+export const APP_WINDOW_PORT = "bittery:app-window";
+/**
+ * From the desktop app through the service worker. The service worker opens it, because a Port that somebody
+ * else opens would reach it as well, and then nobody noticed any more that the Runtime is gone.
+ */
+export const APP_PORT = "bittery:app:";
+/** In place of a message of the app: no app is connected to this browser. */
+export const NO_APP = "bittery:no-app";
 /** The only page of the Extension that a website can put into a frame. */
 export const LIST_PAGE = "list.html";
 
@@ -16,6 +24,12 @@ export const LIST_PAGE = "list.html";
 export interface OpenWindow {
 	type: "bittery:open-window";
 	tabId: number;
+}
+
+/** Asks for a Port with this name behind `APP_PORT`. No website can know it. */
+export interface OpenApp {
+	type: "bittery:open-app";
+	name: string;
 }
 
 /** Asks the page in a tab something, for the document of the Runtime. */

@@ -765,3 +765,36 @@ async fn assert_nothing_is_left(device: &TestRuntime) {
         assert!(!left.contains(secret), "{secret} in {left}");
     }
 }
+
+/// Somebody closes Bittery and types the password at once. The Lock is still being stored then.
+#[tokio::test]
+async fn an_unlock_right_after_a_lock_waits_for_it() {
+    let device = TestRuntime::start(&TestServer::new()).await;
+    for step in 0..6 {
+        let steps = &device.server.steps;
+        steps.hold_one_after(step);
+        let locking = device.begin(
+            RuntimeRequest::Lock {
+                account_id: account(),
+            },
+            None,
+        );
+        for _ in 0..20 {
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(device.status().access, AccountAccessState::Locked);
+        let unlocking = device.begin(quick_unlock(PASSWORD), None);
+        for _ in 0..20 {
+            tokio::task::yield_now().await;
+        }
+        steps.go_on();
+        locking.await.unwrap().unwrap();
+        unlocking.await.unwrap().unwrap();
+        device.settle().await;
+        assert_eq!(
+            device.status().access,
+            AccountAccessState::Unlocked,
+            "step {step}"
+        );
+    }
+}

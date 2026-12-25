@@ -773,7 +773,7 @@ impl TestRuntime {
         tab
     }
 
-    fn observe(&self, request: ObservationRequest) {
+    pub(super) fn observe(&self, request: ObservationRequest) {
         let handle = self.runtime.observe(request, self.seen.clone()).unwrap();
         self.observations.lock().unwrap().push(handle);
     }
@@ -1129,6 +1129,7 @@ impl TestRuntime {
             item_id: item_id.into(),
             guard: shown.edit_guard.expect("the Item can be edited"),
             draft,
+            removed_passkeys: Vec::new(),
         }
     }
 }

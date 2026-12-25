@@ -62,6 +62,9 @@ features = ["windows-native"]
 version = "3"
 features = ["linux-native"]
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 # The marks that keep a copied secret out of histories and other devices, and the signs of sleep and of
 # a locked screen. Tauri uses the same crates.
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -85,10 +88,15 @@ gtk = "0.19"
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 
 [target.'cfg(windows)'.dependencies]
-# The clipboard. Already in the graph via tauri.
+winreg = "0.56"
+# The clipboard, and the pipe to the native host. Already in the graph via tauri.
 windows-sys = { version = "0.61", features = [
 	"Win32_Foundation",
+	"Win32_Security",
+	"Win32_Security_Authorization",
 	"Win32_System_DataExchange",
 	"Win32_System_Memory",
 	"Win32_System_Ole",
+	"Win32_System_Pipes",
+	"Win32_System_Threading",
 ] }

@@ -3,6 +3,9 @@
   "title": "RuntimeProtocolContract",
   "type": "object",
   "properties": {
+    "from_desktop_app": {
+      "$ref": "#/$defs/FromDesktopApp"
+    },
     "observation": {
       "$ref": "#/$defs/ObservationRequest"
     },
@@ -14,13 +17,18 @@
     },
     "request": {
       "$ref": "#/$defs/RuntimeRequest"
+    },
+    "to_desktop_app": {
+      "$ref": "#/$defs/ToDesktopApp"
     }
   },
   "required": [
     "request",
     "outcome",
     "observation",
-    "projection"
+    "projection",
+    "to_desktop_app",
+    "from_desktop_app"
   ],
   "$defs": {
     "AccountAccessState": {
@@ -146,6 +154,17 @@
           "anyOf": [
             {
               "$ref": "#/$defs/AccountDisplayIdentity"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "inDesktopApp": {
+          "description": "Set in the browser extension while the desktop app has this Account and can be reached. Then the\napp decides whether it is open, and nobody types a master password here.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AccountAccessState"
             },
             {
               "type": "null"
@@ -287,6 +306,14 @@
         "state",
         "zip",
         "country"
+      ]
+    },
+    "AppColors": {
+      "type": "string",
+      "enum": [
+        "light",
+        "dark",
+        "system"
       ]
     },
     "AttachmentProjection": {
@@ -1149,6 +1176,27 @@
         "url"
       ]
     },
+    "DesktopAppAccount": {
+      "description": "An Account of the desktop app, as the browser extension hears of it (ADR 0004). Every Device has its\nown `AccountId`, so the Server and the user say which one it is.",
+      "type": "object",
+      "properties": {
+        "isOpen": {
+          "type": "boolean"
+        },
+        "serverUrl": {
+          "type": "string"
+        },
+        "userId": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "serverUrl",
+        "userId",
+        "isOpen"
+      ]
+    },
     "DeviceSession": {
       "description": "One signed-in Session of this User, as the Server lists it. Never carries a credential.",
       "type": "object",
@@ -1634,6 +1682,65 @@
         "vaults",
         "passwords",
         "handled"
+      ]
+    },
+    "FromDesktopApp": {
+      "description": "What the desktop app sends to the browser extension.",
+      "oneOf": [
+        {
+          "description": "Always all of it, so that nothing can get lost.",
+          "type": "object",
+          "properties": {
+            "accounts": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/DesktopAppAccount"
+              }
+            },
+            "biometrics": {
+              "description": "Set when a finger or a face would open an Account there now.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/BiometricHardware"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "colors": {
+              "$ref": "#/$defs/AppColors"
+            },
+            "type": {
+              "type": "string",
+              "const": "state"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accounts",
+            "colors",
+            "biometrics"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "answer": {
+              "$ref": "#/$defs/SealedUnlockKey"
+            },
+            "type": {
+              "type": "string",
+              "const": "unlockKey"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "answer"
+          ]
+        }
       ]
     },
     "GivenAccess": {
@@ -3270,6 +3377,37 @@
         "logins"
       ]
     },
+    "MadePassword": {
+      "description": "A password that Bittery made lately and somebody took along. It is on this Device only.",
+      "type": "object",
+      "properties": {
+        "password": {
+          "type": "string"
+        },
+        "usedAt": {
+          "description": "When somebody took it along last.",
+          "type": "string"
+        },
+        "waitsFor": {
+          "description": "The Item that still has its old password. The website may have this one already, so the person has\nto save it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "website": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "password",
+        "usedAt"
+      ]
+    },
     "MyInvitationAction": {
       "type": "string",
       "enum": [
@@ -4411,10 +4549,6 @@
         "publicKey": {
           "type": "string"
         },
-        "publicKeyFingerprint": {
-          "description": "Stale-selection evidence over the exact persisted public-key String, not a trust root.",
-          "type": "string"
-        },
         "rpId": {
           "type": "string"
         },
@@ -4477,7 +4611,6 @@
         "userName",
         "userDisplayName",
         "publicKey",
-        "publicKeyFingerprint",
         "algorithm",
         "signCount",
         "transports",
@@ -6348,6 +6481,74 @@
           ]
         },
         {
+          "description": "In the browser extension: what the desktop app says about its Accounts, always all of it. `None`\nmeans that it cannot be reached any more. The answer is `UnlockKeysRequested` for what is open\nthere and may open here by itself. `asker` is what the app verifies this program as.",
+          "type": "object",
+          "properties": {
+            "accounts": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "items": {
+                "$ref": "#/$defs/DesktopAppAccount"
+              }
+            },
+            "asker": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "followDesktopApp"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "asker",
+            "accounts"
+          ]
+        },
+        {
+          "description": "The same for one Account after a click of the person. What the app answers goes into\n`UnlockWithKey` within 30 seconds.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "asker": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "requestUnlockKey"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "asker"
+          ]
+        },
+        {
+          "description": "Answers `AccessChanged`. `AccessDenied` means that the answer opens nothing, and\n`AuthenticationRequired` that this Device needs the password.",
+          "type": "object",
+          "properties": {
+            "answer": {
+              "$ref": "#/$defs/SealedUnlockKey"
+            },
+            "type": {
+              "type": "string",
+              "const": "unlockWithKey"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "answer"
+          ]
+        },
+        {
           "type": "object",
           "properties": {
             "periodMs": {
@@ -6812,6 +7013,13 @@
             "itemId": {
               "type": "string"
             },
+            "removedPasskeys": {
+              "description": "The credential IDs of passkeys that the Login loses with this edit. All others stay with it.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
             "type": {
               "type": "string",
               "const": "updateItem"
@@ -6850,43 +7058,6 @@
             "accountId",
             "guard",
             "draft"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "accountId": {
-              "type": "string"
-            },
-            "credentialId": {
-              "type": "string"
-            },
-            "guard": {
-              "$ref": "#/$defs/ItemEditGuard"
-            },
-            "itemId": {
-              "type": "string"
-            },
-            "publicKeyFingerprint": {
-              "type": "string"
-            },
-            "rpId": {
-              "type": "string"
-            },
-            "type": {
-              "type": "string",
-              "const": "removePasskey"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "accountId",
-            "itemId",
-            "guard",
-            "rpId",
-            "credentialId",
-            "publicKeyFingerprint"
           ]
         },
         {
@@ -7395,6 +7566,63 @@
             "type",
             "accountId",
             "vaultId"
+          ]
+        },
+        {
+          "description": "Somebody takes a password along that Bittery made: they copy it, fill it in or save it. Not for one\nthat was only tried. It stays on this Device for 30 days, the last 20 of them\nand every one that an Item still waits for.\n\n`waits_for` is the Login that it is meant for. It waits until that has another password than now.\nThe same password once more without it means that nothing waits any more.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "address": {
+              "description": "The page that it is for, if the host knows it. Core keeps only the website.",
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
+            },
+            "password": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "noteMadePassword"
+            },
+            "waitsFor": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "password",
+            "address",
+            "waitsFor"
+          ]
+        },
+        {
+          "description": "Answers `MadePasswords`, the last one first.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "readMadePasswords"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId"
           ]
         },
         {
@@ -8970,6 +9198,27 @@
           ]
         },
         {
+          "description": "The host passes these on to the desktop app.",
+          "type": "object",
+          "properties": {
+            "requests": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/UnlockKeyRequest"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "unlockKeysRequested"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "requests"
+          ]
+        },
+        {
           "type": "object",
           "properties": {
             "periodMs": {
@@ -9640,6 +9889,26 @@
         {
           "type": "object",
           "properties": {
+            "passwords": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/MadePassword"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "madePasswords"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "passwords"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
             "type": {
               "type": "string",
               "const": "filledIn"
@@ -10104,6 +10373,27 @@
         "revision",
         "accounts",
         "closed"
+      ]
+    },
+    "SealedUnlockKey": {
+      "description": "The answer. It opens once, for the one that asked and only for a short time.",
+      "type": "object",
+      "properties": {
+        "publicKey": {
+          "type": "string"
+        },
+        "requestId": {
+          "type": "string"
+        },
+        "sealed": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "requestId",
+        "publicKey",
+        "sealed"
       ]
     },
     "SecureNoteItemData": {
@@ -11022,6 +11312,74 @@
         "other"
       ]
     },
+    "ToDesktopApp": {
+      "description": "What the browser extension sends to the desktop app.",
+      "oneOf": [
+        {
+          "description": "The person clicked and wants to unlock the app: with a finger where they are, or with the password\nin the window of the app.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "askToUnlock"
+            },
+            "withBiometrics": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "withBiometrics"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "request": {
+              "$ref": "#/$defs/UnlockKeyRequest"
+            },
+            "type": {
+              "type": "string",
+              "const": "requestUnlockKey"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "request"
+          ]
+        },
+        {
+          "description": "The person has locked the extension.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "lock"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "Somebody uses the extension, so the app does not lock itself.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "noteUse"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        }
+      ]
+    },
     "TotpAlgorithm": {
       "type": "string",
       "enum": [
@@ -11165,6 +11523,31 @@
         "address",
         "userName",
         "password"
+      ]
+    },
+    "UnlockKeyRequest": {
+      "description": "The browser extension asks the desktop app for the Master Unlock Key of one Account (ADR 0004).\nWhoever passes this on learns nothing from it.",
+      "type": "object",
+      "properties": {
+        "publicKey": {
+          "type": "string"
+        },
+        "requestId": {
+          "type": "string"
+        },
+        "serverUrl": {
+          "type": "string"
+        },
+        "userId": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "requestId",
+        "serverUrl",
+        "userId",
+        "publicKey"
       ]
     },
     "UnreadableItem": {

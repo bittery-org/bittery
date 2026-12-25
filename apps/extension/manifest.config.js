@@ -8,6 +8,9 @@ const { version } = JSON.parse(
 );
 
 export default defineManifest({
+	// Gives the Extension the same id on every computer, so that the desktop app knows it. The private
+	// half was thrown away. A store has a key of its own and does not take this one.
+	key: "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAjqFp9zztfRenuQzYbOnnZwZeEFi5NicBwWo+i3ifo/OTQNoLdY7PtmHIYQTX53sEGY0EdZRPa9U7TFfuUBTycL2WZXtCPsHAAxzRy15kdIlqM3xU5kjVSxBLCoRb00GLBGH5HDlUFHqqrCBHFSAwcsF+vn90EqLNH0nPq2JIQntgLPSNJzRRCz0hNlc9MWnCXp1W5joCrFIz+4uR4e/I7r7gxKc9Azb9v00jNhJkL0cZFtcX+JL4fRm5MshTJF2uqVUDx/562D9kFCzpnOsZZAFHTgYyjDMTITSvCbDyuTltqIrww0WQRQHkvP3CifUblyj6y1S4ggGedjrA3xrR2QIDAQAB",
 	manifest_version: 3,
 	default_locale: "en",
 	name: "__MSG_extName__",
@@ -15,7 +18,12 @@ export default defineManifest({
 	description: "__MSG_extDescription__",
 	// 127 is the first one that opens the window by itself, for a passkey.
 	minimum_chrome_version: "127",
-	permissions: ["clipboardWrite", "offscreen", "unlimitedStorage"],
+	permissions: [
+		"clipboardWrite",
+		"nativeMessaging",
+		"offscreen",
+		"unlimitedStorage",
+	],
 	host_permissions: ["<all_urls>"],
 	action: {
 		default_popup: "popup.html",

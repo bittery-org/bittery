@@ -13,6 +13,10 @@ Runtime, which runs in a Worker of an offscreen document. What is open is gone w
 A website and the scripts in it get answers only for their own address, which the browser names, and only the values that a
 person chose for them.
 
+With the desktop app on the same computer both lock and open together
+([ADR 0004](../../docs/adr/0004-reachable-desktop-app-owns-lock-state.md)). `src/runtime/app-link.ts` carries the messages,
+the service worker passes them on, and Core decides.
+
 ## Working on it
 
 ```bash
@@ -20,6 +24,7 @@ pnpm --filter extension dev            # builds into dist and keeps up with chan
 pnpm --filter extension build:release  # what is released
 pnpm --filter extension test           # without a browser
 pnpm --filter extension test:e2e       # in Chrome with a Server, needs pnpm db:start
+pnpm --filter extension test:e2e:desktop  # the same with the desktop app, which it builds
 ```
 
 In `chrome://extensions`, switch on "Developer mode" and load `apps/extension/dist` with "Load unpacked".
@@ -27,6 +32,7 @@ In `chrome://extensions`, switch on "Developer mode" and load `apps/extension/di
 | Permission | What for |
 | --- | --- |
 | `offscreen` | The document of the Runtime |
+| `nativeMessaging` | The connection to the desktop app |
 | `clipboardWrite` | Copying, and clearing a password after 30 seconds |
 | `unlimitedStorage` | The browser must not throw away changes that wait for the Server |
 | all websites | Filling in, saving, passkeys, and the address of the page below the window |

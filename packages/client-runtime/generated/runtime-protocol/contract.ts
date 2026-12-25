@@ -1,6 +1,23 @@
 /* eslint-disable */
 /* This file is generated. Do not edit. */
 
+/**
+ * What the desktop app sends to the browser extension.
+ */
+export type FromDesktopApp = ({
+accounts: DesktopAppAccount[]
+/**
+ * Set when a finger or a face would open an Account there now.
+ */
+biometrics: (BiometricHardware | null)
+colors: AppColors
+type: "state"
+} | {
+answer: SealedUnlockKey
+type: "unlockKey"
+})
+export type BiometricKind = ("touchId" | "faceId" | "windowsHello" | "fingerprint" | "face" | "other")
+export type AppColors = ("light" | "dark" | "system")
 export type ObservationRequest = ({
 accountId: string
 type: "travelMode"
@@ -270,6 +287,9 @@ type: "biometricEnabled"
 accounts: BiometricAccountUnlock[]
 type: "biometricUnlock"
 } | {
+requests: UnlockKeyRequest[]
+type: "unlockKeysRequested"
+} | {
 periodMs: string
 type: "masterPasswordReentryPeriod"
 } | {
@@ -388,6 +408,9 @@ links: ShareLinkSummary[]
 type: "itemShareLinks"
 } | {
 type: "noted"
+} | {
+passwords: MadePassword[]
+type: "madePasswords"
 } | {
 type: "filledIn"
 /**
@@ -528,7 +551,6 @@ export type VaultColor = ("teal" | "blue" | "green" | "ochre" | "orange" | "red"
 export type VaultProjectionRole = ("owner" | "admin" | "member" | "read-only")
 export type VaultProjectionType = ("personal" | "team")
 export type BiometricFailure = (("unavailable" | "notEnrolled" | "notEnabled" | "passwordRequired" | "cancelled" | "failed" | "lockedOut" | "accountChanged" | "travelUnverified" | "storageUnavailable") | "enrollmentChanged")
-export type BiometricKind = ("touchId" | "faceId" | "windowsHello" | "fingerprint" | "face" | "other")
 /**
  * What is at an address that somebody typed.
  */
@@ -1015,6 +1037,17 @@ accountIds: string[]
 promptMessage: string
 type: "biometricUnlockAccounts"
 } | {
+accounts: (DesktopAppAccount[] | null)
+asker: string
+type: "followDesktopApp"
+} | {
+accountId: string
+asker: string
+type: "requestUnlockKey"
+} | {
+answer: SealedUnlockKey
+type: "unlockWithKey"
+} | {
 periodMs: string
 type: "setMasterPasswordReentryPeriod"
 } | {
@@ -1116,20 +1149,16 @@ accountId: string
 draft: EditableItemDraft
 guard: ItemEditGuard
 itemId: string
+/**
+ * The credential IDs of passkeys that the Login loses with this edit. All others stay with it.
+ */
+removedPasskeys?: string[]
 type: "updateItem"
 } | {
 accountId: string
 draft: EditableItemDraft
 guard: ItemEditGuard
 type: "checkItemDraft"
-} | {
-accountId: string
-credentialId: string
-guard: ItemEditGuard
-itemId: string
-publicKeyFingerprint: string
-rpId: string
-type: "removePasskey"
 } | {
 address: string
 type: "findLogins"
@@ -1230,6 +1259,18 @@ type: "noteItemUsed"
 accountId: string
 type: "noteVaultOpened"
 vaultId: string
+} | {
+accountId: string
+/**
+ * The page that it is for, if the host knows it. Core keeps only the website.
+ */
+address: (string | null)
+password: string
+type: "noteMadePassword"
+waitsFor: (string | null)
+} | {
+accountId: string
+type: "readMadePasswords"
 } | {
 accountId: string
 isOn: boolean
@@ -1411,12 +1452,50 @@ lastName: string
 line: "personName"
 })
 export type ShareExpiration = ("1hour" | "1day" | "7days" | "14days" | "30days")
+/**
+ * What the browser extension sends to the desktop app.
+ */
+export type ToDesktopApp = ({
+type: "askToUnlock"
+withBiometrics: boolean
+} | {
+request: UnlockKeyRequest
+type: "requestUnlockKey"
+} | {
+type: "lock"
+} | {
+type: "noteUse"
+})
 
 export interface RuntimeProtocolContract {
+from_desktop_app: FromDesktopApp
 observation: ObservationRequest
 outcome: RuntimeOutcome
 projection: RuntimeProjection
 request: RuntimeRequest
+to_desktop_app: ToDesktopApp
+}
+/**
+ * An Account of the desktop app, as the browser extension hears of it (ADR 0004). Every Device has its
+ * own `AccountId`, so the Server and the user say which one it is.
+ */
+export interface DesktopAppAccount {
+isOpen: boolean
+serverUrl: string
+userId: string
+}
+export interface BiometricHardware {
+hasHardware: boolean
+isEnrolled: boolean
+kind: (BiometricKind | null)
+}
+/**
+ * The answer. It opens once, for the one that asked and only for a short time.
+ */
+export interface SealedUnlockKey {
+publicKey: string
+requestId: string
+sealed: string
 }
 /**
  * What became of one person and one Vault.
@@ -1888,17 +1967,22 @@ accountId: string
 enabled: boolean
 failure: (BiometricFailure | null)
 }
-export interface BiometricHardware {
-hasHardware: boolean
-isEnrolled: boolean
-kind: (BiometricKind | null)
-}
 export interface BiometricAccountUnlock {
 accountId: string
 /**
  * None means the explicitly requested Account unlocked successfully.
  */
 failure: (BiometricFailure | null)
+}
+/**
+ * The browser extension asks the desktop app for the Master Unlock Key of one Account (ADR 0004).
+ * Whoever passes this on learns nothing from it.
+ */
+export interface UnlockKeyRequest {
+publicKey: string
+requestId: string
+serverUrl: string
+userId: string
 }
 /**
  * One Account as "Reset local data" names it.
@@ -1961,6 +2045,22 @@ isOneTimeUse: boolean
 lastAccessedAt: (string | null)
 maxAccessCount: (number | null)
 status: ShareLinkStatus
+}
+/**
+ * A password that Bittery made lately and somebody took along. It is on this Device only.
+ */
+export interface MadePassword {
+password: string
+/**
+ * When somebody took it along last.
+ */
+usedAt: string
+/**
+ * The Item that still has its old password. The website may have this one already, so the person has
+ * to save it.
+ */
+waitsFor?: (string | null)
+website?: (string | null)
 }
 /**
  * One value that goes into a page.
@@ -2351,10 +2451,6 @@ createdAt: string
 credentialId: string
 lastUsedAt?: (string | null)
 publicKey: string
-/**
- * Stale-selection evidence over the exact persisted public-key String, not a trust root.
- */
-publicKeyFingerprint: string
 rpId: string
 rpName: string
 signCount: number
@@ -2644,6 +2740,11 @@ export interface AccountStatus {
 access: AccountAccessState
 accountId: string
 displayIdentity?: (AccountDisplayIdentity | null)
+/**
+ * Set in the browser extension while the desktop app has this Account and can be reached. Then the
+ * app decides whether it is open, and nobody types a master password here.
+ */
+inDesktopApp?: (AccountAccessState | null)
 /**
  * Unsent changes that could not be read any more, until the person has seen the notice.
  */

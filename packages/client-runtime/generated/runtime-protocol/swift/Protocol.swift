@@ -29,6 +29,7 @@ struct AccountStatus: Decodable, Hashable, Sendable, Unprinted {
 	var access: AccountAccessState
 	var accountId: String
 	var displayIdentity: AccountDisplayIdentity? = nil
+	var inDesktopApp: AccountAccessState? = nil
 	var lostChanges: Int = 0
 	var offline: OfflineStatus? = nil
 	var replicaRevision: String
@@ -43,6 +44,7 @@ extension AccountStatus {
 		access = try fields.decode(AccountAccessState.self, forKey: .access)
 		accountId = try fields.decode(String.self, forKey: .accountId)
 		displayIdentity = try fields.decodeIfPresent(AccountDisplayIdentity.self, forKey: .displayIdentity)
+		inDesktopApp = try fields.decodeIfPresent(AccountAccessState.self, forKey: .inDesktopApp)
 		lostChanges = try fields.decodeIfPresent(Int.self, forKey: .lostChanges) ?? 0
 		offline = try fields.decodeIfPresent(OfflineStatus.self, forKey: .offline)
 		replicaRevision = try fields.decode(String.self, forKey: .replicaRevision)
@@ -52,7 +54,7 @@ extension AccountStatus {
 	}
 
 	private enum CodingKeys: String, CodingKey {
-		case access, accountId, displayIdentity, lostChanges, offline, replicaRevision, unsavedChanges, unsentChanges, waitingReason
+		case access, accountId, displayIdentity, inDesktopApp, lostChanges, offline, replicaRevision, unsavedChanges, unsentChanges, waitingReason
 	}
 }
 
@@ -742,6 +744,13 @@ struct LocalDataAccount: Decodable, Hashable, Sendable, Unprinted {
 	var unsentChanges: Int?
 }
 
+struct MadePassword: Decodable, Hashable, Sendable, Unprinted {
+	var password: String
+	var usedAt: String
+	var waitsFor: String? = nil
+	var website: String? = nil
+}
+
 struct NewPassword: Decodable, Hashable, Sendable, Unprinted {
 	var password: String
 	var recipe: PasswordRecipe
@@ -1015,7 +1024,6 @@ struct PublicPasskey: Decodable, Hashable, Sendable, Unprinted {
 	var credentialId: String
 	var lastUsedAt: String? = nil
 	var publicKey: String
-	var publicKeyFingerprint: String
 	var rpId: String
 	var rpName: String
 	var signCount: Int
@@ -1144,7 +1152,7 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 	case lock(accountId: String)
 	case removeAccount(accountId: String)
 	case createItem(accountId: String, draft: EditableItemDraft, vaultId: String)
-	case updateItem(accountId: String, draft: EditableItemDraft, guard: ItemEditGuard, itemId: String)
+	case updateItem(accountId: String, draft: EditableItemDraft, guard: ItemEditGuard, itemId: String, removedPasskeys: [String] = [])
 	case setLoginPassword(accountId: String, itemId: String, password: String)
 	case duplicateItem(accountId: String, sourceGuard: ItemDuplicateGuard, sourceItemId: String, title: String)
 	case setItemFavorite(accountId: String, favorite: Bool, itemId: String)
@@ -1155,6 +1163,8 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 	case readItemValue(accountId: String, itemId: String, step: ItemStep)
 	case noteItemUsed(accountId: String, itemId: String)
 	case noteVaultOpened(accountId: String, vaultId: String)
+	case noteMadePassword(accountId: String, address: String?, password: String, waitsFor: String?)
+	case readMadePasswords(accountId: String)
 	case setLeakCheck(accountId: String, isOn: Bool)
 	case trashItem(accountId: String, itemId: String)
 	case restoreItem(accountId: String, itemId: String)
@@ -1266,12 +1276,13 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 			try fields.encode(accountId, forKey: .accountId)
 			try fields.encode(draft, forKey: .draft)
 			try fields.encode(vaultId, forKey: .vaultId)
-		case let .updateItem(accountId, draft, `guard`, itemId):
+		case let .updateItem(accountId, draft, `guard`, itemId, removedPasskeys):
 			try fields.encode("updateItem", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
 			try fields.encode(draft, forKey: .draft)
 			try fields.encode(`guard`, forKey: .`guard`)
 			try fields.encode(itemId, forKey: .itemId)
+			try fields.encode(removedPasskeys, forKey: .removedPasskeys)
 		case let .setLoginPassword(accountId, itemId, password):
 			try fields.encode("setLoginPassword", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
@@ -1320,6 +1331,15 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 			try fields.encode("noteVaultOpened", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
 			try fields.encode(vaultId, forKey: .vaultId)
+		case let .noteMadePassword(accountId, address, password, waitsFor):
+			try fields.encode("noteMadePassword", forKey: .type)
+			try fields.encode(accountId, forKey: .accountId)
+			try fields.encode(address, forKey: .address)
+			try fields.encode(password, forKey: .password)
+			try fields.encode(waitsFor, forKey: .waitsFor)
+		case let .readMadePasswords(accountId):
+			try fields.encode("readMadePasswords", forKey: .type)
+			try fields.encode(accountId, forKey: .accountId)
 		case let .setLeakCheck(accountId, isOn):
 			try fields.encode("setLeakCheck", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
@@ -1391,7 +1411,7 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 	}
 
 	private enum CodingKeys: String, CodingKey {
-		case `guard`, accountId, accountIds, address, attachmentId, category, contentType, draft, email, enabled, favorite, fileSize, insecureTransportConfirmed, isOn, itemId, keep, kind, link, linkId, masterPassword, name, operationId, password, periodMs, promptMessage, query, recipe, secretKey, serverUrl, sourceGuard, sourceItemId, step, targetVaultId, text, timeoutMs, title, type, vaultId, written
+		case `guard`, accountId, accountIds, address, attachmentId, category, contentType, draft, email, enabled, favorite, fileSize, insecureTransportConfirmed, isOn, itemId, keep, kind, link, linkId, masterPassword, name, operationId, password, periodMs, promptMessage, query, recipe, removedPasskeys, secretKey, serverUrl, sourceGuard, sourceItemId, step, targetVaultId, text, timeoutMs, title, type, vaultId, waitsFor, written
 	}
 }
 
@@ -1425,6 +1445,7 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 	case shareLinkRefused(reason: ShareRefusal)
 	case itemShareLinks(accountId: String, baseShareUrl: String, itemId: String, links: [ShareLinkSummary])
 	case noted
+	case madePasswords(passwords: [MadePassword])
 	case itemsFound(found: ItemSearchResult)
 	case itemValueRead(String)
 	case itemValuesSuggested(suggestions: ItemSuggestions)
@@ -1471,6 +1492,7 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 		case "shareLinkRefused": self = try .shareLinkRefused(reason: fields.decode(ShareRefusal.self, forKey: .reason))
 		case "itemShareLinks": self = try .itemShareLinks(accountId: fields.decode(String.self, forKey: .accountId), baseShareUrl: fields.decode(String.self, forKey: .baseShareUrl), itemId: fields.decode(String.self, forKey: .itemId), links: fields.decode([ShareLinkSummary].self, forKey: .links))
 		case "noted": self = .noted
+		case "madePasswords": self = try .madePasswords(passwords: fields.decode([MadePassword].self, forKey: .passwords))
 		case "itemsFound": self = try .itemsFound(found: fields.decode(ItemSearchResult.self, forKey: .found))
 		case "itemValueRead": self = try .itemValueRead(fields.decode(String.self, forKey: .value))
 		case "itemValuesSuggested": self = try .itemValuesSuggested(suggestions: fields.decode(ItemSuggestions.self, forKey: .suggestions))
@@ -1489,7 +1511,7 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 	}
 
 	private enum CodingKeys: String, CodingKey {
-		case access, accountId, accounts, answer, attachmentId, baseShareUrl, code, count, enabled, failures, field, found, hardware, hint, inactivityTimeoutMs, itemId, itemIds, kit, link, linkId, links, logs, made, masterPasswordReentryPeriodMs, operationId, periodMs, reason, rejectionCode, replicaRevision, restartRequired, scope, setup, status, strength, suggestions, type, userId, value, vaultId
+		case access, accountId, accounts, answer, attachmentId, baseShareUrl, code, count, enabled, failures, field, found, hardware, hint, inactivityTimeoutMs, itemId, itemIds, kit, link, linkId, links, logs, made, masterPasswordReentryPeriodMs, operationId, passwords, periodMs, reason, rejectionCode, replicaRevision, restartRequired, scope, setup, status, strength, suggestions, type, userId, value, vaultId
 	}
 }
 

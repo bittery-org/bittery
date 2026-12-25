@@ -1,7 +1,7 @@
 use crate::server_contract::VaultColor;
 use crate::wire::{decimal_i64, decimal_u64};
 use serde::{Deserialize, Deserializer, Serialize};
-use sha2::{Digest, Sha256};
+
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
@@ -10,12 +10,14 @@ use std::{collections::BTreeMap, fmt};
 use tokio::sync::watch;
 use zeroize::{Zeroize, ZeroizeOnDrop};
 mod current_user;
+mod desktop_app;
 mod device_sessions;
 mod give_access;
 mod invitations;
 mod item_form;
 mod item_list;
 mod logins;
+mod made_passwords;
 mod my_invitations;
 mod passkeys;
 #[cfg(feature = "mobile")]
@@ -23,7 +25,9 @@ mod password_report;
 mod server_search;
 mod team_admin;
 mod team_page;
+mod unlock_handover;
 pub use current_user::{CurrentUserData, EmergencyKit};
+pub use desktop_app::{AppColors, DesktopAppAccount, FromDesktopApp, ToDesktopApp};
 pub use device_sessions::DeviceSession;
 pub use give_access::{GivenAccess, KeyWords, NamedVaultAccess, VaultAccess};
 pub use invitations::{InvitationAdminAction, InvitationToken};
@@ -36,6 +40,7 @@ pub use item_list::{
 pub use logins::{
     FilledValue, LoginForPage, LoginsForPage, PageValue, SimilarLogin, TypedLogin, WhatToSave,
 };
+pub use made_passwords::MadePassword;
 pub use my_invitations::{MyInvitationAction, MyTeamInvitation};
 pub use passkeys::{
     CreatedPasskey, NewPasskey, PasskeyAssertion, PasskeyChoice, PasskeyPlace, PasskeyUse,
@@ -56,6 +61,7 @@ pub use team_page::{
     TeamPageData, TeamPageDetails, TeamPageFieldError, TeamPageInvitation, TeamPageLockedAccount,
     TeamPageMember, TeamPageProblem, TeamPageRole, TeamPageUser,
 };
+pub use unlock_handover::{SealedUnlockKey, UnlockKeyRequest};
 
 macro_rules! string_id {
     ($name:ident) => {
@@ -516,6 +522,23 @@ pub enum RuntimeRequest {
         account_ids: Vec<AccountId>,
         prompt_message: String,
     },
+    /// In the browser extension: what the desktop app says about its Accounts, always all of it. `None`
+    /// means that it cannot be reached any more. The answer is `UnlockKeysRequested` for what is open
+    /// there and may open here by itself. `asker` is what the app verifies this program as.
+    FollowDesktopApp {
+        asker: String,
+        accounts: Option<Vec<DesktopAppAccount>>,
+    },
+    /// The same for one Account after a click of the person. What the app answers goes into
+    /// `UnlockWithKey` within 30 seconds.
+    RequestUnlockKey {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        asker: String,
+    },
+    /// Answers `AccessChanged`. `AccessDenied` means that the answer opens nothing, and
+    /// `AuthenticationRequired` that this Device needs the password.
+    UnlockWithKey { answer: SealedUnlockKey },
     SetMasterPasswordReentryPeriod {
         #[serde(with = "decimal_i64")]
         #[cfg_attr(
@@ -658,6 +681,9 @@ pub enum RuntimeRequest {
         #[serde(deserialize_with = "deserialize_editable_item_draft")]
         #[cfg_attr(feature = "generators", schemars(with = "EditableItemDraft"))]
         draft: ItemDraft,
+        /// The credential IDs of passkeys that the Login loses with this edit. All others stay with it.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        removed_passkeys: Vec<String>,
     },
     /// Whether `UpdateItem` would take this form. A host asks before it changes the files of the Item,
     /// because a file that is gone does not come back with the form.
@@ -668,15 +694,6 @@ pub enum RuntimeRequest {
         #[serde(deserialize_with = "deserialize_editable_item_draft")]
         #[cfg_attr(feature = "generators", schemars(with = "EditableItemDraft"))]
         draft: ItemDraft,
-    },
-    RemovePasskey {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
-        account_id: AccountId,
-        item_id: String,
-        guard: ItemEditGuard,
-        rp_id: String,
-        credential_id: String,
-        public_key_fingerprint: String,
     },
     /// The Logins that belong to the page at `address`, in every open Account. The host takes it from
     /// the browser or the system. What a page may get still needs a choice of the person.
@@ -809,6 +826,28 @@ pub enum RuntimeRequest {
         #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         vault_id: String,
+    },
+    /// Somebody takes a password along that Bittery made: they copy it, fill it in or save it. Not for one
+    /// that was only tried. It stays on this Device for 30 days, the last 20 of them
+    /// and every one that an Item still waits for.
+    ///
+    /// `waits_for` is the Login that it is meant for. It waits until that has another password than now.
+    /// The same password once more without it means that nothing waits any more.
+    NoteMadePassword {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        password: crate::SecretString,
+        /// The page that it is for, if the host knows it. Core keeps only the website.
+        #[serde(default)]
+        address: Option<String>,
+        #[serde(default)]
+        waits_for: Option<String>,
+    },
+    /// Answers `MadePasswords`, the last one first.
+    ReadMadePasswords {
+        #[cfg_attr(feature = "generators", schemars(with = "String"))]
+        account_id: AccountId,
     },
     /// Whether Core asks Have I Been Pwned about the passwords on this Device. It sends five characters
     /// of a hash, and the service sees the address of this Device.
@@ -1178,6 +1217,13 @@ impl fmt::Debug for RuntimeRequest {
             Self::BiometricUnlock { .. } | Self::BiometricUnlockAccounts { .. } => {
                 formatter.write_str("BiometricUnlock([redacted scope])")
             }
+            Self::FollowDesktopApp { .. } => {
+                formatter.write_str("FollowDesktopApp([redacted scope])")
+            }
+            Self::RequestUnlockKey { .. } => {
+                formatter.write_str("RequestUnlockKey([redacted scope])")
+            }
+            Self::UnlockWithKey { .. } => formatter.write_str("UnlockWithKey([redacted scope])"),
             Self::SetMasterPasswordReentryPeriod { period_ms } => formatter
                 .debug_struct("SetMasterPasswordReentryPeriod")
                 .field("period_ms", period_ms)
@@ -1277,15 +1323,6 @@ impl fmt::Debug for RuntimeRequest {
                 .field("item_id", item_id)
                 .field("draft", draft)
                 .finish(),
-            Self::RemovePasskey {
-                account_id,
-                item_id,
-                ..
-            } => formatter
-                .debug_struct("RemovePasskey")
-                .field("account_id", account_id)
-                .field("item_id", item_id)
-                .finish(),
             Self::DuplicateItem {
                 account_id,
                 source_item_id,
@@ -1317,6 +1354,8 @@ impl fmt::Debug for RuntimeRequest {
             | Self::CreatePasskey { .. } => formatter.write_str("Passkeys([redacted])"),
             Self::NoteItemUsed { .. } => formatter.write_str("NoteItemUsed([redacted])"),
             Self::NoteVaultOpened { .. } => formatter.write_str("NoteVaultOpened([redacted])"),
+            Self::NoteMadePassword { .. } => formatter.write_str("NoteMadePassword([redacted])"),
+            Self::ReadMadePasswords { .. } => formatter.write_str("ReadMadePasswords([redacted])"),
             Self::SetLeakCheck { is_on, .. } => formatter
                 .debug_struct("SetLeakCheck")
                 .field("is_on", is_on)
@@ -1547,9 +1586,12 @@ impl RuntimeRequest {
             | Self::QuickUnlockAccounts { .. }
             | Self::BiometricAvailability { .. }
             | Self::BiometricUnlockAccounts { .. }
+            | Self::FollowDesktopApp { .. }
+            | Self::UnlockWithKey { .. }
             | Self::SetMasterPasswordReentryPeriod { .. } => None,
             Self::SetBiometricEnabled { account_id, .. }
-            | Self::BiometricUnlock { account_id, .. } => Some(account_id),
+            | Self::BiometricUnlock { account_id, .. }
+            | Self::RequestUnlockKey { account_id, .. } => Some(account_id),
             Self::QuickUnlock { account_id, .. } | Self::DeviceSetup { account_id } => {
                 Some(account_id)
             }
@@ -1564,7 +1606,6 @@ impl RuntimeRequest {
             | Self::ImportItems { account_id, .. }
             | Self::UpdateItem { account_id, .. }
             | Self::CheckItemDraft { account_id, .. }
-            | Self::RemovePasskey { account_id, .. }
             | Self::FillIn { account_id, .. }
             | Self::SetLoginAddress { account_id, .. }
             | Self::SetLoginPassword { account_id, .. }
@@ -1574,6 +1615,8 @@ impl RuntimeRequest {
             | Self::SetItemFavorite { account_id, .. }
             | Self::NoteItemUsed { account_id, .. }
             | Self::NoteVaultOpened { account_id, .. }
+            | Self::NoteMadePassword { account_id, .. }
+            | Self::ReadMadePasswords { account_id }
             | Self::NotePasswordHandled { account_id, .. }
             | Self::SetLeakCheck { account_id, .. }
             | Self::SearchItems { account_id, .. }
@@ -2222,8 +2265,6 @@ pub struct PublicPasskey {
     pub user_name: String,
     pub user_display_name: String,
     pub public_key: String,
-    /// Stale-selection evidence over the exact persisted public-key String, not a trust root.
-    pub public_key_fingerprint: String,
     #[cfg_attr(feature = "generators", schemars(schema_with = "plain_i32_schema"))]
     pub algorithm: i32,
     #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
@@ -2252,7 +2293,6 @@ impl From<&Passkey> for PublicPasskey {
             user_name: value.user_name.clone(),
             user_display_name: value.user_display_name.clone(),
             public_key: value.public_key.clone(),
-            public_key_fingerprint: public_key_fingerprint(&value.public_key),
             algorithm: value.algorithm,
             sign_count: value.sign_count,
             transports: value.transports.clone(),
@@ -2262,25 +2302,6 @@ impl From<&Passkey> for PublicPasskey {
             status_reason: value.status_reason,
             status_updated_at: value.status_updated_at.clone(),
         }
-    }
-}
-
-pub(crate) fn public_key_fingerprint(public_key: &str) -> String {
-    hex::encode(Sha256::digest(public_key.as_bytes()))
-}
-
-#[cfg(test)]
-mod public_key_fingerprint_tests {
-    #[test]
-    fn hashes_exact_utf8_bytes_in_lowercase_hex() {
-        assert_eq!(
-            super::public_key_fingerprint("abc"),
-            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-        );
-        assert_ne!(
-            super::public_key_fingerprint("abc"),
-            super::public_key_fingerprint("ABC")
-        );
     }
 }
 
@@ -2791,6 +2812,10 @@ pub enum RuntimeResponse {
     BiometricUnlock {
         accounts: Vec<BiometricAccountUnlock>,
     },
+    /// The host passes these on to the desktop app.
+    UnlockKeysRequested {
+        requests: Vec<UnlockKeyRequest>,
+    },
     MasterPasswordReentryPeriod {
         #[serde(with = "decimal_i64")]
         #[cfg_attr(
@@ -2963,6 +2988,9 @@ pub enum RuntimeResponse {
     },
     /// This Device remembers it.
     Noted,
+    MadePasswords {
+        passwords: Vec<MadePassword>,
+    },
     FilledIn {
         /// Only what was asked for and what the Item has.
         values: Vec<FilledValue>,
@@ -3876,6 +3904,10 @@ pub struct AccountStatus {
     /// Set while the Server does not answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub offline: Option<OfflineStatus>,
+    /// Set in the browser extension while the desktop app has this Account and can be reached. Then the
+    /// app decides whether it is open, and nobody types a master password here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub in_desktop_app: Option<AccountAccessState>,
 }
 
 /// The person sees what was complete at some time. A change after that may be missing.
@@ -4110,6 +4142,9 @@ struct RuntimeProtocolContract {
     outcome: RuntimeOutcome,
     observation: ObservationRequest,
     projection: RuntimeProjection,
+    // Between the desktop app and the browser extension. The generator loses the name of a type under a doc comment.
+    to_desktop_app: ToDesktopApp,
+    from_desktop_app: FromDesktopApp,
 }
 
 #[cfg(feature = "generators")]

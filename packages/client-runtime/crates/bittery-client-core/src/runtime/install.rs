@@ -139,6 +139,11 @@ impl Runtime {
             let state = self.require_snapshot(&account_id)?;
             if let Err(error) = self.open_session(alive.clone(), &state, keys) {
                 self.publish_all();
+                // The desktop app has it locked. Somebody is signed in all the same, and it opens together
+                // with the app.
+                if error.code == RuntimeErrorCode::AccessDenied {
+                    return Ok(account_id);
+                }
                 return Err(error);
             }
             account_id

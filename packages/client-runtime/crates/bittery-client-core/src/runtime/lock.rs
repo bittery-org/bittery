@@ -3,7 +3,7 @@
 //!
 //! A Lock does not touch the accepted work: it is encrypted, still waits here, and is sent all the same.
 //! After a Sign out nothing is left of it.
-use super::session::{AccountAccess, Ended};
+use super::session::{AccountAccess, Ended, Storing};
 use super::*;
 
 /// A Session that the Server has not been told about yet. It lives in memory for one attempt.
@@ -34,7 +34,7 @@ impl Runtime {
             closed.extend(taken.map(|taken| (account_id, taken)));
         }
         let mut result = Ok(());
-        for (account_id, (held_number, ended)) in closed {
+        for (account_id, (held_number, ended, _storing)) in closed {
             ended.gone().await;
             let raised = async {
                 let _storage = self.storage_of(account_id).await?;
@@ -74,7 +74,9 @@ impl Runtime {
     ) -> Result<(), RuntimeError> {
         // No key is left when this answers, and the request to the Server goes on without the host.
         let signed_out = AccountAccessState::SignedOut;
-        let Some((held_number, ended)) = self.take_session(account_id, Some(signed_out))? else {
+        let Some((held_number, ended, _storing)) =
+            self.take_session(account_id, Some(signed_out))?
+        else {
             return Ok(());
         };
         ended.gone().await;
@@ -106,7 +108,7 @@ impl Runtime {
         &self,
         account_id: &AccountId,
         closed_as: Option<AccountAccessState>,
-    ) -> Result<Option<(Option<u64>, Ended)>, RuntimeError> {
+    ) -> Result<Option<(Option<u64>, Ended, Storing)>, RuntimeError> {
         self.ensure_open()?;
         let mut access = self.access();
         super::session::require_staying(&access, Some(account_id))?;
@@ -121,8 +123,9 @@ impl Runtime {
         if closed_as.is_some() {
             access.account(account_id).waiting_reason = None;
         }
+        let storing = access.account(account_id).begin_storing();
         self.publish_in(&mut access);
-        Ok(Some((held_number, ended)))
+        Ok(Some((held_number, ended, storing)))
     }
 
     /// Every other tab finds the Lock here with its next change, also when it missed the message. Two

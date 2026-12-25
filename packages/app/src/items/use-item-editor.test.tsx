@@ -73,6 +73,7 @@ const shown = {
 const files = { added: [], renamed: [], removed: [] };
 const typed: ItemChange = {
 	data: { title: "Typed" },
+	removedPasskeys: [],
 	files,
 	vaultId: "vault",
 };
@@ -91,7 +92,7 @@ test("a form sends what the Item was when it opened", async () => {
 	form.rerender();
 	await act(() => form.result.current.submit(typed, done));
 	expect(updateItem.mock.calls).toEqual([
-		[{ item: shown.projection, data: typed.data }],
+		[{ item: shown.projection, data: typed.data, removedPasskeys: [] }],
 	]);
 	expect(success).toHaveBeenCalledWith("item_changes_saved");
 	expect(form.result.current.item).toBeNull();

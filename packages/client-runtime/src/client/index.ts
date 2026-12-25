@@ -9,12 +9,14 @@ import type {
 	AccountUnlockResult,
 	CreatedPasskey,
 	CreateShareDraft,
+	DesktopAppAccount,
 	FilledValue,
 	ItemDraftField,
 	ItemSuggestions,
 	ItemsProjection,
 	LocalDataAccount,
 	LoginsForPage,
+	MadePassword,
 	NewPasskey,
 	ObservationRequest,
 	OperationsProjection,
@@ -25,8 +27,10 @@ import type {
 	RuntimeRequest,
 	RuntimeResponse,
 	RuntimeStatusProjection,
+	SealedUnlockKey,
 	TotpSetup,
 	TravelModeProjection,
+	UnlockKeyRequest,
 	VaultAccess,
 	VaultExport,
 	WhatToSave,
@@ -54,13 +58,16 @@ import {
 export type {
 	Address,
 	AuthenticatorItemData,
+	BiometricHardware,
 	CreatedPasskey,
 	CreateVaultType,
 	CreditCardItemData,
+	DesktopAppAccount,
 	DuplicateSourceGuard,
 	EditableItemDraft,
 	EditableLoginItemData,
 	FilledValue,
+	FromDesktopApp,
 	IdentityItemData,
 	ImportItemDraft,
 	ItemAuthor,
@@ -74,6 +81,7 @@ export type {
 	LoginForPage,
 	LoginItemData,
 	LoginsForPage,
+	MadePassword,
 	OperationProjection,
 	OperationsProjection,
 	PageValue,
@@ -87,12 +95,15 @@ export type {
 	PublicItemDraft,
 	PublicLoginItemData,
 	PublicPasskey,
+	SealedUnlockKey,
 	SecureNoteItemData,
 	ShareAccessLog,
 	ShareLinkSummary,
+	ToDesktopApp,
 	TotpAlgorithm,
 	TotpDigits,
 	TotpSetup,
+	UnlockKeyRequest,
 	VaultAccess,
 	VaultColor,
 	VaultExport,
@@ -237,10 +248,6 @@ export type CreateItemInput = Omit<
 >;
 export type UpdateItemInput = Omit<
 	Extract<RuntimeRequest, { type: "updateItem" }>,
-	"type"
->;
-export type RemovePasskeyInput = Omit<
-	Extract<RuntimeRequest, { type: "removePasskey" }>,
 	"type"
 >;
 export type DuplicateItemInput = Omit<
@@ -903,6 +910,26 @@ export interface RuntimeClient {
 		input: { accountIds: string[]; promptMessage: string },
 		options?: RuntimeCallOptions,
 	): Promise<readonly RuntimeBiometricUnlock[]>;
+	/**
+	 * In the browser extension: what the desktop app says about its Accounts, or `null` when it is out of
+	 * reach. The answers go to the app. `asker` is the id of the extension.
+	 */
+	followDesktopApp(
+		asker: string,
+		accounts: DesktopAppAccount[] | null,
+		options?: RuntimeCallOptions,
+	): Promise<readonly UnlockKeyRequest[]>;
+	/** The same for one Account after a click. */
+	requestUnlockKey(
+		asker: string,
+		accountId: string,
+		options?: RuntimeCallOptions,
+	): Promise<readonly UnlockKeyRequest[]>;
+	/** Opens an Account with what the desktop app has answered. */
+	unlockWithKey(
+		answer: SealedUnlockKey,
+		options?: RuntimeCallOptions,
+	): Promise<void>;
 	/** Needs an open Account to switch on. Answers how it is afterwards. */
 	setBiometricEnabled(
 		accountId: string,
@@ -977,7 +1004,7 @@ export interface RuntimeClient {
 	): Promise<RuntimeItemEdit>;
 	/** Throws what `updateItem` would, and saves nothing. Ask before the files of an Item change. */
 	checkItemDraft(
-		input: Omit<UpdateItemInput, "itemId">,
+		input: Omit<UpdateItemInput, "itemId" | "removedPasskeys">,
 		options?: RuntimeCallOptions,
 	): Promise<void>;
 	/** What the form of a new Item can fill in by itself, after somebody wrote in one line of it. */
@@ -999,10 +1026,6 @@ export interface RuntimeClient {
 	readTotpLink(link: string): Promise<TotpSetup | null>;
 	/** The sign that suits a new Vault with this name. */
 	suggestVaultIcon(name: string): Promise<string>;
-	removePasskey(
-		input: RemovePasskeyInput,
-		options?: RuntimeCallOptions,
-	): Promise<RuntimeAccepted>;
 	duplicateItem(
 		input: DuplicateItemInput,
 		options?: RuntimeCallOptions,
@@ -1064,6 +1087,19 @@ export interface RuntimeClient {
 	): Promise<CreatedPasskey | null>;
 	/** Somebody opened a Vault. */
 	noteVaultOpened(accountId: string, vaultId: string): Promise<void>;
+	/**
+	 * Somebody takes a password along that Bittery made, by copying it, filling it in or saving it. It stays
+	 * on this Device for 30 days. With `waitsFor` it waits until that Login has another password than now,
+	 * and the same password once more without it says that nothing waits any more.
+	 */
+	noteMadePassword(
+		input: Omit<Extract<RuntimeRequest, { type: "noteMadePassword" }>, "type">,
+	): Promise<void>;
+	/** The last one first, each with the Login that waits for it. */
+	madePasswords(
+		accountId: string,
+		options?: RuntimeCallOptions,
+	): Promise<readonly MadePassword[]>;
 	/**
 	 * Whether Core asks Have I Been Pwned about the passwords on this Device. Ask the person first: the
 	 * service gets five characters of a hash and sees the address of the Device.
@@ -1692,6 +1728,29 @@ export function createRuntimeClient(
 			);
 			return accounts;
 		},
+		async followDesktopApp(asker, accounts, callOptions) {
+			const { requests } = await call(
+				{ type: "followDesktopApp", asker, accounts },
+				"unlockKeysRequested",
+				callOptions,
+			);
+			return requests;
+		},
+		async requestUnlockKey(asker, accountId, callOptions) {
+			const { requests } = await call(
+				{ type: "requestUnlockKey", asker, accountId },
+				"unlockKeysRequested",
+				callOptions,
+			);
+			return requests;
+		},
+		async unlockWithKey(answer, callOptions) {
+			await call(
+				{ type: "unlockWithKey", answer },
+				"accessChanged",
+				callOptions,
+			);
+		},
 		async setBiometricEnabled(accountId, enabled, callOptions) {
 			const answer = await call(
 				{ type: "setBiometricEnabled", accountId, enabled },
@@ -1907,15 +1966,6 @@ export function createRuntimeClient(
 			);
 			return icon;
 		},
-		async removePasskey(input, callOptions) {
-			return accepted(
-				await call(
-					{ type: "removePasskey", ...input },
-					"accepted",
-					callOptions,
-				),
-			);
-		},
 		async duplicateItem(input, callOptions) {
 			return accepted(
 				await call(
@@ -2007,6 +2057,17 @@ export function createRuntimeClient(
 				"noted",
 				undefined,
 			);
+		},
+		async noteMadePassword(input) {
+			await call({ type: "noteMadePassword", ...input }, "noted", undefined);
+		},
+		async madePasswords(accountId, callOptions) {
+			const { passwords } = await call(
+				{ type: "readMadePasswords", accountId },
+				"madePasswords",
+				callOptions,
+			);
+			return passwords;
 		},
 		async setLeakCheck(accountId, isOn) {
 			await call({ type: "setLeakCheck", accountId, isOn }, "noted", undefined);

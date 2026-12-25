@@ -38,6 +38,7 @@ Finished tickets and older specifications are in Git under the tag `planning-arc
 | Without a connection | The master password opens a Device that has the Account already. |
 | Data leaks | Each Device asks the service itself, with five characters of a hash, and only after the person agreed. |
 | Last used | Stays on each Device; the Server learns nothing about use. |
+| List and search | The phones ask Core. Web, Desktop and Extension arrange and search by themselves, because they hold every Item anyway: with 5,000 Items one key press takes 4 ms there and 45 ms through Core. Both sides read `packages/client-runtime/item-list-cases.json` in their tests, so they show the same. |
 | Trash | Items are deleted for good after 90 days, and the page says so. |
 | Biometrics | Local unlock only ([ADR 0015](../../docs/adr/0015-keep-biometric-unlock-local.md)). |
 | Auto-lock | On every client, 10 minutes by default. |
@@ -50,8 +51,7 @@ Finished tickets and older specifications are in Git under the tag `planning-arc
 2. Review fixes and a simpler Core: [124](issues/124-simplify-core.md)
 3. Web: done, also in the new look of [136](issues/136-new-design.md). What it still misses is in the table below.
 4. Desktop runs on the Runtime. [73](issues/73-desktop-acceptance.md) is what a person has to try.
-5. Extension: it can host the Runtime, and Core has the passkeys. Next is [76](issues/76-extension-cutover.md),
-   then 152 to 156 below
+5. The Extension runs on the Runtime and is connected to Desktop. Next are 152 to 156 below
 6. Clean up: [131](issues/131-one-cargo-workspace.md)
 7. Native apps: [128](issues/128-android-app.md), [129](issues/129-ios-app.md)
 8. Last: [126](issues/126-windows-acceptance.md)
@@ -65,8 +65,7 @@ Before this branch reaches `main`: [135](issues/135-self-hosted-only.md).
 | [151](issues/151-clipboard.md) | A copied password does not stay |
 | [152](issues/152-extension-fills-in.md) to [156](issues/156-extension-small-window.md) | The Extension: filling in, addresses, saving, Basic Auth, the small window |
 
-**The Extension** follows 76: 152, 154 and 155 side by side, then 156. 76 then moves only what the Extension can do today;
-filling in over several steps, the suggested Vault and Basic Auth are in these tickets.
+**The Extension:** 152, 154 and 155 side by side, then 156.
 
 Later and separate: [140](issues/140-for-developers.md) for developers, [157](issues/157-server-away-from-the-internet.md) a
 Server that strangers cannot reach, and then [159](issues/159-railway-template.md) the template for Railway.

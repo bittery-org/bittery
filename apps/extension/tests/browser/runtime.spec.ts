@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { wholeAddress } from "@bittery/shared/server-address";
 import {
 	type BrowserContext,
 	type CDPSession,
@@ -10,10 +11,12 @@ import {
 	test,
 } from "@playwright/test";
 import { build } from "vite";
+import { E2E_DOOR_KEY } from "../../../web/tests/fixtures/door";
 import config, { BUILT_EXTENSION } from "./vite.config";
 import { openWebsite, type Website } from "./website";
 
-const SERVER_URL = "http://localhost:3020";
+const SERVER = "http://localhost:3020";
+const SERVER_URL = wholeAddress(SERVER, E2E_DOOR_KEY);
 const PASSWORD = "correct horse battery staple";
 const OTHER_ACCOUNT = {
 	serverUrl: SERVER_URL,
@@ -73,6 +76,30 @@ const unlock = async (page: Page) =>
 			window.client.quickUnlock({ accountId, masterPassword }),
 		[await accountId(page), PASSWORD],
 	);
+
+test("only the whole address opens the Server, and its secret part is not kept", async () => {
+	const page = await openWindow();
+	const address = page.getByLabel("Address", { exact: true });
+	const go = async (typed: string) => {
+		await address.fill(typed);
+		await page.getByRole("button", { name: "Continue" }).click();
+	};
+	await go(SERVER);
+	await expect(page.getByText("The part after the # is missing")).toBeVisible();
+	await expect(page.getByText("on your Emergency Kit")).toBeVisible();
+	await go(wholeAddress(SERVER, E2E_DOOR_KEY.slice(0, 9)));
+	await expect(page.getByText("is not complete")).toBeVisible();
+	await go(wholeAddress(SERVER, E2E_DOOR_KEY.replace("e2ee", "e2ef")));
+	await expect(page.getByText("does not open the server")).toBeVisible();
+	await go(SERVER_URL);
+	await expect(page.getByLabel("Email")).toBeVisible();
+	await expect(page.locator("main")).toContainText("localhost:3020");
+	await expect(page.locator("main")).not.toContainText(E2E_DOOR_KEY);
+	const kept = await page.evaluate(() => JSON.stringify({ ...localStorage }));
+	expect(kept).toContain(SERVER);
+	expect(kept).not.toContain(E2E_DOOR_KEY.slice(0, 9));
+	await page.close();
+});
 
 test("somebody signs in, locks and unlocks", async () => {
 	const page = await openWindow();

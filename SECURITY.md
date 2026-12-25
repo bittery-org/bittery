@@ -306,7 +306,13 @@ The app has two halves. The page in its window shows what you see. The process b
 
 ### The Browser Extension
 
-The app and the extension are not connected at the moment. The app opens no local endpoint and registers nothing in a browser. The native messaging host (`bittery-native-host`) is still part of the package: it answers every question of the extension with "not available", knows nothing about accounts and connects to nothing.
+While both run, the extension follows the app: what is locked in one is locked in the other, and whoever unlocks the app has unlocked the extension. "Connect to the browser" in the settings of the app turns this off. Then no browser has an entry for the app and nothing listens.
+
+- **What goes over** is which accounts the app has, whether each is open, the look of the app, and, for an account that is open there and signed in to in the extension, its Master Unlock Key. No session token, no password and no Secret Key does.
+- **The key is sealed from one Rust core to the other.** Each request has a new P-256 key pair. HKDF-SHA256 over the shared secret and the Secret Key of the account gives the key for AES-256-GCM. The browser, the service worker of the extension and the native messaging host pass on what they cannot open. An answer counts once, for 30 seconds, and is never stored.
+- **The extension keeps its own session.** While the app has the account, the session token of the extension also lies in the browser profile, sealed under the Master Unlock Key. Without unlocking the account it opens nothing. It is deleted when you sign out, when the app no longer has the account and when you turn the connection off.
+- **Who may connect:** the browser starts the native messaging host (`bittery-native-host`) only for the extension of Bittery. The app and the host meet at a socket in a private folder, or at a named pipe that only the person can open, and each checks that the other end is the program that was installed with it.
+- **What this does not stop** is another program that runs with your rights. The extension keeps your full Secret Key in the browser profile, where such a program can read it, and it can start the native messaging host itself. While the app is open and connected to the browser, it can then ask for the Master Unlock Key of your account and get it, without reading the memory of the app or changing its files. With your encrypted copy it can read your vaults. Locking the app or turning the connection off closes this way. The public key in the manifest of the extension only gives it the same id everywhere. It proves nothing about the code that uses this id.
 
 ## Data Storage
 
@@ -314,12 +320,14 @@ The app and the extension are not connected at the moment. The app opens no loca
 
 The browser profile keeps what you need to unlock again and to read your items offline:
 
-- your email address, the server address and your **full Secret Key**
+- your email address, the server address and your **full Secret Key**. This holds for the web app and the browser extension
 - a cookie with the secret part of the address
 - your vaults and items as the server stores them, encrypted, with the wrapped vault keys
 - the session token, until the tab is closed
 
 It keeps neither your master password nor any copy of the Master Unlock Key, wrapped or not. Unlocking derives that key again from your password and the stored Secret Key. Somebody with a copy of the profile therefore still needs your master password. The Secret Key does not protect it in that case, so its strength matters: every guess costs 600,000 PBKDF2 rounds.
+
+Every app also remembers, on this device only, the last 20 passwords that Bittery made and you took along, for 30 days, so that a password you set on a website is not lost when Bittery locks before you saved it. They are sealed under the Master Unlock Key, never reach the server, and go when you sign out.
 
 Where an app offers biometric unlock through the shared Rust runtime, a wrapped copy of the Master Unlock Key and the key that opens it are stored only while biometric unlock is on for the account. Turning it off, signing out, removing the account and wiping the device delete both.
 

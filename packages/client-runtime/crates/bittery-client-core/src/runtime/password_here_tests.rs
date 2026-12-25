@@ -185,3 +185,34 @@ async fn an_export_needs_the_right_password() {
         matches!(exported, RuntimeResponse::VaultsExported { export } if export.items.len() == 1)
     );
 }
+
+/// The connection stays open, and nobody answers any more. Nobody touches the page either.
+#[tokio::test]
+async fn a_server_that_hangs_shows_as_offline_after_about_a_minute() {
+    let server = TestServer::new();
+    server.add_vault("vault-home", Holds::AsOwner);
+    let device = TestRuntime::start(&server).await;
+    device.settle().await;
+    server.state().stalled = Some("/".into());
+    let mut seconds = 0;
+    while device.status().offline.is_none() && seconds < 300 {
+        device.advance(1_000).await;
+        seconds += 1;
+    }
+    assert!((45..=80).contains(&seconds), "{seconds}");
+    server.change(|state| state.stalled = None);
+    device.wait_a_while().await;
+    assert_eq!(device.status().offline, None);
+}
+
+/// A proxy may swallow the stream, or a slow line its heartbeats. The Server still answers.
+#[tokio::test]
+async fn a_server_that_only_sends_no_heartbeats_is_not_offline() {
+    let server = TestServer::new();
+    server.add_vault("vault-home", Holds::AsOwner);
+    let device = TestRuntime::start(&server).await;
+    for _ in 0..600 {
+        device.advance(1_000).await;
+        assert_eq!(device.status().offline, None);
+    }
+}

@@ -13,6 +13,7 @@ mod create_share;
 mod create_vault;
 mod credential_change;
 mod current_user;
+mod desktop_app;
 mod device_notes;
 mod device_sessions;
 mod export;
@@ -38,6 +39,7 @@ mod local_access;
 mod local_data;
 mod lock;
 mod logins;
+mod made_passwords;
 mod move_to_account;
 mod my_invitations;
 mod naming;
@@ -65,6 +67,7 @@ mod teardown;
 mod totp_link;
 mod travel_commands;
 mod travel_policy;
+mod unlock_handover;
 mod unsaved_changes;
 mod vault_key;
 mod vault_mutation;
@@ -92,6 +95,8 @@ mod create_vault_tests;
 #[cfg(test)]
 mod current_user_tests;
 #[cfg(test)]
+mod desktop_app_tests;
+#[cfg(test)]
 mod device_notes_tests;
 #[cfg(test)]
 mod device_sessions_tests;
@@ -117,6 +122,8 @@ mod item_totp_tests;
 mod leaks_tests;
 #[cfg(test)]
 mod logins_tests;
+#[cfg(test)]
+mod made_passwords_tests;
 #[cfg(test)]
 mod move_to_account_tests;
 #[cfg(test)]
@@ -169,6 +176,8 @@ mod test_server;
 mod test_team;
 #[cfg(test)]
 mod travel_mode_tests;
+#[cfg(test)]
+mod unlock_handover_tests;
 #[cfg(test)]
 mod vault_look_tests;
 #[cfg(test)]
@@ -530,7 +539,15 @@ impl Runtime {
             | Request::SetMasterPasswordReentryPeriod { .. }) => {
                 self.request_biometric(request, cancelled()).await
             }
+            Request::FollowDesktopApp { asker, accounts } => {
+                self.follow_desktop_app(&asker, accounts).await
+            }
+            Request::RequestUnlockKey { account_id, asker } => {
+                self.request_unlock_key(&account_id, &asker).await
+            }
+            Request::UnlockWithKey { answer } => self.unlock_with_key(answer, cancellation).await,
             Request::Lock { account_id } => {
+                self.note_locked_by_hand(&account_id);
                 let access = self.lock(&account_id).await;
                 access.map(|access| RuntimeResponse::AccessChanged { account_id, access })
             }
@@ -836,6 +853,16 @@ impl Runtime {
         let cancelled = || cancellation.clone();
         match request {
             Request::DeviceSetup { account_id } => self.device_setup(session, account_id).await,
+            Request::NoteMadePassword {
+                password,
+                address,
+                waits_for,
+                ..
+            } => {
+                self.note_made_password(session, password, address.as_deref(), waits_for)
+                    .await
+            }
+            Request::ReadMadePasswords { .. } => self.made_passwords(session),
             request @ Request::FillIn { .. } => self.fill_in(session, request).await,
             Request::UsePasskey {
                 account_id,

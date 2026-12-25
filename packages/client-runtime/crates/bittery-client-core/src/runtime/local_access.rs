@@ -30,6 +30,7 @@ impl Runtime {
     ) -> Result<RuntimeResponse, RuntimeError> {
         self.ensure_open()?;
         let begun = self.until_lock(&account_id)?.cancellation();
+        self.until_locks_are_stored(&account_id).await;
         // This tab may have slept through a Lock. Only that one may come before the unlock.
         let slept_through = self.follow_other_tabs(&account_id).await?;
         let alive = self.until_lock(&account_id)?;
