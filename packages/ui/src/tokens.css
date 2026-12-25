@@ -10,6 +10,20 @@
 @custom-variant dark (&:where(.dark, .dark *):not(:where(.light, .light *)));
 /* One column, a bar for the thumb, and whatever opens fills the screen. */
 @custom-variant phone (@media (width <= 44rem));
+/* On the phone it takes the finger over 44 pixels, however low it looks. */
+@utility finger {
+	@variant phone {
+		position: relative;
+		&::after {
+			content: "";
+			position: absolute;
+			inset-inline: 0;
+			top: 50%;
+			height: max(100%, 2.75rem);
+			translate: 0 -50%;
+		}
+	}
+}
 /* A list that is wide enough for words in place of signs. */
 @custom-variant row-words (
 	@media ((width >= 64rem) and (width < 73.75rem)) or (width >= 88rem)

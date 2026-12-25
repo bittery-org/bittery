@@ -195,7 +195,7 @@ function RecipeSwitch({
 	return (
 		<label
 			htmlFor={id}
-			className="inline-flex min-h-7 cursor-pointer items-center gap-2 phone:min-h-9"
+			className="inline-flex min-h-7 cursor-pointer items-center gap-2 phone:min-h-11"
 		>
 			{label}
 			<Switch id={id} checked={isOn} onCheckedChange={onChange} />

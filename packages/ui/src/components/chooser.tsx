@@ -598,7 +598,7 @@ export function RemovableMark({
 			type="button"
 			aria-label={removeLabel}
 			onClick={onRemove}
-			className="inline-flex h-7 max-w-full items-center gap-1.5 rounded-full bg-quiet pr-1.5 pl-2.5 text-small transition-colors hover:bg-quiet-strong phone:h-9"
+			className="finger inline-flex h-7 max-w-full items-center gap-1.5 rounded-full bg-quiet pr-1.5 pl-2.5 text-small transition-colors hover:bg-quiet-strong phone:h-9"
 		>
 			{typeof children === "string" ? (
 				<span className="truncate">{children}</span>
