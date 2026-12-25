@@ -8,24 +8,25 @@
 
 import type {
 	BiometricHardware,
-	PageValue,
 	RuntimeClient,
 } from "@bittery/client-runtime/client";
-import { hasEncryption, hostOf } from "../lib/address";
 import type { AppLink } from "./app-link";
-import { type CodeTarget, readCode, targetsFor, withCodes } from "./code-desk";
+import { readCode } from "./code-desk";
 import { type FillDesk, wantedOf } from "./fill-desk";
+import type { FillKind, FillWish, MadeWish } from "./fill-messages";
 import {
-	type FillKind,
-	type FillWish,
-	KIND_OF,
-	type MadeWish,
-} from "./fill-messages";
+	type Found,
+	filtered,
+	find,
+	type ListKind,
+	LONGEST,
+	SHORTEST,
+	type Wanted,
+} from "./list-found";
 import type {
 	FromListFrame,
 	FromListPage,
 	ListContent,
-	ListRow,
 	PointContent,
 	PointStep,
 	TakeMarked,
@@ -36,8 +37,6 @@ import type { Question } from "./save-desk";
 import { UNDO_FOR_MS } from "./save-desk";
 import type { SaveContent, SaveFailed } from "./save-messages";
 import type { OnlyValue } from "./shortcut-messages";
-import { ready } from "./store";
-import { whoseOf } from "./whose";
 
 type Port = Pick<
 	chrome.runtime.Port,
@@ -54,7 +53,6 @@ type Client = Pick<
 	| "setLoginCode"
 >;
 
-const MOST_ROWS = 20;
 /** Until the list is off the page, so that it covers no code. */
 const HIDDEN_AFTER_MS = 150;
 /** As long as somebody may take to unlock and go on where they were. */
@@ -63,36 +61,10 @@ const BACK_FOR_MS = 2 * 60_000;
 const SAID_FOR_MS = 2_500;
 const KINDS: readonly FillKind[] = ["login", "card", "person"];
 const ONLY: readonly OnlyValue[] = ["userName", "password", "oneTimeCode"];
-/** As long as anywhere in Bittery, and what Core can make. */
-const USUAL_LENGTH = 16;
-const SHORTEST = 8;
-const LONGEST = 40;
 
-type ListKind = FillKind | "newPassword";
-
-/** What the page says about the field. */
-interface Wanted {
-	/** The most characters of a new password. */
-	longest: number;
-	values: PageValue[];
-	/** It takes a one-time code. */
-	isCode: boolean;
-}
-
-interface Choice {
-	accountId: string;
-	itemId: string;
-}
-
-interface Found {
+interface Shows extends Omit<Found, "content"> {
 	content: ListContent | SaveContent | PointContent;
-	/** One for each of `all`. */
-	choices: Choice[];
-	/** Every row, with what somebody can write to find it. */
-	all?: { row: ListRow; words: string }[];
-	/** Logins that may get one-time codes. */
-	targets?: CodeTarget[];
-	/** What the page showed for that. */
+	/** What the page showed for one-time codes. */
 	link?: string;
 	/** Set while somebody shows the fields. */
 	pointing?: ReturnType<FillDesk["pointing"]>;
@@ -139,7 +111,7 @@ export function createListDesk(
 		>;
 	},
 ): ListDesk {
-	interface Open extends Found {
+	interface Open extends Shows {
 		id: string;
 		kind?: ListKind;
 		asked: Wanted;
@@ -453,7 +425,7 @@ export function createListDesk(
 				};
 				const question = questionFor(tabId);
 				const shows = asked === "point" ? pointing(website) : undefined;
-				const found: Found | null = shows
+				const found: Shows | null = shows
 					? {
 							content: {
 								type: "point",
@@ -543,189 +515,3 @@ const textFrom = (message: unknown): string => {
 	const { text } = Object(message);
 	return typeof text === "string" ? text.slice(0, MOST_CHARACTERS) : "";
 };
-
-/** Without marks and capitals, so that "muller" finds "Müller". */
-const plain = (text: string) =>
-	text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
-
-/**
- * Only what fits stays there, and without a hit nothing does. The page sees whether the list is there, so
- * it is only for logins, which belong to this page.
- */
-function filtered({ all, content }: Found, text: string) {
-	if (content.type !== "rows" || content.kind !== "login" || !all) return null;
-	const rows = rowsFor(all, text);
-	return rows.length > 0 ? { ...content, rows, marked: null } : null;
-}
-
-function rowsFor(all: NonNullable<Found["all"]>, text: string): ListRow[] {
-	const wanted = plain(text).split(/\s+/).filter(Boolean);
-	return all
-		.filter(({ words }) => wanted.every((word) => words.includes(word)))
-		.slice(0, MOST_ROWS)
-		.map(({ row }) => row);
-}
-
-/**
- * `null` when there is nothing to say at this field. With `"hint"` there is something that only the person
- * may hear: a page chooses its own name, and would learn from it where somebody has a login.
- */
-async function find(
-	client: Client,
-	kind: ListKind,
-	origin: string,
-	biometrics: BiometricHardware | null,
-	{ longest, values, isCode }: Wanted,
-): Promise<Found | "hint" | null> {
-	// Whoever makes one there would send it for everybody to read.
-	if (kind === "newPassword" && !hasEncryption(origin)) return null;
-	const accounts = await ready(client.session(), (it) =>
-		it.state === "loading" ? undefined : it.accounts,
-	);
-	const open = accounts.filter(({ access }) => access === "unlocked");
-	if (open.length === 0)
-		return accounts.some(({ access }) => access === "locked")
-			? { content: { type: "locked", biometrics }, choices: [] }
-			: null;
-	if (kind === "newPassword") {
-		if (longest < SHORTEST) return null;
-		const length = Math.min(USUAL_LENGTH, longest);
-		return { content: { type: "newPassword", length, longest }, choices: [] };
-	}
-	const shown = new Map(
-		await Promise.all(
-			open.map(
-				async ({ accountId }) =>
-					[
-						accountId,
-						await ready(client.items(accountId), (it) =>
-							it.state === "ready"
-								? it.value
-								: it.state === "failed"
-									? null
-									: undefined,
-						),
-					] as const,
-			),
-		),
-	);
-	const vaultOf = (accountId: string, vaultId: string) => {
-		const vaults = shown.get(accountId)?.vaults ?? [];
-		return vaults.find((vault) => vault.vaultId === vaultId);
-	};
-	interface Entry extends Choice {
-		vaultId: string;
-		title: string;
-		note: string;
-		losesEncryption?: boolean;
-		/** Only of a login: it was saved for this page, and not for another one of the same website. */
-		isExact?: boolean;
-	}
-	const listOf = (
-		kind: FillKind,
-		gives: PageValue[],
-		entries: readonly Entry[],
-	): Found => {
-		const nameOf = (it: Entry) => vaultOf(it.accountId, it.vaultId)?.name ?? "";
-		const whose = whoseOf(accounts, entries, (it) =>
-			JSON.stringify([it.title, it.note, nameOf(it)]),
-		);
-		const all = entries.map((it, at) => {
-			const vault = vaultOf(it.accountId, it.vaultId);
-			const note = [it.note, vault?.name, whose[at]].filter(Boolean);
-			const row: ListRow = {
-				at,
-				title: it.title,
-				note: note.join(" · "),
-				vault: {
-					color: vault?.color ?? "neutral",
-					icon: vault?.icon ?? null,
-					imageUrl: vault?.imageUrl ?? null,
-				},
-				losesEncryption: it.losesEncryption ?? false,
-			};
-			return { row, words: plain(`${row.title} ${row.note}`) };
-		});
-		return {
-			all,
-			choices: entries.map(({ accountId, itemId }) => ({ accountId, itemId })),
-			content: {
-				type: "rows",
-				kind,
-				gives,
-				// Of anything else somebody has to read first what it is.
-				marked: entries[0]?.isExact ? 0 : null,
-				rows: rowsFor(all, ""),
-			},
-		};
-	};
-
-	if (kind === "login") {
-		const found = await client.findLogins(origin);
-		const { similar, sameHost } = found;
-		// Where a page wants nothing but a code, the others have nothing for it.
-		const logins = isCode
-			? await withCodes(client, found.logins)
-			: found.logins;
-		const targets =
-			isCode && hasEncryption(origin)
-				? await targetsFor(client, found.logins)
-				: [];
-		if (targets.length > 0)
-			return {
-				content: {
-					type: "code",
-					host: new URL(origin).host,
-					logins: targets.map(
-						({ accountId: _, itemId: __, ...login }) => login,
-					),
-					step: { type: "offer" },
-				},
-				choices: [],
-				targets,
-			};
-		if (logins.length === 0) return similar || sameHost?.length ? "hint" : null;
-		const hasTwins = new Set(logins.map(({ title }) => title)).size > 1;
-		return listOf(
-			kind,
-			[],
-			logins.map((it) => ({
-				...it,
-				title: it.userName || it.title,
-				note: [
-					!it.isExact && hostOf(it.address),
-					hasTwins && it.userName && it.title,
-				]
-					.filter(Boolean)
-					.join(" · "),
-			})),
-		);
-	}
-	// Core refuses them there, whoever chooses.
-	if (!hasEncryption(origin)) return null;
-	const gives = values.filter((it) => KIND_OF[it] === kind);
-	if (gives.length === 0) return null;
-	const category = kind === "card" ? "credit-card" : "identity";
-	const entries = [...shown].flatMap(([accountId, items]) =>
-		(items?.items ?? [])
-			.filter((it) => !it.deletedAt && !it.unsaved)
-			.flatMap(({ itemId, vaultId, data }) => {
-				if (data.category !== category) return [];
-				const { title } = data.data;
-				const note =
-					data.category === "credit-card"
-						? `•••• ${data.data.cardNumber?.slice(-4) ?? ""}`
-						: data.category === "identity"
-							? (data.data.addresses?.[0]?.street ?? "")
-							: "";
-				const usedAt = items?.lastUsed.items[itemId] ?? "";
-				return [{ accountId, itemId, vaultId, title, note, usedAt }];
-			}),
-	);
-	if (entries.length === 0) return null;
-	return listOf(
-		kind,
-		gives,
-		entries.sort((a, b) => b.usedAt.localeCompare(a.usedAt)),
-	);
-}
