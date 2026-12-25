@@ -38,7 +38,7 @@ Rather than sending your password to the server (even hashed), Bittery uses the 
 
 1. During sign-up, a **verifier** is computed from your auth key and stored server-side
 2. During login, a zero-knowledge proof exchange occurs — the server confirms you know the password without ever seeing it
-3. A shared session key is derived, used to establish the authenticated session
+3. If both sides have proved themselves, the server creates a random session token and keeps only its hash
 
 <Callout type="tip">
 SRP-6a is resistant to man-in-the-middle attacks and server compromise. Even if an attacker captures the verifier, they cannot derive your password from it.
@@ -51,7 +51,7 @@ During login challenge (`startLogin`), the server returns an explicit KDF profil
 Clients enforce:
 
 1. `algorithm` must be `pbkdf2-sha256`
-2. `iterations` must stay at or above the minimum policy
+2. `iterations` must be between 600,000 and 1,200,000
 3. `salt` format and length must be valid
 4. After first successful login, pinned values are stored locally and future downgrades/changes are rejected
 
@@ -72,7 +72,7 @@ This means vault sharing works without exposing any party's master password or e
 All cryptographic operations are implemented in **Rust** and compiled to platform-specific bindings:
 
 - **Web & Extension**: WebAssembly (WASM)
-- **Desktop**: Tauri commands (native Rust)
+- **Desktop, Android & iOS**: Native Rust
 - **Server**: Native Rust
 
 This ensures consistent, auditable cryptography across all platforms with no JavaScript crypto dependencies.

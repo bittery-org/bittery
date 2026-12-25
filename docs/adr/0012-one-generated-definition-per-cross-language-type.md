@@ -5,10 +5,10 @@ definition is generated. Hand-written TypeScript may alias it, narrow it or bran
 not restate it.
 
 Bittery crosses the Rust/TypeScript boundary in four places, and each one already has a
-generator: the HTTP API (`openapi.v1.json` → `openapi-typescript` → `packages/api-contract`),
-the crypto core (uniffi → `packages/crypto/wasm/generated`), the Tauri
-command surface and the desktop↔extension IPC protocol (both ts-rs →
-`apps/desktop/src/generated`). Before this record, three of those four were routinely
+generator: the HTTP API (`openapi.v1.json` → `openapi-typescript` → `packages/api-contract`, and for the
+Runtime `generate-server-contract.mjs` → Rust), the crypto core (uniffi → `packages/crypto/wasm/generated`),
+the Tauri command surface (ts-rs → `apps/desktop/src/generated`) and the protocol of the Runtime (JSON Schema →
+TypeScript, Kotlin and Swift in `packages/client-runtime/generated`). Before this record, three of those four were routinely
 re-typed by hand downstream of the generator — `packages/shared/vault-mapping.ts` restated
 the vault shapes, `packages/types` restated fourteen uniffi records, `auth-service.ts`
 restated the login responses, and the Tauri commands had no TypeScript representation at all.
@@ -50,6 +50,6 @@ the desktop app and the browser extension send each other is part of the Runtime
 
 The cost is real: a schema change now fails the build in more places, and adding a route
 means regenerating two artifacts and bumping the count assertions in
-`apps/server/src/http/api/mod.rs`. That checkpoint is deliberate. The alternative — letting
+`apps/server/src/http/openapi.rs`. That checkpoint is deliberate. The alternative — letting
 each client keep a private copy of the server's mind — is how a zero-knowledge product ends
 up decrypting with the wrong parameters.

@@ -15,7 +15,7 @@ export const faqs = [
 	{
 		question: "What happens if I forget my master password?",
 		answer:
-			"You can reset your password using the Recovery Kit you created when you signed up (or generated later in Settings). The Recovery Kit lets you regain access to your account and re-encrypt your data with a new password. That's why it's important to store it somewhere safe — without it, no one can recover your account, not even the person who runs the server.",
+			"You set a new one with the Recovery Key on your Emergency Kit, which you save when you sign up, and with a code from your email. So your server has to be able to send email. Keep the kit somewhere safe — without it, no one can recover your account, not even the person who runs the server.",
 	},
 	{
 		question: "Can I switch from another password manager?",
@@ -35,7 +35,7 @@ export const faqs = [
 	{
 		question: "Do I need an internet connection to use Bittery?",
 		answer:
-			"Yes — Bittery needs a connection to unlock and sync your vault. Decryption always happens on your device, never on the server, and any change you make shows up on your other devices within seconds.",
+			"Not always. On a device where you have signed in, the apps for desktop and phones and the browser extension open without a connection and show what was there last. What you change is sent later. You need a connection to sign in on a new device, to share, and to sync.",
 	},
 ];
 

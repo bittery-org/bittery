@@ -14,7 +14,7 @@
 
 - **True zero-knowledge** — Your master password and Secret Key never leave your device. The server only stores encrypted data.
 - **Two-key protection** — Your master password plus a unique Secret Key. Guessing one isn't enough.
-- **Everywhere you are** — Web, desktop (macOS, Windows, Linux), and a browser extension, with native Android and iOS apps to follow. Syncs across every device in seconds.
+- **Everywhere you are** — Web, desktop (macOS, Windows, Linux), and an extension for Chrome, Edge and Brave. Native apps for Android and iOS are in this repository and not released yet. Syncs across every device in seconds.
 - **Share safely** — Encrypted vault sharing for families and teams, plus expiring secure links.
 - **Your own server** — [Host it yourself](https://bittery.com/docs/self-hosting/overview) with Docker. Every feature is included, without a subscription.
 - **Transparent by design** — Source code is public. Anyone can verify how encryption works — or run their own instance.
@@ -49,30 +49,35 @@ We welcome bug reports, feature ideas, and pull requests. See [CONTRIBUTING.md](
 
 ### Prerequisites
 
-- [Node.js](https://nodejs.org/) 24+
-- [pnpm](https://pnpm.io/) 10+
+- [Node.js](https://nodejs.org/) 26
+- [pnpm](https://pnpm.io/) 12
 - [Rust](https://www.rust-lang.org/tools/install)
 - [Docker](https://www.docker.com/) (for PostgreSQL)
 
 ### Quick start
 
 ```bash
+cp .env.example .env         # then set JWT_SECRET, for example to: openssl rand -hex 32
 pnpm install
+pnpm run build:crypto-wasm   # the Rust core for the browser
 pnpm run db:start
 pnpm run db:migrate
-pnpm run dev
+pnpm run dev:server          # in one terminal
+pnpm run dev:web             # in another one
 ```
 
 Open [localhost:3001/open#devd-evde-vdev-devd-evde](http://localhost:3001/open#devd-evde-vdev-devd-evde) once in your browser, because a server is closed without the secret part of its address. Use Chrome or Firefox, or HTTPS: Safari keeps no such cookie for `http://localhost`.
 
-Local URLs: web app at [localhost:3001](http://localhost:3001), API at [localhost:3000](http://localhost:3000), marketing site at [localhost:3003](http://localhost:3003).
+Local URLs: web app at [localhost:3001](http://localhost:3001), API at [localhost:3000](http://localhost:3000), marketing site at [localhost:3003](http://localhost:3003) with `pnpm run dev:marketing`.
 
-For Rust API auto-restart, install `cargo-watch` once: `cargo install cargo-watch`.
+The server restarts by itself after a change. For that, install `cargo-watch` once: `cargo install cargo-watch`. Without it, use `pnpm run dev:server:once`.
 
 </details>
 
 <details>
 <summary><strong>Tech stack & project structure</strong></summary>
+
+Every client runs on one shared Rust core, `packages/client-runtime`. It signs in, holds the keys, stores and syncs. The apps around it show what it says.
 
 ### Platforms
 
@@ -82,6 +87,8 @@ For Rust API auto-restart, install `cargo-watch` once: `cargo install cargo-watc
 | Server | Rust, Axum |
 | Desktop | Tauri 2 |
 | Extension | Chrome Manifest V3 |
+| Android | Kotlin, Jetpack Compose |
+| iOS | Swift, SwiftUI |
 
 ### Monorepo layout
 
@@ -92,9 +99,15 @@ bittery/
 │   ├── marketing/        # Website & docs
 │   ├── server/           # API server
 │   ├── desktop/          # Desktop app
-│   └── extension/        # Browser extension
-├── packages/             # Shared libraries (core, ui, sync, crypto, i18n, …)
-└── deploy/docker/        # Docker Compose for a server
+│   ├── extension/        # Browser extension
+│   ├── android/          # Android app
+│   └── ios/              # iOS app
+├── packages/
+│   ├── client-runtime/   # The shared Rust core of every client
+│   ├── crypto/           # Cryptography in Rust, and its WebAssembly
+│   ├── app/              # The pages of web and desktop
+│   └── …                 # ui, i18n, api-contract, shared, types, config
+└── deploy/               # Docker Compose for a server, and the template for Railway
 ```
 
 </details>
@@ -102,19 +115,7 @@ bittery/
 <details>
 <summary><strong>Environment variables</strong></summary>
 
-Create `.env` in the repository root:
-
-```env
-DATABASE_URL=postgresql://postgres:postgres@localhost:5432/bittery
-JWT_SECRET=<random-secret>
-CORS_ORIGIN=http://localhost:3000,http://localhost:3001
-WEB_APP_URL=http://localhost:3001
-BITTERY_DOOR_KEY=devd-evde-vdev-devd-evde
-TRUST_PROXY_MODE=none
-BITTERY_ALLOW_INSECURE_HTTP=false
-```
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) and the [self-hosting docs](https://bittery.com/docs/self-hosting/overview) for the full list including optional storage and rate limiting settings.
+[`.env.example`](.env.example) has everything for development, and only `JWT_SECRET` is missing there. The [configuration reference](https://bittery.com/docs/self-hosting/configuration) explains every variable of the server.
 
 </details>
 
@@ -127,10 +128,10 @@ Bittery is free software, licensed under the GNU AGPLv3 and GPLv3. The split fol
 | Component | License |
 | --- | --- |
 | `apps/server` | [AGPL-3.0-only](LICENSE) |
-| `apps/web`, `apps/extension`, `apps/desktop`, `apps/marketing` | [GPL-3.0-only](LICENSE-GPL) |
+| `apps/web`, `apps/extension`, `apps/desktop`, `apps/android`, `apps/ios`, `apps/marketing` | [GPL-3.0-only](LICENSE-GPL) |
 | `packages/*` (including `packages/crypto/*`) | [GPL-3.0-only](LICENSE-GPL) |
 
-Each app and package carries its own `LICENSE` file, so the boundary is unambiguous in any subtree you vendor or redistribute.
+Most apps and packages also carry their own `LICENSE` file, which says the same.
 
 The crypto core is GPLv3 rather than AGPLv3 so that it links cleanly into both the AGPL server (via AGPLv3 §13 cross-compatibility) and the GPL clients.
 
