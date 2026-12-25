@@ -298,8 +298,12 @@ final class EntryModel {
 	/// While a file waits for its Item, the Server can refuse the Item. Then no file will ever arrive, and nothing is saved.
 	private func isRefused(_ itemId: String, _ problem: RuntimeErrorCode) async -> Bool {
 		// Core says it once. Whoever sends again later only hears that the Item is not there.
-		if problem == .authorityMissing { isRefused = await core.item(itemId, of: accountId)?.vaultId != draft.vaultId }
-		else { isRefused = problem == .notApplied }
+		isRefused = switch problem {
+		case .notApplied: true
+		// For an Item that was here before, it can also be the file that is gone.
+		case .authorityMissing: if isNew { true } else { await core.item(itemId, of: accountId)?.vaultId != draft.vaultId }
+		default: false
+		}
 		if isRefused {
 			// What somebody wrote waits, but the files that they chose do not.
 			let hadFiles = draft.files.contains { $0.chosen != nil }

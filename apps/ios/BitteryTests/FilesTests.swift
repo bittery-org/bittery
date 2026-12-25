@@ -112,7 +112,10 @@ struct FilesTests {
 	@Test(arguments: [true, false]) func aRefusedItemIsNotSavedAndNobodyIsAskedToSendItsFileAgain(isNew: Bool) async throws {
 		for failures in [[RuntimeErrorCode.notApplied], [.connectionRequired, .authorityMissing]] {
 			let messages = Messages()
-			let core = FileCore(failsAt: 0, failures, item: isNew ? nil : shop([]))
+			var refused = shop([])
+			// What was refused is still in the list, for the person to decide about it.
+			if isNew { refused.vaultId = "home" }
+			let core = FileCore(failsAt: 0, failures, item: refused)
 			let draft = EntryDraft(category: .login, vaultId: "home", title: "Shop")
 			let model = isNew
 				? EntryModel(core: core, accountId: "lena", messages: messages, draft: draft)
