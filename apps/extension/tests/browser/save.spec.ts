@@ -492,7 +492,9 @@ test("a server that asks before its page gets only what somebody gives it", asyn
 			await accountId(helper),
 		);
 		await expect.poll(() => session(helper)).toBe("locked");
+		const before = knocks("late").length;
 		await page.goto(at("late")).catch(() => {});
+		await expect.poll(() => knocks("late").length).toBeGreaterThan(before);
 		expect(await text()).toBe("");
 		expect(knocks("late").every((it) => it.endsWith(" "))).toBe(true);
 		await unlock(helper);
