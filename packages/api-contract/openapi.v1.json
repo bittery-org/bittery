@@ -13872,7 +13872,7 @@
           "name": {
             "type": "string",
             "maxLength": 200,
-            "minLength": 2
+            "minLength": 1
           },
           "shortForm": {
             "type": [
