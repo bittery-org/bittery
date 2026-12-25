@@ -1,25 +1,18 @@
 import { useI18n } from "@bittery/i18n/react";
-import { apiQueries } from "@bittery/shared/api-query";
 import { isNewerRelease } from "@bittery/shared/releases";
 import { StatusLine } from "@bittery/ui";
 import { IconDownload } from "@bittery/ui/icons";
-import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
 import { usePlatform } from "../platform";
+import { useServerMeta } from "../runtime/use-server-meta";
 
 /** The page with the newer app, if the Server of this Account is newer than the app. Nobody else is asked. */
 export function useNewerApp(): string | null {
 	const { publicApi, releasesUrl, serverUrl, version } = usePlatform();
-	const [api] = useState(publicApi);
-	const query = apiQueries.meta(api);
-	const { data } = useQuery({
-		...query,
-		// Each Account can have a Server of its own.
-		queryKey: [...query.queryKey, serverUrl],
-		enabled: releasesUrl !== undefined && version !== undefined,
-		// Without an answer nothing is said.
-		meta: { showsOwnError: true },
-	});
+	const data = useServerMeta(
+		publicApi,
+		serverUrl,
+		releasesUrl !== undefined && version !== undefined,
+	);
 	if (!releasesUrl || !version || !data) return null;
 	return isNewerRelease(data.serverRelease, version) ? releasesUrl : null;
 }

@@ -21,9 +21,42 @@ import {
 import { useItemActions } from "../items/item-actions";
 import { type Item, useItems } from "../items/items-provider";
 import { useOpenItem } from "../items/open-item";
+import type { Duration } from "./share-moment";
 
 /** What somebody chose for all links that are made at once. */
 export type ShareTerms = Omit<CreateShareDraft, "accessMode" | "allowedEmail">;
+
+/** What somebody has chosen and written so far, before there is a link. */
+export interface ShareDraft {
+	who: "anyone" | "people";
+	addresses: readonly string[];
+	/** An address that is not at its end yet, or is none. */
+	text: string;
+	/** What is wrong with it. */
+	textProblem?: string;
+	duration: Duration;
+	isOnce: boolean;
+	isNamed: boolean;
+	hasCode: boolean;
+	isCreating: boolean;
+	/** Why there is no link. */
+	problem: string | null;
+}
+
+/** An Item that is nothing but a code has nothing else to share. */
+export const isOnlyCode = ({ category }: Item) => category === "totp";
+
+const newDraft = (item: Item): ShareDraft => ({
+	who: "anyone",
+	addresses: [],
+	text: "",
+	duration: "7days",
+	isOnce: false,
+	isNamed: true,
+	hasCode: isOnlyCode(item),
+	isCreating: false,
+	problem: null,
+});
 
 /** One link for one person, or one for anybody who has it. Nothing else in Bittery knows it. */
 export interface CreatedLink {
@@ -43,6 +76,12 @@ export interface CreatedShare {
 }
 
 interface CreatedLinks {
+	/** The form for this Item. It outlives its row, which a list may draw anew at any time. */
+	draftOf: (item: Item) => ShareDraft;
+	changeDraft: (
+		item: Item,
+		update: (now: ShareDraft) => Partial<ShareDraft>,
+	) => void;
 	shareOf: (item: Item) => CreatedShare | null;
 	/**
 	 * Makes one link for each address, or a single one for anybody. Answers with the reason if there is
@@ -92,6 +131,14 @@ export function CreatedLinkProvider({ children }: { children: ReactNode }) {
 				{ signal },
 			),
 	});
+
+	const [written, setWritten, readWritten] = useAccountPresentationState<{
+		itemId: string;
+		draft: ShareDraft;
+	}>(accountId);
+	const formId = view === "share" ? openId : null;
+	// biome-ignore lint/correctness/useExhaustiveDependencies: only when somebody leaves the form
+	useEffect(() => () => setWritten(null), [formId]);
 
 	const isShown = view === "share" && share !== null && share.itemId === openId;
 	const wasShown = useRef(false);
@@ -151,6 +198,13 @@ export function CreatedLinkProvider({ children }: { children: ReactNode }) {
 	};
 
 	const links: CreatedLinks = {
+		draftOf: (item) =>
+			written?.itemId === item.id ? written.draft : newDraft(item),
+		changeDraft: (item, update) => {
+			const now = readWritten();
+			const draft = now?.itemId === item.id ? now.draft : newDraft(item);
+			setWritten({ itemId: item.id, draft: { ...draft, ...update(draft) } });
+		},
 		shareOf: (item) => (share?.itemId === item.id ? share : null),
 		create: async (item, terms, emails) => {
 			const all = (emails ?? [null]).map(

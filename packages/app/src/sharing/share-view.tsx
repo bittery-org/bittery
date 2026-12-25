@@ -24,10 +24,15 @@ import { type Item, useItems } from "../items/items-provider";
 import { MoveChooser } from "../items/move-chooser";
 import { usePlatform } from "../platform";
 import { useRuntimeShareHistory } from "../runtime/use-runtime-share-history";
-import { useServerSendsMail } from "../runtime/use-server-sends-mail";
+import { useServerSendsMail } from "../runtime/use-server-meta";
 import { peopleWord } from "../vaults/people";
 import { AddressField, useAddresses } from "./address-field";
-import { type CreatedShare, useCreatedLinks } from "./created-link";
+import {
+	type CreatedShare,
+	isOnlyCode,
+	type ShareDraft,
+	useCreatedLinks,
+} from "./created-link";
 import { CreatedLinksList } from "./created-links-list";
 import { LinkToCopy } from "./link-to-copy";
 import { useRevoke } from "./revoke-question";
@@ -59,41 +64,37 @@ const quietEnd = "mr-auto -ml-3 font-quiet";
 function LinkForm({ item }: { item: Item }) {
 	const { m } = useI18n();
 	const { closeView } = useItemActions();
-	const { create } = useCreatedLinks();
-	const sendsMail = useServerSendsMail(usePlatform().publicApi) !== false;
-	const [who, setWho] = useState<"anyone" | "people">("anyone");
-	const people = useAddresses();
+	const { create, draftOf, changeDraft } = useCreatedLinks();
+	const { publicApi, serverUrl } = usePlatform();
+	const sendsMail = useServerSendsMail(publicApi, serverUrl) !== false;
+	const draft = draftOf(item);
+	const { who, duration, isOnce, isNamed, hasCode, isCreating, problem } =
+		draft;
+	const set = (part: Partial<ShareDraft>) => changeDraft(item, () => part);
+	const people = useAddresses(draft, (update) => changeDraft(item, update));
 	const count = who === "people" ? people.addresses.length : 1;
-	const [duration, setDuration] = useState<Duration>("7days");
-	const [isOnce, setIsOnce] = useState(false);
-	const [isNamed, setIsNamed] = useState(true);
-	// An Item that is nothing but a code has nothing else to share.
-	const isOnlyCode = item.category === "totp";
-	const [hasCode, setHasCode] = useState(isOnlyCode);
 	const { offline } = useRuntimeSession();
-	const [isCreating, setIsCreating] = useState(false);
-	const [problem, setProblem] = useState<string | null>(null);
 	const validMs = DURATIONS[duration].ms;
 
 	const submit = async () => {
 		if (isCreating) return;
 		const emails = who === "people" ? people.finish() : null;
 		if (emails?.length === 0) return;
-		setIsCreating(true);
-		setProblem(null);
-		setProblem(
-			await create(
-				item,
-				{
-					expiresIn: duration,
-					isOneTimeUse: isOnce,
-					showSenderName: isNamed,
-					includeOneTimeSecret: hasCode,
-				},
-				emails,
-			),
+		set({ isCreating: true, problem: null });
+		const refused = await create(
+			item,
+			{
+				expiresIn: duration,
+				isOneTimeUse: isOnce,
+				showSenderName: isNamed,
+				includeOneTimeSecret: hasCode,
+			},
+			emails,
 		);
-		setIsCreating(false);
+		// Whoever has left meanwhile begins anew the next time.
+		changeDraft(item, (now) =>
+			now.isCreating ? { isCreating: false, problem: refused } : {},
+		);
 	};
 
 	return (
@@ -118,7 +119,7 @@ function LinkForm({ item }: { item: Item }) {
 					<Segmented
 						label={m.share_who()}
 						value={who}
-						onChange={setWho}
+						onChange={(who) => set({ who })}
 						options={[
 							{ value: "anyone", label: m.share_anyone() },
 							...(sendsMail
@@ -143,7 +144,7 @@ function LinkForm({ item }: { item: Item }) {
 					<Segmented
 						label={m.share_valid()}
 						value={duration}
-						onChange={setDuration}
+						onChange={(duration) => set({ duration })}
 						options={(Object.keys(DURATIONS) as Duration[]).map((value) => ({
 							value,
 							label: DURATIONS[value].label(),
@@ -154,22 +155,22 @@ function LinkForm({ item }: { item: Item }) {
 					label={m.share_once()}
 					note={isOnce && m.share_once_hint()}
 					checked={isOnce}
-					onCheckedChange={setIsOnce}
+					onCheckedChange={(isOnce) => set({ isOnce })}
 					data-testid="share-once"
 				/>
 				<SwitchField
 					label={m.share_name()}
 					note={isNamed ? m.share_name_on() : m.share_name_off()}
 					checked={isNamed}
-					onCheckedChange={setIsNamed}
+					onCheckedChange={(isNamed) => set({ isNamed })}
 					data-testid="share-name"
 				/>
-				{item.hasTotp && !isOnlyCode && (
+				{item.hasTotp && !isOnlyCode(item) && (
 					<SwitchField
 						label={m.share_code()}
 						note={hasCode ? m.share_code_on() : m.share_code_off()}
 						checked={hasCode}
-						onCheckedChange={setHasCode}
+						onCheckedChange={(hasCode) => set({ hasCode })}
 						data-testid="share-code"
 					/>
 				)}

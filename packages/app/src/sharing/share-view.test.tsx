@@ -58,7 +58,7 @@ mock.module("../items/open-item", () => ({
 }));
 mock.module("../items/move-chooser", () => ({ MoveChooser: () => null }));
 mock.module("../platform", () => ({ usePlatform: () => ({}) }));
-mock.module("../runtime/use-server-sends-mail", () => ({
+mock.module("../runtime/use-server-meta", () => ({
 	useServerSendsMail: () => true,
 }));
 mock.module("../runtime/use-runtime-share-history", () => ({
