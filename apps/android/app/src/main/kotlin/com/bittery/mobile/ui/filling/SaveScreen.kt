@@ -84,7 +84,7 @@ private fun Changes(model: SaveViewModel, logins: List<LoginForPage>) {
 		for (login in logins) ChoiceRow(login.title.ifEmpty { stringResource(R.string.untitled) }, listOf(login.userName, login.vaultName), model.changed == login) { model.changed = login }
 	}
 	val others = model.changed?.otherPeople ?: 0
-	if (others > 0) Text(if (others == 1) stringResource(R.string.save_change_person) else stringResource(R.string.save_change_people, others), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, look.inkSoft, style = Type.small)
+	if (others > 0) Text(if (others == 1L) stringResource(R.string.save_change_person) else stringResource(R.string.save_change_people, others), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, look.inkSoft, style = Type.small)
 }
 
 /** One of a few, with everything there is to know about each. */
