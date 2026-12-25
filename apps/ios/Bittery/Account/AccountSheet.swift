@@ -277,7 +277,7 @@ struct DevicesSheet: View {
 	private func line(_ device: DeviceSession) -> some View {
 		let kind = "\(device.platform) \(device.osName ?? "")".lowercased()
 		let sign: ImageResource =
-			kind.contains("ios") || kind.contains("android") ? .lucideSmartphone
+			["mobile", "ios", "android"].contains(where: kind.contains) ? .lucideSmartphone
 			: kind.contains("windows") || kind.contains("linux") ? .lucideMonitor : .lucideLaptop
 		return HStack(alignment: .top, spacing: 12) {
 			Sign(sign).foregroundStyle(look.inkQuiet).padding(.top, 14)

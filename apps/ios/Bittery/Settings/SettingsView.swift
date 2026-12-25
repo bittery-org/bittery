@@ -22,10 +22,11 @@ struct SettingsView: View {
 
 	init(
 		core: any CoreClient, account: AccountStatus, messages: Messages, vaults: [VaultProjection], team: TeamModel, isTravelling: Bool,
-		onDeleted: @escaping () -> Void, onLogOut: @escaping () -> Void
+		showsDevices: Bool = false, onDeleted: @escaping () -> Void, onLogOut: @escaping () -> Void
 	) {
 		(self.account, self.vaults, self.team, self.isTravelling) = (account, vaults, team, isTravelling)
 		(self.onDeleted, self.onLogOut) = (onDeleted, onLogOut)
+		_open = State(initialValue: showsDevices ? .devices : nil)
 		_own = State(initialValue: AccountModel(core: core, accountId: account.accountId, messages: messages))
 		_model = State(initialValue: DeviceSettingsModel(core: core, accountId: account.accountId, messages: messages))
 	}
