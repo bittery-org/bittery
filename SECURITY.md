@@ -312,7 +312,7 @@ While both run, the extension follows the app: what is locked in one is locked i
 - **The key is sealed from one Rust core to the other.** Each request has a new P-256 key pair. HKDF-SHA256 over the shared secret and the Secret Key of the account gives the key for AES-256-GCM. The browser, the service worker of the extension and the native messaging host pass on what they cannot open. An answer counts once, for 30 seconds, and is never stored.
 - **The extension keeps its own session.** While the app has the account, the session token of the extension also lies in the browser profile, sealed under the Master Unlock Key. Without unlocking the account it opens nothing. It is deleted when you sign out, when the app no longer has the account and when you turn the connection off.
 - **Who may connect:** the browser starts the native messaging host (`bittery-native-host`) only for the extension of Bittery. The app and the host meet at a socket in a private folder, or at a named pipe that only the person can open, and each checks that the other end is the program that was installed with it.
-- **What this does not stop** is another program that runs with your rights and reads the memory of the app or the browser, or replaces their files. Such a program can already read what you see.
+- **What this does not stop** is another program that runs with your rights. The extension keeps your full Secret Key in the browser profile, where such a program can read it, and it can start the native messaging host itself. While the app is open and connected to the browser, it can then ask for the Master Unlock Key of your account and get it, without reading the memory of the app or changing its files. With your encrypted copy it can read your vaults. Locking the app or turning the connection off closes this way. The public key in the manifest of the extension only gives it the same id everywhere. It proves nothing about the code that uses this id.
 
 ## Data Storage
 
@@ -320,7 +320,7 @@ While both run, the extension follows the app: what is locked in one is locked i
 
 The browser profile keeps what you need to unlock again and to read your items offline:
 
-- your email address, the server address and your **full Secret Key**
+- your email address, the server address and your **full Secret Key**. This holds for the web app and the browser extension
 - a cookie with the secret part of the address
 - your vaults and items as the server stores them, encrypted, with the wrapped vault keys
 - the session token, until the tab is closed

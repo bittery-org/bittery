@@ -42,9 +42,15 @@ bound to the answer. It opens once, for 30 seconds, and nobody stores it. The ap
 lock between question and answer makes the answer worthless. Sealing is no request of the protocol of the Runtime, because the
 window of the app may show the Secret Key and could open the answer with it.
 
-The channel accepts only extensions on a fixed list, checks the program at the other end and its user, lives in a private
-directory and limits the size and number of messages. **It does not protect against a program that runs with the rights of
-the same person.** Such a program can already read what the browser and the app read.
+The app and its native host accept only each other: the same user, and the file that was installed with the other. They meet in
+a private folder and limit the size and number of messages. The app writes its entry into the browsers only from a place where it
+stays, so not from an AppImage or a disk image.
+
+**This does not protect against a program that runs with the rights of the same person.** The Secret Key lies in the browser
+profile, and every program can start the native host. So while the app is open and connected, such a program can ask for the
+Master Unlock Key and gets it, without reading memory and without replacing files. On a Mac that is more than it could do without
+the connection. We accept it: a look at who has started the native host would only make it a little harder, and the switch turns
+the connection off for whoever does not want it.
 
 Until 2026-12-24 this record had the opposite rule for one half: the extension could neither lock nor ask, because the
 protocol had only one direction.
