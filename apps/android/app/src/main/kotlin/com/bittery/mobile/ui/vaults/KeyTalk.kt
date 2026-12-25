@@ -18,7 +18,7 @@ import com.bittery.mobile.ui.components.Notice
 import com.bittery.mobile.ui.components.Point
 
 /** What is said about a key that Bittery could not check. It depends on whose Vault it is, and on who could know. */
-private class KeyWords(
+private class KeyTexts(
 	val notice: String,
 	val noticeText: String,
 	val title: String,
@@ -32,11 +32,11 @@ private class KeyWords(
 )
 
 @Composable
-private fun keyTextsOf(vault: VaultProjection): KeyWords {
+private fun keyTextsOf(vault: VaultProjection): KeyTexts {
 	val name = vault.host?.let(::firstNameOf)
 	return when {
 		vault.unconfirmedKeyReason == UnconfirmedKeyReason.NotMadeByYou ->
-			KeyWords(
+			KeyTexts(
 				stringResource(R.string.key_own_notice),
 				stringResource(R.string.key_own_notice_text),
 				stringResource(R.string.key_own_title, vault.name),
@@ -49,7 +49,7 @@ private fun keyTextsOf(vault: VaultProjection): KeyWords {
 				stringResource(R.string.key_own_new_vault_text),
 			)
 		name != null ->
-			KeyWords(
+			KeyTexts(
 				stringResource(R.string.key_notice_new),
 				stringResource(R.string.key_notice_new_text, name),
 				stringResource(R.string.key_talk_title, name),
@@ -62,7 +62,7 @@ private fun keyTextsOf(vault: VaultProjection): KeyWords {
 				stringResource(R.string.key_talk_tell_text, name),
 			)
 		else ->
-			KeyWords(
+			KeyTexts(
 				stringResource(R.string.key_notice_new),
 				stringResource(R.string.key_notice_new_text_somebody),
 				stringResource(R.string.key_talk_title_somebody),
@@ -100,7 +100,7 @@ fun KeyNotice(vault: VaultProjection, keyId: String, accountId: String, me: Stri
 }
 
 @Composable
-private fun KeyTalk(vault: VaultProjection, words: KeyWords, keyId: String, accountId: String, me: String, deeds: VaultDeeds, onLeave: () -> Unit) {
+private fun KeyTalk(vault: VaultProjection, texts: KeyTexts, keyId: String, accountId: String, me: String, deeds: VaultDeeds, onLeave: () -> Unit) {
 	var hasRefused by remember { mutableStateOf(false) }
 	val people = me to (vault.host ?: "?")
 	if (hasRefused)
