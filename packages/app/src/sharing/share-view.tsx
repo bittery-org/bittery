@@ -76,12 +76,11 @@ function LinkForm({ item }: { item: Item }) {
 	const { offline } = useRuntimeSession();
 	const validMs = DURATIONS[duration].ms;
 
-	const submit = async () => {
+	const submit = () => {
 		if (isCreating) return;
 		const emails = who === "people" ? people.finish() : null;
 		if (emails?.length === 0) return;
-		set({ isCreating: true, problem: null });
-		const refused = await create(
+		void create(
 			item,
 			{
 				expiresIn: duration,
@@ -91,10 +90,6 @@ function LinkForm({ item }: { item: Item }) {
 			},
 			emails,
 		);
-		// Whoever has left meanwhile begins anew the next time.
-		changeDraft(item, (now) =>
-			now.isCreating ? { isCreating: false, problem: refused } : {},
-		);
 	};
 
 	return (
@@ -103,7 +98,7 @@ function LinkForm({ item }: { item: Item }) {
 			data-testid="share-form"
 			onSubmit={(event) => {
 				event.preventDefault();
-				void submit();
+				submit();
 			}}
 			className={formLook}
 		>
@@ -336,7 +331,7 @@ function NewLinks({ share, item }: { share: CreatedShare; item: Item }) {
 					name={m.share_link()}
 					label={m.share_link_only_now()}
 					testId="share"
-					onCopied={() => markCopied([first.email])}
+					onCopied={() => markCopied(item, [first.email])}
 				/>
 			)}
 			<p className="max-w-xl text-pretty text-ink-soft">
@@ -369,7 +364,7 @@ function NewLinks({ share, item }: { share: CreatedShare; item: Item }) {
 					{m.share_links_all()}
 				</Button>
 				<SharePreview
-					item={item}
+					item={share.item}
 					terms={terms}
 					isForOne={first.email !== null}
 					endsAt={made.endsAt}

@@ -118,6 +118,13 @@ export function SearchResults({
 					: m.search_found({ count }),
 		);
 	}, [query, hits, found, m]);
+	// Somebody has made a new Item from here and given it another name. It opens on the page.
+	const leaveIfNoHit = useEffectEvent((itemId: string) => {
+		if (!entries.some(({ id }) => id === itemId)) onLeave();
+	});
+	useEffect(() => {
+		if (openId !== null) leaveIfNoHit(openId);
+	}, [openId]);
 	const markedId = openId === null && selected ? hitId(selected.id) : null;
 	useEffect(() => {
 		const input = field.current;

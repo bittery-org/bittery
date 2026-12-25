@@ -1,18 +1,12 @@
 import { useRuntimeSession } from "@bittery/client-runtime/react";
 import { TipLayer } from "@bittery/ui";
 import { useLocation, useParams } from "@tanstack/react-router";
-import {
-	type ReactNode,
-	useCallback,
-	useEffect,
-	useMemo,
-	useRef,
-	useState,
-} from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { ItemActionsProvider, useItemActions } from "../items/item-actions";
 import { ItemsProvider, useItems } from "../items/items-provider";
 import { useOpenItem } from "../items/open-item";
 import { type ResultKeys, SearchResults } from "../search/search-results";
+import { type Query, useQuery } from "../search/use-query";
 import { PasswordReportProvider } from "../security/password-reports";
 import { SettingsColumn } from "../settings/settings-column";
 import { InviteDialog } from "../team/invite-dialog";
@@ -25,7 +19,7 @@ import { FrameContext } from "./frame-context";
 import { Dock, Header } from "./header";
 import { LeavingProvider, useBackStep, useLeave } from "./leaving";
 import { isAside } from "./places";
-import { type Query, SearchLine } from "./search-line";
+import { SearchLine } from "./search-line";
 import { Shelf } from "./shelf";
 import { useCopyKeys } from "./use-copy-keys";
 import { useKeyboardHeight } from "./use-keyboard-height";
@@ -138,19 +132,6 @@ function Frame({ notices, children }: AppFrameProps) {
 			<TipLayer />
 		</FrameContext.Provider>
 	);
-}
-
-/** The search ends as soon as somebody goes to another page. */
-function useQuery(pathname: string): [Query, (query: Query) => void] {
-	const [search, setSearch] = useState<{ pathname: string; query: Query }>({
-		pathname,
-		query: null,
-	});
-	const setQuery = useCallback(
-		(query: Query) => setSearch({ pathname, query }),
-		[pathname],
-	);
-	return [search.pathname === pathname ? search.query : null, setQuery];
 }
 
 /** The ground behind the header only appears once something lies below it. */

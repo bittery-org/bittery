@@ -4,6 +4,7 @@ import { fits, plain } from "@bittery/ui";
 import { useLocation } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { latestFirst } from "../items/arrange";
+import { useItemActions } from "../items/item-actions";
 import { kindName } from "../items/item-kind";
 import { type Item, useItems } from "../items/items-provider";
 import { useArrival } from "../items/sorting";
@@ -48,6 +49,7 @@ export function useSections(query: string, vaultId: string | undefined) {
 	const { m } = useI18n();
 	const { items, listedItems, trashedItems, sortedVaults, tags, vaultById } =
 		useItems();
+	const { canWrite } = useItemActions();
 	const commands = useCommands();
 	const people = useTeam().data?.members ?? [];
 	const isOnTeam =
@@ -201,7 +203,8 @@ export function useSections(query: string, vaultId: string | undefined) {
 	const deleted =
 		small.length > 1
 			? trashedItems
-					.filter((each) => fits(each.title, query))
+					// Whoever only reads a Vault takes nothing out of its Trash.
+					.filter((each) => canWrite(each) && fits(each.title, query))
 					.slice(0, MOST_DELETED)
 			: [];
 	const recent = query

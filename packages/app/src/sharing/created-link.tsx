@@ -11,13 +11,7 @@ import {
 	useRuntimeMutation,
 } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
-import {
-	createContext,
-	type ReactNode,
-	useContext,
-	useEffect,
-	useRef,
-} from "react";
+import { createContext, type ReactNode, useContext, useEffect } from "react";
 import { useLoss } from "../frame/leaving";
 import { useItemActions } from "../items/item-actions";
 import { type Item, useItems } from "../items/items-provider";
@@ -71,9 +65,16 @@ export interface CreatedLink {
 }
 
 export interface CreatedShare {
-	itemId: string;
+	/** As it was when somebody shared it, because that is what the other person sees. */
+	item: Item;
 	terms: ShareTerms;
 	links: readonly CreatedLink[];
+}
+
+/** The form for one Item, and the links that came of it. */
+interface Sharing {
+	draft: ShareDraft;
+	share?: CreatedShare;
 }
 
 interface CreatedLinks {
@@ -84,18 +85,15 @@ interface CreatedLinks {
 		update: (now: ShareDraft) => Partial<ShareDraft>,
 	) => void;
 	shareOf: (item: Item) => CreatedShare | null;
-	/**
-	 * Makes one link for each address, or a single one for anybody. Answers with the reason if there is
-	 * not even one.
-	 */
+	/** Makes one link for each address, or a single one for anybody. If there is none, the form says why. */
 	create: (
 		item: Item,
 		terms: ShareTerms,
 		emails: readonly string[] | null,
-	) => Promise<string | null>;
+	) => Promise<void>;
 	/** Tries the one that did not work again. */
 	retry: (item: Item, email: string) => Promise<void>;
-	markCopied: (emails: readonly (string | null)[]) => void;
+	markCopied: (item: Item, emails: readonly (string | null)[]) => void;
 }
 
 const LinksContext = createContext<CreatedLinks | null>(null);
@@ -111,7 +109,7 @@ type Attempt = Pick<CreatedLink, "made" | "problem"> & { isFinal?: boolean };
 
 /**
  * Holds links from the moment they exist until somebody has seen them and left. Those that arrive after
- * they went elsewhere wait until they share this Item again.
+ * they went elsewhere wait until they share this Item again, however many others they share meanwhile.
  */
 export function CreatedLinkProvider({ children }: { children: ReactNode }) {
 	const { m } = useI18n();
@@ -119,8 +117,8 @@ export function CreatedLinkProvider({ children }: { children: ReactNode }) {
 	const { accountId } = useItems();
 	const { view } = useItemActions();
 	const { openId } = useOpenItem();
-	const [share, setShare, readShare] =
-		useAccountPresentationState<CreatedShare>(accountId);
+	const [sharing, setSharing, readSharing] =
+		useAccountPresentationState<ReadonlyMap<string, Sharing>>(accountId);
 	const createShare = useRuntimeMutation({
 		accountId: () => accountId,
 		mutationFn: (
@@ -133,20 +131,31 @@ export function CreatedLinkProvider({ children }: { children: ReactNode }) {
 			),
 	});
 
-	const [written, setWritten, readWritten] = useAccountPresentationState<{
-		itemId: string;
-		draft: ShareDraft;
-	}>(accountId);
-	const formId = view === "share" ? openId : null;
-	// biome-ignore lint/correctness/useExhaustiveDependencies: only when somebody leaves the form
-	useEffect(() => () => setWritten(null), [formId]);
+	const nowOf = (item: Item): Sharing =>
+		readSharing()?.get(item.id) ?? { draft: newDraft(item) };
+	const change = (item: Item, part: Partial<Sharing>) =>
+		setSharing(
+			new Map(readSharing()).set(item.id, { ...nowOf(item), ...part }),
+		);
+	const changeDraft = (item: Item, part: Partial<ShareDraft>) =>
+		change(item, { draft: { ...nowOf(item).draft, ...part } });
+
+	const shownId = view === "share" ? openId : null;
+	// biome-ignore lint/correctness/useExhaustiveDependencies: only when somebody leaves
+	useEffect(
+		() => () => {
+			const others = new Map(readSharing());
+			if (shownId === null || others.get(shownId)?.draft.isCreating) return;
+			if (others.delete(shownId)) setSharing(others);
+		},
+		[shownId],
+	);
 
 	// Asked here and not in the form, because its row may be gone. Links that are made ask for themselves.
 	useLoss(() => {
-		const { itemId, draft } = written ?? {};
-		const hasAddress =
-			draft && (draft.addresses.length > 0 || draft.text.trim() !== "");
-		return hasAddress && itemId === formId && itemId !== share?.itemId
+		const { draft, share } = sharing?.get(shownId ?? "") ?? {};
+		if (!draft || draft.isCreating || share) return null;
+		return draft.addresses.length > 0 || draft.text.trim() !== ""
 			? {
 					title: m.share_form_leave_title(),
 					text: m.share_form_leave_text(),
@@ -155,14 +164,6 @@ export function CreatedLinkProvider({ children }: { children: ReactNode }) {
 				}
 			: null;
 	});
-
-	const isShown = view === "share" && share !== null && share.itemId === openId;
-	const wasShown = useRef(false);
-	// biome-ignore lint/correctness/useExhaustiveDependencies: only when the links go out of sight
-	useEffect(() => {
-		if (wasShown.current && !isShown) setShare(null);
-		wasShown.current = isShown;
-	}, [isShown]);
 
 	/** Throws only if the Account is gone, and then there is nobody to tell. */
 	const attempt = async (
@@ -198,34 +199,28 @@ export function CreatedLinkProvider({ children }: { children: ReactNode }) {
 			return { problem: errorText(error), isFinal: code === "RATE_LIMITED" };
 		}
 	};
-	const change = (
-		itemId: string,
+	const changeLinks = (
+		item: Item,
 		emails: readonly (string | null)[],
 		part: Partial<CreatedLink>,
 	) => {
-		const now = readShare();
-		if (now?.itemId !== itemId) return;
-		setShare({
-			...now,
-			links: now.links.map((link) =>
-				emails.includes(link.email) ? { ...link, ...part } : link,
-			),
-		});
+		const { share } = nowOf(item);
+		if (!share) return;
+		const links = share.links.map((link) =>
+			emails.includes(link.email) ? { ...link, ...part } : link,
+		);
+		change(item, { share: { ...share, links } });
 	};
 
 	const links: CreatedLinks = {
-		draftOf: (item) =>
-			written?.itemId === item.id ? written.draft : newDraft(item),
-		changeDraft: (item, update) => {
-			const now = readWritten();
-			const draft = now?.itemId === item.id ? now.draft : newDraft(item);
-			setWritten({ itemId: item.id, draft: { ...draft, ...update(draft) } });
-		},
-		shareOf: (item) => (share?.itemId === item.id ? share : null),
+		draftOf: (item) => sharing?.get(item.id)?.draft ?? newDraft(item),
+		changeDraft: (item, update) => changeDraft(item, update(nowOf(item).draft)),
+		shareOf: (item) => sharing?.get(item.id)?.share ?? null,
 		create: async (item, terms, emails) => {
 			const all = (emails ?? [null]).map(
 				(email): CreatedLink => ({ email, isCopied: false }),
 			);
+			changeDraft(item, { isCreating: true, problem: null });
 			let stop: string | undefined;
 			try {
 				for (const [index, link] of all.entries()) {
@@ -235,32 +230,32 @@ export function CreatedLinkProvider({ children }: { children: ReactNode }) {
 					if (isFinal) stop = result.problem;
 					all[index] = { ...link, ...result };
 					// From the first one on they are in sight, and the others follow one by one.
-					if (!all.some(({ made }) => made)) continue;
-					if (readShare()?.itemId === item.id)
-						change(item.id, [link.email], result);
-					else setShare({ itemId: item.id, terms, links: [...all] });
+					if (nowOf(item).share) changeLinks(item, [link.email], result);
+					else if (result.made)
+						change(item, { share: { item, terms, links: [...all] } });
 				}
 			} catch {
-				return null;
+				return;
 			}
-			return all.some(({ made }) => made) ? null : (all[0]?.problem ?? null);
+			const problem = nowOf(item).share ? null : (all[0]?.problem ?? null);
+			changeDraft(item, { isCreating: false, problem });
 		},
 		retry: async (item, email) => {
+			const { share } = nowOf(item);
 			if (!share) return;
-			change(item.id, [email], { problem: undefined });
+			changeLinks(item, [email], { problem: undefined });
 			try {
 				const { isFinal: _, ...result } = await attempt(
 					item,
 					share.terms,
 					email,
 				);
-				change(item.id, [email], result);
+				changeLinks(item, [email], result);
 			} catch {
 				// The Account is gone, and the links with it.
 			}
 		},
-		markCopied: (emails) =>
-			share && change(share.itemId, emails, { isCopied: true }),
+		markCopied: (item, emails) => changeLinks(item, emails, { isCopied: true }),
 	};
 	return (
 		<LinksContext.Provider value={links}>{children}</LinksContext.Provider>
