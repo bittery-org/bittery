@@ -27,6 +27,13 @@
 			remoteGlobalIDString = B17000000000000000000004;
 			remoteInfo = BitteryAutoFill;
 		};
+		B17000000000000000000045 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = B17000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = B17000000000000000000002;
+			remoteInfo = Bittery;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -48,6 +55,7 @@
 		B17000000000000000000022 /* Bittery.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Bittery.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		B17000000000000000000023 /* BitteryTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = BitteryTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		B17000000000000000000024 /* BitteryAutoFill.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = BitteryAutoFill.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		B17000000000000000000025 /* SmokeTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SmokeTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -59,6 +67,7 @@
 		B17000000000000000000016 /* Resources */ = {isa = PBXFileSystemSynchronizedRootGroup; name = Resources; path = Generated/Resources; sourceTree = "<group>"; };
 		B17000000000000000000019 /* Shared */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Shared; sourceTree = "<group>"; };
 		B1700000000000000000001A /* BitteryAutoFill */ = {isa = PBXFileSystemSynchronizedRootGroup; path = BitteryAutoFill; sourceTree = "<group>"; };
+		B1700000000000000000001B /* SmokeTests */ = {isa = PBXFileSystemSynchronizedRootGroup; path = SmokeTests; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -88,6 +97,7 @@
 				B1700000000000000000001A /* BitteryAutoFill */,
 				B17000000000000000000019 /* Shared */,
 				B17000000000000000000012 /* BitteryTests */,
+				B1700000000000000000001B /* SmokeTests */,
 				B17000000000000000000013 /* Config */,
 				B17000000000000000000017 /* Generated */,
 				B17000000000000000000018 /* Products */,
@@ -111,6 +121,7 @@
 				B17000000000000000000022 /* Bittery.app */,
 				B17000000000000000000024 /* BitteryAutoFill.appex */,
 				B17000000000000000000023 /* BitteryTests.xctest */,
+				B17000000000000000000025 /* SmokeTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -187,6 +198,25 @@
 			productReference = B17000000000000000000023 /* BitteryTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
+		B17000000000000000000005 /* SmokeTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B17000000000000000000074 /* Build configuration list for PBXNativeTarget "SmokeTests" */;
+			buildPhases = (
+				B17000000000000000000059 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				B17000000000000000000046 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				B1700000000000000000001B /* SmokeTests */,
+			);
+			name = SmokeTests;
+			productName = SmokeTests;
+			productReference = B17000000000000000000025 /* SmokeTests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -198,6 +228,9 @@
 				LastUpgradeCheck = 2660;
 				TargetAttributes = {
 					B17000000000000000000003 = {
+						TestTargetID = B17000000000000000000002;
+					};
+					B17000000000000000000005 = {
 						TestTargetID = B17000000000000000000002;
 					};
 				};
@@ -220,6 +253,7 @@
 				B17000000000000000000002 /* Bittery */,
 				B17000000000000000000004 /* BitteryAutoFill */,
 				B17000000000000000000003 /* BitteryTests */,
+				B17000000000000000000005 /* SmokeTests */,
 			);
 		};
 /* End PBXProject section */
@@ -263,6 +297,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B17000000000000000000059 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -275,6 +316,11 @@
 			isa = PBXTargetDependency;
 			target = B17000000000000000000004 /* BitteryAutoFill */;
 			targetProxy = B17000000000000000000043 /* PBXContainerItemProxy */;
+		};
+		B17000000000000000000046 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = B17000000000000000000002 /* Bittery */;
+			targetProxy = B17000000000000000000045 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -343,6 +389,22 @@
 			};
 			name = Release;
 		};
+		B17000000000000000000069 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReferenceAnchor = B17000000000000000000013 /* Config */;
+			baseConfigurationReferenceRelativePath = SmokeTests.xcconfig;
+			buildSettings = {
+			};
+			name = Debug;
+		};
+		B1700000000000000000006A /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReferenceAnchor = B17000000000000000000013 /* Config */;
+			baseConfigurationReferenceRelativePath = SmokeTests.xcconfig;
+			buildSettings = {
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -378,6 +440,15 @@
 			buildConfigurations = (
 				B17000000000000000000067 /* Debug */,
 				B17000000000000000000068 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		B17000000000000000000074 /* Build configuration list for PBXNativeTarget "SmokeTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B17000000000000000000069 /* Debug */,
+				B1700000000000000000006A /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
