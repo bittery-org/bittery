@@ -1388,6 +1388,7 @@
 	"form_password_words_why": "Easy to type",
 	"item_value_pin": "PIN",
 	"item_value_id_card": "ID card",
+	"form_kept_files": "Your files are no longer attached. Choose them again.",
 	"files_left_title": "{title} is saved, the file is not yet",
 	"files_left_title_many": "{title} is saved, {count} files are not yet",
 	"files_left_offline": "A file needs a connection to the server. Bittery sends the item later by itself.",

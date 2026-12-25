@@ -21,6 +21,9 @@ struct MainView: View {
 	@State private var team: TeamModel
 	@State private var ofVault: OfVault?
 	@State private var isWriting = false
+	/// The form that a Lock has closed.
+	@State private var reopened: Reopened?
+	@State private var hasAskedForDraft = false
 	/// Some Vaults stay at home, and nothing says which.
 	@State private var isTravelling = false
 	@State private var isSigningIn = false
@@ -78,6 +81,9 @@ struct MainView: View {
 				.growing(from: "new", in: rows)
 			}
 		}
+		.sheet(item: $reopened) { form in
+			EntryForm(model: form.model, ways: items.places, person: account.displayIdentity?.name ?? "", onSaved: form.model.isNew ? showNew : { _, _ in })
+		}
 		.onChange(of: places.items) { _, place in
 			let before = items.places
 			items = ItemsModel(core: core, accountId: account.accountId, place: place, places: before)
@@ -88,6 +94,13 @@ struct MainView: View {
 		.environment(\.pictures, pictures)
 		.task(id: ObjectIdentifier(items)) { await items.watchPlaces() }
 		.task { await security.watch() }
+		// Somebody was writing when Bittery locked.
+		.task(id: items.places == nil) {
+			guard let places = items.places, !hasAskedForDraft else { return }
+			hasAskedForDraft = true
+			let writable = places.vaults.filter { $0.canWrite && $0.unconfirmedKeyId == nil }.map(\.vaultId)
+			reopened = await EntryModel.reopened(core: core, accountId: account.accountId, messages: messages, writable: writable).map(Reopened.init)
+		}
 		.task(id: suggestionsAsked) { await suggest() }
 		.task { await core.watch(.travelMode(accountId: account.accountId)) { if case .travelMode(let mode)? = $0 { isTravelling = mode.isOn } } }
 		// Nothing tells this Device that somebody has joined or invited this person.
@@ -109,6 +122,11 @@ struct MainView: View {
 				await Suggestions.shared.follow(account.accountId, core)
 			}
 		} catch {}
+	}
+
+	private struct Reopened: Identifiable {
+		let model: EntryModel
+		var id: ObjectIdentifier { ObjectIdentifier(model) }
 	}
 
 	private enum OfVault: Hashable, Identifiable {

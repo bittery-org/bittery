@@ -27,13 +27,52 @@ final class EntryModel {
 	private let accountId: String
 	private let messages: Messages
 
-	init(core: any CoreClient, accountId: String, messages: Messages, draft: EntryDraft) {
+	/// Somebody had chosen files before the Lock, and they are not here any more.
+	private(set) var lacksFiles = false
+	/// What Core has of this form.
+	private var kept: KeptForm?
+	private var isClosed = false
+
+	init(core: any CoreClient, accountId: String, messages: Messages, draft: EntryDraft, kept: KeptForm? = nil) {
 		(self.core, self.accountId, self.messages, self.draft, start, edits) = (core, accountId, messages, draft, draft, nil)
+		bringBack(kept)
 	}
 
-	init(core: any CoreClient, accountId: String, messages: Messages, editing item: ItemProjection) {
+	init(core: any CoreClient, accountId: String, messages: Messages, editing item: ItemProjection, kept: KeptForm? = nil) {
 		let draft = EntryDraft(item)
 		(self.core, self.accountId, self.messages, self.draft, start, edits) = (core, accountId, messages, draft, draft, item)
+		bringBack(kept)
+	}
+
+	private func bringBack(_ form: KeptForm?) {
+		guard let form else { return }
+		draft.bringBack(form.draft)
+		(kept, lacksFiles) = (form, form.lacksFiles)
+		own = Set(TextName.allCases.filter { !draft[$0].isEmpty })
+	}
+
+	/// A Lock can come at any time, and then this is what is left of the form.
+	func keep() async {
+		if isSaving || left != nil || isClosed { return }
+		guard isChanged else { return await drop() }
+		let form = KeptForm(draft: draft.kept, asShown: edits?.editGuard, lacksFiles: lacksFiles || areFilesChanged)
+		guard form != kept, let content = form.content else { return }
+		let place: DraftPlace = edits.map { .item(itemId: $0.itemId) } ?? .new(category: draft.category)
+		if case .succeeded = await core.request(.keepDraft(accountId: accountId, content: content, place: place, vaultId: draft.vaultId)) { kept = form }
+		// Somebody has closed it while Core was busy with this.
+		if isClosed { await drop() }
+	}
+
+	func close() async {
+		isClosed = true
+		await drop()
+	}
+
+	/// Nothing of it is worth keeping any more.
+	private func drop() async {
+		if kept == nil { return }
+		kept = nil
+		_ = await core.request(.dropDraft(accountId: accountId))
 	}
 
 	var isNew: Bool { edits == nil }

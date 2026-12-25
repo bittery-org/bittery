@@ -364,4 +364,67 @@ struct EntryTests {
 		guard case .login(let data) = draft.written else { return EditableLoginItemData(title: "") }
 		return data
 	}
+
+	/// Keeps one form over a Lock, as Core does.
+	private actor KeepingCore: CoreClient {
+		private(set) var draft: FormDraft?
+		private(set) var saved: [RuntimeRequest] = []
+		private let item: ItemProjection?
+		init(item: ItemProjection? = nil) { self.item = item }
+
+		func request(_ request: RuntimeRequest) -> RuntimeOutcome {
+			switch request {
+			case .keepDraft(_, let content, let place, let vaultId): draft = FormDraft(content: content, place: place, vaultId: vaultId)
+			case .dropDraft: draft = nil
+			case .readDraft: return .succeeded(.draftRead(draft: draft))
+			case .updateItem, .createItem:
+				saved.append(request)
+				return .succeeded(.accepted(itemId: "shop", operationId: "1", replicaRevision: "1"))
+			default: break
+			}
+			return .succeeded(.noted)
+		}
+
+		nonisolated func observe(_: ObservationRequest) -> AsyncThrowingStream<RuntimeProjection?, any Error> {
+			AsyncThrowingStream { stream in
+				Task {
+					stream.yield(.openItem(OpenItemProjection(accountId: "lena", item: item.map { OpenedItem(content: $0, listed: .github) })))
+					stream.finish()
+				}
+			}
+		}
+	}
+
+	@Test func whatSomebodyWasWritingIsThereAgainAfterALock() async throws {
+		let core = KeepingCore()
+		let model = EntryModel(core: core, accountId: "lena", messages: Messages(), draft: EntryDraft(category: .login, vaultId: "privat"))
+		await model.keep()
+		#expect(await core.draft == nil)
+		model.write(.title, "Shop")
+		model.write(.password, "half a pass")
+		model.change { $0.websites = [Website(url: "shop.example")] }
+		await model.keep()
+		#expect(await core.draft?.place == .new(category: .login))
+
+		let again = try #require(await EntryModel.reopened(core: core, accountId: "lena", messages: Messages(), writable: ["privat"]))
+		#expect(again.isNew && again.isChanged && again.draft.written == model.draft.written)
+		await again.close()
+		#expect(await EntryModel.reopened(core: core, accountId: "lena", messages: Messages(), writable: ["privat"]) == nil)
+	}
+
+	/// Whatever happened to the Item meanwhile, the form belongs to the version that somebody saw.
+	@Test func anEditThatWasKeptBelongsToTheItemAsItWas() async throws {
+		var item = shop(data: .login(data: PublicLoginItemData(title: "Shop")), hasTotp: false)
+		let asShown = try #require(item.editGuard)
+		let seen = item
+		item.editGuard?.contentId = "newer"
+		let core = KeepingCore(item: item)
+		let kept = EntryModel(core: core, accountId: "lena", messages: Messages(), editing: seen)
+		kept.write(.title, "Shop two")
+		await kept.keep()
+		let again = try #require(await EntryModel.reopened(core: core, accountId: "lena", messages: Messages(), writable: ["privat"]))
+		#expect(!again.isNew && again.draft[.title] == "Shop two")
+		#expect(await again.save() == "shop")
+		guard case .updateItem(_, _, asShown, _, _, _)? = await core.saved.first else { return #expect(Bool(false)) }
+	}
 }

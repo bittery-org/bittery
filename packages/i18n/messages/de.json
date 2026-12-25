@@ -1388,6 +1388,7 @@
 	"form_password_words_why": "Leicht abzutippen",
 	"item_value_pin": "PIN",
 	"item_value_id_card": "Personalausweis",
+	"form_kept_files": "Deine Dateien sind nicht mehr dabei. Wähl sie noch einmal aus.",
 	"files_left_title": "{title} ist gespeichert, die Datei noch nicht",
 	"files_left_title_many": "{title} ist gespeichert, {count} Dateien noch nicht",
 	"files_left_offline": "Eine Datei braucht eine Verbindung zum Server. Den Eintrag sendet Bittery später von selbst.",
