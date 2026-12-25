@@ -11,9 +11,12 @@ import { join, relative, resolve } from "node:path";
 //     to .env.example and docker-compose.yml while the docs never learn about
 //     it.
 //
-//  3. The rate-limit table is duplicated in configuration.mdx and
-//     docker-compose.mdx, so every `RATE_LIMIT_*` variable must appear in both.
-//     Updating one page and not the other is the same drift one level down.
+//  3. An installation with Docker Compose hands every documented variable to the
+//     server, and it, its .env.example and the template for Railway name none
+//     that nobody reads.
+//
+//  4. A default in the docs is the one that somebody gets who sets nothing: the
+//     one of the Compose file, or else the one in the server.
 //
 // Both allow-lists below are explicit and carry a reason per entry, and a stale
 // entry is an error - the check must never quietly stop covering something.
@@ -23,9 +26,10 @@ import { join, relative, resolve } from "node:path";
 const SERVER_SRC = "apps/server/src";
 const DOCS_DIR = "apps/marketing/src/content/docs/self-hosting";
 const ENV_EXAMPLE = ".env.example";
-
-// The rate-limit tuning table is duplicated across these two pages.
-const RATE_LIMIT_DOC_FILES = ["configuration.mdx", "docker-compose.mdx"];
+const SERVER_CONFIG = "apps/server/src/config/mod.rs";
+const COMPOSE_FILE = "deploy/docker/docker-compose.yml";
+const COMPOSE_ENV_EXAMPLE = "deploy/docker/.env.example";
+const RAILWAY_TEMPLATE = "deploy/railway/template.json";
 
 // Documented, but deliberately not read by the Rust server.
 const DOCS_ONLY_VARS = new Map([
@@ -33,14 +37,13 @@ const DOCS_ONLY_VARS = new Map([
 		"BITTERY_RELEASE",
 		"consumed by Compose to pin the coordinated server and web image pair",
 	],
+	["RELEASE", "only a variable of the shell in the manual setup"],
 	["DOMAIN", "consumed by Caddy and Compose for TLS; never reaches the server"],
 	["COMPOSE_PROFILES", "a docker compose flag, not an application variable"],
 	[
 		"DB_PASSWORD",
 		"interpolated into DATABASE_URL by Compose; the server only sees DATABASE_URL",
 	],
-	["POSTGRES_DB", "read by the built-in postgres image, not by the server"],
-	["POSTGRES_USER", "read by the built-in postgres image, not by the server"],
 ]);
 
 // Read by the server, but deliberately absent from the self-hosting docs.
@@ -60,6 +63,11 @@ const UNDOCUMENTED_SERVER_VARS = new Map([
 	[
 		"HOST",
 		"bind address; the shipped images always run on the 0.0.0.0 default",
+	],
+	["MIGRATIONS_FOLDER", "set by the image, which brings the migrations along"],
+	[
+		"PORT",
+		"set by the image; Caddy and the health checks expect the server there",
 	],
 	[
 		"NODE_ENV",
@@ -175,29 +183,91 @@ for (const name of [...serverVars].sort()) {
 	);
 }
 
-// 3. Every RATE_LIMIT_* variable appears on both pages carrying the table.
-for (const name of [...serverVars].sort()) {
-	if (!name.startsWith("RATE_LIMIT_") || UNDOCUMENTED_SERVER_VARS.has(name)) {
-		continue;
+// 3. What an installation hands over. The default of a variable is what stands behind `:-`.
+const compose = readFileSync(resolve(COMPOSE_FILE), "utf8");
+const composeServer = compose
+	.split(/^ {2}server:$/m)[1]
+	.split(/^ {4}depends_on:$/m)[0];
+const composeDefaults = new Map(
+	[...composeServer.matchAll(/^ {6}- ([A-Z0-9_]+)=(.*)$/gm)].map(
+		([, name, value]) => [
+			name,
+			value.startsWith(`\${${name}:-`) ? value.slice(name.length + 4, -1) : "",
+		],
+	),
+);
+for (const name of [...documentedVars].sort()) {
+	if (serverVars.has(name) && !composeDefaults.has(name)) {
+		errors.push(
+			`${name} is documented, but ${COMPOSE_FILE} does not hand it to the server, so it does nothing there.`,
+		);
 	}
-	for (const fileName of RATE_LIMIT_DOC_FILES) {
-		const filePath = join(DOCS_DIR, fileName);
-		const names = varsByDocFile.get(filePath);
-		if (!names) {
+}
+const railwayServer = JSON.parse(
+	readFileSync(resolve(RAILWAY_TEMPLATE), "utf8"),
+).services.find(({ name }) => name === "Server");
+for (const [file, names] of [
+	[COMPOSE_FILE, composeDefaults.keys()],
+	[
+		RAILWAY_TEMPLATE,
+		Object.keys(railwayServer.variables).filter(
+			// Only for people, who copy it from there.
+			(name) => name !== "BITTERY_ADDRESS",
+		),
+	],
+]) {
+	for (const name of names) {
+		if (!serverVars.has(name)) {
 			errors.push(
-				`${filePath} not found, but this script expects the rate-limit table there. Update RATE_LIMIT_DOC_FILES.`,
+				`${file} sets ${name}, but nothing in ${SERVER_SRC} reads it.`,
 			);
-			continue;
 		}
-		if (!names.has(name)) {
+	}
+}
+const composeReads = new Set(
+	matchAll(compose, /(?<!\$)\$\{([A-Z][A-Z0-9_]*)/g),
+);
+composeReads.add("COMPOSE_PROFILES");
+for (const name of new Set(
+	matchAll(readFileSync(resolve(COMPOSE_ENV_EXAMPLE), "utf8"), DOC_ASSIGNMENT),
+)) {
+	if (!composeReads.has(name)) {
+		errors.push(
+			`${COMPOSE_ENV_EXAMPLE} names ${name}, but ${COMPOSE_FILE} does not read it.`,
+		);
+	}
+}
+
+// 4. The defaults in the docs.
+const config = readFileSync(resolve(SERVER_CONFIG), "utf8");
+const serverDefaults = new Map(
+	[
+		...config.matchAll(
+			/"([A-Z][A-Z0-9_]*)",\s*(\d+|true|false|DEFAULT_[A-Z_]+),?\s*\)/g,
+		),
+	].map(([, name, value]) => [
+		name,
+		config.match(new RegExp(`const ${value}: \\w+ = (\\w+);`))?.[1] ?? value,
+	]),
+);
+if (serverDefaults.size === 0) {
+	errors.push(`no defaults found in ${SERVER_CONFIG} - the pattern is stale`);
+}
+for (const filePath of varsByDocFile.keys()) {
+	const content = readFileSync(filePath, "utf8");
+	for (const [, name, documented] of content.matchAll(
+		/^\|\s*`([A-Z][A-Z0-9_]*)`\s*\|\s*`([^`]+)`\s*\|/gm,
+	)) {
+		const real = composeDefaults.get(name) || serverDefaults.get(name);
+		if (real && real !== documented) {
 			errors.push(
-				`${name} is missing from ${filePath}. Both pages carry the rate-limit table and must list every RATE_LIMIT_* variable.`,
+				`${filePath} says that ${name} is ${documented} by default, but it is ${real}.`,
 			);
 		}
 	}
 }
 
-// 4. Neither allow-list may rot: an entry that no longer applies has to go.
+// 5. Neither allow-list may rot: an entry that no longer applies has to go.
 for (const [name, reason] of DOCS_ONLY_VARS) {
 	if (!documentedVars.has(name)) {
 		errors.push(
