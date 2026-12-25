@@ -16,9 +16,8 @@ use async_trait::async_trait;
 use bittery_crypto_core::{
     current_kdf_profile, decrypt, decrypt_master_key, decrypt_vault_key_with_muk,
     derive_keys_from_master_key, derive_master_key, encrypt_vault_key_for_member,
-    encrypt_vault_key_with_muk, encrypt_with_aad, generate_encryption_key,
-    srp6a::{HashAlgorithm, PrimeGroup},
-    AadContext, EncryptedData, SrpServer, VaultKeyWrapContext, WrappedVaultKeyData,
+    encrypt_vault_key_with_muk, encrypt_with_aad, generate_encryption_key, AadContext,
+    EncryptedData, SrpServer, VaultKeyWrapContext, WrappedVaultKeyData,
 };
 use serde_json::{json, Value};
 
@@ -319,7 +318,7 @@ impl SetupServer {
     }
 
     fn answer(state: &mut SetupState, path: &str, body: &Value) -> (u16, Value) {
-        let srp = SrpServer::new(HashAlgorithm::Sha256, PrimeGroup::G4096);
+        let srp = SrpServer::default();
         let text = |name: &str| body[name].as_str().unwrap().to_owned();
         if let Some(id) = path
             .strip_prefix("auth/login-attempts/")

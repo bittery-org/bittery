@@ -171,8 +171,7 @@ impl Runtime {
                 opened.write(Zeroizing::new(plaintext)).await?;
             }
         }
-        let plaintext = decryptor.finish().map_err(not_authentic)?;
-        opened.write(Zeroizing::new(plaintext)).await?;
+        decryptor.finish().map_err(not_authentic)?;
         if opened.bytes != opened.expected {
             return Err(retryable(
                 "Attachment plaintext length is not authoritative",
@@ -887,7 +886,7 @@ fn encrypt_attachment_name(
     })
 }
 
-fn attachment_scope(
+pub(super) fn attachment_scope(
     attachment: &AuthorityAttachmentRecord,
     entity_type: &str,
     version: u64,
@@ -901,7 +900,7 @@ fn attachment_scope(
     }
 }
 
-fn open_attachment_key(
+pub(super) fn open_attachment_key(
     vault_key: &[u8],
     attachment: &AuthorityAttachmentRecord,
 ) -> Result<Zeroizing<[u8; 32]>, RuntimeError> {

@@ -21,13 +21,9 @@ pub(super) fn open<Notes: DeserializeOwned + Default>(
     kind: &str,
     sealed: Option<&String>,
 ) -> Notes {
-    let notes = sealed.and_then(|sealed| {
-        let sealed = serde_json::from_str(sealed).ok()?;
-        let key = keys.master_unlock_key.as_slice();
-        let notes = decrypt_with_aad(&sealed, key, &scope_of(state, kind)).ok()?;
-        serde_json::from_str(&Zeroizing::new(notes)).ok()
-    });
-    notes.unwrap_or_default()
+    sealed
+        .and_then(|sealed| open_as(&scope_of(state, kind), &keys.master_unlock_key, sealed))
+        .unwrap_or_default()
 }
 
 pub(super) fn seal(
@@ -36,10 +32,28 @@ pub(super) fn seal(
     kind: &str,
     notes: &impl Serialize,
 ) -> Result<String, RuntimeError> {
+    seal_as(&scope_of(state, kind), &keys.master_unlock_key, notes)
+}
+
+/// For what does not belong to the whole Account.
+pub(super) fn open_as<Notes: DeserializeOwned>(
+    scope: &AadContext,
+    master_unlock_key: &[u8; 32],
+    sealed: &str,
+) -> Option<Notes> {
+    let sealed = serde_json::from_str(sealed).ok()?;
+    let notes = Zeroizing::new(decrypt_with_aad(&sealed, master_unlock_key, scope).ok()?);
+    serde_json::from_str(&notes).ok()
+}
+
+pub(super) fn seal_as(
+    scope: &AadContext,
+    master_unlock_key: &[u8; 32],
+    notes: &impl Serialize,
+) -> Result<String, RuntimeError> {
     let seal = || {
         let notes = Zeroizing::new(serde_json::to_string(notes).ok()?);
-        let key = keys.master_unlock_key.as_slice();
-        let sealed = encrypt_with_aad(&notes, key, &scope_of(state, kind)).ok()?;
+        let sealed = encrypt_with_aad(&notes, master_unlock_key, scope).ok()?;
         serde_json::to_string(&sealed).ok()
     };
     seal().ok_or_else(|| RuntimeError::invariant("a note was not sealed"))

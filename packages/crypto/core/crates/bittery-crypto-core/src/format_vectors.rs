@@ -180,6 +180,6 @@ fn attachment_streams_preserve_the_existing_envelope_format() {
     for chunk in TARGET.chunks(11) {
         opened.extend(decryptor.push(chunk).unwrap());
     }
-    opened.extend(decryptor.finish().unwrap());
+    decryptor.finish().unwrap();
     assert_eq!(opened, plaintext);
 }

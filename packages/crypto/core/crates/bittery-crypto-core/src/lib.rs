@@ -37,13 +37,12 @@ pub use kdf_policy::{
     validate_kdf_profile, KdfProfile,
 };
 pub use key_derivation::{
-    derive_keys, derive_keys_from_master_key, derive_master_key, DerivedKeys, PBKDF2_ITERATIONS,
+    derive_keys, derive_keys_from_master_key, derive_master_key, DerivedKeys,
 };
 pub use key_rotation::{
     decrypt_rsa_wrapped_key, decrypt_vault_key_with_muk, encrypt_vault_key_for_member,
-    encrypt_vault_key_with_muk, re_encrypt_item, rewrap_attachment_key, ItemData, MemberKeyData,
-    ReEncryptedItem, VaultKeyWrapContext, WrappedVaultKeyData, VAULT_KEY_WRAP_ENTITY_TYPE,
-    VAULT_KEY_WRAP_PURPOSE,
+    encrypt_vault_key_with_muk, re_encrypt_item, rewrap_attachment_key, ItemData, ReEncryptedItem,
+    VaultKeyWrapContext, WrappedVaultKeyData, VAULT_KEY_WRAP_ENTITY_TYPE, VAULT_KEY_WRAP_PURPOSE,
 };
 pub use passkey::{
     build_attestation_object, build_authenticator_data, build_passkey_attestation_object,
@@ -58,7 +57,7 @@ pub use recovery::{
 pub use rsa::{generate_rsa_key_pair, rsa_decrypt, rsa_encrypt, RsaKeyPair};
 pub use secret_key::{generate_secret_key, get_secret_key_hint, validate_secret_key};
 pub use srp6a::{SrpClient, SrpServer};
-pub use totp::{generate_totp, generate_totp_at, TotpResult};
+pub use totp::generate_totp_at;
 pub use unlock_handover::{open_unlock_key, seal_unlock_key, Handover, HandoverKey};
 pub use uuid::generate_uuid;
 

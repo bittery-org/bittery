@@ -46,7 +46,7 @@ crates/
 ```rust
 use bittery_crypto_core::{
     current_kdf_profile, derive_keys, encrypt, decrypt, generate_secret_key,
-    srp6a::{SrpClient, SrpServer, HashAlgorithm, PrimeGroup},
+    SrpClient,
 };
 
 // Key derivation
@@ -58,10 +58,10 @@ let encrypted = encrypt("secret", &keys.master_unlock_key)?;
 let plaintext = decrypt(&encrypted, &keys.master_unlock_key)?;
 
 // SRP-6a
-let client = SrpClient::new(HashAlgorithm::Sha256, PrimeGroup::G4096);
+let client = SrpClient::default();
 let salt = client.generate_salt();
-let private_key = client.derive_safe_private_key(&salt, "password", None);
-let verifier = client.derive_verifier(&private_key);
+let private_key = client.derive_safe_private_key(&salt, "password", None)?;
+let verifier = client.derive_verifier(&private_key)?;
 ```
 
 ## Security

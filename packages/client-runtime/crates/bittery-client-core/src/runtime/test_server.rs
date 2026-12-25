@@ -16,9 +16,8 @@ use crate::{
 use async_trait::async_trait;
 use bittery_crypto_core::{
     decrypt_with_aad, encrypt_vault_key_for_member, encrypt_vault_key_with_muk, encrypt_with_aad,
-    rewrap_attachment_key,
-    srp6a::{Ephemeral, HashAlgorithm, PrimeGroup},
-    AadContext, EncryptedData, SrpServer, VaultKeyWrapContext,
+    rewrap_attachment_key, srp6a::Ephemeral, AadContext, EncryptedData, SrpServer,
+    VaultKeyWrapContext,
 };
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -537,7 +536,7 @@ impl ServerState {
     /// Whoever proves the password gets what the Server returns for it.
     fn prove(&mut self, attempt_id: &str, body: &Value) -> Option<String> {
         let ephemeral = self.login_attempts.remove(attempt_id)?;
-        let srp = SrpServer::new(HashAlgorithm::Sha256, PrimeGroup::G4096);
+        let srp = SrpServer::default();
         let session = srp.derive_session(
             &ephemeral.secret,
             body["clientPublicKey"].as_str()?,
@@ -553,7 +552,7 @@ impl ServerState {
     fn login(&mut self, request: &Received) -> Option<Value> {
         let steps = request.path.strip_prefix("/api/v1/auth/login-attempts")?;
         let Some(attempt_id) = steps.strip_prefix('/') else {
-            let srp = SrpServer::new(HashAlgorithm::Sha256, PrimeGroup::G4096);
+            let srp = SrpServer::default();
             let ephemeral = srp.generate_ephemeral(&self.credentials.srp_verifier);
             let ephemeral = ephemeral.unwrap();
             let id = format!("attempt-{}", self.received.len());
