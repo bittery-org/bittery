@@ -138,6 +138,22 @@ async fn the_password_is_asked_for_when_it_was_not_entered_for_long() {
     }
 }
 
+/// The Server gives the apps thirty days, and renews them after half of that.
+#[tokio::test]
+async fn whoever_comes_every_day_is_asked_for_the_password_only_when_they_want_it() {
+    let (device, _) = device().await;
+    let never = RuntimeRequest::SetMasterPasswordReentryPeriod { period_ms: -1 };
+    device.request(never).await.unwrap();
+    device.server.state().session_ms = 30 * DAY;
+    device.enter_password(PASSWORD).await.unwrap();
+    for day in 1..=40 {
+        device.lock().await;
+        device.advance(DAY).await;
+        assert_eq!(failure(device.request(unlock()).await), None, "day {day}");
+        device.settle().await;
+    }
+}
+
 #[tokio::test]
 async fn a_password_that_was_entered_in_the_future_does_not_count() {
     let (device, sensor) = device().await;

@@ -187,6 +187,8 @@ pub(super) struct ServerState {
     ended: BTreeMap<String, &'static str>,
     sessions: Vec<Session>,
     issued_tokens: usize,
+    /// How long a Session lasts.
+    pub(super) session_ms: u64,
     pub(super) now_ms: u64,
     pub(super) renewals: usize,
     /// Requests whose path contains this get this answer, whatever they ask for.
@@ -443,7 +445,7 @@ impl ServerState {
     /// Answers the token and when it ends.
     pub(super) fn sign_in(&mut self) -> (String, u64) {
         let token = self.issue_token();
-        let ends_at_ms = self.now_ms + SESSION_MS;
+        let ends_at_ms = self.now_ms + self.session_ms;
         self.sessions.push(Session {
             token: token.clone(),
             ends_at_ms,
@@ -625,14 +627,15 @@ impl ServerState {
 
     fn renew(&mut self, request: &Received) -> Value {
         let (token, now_ms) = (self.issue_token(), self.now_ms);
+        let ends_at_ms = now_ms + self.session_ms;
         let used = request.header("authorization").unwrap_or_default();
         let used = used.trim_start_matches("Bearer ").to_owned();
         let session = self.session(request).expect("the Session was checked");
         session.replaced = Some((used, now_ms + 60_000));
         session.token = token.clone();
-        session.ends_at_ms = now_ms + SESSION_MS;
+        session.ends_at_ms = ends_at_ms;
         self.renewals += 1;
-        let expires_at = super::create::rfc3339(now_ms + SESSION_MS).unwrap();
+        let expires_at = super::create::rfc3339(ends_at_ms).unwrap();
         completed(
             200,
             &json!({ "token": token, "sessionId": "session", "expiresAt": expires_at }),
@@ -1385,6 +1388,7 @@ impl TestServer {
                 signed_out: Vec::new(),
                 sessions: Vec::new(),
                 issued_tokens: 0,
+                session_ms: SESSION_MS,
                 leaks: Vec::new(),
                 asked_about_leaks: Vec::new(),
                 asset_links: HashMap::new(),
