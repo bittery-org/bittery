@@ -25,6 +25,7 @@ fn may_ask(request: &RuntimeRequest) -> bool {
             | Request::FillIn { .. }
             | Request::SetLoginAddress { .. }
             | Request::NoteItemUsed { .. }
+            | Request::ReadLoginSuggestions { .. }
             | Request::FindPhonePasskeys { .. }
             | Request::FindPhonePasskeyPlaces { .. }
             | Request::UsePhonePasskey { .. }
@@ -56,6 +57,22 @@ impl Runtime {
         Ok(())
     }
 
+    /// Somebody has typed the master password, so a face or a finger is enough again for as long as in the app.
+    /// The app may have stored something new while the password was checked. Then its word counts.
+    async fn note_password_entry(
+        &self,
+        account_id: &AccountId,
+        incarnation: &crate::Incarnation,
+        checked: &crate::platform_storage::QuickUnlockDocument,
+    ) -> Result<(), RuntimeError> {
+        let (_, stored) = self.stored_credentials(account_id, incarnation).await?;
+        if stored.secret_key != checked.secret_key {
+            return Ok(());
+        }
+        let entered = stored.record_master_password_entry(self.clock.now_ms()?)?;
+        self.platform_storage.store_quick_unlock(&entered).await
+    }
+
     /// Opens an Account with the master password, which is checked here and never sent. Then the Server says
     /// whether this Device may still open it, and what Travel mode hides. Without a connection the last answer
     /// counts, as in the app.
@@ -77,6 +94,8 @@ impl Runtime {
         let credentials = (&metadata, &quick_unlock);
         let key = self
             .check_password_here(credentials, &private_key, master_password)
+            .await?;
+        self.note_password_entry(&account_id, incarnation, &quick_unlock)
             .await?;
         let _storage = self
             .check_travel_policy(&alive, &scope, &session, cancellation)

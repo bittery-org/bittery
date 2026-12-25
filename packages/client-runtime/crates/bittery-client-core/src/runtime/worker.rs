@@ -232,9 +232,13 @@ impl Runtime {
     #[doc(hidden)]
     pub async fn run_background_work(self: Arc<Self>) {
         let config = self.auth_client_config.as_ref();
-        if config.is_none_or(|config| config.only_answers) {
-            // Nobody can sign in here, or somebody else does all of it.
+        if config.is_none() {
+            // Nobody can sign in here.
             return;
+        }
+        if self.only_answers() {
+            // Somebody else does everything but this: what is open here closes after the same time as in the app.
+            return self.run_inactivity().await;
         }
         #[cfg(feature = "mobile")]
         let ratings = self.rate_passwords();
