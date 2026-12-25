@@ -257,6 +257,51 @@ test("a browser that has just started follows the app by itself", async () => {
 	await next.close();
 });
 
+test("at the first start one click brings the Account from the app", async () => {
+	const page = await openWindow();
+	await expectSession(page, "unlocked");
+	await page.evaluate(() => {
+		const { accountId } = window.client.session().getSnapshot();
+		return window.client.signOut(accountId ?? "");
+	});
+	await expect(page.getByText("Welcome to Bittery")).toBeVisible();
+
+	const connect = page.getByRole("button", {
+		name: "Connect to the desktop app",
+	});
+	// Nobody types anything, but the app asks. Whoever says no is not asked again.
+	await connect.click();
+	await expect(page.getByText("Answer in the desktop app")).toBeVisible();
+	await ask("no", "open");
+	await expect(page.getByText("has handed nothing over")).toBeVisible();
+	await connect.click();
+	await expect(page.getByText("has handed nothing over")).toBeVisible();
+	// The app answers this one by itself. The words from before are gone as long as it takes.
+	await page.waitForTimeout(1_000);
+	await expect(page.getByText("has handed nothing over")).toBeVisible();
+	await expect(connect).toBeEnabled();
+	expect(await session(page)).toBe("signedOut");
+
+	await ask("settings", "open");
+	await connect.click();
+	await ask("yes", "open");
+	// The app opens it like every other Account that both have.
+	await expectSession(page, "unlocked");
+	await expect.poll(() => inApp(page)).toBe("unlocked");
+	const devices = await page.evaluate(async () => {
+		const { accountId } = window.client.session().getSnapshot();
+		const sessions = await window.client.readDeviceSessions({
+			accountId: accountId ?? "",
+		});
+		return sessions.map((it) => [it.platform, it.isCurrentSession]);
+	});
+	expect(devices.sort()).toEqual([
+		["desktop", false],
+		["extension", true],
+	]);
+	await page.close();
+});
+
 test("switched off, the browser has no way to the app any more", async () => {
 	const entry = path.join(
 		browserData(home),
