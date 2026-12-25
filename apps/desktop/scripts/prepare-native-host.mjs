@@ -25,7 +25,12 @@ execFileSync(
 		"--target",
 		target,
 	],
-	{ cwd: tauriDir, stdio: "inherit" },
+	{
+		cwd: tauriDir,
+		stdio: "inherit",
+		// Tauri hands its configuration on, and that asks for the file which this makes.
+		env: { ...process.env, TAURI_CONFIG: undefined },
+	},
 );
 
 const binaryName = target.includes("windows")

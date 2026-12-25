@@ -235,10 +235,7 @@ jobs:
 
       # The code of others runs in this step and the next one, so it comes before any secret.
       - name: Build desktop app
-        shell: bash
-        run: >-
-          pnpm --filter desktop exec tauri build --no-bundle
-          --target ${{ matrix.target }} --config src-tauri/${{ matrix.bundle_config }}
+        run: pnpm --filter desktop exec tauri build --no-bundle --target ${{ matrix.target }}
 
       - name: Install what signs for Windows
         if: runner.os == 'Windows'
