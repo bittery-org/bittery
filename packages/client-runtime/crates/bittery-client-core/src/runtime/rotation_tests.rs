@@ -873,27 +873,42 @@ async fn a_key_is_replaced_again_only_after_the_last_new_one_is_confirmed() {
     setup.runtime.close().await;
 }
 
-/// This Device knows that the person was in the Vault, whatever the Server says.
+/// This Device knows that the person was in the Vault, whatever the Server says. If somebody else manages
+/// it, nobody here could do anything, so nothing is said about it.
 #[tokio::test]
-async fn a_vault_that_the_server_does_not_name_gets_a_new_key_all_the_same() {
-    let setup = setup(Behaviour {
-        names_no_vault: true,
-        ..Behaviour::default()
-    })
-    .await;
-    setup.runtime.edit_account(&setup.account_id, |state| {
-        let vault = state.vaults.get_mut(TEST_VAULT_ID).unwrap();
-        let mut members = vault.members.clone();
-        members.push(crate::replica::VaultMember {
-            user_id: "member-2".into(),
-            name: "Jonas".into(),
-            email: "jonas@example.com".into(),
-            role: AuthorityVaultRole::Member,
+async fn a_vault_that_the_server_does_not_name_gets_a_new_key_from_whoever_manages_it() {
+    for (role, replaced) in [
+        (AuthorityVaultRole::Owner, 1),
+        (AuthorityVaultRole::Admin, 1),
+        (AuthorityVaultRole::Member, 0),
+        (AuthorityVaultRole::ReadOnly, 0),
+    ] {
+        let setup = setup(Behaviour {
+            names_no_vault: true,
+            ..Behaviour::default()
+        })
+        .await;
+        setup.runtime.edit_account(&setup.account_id, |state| {
+            let vault = Arc::make_mut(state.vaults.get_mut(TEST_VAULT_ID).unwrap());
+            vault.role = role.clone();
+            vault.members.push(crate::replica::VaultMember {
+                user_id: "member-2".into(),
+                name: "Jonas".into(),
+                email: "jonas@example.com".into(),
+                role: AuthorityVaultRole::Member,
+            });
         });
-        Arc::make_mut(vault).members = members;
-    });
-    let before = setup.server_version();
-    setup.remove_from_team().await.unwrap();
-    assert_eq!(setup.server_version(), before + 1);
-    setup.runtime.close().await;
+        let before = setup.server_version();
+
+        let answer = setup.remove_from_team().await.unwrap();
+
+        assert!(
+            matches!(&answer, RuntimeResponse::MemberRemoved {
+                vault_ids_due, vaults_due_for_others: 0, members_changed: false
+            } if vault_ids_due.is_empty()),
+            "{role:?}: {answer:?}"
+        );
+        assert_eq!(setup.server_version(), before + replaced, "{role:?}");
+        setup.runtime.close().await;
+    }
 }
