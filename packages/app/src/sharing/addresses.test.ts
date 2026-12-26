@@ -45,6 +45,10 @@ test("several people without a comma between them all arrive, and nothing goes w
 			["Mila"],
 		],
 		["Ada <>", [], ["Ada <>"]],
+		["Ada <ada@example.org", [], ["Ada <ada@example.org"]],
+		['"tom@example.org"', ["tom@example.org"], []],
+		['"tom@example.org" <ada@example.org>', ["ada@example.org"], []],
+		["tom@example Ada <ada@example.org>", ["ada@example.org"], ["tom@example"]],
 	];
 	for (const [pasted, addresses, rest] of cases)
 		expect(takeAddresses(pasted)).toEqual({ addresses, rest });

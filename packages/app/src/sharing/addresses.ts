@@ -17,14 +17,14 @@ export interface TakenAddresses {
 export function takeAddresses(text: string): TakenAddresses {
 	const addresses = new Set<string>();
 	const rest: string[] = [];
-	// In quotes stands only a name. Where semicolons separate people, a comma belongs to a name as well.
+	// In quotes before a bracket stands a name. Where semicolons separate people, a comma belongs to it too.
 	const people = text
-		.replace(/"[^"]*"/g, " ")
+		.replace(/"[^"]*"(?=\s*<)/g, " ")
 		.split(text.includes(";") ? /[;\n\t]/ : /[,\n\t]/);
 	/** Takes the addresses out of these words, and answers with the others. */
 	const others = (words: readonly string[]) =>
 		words.filter((word) => {
-			const address = word.replace(/^mailto:/i, "").toLowerCase();
+			const address = word.replace(/^"?(mailto:)?|"$/gi, "").toLowerCase();
 			const isAddress = isEmail(address);
 			if (isAddress) addresses.add(address);
 			return !isAddress;
@@ -35,10 +35,14 @@ export function takeAddresses(text: string): TakenAddresses {
 		let end = 0;
 		for (const found of person.matchAll(/<([^<>]*)>/g)) {
 			const [bracket, inside = ""] = found;
-			// The name of whoever is in the bracket.
+			// The name of whoever is in the bracket. An address that is not right yet is none.
 			const name = others(wordsOf(person.slice(end, found.index)));
 			end = found.index + bracket.length;
-			if (inside.trim()) left.push(...others([inside.trim()]));
+			if (inside.trim())
+				left.push(
+					...name.filter((word) => word.includes("@")),
+					...others([inside.trim()]),
+				);
 			else left.push(...name, bracket);
 		}
 		left.push(...others(wordsOf(person.slice(end))));
