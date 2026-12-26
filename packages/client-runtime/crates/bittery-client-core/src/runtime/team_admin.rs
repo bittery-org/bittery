@@ -233,7 +233,8 @@ impl Runtime {
                 };
                 change_vault(flow, route, &vault_id).await
             }
-            _ => unreachable!("only Team administration requests enter this module"),
+            // Whatever nobody else answers comes here as well.
+            _ => Err(RuntimeError::invariant("nobody answers this request")),
         }
     }
 }
