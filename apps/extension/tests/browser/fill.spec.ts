@@ -412,36 +412,31 @@ test("a click in the list counts only where the list has its own size", async ()
 
 test("nothing that a page does to the element of the list changes how the list looks", async () => {
 	const { page, row, click, style } = await openRow();
-	const styles = {
+	// Before any pointer is there, because the browser draws a row under it again only now and then.
+	let plain = await page.screenshot();
+	await expect
+		.poll(async () => {
+			const before = plain;
+			plain = await page.screenshot();
+			return plain.equals(before);
+		})
+		.toBe(true);
+	await style({
 		opacity: "0.05",
 		display: "block",
 		height: "200px",
 		transform: "translateX(300px)",
 		"mask-image": "linear-gradient(#000 10%, transparent 10%)",
-	};
-	await style(styles);
+	});
+	await expect
+		.poll(async () => (await page.screenshot()).equals(plain))
+		.toBe(true);
 	// With another `display` the browser takes the list for covered until something in it is drawn again. The
 	// first click does that at the latest, so the second one counts.
 	await expect(async () => {
 		await click(800);
 		await expect(row).toContainText("Not encrypted", { timeout: 1_000 });
 	}).toPass({ timeout: 10_000 });
-	/** The page once nothing in it moves any more. */
-	let styled = await page.screenshot();
-	await expect
-		.poll(async () => {
-			const before = styled;
-			styled = await page.screenshot();
-			return styled.equals(before);
-		})
-		.toBe(true);
-	await style(
-		Object.fromEntries(Object.keys(styles).map((name) => [name, ""])),
-	);
-	// With its own `display` again the browser may still have to draw it.
-	await expect
-		.poll(async () => (await page.screenshot()).equals(styled))
-		.toBe(true);
 	await page.close();
 });
 
