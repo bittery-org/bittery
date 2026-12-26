@@ -229,15 +229,13 @@ async fn update_team(
             ))
         }
     };
-    Ok(Json(
-        team::update_team(
-            &state.db_pool,
-            &request.session.user_id,
-            team::UpdateTeamInput { team_id, name },
-        )
-        .await?
-        .into(),
-    ))
+    team::update_team(
+        &state.db_pool,
+        &request.session.user_id,
+        team::UpdateTeamInput { team_id, name },
+    )
+    .await?;
+    Ok(Json(SuccessResponse { success: true }))
 }
 
 #[utoipa::path(put, path = "/teams/{teamId}/image", operation_id = "setTeamImage", tag = "teams", params(("teamId" = String, Path)), request_body(description = "A JPEG, PNG, WebP, GIF or AVIF picture of at most 2 MiB", content(("application/octet-stream"))), responses((status = 200, body = SuccessResponse)))]
@@ -247,17 +245,15 @@ async fn set_image(
     Path(team_id): Path<String>,
     ApiPicture(picture): ApiPicture,
 ) -> Result<Json<SuccessResponse>, ApiError> {
-    Ok(Json(
-        team::set_team_image(
-            &state.db_pool,
-            state.object_storage.as_ref(),
-            &request.session.user_id,
-            &team_id,
-            picture,
-        )
-        .await?
-        .into(),
-    ))
+    team::set_team_image(
+        &state.db_pool,
+        state.object_storage.as_ref(),
+        &request.session.user_id,
+        &team_id,
+        picture,
+    )
+    .await?;
+    Ok(Json(SuccessResponse { success: true }))
 }
 
 #[utoipa::path(delete, path = "/teams/{teamId}/image", operation_id = "removeTeamImage", tag = "teams", params(("teamId" = String, Path)), responses((status = 200, body = SuccessResponse)))]
@@ -266,11 +262,8 @@ async fn remove_image(
     request: AuthenticatedRequest,
     Path(team_id): Path<String>,
 ) -> Result<Json<SuccessResponse>, ApiError> {
-    Ok(Json(
-        team::remove_team_image(&state.db_pool, &request.session.user_id, &team_id)
-            .await?
-            .into(),
-    ))
+    team::remove_team_image(&state.db_pool, &request.session.user_id, &team_id).await?;
+    Ok(Json(SuccessResponse { success: true }))
 }
 
 /// The Vaults that others still use. Each of them is due for a new key.
@@ -456,21 +449,19 @@ async fn set_invitation_vaults(
     Path((team_id, invitation_id)): Path<(String, String)>,
     ApiJson(body): ApiJson<SetInvitationVaultsRequest>,
 ) -> Result<Json<SuccessResponse>, ApiError> {
-    Ok(Json(
-        team::set_invitation_vaults(
-            &state.db_pool,
-            &request.session.user_id,
-            team::SetInvitationVaultsInput {
-                invitation: team::ManagedInvitationInput {
-                    team_id,
-                    invitation_id,
-                },
-                vaults: requested_vaults(body.vaults),
+    team::set_invitation_vaults(
+        &state.db_pool,
+        &request.session.user_id,
+        team::SetInvitationVaultsInput {
+            invitation: team::ManagedInvitationInput {
+                team_id,
+                invitation_id,
             },
-        )
-        .await?
-        .into(),
-    ))
+            vaults: requested_vaults(body.vaults),
+        },
+    )
+    .await?;
+    Ok(Json(SuccessResponse { success: true }))
 }
 
 #[utoipa::path(post, path = "/public/team-invitations/accept", operation_id = "acceptTeamInvitation", tag = "team-invitations", request_body = InvitationTokenRequest, responses((status = 200, body = AcceptInvitationResponse)))]
@@ -514,11 +505,8 @@ async fn decline_invitation(
     State(state): State<AppState>,
     ApiJson(InvitationTokenRequest { token }): ApiJson<InvitationTokenRequest>,
 ) -> Result<Json<SuccessResponse>, ApiError> {
-    Ok(Json(
-        team::decline_invitation(&state.db_pool, team::TokenInput { token })
-            .await?
-            .into(),
-    ))
+    team::decline_invitation(&state.db_pool, team::TokenInput { token }).await?;
+    Ok(Json(SuccessResponse { success: true }))
 }
 
 #[utoipa::path(post, path = "/users/me/team-invitations/{invitationId}/decline", operation_id = "declineTeamInvitationById", tag = "team-invitations", params(("invitationId" = String, Path)), responses((status = 200, body = SuccessResponse)))]
@@ -527,15 +515,13 @@ async fn decline_invitation_by_id(
     request: AuthenticatedRequest,
     Path(invitation_id): Path<String>,
 ) -> Result<Json<SuccessResponse>, ApiError> {
-    Ok(Json(
-        team::decline_invitation_by_id(
-            &state.db_pool,
-            &request.session.user_id,
-            team::InvitationIdInput { invitation_id },
-        )
-        .await?
-        .into(),
-    ))
+    team::decline_invitation_by_id(
+        &state.db_pool,
+        &request.session.user_id,
+        team::InvitationIdInput { invitation_id },
+    )
+    .await?;
+    Ok(Json(SuccessResponse { success: true }))
 }
 
 #[utoipa::path(delete, path = "/teams/{teamId}/invitations/{invitationId}", operation_id = "cancelTeamInvitation", tag = "team-invitations", params(("teamId" = String, Path), ("invitationId" = String, Path)), responses((status = 200, body = SuccessResponse)))]
@@ -544,18 +530,16 @@ async fn cancel_invitation(
     request: AuthenticatedRequest,
     Path((team_id, invitation_id)): Path<(String, String)>,
 ) -> Result<Json<SuccessResponse>, ApiError> {
-    Ok(Json(
-        team::cancel_invitation(
-            &state.db_pool,
-            &request.session.user_id,
-            team::ManagedInvitationInput {
-                team_id,
-                invitation_id,
-            },
-        )
-        .await?
-        .into(),
-    ))
+    team::cancel_invitation(
+        &state.db_pool,
+        &request.session.user_id,
+        team::ManagedInvitationInput {
+            team_id,
+            invitation_id,
+        },
+    )
+    .await?;
+    Ok(Json(SuccessResponse { success: true }))
 }
 
 #[utoipa::path(post, path = "/teams/{teamId}/invitations/{invitationId}/resend", operation_id = "resendTeamInvitation", tag = "team-invitations", params(("teamId" = String, Path), ("invitationId" = String, Path), ("Idempotency-Key" = Option<String>, Header, description = "Not accepted because this operation returns a one-time secret")), responses((status = 200, body = InvitationLinkResponse), (status = 422, description = "Idempotency is not allowed for one-time-secret responses", body = ProblemDetails, content_type = "application/problem+json")))]
@@ -616,19 +600,17 @@ async fn update_member_role(
     Path((team_id, user_id)): Path<(String, String)>,
     ApiMergePatch(body): ApiMergePatch<UpdateTeamMemberRoleRequest>,
 ) -> Result<Json<SuccessResponse>, ApiError> {
-    Ok(Json(
-        member_handlers::update_team_member_role(
-            &state.db_pool,
-            &request.session.user_id,
-            member_handlers::UpdateTeamMemberRoleInput {
-                team_id,
-                user_id,
-                role: body.role,
-            },
-        )
-        .await?
-        .into(),
-    ))
+    member_handlers::update_team_member_role(
+        &state.db_pool,
+        &request.session.user_id,
+        member_handlers::UpdateTeamMemberRoleInput {
+            team_id,
+            user_id,
+            role: body.role,
+        },
+    )
+    .await?;
+    Ok(Json(SuccessResponse { success: true }))
 }
 
 #[utoipa::path(get, path = "/teams/{teamId}/members/{userId}/access", operation_id = "getTeamMemberAccess", tag = "team-members", params(("teamId" = String, Path), ("userId" = String, Path)), responses((status = 200, body = MemberAccessResponse)))]

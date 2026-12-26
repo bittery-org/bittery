@@ -8,7 +8,7 @@ pub(super) async fn add_member(
     ApiJson(body): ApiJson<AddVaultMemberBody>,
 ) -> Result<Json<SuccessResponse>, ApiError> {
     let pool = &state.db_pool;
-    let result = vault::add_vault_member(
+    vault::add_vault_member(
         pool,
         &auth.session.user_id,
         vault::AddVaultMemberInput {
@@ -21,7 +21,7 @@ pub(super) async fn add_member(
     )
     .await
     .notify_sync(&state)?;
-    Ok(Json(result.into()))
+    Ok(Json(SuccessResponse { success: true }))
 }
 
 #[utoipa::path(patch, path = "/vaults/{vaultId}/members/{userId}", operation_id = "updateVaultMemberRole", tag = "vault-members", params(("vaultId" = String, Path), ("userId" = String, Path)), request_body(content = UpdateVaultMemberRoleBody, content_type = "application/merge-patch+json"), responses((status = 200, description = "Success", body = SuccessResponse)))]
@@ -32,7 +32,7 @@ pub(super) async fn update_member_role(
     ApiMergePatch(body): ApiMergePatch<UpdateVaultMemberRoleBody>,
 ) -> Result<Json<SuccessResponse>, ApiError> {
     let pool = &state.db_pool;
-    let result = vault::update_vault_member_role(
+    vault::update_vault_member_role(
         pool,
         &auth.session.user_id,
         vault::UpdateVaultMemberRoleInput {
@@ -43,7 +43,7 @@ pub(super) async fn update_member_role(
     )
     .await
     .notify_sync(&state)?;
-    Ok(Json(result.into()))
+    Ok(Json(SuccessResponse { success: true }))
 }
 
 #[utoipa::path(delete, path = "/vaults/{vaultId}/members/{userId}", operation_id = "removeVaultMember", tag = "vault-members", params(("vaultId" = String, Path), ("userId" = String, Path)), responses((status = 200, description = "The member lost access and the vault is due for a new key", body = SuccessResponse)))]
@@ -52,14 +52,14 @@ pub(super) async fn remove_member(
     auth: AuthenticatedRequest,
     Path((vault_id, user_id)): Path<(String, String)>,
 ) -> Result<Json<SuccessResponse>, ApiError> {
-    let result = vault::remove_vault_member(
+    vault::remove_vault_member(
         &state.db_pool,
         &auth.session.user_id,
         vault::RemoveVaultMemberInput { vault_id, user_id },
     )
     .await
     .notify_sync(&state)?;
-    Ok(Json(result.into()))
+    Ok(Json(SuccessResponse { success: true }))
 }
 
 #[utoipa::path(delete, path = "/vaults/{vaultId}/waiting-members/{userId}", operation_id = "dismissWaitingVaultMember", tag = "vault-members", params(("vaultId" = String, Path), ("userId" = String, Path)), responses((status = 200, description = "The Vault no longer waits for this person", body = SuccessResponse)))]
@@ -68,10 +68,9 @@ pub(super) async fn dismiss_waiting_member(
     auth: AuthenticatedRequest,
     Path((vault_id, user_id)): Path<(String, String)>,
 ) -> Result<Json<SuccessResponse>, ApiError> {
-    let result =
-        vault::dismiss_waiting_member(&state.db_pool, &auth.session.user_id, &vault_id, &user_id)
-            .await?;
-    Ok(Json(result.into()))
+    vault::dismiss_waiting_member(&state.db_pool, &auth.session.user_id, &vault_id, &user_id)
+        .await?;
+    Ok(Json(SuccessResponse { success: true }))
 }
 
 #[utoipa::path(delete, path = "/vaults/{vaultId}/former-members/{userId}", operation_id = "hideFormerVaultMember", tag = "vault-members", params(("vaultId" = String, Path), ("userId" = String, Path)), responses((status = 200, description = "Nobody who manages the Vault sees this person any more", body = SuccessResponse)))]
@@ -80,9 +79,8 @@ pub(super) async fn hide_former_member(
     auth: AuthenticatedRequest,
     Path((vault_id, user_id)): Path<(String, String)>,
 ) -> Result<Json<SuccessResponse>, ApiError> {
-    let result =
-        vault::hide_former_member(&state.db_pool, &auth.session.user_id, &vault_id, &user_id)
-            .await
-            .notify_sync(&state)?;
-    Ok(Json(result.into()))
+    vault::hide_former_member(&state.db_pool, &auth.session.user_id, &vault_id, &user_id)
+        .await
+        .notify_sync(&state)?;
+    Ok(Json(SuccessResponse { success: true }))
 }

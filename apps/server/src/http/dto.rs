@@ -3,8 +3,6 @@ use std::fmt;
 use serde::{de, Deserialize, Deserializer, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
-use crate::{domains, shapes::success_shape};
-
 use crate::shared::error_code::ErrorCode;
 
 pub use super::limits::{
@@ -259,14 +257,10 @@ pub struct ProblemDetails {
 // The bare acknowledgement every "nothing else to report" endpoint returns. utoipa keys components
 // by the type's short name, so the four per-module copies this replaces were one component, and the
 // three that lost the merge were published as whichever copy happened to be merged last.
-success_shape!(wire_struct {
-    #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    pub struct SuccessResponse
-});
-success_shape!(shape_from { domains::shares::SuccessResponse => SuccessResponse });
-success_shape!(shape_from { domains::teams::SuccessResponse => SuccessResponse });
-success_shape!(shape_from { domains::vaults::SuccessResponse => SuccessResponse });
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct SuccessResponse {
+    pub success: bool,
+}
 
 #[cfg(test)]
 mod tests {

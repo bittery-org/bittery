@@ -74,12 +74,6 @@ pub struct TeamMemberResponse {
     pub can_be_locked: bool,
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SuccessResponse {
-    pub success: bool,
-}
-
 pub(crate) async fn list_teams(
     pool: &PgPool,
     object_storage: &dyn storage::ObjectStorage,
@@ -157,7 +151,7 @@ pub(crate) async fn update_team(
     pool: &PgPool,
     user_id: &str,
     input: UpdateTeamInput,
-) -> Result<SuccessResponse, AppError> {
+) -> Result<(), AppError> {
     assert_manages_team(pool, user_id, &input.team_id).await?;
     let fits = |name: &str| !name.trim().is_empty() && name.chars().count() <= VAULT_NAME_MAX_CHARS;
     if !input.name.as_deref().is_none_or(fits) {
@@ -170,7 +164,7 @@ pub(crate) async fn update_team(
         .execute(pool)
         .await
         .map_err(|error| database_error(error, "Failed to update team"))?;
-    Ok(SuccessResponse { success: true })
+    Ok(())
 }
 
 /// The storage service gets the picture before anything is locked, because it may be slow.
@@ -180,7 +174,7 @@ pub(crate) async fn set_team_image(
     user_id: &str,
     team_id: &str,
     picture: Picture,
-) -> Result<SuccessResponse, AppError> {
+) -> Result<(), AppError> {
     assert_manages_team(pool, user_id, team_id).await?;
     let folder = format!("teams/{team_id}");
     let key = stored_objects::upload(pool, object_storage, &folder, picture).await?;
@@ -191,7 +185,7 @@ pub(crate) async fn remove_team_image(
     pool: &PgPool,
     user_id: &str,
     team_id: &str,
-) -> Result<SuccessResponse, AppError> {
+) -> Result<(), AppError> {
     change_team_image(pool, user_id, team_id, None).await
 }
 
@@ -200,7 +194,7 @@ async fn change_team_image(
     user_id: &str,
     team_id: &str,
     image_key: Option<&str>,
-) -> Result<SuccessResponse, AppError> {
+) -> Result<(), AppError> {
     let mut transaction = begin_sync_event_transaction(pool)
         .await
         .map_err(|error| database_error(error, "Failed to start team image change"))?;
@@ -219,7 +213,7 @@ async fn change_team_image(
         .commit()
         .await
         .map_err(|error| database_error(error, "Failed to commit team image change"))?;
-    Ok(SuccessResponse { success: true })
+    Ok(())
 }
 
 pub(super) async fn assert_manages_team<'e>(
@@ -286,7 +280,7 @@ pub(crate) mod member_handlers {
         pool: &PgPool,
         actor_id: &str,
         input: UpdateTeamMemberRoleInput,
-    ) -> Result<SuccessResponse, AppError> {
+    ) -> Result<(), AppError> {
         let UpdateTeamMemberRoleInput {
             team_id,
             user_id,
@@ -310,7 +304,7 @@ pub(crate) mod member_handlers {
             return Err(AppError::forbidden("The team owner cannot be changed"));
         }
         if member.role == role {
-            return Ok(SuccessResponse { success: true });
+            return Ok(());
         }
         query("UPDATE \"user\" SET role = $1::team_role WHERE id = $2")
             .bind(role)
@@ -334,7 +328,7 @@ pub(crate) mod member_handlers {
             .commit()
             .await
             .map_err(|error| database_error(error, "Failed to commit Team role change"))?;
-        Ok(SuccessResponse { success: true })
+        Ok(())
     }
 }
 

@@ -178,17 +178,6 @@ impl TeamRole {
     pub fn can_manage(&self) -> bool {
         matches!(self, Self::Owner | Self::Admin)
     }
-
-    /// The vault role a team member of this rank receives on team vaults.
-    ///
-    /// Team owners administer the team but hold the same vault rights as an admin; the vault
-    /// owner is whoever created the vault.
-    pub fn vault_role(&self) -> VaultRole {
-        match self {
-            Self::Owner | Self::Admin => VaultRole::Admin,
-            Self::Member => VaultRole::Member,
-        }
-    }
 }
 
 /// Vault type — maps to PostgreSQL `vault_type` enum.

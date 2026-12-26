@@ -115,22 +115,20 @@ async fn the_first_person_signs_up_signs_in_and_refreshes() {
                 .api_json(Method::POST, "/api/v1/auth/signups", Some(signup_params(&crypto, email)), unauthenticated_json_headers())
                 .await;
             signup.assert_contract_status();
-            assert_eq!(signup.body["success"], json!(true));
-            assert_eq!(signup.body["user"]["email"], json!(normalized_email));
-            assert_eq!(signup.body["user"]["teamType"], json!("organization"));
-            assert_eq!(signup.body["user"]["teamName"], json!("Bittery Instance"));
-            assert_eq!(signup.body["user"]["role"], json!("owner"));
-            let signup_token = signup.body["token"]
-                .as_str()
-                .expect("signup token should exist")
-                .to_string();
+            assert_eq!(signup.status, StatusCode::CREATED);
+            assert_eq!(signup.body, json!({ "success": true }));
+            let user_id: String = query_scalar("SELECT id FROM \"user\"").fetch_one(&app.pool).await.unwrap();
+            let token = app.issue_session(&user_id).await.token;
 
             let me = app
-                .api_json(Method::GET, "/api/v1/users/me", None, authenticated_json_headers(&signup_token))
+                .api_json(Method::GET, "/api/v1/users/me", None, authenticated_json_headers(&token))
                 .await;
             me.assert_contract_status();
             assert_eq!(me.body["email"], json!(normalized_email));
             assert_eq!(me.body["hasRecoveryKey"], json!(true));
+            assert_eq!(me.body["teamType"], "organization");
+            assert_eq!(me.body["teamName"], "Bittery Instance");
+            assert_eq!(me.body["role"], "owner");
 
             let existing_email = app
                 .api_json(Method::POST, "/api/v1/auth/email-checks", Some(json!({ "email": normalized_email })), unauthenticated_json_headers())
@@ -220,7 +218,7 @@ async fn the_first_signup_works_on_a_server_without_mail() {
             let signup = post_signup(&app, signup_params(&crypto, "admin@example.com")).await;
 
             signup.assert_contract_status();
-            assert_eq!(signup.body["user"]["teamName"], json!("Bittery Instance"));
+            assert_eq!(signup.status, StatusCode::CREATED, "{}", signup.body);
         },
     )
     .await;
@@ -349,6 +347,9 @@ async fn auth_invited_signup_handles_missing_and_valid_invitations() {
                     "/api/v1/auth/signups",
                     Some(json!({
                         "invitationToken": build_valid_token("missing_invite"),
+"userId": uuid::Uuid::new_v4().to_string(),
+        "vaultId": uuid::Uuid::new_v4().to_string(),
+        "vaultName": "Personal",
                         "email": fixture.invited_email,
                         "name": "Invited User",
                         "secretKeyHint": missing_crypto.secret_key_hint,
@@ -380,6 +381,9 @@ async fn auth_invited_signup_handles_missing_and_valid_invitations() {
                     "/api/v1/auth/signups",
                     Some(json!({
                         "invitationToken": fixture.invitation_token,
+"userId": uuid::Uuid::new_v4().to_string(),
+        "vaultId": uuid::Uuid::new_v4().to_string(),
+        "vaultName": "Personal",
                         "email": fixture.invited_email,
                         "name": "Invited User",
                         "secretKeyHint": crypto.secret_key_hint,
@@ -397,8 +401,12 @@ async fn auth_invited_signup_handles_missing_and_valid_invitations() {
                 )
                 .await;
             signup.assert_contract_status();
-            let keys = signup.body["vaultKeys"]["items"].as_array().unwrap();
-            assert_eq!(keys.len(), 1, "only the own Vault: {}", signup.body);
+            let vaults: i64 = query_scalar("SELECT count(*) FROM vault_key key JOIN \"user\" u ON u.id = key.user_id WHERE u.email = $1")
+                .bind(&fixture.invited_email)
+                .fetch_one(&app.pool)
+                .await
+                .unwrap();
+            assert_eq!(vaults, 1, "only the own Vault");
             let waiting: Vec<String> = query_scalar("SELECT vault_id FROM vault_access_waiting")
                 .fetch_all(&app.pool)
                 .await
@@ -418,20 +426,23 @@ async fn an_invited_signup_checks_the_invitation_when_its_turn_comes() {
             Method::POST,
             "/api/v1/auth/signups",
             Some(json!({
-                "invitationToken": fixture.invitation_token,
-                "email": fixture.invited_email,
-                "name": "Invited User",
-                "secretKeyHint": crypto.secret_key_hint,
-                "srpSalt": crypto.srp_salt,
-                "srpVerifier": crypto.srp_verifier,
-                "publicKey": crypto.public_key,
-                "encryptedPrivateKey": crypto.encrypted_private_key,
-                "encryptedMasterKey": crypto.encrypted_master_key,
-                "recoveryKeyHint": crypto.recovery_key_hint,
-                "recoveryKeyProof": crypto.recovery_key_proof,
-                "encryptedVaultKey": crypto.encrypted_vault_key,
-                "kdfParams": floor_kdf_params_json(),
-            })),
+                    "invitationToken": fixture.invitation_token,
+            "userId": uuid::Uuid::new_v4().to_string(),
+            "vaultId": uuid::Uuid::new_v4().to_string(),
+            "vaultName": "Personal",
+                    "email": fixture.invited_email,
+                    "name": "Invited User",
+                    "secretKeyHint": crypto.secret_key_hint,
+                    "srpSalt": crypto.srp_salt,
+                    "srpVerifier": crypto.srp_verifier,
+                    "publicKey": crypto.public_key,
+                    "encryptedPrivateKey": crypto.encrypted_private_key,
+                    "encryptedMasterKey": crypto.encrypted_master_key,
+                    "recoveryKeyHint": crypto.recovery_key_hint,
+                    "recoveryKeyProof": crypto.recovery_key_proof,
+                    "encryptedVaultKey": crypto.encrypted_vault_key,
+                    "kdfParams": floor_kdf_params_json(),
+                })),
             unauthenticated_json_headers(),
         );
 
@@ -616,7 +627,7 @@ async fn auth_recovery_flow_verifies_codes_returns_data_and_resets_password() {
                 )
                 .await;
             reset.assert_contract_status();
-            assert_eq!(reset.body["userId"], json!(fixture.user_id));
+            assert_eq!(reset.body, json!({ "success": true }));
 
             let reused_recovery = app
                 .api_json(
@@ -639,7 +650,7 @@ async fn auth_recovery_flow_verifies_codes_returns_data_and_resets_password() {
             .fetch_one(&app.pool)
             .await
             .expect("session count should load");
-            assert_eq!(session_count, 1);
+            assert_eq!(session_count, 0);
             assert!(app
                 .state
                 .sessions
@@ -3513,6 +3524,9 @@ async fn request_recovery_verification_limits_one_ip_across_rotating_emails() {
 
 fn signup_params(crypto: &AuthCryptoFixture, email: &str) -> serde_json::Value {
     json!({
+        "userId": uuid::Uuid::new_v4().to_string(),
+        "vaultId": uuid::Uuid::new_v4().to_string(),
+        "vaultName": "Personal",
         "email": email,
         "name": "Rate Limit Signup",
         "secretKeyHint": crypto.secret_key_hint,
@@ -3770,10 +3784,10 @@ async fn signup_persists_only_the_exact_current_kdf_profile() {
             .await;
         signup.assert_contract_status();
         assert_eq!(signup.body["success"], json!(true));
-        let user_id = signup.body["userId"]
-            .as_str()
-            .expect("signup should return a user id")
-            .to_string();
+        let user_id: String = query_scalar("SELECT id FROM \"user\"")
+            .fetch_one(&app.pool)
+            .await
+            .unwrap();
 
         let (algorithm, iterations, schema_version) = stored_kdf_row(&app.pool, &user_id).await;
         assert_eq!(algorithm, "pbkdf2-sha256");
@@ -3986,6 +4000,7 @@ pub(super) async fn credential_change(
         body["recoveryKeyProof"] = json!(next.recovery_key_proof);
         body["encryptedMasterKey"] = json!(next.encrypted_master_key);
         body["recoveryKeyHint"] = json!(next.recovery_key_hint);
+        body["secretKeyHint"] = json!(next.secret_key_hint);
         return (
             "/api/v1/auth/recovery-sessions/reset-password".to_owned(),
             body,

@@ -9,8 +9,8 @@ use time::OffsetDateTime;
 
 use super::{access::load_vault_access, travel_mode::take_along};
 use super::{
-    ConvertVaultTypeInput, CreateVaultInput, SuccessResponse, UpdateVaultInput,
-    VAULT_ICON_MAX_CHARS, VAULT_NAME_MAX_CHARS, VAULT_NAME_MIN_CHARS, VAULT_SHORT_FORM_MAX_CHARS,
+    ConvertVaultTypeInput, CreateVaultInput, UpdateVaultInput, VAULT_ICON_MAX_CHARS,
+    VAULT_NAME_MAX_CHARS, VAULT_NAME_MIN_CHARS, VAULT_SHORT_FORM_MAX_CHARS,
     VAULT_SHORT_FORM_MIN_CHARS,
 };
 use crate::{
@@ -190,7 +190,7 @@ pub(crate) async fn convert_vault_type(
     pool: &PgPool,
     user_id: &str,
     input: ConvertVaultTypeInput,
-) -> Result<SuccessResponse, AppError> {
+) -> Result<(), AppError> {
     let mut transaction = begin_sync_event_transaction(pool)
         .await
         .map_err(|error| database_error(error, "Failed to start vault conversion transaction"))?;
@@ -257,7 +257,7 @@ pub(crate) async fn convert_vault_type(
         .await
         .map_err(|error| database_error(error, "Failed to commit vault conversion"))?;
 
-    Ok(SuccessResponse { success: true })
+    Ok(())
 }
 
 async fn insert_vault(

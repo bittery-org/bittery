@@ -218,3 +218,20 @@ Every client reads through Sync and writes through Operations.
 - GET /api/v1/sync/changes removed the required property `events/items/id` from the response with the `200` status
 - GET /api/v1/sync/changes removed the required property `events/items/userId` from the response with the `200` status
 - GET /api/v1/sync/changes removed the required property `events/items/version` from the response with the `200` status
+- POST /api/v1/auth/recovery-sessions/reset-password removed the required property `expiresAt` from the response with the `200` status
+- POST /api/v1/auth/recovery-sessions/reset-password removed the required property `sessionId` from the response with the `200` status
+- POST /api/v1/auth/recovery-sessions/reset-password removed the required property `token` from the response with the `200` status
+- POST /api/v1/auth/recovery-sessions/reset-password removed the required property `userId` from the response with the `200` status
+- POST /api/v1/auth/recovery-sessions/reset-password the request property `secretKeyHint` became not nullable
+- POST /api/v1/auth/recovery-sessions/reset-password the request property `secretKeyHint` became required
+- POST /api/v1/auth/signups added the new required request property `vaultName`
+- POST /api/v1/auth/signups removed the required property `expiresAt` from the response with the `201` status
+- POST /api/v1/auth/signups removed the required property `sessionId` from the response with the `201` status
+- POST /api/v1/auth/signups removed the required property `token` from the response with the `201` status
+- POST /api/v1/auth/signups removed the required property `userId` from the response with the `201` status
+- POST /api/v1/auth/signups removed the required property `user` from the response with the `201` status
+- POST /api/v1/auth/signups removed the required property `vaultKeys` from the response with the `201` status
+- POST /api/v1/auth/signups the request property `userId` became not nullable
+- POST /api/v1/auth/signups the request property `userId` became required
+- POST /api/v1/auth/signups the request property `vaultId` became not nullable
+- POST /api/v1/auth/signups the request property `vaultId` became required

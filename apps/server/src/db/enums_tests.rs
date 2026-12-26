@@ -222,7 +222,4 @@ fn role_predicates_describe_the_authorization_ladder() {
 
     assert!(TeamRole::Owner.can_manage() && TeamRole::Admin.can_manage());
     assert!(!TeamRole::Member.can_manage());
-    assert_eq!(TeamRole::Owner.vault_role(), VaultRole::Admin);
-    assert_eq!(TeamRole::Admin.vault_role(), VaultRole::Admin);
-    assert_eq!(TeamRole::Member.vault_role(), VaultRole::Member);
 }

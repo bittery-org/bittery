@@ -1,4 +1,4 @@
-use super::{enforce_window_limit, LogoutResponse, MeResponse};
+use super::{enforce_window_limit, MeResponse};
 use sqlx::query_as;
 use time::OffsetDateTime;
 
@@ -70,7 +70,7 @@ pub(crate) async fn revoke_device(
     app_state: &AppState,
     session: &VerifiedSession,
     input: SessionIdInput,
-) -> Result<LogoutResponse, AppError> {
+) -> Result<(), AppError> {
     let rate_limit_key = device_rate_limit_key(session);
     enforce_window_limit(
         app_state.rate_limiter.as_ref(),
@@ -114,27 +114,27 @@ pub(crate) async fn revoke_device(
         app_state.notify_sessions_ended(&session.user_id);
     }
 
-    Ok(LogoutResponse { success: true })
+    Ok(())
 }
 
 /// Signing out. Other tabs of the same browser keep their own Sessions.
 pub(crate) async fn end_session(
     app_state: &AppState,
     session: &VerifiedSession,
-) -> Result<LogoutResponse, AppError> {
+) -> Result<(), AppError> {
     app_state
         .sessions
         .delete_session(&session.session_id)
         .await?;
     app_state.notify_sessions_ended(&session.user_id);
-    Ok(LogoutResponse { success: true })
+    Ok(())
 }
 
 pub(crate) async fn rename_device(
     app_state: &AppState,
     session: &VerifiedSession,
     input: RenameDeviceInput,
-) -> Result<LogoutResponse, AppError> {
+) -> Result<(), AppError> {
     let rate_limit_key = device_rate_limit_key(session);
     enforce_window_limit(
         app_state.rate_limiter.as_ref(),
@@ -157,7 +157,7 @@ pub(crate) async fn rename_device(
             input.device_name.trim(),
         )
         .await?;
-    Ok(LogoutResponse { success: true })
+    Ok(())
 }
 
 pub(crate) async fn do_refresh_session(

@@ -72,11 +72,6 @@ share_access_log_shape!(service_struct {
     pub struct ShareAccessLogResponse
 });
 
-#[derive(Debug, Clone, Serialize)]
-pub struct SuccessResponse {
-    pub success: bool,
-}
-
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[serde(deny_unknown_fields)]
@@ -174,7 +169,7 @@ pub(crate) async fn revoke_share_link(
     pool: &PgPool,
     user_id: &str,
     input: LinkIdInput,
-) -> Result<SuccessResponse, AppError> {
+) -> Result<(), AppError> {
     let mut transaction = begin_sync_event_transaction(pool)
         .await
         .map_err(|error| database_error(error, "Failed to start share link revocation"))?;
@@ -203,7 +198,7 @@ pub(crate) async fn revoke_share_link(
         .await
         .map_err(|error| database_error(error, "Failed to commit share link revocation"))?;
 
-    Ok(SuccessResponse { success: true })
+    Ok(())
 }
 
 pub(crate) async fn get_share_access_logs(

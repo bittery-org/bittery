@@ -5,9 +5,8 @@ use super::{
     request_ip_key,
     sign_in_log::{record, record_failure},
     validate_hex_string, validate_own_keys, GetRecoveryDataInput, GetRecoveryDataResponse,
-    LogoutResponse, RecoveryVaultKeyResponse, RequestRecoveryVerificationInput, ResetPasswordInput,
-    ResetPasswordResponse, ValidatedKdfProfile, VerifyRecoveryCodeInput,
-    VerifyRecoveryCodeResponse, JWT_ISSUER,
+    RecoveryVaultKeyResponse, RequestRecoveryVerificationInput, ResetPasswordInput,
+    ValidatedKdfProfile, VerifyRecoveryCodeInput, VerifyRecoveryCodeResponse, JWT_ISSUER,
 };
 use bittery_crypto_core::normalize_email;
 use jsonwebtoken::{decode, Algorithm, DecodingKey, Validation};
@@ -30,7 +29,7 @@ use crate::{
         },
         sessions::{
             control::end_sessions,
-            service::{format_rfc3339, now_utc, RequestMetadata},
+            service::{now_utc, RequestMetadata},
         },
     },
     error::AppError,
@@ -48,7 +47,7 @@ pub(crate) async fn request_recovery_verification(
     app_state: &AppState,
     request: &RequestMetadata,
     input: RequestRecoveryVerificationInput,
-) -> Result<LogoutResponse, AppError> {
+) -> Result<(), AppError> {
     let pool = &app_state.db_pool;
     let normalized_email = validated_email(&input.email)?;
 
@@ -91,7 +90,7 @@ pub(crate) async fn request_recovery_verification(
         codes.issue_for_nobody(purpose, &normalized_email).await?;
     }
 
-    Ok(LogoutResponse { success: true })
+    Ok(())
 }
 
 pub(crate) async fn verify_recovery_code(
@@ -208,17 +207,14 @@ pub(crate) async fn reset_password(
     app_state: &AppState,
     request: &RequestMetadata,
     input: ResetPasswordInput,
-) -> Result<ResetPasswordResponse, AppError> {
+) -> Result<(), AppError> {
     validate_hex_string(&input.srp_salt, "Invalid SRP salt")?;
     validate_hex_string(&input.srp_verifier, "Invalid SRP verifier")?;
     let kdf_profile = ValidatedKdfProfile::try_from(&input.kdf_params)?;
     super::credentials::validate_encrypted_vault_keys(&input.encrypted_vault_keys)?;
     validate_own_keys(
         &[&input.encrypted_private_key, &input.encrypted_master_key],
-        &[
-            input.secret_key_hint.as_deref().unwrap_or_default(),
-            &input.recovery_key_hint,
-        ],
+        &[&input.secret_key_hint, &input.recovery_key_hint],
     )?;
     let new_proof_hash = recovery_key_proof_hash(&input.recovery_key_proof)?;
     let current_proof_hash = recovery_key_proof_hash(&input.current_recovery_key_proof)?;
@@ -246,17 +242,7 @@ pub(crate) async fn reset_password(
     .await?;
     deliver_recovered_notice(&app_state.config, &recovery_claims.email, request.language);
     app_state.notify_sessions_ended(&user_id);
-    let session = app_state
-        .sessions
-        .create_session(&user_id, &input.srp_verifier, request, None)
-        .await?;
-
-    Ok(ResetPasswordResponse {
-        token: session.token,
-        session_id: session.session_id,
-        expires_at: format_rfc3339(session.expires_at),
-        user_id,
-    })
+    Ok(())
 }
 
 /// Whether nobody was faster. The code is only used up together with its entry in the log.
@@ -378,14 +364,14 @@ async fn reset_user_password_with_recovery(
     .map_err(|error| database_error(error, "Failed to load recovery account"))?
     .ok_or_else(|| AppError::unauthorized("Invalid recovery session"))?;
     query(
-        "UPDATE \"user\" SET srp_salt = $1, srp_verifier = $2, encrypted_private_key = $3, encrypted_master_key = $4, recovery_key_hint = $5, password_changed_at = now(), recovery_key_created_at = now(), kit_checked_at = NULL, secret_key_hint = COALESCE($6, secret_key_hint), kdf_algorithm = $7, kdf_iterations = $8, kdf_schema_version = $9, recovery_key_proof_hash = $10 WHERE id = $11",
+        "UPDATE \"user\" SET srp_salt = $1, srp_verifier = $2, encrypted_private_key = $3, encrypted_master_key = $4, recovery_key_hint = $5, password_changed_at = now(), recovery_key_created_at = now(), kit_checked_at = NULL, secret_key_hint = $6, kdf_algorithm = $7, kdf_iterations = $8, kdf_schema_version = $9, recovery_key_proof_hash = $10 WHERE id = $11",
     )
     .bind(&input.srp_salt)
     .bind(&input.srp_verifier)
     .bind(&input.encrypted_private_key)
     .bind(&input.encrypted_master_key)
     .bind(&input.recovery_key_hint)
-    .bind(input.secret_key_hint.as_deref())
+    .bind(&input.secret_key_hint)
     .bind(kdf_profile.algorithm)
     .bind(kdf_profile.iterations)
     .bind(kdf_profile.schema_version)

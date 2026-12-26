@@ -4,7 +4,7 @@ use crate::{
     db::enums::{ItemCategory, OperationRejectionCode, VaultColor, VaultRole, VaultType},
     shapes::{
         attachment_download_shape, attachment_shape, bulk_import_item_shape,
-        create_attachment_shape, success_shape, vault_member_shape,
+        create_attachment_shape, vault_member_shape,
     },
 };
 
@@ -298,11 +298,6 @@ pub struct ConvertVaultTypeInput {
     pub vault_id: String,
     pub target_type: VaultType,
 }
-
-success_shape!(service_struct {
-    #[derive(Debug, Clone, Serialize)]
-    pub struct SuccessResponse
-});
 
 attachment_shape! {
     #[derive(Debug, Clone, Serialize)]

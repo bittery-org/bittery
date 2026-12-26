@@ -102,7 +102,7 @@ pub(super) async fn convert_vault(
     ApiJson(body): ApiJson<ConvertVaultBody>,
 ) -> Result<Json<SuccessResponse>, ApiError> {
     let pool = &state.db_pool;
-    let result = vault::convert_vault_type(
+    vault::convert_vault_type(
         pool,
         &auth.session.user_id,
         vault::ConvertVaultTypeInput {
@@ -112,7 +112,7 @@ pub(super) async fn convert_vault(
     )
     .await
     .notify_sync(&state)?;
-    Ok(Json(result.into()))
+    Ok(Json(SuccessResponse { success: true }))
 }
 
 #[utoipa::path(put, path = "/vaults/{vaultId}/image", operation_id = "setVaultImage", tag = "vaults", params(("vaultId" = String, Path)), request_body(description = "A JPEG, PNG, WebP, GIF or AVIF picture of at most 2 MiB", content(("application/octet-stream"))), responses((status = 200, description = "Success", body = SuccessResponse)))]
@@ -122,7 +122,7 @@ pub(super) async fn set_image(
     Path(vault_id): Path<String>,
     ApiPicture(picture): ApiPicture,
 ) -> Result<Json<SuccessResponse>, ApiError> {
-    let result = vault::set_vault_image(
+    vault::set_vault_image(
         &state.db_pool,
         state.object_storage.as_ref(),
         &auth.session.user_id,
@@ -131,7 +131,7 @@ pub(super) async fn set_image(
     )
     .await
     .notify_sync(&state)?;
-    Ok(Json(result.into()))
+    Ok(Json(SuccessResponse { success: true }))
 }
 
 #[utoipa::path(delete, path = "/vaults/{vaultId}/image", operation_id = "removeVaultImage", tag = "vaults", params(("vaultId" = String, Path)), responses((status = 200, description = "Success", body = SuccessResponse)))]
@@ -140,8 +140,8 @@ pub(super) async fn remove_image(
     auth: AuthenticatedRequest,
     Path(vault_id): Path<String>,
 ) -> Result<Json<SuccessResponse>, ApiError> {
-    let result = vault::remove_vault_image(&state.db_pool, &auth.session.user_id, &vault_id)
+    vault::remove_vault_image(&state.db_pool, &auth.session.user_id, &vault_id)
         .await
         .notify_sync(&state)?;
-    Ok(Json(result.into()))
+    Ok(Json(SuccessResponse { success: true }))
 }

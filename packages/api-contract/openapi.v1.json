@@ -504,7 +504,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ResetPasswordResponse"
+                  "$ref": "#/components/schemas/SuccessResponse"
                 }
               }
             }
@@ -665,7 +665,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SignupResponse"
+                  "$ref": "#/components/schemas/SuccessResponse"
                 }
               }
             }
@@ -5456,69 +5456,6 @@
           }
         }
       },
-      "AuthUserResponse": {
-        "type": "object",
-        "required": [
-          "id",
-          "email",
-          "name",
-          "secretKeyHint",
-          "publicKey",
-          "encryptedPrivateKey",
-          "role"
-        ],
-        "properties": {
-          "email": {
-            "type": "string"
-          },
-          "encryptedPrivateKey": {
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "publicKey": {
-            "type": "string"
-          },
-          "role": {
-            "$ref": "#/components/schemas/TeamRole"
-          },
-          "secretKeyHint": {
-            "type": "string"
-          },
-          "teamAvatarUrl": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "teamId": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "teamName": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "teamType": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/TeamType"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        }
-      },
       "AuthVaultKeyResponse": {
         "type": "object",
         "required": [
@@ -8867,6 +8804,7 @@
           "recoveryKeyHint",
           "recoveryKeyProof",
           "currentRecoveryKeyProof",
+          "secretKeyHint",
           "encryptedVaultKeys",
           "kdfParams"
         ],
@@ -8902,10 +8840,7 @@
             "type": "string"
           },
           "secretKeyHint": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": "string"
           },
           "srpSalt": {
             "type": "string"
@@ -8915,29 +8850,6 @@
           }
         },
         "additionalProperties": false
-      },
-      "ResetPasswordResponse": {
-        "type": "object",
-        "required": [
-          "token",
-          "sessionId",
-          "expiresAt",
-          "userId"
-        ],
-        "properties": {
-          "expiresAt": {
-            "type": "string"
-          },
-          "sessionId": {
-            "type": "string"
-          },
-          "token": {
-            "type": "string"
-          },
-          "userId": {
-            "type": "string"
-          }
-        }
       },
       "RotationPlan": {
         "type": "object",
@@ -9312,8 +9224,11 @@
       "SignupRequest": {
         "type": "object",
         "required": [
+          "userId",
+          "vaultId",
           "email",
           "name",
+          "vaultName",
           "secretKeyHint",
           "srpSalt",
           "srpVerifier",
@@ -9371,61 +9286,17 @@
             "type": "string"
           },
           "userId": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": "string"
           },
           "vaultId": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": "string"
           },
           "vaultName": {
-            "type": [
-              "string",
-              "null"
-            ],
+            "type": "string",
             "description": "What the first Vault is called, in the language of the person."
           }
         },
         "additionalProperties": false
-      },
-      "SignupResponse": {
-        "type": "object",
-        "required": [
-          "success",
-          "userId",
-          "token",
-          "sessionId",
-          "expiresAt",
-          "user",
-          "vaultKeys"
-        ],
-        "properties": {
-          "expiresAt": {
-            "type": "string"
-          },
-          "sessionId": {
-            "type": "string"
-          },
-          "success": {
-            "type": "boolean"
-          },
-          "token": {
-            "type": "string"
-          },
-          "user": {
-            "$ref": "#/components/schemas/AuthUserResponse"
-          },
-          "userId": {
-            "type": "string"
-          },
-          "vaultKeys": {
-            "$ref": "#/components/schemas/CursorPage_AuthVaultKeyResponse"
-          }
-        }
       },
       "StageRequest": {
         "type": "object",

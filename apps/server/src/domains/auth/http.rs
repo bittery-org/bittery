@@ -10,14 +10,14 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 use crate::shared::error_code::ErrorCode;
 use crate::{
     app::NotifySyncExt,
-    db::enums::{TeamRole, TeamType, VaultRole, VaultType},
+    db::enums::{VaultRole, VaultType},
     db::pages::Page,
     domains::{
         auth::{self, KdfParamsInput},
         sessions::service::{RenameDeviceInput, SessionIdInput},
     },
     error::AppError,
-    shapes::{me_shape, refresh_session_shape, reset_password_shape, session_shape},
+    shapes::{me_shape, refresh_session_shape, session_shape},
     AppState,
 };
 
@@ -40,13 +40,13 @@ request_dto!(KdfParamsRequest {
     iterations: u32,
 });
 request_dto!(SignupRequest {
-    user_id: Option<String>,
-    vault_id: Option<String>,
+    user_id: String,
+    vault_id: String,
     email: String,
     invitation_token: Option<String>,
     name: String,
     /// What the first Vault is called, in the language of the person.
-    vault_name: Option<String>,
+    vault_name: String,
     secret_key_hint: String,
     srp_salt: String,
     srp_verifier: String,
@@ -94,7 +94,7 @@ request_dto!(ResetPasswordRequest {
     recovery_key_proof: String,
     /// Of the Recovery Key that the person has typed.
     current_recovery_key_proof: String,
-    secret_key_hint: Option<String>,
+    secret_key_hint: String,
     #[schema(max_items = 500)]
     encrypted_vault_keys: Vec<EncryptedVaultKeyRequest>,
     kdf_params: KdfParamsRequest,
@@ -217,31 +217,6 @@ response_dto!(RecoveryDataResponse {
     #[schema(max_items = 500)]
     vault_keys: Vec<RecoveryVaultKeyResponse>,
 });
-reset_password_shape!(wire_struct {
-    #[derive(Debug, serde::Serialize, utoipa::ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    pub(crate) struct ResetPasswordResponse
-});
-reset_password_shape!(shape_from {
-    auth::ResetPasswordResponse => ResetPasswordResponse
-});
-response_dto!(AuthUserResponse {
-    id: String,
-    email: String,
-    name: String,
-    secret_key_hint: String,
-    public_key: String,
-    encrypted_private_key: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    team_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    team_name: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    team_type: Option<TeamType>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    team_avatar_url: Option<String>,
-    role: TeamRole,
-});
 response_dto!(AuthVaultKeyResponse {
     vault_id: String,
     vault_name: String,
@@ -258,15 +233,6 @@ response_dto!(AuthVaultKeyResponse {
     #[serde(skip)]
     #[schema(ignore)]
     cursor_key: String,
-});
-response_dto!(SignupResponse {
-    success: bool,
-    user_id: String,
-    token: String,
-    session_id: String,
-    expires_at: String,
-    user: AuthUserResponse,
-    vault_keys: CursorPage<AuthVaultKeyResponse>,
 });
 response_dto!(EmailChangeCodeResponse {
     /// False on a Server that sends no mail. The change then needs no code.
@@ -346,66 +312,38 @@ async fn registration_status(
     }))
 }
 
-#[utoipa::path(post, path = "/auth/signups", operation_id = "signup", request_body = SignupRequest, responses((status = 201, body = SignupResponse)))]
+#[utoipa::path(post, path = "/auth/signups", operation_id = "signup", request_body = SignupRequest, responses((status = 201, body = SuccessResponse)))]
 async fn signup(
     State(state): State<AppState>,
     request: PublicRequest,
     ApiJson(input): ApiJson<SignupRequest>,
-) -> Result<(axum::http::StatusCode, Json<SignupResponse>), ApiError> {
-    let response = if let Some(token) = input.invitation_token {
-        auth::signup_with_invitation(
-            &state,
-            &request.metadata,
-            auth::SignupWithInvitationInput {
-                token,
-                user_id: input.user_id,
-                vault_id: input.vault_id,
-                email: input.email,
-                name: input.name,
-                vault_name: input.vault_name,
-                secret_key_hint: input.secret_key_hint,
-                srp_salt: input.srp_salt,
-                srp_verifier: input.srp_verifier,
-                public_key: input.public_key,
-                encrypted_private_key: input.encrypted_private_key,
-                encrypted_master_key: input.encrypted_master_key,
-                recovery_key_hint: input.recovery_key_hint,
-                recovery_key_proof: input.recovery_key_proof,
-                encrypted_vault_key: input.encrypted_vault_key,
-                kdf_params: input.kdf_params.into(),
-            },
-        )
-        .await?
-    } else {
-        auth::signup(
-            &state,
-            &request.metadata,
-            auth::SignupInput {
-                user_id: input.user_id,
-                vault_id: input.vault_id,
-                email: input.email,
-                name: input.name,
-                vault_name: input.vault_name,
-                secret_key_hint: input.secret_key_hint,
-                srp_salt: input.srp_salt,
-                srp_verifier: input.srp_verifier,
-                public_key: input.public_key,
-                encrypted_private_key: input.encrypted_private_key,
-                encrypted_master_key: input.encrypted_master_key,
-                recovery_key_hint: input.recovery_key_hint,
-                recovery_key_proof: input.recovery_key_proof,
-                encrypted_vault_key: input.encrypted_vault_key,
-                kdf_params: input.kdf_params.into(),
-            },
-        )
-        .await?
-    };
+) -> Result<(axum::http::StatusCode, Json<SuccessResponse>), ApiError> {
+    auth::signup(
+        &state,
+        &request.metadata,
+        auth::SignupInput {
+            invitation_token: input.invitation_token,
+            user_id: input.user_id,
+            vault_id: input.vault_id,
+            email: input.email,
+            name: input.name,
+            vault_name: input.vault_name,
+            secret_key_hint: input.secret_key_hint,
+            srp_salt: input.srp_salt,
+            srp_verifier: input.srp_verifier,
+            public_key: input.public_key,
+            encrypted_private_key: input.encrypted_private_key,
+            encrypted_master_key: input.encrypted_master_key,
+            recovery_key_hint: input.recovery_key_hint,
+            recovery_key_proof: input.recovery_key_proof,
+            encrypted_vault_key: input.encrypted_vault_key,
+            kdf_params: input.kdf_params.into(),
+        },
+    )
+    .await?;
     Ok((
         axum::http::StatusCode::CREATED,
-        Json(map_signup_response(
-            response,
-            &state.config.auth.jwt_secret,
-        )?),
+        Json(SuccessResponse { success: true }),
     ))
 }
 
@@ -491,7 +429,7 @@ async fn request_recovery_verification(
     request: PublicRequest,
     ApiJson(input): ApiJson<RecoveryVerificationRequest>,
 ) -> Result<(axum::http::StatusCode, Json<SuccessResponse>), ApiError> {
-    let response = auth::request_recovery_verification(
+    auth::request_recovery_verification(
         &state,
         &request.metadata,
         auth::RequestRecoveryVerificationInput { email: input.email },
@@ -499,9 +437,7 @@ async fn request_recovery_verification(
     .await?;
     Ok((
         axum::http::StatusCode::ACCEPTED,
-        Json(SuccessResponse {
-            success: response.success,
-        }),
+        Json(SuccessResponse { success: true }),
     ))
 }
 
@@ -543,13 +479,13 @@ async fn recovery_data(
     Ok(Json(response.into()))
 }
 
-#[utoipa::path(post, path = "/auth/recovery-sessions/reset-password", operation_id = "resetPassword", request_body = ResetPasswordRequest, responses((status = 200, body = ResetPasswordResponse)))]
+#[utoipa::path(post, path = "/auth/recovery-sessions/reset-password", operation_id = "resetPassword", request_body = ResetPasswordRequest, responses((status = 200, body = SuccessResponse)))]
 async fn reset_password(
     State(state): State<AppState>,
     request: PublicRequest,
     ApiJson(input): ApiJson<ResetPasswordRequest>,
-) -> Result<Json<ResetPasswordResponse>, ApiError> {
-    let response = auth::reset_password(
+) -> Result<Json<SuccessResponse>, ApiError> {
+    auth::reset_password(
         &state,
         &request.metadata,
         auth::ResetPasswordInput {
@@ -567,7 +503,7 @@ async fn reset_password(
         },
     )
     .await?;
-    Ok(Json(response.into()))
+    Ok(Json(SuccessResponse { success: true }))
 }
 
 #[utoipa::path(get, path = "/users/me", operation_id = "me", responses((status = 200, body = MeResponse)))]
@@ -645,25 +581,25 @@ async fn update_email(
     request: AuthenticatedRequest,
     ApiJson(input): ApiJson<EmailChangeRequest>,
 ) -> Result<Json<SuccessResponse>, ApiError> {
-    let response = auth::update_email(
+    auth::update_email(
         &state,
         &request.session,
         auth::UpdateEmailInput {
             new_email: input.new_email,
             code: input.code,
-            srp_salt: input.srp_salt,
-            srp_verifier: input.srp_verifier,
-            encrypted_private_key: input.encrypted_private_key,
-            encrypted_vault_keys: encrypted_vault_keys(input.encrypted_vault_keys),
-            kdf_params: input.kdf_params.into(),
+            credentials: auth::CredentialsInput {
+                srp_salt: input.srp_salt,
+                srp_verifier: input.srp_verifier,
+                encrypted_private_key: input.encrypted_private_key,
+                encrypted_vault_keys: encrypted_vault_keys(input.encrypted_vault_keys),
+                kdf_params: input.kdf_params.into(),
+            },
         },
         request.metadata.language,
     )
     .await
     .notify_sync(&state)?;
-    Ok(Json(SuccessResponse {
-        success: response.success,
-    }))
+    Ok(Json(SuccessResponse { success: true }))
 }
 
 #[utoipa::path(post, path = "/users/me/password-changes", operation_id = "changePassword", request_body = PasswordChangeRequest, responses((status = 200, body = SuccessResponse)))]
@@ -672,10 +608,10 @@ async fn change_password(
     request: AuthenticatedRequest,
     ApiJson(input): ApiJson<PasswordChangeRequest>,
 ) -> Result<Json<SuccessResponse>, ApiError> {
-    let response = auth::change_password(
+    auth::change_password(
         &state,
         &request.session,
-        auth::ChangePasswordInput {
+        auth::CredentialsInput {
             srp_salt: input.srp_salt,
             srp_verifier: input.srp_verifier,
             encrypted_private_key: input.encrypted_private_key,
@@ -684,9 +620,7 @@ async fn change_password(
         },
     )
     .await?;
-    Ok(Json(SuccessResponse {
-        success: response.success,
-    }))
+    Ok(Json(SuccessResponse { success: true }))
 }
 
 #[utoipa::path(post, path = "/users/me/secret-key-rotations", operation_id = "regenerateSecretKey", request_body = SecretKeyRotationRequest, responses((status = 200, body = SuccessResponse)))]
@@ -695,11 +629,11 @@ async fn regenerate_secret_key(
     request: AuthenticatedRequest,
     ApiJson(input): ApiJson<SecretKeyRotationRequest>,
 ) -> Result<Json<SuccessResponse>, ApiError> {
-    let response = auth::regenerate_secret_key(
+    auth::regenerate_secret_key(
         &state,
         &request.session,
-        auth::RegenerateSecretKeyInput {
-            secret_key_hint: input.secret_key_hint,
+        &input.secret_key_hint,
+        auth::CredentialsInput {
             srp_salt: input.srp_salt,
             srp_verifier: input.srp_verifier,
             encrypted_private_key: input.encrypted_private_key,
@@ -708,9 +642,7 @@ async fn regenerate_secret_key(
         },
     )
     .await?;
-    Ok(Json(SuccessResponse {
-        success: response.success,
-    }))
+    Ok(Json(SuccessResponse { success: true }))
 }
 
 #[utoipa::path(put, path = "/users/me/recovery-key", operation_id = "storeRecoveryKey", request_body = RecoveryKeyRequest, responses((status = 200, body = SuccessResponse)))]
@@ -719,7 +651,7 @@ async fn store_recovery_key(
     request: AuthenticatedRequest,
     ApiJson(input): ApiJson<RecoveryKeyRequest>,
 ) -> Result<Json<SuccessResponse>, ApiError> {
-    let response = auth::store_recovery_key(
+    auth::store_recovery_key(
         &state,
         &request.session,
         auth::StoreRecoveryKeyInput {
@@ -729,9 +661,7 @@ async fn store_recovery_key(
         },
     )
     .await?;
-    Ok(Json(SuccessResponse {
-        success: response.success,
-    }))
+    Ok(Json(SuccessResponse { success: true }))
 }
 
 #[utoipa::path(delete, path = "/users/me", operation_id = "deleteAccount", params(("Idempotency-Key" = String, Header, description = "Required canonical UUID v4 deletion request identity")), request_body = DeleteAccountRequest, responses((status = 200, body = DeleteAccountResponse, headers(("Idempotency-Replayed" = String, description = "true when this is a retained exact replay")))))]
@@ -779,11 +709,8 @@ async fn revoke_session(
     request: AuthenticatedRequest,
     Path(session_id): Path<String>,
 ) -> Result<Json<SuccessResponse>, ApiError> {
-    let response =
-        auth::revoke_device(&state, &request.session, SessionIdInput { session_id }).await?;
-    Ok(Json(SuccessResponse {
-        success: response.success,
-    }))
+    auth::revoke_device(&state, &request.session, SessionIdInput { session_id }).await?;
+    Ok(Json(SuccessResponse { success: true }))
 }
 
 #[utoipa::path(delete, path = "/sessions/current", operation_id = "endSession", responses((status = 200, body = SuccessResponse)))]
@@ -791,10 +718,8 @@ async fn end_session(
     State(state): State<AppState>,
     request: AuthenticatedRequest,
 ) -> Result<Json<SuccessResponse>, ApiError> {
-    let response = auth::end_session(&state, &request.session).await?;
-    Ok(Json(SuccessResponse {
-        success: response.success,
-    }))
+    auth::end_session(&state, &request.session).await?;
+    Ok(Json(SuccessResponse { success: true }))
 }
 
 #[utoipa::path(patch, path = "/sessions/{sessionId}", operation_id = "renameSession", params(("sessionId" = String, Path)), request_body(content = RenameSessionRequest, content_type = "application/merge-patch+json"), responses((status = 200, body = SuccessResponse)))]
@@ -804,7 +729,7 @@ async fn rename_session(
     Path(session_id): Path<String>,
     ApiMergePatch(input): ApiMergePatch<RenameSessionRequest>,
 ) -> Result<Json<SuccessResponse>, ApiError> {
-    let response = auth::rename_device(
+    auth::rename_device(
         &state,
         &request.session,
         RenameDeviceInput {
@@ -813,9 +738,7 @@ async fn rename_session(
         },
     )
     .await?;
-    Ok(Json(SuccessResponse {
-        success: response.success,
-    }))
+    Ok(Json(SuccessResponse { success: true }))
 }
 
 #[utoipa::path(post, path = "/sessions/current/refresh", operation_id = "refreshSession", responses((status = 200, body = RefreshSessionResponse)))]
@@ -993,34 +916,6 @@ impl From<auth::GetRecoveryDataResponse> for RecoveryDataResponse {
                 .collect(),
         }
     }
-}
-
-fn map_signup_response(
-    value: auth::SignupResponse,
-    jwt_secret: &str,
-) -> Result<SignupResponse, ApiError> {
-    let user_id = value.user.id.clone();
-    Ok(SignupResponse {
-        success: value.success,
-        user_id: value.user_id,
-        token: value.token,
-        session_id: value.session_id,
-        expires_at: value.expires_at,
-        user: AuthUserResponse {
-            id: value.user.id,
-            email: value.user.email,
-            name: value.user.name,
-            secret_key_hint: value.user.secret_key_hint,
-            public_key: value.user.public_key,
-            encrypted_private_key: value.user.encrypted_private_key,
-            team_id: value.user.team_id,
-            team_name: value.user.team_name,
-            team_type: value.user.team_type,
-            team_avatar_url: value.user.team_avatar_url,
-            role: value.user.role,
-        },
-        vault_keys: initial_vault_key_page(value.vault_keys, &user_id, jwt_secret)?,
-    })
 }
 
 #[cfg(test)]

@@ -1,14 +1,5 @@
 //! Canonical field lists for the vault surface.
 
-/// A bare acknowledgement. Endpoints that have nothing to return still return a body.
-macro_rules! success_shape {
-    ($emit:ident $args:tt) => {
-        $crate::shapes::$emit! { $args {
-            success: bool,
-        } }
-    };
-}
-
 /// One item of a bulk import, as the client supplies it.
 macro_rules! bulk_import_item_shape {
     ($emit:ident $args:tt) => {
@@ -68,6 +59,5 @@ macro_rules! attachment_download_shape {
 }
 
 pub(crate) use {
-    attachment_download_shape, bulk_import_item_shape, create_attachment_shape, success_shape,
-    vault_member_shape,
+    attachment_download_shape, bulk_import_item_shape, create_attachment_shape, vault_member_shape,
 };

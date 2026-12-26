@@ -115,7 +115,7 @@ pub(crate) async fn set_vault_image(
     user_id: &str,
     vault_id: &str,
     picture: Picture,
-) -> Result<SuccessResponse, AppError> {
+) -> Result<(), AppError> {
     let access = load_vault_access(pool, vault_id, user_id).await?;
     if !access.role.can_manage() {
         return Err(AppError::forbidden("Access denied"));
@@ -129,7 +129,7 @@ pub(crate) async fn remove_vault_image(
     pool: &PgPool,
     user_id: &str,
     vault_id: &str,
-) -> Result<SuccessResponse, AppError> {
+) -> Result<(), AppError> {
     change_vault_image(pool, user_id, vault_id, None).await
 }
 
@@ -138,7 +138,7 @@ async fn change_vault_image(
     user_id: &str,
     vault_id: &str,
     image_key: Option<&str>,
-) -> Result<SuccessResponse, AppError> {
+) -> Result<(), AppError> {
     let mut transaction = begin_sync_event_transaction(pool)
         .await
         .map_err(|error| database_error(error, "Failed to start Vault image change"))?;
@@ -169,7 +169,7 @@ async fn change_vault_image(
         .commit()
         .await
         .map_err(|error| database_error(error, "Failed to commit Vault image change"))?;
-    Ok(SuccessResponse { success: true })
+    Ok(())
 }
 
 /// The caller holds the Sync order, so nothing comes in until the Vault is gone.

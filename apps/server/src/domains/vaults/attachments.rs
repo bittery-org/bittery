@@ -11,8 +11,8 @@ use super::{
     access::{assert_item_write_access, assert_read_access, load_item_row},
     key::{is_storable_ciphertext, require_current_vault_key, FILE_NAME_CIPHERTEXT_MAX_BYTES},
     AttachmentDownloadResponse, AttachmentIdInput, CreateAttachmentInput, CreateAttachmentResponse,
-    CreateAttachmentUploadInput, CreateAttachmentUploadResponse, SuccessResponse,
-    UpdateAttachmentInput, VaultAttachmentResponse,
+    CreateAttachmentUploadInput, CreateAttachmentUploadResponse, UpdateAttachmentInput,
+    VaultAttachmentResponse,
 };
 
 use crate::{
@@ -186,7 +186,7 @@ pub(crate) async fn update_vault_attachment(
     pool: &PgPool,
     user_id: &str,
     input: UpdateAttachmentInput,
-) -> Result<SuccessResponse, AppError> {
+) -> Result<(), AppError> {
     let (mut transaction, attachment) =
         begin_attachment_change(pool, user_id, &input.attachment_id).await?;
     assert_item_write_access(attachment.role, "Access denied")?;
@@ -245,14 +245,14 @@ pub(crate) async fn update_vault_attachment(
         .commit()
         .await
         .map_err(|error| database_error(error, "Failed to commit attachment update"))?;
-    Ok(SuccessResponse { success: true })
+    Ok(())
 }
 
 pub(crate) async fn delete_vault_attachment(
     pool: &PgPool,
     user_id: &str,
     input: AttachmentIdInput,
-) -> Result<SuccessResponse, AppError> {
+) -> Result<(), AppError> {
     let (mut transaction, attachment) =
         begin_attachment_change(pool, user_id, &input.attachment_id).await?;
     match attachment.role {
@@ -288,7 +288,7 @@ pub(crate) async fn delete_vault_attachment(
         .commit()
         .await
         .map_err(|error| database_error(error, "Failed to commit attachment delete"))?;
-    Ok(SuccessResponse { success: true })
+    Ok(())
 }
 
 fn map_attachment(attachment: DbBootstrapAttachmentRow) -> VaultAttachmentResponse {

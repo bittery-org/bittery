@@ -1431,19 +1431,6 @@ export interface components {
             readonly events: readonly components["schemas"]["TeamEvent"][];
             readonly nextCursor?: string | null;
         };
-        readonly AuthUserResponse: {
-            readonly email: string;
-            readonly encryptedPrivateKey: string;
-            readonly id: string;
-            readonly name: string;
-            readonly publicKey: string;
-            readonly role: components["schemas"]["TeamRole"];
-            readonly secretKeyHint: string;
-            readonly teamAvatarUrl?: string | null;
-            readonly teamId?: string | null;
-            readonly teamName?: string | null;
-            readonly teamType?: components["schemas"]["TeamType"] | null;
-        };
         readonly AuthVaultKeyResponse: {
             readonly encryptedVaultKey: string;
             /** Format: int32 */
@@ -2284,15 +2271,9 @@ export interface components {
             /** @description Of the new Recovery Key. */
             readonly recoveryKeyProof: string;
             readonly recoveryToken: string;
-            readonly secretKeyHint?: string | null;
+            readonly secretKeyHint: string;
             readonly srpSalt: string;
             readonly srpVerifier: string;
-        };
-        readonly ResetPasswordResponse: {
-            readonly expiresAt: string;
-            readonly sessionId: string;
-            readonly token: string;
-            readonly userId: string;
         };
         readonly RotationPlan: {
             /** @description The caller's own wrapped key of exactly that version. */
@@ -2407,19 +2388,10 @@ export interface components {
             readonly secretKeyHint: string;
             readonly srpSalt: string;
             readonly srpVerifier: string;
-            readonly userId?: string | null;
-            readonly vaultId?: string | null;
-            /** @description What the first Vault is called, in the language of the person. */
-            readonly vaultName?: string | null;
-        };
-        readonly SignupResponse: {
-            readonly expiresAt: string;
-            readonly sessionId: string;
-            readonly success: boolean;
-            readonly token: string;
-            readonly user: components["schemas"]["AuthUserResponse"];
             readonly userId: string;
-            readonly vaultKeys: components["schemas"]["CursorPage_AuthVaultKeyResponse"];
+            readonly vaultId: string;
+            /** @description What the first Vault is called, in the language of the person. */
+            readonly vaultName: string;
         };
         readonly StageRequest: {
             readonly outputs: readonly components["schemas"]["StagedOutput"][];
@@ -2999,7 +2971,7 @@ export interface operations {
                     readonly [name: string]: unknown;
                 };
                 content: {
-                    readonly "application/json": components["schemas"]["ResetPasswordResponse"];
+                    readonly "application/json": components["schemas"]["SuccessResponse"];
                 };
             };
             /** @description Refused. `code` says why, and `Retry-After` when it works again, if that is known */
@@ -3129,7 +3101,7 @@ export interface operations {
                     readonly [name: string]: unknown;
                 };
                 content: {
-                    readonly "application/json": components["schemas"]["SignupResponse"];
+                    readonly "application/json": components["schemas"]["SuccessResponse"];
                 };
             };
             /** @description Refused. `code` says why, and `Retry-After` when it works again, if that is known */

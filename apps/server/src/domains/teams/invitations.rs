@@ -18,7 +18,7 @@ use crate::{
 use super::{
     departure::end_personal_team,
     requested_vaults::{keep_requested_vaults_waiting, request_vaults, RequestedVault},
-    service::{ensure_team_admin, load_team_membership_actor, SuccessResponse, TeamIdInput},
+    service::{ensure_team_admin, load_team_membership_actor, TeamIdInput},
 };
 
 #[derive(Debug, Clone, Deserialize)]
@@ -421,10 +421,7 @@ pub(crate) async fn join_team(
 
 /// The link is the permission to say no, as it is to read the Invitation. So somebody without an Account
 /// can do it, and saying it again changes nothing. Strangers never wait in the Sync order for this.
-pub(crate) async fn decline_invitation(
-    pool: &PgPool,
-    input: TokenInput,
-) -> Result<SuccessResponse, AppError> {
+pub(crate) async fn decline_invitation(pool: &PgPool, input: TokenInput) -> Result<(), AppError> {
     validate_token(&input.token)?;
     let mut transaction = pool
         .begin()
@@ -447,7 +444,7 @@ pub(crate) async fn decline_invitation_by_id(
     pool: &PgPool,
     user_id: &str,
     input: InvitationIdInput,
-) -> Result<SuccessResponse, AppError> {
+) -> Result<(), AppError> {
     let mut transaction = begin_invitation_change(pool).await?;
     let invitation =
         load_pending_invitation_by_id(&mut transaction, user_id, &input.invitation_id).await?;
@@ -471,7 +468,7 @@ pub(crate) async fn decline_invitation_by_id(
 async fn forget_requested_vaults(
     mut transaction: Transaction<'_, Postgres>,
     invitation_id: &str,
-) -> Result<SuccessResponse, AppError> {
+) -> Result<(), AppError> {
     query("DELETE FROM team_invitation_vault WHERE invitation_id = $1")
         .bind(invitation_id)
         .execute(&mut *transaction)
@@ -482,7 +479,7 @@ async fn forget_requested_vaults(
         .await
         .map_err(|error| database_error(error, "Failed to decline invitation"))?;
 
-    Ok(SuccessResponse { success: true })
+    Ok(())
 }
 
 /// The Invitation, if it is open and the User manages the Team in the path. Everybody else gets the
@@ -509,7 +506,7 @@ pub(crate) async fn cancel_invitation(
     pool: &PgPool,
     user_id: &str,
     input: ManagedInvitationInput,
-) -> Result<SuccessResponse, AppError> {
+) -> Result<(), AppError> {
     let mut transaction = begin_invitation_change(pool).await?;
     let deleted = query("DELETE FROM team_invitation ti USING \"user\" actor WHERE ti.id = $1 AND ti.team_id = $2 AND ti.status <> 'accepted' AND actor.id = $3 AND actor.team_id = ti.team_id AND actor.role IN ('owner', 'admin')")
         .bind(&input.invitation_id)
@@ -527,7 +524,7 @@ pub(crate) async fn cancel_invitation(
         .await
         .map_err(|error| database_error(error, "Failed to cancel invitation"))?;
 
-    Ok(SuccessResponse { success: true })
+    Ok(())
 }
 
 /// Re-opens an invitation with a freshly minted token.

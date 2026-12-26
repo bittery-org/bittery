@@ -301,15 +301,13 @@ async fn revoke_share_link(
     request: AuthenticatedRequest,
     Path(link_id): Path<String>,
 ) -> Result<Json<SuccessResponse>, ApiError> {
-    let response = share::revoke_share_link(
+    share::revoke_share_link(
         &state.db_pool,
         &request.session.user_id,
         share::LinkIdInput { link_id },
     )
     .await?;
-    Ok(Json(SuccessResponse {
-        success: response.success,
-    }))
+    Ok(Json(SuccessResponse { success: true }))
 }
 
 #[utoipa::path(get, path = "/share-links/{linkId}/access-logs", operation_id = "listShareAccessLogs", tag = "share-links", params(("linkId" = String, Path), PageRequest), responses((status = 200, body = CursorPage<ShareAccessLogResponse>)))]
@@ -456,27 +454,28 @@ mod tests {
 
     #[test]
     fn create_request_rejects_unknown_fields() {
-        assert!(serde_json::from_value::<CreateShareLinkRequest>(json!({
+        let mut request = json!({
+            "tokenHash": "ab".repeat(32),
             "accessMode": "anyone",
             "expiresIn": "1day",
             "encryptedItemData": "ciphertext",
             "encryptionIv": "iv",
-            "unexpected": true,
-        }))
-        .is_err());
+        });
+        serde_json::from_value::<CreateShareLinkRequest>(request.clone()).unwrap();
+        request["unexpected"] = json!(true);
+        let error = serde_json::from_value::<CreateShareLinkRequest>(request).unwrap_err();
+        assert!(error.to_string().contains("unexpected"), "{error}");
     }
 
     #[test]
-    fn non_creation_schemas_cannot_expose_the_raw_token() {
+    fn no_schema_exposes_the_raw_token() {
         let document = serde_json::to_value(router().split_for_parts().1).unwrap();
         let schemas = document["components"]["schemas"].as_object().unwrap();
         for (name, schema) in schemas {
-            if name != "CreateShareLinkResponse" {
-                assert!(
-                    schema["properties"].get("token").is_none(),
-                    "{name} exposes token"
-                );
-            }
+            assert!(
+                schema["properties"].get("token").is_none(),
+                "{name} exposes token"
+            );
         }
     }
 }

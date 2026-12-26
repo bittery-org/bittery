@@ -131,7 +131,7 @@ pub(super) async fn update_attachment(
     ApiMergePatch(body): ApiMergePatch<UpdateAttachmentBody>,
 ) -> Result<Json<SuccessResponse>, ApiError> {
     let pool = &state.db_pool;
-    let result = vault::update_vault_attachment(
+    vault::update_vault_attachment(
         pool,
         &auth.session.user_id,
         vault::UpdateAttachmentInput {
@@ -145,7 +145,7 @@ pub(super) async fn update_attachment(
     )
     .await
     .notify_sync(&state)?;
-    Ok(Json(result.into()))
+    Ok(Json(SuccessResponse { success: true }))
 }
 
 #[utoipa::path(delete, path = "/attachments/{attachmentId}", operation_id = "deleteAttachment", tag = "attachments", params(("attachmentId" = String, Path)), responses((status = 200, description = "Success", body = SuccessResponse)))]
@@ -155,12 +155,12 @@ pub(super) async fn delete_attachment(
     Path(attachment_id): Path<String>,
 ) -> Result<Json<SuccessResponse>, ApiError> {
     let pool = &state.db_pool;
-    let result = vault::delete_vault_attachment(
+    vault::delete_vault_attachment(
         pool,
         &auth.session.user_id,
         vault::AttachmentIdInput { attachment_id },
     )
     .await
     .notify_sync(&state)?;
-    Ok(Json(result.into()))
+    Ok(Json(SuccessResponse { success: true }))
 }
