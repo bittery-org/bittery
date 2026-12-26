@@ -1,7 +1,10 @@
 use std::{
+    collections::HashMap,
     future::Future,
-    sync::atomic::{AtomicU64, Ordering},
-    sync::OnceLock,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc, LazyLock, Mutex, OnceLock,
+    },
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -24,22 +27,27 @@ use futures_util::FutureExt;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use sqlx::{query, query_scalar, AssertSqlSafe, Connection, PgConnection, PgPool};
+use tokio::sync::Notify;
 use tower::util::ServiceExt;
 use url::Url;
 
-use crate::integrations::storage::{
-    ObjectStorage, PresignedUploadResult, StorageError, StorageObjectHead,
-};
+use crate::integrations::storage::{ObjectStorage, StorageError};
 use crate::{create_app, db, AppState, EdgeHttpConfig};
 
-#[derive(Default)]
-pub(crate) struct AccountDeletionBeforeCommitControl {
-    claimed: std::sync::atomic::AtomicBool,
-    entered: tokio::sync::Notify,
-    release: tokio::sync::Notify,
+/// A point in the transaction that deletes an Account. A test can stop one request there.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum AccountDeletionPoint {
+    Decided,
+    BeforeCommit,
 }
 
-impl AccountDeletionBeforeCommitControl {
+#[derive(Default)]
+pub(crate) struct AccountDeletionPause {
+    entered: Notify,
+    release: Notify,
+}
+
+impl AccountDeletionPause {
     pub(crate) async fn wait_until_entered(&self) {
         self.entered.notified().await;
     }
@@ -49,95 +57,52 @@ impl AccountDeletionBeforeCommitControl {
     }
 }
 
-static ACCOUNT_DELETION_BEFORE_COMMIT_HOOKS: std::sync::LazyLock<
-    std::sync::Mutex<
-        std::collections::HashMap<String, std::sync::Arc<AccountDeletionBeforeCommitControl>>,
-    >,
-> = std::sync::LazyLock::new(Default::default);
+type PausedDeletions = HashMap<(AccountDeletionPoint, String), Arc<AccountDeletionPause>>;
+static PAUSED_DELETIONS: LazyLock<Mutex<PausedDeletions>> = LazyLock::new(Mutex::default);
 
-pub(crate) fn install_account_deletion_before_commit_hook(
+/// The first request with this ID that comes to the point waits there until the test lets it go on.
+pub(crate) fn pause_account_deletion(
+    at: AccountDeletionPoint,
     request_id: &str,
-) -> std::sync::Arc<AccountDeletionBeforeCommitControl> {
-    let control = std::sync::Arc::new(AccountDeletionBeforeCommitControl::default());
-    ACCOUNT_DELETION_BEFORE_COMMIT_HOOKS
-        .lock()
-        .expect("Account deletion before-commit hooks lock")
-        .insert(request_id.to_string(), control.clone());
-    control
+) -> Arc<AccountDeletionPause> {
+    let pause = Arc::<AccountDeletionPause>::default();
+    let mut paused = PAUSED_DELETIONS.lock().unwrap();
+    paused.insert((at, request_id.to_owned()), pause.clone());
+    pause
 }
 
-pub(crate) async fn pause_account_deletion_before_commit(request_id: &str) {
-    let control = ACCOUNT_DELETION_BEFORE_COMMIT_HOOKS
+pub(crate) async fn account_deletion_came_to(at: AccountDeletionPoint, request_id: &str) {
+    let pause = PAUSED_DELETIONS
         .lock()
-        .expect("Account deletion before-commit hooks lock")
-        .get(request_id)
-        .cloned();
-    let Some(control) = control else { return };
-    if !control
-        .claimed
-        .swap(true, std::sync::atomic::Ordering::SeqCst)
-    {
-        control.entered.notify_one();
-        control.release.notified().await;
-        ACCOUNT_DELETION_BEFORE_COMMIT_HOOKS
-            .lock()
-            .expect("Account deletion before-commit hooks lock")
-            .remove(request_id);
+        .unwrap()
+        .remove(&(at, request_id.to_owned()));
+    if let Some(pause) = pause {
+        pause.entered.notify_one();
+        pause.release.notified().await;
     }
 }
 
-#[derive(Default)]
-pub(crate) struct AccountDeletionAfterDecisionControl {
-    claimed: std::sync::atomic::AtomicBool,
-    entered: tokio::sync::Notify,
-    release: tokio::sync::Notify,
+pub(crate) fn assert_problem(body: &Value, code: &str, detail: &str) {
+    assert_eq!(body["code"], json!(code));
+    assert_eq!(body["detail"], json!(detail));
 }
 
-impl AccountDeletionAfterDecisionControl {
-    pub(crate) async fn wait_until_entered(&self) {
-        self.entered.notified().await;
-    }
-
-    pub(crate) fn release(&self) {
-        self.release.notify_one();
-    }
-}
-
-static ACCOUNT_DELETION_AFTER_DECISION_HOOKS: std::sync::LazyLock<
-    std::sync::Mutex<
-        std::collections::HashMap<String, std::sync::Arc<AccountDeletionAfterDecisionControl>>,
-    >,
-> = std::sync::LazyLock::new(Default::default);
-
-pub(crate) fn install_account_deletion_after_decision_hook(
-    request_id: &str,
-) -> std::sync::Arc<AccountDeletionAfterDecisionControl> {
-    let control = std::sync::Arc::new(AccountDeletionAfterDecisionControl::default());
-    ACCOUNT_DELETION_AFTER_DECISION_HOOKS
-        .lock()
-        .expect("Account deletion after-decision hooks lock")
-        .insert(request_id.to_string(), control.clone());
-    control
-}
-
-pub(crate) async fn pause_account_deletion_after_decision(request_id: &str) {
-    let control = ACCOUNT_DELETION_AFTER_DECISION_HOOKS
-        .lock()
-        .expect("Account deletion after-decision hooks lock")
-        .get(request_id)
-        .cloned();
-    let Some(control) = control else { return };
-    if !control
-        .claimed
-        .swap(true, std::sync::atomic::Ordering::SeqCst)
-    {
-        control.entered.notify_one();
-        control.release.notified().await;
-        ACCOUNT_DELETION_AFTER_DECISION_HOOKS
-            .lock()
-            .expect("Account deletion after-decision hooks lock")
-            .remove(request_id);
-    }
+pub(crate) fn assert_invalid_params_error(body: &Value) {
+    assert!(
+        body["code"].is_string(),
+        "unexpected invalid params body: {body}"
+    );
+    let message = body["detail"]
+        .as_str()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    assert!(
+        (matches!(
+            body["code"].as_str(),
+            Some("INVALID_REQUEST" | "INVALID_JSON")
+        ) || message.contains("invalid")),
+        "unexpected invalid params body: {body}"
+    );
 }
 
 pub(crate) fn with_test_config(state: AppState, overrides: &[(&str, &str)]) -> AppState {
@@ -258,13 +223,9 @@ impl ObjectStorage for RecordingObjectStorage {
         _content_type: &str,
         _content_length: Option<i64>,
         _expires: Option<u64>,
-    ) -> Result<PresignedUploadResult, StorageError> {
+    ) -> Result<String, StorageError> {
         self.record(format!("presign_upload:{key}"))?;
-        Ok(PresignedUploadResult {
-            key: key.to_owned(),
-            upload_url: format!("https://upload.invalid/{key}"),
-            public_url: self.public_url(key),
-        })
+        Ok(format!("https://upload.invalid/{key}"))
     }
     async fn presign_download(
         &self,
@@ -279,21 +240,17 @@ impl ObjectStorage for RecordingObjectStorage {
         self.answer().await;
         Ok(())
     }
-    async fn head(&self, key: &str) -> Result<Option<StorageObjectHead>, StorageError> {
+    async fn head(&self, key: &str) -> Result<Option<i64>, StorageError> {
         self.record(format!("head:{key}"))?;
         self.answer().await;
         if let (Some(started), Some(release)) = (&self.head_started, &self.head_release) {
             started.notify_one();
             release.notified().await;
         }
-        let size = match &self.uploads {
+        Ok(match &self.uploads {
             None => Some(self.object_size),
             Some(uploads) => uploads.lock().expect("uploads lock").get(key).copied(),
-        };
-        Ok(size.map(|size| StorageObjectHead {
-            size,
-            content_type: None,
-        }))
+        })
     }
     async fn delete(&self, key: &str) -> Result<(), StorageError> {
         self.record(format!("delete:{key}"))?;
@@ -777,49 +734,6 @@ pub(crate) fn authenticated_json_headers(token: &str) -> HeaderMap {
     headers
 }
 
-fn env_lock() -> &'static tokio::sync::Mutex<()> {
-    static LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
-    LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
-}
-
-pub(crate) struct EnvLockGuard {
-    _guard: tokio::sync::MutexGuard<'static, ()>,
-}
-
-pub(crate) async fn acquire_env_lock_async() -> EnvLockGuard {
-    EnvLockGuard {
-        _guard: env_lock().lock().await,
-    }
-}
-
-/// Sets env vars for the duration of a test and restores them on drop, so an
-/// assertion failure unwinding out of the test body cannot poison later tests.
-pub(crate) struct EnvVarGuard {
-    previous: Vec<(String, Option<String>)>,
-}
-
-impl EnvVarGuard {
-    pub(crate) fn set(vars: &[(&str, &str)]) -> Self {
-        let mut previous = Vec::new();
-        for (key, value) in vars {
-            previous.push(((*key).to_string(), std::env::var(key).ok()));
-            unsafe { std::env::set_var(key, value) };
-        }
-        Self { previous }
-    }
-}
-
-impl Drop for EnvVarGuard {
-    fn drop(&mut self) {
-        for (key, previous) in &self.previous {
-            match previous {
-                Some(value) => unsafe { std::env::set_var(key, value) },
-                None => unsafe { std::env::remove_var(key) },
-            }
-        }
-    }
-}
-
 /// Lets the database refuse every new entry of this log, or take them again.
 pub(crate) async fn accept_log_entries(app: &ApiTestApp, log: &str, accepted: bool) {
     let change = if accepted {
@@ -1093,11 +1007,8 @@ async fn build_migrated_template() -> String {
     load_dotenv_once();
     let base_database_url = std::env::var("DATABASE_URL")
         .expect("DATABASE_URL must be set to run server integration tests");
-    let migrations = sqlx::migrate::Migrator::new(db::default_migrations_dir())
-        .await
-        .expect("migrations should load");
     let mut checksum = Sha256::new();
-    for migration in migrations.iter() {
+    for migration in db::MIGRATIONS.iter() {
         checksum.update(&migration.checksum);
     }
     let checksum = hex::encode(&checksum.finalize()[..8]);

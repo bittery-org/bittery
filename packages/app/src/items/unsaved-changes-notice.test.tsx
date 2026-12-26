@@ -64,6 +64,24 @@ mock.module("./items-provider", () => ({
 mock.module("../vaults/vault-key-talk", () => ({
 	useVaultKeyTalk: () => askAboutKey,
 }));
+mock.module("../vaults/delete-vault-question", () => ({
+	DeleteVaultQuestion: ({
+		vault,
+		isOpen,
+		wasRefused,
+		onAccepted,
+	}: {
+		vault: { name: string };
+		isOpen: boolean;
+		wasRefused?: boolean;
+		onAccepted: () => void;
+	}) =>
+		isOpen && (
+			<button type="button" onClick={onAccepted}>
+				{`delete ${vault.name}${wasRefused ? ", which has more" : ""}`}
+			</button>
+		),
+}));
 mock.module("../vaults/vault-look", () => ({
 	useVaultChoices: (all: { id: string; name: string }[]) =>
 		all.map(({ id, name }) => ({ value: id, label: name })),
@@ -212,6 +230,19 @@ describe("The notice about changes that were not saved", () => {
 		fireEvent.click(row?.getByText("unsaved_action_discard") as HTMLElement);
 		await waitFor(() =>
 			expect(failed).toHaveBeenCalledWith(errorText(problem)),
+		);
+	});
+
+	test("leads back to the question when more was in a Vault than the person knew", async () => {
+		const [row] = opened({ ...deletion, rejectionCode: "vault_has_changed" });
+		fireEvent.click(row?.getByText("unsaved_action_ask_again") as HTMLElement);
+		expect(dismissUnsavedChange).not.toHaveBeenCalled();
+		// The Vault will be deleted anew, so nothing is left to say about the first time.
+		fireEvent.click(screen.getByText("delete Private, which has more"));
+		await waitFor(() =>
+			expect(dismissUnsavedChange.mock.calls).toEqual([
+				[{ accountId: "account-1", operationId: "deletion" }],
+			]),
 		);
 	});
 });

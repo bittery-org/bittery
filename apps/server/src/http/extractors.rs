@@ -17,7 +17,8 @@ use crate::domains::{
     stored_objects::Picture,
 };
 
-use super::{error::ApiError, error_code::ErrorCode};
+use super::error::ApiError;
+use crate::shared::error_code::ErrorCode;
 
 #[derive(Debug)]
 pub(crate) struct ApiJson<T>(pub(crate) T);
@@ -37,7 +38,7 @@ where
             .await
             .map(|Query(value)| Self(value))
             .map_err(|error: QueryRejection| {
-                ApiError::bad_request(ErrorCode::InvalidQuery, error.body_text())
+                ApiError::new(ErrorCode::InvalidQuery, error.body_text())
             })
     }
 }
@@ -132,23 +133,32 @@ where
     async fn from_request(request: Request, _state: &S) -> Result<Self, Self::Rejection> {
         let bytes = read_body(request, PICTURE_LIMIT_BYTES).await?;
         Picture::from_bytes(bytes).map(Self).ok_or_else(|| {
-            ApiError::unsupported_media_type("Expected a JPEG, PNG, WebP, GIF or AVIF picture.")
+            ApiError::new(
+                ErrorCode::UnsupportedMediaType,
+                "Expected a JPEG, PNG, WebP, GIF or AVIF picture.",
+            )
         })
     }
 }
 
 async fn read_body(request: Request, max_bytes: usize) -> Result<Bytes, ApiError> {
     to_bytes(request.into_body(), max_bytes).await.map_err(|_| {
-        ApiError::payload_too_large("The request body exceeds this route's byte limit.")
+        ApiError::new(
+            ErrorCode::PayloadTooLarge,
+            "The request body exceeds this route's byte limit.",
+        )
     })
 }
 
 fn json_rejection_error(error: JsonRejection) -> ApiError {
     match error.status() {
-        StatusCode::UNSUPPORTED_MEDIA_TYPE => ApiError::unsupported_media_type(error.body_text()),
-        StatusCode::PAYLOAD_TOO_LARGE => {
-            ApiError::payload_too_large("The request body exceeds this route's byte limit.")
+        StatusCode::UNSUPPORTED_MEDIA_TYPE => {
+            ApiError::new(ErrorCode::UnsupportedMediaType, error.body_text())
         }
+        StatusCode::PAYLOAD_TOO_LARGE => ApiError::new(
+            ErrorCode::PayloadTooLarge,
+            "The request body exceeds this route's byte limit.",
+        ),
         _ => ApiError::invalid_request(error.status(), error.body_text()),
     }
 }
@@ -169,7 +179,8 @@ fn require_json_content_type(request: &Request) -> Result<(), ApiError> {
         return Ok(());
     }
 
-    Err(ApiError::unsupported_media_type(
+    Err(ApiError::new(
+        ErrorCode::UnsupportedMediaType,
         "Expected a JSON request content type.",
     ))
 }
@@ -179,7 +190,8 @@ fn require_merge_patch_content_type(request: &Request) -> Result<(), ApiError> {
         return Ok(());
     }
 
-    Err(ApiError::unsupported_media_type(
+    Err(ApiError::new(
+        ErrorCode::UnsupportedMediaType,
         "Expected application/merge-patch+json.",
     ))
 }
@@ -197,15 +209,6 @@ where
 pub(crate) struct AuthenticatedRequest {
     pub(crate) session: VerifiedSession,
     pub(crate) metadata: RequestMetadata,
-}
-
-impl AuthenticatedRequest {
-    pub(crate) fn effective_client_id(&self) -> Option<String> {
-        self.metadata
-            .client_id
-            .clone()
-            .or_else(|| self.session.client_id.clone())
-    }
 }
 
 #[derive(Debug)]
@@ -243,7 +246,10 @@ where
             .cloned()
             .ok_or_else(|| match parts.extensions.get::<SignedOutBecause>() {
                 Some(reason) => ApiError::signed_out(*reason),
-                None => ApiError::unauthorized("A valid bearer session is required."),
+                None => ApiError::new(
+                    ErrorCode::Unauthorized,
+                    "A valid bearer session is required.",
+                ),
             })?;
         let metadata = parts
             .extensions

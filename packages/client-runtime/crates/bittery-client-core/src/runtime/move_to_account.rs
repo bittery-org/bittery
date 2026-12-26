@@ -132,7 +132,8 @@ impl Runtime {
     ///
     /// Without an answer the copy counts. The original is in the Trash with everything that it has.
     ///
-    /// Answers whether the original is back.
+    /// Answers whether the Server has the original outside of the Trash. That this Device has noted it is not enough:
+    /// a sign-out takes along what was not sent.
     async fn look_again(
         &self,
         account_id: &AccountId,
@@ -147,9 +148,8 @@ impl Runtime {
                 if now.is_none_or(|now| now.attachments == copied.attachments) {
                     return Ok(false);
                 }
-                let account_id = account_id.clone();
-                let back = ItemChange::restore(account_id, item_id);
-                self.accept_item_change(back, never).await?;
+                let back = ItemChange::restore(account_id.clone(), item_id.clone());
+                self.accept_item_change(back, never.clone()).await?;
             }
             Err(error) if error.code == RuntimeErrorCode::NotApplied => {
                 let let_go = self.dismiss_unsaved_change(account_id.clone(), trashed);
@@ -157,7 +157,12 @@ impl Runtime {
             }
             Err(_) => return Ok(false),
         }
-        Ok(true)
+        let state = self.at_the_server(account_id, &item_id, &never).await;
+        let is_active = |state: Arc<AccountState>| {
+            let item = state.item(&item_id);
+            item.is_some_and(|item| item.deleted_at.is_none())
+        };
+        Ok(state.is_ok_and(is_active))
     }
 
     async fn fetch_from_server(

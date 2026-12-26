@@ -91,7 +91,7 @@ fn a_rejection_belongs_to_its_kind() {
             false,
         ),
     ] {
-        let outcome = Decision::rejected(code).into_outcome(kind, "operation");
+        let outcome = Decision::Rejected(code).into_outcome(kind, "operation");
         assert_eq!(outcome.is_ok(), allowed);
         if let Ok(outcome) = outcome {
             assert_eq!(

@@ -18,17 +18,20 @@ use crate::{
         RejectionCode, ResourceRef, SealedUnder, SyncCursor, VaultMember,
     },
     server_contract::{
-        BootstrapAttachmentResponse, BootstrapItemResponse, BootstrapItemsResponse,
-        BootstrapVaultSummary, FormerVaultMember, SyncChangesResponse, SyncCursorResponse,
-        SyncEntityType, SyncEventType, VaultMemberResponse, VaultRole, VaultType,
+        BootstrapItemResponse, BootstrapItemsResponse, BootstrapVaultSummary, FormerVaultMember,
+        SyncChangesResponse, SyncCursorResponse, SyncEntityType, SyncEventType,
+        VaultAttachmentResponse, VaultMemberResponse, VaultRole, VaultType,
     },
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 
 const MAX_BOOTSTRAP_PAGES: usize = 4_096;
 
 const PHASES: [&str; 2] = ["vaults", "items"];
+
+/// More of them in one page of changes take longer than everything in its few pages.
+const MOST_SINGLE_ITEMS: usize = 40;
 
 /// Everything the Server has for this Account, read in pages that belong together.
 #[derive(Default)]
@@ -163,6 +166,11 @@ impl Runtime {
                 if !keep_what_is_newer_here(state, before, fetched, keys) {
                     return Ok(false);
                 }
+                // What was confirmed since the first of these pages is still to come.
+                let is_later = |id: &String| state.items.get(id) != before.items.get(id);
+                state
+                    .unread
+                    .retain(|id| !before.unread.contains(id) || is_later(id));
                 state.replace_cache(vaults, items, refresh.cursor.clone());
                 self.seal_waiting_work_again(state, keys);
                 self.settle_equal_versions(state, keys);
@@ -353,17 +361,21 @@ impl Runtime {
     async fn catch_up(&self, link: &Link<'_>, before: &AccountState) -> Result<Fetched, Failure> {
         let account_id = &link.scope.account_id;
         let changes = self.fetch_changes(link, &before.cursor).await?;
-        let vaults = match changes.requires_full_refresh {
+        let starts_again = changes.requires_full_refresh || names_too_much(&changes);
+        let vaults = match starts_again {
             false if concerns_vaults(&changes) => Some(self.fetch_vaults(link).await?),
             _ => None,
         };
         let has_other_vaults = vaults.as_ref().is_some_and(|it| !before.has_vaults(it));
-        let has_imported = changes.events.iter().any(is_import);
-        if changes.requires_full_refresh || has_other_vaults || has_imported {
+        if starts_again || has_other_vaults {
             self.require_authority_refresh(account_id).await?;
             return Ok(Fetched::StartAgain);
         }
         if changes.events.is_empty() && !changes.has_more {
+            if !before.unread.is_empty() {
+                self.require_authority_refresh(account_id).await?;
+                return Ok(Fetched::StartAgain);
+            }
             return Ok(Fetched::Everything);
         }
         let next = place(&changes.cursor);
@@ -421,6 +433,12 @@ impl Runtime {
                 }
                 self.settle_equal_versions(state, keys);
                 state.cursor = next.clone();
+                for event in &changes.events {
+                    state.unread.remove(&event.entity_id);
+                }
+                // What was confirmed while this answer was on its way is not missing in it.
+                let is_missing = before.unread.iter().any(|id| state.unread.contains(id));
+                state.needs_refresh |= is_missing && !changes.has_more;
                 let is_complete = !changes.has_more && !state.needs_refresh;
                 if is_complete {
                     state.complete_at_ms = Some(now_ms);
@@ -521,9 +539,14 @@ fn changes_the_policy(event: &crate::server_contract::SyncEventResponse) -> bool
     event.r#type == SyncEventType::TravelModeUpdated
 }
 
-/// An Import is one change of its Vault, and no event names its Items.
-fn is_import(event: &crate::server_contract::SyncEventResponse) -> bool {
-    event.r#type == SyncEventType::ItemsImported
+/// Whether everything is here sooner than one Item after the other. An Import is one change of its Vault,
+/// and no event names its Items, so even a small one brings everything.
+fn names_too_much(changes: &SyncChangesResponse) -> bool {
+    let events = changes.events.iter();
+    let items = events.filter(|event| event.entity_type == SyncEntityType::Item);
+    let items: HashSet<_> = items.map(|event| &event.entity_id).collect();
+    let mut events = changes.events.iter();
+    items.len() > MOST_SINGLE_ITEMS || events.any(|it| it.r#type == SyncEventType::ItemsImported)
 }
 
 /// Whether anything about a Vault itself changed, such as its name, its key or who is in it.
@@ -861,7 +884,7 @@ pub(super) fn authority_item_from_bootstrap(item: &BootstrapItemResponse) -> Aut
 }
 
 fn authority_attachment_from_bootstrap(
-    attachment: &BootstrapAttachmentResponse,
+    attachment: &VaultAttachmentResponse,
 ) -> AuthorityAttachmentRecord {
     AuthorityAttachmentRecord {
         id: attachment.id.clone(),

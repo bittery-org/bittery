@@ -1,6 +1,7 @@
-import { expect, test } from "bun:test";
+import { afterEach, expect, setSystemTime, test } from "bun:test";
 import type { RuntimeClient } from "@bittery/client-runtime/client";
 import { createSaveDesk, placesIn } from "../../src/runtime/save-desk";
+import { until } from "../until";
 
 const origin = "https://kornblume.example";
 const typed = { userName: "mira", password: "typed secret" };
@@ -10,9 +11,17 @@ const VAULTS = [
 	{ vaultId: "read", name: "Read only", role: "read-only", members: [{}, {}] },
 	{ vaultId: "team", name: "Team", role: "member", members: [{}, {}, {}] },
 ];
+/** Long enough for the desk to look a few times. Only for what does not happen. */
 const wait = (ms = 25) => new Promise((resolve) => setTimeout(resolve, ms));
+const MINUTE_MS = 60_000;
+/** Moves the clock, and nobody has to wait for it. */
+const later = (ms: number) => setSystemTime(Date.now() + ms);
 
-function setUp(times = {}) {
+afterEach(() => {
+	setSystemTime();
+});
+
+function setUp({ saidAfterMs = 0 } = {}) {
 	const done: unknown[] = [];
 	const shownIn: number[] = [];
 	const asked: unknown[] = [];
@@ -22,7 +31,10 @@ function setUp(times = {}) {
 		isThere: true,
 		accounts: [{ accountId: "a", access: "unlocked" }],
 		made: [] as object[],
-		looksForMs: 0,
+		/** Core answers after this. */
+		looks: Promise.resolve(),
+		/** How often the desk has looked at the tab. */
+		tabLooks: 0,
 	};
 	let sessionChanged = () => {};
 	const client = {
@@ -50,7 +62,7 @@ function setUp(times = {}) {
 		}),
 		findWhatToSave: async (input: unknown) => {
 			asked.push(input);
-			await wait(state.looksForMs);
+			await state.looks;
 			return state.answer;
 		},
 		suggestItemValues: async ({ written }: { written: unknown }) => {
@@ -71,24 +83,17 @@ function setUp(times = {}) {
 	const desk = createSaveDesk(
 		client,
 		{
-			look: async () =>
-				state.isThere
-					? {
-							address: `${origin}/account`,
-							hasPasswordField: state.hasPasswordField,
-						}
-					: null,
+			look: async () => {
+				state.tabLooks += 1;
+				const { isThere, hasPasswordField } = state;
+				return isThere
+					? { address: `${origin}/account`, hasPasswordField }
+					: null;
+			},
 			show: async (tabId) => shownIn.push(tabId),
 			activeAccount: () => "a",
 		},
-		{
-			lookEveryMs: 5,
-			refusedAfterMs: 60,
-			forgetAfterMs: 1_000,
-			undoForMs: 60,
-			saidAfterMs: 0,
-			...times,
-		},
+		{ lookEveryMs: 5, saidAfterMs },
 	);
 	const send = (login: unknown, from = origin, tabId = 7) => {
 		desk.serveWebsite(
@@ -103,9 +108,16 @@ function setUp(times = {}) {
 			{ origin: from, tabId },
 		);
 	};
+	/** The question in the tab, once there is one. */
+	const question = (type?: string) =>
+		until(() => {
+			const now = desk.questionFor(7);
+			return (type === undefined || now?.content.type === type) && now;
+		});
 	return {
 		state,
 		desk,
+		question,
 		done,
 		shownIn,
 		asked,
@@ -150,8 +162,7 @@ test("it asks once the page has gone on, and never says the password", async () 
 	await wait();
 	expect(desk.questionFor(7)).toBeUndefined();
 	state.hasPasswordField = false;
-	await wait();
-	expect(shownIn).toContain(7);
+	await until(() => shownIn.includes(7));
 	const question = desk.questionFor(7);
 	expect(question?.content).toEqual({
 		type: "save",
@@ -189,14 +200,13 @@ test("it asks once the page has gone on, and never says the password", async () 
 });
 
 test("a changed login gets its old password again", async () => {
-	const { state, desk, done, send } = setUp();
+	const { state, question, done, send } = setUp();
 	const login = { accountId: "a", itemId: "old", vaultName: "Private" };
 	state.answer = { type: "changed", logins: [login] };
 	send(typed);
-	await wait();
-	const question = desk.questionFor(7);
-	await question?.answer({ type: "change", login: 0 });
-	await question?.answer({ type: "undo" });
+	const asked = await question();
+	await asked.answer({ type: "change", login: 0 });
+	await asked.answer({ type: "undo" });
 	expect(done).toEqual([
 		{ accountId: "a", itemId: "old", password: "typed secret" },
 		{ accountId: "a", itemId: "old", password: "before" },
@@ -204,16 +214,15 @@ test("a changed login gets its old password again", async () => {
 });
 
 test("where somebody never wants to be asked, only the website is noted", async () => {
-	const { desk, done, send } = setUp();
+	const { question, done, send } = setUp();
 	send(typed);
-	await wait();
-	const next = await desk.questionFor(7)?.answer({ type: "never" });
+	const next = await (await question()).answer({ type: "never" });
 	expect(next).toBeNull();
 	expect(done).toEqual([{ accountId: "a", address: origin, isQuiet: true }]);
 });
 
 test("a password that Bittery made here is saved by itself, and can go elsewhere", async () => {
-	const { state, desk, done, send } = setUp();
+	const { state, question: asked, done, send } = setUp();
 	state.made = [{ password: "typed secret", website: origin }];
 	state.hasPasswordField = true;
 	send(typed);
@@ -221,24 +230,23 @@ test("a password that Bittery made here is saved by itself, and can go elsewhere
 	// The website has not taken it yet.
 	expect(done).toEqual([]);
 	state.hasPasswordField = false;
-	await wait();
+	const question = await asked();
 	expect(done).toHaveLength(1);
 	expect(done[0]).toMatchObject({ vaultId: "home" });
-	const question = desk.questionFor(7);
-	expect(question?.content).toEqual({
+	expect(question.content).toEqual({
 		type: "saved",
 		vaultName: "Private",
 		next: "move",
 	});
-	const where = await question?.answer({ type: "move" });
+	const where = await question.answer({ type: "move" });
 	expect(where).toMatchObject({ type: "save", isSaved: true, suggested: 0 });
-	const moved = await question?.answer({ type: "save", place: 1 });
+	const moved = await question.answer({ type: "save", place: 1 });
 	expect(moved).toMatchObject({ vaultName: "Team", next: "undo" });
 	expect(done.slice(1)).toEqual([
 		{ accountId: "a", itemId: "new", targetVaultId: "team" },
 	]);
 	// Only the move goes back, and nobody loses the login.
-	const back = await question?.answer({ type: "undo" });
+	const back = await question.answer({ type: "undo" });
 	expect(back).toEqual({ type: "saved", vaultName: "Private", next: null });
 	expect(done.slice(2)).toEqual([
 		{ accountId: "a", itemId: "new", targetVaultId: "home" },
@@ -252,12 +260,11 @@ test("nothing is saved by itself for others to see, or when it was typed or made
 		["home", { password: "typed secret" }],
 		["home", { password: "another", website: origin }],
 	] as const) {
-		const { state, desk, done, send } = setUp();
+		const { state, question, done, send } = setUp();
 		state.answer = { ...NEW, vaultId };
 		state.made = [made];
 		send(typed);
-		await wait();
-		expect(desk.questionFor(7)?.content.type).toBe("save");
+		expect((await question()).content.type).toBe("save");
 		expect(done).toEqual([]);
 	}
 });
@@ -265,8 +272,7 @@ test("nothing is saved by itself for others to see, or when it was typed or made
 test("nothing is left after an answer, a refusal, some time or without the tab", async () => {
 	const said = setUp();
 	said.send(typed);
-	await wait();
-	await said.desk.questionFor(7)?.answer({ type: "notNow" });
+	await (await said.question()).answer({ type: "notNow" });
 	await wait();
 	expect(said.desk.questionFor(7)).toBeUndefined();
 	expect(said.done).toEqual([]);
@@ -274,27 +280,25 @@ test("nothing is left after an answer, a refusal, some time or without the tab",
 	const refused = setUp();
 	refused.state.hasPasswordField = true;
 	refused.send(typed);
-	await wait(90);
+	later(MINUTE_MS);
+	await until(() => refused.state.tabLooks);
 	refused.state.hasPasswordField = false;
 	await wait();
 	expect(refused.desk.questionFor(7)).toBeUndefined();
 
 	for (const end of [
-		async (it: ReturnType<typeof setUp>) => {
+		(it: ReturnType<typeof setUp>) => {
 			it.state.isThere = false;
 		},
-		async (it: ReturnType<typeof setUp>) => it.signOut(),
-		async () => wait(80),
+		(it: ReturnType<typeof setUp>) => it.signOut(),
+		() => later(6 * MINUTE_MS),
 	]) {
-		const it = setUp({ forgetAfterMs: 70 });
+		const it = setUp();
 		it.send(typed);
-		await wait(20);
-		const question = it.desk.questionFor(7);
-		expect(question).toBeDefined();
-		await end(it);
-		await wait();
+		const question = await it.question();
+		end(it);
+		await until(() => question.isOver.aborted);
 		expect(it.desk.questionFor(7)).toBeUndefined();
-		expect(question?.isOver.aborted).toBe(true);
 	}
 });
 
@@ -304,8 +308,7 @@ test("a name from the page before belongs to the password, but only on the same 
 	await wait();
 	expect(asked).toEqual([]);
 	send({ userName: "", password: "typed secret" });
-	await wait();
-	expect(asked[0]).toMatchObject({
+	expect(await until(() => asked[0])).toMatchObject({
 		typed: { address: origin, ...typed },
 		page: `${origin}/account`,
 		accountId: "a",
@@ -313,47 +316,46 @@ test("a name from the page before belongs to the password, but only on the same 
 	const other = setUp();
 	other.send({ userName: "mira", password: "" });
 	other.send({ userName: "", password: "x" }, "https://other.example");
-	await wait();
-	expect(other.asked[0]).toMatchObject({ typed: { userName: "" } });
+	expect(await until(() => other.asked[0])).toMatchObject({
+		typed: { userName: "" },
+	});
 });
 
 test("the name stays with the sign-in, however often the page for the password is sent", async () => {
-	const { desk, asked, send } = setUp({ forgetAfterMs: 120 });
+	const { question, asked, send } = setUp();
 	const names = () =>
 		asked.map((it) => (it as { typed: typeof typed }).typed.userName);
+	/** Sends the page for the password, and says for whom the desk has asked since. */
+	const sendPassword = async () => {
+		const before = asked.length;
+		send({ userName: "", password: "typed secret" });
+		await until(() => asked.length > before);
+		return new Set(names().slice(before));
+	};
 	send({ userName: "new.person", password: "" });
 	send({ userName: "", password: "typed secret" });
-	send({ userName: "", password: "typed secret" });
-	await wait();
-	expect(new Set(names())).toEqual(new Set(["new.person"]));
+	expect(await sendPassword()).toEqual(new Set(["new.person"]));
 	// Also after they said no, on a page that asks for the password once more.
-	await desk.questionFor(7)?.answer({ type: "notNow" });
-	send({ userName: "", password: "typed secret" });
-	await wait();
-	expect(new Set(names())).toEqual(new Set(["new.person"]));
+	await (await question()).answer({ type: "notNow" });
+	expect(await sendPassword()).toEqual(new Set(["new.person"]));
 	// Later nobody knows any more who it is.
-	await wait(150);
-	send({ userName: "", password: "typed secret" });
-	await wait();
-	expect(names().at(-1)).toBe("");
+	later(6 * MINUTE_MS);
+	expect(await sendPassword()).toEqual(new Set([""]));
 });
 
 test("on the way over another website it waits, and what fails can be tried again", async () => {
-	const { state, desk, send } = setUp();
+	const { state, desk, question, send } = setUp();
 	state.answer = { type: "elsewhere" };
 	send(typed);
 	await wait();
 	expect(desk.questionFor(7)).toBeUndefined();
 	state.answer = { type: "locked" };
-	await wait();
-	expect(desk.questionFor(7)?.content).toMatchObject({ type: "saveLocked" });
+	await question("saveLocked");
 	state.answer = NEW;
-	await wait();
-	const question = desk.questionFor(7);
-	expect(question?.content.type).toBe("save");
-	const wrong = question?.answer({ type: "save", place: 9 });
+	const asked = await question("save");
+	const wrong = asked.answer({ type: "save", place: 9 });
 	await expect(wrong).rejects.toThrow();
-	expect(desk.questionFor(7)).toBe(question);
+	expect(desk.questionFor(7)).toBe(asked);
 });
 
 test("junk from a page is no login", async () => {
@@ -371,13 +373,23 @@ test("junk from a page is no login", async () => {
 });
 
 test("how long Core looks says nothing about what is saved", async () => {
-	for (const looksForMs of [0, 30]) {
-		const { state, shownIn, send } = setUp({ saidAfterMs: 60 });
-		state.looksForMs = looksForMs;
-		send(typed);
-		await wait(50);
-		expect(shownIn).toEqual([]);
-		await wait(50);
-		expect(shownIn.length).toBeGreaterThan(0);
-	}
+	const quick = setUp({ saidAfterMs: 60 });
+	quick.send(typed);
+	await wait(50);
+	expect(quick.shownIn).toEqual([]);
+	await until(() => quick.shownIn.length);
+
+	// The time counts from the question to Core, so the page does not wait longer when Core is slow.
+	const slow = setUp({ saidAfterMs: 60 });
+	let answer = () => {};
+	slow.state.looks = new Promise((resolve) => {
+		answer = resolve;
+	});
+	slow.send(typed);
+	await until(() => slow.asked.length);
+	await wait(70);
+	expect(slow.shownIn).toEqual([]);
+	answer();
+	await wait(0);
+	expect(slow.shownIn).toEqual([7]);
 });

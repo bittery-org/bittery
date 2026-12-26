@@ -223,12 +223,12 @@ impl Runtime {
         let credentials = AccountCredentials::create(&email, &master_password, &secret_key)?;
         let keys = NewAccountKeys::create(&user_id, &vault_id, &credentials.master_unlock_key)?;
         let mut request = SignupRequest {
-            user_id: Some(user_id.clone()),
-            vault_id: Some(vault_id.clone()),
+            user_id: user_id.clone(),
+            vault_id: vault_id.clone(),
             email: email.clone(),
             invitation_token: invitation_token.map(|token| token.to_string()),
             name,
-            vault_name: Some(vault_name),
+            vault_name,
             secret_key_hint: get_secret_key_hint(&secret_key),
             encrypted_master_key: credentials.seal_for_recovery(&recovery_key, &email)?,
             srp_salt: credentials.srp_salt,
@@ -341,7 +341,7 @@ impl Runtime {
             recovery_key_hint: get_secret_key_hint(&keys.new_recovery_key),
             recovery_key_proof: recovery_key_proof(&keys.new_recovery_key)?,
             current_recovery_key_proof: recovery_key_proof(&keys.current)?,
-            secret_key_hint: Some(get_secret_key_hint(&keys.new_secret_key)),
+            secret_key_hint: get_secret_key_hint(&keys.new_secret_key),
             kdf_params: kdf_params(&credentials.kdf_profile)?,
         };
         let mut submission = 1;
@@ -471,6 +471,10 @@ pub(super) async fn settle_submission(
     match (signed_in, answer) {
         (Ok(Some(verified)), _) if verified.user.id == submitted.user_id => Ok(Some(verified)),
         (_, SubmissionAnswer::Accepted) => Ok(None),
+        // However often it was delivered, it always came to a closed door.
+        (_, SubmissionAnswer::Refused(error)) if error.code == RuntimeErrorCode::ServerClosed => {
+            Err(error)
+        }
         (Ok(None), SubmissionAnswer::Refused(error)) => Err(error),
         (Ok(None), SubmissionAnswer::Unanswered) => Err(not_applied()),
         _ => Err(outcome_unknown()),

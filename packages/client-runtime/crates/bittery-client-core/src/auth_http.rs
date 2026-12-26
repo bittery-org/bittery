@@ -2300,7 +2300,7 @@ mod tests {
                 json!({
                     "type":"https://bittery.com/problems/attachment", "title":"Attachment unavailable",
                     "status":status, "code":code, "detail":"opaque current policy",
-                    "instance":"urn:bittery:request:test", "requestId":"test", "retryable":false, "errors":null
+                    "instance":"urn:bittery:request:test", "requestId":"test", "retryable":false
                 }),
             )
         };

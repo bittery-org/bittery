@@ -152,14 +152,14 @@ fn postgres_enum_labels(type_name: &str) -> BTreeSet<String> {
     for file in files {
         let sql = std::fs::read_to_string(&file).expect("migration should be readable");
         for statement in sql.split(';') {
-            let normalized = statement.replace('"', "");
-            let created = normalized.split_once(&format!("CREATE TYPE public.{type_name} AS ENUM"));
+            let normalized = statement.replace('"', "").replace("public.", "");
+            let created = normalized.split_once(&format!("CREATE TYPE {type_name} AS ENUM"));
             if created.is_some() {
                 labels.clear();
             }
-            let Some((_, rest)) = created.or_else(|| {
-                normalized.split_once(&format!("ALTER TYPE public.{type_name} ADD VALUE"))
-            }) else {
+            let Some((_, rest)) = created
+                .or_else(|| normalized.split_once(&format!("ALTER TYPE {type_name} ADD VALUE")))
+            else {
                 continue;
             };
             labels.extend(
@@ -199,6 +199,7 @@ fn closed_sets_match_the_postgres_enums() {
     }
 
     assert_matches_postgres!(VaultRole);
+    assert_matches_postgres!(VaultColor);
     assert_matches_postgres!(TeamRole);
     assert_matches_postgres!(VaultType);
     assert_matches_postgres!(TeamType);
@@ -222,7 +223,4 @@ fn role_predicates_describe_the_authorization_ladder() {
 
     assert!(TeamRole::Owner.can_manage() && TeamRole::Admin.can_manage());
     assert!(!TeamRole::Member.can_manage());
-    assert_eq!(TeamRole::Owner.vault_role(), VaultRole::Admin);
-    assert_eq!(TeamRole::Admin.vault_role(), VaultRole::Admin);
-    assert_eq!(TeamRole::Member.vault_role(), VaultRole::Member);
 }

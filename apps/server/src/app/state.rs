@@ -54,7 +54,8 @@ impl AppState {
         self
     }
 
-    pub fn with_remote_documents(mut self, fetcher: Arc<dyn RemoteDocumentFetcher>) -> Self {
+    #[cfg(test)]
+    pub(crate) fn with_remote_documents(mut self, fetcher: Arc<dyn RemoteDocumentFetcher>) -> Self {
         self.remote_documents = fetcher;
         self
     }

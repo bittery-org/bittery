@@ -28,6 +28,10 @@ pub(crate) struct AccountState {
     pub cursor: SyncCursor,
     /// The Vaults and Items have to be fetched again as a whole. They stay usable until then.
     pub needs_refresh: bool,
+    /// Items and Vaults that are newer here than at the cursor, because this Device has changed them itself. The log
+    /// still has to name them. If it says that there is nothing new, the Server was restored from a backup that is
+    /// older than the change, and only a refresh finds out what it has lost.
+    pub unread: BTreeSet<String>,
     /// Unknown until the Server named it once.
     pub travel_policy: Option<TravelPolicy>,
     /// When nothing was missing here. A few minutes old at most while the Server answers.
@@ -285,6 +289,7 @@ impl AccountState {
             opened_with: None,
             cursor: SyncCursor::Cold,
             needs_refresh: true,
+            unread: BTreeSet::new(),
             travel_policy: None,
             complete_at_ms: None,
             lost_changes: 0,
@@ -521,14 +526,20 @@ impl AccountState {
             let overlay = change.overlay.as_ref()?;
             (!overlay.permanently_deleted).then_some(overlay.deleted_at.is_some())
         });
+        // The Server takes an Import as a whole. So if one of its Items is known here, only the answer was lost, and
+        // one that is not here is gone since. If another Device has brought that Item, this counts too few, and the
+        // Server refuses. Too many would delete what nobody has seen.
+        let is_known = |id: &str| self.items.contains_key(id) || changes.contains_key(id);
         let imports = self.waiting().filter(|it| it.vault_id() == vault_id);
-        let imported: u32 = imports
-            .filter_map(|it| it.imported_count().map(u32::from))
+        let imports = imports.filter_map(|it| Some(it.imported()?.items));
+        let imported: usize = imports
+            .filter(|items| !items.iter().any(|item| is_known(&item.item_id)))
+            .map(|items| items.len())
             .sum();
         let (trashed, items): (Vec<_>, Vec<_>) =
             settled.chain(changed).partition(|is_trashed| *is_trashed);
         (
-            u32::try_from(items.len()).unwrap_or(u32::MAX) + imported,
+            u32::try_from(items.len() + imported).unwrap_or(u32::MAX),
             u32::try_from(trashed.len()).unwrap_or(u32::MAX),
         )
     }
@@ -797,6 +808,7 @@ impl AccountState {
         self.items.clear();
         self.operations.clear();
         self.applied.clear();
+        self.unread.clear();
         self.lost_changes = 0;
         self.complete_at_ms = None;
         self.cursor = SyncCursor::Cold;

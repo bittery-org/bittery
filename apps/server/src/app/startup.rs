@@ -7,7 +7,6 @@ use std::{
 };
 
 use axum::Router;
-use sqlx::migrate::MigrateError;
 use tokio::{net::TcpListener, sync::oneshot, time::timeout};
 use tracing::warn;
 
@@ -18,23 +17,6 @@ use crate::{create_app, db, AppState, EdgeHttpConfig, JobRunner};
 type RuntimeError = Box<dyn Error + Send + Sync>;
 const JOB_SHUTDOWN_GRACE: Duration = Duration::from_secs(30);
 const HTTP_SHUTDOWN_GRACE: Duration = Duration::from_secs(30);
-
-fn database_does_not_open(error: sqlx::Error) -> RuntimeError {
-    match error {
-        sqlx::Error::PoolTimedOut => {
-            "The database does not answer. Is PostgreSQL running, and does DATABASE_URL lead to it?"
-                .into()
-        }
-        other => other.into(),
-    }
-}
-
-fn database_does_not_fit(error: MigrateError) -> RuntimeError {
-    match error {
-        MigrateError::VersionMissing(_) => "A newer release of Bittery has changed this database, and this one cannot read it. Start the newer release, or go back with a backup from before: ./bittery restore backups/…".into(),
-        other => other.into(),
-    }
-}
 
 /// Owns the complete production server lifetime behind one startup interface.
 pub struct ServerRuntime {
@@ -59,10 +41,8 @@ impl ServerRuntime {
         let bind_address = config.server.bind_address();
         let pool = db::connect_with_config(&config.database)
             .await
-            .map_err(database_does_not_open)?;
-        db::run_migrations_with_config(&pool, &config.database)
-            .await
-            .map_err(database_does_not_fit)?;
+            .map_err(db::does_not_open)?;
+        db::run_migrations(&pool).await.map_err(db::does_not_fit)?;
 
         let object_storage = object_storage_from_config(&config.storage)?;
         let state = AppState::from_pool_with_config(pool.clone(), Arc::clone(&config))
@@ -179,16 +159,8 @@ mod tests {
         time::Duration,
     };
 
-    use super::{database_does_not_fit, database_does_not_open, MigrateError, ServerRuntime};
+    use super::ServerRuntime;
     use crate::JobRunner;
-
-    #[test]
-    fn a_database_that_does_not_answer_or_is_too_new_says_what_to_do() {
-        let silent = database_does_not_open(sqlx::Error::PoolTimedOut).to_string();
-        assert!(silent.contains("Is PostgreSQL running"), "{silent}");
-        let newer = database_does_not_fit(MigrateError::VersionMissing(20991231000000)).to_string();
-        assert!(newer.contains("./bittery restore"), "{newer}");
-    }
 
     #[tokio::test]
     async fn server_shutdown_stops_background_tasks() {

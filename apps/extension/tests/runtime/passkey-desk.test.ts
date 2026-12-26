@@ -9,6 +9,7 @@ import type {
 	PasskeyOutcome,
 	ToPasskeyWindow,
 } from "../../src/runtime/passkey-messages";
+import { until } from "../until";
 
 const choice = {
 	accountId: "account",
@@ -171,7 +172,7 @@ test("without a passkey, a window or a question that fits, the browser asks", as
 test("a window that never appears does not keep the website waiting", async () => {
 	const { website } = setUp();
 	const shop = await website();
-	await new Promise((resolve) => setTimeout(resolve, 60));
+	await until(() => shop.received.length);
 	expect(shop.received).toEqual([{ type: "browser" }]);
 });
 

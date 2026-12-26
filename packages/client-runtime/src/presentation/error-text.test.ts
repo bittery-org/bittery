@@ -19,9 +19,9 @@ describe("what a person reads when something goes wrong", () => {
 			overwriteGetLocale(() => locale);
 			for (const code of CODES) {
 				const text = errorText(new RuntimeRequestError(code, SECRET));
-				// Two sentences at most, no code, nothing Core or the Server wrote.
+				// Two sentences at most, no code, nothing Core or the Server wrote. MB is a unit.
 				expect(text).toMatch(/^[A-ZÄÖÜ].{20,150}\.$/);
-				expect(text).not.toMatch(/[A-Z]{2,}|_|Runtime|vault_1/);
+				expect(text).not.toMatch(/(?!MB\b)[A-Z]{2,}|_|Runtime|vault_1/);
 			}
 		});
 

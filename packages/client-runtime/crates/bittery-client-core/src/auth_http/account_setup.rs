@@ -279,14 +279,8 @@ impl AuthHttpClient<'_> {
     ) -> SubmissionAnswer {
         match self.execute(dispatch, cancellation).await {
             Ok(HttpResponse::Completed {
-                status: 200..=299,
-                body,
-                ..
-            }) => {
-                // It carries a Session. The sign-in replaces it.
-                drop(Zeroizing::new(body));
-                SubmissionAnswer::Accepted
-            }
+                status: 200..=299, ..
+            }) => SubmissionAnswer::Accepted,
             Ok(HttpResponse::Completed {
                 status: status @ 400..=499,
                 headers,

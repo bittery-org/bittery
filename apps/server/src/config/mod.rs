@@ -1,7 +1,6 @@
 use std::{fmt, path::PathBuf, time::Duration};
 
 use lettre::message::Mailbox;
-use time::OffsetDateTime;
 
 use crate::domains::door::DoorKey;
 
@@ -24,7 +23,6 @@ pub struct DatabaseConfig {
     pub url: String,
     pub max_connections: u32,
     pub acquire_timeout: Duration,
-    pub migrations_folder: Option<PathBuf>,
 }
 
 #[derive(Clone)]
@@ -219,7 +217,6 @@ impl Config {
                 url: required(&mut lookup, "DATABASE_URL")?,
                 max_connections: database_max_connections,
                 acquire_timeout: database_acquire_timeout,
-                migrations_folder: optional(&mut lookup, "MIGRATIONS_FOLDER").map(PathBuf::from),
             },
             auth: AuthConfig {
                 jwt_secret,
@@ -330,10 +327,10 @@ impl Config {
     }
 }
 
-/// Says what is missing and how to make one, and never what was there.
 /// Stands in `.env.example`, so everybody knows it.
 const DEVELOPMENT_DOOR_KEY: &str = "devd-evde-vdev-devd-evde";
 
+/// Says what is missing and how to make one, and never what was there.
 fn door_key(
     lookup: &mut impl FnMut(&str) -> Option<String>,
     production: bool,
@@ -497,12 +494,6 @@ fn invalid(name: &'static str, expected: &'static str) -> ConfigError {
     ConfigError::new(format!("{name} must be one of: {expected}"))
 }
 
-pub(crate) fn format_timestamp(value: OffsetDateTime) -> String {
-    value
-        .format(&time::format_description::well_known::Rfc3339)
-        .unwrap_or_else(|_| value.unix_timestamp().to_string())
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
@@ -599,23 +590,6 @@ mod tests {
             let error = parse(&values).err().unwrap().to_string();
             assert!(error.contains("BITTERY_DOOR_KEY still has the value for development"));
         }
-    }
-
-    #[tokio::test]
-    async fn test_config_does_not_snapshot_process_environment() {
-        let _lock = crate::test_support::acquire_env_lock_async().await;
-        let _env = crate::test_support::EnvVarGuard::set(&[
-            ("NODE_ENV", "production"),
-            ("BITTERY_ENABLE_DEV_AUTH_STUBS", "true"),
-            ("DATABASE_MAX_CONNECTIONS", "0"),
-            ("JWT_SECRET", "  "),
-        ]);
-
-        let config = Config::for_test();
-
-        assert!(config.auth.dev_stubs_enabled);
-        assert_eq!(config.database.max_connections, 5);
-        assert_eq!(config.auth.jwt_secret, "bittery-test-jwt-secret");
     }
 
     #[test]

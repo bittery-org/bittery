@@ -5,7 +5,5 @@ use time::OffsetDateTime;
 pub struct DbVerificationCodeRow {
     pub id: String,
     pub email: String,
-    pub attempts: i32,
-    pub max_attempts: i32,
     pub created_at: OffsetDateTime,
 }

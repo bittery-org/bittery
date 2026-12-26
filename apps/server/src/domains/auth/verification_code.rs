@@ -348,7 +348,7 @@ async fn newest_active_code<'e>(
     email: &str,
     code_hash: Option<&str>,
 ) -> Result<Option<DbVerificationCodeRow>, AppError> {
-    query_as("SELECT id, email, attempts, max_attempts, created_at FROM verification_code WHERE purpose = $1 AND share_link_id IS NOT DISTINCT FROM $2 AND user_id IS NOT DISTINCT FROM $3 AND email = $4 AND ($5::text IS NULL OR code_hash = $5) AND expires_at > $6 AND used_at IS NULL ORDER BY created_at DESC LIMIT 1")
+    query_as("SELECT id, email, created_at FROM verification_code WHERE purpose = $1 AND share_link_id IS NOT DISTINCT FROM $2 AND user_id IS NOT DISTINCT FROM $3 AND email = $4 AND ($5::text IS NULL OR code_hash = $5) AND expires_at > $6 AND used_at IS NULL ORDER BY created_at DESC LIMIT 1")
         .bind(purpose.slug())
         .bind(purpose.share_link_id())
         .bind(purpose.user_id())

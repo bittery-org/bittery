@@ -179,9 +179,11 @@ export async function pressAway(page: Page, key: string): Promise<void> {
 	await gone;
 }
 
+/** A window that has just opened does not know its Account yet. */
 export async function openWindow(): Promise<Page> {
 	const page = await browser.newPage();
 	await page.goto(windowUrl);
+	await expect.poll(() => session(page)).not.toBe("loading");
 	return page;
 }
 
@@ -303,21 +305,21 @@ export const typeInto = (type: Look["type"]) =>
 		() => false,
 	);
 
-/** Clicks, and says when that has come to the target. It may come and still not count for Bittery. */
+/** Clicks, and waits until that has come to the target. It may come and still not count for Bittery. */
 export async function clickComes(
 	target: Locator,
 	click: () => Promise<void>,
-): Promise<number> {
+): Promise<void> {
 	const came = target.evaluate(
 		(it) =>
-			new Promise<number>((resolve) =>
-				it.addEventListener("click", () => resolve(Date.now()), { once: true }),
+			new Promise<void>((resolve) =>
+				it.addEventListener("click", () => resolve(), { once: true }),
 			),
 	);
 	// So that the target listens before the click comes.
 	await target.evaluate(() => {});
 	await click();
-	return came;
+	await came;
 }
 
 /** Somebody types a login into a website and answers the question about it. */
@@ -350,11 +352,12 @@ export function signingIn(page: Page, helper: Page) {
 			await button.click();
 		},
 		/** The names and passwords of the logins that are called like this. */
-		saved: async (title = "Kornblume") =>
-			helper.evaluate(
-				async ({ accountId, title }) => {
+		saved: async (title = "Kornblume") => {
+			await expectItems(helper);
+			return helper.evaluate(
+				({ accountId, title }) => {
 					const items = window.client.items(accountId).getSnapshot();
-					if (items.state !== "ready") return "not loaded";
+					if (items.state !== "ready") throw new Error("nothing is here");
 					return items.value.items.flatMap(({ data, deletedAt }) =>
 						data.category === "login" && data.data.title === title && !deletedAt
 							? [[data.data.username, data.data.password]]
@@ -362,6 +365,7 @@ export function signingIn(page: Page, helper: Page) {
 					);
 				},
 				{ accountId: await accountId(helper), title },
-			),
+			);
+		},
 	};
 }

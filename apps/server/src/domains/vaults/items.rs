@@ -3,7 +3,7 @@ use sqlx::{query, query_as, query_scalar, AssertSqlSafe, PgPool, Postgres, Trans
 use time::OffsetDateTime;
 
 use super::{
-    access::{assert_read_access, find_item_row, find_vault_access, insert_item_sync_event},
+    access::{assert_read_access, find_item_row, find_vault_access},
     key::{
         is_current_vault_key, is_storable_ciphertext, ENCRYPTED_VAULT_KEY_MAX_BYTES,
         FILE_NAME_CIPHERTEXT_MAX_BYTES,
@@ -11,12 +11,12 @@ use super::{
 };
 use super::{
     CreateItemEffectInput, FavoriteItemEffectInput, ImportItemsOperationInput, ItemEffect,
-    ItemEffectInput, MoveItemEffectInput, UpdateItemEffectInput,
+    ItemEffectInput, ItemResponseDto, MoveItemEffectInput, UpdateItemEffectInput,
 };
 use crate::{
     db::events::{begin_sync_event_transaction, insert_sync_event, insert_vault_audit_event},
     db::{
-        enums::{OperationKind, OperationRejectionCode, SyncEntityType, SyncEventType},
+        enums::{OperationKind, OperationRejectionCode, SyncEventType},
         models::{DbBootstrapItemRow, BOOTSTRAP_ITEM_COLUMNS},
     },
     domains::operations::{
@@ -24,7 +24,6 @@ use crate::{
         OperationResolution,
     },
     error::AppError,
-    shapes::ItemPayload,
     shared::transaction::database_error,
 };
 
@@ -32,7 +31,7 @@ pub(crate) async fn get_vault_item(
     pool: &PgPool,
     user_id: &str,
     item_id: &str,
-) -> Result<ItemPayload, AppError> {
+) -> Result<ItemResponseDto, AppError> {
     let item_row = query_as::<_, DbBootstrapItemRow>(AssertSqlSafe(format!(
         "SELECT {BOOTSTRAP_ITEM_COLUMNS} FROM item WHERE id = $1 LIMIT 1"
     )))
@@ -87,15 +86,7 @@ pub(crate) async fn apply_create_item(
     }
 
     if let Some(code) = rejection {
-        return reject_item_operation(
-            transaction,
-            "item_create_rejected",
-            &input.item_id,
-            user_id,
-            Some(&input.vault_id),
-            code,
-        )
-        .await;
+        return Ok(ItemEffect::rejected_by(&input.vault_id, code));
     }
 
     let version = 1;
@@ -108,14 +99,12 @@ pub(crate) async fn apply_create_item(
         json!({ "category": input.category }),
     )
     .await?;
-    insert_item_sync_event(
+    insert_sync_event(
         transaction,
         SyncEventType::ItemCreated,
         &input.item_id,
-        &input.vault_id,
+        Some(&input.vault_id),
         user_id,
-        input.client_id.as_deref(),
-        version,
     )
     .await?;
     Ok(ItemEffect::Applied {
@@ -150,7 +139,6 @@ pub(crate) async fn execute_import_items_operation(
             &input.raw_body,
             None,
         ),
-        client_id: input.client_id.as_deref(),
     };
     let mut transaction = match begin_operation(transaction, &operation).await? {
         Ok(transaction) => transaction,
@@ -257,7 +245,7 @@ async fn apply_import_items(
             Some(json!({ "vaultId": input.vault_id, "code": code.as_str() })),
         )
         .await?;
-        return Ok(Decision::rejected(code));
+        return Ok(Decision::Rejected(code));
     }
 
     let imported_count = input.items.len();
@@ -265,12 +253,12 @@ async fn apply_import_items(
     // no audit row and no event may claim one did.
     if imported_count > 0 {
         let metadata = json!({ "reason": "bulk_import", "importedCount": imported_count });
-        insert_bulk_import_sync_event(
+        insert_sync_event(
             transaction,
+            SyncEventType::ItemsImported,
             &input.vault_id,
+            Some(&input.vault_id),
             user_id,
-            input.client_id.as_deref(),
-            metadata.clone(),
         )
         .await?;
         insert_bulk_import_audit_event(
@@ -298,7 +286,6 @@ pub(crate) async fn apply_update_item(
     user_id: &str,
     input: UpdateItemEffectInput,
 ) -> Result<ItemEffect, AppError> {
-    const REJECTED: &str = "item_update_rejected";
     // A field that is left out keeps its stored value.
     if !is_storable_ciphertext(
         input.encrypted_data.as_deref().unwrap_or("kept"),
@@ -308,27 +295,13 @@ pub(crate) async fn apply_update_item(
             input.encryption_algorithm.as_deref().unwrap_or("kept"),
         ],
     ) {
-        return reject_item_operation(
-            transaction,
-            REJECTED,
-            &input.item_id,
-            user_id,
-            None,
+        return Ok(ItemEffect::rejected(
             OperationRejectionCode::InvalidCiphertext,
-        )
-        .await;
+        ));
     }
     let Some(existing_item) = find_item_row(&mut **transaction, &input.item_id, user_id).await?
     else {
-        return reject_item_operation(
-            transaction,
-            REJECTED,
-            &input.item_id,
-            user_id,
-            None,
-            OperationRejectionCode::ItemNotFound,
-        )
-        .await;
+        return Ok(ItemEffect::rejected(OperationRejectionCode::ItemNotFound));
     };
     let refused = if existing_item.vault_id == input.vault_id {
         sealed_write_rejection(
@@ -351,15 +324,7 @@ pub(crate) async fn apply_update_item(
         .or(Some(OperationRejectionCode::ItemVersionConflict))
     };
     if let Some(code) = refused {
-        return reject_item_operation(
-            transaction,
-            REJECTED,
-            &input.item_id,
-            user_id,
-            Some(&existing_item.vault_id),
-            code,
-        )
-        .await;
+        return Ok(ItemEffect::rejected_by(&existing_item.vault_id, code));
     }
 
     let updates_ciphertext = input.encrypted_data.is_some()
@@ -380,24 +345,17 @@ pub(crate) async fn apply_update_item(
 	.await
 	.map_err(|error| database_error(error, "Failed to update item"))?;
     let Some(new_version) = new_version else {
-        return reject_item_operation(
-            transaction,
-            REJECTED,
-            &input.item_id,
-            user_id,
-            Some(&existing_item.vault_id),
+        return Ok(ItemEffect::rejected_by(
+            &existing_item.vault_id,
             OperationRejectionCode::ItemVersionConflict,
-        )
-        .await;
+        ));
     };
-    insert_item_sync_event(
+    insert_sync_event(
         transaction,
         SyncEventType::ItemUpdated,
         &input.item_id,
-        &existing_item.vault_id,
+        Some(&existing_item.vault_id),
         user_id,
-        input.client_id.as_deref(),
-        new_version,
     )
     .await?;
 
@@ -445,30 +403,6 @@ async fn sealed_write_rejection(
     Ok(Some(OperationRejectionCode::VaultKeySuperseded))
 }
 
-/// Records the rejection audit that proves the Server decided, and reports the closed code.
-async fn reject_item_operation(
-    transaction: &mut Transaction<'_, Postgres>,
-    action: &str,
-    item_id: &str,
-    user_id: &str,
-    vault_id: Option<&str>,
-    code: OperationRejectionCode,
-) -> Result<ItemEffect, AppError> {
-    if let Some(vault_id) = vault_id {
-        let details = json!({ "code": code });
-        insert_item_audit_log(
-            &mut **transaction,
-            action,
-            item_id,
-            user_id,
-            vault_id,
-            details,
-        )
-        .await?;
-    }
-    Ok(ItemEffect::Rejected(code))
-}
-
 /// Stars an Item for one User. Whoever may read it may do this. It changes nothing about the Item, so
 /// it has no version to expect, and only the devices of this User hear of it.
 pub(crate) async fn apply_set_item_favorite(
@@ -476,29 +410,15 @@ pub(crate) async fn apply_set_item_favorite(
     user_id: &str,
     input: FavoriteItemEffectInput,
 ) -> Result<ItemEffect, AppError> {
-    const REJECTED: &str = "item_favorite_rejected";
     let Some(item) = find_item_row(&mut **transaction, &input.item_id, user_id).await? else {
-        return reject_item_operation(
-            transaction,
-            REJECTED,
-            &input.item_id,
-            user_id,
-            None,
-            OperationRejectionCode::ItemNotFound,
-        )
-        .await;
+        return Ok(ItemEffect::rejected(OperationRejectionCode::ItemNotFound));
     };
     let access = find_vault_access(&mut **transaction, &item.vault_id, user_id).await?;
     if access.is_none() {
-        return reject_item_operation(
-            transaction,
-            REJECTED,
-            &input.item_id,
-            user_id,
-            Some(&item.vault_id),
+        return Ok(ItemEffect::rejected_by(
+            &item.vault_id,
             OperationRejectionCode::VaultAccessDenied,
-        )
-        .await;
+        ));
     }
     let change = if input.favorite {
         "INSERT INTO item_favorite (user_id, item_id) VALUES ($1, $2) ON CONFLICT DO NOTHING"
@@ -511,14 +431,12 @@ pub(crate) async fn apply_set_item_favorite(
         .execute(&mut **transaction)
         .await
         .map_err(|error| database_error(error, "Failed to change a Favorite"))?;
-    insert_item_sync_event(
+    insert_sync_event(
         transaction,
         SyncEventType::ItemFavoriteUpdated,
         &item.id,
-        &item.vault_id,
+        Some(&item.vault_id),
         user_id,
-        input.client_id.as_deref(),
-        item.version,
     )
     .await?;
     Ok(ItemEffect::Applied {
@@ -533,18 +451,9 @@ pub(crate) async fn apply_trash_item(
     user_id: &str,
     input: ItemEffectInput,
 ) -> Result<ItemEffect, AppError> {
-    const REJECTED: &str = "item_delete_rejected";
     let Some(existing_item) = find_item_row(&mut **transaction, &input.item_id, user_id).await?
     else {
-        return reject_item_operation(
-            transaction,
-            REJECTED,
-            &input.item_id,
-            user_id,
-            None,
-            OperationRejectionCode::ItemNotFound,
-        )
-        .await;
+        return Ok(ItemEffect::rejected(OperationRejectionCode::ItemNotFound));
     };
     if let Some(code) = writable_vault_rejection(
         &mut **transaction,
@@ -555,15 +464,7 @@ pub(crate) async fn apply_trash_item(
     )
     .await?
     {
-        return reject_item_operation(
-            transaction,
-            REJECTED,
-            &input.item_id,
-            user_id,
-            Some(&existing_item.vault_id),
-            code,
-        )
-        .await;
+        return Ok(ItemEffect::rejected_by(&existing_item.vault_id, code));
     }
 
     let new_version = query_scalar::<_, i32>(
@@ -578,24 +479,17 @@ pub(crate) async fn apply_trash_item(
         .await
         .map_err(|error| database_error(error, "Failed to delete item"))?;
     let Some(new_version) = new_version else {
-        return reject_item_operation(
-            transaction,
-            REJECTED,
-            &input.item_id,
-            user_id,
-            Some(&existing_item.vault_id),
+        return Ok(ItemEffect::rejected_by(
+            &existing_item.vault_id,
             OperationRejectionCode::ItemVersionConflict,
-        )
-        .await;
+        ));
     };
-    insert_item_sync_event(
+    insert_sync_event(
         transaction,
         SyncEventType::ItemDeleted,
         &input.item_id,
-        &existing_item.vault_id,
+        Some(&existing_item.vault_id),
         user_id,
-        input.client_id.as_deref(),
-        new_version,
     )
     .await?;
     insert_item_audit_log(
@@ -620,18 +514,9 @@ pub(crate) async fn apply_restore_item(
     user_id: &str,
     input: ItemEffectInput,
 ) -> Result<ItemEffect, AppError> {
-    const REJECTED: &str = "item_restore_rejected";
     let Some(existing_item) = find_item_row(&mut **transaction, &input.item_id, user_id).await?
     else {
-        return reject_item_operation(
-            transaction,
-            REJECTED,
-            &input.item_id,
-            user_id,
-            None,
-            OperationRejectionCode::ItemNotFound,
-        )
-        .await;
+        return Ok(ItemEffect::rejected(OperationRejectionCode::ItemNotFound));
     };
     if let Some(code) = writable_vault_rejection(
         &mut **transaction,
@@ -642,26 +527,13 @@ pub(crate) async fn apply_restore_item(
     )
     .await?
     {
-        return reject_item_operation(
-            transaction,
-            REJECTED,
-            &input.item_id,
-            user_id,
-            Some(&existing_item.vault_id),
-            code,
-        )
-        .await;
+        return Ok(ItemEffect::rejected_by(&existing_item.vault_id, code));
     }
     if existing_item.deleted_at.is_none() {
-        return reject_item_operation(
-            transaction,
-            REJECTED,
-            &input.item_id,
-            user_id,
-            Some(&existing_item.vault_id),
+        return Ok(ItemEffect::rejected_by(
+            &existing_item.vault_id,
             OperationRejectionCode::ItemNotTrashed,
-        )
-        .await;
+        ));
     }
 
     let new_version = query_scalar::<_, i32>(
@@ -675,24 +547,17 @@ pub(crate) async fn apply_restore_item(
     .await
     .map_err(|error| database_error(error, "Failed to restore item"))?;
     let Some(new_version) = new_version else {
-        return reject_item_operation(
-            transaction,
-            REJECTED,
-            &input.item_id,
-            user_id,
-            Some(&existing_item.vault_id),
+        return Ok(ItemEffect::rejected_by(
+            &existing_item.vault_id,
             OperationRejectionCode::ItemVersionConflict,
-        )
-        .await;
+        ));
     };
-    insert_item_sync_event(
+    insert_sync_event(
         transaction,
         SyncEventType::ItemRestored,
         &input.item_id,
-        &existing_item.vault_id,
+        Some(&existing_item.vault_id),
         user_id,
-        input.client_id.as_deref(),
-        new_version,
     )
     .await?;
     insert_item_audit_log(
@@ -725,7 +590,6 @@ pub(crate) async fn apply_move_item(
     user_id: &str,
     input: MoveItemEffectInput,
 ) -> Result<ItemEffect, AppError> {
-    const REJECTED: &str = "item_move_rejected";
     crate::shared::transaction::acquire_item_attachment_writer_lock(
         &mut **transaction,
         &input.item_id,
@@ -733,15 +597,7 @@ pub(crate) async fn apply_move_item(
     )
     .await?;
     if let Some((vault_id, code)) = move_rejection(transaction, user_id, &input).await? {
-        return reject_item_operation(
-            transaction,
-            REJECTED,
-            &input.item_id,
-            user_id,
-            vault_id.as_deref(),
-            code,
-        )
-        .await;
+        return Ok(ItemEffect::Rejected { vault_id, code });
     }
     let new_version = query_scalar::<_, i32>(
         "UPDATE item SET vault_id = $1, in_vault_since = clock_timestamp(), encrypted_data = $2, encryption_iv = $3, encryption_algorithm = $4, version = version + 1, encryption_version = version + 1, encrypted_by_user_id = $5, last_modified_by = $5, updated_at = $6 WHERE id = $7 AND version = $8 RETURNING version",
@@ -758,15 +614,10 @@ pub(crate) async fn apply_move_item(
     .await
     .map_err(|error| database_error(error, "Failed to move item"))?;
     let Some(new_version) = new_version else {
-        return reject_item_operation(
-            transaction,
-            REJECTED,
-            &input.item_id,
-            user_id,
-            Some(&input.source_vault_id),
+        return Ok(ItemEffect::rejected_by(
+            &input.source_vault_id,
             OperationRejectionCode::ItemVersionConflict,
-        )
-        .await;
+        ));
     };
     // Whoever is not in the target Vault could no longer end a link that they have made.
     query("UPDATE share_link SET status = 'revoked', ended_at = now(), encrypted_item_data = NULL, encryption_iv = NULL WHERE item_id = $1 AND status = 'active' AND NOT EXISTS (SELECT 1 FROM vault_key WHERE vault_id = $2 AND user_id = share_link.created_by_id)")
@@ -801,14 +652,12 @@ pub(crate) async fn apply_move_item(
     }
     // Members of only one of the two Vaults get only that Vault's events.
     for vault_id in [&input.source_vault_id, &input.target_vault_id] {
-        insert_item_sync_event(
+        insert_sync_event(
             transaction,
             SyncEventType::ItemMoved,
             &input.item_id,
-            vault_id,
+            Some(vault_id),
             user_id,
-            input.client_id.as_deref(),
-            new_version,
         )
         .await?;
     }
@@ -954,18 +803,9 @@ pub(crate) async fn apply_permanently_delete_item(
     user_id: &str,
     input: ItemEffectInput,
 ) -> Result<ItemEffect, AppError> {
-    const REJECTED: &str = "item_permanent_delete_rejected";
     let Some(existing_item) = find_item_row(&mut **transaction, &input.item_id, user_id).await?
     else {
-        return reject_item_operation(
-            transaction,
-            REJECTED,
-            &input.item_id,
-            user_id,
-            None,
-            OperationRejectionCode::ItemNotFound,
-        )
-        .await;
+        return Ok(ItemEffect::rejected(OperationRejectionCode::ItemNotFound));
     };
     if let Some(code) = writable_vault_rejection(
         &mut **transaction,
@@ -976,26 +816,13 @@ pub(crate) async fn apply_permanently_delete_item(
     )
     .await?
     {
-        return reject_item_operation(
-            transaction,
-            REJECTED,
-            &input.item_id,
-            user_id,
-            Some(&existing_item.vault_id),
-            code,
-        )
-        .await;
+        return Ok(ItemEffect::rejected_by(&existing_item.vault_id, code));
     }
     if existing_item.deleted_at.is_none() {
-        return reject_item_operation(
-            transaction,
-            REJECTED,
-            &input.item_id,
-            user_id,
-            Some(&existing_item.vault_id),
+        return Ok(ItemEffect::rejected_by(
+            &existing_item.vault_id,
             OperationRejectionCode::ItemNotTrashed,
-        )
-        .await;
+        ));
     }
 
     let deleted_version = query_scalar::<_, i32>(
@@ -1007,24 +834,17 @@ pub(crate) async fn apply_permanently_delete_item(
     .await
     .map_err(|error| database_error(error, "Failed to permanently delete item"))?;
     let Some(deleted_version) = deleted_version else {
-        return reject_item_operation(
-            transaction,
-            REJECTED,
-            &input.item_id,
-            user_id,
-            Some(&existing_item.vault_id),
+        return Ok(ItemEffect::rejected_by(
+            &existing_item.vault_id,
             OperationRejectionCode::ItemVersionConflict,
-        )
-        .await;
+        ));
     };
-    insert_item_sync_event(
+    insert_sync_event(
         transaction,
         SyncEventType::ItemPermanentlyDeleted,
         &input.item_id,
-        &existing_item.vault_id,
+        Some(&existing_item.vault_id),
         user_id,
-        input.client_id.as_deref(),
-        deleted_version,
     )
     .await?;
     insert_item_audit_log(
@@ -1041,27 +861,6 @@ pub(crate) async fn apply_permanently_delete_item(
         item_id: input.item_id,
         version: deleted_version,
     })
-}
-
-async fn insert_bulk_import_sync_event(
-    transaction: &mut Transaction<'_, Postgres>,
-    vault_id: &str,
-    user_id: &str,
-    client_id: Option<&str>,
-    metadata: serde_json::Value,
-) -> Result<(), AppError> {
-    insert_sync_event(
-        transaction,
-        SyncEventType::ItemsImported,
-        vault_id,
-        SyncEntityType::Vault,
-        vault_id,
-        user_id,
-        1,
-        client_id,
-        Some(&metadata.to_string()),
-    )
-    .await
 }
 
 async fn insert_bulk_import_audit_event<'e>(
@@ -1083,7 +882,7 @@ async fn insert_bulk_import_audit_event<'e>(
     .await
 }
 
-async fn insert_item_audit_log<'e>(
+pub(crate) async fn insert_item_audit_log<'e>(
     executor: impl sqlx::Executor<'e, Database = Postgres>,
     action: &str,
     item_id: &str,

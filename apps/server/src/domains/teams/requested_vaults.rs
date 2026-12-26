@@ -6,9 +6,8 @@ use serde::{Deserialize, Serialize};
 use sqlx::{query, PgPool, Postgres, Transaction};
 use utoipa::ToSchema;
 
-use super::{
-    invitations::{begin_invitation_change, load_managed_invitation, ManagedInvitationInput},
-    service::SuccessResponse,
+use super::invitations::{
+    begin_invitation_change, load_managed_invitation, ManagedInvitationInput,
 };
 use crate::{
     db::enums::VaultRole, domains::vaults::validate_vault_member_role, error::AppError,
@@ -37,7 +36,7 @@ pub(crate) async fn set_invitation_vaults(
     pool: &PgPool,
     user_id: &str,
     input: SetInvitationVaultsInput,
-) -> Result<SuccessResponse, AppError> {
+) -> Result<(), AppError> {
     let mut transaction = begin_invitation_change(pool).await?;
     let invitation = load_managed_invitation(&mut transaction, user_id, &input.invitation).await?;
     query("DELETE FROM team_invitation_vault WHERE invitation_id = $1 AND vault_id IN (SELECT vault_id FROM vault_key WHERE user_id = $2 AND role IN ('owner', 'admin') AND stays_with($2, vault_id))")
@@ -58,7 +57,7 @@ pub(crate) async fn set_invitation_vaults(
         .commit()
         .await
         .map_err(|error| database_error(error, "Failed to change the vaults of an invitation"))?;
-    Ok(SuccessResponse { success: true })
+    Ok(())
 }
 
 /// Adds Vaults to an Invitation. All of them have to be shared Vaults of the Team that the User

@@ -144,7 +144,7 @@ private fun Accesses(accesses: List<ShareAccessLog>?) {
 							access.tries > 1 -> stringResource(R.string.share_access_no_often, access.tries)
 							else -> stringResource(R.string.share_access_no)
 						}
-					val rest = listOfNotNull(dayAndTime(access.accessedAt), access.accessedByEmail, access.ipAddress).joinToString(", ")
+					val rest = listOfNotNull(dayAndTime(access.accessedAt), access.accessedByEmail).joinToString(", ")
 					val ink = if (access.success) look.ink else look.dangerInk
 					Text(
 						buildAnnotatedString {

@@ -61,8 +61,7 @@ impl SerializedHttpExecutor for TeamPageServer {
                     "body":serde_json::to_vec(&json!({
                         "type":"https://bittery.com/problems/forbidden", "title":"Forbidden", "status":403,
                         "code":"FORBIDDEN", "detail":"Team read refused", "instance":"/api/v1/teams/current",
-                        "requestId":"request-403", "retryable":false,
-                        "errors":[{"pointer":"/team","code":"not_allowed"}]
+                        "requestId":"request-403", "retryable":false
                     })).unwrap()
                 }).to_string()),
                 _ => {}

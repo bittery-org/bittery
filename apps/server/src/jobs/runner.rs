@@ -78,50 +78,91 @@ const FIRST_RUNS_APART: Duration = Duration::from_secs(20);
 /// SECURITY.md says after how many days the server forgets an address and removes an Item from the Trash. So
 /// those two do not wait for the next night.
 const JOBS: [(&str, Schedule, JobFn); 12] = [
-    (
-        "expired-session-cleanup",
-        EVERY_30_MINUTES,
-        run_expired_session_cleanup,
-    ),
+    ("expired-session-cleanup", EVERY_30_MINUTES, |context| {
+        Box::pin(async move {
+            cleanup_expired_sessions(&context.pool).await?;
+            cleanup_verification_codes(&context.pool).await?;
+            Ok(())
+        })
+    }),
     (
         "pending-attachment-upload-cleanup",
         EVERY_15_MINUTES,
-        run_pending_attachment_cleanup,
+        |context| {
+            Box::pin(async move {
+                cleanup_pending_attachment_uploads(&context.pool).await?;
+                Ok(())
+            })
+        },
     ),
-    (
-        "share-link-cleanup",
-        EVERY_15_MINUTES,
-        run_share_link_cleanup,
-    ),
-    (
-        "unused-file-deletion",
-        EVERY_15_MINUTES,
-        run_unused_file_deletion,
-    ),
+    ("share-link-cleanup", EVERY_15_MINUTES, |context| {
+        Box::pin(async move {
+            cleanup_share_links(&context.pool).await?;
+            Ok(())
+        })
+    }),
+    ("unused-file-deletion", EVERY_15_MINUTES, |context| {
+        Box::pin(async move {
+            delete_unused(&context.pool, context.storage.as_ref()).await?;
+            Ok(())
+        })
+    }),
     (
         "vault-key-rotation-plan-cleanup",
         EVERY_15_MINUTES,
-        run_rotation_plan_cleanup,
+        |context| {
+            Box::pin(async move {
+                cleanup_rotation_plans(&context.pool, MAX_CLEANUP_BATCH).await?;
+                Ok(())
+            })
+        },
     ),
-    (
-        "rate-limit-state-pruning",
-        EVERY_30_MINUTES,
-        run_rate_limit_state_pruning,
-    ),
-    ("tombstone-cleanup", EVERY_30_MINUTES, run_tombstone_cleanup),
-    ("sync-event-pruning", daily_at(3, 0), run_sync_event_pruning),
-    (
-        "expired-invitation-cleanup",
-        daily_at(3, 45),
-        run_expired_invitation_cleanup,
-    ),
-    (
-        "former-member-cleanup",
-        daily_at(4, 0),
-        run_former_member_cleanup,
-    ),
-    ("event-pruning", daily_at(4, 15), run_event_pruning),
-    ("favicon-refresh", SUNDAY_AT_02_30, run_favicon_refresh),
+    ("rate-limit-state-pruning", EVERY_30_MINUTES, |context| {
+        Box::pin(async move {
+            prune_rate_limit_state(&context.pool).await?;
+            Ok(())
+        })
+    }),
+    ("tombstone-cleanup", EVERY_30_MINUTES, |context| {
+        Box::pin(async move {
+            cleanup_tombstones(&context.pool).await?;
+            Ok(())
+        })
+    }),
+    ("sync-event-pruning", daily_at(3, 0), |context| {
+        Box::pin(async move {
+            prune_sync_events(&context.pool).await?;
+            Ok(())
+        })
+    }),
+    ("expired-invitation-cleanup", daily_at(3, 45), |context| {
+        Box::pin(async move {
+            cleanup_expired_invitations(&context.pool).await?;
+            Ok(())
+        })
+    }),
+    ("former-member-cleanup", daily_at(4, 0), |context| {
+        Box::pin(async move {
+            cleanup_former_members(&context.pool).await?;
+            Ok(())
+        })
+    }),
+    ("event-pruning", daily_at(4, 15), |context| {
+        Box::pin(async move {
+            prune_events(&context.pool).await?;
+            Ok(())
+        })
+    }),
+    ("favicon-refresh", SUNDAY_AT_02_30, |context| {
+        Box::pin(async move {
+            let fetcher = context.remote_documents.as_ref();
+            let (processed, refreshed) = renew_old_favicons(&context.pool, fetcher).await?;
+            if processed > 0 {
+                info!(processed, refreshed, "favicon-refresh completed");
+            }
+            Ok(())
+        })
+    }),
 ];
 
 pub struct JobRunner {
@@ -264,9 +305,7 @@ fn spawn_scheduled_job(
             // Run each tick on its own task so a panic ends that tick instead
             // of this loop. Nothing ever awaits the loop's `JoinHandle`, so a
             // panic here would silently stop the job for the life of the
-            // process. `rand` 0.10 turned `ThreadRng` reseed failure into a
-            // panic (`could not reseed ThreadRng`) where 0.8 only warned, and
-            // tombstone cleanup mints sync event IDs from `rand::rng()`.
+            // process.
             let mut run = JoinSet::new();
             run.spawn(job());
             match run.join_next().await {
@@ -286,101 +325,6 @@ fn spawn_scheduled_job(
             wait = Duration::from_secs(next_run.abs_diff(now.unix_timestamp()))
                 - Duration::from_nanos(now.nanosecond().into());
         }
-    })
-}
-
-fn run_expired_session_cleanup(context: JobContext) -> JobFuture {
-    let pool = context.pool;
-    Box::pin(async move {
-        cleanup_expired_sessions(&pool).await?;
-        cleanup_verification_codes(&pool).await?;
-        Ok(())
-    })
-}
-
-fn run_sync_event_pruning(context: JobContext) -> JobFuture {
-    let pool = context.pool;
-    Box::pin(async move {
-        prune_sync_events(&pool).await?;
-        Ok(())
-    })
-}
-
-fn run_event_pruning(context: JobContext) -> JobFuture {
-    let pool = context.pool;
-    Box::pin(async move {
-        prune_events(&pool).await?;
-        Ok(())
-    })
-}
-
-fn run_pending_attachment_cleanup(context: JobContext) -> JobFuture {
-    Box::pin(async move {
-        cleanup_pending_attachment_uploads(&context.pool).await?;
-        Ok(())
-    })
-}
-
-fn run_share_link_cleanup(context: JobContext) -> JobFuture {
-    Box::pin(async move {
-        cleanup_share_links(&context.pool).await?;
-        Ok(())
-    })
-}
-
-fn run_unused_file_deletion(context: JobContext) -> JobFuture {
-    Box::pin(async move {
-        delete_unused(&context.pool, context.storage.as_ref()).await?;
-        Ok(())
-    })
-}
-
-fn run_rate_limit_state_pruning(context: JobContext) -> JobFuture {
-    let pool = context.pool;
-    Box::pin(async move {
-        prune_rate_limit_state(&pool).await?;
-        Ok(())
-    })
-}
-
-fn run_former_member_cleanup(context: JobContext) -> JobFuture {
-    Box::pin(async move {
-        cleanup_former_members(&context.pool).await?;
-        Ok(())
-    })
-}
-
-fn run_expired_invitation_cleanup(context: JobContext) -> JobFuture {
-    Box::pin(async move {
-        cleanup_expired_invitations(&context.pool).await?;
-        Ok(())
-    })
-}
-
-fn run_tombstone_cleanup(context: JobContext) -> JobFuture {
-    let pool = context.pool;
-    Box::pin(async move {
-        cleanup_tombstones(&pool).await?;
-        Ok(())
-    })
-}
-
-fn run_rotation_plan_cleanup(context: JobContext) -> JobFuture {
-    let pool = context.pool;
-    Box::pin(async move {
-        cleanup_rotation_plans(&pool, MAX_CLEANUP_BATCH).await?;
-        Ok(())
-    })
-}
-
-fn run_favicon_refresh(context: JobContext) -> JobFuture {
-    Box::pin(async move {
-        let fetcher = context.remote_documents.as_ref();
-        let (processed, refreshed) = renew_old_favicons(&context.pool, fetcher).await?;
-        if processed > 0 {
-            info!(processed, refreshed, "favicon-refresh completed");
-        }
-        Ok(())
     })
 }
 

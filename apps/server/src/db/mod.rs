@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::error::Error;
 
 use sqlx::{
     migrate::{MigrateError, Migrator},
@@ -8,9 +8,9 @@ use sqlx::{
 
 use crate::config::DatabaseConfig;
 
-pub mod enums;
+pub(crate) mod enums;
 pub(crate) mod events;
-pub mod models;
+pub(crate) mod models;
 pub(crate) mod pages;
 
 const DEFAULT_MAX_CONNECTIONS: u32 = 5;
@@ -23,7 +23,7 @@ pub async fn connect(database_url: &str) -> Result<PgPool, sqlx::Error> {
         .await
 }
 
-pub async fn connect_with_config(config: &DatabaseConfig) -> Result<PgPool, sqlx::Error> {
+pub(crate) async fn connect_with_config(config: &DatabaseConfig) -> Result<PgPool, sqlx::Error> {
     PgPoolOptions::new()
         .max_connections(config.max_connections)
         .acquire_timeout(config.acquire_timeout)
@@ -31,34 +31,39 @@ pub async fn connect_with_config(config: &DatabaseConfig) -> Result<PgPool, sqlx
         .await
 }
 
+pub(crate) static MIGRATIONS: Migrator = sqlx::migrate!();
+
 pub async fn run_migrations(pool: &PgPool) -> Result<(), MigrateError> {
-    run_migrations_from(pool, default_migrations_dir()).await
+    MIGRATIONS.run(pool).await
 }
 
-pub async fn run_migrations_with_config(
-    pool: &PgPool,
-    config: &DatabaseConfig,
-) -> Result<(), MigrateError> {
-    run_migrations_from(
-        pool,
-        config
-            .migrations_folder
-            .clone()
-            .unwrap_or_else(default_migrations_dir),
-    )
-    .await
+/// What somebody can do whose Server does not start because of its database.
+pub(crate) fn does_not_open(error: sqlx::Error) -> Box<dyn Error + Send + Sync> {
+    match error {
+        sqlx::Error::PoolTimedOut => {
+            "The database does not answer. Is PostgreSQL running, and does DATABASE_URL lead to it?"
+                .into()
+        }
+        other => other.into(),
+    }
 }
 
-pub async fn run_migrations_from(
-    pool: &PgPool,
-    migrations_dir: impl AsRef<Path>,
-) -> Result<(), MigrateError> {
-    Migrator::new(migrations_dir.as_ref())
-        .await?
-        .run(pool)
-        .await
+pub(crate) fn does_not_fit(error: MigrateError) -> Box<dyn Error + Send + Sync> {
+    match error {
+        MigrateError::VersionMissing(_) => "A newer release of Bittery has changed this database, and this one cannot read it. Start the newer release, or go back with a backup from before: ./bittery restore backups/…".into(),
+        other => other.into(),
+    }
 }
 
-pub(crate) fn default_migrations_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("migrations")
+#[cfg(test)]
+mod tests {
+    use super::{does_not_fit, does_not_open, MigrateError};
+
+    #[test]
+    fn a_database_that_does_not_answer_or_is_too_new_says_what_to_do() {
+        let silent = does_not_open(sqlx::Error::PoolTimedOut).to_string();
+        assert!(silent.contains("Is PostgreSQL running"), "{silent}");
+        let newer = does_not_fit(MigrateError::VersionMissing(20991231000000)).to_string();
+        assert!(newer.contains("./bittery restore"), "{newer}");
+    }
 }

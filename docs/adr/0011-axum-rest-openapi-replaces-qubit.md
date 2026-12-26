@@ -3,6 +3,9 @@
 Status: Accepted and carried out. Since [ADR 0014](0014-evolve-the-existing-product-around-a-shared-rust-runtime.md) the
 Runtime talks to the Server, with types from the same OpenAPI document. The facade in `packages/api-contract` is left
 for the questions of a page that need no Account.
+Amended on 2026-12-26: an answer type belongs to the service and is the contract at the same time. A type of its own is
+only for an answer where the two differ. Requests keep their own types, because these refuse unknown fields and carry
+the limits.
 
 ## Context
 
@@ -29,10 +32,9 @@ use resource-oriented HTTP methods where their semantics are honest and explicit
 resources for sign-in ceremonies, recovery, invitations, key rotation and other
 workflows.
 
-The Rust transport module is the API authoring source. It owns dedicated Serde
-request/response DTOs, Axum route registration and OpenAPI metadata. Transport DTOs are not
-service or database models. Handlers map between transport and service types; services
-retain authorization rules and SQL ownership.
+The Rust transport module is the API authoring source. It owns the Serde request types, Axum
+route registration and OpenAPI metadata. An answer type belongs to the service, which derives its
+schema, and never to the database. Services retain authorization rules and SQL ownership.
 
 A deterministic OpenAPI 3.1 document will be generated and committed. Utoipa and
 utoipa-axum will be used for route and schema registration, with exact version pins. Because
@@ -87,6 +89,9 @@ place. A place with another ID is answered with `wasRestored`, even if its event
 already have something whose event it has not read yet: the Server confirmed its change after the backup was made,
 and the Device has read only up to an event before it. So after `./bittery restore` every Device compares
 everything once.
+
+A backup that somebody puts back in another way keeps the ID of the log. So a Device notes what it has changed
+itself until the log names it, and compares everything once if the Server says that there is nothing new.
 
 `GET /api/meta` advertises supported API majors, preferred major, capabilities and protocol
 limits. `/api/v1` is additive and independent of the product release number. Future

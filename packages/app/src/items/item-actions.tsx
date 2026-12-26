@@ -29,9 +29,7 @@ import { useBackStep, useLeave, useLoss } from "../frame/leaving";
 import { messagesAbout, useToast } from "../frame/messages";
 import { useAcceptItem } from "../runtime/use-accept-item";
 import {
-	useDeleteItem,
 	useMoveItem,
-	useRestoreItem,
 	useToggleFavorite,
 	useUpdateItem,
 } from "../runtime/use-runtime-item-mutations";
@@ -44,6 +42,7 @@ import { type Item, ItemsWithOpened, useItems } from "./items-provider";
 import { NewItemDialog } from "./new-item-dialog";
 import { useOpenItem } from "./open-item";
 import { useIsLeftBehind, useItemEditor } from "./use-item-editor";
+import { useTrash, useWithUndo } from "./use-trash";
 
 /** What the open card shows instead of the Item. */
 export type CardView = "edit" | "share" | "links";
@@ -110,8 +109,8 @@ export function ItemActionsProvider({ children }: { children: ReactNode }) {
 	const askAboutKey = useVaultKeyTalk();
 
 	const acceptItem = useAcceptItem();
-	const deleteItem = useDeleteItem();
-	const restoreItem = useRestoreItem();
+	const { attempt, sayWithUndo } = useWithUndo();
+	const { trash, restore } = useTrash();
 	const moveItem = useMoveItem();
 	const updateItem = useUpdateItem();
 	const toggleFavorite = useToggleFavorite();
@@ -134,20 +133,6 @@ export function ItemActionsProvider({ children }: { children: ReactNode }) {
 				throw new RuntimeRequestError("CANCELLED", "The key is not confirmed");
 		}
 	};
-	const attempt = async (work: () => Promise<unknown>) => {
-		try {
-			await work();
-			return true;
-		} catch (error) {
-			if (!isCancelled(error)) toast.error(errorText(error));
-			return false;
-		}
-	};
-	/** The way back says nothing more, so it offers no way back itself. */
-	const sayWithUndo = (message: string, undo: () => Promise<unknown>) =>
-		toast(message, {
-			action: { label: m.undo(), onClick: () => void attempt(undo) },
-		});
 	const address = (item: Item) => ({
 		itemId: item.id,
 		accountId: item.accountId,
@@ -275,21 +260,8 @@ export function ItemActionsProvider({ children }: { children: ReactNode }) {
 					favorite: !item.favorite,
 				}),
 			),
-		trash: (item) =>
-			void attempt(async () => {
-				await deleteItem.mutateAsync(address(item));
-				sayWithUndo(m.item_trashed({ title: item.title }), () =>
-					restoreItem.mutateAsync(address(item)),
-				);
-			}),
-		restore: (item) =>
-			attempt(async () => {
-				await restoreItem.mutateAsync(address(item));
-				const { title, vault } = item;
-				sayWithUndo(m.item_restored({ title, vault: vault.name }), () =>
-					deleteItem.mutateAsync(address(item)),
-				);
-			}),
+		trash: (item) => void trash(item),
+		restore,
 		canWrite: (item) => !item.unsaved && canWriteVault(vaults, item.vaultId),
 	};
 

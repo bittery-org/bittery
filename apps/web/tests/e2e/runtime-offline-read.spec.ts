@@ -100,12 +100,10 @@ async function installRuntimeObservationProbe(
 			if (typeof message === "object" && message !== null) {
 				const envelope = message as {
 					type?: unknown;
-					channel?: unknown;
 					payload?: unknown;
 				};
 				if (
 					envelope.type === "request" &&
-					envelope.channel === "runtime" &&
 					typeof envelope.payload === "object" &&
 					envelope.payload !== null
 				) {
