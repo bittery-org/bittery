@@ -78,6 +78,8 @@ pub struct ServerConfig {
     pub web_app_url: String,
     pub(crate) door: DoorKey,
     pub request_timeout: Duration,
+    /// How much the files of one person can have together.
+    pub file_limit_megabytes: u32,
 }
 
 impl ServerConfig {
@@ -266,6 +268,7 @@ impl Config {
                     "REQUEST_TIMEOUT_SECONDS",
                     DEFAULT_REQUEST_TIMEOUT_SECONDS,
                 )?,
+                file_limit_megabytes: positive_u32(&mut lookup, "FILE_LIMIT_PER_USER_MB", 5120)?,
             },
             rate_limit: RateLimitConfig {
                 login_ip: positive_i64(&mut lookup, "RATE_LIMIT_LOGIN_IP", 20)?,
@@ -468,6 +471,14 @@ fn positive_i64(
     }
 }
 
+fn positive_u32(
+    lookup: &mut impl FnMut(&str) -> Option<String>,
+    name: &'static str,
+    default: u32,
+) -> Result<u32, ConfigError> {
+    optional(lookup, name).map_or(Ok(default), |value| parse_positive(&value, name))
+}
+
 fn positive_minutes(
     lookup: &mut impl FnMut(&str) -> Option<String>,
     name: &'static str,
@@ -605,6 +616,7 @@ mod tests {
         assert_eq!(config.rate_limit.device_revoke, 10);
         assert_eq!(config.rate_limit.device_rename, 30);
         assert!(config.storage.s3.is_none());
+        assert_eq!(config.server.file_limit_megabytes, 5 * 1024);
         assert_eq!(config.server.bind_address(), "0.0.0.0:3000");
 
         let mut case_insensitive = required_values();
@@ -624,6 +636,8 @@ mod tests {
             ("RATE_LIMIT_KEY_ROTATION", "0"),
             ("RATE_LIMIT_DEVICE_REVOKE", "-1"),
             ("RATE_LIMIT_DEVICE_RENAME", "0"),
+            ("FILE_LIMIT_PER_USER_MB", "0"),
+            ("FILE_LIMIT_PER_USER_MB", "5 GB"),
         ] {
             let mut values = required_values();
             values.push((name, value));

@@ -71,9 +71,9 @@ Desktop from `usePlatform()`. Pages link with the TanStack `Link` and the paths 
 - **Movement** says where something comes from and takes 280 ms at most. `prefers-reduced-motion` is
   handled once in `tokens.css`; a script asks `matches("calm")`.
 - **Secrets** stay hidden until somebody asks, are shown in Geist Mono (`Secret`) and are hidden again when
-  the card closes. No list shows a door code: `hideNumbers`. Master password, Secret Key and Recovery Key
-  stay in the step that asks for them. A request that takes one goes through `useAttempt`, because a mutation
-  keeps its input.
+  the card closes. No list shows what is in a secure note, and none a door code: `hideNumbers`. Master
+  password, Secret Key and Recovery Key stay in the step that asks for them. A request that takes one goes
+  through `useAttempt`, because a mutation keeps its input.
 
 ## Widths
 

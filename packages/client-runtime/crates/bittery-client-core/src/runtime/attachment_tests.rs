@@ -130,6 +130,19 @@ async fn a_file_that_no_server_takes_is_refused_at_once() {
     assert_eq!(storage.stored.lock().unwrap().len(), 1);
 }
 
+/// Only the Server knows its limit, so the person has to hear the number from it.
+#[tokio::test]
+async fn whoever_has_no_room_left_hears_how_much_there_is() {
+    let (device, storage) = device().await;
+    device.server.state().reached_file_limit = Some(5_120);
+    let refused = device.upload("bank", CONTENT).await.unwrap_err();
+    assert_eq!(refused.code, RuntimeErrorCode::FileLimitReached);
+    let limit = refused.team_page_problem.unwrap().limit_megabytes;
+    assert_eq!(limit, Some(5_120));
+    assert_eq!(storage.uploads.load(Ordering::SeqCst), 0);
+    assert_eq!(names(&device), ["notes.txt"]);
+}
+
 /// Without an answer the file may have arrived, so the Server decides whether it has one.
 #[tokio::test]
 async fn an_uncertain_upload_counts_when_the_server_has_it_and_a_refused_one_never() {

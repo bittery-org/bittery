@@ -9,6 +9,12 @@ struct ItemTile: View {
 	@Environment(\.look) private var look
 	@Environment(\.pictures) private var pictures
 
+	private struct Wanted: Hashable {
+		let website: String?
+		/// Others come when somebody turns the marks on or off meanwhile.
+		let from: ObjectIdentifier?
+	}
+
 	var body: some View {
 		let shown = picture ?? item.website.flatMap { pictures?[$0] }
 		ZStack {
@@ -23,7 +29,7 @@ struct ItemTile: View {
 		.background { Color.clear.surface(RoundedRectangle.mark(size), .clear) }
 		.overlay { edge }
 		.accessibilityHidden(true)
-		.task(id: item.website) {
+		.task(id: Wanted(website: item.website, from: pictures.map { ObjectIdentifier($0) })) {
 			picture = nil
 			if let website = item.website { picture = await pictures?.load(website) }
 		}

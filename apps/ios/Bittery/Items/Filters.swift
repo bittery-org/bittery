@@ -43,7 +43,7 @@ struct Filters: View {
 			}
 		) {
 			Chooser(
-				title: .vaultOpen, ask: .vaultFind, choices: vaults.map { Choice(id: $0.vaultId, label: $0.name, alias: $0.shortForm) },
+				title: .vaultOpen, ask: .vaultFind, choices: vaults.map { Choice(id: $0.vaultId, label: $0.name, alias: $0.shortForm, detail: $0.isWaiting ? String(localized: .vaultWaits) : nil) },
 				first: Array((ways?.recentVaultIds ?? []).prefix(Self.mostRecent)), chosen: vaultId,
 				onChoose: { onChoose(.vault(vaultId: $0)) }, new: (.vaultNew, { wantsNewVault = true })
 			) { id in if let vault = vaults.first(where: { $0.vaultId == id }) { VaultSign(vault: vault, size: 18) } }

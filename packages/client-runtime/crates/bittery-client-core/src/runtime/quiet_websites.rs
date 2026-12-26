@@ -13,6 +13,20 @@ fn open(state: &AccountState, keys: &VaultKeyMaterial) -> Vec<String> {
 }
 
 impl Runtime {
+    /// The icons come from the Server, which learns the names of the websites that way.
+    pub(super) async fn set_website_icons(
+        &self,
+        session: &Session,
+        is_on: bool,
+    ) -> Result<RuntimeResponse, RuntimeError> {
+        self.change_account(&session.scope, |state| {
+            state.hides_website_icons = !is_on;
+            Ok(())
+        })
+        .await?;
+        Ok(RuntimeResponse::Noted)
+    }
+
     pub(super) async fn set_quiet_website(
         &self,
         session: &Session,

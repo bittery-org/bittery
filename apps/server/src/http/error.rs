@@ -109,6 +109,7 @@ impl From<AppError> for ApiError {
                 instance: format!("urn:bittery:request:{request_id}"),
                 request_id,
                 retryable: error.retryable,
+                limit_megabytes: error.limit_megabytes,
             }),
         }
     }

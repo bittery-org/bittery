@@ -25,6 +25,27 @@ describe("what a person reads when something goes wrong", () => {
 			}
 		});
 
+	test("whoever has no room for a file reads how much there is", () => {
+		const full = (limitMegabytes?: number) =>
+			errorText(
+				new RuntimeRequestError("FILE_LIMIT_REACHED", SECRET, {
+					status: 409,
+					code: "FILE_LIMIT_REACHED",
+					message: SECRET,
+					requestId: "",
+					retryable: false,
+					retryAfterSeconds: null,
+					limitMegabytes,
+				}),
+			);
+		expect(full(5120)).toContain("5 GB together");
+		expect(full(1536)).toContain("1.5 GB");
+		expect(full(500)).toContain("500 MB");
+		expect(full()).toContain("no room left");
+		overwriteGetLocale(() => "de");
+		expect(full(1536)).toContain("höchstens 1,5 GB");
+	});
+
 	test("a refusal is only explained by the screen that knows the reason", () => {
 		const refused = new RuntimeRequestError(
 			"AUTHENTICATION_UNAVAILABLE",

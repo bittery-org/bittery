@@ -539,7 +539,7 @@ scope: TeardownScope
 status: TeardownStatus
 type: "teardown"
 })
-export type RuntimeErrorCode = (("RUNTIME_CLOSED" | "CANCELLED" | "ACCOUNT_MISSING" | "AUTHENTICATION_REQUIRED" | "AUTHENTICATION_UNAVAILABLE" | "CREDENTIAL_UNAVAILABLE" | "STORAGE_UNAVAILABLE" | "RETRYABLE_TRANSPORT" | "VERSION_EVIDENCE_UNAVAILABLE" | "AUTHORITY_MISSING" | "ACCESS_DENIED" | "READ_ONLY" | "SIZE_REJECTED" | "SOURCE_FAILURE" | "SINK_FAILURE" | "INVARIANT_VIOLATION") | "RECIPIENT_KEY_CHANGED" | "CREDENTIALS_REJECTED" | "MASTER_PASSWORD_UNCHANGED" | "ACCOUNT_LOCKED" | "ACCOUNT_DELETED" | "NOT_APPLIED" | "OUTCOME_UNKNOWN" | "RATE_LIMITED" | "CONNECTION_REQUIRED" | "SERVER_CLOSED" | "VAULT_KEY_SUPERSEDED" | "VAULT_MEMBERS_CHANGED" | "VAULT_HAS_CHANGED" | "VAULT_KEY_UNCONFIRMED" | "TRAVEL_MODE_ON" | "FILE_TOO_LARGE")
+export type RuntimeErrorCode = (("RUNTIME_CLOSED" | "CANCELLED" | "ACCOUNT_MISSING" | "AUTHENTICATION_REQUIRED" | "AUTHENTICATION_UNAVAILABLE" | "CREDENTIAL_UNAVAILABLE" | "STORAGE_UNAVAILABLE" | "RETRYABLE_TRANSPORT" | "VERSION_EVIDENCE_UNAVAILABLE" | "AUTHORITY_MISSING" | "ACCESS_DENIED" | "READ_ONLY" | "SIZE_REJECTED" | "SOURCE_FAILURE" | "SINK_FAILURE" | "INVARIANT_VIOLATION") | "RECIPIENT_KEY_CHANGED" | "CREDENTIALS_REJECTED" | "MASTER_PASSWORD_UNCHANGED" | "ACCOUNT_LOCKED" | "ACCOUNT_DELETED" | "NOT_APPLIED" | "OUTCOME_UNKNOWN" | "RATE_LIMITED" | "CONNECTION_REQUIRED" | "SERVER_CLOSED" | "VAULT_KEY_SUPERSEDED" | "VAULT_MEMBERS_CHANGED" | "VAULT_HAS_CHANGED" | "VAULT_KEY_UNCONFIRMED" | "TRAVEL_MODE_ON" | "VAULT_NOT_CREATED" | "FILE_TOO_LARGE" | "FILE_LIMIT_REACHED")
 export type TeamRole = ("owner" | "admin" | "member")
 export type MyInvitationAction = ("accept" | "decline")
 export type InvitationAdminAction = ("cancel" | "resend")
@@ -647,6 +647,8 @@ value: string
 } | {
 type: "cardEnd"
 value: string
+} | {
+type: "secureNote"
 })
 export type ItemProjectionStatus = ("pending" | "authoritative" | "failed")
 /**
@@ -690,7 +692,7 @@ type: "account"
 type: "device"
 })
 export type TeardownStatus = ("complete" | "incomplete")
-export type ErrorCode = ("INTERNAL_ERROR" | "BAD_REQUEST" | "NOT_FOUND" | "FORBIDDEN" | "UNAUTHORIZED" | "DEVICE_SIGNED_OUT" | "REMOVED_FROM_TEAM" | "ACCOUNT_DELETED" | "SERVER_CLOSED" | "CONFLICT" | "RATE_LIMITED" | "PAYLOAD_TOO_LARGE" | "INVALID_REQUEST" | "UNSUPPORTED_MEDIA_TYPE" | "PRECONDITION_REQUIRED" | "API_ROUTE_NOT_FOUND" | "METHOD_NOT_ALLOWED" | "INVALID_QUERY" | "INVALID_PAGE_LIMIT" | "INVALID_LIMIT" | "INVALID_CURSOR" | "INVALID_IF_MATCH" | "INVALID_VERSION" | "INVALID_EMAIL" | "ACCOUNT_DELETION_CONFIRMATION_MISMATCH" | "ACCOUNT_DELETION_BLOCKED" | "FIELD_CANNOT_BE_CLEARED" | "SEARCH_TOO_LONG" | "INVALID_IDEMPOTENCY_KEY" | "IDEMPOTENCY_NOT_ALLOWED" | "INVALID_OPERATION_ID" | "OPERATION_ID_REUSED" | "OPERATION_OUTCOME_NOT_FOUND" | "VAULT_KEY_SUPERSEDED" | "ALREADY_VAULT_MEMBER" | "RECENT_SIGN_IN_REQUIRED" | "ACCOUNT_LOCKED")
+export type ErrorCode = ("INTERNAL_ERROR" | "BAD_REQUEST" | "NOT_FOUND" | "FORBIDDEN" | "UNAUTHORIZED" | "DEVICE_SIGNED_OUT" | "REMOVED_FROM_TEAM" | "ACCOUNT_DELETED" | "SERVER_CLOSED" | "CONFLICT" | "RATE_LIMITED" | "PAYLOAD_TOO_LARGE" | "FILE_LIMIT_REACHED" | "INVALID_REQUEST" | "UNSUPPORTED_MEDIA_TYPE" | "PRECONDITION_REQUIRED" | "API_ROUTE_NOT_FOUND" | "METHOD_NOT_ALLOWED" | "INVALID_QUERY" | "INVALID_PAGE_LIMIT" | "INVALID_LIMIT" | "INVALID_CURSOR" | "INVALID_IF_MATCH" | "INVALID_VERSION" | "INVALID_EMAIL" | "ACCOUNT_DELETION_CONFIRMATION_MISMATCH" | "ACCOUNT_DELETION_BLOCKED" | "FIELD_CANNOT_BE_CLEARED" | "SEARCH_TOO_LONG" | "INVALID_IDEMPOTENCY_KEY" | "IDEMPOTENCY_NOT_ALLOWED" | "INVALID_OPERATION_ID" | "OPERATION_ID_REUSED" | "OPERATION_OUTCOME_NOT_FOUND" | "VAULT_KEY_SUPERSEDED" | "ALREADY_VAULT_MEMBER" | "RECENT_SIGN_IN_REQUIRED" | "ACCOUNT_LOCKED")
 export type RuntimeProjection = ({
 type: "travelMode"
 value: TravelModeProjection
@@ -1404,6 +1406,10 @@ type: "readQuietWebsites"
 } | {
 accountId: string
 isOn: boolean
+type: "setWebsiteIcons"
+} | {
+accountId: string
+isOn: boolean
 type: "setLeakCheck"
 } | {
 accountId: string
@@ -2053,6 +2059,11 @@ color: VaultColor
 icon?: (string | null)
 imageUrl?: (string | null)
 /**
+ * It was made here, and the Server has not confirmed it yet. Items can go into it, and they wait as well.
+ * Whatever needs the Server, such as other people in it, needs a connection first.
+ */
+isWaiting?: boolean
+/**
  * Somebody lost access since the last new key. Owners and admins can replace it.
  */
 keyRotationDue: boolean
@@ -2158,7 +2169,8 @@ email: string
 name: string
 /**
  * Behind the address of the sign of a website: `<server_url>/favicon/<host>?k=<picture_key>`. It
- * opens pictures and nothing else. Absent where a cookie does it.
+ * opens pictures and nothing else. Absent where a cookie does it. Nobody asks for one while
+ * `AccountStatus::hides_website_icons` is set.
  */
 pictureKey?: (string | null)
 secretKeyHint: string
@@ -2349,7 +2361,8 @@ item: ListedItem
 reason?: (HitReason | null)
 }
 /**
- * The place in a note where the words stand. Longer numbers are dots: a list shows no door code.
+ * The place in the notes of an Item where the words stand. Longer numbers are dots: a list shows no door
+ * code. A secure note is found without one.
  */
 export interface HitReason {
 after: string
@@ -2506,6 +2519,10 @@ teamPageProblem?: (TeamPageProblem | null)
 }
 export interface TeamPageProblem {
 code: ErrorCode
+/**
+ * Of all files of one person, with `FILE_LIMIT_REACHED`.
+ */
+limitMegabytes?: (number | null)
 message: string
 requestId: string
 retryAfterSeconds: (number | null)
@@ -2950,6 +2967,10 @@ export interface AccountStatus {
 access: AccountAccessState
 accountId: string
 displayIdentity?: (AccountDisplayIdentity | null)
+/**
+ * The person has turned the icons of websites off on this Device, so the host asks the Server for none.
+ */
+hidesWebsiteIcons?: boolean
 /**
  * Set in the browser extension while the desktop app has this Account and can be reached. Then the
  * app decides whether it is open, and nobody types a master password here.

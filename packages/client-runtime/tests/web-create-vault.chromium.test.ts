@@ -674,41 +674,16 @@ describe("create-Vault joined production path in actual Chromium", () => {
 					(value) => ({ value }),
 					(error: unknown) => ({ error }),
 				);
-			await waitForServerState(server.port, (value) => value.putEffects === 1);
-			await importPage.evaluate(async () => {
-				const store = globalThis.__joinedRuntimeClient.operations("account-1");
-				await new Promise<void>((resolve, reject) => {
-					let release = () => {};
-					const deadline = setTimeout(() => {
-						release();
-						reject(new Error("Import target receipt was not projected"));
-					}, 35_000);
-					const read = () => {
-						const snapshot = store.getSnapshot();
-						if (
-							snapshot.state === "ready" &&
-							snapshot.value.operations.some(
-								(operation) => operation.resolution === "applied",
-							)
-						) {
-							clearTimeout(deadline);
-							release();
-							resolve();
-						}
-					};
-					release = store.subscribe(read);
-					read();
-				});
-			});
-			// Let the import attempt its next step while the fresh authority
-			// exchange remains held. Receipt projection alone must not force a premature batch.
-			await importPage.evaluate(
-				() =>
-					new Promise<void>((resolve) => {
-						requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-					}),
+			// Core keeps the order: the batch follows its new Vault at once, also while this Device still reads
+			// what the Server has.
+			const held = await waitForServerState(
+				server.port,
+				(value) => (value.importAttempts ?? 0) > 0,
 			);
-			expect(state.importAttempts ?? 0).toBe(0);
+			expect(held.putEffects).toBe(1);
+			expect(held.routes.indexOf("put")).toBeLessThan(
+				held.routes.indexOf("import"),
+			);
 			await fetch(`http://127.0.0.1:${server.port}/allow-bootstrap`, {
 				method: "POST",
 			});
@@ -751,9 +726,15 @@ describe("create-Vault joined production path in actual Chromium", () => {
 				importObservation.importBodies?.[0],
 			);
 			expect(importObservation.networkFailures).toBe(1);
+			// One look after the Vault and one after its Items. The first one brings them already, because only the
+			// answer to them was lost.
+			const looks = importObservation.routes.filter(
+				(route) => route === "bootstrap-vaults",
+			);
+			expect(looks).toHaveLength(2);
 			expect(
 				importObservation.routes.filter((route) => route === "bootstrap-items"),
-			).toHaveLength(4);
+			).toHaveLength(6);
 			expect(importObservation.routes).not.toContain("item-authority");
 
 			await importPage.close();

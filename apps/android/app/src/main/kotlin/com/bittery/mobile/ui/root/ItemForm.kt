@@ -1,6 +1,7 @@
 package com.bittery.mobile.ui.root
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalResources
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -52,15 +53,20 @@ fun ItemForm(
 	val model = viewModel {
 		EntryViewModel(graph.core, account.accountId, itemId, title, into?.vaultId, account.displayIdentity?.name.orEmpty(), words.configuration.locales[0])
 	}
+	DisposableEffect(model) {
+		val keep = suspend { model.keep() }
+		graph.presence.writers += keep
+		onDispose { graph.presence.writers -= keep }
+	}
 	LeavesWith(model.listed?.vaultId, isTravelling, ways, places)
 	LaunchedEffect(into?.vaultId) { into?.let { model.offerVault(it.vaultId) } }
 	EntryScreen(model, ways, onNewVault = { name -> graph.vaultDeeds.make(account.accountId, name) }, onBack = { places.removeLastOrNull() }) { saved ->
 		if (saved !is Saved.Problem && saved !is Saved.FilesMissing) places.removeLastOrNull()
 		when (saved) {
-			is Saved.Problem -> messages.say(Message(words.getString(saved.text), isProblem = true))
+			is Saved.Problem -> messages.say(Message(saved.text.from(words), isProblem = true))
 			is Saved.FilesMissing -> {
 				val what = if (saved.count == 1) words.getString(R.string.files_left_title, saved.title) else words.getString(R.string.files_left_title_many, saved.title, saved.count.toString())
-				messages.say(Message("$what. ${words.getString(saved.text)}", isProblem = true, about = setOf(account.accountId)))
+				messages.say(Message("$what. ${saved.text.from(words)}", isProblem = true, about = setOf(account.accountId)))
 			}
 			is Saved.NotSaved -> {
 				val files = if (saved.hadFiles) ". " + words.getString(R.string.form_kept_files) else ""

@@ -125,6 +125,7 @@ impl Replica {
                 return Ok(value);
             }
             next.revision += 1;
+            next = next.with_new_vaults();
             if self
                 .commit(difference(Some(mark(&stored)), &stored, &next)?)
                 .await?
@@ -186,7 +187,7 @@ impl Replica {
             let before = stored.as_deref().unwrap_or(&empty);
             let expected = stored.as_deref().map(mark);
             if self.commit(difference(expected, before, &next)?).await? {
-                return Ok(Arc::new(next));
+                return Ok(Arc::new(next.with_new_vaults()));
             }
         }
     }
@@ -264,6 +265,7 @@ impl Replica {
             };
             let unreadable = read_rows(&mut state, &rows);
             if unreadable.is_empty() && !is_headless {
+                let state = state.with_new_vaults();
                 return Ok(Some(Arc::new(match self.snapshot(account_id) {
                     Some(held) => state.sharing_with(&held),
                     None => state,

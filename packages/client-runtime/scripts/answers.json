@@ -5,6 +5,7 @@
 		"myTeamInvitationUncertain"
 	],
 	"acknowledgeLostChanges": ["lostChangesAcknowledged"],
+	"appLeft": ["appLeft"],
 	"biometricAvailability": ["biometricAvailability"],
 	"biometricUnlock": ["biometricUnlock"],
 	"biometricUnlockAccounts": ["biometricUnlock"],
@@ -157,6 +158,7 @@
 		"teamInvitationVaultsSet"
 	],
 	"setVaultImage": ["vaultChanged"],
+	"setWebsiteIcons": ["noted"],
 	"signIn": ["signedIn"],
 	"signOut": ["accessChanged"],
 	"suggestItemValues": ["itemValuesSuggested"],

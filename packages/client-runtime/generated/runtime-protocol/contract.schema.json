@@ -99,7 +99,7 @@
           "type": "string"
         },
         "pictureKey": {
-          "description": "Behind the address of the sign of a website: `<server_url>/favicon/<host>?k=<picture_key>`. It\nopens pictures and nothing else. Absent where a cookie does it.",
+          "description": "Behind the address of the sign of a website: `<server_url>/favicon/<host>?k=<picture_key>`. It\nopens pictures and nothing else. Absent where a cookie does it. Nobody asks for one while\n`AccountStatus::hides_website_icons` is set.",
           "type": [
             "string",
             "null"
@@ -159,6 +159,10 @@
               "type": "null"
             }
           ]
+        },
+        "hidesWebsiteIcons": {
+          "description": "The person has turned the icons of websites off on this Device, so the host asks the Server for none.",
+          "type": "boolean"
         },
         "inDesktopApp": {
           "description": "Set in the browser extension while the desktop app has this Account and can be reached. Then the\napp decides whether it is open, and nobody types a master password here.",
@@ -1604,6 +1608,7 @@
         "CONFLICT",
         "RATE_LIMITED",
         "PAYLOAD_TOO_LARGE",
+        "FILE_LIMIT_REACHED",
         "INVALID_REQUEST",
         "UNSUPPORTED_MEDIA_TYPE",
         "PRECONDITION_REQUIRED",
@@ -1841,7 +1846,7 @@
       ]
     },
     "HitReason": {
-      "description": "The place in a note where the words stand. Longer numbers are dots: a list shows no door code.",
+      "description": "The place in the notes of an Item where the words stand. Longer numbers are dots: a list shows no door\ncode. A secure note is found without one.",
       "type": "object",
       "properties": {
         "after": {
@@ -2132,6 +2137,20 @@
           "required": [
             "type",
             "value"
+          ]
+        },
+        {
+          "description": "A secure note. Nothing of what is in it stands in a list.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "secureNote"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
           ]
         }
       ]
@@ -4820,9 +4839,19 @@
           "const": "TRAVEL_MODE_ON"
         },
         {
+          "description": "A journey begins only after the Server has every new Vault, or the person has let go what it refused.",
+          "type": "string",
+          "const": "VAULT_NOT_CREATED"
+        },
+        {
           "description": "A file can have 100 MB at most. Nothing of it was read or sent.",
           "type": "string",
           "const": "FILE_TOO_LARGE"
+        },
+        {
+          "description": "The files of this person would be larger together than their Server allows. The problem says how many\nmegabytes that are. Nothing of the file was sent.",
+          "type": "string",
+          "const": "FILE_LIMIT_REACHED"
         }
       ]
     },
@@ -6755,6 +6784,7 @@
           ]
         },
         {
+          "description": "Below 0 is never. 0 is as soon as somebody leaves the app, which only a phone notices: see `AppLeft`.",
           "type": "object",
           "properties": {
             "accountId": {
@@ -8141,6 +8171,28 @@
           "required": [
             "type",
             "accountId"
+          ]
+        },
+        {
+          "description": "Whether the host loads the icons of websites on this Device. `AccountStatus::hides_website_icons` says\nit from then on. They come from the Server of the Account, which then knows the names of the websites.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "isOn": {
+              "type": "boolean"
+            },
+            "type": {
+              "type": "string",
+              "const": "setWebsiteIcons"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "isOn"
           ]
         },
         {
@@ -11940,6 +11992,14 @@
         "code": {
           "$ref": "#/$defs/ErrorCode"
         },
+        "limitMegabytes": {
+          "description": "Of all files of one person, with `FILE_LIMIT_REACHED`.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
         "message": {
           "type": "string"
         },
@@ -12635,6 +12695,10 @@
             "string",
             "null"
           ]
+        },
+        "isWaiting": {
+          "description": "It was made here, and the Server has not confirmed it yet. Items can go into it, and they wait as well.\nWhatever needs the Server, such as other people in it, needs a connection first.",
+          "type": "boolean"
         },
         "keyRotationDue": {
           "description": "Somebody lost access since the last new key. Owners and admins can replace it.",

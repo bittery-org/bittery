@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import com.bittery.mobile.R
 import com.bittery.mobile.core.protocol.ItemCategory
 import com.bittery.mobile.core.protocol.ItemPlacesProjection
+import com.bittery.mobile.platform.LocalIconServer
 import com.bittery.mobile.platform.LocalPictures
 import com.bittery.mobile.platform.Picture
 import com.bittery.mobile.platform.chosen
@@ -56,7 +57,6 @@ import com.bittery.mobile.ui.components.Sign
 import com.bittery.mobile.ui.components.SignButton
 import com.bittery.mobile.ui.components.Tile
 import com.bittery.mobile.ui.items.ItemTile
-import com.bittery.mobile.ui.items.LocalServerUrl
 import com.bittery.mobile.ui.items.hostIn
 import com.bittery.mobile.ui.text
 import com.bittery.mobile.ui.theme.Shapes
@@ -249,11 +249,11 @@ private fun EntryPicture(form: EntryForm, modifier: Modifier) {
 	val title = form.text(Line.Title).text.trim().toString()
 	val website = if (form.category == ItemCategory.Login) hostIn(form.text(Line.Website).text.toString()) else null
 	val pictures = LocalPictures.current
-	val serverUrl = LocalServerUrl.current
+	val server = LocalIconServer.current
 	val picture by
-		produceState<Picture?>(null, website, serverUrl) {
+		produceState<Picture?>(null, website, server) {
 			delay(SETTLED_MS)
-			value = website?.let { pictures.ofWebsite(serverUrl, it).await() }
+			value = website?.let { pictures.ofWebsite(server, it)?.await() }
 		}
 	Tile(
 		title,

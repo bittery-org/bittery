@@ -148,7 +148,7 @@ pub(super) fn open_item(
     item_id: &str,
 ) -> OpenItemProjection {
     let item = shown.items.iter().find(|item| item.item_id == item_id);
-    let item = item.filter(|item| state.vaults.contains_key(&item.vault_id));
+    let item = item.filter(|item| state.vault(&item.vault_id).is_some());
     let titles = Titles::of(shown.items.iter().filter(|item| is_here(item)));
     OpenItemProjection {
         account_id: account_id.clone(),
@@ -174,7 +174,7 @@ impl Runtime {
     ) -> Answer {
         self.about_the_shown(account_id, |shown, state| {
             let vaults = shown.vaults.list.iter();
-            let vaults = vaults.filter(|vault| state.vaults.contains_key(&vault.vault_id));
+            let vaults = vaults.filter(|vault| state.vault(&vault.vault_id).is_some());
             let vaults: Vec<_> = vaults.cloned().collect();
             let found = search(shown, &vaults, query, vault_id);
             Ok(RuntimeResponse::ItemsFound { found })
@@ -189,7 +189,7 @@ impl Runtime {
     ) -> Answer {
         self.about_the_shown(account_id, |shown, state| {
             let item = shown.items.iter().find(|item| item.item_id == item_id);
-            let item = item.filter(|item| state.vaults.contains_key(&item.vault_id));
+            let item = item.filter(|item| state.vault(&item.vault_id).is_some());
             let value = item.and_then(|item| value_of(&item.data, step));
             let value = value.ok_or_else(|| {
                 RuntimeError::new(
@@ -576,7 +576,7 @@ fn filled(value: Option<&String>) -> Option<&str> {
         .filter(|value| !value.is_empty())
 }
 
-/// Whose Item it is: a user name, the end of a card number, the first line of a note.
+/// Whose Item it is: a user name, the end of a card number. A secure note only says what it is.
 fn whose(data: &PublicItemDraft) -> Option<ItemDetail> {
     let text = |value: &str| {
         Some(ItemDetail::Text {
@@ -610,13 +610,7 @@ fn whose(data: &PublicItemDraft) -> Option<ItemDetail> {
                 text(&name)
             }
         }
-        PublicItemDraft::SecureNote(note) => {
-            let first = note.note.trim().lines().next()?;
-            let first: String = first.chars().take(60).collect();
-            Some(first)
-                .filter(|first| !first.is_empty())
-                .and_then(|first| text(&hide_numbers(&first)))
-        }
+        PublicItemDraft::SecureNote(_) => Some(ItemDetail::SecureNote),
     }
 }
 

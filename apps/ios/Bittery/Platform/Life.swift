@@ -9,6 +9,8 @@ final class Life {
 	var hasContent = false
 	/// Everything has to be asked for anew.
 	var onStale: () -> Void = {}
+	/// Each keeps what somebody is writing. That comes first, because Core may lock once somebody has left.
+	var writers: [UUID: () async -> Void] = [:]
 	private let core: any CoreClient
 	private let cover = Cover()
 	/// One after the other, however fast somebody goes and comes back.
@@ -42,7 +44,10 @@ final class Life {
 		departures += 1
 		// iOS gives a few seconds, and letting go of a file takes none of them.
 		let time = UIApplication.shared.beginBackgroundTask()
-		next { [core] in
+		next { [core, writers] in
+			for keep in writers.values { await keep() }
+			// A face, the camera, a file to choose and the sheet for sharing all leave the app in front on iOS.
+			_ = await core.request(.appLeft(awaitsAnswer: false))
 			await core.sleep()
 			UIApplication.shared.endBackgroundTask(time)
 		}
@@ -73,6 +78,10 @@ final class Life {
 			await action()
 		}
 	}
+}
+
+extension EnvironmentValues {
+	@Entry var life: Life?
 }
 
 /// A window of its own, because sheets lie above every view of the app.

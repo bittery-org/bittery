@@ -246,10 +246,10 @@ async fn several_accounts_open_with_one_password_and_say_what_failed() {
     let (server, other) = (server(), server());
     other.state().change_password(NEW_PASSWORD);
     let device = TestRuntime::start_with_two_accounts(&server, &other).await;
-    for account_id in [account(), other_account()] {
-        let locked = RuntimeRequest::Lock { account_id };
-        device.request(locked).await.unwrap();
-    }
+    let locked = RuntimeRequest::Lock {
+        account_id: other_account(),
+    };
+    device.request(locked).await.unwrap();
     let request = RuntimeRequest::QuickUnlockAccounts {
         account_ids: vec![account(), other_account(), account(), "unknown".into()],
         master_password: PASSWORD.into(),
@@ -333,7 +333,6 @@ async fn a_lock_counts_for_an_account_whose_turn_has_not_come() {
     let (server, other) = (server(), server());
     let device = TestRuntime::start_with_two_accounts(&server, &other).await;
     let lock = |account_id| device.request(RuntimeRequest::Lock { account_id });
-    lock(account()).await.unwrap();
     server.state().stalled = Some("login-attempts".into());
     let request = RuntimeRequest::QuickUnlockAccounts {
         account_ids: vec![account(), other_account()],

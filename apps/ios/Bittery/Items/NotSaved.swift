@@ -13,6 +13,7 @@ func unsavedReason(_ code: String, _ kind: OperationProjectionKind? = nil) -> Lo
 		kind == .updateVault || kind == .deleteVault ? .unsavedReasonNotManager : .unsavedReasonNoAccess
 	case "vault_read_only", "target_vault_read_only": .unsavedReasonReadOnly
 	case "vault_has_changed": .unsavedReasonVaultHasChanged
+	case "vault_not_created": .unsavedReasonVaultNotCreated
 	// Not refused: the Server came back from a backup, or a key waits for somebody to confirm it.
 	case "server_is_older": .unsavedReasonServerOlder
 	case "vault_key_unconfirmed": .unsavedReasonKeyUnconfirmed

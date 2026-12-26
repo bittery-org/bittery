@@ -151,7 +151,7 @@ Drop the keys from memory. The account, its encrypted cache and its quick-unlock
 _Avoid_: sign out, close vault
 
 **Auto-lock**:
-Locking automatically after a period of inactivity, configured per device. Activity in one browser tab counts for all of them.
+Locking automatically after a period of inactivity, configured per device. Activity in one browser tab counts for all of them. On a phone somebody can choose instead that leaving the app locks it at once.
 _Avoid_: idle timeout, session timeout
 
 **Sign out**:

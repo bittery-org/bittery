@@ -11,6 +11,7 @@ pub struct AppError {
     pub(crate) retryable: bool,
     /// When a request like this works again, if that is known.
     pub(crate) again_in: Option<Duration>,
+    pub(crate) limit_megabytes: Option<u32>,
 }
 
 impl AppError {
@@ -20,6 +21,7 @@ impl AppError {
             message: message.into(),
             retryable: false,
             again_in: None,
+            limit_megabytes: None,
         }
     }
 
@@ -93,6 +95,17 @@ impl AppError {
             retryable: true,
             again_in,
             ..Self::new(ErrorCode::RateLimited, message)
+        }
+    }
+
+    /// Everything that the person has uploaded has no room for one more file.
+    pub(crate) fn file_limit_reached(limit_megabytes: u32) -> Self {
+        Self {
+            limit_megabytes: Some(limit_megabytes),
+            ..Self::new(
+                ErrorCode::FileLimitReached,
+                format!("The files of one person can have {limit_megabytes} MB together."),
+            )
         }
     }
 

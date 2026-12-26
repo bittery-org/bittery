@@ -4,13 +4,14 @@ import SwiftUI
 struct EntryForm: View {
 	@State private var model: EntryModel
 	@State private var asksToLeave = false
+	@State private var id = UUID()
 	let ways: ItemPlacesProjection?
 	/// The name of the person, for the holder of a new card.
 	let person: String
 	/// Which Item it is now. Nobody closes the form with that before everything is saved.
 	let onSaved: (_ itemId: String, _ vaultId: String) -> Void
 	@Environment(\.dismiss) private var dismiss
-	@Environment(\.scenePhase) private var scenePhase
+	@Environment(\.life) private var life
 	@Environment(\.look) private var look
 
 	init(model: EntryModel, ways: ItemPlacesProjection?, person: String, onSaved: @escaping (_ itemId: String, _ vaultId: String) -> Void) {
@@ -43,12 +44,13 @@ struct EntryForm: View {
 		.showingMessages()
 		.sensoryFeedback(.error, trigger: model.wrong) { _, now in now != nil }
 		.task { await model.open() }
-		// Not with every letter. Whoever leaves the app may come back to a locked one, so then at once.
+		// Not with every letter. Whoever leaves the app may come back to a locked one, so `Life` asks for it then.
 		.task(id: model.draft) {
 			try? await Task.sleep(for: .seconds(1))
 			if !Task.isCancelled { await model.keep() }
 		}
-		.onChange(of: scenePhase) { _, phase in if phase != .active { Task { await model.keep() } } }
+		.onAppear { life?.writers[id] = { [model] in await model.keep() } }
+		.onDisappear { life?.writers[id] = nil }
 		.bitteryLook()
 	}
 

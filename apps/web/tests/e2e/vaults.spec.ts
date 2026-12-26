@@ -18,9 +18,12 @@ import {
 } from "../fixtures/pictures";
 import { inviteMember, openTeamPage } from "../fixtures/team";
 import {
+	closeItem,
 	closeVaultMembers,
 	createItem,
 	createVault,
+	expectAllSent,
+	itemRow,
 	openItem,
 	openVault,
 	openVaultMembers,
@@ -84,6 +87,34 @@ async function shownPicture(page: Page, vaultId: string): Promise<string> {
 		.toBeGreaterThan(0);
 	return (await picture.getAttribute("src")) ?? "";
 }
+
+test("a vault made without the server is there at once, and what goes into it arrives with it", async ({
+	page,
+	context,
+}) => {
+	test.setTimeout(TEST_BUDGET_MS);
+	await signIn(page, user);
+	await expectAllSent(page);
+	await context.route("**/api/**", (route) => route.abort());
+
+	const vaultId = await createVault(page, `Offline ${nanoid(6)}`);
+	const waits = page.getByTestId("vault-status-pending");
+	await expect(waits).toHaveText(uiText("vaults_detail_items_status_pending"));
+	await expect(vaultNavLink(page, vaultId)).toBeVisible();
+	const title = `Ticket ${nanoid(6)}`;
+	await createItem(page, "login", (sheet) =>
+		sheet.locator("#title").fill(title),
+	);
+	await closeItem(page);
+	const row = itemRow(page, title);
+	await expect(row.getByTestId("item-status-pending")).toBeVisible();
+
+	await context.unroute("**/api/**");
+	await expectAllSent(page);
+	await expect(waits).toHaveCount(0, { timeout: VAULT_READY_TIMEOUT_MS });
+	await expect(row).toBeVisible();
+	await expect(row.getByTestId("item-status-pending")).toHaveCount(0);
+});
 
 test("a new vault appears in the column with the icon it was given", async ({
 	page,

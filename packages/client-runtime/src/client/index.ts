@@ -989,6 +989,8 @@ export interface RuntimeClient {
 		accountId: string,
 		options?: RuntimeCallOptions,
 	): Promise<readonly string[]>;
+	/** Whether this Device loads the icons of websites, for one Account. */
+	setWebsiteIcons(accountId: string, isOn: boolean): Promise<void>;
 	/**
 	 * Whether Core asks Have I Been Pwned about the passwords on this Device. Ask the person first: the
 	 * service gets five characters of a hash and sees the address of the Device.
@@ -2063,6 +2065,13 @@ export function createRuntimeClient(
 				callOptions,
 			);
 			return websites;
+		},
+		async setWebsiteIcons(accountId, isOn) {
+			await call(
+				{ type: "setWebsiteIcons", accountId, isOn },
+				"noted",
+				undefined,
+			);
 		},
 		async setLeakCheck(accountId, isOn) {
 			await call({ type: "setLeakCheck", accountId, isOn }, "noted", undefined);

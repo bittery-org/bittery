@@ -100,6 +100,10 @@
 					"value": "https://${{Caddy.RAILWAY_PUBLIC_DOMAIN}}/cdn",
 					"description": "Pictures of teams and vaults come from the server."
 				},
+				"FILE_LIMIT_PER_USER_MB": {
+					"value": "5120",
+					"description": "How many megabytes the files of one person can have together."
+				},
 				"PORT": {
 					"value": "3000",
 					"description": "The server listens here."

@@ -53,10 +53,10 @@ async fn insert_registered_attachment(
     input: &CreateAttachmentInput,
     scoped_item: &DbBootstrapItemRow,
     user_id: &str,
-    reservation_id: &str,
+    (reservation_id, upload_expires_at): (&str, OffsetDateTime),
 ) -> Result<(), AppError> {
     query(
-		"INSERT INTO item_attachment (id, item_id, vault_id, blob_vault_id, storage_key, encrypted_attachment_key, attachment_key_iv, attachment_key_algorithm, envelope_version, encrypted_name, encrypted_content_type, encryption_iv, encrypted_content_type_iv, encryption_algorithm, file_size, uploaded_by, created_at) VALUES ($1, $2, $3, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
+		"INSERT INTO item_attachment (id, item_id, vault_id, blob_vault_id, storage_key, encrypted_attachment_key, attachment_key_iv, attachment_key_algorithm, envelope_version, encrypted_name, encrypted_content_type, encryption_iv, encrypted_content_type_iv, encryption_algorithm, file_size, uploaded_by, created_at, upload_expires_at) VALUES ($1, $2, $3, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
 	)
 	.bind(&input.attachment_id)
 	.bind(&input.item_id)
@@ -74,6 +74,7 @@ async fn insert_registered_attachment(
 	.bind(input.file_size)
 	.bind(user_id)
 	.bind(OffsetDateTime::now_utc())
+	.bind(upload_expires_at)
 	.execute(&mut **transaction)
 	.await
 	.map_err(|error| database_error(error, "Failed to create attachment"))?;

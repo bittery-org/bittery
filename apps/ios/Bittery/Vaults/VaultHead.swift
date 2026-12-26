@@ -32,16 +32,26 @@ struct VaultHead: View {
 		VStack(alignment: .leading, spacing: 12) {
 			HStack(spacing: 14) {
 				VaultTile(look: VaultLook(vault), imageUrl: vault.imageUrl)
-				Button(action: onMembers) {
-					HStack(spacing: 2) {
-						Text(vault.seenBy).writing(.small).lineLimit(1)
-						Sign(.lucideChevronRight, size: 14)
+				if vault.isWaiting {
+					HStack(spacing: 6) {
+						Sign(.lucideClock, size: 14)
+						Text(.vaultsDetailItemsStatusPending).writing(.small)
 					}
 					.foregroundStyle(look.inkQuiet)
 					.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-					.contentShape(.rect)
+					.accessibilityElement(children: .combine)
+				} else {
+					Button(action: onMembers) {
+						HStack(spacing: 2) {
+							Text(vault.seenBy).writing(.small).lineLimit(1)
+							Sign(.lucideChevronRight, size: 14)
+						}
+						.foregroundStyle(look.inkQuiet)
+						.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+						.contentShape(.rect)
+					}
+					.buttonStyle(PressedStyle())
 				}
-				.buttonStyle(PressedStyle())
 				if let shortForm = vault.shortForm { Text(verbatim: shortForm).writing(.small.medium).foregroundStyle(look.inkQuiet) }
 				more
 			}

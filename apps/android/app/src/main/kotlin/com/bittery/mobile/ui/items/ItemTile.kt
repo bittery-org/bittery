@@ -11,20 +11,21 @@ import com.bittery.mobile.R
 import com.bittery.mobile.core.protocol.CardScheme
 import com.bittery.mobile.core.protocol.ItemCategory
 import com.bittery.mobile.core.protocol.ListedItem
+import com.bittery.mobile.platform.LocalIconServer
 import com.bittery.mobile.platform.LocalPictures
 import com.bittery.mobile.platform.loaded
 import com.bittery.mobile.ui.components.Tile
 import com.bittery.mobile.ui.theme.Sizes
 
-/** The Server of the Account that is open. The pictures of websites come from there. */
+/** The Server of the Account that is open. */
 val LocalServerUrl = staticCompositionLocalOf { "" }
 
 /** The picture of an Item: the mark of its website, the sign of its kind, or its first letter. */
 @Composable
 fun ItemTile(item: ListedItem, modifier: Modifier = Modifier, size: Dp = Sizes.spacingTile) {
 	val pictures = LocalPictures.current
-	val serverUrl = LocalServerUrl.current
-	val picture = remember(item.website, serverUrl) { item.website?.let { pictures.ofWebsite(serverUrl, it) } }.loaded()
+	val server = LocalIconServer.current
+	val picture = remember(item.website, server) { item.website?.let { pictures.ofWebsite(server, it) } }.loaded()
 	Tile(
 		item.title,
 		modifier,

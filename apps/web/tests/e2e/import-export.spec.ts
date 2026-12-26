@@ -730,7 +730,8 @@ test("a held import asks again when others can see its Vault since, and sends no
 			vaultId,
 			vaultType: "shared",
 		});
-		// This page hears of it through Sync, a moment after the answer.
+		// This client can only ask about what it knows, and it hears of the change a moment after the Server has it.
+		// Until then an import goes into the Vault without a question, like every Item that somebody writes there.
 		const items = runtimeClient.items(accountId);
 		await new Promise<void>((resolve) => {
 			const look = () => {

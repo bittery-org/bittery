@@ -181,6 +181,8 @@ pub(super) struct ServerState {
     pub(super) asked_for_links: Vec<Value>,
     /// Something else that comes back from there. `None` is no answer.
     pub(super) leak_service: Option<Option<Value>>,
+    /// Set when the person has no room for one more file.
+    pub(super) reached_file_limit: Option<u32>,
     /// Asks for this many instead of what the Account has.
     pub(super) kdf_iterations: Option<u32>,
     /// Tokens of the Sessions that somebody signed out of.
@@ -228,6 +230,7 @@ pub(super) struct ServerState {
     /// Answers to requests whose path contains this are ready, and arrive one by one with `let_arrive`.
     pub(super) on_the_way: Option<String>,
     pub(super) refuses_files: bool,
+    pub(super) refuses_new_vaults: bool,
     /// How many events there ever were. No restore changes that, so no two events have the same ID.
     issued_events: usize,
     /// Cursors that this Server does not know any more.
@@ -844,7 +847,7 @@ impl ServerState {
     }
 
     fn create_vault(&mut self, vault_id: &str, body: &Value) -> Value {
-        if self.vault(vault_id).is_some() {
+        if self.refuses_new_vaults || self.vault(vault_id).is_some() {
             return rejected("vault_id_conflict");
         }
         let wrapped_key = text(body, "encryptedVaultKey");
@@ -1104,6 +1107,16 @@ impl ServerState {
         let refusal = self.refusal(&text(&body, "vaultId"), &body["vaultKeyVersion"]);
         if self.refuses_files || refusal.is_some() {
             return Some(problem(409, "VAULT_KEY_SUPERSEDED"));
+        }
+        if let Some(limit) = self.reached_file_limit.filter(|_| step == "grant") {
+            return Some(completed(
+                409,
+                &json!({
+                    "type": "about:blank", "title": "", "status": 409, "detail": "", "instance": "/",
+                    "requestId": "request-1", "code": "FILE_LIMIT_REACHED", "retryable": false,
+                    "limitMegabytes": limit
+                }),
+            ));
         }
         let answer = match step {
             "grant" => {
@@ -1516,6 +1529,7 @@ impl TestServer {
                 asset_links: HashMap::new(),
                 asked_for_links: Vec::new(),
                 leak_service: None,
+                reached_file_limit: None,
                 now_ms: super::test_runtime::START_MS,
                 renewals: 0,
                 strange: None,
@@ -1542,6 +1556,7 @@ impl TestServer {
                 sync_fails: false,
                 on_the_way: None,
                 refuses_files: false,
+                refuses_new_vaults: false,
                 issued_events: 0,
                 forgotten_cursors: Vec::new(),
                 always_superseded: false,

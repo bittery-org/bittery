@@ -26,11 +26,21 @@ impl Runtime {
         Ok(account.map_or(AccountAccessState::SignedOut, AccountAccess::state))
     }
 
-    /// All of them close before anybody waits for one.
+    /// Somebody who signs in at this moment does not get in either.
     pub(super) async fn lock_all(&self, account_ids: &[&AccountId]) -> Result<(), RuntimeError> {
+        let end_sign_ins = Access::end_sign_ins;
+        self.lock_each(account_ids, end_sign_ins).await
+    }
+
+    /// All of them close before anybody waits for one.
+    pub(super) async fn lock_each(
+        &self,
+        account_ids: &[&AccountId],
+        end_others: impl Fn(&mut Access) -> Ended,
+    ) -> Result<(), RuntimeError> {
         let mut closed = Vec::new();
         for account_id in account_ids {
-            let taken = self.take_session(account_id, None)?;
+            let taken = self.take_session(account_id, None, &end_others)?;
             closed.extend(taken.map(|taken| (account_id, taken)));
         }
         let mut result = Ok(());
@@ -79,7 +89,7 @@ impl Runtime {
         // No key is left when this answers, and the request to the Server goes on without the host.
         let signed_out = AccountAccessState::SignedOut;
         let Some((held_number, ended, _storing)) =
-            self.take_session(account_id, Some(signed_out))?
+            self.take_session(account_id, Some(signed_out), Access::end_sign_ins)?
         else {
             return Ok(());
         };
@@ -123,18 +133,18 @@ impl Runtime {
         &self,
         account_id: &AccountId,
         closed_as: Option<AccountAccessState>,
+        end_others: impl Fn(&mut Access) -> Ended,
     ) -> Result<Option<(Option<u64>, Ended, Storing)>, RuntimeError> {
         self.ensure_open()?;
         let mut access = self.access();
         super::session::require_staying(&access, Some(account_id))?;
-        // Somebody who signs in at this moment does not get in either.
-        let sign_ins = access.end_sign_ins();
+        let others = end_others(&mut access);
         if self.replica.snapshot(account_id).is_none() {
             return Ok(None);
         }
         let session = access.session(account_id);
         let held_number = session.map(|session| session.scope.lock_epoch);
-        let ended = access.close(account_id, closed_as).and(sign_ins);
+        let ended = access.close(account_id, closed_as).and(others);
         if closed_as.is_some() {
             access.account(account_id).waiting_reason = None;
         }

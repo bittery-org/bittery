@@ -1,11 +1,17 @@
 //! Locking after a time without activity. Hosts report what the person does, and Core owns the time.
 use super::*;
+#[cfg(feature = "mobile")]
+use std::collections::HashSet;
 
 /// Whoever waits for a timer sleeps with the computer. So nothing stays open for longer than this after it.
 const LOOK_MS: u64 = 1_000;
 /// Another tab may have shared its activity or changed the timeout.
 const READ_MS: u64 = 5_000;
 const DEFAULT_TIMEOUT_MS: i64 = 10 * 60 * 1_000;
+/// What somebody chooses instead of a time: locked as soon as they leave the app.
+const ON_LEAVING: i64 = 0;
+/// The shortest time there is to choose. It also counts for whoever locks on leaving and stays in the app.
+const SHORTEST_TIMEOUT_MS: i64 = 5 * 60 * 1_000;
 
 #[derive(Clone, PartialEq, Eq)]
 struct Activity {
@@ -189,14 +195,68 @@ impl Runtime {
         Ok(())
     }
 
-    async fn remaining_time(&self, last: &Activity) -> Result<Option<u64>, RuntimeError> {
-        let is_here = self.replica.snapshot(&last.account_id).is_some();
-        let timeout_ms = if is_here && !self.is_leaving(&last.account_id) {
+    /// Somebody has left the app of a phone, or `awaits_answer`: the app has opened a page of the system
+    /// itself. Then the time goes on as if they were still in the app.
+    #[cfg(feature = "mobile")]
+    pub(super) async fn app_left(
+        &self,
+        awaits_answer: bool,
+    ) -> Result<RuntimeResponse, RuntimeError> {
+        if !awaits_answer {
+            self.lock_on_leaving().await?;
+        }
+        let remaining = self.evaluate_inactivity().await?;
+        Ok(RuntimeResponse::AppLeft {
+            locks_in_ms: remaining.map(|left| u32::try_from(left).unwrap_or(u32::MAX)),
+        })
+    }
+
+    /// The Account that somebody used last decides for all of them. One that is still opening also has a word of its
+    /// own: it can be the first since the start of the app.
+    #[cfg(feature = "mobile")]
+    async fn lock_on_leaving(&self) -> Result<(), RuntimeError> {
+        let account_ids: Vec<_> = self.access().accounts.keys().cloned().collect();
+        let mut locked = HashSet::new();
+        for account_id in &account_ids {
+            // A setting that cannot be read must never count as "later".
+            let chosen = self.chosen_timeout(account_id).await;
+            if chosen.unwrap_or(ON_LEAVING) == ON_LEAVING {
+                locked.insert(account_id.clone());
+            }
+        }
+        let in_use = self.inactivity.last().clone().map(|last| last.account_id);
+        let ended = {
+            let mut access = self.access();
+            if in_use.is_some_and(|in_use| locked.contains(&in_use)) {
+                locked.extend(account_ids);
+            } else {
+                locked.retain(|account_id| access.session(account_id).is_none());
+            }
+            access.leave_app(&locked)
+        };
+        ended.gone().await;
+        let mut unlocked = self.unlocked_by_own_clock();
+        unlocked.retain(|account_id| locked.contains(account_id));
+        // Whoever is signing in to another one goes on with that.
+        let unlocked: Vec<_> = unlocked.iter().collect();
+        self.lock_each(&unlocked, |_| Default::default()).await
+    }
+
+    async fn chosen_timeout(&self, account_id: &AccountId) -> Result<i64, RuntimeError> {
+        let is_here = self.replica.snapshot(account_id).is_some();
+        if is_here && !self.is_leaving(account_id) {
             let storage = &self.platform_storage;
-            storage.load_inactivity_timeout(&last.account_id).await?
+            storage.load_inactivity_timeout(account_id).await
         } else {
             // The others stay protected after the selected Account has gone.
-            DEFAULT_TIMEOUT_MS
+            Ok(DEFAULT_TIMEOUT_MS)
+        }
+    }
+
+    async fn remaining_time(&self, last: &Activity) -> Result<Option<u64>, RuntimeError> {
+        let timeout_ms = match self.chosen_timeout(&last.account_id).await? {
+            ON_LEAVING => SHORTEST_TIMEOUT_MS,
+            timeout_ms => timeout_ms,
         };
         let Ok(timeout_ms) = u64::try_from(timeout_ms) else {
             // Another tab may choose a time while this one waits for nothing.

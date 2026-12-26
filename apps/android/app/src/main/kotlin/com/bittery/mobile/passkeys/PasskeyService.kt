@@ -29,13 +29,11 @@ import com.bittery.mobile.BitteryApp
 import com.bittery.mobile.R
 import com.bittery.mobile.autofill.Callers
 import com.bittery.mobile.autofill.accounts
-import com.bittery.mobile.core.answer
 import com.bittery.mobile.autofill.nextNumber
 import com.bittery.mobile.autofill.orElse
 import com.bittery.mobile.autofill.readOr
 import com.bittery.mobile.core.protocol.AccountAccessState
 import com.bittery.mobile.core.protocol.PasskeyCaller
-import com.bittery.mobile.core.protocol.RuntimeRequest
 import com.bittery.mobile.platform.inOwnLanguage
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -134,7 +132,7 @@ private class PasskeyAnswers(private val service: () -> Pair<AppGraph, Context>)
 /** The passkeys for this request, as Core is now. */
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 suspend fun AppGraph.passkeysFor(context: Context, request: Asked): Offered {
-	core.answer(RuntimeRequest.RecheckDevice)
+	presence.recheck()
 	val options = request.beginGetCredentialOptions.filterIsInstance<BeginGetPublicKeyCredentialOption>()
 	val app = request.callingAppInfo
 	val accounts = accounts().filter { it.access != AccountAccessState.SignedOut }

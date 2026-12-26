@@ -247,6 +247,7 @@ class RealCoreTest {
 				RuntimeRequest.NoteItemUsed(accountId, github.itemId),
 				RuntimeRequest.NoteVaultOpened(accountId, vaultId),
 				RuntimeRequest.RecheckDevice,
+				RuntimeRequest.AppLeft(awaitsAnswer = true),
 				RuntimeRequest.RecordActivity(accountId),
 				RuntimeRequest.NetworkReturned,
 				RuntimeRequest.LocalSecuritySettings(accountId),

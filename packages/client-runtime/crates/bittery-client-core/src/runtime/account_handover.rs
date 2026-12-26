@@ -79,7 +79,7 @@ pub(super) struct AskedAccounts {
     request_id: String,
     key: HandoverKey,
     at: Moment,
-    alive: Alive,
+    alive: SigningIn,
 }
 
 impl ServerCommandAttempt for CreateExtensionSessionRequest {

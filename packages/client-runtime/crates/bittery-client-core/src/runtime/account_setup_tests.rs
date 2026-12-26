@@ -1386,3 +1386,36 @@ async fn a_recovery_keeps_the_keys_that_it_opened() {
     let error = saves(&device, &account_id).await.unwrap_err();
     assert_eq!(error.code, RuntimeErrorCode::VaultKeyUnconfirmed);
 }
+
+/// The code is in a mail and the key on paper or in another app. So whoever fetches them goes on afterwards.
+#[cfg(feature = "mobile")]
+#[tokio::test]
+async fn a_recovery_goes_on_after_a_look_into_another_app() {
+    let server = SetupServer::new();
+    let (device, kit, account_id) = Device::signed_up(&server).await;
+    let on_leaving = RuntimeRequest::SetInactivityTimeout {
+        account_id: account_id.clone(),
+        timeout_ms: 0,
+    };
+    device.request(on_leaving).await.unwrap();
+    let leave = async || {
+        let left = RuntimeRequest::AppLeft {
+            awaits_answer: false,
+        };
+        device.request(left).await.unwrap();
+    };
+    // The Account is open and locks now. Its password is forgotten, and the code has just come.
+    device.verify(CODE).await;
+    leave().await;
+    assert_eq!(device.access(), [AccountAccessState::Locked]);
+    device.prepare_recovery(&kit).await;
+    leave().await;
+    let recovered = device.recover().await.unwrap();
+
+    assert!(matches!(
+        recovered,
+        RuntimeResponse::AccountRecovered {
+            account_id: Some(_)
+        }
+    ));
+}

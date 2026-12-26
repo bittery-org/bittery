@@ -21,6 +21,7 @@ import {
 } from "@bittery/ui";
 import {
 	IconChevronRight,
+	IconClock,
 	IconDownload,
 	IconEllipsis,
 	IconLock,
@@ -79,17 +80,27 @@ export function VaultHead({
 							</ShortForm>
 						)}
 					</h1>
-					<button
-						type="button"
-						onClick={showMembers}
-						className="finger -mb-0.5 flex min-h-6 max-w-full items-center gap-1 phone:-mb-1 phone:min-h-7 phone:gap-0.5 rounded-mark text-ink-quiet text-small transition-colors hover:text-ink [&_.lucide]:size-3.5"
-					>
-						<span className="truncate phone:hidden">{seenBy(vault)}</span>
-						<span className="hidden truncate phone:block">
-							{seenBy(vault, true)}
-						</span>
-						<IconChevronRight />
-					</button>
+					{vault.isWaiting ? (
+						<p
+							data-testid="vault-status-pending"
+							className="flex min-h-6 items-center gap-1.5 text-ink-quiet text-small phone:min-h-7 [&_.lucide]:size-3.5"
+						>
+							<IconClock />
+							{m.vaults_detail_items_status_pending()}
+						</p>
+					) : (
+						<button
+							type="button"
+							onClick={showMembers}
+							className="finger -mb-0.5 flex min-h-6 max-w-full items-center gap-1 phone:-mb-1 phone:min-h-7 phone:gap-0.5 rounded-mark text-ink-quiet text-small transition-colors hover:text-ink [&_.lucide]:size-3.5"
+						>
+							<span className="truncate phone:hidden">{seenBy(vault)}</span>
+							<span className="hidden truncate phone:block">
+								{seenBy(vault, true)}
+							</span>
+							<IconChevronRight />
+						</button>
+					)}
 				</div>
 				<div className="-mr-inset flex gap-1.5 phone:mr-0">
 					{canManage && (

@@ -117,22 +117,25 @@ func smallImage(_ data: Data) -> UIImage? {
 final class Pictures {
 	/// As many as Android keeps.
 	private static let mostKnown = 400
-	private let serverUrl: String
+	/// Without one nobody is asked, whatever page it is.
+	private let iconServer: String?
 	private var known: [String: Picture?] = [:]
 	private var loading: [String: Task<Picture?, Never>] = [:]
 	private var chosen: [String: UIImage] = [:]
 	private let core: any CoreClient
 
-	init(core: any CoreClient, serverUrl: String) {
-		(self.core, self.serverUrl) = (core, serverUrl)
+	/// `AccountStatus.iconServer`
+	init(core: any CoreClient, iconServer: String?) {
+		(self.core, self.iconServer) = (core, iconServer)
 	}
 
 	/// What is known already, so that a row that comes back does not blink.
 	subscript(website: String) -> Picture? { known[website] ?? nil }
 
 	func load(_ website: String) async -> Picture? {
+		guard let iconServer else { return nil }
 		if let picture = known[website] { return picture }
-		let task = loading[website] ?? Task { [core, serverUrl] in await Self.fetch(website, serverUrl, core) }
+		let task = loading[website] ?? Task { [core] in await Self.fetch(website, iconServer, core) }
 		loading[website] = task
 		let picture = await task.value
 		if known.count >= Self.mostKnown { known = [:] }
@@ -155,6 +158,11 @@ final class Pictures {
 		else { return nil }
 		return Picture(image: image, look: look)
 	}
+}
+
+extension AccountStatus {
+	/// The Server that has the marks of websites, or nothing if the person does not want them on this Device.
+	var iconServer: String? { hidesWebsiteIcons ? nil : displayIdentity?.serverUrl }
 }
 
 extension EnvironmentValues {

@@ -30,6 +30,8 @@ export type RuntimeVaultOption = VaultOption & {
 	readonly role: VaultRole;
 	/** Whether this Device may write Items here. The Vault's role, not the create rule. */
 	readonly writable: boolean;
+	/** It was made here, and the Server has not confirmed it yet. What goes into it waits as well. */
+	readonly isWaiting: boolean;
 	/** Somebody lost access, and this Account is an owner or admin who can replace the key. */
 	readonly needsNewKey: boolean;
 	/**
@@ -74,6 +76,8 @@ export interface RuntimeItemsView {
 	readonly unsaved: readonly UnsavedChange[];
 	/** Whether this Device looks for leaked passwords, and when the last answer came. */
 	readonly leakCheck: { isOn: boolean; checkedAt: string | null };
+	/** The person wants no icons of websites on this Device, so nobody asks the Server for one. */
+	readonly hidesWebsiteIcons: boolean;
 	/** Who could see passwords that still count. The one who left last comes first. */
 	readonly formerMembers: readonly RuntimeFormerMember[];
 	/** The Account these Items belong to, as the Runtime itself names it. */
@@ -97,6 +101,7 @@ const NOTHING = {
 	unsaved: [],
 	formerMembers: [],
 	leakCheck: { isOn: false, checkedAt: null },
+	hidesWebsiteIcons: true,
 	accountId: null,
 	vaults: NO_VAULTS,
 	nextVaultColor: null,
@@ -159,6 +164,10 @@ export function deriveRuntimeItemsView(
 				isOn: items.value.leakCheck?.isOn ?? false,
 				checkedAt: items.value.leakCheck?.checkedAt ?? null,
 			},
+			hidesWebsiteIcons:
+				session.accounts.find(
+					({ accountId }) => accountId === items.value.accountId,
+				)?.hidesWebsiteIcons ?? false,
 			accountId: items.value.accountId,
 			vaults: mapRuntimeVaults(items.value),
 			nextVaultColor: items.value.nextVaultColor,
@@ -307,6 +316,7 @@ export function mapRuntimeVaults(
 		// Every role but read-only may write an Item. The Runtime publishes the role and
 		// the host asks its own question of it, so "may I write here" is answered once.
 		writable: vault.role !== "read-only",
+		isWaiting: vault.isWaiting ?? false,
 		// A key that is not confirmed cannot be replaced yet, so there is one notice at a time.
 		needsNewKey:
 			vault.keyRotationDue &&

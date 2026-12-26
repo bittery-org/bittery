@@ -94,8 +94,9 @@ fun Filters(place: ItemPlace, places: ItemPlacesProjection?, onGo: (ItemPlace) -
 
 @Composable
 private fun VaultSheet(places: ItemPlacesProjection, chosen: VaultProjection?, onGo: (ItemPlace) -> Unit, onNew: () -> Unit, onLeave: () -> Unit) {
+	val waits = stringResource(R.string.vault_waits)
 	fun choice(vault: VaultProjection) =
-		Choice(vault.vaultId, vault.name, alias = vault.shortForm, sign = { VaultSign(vault, size = 18.dp) })
+		Choice(vault.vaultId, vault.name, note = waits.takeIf { vault.isWaiting }, alias = vault.shortForm, sign = { VaultSign(vault, size = 18.dp) })
 	ChoiceSheet(
 		stringResource(R.string.vault_open),
 		places.vaults.map(::choice),

@@ -89,6 +89,8 @@ pub enum ItemDetail {
     CardEnd {
         value: String,
     },
+    /// A secure note. Nothing of what is in it stands in a list.
+    SecureNote,
 }
 
 /// The two schemes that most cards belong to.
@@ -168,7 +170,8 @@ impl Drop for ListedItem {
     }
 }
 
-/// The place in a note where the words stand. Longer numbers are dots: a list shows no door code.
+/// The place in the notes of an Item where the words stand. Longer numbers are dots: a list shows no door
+/// code. A secure note is found without one.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

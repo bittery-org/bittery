@@ -61,6 +61,7 @@ data class AccountStatus(
 	val access: AccountAccessState,
 	val accountId: String,
 	val displayIdentity: AccountDisplayIdentity? = null,
+	val hidesWebsiteIcons: Boolean = false,
 	val inDesktopApp: AccountAccessState? = null,
 	val lostChanges: Long = 0,
 	val offline: OfflineStatus? = null,
@@ -509,6 +510,8 @@ enum class ErrorCode {
 	RateLimited,
 	@SerialName("PAYLOAD_TOO_LARGE")
 	PayloadTooLarge,
+	@SerialName("FILE_LIMIT_REACHED")
+	FileLimitReached,
 	@SerialName("INVALID_REQUEST")
 	InvalidRequest,
 	@SerialName("UNSUPPORTED_MEDIA_TYPE")
@@ -704,6 +707,10 @@ sealed interface ItemDetail {
 	) : ItemDetail {
 		override fun toString() = "CardEnd"
 	}
+
+	@Serializable
+	@SerialName("secureNote")
+	data object SecureNote : ItemDetail
 }
 
 @Serializable
@@ -1637,8 +1644,12 @@ enum class RuntimeErrorCode {
 	VaultKeyUnconfirmed,
 	@SerialName("TRAVEL_MODE_ON")
 	TravelModeOn,
+	@SerialName("VAULT_NOT_CREATED")
+	VaultNotCreated,
 	@SerialName("FILE_TOO_LARGE")
 	FileTooLarge,
+	@SerialName("FILE_LIMIT_REACHED")
+	FileLimitReached,
 }
 
 @Serializable
@@ -2311,6 +2322,14 @@ sealed interface RuntimeRequest {
 	data object RecheckDevice : RuntimeRequest
 
 	@Serializable
+	@SerialName("appLeft")
+	data class AppLeft(
+		val awaitsAnswer: Boolean,
+	) : RuntimeRequest {
+		override fun toString() = "AppLeft"
+	}
+
+	@Serializable
 	@SerialName("networkReturned")
 	data object NetworkReturned : RuntimeRequest
 
@@ -2717,6 +2736,15 @@ sealed interface RuntimeRequest {
 		val accountId: String,
 	) : RuntimeRequest {
 		override fun toString() = "ReadMadePasswords"
+	}
+
+	@Serializable
+	@SerialName("setWebsiteIcons")
+	data class SetWebsiteIcons(
+		val accountId: String,
+		val isOn: Boolean,
+	) : RuntimeRequest {
+		override fun toString() = "SetWebsiteIcons"
 	}
 
 	@Serializable
@@ -3245,6 +3273,14 @@ sealed interface RuntimeResponse {
 	@Serializable
 	@SerialName("activityRecorded")
 	data object ActivityRecorded : RuntimeResponse
+
+	@Serializable
+	@SerialName("appLeft")
+	data class AppLeft(
+		val locksInMs: Long? = null,
+	) : RuntimeResponse {
+		override fun toString() = "AppLeft"
+	}
 
 	@Serializable
 	@SerialName("networkReturnNoted")
@@ -4037,6 +4073,7 @@ data class TeamPageMember(
 @Serializable
 data class TeamPageProblem(
 	val code: ErrorCode,
+	val limitMegabytes: Long? = null,
 	val message: String,
 	val requestId: String,
 	val retryAfterSeconds: Long?,
@@ -4243,6 +4280,7 @@ data class VaultProjection(
 	val color: VaultColor,
 	val icon: String? = null,
 	val imageUrl: String? = null,
+	val isWaiting: Boolean = false,
 	val keyRotationDue: Boolean,
 	val members: List<VaultMemberProjection>,
 	val name: String,

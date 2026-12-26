@@ -162,6 +162,8 @@ pub(super) fn search(
         item: titles.listed(entry.item),
         reason: Some(*score)
             .filter(|score| *score < 200 && !fits(entry.title(), marked))
+            // What is in a secure note stands in no list.
+            .filter(|_| category(&entry.item.data) != ItemCategory::SecureNote)
             .and_then(|_| reason(&readable_text(&entry.item.data), &query_words(marked))),
     };
     let is_in_vault = |hit: &&(&Entry<'_>, u32)| Some(hit.0.item.vault_id.as_str()) == vault_id;
