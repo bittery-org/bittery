@@ -33,6 +33,7 @@ import com.bittery.mobile.ui.components.Sign
 import com.bittery.mobile.ui.items.GroupWord
 import com.bittery.mobile.ui.peopleWord
 import com.bittery.mobile.ui.team.agoOf
+import com.bittery.mobile.ui.root.AccountSetting
 import com.bittery.mobile.ui.theme.Shapes
 import com.bittery.mobile.ui.theme.Sizes
 import com.bittery.mobile.ui.theme.Type
@@ -43,23 +44,6 @@ import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-
-/** The ways from the settings to their own pages. */
-interface SettingWays {
-	fun openPerson()
-
-	fun openPassword()
-
-	fun openKit()
-
-	fun openWords()
-
-	fun openDevices()
-
-	fun openTravel()
-
-	fun openDelete()
-}
 
 /** Whose settings these are, on top of the page. */
 @Composable
@@ -83,7 +67,7 @@ fun PersonHead(me: AccountDisplayIdentity, onOpen: () -> Unit) =
 
 /** What gives access to the Account, wherever somebody is. */
 @Composable
-fun AccessSettings(model: AccountViewModel, ways: SettingWays) {
+fun AccessSettings(model: AccountViewModel, onOpen: (AccountSetting) -> Unit) {
 	GroupWord(stringResource(R.string.settings_access))
 	Column(Modifier.fillMaxWidth().surface(Shapes.box, look.paper, look.shadowPaper)) {
 		val user = model.user
@@ -96,29 +80,29 @@ fun AccessSettings(model: AccountViewModel, ways: SettingWays) {
 				isToday(since) -> stringResource(R.string.password_changed_today)
 				else -> "${stringResource(R.string.password_since, monthOf(since))} ${stringResource(R.string.password_no_need)}"
 			},
-			ways::openPassword,
+			{ onOpen(AccountSetting.Password) },
 			isGood = true,
 		)
 		RowLine()
 		val isMissing = user?.hasRecoveryKey == false
-		SettingRow(R.drawable.lucide_file_text, stringResource(R.string.kit), kitWord(model), ways::openKit, isGood = !isMissing)
+		SettingRow(R.drawable.lucide_file_text, stringResource(R.string.kit), kitWord(model), { onOpen(AccountSetting.Kit) }, isGood = !isMissing)
 		RowLine()
-		SettingRow(R.drawable.lucide_message_circle, stringResource(R.string.own_words), stringResource(R.string.own_words_said), ways::openWords)
+		SettingRow(R.drawable.lucide_message_circle, stringResource(R.string.own_words), stringResource(R.string.own_words_said), { onOpen(AccountSetting.Words) })
 		RowLine()
-		SettingRow(R.drawable.lucide_laptop, stringResource(R.string.devices), devicesWord(model.devices), ways::openDevices)
+		SettingRow(R.drawable.lucide_laptop, stringResource(R.string.devices), devicesWord(model.devices), { onOpen(AccountSetting.Devices) })
 	}
 }
 
 /** What belongs to the Account as a whole. */
 @Composable
-fun DataSettings(isTravelling: Boolean, ways: SettingWays) {
+fun DataSettings(isTravelling: Boolean, onOpen: (AccountSetting) -> Unit) {
 	GroupWord(stringResource(R.string.settings_data))
 	Column(Modifier.fillMaxWidth().surface(Shapes.box, look.paper, look.shadowPaper)) {
-		SettingRow(R.drawable.lucide_plane, stringResource(R.string.travel), stringResource(if (isTravelling) R.string.travel_is_on else R.string.travel_what), ways::openTravel)
+		SettingRow(R.drawable.lucide_plane, stringResource(R.string.travel), stringResource(if (isTravelling) R.string.travel_is_on else R.string.travel_what), { onOpen(AccountSetting.Travel) })
 	}
 	Text(stringResource(R.string.mobile_more_on_the_web), Modifier.padding(horizontal = Sizes.spacingInset, vertical = 12.dp), look.inkQuiet, style = Type.small)
 	Column(Modifier.padding(top = 12.dp).fillMaxWidth().surface(Shapes.box, look.paper, look.shadowPaper)) {
-		SettingRow(R.drawable.lucide_trash_2, stringResource(R.string.account_delete), stringResource(R.string.account_delete_what), ways::openDelete, ink = look.dangerInk)
+		SettingRow(R.drawable.lucide_trash_2, stringResource(R.string.account_delete), stringResource(R.string.account_delete_what), { onOpen(AccountSetting.Delete) }, ink = look.dangerInk)
 	}
 }
 

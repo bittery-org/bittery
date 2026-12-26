@@ -10,7 +10,7 @@ import com.bittery.mobile.autofill.Asking
 import com.bittery.mobile.autofill.ChosenLogin
 import com.bittery.mobile.autofill.LoginDesk
 import com.bittery.mobile.autofill.Typed
-import com.bittery.mobile.autofill.answer
+import com.bittery.mobile.core.answer
 import com.bittery.mobile.core.CoreClient
 import com.bittery.mobile.core.observeOpen
 import com.bittery.mobile.core.protocol.EditableItemDraft

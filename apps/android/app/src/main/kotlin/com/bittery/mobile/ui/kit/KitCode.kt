@@ -26,6 +26,9 @@ private val IN_TEXT = Regex("bittery:emergency-kit\\?\\S+")
 /** Far more than a kit that was saved as text. */
 private const val MAX_TEXT_BYTES = 64 * 1024
 
+/** The long side of A3 in points of the PDF. A kit is a sheet of A4 or Letter. */
+private const val LONGEST_PAGE = 1191
+
 /** Points of the PDF to pixels, so that every square of the code is several of them wide. */
 private const val PDF_SCALE = 3
 
@@ -55,6 +58,8 @@ suspend fun textInKitFile(files: ContentResolver, file: Uri): String? =
 private fun codeOnFirstPage(pdf: ParcelFileDescriptor): String? =
 	PdfRenderer(pdf).use { document ->
 		document.openPage(0).use { page ->
+			// A drawing or a poster is no kit, and its picture would not fit into the memory.
+			if (page.width > LONGEST_PAGE || page.height > LONGEST_PAGE) return@use null
 			val picture = createBitmap(page.width * PDF_SCALE, page.height * PDF_SCALE)
 			try {
 				picture.eraseColor(Color.WHITE)

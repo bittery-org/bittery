@@ -61,7 +61,7 @@ final class Copier {
 		case .succeeded(.itemTotp(let value)), .succeeded(.itemValueRead(let value)):
 			await copy(value, of: item.itemId, named: step.rawValue, isSecret: step.isSecret)
 			follow(step, of: item)
-		case .failed(let error): messages.problem(error.code.text)
+		case .failed(let error): messages.problem(error.text)
 		case .succeeded: messages.problem(.mobileErrorUnexpected)
 		}
 	}

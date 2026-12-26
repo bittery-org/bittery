@@ -8,8 +8,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.bittery.mobile.core.CoreClient
+import com.bittery.mobile.core.answer
 import com.bittery.mobile.core.protocol.ItemPlacesProjection
-import com.bittery.mobile.core.protocol.RuntimeOutcome
 import com.bittery.mobile.core.protocol.RuntimeRequest
 import com.bittery.mobile.core.protocol.RuntimeResponse
 import com.bittery.mobile.core.protocol.VaultColor
@@ -73,8 +73,8 @@ class VaultFormViewModel(
 		viewModelScope.launch {
 			snapshotFlow { name.text.toString() }.drop(1).collectLatest { name ->
 				if (isIconOwn) return@collectLatest
-				val answer = core.request(RuntimeRequest.SuggestVaultIcon(name)) as? RuntimeOutcome.Succeeded
-				(answer?.value as? RuntimeResponse.VaultIconSuggested)?.let { if (!isIconOwn) icon = it.icon }
+				val answer = core.answer(RuntimeRequest.SuggestVaultIcon(name)) as? RuntimeResponse.VaultIconSuggested
+				answer?.let { if (!isIconOwn) icon = it.icon }
 			}
 		}
 		viewModelScope.launch { snapshotFlow { shortForm.text.toString() }.drop(1).collect { isShortFormWrong = false } }

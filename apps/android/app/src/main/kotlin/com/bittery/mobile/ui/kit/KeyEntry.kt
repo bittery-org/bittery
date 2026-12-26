@@ -27,8 +27,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.bittery.mobile.R
 import com.bittery.mobile.core.CoreClient
+import com.bittery.mobile.core.answer
 import com.bittery.mobile.core.protocol.EmergencyKit
-import com.bittery.mobile.core.protocol.RuntimeOutcome
 import com.bittery.mobile.core.protocol.RuntimeRequest
 import com.bittery.mobile.core.protocol.RuntimeResponse
 import com.bittery.mobile.core.read
@@ -54,7 +54,7 @@ class OtherKit(val key: String, val email: String?, val server: String?)
 
 /** What stands in a code or a file, if it is a kit. */
 suspend fun CoreClient.kitIn(text: String): EmergencyKit? =
-	((request(RuntimeRequest.ReadEmergencyKit(text)) as? RuntimeOutcome.Succeeded)?.value as? RuntimeResponse.EmergencyKitRead)?.kit
+	(answer(RuntimeRequest.ReadEmergencyKit(text)) as? RuntimeResponse.EmergencyKitRead)?.kit
 
 /** A key of the Emergency Kit: typed, from its file or with the camera. The other key on the sheet is not kept. */
 class KeyEntry(

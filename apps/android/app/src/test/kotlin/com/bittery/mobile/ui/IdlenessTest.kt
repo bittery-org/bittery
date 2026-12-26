@@ -42,21 +42,32 @@ class IdlenessTest {
 	}
 
 	@Test
-	fun `of several open Accounts the one with the shortest time comes first, and then the next one`() = runTest {
+	fun `Core locks all Accounts together, after the time of the one that somebody used`() = runTest {
 		val core = FakeCore(open, jonas).apply {
-			timeouts["lena"] = 600_000
-			timeouts["jonas"] = 300_000
+			timeouts["lena"] = 3_600_000
+			timeouts["jonas"] = 600_000
 		}
 		val idleness = idleness(core, chosen = "lena")
-		assertEquals(300_000L, idleness.leave())
-		clock = 300_000
-		core.request(RuntimeRequest.Lock("jonas"))
-		assertEquals(300_000L, idleness.untilNextLock())
+		assertEquals(3_600_000L, idleness.leave())
+		clock = 600_000
+		assertEquals(3_000_000L, idleness.untilNextLock())
+		assertEquals("the page of a locked one is open", 3_000_000L, idleness(FakeCore(FakeCore.lena, jonas).apply { timeouts["lena"] = 3_600_000 }, chosen = "lena").untilNextLock())
+	}
+
+	@Test
+	fun `whoever changes to another Account uses that one at once`() = runTest {
+		val core = FakeCore(open, jonas)
+		val pointer = Pointer("lena")
+		val idleness = Idleness(core, pointer) { clock }
+		idleness.use()
+		pointer.choose("jonas")
+		idleness.use()
+		assertEquals(listOf("lena", "jonas"), core.uses())
 	}
 
 	@Test
 	fun `nothing is planned when everything is locked, or when somebody never wants a Lock`() = runTest {
 		assertNull(idleness(FakeCore(FakeCore.lena)).leave())
-		assertNull(idleness(FakeCore(open).apply { timeouts["lena"] = 0 }).leave())
+		assertNull(idleness(FakeCore(open).apply { timeouts["lena"] = -1 }).leave())
 	}
 }

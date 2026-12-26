@@ -38,7 +38,7 @@ private struct RevokeQuestion: View {
 		(isRevoking, problem) = (true, nil)
 		defer { isRevoking = false }
 		let outcome = await core.request(.revokeShareLink(accountId: link.accountId, itemId: link.itemId, linkId: link.linkId))
-		if case .failed(let error) = outcome { return problem = error.code.text }
+		if case .failed(let error) = outcome { return problem = error.text }
 		onRevoked(link.linkId)
 		messages.say(.shareRevoked)
 		dismiss()

@@ -47,12 +47,15 @@ struct FileValues: View {
 
 extension View {
 	/// Stands above every page of an Account.
-	func showing(_ opened: OpenedFiles) -> some View {
+	func showing(_ opened: OpenedFiles, _ messages: Messages) -> some View {
 		fullScreenCover(isPresented: Binding { opened.shown != nil || opened.document != nil } set: { if !$0 { opened.close() } }) {
 			if let document = opened.document { ShownDocument(document: document, onClose: opened.close) }
 			else if let file = opened.shown { QuickLook(file: file, onClose: opened.close).ignoresSafeArea() }
 		}
-			.fileMover(isPresented: Binding { opened.saving != nil } set: { if !$0 { opened.saved() } }, file: opened.saving) { _ in opened.saved() }
+			.fileMover(isPresented: Binding { opened.saving != nil } set: { if !$0 { opened.saved() } }, file: opened.saving) { result in
+				opened.saved()
+				if case .failure = result { messages.problem(.errorFileNotSaved) }
+			}
 			.environment(opened)
 	}
 }
