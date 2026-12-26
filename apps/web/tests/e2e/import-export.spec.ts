@@ -730,6 +730,21 @@ test("a held import asks again when others can see its Vault since, and sends no
 			vaultId,
 			vaultType: "shared",
 		});
+		// The Server says so a moment later, and nobody can ask about something that this Device does not know.
+		const store = runtimeClient.items(accountId);
+		await new Promise<void>((resolve) => {
+			const look = () => {
+				const { state, value } = store.getSnapshot();
+				const vault =
+					state === "ready" &&
+					value.vaults.find(
+						(it: { vaultId: string }) => it.vaultId === vaultId,
+					);
+				if (vault?.vaultType === "team") resolve();
+			};
+			store.subscribe(look);
+			look();
+		});
 	}, officeId);
 
 	await goOn.click();
