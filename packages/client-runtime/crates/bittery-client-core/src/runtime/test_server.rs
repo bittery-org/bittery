@@ -1432,7 +1432,7 @@ fn move_files(item: &mut AuthorityItemRecord, body: &Value) {
     item.vault_id = target;
 }
 
-fn seal_item(item: &mut AuthorityItemRecord, content: &ItemDraft, key: &[u8; 32]) {
+pub(super) fn seal_item(item: &mut AuthorityItemRecord, content: &ItemDraft, key: &[u8; 32]) {
     let content = super::create::item_plaintext(content).unwrap();
     let context = seal_scope(&item.vault_id, &item.id, "item", item.encryption_version);
     let sealed = encrypt_with_aad(&content, key, &context).unwrap();
