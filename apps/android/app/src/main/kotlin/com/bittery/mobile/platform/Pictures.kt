@@ -12,6 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.bittery.mobile.core.CoreClient
+import com.bittery.mobile.core.protocol.AccountStatus
 import com.bittery.mobile.ui.components.PictureLook
 import com.bittery.mobile.ui.components.lookOf
 import java.nio.ByteBuffer
@@ -57,7 +58,8 @@ class Pictures(private val core: CoreClient, private val scope: CoroutineScope) 
 	private val pictures = LruCache<String, Deferred<Picture?>>(KNOWN_PICTURES)
 	private val loading = Dispatchers.Default.limitedParallelism(4)
 
-	fun ofWebsite(serverUrl: String, host: String) = of("$serverUrl/favicon/${Uri.encode(host)}")
+	/** [server] is [AccountStatus.iconServer]. Without one nobody is asked, whatever page it is. */
+	fun ofWebsite(server: String?, host: String) = server?.let { of("$it/favicon/${Uri.encode(host)}") }
 
 	/** Loads and reads a picture once. `null` means that there is none, and the letter or the sign stays. */
 	fun of(address: String): Deferred<Picture?> = synchronized(pictures) { pictures[address] ?: scope.async(loading) { load(address) }.also { pictures.put(address, it) } }
@@ -67,6 +69,12 @@ class Pictures(private val core: CoreClient, private val scope: CoroutineScope) 
 
 	private suspend fun load(address: String): Picture? = core.picture(address)?.let(::readPicture)
 }
+
+/** The Server that has the pictures of websites, or nothing if the person does not want them on this phone. */
+val AccountStatus.iconServer get() = displayIdentity?.serverUrl?.takeUnless { hidesWebsiteIcons }
+
+/** [iconServer] of the Account that is open. */
+val LocalIconServer = staticCompositionLocalOf<String?> { null }
 
 val LocalPictures = staticCompositionLocalOf<Pictures> { error("Outside of the app") }
 

@@ -54,6 +54,7 @@ struct AccountStatus: Decodable, Hashable, Sendable, Unprinted {
 	var access: AccountAccessState
 	var accountId: String
 	var displayIdentity: AccountDisplayIdentity? = nil
+	var hidesWebsiteIcons: Bool = false
 	var inDesktopApp: AccountAccessState? = nil
 	var lostChanges: Int = 0
 	var offline: OfflineStatus? = nil
@@ -69,6 +70,7 @@ extension AccountStatus {
 		access = try fields.decode(AccountAccessState.self, forKey: .access)
 		accountId = try fields.decode(String.self, forKey: .accountId)
 		displayIdentity = try fields.decodeIfPresent(AccountDisplayIdentity.self, forKey: .displayIdentity)
+		hidesWebsiteIcons = try fields.decodeIfPresent(Bool.self, forKey: .hidesWebsiteIcons) ?? false
 		inDesktopApp = try fields.decodeIfPresent(AccountAccessState.self, forKey: .inDesktopApp)
 		lostChanges = try fields.decodeIfPresent(Int.self, forKey: .lostChanges) ?? 0
 		offline = try fields.decodeIfPresent(OfflineStatus.self, forKey: .offline)
@@ -79,7 +81,7 @@ extension AccountStatus {
 	}
 
 	private enum CodingKeys: String, CodingKey {
-		case access, accountId, displayIdentity, inDesktopApp, lostChanges, offline, replicaRevision, unsavedChanges, unsentChanges, waitingReason
+		case access, accountId, displayIdentity, hidesWebsiteIcons, inDesktopApp, lostChanges, offline, replicaRevision, unsavedChanges, unsentChanges, waitingReason
 	}
 }
 
@@ -1591,6 +1593,7 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 	case noteMadePassword(accountId: String, address: String?, password: String, waitsFor: String?)
 	case readMadePasswords(accountId: String)
 	case readLoginSuggestions(accountId: String)
+	case setWebsiteIcons(accountId: String, isOn: Bool)
 	case setLeakCheck(accountId: String, isOn: Bool)
 	case notePasswordHandled(accountId: String, isHandled: Bool, itemId: String)
 	case trashItem(accountId: String, itemId: String)
@@ -2070,6 +2073,10 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 		case let .readLoginSuggestions(accountId):
 			try fields.encode("readLoginSuggestions", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
+		case let .setWebsiteIcons(accountId, isOn):
+			try fields.encode("setWebsiteIcons", forKey: .type)
+			try fields.encode(accountId, forKey: .accountId)
+			try fields.encode(isOn, forKey: .isOn)
 		case let .setLeakCheck(accountId, isOn):
 			try fields.encode("setLeakCheck", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)

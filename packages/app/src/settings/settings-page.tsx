@@ -20,6 +20,7 @@ import {
 	ColorsLine,
 	LanguageLine,
 	LockLine,
+	WebsiteIconsLine,
 } from "./this-device";
 import { TravelSetting } from "./travel-setting";
 import { WordsSetting } from "./words-setting";
@@ -68,6 +69,7 @@ function Page({ deviceLines }: { deviceLines: ReactNode }) {
 				<LanguageLine />
 				<LockLine />
 				<BiometricLines />
+				<WebsiteIconsLine />
 				{deviceLines}
 			</SettingGroup>
 			<SettingGroup id={settingParts.data} heading={m.settings_data()}>

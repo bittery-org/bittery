@@ -62,6 +62,9 @@ final class DeviceSettingsModel {
 		else if usesBiometrics != isOn { messages.problem(.errorNotApplied) }
 	}
 
+	/// `AccountStatus` says it from then on.
+	func loadIcons(_ isWanted: Bool) async { take(await core.request(.setWebsiteIcons(accountId: accountId, isOn: isWanted))) }
+
 	/// Answers whether it worked, and says it if not.
 	@discardableResult
 	private func take(_ answer: RuntimeOutcome) -> Bool {

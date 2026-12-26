@@ -1406,6 +1406,10 @@ type: "readQuietWebsites"
 } | {
 accountId: string
 isOn: boolean
+type: "setWebsiteIcons"
+} | {
+accountId: string
+isOn: boolean
 type: "setLeakCheck"
 } | {
 accountId: string
@@ -2160,7 +2164,8 @@ email: string
 name: string
 /**
  * Behind the address of the sign of a website: `<server_url>/favicon/<host>?k=<picture_key>`. It
- * opens pictures and nothing else. Absent where a cookie does it.
+ * opens pictures and nothing else. Absent where a cookie does it. Nobody asks for one while
+ * `AccountStatus::hides_website_icons` is set.
  */
 pictureKey?: (string | null)
 secretKeyHint: string
@@ -2953,6 +2958,10 @@ export interface AccountStatus {
 access: AccountAccessState
 accountId: string
 displayIdentity?: (AccountDisplayIdentity | null)
+/**
+ * The person has turned the icons of websites off on this Device, so the host asks the Server for none.
+ */
+hidesWebsiteIcons?: boolean
 /**
  * Set in the browser extension while the desktop app has this Account and can be reached. Then the
  * app decides whether it is open, and nobody types a master password here.

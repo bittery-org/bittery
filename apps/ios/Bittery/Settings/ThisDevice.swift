@@ -26,6 +26,7 @@ enum Colors: String, CaseIterable {
 /// What has so few possibilities that all of them stand in its line. It counts at once.
 struct ThisDevice: View {
 	let model: DeviceSettingsModel
+	let loadsIcons: Bool
 	/// iOS may now know the websites, or no longer.
 	let onSuggestions: () -> Void
 	@AppStorage(Colors.key) private var colors = Colors.system
@@ -63,6 +64,13 @@ struct ThisDevice: View {
 				}
 			}
 			if model.hasBiometrics { biometrics }
+			divider
+			Toggle(isOn: Binding { loadsIcons } set: { isOn in Task { await model.loadIcons(isOn) } }) {
+				Text(.websiteIcons).writing(.row.medium)
+			}
+			.tint(look.main)
+			.padding(.horizontal, Sizes.spacingInset)
+			.frame(minHeight: 52)
 			divider
 			AutoFillSetting(onChange: onSuggestions)
 		}

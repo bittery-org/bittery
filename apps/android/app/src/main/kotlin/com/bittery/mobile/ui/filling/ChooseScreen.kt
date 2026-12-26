@@ -38,6 +38,8 @@ import com.bittery.mobile.autofill.Asking
 import com.bittery.mobile.autofill.FieldUse
 import com.bittery.mobile.core.protocol.AccountStatus
 import com.bittery.mobile.core.protocol.ItemCategory
+import com.bittery.mobile.platform.LocalIconServer
+import com.bittery.mobile.platform.iconServer
 import com.bittery.mobile.ui.components.Field
 import com.bittery.mobile.ui.components.Problem
 import com.bittery.mobile.ui.components.Question
@@ -84,7 +86,7 @@ fun ChooseScreen(graph: AppGraph, account: AccountStatus, asking: Asking, uses: 
 	val result = found
 	val all = if (result == null) shown?.sections.orEmpty().flatMap { it.items } else result.result.here.map { it.item } + result.result.near
 	val logins = all.filter { it.category == ItemCategory.Login }.distinctBy { it.itemId }
-	CompositionLocalProvider(LocalServerUrl provides account.displayIdentity?.serverUrl.orEmpty()) {
+	CompositionLocalProvider(LocalServerUrl provides account.displayIdentity?.serverUrl.orEmpty(), LocalIconServer provides account.iconServer) {
 		Column(
 			Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(look.sheet, look.sheetEnd))).safeDrawingPadding().imePadding().padding(horizontal = 16.dp),
 		) {

@@ -996,6 +996,12 @@ pub enum RuntimeRequest {
     ReadQuietWebsites {
         account_id: AccountId,
     },
+    /// Whether the host loads the icons of websites on this Device. `AccountStatus::hides_website_icons` says
+    /// it from then on. They come from the Server of the Account, which then knows the names of the websites.
+    SetWebsiteIcons {
+        account_id: AccountId,
+        is_on: bool,
+    },
     /// Whether Core asks Have I Been Pwned about the passwords on this Device. It sends five characters
     /// of a hash, and the service sees the address of this Device.
     SetLeakCheck {
@@ -1314,6 +1320,7 @@ impl RuntimeRequest {
             | Self::ReadQuietWebsites { account_id }
             | Self::NotePasswordHandled { account_id, .. }
             | Self::SetLeakCheck { account_id, .. }
+            | Self::SetWebsiteIcons { account_id, .. }
             | Self::SearchItems { account_id, .. }
             | Self::ReadItemValue { account_id, .. }
             | Self::SuggestItemValues { account_id, .. }
@@ -3591,6 +3598,9 @@ pub struct AccountStatus {
     /// app decides whether it is open, and nobody types a master password here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub in_desktop_app: Option<AccountAccessState>,
+    /// The person has turned the icons of websites off on this Device, so the host asks the Server for none.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hides_website_icons: bool,
 }
 
 /// The person sees what was complete at some time. A change after that may be missing.
@@ -3641,7 +3651,8 @@ pub struct AccountDisplayIdentity {
     /// Without its secret part, so that it can be shown.
     pub server_url: String,
     /// Behind the address of the sign of a website: `<server_url>/favicon/<host>?k=<picture_key>`. It
-    /// opens pictures and nothing else. Absent where a cookie does it.
+    /// opens pictures and nothing else. Absent where a cookie does it. Nobody asks for one while
+    /// `AccountStatus::hides_website_icons` is set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub picture_key: Option<String>,
     pub secret_key_hint: String,

@@ -61,6 +61,7 @@ data class AccountStatus(
 	val access: AccountAccessState,
 	val accountId: String,
 	val displayIdentity: AccountDisplayIdentity? = null,
+	val hidesWebsiteIcons: Boolean = false,
 	val inDesktopApp: AccountAccessState? = null,
 	val lostChanges: Long = 0,
 	val offline: OfflineStatus? = null,
@@ -2727,6 +2728,15 @@ sealed interface RuntimeRequest {
 		val accountId: String,
 	) : RuntimeRequest {
 		override fun toString() = "ReadMadePasswords"
+	}
+
+	@Serializable
+	@SerialName("setWebsiteIcons")
+	data class SetWebsiteIcons(
+		val accountId: String,
+		val isOn: Boolean,
+	) : RuntimeRequest {
+		override fun toString() = "SetWebsiteIcons"
 	}
 
 	@Serializable

@@ -106,6 +106,7 @@ const REQUESTS = [
 	"setTeamImage",
 	"setTeamInvitationVaults",
 	"setVaultImage",
+	"setWebsiteIcons",
 	"signIn",
 	"suggestItemValues",
 	"suggestVaultIcon",

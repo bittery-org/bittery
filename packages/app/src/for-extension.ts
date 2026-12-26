@@ -54,6 +54,7 @@ export {
 	ColorsChoice,
 	LanguageLine,
 	LockLine,
+	WebsiteIconsLine,
 } from "./settings/this-device";
 export { TellLanguage } from "./start/tell-language";
 export { VaultSign } from "./vaults/vault-look";

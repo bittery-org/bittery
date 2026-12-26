@@ -10,11 +10,16 @@ import {
 } from "../fixtures/auth";
 import { uiText } from "../fixtures/messages";
 import {
+	closeItem,
 	createItem,
 	createVault,
 	expectAllSent,
 	gotoRoute,
+	itemRow,
 	itemRowTitles,
+	openItem,
+	openNewItem,
+	openSettings,
 	reloadRoute,
 	toastWithText,
 	VAULT_READY_TIMEOUT_MS,
@@ -131,6 +136,48 @@ test("a leaked password is found after somebody has turned the check on, and a p
 	await check.getByRole("button", { name: uiText("leaks_turn_off") }).click();
 	await expect(check).toContainText(uiText("leaks_off"));
 	await expect(urgent).toHaveCount(0);
+});
+
+test("whoever turns the icons of websites off sends no request for one, on no page", async ({
+	page,
+}) => {
+	test.setTimeout(TEST_BUDGET_MS);
+	const asked: string[] = [];
+	page.on("request", (request) => {
+		const { pathname } = new URL(request.url());
+		if (pathname.startsWith("/favicon/")) asked.push(pathname);
+	});
+	await signIn(page, user);
+	const title = `Icons ${suffix}`;
+	await createItem(page, "login", async (sheet) => {
+		await sheet.locator("#title").fill(title);
+		await sheet.locator("#url").fill("icons.example");
+	});
+	await expect.poll(() => asked).toContain("/favicon/icons.example");
+	await expectAllSent(page);
+
+	await openSettings(page);
+	const icons = page.getByTestId("website-icons");
+	await expect(icons).toBeChecked();
+	await icons.click();
+	await expect(icons).not.toBeChecked();
+	asked.length = 0;
+
+	// A new page has nothing in its memory.
+	await reloadRoute(page, "/settings", user.password, icons);
+	await expect(icons).not.toBeChecked();
+	const row = itemRow(page, title);
+	await gotoRoute(page, "/vaults", row);
+	await expect(row.locator("[data-look=letter]")).toBeVisible();
+	await openItem(page, title);
+	await closeItem(page);
+	await gotoRoute(page, "/security", page.getByTestId("password-row").first());
+	const form = await openNewItem(page, "login");
+	await form.locator("#title").fill("Another one");
+	await form.locator("#url").fill("another.example");
+	// Longer than the form waits for the end of an address.
+	await page.waitForTimeout(1_000);
+	expect(asked).toEqual([]);
 });
 
 test("Security says which passwords to change, and leads from a bad one to a good one", async ({

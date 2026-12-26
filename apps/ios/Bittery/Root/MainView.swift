@@ -47,7 +47,7 @@ struct MainView: View {
 		_deeds = State(initialValue: VaultDeeds(core: core, accountId: id, messages: messages, memory: memory))
 		_team = State(initialValue: TeamModel(core: core, accountId: id, messages: messages, memory: memory))
 		_unsaved = State(initialValue: UnsavedModel(core: core, accountId: id, messages: messages))
-		_pictures = State(initialValue: Pictures(core: core, serverUrl: account.displayIdentity?.serverUrl ?? ""))
+		_pictures = State(initialValue: Pictures(core: core, iconServer: account.iconServer))
 	}
 
 	var body: some View {
@@ -92,6 +92,7 @@ struct MainView: View {
 		// Sheets need them, too.
 		.environment(copier)
 		.environment(\.pictures, pictures)
+		.onChange(of: account.iconServer) { _, server in pictures = Pictures(core: core, iconServer: server) }
 		.task(id: ObjectIdentifier(items)) { await items.watchPlaces() }
 		.task { await security.watch() }
 		// Somebody was writing when Bittery locked.

@@ -970,6 +970,7 @@ impl Runtime {
                 address, is_quiet, ..
             } => self.set_quiet_website(session, &address, is_quiet).await,
             Request::ReadQuietWebsites { .. } => self.quiet_websites(session),
+            Request::SetWebsiteIcons { is_on, .. } => self.set_website_icons(session, is_on).await,
             Request::NoteShownForm { address, form, .. } => {
                 self.note_shown_form(session, &address, form).await
             }

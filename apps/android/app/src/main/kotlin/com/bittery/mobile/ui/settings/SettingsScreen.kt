@@ -71,7 +71,7 @@ private val REENTRY_TIMES = listOf(14.days, 30.days, 60.days, 90.days)
 
 /** What is set on this phone. What concerns the Account everywhere comes above it. */
 @Composable
-fun SettingsScreen(model: SettingsViewModel, account: AccountViewModel, me: AccountDisplayIdentity?, isTravelling: Boolean, colors: Colors, onColors: (Colors) -> Unit, onOpen: (AccountSetting) -> Unit) {
+fun SettingsScreen(model: SettingsViewModel, account: AccountViewModel, me: AccountDisplayIdentity?, loadsIcons: Boolean, isTravelling: Boolean, colors: Colors, onColors: (Colors) -> Unit, onOpen: (AccountSetting) -> Unit) {
 	val settings by model.settings.collectAsStateWithLifecycle()
 	LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
 		model.look()
@@ -117,6 +117,8 @@ fun SettingsScreen(model: SettingsViewModel, account: AccountViewModel, me: Acco
 					}
 				}
 			}
+			Between()
+			SwitchLine(stringResource(R.string.website_icons), loadsIcons, model::loadIcons)
 		}
 		FillingSettings()
 		DataSettings(isTravelling, onOpen)
@@ -176,7 +178,11 @@ private fun FingerprintLine(fingerprint: Fingerprint, onChange: (Boolean) -> Uni
 			})
 		}
 	}
-	val isOn = fingerprint == Fingerprint.On
+	SwitchLine(name, fingerprint == Fingerprint.On, onChange)
+}
+
+@Composable
+private fun SwitchLine(name: String, isOn: Boolean, onChange: (Boolean) -> Unit) =
 	Row(
 		Modifier.fillMaxWidth()
 			.toggleable(isOn, role = Role.Switch, onValueChange = onChange)
@@ -188,7 +194,6 @@ private fun FingerprintLine(fingerprint: Fingerprint, onChange: (Boolean) -> Uni
 		Text(name, Modifier.weight(1f), style = Type.row.medium)
 		Switch(isOn)
 	}
-}
 
 @Composable
 private fun Line(name: String, content: @Composable ColumnScope.() -> Unit) {

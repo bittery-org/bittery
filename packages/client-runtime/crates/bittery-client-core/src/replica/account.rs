@@ -45,6 +45,8 @@ pub(crate) struct AccountState {
     pub known_keys: BTreeMap<String, KnownKey>,
     /// The person agreed on this Device that Core asks a service about leaked passwords.
     pub checks_leaks: bool,
+    /// The person wants no icons of websites on this Device.
+    pub hides_website_icons: bool,
     /// The passwords that Bittery made lately, sealed under the master unlock key.
     pub made_passwords: Option<String>,
     /// Where nobody wants to be asked whether to save a login, sealed the same way.
@@ -296,6 +298,7 @@ impl AccountState {
             applied: Vec::new(),
             known_keys: BTreeMap::new(),
             checks_leaks: false,
+            hides_website_icons: false,
             made_passwords: None,
             quiet_websites: None,
             shown_forms: None,

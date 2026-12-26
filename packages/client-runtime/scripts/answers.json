@@ -158,6 +158,7 @@
 		"teamInvitationVaultsSet"
 	],
 	"setVaultImage": ["vaultChanged"],
+	"setWebsiteIcons": ["noted"],
 	"signIn": ["signedIn"],
 	"signOut": ["accessChanged"],
 	"suggestItemValues": ["itemValuesSuggested"],

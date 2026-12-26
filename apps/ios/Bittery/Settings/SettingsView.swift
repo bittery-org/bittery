@@ -48,7 +48,7 @@ struct SettingsView: View {
 				}
 				.surface(.box, look.paper, look.shadowPaper)
 				heading(.settingsThisDevice)
-				ThisDevice(model: model, onSuggestions: onSuggestions).surface(.box, look.paper, look.shadowPaper)
+				ThisDevice(model: model, loadsIcons: !account.hidesWebsiteIcons, onSuggestions: onSuggestions).surface(.box, look.paper, look.shadowPaper)
 				heading(.settingsData)
 				line(.travel, String(localized: isTravelling ? .travelIsOn : .travelWhat)) { open = .travel }.surface(.box, look.paper, look.shadowPaper)
 				line(.accountDelete, String(localized: .accountDeleteWhat), isDangerous: true) { open = .delete }.surface(.box, look.paper, look.shadowPaper)

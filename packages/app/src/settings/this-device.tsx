@@ -116,6 +116,29 @@ export function LockLine({ noteForNever }: { noteForNever?: string }) {
 	);
 }
 
+/** The Server fetches them, so it knows the names of the websites. Not everybody wants that. */
+export function WebsiteIconsLine() {
+	const { m } = useI18n();
+	const toast = useToast();
+	const runtime = useRuntimeClient();
+	const { accountId, hidesWebsiteIcons } = useItems();
+	const change = useMutation({
+		mutationFn: (isOn: boolean) =>
+			runtime.setWebsiteIcons(accountId ?? "", isOn),
+		onError: (error) => toast.error(errorText(error)),
+	});
+	return (
+		<SettingLine name={m.website_icons()}>
+			<Switch
+				aria-label={m.website_icons()}
+				checked={change.isPending ? change.variables : !hidesWebsiteIcons}
+				onCheckedChange={(isOn) => change.mutate(isOn)}
+				data-testid="website-icons"
+			/>
+		</SettingLine>
+	);
+}
+
 const DAY = 24 * 60 * MINUTE;
 const PERIODS = [14 * DAY, 30 * DAY, 60 * DAY, 90 * DAY];
 

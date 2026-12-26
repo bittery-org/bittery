@@ -99,7 +99,7 @@
           "type": "string"
         },
         "pictureKey": {
-          "description": "Behind the address of the sign of a website: `<server_url>/favicon/<host>?k=<picture_key>`. It\nopens pictures and nothing else. Absent where a cookie does it.",
+          "description": "Behind the address of the sign of a website: `<server_url>/favicon/<host>?k=<picture_key>`. It\nopens pictures and nothing else. Absent where a cookie does it. Nobody asks for one while\n`AccountStatus::hides_website_icons` is set.",
           "type": [
             "string",
             "null"
@@ -159,6 +159,10 @@
               "type": "null"
             }
           ]
+        },
+        "hidesWebsiteIcons": {
+          "description": "The person has turned the icons of websites off on this Device, so the host asks the Server for none.",
+          "type": "boolean"
         },
         "inDesktopApp": {
           "description": "Set in the browser extension while the desktop app has this Account and can be reached. Then the\napp decides whether it is open, and nobody types a master password here.",
@@ -8151,6 +8155,28 @@
           "required": [
             "type",
             "accountId"
+          ]
+        },
+        {
+          "description": "Whether the host loads the icons of websites on this Device. `AccountStatus::hides_website_icons` says\nit from then on. They come from the Server of the Account, which then knows the names of the websites.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "isOn": {
+              "type": "boolean"
+            },
+            "type": {
+              "type": "string",
+              "const": "setWebsiteIcons"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "isOn"
           ]
         },
         {

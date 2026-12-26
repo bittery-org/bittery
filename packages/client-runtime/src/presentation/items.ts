@@ -74,6 +74,8 @@ export interface RuntimeItemsView {
 	readonly unsaved: readonly UnsavedChange[];
 	/** Whether this Device looks for leaked passwords, and when the last answer came. */
 	readonly leakCheck: { isOn: boolean; checkedAt: string | null };
+	/** The person wants no icons of websites on this Device, so nobody asks the Server for one. */
+	readonly hidesWebsiteIcons: boolean;
 	/** Who could see passwords that still count. The one who left last comes first. */
 	readonly formerMembers: readonly RuntimeFormerMember[];
 	/** The Account these Items belong to, as the Runtime itself names it. */
@@ -97,6 +99,7 @@ const NOTHING = {
 	unsaved: [],
 	formerMembers: [],
 	leakCheck: { isOn: false, checkedAt: null },
+	hidesWebsiteIcons: true,
 	accountId: null,
 	vaults: NO_VAULTS,
 	nextVaultColor: null,
@@ -159,6 +162,10 @@ export function deriveRuntimeItemsView(
 				isOn: items.value.leakCheck?.isOn ?? false,
 				checkedAt: items.value.leakCheck?.checkedAt ?? null,
 			},
+			hidesWebsiteIcons:
+				session.accounts.find(
+					({ accountId }) => accountId === items.value.accountId,
+				)?.hidesWebsiteIcons ?? false,
 			accountId: items.value.accountId,
 			vaults: mapRuntimeVaults(items.value),
 			nextVaultColor: items.value.nextVaultColor,

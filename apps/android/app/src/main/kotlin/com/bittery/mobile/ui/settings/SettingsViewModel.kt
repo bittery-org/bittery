@@ -46,6 +46,8 @@ class SettingsViewModel(private val core: CoreClient, private val accountId: Str
 
 	fun useFingerprint(isWanted: Boolean) = change(RuntimeRequest.SetBiometricEnabled(accountId, isWanted))
 
+	fun loadIcons(isWanted: Boolean) = change(RuntimeRequest.SetWebsiteIcons(accountId, isWanted))
+
 	fun forgetProblem() = state.update { it.copy(problem = null) }
 
 	private fun change(request: RuntimeRequest) {
