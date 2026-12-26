@@ -5,6 +5,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.bittery.mobile.core.CoreClient
+import com.bittery.mobile.core.answer
 import com.bittery.mobile.core.observeOpen
 import com.bittery.mobile.core.protocol.ItemListProjection
 import com.bittery.mobile.core.protocol.ItemPlace
@@ -12,7 +13,6 @@ import com.bittery.mobile.core.protocol.ItemPlacesProjection
 import com.bittery.mobile.core.protocol.ItemSearchResult
 import com.bittery.mobile.core.protocol.ItemSorting
 import com.bittery.mobile.core.protocol.ObservationRequest
-import com.bittery.mobile.core.protocol.RuntimeOutcome
 import com.bittery.mobile.core.protocol.RuntimeProjection
 import com.bittery.mobile.core.protocol.RuntimeRequest
 import com.bittery.mobile.core.protocol.RuntimeResponse
@@ -88,8 +88,8 @@ class ItemsViewModel(
 		}
 			.mapLatest { (query, vaultId) ->
 				if (query.isEmpty()) return@mapLatest null
-				val answer = core.request(RuntimeRequest.SearchItems(accountId, query, vaultId)) as? RuntimeOutcome.Succeeded
-				(answer?.value as? RuntimeResponse.ItemsFound)?.let { Found(query, it.found) }
+				val answer = core.answer(RuntimeRequest.SearchItems(accountId, query, vaultId)) as? RuntimeResponse.ItemsFound
+				answer?.let { Found(query, it.found) }
 			}
 			.stateIn(viewModelScope, SharingStarted.Lazily, null)
 

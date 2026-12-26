@@ -115,6 +115,8 @@ func smallImage(_ data: Data) -> UIImage? {
 /// tell without a password where somebody has Accounts.
 @MainActor
 final class Pictures {
+	/// As many as Android keeps.
+	private static let mostKnown = 400
 	private let serverUrl: String
 	private var known: [String: Picture?] = [:]
 	private var loading: [String: Task<Picture?, Never>] = [:]
@@ -133,6 +135,7 @@ final class Pictures {
 		let task = loading[website] ?? Task { [core, serverUrl] in await Self.fetch(website, serverUrl, core) }
 		loading[website] = task
 		let picture = await task.value
+		if known.count >= Self.mostKnown { known = [:] }
 		(known[website], loading[website]) = (.some(picture), nil)
 		return picture
 	}

@@ -39,7 +39,7 @@ final class OpenItemModel {
 	func toggleFavorite() async {
 		guard let item else { return }
 		let request = RuntimeRequest.setItemFavorite(accountId: accountId, favorite: !item.content.favorite, itemId: itemId)
-		if case .failed(let error) = await core.request(request) { messages.problem(error.code.text) }
+		if case .failed(let error) = await core.request(request) { messages.problem(error.text) }
 	}
 
 	/// Core has the Item under the same name in the other Vault at once, and tells the Server later.
@@ -66,7 +66,7 @@ final class OpenItemModel {
 		switch await core.request(.duplicateItem(accountId: accountId, sourceGuard: asShown, sourceItemId: itemId, title: title)) {
 		case .succeeded(.accepted(let copy, _, _)): return copy
 		case .succeeded: messages.problem(.mobileErrorUnexpected)
-		case .failed(let error): messages.problem(error.code.text)
+		case .failed(let error): messages.problem(error.text)
 		}
 		return nil
 	}
@@ -79,20 +79,20 @@ final class OpenItemModel {
 			let isPassword = own.differs.contains("password")
 			messages.say(!isPassword ? .versionChosen : keep == .own ? .versionOwnCounts : .versionTheirsCounts)
 		case .succeeded: messages.problem(.versionChangedAgain)
-		case .failed(let error): messages.problem(error.code.text)
+		case .failed(let error): messages.problem(error.text)
 		}
 	}
 
 	private func done(_ request: RuntimeRequest) async -> Bool {
 		guard case .failed(let error) = await core.request(request) else { return true }
-		messages.problem(error.code.text)
+		messages.problem(error.text)
 		return false
 	}
 
 	/// It works after the page is gone, too.
 	private func undoing(_ request: RuntimeRequest) -> @MainActor () -> Void {
 		{ [core, messages] in
-			Task { if case .failed(let error) = await core.request(request) { messages.problem(error.code.text) } }
+			Task { if case .failed(let error) = await core.request(request) { messages.problem(error.text) } }
 		}
 	}
 

@@ -16,7 +16,7 @@ import org.junit.runner.RunWith
 class DeviceKeysTest {
 	private fun keys(): AndroidDeviceKeys {
 		val context = InstrumentationRegistry.getInstrumentation().targetContext
-		return AndroidDeviceKeys(context.getSystemService(BiometricManager::class.java), BiometricGate())
+		return AndroidDeviceKeys(context.getSystemService(BiometricManager::class.java), BiometricGate(context))
 	}
 
 	@Test

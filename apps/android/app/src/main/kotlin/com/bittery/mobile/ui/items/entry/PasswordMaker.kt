@@ -8,11 +8,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import com.bittery.mobile.core.CoreClient
+import com.bittery.mobile.core.answer
 import com.bittery.mobile.core.protocol.MadePassword
 import com.bittery.mobile.core.protocol.NewPassword
 import com.bittery.mobile.core.protocol.NewPasswordStrength
 import com.bittery.mobile.core.protocol.PasswordRecipe
-import com.bittery.mobile.core.protocol.RuntimeOutcome
 import com.bittery.mobile.core.protocol.RuntimeRequest
 import com.bittery.mobile.core.protocol.RuntimeResponse
 import com.bittery.mobile.core.protocol.WordLanguage
@@ -53,8 +53,8 @@ class PasswordMaker(
 			snapshotFlow { password.text.toString() }.collectLatest { typed ->
 				typedStrength = null
 				if (typed.isEmpty() || recipe != null) return@collectLatest
-				val answer = core.request(RuntimeRequest.RatePassword(typed)) as? RuntimeOutcome.Succeeded
-				typedStrength = (answer?.value as? RuntimeResponse.PasswordRated)?.strength
+				val answer = core.answer(RuntimeRequest.RatePassword(typed)) as? RuntimeResponse.PasswordRated
+				typedStrength = answer?.strength
 			}
 		}
 	}
@@ -68,8 +68,8 @@ class PasswordMaker(
 		making?.cancel()
 		making =
 			scope.launch {
-				val answer = core.request(RuntimeRequest.MakePassword(next)) as? RuntimeOutcome.Succeeded
-				val new = (answer?.value as? RuntimeResponse.PasswordMade)?.made ?: return@launch
+				val answer = core.answer(RuntimeRequest.MakePassword(next)) as? RuntimeResponse.PasswordMade
+				val new = answer?.made ?: return@launch
 				made = new
 				password.setTextAndPlaceCursorAtEnd(new.password)
 			}
@@ -81,8 +81,8 @@ class PasswordMaker(
 
 	fun lookBack() {
 		scope.launch {
-			val answer = core.request(RuntimeRequest.ReadMadePasswords(accountId)) as? RuntimeOutcome.Succeeded
-			earlier = (answer?.value as? RuntimeResponse.MadePasswords)?.passwords.orEmpty()
+			val answer = core.answer(RuntimeRequest.ReadMadePasswords(accountId)) as? RuntimeResponse.MadePasswords
+			earlier = answer?.passwords.orEmpty()
 		}
 	}
 

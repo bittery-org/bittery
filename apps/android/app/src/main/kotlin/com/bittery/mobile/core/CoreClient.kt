@@ -5,6 +5,7 @@ import com.bittery.mobile.core.protocol.RuntimeErrorCode
 import com.bittery.mobile.core.protocol.RuntimeOutcome
 import com.bittery.mobile.core.protocol.RuntimeProjection
 import com.bittery.mobile.core.protocol.RuntimeRequest
+import com.bittery.mobile.core.protocol.RuntimeResponse
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 
@@ -28,6 +29,12 @@ interface CoreClient {
 	/** The sign of a website, or `null` if there is none. Nothing about an Account is sent for it. */
 	suspend fun picture(url: String): ByteArray? = null
 }
+
+/** What Core says, or nothing when it refuses. */
+suspend fun CoreClient.answer(request: RuntimeRequest): RuntimeResponse? = (request(request) as? RuntimeOutcome.Succeeded)?.value
+
+/** Why Core refuses, or nothing when it has done it. */
+val RuntimeOutcome.problem: RuntimeErrorCode? get() = (this as? RuntimeOutcome.Failed)?.value?.code
 
 /** For a page behind the gate. When there is nothing to observe, it shows nothing, and the gate says why. */
 fun CoreClient.observeOpen(observation: ObservationRequest): Flow<RuntimeProjection?> =

@@ -50,12 +50,14 @@ import com.bittery.mobile.ui.components.ButtonKind
 import com.bittery.mobile.ui.components.ButtonSize
 import com.bittery.mobile.ui.components.Field
 import com.bittery.mobile.ui.components.FormFrame
+import com.bittery.mobile.ui.components.Problem
 import com.bittery.mobile.ui.components.Question
 import com.bittery.mobile.ui.components.Sign
 import com.bittery.mobile.ui.components.SignButton
 import com.bittery.mobile.ui.components.Tile
 import com.bittery.mobile.ui.items.ItemTile
 import com.bittery.mobile.ui.items.LocalServerUrl
+import com.bittery.mobile.ui.items.hostIn
 import com.bittery.mobile.ui.text
 import com.bittery.mobile.ui.theme.Shapes
 import com.bittery.mobile.ui.theme.Type
@@ -83,8 +85,13 @@ fun EntryScreen(
 	val scope = rememberCoroutineScope()
 	val focus = LocalFocusManager.current
 	val files = LocalContext.current.contentResolver
+	var isUnreadable by remember { mutableStateOf(false) }
 	val chooseFile = rememberLauncherForActivityResult(OpenMultipleDocuments()) { chosen ->
-		scope.launch { for (file in chosen) files.chosen(file)?.let { form.files += AttachedFile(name = it.name, size = it.size, new = it) } }
+		scope.launch {
+			val new = chosen.map { files.chosen(it) }
+			isUnreadable = null in new
+			for (file in new.filterNotNull()) form.files += AttachedFile(name = file.name, size = file.size, new = file)
+		}
 	}
 	var isLeaving by remember { mutableStateOf(false) }
 	fun leave() {
@@ -130,6 +137,7 @@ fun EntryScreen(
 		TagsLine(form, places)
 		VaultLine(form.vaultId, places, { form.vaultId = it }, form.isVaultMissing) { name -> scope.launch { onNewVault(name)?.let { form.vaultId = it } } }
 		MoreLines(form) { chooseFile.launch(arrayOf("*/*")) }
+		if (isUnreadable) Problem(stringResource(R.string.error_file_unreadable))
 	}
 	if (isLeaving)
 		Question(
@@ -239,13 +247,13 @@ private fun twinHint(form: EntryForm, twins: Int): String? {
 @Composable
 private fun EntryPicture(form: EntryForm, modifier: Modifier) {
 	val title = form.text(Line.Title).text.trim().toString()
-	val website = if (form.category == ItemCategory.Login) form.text(Line.Website).text.toString() else ""
+	val website = if (form.category == ItemCategory.Login) hostIn(form.text(Line.Website).text.toString()) else null
 	val pictures = LocalPictures.current
 	val serverUrl = LocalServerUrl.current
 	val picture by
 		produceState<Picture?>(null, website, serverUrl) {
 			delay(SETTLED_MS)
-			value = if ('.' in website) pictures.ofWebsite(serverUrl, website).await() else null
+			value = website?.let { pictures.ofWebsite(serverUrl, it).await() }
 		}
 	Tile(
 		title,

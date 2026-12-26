@@ -13,7 +13,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.bittery.mobile.R
 import com.bittery.mobile.core.CoreClient
+import com.bittery.mobile.core.problem
+import com.bittery.mobile.core.answer
 import com.bittery.mobile.core.observeOpen
+import com.bittery.mobile.core.protocol.ActivityKind
 import com.bittery.mobile.core.protocol.DraftPlace
 import com.bittery.mobile.core.protocol.EditableItemDraft
 import com.bittery.mobile.core.protocol.ItemCategory
@@ -163,7 +166,7 @@ class EntryViewModel(
 
 	private suspend fun open(itemId: String) {
 		val opened = read(itemId) { true }
-		val key = if (opened.content.hasTotp) answerTo(RuntimeRequest.ItemTotpKey(accountId, itemId)) as? RuntimeResponse.ItemTotpKey else null
+		val key = if (opened.content.hasTotp) core.answer(RuntimeRequest.ItemTotpKey(accountId, itemId)) as? RuntimeResponse.ItemTotpKey else null
 		begin(opened, opened.content.data.editable(key?.key))
 	}
 
@@ -193,8 +196,11 @@ class EntryViewModel(
 			delay(PAUSE_MS)
 			val place = itemId?.let(DraftPlace::Item) ?: DraftPlace.New(form.category)
 			// It only helps. The form works without it.
-			if (writing.form != null) answerTo(RuntimeRequest.KeepDraft(accountId, Json.encodeToString(KeptForm(before, start, writing.form, hadFiles = areFilesGone || hasNewFiles)), place, form.vaultId.orEmpty()))
-			else if (isKept) answerTo(RuntimeRequest.DropDraft(accountId))
+			if (writing.form != null) {
+				core.answer(RuntimeRequest.KeepDraft(accountId, Json.encodeToString(KeptForm(before, start, writing.form, hadFiles = areFilesGone || hasNewFiles)), place, form.vaultId.orEmpty()))
+				// Android tells the window of a touch, but not of a key on the screen.
+				core.answer(RuntimeRequest.RecordActivity(accountId, ActivityKind.Interaction))
+			} else if (isKept) core.answer(RuntimeRequest.DropDraft(accountId))
 			isKept = writing.form != null
 		}
 	}
@@ -236,7 +242,7 @@ class EntryViewModel(
 	private fun help() {
 		viewModelScope.launch {
 			snapshotFlow { Triple(form.vaultId, form.category, form.text(Line.Title).text.toString()) }.collectLatest { (vaultId, category, title) ->
-				val answer = vaultId?.let { answerTo(RuntimeRequest.CountTwins(accountId, category, title, it)) }
+				val answer = vaultId?.let { core.answer(RuntimeRequest.CountTwins(accountId, category, title, it)) }
 				twins = (answer as? RuntimeResponse.TwinsCounted)?.count?.toInt() ?: 0
 			}
 		}
@@ -276,7 +282,7 @@ class EntryViewModel(
 	}
 
 	private suspend fun suggestions(written: WrittenLine?): ItemSuggestions? =
-		(answerTo(RuntimeRequest.SuggestItemValues(accountId, form.vaultId.orEmpty(), written)) as? RuntimeResponse.ItemValuesSuggested)?.suggestions
+		(core.answer(RuntimeRequest.SuggestItemValues(accountId, form.vaultId.orEmpty(), written)) as? RuntimeResponse.ItemValuesSuggested)?.suggestions
 
 	private fun EntryForm.guess(line: Line, text: String?) {
 		val now = text(line).text.toString()
@@ -294,7 +300,7 @@ class EntryViewModel(
 
 	/** From a camera or a clipboard. Answers whether [link] sets up one-time codes. */
 	suspend fun readLink(link: String): Boolean {
-		val setup = (answerTo(RuntimeRequest.ReadTotpLink(link)) as? RuntimeResponse.TotpLinkRead)?.setup ?: return false
+		val setup = (core.answer(RuntimeRequest.ReadTotpLink(link)) as? RuntimeResponse.TotpLinkRead)?.setup ?: return false
 		fun write(line: Line, text: String?) {
 			if (!text.isNullOrEmpty()) form.text(line).setTextAndPlaceCursorAtEnd(text)
 		}
@@ -317,6 +323,11 @@ class EntryViewModel(
 		val vaultId = form.vaultId?.takeIf { it in vaultIds || it == before?.content?.vaultId }
 		if (vaultId == null) {
 			form.isVaultMissing = true
+			return null
+		}
+		// To Core an empty key means that the stored one stays, and here somebody has emptied it.
+		if (before != null && form.category == ItemCategory.Authenticator && form.text(Line.CodeKey).text.isBlank()) {
+			form.problem = Line.CodeKey
 			return null
 		}
 		isSaving = true
@@ -365,7 +376,11 @@ class EntryViewModel(
 					null
 				}
 				answer is RuntimeResponse.ItemEditNotSaved -> Saved.NotSaved(checkNotNull(opened).content.itemId)
-				opened == null -> send(form.files.toList(), Saved.Done((answer as RuntimeResponse.Accepted).itemId, title))
+				opened == null -> {
+					// Its files may wait for another try, and after a Lock the form would come back as if nothing were saved.
+					core.answer(RuntimeRequest.DropDraft(accountId))
+					send(form.files.toList(), Saved.Done((answer as RuntimeResponse.Accepted).itemId, title))
+				}
 				!isMoving || !areFilesChanged -> Saved.Done(opened.content.itemId, title)
 				else -> {
 					// It is there with all that somebody wrote, and that is not sent again. Its files follow, so nobody
@@ -400,19 +415,19 @@ class EntryViewModel(
 			val before = namesBefore[file.id]
 			when {
 				file in form.removed -> {
-					codeOf(core.request(RuntimeRequest.DeleteAttachment(accountId = accountId, attachmentId = file.id, vaultId = movedTo)))?.let { return it }
+					core.request(RuntimeRequest.DeleteAttachment(accountId = accountId, attachmentId = file.id, vaultId = movedTo)).problem?.let { return it }
 					form.removed -= file
 					form.files -= file
 				}
 				file.new != null -> {
 					val outcome = upload(itemId, file)
 					val id = ((outcome as? RuntimeOutcome.Succeeded)?.value as? RuntimeResponse.AttachmentUploaded)?.attachmentId
-					if (id == null) return codeOf(outcome) ?: RuntimeErrorCode.InvariantViolation
+					if (id == null) return outcome.problem ?: RuntimeErrorCode.InvariantViolation
 					namesBefore = namesBefore + (id to file.shownName)
 					form.files[form.files.indexOf(file)] = AttachedFile(id, file.shownName, file.size)
 				}
 				name.isNotEmpty() && name != before -> {
-					codeOf(core.request(RuntimeRequest.RenameAttachment(accountId = accountId, attachmentId = file.id, name = name, vaultId = movedTo)))?.let { return it }
+					core.request(RuntimeRequest.RenameAttachment(accountId = accountId, attachmentId = file.id, name = name, vaultId = movedTo)).problem?.let { return it }
 					namesBefore = namesBefore + (file.id to name)
 				}
 			}
@@ -437,7 +452,7 @@ class EntryViewModel(
 	/** The Item does not wait for its files. Whatever does not arrive stays here for another try. */
 	private suspend fun send(files: List<AttachedFile>, item: Saved.Done): Saved? {
 		files.forEachIndexed { index, file ->
-			val code = codeOf(upload(item.itemId, file)) ?: return@forEachIndexed
+			val code = upload(item.itemId, file).problem ?: return@forEachIndexed
 			// The Server has refused the Item itself, so no file can ever get to it.
 			if (code == RuntimeErrorCode.NotApplied || code == RuntimeErrorCode.AuthorityMissing) return Saved.NotSaved(item.itemId, hadFiles = true)
 			val isUnreachable = code == RuntimeErrorCode.ConnectionRequired || code == RuntimeErrorCode.RetryableTransport
@@ -460,11 +475,6 @@ class EntryViewModel(
 	}
 
 	private val AttachedFile.shownName get() = name.text.trim().toString().ifEmpty { new?.name.orEmpty() }
-
-	private fun codeOf(outcome: RuntimeOutcome) = (outcome as? RuntimeOutcome.Failed)?.value?.code
-
-	private suspend fun answerTo(request: RuntimeRequest): RuntimeResponse? =
-		(core.request(request) as? RuntimeOutcome.Succeeded)?.value
 
 	// Below everything that it needs, because it begins at once.
 	init {

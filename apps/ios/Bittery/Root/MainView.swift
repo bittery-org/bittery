@@ -88,7 +88,7 @@ struct MainView: View {
 			let before = items.places
 			items = ItemsModel(core: core, accountId: account.accountId, place: place, places: before)
 		}
-		.showing(opened)
+		.showing(opened, messages)
 		// Sheets need them, too.
 		.environment(copier)
 		.environment(\.pictures, pictures)

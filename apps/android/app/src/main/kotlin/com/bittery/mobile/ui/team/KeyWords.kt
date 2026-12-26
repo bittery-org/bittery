@@ -23,6 +23,7 @@ import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.unit.dp
 import com.bittery.mobile.R
 import com.bittery.mobile.core.CoreClient
+import com.bittery.mobile.core.problem
 import com.bittery.mobile.core.protocol.RuntimeErrorCode
 import com.bittery.mobile.core.protocol.RuntimeOutcome
 import com.bittery.mobile.core.protocol.RuntimeRequest
@@ -47,7 +48,7 @@ import com.bittery.mobile.ui.vaults.firstNameOf
 @Composable
 fun KeyWords(core: CoreClient, accountId: String, userId: String?, isSmall: Boolean = false) {
 	val outcome by produceState<RuntimeOutcome?>(null, userId) { value = core.request(RuntimeRequest.ReadKeyWords(accountId = accountId, userId = userId)) }
-	val code = (outcome as? RuntimeOutcome.Failed)?.value?.code
+	val code = outcome?.problem
 	if (code != null) return Problem(stringResource(if (code == RuntimeErrorCode.ConnectionRequired || code == RuntimeErrorCode.RetryableTransport) R.string.key_words_offline else code.text))
 	val words = ((outcome as? RuntimeOutcome.Succeeded)?.value as? RuntimeResponse.KeyWordsRead)?.words
 	// The other person may use Bittery in the other language, and both have to see the same words.

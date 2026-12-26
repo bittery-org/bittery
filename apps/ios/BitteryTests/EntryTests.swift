@@ -41,7 +41,7 @@ struct EntryTests {
 	}
 
 	/// What Core answers comes a moment later.
-	private func until(_ isTrue: () -> Bool) async { while !isTrue() { await Task.yield() } }
+	private func until(_ isTrue: () -> Bool) async { while !isTrue(), !Task.isCancelled { await Task.yield() } }
 
 	@Test(.timeLimit(.minutes(1))) func aNameBringsItsWebsiteUntilSomebodyWritesOneThemselves() async {
 		let model = new()
@@ -161,7 +161,7 @@ struct EntryTests {
 		let model = EntryModel(core: core, accountId: "lena", messages: Messages(), draft: EntryDraft(category: .secureNote, vaultId: "privat", title: "Door"))
 		model.write(.note, "Below the mat")
 		let saving = Task { await model.save() }
-		while await !core.isAsked { await Task.yield() }
+		while await !core.isAsked, !Task.isCancelled { await Task.yield() }
 		model.write(.note, "In the shed")
 		model.change { $0.tags = ["House"] }
 		// It would close with the form and be gone.
@@ -325,7 +325,7 @@ struct EntryTests {
 		await model.trash()
 		#expect(model.isGone)
 		messages.shown?.undo?()
-		while await core.requests.count < 2 { await Task.yield() }
+		while await core.requests.count < 2, !Task.isCancelled { await Task.yield() }
 		#expect(await core.requests == [
 			.trashItem(accountId: "lena", itemId: "shop"), .restoreItem(accountId: "lena", itemId: "shop"),
 		])
@@ -384,10 +384,22 @@ struct EntryTests {
 		#expect(OpenedItem(content: shop(data: .login(data: data), hasTotp: false), listed: .github).page?.absoluteString == page)
 	}
 
+	/// The rest of it can be a secret, and the Server hears nothing of that. The same table is in the tests for Android.
+	@Test(arguments: [
+		("shop.example", "shop.example"), (" https://www.shop.example/login ", "www.shop.example"),
+		("https://intern.kunde.example/reset?token=abc.def", "intern.kunde.example"), ("shop.example?token=abc.def", "shop.example"),
+		("shop.example#abc.def", "shop.example"), ("https://lena:secret@shop.example/", "shop.example"), ("lena@shop.example", "shop.example"),
+		("http://nas.home:5001/photos", "nas.home"), ("netflix", nil), ("https://", nil), ("two words.example", nil), ("", nil),
+	] as [(String, String?)])
+	func onlyTheNameOfAWebsiteIsAskedForItsPicture(website: String, host: String?) {
+		#expect(hostIn(website) == host)
+	}
+
 	/// Keeps one form over a Lock, as Core does.
 	private actor KeepingCore: CoreClient {
 		private(set) var draft: FormDraft?
 		private(set) var saved: [RuntimeRequest] = []
+		private(set) var uses = 0
 		private let item: ItemProjection?
 		private let isSlow: Bool
 		private(set) var isAsked = false
@@ -404,6 +416,7 @@ struct EntryTests {
 			switch request {
 			case .keepDraft(_, let content, let place, let vaultId): draft = FormDraft(content: content, place: place, vaultId: vaultId)
 			case .dropDraft: draft = nil
+			case .recordActivity("lena", .interaction): uses += 1
 			case .readDraft: return .succeeded(.draftRead(draft: draft))
 			case .updateItem, .createItem:
 				saved.append(request)
@@ -440,13 +453,26 @@ struct EntryTests {
 		#expect(await EntryModel.reopened(core: core, accountId: "lena", messages: Messages(), writable: ["privat"]) == nil)
 	}
 
+	/// The keyboard has a window of its own, and nobody sees a touch there.
+	@Test func whoeverOnlyTypesIsThereAsWell() async {
+		let core = KeepingCore()
+		let model = EntryModel(core: core, accountId: "lena", messages: Messages(), draft: EntryDraft(category: .login, vaultId: "privat"))
+		await model.keep()
+		#expect(await core.uses == 0)
+		for title in ["Shop", "Shop in town"] {
+			model.write(.title, title)
+			await model.keep()
+		}
+		#expect(await core.uses == 2)
+	}
+
 	@Test(.timeLimit(.minutes(1))) func aFormThatIsClosedWhileCoreKeepsItIsGone() async {
 		let core = KeepingCore(isSlow: true)
 		let model = EntryModel(core: core, accountId: "lena", messages: Messages(), draft: EntryDraft(category: .login, vaultId: "privat"))
 		model.write(.title, "Shop")
 		// The page has this task, and it ends with the page.
 		let keeping = Task { await model.keep() }
-		while await !core.isAsked { await Task.yield() }
+		while await !core.isAsked, !Task.isCancelled { await Task.yield() }
 		keeping.cancel()
 		await model.close()
 		await keeping.value

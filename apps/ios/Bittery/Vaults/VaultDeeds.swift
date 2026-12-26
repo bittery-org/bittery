@@ -160,7 +160,7 @@ final class VaultDeeds {
 	func goesWith(_ vault: VaultProjection) async -> Goes? {
 		switch await core.request(.countVaultItems(accountId: accountId, vaultId: vault.vaultId)) {
 		case .succeeded(.vaultItemsCounted(let items, let trashed)): return Goes(items: items, trashed: trashed)
-		case .failed(let error): messages.problem(error.code.text)
+		case .failed(let error): messages.problem(error.text)
 		case .succeeded: messages.problem(.mobileErrorUnexpected)
 		}
 		return nil

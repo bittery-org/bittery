@@ -169,9 +169,8 @@ private struct NameLine: View {
 			}
 		}
 		.task(id: model.draft[.website]) {
-			let address = model.draft[.website].trimmingCharacters(in: .whitespaces)
 			if website != nil { try? await Task.sleep(for: .milliseconds(350)) }
-			if !Task.isCancelled { website = address.wholeMatch(of: /(?:https?:\/\/)?((?:[^\s.:\/]+\.)+[a-z]{2,})(?:\/.*)?/).map { String($0.output.1) } ?? "" }
+			if !Task.isCancelled { website = hostIn(model.draft[.website]) ?? "" }
 		}
 		.id(TextName.title)
 		.task(id: [model.draft[.title], model.draft.vaultId, "\(model.draft.category)"]) { await model.countTwins() }
@@ -294,4 +293,11 @@ extension ItemCategory {
 		case .authenticator: .itemNewAuthenticator
 		}
 	}
+}
+
+/// The name of a website that somebody writes, for its picture.
+func hostIn(_ website: String) -> String? {
+	website.trimmingCharacters(in: .whitespaces)
+		.wholeMatch(of: /(?:https?:\/\/)?(?:[^\s\/?#@]*@)?((?:[^\s.:\/?#@]+\.)+[^\s.:\/?#@]{2,})(?::\d*)?(?:[\/?#].*)?/.ignoresCase())
+		.map { String($0.output.1) }
 }

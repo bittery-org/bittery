@@ -8,6 +8,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.bittery.mobile.R
 import com.bittery.mobile.core.CoreClient
+import com.bittery.mobile.core.answer
 import com.bittery.mobile.core.protocol.MyTeamInvitation
 import com.bittery.mobile.core.protocol.NamedVaultAccess
 import com.bittery.mobile.core.protocol.RuntimeErrorCode
@@ -92,8 +93,8 @@ class TeamViewModel(
 
 	fun loadInvitations() =
 		viewModelScope.launch {
-			val answer = core.request(RuntimeRequest.ListMyTeamInvitations(accountId)) as? RuntimeOutcome.Succeeded
-			(answer?.value as? RuntimeResponse.MyTeamInvitations)?.let { invitations = it.invitations }
+			val answer = core.answer(RuntimeRequest.ListMyTeamInvitations(accountId)) as? RuntimeResponse.MyTeamInvitations
+			answer?.let { invitations = it.invitations }
 		}
 
 	fun answer(invitation: MyTeamInvitation, isAccepted: Boolean) =
@@ -214,14 +215,14 @@ class TeamViewModel(
 
 	/** How many passwords somebody could see in these Vaults. */
 	suspend fun countPasswordsSeen(vaultIds: List<String>): Int {
-		val answer = core.request(RuntimeRequest.CountPasswordsSeen(accountId, vaultIds)) as? RuntimeOutcome.Succeeded
-		return (answer?.value as? RuntimeResponse.PasswordsSeenCounted)?.count?.toInt() ?: 0
+		val answer = core.answer(RuntimeRequest.CountPasswordsSeen(accountId, vaultIds)) as? RuntimeResponse.PasswordsSeenCounted
+		return answer?.count?.toInt() ?: 0
 	}
 
 	/** All Vaults, Devices and links of somebody, or nothing when the Server does not say it. */
 	suspend fun readAccess(userId: String): TeamMemberAccess? {
-		val answer = core.request(RuntimeRequest.ReadTeamMemberAccess(accountId, userId)) as? RuntimeOutcome.Succeeded
-		return (answer?.value as? RuntimeResponse.TeamMemberAccessAnswer)?.access
+		val answer = core.answer(RuntimeRequest.ReadTeamMemberAccess(accountId, userId)) as? RuntimeResponse.TeamMemberAccessAnswer
+		return answer?.access
 	}
 
 	/** Something that changes the Team. Afterwards it is asked for again, whatever became of it. */

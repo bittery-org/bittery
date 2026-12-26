@@ -52,7 +52,7 @@ struct RealCoreTests {
 
 	@Test(.timeLimit(.minutes(1))) func manyCanComeAndGo() async throws {
 		let core = client()
-		for _ in 0..<200 { _ = try await first(core) }
+		for _ in 0..<200 { #expect(try await first(core)?.accounts.isEmpty == true) }
 		await core.shutdown()
 		try clean()
 	}
