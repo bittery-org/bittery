@@ -8,7 +8,12 @@ import { Quality, RecipeFields, usePasswordMaker } from "./password-maker";
 import { useEntry } from "./use-entry-form";
 
 /** A password: written, pasted or made. What is new is judged, and the generator opens below its field. */
-export function PasswordLine() {
+export function PasswordLine({
+	isShort = false,
+}: {
+	/** There is no room beside the field, so its button is a sign in it. */
+	isShort?: boolean;
+}) {
 	const { m } = useI18n();
 	const { isNew, start, writeMade } = useEntry();
 	const text = useText("password");
@@ -79,10 +84,12 @@ export function PasswordLine() {
 					// Whoever goes into a password that Bittery has made wants another one.
 					onFocus={(event) => recipe && event.currentTarget.select()}
 				>
-					{isNew && recipe && (
+					{(isNew ? recipe : isShort) && (
 						<IconButton
-							autoFocus
-							label={m.form_password_another()}
+							autoFocus={isNew}
+							label={
+								recipe ? m.form_password_another() : m.form_password_generate()
+							}
 							onClick={() => void make(recipe)}
 							className="text-ink-quiet"
 						>
@@ -90,7 +97,7 @@ export function PasswordLine() {
 						</IconButton>
 					)}
 				</SecretInput>
-				{!isNew && (
+				{!isNew && !isShort && (
 					<Button
 						onClick={() => void make(recipe)}
 						data-testid="make-password"

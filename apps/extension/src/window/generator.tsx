@@ -19,7 +19,8 @@ import {
 } from "@bittery/ui";
 import { IconRefresh } from "@bittery/ui/icons";
 import { useEffect } from "react";
-import { Page } from "./frame";
+import { Surface } from "@/look/surface";
+import { Foot, Page } from "./frame";
 import { fillIn, type PageBelow } from "./page";
 
 const PLACE = "generator";
@@ -76,31 +77,33 @@ export function Generator({
 	};
 	return (
 		<Page title={m.window_generator()} onBack={onBack}>
-			<div className="flex min-h-24 items-center gap-2 rounded-box bg-paper py-3 pr-2 pl-4 shadow-paper">
-				<span className="min-w-0 flex-1" data-testid="made-password">
-					{made && <Secret>{made.password}</Secret>}
-				</span>
-				<IconButton
-					autoFocus
-					label={m.form_password_another()}
-					onClick={() => void make()}
-					className="text-ink-quiet"
-				>
-					<IconRefresh />
-				</IconButton>
-			</div>
-			<div className="min-h-8 px-4 pt-2 text-small">
-				{made && <Quality password={made.password} made={made} hasLength />}
-			</div>
-			<RecipeFields maker={maker} className="mt-2 px-4" />
-			<div className="px-4 pt-5 pb-3 text-small">
+			<Surface className="p-3 pb-2.5">
+				<div className="flex min-h-16 items-center gap-2 rounded-in bg-well py-3 pr-2.5 pl-4 shadow-well">
+					<span className="min-w-0 flex-1" data-testid="made-password">
+						{made && <Secret>{made.password}</Secret>}
+					</span>
+					<IconButton
+						autoFocus
+						label={m.form_password_another()}
+						onClick={() => void make()}
+					>
+						<IconRefresh />
+					</IconButton>
+				</div>
+				<div className="px-1">
+					<div className="flex min-h-9 items-center text-small">
+						{made && <Quality password={made.password} made={made} hasLength />}
+					</div>
+					<RecipeFields hasLines maker={maker} className="*:first:border-t-0" />
+				</div>
+			</Surface>
+			<div className="px-7 pt-4 pb-3 text-small [--color-ink-quiet:var(--color-ink-soft)] [&_button]:text-ink-soft">
 				<MadeEarlier now={made?.password ?? ""} />
 			</div>
-			<footer className="sticky bottom-0 -mx-4 mt-auto flex justify-end gap-1.5 border-t bg-page px-4 py-3">
+			<Foot className="flex-wrap justify-end gap-2 px-4 pt-3 pb-4">
 				{canUse && (
 					<Button
 						variant="main"
-						size="big"
 						disabled={made === null}
 						onClick={() => made && void use(made.password)}
 					>
@@ -110,7 +113,6 @@ export function Generator({
 				<Button
 					{...useCopied(PLACE)}
 					variant={canUse ? "normal" : "main"}
-					size="big"
 					disabled={made === null}
 					onClick={() => made && void copy(made.password)}
 					className="group/copy"
@@ -118,7 +120,7 @@ export function Generator({
 					<CopySign />
 					{m.item_copy()}
 				</Button>
-			</footer>
+			</Foot>
 		</Page>
 	);
 }

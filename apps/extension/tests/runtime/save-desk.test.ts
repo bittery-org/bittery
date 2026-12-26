@@ -6,10 +6,23 @@ import { until } from "../until";
 const origin = "https://kornblume.example";
 const typed = { userName: "mira", password: "typed secret" };
 const NEW = { type: "new", accountId: "a", vaultId: "home" };
+const vault = { color: "teal", icon: "house", imageUrl: null };
 const VAULTS = [
-	{ vaultId: "home", name: "Private", role: "owner", members: [{}] },
-	{ vaultId: "read", name: "Read only", role: "read-only", members: [{}, {}] },
-	{ vaultId: "team", name: "Team", role: "member", members: [{}, {}, {}] },
+	{ ...vault, vaultId: "home", name: "Private", role: "owner", members: [{}] },
+	{
+		...vault,
+		vaultId: "read",
+		name: "Read only",
+		role: "read-only",
+		members: [{}, {}],
+	},
+	{
+		...vault,
+		vaultId: "team",
+		name: "Team",
+		role: "member",
+		members: [{}, {}, {}],
+	},
 ];
 /** Long enough for the desk to look a few times. Only for what does not happen. */
 const wait = (ms = 25) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -35,6 +48,8 @@ function setUp({ saidAfterMs = 0 } = {}) {
 		looks: Promise.resolve(),
 		/** How often the desk has looked at the tab. */
 		tabLooks: 0,
+		/** And how often it has read all Items. */
+		reads: 0,
 		session: "unlocked",
 		/** The Accounts whose Vaults are still on the way. */
 		waitsFor: [] as string[],
@@ -53,6 +68,7 @@ function setUp({ saidAfterMs = 0 } = {}) {
 		}),
 		items: (accountId: string) => ({
 			subscribe: (listener: () => void) => {
+				state.reads += 1;
 				arrivals.add(listener);
 				return () => arrivals.delete(listener);
 			},
@@ -191,8 +207,8 @@ test("it asks once the page has gone on, and never says the password", async () 
 		host: "kornblume.example",
 		userName: "mira",
 		places: [
-			{ accountId: "a", vaultId: "home", name: "Private", people: 1 },
-			{ accountId: "a", vaultId: "team", name: "Team", people: 3 },
+			{ accountId: "a", vaultId: "home", name: "Private", vault, people: 1 },
+			{ accountId: "a", vaultId: "team", name: "Team", vault, people: 3 },
 		],
 		suggested: 0,
 	});
@@ -262,6 +278,19 @@ test("what somebody typed is not lost when something fails once", async () => {
 	send(typed);
 	expect((await question()).content.type).toBe("save");
 	expect(state.tabLooks).toBeGreaterThan(2);
+});
+
+test("while the question stands there, nobody reads all Items again and again", async () => {
+	const { state, send, question } = setUp();
+	const login = { accountId: "a", itemId: "old", vaultId: "home" };
+	state.answer = { type: "changed", logins: [login] };
+	send(typed);
+	expect((await question("change"))?.content).toMatchObject({
+		logins: [{ vault }],
+	});
+	const { reads, tabLooks } = state;
+	await until(() => state.tabLooks > tabLooks + 3);
+	expect(state.reads).toBe(reads);
 });
 
 test("a changed login gets its old password again", async () => {

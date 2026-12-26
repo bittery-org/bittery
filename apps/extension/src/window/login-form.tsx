@@ -17,14 +17,21 @@ import {
 } from "@bittery/app/for-extension";
 import { creatableVaults } from "@bittery/client-runtime/presentation";
 import { useI18n } from "@bittery/i18n/react";
-import { Button, toast } from "@bittery/ui";
+import { Button, cn, toast } from "@bittery/ui";
 import { IconTrash } from "@bittery/ui/icons";
 import { useEffect, useState } from "react";
+import { surface } from "@/look/surface";
 import { Page } from "./frame";
 import { fillIn, hasFieldsFor, type PageBelow } from "./page";
 
-const look =
-	"flex-1 content-start [--form-label:var(--spacing-label)] has-[[data-slot=field-aside]]:[--form-aside:1.875rem]";
+const look = {
+	className:
+		"flex flex-1 flex-col px-4 [--form-label:7rem] [--sheet-inset:1rem] has-[[data-slot=field-aside]]:[--form-aside:2rem] [&_[data-slot=dialog-footer]]:pb-4",
+	linesClassName: cn(
+		surface,
+		"-mx-1 mb-auto grid gap-2 p-3 pl-4 [&_label]:text-ink-soft [&_small]:text-ink-soft",
+	),
+};
 
 /** Any click beside the window closes it, so nothing waits for somebody to pause. */
 const AT_ONCE = 0;
@@ -83,7 +90,7 @@ export function NewLogin({
 				isShort
 				form={form}
 				testId="window-new-login"
-				className={look}
+				{...look}
 				saveWord={isForPage ? m.window_save_and_fill() : undefined}
 				onCancel={back}
 				onSave={async (finished) => {
@@ -172,20 +179,21 @@ function EditForm({
 				isShort
 				form={form}
 				testId="window-edit-login"
-				className={look}
+				{...look}
 				onCancel={back}
 				onSave={(finished) => onSave(form.changeOf(finished), form.files)}
-			>
-				<Button
-					variant="quiet"
-					onClick={trash}
-					disabled={isBusy}
-					className="-ml-3 justify-self-start"
-				>
-					<IconTrash />
-					{m.item_delete()}
-				</Button>
-			</EntryForm>
+				aside={
+					<Button
+						variant="quiet"
+						onClick={trash}
+						disabled={isBusy}
+						className="-ml-0.75"
+					>
+						<IconTrash />
+						{m.item_delete()}
+					</Button>
+				}
+			/>
 		</Page>
 	);
 }

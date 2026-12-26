@@ -1,7 +1,7 @@
 import { useI18n } from "@bittery/i18n/react";
-import { Button } from "@bittery/ui";
-import { IconAtSign, IconCheck, IconKey } from "@bittery/ui/icons";
+import { IconAtSign, IconCheck, IconPasskey } from "@bittery/ui/icons";
 import type { PointContent } from "@/runtime/list-messages";
+import { Said } from "./question";
 
 /** While somebody shows the fields: which one comes next, and at the end for which address it counts. */
 export function Pointing({
@@ -12,31 +12,28 @@ export function Pointing({
 	onCancel: () => void;
 }) {
 	const { m } = useI18n();
+	const cancel = { word: m.cancel(), onClick: onCancel };
+	if (step === "done")
+		return (
+			<Said sign={<IconCheck className="text-good" />} testId="pointing">
+				{m.point_done({ host })}
+			</Said>
+		);
 	return (
-		<div
-			role="status"
-			data-testid="pointing"
-			className="flex min-h-8 items-center gap-2.5 px-3 text-pretty text-small"
+		<Said
+			sign={
+				step === "password" ? (
+					<IconPasskey className="text-ink-soft" />
+				) : (
+					<IconAtSign className="text-ink-soft" />
+				)
+			}
+			action={cancel}
+			testId="pointing"
 		>
-			{step === "done" ? (
-				<IconCheck className="shrink-0 text-good" />
-			) : step === "password" ? (
-				<IconKey className="shrink-0 text-ink-soft" />
-			) : (
-				<IconAtSign className="shrink-0 text-ink-soft" />
-			)}
-			<span className="min-w-0 flex-1 py-1.5 leading-4.5 [overflow-wrap:anywhere]">
-				{step === "done"
-					? m.point_done({ host })
-					: step === "password"
-						? m.point_password()
-						: m.point_user_name()}
+			<span className="font-normal text-small leading-4.5">
+				{step === "password" ? m.point_password() : m.point_user_name()}
 			</span>
-			{step !== "done" && (
-				<Button variant="quiet" onClick={onCancel} className="-mr-3">
-					{m.cancel()}
-				</Button>
-			)}
-		</div>
+		</Said>
 	);
 }

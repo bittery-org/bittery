@@ -15,7 +15,7 @@ const writing =
 /** For the field and for its painted copy, so that both break their lines at the same letters. */
 const wrapping = cn(
 	writing,
-	"col-start-1 row-start-1 min-h-9 whitespace-pre-wrap py-2 pr-10 pl-3 leading-5 [overflow-wrap:anywhere] phone:min-h-11 phone:py-2.75 phone:pr-12 phone:pl-4 phone:leading-5.5",
+	"col-start-1 row-start-1 min-h-9 whitespace-pre-wrap py-2 pr-10 pl-(--secret-edge,0.75rem) leading-5 [overflow-wrap:anywhere] phone:min-h-11 phone:py-2.75 phone:pr-12 phone:pl-4 phone:leading-5.5",
 	"phone:group-data-word-inside/field:min-h-14 phone:group-data-word-inside/field:pt-6.75 phone:group-data-word-inside/field:pb-1.75",
 	"group-data-tall/field:min-h-14 group-data-tall/field:pt-7 group-data-tall/field:pb-2 group-data-tall/field:pl-4",
 );
@@ -45,6 +45,8 @@ export function SecretInput({
 	const { m } = useI18n();
 	const [isUncovered, setIsUncovered] = useState(false);
 	const isShown = isOpen || isUncovered;
+	/** A sign beside the eye needs room as well. */
+	const room = children && !isOpen && "pr-17";
 	// An import can bring a secret with several lines. A field of one line would drop their ends.
 	const hasLines = /[\r\n]/.test(value);
 	const hasDots =
@@ -69,6 +71,7 @@ export function SecretInput({
 							wrapping,
 							"h-full resize-none overflow-hidden text-transparent caret-ink placeholder:font-sans placeholder:text-row phone:h-full phone:group-data-word-inside/field:h-full group-data-tall/field:h-full",
 							!isShown && "text-ink-soft [-webkit-text-security:disc]",
+							room,
 							className,
 						)}
 						{...props}
@@ -79,6 +82,7 @@ export function SecretInput({
 							wrapping,
 							"pointer-events-none z-1",
 							!isShown && "invisible",
+							room,
 						)}
 					>
 						<ColoredSecret>{value}</ColoredSecret>
@@ -92,8 +96,9 @@ export function SecretInput({
 					onValueChange={onValueChange}
 					className={cn(
 						writing,
-						"pr-10 placeholder:font-sans placeholder:text-row phone:pr-12",
+						"pr-10 pl-(--secret-edge,0.75rem) placeholder:font-sans placeholder:text-row phone:pr-12",
 						hasDots && "text-transparent caret-ink",
+						room,
 						className,
 					)}
 					{...props}
@@ -104,12 +109,12 @@ export function SecretInput({
 					aria-hidden
 					className={cn(
 						writing,
-						"pointer-events-none absolute inset-0 flex items-center px-3 phone:px-4 phone:group-data-word-inside/field:pt-5 group-data-tall/field:px-4 group-data-tall/field:pt-5",
+						"pointer-events-none absolute inset-0 flex items-center px-(--secret-edge,0.75rem) phone:px-4 phone:group-data-word-inside/field:pt-5 group-data-tall/field:px-4 group-data-tall/field:pt-5",
 					)}
 				>
 					{/* One dot for each sign, as wide as a sign of this writing is. */}
 					<span
-						className="h-1.25 bg-[radial-gradient(circle,var(--color-ink-soft)_0.15625rem,transparent_0.1875rem)] bg-[length:0.6em_100%]"
+						className="h-1.25 bg-[radial-gradient(circle,var(--color-dot)_0.15625rem,transparent_0.1875rem)] bg-[length:0.6em_100%]"
 						style={{ width: `${value.length * 0.6}em` }}
 					/>
 				</span>

@@ -10,7 +10,7 @@ import { hasEncryption, hostOf } from "../lib/address";
 import { type CodeTarget, targetsFor, withCodes } from "./code-desk";
 import { type FillKind, KIND_OF } from "./fill-messages";
 import type { ListContent, ListRow } from "./list-messages";
-import { ready } from "./store";
+import { faceOf, ready } from "./store";
 import { whoseOf } from "./whose";
 
 type Client = Pick<
@@ -199,11 +199,7 @@ function listOf(
 			at,
 			title: it.title,
 			note: [it.note, vault?.name, whose[at]].filter(Boolean).join(" · "),
-			vault: {
-				color: vault?.color ?? "neutral",
-				icon: vault?.icon ?? null,
-				imageUrl: vault?.imageUrl ?? null,
-			},
+			vault: faceOf(vault),
 			losesEncryption: it.losesEncryption ?? false,
 		};
 		return { row, words: plain(`${row.title} ${row.note}`) };
@@ -218,6 +214,7 @@ function listOf(
 			// Of anything else somebody has to read first what it is.
 			marked: entries[0]?.isExact ? 0 : null,
 			rows: rowsFor(all, ""),
+			query: "",
 		},
 	};
 }
@@ -245,5 +242,5 @@ export function filtered(
 	const list = content as ListContent;
 	if (list.type !== "rows" || list.kind !== "login" || !all) return null;
 	const rows = rowsFor(all, text);
-	return rows.length > 0 ? { ...list, rows, marked: null } : null;
+	return rows.length > 0 ? { ...list, rows, marked: null, query: text } : null;
 }

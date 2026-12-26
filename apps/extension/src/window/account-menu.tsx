@@ -47,14 +47,17 @@ export function AccountMenu({
 					{trigger}
 				</MenuTrigger>
 				<MenuContent>
-					<div className="px-2.5 py-2">
+					<div className="w-65 px-3 pt-2 pb-1.5">
 						<b className="block font-strong">{name}</b>
-						<span className="text-ink-quiet text-small">
+						<span className="text-ink-soft text-small">
 							{labelOf(account, accounts)}
 						</span>
 					</div>
 					<MenuSeparator />
-					<OtherAccounts onAdd={onAdd} onChoose={(choose) => choose()} />
+					{/* The small window has no room for a heading above one or two of them. */}
+					<div className="contents [&>p]:sr-only">
+						<OtherAccounts onAdd={onAdd} onChoose={(choose) => choose()} />
+					</div>
 					<MenuSeparator />
 					{children}
 					<MenuItem onClick={() => setIsLeaving(true)}>

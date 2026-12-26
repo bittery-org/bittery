@@ -1,8 +1,11 @@
 /** A frame of the Extension in a website. What is in it neither the page nor this script can read. */
 
+import type { Brightness } from "../lib/ground";
 import { onPixelRatio } from "../lib/pixel-ratio";
+import { GUEST_RADIUS, guestLook } from "../look/guest";
 import {
 	type FromListPage,
+	type HelloFrame,
 	MOVED,
 	type OpenList,
 	type PointStep,
@@ -83,6 +86,8 @@ export function standOnTop(): { host: HTMLElement; layer: HTMLElement } {
 export async function openFrame(
 	what: OpenList,
 	layer: HTMLElement,
+	/** Of the website. `null` takes the setting of Bittery, which this script does not know. */
+	brightness: Brightness | null,
 	hears: Hears,
 ): Promise<OpenFrame> {
 	const port = await connectToRuntime(LIST_PORT);
@@ -104,11 +109,13 @@ export async function openFrame(
 			case "show": {
 				element.title = "Bittery";
 				// Before it has drawn itself it would be an empty box, as high as the browser makes any frame.
-				element.style.cssText =
-					"position:absolute;border:0;color-scheme:normal;background:none;border-radius:16px;box-shadow:0 0 0 1px #0000001a,0 8px 28px #0003;opacity:0;pointer-events:none;";
+				element.style.cssText = `position:absolute;border:0;color-scheme:normal;background:none;border-radius:${GUEST_RADIUS};box-shadow:${guestLook[brightness ?? "light"].shadow};opacity:0;pointer-events:none;`;
 				// Only the Extension itself can read this, whatever the page puts there.
 				element.onload = () =>
-					element.contentWindow?.postMessage(message.id, origin);
+					element.contentWindow?.postMessage(
+						{ id: message.id, brightness } satisfies HelloFrame,
+						origin,
+					);
 				// The address changes with every start of the browser, so that no website can look whether
 				// Bittery is there. The page in the frame has the origin of the Extension all the same.
 				element.src = chrome.runtime.getURL(LIST_PAGE);

@@ -6,6 +6,7 @@ import {
 	othersInForm,
 	type ShownValue,
 } from "../lib/field-detection/shown";
+import { brightnessInCorner } from "../lib/ground";
 import { fillPage } from "./fill-content";
 import { POINT_AT_FIELDS, type PointAtFields } from "./fill-messages";
 import { type OpenFrame, openFrame, standOnTop } from "./frame";
@@ -13,6 +14,7 @@ import { rememberShown, shownFields } from "./shown-content";
 
 const EDGE_PX = 14;
 const WIDTH_PX = 400;
+const HEIGHT_PX = 48;
 
 let stop: (() => void) | undefined;
 
@@ -28,6 +30,7 @@ async function point(values: readonly ShownValue[]): Promise<void> {
 	stop?.();
 	const [first] = values;
 	if (first === undefined) return;
+	const brightness = brightnessInCorner(WIDTH_PX, HEIGHT_PX);
 	const { host, layer } = standOnTop();
 	layer.style.top = `${EDGE_PX}px`;
 	layer.style.right = `${EDGE_PX}px`;
@@ -65,12 +68,12 @@ async function point(values: readonly ShownValue[]): Promise<void> {
 		await fillPage();
 		frame?.point("done");
 	};
-	frame = await openFrame({ type: "open", kind: "point", step: first }, layer, {
+	const what = { type: "open", kind: "point", step: first } as const;
+	frame = await openFrame(what, layer, brightness, {
 		height: (px) => {
 			if (!frame) return;
 			frame.element.style.width = `${width}px`;
 			frame.element.style.height = `${px}px`;
-			frame.element.style.borderRadius = `${px / 2}px`;
 		},
 		closed: mine,
 	});

@@ -9,7 +9,7 @@ import type {
 	VaultProjection,
 } from "@bittery/client-runtime/protocol";
 import type { CodeLogin, CodeStep } from "./list-messages";
-import { ready } from "./store";
+import { faceOf, ready } from "./store";
 import { whoseOf } from "./whose";
 
 type Client = Pick<
@@ -70,6 +70,7 @@ export async function targetsFor(
 				title,
 				userName: username ?? "",
 				vaultName: vault.name,
+				vault: faceOf(vault),
 				otherPeople: Math.max(vault.members.length - 1, 0),
 			};
 			return [target];

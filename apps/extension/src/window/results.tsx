@@ -14,10 +14,11 @@ import {
 	useRuntimeSession,
 } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
-import { Button, fits } from "@bittery/ui";
+import { Button, cn, fits } from "@bittery/ui";
 import { IconChevronDown, IconPlus } from "@bittery/ui/icons";
 import { type ReactNode, useMemo } from "react";
 import { hostOf } from "@/lib/address";
+import { Surface } from "@/look/surface";
 import { hasFieldsFor, type PageBelow } from "./page";
 import { SimilarPage } from "./warnings";
 
@@ -103,17 +104,16 @@ export function useStart(
 		parts.push(
 			place(
 				"empty",
-				<Nothing title={m.window_empty_title()}>
+				<Nothing
+					title={m.window_empty_title()}
+					action={
+						<Button variant="main" size="wide" onClick={createLogin}>
+							<IconPlus />
+							{m.window_new_login()}
+						</Button>
+					}
+				>
 					{m.window_empty_text()}
-					<Button
-						variant="main"
-						size="big"
-						onClick={createLogin}
-						className="mt-4 w-full"
-					>
-						<IconPlus />
-						{m.window_new_login()}
-					</Button>
 				</Nothing>,
 			),
 		);
@@ -148,7 +148,7 @@ export function useStart(
 			parts.push(
 				place(
 					"all",
-					<Button variant="quiet" onClick={showAll} className="mt-1">
+					<Button variant="quiet" onClick={showAll} className="mx-3.25 mt-1">
 						<IconChevronDown />
 						{m.window_all_for_page({ count: here.length })}
 					</Button>,
@@ -158,12 +158,16 @@ export function useStart(
 		parts.push(
 			place(
 				"nothing",
-				<Nothing title={m.window_nothing_title()}>
+				<Nothing
+					title={m.window_nothing_title()}
+					action={
+						<Button size="wide" onClick={createLogin}>
+							<IconPlus />
+							{m.window_new_login()}
+						</Button>
+					}
+				>
 					{m.window_nothing_text({ host: page.host })}
-					<Button onClick={createLogin} className="mx-auto mt-3 flex">
-						<IconPlus />
-						{m.window_new_login()}
-					</Button>
 				</Nothing>,
 			),
 		);
@@ -171,7 +175,7 @@ export function useStart(
 		parts.push(
 			place(
 				"elsewhere",
-				<div className="mt-1 flex flex-wrap justify-center">
+				<div className="mx-3 mt-1 flex flex-wrap justify-center">
 					{elsewhere.map((account) => (
 						<Button
 							key={account.accountId}
@@ -192,18 +196,31 @@ export function useStart(
 	return {
 		parts,
 		onlyId: here.length === 1 ? here[0]?.id : null,
+		/** Whether this row is a login for the page itself. */
+		isLogin: (id: string | undefined) =>
+			logins.some(({ itemId }) => itemId === id),
 		/** What it was saved for, where that is another service of the same computer. */
 		besideOf: (item: Item) => sameHost.find((it) => it.itemId === item.id),
 		loginOf: (item: Item) => logins.find(({ itemId }) => itemId === item.id),
-		/** Only where it is not the address of the page itself. */
-		addressOf: (item: Item): string | undefined => {
-			const login = [...logins, ...sameHost].find(
-				({ itemId }) => itemId === item.id,
-			);
-			if (login === undefined || login.isExact) return undefined;
-			return [hostOf(login.address), login.userName]
-				.filter(Boolean)
-				.join(" · ");
+		/**
+		 * Whoever is on a website looks for a user name. The address stands there only where it is not the one
+		 * of the page itself, and the title only where they differ.
+		 */
+		wordsOf: (item: Item): { title: string; note: string } | undefined => {
+			const all = [...logins, ...sameHost];
+			const login = all.find(({ itemId }) => itemId === item.id);
+			if (login === undefined) return undefined;
+			const hasTitles = new Set(all.map(({ title }) => title)).size > 1;
+			return {
+				title: login.userName || login.title,
+				note: [
+					!login.isExact && hostOf(login.address),
+					(hasTitles || beside.includes(item)) && login.userName && login.title,
+					login.vaultName,
+				]
+					.filter(Boolean)
+					.join(" · "),
+			};
 		},
 	};
 }
@@ -254,17 +271,37 @@ export function useFound(query: string, vaultId: string | undefined): Part[] {
 	return parts;
 }
 
+/** With something to do about it on a surface, else in the middle of the empty window. */
 const Nothing = ({
 	title,
+	action,
 	children,
 }: {
 	title: string;
+	action?: ReactNode;
 	children: ReactNode;
-}) => (
-	<section className="px-6 pt-10 pb-8 text-center">
-		<h2 className="text-balance font-semibold text-lead">{title}</h2>
-		<div className="mt-1 text-pretty text-ink-soft text-small [overflow-wrap:anywhere]">
-			{children}
-		</div>
-	</section>
-);
+}) => {
+	const words = (
+		<>
+			<h2 className="text-balance font-semibold text-lead tracking-lead">
+				{title}
+			</h2>
+			<p
+				className={cn(
+					"text-ink-soft [overflow-wrap:anywhere]",
+					action ? "mt-0.5 mb-3.5 text-pretty" : "mt-1 text-balance",
+				)}
+			>
+				{children}
+			</p>
+		</>
+	);
+	return action ? (
+		<Surface className="text-center">
+			{words}
+			{action}
+		</Surface>
+	) : (
+		<section className="px-10 pt-10 text-center">{words}</section>
+	);
+};

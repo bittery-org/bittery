@@ -96,9 +96,7 @@ export function HiddenSecret({
 							key={dot}
 							className={cn(
 								"rounded-full",
-								isBig
-									? "size-2 bg-ink phone:size-2.25"
-									: "size-1.25 bg-ink-soft",
+								isBig ? "size-2 bg-ink phone:size-2.25" : "size-dot bg-dot",
 							)}
 						/>
 					))}

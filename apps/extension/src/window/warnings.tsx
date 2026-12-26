@@ -7,24 +7,18 @@ import {
 import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
 import { Button, toast } from "@bittery/ui";
-import { IconCircleAlert, IconTriangleAlert } from "@bittery/ui/icons";
+import { IconTriangleAlert } from "@bittery/ui/icons";
 import { hostOf } from "@/lib/address";
+import { Note, Surface } from "@/look/surface";
 import { differenceOf } from "./difference";
 import { openWebsite, type PageBelow } from "./page";
 
 export function NoEncryption() {
 	const { m } = useI18n();
 	return (
-		<div
-			role="alert"
-			className="mb-2.5 flex gap-2.5 rounded-in bg-quiet px-3 py-2.5 text-small"
-		>
-			<IconTriangleAlert className="mt-0.5 size-4 shrink-0 text-symbol" />
-			<div>
-				<b className="font-medium">{m.window_http_title()}</b>
-				<p className="text-ink-soft">{m.window_http_text()}</p>
-			</div>
-		</div>
+		<Note role="alert" sign="warning" title={m.window_http_title()}>
+			{m.window_http_text()}
+		</Note>
 	);
 }
 
@@ -45,24 +39,20 @@ export function UnclearFields({
 		<>
 			<Button
 				variant={isSuggested ? "main" : "normal"}
-				size="big"
+				size="wide"
 				disabled={isBusy}
 				onClick={onPoint}
-				className="mb-2 w-full"
 			>
 				{m.window_point()}
 			</Button>
-			<div className="mb-2.5 flex gap-2.5 rounded-in bg-quiet px-3 py-2.5 text-small">
-				<IconCircleAlert className="mt-0.5 size-4 shrink-0 text-symbol" />
-				<div>
-					<b className="font-medium">
-						{hasChanged ? m.window_point_again_title() : m.window_point_title()}
-					</b>
-					<p className="text-ink-soft">
-						{hasChanged ? m.window_point_again_text() : m.window_point_text()}
-					</p>
-				</div>
-			</div>
+			<Note
+				sign="hint"
+				title={
+					hasChanged ? m.window_point_again_title() : m.window_point_title()
+				}
+			>
+				{hasChanged ? m.window_point_again_text() : m.window_point_text()}
+			</Note>
 		</>
 	);
 }
@@ -79,12 +69,11 @@ export function SimilarPage({
 }) {
 	const { m } = useI18n();
 	return (
-		<section
+		<Surface
 			role={isSuspicious ? "alert" : undefined}
 			data-testid="similar-page"
-			className="mt-1 rounded-box bg-paper p-3 shadow-paper dark:bg-key dark:shadow-key"
 		>
-			<h2 className="flex items-center gap-2 font-semibold text-value">
+			<h2 className="mb-2 flex items-center gap-2 font-semibold text-lead leading-6 tracking-lead">
 				{isSuspicious && (
 					<IconTriangleAlert className="size-4.5 text-danger-ink" />
 				)}
@@ -92,38 +81,33 @@ export function SimilarPage({
 			</h2>
 			<TwoHosts saved={hostOf(login.address)} shown={host} />
 			{isSuspicious && (
-				<p className="mt-1 text-ink-soft text-small">
+				<p className="mt-2 text-ink-soft text-small">
 					{m.window_fake_text({ title: login.title })}
 				</p>
 			)}
 			<Button
 				variant={isSuspicious ? "main" : "normal"}
-				size="big"
-				className="mt-2.5"
+				size="wide"
+				className="mt-3.5"
 				onClick={() => openWebsite(login.address)}
 			>
 				{m.window_real_page()}
 			</Button>
-		</section>
+		</Surface>
 	);
 }
 
 /** Below each other, with what is different in red. */
 function TwoHosts({ saved, shown }: { saved: string; shown: string }) {
 	const { m } = useI18n();
-	const line = "grid grid-cols-[6.5rem_minmax(0,1fr)] text-small leading-6";
 	return (
-		<dl className="mt-2 [&_dd]:font-medium [&_dd]:[overflow-wrap:anywhere] [&_dt]:text-ink-soft">
-			<div className={line}>
-				<dt>{m.window_saved_for()}</dt>
-				<dd>{saved}</dd>
-			</div>
-			<div className={line}>
-				<dt>{m.window_shown_is()}</dt>
-				<dd>
-					<Difference shown={shown} saved={saved} />
-				</dd>
-			</div>
+		<dl className="grid grid-cols-[var(--spacing-label)_minmax(0,1fr)] gap-y-0.5 text-small leading-5.5 [&_dd]:font-medium [&_dd]:text-row [&_dd]:[overflow-wrap:anywhere] [&_dt]:text-ink-soft">
+			<dt>{m.window_saved_for()}</dt>
+			<dd>{saved}</dd>
+			<dt>{m.window_shown_is()}</dt>
+			<dd>
+				<Difference shown={shown} saved={saved} />
+			</dd>
 		</dl>
 	);
 }
@@ -144,20 +128,17 @@ export function ForeignPage({
 }) {
 	const { m } = useI18n();
 	return (
-		<section role="alert" className="px-3 pt-1 pb-3">
-			<h3 className="font-semibold text-value">{m.window_foreign_title()}</h3>
+		<section role="alert" data-asks="" className="px-2.5 pt-2 pb-2.5">
+			<h3 className="mb-1.5 font-semibold text-value leading-6">
+				{m.window_foreign_title()}
+			</h3>
 			<TwoHosts saved={hostOf(savedFor)} shown={hostOf(page.address)} />
-			<p className="mt-1 text-ink-soft text-small">{m.window_foreign_text()}</p>
-			<div className="mt-3 flex justify-end gap-1.5">
-				<Button size="big" autoFocus onClick={onBack}>
+			<p className="mt-2 text-ink-soft text-small">{m.window_foreign_text()}</p>
+			<div className="mt-3.5 flex flex-wrap gap-2">
+				<Button autoFocus onClick={onBack}>
 					{m.ui_back()}
 				</Button>
-				<Button
-					variant="quietDanger"
-					size="big"
-					disabled={isBusy}
-					onClick={onFill}
-				>
+				<Button variant="quietDanger" disabled={isBusy} onClick={onFill}>
 					{m.window_foreign_fill()}
 				</Button>
 			</div>
@@ -194,30 +175,33 @@ export function AddAddress({
 			}
 		});
 	return (
-		<section className="px-3 pt-1 pb-3">
+		<section className="px-2.5 pt-2">
 			<h3 className="font-semibold text-value">{m.window_add_title()}</h3>
-			<p className="mt-1 text-pretty text-ink-soft text-small [overflow-wrap:anywhere]">
+			<p className="mt-2 text-pretty text-ink-soft text-small leading-4.5 [overflow-wrap:anywhere]">
 				{m.window_add_text({ title: item.title, host: hostOf(page.address) })}
 			</p>
 			{others > 0 && (
-				<p className="mt-1.5 text-small">
+				<p className="mt-2 text-small leading-4.5">
 					{others === 1
 						? m.window_add_person({ vault: vault.name })
 						: m.window_add_people({ count: others, vault: vault.name })}
 				</p>
 			)}
-			<div className="mt-3 flex justify-end gap-1.5">
-				<Button variant="quiet" size="big" onClick={() => window.close()}>
-					{m.window_no()}
-				</Button>
-				<Button
-					size="big"
-					disabled={attempt.isRunning}
-					onClick={() => void add()}
-				>
-					{m.window_add()}
-				</Button>
-			</div>
+			<Button
+				size="wide"
+				disabled={attempt.isRunning}
+				onClick={() => void add()}
+				className="mt-3.5"
+			>
+				{m.window_add()}
+			</Button>
+			<Button
+				variant="quiet"
+				onClick={() => window.close()}
+				className="mx-auto mt-1 flex"
+			>
+				{m.window_no()}
+			</Button>
 		</section>
 	);
 }

@@ -217,21 +217,42 @@ export function NameField({
 	picture,
 	error,
 	hint,
+	isLow = false,
 	...props
 }: Parameters<typeof Input>[0] &
-	Pick<FieldProps, "error" | "hint"> & { label: string; picture?: ReactNode }) {
+	Pick<FieldProps, "error" | "hint"> & {
+		label: string;
+		picture?: ReactNode;
+		/** Where there is little room the picture says enough, and the word is only for a screen reader. */
+		isLow?: boolean;
+	}) {
 	return (
 		<BaseField.Root
 			invalid={Boolean(error)}
-			className="group/field mb-1 grid phone:mt-1 phone:mb-1.5 grid-cols-[var(--form-label,8.5rem)_minmax(0,1fr)] items-center phone:grid-cols-[auto_minmax(0,1fr)] phone:gap-x-3"
+			className={cn(
+				"group/field grid",
+				!isLow && "mb-1",
+				"phone:mt-1 phone:mb-1.5 grid-cols-[var(--form-label,8.5rem)_minmax(0,1fr)] items-center phone:grid-cols-[auto_minmax(0,1fr)] phone:gap-x-3",
+			)}
 		>
 			<div className="flex">{picture}</div>
 			<div className="relative col-start-2 -ml-inset phone:ml-0">
-				<BaseField.Label className="pointer-events-none absolute top-2 left-3 text-ink-quiet text-tiny leading-4 phone:left-4">
+				<BaseField.Label
+					className={
+						isLow
+							? "sr-only"
+							: "pointer-events-none absolute top-2 left-3 text-ink-quiet text-tiny leading-4 phone:left-4"
+					}
+				>
 					{label}
 				</BaseField.Label>
 				<Input
-					className="h-13 pt-4 font-strong text-lead tracking-lead placeholder:font-normal phone:h-14"
+					className={cn(
+						"font-strong placeholder:font-normal",
+						isLow
+							? "h-wide text-value"
+							: "h-13 pt-4 text-lead tracking-lead phone:h-14",
+					)}
 					{...props}
 				/>
 			</div>

@@ -189,6 +189,13 @@ test("on a page without encryption Enter leads to the warning and never fills in
 	expect(document.activeElement).toBe(field);
 	fireEvent.keyDown(field, { key: "Enter" });
 	expect(document.activeElement?.textContent).toBe("Fill in");
+	// Somebody reads it before they come to the button.
+	const { DOCUMENT_POSITION_FOLLOWING: after } = Node;
+	const alert = screen.getByRole("alert");
+	const place = alert.compareDocumentPosition(
+		field.ownerDocument.activeElement as Node,
+	);
+	expect(place & after).toBe(after);
 	expect(account.transport.calls).toHaveLength(sent);
 	cleanup();
 	await account.runtime.close();

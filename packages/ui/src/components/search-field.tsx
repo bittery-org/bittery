@@ -23,7 +23,7 @@ export function SearchField({
 	return (
 		<div
 			className={cn(
-				"relative flex h-11 flex-1 items-center rounded-full bg-search shadow-search transition-[background-color,box-shadow] focus-within:shadow-[var(--shadow-search),0_0_0_1.5px_var(--color-brand)] hover:bg-[color-mix(in_oklch,var(--color-search),var(--color-ink)_2.5%)] phone:bg-lift phone:bg-sheet phone:shadow-float phone:focus-within:shadow-[var(--shadow-float),0_0_0_1.5px_var(--color-brand)]",
+				"relative flex h-11 flex-1 items-center rounded-full bg-search shadow-search transition-[background-color,box-shadow] focus-within:shadow-search-on hover:bg-[color-mix(in_oklch,var(--color-search),var(--color-ink)_2.5%)] phone:bg-lift phone:bg-sheet phone:shadow-float phone:focus-within:shadow-[var(--shadow-float),0_0_0_1.5px_var(--color-brand)]",
 				className,
 			)}
 		>

@@ -15,7 +15,8 @@ import { IconChevronDown } from "@bittery/ui/icons";
 import { type ReactNode, useRef, useState } from "react";
 import { AccountMenu } from "./account-menu";
 import { useIsOpenedByApp } from "./app";
-import { Door } from "./frame";
+import { Asking } from "./frame";
+import { MasterPassword } from "./master-password";
 import { OpenInApp } from "./open-in-app";
 
 export function Locked({ onAddAccount }: { onAddAccount: () => void }) {
@@ -72,6 +73,7 @@ function WithPassword({ onAddAccount }: { onAddAccount: () => void }) {
 	return (
 		<Who
 			onAddAccount={onAddAccount}
+			className="min-h-94"
 			text={
 				<span
 					role={problem ? "alert" : undefined}
@@ -85,35 +87,21 @@ function WithPassword({ onAddAccount }: { onAddAccount: () => void }) {
 			}
 		>
 			<form
-				className="relative mt-auto"
 				onSubmit={(event) => {
 					event.preventDefault();
 					void unlock();
 				}}
 			>
 				{/* Nothing but the browser holds what is written here, and only until it is sent. */}
-				<input
+				<MasterPassword
 					ref={input}
-					type="password"
 					autoComplete="current-password"
-					// biome-ignore lint/a11y/noAutofocus: the window asks for nothing else
 					autoFocus
-					aria-label={m.master_password()}
-					placeholder={m.master_password()}
 					disabled={isPaused}
 					onInput={() => setProblem(null)}
-					className="h-12 w-full rounded-full bg-search pr-28 pl-5 shadow-search outline-none placeholder:text-ink-quiet focus-visible:shadow-[var(--shadow-search),0_0_0_1.5px_var(--color-brand)]"
-				/>
-				<Button
-					type="submit"
-					variant="main"
-					size="big"
+					action={isEnded ? m.sign_in_action() : m.unlock_action()}
 					busy={attempt.isRunning && m.unlock_busy()}
-					disabled={isPaused}
-					className="absolute top-1.5 right-1.5"
-				>
-					{isEnded ? m.sign_in_action() : m.unlock_action()}
-				</Button>
+				/>
 			</form>
 		</Who>
 	);
@@ -123,33 +111,41 @@ function WithPassword({ onAddAccount }: { onAddAccount: () => void }) {
 function Who({
 	text,
 	onAddAccount,
+	className = "min-h-105",
 	children,
 }: {
 	text: ReactNode;
 	onAddAccount: () => void;
+	className?: string;
 	children: ReactNode;
 }) {
 	const { m } = useI18n();
 	const identity = deriveActiveAccountDisplayIdentity(useRuntimeSession());
 	const name = identity?.name || identity?.email || "";
 	return (
-		<Door
-			picture={<Avatar name={name} className="mb-4 size-14 text-[1.25rem]" />}
+		<Asking
+			isDoor
+			picture={<Avatar name={name} className="size-16 text-title" />}
 			title={m.unlock_greeting({ name: name.split(" ")[0] ?? "" })}
 			text={text}
+			className={className}
 		>
 			{children}
-			<div className="mt-3.5 text-center">
+			<div className="mt-auto pt-3">
 				<AccountMenu
 					trigger={
-						<span className="inline-flex h-tap items-center gap-1.5 rounded-full px-3 text-ink-quiet text-small hover:bg-hover">
+						<Button
+							render={<span />}
+							variant="quiet"
+							className="font-medium text-small"
+						>
 							{identity?.serverUrl && new URL(identity.serverUrl).host}
-							<IconChevronDown className="size-3.5" />
-						</span>
+							<IconChevronDown />
+						</Button>
 					}
 					onAdd={onAddAccount}
 				/>
 			</div>
-		</Door>
+		</Asking>
 	);
 }

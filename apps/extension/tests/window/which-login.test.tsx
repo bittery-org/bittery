@@ -8,10 +8,12 @@ import type { LoginToChange } from "../../src/runtime/save-messages";
 
 afterEach(cleanup);
 
+const vault = { color: "teal", icon: "folder", imageUrl: null };
 const admin = (title: string, more: Partial<LoginToChange> = {}) => ({
 	title,
 	userName: "admin",
 	vaultName: "Office",
+	vault,
 	account: null,
 	otherPeople: 0,
 	...more,
@@ -36,8 +38,8 @@ test("two logins with the same user name in one vault are told apart by their ti
 	const logins = [admin("Client North"), admin("Client South")];
 	save(...logins);
 	expect(names()).toEqual([
-		"Client Northadmin · Office",
-		"Client Southadmin · Office",
+		"adminClient North · Office",
+		"adminClient South · Office",
 	]);
 	cleanup();
 	show(
@@ -54,7 +56,12 @@ test("two logins with the same user name in one vault are told apart by their ti
 			onClose={nothing}
 		/>,
 	);
-	expect(names()[1]).toBe("Client Southadmin · Office");
+	expect(names()[1]).toBe("adminClient South · Office");
+	// Which website it is about stands there all the same.
+	expect(screen.getByTestId("code-card").textContent).toContain("shop.example");
+	expect(screen.getByRole("status").textContent).toContain(
+		"From now on Bittery fills in the code too.",
+	);
 });
 
 test("the vaults to choose from are something else to see, and so is the card after them", async () => {
@@ -63,6 +70,7 @@ test("the vaults to choose from are something else to see, and so is the card af
 		accountId: "a",
 		vaultId: name,
 		name,
+		vault,
 		people: 1,
 	}));
 	show(
@@ -93,7 +101,10 @@ test("a single login is named with its vault, and who else sees the change is sa
 	const card = () => screen.getByTestId("save-card").textContent;
 	expect(card()).toContain("Client North");
 	expect(card()).toContain("Office");
-	expect(screen.getByRole("status").textContent).toBe("");
+	expect(card()).not.toContain("will see this change");
+	cleanup();
+	save(admin("Client North", { otherPeople: 1 }));
+	expect(card()).toContain("1 other person will see this change.");
 	cleanup();
 
 	save(
@@ -101,6 +112,7 @@ test("a single login is named with its vault, and who else sees the change is sa
 		admin("Client South", { otherPeople: 3 }),
 	);
 	const said = () => screen.getByRole("status").textContent;
+	expect(said()).toBe("Which login do you mean?");
 	const [north, south] = screen.getAllByRole("radio");
 	fireEvent.click(north as HTMLElement);
 	expect(said()).toBe("1 other person will see this change.");

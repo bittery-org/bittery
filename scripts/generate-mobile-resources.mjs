@@ -94,17 +94,28 @@ function declarations(text) {
 	return values;
 }
 
+/** A size or a shadow can be another one by its name. A colour keeps the name, because Kotlin and Swift mix it. */
+function written(values) {
+	const read = (value) =>
+		value.replace(/var\(--((?:text|spacing|shadow)-[\w-]+)\)/g, (_, name) =>
+			read(values[name]),
+		);
+	return Object.fromEntries(
+		Object.entries(values).map(([name, value]) => [name, read(value)]),
+	);
+}
+
 export function readTokens(source) {
 	const css = source.replace(/\/\*[\s\S]*?\*\//g, "");
 	const light = declarations(block(css, ":root,\n.light {"));
 	const phone = block(block(css, "@media (width <= 44rem) {"), ":root {");
 	return {
-		sizes: {
+		sizes: written({
 			...declarations(block(css, "@theme static {")),
 			...declarations(phone),
-		},
-		light,
-		dark: { ...light, ...declarations(block(css, "\n.dark {")) },
+		}),
+		light: written(light),
+		dark: written({ ...light, ...declarations(block(css, "\n.dark {")) }),
 	};
 }
 

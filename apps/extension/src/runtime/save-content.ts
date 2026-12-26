@@ -4,6 +4,7 @@ import {
 	type RecognizedField,
 	recognizeFields,
 } from "../lib/field-detection/recognize";
+import { brightnessInCorner } from "../lib/ground";
 import {
 	fitInto,
 	type OpenFrame,
@@ -21,6 +22,7 @@ import { isWritten, watchWriting } from "./written";
 
 const EDGE_PX = 14;
 const WIDTH_PX = 344;
+const HEIGHT_PX = 276;
 
 export function noticeLogins(): void {
 	watchWriting();
@@ -167,6 +169,7 @@ async function showQuestion(): Promise<void> {
 		if (!asking.frame || asking.host.parentElement === placeOnTop()) return;
 		asking.frame.close();
 	}
+	const brightness = brightnessInCorner(WIDTH_PX, HEIGHT_PX);
 	const { host, layer } = standOnTop();
 	const mine: typeof asking = { host };
 	asking = mine;
@@ -182,6 +185,7 @@ async function showQuestion(): Promise<void> {
 		const frame: OpenFrame = await openFrame(
 			{ type: "open", kind: "question" },
 			layer,
+			brightness,
 			{
 				height: (px) => {
 					frame.element.style.width = `${width}px`;

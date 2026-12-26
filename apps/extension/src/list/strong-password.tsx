@@ -1,16 +1,19 @@
 import { useI18n } from "@bittery/i18n/react";
-import { Button, IconButton, Switch } from "@bittery/ui";
+import { IconButton, Switch } from "@bittery/ui";
 import {
-	IconCircleMinus,
-	IconKey,
+	IconMinus,
+	IconPasskey,
 	IconPlus,
 	IconSlidersHorizontal,
 } from "@bittery/ui/icons";
 import { useId, useState } from "react";
-import { MenuRow } from "./menu-row";
+import { MenuRow, MoreRow } from "./menu-row";
 
 const SHORTEST = 8;
 const STEP = 2;
+
+const line =
+	"relative flex min-h-11 items-center px-(--row-edge) before:absolute before:inset-x-(--row-edge) before:top-0 before:h-px before:bg-line first:before:hidden";
 
 /** At a field for a new password. What it is, is made after the click and never shown here. */
 export function StrongPassword({
@@ -38,36 +41,37 @@ export function StrongPassword({
 			}}
 		>
 			<MenuRow
-				sign={<IconKey />}
-				signColor="text-accent-ink"
+				sign={<IconPasskey />}
 				title={m.list_strong()}
 				note={m.list_strong_note({ count: length })}
 				onClick={() => onUse(length, symbols)}
 			/>
 			{isOpen ? (
-				<div className="grid gap-1 px-2 py-1 text-ink-soft text-small">
-					<div className="flex min-h-8 items-center">
+				<div>
+					<div className={line}>
 						<span className="flex-1">{m.form_password_length()}</span>
-						<IconButton
-							autoFocus
-							label={m.list_shorter()}
-							disabled={length <= SHORTEST}
-							onClick={() => setLength(Math.max(SHORTEST, length - STEP))}
-						>
-							<IconCircleMinus />
-						</IconButton>
-						<output className="w-7 text-center font-medium text-ink tabular-nums">
-							{length}
-						</output>
-						<IconButton
-							label={m.list_longer()}
-							disabled={length >= longest}
-							onClick={() => setLength(Math.min(longest, length + STEP))}
-						>
-							<IconPlus />
-						</IconButton>
+						<span className="-mr-1.5 flex items-center">
+							<IconButton
+								autoFocus
+								label={m.list_shorter()}
+								disabled={length <= SHORTEST}
+								onClick={() => setLength(Math.max(SHORTEST, length - STEP))}
+							>
+								<IconMinus />
+							</IconButton>
+							<output className="w-7 text-center font-medium tabular-nums">
+								{length}
+							</output>
+							<IconButton
+								label={m.list_longer()}
+								disabled={length >= longest}
+								onClick={() => setLength(Math.min(longest, length + STEP))}
+							>
+								<IconPlus />
+							</IconButton>
+						</span>
 					</div>
-					<label htmlFor={switchId} className="flex min-h-8 items-center">
+					<label htmlFor={switchId} className={line}>
 						<span className="flex-1">{m.form_password_symbols()}</span>
 						<Switch
 							id={switchId}
@@ -77,14 +81,12 @@ export function StrongPassword({
 					</label>
 				</div>
 			) : (
-				<Button
-					variant="quiet"
+				<MoreRow
+					sign={<IconSlidersHorizontal />}
 					onClick={() => setIsOpen(true)}
-					className="my-0.5 w-full justify-start"
 				>
-					<IconSlidersHorizontal />
 					{m.list_strong_options()}
-				</Button>
+				</MoreRow>
 			)}
 		</div>
 	);

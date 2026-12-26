@@ -1890,6 +1890,7 @@
 	"save_title": "Login speichern?",
 	"save_change_title": "Passwort ändern?",
 	"save_change_text": "In {vault} ist für {name} ein anderes Passwort gespeichert. Das alte bleibt im Verlauf.",
+	"save_change_history": "Das alte bleibt im Verlauf.",
 	"save_change": "Ändern",
 	"save_which": "Welchen Login meinst du?",
 	"save_change_people": "{count} weitere Personen sehen die Änderung.",

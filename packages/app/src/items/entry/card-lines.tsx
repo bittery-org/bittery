@@ -113,7 +113,7 @@ export function LongLine({
 		<Textarea
 			{...text}
 			onChange={(event) => onValueChange(event.target.value)}
-			className="min-h-19 phone:min-h-21.5"
+			className={isAlwaysThere ? "min-h-9" : "min-h-19 phone:min-h-21.5"}
 		/>
 	);
 	return isAlwaysThere ? (

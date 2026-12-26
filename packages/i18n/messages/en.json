@@ -1890,6 +1890,7 @@
 	"save_title": "Save login?",
 	"save_change_title": "Change password?",
 	"save_change_text": "{vault} has a different password for {name}. The old one stays in the history.",
+	"save_change_history": "The old one stays in the history.",
 	"save_change": "Change",
 	"save_which": "Which login do you mean?",
 	"save_change_people": "{count} other people will see this change.",

@@ -8,6 +8,7 @@ Runtime, which runs in a Worker of an offscreen document. What is open is gone w
 | `src/runtime` | The document of the Runtime, who may ask it (`callers.ts`), and the scripts in websites (`*.iife.ts`) |
 | `src/window` | The small window at the sign of Bittery |
 | `src/list` | The list at a field, one-time codes from a QR code, and the question after signing in, in a frame on the website |
+| `src/look` | Colours, sizes and the pieces that window and list share |
 | `src/lib/field-detection` | What a field on a page is for |
 
 A website and the scripts in it get answers only for their own address, which the browser names, and only the values that a

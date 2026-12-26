@@ -4,8 +4,9 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "../lib/utils";
 import { Spinner } from "./spinner";
 
-const buttonVariants = cva(
-	"relative inline-flex h-tap shrink-0 select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 font-medium text-small transition-[background-color,color,box-shadow,transform] active:scale-[0.975] disabled:pointer-events-none [&_svg]:pointer-events-none",
+/** Also for what looks like a button in a row that is one itself. */
+export const buttonVariants = cva(
+	"relative inline-flex h-tap shrink-0 select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-press font-medium text-button transition-[background-color,color,box-shadow,transform] active:scale-[0.975] disabled:pointer-events-none [&_svg]:pointer-events-none",
 	{
 		variants: {
 			/**
@@ -13,7 +14,7 @@ const buttonVariants = cva(
 			 * button that confirms in a `Question`, `quietDanger` leads there.
 			 */
 			variant: {
-				main: "bg-main font-strong text-on-main shadow-main hover:bg-main-hover disabled:bg-key disabled:bg-none disabled:text-ink-quiet disabled:shadow-key dark:bg-linear-to-b dark:from-main-hover dark:to-main dark:hover:to-main-hover",
+				main: "bg-main font-strong text-on-main shadow-main hover:bg-main-hover disabled:bg-off disabled:bg-none disabled:text-ink-quiet disabled:shadow-off dark:bg-linear-to-b dark:from-main-hover dark:to-main dark:hover:to-main-hover",
 				normal:
 					"bg-key text-ink shadow-key hover:bg-key-hover data-popup-open:bg-key-hover disabled:opacity-45 [&_svg]:text-ink-soft hover:[&_svg]:text-current",
 				quiet:
@@ -29,7 +30,7 @@ const buttonVariants = cva(
 			size: {
 				normal: "finger",
 				big: "h-9 px-3.5 phone:h-11",
-				wide: "h-12 w-full text-value phone:text-row",
+				wide: "h-wide w-full text-value phone:text-row",
 			},
 		},
 		defaultVariants: { variant: "normal", size: "normal" },

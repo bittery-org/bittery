@@ -270,6 +270,19 @@ test("the list at a field fills in what a person has seen and clicked", async ()
 	await row.click();
 	await expect.poll(typed).toEqual(["4471 0082", "never-shown"]);
 	await expect.poll(() => page.frames().length).toBe(1);
+	// The sign in the field says so, until the website empties the field. Only the browser can look into it.
+	const devtools = await browser.newCDPSession(page);
+	const hasCheck = async () => {
+		const all = { depth: -1, pierce: true };
+		const { root } = await devtools.send("DOM.getDocument", all);
+		return JSON.stringify(root).includes("M20 6 9 17l-5-5");
+	};
+	await expect.poll(hasCheck).toBe(true);
+	await page.locator("[name=password]").evaluate((it) => {
+		(it as HTMLInputElement).value = "";
+		it.dispatchEvent(new Event("input", { bubbles: true }));
+	});
+	await expect.poll(hasCheck).toBe(false);
 
 	// The website puts a picture of its own on top, and lets the click through.
 	await page.goto(`http://workshop.localhost:${port}/login`);
@@ -529,6 +542,56 @@ test("the list is there for whoever zooms, and on a page with a zoom of its own"
 	await expect(row).toContainText("Not encrypted");
 	// The browser keeps it for this website.
 	await zoom(1);
+	await page.close();
+});
+
+test("the list is as light or dark as the page around the field, and else as Bittery is", async () => {
+	const { page } = await openRow();
+	// The setting of Bittery follows the system.
+	await page.emulateMedia({ colorScheme: "dark" });
+	const looks = async (style: string) => {
+		await page.reload();
+		await page.evaluate((style) => {
+			document.body.style.cssText = style;
+		}, style);
+		await page.click("[name=user]");
+		const list = () =>
+			page.frames().find((it) => it.url().endsWith("/list.html"));
+		await expect.poll(() => list()?.getByRole("menuitem").count()).toBe(1);
+		return list()?.evaluate(() => {
+			const isDark = document.documentElement.classList.contains("dark");
+			// The browser would paint a ground of its own behind the round corners.
+			const root = getComputedStyle(document.documentElement).colorScheme;
+			return [isDark ? "dark" : "light", root];
+		});
+	};
+	expect(await looks("background:#fff")).toEqual(["light", "normal"]);
+	// A page that turns dark afterwards changes nothing, and what stands there keeps a ground of its own.
+	expect(
+		await page.evaluate(async () => {
+			document.body.style.background = "#000";
+			await new Promise(requestAnimationFrame);
+			return getComputedStyle(document.body).backgroundColor;
+		}),
+	).toBe("rgb(0, 0, 0)");
+	const list = page.frames().find((it) => it.url().endsWith("/list.html"));
+	expect(
+		await list?.evaluate(() => {
+			const ground = document.querySelector("#root > div");
+			const isDark = document.documentElement.classList.contains("dark");
+			return [isDark, ground && getComputedStyle(ground).backgroundColor];
+		}),
+	).toEqual([false, "oklch(1 0 0)"]);
+	expect(await looks("background:oklch(0.2 0.02 285)")).toEqual([
+		"dark",
+		"normal",
+	]);
+	// The page says nothing, and the browser paints it white.
+	expect(await looks("")).toEqual(["light", "normal"]);
+	const picture = "background:linear-gradient(#fff,#eee)";
+	expect(await looks(picture)).toEqual(["dark", "normal"]);
+	await page.emulateMedia({ colorScheme: "light" });
+	expect(await looks(picture)).toEqual(["light", "normal"]);
 	await page.close();
 });
 
