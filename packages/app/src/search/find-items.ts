@@ -1,4 +1,6 @@
+import type { RuntimeVaultOption } from "@bittery/client-runtime/presentation";
 import { getDomainFromUrl } from "@bittery/shared/favicon";
+import type { ItemCategory } from "@bittery/shared/types";
 import {
 	fits,
 	isBegin,
@@ -15,7 +17,7 @@ import { hideNumbers } from "../items/steps";
 
 export interface ItemHit {
 	item: Item;
-	/** Less than 2 if not even its name says why it is one. */
+	/** Less than 200 if not even its name says why it is one. */
 	score: number;
 }
 
@@ -38,7 +40,15 @@ interface Index {
 export type Context = {
 	usedAt: (item: Item) => string | null;
 	vaultName: (item: Item) => string;
-	kindName: (item: Item) => string;
+};
+
+/** What people call each kind, in both languages. */
+const KIND_WORDS: Record<ItemCategory, string> = {
+	login: "login zugang",
+	"secure-note": "note notiz",
+	"credit-card": "credit card kreditkarte karte",
+	identity: "identity identität",
+	totp: "authenticator one-time code einmalcode",
 };
 
 export class ItemSearch {
@@ -60,7 +70,8 @@ export class ItemSearch {
 		const hits: ItemHit[] = [];
 		for (const item of this.items) {
 			if (vaultIds && !vaultIds.has(item.vaultId)) continue;
-			const score = words.length === 0 ? 1 : scoreOf(this.indexOf(item), words);
+			const score =
+				words.length === 0 ? 100 : scoreOf(this.indexOf(item), words);
 			if (score > 0) hits.push({ item, score });
 		}
 		return hits.sort((a, b) => b.score - a.score || this.byUse(a.item, b.item));
@@ -68,7 +79,7 @@ export class ItemSearch {
 
 	/** Why it is a hit, if its name does not say so. Asked only for the hits that somebody gets to see. */
 	reasonOf({ item, score }: ItemHit, query: string): Reason | undefined {
-		return score < 2 && !fits(item.title, query)
+		return score < 200 && !fits(item.title, query)
 			? reasonIn(this.indexOf(item).text, queryWords(query))
 			: undefined;
 	}
@@ -132,7 +143,7 @@ export class ItemSearch {
 						item.totpIssuer,
 						website,
 						this.context.vaultName(item),
-						this.context.kindName(item),
+						KIND_WORDS[item.category],
 						...item.tags,
 					].join(" "),
 				),
@@ -142,6 +153,89 @@ export class ItemSearch {
 		}
 		return index;
 	}
+}
+
+/** More than this nobody looks at. Another letter helps more. */
+const MOST_VAULTS = 6;
+const MOST_TAGS = 3;
+const MOST_DELETED = 3;
+
+type Vault = Pick<
+	RuntimeVaultOption,
+	"id" | "name" | "shortForm" | "lastUsedAt"
+>;
+
+/** What somebody finds with a few letters. */
+interface Found<Place> {
+	/** The best first. */
+	hits: ItemHit[];
+	/** What stands in the hits: without the short form that has led to them. */
+	marked: string;
+	vaults: { vault: Place; isNamed: boolean }[];
+	tags: string[];
+	deleted: Item[];
+	/** Somebody rather means one of the Vaults or tags than an Item. */
+	isPlaceMeant: boolean;
+	/** "Did you mean", if there is nothing else. */
+	near: Item[];
+}
+
+/** Core finds the same for a phone. Both read `item-list-cases.json`. */
+export function lookFor<Place extends Vault>(
+	typed: string,
+	search: ItemSearch,
+	{
+		sortedVaults,
+		tags,
+		trashedItems,
+	}: {
+		sortedVaults: readonly Place[];
+		tags: readonly string[];
+		trashedItems: readonly Item[];
+	},
+	/** The Vault on the page. Nobody has to be led there. */
+	vaultId?: string,
+): Found<Place> {
+	const query = queryWords(typed).join(" ");
+	const isLong = query.length > 1;
+	const { vaultIds: named, rest } = readShortForm(query, sortedVaults);
+	const inNamed = named.size > 0 ? search.find(rest, named) : [];
+	const isInNamed = inNamed.length > 0;
+	const hits = isInNamed ? inNamed : search.find(query);
+
+	const begins = (name: string) => plain(name).startsWith(query);
+	const vaults = sortedVaults
+		.filter(({ id }) => query !== "" && id !== vaultId)
+		.filter(({ id, name }) => named.has(id) || fits(name, query))
+		.sort(
+			(a, b) =>
+				Number(named.has(b.id)) - Number(named.has(a.id)) ||
+				Number(begins(b.name)) - Number(begins(a.name)) ||
+				latestFirst(a.lastUsedAt, b.lastUsedAt),
+		)
+		.slice(0, MOST_VAULTS);
+	const foundTags = tags
+		.filter((tag) => isLong && begins(tag))
+		.slice(0, MOST_TAGS);
+	const deleted = trashedItems
+		.filter(({ title }) => isLong && fits(title, query))
+		.slice(0, MOST_DELETED);
+
+	const places = vaults.length + foundTags.length;
+	return {
+		hits,
+		marked: isInNamed ? rest : query,
+		vaults: vaults.map((vault) => ({ vault, isNamed: named.has(vault.id) })),
+		tags: foundTags,
+		deleted,
+		// The short form alone means the Vault. With another word it means something in it.
+		isPlaceMeant:
+			named.size > 0 && (rest === "" || isInNamed)
+				? rest === "" && vaults.length > 0
+				: vaults.some(({ name }) => begins(name)) ||
+					(places > 0 && !hits.some(({ item }) => fits(item.title, query))),
+		near: hits.length + places + deleted.length === 0 ? search.near(query) : [],
+	};
 }
 
 /** "ab basic": the Vaults that have one of the words as their short form, and what else was typed. */
@@ -170,17 +264,17 @@ function readableText(item: Item): string {
 		.filter(({ type }) => type !== "password")
 		.map(({ label, value }) => `${label} ${value}`);
 	return [item.note, item.notes, ...fields]
+		.map((part) => part?.trim().replace(/\s+/g, " "))
 		.filter(Boolean)
-		.join(" · ")
-		.replace(/\s+/g, " ");
+		.join(" · ");
 }
 
 function scoreOf(index: Index, words: string[]): number {
 	const { name, nameWords, otherWords, text } = index;
 	const whole = words.join(" ");
-	if (name.startsWith(whole)) return 4;
-	if (nameWords.some((word) => word.startsWith(whole))) return 3;
-	if (name.includes(whole)) return 2.9;
+	if (name.startsWith(whole)) return 400;
+	if (nameWords.some((word) => word.startsWith(whole))) return 300;
+	if (name.includes(whole)) return 290;
 	const begins = (list: string[], part: string) =>
 		list.some((word) => word.startsWith(part));
 	const inName = words.filter((part) => begins(nameWords, part)).length;
@@ -190,9 +284,9 @@ function scoreOf(index: Index, words: string[]): number {
 			(part) => !begins(nameWords, part) && !begins(otherWords, part),
 		),
 	);
-	if (missing.length === 0) return words.length > 1 ? 2 + inName / 10 : 1;
+	if (missing.length === 0) return words.length > 1 ? 200 + inName : 100;
 	// The rest may stand in a note, but not all of it if there is only half a word.
-	return missing.every((part) => placeIn(text, part) >= 0) ? 0.5 : 0;
+	return missing.every((part) => placeIn(text, part) >= 0) ? 50 : 0;
 }
 
 /** Where a word begins with this. */

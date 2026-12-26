@@ -160,21 +160,25 @@ test("a share link only decrypts with its fragment key, and reveals the item", a
 	await done.click();
 	await expect(page.getByTestId("share-link-value")).toHaveCount(0);
 
-	// Same token, fragment dropped: the page must refuse before offering any
-	// action, because an access that could never decrypt would still be spent.
-	const withoutKey = shareUrl.slice(0, shareUrl.indexOf("#"));
-	const stripped = await openAsRecipient(browser, withoutKey, (view) =>
-		view.getByText(RECIPIENT_COPY.decryptionFailedTitle),
-	);
-	try {
-		await expect(
-			stripped.page.getByText(RECIPIENT_COPY.missingKey),
-		).toBeVisible();
-		await expect(stripped.page.getByTestId("share-reveal-button")).toHaveCount(
-			0,
+	// Same token, fragment dropped or cut off by a chat: the page must refuse before offering
+	// any action, because an access that could never decrypt would still be spent.
+	for (const cut of [
+		shareUrl.slice(0, shareUrl.indexOf("#")),
+		shareUrl.slice(0, -8),
+	]) {
+		const stripped = await openAsRecipient(browser, cut, (view) =>
+			view.getByText(RECIPIENT_COPY.decryptionFailedTitle),
 		);
-	} finally {
-		await stripped.close();
+		try {
+			await expect(
+				stripped.page.getByText(RECIPIENT_COPY.missingKey),
+			).toBeVisible();
+			await expect(
+				stripped.page.getByTestId("share-reveal-button"),
+			).toHaveCount(0);
+		} finally {
+			await stripped.close();
+		}
 	}
 
 	const recipient = await openAsRecipient(browser, shareUrl, (view) =>

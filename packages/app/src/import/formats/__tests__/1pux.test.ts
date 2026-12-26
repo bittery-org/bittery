@@ -248,19 +248,17 @@ describe("onePassword1puxImportProvider", () => {
 			create1puxFile(payload),
 		);
 
-		expect(preview.summary.vaultCount).toBe(2);
-		expect(preview.summary.itemCount).toBe(6);
-		expect(preview.summary.skippedCount).toBe(2);
+		expect(preview.sourceItems).toHaveLength(6);
 		expect(
 			preview.sourceVaults.find((vault) => vault.id === "vault-work"),
 		).toEqual({
 			id: "vault-work",
 			name: "Work",
-			itemCount: 4,
-			skippedCount: 2,
 		});
 
-		const loginItem = preview.sourceItems.find((item) => item.id === "login-1");
+		const loginItem = preview.sourceItems.find(
+			(item) => item.data.title === "GitHub",
+		);
 		expect(loginItem?.category).toBe("login");
 		expect(loginItem?.favorite).toBe(true);
 		expect(loginItem?.data.url).toBe("https://github.com");
@@ -269,7 +267,9 @@ describe("onePassword1puxImportProvider", () => {
 		expect(loginItem?.data.password).toBe("hunter2");
 		expect(loginItem?.data.totpIssuer).toBe("GitHub");
 
-		const cardItem = preview.sourceItems.find((item) => item.id === "card-1");
+		const cardItem = preview.sourceItems.find(
+			(item) => item.data.title === "Visa Personal",
+		);
 		expect(cardItem?.category).toBe("credit-card");
 		expect(cardItem?.data.cardholderName).toBe("Jane Doe");
 		expect(cardItem?.data.cardNumber).toBe("4111111111111111");
@@ -278,25 +278,29 @@ describe("onePassword1puxImportProvider", () => {
 		expect(cardItem?.data.expiryDate).toBe("08/2032");
 
 		const identityItem = preview.sourceItems.find(
-			(item) => item.id === "identity-1",
+			(item) => item.data.title === "Identity",
 		);
 		expect(identityItem?.category).toBe("identity");
 		expect(identityItem?.data.firstName).toBe("Jane");
 		expect(identityItem?.data.addresses?.[0]?.city).toBe("San Francisco");
 		expect(identityItem?.data.phoneNumbers?.[0]?.number).toBe("+1 555 0100");
 
-		const totpItem = preview.sourceItems.find((item) => item.id === "totp-1");
+		const totpItem = preview.sourceItems.find(
+			(item) => item.data.title === "AWS OTP",
+		);
 		expect(totpItem?.category).toBe("totp");
 		expect(totpItem?.data.totpSecret).toBe("JBSWY3DPEHPK3PXP");
 		expect(totpItem?.data.totpIssuer).toBe("AWS");
 		expect(totpItem?.data.totpDigits).toBe(6);
 
 		const unknownItem = preview.sourceItems.find(
-			(item) => item.id === "unknown-1",
+			(item) => item.data.title === "Unknown Category",
 		);
 		expect(unknownItem?.category).toBe("login");
 
-		expect(preview.sourceItems.some((item) => item.id === "doc-1")).toBe(false);
+		expect(
+			preview.sourceItems.some((item) => item.data.title === "Passport Scan"),
+		).toBe(false);
 		expect(
 			preview.warnings.some(
 				(warning) => warning.code === "attachments-skipped",
@@ -311,16 +315,6 @@ describe("onePassword1puxImportProvider", () => {
 		expect(
 			preview.warnings.some((warning) => warning.code === "category-fallback"),
 		).toBe(true);
-
-		if (!loginItem) {
-			throw new Error("Expected login item to exist in parsed preview");
-		}
-
-		const decrypted =
-			onePassword1puxImportProvider.toDecryptedItemData(loginItem);
-		expect(decrypted.category).toBe("login");
-		expect(decrypted.favorite).toBe(true);
-		expect(decrypted.data.title).toBe("GitHub");
 	});
 
 	test("degrades gracefully for missing fields and titles", async () => {
@@ -346,8 +340,8 @@ describe("onePassword1puxImportProvider", () => {
 			create1puxFile(payload),
 		);
 
-		expect(preview.summary.itemCount).toBe(1);
-		expect(preview.sourceItems[0]?.title).toBe("Imported item 1");
+		expect(preview.sourceItems).toHaveLength(1);
+		expect(preview.sourceItems[0]?.data.title).toBe("Imported item 1");
 		expect(preview.sourceItems[0]?.category).toBe("secure-note");
 		expect(preview.sourceItems[0]?.data.note).toBe("No title present");
 		expect(

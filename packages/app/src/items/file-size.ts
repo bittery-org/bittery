@@ -2,8 +2,8 @@ import { formatNumber } from "@bittery/i18n/format/browser";
 import { m } from "@bittery/i18n/paraglide/messages";
 import type { Messages } from "../frame/messages";
 
-/** Encrypted it grows by more than half, and then no Server takes more. Core refuses the same. */
-const MOST_BYTES = 1_207_959_498;
+/** The Server takes no larger file, and Core refuses the same before it sends one. */
+const MOST_BYTES = 100 * 1024 * 1024;
 
 const UNITS = [
 	["GB", 1024 * 1024 * 1024],

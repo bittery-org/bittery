@@ -42,7 +42,7 @@ function csvFile(content: string, name = "Chrome Passwords.csv"): File {
 
 function itemByTitle(preview: ImportPreview, title: string): ImportSourceItem {
 	const item = preview.sourceItems.find(
-		(candidate) => candidate.title === title,
+		(candidate) => candidate.data.title === title,
 	);
 	if (!item) {
 		throw new Error(`No imported item titled "${title}"`);
@@ -68,28 +68,11 @@ async function expectParseError(file: File, code: string): Promise<void> {
 }
 
 describe("Chrome import provider", () => {
-	describe("canParse", () => {
-		test("accepts .csv only", () => {
-			expect(chromeImportProvider.canParse(csvFile(SYNTHETIC_EXPORT))).toBe(
-				true,
-			);
-			expect(chromeImportProvider.canParse(new File([""], "export.CSV"))).toBe(
-				true,
-			);
-			expect(chromeImportProvider.canParse(new File([""], "export.json"))).toBe(
-				false,
-			);
-			expect(chromeImportProvider.canParse(new File([""], "export.zip"))).toBe(
-				false,
-			);
-		});
-
-		test("rejects a non-csv file at parse time too", async () => {
-			await expectParseError(
-				new File([SYNTHETIC_EXPORT], "export.txt"),
-				"unsupported-file-type",
-			);
-		});
+	test("rejects a non-csv file at parse time too", async () => {
+		await expectParseError(
+			new File([SYNTHETIC_EXPORT], "export.txt"),
+			"unsupported-file-type",
+		);
 	});
 
 	describe("pinned Chromium exporter output (fixtures/chrome)", () => {
@@ -98,9 +81,7 @@ describe("Chrome import provider", () => {
 				csvFile(fixture("chromium-single-password.csv")),
 			);
 
-			expect(preview.providerId).toBe("chrome");
-			expect(preview.summary.itemCount).toBe(1);
-			expect(preview.summary.skippedCount).toBe(0);
+			expect(preview.sourceItems).toHaveLength(1);
 			expect(preview.warnings).toEqual([]);
 
 			const item = itemByTitle(preview, "example.com");
@@ -131,7 +112,7 @@ describe("Chrome import provider", () => {
 				csvFile(fixture("chromium-android-and-web.csv")),
 			);
 
-			expect(preview.summary.itemCount).toBe(2);
+			expect(preview.sourceItems).toHaveLength(2);
 			const netflix = itemByTitle(preview, "Netflix");
 			expect(netflix.data.url).toBe(
 				"android://Jzj5T2E45Hb33D-lk-EHZVCrb7a064dEicTwrTYQYGXO99JqE2YERhbMP1qLogwJiy87OsBzC09Gk094Z-U_hg==@com.netflix.mediaclient",
@@ -147,15 +128,12 @@ describe("Chrome import provider", () => {
 
 			// Chrome writes one row per affiliated domain, so two rows can share a
 			// name. Both must survive as separate items.
-			expect(preview.summary.itemCount).toBe(4);
-			expect(preview.sourceItems.map((item) => item.id)).toEqual([
-				"chrome-row-2",
-				"chrome-row-3",
-				"chrome-row-4",
-				"chrome-row-5",
-			]);
+			expect(preview.sourceItems).toHaveLength(4);
 			expect(
-				preview.sourceItems.map((item) => [item.title, item.data.username]),
+				preview.sourceItems.map((item) => [
+					item.data.title,
+					item.data.username,
+				]),
 			).toEqual([
 				["example.com", "a"],
 				["example.com", "someone"],
@@ -228,22 +206,10 @@ describe("Chrome import provider", () => {
 				csvFile(`﻿${SYNTHETIC_EXPORT_CRLF}`),
 			);
 
-			expect(preview.summary.itemCount).toBe(5);
+			expect(preview.sourceItems).toHaveLength(5);
 			expect(itemByTitle(preview, "multiline.example.com").data.notes).toBe(
 				"line one\r\nline two",
 			);
-		});
-
-		test("produces deterministic item ids across parses", async () => {
-			const first = await chromeImportProvider.parse(csvFile(SYNTHETIC_EXPORT));
-			const second = await chromeImportProvider.parse(
-				csvFile(SYNTHETIC_EXPORT),
-			);
-
-			expect(first.sourceItems.map((item) => item.id)).toEqual(
-				second.sourceItems.map((item) => item.id),
-			);
-			expect(itemByTitle(first, "Comma, Inc.").id).toBe("chrome-row-2");
 		});
 
 		test("groups everything under one localizable source vault", async () => {
@@ -256,11 +222,8 @@ describe("Chrome import provider", () => {
 					id: "chrome-passwords",
 					name: "Chrome Passwords",
 					nameCode: "chrome-passwords",
-					itemCount: 5,
-					skippedCount: 0,
 				},
 			]);
-			expect(preview.summary.vaultCount).toBe(1);
 		});
 
 		test("warns once when a row has neither a name nor an android package", async () => {
@@ -294,22 +257,6 @@ describe("Chrome import provider", () => {
 				expect(item.data.passwordHistory).toBeUndefined();
 			}
 			expect(preview.sourceVaults).toHaveLength(1);
-		});
-
-		test("toDecryptedItemData rejects an item from another provider", () => {
-			const foreign = {
-				providerId: "bitwarden",
-				id: "x",
-				sourceVaultId: "y",
-				title: "t",
-				category: "login",
-				favorite: false,
-				data: { title: "t" },
-			} as unknown as ImportSourceItem;
-
-			expect(() => chromeImportProvider.toDecryptedItemData(foreign)).toThrow(
-				ImportProviderError,
-			);
 		});
 	});
 

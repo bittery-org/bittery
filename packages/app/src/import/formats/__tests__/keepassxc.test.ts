@@ -48,7 +48,7 @@ function exportOf(...records: string[]): string {
 
 function itemByTitle(preview: ImportPreview, title: string): ImportSourceItem {
 	const item = preview.sourceItems.find(
-		(candidate) => candidate.title === title,
+		(candidate) => candidate.data.title === title,
 	);
 	if (!item) {
 		throw new Error(`No imported item titled "${title}"`);
@@ -91,26 +91,11 @@ async function expectParseError(file: File, code: string): Promise<void> {
 }
 
 describe("KeePassXC import provider", () => {
-	describe("canParse", () => {
-		test("accepts .csv", () => {
-			expect(keepassxcImportProvider.canParse(csvFile(CSV_EXPORT))).toBe(true);
-		});
-
-		test("rejects unrelated extensions", () => {
-			expect(
-				keepassxcImportProvider.canParse(new File([""], "database.kdbx")),
-			).toBe(false);
-			expect(
-				keepassxcImportProvider.canParse(new File([""], "export.json")),
-			).toBe(false);
-		});
-
-		test("parse rejects a file it cannot parse rather than guessing", async () => {
-			await expectParseError(
-				new File([CSV_EXPORT], "database.kdbx"),
-				"unsupported-file-type",
-			);
-		});
+	test("parse rejects a file it cannot parse rather than guessing", async () => {
+		await expectParseError(
+			new File([CSV_EXPORT], "database.kdbx"),
+			"unsupported-file-type",
+		);
 	});
 
 	describe("mapping", () => {
@@ -118,9 +103,7 @@ describe("KeePassXC import provider", () => {
 			const preview = await keepassxcImportProvider.parse(csvFile(CSV_EXPORT));
 			const item = itemByTitle(preview, "GitHub");
 
-			expect(preview.providerId).toBe("keepassxc");
 			expect(item.category).toBe("login");
-			expect(item.sourceCategory).toBe("login");
 			// KeePassXC has no favourites.
 			expect(item.favorite).toBe(false);
 			expect(item.data.title).toBe("GitHub");
@@ -191,14 +174,11 @@ describe("KeePassXC import provider", () => {
 				),
 			);
 
-			expect(preview.sourceItems.map((item) => item.title)).toEqual([
+			expect(preview.sourceItems.map((item) => item.data.title)).toEqual([
 				"GitHub",
 				"Jenkins",
 			]);
 			expect(warningCodes(preview)).toEqual(["invalid-item"]);
-			expect(preview.summary.skippedCount).toBe(1);
-			expect(preview.sourceVaults[0]?.skippedCount).toBe(1);
-			expect(preview.sourceVaults[0]?.itemCount).toBe(2);
 		});
 
 		test("numbers and warns about an entry with no title", async () => {
@@ -210,7 +190,7 @@ describe("KeePassXC import provider", () => {
 				),
 			);
 
-			expect(preview.sourceItems[0]?.title).toBe("Imported item 1");
+			expect(preview.sourceItems[0]?.data.title).toBe("Imported item 1");
 			expect(preview.warnings[0]).toEqual({
 				code: "missing-title",
 				params: {
@@ -218,8 +198,6 @@ describe("KeePassXC import provider", () => {
 					vaultName: "Work",
 					title: "Imported item 1",
 				},
-				sourceVaultId: "keepassxc-group-1",
-				sourceItemId: "keepassxc-group-1-row-2",
 			});
 		});
 	});
@@ -234,23 +212,16 @@ describe("KeePassXC import provider", () => {
 					id: "keepassxc-no-group",
 					name: "No Group",
 					nameCode: "no-group",
-					itemCount: 1,
-					skippedCount: 0,
 				},
 				{
-					id: "keepassxc-group-1",
+					id: "keepassxc-group-Work",
 					name: "Work",
-					itemCount: 1,
-					skippedCount: 0,
 				},
 				{
-					id: "keepassxc-group-2",
+					id: "keepassxc-group-Work/Servers",
 					name: "Work/Servers",
-					itemCount: 1,
-					skippedCount: 0,
 				},
 			]);
-			expect(preview.summary.vaultCount).toBe(3);
 		});
 
 		test("routes root-level entries into the synthetic No Group vault", async () => {
@@ -276,7 +247,6 @@ describe("KeePassXC import provider", () => {
 			);
 
 			expect(vaultNames(preview)).toEqual(["No Group"]);
-			expect(preview.sourceVaults[0]?.itemCount).toBe(2);
 		});
 
 		test("collects repeat visits to a group into one vault", async () => {
@@ -292,10 +262,9 @@ describe("KeePassXC import provider", () => {
 
 			expect(vaultNames(preview)).toEqual(["Work", "Personal"]);
 			expect(preview.sourceVaults.map((vault) => vault.id)).toEqual([
-				"keepassxc-group-1",
-				"keepassxc-group-2",
+				"keepassxc-group-Work",
+				"keepassxc-group-Personal",
 			]);
-			expect(preview.sourceVaults[0]?.itemCount).toBe(2);
 		});
 
 		test("a group named with a slash is indistinguishable from a nested one", async () => {
@@ -312,7 +281,6 @@ describe("KeePassXC import provider", () => {
 			);
 
 			expect(vaultNames(preview)).toEqual(["Work/Servers"]);
-			expect(preview.sourceVaults[0]?.itemCount).toBe(2);
 		});
 
 		test("a real group called No Group stays separate from the synthetic bucket", async () => {
@@ -332,21 +300,17 @@ describe("KeePassXC import provider", () => {
 					id: "keepassxc-no-group",
 					name: "No Group",
 					nameCode: "no-group",
-					itemCount: 1,
-					skippedCount: 0,
 				},
 				{
-					id: "keepassxc-group-1",
+					id: "keepassxc-group-No Group",
 					name: "No Group",
-					itemCount: 1,
-					skippedCount: 0,
 				},
 			]);
 			expect(itemByTitle(preview, "At Root").sourceVaultId).toBe(
 				"keepassxc-no-group",
 			);
 			expect(itemByTitle(preview, "In Group").sourceVaultId).toBe(
-				"keepassxc-group-1",
+				"keepassxc-group-No Group",
 			);
 		});
 
@@ -429,8 +393,6 @@ describe("KeePassXC import provider", () => {
 				{
 					code: "totp-settings-unsupported",
 					params: { title: "Steam" },
-					sourceVaultId: "keepassxc-group-1",
-					sourceItemId: "keepassxc-group-1-row-2",
 				},
 			]);
 		});
@@ -697,42 +659,12 @@ describe("KeePassXC import provider", () => {
 		});
 	});
 
-	describe("toDecryptedItemData", () => {
-		test("passes the parsed item through", async () => {
-			const preview = await keepassxcImportProvider.parse(csvFile(CSV_EXPORT));
-			const item = itemByTitle(preview, "GitHub");
-
-			expect(keepassxcImportProvider.toDecryptedItemData(item)).toEqual({
-				category: "login",
-				data: item.data,
-				favorite: false,
-			});
-		});
-
-		test("refuses an item from another provider", async () => {
-			const preview = await keepassxcImportProvider.parse(csvFile(CSV_EXPORT));
-			const foreign = {
-				...itemByTitle(preview, "GitHub"),
-				providerId: "bitwarden" as const,
-			};
-
-			expect(() =>
-				keepassxcImportProvider.toDecryptedItemData(foreign),
-			).toThrow(ImportProviderError);
-		});
-	});
-
 	describe("determinism", () => {
 		test("two parses of the same file produce identical previews", async () => {
 			const first = await keepassxcImportProvider.parse(csvFile(CSV_EXPORT));
 			const second = await keepassxcImportProvider.parse(csvFile(CSV_EXPORT));
 
 			expect(JSON.stringify(first)).toBe(JSON.stringify(second));
-			expect(first.sourceItems.map((item) => item.id)).toEqual([
-				"keepassxc-no-group-row-2",
-				"keepassxc-group-1-row-3",
-				"keepassxc-group-2-row-4",
-			]);
 		});
 	});
 
@@ -781,7 +713,7 @@ describe("KeePassXC import provider", () => {
 				fixtureFile(currentText),
 			);
 
-			expect(preview.sourceItems.map((item) => item.title)).toEqual([
+			expect(preview.sourceItems.map((item) => item.data.title)).toEqual([
 				"Router Admin",
 				"GitHub",
 				"Jenkins",
@@ -796,13 +728,6 @@ describe("KeePassXC import provider", () => {
 				"invalid-item",
 				"totp-settings-unsupported",
 			]);
-			expect(preview.summary).toEqual({
-				vaultCount: 6,
-				itemCount: 9,
-				skippedCount: 1,
-				warningCount: 2,
-				errorCount: 0,
-			});
 		});
 
 		test("turns each group path into one source vault", async () => {
@@ -815,38 +740,26 @@ describe("KeePassXC import provider", () => {
 					id: "keepassxc-no-group",
 					name: "No Group",
 					nameCode: "no-group",
-					itemCount: 1,
-					skippedCount: 0,
 				},
 				{
-					id: "keepassxc-group-1",
+					id: "keepassxc-group-Work",
 					name: "Work",
-					itemCount: 2,
-					skippedCount: 1,
 				},
 				{
-					id: "keepassxc-group-2",
+					id: "keepassxc-group-Work/Servers",
 					name: "Work/Servers",
-					itemCount: 1,
-					skippedCount: 0,
 				},
 				{
-					id: "keepassxc-group-3",
+					id: "keepassxc-group-Persönliche Konten",
 					name: "Persönliche Konten",
-					itemCount: 2,
-					skippedCount: 0,
 				},
 				{
-					id: "keepassxc-group-4",
+					id: "keepassxc-group-Finance",
 					name: "Finance",
-					itemCount: 2,
-					skippedCount: 0,
 				},
 				{
-					id: "keepassxc-group-5",
+					id: "keepassxc-group-Recycle Bin",
 					name: "Recycle Bin",
-					itemCount: 1,
-					skippedCount: 0,
 				},
 			]);
 		});
@@ -924,8 +837,6 @@ describe("KeePassXC import provider", () => {
 				{
 					code: "totp-settings-unsupported",
 					params: { title: "Steam" },
-					sourceVaultId: "keepassxc-group-4",
-					sourceItemId: "keepassxc-group-4-row-10",
 				},
 			]);
 		});
@@ -945,7 +856,7 @@ describe("KeePassXC import provider", () => {
 				fixtureFile(legacyText),
 			);
 
-			expect(preview.sourceItems.map((item) => item.title)).toEqual([
+			expect(preview.sourceItems.map((item) => item.data.title)).toEqual([
 				"Router Admin",
 				"GitHub",
 				"Jenkins",
@@ -961,8 +872,7 @@ describe("KeePassXC import provider", () => {
 			).toBe(true);
 			// No TOTP column means no TOTP loss to report — only the blank entry.
 			expect(warningCodes(preview)).toEqual(["invalid-item"]);
-			expect(preview.summary.vaultCount).toBe(6);
-			expect(preview.summary.itemCount).toBe(9);
+			expect(preview.sourceItems).toHaveLength(9);
 		});
 	});
 });

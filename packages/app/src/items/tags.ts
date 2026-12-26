@@ -5,8 +5,9 @@ export function rankTags(
 	const uses = new Map<string, number>();
 	for (const item of items)
 		for (const tag of item.tags ?? []) uses.set(tag, (uses.get(tag) ?? 0) + 1);
+	const { compare } = new Intl.Collator(undefined, { numeric: true });
 	return [...uses]
-		.sort(([a, x], [b, y]) => y - x || a.localeCompare(b))
+		.sort(([a, x], [b, y]) => y - x || compare(a, b))
 		.map(([tag]) => tag);
 }
 

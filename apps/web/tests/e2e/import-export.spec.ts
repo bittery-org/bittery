@@ -1,4 +1,4 @@
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import type { VaultExportPayload } from "@bittery/app";
 import type { BrowserContext, Locator, Page } from "@playwright/test";
 import JSZip from "jszip";
@@ -19,6 +19,7 @@ import {
 } from "../fixtures/import-files";
 import { uiText } from "../fixtures/messages";
 import {
+	attachFile,
 	createItem,
 	createVault,
 	editItem,
@@ -29,6 +30,7 @@ import {
 	openSettings,
 	settingsPage,
 	toastWithText,
+	trashItem,
 	VAULT_READY_TIMEOUT_MS,
 } from "../fixtures/vault";
 
@@ -191,9 +193,13 @@ async function confirmImport(
 	await page.waitForURL((url) => url.pathname === "/vaults");
 }
 
-/** Download the export and answer where it lies. */
-async function downloadExport(name: string): Promise<string> {
+/** Download the export and answer where it lies. Without a choice every Vault is in it. */
+async function downloadExport(
+	name: string,
+	choose?: (card: Locator) => Promise<void>,
+): Promise<string> {
 	const card = await openData("export");
+	await choose?.(card);
 	const downloading = page.waitForEvent("download");
 	// Nothing leaves Core before the master password is right.
 	await card.locator("#export-password").fill("not the password");
@@ -895,4 +901,44 @@ test("optional imported fields and favorites survive UI edits and a real export 
 			data: { ...input.data, title: `${input.data.title} edited` },
 		});
 	}
+});
+
+test("an export of one Vault holds nothing of another one, no file and nothing from the Trash", async () => {
+	test.setTimeout(IMPORT_BUDGET_MS);
+	const title = `Same name ${suffix}`;
+	const fill =
+		(username: string, name = title) =>
+		async (sheet: Locator) => {
+			await sheet.locator("#title").fill(name);
+			await sheet.locator("#username").fill(username);
+		};
+	await createVault(page, `Customer A ${suffix}`);
+	await createItem(page, "login", fill("only-a"));
+	await attachFile(page, "contract-a.txt", Buffer.from("only for A"));
+	const vaultName = `Customer B ${suffix}`;
+	const vaultId = await createVault(page, vaultName);
+	const itemId = await createItem(page, "login", fill("only-b"));
+	const gone = `Deleted ${suffix}`;
+	await createItem(page, "login", fill("deleted-b", gone));
+	await trashItem(page, gone);
+
+	const archivePath = await downloadExport("one-vault", async (card) => {
+		await card
+			.getByRole("button", { name: uiText("vaults"), exact: true })
+			.click();
+		await page.getByRole("option", { name: vaultName }).click();
+		await page
+			.getByRole("button", { name: uiText("apply"), exact: true })
+			.click();
+		await expect(card.getByTestId("export-confirm-button")).toHaveText(
+			uiText("vault_download_one"),
+		);
+	});
+	const { vaults, items } = await readBttrxPayload(archivePath);
+	expect(vaults.map(({ id }) => id)).toEqual([vaultId]);
+	expect(items).toMatchObject([
+		{ id: itemId, vaultId, data: { title, username: "only-b" } },
+	]);
+	const archive = await JSZip.loadAsync(await readFile(archivePath));
+	expect(Object.keys(archive.files)).toEqual(["export.json"]);
 });
