@@ -1,4 +1,4 @@
-use super::TeamPageRole;
+use crate::server_contract::TeamRole;
 use serde::{Deserialize, Serialize};
 
 /// The fields of the signed-in User that only the Server holds. Name, email, Team and Secret
@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CurrentUserData {
-    pub role: TeamPageRole,
+    pub role: TeamRole,
     pub has_recovery_key: bool,
     pub password_changed_at: String,
     /// Absent without a Recovery Key.
@@ -26,9 +26,7 @@ pub struct EmergencyKit {
     pub server_url: String,
     pub email: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "generators", schemars(with = "Option<String>"))]
     pub secret_key: Option<crate::SecretString>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "generators", schemars(with = "Option<String>"))]
     pub recovery_key: Option<crate::SecretString>,
 }

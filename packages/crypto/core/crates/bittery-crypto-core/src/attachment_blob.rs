@@ -76,7 +76,7 @@ pub struct AttachmentBlobDecryptor {
     scanned_iv: [u8; IV_LENGTH],
     expected_envelope_hash: [u8; 32],
     envelope_hash: Sha256,
-    plaintext_base64: PlaintextBase64Decoder,
+    plaintext_base64: Base64Decoder,
 }
 
 impl AttachmentBlobDecryptor {
@@ -95,7 +95,7 @@ impl AttachmentBlobDecryptor {
             scanned_iv: scan.source_iv,
             expected_envelope_hash: scan.envelope_hash,
             envelope_hash: Sha256::new(),
-            plaintext_base64: PlaintextBase64Decoder::default(),
+            plaintext_base64: Base64Decoder::new(),
         })
     }
 
@@ -109,7 +109,7 @@ impl AttachmentBlobDecryptor {
             .as_mut()
             .ok_or(AttachmentBlobError::InvalidEnvelope)?
             .push(bytes)?;
-        let mut output = Vec::with_capacity(decoded.len());
+        let mut output = Zeroizing::new(Vec::with_capacity(decoded.len()));
         for byte in decoded {
             if self.source_tag_len < TAG_LENGTH {
                 self.source_tag[self.source_tag_len] = byte;
@@ -119,28 +119,18 @@ impl AttachmentBlobDecryptor {
             let ciphertext = self.source_tag[0];
             self.source_tag.copy_within(1.., 0);
             self.source_tag[TAG_LENGTH - 1] = byte;
-            let Some(source) = self.source.as_mut() else {
-                output.zeroize();
-                return Err(AttachmentBlobError::InvalidEnvelope);
-            };
-            let mut encoded_plaintext = match source.decrypt_byte(ciphertext) {
-                Ok(value) => value,
-                Err(error) => {
-                    output.zeroize();
-                    return Err(error);
-                }
-            };
-            let result = self.plaintext_base64.push(encoded_plaintext, &mut output);
-            encoded_plaintext.zeroize();
-            if let Err(error) = result {
-                output.zeroize();
-                return Err(error);
-            }
+            let source = self
+                .source
+                .as_mut()
+                .ok_or(AttachmentBlobError::InvalidEnvelope)?;
+            let encoded_plaintext = source.decrypt_byte(ciphertext)?;
+            self.plaintext_base64.push(encoded_plaintext, &mut output)?;
         }
-        Ok(output)
+        Ok(std::mem::take(&mut *output))
     }
 
-    pub fn finish(mut self) -> Result<Vec<u8>, AttachmentBlobError> {
+    /// Only now may somebody see what `push` answered.
+    pub fn finish(mut self) -> Result<(), AttachmentBlobError> {
         let metadata = self
             .parser
             .take()
@@ -163,10 +153,8 @@ impl AttachmentBlobDecryptor {
                 .finish()?,
         );
         if actual_tag.ct_eq(&self.source_tag).unwrap_u8() != 1 {
-            self.source_tag.zeroize();
             return Err(AttachmentBlobError::AuthenticationFailed);
         }
-        self.source_tag.zeroize();
         self.plaintext_base64.finish()
     }
 
@@ -179,29 +167,6 @@ impl AttachmentBlobDecryptor {
 impl Drop for AttachmentBlobDecryptor {
     fn drop(&mut self) {
         self.zeroize_sensitive_state();
-    }
-}
-
-struct PlaintextBase64Decoder {
-    inner: Base64Decoder,
-}
-
-impl Default for PlaintextBase64Decoder {
-    fn default() -> Self {
-        Self {
-            inner: Base64Decoder::new(),
-        }
-    }
-}
-
-impl PlaintextBase64Decoder {
-    fn push(&mut self, byte: u8, output: &mut Vec<u8>) -> Result<(), AttachmentBlobError> {
-        self.inner.push(byte, output)
-    }
-
-    fn finish(&mut self) -> Result<Vec<u8>, AttachmentBlobError> {
-        self.inner.finish()?;
-        Ok(Vec::new())
     }
 }
 
@@ -336,7 +301,7 @@ impl AttachmentBlobEncryptor {
         Self::new_with_iv(key, scope, iv)
     }
 
-    #[cfg(any(test, feature = "attachment-blob-test-vectors"))]
+    #[cfg(test)]
     pub fn new_with_test_iv(
         key: [u8; 32],
         scope: AttachmentBlobScope,
@@ -1074,7 +1039,7 @@ mod tests {
         for chunk in source.chunks(11) {
             decoded.extend(decryptor.push(chunk).unwrap());
         }
-        decoded.extend(decryptor.finish().unwrap());
+        decryptor.finish().unwrap();
         assert_eq!(decoded, raw);
 
         let scan = scan_chunks(&source, &[source.len()]);
@@ -1143,7 +1108,7 @@ mod tests {
         if offset < source.len() {
             output.extend(decryptor.push(&source[offset..])?);
         }
-        output.extend(decryptor.finish()?);
+        decryptor.finish()?;
         Ok(output)
     }
 

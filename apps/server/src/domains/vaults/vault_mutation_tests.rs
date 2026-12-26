@@ -1,7 +1,7 @@
 //! Retained Vault mutations exercise the actual router and isolated PostgreSQL transactions.
 
 use crate::test_support::{
-    authenticated_json_headers, seed_user, seed_vault, seed_vault_key, with_api_test_app,
+    authenticated_json_headers, seed_item, seed_user, seed_vault, seed_vault_key, with_api_test_app,
 };
 use axum::http::{Method, StatusCode};
 use serde_json::json;
@@ -145,23 +145,86 @@ async fn retained_delete_replays_after_vault_removal_and_new_id_is_denied() {
             headers
         };
         let path = format!("/api/v1/vaults/{vault}/deletions");
-        let first = app.api_json(Method::POST, &path, Some(json!({})), headers(operation)).await;
+        let first = app.api_json(Method::POST, &path, Some(nothing_in_it()), headers(operation)).await;
         assert_eq!(first.status, StatusCode::OK);
         assert_eq!(first.body, json!({"kind":"delete_vault","operationId":operation,"result":{"status":"applied","vaultId":vault}}));
         for table in ["vault", "vault_key"] {
             let column = if table == "vault" { "id" } else { "vault_id" };
             assert_eq!(query_scalar::<_,i64>(AssertSqlSafe(format!("SELECT COUNT(*) FROM {table} WHERE {column}=$1"))).bind(vault).fetch_one(&app.pool).await.unwrap(),0);
         }
-        let replay = app.api_json(Method::POST, &path, Some(json!({})), headers(operation)).await;
+        let replay = app.api_json(Method::POST, &path, Some(nothing_in_it()), headers(operation)).await;
         assert_eq!(replay.status, StatusCode::OK);
         assert_eq!(replay.body, first.body);
         let lookup = app.api_json(Method::GET, &format!("/api/v1/operations/{operation}"), None, authenticated_json_headers(&session.token)).await;
         assert_eq!(lookup.body, first.body);
         assert_eq!(query_scalar::<_,i64>("SELECT COUNT(*) FROM sync_event WHERE entity_id=$1 AND event_type='vault_deleted'").bind(vault).fetch_one(&app.pool).await.unwrap(),1);
-        let denied = app.api_json(Method::POST, &path, Some(json!({})), headers("retained_vault_delete_new_operation")).await;
+        let denied = app.api_json(Method::POST, &path, Some(nothing_in_it()), headers("retained_vault_delete_new_operation")).await;
         assert_eq!(denied.status, StatusCode::OK);
         assert_eq!(denied.body["result"], json!({"status":"rejected","code":"vault_access_denied"}));
     }).await;
+}
+
+fn nothing_in_it() -> serde_json::Value {
+    json!({ "items": 0, "trashed": 0 })
+}
+
+/// Somebody else may have put something into the Vault after the person was asked.
+#[tokio::test]
+async fn a_vault_with_more_in_it_than_the_person_confirmed_is_not_deleted() {
+    with_api_test_app("vault_delete_confirmed", |app| async move {
+        for (user, role) in [("owner", "owner"), ("admin", "admin")] {
+            seed_user(&app.pool, user, user, &format!("{user}@example.com")).await;
+            if role == "owner" {
+                seed_vault(&app.pool, "a_full_vault", "Full", "personal", user, None).await;
+            }
+            seed_vault_key(&app.pool, user, "a_full_vault", user, "wrapped", role).await;
+        }
+        for item in ["one", "two", "trashed"] {
+            seed_item(
+                &app.pool,
+                item,
+                "a_full_vault",
+                "login",
+                "data",
+                "iv",
+                "owner",
+            )
+            .await;
+        }
+        sqlx::query("UPDATE item SET deleted_at = now() WHERE id = 'trashed'")
+            .execute(&app.pool)
+            .await
+            .unwrap();
+        let refused = |code: &str| json!({ "status": "rejected", "code": code });
+        for (user, items, trashed, expected) in [
+            ("owner", 1, 1, refused("vault_has_changed")),
+            ("owner", 2, 0, refused("vault_has_changed")),
+            ("admin", 0, 0, refused("vault_access_denied")),
+            // Fewer than confirmed is no reason to ask again.
+            (
+                "owner",
+                3,
+                1,
+                json!({ "status": "applied", "vaultId": "a_full_vault" }),
+            ),
+        ] {
+            let mut headers = authenticated_json_headers(&app.issue_session(user).await.token);
+            let operation = format!("delete-{items}-and-{trashed}");
+            headers.insert("idempotency-key", operation.parse().unwrap());
+            let path = "/api/v1/vaults/a_full_vault/deletions";
+            let body = json!({ "items": items, "trashed": trashed });
+            let answer = app.api_json(Method::POST, path, Some(body), headers).await;
+            answer.assert_contract_status();
+            assert_eq!(answer.body["result"], expected, "{user} {operation}");
+            let left: i64 = query_scalar("SELECT COUNT(*) FROM item")
+                .fetch_one(&app.pool)
+                .await
+                .unwrap();
+            let is_deleted = expected["status"] == "applied";
+            assert_eq!(left, if is_deleted { 0 } else { 3 });
+        }
+    })
+    .await;
 }
 
 #[tokio::test]
@@ -246,7 +309,7 @@ async fn retained_mutations_recheck_roles_isolate_users_and_reject_changed_ident
             assert_eq!(changed.status,StatusCode::UNPROCESSABLE_ENTITY);
             assert_eq!(changed.body["code"],"OPERATION_ID_REUSED");
             headers.insert("idempotency-key","denied_delete".parse().unwrap());
-            let deletion=app.api_json(Method::POST,&format!("/api/v1/vaults/{vault}/deletions"),Some(json!({})),headers).await;
+            let deletion=app.api_json(Method::POST,&format!("/api/v1/vaults/{vault}/deletions"),Some(nothing_in_it()),headers).await;
             assert_eq!(deletion.status,StatusCode::OK);
             assert_eq!(deletion.body["result"],json!({"status":"rejected","code":"vault_access_denied"}));
         }
@@ -271,7 +334,12 @@ async fn syntactically_invalid_mutations_do_not_retain_outcomes() {
             ("metadata-updates", json!({"shortForm":"ABCDEF"})),
             ("metadata-updates", json!({"shortForm":"A B"})),
             ("metadata-updates", json!({"color":"purple"})),
-            ("deletions", json!({"name":"unexpected"})),
+            (
+                "deletions",
+                json!({"items":0,"trashed":0,"name":"unexpected"}),
+            ),
+            ("deletions", json!({})),
+            ("deletions", json!({"items":-1,"trashed":0})),
         ] {
             let mut headers = authenticated_json_headers(&session.token);
             headers.insert("idempotency-key", "invalid_operation".parse().unwrap());
@@ -431,7 +499,7 @@ async fn vault_deletion_preserves_prior_item_outcome_and_later_item_work_reaches
             .api_json(
                 Method::POST,
                 &format!("/api/v1/vaults/{vault}/deletions"),
-                Some(json!({})),
+                Some(json!({ "items": 1, "trashed": 0 })),
                 delete_headers,
             )
             .await;

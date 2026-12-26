@@ -5,10 +5,7 @@ use super::{
     LoginUserResponse, StartLoginInput, StartLoginResponse, CURRENT_KDF_ALGORITHM,
     CURRENT_KDF_ITERATIONS, CURRENT_KDF_SCHEMA_VERSION,
 };
-use bittery_crypto_core::{
-    normalize_email,
-    srp6a::{HashAlgorithm, PrimeGroup, SrpServer},
-};
+use bittery_crypto_core::{normalize_email, srp6a::SrpServer};
 use regex::Regex;
 use sha2::{Digest, Sha256};
 use sqlx::{query, query_as, FromRow, PgPool};
@@ -82,7 +79,7 @@ pub(crate) async fn start_login(
     )
     .await?;
 
-    let server = SrpServer::new(HashAlgorithm::Sha256, PrimeGroup::G4096);
+    let server = SrpServer::default();
     let now = now_utc();
 
     query("DELETE FROM login_attempt WHERE expires_at <= $1")
@@ -246,7 +243,7 @@ async fn check_login_proof(
             FAKE_SRP_VERIFIER,
         ),
     };
-    let session = SrpServer::new(HashAlgorithm::Sha256, PrimeGroup::G4096).derive_session(
+    let session = SrpServer::default().derive_session(
         &attempt.server_ephemeral_secret,
         &input.client_public_key,
         &salt,

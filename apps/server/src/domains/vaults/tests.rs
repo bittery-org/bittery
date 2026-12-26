@@ -5010,7 +5010,7 @@ fn import_item(item_id: &str, category: &str, favorite: bool, ciphertext: &str) 
 struct ImportFootprint {
     items: i64,
     audit: i64,
-    vault_updated: i64,
+    imported: i64,
     outcome: i64,
     resolved: i64,
 }
@@ -5042,10 +5042,10 @@ async fn import_footprint(
             "vault_updated".to_owned(),
         )
         .await,
-        vault_updated: scalar(
+        imported: scalar(
             "SELECT COUNT(*)::bigint FROM sync_event WHERE entity_id = $1 AND event_type::text = $2",
             vault_id.to_owned(),
-            "vault_updated".to_owned(),
+            "items_imported".to_owned(),
         )
         .await,
         outcome: scalar(
@@ -5096,7 +5096,7 @@ async fn import_items_applies_an_empty_batch_without_audit_or_vault_event() {
             ImportFootprint {
                 items: 0,
                 audit: 0,
-                vault_updated: 0,
+                imported: 0,
                 outcome: 1,
                 resolved: 1
             }
@@ -5196,7 +5196,7 @@ async fn import_items_applies_one_nonempty_batch_atomically() {
             ImportFootprint {
                 items: 5,
                 audit: 1,
-                vault_updated: 1,
+                imported: 1,
                 outcome: 1,
                 resolved: 1
             }
@@ -5224,6 +5224,28 @@ async fn import_items_applies_one_nonempty_batch_atomically() {
             "every category must survive the text[] round trip unchanged"
         );
 
+        // Everybody in the Vault hears that Items came in, and not that the Vault changed.
+        let member = app.issue_session(&fixture.member_user_id).await;
+        let changes = app
+            .api_json(
+                Method::GET,
+                "/api/v1/sync/changes",
+                None,
+                authenticated_json_headers(&member.token),
+            )
+            .await;
+        changes.assert_contract_status();
+        let events: Vec<_> = changes.body["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|event| [&event["type"], &event["entityType"], &event["entityId"]])
+            .collect();
+        assert_eq!(
+            events,
+            [[&json!("items_imported"), &json!("vault"), &json!(vault_id)]]
+        );
+
         // The exact bytes again: the retained answer, and not one new row anywhere.
         let replay = app
             .api_json(
@@ -5240,7 +5262,7 @@ async fn import_items_applies_one_nonempty_batch_atomically() {
             ImportFootprint {
                 items: 5,
                 audit: 1,
-                vault_updated: 1,
+                imported: 1,
                 outcome: 1,
                 resolved: 1
             }
@@ -5262,7 +5284,7 @@ async fn import_items_applies_one_nonempty_batch_atomically() {
             ImportFootprint {
                 items: 5,
                 audit: 1,
-                vault_updated: 1,
+                imported: 1,
                 outcome: 1,
                 resolved: 1
             }
@@ -5376,7 +5398,7 @@ async fn import_items_rejections_are_terminal_and_replayable() {
                 import_footprint(&app.pool, &fixture.owner_user_id, &vault_id, &operation_id).await;
             assert_eq!(footprint.items, 0, "{name} left Items behind");
             assert_eq!(footprint.audit, 0, "{name} wrote a bulk audit row");
-            assert_eq!(footprint.vault_updated, 0, "{name} emitted vault_updated");
+            assert_eq!(footprint.imported, 0, "{name} emitted items_imported");
             assert_eq!(
                 footprint.resolved, 1,
                 "{name} did not resolve its Operation"
@@ -5437,7 +5459,7 @@ async fn import_items_refuses_a_batch_beyond_its_item_bound() {
             ImportFootprint {
                 items: 0,
                 audit: 0,
-                vault_updated: 0,
+                imported: 0,
                 outcome: 0,
                 resolved: 0
             }
@@ -5516,7 +5538,7 @@ async fn import_executor_rolls_back_every_applied_write_and_commit_boundary() {
             ("first_item", "item", "NEW.id = 'import-fault-first_item-0'", false),
             ("middle_item", "item", "NEW.id = 'import-fault-middle_item-1'", false),
             ("last_item", "item", "NEW.id = 'import-fault-last_item-2'", false),
-            ("vault_sync", "sync_event", "NEW.event_type = 'vault_updated'", false),
+            ("vault_sync", "sync_event", "NEW.event_type = 'items_imported'", false),
             ("bulk_audit", "audit_log", "NEW.action = 'vault_updated'", false),
             ("outcome", "operation_outcome", "NEW.operation_kind = 'import_items'", false),
             ("resolved", "sync_event", "NEW.event_type = 'operation_resolved'", false),
@@ -5554,7 +5576,7 @@ async fn import_executor_rolls_back_every_applied_write_and_commit_boundary() {
             assert!(newly_committed, "{case} exact retry must execute the rolled-back work");
             assert_eq!(outcome["result"], json!({"status": "applied", "vaultId": vault_id, "importedCount": 3}));
             let applied = ImportFootprint {items: before.items + 3, audit: before.audit + 1,
-                vault_updated: before.vault_updated + 1, outcome: 1, resolved: 1};
+                imported: before.imported + 1, outcome: 1, resolved: 1};
             assert_eq!(import_footprint(&app.pool, &fixture.owner_user_id, vault_id, &operation_id).await, applied);
             let (replayed, newly_committed) = import_resolution_value(super::execute_import_items_operation(
                 &app.pool, &fixture.owner_user_id, import_executor_input(&operation_id, vault_id, &items),
@@ -5610,7 +5632,7 @@ async fn import_executor_empty_and_rejected_decisions_roll_back_at_every_write_b
                     else {json!({"status": "applied", "vaultId": vault_id, "importedCount": 0})};
                 assert_eq!(outcome["result"], expected);
                 assert_eq!(import_footprint(&app.pool, &fixture.owner_user_id, vault_id, &operation_id).await,
-                    ImportFootprint {items: before.items, audit: before.audit, vault_updated: before.vault_updated, outcome: 1, resolved: 1});
+                    ImportFootprint {items: before.items, audit: before.audit, imported: before.imported, outcome: 1, resolved: 1});
                 assert_eq!(query_scalar::<_, i64>("SELECT COUNT(*)::bigint FROM audit_log WHERE entity_id = $1 AND action = 'item_import_rejected'")
                     .bind(&operation_id).fetch_one(&app.pool).await.unwrap(), i64::from(rejected));
             }
@@ -5668,7 +5690,7 @@ async fn import_executor_concurrent_duplicate_and_conflicting_batches_resolve_at
                     .fetch_one(&app.pool).await.unwrap(), 0, "the losing batch cannot keep its otherwise valid sibling");
             }
             assert_eq!(import_footprint(&app.pool, &fixture.owner_user_id, &vault_id, "import-race-first-op").await,
-                ImportFootprint {items: 2, audit: 1, vault_updated: 1, outcome: 1, resolved: 1});
+                ImportFootprint {items: 2, audit: 1, imported: 1, outcome: 1, resolved: 1});
             assert_eq!(query_as::<_, (String, String, bool, String)>("SELECT id, category::text, EXISTS (SELECT 1 FROM item_favorite WHERE item_id = item.id), encrypted_data FROM item WHERE vault_id = $1 AND encryption_iv = 'import-iv' ORDER BY id")
                 .bind(&vault_id).fetch_all(&app.pool).await.unwrap(), vec![
                     ("import-race-first".into(), "secure-note".into(), false, "winner-sibling".into()),

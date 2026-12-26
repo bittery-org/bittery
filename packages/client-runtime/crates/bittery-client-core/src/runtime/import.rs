@@ -1,11 +1,6 @@
-//! Durable Import batch acceptance.
-//!
-//! This module is production-reachable today: a host calls `importItems` and the request lands
-//! here through ordinary dispatch of `RuntimeRequest::ImportItems`. Rust mints every Item ID,
-//! encrypts every draft, freezes one ordered immutable request, and accepts it atomically, so an
-//! accepted batch survives a restart from the moment this returns.
-//!
-//! It is sent like every other Operation.
+//! Accepts a batch of imported Items as one Operation: an ID for each, everything sealed, and one
+//! request that never changes. It is stored at once, so it survives a restart from the moment this
+//! returns.
 
 use super::vault_key::{sealing_key, wrap_sealing_key, VaultKeyMaterial};
 use super::*;
@@ -14,7 +9,6 @@ use crate::{
     replica::{ImmutableHttpRequest, OperationKind, OperationRecord, ResourceRef},
     ImportItemDraft,
 };
-use bittery_crypto_core::{encrypt_with_aad, AadContext};
 
 /// The Server's published Import request body limit, mirrored from
 /// `apps/server/src/http/limits.rs::BULK_IMPORT_BYTES`.
@@ -40,10 +34,6 @@ const _: () = assert!(MAX_IMPORT_REQUEST_BYTES < SERVER_IMPORT_BODY_BYTES);
 pub(crate) use crate::wire::import::{ImportRequestBody, ImportRequestItem};
 
 pub(crate) use crate::replica::MAX_IMPORT_ITEMS;
-
-fn invalid_request(message: &str) -> RuntimeError {
-    RuntimeError::new(RuntimeErrorCode::InvariantViolation, message)
-}
 
 impl Runtime {
     pub(super) async fn accept_import_items(
@@ -99,28 +89,13 @@ pub(super) fn prepare_import_as(
     state.require_vault_accepting_work(vault_id)?;
     let vault = state
         .vault(vault_id)
-        .ok_or_else(|| invalid_request("the selected Vault is not visible"))?;
+        .ok_or_else(|| RuntimeError::invariant("the selected Vault is not visible"))?;
     let vault_key = sealing_key(state, vault, material)?;
     let mut items = Vec::with_capacity(drafts.len());
     for (draft, item_id) in drafts.iter().zip(&item_ids) {
-        let plaintext = Zeroizing::new(
-            super::create::item_plaintext(&draft.draft)
-                .map_err(|_| invalid_request("Import Item draft could not be serialized"))?,
-        );
-        let sealed = encrypt_with_aad(
-            &plaintext,
-            &vault_key,
-            &AadContext {
-                vault_id: vault_id.to_owned(),
-                entity_id: item_id.clone(),
-                entity_type: "item".into(),
-                version: 1,
-                user_id: state.user_id.clone(),
-            },
-        )
-        .map_err(|_| invalid_request("Import Item draft could not be encrypted"))?;
         // One oversized Item refuses the batch, so the host can split it out and keep the rest.
-        super::create::require_storable_item(&sealed.ciphertext)?;
+        let sealed =
+            super::create::seal_new_item(state, &vault_key, (vault_id, item_id), &draft.draft)?;
         items.push(ImportRequestItem {
             item_id: item_id.clone(),
             category: super::create::server_item_category(draft.draft.category()),
@@ -134,7 +109,7 @@ pub(super) fn prepare_import_as(
         vault_key_version: vault.key_version,
         items,
     })
-    .map_err(|_| invalid_request("Import request could not be serialized"))?;
+    .map_err(|_| RuntimeError::invariant("Import request could not be serialized"))?;
     if body.len() > MAX_IMPORT_REQUEST_BYTES {
         return Err(RuntimeError::new(
             RuntimeErrorCode::SizeRejected,

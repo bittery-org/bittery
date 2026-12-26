@@ -5,7 +5,6 @@ use super::*;
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MadePassword {
-    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub password: crate::SecretString,
     /// When somebody took it along last.
     pub used_at: String,

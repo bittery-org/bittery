@@ -19,7 +19,6 @@ pub struct ServerLogins {
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ServerSignIn {
-    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub account_id: AccountId,
     pub website: String,
     pub item_id: String,
@@ -29,7 +28,6 @@ pub struct ServerSignIn {
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct VaultPlace {
-    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub account_id: AccountId,
     pub vault_id: String,
 }

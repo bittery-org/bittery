@@ -13,12 +13,12 @@ import com.bittery.mobile.core.protocol.RuntimeProjection
 import com.bittery.mobile.core.protocol.RuntimeRequest
 import com.bittery.mobile.core.protocol.RuntimeResponse
 import com.bittery.mobile.core.protocol.TeamPageMember
-import com.bittery.mobile.core.protocol.TeamPageRole
+import com.bittery.mobile.core.protocol.TeamRole
 import com.bittery.mobile.core.protocol.VaultColor
 import com.bittery.mobile.core.protocol.VaultMemberProjection
 import com.bittery.mobile.core.protocol.VaultProjection
-import com.bittery.mobile.core.protocol.VaultProjectionRole
 import com.bittery.mobile.core.protocol.VaultProjectionType
+import com.bittery.mobile.core.protocol.VaultRole
 import com.bittery.mobile.core.protocol.VaultTextPatch
 import com.bittery.mobile.ui.components.Messages
 import com.bittery.mobile.ui.vaults.KeptNotes
@@ -73,7 +73,7 @@ class VaultDeedsTest {
 
 	private fun TestScope.deeds(server: Server) = VaultDeeds(server, backgroundScope, messages, PlainWords, phone)
 
-	private fun member(id: String, role: VaultProjectionRole = VaultProjectionRole.Member) =
+	private fun member(id: String, role: VaultRole = VaultRole.Member) =
 		VaultMemberProjection(userId = id, name = "$id Brandt", email = "$id@brandt.example", role = role, isYou = id == "Lena")
 
 	private fun vault(vararg members: VaultMemberProjection, isKeyDue: Boolean = false) =
@@ -83,12 +83,12 @@ class VaultDeedsTest {
 			color = VaultColor.Ochre,
 			icon = "heart",
 			vaultType = VaultProjectionType.Team,
-			role = VaultProjectionRole.Owner,
+			role = VaultRole.Owner,
 			keyRotationDue = isKeyDue,
 			members = members.toList(),
 		)
 
-	private val mila = TeamPageMember(userId = "Mila", name = "Mila Brandt", email = "mila@brandt.example", role = TeamPageRole.Member, joinedAt = "", waitingVaults = emptyList(), canBeLocked = false)
+	private val mila = TeamPageMember(userId = "Mila", name = "Mila Brandt", email = "mila@brandt.example", role = TeamRole.Member, joinedAt = "", waitingVaults = emptyList(), canBeLocked = false)
 
 	@Test
 	fun `a new Vault is there at once, and whoever shall see it gets it afterwards`() =
@@ -188,7 +188,7 @@ class VaultDeedsTest {
 	fun `whoever deletes a Vault reads what goes, also from the Trash`() =
 		runTest(UnconfinedTestDispatcher()) {
 			suspend fun said(items: Long, trashed: Long, vararg members: VaultMemberProjection) =
-				deeds(Server { RuntimeResponse.VaultItemsCounted(items = items, trashed = trashed) }).whatGoesWith("lena", vault(*members))
+				deeds(Server { RuntimeResponse.VaultItemsCounted(items = items, trashed = trashed) }).whatGoesWith("lena", vault(*members))?.words
 			fun word(text: Int, vararg parts: Any) = PlainWords.get(text, *parts)
 			assertEquals(word(R.string.vault_delete_empty) + ".", said(0, 0))
 			assertEquals(word(R.string.vault_delete_only_trash_one) + ".", said(0, 1))
@@ -197,5 +197,27 @@ class VaultDeedsTest {
 			assertEquals(word(R.string.vault_delete_one) + ".", said(1, 0))
 			assertEquals(word(R.string.vault_delete_for_all, word(R.string.vault_delete_many, 2), 2), said(2, 0, member("Lena"), member("Jonas")))
 			assertNull(deeds(Server { RuntimeErrorCode.StorageUnavailable }).whatGoesWith("lena", vault()))
+		}
+
+	@Test
+	fun `with more in a Vault by now the person is asked again`() =
+		runTest(UnconfinedTestDispatcher()) {
+			var isMore = true
+			val server = Server { request ->
+				when {
+					request is RuntimeRequest.CountVaultItems -> RuntimeResponse.VaultItemsCounted(items = 2, trashed = 3)
+					isMore -> RuntimeErrorCode.VaultHasChanged
+					else -> RuntimeResponse.VaultDeletionAccepted("operation", "1", "familie")
+				}
+			}
+			val deeds = deeds(server)
+			val goes = deeds.whatGoesWith("lena", vault())!!
+			val said = mutableListOf<String>()
+			deeds.delete("lena", vault(), goes, onRefused = { said += "again" }) { said += "gone" }
+			isMore = false
+			deeds.delete("lena", vault(), goes, onRefused = { said += "again" }) { said += "gone" }
+			assertEquals(listOf("again", "gone"), said)
+			val sent = server.requests.filterIsInstance<RuntimeRequest.DeleteVault>()
+			assertEquals(listOf(2L to 3L, 2L to 3L), sent.map { it.items to it.trashed })
 		}
 }

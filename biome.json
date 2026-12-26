@@ -33,7 +33,6 @@
 			"!**/playwright-report",
 			"!**/paraglide",
 			"!**/project.inlang",
-			"!packages/crypto/core/wasm-index.generated.ts",
 			"!packages/app/src/import/formats/__tests__/fixtures",
 			"!apps/extension/tests/lib/forms"
 		]
@@ -65,8 +64,7 @@
 					"level": "error",
 					"options": {
 						"paths": {
-							"@bittery/api-contract/src/generated/schema": "Import server types from @bittery/api-contract's public exports, never the generated schema directly.",
-							"@bittery/crypto-wasm": "Only a Worker of the Runtime loads the crypto bindings, from @bittery/crypto-wasm/runtime."
+							"@bittery/api-contract/src/generated/schema": "Import server types from @bittery/api-contract's public exports, never the generated schema directly."
 						},
 						"patterns": [
 							{
@@ -78,7 +76,7 @@
 									"@bittery/crypto-wasm/**",
 									"!@bittery/crypto-wasm/runtime"
 								],
-								"message": "Only a Worker of the Runtime loads the crypto bindings, from @bittery/crypto-wasm/runtime."
+								"message": "Load the Runtime from @bittery/crypto-wasm/runtime."
 							}
 						]
 					}

@@ -1,8 +1,5 @@
 use super::*;
-use crate::{
-    protocol::{TeamPageFieldError, TeamPageProblem},
-    server_contract,
-};
+use crate::{protocol::TeamPageProblem, server_contract};
 
 const TEAM_PAGE_RESPONSE_BYTES: u32 = 512 * 1024;
 
@@ -11,15 +8,38 @@ pub(crate) enum TeamPageHttpRoute<'a> {
     User,
     CurrentTeam,
     Details(&'a str),
-    Members(&'a str, Option<&'a str>),
-    Invitations(&'a str, Option<&'a str>),
-    LockedAccounts(&'a str, Option<&'a str>),
-    MyInvitations(Option<&'a str>),
-    DeviceSessions(Option<&'a str>),
-    OwnShareLinks(Option<&'a str>),
+    /// One page of a list, from this cursor on.
+    Page(ServerList<'a>, Option<&'a str>),
     MemberAccess(&'a str, &'a str),
     ServerAddress,
     AuditEvents(AuditEventsFilter<'a>, Option<&'a str>, u32),
+}
+
+/// What the Server hands out in pages.
+#[derive(Clone, Copy)]
+pub(crate) enum ServerList<'a> {
+    /// Of the Team with this ID, like the next two.
+    Members(&'a str),
+    Invitations(&'a str),
+    LockedAccounts(&'a str),
+    MyInvitations,
+    DeviceSessions,
+    OwnShareLinks,
+}
+
+impl ServerList<'_> {
+    fn path(&self) -> Vec<&str> {
+        match *self {
+            Self::Members(team_id) => vec!["api", "v1", "teams", team_id, "members"],
+            Self::Invitations(team_id) => vec!["api", "v1", "teams", team_id, "invitations"],
+            Self::LockedAccounts(team_id) => {
+                vec!["api", "v1", "teams", team_id, "locked-accounts"]
+            }
+            Self::MyInvitations => vec!["api", "v1", "users", "me", "team-invitations"],
+            Self::DeviceSessions => vec!["api", "v1", "sessions"],
+            Self::OwnShareLinks => vec!["api", "v1", "share-links"],
+        }
+    }
 }
 
 pub(crate) enum TeamPageHttpAnswer<T> {
@@ -54,32 +74,7 @@ impl AuthHttpClient<'_> {
             TeamPageHttpRoute::Details(id) => {
                 (self.endpoint(&["api", "v1", "teams", id])?, false, None)
             }
-            TeamPageHttpRoute::Members(id, cursor) => (
-                self.endpoint(&["api", "v1", "teams", id, "members"])?,
-                false,
-                cursor,
-            ),
-            TeamPageHttpRoute::Invitations(id, cursor) => (
-                self.endpoint(&["api", "v1", "teams", id, "invitations"])?,
-                false,
-                cursor,
-            ),
-            TeamPageHttpRoute::LockedAccounts(id, cursor) => (
-                self.endpoint(&["api", "v1", "teams", id, "locked-accounts"])?,
-                false,
-                cursor,
-            ),
-            TeamPageHttpRoute::MyInvitations(cursor) => (
-                self.endpoint(&["api", "v1", "users", "me", "team-invitations"])?,
-                false,
-                cursor,
-            ),
-            TeamPageHttpRoute::DeviceSessions(cursor) => {
-                (self.endpoint(&["api", "v1", "sessions"])?, false, cursor)
-            }
-            TeamPageHttpRoute::OwnShareLinks(cursor) => {
-                (self.endpoint(&["api", "v1", "share-links"])?, false, cursor)
-            }
+            TeamPageHttpRoute::Page(list, cursor) => (self.endpoint(&list.path())?, false, cursor),
             TeamPageHttpRoute::MemberAccess(team_id, user_id) => (
                 self.endpoint(&["api", "v1", "teams", team_id, "members", user_id, "access"])?,
                 false,
@@ -117,7 +112,7 @@ impl AuthHttpClient<'_> {
                 let value = serde_json::from_slice(&body).map_err(|_| {
                     RuntimeError::new(
                         RuntimeErrorCode::AuthenticationUnavailable,
-                        "Team page response is invalid",
+                        "Server answer is invalid",
                     )
                 })?;
                 Ok(TeamPageHttpAnswer::Present(value))
@@ -138,12 +133,12 @@ impl AuthHttpClient<'_> {
                 Err(refused_server_answer(
                     status,
                     problem,
-                    "Team page read failed",
+                    "Server refused the read",
                 ))
             }
             HttpResponse::Cancelled => Err(RuntimeError::new(
                 RuntimeErrorCode::Cancelled,
-                "Team page read cancelled",
+                "Server read cancelled",
             )),
             HttpResponse::NetworkFailure => {
                 Err(RuntimeError::new(unreachable, "Server is unreachable"))
@@ -171,15 +166,6 @@ pub(crate) fn server_problem(headers: &[HttpHeader], body: &[u8]) -> Option<Team
         request_id: problem.request_id,
         retryable: problem.retryable,
         retry_after_seconds,
-        field_errors: problem
-            .errors
-            .unwrap_or_default()
-            .into_iter()
-            .map(|field| TeamPageFieldError {
-                pointer: field.pointer,
-                code: field.code,
-            })
-            .collect(),
     })
 }
 

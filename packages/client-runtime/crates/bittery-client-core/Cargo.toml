@@ -53,22 +53,6 @@ libc = "0.2"
 p256 = { version = "0.14", features = ["ecdsa", "pkcs8"] }
 
 [[bin]]
-name = "generate-persistence-contract-schema"
-path = "src/bin/generate_persistence_contract_schema.rs"
+name = "generate-contract-schema"
+path = "src/bin/generate_contract_schema.rs"
 required-features = ["generators"]
-
-[[bin]]
-name = "generate-platform-storage-contract-schema"
-path = "src/bin/generate_platform_storage_contract_schema.rs"
-required-features = ["generators"]
-
-[[bin]]
-name = "generate-http-transport-contract-schema"
-path = "src/bin/generate_http_transport_contract_schema.rs"
-required-features = ["generators"]
-
-[[bin]]
-name = "generate-runtime-protocol-contract-schema"
-path = "src/bin/generate_runtime_protocol_contract_schema.rs"
-required-features = ["generators"]
-

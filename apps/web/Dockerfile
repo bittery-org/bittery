@@ -1,5 +1,5 @@
 # ============================================================
-# Stage 1: UniFFI WASM builder
+# Stage 1: WASM builder
 # ============================================================
 FROM node:26-trixie AS wasm-builder
 
@@ -17,10 +17,9 @@ WORKDIR /build
 COPY rust-toolchain.toml ./
 RUN rustup toolchain install
 
-# Copy the generator's locked dependency graph and Rust workspace.
+# Copy the locked tools of the build and the Rust workspaces.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY packages/crypto/wasm/package.json packages/crypto/wasm/package.json
-COPY packages/crypto/wasm/crate/Cargo.lock packages/crypto/wasm/crate/Cargo.lock
 COPY packages/crypto/core packages/crypto/core
 COPY packages/client-runtime packages/client-runtime
 COPY packages/crypto/kdf-policy.json packages/crypto/kdf-policy.json

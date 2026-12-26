@@ -16,9 +16,8 @@ use crate::{
 use async_trait::async_trait;
 use bittery_crypto_core::{
     decrypt_with_aad, encrypt_vault_key_for_member, encrypt_vault_key_with_muk, encrypt_with_aad,
-    rewrap_attachment_key,
-    srp6a::{Ephemeral, HashAlgorithm, PrimeGroup},
-    AadContext, EncryptedData, SrpServer, VaultKeyWrapContext,
+    rewrap_attachment_key, srp6a::Ephemeral, AadContext, EncryptedData, SrpServer,
+    VaultKeyWrapContext,
 };
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -42,8 +41,11 @@ pub(super) struct Credentials {
 }
 
 impl Credentials {
-    fn new(password: &str) -> Self {
-        let created = crate::account_keys::AccountCredentials::create(EMAIL, password, SECRET_KEY);
+    fn new(password: &str, iterations: Option<u32>) -> Self {
+        let mut kdf = bittery_crypto_core::current_kdf_profile();
+        kdf.iterations = iterations.unwrap_or(kdf.iterations);
+        let created =
+            crate::account_keys::AccountCredentials::with_profile(EMAIL, password, SECRET_KEY, kdf);
         let created = created.unwrap();
         let private_key = &rsa_identity().private_key;
         let sealed = bittery_crypto_core::encrypt(private_key, &*created.master_unlock_key);
@@ -58,7 +60,7 @@ impl Credentials {
     /// Those of every new Server.
     pub(super) fn first() -> &'static Self {
         static FIRST: std::sync::OnceLock<Credentials> = std::sync::OnceLock::new();
-        FIRST.get_or_init(|| Self::new(PASSWORD))
+        FIRST.get_or_init(|| Self::new(PASSWORD, None))
     }
 }
 
@@ -505,7 +507,8 @@ impl ServerState {
 
     /// The person changes the master password on another device.
     pub(super) fn change_password(&mut self, password: &str) {
-        let old = std::mem::replace(&mut self.credentials, Credentials::new(password));
+        let new = Credentials::new(password, self.kdf_iterations);
+        let old = std::mem::replace(&mut self.credentials, new);
         let new = self.credentials.master_unlock_key;
         for vault in &mut self.vaults {
             if vault.holds == Holds::AsOwner {
@@ -537,7 +540,7 @@ impl ServerState {
     /// Whoever proves the password gets what the Server returns for it.
     fn prove(&mut self, attempt_id: &str, body: &Value) -> Option<String> {
         let ephemeral = self.login_attempts.remove(attempt_id)?;
-        let srp = SrpServer::new(HashAlgorithm::Sha256, PrimeGroup::G4096);
+        let srp = SrpServer::default();
         let session = srp.derive_session(
             &ephemeral.secret,
             body["clientPublicKey"].as_str()?,
@@ -553,7 +556,7 @@ impl ServerState {
     fn login(&mut self, request: &Received) -> Option<Value> {
         let steps = request.path.strip_prefix("/api/v1/auth/login-attempts")?;
         let Some(attempt_id) = steps.strip_prefix('/') else {
-            let srp = SrpServer::new(HashAlgorithm::Sha256, PrimeGroup::G4096);
+            let srp = SrpServer::default();
             let ephemeral = srp.generate_ephemeral(&self.credentials.srp_verifier);
             let ephemeral = ephemeral.unwrap();
             let id = format!("attempt-{}", self.received.len());
@@ -820,14 +823,9 @@ impl ServerState {
                     "vault_updated"
                 }),
             ),
-            ("POST", ["vaults", vault_id, "deletions"]) => (
-                "delete_vault",
-                self.change_vault(vault_id, |state, index| {
-                    let vault = state.vaults.remove(index);
-                    state.items.retain(|item| item.vault_id != vault.id);
-                    "vault_deleted"
-                }),
-            ),
+            ("POST", ["vaults", vault_id, "deletions"]) => {
+                ("delete_vault", self.delete_vault(vault_id, &body))
+            }
             ("PATCH", ["items", item_id, "favorite"]) => {
                 ("set_item_favorite", self.star(item_id, &body))
             }
@@ -894,6 +892,20 @@ impl ServerState {
         }
     }
 
+    fn delete_vault(&mut self, vault_id: &str, body: &Value) -> Value {
+        let inside = self.items.iter().filter(|item| item.vault_id == vault_id);
+        let (trashed, items): (Vec<_>, Vec<_>) = inside.partition(|item| item.deleted_at.is_some());
+        let has_more = |now: usize, confirmed: &str| now as u64 > body[confirmed].as_u64().unwrap();
+        if has_more(items.len(), "items") || has_more(trashed.len(), "trashed") {
+            return rejected("vault_has_changed");
+        }
+        self.change_vault(vault_id, |state, index| {
+            let vault = state.vaults.remove(index);
+            state.items.retain(|item| item.vault_id != vault.id);
+            "vault_deleted"
+        })
+    }
+
     fn import(&mut self, vault_id: &str, body: &Value) -> Value {
         let items = body["items"].as_array().unwrap();
         assert!(items.len() <= MAX_IMPORT);
@@ -911,9 +923,7 @@ impl ServerState {
         }
         // No event names the Items.
         if !items.is_empty() {
-            self.event("vault_updated", "vault", vault_id, Some(vault_id));
-            let event = self.events.last_mut().unwrap();
-            event["metadata"] = json!({ "reason": "bulk_import", "importedCount": items.len() });
+            self.event("items_imported", "vault", vault_id, Some(vault_id));
         }
         json!({ "status": "applied", "vaultId": vault_id, "importedCount": items.len() })
     }
@@ -1376,6 +1386,8 @@ impl ServerState {
             completed(200, &self.me())
         } else if path == "/api/v1/users/me/kit-check" {
             self.kit_checked_at = Some(CREATED_AT);
+            completed(200, &json!({ "success": true }))
+        } else if path == "/api/v1/users/me/recovery-key" {
             completed(200, &json!({ "success": true }))
         } else if path == "/api/v1/users/me/password-changes" {
             self.take_credentials(&request.json());

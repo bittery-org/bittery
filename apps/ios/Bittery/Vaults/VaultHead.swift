@@ -100,7 +100,8 @@ struct VaultHead: View {
 				cancel: .cancel, isDangerous: true, busy: isBusy ? .vaultDeleting : nil,
 				onConfirm: {
 					Task {
-						guard await deeds.delete(vault) else { return }
+						// With more in it by now, the person reads the new numbers first.
+						guard let goes, await deeds.delete(vault, goes) else { return await askToDelete() }
 						asking = nil
 						onLeave()
 					}

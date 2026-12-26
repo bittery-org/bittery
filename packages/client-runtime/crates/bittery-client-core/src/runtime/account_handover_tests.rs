@@ -253,7 +253,7 @@ async fn a_request_that_nobody_answers_holds_up_nothing() {
         both.ask().await;
 
         let ending = ending(taken[0].clone());
-        let label = format!("{ending:?}");
+        let label = crate::protocol::answers::type_of(&ending);
         let limit = std::time::Duration::from_secs(20);
         let ended = tokio::time::timeout(limit, both.extension.request(ending)).await;
         ended.expect(&label).expect(&label);

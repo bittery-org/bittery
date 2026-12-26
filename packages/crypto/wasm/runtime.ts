@@ -1,5 +1,3 @@
-// What the Client Runtime needs of the combined WASM, without the crypto bindings in it, which no client
-// calls.
 import init, {
 	openSharedItem,
 	WebClientRuntime,

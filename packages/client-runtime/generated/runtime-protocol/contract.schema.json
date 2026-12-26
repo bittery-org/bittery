@@ -300,14 +300,6 @@
         "userAgent"
       ]
     },
-    "ActivityKind": {
-      "type": "string",
-      "enum": [
-        "interaction",
-        "focus",
-        "blur"
-      ]
-    },
     "Address": {
       "type": "object",
       "properties": {
@@ -503,20 +495,6 @@
         "fullUserAgent"
       ]
     },
-    "AuditEventResult": {
-      "type": "string",
-      "enum": [
-        "success",
-        "failure"
-      ]
-    },
-    "AuditEventSource": {
-      "type": "string",
-      "enum": [
-        "audit_log",
-        "share_access_log"
-      ]
-    },
     "AuditLogData": {
       "type": "object",
       "properties": {
@@ -567,10 +545,10 @@
           "$ref": "#/$defs/AuditEventNetwork"
         },
         "result": {
-          "$ref": "#/$defs/AuditEventResult"
+          "$ref": "#/$defs/TeamEventResult"
         },
         "source": {
-          "$ref": "#/$defs/AuditEventSource"
+          "$ref": "#/$defs/EventSource"
         },
         "timestamp": {
           "type": "string"
@@ -855,7 +833,7 @@
       "type": "object",
       "properties": {
         "accessMode": {
-          "$ref": "#/$defs/ShareAccessMode"
+          "$ref": "#/$defs/ShareLinkAccessMode"
         },
         "allowedEmail": {
           "description": "Whom an email-restricted link is for. Everybody else gets a link of their own.",
@@ -941,15 +919,11 @@
         "expiresAt": {
           "type": "string"
         },
-        "shareLinkId": {
-          "type": "string"
-        },
         "shareUrl": {
           "type": "string"
         }
       },
       "required": [
-        "shareLinkId",
         "shareUrl",
         "expiresAt"
       ]
@@ -1165,7 +1139,7 @@
           ]
         },
         "role": {
-          "$ref": "#/$defs/TeamPageRole"
+          "$ref": "#/$defs/TeamRole"
         }
       },
       "additionalProperties": false,
@@ -1276,12 +1250,6 @@
             "null"
           ]
         },
-        "osVersion": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
         "platform": {
           "type": "string"
         }
@@ -1294,43 +1262,10 @@
         "browserName",
         "browserVersion",
         "osName",
-        "osVersion",
         "ipAddress",
         "lastActiveAt",
         "createdAt",
         "isCurrentSession"
-      ]
-    },
-    "DeviceSetupDisclosure": {
-      "description": "Transient setup disclosure: never part of an observation or persisted projection.",
-      "type": "object",
-      "properties": {
-        "accountId": {
-          "type": "string"
-        },
-        "email": {
-          "type": "string"
-        },
-        "secretKey": {
-          "type": "string"
-        },
-        "serverUrl": {
-          "type": "string"
-        },
-        "teamName": {
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "accountId",
-        "email",
-        "serverUrl",
-        "teamName",
-        "secretKey"
       ]
     },
     "DraftPlace": {
@@ -1697,6 +1632,13 @@
         "ALREADY_VAULT_MEMBER",
         "RECENT_SIGN_IN_REQUIRED",
         "ACCOUNT_LOCKED"
+      ]
+    },
+    "EventSource": {
+      "type": "string",
+      "enum": [
+        "audit_log",
+        "share_access_log"
       ]
     },
     "FilledValue": {
@@ -4790,7 +4732,6 @@
             "RUNTIME_CLOSED",
             "CANCELLED",
             "ACCOUNT_MISSING",
-            "ACCOUNT_ALREADY_INSTALLED",
             "AUTHENTICATION_REQUIRED",
             "AUTHENTICATION_UNAVAILABLE",
             "CREDENTIAL_UNAVAILABLE",
@@ -4800,7 +4741,6 @@
             "AUTHORITY_MISSING",
             "ACCESS_DENIED",
             "READ_ONLY",
-            "QUOTA_EXCEEDED",
             "SIZE_REJECTED",
             "SOURCE_FAILURE",
             "SINK_FAILURE",
@@ -4861,6 +4801,11 @@
           "description": "Somebody is in the Vault who was not in the list when the person started. Its key stays.",
           "type": "string",
           "const": "VAULT_MEMBERS_CHANGED"
+        },
+        {
+          "description": "There is more in the Vault than the person has confirmed. It is not deleted.",
+          "type": "string",
+          "const": "VAULT_HAS_CHANGED"
         },
         {
           "description": "The Vault has a new key that this Device could not check. Nothing is sealed or shared under\nit until the person confirms it.",
@@ -6830,9 +6775,6 @@
             "accountId": {
               "type": "string"
             },
-            "kind": {
-              "$ref": "#/$defs/ActivityKind"
-            },
             "type": {
               "type": "string",
               "const": "recordActivity"
@@ -6841,8 +6783,7 @@
           "additionalProperties": false,
           "required": [
             "type",
-            "accountId",
-            "kind"
+            "accountId"
           ]
         },
         {
@@ -6889,23 +6830,6 @@
           "required": [
             "type",
             "language"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "accountId": {
-              "type": "string"
-            },
-            "type": {
-              "type": "string",
-              "const": "deviceSetup"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "accountId"
           ]
         },
         {
@@ -7050,10 +6974,21 @@
           ]
         },
         {
+          "description": "The numbers are those of `VaultItemsCounted` that the person has confirmed. With more in the Vault\nnothing is deleted, here or at the Server.",
           "type": "object",
           "properties": {
             "accountId": {
               "type": "string"
+            },
+            "items": {
+              "type": "integer",
+              "maximum": 4294967295,
+              "minimum": 0
+            },
+            "trashed": {
+              "type": "integer",
+              "maximum": 4294967295,
+              "minimum": 0
             },
             "type": {
               "type": "string",
@@ -7067,7 +7002,9 @@
           "required": [
             "type",
             "accountId",
-            "vaultId"
+            "vaultId",
+            "items",
+            "trashed"
           ]
         },
         {
@@ -9671,23 +9608,6 @@
         {
           "type": "object",
           "properties": {
-            "disclosure": {
-              "$ref": "#/$defs/DeviceSetupDisclosure"
-            },
-            "type": {
-              "type": "string",
-              "const": "deviceSetup"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "disclosure"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
             "export": {
               "$ref": "#/$defs/VaultExport"
             },
@@ -10130,13 +10050,11 @@
           ]
         },
         {
+          "description": "The new sheet, with both keys. It counts from `RecoverAccount` on.",
           "type": "object",
           "properties": {
-            "recoveryKey": {
-              "type": "string"
-            },
-            "secretKey": {
-              "type": "string"
+            "kit": {
+              "$ref": "#/$defs/EmergencyKit"
             },
             "type": {
               "type": "string",
@@ -10146,8 +10064,7 @@
           "additionalProperties": false,
           "required": [
             "type",
-            "secretKey",
-            "recoveryKey"
+            "kit"
           ]
         },
         {
@@ -11437,12 +11354,6 @@
             "null"
           ]
         },
-        "failureReason": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
         "id": {
           "type": "string"
         },
@@ -11475,16 +11386,8 @@
         "ipAddress",
         "userAgent",
         "success",
-        "failureReason",
         "tries",
         "accessedAt"
-      ]
-    },
-    "ShareAccessMode": {
-      "type": "string",
-      "enum": [
-        "anyone",
-        "email-restricted"
       ]
     },
     "ShareExpiration": {
@@ -11495,6 +11398,13 @@
         "7days",
         "14days",
         "30days"
+      ]
+    },
+    "ShareLinkAccessMode": {
+      "type": "string",
+      "enum": [
+        "anyone",
+        "email-restricted"
       ]
     },
     "ShareLinkStatus": {
@@ -11515,7 +11425,7 @@
           "minimum": -2147483648
         },
         "accessMode": {
-          "$ref": "#/$defs/ShareAccessMode"
+          "$ref": "#/$defs/ShareLinkAccessMode"
         },
         "allowedEmail": {
           "description": "Whom an email-restricted link is for. Once this person has opened it, `access_count` is above 0.",
@@ -11536,20 +11446,6 @@
         "isOneTimeUse": {
           "type": "boolean"
         },
-        "lastAccessedAt": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "maxAccessCount": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "maximum": 2147483647,
-          "minimum": -2147483648
-        },
         "status": {
           "$ref": "#/$defs/ShareLinkStatus"
         }
@@ -11561,11 +11457,9 @@
         "accessMode",
         "isOneTimeUse",
         "accessCount",
-        "maxAccessCount",
         "allowedEmail",
         "expiresAt",
-        "createdAt",
-        "lastAccessedAt"
+        "createdAt"
       ]
     },
     "ShareRefusal": {
@@ -11700,22 +11594,21 @@
         "members"
       ]
     },
+    "TeamEventResult": {
+      "type": "string",
+      "enum": [
+        "success",
+        "failure"
+      ]
+    },
     "TeamMemberAccess": {
       "type": "object",
       "properties": {
-        "activeShareLinkCount": {
-          "type": "integer",
-          "minimum": 0
-        },
         "devices": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/TeamMemberDevice"
           }
-        },
-        "shareLinkTotal": {
-          "type": "integer",
-          "minimum": 0
         },
         "shareLinks": {
           "type": "array",
@@ -11738,9 +11631,7 @@
         "userId",
         "vaults",
         "devices",
-        "shareLinks",
-        "shareLinkTotal",
-        "activeShareLinkCount"
+        "shareLinks"
       ]
     },
     "TeamMemberDevice": {
@@ -11764,12 +11655,6 @@
         "lastActiveAt": {
           "type": "string"
         },
-        "maskedIp": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
         "osName": {
           "type": [
             "string",
@@ -11783,7 +11668,6 @@
         "deviceName",
         "browserName",
         "osName",
-        "maskedIp",
         "lastActiveAt"
       ]
     },
@@ -11811,7 +11695,7 @@
           "type": "boolean"
         },
         "status": {
-          "$ref": "#/$defs/TeamMemberShareLinkStatus"
+          "$ref": "#/$defs/ShareLinkStatus"
         }
       },
       "additionalProperties": false,
@@ -11824,21 +11708,9 @@
         "allowedEmail"
       ]
     },
-    "TeamMemberShareLinkStatus": {
-      "type": "string",
-      "enum": [
-        "active",
-        "expired",
-        "exhausted",
-        "revoked"
-      ]
-    },
     "TeamMemberVaultAccess": {
       "type": "object",
       "properties": {
-        "grantedAt": {
-          "type": "string"
-        },
         "id": {
           "type": "string"
         },
@@ -11858,7 +11730,6 @@
         "id",
         "name",
         "role",
-        "grantedAt",
         "itemCount"
       ]
     },
@@ -11929,23 +11800,14 @@
             "null"
           ]
         },
-        "memberCount": {
-          "type": "string"
-        },
         "name": {
-          "type": "string"
-        },
-        "ownerId": {
-          "type": "string"
-        },
-        "ownerName": {
           "type": "string"
         },
         "updatedAt": {
           "type": "string"
         },
         "userRole": {
-          "$ref": "#/$defs/TeamPageRole"
+          "$ref": "#/$defs/TeamRole"
         },
         "waitingVaultCount": {
           "description": "How many Vaults the reader still waits for. Somebody who manages them has to give them.",
@@ -11958,30 +11820,11 @@
         "id",
         "name",
         "imageUrl",
-        "ownerId",
-        "ownerName",
         "userRole",
-        "memberCount",
         "createdAt",
         "updatedAt",
         "waitingVaultCount",
         "invitedBy"
-      ]
-    },
-    "TeamPageFieldError": {
-      "type": "object",
-      "properties": {
-        "code": {
-          "type": "string"
-        },
-        "pointer": {
-          "type": "string"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "pointer",
-        "code"
       ]
     },
     "TeamPageInvitation": {
@@ -12003,7 +11846,7 @@
           "type": "string"
         },
         "role": {
-          "$ref": "#/$defs/TeamPageRole"
+          "$ref": "#/$defs/TeamRole"
         },
         "status": {
           "$ref": "#/$defs/InvitationStatus"
@@ -12074,7 +11917,7 @@
           "type": "string"
         },
         "role": {
-          "$ref": "#/$defs/TeamPageRole"
+          "$ref": "#/$defs/TeamRole"
         },
         "userId": {
           "type": "string"
@@ -12104,12 +11947,6 @@
         "code": {
           "$ref": "#/$defs/ErrorCode"
         },
-        "fieldErrors": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/TeamPageFieldError"
-          }
-        },
         "message": {
           "type": "string"
         },
@@ -12138,16 +11975,7 @@
         "message",
         "requestId",
         "retryable",
-        "retryAfterSeconds",
-        "fieldErrors"
-      ]
-    },
-    "TeamPageRole": {
-      "type": "string",
-      "enum": [
-        "owner",
-        "admin",
-        "member"
+        "retryAfterSeconds"
       ]
     },
     "TeamPageUser": {
@@ -12765,7 +12593,7 @@
           "type": "string"
         },
         "role": {
-          "$ref": "#/$defs/VaultProjectionRole"
+          "$ref": "#/$defs/VaultRole"
         },
         "userId": {
           "type": "string"
@@ -12831,7 +12659,7 @@
         },
         "role": {
           "description": "This Account's membership in the Vault. A host derives \"may I write an Item here\"\nfrom it (anything but `ReadOnly`), and the manage affordances an Owner or Admin has\nand a Member does not. The first slice's narrower create rule filters on the Vault\ntype as well.",
-          "$ref": "#/$defs/VaultProjectionRole"
+          "$ref": "#/$defs/VaultRole"
         },
         "shortForm": {
           "description": "The short form of a customer, for example. Two Vaults may have the same one.",
@@ -12873,16 +12701,6 @@
         "role",
         "keyRotationDue",
         "members"
-      ]
-    },
-    "VaultProjectionRole": {
-      "description": "One Account's membership in one Vault.\n\nThe values are the Server's own closed `VaultRole` set, spelled the way the Server spells\nthem, so a host that already renders a role does not need a second vocabulary and a\ntranslation table between the two.",
-      "type": "string",
-      "enum": [
-        "owner",
-        "admin",
-        "member",
-        "read-only"
       ]
     },
     "VaultProjectionType": {
@@ -13103,7 +12921,7 @@
           "type": "string"
         },
         "role": {
-          "$ref": "#/$defs/VaultProjectionRole"
+          "$ref": "#/$defs/VaultRole"
         },
         "shortForm": {
           "type": [

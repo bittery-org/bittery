@@ -97,11 +97,12 @@ test("an image is built from the lockfiles alone, for both kinds of processors",
 	for (const path of ["apps/server/Dockerfile", "apps/web/Dockerfile"]) {
 		const dockerfile = read(`../${path}`);
 		assert.match(dockerfile, /cargo build .*--locked|CI=true .*build-wasm\.sh/);
-		assert.match(dockerfile, /Cargo\.lock/);
 	}
+	assert.match(read("../apps/server/Dockerfile"), /Cargo\.lock/);
+	// The one of the Runtime comes with its folder.
 	assert.match(
 		read("../apps/web/Dockerfile"),
-		/COPY packages\/crypto\/wasm\/crate\/Cargo\.lock/,
+		/COPY packages\/client-runtime packages\/client-runtime/,
 	);
 	for (const name of ["ci", "release"])
 		assert.match(

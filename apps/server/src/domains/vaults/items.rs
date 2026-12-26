@@ -337,8 +337,7 @@ async fn apply_import_items(
         // `operations/mod.rs`, `item_create_rejected` above. It records that the Server decided and why.
         //
         // It is on the Operation, not on the Vault, and its action is not `vault_updated`. That
-        // keeps it strictly separate from the applied batch's Vault audit row, so "an applied
-        // empty batch writes no audit and no `vault_updated`" stays exactly true.
+        // keeps it strictly separate from the applied batch's Vault audit row.
         insert_vault_audit_event(
             &mut **transaction,
             &input.vault_id,
@@ -353,8 +352,8 @@ async fn apply_import_items(
     }
 
     let imported_count = input.items.len();
-    // An applied empty batch is a decision about the Vault, not a change to it: no Item moved, so
-    // no audit row and no `vault_updated` may claim one did.
+    // An applied empty batch is a decision about the Vault, not a change to it: no Item came in, so
+    // no audit row and no event may claim one did.
     if imported_count > 0 {
         let metadata = json!({ "reason": "bulk_import", "importedCount": imported_count });
         insert_bulk_import_sync_event(
@@ -1134,7 +1133,7 @@ async fn insert_bulk_import_sync_event(
 ) -> Result<(), AppError> {
     insert_sync_event(
         transaction,
-        SyncEventType::VaultUpdated,
+        SyncEventType::ItemsImported,
         vault_id,
         SyncEntityType::Vault,
         vault_id,

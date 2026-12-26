@@ -51,7 +51,6 @@ class ChooseViewModelTest {
 					when (request) {
 						is RuntimeRequest.FindLogins, is RuntimeRequest.FindLoginsForApp -> RuntimeResponse.LoginsFound(if (isAtHome) LoginsForPage(isPortOpen = true, logins = emptyList(), sameHost = listOf(fitting)) else LoginsForPage(logins = listOf(fitting)))
 						is RuntimeRequest.FillIn, is RuntimeRequest.FillInApp -> RuntimeResponse.FilledIn(hasMore = false, values = listOf(FilledValue("secret", PageValue.Password)))
-						is RuntimeRequest.SetLoginAddress -> RuntimeResponse.Accepted(itemId = request.itemId, operationId = "one", replicaRevision = "2")
 						is RuntimeRequest.RememberLoginApp -> RuntimeResponse.Noted
 						is RuntimeRequest.FindWhatToSaveForApp -> RuntimeResponse.WhatToSaveAnswer(WhatToSave.Nothing)
 						else -> error("not asked here: $request")

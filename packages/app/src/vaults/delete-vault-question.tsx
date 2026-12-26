@@ -53,11 +53,13 @@ export function DeleteVaultQuestion({
 	const what = goes && whatGoes(m, goes);
 	const isEmpty = goes?.items === 0 && goes.trashed === 0;
 	const run = async () => {
+		if (!goes) return;
 		setIsDeleting(true);
 		try {
 			await runtime.deleteVault({
 				vaultId: vault.id,
 				accountId: vault.accountId,
+				...goes,
 			});
 			onClose();
 			await navigate({ to: "/vaults" });

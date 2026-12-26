@@ -17543,6 +17543,7 @@
           "item_permanently_deleted",
           "item_moved",
           "item_favorite_updated",
+          "items_imported",
           "vault_created",
           "vault_updated",
           "vault_deleted",
@@ -18183,6 +18184,24 @@
       },
       "VaultDeletionBody": {
         "type": "object",
+        "required": [
+          "items",
+          "trashed"
+        ],
+        "properties": {
+          "items": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many Items the person was told go with the Vault, without those in the Trash. The Server refuses\nif there are more.",
+            "minimum": 0
+          },
+          "trashed": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many in the Trash.",
+            "minimum": 0
+          }
+        },
         "additionalProperties": false
       },
       "VaultDetailsResponseDto": {
@@ -18423,7 +18442,8 @@
       "VaultMutationOperationRejectionCode": {
         "type": "string",
         "enum": [
-          "vault_access_denied"
+          "vault_access_denied",
+          "vault_has_changed"
         ]
       },
       "VaultMutationOperationResult": {

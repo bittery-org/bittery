@@ -17,10 +17,9 @@ lifetime and a clone-safe wire vocabulary, and contains no crypto. `src/web/` ho
 the two Web composition roots: `worker-entry.ts` inside the Worker and `composition.ts` on the main
 thread.
 
-`packages/crypto/wasm` holds the combined WebAssembly artifact, and its Rust crate depends on
-`crates/bittery-client-bindings`. A Runtime host loads it through `@bittery/crypto-wasm/runtime`, which
-leaves out the crypto bindings that lie in the same file. That edge is a Cargo path dependency, so the
-package graph holds a cycle neither pnpm, turbo, nor `scripts/check-architecture.mjs` can see.
+`packages/crypto/wasm` holds `crates/bittery-client-bindings` as WebAssembly, with the crypto core in it. A
+Runtime host loads it through `@bittery/crypto-wasm/runtime`. `packages/crypto/core/build-wasm.sh` builds it,
+so the package graph holds a cycle neither pnpm, turbo, nor `scripts/check-architecture.mjs` can see.
 
 A host starts its Runtime where an Account is needed, once per tab. Opening a share link needs no Account
 and therefore no Runtime: `open_shared_item` is a plain function next to the one that seals a link, so

@@ -3,7 +3,8 @@
 use super::test_runtime::*;
 use super::test_server::*;
 use super::*;
-use crate::{open_shared_item, CreateShareDraft, ShareAccessMode, ShareExpiration};
+use crate::server_contract::ShareLinkAccessMode;
+use crate::{open_shared_item, CreateShareDraft, ShareExpiration};
 use serde_json::Value;
 
 const HOME: &str = "vault-home";
@@ -20,7 +21,7 @@ fn share(item_id: &str) -> RuntimeRequest {
         account_id: account(),
         item_id: item_id.into(),
         draft: CreateShareDraft {
-            access_mode: ShareAccessMode::Anyone,
+            access_mode: ShareLinkAccessMode::Anyone,
             expires_in: ShareExpiration::OneDay,
             is_one_time_use: false,
             allowed_email: None,

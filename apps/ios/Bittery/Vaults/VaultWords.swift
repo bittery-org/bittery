@@ -28,17 +28,6 @@ extension VaultProjection {
 	}
 }
 
-extension VaultProjectionRole {
-	var label: LocalizedStringResource {
-		switch self {
-		case .owner: .vaultsCommonRoleOwner
-		case .admin: .vaultsCommonRoleAdmin
-		case .member: .vaultsCommonRoleMember
-		case .readOnly: .vaultsCommonRoleReadOnly
-		}
-	}
-}
-
 extension VaultColor {
 	static let all: [VaultColor] = [.teal, .blue, .green, .ochre, .orange, .red, .pink, .gray]
 

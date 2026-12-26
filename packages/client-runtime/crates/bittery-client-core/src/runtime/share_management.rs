@@ -2,18 +2,15 @@
 //!
 //! These are online requests and no accepted work. A link counts as revoked only when the Server says
 //! so, and nothing here repeats a request whose answer is unclear.
-use super::foreground_server::{ForegroundServerErrors, ForegroundServerFlow};
+use super::foreground_server::ForegroundServerFlow;
 use super::*;
 use crate::{
-    protocol::{OwnShareLink, ShareAccessLog, ShareLinkStatus, ShareLinkSummary, SharedItemName},
+    protocol::{OwnShareLink, ShareAccessLog, ShareLinkSummary, SharedItemName},
     server_contract,
 };
 use std::collections::HashSet;
 
-const ERRORS: ForegroundServerErrors = ForegroundServerErrors {
-    authentication_required,
-    unreachable: RuntimeErrorCode::RetryableTransport,
-};
+const UNREACHABLE: RuntimeErrorCode = RuntimeErrorCode::RetryableTransport;
 
 impl Runtime {
     pub(super) async fn manage_share(
@@ -22,7 +19,8 @@ impl Runtime {
         cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
         let account_id = request.account_id().expect("it is about an Item").clone();
-        let flow = ForegroundServerFlow::open(self, &account_id, &cancellation, ERRORS).await?;
+        let flow =
+            ForegroundServerFlow::open(self, &account_id, &cancellation, UNREACHABLE).await?;
         match request {
             RuntimeRequest::ListItemShareLinks { item_id, .. } => {
                 let answer = flow.share_links(&item_id).await?;
@@ -56,7 +54,9 @@ impl Runtime {
                     async move { http.revoke_share_link(&token, id, cancelled).await }
                 });
                 if !revoked.await?.ok_or_else(unconfirmed)?.success {
-                    return Err(invalid_page("Share revoke did not confirm success"));
+                    return Err(RuntimeError::invariant(
+                        "Share revoke did not confirm success",
+                    ));
                 }
                 Ok(RuntimeResponse::ShareLinkRevoked {
                     account_id,
@@ -84,8 +84,9 @@ impl ForegroundServerFlow<'_> {
 
     /// The Server names Items, and only this Device knows what they are called.
     async fn own_share_links(&self) -> Result<Vec<OwnShareLink>, RuntimeError> {
-        let kind = super::team_page::TeamPageListKind::OwnShareLinks;
-        let links: Vec<server_contract::ShareLinkListEntryResponse> = self.pages("", kind).await?;
+        let links: Vec<server_contract::ShareLinkListEntryResponse> = self
+            .pages(crate::auth_http::ServerList::OwnShareLinks)
+            .await?;
         let shown = self.session.shown();
         let state = shown.state.as_ref();
         let name = |item_id: &str| {
@@ -132,7 +133,7 @@ impl ForegroundServerFlow<'_> {
             logs.extend(page.items.into_iter().map(ShareAccessLog::from));
             let next = page.next_cursor.filter(|cursor| !cursor.is_empty());
             if next.as_ref().is_some_and(|next| !seen.insert(next.clone())) {
-                return Err(invalid_page(
+                return Err(RuntimeError::invariant(
                     "Share access logs returned a repeated nextCursor",
                 ));
             }
@@ -140,7 +141,7 @@ impl ForegroundServerFlow<'_> {
                 return Ok(logs);
             }
             cursor = Some(next.ok_or_else(|| {
-                invalid_page("Share access logs returned hasMore without a nextCursor")
+                RuntimeError::invariant("Share access logs returned hasMore without a nextCursor")
             })?);
         }
     }
@@ -153,17 +154,6 @@ fn unconfirmed() -> RuntimeError {
     )
 }
 
-fn authentication_required() -> RuntimeError {
-    RuntimeError::new(
-        RuntimeErrorCode::AuthenticationRequired,
-        "Share management requires an unlocked Account and Session",
-    )
-}
-
-fn invalid_page(message: &str) -> RuntimeError {
-    RuntimeError::new(RuntimeErrorCode::InvariantViolation, message)
-}
-
 impl From<server_contract::ShareAccessLogResponse> for ShareAccessLog {
     fn from(value: server_contract::ShareAccessLogResponse) -> Self {
         Self {
@@ -172,7 +162,6 @@ impl From<server_contract::ShareAccessLogResponse> for ShareAccessLog {
             ip_address: value.ip_address,
             user_agent: value.user_agent,
             success: value.success,
-            failure_reason: value.failure_reason,
             tries: value.tries,
             accessed_at: value.accessed_at,
         }
@@ -182,25 +171,13 @@ impl From<server_contract::ShareLinkListEntryResponse> for ShareLinkSummary {
     fn from(value: server_contract::ShareLinkListEntryResponse) -> Self {
         Self {
             id: value.id,
-            status: match value.status {
-                server_contract::ShareLinkStatus::Active => ShareLinkStatus::Active,
-                server_contract::ShareLinkStatus::Expired => ShareLinkStatus::Expired,
-                server_contract::ShareLinkStatus::Exhausted => ShareLinkStatus::Exhausted,
-                server_contract::ShareLinkStatus::Revoked => ShareLinkStatus::Revoked,
-            },
-            access_mode: match value.access_mode {
-                server_contract::ShareLinkAccessMode::Anyone => crate::ShareAccessMode::Anyone,
-                server_contract::ShareLinkAccessMode::EmailRestricted => {
-                    crate::ShareAccessMode::EmailRestricted
-                }
-            },
+            status: value.status,
+            access_mode: value.access_mode,
             is_one_time_use: value.is_one_time_use,
             access_count: value.access_count,
-            max_access_count: value.max_access_count,
             allowed_email: value.allowed_email,
             expires_at: value.expires_at,
             created_at: value.created_at,
-            last_accessed_at: value.last_accessed_at,
         }
     }
 }
