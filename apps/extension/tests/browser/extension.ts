@@ -306,21 +306,21 @@ export const typeInto = (type: Look["type"]) =>
 		() => false,
 	);
 
-/** Clicks, and says when that has come to the target. It may come and still not count for Bittery. */
+/** Clicks, and waits until that has come to the target. It may come and still not count for Bittery. */
 export async function clickComes(
 	target: Locator,
 	click: () => Promise<void>,
-): Promise<number> {
+): Promise<void> {
 	const came = target.evaluate(
 		(it) =>
-			new Promise<number>((resolve) =>
-				it.addEventListener("click", () => resolve(Date.now()), { once: true }),
+			new Promise<void>((resolve) =>
+				it.addEventListener("click", () => resolve(), { once: true }),
 			),
 	);
 	// So that the target listens before the click comes.
 	await target.evaluate(() => {});
 	await click();
-	return came;
+	await came;
 }
 
 /** Somebody types a login into a website and answers the question about it. */
