@@ -139,7 +139,6 @@ struct Head {
     applied: Vec<AppliedOperation>,
     known_keys: BTreeMap<String, KnownKey>,
     checks_leaks: bool,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     hides_website_icons: bool,
     made_passwords: Option<String>,
     quiet_websites: Option<String>,
