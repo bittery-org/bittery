@@ -700,6 +700,13 @@ impl Runtime {
         }
     }
 
+    #[cfg_attr(
+        target_arch = "wasm32",
+        allow(
+            clippy::arc_with_non_send_sync,
+            reason = "WASM is single-threaded, while Arc keeps the handle the same across bindings"
+        )
+    )]
     pub fn observe(
         self: &Arc<Self>,
         request: ObservationRequest,
