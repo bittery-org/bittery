@@ -19,7 +19,8 @@ struct TeamTests {
 			case .listMyTeamInvitations: return .succeeded(.myTeamInvitations(invitations: []))
 			default:
 				requests.append(request)
-				return answers.isEmpty ? .succeeded(.noted) : answers.removeFirst()
+				// Nobody has prepared an answer.
+				return answers.isEmpty ? .failed(RuntimeError(code: .invariantViolation, message: "")) : answers.removeFirst()
 			}
 		}
 

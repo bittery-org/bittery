@@ -25,7 +25,8 @@ struct FilesTests {
 			case .checkItemDraft: .succeeded(refuses ? .itemDraftRefused(field: .title) : .itemDraftFits)
 			case .deleteAttachment(_, let id, _): .succeeded(.attachmentDeleted(accountId: "lena", attachmentId: id))
 			case .renameAttachment(_, let id, _, _): .succeeded(.attachmentRenamed(accountId: "lena", attachmentId: id))
-			default: .succeeded(.accepted(itemId: "shop", operationId: "1", replicaRevision: "1"))
+			case .createItem, .updateItem, .moveItem: .succeeded(.accepted(itemId: "shop", operationId: "1", replicaRevision: "1"))
+			default: .failed(RuntimeError(code: .invariantViolation, message: ""))
 			}
 		}
 

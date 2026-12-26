@@ -27,7 +27,8 @@ struct SecurityTests {
 				noted.insert(MadePassword(password: password, usedAt: "2026-12-25T00:00:00Z", waitsFor: itemId), at: 0)
 				return .succeeded(.noted)
 			case .readMadePasswords: return .succeeded(.madePasswords(passwords: noted))
-			default: return .succeeded(.noted)
+			case .setLeakCheck, .notePasswordHandled: return .succeeded(.noted)
+			default: return .failed(RuntimeError(code: .invariantViolation, message: ""))
 			}
 		}
 

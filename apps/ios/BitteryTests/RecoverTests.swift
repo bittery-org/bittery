@@ -30,7 +30,9 @@ struct RecoverTests {
 			case .findServer: .succeeded(.serverSearched(answer: .found(sendsMail: false, serverUrl: "https://closed.example/open#secret")))
 			case .readEmergencyKit(let text):
 				.succeeded(.emergencyKitRead(kit: EmergencyKit(email: "lena@brandt.example", recoveryKey: text == "both" ? RecoverTests.key : nil, secretKey: "A3-OLD", serverUrl: "https://closed.example")))
-			default: .succeeded(.accountSetupDiscarded)
+			case .discardAccountSetup: .succeeded(.accountSetupDiscarded)
+			case .checkEmergencyKit(_, let last): .succeeded(.emergencyKitChecked(isRight: last == "QPZ2L"))
+			default: .failed(RuntimeError(code: .invariantViolation, message: ""))
 			}
 		}
 

@@ -17,7 +17,8 @@ struct AccountTests {
 			case .readDeviceSessions: return .succeeded(.deviceSessions(sessions: []))
 			default:
 				requests.append(request)
-				return answers.isEmpty ? .succeeded(.noted) : answers.removeFirst()
+				// Nobody has prepared an answer.
+				return answers.isEmpty ? .failed(RuntimeError(code: .invariantViolation, message: "")) : answers.removeFirst()
 			}
 		}
 

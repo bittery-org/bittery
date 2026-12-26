@@ -407,12 +407,14 @@ struct EntryTests {
 			switch request {
 			case .keepDraft(_, let content, let place, let vaultId): draft = FormDraft(content: content, place: place, vaultId: vaultId)
 			case .dropDraft: draft = nil
-			case .recordActivity("lena", .interaction): uses += 1
+			case .recordActivity("lena", .interaction):
+				uses += 1
+				return .succeeded(.activityRecorded)
 			case .readDraft: return .succeeded(.draftRead(draft: draft))
 			case .updateItem, .createItem:
 				saved.append(request)
 				return .succeeded(.accepted(itemId: "shop", operationId: "1", replicaRevision: "1"))
-			default: break
+			default: return .failed(RuntimeError(code: .invariantViolation, message: ""))
 			}
 			return .succeeded(.noted)
 		}
