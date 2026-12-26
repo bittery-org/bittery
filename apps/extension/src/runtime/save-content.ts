@@ -4,7 +4,13 @@ import {
 	type RecognizedField,
 	recognizeFields,
 } from "../lib/field-detection/recognize";
-import { fitInto, type OpenFrame, openFrame, standOnTop } from "./frame";
+import {
+	fitInto,
+	type OpenFrame,
+	openFrame,
+	placeOnTop,
+	standOnTop,
+} from "./frame";
 import {
 	HAS_PASSWORD_FIELD,
 	type SentLogin,
@@ -151,18 +157,25 @@ const hasPasswordField = () =>
 			value === "currentPassword" || value === "newPassword",
 	);
 
-let isAsking = false;
+/** The question that stands there, or is on its way. */
+let asking: { host: HTMLElement; frame?: OpenFrame } | undefined;
 
+/** The document of the Runtime says it again and again, for as long as nobody has answered. */
 async function showQuestion(): Promise<void> {
-	if (isAsking) return;
-	isAsking = true;
+	if (asking) {
+		// The page may have opened or closed a dialog since. The question goes to where somebody can reach it.
+		if (!asking.frame || asking.host.parentElement === placeOnTop()) return;
+		asking.frame.close();
+	}
 	const { host, layer } = standOnTop();
+	const mine: typeof asking = { host };
+	asking = mine;
 	layer.style.top = `${EDGE_PX}px`;
 	layer.style.right = `${EDGE_PX}px`;
 	const width = fitInto(innerWidth - 2 * EDGE_PX, WIDTH_PX, "width");
 	layer.style.width = `${width}px`;
 	const closed = () => {
-		isAsking = false;
+		if (asking === mine) asking = undefined;
 		host.remove();
 	};
 	try {
@@ -177,6 +190,7 @@ async function showQuestion(): Promise<void> {
 				closed,
 			},
 		);
+		mine.frame = frame;
 	} catch {
 		closed();
 	}

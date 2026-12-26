@@ -8,7 +8,6 @@ import {
 } from "@bittery/ui/icons";
 import { useId, useState } from "react";
 import { MenuRow } from "./menu-row";
-import type { Really } from "./use-seen";
 
 const SHORTEST = 8;
 const STEP = 2;
@@ -17,13 +16,11 @@ const STEP = 2;
 export function StrongPassword({
 	length: usual,
 	longest,
-	really,
 	onUse,
 	onClose,
 }: {
 	length: number;
 	longest: number;
-	really: Really;
 	onUse: (length: number, symbols: boolean) => void;
 	onClose: () => void;
 }) {
@@ -45,7 +42,7 @@ export function StrongPassword({
 				signColor="text-accent-ink"
 				title={m.list_strong()}
 				note={m.list_strong_note({ count: length })}
-				onClick={really(() => onUse(length, symbols))}
+				onClick={() => onUse(length, symbols)}
 			/>
 			{isOpen ? (
 				<div className="grid gap-1 px-2 py-1 text-ink-soft text-small">

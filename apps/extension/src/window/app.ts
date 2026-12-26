@@ -59,12 +59,32 @@ export function useIsOpenedByApp(account: AccountStatus | undefined): boolean {
 
 const READABLE_AFTER_MS = 500;
 
-/** A website can choose when the window opens. The second half of a double click must not decide. */
+/**
+ * A website can choose when the window opens, and whoever is clicking just then means something else. A press
+ * that comes too early begins the time anew.
+ */
 export function useIsReadable(): boolean {
 	const [isReadable, setIsReadable] = useState(false);
 	useEffect(() => {
-		const timer = setTimeout(() => setIsReadable(true), READABLE_AFTER_MS);
-		return () => clearTimeout(timer);
-	}, []);
+		if (isReadable) return;
+		let timer: ReturnType<typeof setTimeout>;
+		const begin = () => {
+			clearTimeout(timer);
+			timer = setTimeout(() => setIsReadable(true), READABLE_AFTER_MS);
+		};
+		begin();
+		const stop = new AbortController();
+		const options = { signal: stop.signal, capture: true };
+		window.addEventListener("pointerdown", begin, options);
+		window.addEventListener(
+			"keydown",
+			({ key }) => key === "Enter" && begin(),
+			options,
+		);
+		return () => {
+			clearTimeout(timer);
+			stop.abort();
+		};
+	}, [isReadable]);
 	return isReadable;
 }

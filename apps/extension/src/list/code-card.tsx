@@ -5,20 +5,17 @@ import { useState } from "react";
 import type { ListContent } from "@/runtime/list-messages";
 import { MenuRow } from "./menu-row";
 import { Answers, Failed, Logins, OtherPeople } from "./save-card";
-import type { Really } from "./use-seen";
 
 /** Sets up the one-time codes that the page shows a QR code for. */
 export function CodeCard({
 	content: { host, logins, step },
 	hasFailed,
-	really,
 	onRead,
 	onSetUp,
 	onClose,
 }: {
 	content: Extract<ListContent, { type: "code" }>;
 	hasFailed: boolean;
-	really: Really;
 	onRead: () => void;
 	onSetUp: (login: number) => void;
 	onClose: () => void;
@@ -46,7 +43,7 @@ export function CodeCard({
 						only &&
 						m.code_for({ name: only.userName || only.title })
 					}
-					onClick={really(onRead)}
+					onClick={onRead}
 				/>
 				<p
 					role={step.type === "notFound" ? "alert" : undefined}
@@ -82,14 +79,14 @@ export function CodeCard({
 			</div>
 			{hasFailed && <Failed />}
 			<Answers>
-				<Button variant="quiet" size="big" onClick={really(onClose)}>
+				<Button variant="quiet" size="big" onClick={onClose}>
 					{m.save_not_now()}
 				</Button>
 				<Button
 					variant="main"
 					size="big"
 					disabled={login === null}
-					onClick={really(() => login !== null && onSetUp(login))}
+					onClick={() => login !== null && onSetUp(login)}
 				>
 					{m.code_action()}
 				</Button>

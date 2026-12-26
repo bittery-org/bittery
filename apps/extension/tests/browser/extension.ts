@@ -313,7 +313,12 @@ export async function clickComes(
 	const came = target.evaluate(
 		(it) =>
 			new Promise<void>((resolve) =>
-				it.addEventListener("click", () => resolve(), { once: true }),
+				// Before anything in the page of the target decides about it.
+				it.ownerDocument.defaultView?.addEventListener(
+					"click",
+					() => resolve(),
+					{ once: true, capture: true },
+				),
 			),
 	);
 	// So that the target listens before the click comes.

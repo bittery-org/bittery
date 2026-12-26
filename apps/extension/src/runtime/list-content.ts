@@ -65,6 +65,8 @@ interface Place {
 	/** Somebody closed the list. In this field it only comes back when they ask for it. */
 	isUnwanted?: boolean;
 	height: number;
+	/** Where the list stands. */
+	at?: string;
 }
 
 let place: Place | undefined;
@@ -262,6 +264,7 @@ function write(mine: Place) {
 	const isName =
 		kind === "login" && field.type !== "password" && !takesCode(mine);
 	const typed = isName ? typedNow(mine) : undefined;
+	const isTakingAway = mine.key === "Backspace" || mine.key === "Delete";
 	mine.typed = typed;
 	mine.key = undefined;
 	if (typed === undefined) {
@@ -271,7 +274,8 @@ function write(mine: Place) {
 	if (mine.isUnwanted) return;
 	mine.isBehind = mine.isOpening;
 	if (list) list.filter(typed);
-	else if (missed !== undefined && !typed.startsWith(missed)) {
+	// A page can take letters away as well. Only the key of a person brings the list back.
+	else if (isTakingAway && missed !== undefined && !typed.startsWith(missed)) {
 		mine.isBehind = true;
 		void open();
 	}
@@ -290,7 +294,8 @@ function onKey(mine: Place, event: Event) {
 	} else if (event.key === "Enter" && mine.list && takesEnter(mine)) {
 		event.preventDefault();
 		event.stopImmediatePropagation();
-		mine.list.take();
+		// Whoever holds it down began before the list was there.
+		if (!event.repeat) mine.list.take();
 	} else if (event.key === "Escape" && mine.list) {
 		event.preventDefault();
 		event.stopPropagation();
@@ -299,7 +304,8 @@ function onKey(mine: Place, event: Event) {
 	}
 }
 
-function arrange({ field, layer, list, height }: Place) {
+function arrange(mine: Place) {
+	const { field, layer, list, height } = mine;
 	if (!field.isConnected) return leave();
 	const box = field.getBoundingClientRect();
 	layer.style.left = `${box.left}px`;
@@ -316,11 +322,17 @@ function arrange({ field, layer, list, height }: Place) {
 	// What does not fit there scrolls in the frame.
 	const room = (isBelow ? below : box.top) - 2 * GAP_PX;
 	const high = fitInto(room, height, "height");
-	const left = Math.min(0, innerWidth - box.left - width - GAP_PX);
+	const edge = Math.min(0, innerWidth - box.left - width - GAP_PX);
+	const left = Math.max(edge, -box.left);
+	const top = isBelow ? box.height + GAP_PX : -high - GAP_PX;
 	list.element.style.width = `${width}px`;
 	list.element.style.height = `${high}px`;
-	list.element.style.left = `${Math.max(left, -box.left)}px`;
-	list.element.style.top = `${isBelow ? box.height + GAP_PX : -high - GAP_PX}px`;
+	list.element.style.left = `${left}px`;
+	list.element.style.top = `${top}px`;
+	// A page can bring it under the pointer of somebody who clicks on and on.
+	const at = [box.left + left, box.top + top, width].join();
+	if (at !== mine.at) list.moved();
+	mine.at = at;
 }
 
 function fillFrom({ kind, only, field }: Place): Promise<boolean> {

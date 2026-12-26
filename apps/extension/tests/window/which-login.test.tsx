@@ -17,7 +17,6 @@ const admin = (title: string, more: Partial<LoginToChange> = {}) => ({
 	...more,
 });
 const nothing = () => {};
-const really = (act: () => void) => act;
 
 const show = (card: ReactNode) => render(<I18nProvider>{card}</I18nProvider>);
 const save = (...logins: LoginToChange[]) =>
@@ -25,9 +24,9 @@ const save = (...logins: LoginToChange[]) =>
 		<SaveCard
 			content={{ type: "change", host: "shop.example", logins }}
 			hasFailed={false}
-			really={really}
 			onAnswer={nothing}
 			onUnlock={nothing}
+			onNew={nothing}
 		/>,
 	);
 const names = () =>
@@ -50,13 +49,43 @@ test("two logins with the same user name in one vault are told apart by their ti
 				step: { type: "confirm", chosen: null },
 			}}
 			hasFailed={false}
-			really={really}
 			onRead={nothing}
 			onSetUp={nothing}
 			onClose={nothing}
 		/>,
 	);
 	expect(names()[1]).toBe("Client Southadmin · Office");
+});
+
+test("the vaults to choose from are something else to see, and so is the card after them", async () => {
+	let news = 0;
+	const places = ["Private", "Office"].map((name) => ({
+		accountId: "a",
+		vaultId: name,
+		name,
+		people: 1,
+	}));
+	show(
+		<SaveCard
+			content={{
+				type: "save",
+				host: "shop.example",
+				userName: "admin",
+				places,
+				suggested: 0,
+			}}
+			hasFailed={false}
+			onAnswer={nothing}
+			onUnlock={nothing}
+			onNew={() => news++}
+		/>,
+	);
+	fireEvent.click(screen.getByRole("button", { name: /Private/ }));
+	const office = await screen.findByRole("option", { name: /Office/ });
+	expect(news).toBe(1);
+	fireEvent.click(office);
+	expect(news).toBe(2);
+	expect(screen.getByRole("button", { name: /Office/ })).toBeDefined();
 });
 
 test("a single login is named with its vault, and who else sees the change is said when it is chosen", () => {
