@@ -47,6 +47,14 @@ Das **Secure Remote Password**-Verfahren prüft die Anmeldung, ohne dass dein Ge
 
 Der SRP-Prüfwert allein öffnet keinen Tresor. Die Nachweise schützen den Austausch bei der Anmeldung. Sie setzen voraus, dass dein Gerät die unveränderte App ausführt.
 
+## Noch keine Zwei-Faktor-Anmeldung
+
+Eine Zwei-Faktor-Anmeldung (2FA) hat Bittery noch nicht. Sie kommt später. Die Einmalcodes und Passkeys, die du in Bittery speicherst, sind für andere Websites. Bei Bittery selbst kannst du dich damit nicht anmelden.
+
+Auf einem neuen Gerät brauchst du dein Master-Passwort und deinen Secret Key. Ein gestohlenes oder erratenes Master-Passwort allein reicht dort nicht.
+
+Bewahre dein Notfall-Kit gut auf. Wer es hat und deine E-Mails lesen kann, kommt auch ohne dein Master-Passwort in dein Konto.
+
 ## Vorgaben für die Schlüsselableitung
 
 Zu Beginn der Anmeldung liefert der Server mit `startLogin` ein Profil für die Schlüsselableitung (KDF). Das Gerät prüft die Werte, bevor es die Schlüssel berechnet.

@@ -47,6 +47,14 @@ With the **Secure Remote Password** protocol, your device can prove that you kno
 
 The SRP verifier alone can’t open a vault. The proofs protect the sign-in exchange and assume the app running on your device hasn’t been tampered with.
 
+## No two-factor authentication yet
+
+Bittery doesn’t have two-factor authentication (2FA) yet. It’s coming later. The one-time codes and passkeys you save in Bittery are for other websites. You can’t use them to sign in to Bittery itself.
+
+On a new device, you need your master password and your Secret Key. A stolen or guessed master password isn’t enough there on its own.
+
+Keep your Emergency Kit safe. Anyone who has it and can read your email can get into your account without your master password.
+
 ## Key derivation rules
 
 At the start of sign-in, the server returns a key derivation (KDF) profile in its `startLogin` response. Your device checks the values before deriving any keys.
