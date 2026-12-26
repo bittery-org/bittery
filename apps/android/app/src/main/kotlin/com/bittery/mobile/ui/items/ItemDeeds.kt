@@ -3,6 +3,7 @@ package com.bittery.mobile.ui.items
 import androidx.compose.runtime.mutableStateListOf
 import com.bittery.mobile.R
 import com.bittery.mobile.core.CoreClient
+import com.bittery.mobile.core.problem
 import com.bittery.mobile.core.protocol.ItemDuplicateGuard
 import com.bittery.mobile.core.protocol.ItemProjection
 import com.bittery.mobile.core.protocol.ListedItem
@@ -107,7 +108,7 @@ class ItemDeeds(
 		scope.launch {
 			val outcome = core.request(RuntimeRequest.MoveItemToAccount(accountId, item.itemId, into.accountId, into.vaultId))
 			messages.say(
-				when (val code = (outcome as? RuntimeOutcome.Failed)?.value?.code) {
+				when (val code = outcome.problem) {
 					null -> Message(words.get(R.string.item_moved_to_account, item.title, into.name, account), about = about)
 					RuntimeErrorCode.Cancelled -> Message(words.get(R.string.item_move_interrupted), isProblem = true)
 					else -> problem(code)
@@ -129,7 +130,7 @@ class ItemDeeds(
 	/** Core has it at once, also without a connection. [undo] is there as long as the message is. */
 	private fun tell(accountId: String, request: RuntimeRequest, done: String? = null, undo: () -> Unit = {}) {
 		scope.launch {
-			val code = (core.request(request) as? RuntimeOutcome.Failed)?.value?.code
+			val code = core.request(request).problem
 			if (code != null) messages.say(problem(code))
 			else if (done != null) messages.say(Message(done, action = R.string.undo, about = setOf(accountId), onAction = undo))
 		}

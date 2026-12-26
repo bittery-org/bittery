@@ -4,11 +4,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.bittery.mobile.core.CoreClient
 import com.bittery.mobile.core.observeOpen
+import com.bittery.mobile.core.problem
 import com.bittery.mobile.core.protocol.ItemPlace
 import com.bittery.mobile.core.protocol.ListedItem
 import com.bittery.mobile.core.protocol.ObservationRequest
 import com.bittery.mobile.core.protocol.RuntimeErrorCode
-import com.bittery.mobile.core.protocol.RuntimeOutcome
 import com.bittery.mobile.core.protocol.RuntimeProjection
 import com.bittery.mobile.core.protocol.RuntimeRequest
 import java.time.Duration
@@ -46,7 +46,7 @@ class TrashViewModel(private val core: CoreClient, private val accountId: String
 		isDeleting.value = true
 		viewModelScope.launch {
 			val failed = items.mapNotNull {
-				(core.request(RuntimeRequest.PermanentlyDeleteItem(accountId, it.itemId)) as? RuntimeOutcome.Failed)?.value?.code
+				core.request(RuntimeRequest.PermanentlyDeleteItem(accountId, it.itemId)).problem
 			}
 			isDeleting.value = false
 			onEnd(failed.firstOrNull())

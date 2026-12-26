@@ -4,7 +4,9 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.snapshots.Snapshot
 import com.bittery.mobile.R
 import com.bittery.mobile.core.CoreClient
+import com.bittery.mobile.core.protocol.ActivityKind
 import com.bittery.mobile.core.protocol.Address
+import com.bittery.mobile.core.protocol.AuthenticatorItemData
 import com.bittery.mobile.core.protocol.CreditCardItemData
 import com.bittery.mobile.core.protocol.CustomField
 import com.bittery.mobile.core.protocol.CustomFieldKind
@@ -96,6 +98,9 @@ class EntryViewModelTest {
 
 		var isGone = false
 
+		/** How often Core heard that somebody is there. */
+		var uses = 0
+
 		override fun observe(observation: ObservationRequest): Flow<RuntimeProjection?> =
 			if (observation is ObservationRequest.ItemPlaces)
 				flowOf(RuntimeProjection.ItemPlaces(ItemPlacesProjection("lena", 1, VaultColor.Teal, emptyList(), emptyList(), vaults = listOf("private", "team").map(::home))))
@@ -164,6 +169,10 @@ class EntryViewModelTest {
 					is RuntimeRequest.DropDraft -> {
 						draft = null
 						RuntimeResponse.Noted
+					}
+					RuntimeRequest.RecordActivity("lena", ActivityKind.Interaction) -> {
+						uses++
+						RuntimeResponse.ActivityRecorded
 					}
 					is RuntimeRequest.NoteMadePassword -> {
 						saved += request
@@ -612,6 +621,41 @@ class EntryViewModelTest {
 		assertEquals("new", (model.sendAgain() as Saved.Done).itemId)
 		assertEquals(1, core.saved.count { it is RuntimeRequest.CreateItem })
 		assertEquals(listOf("one.pdf", "two.pdf"), core.saved.filterIsInstance<RuntimeRequest.UploadAttachment>().map { it.name })
+	}
+
+	@Test
+	fun `a new Item that is saved does not come back as a new one after a lock, although its file waits`() = runTest {
+		val core = Notebook().apply { isOnline = false }
+		val model = open(core)
+		model.write(Line.Title, "Passport")
+		model.form.add(picked("one.pdf"))
+		pause()
+		assertEquals(DraftPlace.New(ItemCategory.Login), core.draft?.place)
+		assertNull(model.save(listOf("private")))
+		pause()
+		assertNull(core.draft)
+	}
+
+	@Test
+	fun `whoever only types is there as well`() {
+		val core = Notebook()
+		val model = open(core)
+		model.write(Line.Title, "A long")
+		pause()
+		model.write(Line.Title, "A long note")
+		pause()
+		assertEquals(2, core.uses)
+	}
+
+	@Test
+	fun `an Item for codes cannot lose its key, and nobody is told that it has`() = runTest {
+		val core = Notebook(PublicItemDraft.Authenticator(AuthenticatorItemData(title = "Stripe", totpSecret = "")), hasTotp = true)
+		val model = open(core, "item")
+		assertEquals(KEY, model.read(Line.CodeKey))
+		model.write(Line.CodeKey, "")
+		assertNull(model.save(listOf("private")))
+		assertEquals(Line.CodeKey, model.form.problem)
+		assertTrue(core.saved.isEmpty())
 	}
 
 	@Test

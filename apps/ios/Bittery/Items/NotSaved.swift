@@ -66,7 +66,7 @@ final class UnsavedModel {
 		case .succeeded(.newerItemsSaved(let left, let saved)):
 			isLeft = left > 0
 			if saved > 0 { messages.say(saved == 1 ? .newerToastSaved : .newerToastSavedPlural(count: "\(saved)")) }
-		case .failed(let error): messages.problem(error.code.text)
+		case .failed(let error): messages.problem(error.text)
 		case .succeeded: messages.problem(.mobileErrorUnexpected)
 		}
 	}
@@ -75,7 +75,7 @@ final class UnsavedModel {
 		if isBusy { return }
 		isBusy = true
 		defer { isBusy = false }
-		if case .failed(let error) = await core.request(request) { messages.problem(error.code.text) } else { done() }
+		if case .failed(let error) = await core.request(request) { messages.problem(error.text) } else { done() }
 	}
 }
 

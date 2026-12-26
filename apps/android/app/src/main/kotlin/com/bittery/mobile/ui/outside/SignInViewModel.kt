@@ -11,6 +11,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.bittery.mobile.R
 import com.bittery.mobile.core.CoreClient
+import com.bittery.mobile.core.answer
 import com.bittery.mobile.core.protocol.AccountDisplayIdentity
 import com.bittery.mobile.core.protocol.RuntimeErrorCode
 import com.bittery.mobile.core.protocol.RuntimeOutcome
@@ -184,8 +185,8 @@ class SignInViewModel(
 			val now = state.value
 			val request =
 				RuntimeRequest.ReadSecretKeyHint(writtenEmail(), now.allowsPlainHttp, now.serverUrl.orEmpty())
-			val answer = core.request(request) as? RuntimeOutcome.Succeeded
-			state.update { it.copy(keyBegins = (answer?.value as? RuntimeResponse.SecretKeyHintRead)?.hint) }
+			val answer = core.answer(request) as? RuntimeResponse.SecretKeyHintRead
+			state.update { it.copy(keyBegins = answer?.hint) }
 		}
 	}
 

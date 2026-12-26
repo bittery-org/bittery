@@ -2,6 +2,7 @@ package com.bittery.mobile.ui.items.entry
 
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import com.bittery.mobile.core.CoreClient
+import com.bittery.mobile.core.answer
 import com.bittery.mobile.core.observeOpen
 import com.bittery.mobile.core.protocol.CustomFieldKind
 import com.bittery.mobile.core.protocol.DraftPlace
@@ -9,7 +10,6 @@ import com.bittery.mobile.core.protocol.EditableItemDraft
 import com.bittery.mobile.core.protocol.ItemCategory
 import com.bittery.mobile.core.protocol.ObservationRequest
 import com.bittery.mobile.core.protocol.OpenedItem
-import com.bittery.mobile.core.protocol.RuntimeOutcome
 import com.bittery.mobile.core.protocol.RuntimeProjection
 import com.bittery.mobile.core.protocol.RuntimeRequest
 import com.bittery.mobile.core.protocol.RuntimeResponse
@@ -40,7 +40,7 @@ class Kept(val itemId: String?, val form: KeptForm)
  * What was written about an Item that is gone, or that can only be read by now, is something new.
  */
 suspend fun CoreClient.keptForm(accountId: String): Kept? {
-	val answer = (request(RuntimeRequest.ReadDraft(accountId)) as? RuntimeOutcome.Succeeded)?.value as? RuntimeResponse.DraftRead
+	val answer = answer(RuntimeRequest.ReadDraft(accountId)) as? RuntimeResponse.DraftRead
 	val draft = answer?.draft ?: return null
 	val form = runCatching { Json.decodeFromString<KeptForm>(draft.content) }.getOrNull() ?: return null
 	val itemId = (draft.place as? DraftPlace.Item)?.itemId ?: return Kept(null, form)

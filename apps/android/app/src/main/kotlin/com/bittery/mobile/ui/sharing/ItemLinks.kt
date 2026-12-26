@@ -5,6 +5,8 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.bittery.mobile.core.CoreClient
+import com.bittery.mobile.core.answer
+import com.bittery.mobile.core.problem
 import com.bittery.mobile.core.protocol.RuntimeErrorCode
 import com.bittery.mobile.core.protocol.RuntimeOutcome
 import com.bittery.mobile.core.protocol.RuntimeRequest
@@ -36,8 +38,8 @@ class ItemLinks(private val core: CoreClient, private val accountId: String, pri
 	}
 
 	private suspend fun read() {
-		val answer = core.request(RuntimeRequest.ListItemShareLinks(accountId, itemId)) as? RuntimeOutcome.Succeeded
-		val links = (answer?.value as? RuntimeResponse.ItemShareLinks)?.links
+		val answer = core.answer(RuntimeRequest.ListItemShareLinks(accountId, itemId)) as? RuntimeResponse.ItemShareLinks
+		val links = answer?.links
 		hasFailed = links == null
 		all = links
 	}
@@ -60,6 +62,6 @@ class ItemLinks(private val core: CoreClient, private val accountId: String, pri
 		val outcome = core.request(RuntimeRequest.ListShareAccessLogs(accountId, itemId, linkId))
 		val logs = ((outcome as? RuntimeOutcome.Succeeded)?.value as? RuntimeResponse.ShareAccessLogs)?.logs
 		if (logs == null) accesses -= linkId else if (linkId in accesses) accesses[linkId] = logs
-		return (outcome as? RuntimeOutcome.Failed)?.value?.code
+		return outcome.problem
 	}
 }

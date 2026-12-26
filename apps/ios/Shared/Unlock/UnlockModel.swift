@@ -114,8 +114,8 @@ final class UnlockModel {
 			refuse(wrong ?? (isSessionOver ? .unlockWrongEnded : wrongTries < Self.stubbornTries ? .unlockWrong : .unlockWrongAgain))
 		case .accountLocked, .accountDeleted:
 			onRefused(error.code)
-			refuse(error.code.text)
-		default: refuse(error.code.text)
+			refuse(error.text)
+		default: refuse(error.text)
 		}
 	}
 

@@ -29,7 +29,7 @@ import org.junit.Test
 class ItemDeedsTest {
 	private class SlowCore : CoreClient {
 		var answer = CompletableDeferred<Unit>()
-		var answers: RuntimeResponse = RuntimeResponse.Noted
+		var answers: RuntimeResponse = RuntimeResponse.Accepted(itemId = "bank", operationId = "one", replicaRevision = "2")
 		val requests = mutableListOf<RuntimeRequest>()
 
 		override fun observe(observation: ObservationRequest): Flow<RuntimeProjection?> = emptyFlow()

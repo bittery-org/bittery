@@ -13,12 +13,13 @@ struct ItemsTests {
 	private actor Trash: CoreClient {
 		private(set) var deleted: [String] = []
 		func request(_ request: RuntimeRequest) -> RuntimeOutcome {
-			guard case .permanentlyDeleteItem(_, let id) = request else { return .succeeded(.languageSet) }
+			guard case .permanentlyDeleteItem("a", let id) = request else { return .failed(RuntimeError(code: .invariantViolation, message: "")) }
 			if id == "stuck" { return .failed(RuntimeError(code: .accessDenied, message: "")) }
 			deleted.append(id)
-			return .succeeded(.languageSet)
+			return .succeeded(.accepted(itemId: id, operationId: "1", replicaRevision: "1"))
 		}
-		nonisolated func observe(_: ObservationRequest) -> AsyncThrowingStream<RuntimeProjection?, any Error> {
+		nonisolated func observe(_ asked: ObservationRequest) -> AsyncThrowingStream<RuntimeProjection?, any Error> {
+			guard case .itemList("a", .trash, _, _) = asked else { return AsyncThrowingStream { $0.finish(throwing: CoreFailure(code: .invariantViolation)) } }
 			let items = [("one", "own"), ("read", "guest"), ("stuck", "own"), ("two", "own")].map {
 				ListedItem(category: .login, favorite: false, itemId: $0.0, status: .authoritative, steps: [], title: $0.0, vaultId: $0.1)
 			}
@@ -45,7 +46,7 @@ struct ItemsTests {
 	private actor Restored: CoreClient {
 		private(set) var vaultIds: [String?] = []
 		func request(_ request: RuntimeRequest) -> RuntimeOutcome {
-			guard case .saveNewerItems(_, let vaultId) = request else { return .succeeded(.languageSet) }
+			guard case .saveNewerItems("a", let vaultId) = request else { return .failed(RuntimeError(code: .invariantViolation, message: "")) }
 			vaultIds.append(vaultId)
 			return .succeeded(vaultId == nil ? .newerItemsSaved(left: 1, saved: 2) : .newerItemsSaved(left: 0, saved: 1))
 		}
@@ -94,7 +95,7 @@ struct ItemsTests {
 		func isAsked(_ query: String) -> Bool { waiting[query] != nil }
 
 		func answer(_ query: String) async {
-			while waiting[query] == nil { await Task.yield() }
+			while waiting[query] == nil, !Task.isCancelled { await Task.yield() }
 			waiting.removeValue(forKey: query)?.resume()
 		}
 
@@ -113,7 +114,7 @@ struct ItemsTests {
 		#expect(model.foundFor == "g")
 		model.query = "gi"
 		let second = Task { await model.search(in: nil) }
-		while await !core.isAsked("gi") { await Task.yield() }
+		while await !core.isAsked("gi"), !Task.isCancelled { await Task.yield() }
 		model.query = "git"
 		let third = Task { await model.search(in: nil) }
 		await core.answer("git")
@@ -146,6 +147,27 @@ struct ItemsTests {
 		all.choose(.byChange)
 		#expect(ItemsModel(core: FakeCore(), accountId: "lena", place: .favorites, store: store).sorting == .byChange)
 		#expect(ItemsModel(core: FakeCore(), accountId: "lena", place: .vault(vaultId: "a"), store: store).sorting == nil)
+	}
+
+	private actor Signs: CoreClient {
+		private(set) var asked: [String] = []
+		func request(_: RuntimeRequest) -> RuntimeOutcome { .failed(RuntimeError(code: .invariantViolation, message: "")) }
+		nonisolated func observe(_: ObservationRequest) -> AsyncThrowingStream<RuntimeProjection?, any Error> { .init { $0.finish() } }
+		func picture(_ url: String) -> Data? {
+			asked.append(url)
+			return nil
+		}
+	}
+
+	@Test func onlySoManyPicturesStayInTheMemory() async {
+		let core = Signs()
+		let pictures = Pictures(core: core, serverUrl: "https://bittery.example")
+		for number in 0..<400 { _ = await pictures.load("\(number).example") }
+		_ = await pictures.load("0.example")
+		#expect(await core.asked.count == 400)
+		_ = await pictures.load("one-more.example")
+		_ = await pictures.load("0.example")
+		#expect(await core.asked.count == 402)
 	}
 
 	@Test func theTrashCountsTheDaysThatAreLeft() throws {
