@@ -2,11 +2,20 @@
 
 The German version of this privacy policy is legally binding.
 
-Last updated December 23, 2026
+Last updated December 26, 2026
 
 ## What this policy covers
 
-This policy covers your visits to this website and the messages you send us. We are Bittery Software, a sole proprietorship registered in Germany.
+This policy covers your visits to this website and the messages you send us.
+
+qrawall GmbH is responsible for processing your data here (the controller under the GDPR).
+
+qrawall GmbH  
+Inselstraße 29c  
+78239 Rielasingen-Worblingen  
+Germany  
+Phone [+49 7731 926 288 8](tel:+4977319262888)  
+Email [hello@qrawall.com](mailto:hello@qrawall.com)
 
 Bittery is a password manager you run yourself. We don’t offer a hosted service.
 
@@ -52,7 +61,7 @@ The General Data Protection Regulation (GDPR) and other applicable laws give you
 - **Objection.** You can object to the processing of your data.
 - **Withdrawal of consent.** Where we process your data based on your consent, you can withdraw that consent at any time.
 
-To exercise your rights, email [privacy@bittery.com](mailto:privacy@bittery.com). We’ll respond within 30 days. If the statutory one-month deadline falls sooner, we’ll respond by that date.
+To exercise your rights, email [hello@qrawall.com](mailto:hello@qrawall.com). We’ll respond within 30 days. If the statutory one-month deadline falls sooner, we’ll respond by that date.
 
 You can also file a complaint with the data protection authority where you live.
 
@@ -64,6 +73,6 @@ We may update this privacy policy. The date at the top of the page tells you whe
 
 If you have questions about privacy, please email us.
 
-Bittery Software  
-Email [privacy@bittery.com](mailto:privacy@bittery.com)  
+qrawall GmbH  
+Email [hello@qrawall.com](mailto:hello@qrawall.com)  
 Website [https://bittery.com](https://bittery.com)

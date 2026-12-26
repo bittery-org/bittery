@@ -1,10 +1,19 @@
 # Datenschutz
 
-Stand vom 23. Dezember 2026
+Stand vom 26. Dezember 2026
 
 ## Wofür diese Erklärung gilt
 
-Diese Datenschutzerklärung gilt für den Besuch dieser Website und für Nachrichten, die du uns schickst. Wir sind Bittery Software, ein in Deutschland eingetragenes Einzelunternehmen.
+Diese Datenschutzerklärung gilt für den Besuch dieser Website und für Nachrichten, die du uns schickst.
+
+Verantwortlich für die Verarbeitung deiner Daten nach der DSGVO ist die qrawall GmbH.
+
+qrawall GmbH  
+Inselstraße 29c  
+78239 Rielasingen-Worblingen  
+Deutschland  
+Telefon [+49 7731 926 288 8](tel:+4977319262888)  
+E-Mail [hello@qrawall.com](mailto:hello@qrawall.com)
 
 Bittery ist ein Passwort-Manager, den du selbst betreibst. Wir bieten keinen gehosteten Dienst an.
 
@@ -50,7 +59,7 @@ Die Datenschutz-Grundverordnung (DSGVO) und weitere Gesetze geben dir unter den 
 - **Widerspruch.** Du kannst der Verarbeitung deiner Daten widersprechen.
 - **Widerruf.** Wenn wir deine Daten mit deiner Einwilligung verarbeiten, kannst du diese jederzeit widerrufen.
 
-Um deine Rechte auszuüben, schreibe an [privacy@bittery.com](mailto:privacy@bittery.com). Wir antworten dir innerhalb von 30 Tagen. Endet die gesetzliche Monatsfrist früher, antworten wir bis dahin.
+Um deine Rechte auszuüben, schreibe an [hello@qrawall.com](mailto:hello@qrawall.com). Wir antworten dir innerhalb von 30 Tagen. Endet die gesetzliche Monatsfrist früher, antworten wir bis dahin.
 
 Du kannst dich auch bei der zuständigen Datenschutzaufsichtsbehörde an deinem Wohnort beschweren.
 
@@ -62,6 +71,6 @@ Wir können diese Datenschutzerklärung aktualisieren. Das Datum oben auf der Se
 
 Wenn du Fragen zum Datenschutz hast, schreib uns eine E-Mail.
 
-Bittery Software  
-E-Mail [privacy@bittery.com](mailto:privacy@bittery.com)  
+qrawall GmbH  
+E-Mail [hello@qrawall.com](mailto:hello@qrawall.com)  
 Website [https://bittery.com](https://bittery.com)

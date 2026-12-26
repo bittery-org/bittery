@@ -2,23 +2,31 @@
 
 ## Angaben nach § 5 Digitale-Dienste-Gesetz (DDG)
 
-Bittery Software  
-Julian Sigmund  
-Hermann-Löns-Straße 12a  
-78234 Engen  
+qrawall GmbH  
+Inselstraße 29c  
+78239 Rielasingen-Worblingen  
 Deutschland
+
+## Vertreten durch
+
+Christopher Federico (geb. Benzinger)  
+Dominik Greis
+
+## Handelsregister
+
+Registernummer HRB 732659  
+Registergericht Amtsgericht Freiburg
+
+## Steuerliche Angaben
+
+Umsatzsteuer-Identifikationsnummer DE 452 514 638  
+Umsatzsteuernummer 19138/29636
 
 ## Kontakt
 
-E-Mail [contact@bittery.com](mailto:contact@bittery.com)  
+Telefon [+49 7731 926 288 8](tel:+4977319262888)  
+E-Mail [hello@qrawall.com](mailto:hello@qrawall.com)  
 Website [https://bittery.com](https://bittery.com)
-
-## Verantwortlich für den Inhalt nach § 18 Abs. 2 Medienstaatsvertrag (MStV)
-
-Julian Sigmund  
-Hermann-Löns-Straße 12a  
-78234 Engen  
-Deutschland
 
 ## Verbraucherschlichtung
 

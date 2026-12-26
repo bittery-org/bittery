@@ -4,23 +4,31 @@ The German version of this notice is legally binding.
 
 ## German Digital Services Act (DDG), Section 5
 
-Bittery Software  
-Julian Sigmund  
-Hermann-Löns-Straße 12a  
-78234 Engen  
+qrawall GmbH  
+Inselstraße 29c  
+78239 Rielasingen-Worblingen  
 Germany
+
+## Represented by
+
+Christopher Federico (born Benzinger)  
+Dominik Greis
+
+## Commercial register
+
+Register number HRB 732659  
+Register court Amtsgericht Freiburg
+
+## Tax details
+
+VAT identification number DE 452 514 638  
+Tax number 19138/29636
 
 ## Contact
 
-Email [contact@bittery.com](mailto:contact@bittery.com)  
+Phone [+49 7731 926 288 8](tel:+4977319262888)  
+Email [hello@qrawall.com](mailto:hello@qrawall.com)  
 Website [https://bittery.com](https://bittery.com)
-
-## Responsible for content under Section 18(2) MStV
-
-Julian Sigmund  
-Hermann-Löns-Straße 12a  
-78234 Engen  
-Germany
 
 ## Consumer arbitration
 
