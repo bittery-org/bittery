@@ -704,6 +704,10 @@ sealed interface ItemDetail {
 	) : ItemDetail {
 		override fun toString() = "CardEnd"
 	}
+
+	@Serializable
+	@SerialName("secureNote")
+	data object SecureNote : ItemDetail
 }
 
 @Serializable

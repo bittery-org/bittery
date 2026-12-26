@@ -576,7 +576,7 @@ fn filled(value: Option<&String>) -> Option<&str> {
         .filter(|value| !value.is_empty())
 }
 
-/// Whose Item it is: a user name, the end of a card number, the first line of a note.
+/// Whose Item it is: a user name, the end of a card number. A secure note only says what it is.
 fn whose(data: &PublicItemDraft) -> Option<ItemDetail> {
     let text = |value: &str| {
         Some(ItemDetail::Text {
@@ -610,13 +610,7 @@ fn whose(data: &PublicItemDraft) -> Option<ItemDetail> {
                 text(&name)
             }
         }
-        PublicItemDraft::SecureNote(note) => {
-            let first = note.note.trim().lines().next()?;
-            let first: String = first.chars().take(60).collect();
-            Some(first)
-                .filter(|first| !first.is_empty())
-                .and_then(|first| text(&hide_numbers(&first)))
-        }
+        PublicItemDraft::SecureNote(_) => Some(ItemDetail::SecureNote),
     }
 }
 

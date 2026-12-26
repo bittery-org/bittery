@@ -387,6 +387,7 @@
 	"item_step_note": "Note",
 	"item_step_postal_address": "Address",
 	"item_card_ends_in": "ends in {end}",
+	"item_secure_note": "Secure note",
 	"item_no_password": "None yet",
 	"item_add_password": "Add",
 	"item_select_all": "Select all",

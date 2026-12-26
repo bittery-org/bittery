@@ -166,6 +166,7 @@ fun detailOf(item: ListedItem): String =
 	when (val detail = item.detail) {
 		is ItemDetail.Text -> detail.value
 		is ItemDetail.CardEnd -> stringResource(R.string.item_card_ends_in, detail.value)
+		ItemDetail.SecureNote -> stringResource(R.string.item_secure_note)
 		null -> ""
 	}
 

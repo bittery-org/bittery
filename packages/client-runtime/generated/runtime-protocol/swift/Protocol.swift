@@ -630,12 +630,14 @@ enum ItemCategory: String, Encodable, Decodable, Hashable, Sendable {
 enum ItemDetail: Decodable, Hashable, Sendable, Unprinted {
 	case text(String)
 	case cardEnd(String)
+	case secureNote
 
 	init(from decoder: any Decoder) throws {
 		let fields = try decoder.container(keyedBy: CodingKeys.self)
 		switch try fields.decode(String.self, forKey: .type) {
 		case "text": self = try .text(fields.decode(String.self, forKey: .value))
 		case "cardEnd": self = try .cardEnd(fields.decode(String.self, forKey: .value))
+		case "secureNote": self = .secureNote
 		default: throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "ItemDetail"))
 		}
 	}

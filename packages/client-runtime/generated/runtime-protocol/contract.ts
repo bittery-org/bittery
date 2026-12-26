@@ -647,6 +647,8 @@ value: string
 } | {
 type: "cardEnd"
 value: string
+} | {
+type: "secureNote"
 })
 export type ItemProjectionStatus = ("pending" | "authoritative" | "failed")
 /**
@@ -2349,7 +2351,8 @@ item: ListedItem
 reason?: (HitReason | null)
 }
 /**
- * The place in a note where the words stand. Longer numbers are dots: a list shows no door code.
+ * The place in the notes of an Item where the words stand. Longer numbers are dots: a list shows no door
+ * code. A secure note is found without one.
  */
 export interface HitReason {
 after: string

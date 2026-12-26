@@ -118,7 +118,7 @@ function postalAddressOf(item: Item): string | undefined {
 		.join("\n");
 }
 
-/** Whose Item it is: a user name, the end of a card number, the first line of a note. */
+/** Whose Item it is: a user name, the end of a card number. A secure note only says what it is. */
 export function accountOf(item: Item): string {
 	switch (item.category) {
 		case "login":
@@ -138,7 +138,7 @@ export function accountOf(item: Item): string {
 				: name;
 		}
 		case "secure-note":
-			return hideNumbers(item.note?.trim().split("\n")[0]?.slice(0, 60) ?? "");
+			return m.item_secure_note();
 	}
 }
 

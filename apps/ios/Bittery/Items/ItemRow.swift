@@ -98,6 +98,7 @@ struct ItemRow: View {
 		switch item.detail {
 		case .text(let text): text
 		case .cardEnd(let end): String(localized: .itemCardEndsIn(end: end))
+		case .secureNote: String(localized: .itemSecureNote)
 		case nil: nil
 		}
 	}

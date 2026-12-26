@@ -1841,7 +1841,7 @@
       ]
     },
     "HitReason": {
-      "description": "The place in a note where the words stand. Longer numbers are dots: a list shows no door code.",
+      "description": "The place in the notes of an Item where the words stand. Longer numbers are dots: a list shows no door\ncode. A secure note is found without one.",
       "type": "object",
       "properties": {
         "after": {
@@ -2132,6 +2132,20 @@
           "required": [
             "type",
             "value"
+          ]
+        },
+        {
+          "description": "A secure note. Nothing of what is in it stands in a list.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "secureNote"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
           ]
         }
       ]
