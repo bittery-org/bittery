@@ -91,6 +91,38 @@ test("the question stays in a small window, and Escape answers it", async () => 
 	await helper.close();
 });
 
+test("in large text every button of the question is whole", async () => {
+	const helper = await openWindow();
+	const page = await browser.newPage();
+	await page.setViewportSize({ width: 268, height: 700 });
+	const { card, words, signIn } = signingIn(page, helper);
+	await signIn("another secret");
+	await expect.poll(words).toContain("password");
+	await card()?.evaluate(() => {
+		document.documentElement.style.fontSize = "200%";
+	});
+	/** Those of which something is missing. */
+	const cut = () =>
+		card()
+			?.locator("button")
+			.evaluateAll((buttons) =>
+				buttons
+					.filter((it) => {
+						const { left, right, bottom } = it.getBoundingClientRect();
+						return (
+							left < 0 ||
+							right > innerWidth ||
+							bottom > innerHeight ||
+							it.scrollWidth > it.clientWidth
+						);
+					})
+					.map((it) => it.textContent),
+			);
+	await expect.poll(cut).toEqual([]);
+	await page.close();
+	await helper.close();
+});
+
 test("in a window too small to read the question no click answers it", async () => {
 	const helper = await openWindow();
 	const page = await browser.newPage();
