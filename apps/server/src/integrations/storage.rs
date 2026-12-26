@@ -573,28 +573,9 @@ fn percent_encode(value: &str) -> String {
         .collect()
 }
 
-pub(crate) fn sanitize_file_name(file_name: &str) -> String {
-    let trimmed = file_name.trim();
-    let base = if trimmed.is_empty() { "image" } else { trimmed };
-    let safe: String = base
-        .chars()
-        .map(|character| match character {
-            'a'..='z' | 'A'..='Z' | '0'..='9' | '.' | '_' | '-' => character,
-            _ => '_',
-        })
-        .take(120)
-        .collect();
-    if safe.is_empty() {
-        "image".to_string()
-    } else {
-        safe
-    }
-}
-
 #[derive(Debug, Clone)]
 pub enum StorageError {
     MissingConfig,
-    MissingAttachmentUploadSecret,
     InvalidConfig(String),
     PutObject(String),
     DeleteObject(String),
@@ -607,10 +588,6 @@ impl std::fmt::Display for StorageError {
 			Self::MissingConfig => write!(
 				f,
 				"Missing storage config. Set BITTERY_STORAGE_ENDPOINT, BITTERY_STORAGE_BUCKET, BITTERY_STORAGE_ACCESS_KEY_ID, and BITTERY_STORAGE_SECRET_ACCESS_KEY.",
-			),
-			Self::MissingAttachmentUploadSecret => write!(
-				f,
-				"Missing attachment upload signing secret. Set BITTERY_ATTACHMENT_UPLOAD_SECRET or JWT_SECRET.",
 			),
             Self::InvalidConfig(error) => write!(f, "invalid storage config: {error}"),
             Self::PutObject(error) => write!(f, "failed to store storage object: {error}"),
@@ -639,8 +616,6 @@ mod tests {
     };
     use crate::config::{S3Config, StorageConfig};
 
-    const ATTACHMENT_TEST_SECRET: &str = "attachment-test-secret";
-
     #[test]
     fn the_signing_time_is_padded_utc_and_starts_with_the_signing_date() {
         let time = time::macros::datetime!(2026-01-02 03:04:05.987 UTC);
@@ -658,7 +633,6 @@ mod tests {
                 is_bucket_in_host: false,
             }),
             cdn_url: None,
-            attachment_upload_secret: ATTACHMENT_TEST_SECRET.to_string(),
         })
         .expect("storage configuration should be valid")
     }
@@ -667,7 +641,6 @@ mod tests {
         object_storage_from_config(&StorageConfig {
             s3: None,
             cdn_url: cdn_url.map(str::to_string),
-            attachment_upload_secret: ATTACHMENT_TEST_SECRET.to_string(),
         })
         .expect("absent object storage is intentional")
     }
@@ -815,7 +788,6 @@ mod tests {
                 is_bucket_in_host: false,
             }),
             cdn_url: None,
-            attachment_upload_secret: ATTACHMENT_TEST_SECRET.to_string(),
         };
         assert!(matches!(
             object_storage_from_config(&settings),

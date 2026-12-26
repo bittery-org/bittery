@@ -57,7 +57,6 @@ pub(crate) enum SmtpTls {
 pub struct StorageConfig {
     pub s3: Option<S3Config>,
     pub cdn_url: Option<String>,
-    pub attachment_upload_secret: String,
 }
 
 #[derive(Clone)]
@@ -170,16 +169,6 @@ impl Config {
         )?;
 
         let jwt_secret = required_secret(&mut lookup, "JWT_SECRET")?;
-        let attachment_upload_secret = match lookup("BITTERY_ATTACHMENT_UPLOAD_SECRET") {
-            Some(value) if value.trim().is_empty() => {
-                return Err(ConfigError::new(
-                    "BITTERY_ATTACHMENT_UPLOAD_SECRET must not be blank when set",
-                ))
-            }
-            Some(value) => value,
-            None => jwt_secret.clone(),
-        };
-
         let s3_values = [
             optional(&mut lookup, "BITTERY_STORAGE_ENDPOINT"),
             optional(&mut lookup, "BITTERY_STORAGE_BUCKET"),
@@ -242,7 +231,6 @@ impl Config {
             storage: StorageConfig {
                 s3,
                 cdn_url: optional(&mut lookup, "BITTERY_STORAGE_CDN_URL"),
-                attachment_upload_secret,
             },
             server: ServerConfig {
                 host: optional(&mut lookup, "HOST").unwrap_or_else(|| "0.0.0.0".to_string()),
@@ -642,7 +630,6 @@ mod tests {
         assert_eq!(config.rate_limit.key_rotation, 100);
         assert_eq!(config.rate_limit.device_revoke, 10);
         assert_eq!(config.rate_limit.device_rename, 30);
-        assert_eq!(config.storage.attachment_upload_secret, "test-jwt-secret");
         assert!(config.storage.s3.is_none());
         assert_eq!(config.server.bind_address(), "0.0.0.0:3000");
 
@@ -668,23 +655,6 @@ mod tests {
             values.push((name, value));
             assert!(parse(&values).is_err(), "{name}={value} must fail startup");
         }
-    }
-
-    #[test]
-    fn startup_config_preserves_attachment_secret_fallback_semantics() {
-        let mut dedicated = required_values();
-        dedicated.push(("BITTERY_ATTACHMENT_UPLOAD_SECRET", "attachment-secret"));
-        assert_eq!(
-            parse(&dedicated)
-                .expect("dedicated secret should parse")
-                .storage
-                .attachment_upload_secret,
-            "attachment-secret"
-        );
-
-        let mut blank = required_values();
-        blank.push(("BITTERY_ATTACHMENT_UPLOAD_SECRET", "  "));
-        assert!(parse(&blank).is_err());
     }
 
     #[test]

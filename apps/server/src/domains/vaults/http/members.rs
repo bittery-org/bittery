@@ -1,35 +1,5 @@
 use super::*;
 
-#[utoipa::path(get, path = "/vaults/{vaultId}/members", operation_id = "listVaultMembers", tag = "vault-members", params(("vaultId" = String, Path), PageRequest), responses((status = 200, description = "Success", body = CursorPage<VaultMemberResponse>), VaultErrorResponses))]
-pub(super) async fn list_members(
-    State(state): State<AppState>,
-    auth: AuthenticatedRequest,
-    Path(vault_id): Path<String>,
-    ApiPageQuery(page): ApiPageQuery,
-) -> Result<Json<CursorPage<VaultMemberResponse>>, ApiError> {
-    let pool = &state.db_pool;
-    let values = vault::list_vault_members(
-        pool,
-        &auth.session.user_id,
-        vault::VaultIdInput {
-            vault_id: vault_id.clone(),
-        },
-    )
-    .await?;
-    let values: Vec<VaultMemberResponse> = values.into_iter().map(Into::into).collect();
-    Ok(Json(page_values(
-        values,
-        &page,
-        CursorContext::new(
-            &auth.session.user_id,
-            "vault-members",
-            &vault_id,
-            &state.config.auth.jwt_secret,
-        ),
-        |member| member.user_id.clone(),
-    )?))
-}
-
 #[utoipa::path(put, path = "/vaults/{vaultId}/members/{userId}", operation_id = "addVaultMember", tag = "vault-members", params(("vaultId" = String, Path), ("userId" = String, Path)), request_body = AddVaultMemberBody, responses((status = 200, description = "Success", body = SuccessResponse), VaultErrorResponses))]
 pub(super) async fn add_member(
     State(state): State<AppState>,

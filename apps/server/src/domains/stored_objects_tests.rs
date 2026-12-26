@@ -45,11 +45,21 @@ async fn put_picture(app: &ApiTestApp, user: &str, path: &str, bytes: &[u8]) -> 
 
 async fn image_url(app: &ApiTestApp, path: &str) -> Option<String> {
     let session = app.issue_session("vault_owner_user").await;
-    let resource = path.trim_end_matches("/image");
     let headers = authenticated_json_headers(&session.token);
+    let resource = match path {
+        VAULT_IMAGE => "/api/v1/sync/bootstrap?phase=vaults",
+        _ => path.trim_end_matches("/image"),
+    };
     let answer = app.api_json(Method::GET, resource, None, headers).await;
     assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
-    answer.body["imageUrl"].as_str().map(str::to_owned)
+    let shown = match answer.body["vaults"].as_array() {
+        Some(vaults) => vaults
+            .iter()
+            .find(|vault| vault["id"] == "vault_main_team_vault")
+            .unwrap(),
+        None => &answer.body,
+    };
+    shown["imageUrl"].as_str().map(str::to_owned)
 }
 
 fn uploads(storage: &RecordingObjectStorage) -> Vec<(String, String)> {
@@ -242,20 +252,23 @@ async fn a_failed_upload_changes_nothing_and_leaves_no_file_behind() {
 #[tokio::test]
 async fn deleting_leaves_no_stored_file_behind() {
     let trash = "UPDATE item SET deleted_at = now() - INTERVAL '100 days', version = 1 WHERE id = 'vault_active_item'";
-    for (path, prepare, files) in [
+    for (request, prepare, files) in [
         (
-            Some("/api/v1/attachments/vault_main_attachment"),
+            Some((Method::DELETE, "/api/v1/attachments/vault_main_attachment")),
             "SELECT 1",
             vec!["attachments/vault_main_attachment"],
         ),
         (
-            Some("/api/v1/items/vault_active_item/permanent"),
+            Some((Method::DELETE, "/api/v1/items/vault_active_item/permanent")),
             trash,
             vec!["attachments/vault_main_attachment"],
         ),
         (None, trash, vec!["attachments/vault_main_attachment"]),
         (
-            Some("/api/v1/vaults/vault_main_team_vault"),
+            Some((
+                Method::POST,
+                "/api/v1/vaults/vault_main_team_vault/deletions",
+            )),
             "UPDATE vault SET image_key = 'vaults/image' WHERE id = 'vault_main_team_vault'",
             vec!["attachments/vault_main_attachment", "vaults/image"],
         ),
@@ -268,13 +281,15 @@ async fn deleting_leaves_no_stored_file_behind() {
             |app| async move {
                 build_vault_router_fixture(&app.pool).await;
                 query(prepare).execute(&app.pool).await.unwrap();
-                match path {
-                    Some(path) => {
+                match request.clone() {
+                    Some((method, path)) => {
                         let session = app.issue_session("vault_owner_user").await;
                         let mut headers = authenticated_json_headers(&session.token);
                         headers.insert("if-match", "\"1\"".parse().unwrap());
                         headers.insert("idempotency-key", "delete".parse().unwrap());
-                        let answer = app.api_json(Method::DELETE, path, None, headers).await;
+                        let body =
+                            (method == Method::POST).then(|| json!({ "items": 2, "trashed": 1 }));
+                        let answer = app.api_json(method, path, body, headers).await;
                         assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
                     }
                     None => {
@@ -286,7 +301,7 @@ async fn deleting_leaves_no_stored_file_behind() {
 
                 run_cleanup(&app.pool, &observed).await;
 
-                assert_eq!(deletions(&observed), files, "{path:?}");
+                assert_eq!(deletions(&observed), files, "{request:?}");
             },
         )
         .await;
@@ -309,7 +324,7 @@ async fn object_storage_is_asked_outside_the_write_order() {
                 "/api/v1/items/vault_active_item/attachment-uploads",
                 Some(json!({
                     "vaultId": "vault_main_team_vault", "vaultKeyVersion": 1,
-                    "fileName": "file", "contentType": "application/octet-stream", "fileSize": 4
+                    "contentType": "application/octet-stream", "fileSize": 4
                 })),
                 headers.clone(),
             )
@@ -363,40 +378,36 @@ fn deletions(storage: &RecordingObjectStorage) -> Vec<String> {
 #[tokio::test]
 async fn a_storage_service_that_does_not_answer_stops_nobody_else() {
     with_storage(RecordingObjectStorage::silent(), |app, storage| async move {
-        query("INSERT INTO item_attachment SELECT (jsonb_populate_record(a, jsonb_build_object('id', 'attachment_' || n, 'storage_key', 'attachments/' || n))).* FROM item_attachment a, generate_series(1, 8) n WHERE a.id = 'vault_main_attachment'")
+        query("INSERT INTO item_attachment SELECT (jsonb_populate_record(a, jsonb_build_object('id', 'attachment_' || n, 'storage_key', 'attachments/' || n, 'uploaded_by', 'vault_member_user'))).* FROM item_attachment a, generate_series(1, 8) n WHERE a.id = 'vault_main_attachment'")
             .execute(&app.pool)
             .await
             .unwrap();
-        let session = app.issue_session("vault_owner_user").await;
-        let headers = authenticated_json_headers(&session.token);
-        let waiting: Vec<_> = (1..=8)
-            .map(|n| {
+        // One person has three requests at a time, and the database has five connections.
+        let mut waiting = tokio::task::JoinSet::new();
+        for user in ["vault_owner_user", "vault_admin_user"] {
+            for path in [VAULT_IMAGE, TEAM_IMAGE, VAULT_IMAGE] {
                 let app = app.clone();
-                let path = if n % 2 == 0 { VAULT_IMAGE } else { TEAM_IMAGE };
-                tokio::spawn(async move { put_picture(&app, "vault_owner_user", path, PNG).await })
-            })
-            .collect();
-        while uploads(&storage).len() < 8 {
+                waiting.spawn(async move { put_picture(&app, user, path, PNG).await });
+            }
+        }
+        while uploads(&storage).len() < 6 {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
 
-        let others = tokio::time::timeout(Duration::from_secs(5), async {
-            for n in 1..=8 {
-                let path = format!("/api/v1/attachments/attachment_{n}");
-                let answer = app.api_json(Method::DELETE, &path, None, headers.clone()).await;
-                assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
-            }
-            let path = VAULT_IMAGE.trim_end_matches("/image");
-            let name = Some(json!({ "name": "Renamed" }));
-            app.api_json(Method::PATCH, path, name, headers.clone()).await
-        })
-        .await;
-
-        for request in waiting {
-            request.abort();
+        // Nobody gets a connection that an upload holds, and the write order would never be free.
+        let session = app.issue_session("vault_member_user").await;
+        let mut headers = authenticated_json_headers(&session.token);
+        for n in 1..=8 {
+            let path = format!("/api/v1/attachments/attachment_{n}");
+            let answer = app.api_json(Method::DELETE, &path, None, headers.clone()).await;
+            assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
         }
-        let renamed = others.expect("nobody else should wait");
-        assert_eq!(renamed.status, StatusCode::OK, "{}", renamed.body);
+        headers.insert("idempotency-key", "star".parse().unwrap());
+        let path = "/api/v1/items/vault_active_item/favorite";
+        let star = Some(json!({ "favorite": true }));
+        let starred = app.api_json(Method::PATCH, path, star, headers).await;
+        assert_eq!(starred.body["result"]["status"], "applied", "{}", starred.body);
+        assert!(waiting.try_join_next().is_none(), "every upload still waits");
     })
     .await;
 }
@@ -507,7 +518,7 @@ async fn an_upload_that_was_never_registered_leaves_no_file_behind() {
                         "/api/v1/items/vault_active_item/attachment-uploads",
                         Some(json!({
                             "vaultId": "vault_main_team_vault", "vaultKeyVersion": 1,
-                            "fileName": "file", "contentType": "application/octet-stream", "fileSize": 4
+                            "contentType": "application/octet-stream", "fileSize": 4
                         })),
                         authenticated_json_headers(&session.token),
                     )

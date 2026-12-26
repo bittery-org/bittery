@@ -1,8 +1,10 @@
-//! One reservation holds the scope and the size of one Attachment upload until it is registered.
+//! One reservation holds the scope and the size of one Attachment upload until it is registered. It is the
+//! only proof that an upload belongs to this person, Item and Vault.
 use super::*;
 use crate::domains::vaults::key::{
     is_storable_ciphertext, ENCRYPTED_VAULT_KEY_MAX_BYTES, FILE_NAME_CIPHERTEXT_MAX_BYTES,
 };
+use crate::{http::limits::FILE_BYTES, shared::rate_limit::rate_limited_error};
 use sqlx::{Postgres, Transaction};
 
 struct UploadAuthority<'a> {
@@ -21,19 +23,9 @@ async fn authority<'a>(
     vault_id: &str,
     vault_key_version: i32,
 ) -> Result<UploadAuthority<'a>, AppError> {
-    let mut transaction = pool
-        .begin()
+    let mut transaction = begin_sync_event_transaction(pool)
         .await
         .map_err(|e| database_error(e, "Failed to begin Attachment reservation"))?;
-    // Set the database deadline before the first lock. Dropping a canceled HTTP future queues
-    // SQLx rollback behind its pending query, so the edge timeout alone cannot drain that wait.
-    query("SET LOCAL statement_timeout = '30s'")
-        .execute(&mut *transaction)
-        .await
-        .map_err(|e| database_error(e, "Failed to bound Attachment reservation"))?;
-    crate::db::events::lock_sync_event_order(&mut transaction)
-        .await
-        .map_err(|e| database_error(e, "Failed to lock Attachment Sync order"))?;
     let item = load_item_row(&mut *transaction, item_id, user_id).await?;
     let role = query_scalar::<_, VaultRole>(
         "SELECT vk.role FROM vault v JOIN vault_key vk ON vk.vault_id=v.id WHERE v.id=$1 AND vk.user_id=$2 FOR UPDATE OF v,vk",
@@ -96,25 +88,43 @@ async fn load(
         .map_err(|e| database_error(e, "Failed to load Attachment reservation"))
 }
 
-fn storage_size(file_size: i32) -> Result<i32, AppError> {
-    i32::try_from(encrypted_attachment_storage_size(file_size))
-        .map_err(|_| AppError::bad_request("Attachment encrypted size is too large"))
+/// So many files of one person can be on their way at the same time.
+const OPEN_UPLOADS: i64 = 20;
+
+/// An upload that nobody finishes keeps its place until it runs out.
+async fn assert_can_open_another(
+    transaction: &mut Transaction<'_, Postgres>,
+    user_id: &str,
+) -> Result<(), AppError> {
+    let (open, first_ends_at): (i64, Option<OffsetDateTime>) = query_as(
+        "SELECT COUNT(*), MIN(expires_at) FROM pending_attachment_upload WHERE created_by = $1 AND consumed_at IS NULL AND expires_at > now()",
+    )
+    .bind(user_id)
+    .fetch_one(&mut **transaction)
+    .await
+    .map_err(|e| database_error(e, "Failed to count the open uploads"))?;
+    match first_ends_at {
+        Some(ends_at) if open >= OPEN_UPLOADS => {
+            let again_in = (ends_at - OffsetDateTime::now_utc()).try_into();
+            Err(rate_limited_error(again_in.unwrap_or_default()))
+        }
+        _ => Ok(()),
+    }
 }
 
-pub(super) async fn grant(
+pub(crate) async fn grant(
     pool: &PgPool,
     object_storage: &dyn storage::ObjectStorage,
-    signing_secret: &str,
     user_id: &str,
     input: CreateAttachmentUploadInput,
 ) -> Result<CreateAttachmentUploadResponse, AppError> {
-    if input.file_name.trim().is_empty()
-        || input.content_type.trim().is_empty()
-        || input.file_size <= 0
-    {
+    if input.content_type.trim().is_empty() || input.file_size <= 0 {
         return Err(AppError::bad_request("Invalid attachment upload request"));
     }
-    let size = storage_size(input.file_size)?;
+    if input.file_size > FILE_BYTES {
+        return Err(AppError::payload_too_large("The file is too large"));
+    }
+    let size = encrypted_attachment_storage_size(input.file_size);
     let mut scope = authority(
         pool,
         user_id,
@@ -123,20 +133,18 @@ pub(super) async fn grant(
         input.vault_key_version,
     )
     .await?;
+    assert_can_open_another(&mut scope.transaction, user_id).await?;
     let lifetime = attachment_upload_lifetime(size);
-    let key = create_attachment_key(
-        signing_secret,
-        user_id,
-        &input.item_id,
-        &input.file_name,
-        lifetime,
-    )
-    .map_err(|_| AppError::internal("Attachment upload signing failed"))?;
+    let key = format!(
+        "attachments/{user_id}/{}/{}",
+        input.item_id,
+        uuid::Uuid::new_v4()
+    );
     let upload = object_storage
         .presign_upload(
             &key,
             &input.content_type,
-            Some(i64::from(size)),
+            Some(size),
             Some(lifetime.whole_seconds().unsigned_abs()),
         )
         .await
@@ -197,10 +205,9 @@ async fn look_at_upload(
     }))
 }
 
-pub(super) async fn register(
+pub(crate) async fn register(
     pool: &PgPool,
     object_storage: &dyn storage::ObjectStorage,
-    signing_secret: &str,
     user_id: &str,
     request_client_id: Option<&str>,
     input: CreateAttachmentInput,
@@ -243,19 +250,6 @@ pub(super) async fn register(
     });
     if !is_described {
         return Err(AppError::bad_request("Invalid encrypted attachment name"));
-    }
-    if !is_valid_attachment_upload_key(
-        signing_secret,
-        &input.storage_key,
-        user_id,
-        &input.item_id,
-        None,
-    )
-    .map_err(|_| AppError::internal("Attachment upload key validation failed"))?
-    {
-        return Err(AppError::bad_request(
-            "Invalid or expired attachment upload key",
-        ));
     }
     let reservation = load(&mut scope.transaction, &input.attachment_id)
         .await?

@@ -18,7 +18,6 @@ export function shareLinkApi(): ApiClient {
 		// Nobody can confirm plain HTTP to another computer here, so a request fails and the page says so.
 		authorizeInsecureTransport: () =>
 			resolveInsecureTransportPolicy({ serverUrl, accountConfirmed: false }),
-		supportedApiMajors: [1],
 		getClientMetadata: () => ({
 			id,
 			platform: "web",

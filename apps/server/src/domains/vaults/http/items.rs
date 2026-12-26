@@ -1,64 +1,14 @@
 use super::*;
 
-#[utoipa::path(get, path = "/vaults/{vaultId}/items", operation_id = "listVaultItems", tag = "items", params(("vaultId" = String, Path), PageRequest), responses((status = 200, description = "Success", body = CursorPage<VaultItemDetailsResponse>), VaultErrorResponses))]
-pub(super) async fn list_items(
-    State(state): State<AppState>,
-    auth: AuthenticatedRequest,
-    Path(vault_id): Path<String>,
-    ApiPageQuery(page): ApiPageQuery,
-) -> Result<Json<CursorPage<VaultItemDetailsResponse>>, ApiError> {
-    let pool = &state.db_pool;
-    let cursor = decode_page_key(
-        &page,
-        CursorContext::new(
-            &auth.session.user_id,
-            "vault-items",
-            &vault_id,
-            &state.config.auth.jwt_secret,
-        ),
-    )?
-    .map(|key| timestamp_cursor_key(&key))
-    .transpose()?;
-    let limit = query_limit(&page)?;
-    let values = vault::list_vault_items_page(
-        pool,
-        &auth.session.user_id,
-        vault::VaultIdInput {
-            vault_id: vault_id.clone(),
-        },
-        cursor,
-        limit,
-    )
-    .await?;
-    let source_has_more = values.has_more;
-    let values: Vec<VaultItemDetailsResponse> = values.values.into_iter().map(Into::into).collect();
-    Ok(Json(page_prefetched_with_more(
-        values,
-        source_has_more,
-        &page,
-        CursorContext::new(
-            &auth.session.user_id,
-            "vault-items",
-            &vault_id,
-            &state.config.auth.jwt_secret,
-        ),
-        |item| format!("{}\0{}", item.updated_at, item.id),
-    )?))
-}
-
 #[utoipa::path(get, path = "/items/{itemId}", operation_id = "getItem", tag = "items", params(("itemId" = String, Path)), responses((status = 200, description = "Success", body = ItemResponseDto, headers(("ETag" = String, description = "Strong item version validator"))), VaultErrorResponses))]
 pub(super) async fn get_item(
     State(state): State<AppState>,
     auth: AuthenticatedRequest,
     Path(item_id): Path<String>,
 ) -> Result<Response, ApiError> {
-    let pool = &state.db_pool;
-    let item: ItemResponseDto =
-        vault::get_vault_item(pool, &auth.session.user_id, vault::ItemIdInput { item_id })
-            .await?
-            .into();
+    let item = vault::get_vault_item(&state.db_pool, &auth.session.user_id, &item_id).await?;
     let version = item.version;
-    versioned_json(item, version)
+    versioned_json(ItemResponseDto::compose(item), version)
 }
 
 #[utoipa::path(put, path = "/vaults/{vaultId}/items/{itemId}", operation_id = "createItem", tag = "items", params(("vaultId" = String, Path), ("itemId" = String, Path), ("Idempotency-Key" = String, Header, description = "Required stable Operation ID")), request_body = CreateItemBody, responses((status = 200, description = "Retained semantic outcome", body = crate::domains::operations::OperationOutcome), ItemOperationErrorResponses))]

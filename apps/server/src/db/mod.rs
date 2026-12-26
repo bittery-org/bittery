@@ -11,6 +11,7 @@ use crate::config::DatabaseConfig;
 pub mod enums;
 pub(crate) mod events;
 pub mod models;
+pub(crate) mod pages;
 
 const DEFAULT_MAX_CONNECTIONS: u32 = 5;
 

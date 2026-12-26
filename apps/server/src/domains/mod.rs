@@ -1,5 +1,7 @@
 pub(crate) mod auth;
 pub(crate) mod door;
+#[cfg(test)]
+mod limits_tests;
 pub(crate) mod operations;
 pub(crate) mod sessions;
 pub(crate) mod shares;

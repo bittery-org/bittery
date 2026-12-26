@@ -3,14 +3,13 @@ use sqlx::{query, query_as, query_scalar, PgConnection, PgPool, Postgres, Transa
 use time::OffsetDateTime;
 
 use super::{
-    access::{assert_read_access, find_vault_access},
+    access::find_vault_access,
     catalog::{
         insert_vault_audit_log_with_metadata, insert_vault_member_sync_event,
         insert_vault_updated_sync_event, DbVaultOwnerAccessRow,
     },
     former_members::forget_former_member,
     AddVaultMemberInput, RemoveVaultMemberInput, SuccessResponse, UpdateVaultMemberRoleInput,
-    VaultIdInput, VaultMemberResponse,
 };
 use crate::{
     db::enums::{SyncEventType, VaultRole, VaultType},
@@ -22,38 +21,6 @@ use crate::{
     error::AppError,
     shared::transaction::database_error,
 };
-
-#[derive(Debug, sqlx::FromRow)]
-struct DbVaultMemberRow {
-    user_id: String,
-    name: String,
-    email: String,
-    role: VaultRole,
-}
-
-pub(crate) async fn list_vault_members(
-    pool: &PgPool,
-    user_id: &str,
-    input: VaultIdInput,
-) -> Result<Vec<VaultMemberResponse>, AppError> {
-    assert_read_access(pool, &input.vault_id, user_id).await?;
-    let members = query_as::<_, DbVaultMemberRow>(
-			"SELECT vk.user_id, u.name, u.email, vk.role::text AS role, vk.created_at AS joined_at FROM vault_key vk INNER JOIN \"user\" u ON vk.user_id = u.id WHERE vk.vault_id = $1 ORDER BY vk.created_at ASC",
-		)
-		.bind(&input.vault_id)
-		.fetch_all(pool)
-		.await
-		.map_err(|error| database_error(error, "Failed to load vault members"))?;
-    Ok(members
-        .into_iter()
-        .map(|member| VaultMemberResponse {
-            user_id: member.user_id,
-            name: member.name,
-            email: member.email,
-            role: member.role,
-        })
-        .collect())
-}
 
 pub(crate) async fn update_vault_member_role(
     pool: &PgPool,

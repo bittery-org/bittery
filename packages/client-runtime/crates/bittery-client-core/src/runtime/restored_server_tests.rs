@@ -505,26 +505,223 @@ async fn what_was_written_in_a_vault_after_the_access_came_back_is_kept() {
     assert_eq!(newer(&device), ["Door of today"]);
 }
 
-/// The answer to its own change is newer than the last place that this Device knows, and the Server still knows
-/// that place. No event names the Item, so the next refresh finds out that it is lost.
-#[tokio::test]
-async fn what_a_device_has_saved_a_moment_ago_is_not_taken_for_deleted() {
-    let device = device().await;
+/// How many pages this Device has asked for to fetch everything again.
+fn refreshes(device: &TestRuntime) -> usize {
+    let state = device.server.state();
+    let requests = state.received.iter();
+    requests
+        .filter(|it| it.path.ends_with("/sync/bootstrap"))
+        .count()
+}
+
+/// What this Device has changed itself and the log has not named.
+fn unread(device: &TestRuntime) -> Vec<String> {
+    let state = device.runtime.replica.snapshot(&account()).unwrap();
+    state.unread.iter().cloned().collect()
+}
+
+/// The Server has confirmed the change, and this Device has not read of it in the log yet. Then the Server is
+/// restored. The place in the log that the Device knows is in the backup, so the log says nothing about it, or
+/// names only what others did since.
+async fn restored_before_the_log_was_read(
+    mut device: TestRuntime,
+    change: impl Fn(&TestRuntime) -> RuntimeRequest,
+    since: impl Fn(&TestServer),
+    is_closed_meanwhile: bool,
+) -> TestRuntime {
+    device.wait_a_while().await;
     let backup = device.server.state().backup();
     device.server.state().stalled = Some("/sync/changes".into());
-    device.accept(create(HOME, "Made today")).await;
+    let written = |device: &TestRuntime| {
+        let state = device.server.state();
+        let requests = state.received.iter();
+        requests.filter(|it| it.method != "GET").count()
+    };
+    let before = written(&device);
+    device.request(change(&device)).await.unwrap();
     device.settle().await;
-    assert_eq!(device.server.contents().len(), 3);
+    assert_eq!(written(&device), before + 1);
+    if is_closed_meanwhile {
+        device = device.crash_and_restart().await;
+    }
     device.server.change(|state| {
         state.restore(&backup);
         state.stalled = None;
     });
+    since(&device.server);
+    if is_closed_meanwhile {
+        device.unlock().await;
+    }
     device.wait_a_while().await;
-    assert_eq!(titles(&device), ["Made today", "Mail", "Wiki"]);
 
-    device.server.add_vault("another", Holds::AsOwner);
+    // It is found out once, and not again and again.
+    let before = refreshes(&device);
     device.wait_a_while().await;
-    assert_eq!(newer(&device), ["Made today"]);
+    assert_eq!(refreshes(&device), before);
+    device
+}
+
+fn nothing(_: &TestServer) {}
+
+#[tokio::test]
+async fn what_was_confirmed_just_before_the_restore_is_not_lost_in_silence() {
+    type Change = fn(&TestRuntime) -> RuntimeRequest;
+    let changes: [Change; 4] = [
+        |_| create(HOME, "Of today"),
+        |device| device.edit("mail", "Of today"),
+        |_| import(HOME, &["Of today"]),
+        |device| {
+            let mut request = device.edit("mail", "Of today");
+            if let RuntimeRequest::UpdateItem {
+                target_vault_id, ..
+            } = &mut request
+            {
+                *target_vault_id = Some(WORK.into());
+            }
+            request
+        },
+    ];
+    for change in changes {
+        for is_closed in [false, true] {
+            let device =
+                restored_before_the_log_was_read(device().await, change, nothing, is_closed).await;
+            assert_eq!(newer(&device), ["Of today"]);
+        }
+        let others = |server: &TestServer| server.add_item(WORK, "door", &login("Door"));
+        let device = restored_before_the_log_was_read(device().await, change, others, false).await;
+        assert_eq!(newer(&device), ["Of today"]);
+        assert!(titles(&device).contains(&"Door".to_owned()));
+    }
+}
+
+/// Nobody has written anything with these that could be lost. So the Device shows what the Server has.
+#[tokio::test]
+async fn what_was_only_named_or_deleted_is_again_as_in_the_backup() {
+    let as_before = async |device: TestRuntime, change: RuntimeRequest| {
+        let change = |_: &TestRuntime| change.clone();
+        let device = restored_before_the_log_was_read(device, change, nothing, false).await;
+        assert!(newer(&device).is_empty());
+        device
+    };
+    let is_in_the_trash = |device: &TestRuntime| device.item("mail").unwrap().deleted_at.is_some();
+
+    let with_trash = device().await;
+    with_trash.accept(trash("mail")).await;
+    with_trash.deliver().await;
+    let delete = RuntimeRequest::PermanentlyDeleteItem {
+        account_id: account(),
+        item_id: "mail".into(),
+    };
+    assert!(is_in_the_trash(&as_before(with_trash, delete).await));
+    assert!(!is_in_the_trash(
+        &as_before(device().await, trash("mail")).await
+    ));
+
+    let rename = RuntimeRequest::UpdateVault {
+        account_id: account(),
+        vault_id: HOME.into(),
+        name: Some("Renamed".into()),
+        icon: crate::VaultTextPatch::Unchanged,
+        short_form: crate::VaultTextPatch::Unchanged,
+        color: None,
+    };
+    let renamed = as_before(device().await, rename).await;
+    assert_ne!(renamed.shown_vault(HOME).name, "Renamed");
+
+    let with_file = device().await;
+    with_file.server.add_file("mail");
+    let delete = RuntimeRequest::DeleteAttachment {
+        account_id: account(),
+        attachment_id: "file".into(),
+        vault_id: Some(HOME.into()),
+    };
+    let with_file = as_before(with_file, delete).await;
+    assert_eq!(with_file.item("mail").unwrap().attachments.len(), 1);
+}
+
+/// This Device saves, and before it reads the log something else happens there. `meanwhile` is what.
+async fn saved_before_the_log_was_read(
+    item_id: &str,
+    earlier: impl Fn(&TestServer),
+    meanwhile: impl Fn(&TestServer),
+) -> (TestRuntime, usize) {
+    let device = device().await;
+    device.wait_a_while().await;
+    device.server.state().stalled = Some("/sync/changes".into());
+    earlier(&device.server);
+    device.accept(device.edit(item_id, "Of today")).await;
+    device.settle().await;
+    assert_eq!(unread(&device), [item_id]);
+    meanwhile(&device.server);
+    let before = refreshes(&device);
+    device.server.change(|state| state.stalled = None);
+    device.wait_a_while().await;
+    assert!(unread(&device).is_empty());
+    let refreshes = refreshes(&device) - before;
+    (device, refreshes)
+}
+
+/// Somebody else has changed the same Item right after it, and the log names it for both.
+#[tokio::test]
+async fn an_item_that_somebody_else_changes_next_is_no_sign_of_a_restore() {
+    let others = |server: &TestServer| server.edit_item("mail", &login("Of somebody else"));
+    let (device, refreshes) = saved_before_the_log_was_read("mail", nothing, others).await;
+    assert_eq!(refreshes, 0);
+    assert_eq!(titles(&device), ["Of somebody else", "Wiki"]);
+}
+
+/// The log names the change on its second page. The first one is no reason to look.
+#[tokio::test]
+async fn a_change_that_the_next_page_names_is_not_missing() {
+    let others = |server: &TestServer| {
+        for number in 0..120 {
+            server.edit_item("wiki", &login(&format!("Wiki {number}")));
+        }
+    };
+    let (device, refreshes) = saved_before_the_log_was_read("mail", others, nothing).await;
+    assert_eq!(refreshes, 0);
+    assert_eq!(titles(&device), ["Of today", "Wiki 119"]);
+}
+
+/// The log never names an Item of a hidden Vault. One look at everything ends that.
+#[tokio::test]
+async fn a_change_in_a_vault_that_is_hidden_next_is_looked_for_once() {
+    let journey = |server: &TestServer| server.hide_vaults(&[WORK]);
+    let (device, first) = saved_before_the_log_was_read("wiki", nothing, journey).await;
+    let before = refreshes(&device);
+    device.wait_a_while().await;
+    assert_eq!(refreshes(&device), before);
+    // Everything takes a page of Vaults and one of Items.
+    assert!(first <= 2, "{first} pages");
+    assert_eq!(titles(&device), ["Mail"]);
+}
+
+/// The log names a change a moment after the answer. That costs what it did before anybody looked for a restore.
+#[tokio::test]
+async fn an_ordinary_change_asks_only_for_itself() {
+    for is_reply_lost in [false, true] {
+        let device = device().await;
+        device.wait_a_while().await;
+        let before = device.server.state().received.len();
+        device.server.state().lose_replies = usize::from(is_reply_lost);
+        device.accept(device.edit("mail", "Of today")).await;
+        device.settle().await;
+        if !is_reply_lost {
+            // It is sent as soon as the Server says so, whatever the log says later.
+            let status = device.item("mail").unwrap().status;
+            assert_eq!(status, ItemProjectionStatus::Authoritative);
+        }
+        device.deliver().await;
+        device.wait_a_while().await;
+        let state = device.server.state();
+        let asked = |end: &str| {
+            let later = state.received[before..].iter();
+            later.filter(|it| it.path.ends_with(end)).count()
+        };
+        assert_eq!(asked("/sync/bootstrap"), 0);
+        // Once for the answer and once for the log.
+        assert_eq!(asked("/items/mail/authority"), 2);
+    }
 }
 
 /// It was in one Vault at the time of the backup and in another one after it.

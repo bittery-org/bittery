@@ -17,7 +17,6 @@ fn service() -> std::sync::Arc<dyn ObjectStorage> {
                 .is_ok_and(|style| style == "virtual"),
         }),
         cdn_url: None,
-        attachment_upload_secret: String::new(),
     })
     .unwrap()
 }

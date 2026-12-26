@@ -10,6 +10,7 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 use crate::{
     app::NotifySyncExt,
     db::enums::{TeamRole, TeamType, VaultRole, VaultType},
+    db::pages::Page,
     domains::{
         auth::{self, KdfParamsInput},
         sessions::service::{RenameDeviceInput, SessionIdInput},
@@ -915,14 +916,14 @@ fn map_auth_vault_key(value: auth::AuthVaultKeyResponse) -> Result<AuthVaultKeyR
 }
 
 fn map_vault_key_page(
-    value: auth::AuthVaultKeyPage,
+    value: Page<auth::AuthVaultKeyResponse>,
     request: &PageRequest,
     user_id: &str,
     jwt_secret: &str,
 ) -> Result<CursorPage<AuthVaultKeyResponse>, ApiError> {
     page_prefetched_with_more(
         value
-            .items
+            .rows
             .into_iter()
             .map(map_auth_vault_key)
             .collect::<Result<Vec<_>, _>>()?,
@@ -934,7 +935,7 @@ fn map_vault_key_page(
 }
 
 fn initial_vault_key_page(
-    value: auth::AuthVaultKeyPage,
+    value: Page<auth::AuthVaultKeyResponse>,
     user_id: &str,
     jwt_secret: &str,
 ) -> Result<CursorPage<AuthVaultKeyResponse>, ApiError> {

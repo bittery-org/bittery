@@ -97,18 +97,6 @@ pub struct DbTeamDetailsRow {
 }
 
 #[derive(Clone, Debug, FromRow)]
-pub struct DbTeamVaultRow {
-    pub id: String,
-    pub name: String,
-}
-
-#[derive(Clone, Debug, FromRow)]
-pub struct DbUserVaultKeyRow {
-    pub vault_id: String,
-    pub encrypted_vault_key: String,
-}
-
-#[derive(Clone, Debug, FromRow)]
 pub struct DbTeamMemberRow {
     pub user_id: String,
     pub name: String,

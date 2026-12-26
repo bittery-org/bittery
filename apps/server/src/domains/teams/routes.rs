@@ -83,13 +83,6 @@ team_details_shape!(wire_struct {
 team_details_shape!(shape_from {
     team::TeamDetailsResponse => TeamDetailsResponse
 }, count = DecimalString);
-response_dto!(TeamVaultResponse from team::TeamVaultResponse {
-    id: String,
-    name: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[schema(max_length = 65536)]
-    encrypted_vault_key: Option<String>,
-});
 response_dto!(TeamMemberResponse from team::TeamMemberResponse {
     user_id: String,
     name: String,
@@ -271,37 +264,6 @@ async fn get_team(
         .await?
         .into(),
     ))
-}
-
-#[utoipa::path(get, path = "/teams/{teamId}/vaults", operation_id = "listTeamVaults", tag = "teams", params(("teamId" = String, Path), PageRequest), responses((status = 200, body = CursorPage<TeamVaultResponse>), TeamErrorResponses))]
-async fn list_team_vaults(
-    State(state): State<AppState>,
-    request: AuthenticatedRequest,
-    Path(team_id): Path<String>,
-    ApiPageQuery(page): ApiPageQuery,
-) -> Result<Json<CursorPage<TeamVaultResponse>>, ApiError> {
-    let values: Vec<TeamVaultResponse> = team::get_team_vaults(
-        &state.db_pool,
-        &request.session.user_id,
-        team::TeamIdInput {
-            team_id: team_id.clone(),
-        },
-    )
-    .await?
-    .into_iter()
-    .map(Into::into)
-    .collect();
-    Ok(Json(page_values(
-        values,
-        &page,
-        CursorContext::new(
-            &request.session.user_id,
-            "team-vaults",
-            &team_id,
-            &state.config.auth.jwt_secret,
-        ),
-        |vault| vault.id.clone(),
-    )?))
 }
 
 #[utoipa::path(patch, path = "/teams/{teamId}", operation_id = "updateTeam", tag = "teams", params(("teamId" = String, Path)), request_body(content = UpdateTeamRequest, content_type = "application/merge-patch+json"), responses((status = 200, body = SuccessResponse), TeamErrorResponses))]
@@ -756,7 +718,6 @@ pub(crate) fn router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(current_team))
         .routes(routes!(get_team))
-        .routes(routes!(list_team_vaults))
         .routes(routes!(update_team))
         .routes(routes!(set_image, remove_image))
         .routes(routes!(remove_member, update_member_role))
@@ -795,7 +756,7 @@ mod tests {
             .values()
             .map(|path| path.as_object().unwrap().len())
             .sum::<usize>();
-        assert_eq!(operation_count, 24);
+        assert_eq!(operation_count, 23);
     }
 
     #[test]
