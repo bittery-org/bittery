@@ -1,0 +1,6 @@
+name,url,additional_urls,username,password,note,cardholdername,cardnumber,cvc,pin,expirydate,zipcode,folder,full_name,phone_number,email,address1,address2,city,country,state,type,custom_fields
+Mail,example.org,"[""example.net""]",Jo,"  q""uote  ",,,,,,,,,,,,,,,,,password,"[{""label"": ""PIN"", ""type"": ""hidden"", ""value"": ""0123""}]"
+Bank,,,,,,,4000000,,2345,01 / 31,,,,,,,,,,,credit_card,
+Work,,,,,,,,,,,,,Jo Smith,,,Main Street,,Berlin,,,identity,
+Text,,,,,"line 1
+line 2",,,,,,,,,,,,,,,,note,

@@ -360,3 +360,93 @@ async fn whoever_may_only_read_a_vault_changes_no_file() {
         assert_eq!(code(refused), RuntimeErrorCode::ReadOnly);
     }
 }
+
+#[tokio::test]
+async fn an_import_retry_verifies_the_file_and_uses_each_match_only_once() {
+    use crate::protocol::ImportUpload;
+    use flate2::{write::DeflateEncoder, Compression};
+    use std::io::Write;
+    let (device, _) = device().await;
+    let different = vec![b'x'; CONTENT.len()];
+    device.upload("bank", &different).await.unwrap();
+    let mut encoder = DeflateEncoder::new(Vec::new(), Compression::fast());
+    encoder.write_all(CONTENT).unwrap();
+    let compressed = encoder.finish().unwrap();
+    let retry = |claimed_ids| {
+        let mut request = upload("bank", &compressed);
+        let RuntimeRequest::UploadAttachment {
+            import_file,
+            vault_id,
+            ..
+        } = &mut request
+        else {
+            unreachable!()
+        };
+        *vault_id = Some(HOME.into());
+        *import_file = Some(ImportUpload {
+            is_shared: false,
+            claimed_ids,
+            retry: true,
+            deflated: true,
+            size: CONTENT.len() as u32,
+        });
+        device.request_with(request, chosen(&compressed))
+    };
+    let RuntimeResponse::AttachmentUploaded { attachment_id, .. } = retry(vec![]).await.unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(names(&device).len(), 3);
+    let saved = Saved::default();
+    device
+        .request_with(download(&attachment_id), saved.target())
+        .await
+        .unwrap();
+    assert_eq!(saved.file().unwrap(), CONTENT);
+    let RuntimeResponse::AttachmentUploaded {
+        attachment_id: again,
+        ..
+    } = retry(vec![]).await.unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(attachment_id, again);
+    assert_eq!(names(&device).len(), 3);
+    retry(vec![attachment_id]).await.unwrap();
+    assert_eq!(names(&device).len(), 4);
+}
+
+#[tokio::test]
+async fn unavailable_storage_does_not_hold_an_import_forever() {
+    let (device, storage) = device().await;
+    device.server.state().strange = Some((
+        "/attachment-uploads".into(),
+        completed(500, &serde_json::json!({})),
+    ));
+    let mut request = upload("bank", CONTENT);
+    let RuntimeRequest::UploadAttachment {
+        import_file,
+        vault_id,
+        ..
+    } = &mut request
+    else {
+        unreachable!()
+    };
+    *vault_id = Some(HOME.into());
+    *import_file = Some(crate::protocol::ImportUpload {
+        is_shared: false,
+        claimed_ids: vec![],
+        retry: false,
+        deflated: false,
+        size: CONTENT.len() as u32,
+    });
+    assert_eq!(
+        code(device.request_with(request, chosen(CONTENT)).await),
+        RuntimeErrorCode::NotApplied
+    );
+    assert_eq!(storage.uploads.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        code(device.upload("bank", CONTENT).await),
+        RuntimeErrorCode::RetryableTransport
+    );
+}

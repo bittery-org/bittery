@@ -904,7 +904,7 @@ class EntryViewModelTest {
 		model.form.files.single().name.setTextAndPlaceCursorAtEnd("other.pdf")
 		model.save(listOf("private", "team"))
 		assertEquals(
-			listOf(RuntimeRequest.UploadAttachment("lena", "application/pdf", "8", "item", "one.pdf"), RuntimeRequest.RenameAttachment("lena", "one.pdf", "other.pdf")),
+			listOf(RuntimeRequest.UploadAttachment("lena", "application/pdf", "8", itemId = "item", name = "one.pdf"), RuntimeRequest.RenameAttachment("lena", "one.pdf", "other.pdf")),
 			core.saved,
 		)
 	}

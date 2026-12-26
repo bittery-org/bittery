@@ -14,10 +14,12 @@ async fn device() -> TestRuntime {
 
 fn import_drafts(drafts: Vec<ItemDraft>) -> RuntimeRequest {
     let item = |draft| ImportItemDraft {
+        sealed_passkeys: None,
         draft,
         favorite: false,
     };
     RuntimeRequest::ImportItems {
+        reservation: None,
         account_id: account(),
         vault_id: VAULT.into(),
         items: drafts.into_iter().map(item).collect(),
@@ -96,4 +98,56 @@ async fn an_empty_import_is_answered_like_any_other() {
         OperationResolution::Applied
     );
     assert_eq!(device.operations()[0].imported_count, Some(0));
+}
+
+#[tokio::test]
+async fn without_a_local_operation_the_whole_reservation_matters() {
+    use crate::protocol::ImportBatchAction::{Follow, Send, Unclear};
+
+    let device = device().await;
+    let plan = |reservation| RuntimeRequest::PlanImportBatch {
+        account_id: account(),
+        count: 2,
+        reservation,
+    };
+    let RuntimeResponse::ImportBatchPlanned {
+        action: Send,
+        item_ids,
+        reservation,
+        ..
+    } = device.request(plan(None)).await.unwrap()
+    else {
+        panic!()
+    };
+
+    // No receipt on this Device. The first Item may already have been deleted.
+    let resume = || device.request(plan(Some(reservation.clone())));
+    device.server.add_item(VAULT, &item_ids[1], &login("Mail"));
+    device.wait_a_while().await;
+    assert!(matches!(
+        resume().await.unwrap(),
+        RuntimeResponse::ImportBatchPlanned {
+            action: Unclear,
+            ..
+        }
+    ));
+    let mut batch = import_drafts(vec![login("Calendar"), login("Mail")]);
+    let RuntimeRequest::ImportItems {
+        reservation: token, ..
+    } = &mut batch
+    else {
+        unreachable!()
+    };
+    *token = Some(reservation.clone());
+    assert!(device.request(batch).await.is_err());
+    assert!(device.operations().is_empty());
+
+    device
+        .server
+        .add_item(VAULT, &item_ids[0], &login("Calendar"));
+    device.wait_a_while().await;
+    assert!(matches!(
+        resume().await.unwrap(),
+        RuntimeResponse::ImportBatchPlanned { action: Follow, .. }
+    ));
 }

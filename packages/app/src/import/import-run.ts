@@ -5,7 +5,6 @@ import {
 } from "@bittery/client-runtime/client";
 import { mapRuntimeVaults } from "@bittery/client-runtime/presentation";
 import type {
-	ItemProjection,
 	OperationProjection,
 	OperationsProjection,
 	RuntimeErrorCode,
@@ -23,6 +22,8 @@ import {
 	withArrived,
 } from "./import-memory";
 
+import type { ImportFile } from "./read-export";
+
 /** So many Items go to Core at once. */
 const BATCH = 200;
 
@@ -33,6 +34,7 @@ interface ImportPart extends Chosen {
 	/** The Vault gets it, and `items` have titles without it. */
 	shortForm?: string;
 	items: readonly ImportItemDraft[];
+	files?: Map<number, ImportFile[]>;
 }
 
 export interface ImportProgress {
@@ -46,6 +48,7 @@ export interface ImportProgress {
 }
 
 export interface ImportReport {
+	missingFiles?: number;
 	importedCount: number;
 	/** How many Vaults have something from the file. */
 	vaultCount: number;
@@ -65,7 +68,13 @@ export interface ImportMarks {
 
 type Runtime = Pick<
 	RuntimeClient,
-	"createVault" | "updateVault" | "importItems" | "operations" | "items"
+	| "createVault"
+	| "updateVault"
+	| "planImportBatch"
+	| "importItems"
+	| "operations"
+	| "items"
+	| "uploadAttachment"
 >;
 
 type RunningPart = ImportPart & PartMark;
@@ -77,6 +86,8 @@ const STOPS_ALL: readonly RuntimeErrorCode[] = [
 	"ACCOUNT_MISSING",
 	"AUTHENTICATION_REQUIRED",
 	"STORAGE_UNAVAILABLE",
+	"RETRYABLE_TRANSPORT",
+	"CONNECTION_REQUIRED",
 ];
 /** Only after these it is open whether Core has what it got. Everything else is a clear no. */
 const LEAVES_OPEN: readonly RuntimeErrorCode[] = [
@@ -85,14 +96,6 @@ const LEAVES_OPEN: readonly RuntimeErrorCode[] = [
 ];
 const isCode = (error: unknown, codes: readonly RuntimeErrorCode[]) =>
 	error instanceof RuntimeRequestError && codes.includes(error.code);
-
-/** What tells an Item apart. Core shows it without its secret keys. */
-const looksOf = ({ data }: ImportItemDraft["draft"] | ItemProjection["data"]) =>
-	JSON.stringify(
-		["title", "url", "username", "password", "cardNumber", "note", "notes"].map(
-			(name) => (data as unknown as Record<string, unknown>)[name] ?? "",
-		),
-	);
 
 /**
  * Saves an import Vault by Vault. Core gets all batches of a Vault at once, because it reads the whole
@@ -140,7 +143,10 @@ export class ImportRun {
 			name: current?.name ?? "",
 			done: this.parts.reduce((sum, part) => sum + arrivedOf(part), 0),
 			total: this.parts.reduce((sum, { items }) => sum + items.length, 0),
-			isHandedOver: this.parts.every(({ next, items }) => next >= items.length),
+			isHandedOver: this.parts.every(
+				({ next, items, pendingFiles }) =>
+					next >= items.length && !pendingFiles?.length,
+			),
 		};
 	}
 
@@ -177,6 +183,8 @@ export class ImportRun {
 						step.call(this, part, signal, onProgress),
 					);
 				}
+			for (const part of this.parts)
+				await this.attach(part, signal, onProgress);
 		} catch (error) {
 			if (left.aborted || !(signal.aborted || isCode(error, STOPS_ALL)))
 				throw error;
@@ -200,7 +208,14 @@ export class ImportRun {
 			this.parts
 				.filter((part) => part[what] > 0)
 				.map((part) => ({ name: part.name, count: part[what] }));
+		let missingFiles = 0;
+		for (const part of this.parts) {
+			for (const files of part.files?.values() ?? [])
+				missingFiles += files.length;
+			missingFiles -= part.uploaded ?? 0;
+		}
 		return {
+			...(missingFiles > 0 && { missingFiles }),
 			importedCount: filled.reduce((sum, part) => sum + thereOf(part), 0),
 			vaultCount: vaultsOf(filled),
 			shortFormCount: vaultsOf(filled.filter(({ isTidied }) => isTidied)),
@@ -214,6 +229,13 @@ export class ImportRun {
 			parts: this.parts.map((part) => ({
 				vaultId: part.vaultId,
 				isShared: part.isShared,
+				...(part.pendingFiles?.length && {
+					pendingFiles: part.pendingFiles.map((file) => ({
+						...file,
+						claimedIds: [...file.claimedIds],
+					})),
+				}),
+				...(part.uploaded && { uploaded: part.uploaded }),
 				earlierVaultIds: part.earlierVaultIds,
 				next: part.next,
 				underWay: part.underWay,
@@ -264,38 +286,57 @@ export class ImportRun {
 		this.remember();
 	}
 
-	/**
-	 * The page has closed before Core could say whether it has a batch, and its imports do not tell it any
-	 * more. Core takes a batch as a whole, so the Items in the Vault do. If only some of them are there,
-	 * somebody has changed the others since, or it never came. Then nothing is sent again.
-	 */
+	/** The sealed receipt lets Core settle a lost reply even after the Operation has aged out. */
 	private async findSent(signal: AbortSignal) {
 		const { sent } = this;
-		const part = sent && this.parts[sent.part];
+		if (!sent) return;
+		const part = this.parts[sent.part];
 		if (!part) return;
-		const items = part.items.slice(part.next, part.next + sent.count);
-		const come = (await this.countAlike(part, items, signal)) - sent.alike;
-		if (come > 0) part.next += sent.count;
-		if (come > 0 && come < sent.count) part.unclear += sent.count;
+		const plan = await this.runtime.planImportBatch(
+			{
+				accountId: this.accountId,
+				count: sent.count,
+				reservation: sent.reservation,
+			},
+			{ signal },
+		);
+		if (plan.action === "follow") this.accepted(part, plan);
+		if (plan.action === "unclear") {
+			part.next += sent.count;
+			part.unclear += sent.count;
+		}
 		this.sent = undefined;
 		this.remember();
 	}
 
-	/** How many Items in the Vault look like one of these. */
-	private countAlike(
-		{ vaultId }: RunningPart,
-		items: readonly ImportItemDraft[],
-		signal: AbortSignal,
-	): Promise<number> {
-		const looks = new Set(items.map(({ draft }) => looksOf(draft)));
-		return waitFor(
-			this.runtime.items(this.accountId),
-			signal,
-			(shown) =>
-				shown.items.filter(
-					(item) => item.vaultId === vaultId && looks.has(looksOf(item.data)),
-				).length,
-		);
+	/** The same row mapping is used on the first reply and after a restart. */
+	private accepted(
+		part: RunningPart,
+		{
+			itemIds,
+			operationId,
+		}: { itemIds: readonly string[]; operationId: string },
+	): Batch {
+		const { vaultId } = part;
+		if (vaultId && part.files)
+			itemIds.forEach((itemId, offset) => {
+				const index = part.next + offset;
+				if (!part.files?.has(index)) return;
+				part.pendingFiles ??= [];
+				part.pendingFiles.push({
+					operationId,
+					index,
+					itemId,
+					vaultId,
+					isShared: part.isShared,
+					next: 0,
+					claimedIds: [],
+				});
+			});
+		const batch = { operationId, count: itemIds.length };
+		part.next += batch.count;
+		part.underWay = [...part.underWay, batch];
+		return batch;
 	}
 
 	/** Stops the import before something goes to a Vault that is not what somebody chose any more. */
@@ -362,34 +403,32 @@ export class ImportRun {
 			let size = BATCH;
 			while (part.next < part.items.length) {
 				const items = part.items.slice(part.next, part.next + size);
-				const knownIds = await this.look(signal, ({ operations }) =>
-					operations
-						.filter(({ kind }) => kind === "importItems")
-						.map(({ operationId }) => operationId),
-				);
-				const alike = await this.countAlike(part, items, signal);
 				await this.checkTargets(signal);
+				const { reservation } = await this.runtime.planImportBatch(
+					{
+						accountId: this.accountId,
+						count: items.length,
+						reservation: null,
+					},
+					{ signal },
+				);
+				signal.throwIfAborted();
 				this.sent = {
 					part: this.parts.indexOf(part),
 					count: items.length,
-					knownIds,
-					alike,
+					reservation,
 				};
 				this.remember();
 				let refusal: unknown;
 				try {
-					const { operationId, replicaRevision } =
-						await this.runtime.importItems({
-							accountId: this.accountId,
-							vaultId: part.vaultId ?? "",
-							items,
-						});
-					this.acceptedAt = BigInt(replicaRevision);
-					// Before the answer of the Server, because Core sends what it has accepted, whatever happens here.
-					const batch = { operationId, count: items.length };
-					part.next += batch.count;
-					part.underWay = [...part.underWay, batch];
-					follow(batch);
+					const accepted = await this.runtime.importItems({
+						accountId: this.accountId,
+						vaultId: part.vaultId ?? "",
+						items,
+						reservation,
+					});
+					this.acceptedAt = BigInt(accepted.replicaRevision);
+					follow(this.accepted(part, accepted));
 				} catch (error) {
 					if (isCode(error, LEAVES_OPEN)) throw error;
 					refusal = error;
@@ -411,6 +450,71 @@ export class ImportRun {
 			await Promise.allSettled(arrivals);
 		}
 		await Promise.all(arrivals);
+	}
+
+	/** A file only goes to the exact Item and Vault Core minted for its row. Never match by title. */
+	private async attach(
+		part: RunningPart,
+		signal: AbortSignal,
+		onProgress: () => void,
+	) {
+		while (part.pendingFiles?.length) {
+			signal.throwIfAborted();
+			const target = part.pendingFiles[0];
+			if (!target) break;
+			const files = part.files?.get(target.index) ?? [];
+			const { itemId, vaultId, operationId } = target;
+			// importedCount can arrive before the Replica actually contains the Item.
+			const applied = await this.look(signal, ({ operations }) => {
+				const state = operations.find(
+					(op) => op.operationId === operationId,
+				)?.resolution;
+				return state === "pending" ? undefined : state !== "rejected";
+			});
+			// Only Core has the current Vault and its permissions. A new Vault can
+			// still be missing from the host projection when the batch is applied.
+			if (applied) {
+				for (const [index, file] of files.entries()) {
+					if (index < target.next) continue;
+					signal.throwIfAborted();
+					// A lost upload reply is the only ambiguous case. Core checks candidate
+					// bytes on retry, excluding attachment IDs already attributed to another row.
+					const retry = !!target.retry;
+					target.retry = true;
+					this.remember();
+					try {
+						const { attachmentId } = await this.runtime.uploadAttachment(
+							{
+								accountId: this.accountId,
+								vaultId,
+								itemId,
+								name: file.name,
+								contentType: file.type || "application/octet-stream",
+								importFile: {
+									isShared: target.isShared,
+									retry,
+									claimedIds: [...target.claimedIds],
+									size: file.deflatedSize ?? file.size,
+									deflated: file.deflatedSize !== undefined,
+								},
+							},
+							file,
+							{ signal },
+						);
+						target.claimedIds.push(attachmentId);
+						part.uploaded = (part.uploaded ?? 0) + 1;
+					} catch (error) {
+						if (signal.aborted || isCode(error, STOPS_ALL)) throw error;
+					}
+					target.next++;
+					delete target.retry;
+					this.remember();
+					onProgress();
+				}
+			}
+			part.pendingFiles.shift();
+			this.remember();
+		}
 	}
 
 	/**

@@ -25,7 +25,7 @@
 2. Invite everybody else from the Team page.
 3. [**Download the apps**](https://bittery.com/apps) for desktop and browser, and enter the address of your server.
 
-New to Bittery? Read the [getting started guide](https://bittery.com/docs/getting-started/create-account) or [import from another password manager](https://bittery.com/docs/getting-started/import-passwords) (1Password, Bitwarden, KeePassXC, Chrome, and Firefox).
+New to Bittery? Read the [getting started guide](https://bittery.com/docs/getting-started/create-account) or [import from another password manager](https://bittery.com/docs/getting-started/import-passwords) (1Password, Apple Passwords, Bitwarden, Chrome, Dashlane, Firefox, KeePass, KeePassXC, LastPass, and NordPass).
 
 ## Security
 

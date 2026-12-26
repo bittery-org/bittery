@@ -129,3 +129,9 @@ pub fn contract_schema(contract: &str) -> schemars::Schema {
         other => panic!("there is no contract {other}"),
     }
 }
+
+#[cfg(feature = "generators")]
+pub fn import_limits() -> serde_json::Value {
+    use runtime::import_formats::{MAX_ARCHIVE, MAX_INPUT, MAX_KEY_FILE};
+    serde_json::json!({"input":MAX_INPUT,"archive":MAX_ARCHIVE,"keyFile":MAX_KEY_FILE})
+}

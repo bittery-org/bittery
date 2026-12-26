@@ -4,6 +4,7 @@
 
 use super::vault_key::{sealing_key, wrap_sealing_key, VaultKeyMaterial};
 use super::*;
+use crate::protocol::ImportBatchAction;
 use crate::{
     http_transport::{HttpHeader, HttpMethod},
     replica::{ImmutableHttpRequest, OperationKind, OperationRecord, ResourceRef},
@@ -35,12 +36,110 @@ pub(crate) use crate::wire::import::{ImportRequestBody, ImportRequestItem};
 
 pub(crate) use crate::replica::MAX_IMPORT_ITEMS;
 
+/// Only IDs go into the resume token. No source file, chosen password or Item contents.
+struct Batch {
+    operation: String,
+    items: Vec<String>,
+}
+
+impl Batch {
+    const PURPOSE: &'static str = "import-batch";
+    fn new(count: usize) -> Self {
+        Self {
+            operation: bittery_crypto_core::generate_uuid(),
+            items: (0..count)
+                .map(|_| bittery_crypto_core::generate_uuid())
+                .collect(),
+        }
+    }
+
+    fn open(
+        state: &AccountState,
+        keys: &VaultKeyMaterial,
+        count: usize,
+        token: &String,
+    ) -> Result<Self, RuntimeError> {
+        let (operation, items) = sealed_notes::open::<Option<(String, Vec<String>)>>(
+            state,
+            keys,
+            Self::PURPOSE,
+            Some(token),
+        )
+        .filter(|(_, items)| items.len() == count)
+        .ok_or_else(|| RuntimeError::invariant("invalid import reservation"))?;
+        Ok(Self { operation, items })
+    }
+
+    /// The Operation may have aged out or been sealed again. A partial set is
+    /// ambiguous and must never cause the whole batch to be sent a second time.
+    fn action(&self, state: &AccountState) -> ImportBatchAction {
+        use ImportBatchAction::*;
+        if state.operation(&self.operation).is_some()
+            || state
+                .operations
+                .values()
+                .any(|op| op.accepted_as.as_ref() == Some(&self.operation))
+        {
+            return Follow;
+        }
+        let present = self
+            .items
+            .iter()
+            .filter(|id| state.item(id).is_some())
+            .count();
+        if present == 0 {
+            Send
+        } else if present == self.items.len() {
+            Follow
+        } else {
+            Unclear
+        }
+    }
+}
+
 impl Runtime {
+    pub(super) fn plan_import_batch(
+        &self,
+        account_id: &AccountId,
+        count: usize,
+        reservation: Option<String>,
+    ) -> Result<RuntimeResponse, RuntimeError> {
+        if !(1..=MAX_IMPORT_ITEMS).contains(&count) {
+            return Err(RuntimeError::new(
+                RuntimeErrorCode::SizeRejected,
+                "invalid import size",
+            ));
+        }
+        let session = self.session(account_id)?;
+        let state = self.require_snapshot(account_id)?;
+        let (batch, reservation, action) = if let Some(token) = reservation {
+            let batch = Batch::open(&state, &session.keys, count, &token)?;
+            let action = batch.action(&state);
+            (batch, token, action)
+        } else {
+            let batch = Batch::new(count);
+            let token = sealed_notes::seal(
+                &state,
+                &session.keys,
+                Batch::PURPOSE,
+                &(&batch.operation, &batch.items),
+            )?;
+            (batch, token, ImportBatchAction::Send)
+        };
+        Ok(RuntimeResponse::ImportBatchPlanned {
+            action,
+            operation_id: batch.operation,
+            item_ids: batch.items,
+            reservation,
+        })
+    }
+
     pub(super) async fn accept_import_items(
         &self,
         account_id: AccountId,
         vault_id: String,
-        drafts: Vec<ImportItemDraft>,
+        mut drafts: Vec<ImportItemDraft>,
+        reservation: Option<String>,
         cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
         // Two bounds refuse a batch that could never be sent: the number of Items here, and the
@@ -53,7 +152,41 @@ impl Runtime {
         }
         let work = self
             .accept_work(&account_id, &cancellation, |state, session, now| {
-                prepare_import(state, &session.keys, &vault_id, &drafts, now)
+                for item in &mut drafts {
+                    if let Some(sealed) = item.sealed_passkeys.take() {
+                        let crate::ItemDraft::Login(login) = &mut item.draft else {
+                            return Err(RuntimeError::invariant("only a Login holds Passkeys"));
+                        };
+                        login.passkeys =
+                            sealed_notes::open::<Option<Vec<crate::protocol::Passkey>>>(
+                                state,
+                                &session.keys,
+                                import_formats::PASSKEYS,
+                                Some(&sealed),
+                            )
+                            .ok_or_else(|| {
+                                RuntimeError::invariant("the imported Passkeys could not be opened")
+                            })?;
+                    }
+                }
+                let batch = if let Some(token) = &reservation {
+                    let batch = Batch::open(state, &session.keys, drafts.len(), token)?;
+                    if batch.action(state) != ImportBatchAction::Send {
+                        return Err(RuntimeError::invariant("the import was already accepted"));
+                    }
+                    batch
+                } else {
+                    Batch::new(drafts.len())
+                };
+                let (mut operation, ids) = prepare_import_as(
+                    state,
+                    &session.keys,
+                    &vault_id,
+                    (&drafts, batch.items),
+                    now,
+                )?;
+                operation.operation_id = batch.operation;
+                Ok((operation, ids))
             })
             .await?;
         Ok(RuntimeResponse::ImportBatchAccepted {
@@ -65,20 +198,7 @@ impl Runtime {
     }
 }
 
-/// The Items of a batch are not shown before the Server has them. The waiting work is the progress.
-pub(super) fn prepare_import(
-    state: &AccountState,
-    material: &VaultKeyMaterial,
-    vault_id: &str,
-    drafts: &[ImportItemDraft],
-    accepted_at: &str,
-) -> Result<(OperationRecord, Vec<String>), RuntimeError> {
-    let ids = drafts.iter().map(|_| bittery_crypto_core::generate_uuid());
-    let drafts = (drafts, ids.collect());
-    prepare_import_as(state, material, vault_id, drafts, accepted_at)
-}
-
-/// The same for Items that had an ID before, one for each draft.
+/// Seal one batch with the IDs assigned to its drafts.
 pub(super) fn prepare_import_as(
     state: &AccountState,
     material: &VaultKeyMaterial,

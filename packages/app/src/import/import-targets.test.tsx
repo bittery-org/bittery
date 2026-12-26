@@ -4,6 +4,7 @@ import { act } from "@testing-library/react";
 import {
 	cleanup,
 	fireEvent,
+	login,
 	openAccounts,
 	screen,
 	vault,
@@ -67,14 +68,23 @@ async function pageWith(
 			<Page />
 		</ItemsProvider>,
 	);
-	const rows = [
-		"folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp",
-		...folders.flatMap((folder) => {
-			const [name, titles] =
-				typeof folder === "string" ? [folder, ["Shop"]] : folder;
-			return titles.map((it) => `${name},0,login,${it},,,0,,ada,Example-1,`);
-		}),
-	];
+	const preview = folders.map((folder, index) => {
+		const [name, titles] =
+			typeof folder === "string" ? [folder, ["Shop"]] : folder;
+		return {
+			id: `folder-${index}`,
+			name,
+			nameCode: null,
+			files: [],
+			items: titles.map((title) => ({
+				favorite: false,
+				draft: {
+					category: "login" as const,
+					data: { title, username: "ada", password: "Example-1" },
+				},
+			})),
+		};
+	});
 	const { transport } = account;
 	const operations: OperationProjection[] = [];
 	/** The short forms that new Vaults got. */
@@ -114,6 +124,20 @@ async function pageWith(
 						...accepted,
 					},
 				});
+			if (asked?.request.type === "planImportBatch") {
+				await account.answer({
+					type: "succeeded",
+					value: {
+						type: "importBatchPlanned",
+						action: "send",
+						itemIds: Array.from({ length: asked.request.count }, (_, i) =>
+							String(i),
+						),
+						reservation: "sealed",
+						operationId: accepted.operationId,
+					},
+				});
+			}
 			if (asked?.request.type === "importItems") {
 				const { vaultId, items } = asked.request;
 				const titles = items.map(({ draft }) => draft.data.title);
@@ -138,14 +162,36 @@ async function pageWith(
 			}
 		}
 	};
-	await act(async () =>
-		importing?.read(new File([rows.join("\n")], "own.csv"), "bitwarden"),
-	);
+	await act(async () => {
+		const reading = importing?.read(
+			new File(["selection"], "own.csv"),
+			"bitwarden",
+		);
+		transport.answer({
+			type: "succeeded",
+			value: {
+				type: "importOpened",
+				result: {
+					type: "preview",
+					hash: "file",
+					vaults: preview,
+					warnings: [],
+					isShared: false,
+				},
+			},
+		});
+		await reading;
+	});
 	return {
 		show: (...now: typeof vaults) => {
 			vaults = now;
 			return show(...now);
 		},
+		showItems: (...items: ReturnType<typeof login>[]) =>
+			account.show(
+				vaults.map((each) => vault(...each)),
+				items,
+			),
 		batches,
 		shortForms,
 		targets: () => Object.values(importing?.targets ?? {}),
@@ -181,6 +227,17 @@ const NINE = ["Office", ..."abcdefgh"];
 /** The Vaults of the file that somebody can choose a target for. */
 const names = () =>
 	screen.queryAllByTestId("import-vault").map((row) => row.textContent);
+
+test("only titles in the chosen Vault are flagged and both Items are kept", async () => {
+	const page = await pageWith(["Office"], office("own"), ["home"]);
+	await page.showItems(login("SHOP", "own"), login("Bank", "home"));
+	expect(screen.getByText(/1 item has the same title/)).toBeTruthy();
+	await page.choose("home");
+	expect(screen.queryByText(/same title/)).toBeNull();
+	await page.choose("own");
+	await page.start(false);
+	expect(page.batches).toEqual([{ vaultId: "own", titles: ["Shop"] }]);
+});
 
 test("a Vault that other people see is never chosen in advance", async () => {
 	const page = await pageWith(NINE, office("team", shared));

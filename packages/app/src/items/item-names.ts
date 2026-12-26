@@ -3,7 +3,9 @@ import { plain, wordsOf } from "@bittery/ui";
 import type { Item } from "./items-provider";
 import { accountOf } from "./steps";
 
-const key = (item: Item) => item.title.toLowerCase();
+const key = (title: string) => title.toLowerCase();
+const keyInVault = (vaultId: string, title: string) =>
+	`${vaultId}/${key(title)}`;
 
 /** A server, not a website of its own: its address does not tell whose it is. */
 const SERVICE = /^(mail|ftp|sftp|ssh|db)\./;
@@ -15,19 +17,24 @@ export class ItemNames {
 
 	constructor(items: readonly Item[]) {
 		for (const item of items) {
-			this.count.set(key(item), (this.count.get(key(item)) ?? 0) + 1);
-			const there = `${item.vaultId}/${key(item)}`;
+			const name = key(item.title);
+			this.count.set(name, (this.count.get(name) ?? 0) + 1);
+			const there = keyInVault(item.vaultId, item.title);
 			this.inVault.set(there, (this.inVault.get(there) ?? 0) + 1);
 		}
 	}
 
+	hasTitleInVault(vaultId: string, title: string): boolean {
+		return this.inVault.has(keyInVault(vaultId, title));
+	}
+
 	hasTwin(item: Item): boolean {
-		return (this.count.get(key(item)) ?? 0) > 1;
+		return (this.count.get(key(item.title)) ?? 0) > 1;
 	}
 
 	/** Then not even the Vault tells them apart. */
 	hasTwinInVault(item: Item): boolean {
-		return (this.inVault.get(`${item.vaultId}/${key(item)}`) ?? 0) > 1;
+		return (this.inVault.get(keyInVault(item.vaultId, item.title)) ?? 0) > 1;
 	}
 
 	/** The user name, or the website if it says more than the name does. */

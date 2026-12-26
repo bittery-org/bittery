@@ -44,10 +44,27 @@ function number(
 /** What a format could not take over, or not as it was. */
 export function warningText(warning: ImportWarning, m: Messages): string {
 	switch (warning.code) {
-		case "item-parse-failed":
-			return m.vaults_import_warning_item_parse_failed({
-				itemNumber: number(warning.params, "itemNumber", 0),
-				vaultName: text(warning.params, "vaultName"),
+		case "structured-note":
+			return m.import_structured_note({ title: text(warning.params, "title") });
+		case "dashlane-missing":
+			return m.import_dashlane_missing({
+				files: text(warning.params, "files"),
+			});
+		case "dashlane-extra":
+			return m.import_dashlane_extra({
+				count: number(warning.params, "count"),
+			});
+		case "dashlane-exclusions":
+			return m.import_dashlane_exclusions();
+		case "trash-skipped":
+			return m.import_trash_skipped({ count: number(warning.params, "count") });
+		case "history-skipped":
+			return m.import_history_skipped({
+				count: number(warning.params, "count"),
+			});
+		case "unresolved-reference":
+			return m.import_unresolved_reference({
+				title: text(warning.params, "title"),
 			});
 		case "invalid-item":
 			return m.vaults_import_warning_invalid_item({
@@ -109,6 +126,10 @@ export function warningText(warning: ImportWarning, m: Messages): string {
 					m.vaults_import_warning_fallback_unknown_source_category(),
 			});
 		}
+		case "ssh-keys-skipped":
+			return m.import_ssh_keys_skipped({
+				title: text(warning.params, "title"),
+			});
 		case "passkeys-skipped":
 			return m.vaults_import_warning_passkeys_skipped({
 				title: text(warning.params, "title"),
@@ -140,6 +161,14 @@ export function importErrorText(error: unknown, m: Messages): string {
 	if (!(error instanceof ImportProviderError))
 		return m.vaults_import_error_parse_failed();
 	switch (error.code) {
+		case "import-limit":
+			return m.import_limit();
+		case "import-damaged":
+			return m.import_damaged();
+		case "import-unlock":
+			return m.import_unlock_failed();
+		case "import-unsupported":
+			return m.import_unsupported();
 		case "unsupported-file-type":
 			return m.vaults_import_error_unsupported_file_type({
 				format: text(error.params, "format"),
@@ -154,16 +183,16 @@ export function importErrorText(error: unknown, m: Messages): string {
 			return m.vaults_import_error_invalid_export_data_json();
 		case "no-vaults-found":
 			return m.vaults_import_error_no_vaults_found();
-		case "no-items-found":
-			return m.vaults_import_error_no_items_found();
+		case "key-file-limit":
+			return m.import_key_file_limit();
+		case "unlock-limit":
+			return m.import_unlock_limit();
 		case "csv-empty-file":
 			return m.vaults_import_error_csv_empty_file();
 		case "csv-malformed-quoting":
 			return m.vaults_import_error_csv_malformed_quoting();
 		case "csv-duplicate-header":
-			return m.vaults_import_error_csv_duplicate_header({
-				header: text(error.params, "header"),
-			});
+			return m.vaults_import_error_csv_duplicate_header();
 		case "csv-missing-header":
 			return m.vaults_import_error_csv_missing_header({
 				headers: text(error.params, "headers"),
@@ -176,7 +205,7 @@ export function importErrorText(error: unknown, m: Messages): string {
 			});
 		case "csv-unknown-header-variant":
 			return m.vaults_import_error_csv_unknown_header_variant({
-				headers: text(error.params, "headers"),
+				actualColumns: number(error.params, "actualColumns", 0),
 				expected: text(error.params, "expected"),
 			});
 		case "bitwarden-encrypted-export-unsupported":

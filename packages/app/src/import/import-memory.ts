@@ -61,44 +61,25 @@ export const withArrived = <Part extends Pick<PartMark, "underWay">>(
 	),
 });
 
-/**
- * What became of the Items that were on their way when a page closed, as far as the imports of Core tell
- * it. One more than before is certain only until the next import begins, so somebody asks before that.
- */
-export const withSent = (
-	begun: BegunImport,
-	operations: readonly OperationProjection[],
-): BegunImport => {
-	const { sent, parts } = begun;
-	if (!sent?.knownIds) return begun;
-	const { part, count, knownIds } = sent;
-	const batch = operations.find(
-		({ kind, operationId }) =>
-			kind === "importItems" && !knownIds.includes(operationId),
-	);
-	if (!batch) return { ...begun, sent: { ...sent, knownIds: null } };
-	const underWay = { operationId: batch.operationId, count };
-	return {
-		...begun,
-		sent: undefined,
-		parts: parts.map((each, index) =>
-			index !== part
-				? each
-				: {
-						...each,
-						next: each.next + count,
-						underWay: [...each.underWay, underWay],
-					},
-		),
-	};
-};
-
 /** Core has everything and sends it by itself, so nobody has to choose the file again. */
 export const isHandedOver = ({ parts, total }: BegunImport): boolean =>
-	parts.reduce((sum, { next }) => sum + next, 0) >= total;
+	parts.reduce((sum, { next }) => sum + next, 0) >= total &&
+	!parts.some((part) => part.pendingFiles?.length);
 
 /** How far one Vault of the file is, and where the rest of it goes. */
 export interface PartMark extends Chosen {
+	/** Positions in the chosen file and opaque IDs only. The original file supplies the bytes again. */
+	pendingFiles?: {
+		operationId: string;
+		claimedIds: string[];
+		retry?: boolean;
+		index: number;
+		itemId: string;
+		vaultId: string;
+		isShared: boolean;
+		next: number;
+	}[];
+	uploaded?: number;
 	/** The Vaults that have the beginning of it, if somebody had to choose another one since. */
 	earlierVaultIds: readonly string[];
 	/** So many of its Items Core has accepted, or cannot save. */
@@ -117,16 +98,10 @@ export interface PartMark extends Chosen {
 
 /** Items that go to Core right now. If the page closes, only Core knows whether it has them. */
 export interface SentItems {
-	/** Which part they belong to. */
 	part: number;
 	count: number;
-	/**
-	 * The imports that Core knew before. One more means that it has these too. `null` once Core has shown
-	 * none, because the next one can be of another file.
-	 */
-	knownIds: readonly string[] | null;
-	/** So many Items that look like these were in the Vault before. */
-	alike: number;
+	/** A Core-sealed receipt holding only IDs, never the source data. */
+	reservation: string;
 }
 
 /** An import that is not done yet. */
@@ -187,10 +162,3 @@ export async function importAlone(
 /** Answers once no tab imports into this Account any more. */
 export const otherImportEnds = (accountId: string, signal: AbortSignal) =>
 	navigator.locks.request(lockOf(accountId), { signal }, async () => {});
-
-export async function hashOf(file: File): Promise<string> {
-	const hash = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
-	return Array.from(new Uint8Array(hash), (byte) =>
-		byte.toString(16).padStart(2, "0"),
-	).join("");
-}

@@ -61,7 +61,7 @@ struct FilesTests {
 		func request(_ request: RuntimeRequest, file: Int32) async -> RuntimeOutcome {
 			let handle = FileHandle(fileDescriptor: file, closeOnDealloc: true)
 			requests.append(request)
-			if case .uploadAttachment(_, _, _, _, let name, _) = request, held.contains(name) {
+			if case .uploadAttachment(_, _, _, _, _, let name, _) = request, held.contains(name) {
 				isSending = true
 				while !isLocked { try? await Task.sleep(for: .milliseconds(2)) }
 				return .failed(RuntimeError(code: .cancelled, message: ""))

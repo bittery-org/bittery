@@ -443,9 +443,11 @@ async fn an_import_brings_its_items_as_they_are() {
     let device = device(&[]).await;
     let card = json!({ "title": "", "cardNumber": "4111 1111", "customFields": [] });
     let request = RuntimeRequest::ImportItems {
+        reservation: None,
         account_id: account(),
         vault_id: HOME.into(),
         items: vec![crate::protocol::ImportItemDraft {
+            sealed_passkeys: None,
             draft: draft("credit-card", card),
             favorite: false,
         }],

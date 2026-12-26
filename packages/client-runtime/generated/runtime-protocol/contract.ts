@@ -402,6 +402,15 @@ type: "itemDraftRefused"
 } | {
 type: "itemDraftFits"
 } | {
+result: OpenedImport
+type: "importOpened"
+} | {
+action: ImportBatchAction
+itemIds: string[]
+operationId: string
+reservation: string
+type: "importBatchPlanned"
+} | {
 itemIds: string[]
 operationId: string
 replicaRevision: string
@@ -627,6 +636,33 @@ export type TeardownPhase = ("platformStorage" | "replica")
  * A line in which something stands that cannot be right.
  */
 export type ItemDraftField = ("title" | "cardNumber" | "expiryDate" | "dateOfBirth" | "totpSecret")
+export type OpenedImport = ({
+hash: string
+isShared: boolean
+type: "preview"
+vaults: ImportVault[]
+warnings: ImportWarning[]
+} | {
+code: ImportErrorCode
+params: {
+[k: string]: string
+}
+type: "failed"
+})
+export type ImportFileSource = ({
+base64: string
+type: "inline"
+} | {
+deflated: boolean
+length: number
+offset: number
+size: number
+type: "archive"
+})
+export type ImportVaultName = ("no-folder" | "no-collection" | "chrome-passwords" | "no-group")
+export type ImportWarningCode = ("unresolved-reference" | "invalid-item" | "archived-skipped" | "deleted-skipped" | "missing-title" | "documents-skipped" | "attachments-skipped" | "category-fallback" | "totp-secret-missing" | "totp-kept-in-field" | "totp-settings-unsupported" | "reprompt-not-supported" | "unsupported-item-type" | "ssh-keys-skipped" | "passkeys-skipped" | "linked-field-skipped" | "sync-account-skipped" | "several-collections" | "structured-note" | "dashlane-missing" | "dashlane-extra" | "dashlane-exclusions" | "history-skipped" | "trash-skipped")
+export type ImportErrorCode = ("unsupported-file-type" | "archive-read-failed" | "missing-export-data" | "read-export-data-failed" | "invalid-export-data-json" | "no-vaults-found" | "key-file-limit" | "unlock-limit" | "csv-empty-file" | "csv-malformed-quoting" | "csv-duplicate-header" | "csv-missing-header" | "csv-row-column-mismatch" | "csv-unknown-header-variant" | "bitwarden-encrypted-export-unsupported" | "bitwarden-attachment-export-unsupported" | "keepassxc-keepass1-export-unsupported" | "import-limit" | "import-damaged" | "import-unlock" | "import-unsupported" | "password-required")
+export type ImportBatchAction = ("send" | "follow" | "unclear")
 export type ShareRefusal = (("itemMissing" | "readOnly") | "nothingToShare")
 export type ShareLinkAccessMode = ("anyone" | "email-restricted")
 /**
@@ -1196,10 +1232,23 @@ type: "createItem"
 vaultId: string
 } | {
 accountId: string
+format: ImportFormat
+keyFile: (string | null)
+password: (string | null)
+sources: ImportSource[]
+type: "openImport"
+} | {
+accountId: string
+count: number
+reservation: (string | null)
+type: "planImportBatch"
+} | {
+accountId: string
 /**
  * @maxItems 200
  */
 items: ImportItemDraft[]
+reservation?: (string | null)
 type: "importItems"
 vaultId: string
 } | {
@@ -1499,6 +1548,7 @@ type: "downloadAttachment"
 accountId: string
 contentType: string
 fileSize: string
+importFile?: (ImportUpload | null)
 itemId: string
 name: string
 type: "uploadAttachment"
@@ -1571,6 +1621,7 @@ data: IdentityItemData
 category: "authenticator"
 data: AuthenticatorItemData
 })
+export type ImportFormat = ("1password-1pux" | "bittery-bttrx" | "bitwarden" | "chrome" | "firefox" | "keepassxc" | "keepass1" | "safari" | "1password-csv" | "lastpass" | "nordpass" | "dashlane" | "kdbx")
 export type PasskeyPlace = ({
 itemId: string
 type: "login"
@@ -2189,6 +2240,37 @@ email: string
 recoveryKey?: (string | null)
 secretKey?: (string | null)
 serverUrl: string
+}
+export interface ImportVault {
+files: ImportAttachment[]
+id: string
+items: ImportItemDraft[]
+name: string
+nameCode: (ImportVaultName | null)
+}
+export interface ImportAttachment {
+contentType: string
+item: number
+name: string
+source: ImportFileSource
+}
+/**
+ * One plaintext Import draft. The host supplies only category data and Favorite; Rust owns the
+ * final Item identity, ciphertext, and immutable batch request.
+ */
+export interface ImportItemDraft {
+draft: ItemDraft
+favorite: boolean
+/**
+ * Signing material from a Bittery archive stays sealed until Core accepts this Item.
+ */
+sealedPasskeys?: (string | null)
+}
+export interface ImportWarning {
+code: ImportWarningCode
+params: {
+[k: string]: string
+}
 }
 /**
  * A new share link. `share_url` opens the shared Item, and no other copy of it exists.
@@ -3059,13 +3141,9 @@ url?: (string | null)
 urls?: string[]
 username?: (string | null)
 }
-/**
- * One plaintext Import draft. The host supplies only category data and Favorite; Rust owns the
- * final Item identity, ciphertext, and immutable batch request.
- */
-export interface ImportItemDraft {
-draft: ItemDraft
-favorite: boolean
+export interface ImportSource {
+name: string
+size: number
 }
 /**
  * What somebody typed into a website and sent. A host keeps it for a short time and never stores it.
@@ -3143,4 +3221,11 @@ isOneTimeUse: boolean
  * Everybody with the link then sees the name of the Account before opening it.
  */
 showSenderName: boolean
+}
+export interface ImportUpload {
+claimedIds: string[]
+deflated: boolean
+isShared: boolean
+retry: boolean
+size: number
 }

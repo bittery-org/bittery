@@ -20,13 +20,14 @@ The four layers below are exhaustive. Every type belongs to exactly one of them,
 layer decides who is allowed to write it.
 
 **Generated wire types** are produced by a generator from a Rust definition and committed.
+These include the import formats, previews and drafts that cross the Runtime boundary.
+The Rust Runtime reads third-party files and maps their fields once for all hosts.
 Nobody edits them and nobody re-declares them. **Facade types** — `api-contract/facade-types.ts`
 for the server — give the generated shapes
 ergonomic names and retype the fields the wire spells as strings into `Date`, `bigint` or a
 branded id. They are thin by construction: an alias, an `Omit`, an intersection. **Client
-domain types** describe what the server can never see — decrypted item plaintext, display
-models, import and export formats — and are hand-written because no Rust definition of them
-exists or could. **App and view types** are props, route state and view models; they never
+domain types** local to one host, such as a file picker or an export layout without a Rust
+definition, are hand-written. **App and view types** are props, route state and view models; they never
 name a server shape.
 
 Where a package genuinely cannot import its generator's output, restating the shape is allowed and a compile-time drift

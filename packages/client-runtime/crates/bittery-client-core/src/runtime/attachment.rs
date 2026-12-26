@@ -33,6 +33,7 @@ use bittery_crypto_core::{
     },
     decrypt_with_aad, encrypt_with_aad, generate_encryption_key, AadContext, EncryptedData,
 };
+use std::collections::VecDeque;
 
 /// What comes with a request besides its JSON. It is dropped with the request.
 pub enum RequestFile {
@@ -101,6 +102,7 @@ pub struct TransferFailed;
 const UNREACHABLE: RuntimeErrorCode = RuntimeErrorCode::RetryableTransport;
 
 pub(super) struct Upload {
+    pub(super) import_shared: Option<bool>,
     pub(super) account_id: AccountId,
     pub(super) item_id: String,
     pub(super) name: String,
@@ -242,7 +244,16 @@ impl Runtime {
             Some(AttachmentUploadGrantAnswer::SizeRejected) => {
                 return Err(size_rejected("Attachment size was rejected"));
             }
-            Some(AttachmentUploadGrantAnswer::Conflict) | None => {
+            Some(AttachmentUploadGrantAnswer::Unavailable) if upload.import_shared.is_some() => {
+                return Err(RuntimeError::new(
+                    RuntimeErrorCode::NotApplied,
+                    "the Server did not grant a file upload",
+                ));
+            }
+            Some(
+                AttachmentUploadGrantAnswer::Conflict | AttachmentUploadGrantAnswer::Unavailable,
+            )
+            | None => {
                 return Err(retryable("Attachment Upload grant failed"));
             }
         };
@@ -619,6 +630,11 @@ impl UploadTarget {
         let state = flow.runtime.require_snapshot(&upload.account_id)?;
         let (_, vault) = item_and_vault(&state, &upload.item_id)?;
         require_place(&vault, upload.vault_id.as_deref())?;
+        if upload.import_shared == Some(false)
+            && vault.vault_type == crate::replica::AuthorityVaultType::Team
+        {
+            return Err(RuntimeError::invariant("the import target is now shared"));
+        }
         require_changeable(&state, &upload.item_id, &vault)?;
         Ok(Self {
             vault_key: sealing_key(&state, &vault, &flow.session.keys)?,
@@ -1151,5 +1167,42 @@ mod tests {
             let refused = sealed_size(bytes).unwrap_err();
             assert_eq!(refused.code, RuntimeErrorCode::SizeRejected);
         }
+    }
+}
+
+/// A bounded file kept only during an import or a move between Accounts.
+#[derive(Clone, Default)]
+pub(super) struct HeldFile(Arc<Mutex<VecDeque<Zeroizing<Vec<u8>>>>>);
+
+impl HeldFile {
+    pub(super) fn parts(&self) -> std::sync::MutexGuard<'_, VecDeque<Zeroizing<Vec<u8>>>> {
+        self.0.lock().expect("held file lock poisoned")
+    }
+}
+
+#[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
+#[cfg_attr(not(target_arch = "wasm32"), async_trait)]
+impl FileTarget for HeldFile {
+    async fn write(&mut self, bytes: &[u8]) -> Result<(), RuntimeError> {
+        self.parts().push_back(Zeroizing::new(bytes.to_vec()));
+        Ok(())
+    }
+
+    fn finish(self: Box<Self>) -> Result<(), RuntimeError> {
+        Ok(())
+    }
+}
+
+#[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
+#[cfg_attr(not(target_arch = "wasm32"), async_trait)]
+impl FileSource for HeldFile {
+    async fn read(&mut self, max_bytes: usize) -> Result<Zeroizing<Vec<u8>>, RuntimeError> {
+        let mut parts = self.parts();
+        let mut part = parts.pop_front().unwrap_or_default();
+        if part.len() > max_bytes {
+            parts.push_front(Zeroizing::new(part[max_bytes..].to_vec()));
+            part = Zeroizing::new(part[..max_bytes].to_vec());
+        }
+        Ok(part)
     }
 }

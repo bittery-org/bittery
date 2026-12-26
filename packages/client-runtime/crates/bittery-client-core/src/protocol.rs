@@ -18,7 +18,9 @@ mod desktop_app;
 mod device_sessions;
 mod form_draft;
 mod give_access;
+mod import_formats;
 mod invitations;
+pub use import_formats::*;
 mod item_form;
 mod item_list;
 mod logins;
@@ -649,8 +651,25 @@ pub enum RuntimeRequest {
         #[cfg_attr(feature = "generators", schemars(with = "EditableItemDraft"))]
         draft: ItemDraft,
     },
+    /// Read the chosen file in memory while this Account stays unlocked.
+    OpenImport {
+        account_id: AccountId,
+        format: ImportFormat,
+        sources: Vec<ImportSource>,
+        password: Option<crate::SecretString>,
+        key_file: Option<crate::SecretString>,
+    },
+    /// Plan a batch, or recover the exact same batch after a lost reply.
+    PlanImportBatch {
+        account_id: AccountId,
+        #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
+        count: u32,
+        reservation: Option<String>,
+    },
     ImportItems {
         account_id: AccountId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reservation: Option<String>,
         vault_id: String,
         // `replica::MAX_IMPORT_ITEMS` owns the bound every accepting, fetching, and validating
         // path enforces, including the one this schema publishes to hosts.
@@ -1101,6 +1120,8 @@ pub enum RuntimeRequest {
     },
     /// The file comes with the request.
     UploadAttachment {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        import_file: Option<ImportUpload>,
         account_id: AccountId,
         item_id: String,
         #[cfg_attr(feature = "generators", schemars(length(min = 1, max = 255)))]
@@ -1293,6 +1314,8 @@ impl RuntimeRequest {
             | Self::UpdateVault { account_id, .. }
             | Self::DeleteVault { account_id, .. }
             | Self::CreateItem { account_id, .. }
+            | Self::OpenImport { account_id, .. }
+            | Self::PlanImportBatch { account_id, .. }
             | Self::ImportItems { account_id, .. }
             | Self::UpdateItem { account_id, .. }
             | Self::CheckItemDraft { account_id, .. }
@@ -1764,6 +1787,9 @@ impl std::ops::Deref for PublicLoginItemData {
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ImportItemDraft {
+    /// Signing material from a Bittery archive stays sealed until Core accepts this Item.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sealed_passkeys: Option<String>,
     pub draft: ItemDraft,
     #[serde(default)]
     pub favorite: bool,
@@ -2641,6 +2667,15 @@ pub enum RuntimeResponse {
     },
     /// Every line can be saved like this.
     ItemDraftFits,
+    ImportOpened {
+        result: OpenedImport,
+    },
+    ImportBatchPlanned {
+        action: ImportBatchAction,
+        operation_id: String,
+        item_ids: Vec<String>,
+        reservation: String,
+    },
     ImportBatchAccepted {
         operation_id: String,
         vault_id: String,

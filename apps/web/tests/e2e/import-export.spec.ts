@@ -36,7 +36,7 @@ import {
 } from "../fixtures/vault";
 
 /**
- * Import and export at `/settings`: one real export file per provider driven
+ * Import and export at `/settings`: an export fixture per provider driven
  * through the import, the warnings and errors it raises, and a
  * `.bttrx` round trip that exports the account and imports the archive back.
  *
@@ -182,12 +182,14 @@ async function confirmImport(
 	const done = card.getByTestId("import-done");
 	await expect(done).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 	await expect(done.getByRole("status")).toHaveText(
-		expected.vaults === 1
-			? uiText("import_done_vault", { count: expected.items })
-			: uiText("import_done", {
-					count: expected.items,
-					vaults: expected.vaults,
-				}),
+		expected.items === 1
+			? uiText("import_done_one")
+			: expected.vaults === 1
+				? uiText("import_done_vault", { count: expected.items })
+				: uiText("import_done", {
+						count: expected.items,
+						vaults: expected.vaults,
+					}),
 	);
 	await expect(card.getByTestId("import-failures")).toHaveCount(0);
 	await done.getByRole("button", { name: uiText("import_to_items") }).click();
@@ -223,10 +225,7 @@ async function downloadExport(
  * Navigate through the app so the process-owned Runtime keeps its live keys.
  * Full document navigation deliberately locks Runtime and belongs to restart acceptance.
  */
-async function expectImportedVaultItems(
-	vaultName: string,
-	expectedTitles: string[],
-): Promise<void> {
+async function openImportedVault(vaultName: string) {
 	// So many Vaults are more than the column has room for. The list of all finds each by its name.
 	await page
 		.getByRole("button", { name: uiText("vaults_all"), exact: true })
@@ -249,6 +248,13 @@ async function expectImportedVaultItems(
 			.click({ timeout: VAULT_READY_TIMEOUT_MS });
 	}
 	await expect(head).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+}
+
+async function expectImportedVaultItems(
+	vaultName: string,
+	expectedTitles: string[],
+): Promise<void> {
+	await openImportedVault(vaultName);
 	// A URL change can precede rendering, and another Vault can have the same number
 	// of rows. Poll the exact titles as well; duplicates remain separate expected rows.
 	await expect
@@ -260,6 +266,9 @@ async function expectImportedVaultItems(
 
 test("a .bttrx export round-trips: the archive carries the account, and importing it brings the items back", async () => {
 	test.setTimeout(IMPORT_BUDGET_MS);
+	const text = "Content to carry through a Bittery archive";
+	await openItem(page, seed.noteTitle);
+	await attachFile(page, "export.txt", Buffer.from(text));
 	const archivePath = await downloadExport("round-trip");
 
 	const payload = await readBttrxPayload(archivePath);
@@ -278,12 +287,15 @@ test("a .bttrx export round-trips: the archive carries the account, and importin
 		vaults: [{ name: seed.vaultName, items: 2, target: seed.vaultName }],
 		warnings: [],
 	});
+	const sameTitles = uiText("import_same_title", { count: 2 });
+	await expect(card).toContainText(sameTitles);
 	await card
 		.getByRole("button", {
 			name: uiText("import_target", { vault: seed.vaultName }),
 		})
 		.click();
 	await page.getByRole("option", { name: uiText("vault_new") }).click();
+	await expect(card).not.toContainText(sameTitles);
 	await confirmImport(card, { items: 2, vaults: 1 });
 
 	const links = page
@@ -297,7 +309,24 @@ test("a .bttrx export round-trips: the archive carries the account, and importin
 				timeout: VAULT_READY_TIMEOUT_MS,
 			})
 			.toEqual([seed.loginTitle, seed.noteTitle].sort());
+		await openItem(page, seed.noteTitle);
+		const downloading = page.waitForEvent("download");
+		await page
+			.getByRole("button", {
+				name: uiText("item_file_download", { name: "export.txt" }),
+			})
+			.click();
+		expect(await readFile(await (await downloading).path(), "utf8")).toBe(text);
 	}
+	const restored = await readBttrxPayload(await downloadExport("restored"));
+	const notes = restored.items.filter(
+		(item) => item.data.title === seed.noteTitle,
+	);
+	expect(notes).toHaveLength(2);
+	for (const note of notes)
+		expect(note).toMatchObject({
+			attachments: [{ filename: "export.txt", contentType: "text/plain" }],
+		});
 });
 
 test("a 1Password .1pux import maps two vaults, skips the archived item and warns about it", async () => {
@@ -841,7 +870,20 @@ test("an export that cannot be read is refused, and one without Items is empty",
 		}),
 	);
 
-	// An encrypted Bitwarden export parses as JSON but cannot be read, and the
+	// Without a header the first row can contain a password. Even a repeated value stays private.
+	await otherApp.click();
+	await chooseProvider(card, "safari");
+	await card.getByTestId("import-file-input").setInputFiles({
+		name: "missing-header.csv",
+		mimeType: "text/csv",
+		buffer: Buffer.from("site,url,PRIVATE_MARKER,PRIVATE_MARKER"),
+	});
+	await expect(card.getByTestId("import-error")).toHaveText(
+		uiText("vaults_import_error_csv_duplicate_header"),
+	);
+	await expect(card).not.toContainText("PRIVATE_MARKER");
+
+	// An account-restricted Bitwarden export parses as JSON but cannot be read, and the
 	// provider says which export to take instead.
 	await otherApp.click();
 	await chooseProvider(card, "bitwarden");
@@ -1026,3 +1068,81 @@ test("an export of one Vault holds nothing of another one, no file and nothing f
 	const archive = await JSZip.loadAsync(await readFile(archivePath));
 	expect(Object.keys(archive.files)).toEqual(["export.json"]);
 });
+
+test("a password-protected Bitwarden export can be opened again after a wrong password", async () => {
+	test.setTimeout(IMPORT_BUDGET_MS);
+	const card = await openData("import");
+	await chooseProvider(card, "bitwarden");
+	await card
+		.getByTestId("import-file-input")
+		.setInputFiles(sharedFixture.bitwardenPassword);
+	await card.locator("#import-password").fill("incorrect");
+	await card.getByTestId("import-unlock").click();
+	await expect(card.getByTestId("import-error")).toHaveText(
+		uiText("import_unlock_failed"),
+		{ timeout: VAULT_READY_TIMEOUT_MS },
+	);
+	await expect(card.locator("#import-password")).toHaveValue("");
+	await card.locator("#import-password").fill("fixture");
+	await card.getByTestId("import-unlock").click();
+	await expect(card.getByTestId("import-found")).toBeVisible({
+		timeout: VAULT_READY_TIMEOUT_MS,
+	});
+	await card.getByTestId("import-confirm-button").click();
+	await expect(card.getByTestId("import-done")).toContainText(
+		uiText("import_done_one"),
+		{ timeout: VAULT_READY_TIMEOUT_MS },
+	);
+	await card.getByRole("button", { name: uiText("import_to_items") }).click();
+	await openImportedVault(uiText("vaults_import_source_vault_no_folder"));
+	await expect(itemRow(page, "Example account")).toBeVisible();
+});
+
+test("KeePassXC opens locally and imports the attachment into its own item", async () => {
+	test.setTimeout(IMPORT_BUDGET_MS);
+	const card = await openData("import");
+	await chooseProvider(card, "kdbx");
+	await card.getByTestId("import-file-input").setInputFiles(sharedFixture.kdbx);
+	await card.locator("#import-password").fill("fixture");
+	await card.getByTestId("import-unlock").click();
+	await expect(card.getByTestId("import-found")).toBeVisible({
+		timeout: VAULT_READY_TIMEOUT_MS,
+	});
+	await expect(card).toContainText(uiText("import_files_found", { count: 1 }));
+	await expect(card.getByTestId("import-vault")).toHaveCount(5);
+	await confirmImport(card, { items: 8, vaults: 5 });
+	await openImportedVault(uiText("vaults_import_source_vault_no_group"));
+	const attachment = page.getByRole("button", {
+		name: uiText("item_file_download", { name: "test.txt" }),
+	});
+	const matches = itemRow(page, "Router Admin");
+	await expect(matches.first()).toBeVisible();
+	for (const row of await matches.all()) {
+		await row.click();
+		if (await attachment.isVisible()) break;
+	}
+	await expect(attachment).toBeVisible();
+	const downloading = page.waitForEvent("download");
+	await attachment.click();
+	const download = await downloading;
+	expect(await readFile(await download.path(), "utf8")).toBe(
+		"Synthetic attachment\n",
+	);
+});
+
+for (const [provider, file, items, vaults] of [
+	["safari", "safari.csv", 2, 1],
+	["1password-csv", "1password-csv.csv", 1, 1],
+	["lastpass", "lastpass.csv", 2, 2],
+	["keepass1", "keepass1.csv", 1, 1],
+	["nordpass", "nordpass.csv", 4, 1],
+	["dashlane", "dashlane.zip", 6, 2],
+] as const) {
+	test(`the ${provider} export reaches the shared preview and saves its items`, async () => {
+		const card = await openData("import");
+		await chooseProvider(card, provider);
+		await uploadExport(card, sharedFixture.provider(file));
+		await expect(card.getByTestId("import-vault")).toHaveCount(vaults);
+		await confirmImport(card, { items, vaults });
+	});
+}

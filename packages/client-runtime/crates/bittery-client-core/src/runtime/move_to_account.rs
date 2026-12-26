@@ -3,6 +3,7 @@
 //!
 //! It needs both Servers and never waits for one. When something fails, the copy goes to the Trash and
 //! the original stays. When the app ends in between, there are two Items, and never none.
+use super::attachment::HeldFile;
 use super::attachment::{item_and_vault, Upload};
 use super::create::{content_id, writable_vault, ExistingItemIntent, ItemChange};
 use super::export::open_whole;
@@ -10,8 +11,6 @@ use super::foreground_server::ForegroundServerFlow;
 use super::item_content::{decrypt_item, SealedItem};
 use super::*;
 use crate::{replica::AuthorityItemRecord, AttachmentProjection, ItemDraft};
-use async_trait::async_trait;
-use std::collections::VecDeque;
 
 const UNREACHABLE: RuntimeErrorCode = RuntimeErrorCode::ConnectionRequired;
 
@@ -246,6 +245,7 @@ impl Runtime {
         )
         .await?;
         let upload = Upload {
+            import_shared: None,
             account_id: to.clone(),
             item_id: item_id.to_owned(),
             name: file.name.clone(),
@@ -322,43 +322,6 @@ impl Runtime {
                 .dismiss_unsaved_change(account_id, copy.operation_id)
                 .await;
         }
-    }
-}
-
-/// A file on its way from one Account to the other. It is never written anywhere.
-#[derive(Clone, Default)]
-struct HeldFile(Arc<Mutex<VecDeque<Zeroizing<Vec<u8>>>>>);
-
-impl HeldFile {
-    fn parts(&self) -> std::sync::MutexGuard<'_, VecDeque<Zeroizing<Vec<u8>>>> {
-        self.0.lock().expect("held file lock poisoned")
-    }
-}
-
-#[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
-#[cfg_attr(not(target_arch = "wasm32"), async_trait)]
-impl FileTarget for HeldFile {
-    async fn write(&mut self, bytes: &[u8]) -> Result<(), RuntimeError> {
-        self.parts().push_back(Zeroizing::new(bytes.to_vec()));
-        Ok(())
-    }
-
-    fn finish(self: Box<Self>) -> Result<(), RuntimeError> {
-        Ok(())
-    }
-}
-
-#[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
-#[cfg_attr(not(target_arch = "wasm32"), async_trait)]
-impl FileSource for HeldFile {
-    async fn read(&mut self, max_bytes: usize) -> Result<Zeroizing<Vec<u8>>, RuntimeError> {
-        let mut parts = self.parts();
-        let mut part = parts.pop_front().unwrap_or_default();
-        if part.len() > max_bytes {
-            parts.push_front(Zeroizing::new(part[max_bytes..].to_vec()));
-            part = Zeroizing::new(part[..max_bytes].to_vec());
-        }
-        Ok(part)
     }
 }
 

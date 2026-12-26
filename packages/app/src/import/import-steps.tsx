@@ -25,7 +25,13 @@ import {
 import { useNavigate } from "@tanstack/react-router";
 import { type DragEvent, type ReactNode, useId, useRef, useState } from "react";
 import { useItems } from "../items/items-provider";
-import { SettingEnd, SettingText, settingStack } from "../settings/setting-row";
+import { MasterPasswordField } from "../settings/master-password-field";
+import {
+	SettingEnd,
+	SettingForm,
+	SettingText,
+	settingStack,
+} from "../settings/setting-row";
 import { useVaultChoices } from "../vaults/vault-look";
 import {
 	getImportProvider,
@@ -112,7 +118,11 @@ export function ChooseProvider({
 							<span className="min-w-0 flex-1">
 								<span className="block leading-5">{title}</span>
 								<span className="block text-ink-quiet text-small leading-4.5">
-									{m.import_export_as({ format: endingsOf(id) })}
+									{id === "1password-1pux"
+										? m.import_1pux()
+										: id === "kdbx"
+											? m.import_kdbx()
+											: m.import_export_as({ format: endingsOf(id) })}
 								</span>
 							</span>
 							<IconChevronRight className="text-ink-quiet" />
@@ -127,6 +137,8 @@ export function ChooseProvider({
 export function ChooseFile({
 	providerId,
 	isReading = false,
+	lockedFile,
+	onUnlock,
 	error,
 	onFile,
 	onBack,
@@ -134,19 +146,110 @@ export function ChooseFile({
 	providerId: ImportProviderId;
 	isReading?: boolean;
 	error?: string;
-	onFile: (file: File) => void;
+	onFile: (file: File, others: File[]) => void;
+	lockedFile?: File;
+	onUnlock: (file: File, password: string, keyFile?: File) => void;
 	onBack: () => void;
 }) {
 	const { m } = useI18n();
 	const input = useRef<HTMLInputElement>(null);
 	const [isOver, setIsOver] = useState(false);
-	const { title, fileAccept } = getImportProvider(providerId);
+	const {
+		title,
+		fileAccept,
+		multiple,
+		unlockHelp,
+		keyFile: acceptsKeyFile,
+		help,
+		hint,
+	} = getImportProvider(providerId);
+	const [password, setPassword] = useState("");
+	const [keyFile, setKeyFile] = useState<File>();
+	const folder = useRef<HTMLInputElement>(null);
+	function select(files: FileList | null) {
+		const [first, ...others] = Array.from(files ?? []);
+		if (first && !isReading) onFile(first, multiple ? others : []);
+	}
 	const onDrag = (event: DragEvent) => {
 		event.preventDefault();
 		setIsOver(event.type === "dragover");
-		const file = event.type === "drop" && event.dataTransfer.files[0];
-		if (file && !isReading) onFile(file);
+		if (event.type === "drop") select(event.dataTransfer.files);
 	};
+	if (lockedFile)
+		return (
+			<SettingForm
+				onSubmit={() => {
+					if (isReading || (!password && !keyFile)) return;
+					onUnlock(lockedFile, password, keyFile);
+					setPassword("");
+				}}
+			>
+				<SettingText>{unlockHelp && m[unlockHelp]()}</SettingText>
+				<MasterPasswordField
+					id="import-password"
+					isFirst
+					label={m.import_file_password()}
+					value={password}
+					onChange={setPassword}
+				/>
+				{acceptsKeyFile && (
+					<div className="flex items-center gap-2">
+						<Button disabled={isReading} onClick={() => input.current?.click()}>
+							{m.import_key_file()}
+						</Button>
+						<input
+							ref={input}
+							hidden
+							type="file"
+							data-testid="import-key-input"
+							onChange={({ currentTarget }) => {
+								setKeyFile(currentTarget.files?.[0]);
+								currentTarget.value = "";
+							}}
+						/>
+						{keyFile && (
+							<>
+								<span className="truncate">{keyFile.name}</span>
+								<Button variant="quiet" onClick={() => setKeyFile(undefined)}>
+									{m.import_remove_key()}
+								</Button>
+							</>
+						)}
+					</div>
+				)}
+				{error && (
+					<p
+						role="alert"
+						data-testid="import-error"
+						className="text-danger-ink text-small"
+					>
+						{error}
+					</p>
+				)}
+				<SettingEnd>
+					<Button
+						variant="quiet"
+						disabled={isReading}
+						onClick={() => {
+							setKeyFile(undefined);
+							setPassword("");
+							onBack();
+						}}
+					>
+						{m.import_other_file()}
+					</Button>
+					<Button
+						type="submit"
+						variant="main"
+						data-testid="import-unlock"
+						disabled={!password && !keyFile}
+						busy={isReading && m.import_reading()}
+					>
+						{m.import_open_file()}
+					</Button>
+				</SettingEnd>
+			</SettingForm>
+		);
 	return (
 		<div className={settingStack}>
 			{/* biome-ignore lint/a11y/noStaticElementInteractions: whoever cannot drag has the button */}
@@ -159,7 +262,8 @@ export function ChooseFile({
 					isOver && "border-transparent shadow-ring",
 				)}
 			>
-				<p>{m.import_drop({ app: title })}</p>
+				<p>{help ? m[help]() : m.import_drop({ app: title })}</p>
+				{hint && <SettingText>{m[hint]()}</SettingText>}
 				<Button
 					variant="main"
 					data-first-focus
@@ -169,6 +273,27 @@ export function ChooseFile({
 					<IconFileUp />
 					{m.import_choose_file()}
 				</Button>
+				{multiple && (
+					<>
+						<Button
+							variant="quiet"
+							disabled={isReading}
+							onClick={() => folder.current?.click()}
+						>
+							{m.import_choose_folder()}
+						</Button>
+						<input
+							type="file"
+							hidden
+							ref={folder}
+							{...{ webkitdirectory: "" }}
+							onChange={({ currentTarget }) => {
+								select(currentTarget.files);
+								currentTarget.value = "";
+							}}
+						/>
+					</>
+				)}
 				<small className="text-pretty text-ink-quiet text-small">
 					{m.import_stays_here()}
 				</small>
@@ -176,12 +301,12 @@ export function ChooseFile({
 					ref={input}
 					type="file"
 					accept={fileAccept}
+					multiple={multiple}
 					hidden
 					data-testid="import-file-input"
 					onChange={({ currentTarget }) => {
-						const file = currentTarget.files?.[0];
+						select(currentTarget.files);
 						currentTarget.value = "";
-						if (file) onFile(file);
 					}}
 				/>
 			</div>
@@ -237,7 +362,24 @@ export function Found({
 	onBack: () => void;
 }) {
 	const { m } = useI18n();
-	const { sortedVaults } = useItems();
+	const { sortedVaults, names } = useItems();
+	// A matching title is a hint for the preview. It never removes an Item from the import.
+	let sameTitle = 0;
+	for (const vault of vaults) {
+		const target = targets[vault.id];
+		if (!target) continue;
+		for (const { draft } of vault.items)
+			if (names.hasTitleInVault(target, draft.data.title)) sameTitle++;
+	}
+	const fileCount = vaults.reduce(
+		(sum, vault) =>
+			sum +
+			Array.from(vault.files?.values() ?? []).reduce(
+				(n, files) => n + files.length,
+				0,
+			),
+		0,
+	);
 	const [isAll, setIsAll] = useState(vaults.length <= FEW);
 	// Where other people see the Items, or could be meant to, is in sight until the import begins.
 	const shared = sortedVaults.filter(
@@ -269,6 +411,7 @@ export function Found({
 						format: endingsOf(providerId),
 					})}
 				</QuietPlace>
+				<Warnings warnings={warnings} />
 			</div>
 		);
 	return (
@@ -303,6 +446,16 @@ export function Found({
 				>
 					{m.import_see_all({ count: vaults.length })}
 				</Button>
+			)}
+			{sameTitle > 0 && (
+				<SettingText>
+					{sameTitle === 1
+						? m.import_same_title_one()
+						: m.import_same_title({ count: formatNumber(sameTitle) })}
+				</SettingText>
+			)}
+			{fileCount > 0 && (
+				<SettingText>{m.import_files_found({ count: fileCount })}</SettingText>
 			)}
 			<Warnings warnings={warnings} />
 			<SettingEnd>
@@ -546,7 +699,14 @@ export function Elsewhere({ onBack }: { onBack: () => void }) {
 }
 
 export function Done({
-	report: { importedCount, vaultCount, shortFormCount, failures, unclear },
+	report: {
+		importedCount,
+		vaultCount,
+		shortFormCount,
+		failures,
+		unclear,
+		missingFiles,
+	},
 	isShared,
 }: {
 	report: ImportReport;
@@ -592,6 +752,11 @@ export function Done({
 					)}
 				</p>
 			)}
+			{missingFiles && (
+				<SettingText role="alert">
+					{m.import_file_failures({ count: missingFiles })}
+				</SettingText>
+			)}
 			{missing > 0 && (
 				<Left
 					title={
@@ -633,7 +798,7 @@ export function Done({
 					/>
 				)}
 				{/* Until then the file is the only place where something is. */}
-				{missing + open === 0 && importedCount > 0 && (
+				{missing + open === 0 && !missingFiles && importedCount > 0 && (
 					<Next
 						title={m.import_next_delete()}
 						text={m.import_next_delete_text()}
