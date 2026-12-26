@@ -26,6 +26,30 @@ test("a list from a mail program loses the names and nothing else", () => {
 		});
 });
 
+test("several people without a comma between them all arrive, and nothing goes without a word", () => {
+	// The phones have the same table.
+	const cases: [pasted: string, addresses: string[], rest: string[]][] = [
+		[
+			"Ada <ada@example.org> Bob <bob@example.org>",
+			["ada@example.org", "bob@example.org"],
+			[],
+		],
+		[
+			"Ada <ada@example> Bob <bob@example.org>",
+			["bob@example.org"],
+			["ada@example"],
+		],
+		[
+			"tom@example.org Ada <ada@example.org> Mila",
+			["tom@example.org", "ada@example.org"],
+			["Mila"],
+		],
+		["Ada <>", [], ["Ada <>"]],
+	];
+	for (const [pasted, addresses, rest] of cases)
+		expect(takeAddresses(pasted)).toEqual({ addresses, rest });
+});
+
 test("what is no address stays as it was written", () => {
 	expect(takeAddresses("lisa@example.org, tom@example, Mila Brandt")).toEqual({
 		addresses: ["lisa@example.org"],

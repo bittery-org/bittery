@@ -21,18 +21,28 @@ export function takeAddresses(text: string): TakenAddresses {
 	const people = text
 		.replace(/"[^"]*"/g, " ")
 		.split(text.includes(";") ? /[;\n\t]/ : /[,\n\t]/);
-	for (const person of people) {
-		const [, inBrackets] = /<([^<>]*)>/.exec(person) ?? [];
-		const words = inBrackets
-			? [inBrackets.trim()]
-			: person.split(/[\s,]+/).filter(Boolean);
-		const others: string[] = [];
-		for (const word of words) {
+	/** Takes the addresses out of these words, and answers with the others. */
+	const others = (words: readonly string[]) =>
+		words.filter((word) => {
 			const address = word.replace(/^mailto:/i, "").toLowerCase();
-			if (isEmail(address)) addresses.add(address);
-			else others.push(word);
+			const isAddress = isEmail(address);
+			if (isAddress) addresses.add(address);
+			return !isAddress;
+		});
+	const wordsOf = (part: string) => part.split(/[\s,]+/).filter(Boolean);
+	for (const person of people) {
+		const left: string[] = [];
+		let end = 0;
+		for (const found of person.matchAll(/<([^<>]*)>/g)) {
+			const [bracket, inside = ""] = found;
+			// The name of whoever is in the bracket.
+			const name = others(wordsOf(person.slice(end, found.index)));
+			end = found.index + bracket.length;
+			if (inside.trim()) left.push(...others([inside.trim()]));
+			else left.push(...name, bracket);
 		}
-		if (others.length > 0) rest.push(others.join(" "));
+		left.push(...others(wordsOf(person.slice(end))));
+		if (left.length > 0) rest.push(left.join(" "));
 	}
 	return { addresses: [...addresses], rest };
 }
