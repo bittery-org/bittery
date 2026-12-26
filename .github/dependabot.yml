@@ -20,6 +20,9 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    # As old as pnpm (`minimumReleaseAge`) and cargo (`.cargo/config.toml`) want a release to be.
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     labels:
       - dependencies
@@ -63,6 +66,9 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    # The same as in `.cargo/config.toml`.
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     # Every root links bittery-crypto-core, so any of these PRs can move crypto
     # code. Dependabot has no labels per group, hence the review label on all.
