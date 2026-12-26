@@ -30,6 +30,7 @@
 	--spacing-wide: 2.75rem; /* what stands alone in its line */
 	--spacing-choice: 2.25rem;
 	--spacing-choice-edge: 0.75rem;
+	--spacing-chooser: 20rem;
 	--spacing-value: 2.875rem;
 	--spacing-dot: 0.375rem;
 	--spacing-label: 6.375rem;
@@ -46,6 +47,7 @@
 		0 0 0 1px oklch(0.2 0.03 285 / 0.12), 0 1px 1px oklch(0.2 0.03 285 / 0.06),
 		0 3px 6px -1px oklch(0.2 0.04 285 / 0.08),
 		0 14px 28px -8px oklch(0.2 0.05 285 / 0.16);
+	--shadow-guest: 0 0 #0000; /* light on the edge of a list or a card on a website */
 	/* The line that the browser draws around the small window. It follows the browser, not Bittery. */
 	--color-browser: #e1e3e1;
 }
@@ -74,6 +76,8 @@
 		inset 0 1px 2px oklch(0 0 0 / 0.35), inset 0 0 0 1px oklch(0 0 0 / 0.22),
 		0 1px 0 oklch(1 0 0 / 0.05);
 	--shadow-edge: inset 0 0 0 1px oklch(1 0 0 / 0.1);
+	--shadow-guest:
+		inset 0 1px 0 oklch(1 0 0 / 0.13), inset 0 0 0 1px oklch(1 0 0 / 0.085);
 }
 
 @media (prefers-color-scheme: dark) {

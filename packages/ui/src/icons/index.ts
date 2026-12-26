@@ -71,6 +71,7 @@ export {
 	LogOut as IconLogOut,
 	Mail as IconMail,
 	MessageCircle as IconMessage,
+	Minus as IconMinus,
 	Monitor as IconMonitor,
 	Moon as IconMoon,
 	Music as IconMusic,

@@ -6,17 +6,17 @@ html {
 }
 
 body {
-	width: auto;
+	margin: 0;
 	overflow: hidden auto;
 }
 
-/* A question keeps its size, so the Vaults to choose from lie over all of it. */
-:has(> [data-layer]) {
-	@apply !inset-1 !w-auto !transform-none;
-}
-
-[data-layer] {
-	width: 100%;
-	height: 100%;
-	max-height: none;
+/* The light on its edge. What is outside of it the page around it draws, see `look/guest.ts`. */
+body::after {
+	content: "";
+	position: fixed;
+	inset: 0;
+	z-index: calc(var(--z-index-tip) + 1);
+	pointer-events: none;
+	border-radius: var(--radius-box);
+	box-shadow: var(--shadow-guest);
 }

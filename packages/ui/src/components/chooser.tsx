@@ -21,6 +21,7 @@ import { matches } from "../lib/media";
 import { cn, portalLayer } from "../lib/utils";
 import { Button } from "./button";
 import { FoundText } from "./found-text";
+import { IconButton } from "./icon-button";
 import { fieldLook } from "./input";
 import { floatingPlace, floatingSurface } from "./menu";
 
@@ -29,6 +30,8 @@ export interface Choice {
 	label: string;
 	/** A `ColorSign`, a `TagDot` or an `Avatar`. */
 	sign?: ReactNode;
+	/** The sign is a whole picture, so the choice is a row with two lines. */
+	isTall?: boolean;
 	/** Quiet, below the label, where two can have the same one. Typing finds it too. */
 	detail?: string;
 	/** Quiet, at the right end. */
@@ -55,6 +58,11 @@ interface ChooserProps {
 	trigger?: ReactElement;
 	/** In the left column it opens beside the button, everywhere else below. */
 	side?: "bottom" | "right";
+	/**
+	 * It lies over all of what it belongs to, like a card on a website. There is nothing beside it to click on, so it
+	 * has a title and an X. So little of it is in sight at a time that it always has its search.
+	 */
+	isOver?: boolean;
 }
 
 /** With so few, everything is in sight and there is nothing to type. */
@@ -259,13 +267,14 @@ export function ManyChooser({
 
 /** Which options are shown, in which groups, while somebody types. */
 function useChoices(
-	{ options, first = [], firstLabel, create }: ChooserProps,
+	{ options, first = [], firstLabel, create, isOver }: ChooserProps,
 	chosenBefore: readonly string[],
 ) {
 	const { m } = useI18n();
 	const [query, setQuery] = useState("");
 	const [isByKeys, setIsByKeys] = useState(false);
-	const isTyped = options.length > FEW || create !== undefined;
+	const isTyped =
+		options.length > FEW || create !== undefined || isOver === true;
 	const groups = ((): Group[] => {
 		const byValue = new Map(options.map((option) => [option.value, option]));
 		const pick = (values: readonly string[]) =>
@@ -332,6 +341,7 @@ function ChooserLayer({
 	create,
 	trigger,
 	side = "bottom",
+	isOver = false,
 	query,
 	setQuery,
 	isTyped,
@@ -394,7 +404,7 @@ function ChooserLayer({
 					collisionPadding={8}
 					sideOffset={6}
 					className={cn(
-						floatingPlace,
+						isOver ? "!inset-0 !w-auto !transform-none" : floatingPlace,
 						// The keyboard of a phone covers the lower half.
 						"phone:h-[calc(74dvh-0.5rem)] phone:has-[input:not([readonly]):focus]:h-[calc(100dvh-1rem)]",
 					)}
@@ -409,9 +419,21 @@ function ChooserLayer({
 						finalFocus={at}
 						className={cn(
 							floatingSurface,
-							"flex max-h-[min(30rem,var(--available-height))] w-[max(21rem,var(--anchor-width))] flex-col p-1.5 phone:h-full phone:max-h-none phone:w-full",
+							"flex max-h-[min(30rem,var(--available-height))] w-[max(var(--spacing-chooser),var(--anchor-width))] flex-col p-1.5 phone:h-full phone:max-h-none phone:w-full",
+							isOver &&
+								"h-full max-h-none w-full rounded-none shadow-none [--color-ink-quiet:var(--color-ink-soft)] [--spacing-choice:2.5rem] [--text-tiny:var(--text-small)]",
 						)}
 					>
+						{isOver && (
+							<header className="flex items-center pt-1.5 pr-1 pb-2 pl-2.5">
+								<h2 className="min-w-0 flex-1 truncate font-semibold text-lead leading-6 tracking-lead">
+									{title}
+								</h2>
+								<IconButton label={m.ui_close()} onClick={close}>
+									<IconX />
+								</IconButton>
+							</header>
+						)}
 						<p
 							className={cn(
 								"px-2.5 pt-1.5 pb-1.5 font-medium text-ink-quiet text-tiny phone:block phone:px-3.5 phone:pt-2 phone:pb-0.5 phone:leading-5",
@@ -424,7 +446,12 @@ function ChooserLayer({
 						<div
 							className={cn("relative mb-1 shrink-0", !isTyped && "sr-only")}
 						>
-							<IconSearch className="pointer-events-none absolute top-2.5 left-2.5 text-ink-quiet phone:top-3.5 phone:left-3.5" />
+							<IconSearch
+								className={cn(
+									"pointer-events-none absolute top-2.5 left-2.5 text-ink-quiet phone:top-3.5 phone:left-3.5",
+									isOver && "top-3.5 left-3.5",
+								)}
+							/>
 							<Combobox.Input
 								aria-label={isTyped ? ask : title}
 								placeholder={ask}
@@ -433,7 +460,12 @@ function ChooserLayer({
 								autoCapitalize="off"
 								spellCheck={false}
 								enterKeyHint="done"
-								className={cn(fieldLook, "pl-8 phone:pl-10")}
+								className={cn(
+									fieldLook,
+									"pl-8 phone:pl-10",
+									isOver &&
+										"h-wide rounded-full pl-10.5 text-value focus:shadow-search-on",
+								)}
 							/>
 						</div>
 						<div className="min-h-0 flex-1 overflow-y-auto [scrollbar-color:var(--color-line-strong)_transparent] [scrollbar-width:thin]">
@@ -488,7 +520,7 @@ function ChooserLayer({
 }
 
 const line =
-	"flex min-h-8 w-full items-center gap-2.5 rounded-in px-2.5 py-1.5 text-left font-quiet text-small leading-5 phone:min-h-12 phone:px-3.5 phone:text-row";
+	"flex min-h-choice w-full items-center gap-choice-edge rounded-in px-choice-edge py-1.5 text-left font-quiet text-button leading-5 phone:min-h-12 phone:px-3.5 phone:text-row";
 
 function Option({
 	option,
@@ -505,6 +537,8 @@ function Option({
 			className={cn(
 				line,
 				"group/option cursor-pointer select-none outline-none data-highlighted:bg-quiet-strong in-data-keys:data-highlighted:shadow-ring",
+				option.isTall &&
+					"min-h-row gap-mid py-0 font-medium text-value [--text-tiny:var(--text-row)]",
 			)}
 		>
 			{option.sign}

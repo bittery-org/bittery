@@ -532,6 +532,40 @@ test("the list is there for whoever zooms, and on a page with a zoom of its own"
 	await page.close();
 });
 
+test("the list is as light or dark as the page around the field, and else as Bittery is", async () => {
+	const { page } = await openRow();
+	// The setting of Bittery follows the system.
+	await page.emulateMedia({ colorScheme: "dark" });
+	const looks = async (style: string) => {
+		await page.reload();
+		await page.evaluate((style) => {
+			document.body.style.cssText = style;
+		}, style);
+		await page.click("[name=user]");
+		const list = () =>
+			page.frames().find((it) => it.url().endsWith("/list.html"));
+		await expect.poll(() => list()?.getByRole("menuitem").count()).toBe(1);
+		return list()?.evaluate(() => {
+			const isDark = document.documentElement.classList.contains("dark");
+			// The browser would paint a ground of its own behind the round corners.
+			const root = getComputedStyle(document.documentElement).colorScheme;
+			return [isDark ? "dark" : "light", root];
+		});
+	};
+	expect(await looks("background:#fff")).toEqual(["light", "normal"]);
+	expect(await looks("background:oklch(0.2 0.02 285)")).toEqual([
+		"dark",
+		"normal",
+	]);
+	// The page says nothing, and the browser paints it white.
+	expect(await looks("")).toEqual(["light", "normal"]);
+	const picture = "background:linear-gradient(#fff,#eee)";
+	expect(await looks(picture)).toEqual(["dark", "normal"]);
+	await page.emulateMedia({ colorScheme: "light" });
+	expect(await looks(picture)).toEqual(["light", "normal"]);
+	await page.close();
+});
+
 test("where no login belongs to the page, a field shows nothing, and the sign of Bittery has the hint", async () => {
 	await withWindow(async ({ page, helper, text }) => {
 		const { port } = new URL(website.url);

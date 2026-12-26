@@ -8,10 +8,12 @@ import type { LoginToChange } from "../../src/runtime/save-messages";
 
 afterEach(cleanup);
 
+const vault = { color: "teal", icon: "folder", imageUrl: null };
 const admin = (title: string, more: Partial<LoginToChange> = {}) => ({
 	title,
 	userName: "admin",
 	vaultName: "Office",
+	vault,
 	account: null,
 	otherPeople: 0,
 	...more,
@@ -36,8 +38,8 @@ test("two logins with the same user name in one vault are told apart by their ti
 	const logins = [admin("Client North"), admin("Client South")];
 	save(...logins);
 	expect(names()).toEqual([
-		"Client Northadmin · Office",
-		"Client Southadmin · Office",
+		"adminClient North · Office",
+		"adminClient South · Office",
 	]);
 	cleanup();
 	show(
@@ -54,7 +56,7 @@ test("two logins with the same user name in one vault are told apart by their ti
 			onClose={nothing}
 		/>,
 	);
-	expect(names()[1]).toBe("Client Southadmin · Office");
+	expect(names()[1]).toBe("adminClient South · Office");
 });
 
 test("the vaults to choose from are something else to see, and so is the card after them", async () => {
@@ -63,6 +65,7 @@ test("the vaults to choose from are something else to see, and so is the card af
 		accountId: "a",
 		vaultId: name,
 		name,
+		vault,
 		people: 1,
 	}));
 	show(

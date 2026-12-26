@@ -1,10 +1,9 @@
 import { useI18n } from "@bittery/i18n/react";
-import { Button } from "@bittery/ui";
 import { IconCircleAlert, IconSmartphone } from "@bittery/ui/icons";
 import { useState } from "react";
 import type { ListContent } from "@/runtime/list-messages";
 import { MenuRow } from "./menu-row";
-import { Answers, Failed, Logins, OtherPeople } from "./save-card";
+import { About, Logins, OtherPeople, Question, Words } from "./question";
 
 /** Sets up the one-time codes that the page shows a QR code for. */
 export function CodeCard({
@@ -36,7 +35,6 @@ export function CodeCard({
 			>
 				<MenuRow
 					sign={<IconSmartphone />}
-					signColor="text-brand"
 					title={m.code_set_up()}
 					note={
 						logins.length === 1 &&
@@ -47,50 +45,39 @@ export function CodeCard({
 				/>
 				<p
 					role={step.type === "notFound" ? "alert" : undefined}
-					className="flex items-center gap-2 px-2 pt-1 pb-1.5 text-ink-soft text-small"
+					className="flex gap-2 text-pretty px-(--row-edge) pt-0.5 pb-2.5 text-ink-soft text-small leading-4.5"
 				>
 					{step.type === "notFound" && (
-						<IconCircleAlert className="size-4 shrink-0 text-symbol" />
+						<IconCircleAlert className="mt-px text-symbol" />
 					)}
 					{step.type === "notFound" ? m.code_not_found() : m.code_how()}
 				</p>
 			</div>
 		);
 	return (
-		// biome-ignore lint/a11y/noStaticElementInteractions: the key belongs to the buttons inside
-		<div
-			data-testid="code-card"
-			className="p-2"
-			onKeyDown={({ key }) => {
-				if (key === "Escape") onClose();
+		<Question
+			title={m.code_title()}
+			testId="code-card"
+			hasFailed={hasFailed}
+			action={{
+				word: m.code_action(),
+				onClick: login === null ? undefined : () => onSetUp(login),
 			}}
+			onNotNow={onClose}
 		>
-			<h1 className="font-semibold text-value">{m.code_title()}</h1>
-			<p className="truncate text-ink-soft text-small">{host}</p>
-			<div className="mt-2 text-small">
+			{logins.length === 1 && only ? (
+				<About host={host} userName={only.userName} login={only} />
+			) : (
 				<Logins
 					legend={m.code_goes_to()}
 					logins={logins}
 					chosen={login}
 					onChoose={setLogin}
 				/>
-				<p className="mt-2 text-pretty text-ink-soft">{m.code_text()}</p>
-				<OtherPeople count={logins[login ?? -1]?.otherPeople} />
-			</div>
-			{hasFailed && <Failed />}
-			<Answers>
-				<Button variant="quiet" size="big" onClick={onClose}>
-					{m.save_not_now()}
-				</Button>
-				<Button
-					variant="main"
-					size="big"
-					disabled={login === null}
-					onClick={() => login !== null && onSetUp(login)}
-				>
-					{m.code_action()}
-				</Button>
-			</Answers>
-		</div>
+			)}
+			<Words>
+				{m.code_text()} <OtherPeople count={logins[login ?? -1]?.otherPeople} />
+			</Words>
+		</Question>
 	);
 }

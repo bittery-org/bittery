@@ -8,7 +8,7 @@ import type { ReactNode } from "react";
  * picture, and leaves with the row that somebody points at.
  */
 export const rowLook =
-	"group/row relative rounded-in outline-none before:absolute before:top-0 before:right-(--row-edge) before:left-[calc(var(--row-edge)+var(--spacing-tile)+var(--spacing-mid))] before:h-px before:bg-line first:before:hidden hover:bg-hover hover:before:hidden focus-visible:bg-hover focus-visible:shadow-ring data-on:bg-quiet-strong data-on:before:hidden [[data-row]:is(:hover,[data-on],[data-open])+&]:before:hidden";
+	"group/row relative rounded-in outline-none before:absolute before:top-0 before:right-(--row-edge) before:left-[calc(var(--row-edge)+var(--spacing-tile)+var(--spacing-mid))] before:h-px before:bg-line first:before:hidden hover:bg-hover hover:before:hidden focus-visible:bg-quiet-strong focus-visible:shadow-ring data-on:bg-quiet-strong data-on:before:hidden [[data-row]:is(:hover,[data-on],[data-open])+&]:before:hidden";
 
 /** What is in it lies on one axis. */
 export const rowLine =

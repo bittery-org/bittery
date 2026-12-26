@@ -12,7 +12,7 @@ import type {
 	SaveContent,
 	SentLogin,
 } from "./save-messages";
-import { ready } from "./store";
+import { faceOf, ready } from "./store";
 import { whoseOf } from "./whose";
 
 type Port = Pick<
@@ -283,14 +283,21 @@ async function ask(
 				({ title, userName, vaultName }) =>
 					JSON.stringify([title, userName, vaultName]),
 			);
-			const logins = answer.logins.map(
-				(it, at): LoginToChange => ({
-					account: whose[at] ?? null,
-					title: it.title,
-					userName: it.userName,
-					vaultName: it.vaultName,
-					otherPeople: it.otherPeople,
-				}),
+			const logins = await Promise.all(
+				answer.logins.map(
+					async (it, at): Promise<LoginToChange> => ({
+						account: whose[at] ?? null,
+						title: it.title,
+						userName: it.userName,
+						vaultName: it.vaultName,
+						vault: faceOf(
+							(await itemsOf(client, it.accountId))?.vaults.find(
+								({ vaultId }) => vaultId === it.vaultId,
+							),
+						),
+						otherPeople: it.otherPeople,
+					}),
+				),
 			);
 			return {
 				content: { type: "change", host, logins },
@@ -486,10 +493,11 @@ export async function placesIn(
 				Number(a.vaultType === "team") - Number(b.vaultType === "team") ||
 				compare(a.name, b.name),
 		)
-		.map(({ vaultId, name, members }) => ({
+		.map((vault) => ({
 			accountId,
-			vaultId,
-			name,
-			people: Math.max(members.length, 1),
+			vaultId: vault.vaultId,
+			name: vault.name,
+			vault: faceOf(vault),
+			people: Math.max(vault.members.length, 1),
 		}));
 }

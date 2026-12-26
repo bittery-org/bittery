@@ -6,10 +6,23 @@ import { until } from "../until";
 const origin = "https://kornblume.example";
 const typed = { userName: "mira", password: "typed secret" };
 const NEW = { type: "new", accountId: "a", vaultId: "home" };
+const vault = { color: "teal", icon: "house", imageUrl: null };
 const VAULTS = [
-	{ vaultId: "home", name: "Private", role: "owner", members: [{}] },
-	{ vaultId: "read", name: "Read only", role: "read-only", members: [{}, {}] },
-	{ vaultId: "team", name: "Team", role: "member", members: [{}, {}, {}] },
+	{ ...vault, vaultId: "home", name: "Private", role: "owner", members: [{}] },
+	{
+		...vault,
+		vaultId: "read",
+		name: "Read only",
+		role: "read-only",
+		members: [{}, {}],
+	},
+	{
+		...vault,
+		vaultId: "team",
+		name: "Team",
+		role: "member",
+		members: [{}, {}, {}],
+	},
 ];
 /** Long enough for the desk to look a few times. Only for what does not happen. */
 const wait = (ms = 25) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -191,8 +204,8 @@ test("it asks once the page has gone on, and never says the password", async () 
 		host: "kornblume.example",
 		userName: "mira",
 		places: [
-			{ accountId: "a", vaultId: "home", name: "Private", people: 1 },
-			{ accountId: "a", vaultId: "team", name: "Team", people: 3 },
+			{ accountId: "a", vaultId: "home", name: "Private", vault, people: 1 },
+			{ accountId: "a", vaultId: "team", name: "Team", vault, people: 3 },
 		],
 		suggested: 0,
 	});

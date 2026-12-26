@@ -15,8 +15,9 @@ export function chooseTheme(preference: ThemePreference): void {
 	applyTheme();
 }
 
-export function applyTheme(): void {
-	const preference = readStoredThemePreference();
+/** On a website the one of the website counts, if it has one. */
+export function applyTheme(ofWebsite?: "light" | "dark" | null): void {
+	const preference = ofWebsite ?? readStoredThemePreference();
 	const isDark =
 		preference === "dark" ||
 		(preference === "system" &&

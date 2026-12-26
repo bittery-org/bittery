@@ -16,7 +16,7 @@ const twMerge = extendTailwindMerge({
 					" ",
 				),
 			spacing:
-				"row inset mid tile tap press sign wide choice choice-edge value dot label".split(
+				"row inset mid tile tap press sign wide choice choice-edge chooser value dot label".split(
 					" ",
 				),
 			ease: ["move"],

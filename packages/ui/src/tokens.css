@@ -73,6 +73,7 @@
 	--spacing-choice-edge: 0.625rem; /* from its edge to its sign, and from there to its words */
 	--spacing-value: 2.25rem; /* 36: the line of a value in an open Item */
 	--spacing-dot: 0.3125rem; /* 5: stands for a letter of a secret */
+	--spacing-chooser: 21rem; /* where somebody chooses one of many, unless its button is wider */
 	--spacing-label: 12.25rem; /* the column that says what a value is called */
 
 	--ease-move: cubic-bezier(

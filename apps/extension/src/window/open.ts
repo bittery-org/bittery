@@ -16,7 +16,7 @@ import { showWindow } from "./window";
 export function connectWindow(): RuntimeClient {
 	applyTheme();
 	// The desktop app may have changed it.
-	window.addEventListener("storage", applyTheme);
+	window.addEventListener("storage", () => applyTheme());
 	return createRuntimeClient({
 		transport: createWindowTransport(
 			() => connectToRuntime(WINDOW_PORT),

@@ -3,8 +3,9 @@ import type {
 	PageValue,
 } from "@bittery/client-runtime/client";
 import type { ShownValue } from "../lib/field-detection/shown";
+import type { Brightness } from "../lib/ground";
 import type { FillKind } from "./fill-messages";
-import type { SaveAnswer } from "./save-messages";
+import type { LoginToChange, SaveAnswer, VaultFace } from "./save-messages";
 import type { OnlyValue } from "./shortcut-messages";
 
 /** To the page: open the list again at the field where it was. It answers whether that field is there. */
@@ -12,6 +13,12 @@ export const LIST_AGAIN = "bittery:list-again";
 
 /** To the frame, from the content script alone: it stands somewhere else now. */
 export const MOVED = "bittery:moved";
+
+/** To the frame, from the content script: who it is, and how the website looks around it. */
+export interface HelloFrame {
+	id: string;
+	brightness: Brightness | null;
+}
 
 /** Which field somebody is to click next, or that they are done. */
 export type PointStep = ShownValue | "done";
@@ -59,20 +66,12 @@ export interface ListRow {
 	at: number;
 	title: string;
 	note: string;
-	vault: { color: string; icon: string | null; imageUrl: string | null };
+	vault: VaultFace;
 	/** It was saved with https, and this page has no encryption. */
 	losesEncryption: boolean;
 }
 
-export interface CodeLogin {
-	title: string;
-	userName: string;
-	vaultName: string;
-	/** Only where another one looks the same. */
-	account: string | null;
-	/** Everybody else who would get the codes. */
-	otherPeople: number;
-}
+export type CodeLogin = LoginToChange;
 
 export type CodeStep =
 	| { type: "offer" | "notFound" }
@@ -88,6 +87,8 @@ export type ListContent =
 			rows: ListRow[];
 			gives: PageValue[];
 			marked: number | null;
+			/** What somebody has typed to find them. */
+			query: string;
 	  }
 	/** With the way to open it, if that works without the window. */
 	| { type: "locked"; biometrics: BiometricHardware | null }

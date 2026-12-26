@@ -11,10 +11,18 @@ export const HAS_PASSWORD_FIELD = "bittery:has-password-field";
 /** There is a question for the person. What it is stands in a frame, not in this message. */
 export const SHOW_QUESTION = "bittery:show-question";
 
+/** The sign of a Vault. */
+export interface VaultFace {
+	color: string;
+	icon: string | null;
+	imageUrl: string | null;
+}
+
 export interface PlaceToSave {
 	accountId: string;
 	vaultId: string;
 	name: string;
+	vault: VaultFace;
 	/** Everybody who would see it, this person included. */
 	people: number;
 }
@@ -23,9 +31,10 @@ export interface LoginToChange {
 	title: string;
 	userName: string;
 	vaultName: string;
+	vault: VaultFace;
 	/** Only where another one looks the same. */
 	account: string | null;
-	/** Everybody else who would get the new password. */
+	/** Everybody else who would get what is saved. */
 	otherPeople: number;
 }
 

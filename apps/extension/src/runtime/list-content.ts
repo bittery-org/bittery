@@ -5,6 +5,8 @@
 
 import { NOT_FILLED_IN } from "../lib/field-detection/recognize";
 import { isTypedIn, isUnclear } from "../lib/field-detection/shown";
+import { type Brightness, brightnessAround } from "../lib/ground";
+import { guestLook } from "../look/guest";
 import {
 	fieldAt,
 	fillField,
@@ -28,7 +30,8 @@ import { knowsShown, learnShown } from "./shown-content";
 const SIGN_PX = 26;
 const NARROWEST_PX = 304;
 const WIDEST_PX = 384;
-const HIGHEST_PX = 344;
+/** Four rows and a half, so that somebody sees that there are more. */
+const HIGHEST_PX = 317;
 const GAP_PX = 6;
 /** From pressing to letting go. */
 const SAME_CLICK_MS = 1_000;
@@ -49,6 +52,8 @@ interface Place {
 	/** Holds the sign, and the list as long as it is open. */
 	host: HTMLElement;
 	layer: HTMLElement;
+	/** Of the website around the field, for the sign and the list alike. */
+	brightness: Brightness | null;
 	stop: AbortController;
 	list?: OpenFrame;
 	isOpening?: boolean;
@@ -182,12 +187,14 @@ function showAt(
 
 /** Puts the sign into the field, in the top layer, where nothing of the page stands above it. */
 function stand(field: Control, kind: Place["kind"]): Place {
+	const brightness = brightnessAround(field.getBoundingClientRect());
 	const { host, layer } = standOnTop();
+	const look = guestLook[brightness ?? "light"].sign;
 	const sign = document.createElement("button");
 	sign.type = "button";
 	sign.tabIndex = -1;
 	sign.setAttribute("aria-label", "Bittery");
-	sign.style.cssText = `position:absolute;width:${SIGN_PX}px;height:${SIGN_PX}px;padding:0;border:0;border-radius:50%;background:#fff;box-shadow:0 0 0 1px #0002,0 1px 2px #0002;color:#5b3fd0;cursor:pointer;display:grid;place-items:center;`;
+	sign.style.cssText = `position:absolute;width:${SIGN_PX}px;height:${SIGN_PX}px;padding:0;border:0;border-radius:50%;background:${look.background};box-shadow:${look.shadow};color:${look.color};cursor:pointer;display:grid;place-items:center;`;
 	const picture = document.createElementNS("http://www.w3.org/2000/svg", "svg");
 	picture.setAttribute("viewBox", "0 0 79 105");
 	picture.setAttribute("height", "14");
@@ -201,7 +208,10 @@ function stand(field: Control, kind: Place["kind"]): Place {
 	const stop = new AbortController();
 	const { signal } = stop;
 	const typed = field.value === "" ? "" : undefined;
-	const mine: Place = { field, kind, host, layer, stop, height: 0, typed };
+	const mine: Place = {
+		...{ field, kind, host, layer, brightness, stop, typed },
+		height: 0,
+	};
 	// The field keeps the focus.
 	sign.addEventListener("pointerdown", (event) => event.preventDefault());
 	sign.addEventListener("click", ({ isTrusted }) => {
@@ -358,7 +368,7 @@ async function open(): Promise<void> {
 	mine.isUnwanted = false;
 	mine.missed = undefined;
 	try {
-		const list = await openFrame(whatFor(mine), mine.layer, {
+		const list = await openFrame(whatFor(mine), mine.layer, mine.brightness, {
 			height: (px) => {
 				mine.height = Math.min(px, HIGHEST_PX);
 				arrange(mine);

@@ -1,10 +1,10 @@
 /** The list at a field of a website. It runs in a frame there, and the website cannot look into it. */
 
 import "./list.css";
-import { VaultSign, wayOf } from "@bittery/app/for-extension";
+import { wayOf } from "@bittery/app/for-extension";
 import type { PageValue } from "@bittery/client-runtime/client";
 import { I18nProvider, useI18n } from "@bittery/i18n/react/browser";
-import { Button, cn, type SignColor } from "@bittery/ui";
+import { Button, cn, FoundText, Tile } from "@bittery/ui";
 import {
 	IconFingerprint,
 	IconLock,
@@ -15,8 +15,11 @@ import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { applyTheme } from "@/lib/theme";
 import { namesOf } from "@/lib/value-names";
+import { EnterSign, RowWords, rowLine, rowLook } from "@/look/row";
+import { FaceSign } from "@/look/vault";
 import type {
 	FromListFrame,
+	HelloFrame,
 	ListContent,
 	ListRow,
 	PageRatio,
@@ -26,6 +29,7 @@ import type {
 import type { SaveContent, SaveFailed } from "@/runtime/save-messages";
 import { connectToRuntime, LIST_FRAME_PORT } from "@/runtime/wake";
 import { CodeCard } from "./code-card";
+import { MoreRow } from "./menu-row";
 import { Pointing } from "./pointing";
 import { SaveCard } from "./save-card";
 import { StrongPassword } from "./strong-password";
@@ -34,16 +38,21 @@ import { useSeen } from "./use-seen";
 type Say = (message: FromListFrame) => void;
 type Content = ListContent | SaveContent | PointContent;
 
-applyTheme();
-// The website behind it decides about the ground.
-document.documentElement.style.colorScheme = "normal";
+/** The frame itself has no ground. If its root said "dark", the browser would paint one behind the round corners. */
+function look(brightness: HelloFrame["brightness"]): void {
+	applyTheme(brightness);
+	document.body.style.colorScheme = document.documentElement.style.colorScheme;
+	document.documentElement.style.colorScheme = "normal";
+}
 const root = document.getElementById("root");
 
 /** The page can send messages here too. Only the right id opens something, so a wrong one is no harm. */
 let hasAsked = false;
 window.addEventListener("message", async ({ data, source }) => {
-	if (typeof data !== "string" || source !== window.parent || hasAsked) return;
+	const { id, brightness } = Object(data) as Partial<HelloFrame>;
+	if (typeof id !== "string" || source !== window.parent || hasAsked) return;
 	hasAsked = true;
+	look(brightness === "light" || brightness === "dark" ? brightness : null);
 	const port = await connectToRuntime(LIST_FRAME_PORT);
 	const say: Say = (message) => port.postMessage(message);
 	const page = root && createRoot(root);
@@ -74,7 +83,7 @@ window.addEventListener("message", async ({ data, source }) => {
 			);
 		},
 	);
-	say({ type: "hello", id: data });
+	say({ type: "hello", id });
 });
 
 const keyOf = (content: Content): string =>
@@ -116,9 +125,19 @@ function Frame({
 		const observer = new ResizeObserver(([entry]) => {
 			const [size] = entry?.borderBoxSize ?? [];
 			if (size) say({ type: "height", height: Math.ceil(size.blockSize) });
+			cut();
 		});
+		/** Whether there is more than somebody sees at once. */
+		const cut = () => {
+			const it = box.current;
+			it?.classList.toggle("is-cut", it.offsetHeight > innerHeight + 1);
+		};
 		observer.observe(box.current);
-		return () => observer.disconnect();
+		window.addEventListener("resize", cut);
+		return () => {
+			observer.disconnect();
+			window.removeEventListener("resize", cut);
+		};
 	}, [say]);
 	useEffect(() => {
 		const take = () => {
@@ -132,8 +151,13 @@ function Frame({
 	const unlock = () => say({ type: "unlock" });
 	return (
 		// As high as the frame. In a low window the rest scrolls in it, or the browser would say that some is cut off.
-		<div className="max-h-dvh overflow-y-auto">
-			<div ref={box} className="bg-paper p-1 dark:bg-page">
+		<div
+			className={cn(
+				"max-h-dvh overflow-y-auto bg-lift bg-sheet bg-fixed [--row-edge:0.625rem] [scrollbar-color:var(--color-line-strong)_transparent] [scrollbar-width:thin]",
+				content.type === "rows" && content.kind === "login" && "scroll-pb-12",
+			)}
+		>
+			<div ref={box} className="p-1.5">
 				{content.type === "rows" || content.type === "locked" ? (
 					<List
 						content={content}
@@ -189,10 +213,15 @@ function List({
 	onNew: () => void;
 }) {
 	const { m } = useI18n();
+	/** Whoever is in here with the keys has a row of their own. */
+	const [isInside, setIsInside] = useState(false);
+	const more = useRef<HTMLDivElement>(null);
 	return (
 		<div
 			role="menu"
 			tabIndex={-1}
+			onFocus={() => setIsInside(true)}
+			onBlur={() => setIsInside(false)}
 			onKeyDown={(event) => {
 				if (event.key === "Escape") say({ type: "close" });
 				if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
@@ -210,29 +239,35 @@ function List({
 						<Row
 							key={row.at}
 							isMarked={row.at === content.marked}
+							isNext={row.at === content.marked && !isInside}
 							row={row}
+							query={content.query}
 							gives={content.gives}
+							endOfSight={() =>
+								more.current?.getBoundingClientRect().top ?? innerHeight
+							}
 							onChoose={() => say({ type: "choose", row: row.at })}
 							onNew={onNew}
 						/>
 					))}
 					{content.kind === "login" && (
-						<Button
-							variant="quiet"
-							onClick={openWindow}
-							className="my-0.5 w-full justify-start"
+						// It stays in sight, and has the ground of the list. A line comes with the rows that go below it.
+						<div
+							ref={more}
+							className="sticky bottom-0 -mx-1.5 -mb-1.5 bg-lift bg-sheet bg-fixed px-1.5 pb-1.5 before:absolute before:inset-x-1.5 before:top-0 before:h-px [.is-cut_&]:before:bg-line"
 						>
-							<IconSearch />
-							{m.list_other()}
-						</Button>
+							<MoreRow sign={<IconSearch />} onClick={openWindow}>
+								{m.list_other()}
+							</MoreRow>
+						</div>
 					)}
 				</>
 			) : (
-				<div className="flex min-h-12 items-center gap-2.5 px-2.5">
-					<IconLock />
-					<span className="min-w-0 flex-1 font-medium text-row">
+				<div className={cn(rowLine, "pr-2")}>
+					<Tile name="" sign={<IconLock />} />
+					<b className="min-w-0 flex-1 font-medium text-value leading-5">
 						{m.list_locked()}
-					</span>
+					</b>
 					<Button variant="main" onClick={unlock}>
 						{content.biometrics ? (
 							<>
@@ -251,14 +286,22 @@ function List({
 
 function Row({
 	row: { title, note, vault, losesEncryption },
+	query,
 	gives,
 	isMarked,
+	isNext,
+	endOfSight,
 	onChoose,
 	onNew,
 }: {
 	row: ListRow;
+	query: string;
 	gives: readonly PageValue[];
+	/** Enter in the field takes it. */
 	isMarked: boolean;
+	isNext: boolean;
+	/** What is below it lies under something else, or outside of the frame. */
+	endOfSight: () => number;
 	onChoose: () => void;
 	onNew: () => void;
 }) {
@@ -269,41 +312,45 @@ function Row({
 		<button
 			type="button"
 			role="menuitem"
+			data-row=""
 			data-marked={isMarked || undefined}
+			data-on={isNext || undefined}
 			onClick={({ currentTarget }) => {
 				// The last line says for which address it is, or what goes into the page.
-				if (currentTarget.getBoundingClientRect().bottom > innerHeight + 1)
+				if (currentTarget.getBoundingClientRect().bottom > endOfSight() + 1)
 					currentTarget.scrollIntoView({ block: "end" });
 				else if (losesEncryption && !isWarned) setIsWarned(true);
 				else return onChoose();
 				onNew();
 			}}
-			className="flex min-h-12 w-full items-center gap-2.5 rounded-in px-2 text-left outline-none hover:bg-hover focus-visible:bg-hover focus-visible:shadow-ring in-[[role=menu]:not(:focus-within)]:data-marked:bg-hover"
+			className={cn(rowLook, rowLine)}
 		>
-			<VaultSign
-				vault={{ ...vault, color: vault.color as SignColor }}
-				look="tile"
-			/>
-			<span className="min-w-0 flex-1">
-				<span className="block truncate font-medium text-row leading-5">
-					{title}
-				</span>
-				<span
-					role={isWarned ? "alert" : undefined}
-					className={cn(
-						"block truncate text-ink-soft text-small leading-4.5",
-						isWarned && "text-danger-ink",
-					)}
-				>
-					{isWarned ? m.list_no_encryption() : note}
-				</span>
+			<FaceSign vault={vault} look="tile" />
+			<RowWords
+				title={<FoundText query={query}>{title}</FoundText>}
+				note={!isWarned && <FoundText query={query}>{note}</FoundText>}
+				className={cn((isWarned || gives.length > 0) && "py-1.75")}
+			>
+				{isWarned && (
+					<span
+						role="alert"
+						className="block text-pretty text-danger-ink text-small leading-4.25"
+					>
+						{m.list_no_encryption()}
+					</span>
+				)}
 				{gives.length > 0 && (
-					<span className="block pb-1 text-pretty text-small leading-4.5">
+					<span className="block text-pretty text-small leading-4.25">
 						{m.list_gives({ values: namesOf(gives, m) })}
 					</span>
 				)}
+			</RowWords>
+			{losesEncryption && !isWarned && (
+				<IconTriangleAlert className="text-symbol" />
+			)}
+			<span className="hidden group-focus-visible/row:grid group-data-on/row:grid">
+				<EnterSign />
 			</span>
-			{losesEncryption && <IconTriangleAlert className="size-4 text-symbol" />}
 		</button>
 	);
 }
