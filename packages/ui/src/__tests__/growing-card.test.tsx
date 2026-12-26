@@ -30,15 +30,21 @@ window.Range.prototype.getBoundingClientRect = () => new window.DOMRect();
 
 afterEach(cleanup);
 
-function People({ onLeaveTop }: { onLeaveTop?: () => void }) {
+function People({
+	names = ["Lena", "Jonas", "Mila"],
+	onLeaveTop,
+}: {
+	names?: string[];
+	onLeaveTop?: () => void;
+}) {
 	const [openId, setOpenId] = useState<string | null>(null);
 	const close = () => setOpenId(null);
 	return (
-		<main>
+		<main tabIndex={-1}>
 			<p>Beside</p>
 			<CardList openId={openId} onClose={close} onLeaveTop={onLeaveTop}>
 				<ul>
-					{["Lena", "Jonas", "Mila"].map((name) => (
+					{names.map((name) => (
 						<Row
 							key={name}
 							id={name}
@@ -137,4 +143,15 @@ test("the arrow keys lead from row to row and out at the top", async () => {
 	expect(left).toBe(0);
 	press("ArrowUp");
 	expect(left).toBe(1);
+});
+
+test("whoever removes the row with the focus goes on beside it", async () => {
+	const { rerender } = show(<People />);
+	row("Jonas").focus();
+	rerender(<People names={["Lena", "Mila"]} />);
+	await isFocused(row("Mila"));
+	rerender(<People names={["Lena"]} />);
+	await isFocused(row("Lena"));
+	rerender(<People names={[]} />);
+	await isFocused(screen.getByRole("main"));
 });

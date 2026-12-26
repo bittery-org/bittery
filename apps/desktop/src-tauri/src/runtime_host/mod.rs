@@ -44,7 +44,7 @@ pub(crate) async fn open<R: Runtime>(
     std::fs::create_dir_all(&directory)?;
     let runtime = native::open(directory, key, config).await;
     let runtime = runtime.map_err(|error| error.message)?;
-    let biometrics = Arc::new(NativeBiometricPort::new(app.clone()));
+    let biometrics = Arc::new(NativeBiometricPort::new());
     runtime.core().install_biometric_port(biometrics);
     Ok(Arc::new(runtime))
 }

@@ -9,10 +9,10 @@ import {
 	useRuntimeClient,
 	useRuntimeSession,
 } from "@bittery/client-runtime/react";
+import { useI18n } from "@bittery/i18n/react";
 import { Avatar, Button, cn, toast } from "@bittery/ui";
 import { IconChevronDown } from "@bittery/ui/icons";
 import { type ReactNode, useRef, useState } from "react";
-import { useI18n } from "@/providers/i18n-provider";
 import { AccountMenu } from "./account-menu";
 import { useIsOpenedByApp } from "./app";
 import { Door } from "./frame";

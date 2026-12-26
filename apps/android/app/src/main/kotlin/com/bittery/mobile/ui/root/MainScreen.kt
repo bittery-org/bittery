@@ -708,13 +708,12 @@ private fun itemActions(graph: AppGraph, accountId: String, model: OpenItemViewM
 			saveFile.launch(it)
 		},
 		decision = { item ->
-			val isShown by model.isShown.collectAsStateWithLifecycle()
 			if (item.listed.deletedAt != null) {
 				val vault = vaults.find { it.vaultId == item.listed.vaultId }
 				TrashBar(item.listed, if (vault?.isWritable == true) ({ graph.deeds.restore(accountId, item.listed, vault.name) }) else null)
 			}
 			item.content.unsaved?.let { UnsavedBar(it, accountId, vaults, graph.deeds, onUnsaved) }
-			VersionQuestion(item, accountId, graph.deeds, isShown, { model.isShown.value = !isShown }, rows.copied) { value, place ->
+			VersionQuestion(item, accountId, graph.deeds, VERSIONS in model.shown, { model.shown.toggle(VERSIONS) }, rows.copied) { value, place ->
 				copying.copyValue(accountId, item.listed.itemId, place, value.text, value.isSecret)
 				haptics.performHapticFeedback(HapticFeedbackType.Confirm)
 			}
@@ -781,3 +780,6 @@ private fun dockWord(): TextStyle {
 	val scale = LocalDensity.current.fontScale
 	return Type.tiny.medium.copy(fontSize = Type.tiny.fontSize * (minOf(scale, 1.2f) / scale), lineHeight = 1.2.em)
 }
+
+/** The secrets of both versions are shown together. */
+private const val VERSIONS = "versions"

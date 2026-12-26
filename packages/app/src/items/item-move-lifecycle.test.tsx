@@ -51,7 +51,14 @@ function CardInSource() {
 	) : null;
 }
 
-for (const departure of ["projection", "lock", "account", "unmount"] as const)
+for (const departure of [
+	"projection",
+	"lock",
+	"account",
+	// Both stay open, and somebody only looks at the other one for a moment.
+	"selection",
+	"unmount",
+] as const)
 	test(`Move presentation handles ${departure} before the acceptance response`, async () => {
 		navigate.mockClear();
 		said.mockClear();
@@ -64,6 +71,7 @@ for (const departure of ["projection", "lock", "account", "unmount"] as const)
 		const publishSession = (
 			access: "unlocked" | "locked" = "unlocked",
 			accountId = "account",
+			...others: string[]
 		) => {
 			transport.publish({
 				type: "runtimeStatus",
@@ -71,26 +79,26 @@ for (const departure of ["projection", "lock", "account", "unmount"] as const)
 					accountId: null,
 					closed: false,
 					revision: "1",
-					accounts: [
-						{
-							accountId,
-							access,
-							replicaRevision: "1",
-							displayIdentity: {
-								email: "a@example.test",
-								name: "Test Account",
-								teamName: null,
-								teamAvatarUrl: null,
-								serverUrl: "https://vault.example.test",
-								secretKeyHint: "A3-A••••",
-							},
+					accounts: [accountId, ...others].map((accountId) => ({
+						accountId,
+						access,
+						replicaRevision: "1",
+						displayIdentity: {
+							email: "a@example.test",
+							name: "Test Account",
+							teamName: null,
+							teamAvatarUrl: null,
+							serverUrl: "https://vault.example.test",
+							secretKeyHint: "A3-A••••",
 						},
-					],
+					})),
 				},
 			});
 			runtime.selectAccount(accountId);
 		};
-		publishSession();
+		if (departure === "selection")
+			publishSession("unlocked", "account", "other");
+		else publishSession();
 		const projection = (vaultId: string): ItemsProjection => ({
 			accountId: "account",
 			replicaRevision: "1",
@@ -163,6 +171,10 @@ for (const departure of ["projection", "lock", "account", "unmount"] as const)
 				if (departure === "account") {
 					publishSession("unlocked", "other");
 					publishSession();
+				}
+				if (departure === "selection") {
+					runtime.selectAccount("other");
+					runtime.selectAccount("account");
 				}
 				if (departure === "unmount") unmount();
 				transport.answer({

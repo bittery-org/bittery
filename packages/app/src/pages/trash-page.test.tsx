@@ -69,7 +69,7 @@ test("emptying takes what the person may delete, and says what stays", async () 
 	const question = screen.getByTestId("delete-for-good-question");
 	expect(question.textContent).toContain("2 items");
 	expect(question.textContent).toContain(
-		"One from a vault that you can only read stays.",
+		"One stays, because you can only read its vault.",
 	);
 	fireEvent.click(screen.getByText("Delete for good"));
 	await account.settled();

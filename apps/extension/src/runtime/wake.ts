@@ -39,6 +39,13 @@ export interface TakePicture {
 	origin: string;
 }
 
+/** An exclamation mark at the sign of Bittery in this tab, where no page can see it. */
+export interface ShowHint {
+	type: "bittery:show-hint";
+	tabId: number;
+	isThere: boolean;
+}
+
 /** Asks for a Port with this name behind `APP_PORT`. No website can know it. */
 export interface OpenApp {
 	type: "bittery:open-app";

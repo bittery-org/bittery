@@ -5,6 +5,8 @@ struct VersionQuestion: View {
 	let item: OpenedItem
 	let model: OpenItemModel
 	/// Together with every other secret of the page.
+	/// The secrets of both versions are shown together.
+	static let secrets = "versions"
 	let isShown: Bool
 	@State private var isBusy = false
 	@Environment(\.look) private var look
@@ -22,7 +24,7 @@ struct VersionQuestion: View {
 					.writing(.small).foregroundStyle(look.inkQuiet)
 			}
 			if fields.contains(where: \.isSecret) {
-				QuietLink(isShown ? .versionHideBoth : .versionShowBoth) { model.isShown.toggle() }
+				QuietLink(isShown ? .versionHideBoth : .versionShowBoth) { model.toggle(Self.secrets) }
 			}
 		}
 		.padding(16)

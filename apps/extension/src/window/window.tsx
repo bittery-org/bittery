@@ -13,12 +13,12 @@ import {
 	useRuntimeClient,
 	useRuntimeSession,
 } from "@bittery/client-runtime/react";
+import { I18nProvider, useI18n } from "@bittery/i18n/react/browser";
 import { createApiClientForServer } from "@bittery/shared/api-client-factory";
 import { Spinner, Toaster } from "@bittery/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { type ReactNode, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { I18nProvider, useI18n } from "@/providers/i18n-provider";
 import {
 	type OpenQuestion,
 	PasskeyQuestionPage,

@@ -1,5 +1,5 @@
 import type { PageValue } from "@bittery/client-runtime/client";
-import type { useI18n } from "@/providers/i18n-provider";
+import type { useI18n } from "@bittery/i18n/react";
 
 type Messages = ReturnType<typeof useI18n>["m"];
 

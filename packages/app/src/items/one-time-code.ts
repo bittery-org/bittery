@@ -37,8 +37,10 @@ export function useSecondsLeft(period = 30): number {
 	);
 }
 
-/** The code of an Item, in two halves that are easier to read. Nothing if its key is damaged. */
-export function useOneTimeCode(item: Item): [string, string] | null {
+/** In two halves that are easier to read. `null` if its key is damaged, `undefined` until it is there. */
+type RunningCode = [string, string] | null | undefined;
+
+export function useOneTimeCode(item: Item): RunningCode {
 	const runtime = useRuntimeClient();
 	const { accountId, id: itemId, totpPeriod, projection } = item;
 	return useRunningCode(
@@ -74,9 +76,7 @@ export function useWithCodeKey(item: Item): Item | null {
 }
 
 /** The code of an Item that somebody has shared. Whoever opens a link has no Core, only the key. */
-export function useSharedCode(
-	item: SharedItemPayload,
-): [string, string] | null {
+export function useSharedCode(item: SharedItemPayload): RunningCode {
 	const key = {
 		secret: item.totpSecret ?? "",
 		algorithm: item.totpAlgorithm,
@@ -94,13 +94,13 @@ function useRunningCode(
 	make: () => Promise<string>,
 	of: string,
 	period = 30,
-): [string, string] | null {
+): RunningCode {
 	const turn = useSyncExternalStore(
 		subscribe,
 		() => Math.floor(nowInSeconds() / period),
 		() => 0,
 	);
-	const [code, setCode] = useState<string | null>(null);
+	const [code, setCode] = useState<string | null>();
 	const makeNow = useEffectEvent(make);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: each turn of the clock has a new code
 	useEffect(() => {
@@ -113,7 +113,7 @@ function useRunningCode(
 			isShown = false;
 		};
 	}, [of, turn]);
-	if (code === null) return null;
+	if (!code) return code === undefined ? undefined : null;
 	const half = Math.ceil(code.length / 2);
 	return [code.slice(0, half), code.slice(half)];
 }

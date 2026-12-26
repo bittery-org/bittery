@@ -81,7 +81,7 @@ export function useCopy() {
 			noteItemUsed(runtime, item);
 			return true;
 		} catch {
-			toast.error(m.vaults_detail_items_copy_toast_failed());
+			toast.error(m.copy_failed());
 			return false;
 		}
 	};

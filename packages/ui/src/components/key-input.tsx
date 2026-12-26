@@ -42,7 +42,6 @@ export function KeyField({
 	prefix,
 	hint,
 	error,
-	isTall,
 	...input
 }: Pick<ComponentProps<typeof GroupedInput>, "id" | "name" | "autoFocus"> & {
 	label: string;
@@ -54,7 +53,6 @@ export function KeyField({
 	/** While nothing is written yet. Then it says how much is missing. */
 	hint?: string;
 	error?: string;
-	isTall?: boolean;
 }) {
 	const { m } = useI18n();
 	const missing =
@@ -65,7 +63,7 @@ export function KeyField({
 		<Field
 			label={label}
 			error={error}
-			isTall={isTall}
+			isTall
 			hint={
 				value === "" ? (
 					hint

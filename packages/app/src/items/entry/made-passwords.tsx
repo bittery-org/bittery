@@ -92,7 +92,7 @@ function Earlier({ password, usedAt, website }: MadePassword) {
 				announcement: m.item_copied_secret({ label: m.item_step_password() }),
 			});
 		} catch {
-			toast.error(m.vaults_detail_items_copy_toast_failed());
+			toast.error(m.copy_failed());
 		}
 	};
 	return (

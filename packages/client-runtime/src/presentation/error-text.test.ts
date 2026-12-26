@@ -76,10 +76,14 @@ describe("what a person reads when something goes wrong", () => {
 		setSystemTime(new Date(2026, 11, 24, 21, 30, 5));
 		overwriteGetLocale(() => "de");
 		for (const text of [core, page]) {
-			expect(text(90)).toBe("Das war zu oft. Ab 21:32 geht es wieder.");
-			expect(text(86_400)).toMatch(/Ab Freitag.* 21:31 geht es wieder\.$/);
+			expect(text(90)).toBe(
+				"Das war zu oft. Ab 21:32 kannst du es wieder versuchen.",
+			);
+			expect(text(86_400)).toMatch(
+				/Ab Freitag.* 21:31 kannst du es wieder versuchen\.$/,
+			);
 			expect(text(null)).toBe(
-				"Du hast das zu oft versucht. Warte ein paar Minuten und versuche es dann erneut.",
+				"Du hast das zu oft versucht. Warte ein paar Minuten und versuch es dann erneut.",
 			);
 		}
 		overwriteGetLocale(() => "en");

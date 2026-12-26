@@ -21,3 +21,10 @@ binding principles, but `packages/core` and a React-family UI are transitional o
 not yet migrated. The final shared behavioral core is the Rust Client Runtime. Web, Kotlin, and Swift
 adapters may add host ergonomics and platform primitives but do not retain parallel authentication,
 Replica, Operation, or Sync policy.
+
+One exception stays for now: Web, Desktop and the Extension order, group, search and rate the Items in TypeScript
+(`packages/app/src/items`, `search` and `security`), while the native apps ask Core for it. These pages have every
+Item in memory already and answer each letter without a round trip, and the word lists for rating a password would
+make the WASM about 600 KB larger. Both sides read the same tables of cases for the list
+(`item-list-cases.json`), the password report (`password-report.cases.json`) and what matters most
+(`protects.cases.json`), so a rule that changes on one side fails on the other. The search has no such table yet.

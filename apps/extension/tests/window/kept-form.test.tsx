@@ -130,3 +130,25 @@ test("a change goes on with the login as it was", async () => {
 	expect(after.sent("dropDraft").length).toBeGreaterThan(0);
 	await after.runtime.close();
 });
+
+test("nobody deletes what they have just written without a question", async () => {
+	const account = await open(null);
+	fireEvent.click(screen.getByText("Change"));
+	await account.settled();
+	write("username", "mira");
+	fireEvent.click(screen.getByText("Delete"));
+	await account.settled();
+	expect(account.sent("trashItem")).toEqual([]);
+	fireEvent.click(screen.getByText("Keep editing"));
+	await account.settled();
+	expect(field("username")?.value).toBe("mira");
+
+	fireEvent.click(screen.getByText("Delete"));
+	await account.settled();
+	fireEvent.click(screen.getByText("Discard"));
+	await account.settled();
+	expect(account.sent("trashItem")).toHaveLength(1);
+	// One click is one deletion.
+	expect(screen.getByText("Delete").closest("button")?.disabled).toBe(true);
+	await account.runtime.close();
+});

@@ -104,8 +104,9 @@ struct PasswordSheet: View {
 		case .locked: break
 		case .changed:
 			model.messages.say(.passwordChanged)
-			// Without it the row of the kit says that it is missing.
-			if case .success(let sheet) = await model.prepareSheet(.recoveryKey, with: next) { self.sheet = sheet } else { dismiss() }
+			if case .success(let sheet) = await model.prepareSheet(.recoveryKey, with: next) { return self.sheet = sheet }
+			model.messages.say(.kitIsDue)
+			dismiss()
 		}
 	}
 }
@@ -207,7 +208,9 @@ struct PersonSheet: View {
 		case .locked: break
 		case .changed:
 			model.messages.say(.emailChanged(email: address))
-			if case .success(let sheet) = await model.prepareSheet(.recoveryKey, with: masterPassword) { self.sheet = sheet } else { dismiss() }
+			if case .success(let sheet) = await model.prepareSheet(.recoveryKey, with: masterPassword) { return self.sheet = sheet }
+			model.messages.say(.kitIsDue)
+			dismiss()
 		}
 	}
 }
@@ -426,11 +429,12 @@ struct DeleteSheet: View {
 
 	var body: some View {
 		AccountSheet(title: .accountDelete, isBusy: isBusy) {
-			if !mine.isEmpty {
+			Text(.accountDeleteAll).writing(.row.medium)
+			if count > 0 {
 				let names = mine.map(\.name)
 				let words = names.count > 3 ? Array(names.prefix(2)) + [String(localized: .vaultsMoreCount(count: "\(names.count - 2)"))] : names
 				let which = words.formatted(.list(type: .and))
-				Text(count == 1 ? .accountDeleteItemsOne(vaults: which) : .accountDeleteItems(count: "\(count)", vaults: which)).writing(.row.medium)
+				Paragraph(count == 1 ? .accountDeleteItemsOne(vaults: which) : .accountDeleteItems(count: "\(count)", vaults: which))
 			}
 			if mine.count < vaults.count { Paragraph(.accountDeleteShared) }
 			Paragraph(.accountDeleteFinal)

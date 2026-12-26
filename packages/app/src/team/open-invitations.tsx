@@ -4,7 +4,6 @@ import {
 	useRuntimeClient,
 	useRuntimeMutation,
 } from "@bittery/client-runtime/react";
-import { formatDate } from "@bittery/i18n/format/browser";
 import { useI18n } from "@bittery/i18n/react";
 import {
 	Avatar,
@@ -24,6 +23,7 @@ import { useToast } from "../frame/messages";
 import { useItems } from "../items/items-provider";
 import { InvitationVaultsDialog } from "./invitation-vaults-dialog";
 import { InvitationLinkDialog, type SentInvitation } from "./invite-dialog";
+import { lastDayOf } from "./last-day";
 import { type OpenInvitation, TEAM_KEYS } from "./use-team";
 import { useVaultsToGive } from "./wished-vaults";
 
@@ -86,7 +86,7 @@ export function OpenInvitations({
 				onSave={(invitation, vaults) =>
 					void commands
 						.setVaults({ invitation, vaults })
-						.finally(() => setChanged(null))
+						.then((isSaved) => isSaved && setChanged(null))
 				}
 				onClose={() => setChanged(null)}
 			/>
@@ -114,10 +114,7 @@ function InvitationRow({
 	onRemove: () => void;
 }) {
 	const { m } = useI18n();
-	const date = formatDate(new Date(expiresAt), {
-		day: "numeric",
-		month: "long",
-	});
+	const date = lastDayOf({ expiresAt });
 	const isOver = Date.parse(expiresAt) < Date.now();
 	const hasDeclined = status === "declined";
 	return (
@@ -225,11 +222,14 @@ function useInvitationCommands(teamId: string) {
 				{ signal },
 			),
 	});
-	const attempt = async (work: () => Promise<void>) => {
+	/** Whether it worked. */
+	const attempt = async (work: () => Promise<void>): Promise<boolean> => {
 		try {
 			await work();
+			return true;
 		} catch (error) {
 			if (!isCancelled(error)) toast.error(errorText(error));
+			return false;
 		} finally {
 			for (const queryKey of TEAM_KEYS)
 				void queryClient.invalidateQueries({ queryKey });

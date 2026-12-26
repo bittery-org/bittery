@@ -1,14 +1,9 @@
 import {
 	type Item,
-	ItemSearch,
-	kindName,
-	labelOf,
 	lastCopied,
-	latestFirst,
 	NewAddressNotice,
 	NothingHereYet,
 	OfflineLine,
-	readShortForm,
 	useCopyKeys,
 	useHasNothingYet,
 	useItems,
@@ -16,15 +11,12 @@ import {
 	VaultSign,
 } from "@bittery/app/for-extension";
 import type { RuntimeVaultOption } from "@bittery/client-runtime/presentation";
-import {
-	useRuntimeClient,
-	useRuntimeSession,
-} from "@bittery/client-runtime/react";
+import { useRuntimeClient } from "@bittery/client-runtime/react";
+import { useI18n } from "@bittery/i18n/react";
 import {
 	Avatar,
 	Button,
 	FoundText,
-	fits,
 	IconButton,
 	MenuItem,
 	SearchField,
@@ -33,7 +25,6 @@ import {
 } from "@bittery/ui";
 import {
 	IconArrowUpRight,
-	IconChevronDown,
 	IconChevronLeft,
 	IconChevronRight,
 	IconLock,
@@ -45,11 +36,9 @@ import {
 	type KeyboardEvent,
 	type ReactNode,
 	useEffect,
-	useMemo,
 	useRef,
 	useState,
 } from "react";
-import { useI18n } from "@/providers/i18n-provider";
 import { AccountMenu } from "./account-menu";
 import { tellApp } from "./app";
 import { attempt } from "./attempt";
@@ -59,26 +48,11 @@ import {
 	fillIn,
 	givesTo,
 	hasFieldsFor,
-	hostOf,
 	openWebsite,
 	type PageBelow,
 	pointAtFields,
 } from "./page";
-import { SimilarPage } from "./warnings";
-
-const MOST_RECENT = 6;
-const MOST_FOUND = 40;
-const MOST_VAULTS = 3;
-/** With more than this the ones used last are enough to begin with. */
-const MANY_HERE = 6;
-const FIRST_HERE = 3;
-
-/** What a list consists of: headings, Items and Vaults to look into. */
-type Part =
-	| { kind: "heading"; key: string; children: ReactNode }
-	| { kind: "place"; key: string; children: ReactNode }
-	| { kind: "items"; key: string; items: Item[]; isHere?: boolean }
-	| { kind: "vaults"; key: string; vaults: RuntimeVaultOption[] };
+import { type Part, useFound, useStart } from "./results";
 
 export function Home({
 	name,
@@ -130,7 +104,7 @@ export function Home({
 	const [copiedId] = useState(() => lastCopied()?.itemId ?? "");
 	const firstId = rows.includes(copiedId) ? copiedId : start.onlyId;
 	const shownId = openId === undefined && !isSearching ? firstId : openId;
-	useCopyKeys(shownId ?? rows[chosen] ?? null);
+	useCopyKeys(rows[chosen] ?? shownId ?? null);
 
 	const search = (next: string) => {
 		setQuery(next);
@@ -174,7 +148,9 @@ export function Home({
 	};
 	const press = (row: string | undefined) => {
 		if (row?.startsWith("vault:")) return enter(row.slice("vault:".length));
-		if (row) setOpenId(row === shownId ? null : row);
+		if (!row) return;
+		setOpenId(row === shownId ? null : row);
+		setChosen(rows.indexOf(row));
 	};
 	const onKeyDown = (event: KeyboardEvent) => {
 		if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -183,14 +159,19 @@ export function Home({
 			setChosen(Math.max(0, Math.min(rows.length - 1, next)));
 		} else if (event.key === "Enter") {
 			event.preventDefault();
+			// Held down it would go on by itself.
+			if (event.repeat) return;
 			const row = rows[Math.max(0, chosen)];
 			const item = listedItems.find(({ id }) => id === row);
 			const login = item && start.loginOf(item);
-			// Whoever searched, or whose page has no encryption, sees first what it is. Of a card or a person
-			// they read what goes over.
-			const isClear = !isSearching && login && !login.losesEncryption;
+			// Whoever searched sees first what it is. Of a card or a person they read what goes over.
+			const isClear = !isSearching && login;
 			const isMeant = login !== undefined || item?.category !== "login";
-			if (
+			if (login?.losesEncryption) {
+				// The button stands below the warning, and only there somebody says yes.
+				if (row !== shownId) press(row);
+				else document.querySelector<HTMLElement>("[data-fill]")?.focus();
+			} else if (
 				item &&
 				isMeant &&
 				hasFieldsFor(page, item) &&
@@ -220,6 +201,7 @@ export function Home({
 					ref={input}
 					role="combobox"
 					aria-expanded={rows.length > 0}
+					aria-haspopup="grid"
 					aria-controls="results"
 					aria-activedescendant={rows[chosen]}
 					value={query}
@@ -244,9 +226,10 @@ export function Home({
 					</MenuItem>
 				</AccountMenu>
 			</header>
+			{/* biome-ignore lint/a11y/useSemanticElements: a row opens here, and no table can do that */}
 			<div
 				id="results"
-				role="listbox"
+				role="grid"
 				aria-label={m.search_hits()}
 				className="isolate flex flex-1 flex-col px-4 pb-4 [&>*]:shrink-0"
 			>
@@ -269,7 +252,7 @@ export function Home({
 					parts.map((part) => (
 						<PartOf key={part.key} part={part}>
 							{part.kind === "items" && (
-								<Sheet>
+								<Sheet role="rowgroup">
 									{part.items.map((item) => (
 										<Entry
 											key={item.id}
@@ -290,7 +273,7 @@ export function Home({
 								</Sheet>
 							)}
 							{part.kind === "vaults" && (
-								<Sheet className="mb-2.5">
+								<Sheet role="rowgroup" className="mb-2.5">
 									{part.vaults.map((vault) => (
 										<VaultDoor
 											key={vault.id}
@@ -347,12 +330,17 @@ function VaultDoor({
 		if (isChosen) row.current?.scrollIntoView({ block: "nearest" });
 	}, [isChosen]);
 	return (
-		<li className="not-first:border-t">
+		// biome-ignore lint/a11y/useFocusableInteractive: the focus stays in the search field
+		// biome-ignore lint/a11y/useSemanticElements: a row opens here, and no table can do that
+		<li
+			id={`vault:${vault.id}`}
+			// biome-ignore lint/a11y/noNoninteractiveElementToInteractiveRole: the same
+			role="row"
+			aria-selected={isChosen}
+			className="not-first:border-t"
+		>
 			<button
 				ref={row}
-				id={`vault:${vault.id}`}
-				role="option"
-				aria-selected={isChosen}
 				type="button"
 				onClick={onEnter}
 				data-chosen={isChosen || undefined}
@@ -374,231 +362,3 @@ function VaultDoor({
 		</li>
 	);
 }
-
-/** Before anybody types: what belongs to the page below, and what was used last. */
-function useStart(
-	page: PageBelow | null,
-	showsAll: boolean,
-	showAll: () => void,
-	createLogin: () => void,
-) {
-	const { m } = useI18n();
-	const runtime = useRuntimeClient();
-	const { accounts, accountId } = useRuntimeSession();
-	const { listedItems, items } = useItems();
-	const byId = new Map(listedItems.map((item) => [item.id, item]));
-	const logins = page?.found.logins ?? [];
-	const here = logins.flatMap(({ itemId }) => byId.get(itemId) ?? []);
-	const shown =
-		here.length > MANY_HERE && !showsAll ? here.slice(0, FIRST_HERE) : here;
-	const usedLast = [...listedItems].sort((a, b) =>
-		latestFirst(a.lastUsedAt, b.lastUsedAt),
-	);
-	/** They belong to no page. Where one has fields for them, they are what somebody needs. */
-	const fitting = (category: Item["category"]) =>
-		usedLast
-			.filter((it) => it.category === category && hasFieldsFor(page, it))
-			.slice(0, FIRST_HERE);
-	const people = fitting("identity");
-	const cards = fitting("credit-card");
-	const isAnyHere = here.length + people.length + cards.length > 0;
-	/** Other services of the same computer at home. None of them is meant here. */
-	const sameHost = page?.found.sameHost ?? [];
-	const beside = sameHost.flatMap(({ itemId }) => byId.get(itemId) ?? []);
-	const recent = usedLast
-		.filter(
-			(item) =>
-				item.lastUsedAt !== null &&
-				![...here, ...beside, ...people, ...cards].includes(item),
-		)
-		.slice(0, MOST_RECENT);
-	const similar = page?.found.similar;
-	/** Core looks into every open Account, and the window shows one. */
-	const elsewhere = accounts.filter(
-		(it) =>
-			it.accountId !== accountId &&
-			logins.some((login) => login.accountId === it.accountId),
-	);
-	const place = (key: string, children: ReactNode): Part => ({
-		kind: "place",
-		key,
-		children,
-	});
-	const parts: Part[] = [];
-	if (people.length > 0)
-		parts.push(
-			{ kind: "heading", key: "for-people", children: m.window_people() },
-			{ kind: "items", key: "people", items: people },
-		);
-	if (cards.length > 0)
-		parts.push(
-			{ kind: "heading", key: "for-cards", children: m.window_cards() },
-			{ kind: "items", key: "cards", items: cards },
-		);
-	if (items.length === 0)
-		parts.push(
-			place(
-				"empty",
-				<Nothing title={m.window_empty_title()}>
-					{m.window_empty_text()}
-					<Button
-						variant="main"
-						size="big"
-						onClick={createLogin}
-						className="mt-4 w-full"
-					>
-						<IconPlus />
-						{m.window_new_login()}
-					</Button>
-				</Nothing>,
-			),
-		);
-	else if (page && similar)
-		parts.push(
-			place(
-				"similar",
-				<SimilarPage
-					login={similar.login}
-					isSuspicious={similar.isSuspicious}
-					host={page.host}
-				/>,
-			),
-		);
-	else if (page && here.length === 0 && beside.length > 0)
-		parts.push(
-			{
-				kind: "heading",
-				key: "for-beside",
-				children: m.window_same_host(),
-			},
-			{ kind: "items", key: "beside", items: beside, isHere: true },
-		);
-	else if (page && here.length > 0) {
-		parts.push({
-			kind: "heading",
-			key: "for-page",
-			children: m.window_for_page({ host: page.host }),
-		});
-		parts.push({ kind: "items", key: "here", items: shown, isHere: true });
-		if (shown.length < here.length)
-			parts.push(
-				place(
-					"all",
-					<Button variant="quiet" onClick={showAll} className="mt-1">
-						<IconChevronDown />
-						{m.window_all_for_page({ count: here.length })}
-					</Button>,
-				),
-			);
-	} else if (page && !isAnyHere)
-		parts.push(
-			place(
-				"nothing",
-				<Nothing title={m.window_nothing_title()}>
-					{m.window_nothing_text({ host: page.host })}
-					<Button onClick={createLogin} className="mx-auto mt-3 flex">
-						<IconPlus />
-						{m.window_new_login()}
-					</Button>
-				</Nothing>,
-			),
-		);
-	if (elsewhere.length > 0)
-		parts.push(
-			place(
-				"elsewhere",
-				<div className="mt-1 flex flex-wrap justify-center">
-					{elsewhere.map((account) => (
-						<Button
-							key={account.accountId}
-							variant="quiet"
-							onClick={() => runtime.selectAccount(account.accountId)}
-						>
-							{m.window_elsewhere({ account: labelOf(account, accounts) })}
-						</Button>
-					))}
-				</div>,
-			),
-		);
-	if (recent.length > 0)
-		parts.push(
-			{ kind: "heading", key: "last-used", children: m.used_last() },
-			{ kind: "items", key: "recent", items: recent },
-		);
-	return {
-		parts,
-		onlyId: here.length === 1 ? here[0]?.id : null,
-		/** What it was saved for, where that is another service of the same computer. */
-		besideOf: (item: Item) => sameHost.find((it) => it.itemId === item.id),
-		loginOf: (item: Item) => logins.find(({ itemId }) => itemId === item.id),
-		/** Only where it is not the address of the page itself. */
-		addressOf: (item: Item): string | undefined => {
-			const login = [...logins, ...sameHost].find(
-				({ itemId }) => itemId === item.id,
-			);
-			if (login === undefined || login.isExact) return undefined;
-			return [hostOf(login.address), login.userName]
-				.filter(Boolean)
-				.join(" · ");
-		},
-	};
-}
-
-/** Vaults first: whoever types a customer wants the customer. Inside a Vault only what is in it. */
-function useFound(query: string, vaultId: string | undefined): Part[] {
-	const { m } = useI18n();
-	const { listedItems, sortedVaults, vaultById } = useItems();
-	const search = useMemo(
-		() =>
-			new ItemSearch(listedItems, {
-				usedAt: ({ lastUsedAt }) => lastUsedAt,
-				vaultName: (item) => vaultById.get(item.vaultId)?.name ?? "",
-				kindName: (item) => kindName[item.category](m),
-			}),
-		[listedItems, vaultById, m],
-	);
-	const isShort = query.trim().length < 2;
-	const { vaultIds: named, rest } = readShortForm(query, sortedVaults);
-	const vaults =
-		vaultId !== undefined || isShort
-			? []
-			: sortedVaults
-					.filter(({ id, name }) => named.has(id) || fits(name, query))
-					.slice(0, MOST_VAULTS);
-	const hits =
-		vaultId !== undefined
-			? search.find(query, new Set([vaultId]))
-			: named.size > 0
-				? search.find(rest, named)
-				: search.find(query);
-	const items = hits.slice(0, MOST_FOUND).map(({ item }) => item);
-	const parts: Part[] = [];
-	if (vaults.length > 0) parts.push({ kind: "vaults", key: "vaults", vaults });
-	if (items.length > 0) parts.push({ kind: "items", key: "found", items });
-	if (parts.length === 0)
-		parts.push({
-			kind: "place",
-			key: "nothing",
-			children: (
-				<Nothing title={m.search_nothing({ query })}>
-					{m.search_nothing_text()}
-				</Nothing>
-			),
-		});
-	return parts;
-}
-
-const Nothing = ({
-	title,
-	children,
-}: {
-	title: string;
-	children: ReactNode;
-}) => (
-	<section className="px-6 pt-10 pb-8 text-center">
-		<h2 className="text-balance font-semibold text-lead">{title}</h2>
-		<div className="mt-1 text-pretty text-ink-soft text-small [overflow-wrap:anywhere]">
-			{children}
-		</div>
-	</section>
-);

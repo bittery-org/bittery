@@ -7,12 +7,6 @@
 		"./protocol": {
 			"default": "./generated/runtime-protocol/contract.ts"
 		},
-		"./protocol-validation": {
-			"default": "./generated/runtime-protocol/validator.js"
-		},
-		"./worker": {
-			"default": "./src/worker/index.ts"
-		},
 		"./web": {
 			"default": "./src/web/composition.ts"
 		},

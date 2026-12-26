@@ -84,7 +84,7 @@ const OPEN = ["lena", "work"];
 test("it says who asks and what that means, and the yes waits for the person", async () => {
 	const question = await show();
 	expect(question.textContent).toContain("Connect Google Chrome");
-	expect(question.textContent).toContain("If that was not you, say no");
+	expect(question.textContent).toContain("Connect only if you did");
 	// Only what is open goes over, and the one that the app shows comes first.
 	const shown = screen.getAllByRole("listitem").map((it) => it.textContent);
 	expect(shown).toEqual(["lena@brandt.example", "work@brandt.example"]);
