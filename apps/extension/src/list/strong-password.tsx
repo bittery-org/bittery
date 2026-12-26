@@ -1,3 +1,4 @@
+import { useI18n } from "@bittery/i18n/react";
 import { Button, IconButton, Switch } from "@bittery/ui";
 import {
 	IconCircleMinus,
@@ -6,7 +7,7 @@ import {
 	IconSlidersHorizontal,
 } from "@bittery/ui/icons";
 import { useId, useState } from "react";
-import { useI18n } from "@/providers/i18n-provider";
+import { MenuRow } from "./menu-row";
 import type { Really } from "./use-seen";
 
 const SHORTEST = 8;
@@ -39,24 +40,13 @@ export function StrongPassword({
 				if (key === "Escape") onClose();
 			}}
 		>
-			<button
-				type="button"
-				role="menuitem"
+			<MenuRow
+				sign={<IconKey />}
+				signColor="text-accent-ink"
+				title={m.list_strong()}
+				note={m.list_strong_note({ count: length })}
 				onClick={really(() => onUse(length, symbols))}
-				className="flex min-h-12 w-full items-center gap-2.5 rounded-in px-2 text-left outline-none hover:bg-hover focus-visible:bg-hover focus-visible:shadow-ring"
-			>
-				<span className="grid size-8 shrink-0 place-items-center rounded-in bg-quiet text-accent-ink">
-					<IconKey />
-				</span>
-				<span className="min-w-0 flex-1">
-					<span className="block truncate font-medium text-row leading-5">
-						{m.list_strong()}
-					</span>
-					<span className="block truncate text-ink-soft text-small leading-4.5">
-						{m.list_strong_note({ count: length })}
-					</span>
-				</span>
-			</button>
+			/>
 			{isOpen ? (
 				<div className="grid gap-1 px-2 py-1 text-ink-soft text-small">
 					<div className="flex min-h-8 items-center">

@@ -1,6 +1,6 @@
+import { useI18n } from "@bittery/i18n/react";
 import { Button } from "@bittery/ui";
 import { IconAtSign, IconCheck, IconKey } from "@bittery/ui/icons";
-import { useI18n } from "@/providers/i18n-provider";
 import type { PointContent } from "@/runtime/list-messages";
 
 /** While somebody shows the fields: which one comes next, and at the end for which address it counts. */

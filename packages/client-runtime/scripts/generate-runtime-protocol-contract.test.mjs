@@ -1,19 +1,32 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { promisify } from "node:util";
-import {
-	validateObservationRequest,
-	validateRuntimeOutcome,
-	validateRuntimeProjection,
-	validateRuntimeRequest,
-} from "../generated/runtime-protocol/validator.js";
-
+import Ajv2020 from "ajv/dist/2020.js";
 import { kotlinProtocol } from "./kotlin-protocol.mjs";
 import { withAnswers, withoutMobile } from "./mobile-protocol.mjs";
 import { swiftProtocol } from "./swift-protocol.mjs";
 
 const run = promisify(execFile);
+
+const schema = JSON.parse(
+	readFileSync(
+		new URL(
+			"../generated/runtime-protocol/contract.schema.json",
+			import.meta.url,
+		),
+		"utf8",
+	),
+);
+const ajv = new Ajv2020({ strict: true });
+ajv.addSchema(schema);
+const validatorOf = (definition) =>
+	ajv.compile({ $ref: `${schema.$id}#/$defs/${definition}` });
+const validateObservationRequest = validatorOf("ObservationRequest");
+const validateRuntimeOutcome = validatorOf("RuntimeOutcome");
+const validateRuntimeProjection = validatorOf("RuntimeProjection");
+const validateRuntimeRequest = validatorOf("RuntimeRequest");
 
 test("generated Operations projections accept only the closed resolutions", () => {
 	const projection = (resolution) => ({

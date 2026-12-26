@@ -26,6 +26,7 @@ import {
 import type { Shortcut } from "./shortcut-messages";
 import { learnShown, shownFields, wasShown } from "./shown-content";
 import { connectToRuntime, FILL_PORT } from "./wake";
+import { noteFilled } from "./written";
 
 type Control = RecognizedField["input"];
 
@@ -227,6 +228,7 @@ export function fillFields(
 					? choiceFor(input, wanted)
 					: wanted;
 			if (next === undefined) continue;
+			noteFilled(input, next);
 			input.value = next;
 			input.dispatchEvent(new Event("input", { bubbles: true }));
 			input.dispatchEvent(new Event("change", { bubbles: true }));

@@ -13,19 +13,13 @@ export const Menu = BaseMenu.Root;
 export const MenuTrigger = BaseMenu.Trigger;
 
 export function MenuContent({
-	className,
 	align = "end",
-	side,
 	children,
-}: {
-	className?: string;
-	children: ReactNode;
-} & Pick<BaseMenu.Positioner.Props, "align" | "side">) {
+}: { children: ReactNode } & Pick<BaseMenu.Positioner.Props, "align">) {
 	return (
 		<BaseMenu.Portal className={portalLayer}>
 			<BaseMenu.Positioner
 				align={align}
-				side={side}
 				sideOffset={6}
 				className={floatingPlace}
 			>
@@ -34,7 +28,6 @@ export function MenuContent({
 					className={cn(
 						floatingSurface,
 						"max-h-(--available-height) min-w-52 overflow-y-auto p-1.5",
-						className,
 					)}
 				>
 					{children}

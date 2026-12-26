@@ -301,24 +301,19 @@ export function AddressInput({
 export function DigitsInput({
 	value,
 	onChange,
-	onComplete,
 	label,
 	isInvalid = false,
-	autoFocus = false,
 }: {
 	value: string;
 	onChange: (value: string) => void;
-	onComplete?: (value: string) => void;
 	label: string;
 	isInvalid?: boolean;
-	autoFocus?: boolean;
 }) {
 	return (
 		<OTPField.Root
 			length={6}
 			value={value}
 			onValueChange={onChange}
-			onValueComplete={onComplete}
 			aria-label={label}
 			className="grid grid-cols-6 gap-1.5"
 		>
@@ -327,7 +322,7 @@ export function DigitsInput({
 					key={digit}
 					aria-invalid={isInvalid || undefined}
 					// biome-ignore lint/a11y/noAutofocus: whoever shows it asks for nothing but the code
-					autoFocus={autoFocus && digit === 1}
+					autoFocus={digit === 1}
 					className={cn(
 						fieldLook,
 						"h-12 px-0 text-center font-strong text-big tabular-nums nth-3:mr-1 nth-4:ml-1 phone:h-13 phone:px-0",

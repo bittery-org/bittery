@@ -8,6 +8,7 @@ import type {
 	RuntimeClient,
 } from "@bittery/client-runtime/client";
 import { errorText } from "@bittery/client-runtime/presentation";
+import { useI18n } from "@bittery/i18n/react";
 import {
 	Button,
 	Chooser,
@@ -23,7 +24,6 @@ import {
 	useState,
 	useSyncExternalStore,
 } from "react";
-import { useI18n } from "@/providers/i18n-provider";
 import { useIsOpenedByApp, useIsReadable } from "@/window/app";
 import { OpenInApp } from "@/window/open-in-app";
 import type {

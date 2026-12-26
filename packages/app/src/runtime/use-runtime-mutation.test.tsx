@@ -23,6 +23,8 @@ for (const kind of ["update", "create"] as const)
 		"none",
 		"lock",
 		"account",
+		// Both stay open, and somebody only looks at the other one for a moment.
+		"selection",
 		"unmount",
 		"after-unmount",
 		...(kind === "create" ? ["no-account" as const] : []),
@@ -44,34 +46,34 @@ for (const kind of ["update", "create"] as const)
 			await transport.settled();
 			const publish = (
 				access: "unlocked" | "locked" = "unlocked",
-				accountId = "account",
+				...accountIds: string[]
 			) => {
+				const [accountId = "account"] = accountIds;
 				transport.publish({
 					type: "runtimeStatus",
 					value: {
 						accountId: null,
 						closed: false,
 						revision: "1",
-						accounts: [
-							{
-								accountId,
-								access,
-								replicaRevision: "1",
-								displayIdentity: {
-									email: "a@example.test",
-									name: "Test Account",
-									teamName: null,
-									teamAvatarUrl: null,
-									serverUrl: "https://vault.example.test",
-									secretKeyHint: "A3-A••••",
-								},
+						accounts: [accountId, ...accountIds.slice(1)].map((accountId) => ({
+							accountId,
+							access,
+							replicaRevision: "1",
+							displayIdentity: {
+								email: "a@example.test",
+								name: "Test Account",
+								teamName: null,
+								teamAvatarUrl: null,
+								serverUrl: "https://vault.example.test",
+								secretKeyHint: "A3-A••••",
 							},
-						],
+						})),
 					},
 				});
 				runtime.selectAccount(accountId);
 			};
-			publish();
+			if (departure === "selection") publish("unlocked", "account", "other");
+			else publish();
 			transport.publish({
 				type: "items",
 				value: {
@@ -158,6 +160,14 @@ for (const kind of ["update", "create"] as const)
 					if (departure === "account") {
 						publish("unlocked", "other");
 						publish();
+					}
+					if (departure === "selection") {
+						runtime.selectAccount("other");
+						expect(runtime.session().getSnapshot()).toMatchObject({
+							state: "unlocked",
+							accountId: "other",
+						});
+						runtime.selectAccount("account");
 					}
 					if (departure === "unmount") {
 						root.unmount();

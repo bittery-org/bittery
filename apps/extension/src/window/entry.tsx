@@ -21,6 +21,7 @@ import {
 	websiteOf,
 } from "@bittery/app/for-extension";
 import type { LoginForPage } from "@bittery/client-runtime/client";
+import { useI18n } from "@bittery/i18n/react";
 import {
 	Button,
 	CopySign,
@@ -43,7 +44,6 @@ import {
 } from "@bittery/ui/icons";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { namesOf } from "@/lib/value-names";
-import { useI18n } from "@/providers/i18n-provider";
 import {
 	givesTo,
 	hasFieldsFor,

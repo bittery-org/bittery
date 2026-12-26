@@ -96,7 +96,7 @@ export const runtimeAttach = () =>
 
 /** Resolves as soon as the request is admitted. Its answer is a message. */
 export const runtimeRequest = (args: RuntimeBridgeCallArgs) =>
-	invoke<void>(`${RUNTIME}runtime_request`, { ...args });
+	invoke<void>(`${RUNTIME}runtime_request`, { args });
 
 /** The bytes of an upload, before its request. */
 export const runtimeGiveFile = (
@@ -109,19 +109,19 @@ export const runtimeGiveFile = (
 
 /** The bytes of a download, after its answer, once. */
 export const runtimeTakeFile = (args: RuntimeBridgeCancelArgs) =>
-	invoke<ArrayBuffer>(`${RUNTIME}runtime_take_file`, { ...args });
+	invoke<ArrayBuffer>(`${RUNTIME}runtime_take_file`, { args });
 
 export const runtimeObserve = (args: RuntimeBridgeCallArgs) =>
-	invoke<void>(`${RUNTIME}runtime_observe`, { ...args });
+	invoke<void>(`${RUNTIME}runtime_observe`, { args });
 
 export const runtimeCancel = (args: RuntimeBridgeCancelArgs) =>
-	invoke<void>(`${RUNTIME}runtime_cancel`, { ...args });
+	invoke<void>(`${RUNTIME}runtime_cancel`, { args });
 
 export const runtimeUnobserve = (args: RuntimeBridgeCancelArgs) =>
-	invoke<void>(`${RUNTIME}runtime_unobserve`, { ...args });
+	invoke<void>(`${RUNTIME}runtime_unobserve`, { args });
 
 export const runtimeDetach = (args: RuntimeBridgeConnectionArgs) =>
-	invoke<void>(`${RUNTIME}runtime_detach`, { ...args });
+	invoke<void>(`${RUNTIME}runtime_detach`, { args });
 
 export const listenRuntimeBridge = (
 	eventName: string,

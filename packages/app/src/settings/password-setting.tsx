@@ -1,6 +1,6 @@
 import { useRuntimeCurrentUser } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
-import { Button } from "@bittery/ui";
+import { Button, Still } from "@bittery/ui";
 import { IconPasskey } from "@bittery/ui/icons";
 import { useState } from "react";
 import { useToast } from "../frame/messages";
@@ -104,29 +104,31 @@ function PasswordForm() {
 			lost={current + next + again !== "" && m.master_password()}
 			data-testid="password-form"
 		>
-			<MasterPasswordField
-				id="password-current"
-				label={m.password_current()}
-				isFirst
-				value={current}
-				onChange={write(setCurrent)}
-				error={problem.current}
-			/>
-			<MasterPasswordField
-				id="password-next"
-				label={m.password_new()}
-				value={next}
-				onChange={write(setNext)}
-				hint={hint}
-				error={problem.next}
-			/>
-			<MasterPasswordField
-				id="password-again"
-				label={m.password_again()}
-				value={again}
-				onChange={write(setAgain)}
-				error={problem.again}
-			/>
+			<Still isStill={changing.isRunning}>
+				<MasterPasswordField
+					id="password-current"
+					label={m.password_current()}
+					isFirst
+					value={current}
+					onChange={write(setCurrent)}
+					error={problem.current}
+				/>
+				<MasterPasswordField
+					id="password-next"
+					label={m.password_new()}
+					value={next}
+					onChange={write(setNext)}
+					hint={hint}
+					error={problem.next}
+				/>
+				<MasterPasswordField
+					id="password-again"
+					label={m.password_again()}
+					value={again}
+					onChange={write(setAgain)}
+					error={problem.again}
+				/>
+			</Still>
 			<SettingText>{m.setting_kit_ends()}</SettingText>
 			<SettingEnd>
 				<Button

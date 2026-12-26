@@ -46,13 +46,12 @@ const over = (logins: Partial<Page["found"]>): Page => ({
 	found: { logins: [], similar: null, sameHost: [], ...logins },
 });
 
-/** With an open Account, whose Items somebody has used before. */
-async function open(page: Page | null) {
+async function open(page: Page | null, ...others: string[]) {
 	// Nobody has just copied something.
 	goOnAfter(null);
-	const account = await openAccounts("home");
+	const account = await openAccounts("home", ...others);
 	const nothing = () => {};
-	const { container } = account.render(
+	const { container, unmount } = account.render(
 		<PlatformProvider
 			platform={{
 				serverUrl: "https://home.example.test",
@@ -78,6 +77,12 @@ async function open(page: Page | null) {
 			</ItemsProvider>
 		</PlatformProvider>,
 	);
+	return { ...account, container, unmount };
+}
+
+/** With an open Account, whose Items somebody has used before. */
+async function openUsed(page: Page | null, ...others: string[]) {
+	const account = await open(page, ...others);
 	const items = ["Photos", "Printer", "Bank"];
 	const usedAt = "2026-12-24T10:00:00Z";
 	await account.show(
@@ -88,14 +93,14 @@ async function open(page: Page | null) {
 		"home",
 		Object.fromEntries(items.map((it) => [it, usedAt])),
 	);
-	return { account, container };
+	return account;
 }
 
-async function show(page: Page | null) {
-	const { container } = await open(page);
+async function show(page: Page | null, ...others: string[]) {
+	const { container, unmount } = await openUsed(page, ...others);
 	const text = container.textContent ?? "";
 	const rows = [...container.querySelectorAll("[data-testid=window-entry]")];
-	cleanup();
+	unmount();
 	return { text, count: rows.length };
 }
 
@@ -125,7 +130,7 @@ test("the copy keys mean the entry that is marked, not another one that is open"
 	setHostClipboard(async ({ text }) => {
 		copied.push(text);
 	});
-	const { account } = await open(null);
+	const account = await openUsed(null);
 	const field = screen.getByRole("combobox");
 	const press = async (key: object) => {
 		fireEvent.keyDown(document.activeElement ?? field, key);
@@ -163,7 +168,7 @@ test("the copy keys mean the entry that is marked, not another one that is open"
 });
 
 test("on a page without encryption Enter leads to the warning and never fills in by itself", async () => {
-	const { account } = await open({
+	const account = await openUsed({
 		...over({ logins: [found("Bank", { losesEncryption: true })] }),
 		kinds: ["login"],
 		values: { login: ["userName", "password"] } as never,
@@ -187,4 +192,26 @@ test("on a page without encryption Enter leads to the warning and never fills in
 	expect(account.transport.calls).toHaveLength(sent);
 	cleanup();
 	await account.runtime.close();
+});
+
+test("a login that two open Accounts have stands there once, with the way to the other one", async () => {
+	const both = [found("Bank", { accountId: "work" }), found("Bank")];
+	const { text, count } = await show(over({ logins: both }), "work");
+	expect(count).toBe(3);
+	expect(text).toContain("Also in ada@example.test, work.example.test");
+});
+
+test("the window says by itself when the Server is away, and what that means for what it shows", async () => {
+	const { container, unmount, ...account } = await open(null);
+	await account.show([vault("private")], []);
+	const text = () => container.textContent;
+	expect(text()).toContain("Nothing saved yet");
+	// This Device never had everything, so an empty list says nothing about the Account.
+	await account.goOffline(null);
+	expect(text()).toContain("Offline, and nothing is loaded here yet");
+	expect(text()).not.toContain("Nothing saved yet");
+	await account.goOffline("2026-12-24T10:00:00Z");
+	expect(text()).toContain("Your changes will be sent later.");
+	expect(text()).toContain("Nothing saved yet");
+	unmount();
 });

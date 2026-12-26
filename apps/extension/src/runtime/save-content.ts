@@ -11,31 +11,43 @@ import {
 	SHOW_QUESTION,
 } from "./save-messages";
 import { connectToRuntime, SAVE_PORT } from "./wake";
+import { isWritten, watchWriting } from "./written";
 
 const EDGE_PX = 14;
 const WIDTH_PX = 344;
 
 export function noticeLogins(): void {
+	watchWriting();
+	/** Somebody has clicked or pressed Enter, and nothing was sent for that yet. */
+	let hasActed = false;
+	let isEnterDown = false;
 	const send = ({ target, isTrusted }: Event) => {
-		// What a page sends by itself nobody has typed.
-		if (!isTrusted || !navigator.userActivation.isActive) return;
-		const login = loginIn(partOf(target));
-		if (login) void tell(login).catch(() => {});
+		// A page can send its form itself, and the event looks the same. One click is one sign-in.
+		if (!isTrusted || !hasActed || !navigator.userActivation.isActive) return;
+		const { login, field } = loginIn(partOf(target)) ?? {};
+		if (!login || (field && !isWritten(field))) return;
+		hasActed = false;
+		void tell(login).catch(() => {});
 	};
 	document.addEventListener("submit", send, true);
 	// Many pages send without a form.
 	document.addEventListener(
 		"keydown",
 		(event) => {
-			if (event.key === "Enter" && event.target instanceof HTMLInputElement)
-				send(event);
+			if (event.key !== "Enter" || !event.isTrusted || event.repeat) return;
+			hasActed = true;
+			isEnterDown = true;
+			if (event.target instanceof HTMLInputElement) send(event);
 		},
 		true,
 	);
+	document.addEventListener("keyup", () => (isEnterDown = false), true);
 	document.addEventListener(
 		"click",
 		(event) => {
-			const { target } = event;
+			const { target, isTrusted } = event;
+			// With Enter the browser clicks the button of the form as well.
+			if (isTrusted && !isEnterDown) hasActed = true;
 			const isButton =
 				target instanceof Element &&
 				target.closest("button, [role=button], input[type=submit]") !== null;
@@ -56,21 +68,22 @@ function partOf(target: EventTarget | null): RecognizedField[] {
 	return fields.filter((it) => it.part === part);
 }
 
-/** What was typed there, if somebody signs in or up with it. */
-export function loginIn(
+/** What stands there, if somebody signs in or up with it, and the field with the password. */
+function loginIn(
 	fields: readonly RecognizedField[],
-): SentLogin | undefined {
-	const typed = (...wanted: string[]) =>
+): { login: SentLogin; field?: RecognizedField["input"] } | undefined {
+	const filled = (...wanted: string[]) =>
 		wanted
 			.map(
 				(value) =>
 					fields.find(
 						({ input, meaning }) => meaning.value === value && input.value,
-					)?.input.value,
+					)?.input,
 			)
-			.find(Boolean) ?? "";
+			.find(Boolean);
 	// After a change the new one is what counts.
-	const password = typed("newPassword", "currentPassword");
+	const field = filled("newPassword", "currentPassword");
+	const password = field?.value ?? "";
 	const isLogin = fields.some(
 		({ meaning: { purpose, value } }) =>
 			value === "username" || purpose === "signUp" || purpose === "signIn",
@@ -82,21 +95,14 @@ export function loginIn(
 			"input[autocomplete~=username i]",
 		)?.value ?? "";
 	// On its own page for the password a website repeats the name where only we see it.
-	const userName = typed("username", "email") || (password ? repeated : "");
-	return userName || password ? { userName, password } : undefined;
+	const userName =
+		filled("username", "email")?.value || (password ? repeated : "");
+	return userName || password
+		? { login: { userName, password }, field }
+		: undefined;
 }
 
-/** A click and what it sends are one sign-in. */
-const SAME_FOR_MS = 1_000;
-let told: string | undefined;
-
 async function tell(sent: SentLogin): Promise<void> {
-	const login = JSON.stringify(sent);
-	if (told === login) return;
-	told = login;
-	setTimeout(() => {
-		if (told === login) told = undefined;
-	}, SAME_FOR_MS);
 	(await connectToRuntime(SAVE_PORT)).postMessage(sent);
 }
 

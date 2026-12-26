@@ -128,6 +128,8 @@ mock.module("../items/items-provider", () => ({
 	useItems: () => ({
 		accountId: "account-1",
 		items: [{ vaultId: "own" }, { vaultId: "own" }, { vaultId: "shared" }],
+		trashedItems: [{ vaultId: "own" }, { vaultId: "shared" }],
+		unreadable: [{ vaultId: "own" }],
 		sortedVaults: [
 			{ id: "own", name: "Private", members: [{}] },
 			{ id: "shared", name: "Family", members: [{}, {}] },
@@ -142,7 +144,9 @@ mock.module("../kit/kit-file", () => ({
 	},
 }));
 const router = { history: { block: () => () => {} } };
+const realRouter = await import("@tanstack/react-router");
 mock.module("@tanstack/react-router", () => ({
+	...realRouter,
 	useRouter: () => router,
 	useNavigate:
 		() =>
@@ -349,6 +353,20 @@ test("the right code changes the address, and a new kit follows", async () => {
 	await waitFor(() => screen.getByTestId("new-kit"));
 });
 
+test("whatever goes wrong after the code is said where the person is", async () => {
+	change = fails("OUTCOME_UNKNOWN");
+	await askForNewEmail();
+	await enterCode("123456");
+	expect(alert()).toBe(m.email_unknown({ email: NEW_EMAIL }));
+	screen.getByTestId("email-code-form");
+
+	change = fails("CREDENTIALS_REJECTED");
+	await enterCode("123456");
+	screen.getByTestId("person-form");
+	expect(alert()).toBe(m.error_master_password_wrong());
+	expect(document.activeElement?.id).toBe("setting-password");
+});
+
 test("somebody who made a typing error goes back and gets a code for the right address", async () => {
 	await askForNewEmail();
 	await press(m.ui_back(), "email-code-form");
@@ -407,7 +425,7 @@ test("the deletion says what goes, and what it cannot do touches nothing", async
 	await askForDeletion();
 	const text = screen.getByTestId("delete-account-form").textContent;
 	expect(text).toContain(
-		m.account_delete_items({ count: 2, vaults: "Private" }),
+		m.account_delete_items({ count: 4, vaults: "Private" }),
 	);
 	expect(text).toContain(m.account_delete_shared());
 	// What this Device does not have goes as well, for example during a journey.

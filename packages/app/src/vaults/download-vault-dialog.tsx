@@ -1,9 +1,4 @@
-import {
-	errorText,
-	isCancelled,
-	type RuntimeVaultOption,
-} from "@bittery/client-runtime/presentation";
-import { useRuntimeClient } from "@bittery/client-runtime/react";
+import type { RuntimeVaultOption } from "@bittery/client-runtime/presentation";
 import { useI18n } from "@bittery/i18n/react";
 import {
 	Button,
@@ -13,17 +8,10 @@ import {
 	DialogTitle,
 } from "@bittery/ui";
 import { IconDownload } from "@bittery/ui/icons";
-import { useEffect, useRef, useState } from "react";
-import {
-	createVaultArchive,
-	type ExportProgress,
-	NO_EXPORT,
-} from "../export/vault-archive";
+import { useVaultDownload } from "../export/use-vault-download";
 import { useToast } from "../frame/messages";
 import { useItems } from "../items/items-provider";
-import { saveFile } from "../items/save-file";
 import { MasterPasswordField } from "../settings/master-password-field";
-import { isAboutPassword } from "../settings/use-credentials";
 import { VaultSign } from "./vault-look";
 
 /** Saves one Vault with its files as a file that anybody can read who has it. */
@@ -36,39 +24,13 @@ export function DownloadVaultDialog({
 }) {
 	const { m } = useI18n();
 	const toast = useToast();
-	const runtime = useRuntimeClient();
 	const { items } = useItems();
 	const count = items.filter(({ vaultId }) => vaultId === vault.id).length;
-	const [progress, setProgress] = useState<ExportProgress | null>(null);
-	const [masterPassword, setMasterPassword] = useState("");
-	const [error, setError] = useState<string>();
-	const attempt = useRef<AbortController | null>(null);
-	useEffect(() => () => attempt.current?.abort(), []);
-
-	const download = async () => {
-		if (attempt.current) return;
-		if (masterPassword === "") return setError(m.master_password_missing());
-		const controller = new AbortController();
-		attempt.current = controller;
-		setProgress({ ...NO_EXPORT, stage: "fetching" });
-		try {
-			const archive = await createVaultArchive(
-				runtime,
-				masterPassword,
-				setProgress,
-				controller.signal,
-				[vault.id],
-			);
-			if (!(await saveFile(archive, `${fileNameOf(vault.name)}.bttrx`))) return;
-			toast(m.vault_downloaded({ vault: vault.name }));
-			onClose();
-		} catch (error) {
-			if (isAboutPassword(error)) setError(errorText(error));
-			else if (!isCancelled(error)) toast.error(errorText(error));
-		} finally {
-			attempt.current = null;
-			setProgress(null);
-		}
+	const { download, isRunning, password, status } = useVaultDownload();
+	const save = async () => {
+		if (!(await download(fileNameOf(vault.name), [vault.id]))) return;
+		toast(m.vault_downloaded({ vault: vault.name }));
+		onClose();
 	};
 	return (
 		<DialogContent
@@ -81,7 +43,7 @@ export function DownloadVaultDialog({
 				className="contents"
 				onSubmit={(event) => {
 					event.preventDefault();
-					void download();
+					void save();
 				}}
 			>
 				<DialogHeader>
@@ -100,23 +62,8 @@ export function DownloadVaultDialog({
 					<b className="font-medium text-ink">{m.vault_download_plain()}</b>
 					{m.vault_download_plain_text()}
 				</p>
-				<MasterPasswordField
-					id="download-vault-password"
-					value={masterPassword}
-					onChange={(next) => {
-						setError(undefined);
-						setMasterPassword(next);
-					}}
-					error={error}
-				/>
-				{progress && progress.totalAttachments > 0 && (
-					<p role="status" className="text-ink-quiet text-small tabular-nums">
-						{m.vault_download_files({
-							done: progress.processedAttachments,
-							total: progress.totalAttachments,
-						})}
-					</p>
-				)}
+				<MasterPasswordField id="download-vault-password" {...password} />
+				{status}
 				<DialogFooter>
 					<Button onClick={onClose} className="phone:hidden">
 						{m.cancel()}
@@ -124,7 +71,7 @@ export function DownloadVaultDialog({
 					<Button
 						variant="main"
 						disabled={count === 0}
-						busy={progress !== null && m.vault_downloading()}
+						busy={isRunning && m.vault_downloading()}
 						type="submit"
 						data-testid="download-vault-button"
 					>

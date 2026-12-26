@@ -67,7 +67,7 @@ function Members({ vault, onShare }: MembersProps) {
 	const { m } = useI18n();
 	const canManage =
 		vault.type === "team" && (vault.role === "owner" || vault.role === "admin");
-	const team = useTeam();
+	const team = useTeam({ isAskedAgain: true });
 	const others = (team.data?.members ?? []).filter(
 		({ userId }) => !vault.members.some((member) => member.userId === userId),
 	);

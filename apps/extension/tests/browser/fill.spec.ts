@@ -10,6 +10,7 @@ import {
 	PASSWORD,
 	pressAway,
 	session,
+	unlock,
 	useExtension,
 	website,
 	windowUrl,
@@ -358,6 +359,149 @@ test("the list at a field fills in what a person has seen and clicked", async ()
 	// Its address outside is another one, so the browser does not even open it.
 	expect(page.frames().map((it) => it.url())).not.toContain(url);
 	await page.close();
+});
+
+test("where no login belongs to the page, a field shows nothing, and the sign of Bittery has the hint", async () => {
+	await withWindow(async ({ page, helper, text }) => {
+		const { port } = new URL(website.url);
+		for (const [title, url] of [
+			["Segelclub", "https://segelclub.example"],
+			["Printer", "http://printer.home:5000"],
+		] as const)
+			await addLogin(helper, { title, url, username: "mira" });
+		const visit = (host: string) => page.goto(`http://${host}:${port}/login`);
+		/**
+		 * With one click anywhere the page brings a field of its own, and looks how much stands below it. Says
+		 * every height that it has seen, also one that was there for a moment.
+		 */
+		const heightsAt = async (host: string) => {
+			await visit(host);
+			await page.evaluate(() => {
+				document.body.innerHTML = "<h1>Welcome</h1>";
+				const field = document.createElement("input");
+				field.autocomplete = "username";
+				field.style.cssText = "width:3px;height:3px;padding:0;border:0";
+				addEventListener("click", () => {
+					document.body.append(field);
+					field.focus();
+				});
+			});
+			await page.click("h1");
+			return page.evaluate(async () => {
+				const { left = 0, bottom = 0 } =
+					document.querySelector("input")?.getBoundingClientRect() ?? {};
+				const seen = new Set<number>();
+				for (const end = performance.now() + 1_500; performance.now() < end; ) {
+					let most = 0;
+					// The sign in the field is there for everybody.
+					for (let below = 20; below < 340; below += 4)
+						if (
+							document
+								.elementsFromPoint(left + 20, bottom + below)
+								.some((it) => it.matches("[popover]"))
+						)
+							most = below;
+					if (most > 0) seen.add(most);
+					await new Promise(requestAnimationFrame);
+				}
+				return [...seen];
+			});
+		};
+		const badge = () =>
+			browser.serviceWorkers()[0]?.evaluate(async () => {
+				const [tab] = await chrome.tabs.query({
+					active: true,
+					lastFocusedWindow: true,
+				});
+				return chrome.action.getBadgeText({ tabId: tab?.id });
+			});
+		const own = "segelclub.example";
+		const none = "radrunde.quiz.example";
+		const others = [
+			// It may be a fake, has the same name, or is another service of the same computer.
+			"segelclub-login.example",
+			"segelclub.quiz.example",
+			"printer.home",
+		];
+		await page.bringToFront();
+		const heights: Record<string, number[]> = {};
+		const badges: Record<string, string | undefined> = {};
+		for (const host of [own, none, ...others]) {
+			heights[host] = await heightsAt(host);
+			badges[host] = await badge();
+		}
+		expect(heights[own]).toHaveLength(1);
+		const each = (hosts: string[], value: unknown) =>
+			Object.fromEntries(hosts.map((host) => [host, value]));
+		expect(heights).toMatchObject(each([none, ...others], []));
+		expect(badges).toEqual({ ...each([own, none], ""), ...each(others, "!") });
+
+		// With the keys the window opens at once, and has both addresses.
+		await visit("segelclub-login.example");
+		await browser.serviceWorkers()[0]?.evaluate(async () => {
+			const [tab] = await chrome.tabs.query({
+				active: true,
+				lastFocusedWindow: true,
+			});
+			const { onCommand } = chrome.commands as unknown as {
+				onCommand: { dispatch(...what: unknown[]): void };
+			};
+			onCommand.dispatch("fill-in", tab);
+		});
+		await expect.poll(text).toContain("this may be a fake");
+		expect(page.frames()).toHaveLength(1);
+		await helper.evaluate(() =>
+			chrome.extension.getViews({ type: "popup" })[0]?.close(),
+		);
+
+		// While it is locked, every page sees the same.
+		await helper.evaluate(
+			(id) => window.client.lock(id),
+			await accountId(helper),
+		);
+		await expect.poll(() => session(helper)).toBe("locked");
+		await page.bringToFront();
+		for (const host of [own, none, ...others])
+			heights[host] = await heightsAt(host);
+		expect(heights[own]).toHaveLength(1);
+		expect(heights).toEqual(each([own, none, ...others], heights[own]));
+		await page.goto("about:blank");
+		await unlock(helper);
+	});
+});
+
+test("a login of another address says so, and Enter in the field does not take it", async () => {
+	await withWindow(async ({ page, helper }) => {
+		const { port } = new URL(website.url);
+		await addLogin(helper, {
+			title: "Office",
+			url: "http://intern.agentur.example",
+			username: "mira",
+		});
+		await page.goto(`http://blog.agentur.example:${port}/login`);
+		await page.click("[name=user]");
+		const row = () =>
+			page
+				.frames()
+				.find((it) => it.url().endsWith("/list.html"))
+				?.getByRole("menuitem");
+		await expect
+			.poll(async () => (await row()?.textContent()) ?? "")
+			.toContain("mira");
+		expect(await row()?.textContent()).toContain("intern.agentur.example");
+		await page.waitForTimeout(800);
+		// It is the Enter of the page, which sends its empty form.
+		await page.keyboard.press("Enter");
+		await page.waitForURL("**/session?user=&password=");
+
+		await page.goBack();
+		await page.click("[name=user]");
+		await expect.poll(() => row() !== undefined).toBe(true);
+		await row()?.hover();
+		await page.waitForTimeout(800);
+		await row()?.click();
+		await expect(page.locator("[name=user]")).toHaveValue("mira");
+	});
 });
 
 test("the keys and the right mouse button fill in, and whatever is unclear is asked first", async () => {

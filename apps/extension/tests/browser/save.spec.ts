@@ -3,6 +3,7 @@
 import { expect, test } from "@playwright/test";
 import {
 	accountId,
+	addLogin,
 	browser,
 	expectItems,
 	openWindow,
@@ -65,14 +66,15 @@ test("after signing in it asks once whether to save what is new", async () => {
 test("the question stays in a small window, and Escape answers it", async () => {
 	const helper = await openWindow();
 	const page = await browser.newPage();
-	await page.setViewportSize({ width: 320, height: 256 });
+	// Lower than the question, which is always equally high.
+	await page.setViewportSize({ width: 320, height: 200 });
 	const { card, words, signIn } = signingIn(page, helper);
 	await signIn("another secret");
 	await expect.poll(words).toContain("password");
 	const box = await (await card()?.frameElement())?.boundingBox();
 	expect(box?.x).toBeGreaterThanOrEqual(0);
 	expect((box?.x ?? 0) + (box?.width ?? 999)).toBeLessThanOrEqual(320);
-	expect((box?.y ?? 0) + (box?.height ?? 999)).toBeLessThanOrEqual(256);
+	expect((box?.y ?? 0) + (box?.height ?? 999)).toBeLessThanOrEqual(200);
 	// What is further down scrolls in the frame, and a click on it counts.
 	const later = card()?.getByRole("button", { name: "Not now" });
 	await later?.scrollIntoViewIfNeeded();
@@ -94,7 +96,7 @@ test("in a window too small to read the question no click answers it", async () 
 	const page = await browser.newPage();
 	const { card, words, signIn, saved } = signingIn(page, helper);
 	const before = await saved();
-	expect(before).toHaveLength(1);
+	expect(before).toEqual([["mira@example.com", "second secret"]]);
 	await page.setViewportSize({ width: 100, height: 100 });
 	await signIn("a secret nobody has seen");
 	await expect.poll(words).toContain("Change password?");
@@ -107,6 +109,126 @@ test("in a window too small to read the question no click answers it", async () 
 	expect(await words()).toContain("Change password?");
 	await page.close();
 	await helper.close();
+});
+
+test("only a password that a person has put there leads to a question, and each looks the same", async () => {
+	await withWindow(async ({ page, helper }) => {
+		const { port } = new URL(website.url);
+		const { words } = signingIn(page, helper);
+		await addLogin(helper, {
+			title: "Herbarium",
+			url: `http://herbarium.localhost:${port}`,
+			username: "mira",
+		});
+		/** The page takes its form away once it is sent, and looks how much stands at the edge then. */
+		const open = async () => {
+			await page.goto(`http://herbarium.localhost:${port}/login`);
+			await page.evaluate(() => {
+				const form = document.querySelector("form");
+				form?.addEventListener("submit", (event) => {
+					event.preventDefault();
+					form.hidden = true;
+				});
+				form?.before(
+					Object.assign(document.createElement("h2"), { textContent: "Hello" }),
+				);
+			});
+		};
+		const height = () =>
+			page.evaluate(async () => {
+				let most = 0;
+				for (const end = performance.now() + 2_500; performance.now() < end; ) {
+					for (let y = 16; y < 600; y += 4)
+						if (
+							document
+								.elementsFromPoint(innerWidth - 40, y)
+								.some((it) => it.matches("[popover]"))
+						)
+							most = Math.max(most, y);
+					await new Promise(requestAnimationFrame);
+				}
+				return most;
+			});
+		const type = async (field: string, value: string) => {
+			await page.click(`[name=${field}]`);
+			await page.keyboard.type(value);
+			await page.keyboard.press("Escape");
+		};
+		const people = {
+			new: ["nobody", "some words"],
+			changed: ["mira", "some words"],
+			known: ["mira", "never-shown"],
+		} as const;
+
+		/** The page writes both itself, and sends them with the next click. */
+		const written: Record<string, number> = {};
+		for (const [name, values] of Object.entries(people)) {
+			await open();
+			await page.evaluate(
+				([user = "", password = ""]) => {
+					const form = document.querySelector("form");
+					document.querySelector("h2")?.addEventListener("click", () => {
+						for (const [name, value] of Object.entries({ user, password })) {
+							const field = form?.elements.namedItem(name) as HTMLInputElement;
+							field.value = value;
+						}
+						form?.requestSubmit();
+					});
+				},
+				[...values],
+			);
+			await page.click("h2");
+			written[name] = await height();
+		}
+		expect(written).toEqual({ new: 0, changed: 0, known: 0 });
+
+		// It puts something else in place of what somebody types.
+		await open();
+		await page.evaluate(() => {
+			const field = document.querySelector<HTMLInputElement>("[name=password]");
+			field?.addEventListener("keydown", () => {
+				field.value = "some word";
+			});
+		});
+		await type("user", "nobody");
+		await type("password", "s");
+		await page.click("button");
+		expect(await height()).toBe(0);
+
+		const typed: Record<string, number> = {};
+		for (const [name, [user, password]] of Object.entries(people)) {
+			await open();
+			await type("user", user);
+			await type("password", password);
+			await page.click("button");
+			typed[name] = await height();
+		}
+		expect(typed.new).toBeGreaterThan(0);
+		expect(typed).toEqual({ new: typed.new, changed: typed.new, known: 0 });
+
+		// One click or one Enter is one sign-in, whatever the page sends after it.
+		for (const isEnter of [false, true]) {
+			await open();
+			await page.evaluate(() => {
+				const form = document.querySelector("form");
+				form?.addEventListener(
+					"submit",
+					() => {
+						const field = form.elements.namedItem("user") as HTMLInputElement;
+						field.value = "somebody else";
+						form.requestSubmit();
+					},
+					{ once: true },
+				);
+			});
+			await type("user", "nobody");
+			await type("password", "some words");
+			if (isEnter) await page.keyboard.press("Enter");
+			else await page.click("button");
+			await expect.poll(words).toContain("nobody");
+			expect(await words()).not.toContain("somebody else");
+		}
+	});
 });
 
 test("somebody new signs in over two pages, and nobody else's login is touched", async () => {
@@ -124,14 +246,14 @@ test("somebody new signs in over two pages, and nobody else's login is touched",
 		await page.waitForURL("**/steps/password**");
 		// This page does not say who it is.
 		await page.evaluate(() => document.querySelector("[name=user]")?.remove());
-		await page.fill("[name=password]", "two");
+		await page.locator("[name=password]").pressSequentially("two");
 		await page.keyboard.press("Escape");
 		await page.click("button");
 		await expect.poll(words).toContain("new.person");
 		await answer("Save");
 		await expect.poll(words).toContain("Saved in Personal");
 		const all = await saved("Segelclub");
-		expect(all.sort()).toEqual([
+		expect([...all].sort()).toEqual([
 			["mira@example.com", "one"],
 			["new.person", "two"],
 		]);
@@ -267,27 +389,28 @@ test("with several logins the person says which one gets the new password", asyn
 			url: `http://kornblume.localhost:${port}`,
 		},
 	);
+	const first = "Kornblume";
+	const second = "Kornblume for two";
+	const both = async () => ({
+		[first]: await saved(first),
+		[second]: await saved(second),
+	});
+	await expect
+		.poll(() => saved(second))
+		.toEqual([["mira@example.com", "shared secret"]]);
+	const before = await both();
 	await signIn("fourth secret");
 	await expect.poll(words).toContain("Which login do you mean?");
 	const change = card()?.getByRole("button", { name: "Change", exact: true });
 	expect(await change?.isDisabled()).toBe(true);
-	await card()?.getByRole("radio").nth(1).check();
+	// The names are the same, so the title says which one it is.
+	await card()?.getByRole("radio", { name: second }).check();
 	await answer("Change");
-	const all = async () => [
-		...(await saved()).flat(),
-		...(await saved("Kornblume for two")).flat(),
-	];
-	// One of the two, and nothing else.
 	await expect
-		.poll(
-			async () => (await all()).filter((it) => it === "fourth secret").length,
-		)
-		.toBe(1);
-	expect(
-		(await all()).filter((it) =>
-			["third secret", "shared secret"].includes(String(it)),
-		),
-	).toHaveLength(1);
+		.poll(both)
+		.toEqual({ ...before, [second]: [["mira@example.com", "fourth secret"]] });
+	await answer("Undo");
+	await expect.poll(both).toEqual(before);
 	await page.close();
 	await helper.close();
 });
@@ -417,7 +540,9 @@ test("a server that asks before its page gets only what somebody gives it", asyn
 			await accountId(helper),
 		);
 		await expect.poll(() => session(helper)).toBe("locked");
+		const before = knocks("late").length;
 		await page.goto(at("late")).catch(() => {});
+		await expect.poll(() => knocks("late").length).toBeGreaterThan(before);
 		expect(await text()).toBe("");
 		expect(knocks("late").every((it) => it.endsWith(" "))).toBe(true);
 		await unlock(helper);
@@ -480,6 +605,21 @@ test("somebody finds a vault by name when saving a login", async () => {
 		).toBe(true);
 		await answer("Save");
 		await expect.poll(words).toContain(`Saved in ${name}`);
+		// It lies there as well, once, and in no other vault.
+		await expect
+			.poll(() =>
+				helper.evaluate((accountId) => {
+					const items = window.client.items(accountId).getSnapshot();
+					if (items.state !== "ready") return "not loaded";
+					const { vaults } = items.value;
+					return items.value.items.flatMap(({ data, vaultId }) =>
+						data.category === "login" && data.data.title === "Bakery"
+							? [vaults.find((vault) => vault.vaultId === vaultId)?.name]
+							: [],
+					);
+				}, target.accountId),
+			)
+			.toEqual([name]);
 		expect(
 			await frame
 				.getByText(`Saved in ${name}`)

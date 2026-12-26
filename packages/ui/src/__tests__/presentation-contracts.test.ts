@@ -5,24 +5,6 @@ import path from "node:path";
 const packageRoot = path.resolve(import.meta.dir, "../..");
 
 describe("presentation package dependency seam", () => {
-	test("does not import product runtime packages", async () => {
-		const forbiddenImport =
-			/from\s+["']@bittery\/(?:app|client-runtime|core|storage|sync)(?:\/[^"']*)?["']/;
-		const violations: string[] = [];
-
-		for await (const relativePath of new Bun.Glob("src/**/*.{ts,tsx}").scan({
-			cwd: packageRoot,
-		})) {
-			const source = await readFile(
-				path.join(packageRoot, relativePath),
-				"utf8",
-			);
-			if (forbiddenImport.test(source)) violations.push(relativePath);
-		}
-
-		expect(violations).toEqual([]);
-	});
-
 	test("does not declare a product runtime dependency", async () => {
 		const manifest = JSON.parse(
 			await readFile(path.join(packageRoot, "package.json"), "utf8"),

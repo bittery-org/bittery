@@ -1,3 +1,4 @@
+import { useI18n } from "@bittery/i18n/react";
 import { Toaster } from "@bittery/ui";
 import type { QueryClient } from "@tanstack/react-query";
 import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
@@ -11,7 +12,6 @@ import { TanStackRouterDevtools } from "@tanstack/react-router-devtools";
 import { ThemeProvider } from "next-themes";
 import { SecurePageBoundary } from "../components/secure-page-boundary";
 import appCss from "../index.css?url";
-import { useI18n } from "../providers/i18n-provider";
 
 interface RouterAppContext {
 	queryClient: QueryClient;

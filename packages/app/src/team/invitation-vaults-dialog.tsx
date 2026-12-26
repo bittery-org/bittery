@@ -7,6 +7,7 @@ import {
 	DialogFooter,
 	DialogHeader,
 	DialogTitle,
+	Still,
 } from "@bittery/ui";
 import { useState } from "react";
 import type { OpenInvitation } from "./use-team";
@@ -65,7 +66,9 @@ function Wishes({
 			<p className="mb-1 text-ink-soft [overflow-wrap:anywhere]">
 				{invitation.email}
 			</p>
-			<WishedVaults wishes={vaults} onChange={setVaults} />
+			<Still isStill={isSaving}>
+				<WishedVaults wishes={vaults} onChange={setVaults} />
+			</Still>
 			<DialogFooter className="mt-1 phone:mt-auto">
 				<Button onClick={onClose} disabled={isSaving} className="phone:hidden">
 					{m.cancel()}

@@ -38,11 +38,12 @@ test("a Session is renewed while somebody works, also when the first answer is l
 			},
 		);
 		let renewals = 0;
+		let wasRenewed = false;
 		await context.route("**/api/v1/sessions/current/refresh", async (route) => {
 			renewals += 1;
 			if (renewals > 1) return route.continue();
 			// The Server has renewed the Session, and this Device does not hear of it.
-			await route.fetch();
+			wasRenewed = (await route.fetch()).ok();
 			await route.abort("connectionreset");
 		});
 		const refused: string[] = [];
@@ -78,6 +79,7 @@ test("a Session is renewed while somebody works, also when the first answer is l
 			}, MINUTE_MS);
 		await save("Meanwhile");
 		await expect.poll(() => renewals).toBe(2);
+		expect(wasRenewed).toBe(true);
 		await save("After");
 
 		expect(refused).toEqual([]);

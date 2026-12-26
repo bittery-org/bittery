@@ -1,7 +1,7 @@
+import { useI18n } from "@bittery/i18n/react";
 import { Button, Chooser } from "@bittery/ui";
 import { IconCheck, IconChevronDown } from "@bittery/ui/icons";
 import { type ReactNode, useState } from "react";
-import { useI18n } from "@/providers/i18n-provider";
 import type {
 	LoginToChange,
 	SaveAnswer,
@@ -53,37 +53,44 @@ export function SaveCard({
 	const isNew = content.type === "save" && !content.isSaved;
 	const { host } = content;
 	return (
+		// The page around it sees how high it is. So each question has the same height, whatever it is about.
 		// biome-ignore lint/a11y/noStaticElementInteractions: the key belongs to the buttons inside
 		<div
 			data-testid="save-card"
-			className="p-2"
+			className="flex h-53 flex-col p-2"
 			onKeyDown={({ key }) => {
 				if (key === "Escape") onAnswer({ type: "notNow" });
 			}}
 		>
-			<h1 className="font-semibold text-value">
-				{content.type === "change"
-					? m.save_change_title()
-					: content.type === "save" && content.isSaved
-						? m.save_where()
-						: m.save_title()}
-			</h1>
-			<p className="truncate text-ink-soft text-small">{host}</p>
-			{content.type === "change" ? (
-				<Changes content={content} chosen={login} onChoose={setLogin} />
-			) : (
-				<dl className="mt-2.5 rounded-in bg-well shadow-well">
-					{content.userName && (
-						<Fact name={m.item_step_username()}>
-							<span className="block truncate">{content.userName}</span>
-						</Fact>
-					)}
-					{content.type === "save" && (
-						<Fact name={m.vault()}>
-							<Places content={content} chosen={place} onChoose={setPlace} />
-						</Fact>
-					)}
-				</dl>
+			<div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">
+				<h1 className="font-semibold text-value">
+					{content.type === "change"
+						? m.save_change_title()
+						: content.type === "save" && content.isSaved
+							? m.save_where()
+							: m.save_title()}
+				</h1>
+				<p className="truncate text-ink-soft text-small">{host}</p>
+				{content.type === "change" ? (
+					<Changes content={content} chosen={login} onChoose={setLogin} />
+				) : (
+					<dl className="mt-2.5 rounded-in bg-well shadow-well">
+						{content.userName && (
+							<Fact name={m.item_step_username()}>
+								<span className="block truncate">{content.userName}</span>
+							</Fact>
+						)}
+						{content.type === "save" && (
+							<Fact name={m.vault()}>
+								<Places content={content} chosen={place} onChoose={setPlace} />
+							</Fact>
+						)}
+					</dl>
+				)}
+			</div>
+			{/* In sight whatever is above it, and that scrolls. */}
+			{content.type === "change" && (
+				<OtherPeople count={content.logins[login ?? -1]?.otherPeople} />
 			)}
 			{hasFailed && <Failed />}
 			<div className="mt-3 flex flex-wrap items-center justify-end gap-1.5">
@@ -183,8 +190,7 @@ function Places({
 			trigger={
 				<button
 					type="button"
-					// The frame grows with the card. Leave room for the list while it is open.
-					className="-my-1 flex w-full items-center gap-2 rounded-in py-1 text-left aria-expanded:mb-44"
+					className="-my-1 flex w-full items-center gap-2 rounded-in py-1 text-left"
 				>
 					{name}
 					<IconChevronDown className="text-ink-quiet" />
@@ -219,7 +225,6 @@ function Changes({
 					onChoose={onChoose}
 				/>
 			)}
-			<OtherPeople count={logins[chosen ?? -1]?.otherPeople} />
 		</div>
 	);
 }
@@ -228,7 +233,7 @@ function Changes({
 export function OtherPeople({ count = 0 }: { count?: number }) {
 	const { m } = useI18n();
 	return (
-		<p role="status" className="not-empty:mt-1.5">
+		<p role="status" className="text-small not-empty:mt-1.5">
 			{count === 1
 				? m.save_change_person()
 				: count > 1 && m.save_change_people({ count })}

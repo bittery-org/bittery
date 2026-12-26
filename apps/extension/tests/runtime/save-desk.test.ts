@@ -22,6 +22,7 @@ function setUp(times = {}) {
 		isThere: true,
 		accounts: [{ accountId: "a", access: "unlocked" }],
 		made: [] as object[],
+		looksForMs: 0,
 	};
 	let sessionChanged = () => {};
 	const client = {
@@ -49,6 +50,7 @@ function setUp(times = {}) {
 		}),
 		findWhatToSave: async (input: unknown) => {
 			asked.push(input);
+			await wait(state.looksForMs);
 			return state.answer;
 		},
 		suggestItemValues: async ({ written }: { written: unknown }) => {
@@ -84,6 +86,7 @@ function setUp(times = {}) {
 			refusedAfterMs: 60,
 			forgetAfterMs: 1_000,
 			undoForMs: 60,
+			saidAfterMs: 0,
 			...times,
 		},
 	);
@@ -365,4 +368,16 @@ test("junk from a page is no login", async () => {
 		send(junk);
 	await wait();
 	expect(asked).toEqual([]);
+});
+
+test("how long Core looks says nothing about what is saved", async () => {
+	for (const looksForMs of [0, 30]) {
+		const { state, shownIn, send } = setUp({ saidAfterMs: 60 });
+		state.looksForMs = looksForMs;
+		send(typed);
+		await wait(50);
+		expect(shownIn).toEqual([]);
+		await wait(50);
+		expect(shownIn.length).toBeGreaterThan(0);
+	}
 });

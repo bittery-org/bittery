@@ -1,8 +1,9 @@
+import { useI18n } from "@bittery/i18n/react";
 import { Button } from "@bittery/ui";
 import { IconCircleAlert, IconSmartphone } from "@bittery/ui/icons";
 import { useState } from "react";
-import { useI18n } from "@/providers/i18n-provider";
 import type { ListContent } from "@/runtime/list-messages";
+import { MenuRow } from "./menu-row";
 import { Failed, Logins, OtherPeople } from "./save-card";
 import type { Really } from "./use-seen";
 
@@ -36,26 +37,17 @@ export function CodeCard({
 					if (key === "Escape" || key === "ArrowUp") onClose();
 				}}
 			>
-				<button
-					type="button"
-					role="menuitem"
+				<MenuRow
+					sign={<IconSmartphone />}
+					signColor="text-brand"
+					title={m.code_set_up()}
+					note={
+						logins.length === 1 &&
+						only &&
+						m.code_for({ name: only.userName || only.title })
+					}
 					onClick={really(onRead)}
-					className="flex min-h-12 w-full items-center gap-2.5 rounded-in px-2 text-left outline-none hover:bg-hover focus-visible:bg-hover focus-visible:shadow-ring"
-				>
-					<span className="grid size-8 shrink-0 place-items-center rounded-in bg-quiet text-brand">
-						<IconSmartphone />
-					</span>
-					<span className="min-w-0 flex-1">
-						<span className="block truncate font-medium text-row leading-5">
-							{m.code_set_up()}
-						</span>
-						{logins.length === 1 && only && (
-							<span className="block truncate text-ink-soft text-small leading-4.5">
-								{m.code_for({ name: only.userName || only.title })}
-							</span>
-						)}
-					</span>
-				</button>
+				/>
 				<p
 					role={step.type === "notFound" ? "alert" : undefined}
 					className="flex items-center gap-2 px-2 pt-1 pb-1.5 text-ink-soft text-small"

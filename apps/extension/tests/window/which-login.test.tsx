@@ -1,16 +1,12 @@
 import { afterEach, expect, test } from "bun:test";
-import { cleanup, fireEvent, screen } from "@bittery/app/testing";
+import { cleanup, fireEvent, render, screen } from "@bittery/app/testing";
 import { I18nProvider } from "@bittery/i18n/react/browser";
-import { act } from "react";
-import { createRoot } from "react-dom/client";
+import type { ReactNode } from "react";
 import { CodeCard } from "../../src/list/code-card";
 import { SaveCard } from "../../src/list/save-card";
 import type { LoginToChange } from "../../src/runtime/save-messages";
 
-afterEach(() => {
-	cleanup();
-	document.body.replaceChildren();
-});
+afterEach(cleanup);
 
 const admin = (title: string, more: Partial<LoginToChange> = {}) => ({
 	title,
@@ -23,12 +19,7 @@ const admin = (title: string, more: Partial<LoginToChange> = {}) => ({
 const nothing = () => {};
 const really = (act: () => void) => act;
 
-async function show(card: React.ReactNode) {
-	const place = document.body.appendChild(document.createElement("div"));
-	await act(async () =>
-		createRoot(place).render(<I18nProvider>{card}</I18nProvider>),
-	);
-}
+const show = (card: ReactNode) => render(<I18nProvider>{card}</I18nProvider>);
 const save = (...logins: LoginToChange[]) =>
 	show(
 		<SaveCard
@@ -42,15 +33,15 @@ const save = (...logins: LoginToChange[]) =>
 const names = () =>
 	screen.getAllByRole("radio").map((it) => it.closest("label")?.textContent);
 
-test("two logins with the same user name in one vault are told apart by their titles", async () => {
+test("two logins with the same user name in one vault are told apart by their titles", () => {
 	const logins = [admin("Client North"), admin("Client South")];
-	await save(...logins);
+	save(...logins);
 	expect(names()).toEqual([
 		"Client Northadmin · Office",
 		"Client Southadmin · Office",
 	]);
-	document.body.replaceChildren();
-	await show(
+	cleanup();
+	show(
 		<CodeCard
 			content={{
 				type: "code",
@@ -68,15 +59,15 @@ test("two logins with the same user name in one vault are told apart by their ti
 	expect(names()[1]).toBe("Client Southadmin · Office");
 });
 
-test("a single login is named with its vault, and who else sees the change is said when it is chosen", async () => {
-	await save(admin("Client North"));
+test("a single login is named with its vault, and who else sees the change is said when it is chosen", () => {
+	save(admin("Client North"));
 	const card = () => screen.getByTestId("save-card").textContent;
 	expect(card()).toContain("Client North");
 	expect(card()).toContain("Office");
 	expect(screen.getByRole("status").textContent).toBe("");
-	document.body.replaceChildren();
+	cleanup();
 
-	await save(
+	save(
 		admin("Client North", { otherPeople: 1 }),
 		admin("Client South", { otherPeople: 3 }),
 	);

@@ -1,5 +1,8 @@
 import { deriveActiveAccountDisplayIdentity } from "@bittery/client-runtime/presentation";
-import { useRuntimeSession } from "@bittery/client-runtime/react";
+import {
+	useRuntimeClient,
+	useRuntimeSession,
+} from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
 import { Button, Menu, MenuContent, MenuTrigger } from "@bittery/ui";
 import { IconCircleAlert, IconRefresh } from "@bittery/ui/icons";
@@ -53,14 +56,23 @@ export function LoginPage({
 			{...givenUp}
 			returnTo={returnTo}
 			onOpen={open}
-			others={onAddAccount && <StillHere onAddAccount={onAddAccount} />}
+			others={
+				onAddAccount && <StillHere onAddAccount={onAddAccount} onOpen={open} />
+			}
 		/>
 	);
 }
 
 /** The Account on the page has ended. Whoever has others here goes on with one of them. */
-function StillHere({ onAddAccount }: { onAddAccount: () => void }) {
+function StillHere({
+	onAddAccount,
+	onOpen,
+}: {
+	onAddAccount: () => void;
+	onOpen: () => void;
+}) {
 	const { m } = useI18n();
+	const runtime = useRuntimeClient();
 	const { accounts, accountId } = useRuntimeSession();
 	const isThere = accounts.some((account) => account.accountId !== accountId);
 	return (
@@ -70,7 +82,15 @@ function StillHere({ onAddAccount }: { onAddAccount: () => void }) {
 					{m.unlock_other_account()}
 				</MenuTrigger>
 				<MenuContent align="start">
-					<OtherAccounts onAdd={onAddAccount} onChoose={(choose) => choose()} />
+					<OtherAccounts
+						onAdd={onAddAccount}
+						onChoose={(choose) => {
+							choose();
+							// Nobody has to open that one any more.
+							if (runtime.session().getSnapshot().state === "unlocked")
+								onOpen();
+						}}
+					/>
 				</MenuContent>
 			</Menu>
 		)

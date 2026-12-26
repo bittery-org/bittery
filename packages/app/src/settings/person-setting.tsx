@@ -12,6 +12,7 @@ import {
 	Input,
 	Question,
 	Row,
+	Still,
 } from "@bittery/ui";
 import { IconChevronDown, IconGlobe } from "@bittery/ui/icons";
 import { useState } from "react";
@@ -107,6 +108,12 @@ function PersonForm({ name, email }: { name: string; email: string }) {
 		const [field] = Object.keys(next);
 		document.getElementById(`setting-${field}`)?.focus();
 	};
+	const backToForm = () => {
+		setIsCodeSent(false);
+		setCode("");
+		setProblem({});
+		turnTo(undefined);
+	};
 	const saveName = async (): Promise<boolean> => {
 		const written = newName.trim();
 		if (written === name) return true;
@@ -124,12 +131,15 @@ function PersonForm({ name, email }: { name: string; email: string }) {
 			{ type: "email", newEmail: address, code: withCode },
 			withCode === null ? m.email_refused() : m.recover_code_wrong(),
 		);
+		const here = withCode === null ? "email" : "code";
 		if (outcome.type === "unknown")
-			return fail({ email: m.email_unknown({ email: address }) });
-		if (outcome.type === "wrongPassword")
+			return fail({ [here]: m.email_unknown({ email: address }) });
+		if (outcome.type === "wrongPassword") {
+			// Its field stands in the step before.
+			backToForm();
 			return fail({ password: m.error_master_password_wrong() });
-		if (outcome.type === "refused")
-			return fail({ [withCode === null ? "email" : "code"]: outcome.text });
+		}
+		if (outcome.type === "refused") return fail({ [here]: outcome.text });
 		if (outcome.type === "locked") return;
 		toast(m.email_changed({ email: address }));
 		try {
@@ -183,27 +193,23 @@ function PersonForm({ name, email }: { name: string; email: string }) {
 					{m.recover_code_text({ email: address })}
 				</SettingText>
 				<Field label={m.email_code()} error={problem.code}>
-					<div id="setting-code" data-testid="code-input">
-						<DigitsInput
-							label={m.email_code()}
-							value={code}
-							autoFocus
-							isInvalid={problem.code !== undefined}
-							onChange={(next) => {
-								setProblem({});
-								setCode(next);
-							}}
-						/>
+					<div data-testid="code-input">
+						<Still isStill={saving.isRunning}>
+							<DigitsInput
+								label={m.email_code()}
+								value={code}
+								isInvalid={problem.code !== undefined}
+								onChange={(next) => {
+									setProblem({});
+									setCode(next);
+								}}
+							/>
+						</Still>
 					</div>
 				</Field>
 				<SettingEnd>
 					<Button
-						onClick={() => {
-							setIsCodeSent(false);
-							setCode("");
-							setProblem({});
-							turnTo(undefined);
-						}}
+						onClick={backToForm}
 						disabled={saving.isRunning}
 						className="phone:hidden"
 					>
@@ -229,53 +235,53 @@ function PersonForm({ name, email }: { name: string; email: string }) {
 			}
 			data-testid="person-form"
 		>
-			<Field label={m.sign_up_name()} error={problem.name}>
-				<Input
-					id="setting-name"
-					data-first-focus
-					autoComplete="name"
-					maxLength={100}
-					value={newName}
-					onValueChange={(next) => {
-						if (saving.isRunning) return;
-						setProblem({});
-						setNewName(next);
-					}}
-				/>
-			</Field>
-			<Field
-				label={m.sign_in_email()}
-				hint={isTravelling ? m.travel_first_email() : m.sign_up_email_hint()}
-				error={problem.email}
-			>
-				<Input
-					id="setting-email"
-					disabled={isTravelling}
-					type="email"
-					autoComplete="email"
-					autoCapitalize="off"
-					value={newEmail}
-					onValueChange={(next) => {
-						if (saving.isRunning) return;
-						setProblem({});
-						setNewEmail(next);
-					}}
-				/>
-			</Field>
-			{isNewEmail && (
-				<>
-					<MasterPasswordField
-						id="setting-password"
-						value={masterPassword}
-						onChange={(next) => {
+			<Still isStill={saving.isRunning}>
+				<Field label={m.sign_up_name()} error={problem.name}>
+					<Input
+						id="setting-name"
+						data-first-focus
+						autoComplete="name"
+						maxLength={100}
+						value={newName}
+						onValueChange={(next) => {
 							setProblem({});
-							setMasterPassword(next);
+							setNewName(next);
 						}}
-						error={problem.password}
 					/>
-					<SettingText>{m.setting_kit_ends()}</SettingText>
-				</>
-			)}
+				</Field>
+				<Field
+					label={m.sign_in_email()}
+					hint={isTravelling ? m.travel_first_email() : m.sign_up_email_hint()}
+					error={problem.email}
+				>
+					<Input
+						id="setting-email"
+						disabled={isTravelling}
+						type="email"
+						autoComplete="email"
+						autoCapitalize="off"
+						value={newEmail}
+						onValueChange={(next) => {
+							setProblem({});
+							setNewEmail(next);
+						}}
+					/>
+				</Field>
+				{isNewEmail && (
+					<>
+						<MasterPasswordField
+							id="setting-password"
+							value={masterPassword}
+							onChange={(next) => {
+								setProblem({});
+								setMasterPassword(next);
+							}}
+							error={problem.password}
+						/>
+						<SettingText>{m.setting_kit_ends()}</SettingText>
+					</>
+				)}
+			</Still>
 			<SettingEnd>
 				<Button
 					onClick={close}

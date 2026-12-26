@@ -1,7 +1,7 @@
+import { useI18n } from "@bittery/i18n/react";
 import { cn, IconButton, StepMarks, Wordmark } from "@bittery/ui";
 import { IconChevronLeft } from "@bittery/ui/icons";
 import { type ReactNode, useEffect } from "react";
-import { useI18n } from "@/providers/i18n-provider";
 
 /** Before somebody is in: the name of Bittery, one question, and its button at the bottom. */
 export function Door({
