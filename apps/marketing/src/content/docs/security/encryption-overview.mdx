@@ -16,7 +16,7 @@ Bittery uses industry-standard cryptographic primitives, composed carefully to p
 | **Symmetric encryption** | AES-256-GCM (`AES-GCM-AAD-V1` format) | Vault items, vault keys, private keys |
 | **Key derivation** | PBKDF2-SHA256 (600k iter) | Derive keys from master password |
 | **Key expansion** | HKDF-SHA256 | Split derived key into auth + unlock keys |
-| **Asymmetric encryption** | RSA-4096 OAEP | Vault sharing between users |
+| **Asymmetric encryption** | HPKE with X25519 and ML-KEM-768 | Vault sharing between users |
 | **Authentication** | SRP-6a | Password-authenticated key exchange |
 | **Login hardening** | KDF policy + local pinning | Detect and block KDF downgrade/tampering |
 
@@ -55,17 +55,19 @@ Clients enforce:
 3. `salt` format and length must be valid
 4. After first successful login, pinned values are stored locally and future downgrades/changes are rejected
 
-## RSA-4096 for Sharing
+## X25519 and ML-KEM for Sharing
 
 When you share a vault with another user:
 
-1. The vault key is encrypted with the **recipient's RSA-4096 public key**
+1. The vault key is encrypted with the **recipient's public key**, which joins X25519 and ML-KEM-768
 2. Only the recipient's corresponding **private key** (which is encrypted with their own Master Unlock Key) can decrypt it
 3. The sharing user never has access to the recipient's private key
 
 The server names the public key of the recipient. What that means, and how to check it, is in [Zero-Knowledge Architecture](/docs/security/zero-knowledge).
 
 This means vault sharing works without exposing any party's master password or encryption keys.
+
+Somebody could copy a database today and wait for a quantum computer. ML-KEM is made to withstand one, and X25519 stands beside it because ML-KEM is still young. The vault key stays secret as long as one of the two holds. This protects the keys of shared vaults. It does not make everything in Bittery safe from a quantum computer: the sign-in, passkeys and the connection to the browser extension use older methods.
 
 ## Implementation
 

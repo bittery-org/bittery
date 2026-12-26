@@ -154,7 +154,7 @@ impl Runtime {
         let key = vault_key_of(state, material, operation);
         let key = key.as_ref().map(|key| key.as_slice());
         for (item_id, overlay) in overlays_of(state, operation) {
-            let own = decrypt_overlay(material, key, operation, &item_id, &overlay)?;
+            let own = decrypt_overlay(state, material, key, operation, &item_id, &overlay)?;
             let current = changed.current_item(&item_id).map(|(item, _)| item);
             if current.is_some() && operation.target.item_id().is_none() {
                 // It is there, and only others of its Import are lost.
@@ -263,7 +263,7 @@ fn refused_drafts(
         .map(|(item_id, overlay)| {
             let key = key.as_ref().map(|key| key.as_slice());
             Ok(ImportItemDraft {
-                draft: decrypt_overlay(material, key, refused, &item_id, &overlay)?,
+                draft: decrypt_overlay(state, material, key, refused, &item_id, &overlay)?,
                 favorite: starred(&item_id),
             })
         })
@@ -327,7 +327,7 @@ fn unsaved_change(
     let overlays = overlays_of(state, operation);
     let item = |(item_id, overlay): (String, ItemOverlay)| {
         let key = key.as_ref().map(|key| key.as_slice());
-        let content = decrypt_overlay(material, key, operation, &item_id, &overlay);
+        let content = decrypt_overlay(state, material, key, operation, &item_id, &overlay);
         UnsavedItem {
             title: content.ok().map(|content| content.title().to_owned()),
             item_id,

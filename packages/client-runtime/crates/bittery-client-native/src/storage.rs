@@ -2,7 +2,7 @@
 
 use async_trait::async_trait;
 use bittery_client_core::{
-    validate_native_sqlite_schema, PlatformStorageArea, PlatformStorageRequest,
+    secret_json, validate_native_sqlite_schema, PlatformStorageArea, PlatformStorageRequest,
     PlatformStorageResponse, RuntimeError, RuntimeErrorCode, SecretString,
     SerializedPlatformStorageExecutor,
 };
@@ -203,14 +203,7 @@ impl SerializedPlatformStorageExecutor for NativePlatformStorage {
                     PlatformStorageResponse::Done
                 }
             };
-            let mut bytes = Zeroizing::new(Vec::new());
-            serde_json::to_writer(&mut *bytes, &response).map_err(|_| unavailable())?;
-            String::from_utf8(std::mem::take(&mut *bytes))
-                .map(Zeroizing::new)
-                .map_err(|error| {
-                    drop(Zeroizing::new(error.into_bytes()));
-                    unavailable()
-                })
+            secret_json(&response).map(Zeroizing::new).map_err(|_| unavailable())
         }).await.map_err(|_| unavailable())?
     }
 }

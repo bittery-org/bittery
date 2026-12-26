@@ -171,7 +171,7 @@ pub(super) fn open_shown_change(
     let mut keys = VaultKeys::new();
     let key = vault_key(&mut keys, state, material, change.operation.vault_id());
     let (operation, item_id) = (change.operation, &change.item_id);
-    decrypt_overlay(material, key, operation, item_id, &change.overlay).ok()
+    decrypt_overlay(state, material, key, operation, item_id, &change.overlay).ok()
 }
 
 /// Whether nothing about this Vault changed, neither its key nor the names of its Members.
@@ -397,7 +397,7 @@ fn show_change<'a>(
     let vault_id = operation.vault_id();
     state.vault(vault_id)?;
     let key = vault_key(keys, state, material, vault_id);
-    let data = decrypt_overlay(material, key, operation, &change.item_id, overlay).ok()?;
+    let data = decrypt_overlay(state, material, key, operation, &change.item_id, overlay).ok()?;
     let account_id = &state.account_id;
     let mut shown = PublicItemDraft::from(&data);
     let has_totp = shown.hide_totp_key();

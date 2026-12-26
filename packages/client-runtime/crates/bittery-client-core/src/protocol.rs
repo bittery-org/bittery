@@ -3723,6 +3723,8 @@ pub enum RuntimeErrorCode {
     /// These are not the credentials of an Account. The Server does not say which part is wrong, or
     /// whether the email has an Account.
     CredentialsRejected,
+    /// The new master password is the current one, maybe in another spelling. Nothing was sent.
+    MasterPasswordUnchanged,
     /// The password was right, and an administrator has locked the Account. This Device then keeps
     /// nothing of it.
     AccountLocked,

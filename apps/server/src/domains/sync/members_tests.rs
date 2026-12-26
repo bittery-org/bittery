@@ -5,7 +5,8 @@ use sqlx::query;
 
 use crate::test_support::{
     assign_user_to_team, authenticated_json_headers, seed_team, seed_user, seed_vault,
-    seed_vault_key, with_api_test_app_state, with_test_config, ApiTestApp, ApiTestResponse,
+    seed_vault_key, vault_key_for_member, with_api_test_app_state, with_test_config, ApiTestApp,
+    ApiTestResponse,
 };
 
 const BOOTSTRAP: &str = "/api/v1/sync/bootstrap?phase=vaults";
@@ -72,7 +73,7 @@ async fn every_member_hears_who_comes_and_goes_and_who_changed() {
         let mut cursor = start.body["syncCursor"]["id"].as_str().unwrap().to_owned();
 
         let mia = "/api/v1/vaults/shared_vault/members/mia";
-        let key = json!({ "role": "member", "encryptedVaultKey": "for-mia", "vaultKeyVersion": 1 });
+        let key = json!({ "role": "member", "encryptedVaultKey": vault_key_for_member("for-mia"), "vaultKeyVersion": 1 });
         let email = json!({
             "newEmail": "karla@example.com",
             "srpSalt": "aa", "srpVerifier": "bb", "encryptedPrivateKey": "private",
@@ -131,7 +132,7 @@ async fn sixty_vaults_with_twenty_people_fit_into_one_page() {
         for statement in [
             "INSERT INTO \"user\" (id, name, email, srp_salt, srp_verifier, public_key, encrypted_private_key, kdf_algorithm, kdf_iterations, kdf_schema_version) SELECT 'user_' || lpad(n::text, 27, '0'), 'Person Number ' || n, 'person.number.' || n || '@company.example.com', 's', 'v', 'p', 'k', 'pbkdf2-sha256', 600000, 1 FROM generate_series(1, 20) n",
             "INSERT INTO vault (id, name, type, created_by_id) SELECT 'vault_' || lpad(n::text, 26, '0'), 'Customer ' || n, 'team', (SELECT min(id) FROM \"user\") FROM generate_series(1, 60) n",
-            "INSERT INTO vault_key (id, vault_id, user_id, encrypted_vault_key, role) SELECT v.id || u.id, v.id, u.id, repeat('k', 700), 'member' FROM vault v CROSS JOIN \"user\" u",
+            "INSERT INTO vault_key (id, vault_id, user_id, encrypted_vault_key, role) SELECT v.id || u.id, v.id, u.id, repeat('k', 1565), 'member' FROM vault v CROSS JOIN \"user\" u",
         ] {
             query(statement).execute(&app.pool).await.unwrap();
         }

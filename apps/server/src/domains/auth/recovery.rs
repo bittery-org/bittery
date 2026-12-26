@@ -299,12 +299,14 @@ async fn load_recovery_data(
     .map_err(|error| database_error(error, "Failed to load recovery account"))
 }
 
+/// Only the keys that a new master password has to wrap again. One that somebody wrapped for the public key of
+/// this User stays as it is, and there can be thousands of them.
 async fn load_recovery_vault_keys(
     pool: &PgPool,
     user_id: &str,
 ) -> Result<Vec<RecoveryVaultKeyResponse>, AppError> {
     let rows = query_as::<_, DbRecoveryVaultKeyRow>(
-        "SELECT vk.vault_id, vk.encrypted_vault_key, v.created_by_id FROM vault_key vk INNER JOIN vault v ON v.id = vk.vault_id WHERE vk.user_id = $1 ORDER BY vk.created_at DESC",
+        "SELECT vk.vault_id, vk.encrypted_vault_key, v.created_by_id FROM vault_key vk INNER JOIN vault v ON v.id = vk.vault_id WHERE vk.user_id = $1 AND vk.encrypted_vault_key LIKE '{%' ORDER BY vk.created_at DESC",
     )
     .bind(user_id)
     .fetch_all(pool)

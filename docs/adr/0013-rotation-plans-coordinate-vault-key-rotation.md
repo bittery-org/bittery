@@ -1,6 +1,6 @@
 # Rotation plans coordinate Vault key rotation
 
-Amended 2026-12-23: losing access and replacing the key are two steps. Core seals and shares only under a key that is confirmed. Amended 2026-12-25: a person's own Vault does not trust the first key.
+Amended 2026-12-23: losing access and replacing the key are two steps. Core seals and shares only under a key that is confirmed. Amended 2026-12-25: a person's own Vault does not trust the first key. Amended 2026-12-26: a Member's wrapped key is bound to its Vault, User and version.
 
 **Losing access is immediate.** Leaving a Team, being removed from a Team or Vault, and deleting an Account are each one Server transaction. It deletes the wrapped Vault keys of that User, hands Vaults over to the remaining Member with the highest role, revokes Sessions where the Team membership ends, writes audit and Sync events, one audit entry for each handover, and marks every Vault that other Members still use as due for a new key. Nothing about encryption can delay or block it.
 
@@ -17,7 +17,7 @@ Rotation replaces keys, not content: it raises the Vault's key version but no It
 A replacement is confirmed in one of three ways:
 
 - It is wrapped under the person's own master unlock key, and its version is not lower than that of the trusted key. Nobody else can make such a wrapped key.
-- A Member's wrapped key comes from the Server as it is. So the new key has to open Items that this Device had, to the same content. At least two have to agree, and at least half of the most Items the Vault had here since the last confirmed key. One that differs is a refusal. Items that were deleted or edited say nothing, and leaving them out first does not lower the number.
+- A Member's wrapped key opens only for its Vault, its User and its version ([ADR 0019](0019-vault-keys-for-people-use-x25519-and-ml-kem.md)), but it does not say who made it. So the new key has to open Items that this Device had, to the same content. At least two have to agree, and at least half of the most Items the Vault had here since the last confirmed key. One that differs is a refusal. Items that were deleted or edited say nothing, and leaving them out first does not lower the number.
 - The person confirms it after asking whoever manages the Vault. The request names the key they were shown.
 
 **The person's own Vault does not trust the first key.** Whoever makes a Vault wraps its key under their own master unlock key. A key that is wrapped for their public key could come from anybody, also from the Server. So in a Vault that no other person owns, such a key counts only if the person says yes to it, or if it opens the same Items as a key that they made or said yes to. It does not help that the Vault belonged to somebody else a moment ago, because only the Server says so. This is right for somebody who took a Vault over after its owner left, and for an owner whose admin replaced the key: a new device asks them once, until they replace the key themselves. Whose Vault it is and who is in it comes from the Server. So a Vault that it shows as owned by somebody else still starts with the first key, and the person sees that owner.

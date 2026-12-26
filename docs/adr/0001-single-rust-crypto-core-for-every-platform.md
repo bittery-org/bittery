@@ -1,7 +1,7 @@
 # All cryptography lives in one Rust core, compiled per platform
 
-Every primitive — PBKDF2/HKDF derivation, `AES-GCM-AAD-V1`, RSA-4096-OAEP, SRP-6a, Secret
-Key generation — is implemented once in `packages/crypto/core/crates/bittery-crypto-core`.
+Every primitive — PBKDF2/HKDF derivation, `AES-GCM-AAD-V1`, SRP-6a, Secret Key generation, and what
+wraps a Vault key for a person ([ADR 0019](0019-vault-keys-for-people-use-x25519-and-ml-kem.md)) — is implemented once in `packages/crypto/core/crates/bittery-crypto-core`.
 Every client reaches it through the Runtime ([ADR 0014](0014-evolve-the-existing-product-around-a-shared-rust-runtime.md)):
 web and the extension as WASM in a worker, desktop, Android and iOS as native code. The Rust server uses a direct
 crate dependency. No JavaScript

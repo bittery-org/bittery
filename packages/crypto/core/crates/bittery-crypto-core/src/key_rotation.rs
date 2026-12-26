@@ -5,10 +5,12 @@
 //! with a new key to ensure the removed member cannot decrypt future data.
 
 use crate::encryption::{
-    decrypt, decrypt_with_aad, encrypt_with_aad, generate_encryption_key, AadContext, EncryptedData,
+    decrypt_with_aad, encrypt_with_aad, generate_encryption_key, AadContext, EncryptedData,
+    ALGORITHM,
 };
 use crate::error::CryptoError;
-use crate::rsa::{rsa_decrypt, rsa_encrypt};
+use crate::sharing_key::{unwrap_key, wrap_key};
+use crate::unlock_handover::joined;
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
@@ -44,7 +46,10 @@ pub const VAULT_KEY_WRAP_ENTITY_TYPE: &str = "vault_key";
 /// Fixed purpose for MUK-wrapped vault keys.
 pub const VAULT_KEY_WRAP_PURPOSE: &str = "vault-key-wrap";
 
-/// Context metadata for MUK-wrapped vault keys.
+/// Label of vault keys that are wrapped for a public key.
+const MEMBER_WRAP_LABEL: &[u8] = b"bittery-vault-key-wrap-v1";
+
+/// What a wrapped Vault key is bound to, whether a master unlock key or a public key wraps it.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct VaultKeyWrapContext {
@@ -77,6 +82,16 @@ impl VaultKeyWrapContext {
             user_id: self.user_id.clone(),
         }
     }
+
+    /// The same facts for a key that is wrapped for a public key, see ADR 0019.
+    fn to_info(&self) -> Result<Vec<u8>, CryptoError> {
+        joined(&[
+            MEMBER_WRAP_LABEL,
+            self.vault_id.as_bytes(),
+            self.user_id.as_bytes(),
+            &self.key_version.to_be_bytes(),
+        ])
+    }
 }
 
 /// JSON payload stored in `encryptedVaultKey` for owner/MUK wrapping.
@@ -93,45 +108,22 @@ pub fn generate_new_vault_key() -> [u8; 32] {
     generate_encryption_key()
 }
 
-/// Encrypt a vault key with a member's RSA public key
-///
-/// # Arguments
-/// * `vault_key` - 32-byte vault encryption key
-/// * `member_public_key` - PEM-encoded RSA public key
-///
-/// # Returns
-/// Base64-encoded RSA ciphertext
+/// Wraps a Vault key for the public key of a person. It opens only in this context.
 pub fn encrypt_vault_key_for_member(
     vault_key: &[u8],
-    member_public_key: &str,
+    public_key: &str,
+    context: &VaultKeyWrapContext,
 ) -> Result<String, CryptoError> {
-    rsa_encrypt(&Zeroizing::new(BASE64.encode(vault_key)), member_public_key)
+    wrap_key(vault_key, public_key, &context.to_info()?)
 }
 
-/// Opens the existing RSA member wrapper through its encrypted private-key envelope.
-/// The optional private-key context preserves the existing crypto API contract.
-/// No plaintext PEM or intermediate base64 key survives an error return.
-pub fn decrypt_rsa_wrapped_key(
-    ciphertext: &str,
-    encrypted_private_key: &EncryptedData,
-    private_key_wrapping_key: &[u8],
-    private_key_context: Option<&AadContext>,
-) -> Result<Vec<u8>, CryptoError> {
-    let private_key = Zeroizing::new(match private_key_context {
-        Some(context) => {
-            decrypt_with_aad(encrypted_private_key, private_key_wrapping_key, context)?
-        }
-        None => decrypt(encrypted_private_key, private_key_wrapping_key)?,
-    });
-    let unwrapped = Zeroizing::new(rsa_decrypt(ciphertext, &private_key)?);
-    let decoded = Zeroizing::new(BASE64.decode(unwrapped.as_bytes())?);
-    if decoded.len() != 32 {
-        return Err(CryptoError::InvalidKeyLength {
-            expected: 32,
-            actual: decoded.len(),
-        });
-    }
-    Ok(decoded.to_vec())
+/// Opens what somebody wrapped for the public key of this person. It does not say who that was.
+pub fn decrypt_vault_key_for_member(
+    wrapped: &str,
+    private_key: &str,
+    context: &VaultKeyWrapContext,
+) -> Result<Zeroizing<[u8; 32]>, CryptoError> {
+    unwrap_key(wrapped, private_key, &context.to_info()?)
 }
 
 /// Encrypt a vault key with AES-GCM (for the owner using Master Unlock Key)
@@ -155,6 +147,25 @@ pub fn encrypt_vault_key_with_muk(
         context: wrap_context.clone(),
     })
     .map_err(|e| CryptoError::Encryption(format!("JSON serialization failed: {}", e)))
+}
+
+/// Whether this is what `encrypt_vault_key_with_muk` writes, in the same spelling. Only its owner
+/// learns whether it opens.
+pub fn is_muk_wrapped_vault_key(wrapped_json: &str) -> bool {
+    const SEALED_BYTES: usize = 44 + 16; // Base64 of the 32 bytes, and the tag.
+    const IV_BYTES: usize = 12;
+    let holds = |text: &str, bytes: usize| {
+        let decoded = BASE64.decode(text);
+        decoded.is_ok_and(|decoded| decoded.len() == bytes)
+    };
+    let wrapped = serde_json::from_str::<WrappedVaultKeyData>(wrapped_json);
+    wrapped.is_ok_and(|wrapped| {
+        wrapped.context.purpose == VAULT_KEY_WRAP_PURPOSE
+            && wrapped.encrypted.algorithm == ALGORITHM
+            && holds(&wrapped.encrypted.ciphertext, SEALED_BYTES)
+            && holds(&wrapped.encrypted.iv, IV_BYTES)
+            && serde_json::to_string(&wrapped).is_ok_and(|written| written == wrapped_json)
+    })
 }
 
 /// Decrypt and validate a vault key wrapped with MUK + AAD context.
@@ -246,7 +257,7 @@ pub fn rewrap_attachment_key(
 mod tests {
     use super::*;
     use crate::encryption::decrypt;
-    use crate::rsa::{generate_rsa_key_pair, rsa_decrypt};
+    use crate::sharing_key::generate_sharing_key_pair;
 
     #[test]
     fn test_generate_new_vault_key() {
@@ -259,14 +270,28 @@ mod tests {
     }
 
     #[test]
-    fn test_encrypt_vault_key_for_member() {
-        let key_pair = generate_rsa_key_pair().unwrap();
+    fn a_vault_key_for_a_member_opens_only_where_it_belongs() {
+        let pair = generate_sharing_key_pair().unwrap();
         let vault_key = generate_new_vault_key();
-
-        let encrypted = encrypt_vault_key_for_member(&vault_key, &key_pair.public_key).unwrap();
-        let decrypted = rsa_decrypt(&encrypted, &key_pair.private_key).unwrap();
-
-        assert_eq!(decrypted, BASE64.encode(vault_key));
+        let context = VaultKeyWrapContext::new("vault-1", "user-1", 3);
+        let wrapped = encrypt_vault_key_for_member(&vault_key, &pair.public_key, &context).unwrap();
+        let open = |vault_id, user_id, version| {
+            let context = VaultKeyWrapContext::new(vault_id, user_id, version);
+            decrypt_vault_key_for_member(&wrapped, &pair.private_key, &context)
+        };
+        assert_eq!(*open("vault-1", "user-1", 3).unwrap(), vault_key);
+        for (vault_id, user_id, version) in [
+            ("vault-2", "user-1", 3),
+            ("vault-1", "user-2", 3),
+            ("vault-1", "user-1", 2),
+            ("vault-1", "user-1", 4),
+            // The same letters, with another border between the two.
+            ("vault-1u", "ser-1", 3),
+            ("", "", 0),
+        ] {
+            let opened = open(vault_id, user_id, version);
+            assert!(opened.is_err(), "{vault_id} {user_id} {version}");
+        }
     }
 
     #[test]
@@ -286,6 +311,26 @@ mod tests {
         // Context mismatch must fail.
         let wrong_context = VaultKeyWrapContext::new("vault-2", "user-1", 3);
         assert!(decrypt_vault_key_with_muk(&encrypted_json, &muk, &wrong_context).is_err());
+    }
+
+    #[test]
+    fn a_key_under_a_master_unlock_key_has_one_form() {
+        let context = VaultKeyWrapContext::new("vault-1", "user-1", 3);
+        let wrapped = encrypt_vault_key_with_muk(&[7; 32], &[8; 32], &context).unwrap();
+        assert!(is_muk_wrapped_vault_key(&wrapped));
+        let short = encrypt_vault_key_with_muk(&[7; 16], &[8; 32], &context).unwrap();
+        for foreign in [
+            String::new(),
+            "{}".into(),
+            short,
+            format!(" {wrapped}"),
+            wrapped.replacen(":", ": ", 1),
+            wrapped.replacen('{', r#"{"more":1,"#, 1),
+            wrapped.replace("AES-GCM-AAD-V1", "AES-GCM"),
+            wrapped.replace(VAULT_KEY_WRAP_PURPOSE, "something-else"),
+        ] {
+            assert!(!is_muk_wrapped_vault_key(&foreign), "{foreign}");
+        }
     }
 
     fn item_context(item_id: &str) -> AadContext {

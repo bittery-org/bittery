@@ -348,7 +348,7 @@ impl AuthHttpClient<'_> {
             self.endpoint(path)?.into(),
             headers,
             body,
-            VAULT_KEY_RESPONSE_BYTES,
+            PAGE_RESPONSE_BYTES,
         ))
     }
 }

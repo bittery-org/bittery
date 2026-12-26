@@ -39,8 +39,8 @@ import {
 const WEB_ORIGIN = "http://localhost:3011";
 const EMPTY_API_ORIGIN = "http://localhost:3020";
 
-/** Key generation, SRP and PBKDF2 run before any assertion. */
-const SIGNUP_BUDGET_MS = 240000;
+/** SRP and PBKDF2 run before any assertion. */
+const SIGNUP_BUDGET_MS = 120000;
 
 const sql = (statement: string) => runE2eSql(statement, EMPTY_E2E_DATABASE);
 

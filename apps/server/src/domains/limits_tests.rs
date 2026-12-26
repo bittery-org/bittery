@@ -272,9 +272,9 @@ async fn the_keys_of_a_person_have_a_size() {
             body[field] = value.into();
             body
         };
-        assert_eq!(ask(with("encryptedMasterKey", "k".repeat(16 * 1024))).await, StatusCode::OK);
+        assert_eq!(ask(with("encryptedMasterKey", "k".repeat(1024))).await, StatusCode::OK);
         for field in ["encryptedMasterKey", "recoveryKeyHint"] {
-            let refused = ask(with(field, "k".repeat(16 * 1024 + 1))).await;
+            let refused = ask(with(field, "k".repeat(1025))).await;
             assert_eq!(refused, StatusCode::BAD_REQUEST, "{field}");
         }
         let path = "/api/v1/auth/login-attempts";

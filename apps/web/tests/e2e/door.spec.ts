@@ -23,7 +23,7 @@ import {
 	VAULT_READY_TIMEOUT_MS,
 } from "../fixtures/vault";
 
-/** Signup, key generation and several browsers. */
+/** Signup and several browsers. */
 const TEST_BUDGET_MS = 420_000;
 const ORIGIN = "http://localhost:3011";
 const WHOLE_ADDRESS = `${ORIGIN}/open#${E2E_DOOR_KEY}`;

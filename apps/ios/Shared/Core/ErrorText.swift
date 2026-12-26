@@ -26,6 +26,7 @@ extension RuntimeErrorCode {
 		case .invariantViolation: .mobileErrorUnexpected
 		case .recipientKeyChanged: .errorRecipientKeyChanged
 		case .credentialsRejected: .errorMasterPasswordWrong
+		case .masterPasswordUnchanged: .errorMasterPasswordUnchanged
 		case .accountDeleted: .errorAccountDeleted
 		case .notApplied: .errorNotApplied
 		case .outcomeUnknown: .errorOutcomeUnknown

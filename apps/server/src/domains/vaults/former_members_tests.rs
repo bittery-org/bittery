@@ -7,7 +7,7 @@ use crate::{
     jobs::sql::cleanup_former_members,
     test_support::{
         assign_user_to_team, authenticated_json_headers, seed_item, seed_team, seed_user,
-        seed_vault, seed_vault_key, with_api_test_app, ApiTestApp,
+        seed_vault, seed_vault_key, vault_key_for_member, with_api_test_app, ApiTestApp,
     },
 };
 
@@ -120,7 +120,7 @@ async fn somebody_who_joins_the_vault_again_is_taken_off() {
         send(&app, "alice", Method::DELETE, BOB, None, &[]).await;
         assert_eq!(former(&app, "alice").await.len(), 1);
 
-        let key = json!({ "role": "member", "encryptedVaultKey": "new", "vaultKeyVersion": 1 });
+        let key = json!({ "role": "member", "encryptedVaultKey": vault_key_for_member("new"), "vaultKeyVersion": 1 });
         let added = send(&app, "alice", Method::PUT, BOB, Some(key), &[]).await;
         assert_eq!(added.0, StatusCode::OK, "{}", added.1);
         assert!(former(&app, "alice").await.is_empty());

@@ -42,6 +42,7 @@ mod test_fixtures;
 mod tests;
 
 pub use new_password::{NewPassword, NewPasswordStrength, PasswordRecipe};
+pub use wire::secret_json;
 pub use words::WordLanguage;
 
 pub mod server_contract {

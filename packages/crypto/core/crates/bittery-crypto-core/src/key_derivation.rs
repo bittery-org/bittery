@@ -9,7 +9,7 @@ use sha2::Sha256;
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 use crate::error::CryptoError;
-use crate::identity::normalize_email;
+use crate::identity::{normalize_email, normalize_password};
 use crate::kdf_policy::{validate_kdf_profile, KdfProfile};
 
 /// Key length in bytes (256 bits)
@@ -48,7 +48,8 @@ impl std::fmt::Debug for DerivedKeys {
 /// `DerivedKeys` containing auth_key and master_unlock_key
 ///
 /// # Algorithm
-/// 1. Combine with length prefixes to avoid concatenation collisions
+/// 1. Bring the password into one spelling, and combine with length prefixes to avoid concatenation
+///    collisions
 /// 2. PBKDF2(SHA-256, `profile.iterations`) with email.lowercase() as salt
 /// 3. HKDF(SHA-256) with different info strings for each key
 pub fn derive_keys(
@@ -68,7 +69,8 @@ pub fn derive_keys(
 
 /// Derive the intermediate 32-byte master key from password + secret key
 ///
-/// This is the PBKDF2 step used before HKDF key splitting. The `algorithm` and
+/// Every way to use a master password comes through here, so this is the one place that brings it into
+/// one spelling. This is the PBKDF2 step used before HKDF key splitting. The `algorithm` and
 /// `iterations` are threaded in by the caller so the KDF stays agile; today only
 /// `pbkdf2-sha256` is supported (Argon2id is reserved for a future schema).
 pub fn derive_master_key(
@@ -80,6 +82,7 @@ pub fn derive_master_key(
     validate_kdf_profile(profile, None)?;
 
     // Combine with length prefixes: [len(password)][password][len(secret)][secret]
+    let account_password = normalize_password(account_password);
     let password_bytes = account_password.as_bytes();
     let secret_bytes = secret_key.as_bytes();
     let password_len = u32::try_from(password_bytes.len())
@@ -198,6 +201,35 @@ mod tests {
             STANDARD.encode(keys.master_unlock_key),
             "o3TQ32pQg8cRvihBOAZxiA+Hz+7+o4wqWSlt4s0McNo="
         );
+    }
+
+    /// Calculated in Python from the description in `docs/kdf-policy.md`.
+    #[test]
+    fn both_spellings_of_a_password_give_the_same_fixed_keys() {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+
+        for password in [
+            " Gr\u{fc}\u{df}e aus K\u{f6}ln \u{c5} fi 12 ",
+            " Gru\u{308}\u{df}e aus Ko\u{308}ln \u{212b} \u{fb01} \u{ff11}\u{ff12} ",
+        ] {
+            let keys = derive_keys(
+                password,
+                "A3-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX",
+                "test@example.com",
+                &current_kdf_profile(),
+            )
+            .unwrap();
+            assert_eq!(
+                STANDARD.encode(keys.auth_key),
+                "ryoQUkgQDHXPFFAVfZkvcRbHzuPx+k9en7aGZCpUvKQ=",
+                "{password:?}"
+            );
+            assert_eq!(
+                STANDARD.encode(keys.master_unlock_key),
+                "Y4xKzTYoAGCrdk5yHEFKDOVRt5zW73qPDoMFrDCnweg=",
+                "{password:?}"
+            );
+        }
     }
 
     #[test]

@@ -640,6 +640,112 @@ async fn another_device_opens_with_the_new_master_password() {
     assert_eq!(items(&other.runtime, &other_account).len(), 1);
 }
 
+/// One keyboard writes an "ü" as one character and another one as two.
+#[tokio::test]
+async fn both_spellings_of_a_master_password_open_the_same_account() {
+    const FIRST: [&str; 2] = [
+        "Gr\u{fc}\u{df}e aus K\u{f6}ln",
+        "Gru\u{308}\u{df}e aus Ko\u{308}ln",
+    ];
+    const SECOND: [&str; 2] = ["\u{c5}ngstr\u{f6}m ", "\u{212b}ngstro\u{308}m "];
+    const THIRD: [&str; 2] = ["Stra\u{df}enb\u{e4}ume", "Stra\u{df}enba\u{308}ume"];
+    for (here, there) in [(0, 1), (1, 0)] {
+        let server = SetupServer::new();
+        let device = Device::new(&server).await;
+        let kit = device.prepare().await;
+        let mut request = signup();
+        if let RuntimeRequest::CompleteSignup {
+            master_password, ..
+        } = &mut request
+        {
+            *master_password = FIRST[here].into();
+        }
+        device.request(request).await.unwrap();
+
+        // Another Device signs in, locks and opens again, also without a connection.
+        let mut person = Person::new(&kit);
+        person.password = FIRST[there].into();
+        let (other, account_id) = person.sign_in(&server).await.unwrap();
+        for (is_offline, password) in [(true, FIRST[here]), (false, FIRST[there])] {
+            server.set_offline(is_offline);
+            other.lock(&account_id).await;
+            other.quick_unlock(&account_id, password).await.unwrap();
+        }
+
+        let change = CredentialChange::MasterPassword {
+            new_master_password: SECOND[here].into(),
+        };
+        let changed = other.change(&account_id, FIRST[here], change).await;
+        assert_eq!(changed.unwrap(), CHANGED);
+        person.password = SECOND[there].into();
+        person.sign_in(&server).await.unwrap();
+        // The space at the end is part of it.
+        person.password = SECOND[there].trim_end().into();
+        let rejected = person.sign_in(&server).await.err().unwrap();
+        assert_eq!(rejected.code, RuntimeErrorCode::CredentialsRejected);
+
+        // The change ended the first Recovery Key, so this needs one that is stored again.
+        let kind = AccountKeyKind::RecoveryKey;
+        let prepared = other.request(RuntimeRequest::PrepareAccountKey {
+            account_id: account_id.clone(),
+            current_master_password: SECOND[there].into(),
+            kind,
+        });
+        let RuntimeResponse::AccountKeyPrepared { key, .. } = prepared.await.unwrap() else {
+            panic!("the key must be answered")
+        };
+        let change = CredentialChange::RecoveryKey;
+        other
+            .change(&account_id, SECOND[there], change)
+            .await
+            .unwrap();
+        let recovered = Device::new(&server).await;
+        recovered.verify(CODE).await;
+        let new_kit = recovered
+            .prepare_recovery(&Kit {
+                recovery_key: key.to_string(),
+                secret_key: String::new(),
+            })
+            .await;
+        recovered
+            .request(RuntimeRequest::RecoverAccount {
+                new_master_password: THIRD[here].into(),
+            })
+            .await
+            .unwrap();
+        person.password = THIRD[there].into();
+        person.secret_key = new_kit.secret_key;
+        person.sign_in(&server).await.unwrap();
+    }
+}
+
+/// The old one would sign in with it as well, so a lost request would pass for a change. One that arrives would
+/// end the Recovery Key for nothing.
+#[tokio::test]
+async fn the_current_master_password_is_no_new_one_in_any_spelling() {
+    let (server, device, account_id, _, person) = open_account().await;
+    let full_width = PASSWORD.replacen('f', "\u{ff46}", 1);
+    let asked = || server.state.lock().unwrap().requests.len();
+    let before = asked();
+    for (current, new) in [
+        (PASSWORD, PASSWORD),
+        (PASSWORD, &*full_width),
+        (&*full_width, PASSWORD),
+    ] {
+        let change = CredentialChange::MasterPassword {
+            new_master_password: new.into(),
+        };
+        let refused = device.change(&account_id, current, change).await;
+        let code = refused.unwrap_err().code;
+        assert_eq!(code, RuntimeErrorCode::MasterPasswordUnchanged);
+        assert_eq!(asked(), before, "{current} {new}");
+    }
+    assert!(!server.user().encrypted_master_key.is_empty());
+    let (change, _) = device.replacing_changes(&account_id, &person, 0).await;
+    let changed = device.change(&account_id, &full_width, change).await;
+    assert_eq!(changed.unwrap(), CHANGED);
+}
+
 /// Another tab does not hear of the change, and it holds the keys of the old credentials.
 #[tokio::test]
 async fn new_credentials_lock_the_other_tabs_of_a_browser() {

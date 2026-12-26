@@ -4,7 +4,7 @@ use super::{
     EmailCheckResponse, RegistrationStatusResponse, SignupInput, ValidatedKdfProfile,
 };
 use crate::shared::validate_token;
-use bittery_crypto_core::normalize_email;
+use bittery_crypto_core::{is_public_key, normalize_email};
 use sha2::{Digest, Sha256};
 use sqlx::{query, query_as, query_scalar, PgConnection, PgPool, Postgres, Transaction};
 use time::OffsetDateTime;
@@ -15,7 +15,7 @@ use crate::{
     domains::{
         sessions::service::RequestMetadata,
         teams::{join_team, load_pending_invitation_by_token},
-        vaults::{key::validate_encrypted_vault_key, VAULT_NAME_MAX_CHARS},
+        vaults::{key::validate_own_vault_key, VAULT_NAME_MAX_CHARS},
     },
     error::AppError,
     shared::{
@@ -265,17 +265,16 @@ fn validate_signup_input(input: &SignupInput) -> Result<ValidatedKdfProfile, App
     validate_resource_id(&input.vault_id)?;
     validate_hex_string(&input.srp_salt, "Invalid SRP salt")?;
     validate_hex_string(&input.srp_verifier, "Invalid SRP verifier")?;
-    validate_encrypted_vault_key(&input.encrypted_vault_key)?;
+    validate_own_vault_key(&input.encrypted_vault_key)?;
     if input.vault_name.trim().is_empty() || input.vault_name.chars().count() > VAULT_NAME_MAX_CHARS
     {
         return Err(AppError::bad_request("Invalid vault name"));
     }
+    if !is_public_key(&input.public_key) {
+        return Err(AppError::bad_request("Invalid public key"));
+    }
     validate_own_keys(
-        &[
-            &input.public_key,
-            &input.encrypted_private_key,
-            &input.encrypted_master_key,
-        ],
+        &[&input.encrypted_private_key, &input.encrypted_master_key],
         &[&input.secret_key_hint, &input.recovery_key_hint],
     )?;
     recovery_key_proof_hash(&input.recovery_key_proof)?;

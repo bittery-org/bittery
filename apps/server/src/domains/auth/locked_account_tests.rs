@@ -5,12 +5,12 @@ use sqlx::{query, query_scalar};
 
 use super::tests::{
     build_auth_crypto_fixture, build_auth_invitation_fixture, latest_recovery_code, prove_login,
-    unauthenticated_json_headers, AuthCryptoFixture,
+    signup_ids, unauthenticated_json_headers, AuthCryptoFixture,
 };
 use crate::domains::auth::email::emailed_code_capture;
 use crate::test_support::{
-    authenticated_json_headers, seed_item, wait_for_advisory_waiters, with_api_test_app,
-    ApiTestApp, ApiTestResponse, LiveTab,
+    authenticated_json_headers, own_vault_key, seed_item, wait_for_advisory_waiters,
+    with_api_test_app, ApiTestApp, ApiTestResponse, LiveTab,
 };
 
 const TEAM: &str = "auth_invite_team_lock";
@@ -27,10 +27,11 @@ struct Invited {
 async fn invited(app: &ApiTestApp) -> Invited {
     let fixture = build_auth_invitation_fixture(&app.pool, "lock").await;
     let crypto = build_auth_crypto_fixture("lock", "lock-pass");
+    let (user_id, vault_id) = signup_ids();
     let body = json!({
         "invitationToken": fixture.invitation_token,
-        "userId": uuid::Uuid::new_v4().to_string(),
-        "vaultId": uuid::Uuid::new_v4().to_string(),
+        "userId": user_id,
+        "vaultId": vault_id,
         "vaultName": "Personal",
         "email": fixture.invited_email,
         "name": "Invited User",
@@ -42,7 +43,7 @@ async fn invited(app: &ApiTestApp) -> Invited {
         "encryptedMasterKey": crypto.encrypted_master_key,
         "recoveryKeyHint": crypto.recovery_key_hint,
         "recoveryKeyProof": crypto.recovery_key_proof,
-        "encryptedVaultKey": crypto.encrypted_vault_key,
+        "encryptedVaultKey": own_vault_key(&vault_id, &user_id, 1),
         "kdfParams": { "schemaVersion": 1, "algorithm": "pbkdf2-sha256", "iterations": 600_000 },
     });
     let signup = post(app, "/api/v1/auth/signups", body).await;

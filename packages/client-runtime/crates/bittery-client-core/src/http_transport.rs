@@ -347,7 +347,7 @@ impl HttpTransport {
         }
 
         let request_json = Zeroizing::new(
-            serde_json::to_string(&request)
+            crate::wire::secret_json(&request)
                 .map_err(|_| RuntimeError::invariant("HTTP request could not be serialized"))?,
         );
         let dispatch_id = request.dispatch_id.clone();

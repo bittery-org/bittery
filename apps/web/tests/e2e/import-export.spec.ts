@@ -58,10 +58,10 @@ import {
 // the failure semantics, so one break skips the rest instead of cascading.
 test.describe.configure({ mode: "serial" });
 
-/** Signup, WASM key generation and the seed items. */
+/** Signup and the seed items. */
 const SETUP_BUDGET_MS = 300000;
 
-/** One import: parse, per-vault key generation, encryption and upload. */
+/** One import: parse, encryption and upload. */
 const IMPORT_BUDGET_MS = 240000;
 
 const suffix = nanoid(6);
@@ -729,6 +729,22 @@ test("a held import asks again when others can see its Vault since, and sends no
 			accountId,
 			vaultId,
 			vaultType: "shared",
+		});
+		// This page hears of it through Sync, a moment after the answer.
+		const items = runtimeClient.items(accountId);
+		await new Promise<void>((resolve) => {
+			const look = () => {
+				const shown = items.getSnapshot();
+				if (shown.state !== "ready") return;
+				const vault = shown.value.vaults.find(
+					(it: { vaultId: string }) => it.vaultId === vaultId,
+				);
+				if (vault?.vaultType !== "team") return;
+				leave();
+				resolve();
+			};
+			const leave = items.subscribe(look);
+			look();
 		});
 	}, officeId);
 

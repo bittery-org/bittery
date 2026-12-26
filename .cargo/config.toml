@@ -15,7 +15,7 @@ rustflags = [
 debug = "line-tables-only"
 codegen-units = 16
 
-# Tests run the real KDF, SRP and RSA parameters. Unoptimized, PBKDF2 alone is about 24 times slower
+# Tests run the real KDF and SRP parameters. Unoptimized, PBKDF2 alone is about 24 times slower
 # and dominates the Core suite. These entries cover every workspace in the repository; they do not
 # affect release builds. `bittery-crypto-core` is listed because the generic code is compiled there.
 [profile.dev.package]
@@ -26,5 +26,3 @@ sha2 = { opt-level = 3 }
 digest = { opt-level = 3 }
 crypto-bigint = { opt-level = 3 }
 num-bigint = { opt-level = 3 }
-crypto-primes = { opt-level = 3 }
-rsa = { opt-level = 3 }
