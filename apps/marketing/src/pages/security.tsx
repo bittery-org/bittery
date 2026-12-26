@@ -715,8 +715,8 @@ export function Security({ lang }: { lang: Lang }) {
 						</Terms>
 					</p>
 					<p>
-						<a className="button primary" href="mailto:security@bittery.com">
-							security@bittery.com
+						<a className="button primary" href="mailto:developer@qrawall.com">
+							developer@qrawall.com
 						</a>
 					</p>
 				</div>
