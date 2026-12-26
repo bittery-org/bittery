@@ -14,46 +14,60 @@ Bittery has no users yet, so RSA goes completely and nothing is converted.
 | --- | --- | --- |
 | KEM | MLKEM768-X25519, also called X-Wing | `0x647a` |
 | KDF | HKDF-SHA256 | `0x0001` |
-| AEAD | ChaCha20-Poly1305 | `0x0003` |
+| AEAD | AES-256-GCM | `0x0002` |
 
-The plaintext is the 32 bytes of the Vault key. It stays secret as long as X25519 or ML-KEM-768 holds.
-[draft-ietf-hpke-pq-05](https://datatracker.ietf.org/doc/html/draft-ietf-hpke-pq-05), appendix A.5, has test vectors for
-exactly this suite, and
-[draft-connolly-cfrg-xwing-kem-11](https://datatracker.ietf.org/doc/html/draft-connolly-cfrg-xwing-kem-11) has them for
-the KEM. Our tests run both, and fixed vectors of our own formats.
+The plaintext is the 32 bytes of the Vault key. It stays secret as long as X25519 or ML-KEM-768 holds, given that SHA-3, which joins the
+two, holds and that the code does what the specification says.
+
+AES-256-GCM is the AEAD that Core has already.
+[draft-ietf-hpke-pq-05](https://datatracker.ietf.org/doc/html/draft-ietf-hpke-pq-05), appendix A.5, has an official vector for this KEM
+and KDF with ChaCha20-Poly1305. Our tests run it, with that AEAD switched on for tests only, and those of
+[draft-connolly-cfrg-xwing-kem-11](https://datatracker.ietf.org/doc/html/draft-connolly-cfrg-xwing-kem-11) for the KEM. That covers
+everything up to the AEAD. For our own suite, `info` and formats there is a fixed vector from another implementation, the
+standard library of Go.
 
 **The crate is `hpke`**, with `x-wing`, `ml-kem` and `x25519-dalek` below it. They are written in Rust, build for WASM and
 all our targets, share the RustCrypto traits that Core already uses, are licensed under MIT, Apache-2.0 or BSD-3-Clause,
 and have no open advisory (26 December 2026). A trial with them in WASM took 0.3 ms to make a key pair, 0.3 ms to wrap and
 0.5 ms to open.
 
-**An X25519 result of zero is refused.** The drafts do not say yet what happens then, and the CFRG has asked for one answer.
-RFC 9180 refuses it for its own X25519 KEM, and so do we. An honest sender never makes one, so the wrapped keys that we store
-stay valid whatever the RFC says. A public key whose X25519 part leads to zero is refused as well. Without that, a key of
-nothing but zeros would pass the check of ML-KEM, and anybody could open what is wrapped for it.
+**Zero as the result of X25519 is refused, in two places.** Some public points lead to zero with every private key, and X25519 then adds
+nothing. These are two rules of their own:
+
+- **A public key is refused when it is read,** so before a Device remembers its fingerprint and before anything is wrapped for it. This is a
+  rule of our format, because `hpke` does not check it when it wraps. Without it, a key of nothing but zeros would pass the check of
+  ML-KEM, and anybody could open what is wrapped for it.
+- **A wrapped key is refused when it is opened,** as RFC 9180 does for its own X25519 KEM. The drafts do not say yet what happens here, and the
+  CFRG has asked for one answer. An honest sender never makes such a key, so what we store stays valid whatever the RFC says.
 
 ## What a wrapped key is bound to
 
 HPKE takes an `info` that both sides have to know. Ours has four parts, each after its length as four bytes, big-endian:
 
 1. the label `bittery-vault-key-wrap-v1`
-2. the ID of the Vault
-3. the ID of the User it is for
+2. the ID of the Vault, in UTF-8
+3. the ID of the User it is for, in UTF-8
 4. the version of the Vault key, as eight bytes, big-endian
 
 `aad` stays empty, as RFC 9180, section 8.1, advises for single messages. The public key of the recipient is part of the
-KEM itself. Whoever wraps has all of this at hand when they give access or replace a key, and whoever opens has it from the
-Vault that they open. These are the facts to which a person's own wrapped key is bound already.
+KEM itself. These are the facts to which a person's own wrapped key is bound already, and both sides have them at hand:
 
-So a wrapped key opens only for this Vault, this User and this version. A Server cannot pass the key of one Vault off as that of
-another, or an old key as a new one.
+| Key | Vault | Version |
+| --- | --- | --- |
+| For somebody who gets access | the Vault | its current one |
+| For the Members when a key is replaced | the Vault | the new one |
+| Kept with work that waits on a Device | the Vault of that work, and on moving the one it goes to | the one that the work was sealed under |
+| Of its own, for a draft or for work that no key of a Vault is left for | empty | 0, because Vaults count from one |
 
-**It does not say who wrapped it.** HPKE has no sender here, and anybody can wrap a key for a public key. What a Device does
-with a key from somebody else stays as in [ADR 0013](0013-rotation-plans-coordinate-vault-key-rotation.md) and
+The last two are wrapped for the person's own public key and stay on the Device.
+
+So a Server cannot pass the key of one Vault off as that of another, or give a wrapped key another number. **That does not
+prove that a key is the newest.** A new Device can still be given a complete older state, with the old number. Somebody who
+leaves a Vault and comes back while its key is the same gets one that is bound to the same facts as before.
+
+**It does not say who wrapped it.** HPKE has no sender here, and anybody can wrap a key for a public key. Which keys a Device
+trusts, and what a person has to confirm, stays as in [ADR 0013](0013-rotation-plans-coordinate-vault-key-rotation.md) and
 [ADR 0017](0017-the-server-is-trusted-for-the-keys-of-other-people.md).
-
-Work that waits on a Device keeps its key in the same format, bound to the Vault of that work. A key that belongs to no Vault, such
-as that of a draft, has version 0, because Vaults count from one.
 
 ## The formats
 
@@ -67,8 +81,8 @@ as that of a draft, has version 0, because Vaults count from one.
   reads one refuses everything else, spaces and line breaks included.
 - **The number belongs to all of the above.** Another suite or another `info` gets the next one. If an RFC should differ from the
   drafts one day, `1` still means what is written here.
-- **A public key is checked** as FIPS 203, section 7.2, demands. Its X25519 part has to be the reduced number and must not lead to
-  zero, see above.
+- **A public key is checked** as FIPS 203, section 7.2, demands. Its X25519 part has to be the reduced number, so that there is one
+  spelling, and must not lead to zero.
 - **The private key is stored as before,** in an `AES-GCM-AAD-V1` envelope under the master unlock key. The public key is always
   made from it. No expanded form is stored or sent.
 - **The fingerprint** is `BVK2-` and the SHA-256 of `bittery-recipient-key-v2`, a zero byte and the 1,216 bytes of the public key,
@@ -81,11 +95,12 @@ key for another person only as `BWK1-`, and a person's own key only as the envel
 
 - **X-Wing and its use in HPKE are drafts.** FIPS 203, RFC 7748 and RFC 9180 are final, and IANA lists the number of the KEM. The
   open question is the one about zero.
-- **Nobody has audited these crates independently.** Cloudflare looked at `hpke` 0.8 itself. `ml-kem` got new arithmetic in
-  December 2026, and fixes for its timing on small processors in the same weeks. A mistake in `ml-kem` leaves X25519 standing. One in `hpke`
-  or `x-wing` could hit both halves, and the official vectors are what we have against that. `hpke` takes reports of security
-  problems only in public.
-- **Core gets a second AEAD** besides AES-256-GCM, for this one purpose.
+- **The new crates have no independent audit.** That is `hpke`, `x-wing` and `ml-kem`. Cloudflare looked at `hpke` 0.8 itself, and Quarkslab
+  [audited parts of `curve25519-dalek`](https://blog.quarkslab.com/security-audit-of-dalek-libraries.html) in 2019 and looked briefly at
+  `x25519-dalek`. `ml-kem` got new arithmetic in December 2026, and fixes for its timing on small processors in the same weeks. A
+  mistake in `ml-kem` leaves X25519 standing. One in `hpke` or `x-wing` could hit both halves, and the vectors are what we have
+  against that. `hpke` takes reports of security problems only in public.
+- **Constant time is written into the Rust code,** and nobody can prove by reading that the compiler of a browser keeps it.
 - **It is larger.** A wrapped key grows from 684 to 1,565 characters and a public key from 800 to 1,629.
 - **There is no forward secrecy,** as with RSA. Whoever gets a private key opens everything that was ever wrapped for it.
 
@@ -93,12 +108,12 @@ key for another person only as `BWK1-`, and a person's own key only as the envel
 
 - **X-Wing, then HKDF and our AES-GCM.** Less code, but a construction of our own without vectors, for what HPKE already
   specifies.
-- **HPKE with AES-256-GCM.** Core has it already, and the download would be 3 KB smaller. No official vector covers it together
-  with this KEM.
+- **ChaCha20-Poly1305 as the AEAD.** The official vector covers exactly that suite, but Core would have a second AEAD for this one
+  purpose.
 - **`libcrux-ml-kem` with `hpke-rs`.** Large parts of its ML-KEM are formally verified, which is the best argument against our choice.
   The code that it uses on the ARM processors of phones and Macs is not. Its versions still begin with 0.0, and in 2026 there were
-  advisories for a reused nonce in `hpke-rs` and for wrong results in the SHA-3 below it. We can change to it later without
-  touching a format, and the vectors would show whether it does the same.
+  several advisories for wrong results in the SHA-3 below it. We can change to it later without touching a format, and the vectors would
+  show whether it does the same.
 - **AWS-LC, mlkem-native and liboqs.** C code, which would need a second toolchain for WASM and the phones.
 - **ML-KEM-1024 with P-384.** Meant for rules that demand it. It is larger, and ML-KEM-768 is what TLS uses.
 - **ML-KEM alone.** It is young. If it falls, nothing is left.
@@ -118,5 +133,6 @@ from a quantum computer. These stay as they are:
   somebody else reads.
 - **Someone who has a quantum computer now** and controls the Server. The Server is still trusted for the first key of a person.
 
-AES-256-GCM, HKDF and PBKDF2 are symmetric, and no quantum computer that is foreseeable breaks them. A person's own Vaults never
-depended on RSA.
+AES-256-GCM, HKDF and PBKDF2 are symmetric, and no quantum computer that is foreseeable breaks them. They protect the keys of a person's
+own Vaults, and the private key itself. Only the copies that a Device keeps with waiting work were wrapped with RSA, also for own Vaults,
+and they use the new format now.
