@@ -3,6 +3,7 @@ import {
 	type RuntimeClient,
 	RuntimeRequestError,
 } from "@bittery/client-runtime/client";
+import { mapRuntimeVaults } from "@bittery/client-runtime/presentation";
 import type {
 	ItemProjection,
 	OperationProjection,
@@ -13,6 +14,8 @@ import { waitFor } from "../runtime/runtime-import-progress";
 import {
 	arrivedOf,
 	type Batch,
+	type Chosen,
+	isAsChosen,
 	isKnown,
 	type PartMark,
 	type SentItems,
@@ -24,10 +27,9 @@ import {
 const BATCH = 200;
 
 /** What comes from one Vault of the file, and where it goes. */
-interface ImportPart {
+interface ImportPart extends Chosen {
+	/** Also of the Vault, if it gets a new one. */
 	name: string;
-	/** `null` makes a new Vault with this name. */
-	vaultId: string | null;
 	/** The Vault gets it, and `items` have titles without it. */
 	shortForm?: string;
 	items: readonly ImportItemDraft[];
@@ -100,8 +102,10 @@ const looksOf = ({ data }: ImportItemDraft["draft"] | ItemProjection["data"]) =>
 export class ImportRun {
 	private readonly parts: RunningPart[];
 	private sent: SentItems | undefined;
-	/** Core was here when it accepted something from this import last. */
+	/** Core was here when it accepted something from this import last, or when its new Vaults were there. */
 	private acceptedAt = 0n;
+	/** Of these parts so many Items need another Vault before the import can go on. */
+	homeless: readonly { index: number; count: number }[] = [];
 	/** Ends when somebody holds the import or leaves the page. Then nobody waits for the Server any more. */
 	private waiting = new AbortController();
 
@@ -122,6 +126,7 @@ export class ImportRun {
 			unclear: 0,
 			isReady: false,
 			isTidied: part.shortForm !== undefined,
+			earlierVaultIds: [],
 			...part,
 			...begun?.parts[index],
 		}));
@@ -162,7 +167,9 @@ export class ImportRun {
 			this.remember();
 			await this.findSent(signal);
 			// All Vaults first, so that nobody has to say again after a break what they chose for them.
-			for (const step of [this.prepare, this.fill])
+			for (const step of [this.prepare, this.fill]) {
+				await this.vaultsArrive(signal);
+				await this.checkTargets(signal);
 				for (const part of this.parts) {
 					if (arrivedOf(part) >= part.items.length) continue;
 					signal.throwIfAborted();
@@ -171,6 +178,7 @@ export class ImportRun {
 						step.call(this, part, signal, onProgress),
 					);
 				}
+			}
 		} catch (error) {
 			if (left.aborted || !(signal.aborted || isCode(error, STOPS_ALL)))
 				throw error;
@@ -184,7 +192,12 @@ export class ImportRun {
 	private get report(): ImportReport {
 		const filled = this.parts.filter((part) => thereOf(part) > 0);
 		const vaultsOf = (parts: readonly RunningPart[]) =>
-			new Set(parts.map(({ vaultId }) => vaultId)).size;
+			new Set(
+				parts.flatMap(({ vaultId, earlierVaultIds }) => [
+					vaultId,
+					...earlierVaultIds,
+				]),
+			).size;
 		const countsOf = (what: "missing" | "unclear") =>
 			this.parts
 				.filter((part) => part[what] > 0)
@@ -200,17 +213,17 @@ export class ImportRun {
 
 	private remember() {
 		this.onMarks({
-			parts: this.parts.map(
-				({ vaultId, next, underWay, missing, unclear, isTidied, isReady }) => ({
-					vaultId,
-					next,
-					underWay,
-					missing,
-					unclear,
-					isTidied,
-					isReady,
-				}),
-			),
+			parts: this.parts.map((part) => ({
+				vaultId: part.vaultId,
+				isShared: part.isShared,
+				earlierVaultIds: part.earlierVaultIds,
+				next: part.next,
+				underWay: part.underWay,
+				missing: part.missing,
+				unclear: part.unclear,
+				isTidied: part.isTidied,
+				isReady: part.isReady,
+			})),
 			sent: this.sent,
 		});
 	}
@@ -286,6 +299,24 @@ export class ImportRun {
 		);
 	}
 
+	/** Stops the import before something goes to a Vault that is not what somebody chose any more. */
+	private async checkTargets(signal: AbortSignal) {
+		const vaults = await waitFor(
+			this.runtime.items(this.accountId),
+			signal,
+			(shown) =>
+				BigInt(shown.replicaRevision) < this.acceptedAt
+					? undefined
+					: mapRuntimeVaults(shown),
+		);
+		this.homeless = this.parts.flatMap((part, index) => {
+			const count = part.items.length - part.next;
+			return count === 0 || isAsChosen(part, vaults) ? [] : [{ index, count }];
+		});
+		if (this.homeless.length > 0) this.hold();
+		signal.throwIfAborted();
+	}
+
 	/** Gives the Vault and its short form to Core. */
 	private async prepare(part: RunningPart) {
 		if (part.isReady) return;
@@ -329,7 +360,6 @@ export class ImportRun {
 		};
 		for (const batch of part.underWay) follow(batch);
 		try {
-			await this.vaultsArrive(signal);
 			let size = BATCH;
 			while (part.next < part.items.length) {
 				const items = part.items.slice(part.next, part.next + size);
@@ -339,7 +369,7 @@ export class ImportRun {
 						.map(({ operationId }) => operationId),
 				);
 				const alike = await this.countAlike(part, items, signal);
-				signal.throwIfAborted();
+				await this.checkTargets(signal);
 				this.sent = {
 					part: this.parts.indexOf(part),
 					count: items.length,
@@ -413,15 +443,17 @@ export class ImportRun {
 		await waitUntil(({ resolution }) => resolution !== "pending");
 	}
 
-	/** Core puts Items only into a Vault that the Server knows. */
-	private vaultsArrive(signal: AbortSignal) {
-		return this.look(signal, ({ operations }) =>
-			operations.some(
-				({ kind, resolution }) =>
-					kind === "createVault" && resolution === "pending",
-			)
-				? undefined
-				: true,
+	/** Core shows a new Vault, and puts Items into it, only once the Server knows it. */
+	private async vaultsArrive(signal: AbortSignal) {
+		this.acceptedAt = await this.look(
+			signal,
+			({ operations, replicaRevision }) =>
+				operations.some(
+					({ kind, resolution }) =>
+						kind === "createVault" && resolution === "pending",
+				)
+					? undefined
+					: BigInt(replicaRevision),
 		);
 	}
 }

@@ -24,6 +24,9 @@ const settled = () => new Promise((done) => setTimeout(done));
 const left = { name: "AbortError" };
 
 type Resolution = OperationProjection["resolution"];
+type Part = ConstructorParameters<typeof ImportRun>[2][number];
+/** Where nothing else is said, nobody else sees the Vault. */
+type OwnPart = Omit<Part, "isShared"> & Partial<Pick<Part, "isShared">>;
 
 /** A Core that keeps what it accepts. The Server answers each batch with `decide`. */
 function core({
@@ -47,6 +50,8 @@ function core({
 	/** What lies in the Vaults, as Core shows it. */
 	const items: { vaultId: string; data: object }[] = [];
 	const vaults: string[] = [];
+	/** The Vaults that Core shows. */
+	const shown = new Map<string, object>();
 	const shortForms: Record<string, unknown> = {};
 	const accept = (
 		kind: OperationProjection["kind"],
@@ -101,12 +106,29 @@ function core({
 			},
 		}),
 		items: () => ({
-			getSnapshot: () => ({ state: "ready", value: { items } as never }),
-			subscribe: () => () => {},
+			getSnapshot: () => ({
+				state: "ready",
+				value: {
+					items,
+					vaults: [...shown].map(([vaultId, more]) => ({
+						vaultId,
+						vaultType: "personal",
+						role: "owner",
+						...more,
+					})),
+					lastUsed: { items: {}, vaults: {} },
+					replicaRevision: String(revision),
+				} as never,
+			}),
+			subscribe: (listener) => {
+				listeners.add(listener);
+				return () => listeners.delete(listener);
+			},
 		}),
 		createVault: async ({ name, shortForm }) => {
 			const vaultId = `vault of ${name}`;
 			vaults.push(name);
+			shown.set(vaultId, {});
 			if (shortForm) shortForms[vaultId] = shortForm;
 			return { vaultId, ...accept("createVault", "applied", null) };
 		},
@@ -145,6 +167,7 @@ function core({
 		batches,
 		items,
 		vaults,
+		shown,
 		shortForms,
 		/** Everything up to this batch is with Core. */
 		handedOver: async (count: number) => {
@@ -178,10 +201,20 @@ function core({
 			return show(all.filter((each) => !left.includes(each)));
 		},
 		run: (
-			parts: ConstructorParameters<typeof ImportRun>[2],
+			parts: readonly OwnPart[],
 			onMarks?: (marks: ImportMarks) => void,
 			begun?: ImportMarks,
-		) => new ImportRun(runtime, "account", parts, onMarks, begun),
+		) => {
+			for (const { vaultId } of parts)
+				if (vaultId && !shown.has(vaultId)) shown.set(vaultId, {});
+			return new ImportRun(
+				runtime,
+				"account",
+				parts.map((part) => ({ isShared: false, ...part })),
+				onMarks,
+				begun,
+			);
+		},
 	};
 }
 
@@ -386,6 +419,8 @@ test("what looks the same and was there before does not count as a batch that ha
 		parts: [
 			{
 				vaultId: "work",
+				isShared: false,
+				earlierVaultIds: [],
 				next: 0,
 				underWay: [],
 				missing: 0,
@@ -612,4 +647,62 @@ test("a batch in the middle that the Server refuses later counts for itself, als
 	expect(
 		batches.map(({ vaultId, titles }) => [vaultId, titles.length]),
 	).toEqual([200, 200, 1].map((count) => ["vault of Work", count]));
+});
+
+for (const [what, now] of [
+	["is shared since", { vaultType: "team" }],
+	["takes nothing from this person any more", { role: "read-only" }],
+	["is gone", null],
+] as const)
+	test(`nothing goes to a Vault that ${what}, also in the middle of an import`, async () => {
+		const { run, shown, batches } = core({
+			decide: (batch) => {
+				if (batch === 1 && now) shown.set("work", now);
+				if (batch === 1 && !now) shown.delete("work");
+				return "applied";
+			},
+		});
+		const importing = run([
+			{ name: "Work", vaultId: "work", items: drafts(201) },
+			{ name: "Club", vaultId: "club", items: drafts(1) },
+		]);
+		expect(await importing.go(here(), () => {})).toBeNull();
+		expect(importing.homeless).toEqual([{ index: 0, count: 1 }]);
+		expect(batches.map(({ titles }) => titles.length)).toEqual([200]);
+	});
+
+test("a Vault that other people saw when somebody chose it is no question", async () => {
+	const { run, shown } = core();
+	shown.set("work", { vaultType: "team", role: "member" });
+	const parts = [
+		{ name: "Work", vaultId: "work", isShared: true, items: drafts(1) },
+	];
+	expect(await run(parts).go(here(), () => {})).toMatchObject({
+		importedCount: 1,
+	});
+});
+
+test("a Vault of the file whose rest went somewhere else is in both", async () => {
+	const { run, shown } = core();
+	shown.set("club", {});
+	const report = await run(
+		[{ name: "Work", vaultId: "work", items: drafts(3) }],
+		() => {},
+		{
+			parts: [
+				{
+					vaultId: "club",
+					isShared: false,
+					earlierVaultIds: ["work"],
+					next: 2,
+					underWay: [],
+					missing: 0,
+					unclear: 0,
+					isTidied: false,
+					isReady: false,
+				},
+			],
+		},
+	).go(here(), () => {});
+	expect(report).toMatchObject({ importedCount: 3, vaultCount: 2 });
 });

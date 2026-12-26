@@ -1103,6 +1103,7 @@
 	"import_see_all": "See or change all {count}",
 	"import_target": "Where {vault} goes",
 	"import_target_question": "Where should “{vault}” go?",
+	"import_target_changed": "A target is no longer what you chose: other people can see the vault now, or you can no longer save there. Where should the rest go?",
 	"import_warnings_one": "1 note about this file.",
 	"import_warnings": "{count} notes about this file.",
 	"import_start_one": "Import 1 item",

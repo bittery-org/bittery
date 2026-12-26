@@ -1103,6 +1103,7 @@
 	"import_see_all": "Alle {count} ansehen oder ändern",
 	"import_target": "Ziel für {vault}",
 	"import_target_question": "Wohin soll „{vault}“?",
+	"import_target_changed": "Ein Ziel ist nicht mehr so, wie du es gewählt hast: Andere sehen den Tresor jetzt, oder du kannst dort nichts mehr speichern. Wohin soll der Rest?",
 	"import_warnings_one": "1 Hinweis zu dieser Datei.",
 	"import_warnings": "{count} Hinweise zu dieser Datei.",
 	"import_start_one": "1 Eintrag importieren",
