@@ -18,9 +18,9 @@ use crate::{
         RejectionCode, ResourceRef, SealedUnder, SyncCursor, VaultMember,
     },
     server_contract::{
-        BootstrapAttachmentResponse, BootstrapItemResponse, BootstrapItemsResponse,
-        BootstrapVaultSummary, FormerVaultMember, SyncChangesResponse, SyncCursorResponse,
-        SyncEntityType, SyncEventType, VaultMemberResponse, VaultRole, VaultType,
+        BootstrapItemResponse, BootstrapItemsResponse, BootstrapVaultSummary, FormerVaultMember,
+        SyncChangesResponse, SyncCursorResponse, SyncEntityType, SyncEventType,
+        VaultAttachmentResponse, VaultMemberResponse, VaultRole, VaultType,
     },
 };
 use std::collections::BTreeMap;
@@ -876,7 +876,7 @@ pub(super) fn authority_item_from_bootstrap(item: &BootstrapItemResponse) -> Aut
 }
 
 fn authority_attachment_from_bootstrap(
-    attachment: &BootstrapAttachmentResponse,
+    attachment: &VaultAttachmentResponse,
 ) -> AuthorityAttachmentRecord {
     AuthorityAttachmentRecord {
         id: attachment.id.clone(),

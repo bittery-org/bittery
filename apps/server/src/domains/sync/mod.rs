@@ -3,38 +3,33 @@ use rand::random;
 use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
+use utoipa::ToSchema;
 
 use crate::{
+    db::enums::{ItemCategory, SyncEntityType, SyncEventType, VaultColor, VaultRole, VaultType},
     db::models::*,
     domains::sync::records::{
         begin_consistent_read, fetch_bootstrap_item, fetch_bootstrap_items, fetch_bootstrap_vaults,
         fetch_user_vault_ids, fetch_visible_events_since, load_bootstrap_attachment_rows,
         load_sync_history, FoundPlace,
     },
-    domains::vaults::VaultMemberResponse,
+    domains::vaults::{FormerVaultMember, VaultAttachmentResponse, VaultMemberResponse},
     error::AppError,
+    http::dto::DecimalString,
     integrations::storage,
-    shapes::{
-        attachment_shape, bootstrap_vault_summary_shape, item_shape, sync_changes_shape,
-        sync_cursor_shape, sync_event_shape,
-    },
     shared::format_timestamp,
     shared::validate_resource_id,
 };
 
 pub(crate) const SSE_EVENTS_PATH: &str = "/api/v1/sync/events";
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone)]
 pub struct GetEventsSinceInput {
     pub since_id: Option<String>,
     pub limit: u16,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone)]
 pub struct BootstrapItemsInput {
     pub phase: BootstrapPhase,
     pub cursor: Option<String>,
@@ -49,48 +44,84 @@ pub enum BootstrapPhase {
     Items,
 }
 
-sync_event_shape!(service_struct {
-    #[derive(Debug, Clone, Serialize)]
-    #[serde(rename_all = "camelCase")]
-    pub struct SyncEventDto
-}, timestamp = i64);
-
-sync_cursor_shape!(service_struct {
-    #[derive(Debug, Clone, Serialize)]
-    #[serde(rename_all = "camelCase")]
-    pub struct SyncCursorResponse
-});
-
-sync_changes_shape!(service_struct {
-    #[derive(Debug, Clone, Serialize)]
-    #[serde(rename_all = "camelCase")]
-    pub struct GetEventsSinceResponse
-}, event = SyncEventDto);
-
-bootstrap_vault_summary_shape!(service_struct {
-    #[derive(Debug, Clone, Serialize)]
-    #[serde(rename_all = "camelCase")]
-    pub struct BootstrapVaultSummary
-}, member = VaultMemberResponse);
-
-attachment_shape! {
-    #[derive(Debug, Clone, Serialize)]
-    #[serde(rename_all = "camelCase")]
-    pub struct BootstrapAttachmentResponse {}
+// `timestamp` is in milliseconds, which a number in JavaScript cannot always hold.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SyncEventResponse {
+    #[serde(rename = "type")]
+    pub event_type: SyncEventType,
+    pub entity_id: String,
+    pub entity_type: SyncEntityType,
+    pub timestamp: DecimalString,
 }
 
-item_shape! {
-    #[derive(Debug, Clone, Serialize)]
-    #[serde(rename_all = "camelCase")]
-    pub struct BootstrapItemResponse {
-        attachments: Vec<BootstrapAttachmentResponse>,
-        in_vault_since: String,
-    }
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SyncCursorResponse {
+    pub id: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
+// `requires_full_refresh` reports a cursor that the Server cannot find any more, and the client loads everything
+// again. With `was_restored` the Server was restored from a backup, and the client may have what it has lost. The
+// `cursor` is before the whole log then, which says what has ended since.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SyncChangesResponse {
+    #[schema(max_items = 500)]
+    pub events: Vec<SyncEventResponse>,
+    pub cursor: SyncCursorResponse,
+    pub has_more: bool,
+    pub requires_full_refresh: bool,
+    pub was_restored: bool,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct BootstrapVaultSummary {
+    pub id: String,
+    pub name: String,
+    pub vault_type: VaultType,
+    pub icon: Option<String>,
+    pub image_url: Option<String>,
+    pub short_form: Option<String>,
+    pub color: Option<VaultColor>,
+    pub encrypted_vault_key: String,
+    pub role: VaultRole,
+    #[schema(minimum = 1)]
+    pub key_version: i32,
+    // Somebody lost access since the last new key.
+    pub key_rotation_due: bool,
+    // Everybody who is in the Vault, the reader too.
+    pub members: Vec<VaultMemberResponse>,
+    // Who lost access while others stayed. Only for owners and admins, empty for everybody else.
+    pub former_members: Vec<FormerVaultMember>,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct BootstrapItemResponse {
+    pub id: String,
+    pub vault_id: String,
+    pub category: ItemCategory,
+    pub favorite: bool,
+    pub encrypted_data: String,
+    pub encryption_iv: String,
+    pub encryption_algorithm: String,
+    pub version: i32,
+    pub encryption_version: i32,
+    pub encrypted_by_user_id: String,
+    pub last_modified_by: String,
+    pub created_at: String,
+    pub updated_at: String,
+    pub deleted_at: Option<String>,
+    pub attachments: Vec<VaultAttachmentResponse>,
+    /// When the Item was made in its Vault or moved into it.
+    pub in_vault_since: String,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(tag = "phase", rename_all = "snake_case")]
-pub enum BootstrapItemsResponse {
+pub(crate) enum BootstrapItemsResponse {
     Vaults {
         vaults: Vec<BootstrapVaultSummary>,
         #[serde(rename = "nextCursor")]
@@ -128,7 +159,7 @@ pub(crate) async fn get_events_since(
     pool: &PgPool,
     user_id: &str,
     input: GetEventsSinceInput,
-) -> Result<GetEventsSinceResponse, AppError> {
+) -> Result<SyncChangesResponse, AppError> {
     let since_id = input.since_id.as_deref();
     since_id.map_or(Ok(()), validate_sync_cursor)?;
     let mut read = begin_consistent_read(pool).await?;
@@ -136,7 +167,7 @@ pub(crate) async fn get_events_since(
     let since = match history.find(&mut read, since_id).await? {
         FoundPlace::Here(since) => since,
         FoundPlace::Gone { was_restored } => {
-            return Ok(GetEventsSinceResponse {
+            return Ok(SyncChangesResponse {
                 events: Vec::new(),
                 cursor: if was_restored {
                     history.beginning()
@@ -160,7 +191,7 @@ pub(crate) async fn get_events_since(
         None => history.cursor(since.seq, &since.event_id),
     };
 
-    Ok(GetEventsSinceResponse {
+    Ok(SyncChangesResponse {
         events: events.into_iter().map(sync_event_dto).collect(),
         cursor,
         has_more,
@@ -305,8 +336,24 @@ async fn compose_bootstrap_items(
                 .get(&item.id)
                 .cloned()
                 .unwrap_or_default();
-            let in_vault_since = format_timestamp(item.in_vault_since);
-            BootstrapItemResponse::compose(item.into(), attachments, in_vault_since)
+            BootstrapItemResponse {
+                id: item.id,
+                vault_id: item.vault_id,
+                category: item.category,
+                favorite: item.favorite,
+                encrypted_data: item.encrypted_data,
+                encryption_iv: item.encryption_iv,
+                encryption_algorithm: item.encryption_algorithm,
+                version: item.version,
+                encryption_version: item.encryption_version,
+                encrypted_by_user_id: item.encrypted_by_user_id,
+                last_modified_by: item.last_modified_by,
+                created_at: format_timestamp(item.created_at),
+                updated_at: format_timestamp(item.updated_at),
+                deleted_at: item.deleted_at.map(format_timestamp),
+                attachments,
+                in_vault_since: format_timestamp(item.in_vault_since),
+            }
         })
         .collect())
 }
@@ -323,12 +370,12 @@ pub(crate) fn generate_sync_connection_id() -> String {
     )
 }
 
-fn sync_event_dto(event: DbSyncEventRow) -> SyncEventDto {
-    SyncEventDto {
+fn sync_event_dto(event: DbSyncEventRow) -> SyncEventResponse {
+    SyncEventResponse {
         event_type: event.event_type,
         entity_id: event.entity_id,
         entity_type: event.entity_type,
-        timestamp: timestamp_millis(event.created_at),
+        timestamp: timestamp_millis(event.created_at).into(),
     }
 }
 
@@ -353,16 +400,16 @@ pub(crate) fn sse_heartbeat_event() -> Result<Event, AppError> {
 async fn load_bootstrap_attachments(
     connection: &mut PgConnection,
     items: &[DbBootstrapItemRow],
-) -> Result<std::collections::HashMap<String, Vec<BootstrapAttachmentResponse>>, AppError> {
+) -> Result<std::collections::HashMap<String, Vec<VaultAttachmentResponse>>, AppError> {
     let item_ids: Vec<String> = items.iter().map(|item| item.id.clone()).collect();
     let attachment_rows = load_bootstrap_attachment_rows(connection, &item_ids).await?;
 
-    let mut grouped = std::collections::HashMap::<String, Vec<BootstrapAttachmentResponse>>::new();
+    let mut grouped = std::collections::HashMap::<String, Vec<VaultAttachmentResponse>>::new();
     for attachment in attachment_rows {
         grouped
             .entry(attachment.item_id.clone())
             .or_default()
-            .push(BootstrapAttachmentResponse::compose(attachment.into()));
+            .push(attachment.into());
     }
 
     Ok(grouped)
@@ -373,7 +420,6 @@ pub(crate) mod http;
 mod members_tests;
 pub(crate) mod pubsub;
 pub(crate) mod records;
-pub(crate) mod shape;
 pub(crate) mod sse;
 #[cfg(test)]
 #[path = "tests.rs"]

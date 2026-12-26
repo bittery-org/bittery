@@ -1,7 +1,7 @@
 use super::{
     enforce_window_limit, hash_normalized_email, request_ip_key, sign_in_log::record_failure,
     validate_hex_string, AuthVaultKeyResponse, FinishLoginInput, FinishLoginResponse,
-    LoginKdfParamsResponse, LoginUserResponse, StartLoginInput, StartLoginResponse,
+    KdfParamsResponse, LoginAttemptResponse, LoginUserResponse, StartLoginInput,
     CURRENT_KDF_ALGORITHM, CURRENT_KDF_ITERATIONS, CURRENT_KDF_SCHEMA_VERSION,
 };
 use crate::shared::format_timestamp;
@@ -65,7 +65,7 @@ pub(crate) async fn start_login(
     app_state: &AppState,
     request: &RequestMetadata,
     input: StartLoginInput,
-) -> Result<StartLoginResponse, AppError> {
+) -> Result<LoginAttemptResponse, AppError> {
     validate_hex_string(&input.client_public_key, "Invalid client public key")?;
     let pool = &app_state.db_pool;
     let normalized_email = normalize_email(&input.email);
@@ -130,20 +130,20 @@ pub(crate) async fn start_login(
     // real account uses the same profile as this decoy. Do not introduce a
     // second stored profile without redesigning enumeration-resistant decoys.
     let kdf_params = match user.as_ref() {
-        Some(existing) => LoginKdfParamsResponse {
+        Some(existing) => KdfParamsResponse {
             schema_version: u32::try_from(existing.kdf_schema_version)
                 .map_err(|_| AppError::internal("Stored KDF profile violates server policy"))?,
             algorithm: existing.kdf_algorithm.clone(),
             iterations: u32::try_from(existing.kdf_iterations)
                 .map_err(|_| AppError::internal("Stored KDF profile violates server policy"))?,
         },
-        None => LoginKdfParamsResponse {
+        None => KdfParamsResponse {
             schema_version: CURRENT_KDF_SCHEMA_VERSION,
             algorithm: CURRENT_KDF_ALGORITHM.to_string(),
             iterations: CURRENT_KDF_ITERATIONS,
         },
     };
-    Ok(StartLoginResponse {
+    Ok(LoginAttemptResponse {
         attempt_id,
         salt,
         server_public_key: ephemeral.public.clone(),
