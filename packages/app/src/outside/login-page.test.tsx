@@ -65,3 +65,18 @@ test("whoever goes on with an Account that is open already is in the app at once
 		await account.runtime.close();
 	}
 });
+
+test("the page leads into the app when something else has opened the Account", async () => {
+	navigate.mockClear();
+	const account = await openAccounts("mine");
+	await account.lock();
+	account.render(<LoginPage returnTo="/team" />);
+	await account.settled();
+	screen.getByTestId("unlock-submit");
+	expect(navigate).not.toHaveBeenCalled();
+	await account.unlock();
+	expect(navigate.mock.calls).toEqual([[{ href: "/team", replace: true }]]);
+	// The page stays until the next one is there.
+	screen.getByTestId("unlock-submit");
+	await account.runtime.close();
+});
