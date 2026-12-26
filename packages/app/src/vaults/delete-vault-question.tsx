@@ -9,6 +9,7 @@ import { Question } from "@bittery/ui";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useEffectEvent, useState } from "react";
 import { useToast } from "../frame/messages";
+import { useItems } from "../items/items-provider";
 
 /** Asks before a Vault is gone for everybody, with everything in it. */
 export function DeleteVaultQuestion({
@@ -34,8 +35,10 @@ export function DeleteVaultQuestion({
 		onClose();
 	});
 	const { accountId, id: vaultId } = vault;
+	const shown = useItems();
+	// biome-ignore lint/correctness/useExhaustiveDependencies: something may have come into the Vault
 	useEffect(() => {
-		if (!isOpen) return;
+		if (!isOpen || isDeleting) return;
 		let isAsking = true;
 		runtime.countVaultItems({ accountId, vaultId }).then(
 			(counted) => isAsking && setGoes(counted),
@@ -43,9 +46,10 @@ export function DeleteVaultQuestion({
 		);
 		return () => {
 			isAsking = false;
-			setGoes(undefined);
 		};
-	}, [runtime, accountId, vaultId, isOpen]);
+	}, [runtime, accountId, vaultId, isOpen, isDeleting, shown]);
+	// The next time nobody sees a number from before.
+	if (!isOpen && goes) setGoes(undefined);
 	const what = goes && whatGoes(m, goes);
 	const isEmpty = goes?.items === 0 && goes.trashed === 0;
 	const run = async () => {
@@ -59,6 +63,7 @@ export function DeleteVaultQuestion({
 			});
 			onClose();
 			await navigate({ to: "/vaults" });
+			// It is noted here. The Server may only hear of it later, and can still refuse.
 			toast(m.vault_will_be_deleted({ vault: vault.name }));
 		} catch (error) {
 			if (!isCancelled(error)) toast.error(errorText(error));

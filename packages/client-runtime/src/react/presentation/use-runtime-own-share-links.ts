@@ -3,7 +3,7 @@ import {
 	type ServerReadState,
 	serverReadKey,
 } from "../../presentation/server-read";
-import { useRuntimeItemsView } from "./use-runtime-items-view";
+import { useShownVaultIds } from "../hooks";
 import { useRuntimeServerCommand } from "./use-runtime-server-command";
 import { useRuntimeServerRead } from "./use-runtime-server-read";
 
@@ -16,14 +16,14 @@ export const OWN_SHARE_LINKS_RESOURCE = "ownShareLinks";
  * the list is asked for again and the earlier one is gone.
  */
 export function useRuntimeOwnShareLinks(): ServerReadState<RuntimeOwnShareLinks> {
-	const { state, vaults } = useRuntimeItemsView();
+	const vaultIds = useShownVaultIds();
 	return useRuntimeServerRead(
 		OWN_SHARE_LINKS_RESOURCE,
 		(runtime, accountId, signal) =>
 			runtime.listOwnShareLinks({ accountId }, { signal }),
 		{
-			variables: vaults.map((vault) => vault.id),
-			enabled: state === "ready",
+			variables: vaultIds,
+			enabled: vaultIds !== null,
 			rereadOnOpen: true,
 			isDecrypted: true,
 			showsOwnError: true,

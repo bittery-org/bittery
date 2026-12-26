@@ -13,7 +13,11 @@ import { useAccountServer } from "./account-server";
 import { isEmail } from "./email";
 import { KitStep } from "./kit-step";
 import { MessagePage } from "./message-page";
-import { NewPasswordField, SHORTEST_PASSWORD } from "./new-password-field";
+import {
+	NewPasswordField,
+	NewPasswordStep,
+	SHORTEST_PASSWORD,
+} from "./new-password-field";
 import {
 	OutsideForm,
 	OutsidePage,
@@ -75,7 +79,13 @@ export function FirstSignUp(end: SignUpEnd) {
 		);
 	if (step === "password")
 		return (
-			<PasswordStep
+			<NewPasswordStep
+				head={
+					<PageHead title={m.sign_up_password_title()} step={[2, 3]}>
+						{m.sign_up_password_text()}
+					</PageHead>
+				}
+				testId="signup-password-form"
 				onDone={(password) => {
 					setMasterPassword(password);
 					goTo("kit");
@@ -258,51 +268,6 @@ function NameStep({
 					{m.outside_continue()}
 				</Button>
 			</OutsideForm>
-		</OutsidePage>
-	);
-}
-
-function PasswordStep({
-	onDone,
-	onBack,
-}: {
-	onDone: (masterPassword: string) => void;
-	onBack: () => void;
-}) {
-	const { m } = useI18n();
-	const [password, setPassword] = useState("");
-	const [error, setError] = useState<string>();
-	return (
-		<OutsidePage>
-			<PageHead title={m.sign_up_password_title()} step={[2, 3]}>
-				{m.sign_up_password_text()}
-			</PageHead>
-			<OutsideForm
-				testId="signup-password-form"
-				onSubmit={() => {
-					if (password.length >= SHORTEST_PASSWORD) return onDone(password);
-					setError(m.master_password_too_short());
-					document.getElementById("password")?.focus();
-				}}
-			>
-				<NewPasswordField
-					autoFocus
-					value={password}
-					onChange={(next) => {
-						setError(undefined);
-						setPassword(next);
-					}}
-					error={error}
-				/>
-				<Button type="submit" variant="main" size="wide">
-					{m.outside_continue()}
-				</Button>
-			</OutsideForm>
-			<QuietLinks>
-				<button type="button" onClick={onBack} className={quietLink}>
-					{m.ui_back()}
-				</button>
-			</QuietLinks>
 		</OutsidePage>
 	);
 }

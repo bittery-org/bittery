@@ -90,15 +90,12 @@ test("the keys take the login that was used last, and a single value asks whose 
 });
 
 test("whatever needs a word first only opens the list", async () => {
-	const similar = { login: login("bank"), isSuspicious: true };
 	for (const page of [
 		{ access: "locked" },
 		{ logins: [login("bank", true)] },
 		// It was saved for another address of the same domain.
 		{ logins: [login("bank", false, false)] },
 		{ address: "http://leine-bank.example/login" },
-		{ logins: [], more: { similar } },
-		{ logins: [], more: { sameHost: [login("nas")] } },
 	])
 		for (const shortcut of ["login", "password"] as const)
 			expect({ page, did: await press(shortcut, page) }).toEqual({
@@ -110,7 +107,10 @@ test("whatever needs a word first only opens the list", async () => {
 });
 
 test("without a login or a field the window opens", async () => {
-	expect(await press("login", { logins: [] })).toEqual(["window"]);
+	const similar = { login: login("bank"), isSuspicious: true };
+	// The page hears nothing of a login that belongs to another one.
+	for (const more of [{}, { similar }, { sameHost: [login("nas")] }])
+		expect(await press("login", { logins: [], more })).toEqual(["window"]);
 	const plain = { address: "http://leine-bank.example/join" };
 	expect(await press("newPassword", plain)).toEqual(["window"]);
 	expect(await press("login", { hasField: false })).toEqual([

@@ -15,7 +15,6 @@ import {
 	test,
 } from "../fixtures/auth";
 import { uiText } from "../fixtures/messages";
-import { waitForPageReady } from "../fixtures/network-helpers";
 import { createSyncTransportProxy } from "../fixtures/sync-transport-proxy";
 import {
 	closeItem,
@@ -141,7 +140,6 @@ async function waitForStream(monitor: ReturnType<typeof observeSyncTransport>) {
 /** Put one context on the shared vault and wait for it to have hydrated. */
 async function openSharedVault(page: Page, expectedTitle: string) {
 	await openVault(page, vaultId);
-	await waitForPageReady(page);
 	// Seeing an item that already existed proves this context finished its
 	// bootstrap and holds the vault key, so anything it misses afterwards is the
 	// stream's fault rather than a half-open session.

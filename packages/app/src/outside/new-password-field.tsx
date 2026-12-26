@@ -1,7 +1,13 @@
 import { useI18n } from "@bittery/i18n/react";
 import type { ratePassword } from "@bittery/shared/password-analysis";
-import { Field, SecretInput } from "@bittery/ui";
-import { useEffect, useState } from "react";
+import { Button, Field, SecretInput } from "@bittery/ui";
+import { type ReactNode, useEffect, useState } from "react";
+import {
+	OutsideForm,
+	OutsidePage,
+	QuietLinks,
+	quietLink,
+} from "./outside-page";
 
 export const SHORTEST_PASSWORD = 8;
 
@@ -65,5 +71,53 @@ export function NewPasswordField({
 				onValueChange={onChange}
 			/>
 		</Field>
+	);
+}
+
+/** A page before the app that asks for nothing but a new master password. `head` says what for. */
+export function NewPasswordStep({
+	head,
+	testId,
+	onDone,
+	onBack,
+}: {
+	head: ReactNode;
+	testId: string;
+	onDone: (masterPassword: string) => void;
+	onBack: () => void;
+}) {
+	const { m } = useI18n();
+	const [password, setPassword] = useState("");
+	const [error, setError] = useState<string>();
+	return (
+		<OutsidePage>
+			{head}
+			<OutsideForm
+				testId={testId}
+				onSubmit={() => {
+					if (password.length >= SHORTEST_PASSWORD) return onDone(password);
+					setError(m.master_password_too_short());
+					document.getElementById("password")?.focus();
+				}}
+			>
+				<NewPasswordField
+					autoFocus
+					value={password}
+					onChange={(next) => {
+						setError(undefined);
+						setPassword(next);
+					}}
+					error={error}
+				/>
+				<Button type="submit" variant="main" size="wide">
+					{m.outside_continue()}
+				</Button>
+			</OutsideForm>
+			<QuietLinks>
+				<button type="button" onClick={onBack} className={quietLink}>
+					{m.ui_back()}
+				</button>
+			</QuietLinks>
+		</OutsidePage>
 	);
 }

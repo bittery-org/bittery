@@ -19,7 +19,7 @@ const buttonVariants = cva(
 				quiet:
 					"text-ink-soft hover:bg-quiet-strong hover:text-ink data-popup-open:bg-quiet-strong data-popup-open:text-ink disabled:opacity-45",
 				danger:
-					"bg-danger text-on-main hover:brightness-108 disabled:opacity-45",
+					"bg-danger text-on-main hover:brightness-108 disabled:opacity-45 dark:hover:brightness-92",
 				quietDanger:
 					"text-danger-ink hover:bg-quiet-strong disabled:opacity-45",
 				quietLink:

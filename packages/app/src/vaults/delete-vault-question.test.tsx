@@ -1,8 +1,14 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, screen } from "@testing-library/react";
-import { openAccounts, vault } from "../testing/open-account";
+import { login, openAccounts, vault } from "../testing/open-account";
 
+const messages: string[] = [];
+const say = Object.assign((text: string) => messages.push(text), {
+	error: (text: string) => messages.push(text),
+});
+mock.module("../frame/messages", () => ({ useToast: () => say }));
 const { DeleteVaultQuestion } = await import("./delete-vault-question");
+const { ItemsProvider } = await import("../items/items-provider");
 
 afterEach(cleanup);
 
@@ -25,12 +31,14 @@ test("the question names everything that goes, also what lies in the Trash", asy
 		const account = await openAccounts("mine");
 		await account.show([vault("Home")], []);
 		account.render(
-			<DeleteVaultQuestion
-				vault={{ id: "Home", name: "Home", accountId: "mine" } as never}
-				people={people}
-				isOpen
-				onClose={() => {}}
-			/>,
+			<ItemsProvider>
+				<DeleteVaultQuestion
+					vault={{ id: "Home", name: "Home", accountId: "mine" } as never}
+					people={people}
+					isOpen
+					onClose={() => {}}
+				/>
+			</ItemsProvider>,
 		);
 		await account.settled();
 		// Nobody is asked before Core has counted.
@@ -54,4 +62,42 @@ test("the question names everything that goes, also what lies in the Trash", asy
 		cleanup();
 		await account.runtime.close();
 	}
+});
+
+test("the question counts again when something comes into the Vault, and says only that it will be deleted", async () => {
+	const account = await openAccounts("mine");
+	await account.show([vault("Home")], []);
+	account.render(
+		<ItemsProvider>
+			<DeleteVaultQuestion
+				vault={{ id: "Home", name: "Home", accountId: "mine" } as never}
+				people={2}
+				isOpen
+				onClose={() => {}}
+			/>
+		</ItemsProvider>,
+	);
+	const count = (items: number) =>
+		account.answer({
+			type: "succeeded",
+			value: { type: "vaultItemsCounted", items, trashed: 0 },
+		});
+	const said = () => screen.getByTestId("delete-vault-question").textContent;
+	await count(0);
+	expect(said()).toContain("It is empty.");
+
+	await account.show([vault("Home")], [login("Bakery", "Home")]);
+	expect(account.sent("countVaultItems")).toHaveLength(2);
+	await count(1);
+	expect(said()).toContain("1 item is deleted with it");
+
+	fireEvent.click(screen.getByTestId("delete-vault-confirm"));
+	await account.settled();
+	await account.answer({
+		type: "succeeded",
+		value: { type: "vaultDeletionAccepted" } as never,
+	});
+	await account.settled();
+	expect(messages).toEqual(["The vault Home will be deleted"]);
+	await account.runtime.close();
 });

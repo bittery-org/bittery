@@ -20,7 +20,6 @@ export function CodeInput({
 				onChange={onChange}
 				label={m.recover_code()}
 				isInvalid={Boolean(error)}
-				autoFocus
 			/>
 			{error && (
 				<p

@@ -307,6 +307,15 @@ struct EntryTests {
 		#expect(Birthday.stored("in May") == "in May")
 	}
 
+	@Test func whoeverLooksAtOneSecretSeesNoOther() {
+		let model = OpenItemModel(core: FormCore(), accountId: "lena", itemId: "shop", messages: Messages())
+		model.toggle("number")
+		#expect(model.shown == ["number"])
+		model.toggle("pin")
+		model.toggle("number")
+		#expect(model.shown == ["pin"])
+	}
+
 	@Test(.timeLimit(.minutes(1))) func whatSomebodyDeletesClosesItsPageAndCanBeTakenBack() async {
 		let core = OneItem(shop())
 		let messages = Messages()

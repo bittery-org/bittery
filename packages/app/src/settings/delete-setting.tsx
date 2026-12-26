@@ -74,15 +74,19 @@ function DeleteForm({ onSettled }: { onSettled: Settle }) {
 	const { m } = useI18n();
 	const runtime = useRuntimeClient();
 	const me = useRuntimeAccountIdentity();
-	const { accountId, items, sortedVaults } = useItems();
+	const { accountId, items, trashedItems, unreadable, sortedVaults } =
+		useItems();
 	const { close, open } = useSettings();
 	const [masterPassword, setMasterPassword] = useState("");
 	const [error, setError] = useState<string>();
 	const deleting = useAttempt();
 
 	const mine = sortedVaults.filter(isMine);
-	const count = items.filter(({ vaultId }) =>
-		mine.some(({ id }) => id === vaultId),
+	const isGoing = ({ vaultId }: { vaultId: string }) =>
+		mine.some(({ id }) => id === vaultId);
+	// Also what is in the trash, and what does not open here.
+	const count = [...items, ...trashedItems, ...unreadable].filter(
+		isGoing,
 	).length;
 	const names = new Intl.ListFormat(getLocale(), { type: "conjunction" });
 	const vaults = names.format(
@@ -127,13 +131,13 @@ function DeleteForm({ onSettled }: { onSettled: Settle }) {
 	return (
 		<SettingForm onSubmit={deleteAccount} data-testid="delete-account-form">
 			<SettingText>
-				{mine.length > 0 && (
-					<b>
-						{count === 1
+				<b>{m.account_delete_all()}</b>{" "}
+				{count > 0 &&
+					`${
+						count === 1
 							? m.account_delete_items_one({ vaults })
-							: m.account_delete_items({ count, vaults })}
-					</b>
-				)}{" "}
+							: m.account_delete_items({ count, vaults })
+					} `}
 				{mine.length < sortedVaults.length && `${m.account_delete_shared()} `}
 				{m.account_delete_final()}
 			</SettingText>

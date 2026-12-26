@@ -6,7 +6,7 @@ export function Switch({ className, ...props }: BaseSwitch.Root.Props) {
 	return (
 		<BaseSwitch.Root
 			className={cn(
-				"relative h-4.5 w-7.5 shrink-0 cursor-pointer rounded-full bg-line-strong transition-colors data-checked:bg-main data-disabled:opacity-45",
+				"relative h-4.5 w-7.5 shrink-0 cursor-pointer rounded-full bg-ink-rest transition-colors data-checked:bg-main data-disabled:opacity-45",
 				className,
 			)}
 			{...props}

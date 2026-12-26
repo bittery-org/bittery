@@ -14,7 +14,7 @@ import {
 	reportPasswords,
 } from "./password-report";
 
-/** Guessing how good a password is takes about a millisecond, so there is a pause after a few. */
+/** Guessing how good a password is takes about a millisecond, so only a few are judged without a pause. */
 const AT_ONCE = 12;
 
 const pause = () =>
@@ -41,49 +41,46 @@ export const useGroupOf = (item: Item) =>
  */
 export function PasswordReportProvider({ children }: { children: ReactNode }) {
 	const { items, state } = useItems();
-	const isWeak = useWeakPasswords(state === "ready" ? items : null);
+	const judged = useJudgedPasswords(state === "ready" ? items : null);
 	const report = useMemo(
 		() =>
-			isWeak &&
-			reportPasswords(items, (password) => isWeak.get(password) ?? false),
-		[items, isWeak],
+			state === "ready" && missing(items, judged).length <= AT_ONCE
+				? reportPasswords(
+						items,
+						(password) => judged.get(password) ?? isWeakPassword(password),
+					)
+				: null,
+		[items, state, judged],
 	);
 	return (
 		<ReportContext.Provider value={report}>{children}</ReportContext.Provider>
 	);
 }
 
-/** Which passwords are easy to guess. A new one is judged a moment later. */
-function useWeakPasswords(
-	items: readonly Item[] | null,
-): ReadonlyMap<string, boolean> | null {
-	const [known, setKnown] = useState<ReadonlyMap<string, boolean> | null>(null);
+/** Whether each of these passwords is easy to guess. */
+type Judged = ReadonlyMap<string, boolean>;
+
+const missing = (items: readonly Item[], judged: Judged) =>
+	[...passwordsOf(items)].filter((password) => !judged.has(password));
+
+/** Judges a few more after each pause, and forgets those that nobody has any more. */
+function useJudgedPasswords(items: readonly Item[] | null): Judged {
+	const [judged, setJudged] = useState<Judged>(() => new Map());
 	useEffect(() => {
 		if (!items) return;
 		const passwords = passwordsOf(items);
-		if (
-			known?.size === passwords.size &&
-			[...passwords].every((password) => known.has(password))
-		)
-			return;
+		const next = missing(items, judged).slice(0, AT_ONCE);
+		if (next.length === 0 && judged.size === passwords.size) return;
 		let isCurrent = true;
-		void (async () => {
-			const next = new Map<string, boolean>();
-			let looked = 0;
-			for (const password of passwords) {
-				let isWeak = known?.get(password);
-				if (isWeak === undefined) {
-					if (looked++ % AT_ONCE === 0) await pause();
-					if (!isCurrent) return;
-					isWeak = isWeakPassword(password);
-				}
-				next.set(password, isWeak);
-			}
-			if (isCurrent) setKnown(next);
-		})();
+		void pause().then(() => {
+			if (!isCurrent) return;
+			const kept = [...judged].filter(([password]) => passwords.has(password));
+			const added = next.map((it) => [it, isWeakPassword(it)] as const);
+			setJudged(new Map([...kept, ...added]));
+		});
 		return () => {
 			isCurrent = false;
 		};
-	}, [items, known]);
-	return known;
+	}, [items, judged]);
+	return judged;
 }

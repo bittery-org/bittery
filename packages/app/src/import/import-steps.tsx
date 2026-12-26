@@ -563,7 +563,7 @@ export function Done({
 					)}
 				</p>
 			)}
-			{missing > 0 && (importedCount > 0 || open > 0) && (
+			{missing > 0 && (
 				<Left
 					title={
 						missing === 1
@@ -603,10 +603,13 @@ export function Done({
 						}
 					/>
 				)}
-				<Next
-					title={m.import_next_delete()}
-					text={m.import_next_delete_text()}
-				/>
+				{/* Until then the file is the only place where something is. */}
+				{missing + open === 0 && importedCount > 0 && (
+					<Next
+						title={m.import_next_delete()}
+						text={m.import_next_delete_text()}
+					/>
+				)}
 			</ol>
 			<SettingEnd>
 				<Button

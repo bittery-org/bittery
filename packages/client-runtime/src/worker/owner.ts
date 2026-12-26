@@ -1,7 +1,6 @@
 import {
 	copyWorkerValue,
 	isWorkerReply,
-	type WorkerChannelName,
 	type WorkerReply,
 	type WorkerRequest,
 	WorkerRpcError,
@@ -17,7 +16,7 @@ export interface SharedWorkerHandle {
 	onerror: ((event: ErrorEvent) => void) | null;
 }
 
-export interface WorkerRpcChannel {
+export interface SharedWorkerOwner {
 	request<T = unknown>(
 		payload: unknown,
 		options?: { signal?: AbortSignal },
@@ -27,10 +26,6 @@ export interface WorkerRpcChannel {
 		listener: (value: unknown) => void,
 		onFailure?: (error: WorkerRpcError) => void,
 	): () => void;
-}
-
-export interface SharedWorkerOwner {
-	channel(name: WorkerChannelName): WorkerRpcChannel;
 	close(): Promise<void>;
 }
 
@@ -41,7 +36,6 @@ export interface SharedWorkerOwnerDeps {
 }
 
 interface Subscription {
-	channel: WorkerChannelName;
 	notify: (value: unknown) => void;
 	onFailure?: (error: WorkerRpcError) => void;
 }
@@ -151,8 +145,7 @@ export function createSharedWorkerOwner(
 			return;
 		}
 		if (reply.type === "notification") {
-			for (const { channel, notify } of subscriptions)
-				if (channel === reply.channel) notify(value);
+			for (const { notify } of subscriptions) notify(value);
 			return;
 		}
 		const request = pending.get(reply.id);
@@ -188,9 +181,8 @@ export function createSharedWorkerOwner(
 	}
 
 	async function request<T>(
-		channel: WorkerChannelName,
 		payload: unknown,
-		signal: AbortSignal | undefined,
+		{ signal }: { signal?: AbortSignal } = {},
 	): Promise<T> {
 		if (failure !== undefined) throw failure;
 		if (closing !== undefined)
@@ -205,11 +197,7 @@ export function createSharedWorkerOwner(
 			const abort = () => {
 				if (!pending.delete(id)) return;
 				try {
-					target.postMessage({
-						type: "cancel",
-						channel,
-						id,
-					} satisfies WorkerRequest);
+					target.postMessage({ type: "cancel", id } satisfies WorkerRequest);
 				} catch {
 					// Nobody waits for it any more.
 				}
@@ -221,7 +209,6 @@ export function createSharedWorkerOwner(
 			try {
 				target.postMessage({
 					type: "request",
-					channel,
 					id,
 					payload: wirePayload,
 				} satisfies WorkerRequest);
@@ -234,20 +221,15 @@ export function createSharedWorkerOwner(
 	}
 
 	return {
-		channel(channel) {
-			return {
-				subscribe(notify, onFailure) {
-					if (failure !== undefined) {
-						onFailure?.(failure);
-						return () => {};
-					}
-					const subscription = { channel, notify, onFailure };
-					subscriptions.add(subscription);
-					return () => void subscriptions.delete(subscription);
-				},
-				request: (payload, options) =>
-					request(channel, payload, options?.signal),
-			};
+		request,
+		subscribe(notify, onFailure) {
+			if (failure !== undefined) {
+				onFailure?.(failure);
+				return () => {};
+			}
+			const subscription = { notify, onFailure };
+			subscriptions.add(subscription);
+			return () => void subscriptions.delete(subscription);
 		},
 		close() {
 			if (closing !== undefined) return closing;

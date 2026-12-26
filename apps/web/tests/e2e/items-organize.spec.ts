@@ -55,6 +55,55 @@ test.beforeAll(async ({ browser }) => {
 	}
 });
 
+test("an open card on a narrow window is all that somebody can reach", async ({
+	browser,
+}) => {
+	test.setTimeout(TEST_BUDGET_MS);
+	const context = await browser.newContext({
+		viewport: { width: 390, height: 800 },
+	});
+	const page = await context.newPage();
+	await signIn(page, user);
+	const tag = nanoid(6);
+	for (const title of [`Bakery ${tag}`, `Cinema ${tag}`, `Doctor ${tag}`]) {
+		await createItem(page, "login", (form) =>
+			form.locator("#title").fill(title),
+		);
+		await closeItem(page);
+	}
+	const hit = (name: string) =>
+		page.getByRole("button", { name: `${name} ${tag}`, exact: true });
+	await hit("Cinema").focus();
+	await page.keyboard.press("Enter");
+	await expect(itemCard(page)).toBeVisible();
+	// A screen reader finds neither the other rows nor the search behind the card.
+	await expect(hit("Doctor")).toHaveCount(0);
+	await expect(page.getByRole("combobox")).toHaveCount(0);
+
+	const isBehind = () =>
+		page.evaluate(() => {
+			const { activeElement } = document;
+			return (
+				activeElement !== document.body &&
+				activeElement?.closest("[data-card]") === null
+			);
+		});
+	for (const key of [
+		...Array.from({ length: 15 }, () => "Tab"),
+		"ControlOrMeta+k",
+	]) {
+		await page.keyboard.press(key);
+		expect(await isBehind()).toBe(false);
+	}
+	await itemCard(page).locator("[data-row-hit]").focus();
+	await page.keyboard.press("ArrowDown");
+	expect(await isBehind()).toBe(false);
+
+	await page.keyboard.press("Escape");
+	await expect(hit("Cinema")).toBeFocused();
+	await context.close();
+});
+
 /** The search is part of the page, and what it finds stands in place of the list. */
 function searchField(page: Page): Locator {
 	return page.getByRole("combobox", { name: uiText("search") });

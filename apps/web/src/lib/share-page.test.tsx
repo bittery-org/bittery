@@ -66,7 +66,7 @@ async function askForCode(now: Partial<typeof link>, word: string) {
 test("whoever asks for a code of a link that was taken back hears that, and not to check the address", async () => {
 	await askForCode(
 		{ valid: false, reason: "revoked" },
-		"This link was taken back",
+		"This link was revoked",
 	);
 	cleanup();
 	await askForCode({}, "Check the address and the code");
