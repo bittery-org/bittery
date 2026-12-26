@@ -1,0 +1,72 @@
+# shellcheck shell=bash
+# A place for one installation, for try.sh and start.sh. It has names and ports of its own, and nothing is left
+# at the end.
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPOSITORY="$(cd "${here}/../.." && pwd)"
+export REPOSITORY
+place="$(mktemp -d "${TMPDIR:-/tmp}/bittery-try-XXXXXX")"
+place="$(cd "$place" && pwd -P)"
+export COMPOSE_PROJECT_NAME="bittery-try-$$"
+export HTTP_PORT=18080 HTTPS_PORT=18443 REAL_CURL REAL_DOCKER NO_PULL=""
+REAL_CURL="$(command -v curl)"
+REAL_DOCKER="$(command -v docker)"
+IMAGES=()
+
+leave() {
+  local status=$?
+  cd "$place/bittery" 2>/dev/null && docker compose --profile '*' down --volumes --timeout 1 &>/dev/null
+  docker image rm ${IMAGES[@]+"${IMAGES[@]}"} &>/dev/null
+  rm -rf "$place"
+  [[ $status -eq 0 ]] && echo "Everything works." || echo "Failed: ${step:-the start}" >&2
+  exit "$status"
+}
+trap leave EXIT
+
+mkdir "$place/bin" "$place/bittery"
+# Downloads come from this checkout, and a knock goes to the port of this try.
+cat > "$place/bin/curl" <<'STUB'
+#!/usr/bin/env bash
+url="" out="" args=("$@")
+while [[ $# -gt 0 ]]; do case "$1" in -o) out="$2"; shift ;; http*) url="$1" ;; esac; shift; done
+if [[ "$url" == *raw.githubusercontent.com* ]]; then cat "$REPOSITORY/deploy/docker/$(basename "$url")" > "$out"; exit; fi
+exec "$REAL_CURL" --connect-to "::127.0.0.1:${HTTPS_PORT}" "${args[@]}"
+STUB
+# The images are only here.
+cat > "$place/bin/docker" <<'STUB'
+#!/usr/bin/env bash
+if [[ " $* " == *" pull "* ]]; then [[ -z "$NO_PULL" ]]; exit; fi
+# Breaks ./bittery off once, a moment after this call has begun.
+if [[ -n "${BREAK_AT:-}" && "$*" == *"$BREAK_AT"* ]] && mkdir "$BROKEN" 2>/dev/null; then
+  if [[ "$BREAK_WITH" == HALF ]]; then head -n 60 | "$REAL_DOCKER" "$@"; exit 137; fi
+  whom="$SCRIPT"
+  [[ "$BREAK_WITH" == TERM ]] || whom="-$SCRIPT"
+  (sleep 0.3; kill -s "$BREAK_WITH" -- "$whom") &>/dev/null &
+fi
+exec "$REAL_DOCKER" "$@"
+STUB
+chmod +x "$place"/bin/*
+export PATH="$place/bin:$PATH"
+
+# The files as people get them, for the release $1. Only the ports are others.
+prepare() {
+  cd "$place/bittery" || exit 1
+  cp "$REPOSITORY"/deploy/docker/{docker-compose.yml,Caddyfile,bittery} .
+  cat > docker-compose.override.yml <<OVERRIDE
+services:
+  caddy:
+    ports: !override ["127.0.0.1:${HTTP_PORT}:80", "127.0.0.1:${HTTPS_PORT}:443"]
+OVERRIDE
+  # A name that Caddy makes a certificate for by itself.
+  cat > .env <<SETTINGS
+DOMAIN=bittery.localhost
+BITTERY_RELEASE=$1
+JWT_SECRET=invented
+BITTERY_DOOR_KEY=test-test-test-test-test
+COMPOSE_PROFILES=builtin-db,storage
+DB_PASSWORD=invented
+BITTERY_STORAGE_ENDPOINT=https://bittery.localhost
+BITTERY_STORAGE_ACCESS_KEY_ID=bittery
+BITTERY_STORAGE_SECRET_ACCESS_KEY=invented-secret
+SETTINGS
+}

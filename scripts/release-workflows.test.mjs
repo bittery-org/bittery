@@ -12,20 +12,61 @@ test("prepare release passes the release type directly to the pnpm script", () =
 	assert.match(workflow, /gh workflow run ci\.yml --ref "\$branch"/);
 });
 
-test("web E2E runs for releases and scheduled or manual verification", () => {
-	const workflow = readFileSync(
-		new URL("../.github/workflows/ci.yml", import.meta.url),
-		"utf8",
-	);
+/** The text of one job, so that nothing is found in the one after it. */
+function job(workflow, name) {
+	const text = read(`../.github/workflows/${workflow}.yml`);
+	const [, body] = text.split(new RegExp(`^  ${name}:$`, "m"));
+	assert.ok(body, `${workflow}.yml has the job ${name}`);
+	return body.split(/^ {2}[\w-]+:$/m)[0];
+}
 
+test("the browser tests run for releases, every week and by hand, and a red one is red", () => {
+	const isAsked =
+		"github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/v'))";
+	const inOneLine = (text) => text.replaceAll(/\s+/g, " ");
+	for (const suite of ["web-e2e", "extension-e2e"]) {
+		const run = inOneLine(job("ci", `${suite}-run`));
+		assert.ok(run.includes(`if: >- ${isAsked} needs:`), suite);
+		const result = inOneLine(job("ci", suite));
+		assert.ok(
+			result.includes(`E2E_REQUIRED: >- \${{ ${isAsked} }} run:`),
+			suite,
+		);
+		assert.ok(result.includes(`needs.${suite}-run.result`), suite);
+	}
+});
+
+test("nothing is tagged before CI is green, and nothing is published before everything is built", () => {
+	const tag = job("tag-release", "tag");
+	const looks = tag.indexOf("gh run list --workflow ci.yml");
+	assert.ok(-1 < looks && looks < tag.indexOf("git push origin"));
 	assert.match(
-		workflow,
-		/web-e2e-run:\n(?:.|\n)*?if: >-\n\s+github\.event_name == 'schedule' \|\|\n\s+github\.event_name == 'workflow_dispatch' \|\|\n\s+\(github\.event_name == 'pull_request' && startsWith\(github\.head_ref, 'release\/v'\)\)/,
+		job("release", "assemble"),
+		/needs:\n\s+- build-desktop\n\s+- build-extension\n/,
 	);
 	assert.match(
-		workflow,
-		/E2E_REQUIRED: >-\n\s+\$\{\{ github\.event_name == 'schedule' \|\|\n\s+github\.event_name == 'workflow_dispatch' \|\|\n\s+\(github\.event_name == 'pull_request' && startsWith\(github\.head_ref, 'release\/v'\)\) \}\}/,
+		job("release", "publish-images"),
+		/needs:\n\s+- build-images\n\s+- assemble\n\s+if: startsWith\(github\.ref, 'refs\/tags\/v'\)/,
 	);
+	assert.match(
+		job("release", "publish-release"),
+		/if: startsWith\(github\.ref, 'refs\/tags\/v'\)\n\s+needs:\n\s+- assemble\n\s+- publish-images\n/,
+	);
+});
+
+test("a release has every file that the website links to", () => {
+	const [, linked] = /RELEASE_ASSETS = \{([^}]+)\}/.exec(
+		read("../packages/shared/src/releases.ts"),
+	);
+	const assemble = job("release", "assemble");
+	for (const [, file] of linked.matchAll(/"([^"]+)"/g))
+		assert.ok(assemble.includes(` ${file} `), file);
+});
+
+test("a release takes nothing out of a cache, and each job says what it may do", () => {
+	const release = read("../.github/workflows/release.yml");
+	assert.doesNotMatch(release, /rust-cache|cache-from|sccache|cache: pnpm/);
+	assert.match(release, /^permissions:\n {2}contents: read$/m);
 });
 
 const workflows = new URL("../.github/workflows/", import.meta.url);

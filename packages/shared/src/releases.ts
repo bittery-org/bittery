@@ -15,7 +15,6 @@ export function isNewerRelease(release: string, than: string): boolean {
 export const RELEASE_ASSETS = {
 	macos: "Bittery.dmg",
 	windowsSetup: "Bittery-setup.exe",
-	windowsPortable: "Bittery.exe",
 	linuxAppImage: "Bittery.AppImage",
 	linuxDeb: "Bittery.deb",
 	extension: "bittery-extension.zip",
@@ -35,10 +34,6 @@ export const DESKTOP_DOWNLOADS = {
 	windows: {
 		filename: RELEASE_ASSETS.windowsSetup,
 		url: latestDownloadUrl(RELEASE_ASSETS.windowsSetup),
-	},
-	windowsPortable: {
-		filename: RELEASE_ASSETS.windowsPortable,
-		url: latestDownloadUrl(RELEASE_ASSETS.windowsPortable),
 	},
 	linuxAppImage: {
 		filename: RELEASE_ASSETS.linuxAppImage,

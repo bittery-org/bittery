@@ -4,8 +4,7 @@ use tracing::{error, info};
 use tracing_subscriber::EnvFilter;
 
 fn init_tracing() {
-    let filter = EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| EnvFilter::new("info,bittery_server=debug"));
+    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
 
     tracing_subscriber::fmt().with_env_filter(filter).init();
 }
@@ -20,7 +19,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
     let listener = TcpListener::bind(&bind_address).await?;
     info!(address = %bind_address, "Bittery API server listening");
-    info!("using database-backed session service");
 
     runtime.serve(listener, shutdown_signal()).await?;
     Ok(())
