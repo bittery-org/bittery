@@ -59,12 +59,14 @@ export function AdminPage() {
 	const [limit, setLimit] = useState(AUDIT_LOG_PAGE_SIZE);
 	const team = useRuntimeTeamAdmin();
 	const people = team.status === "ready" ? team.data.members : [];
+	// Whoever has left the Team is no filter any more.
+	const chosen = people.find(({ userId }) => userId === person);
 	const log = useRuntimeAuditLog(
 		deriveAuditLogQuery(
 			{
 				actionGroup: kind === "failure" ? "all" : kind,
 				result: kind === "failure" ? "failure" : "all",
-				actorUserId: person,
+				actorUserId: chosen?.userId ?? EVERYBODY,
 				search: "",
 				from: null,
 				to: null,
@@ -84,7 +86,6 @@ export function AdminPage() {
 	const { openId, close } = useOpenCard("event");
 	const { focusSearch } = useFrame();
 	const queryClient = useQueryClient();
-	const chosen = people.find(({ userId }) => userId === person);
 	return (
 		<>
 			<AsideTitle title={m.admin_title()} />
@@ -105,7 +106,7 @@ export function AdminPage() {
 							sign: <Avatar name={name} className="size-6 text-[0.5625rem]" />,
 						})),
 					]}
-					value={person}
+					value={chosen?.userId ?? EVERYBODY}
 					onChoose={(next) => {
 						setPerson(next);
 						setLimit(AUDIT_LOG_PAGE_SIZE);

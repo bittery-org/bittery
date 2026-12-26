@@ -4,6 +4,7 @@
  */
 
 import type { LoginForPage } from "@bittery/client-runtime/client";
+import { useI18n } from "@bittery/i18n/react";
 import {
 	Button,
 	Chooser,
@@ -24,7 +25,6 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { useI18n } from "@/providers/i18n-provider";
 import {
 	type FromServerWindow,
 	SERVER_WINDOW_PORT,

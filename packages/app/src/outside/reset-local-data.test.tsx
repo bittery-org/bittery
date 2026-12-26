@@ -118,7 +118,7 @@ test("names every Account that loses changes before anything is deleted", async 
 		value: { code: "STORAGE_UNAVAILABLE", message: "PRIVATE_DETAIL" },
 	});
 	expect(dialog.getByRole("alert").textContent).toBe(
-		"The reset is not finished. Close other Bittery tabs and try again.",
+		"The reset is not finished. Close other Bittery windows and tabs, then try again.",
 	);
 	expect(resets).toBe(0);
 

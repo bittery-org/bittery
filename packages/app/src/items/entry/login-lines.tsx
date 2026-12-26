@@ -1,6 +1,5 @@
 import { useI18n } from "@bittery/i18n/react";
 import { Field, Input } from "@bittery/ui";
-import { type KeyboardEvent, useRef } from "react";
 import { CodeKeyLine, CodeSettingsLine } from "./code-lines";
 import { EntryLine, useText } from "./lines";
 import { PasskeyLines } from "./passkey-lines";
@@ -62,36 +61,25 @@ function UsernameLine() {
 	const { m } = useI18n();
 	const { isNew, usernames } = useEntry();
 	const text = useText("username");
-	const links = useRef<HTMLDivElement>(null);
-	const onKeyDown = (event: KeyboardEvent) => {
-		const first = links.current?.querySelector("button");
-		if (event.key !== "ArrowDown" || !first) return;
-		event.preventDefault();
-		first.focus();
-	};
 	return (
 		<Field
 			label={m.item_step_username()}
 			hint={
 				usernames.length > 0 && (
-					<div ref={links}>
-						<Links>
-							{usernames.map((address) => (
-								<QuietLink
-									key={address}
-									// Tab leads from field to field. Arrow down leads here.
-									tabIndex={-1}
-									aria-pressed={text.value === address}
-									onClick={() => {
-										text.onValueChange(address);
-										document.getElementById("password")?.focus();
-									}}
-								>
-									{address}
-								</QuietLink>
-							))}
-						</Links>
-					</div>
+					<Links>
+						{usernames.map((address) => (
+							<QuietLink
+								key={address}
+								aria-pressed={text.value === address}
+								onClick={() => {
+									text.onValueChange(address);
+									document.getElementById("password")?.focus();
+								}}
+							>
+								{address}
+							</QuietLink>
+						))}
+					</Links>
 				)
 			}
 		>
@@ -99,7 +87,6 @@ function UsernameLine() {
 				{...text}
 				autoCapitalize="off"
 				placeholder={isNew ? m.form_or_email() : undefined}
-				onKeyDown={onKeyDown}
 			/>
 		</Field>
 	);

@@ -99,7 +99,6 @@ function ToDo({ report }: { report: PasswordReport }) {
 	const { m } = useI18n();
 	const { focusSearch } = useFrame();
 	const { openId, open, close } = useOpenItem();
-	const { isComplete } = useLeakCheck();
 	const { waitingFor } = useMadePasswords();
 	useWordAboutWaiting(openId, waitingFor);
 	const items = report.groups.flatMap(({ items }) => items);
@@ -115,11 +114,7 @@ function ToDo({ report }: { report: PasswordReport }) {
 			className="relative"
 		>
 			<AsideTitle title={title} />
-			<AsideLead>
-				{isComplete
-					? m.security_lead_checked({ count: report.total })
-					: m.security_lead({ count: report.total })}
-			</AsideLead>
+			<AsideLead>{m.security_lead()}</AsideLead>
 			<LeakQuestion />
 			{report.groups.map((group) => (
 				<Group

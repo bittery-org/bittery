@@ -97,8 +97,10 @@ function apiServerEnv(options: {
 		// sqlx's acquire timeout and surfaces as intermittent 500s.
 		DATABASE_MAX_CONNECTIONS: "25",
 		NODE_ENV: "test",
-		// Specs read the log file, where colour codes would split what they look for.
+		// Specs read the log file, where colour codes would split what they look for. It names every request here,
+		// so that they can see what a request never writes there.
 		NO_COLOR: "1",
+		RUST_LOG: "info,bittery_server=debug",
 		BITTERY_ENABLE_DEV_AUTH_STUBS: String(options.sendsMail),
 		BITTERY_DEV_MAIL_OUTBOX: options.outboxPath,
 		JWT_SECRET: "e2e-jwt-secret-not-used-outside-tests",

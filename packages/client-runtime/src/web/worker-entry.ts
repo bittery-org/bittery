@@ -7,7 +7,7 @@ import { WebObjectStorage } from "../web-files";
 import { WebHttpTransportExecutor } from "../web-http-transport-executor";
 import { WebStorage } from "../web-storage";
 import { createWorkerHostRpc } from "../worker/host-rpc";
-import { serveWorkerChannels, type WorkerRouterScope } from "../worker/router";
+import { serveWorker, type WorkerRouterScope } from "../worker/router";
 import {
 	createRuntimeWorkerService,
 	type RuntimeAuthClientConfig,
@@ -36,8 +36,9 @@ export function serveWebRuntimeWorker(
 ): void {
 	const hostRpc = createWorkerHostRpc(scope);
 	let tab: string | undefined;
-	serveWorkerChannels(scope, {
-		runtime: createRuntimeWorkerService({
+	serveWorker(
+		scope,
+		createRuntimeWorkerService({
 			storage: new WebStorage(),
 			executor: announceChanges(new IndexedDbReplicaExecutor(), () => tab),
 			claimTab: async () => {
@@ -57,5 +58,5 @@ export function serveWebRuntimeWorker(
 			loadWasm: deps.loadWasm,
 			authClient: deps.authClient,
 		}),
-	});
+	);
 }

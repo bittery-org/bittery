@@ -2,7 +2,6 @@ import {
 	useRuntimeClient,
 	useRuntimeSession,
 } from "@bittery/client-runtime/react";
-import { formatDate } from "@bittery/i18n/format/browser";
 import { useI18n } from "@bittery/i18n/react";
 import { Button, Notice } from "@bittery/ui";
 import { IconUserPlus } from "@bittery/ui/icons";
@@ -11,6 +10,7 @@ import {
 	MY_INVITATIONS_KEY,
 	useAnswerInvitation,
 } from "../runtime/use-answer-invitation";
+import { lastDayOf } from "./last-day";
 
 /** Teams that wait for an answer of this person. */
 export function InvitationNotices() {
@@ -56,10 +56,7 @@ export function InvitationNotices() {
 		>
 			{m.invitation_from({
 				person: invitation.invitedBy,
-				date: formatDate(new Date(invitation.expiresAt), {
-					day: "numeric",
-					month: "long",
-				}),
+				date: lastDayOf(invitation),
 			})}
 		</Notice>
 	));

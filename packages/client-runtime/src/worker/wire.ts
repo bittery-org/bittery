@@ -1,15 +1,6 @@
-export const WORKER_CHANNELS = ["crypto", "runtime"] as const;
-
-export type WorkerChannelName = (typeof WORKER_CHANNELS)[number];
-
 export type WorkerRequest =
-	| {
-			type: "request";
-			channel: WorkerChannelName;
-			id: number;
-			payload: unknown;
-	  }
-	| { type: "cancel"; channel: WorkerChannelName; id: number }
+	| { type: "request"; id: number; payload: unknown }
+	| { type: "cancel"; id: number }
 	| { type: "close"; id: number }
 	| {
 			type: "host-response";
@@ -27,26 +18,9 @@ export type WorkerRequest =
 
 export type WorkerReply =
 	| { type: "host-request"; id: number; payload: unknown }
-	| {
-			type: "notification";
-			channel: WorkerChannelName;
-			value: unknown;
-	  }
-	| {
-			type: "response";
-			channel: WorkerChannelName;
-			id: number;
-			ok: true;
-			value: unknown;
-	  }
-	| {
-			type: "response";
-			channel: WorkerChannelName;
-			id: number;
-			ok: false;
-			code: string;
-			message: string;
-	  }
+	| { type: "notification"; value: unknown }
+	| { type: "response"; id: number; ok: true; value: unknown }
+	| { type: "response"; id: number; ok: false; code: string; message: string }
 	| { type: "close-ack"; id: number; ok: true }
 	| { type: "close-ack"; id: number; ok: false; code: string; message: string };
 
@@ -96,17 +70,11 @@ function isRequestId(value: unknown): value is number {
 	return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
 
-export function isWorkerChannelName(
-	value: unknown,
-): value is WorkerChannelName {
-	return WORKER_CHANNELS.some((channel) => channel === value);
-}
-
 export function isWorkerRequest(value: unknown): value is WorkerRequest {
 	if (!isRecord(value)) return false;
 	try {
 		const type = ownDataValue(value, "type");
-		if (type === "close") {
+		if (type === "close" || type === "cancel") {
 			return exactOwnDataFields(value, ["type", "id"]) && isRequestId(value.id);
 		}
 		if (type === "host-response") {
@@ -125,17 +93,9 @@ export function isWorkerRequest(value: unknown): value is WorkerRequest {
 				typeof value.message === "string"
 			);
 		}
-		if (type === "cancel") {
-			return (
-				exactOwnDataFields(value, ["type", "channel", "id"]) &&
-				isWorkerChannelName(value.channel) &&
-				isRequestId(value.id)
-			);
-		}
 		return (
 			type === "request" &&
-			exactOwnDataFields(value, ["type", "channel", "id", "payload"]) &&
-			isWorkerChannelName(value.channel) &&
+			exactOwnDataFields(value, ["type", "id", "payload"]) &&
 			isRequestId(value.id)
 		);
 	} catch {
@@ -153,35 +113,21 @@ export function isWorkerReply(value: unknown): value is WorkerReply {
 				isRequestId(value.id)
 			);
 		}
-		if (type === "notification") {
-			return (
-				exactOwnDataFields(value, ["type", "channel", "value"]) &&
-				isWorkerChannelName(value.channel)
-			);
-		}
+		if (type === "notification")
+			return exactOwnDataFields(value, ["type", "value"]);
 		if (type !== "response" && type !== "close-ack") return false;
 		const ok = ownDataValue(value, "ok");
-		const common = type === "response" ? ["channel"] : [];
 		if (ok === true) {
-			const expected =
-				type === "response"
-					? ["type", "channel", "id", "ok", "value"]
-					: ["type", "id", "ok"];
+			const answer = type === "response" ? ["value"] : [];
 			return (
-				exactOwnDataFields(value, expected) &&
-				isRequestId(value.id) &&
-				(common.length === 0 || isWorkerChannelName(value.channel))
+				exactOwnDataFields(value, ["type", "id", "ok", ...answer]) &&
+				isRequestId(value.id)
 			);
 		}
-		const expected =
-			type === "response"
-				? ["type", "channel", "id", "ok", "code", "message"]
-				: ["type", "id", "ok", "code", "message"];
 		return (
 			ok === false &&
-			exactOwnDataFields(value, expected) &&
+			exactOwnDataFields(value, ["type", "id", "ok", "code", "message"]) &&
 			isRequestId(value.id) &&
-			(common.length === 0 || isWorkerChannelName(value.channel)) &&
 			typeof value.code === "string" &&
 			typeof value.message === "string"
 		);

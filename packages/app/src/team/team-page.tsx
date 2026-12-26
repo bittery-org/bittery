@@ -35,7 +35,7 @@ const MANY = 8;
 /** Everybody in the Team, and whoever is invited. */
 export function TeamPage() {
 	const { m } = useI18n();
-	const { data, error, refetch } = useTeam();
+	const { data, error, refetch } = useTeam({ isAskedAgain: true });
 	if (data) return <Team {...data} />;
 	return (
 		<>

@@ -28,10 +28,3 @@ export function bytesToBase64Url(bytes: Uint8Array): string {
 export function base64UrlToBytes(base64Url: string): Uint8Array {
 	return base64ToBytes(toBase64(base64Url));
 }
-
-export function arrayBufferToBase64Url(
-	buffer: ArrayBufferLike | Uint8Array,
-): string {
-	const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
-	return bytesToBase64Url(bytes);
-}

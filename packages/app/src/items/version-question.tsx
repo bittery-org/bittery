@@ -21,17 +21,9 @@ import { websiteOf } from "./website";
 type Keep = "own" | "theirs";
 
 /** Two people changed this Item. Shows both versions in its card, until somebody has said which one counts. */
-export function VersionQuestion({
-	item,
-	isShown,
-	onToggleShown,
-}: {
-	item: RuntimeListItem;
-	/** Together with every other secret of the card. */
-	isShown: boolean;
-	onToggleShown: () => void;
-}) {
+export function VersionQuestion({ item }: { item: RuntimeListItem }) {
 	const { m } = useI18n();
+	const [isShown, setIsShown] = useState(false);
 	const { choose, isBusy } = useChooseVersion(item);
 	const fields = differingFields(item);
 	const hasSecret = fields.some(({ isSecret }) => isSecret);
@@ -94,7 +86,7 @@ export function VersionQuestion({
 				{hasSecret && (
 					<Button
 						variant="quietLink"
-						onClick={onToggleShown}
+						onClick={() => setIsShown(!isShown)}
 						className="text-small"
 					>
 						{isShown ? m.version_hide_both() : m.version_show_both()}

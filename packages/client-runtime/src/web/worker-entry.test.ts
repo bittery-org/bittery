@@ -89,7 +89,6 @@ describe("Web Runtime Worker composition", () => {
 
 		scope.dispatch({
 			type: "request",
-			channel: "runtime",
 			id: 1,
 			payload: { type: "request", requestId: "start", requestJson: "{}" },
 		});

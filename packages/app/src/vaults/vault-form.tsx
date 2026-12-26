@@ -30,7 +30,7 @@ export interface VaultDraft {
 
 /** What a Vault is called and how it looks, for a new one and for one that is there. */
 export function VaultForm({
-	start,
+	start: now,
 	vaultId,
 	saveLabel,
 	testId,
@@ -43,14 +43,18 @@ export function VaultForm({
 	vaultId?: string;
 	saveLabel: string;
 	testId: string;
-	/** What it throws is said by whoever saves. The form stays. */
-	onSave: (draft: VaultDraft) => Promise<void>;
+	/**
+	 * With the Vault as it was when the form opened, because others may change it meanwhile. What this throws
+	 * is said by whoever saves. The form stays.
+	 */
+	onSave: (draft: VaultDraft, start: VaultDraft) => Promise<void>;
 	onCancel: () => void;
 	children?: ReactNode;
 }) {
 	const { m } = useI18n();
 	const runtime = useRuntimeClient();
 	const isNew = vaultId === undefined;
+	const [start] = useState(now);
 	const [draft, setDraft] = useState(start);
 	const [isIconOwn, setIsIconOwn] = useState(!isNew);
 	const [isLookOpen, setIsLookOpen] = useState(!isNew);
@@ -90,7 +94,7 @@ export function VaultForm({
 			const icon = isIconOwn
 				? draft.icon
 				: await runtime.suggestVaultIcon(name).catch(() => draft.icon);
-			await onSave({ ...draft, name, icon });
+			await onSave({ ...draft, name, icon }, start);
 		} finally {
 			setIsSaving(false);
 		}

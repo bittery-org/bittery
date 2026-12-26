@@ -21,12 +21,7 @@ test("standalone generation emits executable ESM without changing Unicode length
 	assert.equal(module.validateUnicodeScalar("😀a"), false);
 });
 
-const validators = [
-	"http-transport",
-	"persistence",
-	"platform-storage",
-	"runtime-protocol",
-];
+const validators = ["http-transport", "persistence", "platform-storage"];
 
 for (const validator of validators) {
 	test(`generated ${validator} validator imports and executes as ESM`, async () => {

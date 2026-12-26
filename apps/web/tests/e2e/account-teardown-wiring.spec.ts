@@ -71,7 +71,7 @@ const allowRemoval = (page: Page) =>
 		(globalThis as unknown as { allowRemoval(): void }).allowRemoval(),
 	);
 
-test("Log out asks first, and then nothing of the Account is left", async ({
+test("Signing out asks first, and then nothing of the Account is left", async ({
 	page,
 	context,
 }) => {
@@ -125,7 +125,7 @@ test("Log out asks first, and then nothing of the Account is left", async ({
 	).toEqual([]);
 });
 
-test("Log out names what is left and stays until a further attempt removes it", async ({
+test("Signing out names what is left and stays until a further attempt removes it", async ({
 	page,
 }) => {
 	test.setTimeout(300000);

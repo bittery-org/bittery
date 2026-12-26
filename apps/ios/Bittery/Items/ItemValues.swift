@@ -4,7 +4,7 @@ import SwiftUI
 struct ItemValues: View {
 	let item: OpenedItem
 	let model: OpenItemModel
-	let isShown: Bool
+	let shown: Set<String>
 	let messages: Messages
 	@State private var showsEarlier = false
 	@Environment(\.look) private var look
@@ -20,8 +20,8 @@ struct ItemValues: View {
 			}
 			ForEach(values) { value in
 				ValueLine(
-					itemId: item.listed.itemId, value: value, isShown: isShown,
-					onToggle: value.id == toggled(values) ? { model.isShown.toggle() } : nil)
+					itemId: item.listed.itemId, value: value, isShown: shown.contains(name(of: value)),
+					onToggle: value.isSecret ? { model.toggle(name(of: value)) } : nil)
 			}
 			if case .login(let login) = item.content.data {
 				if !login.passkeys.isEmpty {
@@ -45,10 +45,7 @@ struct ItemValues: View {
 		.clipShape(Rectangle().inset(by: 0).offset(y: 1))
 	}
 
-	/// The word for showing stands at the first secret, unless there is one above already.
-	private func toggled(_ values: [ItemValue]) -> String? {
-		item.listed.steps.contains { $0.isSecret && $0 != .code && $0 != .note } ? nil : values.first(where: \.isSecret)?.id
-	}
+	private func name(of value: ItemValue) -> String { "value.\(value.id)" }
 
 	private func line(
 		_ label: LocalizedStringResource, @ViewBuilder content: () -> some View
@@ -69,7 +66,7 @@ struct ItemValues: View {
 			if showsEarlier {
 				ForEach(Array(passwords.enumerated()), id: \.offset) { _, old in
 					HStack {
-						if isShown { ShownSecret(text: old.password) } else { HiddenSecret() }
+						if isCaptured { HiddenSecret() } else { ShownSecret(text: old.password) }
 						Spacer()
 						Text(.itemEarlierUntil(date: longDate(old.changedAt))).writing(.small).foregroundStyle(look.inkQuiet)
 					}
@@ -111,7 +108,7 @@ private struct ValueLine: View {
 					Sign(isShown ? .lucideEyeOff : .lucideEye).foregroundStyle(look.inkQuiet).frame(width: 44, height: 44).contentShape(.rect)
 				}
 				.buttonStyle(PressedStyle())
-				.accessibilityLabel(Text(isShown ? .uiHide : .uiShow))
+				.accessibilityLabel(Text(showLabel(value.label, isShown)))
 			}
 			Button { copy(name) } label: {
 				CopySign(place: place).foregroundStyle(look.inkQuiet).frame(width: 44, height: 44).contentShape(.rect)

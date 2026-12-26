@@ -15,7 +15,7 @@ import {
 	pageFields,
 } from "./fill-content";
 import type { FillKind } from "./fill-messages";
-import { type OpenFrame, openFrame, standOnTop } from "./frame";
+import { fitInto, type OpenFrame, openFrame, standOnTop } from "./frame";
 import { LIST_AGAIN, type OpenList } from "./list-messages";
 import {
 	AT_FIELD,
@@ -311,14 +311,16 @@ function arrange({ field, host, root, list, height }: Place) {
 	}
 	if (!list) return;
 	const width = Math.min(Math.max(box.width, NARROWEST_PX), WIDEST_PX);
-	const isBelow =
-		box.bottom + GAP_PX + height <= innerHeight ||
-		box.top < innerHeight - box.bottom;
+	const below = innerHeight - box.bottom;
+	const isBelow = 2 * GAP_PX + height <= below || box.top < below;
+	// What does not fit there scrolls in the frame.
+	const room = (isBelow ? below : box.top) - 2 * GAP_PX;
+	const high = fitInto(room, height, "height");
 	const left = Math.min(0, innerWidth - box.left - width - GAP_PX);
 	list.element.style.width = `${width}px`;
-	list.element.style.height = `${height}px`;
+	list.element.style.height = `${high}px`;
 	list.element.style.left = `${Math.max(left, -box.left)}px`;
-	list.element.style.top = `${isBelow ? box.height + GAP_PX : -height - GAP_PX}px`;
+	list.element.style.top = `${isBelow ? box.height + GAP_PX : -high - GAP_PX}px`;
 }
 
 function fillFrom({ kind, only, field }: Place): Promise<boolean> {

@@ -178,8 +178,7 @@ test("the Rust Runtime durably reconciles an offline create after restart and re
 				return;
 			}
 			if (putAttempts === TRANSIENT_FAILURES + 2) {
-				await route.fetch();
-				successfulResponseLost = true;
+				successfulResponseLost = (await route.fetch()).ok();
 				await route.abort("connectionreset");
 				return;
 			}

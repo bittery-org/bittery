@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { isWorkerReply, isWorkerRequest } from "./wire";
 
 const workerRequests = [
-	{ type: "request", channel: "runtime", id: 0, payload: { command: true } },
-	{ type: "cancel", channel: "crypto", id: 1 },
+	{ type: "request", id: 0, payload: { command: true } },
+	{ type: "cancel", id: 1 },
 	{ type: "close", id: 2 },
 	{ type: "host-response", id: 3, ok: true, value: { answer: true } },
 	{
@@ -17,17 +17,15 @@ const workerRequests = [
 
 const workerReplies = [
 	{ type: "host-request", id: 0, payload: { request: true } },
-	{ type: "notification", channel: "runtime", value: { changed: true } },
+	{ type: "notification", value: { changed: true } },
 	{
 		type: "response",
-		channel: "crypto",
 		id: 1,
 		ok: true,
 		value: { answer: true },
 	},
 	{
 		type: "response",
-		channel: "runtime",
 		id: 2,
 		ok: false,
 		code: "invalid-input",

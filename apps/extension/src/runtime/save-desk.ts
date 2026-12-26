@@ -37,6 +37,8 @@ const FORGET_AFTER_MS = 5 * 60_000;
 /** After this long with a field for the password the website has probably refused it. */
 const REFUSED_AFTER_MS = 20_000;
 const LOOK_EVERY_MS = 700;
+/** Longer than Core ever looks, so that the page cannot tell from the time what is saved. */
+const SAID_AFTER_MS = 250;
 /** How long somebody can take back what was saved. */
 export const UNDO_FOR_MS = 8_000;
 /** Far more than anybody types, and little enough for a hostile page. */
@@ -88,6 +90,7 @@ export function createSaveDesk(
 		refusedAfterMs = REFUSED_AFTER_MS,
 		forgetAfterMs = FORGET_AFTER_MS,
 		undoForMs = UNDO_FOR_MS,
+		saidAfterMs = SAID_AFTER_MS,
 	} = {},
 ): SaveDesk {
 	interface Typed extends SentLogin {
@@ -143,6 +146,7 @@ export function createSaveDesk(
 		if (tab === null) return true;
 		if (tab.hasPasswordField && typed.question === undefined)
 			return age > refusedAfterMs;
+		const inTime = new Promise((resolve) => setTimeout(resolve, saidAfterMs));
 		const card = await ask(client, typed, tab.address, activeAccount());
 		if (typedIn.get(tabId) !== typed) return false;
 		if (card === null) return true;
@@ -155,7 +159,8 @@ export function createSaveDesk(
 			if (typedIn.get(tabId) !== typed) return false;
 			putQuestion(tabId, typed, saved ?? card);
 		}
-		await show(tabId);
+		await inTime;
+		if (typedIn.get(tabId) === typed) await show(tabId);
 		return false;
 	};
 	const putQuestion = (tabId: number, typed: Typed, first: Card) => {

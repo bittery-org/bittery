@@ -4,7 +4,8 @@
 use super::*;
 use async_trait::async_trait;
 use bittery_client_core::{
-    AccountId, BiometricKind, BiometricPort, BiometricPromptResult, RuntimeError,
+    AccountId, BiometricKind, BiometricPort, BiometricPromptResult, ObservationRequest,
+    ObservationSink, RuntimeError, RuntimeProjection,
 };
 use std::io::BufRead;
 
@@ -36,6 +37,43 @@ impl BiometricPort for Finger {
     }
 }
 
+/// What a page would show first.
+#[derive(Default)]
+struct Shown(std::sync::Mutex<Option<RuntimeProjection>>);
+
+impl ObservationSink for Shown {
+    fn publish(&self, projection: RuntimeProjection) {
+        *self.0.lock().unwrap() = Some(projection);
+    }
+
+    fn retract(&self) {}
+}
+
+fn look_at(core: &Arc<Runtime>, request: ObservationRequest) -> Option<RuntimeProjection> {
+    let shown = Arc::new(Shown::default());
+    drop(core.observe(request, shown.clone()).unwrap());
+    let shown = shown.0.lock().unwrap().take();
+    shown
+}
+
+fn stored_account(core: &Arc<Runtime>) -> Option<AccountId> {
+    let request = ObservationRequest::RuntimeStatus { account_id: None };
+    let Some(RuntimeProjection::RuntimeStatus(status)) = look_at(core, request) else {
+        panic!("Core says nothing about its Accounts")
+    };
+    Some(status.accounts.first()?.account_id.clone())
+}
+
+fn titles(core: &Arc<Runtime>, account_id: &AccountId) -> String {
+    let account_id = account_id.clone();
+    let shown = look_at(core, ObservationRequest::Items { account_id });
+    let Some(RuntimeProjection::Items(shown)) = shown else {
+        return String::new();
+    };
+    let titles = shown.items.iter().map(|item| item.data.title());
+    titles.collect::<Vec<_>>().join(", ")
+}
+
 #[test]
 #[ignore = "the browser test of the extension starts it"]
 fn the_app_for_the_browser_test() {
@@ -55,23 +93,34 @@ fn the_app_for_the_browser_test() {
         let core = runtime.core();
         core.install_biometric_port(Arc::new(Finger));
         let ask = |request| core.request(request, RequestCancellation::new());
-        let signed_in = ask(RuntimeRequest::SignIn {
-            server_url: person.server_url,
-            email: person.email,
-            master_password: person.master_password.clone(),
-            secret_key: person.secret_key,
-            insecure_transport_confirmed: true,
-        });
-        let RuntimeResponse::SignedIn { account_id, .. } = signed_in.await.unwrap() else {
-            panic!("nobody is signed in")
+        // From the second start on everything comes from the files of the first one.
+        let account_id = if let Some(account_id) = stored_account(core) {
+            let unlock = RuntimeRequest::QuickUnlock {
+                account_id: account_id.clone(),
+                master_password: person.master_password.clone(),
+            };
+            ask(unlock).await.unwrap();
+            println!("stored: {}", titles(core, &account_id));
+            account_id
+        } else {
+            let signed_in = ask(RuntimeRequest::SignIn {
+                server_url: person.server_url,
+                email: person.email,
+                master_password: person.master_password.clone(),
+                secret_key: person.secret_key,
+                insecure_transport_confirmed: true,
+            });
+            let RuntimeResponse::SignedIn { account_id, .. } = signed_in.await.unwrap() else {
+                panic!("nobody is signed in")
+            };
+            ask(RuntimeRequest::SetBiometricEnabled {
+                account_id: account_id.clone(),
+                enabled: true,
+            })
+            .await
+            .unwrap();
+            account_id
         };
-        let account_id: AccountId = account_id;
-        ask(RuntimeRequest::SetBiometricEnabled {
-            account_id: account_id.clone(),
-            enabled: true,
-        })
-        .await
-        .unwrap();
         let browsers = Browsers::start(&handle, core.clone()).unwrap();
         browsers.tell(AppColors::Dark, "open your items".into());
         println!("ready");
@@ -90,6 +139,7 @@ fn the_app_for_the_browser_test() {
                 "off" => browsers.turn(false).await.unwrap(),
                 "on" => browsers.turn(true).await.unwrap(),
                 "look" => {}
+                "read" => println!("read: {}", titles(core, &account_id)),
                 "settings" => {
                     browsers.link();
                 }

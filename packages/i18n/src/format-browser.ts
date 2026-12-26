@@ -1,15 +1,14 @@
-/**
- * Formatters already bound to the Paraglide runtime locale.
- *
- * `createI18nFormatters` takes a locale getter so a host can supply its own;
- * every DOM host supplies the same one, and `apps/web` and `apps/desktop` had
- * byte-identical files doing it. A host that resolves the locale differently
- * would call `createI18nFormatters` from `@bittery/i18n` instead.
- */
+/** Dates and numbers in the language that is chosen now. It is asked each time, because a host sets it later. */
 
 import { getLocale } from "@bittery/i18n/paraglide/runtime";
-import { createI18nFormatters } from "./formatters";
 
-export const { formatDate, formatDateTime, formatNumber, formatCurrency } =
-	// The binding, not what it holds now: a host replaces the function when it starts.
-	createI18nFormatters(() => getLocale());
+export const formatDate = (
+	value: Date | string | number,
+	options?: Intl.DateTimeFormatOptions,
+): string =>
+	new Intl.DateTimeFormat(getLocale(), options).format(new Date(value));
+
+export const formatNumber = (
+	value: number,
+	options?: Intl.NumberFormatOptions,
+): string => new Intl.NumberFormat(getLocale(), options).format(value);

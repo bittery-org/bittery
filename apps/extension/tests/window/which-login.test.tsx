@@ -1,0 +1,80 @@
+import { afterEach, expect, test } from "bun:test";
+import { cleanup, fireEvent, render, screen } from "@bittery/app/testing";
+import { I18nProvider } from "@bittery/i18n/react/browser";
+import type { ReactNode } from "react";
+import { CodeCard } from "../../src/list/code-card";
+import { SaveCard } from "../../src/list/save-card";
+import type { LoginToChange } from "../../src/runtime/save-messages";
+
+afterEach(cleanup);
+
+const admin = (title: string, more: Partial<LoginToChange> = {}) => ({
+	title,
+	userName: "admin",
+	vaultName: "Office",
+	account: null,
+	otherPeople: 0,
+	...more,
+});
+const nothing = () => {};
+const really = (act: () => void) => act;
+
+const show = (card: ReactNode) => render(<I18nProvider>{card}</I18nProvider>);
+const save = (...logins: LoginToChange[]) =>
+	show(
+		<SaveCard
+			content={{ type: "change", host: "shop.example", logins }}
+			hasFailed={false}
+			really={really}
+			onAnswer={nothing}
+			onUnlock={nothing}
+		/>,
+	);
+const names = () =>
+	screen.getAllByRole("radio").map((it) => it.closest("label")?.textContent);
+
+test("two logins with the same user name in one vault are told apart by their titles", () => {
+	const logins = [admin("Client North"), admin("Client South")];
+	save(...logins);
+	expect(names()).toEqual([
+		"Client Northadmin · Office",
+		"Client Southadmin · Office",
+	]);
+	cleanup();
+	show(
+		<CodeCard
+			content={{
+				type: "code",
+				host: "shop.example",
+				logins,
+				step: { type: "confirm", chosen: null },
+			}}
+			hasFailed={false}
+			really={really}
+			onRead={nothing}
+			onSetUp={nothing}
+			onClose={nothing}
+		/>,
+	);
+	expect(names()[1]).toBe("Client Southadmin · Office");
+});
+
+test("a single login is named with its vault, and who else sees the change is said when it is chosen", () => {
+	save(admin("Client North"));
+	const card = () => screen.getByTestId("save-card").textContent;
+	expect(card()).toContain("Client North");
+	expect(card()).toContain("Office");
+	expect(screen.getByRole("status").textContent).toBe("");
+	cleanup();
+
+	save(
+		admin("Client North", { otherPeople: 1 }),
+		admin("Client South", { otherPeople: 3 }),
+	);
+	const said = () => screen.getByRole("status").textContent;
+	const [north, south] = screen.getAllByRole("radio");
+	fireEvent.click(north as HTMLElement);
+	expect(said()).toBe("1 other person will see this change.");
+	fireEvent.click(south as HTMLElement);
+	expect(said()).toBe("3 other people will see this change.");
+});

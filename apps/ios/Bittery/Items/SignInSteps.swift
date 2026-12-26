@@ -1,10 +1,15 @@
 import SwiftUI
 
+/// The name of the switch at a hidden value.
+func showLabel(_ label: String, _ isShown: Bool) -> LocalizedStringResource {
+	isShown ? .vaultsDetailItemsDetailActionHideField(label: label) : .vaultsDetailItemsDetailActionShowField(label: label)
+}
+
 /// What a website asks for, in its order. The whole line copies, and the next step has the main button.
 struct SignInSteps: View {
 	let item: OpenedItem
 	let model: OpenItemModel
-	let isShown: Bool
+	let shown: Set<String>
 	@Environment(Copier.self) private var copier
 	@Environment(\.look) private var look
 
@@ -15,7 +20,7 @@ struct SignInSteps: View {
 		} else if !steps.isEmpty {
 			VStack(spacing: 0) {
 				ForEach(Array(steps.enumerated()), id: \.element) { index, step in
-					StepLine(item: item, step: step, model: model, isShown: isShown, isNext: step == next)
+					StepLine(item: item, step: step, model: model, isShown: shown.contains(step.rawValue), isNext: step == next)
 						.overlay(alignment: .top) { if index > 0 { look.line.frame(height: 1).padding(.leading, 16) } }
 				}
 			}
@@ -48,7 +53,7 @@ private struct StepLine: View {
 			}
 			.frame(maxWidth: .infinity, alignment: .leading)
 			.accessibilityElement(children: .combine)
-			if step == firstSecret { showButton }
+			if step.isSecret, step != .code, step != .note { showButton }
 			Button(action: copy) {
 				CopySign(place: place)
 					.foregroundStyle(isNext ? look.onMain : look.inkSoft)
@@ -68,24 +73,22 @@ private struct StepLine: View {
 
 	/// Very large words would leave no room for what they stand beside.
 	private var showButton: some View {
-		Button { model.isShown.toggle() } label: {
+		Button { model.toggle(step.rawValue) } label: {
 			Group {
-				if typeSize.isAccessibilitySize { Sign(model.isShown ? .lucideEyeOff : .lucideEye, size: 24) }
-				else { Text(model.isShown ? .uiHide : .uiShow).writing(.row.medium).fixedSize() }
+				if typeSize.isAccessibilitySize { Sign(isShown ? .lucideEyeOff : .lucideEye, size: 24) }
+				else { Text(isShown ? .uiHide : .uiShow).writing(.row.medium).fixedSize() }
 			}
 			.frame(minWidth: 44, minHeight: 44)
 			.contentShape(.rect)
 		}
 		.buttonStyle(PressedStyle())
-		.accessibilityLabel(Text(model.isShown ? .uiHide : .uiShow))
+		.accessibilityLabel(Text(showLabel(String(localized: step.label), isShown)))
 	}
 
 	private var ground: Ground {
 		if !isNext { return Ground(look.key) }
 		return look.isDark ? Ground(top: look.mainHover, bottom: look.main) : Ground(look.main)
 	}
-
-	private var firstSecret: ItemStep? { item.listed.steps.first { $0.isSecret && $0 != .code && $0 != .note } }
 
 	private func copy() { Task { await copier.copy(step, of: item.listed) } }
 
@@ -192,8 +195,9 @@ private struct OneTimeCode: View {
 			Text(left <= Self.late ? .itemCodeNewIn(seconds: "\(left)") : .itemCodeLeft(seconds: "\(left)")).writing(.small.tabular)
 		}
 		.foregroundStyle(left <= Self.late ? look.symbol : look.inkQuiet)
-		// Nobody wants to hear a countdown.
-		.accessibilityHidden(true)
+		// In steps, because nobody wants to hear a countdown.
+		.accessibilityElement(children: .ignore)
+		.accessibilityLabel(Text(.itemCodeValid(seconds: "\(left <= Self.late ? Self.late : (left + 9) / 10 * 10)")))
 	}
 }
 

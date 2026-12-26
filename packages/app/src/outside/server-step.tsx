@@ -51,14 +51,19 @@ export function ServerStep({
 	const typed = readServerAddress(address);
 	const needsConsent = typed !== null && isRemoteHttpServer(typed.url);
 
+	const write = (next: string) => {
+		setError(undefined);
+		// Whoever said yes meant the address that stood there.
+		setAllowsHttp(false);
+		onAddressChange(next);
+	};
 	/** The kit has the whole address. Its keys come later, and nothing of them is kept here. */
 	const readFromKit = async (file: File) => {
 		const text = await textInKitFile(file).catch(() => null);
 		const kit =
 			text && (await runtime.readEmergencyKit(text).catch(() => null));
 		if (!kit) return setError(m.kit_read_no_kit());
-		setError(undefined);
-		onAddressChange(kit.serverUrl);
+		write(kit.serverUrl);
 		next.current?.focus();
 	};
 
@@ -104,10 +109,7 @@ export function ServerStep({
 						autoCapitalize="off"
 						placeholder={m.server_step_placeholder()}
 						value={address}
-						onValueChange={(next) => {
-							setError(undefined);
-							onAddressChange(next);
-						}}
+						onValueChange={write}
 					/>
 				</Field>
 				{needsConsent && (

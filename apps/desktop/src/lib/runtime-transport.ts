@@ -2,10 +2,7 @@ import {
 	RuntimeRequestError,
 	type RuntimeTransport,
 } from "@bittery/client-runtime/client";
-import {
-	validateRuntimeOutcome,
-	validateRuntimeProjection,
-} from "@bittery/client-runtime/protocol-validation";
+import type { RuntimeError } from "@bittery/client-runtime/protocol";
 import type { RuntimeBridgeMessage } from "../generated/tauri-commands";
 import * as native from "./native";
 
@@ -31,11 +28,11 @@ function error(code: "CANCELLED" | "RUNTIME_CLOSED" | "INVARIANT_VIOLATION") {
 
 function nativeError(value: unknown): RuntimeRequestError {
 	if (value instanceof RuntimeRequestError) return value;
-	const outcome = { type: "failed", value };
-	if (validateRuntimeOutcome(outcome) && outcome.type === "failed") {
-		return new RuntimeRequestError(outcome.value.code, outcome.value.message);
-	}
-	return error("INVARIANT_VIOLATION");
+	// Core and this page come in one package. Anything else is an error of Tauri itself.
+	const { code, message } = Object(value) as Partial<RuntimeError>;
+	return code
+		? new RuntimeRequestError(code, message ?? "")
+		: error("INVARIANT_VIOLATION");
 }
 
 function deferred<T>() {
@@ -86,20 +83,8 @@ export async function connectDesktopRuntime(
 		if (closed || message.connectionId !== attachment.connectionId) return;
 		const caller = callers.get(message.callId);
 		if (!caller || caller.kind !== message.kind) return;
-		let payload: unknown;
-		try {
-			payload = JSON.parse(message.payloadJson);
-		} catch {
-			payload = undefined;
-		}
-		if (caller.kind === "response") {
-			remove(caller);
-			if (!validateRuntimeOutcome(payload))
-				caller.fail(error("INVARIANT_VIOLATION"));
-			else caller.deliver(message.payloadJson, message.hasFile);
-		} else if (validateRuntimeProjection(payload)) {
-			caller.deliver(message.payloadJson, false);
-		}
+		if (caller.kind === "response") remove(caller);
+		caller.deliver(message.payloadJson, message.hasFile);
 	}
 
 	try {

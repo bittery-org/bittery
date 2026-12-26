@@ -6,16 +6,15 @@ export async function persistLocaleSelection(input: {
 	locale: AppLocale;
 	runtime: LocaleRuntimeAdapter;
 	storage?: LocaleStorageAdapter;
-	storageKey?: string;
 }): Promise<void> {
-	const { locale, runtime, storage, storageKey = localeStorageKey } = input;
+	const { locale, runtime, storage } = input;
 
 	// Apply runtime locale first so UI renders with the selected locale immediately.
 	// Storage persistence can resolve asynchronously afterward.
 	const runtimeResult = runtime.setLocale(locale, { reload: false });
 
 	if (storage) {
-		await storage.setItem(storageKey, locale);
+		await storage.setItem(localeStorageKey, locale);
 	}
 
 	await runtimeResult;
@@ -29,16 +28,10 @@ export async function initializeLocale(input: {
 		| null
 		| undefined
 		| Promise<string | null | undefined>;
-	storageKey?: string;
 }): Promise<AppLocale> {
-	const {
-		runtime,
-		storage,
-		detectLocale,
-		storageKey = localeStorageKey,
-	} = input;
+	const { runtime, storage, detectLocale } = input;
 
-	const storedLocale = storage ? await storage.getItem(storageKey) : null;
+	const storedLocale = storage ? await storage.getItem(localeStorageKey) : null;
 	const browserLocale = detectLocale ? await detectLocale() : null;
 
 	const resolvedLocale = resolveLocale({

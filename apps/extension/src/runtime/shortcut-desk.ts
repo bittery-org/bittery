@@ -4,9 +4,9 @@
  */
 
 import type { RuntimeClient } from "@bittery/client-runtime/client";
+import { hasEncryption } from "../lib/address";
 import { targetsFor, withCodes } from "./code-desk";
 import type { FillWish } from "./fill-messages";
-import { hasEncryption } from "./list-desk";
 import {
 	AT_FIELD,
 	type AtField,
@@ -57,15 +57,11 @@ export function createShortcutDesk(
 			if (!isListed || !(await show("list"))) await openWindow(tabId);
 			return;
 		}
-		const found = await client.findLogins(origin);
-		const { similar, sameHost } = found;
+		const { logins: all } = await client.findLogins(origin);
 		const wantsCode = shortcut === "oneTimeCode";
-		const logins = wantsCode
-			? await withCodes(client, found.logins)
-			: found.logins;
+		const logins = wantsCode ? await withCodes(client, all) : all;
 		// The list sets them up, where that is possible.
-		const canSetUp =
-			wantsCode && (await targetsFor(client, found.logins)).length > 0;
+		const canSetUp = wantsCode && (await targetsFor(client, all)).length > 0;
 		const login = meant(shortcut, logins);
 		const isClear = login?.isExact && !login.losesEncryption;
 		if (isClear && hasEncryption(origin)) {
@@ -73,10 +69,10 @@ export function createShortcutDesk(
 			const only = shortcut === "login" ? undefined : [shortcut];
 			allow({ tabId, origin, accountId, itemId, isForeign: false, only });
 			if (await show("fill")) return;
-		} else if (logins.length > 0 || canSetUp || similar || sameHost?.length) {
+		} else if (logins.length > 0 || canSetUp) {
 			if (await show("list")) return;
 		}
-		// There is no field, or no login. The window has both addresses and every other login.
+		// There is no field, or no login for this page. The window says so, and has every other login.
 		await openWindow(tabId);
 	};
 

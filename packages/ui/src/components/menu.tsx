@@ -13,19 +13,13 @@ export const Menu = BaseMenu.Root;
 export const MenuTrigger = BaseMenu.Trigger;
 
 export function MenuContent({
-	className,
 	align = "end",
-	side,
 	children,
-}: {
-	className?: string;
-	children: ReactNode;
-} & Pick<BaseMenu.Positioner.Props, "align" | "side">) {
+}: { children: ReactNode } & Pick<BaseMenu.Positioner.Props, "align">) {
 	return (
 		<BaseMenu.Portal className={portalLayer}>
 			<BaseMenu.Positioner
 				align={align}
-				side={side}
 				sideOffset={6}
 				className={floatingPlace}
 			>
@@ -34,7 +28,6 @@ export function MenuContent({
 					className={cn(
 						floatingSurface,
 						"max-h-(--available-height) min-w-52 overflow-y-auto p-1.5",
-						className,
 					)}
 				>
 					{children}
@@ -45,7 +38,7 @@ export function MenuContent({
 }
 
 const item =
-	"flex h-8 w-full select-none items-center gap-2.5 rounded-in px-2.5 font-quiet text-small outline-none data-highlighted:bg-quiet-strong data-disabled:pointer-events-none data-disabled:opacity-45 phone:h-12 phone:px-3.5 phone:text-row [&_.lucide]:text-ink-soft";
+	"flex h-8 w-full select-none items-center gap-2.5 rounded-in px-2.5 font-quiet text-small outline-none focus-visible:shadow-ring data-highlighted:bg-quiet-strong data-disabled:pointer-events-none data-disabled:opacity-45 phone:h-12 phone:px-3.5 phone:text-row [&_.lucide]:text-ink-soft";
 
 /** `isDangerous` things stand last, below a line. */
 export function MenuItem({

@@ -301,7 +301,7 @@ jobs:
         ports:
           - 5436:5432
         options: >-
-          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d postgres"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
@@ -420,6 +420,9 @@ jobs:
 
       - name: Core, texts, colours and signs
         run: apps/ios/prepare.sh
+
+      # On a fresh runner Xcode sometimes knows no simulator until somebody has asked for them.
+      - run: xcrun simctl list devices available
 
       # Nothing is signed: a simulator needs no team.
       - name: Build and test

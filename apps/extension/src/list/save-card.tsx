@@ -1,7 +1,7 @@
+import { useI18n } from "@bittery/i18n/react";
 import { Button, Chooser } from "@bittery/ui";
 import { IconCheck, IconChevronDown } from "@bittery/ui/icons";
 import { type ReactNode, useState } from "react";
-import { useI18n } from "@/providers/i18n-provider";
 import type {
 	LoginToChange,
 	SaveAnswer,
@@ -53,33 +53,47 @@ export function SaveCard({
 	const isNew = content.type === "save" && !content.isSaved;
 	const { host } = content;
 	return (
-		<div data-testid="save-card" className="p-2">
-			<h1 className="font-semibold text-value">
-				{content.type === "change"
-					? m.save_change_title()
-					: content.type === "save" && content.isSaved
-						? m.save_where()
-						: m.save_title()}
-			</h1>
-			<p className="truncate text-ink-soft text-small">{host}</p>
-			{content.type === "change" ? (
-				<Changes content={content} chosen={login} onChoose={setLogin} />
-			) : (
-				<dl className="mt-2.5 rounded-in bg-well shadow-well">
-					{content.userName && (
-						<Fact name={m.item_step_username()}>
-							<span className="block truncate">{content.userName}</span>
-						</Fact>
-					)}
-					{content.type === "save" && (
-						<Fact name={m.vault()}>
-							<Places content={content} chosen={place} onChoose={setPlace} />
-						</Fact>
-					)}
-				</dl>
+		// The page around it sees how high it is. So each question has the same height, whatever it is about.
+		// biome-ignore lint/a11y/noStaticElementInteractions: the key belongs to the buttons inside
+		<div
+			data-testid="save-card"
+			className="flex h-53 flex-col p-2"
+			onKeyDown={({ key }) => {
+				if (key === "Escape") onAnswer({ type: "notNow" });
+			}}
+		>
+			<div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">
+				<h1 className="font-semibold text-value">
+					{content.type === "change"
+						? m.save_change_title()
+						: content.type === "save" && content.isSaved
+							? m.save_where()
+							: m.save_title()}
+				</h1>
+				<p className="truncate text-ink-soft text-small">{host}</p>
+				{content.type === "change" ? (
+					<Changes content={content} chosen={login} onChoose={setLogin} />
+				) : (
+					<dl className="mt-2.5 rounded-in bg-well shadow-well">
+						{content.userName && (
+							<Fact name={m.item_step_username()}>
+								<span className="block truncate">{content.userName}</span>
+							</Fact>
+						)}
+						{content.type === "save" && (
+							<Fact name={m.vault()}>
+								<Places content={content} chosen={place} onChoose={setPlace} />
+							</Fact>
+						)}
+					</dl>
+				)}
+			</div>
+			{/* In sight whatever is above it, and that scrolls. */}
+			{content.type === "change" && (
+				<OtherPeople count={content.logins[login ?? -1]?.otherPeople} />
 			)}
 			{hasFailed && <Failed />}
-			<div className="mt-3 flex items-center justify-end gap-1.5">
+			<div className="mt-3 flex flex-wrap items-center justify-end gap-1.5">
 				{isNew && (
 					<Button
 						variant="quiet"
@@ -176,8 +190,7 @@ function Places({
 			trigger={
 				<button
 					type="button"
-					// The frame grows with the card. Leave room for the list while it is open.
-					className="-my-1 flex w-full items-center gap-2 rounded-in py-1 text-left aria-expanded:mb-44"
+					className="-my-1 flex w-full items-center gap-2 rounded-in py-1 text-left"
 				>
 					{name}
 					<IconChevronDown className="text-ink-quiet" />
@@ -198,12 +211,11 @@ function Changes({
 }) {
 	const { m } = useI18n();
 	const [only] = logins;
-	const others = logins[chosen ?? -1]?.otherPeople ?? 0;
 	return (
 		<div className="mt-2 text-small">
 			{logins.length === 1 && only ? (
 				<p className="text-pretty text-ink-soft [overflow-wrap:anywhere]">
-					{m.save_change_text({ name: only.userName || only.title })}
+					{m.save_change_text({ name: only.title, vault: only.vaultName })}
 				</p>
 			) : (
 				<Logins
@@ -213,14 +225,23 @@ function Changes({
 					onChoose={onChoose}
 				/>
 			)}
-			{others > 0 && (
-				<p className="mt-1.5">{m.save_change_people({ count: others })}</p>
-			)}
 		</div>
 	);
 }
 
-/** Whose it is, and in which Vault. */
+/** Who else gets what is saved. It changes with the login that is chosen. */
+export function OtherPeople({ count = 0 }: { count?: number }) {
+	const { m } = useI18n();
+	return (
+		<p role="status" className="text-small not-empty:mt-1.5">
+			{count === 1
+				? m.save_change_person()
+				: count > 1 && m.save_change_people({ count })}
+		</p>
+	);
+}
+
+/** What it is called, whose it is, and in which Vault. */
 export function Logins({
 	legend,
 	logins,
@@ -247,11 +268,11 @@ export function Logins({
 						onChange={() => onChoose(at)}
 					/>
 					<span className="min-w-0">
-						<span className="block truncate font-medium">
-							{login.userName || login.title}
-						</span>
+						<span className="block truncate font-medium">{login.title}</span>
 						<span className="block truncate text-ink-soft">
-							{[login.vaultName, login.account].filter(Boolean).join(" · ")}
+							{[login.userName, login.vaultName, login.account]
+								.filter(Boolean)
+								.join(" · ")}
 						</span>
 					</span>
 				</label>

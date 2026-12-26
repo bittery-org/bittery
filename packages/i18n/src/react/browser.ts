@@ -1,51 +1,53 @@
 /**
- * The browser-side i18n wiring, in one place.
+ * The language of a page: it leads Paraglide's locale, which belongs to a module, to React.
  *
- * This was byte-identical in `apps/web`, `apps/desktop` and `apps/extension`.
- * None of it is app-specific: it is what any DOM host has to do to bridge
- * Paraglide's module-level locale to the React runtime.
- *
- * Two details are load-bearing and easy to lose in a rewrite:
- *
- *   - `getLocale()` is called at module scope and can throw before Paraglide has
- *     a locale, so the read is wrapped and falls back to {@link defaultLocale}.
- *   - Every `window`/`document` access is guarded. `apps/web` renders on the
- *     server (TanStack Start), where this module is evaluated with neither.
+ * Every `window` and `document` is guarded, because Web also renders its pages without a browser. And
+ * Paraglide can throw as long as it has no locale.
  */
 
 import { m } from "@bittery/i18n/paraglide/messages";
 import {
-	getLocale as getRuntimeLocale,
+	getLocale,
 	overwriteGetLocale,
 	overwriteSetLocale,
 	setLocale as setRuntimeLocale,
 } from "@bittery/i18n/paraglide/runtime";
+import {
+	createElement,
+	type ReactNode,
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import type { LocaleRuntimeAdapter, LocaleStorageAdapter } from "../adapters";
 import { type AppLocale, defaultLocale, isAppLocale } from "../index";
-import { I18nProvider, initializeI18nReact, useI18n } from "./shared";
+import {
+	initializeLocale,
+	persistLocaleSelection,
+} from "../locale-persistence";
+import { I18nContext, useI18n } from "./index";
+
+export { useI18n };
 
 let currentLocale: AppLocale = defaultLocale;
-
 try {
-	const runtimeLocale = getRuntimeLocale();
-	if (isAppLocale(runtimeLocale)) {
-		currentLocale = runtimeLocale;
-	}
-} catch {
-	currentLocale = defaultLocale;
-}
+	const locale = getLocale();
+	if (isAppLocale(locale)) currentLocale = locale;
+} catch {}
 
 overwriteGetLocale(() => currentLocale);
-overwriteSetLocale((nextLocale) => {
-	currentLocale = isAppLocale(nextLocale) ? nextLocale : defaultLocale;
+overwriteSetLocale((next) => {
+	currentLocale = isAppLocale(next) ? next : defaultLocale;
 });
 
-const runtimeAdapter: LocaleRuntimeAdapter = {
+const runtime: LocaleRuntimeAdapter = {
 	getLocale: () => currentLocale,
 	setLocale: (locale, options) => setRuntimeLocale(locale, options),
 };
 
-const storageAdapter: LocaleStorageAdapter | undefined =
+const storage: LocaleStorageAdapter | undefined =
 	typeof window === "undefined"
 		? undefined
 		: {
@@ -64,19 +66,45 @@ const storageAdapter: LocaleStorageAdapter | undefined =
 				},
 			};
 
-initializeI18nReact({
-	messages: m,
-	runtime: runtimeAdapter,
-	storage: storageAdapter,
-	detectLocale: () =>
-		typeof window === "undefined" ? undefined : window.navigator.language,
-	sideEffects: {
-		applyLocale: (locale) => {
-			if (typeof document !== "undefined") {
-				document.documentElement.lang = locale;
-			}
-		},
-	},
-});
+const detectLocale = () =>
+	typeof window === "undefined" ? undefined : window.navigator.language;
 
-export { I18nProvider, useI18n };
+/** For the screen reader and the browser. */
+function nameLocale(locale: AppLocale) {
+	if (typeof document !== "undefined") document.documentElement.lang = locale;
+}
+
+export function I18nProvider({ children }: { children: ReactNode }) {
+	const [locale, setShown] = useState<AppLocale>(() => {
+		nameLocale(currentLocale);
+		return currentLocale;
+	});
+	/** Somebody was faster than the start, and their choice counts. */
+	const hasChosen = useRef(false);
+	useEffect(() => {
+		let isMounted = true;
+		void initializeLocale({ runtime, storage, detectLocale }).then((first) => {
+			if (!isMounted || hasChosen.current) return;
+			nameLocale(first);
+			setShown(first);
+		});
+		return () => {
+			isMounted = false;
+		};
+	}, []);
+	const setLocale = useCallback(
+		(next: AppLocale, { isStored = true }: { isStored?: boolean } = {}) => {
+			hasChosen.current = true;
+			nameLocale(next);
+			setShown(next);
+			void persistLocaleSelection({
+				locale: next,
+				runtime,
+				storage: isStored ? storage : undefined,
+			});
+		},
+		[],
+	);
+	const value = useMemo(() => ({ locale, setLocale, m }), [locale, setLocale]);
+	return createElement(I18nContext.Provider, { value }, children);
+}

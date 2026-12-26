@@ -154,18 +154,20 @@ export {
 	transportErrorCode,
 } from "./transport";
 
-export type RuntimeSignedIn = Omit<
-	Extract<RuntimeResponse, { type: "signedIn" }>,
+/** What one request needs besides its name. */
+type AskFor<Name extends RuntimeRequest["type"]> = Omit<
+	Extract<RuntimeRequest, { type: Name }>,
 	"type"
 >;
-export type RuntimeDeviceRecheck = Omit<
-	Extract<RuntimeResponse, { type: "deviceRechecked" }>,
+/** What one answer says besides its name. */
+type AnswerTo<Name extends RuntimeResponse["type"]> = Omit<
+	Extract<RuntimeResponse, { type: Name }>,
 	"type"
 >;
-export type RuntimeAccessChanged = Omit<
-	Extract<RuntimeResponse, { type: "accessChanged" }>,
-	"type"
->;
+
+export type RuntimeSignedIn = AnswerTo<"signedIn">;
+export type RuntimeDeviceRecheck = AnswerTo<"deviceRechecked">;
+export type RuntimeAccessChanged = AnswerTo<"accessChanged">;
 export type RuntimeBiometricAvailability = Pick<
 	Extract<RuntimeResponse, { type: "biometricAvailability" }>,
 	"hardware" | "accounts"
@@ -174,70 +176,31 @@ export type RuntimeBiometricUnlock = Extract<
 	RuntimeResponse,
 	{ type: "biometricUnlock" }
 >["accounts"][number];
-export type RuntimeAccepted = Omit<
-	Extract<RuntimeResponse, { type: "accepted" }>,
-	"type"
->;
+export type RuntimeAccepted = AnswerTo<"accepted">;
 /** Not saved means that the Item says something else by now than the form showed. */
 export type RuntimeItemEdit = Extract<
 	RuntimeResponse,
 	{ type: "accepted" | "itemEditNotSaved" }
 >;
-export type DeleteAccountInput = Omit<
-	Extract<RuntimeRequest, { type: "deleteAccount" }>,
-	"type"
->;
+export type DeleteAccountInput = AskFor<"deleteAccount">;
 export type RuntimeAccountDeletion = Extract<
 	RuntimeResponse,
 	{ type: "accountDeletion" }
 >["outcome"];
-export type SignInInput = Omit<
-	Extract<RuntimeRequest, { type: "signIn" }>,
-	"type"
->;
+export type SignInInput = AskFor<"signIn">;
 /** The two keys of the Emergency Kit. Core answers with them only once. */
-export type RuntimeSignupKit = Omit<
-	Extract<RuntimeResponse, { type: "signupPrepared" }>,
-	"type"
->;
-export type CompleteSignupInput = Omit<
-	Extract<RuntimeRequest, { type: "completeSignup" }>,
-	"type"
->;
+export type RuntimeSignupKit = AnswerTo<"signupPrepared">;
+export type CompleteSignupInput = AskFor<"completeSignup">;
 /** `accountId: null`: the Account exists, but this Device could not open it. */
-export type RuntimeSignupCompleted = Omit<
-	Extract<RuntimeResponse, { type: "signupCompleted" }>,
-	"type"
->;
-export type SendRecoveryCodeInput = Omit<
-	Extract<RuntimeRequest, { type: "sendRecoveryCode" }>,
-	"type"
->;
-export type VerifyRecoveryInput = Omit<
-	Extract<RuntimeRequest, { type: "verifyRecovery" }>,
-	"type"
->;
-export type RecoverAccountInput = Omit<
-	Extract<RuntimeRequest, { type: "recoverAccount" }>,
-	"type"
->;
+export type RuntimeSignupCompleted = AnswerTo<"signupCompleted">;
+export type SendRecoveryCodeInput = AskFor<"sendRecoveryCode">;
+export type VerifyRecoveryInput = AskFor<"verifyRecovery">;
+export type RecoverAccountInput = AskFor<"recoverAccount">;
 /** `accountId: null`: the Account has the new credentials, but this Device could not open it. */
-export type RuntimeAccountRecovery = Omit<
-	Extract<RuntimeResponse, { type: "accountRecovered" }>,
-	"type"
->;
-export type PrepareAccountKeyInput = Omit<
-	Extract<RuntimeRequest, { type: "prepareAccountKey" }>,
-	"type"
->;
-export type PrepareEmailChangeInput = Omit<
-	Extract<RuntimeRequest, { type: "prepareEmailChange" }>,
-	"type"
->;
-export type ChangeCredentialsInput = Omit<
-	Extract<RuntimeRequest, { type: "changeCredentials" }>,
-	"type"
->;
+export type RuntimeAccountRecovery = AnswerTo<"accountRecovered">;
+export type PrepareAccountKeyInput = AskFor<"prepareAccountKey">;
+export type PrepareEmailChangeInput = AskFor<"prepareEmailChange">;
+export type ChangeCredentialsInput = AskFor<"changeCredentials">;
 /** `unlocked: false`: the change is made, but this Device could not open the Account with it. */
 export type RuntimeCredentialChange = Extract<
 	RuntimeResponse,
@@ -250,39 +213,15 @@ export type RuntimeTravelModeChange = Extract<
 	RuntimeResponse,
 	{ type: "travelMode" }
 >["result"];
-export type QuickUnlockInput = Omit<
-	Extract<RuntimeRequest, { type: "quickUnlock" }>,
-	"type"
->;
-export type CreateItemInput = Omit<
-	Extract<RuntimeRequest, { type: "createItem" }>,
-	"type"
->;
-export type UpdateItemInput = Omit<
-	Extract<RuntimeRequest, { type: "updateItem" }>,
-	"type"
->;
-export type DuplicateItemInput = Omit<
-	Extract<RuntimeRequest, { type: "duplicateItem" }>,
-	"type"
->;
-export type CreateVaultInput = Omit<
-	Extract<RuntimeRequest, { type: "createVault" }>,
-	"type"
->;
+export type QuickUnlockInput = AskFor<"quickUnlock">;
+export type CreateItemInput = AskFor<"createItem">;
+export type UpdateItemInput = AskFor<"updateItem">;
+export type DuplicateItemInput = AskFor<"duplicateItem">;
+export type CreateVaultInput = AskFor<"createVault">;
 /** A new name, icon, short form or colour, accepted on this Device and sent when the Server can be reached. */
-export type UpdateVaultInput = Omit<
-	Extract<RuntimeRequest, { type: "updateVault" }>,
-	"type"
->;
-export type DeleteVaultInput = Omit<
-	Extract<RuntimeRequest, { type: "deleteVault" }>,
-	"type"
->;
-export type ConvertVaultTypeInput = Omit<
-	Extract<RuntimeRequest, { type: "convertVaultType" }>,
-	"type"
->;
+export type UpdateVaultInput = AskFor<"updateVault">;
+export type DeleteVaultInput = AskFor<"deleteVault">;
+export type ConvertVaultTypeInput = AskFor<"convertVaultType">;
 /** `file: null` removes the picture. */
 export type SetVaultImageInput = {
 	accountId: string;
@@ -295,63 +234,27 @@ export type SetTeamImageInput = {
 	teamId: string;
 	file: Blob | null;
 };
-export type RuntimeVaultCreationAccepted = Omit<
-	Extract<RuntimeResponse, { type: "vaultCreationAccepted" }>,
-	"type"
->;
-export type SetItemFavoriteInput = Omit<
-	Extract<RuntimeRequest, { type: "setItemFavorite" }>,
-	"type"
->;
-export type TrashItemInput = Omit<
-	Extract<RuntimeRequest, { type: "trashItem" }>,
-	"type"
->;
-export type RestoreItemInput = Omit<
-	Extract<RuntimeRequest, { type: "restoreItem" }>,
-	"type"
->;
-export type MoveItemInput = Omit<
-	Extract<RuntimeRequest, { type: "moveItem" }>,
-	"type"
->;
-export type MoveItemToAccountInput = Omit<
-	Extract<RuntimeRequest, { type: "moveItemToAccount" }>,
-	"type"
->;
-export type PermanentlyDeleteItemInput = Omit<
-	Extract<RuntimeRequest, { type: "permanentlyDeleteItem" }>,
-	"type"
->;
+export type RuntimeVaultCreationAccepted = AnswerTo<"vaultCreationAccepted">;
+export type SetItemFavoriteInput = AskFor<"setItemFavorite">;
+export type TrashItemInput = AskFor<"trashItem">;
+export type RestoreItemInput = AskFor<"restoreItem">;
+export type MoveItemInput = AskFor<"moveItem">;
+export type MoveItemToAccountInput = AskFor<"moveItemToAccount">;
+export type PermanentlyDeleteItemInput = AskFor<"permanentlyDeleteItem">;
 /**
  * One ordered, all-or-nothing Import batch of at most 200 plaintext drafts. The host supplies
  * category data and Favorite only; Rust mints every Item ID and owns the ciphertext.
  */
-export type ImportItemsInput = Omit<
-	Extract<RuntimeRequest, { type: "importItems" }>,
-	"type"
->;
+export type ImportItemsInput = AskFor<"importItems">;
 /**
  * The durable acceptance of one batch, including the Item IDs Rust minted in accepted order. It
  * is not the applied outcome: the batch is durable, and its authority arrives by reconciliation.
  */
-export type RuntimeImportBatchAccepted = Omit<
-	Extract<RuntimeResponse, { type: "importBatchAccepted" }>,
-	"type"
->;
+export type RuntimeImportBatchAccepted = AnswerTo<"importBatchAccepted">;
 /** A change that the Server refused becomes new Items in the named Vault. */
-export type SaveUnsavedChangeInput = Omit<
-	Extract<RuntimeRequest, { type: "saveUnsavedChange" }>,
-	"type"
->;
-export type DismissUnsavedChangeInput = Omit<
-	Extract<RuntimeRequest, { type: "dismissUnsavedChange" }>,
-	"type"
->;
-export type ListItemShareLinksInput = Omit<
-	Extract<RuntimeRequest, { type: "listItemShareLinks" }>,
-	"type"
->;
+export type SaveUnsavedChangeInput = AskFor<"saveUnsavedChange">;
+export type DismissUnsavedChangeInput = AskFor<"dismissUnsavedChange">;
+export type ListItemShareLinksInput = AskFor<"listItemShareLinks">;
 export type RuntimeTeamPage = Extract<
 	RuntimeResponse,
 	{ type: "teamPage" }
@@ -388,7 +291,6 @@ export type RuntimeAuditLog = Extract<
 	RuntimeResponse,
 	{ type: "auditLog" }
 >["log"];
-export type RuntimeAuditLogEvent = RuntimeAuditLog["events"][number];
 export type RuntimeTestMailOutcome = Extract<
 	RuntimeResponse,
 	{ type: "testMail" }
@@ -404,18 +306,9 @@ export type RuntimeServerSearch = Extract<
 	RuntimeResponse,
 	{ type: "serverSearched" }
 >["answer"];
-export type RuntimeServerAddress = Omit<
-	Extract<RuntimeResponse, { type: "serverAddress" }>,
-	"type"
->;
-export type RuntimeTeamUpdated = Omit<
-	Extract<RuntimeResponse, { type: "teamUpdated" }>,
-	"type"
->;
-export type RuntimeVaultMemberRoleUpdated = Omit<
-	Extract<RuntimeResponse, { type: "vaultMemberRoleUpdated" }>,
-	"type"
->;
+export type RuntimeServerAddress = AnswerTo<"serverAddress">;
+export type RuntimeTeamUpdated = AnswerTo<"teamUpdated">;
+export type RuntimeVaultMemberRoleUpdated = AnswerTo<"vaultMemberRoleUpdated">;
 /** The Server-only fields of the signed-in User; identity itself is `displayIdentity`. */
 export type RuntimeCurrentUser = Extract<
 	RuntimeResponse,
@@ -452,15 +345,6 @@ export type RuntimeInvitationCreation = Extract<
 	RuntimeResponse,
 	{ type: "teamInvitationCreated" | "teamInvitationUncertain" }
 >;
-export type RuntimeInvitationProvision = Extract<
-	RuntimeResponse,
-	{
-		type:
-			| "teamInvitationProvisioned"
-			| "teamInvitationProvisioningNotRequired"
-			| "teamInvitationUncertain";
-	}
->;
 export type RuntimeInvitationCancel = Extract<
 	RuntimeResponse,
 	{ type: "teamInvitationCancelled" | "teamInvitationAdminUncertain" }
@@ -477,59 +361,26 @@ export type RuntimeVaultKeyReplacement = Extract<
 	RuntimeResponse,
 	{ type: "vaultKeyReplaced" | "vaultKeyLeavesUnreadable" }
 >;
-export type RuntimeItemShareLinks = Omit<
-	Extract<RuntimeResponse, { type: "itemShareLinks" }>,
-	"type"
->;
+export type RuntimeItemShareLinks = AnswerTo<"itemShareLinks">;
 /** The open links of this person over all Vaults, with the names of the Items they open. */
 export type RuntimeOwnShareLinks = Extract<
 	RuntimeResponse,
 	{ type: "ownShareLinks" }
 >["links"];
-export type ListShareAccessLogsInput = Omit<
-	Extract<RuntimeRequest, { type: "listShareAccessLogs" }>,
-	"type"
->;
-export type RuntimeShareAccessLogs = Omit<
-	Extract<RuntimeResponse, { type: "shareAccessLogs" }>,
-	"type"
->;
-export type RevokeShareLinkInput = Omit<
-	Extract<RuntimeRequest, { type: "revokeShareLink" }>,
-	"type"
->;
-export type RuntimeShareLinkRevoked = Omit<
-	Extract<RuntimeResponse, { type: "shareLinkRevoked" }>,
-	"type"
->;
-export type RenameAttachmentInput = Omit<
-	Extract<RuntimeRequest, { type: "renameAttachment" }>,
-	"type"
->;
-export type DeleteAttachmentInput = Omit<
-	Extract<RuntimeRequest, { type: "deleteAttachment" }>,
-	"type"
->;
-export type DownloadAttachmentInput = Omit<
-	Extract<RuntimeRequest, { type: "downloadAttachment" }>,
-	"type"
->;
+export type ListShareAccessLogsInput = AskFor<"listShareAccessLogs">;
+export type RuntimeShareAccessLogs = AnswerTo<"shareAccessLogs">;
+export type RevokeShareLinkInput = AskFor<"revokeShareLink">;
+export type RuntimeShareLinkRevoked = AnswerTo<"shareLinkRevoked">;
+export type RenameAttachmentInput = AskFor<"renameAttachment">;
+export type DeleteAttachmentInput = AskFor<"deleteAttachment">;
+export type DownloadAttachmentInput = AskFor<"downloadAttachment">;
 export type UploadAttachmentInput = Omit<
 	Extract<RuntimeRequest, { type: "uploadAttachment" }>,
 	"type" | "fileSize"
 >;
-export type RuntimeAttachmentRenamed = Omit<
-	Extract<RuntimeResponse, { type: "attachmentRenamed" }>,
-	"type"
->;
-export type RuntimeAttachmentDeleted = Omit<
-	Extract<RuntimeResponse, { type: "attachmentDeleted" }>,
-	"type"
->;
-export type RuntimeAttachmentUploaded = Omit<
-	Extract<RuntimeResponse, { type: "attachmentUploaded" }>,
-	"type"
->;
+export type RuntimeAttachmentRenamed = AnswerTo<"attachmentRenamed">;
+export type RuntimeAttachmentDeleted = AnswerTo<"attachmentDeleted">;
+export type RuntimeAttachmentUploaded = AnswerTo<"attachmentUploaded">;
 export interface CreateShareInput {
 	accountId: string;
 	itemId: string;
@@ -581,107 +432,83 @@ export type EmergencyKit = Extract<
 export interface RuntimeClient {
 	/** Every person gets every Vault. The same request may be sent again after a failure. */
 	giveAccess(
-		input: Omit<Extract<RuntimeRequest, { type: "giveAccess" }>, "type">,
+		input: AskFor<"giveAccess">,
 		options?: RuntimeCallOptions,
 	): Promise<readonly GivenAccess[]>;
 	dismissWaitingVault(
-		input: Omit<
-			Extract<RuntimeRequest, { type: "dismissWaitingVault" }>,
-			"type"
-		>,
+		input: AskFor<"dismissWaitingVault">,
 		options?: RuntimeCallOptions,
 	): Promise<void>;
 	/** Nobody who manages these Vaults sees any more what this former Member could see. */
 	hideFormerMember(
-		input: Omit<Extract<RuntimeRequest, { type: "hideFormerMember" }>, "type">,
+		input: AskFor<"hideFormerMember">,
 		options?: RuntimeCallOptions,
 	): Promise<void>;
 	/** The words of a person of the Team, or without a User the own ones. They are only shown. */
 	readKeyWords(
-		input: Omit<Extract<RuntimeRequest, { type: "readKeyWords" }>, "type">,
+		input: AskFor<"readKeyWords">,
 		options?: RuntimeCallOptions,
 	): Promise<KeyWords>;
 	leaveTeam(
-		input: Omit<Extract<RuntimeRequest, { type: "leaveTeam" }>, "type">,
+		input: AskFor<"leaveTeam">,
 		options?: RuntimeCallOptions,
 	): Promise<void>;
 	/** Somebody whose Account this Team has locked can sign in again. */
 	unlockAccount(
-		input: Omit<Extract<RuntimeRequest, { type: "unlockAccount" }>, "type">,
+		input: AskFor<"unlockAccount">,
 		options?: RuntimeCallOptions,
 	): Promise<void>;
 	removeTeamMember(
-		input: Omit<Extract<RuntimeRequest, { type: "removeTeamMember" }>, "type">,
+		input: AskFor<"removeTeamMember">,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeMemberRemoval>;
 	removeVaultMember(
-		input: Omit<Extract<RuntimeRequest, { type: "removeVaultMember" }>, "type">,
+		input: AskFor<"removeVaultMember">,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeMemberRemoval>;
 	replaceVaultKey(
-		input: Omit<Extract<RuntimeRequest, { type: "replaceVaultKey" }>, "type">,
+		input: AskFor<"replaceVaultKey">,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeVaultKeyReplacement>;
 	confirmVaultKey(
-		input: Omit<Extract<RuntimeRequest, { type: "confirmVaultKey" }>, "type">,
+		input: AskFor<"confirmVaultKey">,
 		options?: RuntimeCallOptions,
 	): Promise<void>;
 	listMyTeamInvitations(
-		input: Omit<
-			Extract<RuntimeRequest, { type: "listMyTeamInvitations" }>,
-			"type"
-		>,
+		input: AskFor<"listMyTeamInvitations">,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeMyTeamInvitations>;
 	acceptMyTeamInvitation(
-		input: Omit<
-			Extract<RuntimeRequest, { type: "acceptMyTeamInvitation" }>,
-			"type"
-		>,
+		input: AskFor<"acceptMyTeamInvitation">,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeMyTeamInvitationAccept>;
 	declineMyTeamInvitation(
-		input: Omit<
-			Extract<RuntimeRequest, { type: "declineMyTeamInvitation" }>,
-			"type"
-		>,
+		input: AskFor<"declineMyTeamInvitation">,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeMyTeamInvitationDecline>;
 	createTeamInvitation(
-		input: Omit<
-			Extract<RuntimeRequest, { type: "createTeamInvitation" }>,
-			"type"
-		>,
+		input: AskFor<"createTeamInvitation">,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeInvitationCreation>;
 	/** Replaces the Vaults of an open Invitation. */
 	setTeamInvitationVaults(
-		input: Omit<
-			Extract<RuntimeRequest, { type: "setTeamInvitationVaults" }>,
-			"type"
-		>,
+		input: AskFor<"setTeamInvitationVaults">,
 		options?: RuntimeCallOptions,
 	): Promise<void>;
 	cancelTeamInvitation(
-		input: Omit<
-			Extract<RuntimeRequest, { type: "cancelTeamInvitation" }>,
-			"type"
-		>,
+		input: AskFor<"cancelTeamInvitation">,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeInvitationCancel>;
 	resendTeamInvitation(
-		input: Omit<
-			Extract<RuntimeRequest, { type: "resendTeamInvitation" }>,
-			"type"
-		>,
+		input: AskFor<"resendTeamInvitation">,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeInvitationResend>;
 	readTeamPage(
-		input: Omit<Extract<RuntimeRequest, { type: "readTeamPage" }>, "type">,
+		input: AskFor<"readTeamPage">,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeTeamPage>;
 	readCurrentUser(
-		input: Omit<Extract<RuntimeRequest, { type: "readCurrentUser" }>, "type">,
+		input: AskFor<"readCurrentUser">,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeCurrentUser>;
 	/** 1 to 100 characters. The own name is new at once, and others see it with their next Sync. */
@@ -704,49 +531,37 @@ export interface RuntimeClient {
 	/** Works without an Account. The strength follows from how the password was made. */
 	makePassword(recipe: PasswordRecipe): Promise<NewPassword>;
 	readDeviceSessions(
-		input: Omit<
-			Extract<RuntimeRequest, { type: "readDeviceSessions" }>,
-			"type"
-		>,
+		input: AskFor<"readDeviceSessions">,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeDeviceSessions>;
 	renameDeviceSession(
-		input: Omit<
-			Extract<RuntimeRequest, { type: "renameDeviceSession" }>,
-			"type"
-		>,
+		input: AskFor<"renameDeviceSession">,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeDeviceSessionRename>;
 	revokeDeviceSession(
-		input: Omit<
-			Extract<RuntimeRequest, { type: "revokeDeviceSession" }>,
-			"type"
-		>,
+		input: AskFor<"revokeDeviceSession">,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeDeviceSessionRevoke>;
 	readTeamAdmin(
-		input: Omit<Extract<RuntimeRequest, { type: "readTeamAdmin" }>, "type">,
+		input: AskFor<"readTeamAdmin">,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeTeamAdmin>;
 	readTeamMemberAccess(
-		input: Omit<
-			Extract<RuntimeRequest, { type: "readTeamMemberAccess" }>,
-			"type"
-		>,
+		input: AskFor<"readTeamMemberAccess">,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeTeamMemberAccess>;
 	readAuditLog(
-		input: Omit<Extract<RuntimeRequest, { type: "readAuditLog" }>, "type">,
+		input: AskFor<"readAuditLog">,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeAuditLog>;
 	/** Online-only and never queued; offline rejects with `CONNECTION_REQUIRED`. */
 	updateTeam(
-		input: Omit<Extract<RuntimeRequest, { type: "updateTeam" }>, "type">,
+		input: AskFor<"updateTeam">,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeTeamUpdated>;
 	/** Whether a Bittery answers at what somebody typed. What it finds goes to every other request. */
 	findServer(
-		input: Omit<Extract<RuntimeRequest, { type: "findServer" }>, "type">,
+		input: AskFor<"findServer">,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeServerSearch>;
 	/** Online-only. The address has its secret part. */
@@ -756,7 +571,7 @@ export interface RuntimeClient {
 	): Promise<RuntimeServerAddress>;
 	/** Online-only, and only for administrators of the Server. */
 	setShareLinksOpen(
-		input: Omit<Extract<RuntimeRequest, { type: "setShareLinksOpen" }>, "type">,
+		input: AskFor<"setShareLinksOpen">,
 		options?: RuntimeCallOptions,
 	): Promise<void>;
 	/** Online-only. The Server mails the address of the admin who asks, and says how that went. */
@@ -781,18 +596,12 @@ export interface RuntimeClient {
 	): Promise<void>;
 	/** Online-only; the member's changed access reaches their Replica through Sync. */
 	updateVaultMemberRole(
-		input: Omit<
-			Extract<RuntimeRequest, { type: "updateVaultMemberRole" }>,
-			"type"
-		>,
+		input: AskFor<"updateVaultMemberRole">,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeVaultMemberRoleUpdated>;
 	/** Makes a Member an admin of the Team, or an admin a Member. */
 	updateTeamMemberRole(
-		input: Omit<
-			Extract<RuntimeRequest, { type: "updateTeamMemberRole" }>,
-			"type"
-		>,
+		input: AskFor<"updateTeamMemberRole">,
 		options?: RuntimeCallOptions,
 	): Promise<void>;
 	signIn(
@@ -954,9 +763,7 @@ export interface RuntimeClient {
 	): Promise<readonly UnlockKeyRequest[]>;
 	/** Opens an Account with what the desktop app has answered. */
 	/** At the first start. The answer of the app goes into `takeAccounts`, once. */
-	requestAccounts(
-		input: Omit<Extract<RuntimeRequest, { type: "requestAccounts" }>, "type">,
-	): Promise<AccountsRequest>;
+	requestAccounts(input: AskFor<"requestAccounts">): Promise<AccountsRequest>;
 	/** Those that were not here yet. They stay locked until the app opens them. */
 	takeAccounts(answer: SealedAccounts): Promise<readonly string[]>;
 	unlockWithKey(
@@ -1045,34 +852,25 @@ export interface RuntimeClient {
 	): Promise<void>;
 	/** What the form of a new Item can fill in by itself, after somebody wrote in one line of it. */
 	suggestItemValues(
-		input: Omit<Extract<RuntimeRequest, { type: "suggestItemValues" }>, "type">,
+		input: AskFor<"suggestItemValues">,
 	): Promise<ItemSuggestions>;
 	/** How many Items of this kind in this Vault have that name already. */
-	countTwins(
-		input: Omit<Extract<RuntimeRequest, { type: "countTwins" }>, "type">,
-	): Promise<number>;
+	countTwins(input: AskFor<"countTwins">): Promise<number>;
 	/**
 	 * Keeps what somebody is writing over the next Lock, in memory and sealed. The last one replaces the one
 	 * before. `content` is in the words of the host, which gets it back from `readDraft`.
 	 */
-	keepDraft(
-		input: Omit<Extract<RuntimeRequest, { type: "keepDraft" }>, "type">,
-	): Promise<void>;
+	keepDraft(input: AskFor<"keepDraft">): Promise<void>;
 	/** Asked right after an unlock. */
 	readDraft(accountId: string): Promise<FormDraft | null>;
 	/** Somebody has closed the form, or has saved a new Item with it. */
 	dropDraft(accountId: string): Promise<void>;
 	/** What goes with this Vault, also what nobody can read here. `items` are those outside the Trash. */
 	countVaultItems(
-		input: Omit<Extract<RuntimeRequest, { type: "countVaultItems" }>, "type">,
+		input: AskFor<"countVaultItems">,
 	): Promise<{ items: number; trashed: number }>;
 	/** How many passwords a person could see in these Vaults, as `formerMembers` lists them afterwards. */
-	countPasswordsSeen(
-		input: Omit<
-			Extract<RuntimeRequest, { type: "countPasswordsSeen" }>,
-			"type"
-		>,
-	): Promise<number>;
+	countPasswordsSeen(input: AskFor<"countPasswordsSeen">): Promise<number>;
 	/** What a link for an authenticator says, or nothing if the text is none. */
 	readTotpLink(link: string): Promise<TotpSetup | null>;
 	/** The sign that suits a new Vault with this name. */
@@ -1097,7 +895,7 @@ export interface RuntimeClient {
 	): Promise<LoginsForPage>;
 	/** What the page at this address has fields for, after a person chose this Login for it. */
 	fillIn(
-		input: Omit<Extract<RuntimeRequest, { type: "fillIn" }>, "type">,
+		input: AskFor<"fillIn">,
 		options?: RuntimeCallOptions,
 	): Promise<FilledIn>;
 	/**
@@ -1105,54 +903,52 @@ export interface RuntimeClient {
 	 * next value goes into it. Without `hasMore` there is nothing to wait for any more.
 	 */
 	fillInNext(
-		input: Omit<Extract<RuntimeRequest, { type: "fillInNext" }>, "type">,
+		input: AskFor<"fillInNext">,
 		options?: RuntimeCallOptions,
 	): Promise<FilledIn>;
 	/** Whether to ask about what somebody typed into a website, now that `page` is open. */
 	findWhatToSave(
-		input: Omit<Extract<RuntimeRequest, { type: "findWhatToSave" }>, "type">,
+		input: AskFor<"findWhatToSave">,
 		options?: RuntimeCallOptions,
 	): Promise<WhatToSave>;
 	/** For a server that asks before it shows this page. */
 	findServerLogins(
-		input: Omit<Extract<RuntimeRequest, { type: "findServerLogins" }>, "type">,
+		input: AskFor<"findServerLogins">,
 		options?: RuntimeCallOptions,
 	): Promise<ServerLogins>;
 	useServerLogin(
-		input: Omit<Extract<RuntimeRequest, { type: "useServerLogin" }>, "type">,
+		input: AskFor<"useServerLogin">,
 		options?: RuntimeCallOptions,
 	): Promise<{ values: readonly FilledValue[] }>;
 	/** Which Login the server of this page gets by itself from now on, or none. */
-	setServerSignIn(
-		input: Omit<Extract<RuntimeRequest, { type: "setServerSignIn" }>, "type">,
-	): Promise<void>;
+	setServerSignIn(input: AskFor<"setServerSignIn">): Promise<void>;
 	serverSignIns(
 		accountId: string,
 		options?: RuntimeCallOptions,
 	): Promise<readonly ServerSignIn[]>;
 	/** Another password for a Login. The old one stays with it. */
 	setLoginPassword(
-		input: Omit<Extract<RuntimeRequest, { type: "setLoginPassword" }>, "type">,
+		input: AskFor<"setLoginPassword">,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeAccepted>;
 	/** The Login makes one-time codes from now on. Throws when the link sets up none. */
 	setLoginCode(
-		input: Omit<Extract<RuntimeRequest, { type: "setLoginCode" }>, "type">,
+		input: AskFor<"setLoginCode">,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeAccepted>;
 	/** Adds the website of a page to a Login, for everybody who sees it, or takes it back. */
 	setLoginAddress(
-		input: Omit<Extract<RuntimeRequest, { type: "setLoginAddress" }>, "type">,
+		input: AskFor<"setLoginAddress">,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeAccepted>;
 	/** The passkeys that fit to a website, in every open Account. */
 	findPasskeys(
-		input: Omit<Extract<RuntimeRequest, { type: "findPasskeys" }>, "type">,
+		input: AskFor<"findPasskeys">,
 		options?: RuntimeCallOptions,
 	): Promise<PasskeyChoice[]>;
 	/** Where a new passkey for a website could go. */
 	findPasskeyPlaces(
-		input: Omit<Extract<RuntimeRequest, { type: "findPasskeyPlaces" }>, "type">,
+		input: AskFor<"findPasskeyPlaces">,
 		options?: RuntimeCallOptions,
 	): Promise<PasskeyChoice[]>;
 	usePasskey(
@@ -1173,27 +969,21 @@ export interface RuntimeClient {
 	 * on this Device for 30 days. With `waitsFor` it waits until that Login has another password than now,
 	 * and the same password once more without it says that nothing waits any more.
 	 */
-	noteMadePassword(
-		input: Omit<Extract<RuntimeRequest, { type: "noteMadePassword" }>, "type">,
-	): Promise<void>;
+	noteMadePassword(input: AskFor<"noteMadePassword">): Promise<void>;
 	/** The last one first, each with the Login that waits for it. */
 	madePasswords(
 		accountId: string,
 		options?: RuntimeCallOptions,
 	): Promise<readonly MadePassword[]>;
 	/** Somebody showed which fields of this page are for a Login. Only on this Device. */
-	noteShownForm(
-		input: Omit<Extract<RuntimeRequest, { type: "noteShownForm" }>, "type">,
-	): Promise<void>;
+	noteShownForm(input: AskFor<"noteShownForm">): Promise<void>;
 	/** From every open Account. */
 	shownForms(
 		address: string,
 		options?: RuntimeCallOptions,
 	): Promise<readonly ShownForm[]>;
 	/** Whether `findWhatToSave` stays silent on the website of this page. Only on this Device. */
-	setQuietWebsite(
-		input: Omit<Extract<RuntimeRequest, { type: "setQuietWebsite" }>, "type">,
-	): Promise<void>;
+	setQuietWebsite(input: AskFor<"setQuietWebsite">): Promise<void>;
 	/** The last one first. */
 	quietWebsites(
 		accountId: string,
@@ -1253,7 +1043,7 @@ export interface RuntimeClient {
 	 * nothing happened, and the question is about the new version.
 	 */
 	chooseVersion(
-		input: Omit<Extract<RuntimeRequest, { type: "chooseVersion" }>, "type">,
+		input: AskFor<"chooseVersion">,
 		options?: RuntimeCallOptions,
 	): Promise<boolean>;
 	/**
@@ -1261,7 +1051,7 @@ export interface RuntimeClient {
 	 * `server_is_older`. `vaultId` is for Items whose own Vault is gone. `left` of them stay as they are.
 	 */
 	saveNewerItems(
-		input: Omit<Extract<RuntimeRequest, { type: "saveNewerItems" }>, "type">,
+		input: AskFor<"saveNewerItems">,
 		options?: RuntimeCallOptions,
 	): Promise<{ saved: number; left: number }>;
 	/** The person lets a refused change go. Its content is gone afterwards. */
@@ -1322,7 +1112,7 @@ export interface RuntimeClient {
 	 * password on this Device first: `CREDENTIALS_REJECTED` for a wrong one, and `RATE_LIMITED` after five.
 	 */
 	exportVaults(
-		input: Omit<Extract<RuntimeRequest, { type: "exportVaults" }>, "type">,
+		input: AskFor<"exportVaults">,
 		options?: RuntimeCallOptions,
 	): Promise<VaultExport>;
 	/** The Items observation for one Account. The same Account returns the same store. */
