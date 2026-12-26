@@ -21,22 +21,33 @@ impl Runtime {
         self.ensure_open()?;
         // The Server takes every Vault along that is created during a journey, chosen or not. So all new ones
         // are created before it begins.
-        let creates_a_vault = |work: &OperationRecord| work.kind == OperationKind::CreateVault;
-        let up_to_date = ForegroundServerFlow::open_after(
-            self,
-            &account_id,
-            creates_a_vault,
-            &cancellation,
-            UNREACHABLE,
-        );
-        let flow = up_to_date.await;
-        if self.require_snapshot(&account_id)?.has_vaults_only_here() {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::VaultNotCreated,
-                "a new Vault is not at the Server",
-            ));
+        // Another tab may have stored one, or locked, and this request can be part of what ends with that.
+        let _ended = self.follow_other_tabs(&account_id).await?;
+        let has_new_vaults = || {
+            let state = self.require_snapshot(&account_id)?;
+            Ok::<_, RuntimeError>(state.has_vaults_only_here())
+        };
+        if has_new_vaults()? {
+            let creates_a_vault = |work: &OperationRecord| work.kind == OperationKind::CreateVault;
+            let created = ForegroundServerFlow::open_after(
+                self,
+                &account_id,
+                creates_a_vault,
+                &cancellation,
+                UNREACHABLE,
+            );
+            let created = created.await.map(|_| ());
+            if has_new_vaults()? {
+                return Err(RuntimeError::new(
+                    RuntimeErrorCode::VaultNotCreated,
+                    "a new Vault is not at the Server",
+                ));
+            }
+            created?;
         }
-        let flow = flow?;
+        // Nothing else holds it up, also not a refresh that takes its time.
+        let flow =
+            ForegroundServerFlow::open(self, &account_id, &cancellation, UNREACHABLE).await?;
         staying_vault_ids.retain(|vault_id| flow.expected.vaults.contains_key(vault_id));
         let wanted = TravelPolicy::Only(staying_vault_ids.iter().cloned().collect());
         let selection = crate::server_contract::EnableTravelModeRequest { staying_vault_ids };

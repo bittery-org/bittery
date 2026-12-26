@@ -90,8 +90,6 @@ impl<'a> ForegroundServerFlow<'a> {
         cancellation: &'a RequestCancellation,
         unreachable: RuntimeErrorCode,
     ) -> Result<Self, RuntimeError> {
-        // Another tab may have stored such a change, or locked. This request can be part of what ends with that.
-        let _ended = runtime.follow_other_tabs(account_id).await?;
         let _unlocked = runtime.session(account_id)?;
         let is_behind = |state: &AccountState| {
             state.needs_refresh || state.waiting().any(|change| builds_on(change))
