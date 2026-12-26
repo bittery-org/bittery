@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Bootstraps a fresh git worktree so all checks can run:
 #   1. copies the gitignored env files (root .env, apps/*/.env, ...) from the
-#      main checkout, for each one missing here
+#      main checkout, for each one missing here, without storage, mail and payments
 #   2. installs JS dependencies (the tracked WASM package manifest makes the
 #      workspace resolvable before generated bindings exist)
 #   3. builds @bittery/crypto-wasm when its generated binary is absent
@@ -25,7 +25,8 @@ if [[ "$main_checkout" != "$PWD" ]]; then
 	while IFS= read -r env_file; do
 		[[ -n "$env_file" && ! -e "$env_file" ]] || continue
 		mkdir -p "$(dirname "$env_file")"
-		cp "$main_checkout/$env_file" "$env_file"
+		# Whatever leads to a real service stays behind, so that a trial in a worktree never reaches one.
+		sed -E '/^(BITTERY_STORAGE_|SMTP_|STRIPE_)/d' "$main_checkout/$env_file" >"$env_file"
 		echo "setup-worktree: copied $env_file from $main_checkout"
 	done < <(git -C "$main_checkout" ls-files --others --ignored --exclude-standard \
 		-- ':(glob)**/.env' ':(glob)**/.env.*' ':(glob,exclude)**/node_modules/**')
