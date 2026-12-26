@@ -19,10 +19,8 @@ import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.provider.PendingIntentHandler
 import androidx.lifecycle.lifecycleScope
 import com.bittery.mobile.PrivateActivity
-import com.bittery.mobile.core.answer
 import com.bittery.mobile.autofill.readOr
 import com.bittery.mobile.core.protocol.PasskeyChoice
-import com.bittery.mobile.core.protocol.RuntimeRequest
 import com.bittery.mobile.ui.filling.PasskeyPlaceScreen
 import com.bittery.mobile.ui.filling.PasskeyTrouble
 import com.bittery.mobile.ui.filling.PersonQuestion
@@ -95,7 +93,7 @@ class PasskeyActivity : PrivateActivity() {
 		if (isWorking) return
 		isWorking = true
 		lifecycleScope.launch {
-			graph.core.answer(RuntimeRequest.RecheckDevice)
+			graph.presence.recheck()
 			val outcome = ask()
 			isWorking = false
 			when (outcome) {

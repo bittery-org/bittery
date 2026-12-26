@@ -16,12 +16,10 @@ import com.bittery.mobile.AppGraph
 import com.bittery.mobile.BitteryApp
 import com.bittery.mobile.active
 import com.bittery.mobile.core.observeOpen
-import com.bittery.mobile.core.answer
 import com.bittery.mobile.core.protocol.AccountAccessState
 import com.bittery.mobile.core.protocol.AccountStatus
 import com.bittery.mobile.core.protocol.ObservationRequest
 import com.bittery.mobile.core.protocol.RuntimeProjection
-import com.bittery.mobile.core.protocol.RuntimeRequest
 import com.bittery.mobile.core.protocol.WhatToSave
 import com.bittery.mobile.platform.inOwnLanguage
 import kotlinx.coroutines.flow.firstOrNull
@@ -47,7 +45,7 @@ class FillService : AutofillService() {
 	override fun onSaveRequest(request: SaveRequest, callback: SaveCallback) {
 		graph.scope.launch {
 			val typed = orElse(null) { typedIn(request.fillContexts) } ?: return@launch callback.onSuccess()
-			graph.core.answer(RuntimeRequest.RecheckDevice)
+			graph.presence.recheck()
 			if (graph.logins.whatToSave(typed, accountId = null) == WhatToSave.Nothing) return@launch callback.onSuccess()
 			graph.typed.keep(typed)
 			// Android would open the page through the window of the other app, and that one is often gone by now.
@@ -72,7 +70,7 @@ class FillService : AutofillService() {
 /** The lines below these fields, as Core is now. `null` before anybody has signed in. */
 suspend fun AppGraph.linesFor(context: Context, screen: Screen, fields: List<Pair<AutofillId, FieldUse>>, keyboard: InlineSuggestionsRequest?): FillResponse? {
 	// The time may be over while nobody was here.
-	core.answer(RuntimeRequest.RecheckDevice)
+	presence.recheck()
 	val accounts = accounts().filter { it.access != AccountAccessState.SignedOut }
 	if (accounts.isEmpty()) return null
 	val lines = Suggestions(context.inOwnLanguage(), screen, fields, keyboard)
