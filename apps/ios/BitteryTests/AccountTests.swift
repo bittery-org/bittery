@@ -70,6 +70,18 @@ struct AccountTests {
 		])
 	}
 
+	/// Some last for hours. Where the Server says nothing, the text does not promise anything either.
+	@Test func aLimitNamesItsEndIfTheServerKnowsIt() {
+		func said(after seconds: Int?) -> LocalizedStringResource {
+			let problem = TeamPageProblem(code: .rateLimited, fieldErrors: [], message: "", requestId: "", retryAfterSeconds: seconds, retryable: true, status: 429)
+			return RuntimeError(code: .rateLimited, message: "", teamPageProblem: problem).said(or: .kitNotChanged)
+		}
+		#expect(said(after: nil).key == LocalizedStringResource.errorTooOften.key)
+		#expect(said(after: 90).key == LocalizedStringResource.errorTooOftenUntil(time: "").key)
+		let tomorrow = Date.now.addingTimeInterval(86_400 + 59).formatted(.dateTime.weekday(.wide))
+		#expect(String(localized: said(after: 86_400)).contains(tomorrow))
+	}
+
 	@Test func thisDeviceComesFirstAndThenTheLastOne() {
 		func device(_ id: String, _ at: String, isThis: Bool = false) -> DeviceSession {
 			DeviceSession(createdAt: "", id: id, isCurrentSession: isThis, lastActiveAt: at, platform: "ios")

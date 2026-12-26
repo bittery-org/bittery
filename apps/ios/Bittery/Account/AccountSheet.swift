@@ -183,7 +183,7 @@ struct PersonSheet: View {
 		isBusy = true
 		defer { isBusy = false }
 		if written != owner, case .failed(let error) = await model.core.request(.changeName(accountId: model.accountId, name: written)) {
-			return problem = (0, error.code.text)
+			return problem = (0, error.text)
 		}
 		if !isNewEmail {
 			model.messages.say(.saved)
@@ -193,7 +193,7 @@ struct PersonSheet: View {
 		// Without mail nobody proves the new address, so the person looks at it once more.
 		case .succeeded(.emailChangePrepared(let needsCode)): if needsCode { isCodeSent = true } else { isAsking = true }
 		case .failed(let error) where error.code == .credentialsRejected: problem = (2, .errorMasterPasswordWrong)
-		case .failed(let error): problem = (1, error.code.said(or: .emailRefused))
+		case .failed(let error): problem = (1, error.said(or: .emailRefused))
 		case .succeeded: problem = (1, .emailRefused)
 		}
 	}
@@ -391,7 +391,7 @@ struct TravelSheet: View {
 			model.messages.say(.travelOnNow)
 			dismiss()
 		case .succeeded: problem = .travelUnknown
-		case .failed(let error): problem = error.code.text
+		case .failed(let error): problem = error.text
 		}
 	}
 
@@ -407,7 +407,7 @@ struct TravelSheet: View {
 		// The Server says no in the same way to a wrong password and to an old sign-in.
 		case .succeeded(.travelMode(_, .retryRequired)): problem = .travelStillOn
 		case .succeeded: problem = .travelUnknown
-		case .failed(let error): problem = error.code.said(or: .errorMasterPasswordWrong)
+		case .failed(let error): problem = error.said(or: .errorMasterPasswordWrong)
 		}
 	}
 }
@@ -460,7 +460,7 @@ struct DeleteSheet: View {
 		case .succeeded(.accountDeletion(.confirmationEmailMismatch)): problem = .accountDeleteOtherEmail
 		case .succeeded: problem = .accountNotDeleted
 		case .failed(let error) where error.code.mayHaveCounted: problem = .accountDeleteUnknown
-		case .failed(let error): problem = error.code.said(or: .accountNotDeleted)
+		case .failed(let error): problem = error.said(or: .accountNotDeleted)
 		}
 	}
 }

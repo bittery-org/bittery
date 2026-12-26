@@ -49,4 +49,12 @@ extension RuntimeError {
 		let isToday = Calendar.current.isDateInToday(time)
 		return .errorTooOftenUntil(time: isToday ? time.formatted(date: .omitted, time: .shortened) : time.formatted(.dateTime.weekday(.wide).hour().minute()))
 	}
+
+	/// Some codes only say that it did not work, and then the page knows more.
+	func said(or other: LocalizedStringResource) -> LocalizedStringResource {
+		switch code {
+		case .authenticationUnavailable, .notApplied, .invariantViolation, .accessDenied: other
+		default: text
+		}
+	}
 }
