@@ -4,8 +4,9 @@ import { IconChevronLeft, IconX } from "../icons";
 import { cn } from "../lib/utils";
 import { Button } from "./button";
 import { IconButton } from "./icon-button";
+import type { RowPlace } from "./long-paper";
 
-interface RowProps {
+interface RowProps extends RowPlace {
 	id: string;
 	/** A `Tile`, an `Avatar` or a `ColorSign`. */
 	picture?: ReactNode;
@@ -93,6 +94,7 @@ export function Row({
 	card,
 	testId,
 	className,
+	...rowPlace
 }: RowProps) {
 	const Title = onOpen ? "button" : "span";
 	const isTwoLines = look !== "line" && !card;
@@ -111,6 +113,7 @@ export function Row({
 			})}
 			data-testid={testId}
 			data-item-id={id}
+			{...rowPlace}
 			className={cn(
 				"group/row relative scroll-mt-[calc(var(--below-frame)+var(--card-top,0.75rem))] text-ink",
 				looks[look].row,
@@ -195,7 +198,8 @@ export function Row({
 								title={titleText}
 								data-travels="title"
 								className={cn(
-									"min-w-0 truncate text-left outline-none",
+									"min-w-0 truncate text-left",
+									!card && "outline-none",
 									onOpen &&
 										!card &&
 										"after:absolute after:inset-0 after:rounded-in focus-visible:after:shadow-ring",

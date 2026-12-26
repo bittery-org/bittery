@@ -84,7 +84,7 @@ final class SmokeTests: XCTestCase {
 		try seeText(with: title)
 
 		try openMenu()
-		try press("Log out")
+		try press("Sign out")
 		_ = try see(app.staticTexts["Sign out of this device?"].firstMatch)
 		try press("Sign out")
 		_ = try see(app.staticTexts["Where is your Bittery?"].firstMatch)

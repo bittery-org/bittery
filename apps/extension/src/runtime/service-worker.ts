@@ -13,6 +13,7 @@ import {
 	OFFSCREEN_PAGE,
 	type OpenApp,
 	type OpenWindow,
+	type ShowHint,
 	type TabAnswer,
 	type TakePicture,
 	WAKE,
@@ -77,6 +78,9 @@ async function takePicture({ tabId, origin }: TakePicture): Promise<string> {
 	return picture;
 }
 
+const showHint = ({ tabId, isThere }: ShowHint) =>
+	chrome.action.setBadgeText({ tabId, text: isThere ? "!" : "" });
+
 async function askTab({ tabId, question }: AskTab): Promise<TabAnswer> {
 	const { url: address } = await chrome.tabs.get(tabId);
 	if (!address) return null;
@@ -107,7 +111,7 @@ function workFor(
 ): Promise<unknown> | undefined {
 	if (message === WAKE) return wake();
 	const { type } = Object(message) as Partial<
-		OpenWindow | AskTab | OpenApp | TakePicture
+		OpenWindow | AskTab | OpenApp | TakePicture | ShowHint
 	>;
 	const isFromRuntime = sender.url === chrome.runtime.getURL(OFFSCREEN_PAGE);
 	if (type === "bittery:open-window" && isFromRuntime)
@@ -116,6 +120,8 @@ function workFor(
 		return openApp(message as OpenApp);
 	if (type === "bittery:take-picture" && isFromRuntime)
 		return takePicture(message as TakePicture);
+	if (type === "bittery:show-hint" && isFromRuntime)
+		return showHint(message as ShowHint);
 	if (type === "bittery:ask-tab" && isFromRuntime)
 		return askTab(message as AskTab);
 }

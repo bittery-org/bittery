@@ -1,4 +1,5 @@
 import { errorText } from "@bittery/client-runtime/presentation";
+import { m } from "@bittery/i18n/paraglide/messages";
 import { useI18n } from "@bittery/i18n/react";
 import { formatAddress } from "@bittery/shared/identity";
 import {
@@ -27,7 +28,7 @@ import { placeOf, useCopy } from "./copying";
 import { formatFileSize } from "./file-size";
 import type { Item } from "./items-provider";
 import { phoneLabel } from "./phone-label";
-import { fullName, stepsOf } from "./steps";
+import { fullName } from "./steps";
 import { longDate } from "./time-word";
 import { reportItemEdit } from "./use-item-editor";
 
@@ -41,22 +42,12 @@ interface Value {
 /** Everything else, in the same two columns: what it is called, and what it says. */
 export function ItemValues({
 	item,
-	isShown,
-	onToggleShown,
 	canWrite,
 }: {
 	item: Item;
-	isShown: boolean;
-	onToggleShown: () => void;
 	canWrite: boolean;
 }) {
 	const values = useValues(item);
-	const isEyeAbove = stepsOf(item).some(
-		({ name, isSecret }) => isSecret && name !== "code" && name !== "note",
-	);
-	const firstSecret = isEyeAbove
-		? undefined
-		: values.find(({ isSecret }) => isSecret);
 	const { m } = useI18n();
 	const passkeys = item.passkeys ?? [];
 	return (
@@ -69,22 +60,22 @@ export function ItemValues({
 				</PlainLine>
 			)}
 			{values.map((value) => (
-				<ValueLine
-					key={value.label + value.text}
-					item={item}
-					value={value}
-					isShown={isShown}
-					onToggleShown={value === firstSecret ? onToggleShown : undefined}
-				/>
+				<ValueLine key={value.label + value.text} item={item} value={value} />
 			))}
 			{passkeys.length > 0 && <Passkeys passkeys={passkeys} />}
 			{(item.attachments?.length ?? 0) > 0 && <Files item={item} />}
 			{(item.passwordHistory?.length ?? 0) > 0 && (
-				<EarlierPasswords item={item} isShown={isShown} canWrite={canWrite} />
+				<EarlierPasswords item={item} canWrite={canWrite} />
 			)}
 		</div>
 	);
 }
+
+/** The name of the switch at a hidden value. */
+export const showLabel = (label: string, isShown: boolean): string =>
+	isShown
+		? m.vaults_detail_items_detail_action_hide_field({ label })
+		: m.vaults_detail_items_detail_action_show_field({ label });
 
 function useValues(item: Item): Value[] {
 	const { m } = useI18n();
@@ -168,19 +159,15 @@ const word =
 function ValueLine({
 	item,
 	value: { label, text, isSecret = false, isLong },
-	isShown,
-	onToggleShown,
 }: {
 	item: Item;
 	value: Value;
-	isShown: boolean;
-	/** The eye stands at the first secret. It shows all of them. */
-	onToggleShown?: () => void;
 }) {
 	const { m } = useI18n();
 	const { copyValue } = useCopy();
 	const place = placeOf(item, label);
 	const copied = useCopied(place);
+	const [isShown, setIsShown] = useState(false);
 	const copy = () => void copyValue(item, text, label, place, isSecret);
 	return (
 		<div
@@ -216,10 +203,10 @@ function ValueLine({
 					)}
 				</span>
 			</div>
-			{onToggleShown && (
+			{isSecret && (
 				<IconButton
-					label={isShown ? m.ui_hide() : m.ui_show()}
-					onClick={onToggleShown}
+					label={showLabel(label, isShown)}
+					onClick={() => setIsShown(!isShown)}
 					className="relative text-ink-quiet"
 				>
 					{isShown ? <IconEyeOff /> : <IconEye />}
@@ -333,13 +320,12 @@ function Files({ item }: { item: Item }) {
 	);
 }
 
+/** Whoever opens them sees them. There may be no password any more that has a switch. */
 function EarlierPasswords({
 	item,
-	isShown,
 	canWrite,
 }: {
 	item: Item;
-	isShown: boolean;
 	canWrite: boolean;
 }) {
 	const { m } = useI18n();
@@ -365,7 +351,7 @@ function EarlierPasswords({
 	};
 	return (
 		<PlainLine label={m.item_value_earlier()} isLong={isOpen}>
-			{isOpen ? (
+			{isOpen && (
 				<ul className="-my-1.5 grid gap-1.5 phone:my-0 phone:gap-0">
 					{earlier.map((entry) => (
 						<li
@@ -373,13 +359,9 @@ function EarlierPasswords({
 							className="flex min-h-tap items-center justify-between gap-2 phone:min-h-10"
 						>
 							<span className="inline-flex min-w-0 items-center gap-2">
-								{isShown ? (
-									<Secret className="text-small leading-5">
-										{entry.password}
-									</Secret>
-								) : (
-									<HiddenSecret />
-								)}
+								<Secret className="text-small leading-5">
+									{entry.password}
+								</Secret>
 								<small className="whitespace-nowrap text-ink-quiet text-small">
 									{m.item_earlier_until({
 										date: longDate(entry.changedAt),
@@ -388,7 +370,12 @@ function EarlierPasswords({
 							</span>
 							{canWrite && (
 								<IconButton
-									label={m.item_earlier_restore()}
+									label={m.item_copy_step_of({
+										step: m.item_earlier_restore(),
+										title: m.item_earlier_until({
+											date: longDate(entry.changedAt),
+										}),
+									})}
 									disabled={updateItem.isPending}
 									onClick={() => void restore(entry.password)}
 									className="-mr-1.5 text-ink-quiet phone:mr-0 phone:size-11"
@@ -399,18 +386,19 @@ function EarlierPasswords({
 						</li>
 					))}
 				</ul>
-			) : (
-				<Button
-					variant="link"
-					aria-expanded={false}
-					onClick={() => setIsOpen(true)}
-					className="font-quiet text-ink-quiet text-value hover:text-ink"
-				>
-					{earlier.length === 1
+			)}
+			<Button
+				variant="link"
+				aria-expanded={isOpen}
+				onClick={() => setIsOpen(!isOpen)}
+				className="font-quiet text-ink-quiet text-value hover:text-ink"
+			>
+				{isOpen
+					? m.ui_hide()
+					: earlier.length === 1
 						? m.item_earlier_show_one()
 						: m.item_earlier_show({ count: earlier.length })}
-				</Button>
-			)}
+			</Button>
 		</PlainLine>
 	);
 }

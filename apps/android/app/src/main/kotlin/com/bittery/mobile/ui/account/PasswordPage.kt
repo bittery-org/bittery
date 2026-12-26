@@ -14,9 +14,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.bittery.mobile.R
 import com.bittery.mobile.core.CoreClient
+import com.bittery.mobile.core.answer
 import com.bittery.mobile.core.protocol.CredentialChange
 import com.bittery.mobile.core.protocol.NewPasswordStrength
-import com.bittery.mobile.core.protocol.RuntimeOutcome
 import com.bittery.mobile.core.protocol.RuntimeRequest
 import com.bittery.mobile.core.protocol.RuntimeResponse
 import kotlinx.coroutines.CoroutineScope
@@ -37,8 +37,8 @@ class NewMasterPassword(private val core: CoreClient, scope: CoroutineScope) {
 			snapshotFlow { text.text.toString() }.collectLatest { written ->
 				strength = null
 				if (written.length < SHORTEST_PASSWORD) return@collectLatest
-				val answer = core.request(RuntimeRequest.RatePassword(written)) as? RuntimeOutcome.Succeeded
-				strength = (answer?.value as? RuntimeResponse.PasswordRated)?.strength
+				val answer = core.answer(RuntimeRequest.RatePassword(written)) as? RuntimeResponse.PasswordRated
+				strength = answer?.strength
 			}
 		}
 	}

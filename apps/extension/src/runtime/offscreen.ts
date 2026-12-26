@@ -36,6 +36,7 @@ import {
 	CLOSE_WINDOW,
 	type OpenApp,
 	type OpenWindow,
+	type ShowHint,
 	type TabAnswer,
 	type TakePicture,
 } from "./wake";
@@ -64,7 +65,7 @@ const { runtime, workerOwner } = createWebClientRuntime({
 });
 
 // A lost Worker never comes back. Without this document the next caller starts a new one, locked.
-workerOwner.channel("runtime").subscribe(
+workerOwner.subscribe(
 	() => {},
 	() => window.close(),
 );
@@ -166,6 +167,12 @@ serveCallers(chrome.runtime.onConnect, {
 				tabId,
 				origin,
 			} satisfies TakePicture)) || null,
+		hint: (tabId, isThere) =>
+			void chrome.runtime.sendMessage({
+				type: "bittery:show-hint",
+				tabId,
+				isThere,
+			} satisfies ShowHint),
 		activeAccount: () => activeAccount.read(),
 		app,
 	}),

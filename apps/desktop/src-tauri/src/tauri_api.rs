@@ -5,7 +5,7 @@
 //! payload. Each command's argument object and non-primitive result is declared
 //! here once and ts-rs writes the TypeScript into
 //! `apps/desktop/src/generated/tauri-commands.ts`, which
-//! `apps/desktop/src/lib/tauri-commands.ts` wraps into one typed function per
+//! `apps/desktop/src/lib/native.ts` wraps into one typed function per
 //! command. Nothing else may name a command string.
 //!
 //! **Argument names are the one thing a generator cannot see.** Tauri derives

@@ -46,8 +46,10 @@ private val REPEATED = Regex("""\b(confirm\w*|repeat|again|retype|verify|bestaet
 private val NEW = Regex("""\b(new|neue?s?|create|choose|erstellen|waehlen|festlegen)\b""")
 private val SIGN_IN = Regex("""\b(log ?in|log ?on|sign ?in|anmelde\w*|einloggen)\b""")
 private val SIGN_UP =
-	Regex("""\b(sign ?up|regist\w*|join|(create|new|open) (an? |your )?(\w+ )?(account|user|customer)|(konto|account) (anlegen|erstellen|eroeffnen)|neukund\w*)\b""")
+	Regex("""\b(sign ?up|get started|free trial|kostenlos testen|regist\w*|join|(create|new|open) (an? |your )?(\w+ )?(account|user|customer)|(konto|account) (anlegen|erstellen|eroeffnen)|neukund\w*)\b""")
 private val NEXT = Regex("""\b(next|continue|weiter|fortfahren)\b""")
+private val PASSWORD_LOST =
+	Regex("""\b((lost|forgot(ten)?|reset|recover|change|update) ?(your )?(password|pass)|password ?(reset|recovery)|passwort (vergessen|zuruecksetzen|aendern)|neues passwort)\b""")
 private val NEWSLETTER = Regex("""\b(newsletter|subscribe|abonnieren|mailing ?list|rundbrief|infomail)\b""")
 
 private enum class Guess { UserName, Contact, Person, Unclear, Password, Current, New, Code }
@@ -101,7 +103,7 @@ private fun plain(words: String) =
 
 /**
  * Says for each field of a page what a Login has for it, or `null` for nothing. The rules are those of the
- * Extension (`field-detection/purpose.ts`), without cards and addresses. It decides nothing about secrets: who
+ * Extension (`field-detection/purpose.ts`), without cards and addresses, and one table of pages tests both. It decides nothing about secrets: who
  * asks is proved elsewhere, and a person chooses.
  */
 fun usesOf(asked: List<AskedField>, pageWords: String = ""): List<FieldUse?> {
@@ -121,7 +123,7 @@ fun usesOf(asked: List<AskedField>, pageWords: String = ""): List<FieldUse?> {
 			// A new Account gets a new one, and an address alone may be for a newsletter.
 			passwords.isNotEmpty() || isSignUp || hasPerson || NEWSLETTER.containsMatchIn(words + " " + userName?.words) -> false
 			userName?.guess == Guess.UserName -> true
-			else -> fields.all { it === userName || it.guess == null } && (SIGN_IN.containsMatchIn(words) || NEXT.containsMatchIn(words))
+			else -> fields.all { it === userName || it.guess == null } && listOf(SIGN_IN, NEXT, PASSWORD_LOST).any { it.containsMatchIn(words) }
 		}
 	return fields.map { field ->
 		when {

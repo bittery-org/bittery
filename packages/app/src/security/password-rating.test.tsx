@@ -92,6 +92,7 @@ test("without a password there is nothing to load, and with many the page never 
 			await account.settled();
 		}
 		expect(answer()).toBe("1");
+		stretches.push(clock - restedAt);
 		expect(Math.max(...stretches)).toBeLessThan(8 + TAKES_MS);
 		expect(stretches.length).toBeLessThan(41 / 2);
 	} finally {

@@ -49,7 +49,7 @@ final class ChangePasswordModel {
 			return true
 		case .succeeded(.itemEditNotSaved): messages.problem(.unsavedStatus)
 		case .succeeded: messages.problem(.mobileErrorUnexpected)
-		case .failed(let error): messages.problem(error.code.text)
+		case .failed(let error): messages.problem(error.text)
 		}
 		return false
 	}
@@ -66,7 +66,7 @@ final class ChangePasswordModel {
 			await security.forget(item.itemId)
 			made = new.password
 		case .succeeded: messages.problem(.mobileErrorUnexpected)
-		case .failed(let error): messages.problem(error.code.text)
+		case .failed(let error): messages.problem(error.text)
 		}
 	}
 }

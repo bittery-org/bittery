@@ -1,61 +1,4 @@
-/**
- * Network simulation helpers for E2E testing
- *
- * Provides utilities for simulating network conditions like:
- * - Network failures
- * - Slow connections
- * - Intermittent connectivity
- * - API error responses
- */
-
-import type { Page, Request, Route } from "@playwright/test";
-
-type RouteMatcher = string | RegExp;
-
-const API_ROUTE_PATTERN = /\/api(?:\/|\?|$)/;
-
-const API_ROUTE_PATTERNS: readonly RegExp[] = [API_ROUTE_PATTERN];
-
-function isApiRequestUrl(url: string): boolean {
-	return API_ROUTE_PATTERNS.some((pattern) => pattern.test(url));
-}
-
-function requestMatchesEndpoint(
-	request: Pick<Request, "url" | "postData">,
-	endpointPath: string,
-): boolean {
-	return new URL(request.url()).pathname === endpointPath;
-}
-
-/**
- * Network condition presets
- */
-export const NetworkConditions = {
-	OFFLINE: {
-		offline: true,
-		latency: 0,
-		downloadThroughput: 0,
-		uploadThroughput: 0,
-	},
-	SLOW_3G: {
-		offline: false,
-		latency: 400,
-		downloadThroughput: (500 * 1024) / 8,
-		uploadThroughput: (500 * 1024) / 8,
-	},
-	FAST_3G: {
-		offline: false,
-		latency: 100,
-		downloadThroughput: (1.6 * 1024 * 1024) / 8,
-		uploadThroughput: (750 * 1024) / 8,
-	},
-	SLOW_WIFI: {
-		offline: false,
-		latency: 50,
-		downloadThroughput: (2 * 1024 * 1024) / 8,
-		uploadThroughput: (1 * 1024 * 1024) / 8,
-	},
-};
+import type { Page } from "@playwright/test";
 
 /**
  * API error responses for testing error handling.
@@ -105,35 +48,11 @@ export const ApiErrors = {
 		"Internal Server Error",
 		"Something went wrong on the server.",
 	),
-	UNAUTHORIZED: problem(
-		401,
-		"UNAUTHORIZED",
-		"Unauthorized",
-		"This request needs a valid session.",
-	),
-	FORBIDDEN: problem(
-		403,
-		"FORBIDDEN",
-		"Forbidden",
-		"This account may not perform that action.",
-	),
-	NOT_FOUND: problem(
-		404,
-		"NOT_FOUND",
-		"Not Found",
-		"There is nothing at that address.",
-	),
 	RATE_LIMITED: problem(
 		429,
 		"RATE_LIMITED",
 		"Too Many Requests",
 		"Too many requests were sent in a row.",
-	),
-	BAD_REQUEST: problem(
-		400,
-		"BAD_REQUEST",
-		"Bad Request",
-		"The request was not understood.",
 	),
 	SERVICE_UNAVAILABLE: problem(
 		503,
@@ -143,448 +62,53 @@ export const ApiErrors = {
 	),
 };
 
-/**
- * Hold a route open for `delayMs`, then settle it.
- *
- * Teardown unroutes the page, and that settles whatever routes are still in
- * flight - including this one, still inside its sleep. The late `continue` or
- * `abort` then throws `Route is already handled!` from a handler no test is
- * awaiting, so it lands on whichever test happens to be running by then. There
- * is nothing left to do about a route someone else already settled.
- */
-async function settleAfterDelay(
-	delayMs: number,
-	settle: () => Promise<void>,
-): Promise<void> {
-	await new Promise((resolve) => setTimeout(resolve, delayMs));
-	try {
-		await settle();
-	} catch (error) {
-		if (
-			!(error instanceof Error) ||
-			!error.message.includes("already handled")
-		) {
-			throw error;
-		}
-	}
-}
-
-/**
- * Network failure simulator class
- */
+/** What stands between one page and the Server. */
 export class NetworkSimulator {
-	private interceptedRoutes: Set<RouteMatcher> = new Set();
+	private readonly patterns = new Set<string>();
 
-	constructor(private page: Page) {}
+	constructor(private readonly page: Page) {}
 
-	private async routeApiRequests(
-		handler: (route: Route) => Promise<void> | void,
+	private async route(
+		pattern: string,
+		handler: Parameters<Page["route"]>[1],
 	): Promise<void> {
-		for (const pattern of API_ROUTE_PATTERNS) {
-			this.interceptedRoutes.add(pattern);
-			await this.page.route(pattern, handler);
-		}
+		this.patterns.add(pattern);
+		await this.page.route(pattern, handler);
 	}
 
-	private async routeEndpointRequests(
-		endpointPath: string,
-		handler: (route: Route) => Promise<void> | void,
-	): Promise<void> {
-		const routePattern = API_ROUTE_PATTERN;
-		this.interceptedRoutes.add(routePattern);
-
-		await this.page.route(routePattern, async (route) => {
-			if (!requestMatchesEndpoint(route.request(), endpointPath)) {
-				await route.continue();
-				return;
-			}
-
-			await handler(route);
+	/** Every request waits until the function that comes back is called. */
+	async holdRequests(pattern: string): Promise<() => void> {
+		let release = () => {};
+		const released = new Promise<void>((resolve) => {
+			release = resolve;
 		});
-	}
-
-	/**
-	 * Go offline - block all network requests
-	 */
-	async goOffline() {
-		await this.page.context().setOffline(true);
-	}
-
-	/**
-	 * Go online - restore network connectivity
-	 */
-	async goOnline() {
-		await this.page.context().setOffline(false);
-	}
-
-	/**
-	 * Simulate slow network by adding delay to all API requests
-	 */
-	async simulateSlowNetwork(delayMs = 2000) {
-		await this.routeApiRequests(async (route) => {
-			await settleAfterDelay(delayMs, () => route.continue());
+		await this.route(pattern, async (route) => {
+			await released;
+			await route.continue();
 		});
+		return release;
 	}
 
-	/**
-	 * Simulate intermittent connectivity - randomly fail requests
-	 */
-	async simulateIntermittentConnectivity(failureRate = 0.3) {
-		await this.routeApiRequests(async (route) => {
-			if (Math.random() < failureRate) {
-				await route.abort("connectionfailed");
-			} else {
-				await route.continue();
-			}
-		});
-	}
-
-	/**
-	 * Simulate specific API endpoint failure
-	 */
 	async simulateApiFailure(
-		endpointPattern: string,
-		error: keyof typeof ApiErrors = "INTERNAL_SERVER_ERROR",
-	) {
-		this.interceptedRoutes.add(endpointPattern);
-
-		await this.page.route(endpointPattern, async (route) => {
-			const errorResponse = ApiErrors[error];
-			await route.fulfill({
-				status: errorResponse.status,
+		pattern: string,
+		error: keyof typeof ApiErrors,
+	): Promise<void> {
+		const { status, body } = ApiErrors[error];
+		await this.route(pattern, (route) =>
+			route.fulfill({
+				status,
 				contentType: "application/problem+json",
-				body: JSON.stringify(errorResponse.body),
-			});
-		});
-	}
-
-	/**
-	 * Simulate network timeout
-	 */
-	async simulateTimeout(endpointPattern: string, timeoutMs = 30000) {
-		this.interceptedRoutes.add(endpointPattern);
-
-		await this.page.route(endpointPattern, async (route) => {
-			await settleAfterDelay(timeoutMs, () => route.abort("timedout"));
-		});
-	}
-
-	/**
-	 * Simulate network timeout for a specific API endpoint.
-	 */
-	async simulateEndpointTimeout(endpointPath: string, timeoutMs = 30000) {
-		await this.routeEndpointRequests(endpointPath, async (route) => {
-			await settleAfterDelay(timeoutMs, () => route.abort("timedout"));
-		});
-	}
-
-	/**
-	 * Intercept and modify API responses
-	 */
-	async interceptApiResponse(
-		endpointPattern: string,
-		modifier: (response: any) => any,
-	) {
-		this.interceptedRoutes.add(endpointPattern);
-
-		await this.page.route(endpointPattern, async (route) => {
-			const response = await route.fetch();
-			const json = await response.json();
-			const modifiedJson = modifier(json);
-			await route.fulfill({
-				response,
-				body: JSON.stringify(modifiedJson),
-			});
-		});
-	}
-
-	/**
-	 * Track all API requests for assertion
-	 */
-	async trackApiRequests(): Promise<
-		{ method: string; url: string; body?: any }[]
-	> {
-		const requests: { method: string; url: string; body?: any }[] = [];
-
-		this.page.on("request", (request) => {
-			if (isApiRequestUrl(request.url())) {
-				const postData = request.postData();
-				let parsedBody: unknown;
-				if (postData) {
-					try {
-						parsedBody = JSON.parse(postData);
-					} catch {
-						parsedBody = postData;
-					}
-				}
-				requests.push({
-					method: request.method(),
-					url: request.url(),
-					body: parsedBody,
-				});
-			}
-		});
-
-		return requests;
-	}
-
-	/**
-	 * Wait for specific API call
-	 */
-	async waitForApiCall(endpointPath: string, timeout = 10000): Promise<void> {
-		await this.page.waitForResponse(
-			(response) => requestMatchesEndpoint(response.request(), endpointPath),
-			{ timeout },
+				body: JSON.stringify(body),
+			}),
 		);
 	}
 
-	/**
-	 * Clear all route interceptions
-	 */
-	async clearInterceptions() {
-		for (const pattern of this.interceptedRoutes) {
-			await this.page.unroute(pattern);
-		}
-		this.interceptedRoutes.clear();
-		await this.goOnline();
+	async simulateDnsFailure(pattern: string): Promise<void> {
+		await this.route(pattern, (route) => route.abort("namenotresolved"));
 	}
 
-	/**
-	 * Simulate DNS failure
-	 */
-	async simulateDnsFailure(hostPattern = "*") {
-		this.interceptedRoutes.add(hostPattern);
-
-		await this.page.route(hostPattern, async (route) => {
-			await route.abort("namenotresolved");
-		});
-	}
-
-	/**
-	 * Simulate connection reset
-	 */
-	async simulateConnectionReset(endpointPattern: string) {
-		this.interceptedRoutes.add(endpointPattern);
-
-		await this.page.route(endpointPattern, async (route) => {
-			await route.abort("connectionreset");
-		});
-	}
-}
-
-/**
- * Create a network simulator for the given page
- */
-export function createNetworkSimulator(page: Page): NetworkSimulator {
-	return new NetworkSimulator(page);
-}
-
-/**
- * Helper to wait for network idle state
- */
-export async function waitForNetworkIdle(
-	page: Page,
-	timeout = 5000,
-): Promise<void> {
-	await page.waitForLoadState("networkidle", { timeout });
-}
-
-/**
- * Wait for page to be ready by checking for common loading indicators.
- * This is a more reliable approach than fixed timeouts.
- */
-export async function waitForPageReady(
-	page: Page,
-	options: {
-		timeout?: number;
-		/** Selector that indicates loading is complete (e.g., main content) */
-		readySelector?: string;
-		/** Selectors that indicate loading is in progress */
-		loadingSelectors?: string[];
-	} = {},
-): Promise<void> {
-	const {
-		timeout = 30000,
-		readySelector,
-		loadingSelectors = [
-			'[data-loading="true"]',
-			'[class*="skeleton"]',
-			'[class*="animate-pulse"]',
-			'[aria-busy="true"]',
-		],
-	} = options;
-
-	await page.waitForLoadState("domcontentloaded");
-
-	// Wait for any loading indicators to disappear
-	for (const selector of loadingSelectors) {
-		const element = page.locator(selector).first();
-		if (await element.isVisible({ timeout: 100 }).catch(() => false)) {
-			await element.waitFor({ state: "hidden", timeout }).catch(() => {
-				// Loading indicator might have already disappeared
-			});
-		}
-	}
-
-	// If a ready selector is provided, wait for it
-	if (readySelector) {
-		await page.locator(readySelector).waitFor({ state: "visible", timeout });
-	}
-}
-
-/**
- * Wait for login page to be ready
- */
-export async function waitForLoginPageReady(
-	page: Page,
-	timeout = 10000,
-): Promise<void> {
-	await page.waitForLoadState("domcontentloaded");
-	// Wait for the email input to be visible (always present on login page)
-	await page.locator("#email").waitFor({
-		state: "visible",
-		timeout,
-	});
-}
-
-/**
- * Wait for signup form to be ready (after acknowledging secret key)
- */
-export async function waitForSignupFormReady(
-	page: Page,
-	timeout = 10000,
-): Promise<void> {
-	await page.locator("#name").waitFor({ state: "visible", timeout });
-}
-
-/**
- * Wait for secret key screen to be ready
- */
-export async function waitForSecretKeyScreenReady(
-	page: Page,
-	timeout = 10000,
-): Promise<void> {
-	// Use the heading which is unique on the page
-	await page.getByRole("heading", { name: "Save your Secret Key" }).waitFor({
-		state: "visible",
-		timeout,
-	});
-}
-
-/**
- * Wait for vaults page to be ready
- */
-export async function waitForVaultsPageReady(
-	page: Page,
-	timeout = 15000,
-): Promise<void> {
-	await page.waitForLoadState("domcontentloaded");
-	// Wait for either the vaults header or a vault link to appear
-	await page
-		.locator(
-			'h1:has-text("Vaults"), h2:has-text("Vaults"), a[href*="/vaults/"]',
-		)
-		.first()
-		.waitFor({
-			state: "visible",
-			timeout,
-		});
-}
-
-/**
- * Wait for vault detail page to be ready
- */
-export async function waitForVaultDetailReady(
-	page: Page,
-	timeout = 15000,
-): Promise<void> {
-	await page.waitForLoadState("domcontentloaded");
-	// Wait for the Items tab to appear (always present on vault detail)
-	await page.getByRole("tab", { name: "Items" }).waitFor({
-		state: "visible",
-		timeout,
-	});
-}
-
-/**
- * Wait for home page to be ready after login/signup
- */
-export async function waitForHomePageReady(
-	page: Page,
-	timeout = 15000,
-): Promise<void> {
-	await page.waitForURL("**/vaults", { timeout });
-	await page.waitForLoadState("domcontentloaded");
-}
-
-/**
- * Wait for a toast notification to appear
- */
-export async function waitForToast(
-	page: Page,
-	textPattern: RegExp | string,
-	timeout = 10000,
-): Promise<void> {
-	const toast = page.locator("[data-sonner-toast]").filter({
-		hasText: typeof textPattern === "string" ? textPattern : textPattern,
-	});
-	await toast.waitFor({ state: "visible", timeout });
-}
-
-/**
- * Wait for a dialog/modal to be visible
- */
-export async function waitForDialog(
-	page: Page,
-	timeout = 10000,
-): Promise<void> {
-	await page.locator('[role="dialog"]').waitFor({ state: "visible", timeout });
-}
-
-/**
- * Wait for a dialog/modal to close
- */
-export async function waitForDialogClosed(
-	page: Page,
-	timeout = 10000,
-): Promise<void> {
-	await page.locator('[role="dialog"]').waitFor({ state: "hidden", timeout });
-}
-
-/**
- * Wait for share page to load (either shows content or error)
- */
-export async function waitForSharePageReady(
-	page: Page,
-	timeout = 15000,
-): Promise<void> {
-	await page.waitForLoadState("domcontentloaded");
-	// Wait for either the share content, loading, or error state
-	await page
-		.locator("text=Share Link Not Found")
-		.or(page.locator("text=Link Not Available"))
-		.or(page.locator("text=Loading shared item"))
-		.or(page.locator('[class*="animate-spin"]'))
-		.or(page.locator('button:has-text("Go Home")'))
-		.first()
-		.waitFor({ state: "visible", timeout })
-		.catch(() => {
-			// If none of the expected elements appear, that's fine - page may have loaded successfully
-		});
-}
-
-/**
- * Helper to check if page has pending network requests
- */
-export async function hasPendingRequests(page: Page): Promise<boolean> {
-	// This is a workaround since Playwright doesn't expose pending request count directly
-	const navigationPromise = page.waitForLoadState("networkidle", {
-		timeout: 100,
-	});
-	try {
-		await navigationPromise;
-		return false;
-	} catch {
-		return true;
+	async clearInterceptions(): Promise<void> {
+		for (const pattern of this.patterns) await this.page.unroute(pattern);
+		this.patterns.clear();
 	}
 }

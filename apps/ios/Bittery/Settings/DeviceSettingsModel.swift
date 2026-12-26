@@ -65,7 +65,7 @@ final class DeviceSettingsModel {
 	private func take(_ answer: RuntimeOutcome) -> Bool {
 		switch answer {
 		case .failed(let error):
-			if error.code != .cancelled { messages.problem(error.code.text) }
+			if error.code != .cancelled { messages.problem(error.text) }
 			return false
 		case .succeeded(.localSecuritySettings(_, let lock, let reentry)):
 			(lockAfter, reentryAfter) = (Int(lock), Int(reentry))

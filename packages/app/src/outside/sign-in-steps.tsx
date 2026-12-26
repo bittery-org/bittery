@@ -65,6 +65,8 @@ export function SignInSteps({
 				why={why}
 				step={marks(1)}
 				onDone={(next) => {
+					// A key belongs to one Account.
+					if (next !== email) setSecretKey("");
 					setEmail(next);
 					goTo("secretKey");
 				}}

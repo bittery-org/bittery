@@ -1,6 +1,6 @@
 import { Dialog as BaseDialog } from "@base-ui/react/dialog";
 import { useI18n } from "@bittery/i18n/react";
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { IconChevronLeft, IconX } from "../icons";
 import { cn } from "../lib/utils";
 
@@ -71,15 +71,11 @@ export function DialogPage({ children, ...props }: BaseDialog.Popup.Props) {
 }
 
 /** It stays above the content. Its ground is the upper end of the dialog, without the light on the edge. */
-export function DialogHeader({ className, ...props }: ComponentProps<"div">) {
+export function DialogHeader({ children }: { children: ReactNode }) {
 	return (
-		<div
-			className={cn(
-				"-mx-[calc(var(--sheet-inset)-1px)] sticky -top-5 z-3 -mt-5 flex shrink-0 flex-col gap-1 rounded-t-box bg-lift bg-sheet px-[calc(var(--sheet-inset)-1px)] pt-5 pr-14 pb-2 phone:top-0 phone:mt-0 phone:-mb-2 phone:pb-0 phone:rounded-none phone:bg-none phone:pt-0 phone:pr-5 phone:pl-13",
-				className,
-			)}
-			{...props}
-		/>
+		<div className="-mx-[calc(var(--sheet-inset)-1px)] sticky -top-5 z-3 -mt-5 flex shrink-0 flex-col gap-1 rounded-t-box bg-lift bg-sheet px-[calc(var(--sheet-inset)-1px)] pt-5 pr-14 pb-2 phone:top-0 phone:mt-0 phone:-mb-2 phone:pb-0 phone:rounded-none phone:bg-none phone:pt-0 phone:pr-5 phone:pl-13">
+			{children}
+		</div>
 	);
 }
 

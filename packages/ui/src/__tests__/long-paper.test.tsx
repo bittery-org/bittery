@@ -13,6 +13,28 @@ afterEach(cleanup);
 
 const entries = Array.from({ length: 500 }, (_, index) => index);
 
+test("each row says which one of how many it is, and the one with the focus stays", async () => {
+	render(
+		<LongPaper entries={entries} openIndex={-1}>
+			{(entry, _, place) => (
+				<li key={entry} {...place}>
+					<button type="button">{`Row ${entry}`}</button>
+				</li>
+			)}
+		</LongPaper>,
+	);
+	const row = screen.getByText("Row 7");
+	expect(row.closest("li")?.getAttribute("aria-posinset")).toBe("8");
+	expect(row.closest("li")?.getAttribute("aria-setsize")).toBe("500");
+	await act(async () => row.focus());
+	await scrollTo(300);
+	expect(document.activeElement === row).toBe(true);
+	expect(rowsAbove(row.closest("li") as Element)).toBe(7);
+
+	await act(async () => screen.getByText("Row 300").focus());
+	expect(screen.queryByText("Row 7")).toBeNull();
+});
+
 const paper = (openIndex: number) => (
 	<LongPaper entries={entries} openIndex={openIndex}>
 		{(entry) => (

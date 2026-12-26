@@ -35,7 +35,6 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         .manage(server_link::WaitingLink::default())
         .plugin(opener())
-        .plugin(tauri_plugin_biometry::init())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             answer_browser,

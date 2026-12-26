@@ -96,8 +96,10 @@ export async function readCode(
 	const setup = link ? await client.readTotpLink(link) : null;
 	if (!link || !setup) return null;
 	const name = setup.accountName?.toLowerCase();
-	const named = targets.findIndex((it) => it.userName.toLowerCase() === name);
-	const chosen = targets.length === 1 ? 0 : named === -1 ? null : named;
+	const named = targets.filter((it) => it.userName.toLowerCase() === name);
+	const [meant] =
+		targets.length === 1 ? targets : named.length === 1 ? named : [];
+	const chosen = meant ? targets.indexOf(meant) : null;
 	return { link, step: { type: "confirm", chosen } };
 }
 

@@ -47,7 +47,6 @@ abstract class PrivateActivity : ComponentActivity() {
 
 	override fun onStart() {
 		super.onStart()
-		graph.biometricGate.showIn(this)
 		graph.presence.come()
 	}
 

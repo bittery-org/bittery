@@ -1,10 +1,10 @@
 package com.bittery.mobile
 
 import com.bittery.mobile.core.CoreClient
+import com.bittery.mobile.core.answer
 import com.bittery.mobile.core.protocol.AccountAccessState
 import com.bittery.mobile.core.protocol.AccountStatus
 import com.bittery.mobile.core.protocol.RuntimeErrorCode
-import com.bittery.mobile.core.protocol.RuntimeOutcome
 import com.bittery.mobile.core.protocol.RuntimeRequest
 import com.bittery.mobile.core.protocol.RuntimeResponse
 import com.bittery.mobile.ui.settings.label
@@ -36,8 +36,8 @@ class OtherAccounts(
 	}
 
 	private suspend fun unlock(ids: List<String>, masterPassword: String): Set<String> {
-		val outcome = core.request(RuntimeRequest.QuickUnlockAccounts(ids, masterPassword)) as? RuntimeOutcome.Succeeded
-		val answers = (outcome?.value as? RuntimeResponse.AccountsUnlocked)?.accounts.orEmpty()
+		val outcome = core.answer(RuntimeRequest.QuickUnlockAccounts(ids, masterPassword)) as? RuntimeResponse.AccountsUnlocked
+		val answers = outcome?.accounts.orEmpty()
 		refused += answers.filter { it.failure == RuntimeErrorCode.CredentialsRejected }.map { it.accountId }
 		return answers.filter { it.failure == null }.map { it.accountId }.toSet()
 	}

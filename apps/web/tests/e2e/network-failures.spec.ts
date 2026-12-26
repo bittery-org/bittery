@@ -1,10 +1,4 @@
-import type {
-	BrowserContext,
-	Locator,
-	Page,
-	Request,
-	Response,
-} from "@playwright/test";
+import type { BrowserContext, Locator, Page } from "@playwright/test";
 import { nanoid } from "nanoid";
 import {
 	expect,
@@ -15,11 +9,7 @@ import {
 	test,
 } from "../fixtures/auth";
 import { uiText } from "../fixtures/messages";
-import {
-	ApiErrors,
-	createNetworkSimulator,
-	type NetworkSimulator,
-} from "../fixtures/network-helpers";
+import { ApiErrors, NetworkSimulator } from "../fixtures/network-helpers";
 import {
 	closeVaultMembers,
 	createItem,
@@ -125,7 +115,7 @@ test.beforeAll(async ({ browser }) => {
 
 	context = await browser.newContext();
 	page = await context.newPage();
-	simulator = createNetworkSimulator(page);
+	simulator = new NetworkSimulator(page);
 	await signIn(page, user);
 });
 
@@ -210,39 +200,23 @@ test("a page that needs the Server says so when it is gone, and opens on the nex
 	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 });
 
-test("a slow API keeps nobody waiting for a Vault, and is not an error", async () => {
+test("an API that has not answered yet keeps nobody waiting for a Vault, and is not an error", async () => {
 	test.setTimeout(SETUP_BUDGET_MS);
-	await simulator.simulateSlowNetwork(5000);
-	// What the page before had asked for may still arrive.
-	const asked = new Set<Request>();
-	const remember = (request: Request) => {
-		if (request.url().includes("/api/")) asked.add(request);
-	};
-	let answers = 0;
-	const count = (response: Response) => {
-		if (asked.has(response.request())) answers += 1;
-	};
-	page.on("request", remember);
-	page.on("response", count);
-	try {
-		await openVault(page, vaultId);
-		// The Items were there before the Server had said anything.
-		expect(answers).toBe(0);
-		const answer = invitationsAnswer(ERROR_SURFACE_TIMEOUT_MS);
-		await openFirstPage();
-		await answer;
-	} finally {
-		page.off("request", remember);
-		page.off("response", count);
-	}
+	const release = await simulator.holdRequests(API_URL_PATTERN);
+	await openVault(page, vaultId);
+	await expect(itemRow(page, seedTitle)).toBeVisible();
+	const answer = invitationsAnswer(ERROR_SURFACE_TIMEOUT_MS);
+	await openFirstPage();
+	await expect(errorToast(page)).toHaveCount(0);
+
+	release();
+	expect((await answer).ok()).toBe(true);
 	await expect(errorToast(page)).toHaveCount(0);
 });
 
 test("an intermittent drop is reported but does not cost the route its data, and the next navigation recovers", async () => {
 	test.setTimeout(SETUP_BUDGET_MS);
 
-	// `simulateIntermittentConnectivity` picks its victims with `Math.random`, so
-	// the drop is placed by hand.
 	let abortedRequests = 0;
 	await page.route(API_URL_PATTERN, async (route) => {
 		if (

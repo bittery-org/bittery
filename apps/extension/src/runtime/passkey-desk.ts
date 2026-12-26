@@ -13,6 +13,7 @@ import {
 	readQuestion,
 	type ToPasskeyWindow,
 } from "./passkey-messages";
+import { ready } from "./store";
 
 type Port = Pick<
 	chrome.runtime.Port,
@@ -64,7 +65,9 @@ export function createPasskeyDesk(
 		origin,
 		question,
 	}: AskedPasskey): Promise<boolean> {
-		const accounts = await accountsOf(client);
+		const accounts = await ready(client.session(), (it) =>
+			it.state === "loading" ? undefined : it.accounts,
+		);
 		const { rpId } = question;
 		if (question.kind === "create") {
 			const { userName } = question;
@@ -218,23 +221,4 @@ async function answerOf(
 		{ signal },
 	);
 	return created === null ? { type: "exists" } : { type: "created", created };
-}
-
-/** Waits until Core has said which Accounts there are. */
-function accountsOf(client: Client) {
-	const session = client.session();
-	return new Promise<ReturnType<typeof session.getSnapshot>["accounts"]>(
-		(resolve) => {
-			let stop: (() => void) | undefined;
-			const look = () => {
-				const { state, accounts } = session.getSnapshot();
-				if (state === "loading") return false;
-				resolve(accounts);
-				stop?.();
-				return true;
-			};
-			stop = session.subscribe(look);
-			if (look()) stop();
-		},
-	);
 }

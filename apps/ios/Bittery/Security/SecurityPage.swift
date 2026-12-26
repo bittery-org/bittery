@@ -39,7 +39,7 @@ struct SecurityPage: View {
 			} else {
 				head(
 					report.toChange == 1 ? .securityChangeOne : .securityChange(count: "\(report.toChange)"),
-					model.isLeakCheckComplete ? .securityLeadChecked(count: "\(report.total)") : .securityLead(count: "\(report.total)"))
+					.securityLead)
 			}
 			if !report.leaks.isOn { LeakQuestion(model: model) }
 			ForEach(report.groups, id: \.passwords.first?.item.itemId) { group in rows(group) }

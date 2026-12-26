@@ -7,7 +7,6 @@ import type {
 	OperationProjection,
 	RuntimeErrorCode,
 } from "@bittery/client-runtime/protocol";
-import { validateRuntimeRequest } from "../../../client-runtime/generated/runtime-protocol/validator.js";
 import { type BegunImport, withSent } from "./import-memory";
 import { type ImportMarks, ImportRun } from "./import-run";
 
@@ -117,7 +116,9 @@ function core({
 		},
 		importItems: async (input) => {
 			const titles = input.items.map(({ draft }) => draft.data.title);
-			if (!validateRuntimeRequest({ type: "importItems", ...input }))
+			const isNote = ({ draft }: ImportItemDraft) =>
+				draft.category === "secure-note";
+			if (input.items.some((it) => isNote(it) && !("note" in it.draft.data)))
 				throw new RuntimeRequestError("INVARIANT_VIOLATION", "wrong request");
 			const refusal = refuses.shift();
 			if (refusal) throw new RuntimeRequestError(refusal, "refused");

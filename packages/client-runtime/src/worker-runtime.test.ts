@@ -1080,7 +1080,8 @@ describe("Runtime main-thread facade", () => {
 	test("installs before observe, and ignores unknown or late IDs", async () => {
 		let subscriber: ((value: unknown) => void) | undefined;
 		const requests: unknown[] = [];
-		const channel = {
+		const worker = {
+			close: async () => undefined,
 			async request<T = unknown>(payload: unknown): Promise<T> {
 				requests.push(payload);
 				if ((payload as { type?: string }).type === "observe") {
@@ -1099,7 +1100,7 @@ describe("Runtime main-thread facade", () => {
 				};
 			},
 		};
-		const runtime = createWorkerRuntime(channel, async () => undefined);
+		const runtime = createWorkerRuntime(worker);
 		const first: string[] = [];
 
 		await runtime.observe("vault", "{}", (value) => first.push(value));
@@ -1125,7 +1126,8 @@ describe("Runtime main-thread facade", () => {
 	test("rejects a duplicate observation id and leaves the first listener alone", async () => {
 		let subscriber: ((value: unknown) => void) | undefined;
 		const requests: unknown[] = [];
-		const channel = {
+		const worker = {
+			close: async () => undefined,
 			async request<T = unknown>(payload: unknown): Promise<T> {
 				requests.push(payload);
 				return undefined as T;
@@ -1137,7 +1139,7 @@ describe("Runtime main-thread facade", () => {
 				};
 			},
 		};
-		const runtime = createWorkerRuntime(channel, async () => undefined);
+		const runtime = createWorkerRuntime(worker);
 		const first: string[] = [];
 		const second: string[] = [];
 
@@ -1163,7 +1165,8 @@ describe("Runtime main-thread facade", () => {
 	test("cancel before observe ACK removes the listener and compensates with unobserve", async () => {
 		let subscriber: ((value: unknown) => void) | undefined;
 		const commands: unknown[] = [];
-		const channel = {
+		const worker = {
+			close: async () => undefined,
 			request<T = unknown>(
 				payload: unknown,
 				options?: { signal?: AbortSignal },
@@ -1190,7 +1193,7 @@ describe("Runtime main-thread facade", () => {
 				};
 			},
 		};
-		const runtime = createWorkerRuntime(channel, async () => undefined);
+		const runtime = createWorkerRuntime(worker);
 		const controller = new AbortController();
 		const projections: string[] = [];
 		const observing = runtime.observe(

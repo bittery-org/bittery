@@ -3,7 +3,7 @@ import {
 	type ReactNode,
 	useContext,
 	useEffect,
-	useMemo,
+	useRef,
 	useState,
 } from "react";
 import { type Item, useItems } from "../items/items-provider";
@@ -14,8 +14,10 @@ import {
 	reportPasswords,
 } from "./password-report";
 
-/** Guessing takes from half a millisecond to thirteen for one password. After so long there is a pause. */
+/** Most passwords are judged in less than a millisecond, a long one in up to forty. After so long there is a pause. */
 const MOST_MS = 8;
+/** So few new ones leave the report as it was until they are judged as well. */
+const FEW = 12;
 
 const pause = () =>
 	new Promise<void>((resolve) => {
@@ -41,55 +43,41 @@ export const useGroupOf = (item: Item) =>
  */
 export function PasswordReportProvider({ children }: { children: ReactNode }) {
 	const { items, state } = useItems();
-	const isWeak = useWeakPasswords(state === "ready" ? items : null);
-	const report = useMemo(
-		() =>
-			isWeak &&
-			reportPasswords(items, (password) => isWeak.get(password) ?? false),
-		[items, isWeak],
-	);
-	return (
-		<ReportContext.Provider value={report}>{children}</ReportContext.Provider>
-	);
-}
-
-/** Which passwords are easy to guess. A new one is judged a moment later. */
-function useWeakPasswords(
-	items: readonly Item[] | null,
-): ReadonlyMap<string, boolean> | null {
-	const [known, setKnown] = useState<ReadonlyMap<string, boolean> | null>(null);
+	const isReady = state === "ready";
+	const [report, setReport] = useState<PasswordReport | null>(null);
+	/** Whether each password is easy to guess, as far as Bittery has looked. */
+	const isWeak = useRef(new Map<string, boolean>());
 	useEffect(() => {
-		if (!items) return;
+		if (!isReady) return;
+		const judged = isWeak.current;
 		const passwords = passwordsOf(items);
-		if (
-			known?.size === passwords.size &&
-			[...passwords].every((password) => known.has(password))
-		)
-			return;
+		const missing = [...passwords].filter((it) => !judged.has(it));
+		if (missing.length > FEW) setReport(null);
 		let isCurrent = true;
 		const look = async () => {
-			const next = new Map<string, boolean>();
 			let restedAt = Number.NEGATIVE_INFINITY;
-			for (const password of passwords) {
-				let isWeak = known?.get(password);
-				if (isWeak === undefined) {
-					const { isWeakPassword } = await loadPasswordRating();
-					if (performance.now() - restedAt >= MOST_MS) {
-						await pause();
-						restedAt = performance.now();
-					}
-					if (!isCurrent) return;
-					isWeak = isWeakPassword(password);
+			for (const password of missing) {
+				const { isWeakPassword } = await loadPasswordRating();
+				if (performance.now() - restedAt >= MOST_MS) {
+					await pause();
+					restedAt = performance.now();
 				}
-				next.set(password, isWeak);
+				if (!isCurrent) return;
+				judged.set(password, isWeakPassword(password));
 			}
-			if (isCurrent) setKnown(next);
+			for (const password of judged.keys())
+				if (!passwords.has(password)) judged.delete(password);
+			setReport(reportPasswords(items, (it) => judged.get(it) ?? false));
 		};
-		// If it does not come, nothing is said about the passwords.
+		// If the rating does not come, nothing is said about the passwords.
 		look().catch(() => {});
 		return () => {
 			isCurrent = false;
 		};
-	}, [items, known]);
-	return known;
+	}, [items, isReady]);
+	return (
+		<ReportContext.Provider value={isReady ? report : null}>
+			{children}
+		</ReportContext.Provider>
+	);
 }

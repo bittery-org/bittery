@@ -1,5 +1,6 @@
 import {
 	Component,
+	type FocusEvent,
 	type KeyboardEvent,
 	type ReactNode,
 	useEffect,
@@ -41,6 +42,35 @@ export function CardList({
 	useEscape(openId !== null, onClose);
 	useClickBeside(openId !== null, onClose);
 
+	/** The row with the focus, and the ones that get it if it goes, for example into the trash. */
+	const focused = useRef<{ row: Element; beside: string[] } | null>(null);
+	const noteFocus = ({ target }: FocusEvent) => {
+		const row = target.closest("[data-row]");
+		const rows = [
+			...(root.current?.querySelectorAll<HTMLElement>("[data-row]") ?? []),
+		];
+		const at = rows.indexOf(row as HTMLElement);
+		focused.current = row && {
+			row,
+			beside: [rows[at + 1], rows[at - 1]].flatMap(
+				(each) => each?.dataset.row ?? [],
+			),
+		};
+	};
+	useEffect(() => {
+		if (!focused.current || focused.current.row.isConnected) return;
+		const { beside } = focused.current;
+		focused.current = null;
+		if (document.activeElement !== document.body) return;
+		const [next] = beside.flatMap(
+			(id) =>
+				root.current?.querySelector<HTMLElement>(
+					`[data-row="${CSS.escape(id)}"] [data-row-hit]`,
+				) ?? [],
+		);
+		(next ?? root.current?.closest("main"))?.focus({ preventScroll: true });
+	});
+
 	const moveFocus = (event: KeyboardEvent) => {
 		if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
 		const hits = [
@@ -57,7 +87,12 @@ export function CardList({
 	return (
 		<MeasuredChange movement={movement} openId={openId} view={view}>
 			{/* biome-ignore lint/a11y/noStaticElementInteractions: the keys belong to the rows inside */}
-			<div ref={root} onKeyDown={moveFocus} className={className}>
+			<div
+				ref={root}
+				onKeyDown={moveFocus}
+				onFocus={noteFocus}
+				className={className}
+			>
 				{children}
 			</div>
 		</MeasuredChange>

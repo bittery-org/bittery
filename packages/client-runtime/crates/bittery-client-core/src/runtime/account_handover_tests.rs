@@ -241,12 +241,11 @@ async fn an_answer_counts_once_for_the_last_request_and_for_a_short_time() {
 /// The person clicks once more, the app stays silent, and they go on without it.
 #[tokio::test]
 async fn a_request_that_nobody_answers_holds_up_nothing() {
-    let lock = |account_id| RuntimeRequest::Lock { account_id };
-    let sign_out = |account_id| RuntimeRequest::SignOut { account_id };
-    let wipe = |_| RuntimeRequest::Wipe;
-    let endings: [(fn(AccountId) -> RuntimeRequest, bool); 3] =
-        [(lock, true), (sign_out, false), (wipe, false)];
-    for (ending, keeps_secret_key) in endings {
+    type Ending = fn(AccountId) -> RuntimeRequest;
+    let lock: Ending = |account_id| RuntimeRequest::Lock { account_id };
+    let sign_out: Ending = |account_id| RuntimeRequest::SignOut { account_id };
+    let wipe: Ending = |_| RuntimeRequest::Wipe;
+    for (ending, keeps_secret_key) in [(lock, true), (sign_out, false), (wipe, false)] {
         let both = both().await;
         let request = both.ask().await;
         let handed = both.hand_over(&request, password(PASSWORD)).await.unwrap();

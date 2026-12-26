@@ -29,6 +29,7 @@ import com.bittery.mobile.core.protocol.RuntimeRequest
 import java.io.FileDescriptor
 import java.io.FileNotFoundException
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.catch
@@ -68,7 +69,13 @@ class OpenedFiles(private val context: Context, private val core: CoreClient, pr
 	suspend fun open(attachment: AttachmentProjection, onNoApp: () -> Unit): RuntimeErrorCode? {
 		val memory = Os.memfd_create("file", 0)
 		val own = ParcelFileDescriptor.dup(memory).detachFd()
-		val outcome = core.request(RuntimeRequest.DownloadAttachment(attachment.accountId, attachment.attachmentId), own)
+		val outcome =
+			try {
+				core.request(RuntimeRequest.DownloadAttachment(attachment.accountId, attachment.attachmentId), own)
+			} catch (gone: CancellationException) {
+				Os.close(memory)
+				throw gone
+			}
 		if (outcome is RuntimeOutcome.Failed) {
 			Os.close(memory)
 			return outcome.value.code

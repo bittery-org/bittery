@@ -7,6 +7,7 @@ import {
 import { RuntimeRequestError } from "@bittery/client-runtime/client";
 import { errorText } from "@bittery/client-runtime/presentation";
 import { useRuntimeClient } from "@bittery/client-runtime/react";
+import { useI18n } from "@bittery/i18n/react";
 import { readServerAddress } from "@bittery/shared/server-address";
 import { isRemoteHttpServer } from "@bittery/shared/server-transport-policy";
 import {
@@ -20,7 +21,6 @@ import {
 } from "@bittery/ui";
 import { IconLaptop } from "@bittery/ui/icons";
 import { type ReactNode, useState } from "react";
-import { useI18n } from "@/providers/i18n-provider";
 import { tellApp, useApp } from "./app";
 import { Door } from "./frame";
 
@@ -197,14 +197,23 @@ function SignIn({
 							spellCheck={false}
 							placeholder={m.server_step_placeholder()}
 							value={address}
-							onValueChange={(address) => know({ address })}
+							onValueChange={(address) => {
+								know({ address });
+								// Whoever said yes meant the address that stood there.
+								setAllowsHttp(false);
+							}}
 						/>
 					</Field>
 					{needsConsent && (
 						// biome-ignore lint/a11y/noLabelWithoutControl: the switch inside is one
 						<label className="flex cursor-pointer items-start gap-3 rounded-in bg-quiet px-4 py-3 text-small">
 							<span className="flex-1">
-								{m.auth_insecure_http_confirmation_label()}
+								<b className="block font-medium">
+									{m.auth_insecure_http_confirmation_label()}
+								</b>
+								<span className="text-pretty text-ink-soft">
+									{m.auth_insecure_http_confirmation_description()}
+								</span>
 							</span>
 							<Switch checked={allowsHttp} onCheckedChange={setAllowsHttp} />
 						</label>
@@ -245,7 +254,6 @@ function SignIn({
 			fields: (
 				<KeyField
 					autoFocus
-					isTall
 					label={m.kit_secret_key()}
 					prefix={SECRET_KEY.prefix}
 					groups={SECRET_KEY.groups}

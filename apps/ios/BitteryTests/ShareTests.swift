@@ -121,8 +121,10 @@ struct ShareTests {
 		#expect(model.terms?.isOnce == true)
 	}
 
-	@Test func withoutAnAnswerNobodyElseIsAsked() async {
-		let core = ShareCore(failures: ["lisa@example.org": .connectionRequired])
+	/// Core has asked three times by then, and does not say it in any other way.
+	@Test(arguments: [RuntimeErrorCode.connectionRequired, .outcomeUnknown])
+	func withoutAnAnswerNobodyElseIsAsked(code: RuntimeErrorCode) async {
+		let core = ShareCore(failures: ["lisa@example.org": code])
 		let model = model(core)
 		model.isForPeople = true
 		model.written = "lisa@example.org tom@example.org"

@@ -8,6 +8,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.bittery.mobile.R
 import com.bittery.mobile.core.CoreClient
+import com.bittery.mobile.core.answer
 import com.bittery.mobile.core.observeOpen
 import com.bittery.mobile.core.protocol.FormerMember
 import com.bittery.mobile.core.protocol.ListedItem
@@ -62,8 +63,8 @@ class SecurityViewModel(private val core: CoreClient, private val accountId: Str
 	}
 
 	private suspend fun lookBack() {
-		val answer = core.request(RuntimeRequest.ReadMadePasswords(accountId)) as? RuntimeOutcome.Succeeded
-		made = (answer?.value as? RuntimeResponse.MadePasswords)?.passwords.orEmpty()
+		val answer = core.answer(RuntimeRequest.ReadMadePasswords(accountId)) as? RuntimeResponse.MadePasswords
+		made = answer?.passwords.orEmpty()
 	}
 
 	/** Whoever leaves the page with the new password in the clipboard learns that it is still here. */

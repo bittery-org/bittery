@@ -81,8 +81,6 @@ export type ListContent =
 	  }
 	/** With the way to open it, if that works without the window. */
 	| { type: "locked"; biometrics: BiometricHardware | null }
-	/** The address looks like the one of a saved login. */
-	| { type: "similar"; isSuspicious: boolean }
 	/** How long a new password can be here. */
 	| { type: "newPassword"; length: number; longest: number }
 	/** These logins have no one-time codes yet. */

@@ -51,7 +51,8 @@ class AskingTest {
 		assertEquals("https://xn--shp-ted.example", addressOf("https", "xn--shp-ted.example"))
 		assertEquals("http://nas", addressOf(null, "nas"))
 		assertEquals("http://[2001:db8::7]", addressOf("http", "[2001:db8::7]"))
-		for (odd in listOf("", "a b", "\u202e:::[x", "x/y", "a..b", "shop.example@evil.example")) assertEquals(odd, "", addressOf("https", odd))
+		for (scheme in listOf("1x", "file", "javascript")) assertEquals(scheme, "", addressOf(scheme, "shop.example"))
+		for (odd in listOf("", "[::::]", "a b", "\u202e:::[x", "x/y", "a..b", "shop.example@evil.example")) assertEquals(odd, "", addressOf("https", odd))
 		assertEquals(Asking.Page(null, CHROME, "An app"), asking(chrome, Screen(CHROME, "", isOwnAddress = true)))
 	}
 }

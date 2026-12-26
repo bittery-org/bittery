@@ -100,10 +100,8 @@ export function detailRow(card: Locator, label: string): Locator {
 
 /** Reveal a concealed value, proving that it was hidden first and is shown after. */
 export async function revealValue(row: Locator): Promise<void> {
-	const button = (key: "ui_show" | "ui_hide") =>
-		row.getByRole("button", { name: uiText(key), exact: true });
-	await button("ui_show").click();
-	await expect(button("ui_hide")).toHaveCount(1);
+	await row.getByRole("button", { name: /^Show / }).click();
+	await expect(row.getByRole("button", { name: /^Hide / })).toHaveCount(1);
 }
 
 /** Create a vault from the column and return its id, taken from the URL. */

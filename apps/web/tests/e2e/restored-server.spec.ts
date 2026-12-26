@@ -105,8 +105,8 @@ test("what a restored server has lost comes back with one click", async ({
 		for (const title of ["Bank of today", "Imported 1"])
 			await expect(itemRow(page, title)).toBeVisible();
 		await expect(itemRow(page, "Bank")).toHaveCount(0);
-		const count = `SELECT 'items:' || count(*) FROM item WHERE vault_id = '${sqlString(vaultId)}'`;
-		await expect.poll(() => runE2eSql(count)).toContain(`items:${lost}`);
+		const count = `SELECT 'items:' || count(*) || ';' FROM item WHERE vault_id = '${sqlString(vaultId)}'`;
+		await expect.poll(() => runE2eSql(count)).toContain(`items:${lost};`);
 	} finally {
 		yesterday.remove();
 	}

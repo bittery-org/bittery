@@ -16,6 +16,7 @@ import com.bittery.mobile.AppGraph
 import com.bittery.mobile.BitteryApp
 import com.bittery.mobile.active
 import com.bittery.mobile.core.observeOpen
+import com.bittery.mobile.core.answer
 import com.bittery.mobile.core.protocol.AccountAccessState
 import com.bittery.mobile.core.protocol.AccountStatus
 import com.bittery.mobile.core.protocol.ObservationRequest

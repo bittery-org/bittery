@@ -1,7 +1,7 @@
 import { MessagePage } from "@bittery/app";
+import { useI18n } from "@bittery/i18n/react";
 import { IconLockOpen } from "@bittery/ui/icons";
 import { type ReactNode, useSyncExternalStore } from "react";
-import { useI18n } from "@/providers/i18n-provider";
 
 /**
  * A browser gives a page over plain HTTP from another computer neither the locks nor the cryptography

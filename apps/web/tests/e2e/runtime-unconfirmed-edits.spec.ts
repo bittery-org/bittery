@@ -15,17 +15,20 @@ test("an Item is created and edited twice offline, and each change arrives once 
 	test.setTimeout(180000);
 	await signUp(page, generateTestUser());
 	await createVault(page, "Offline");
-	const heard = new Set<string>();
-	let repeated = 0;
+	/** How often each change was sent again. */
+	const repeats = new Map<string, number>();
+	const lostAnswers: unknown[] = [];
 	await context.route("**/api/v1/**", async (route) => {
 		const operationId = route.request().headers()["idempotency-key"];
 		if (!operationId) return route.continue();
-		if (heard.has(operationId)) {
-			repeated += 1;
+		const known = repeats.get(operationId);
+		if (known !== undefined) {
+			repeats.set(operationId, known + 1);
 			return route.continue();
 		}
-		heard.add(operationId);
-		await route.fetch();
+		repeats.set(operationId, 0);
+		const answer = await route.fetch();
+		lostAnswers.push((await answer.json()).result?.status);
 		await route.abort("connectionreset");
 	});
 
@@ -35,17 +38,20 @@ test("an Item is created and edited twice offline, and each change arrives once 
 	);
 	await renameItem(page, "First", "Second");
 	await renameItem(page, "Second", "Third");
+	// The Server raises the version with every change that it applies.
+	const stored = () =>
+		runE2eSql(
+			`SELECT 'items=' || count(*) || ' version=' || coalesce(max(version), 0) || ';' FROM item WHERE id = '${sqlString(itemId)}'`,
+		);
+	expect(stored()).toContain("items=0 ");
 	await context.setOffline(false);
 
 	await expectAllSent(page);
 	await expect(itemRow(page, "Third")).toBeVisible();
 	await expect(page.getByTestId("item-row")).toHaveCount(1);
 	await expect(page.getByTestId("unsaved-changes-notice")).toHaveText("");
-	expect(heard.size).toBe(3);
-	expect(repeated).toBeGreaterThanOrEqual(3);
-	// The Server raises the version with every change that it applies.
-	const version = runE2eSql(
-		`SELECT 'version ' || version FROM item WHERE id = '${sqlString(itemId)}';`,
-	);
-	expect(version).toContain("version 3");
+	expect(lostAnswers).toEqual(["applied", "applied", "applied"]);
+	expect(repeats.size).toBe(3);
+	for (const count of repeats.values()) expect(count).toBeGreaterThan(0);
+	expect(stored()).toContain("items=1 version=3;");
 });

@@ -8,6 +8,7 @@ import {
 	placeOf,
 	QuickCopies,
 	type Step,
+	showLabel,
 	stepLabel,
 	stepsOf,
 	useAttempt,
@@ -20,6 +21,7 @@ import {
 	websiteOf,
 } from "@bittery/app/for-extension";
 import type { LoginForPage } from "@bittery/client-runtime/client";
+import { useI18n } from "@bittery/i18n/react";
 import {
 	Button,
 	CopySign,
@@ -40,9 +42,8 @@ import {
 	IconPencil,
 	IconTriangleAlert,
 } from "@bittery/ui/icons";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { namesOf } from "@/lib/value-names";
-import { useI18n } from "@/providers/i18n-provider";
 import {
 	givesTo,
 	hasFieldsFor,
@@ -96,12 +97,23 @@ export function Entry({
 	const vault = vaultById.get(item.vaultId);
 	const account = accountOf(item);
 	const row = useRef<HTMLLIElement>(null);
+	const warningId = useId();
 	useEffect(() => {
 		if (isOpen || isChosen) row.current?.scrollIntoView({ block: "nearest" });
 	}, [isOpen, isChosen]);
 	return (
+		// biome-ignore lint/a11y/useFocusableInteractive: the focus stays in the search field
+		// biome-ignore lint/a11y/useSemanticElements: a row opens here, and no table can do that
 		<li
 			ref={row}
+			id={item.id}
+			// biome-ignore lint/a11y/noNoninteractiveElementToInteractiveRole: the same
+			role="row"
+			aria-selected={isChosen}
+			aria-expanded={isOpen}
+			aria-label={[item.title, account, vault?.name].filter(Boolean).join(", ")}
+			aria-describedby={login?.losesEncryption ? warningId : undefined}
+			data-row={item.id}
 			data-testid="window-entry"
 			className={cn(
 				"group/row relative not-first:before:absolute not-first:before:top-0 not-first:before:right-3 not-first:before:left-14 not-first:before:h-px not-first:before:bg-line",
@@ -119,13 +131,6 @@ export function Entry({
 				/>
 				<ItemTile item={item} />
 				<span
-					id={item.id}
-					role="option"
-					tabIndex={-1}
-					aria-selected={isChosen}
-					aria-label={[item.title, account, vault?.name]
-						.filter(Boolean)
-						.join(", ")}
 					className={cn(
 						"min-w-0 flex-1",
 						!isOpen && (login?.losesEncryption ? "pr-21" : "pr-15"),
@@ -154,11 +159,15 @@ export function Entry({
 						)}
 					</span>
 				</span>
-				{!isOpen && login?.losesEncryption && (
+				{login?.losesEncryption && (
 					<IconTriangleAlert
+						id={warningId}
 						role="img"
 						aria-label={m.window_http_title()}
-						className="absolute right-19 size-4 text-symbol"
+						className={cn(
+							"absolute right-19 size-4 text-symbol",
+							isOpen && "hidden",
+						)}
 					/>
 				)}
 				{isOpen ? (
@@ -202,7 +211,6 @@ function Open({
 	onEdit: (item: Item) => void;
 }) {
 	const { m } = useI18n();
-	const [isShown, setIsShown] = useState(false);
 	const [asksForeign, setAsksForeign] = useState(false);
 	/** The page that this Login was filled into, although it is not its own. */
 	const [filled, setFilled] = useState<PageBelow | null>(null);
@@ -218,7 +226,6 @@ function Open({
 		login && !canFill && (item.username || item.password)
 			? page?.unclear
 			: null;
-	const toggle = () => setIsShown(!isShown);
 	const fill = (isForeign: boolean) =>
 		attempt.run(async () => {
 			if (!(await onFill(item, isForeign))) return;
@@ -247,6 +254,7 @@ function Open({
 					// Without encryption nothing is suggested.
 					variant={login?.losesEncryption ? "normal" : "main"}
 					size="big"
+					data-fill
 					disabled={attempt.isRunning}
 					onClick={() => void fill(false)}
 					className="mb-2.5 w-full"
@@ -310,21 +318,13 @@ function Open({
 			{steps.length > 0 && (
 				<ul className="overflow-hidden rounded-in bg-well shadow-well">
 					{steps.map((step) => (
-						<StepRow
-							key={step.name}
-							item={item}
-							step={step}
-							isShown={isShown}
-							onToggleShown={toggle}
-						/>
+						<StepRow key={step.name} item={item} step={step} />
 					))}
 				</ul>
 			)}
 			{/* Files and earlier passwords are in Bittery itself. */}
 			<ItemValues
 				item={{ ...item, attachments: [], passwordHistory: [] }}
-				isShown={isShown}
-				onToggleShown={toggle}
 				canWrite={false}
 			/>
 			<div className="mt-1 flex justify-end">
@@ -348,20 +348,11 @@ function Open({
 	);
 }
 
-function StepRow({
-	item,
-	step,
-	isShown,
-	onToggleShown,
-}: {
-	item: Item;
-	step: Step;
-	isShown: boolean;
-	onToggleShown: () => void;
-}) {
+function StepRow({ item, step }: { item: Item; step: Step }) {
 	const { m } = useI18n();
 	const { copyStep } = useCopy();
 	const label = stepLabel(step.name);
+	const [isShown, setIsShown] = useState(false);
 	const isNext = useNextStep(item.id) === step.name;
 	const isCode = step.name === "code";
 	const hides = step.isSecret && !isCode;
@@ -390,8 +381,8 @@ function StepRow({
 			</span>
 			{hides && (
 				<IconButton
-					label={isShown ? m.ui_hide() : m.ui_show()}
-					onClick={onToggleShown}
+					label={showLabel(label, isShown)}
+					onClick={() => setIsShown(!isShown)}
 					className="relative text-ink-quiet"
 				>
 					{isShown ? <IconEyeOff /> : <IconEye />}
@@ -410,7 +401,7 @@ function StepRow({
 
 function Code({ item }: { item: Item }) {
 	const code = useOneTimeCode(item);
-	if (code === null) return null;
+	if (!code) return null;
 	return (
 		<span className="flex items-center gap-2.5 font-semibold text-lead tabular-nums">
 			{code.join(" ")}

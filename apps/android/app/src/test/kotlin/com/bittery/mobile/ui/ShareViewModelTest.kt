@@ -90,9 +90,9 @@ class ShareViewModelTest {
 		val core = Links().apply { refused["mila@example.org"] = RuntimeErrorCode.RetryableTransport }
 		val model = open(core)
 		model.isForPeople = true
-		model.address.setTextAndPlaceCursorAtEnd("Lisa Ohm <Lisa@example.org>, mila@example.org")
+		model.address.setTextAndPlaceCursorAtEnd("Lisa Ohm <Lisa@example.org>, mila@example.org, Jonas")
 		model.create()
-		assertEquals("a name is no address, so somebody has to look", R.string.form_problem_email, model.addressProblem)
+		assertEquals("a name alone is no address, so somebody has to look", R.string.form_problem_email, model.addressProblem)
 		assertTrue(core.asked.isEmpty())
 		model.address.setTextAndPlaceCursorAtEnd("jonas@example.org")
 		model.create()
@@ -102,6 +102,27 @@ class ShareViewModelTest {
 		core.refused.clear()
 		model.retry("mila@example.org")
 		assertTrue(model.links.all { it.url != null })
+	}
+
+	/** The same lists as on the Web and on iOS. */
+	@Test
+	fun `a list becomes one address after the other`() {
+		fun taken(list: String) = open(Links()).run {
+			address.setTextAndPlaceCursorAtEnd(list)
+			takeAddress()
+			addresses.toList() to address.text.toString()
+		}
+		for (list in
+			listOf(
+				"lisa@example.org, tom@example.org,lisa@example.org",
+				"lisa@example.org tom@example.org",
+				"lisa@example.org\ntom@example.org\n",
+				"Lisa@Example.org; tom@example.org;",
+				"Lisa Ohm <lisa@example.org>, Tom Kern <tom@example.org>",
+				"\"Ohm, Lisa\" <lisa@example.org>, \"Kern, Tom\" <tom@example.org>",
+				"Ohm, Lisa <lisa@example.org>; Kern, Tom <tom@example.org>",
+			)) assertEquals(list, listOf("lisa@example.org", "tom@example.org") to "", taken(list))
+		assertEquals(listOf("lisa@example.org") to "tom@example, Mila Brandt", taken("lisa@example.org, tom@example, Mila Brandt"))
 	}
 
 	@Test

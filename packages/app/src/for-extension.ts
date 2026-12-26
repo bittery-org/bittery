@@ -35,7 +35,7 @@ export {
 export { type ItemChange, useEntryForm } from "./items/entry/use-entry-form";
 export type { Writing } from "./items/entry/writing";
 export { ItemTile } from "./items/item-tile";
-export { ItemValues } from "./items/item-values";
+export { ItemValues, showLabel } from "./items/item-values";
 export { type Item, ItemsProvider, useItems } from "./items/items-provider";
 export { noteItemUsed } from "./items/note-use";
 export { useOneTimeCode, useWithCodeKey } from "./items/one-time-code";

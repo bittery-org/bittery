@@ -7,7 +7,8 @@ actor FakeCore: CoreClient {
 	private var failure: RuntimeErrorCode?
 	private(set) var requests: [RuntimeRequest] = []
 	private var withBiometrics: Set<String>
-	private var lockAfter = "600000"
+	private var lockAfter: [String: String] = [:]
+	private var reentryAfter = "2592000000"
 	/// The system makes no key, although it knows a face.
 	private let makesNoKey: Bool
 	/// What the next face does.
@@ -33,7 +34,7 @@ actor FakeCore: CoreClient {
 		case .lock(let id): change(id, to: .locked)
 		case .removeAccount(let id): remove(id)
 		case .localSecuritySettings(let id), .setInactivityTimeout(let id, _): settings(of: id, request)
-		case .setMasterPasswordReentryPeriod(let period): .succeeded(.masterPasswordReentryPeriod(periodMs: period))
+		case .setMasterPasswordReentryPeriod(let period): setReentry(period)
 		case .setBiometricEnabled(let id, let isOn): enable(id, isOn)
 		case .inspectLocalData: .succeeded(.localData(accounts: []))
 		case .resetLocalData: reset()
@@ -65,8 +66,9 @@ actor FakeCore: CoreClient {
 	}
 
 	private func openAll(_ ids: [String]) -> RuntimeOutcome {
-		if faceFailure == nil { for id in ids { _ = change(id, to: .unlocked) } }
-		return .succeeded(.biometricUnlock(accounts: ids.map { BiometricAccountUnlock(accountId: $0, failure: faceFailure) }))
+		let opened = ids.map { BiometricAccountUnlock(accountId: $0, failure: withBiometrics.contains($0) ? faceFailure : .notEnabled) }
+		for account in opened where account.failure == nil { _ = change(account.accountId, to: .unlocked) }
+		return .succeeded(.biometricUnlock(accounts: opened))
 	}
 
 	private func biometrics(of ids: [String]) -> RuntimeOutcome {
@@ -76,19 +78,26 @@ actor FakeCore: CoreClient {
 		return .succeeded(
 			.biometricAvailability(
 				accounts: accounts, hardware: BiometricHardware(hasHardware: true, isEnrolled: true, kind: nil),
-				masterPasswordReentryPeriodMs: "2592000000"))
+				masterPasswordReentryPeriodMs: reentryAfter))
 	}
 
 	private func enable(_ id: String, _ isOn: Bool) -> RuntimeOutcome {
+		// Only an open Account has the key that a face will release.
+		if isOn, accounts.first(where: { $0.accountId == id })?.access != .unlocked { return .failed(RuntimeError(code: .authenticationRequired, message: "")) }
 		let isOnNow = isOn && !makesNoKey
 		if isOnNow { withBiometrics.insert(id) } else { withBiometrics.remove(id) }
 		return .succeeded(.biometricEnabled(accountId: id, enabled: isOnNow))
 	}
 
 	private func settings(of id: String, _ request: RuntimeRequest) -> RuntimeOutcome {
-		if case .setInactivityTimeout(_, let time) = request { lockAfter = time }
+		if case .setInactivityTimeout(_, let time) = request { lockAfter[id] = time }
 		return .succeeded(
-			.localSecuritySettings(accountId: id, inactivityTimeoutMs: lockAfter, masterPasswordReentryPeriodMs: "2592000000"))
+			.localSecuritySettings(accountId: id, inactivityTimeoutMs: lockAfter[id] ?? "600000", masterPasswordReentryPeriodMs: reentryAfter))
+	}
+
+	private func setReentry(_ period: String) -> RuntimeOutcome {
+		reentryAfter = period
+		return .succeeded(.masterPasswordReentryPeriod(periodMs: period))
 	}
 
 	private func remove(_ id: String) -> RuntimeOutcome {
