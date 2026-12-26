@@ -143,9 +143,13 @@ export function ItemActionsProvider({ children }: { children: ReactNode }) {
 			return false;
 		}
 	};
+	/** The way back says nothing more, so it offers no way back itself. */
+	const sayWithUndo = (message: string, undo: () => Promise<unknown>) =>
+		toast(message, {
+			action: { label: m.undo(), onClick: () => void attempt(undo) },
+		});
 	const address = (item: Item) => ({
 		itemId: item.id,
-		vaultId: item.vaultId,
 		accountId: item.accountId,
 	});
 	const openInVault = (targetVaultId: string, itemId: string) =>
@@ -180,12 +184,9 @@ export function ItemActionsProvider({ children }: { children: ReactNode }) {
 		});
 		if (!isMoved) return;
 		await follow(item, target);
-		toast(m.item_moved({ title: item.title, vault: target.name }), {
-			action: {
-				label: m.undo(),
-				onClick: () => void attempt(() => send(item, item.vaultId)),
-			},
-		});
+		sayWithUndo(m.item_moved({ title: item.title, vault: target.name }), () =>
+			send(item, item.vaultId),
+		);
 	};
 
 	/** It goes on when somebody looks at the other Account meanwhile. Only a Lock ends it. */
@@ -277,24 +278,17 @@ export function ItemActionsProvider({ children }: { children: ReactNode }) {
 		trash: (item) =>
 			void attempt(async () => {
 				await deleteItem.mutateAsync(address(item));
-				toast(m.item_trashed({ title: item.title }), {
-					action: {
-						label: m.undo(),
-						onClick: () =>
-							void attempt(() => restoreItem.mutateAsync(address(item))),
-					},
-				});
+				sayWithUndo(m.item_trashed({ title: item.title }), () =>
+					restoreItem.mutateAsync(address(item)),
+				);
 			}),
 		restore: (item) =>
 			attempt(async () => {
 				await restoreItem.mutateAsync(address(item));
-				toast(m.item_restored({ title: item.title, vault: item.vault.name }), {
-					action: {
-						label: m.undo(),
-						onClick: () =>
-							void attempt(() => deleteItem.mutateAsync(address(item))),
-					},
-				});
+				const { title, vault } = item;
+				sayWithUndo(m.item_restored({ title, vault: vault.name }), () =>
+					deleteItem.mutateAsync(address(item)),
+				);
 			}),
 		canWrite: (item) => !item.unsaved && canWriteVault(vaults, item.vaultId),
 	};

@@ -1,6 +1,7 @@
 import { isValidBase32, parseOtpAuthUri } from "@bittery/shared/totp";
 import type {
 	CustomField,
+	DecryptedItemData,
 	TotpAlgorithm,
 	TotpDigits,
 } from "@bittery/shared/types";
@@ -20,6 +21,17 @@ interface ParsedTotpValue {
 	algorithm?: TotpAlgorithm;
 	digits?: TotpDigits;
 	period?: number;
+}
+
+export function asRecord(value: unknown): Record<string, unknown> | null {
+	if (!value || typeof value !== "object" || Array.isArray(value)) {
+		return null;
+	}
+	return value as Record<string, unknown>;
+}
+
+export function toArray(value: unknown): unknown[] {
+	return Array.isArray(value) ? value : [];
 }
 
 /**
@@ -129,6 +141,23 @@ export function parseTotpValue(raw: string): ParsedTotpValue | null {
 	}
 
 	return { secret };
+}
+
+/** The lines of a one-time code in an Item, as far as there is one. */
+export function totpFields(
+	totp: ParsedTotpValue | null,
+): Partial<DecryptedItemData> {
+	if (!totp) {
+		return {};
+	}
+	return {
+		totpSecret: totp.secret,
+		...(totp.issuer ? { totpIssuer: totp.issuer } : {}),
+		...(totp.accountName ? { totpAccountName: totp.accountName } : {}),
+		...(totp.algorithm ? { totpAlgorithm: totp.algorithm } : {}),
+		...(totp.digits ? { totpDigits: totp.digits } : {}),
+		...(totp.period ? { totpPeriod: totp.period } : {}),
+	};
 }
 
 /**

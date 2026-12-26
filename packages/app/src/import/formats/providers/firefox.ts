@@ -1,12 +1,11 @@
 import type { CustomField, DecryptedItemData } from "@bittery/shared/types";
 import { buildColumnIndex, parseCsv, readCsvColumn } from "../csv";
 import { buildCustomFieldId, filled, normalizeUrl } from "../normalize";
+import { readText } from "../open-file";
 import type {
-	ImportDecryptedItem,
 	ImportPreview,
 	ImportProvider,
 	ImportSourceItem,
-	ImportSourceVault,
 	ImportWarning,
 } from "../types";
 import { ImportProviderError } from "../types";
@@ -56,42 +55,8 @@ export const firefoxImportProvider: ImportProvider = {
 	id: "firefox",
 	title: "Firefox",
 	fileAccept: ".csv",
-	fileTypeLabel: ".csv",
 
-	canParse(file: File): boolean {
-		return file.name.toLowerCase().endsWith(".csv");
-	},
-
-	async parse(file: File): Promise<ImportPreview> {
-		if (!firefoxImportProvider.canParse(file)) {
-			throw new ImportProviderError("unsupported-file-type", {
-				format: firefoxImportProvider.fileTypeLabel,
-			});
-		}
-
-		let text: string;
-		try {
-			text = await file.text();
-		} catch {
-			throw new ImportProviderError("read-export-data-failed");
-		}
-
-		return parseCsvExport(text);
-	},
-
-	toDecryptedItemData(sourceItem: ImportSourceItem): ImportDecryptedItem {
-		if (sourceItem.providerId !== firefoxImportProvider.id) {
-			throw new ImportProviderError("unsupported-item-provider", {
-				providerId: sourceItem.providerId,
-			});
-		}
-
-		return {
-			category: sourceItem.category,
-			data: sourceItem.data,
-			favorite: sourceItem.favorite ?? false,
-		};
-	},
+	parse: async (file) => parseCsvExport(await readText(file, ".csv")),
 };
 
 function parseCsvExport(text: string): ImportPreview {
@@ -106,7 +71,6 @@ function parseCsvExport(text: string): ImportPreview {
 
 	const warnings: ImportWarning[] = [];
 	const sourceItems: ImportSourceItem[] = [];
-	let skippedCount = 0;
 
 	table.rows.forEach((row, index) => {
 		// Row 1 is the header, so the first data row is row 2.
@@ -120,23 +84,15 @@ function parseCsvExport(text: string): ImportPreview {
 		// Resolved before any per-item warning, so a row that never reaches the
 		// vault does not also report a derived title.
 		if (rawUrl.toLowerCase() === SYNC_ACCOUNT_ORIGIN) {
-			skippedCount += 1;
-			warnings.push({
-				code: "sync-account-skipped",
-				sourceVaultId: SOURCE_VAULT_ID,
-				sourceItemId: itemId,
-			});
+			warnings.push({ code: "sync-account-skipped" });
 			return;
 		}
 
 		// Nothing to import and nothing to name the item after.
 		if (!rawUrl && !username && !password) {
-			skippedCount += 1;
 			warnings.push({
 				code: "invalid-item",
 				params: { itemNumber: index + 1, vaultName: SOURCE_VAULT_NAME },
-				sourceVaultId: SOURCE_VAULT_ID,
-				sourceItemId: itemId,
 			});
 			return;
 		}
@@ -152,8 +108,6 @@ function parseCsvExport(text: string): ImportPreview {
 					vaultName: SOURCE_VAULT_NAME,
 					title,
 				},
-				sourceVaultId: SOURCE_VAULT_ID,
-				sourceItemId: itemId,
 			});
 		}
 
@@ -185,10 +139,7 @@ function parseCsvExport(text: string): ImportPreview {
 		};
 
 		sourceItems.push({
-			providerId: firefoxImportProvider.id,
-			id: itemId,
 			sourceVaultId: SOURCE_VAULT_ID,
-			title,
 			category: "login",
 			// Firefox has no concept of a favourite login.
 			favorite: false,
@@ -196,26 +147,10 @@ function parseCsvExport(text: string): ImportPreview {
 		});
 	});
 
-	const sourceVault: ImportSourceVault = {
-		id: SOURCE_VAULT_ID,
-		name: SOURCE_VAULT_NAME,
-		itemCount: sourceItems.length,
-		skippedCount,
-	};
-
 	return {
-		providerId: firefoxImportProvider.id,
-		sourceVaults: [sourceVault],
+		sourceVaults: [{ id: SOURCE_VAULT_ID, name: SOURCE_VAULT_NAME }],
 		sourceItems,
 		warnings,
-		errors: [],
-		summary: {
-			vaultCount: 1,
-			itemCount: sourceItems.length,
-			skippedCount,
-			warningCount: warnings.length,
-			errorCount: 0,
-		},
 	};
 }
 

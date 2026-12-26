@@ -7,15 +7,18 @@ import type {
 } from "@bittery/shared/types";
 import { buildColumnIndex, parseCsv, readCsvColumn } from "../csv";
 import {
+	asRecord,
 	buildCustomFieldId,
 	filled,
 	keptTotpField,
 	normalizeExpiryDate,
 	normalizeUrl,
 	parseTotpValue,
+	toArray,
+	totpFields,
 } from "../normalize";
+import { parseJson, readText } from "../open-file";
 import type {
-	ImportDecryptedItem,
 	ImportPreview,
 	ImportProvider,
 	ImportSourceItem,
@@ -73,74 +76,12 @@ const JSON_FIELD_TYPE_HIDDEN = 1;
 const JSON_FIELD_TYPE_BOOLEAN = 2;
 const JSON_FIELD_TYPE_LINKED = 3;
 
-interface VaultAccumulator {
-	vault: ImportSourceVault;
-}
-
-/**
- * Collects source vaults in first-seen order and hands out deterministic ids.
- */
-class SourceVaultBuilder {
-	private readonly byKey = new Map<string, VaultAccumulator>();
-	private readonly byId = new Map<string, VaultAccumulator>();
-	private readonly ordered: VaultAccumulator[] = [];
-
-	/** The Vault for what lies nowhere. */
-	ensureNoPlace(place: Place): string {
-		const { id, name, nameCode } = NO_PLACE[place];
-		return this.ensure(nameCode, id, name, nameCode);
-	}
-
-	ensure(
-		key: string,
-		id: string,
-		name: string,
-		nameCode?: ImportSourceVault["nameCode"],
-	): string {
-		const existing = this.byKey.get(key);
-		if (existing) {
-			return existing.vault.id;
-		}
-		const accumulator: VaultAccumulator = {
-			vault: {
-				id,
-				name,
-				...(nameCode ? { nameCode } : {}),
-				itemCount: 0,
-				skippedCount: 0,
-			},
-		};
-		this.byKey.set(key, accumulator);
-		this.byId.set(id, accumulator);
-		this.ordered.push(accumulator);
-		return id;
-	}
-
-	/** Id of an already-registered vault, or undefined when the key is unknown. */
-	idForKey(key: string): string | undefined {
-		return this.byKey.get(key)?.vault.id;
-	}
-
-	countItem(id: string): void {
-		const accumulator = this.byId.get(id);
-		if (accumulator) {
-			accumulator.vault.itemCount += 1;
-		}
-	}
-
-	countSkipped(id: string): void {
-		const accumulator = this.byId.get(id);
-		if (accumulator) {
-			accumulator.vault.skippedCount += 1;
-		}
-	}
-
-	nameOf(id: string): string {
-		return this.byId.get(id)?.vault.name ?? NO_FOLDER_VAULT_NAME;
-	}
-
-	toArray(): ImportSourceVault[] {
-		return this.ordered.map((entry) => entry.vault);
+/** By their id in the file, or by their name if it has none, in the order in which they turn up. */
+class SourceVaults extends Map<string, ImportSourceVault> {
+	ensure(key: string, vault: ImportSourceVault): ImportSourceVault {
+		const known = this.get(key) ?? vault;
+		this.set(key, known);
+		return known;
 	}
 }
 
@@ -148,61 +89,21 @@ export const bitwardenImportProvider: ImportProvider = {
 	id: "bitwarden",
 	title: "Bitwarden",
 	fileAccept: ".json,.csv",
-	fileTypeLabel: ".csv or .json",
 
-	canParse(file: File): boolean {
-		const fileName = file.name.toLowerCase();
-		// `.zip` is accepted here on purpose so an attachment export reaches
-		// `parse()` and gets its own actionable error instead of the generic
-		// "file is not compatible with Bitwarden" the hook raises otherwise.
-		return (
-			fileName.endsWith(".csv") ||
-			fileName.endsWith(".json") ||
-			fileName.endsWith(".zip")
-		);
-	},
-
-	async parse(file: File): Promise<ImportPreview> {
-		if (!bitwardenImportProvider.canParse(file)) {
-			throw new ImportProviderError("unsupported-file-type", {
-				format: bitwardenImportProvider.fileTypeLabel,
-			});
-		}
-
-		const fileName = file.name.toLowerCase();
-		if (fileName.endsWith(".zip")) {
+	async parse(file) {
+		if (file.name.toLowerCase().endsWith(".zip")) {
 			throw new ImportProviderError("bitwarden-attachment-export-unsupported");
 		}
-
-		let text: string;
-		try {
-			text = await file.text();
-		} catch {
-			throw new ImportProviderError("read-export-data-failed");
-		}
+		const text = await readText(file, bitwardenImportProvider.fileAccept);
 
 		// A ZIP renamed to `.json`/`.csv` is still an attachment export.
 		if (text.startsWith("PK")) {
 			throw new ImportProviderError("bitwarden-attachment-export-unsupported");
 		}
 
-		return fileName.endsWith(".csv")
+		return file.name.toLowerCase().endsWith(".csv")
 			? parseCsvExport(text)
 			: parseJsonExport(text);
-	},
-
-	toDecryptedItemData(sourceItem: ImportSourceItem): ImportDecryptedItem {
-		if (sourceItem.providerId !== bitwardenImportProvider.id) {
-			throw new ImportProviderError("unsupported-item-provider", {
-				providerId: sourceItem.providerId,
-			});
-		}
-
-		return {
-			category: sourceItem.category,
-			data: sourceItem.data,
-			favorite: sourceItem.favorite ?? false,
-		};
 	},
 };
 
@@ -227,9 +128,8 @@ function parseCsvExport(text: string): ImportPreview {
 	}
 
 	const warnings: ImportWarning[] = [];
-	const vaults = new SourceVaultBuilder();
+	const vaults = new SourceVaults();
 	const sourceItems: ImportSourceItem[] = [];
-	let skippedCount = 0;
 
 	table.rows.forEach((row, index) => {
 		// Row 1 is the header, so the first data row is row 2.
@@ -242,14 +142,12 @@ function parseCsvExport(text: string): ImportPreview {
 						.map((name) => name.trim())
 						.filter(Boolean)
 				: [readCsvColumn(row, columns, "folder").trim()];
-		const sourceVaultId = placeName
-			? vaults.ensure(
-					`${place}:${placeName}`,
-					`bitwarden-${place}-${index + 1}`,
-					placeName,
-				)
-			: vaults.ensureNoPlace(place);
-		const vaultName = vaults.nameOf(sourceVaultId);
+		const { id: sourceVaultId, name: vaultName } = placeName
+			? vaults.ensure(`${place}:${placeName}`, {
+					id: `bitwarden-${place}-${index + 1}`,
+					name: placeName,
+				})
+			: vaults.ensure("", NO_PLACE[place]);
 		const itemId = `${sourceVaultId}-row-${rowNumber}`;
 
 		const rawTitle = readCsvColumn(row, columns, "name").trim();
@@ -260,14 +158,7 @@ function parseCsvExport(text: string): ImportPreview {
 		// `archivedDate` is not in Bitwarden's published header but real exports
 		// carry it. Absent in older exports, hence read rather than required.
 		if (readCsvColumn(row, columns, "archivedDate").trim()) {
-			skippedCount += 1;
-			vaults.countSkipped(sourceVaultId);
-			warnings.push({
-				code: "archived-skipped",
-				params: { title },
-				sourceVaultId,
-				sourceItemId: itemId,
-			});
+			warnings.push({ code: "archived-skipped", params: { title } });
 			return;
 		}
 
@@ -275,14 +166,10 @@ function parseCsvExport(text: string): ImportPreview {
 			warnings.push({
 				code: "missing-title",
 				params: { itemNumber: index + 1, vaultName, title },
-				sourceVaultId,
-				sourceItemId: itemId,
 			});
 		}
 		if (otherNames.length > 0)
-			warnings.push(
-				severalCollections(title, sourceVaultId, itemId, vaultName, otherNames),
-			);
+			warnings.push(severalCollections(title, vaultName, otherNames));
 
 		const sourceCategory = readCsvColumn(row, columns, "type").trim();
 		const category = resolveCsvCategory(sourceCategory);
@@ -290,19 +177,12 @@ function parseCsvExport(text: string): ImportPreview {
 			warnings.push({
 				code: "category-fallback",
 				params: { title, sourceCategory },
-				sourceVaultId,
-				sourceItemId: itemId,
 			});
 		}
 		const resolvedCategory: ItemCategory = category ?? "login";
 
 		if (readCsvColumn(row, columns, "reprompt").trim() === "1") {
-			warnings.push({
-				code: "reprompt-not-supported",
-				params: { title },
-				sourceVaultId,
-				sourceItemId: itemId,
-			});
+			warnings.push({ code: "reprompt-not-supported", params: { title } });
 		}
 
 		const notes = readCsvColumn(row, columns, "notes");
@@ -322,12 +202,7 @@ function parseCsvExport(text: string): ImportPreview {
 		const rawTotp = readCsvColumn(row, columns, "login_totp").trim();
 		const totp = rawTotp ? parseTotpValue(rawTotp) : null;
 		if (rawTotp && !totp) {
-			warnings.push({
-				code: "totp-kept-in-field",
-				params: { title },
-				sourceVaultId,
-				sourceItemId: itemId,
-			});
+			warnings.push({ code: "totp-kept-in-field", params: { title } });
 			customFields.push(keptTotpField(itemId, customFields.length, rawTotp));
 		}
 
@@ -349,29 +224,23 @@ function parseCsvExport(text: string): ImportPreview {
 						...(password ? { password } : {}),
 						...(notes ? { notes } : {}),
 						...(customFields.length > 0 ? { customFields } : {}),
-						...buildTotpFields(totp),
+						...totpFields(totp),
 					};
 
 		sourceItems.push({
-			providerId: bitwardenImportProvider.id,
-			id: itemId,
 			sourceVaultId,
-			title,
-			...(sourceCategory ? { sourceCategory } : {}),
 			category: resolvedCategory,
 			favorite: readCsvColumn(row, columns, "favorite").trim() === "1",
 			data,
 		});
-		vaults.countItem(sourceVaultId);
 	});
 
-	return buildPreview(
-		place,
-		vaults.toArray(),
+	return {
+		sourceVaults: [...vaults.values()],
 		sourceItems,
 		warnings,
-		skippedCount,
-	);
+		isShared: place === "collection",
+	};
 }
 
 /** The export of an organization begins with its `collections`. */
@@ -380,20 +249,14 @@ function isOrganizationCsv(text: string): boolean {
 }
 
 /** An Item has one Vault here. The person hears where else it was, because other people saw it there. */
-function severalCollections(
+const severalCollections = (
 	title: string,
-	sourceVaultId: string,
-	sourceItemId: string,
 	vaultName: string,
 	others: readonly string[],
-): ImportWarning {
-	return {
-		code: "several-collections",
-		params: { title, vaultName, others: others.join(", ") },
-		sourceVaultId,
-		sourceItemId,
-	};
-}
+): ImportWarning => ({
+	code: "several-collections",
+	params: { title, vaultName, others: others.join(", ") },
+});
 
 function resolveCsvCategory(sourceCategory: string): ItemCategory | null {
 	switch (sourceCategory.toLowerCase()) {
@@ -432,14 +295,7 @@ function parseCsvCustomFields(raw: string, itemId: string): CustomField[] {
 // ---------------------------------------------------------------------------
 
 function parseJsonExport(text: string): ImportPreview {
-	let root: unknown;
-	try {
-		root = JSON.parse(text);
-	} catch {
-		throw new ImportProviderError("invalid-export-data-json");
-	}
-
-	const record = asRecord(root);
+	const record = asRecord(parseJson(text));
 	if (!record) {
 		throw new ImportProviderError("invalid-export-data-json");
 	}
@@ -458,9 +314,8 @@ function parseJsonExport(text: string): ImportPreview {
 	}
 
 	const warnings: ImportWarning[] = [];
-	const vaults = new SourceVaultBuilder();
+	const vaults = new SourceVaults();
 	const sourceItems: ImportSourceItem[] = [];
-	let skippedCount = 0;
 
 	// They come first so that empty ones still surface in the preview.
 	for (const entry of toArray(
@@ -472,13 +327,12 @@ function parseJsonExport(text: string): ImportPreview {
 		if (!id || !name) {
 			continue;
 		}
-		vaults.ensure(`${place}:${id}`, `bitwarden-${place}-${id}`, name);
+		vaults.ensure(`${place}:${id}`, { id: `bitwarden-${place}-${id}`, name });
 	}
 
 	items.forEach((rawItem, index) => {
 		const item = asRecord(rawItem);
 		if (!item) {
-			skippedCount += 1;
 			warnings.push({
 				code: "invalid-item",
 				params: { itemNumber: index + 1, vaultName: NO_PLACE[place].name },
@@ -489,12 +343,16 @@ function parseJsonExport(text: string): ImportPreview {
 		// All of them are registered up front, so an unknown id is a dangling
 		// reference. Falling back to the bucket for the rest keeps the raw GUID from
 		// surfacing as a vault name the user is asked to map.
-		const [placeVaultId, ...otherVaultIds] = (
+		const [
+			{ id: sourceVaultId, name: vaultName } = vaults.ensure(
+				"",
+				NO_PLACE[place],
+			),
+			...otherVaults
+		] = (
 			place === "collection" ? toArray(item.collectionIds) : [item.folderId]
-		).flatMap((id) => vaults.idForKey(`${place}:${readString(id)}`) ?? []);
-		const sourceVaultId = placeVaultId ?? vaults.ensureNoPlace(place);
+		).flatMap((id) => vaults.get(`${place}:${readString(id)}`) ?? []);
 		const itemId = readString(item.id) ?? `bitwarden-item-${index + 1}`;
-		const vaultName = vaults.nameOf(sourceVaultId);
 
 		const rawTitle = readString(item.name)?.trim();
 		const title = rawTitle || `Imported item ${index + 1}`;
@@ -504,26 +362,12 @@ function parseJsonExport(text: string): ImportPreview {
 		// Trashed and archived are distinct states in Bitwarden and are reported
 		// separately, but neither should land in a fresh vault as if it were live.
 		if (readString(item.deletedDate)) {
-			skippedCount += 1;
-			vaults.countSkipped(sourceVaultId);
-			warnings.push({
-				code: "deleted-skipped",
-				params: { title },
-				sourceVaultId,
-				sourceItemId: itemId,
-			});
+			warnings.push({ code: "deleted-skipped", params: { title } });
 			return;
 		}
 
 		if (readString(item.archivedDate)) {
-			skippedCount += 1;
-			vaults.countSkipped(sourceVaultId);
-			warnings.push({
-				code: "archived-skipped",
-				params: { title },
-				sourceVaultId,
-				sourceItemId: itemId,
-			});
+			warnings.push({ code: "archived-skipped", params: { title } });
 			return;
 		}
 
@@ -531,43 +375,30 @@ function parseJsonExport(text: string): ImportPreview {
 			warnings.push({
 				code: "missing-title",
 				params: { itemNumber: index + 1, vaultName, title },
-				sourceVaultId,
-				sourceItemId: itemId,
 			});
 		}
 
 		const itemType = readNumber(item.type);
 		const category = resolveJsonCategory(itemType);
 		if (!category) {
-			skippedCount += 1;
-			vaults.countSkipped(sourceVaultId);
 			warnings.push({
 				code: "unsupported-item-type",
 				params: { title, sourceCategory: describeJsonItemType(itemType) },
-				sourceVaultId,
-				sourceItemId: itemId,
 			});
 			return;
 		}
 
-		if (otherVaultIds.length > 0)
+		if (otherVaults.length > 0)
 			warnings.push(
 				severalCollections(
 					title,
-					sourceVaultId,
-					itemId,
 					vaultName,
-					otherVaultIds.map((id) => vaults.nameOf(id)),
+					otherVaults.map(({ name }) => name),
 				),
 			);
 
 		if (readNumber(item.reprompt) === 1) {
-			warnings.push({
-				code: "reprompt-not-supported",
-				params: { title },
-				sourceVaultId,
-				sourceItemId: itemId,
-			});
+			warnings.push({ code: "reprompt-not-supported", params: { title } });
 		}
 
 		const notes = readString(item.notes) ?? "";
@@ -575,7 +406,6 @@ function parseJsonExport(text: string): ImportPreview {
 			toArray(item.fields),
 			itemId,
 			title,
-			sourceVaultId,
 			warnings,
 		);
 
@@ -588,7 +418,6 @@ function parseJsonExport(text: string): ImportPreview {
 					notes,
 					customFields,
 					itemId,
-					sourceVaultId,
 					warnings,
 				);
 				break;
@@ -609,25 +438,19 @@ function parseJsonExport(text: string): ImportPreview {
 		}
 
 		sourceItems.push({
-			providerId: bitwardenImportProvider.id,
-			id: itemId,
 			sourceVaultId,
-			title,
-			sourceCategory: describeJsonItemType(itemType),
 			category,
 			favorite: item.favorite === true,
 			data,
 		});
-		vaults.countItem(sourceVaultId);
 	});
 
-	return buildPreview(
-		place,
-		vaults.toArray(),
+	return {
+		sourceVaults: [...vaults.values()],
 		sourceItems,
 		warnings,
-		skippedCount,
-	);
+		isShared: place === "collection",
+	};
 }
 
 /**
@@ -687,7 +510,6 @@ function buildJsonLoginData(
 	notes: string,
 	customFields: CustomField[],
 	itemId: string,
-	sourceVaultId: string,
 	warnings: ImportWarning[],
 ): DecryptedItemData {
 	const login = asRecord(item.login);
@@ -703,22 +525,12 @@ function buildJsonLoginData(
 	const rawTotp = readString(login?.totp)?.trim();
 	const totp = rawTotp ? parseTotpValue(rawTotp) : null;
 	if (rawTotp && !totp) {
-		warnings.push({
-			code: "totp-kept-in-field",
-			params: { title },
-			sourceVaultId,
-			sourceItemId: itemId,
-		});
+		warnings.push({ code: "totp-kept-in-field", params: { title } });
 		customFields.push(keptTotpField(itemId, customFields.length, rawTotp));
 	}
 
 	if (toArray(login?.fido2Credentials).length > 0) {
-		warnings.push({
-			code: "passkeys-skipped",
-			params: { title },
-			sourceVaultId,
-			sourceItemId: itemId,
-		});
+		warnings.push({ code: "passkeys-skipped", params: { title } });
 	}
 
 	const passwordHistory = parsePasswordHistory(toArray(item.passwordHistory));
@@ -732,7 +544,7 @@ function buildJsonLoginData(
 		...(notes ? { notes } : {}),
 		...(customFields.length > 0 ? { customFields } : {}),
 		...(passwordHistory.length > 0 ? { passwordHistory } : {}),
-		...buildTotpFields(totp),
+		...totpFields(totp),
 	};
 }
 
@@ -837,7 +649,6 @@ function parseJsonCustomFields(
 	rawFields: unknown[],
 	itemId: string,
 	title: string,
-	sourceVaultId: string,
 	warnings: ImportWarning[],
 ): CustomField[] {
 	const fields: CustomField[] = [];
@@ -858,8 +669,6 @@ function parseJsonCustomFields(
 					title,
 					fieldName: readString(field.name)?.trim() || "",
 				},
-				sourceVaultId,
-				sourceItemId: itemId,
 			});
 			continue;
 		}
@@ -903,61 +712,6 @@ function parsePasswordHistory(rawHistory: unknown[]): PasswordHistoryEntry[] {
 		});
 	}
 	return entries;
-}
-
-// ---------------------------------------------------------------------------
-// Shared helpers
-// ---------------------------------------------------------------------------
-
-function buildTotpFields(
-	totp: ReturnType<typeof parseTotpValue>,
-): Partial<DecryptedItemData> {
-	if (!totp) {
-		return {};
-	}
-	return {
-		totpSecret: totp.secret,
-		...(totp.issuer ? { totpIssuer: totp.issuer } : {}),
-		...(totp.accountName ? { totpAccountName: totp.accountName } : {}),
-		...(totp.algorithm ? { totpAlgorithm: totp.algorithm } : {}),
-		...(totp.digits ? { totpDigits: totp.digits } : {}),
-		...(totp.period ? { totpPeriod: totp.period } : {}),
-	};
-}
-
-function buildPreview(
-	place: Place,
-	sourceVaults: ImportSourceVault[],
-	sourceItems: ImportSourceItem[],
-	warnings: ImportWarning[],
-	skippedCount: number,
-): ImportPreview {
-	return {
-		providerId: bitwardenImportProvider.id,
-		sourceVaults,
-		sourceItems,
-		warnings,
-		errors: [],
-		isShared: place === "collection",
-		summary: {
-			vaultCount: sourceVaults.length,
-			itemCount: sourceItems.length,
-			skippedCount,
-			warningCount: warnings.length,
-			errorCount: 0,
-		},
-	};
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-	if (!value || typeof value !== "object" || Array.isArray(value)) {
-		return null;
-	}
-	return value as Record<string, unknown>;
-}
-
-function toArray(value: unknown): unknown[] {
-	return Array.isArray(value) ? value : [];
 }
 
 function readString(value: unknown): string | undefined {

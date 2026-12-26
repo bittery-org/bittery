@@ -120,7 +120,7 @@ export function ResultRow({
 				return {
 					name: entry.item.title,
 					picture: <ItemTile item={entry.item} />,
-					end: go(m.restore()),
+					end: go(entry.canRestore ? m.restore() : m.ui_show()),
 				};
 			case "elsewhere":
 				return {

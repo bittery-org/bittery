@@ -62,8 +62,8 @@ export function Inside({
 		const vault = vaultById.get(vaultId)?.name ?? "";
 		toast(m.item_moved({ title, vault }));
 	};
-	const trash = async ({ accountId, id: itemId, vaultId, title }: Item) => {
-		const address = { accountId, itemId, vaultId };
+	const trash = async ({ accountId, id: itemId, title }: Item) => {
+		const address = { accountId, itemId };
 		await deleteItem.mutateAsync(address);
 		editor.close();
 		dropDraft();

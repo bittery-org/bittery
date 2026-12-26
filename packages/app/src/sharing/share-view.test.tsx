@@ -10,9 +10,11 @@ import {
 import { useRef, useState } from "react";
 import type { Item } from "../items/items-provider";
 
-type Loss = { title: string } | null;
+type Loss = { title: string; text: string } | null;
 const createShare = mock(async (_input: object): Promise<object> => ({}));
 const asked = mock((_loss: string | null) => {});
+/** What a question before leaving says. */
+let warning = "";
 let card: { view: string | undefined; openId: string } = {
 	view: "share",
 	openId: "a",
@@ -40,7 +42,15 @@ mock.module("@bittery/client-runtime/react", () => ({
 }));
 mock.module("@bittery/i18n/react", () => ({
 	useI18n: () => ({
-		m: new Proxy({}, { get: (_target, key) => () => String(key) }),
+		m: new Proxy(
+			{},
+			{
+				get:
+					(_target, key) =>
+					(input: object = {}) =>
+						[String(key), ...Object.values(input)].join(" "),
+			},
+		),
 	}),
 }));
 mock.module("../items/item-actions", () => ({
@@ -66,8 +76,11 @@ mock.module("../runtime/use-runtime-share-history", () => ({
 	useRuntimeShareHistory: () => ({ links: [] }),
 }));
 mock.module("../frame/leaving", () => ({
-	useLoss: (loss: Loss | (() => Loss)) =>
-		asked((typeof loss === "function" ? loss() : loss)?.title ?? null),
+	useLoss: (loss: Loss | (() => Loss)) => {
+		const now = typeof loss === "function" ? loss() : loss;
+		warning = now?.text ?? "";
+		asked(now?.title ?? null);
+	},
 }));
 mock.module("./share-preview", () => ({
 	SharePreview: ({ item }: { item: Item }) => (
@@ -205,9 +218,30 @@ test("several people get one link each, and leaving names whoever's link is not 
 	expect(madeLinks()).toHaveLength(2);
 	expect(shownLink()).toBeUndefined();
 
-	const [lisa] = screen.getAllByTestId("share-copy-button");
-	await act(async () => fireEvent.click(lisa as HTMLElement));
+	const copied: string[] = [];
+	let isForbidden = true;
+	Object.assign(navigator, {
+		clipboard: {
+			writeText: async (text: string) => {
+				if (isForbidden) throw new Error("not allowed");
+				copied.push(text);
+			},
+		},
+	});
+	const copyForTom = () =>
+		act(async () =>
+			fireEvent.click(
+				screen.getByRole("button", { name: "share_copy_for tom@example.org" }),
+			),
+		);
+	const people = () => warning.match(/\w+@example\.org/g);
+	await copyForTom();
+	expect(people()).toEqual(["lisa@example.org", "tom@example.org"]);
+	isForbidden = false;
+	await copyForTom();
+	expect(copied).toEqual(["https://share.test/tom@example.org#key"]);
 	expect(asked).toHaveBeenLastCalledWith("share_leave_many_title");
+	expect(people()).toEqual(["lisa@example.org"]);
 	await act(async () =>
 		fireEvent.click(screen.getByTestId("share-copy-all-button")),
 	);

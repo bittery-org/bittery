@@ -5,9 +5,10 @@ import {
 	keptTotpField,
 	normalizeUrl,
 	parseTotpValue,
+	totpFields,
 } from "../normalize";
+import { readText } from "../open-file";
 import type {
-	ImportDecryptedItem,
 	ImportPreview,
 	ImportProvider,
 	ImportSourceItem,
@@ -59,121 +60,19 @@ const KEEPASS1_HEADERS = [
 	"comments",
 ];
 
-/** Fallback name for root-level entries; the app layer replaces it via `nameCode`. */
-const NO_GROUP_VAULT_ID = "keepassxc-no-group";
-const NO_GROUP_VAULT_NAME = "No Group";
-
-/**
- * Collects source vaults in first-seen order and hands out deterministic ids.
- *
- * Group ids are numbered by first appearance rather than by the row a group
- * showed up on, so moving an entry between groups cannot renumber the vaults
- * after it. The unfoldered bucket takes a fixed id and does not consume a number.
- */
-class SourceVaultBuilder {
-	private readonly byName = new Map<string, ImportSourceVault>();
-	private readonly byId = new Map<string, ImportSourceVault>();
-	private readonly ordered: ImportSourceVault[] = [];
-	private groupCount = 0;
-
-	ensureGroup(name: string): string {
-		const existing = this.byName.get(name);
-		if (existing) {
-			return existing.id;
-		}
-		this.groupCount += 1;
-		const vault = this.add({
-			id: `keepassxc-group-${this.groupCount}`,
-			name,
-			itemCount: 0,
-			skippedCount: 0,
-		});
-		// Only real groups are keyed by name: a group a user happened to call
-		// "No Group" must not absorb the synthetic bucket below, or root-level
-		// entries would be filed under it.
-		this.byName.set(name, vault);
-		return vault.id;
-	}
-
-	ensureNoGroup(): string {
-		const existing = this.byId.get(NO_GROUP_VAULT_ID);
-		if (existing) {
-			return existing.id;
-		}
-		return this.add({
-			id: NO_GROUP_VAULT_ID,
-			name: NO_GROUP_VAULT_NAME,
-			nameCode: "no-group",
-			itemCount: 0,
-			skippedCount: 0,
-		}).id;
-	}
-
-	countItem(id: string): void {
-		const vault = this.byId.get(id);
-		if (vault) {
-			vault.itemCount += 1;
-		}
-	}
-
-	countSkipped(id: string): void {
-		const vault = this.byId.get(id);
-		if (vault) {
-			vault.skippedCount += 1;
-		}
-	}
-
-	toArray(): ImportSourceVault[] {
-		return this.ordered;
-	}
-
-	private add(vault: ImportSourceVault): ImportSourceVault {
-		this.byId.set(vault.id, vault);
-		this.ordered.push(vault);
-		return vault;
-	}
-}
+/** For entries that lie in no group. The app layer replaces its name via `nameCode`. */
+const NO_GROUP: ImportSourceVault = {
+	id: "keepassxc-no-group",
+	name: "No Group",
+	nameCode: "no-group",
+};
 
 export const keepassxcImportProvider: ImportProvider = {
 	id: "keepassxc",
 	title: "KeePassXC",
 	fileAccept: ".csv",
-	fileTypeLabel: ".csv",
 
-	canParse(file: File): boolean {
-		return file.name.toLowerCase().endsWith(".csv");
-	},
-
-	async parse(file: File): Promise<ImportPreview> {
-		if (!keepassxcImportProvider.canParse(file)) {
-			throw new ImportProviderError("unsupported-file-type", {
-				format: keepassxcImportProvider.fileTypeLabel,
-			});
-		}
-
-		let text: string;
-		try {
-			text = await file.text();
-		} catch {
-			throw new ImportProviderError("read-export-data-failed");
-		}
-
-		return parseCsvExport(text);
-	},
-
-	toDecryptedItemData(sourceItem: ImportSourceItem): ImportDecryptedItem {
-		if (sourceItem.providerId !== keepassxcImportProvider.id) {
-			throw new ImportProviderError("unsupported-item-provider", {
-				providerId: sourceItem.providerId,
-			});
-		}
-
-		return {
-			category: sourceItem.category,
-			data: sourceItem.data,
-			favorite: sourceItem.favorite ?? false,
-		};
-	},
+	parse: async (file) => parseCsvExport(await readText(file, ".csv")),
 };
 
 function parseCsvExport(text: string): ImportPreview {
@@ -190,20 +89,21 @@ function parseCsvExport(text: string): ImportPreview {
 
 	const columns = buildColumnIndex(table.headers);
 	const warnings: ImportWarning[] = [];
-	const vaults = new SourceVaultBuilder();
+	// By the path of the group. Somebody can have called one "No Group" too, so that one has no path here.
+	const vaults = new Map<string, ImportSourceVault>();
 	const sourceItems: ImportSourceItem[] = [];
-	let skippedCount = 0;
 
 	table.rows.forEach((row, index) => {
-		// Row 1 is the header, so the first data row is row 2.
-		const rowNumber = index + 2;
-
 		const groupName = readGroupName(readCsvColumn(row, columns, "group"));
-		const sourceVaultId = groupName
-			? vaults.ensureGroup(groupName)
-			: vaults.ensureNoGroup();
-		const vaultName = groupName || NO_GROUP_VAULT_NAME;
-		const itemId = `${sourceVaultId}-row-${rowNumber}`;
+		const vault =
+			vaults.get(groupName) ??
+			(groupName
+				? { id: `keepassxc-group-${groupName}`, name: groupName }
+				: NO_GROUP);
+		vaults.set(groupName, vault);
+		const { id: sourceVaultId, name: vaultName } = vault;
+		// Row 1 is the header, so the first data row is row 2.
+		const itemId = `keepassxc-row-${index + 2}`;
 
 		const rawTitle = readCsvColumn(row, columns, "title").trim();
 		const username = filled(readCsvColumn(row, columns, "username"));
@@ -218,13 +118,9 @@ function parseCsvExport(text: string): ImportPreview {
 		// completely blank, and such a row carries nothing to import and nothing
 		// to name an item after.
 		if (!rawTitle && !username && !password && !rawUrl && !notes && !rawTotp) {
-			skippedCount += 1;
-			vaults.countSkipped(sourceVaultId);
 			warnings.push({
 				code: "invalid-item",
 				params: { itemNumber: index + 1, vaultName },
-				sourceVaultId,
-				sourceItemId: itemId,
 			});
 			return;
 		}
@@ -234,8 +130,6 @@ function parseCsvExport(text: string): ImportPreview {
 			warnings.push({
 				code: "missing-title",
 				params: { itemNumber: index + 1, vaultName, title },
-				sourceVaultId,
-				sourceItemId: itemId,
 			});
 		}
 
@@ -243,20 +137,10 @@ function parseCsvExport(text: string): ImportPreview {
 
 		const totp = rawTotp ? parseTotpValue(rawTotp) : null;
 		if (rawTotp && !totp) {
-			warnings.push({
-				code: "totp-kept-in-field",
-				params: { title },
-				sourceVaultId,
-				sourceItemId: itemId,
-			});
+			warnings.push({ code: "totp-kept-in-field", params: { title } });
 		}
 		if (totp && hasUnsupportedTotpSettings(rawTotp)) {
-			warnings.push({
-				code: "totp-settings-unsupported",
-				params: { title },
-				sourceVaultId,
-				sourceItemId: itemId,
-			});
+			warnings.push({ code: "totp-settings-unsupported", params: { title } });
 		}
 
 		const data: DecryptedItemData = {
@@ -268,40 +152,19 @@ function parseCsvExport(text: string): ImportPreview {
 			...(rawTotp && !totp
 				? { customFields: [keptTotpField(itemId, 0, rawTotp)] }
 				: {}),
-			...buildTotpFields(totp),
+			...totpFields(totp),
 		};
 
 		sourceItems.push({
-			providerId: keepassxcImportProvider.id,
-			id: itemId,
 			sourceVaultId,
-			title,
-			// KeePassXC models every entry the same way; there is no type column.
-			sourceCategory: "login",
 			category: "login",
 			// KeePassXC has no concept of a favourite entry.
 			favorite: false,
 			data,
 		});
-		vaults.countItem(sourceVaultId);
 	});
 
-	const sourceVaults = vaults.toArray();
-
-	return {
-		providerId: keepassxcImportProvider.id,
-		sourceVaults,
-		sourceItems,
-		warnings,
-		errors: [],
-		summary: {
-			vaultCount: sourceVaults.length,
-			itemCount: sourceItems.length,
-			skippedCount,
-			warningCount: warnings.length,
-			errorCount: 0,
-		},
-	};
+	return { sourceVaults: [...vaults.values()], sourceItems, warnings };
 }
 
 function assertKnownHeaderVariant(headers: string[]): void {
@@ -381,20 +244,4 @@ function hasUnsupportedTotpSettings(rawTotp: string): boolean {
 	}
 
 	return false;
-}
-
-function buildTotpFields(
-	totp: ReturnType<typeof parseTotpValue>,
-): Partial<DecryptedItemData> {
-	if (!totp) {
-		return {};
-	}
-	return {
-		totpSecret: totp.secret,
-		...(totp.issuer ? { totpIssuer: totp.issuer } : {}),
-		...(totp.accountName ? { totpAccountName: totp.accountName } : {}),
-		...(totp.algorithm ? { totpAlgorithm: totp.algorithm } : {}),
-		...(totp.digits ? { totpDigits: totp.digits } : {}),
-		...(totp.period ? { totpPeriod: totp.period } : {}),
-	};
 }

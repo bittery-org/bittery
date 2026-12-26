@@ -48,8 +48,9 @@ const items = [
 
 /** "Cinema" is open, and this button of it was pressed. */
 async function openForm(button = "item-edit-button", shown = items) {
-	const account = await openAccounts("mine");
-	await account.show([vault("Home"), vault("Office")], shown);
+	const account = await openAccounts("mine", "other");
+	for (const id of ["mine", "other"])
+		await account.show([vault("Home"), vault("Office")], shown, id);
 	page.search = { itemId: "Cinema" };
 	account.render(
 		<PlatformProvider
@@ -271,5 +272,80 @@ test("the field for the state stays while somebody empties it to write it anew",
 		address("one", "Hesse"),
 		address("two", ""),
 	]);
+	await account.runtime.close();
+});
+
+test("what a colleague has written since is not overwritten by a second try for a file", async () => {
+	const account = await openForm();
+	const inOffice = (contentId: string, password: string) => ({
+		...login("Cinema", "Office", { password }),
+		editGuard: { contentId, itemId: "Cinema", vaultId: "Office" },
+	});
+	const show = (item: ReturnType<typeof login>) =>
+		account.show(
+			[vault("Home"), vault("Office")],
+			items.map((each) => (each.itemId === "Cinema" ? item : each)),
+		);
+	fireEvent.click(screen.getByTestId("vault-field"));
+	await account.settled();
+	fireEvent.click(screen.getByRole("option", { name: /Office/ }));
+	fireEvent.change(screen.getByTestId("file-input"), {
+		target: { files: [new File(["x"], "contract.pdf")] },
+	});
+	writeTitle("Cinema, ours");
+	await account.settled();
+	await save(account);
+	// Core shows what it has accepted, and then it answers.
+	await show(inOffice("as I saved it", "mine"));
+	await account.answer({
+		type: "succeeded",
+		value: {
+			type: "accepted",
+			operationId: "operation",
+			itemId: "Cinema",
+			replicaRevision: "2",
+		},
+	});
+	await account.answer({
+		type: "failed",
+		value: { code: "CONNECTION_REQUIRED", message: "" },
+	});
+	await show(inOffice("of a colleague", "a new one"));
+	writeTitle("Cinema, ours too");
+	await save(account);
+	const [, again] = account.sent("updateItem");
+	expect(again).toMatchObject({
+		guard: { contentId: "as I saved it", vaultId: "Office" },
+		draft: { data: { title: "Cinema, ours too" } },
+	});
+	await account.runtime.close();
+});
+
+test("a link that arrives after somebody went to another Account is not shown there", async () => {
+	const account = await openForm("item-share-button");
+	fireEvent.click(screen.getByTestId("share-create-button"));
+	await account.settled();
+	expect(account.sent("createShare")).toHaveLength(1);
+	await account.select("other");
+	await account.answer({
+		type: "succeeded",
+		value: {
+			type: "shareLinkCreated",
+			accountId: "mine",
+			itemId: "Cinema",
+			link: {
+				shareLinkId: "link",
+				shareUrl: "https://share.test/mine#key",
+				expiresAt: "2099-01-01T00:00:00Z",
+			},
+		},
+	});
+	// The Item has the same id in both.
+	expect(document.body.textContent).not.toContain("share.test/mine");
+	const [share] = screen.queryAllByTestId("item-share-button");
+	if (share) fireEvent.click(share);
+	await account.settled();
+	screen.getByTestId("share-form");
+	expect(document.body.textContent).not.toContain("share.test/mine");
 	await account.runtime.close();
 });
