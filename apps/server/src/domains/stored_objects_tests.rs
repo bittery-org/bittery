@@ -363,40 +363,36 @@ fn deletions(storage: &RecordingObjectStorage) -> Vec<String> {
 #[tokio::test]
 async fn a_storage_service_that_does_not_answer_stops_nobody_else() {
     with_storage(RecordingObjectStorage::silent(), |app, storage| async move {
-        query("INSERT INTO item_attachment SELECT (jsonb_populate_record(a, jsonb_build_object('id', 'attachment_' || n, 'storage_key', 'attachments/' || n))).* FROM item_attachment a, generate_series(1, 8) n WHERE a.id = 'vault_main_attachment'")
+        query("INSERT INTO item_attachment SELECT (jsonb_populate_record(a, jsonb_build_object('id', 'attachment_' || n, 'storage_key', 'attachments/' || n, 'uploaded_by', 'vault_member_user'))).* FROM item_attachment a, generate_series(1, 8) n WHERE a.id = 'vault_main_attachment'")
             .execute(&app.pool)
             .await
             .unwrap();
-        let session = app.issue_session("vault_owner_user").await;
-        let headers = authenticated_json_headers(&session.token);
-        let waiting: Vec<_> = (1..=8)
-            .map(|n| {
+        // One person has three requests at a time, and the database has five connections.
+        let mut waiting = tokio::task::JoinSet::new();
+        for user in ["vault_owner_user", "vault_admin_user"] {
+            for path in [VAULT_IMAGE, TEAM_IMAGE, VAULT_IMAGE] {
                 let app = app.clone();
-                let path = if n % 2 == 0 { VAULT_IMAGE } else { TEAM_IMAGE };
-                tokio::spawn(async move { put_picture(&app, "vault_owner_user", path, PNG).await })
-            })
-            .collect();
-        while uploads(&storage).len() < 8 {
+                waiting.spawn(async move { put_picture(&app, user, path, PNG).await });
+            }
+        }
+        while uploads(&storage).len() < 6 {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
 
-        let others = tokio::time::timeout(Duration::from_secs(5), async {
-            for n in 1..=8 {
-                let path = format!("/api/v1/attachments/attachment_{n}");
-                let answer = app.api_json(Method::DELETE, &path, None, headers.clone()).await;
-                assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
-            }
-            let path = VAULT_IMAGE.trim_end_matches("/image");
-            let name = Some(json!({ "name": "Renamed" }));
-            app.api_json(Method::PATCH, path, name, headers.clone()).await
-        })
-        .await;
-
-        for request in waiting {
-            request.abort();
+        // Nobody gets a connection that an upload holds, and the write order would never be free.
+        let session = app.issue_session("vault_member_user").await;
+        let mut headers = authenticated_json_headers(&session.token);
+        for n in 1..=8 {
+            let path = format!("/api/v1/attachments/attachment_{n}");
+            let answer = app.api_json(Method::DELETE, &path, None, headers.clone()).await;
+            assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
         }
-        let renamed = others.expect("nobody else should wait");
-        assert_eq!(renamed.status, StatusCode::OK, "{}", renamed.body);
+        headers.insert("idempotency-key", "star".parse().unwrap());
+        let path = "/api/v1/items/vault_active_item/favorite";
+        let star = Some(json!({ "favorite": true }));
+        let starred = app.api_json(Method::PATCH, path, star, headers).await;
+        assert_eq!(starred.body["result"]["status"], "applied", "{}", starred.body);
+        assert!(waiting.try_join_next().is_none(), "every upload still waits");
     })
     .await;
 }

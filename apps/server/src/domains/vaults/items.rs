@@ -724,17 +724,6 @@ pub(crate) async fn apply_restore_item(
         )
         .await;
     };
-    if existing_item.deleted_at.is_none() {
-        return reject_item_operation(
-            transaction,
-            REJECTED,
-            &input.item_id,
-            user_id,
-            Some(&existing_item.vault_id),
-            OperationRejectionCode::ItemNotTrashed,
-        )
-        .await;
-    }
     if let Some(code) = writable_vault_rejection(
         &mut **transaction,
         &existing_item.vault_id,
@@ -751,6 +740,17 @@ pub(crate) async fn apply_restore_item(
             user_id,
             Some(&existing_item.vault_id),
             code,
+        )
+        .await;
+    }
+    if existing_item.deleted_at.is_none() {
+        return reject_item_operation(
+            transaction,
+            REJECTED,
+            &input.item_id,
+            user_id,
+            Some(&existing_item.vault_id),
+            OperationRejectionCode::ItemNotTrashed,
         )
         .await;
     }
@@ -859,6 +859,13 @@ pub(crate) async fn apply_move_item(
         )
         .await;
     };
+    // Whoever is not in the target Vault could no longer end a link that they have made.
+    query("UPDATE share_link SET status = 'revoked', ended_at = now(), encrypted_item_data = NULL, encryption_iv = NULL WHERE item_id = $1 AND status = 'active' AND NOT EXISTS (SELECT 1 FROM vault_key WHERE vault_id = $2 AND user_id = share_link.created_by_id)")
+        .bind(&input.item_id)
+        .bind(&input.target_vault_id)
+        .execute(&mut **transaction)
+        .await
+        .map_err(|error| database_error(error, "Failed to end share links"))?;
     // `blob_vault_id` and `storage_key` stay: the content remains encrypted for the first Vault.
     for attachment in &input.attachments {
         let updated = query(
@@ -966,6 +973,17 @@ async fn move_rejection(
     let Some(item) = find_item_row(&mut **transaction, &input.item_id, user_id).await? else {
         return Ok(Some((None, OperationRejectionCode::ItemNotFound)));
     };
+    if let Some(code) = writable_vault_rejection(
+        &mut **transaction,
+        &item.vault_id,
+        user_id,
+        OperationRejectionCode::VaultAccessDenied,
+        OperationRejectionCode::VaultReadOnly,
+    )
+    .await?
+    {
+        return Ok(Some((Some(item.vault_id), code)));
+    }
     if item.vault_id != input.source_vault_id {
         let code = OperationRejectionCode::SourceVaultMismatch;
         return Ok(Some((Some(item.vault_id), code)));
@@ -974,24 +992,16 @@ async fn move_rejection(
         let code = OperationRejectionCode::ItemTrashed;
         return Ok(Some((Some(item.vault_id), code)));
     }
-    for (vault_id, denied, read_only) in [
-        (
-            &input.source_vault_id,
-            OperationRejectionCode::VaultAccessDenied,
-            OperationRejectionCode::VaultReadOnly,
-        ),
-        (
-            &input.target_vault_id,
-            OperationRejectionCode::TargetVaultAccessDenied,
-            OperationRejectionCode::TargetVaultReadOnly,
-        ),
-    ] {
-        if let Some(code) =
-            writable_vault_rejection(&mut **transaction, vault_id, user_id, denied, read_only)
-                .await?
-        {
-            return Ok(Some((Some(vault_id.clone()), code)));
-        }
+    if let Some(code) = writable_vault_rejection(
+        &mut **transaction,
+        &input.target_vault_id,
+        user_id,
+        OperationRejectionCode::TargetVaultAccessDenied,
+        OperationRejectionCode::TargetVaultReadOnly,
+    )
+    .await?
+    {
+        return Ok(Some((Some(input.target_vault_id.clone()), code)));
     }
     if !is_current_vault_key(
         transaction,
@@ -1048,17 +1058,6 @@ pub(crate) async fn apply_permanently_delete_item(
         )
         .await;
     };
-    if existing_item.deleted_at.is_none() {
-        return reject_item_operation(
-            transaction,
-            REJECTED,
-            &input.item_id,
-            user_id,
-            Some(&existing_item.vault_id),
-            OperationRejectionCode::ItemNotTrashed,
-        )
-        .await;
-    }
     if let Some(code) = writable_vault_rejection(
         &mut **transaction,
         &existing_item.vault_id,
@@ -1075,6 +1074,17 @@ pub(crate) async fn apply_permanently_delete_item(
             user_id,
             Some(&existing_item.vault_id),
             code,
+        )
+        .await;
+    }
+    if existing_item.deleted_at.is_none() {
+        return reject_item_operation(
+            transaction,
+            REJECTED,
+            &input.item_id,
+            user_id,
+            Some(&existing_item.vault_id),
+            OperationRejectionCode::ItemNotTrashed,
         )
         .await;
     }
