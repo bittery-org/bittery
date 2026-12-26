@@ -375,7 +375,14 @@ async function openRow(ownZoom = "") {
 				(field.left + 100) * size,
 				(field.bottom + 34) * size,
 			] as const;
-			await page.mouse.move(...at);
+			// Right after a zoom the browser may still take a movement to where the list was before.
+			await expect
+				.poll(async () => {
+					await page.mouse.move(0, 0);
+					await page.mouse.move(...at);
+					return row.evaluate((it) => it.matches(":hover"));
+				})
+				.toBe(true);
 			await page.waitForTimeout(after);
 			await clickComes(row, () => page.mouse.click(...at));
 		},
