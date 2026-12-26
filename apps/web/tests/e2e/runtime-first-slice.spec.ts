@@ -340,10 +340,10 @@ test("the Rust Runtime durably reconciles an offline create after restart and re
 				'operation_events', (SELECT count(*) FROM sync_event WHERE user_id = (SELECT id FROM subject) AND entity_id = '${sqlString(operation)}' AND event_type = 'operation_resolved'),
 				'plaintext', (
 					SELECT count(*) FROM (
-						SELECT encrypted_data AS value FROM item WHERE id = '${sqlString(itemId)}'
-						UNION ALL SELECT metadata FROM audit_log WHERE user_id = (SELECT id FROM subject)
-						UNION ALL SELECT metadata FROM sync_event WHERE user_id = (SELECT id FROM subject)
-						UNION ALL SELECT rejection_details::text FROM operation_outcome WHERE user_id = (SELECT id FROM subject)
+						SELECT to_jsonb(item)::text AS value FROM item WHERE id = '${sqlString(itemId)}'
+						UNION ALL SELECT to_jsonb(audit_log)::text FROM audit_log WHERE user_id = (SELECT id FROM subject)
+						UNION ALL SELECT to_jsonb(sync_event)::text FROM sync_event WHERE user_id = (SELECT id FROM subject)
+						UNION ALL SELECT to_jsonb(operation_outcome)::text FROM operation_outcome WHERE user_id = (SELECT id FROM subject)
 					) diagnostics WHERE value LIKE '%${sqlString(plaintextMarker)}%'
 				)
 			)::text;

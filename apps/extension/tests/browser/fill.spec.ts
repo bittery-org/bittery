@@ -426,11 +426,22 @@ test("nothing that a page does to the element of the list changes how the list l
 		await click(800);
 		await expect(row).toContainText("Not encrypted", { timeout: 1_000 });
 	}).toPass({ timeout: 10_000 });
-	const styled = await page.screenshot();
+	/** The page once nothing in it moves any more. */
+	let styled = await page.screenshot();
+	await expect
+		.poll(async () => {
+			const before = styled;
+			styled = await page.screenshot();
+			return styled.equals(before);
+		})
+		.toBe(true);
 	await style(
 		Object.fromEntries(Object.keys(styles).map((name) => [name, ""])),
 	);
-	expect((await page.screenshot()).equals(styled)).toBe(true);
+	// With its own `display` again the browser may still have to draw it.
+	await expect
+		.poll(async () => (await page.screenshot()).equals(styled))
+		.toBe(true);
 	await page.close();
 });
 
