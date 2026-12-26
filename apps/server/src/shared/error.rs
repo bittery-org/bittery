@@ -1,83 +1,63 @@
 use std::time::Duration;
 
-use serde::Serialize;
+use super::error_code::ErrorCode;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-pub enum AppErrorCode {
-    #[serde(rename = "INTERNAL_SERVER_ERROR")]
-    InternalServerError,
-    #[serde(rename = "BAD_REQUEST")]
-    BadRequest,
-    #[serde(rename = "NOT_FOUND")]
-    NotFound,
-    #[serde(rename = "FORBIDDEN")]
-    Forbidden,
-    #[serde(rename = "UNAUTHORIZED")]
-    Unauthorized,
-    #[serde(rename = "CONFLICT")]
-    Conflict,
-    #[serde(rename = "CONFLICT")]
-    RetryableConflict,
-    VaultKeySuperseded,
-    AlreadyVaultMember,
-    RecentSignInRequired,
-    AccountLocked,
-    #[serde(rename = "TOO_MANY_REQUESTS")]
-    TooManyRequests,
-    #[serde(rename = "PAYLOAD_TOO_LARGE")]
-    PayloadTooLarge,
-}
-
-#[derive(Clone, Debug, Serialize)]
+/// A refusal or a failure. Of an internal one only the log says what it was.
+#[derive(Clone, Debug)]
 pub struct AppError {
-    pub code: AppErrorCode,
+    pub(crate) code: ErrorCode,
     pub message: String,
+    /// The same request may work a moment later.
+    pub(crate) retryable: bool,
     /// When a request like this works again, if that is known.
-    #[serde(skip)]
     pub(crate) again_in: Option<Duration>,
 }
 
 impl AppError {
-    fn new(code: AppErrorCode, message: impl Into<String>) -> Self {
+    pub(crate) fn new(code: ErrorCode, message: impl Into<String>) -> Self {
         Self {
             code,
             message: message.into(),
+            retryable: false,
             again_in: None,
         }
     }
 
     pub fn internal(message: impl Into<String>) -> Self {
-        Self::new(AppErrorCode::InternalServerError, message)
+        Self::new(ErrorCode::InternalError, message)
     }
 
     pub fn bad_request(message: impl Into<String>) -> Self {
-        Self::new(AppErrorCode::BadRequest, message)
+        Self::new(ErrorCode::BadRequest, message)
     }
 
     pub fn not_found(message: impl Into<String>) -> Self {
-        Self::new(AppErrorCode::NotFound, message)
+        Self::new(ErrorCode::NotFound, message)
     }
 
     pub fn forbidden(message: impl Into<String>) -> Self {
-        Self::new(AppErrorCode::Forbidden, message)
+        Self::new(ErrorCode::Forbidden, message)
     }
 
     pub fn unauthorized(message: impl Into<String>) -> Self {
-        Self::new(AppErrorCode::Unauthorized, message)
+        Self::new(ErrorCode::Unauthorized, message)
     }
 
     pub fn conflict(message: impl Into<String>) -> Self {
-        Self::new(AppErrorCode::Conflict, message)
+        Self::new(ErrorCode::Conflict, message)
     }
 
     pub(crate) fn retryable_conflict(message: impl Into<String>) -> Self {
-        Self::new(AppErrorCode::RetryableConflict, message)
+        Self {
+            retryable: true,
+            ..Self::conflict(message)
+        }
     }
 
     /// The request carries something sealed or wrapped under a Vault key that has been replaced.
     pub(crate) fn vault_key_superseded() -> Self {
         Self::new(
-            AppErrorCode::VaultKeySuperseded,
+            ErrorCode::VaultKeySuperseded,
             "The key of this vault was replaced. Refresh and try again.".to_owned(),
         )
     }
@@ -85,7 +65,7 @@ impl AppError {
     /// The person has the Vault already. Their role stays as it is.
     pub(crate) fn already_vault_member() -> Self {
         Self::new(
-            AppErrorCode::AlreadyVaultMember,
+            ErrorCode::AlreadyVaultMember,
             "User is already a member of this vault".to_owned(),
         )
     }
@@ -93,14 +73,14 @@ impl AppError {
     /// Only for somebody who has just proved the master password.
     pub(crate) fn account_locked() -> Self {
         Self::new(
-            AppErrorCode::AccountLocked,
+            ErrorCode::AccountLocked,
             "An administrator has locked this account.".to_owned(),
         )
     }
 
     pub(crate) fn recent_sign_in_required() -> Self {
         Self::new(
-            AppErrorCode::RecentSignInRequired,
+            ErrorCode::RecentSignInRequired,
             "Sign in again before you change how your account is opened.".to_owned(),
         )
     }
@@ -110,13 +90,14 @@ impl AppError {
         again_in: Option<Duration>,
     ) -> Self {
         Self {
+            retryable: true,
             again_in,
-            ..Self::new(AppErrorCode::TooManyRequests, message)
+            ..Self::new(ErrorCode::RateLimited, message)
         }
     }
 
     pub fn payload_too_large(message: impl Into<String>) -> Self {
-        Self::new(AppErrorCode::PayloadTooLarge, message)
+        Self::new(ErrorCode::PayloadTooLarge, message)
     }
 }
 

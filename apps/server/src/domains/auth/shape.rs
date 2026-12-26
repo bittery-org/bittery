@@ -2,17 +2,6 @@
 //! seam. Responses with cursor construction, timestamp formatting, or nested transformations stay
 //! explicit in the HTTP module.
 
-macro_rules! reset_password_shape {
-    ($emit:ident $args:tt) => {
-        $crate::shapes::$emit! { $args {
-            token: String,
-            session_id: String,
-            expires_at: String,
-            user_id: String,
-        } }
-    };
-}
-
 macro_rules! me_shape {
     ($emit:ident $args:tt) => {
         $crate::shapes::$emit! { $args {
@@ -79,4 +68,4 @@ macro_rules! refresh_session_shape {
     };
 }
 
-pub(crate) use {me_shape, refresh_session_shape, reset_password_shape, session_shape};
+pub(crate) use {me_shape, refresh_session_shape, session_shape};

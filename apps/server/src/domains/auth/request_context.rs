@@ -1,4 +1,4 @@
-use super::format_rfc3339;
+use crate::shared::format_timestamp;
 use axum::{
     extract::{ConnectInfo, State},
     http::{header::HeaderName, HeaderValue, Request},
@@ -99,7 +99,7 @@ pub async fn request_context_middleware(
 
     let mut response = next.run(request).await;
     if let Some(session) = verified_session {
-        if let Ok(value) = HeaderValue::from_str(&format_rfc3339(session.expires_at)) {
+        if let Ok(value) = HeaderValue::from_str(&format_timestamp(session.expires_at)) {
             response
                 .headers_mut()
                 .insert(session_expiry_header_name(), value);

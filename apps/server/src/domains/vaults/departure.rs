@@ -1,11 +1,10 @@
 //! The one place where a User loses the Vaults that others keep using.
-use serde_json::json;
 use sqlx::{query, query_as, Postgres, Transaction};
 
 use super::former_members::note_former_member;
 use crate::{
     db::{
-        enums::{SyncEntityType, SyncEventType},
+        enums::SyncEventType,
         events::{generate_resource_id, insert_sync_event_for_vaults},
     },
     error::AppError,
@@ -23,7 +22,6 @@ pub(crate) async fn end_vault_access(
     actor_id: &str,
     user_id: &str,
     vault_ids: &[String],
-    client_id: Option<&str>,
 ) -> Result<(), AppError> {
     query("DELETE FROM vault_key WHERE user_id = $1 AND vault_id = ANY($2)")
         .bind(user_id)
@@ -71,27 +69,20 @@ pub(crate) async fn end_vault_access(
         .execute(&mut **transaction)
         .await
         .map_err(|error| database_error(error, "Failed to mark Vaults as due for a new key"))?;
-    let metadata = json!({ "removedUserId": user_id }).to_string();
     insert_sync_event_for_vaults(
         transaction,
         SyncEventType::VaultMemberRemoved,
         Some(user_id),
-        SyncEntityType::VaultMember,
         vault_ids,
         actor_id,
-        client_id,
-        Some(&metadata),
     )
     .await?;
     insert_sync_event_for_vaults(
         transaction,
         SyncEventType::VaultAccessRevoked,
         None,
-        SyncEntityType::Vault,
         vault_ids,
         user_id,
-        client_id,
-        None,
     )
     .await
 }

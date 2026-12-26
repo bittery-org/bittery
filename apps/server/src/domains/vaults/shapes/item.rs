@@ -7,8 +7,8 @@
 //! what lets six variants of an item convert into one another without restating a field list.
 
 use crate::{
-    config::format_timestamp,
     db::models::{DbBootstrapAttachmentRow, DbBootstrapItemRow},
+    shared::format_timestamp,
 };
 
 /// Declares a struct carrying the canonical item fields, plus any extra fields the variant adds.

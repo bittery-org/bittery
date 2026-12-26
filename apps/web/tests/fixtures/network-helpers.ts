@@ -56,7 +56,7 @@ export const ApiErrors = {
 	),
 	SERVICE_UNAVAILABLE: problem(
 		503,
-		"SERVICE_UNAVAILABLE",
+		"INTERNAL_ERROR",
 		"Service Unavailable",
 		"The service is temporarily unavailable.",
 	),

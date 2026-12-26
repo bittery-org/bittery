@@ -1,4 +1,5 @@
-use super::{enforce_window_limit, LogoutResponse, MeResponse};
+use super::{enforce_window_limit, MeResponse};
+use crate::shared::format_timestamp;
 use sqlx::query_as;
 use time::OffsetDateTime;
 
@@ -6,7 +7,7 @@ use crate::{
     db::enums::{TeamRole, TeamType},
     db::events::hash_token,
     domains::sessions::service::{
-        format_rfc3339, is_grouped_client_session, DeviceSessionResponse, RefreshSessionResponse,
+        is_grouped_client_session, DeviceSessionResponse, RefreshSessionResponse,
         RenameDeviceInput, RequestMetadata, SessionIdInput, VerifiedSession,
     },
     error::AppError,
@@ -49,10 +50,10 @@ pub(crate) async fn get_me(
         public_key: user.public_key,
         encrypted_private_key: user.encrypted_private_key,
         has_recovery_key: user.encrypted_master_key.is_some(),
-        password_changed_at: format_rfc3339(user.password_changed_at),
-        recovery_key_created_at: user.recovery_key_created_at.map(format_rfc3339),
-        kit_checked_at: user.kit_checked_at.map(format_rfc3339),
-        created_at: format_rfc3339(user.created_at),
+        password_changed_at: format_timestamp(user.password_changed_at),
+        recovery_key_created_at: user.recovery_key_created_at.map(format_timestamp),
+        kit_checked_at: user.kit_checked_at.map(format_timestamp),
+        created_at: format_timestamp(user.created_at),
     })
 }
 
@@ -70,7 +71,7 @@ pub(crate) async fn revoke_device(
     app_state: &AppState,
     session: &VerifiedSession,
     input: SessionIdInput,
-) -> Result<LogoutResponse, AppError> {
+) -> Result<(), AppError> {
     let rate_limit_key = device_rate_limit_key(session);
     enforce_window_limit(
         app_state.rate_limiter.as_ref(),
@@ -114,27 +115,27 @@ pub(crate) async fn revoke_device(
         app_state.notify_sessions_ended(&session.user_id);
     }
 
-    Ok(LogoutResponse { success: true })
+    Ok(())
 }
 
 /// Signing out. Other tabs of the same browser keep their own Sessions.
 pub(crate) async fn end_session(
     app_state: &AppState,
     session: &VerifiedSession,
-) -> Result<LogoutResponse, AppError> {
+) -> Result<(), AppError> {
     app_state
         .sessions
         .delete_session(&session.session_id)
         .await?;
     app_state.notify_sessions_ended(&session.user_id);
-    Ok(LogoutResponse { success: true })
+    Ok(())
 }
 
 pub(crate) async fn rename_device(
     app_state: &AppState,
     session: &VerifiedSession,
     input: RenameDeviceInput,
-) -> Result<LogoutResponse, AppError> {
+) -> Result<(), AppError> {
     let rate_limit_key = device_rate_limit_key(session);
     enforce_window_limit(
         app_state.rate_limiter.as_ref(),
@@ -157,7 +158,7 @@ pub(crate) async fn rename_device(
             input.device_name.trim(),
         )
         .await?;
-    Ok(LogoutResponse { success: true })
+    Ok(())
 }
 
 pub(crate) async fn do_refresh_session(
@@ -205,7 +206,7 @@ pub(crate) async fn create_extension_session(
     Ok(RefreshSessionResponse {
         token: created.token,
         session_id: created.session_id,
-        expires_at: format_rfc3339(created.expires_at),
+        expires_at: format_timestamp(created.expires_at),
     })
 }
 

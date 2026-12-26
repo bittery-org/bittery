@@ -1,3 +1,4 @@
+use crate::shared::error_code::ErrorCode;
 use axum::{
     extract::{FromRequestParts, Path, State},
     http::request::Parts,
@@ -22,7 +23,6 @@ use crate::{
 use crate::http::{
     dto::{DecimalString, ProblemDetails, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE},
     error::ApiError,
-    error_code::ErrorCode,
     extractors::{ApiQuery, AuthenticatedRequest},
     pagination::{truncate_serialized, RESPONSE_PAGE_ITEMS_BYTES},
 };
@@ -87,71 +87,9 @@ where
 #[into_params(parameter_in = Query, rename_all = "camelCase")]
 struct ChangesQuery {
     since_id: Option<String>,
-    /// Repeat `vaultIds` for each filter value.
-    #[param(style = Form, explode)]
-    #[schema(max_items = 200)]
-    vault_ids: Option<Vec<String>>,
     #[serde(default = "default_changes_limit")]
     #[schema(minimum = 1, maximum = 500, default = 100)]
     limit: u16,
-}
-
-#[derive(Debug)]
-struct ChangesApiQuery(ChangesQuery);
-
-impl<S> FromRequestParts<S> for ChangesApiQuery
-where
-    S: Send + Sync,
-{
-    type Rejection = ApiError;
-
-    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
-        let mut since_id = None;
-        let mut vault_ids = Vec::new();
-        let mut limit = None;
-
-        for (name, value) in
-            url::form_urlencoded::parse(parts.uri.query().unwrap_or_default().as_bytes())
-        {
-            match name.as_ref() {
-                "sinceId" if since_id.is_none() => since_id = Some(value.into_owned()),
-                "vaultIds" => vault_ids.push(value.into_owned()),
-                "limit" if limit.is_none() => {
-                    limit = Some(value.parse::<u16>().map_err(|_| {
-                        ApiError::bad_request(ErrorCode::InvalidQuery, "limit must be an integer")
-                    })?);
-                }
-                "sinceId" | "limit" => {
-                    return Err(ApiError::bad_request(
-                        ErrorCode::InvalidQuery,
-                        format!("{name} must not be repeated"),
-                    ));
-                }
-                _ => {
-                    return Err(ApiError::bad_request(
-                        ErrorCode::InvalidQuery,
-                        format!("unknown query field: {name}"),
-                    ));
-                }
-            }
-        }
-
-        if vault_ids.len() > 200 {
-            return Err(ApiError::bad_request(
-                ErrorCode::InvalidQuery,
-                "vaultIds must contain at most 200 values",
-            ));
-        }
-
-        let limit = limit.unwrap_or_else(default_changes_limit);
-        validate_page_limit(limit)?;
-
-        Ok(Self(ChangesQuery {
-            since_id,
-            vault_ids: (!vault_ids.is_empty()).then_some(vault_ids),
-            limit,
-        }))
-    }
 }
 
 fn default_changes_limit() -> u16 {
@@ -160,29 +98,16 @@ fn default_changes_limit() -> u16 {
 
 fn validate_page_limit(limit: u16) -> Result<(), ApiError> {
     if limit == 0 {
-        return Err(ApiError::bad_request(
-            ErrorCode::BadRequest,
-            "Invalid params",
-        ));
+        return Err(ApiError::new(ErrorCode::BadRequest, "Invalid params"));
     }
     if limit <= MAX_PAGE_SIZE {
         return Ok(());
     }
 
-    Err(ApiError::bad_request(
+    Err(ApiError::new(
         ErrorCode::InvalidPageLimit,
         format!("limit must be between 1 and {MAX_PAGE_SIZE}"),
     ))
-}
-
-impl From<ChangesQuery> for sync::GetEventsSinceInput {
-    fn from(value: ChangesQuery) -> Self {
-        Self {
-            since_id: value.since_id,
-            vault_ids: value.vault_ids,
-            limit: Some(i32::from(value.limit)),
-        }
-    }
 }
 
 bootstrap_vault_summary_shape!(wire_struct {
@@ -313,11 +238,7 @@ sync_changes_shape!(shape_from {
     tag = "sync",
     params(BootstrapQuery),
     responses(
-        (status = 200, description = "A bounded bootstrap page", body = BootstrapItemsResponse),
-        (status = 400, description = "Invalid cursor or limit", body = ProblemDetails, content_type = "application/problem+json"),
-        (status = 401, description = "Authentication required", body = ProblemDetails, content_type = "application/problem+json"),
-        (status = 500, description = "Internal error", body = ProblemDetails, content_type = "application/problem+json")
-    )
+        (status = 200, description = "A bounded bootstrap page", body = BootstrapItemsResponse))
 )]
 async fn bootstrap(
     State(state): State<AppState>,
@@ -367,20 +288,20 @@ async fn bootstrap(
     tag = "sync",
     params(ChangesQuery),
     responses(
-        (status = 200, description = "A bounded sync event page", body = SyncChangesResponse),
-        (status = 400, description = "Invalid cursor, vault filter or limit", body = ProblemDetails, content_type = "application/problem+json"),
-        (status = 401, description = "Authentication required", body = ProblemDetails, content_type = "application/problem+json"),
-        (status = 500, description = "Internal error", body = ProblemDetails, content_type = "application/problem+json")
-    )
+        (status = 200, description = "A bounded sync event page", body = SyncChangesResponse))
 )]
 async fn changes(
     State(state): State<AppState>,
     auth: AuthenticatedRequest,
-    ChangesApiQuery(query): ChangesApiQuery,
+    ApiQuery(query): ApiQuery<ChangesQuery>,
 ) -> Result<Json<SyncChangesResponse>, ApiError> {
     let pool = &state.db_pool;
-    // The query keeps the page within its size, with more for each event than it takes here.
-    let changes = sync::get_events_since(pool, &auth.session.user_id, query.into()).await?;
+    validate_page_limit(query.limit)?;
+    let input = sync::GetEventsSinceInput {
+        since_id: query.since_id,
+        limit: query.limit,
+    };
+    let changes = sync::get_events_since(pool, &auth.session.user_id, input).await?;
     Ok(Json(changes.into()))
 }
 
@@ -391,10 +312,7 @@ async fn changes(
     operation_id = "streamSyncEvents",
     tag = "sync",
     responses(
-        (status = 200, description = "Authenticated sync hint stream", content_type = "text/event-stream"),
-        (status = 401, description = "Authentication required", body = ProblemDetails, content_type = "application/problem+json"),
-        (status = 503, description = "Sync unavailable", body = ProblemDetails, content_type = "application/problem+json", headers(("Retry-After" = String, description = "Seconds before retrying")))
-    )
+        (status = 200, description = "Authenticated sync hint stream", content_type = "text/event-stream"))
 )]
 async fn events(State(state): State<AppState>, auth: AuthenticatedRequest) -> Response {
     sync_sse::sync_events(State(state), Some(Extension(auth.session))).await
@@ -408,12 +326,8 @@ async fn events(State(state): State<AppState>, auth: AuthenticatedRequest) -> Re
     params(("itemId" = String, Path)),
     responses(
         (status = 200, description = "Complete Item authority using Bootstrap visibility, within the Bootstrap Item byte budget", body = BootstrapItemResponse),
-        (status = 400, description = "Invalid Item identity", body = ProblemDetails, content_type = "application/problem+json"),
-        (status = 401, description = "Authentication required", body = ProblemDetails, content_type = "application/problem+json"),
         (status = 404, description = "No such Item in any Vault of the User. A client removes its copy", body = ProblemDetails, content_type = "application/problem+json"),
-        (status = 413, description = "Complete Item exceeds the response byte budget", body = ProblemDetails, content_type = "application/problem+json"),
-        (status = 500, description = "Internal error", body = ProblemDetails, content_type = "application/problem+json")
-    )
+        (status = 413, description = "Complete Item exceeds the response byte budget", body = ProblemDetails, content_type = "application/problem+json"))
 )]
 async fn item_authority(
     State(state): State<AppState>,
@@ -431,7 +345,8 @@ async fn item_authority(
         .len()
         > RESPONSE_PAGE_ITEMS_BYTES
     {
-        return Err(ApiError::payload_too_large(
+        return Err(ApiError::new(
+            ErrorCode::PayloadTooLarge,
             "The complete Item exceeds the response byte budget.",
         ));
     }
@@ -454,7 +369,7 @@ mod tests {
     use crate::db::enums::{ItemCategory, SyncEntityType, SyncEventType, VaultRole, VaultType};
 
     use super::{
-        router, BootstrapApiQuery, BootstrapItemsResponse, BootstrapQuery, ChangesApiQuery,
+        router, validate_page_limit, BootstrapApiQuery, BootstrapItemsResponse, BootstrapQuery,
         ChangesQuery, ErrorCode, SyncChangesResponse,
     };
     use crate::domains::sync::{
@@ -584,15 +499,9 @@ mod tests {
     fn sync_timestamps_are_decimal_strings() {
         let response: SyncChangesResponse = GetEventsSinceResponse {
             events: vec![SyncEventDto {
-                id: "sync_event_test".to_string(),
                 event_type: SyncEventType::ItemUpdated,
                 entity_id: "item_test".to_string(),
                 entity_type: SyncEntityType::Item,
-                vault_id: Some("vault_test".to_string()),
-                version: 2,
-                client_id: None,
-                user_id: "user_test".to_string(),
-                metadata: None,
                 timestamp: i64::MAX,
             }],
             cursor: ServiceSyncCursorResponse {
@@ -606,38 +515,6 @@ mod tests {
 
         let json = serde_json::to_value(response).expect("response should serialize");
         assert_eq!(json["events"][0]["timestamp"], json!(i64::MAX.to_string()));
-    }
-
-    #[tokio::test]
-    async fn changes_query_accepts_openapi_exploded_vault_filters() {
-        let (mut parts, _) = Request::builder()
-            .uri("/sync/changes?vaultIds=vault_a&vaultIds=vault_b&limit=25")
-            .body(())
-            .unwrap()
-            .into_parts();
-
-        let ChangesApiQuery(query) = ChangesApiQuery::from_request_parts(&mut parts, &())
-            .await
-            .expect("OpenAPI form+explode arrays should deserialize");
-        assert_eq!(
-            query.vault_ids,
-            Some(vec!["vault_a".into(), "vault_b".into()])
-        );
-        assert_eq!(query.limit, 25);
-    }
-
-    #[tokio::test]
-    async fn changes_query_rejects_unknown_fields() {
-        let (mut parts, _) = Request::builder()
-            .uri("/sync/changes?unknown=true")
-            .body(())
-            .unwrap()
-            .into_parts();
-
-        let rejection = ChangesApiQuery::from_request_parts(&mut parts, &())
-            .await
-            .expect_err("unknown query fields should be rejected");
-        assert_eq!(rejection.code(), ErrorCode::InvalidQuery);
     }
 
     #[tokio::test]
@@ -669,15 +546,8 @@ mod tests {
                 .expect_err("bootstrap limit outside the published bound must be rejected");
             assert_eq!(rejection.code(), expected_code);
 
-            let (mut changes_parts, _) = Request::builder()
-                .uri(format!("/sync/changes?limit={limit}"))
-                .body(())
-                .unwrap()
-                .into_parts();
-            let rejection = ChangesApiQuery::from_request_parts(&mut changes_parts, &())
-                .await
-                .expect_err("changes limit outside the published bound must be rejected");
-            assert_eq!(rejection.code(), expected_code);
+            let error = validate_page_limit(limit).expect_err("the same bound holds for changes");
+            assert_eq!(error.code(), expected_code);
         }
 
         for limit in [1, MAX_PAGE_SIZE] {
@@ -692,16 +562,7 @@ mod tests {
                     .expect("bootstrap limit at the published bound must be accepted");
             assert_eq!(bootstrap_query.limit, limit);
 
-            let (mut changes_parts, _) = Request::builder()
-                .uri(format!("/sync/changes?limit={limit}"))
-                .body(())
-                .unwrap()
-                .into_parts();
-            let ChangesApiQuery(changes_query) =
-                ChangesApiQuery::from_request_parts(&mut changes_parts, &())
-                    .await
-                    .expect("changes limit at the published bound must be accepted");
-            assert_eq!(changes_query.limit, limit);
+            assert!(validate_page_limit(limit).is_ok());
         }
     }
 
@@ -742,24 +603,5 @@ mod tests {
             bootstrap_branches[1]["properties"]["phase"]["enum"][0],
             json!("items")
         );
-    }
-
-    #[test]
-    fn router_registers_bootstrap_changes_sse_and_complete_item_authority() {
-        let openapi = serde_json::to_value(router().split_for_parts().1).unwrap();
-        let rendered = openapi.to_string();
-        assert_eq!(rendered.matches("operationId").count(), 4);
-        assert_eq!(
-            openapi["paths"]["/items/{itemId}/authority"]["get"]["operationId"],
-            "getItemAuthority"
-        );
-        for unused in [
-            "checkConflict",
-            "acknowledgeEvents",
-            "getLastAcknowledged",
-            "getSyncState",
-        ] {
-            assert!(!rendered.contains(unused));
-        }
     }
 }

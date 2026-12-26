@@ -6,11 +6,11 @@ use sha2::{Digest, Sha256};
 use time::OffsetDateTime;
 
 use crate::{
-    db::enums::{TeamRole, TeamType, VaultRole, VaultType},
+    db::enums::{VaultRole, VaultType},
     db::pages::Page,
-    domains::sessions::service::{format_rfc3339, RequestMetadata},
+    domains::sessions::service::RequestMetadata,
     error::AppError,
-    shapes::{me_shape, reset_password_shape},
+    shapes::me_shape,
     shared::{
         rate_limit::{self, rate_limited_error, RateLimiter, WindowLimit},
         validate_resource_id,
@@ -46,11 +46,6 @@ me_shape!(service_struct {
     #[serde(rename_all = "camelCase")]
     pub struct MeResponse
 });
-
-#[derive(Debug, Clone, Serialize)]
-pub struct LogoutResponse {
-    pub success: bool,
-}
 
 /// KDF parameters the client derived its SRP verifier with.
 ///
@@ -88,7 +83,7 @@ impl TryFrom<&KdfParamsInput> for ValidatedKdfProfile {
             || params.algorithm != CURRENT_KDF_ALGORITHM
             || params.iterations != CURRENT_KDF_ITERATIONS
         {
-            return Err(bad_request_handler_error("Invalid KDF parameters"));
+            return Err(AppError::bad_request("Invalid KDF parameters"));
         }
 
         Ok(Self {
@@ -103,11 +98,12 @@ impl TryFrom<&KdfParamsInput> for ValidatedKdfProfile {
 #[serde(rename_all = "camelCase")]
 #[serde(deny_unknown_fields)]
 pub struct SignupInput {
-    pub user_id: Option<String>,
-    pub vault_id: Option<String>,
+    pub invitation_token: Option<String>,
+    pub user_id: String,
+    pub vault_id: String,
     pub email: String,
     pub name: String,
-    pub vault_name: Option<String>,
+    pub vault_name: String,
     pub secret_key_hint: String,
     pub srp_salt: String,
     pub srp_verifier: String,
@@ -118,44 +114,6 @@ pub struct SignupInput {
     pub recovery_key_proof: String,
     pub encrypted_vault_key: String,
     pub kdf_params: KdfParamsInput,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-#[serde(deny_unknown_fields)]
-pub struct SignupWithInvitationInput {
-    pub token: String,
-    pub user_id: Option<String>,
-    pub vault_id: Option<String>,
-    pub email: String,
-    pub name: String,
-    pub vault_name: Option<String>,
-    pub secret_key_hint: String,
-    pub srp_salt: String,
-    pub srp_verifier: String,
-    pub public_key: String,
-    pub encrypted_private_key: String,
-    pub encrypted_master_key: String,
-    pub recovery_key_hint: String,
-    pub recovery_key_proof: String,
-    pub encrypted_vault_key: String,
-    pub kdf_params: KdfParamsInput,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AuthSessionUserResponse {
-    pub id: String,
-    pub email: String,
-    pub name: String,
-    pub secret_key_hint: String,
-    pub public_key: String,
-    pub encrypted_private_key: String,
-    pub team_id: Option<String>,
-    pub team_name: Option<String>,
-    pub team_type: Option<TeamType>,
-    pub team_avatar_url: Option<String>,
-    pub role: TeamRole,
 }
 
 #[derive(Debug, Clone)]
@@ -169,17 +127,6 @@ pub struct AuthVaultKeyResponse {
     pub key_version: i32,
     pub role: VaultRole,
     pub created_at: OffsetDateTime,
-}
-
-#[derive(Debug, Clone)]
-pub(crate) struct SignupResponse {
-    pub success: bool,
-    pub user_id: String,
-    pub token: String,
-    pub session_id: String,
-    pub expires_at: String,
-    pub user: AuthSessionUserResponse,
-    pub vault_keys: Page<AuthVaultKeyResponse>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -309,46 +256,21 @@ pub struct ResetPasswordInput {
     pub recovery_key_hint: String,
     pub recovery_key_proof: String,
     pub current_recovery_key_proof: String,
-    pub secret_key_hint: Option<String>,
+    pub secret_key_hint: String,
     pub encrypted_vault_keys: Vec<EncryptedVaultKeyInput>,
     pub kdf_params: KdfParamsInput,
 }
 
-reset_password_shape!(service_struct {
-    #[derive(Debug, Clone, Serialize)]
-    #[serde(rename_all = "camelCase")]
-    pub struct ResetPasswordResponse
-});
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone)]
 pub struct UpdateEmailInput {
     pub new_email: String,
     pub code: Option<String>,
-    pub srp_salt: String,
-    pub srp_verifier: String,
-    pub encrypted_private_key: String,
-    pub encrypted_vault_keys: Vec<EncryptedVaultKeyInput>,
-    pub kdf_params: KdfParamsInput,
+    pub credentials: CredentialsInput,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-#[serde(deny_unknown_fields)]
-pub struct ChangePasswordInput {
-    pub srp_salt: String,
-    pub srp_verifier: String,
-    pub encrypted_private_key: String,
-    pub encrypted_vault_keys: Vec<EncryptedVaultKeyInput>,
-    pub kdf_params: KdfParamsInput,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-#[serde(deny_unknown_fields)]
-pub struct RegenerateSecretKeyInput {
-    pub secret_key_hint: String,
+/// Everything that the master password, the Secret Key and the email address of a User seal together.
+#[derive(Debug, Clone)]
+pub struct CredentialsInput {
     pub srp_salt: String,
     pub srp_verifier: String,
     pub encrypted_private_key: String,
@@ -399,9 +321,9 @@ pub(crate) use login::{
 pub(crate) use recovery::{
     get_recovery_data, request_recovery_verification, reset_password, verify_recovery_code,
 };
-pub(crate) use registration::{check_email, registration_status, signup, signup_with_invitation};
 #[cfg(test)]
-use registration::{deterministic_fake_hint, validate_token};
+use registration::deterministic_fake_hint;
+pub(crate) use registration::{check_email, registration_status, signup};
 pub(crate) use request_context::client_ip_address;
 #[cfg(test)]
 use request_context::{header_value, parse_bearer_token};
@@ -452,7 +374,7 @@ fn validate_hex_string(value: &str, message: &str) -> Result<(), AppError> {
         || !value.len().is_multiple_of(2)
         || !value.chars().all(|character| character.is_ascii_hexdigit())
     {
-        return Err(bad_request_handler_error(message));
+        return Err(AppError::bad_request(message));
     }
     Ok(())
 }
@@ -460,7 +382,7 @@ fn validate_hex_string(value: &str, message: &str) -> Result<(), AppError> {
 /// The keys of a person are a few kilobytes long, and a hint is the start of one. Others load some of them.
 fn validate_own_keys(keys: &[&str], hints: &[&str]) -> Result<(), AppError> {
     if keys.iter().any(|key| key.len() > 16 * 1024) || hints.iter().any(|hint| hint.len() > 64) {
-        return Err(bad_request_handler_error("A key or a hint is too long"));
+        return Err(AppError::bad_request("A key or a hint is too long"));
     }
     Ok(())
 }
@@ -468,7 +390,7 @@ fn validate_own_keys(keys: &[&str], hints: &[&str]) -> Result<(), AppError> {
 /// What the Server keeps of the value that a Recovery Key gives.
 fn recovery_key_proof_hash(proof: &str) -> Result<String, AppError> {
     if proof.len() != 64 {
-        return Err(bad_request_handler_error("Invalid Recovery Key proof"));
+        return Err(AppError::bad_request("Invalid Recovery Key proof"));
     }
     validate_hex_string(proof, "Invalid Recovery Key proof")?;
     Ok(hash_token(proof))
@@ -480,14 +402,10 @@ fn validated_name(value: &str) -> Result<&str, AppError> {
     if (1..=100).contains(&name.chars().count()) && !name.chars().any(char::is_control) {
         Ok(name)
     } else {
-        Err(bad_request_handler_error(
+        Err(AppError::bad_request(
             "A name has 1 to 100 characters and no control characters",
         ))
     }
-}
-
-fn bad_request_handler_error(message: &str) -> AppError {
-    AppError::bad_request(message)
 }
 
 #[cfg(test)]

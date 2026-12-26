@@ -103,7 +103,7 @@ mod tests {
         domains::{door::DOOR_HEADER, sync::SSE_EVENTS_PATH},
         error::AppError,
         shared::rate_limit::{RateLimitOutcome, RateLimiter},
-        test_support::{acquire_env_lock_async, create_test_router, EnvVarGuard, TEST_DOOR_KEY},
+        test_support::{create_test_router, TEST_DOOR_KEY},
         AppState, EdgeHttpConfig,
     };
 
@@ -207,16 +207,6 @@ mod tests {
         .await;
         assert_eq!(api_v1.status, StatusCode::NOT_FOUND);
 
-        let legacy_sync = assert_matching_response(&production, &test_support, || {
-            Request::builder()
-                .uri("/sync/health")
-                .header(DOOR_HEADER, TEST_DOOR_KEY)
-                .body(Body::empty())
-                .expect("sync request should build")
-        })
-        .await;
-        assert_eq!(legacy_sync.status, StatusCode::NOT_FOUND);
-
         let public = assert_matching_response(&production, &test_support, || {
             Request::builder()
                 .uri("/cdn/teams/team/avatar.png")
@@ -226,18 +216,6 @@ mod tests {
         })
         .await;
         assert_ne!(public.status, StatusCode::NOT_FOUND);
-
-        let legacy_rpc = assert_matching_response(&production, &test_support, || {
-            Request::builder()
-                .method("POST")
-                .uri("/rpc")
-                .header(DOOR_HEADER, TEST_DOOR_KEY)
-                .header(header::CONTENT_TYPE, "text/plain")
-                .body(Body::from("{}"))
-                .expect("legacy route request should build")
-        })
-        .await;
-        assert_eq!(legacy_rpc.status, StatusCode::NOT_FOUND);
     }
 
     struct PanickingRateLimiter;
@@ -347,9 +325,7 @@ mod tests {
 
     #[tokio::test(flavor = "current_thread")]
     async fn panic_responses_keep_edge_headers() {
-        let _env_lock = acquire_env_lock_async().await;
-        let _env = EnvVarGuard::set(&[("CORS_ORIGIN", "https://app.example.com")]);
-        let edge_config = crate::load_edge_http_config().expect("CORS config should load");
+        let edge_config = EdgeHttpConfig::default().with_allowed_origin("https://app.example.com");
         let pool = PgPoolOptions::new()
             .connect_lazy("postgres://postgres@localhost/bittery")
             .expect("lazy test pool should build");

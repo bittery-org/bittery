@@ -19,6 +19,7 @@ use sha2::Sha256;
 use sqlx::{query, query_scalar, PgPool};
 use subtle::ConstantTimeEq;
 
+use crate::shared::error_code::ErrorCode;
 use crate::{
     domains::teams::admin::authorize_server_admin, error::AppError, http::error::ApiError,
     shared::transaction::database_error, AppState,
@@ -178,7 +179,11 @@ pub(crate) async fn door_middleware(
 
 /// The same for every route and for paths that do not exist.
 fn closed() -> Response {
-    let mut response = ApiError::server_closed().into_response();
+    let mut response = ApiError::new(
+        ErrorCode::ServerClosed,
+        "This server answers only people who have its whole address.",
+    )
+    .into_response();
     let headers = response.headers_mut();
     headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
     // The router adds the methods of the path behind this, unless there is an answer already.

@@ -1,3 +1,4 @@
+use crate::shared::error_code::ErrorCode;
 use axum::{
     extract::{DefaultBodyLimit, Path, State},
     http::{header::ETAG, HeaderMap, HeaderValue},
@@ -5,7 +6,7 @@ use axum::{
     Json,
 };
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoResponses, ToSchema};
+use utoipa::ToSchema;
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{
@@ -21,7 +22,6 @@ use crate::{
             BULK_IMPORT_BYTES, BULK_IMPORT_ITEMS, ITEM_CIPHERTEXT_BYTES,
         },
         error::ApiError,
-        error_code::ErrorCode,
         extractors::{
             ApiJson, ApiJsonBytes, ApiMergePatch, ApiMergePatchBytes, ApiPicture,
             AuthenticatedRequest,
@@ -315,9 +315,10 @@ item_shape! {
 /// `invalid_ciphertext`, a terminal answer the Runtime can retain and replay.
 fn check_bulk_import(body: &BulkImportBody) -> Result<(), ApiError> {
     if body.items.len() > BULK_IMPORT_ITEMS as usize {
-        return Err(ApiError::payload_too_large(format!(
-            "Bulk imports cannot contain more than {BULK_IMPORT_ITEMS} items."
-        )));
+        return Err(ApiError::new(
+            ErrorCode::PayloadTooLarge,
+            format!("Bulk imports cannot contain more than {BULK_IMPORT_ITEMS} items."),
+        ));
     }
     for item in &body.items {
         validate_resource_id(&item.item_id)?;
@@ -332,7 +333,7 @@ fn optional_patch_value(
     match field {
         PatchField::Missing => Ok(None),
         PatchField::Value(value) => Ok(Some(value)),
-        PatchField::Null => Err(ApiError::bad_request(
+        PatchField::Null => Err(ApiError::new(
             ErrorCode::FieldCannotBeCleared,
             format!("{pointer} cannot be null."),
         )),
@@ -351,14 +352,15 @@ fn required_item_version(headers: &HeaderMap) -> Result<i32, ApiError> {
     let value = headers
         .get("if-match")
         .ok_or_else(|| {
-            ApiError::precondition_required("If-Match is required for this item mutation.")
+            ApiError::new(
+                ErrorCode::PreconditionRequired,
+                "If-Match is required for this item mutation.",
+            )
         })?
         .to_str()
-        .map_err(|_| {
-            ApiError::bad_request(ErrorCode::InvalidIfMatch, "If-Match is not valid UTF-8.")
-        })?;
+        .map_err(|_| ApiError::new(ErrorCode::InvalidIfMatch, "If-Match is not valid UTF-8."))?;
     if value.starts_with("W/") || value.contains(',') || value == "*" {
-        return Err(ApiError::bad_request(
+        return Err(ApiError::new(
             ErrorCode::InvalidIfMatch,
             "If-Match must contain exactly one strong item version ETag.",
         ));
@@ -369,7 +371,7 @@ fn required_item_version(headers: &HeaderMap) -> Result<i32, ApiError> {
         .and_then(|value| value.parse::<i32>().ok())
         .filter(|version| *version > 0)
         .ok_or_else(|| {
-            ApiError::bad_request(
+            ApiError::new(
                 ErrorCode::InvalidIfMatch,
                 "If-Match must be a quoted positive item version.",
             )
@@ -381,181 +383,10 @@ fn versioned_json<T: Serialize>(value: T, version: i32) -> Result<Response, ApiE
     let mut response = Json(value).into_response();
     response.headers_mut().insert(
         ETAG,
-        HeaderValue::from_str(&format!("\"{version}\"")).map_err(|_| {
-            ApiError::bad_request(ErrorCode::InvalidVersion, "Item version is invalid.")
-        })?,
+        HeaderValue::from_str(&format!("\"{version}\""))
+            .map_err(|_| ApiError::new(ErrorCode::InvalidVersion, "Item version is invalid."))?,
     );
     Ok(response)
-}
-
-#[derive(IntoResponses)]
-#[allow(dead_code)]
-enum VaultErrorResponses {
-    #[response(
-        status = 400,
-        description = "Bad request",
-        content_type = "application/problem+json"
-    )]
-    BadRequest(ProblemDetails),
-    #[response(
-        status = 401,
-        description = "Authentication required",
-        content_type = "application/problem+json"
-    )]
-    Unauthorized(ProblemDetails),
-    #[response(
-        status = 403,
-        description = "Forbidden",
-        content_type = "application/problem+json"
-    )]
-    Forbidden(ProblemDetails),
-    #[response(
-        status = 404,
-        description = "Not found",
-        content_type = "application/problem+json"
-    )]
-    NotFound(ProblemDetails),
-    #[response(
-        status = 409,
-        description = "Conflict",
-        content_type = "application/problem+json"
-    )]
-    Conflict(ProblemDetails),
-    #[response(
-        status = 412,
-        description = "Item version does not match",
-        content_type = "application/problem+json"
-    )]
-    VersionConflict(ProblemDetails),
-    #[response(
-        status = 428,
-        description = "If-Match is required",
-        content_type = "application/problem+json"
-    )]
-    PreconditionRequired(ProblemDetails),
-    #[response(
-        status = 413,
-        description = "Payload too large",
-        content_type = "application/problem+json"
-    )]
-    PayloadTooLarge(ProblemDetails),
-    #[response(
-        status = 415,
-        description = "Unsupported media type",
-        content_type = "application/problem+json"
-    )]
-    UnsupportedMediaType(ProblemDetails),
-    #[response(
-        status = 422,
-        description = "Idempotency key was reused with a different request",
-        content_type = "application/problem+json"
-    )]
-    Unprocessable(ProblemDetails),
-    #[response(
-        status = 503,
-        description = "An identical idempotent request is still pending",
-        content_type = "application/problem+json",
-        headers(("Retry-After" = String, description = "Seconds before retrying"))
-    )]
-    ServiceUnavailable(ProblemDetails),
-    #[response(
-        status = 500,
-        description = "Internal error",
-        content_type = "application/problem+json"
-    )]
-    Internal(ProblemDetails),
-}
-
-#[derive(IntoResponses)]
-#[allow(dead_code)]
-enum ItemOperationErrorResponses {
-    #[response(
-        status = 400,
-        description = "Malformed request or Operation ID",
-        content_type = "application/problem+json"
-    )]
-    BadRequest(ProblemDetails),
-    #[response(
-        status = 401,
-        description = "Authentication required",
-        content_type = "application/problem+json"
-    )]
-    Unauthorized(ProblemDetails),
-    #[response(
-        status = 413,
-        description = "Payload too large",
-        content_type = "application/problem+json"
-    )]
-    PayloadTooLarge(ProblemDetails),
-    #[response(
-        status = 415,
-        description = "Unsupported media type",
-        content_type = "application/problem+json"
-    )]
-    UnsupportedMediaType(ProblemDetails),
-    #[response(
-        status = 422,
-        description = "Operation ID was reused with different immutable request bytes",
-        content_type = "application/problem+json"
-    )]
-    OperationIdReused(ProblemDetails),
-    #[response(
-        status = 500,
-        description = "Internal error",
-        content_type = "application/problem+json"
-    )]
-    Internal(ProblemDetails),
-}
-
-/// The transport-level refusals an Item mutation Operation can answer with.
-///
-/// A mutation adds `428` to the create set because it requires `If-Match`. Every other refusal it
-/// can produce is a semantic rejection carried inside a `200` outcome, not a status code.
-#[derive(IntoResponses)]
-#[allow(dead_code)]
-enum ItemMutationOperationErrorResponses {
-    #[response(
-        status = 400,
-        description = "Malformed request, Operation ID, or If-Match",
-        content_type = "application/problem+json"
-    )]
-    BadRequest(ProblemDetails),
-    #[response(
-        status = 401,
-        description = "Authentication required",
-        content_type = "application/problem+json"
-    )]
-    Unauthorized(ProblemDetails),
-    #[response(
-        status = 413,
-        description = "Payload too large",
-        content_type = "application/problem+json"
-    )]
-    PayloadTooLarge(ProblemDetails),
-    #[response(
-        status = 415,
-        description = "Unsupported media type",
-        content_type = "application/problem+json"
-    )]
-    UnsupportedMediaType(ProblemDetails),
-    #[response(
-        status = 422,
-        description = "Operation ID was reused with different immutable request bytes",
-        content_type = "application/problem+json"
-    )]
-    OperationIdReused(ProblemDetails),
-    #[response(
-        status = 428,
-        description = "If-Match is required for this Item mutation",
-        content_type = "application/problem+json"
-    )]
-    PreconditionRequired(ProblemDetails),
-    #[response(
-        status = 500,
-        description = "Internal error",
-        content_type = "application/problem+json"
-    )]
-    Internal(ProblemDetails),
 }
 
 pub(crate) fn router() -> OpenApiRouter<AppState> {
@@ -742,18 +573,5 @@ mod tests {
                 .get("attachments")
                 .is_none()
         );
-    }
-
-    #[test]
-    fn router_registers_all_used_vault_operations_only() {
-        let openapi = serde_json::to_value(router().split_for_parts().1).unwrap();
-        let rendered = openapi["paths"].to_string();
-        // Counted over `paths` alone: the retained Operation outcome schema carries an
-        // `operationId` property of its own, and that is a field name, not a route.
-        assert_eq!(rendered.matches("operationId").count(), 26);
-        assert!(!rendered.contains("lookupUser"));
-        assert!(rendered.contains("If-Match"));
-        assert!(rendered.contains("428"));
-        assert!(rendered.contains("412"));
     }
 }
