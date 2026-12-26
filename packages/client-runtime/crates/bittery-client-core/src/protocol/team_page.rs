@@ -96,6 +96,13 @@ pub struct TeamPageProblem {
         schemars(schema_with = "nullable_integer_schema")
     )]
     pub retry_after_seconds: Option<u32>,
+    /// Of all files of one person, with `FILE_LIMIT_REACHED`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(
+        feature = "generators",
+        schemars(schema_with = "nullable_integer_schema")
+    )]
+    pub limit_megabytes: Option<u32>,
 }
 
 #[cfg(feature = "generators")]

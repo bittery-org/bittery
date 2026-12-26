@@ -7,6 +7,7 @@ export interface ApiProblem {
 	instance?: string;
 	requestId?: string;
 	retryable?: boolean;
+	limitMegabytes?: number | null;
 }
 
 export class ApiError extends Error {
@@ -102,6 +103,10 @@ function problemFrom(value: unknown, response: Response): ApiProblem {
 		instance: string(problem.instance),
 		requestId: string(problem.requestId) ?? fallbackRequestId,
 		retryable: boolean(problem.retryable),
+		limitMegabytes:
+			typeof problem.limitMegabytes === "number"
+				? problem.limitMegabytes
+				: undefined,
 	};
 }
 

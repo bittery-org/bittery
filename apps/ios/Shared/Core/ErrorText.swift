@@ -20,6 +20,7 @@ extension RuntimeErrorCode {
 		case .accountLocked: .errorAccountLocked
 		case .readOnly: .errorReadOnly
 		case .fileTooLarge: .errorFileTooLarge
+		case .fileLimitReached: .errorFileLimit
 		case .sizeRejected: .errorTooLarge
 		case .sourceFailure: .errorFileUnreadable
 		case .sinkFailure: .errorFileNotSaved
@@ -41,8 +42,11 @@ extension RuntimeErrorCode {
 }
 
 extension RuntimeError {
-	/// Some limits last for hours, so a time that the Server knows is named.
+	/// Some limits last for hours, so a time that the Server knows is named. So is how much room there is for files.
 	var text: LocalizedStringResource {
+		if code == .fileLimitReached, let megabytes = teamPageProblem?.limitMegabytes {
+			return .errorFileLimitOf(size: (Int64(megabytes) * 1024 * 1024).formatted(.byteCount(style: .memory)))
+		}
 		guard code == .rateLimited, let seconds = teamPageProblem?.retryAfterSeconds else { return code.text }
 		// The next full minute, with the day if that is not today.
 		let time = Date.now.addingTimeInterval(Double(seconds) + 59)

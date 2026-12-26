@@ -232,6 +232,15 @@ fn refused_for_its_vault_key(headers: &[HttpHeader], body: &[u8]) -> bool {
         .is_some_and(|problem| problem.code == ErrorCode::VaultKeySuperseded)
 }
 
+/// The Server has a limit for everything that one person has uploaded.
+fn refused_for_its_limit(
+    headers: &[HttpHeader],
+    body: &[u8],
+) -> Option<crate::protocol::TeamPageProblem> {
+    team_page::server_problem(headers, body)
+        .filter(|problem| problem.code == ErrorCode::FileLimitReached)
+}
+
 fn vault_key_superseded() -> RuntimeError {
     RuntimeError::new(
         RuntimeErrorCode::VaultKeySuperseded,
@@ -710,6 +719,18 @@ impl<'transport> AuthHttpClient<'transport> {
                 headers,
                 body,
             } if refused_for_its_vault_key(&headers, &body) => return Err(vault_key_superseded()),
+            HttpResponse::Completed {
+                status: 409,
+                headers,
+                body,
+            } if refused_for_its_limit(&headers, &body).is_some() => {
+                let mut error = RuntimeError::new(
+                    RuntimeErrorCode::FileLimitReached,
+                    "the files of this person have no room for one more",
+                );
+                error.team_page_problem = refused_for_its_limit(&headers, &body).map(Box::new);
+                return Err(error);
+            }
             HttpResponse::Completed {
                 status: 409,
                 headers,

@@ -93,6 +93,16 @@ struct AccountTests {
 		#expect(String(localized: said(after: 86_400)).contains(tomorrow))
 	}
 
+	@Test func whoeverHasNoRoomForAFileReadsHowMuchThereIs() {
+		func said(_ megabytes: Int?) -> LocalizedStringResource {
+			let problem = TeamPageProblem(
+				code: .fileLimitReached, limitMegabytes: megabytes, message: "", requestId: "", retryAfterSeconds: nil, retryable: false, status: 409)
+			return RuntimeError(code: .fileLimitReached, message: "", teamPageProblem: problem).text
+		}
+		#expect(String(localized: said(5_120)).contains((Int64(5) << 30).formatted(.byteCount(style: .memory))))
+		#expect(said(nil).key == LocalizedStringResource.errorFileLimit.key)
+	}
+
 	@Test func thisDeviceComesFirstAndThenTheLastOne() {
 		func device(_ id: String, _ at: String, isThis: Bool = false) -> DeviceSession {
 			DeviceSession(createdAt: "", id: id, isCurrentSession: isThis, lastActiveAt: at, platform: "ios")

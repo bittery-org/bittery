@@ -38,6 +38,7 @@ const TEXTS: Record<RuntimeErrorCode, () => string> = {
 	VAULT_HAS_CHANGED: m.error_vault_has_changed,
 	TRAVEL_MODE_ON: m.error_travel_mode_on,
 	FILE_TOO_LARGE: m.error_file_too_large,
+	FILE_LIMIT_REACHED: m.error_file_limit,
 	SIZE_REJECTED: m.error_too_large,
 	SOURCE_FAILURE: m.error_file_unreadable,
 	SINK_FAILURE: m.error_file_not_saved,
@@ -55,6 +56,11 @@ export function errorText(error: unknown, refused?: string): string {
 	const againIn = code === "RATE_LIMITED" ? secondsToWait(error) : null;
 	if (againIn !== null)
 		return m.error_too_often_until({ time: timeIn(againIn) });
+	const limit =
+		code === "FILE_LIMIT_REACHED" && error instanceof RuntimeRequestError
+			? error.teamPageProblem?.limitMegabytes
+			: null;
+	if (limit) return m.error_file_limit_of({ size: sizeOf(limit) });
 	return code === "AUTHENTICATION_UNAVAILABLE" && refused !== undefined
 		? refused
 		: TEXTS[code]();
@@ -76,6 +82,16 @@ function secondsToWait(error: unknown): number | null {
 	return error instanceof RuntimeRequestError
 		? (error.teamPageProblem?.retryAfterSeconds ?? null)
 		: null;
+}
+
+/** Whoever runs the Server says it in megabytes, and "5 GB" is easier to read than "5,120 MB". */
+function sizeOf(megabytes: number): string {
+	const [size, unit] =
+		megabytes < 1024 ? [megabytes, "MB"] : [megabytes / 1024, "GB"];
+	const number = new Intl.NumberFormat(getLocale(), {
+		maximumFractionDigits: 1,
+	});
+	return `${number.format(size)} ${unit}`;
 }
 
 /** The next full minute after so many seconds, with the day if that is not today. */

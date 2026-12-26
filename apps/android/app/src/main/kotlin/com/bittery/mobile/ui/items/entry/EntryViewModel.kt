@@ -1,6 +1,5 @@
 package com.bittery.mobile.ui.items.entry
 
-import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.derivedStateOf
@@ -13,7 +12,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.bittery.mobile.R
 import com.bittery.mobile.core.CoreClient
-import com.bittery.mobile.core.problem
+import com.bittery.mobile.core.failure
 import com.bittery.mobile.core.answer
 import com.bittery.mobile.core.observeOpen
 import com.bittery.mobile.core.protocol.DraftPlace
@@ -36,12 +35,14 @@ import com.bittery.mobile.core.protocol.WordLanguage
 import com.bittery.mobile.core.protocol.WrittenLine
 import com.bittery.mobile.platform.fileSize
 import com.bittery.mobile.platform.save
+import com.bittery.mobile.ui.Said
 import com.bittery.mobile.ui.components.Problem
 import com.bittery.mobile.ui.components.of
 import com.bittery.mobile.ui.items.OpenItem
 import com.bittery.mobile.ui.kit.codeOf
 import com.bittery.mobile.ui.root.open
 import com.bittery.mobile.ui.settings.shownName
+import com.bittery.mobile.ui.said
 import com.bittery.mobile.ui.text
 import java.util.Locale
 import kotlinx.coroutines.delay
@@ -59,7 +60,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 
 /** The Item is saved, and these files of it are not. Nobody should find that out later. */
-class FilesLeft(val item: Saved.Done, val files: List<AttachedFile>, @StringRes val problem: Int, val isSending: Boolean = false)
+class FilesLeft(val item: Saved.Done, val files: List<AttachedFile>, val problem: Said, val isSending: Boolean = false)
 
 /** How saving ended. */
 sealed interface Saved {
@@ -73,10 +74,10 @@ sealed interface Saved {
 	) : Saved
 
 	/** The Item is where somebody has put it, and [count] of its files are not. The form stays for them. */
-	class FilesMissing(val title: String, val count: Int, @StringRes val text: Int) : Saved
+	class FilesMissing(val title: String, val count: Int, val text: Said) : Saved
 
 	/** Nothing is saved, and the form stays with everything in it. */
-	class Problem(@StringRes val text: Int) : Saved
+	class Problem(val text: Said) : Saved
 }
 
 /** Nobody waits for each letter. */
@@ -348,7 +349,7 @@ class EntryViewModel(
 				// A file that is gone does not come back when Core refuses a line.
 				if (draft != first) {
 					val fits = core.request(RuntimeRequest.CheckItemDraft(accountId, draft.withoutKnownKey(first), opened.guard ?: return gone))
-					if (fits is RuntimeOutcome.Failed) return Saved.Problem(fits.value.code.text)
+					if (fits is RuntimeOutcome.Failed) return Saved.Problem(fits.value.said)
 					val refused = (fits as RuntimeOutcome.Succeeded).value as? RuntimeResponse.ItemDraftRefused
 					if (refused != null) {
 						form.problem = refused.field.line
@@ -356,7 +357,7 @@ class EntryViewModel(
 					}
 				}
 				changeFiles(opened.content.itemId)?.let { problem ->
-					return if (wasRefused(problem, opened.content.itemId)) Saved.NotSaved(opened.content.itemId, hasNewFiles) else Saved.Problem(problem.text)
+					return if (wasRefused(problem.code, opened.content.itemId)) Saved.NotSaved(opened.content.itemId, hasNewFiles) else Saved.Problem(problem.said)
 				}
 			}
 			val outcome =
@@ -379,7 +380,7 @@ class EntryViewModel(
 			val title = form.text(Line.Title).text.trim().toString()
 			if (answer is RuntimeResponse.Accepted) maker.noteSaved(form.text(Line.Website).text.toString())
 			return when {
-				outcome is RuntimeOutcome.Failed -> Saved.Problem(outcome.value.code.text)
+				outcome is RuntimeOutcome.Failed -> Saved.Problem(outcome.value.said)
 				answer is RuntimeResponse.ItemDraftRefused -> {
 					form.problem = answer.field.line
 					null
@@ -404,8 +405,8 @@ class EntryViewModel(
 					val problem = changeFiles(opened.content.itemId)
 					when {
 						problem == null -> Saved.Done(opened.content.itemId, title)
-						wasRefused(problem, opened.content.itemId) -> Saved.NotSaved(opened.content.itemId, hasNewFiles)
-						else -> Saved.FilesMissing(title, form.files.count(::isFileChanged), problem.text)
+						wasRefused(problem.code, opened.content.itemId) -> Saved.NotSaved(opened.content.itemId, hasNewFiles)
+						else -> Saved.FilesMissing(title, form.files.count(::isFileChanged), problem.said)
 					}
 				}
 			}
@@ -418,25 +419,25 @@ class EntryViewModel(
 	 * Files need the Server, the rest does not, and Core changes no file while an edit of the Item waits to
 	 * be sent. So they go first, unless the Item goes to another Vault. The form knows what is done already, whatever becomes of the rest.
 	 */
-	private suspend fun changeFiles(itemId: String): RuntimeErrorCode? {
+	private suspend fun changeFiles(itemId: String): RuntimeError? {
 		for (file in form.files.toList()) {
 			val name = file.name.text.trim().toString()
 			val before = namesBefore[file.id]
 			when {
 				file in form.removed -> {
-					core.request(RuntimeRequest.DeleteAttachment(accountId = accountId, attachmentId = file.id, vaultId = movedTo)).problem?.let { return it }
+					core.request(RuntimeRequest.DeleteAttachment(accountId = accountId, attachmentId = file.id, vaultId = movedTo)).failure?.let { return it }
 					form.removed -= file
 					form.files -= file
 				}
 				file.new != null -> {
 					val outcome = upload(itemId, file)
 					val id = ((outcome as? RuntimeOutcome.Succeeded)?.value as? RuntimeResponse.AttachmentUploaded)?.attachmentId
-					if (id == null) return outcome.problem ?: RuntimeErrorCode.InvariantViolation
+					if (id == null) return outcome.failure ?: RuntimeError(RuntimeErrorCode.InvariantViolation, "")
 					namesBefore = namesBefore + (id to file.shownName)
 					form.files[form.files.indexOf(file)] = AttachedFile(id, file.shownName, file.size)
 				}
 				name.isNotEmpty() && name != before -> {
-					core.request(RuntimeRequest.RenameAttachment(accountId = accountId, attachmentId = file.id, name = name, vaultId = movedTo)).problem?.let { return it }
+					core.request(RuntimeRequest.RenameAttachment(accountId = accountId, attachmentId = file.id, name = name, vaultId = movedTo)).failure?.let { return it }
 					namesBefore = namesBefore + (file.id to name)
 				}
 			}
@@ -461,11 +462,12 @@ class EntryViewModel(
 	/** The Item does not wait for its files. Whatever does not arrive stays here for another try. */
 	private suspend fun send(files: List<AttachedFile>, item: Saved.Done): Saved? {
 		files.forEachIndexed { index, file ->
-			val code = upload(item.itemId, file).problem ?: return@forEachIndexed
+			val failure = upload(item.itemId, file).failure ?: return@forEachIndexed
+			val code = failure.code
 			// The Server has refused the Item itself, so no file can ever get to it.
 			if (code == RuntimeErrorCode.NotApplied || code == RuntimeErrorCode.AuthorityMissing) return Saved.NotSaved(item.itemId, hadFiles = true)
 			val isUnreachable = code == RuntimeErrorCode.ConnectionRequired || code == RuntimeErrorCode.RetryableTransport
-			left = FilesLeft(item, files.drop(index), if (isUnreachable) R.string.files_left_offline else code.text)
+			left = FilesLeft(item, files.drop(index), if (isUnreachable) Said(R.string.files_left_offline) else failure.said)
 			return null
 		}
 		return item
@@ -510,7 +512,7 @@ class EntryViewModel(
 
 	private companion object {
 		val unreadable = RuntimeOutcome.Failed(RuntimeError(RuntimeErrorCode.SourceFailure, ""))
-		val gone = Saved.Problem(RuntimeErrorCode.AuthorityMissing.text)
+		val gone = Saved.Problem(Said(RuntimeErrorCode.AuthorityMissing.text))
 		val OpenedItem.guard: ItemEditGuard? get() = content.editGuard
 	}
 }

@@ -181,6 +181,8 @@ pub(super) struct ServerState {
     pub(super) asked_for_links: Vec<Value>,
     /// Something else that comes back from there. `None` is no answer.
     pub(super) leak_service: Option<Option<Value>>,
+    /// Set when the person has no room for one more file.
+    pub(super) reached_file_limit: Option<u32>,
     /// Asks for this many instead of what the Account has.
     pub(super) kdf_iterations: Option<u32>,
     /// Tokens of the Sessions that somebody signed out of.
@@ -1102,6 +1104,16 @@ impl ServerState {
         if self.refuses_files || refusal.is_some() {
             return Some(problem(409, "VAULT_KEY_SUPERSEDED"));
         }
+        if let Some(limit) = self.reached_file_limit.filter(|_| step == "grant") {
+            return Some(completed(
+                409,
+                &json!({
+                    "type": "about:blank", "title": "", "status": 409, "detail": "", "instance": "/",
+                    "requestId": "request-1", "code": "FILE_LIMIT_REACHED", "retryable": false,
+                    "limitMegabytes": limit
+                }),
+            ));
+        }
         let answer = match step {
             "grant" => {
                 let id = format!("uploaded-{}", self.received.len());
@@ -1513,6 +1525,7 @@ impl TestServer {
                 asset_links: HashMap::new(),
                 asked_for_links: Vec::new(),
                 leak_service: None,
+                reached_file_limit: None,
                 now_ms: super::test_runtime::START_MS,
                 renewals: 0,
                 strange: None,

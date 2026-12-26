@@ -1,6 +1,7 @@
 package com.bittery.mobile.core
 
 import com.bittery.mobile.core.protocol.ObservationRequest
+import com.bittery.mobile.core.protocol.RuntimeError
 import com.bittery.mobile.core.protocol.RuntimeErrorCode
 import com.bittery.mobile.core.protocol.RuntimeOutcome
 import com.bittery.mobile.core.protocol.RuntimeProjection
@@ -34,7 +35,8 @@ interface CoreClient {
 suspend fun CoreClient.answer(request: RuntimeRequest): RuntimeResponse? = (request(request) as? RuntimeOutcome.Succeeded)?.value
 
 /** Why Core refuses, or nothing when it has done it. */
-val RuntimeOutcome.problem: RuntimeErrorCode? get() = (this as? RuntimeOutcome.Failed)?.value?.code
+val RuntimeOutcome.failure: RuntimeError? get() = (this as? RuntimeOutcome.Failed)?.value
+val RuntimeOutcome.problem: RuntimeErrorCode? get() = failure?.code
 
 /** For a page behind the gate. When there is nothing to observe, it shows nothing, and the gate says why. */
 fun CoreClient.observeOpen(observation: ObservationRequest): Flow<RuntimeProjection?> =

@@ -139,6 +139,11 @@ external providers.
 | `BITTERY_STORAGE_REGION` | `auto` | S3 region |
 | `BITTERY_STORAGE_URL_STYLE` | `path` | `virtual` when the bucket is a subdomain of the endpoint, as `bucket.s3.example.com` |
 | `BITTERY_STORAGE_CDN_URL` | — | Public base URL for team and vault images. `https://<your domain>/cdn` lets the server deliver them |
+| `FILE_LIMIT_PER_USER_MB` | `5120` | How many megabytes the files of one person can have together. `5120` are 5 GB |
+
+A file can have 100 MB. It takes the space of the person who uploaded it, also in a shared vault, and as long as its
+item is in the trash. The space is free again when the storage has deleted the file, which can take 15 minutes. People
+see the size of a file before it is encrypted. In the storage it needs almost twice as much.
 
 ## Built-in PostgreSQL
 

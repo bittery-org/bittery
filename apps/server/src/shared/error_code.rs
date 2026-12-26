@@ -36,6 +36,8 @@ pub enum ErrorCode {
     RateLimited,
     /// 413 — the request body exceeded a protocol limit.
     PayloadTooLarge,
+    /// 409 — the files of the person would have more megabytes together than `limitMegabytes`.
+    FileLimitReached,
 
     // Transport-level codes, produced before a handler runs.
     /// 4xx — the request could not be parsed into the operation's input.
@@ -127,6 +129,7 @@ impl ErrorCode {
             Self::ApiRouteNotFound => (StatusCode::NOT_FOUND, "API route not found"),
             Self::MethodNotAllowed => (StatusCode::METHOD_NOT_ALLOWED, "Method not allowed"),
             Self::Conflict => (StatusCode::CONFLICT, "Conflict"),
+            Self::FileLimitReached => (StatusCode::CONFLICT, "File limit reached"),
             Self::VaultKeySuperseded => (StatusCode::CONFLICT, "Vault key superseded"),
             Self::AlreadyVaultMember => (StatusCode::CONFLICT, "Already a vault member"),
             Self::AccountDeletionBlocked => (StatusCode::CONFLICT, "Account deletion blocked"),

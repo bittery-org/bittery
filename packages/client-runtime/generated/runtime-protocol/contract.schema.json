@@ -1608,6 +1608,7 @@
         "CONFLICT",
         "RATE_LIMITED",
         "PAYLOAD_TOO_LARGE",
+        "FILE_LIMIT_REACHED",
         "INVALID_REQUEST",
         "UNSUPPORTED_MEDIA_TYPE",
         "PRECONDITION_REQUIRED",
@@ -4836,6 +4837,11 @@
           "description": "A file can have 100 MB at most. Nothing of it was read or sent.",
           "type": "string",
           "const": "FILE_TOO_LARGE"
+        },
+        {
+          "description": "The files of this person would be larger together than their Server allows. The problem says how many\nmegabytes that are. Nothing of the file was sent.",
+          "type": "string",
+          "const": "FILE_LIMIT_REACHED"
         }
       ]
     },
@@ -11975,6 +11981,14 @@
       "properties": {
         "code": {
           "$ref": "#/$defs/ErrorCode"
+        },
+        "limitMegabytes": {
+          "description": "Of all files of one person, with `FILE_LIMIT_REACHED`.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
         },
         "message": {
           "type": "string"

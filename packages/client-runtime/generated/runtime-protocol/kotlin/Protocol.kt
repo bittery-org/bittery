@@ -510,6 +510,8 @@ enum class ErrorCode {
 	RateLimited,
 	@SerialName("PAYLOAD_TOO_LARGE")
 	PayloadTooLarge,
+	@SerialName("FILE_LIMIT_REACHED")
+	FileLimitReached,
 	@SerialName("INVALID_REQUEST")
 	InvalidRequest,
 	@SerialName("UNSUPPORTED_MEDIA_TYPE")
@@ -1642,6 +1644,8 @@ enum class RuntimeErrorCode {
 	TravelModeOn,
 	@SerialName("FILE_TOO_LARGE")
 	FileTooLarge,
+	@SerialName("FILE_LIMIT_REACHED")
+	FileLimitReached,
 }
 
 @Serializable
@@ -4065,6 +4069,7 @@ data class TeamPageMember(
 @Serializable
 data class TeamPageProblem(
 	val code: ErrorCode,
+	val limitMegabytes: Long? = null,
 	val message: String,
 	val requestId: String,
 	val retryAfterSeconds: Long?,

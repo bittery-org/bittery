@@ -476,6 +476,7 @@ enum ErrorCode: String, Decodable, Hashable, Sendable {
 	case conflict = "CONFLICT"
 	case rateLimited = "RATE_LIMITED"
 	case payloadTooLarge = "PAYLOAD_TOO_LARGE"
+	case fileLimitReached = "FILE_LIMIT_REACHED"
 	case invalidRequest = "INVALID_REQUEST"
 	case unsupportedMediaType = "UNSUPPORTED_MEDIA_TYPE"
 	case preconditionRequired = "PRECONDITION_REQUIRED"
@@ -1440,6 +1441,7 @@ enum RuntimeErrorCode: String, Decodable, Hashable, Sendable {
 	case vaultKeyUnconfirmed = "VAULT_KEY_UNCONFIRMED"
 	case travelModeOn = "TRAVEL_MODE_ON"
 	case fileTooLarge = "FILE_TOO_LARGE"
+	case fileLimitReached = "FILE_LIMIT_REACHED"
 }
 
 enum RuntimeOutcome: Decodable, Hashable, Sendable, Unprinted {
@@ -2599,6 +2601,7 @@ struct TeamPageMember: Decodable, Hashable, Sendable, Unprinted {
 
 struct TeamPageProblem: Decodable, Hashable, Sendable, Unprinted {
 	var code: ErrorCode
+	var limitMegabytes: Int? = nil
 	var message: String
 	var requestId: String
 	var retryAfterSeconds: Int?

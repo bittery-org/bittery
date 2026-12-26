@@ -106,7 +106,7 @@ fun FilesLeftPage(left: FilesLeft, onSend: () -> Unit, onGoWithout: () -> Unit) 
 				Modifier.semantics { heading() },
 				style = Type.title,
 			)
-			Text(stringResource(left.problem), color = look.inkSoft)
+			Text(left.problem.from(LocalResources.current), color = look.inkSoft)
 			for (file in left.files)
 				Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
 					Sign(R.drawable.lucide_paperclip, tint = look.inkQuiet)

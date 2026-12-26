@@ -11,6 +11,7 @@ pub(super) async fn create_attachment_upload(
     let result = vault::create_vault_attachment_upload(
         pool,
         state.object_storage.as_ref(),
+        state.config.server.file_limit_megabytes,
         &auth.session.user_id,
         vault::CreateAttachmentUploadInput {
             item_id,

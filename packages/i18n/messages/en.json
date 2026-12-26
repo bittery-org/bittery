@@ -154,6 +154,8 @@
 	"error_travel_mode_on": "End travel mode first. Until then not all of your vaults are here.",
 	"error_too_large": "This is too large. Shorten it or choose a smaller file.",
 	"error_file_too_large": "A file can have 100 MB at most.",
+	"error_file_limit": "Your files have no room left on this server. Delete some that you uploaded, also in the trash, and wait 15 minutes.",
+	"error_file_limit_of": "Your files can have {size} together on this server. Delete some that you uploaded, also in the trash, and wait 15 minutes.",
 	"error_file_unreadable": "The file could not be read. Choose it again.",
 	"error_file_not_saved": "The file could not be saved on this device. Check the free space and download it again.",
 	"error_recipient_key_changed": "The key of a person has suddenly changed. Do not share anything with them, and tell whoever runs your server.",

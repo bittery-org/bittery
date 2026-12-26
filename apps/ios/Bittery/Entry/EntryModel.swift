@@ -287,9 +287,9 @@ final class EntryModel {
 	/// The Item is in its new Vault. What is left of its files goes there, and to no other.
 	private func finishFiles(of itemId: String) async -> String? {
 		if let problem = await changeFiles(of: itemId, in: draft.vaultId) {
-			if await isRefused(itemId, problem) { return nil }
+			if await isRefused(itemId, problem.code) { return nil }
 			let files = draft.files.filter { isChanged($0) }
-			left = FilesLeft(itemId: itemId, files: files, problem: problem.isUnreachable ? .filesLeftOffline : problem.text)
+			left = FilesLeft(itemId: itemId, files: files, problem: problem.code.isUnreachable ? .filesLeftOffline : problem.text)
 			return nil
 		}
 		left = nil
@@ -341,26 +341,26 @@ final class EntryModel {
 	}
 
 	/// `vaultId` is where the Item has to be by then. If it is somewhere else, the Server hears nothing.
-	private func changeFiles(of itemId: String, in vaultId: String?) async -> RuntimeErrorCode? {
+	private func changeFiles(of itemId: String, in vaultId: String?) async -> RuntimeError? {
 		for file in draft.files {
 			let index = { [self] in draft.files.firstIndex { $0.id == file.id } }
 			if draft.removed.contains(file.id) {
-				if case .failed(let error) = await core.request(.deleteAttachment(accountId: accountId, attachmentId: file.id, vaultId: vaultId)) { return error.code }
+				if case .failed(let error) = await core.request(.deleteAttachment(accountId: accountId, attachmentId: file.id, vaultId: vaultId)) { return error }
 				if let index = index() { draft.files.remove(at: index) }
 				draft.removed.remove(file.id)
 				start.files.removeAll { $0.id == file.id }
 			} else if file.chosen != nil {
 				switch await upload(file, to: itemId, in: vaultId) {
-				case .failed(let error): return error.code
+				case .failed(let error): return error
 				case .succeeded(.attachmentUploaded(let id, _)):
 					let stored = EntryFile(id: id, name: file.shownName, size: file.size)
 					if let index = index() { draft.files[index] = stored }
 					start.files.append(stored)
-				case .succeeded: return .invariantViolation
+				case .succeeded: return RuntimeError(code: .invariantViolation, message: "")
 				}
 			} else if let before = start.files.first(where: { $0.id == file.id }), !file.shownName.isEmpty, before.name != file.shownName {
 				let request = RuntimeRequest.renameAttachment(accountId: accountId, attachmentId: file.id, name: file.shownName, vaultId: vaultId)
-				if case .failed(let error) = await core.request(request) { return error.code }
+				if case .failed(let error) = await core.request(request) { return error }
 				if let index = start.files.firstIndex(where: { $0.id == file.id }) { start.files[index].name = file.name }
 			}
 		}

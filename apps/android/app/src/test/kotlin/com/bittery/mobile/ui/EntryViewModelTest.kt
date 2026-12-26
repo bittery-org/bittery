@@ -624,7 +624,7 @@ class EntryViewModelTest {
 		model.form.add(picked("one.pdf"))
 		model.form.add(picked("two.pdf"))
 		assertNull(model.save(listOf("private", "team")))
-		assertEquals(R.string.files_left_offline, model.left?.problem)
+		assertEquals(Said(R.string.files_left_offline), model.left?.problem)
 		assertEquals(2, model.left?.files?.size)
 		core.isOnline = true
 		assertEquals("new", (model.sendAgain() as Saved.Done).itemId)

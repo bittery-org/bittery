@@ -166,6 +166,9 @@ pub(crate) fn server_problem(headers: &[HttpHeader], body: &[u8]) -> Option<Team
         request_id: problem.request_id,
         retryable: problem.retryable,
         retry_after_seconds,
+        limit_megabytes: problem
+            .limit_megabytes
+            .and_then(|it| u32::try_from(it).ok()),
     })
 }
 

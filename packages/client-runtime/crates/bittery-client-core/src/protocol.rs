@@ -3792,6 +3792,9 @@ pub enum RuntimeErrorCode {
     TravelModeOn,
     /// A file can have 100 MB at most. Nothing of it was read or sent.
     FileTooLarge,
+    /// The files of this person would be larger together than their Server allows. The problem says how many
+    /// megabytes that are. Nothing of the file was sent.
+    FileLimitReached,
     SizeRejected,
     SourceFailure,
     SinkFailure,

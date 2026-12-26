@@ -68,7 +68,7 @@ suspend fun ContentResolver.save(uri: Uri, write: suspend (file: Int) -> Runtime
 	}
 }
 
-private val UNITS = listOf("MB" to 1024.0 * 1024, "KB" to 1024.0, "B" to 1.0)
+private val UNITS = listOf("GB" to 1024.0 * 1024 * 1024, "MB" to 1024.0 * 1024, "KB" to 1024.0, "B" to 1.0)
 
 /** The size of a file in the unit that says most. */
 fun fileSize(bytes: Long, locale: Locale): String {

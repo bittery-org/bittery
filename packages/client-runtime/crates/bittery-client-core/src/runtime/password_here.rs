@@ -213,6 +213,7 @@ fn too_many_tries(left_ms: u64) -> RuntimeError {
         request_id: String::new(),
         retryable: true,
         retry_after_seconds: u32::try_from(left_ms.div_ceil(1_000)).ok(),
+        limit_megabytes: None,
     }));
     error
 }

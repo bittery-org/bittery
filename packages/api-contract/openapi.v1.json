@@ -7059,6 +7059,7 @@
           "CONFLICT",
           "RATE_LIMITED",
           "PAYLOAD_TOO_LARGE",
+          "FILE_LIMIT_REACHED",
           "INVALID_REQUEST",
           "UNSUPPORTED_MEDIA_TYPE",
           "PRECONDITION_REQUIRED",
@@ -8431,6 +8432,15 @@
           },
           "instance": {
             "type": "string"
+          },
+          "limitMegabytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "How many megabytes the files of one person can have together. Only with `FILE_LIMIT_REACHED`.",
+            "minimum": 0
           },
           "requestId": {
             "type": "string"
