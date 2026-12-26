@@ -567,7 +567,7 @@ async fn a_short_form_and_a_color_belong_to_the_vault_for_everybody_in_it() {
         };
         let new = |short_form: &str| {
             Some(json!({
-                "name": "Lindenhof", "vaultType": "personal", "encryptedVaultKey": own_vault_key("wrapped"),
+                "name": "Lindenhof", "vaultType": "personal", "encryptedVaultKey": own_vault_key(vault, "short_owner", 1),
                 "icon": "lock", "shortForm": short_form, "color": "ochre"
             }))
         };

@@ -296,7 +296,7 @@ async fn a_vault_created_on_the_way_stays_and_waiting_work_arrives() {
         send(
             Method::PUT,
             "/api/v1/vaults/made_on_the_way",
-            json!({ "name": "New", "vaultType": "personal", "encryptedVaultKey": own_vault_key("wrapped"), "icon": "lock" }),
+            json!({ "name": "New", "vaultType": "personal", "encryptedVaultKey": own_vault_key("made_on_the_way", "alice", 1), "icon": "lock" }),
         )
         .await;
         send(

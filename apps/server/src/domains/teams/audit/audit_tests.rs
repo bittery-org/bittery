@@ -762,7 +762,7 @@ async fn the_log_and_the_links_of_a_member_leave_out_their_personal_vault() {
         send(
             Method::PUT,
             "vaults/diary_vault",
-            json!({ "name": "Diary", "vaultType": "personal", "encryptedVaultKey": own_vault_key("wrapped"), "icon": "lock" }),
+            json!({ "name": "Diary", "vaultType": "personal", "encryptedVaultKey": own_vault_key("diary_vault", member, 1), "icon": "lock" }),
         )
         .await;
         send(

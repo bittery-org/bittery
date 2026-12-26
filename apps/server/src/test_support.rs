@@ -796,15 +796,17 @@ pub(crate) fn vault_key_for_member(name: &str) -> String {
     format!("BWK1-{}", STANDARD.encode(bytes_of::<1168>(name)))
 }
 
-/// The same for the one that an owner keeps.
-pub(crate) fn own_vault_key(name: &str) -> String {
+/// The same for the one that an owner keeps, which names what it is for.
+pub(crate) fn own_vault_key(vault_id: &str, user_id: &str, key_version: i32) -> String {
+    let context = VaultKeyWrapContext::new(vault_id, user_id, key_version as u64);
+    let name = format!("{context:?}");
     let wrapped = WrappedVaultKeyData {
         encrypted: EncryptedData {
-            ciphertext: STANDARD.encode(bytes_of::<60>(name)),
-            iv: STANDARD.encode(bytes_of::<12>(name)),
+            ciphertext: STANDARD.encode(bytes_of::<60>(&name)),
+            iv: STANDARD.encode(bytes_of::<12>(&name)),
             algorithm: "AES-GCM-AAD-V1".into(),
         },
-        context: VaultKeyWrapContext::new("test-vault", "test-user", 1),
+        context,
     };
     serde_json::to_string(&wrapped).expect("a wrapped key should serialize")
 }

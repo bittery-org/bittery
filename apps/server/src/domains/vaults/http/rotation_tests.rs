@@ -4,6 +4,8 @@ use serde_json::{json, Value};
 use sqlx::{query, query_as, query_scalar, PgPool};
 
 use crate::http::limits::ITEM_CIPHERTEXT_BYTES;
+use bittery_crypto_core::{VaultKeyWrapContext, WrappedVaultKeyData};
+
 use crate::test_support::{
     assign_user_to_team, authenticated_json_headers, overtaken_by, own_vault_key, seed_item,
     seed_team, seed_user, seed_vault, seed_vault_key, vault_key_for_member, with_api_test_app,
@@ -113,7 +115,8 @@ fn file_output(envelope_version: i32) -> Value {
 /// The new key for this person, as `user` wraps it.
 fn new_key(id: &str, user: &str) -> String {
     match id == user {
-        true => own_vault_key(id),
+        // A plan replaces version 1.
+        true => own_vault_key("vault", id, 2),
         false => vault_key_for_member(id),
     }
 }
@@ -185,6 +188,14 @@ async fn an_owner_or_admin_replaces_the_key_and_leaves_every_content_version_alo
                     format!("reader:{}", new_key("reader", user)),
                 ]
             );
+            // Whoever replaced the key has to be able to open it.
+            let own: String = query_scalar("SELECT encrypted_vault_key FROM vault_key WHERE vault_id = 'vault' AND user_id = $1")
+                .bind(user)
+                .fetch_one(&app.pool)
+                .await
+                .unwrap();
+            let own: WrappedVaultKeyData = serde_json::from_str(&own).unwrap();
+            assert_eq!(own.context, VaultKeyWrapContext::new("vault", user, 2));
             let events: i64 = query_scalar(
                 "SELECT COUNT(*) FROM sync_event WHERE event_type = 'vault_key_rotated' AND vault_id = 'vault'",
             )
@@ -411,7 +422,7 @@ async fn outputs_must_fit_the_plan() {
                 "member",
                 output(
                     "member",
-                    json!({ "encryptedVaultKey": own_vault_key("member") }),
+                    json!({ "encryptedVaultKey": own_vault_key("vault", "member", 2) }),
                 ),
                 StatusCode::BAD_REQUEST,
             ),

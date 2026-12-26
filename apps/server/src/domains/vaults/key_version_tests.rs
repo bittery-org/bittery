@@ -12,6 +12,7 @@ use crate::test_support::{
 };
 
 const TEAM_VAULT: &str = "vault_main_team_vault";
+const OWNER: &str = "vault_owner_user";
 const REPLACED: &str = "UPDATE vault SET key_version = key_version + 1";
 const FILE_SIZE: i32 = 12;
 
@@ -68,7 +69,7 @@ impl Write {
         };
         let credentials = json!({
             "srpSalt": "aa", "srpVerifier": "bb", "encryptedPrivateKey": "private",
-            "encryptedVaultKeys": [{ "vaultId": TEAM_VAULT, "encryptedVaultKey": own_vault_key(KEPT), "vaultKeyVersion": key_version }],
+            "encryptedVaultKeys": [{ "vaultId": TEAM_VAULT, "encryptedVaultKey": own_vault_key(TEAM_VAULT, OWNER, key_version), "vaultKeyVersion": key_version }],
             "kdfParams": { "schemaVersion": 1, "algorithm": "pbkdf2-sha256", "iterations": 600000 }
         });
         let mut account = credentials;
@@ -159,7 +160,7 @@ impl Write {
     }
 
     async fn send(self, app: &ApiTestApp, key_version: i32, grant: &Value) -> ApiTestResponse {
-        let session = app.issue_session("vault_owner_user").await;
+        let session = app.issue_session(OWNER).await;
         let mut headers = authenticated_json_headers(&session.token);
         if self.is_operation() {
             headers.insert("idempotency-key", HeaderValue::from_static("operation-1"));
@@ -174,13 +175,16 @@ impl Write {
 async fn kept(pool: &PgPool) -> i64 {
     query_scalar(
         "SELECT (SELECT COUNT(*) FROM item WHERE encrypted_data = $1)
-              + (SELECT COUNT(*) FROM vault_key WHERE encrypted_vault_key IN ($2, $3))
+              + (SELECT COUNT(*) FROM vault_key WHERE encrypted_vault_key = ANY($2))
               + (SELECT COUNT(*) FROM item_attachment WHERE $1 IN (encrypted_attachment_key, encrypted_name))
               + (SELECT COUNT(*) FROM pending_attachment_upload WHERE consumed_at IS NULL)",
     )
     .bind(KEPT)
-    .bind(own_vault_key(KEPT))
-    .bind(vault_key_for_member(KEPT))
+    .bind([
+        own_vault_key(TEAM_VAULT, OWNER, 1),
+        own_vault_key(TEAM_VAULT, OWNER, 2),
+        vault_key_for_member(KEPT),
+    ])
     .fetch_one(pool)
     .await
     .unwrap()

@@ -81,7 +81,8 @@ mod tests {
 
     #[test]
     fn a_wrapped_key_counts_only_where_its_form_belongs() {
-        let (own, for_member) = (own_vault_key("key"), vault_key_for_member("key"));
+        let own = own_vault_key("vault-1", "user-1", 1);
+        let for_member = vault_key_for_member("key");
         assert!(validate_own_vault_key(&own).is_ok());
         assert!(validate_vault_key_for_member(&for_member).is_ok());
         assert!(validate_own_vault_key(&for_member).is_err());
@@ -91,8 +92,7 @@ mod tests {
             assert!(validate_vault_key_for_member(foreign).is_err(), "{foreign}");
         }
         let long_id = "v".repeat(ENCRYPTED_VAULT_KEY_MAX_BYTES);
-        let long = own.replace("test-vault", &long_id);
-        assert!(validate_own_vault_key(&long).is_err());
+        assert!(validate_own_vault_key(&own_vault_key(&long_id, "user-1", 1)).is_err());
     }
 
     #[test]

@@ -63,7 +63,6 @@ pub(super) struct AuthCryptoFixture {
     pub(super) encrypted_master_key: String,
     pub(super) recovery_key_hint: String,
     pub(super) recovery_key_proof: String,
-    pub(super) encrypted_vault_key: String,
 }
 
 pub(super) struct AuthAccountFixture {
@@ -371,14 +370,15 @@ async fn auth_invited_signup_handles_missing_and_valid_invitations() {
             let missing_crypto =
                 build_auth_crypto_fixture("invitation-missing", "invite-missing-pass");
 
+            let (user_id, vault_id) = signup_ids();
             let missing = app
                 .api_json(
                     Method::POST,
                     "/api/v1/auth/signups",
                     Some(json!({
                         "invitationToken": build_valid_token("missing_invite"),
-"userId": uuid::Uuid::new_v4().to_string(),
-        "vaultId": uuid::Uuid::new_v4().to_string(),
+"userId": user_id,
+        "vaultId": vault_id,
         "vaultName": "Personal",
                         "email": fixture.invited_email,
                         "name": "Invited User",
@@ -390,7 +390,7 @@ async fn auth_invited_signup_handles_missing_and_valid_invitations() {
                         "encryptedMasterKey": missing_crypto.encrypted_master_key,
                         "recoveryKeyHint": missing_crypto.recovery_key_hint,
                         "recoveryKeyProof": missing_crypto.recovery_key_proof,
-                        "encryptedVaultKey": missing_crypto.encrypted_vault_key,
+                        "encryptedVaultKey": own_vault_key(&vault_id, &user_id, 1),
                         "kdfParams": floor_kdf_params_json(),
                     })),
                     unauthenticated_json_headers(),
@@ -405,14 +405,15 @@ async fn auth_invited_signup_handles_missing_and_valid_invitations() {
 
             let crypto = build_auth_crypto_fixture("invitation-success", "invite-success-pass");
 
+            let (user_id, vault_id) = signup_ids();
             let signup = app
                 .api_json(
                     Method::POST,
                     "/api/v1/auth/signups",
                     Some(json!({
                         "invitationToken": fixture.invitation_token,
-"userId": uuid::Uuid::new_v4().to_string(),
-        "vaultId": uuid::Uuid::new_v4().to_string(),
+"userId": user_id,
+        "vaultId": vault_id,
         "vaultName": "Personal",
                         "email": fixture.invited_email,
                         "name": "Invited User",
@@ -424,7 +425,7 @@ async fn auth_invited_signup_handles_missing_and_valid_invitations() {
                         "encryptedMasterKey": crypto.encrypted_master_key,
                         "recoveryKeyHint": crypto.recovery_key_hint,
                         "recoveryKeyProof": crypto.recovery_key_proof,
-                        "encryptedVaultKey": crypto.encrypted_vault_key,
+                        "encryptedVaultKey": own_vault_key(&vault_id, &user_id, 1),
                         "kdfParams": floor_kdf_params_json(),
                     })),
                     unauthenticated_json_headers(),
@@ -452,13 +453,14 @@ async fn an_invited_signup_checks_the_invitation_when_its_turn_comes() {
     with_api_test_app("auth_invited_signup_order", |app| async move {
         let fixture = build_auth_invitation_fixture(&app.pool, "order").await;
         let crypto = build_auth_crypto_fixture("invitation-order", "invite-order-pass");
+        let (user_id, vault_id) = signup_ids();
         let signup = app.api_json(
             Method::POST,
             "/api/v1/auth/signups",
             Some(json!({
                     "invitationToken": fixture.invitation_token,
-            "userId": uuid::Uuid::new_v4().to_string(),
-            "vaultId": uuid::Uuid::new_v4().to_string(),
+            "userId": user_id,
+            "vaultId": vault_id,
             "vaultName": "Personal",
                     "email": fixture.invited_email,
                     "name": "Invited User",
@@ -470,7 +472,7 @@ async fn an_invited_signup_checks_the_invitation_when_its_turn_comes() {
                     "encryptedMasterKey": crypto.encrypted_master_key,
                     "recoveryKeyHint": crypto.recovery_key_hint,
                     "recoveryKeyProof": crypto.recovery_key_proof,
-                    "encryptedVaultKey": crypto.encrypted_vault_key,
+                    "encryptedVaultKey": own_vault_key(&vault_id, &user_id, 1),
                     "kdfParams": floor_kdf_params_json(),
                 })),
             unauthenticated_json_headers(),
@@ -559,6 +561,10 @@ async fn auth_recovery_flow_verifies_codes_returns_data_and_resets_password() {
                 "Invalid recovery session",
             );
 
+            // Its key is wrapped for the public key, so a new master password does not touch it.
+            seed_vault(&app.pool, "shared", "Shared", "team", &fixture.user_id, None).await;
+            let shared = vault_key_for_member("shared");
+            seed_vault_key(&app.pool, "shared-key", "shared", &fixture.user_id, &shared, "member").await;
             let recovery_data = app
                 .api_json(
                     Method::POST,
@@ -569,11 +575,9 @@ async fn auth_recovery_flow_verifies_codes_returns_data_and_resets_password() {
                 .await;
             recovery_data.assert_contract_status();
             assert_eq!(recovery_data.body["userId"], json!(fixture.user_id));
-            assert!(recovery_data.body["vaultKeys"]
-                .as_array()
-                .expect("vault keys should be an array")
-                .iter()
-                .any(|entry| entry["vaultId"] == json!(fixture.vault_id)));
+            let sent = recovery_data.body["vaultKeys"].as_array().unwrap();
+            let sent: Vec<_> = sent.iter().map(|key| &key["vaultId"]).collect();
+            assert_eq!(sent, [&json!(fixture.vault_id)]);
 
             let next_crypto = build_auth_crypto_fixture("recovery-reset", "reset-password-123");
             let rejected_reset = app
@@ -622,7 +626,7 @@ async fn auth_recovery_flow_verifies_codes_returns_data_and_resets_password() {
                         "secretKeyHint": next_crypto.secret_key_hint,
                         "encryptedVaultKeys": [{
                             "vaultId": fixture.vault_id,
-                            "encryptedVaultKey": own_vault_key("outdated"),
+                            "encryptedVaultKey": own_vault_key(&fixture.vault_id, &fixture.user_id, 2),
                             "vaultKeyVersion": 2
                         }],
                         "kdfParams": floor_kdf_params_json(),
@@ -649,7 +653,7 @@ async fn auth_recovery_flow_verifies_codes_returns_data_and_resets_password() {
                         "secretKeyHint": next_crypto.secret_key_hint,
                         "encryptedVaultKeys": [{
                             "vaultId": fixture.vault_id,
-                            "encryptedVaultKey": own_vault_key("rotated-recovery-vault-key"), "vaultKeyVersion": 1
+                            "encryptedVaultKey": own_vault_key(&fixture.vault_id, &fixture.user_id, 1), "vaultKeyVersion": 1
                         }],
                         "kdfParams": floor_kdf_params_json(),
                     })),
@@ -715,7 +719,7 @@ async fn auth_account_mutations_update_credentials_and_revoke_sessions() {
                         "encryptedPrivateKey": update_crypto.encrypted_private_key,
                         "encryptedVaultKeys": [{
                             "vaultId": fixture.vault_id,
-                            "encryptedVaultKey": own_vault_key("updated-vault-key"), "vaultKeyVersion": 1
+                            "encryptedVaultKey": own_vault_key(&fixture.vault_id, &fixture.user_id, 1), "vaultKeyVersion": 1
                         }],
                         "kdfParams": floor_kdf_params_json(),
                     })),
@@ -774,7 +778,7 @@ async fn auth_account_mutations_update_credentials_and_revoke_sessions() {
                         "encryptedPrivateKey": change_crypto.encrypted_private_key,
                         "encryptedVaultKeys": [{
                             "vaultId": fixture.vault_id,
-                            "encryptedVaultKey": own_vault_key("password-rotated-vault-key"), "vaultKeyVersion": 1
+                            "encryptedVaultKey": own_vault_key(&fixture.vault_id, &fixture.user_id, 1), "vaultKeyVersion": 1
                         }],
                         "kdfParams": floor_kdf_params_json(),
                     })),
@@ -826,7 +830,7 @@ async fn auth_account_mutations_update_credentials_and_revoke_sessions() {
                         "encryptedPrivateKey": regenerate_crypto.encrypted_private_key,
                         "encryptedVaultKeys": [{
                             "vaultId": fixture.vault_id,
-                            "encryptedVaultKey": own_vault_key("secret-key-rotated-vault-key"), "vaultKeyVersion": 1
+                            "encryptedVaultKey": own_vault_key(&fixture.vault_id, &fixture.user_id, 1), "vaultKeyVersion": 1
                         }],
                         "kdfParams": floor_kdf_params_json(),
                     })),
@@ -889,7 +893,7 @@ async fn a_credential_change_needs_a_recent_sign_in() {
                 "srpSalt": next.srp_salt,
                 "srpVerifier": next.srp_verifier,
                 "encryptedPrivateKey": next.encrypted_private_key,
-                "encryptedVaultKeys": [{ "vaultId": fixture.vault_id, "encryptedVaultKey": own_vault_key("rewrapped"), "vaultKeyVersion": 1 }],
+                "encryptedVaultKeys": [{ "vaultId": fixture.vault_id, "encryptedVaultKey": own_vault_key(&fixture.vault_id, &fixture.user_id, 1), "vaultKeyVersion": 1 }],
                 "kdfParams": floor_kdf_params_json(),
             });
             body.as_object_mut()
@@ -997,7 +1001,7 @@ async fn a_change_that_cannot_be_logged_did_not_happen() {
             "srpSalt": next.srp_salt,
             "srpVerifier": next.srp_verifier,
             "encryptedPrivateKey": next.encrypted_private_key,
-            "encryptedVaultKeys": [{ "vaultId": fixture.vault_id, "encryptedVaultKey": own_vault_key("rewrapped"), "vaultKeyVersion": 1 }],
+            "encryptedVaultKeys": [{ "vaultId": fixture.vault_id, "encryptedVaultKey": own_vault_key(&fixture.vault_id, &fixture.user_id, 1), "vaultKeyVersion": 1 }],
             "kdfParams": floor_kdf_params_json(),
         });
         let recovery_key = json!({ "encryptedMasterKey": "sealed", "recoveryKeyHint": "R1-ABCDEF", "recoveryKeyProof": "ab".repeat(32) });
@@ -2670,7 +2674,7 @@ async fn recover(
             "currentRecoveryKeyProof": recovery_key_proof(current),
             "secretKeyHint": crypto.secret_key_hint,
             "encryptedVaultKeys": [{
-                "vaultId": fixture.vault_id, "encryptedVaultKey": own_vault_key("wrapped"), "vaultKeyVersion": 1
+                "vaultId": fixture.vault_id, "encryptedVaultKey": own_vault_key(&fixture.vault_id, &fixture.user_id, 1), "vaultKeyVersion": 1
             }],
             "kdfParams": floor_kdf_params_json(),
         })),
@@ -2748,7 +2752,6 @@ pub(super) fn build_auth_crypto_fixture(label: &str, auth_password: &str) -> Aut
         encrypted_master_key: format!("encrypted-master-key-{label}"),
         recovery_key_hint: format!("recovery-key-hint-{label}"),
         recovery_key_proof: recovery_key_proof(label),
-        encrypted_vault_key: own_vault_key(label),
     }
 }
 
@@ -2885,7 +2888,7 @@ pub(super) async fn build_seeded_auth_account_fixture(
         &format!("auth_vault_key_{label}"),
         &vault_id,
         &user_id,
-        "seed-encrypted-vault-key",
+        &own_vault_key(&vault_id, &user_id, 1),
         "owner",
     )
     .await;
@@ -3558,10 +3561,17 @@ async fn request_recovery_verification_limits_one_ip_across_rotating_emails() {
     .await;
 }
 
+/// A new User and their first Vault.
+pub(super) fn signup_ids() -> (String, String) {
+    let new = || uuid::Uuid::new_v4().to_string();
+    (new(), new())
+}
+
 fn signup_params(crypto: &AuthCryptoFixture, email: &str) -> serde_json::Value {
+    let (user_id, vault_id) = signup_ids();
     json!({
-        "userId": uuid::Uuid::new_v4().to_string(),
-        "vaultId": uuid::Uuid::new_v4().to_string(),
+        "userId": user_id,
+        "vaultId": vault_id,
         "vaultName": "Personal",
         "email": email,
         "name": "Rate Limit Signup",
@@ -3573,7 +3583,7 @@ fn signup_params(crypto: &AuthCryptoFixture, email: &str) -> serde_json::Value {
         "encryptedMasterKey": crypto.encrypted_master_key,
         "recoveryKeyHint": crypto.recovery_key_hint,
         "recoveryKeyProof": crypto.recovery_key_proof,
-        "encryptedVaultKey": crypto.encrypted_vault_key,
+        "encryptedVaultKey": own_vault_key(&vault_id, &user_id, 1),
         "kdfParams": floor_kdf_params_json(),
     })
 }
@@ -4056,7 +4066,7 @@ pub(super) async fn credential_change(
         "srpSalt": next.srp_salt,
         "srpVerifier": next.srp_verifier,
         "encryptedPrivateKey": next.encrypted_private_key,
-        "encryptedVaultKeys": [{ "vaultId": fixture.vault_id, "encryptedVaultKey": own_vault_key("rewrapped"), "vaultKeyVersion": 1 }],
+        "encryptedVaultKeys": [{ "vaultId": fixture.vault_id, "encryptedVaultKey": own_vault_key(&fixture.vault_id, &fixture.user_id, 1), "vaultKeyVersion": 1 }],
         "kdfParams": floor_kdf_params_json(),
     });
     if change == "recovery" {
@@ -4159,7 +4169,7 @@ async fn a_change_that_leaves_an_own_vault_key_behind_is_refused() {
             assert_eq!(state().await, before, "{change}");
 
             body["encryptedVaultKeys"].as_array_mut().unwrap().push(
-                json!({ "vaultId": "created_vault", "encryptedVaultKey": own_vault_key("rewrapped too"), "vaultKeyVersion": 1 }),
+                json!({ "vaultId": "created_vault", "encryptedVaultKey": own_vault_key("created_vault", &fixture.user_id, 1), "vaultKeyVersion": 1 }),
             );
             let complete = app.api_json(Method::POST, &path, Some(body), headers).await;
 
@@ -4171,7 +4181,8 @@ async fn a_change_that_leaves_an_own_vault_key_behind_is_refused() {
             .fetch_all(&app.pool)
             .await
             .unwrap();
-            let rewrapped = ["rewrapped", "rewrapped too"].map(own_vault_key);
+            let vaults = [&*fixture.vault_id, "created_vault"];
+            let rewrapped = vaults.map(|vault| own_vault_key(vault, &fixture.user_id, 1));
             assert_eq!(keys[..2], rewrapped, "{change}");
             assert_eq!(keys[2..], ["c2hhcmVk"], "{change}");
         })
@@ -4185,7 +4196,7 @@ async fn requests_that_wait_behind_a_credential_change_are_refused() {
     let late_requests = [
         (
             "/api/v1/vaults/late_vault",
-            json!({ "name": "Late", "vaultType": "personal", "encryptedVaultKey": own_vault_key("late"), "icon": "lock" }),
+            json!({ "name": "Late", "vaultType": "personal", "encryptedVaultKey": own_vault_key("late_vault", "auth_user_waiting", 1), "icon": "lock" }),
         ),
         (
             "/api/v1/users/me/recovery-key",
@@ -4686,7 +4697,7 @@ async fn change_password_rolls_back_credentials_and_vault_keys_after_late_failur
                     "encryptedPrivateKey": next.encrypted_private_key,
                     "encryptedVaultKeys": [{
                         "vaultId": "kdf_rollback_vault",
-                        "encryptedVaultKey": own_vault_key("replacement-vault-key"), "vaultKeyVersion": 1,
+                        "encryptedVaultKey": own_vault_key("kdf_rollback_vault", "kdf_rollback_user", 1), "vaultKeyVersion": 1,
                     }],
                     "kdfParams": floor_kdf_params_json(),
                 })), authenticated_json_headers(&session.token))
