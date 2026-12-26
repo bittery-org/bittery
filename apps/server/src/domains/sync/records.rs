@@ -78,7 +78,8 @@ pub async fn begin_consistent_read(pool: &PgPool) -> Result<Transaction<'_, Post
 /// The event log as it is now.
 #[derive(FromRow)]
 pub struct SyncHistory {
-    /// `./bittery restore` makes a new one.
+    /// `./bittery restore` makes a new one, and no place from before counts any more. A Device can already
+    /// have something whose event it has not read yet.
     id: String,
     /// Up to here the events are gone.
     pruned_through: i64,
@@ -99,7 +100,7 @@ pub struct SyncPlace {
 
 pub enum FoundPlace {
     Here(SyncPlace),
-    /// The Server does not keep events for so long, or it was restored from a backup and never had this one.
+    /// The Server does not keep events for so long, or it was restored from a backup.
     Gone {
         was_restored: bool,
     },
@@ -125,11 +126,6 @@ impl SyncHistory {
         }
     }
 
-    pub fn is_current(&self, cursor: &str) -> bool {
-        let rest = cursor.strip_prefix(&self.id);
-        rest.is_some_and(|rest| rest.starts_with('_'))
-    }
-
     pub async fn find(
         &self,
         connection: &mut PgConnection,
@@ -145,7 +141,10 @@ impl SyncHistory {
                 was_restored: false,
             });
         };
-        let is_here = if event_id == BEFORE_ALL_EVENTS {
+        let is_another_history = history != self.id;
+        let is_here = if is_another_history {
+            false
+        } else if event_id == BEFORE_ALL_EVENTS {
             seq == self.pruned_through
         } else {
             query_scalar("SELECT EXISTS (SELECT 1 FROM sync_event WHERE seq = $1 AND id = $2)")
@@ -162,7 +161,7 @@ impl SyncHistory {
             })
         } else {
             FoundPlace::Gone {
-                was_restored: seq > self.pruned_through || history != self.id,
+                was_restored: is_another_history || seq > self.pruned_through,
             }
         })
     }

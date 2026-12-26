@@ -79,10 +79,14 @@ that. If the Server has exactly this event, the Device goes on from there. If it
 or none yet, it was restored from a backup, in whichever way, and the answer says so with `wasRestored`. Then
 the Device compares, and keeps what the Server has lost. The answer also names the place before the whole log,
 so the Device reads there what somebody has ended since the restore, and does not keep that. If the number is
-older than the log, the Device loads everything again, and what is missing was deleted. `./bittery restore` also
-gives the log a new ID with `UPDATE sync_history SET id = DEFAULT`, which stands in every place. So the Server
-knows even about a number older than the log that it was restored. Every deletion has to write an event, because
-a Device takes whatever is missing without one for lost.
+older than the log, the Device loads everything again, and what is missing was deleted. Every deletion has to
+write an event, because a Device takes whatever is missing without one for lost.
+
+`./bittery restore` also gives the log a new ID with `UPDATE sync_history SET id = DEFAULT`, which stands in every
+place. A place with another ID is answered with `wasRestored`, even if its event is still there. A Device can
+already have something whose event it has not read yet: the Server confirmed its change after the backup was made,
+and the Device has read only up to an event before it. So after `./bittery restore` every Device compares
+everything once.
 
 `GET /api/meta` advertises supported API majors, preferred major, capabilities and protocol
 limits. `/api/v1` is additive and independent of the product release number. Future
