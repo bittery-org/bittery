@@ -110,7 +110,7 @@ impl Write {
             Self::Grant => (
                 Method::POST,
                 "/api/v1/items/vault_active_item/attachment-uploads".into(),
-                json!({ "vaultId": TEAM_VAULT, "vaultKeyVersion": key_version, "fileName": "file.enc", "contentType": "application/octet-stream", "fileSize": FILE_SIZE }),
+                json!({ "vaultId": TEAM_VAULT, "vaultKeyVersion": key_version, "contentType": "application/octet-stream", "fileSize": FILE_SIZE }),
             ),
             Self::Register => (
                 Method::POST,

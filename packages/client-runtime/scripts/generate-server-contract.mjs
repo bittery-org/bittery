@@ -486,12 +486,22 @@ function renderSchema(name, schema) {
 			return [...rename, `    pub ${rustField}: ${type},`].join("\n");
 		},
 	);
+	// A client refuses what is over the limit before it sends anything.
+	const limits = Object.entries(schema.properties ?? {})
+		.filter(([, fieldSchema]) => fieldSchema.maximum !== undefined)
+		.map(
+			([field, fieldSchema]) =>
+				`    pub const MAX_${snakeCase(field).toUpperCase()}: ${rustType(fieldSchema, name, field)} = ${fieldSchema.maximum};`,
+		);
 	return [
 		"#[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]",
 		"#[serde(deny_unknown_fields)]",
 		`pub struct ${rustTypeName(name)} {`,
 		...fields,
 		"}",
+		...(limits.length > 0
+			? ["", `impl ${rustTypeName(name)} {`, ...limits, "}"]
+			: []),
 	].join("\n");
 }
 

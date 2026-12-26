@@ -1,6 +1,6 @@
 use super::*;
 
-#[utoipa::path(post, path = "/items/{itemId}/attachment-uploads", operation_id = "createAttachmentUpload", tag = "attachments", params(("itemId" = String, Path)), request_body = AttachmentUploadBody, responses((status = 200, description = "Success", body = AttachmentUploadResponse), VaultErrorResponses))]
+#[utoipa::path(post, path = "/items/{itemId}/attachment-uploads", operation_id = "createAttachmentUpload", tag = "attachments", params(("itemId" = String, Path)), request_body = AttachmentUploadBody, responses((status = 200, description = "Success", body = AttachmentUploadResponse), (status = 429, description = "Too many uploads are open", body = crate::http::dto::ProblemDetails, content_type = "application/problem+json", headers(("Retry-After" = String, description = "Seconds before retrying"))), VaultErrorResponses))]
 pub(super) async fn create_attachment_upload(
     State(state): State<AppState>,
     auth: AuthenticatedRequest,
@@ -11,13 +11,11 @@ pub(super) async fn create_attachment_upload(
     let result = vault::create_vault_attachment_upload(
         pool,
         state.object_storage.as_ref(),
-        &state.config.storage.attachment_upload_secret,
         &auth.session.user_id,
         vault::CreateAttachmentUploadInput {
             item_id,
             vault_id: body.vault_id,
             vault_key_version: body.vault_key_version,
-            file_name: body.file_name,
             content_type: body.content_type,
             file_size: body.file_size,
         },
@@ -41,7 +39,6 @@ pub(super) async fn create_attachment(
     let result = vault::create_vault_attachment(
         pool,
         state.object_storage.as_ref(),
-        &state.config.storage.attachment_upload_secret,
         &auth.session.user_id,
         auth.effective_client_id().as_deref(),
         vault::CreateAttachmentInput {

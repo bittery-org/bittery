@@ -593,7 +593,8 @@ fn an_upload_has_as_long_as_a_slow_line_needs() {
     assert_eq!(minutes(1_000), 15);
     // 100 MiB at 32 KiB a second take 53 minutes.
     assert_eq!(minutes(100 * 1024 * 1024), 15 + 53);
-    assert!(attachment_upload_lifetime(i32::MAX) < time::Duration::days(1));
+    let largest = encrypted_attachment_storage_size(crate::http::limits::FILE_BYTES);
+    assert!(attachment_upload_lifetime(largest) < time::Duration::hours(2));
 }
 
 #[tokio::test]
@@ -4594,7 +4595,6 @@ async fn vault_attachment_handlers_cover_presign_and_access_paths() {
                     ("BITTERY_STORAGE_SECRET_ACCESS_KEY", "test-secret-key"),
                     ("BITTERY_STORAGE_REGION", "auto"),
                     ("BITTERY_STORAGE_CDN_URL", "https://cdn.example.invalid/assets"),
-                    ("BITTERY_ATTACHMENT_UPLOAD_SECRET", "test-attachment-secret"),
                 ],
             )
         },
@@ -4606,7 +4606,7 @@ async fn vault_attachment_handlers_cover_presign_and_access_paths() {
 				let member_headers = authenticated_json_headers(&member_session.token);
 
 				let invalid_attachment_upload_response = app
-					.api_json(Method::POST, &format!("/api/v1/items/{}/attachment-uploads", fixture.active_item_id), Some(json!({ "vaultId": fixture.main_vault_id, "vaultKeyVersion": 1, "fileName": "   ", "contentType": "application/octet-stream", "fileSize": 4 })), owner_headers.clone())
+					.api_json(Method::POST, &format!("/api/v1/items/{}/attachment-uploads", fixture.active_item_id), Some(json!({ "vaultId": fixture.main_vault_id, "vaultKeyVersion": 1, "contentType": "   ", "fileSize": 4 })), owner_headers.clone())
 					.await;
 				invalid_attachment_upload_response.assert_contract_status();
 				assert_handler_error(
@@ -4616,7 +4616,7 @@ async fn vault_attachment_handlers_cover_presign_and_access_paths() {
 				);
 
 				let attachment_upload_response = app
-					.api_json(Method::POST, &format!("/api/v1/items/{}/attachment-uploads", fixture.active_item_id), Some(json!({ "vaultId": fixture.main_vault_id, "vaultKeyVersion": 1, "fileName": "attachment.bin", "contentType": "application/octet-stream", "fileSize": 4 })), owner_headers.clone())
+					.api_json(Method::POST, &format!("/api/v1/items/{}/attachment-uploads", fixture.active_item_id), Some(json!({ "vaultId": fixture.main_vault_id, "vaultKeyVersion": 1, "contentType": "application/octet-stream", "fileSize": 4 })), owner_headers.clone())
 					.await;
 				attachment_upload_response.assert_contract_status();
 				let attachment_upload_key = attachment_upload_response.body["key"]
@@ -4654,7 +4654,7 @@ async fn vault_attachment_handlers_cover_presign_and_access_paths() {
 				assert_handler_error(
 					&create_attachment_response.body,
 					"BAD_REQUEST",
-					"Invalid or expired attachment upload key",
+					"Invalid or expired attachment upload reservation",
 				);
 
 				let list_attachments_response = app

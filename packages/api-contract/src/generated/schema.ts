@@ -1478,7 +1478,6 @@ export interface components {
         };
         readonly AttachmentUploadBody: {
             readonly contentType: string;
-            readonly fileName: string;
             /** Format: int32 */
             readonly fileSize: number;
             readonly vaultId: string;
@@ -4405,6 +4404,17 @@ export interface operations {
             /** @description If-Match is required */
             readonly 428: {
                 headers: {
+                    readonly [name: string]: unknown;
+                };
+                content: {
+                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too many uploads are open */
+            readonly 429: {
+                headers: {
+                    /** @description Seconds before retrying */
+                    readonly "Retry-After"?: string;
                     readonly [name: string]: unknown;
                 };
                 content: {

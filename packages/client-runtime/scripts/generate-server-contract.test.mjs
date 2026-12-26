@@ -168,6 +168,21 @@ test("generated auth requests preserve the established immutable JSON field orde
 	);
 });
 
+test("the largest value of a field is a constant", async () => {
+	const source = await readFile(
+		new URL("../../api-contract/openapi.v1.json", import.meta.url),
+	);
+	const document = JSON.parse(source);
+	const { maximum } =
+		document.components.schemas.AttachmentUploadBody.properties.fileSize;
+	assert.match(
+		generateServerContract(document, source),
+		new RegExp(
+			`impl AttachmentUploadBody \\{\\n    pub const MAX_FILE_SIZE: i32 = ${maximum};`,
+		),
+	);
+});
+
 test("tagged unions reject an optional discriminator", async () => {
 	const source = await readFile(
 		new URL("../../api-contract/openapi.v1.json", import.meta.url),

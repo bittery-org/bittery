@@ -166,7 +166,6 @@ pub struct CreateAttachmentUploadInput {
     pub item_id: String,
     pub vault_id: String,
     pub vault_key_version: i32,
-    pub file_name: String,
     pub content_type: String,
     pub file_size: i32,
 }

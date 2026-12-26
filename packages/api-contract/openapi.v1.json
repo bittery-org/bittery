@@ -2013,6 +2013,24 @@
               }
             }
           },
+          "429": {
+            "description": "Too many uploads are open",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Seconds before retrying"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Internal error",
             "content": {
@@ -13016,7 +13034,6 @@
         "required": [
           "vaultId",
           "vaultKeyVersion",
-          "fileName",
           "contentType",
           "fileSize"
         ],
@@ -13024,12 +13041,11 @@
           "contentType": {
             "type": "string"
           },
-          "fileName": {
-            "type": "string"
-          },
           "fileSize": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "maximum": 104857600,
+            "minimum": 1
           },
           "vaultId": {
             "type": "string"

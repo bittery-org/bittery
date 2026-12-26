@@ -1,13 +1,11 @@
 #[path = "attachment_upload_reservation.rs"]
 mod upload_reservation;
+pub(crate) use upload_reservation::{
+    grant as create_vault_attachment_upload, register as create_vault_attachment,
+};
 
-use std::{collections::HashMap, sync::LazyLock};
+use std::collections::HashMap;
 
-use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
-use hmac::{Hmac, KeyInit, Mac};
-use rand::random;
-use regex::Regex;
-use sha2::Sha256;
 use sqlx::{query, query_as, query_scalar, PgPool};
 use time::OffsetDateTime;
 
@@ -34,13 +32,6 @@ const ATTACHMENT_ENVELOPE_VERSION: i32 = 1;
 /// An Item comes with the names of all its files, so together they have to fit into one answer.
 const FILES_PER_ITEM: i64 = 100;
 
-type HmacSha256 = Hmac<Sha256>;
-
-static ATTACHMENT_UPLOAD_KEY_PATTERN: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^attachments/([^/]+)/([^/]+)/(\d{13})-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})-([A-Za-z0-9_-]{43})-([A-Za-z0-9._-]{1,120})$")
-        .expect("attachment upload key regex should compile")
-});
-
 #[derive(Debug, sqlx::FromRow)]
 struct DbScopedAttachmentAccessRow {
     attachment_id: String,
@@ -57,42 +48,6 @@ struct DbScopedAttachmentAccessRow {
     file_size: i32,
     uploaded_by: String,
     role: VaultRole,
-}
-
-pub(crate) async fn create_vault_attachment_upload(
-    pool: &PgPool,
-    object_storage: &dyn storage::ObjectStorage,
-    attachment_upload_secret: &str,
-    user_id: &str,
-    input: CreateAttachmentUploadInput,
-) -> Result<CreateAttachmentUploadResponse, AppError> {
-    upload_reservation::grant(
-        pool,
-        object_storage,
-        attachment_upload_secret,
-        user_id,
-        input,
-    )
-    .await
-}
-
-pub(crate) async fn create_vault_attachment(
-    pool: &PgPool,
-    object_storage: &dyn storage::ObjectStorage,
-    attachment_upload_secret: &str,
-    user_id: &str,
-    request_client_id: Option<&str>,
-    input: CreateAttachmentInput,
-) -> Result<CreateAttachmentResponse, AppError> {
-    upload_reservation::register(
-        pool,
-        object_storage,
-        attachment_upload_secret,
-        user_id,
-        request_client_id,
-        input,
-    )
-    .await
 }
 
 async fn insert_registered_attachment(
@@ -142,119 +97,6 @@ async fn insert_registered_attachment(
     )
     .await?;
     Ok(())
-}
-
-fn now_unix_ms() -> i64 {
-    (OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000) as i64
-}
-
-fn create_attachment_key(
-    signing_secret: &str,
-    user_id: &str,
-    item_id: &str,
-    file_name: &str,
-    lifetime: time::Duration,
-) -> Result<String, storage::StorageError> {
-    let safe_name = storage::sanitize_file_name(file_name);
-    let upload_id = random_uuid_like();
-    let expires_at_ms = now_unix_ms() + lifetime.whole_milliseconds() as i64;
-    let signature = sign_attachment_upload_intent(
-        signing_secret,
-        &format!("{user_id}:{item_id}:{upload_id}:{expires_at_ms}"),
-    )?;
-    Ok(format!(
-        "attachments/{user_id}/{item_id}/{expires_at_ms}-{upload_id}-{signature}-{safe_name}"
-    ))
-}
-
-fn is_valid_attachment_upload_key(
-    signing_secret: &str,
-    key: &str,
-    user_id: &str,
-    item_id: &str,
-    now_ms: Option<i64>,
-) -> Result<bool, storage::StorageError> {
-    let Some(captures) = ATTACHMENT_UPLOAD_KEY_PATTERN.captures(key) else {
-        return Ok(false);
-    };
-    let key_user_id = captures
-        .get(1)
-        .map(|value| value.as_str())
-        .unwrap_or_default();
-    let key_item_id = captures
-        .get(2)
-        .map(|value| value.as_str())
-        .unwrap_or_default();
-    if key_user_id != user_id || key_item_id != item_id {
-        return Ok(false);
-    }
-    let Some(expires_at_ms) = captures
-        .get(3)
-        .and_then(|value| value.as_str().parse::<i64>().ok())
-    else {
-        return Ok(false);
-    };
-    if expires_at_ms < now_ms.unwrap_or_else(now_unix_ms) {
-        return Ok(false);
-    }
-    let upload_id = captures
-        .get(4)
-        .map(|value| value.as_str())
-        .unwrap_or_default();
-    let signature = captures
-        .get(5)
-        .map(|value| value.as_str())
-        .unwrap_or_default();
-    verify_attachment_upload_intent(
-        signing_secret,
-        &format!("{key_user_id}:{key_item_id}:{upload_id}:{expires_at_ms}"),
-        signature,
-    )
-}
-
-fn attachment_upload_mac(
-    signing_secret: &str,
-    payload: &str,
-) -> Result<HmacSha256, storage::StorageError> {
-    let mut mac = HmacSha256::new_from_slice(signing_secret.as_bytes())
-        .map_err(|error| storage::StorageError::InvalidConfig(error.to_string()))?;
-    mac.update(payload.as_bytes());
-    Ok(mac)
-}
-
-fn sign_attachment_upload_intent(
-    signing_secret: &str,
-    payload: &str,
-) -> Result<String, storage::StorageError> {
-    let mac = attachment_upload_mac(signing_secret, payload)?;
-    Ok(URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes()))
-}
-
-fn verify_attachment_upload_intent(
-    signing_secret: &str,
-    payload: &str,
-    signature: &str,
-) -> Result<bool, storage::StorageError> {
-    let mac = attachment_upload_mac(signing_secret, payload)?;
-    // An undecodable signature is treated exactly like a wrong one.
-    let Ok(tag) = URL_SAFE_NO_PAD.decode(signature) else {
-        return Ok(false);
-    };
-    // `verify_slice` compares the tag in constant time, so validation timing does not depend on how
-    // many leading bytes of a supplied signature happen to be correct.
-    Ok(mac.verify_slice(&tag).is_ok())
-}
-
-fn random_uuid_like() -> String {
-    let bytes = random::<[u8; 16]>();
-    format!(
-        "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
-        bytes[0], bytes[1], bytes[2], bytes[3],
-        bytes[4], bytes[5],
-        bytes[6], bytes[7],
-        bytes[8], bytes[9],
-        bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15],
-    )
 }
 
 pub(crate) async fn list_vault_attachments_page(
@@ -503,8 +345,8 @@ pub(super) fn encrypted_attachment_storage_size(file_size: i32) -> i64 {
 
 /// How long an upload may take, by its encrypted size. The clients allow a slow line one second for
 /// every 32 KiB, so nobody has sent everything and hears then that it was too late.
-pub(super) fn attachment_upload_lifetime(storage_size: i32) -> time::Duration {
-    time::Duration::minutes(15) + time::Duration::seconds(i64::from(storage_size) / (32 * 1024))
+pub(super) fn attachment_upload_lifetime(storage_size: i64) -> time::Duration {
+    time::Duration::minutes(15) + time::Duration::seconds(storage_size / (32 * 1024))
 }
 
 async fn load_attachment_access<'e>(
@@ -521,107 +363,4 @@ async fn load_attachment_access<'e>(
 	.await
 	.map_err(|error| database_error(error, "Failed to load attachment"))?
         .ok_or_else(|| AppError::not_found("Attachment not found"))
-}
-
-#[cfg(test)]
-mod capability_token_tests {
-    use super::{
-        create_attachment_key, is_valid_attachment_upload_key, now_unix_ms,
-        sign_attachment_upload_intent,
-    };
-
-    const ATTACHMENT_TEST_SECRET: &str = "attachment-test-secret";
-
-    #[test]
-    fn attachment_upload_key_validation_round_trips() {
-        let key = create_attachment_key(
-            ATTACHMENT_TEST_SECRET,
-            "user_123",
-            "item_456",
-            "secret file.enc",
-            time::Duration::minutes(15),
-        )
-        .expect("attachment key should be created");
-
-        assert!(is_valid_attachment_upload_key(
-            ATTACHMENT_TEST_SECRET,
-            &key,
-            "user_123",
-            "item_456",
-            None,
-        )
-        .expect("validation should succeed"));
-        assert!(!is_valid_attachment_upload_key(
-            ATTACHMENT_TEST_SECRET,
-            &key,
-            "user_123",
-            "other_item",
-            None,
-        )
-        .expect("validation should succeed"));
-    }
-
-    #[test]
-    fn attachment_upload_key_signature_checks_accept_only_the_expected_tag() {
-        const UPLOAD_ID: &str = "00000000-0000-0000-0000-000000000000";
-
-        let now_ms = now_unix_ms();
-        let expires_at_ms = now_ms + 60_000;
-        let build_key = |signature: &str| {
-            format!(
-                "attachments/user_123/item_456/{expires_at_ms}-{UPLOAD_ID}-{signature}-file.enc"
-            )
-        };
-
-        let valid_signature = sign_attachment_upload_intent(
-            ATTACHMENT_TEST_SECRET,
-            &format!("user_123:item_456:{UPLOAD_ID}:{expires_at_ms}"),
-        )
-        .expect("signature should be created");
-        assert!(is_valid_attachment_upload_key(
-            ATTACHMENT_TEST_SECRET,
-            &build_key(&valid_signature),
-            "user_123",
-            "item_456",
-            Some(now_ms),
-        )
-        .expect("validation should succeed"));
-
-        let foreign_signature = sign_attachment_upload_intent(
-            ATTACHMENT_TEST_SECRET,
-            &format!("user_123:other_item:{UPLOAD_ID}:{expires_at_ms}"),
-        )
-        .expect("signature should be created");
-        assert!(!is_valid_attachment_upload_key(
-            ATTACHMENT_TEST_SECRET,
-            &build_key(&foreign_signature),
-            "user_123",
-            "item_456",
-            Some(now_ms),
-        )
-        .expect("validation should succeed"));
-
-        // Set the discarded trailing bits of the final base64url symbol: the tag bytes would be
-        // unchanged, so this only fails validation because decoding rejects it.
-        const URL_SAFE_ALPHABET: &[u8] =
-            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-        let last_symbol = valid_signature.as_bytes()[valid_signature.len() - 1];
-        let last_index = URL_SAFE_ALPHABET
-            .iter()
-            .position(|symbol| *symbol == last_symbol)
-            .expect("signature should be base64url");
-        let malformed_signature = format!(
-            "{}{}",
-            &valid_signature[..valid_signature.len() - 1],
-            URL_SAFE_ALPHABET[last_index + 1] as char,
-        );
-        assert!(!is_valid_attachment_upload_key(
-            ATTACHMENT_TEST_SECRET,
-            &build_key(&malformed_signature),
-            "user_123",
-            "item_456",
-            Some(now_ms),
-        )
-        .expect("malformed signatures should not error"));
-    }
 }

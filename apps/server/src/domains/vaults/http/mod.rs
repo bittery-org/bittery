@@ -217,8 +217,8 @@ struct AttachmentUploadBody {
     vault_id: String,
     #[schema(minimum = 1)]
     vault_key_version: i32,
-    file_name: String,
     content_type: String,
+    #[schema(minimum = 1, maximum = 104857600)]
     file_size: i32,
 }
 

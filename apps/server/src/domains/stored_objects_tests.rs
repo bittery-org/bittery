@@ -309,7 +309,7 @@ async fn object_storage_is_asked_outside_the_write_order() {
                 "/api/v1/items/vault_active_item/attachment-uploads",
                 Some(json!({
                     "vaultId": "vault_main_team_vault", "vaultKeyVersion": 1,
-                    "fileName": "file", "contentType": "application/octet-stream", "fileSize": 4
+                    "contentType": "application/octet-stream", "fileSize": 4
                 })),
                 headers.clone(),
             )
@@ -503,7 +503,7 @@ async fn an_upload_that_was_never_registered_leaves_no_file_behind() {
                         "/api/v1/items/vault_active_item/attachment-uploads",
                         Some(json!({
                             "vaultId": "vault_main_team_vault", "vaultKeyVersion": 1,
-                            "fileName": "file", "contentType": "application/octet-stream", "fileSize": 4
+                            "contentType": "application/octet-stream", "fileSize": 4
                         })),
                         authenticated_json_headers(&session.token),
                     )
