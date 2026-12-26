@@ -18,7 +18,7 @@ We appreciate responsible disclosure and will credit reporters (with permission)
 
 ## Security Model Overview
 
-Bittery uses a **dual-key architecture**: your master password and a randomly generated **Secret Key** are both required to derive your account encryption keys. A stolen database snapshot alone does not provide either factor or enable decryption of your vault data. The dual-key design does not cover somebody who controls the running server and hands out a false public key when a vault is shared for the first time. Vaults that nobody shares are not affected: your device takes no key for them that somebody else has made, unless you say yes to it.
+Bittery uses a **dual-key architecture**: your master password and a randomly generated **Secret Key** are both required to derive your account encryption keys. A stolen database snapshot alone does not provide either of them or enable decryption of your vault data. The dual-key design does not cover somebody who controls the running server and hands out a false public key when a vault is shared for the first time. Vaults that nobody shares are not affected: your device takes no key for them that somebody else has made, unless you say yes to it.
 
 ### What the Server Stores
 
@@ -106,7 +106,7 @@ Format: `A3-XXXXXX-XXXXXX-XXXXX-XXXXX-XXXXX`
 - **Entropy**: 135 bits from a cryptographically secure random generator
 - **Storage**: Made on your device at the signup. The server gets only the first segment (`A3-XXXXXX`) as a hint, so 105 bits stay unknown to it. Your devices keep the whole key, see [Data Storage](#data-storage)
 
-The Secret Key ensures that even a weak master password cannot be brute-forced from the server database alone — an attacker would need both factors.
+The Secret Key ensures that even a weak master password cannot be brute-forced from the server database alone — an attacker would need both.
 
 ### Recovery Key
 
@@ -183,6 +183,19 @@ Bittery uses the **Secure Remote Password (SRP-6a)** protocol ([RFC 5054](https:
 3. If successful, the server creates a random **session token** for the client and keeps only its SHA-256 hash.
 
 At no point does the server see the password or the Auth Key. The verifier only lets somebody test guesses, and each guess needs the right Secret Key as well.
+
+### No Second Factor
+
+Bittery has no two-factor authentication. A sign-in never asks for a one-time code, a passkey or a security key. The one-time codes and passkeys in a vault are for other websites, and nobody can sign in to Bittery with them.
+
+On a new device a sign-in needs the master password and the Secret Key, so a stolen or guessed password alone is not enough there. The [secret part of the address](#who-reaches-the-server) has to be known as well, but it is the same for everybody on the server and no second factor.
+
+This does not stop somebody who:
+
+- **has both**, for example from a fake page that asked for them
+- **has a device that is signed in**, because the Secret Key is stored there. Your master password or, where it is on, the biometric unlock of the system is all that is missing, and nothing is while Bittery is unlocked
+- **controls your device**, and can record what you type and see what you open
+- **has your Emergency Kit and can read your email**. [A recovery](#recovery-key) sets a new master password without the old one
 
 ### Login KDF Policy and Pinning
 

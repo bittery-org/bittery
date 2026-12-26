@@ -43,7 +43,7 @@ The password the user chooses at signup. It never leaves the device, not even as
 _Avoid_: account password, passphrase, master key
 
 **Secret Key**:
-A high-entropy random string (`A3-…`) generated at signup and shown once, combined with the master password to derive everything else. It is the second factor that makes a stolen server database useless.
+A high-entropy random string (`A3-…`) generated at signup and shown once, combined with the master password to derive everything else. It is the second secret that makes a stolen server database useless. It is no second factor at sign-in: Bittery has none.
 _Avoid_: account key, device secret
 
 **Secret Key hint**:

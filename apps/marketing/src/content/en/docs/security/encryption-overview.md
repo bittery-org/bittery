@@ -47,6 +47,21 @@ With the **Secure Remote Password** protocol, your device can prove that you kno
 
 The SRP verifier alone can’t open a vault. The proofs protect the sign-in exchange and assume the app running on your device hasn’t been tampered with.
 
+## No second factor at sign-in
+
+Bittery doesn’t have two-factor authentication (2FA). When you sign in, it doesn’t ask for a one-time code, a passkey, or a security key. The one-time codes and passkeys you save in Bittery are for other websites. You can’t use them to sign in to Bittery itself.
+
+On a new device, you need your master password and your Secret Key. The Secret Key is random and practically impossible to guess. So a stolen or guessed master password isn’t enough there on its own.
+
+To reach the sign-in at all, you also need the [full server address](/docs/self-hosting/address), including the secret part after the `#`. This keeps strangers out, but it isn’t a second factor. Everyone on your server uses the same address, and browsers keep it in their history.
+
+### What this doesn’t cover
+
+- **Someone has your master password and your Secret Key**, for example because you entered both on a fake page. There’s no further check to stop them.
+- **Someone has a device you’re signed in on.** Your Secret Key is stored there. All they still need is your master password or, if you’ve turned it on, something like your Windows Hello PIN. If Bittery is unlocked at that moment, they need nothing else.
+- **Someone controls your device**, for example with malware. They can record your master password as you type it and see what you open in Bittery.
+- **Someone has your Emergency Kit and can read your email.** With the Recovery Key and a code sent by email, they can set a new master password. They don’t need your current one.
+
 ## Key derivation rules
 
 At the start of sign-in, the server returns a key derivation (KDF) profile in its `startLogin` response. Your device checks the values before deriving any keys.

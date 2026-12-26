@@ -300,8 +300,8 @@ export function Home({ lang }: { lang: Lang }) {
 					<li>
 						<b>Passkeys.</b>{" "}
 						{t(
-							"Keep them in the same vault and sign in without a password.",
-							"Sie liegen im selben Tresor. Damit meldest du dich ganz ohne Passwort an.",
+							"Keep them in the same vault and sign in to websites without a password.",
+							"Sie liegen im selben Tresor. Damit meldest du dich auf Websites ganz ohne Passwort an.",
 						)}
 					</li>
 				</ul>
