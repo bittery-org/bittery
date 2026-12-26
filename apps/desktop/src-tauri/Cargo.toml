@@ -97,7 +97,7 @@ windows = { version = "0.61", features = [
 	"Win32_Foundation",
 	"Win32_UI_WindowsAndMessaging",
 ] }
-windows-future = "0.2"
+windows-future = "0.3"
 # The clipboard, and the pipe to the native host. Already in the graph via tauri.
 windows-sys = { version = "0.61", features = [
 	"Win32_Foundation",
