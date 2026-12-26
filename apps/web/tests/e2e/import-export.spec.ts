@@ -924,11 +924,8 @@ test("an export of one Vault holds nothing of another one, no file and nothing f
 
 	const archivePath = await downloadExport("one-vault", async (card) => {
 		await card
-			.getByRole("button", { name: new RegExp(`^${uiText("vaults")}: `) })
+			.getByRole("button", { name: uiText("vaults"), exact: true })
 			.click();
-		await page
-			.getByRole("combobox", { name: uiText("vault_find") })
-			.fill(vaultName);
 		await page.getByRole("option", { name: vaultName }).click();
 		await page
 			.getByRole("button", { name: uiText("apply"), exact: true })
