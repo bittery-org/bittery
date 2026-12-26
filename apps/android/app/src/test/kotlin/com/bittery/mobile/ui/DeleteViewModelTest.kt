@@ -9,6 +9,7 @@ import com.bittery.mobile.core.protocol.RuntimeErrorCode
 import com.bittery.mobile.core.protocol.RuntimeOutcome
 import com.bittery.mobile.core.protocol.RuntimeProjection
 import com.bittery.mobile.core.protocol.RuntimeRequest
+import com.bittery.mobile.core.protocol.RuntimeResponse
 import com.bittery.mobile.ui.account.DeleteViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -43,6 +45,23 @@ class DeleteViewModelTest {
 			delete()
 			problem
 		}
+	}
+
+	@Test
+	fun `what lies in the Trash counts too before an Account is deleted`() = runTest {
+		val counts = mapOf("privat" to RuntimeResponse.VaultItemsCounted(items = 4, trashed = 2), "kita" to RuntimeResponse.VaultItemsCounted(items = 1, trashed = 0))
+		val core =
+			object : CoreClient {
+				override fun observe(observation: ObservationRequest): Flow<RuntimeProjection?> = emptyFlow()
+
+				override suspend fun request(request: RuntimeRequest): RuntimeOutcome {
+					val counted = counts[(request as RuntimeRequest.CountVaultItems).vaultId]
+					return counted?.let { RuntimeOutcome.Succeeded(it) } ?: RuntimeOutcome.Failed(RuntimeError(RuntimeErrorCode.AuthorityMissing, ""))
+				}
+			}
+		val model = DeleteViewModel(core, "lena", "lena@brandt.example")
+		assertEquals(7L, model.countIn(listOf("privat", "kita")))
+		assertEquals(null, model.countIn(listOf("privat", "gone")))
 	}
 
 	@Test

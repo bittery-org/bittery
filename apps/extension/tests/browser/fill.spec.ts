@@ -5,6 +5,7 @@ import {
 	accountId,
 	addLogin,
 	browser,
+	clickComes,
 	expectItems,
 	openWindow,
 	PASSWORD,
@@ -269,24 +270,8 @@ test("the list at a field fills in what a person has seen and clicked", async ()
 	await expect.poll(typed).toEqual(["4471 0082", "never-shown"]);
 	await expect.poll(() => page.frames().length).toBe(1);
 
-	// The website makes the list see-through, to put it over something of its own.
-	await page.goto(`http://workshop.localhost:${port}/login`);
-	await page.goto(login);
-	await page.click("[name=user]");
-	await expect((await list()).getByRole("menuitem")).toBeVisible();
-	await page.evaluate(() => {
-		const host = document.querySelector<HTMLElement>("[popover]");
-		host?.style.setProperty("opacity", "0.05");
-	});
-	await page.waitForTimeout(800);
-	const hidden = (await list()).getByRole("menuitem");
-	await hidden.hover();
-	await page.waitForTimeout(400);
-	for (let n = 0; n < 3; n++) await hidden.click();
-	await expect(hidden).not.toContainText("Not encrypted");
-	expect(await typed()).toEqual(["", ""]);
-
 	// The website puts a picture of its own on top, and lets the click through.
+	await page.goto(`http://workshop.localhost:${port}/login`);
 	await page.goto(login);
 	await page.click("[name=user]");
 	const below = (await list()).getByRole("menuitem");
@@ -361,6 +346,111 @@ test("the list at a field fills in what a person has seen and clicked", async ()
 	await page.close();
 });
 
+/** Opens the list at a field of a page without encryption. The first click on it that counts says so. */
+async function openRow(ownZoom = "") {
+	const page = await browser.newPage();
+	const { port } = new URL(website.url);
+	await page.goto(`http://leine-bank.example:${port}/login`);
+	await page.evaluate((zoom) => {
+		document.documentElement.style.zoom = zoom;
+	}, ownZoom);
+	await page.focus("[name=user]");
+	const find = () =>
+		page.frames().find((it) => it.url().endsWith("/list.html"));
+	await expect.poll(() => find() !== undefined).toBe(true);
+	const row = find()?.getByRole("menuitem");
+	if (!row) throw new Error("no list");
+	await expect(row).toContainText("4471 0082");
+	return {
+		page,
+		row,
+		/** Goes to the row and clicks it after a while. Says when the click came, whether it counts or not. */
+		click: async (after: number, size = 1): Promise<number> => {
+			const field = await page.locator("[name=user]").evaluate((it) => {
+				const { left, bottom } = it.getBoundingClientRect();
+				return { left, bottom };
+			});
+			// In the middle of the row, below the field and a small gap.
+			const at = [
+				(field.left + 100) * size,
+				(field.bottom + 34) * size,
+			] as const;
+			await page.mouse.move(...at);
+			await page.waitForTimeout(after);
+			return clickComes(row, () => page.mouse.click(...at));
+		},
+		/** What the page does to the element of Bittery that it can see. */
+		style: (styles: Record<string, string>) =>
+			page.evaluate((styles) => {
+				const host = document.querySelector<HTMLElement>("html > div");
+				for (const [name, value] of Object.entries(styles))
+					host?.style.setProperty(name, value);
+			}, styles),
+	};
+}
+
+test("a click in the list counts once the list has had its own size for half a second", async () => {
+	const { page, row, click, style } = await openRow();
+	for (const size of [0.2, 1.5]) {
+		await style({ zoom: `${size}` });
+		await click(1_000, size);
+		await expect(row).not.toContainText("Not encrypted");
+	}
+	const from = Date.now();
+	await style({ zoom: "1" });
+	expect((await click(250)) - from).toBeLessThan(500);
+	await page.waitForTimeout(200);
+	await expect(row).not.toContainText("Not encrypted");
+	await click(800);
+	await expect(row).toContainText("Not encrypted");
+	await page.close();
+});
+
+test("nothing that a page does to the element of the list changes how the list looks", async () => {
+	const { page, row, click, style } = await openRow();
+	const styles = {
+		opacity: "0.05",
+		display: "block",
+		height: "200px",
+		transform: "translateX(300px)",
+		"mask-image": "linear-gradient(#000 10%, transparent 10%)",
+	};
+	await style(styles);
+	await click(800);
+	await expect(row).toContainText("Not encrypted");
+	// Only now, because a click has to wait until the browser has drawn the page again after a picture.
+	const styled = await page.screenshot();
+	await style(
+		Object.fromEntries(Object.keys(styles).map((name) => [name, ""])),
+	);
+	expect((await page.screenshot()).equals(styled)).toBe(true);
+	await page.close();
+});
+
+test("the list is there for whoever zooms, and on a page with a zoom of its own", async () => {
+	const own = await openRow("0.8");
+	await own.click(800);
+	await expect(own.row).toContainText("Not encrypted");
+	await own.page.close();
+
+	const { page, row, click } = await openRow();
+	const zoom = (factor: number) =>
+		browser.serviceWorkers()[0]?.evaluate(async (factor) => {
+			const [tab] = await chrome.tabs.query({
+				active: true,
+				lastFocusedWindow: true,
+			});
+			await chrome.tabs.setZoom(tab?.id ?? 0, factor);
+		}, factor);
+	await zoom(1.5);
+	await expect.poll(() => page.evaluate(() => devicePixelRatio)).toBe(1.5);
+	await click(800, 1.5);
+	await expect(row).toContainText("Not encrypted");
+	// The browser keeps it for this website.
+	await zoom(1);
+	await page.close();
+});
+
 test("where no login belongs to the page, a field shows nothing, and the sign of Bittery has the hint", async () => {
 	await withWindow(async ({ page, helper, text }) => {
 		const { port } = new URL(website.url);
@@ -398,7 +488,7 @@ test("where no login belongs to the page, a field shows nothing, and the sign of
 						if (
 							document
 								.elementsFromPoint(left + 20, bottom + below)
-								.some((it) => it.matches("[popover]"))
+								.some((it) => it.matches("html > div"))
 						)
 							most = below;
 					if (most > 0) seen.add(most);
@@ -728,7 +818,7 @@ test("only what a person types finds something in the list, and only a login", a
 					const { left, bottom } = field.getBoundingClientRect();
 					return document
 						.elementsFromPoint(left + 20, bottom + 25)
-						.some((it) => it.matches("[popover]"));
+						.some((it) => it.matches("html > div"));
 				},
 				[name, text],
 			);

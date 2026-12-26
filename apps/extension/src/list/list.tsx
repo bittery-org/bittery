@@ -19,6 +19,7 @@ import type {
 	FromListFrame,
 	ListContent,
 	ListRow,
+	PageRatio,
 	PointContent,
 	TakeMarked,
 } from "@/runtime/list-messages";
@@ -47,24 +48,32 @@ window.addEventListener("message", async ({ data, source }) => {
 	const say: Say = (message) => port.postMessage(message);
 	const page = root && createRoot(root);
 	let shown: Content | undefined;
-	port.onMessage.addListener((message: Content | SaveFailed | TakeMarked) => {
-		if (message.type === "take")
-			return void taken.dispatchEvent(new Event("take"));
-		const hasFailed = message.type === "failed";
-		if (message.type !== "failed") shown = message;
-		if (shown === undefined) return;
-		page?.render(
-			<I18nProvider>
-				<Frame
-					// Something else gets its own time to be seen.
-					key={keyOf(shown)}
-					content={shown}
-					hasFailed={hasFailed}
-					say={say}
-				/>
-			</I18nProvider>,
-		);
-	});
+	let hasFailed = false;
+	let pageRatio: number | undefined;
+	port.onMessage.addListener(
+		(message: Content | SaveFailed | TakeMarked | PageRatio) => {
+			if (message.type === "take")
+				return void taken.dispatchEvent(new Event("take"));
+			if (message.type === "ratio") pageRatio = message.ratio;
+			else {
+				hasFailed = message.type === "failed";
+				if (message.type !== "failed") shown = message;
+			}
+			if (shown === undefined) return;
+			page?.render(
+				<I18nProvider>
+					<Frame
+						// Something else gets its own time to be seen.
+						key={keyOf(shown)}
+						content={shown}
+						hasFailed={hasFailed}
+						pageRatio={pageRatio}
+						say={say}
+					/>
+				</I18nProvider>,
+			);
+		},
+	);
 	say({ type: "hello", id: data });
 });
 
@@ -90,16 +99,18 @@ window.addEventListener("focus", focusFirst);
 function Frame({
 	content,
 	hasFailed,
+	pageRatio,
 	say,
 }: {
 	content: Content;
 	hasFailed: boolean;
+	pageRatio: number | undefined;
 	say: Say;
 }) {
 	const box = useRef<HTMLDivElement>(null);
 	/** As high as the frame. In a low window the rest of the box scrolls in it, and nobody presses that. */
 	const sight = useRef<HTMLDivElement>(null);
-	const isSeen = useSeen(sight);
+	const isSeen = useSeen(sight, pageRatio);
 	// Whoever was in here with the keys goes on in what stands here now.
 	useEffect(focusFirst, []);
 	useEffect(() => {

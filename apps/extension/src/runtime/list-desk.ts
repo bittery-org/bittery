@@ -27,6 +27,7 @@ import type {
 	FromListFrame,
 	FromListPage,
 	ListContent,
+	PageRatio,
 	PointContent,
 	PointStep,
 	TakeMarked,
@@ -122,6 +123,7 @@ export function createListDesk(
 		isAnswered?: boolean;
 		isBusy?: boolean;
 		isMarked?: boolean;
+		ratio?: PageRatio;
 		height: number;
 		timer?: ReturnType<typeof setTimeout>;
 	}
@@ -378,6 +380,7 @@ export function createListDesk(
 			let isGone = false;
 			/** What somebody has written into the field meanwhile. */
 			let text: string | undefined;
+			let ratio: PageRatio | undefined;
 			port.onDisconnect.addListener(() => {
 				isGone = true;
 				if (!mine || !lists.delete(mine.id)) return;
@@ -385,6 +388,12 @@ export function createListDesk(
 				mine.frame?.disconnect();
 			});
 			port.onMessage.addListener(async (message: FromListPage) => {
+				if (message.type === "ratio") {
+					ratio = { type: "ratio", ratio: Number(message.ratio) };
+					if (mine) mine.ratio = ratio;
+					mine?.frame?.postMessage(ratio);
+					return;
+				}
 				if (message.type === "filter") {
 					// It may still look for them.
 					text = textFrom(message);
@@ -456,6 +465,7 @@ export function createListDesk(
 					kind,
 					asked: wanted,
 					only: ONLY.find((it) => it === Object(message).only),
+					ratio,
 					height: 0,
 					id: crypto.randomUUID(),
 					website,
@@ -487,6 +497,7 @@ export function createListDesk(
 				mine = list;
 				mine.frame = port;
 				port.postMessage(mine.content);
+				if (mine.ratio) port.postMessage(mine.ratio);
 			});
 			port.onDisconnect.addListener(() => {
 				if (mine) close(mine);

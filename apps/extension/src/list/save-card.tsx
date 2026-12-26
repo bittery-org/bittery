@@ -1,7 +1,7 @@
 import { useI18n } from "@bittery/i18n/react";
 import { Button, Chooser } from "@bittery/ui";
 import { IconCheck, IconChevronDown } from "@bittery/ui/icons";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type {
 	LoginToChange,
 	SaveAnswer,
@@ -30,18 +30,27 @@ export function SaveCard({
 	const [login, setLogin] = useState<number | null>(
 		content.type === "change" && content.logins.length === 1 ? 0 : null,
 	);
+	const above = useRef<HTMLDivElement>(null);
+	// In large text what went wrong would stand further down than anybody sees.
+	useEffect(() => {
+		if (hasFailed) above.current?.scrollTo(0, above.current.scrollHeight);
+	}, [hasFailed]);
 	if (content.type === "saved") {
 		const { vaultName, next } = content;
 		return (
-			<div role="status" className="flex min-h-10 items-center gap-2.5 px-2">
+			<div
+				role="status"
+				className="flex min-h-10 flex-wrap items-center gap-x-2.5 px-2"
+			>
 				<IconCheck className="shrink-0 text-good" />
-				<span className="min-w-0 flex-1 py-1 [overflow-wrap:anywhere]">
+				<span className="min-w-0 flex-1 basis-24 py-1 [overflow-wrap:anywhere]">
 					{m.save_done({ vault: vaultName })}
 				</span>
 				{next && (
 					<Button
 						variant="quiet"
 						onClick={really(() => onAnswer({ type: next }))}
+						className="ml-auto"
 					>
 						{next === "undo" ? m.undo() : m.save_change()}
 					</Button>
@@ -62,38 +71,47 @@ export function SaveCard({
 				if (key === "Escape") onAnswer({ type: "notNow" });
 			}}
 		>
-			<div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">
-				<h1 className="font-semibold text-value">
-					{content.type === "change"
-						? m.save_change_title()
-						: content.type === "save" && content.isSaved
-							? m.save_where()
-							: m.save_title()}
-				</h1>
-				<p className="truncate text-ink-soft text-small">{host}</p>
-				{content.type === "change" ? (
-					<Changes content={content} chosen={login} onChoose={setLogin} />
-				) : (
-					<dl className="mt-2.5 rounded-in bg-well shadow-well">
-						{content.userName && (
-							<Fact name={m.item_step_username()}>
-								<span className="block truncate">{content.userName}</span>
-							</Fact>
-						)}
-						{content.type === "save" && (
-							<Fact name={m.vault()}>
-								<Places content={content} chosen={place} onChoose={setPlace} />
-							</Fact>
-						)}
-					</dl>
+			{/* The buttons are always whole. In large text all of this scrolls, and else only what it is about. */}
+			<div
+				ref={above}
+				className="-mx-1 flex min-h-0 flex-1 flex-col overflow-y-auto px-1"
+			>
+				<div className="-mx-1 min-h-6 flex-1 overflow-y-auto px-1">
+					<h1 className="font-semibold text-value">
+						{content.type === "change"
+							? m.save_change_title()
+							: content.type === "save" && content.isSaved
+								? m.save_where()
+								: m.save_title()}
+					</h1>
+					<p className="truncate text-ink-soft text-small">{host}</p>
+					{content.type === "change" ? (
+						<Changes content={content} chosen={login} onChoose={setLogin} />
+					) : (
+						<dl className="mt-2.5 rounded-in bg-well shadow-well">
+							{content.userName && (
+								<Fact name={m.item_step_username()}>
+									<span className="block truncate">{content.userName}</span>
+								</Fact>
+							)}
+							{content.type === "save" && (
+								<Fact name={m.vault()}>
+									<Places
+										content={content}
+										chosen={place}
+										onChoose={setPlace}
+									/>
+								</Fact>
+							)}
+						</dl>
+					)}
+				</div>
+				{content.type === "change" && (
+					<OtherPeople count={content.logins[login ?? -1]?.otherPeople} />
 				)}
+				{hasFailed && <Failed />}
 			</div>
-			{/* In sight whatever is above it, and that scrolls. */}
-			{content.type === "change" && (
-				<OtherPeople count={content.logins[login ?? -1]?.otherPeople} />
-			)}
-			{hasFailed && <Failed />}
-			<div className="mt-3 flex flex-wrap items-center justify-end gap-1.5">
+			<Answers>
 				{isNew && (
 					<Button
 						variant="quiet"
@@ -134,15 +152,22 @@ export function SaveCard({
 						{m.save()}
 					</Button>
 				)}
-			</div>
+			</Answers>
 		</div>
 	);
 }
 
+/** In large text each button may take a line of its own, and its words more than one. */
+export const Answers = ({ children }: { children: ReactNode }) => (
+	<div className="mt-3 flex flex-wrap items-center justify-end gap-1.5 *:h-auto *:min-h-9 *:max-w-full *:whitespace-normal">
+		{children}
+	</div>
+);
+
 export function Failed() {
 	const { m } = useI18n();
 	return (
-		<p role="alert" className="mt-2 text-danger-ink text-small">
+		<p role="alert" className="mt-2 basis-full text-danger-ink text-small">
 			{m.save_failed()}
 		</p>
 	);

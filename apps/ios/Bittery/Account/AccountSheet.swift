@@ -441,12 +441,7 @@ struct DeleteSheet: View {
 			Field(label: .masterPassword, text: $masterPassword, error: problem, isSecret: true).onChange(of: masterPassword) { problem = nil }
 			Button { Task { await delete() } } label: { Text(.accountDelete) }.bitteryButton(.danger, .wide, busy: isBusy ? .accountDeleteBusy : nil)
 		}
-		.task {
-			let mine = Set(mine.map(\.vaultId))
-			await model.core.watch(.itemList(accountId: model.accountId, place: .everything, sorting: nil, utcOffsetMinutes: 0)) {
-				if case .itemList(let list)? = $0 { count = list.sections.flatMap(\.items).count { mine.contains($0.vaultId) } }
-			}
-		}
+		.task { count = await model.countItems(in: mine) ?? 0 }
 	}
 
 	private func delete() async {
