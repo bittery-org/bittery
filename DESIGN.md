@@ -40,6 +40,27 @@ Desktop from `usePlatform()`. Pages link with the TanStack `Link` and the paths 
   gives everything inside the light values.
 - Never write a colour, a shadow or a duration into a component. If a token is missing, say so first.
 
+## The browser extension
+
+It has the building blocks of `packages/ui` and values of its own. All of them stand in
+`apps/extension/src/look/look.css`, once for the small window, for the list and the cards on a website and for
+the questions. A little lighter in the dark, because it lies in the frame of the browser and on other pages.
+
+- **Ground and surface.** Where something lies on it, the window is `ground`. Where a question fills it, like a
+  passkey, a server or the locked page, it is `asking`, the surface itself.
+- **One row** (`look/row.tsx`): 56 px, a picture, two lines, one thing at the end. The sign for Enter stands only
+  where Enter takes this row. A login of the website itself has its Vault as its picture, because the website is
+  the same for all of them.
+- **One question** on a website (`list/question.tsx`), always equally high: the page sees how high it is.
+- **Purple** is the one main button, the field somebody writes in, a switch that is on and the logo. The search
+  always has the focus, so its ring is quiet.
+- **On a website** the list and the cards are as light or dark as what lies around them (`lib/ground.ts`). That is
+  decided once, when they open. What is not clear follows the setting of Bittery. The windows always do.
+- **The small window is round** inside the frame of the browser. The corners have the colour of that frame, and
+  `prefers-color-scheme` says there whether the browser is light or dark.
+- No style sheet comes into the page of a website. The values for the frame and for the sign in a field stand in
+  `look/guest.ts`.
+
 ## Behaviour
 
 - **What has a row opens in its row** (`CardList`, `Row`). A dialog is only for what has no row yet, a
@@ -60,7 +81,7 @@ Desktop from `usePlatform()`. Pages link with the TanStack `Link` and the paths 
 - **Escape, back, the X and a click beside** do the same. Only the top layer closes. What opens above the
   page carries `data-layer`, so that the layers below it know.
 - **A place to choose works with 60 Vaults**: `Chooser` and `ManyChooser`, not a menu. Up to eight options
-  it shows no search field.
+  it shows no search field, unless it lies over a card on a website (`isOver`).
 - **Before the app** there is one question on a page (`OutsidePage`), its field is high (`isTall`), and the
   back button of the browser leads one step back (`useStep`).
 - **1,500 Items**: `LongPaper` draws what is near the window. Look at every Item once, where they come in

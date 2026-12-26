@@ -40,6 +40,8 @@ const SAME_CLICK_MS = 1_000;
 const SIGN =
 	"M0 16.5C0 7.3 5.8 1.5 15 1.5L22.75 1.5L22.75 38.25C28.2 31.95 35.6 28.5 44.25 28.5C64.4 28.5 79 44.3 79 65.5C79 87.9 62.4 103.5 39.5 103.5C16.6 103.5 0 87.9 0 64.5ZM46.055 71.612A13.725 13.725 0 1 0 34.445 71.612L29.99 85.05L50.51 85.05Z";
 
+const CHECK = "M20 6 9 17l-5-5";
+
 type Control = HTMLInputElement | HTMLSelectElement;
 
 interface Place {
@@ -195,14 +197,7 @@ function stand(field: Control, kind: Place["kind"]): Place {
 	sign.tabIndex = -1;
 	sign.setAttribute("aria-label", "Bittery");
 	sign.style.cssText = `position:absolute;width:${SIGN_PX}px;height:${SIGN_PX}px;padding:0;border:0;border-radius:50%;background:${look.background};box-shadow:${look.shadow};color:${look.color};cursor:pointer;display:grid;place-items:center;`;
-	const picture = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-	picture.setAttribute("viewBox", "0 0 79 105");
-	picture.setAttribute("height", "14");
-	picture.setAttribute("fill", "currentColor");
-	const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-	path.setAttribute("d", SIGN);
-	picture.append(path);
-	sign.append(picture);
+	sign.append(drawn(false));
 	layer.append(sign);
 
 	const stop = new AbortController();
@@ -250,6 +245,36 @@ function stand(field: Control, kind: Place["kind"]): Place {
 	return mine;
 }
 
+/** What stands in the sign: the b, or a check while the field has what Bittery put there. */
+function drawn(isFilled: boolean): SVGElement {
+	const make = (name: string, look: Record<string, string>) => {
+		const it = document.createElementNS("http://www.w3.org/2000/svg", name);
+		for (const [key, value] of Object.entries(look))
+			it.setAttribute(key, value);
+		return it as SVGElement;
+	};
+	const picture = isFilled
+		? make("svg", {
+				viewBox: "0 0 24 24",
+				height: "14",
+				fill: "none",
+				stroke: "currentColor",
+				"stroke-width": "2.5",
+				"stroke-linecap": "round",
+				"stroke-linejoin": "round",
+			})
+		: make("svg", {
+				viewBox: "0 0 79 105",
+				height: "14",
+				fill: "currentColor",
+			});
+	picture.append(make("path", { d: isFilled ? CHECK : SIGN }));
+	return picture;
+}
+
+const showFilled = ({ layer }: Place, isFilled: boolean) =>
+	layer.querySelector("button")?.replaceChildren(drawn(isFilled));
+
 /** In an empty field Enter takes the first row, as long as nobody has written anything. */
 const takesEnter = ({ field, list, hasWritten }: Place) =>
 	list?.isMarked() && !hasWritten && field.value === "";
@@ -271,6 +296,7 @@ function typedNow({ field: { value }, typed, key = "" }: Place) {
 function write(mine: Place) {
 	const { field, kind, list, missed } = mine;
 	mine.hasWritten = true;
+	showFilled(mine, false);
 	const isName =
 		kind === "login" && field.type !== "password" && !takesCode(mine);
 	const typed = isName ? typedNow(mine) : undefined;
@@ -375,7 +401,10 @@ async function open(): Promise<void> {
 			},
 			fill: () => {
 				mine.isUnwanted = true;
-				void fillFrom(mine).catch(() => {});
+				void fillFrom(mine).then(
+					(isFilled) => showFilled(mine, isFilled),
+					() => {},
+				);
 			},
 			closed: (isFieldNext) => {
 				// Nobody closed it: what they wrote is nowhere.

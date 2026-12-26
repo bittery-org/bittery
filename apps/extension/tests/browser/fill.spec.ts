@@ -553,6 +553,22 @@ test("the list is as light or dark as the page around the field, and else as Bit
 		});
 	};
 	expect(await looks("background:#fff")).toEqual(["light", "normal"]);
+	// A page that turns dark afterwards changes nothing, and what stands there keeps a ground of its own.
+	expect(
+		await page.evaluate(async () => {
+			document.body.style.background = "#000";
+			await new Promise(requestAnimationFrame);
+			return getComputedStyle(document.body).backgroundColor;
+		}),
+	).toBe("rgb(0, 0, 0)");
+	const list = page.frames().find((it) => it.url().endsWith("/list.html"));
+	expect(
+		await list?.evaluate(() => {
+			const ground = document.querySelector("#root > div");
+			const isDark = document.documentElement.classList.contains("dark");
+			return [isDark, ground && getComputedStyle(ground).backgroundColor];
+		}),
+	).toEqual([false, "oklch(1 0 0)"]);
 	expect(await looks("background:oklch(0.2 0.02 285)")).toEqual([
 		"dark",
 		"normal",

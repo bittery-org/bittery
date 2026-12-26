@@ -86,16 +86,27 @@
 	}
 }
 
-/* Shadows are gone there, and with them every edge and every ring. */
+/* Shadows and grounds are gone there, and with them every edge, every ring and what is on. */
 @media (forced-colors: active) {
 	:root :focus-visible,
-	:root [data-on] {
+	:root [data-on],
+	:root [role="radio"][data-checked] {
 		outline: 2px solid Highlight;
 		outline-offset: -2px;
 	}
 	.surface,
 	button,
-	input {
+	input,
+	[role="switch"] {
 		border: 1px solid ButtonBorder;
+	}
+	.bg-dot,
+	[role="switch"] > * {
+		forced-color-adjust: none;
+		background: ButtonText;
+	}
+	[role="switch"][data-checked] {
+		forced-color-adjust: none;
+		background: Highlight;
 	}
 }
