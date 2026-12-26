@@ -24,8 +24,7 @@ export function DownloadVaultDialog({
 }) {
 	const { m } = useI18n();
 	const toast = useToast();
-	const { items } = useItems();
-	const count = items.filter(({ vaultId }) => vaultId === vault.id).length;
+	const count = useItems().countIn.get(vault.id) ?? 0;
 	const { download, isRunning, password, status } = useVaultDownload();
 	const save = async () => {
 		if (!(await download(fileNameOf(vault.name), [vault.id]))) return;

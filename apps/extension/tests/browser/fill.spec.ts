@@ -364,8 +364,8 @@ async function openRow(ownZoom = "") {
 	return {
 		page,
 		row,
-		/** Goes to the row and clicks it after a while. Says when the click came, whether it counts or not. */
-		click: async (after: number, size = 1): Promise<number> => {
+		/** Goes to the row and clicks it after a while, whether that counts or not. */
+		click: async (after: number, size = 1) => {
 			const field = await page.locator("[name=user]").evaluate((it) => {
 				const { left, bottom } = it.getBoundingClientRect();
 				return { left, bottom };
@@ -377,7 +377,7 @@ async function openRow(ownZoom = "") {
 			] as const;
 			await page.mouse.move(...at);
 			await page.waitForTimeout(after);
-			return clickComes(row, () => page.mouse.click(...at));
+			await clickComes(row, () => page.mouse.click(...at));
 		},
 		/** What the page does to the element of Bittery that it can see. */
 		style: (styles: Record<string, string>) =>
@@ -389,19 +389,16 @@ async function openRow(ownZoom = "") {
 	};
 }
 
-test("a click in the list counts once the list has had its own size for half a second", async () => {
+// How long it has to stand there is in `use-seen.test.tsx`, where the test has the clock.
+test("a click in the list counts only where the list has its own size", async () => {
 	const { page, row, click, style } = await openRow();
 	for (const size of [0.2, 1.5]) {
 		await style({ zoom: `${size}` });
 		await click(1_000, size);
 		await expect(row).not.toContainText("Not encrypted");
 	}
-	const from = Date.now();
 	await style({ zoom: "1" });
-	expect((await click(250)) - from).toBeLessThan(500);
-	await page.waitForTimeout(200);
-	await expect(row).not.toContainText("Not encrypted");
-	await click(800);
+	await click(2_000);
 	await expect(row).toContainText("Not encrypted");
 	await page.close();
 });

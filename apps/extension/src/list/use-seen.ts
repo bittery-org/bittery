@@ -35,15 +35,10 @@ export function useSeen(
 		if (!target.current || pageRatio === undefined) return;
 		let isVisible = false;
 		let since: number | undefined;
-		let ratio = devicePixelRatio;
-		/** With another size it begins anew, also when that is the right one again. */
 		const look = () => {
 			const now = performance.now();
-			if (devicePixelRatio !== ratio) since = undefined;
-			ratio = devicePixelRatio;
-			if (!isVisible || !(Math.abs(ratio / pageRatio - 1) <= ROUNDING))
-				since = undefined;
-			else since ??= now;
+			const hasOwnSize = Math.abs(devicePixelRatio / pageRatio - 1) <= ROUNDING;
+			since = isVisible && hasOwnSize ? (since ?? now) : undefined;
 			return now - (since ?? now);
 		};
 		seenFor.current = look;

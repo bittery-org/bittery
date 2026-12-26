@@ -2,19 +2,17 @@ import {
 	type Item,
 	type ItemChange,
 	LeaveQuestions,
-	useDeleteItem,
 	useDropDraft,
 	useItemEditor,
 	useItems,
 	useKeptForm,
-	useRestoreItem,
+	useTrash,
 	type Writing,
 } from "@bittery/app/for-extension";
 import { creatableVaults } from "@bittery/client-runtime/presentation";
 import { useI18n } from "@bittery/i18n/react";
 import { toast } from "@bittery/ui";
 import { Activity, useState } from "react";
-import { attempt } from "./attempt";
 import { Generator } from "./generator";
 import { Home } from "./home";
 import { EditLogin, NewLogin } from "./login-form";
@@ -33,8 +31,7 @@ export function Inside({
 	const { accountId, listedItems, sortedVaults, vaultById } = useItems();
 	const page = usePageBelow(listedItems);
 	const editor = useItemEditor(accountId);
-	const deleteItem = useDeleteItem();
-	const restoreItem = useRestoreItem();
+	const { trash } = useTrash();
 	const [newIn, setNewIn] = useState<{
 		vaultId?: string;
 		written?: Writing;
@@ -62,17 +59,13 @@ export function Inside({
 		const vault = vaultById.get(vaultId)?.name ?? "";
 		toast(m.item_moved({ title, vault }));
 	};
-	const trash = async ({ accountId, id: itemId, title }: Item) => {
-		const address = { accountId, itemId };
-		await deleteItem.mutateAsync(address);
-		editor.close();
-		dropDraft();
-		toast(m.item_trashed({ title }), {
-			action: {
-				label: m.undo(),
-				onClick: () => void attempt(() => restoreItem.mutateAsync(address)),
-			},
-		});
+	const moveToTrash = async (item: Item) => {
+		const isThere = await trash(item);
+		if (isThere) {
+			editor.close();
+			dropDraft();
+		}
+		return isThere;
 	};
 
 	const { item } = editor;
@@ -96,7 +89,7 @@ export function Inside({
 					item={item}
 					written={editor.written}
 					onSave={(change, files) => save(item, change, files)}
-					onTrash={() => attempt(() => trash(item))}
+					onTrash={() => moveToTrash(item)}
 					onBack={editor.close}
 				/>
 			)}

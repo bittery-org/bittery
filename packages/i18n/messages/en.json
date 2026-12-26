@@ -175,6 +175,7 @@
 	"unsaved_status": "Not saved",
 	"unsaved_action_save": "Save as new item",
 	"unsaved_action_discard": "Discard",
+	"unsaved_action_ask_again": "Check again",
 	"unsaved_toast_saved": "Saved as a new item",
 	"unsaved_discard_title": "Discard this change?",
 	"unsaved_discard_description": "What you wrote exists only here and is gone afterwards.",

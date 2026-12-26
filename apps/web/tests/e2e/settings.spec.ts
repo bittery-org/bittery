@@ -9,6 +9,7 @@ import {
 	saveSheet,
 	signIn,
 	signUp,
+	signUpMember,
 	type TestUser,
 	test,
 	waitForAppReady,
@@ -718,7 +719,7 @@ test("a lost answer to a deletion is settled with the same request", async ({
 	page,
 }) => {
 	test.setTimeout(CREDENTIAL_CHANGE_BUDGET_MS);
-	const disposable = await signUp(page, generateTestUser());
+	const disposable = await signUpMember(page);
 	const requests: string[] = [];
 	await page.route("**/api/v1/users/me", async (route) => {
 		if (route.request().method() !== "DELETE") return route.continue();
@@ -760,7 +761,7 @@ test("the page says that the Account was deleted if no answer ever came", async 
 	page,
 }) => {
 	test.setTimeout(CREDENTIAL_CHANGE_BUDGET_MS);
-	const disposable = await signUp(page, generateTestUser());
+	const disposable = await signUpMember(page);
 	let sent = 0;
 	await page.route("**/api/v1/users/me", async (route) => {
 		if (route.request().method() !== "DELETE") return route.continue();
@@ -780,7 +781,7 @@ test("another device says that the Account was deleted and leaves nothing of it"
 	browser,
 }) => {
 	test.setTimeout(CREDENTIAL_CHANGE_BUDGET_MS);
-	const disposable = await signUp(page, generateTestUser());
+	const disposable = await signUpMember(page);
 	const otherContext = await browser.newContext();
 	try {
 		const other = await otherContext.newPage();
@@ -802,7 +803,7 @@ test("a refused deletion keeps the Account on the device and can be repeated", a
 	page,
 }) => {
 	test.setTimeout(CREDENTIAL_CHANGE_BUDGET_MS);
-	const disposable = await signUp(page, generateTestUser());
+	const disposable = await signUpMember(page);
 	const before = await runtimeAccountKeys(page);
 	expect(before).not.toEqual([]);
 	const requestIds: string[] = [];
@@ -844,7 +845,7 @@ test("the next start finishes what a deletion left on the device", async ({
 	page,
 }) => {
 	test.setTimeout(CREDENTIAL_CHANGE_BUDGET_MS);
-	const disposable = await signUp(page, generateTestUser());
+	const disposable = await signUpMember(page);
 	let deletes = 0;
 	await page.route("**/api/v1/users/me", async (route) => {
 		if (route.request().method() === "DELETE") deletes += 1;
@@ -878,7 +879,7 @@ test("deleting the account destroys it on the server and removes it from the dev
 	browser,
 }) => {
 	test.setTimeout(CREDENTIAL_CHANGE_BUDGET_MS);
-	await signIn(page, user);
+	const disposable = await signUpMember(page);
 	await openSettings(page);
 	const card = await openSetting(page, "delete");
 	const submit = card.getByTestId("delete-account-confirm");
@@ -886,7 +887,7 @@ test("deleting the account destroys it on the server and removes it from the dev
 	await expect(card.getByRole("alert")).toHaveText(
 		uiText("master_password_missing"),
 	);
-	await card.locator("#delete-password").fill(user.password);
+	await card.locator("#delete-password").fill(disposable.password);
 	await submit.click();
 	await expectAccountDeleted(page);
 	// `/` bounces an unauthenticated visitor to `/login`.
@@ -909,9 +910,9 @@ test("deleting the account destroys it on the server and removes it from the dev
 		const signedIn = await next.newPage();
 		await signedIn.goto("/login");
 		await enterCredentials(signedIn, {
-			email: user.email,
-			secretKey: user.secretKey,
-			password: user.password,
+			email: disposable.email,
+			secretKey: disposable.secretKey,
+			password: disposable.password,
 		});
 		await expect(signedIn.getByRole("alert")).toHaveText(
 			uiText("sign_in_wrong"),

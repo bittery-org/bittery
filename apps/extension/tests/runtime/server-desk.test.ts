@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { afterEach, expect, setSystemTime, test } from "bun:test";
 import type { RuntimeClient } from "@bittery/client-runtime/client";
 import { isForPerson } from "../../src/runtime/ask-server";
 import type { Card } from "../../src/runtime/save-desk";
@@ -8,6 +8,7 @@ import type {
 	ToBrowser,
 	ToServerWindow,
 } from "../../src/runtime/server-messages";
+import { until } from "../until";
 
 const origin = "https://stage.example";
 const asked = {
@@ -16,7 +17,11 @@ const asked = {
 	address: `${origin}/admin?token=secret`,
 	realm: "Test system",
 };
-const settle = (ms = 3) => new Promise((resolve) => setTimeout(resolve, ms));
+const settle = () => new Promise((resolve) => setTimeout(resolve, 3));
+
+afterEach(() => {
+	setSystemTime();
+});
 const login = (itemId: string) => ({
 	accountId: "a",
 	itemId,
@@ -64,6 +69,8 @@ function setUp({
 	logins = [login("one")],
 	own = undefined as string | undefined,
 	opens = true,
+	/** As long as in the browser, unless a test waits for it. */
+	windowAppearsMs = undefined as number | undefined,
 } = {}) {
 	const done: unknown[] = [];
 	const used: unknown[] = [];
@@ -140,12 +147,7 @@ function setUp({
 			noteUse: () => {},
 			activeAccount: () => "a",
 		},
-		{
-			windowAppearsMs: 30,
-			windowClosesMs: 20,
-			signOfLifeMs: 1_000,
-			expectedForMs: 50,
-		},
+		{ windowAppearsMs },
 	);
 	const browser = () => {
 		const end = port<ToBrowser>();
@@ -223,13 +225,13 @@ test("whoever is locked, says no or closes the window types it into the browser"
 	const other = closed.browser();
 	await other.say(asked);
 	expect(other.received).toEqual([NOTHING] as never);
-	const hidden = setUp();
+	const hidden = setUp({ windowAppearsMs: 30 });
 	const late = hidden.browser();
 	await late.say(asked);
 	const second = hidden.browser();
 	await second.say({ ...asked, tabId: 8 });
 	expect(second.received).toEqual([NOTHING] as never);
-	await settle(40);
+	await until(() => late.received.length);
 	expect(late.received).toEqual([NOTHING] as never);
 });
 
@@ -363,7 +365,7 @@ test("where the browser asks already, the window can answer the next time", asyn
 	expect(stranger.received).toEqual([]);
 	await it.window().answer({ type: "browser" });
 	await it.window(null).answer({ ...expected, origin } as FromServerWindow);
-	await settle(60);
+	setSystemTime(Date.now() + 31_000);
 	const late = it.browser();
 	await late.say(asked);
 	expect(late.received).toEqual([]);
