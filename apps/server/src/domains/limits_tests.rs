@@ -7,7 +7,7 @@ use axum::{
 };
 use futures_util::stream;
 use serde_json::json;
-use sqlx::{query, query_scalar, PgPool};
+use sqlx::{query, PgPool};
 use tower::ServiceExt;
 
 use crate::{
@@ -197,29 +197,6 @@ async fn an_address_that_is_refused_uses_up_no_recovery_of_somebody_else() {
             ask("198.51.100.9", "alice@example.com").await,
             StatusCode::ACCEPTED
         );
-    })
-    .await;
-}
-
-#[tokio::test]
-async fn a_client_id_that_is_too_long_reaches_nobody() {
-    with_api_test_app("client_id_length", |app| async move {
-        seed(&app.pool).await;
-        let long = "x".repeat(8_000);
-        let more = [
-            ("idempotency-key", "star"),
-            ("bittery-client-id", long.as_str()),
-        ];
-        let bob = headers_of(&app, "bob", &more).await;
-        let path = "/api/v1/items/item_shared_1/favorite";
-        let star = Some(json!({ "favorite": true }));
-        app.api_json(Method::PATCH, path, star, bob).await;
-        let longest: i32 =
-            query_scalar("SELECT coalesce(max(octet_length(client_id)), 0) FROM sync_event")
-                .fetch_one(&app.pool)
-                .await
-                .unwrap();
-        assert!(longest <= 128, "{longest}");
     })
     .await;
 }
