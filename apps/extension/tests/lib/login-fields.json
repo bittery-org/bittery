@@ -1,0 +1,465 @@
+[
+	{
+		"page": "WordPress",
+		"words": "Log In",
+		"fields": [
+			{
+				"words": "log user_login Username or Email Address",
+				"use": "userName"
+			},
+			{
+				"words": "pwd user_pass Password",
+				"type": "password",
+				"use": "password"
+			}
+		]
+	},
+	{
+		"page": "Shopify",
+		"words": "Sign in",
+		"fields": [
+			{
+				"words": "customer[email]",
+				"type": "email",
+				"use": "userName"
+			},
+			{
+				"words": "customer[password]",
+				"type": "password",
+				"use": "password"
+			}
+		]
+	},
+	{
+		"page": "a sign-in without words",
+		"words": "",
+		"fields": [
+			{
+				"words": "i1",
+				"use": "userName"
+			},
+			{
+				"words": "i2",
+				"type": "password",
+				"use": "password"
+			}
+		]
+	},
+	{
+		"page": "a bank",
+		"words": "Anmelden",
+		"fields": [
+			{
+				"words": "b1 Kontonummer",
+				"use": "userName"
+			},
+			{
+				"words": "b2 PIN",
+				"type": "password",
+				"use": "password"
+			}
+		]
+	},
+	{
+		"page": "a telephone number",
+		"words": "",
+		"fields": [
+			{
+				"words": "phone Telefon",
+				"use": "userName"
+			},
+			{
+				"words": "pass",
+				"type": "password",
+				"use": "password"
+			}
+		]
+	},
+	{
+		"page": "a search beside the sign-in",
+		"words": "Anmelden",
+		"fields": [
+			{
+				"words": "Suche",
+				"use": null
+			},
+			{
+				"words": "q",
+				"type": "search",
+				"use": null
+			},
+			{
+				"words": "user",
+				"use": "userName"
+			},
+			{
+				"words": "pass",
+				"type": "password",
+				"use": "password"
+			}
+		]
+	},
+	{
+		"page": "a trap for robots",
+		"words": "Login",
+		"fields": [
+			{
+				"words": "website leave this empty",
+				"use": null
+			},
+			{
+				"words": "login",
+				"use": "userName"
+			},
+			{
+				"words": "secret",
+				"type": "password",
+				"use": "password"
+			}
+		]
+	},
+	{
+		"page": "a sign-in with a code",
+		"words": "Login",
+		"fields": [
+			{
+				"words": "u user",
+				"use": "userName"
+			},
+			{
+				"words": "p",
+				"type": "password",
+				"use": "password"
+			},
+			{
+				"words": "t Einmalcode",
+				"use": "code"
+			}
+		]
+	},
+	{
+		"page": "only the user name",
+		"words": "Weiter",
+		"fields": [
+			{
+				"words": "identifier E-Mail oder Telefonnummer",
+				"type": "email",
+				"use": "userName"
+			}
+		]
+	},
+	{
+		"page": "only a named user name",
+		"words": "",
+		"fields": [
+			{
+				"words": "i0116",
+				"autocomplete": "username",
+				"use": "userName"
+			}
+		]
+	},
+	{
+		"page": "only the password",
+		"words": "Weiter",
+		"fields": [
+			{
+				"words": "Passwd",
+				"type": "password",
+				"use": "password"
+			}
+		]
+	},
+	{
+		"page": "only the code",
+		"words": "",
+		"fields": [
+			{
+				"words": "totpPin Enter code",
+				"use": "code"
+			}
+		]
+	},
+	{
+		"page": "a code by SMS",
+		"words": "",
+		"fields": [
+			{
+				"words": "feld7",
+				"autocomplete": "one-time-code",
+				"use": "code"
+			}
+		]
+	},
+	{
+		"page": "a code in six fields",
+		"words": "",
+		"fields": [
+			{
+				"words": "d1",
+				"maxLength": 1,
+				"use": "code"
+			},
+			{
+				"words": "d2",
+				"maxLength": 1,
+				"use": "code"
+			},
+			{
+				"words": "d3",
+				"maxLength": 1,
+				"use": "code"
+			},
+			{
+				"words": "d4",
+				"maxLength": 1,
+				"use": "code"
+			},
+			{
+				"words": "d5",
+				"maxLength": 1,
+				"use": "code"
+			},
+			{
+				"words": "d6",
+				"maxLength": 1,
+				"use": "code"
+			}
+		]
+	},
+	{
+		"page": "a registration",
+		"words": "Registrieren",
+		"fields": [
+			{
+				"words": "r1 Benutzername",
+				"use": null
+			},
+			{
+				"words": "r2",
+				"type": "email",
+				"use": null
+			},
+			{
+				"words": "r3 Passwort",
+				"type": "password",
+				"use": "newPassword"
+			},
+			{
+				"words": "r4 wiederholen",
+				"type": "password",
+				"use": "newPassword"
+			}
+		]
+	},
+	{
+		"page": "a registration with a person",
+		"words": "Weiter",
+		"fields": [
+			{
+				"words": "firstname",
+				"use": null
+			},
+			{
+				"words": "lastname",
+				"use": null
+			},
+			{
+				"words": "mail",
+				"type": "email",
+				"use": null
+			},
+			{
+				"words": "password",
+				"type": "password",
+				"use": "newPassword"
+			}
+		]
+	},
+	{
+		"page": "a free trial",
+		"words": "Kostenlos testen",
+		"fields": [
+			{
+				"words": "mail",
+				"type": "email",
+				"use": null
+			},
+			{
+				"words": "passwort",
+				"type": "password",
+				"use": "newPassword"
+			}
+		]
+	},
+	{
+		"page": "a start",
+		"words": "Get started",
+		"fields": [
+			{
+				"words": "mail",
+				"type": "email",
+				"use": null
+			},
+			{
+				"words": "password",
+				"type": "password",
+				"use": "newPassword"
+			}
+		]
+	},
+	{
+		"page": "a free trial with an address alone",
+		"words": "Start your free trial",
+		"fields": [
+			{
+				"words": "mail",
+				"type": "email",
+				"use": null
+			}
+		]
+	},
+	{
+		"page": "a new password",
+		"words": "Save",
+		"fields": [
+			{
+				"words": "old password",
+				"type": "password",
+				"use": "password"
+			},
+			{
+				"words": "new password",
+				"type": "password",
+				"use": "newPassword"
+			},
+			{
+				"words": "confirm password",
+				"type": "password",
+				"use": "newPassword"
+			}
+		]
+	},
+	{
+		"page": "a new password without words",
+		"words": "",
+		"fields": [
+			{
+				"words": "x1",
+				"type": "password",
+				"use": "password"
+			},
+			{
+				"words": "x2",
+				"type": "password",
+				"use": "newPassword"
+			},
+			{
+				"words": "x3",
+				"type": "password",
+				"use": "newPassword"
+			}
+		]
+	},
+	{
+		"page": "a new password after a mail",
+		"words": "",
+		"fields": [
+			{
+				"words": "pass1 New password",
+				"type": "password",
+				"autocomplete": "new-password",
+				"use": "newPassword"
+			}
+		]
+	},
+	{
+		"page": "a password that is lost",
+		"words": "Passwort vergessen",
+		"fields": [
+			{
+				"words": "mail",
+				"type": "email",
+				"use": "userName"
+			}
+		]
+	},
+	{
+		"page": "a password that is lost, in English",
+		"words": "Reset your password",
+		"fields": [
+			{
+				"words": "email",
+				"type": "email",
+				"use": "userName"
+			}
+		]
+	},
+	{
+		"page": "a newsletter",
+		"words": "Newsletter abonnieren",
+		"fields": [
+			{
+				"words": "nl-email",
+				"type": "email",
+				"use": null
+			}
+		]
+	},
+	{
+		"page": "a contact",
+		"words": "Senden",
+		"fields": [
+			{
+				"words": "Name",
+				"use": null
+			},
+			{
+				"words": "mail",
+				"type": "email",
+				"use": null
+			},
+			{
+				"words": "Nachricht",
+				"use": null
+			}
+		]
+	},
+	{
+		"page": "a search",
+		"words": "Suchen",
+		"fields": [
+			{
+				"words": "Suchbegriff",
+				"use": null
+			}
+		]
+	},
+	{
+		"page": "an address alone",
+		"words": "",
+		"fields": [
+			{
+				"words": "mail",
+				"type": "email",
+				"use": null
+			}
+		]
+	},
+	{
+		"page": "a card",
+		"words": "Bezahlen",
+		"fields": [
+			{
+				"words": "Kartennummer",
+				"autocomplete": "cc-number",
+				"use": null
+			},
+			{
+				"words": "cvv",
+				"type": "password",
+				"use": null
+			}
+		]
+	}
+]

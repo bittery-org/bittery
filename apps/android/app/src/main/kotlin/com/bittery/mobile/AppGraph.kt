@@ -4,7 +4,6 @@ import android.content.Context
 import com.bittery.mobile.autofill.Callers
 import com.bittery.mobile.autofill.LoginDesk
 import com.bittery.mobile.autofill.TypedLogins
-import com.bittery.mobile.core.BiometricGate
 import com.bittery.mobile.core.CoreClient
 import com.bittery.mobile.core.openCore
 import com.bittery.mobile.passkeys.PasskeyDesk
@@ -26,8 +25,7 @@ import kotlinx.coroutines.SupervisorJob
 /** What lives as long as the process. ViewModels get it from here. */
 class AppGraph(context: Context) {
 	val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-	val biometricGate = BiometricGate()
-	val core: CoreClient = openCore(context, biometricGate)
+	val core: CoreClient = openCore(context)
 	val settings = AppSettings(context)
 	val presence = Presence(context, core, settings, scope)
 	val pictures = Pictures(core, scope)

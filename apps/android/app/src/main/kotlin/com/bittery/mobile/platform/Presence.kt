@@ -20,9 +20,6 @@ import kotlinx.coroutines.launch
 
 private const val LOCK_JOB = 2
 
-/** Android may wait a little to do several things at once, but not longer than this. */
-private const val LATEST_MS = 30_000L
-
 /** Tells Core what only Android knows: whether somebody looks at the app, uses it, and is online. */
 class Presence(
 	private val context: Context,
@@ -56,7 +53,8 @@ class Presence(
 			// Somebody may have changed it, here or in the settings of Android.
 			core.request(RuntimeRequest.SetLanguage(context.inOwnLanguage().resources.language))
 			core.request(RuntimeRequest.RecheckDevice)
-			covered.value = false
+			// Somebody may have left again before Core has answered.
+			covered.value = windows == 0
 		}
 	}
 
@@ -85,11 +83,13 @@ class Presence(
 	private fun wakeAfter(time: Long) =
 		JobInfo.Builder(LOCK_JOB, ComponentName(context, LockInTime::class.java))
 			.setMinimumLatency(time)
-			.setOverrideDeadline(time + LATEST_MS)
 			.build()
 }
 
-/** Wakes a frozen app, so that Core can lock itself. In a new process there is nothing to lock. */
+/**
+ * Wakes a frozen app, so that Core can lock itself. While the phone lies still, Android waits with it until somebody
+ * takes it up. In a new process there is nothing to lock.
+ */
 class LockInTime : JobService() {
 	override fun onStartJob(parameters: JobParameters): Boolean {
 		val graph = (application as BitteryApp).openGraph ?: return false

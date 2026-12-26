@@ -13,7 +13,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
@@ -75,13 +78,13 @@ private fun New(model: SaveViewModel) {
 @Composable
 private fun Changes(model: SaveViewModel, logins: List<LoginForPage>) {
 	val only = logins.singleOrNull()
-	if (only != null) Text(stringResource(R.string.save_change_text, only.userName.ifEmpty { only.title }), color = look.inkSoft)
+	if (only != null) Text(stringResource(R.string.save_change_text, only.vaultName, only.title.ifEmpty { stringResource(R.string.untitled) }), color = look.inkSoft)
 	else {
 		Text(stringResource(R.string.save_which), style = Type.row.medium)
 		for (login in logins) ChoiceRow(login.title.ifEmpty { stringResource(R.string.untitled) }, listOf(login.userName, login.vaultName), model.changed == login) { model.changed = login }
 	}
 	val others = model.changed?.otherPeople ?: 0
-	if (others > 0) Text(stringResource(R.string.save_change_people, others), color = look.inkSoft, style = Type.small)
+	if (others > 0) Text(if (others == 1L) stringResource(R.string.save_change_person) else stringResource(R.string.save_change_people, others), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, look.inkSoft, style = Type.small)
 }
 
 /** One of a few, with everything there is to know about each. */

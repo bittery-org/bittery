@@ -138,7 +138,7 @@ private struct LinkLine: View {
 		switch await core.request(.listShareAccessLogs(accountId: item.accountId, itemId: item.itemId, linkId: link.id)) {
 		case .succeeded(.shareAccessLogs(_, _, let logs)): accesses = logs
 		case .failed(let error):
-			messages.problem(error.code.text)
+			messages.problem(error.text)
 			isOpen = false
 		case .succeeded: isOpen = false
 		}

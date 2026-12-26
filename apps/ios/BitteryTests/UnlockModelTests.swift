@@ -45,13 +45,13 @@ struct UnlockModelTests {
 		}
 	}
 
-	@Test func aPauseCountsDownAndNothingIsAskedMeanwhile() async throws {
+	@Test(.timeLimit(.minutes(1))) func aPauseCountsDownAndNothingIsAskedMeanwhile() async throws {
 		let problem = TeamPageProblem(
 			code: .rateLimited, fieldErrors: [], message: "", requestId: "", retryAfterSeconds: 1, retryable: true, status: 429)
 		let core = RefusingCore(RuntimeError(code: .rateLimited, message: "", teamPageProblem: problem))
 		let model = UnlockModel(core: core, accountId: "a")
 		let first = Task { await attempt(model) }
-		while !model.isPaused { await Task.yield() }
+		while !model.isPaused, !Task.isCancelled { await Task.yield() }
 		await attempt(model)
 		#expect(await core.asked == 1)
 		await first.value

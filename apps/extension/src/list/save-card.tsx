@@ -54,7 +54,14 @@ export function SaveCard({
 	const { host } = content;
 	return (
 		// The page around it sees how high it is. So each question has the same height, whatever it is about.
-		<div data-testid="save-card" className="flex h-53 flex-col p-2">
+		// biome-ignore lint/a11y/noStaticElementInteractions: the key belongs to the buttons inside
+		<div
+			data-testid="save-card"
+			className="flex h-53 flex-col p-2"
+			onKeyDown={({ key }) => {
+				if (key === "Escape") onAnswer({ type: "notNow" });
+			}}
+		>
 			<div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">
 				<h1 className="font-semibold text-value">
 					{content.type === "change"
@@ -80,9 +87,13 @@ export function SaveCard({
 						)}
 					</dl>
 				)}
-				{hasFailed && <Failed />}
 			</div>
-			<div className="mt-3 flex items-center justify-end gap-1.5">
+			{/* In sight whatever is above it, and that scrolls. */}
+			{content.type === "change" && (
+				<OtherPeople count={content.logins[login ?? -1]?.otherPeople} />
+			)}
+			{hasFailed && <Failed />}
+			<div className="mt-3 flex flex-wrap items-center justify-end gap-1.5">
 				{isNew && (
 					<Button
 						variant="quiet"
@@ -200,12 +211,11 @@ function Changes({
 }) {
 	const { m } = useI18n();
 	const [only] = logins;
-	const others = logins[chosen ?? -1]?.otherPeople ?? 0;
 	return (
 		<div className="mt-2 text-small">
 			{logins.length === 1 && only ? (
 				<p className="text-pretty text-ink-soft [overflow-wrap:anywhere]">
-					{m.save_change_text({ name: only.userName || only.title })}
+					{m.save_change_text({ name: only.title, vault: only.vaultName })}
 				</p>
 			) : (
 				<Logins
@@ -215,14 +225,23 @@ function Changes({
 					onChoose={onChoose}
 				/>
 			)}
-			{others > 0 && (
-				<p className="mt-1.5">{m.save_change_people({ count: others })}</p>
-			)}
 		</div>
 	);
 }
 
-/** Whose it is, and in which Vault. */
+/** Who else gets what is saved. It changes with the login that is chosen. */
+export function OtherPeople({ count = 0 }: { count?: number }) {
+	const { m } = useI18n();
+	return (
+		<p role="status" className="text-small not-empty:mt-1.5">
+			{count === 1
+				? m.save_change_person()
+				: count > 1 && m.save_change_people({ count })}
+		</p>
+	);
+}
+
+/** What it is called, whose it is, and in which Vault. */
 export function Logins({
 	legend,
 	logins,
@@ -234,10 +253,6 @@ export function Logins({
 	chosen: number | null;
 	onChoose: (login: number) => void;
 }) {
-	/** Another one has the same name, so only the title tells them apart. */
-	const hasTwin = ({ userName }: LoginToChange) =>
-		userName !== "" &&
-		logins.filter((login) => login.userName === userName).length > 1;
 	return (
 		<fieldset className="rounded-in bg-well shadow-well">
 			<legend className="mb-1.5 text-ink-soft">{legend}</legend>
@@ -253,11 +268,9 @@ export function Logins({
 						onChange={() => onChoose(at)}
 					/>
 					<span className="min-w-0">
-						<span className="block truncate font-medium">
-							{login.userName || login.title}
-						</span>
+						<span className="block truncate font-medium">{login.title}</span>
 						<span className="block truncate text-ink-soft">
-							{[hasTwin(login) && login.title, login.vaultName, login.account]
+							{[login.userName, login.vaultName, login.account]
 								.filter(Boolean)
 								.join(" · ")}
 						</span>

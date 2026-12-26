@@ -19,7 +19,7 @@ export function MenuRow({
 			type="button"
 			role="menuitem"
 			onClick={onClick}
-			className="flex min-h-12 w-full items-center gap-2.5 rounded-in px-2 text-left outline-none hover:bg-hover focus-visible:bg-hover"
+			className="flex min-h-12 w-full items-center gap-2.5 rounded-in px-2 text-left outline-none hover:bg-hover focus-visible:bg-hover focus-visible:shadow-ring"
 		>
 			<span
 				className={cn(

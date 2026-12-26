@@ -5,20 +5,20 @@ import { useItems } from "../items/items-provider";
 import { stepsOf } from "../items/steps";
 
 /**
- * ⌘C, ⇧⌘C and ⌥⌘C copy the steps of signing in: of the open Item, else of the row with the focus, else
- * of the chosen hit. Whoever has marked text copies the text.
+ * ⌘C, ⇧⌘C and ⌥⌘C copy the steps of signing in: of the row with the focus, else of this Item, else of
+ * the chosen hit. Whoever has marked text copies the text.
  */
-export function useCopyKeys(openId: string | null) {
+export function useCopyKeys(itemId: string | null) {
 	const { listedItems } = useItems();
 	const { copyStep } = useCopy();
 	const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
 		if (event.code !== "KeyC" || !(event.metaKey || event.ctrlKey)) return;
 		if (isLayerOpen() || hasMarkedText()) return;
-		const itemId =
-			openId ??
+		const meantId =
 			document.activeElement?.closest<HTMLElement>("[data-row]")?.dataset.row ??
+			itemId ??
 			document.querySelector<HTMLElement>("[data-selected]")?.dataset.row;
-		const item = listedItems.find(({ id }) => id === itemId);
+		const item = listedItems.find(({ id }) => id === meantId);
 		if (!item) return;
 		const keys = `${event.altKey ? "⌥" : ""}${event.shiftKey ? "⇧" : ""}⌘C`;
 		const step = stepsOf(item).find((each) => each.keys === keys);

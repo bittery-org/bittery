@@ -57,7 +57,7 @@ export function Generator({
 			});
 			await note(password);
 		} catch {
-			toast.error(m.vaults_detail_items_copy_toast_failed());
+			toast.error(m.copy_failed());
 		}
 	};
 	const canUse = page?.takesNew && page.hasEncryption;

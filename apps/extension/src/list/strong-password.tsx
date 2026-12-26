@@ -52,6 +52,7 @@ export function StrongPassword({
 					<div className="flex min-h-8 items-center">
 						<span className="flex-1">{m.form_password_length()}</span>
 						<IconButton
+							autoFocus
 							label={m.list_shorter()}
 							disabled={length <= SHORTEST}
 							onClick={() => setLength(Math.max(SHORTEST, length - STEP))}

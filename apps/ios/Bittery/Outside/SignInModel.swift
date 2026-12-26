@@ -119,7 +119,7 @@ final class SignInModel {
 	private func findServer() async {
 		let answer = await core.request(.findServer(address: addressOfKit ?? address, insecureTransportConfirmed: allowsPlainHttp))
 		switch answer {
-		case .failed(let error): problem = error.code.text
+		case .failed(let error): problem = error.text
 		case .succeeded(.serverSearched(.found(_, let url))):
 			serverUrl = url
 			steps.append(.email)
@@ -160,7 +160,7 @@ final class SignInModel {
 			case .succeeded(.signedIn(let accountId, _)):
 				secretKey = ""
 				onSignedIn(accountId)
-			case .failed(let error): problem = error.code == .credentialsRejected ? .signInWrong : error.code.text
+			case .failed(let error): problem = error.code == .credentialsRejected ? .signInWrong : error.text
 			case .succeeded: problem = .mobileErrorUnexpected
 			}
 		}

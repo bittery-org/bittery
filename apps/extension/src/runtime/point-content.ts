@@ -86,8 +86,15 @@ async function point(values: readonly ShownValue[]): Promise<void> {
 	);
 	document.addEventListener(
 		"keydown",
-		({ key, isTrusted }) => {
-			if (key === "Escape" && isTrusted) mine();
+		(event) => {
+			if (!event.isTrusted) return;
+			if (event.key === "Escape") return mine();
+			const [target] = event.composedPath();
+			if (event.key !== "Enter" || !isTypedIn(target)) return;
+			// Otherwise the page would send its form.
+			event.preventDefault();
+			event.stopImmediatePropagation();
+			if (!event.repeat) void show(target).catch(mine);
 		},
 		{ signal, capture: true },
 	);

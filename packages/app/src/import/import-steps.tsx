@@ -209,6 +209,10 @@ export function ChooseFile({
 	);
 }
 
+/** A list of Vaults that scrolls in itself, so that the buttons below it stay in sight. */
+export const longLines =
+	"max-h-76 overflow-y-auto overscroll-contain [scrollbar-color:var(--color-line-strong)_transparent] [scrollbar-width:thin] phone:max-h-none";
+
 /** So many Vaults of the file stand there by themselves. More of them are one answer. */
 const FEW = 8;
 
@@ -279,7 +283,7 @@ export function Found({
 				{vaults.length > FEW ? m.import_each_vault() : m.import_where_to()}
 			</SettingText>
 			{shown.length > 0 && (
-				<Lines className="max-h-76 overflow-y-auto overscroll-contain [scrollbar-color:var(--color-line-strong)_transparent] [scrollbar-width:thin] phone:max-h-none">
+				<Lines className={longLines}>
 					{shown.map((vault) => (
 						<Target
 							key={vault.id}
@@ -563,7 +567,7 @@ export function Done({
 					)}
 				</p>
 			)}
-			{missing > 0 && (importedCount > 0 || open > 0) && (
+			{missing > 0 && (
 				<Left
 					title={
 						missing === 1
@@ -603,10 +607,13 @@ export function Done({
 						}
 					/>
 				)}
-				<Next
-					title={m.import_next_delete()}
-					text={m.import_next_delete_text()}
-				/>
+				{/* Until then the file is the only place where something is. */}
+				{missing + open === 0 && importedCount > 0 && (
+					<Next
+						title={m.import_next_delete()}
+						text={m.import_next_delete_text()}
+					/>
+				)}
 			</ol>
 			<SettingEnd>
 				<Button

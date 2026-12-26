@@ -1,12 +1,12 @@
 package com.bittery.mobile.core
 
-import android.app.Activity
+import android.content.Context
 import android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG
 import android.hardware.biometrics.BiometricPrompt
 import android.os.CancellationSignal
 import com.bittery.mobile.R
 import com.bittery.mobile.core.ffi.KeyException
-import java.lang.ref.WeakReference
+import com.bittery.mobile.platform.inOwnLanguage
 import javax.crypto.Cipher
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -15,27 +15,19 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 
-/** Shows the prompt of the system over whichever Activity somebody looks at. */
-class BiometricGate {
-	private var activity = WeakReference<Activity>(null)
-
-	/** The Activity that somebody sees now. */
-	fun showIn(activity: Activity) {
-		this.activity = WeakReference(activity)
-	}
-
+/** Shows the prompt of the system over whatever somebody looks at. */
+class BiometricGate(private val context: Context) {
 	/** Answers with [cipher] once a finger or a face has unlocked its key. */
 	suspend fun release(cipher: Cipher, title: String): Cipher =
 		withContext(Dispatchers.Main) {
-			val activity = activity.get() ?: throw KeyException.Unavailable()
 			suspendCancellableCoroutine { waiting ->
 				val gone = CancellationSignal()
 				// A Lock, or somebody who went elsewhere.
 				waiting.invokeOnCancellation { gone.cancel() }
-				val executor = activity.mainExecutor
-				BiometricPrompt.Builder(activity)
+				val executor = context.mainExecutor
+				BiometricPrompt.Builder(context)
 					.setTitle(title)
-					.setNegativeButton(activity.getString(R.string.mobile_biometric_use_password), executor) { _, _ ->
+					.setNegativeButton(context.inOwnLanguage().getString(R.string.mobile_biometric_use_password), executor) { _, _ ->
 						waiting.fail(KeyException.Cancelled())
 					}
 					.setAllowedAuthenticators(BIOMETRIC_STRONG)

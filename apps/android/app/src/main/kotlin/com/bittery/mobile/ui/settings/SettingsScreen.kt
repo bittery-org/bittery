@@ -42,7 +42,6 @@ import com.bittery.mobile.ui.account.AccessSettings
 import com.bittery.mobile.ui.account.AccountViewModel
 import com.bittery.mobile.ui.account.DataSettings
 import com.bittery.mobile.ui.account.PersonHead
-import com.bittery.mobile.ui.account.SettingWays
 import com.bittery.mobile.ui.components.Button
 import com.bittery.mobile.ui.components.LocalMessages
 import com.bittery.mobile.ui.components.Message
@@ -51,6 +50,7 @@ import com.bittery.mobile.ui.components.Switch
 import com.bittery.mobile.ui.items.GroupWord
 import com.bittery.mobile.ui.items.aboveDock
 import com.bittery.mobile.ui.text
+import com.bittery.mobile.ui.root.AccountSetting
 import com.bittery.mobile.ui.theme.Shapes
 import com.bittery.mobile.ui.theme.Sizes
 import com.bittery.mobile.ui.theme.Type
@@ -70,7 +70,7 @@ private val REENTRY_TIMES = listOf(14.days, 30.days, 60.days, 90.days)
 
 /** What is set on this phone. What concerns the Account everywhere comes above it. */
 @Composable
-fun SettingsScreen(model: SettingsViewModel, account: AccountViewModel, me: AccountDisplayIdentity?, isTravelling: Boolean, colors: Colors, onColors: (Colors) -> Unit, ways: SettingWays) {
+fun SettingsScreen(model: SettingsViewModel, account: AccountViewModel, me: AccountDisplayIdentity?, isTravelling: Boolean, colors: Colors, onColors: (Colors) -> Unit, onOpen: (AccountSetting) -> Unit) {
 	val settings by model.settings.collectAsStateWithLifecycle()
 	LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
 		model.look()
@@ -84,8 +84,8 @@ fun SettingsScreen(model: SettingsViewModel, account: AccountViewModel, me: Acco
 		model.forgetProblem()
 	}
 	Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(aboveDock)) {
-		if (me != null) PersonHead(me, ways::openPerson)
-		AccessSettings(account, ways)
+		if (me != null) PersonHead(me) { onOpen(AccountSetting.Person) }
+		AccessSettings(account, onOpen)
 		GroupWord(stringResource(R.string.settings_this_device))
 		Column(Modifier.fillMaxWidth().surface(Shapes.box, look.paper, look.shadowPaper)) {
 			Line(stringResource(R.string.colors)) {
@@ -118,7 +118,7 @@ fun SettingsScreen(model: SettingsViewModel, account: AccountViewModel, me: Acco
 			}
 		}
 		FillingSettings()
-		DataSettings(isTravelling, ways)
+		DataSettings(isTravelling, onOpen)
 		Text(
 			"Bittery ${BuildConfig.VERSION_NAME}  ·  ${stringResource(R.string.about_license)}",
 			Modifier.padding(horizontal = Sizes.spacingInset, vertical = 16.dp),

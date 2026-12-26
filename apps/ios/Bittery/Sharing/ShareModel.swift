@@ -148,9 +148,9 @@ final class ShareModel {
 			made[index].problem = .mobileErrorUnexpected
 			return true
 		case .failed(let error):
-			// The Server may have made a link that nobody has now, and only its list knows.
-			let isLost = [.connectionRequired, .outcomeUnknown, .retryableTransport].contains(error.code)
-			made[index].problem = isLost ? .shareNeedsServer : error.code == .notApplied ? .shareChangeRefused : error.code.text
+			// Core has asked three times by then. The Server may have made a link that nobody has now, and only its list knows.
+			let isLost = [.connectionRequired, .outcomeUnknown].contains(error.code)
+			made[index].problem = isLost ? .shareNeedsServer : error.code == .notApplied ? .shareChangeRefused : error.text
 			return isLost || error.code == .notApplied || error.code == .rateLimited
 		}
 	}

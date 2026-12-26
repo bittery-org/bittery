@@ -4,7 +4,7 @@ import { IconCircleAlert, IconSmartphone } from "@bittery/ui/icons";
 import { useState } from "react";
 import type { ListContent } from "@/runtime/list-messages";
 import { MenuRow } from "./menu-row";
-import { Failed, Logins } from "./save-card";
+import { Failed, Logins, OtherPeople } from "./save-card";
 import type { Really } from "./use-seen";
 
 /** Sets up the one-time codes that the page shows a QR code for. */
@@ -59,9 +59,15 @@ export function CodeCard({
 				</p>
 			</div>
 		);
-	const others = logins[login ?? -1]?.otherPeople ?? 0;
 	return (
-		<div data-testid="code-card" className="p-2">
+		// biome-ignore lint/a11y/noStaticElementInteractions: the key belongs to the buttons inside
+		<div
+			data-testid="code-card"
+			className="p-2"
+			onKeyDown={({ key }) => {
+				if (key === "Escape") onClose();
+			}}
+		>
 			<h1 className="font-semibold text-value">{m.code_title()}</h1>
 			<p className="truncate text-ink-soft text-small">{host}</p>
 			<div className="mt-2 text-small">
@@ -72,12 +78,10 @@ export function CodeCard({
 					onChoose={setLogin}
 				/>
 				<p className="mt-2 text-pretty text-ink-soft">{m.code_text()}</p>
-				{others > 0 && (
-					<p className="mt-1.5">{m.save_change_people({ count: others })}</p>
-				)}
+				<OtherPeople count={logins[login ?? -1]?.otherPeople} />
 			</div>
 			{hasFailed && <Failed />}
-			<div className="mt-3 flex justify-end gap-1.5">
+			<div className="mt-3 flex flex-wrap justify-end gap-1.5">
 				<Button variant="quiet" size="big" onClick={really(onClose)}>
 					{m.save_not_now()}
 				</Button>

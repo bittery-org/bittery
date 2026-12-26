@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
+import { m } from "@bittery/i18n/paraglide/messages";
 import JSZip from "jszip";
 import type { ImportProviderId } from "./formats";
+import { warningText } from "./import-texts";
 import { readExport } from "./read-export";
 
 /** Spaces can belong to a password, and nobody but its owner knows. */
@@ -354,4 +356,54 @@ test("1Password: an email account is a login", async () => {
 	);
 	expect(category).toBe("login");
 	expect(data).toMatchObject({ username: "ada", password: "Example-1" });
+});
+
+test("files do not come along, and each of them is named, however large it is", async () => {
+	const said = async (
+		provider: ImportProviderId,
+		name: string,
+		file: BlobPart,
+	) =>
+		(await readExport(new File([file], name), provider)).warnings.map(
+			(warning) => warningText(warning, m),
+		);
+	const attachments = ["contract.pdf", "film.mov"].map((filename) => ({
+		filename,
+	}));
+	const own = {
+		vaults: [{ id: "v", name: "Home" }],
+		items: [
+			{ vaultId: "v", category: "login", data: { title: "Shop" }, attachments },
+		],
+	};
+	const [ofBittery = ""] = await said(
+		"bittery-bttrx",
+		"own.bttrx",
+		await zipped("export.json", own),
+	);
+	const field = {
+		title: "Scan",
+		id: "f",
+		value: { file: { fileName: "film.mov", decryptedSize: 300_000_000 } },
+	};
+	const item = {
+		uuid: "it",
+		categoryUuid: "001",
+		overview: { title: "Shop" },
+		details: {
+			sections: [{ fields: [field] }],
+			documentAttributes: { fileName: "contract.pdf" },
+			loginFields: [{ designation: "username", value: "ada" }],
+		},
+	};
+	const [of1Password = ""] = await said(
+		"1password-1pux",
+		"other.1pux",
+		await zipped("export.data", { vaults: [{ name: "Home", items: [item] }] }),
+	);
+	for (const words of [ofBittery, of1Password]) {
+		expect(words).toContain("Shop");
+		expect(words).toContain("contract.pdf");
+		expect(words).toContain("film.mov");
+	}
 });

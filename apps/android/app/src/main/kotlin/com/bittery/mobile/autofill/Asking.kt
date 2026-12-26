@@ -7,6 +7,7 @@ import android.content.pm.SigningInfo
 import android.text.TextUtils
 import com.bittery.mobile.R
 import com.bittery.mobile.core.protocol.PhoneApp
+import java.net.URI
 import java.security.MessageDigest
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -43,11 +44,16 @@ data class Screen(
 )
 
 /**
- * Browsers write other letters as `xn--…`, so nobody can take one for another. Empty for every other name: then it is
- * a page all the same, and one without an address. Bittery does not write it that way itself, because the rules for it
- * have changed, and `faß.example` would become somebody else's website.
+ * Browsers write other letters as `xn--…`, so nobody can take one for another. Empty for every other name, and for what
+ * is no address of a website at all: then it is a page all the same, and one without an address. Bittery does not write
+ * it that way itself, because the rules for it have changed, and `faß.example` would become somebody else's website.
  */
-fun addressOf(scheme: String?, domain: String) = if (HOST.matches(domain)) "${scheme ?: "http"}://${domain.lowercase()}" else ""
+fun addressOf(scheme: String?, domain: String): String {
+	val address = "${scheme ?: "http"}://${domain.lowercase()}"
+	return if (HOST.matches(domain) && scheme in WEB && readOr(null) { URI(address) } != null) address else ""
+}
+
+private val WEB = listOf(null, "http", "https")
 
 private val HOST = Regex("""[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*\.?|\[[0-9A-Fa-f:.]+]""")
 

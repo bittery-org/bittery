@@ -40,13 +40,20 @@ function jsonFile(value: unknown, name = "bitwarden_export.json"): File {
 
 function itemByTitle(preview: ImportPreview, title: string): ImportSourceItem {
 	const item = preview.sourceItems.find(
-		(candidate) => candidate.title === title,
+		(candidate) => candidate.data.title === title,
 	);
 	if (!item) {
 		throw new Error(`No imported item titled "${title}"`);
 	}
 	return item;
 }
+
+/** How many Items lie in each of its Vaults. */
+const itemCounts = ({ sourceVaults, sourceItems }: ImportPreview) =>
+	sourceVaults.map(({ id, name }) => [
+		name,
+		sourceItems.filter(({ sourceVaultId }) => sourceVaultId === id).length,
+	]);
 
 function warningCodes(preview: ImportPreview): string[] {
 	return preview.warnings.map((warning) => warning.code);
@@ -66,41 +73,16 @@ async function expectParseError(file: File, code: string): Promise<void> {
 }
 
 describe("Bitwarden import provider", () => {
-	describe("canParse", () => {
-		test("accepts .csv and .json", () => {
-			expect(bitwardenImportProvider.canParse(csvFile(CSV_EXPORT))).toBe(true);
-			expect(
-				bitwardenImportProvider.canParse(jsonFile({}, "export.json")),
-			).toBe(true);
-		});
-
-		test("accepts .zip so the attachment export gets a specific error", () => {
-			expect(
-				bitwardenImportProvider.canParse(new File([""], "export.zip")),
-			).toBe(true);
-		});
-
-		test("rejects unrelated extensions", () => {
-			expect(
-				bitwardenImportProvider.canParse(new File([""], "export.1pux")),
-			).toBe(false);
-		});
-	});
-
 	describe("CSV export", () => {
 		test("maps folders onto source vaults", async () => {
 			const preview = await bitwardenImportProvider.parse(csvFile(CSV_EXPORT));
 
-			expect(preview.providerId).toBe("bitwarden");
-			expect(
-				preview.sourceVaults.map((vault) => [vault.name, vault.itemCount]),
-			).toEqual([
+			expect(itemCounts(preview)).toEqual([
 				["Work", 2],
 				["No Folder", 1],
 				["Personal", 2],
 			]);
-			expect(preview.summary.itemCount).toBe(5);
-			expect(preview.summary.vaultCount).toBe(3);
+			expect(preview.sourceItems).toHaveLength(5);
 		});
 
 		test("marks the unfoldered bucket with a localizable name code", async () => {
@@ -116,16 +98,6 @@ describe("Bitwarden import provider", () => {
 					(item) => item.sourceVaultId === unfoldered?.id,
 				),
 			).toHaveLength(1);
-		});
-
-		test("produces deterministic item ids", async () => {
-			const first = await bitwardenImportProvider.parse(csvFile(CSV_EXPORT));
-			const second = await bitwardenImportProvider.parse(csvFile(CSV_EXPORT));
-
-			expect(first.sourceItems.map((item) => item.id)).toEqual(
-				second.sourceItems.map((item) => item.id),
-			);
-			expect(itemByTitle(first, "GitHub").id).toBe("bitwarden-folder-1-row-2");
 		});
 
 		test("maps a login row with notes, favorite and custom fields", async () => {
@@ -241,7 +213,7 @@ describe("Bitwarden import provider", () => {
 
 			const preview = await bitwardenImportProvider.parse(csvFile(withBom));
 
-			expect(preview.summary.itemCount).toBe(5);
+			expect(preview.sourceItems).toHaveLength(5);
 			expect(itemByTitle(preview, "GitHub").data.notes).toBe(
 				"Zeile eins\nZeile zwei",
 			);
@@ -410,27 +382,15 @@ describe("Bitwarden import provider", () => {
 		test("maps folders and the unfoldered bucket onto source vaults", async () => {
 			const preview = await bitwardenImportProvider.parse(jsonFile(jsonExport));
 
-			expect(
-				preview.sourceVaults.map((vault) => [
-					vault.name,
-					vault.itemCount,
-					vault.skippedCount,
-				]),
-			).toEqual([
-				["Work", 1, 0],
-				["Empty folder", 0, 0],
-				["No Folder", 3, 2],
+			expect(itemCounts(preview)).toEqual([
+				["Work", 1],
+				["Empty folder", 0],
+				["No Folder", 3],
 			]);
 			expect(
 				preview.sourceVaults.find((vault) => vault.nameCode === "no-folder")
 					?.id,
 			).toBe("bitwarden-no-folder");
-		});
-
-		test("uses the export uuid as the item id", async () => {
-			const preview = await bitwardenImportProvider.parse(jsonFile(jsonExport));
-
-			expect(itemByTitle(preview, "GitHub").id).toBe("item-login");
 		});
 
 		test("maps a login with URIs, history and custom field types", async () => {
@@ -528,12 +488,11 @@ describe("Bitwarden import provider", () => {
 			const preview = await bitwardenImportProvider.parse(jsonFile(jsonExport));
 
 			expect(
-				preview.sourceItems.some((item) => item.title === "Deploy key"),
+				preview.sourceItems.some((item) => item.data.title === "Deploy key"),
 			).toBe(false);
 			expect(
-				preview.sourceItems.some((item) => item.title === "Trashed login"),
+				preview.sourceItems.some((item) => item.data.title === "Trashed login"),
 			).toBe(false);
-			expect(preview.summary.skippedCount).toBe(2);
 			expect(warningCodes(preview)).toEqual(
 				expect.arrayContaining(["unsupported-item-type", "deleted-skipped"]),
 			);
@@ -576,7 +535,7 @@ describe("Bitwarden import provider", () => {
 				nameCode,
 				titles: preview.sourceItems
 					.filter(({ sourceVaultId }) => sourceVaultId === id)
-					.map(({ title }) => title),
+					.map(({ data }) => data.title),
 			}));
 		const expected = [
 			{ name: "Lindenhof", nameCode: undefined, titles: ["Router", "Shop"] },
@@ -679,33 +638,6 @@ describe("Bitwarden import provider", () => {
 		});
 	});
 
-	describe("toDecryptedItemData", () => {
-		test("passes category, data and favorite through", async () => {
-			const preview = await bitwardenImportProvider.parse(csvFile(CSV_EXPORT));
-			const github = itemByTitle(preview, "GitHub");
-
-			expect(bitwardenImportProvider.toDecryptedItemData(github)).toEqual({
-				category: "login",
-				data: github.data,
-				favorite: true,
-			});
-		});
-
-		test("rejects items from another provider", () => {
-			expect(() =>
-				bitwardenImportProvider.toDecryptedItemData({
-					providerId: "1password-1pux",
-					id: "x",
-					sourceVaultId: "v",
-					title: "t",
-					category: "login",
-					favorite: false,
-					data: { title: "t" },
-				}),
-			).toThrow(ImportProviderError);
-		});
-	});
-
 	/**
 	 * Parses the committed sanitized export from a real Bitwarden web vault
 	 * byte-for-byte. The synthetic fixtures above stay because this vault cannot
@@ -743,24 +675,17 @@ describe("Bitwarden import provider", () => {
 		test("lists every folder, including the empty one, plus an unfoldered bucket", async () => {
 			const preview = await bitwardenImportProvider.parse(realExportFile());
 
-			expect(
-				preview.sourceVaults.map((vault) => [
-					vault.name,
-					vault.itemCount,
-					vault.skippedCount,
-				]),
-			).toEqual([
-				["Empty", 0, 0],
-				["Test", 1, 1],
-				["Test 2", 2, 0],
-				["No Folder", 3, 0],
+			expect(itemCounts(preview)).toEqual([
+				["Empty", 0],
+				["Test", 1],
+				["Test 2", 2],
+				["No Folder", 3],
 			]);
 			expect(
 				preview.sourceVaults.find((vault) => vault.nameCode === "no-folder")
 					?.id,
 			).toBe("bitwarden-no-folder");
-			expect(preview.summary.itemCount).toBe(6);
-			expect(preview.summary.skippedCount).toBe(1);
+			expect(preview.sourceItems).toHaveLength(6);
 		});
 
 		test("treats an absent folderId the same as a null one", async () => {
@@ -933,7 +858,7 @@ describe("Bitwarden import provider", () => {
 			const preview = await bitwardenImportProvider.parse(realExportFile());
 
 			expect(
-				preview.sourceItems.some((item) => item.title === "Test SSH"),
+				preview.sourceItems.some((item) => item.data.title === "Test SSH"),
 			).toBe(false);
 			expect(
 				preview.warnings.find(
@@ -980,14 +905,11 @@ describe("Bitwarden import provider", () => {
 			test("maps folders and unfoldered rows onto source vaults", async () => {
 				const preview = await bitwardenImportProvider.parse(realCsvFile());
 
-				expect(
-					preview.sourceVaults.map((vault) => [vault.name, vault.itemCount]),
-				).toEqual([
+				expect(itemCounts(preview)).toEqual([
 					["Test 2", 2],
 					["No Folder", 2],
 				]);
-				expect(preview.summary.itemCount).toBe(4);
-				expect(preview.summary.skippedCount).toBe(0);
+				expect(preview.sourceItems).toHaveLength(4);
 			});
 
 			test("splits a quoted comma-separated login_uri into multiple URLs", async () => {
@@ -1086,10 +1008,9 @@ describe("Bitwarden import provider", () => {
 					}),
 				);
 
-				expect(preview.sourceItems.some((item) => item.title === "Figma")).toBe(
-					false,
-				);
-				expect(preview.summary.skippedCount).toBe(1);
+				expect(
+					preview.sourceItems.some((item) => item.data.title === "Figma"),
+				).toBe(false);
 				expect(
 					preview.warnings.find(
 						(warning) => warning.code === "archived-skipped",
@@ -1103,13 +1024,12 @@ describe("Bitwarden import provider", () => {
 
 				// CSV carries only logins and notes: the card, the identity and the
 				// SSH key are absent from the file entirely, not skipped by us.
-				expect(fromCsv.sourceItems.map((item) => item.title).sort()).toEqual([
-					"Figma",
-					"GitHub",
-					"Google",
-					"Test Notiz",
-				]);
-				expect(fromJson.sourceItems.map((item) => item.title).sort()).toEqual([
+				expect(
+					fromCsv.sourceItems.map((item) => item.data.title).sort(),
+				).toEqual(["Figma", "GitHub", "Google", "Test Notiz"]);
+				expect(
+					fromJson.sourceItems.map((item) => item.data.title).sort(),
+				).toEqual([
 					"Ada",
 					"Figma",
 					"GitHub",

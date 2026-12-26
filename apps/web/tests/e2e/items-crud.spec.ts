@@ -165,6 +165,8 @@ test("a password can be made, adjusted and made of words, and the form asks befo
 	const chooseKind = async (name: string) => {
 		await page.getByTestId("kind-choice").click();
 		await page.getByRole("menuitemradio", { name }).click();
+		// While it closes it is still in sight, and would pass for the next menu.
+		await expect(page.getByRole("menu")).toHaveCount(0);
 	};
 	await chooseKind(uiText("item_kind_note"));
 	const leftover = form.getByText(uiText("form_kind_hides"));

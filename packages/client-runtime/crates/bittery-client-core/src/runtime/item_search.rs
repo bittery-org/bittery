@@ -161,7 +161,7 @@ pub(super) fn search(
     let as_hit = |(entry, score): &(&Entry<'_>, u32)| ItemHit {
         item: titles.listed(entry.item),
         reason: Some(*score)
-            .filter(|score| *score < 200 && !fits(entry.title(), query))
+            .filter(|score| *score < 200 && !fits(entry.title(), marked))
             .and_then(|_| reason(&readable_text(&entry.item.data), &query_words(marked))),
     };
     let is_in_vault = |hit: &&(&Entry<'_>, u32)| Some(hit.0.item.vault_id.as_str()) == vault_id;

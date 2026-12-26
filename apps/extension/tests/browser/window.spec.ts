@@ -622,7 +622,7 @@ test("the marked search result stays in sight and says whose login it is", async
 	const search = page.getByRole("combobox", { name: "What do you need?" });
 	await search.fill("Bakery");
 	await expect(page.getByText("Bakery 7")).toBeVisible();
-	const marked = page.getByRole("option", { selected: true });
+	const marked = page.getByRole("row", { selected: true });
 	for (const [key, index] of [
 		["ArrowDown", 7],
 		["ArrowUp", 0],

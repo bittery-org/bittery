@@ -248,15 +248,12 @@ const HAS_STEPS = new Set<Item["category"]>(["login", "credit-card"]);
 function Content({ item }: { item: Item }) {
 	const { m } = useI18n();
 	const { canWrite, show } = useItemActions();
-	// Only until the card closes: the next one starts hidden again.
-	const [isShown, setIsShown] = useState(false);
-	const shown = { isShown, onToggleShown: () => setIsShown(!isShown) };
 	return (
 		<>
 			{item.unsaved && (
 				<UnsavedItemBar accountId={item.accountId} mark={item.unsaved} />
 			)}
-			{item.ownVersion && <VersionQuestion item={item} {...shown} />}
+			{item.ownVersion && <VersionQuestion item={item} />}
 			{item.runtimeStatus === "pending" && (
 				<p
 					className="mb-2 text-ink-soft text-small"
@@ -269,12 +266,11 @@ function Content({ item }: { item: Item }) {
 				<SignInSteps
 					item={item}
 					onAddPassword={canWrite(item) ? () => show("edit", item) : undefined}
-					{...shown}
 				/>
 			) : (
 				<MainValue item={item} />
 			)}
-			<ItemValues item={item} canWrite={canWrite(item)} {...shown} />
+			<ItemValues item={item} canWrite={canWrite(item)} />
 			<Foot item={item} />
 		</>
 	);

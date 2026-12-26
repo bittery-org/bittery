@@ -1,12 +1,12 @@
 package com.bittery.mobile.autofill
 
 import com.bittery.mobile.core.CoreClient
+import com.bittery.mobile.core.answer
 import com.bittery.mobile.core.protocol.LoginForPage
 import com.bittery.mobile.core.protocol.LoginsForPage
 import com.bittery.mobile.core.protocol.PageValue
 import com.bittery.mobile.core.protocol.PasswordRecipe
 import com.bittery.mobile.core.protocol.PhoneApp
-import com.bittery.mobile.core.protocol.RuntimeOutcome
 import com.bittery.mobile.core.protocol.RuntimeRequest
 import com.bittery.mobile.core.protocol.RuntimeResponse
 import com.bittery.mobile.core.protocol.TypedLogin
@@ -67,9 +67,6 @@ class LoginDesk(private val core: CoreClient) {
 		val VALUES = mapOf(FieldUse.UserName to PageValue.UserName, FieldUse.Password to PageValue.Password, FieldUse.Code to PageValue.OneTimeCode)
 	}
 }
-
-/** What Core says, or nothing when it refuses. */
-suspend fun CoreClient.answer(request: RuntimeRequest): RuntimeResponse? = (request(request) as? RuntimeOutcome.Succeeded)?.value
 
 /** Without a certificate Core finds nothing that belongs to it. */
 private val Asking.Page.unknown

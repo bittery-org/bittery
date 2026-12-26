@@ -35,7 +35,7 @@ export const faqs = [
 	{
 		question: "Do I need an internet connection to use Bittery?",
 		answer:
-			"Not always. On a device where you have signed in, the apps for desktop and phones and the browser extension open without a connection and show what was there last. What you change is sent later. You need a connection to sign in on a new device, to share, and to sync.",
+			"Not always. On a device where you have signed in, the apps for desktop and phones and the browser extension open without a connection and show what was there last. Your changes are sent later. You need a connection to sign in on a new device, to share, and to sync.",
 	},
 ];
 

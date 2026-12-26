@@ -146,8 +146,8 @@ function PersonForm({ name, email }: { name: string; email: string }) {
 			const kit = await prepareKit(masterPassword, "recoveryKey");
 			openNewSheet({ kit, masterPassword });
 		} catch {
-			// The row of the kit says that it is missing.
-			finish();
+			toast.warning(m.kit_is_due());
+			openNewSheet(null);
 		}
 	};
 	const save = () =>

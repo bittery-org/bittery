@@ -11,5 +11,5 @@ export function useCopyShared() {
 			announcement: isSecret
 				? m.item_copied_secret({ label })
 				: m.item_copied({ label }),
-		}).catch(() => toast.error(m.vaults_detail_items_copy_toast_failed()));
+		}).catch(() => toast.error(m.copy_failed()));
 }

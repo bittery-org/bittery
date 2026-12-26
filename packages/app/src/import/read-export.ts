@@ -62,8 +62,8 @@ export async function readExport(
 	} = await provider.parse(file).catch(nothingIfEmpty);
 	const itemsOf = new Map<string, ImportItemDraft[]>();
 	for (const item of sourceItems) {
-		const { category, data, favorite } = provider.toDecryptedItemData(item);
-		const items = itemsOf.get(item.sourceVaultId) ?? [];
+		const { sourceVaultId, category, data, favorite } = item;
+		const items = itemsOf.get(sourceVaultId) ?? [];
 		items.push({
 			draft: {
 				category: category === "totp" ? "authenticator" : category,
@@ -71,7 +71,7 @@ export async function readExport(
 			} as ItemDraft,
 			favorite,
 		});
-		itemsOf.set(item.sourceVaultId, items);
+		itemsOf.set(sourceVaultId, items);
 	}
 	const vaults = sourceVaults.flatMap(({ id, name, nameCode }) => {
 		const items = itemsOf.get(id);
