@@ -1,6 +1,6 @@
 //! The Team of the test Server: who is in it, what waits for whom, and open Invitations.
 use super::test_server::*;
-use crate::{account_keys::open_owner_vault_key, test_fixtures::other_rsa_identity};
+use crate::{account_keys::open_owner_vault_key, test_fixtures::other_key_pair};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
@@ -35,7 +35,7 @@ impl TestServer {
     pub(super) fn add_person(&self, user_id: &str) {
         self.state().team.people.push(Person {
             id: user_id.into(),
-            public_key: other_rsa_identity().public_key.clone(),
+            public_key: other_key_pair().public_key.clone(),
             role: "member".into(),
             waits_for: Vec::new(),
         });

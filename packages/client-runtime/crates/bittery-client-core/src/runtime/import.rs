@@ -136,7 +136,7 @@ pub(super) fn prepare_import_as(
             body,
         },
         overlay: None,
-        sealed_under: wrap_sealing_key(vault, &vault_key, material),
+        sealed_under: wrap_sealing_key(vault, &state.user_id, &vault_key, material),
         superseded: false,
         applied: false,
         rejected: None,

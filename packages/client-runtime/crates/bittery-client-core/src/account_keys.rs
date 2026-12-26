@@ -6,8 +6,8 @@
 use bittery_crypto_core::{
     current_kdf_profile, decrypt, decrypt_master_key, decrypt_vault_key_with_muk,
     derive_keys_from_master_key, derive_master_key, encrypt, encrypt_master_key,
-    encrypt_vault_key_with_muk, generate_encryption_key, EncryptedData, KdfProfile,
-    VaultKeyWrapContext, WrappedVaultKeyData,
+    encrypt_vault_key_with_muk, generate_encryption_key, generate_sharing_key_pair, EncryptedData,
+    KdfProfile, VaultKeyWrapContext, WrappedVaultKeyData,
 };
 use zeroize::Zeroizing;
 
@@ -161,11 +161,12 @@ impl NewAccountKeys {
         vault_id: &str,
         master_unlock_key: &[u8; 32],
     ) -> Result<Self, RuntimeError> {
-        let pair = new_key_pair()?;
+        let pair = generate_sharing_key_pair()
+            .map_err(|_| RuntimeError::invariant("Key pair could not be created"))?;
         let vault_key = Zeroizing::new(generate_encryption_key());
         Ok(Self {
-            public_key: pair.public_key.clone(),
             encrypted_private_key: seal_private_key(&pair.private_key, master_unlock_key)?,
+            public_key: pair.public_key,
             encrypted_vault_key: encrypt_vault_key_with_muk(
                 vault_key.as_slice(),
                 master_unlock_key,
@@ -174,18 +175,6 @@ impl NewAccountKeys {
             .map_err(|_| RuntimeError::invariant("Vault key could not be sealed"))?,
         })
     }
-}
-
-#[cfg(not(test))]
-fn new_key_pair() -> Result<bittery_crypto_core::RsaKeyPair, RuntimeError> {
-    bittery_crypto_core::generate_rsa_key_pair()
-        .map_err(|_| RuntimeError::invariant("Key pair could not be created"))
-}
-
-/// Creating 4096-bit keys takes many seconds without optimisation.
-#[cfg(test)]
-fn new_key_pair() -> Result<bittery_crypto_core::RsaKeyPair, RuntimeError> {
-    Ok(crate::test_fixtures::rsa_identity().clone())
 }
 
 /// The master unlock key behind a Recovery Key. `None` means that this Recovery Key does not open the
@@ -223,8 +212,8 @@ pub(crate) fn open_private_key(
         .map_err(|_| RuntimeError::invariant("Private key could not be opened"))
 }
 
-/// An owner's Vault key is a JSON envelope. A member's is bare base64 for their public key, and does
-/// not depend on the master unlock key.
+/// An owner's Vault key is a JSON envelope. A member's is wrapped for their public key (`BWK1-`), and
+/// does not depend on the master unlock key.
 pub(crate) fn is_owner_vault_key(encrypted_vault_key: &str) -> bool {
     encrypted_vault_key.trim_start().starts_with('{')
 }

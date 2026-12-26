@@ -6,8 +6,8 @@ use crate::{
     RuntimeError, RuntimeErrorCode,
 };
 use bittery_crypto_core::{
-    decrypt_rsa_wrapped_key, encrypt_vault_key_for_member, rsa::rsa_public_key_from_private,
-    EncryptedData,
+    decrypt_vault_key_for_member, encrypt_vault_key_for_member, public_key_from_private,
+    VaultKeyWrapContext,
 };
 use std::{
     collections::HashMap,
@@ -20,7 +20,7 @@ use zeroize::Zeroizing;
 pub(super) struct VaultKeyMaterial {
     pub(super) master_unlock_key: Zeroizing<[u8; 32]>,
     pub(super) encrypted_private_key: String,
-    /// A Member's key is wrapped with RSA, so each is opened once.
+    /// Every view and every Item asks for the key of its Vault again, so each is opened once.
     opened: Mutex<OpenedKeys>,
 }
 
@@ -137,23 +137,32 @@ fn open_vault_key(
         }
         return Ok(vault_key);
     }
-    unwrap_for_this_account(&vault.encrypted_vault_key, material)
+    let of = (vault.id.as_str(), user_id, vault.key_version);
+    unwrap_for_this_account(&vault.encrypted_vault_key, of, material)
+}
+
+/// A Vault, this User and the version of the key. A wrapped key opens for nothing else.
+type KeyOf<'a> = (&'a str, &'a str, i32);
+
+const NO_VAULT: &str = "";
+
+fn context((vault_id, user_id, key_version): KeyOf<'_>) -> Option<VaultKeyWrapContext> {
+    let key_version = u64::try_from(key_version).ok()?;
+    Some(VaultKeyWrapContext::new(vault_id, user_id, key_version))
 }
 
 fn unwrap_for_this_account(
     wrapped: &str,
+    of: KeyOf<'_>,
     material: &VaultKeyMaterial,
 ) -> Result<Zeroizing<Vec<u8>>, RuntimeError> {
-    let encrypted_private_key: EncryptedData =
-        serde_json::from_str(&material.encrypted_private_key).map_err(|_| unavailable())?;
-    decrypt_rsa_wrapped_key(
-        wrapped,
-        &encrypted_private_key,
-        &*material.master_unlock_key,
-        None,
-    )
-    .map(Zeroizing::new)
-    .map_err(|_| unavailable())
+    let private_key =
+        open_private_key(&material.encrypted_private_key, &material.master_unlock_key)
+            .map_err(|_| unavailable())?;
+    let context = context(of).ok_or_else(unavailable)?;
+    let key = decrypt_vault_key_for_member(wrapped, &private_key, &context);
+    let key = key.map_err(|_| unavailable())?;
+    Ok(Zeroizing::new(key.to_vec()))
 }
 
 /// The current Vault key as accepted work keeps it: wrapped for this Account's own public key, in
@@ -163,44 +172,69 @@ fn unwrap_for_this_account(
 /// only cannot be sealed again.
 pub(super) fn wrap_sealing_key(
     vault: &AuthorityVaultRecord,
+    user_id: &str,
     vault_key: &SealingKey,
     material: &VaultKeyMaterial,
 ) -> Option<SealedUnder> {
-    seal_for_this_account(vault, vault_key, material)
+    seal_for_this_account(vault, user_id, vault_key, material)
 }
 
 /// The same for content that is here already, whatever this Device thinks of its key.
 pub(super) fn seal_for_this_account(
     vault: &AuthorityVaultRecord,
+    user_id: &str,
     vault_key: &[u8],
     material: &VaultKeyMaterial,
 ) -> Option<SealedUnder> {
-    let encrypted_vault_key = if is_owner_vault_key(&vault.encrypted_vault_key) {
-        wrap_for_this_account(vault_key, material)?
-    } else {
-        vault.encrypted_vault_key.clone()
-    };
+    if is_owner_vault_key(&vault.encrypted_vault_key) {
+        return wrap_for_this_account(vault_key, (&vault.id, user_id, vault.key_version), material);
+    }
     Some(SealedUnder {
         key_version: vault.key_version,
-        encrypted_vault_key,
+        encrypted_vault_key: vault.encrypted_vault_key.clone(),
     })
 }
 
-pub(super) fn wrap_for_this_account(
-    vault_key: &[u8],
+/// A key that belongs to no Vault, like that of a draft.
+pub(super) fn wrap_key_of_its_own(
+    key: &[u8],
+    user_id: &str,
     material: &VaultKeyMaterial,
-) -> Option<String> {
-    let private_key =
-        open_private_key(&material.encrypted_private_key, &material.master_unlock_key).ok()?;
-    let public_key = rsa_public_key_from_private(&private_key).ok()?;
-    encrypt_vault_key_for_member(vault_key, &public_key).ok()
+) -> Option<SealedUnder> {
+    wrap_for_this_account(
+        key,
+        (NO_VAULT, user_id, SealedUnder::A_KEY_OF_ITS_OWN),
+        material,
+    )
 }
 
+pub(super) fn wrap_for_this_account(
+    key: &[u8],
+    of: KeyOf<'_>,
+    material: &VaultKeyMaterial,
+) -> Option<SealedUnder> {
+    let private_key =
+        open_private_key(&material.encrypted_private_key, &material.master_unlock_key).ok()?;
+    let public_key = public_key_from_private(&private_key).ok()?;
+    Some(SealedUnder {
+        key_version: of.2,
+        encrypted_vault_key: encrypt_vault_key_for_member(key, &public_key, &context(of)?).ok()?,
+    })
+}
+
+/// `vault_id` is the Vault of the content. A key of its own is not bound to it.
 pub(super) fn open_sealing_key(
     sealed_under: &SealedUnder,
+    vault_id: &str,
+    user_id: &str,
     material: &VaultKeyMaterial,
 ) -> Result<Zeroizing<Vec<u8>>, RuntimeError> {
-    unwrap_for_this_account(&sealed_under.encrypted_vault_key, material)
+    let vault_id = match sealed_under.key_version {
+        SealedUnder::A_KEY_OF_ITS_OWN => NO_VAULT,
+        _ => vault_id,
+    };
+    let of = (vault_id, user_id, sealed_under.key_version);
+    unwrap_for_this_account(&sealed_under.encrypted_vault_key, of, material)
 }
 
 /// The Server already has another wrapped key than this Device.

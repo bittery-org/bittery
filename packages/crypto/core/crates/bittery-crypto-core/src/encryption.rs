@@ -21,7 +21,7 @@ const KEY_LENGTH: usize = 32;
 const IV_LENGTH: usize = 12;
 
 /// Algorithm identifier for encrypted data
-const ALGORITHM: &str = "AES-GCM-AAD-V1";
+pub(crate) const ALGORITHM: &str = "AES-GCM-AAD-V1";
 
 /// Authenticated context for entity-bound encryption.
 ///

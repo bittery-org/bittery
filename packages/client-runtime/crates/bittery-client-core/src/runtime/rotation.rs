@@ -347,7 +347,12 @@ impl Runtime {
                 &VaultKeyWrapContext::new(&vault.id, &user_id, new_version as u64),
             )
             .map_err(|_| sealing_failed())?;
-            VaultKeys { old, new, own }
+            VaultKeys {
+                old,
+                new,
+                new_version: new_version as u64,
+                own,
+            }
         };
 
         let outputs = match self
@@ -472,7 +477,8 @@ impl Runtime {
         };
         let mut outputs = vec![wrapped(user_id.to_owned(), keys.own.clone())];
         for (member, public_key) in self.keys_to_use(metadata, members).await? {
-            let key = encrypt_vault_key_for_member(&*keys.new, &public_key?);
+            let context = VaultKeyWrapContext::new(vault_id, &member, keys.new_version);
+            let key = encrypt_vault_key_for_member(&*keys.new, &public_key?, &context);
             outputs.push(wrapped(member, key.map_err(|_| sealing_failed())?));
         }
         Ok(Some(outputs))
@@ -482,6 +488,7 @@ impl Runtime {
 struct VaultKeys {
     old: vault_key::SealingKey,
     new: Zeroizing<[u8; 32]>,
+    new_version: u64,
     /// The new key for this User, bound to the master unlock key.
     own: String,
 }

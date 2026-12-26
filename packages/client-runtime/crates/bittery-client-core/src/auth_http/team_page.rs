@@ -1,7 +1,7 @@
 use super::*;
 use crate::{protocol::TeamPageProblem, server_contract};
 
-const TEAM_PAGE_RESPONSE_BYTES: u32 = 512 * 1024;
+const TEAM_PAGE_RESPONSE_BYTES: u32 = 1024 * 1024;
 
 #[derive(Clone, Copy)]
 pub(crate) enum TeamPageHttpRoute<'a> {
