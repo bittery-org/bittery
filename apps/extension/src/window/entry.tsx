@@ -21,29 +21,36 @@ import {
 	websiteOf,
 } from "@bittery/app/for-extension";
 import type { LoginForPage } from "@bittery/client-runtime/client";
+import type { RuntimeVaultOption } from "@bittery/client-runtime/presentation";
 import { useI18n } from "@bittery/i18n/react";
 import {
 	Button,
+	buttonVariants,
 	CopySign,
 	cn,
 	FoundText,
 	HiddenSecret,
 	IconButton,
+	Menu,
+	MenuContent,
+	MenuItem,
+	MenuTrigger,
 	Secret,
 	toast,
 	useCopied,
 } from "@bittery/ui";
 import {
 	IconArrowUpRight,
-	IconChevronUp,
-	IconExternalLink,
+	IconEllipsis,
 	IconEye,
 	IconEyeOff,
 	IconPencil,
 	IconTriangleAlert,
 } from "@bittery/ui/icons";
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { namesOf } from "@/lib/value-names";
+import { EnterSign, RowWords, rowLine, rowLook } from "@/look/row";
+import { surface } from "@/look/surface";
 import {
 	givesTo,
 	hasFieldsFor,
@@ -61,12 +68,15 @@ import {
 type Fill = (item: Item, isForeign: boolean) => Promise<boolean>;
 type Point = (item: Item) => Promise<void>;
 
+/** What is at the end of a row leaves for the copy signs, which come with the pointer or the keys. */
+const leaves =
+	"group-focus-within/row:hidden group-hover/row:hidden [@media(hover:none)]:hidden";
+
 /** An Item in a list. The open one shows its values in its own row. */
 export function Entry({
 	item,
 	query = "",
-	/** Instead of the Vault and the account: the address it was saved for. */
-	detail,
+	words,
 	login,
 	savedFor,
 	page,
@@ -75,11 +85,14 @@ export function Entry({
 	onEdit,
 	isOpen,
 	isChosen,
+	isNext,
+	isHere = false,
 	onToggle,
 }: {
 	item: Item;
 	query?: string;
-	detail?: ReactNode;
+	/** Instead of its title, for somebody who is on the website: who signs in there. */
+	words?: { title: string; note: string };
 	/** If it belongs to the page below the window. */
 	login?: LoginForPage;
 	/** If it is for another service of the same computer. */
@@ -90,6 +103,10 @@ export function Entry({
 	onEdit: (item: Item) => void;
 	isOpen: boolean;
 	isChosen: boolean;
+	/** Enter takes it. */
+	isNext: boolean;
+	/** All of them are for one website, so the Vault tells them apart, and not the picture. */
+	isHere?: boolean;
 	onToggle: () => void;
 }) {
 	const { m } = useI18n();
@@ -101,6 +118,7 @@ export function Entry({
 	useEffect(() => {
 		if (isOpen || isChosen) row.current?.scrollIntoView({ block: "nearest" });
 	}, [isOpen, isChosen]);
+	const website = login?.isExact ? null : websiteOf(item);
 	return (
 		// biome-ignore lint/a11y/useFocusableInteractive: the focus stays in the search field
 		// biome-ignore lint/a11y/useSemanticElements: a row opens here, and no table can do that
@@ -114,13 +132,27 @@ export function Entry({
 			aria-label={[item.title, account, vault?.name].filter(Boolean).join(", ")}
 			aria-describedby={login?.losesEncryption ? warningId : undefined}
 			data-row={item.id}
+			data-on={(isNext && !isOpen) || undefined}
+			data-open={isOpen || undefined}
 			data-testid="window-entry"
 			className={cn(
-				"group/row relative not-first:before:absolute not-first:before:top-0 not-first:before:right-3 not-first:before:left-14 not-first:before:h-px not-first:before:bg-line",
-				isChosen && !isOpen && "bg-hover",
+				isOpen
+					? [
+							surface,
+							"group/row relative my-1 p-1.5 first:mt-0 last:mb-0 [--row-edge:0.625rem]",
+						]
+					: rowLook,
 			)}
 		>
-			<div className="relative flex min-h-13 items-center gap-3 px-3 py-1.5 hover:bg-hover">
+			<div
+				className={cn(
+					"relative",
+					rowLine,
+					isOpen
+						? "pr-1.5"
+						: "group-focus-within/row:pr-[calc(var(--row-edge)+4.75rem)] group-hover/row:pr-[calc(var(--row-edge)+4.75rem)] [@media(hover:none)]:pr-[calc(var(--row-edge)+4.75rem)]",
+				)}
+			>
 				<button
 					type="button"
 					tabIndex={-1}
@@ -129,53 +161,67 @@ export function Entry({
 					onClick={onToggle}
 					className="absolute inset-0"
 				/>
-				<ItemTile item={item} />
-				<span
-					className={cn(
-						"min-w-0 flex-1",
-						!isOpen && (login?.losesEncryption ? "pr-21" : "pr-15"),
-					)}
-				>
-					<span className="block truncate font-medium text-row leading-5">
-						<FoundText query={query}>{item.title}</FoundText>
+				{words && isHere && vault && !isOpen ? (
+					<VaultSign vault={vault} look="tile" className="size-tile" />
+				) : (
+					<ItemTile item={item} />
+				)}
+				{isOpen ? (
+					<span className="min-w-0 flex-1">
+						<b className="block truncate font-semibold text-lead leading-5.5 tracking-lead">
+							{item.title}
+						</b>
+						<span className="flex min-w-0 items-center gap-2.5 text-ink-soft text-small leading-5">
+							{website && (
+								<button
+									type="button"
+									aria-label={`${m.window_open_website()}: ${website.name}`}
+									onClick={() => openWebsite(website.href)}
+									className="relative z-1 -my-1 flex min-h-7 min-w-0 items-center gap-1 rounded-in hover:text-ink group-has-data-asks/row:hidden"
+								>
+									<span className="truncate">{website.name}</span>
+									<IconArrowUpRight className="size-3.5" />
+								</button>
+							)}
+							{vault && <InVault vault={vault} />}
+						</span>
 					</span>
-					<span className="flex min-w-0 items-center gap-1.5 text-ink-soft text-small leading-4.5">
-						{detail ?? (
-							<>
-								{vault && (
-									<>
-										<VaultSign vault={vault} className="size-3.5" />
-										<span className="max-w-32 shrink-0 truncate">
-											<FoundText query={query}>{vault.name}</FoundText>
-										</span>
-									</>
-								)}
-								{account && (
-									<span className="truncate before:content-['·_']">
-										{account}
-									</span>
-								)}
-							</>
-						)}
-					</span>
-				</span>
+				) : words ? (
+					<RowWords title={words.title} note={words.note} />
+				) : (
+					<RowWords
+						title={<FoundText query={query}>{item.title}</FoundText>}
+						note={account}
+						place={
+							vault && (
+								<InVault vault={vault} query={query} className={leaves} />
+							)
+						}
+					/>
+				)}
 				{login?.losesEncryption && (
 					<IconTriangleAlert
 						id={warningId}
 						role="img"
 						aria-label={m.window_http_title()}
-						className={cn(
-							"absolute right-19 size-4 text-symbol",
-							isOpen && "hidden",
-						)}
+						className={cn("text-symbol", isOpen && "hidden")}
 					/>
 				)}
 				{isOpen ? (
-					<IconChevronUp className="text-ink-quiet" />
+					<More item={item} vault={vault} onEdit={onEdit} />
 				) : (
-					<span className="contents">
-						<QuickCopies item={item} />
-					</span>
+					<>
+						{isNext && (
+							<span className={leaves}>
+								<EnterSign />
+							</span>
+						)}
+						<QuickCopies
+							item={item}
+							isRaised
+							className="right-(--row-edge) opacity-0 focus-within:opacity-100 has-data-copied:opacity-100 group-hover/row:opacity-100 [@media(hover:none)]:opacity-100"
+						/>
+					</>
 				)}
 			</div>
 			{isOpen && (
@@ -186,10 +232,70 @@ export function Entry({
 					page={page}
 					onFill={onFill}
 					onPoint={onPoint}
-					onEdit={onEdit}
 				/>
 			)}
 		</li>
+	);
+}
+
+/** In which Vault it lies: its sign in its colour, and its name. */
+const InVault = ({
+	vault,
+	query = "",
+	className,
+}: {
+	vault: RuntimeVaultOption;
+	query?: string;
+	className?: string;
+}) => (
+	<span
+		className={cn(
+			"flex max-w-32 shrink-0 items-center gap-1.5 text-ink-soft text-small leading-5",
+			className,
+		)}
+	>
+		<VaultSign vault={vault} className="size-3.75" />
+		<span className="truncate">
+			<FoundText query={query}>{vault.name}</FoundText>
+		</span>
+	</span>
+);
+
+/** What somebody seldom needs. */
+function More({
+	item,
+	vault,
+	onEdit,
+}: {
+	item: Item;
+	vault: RuntimeVaultOption | undefined;
+	onEdit: (item: Item) => void;
+}) {
+	const { m } = useI18n();
+	const { serverUrl } = usePlatform();
+	return (
+		<Menu>
+			<MenuTrigger
+				render={
+					<IconButton label={m.item_more()} className="relative z-1">
+						<IconEllipsis />
+					</IconButton>
+				}
+			/>
+			<MenuContent>
+				{/* Everything else has its form in Bittery itself. */}
+				{item.category === "login" && vault?.writable && !item.unsaved && (
+					<MenuItem onClick={() => onEdit(item)}>
+						<IconPencil />
+						{m.item_edit()}
+					</MenuItem>
+				)}
+				<MenuItem onClick={() => openWebsite(serverUrl)}>
+					<IconArrowUpRight />
+					{m.window_open_in_bittery()}
+				</MenuItem>
+			</MenuContent>
+		</Menu>
 	);
 }
 
@@ -200,7 +306,6 @@ function Open({
 	page,
 	onFill,
 	onPoint,
-	onEdit,
 }: {
 	item: Item;
 	login: LoginForPage | undefined;
@@ -208,17 +313,14 @@ function Open({
 	page: PageBelow | null;
 	onFill: Fill;
 	onPoint: Point;
-	onEdit: (item: Item) => void;
 }) {
 	const { m } = useI18n();
 	const [asksForeign, setAsksForeign] = useState(false);
 	/** The page that this Login was filled into, although it is not its own. */
 	const [filled, setFilled] = useState<PageBelow | null>(null);
 	const attempt = useAttempt();
-	const { serverUrl } = usePlatform();
 	const vault = useItems().vaultById.get(item.vaultId);
 	const steps = stepsOf(item);
-	const website = login ? null : websiteOf(item);
 	const canFill = hasFieldsFor(page, item);
 	const isLogin = item.category === "login";
 	const gives = givesTo(page, item);
@@ -226,6 +328,7 @@ function Open({
 		login && !canFill && (item.username || item.password)
 			? page?.unclear
 			: null;
+	const isWaitedFor = login?.isExact && page?.serverWaits;
 	const fill = (isForeign: boolean) =>
 		attempt.run(async () => {
 			if (!(await onFill(item, isForeign))) return;
@@ -246,39 +349,46 @@ function Open({
 				onFill={() => void fill(true)}
 			/>
 		);
+	/** Nothing else is to be done here, so the copies are the buttons. */
+	const isRaised = !canFill && !isWaitedFor && !unclear;
 	return (
-		<div className="px-3 pt-1 pb-2">
-			{login?.losesEncryption && <NoEncryption />}
+		<div
+			className={cn("grid gap-3 px-2.5 pb-2.5", isRaised ? "pt-1.5" : "pt-1")}
+		>
 			{canFill && (login || !isLogin) && (
 				<Button
 					// Without encryption nothing is suggested.
 					variant={login?.losesEncryption ? "normal" : "main"}
-					size="big"
+					size="wide"
 					data-fill
 					disabled={attempt.isRunning}
 					onClick={() => void fill(false)}
-					className="mb-2.5 w-full"
 				>
 					{m.window_fill()}
 				</Button>
 			)}
 			{canFill && gives && (
-				<p className="-mt-1 mb-2.5 px-1 text-pretty text-small">
+				<p className="-mt-1 text-pretty text-small">
 					{m.list_gives({ values: namesOf(gives, m) })}
 				</p>
 			)}
-			{login?.isExact && page?.serverWaits && (
+			{canFill && isLogin && !login && (
+				<Button size="wide" onClick={() => setAsksForeign(true)}>
+					{m.window_fill_here()}
+				</Button>
+			)}
+			{isWaitedFor && (
 				<Button
 					// Without encryption nothing is suggested.
 					variant={page.hasEncryption ? "main" : "normal"}
-					size="big"
+					size="wide"
 					disabled={attempt.isRunning}
 					onClick={() => void attempt.run(() => signInAtServer(page, item))}
-					className="mb-2.5 w-full"
 				>
 					{m.server_sign_in()}
 				</Button>
 			)}
+			{login?.losesEncryption && <NoEncryption />}
 			{unclear && (
 				<UnclearFields
 					hasChanged={unclear === "changed"}
@@ -294,81 +404,70 @@ function Open({
 					}
 				/>
 			)}
-			{website && (
-				<div className="mb-2.5 flex gap-1.5">
-					<Button
-						size="big"
-						onClick={() => openWebsite(website.href)}
-						className="flex-1"
-					>
-						<IconExternalLink />
-						{m.window_open_website()}
-					</Button>
-					{canFill && (
-						<Button
-							variant="quiet"
-							size="big"
-							onClick={() => setAsksForeign(true)}
-						>
-							{m.window_fill_here()}
-						</Button>
-					)}
-				</div>
-			)}
 			{steps.length > 0 && (
 				<ul className="overflow-hidden rounded-in bg-well shadow-well">
-					{steps.map((step) => (
-						<StepRow key={step.name} item={item} step={step} />
+					{steps.map((step, at) => (
+						<StepRow
+							key={step.name}
+							item={item}
+							step={step}
+							isFirst={at === 0}
+							isRaised={isRaised}
+						/>
 					))}
 				</ul>
 			)}
-			{/* Files and earlier passwords are in Bittery itself. */}
-			<ItemValues
-				item={{ ...item, attachments: [], passwordHistory: [] }}
-				canWrite={false}
-			/>
-			<div className="mt-1 flex justify-end">
-				{/* Everything else has its form in Bittery itself. */}
-				{item.category === "login" && vault?.writable && !item.unsaved && (
-					<Button
-						variant="quiet"
-						onClick={() => onEdit(item)}
-						className="mr-auto"
-					>
-						<IconPencil />
-						{m.item_edit()}
-					</Button>
-				)}
-				<Button variant="quiet" onClick={() => openWebsite(serverUrl)}>
-					<IconArrowUpRight />
-					{m.window_open_in_bittery()}
-				</Button>
+			{/* The same column as above. Files and earlier passwords are in Bittery itself. */}
+			<div className="px-inset [--color-ink-quiet:var(--color-ink-soft)] not-first:-mt-5.5 has-[>div:empty]:hidden [&>*>*]:pr-1.75">
+				<ItemValues
+					item={{
+						...item,
+						// The first one stands above, or is the page itself.
+						urls: item.urls.filter(
+							(url) => url !== item.url || !(login?.isExact || websiteOf(item)),
+						),
+						attachments: [],
+						passwordHistory: [],
+					}}
+					canWrite={false}
+				/>
 			</div>
 		</div>
 	);
 }
 
-function StepRow({ item, step }: { item: Item; step: Step }) {
+function StepRow({
+	item,
+	step,
+	isFirst,
+	isRaised,
+}: {
+	item: Item;
+	step: Step;
+	isFirst: boolean;
+	isRaised: boolean;
+}) {
 	const { m } = useI18n();
 	const { copyStep } = useCopy();
 	const label = stepLabel(step.name);
 	const [isShown, setIsShown] = useState(false);
-	const isNext = useNextStep(item.id) === step.name;
+	const nextStep = useNextStep(item.id);
+	const isNext = nextStep === step.name;
 	const isCode = step.name === "code";
 	const hides = step.isSecret && !isCode;
 	return (
-		<li className="group/value relative flex min-h-10.5 items-center gap-1 pr-1.5 pl-3 not-first:border-t hover:bg-hover">
+		<li className="group/value relative flex min-h-value items-center py-1.5 pr-1.75 pl-inset before:absolute before:inset-x-inset before:top-0 before:h-px before:bg-line first:before:hidden hover:bg-hover">
 			<button
 				type="button"
 				aria-label={m.item_copy_step({ label })}
 				onClick={() => void copyStep(item, step)}
 				className="absolute inset-0"
 			/>
-			<span className="grid w-24 shrink-0 text-ink-soft text-small">
+			<span className="grid w-label shrink-0 text-ink-soft text-small">
 				{label}
 				<CopyClock place={placeOf(item, step.name)} />
 			</span>
-			<span className="pointer-events-none min-w-0 flex-1 py-2 text-row leading-5 [overflow-wrap:anywhere]">
+			<span className="pointer-events-none min-w-0 flex-1 text-value leading-5 [overflow-wrap:anywhere]">
 				{isCode ? (
 					<Code item={item} />
 				) : !hides ? (
@@ -383,7 +482,7 @@ function StepRow({ item, step }: { item: Item; step: Step }) {
 				<IconButton
 					label={showLabel(label, isShown)}
 					onClick={() => setIsShown(!isShown)}
-					className="relative text-ink-quiet"
+					className="relative"
 				>
 					{isShown ? <IconEyeOff /> : <IconEye />}
 				</IconButton>
@@ -391,7 +490,17 @@ function StepRow({ item, step }: { item: Item; step: Step }) {
 			<span
 				{...useCopied(placeOf(item, step.name))}
 				data-next={isNext || undefined}
-				className="group/copy pointer-events-none grid size-tap place-items-center text-ink-quiet group-hover/value:text-ink data-next:text-brand"
+				className={cn(
+					buttonVariants({
+						variant: !isRaised
+							? "quiet"
+							: isNext || (isFirst && nextStep === null)
+								? "main"
+								: "normal",
+					}),
+					"group/copy pointer-events-none size-sign px-0",
+					!isRaised && "group-hover/value:text-ink data-next:text-brand",
+				)}
 			>
 				<CopySign />
 			</span>
@@ -403,7 +512,7 @@ function Code({ item }: { item: Item }) {
 	const code = useOneTimeCode(item);
 	if (!code) return null;
 	return (
-		<span className="flex items-center gap-2.5 font-semibold text-lead tabular-nums">
+		<span className="flex items-center gap-2.5 font-semibold text-big tabular-nums tracking-[-0.01em]">
 			{code.join(" ")}
 			<CodeRing period={item.totpPeriod} />
 		</span>

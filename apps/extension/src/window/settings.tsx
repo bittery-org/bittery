@@ -9,18 +9,19 @@ import {
 } from "@bittery/app/for-extension";
 import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
-import { Button, IconButton } from "@bittery/ui";
-import { IconArrowUpRight, IconX } from "@bittery/ui/icons";
-import { useCallback, useEffect, useState } from "react";
+import { Button, cn, IconButton } from "@bittery/ui";
+import { IconArrowUpRight, IconCheck, IconX } from "@bittery/ui/icons";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { hostOf } from "@/lib/address";
 import {
 	chooseTheme,
 	readStoredThemePreference,
 	type ThemePreference,
 } from "@/lib/theme";
+import { surface } from "@/look/surface";
 import { useIsInApp } from "./app";
 import { attempt } from "./attempt";
-import { Heading, Page, Sheet } from "./frame";
+import { Heading, Page } from "./frame";
 import { openWebsite } from "./page";
 
 /** What belongs to this browser. Everything else is in Bittery itself. */
@@ -37,18 +38,15 @@ export function Settings({ onBack }: { onBack: () => void }) {
 	return (
 		<Page title={m.settings()} onBack={onBack}>
 			{/* There is no room for a name and all its choices in one line. */}
-			<Sheet className="[&>li]:flex-wrap [&>li]:gap-y-2 [&>li]:py-3">
+			<Lines className="[&>li>span:first-child]:font-normal [&>li]:flex-wrap [&>li]:gap-x-3 [&>li]:gap-y-2">
 				{isInApp ? (
 					<>
 						<SettingLine name={m.window_app_connected()}>
-							<span className="text-ink-soft text-small">
-								{m.window_app_connected_text()}
-							</span>
+							<IconCheck className="text-good" />
+							<Below>{m.window_app_connected_text()}</Below>
 						</SettingLine>
 						<SettingLine name={m.lock_by_itself()}>
-							<span className="text-ink-soft text-small">
-								{m.window_app_lock()}
-							</span>
+							<Below>{m.window_app_lock()}</Below>
 						</SettingLine>
 					</>
 				) : (
@@ -59,12 +57,12 @@ export function Settings({ onBack }: { onBack: () => void }) {
 				)}
 				<LanguageLine />
 				<WebsiteIconsLine />
-			</Sheet>
+			</Lines>
 			<OwnWebsites />
 			<Button
 				variant="quiet"
 				onClick={() => openWebsite(`${serverUrl}/settings`)}
-				className="mt-2 self-start"
+				className="mx-3.25 my-2.5 self-start"
 			>
 				<IconArrowUpRight />
 				{m.window_all_settings()}
@@ -72,6 +70,24 @@ export function Settings({ onBack }: { onBack: () => void }) {
 		</Page>
 	);
 }
+
+/** Lines that belong together, all of them on one surface. */
+const Lines = ({
+	className,
+	children,
+}: {
+	className?: string;
+	children: ReactNode;
+}) => (
+	<ul className={cn(surface, "mx-3 px-0.5 py-1.5", className)}>{children}</ul>
+);
+
+/** Below the name of a setting. */
+const Below = ({ children }: { children: ReactNode }) => (
+	<span className="-mt-2 basis-full text-ink-soft text-small leading-4.5">
+		{children}
+	</span>
+);
 
 /** What somebody decided for single websites, only in this browser. */
 function OwnWebsites() {
@@ -134,11 +150,11 @@ function Websites({
 	return (
 		<>
 			<Heading>{title}</Heading>
-			<Sheet>
+			<Lines>
 				{websites.map((address) => (
 					<li
 						key={address}
-						className="flex min-h-11 items-center gap-2 pr-1.5 pl-3 not-first:border-t"
+						className="relative flex min-h-12 items-center gap-3 pr-2 pl-inset before:absolute before:inset-x-inset before:top-0 before:h-px before:bg-line first:before:hidden"
 					>
 						<span className="min-w-0 flex-1 truncate">{hostOf(address)}</span>
 						<IconButton
@@ -149,7 +165,7 @@ function Websites({
 						</IconButton>
 					</li>
 				))}
-			</Sheet>
+			</Lines>
 		</>
 	);
 }

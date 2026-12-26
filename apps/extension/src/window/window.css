@@ -1,39 +1,46 @@
-@import "tailwindcss";
-@import "tw-animate-css";
-@import "../../../../packages/ui/src/styles.css";
+@import "../look/look.css";
 
-/* The window is as narrow as a phone, but somebody has a mouse and the keys here. */
-@custom-variant phone (@media (width <= 1rem));
+/* Where something lies on it, the window is ground, with a little light at the top that stays there. */
+@utility ground {
+	background:
+		radial-gradient(32rem 20rem at 50% -2rem, var(--color-glow), transparent)
+		fixed,
+		var(--color-page);
+}
 
-@source "../../../../packages/ui/src";
-@source "../../../../packages/app/src";
-
-/* The sizes of a computer again, and what only this window has. */
-:root {
-	--text-tiny: 0.75rem;
-	--text-small: 0.8125rem;
-	--text-row: 0.875rem;
-	--text-value: 0.875rem;
-	--text-title: 1.375rem;
-	--text-hero: 1.375rem;
-	--spacing-mid: 0.75rem;
-	--spacing-tile: 2rem;
-	--spacing-tap: 1.875rem;
-	--spacing-label: 6.125rem;
+/* Where a question fills it, the window is the surface itself, with a little warmth where the person sits. */
+@utility asking {
+	background:
+		radial-gradient(20rem 12rem at 50% 7rem, var(--color-lamp), transparent),
+		var(--background-image-lift), var(--color-sheet);
 }
 
 /* The browser gives the window 600 pixels at most, and less if it is low itself. Then all of it scrolls. */
 html {
 	background: var(--color-page);
-	scrollbar-width: thin;
+	/* It would stand beside the round corners. Rows fade out at the bottom where there are more. */
+	scrollbar-width: none;
 }
 
 /* Leave the search field and the tools at the bottom in sight while moving through the results. */
 html:has(#results) {
-	scroll-padding-block: 4rem 3rem;
+	scroll-padding-block: 4rem 4.5rem;
 }
 
 body {
 	width: 24.25rem;
 	margin: 0;
+}
+
+/* The browser draws hard corners. Bittery is round inside of them, and what is left has the colour of its line. */
+body::after {
+	content: "";
+	position: fixed;
+	inset: 0;
+	z-index: calc(var(--z-index-tip) + 1);
+	pointer-events: none;
+	border-radius: 0.625rem;
+	box-shadow:
+		var(--shadow-edge),
+		0 0 0 0.625rem var(--color-browser);
 }

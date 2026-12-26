@@ -18,10 +18,15 @@ function quickSteps(item: Item): Step[] {
 export function QuickCopies({
 	item,
 	isBest = false,
+	isRaised = false,
+	className,
 }: {
 	item: Item;
 	/** The first hit of a search has room for words. */
 	isBest?: boolean;
+	/** They look like buttons at once, where they only come with the pointer. */
+	isRaised?: boolean;
+	className?: string;
 }) {
 	const next = useNextStep(item.id);
 	const steps = quickSteps(item);
@@ -34,7 +39,11 @@ export function QuickCopies({
 	return (
 		<span
 			data-returns
-			className="absolute right-2 z-1 flex phone:static phone:col-start-3 phone:-mr-2"
+			className={cn(
+				"absolute right-2 z-1 flex phone:static phone:col-start-3 phone:-mr-2",
+				isRaised && "gap-1",
+				className,
+			)}
 		>
 			{shown.map((step, at) => (
 				<QuickCopy
@@ -44,6 +53,7 @@ export function QuickCopies({
 					step={step}
 					isNext={next === step.name}
 					hasWord={isBest}
+					isRaised={isRaised}
 				/>
 			))}
 		</span>
@@ -55,11 +65,13 @@ function QuickCopy({
 	step,
 	isNext,
 	hasWord,
+	isRaised,
 }: {
 	item: Item;
 	step: Step;
 	isNext: boolean;
 	hasWord: boolean;
+	isRaised: boolean;
 }) {
 	const { copyStep } = useCopy();
 	const copied = useCopied(placeOf(item, step.name));
@@ -77,6 +89,8 @@ function QuickCopy({
 				className={cn(
 					"group/copy flex h-tap w-8 items-center justify-center gap-1.5 rounded-full font-medium text-ink-quiet text-small transition-[color,background-color,box-shadow] phone:h-11 phone:w-11 phone:[&>span]:text-[1.125rem]",
 					"[@media(hover:hover)]:text-ink-rest [@media(hover:hover)]:group-focus-within/row:text-ink-soft [@media(hover:hover)]:group-hover/row:text-ink-soft hover:bg-key-hover hover:text-ink hover:shadow-key phone:hover:bg-transparent phone:hover:shadow-none",
+					isRaised &&
+						"h-sign w-sign bg-key shadow-key [@media(hover:hover)]:text-ink-soft",
 					isNext &&
 						"bg-key text-brand! shadow-key finger phone:mx-1 phone:h-9 phone:w-9",
 					isCode && "w-auto px-2.5 text-ink! phone:w-auto phone:px-3",

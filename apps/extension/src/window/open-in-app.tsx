@@ -29,13 +29,11 @@ export function OpenInApp({
 			: biometrics.kind === "touchId"
 				? m.window_app_text_touch()
 				: m.window_app_text_way({ way }),
-		<div className="mt-auto grid gap-1.5">
+		<div className="grid justify-items-center gap-1.5">
 			<Button
-				// biome-ignore lint/a11y/noAutofocus: the window asks for nothing else
 				autoFocus
 				variant="main"
-				size="big"
-				className="h-11"
+				size="wide"
 				onClick={() => unlock(hasFinger)}
 			>
 				{hasFinger && <IconFingerprint />}

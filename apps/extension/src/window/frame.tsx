@@ -3,59 +3,80 @@ import { cn, IconButton, StepMarks, Wordmark } from "@bittery/ui";
 import { IconChevronLeft } from "@bittery/ui/icons";
 import { type ReactNode, useEffect } from "react";
 
-/** Before somebody is in: the name of Bittery, one question, and its button at the bottom. */
-export function Door({
-	title,
-	text,
-	step,
+/**
+ * A question that fills the window: a passkey, a server, and all that comes before somebody is in. A `Door` is
+ * the same with the name of Bittery above it.
+ */
+export function Asking({
 	picture,
+	step,
+	title,
+	host,
+	text,
 	children,
+	isDoor = false,
+	className,
 }: {
-	title: string;
-	text?: ReactNode;
-	step?: { at: number; label: string };
 	picture?: ReactNode;
+	step?: { at: number; label: string };
+	title: string;
+	/** Who wants to know it. */
+	host?: string;
+	text?: ReactNode;
 	children: ReactNode;
+	isDoor?: boolean;
+	className?: string;
 }) {
 	return (
-		<main className="flex min-h-94 flex-col bg-[image:radial-gradient(22rem_14rem_at_50%_8rem,var(--color-lamp),transparent)] px-5 pt-5 pb-4">
-			<Wordmark className="mx-auto h-5 w-auto text-brand" />
-			<header className="mt-9 grid justify-items-center text-center">
-				{picture}
+		<main
+			className={cn(
+				"asking flex flex-col px-7 pt-7 pb-3.5 text-center",
+				className,
+			)}
+		>
+			{isDoor && (
+				<Wordmark className="mx-auto h-5 w-auto shrink-0 text-brand" />
+			)}
+			<header className="grid justify-items-center [overflow-wrap:anywhere]">
+				{picture && (
+					<div className={isDoor ? "mt-9.25 mb-3.5" : "mb-4"}>{picture}</div>
+				)}
 				{step && (
-					<div role="img" aria-label={step.label} className="mb-3.5">
+					<div role="img" aria-label={step.label} className="mt-9.25 mb-4">
 						<StepMarks done={step.at} of={3} />
 					</div>
 				)}
-				<h1 className="font-semibold text-title tracking-title [overflow-wrap:anywhere]">
+				<h1
+					className={cn(
+						"font-semibold text-title leading-7 tracking-title",
+						isDoor && !picture && !step && "mt-13.25",
+					)}
+				>
 					{title}
 				</h1>
+				{host && <p className="mt-1 text-ink-soft text-value">{host}</p>}
 				{text && (
-					<div className="mt-0.5 text-pretty text-ink-soft text-small [overflow-wrap:anywhere]">
+					<div
+						className={cn(
+							"text-balance text-ink-soft",
+							host ? "mt-2.5" : "mt-1",
+						)}
+					>
 						{text}
 					</div>
 				)}
 			</header>
-			<div className="mt-6 flex flex-1 flex-col">{children}</div>
+			<div className={cn("flex flex-1 flex-col", step ? "pt-4.5" : "pt-5.5")}>
+				{children}
+			</div>
 		</main>
 	);
 }
 
 export const Heading = ({ children }: { children: ReactNode }) => (
-	<h2 className="truncate px-3 pt-3.5 pb-1.5 text-ink-soft text-small first:pt-1 [&_b]:font-medium [&_b]:text-ink">
+	<h2 className="relative truncate px-7 pt-4 pb-2 text-ink-soft text-small leading-4.5 first:pt-1">
 		{children}
 	</h2>
-);
-
-/** What holds rows. */
-export const Sheet = ({ className, ...props }: React.ComponentProps<"ul">) => (
-	<ul
-		className={cn(
-			"overflow-hidden rounded-box bg-paper shadow-paper",
-			className,
-		)}
-		{...props}
-	/>
 );
 
 /** What stands in place of the list, with a way back to it. */
@@ -74,8 +95,8 @@ export function Page({
 		window.scrollTo(0, 0);
 	}, []);
 	return (
-		<main className="flex min-h-145 flex-col px-4 [--color-sheet-end:var(--color-page)] [--sheet-inset:1rem]">
-			<header className="sticky top-0 z-3 -mx-4 flex items-center gap-1.5 bg-page px-3 pt-3 pb-2.5">
+		<main className="ground flex min-h-145 flex-col [--color-sheet-end:var(--color-page)]">
+			<header className="ground sticky top-0 z-3 flex items-center gap-1.5 p-3">
 				<IconButton label={m.ui_back()} onClick={onBack}>
 					<IconChevronLeft />
 				</IconButton>
@@ -85,3 +106,21 @@ export function Page({
 		</main>
 	);
 }
+
+/** Stays at the lower edge of the window. What scrolls fades out above it. */
+export const Foot = ({
+	className,
+	children,
+}: {
+	className?: string;
+	children: ReactNode;
+}) => (
+	<footer
+		className={cn(
+			"sticky bottom-0 z-2 mt-auto flex items-center bg-page before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:h-6 before:bg-linear-to-t before:from-page before:to-transparent",
+			className,
+		)}
+	>
+		{children}
+	</footer>
+);

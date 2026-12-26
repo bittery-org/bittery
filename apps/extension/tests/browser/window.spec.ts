@@ -8,6 +8,7 @@ import {
 	addLogin,
 	browser,
 	expectItems,
+	type Look,
 	openWindow,
 	PASSWORD,
 	SERVER,
@@ -302,6 +303,12 @@ test("a website that names another one still gets only what is its own", async (
 	await page.close();
 });
 
+/** The open login of the page. */
+async function edit(click: Look["click"]): Promise<void> {
+	await click("More actions");
+	await click("Edit", "[role=menuitem]");
+}
+
 test("a copied password leaves the clipboard after the window has closed", async () => {
 	await withWindow(async ({ page, helper, visit, text, click, type }) => {
 		await browser.grantPermissions(["clipboard-read"], {
@@ -396,7 +403,7 @@ test("somebody creates a login for the page, changes it and throws it away", asy
 
 		await open();
 		await expect.poll(text).toContain("Workshop");
-		await click("Edit");
+		await edit(click);
 		await type("second-one", "#password");
 		await click("Cancel");
 		await expect.poll(text).toContain("Discard your changes?");
@@ -409,7 +416,7 @@ test("somebody creates a login for the page, changes it and throws it away", asy
 		await expect.poll(text).toBe("");
 
 		await open();
-		await click("Edit");
+		await edit(click);
 		await click("Delete");
 		await expect.poll(text).toContain("Nothing for this page");
 		await click("Undo");
@@ -483,7 +490,7 @@ test("what somebody writes stays when a click beside the window closes it", asyn
 		await expect(page.locator("[name=password]")).toHaveValue("whole-one");
 		await expect.poll(text).toBe("");
 		await open();
-		await click("Edit");
+		await edit(click);
 		await expect.poll(written).toEqual(["Library", "mira", "whole-one"]);
 		await click("Delete");
 		await expect.poll(text).not.toContain("Save");

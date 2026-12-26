@@ -22,7 +22,7 @@ import {
 import { IconLaptop } from "@bittery/ui/icons";
 import { type ReactNode, useState } from "react";
 import { tellApp, useApp } from "./app";
-import { Door } from "./frame";
+import { Asking } from "./frame";
 
 /**
  * The window closes when somebody looks for their kit. What is no secret is still there afterwards. The part
@@ -66,28 +66,33 @@ function Welcome({
 	const { m } = useI18n();
 	const asks = connecting === "asks";
 	return (
-		<Door title={m.window_welcome()} text={m.window_welcome_text()}>
+		<Asking
+			isDoor
+			title={m.window_welcome()}
+			text={m.window_welcome_text()}
+			className="min-h-105"
+		>
 			<Button
 				variant="main"
-				size="big"
+				size="wide"
 				disabled={asks}
 				onClick={() => void tellApp({ type: "connect" })}
 			>
 				{asks ? <Spinner /> : <IconLaptop />}
 				{asks ? m.window_connect_asks() : m.window_connect()}
 			</Button>
-			<Button variant="quiet" size="big" onClick={onTypes} className="mt-2">
+			<Button variant="quiet" onClick={onTypes} className="mt-1.5 self-center">
 				{m.window_sign_in_self()}
 			</Button>
 			{connecting === "refused" && (
-				<p role="alert" className="mt-4 text-pretty text-center text-small">
+				<p role="alert" className="mt-4 text-pretty text-small">
 					{m.window_connect_refused()}
 				</p>
 			)}
-			<p className="mt-auto text-balance pt-5 text-center text-ink-soft text-small">
+			<p className="mt-auto text-balance pt-5 pb-2 text-ink-soft text-small">
 				{m.window_password_only_here()}
 			</p>
-		</Door>
+		</Asking>
 	);
 }
 
@@ -270,25 +275,27 @@ function SignIn({
 	const page = pages[step];
 	if (page === undefined) return null;
 	return (
-		<Door
+		<Asking
+			isDoor
 			title={page.title}
 			text={page.text}
 			step={{ at: step, label: m.window_steps({ step }) }}
+			className="min-h-105"
 		>
 			<form
-				className="flex flex-1 flex-col gap-2.5"
+				className="flex flex-1 flex-col gap-2 text-left"
 				onSubmit={(event) => {
 					event.preventDefault();
 					void next();
 				}}
 			>
 				{page.fields}
-				<div className="mt-auto flex justify-between pt-5">
+				<div className="mt-auto flex justify-between pt-5 pb-0.5">
 					{step > 1 || onCancel ? (
 						<Button
 							variant="quiet"
-							size="big"
 							disabled={attempt.isRunning}
+							className="-ml-press"
 							onClick={() => (step > 1 ? goTo(step - 1) : onCancel?.())}
 						>
 							{m.ui_back()}
@@ -299,7 +306,6 @@ function SignIn({
 					<Button
 						type="submit"
 						variant="main"
-						size="big"
 						busy={attempt.isRunning && m.sign_in_busy()}
 						disabled={!page.isReady}
 					>
@@ -307,6 +313,6 @@ function SignIn({
 					</Button>
 				</div>
 			</form>
-		</Door>
+		</Asking>
 	);
 }

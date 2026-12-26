@@ -16,6 +16,7 @@ import { useI18n } from "@bittery/i18n/react";
 import {
 	Avatar,
 	Button,
+	cn,
 	FoundText,
 	IconButton,
 	MenuItem,
@@ -26,7 +27,6 @@ import {
 import {
 	IconArrowUpRight,
 	IconChevronLeft,
-	IconChevronRight,
 	IconLock,
 	IconPlus,
 	IconRefresh,
@@ -39,11 +39,13 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { EnterSign, RowWords, rowLine, rowLook } from "@/look/row";
+import { surface } from "@/look/surface";
 import { AccountMenu } from "./account-menu";
 import { tellApp } from "./app";
 import { attempt } from "./attempt";
 import { Entry } from "./entry";
-import { Heading, Sheet } from "./frame";
+import { Foot, Heading } from "./frame";
 import {
 	fillIn,
 	givesTo,
@@ -105,6 +107,12 @@ export function Home({
 	const firstId = rows.includes(copiedId) ? copiedId : start.onlyId;
 	const shownId = openId === undefined && !isSearching ? firstId : openId;
 	useCopyKeys(rows[chosen] ?? shownId ?? null);
+
+	/** Enter takes this one, also before anybody has used the arrows. */
+	const next =
+		chosen < 0 && !isSearching && start.isLogin(rows[0]) && shownId !== rows[0]
+			? rows[0]
+			: rows[chosen];
 
 	const search = (next: string) => {
 		setQuery(next);
@@ -195,8 +203,8 @@ export function Home({
 	const vault = vaultId === undefined ? undefined : vaultById.get(vaultId);
 
 	return (
-		<main className="flex min-h-145 flex-col">
-			<header className="sticky top-0 z-1 flex items-center gap-2.5 bg-page px-4 pt-3 pb-2.5">
+		<main className="ground flex min-h-145 flex-col">
+			<header className="ground sticky top-0 z-2 flex items-center gap-2.5 px-3 pt-3">
 				<SearchField
 					ref={input}
 					role="combobox"
@@ -210,10 +218,10 @@ export function Home({
 					onKeyDown={onKeyDown}
 					placeholder={m.search_ask()}
 					aria-label={m.search_ask()}
-					className="h-10"
+					className="text-value [--spacing-tile:1.25rem]"
 				/>
 				<AccountMenu
-					trigger={<Avatar name={name} className="size-9" />}
+					trigger={<Avatar name={name} className="text-tiny" />}
 					onAdd={onAddAccount}
 				>
 					<MenuItem onClick={onSettings}>
@@ -231,65 +239,86 @@ export function Home({
 				id="results"
 				role="grid"
 				aria-label={m.search_hits()}
-				className="isolate flex flex-1 flex-col px-4 pb-4 [&>*]:shrink-0"
+				className="isolate flex flex-1 flex-col pb-4 [&>*]:shrink-0"
 			>
-				<NewAddressNotice />
-				{hasNothingYet ? <NothingHereYet /> : <OfflineLine />}
+				<div className="px-3 pt-3 empty:hidden [&:not(:has(button))]:contents">
+					<NewAddressNotice />
+				</div>
+				{hasNothingYet ? (
+					<div className="px-7 pt-10">
+						<NothingHereYet />
+					</div>
+				) : (
+					<div className="px-3.5 pt-3 leading-4.5 empty:hidden [&_p]:m-0 [&_p]:items-start">
+						<OfflineLine />
+					</div>
+				)}
 				{vault && (
-					<div className="flex items-center gap-2 px-1 pt-1 pb-2.5">
+					<div className="flex items-center gap-mid px-3 pt-3 pb-1">
 						<IconButton label={m.ui_back()} onClick={() => enter(undefined)}>
 							<IconChevronLeft />
 						</IconButton>
-						<VaultSign vault={vault} look="tile" />
-						<b className="truncate font-medium">{vault.name}</b>
+						<VaultSign vault={vault} look="tile" className="size-tile" />
+						<b className="truncate font-semibold text-lead tracking-lead">
+							{vault.name}
+						</b>
 					</div>
 				)}
-				{state === "loading" && !hasNothingYet ? (
-					<div className="grid flex-1 animate-late place-items-center text-ink-quiet">
-						<Spinner className="size-5" />
-					</div>
-				) : (
-					parts.map((part) => (
-						<PartOf key={part.key} part={part}>
-							{part.kind === "items" && (
-								<Sheet role="rowgroup">
-									{part.items.map((item) => (
-										<Entry
-											key={item.id}
-											item={item}
-											query={query}
-											login={start.loginOf(item)}
-											savedFor={start.besideOf(item)?.address}
-											page={page}
-											onFill={fill}
-											onPoint={point}
-											onEdit={onEdit}
-											detail={part.isHere ? start.addressOf(item) : undefined}
-											isOpen={item.id === shownId}
-											isChosen={rows[chosen] === item.id}
-											onToggle={() => press(item.id)}
-										/>
-									))}
-								</Sheet>
-							)}
-							{part.kind === "vaults" && (
-								<Sheet role="rowgroup" className="mb-2.5">
-									{part.vaults.map((vault) => (
-										<VaultDoor
-											key={vault.id}
-											vault={vault}
-											query={query}
-											isChosen={rows[chosen] === `vault:${vault.id}`}
-											onEnter={() => enter(vault.id)}
-										/>
-									))}
-								</Sheet>
-							)}
-						</PartOf>
-					))
-				)}
+				<div className="flex flex-1 flex-col pt-3">
+					{state === "loading" && !hasNothingYet ? (
+						<div className="grid flex-1 animate-late place-items-center text-ink-quiet">
+							<Spinner className="size-5" />
+						</div>
+					) : (
+						parts.map((part) => (
+							<PartOf key={part.key} part={part}>
+								{part.kind === "items" && (
+									<Rows
+										isRaised={
+											part.isHere &&
+											!part.items.some(({ id }) => id === shownId)
+										}
+									>
+										{part.items.map((item) => (
+											<Entry
+												key={item.id}
+												item={item}
+												query={query}
+												login={start.loginOf(item)}
+												savedFor={start.besideOf(item)?.address}
+												page={page}
+												onFill={fill}
+												onPoint={point}
+												onEdit={onEdit}
+												words={part.isHere ? start.wordsOf(item) : undefined}
+												isOpen={item.id === shownId}
+												isChosen={rows[chosen] === item.id}
+												isNext={next === item.id}
+												isHere={part.isHere}
+												onToggle={() => press(item.id)}
+											/>
+										))}
+									</Rows>
+								)}
+								{part.kind === "vaults" && (
+									<Rows>
+										{part.vaults.map((vault) => (
+											<VaultDoor
+												key={vault.id}
+												vault={vault}
+												query={query}
+												isChosen={rows[chosen] === `vault:${vault.id}`}
+												onEnter={() => enter(vault.id)}
+											/>
+										))}
+									</Rows>
+								)}
+							</PartOf>
+						))
+					)}
+				</div>
 			</div>
-			<footer className="sticky bottom-0 z-1 flex items-center border-t bg-page px-3 py-1.5">
+			<Foot className="px-3.75 pt-1.5 pb-2 *:text-small [&>[data-slot=button]]:px-3.25">
 				<Button variant="quiet" onClick={() => onNew(vaultId)}>
 					<IconPlus />
 					{m.window_new()}
@@ -301,10 +330,30 @@ export function Home({
 				<IconButton label={m.window_lock()} onClick={lock}>
 					<IconLock />
 				</IconButton>
-			</footer>
+			</Foot>
 		</main>
 	);
 }
+
+/** On the ground, or on a surface of their own if they are the answer for the page below. */
+const Rows = ({
+	isRaised = false,
+	children,
+}: {
+	isRaised?: boolean;
+	children: ReactNode;
+}) => (
+	// biome-ignore lint/a11y/useSemanticElements: a row opens here, and no table can do that
+	<ul
+		role="rowgroup"
+		className={cn(
+			"mx-3",
+			isRaised ? [surface, "p-1.5 [--row-edge:0.625rem]"] : "[--row-edge:1rem]",
+		)}
+	>
+		{children}
+	</ul>
+);
 
 function PartOf({ part, children }: { part: Part; children: ReactNode }) {
 	if (part.kind === "heading") return <Heading>{part.children}</Heading>;
@@ -337,27 +386,26 @@ function VaultDoor({
 			// biome-ignore lint/a11y/noNoninteractiveElementToInteractiveRole: the same
 			role="row"
 			aria-selected={isChosen}
-			className="not-first:border-t"
+			data-row=""
+			data-on={isChosen || undefined}
+			className={rowLook}
 		>
 			<button
 				ref={row}
 				type="button"
 				onClick={onEnter}
-				data-chosen={isChosen || undefined}
-				className="flex min-h-13 w-full items-center gap-3 px-3 text-left hover:bg-hover data-chosen:bg-hover"
+				className={cn(rowLine, "rounded-in")}
 			>
-				<VaultSign vault={vault} look="tile" />
-				<span className="min-w-0 flex-1">
-					<span className="block truncate font-medium">
-						<FoundText query={query}>{vault.name}</FoundText>
-					</span>
-					<span className="block text-ink-soft text-small">
-						{count === 1
+				<VaultSign vault={vault} look="tile" className="size-tile" />
+				<RowWords
+					title={<FoundText query={query}>{vault.name}</FoundText>}
+					note={
+						count === 1
 							? m.window_vault_count_one()
-							: m.window_vault_count({ count })}
-					</span>
-				</span>
-				<IconChevronRight className="text-ink-quiet" />
+							: m.window_vault_count({ count })
+					}
+				/>
+				{isChosen && <EnterSign />}
 			</button>
 		</li>
 	);
