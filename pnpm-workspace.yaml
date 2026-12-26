@@ -41,6 +41,8 @@ catalog:
   zod: ^4.6.7
 
 overrides:
+  # It names TypeScript 5. With 6 it writes the same files, and `contracts:check` compares them.
+  "openapi-typescript>typescript:peer": "6"
   react: "catalog:"
   react-dom: "catalog:"
   "@tauri-apps/api": "catalog:"
