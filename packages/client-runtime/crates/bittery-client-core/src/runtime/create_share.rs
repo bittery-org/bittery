@@ -16,6 +16,7 @@ use crate::{
         CreateShareOperationRejectionCode, CreateShareOperationResult, ItemCategory,
         ShareLinkAccessMode,
     },
+    wire::secret_json,
     CreateShareDraft,
 };
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
@@ -179,7 +180,7 @@ fn seal_share<'a>(
     }
     let payload = ZeroizingJsonValue::new(content);
     let payload = Zeroizing::new(
-        serde_json::to_string(payload.as_value())
+        secret_json(payload.as_value())
             .map_err(|_| RuntimeError::invariant("the Item is invalid"))?,
     );
 

@@ -472,8 +472,6 @@ fn assert_valid_origin(value: &str) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{Arc, Mutex};
-
     use axum::{
         body::{to_bytes, Body},
         http::{
@@ -490,12 +488,12 @@ mod tests {
         Router,
     };
     use tower::util::ServiceExt;
-    use tracing_subscriber::util::SubscriberInitExt;
 
     use super::{
         apply_cors_headers, apply_public_asset_cors, apply_security_headers, catch_panic_layer,
         http_trace_layer, parse_cors_origins, trace_context, trace_path_label, EdgeHttpConfig,
     };
+    use crate::test_support::Log;
 
     async fn assert_matched_trace_path(request: Request<Body>, next: Next) -> Response {
         assert_eq!(trace_path_label(&request), "/api/v1/share-links/{token}");
@@ -753,24 +751,7 @@ mod tests {
     /// it was.
     #[tokio::test]
     async fn the_log_names_only_requests_that_failed() {
-        #[derive(Clone, Default)]
-        struct Log(Arc<Mutex<Vec<u8>>>);
-        impl std::io::Write for Log {
-            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-                self.0.lock().unwrap().write(bytes)
-            }
-            fn flush(&mut self) -> std::io::Result<()> {
-                Ok(())
-            }
-        }
-
-        let log = Log::default();
-        let writer = log.clone();
-        let _guard = tracing_subscriber::fmt()
-            .with_env_filter("info")
-            .with_ansi(false)
-            .with_writer(move || writer.clone())
-            .set_default();
+        let (log, _guard) = Log::listen();
         let router = Router::new()
             .route("/healthz", get(|| async { "OK" }))
             .route(
@@ -783,7 +764,7 @@ mod tests {
             router.clone().oneshot(request).await.unwrap();
         }
 
-        let log = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+        let log = log.text();
         assert_eq!(log.lines().count(), 1, "{log}");
         assert!(log.contains("method=GET path=/files/{id}"), "{log}");
         assert!(!log.contains("secret"), "{log}");

@@ -32,6 +32,27 @@ macro_rules! map_only_serde {
 
 pub(crate) use map_only_serde;
 
+/// JSON with something secret in it. Whoever gets it wipes it.
+///
+/// The buffer has its length from the start. One that grows leaves its earlier copies behind in the memory.
+pub(crate) fn secret_json(value: &impl serde::Serialize) -> serde_json::Result<String> {
+    struct Length(usize);
+    impl std::io::Write for Length {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0 += bytes.len();
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut length = Length(0);
+    serde_json::to_writer(&mut length, value)?;
+    let mut text = zeroize::Zeroizing::new(Vec::with_capacity(length.0));
+    serde_json::to_writer(&mut *text, value)?;
+    String::from_utf8(std::mem::take(&mut *text)).map_err(serde::ser::Error::custom)
+}
+
 /// A field must be present even when its value is null. Serde otherwise treats Option as omitted.
 pub(crate) fn required_nullable<'de, T: serde::Deserialize<'de>, D: serde::Deserializer<'de>>(
     deserializer: D,
