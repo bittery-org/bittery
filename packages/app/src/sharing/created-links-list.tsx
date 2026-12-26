@@ -2,6 +2,7 @@ import { useI18n } from "@bittery/i18n/react";
 import {
 	Button,
 	CopyButton,
+	cn,
 	copyText,
 	Line,
 	Lines,
@@ -27,6 +28,7 @@ export function CreatedLinksList({
 	const { markCopied, retry, shareAnew } = useCreatedLinks();
 	const { links } = share;
 	const isMaking = links.some(({ made, problem }) => !made && !problem);
+	const hasChanged = isOutdated(share, item);
 	const made = links.flatMap(({ email, made }) =>
 		made && email ? [{ email, url: made.url }] : [],
 	);
@@ -86,6 +88,11 @@ export function CreatedLinksList({
 							key={email}
 							data-testid="created-link"
 							data-copied={isCopied || undefined}
+							// Next to the reason a button leaves no room for the address on the phone.
+							className={cn(
+								problem &&
+									"phone:[&>div>button]:mb-2.5 phone:[&>div>button]:h-11 phone:[&>div>button]:basis-full phone:[&>div]:flex-wrap phone:[&>div]:gap-y-1",
+							)}
 							picture={
 								problem ? (
 									<IconCircleAlert className="text-danger-ink!" />
@@ -103,7 +110,11 @@ export function CreatedLinksList({
 							}
 							title={<span title={email}>{email}</span>}
 							detail={
-								problem && <span className="text-danger-ink">{problem}</span>
+								problem && (
+									<span className="text-danger-ink">
+										{problem} {hasChanged && m.share_item_changed()}
+									</span>
+								)
 							}
 							end={
 								made ? (
@@ -125,7 +136,7 @@ export function CreatedLinksList({
 										{m.share_copy()}
 									</CopyButton>
 								) : problem ? (
-									isOutdated(share, item) ? (
+									hasChanged ? (
 										<Button
 											disabled={isMaking}
 											onClick={() => leave(() => shareAnew(item))}

@@ -683,6 +683,70 @@ test("short forms go from the titles to the Vaults, and an import whose page clo
 	}
 });
 
+test("a held import asks again when others can see its Vault since, and sends nothing there before the answer", async () => {
+	test.setTimeout(IMPORT_BUDGET_MS);
+	const archive = `Archive ${suffix}`;
+	const office = `Office ${suffix}`;
+	await openAllItems(page);
+	const officeId = await createVault(page, office);
+	const filePath = `${scratchDir}/office.csv`;
+	await writeFile(
+		filePath,
+		[
+			"folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp",
+			...bitwardenRows(archive, 1, "Old"),
+			...bitwardenRows(office, 2, "New"),
+		].join("\n"),
+	);
+	const sentTo: string[] = [];
+	let answer = () => {};
+	const isHeld = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	await page.route(/\/item-imports$/, async (route) => {
+		sentTo.push(route.request().url());
+		await isHeld;
+		await route.continue();
+	});
+
+	const card = await openData("import");
+	await chooseProvider(card, "bitwarden");
+	await uploadExport(card, filePath);
+	await card.getByTestId("import-confirm-button").click();
+	await expect.poll(() => sentTo.length).toBe(1);
+	await card
+		.getByRole("button", { name: uiText("import_hold"), exact: true })
+		.click();
+	const goOn = card.getByRole("button", { name: uiText("import_go_on") });
+	await expect(goOn).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+	answer();
+	// On another Device, because whoever leaves this page ends the import.
+	await page.evaluate(async (vaultId) => {
+		const place = "/src/lib/runtime.ts";
+		const { runtimeClient } = await import(/* @vite-ignore */ place);
+		const accountId = runtimeClient.resolveAccount();
+		await runtimeClient.convertVaultType({
+			accountId,
+			vaultId,
+			vaultType: "shared",
+		});
+	}, officeId);
+
+	await goOn.click();
+	await expect(card).toContainText(uiText("import_target_changed"));
+	await expect(card.getByTestId("import-vault")).toContainText([office]);
+	expect(sentTo).toHaveLength(1);
+	await goOn.click();
+	const done = card.getByTestId("import-done");
+	await expect(done.getByRole("status")).toContainText(
+		uiText("import_done", { count: 3, vaults: 2 }),
+		{ timeout: VAULT_READY_TIMEOUT_MS },
+	);
+	expect(sentTo.filter((url) => url.includes(officeId))).toEqual([]);
+	await page.unroute(/\/item-imports$/);
+	await done.getByRole("button", { name: uiText("import_to_items") }).click();
+});
+
 test("the export of a Bitwarden organization becomes one Vault for each collection", async () => {
 	test.setTimeout(IMPORT_BUDGET_MS);
 	const filePath = `${scratchDir}/organization.json`;
