@@ -176,6 +176,7 @@ exec ./bittery "$@"`;
 
 /** What is wrong after a run that was broken off, or nothing. */
 function problem(command, how, it) {
+	if (it.brokenAt === "") return "it was never broken off";
 	const release = /^BITTERY_RELEASE=(.*)$/m.exec(it.env)?.[1];
 	const isRunning = it.running !== "" && it.running === release;
 	const saysWhatToDo = /repeat the same command|docker compose up -d/.test(

@@ -44,7 +44,15 @@ if [[ -n "${BREAK_AT:-}" && "$*" == *"$BREAK_AT"* ]] && mkdir "$BROKEN" 2>/dev/n
   if [[ "$BREAK_WITH" == HALF ]]; then head -n 60 | "$REAL_DOCKER" "$@"; exit 137; fi
   whom="$SCRIPT"
   [[ "$BREAK_WITH" == TERM ]] || whom="-$SCRIPT"
+  # The signal is for ./bittery and for Docker. This waits for both, so that it always comes during this call.
+  trap : INT HUP
   (sleep 0.3; kill -s "$BREAK_WITH" -- "$whom") &>/dev/null &
+  "$REAL_DOCKER" "$@"
+  code=$?
+  # A signal ends the first one early.
+  wait $!
+  wait $!
+  exit "$code"
 fi
 exec "$REAL_DOCKER" "$@"
 STUB
