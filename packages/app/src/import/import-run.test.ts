@@ -135,7 +135,8 @@ function core({
 			vaults.push(name);
 			if (showsNewVaults) shown.set(vaultId, {});
 			if (shortForm) shortForms[vaultId] = shortForm;
-			return { vaultId, ...accept("createVault", "applied", null) };
+			const resolution = isSlow ? "pending" : "applied";
+			return { vaultId, ...accept("createVault", resolution, null) };
 		},
 		updateVault: async ({ vaultId, shortForm }) => {
 			if (shortForm?.type === "set") shortForms[vaultId] = shortForm.value;
@@ -255,6 +256,26 @@ test("each Vault of the file goes where the person said, in batches", async () =
 		failures: [],
 		unclear: [],
 	});
+});
+
+/** Core keeps the order, so nothing is left to hold and nothing is lost with the page. */
+test("a new Vault takes its Items before the Server has it", async () => {
+	const { run, batches, handedOver } = core({ isSlow: true });
+	const importing = run([{ name: "Club", vaultId: null, items: drafts(201) }]);
+	const going = importing.go(here(), () => {});
+	await Promise.race([
+		handedOver(2),
+		new Promise((end) => setTimeout(end, 500)),
+	]);
+	expect(
+		batches.map(({ vaultId, titles }) => [vaultId, titles.length]),
+	).toEqual([
+		["vault of Club", 200],
+		["vault of Club", 1],
+	]);
+	expect(importing.progress.isHandedOver).toBe(true);
+	importing.hold();
+	expect(await going).toBeNull();
 });
 
 test("held and gone on, it brings everything once", async () => {
