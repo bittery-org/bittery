@@ -52,10 +52,10 @@ struct AccountTests {
 	@Test func aChangeWithoutAnAnswerIsNotAFailure() async {
 		let failed = { RuntimeOutcome.failed(RuntimeError(code: $0, message: "")) }
 		let model = model(AccountCore(
-			failed(.outcomeUnknown), failed(.credentialsRejected), failed(.notApplied), failed(.connectionRequired), .succeeded(.credentialsChanged(unlocked: false)),
+			failed(.outcomeUnknown), failed(.credentialsRejected), failed(.notApplied), failed(.authenticationUnavailable), failed(.connectionRequired), .succeeded(.credentialsChanged(unlocked: false)),
 			.succeeded(.credentialsChanged(unlocked: true))))
 		var said: [String] = []
-		for _ in 0..<6 {
+		for _ in 0..<7 {
 			switch await model.change(.recoveryKey, with: "password", refused: .kitNotChanged) {
 			case .unknown: said.append("unknown")
 			case .wrongPassword: said.append("wrong")
@@ -65,7 +65,7 @@ struct AccountTests {
 			}
 		}
 		#expect(said == [
-			"unknown", "wrong", LocalizedStringResource.kitNotChanged.key, RuntimeErrorCode.connectionRequired.text.key, "locked", "changed",
+			"unknown", "wrong", LocalizedStringResource.kitNotChanged.key, LocalizedStringResource.kitNotChanged.key, RuntimeErrorCode.connectionRequired.text.key, "locked", "changed",
 		])
 	}
 

@@ -117,9 +117,13 @@ fun birthday(text: String, locale: Locale) =
 		text
 	}
 
-/** "12 October 2026", on the calendar of the person who reads it. */
+/** "12 October 2026", on the calendar of the person who reads it. Another client or an import may have written something else. */
 fun longDate(moment: String, locale: Locale): String =
-	OffsetDateTime.parse(moment).atZoneSameInstant(ZoneId.systemDefault()).format(longDates(locale))
+	try {
+		OffsetDateTime.parse(moment).atZoneSameInstant(ZoneId.systemDefault()).format(longDates(locale))
+	} catch (_: DateTimeException) {
+		moment
+	}
 
 /** What a step shows. A code is no value of the Item: Core makes a new one every half minute. */
 fun textOf(data: PublicItemDraft, step: ItemStep, website: String?): String =
@@ -150,6 +154,11 @@ val OpenedItem.address: String?
 		if (url.isNullOrEmpty() || listed.website == null) return null
 		return pageOf(url)
 	}
+
+/** The name of a website that somebody writes, for its picture. */
+fun hostIn(website: String): String? = HOST.matchEntire(website.trim())?.run { groupValues[1] }
+
+private val HOST = Regex("""(?:https?://)?(?:[^\s/?#@]*@)?((?:[^\s.:/?#@]+\.)+[^\s.:/?#@]{2,})(?::\d*)?(?:[/?#].*)?""", RegexOption.IGNORE_CASE)
 
 /** Nobody types the beginning, and without one it is encrypted. */
 fun pageOf(website: String) = if (Regex("https?://.*", RegexOption.IGNORE_CASE).matches(website)) website else "https://$website"

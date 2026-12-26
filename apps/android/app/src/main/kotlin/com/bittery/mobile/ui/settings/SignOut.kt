@@ -11,8 +11,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import com.bittery.mobile.R
 import com.bittery.mobile.core.CoreClient
+import com.bittery.mobile.core.answer
 import com.bittery.mobile.core.protocol.AccountStatus
-import com.bittery.mobile.core.protocol.RuntimeOutcome
 import com.bittery.mobile.core.protocol.RuntimeRequest
 import com.bittery.mobile.core.protocol.RuntimeResponse
 import com.bittery.mobile.core.protocol.TeardownPhase
@@ -23,8 +23,7 @@ import kotlinx.coroutines.launch
 
 /** What is left of an Account on this phone. Empty when Core refused, because nobody knows then. */
 private suspend fun remove(core: CoreClient, accountId: String): List<TeardownPhase>? {
-	val answer = core.request(RuntimeRequest.RemoveAccount(accountId)) as? RuntimeOutcome.Succeeded
-	val end = answer?.value as? RuntimeResponse.Teardown ?: return emptyList()
+	val end = core.answer(RuntimeRequest.RemoveAccount(accountId)) as? RuntimeResponse.Teardown ?: return emptyList()
 	return end.failures.takeIf { end.status != TeardownStatus.Complete }
 }
 

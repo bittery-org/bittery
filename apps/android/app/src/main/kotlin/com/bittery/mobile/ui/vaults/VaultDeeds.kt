@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.bittery.mobile.R
 import com.bittery.mobile.core.CoreClient
+import com.bittery.mobile.core.problem
 import com.bittery.mobile.core.protocol.CreateVaultType
 import com.bittery.mobile.core.protocol.GivenAccess
 import com.bittery.mobile.core.protocol.NamedVaultAccess
@@ -149,7 +150,7 @@ class VaultDeeds(
 		run(listOf(vault.vaultId)) {
 			val outcome = core.request(RuntimeRequest.ReplaceVaultKey(acceptedUnreadable = acceptedUnreadable, accountId = accountId, vaultId = vault.vaultId))
 			val left = (outcome as? RuntimeOutcome.Succeeded)?.value as? RuntimeResponse.VaultKeyLeavesUnreadable
-			val code = (outcome as? RuntimeOutcome.Failed)?.value?.code
+			val code = outcome.problem
 			when {
 				left != null ->
 					unreadable =

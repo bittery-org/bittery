@@ -13,6 +13,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.bittery.mobile.R
 import com.bittery.mobile.core.CoreClient
+import com.bittery.mobile.core.answer
 import com.bittery.mobile.core.protocol.EmergencyKit
 import com.bittery.mobile.core.protocol.RuntimeErrorCode
 import com.bittery.mobile.core.protocol.RuntimeOutcome
@@ -107,8 +108,8 @@ class RecoverViewModel(
 
 	/** With its whole address, which the new sheet needs. */
 	private suspend fun findServer(): ServerSearch.Found? {
-		val outcome = core.request(RuntimeRequest.FindServer(who.serverUrl, who.allowsPlainHttp)) as? RuntimeOutcome.Succeeded
-		return (outcome?.value as? RuntimeResponse.ServerSearched)?.answer as? ServerSearch.Found
+		val outcome = core.answer(RuntimeRequest.FindServer(who.serverUrl, who.allowsPlainHttp)) as? RuntimeResponse.ServerSearched
+		return outcome?.answer as? ServerSearch.Found
 	}
 
 	fun address() = email.text.trim().toString().lowercase()

@@ -26,7 +26,7 @@ final class TrashModel {
 	func restore(_ item: ListedItem, to vault: String) async {
 		switch await core.request(.restoreItem(accountId: accountId, itemId: item.itemId)) {
 		case .succeeded: messages.say(.itemRestored(title: item.title, vault: vault))
-		case .failed(let error): messages.problem(error.code.text)
+		case .failed(let error): messages.problem(error.text)
 		}
 	}
 

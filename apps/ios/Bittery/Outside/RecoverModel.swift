@@ -44,25 +44,26 @@ final class RecoverModel {
 	private(set) var isSaved = false
 	/// The end of the new Secret Key, from whoever has looked at the sheet.
 	var lastCharacters = "" { didSet { if lastCharacters != oldValue { problem = nil } } }
-	/// With the whole address, also for an Account that is here and closed.
-	private var serverUrl: String
 	private let onDone: (_ accountId: String?) -> Void
 	let who: Forgotten
 	private let core: any CoreClient
 
 	/// `onDone` comes without an Account if this Device could not open it.
 	init(core: any CoreClient, who: Forgotten, onDone: @escaping (_ accountId: String?) -> Void) {
-		(self.core, self.who, self.onDone, email, serverUrl) = (core, who, onDone, who.email, who.serverUrl)
+		(self.core, self.who, self.onDone, email) = (core, who, onDone, who.email)
 	}
 
 	var address: String { email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
 
 	/// Without mail there is no code, and nobody should learn that at the end.
-	func open() async {
+	func open() async { _ = await wholeAddress() }
+
+	/// Also of an Account that is here and closed. Without it the new sheet would not open a closed Server.
+	private func wholeAddress() async -> String? {
 		let request = RuntimeRequest.findServer(address: who.serverUrl, insecureTransportConfirmed: who.allowsPlainHttp)
-		if case .succeeded(.serverSearched(.found(let sendsMail, let serverUrl))) = await core.request(request) {
-			(self.sendsMail, self.serverUrl) = (sendsMail, serverUrl)
-		}
+		guard case .succeeded(.serverSearched(.found(let sendsMail, let serverUrl))) = await core.request(request) else { return nil }
+		self.sendsMail = sendsMail
+		return serverUrl
 	}
 
 	func sendCode() async {
@@ -83,7 +84,7 @@ final class RecoverModel {
 	private func send() async -> Bool {
 		let request = RuntimeRequest.sendRecoveryCode(email: address, insecureTransportConfirmed: who.allowsPlainHttp, serverUrl: who.serverUrl)
 		guard case .failed(let error) = await core.request(request) else { return true }
-		problem = error.code == .authenticationUnavailable ? .recoverEmailRefused : error.code.text
+		problem = error.code == .authenticationUnavailable ? .recoverEmailRefused : error.text
 		return false
 	}
 
@@ -95,7 +96,7 @@ final class RecoverModel {
 			switch await core.request(request) {
 			case .succeeded(.recoveryCodeChecked(true)): steps.append(.recoveryKey)
 			case .succeeded: problem = .recoverCodeWrong
-			case .failed(let error): problem = error.code.text
+			case .failed(let error): problem = error.text
 			}
 		}
 	}
@@ -119,13 +120,14 @@ final class RecoverModel {
 		if PrintedKey.recovery.missing(in: recoveryKey) > 0 { return }
 		if !PrintedKey.recovery.hasOnlyItsSigns(recoveryKey) { return problem = .keyMistyped }
 		await work {
+			guard let serverUrl = await wholeAddress() else { return problem = .recoverPasswordNoConnection }
 			switch await core.request(.prepareRecovery(recoveryKey: recoveryKey)) {
 			case .succeeded(.recoveryPrepared(let newRecoveryKey, let secretKey)):
 				kit = EmergencyKit(email: address, recoveryKey: newRecoveryKey, secretKey: secretKey, serverUrl: serverUrl)
 				isSaved = false
 				steps.append(.password)
 			case .succeeded: problem = .recoverKeyRejected
-			case .failed(let error): if error.code.isWorthAnotherTry { problem = error.code.text } else { begin(.notChanged) }
+			case .failed(let error): if error.code.isWorthAnotherTry { problem = error.text } else { begin(.notChanged) }
 			}
 		}
 	}
@@ -156,7 +158,7 @@ final class RecoverModel {
 				onDone(accountId)
 			case .succeeded: begin(.unknown)
 			case .failed(let error):
-				if error.code.isWorthAnotherTry { problem = error.code == .rateLimited ? error.code.text : .recoverPasswordNoConnection }
+				if error.code.isWorthAnotherTry { problem = error.code == .rateLimited ? error.text : .recoverPasswordNoConnection }
 				else { begin(error.code.mayHaveCounted ? .unknown : .notChanged) }
 			}
 		}

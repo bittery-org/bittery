@@ -51,16 +51,6 @@ import com.bittery.mobile.ui.theme.Sizes
 import com.bittery.mobile.ui.theme.Type
 import com.bittery.mobile.ui.theme.look
 
-/** The ways from a Vault to its own pages. */
-interface VaultWays {
-	fun edit(vault: VaultProjection)
-
-	fun showMembers(vault: VaultProjection)
-
-	/** After it is gone. */
-	fun leave()
-}
-
 private enum class Asking { Share, Unshare, Delete }
 
 /** Which Vault this is, who sees it, and what can be done with it. */
@@ -73,10 +63,13 @@ fun VaultHead(
 	/** Who is looking. */
 	me: String,
 	deeds: VaultDeeds,
-	ways: VaultWays,
+	onEdit: () -> Unit,
+	onMembers: () -> Unit,
+	/** After it is gone. */
+	onLeave: () -> Unit,
 ) {
 	var asking by remember { mutableStateOf<Asking?>(null) }
-	val showMembers by rememberUpdatedState { ways.showMembers(vault) }
+	val showMembers by rememberUpdatedState { onMembers() }
 	Column(Modifier.padding(top = 14.dp, bottom = 6.dp), Arrangement.spacedBy(12.dp)) {
 		Row(Modifier.fillMaxWidth().padding(start = Sizes.spacingInset), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
 			VaultTile(vault.icon, vault.color, vaultPicture(vault.imageUrl))
@@ -102,7 +95,7 @@ fun VaultHead(
 					Sign(R.drawable.lucide_chevron_right, size = 14.dp, tint = look.inkQuiet)
 				}
 			}
-			MoreButton(vault, onEdit = { ways.edit(vault) }, showMembers) { asking = it }
+			MoreButton(vault, onEdit, showMembers) { asking = it }
 		}
 		vault.unconfirmedKeyId?.let { KeyNotice(vault, it, accountId, me, deeds) }
 		if (vault.keyRotationDue && vault.isManaged) RotationNotice(vault, accountId, deeds, showMembers)
@@ -123,7 +116,7 @@ fun VaultHead(
 				text = stringResource(R.string.vault_unshare_text),
 				busy = if (deeds.isBusy(vault.vaultId)) stringResource(R.string.form_saving) else null,
 			)
-		Asking.Delete -> DeleteQuestion(vault, accountId, deeds, onDeleted = ways::leave) { asking = null }
+		Asking.Delete -> DeleteQuestion(vault, accountId, deeds, onDeleted = onLeave) { asking = null }
 		null -> Unit
 	}
 }

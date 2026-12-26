@@ -100,7 +100,6 @@ import com.bittery.mobile.ui.account.PasswordPage
 import com.bittery.mobile.ui.account.PasswordViewModel
 import com.bittery.mobile.ui.account.PersonPage
 import com.bittery.mobile.ui.account.PersonViewModel
-import com.bittery.mobile.ui.account.SettingWays
 import com.bittery.mobile.ui.account.TravelPage
 import com.bittery.mobile.ui.account.TravelViewModel
 import com.bittery.mobile.ui.account.WordsPage
@@ -149,7 +148,6 @@ import com.bittery.mobile.ui.security.PasswordHint
 import com.bittery.mobile.ui.security.SecurityScreen
 import com.bittery.mobile.ui.security.SecurityViewModel
 import com.bittery.mobile.ui.security.leftWithPasswords
-import com.bittery.mobile.ui.settings.AccountActions
 import com.bittery.mobile.ui.settings.AccountSheet
 import com.bittery.mobile.ui.settings.SettingsScreen
 import com.bittery.mobile.ui.settings.SettingsViewModel
@@ -186,7 +184,6 @@ import com.bittery.mobile.ui.vaults.UnreadableQuestion
 import com.bittery.mobile.ui.vaults.VaultFormScreen
 import com.bittery.mobile.ui.vaults.VaultFormViewModel
 import com.bittery.mobile.ui.vaults.VaultHead
-import com.bittery.mobile.ui.vaults.VaultWays
 import com.bittery.mobile.ui.vaults.isWritable
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
@@ -292,7 +289,16 @@ when {
 									onNewVault = { places.open(Place.NewVault) },
 									today = { TeamToday(graph.core, team, ways?.vaults.orEmpty(), graph.vaultDeeds, accountId) { places.goTo(MainPlace.Team) } },
 									vaultHead = { vault, isClosed ->
-									VaultHead(vault, isClosed, accountId, account.shownName, graph.vaultDeeds, vaultWays(places) { items.goTo(ItemPlace.Everything) })
+									VaultHead(
+										vault,
+										isClosed,
+										accountId,
+										account.shownName,
+										graph.vaultDeeds,
+										onEdit = { places.open(Place.EditVault(vault.vaultId)) },
+										onMembers = { places.open(Place.Members(vault.vaultId)) },
+										onLeave = { items.goTo(ItemPlace.Everything) },
+									)
 									},
 								)
 							}
@@ -390,7 +396,7 @@ when {
 						entry<Place.Trash> { frame { TrashScreen(viewModel { TrashViewModel(graph.core, accountId) }, account.offline, ways?.vaults.orEmpty()) { item, vault -> graph.deeds.restore(accountId, item, vault) } } }
 						entry<Place.Settings> {
 							val colors by graph.settings.colors.collectAsStateWithLifecycle()
-							frame { SettingsScreen(viewModel { SettingsViewModel(graph.core, accountId) }, mine, account.displayIdentity, travel, colors, graph.settings::choose, settingWays(places)) }
+							frame { SettingsScreen(viewModel { SettingsViewModel(graph.core, accountId) }, mine, account.displayIdentity, travel, colors, graph.settings::choose, { places.open(Place.Setting(it)) }) }
 						}
 						entry<Place.Setting> { place -> account.displayIdentity?.let { Setting(place.which, graph.core, mine, it, travel, ways, places) } }
 					},
@@ -425,23 +431,13 @@ when {
 		AccountSheet(
 			account,
 			shown.all,
-			object : AccountActions {
-				override fun choose(accountId: String) = root.choose(accountId)
-
-				override fun add() = root.addAccount(true)
-
-				override fun openSettings() = places.open(Place.Settings)
-
-				override fun openLinks() = places.open(Place.Links)
-
-				override fun openTrash() = places.open(Place.Trash)
-
-				override fun lock() = root.lock(shown.all)
-
-				override fun signOut() {
-					isSigningOut = true
-				}
-			},
+			onChoose = root::choose,
+			onAdd = { root.addAccount(true) },
+			onSettings = { places.open(Place.Settings) },
+			onLinks = { places.open(Place.Links) },
+			onTrash = { places.open(Place.Trash) },
+			onLock = { root.lock(shown.all) },
+			onSignOut = { isSigningOut = true },
 			onLeave = { isAccountOpen = false },
 		)
 	if (isSigningOut) SignOutQuestion(graph.core, account) { isSigningOut = false }
@@ -486,23 +482,6 @@ private fun teamWays(places: NavBackStack<NavKey>, copying: Copying) =
 		override fun openVaults(invitation: TeamPageInvitation) = places.open(Place.InvitationVaults(invitation.id))
 
 		override fun copyLink(link: String) = copying.copyLink(INVITATION, link)
-	}
-
-private fun settingWays(places: NavBackStack<NavKey>) =
-	object : SettingWays {
-		override fun openPerson() = places.open(Place.Setting(AccountSetting.Person))
-
-		override fun openPassword() = places.open(Place.Setting(AccountSetting.Password))
-
-		override fun openKit() = places.open(Place.Setting(AccountSetting.Kit))
-
-		override fun openWords() = places.open(Place.Setting(AccountSetting.Words))
-
-		override fun openDevices() = places.open(Place.Setting(AccountSetting.Devices))
-
-		override fun openTravel() = places.open(Place.Setting(AccountSetting.Travel))
-
-		override fun openDelete() = places.open(Place.Setting(AccountSetting.Delete))
 	}
 
 /** The page of one setting. */
@@ -564,15 +543,6 @@ private fun NewPassword(place: Place.NewPassword, graph: AppGraph, accountId: St
 		onBack = { places.remove(place) },
 	)
 }
-
-private fun vaultWays(places: NavBackStack<NavKey>, onLeave: () -> Unit) =
-	object : VaultWays {
-		override fun edit(vault: VaultProjection) = places.open(Place.EditVault(vault.vaultId))
-
-		override fun showMembers(vault: VaultProjection) = places.open(Place.Members(vault.vaultId))
-
-		override fun leave() = onLeave()
-	}
 
 @Composable
 private fun VaultForm(graph: AppGraph, accountId: String, vaultId: String?, shown: StateFlow<ItemPlacesProjection?>, team: TeamViewModel, places: NavBackStack<NavKey>, onNew: (vaultId: String) -> Unit = {}) {

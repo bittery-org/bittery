@@ -79,7 +79,7 @@ final class SecurityModel {
 	private func note(_ password: String, address: String?, waitsFor itemId: String?) async -> Bool {
 		let answer = await core.request(.noteMadePassword(accountId: accountId, address: address, password: password, waitsFor: itemId))
 		if case .failed(let error) = answer {
-			messages.problem(error.code.text)
+			messages.problem(error.text)
 			return false
 		}
 		await readMade()
@@ -90,7 +90,7 @@ final class SecurityModel {
 		if isTurning { return }
 		isTurning = true
 		defer { isTurning = false }
-		if case .failed(let error) = await core.request(.setLeakCheck(accountId: accountId, isOn: isOn)) { messages.problem(error.code.text) }
+		if case .failed(let error) = await core.request(.setLeakCheck(accountId: accountId, isOn: isOn)) { messages.problem(error.text) }
 	}
 }
 

@@ -101,12 +101,10 @@ struct MembersView: View {
 		.overlay(alignment: .top) { if hasLine { look.line.frame(height: 1) } }
 	}
 
-	/// Nobody changes the owner, and admins do not change each other.
 	@ViewBuilder private func role(_ member: VaultMemberProjection) -> some View {
-		let canChange = canManage && !member.isYou && member.role != .owner && (vault.isOwned || member.role != .admin)
 		if deeds.isBusy(member.userId) {
 			Spinner().accessibilityLabel(Text(.membersRoleChanging))
-		} else if canChange {
+		} else if vault.canChange(member) {
 			Menu {
 				Picker(selection: Binding { member.role } set: { role in change(member, to: role) }) {
 					ForEach([VaultProjectionRole.admin, .member, .readOnly], id: \.self) { Text($0.label).tag($0) }
