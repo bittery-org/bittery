@@ -2,6 +2,7 @@
 //! starts the real native host, and the test says here what the person does in the app.
 
 use super::*;
+use crate::keychain::tests::TestStore;
 use async_trait::async_trait;
 use bittery_client_core::{
     AccountId, BiometricKind, BiometricPort, BiometricPromptResult, ObservationRequest,
@@ -88,7 +89,10 @@ fn the_app_for_the_browser_test() {
         }
     });
     tauri::async_runtime::block_on(async move {
-        let key = crate::keychain::device_key("browser-test").await.unwrap();
+        // As the store of a system it outlives the app, or the second start could open nothing of the first one.
+        let folder = handle.path().app_data_dir().unwrap();
+        std::fs::create_dir_all(&folder).unwrap();
+        let key = TestStore::new(&folder).key().unwrap();
         let runtime = crate::runtime_host::open(&handle, key).await.unwrap();
         let core = runtime.core();
         core.install_biometric_port(Arc::new(Finger));
