@@ -3835,10 +3835,8 @@ data class ShareAccessLog(
 	val accessedAt: String,
 	val accessedByEmail: String?,
 	val id: String,
-	val ipAddress: String?,
 	val success: Boolean,
 	val tries: Int,
-	val userAgent: String?,
 ) {
 	override fun toString() = "ShareAccessLog"
 }

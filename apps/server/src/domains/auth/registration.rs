@@ -1,9 +1,9 @@
 use super::{
-    bad_request_handler_error, enforce_window_limit, hash_normalized_email,
-    recovery_key_proof_hash, request_ip_key, validate_hex_string, validate_own_keys,
-    validate_resource_id, validated_name, CheckEmailInput, CheckEmailResponse,
-    RegistrationStatusResponse, SignupInput, ValidatedKdfProfile,
+    enforce_window_limit, hash_normalized_email, recovery_key_proof_hash, request_ip_key,
+    validate_hex_string, validate_own_keys, validate_resource_id, validated_name, CheckEmailInput,
+    CheckEmailResponse, RegistrationStatusResponse, SignupInput, ValidatedKdfProfile,
 };
+use crate::shared::validate_token;
 use bittery_crypto_core::normalize_email;
 use sha2::{Digest, Sha256};
 use sqlx::{query, query_as, query_scalar, PgConnection, PgPool, Postgres, Transaction};
@@ -33,17 +33,6 @@ pub(super) fn deterministic_fake_hint(jwt_secret: &str, email: &str) -> String {
     let letters = digest.iter().take(6);
     let letters = letters.map(|byte| char::from(LETTERS[usize::from(byte % 32)]));
     format!("A3-{}", letters.collect::<String>())
-}
-
-pub(super) fn validate_token(token: &str) -> Result<(), AppError> {
-    if token.len() != 32
-        || !token.chars().all(|character| {
-            character.is_ascii_alphanumeric() || character == '_' || character == '-'
-        })
-    {
-        return Err(bad_request_handler_error("Invalid token"));
-    }
-    Ok(())
 }
 
 /// The first person on a Server becomes its administrator. Everybody else needs an Invitation.

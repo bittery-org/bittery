@@ -2493,13 +2493,11 @@ export interface ShareAccessLog {
 accessedAt: string
 accessedByEmail: (string | null)
 id: string
-ipAddress: (string | null)
 success: boolean
 /**
  * Refusals for the same reason within an hour are one entry. This says how many they were.
  */
 tries: number
-userAgent: (string | null)
 }
 export interface RuntimeError {
 code: RuntimeErrorCode

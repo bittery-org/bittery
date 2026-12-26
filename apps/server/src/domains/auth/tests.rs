@@ -1,3 +1,4 @@
+use crate::shared::validate_token;
 use axum::{
     body::Body,
     http::{
@@ -13,17 +14,16 @@ use std::future::Future;
 use super::account_deletion::account_deletion_credential_proof_for_test;
 use super::{
     deterministic_fake_hint, header_value, normalize_email, parse_bearer_token,
-    validate_hex_string, validate_login_attempt_id, validate_resource_id, validate_token,
+    validate_hex_string, validate_login_attempt_id, validate_resource_id,
 };
+use crate::db::events::hash_token;
 use crate::domains::auth::email::emailed_code_capture;
 use crate::test_support::{
-    accept_log_entries, assign_user_to_team, authenticated_json_headers,
-    install_account_deletion_after_decision_hook, install_account_deletion_before_commit_hook,
-    overtaken_by, seed_team, seed_user, seed_vault, seed_vault_key, wait_for_advisory_waiters,
-    with_api_test_app, with_api_test_app_state, with_raw_test_db, with_test_config, ApiTestApp,
-    LiveTab,
+    accept_log_entries, assert_problem, assign_user_to_team, authenticated_json_headers,
+    overtaken_by, pause_account_deletion, seed_team, seed_user, seed_vault, seed_vault_key,
+    wait_for_advisory_waiters, with_api_test_app, with_api_test_app_state, with_raw_test_db,
+    with_test_config, AccountDeletionPoint, ApiTestApp, LiveTab,
 };
-use crate::{db::events::hash_token, domains::sessions::service::now_utc};
 use time::{Duration, OffsetDateTime};
 
 pub(super) const TEST_SRP_ITERATIONS: u32 = 1_000;
@@ -143,7 +143,7 @@ async fn the_first_person_signs_up_signs_in_and_refreshes() {
                 .api_json(Method::POST, "/api/v1/auth/login-attempts", Some(json!({ "email": normalized_email, "clientPublicKey": "not-hex" })), unauthenticated_json_headers())
                 .await;
             malformed_start.assert_contract_status();
-            assert_handler_error(
+            assert_problem(
                 &malformed_start.body,
                 "BAD_REQUEST",
                 "Invalid client public key",
@@ -266,7 +266,7 @@ async fn a_second_signup_without_an_invitation_is_refused() {
         let refused = post_signup(&app, signup_params(&second, "second@example.com")).await;
 
         refused.assert_contract_status();
-        assert_handler_error(&refused.body, "FORBIDDEN", SIGNUP_CLOSED);
+        assert_problem(&refused.body, "FORBIDDEN", SIGNUP_CLOSED);
         assert_eq!(registered_users(&app.pool).await, 1);
     })
     .await;
@@ -299,7 +299,7 @@ async fn two_first_signups_at_the_same_time_give_one_administrator() {
             (two, one)
         };
         assert_eq!(created.status, StatusCode::CREATED, "{}", created.body);
-        assert_handler_error(&refused.body, "FORBIDDEN", SIGNUP_CLOSED);
+        assert_problem(&refused.body, "FORBIDDEN", SIGNUP_CLOSED);
         assert_eq!(registered_users(&app.pool).await, 1);
         let teams: i64 = query_scalar("SELECT COUNT(*) FROM team")
             .fetch_one(&app.pool)
@@ -367,7 +367,7 @@ async fn auth_invited_signup_handles_missing_and_valid_invitations() {
                 )
                 .await;
             missing.assert_contract_status();
-            assert_handler_error(
+            assert_problem(
                 &missing.body,
                 "NOT_FOUND",
                 "Invitation not found or already used",
@@ -523,7 +523,7 @@ async fn auth_recovery_flow_verifies_codes_returns_data_and_resets_password() {
                 )
                 .await;
             invalid_recovery.assert_contract_status();
-            assert_handler_error(
+            assert_problem(
                 &invalid_recovery.body,
                 "UNAUTHORIZED",
                 "Invalid recovery session",
@@ -570,7 +570,7 @@ async fn auth_recovery_flow_verifies_codes_returns_data_and_resets_password() {
                     unauthenticated_json_headers(),
                 )
                 .await;
-            assert_handler_error(
+            assert_problem(
                 &rejected_reset.body,
                 "BAD_REQUEST",
                 "Invalid encrypted vault key",
@@ -637,7 +637,7 @@ async fn auth_recovery_flow_verifies_codes_returns_data_and_resets_password() {
                     unauthenticated_json_headers(),
                 )
                 .await;
-            assert_handler_error(
+            assert_problem(
                 &reused_recovery.body,
                 "UNAUTHORIZED",
                 "Invalid recovery session",
@@ -729,7 +729,7 @@ async fn auth_account_mutations_update_credentials_and_revoke_sessions() {
                     authenticated_json_headers(&change_session.token),
                 )
                 .await;
-            assert_handler_error(
+            assert_problem(
                 &rejected_password_rotation.body,
                 "BAD_REQUEST",
                 "Invalid encrypted vault key",
@@ -780,7 +780,7 @@ async fn auth_account_mutations_update_credentials_and_revoke_sessions() {
                     authenticated_json_headers(&current_session.token),
                 )
                 .await;
-            assert_handler_error(
+            assert_problem(
                 &rejected_secret_rotation.body,
                 "BAD_REQUEST",
                 "Invalid encrypted vault key",
@@ -1091,7 +1091,7 @@ async fn auth_session_management_and_account_deletion_flow() {
                 )
                 .await;
             invalid_rename.assert_contract_status();
-            assert_handler_error(
+            assert_problem(
                 &invalid_rename.body,
                 "BAD_REQUEST",
                 "Device name must be between 1 and 100 characters",
@@ -1117,7 +1117,7 @@ async fn auth_session_management_and_account_deletion_flow() {
                 )
                 .await;
             current_revoke.assert_contract_status();
-            assert_handler_error(
+            assert_problem(
                 &current_revoke.body,
                 "BAD_REQUEST",
                 "Cannot revoke current session. Use logout instead.",
@@ -1677,7 +1677,7 @@ async fn nobody_can_sign_up_with_the_id_of_a_deleted_user() {
 
             let refused = post_signup(&app, body.clone()).await;
 
-            assert_handler_error(&refused.body, "BAD_REQUEST", "Unable to create account");
+            assert_problem(&refused.body, "BAD_REQUEST", "Unable to create account");
             body["userId"] = json!(format!("fresh_user_id_{invited}"));
             let accepted = post_signup(&app, body).await;
             assert_eq!(accepted.status, StatusCode::CREATED, "{}", accepted.body);
@@ -1971,7 +1971,7 @@ async fn concurrent_exact_account_deletion_rereads_retained_outcome_after_lock()
         .await;
         let session = app.issue_session("usr_delete_concurrent").await;
         let request_id = "018f05c4-7b6a-4a89-9237-2e612fa96c51";
-        let control = install_account_deletion_before_commit_hook(request_id);
+        let control = pause_account_deletion(AccountDeletionPoint::BeforeCommit, request_id);
 
         let first_app = app.clone();
         let first_token = session.token.clone();
@@ -2034,7 +2034,7 @@ async fn concurrent_conflicting_body_rereads_retained_outcome_after_request_lock
             .await;
             let session = app.issue_session("usr_delete_conflicting").await;
             let request_id = "018f05c4-7b6a-4a89-9237-2e612fa96c52";
-            let control = install_account_deletion_before_commit_hook(request_id);
+            let control = pause_account_deletion(AccountDeletionPoint::BeforeCommit, request_id);
 
             let first_app = app.clone();
             let first_token = session.token.clone();
@@ -2095,7 +2095,7 @@ async fn concurrent_different_uuid_waits_for_its_turn_and_retains_no_loser() {
             let session = app.issue_session("usr_delete_different_uuid").await;
             let winner_id = "018f05c4-7b6a-4a89-9237-2e612fa96c53";
             let loser_id = "018f05c4-7b6a-4a89-9237-2e612fa96c54";
-            let control = install_account_deletion_before_commit_hook(winner_id);
+            let control = pause_account_deletion(AccountDeletionPoint::BeforeCommit, winner_id);
 
             let first_app = app.clone();
             let first_token = session.token.clone();
@@ -2186,7 +2186,7 @@ async fn account_deletion_snapshot_excludes_a_concurrent_team_join() {
         .await;
         let owner_session = app.issue_session("usr_delete_snapshot_owner").await;
         let request_id = "018f05c4-7b6a-4a89-9237-2e612fa96c61";
-        let control = install_account_deletion_after_decision_hook(request_id);
+        let control = pause_account_deletion(AccountDeletionPoint::Decided, request_id);
 
         let deletion_app = app.clone();
         let deletion_token = owner_session.token.clone();
@@ -2279,7 +2279,7 @@ async fn account_deletion_snapshot_serializes_a_concurrent_team_vault_delete() {
         let owner_session = app.issue_session("usr_delete_vault_owner").await;
         let vault_actor_session = app.issue_session("usr_delete_vault_actor").await;
         let request_id = "018f05c4-7b6a-4a89-9237-2e612fa96c66";
-        let control = install_account_deletion_after_decision_hook(request_id);
+        let control = pause_account_deletion(AccountDeletionPoint::Decided, request_id);
 
         let deletion_app = app.clone();
         let deletion_token = owner_session.token.clone();
@@ -2392,7 +2392,7 @@ async fn a_competing_deleted_proof_fails_the_deletion_closed() {
         .await;
         let session = app.issue_session("usr_delete_proof_collision").await;
         let request_id = "018f05c4-7b6a-4a89-9237-2e612fa96c63";
-        let control = install_account_deletion_after_decision_hook(request_id);
+        let control = pause_account_deletion(AccountDeletionPoint::Decided, request_id);
 
         let request_app = app.clone();
         let token = session.token.clone();
@@ -2682,10 +2682,10 @@ async fn a_recovery_needs_the_current_recovery_key() {
             for _ in 0..5 {
                 let wrong = recover(&app, &fixture, &token, "another", "new").await;
                 wrong.assert_contract_status();
-                assert_handler_error(&wrong.body, "UNAUTHORIZED", "Invalid Recovery Key");
+                assert_problem(&wrong.body, "UNAUTHORIZED", "Invalid Recovery Key");
             }
             let late = recover(&app, &fixture, &token, "proof", "new").await;
-            assert_handler_error(&late.body, "UNAUTHORIZED", "Invalid recovery session");
+            assert_problem(&late.body, "UNAUTHORIZED", "Invalid recovery session");
             assert_eq!(verifier().await, before);
 
             let token = begin_recovery(&app, &fixture.email).await;
@@ -2695,7 +2695,7 @@ async fn a_recovery_needs_the_current_recovery_key() {
             // From now on only the new one counts.
             let token = begin_recovery(&app, &fixture.email).await;
             let old = recover(&app, &fixture, &token, "proof", "newer").await;
-            assert_handler_error(&old.body, "UNAUTHORIZED", "Invalid Recovery Key");
+            assert_problem(&old.body, "UNAUTHORIZED", "Invalid Recovery Key");
             let new = recover(&app, &fixture, &token, "new", "newer").await;
             assert_eq!(new.status, StatusCode::OK);
         },
@@ -2780,11 +2780,6 @@ pub(super) fn unauthenticated_json_headers() -> HeaderMap {
     headers
 }
 
-fn assert_handler_error(body: &serde_json::Value, code: &str, message: &str) {
-    assert_eq!(body["code"], json!(code));
-    assert_eq!(body["detail"], json!(message));
-}
-
 fn build_valid_token(label: &str) -> String {
     let mut token = label
         .chars()
@@ -2834,7 +2829,7 @@ async fn seed_team_invitation(
 		.bind(role)
 		.bind(invited_by_id)
 		.bind(hash_token(token))
-		.bind(now_utc() + Duration::days(1))
+		.bind(OffsetDateTime::now_utc() + Duration::days(1))
 		.execute(pool)
 		.await
 		.expect("team invitation should seed");
@@ -3053,7 +3048,7 @@ async fn verify_recovery_code_locks_out_after_repeated_failures() {
             let tripped = app
                 .api_json(Method::POST, "/api/v1/auth/recovery-verifications/verify", Some(json!({ "email": fixture.email, "code": "000000" })), unauthenticated_json_headers())
                 .await;
-            assert_handler_error(
+            assert_problem(
                 &tripped.body,
                 RATE_LIMITED_CODE,
                 crate::shared::rate_limit::RATE_LIMITED_MESSAGE,
@@ -3063,7 +3058,7 @@ async fn verify_recovery_code_locks_out_after_repeated_failures() {
             let correct = app
                 .api_json(Method::POST, "/api/v1/auth/recovery-verifications/verify", Some(json!({ "email": fixture.email, "code": code })), unauthenticated_json_headers())
                 .await;
-            assert_handler_error(
+            assert_problem(
                 &correct.body,
                 RATE_LIMITED_CODE,
                 crate::shared::rate_limit::RATE_LIMITED_MESSAGE,
@@ -3086,7 +3081,7 @@ async fn verify_recovery_code_locks_out_after_repeated_failures() {
             .fetch_one(&app.pool)
             .await
             .expect("lock row should load");
-            assert!(locked_until.is_some_and(|until| until > now_utc()));
+            assert!(locked_until.is_some_and(|until| until > OffsetDateTime::now_utc()));
 
         },
     )
@@ -3428,7 +3423,7 @@ async fn request_recovery_verification_is_rate_limited() {
                     headers_with_ip("192.0.2.55"),
                 )
                 .await;
-            assert_handler_error(
+            assert_problem(
                 &blocked.body,
                 RATE_LIMITED_CODE,
                 crate::shared::rate_limit::RATE_LIMITED_MESSAGE,
@@ -3469,7 +3464,7 @@ async fn request_recovery_verification_limits_one_email_across_rotating_ips() {
                     headers_with_ip("198.51.100.3"),
                 )
                 .await;
-            assert_handler_error(
+            assert_problem(
                 &blocked.body,
                 RATE_LIMITED_CODE,
                 crate::shared::rate_limit::RATE_LIMITED_MESSAGE,
@@ -3512,7 +3507,7 @@ async fn request_recovery_verification_limits_one_ip_across_rotating_emails() {
                     headers_with_ip("203.0.113.9"),
                 )
                 .await;
-            assert_handler_error(
+            assert_problem(
                 &blocked.body,
                 RATE_LIMITED_CODE,
                 crate::shared::rate_limit::RATE_LIMITED_MESSAGE,
@@ -3813,7 +3808,7 @@ async fn signup_persists_only_the_exact_current_kdf_profile() {
             )
             .await;
         below_floor.assert_contract_status();
-        assert_handler_error(&below_floor.body, "BAD_REQUEST", "Invalid KDF parameters");
+        assert_problem(&below_floor.body, "BAD_REQUEST", "Invalid KDF parameters");
     })
     .await;
 }
@@ -3936,7 +3931,7 @@ async fn verifier_mutations_reject_every_noncurrent_kdf_profile() {
                         authenticated_json_headers(&session.token),
                     )
                     .await;
-                assert_handler_error(&response.body, "BAD_REQUEST", "Invalid KDF parameters");
+                assert_problem(&response.body, "BAD_REQUEST", "Invalid KDF parameters");
             }
         }
     })
@@ -4623,7 +4618,7 @@ async fn change_password_rolls_back_credentials_and_vault_keys_after_late_failur
                     "kdfParams": floor_kdf_params_json(),
                 })), authenticated_json_headers(&session.token))
             .await;
-        assert_handler_error(
+        assert_problem(
             &response.body,
             "INTERNAL_ERROR",
             "The server could not complete the request.",

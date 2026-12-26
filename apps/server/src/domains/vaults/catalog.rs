@@ -116,7 +116,7 @@ pub(crate) async fn execute_create_vault_operation(
                 insert_vault_created_audit_log(&mut *transaction, vault_id, user_id).await?;
                 Decision::Applied(json!({ "vaultId": vault_id }))
             }
-            Err(code) => Decision::rejected(code),
+            Err(code) => Decision::Rejected(code),
         };
     finish_operation(transaction, &operation, decision).await
 }

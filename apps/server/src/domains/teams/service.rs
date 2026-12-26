@@ -4,7 +4,6 @@ use sqlx::{query, query_as, PgPool};
 use time::OffsetDateTime;
 
 use crate::{
-    config::format_timestamp,
     db::enums::TeamRole,
     db::events::{begin_sync_event_transaction, generate_resource_id, insert_audit_event},
     db::models::*,
@@ -14,14 +13,13 @@ use crate::{
     },
     error::AppError,
     integrations::storage,
+    shared::format_timestamp,
     shared::transaction::database_error,
 };
 
 use super::requested_vaults::RequestedVault;
 use super::shape::{team_details_shape, team_summary_shape};
 
-#[cfg(test)]
-use super::invitations::validate_token;
 #[cfg(test)]
 use crate::shared::generate_secure_token;
 
@@ -32,13 +30,6 @@ pub(super) struct DbTeamMembershipActorRow {
     pub(super) email: String,
     pub(super) team_id: Option<String>,
     pub(super) role: TeamRole,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-#[serde(deny_unknown_fields)]
-pub struct TeamIdInput {
-    pub team_id: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -74,7 +65,7 @@ pub struct TeamMemberResponse {
     pub can_be_locked: bool,
 }
 
-pub(crate) async fn list_teams(
+pub(crate) async fn current_team(
     pool: &PgPool,
     object_storage: &dyn storage::ObjectStorage,
     user_id: &str,
@@ -107,22 +98,15 @@ pub(crate) async fn get_team(
     pool: &PgPool,
     object_storage: &dyn storage::ObjectStorage,
     user_id: &str,
-    input: TeamIdInput,
+    team_id: &str,
 ) -> Result<TeamDetailsResponse, AppError> {
-    let current_user = load_team_membership_actor(pool, user_id).await?;
-    if current_user
-        .as_ref()
-        .and_then(|user| user.team_id.as_deref())
-        != Some(input.team_id.as_str())
-    {
-        return Err(AppError::forbidden("You are not a member of this team"));
-    }
+    assert_in_team(pool, user_id, team_id).await?;
 
     let team = query_as::<_, DbTeamDetailsRow>(
 		"SELECT t.id, t.name, t.type::text AS team_type, t.owner_id, owner.name AS owner_name, u.role::text AS user_role, (SELECT COUNT(*)::bigint FROM \"user\" member WHERE member.team_id = t.id) AS member_count, t.image_key, t.created_at, t.updated_at, (SELECT COUNT(*)::int FROM vault_access_waiting waiting JOIN vault v ON v.id = waiting.vault_id WHERE waiting.user_id = u.id AND v.team_id = t.id) AS waiting_vault_count, (SELECT inviter.name FROM team_invitation ti JOIN \"user\" inviter ON inviter.id = ti.invited_by_id AND inviter.team_id = t.id WHERE ti.team_id = t.id AND ti.email = u.email AND ti.status = 'accepted' ORDER BY ti.accepted_at DESC LIMIT 1) AS invited_by FROM team t INNER JOIN \"user\" owner ON t.owner_id = owner.id INNER JOIN \"user\" u ON u.id = $1 WHERE t.id = $2 LIMIT 1",
 	)
 	.bind(user_id)
-	.bind(&input.team_id)
+	.bind(team_id)
 	.fetch_optional(pool)
 	.await
 	.map_err(|error| database_error(error, "Failed to load team"))?
@@ -216,16 +200,25 @@ async fn change_team_image(
     Ok(())
 }
 
+/// Answers the role of a User in their Team, or refuses somebody of another one.
+pub(super) async fn assert_in_team<'e>(
+    executor: impl sqlx::Executor<'e, Database = sqlx::Postgres>,
+    user_id: &str,
+    team_id: &str,
+) -> Result<TeamRole, AppError> {
+    load_team_membership_actor(executor, user_id)
+        .await?
+        .filter(|actor| actor.team_id.as_deref() == Some(team_id))
+        .map(|actor| actor.role)
+        .ok_or_else(|| AppError::forbidden("You are not a member of this team"))
+}
+
 pub(super) async fn assert_manages_team<'e>(
     executor: impl sqlx::Executor<'e, Database = sqlx::Postgres>,
     user_id: &str,
     team_id: &str,
 ) -> Result<(), AppError> {
-    let actor = load_team_membership_actor(executor, user_id)
-        .await?
-        .filter(|actor| actor.team_id.as_deref() == Some(team_id))
-        .ok_or_else(|| AppError::forbidden("You are not a member of this team"))?;
-    ensure_team_admin(actor.role)
+    ensure_team_admin(assert_in_team(executor, user_id, team_id).await?)
 }
 
 pub(crate) mod member_handlers {
@@ -234,21 +227,14 @@ pub(crate) mod member_handlers {
     pub(crate) async fn list_team_members(
         pool: &PgPool,
         user_id: &str,
-        input: TeamIdInput,
+        team_id: &str,
     ) -> Result<Vec<TeamMemberResponse>, AppError> {
-        let current_user = load_team_membership_actor(pool, user_id).await?;
-        if current_user
-            .as_ref()
-            .and_then(|user| user.team_id.as_deref())
-            != Some(input.team_id.as_str())
-        {
-            return Err(AppError::forbidden("You are not a member of this team"));
-        }
+        assert_in_team(pool, user_id, team_id).await?;
 
         let members = query_as::<_, DbTeamMemberRow>(
 			"SELECT u.id AS user_id, u.name, u.email, u.role::text AS role, u.team_joined_at AS joined_at, u.public_key, (SELECT coalesce(jsonb_agg(jsonb_build_object('vaultId', v.id, 'name', v.name, 'role', waiting.role) ORDER BY v.name, v.id), '[]') FROM vault_access_waiting waiting JOIN vault v ON v.id = waiting.vault_id JOIN vault_key own ON own.vault_id = v.id AND own.user_id = $2 AND own.role IN ('owner', 'admin') WHERE waiting.user_id = u.id AND v.team_id = $1 AND stays_with($2, v.id)) AS waiting_vaults, (u.made_by_team_id IS NOT DISTINCT FROM u.team_id AND u.role <> 'owner') AS can_be_locked FROM \"user\" u WHERE u.team_id = $1 ORDER BY u.team_joined_at ASC, u.id ASC",
 		)
-		.bind(&input.team_id)
+		.bind(team_id)
 		.bind(user_id)
 		.fetch_all(pool)
 		.await

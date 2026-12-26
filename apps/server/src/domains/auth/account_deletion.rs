@@ -110,7 +110,10 @@ pub(crate) async fn delete_server_account(
 
     let outcome = decide_outcome(&mut transaction, &authority, &normalized_email).await?;
     #[cfg(test)]
-    crate::test_support::pause_account_deletion_after_decision(&request_uuid.to_string()).await;
+    {
+        use crate::test_support::{account_deletion_came_to, AccountDeletionPoint};
+        account_deletion_came_to(AccountDeletionPoint::Decided, request_id).await;
+    }
     insert_retained(
         &mut transaction,
         request_uuid,
@@ -166,7 +169,10 @@ pub(crate) async fn delete_server_account(
     }
 
     #[cfg(test)]
-    crate::test_support::pause_account_deletion_before_commit(&request_uuid.to_string()).await;
+    {
+        use crate::test_support::{account_deletion_came_to, AccountDeletionPoint};
+        account_deletion_came_to(AccountDeletionPoint::BeforeCommit, request_id).await;
+    }
 
     transaction
         .commit()

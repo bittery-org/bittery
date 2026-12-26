@@ -113,7 +113,7 @@ private struct LinkLine: View {
 				if accesses.isEmpty { Text(.shareAccessesNone) }
 				ForEach(accesses, id: \.id) { access in
 					Text(access.success ? .shareAccessOk : .shareAccessNo).fontWeight(.medium).foregroundStyle(access.success ? look.ink : look.dangerInk)
-						+ Text(verbatim: " " + [dayAndTime(access.accessedAt), access.accessedByEmail, access.ipAddress].compactMap(\.self).joined(separator: ", "))
+						+ Text(verbatim: " " + [dayAndTime(access.accessedAt), access.accessedByEmail].compactMap(\.self).joined(separator: ", "))
 				}
 			} else {
 				Text(.shareAccessesLoading)

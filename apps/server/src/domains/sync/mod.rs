@@ -5,7 +5,6 @@ use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
 
 use crate::{
-    config::format_timestamp,
     db::models::*,
     domains::sync::records::{
         begin_consistent_read, fetch_bootstrap_item, fetch_bootstrap_items, fetch_bootstrap_vaults,
@@ -19,6 +18,7 @@ use crate::{
         attachment_shape, bootstrap_vault_summary_shape, item_shape, sync_changes_shape,
         sync_cursor_shape, sync_event_shape,
     },
+    shared::format_timestamp,
     shared::validate_resource_id,
 };
 

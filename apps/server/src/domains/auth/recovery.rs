@@ -27,10 +27,7 @@ use crate::{
         auth::verification_code::{
             LockoutVerificationCodeOutcome, VerificationCodeService, VerificationPurpose,
         },
-        sessions::{
-            control::end_sessions,
-            service::{now_utc, RequestMetadata},
-        },
+        sessions::{control::end_sessions, service::RequestMetadata},
     },
     error::AppError,
     shared::{
@@ -40,9 +37,6 @@ use crate::{
     AppState,
 };
 
-fn unauthorized_handler_error(message: &str) -> AppError {
-    AppError::unauthorized(message)
-}
 pub(crate) async fn request_recovery_verification(
     app_state: &AppState,
     request: &RequestMetadata,
@@ -183,14 +177,14 @@ pub(crate) async fn get_recovery_data(
     let recovery_claims =
         verify_recovery_token(&app_state.config.auth.jwt_secret, &input.recovery_token)
             .await
-            .ok_or_else(|| unauthorized_handler_error("Invalid recovery session"))?;
+            .ok_or_else(|| AppError::unauthorized("Invalid recovery session"))?;
     let recovery_data = load_recovery_data(
         pool,
         &recovery_claims.verification_id,
         &recovery_claims.user_id,
     )
     .await?
-    .ok_or_else(|| unauthorized_handler_error("Invalid recovery session"))?;
+    .ok_or_else(|| AppError::unauthorized("Invalid recovery session"))?;
     let vault_keys = load_recovery_vault_keys(pool, &recovery_data.id).await?;
 
     Ok(GetRecoveryDataResponse {
@@ -228,7 +222,7 @@ pub(crate) async fn reset_password(
     let recovery_claims =
         verify_recovery_token(&app_state.config.auth.jwt_secret, &input.recovery_token)
             .await
-            .ok_or_else(|| unauthorized_handler_error("Invalid recovery session"))?;
+            .ok_or_else(|| AppError::unauthorized("Invalid recovery session"))?;
     require_recovery_key(app_state, &recovery_claims, &current_proof_hash).await?;
     let user_id = reset_user_password_with_recovery(
         app_state,
@@ -286,7 +280,7 @@ async fn require_recovery_key(
     VerificationCodeService::new(pool, &app_state.config)
         .count_wrong_recovery_key(&claims.verification_id)
         .await?;
-    Err(unauthorized_handler_error("Invalid Recovery Key"))
+    Err(AppError::unauthorized("Invalid Recovery Key"))
 }
 
 async fn load_recovery_data(
@@ -344,7 +338,7 @@ async fn reset_user_password_with_recovery(
         .map_err(|error| database_error(error, "Failed to start recovery reset transaction"))?;
 
     let verification = query_as::<_, DbVerificationCodeRow>(
-        "SELECT id, email, attempts, max_attempts, created_at FROM verification_code WHERE id = $1 AND purpose = 'recovery' AND expires_at > $2 AND used_at IS NOT NULL AND attempts < max_attempts FOR UPDATE",
+        "SELECT id, email, created_at FROM verification_code WHERE id = $1 AND purpose = 'recovery' AND expires_at > $2 AND used_at IS NOT NULL AND attempts < max_attempts FOR UPDATE",
     )
     .bind(&claims.verification_id)
     .bind(now)
@@ -411,9 +405,10 @@ fn create_recovery_token(
     user_id: &str,
     email: &str,
 ) -> Result<String, AppError> {
-    let issued_at = now_utc().unix_timestamp() as usize;
-    let expires_at = (now_utc() + Duration::minutes(RECOVERY_VERIFICATION_TTL_MINUTES))
-        .unix_timestamp() as usize;
+    let issued_at = OffsetDateTime::now_utc().unix_timestamp() as usize;
+    let expires_at = (OffsetDateTime::now_utc()
+        + Duration::minutes(RECOVERY_VERIFICATION_TTL_MINUTES))
+    .unix_timestamp() as usize;
     let claims = RecoveryTokenClaims {
         verification_id: verification_id.to_string(),
         user_id: user_id.to_string(),

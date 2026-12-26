@@ -2,8 +2,9 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use sqlx::{query, query_scalar, PgPool, Postgres, Transaction};
 
+use crate::shared::{format_timestamp, validate_token};
 use crate::{
-    config::{format_timestamp, ServerConfig},
+    config::ServerConfig,
     db::events::{begin_sync_event_transaction, insert_vault_audit_event, load_scoped_item_access},
     db::{
         enums::{ShareLinkAccessMode, ShareLinkStatus},
@@ -216,8 +217,6 @@ pub(crate) async fn get_share_access_logs(
         .map(|log| ShareAccessLogResponse {
             id: log.id,
             accessed_by_email: log.accessed_by_email,
-            ip_address: log.ip_address,
-            user_agent: log.user_agent,
             success: log.success,
             failure_reason: log.failure_reason,
             tries: log.tries,
@@ -526,17 +525,6 @@ pub(crate) fn calculate_expiration(expires_in: &str) -> Result<time::OffsetDateT
     Ok(time::OffsetDateTime::now_utc() + duration)
 }
 
-fn validate_public_token(token: &str) -> Result<(), AppError> {
-    if token.len() != 32
-        || !token
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-')
-    {
-        return Err(AppError::not_found("Share link not found or invalid"));
-    }
-    Ok(())
-}
-
 fn validate_email(email: &str) -> Result<(), AppError> {
     if email_regex().is_match(email) {
         Ok(())
@@ -561,6 +549,11 @@ fn email_regex() -> &'static Regex {
 pub(crate) mod http;
 pub(crate) mod records;
 pub(crate) mod shape;
+/// Whoever opens a link learns only that it leads nowhere.
+fn validate_public_token(token: &str) -> Result<(), AppError> {
+    validate_token(token).map_err(|_| AppError::not_found("Share link not found or invalid"))
+}
+
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;

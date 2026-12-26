@@ -8,7 +8,7 @@ use time::OffsetDateTime;
 use crate::{
     db::enums::{VaultRole, VaultType},
     db::pages::Page,
-    domains::sessions::service::{format_rfc3339, RequestMetadata},
+    domains::sessions::service::RequestMetadata,
     error::AppError,
     shapes::me_shape,
     shared::{
@@ -83,7 +83,7 @@ impl TryFrom<&KdfParamsInput> for ValidatedKdfProfile {
             || params.algorithm != CURRENT_KDF_ALGORITHM
             || params.iterations != CURRENT_KDF_ITERATIONS
         {
-            return Err(bad_request_handler_error("Invalid KDF parameters"));
+            return Err(AppError::bad_request("Invalid KDF parameters"));
         }
 
         Ok(Self {
@@ -321,9 +321,9 @@ pub(crate) use login::{
 pub(crate) use recovery::{
     get_recovery_data, request_recovery_verification, reset_password, verify_recovery_code,
 };
-pub(crate) use registration::{check_email, registration_status, signup};
 #[cfg(test)]
-use registration::{deterministic_fake_hint, validate_token};
+use registration::deterministic_fake_hint;
+pub(crate) use registration::{check_email, registration_status, signup};
 pub(crate) use request_context::client_ip_address;
 #[cfg(test)]
 use request_context::{header_value, parse_bearer_token};
@@ -374,7 +374,7 @@ fn validate_hex_string(value: &str, message: &str) -> Result<(), AppError> {
         || !value.len().is_multiple_of(2)
         || !value.chars().all(|character| character.is_ascii_hexdigit())
     {
-        return Err(bad_request_handler_error(message));
+        return Err(AppError::bad_request(message));
     }
     Ok(())
 }
@@ -382,7 +382,7 @@ fn validate_hex_string(value: &str, message: &str) -> Result<(), AppError> {
 /// The keys of a person are a few kilobytes long, and a hint is the start of one. Others load some of them.
 fn validate_own_keys(keys: &[&str], hints: &[&str]) -> Result<(), AppError> {
     if keys.iter().any(|key| key.len() > 16 * 1024) || hints.iter().any(|hint| hint.len() > 64) {
-        return Err(bad_request_handler_error("A key or a hint is too long"));
+        return Err(AppError::bad_request("A key or a hint is too long"));
     }
     Ok(())
 }
@@ -390,7 +390,7 @@ fn validate_own_keys(keys: &[&str], hints: &[&str]) -> Result<(), AppError> {
 /// What the Server keeps of the value that a Recovery Key gives.
 fn recovery_key_proof_hash(proof: &str) -> Result<String, AppError> {
     if proof.len() != 64 {
-        return Err(bad_request_handler_error("Invalid Recovery Key proof"));
+        return Err(AppError::bad_request("Invalid Recovery Key proof"));
     }
     validate_hex_string(proof, "Invalid Recovery Key proof")?;
     Ok(hash_token(proof))
@@ -402,14 +402,10 @@ fn validated_name(value: &str) -> Result<&str, AppError> {
     if (1..=100).contains(&name.chars().count()) && !name.chars().any(char::is_control) {
         Ok(name)
     } else {
-        Err(bad_request_handler_error(
+        Err(AppError::bad_request(
             "A name has 1 to 100 characters and no control characters",
         ))
     }
-}
-
-fn bad_request_handler_error(message: &str) -> AppError {
-    AppError::bad_request(message)
 }
 
 #[cfg(test)]

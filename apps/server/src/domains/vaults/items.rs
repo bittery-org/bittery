@@ -246,7 +246,7 @@ async fn apply_import_items(
             Some(json!({ "vaultId": input.vault_id, "code": code.as_str() })),
         )
         .await?;
-        return Ok(Decision::rejected(code));
+        return Ok(Decision::Rejected(code));
     }
 
     let imported_count = input.items.len();

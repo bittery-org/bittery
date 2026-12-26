@@ -143,7 +143,7 @@ pub(crate) async fn grant(
         input.item_id,
         uuid::Uuid::new_v4()
     );
-    let upload = object_storage
+    let upload_url = object_storage
         .presign_upload(
             &key,
             &input.content_type,
@@ -169,14 +169,14 @@ pub(crate) async fn grant(
     Ok(CreateAttachmentUploadResponse {
         attachment_id,
         storage_key: key,
-        upload_url: upload.upload_url,
+        upload_url,
     })
 }
 
 struct SeenUpload {
     reservation_id: String,
     expires_at: OffsetDateTime,
-    object: Option<storage::StorageObjectHead>,
+    size: Option<i64>,
 }
 
 /// Asks the storage service about an upload before anything is locked, because that may take long.
@@ -197,14 +197,14 @@ async fn look_at_upload(
     else {
         return Ok(None);
     };
-    let object = object_storage
+    let size = object_storage
         .head(&storage_key)
         .await
         .map_err(|_| AppError::internal("Attachment object verification failed"))?;
     Ok(Some(SeenUpload {
         reservation_id,
         expires_at,
-        object,
+        size,
     }))
 }
 
@@ -282,18 +282,18 @@ pub(crate) async fn register(
         ));
     }
     // The file that was seen must belong to the reservation that is consumed now.
-    let uploaded_object = seen
+    let uploaded_size = seen
         .filter(|seen| {
             seen.reservation_id == reservation.id && seen.expires_at == reservation.expires_at
         })
         .ok_or_else(|| {
             AppError::retryable_conflict("The upload reservation changed. Retry the request.")
         })?
-        .object
+        .size
         .ok_or_else(|| {
             AppError::bad_request("Uploaded attachment does not match the reserved encrypted size.")
         })?;
-    if uploaded_object.size != i64::from(reservation.storage_size) {
+    if uploaded_size != i64::from(reservation.storage_size) {
         return Err(AppError::bad_request(
             "Uploaded attachment does not match the reserved encrypted size.",
         ));

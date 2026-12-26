@@ -202,7 +202,7 @@ pub async fn load_scoped_item_access(
     item_id: &str,
 ) -> Result<Option<DbScopedItemAccessRow>, AppError> {
     query_as::<_, DbScopedItemAccessRow>(
-        "SELECT i.id AS item_id, i.vault_id, vk.role::text AS role FROM item i INNER JOIN vault_key vk ON vk.vault_id = i.vault_id AND vk.user_id = $1 WHERE i.id = $2 AND stays_with($1, i.vault_id) LIMIT 1",
+        "SELECT i.id AS item_id, vk.role::text AS role FROM item i INNER JOIN vault_key vk ON vk.vault_id = i.vault_id AND vk.user_id = $1 WHERE i.id = $2 AND stays_with($1, i.vault_id) LIMIT 1",
     )
     .bind(actor_user_id)
     .bind(item_id)

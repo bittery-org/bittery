@@ -95,7 +95,6 @@ export const ROOT_ALLOWLIST = Object.freeze([
 // the Runtime allowlist must have a shape the generator understands; silently replacing a new or
 // unsupported shape with `serde_json::Value` would defeat the contract drift gate.
 const FREE_JSON_FIELDS = new Set([
-	"ItemOperationResult.details",
 	// Displayed as text only: Core pretty-prints it into `AuditLogEvent.metadataJson`.
 	"TeamEvent.metadata",
 ]);

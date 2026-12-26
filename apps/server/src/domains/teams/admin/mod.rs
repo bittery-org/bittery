@@ -2,7 +2,7 @@ use sqlx::{query_scalar, PgPool};
 
 use crate::{error::AppError, shared::transaction::database_error};
 
-use super::audit::load_actor;
+use super::service::load_team_membership_actor;
 
 pub(crate) mod access;
 pub(crate) mod test_mail;
@@ -24,11 +24,11 @@ pub(crate) async fn authorize_team_admin(
     pool: &PgPool,
     user_id: &str,
 ) -> Result<TeamAdmin, AppError> {
-    let actor = load_actor(pool, user_id).await?;
-    let team_id = actor
-        .team_id
-        .clone()
-        .ok_or_else(|| AppError::not_found("Team not found"))?;
+    let not_found = || AppError::not_found("Team not found");
+    let actor = load_team_membership_actor(pool, user_id)
+        .await?
+        .ok_or_else(not_found)?;
+    let team_id = actor.team_id.ok_or_else(not_found)?;
 
     if !actor.role.can_manage() {
         return Err(AppError::forbidden(

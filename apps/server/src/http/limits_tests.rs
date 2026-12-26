@@ -1,15 +1,23 @@
-//! Ties the bounds literals in `#[schema(...)]`/`#[param(...)]` back to [`super`].
-//!
-//! utoipa 5.5 will not accept a constant in those attributes (see the module docs), so the
-//! literals are hand-typed. These tests read the generated document and check them from the
-//! other side: a constant that changes without its literals, or a literal that drifts to an
-//! unregistered number, fails here.
+//! Compares the literals in the contract with the constants of the Server.
 
 use std::collections::BTreeSet;
 
 use serde_json::Value;
 
 use super::*;
+use crate::domains::{
+    teams::audit::DEFAULT_LIMIT,
+    vaults::{
+        VAULT_ICON_MAX_CHARS, VAULT_NAME_MAX_CHARS, VAULT_NAME_MIN_CHARS,
+        VAULT_SHORT_FORM_MAX_CHARS, VAULT_SHORT_FORM_MIN_CHARS,
+    },
+};
+
+/// Vaults that stay on a journey, keys of a plan and open links in one answer.
+const MAX_BATCH_ITEMS: u64 = 100;
+/// What `GET /api/meta` can name, and how many versions of the API there are.
+const MAX_CAPABILITIES: u64 = 32;
+const SUPPORTED_MAJORS: u64 = 1;
 
 /// The JSON Schema keywords whose values are protocol bounds.
 const BOUND_KEYWORDS: &[&str] = &[
@@ -70,16 +78,16 @@ fn registered_bounds() -> BTreeSet<u64> {
         FILE_BYTES as u64,
         u64::from(MAX_PAGE_SIZE),
         ENCRYPTED_VAULT_KEY_BYTES as u64,
-        NAME_MIN_CHARS as u64,
-        NAME_MAX_CHARS as u64,
-        ICON_MAX_CHARS as u64,
-        SHORT_FORM_MIN_CHARS as u64,
-        SHORT_FORM_MAX_CHARS as u64,
-        MAX_BATCH_ITEMS as u64,
-        MAX_CAPABILITIES as u64,
+        VAULT_NAME_MIN_CHARS as u64,
+        VAULT_NAME_MAX_CHARS as u64,
+        VAULT_ICON_MAX_CHARS as u64,
+        VAULT_SHORT_FORM_MIN_CHARS as u64,
+        VAULT_SHORT_FORM_MAX_CHARS as u64,
+        MAX_BATCH_ITEMS,
+        MAX_CAPABILITIES,
         CLIENT_ID_MAX_BYTES as u64,
         USER_AGENT_MAX_BYTES as u64,
-        SUPPORTED_MAJORS as u64,
+        SUPPORTED_MAJORS,
         u64::from(MAX_AUDIT_EVENTS),
         MAX_AUDIT_SEARCH_BYTES as u64,
     ])
@@ -125,11 +133,11 @@ fn key_schemas_publish_their_named_limits() {
 
     assert_eq!(
         schemas["ApiMetadata"]["properties"]["capabilities"]["maxItems"],
-        MAX_CAPABILITIES as u64
+        MAX_CAPABILITIES
     );
     assert_eq!(
         schemas["ApiVersionMetadata"]["properties"]["supportedMajors"]["maxItems"],
-        SUPPORTED_MAJORS as u64
+        SUPPORTED_MAJORS
     );
     assert_eq!(
         schemas["CreateItemBody"]["properties"]["encryptedData"]["maxLength"],
@@ -145,15 +153,15 @@ fn key_schemas_publish_their_named_limits() {
     );
     assert_eq!(
         schemas["CreateVaultBody"]["properties"]["name"]["maxLength"],
-        NAME_MAX_CHARS as u64
+        VAULT_NAME_MAX_CHARS as u64
     );
     assert_eq!(
         schemas["CreateVaultBody"]["properties"]["name"]["minLength"],
-        NAME_MIN_CHARS as u64
+        VAULT_NAME_MIN_CHARS as u64
     );
     assert_eq!(
         schemas["CreateVaultBody"]["properties"]["icon"]["maxLength"],
-        ICON_MAX_CHARS as u64
+        VAULT_ICON_MAX_CHARS as u64
     );
     // `AuditEventsQuery` is `IntoParams`, so its bounds land on the operation's parameters.
     let audit_parameters = &document["paths"]["/api/v1/audit-events"]["get"]["parameters"];
@@ -170,7 +178,7 @@ fn key_schemas_publish_their_named_limits() {
     let audit_limit = audit_parameter("limit");
     assert_eq!(audit_limit["minimum"], 1);
     assert_eq!(audit_limit["maximum"], u64::from(MAX_AUDIT_EVENTS));
-    assert_eq!(audit_limit["default"], u64::from(DEFAULT_AUDIT_EVENTS));
+    assert_eq!(audit_limit["default"], u64::from(DEFAULT_LIMIT));
     assert_eq!(
         audit_parameter("search")["maxLength"],
         MAX_AUDIT_SEARCH_BYTES as u64
@@ -198,19 +206,10 @@ fn import_request_bounds_match_the_runtime_batch_derivation() {
     );
 }
 
-/// The runtime validators and the published bounds must agree.
 #[test]
-fn published_limits_match_the_runtime_validators() {
+fn an_item_body_leaves_room_for_more_than_the_ciphertext() {
     assert_eq!(
-        ENCRYPTED_VAULT_KEY_BYTES,
-        crate::domains::vaults::key::ENCRYPTED_VAULT_KEY_MAX_BYTES
-    );
-    assert_eq!(NAME_MIN_CHARS, crate::domains::vaults::VAULT_NAME_MIN_CHARS);
-    assert_eq!(NAME_MAX_CHARS, crate::domains::vaults::VAULT_NAME_MAX_CHARS);
-    assert_eq!(ICON_MAX_CHARS, crate::domains::vaults::VAULT_ICON_MAX_CHARS);
-    assert_eq!(
-        ITEM_CIPHERTEXT_BYTES as usize + 64 * 1024,
         crate::domains::vaults::http::ITEM_BODY_LIMIT_BYTES,
-        "the item body limit must leave room for the ciphertext bound plus envelope",
+        ITEM_CIPHERTEXT_BYTES as usize + 64 * 1024,
     );
 }

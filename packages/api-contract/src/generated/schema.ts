@@ -1702,14 +1702,12 @@ export interface components {
                 readonly accessedByEmail?: string | null;
                 readonly failureReason?: string | null;
                 readonly id: string;
-                readonly ipAddress?: string | null;
                 readonly success: boolean;
                 /**
                  * Format: int32
                  * @description Refusals for the same reason with less than an hour between them are one entry.
                  */
                 readonly tries: number;
-                readonly userAgent?: string | null;
             }[];
             readonly nextCursor?: components["schemas"]["PageCursor"] | null;
         };
@@ -1865,7 +1863,7 @@ export interface components {
         };
         /** @enum {string} */
         readonly ImportItemsOperationRejectionCode: "invalid_ciphertext" | "vault_access_denied" | "vault_read_only" | "item_id_conflict" | "vault_key_superseded";
-        /** @description The closed retained answer for one Import batch. Runtime dispatch remains gated until Ticket 57. */
+        /** @description The closed retained answer for one Import batch. */
         readonly ImportItemsOperationResult: {
             /** Format: int32 */
             readonly importedCount: number;
@@ -1932,7 +1930,6 @@ export interface components {
             readonly version: number;
         } | {
             readonly code: components["schemas"]["OperationRejectionCode"];
-            readonly details?: unknown;
             /** @enum {string} */
             readonly status: "rejected";
         };
@@ -2328,14 +2325,12 @@ export interface components {
             readonly accessedByEmail?: string | null;
             readonly failureReason?: string | null;
             readonly id: string;
-            readonly ipAddress?: string | null;
             readonly success: boolean;
             /**
              * Format: int32
              * @description Refusals for the same reason with less than an hour between them are one entry.
              */
             readonly tries: number;
-            readonly userAgent?: string | null;
         };
         /** @enum {string} */
         readonly ShareExpiration: "1hour" | "1day" | "7days" | "14days" | "30days";

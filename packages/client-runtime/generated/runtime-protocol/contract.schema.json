@@ -11354,12 +11354,6 @@
         "id": {
           "type": "string"
         },
-        "ipAddress": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
         "success": {
           "type": "boolean"
         },
@@ -11368,20 +11362,12 @@
           "type": "integer",
           "maximum": 2147483647,
           "minimum": -2147483648
-        },
-        "userAgent": {
-          "type": [
-            "string",
-            "null"
-          ]
         }
       },
       "additionalProperties": false,
       "required": [
         "id",
         "accessedByEmail",
-        "ipAddress",
-        "userAgent",
         "success",
         "tries",
         "accessedAt"

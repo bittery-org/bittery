@@ -5,23 +5,14 @@ use utoipa::{IntoParams, ToSchema};
 
 use crate::shared::error_code::ErrorCode;
 
-pub use super::limits::{
-    BULK_IMPORT_BYTES, BULK_IMPORT_ITEMS, DEFAULT_AUDIT_EVENTS, DEFAULT_PAGE_SIZE,
-    ENCRYPTED_VAULT_KEY_BYTES, ICON_MAX_CHARS, ITEM_CIPHERTEXT_BYTES, MAX_AUDIT_EVENTS,
-    MAX_AUDIT_SEARCH_BYTES, MAX_BATCH_ITEMS, MAX_CAPABILITIES, MAX_PAGE_SIZE, NAME_MAX_CHARS,
-    NAME_MIN_CHARS, SHORT_FORM_MAX_CHARS, SHORT_FORM_MIN_CHARS, SUPPORTED_MAJORS,
+pub(crate) use super::limits::{
+    BULK_IMPORT_BYTES, BULK_IMPORT_ITEMS, DEFAULT_PAGE_SIZE, ITEM_CIPHERTEXT_BYTES, MAX_PAGE_SIZE,
 };
 
 pub const API_MAJOR: u16 = 1;
 
-/// One `#[derive]` + `#[serde]` recipe per DTO direction, so a request DTO cannot
-/// accidentally ship without `deny_unknown_fields` and a response DTO cannot ship
-/// without `camelCase`. `auth.rs` and `team.rs` each carried their own copy; the
-/// only difference was visibility, and nothing needs these to be module-private.
-///
-/// `mod.rs`'s `every_schema_type_name_is_declared_once` scans for the literal
-/// `request_dto!(`/`response_dto!(` prefixes, so the invocation form has to stay
-/// `name {` / `name from Source {`.
+/// One `#[derive]` + `#[serde]` recipe per DTO direction, so a request DTO cannot accidentally ship
+/// without `deny_unknown_fields` and a response DTO cannot ship without `camelCase`.
 macro_rules! request_dto {
     ($name:ident { $($(#[$meta:meta])* $field:ident: $type:ty),* $(,)? }) => {
         #[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
@@ -179,10 +170,6 @@ impl DecimalString {
         } else {
             Err(DecimalStringError)
         }
-    }
-
-    pub fn as_str(&self) -> &str {
-        &self.0
     }
 }
 
@@ -365,7 +352,7 @@ mod tests {
         assert_eq!(
             serde_json::from_value::<DecimalString>(json!("-12"))
                 .unwrap()
-                .as_str(),
+                .0,
             "-12"
         );
     }

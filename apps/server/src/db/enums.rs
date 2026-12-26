@@ -6,10 +6,8 @@
 //!
 //! # Wire compatibility
 //!
-//! The strings in [`closed_enum!`] are the contract. They match the PostgreSQL labels created in
-//! `migrations/0000_fresh_pandemic.sql` (plus `migrations/0008_add_user_travel_mode.sql`) *and*
-//! the JSON the API has always emitted. Changing one is a breaking API change; `enums_tests.rs`
-//! pins every string.
+//! The strings in [`closed_enum!`] are the contract. They match the labels in PostgreSQL *and* the JSON
+//! of the API. Changing one is a breaking API change; `enums_tests.rs` pins every string.
 //!
 //! # Database representation
 //!
@@ -60,7 +58,8 @@ impl std::error::Error for UnknownEnumValue {}
 macro_rules! closed_enum {
     ($name:ident, $pg_type:literal, { $($variant:ident => $wire:literal),+ $(,)? }) => {
         impl $name {
-            /// Every variant, in declaration order. Used by the wire-format tests.
+            /// Every variant, in declaration order.
+            #[cfg(test)]
             pub const ALL: &'static [Self] = &[$(Self::$variant),+];
 
             pub const fn as_str(&self) -> &'static str {
@@ -70,6 +69,7 @@ macro_rules! closed_enum {
             }
 
             /// The PostgreSQL enum type this set mirrors.
+            #[cfg(test)]
             pub const fn pg_type_name() -> &'static str {
                 $pg_type
             }

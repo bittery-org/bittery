@@ -184,7 +184,7 @@ async fn current_team(
     request: AuthenticatedRequest,
 ) -> Result<Json<TeamSummaryResponse>, ApiError> {
     Ok(Json(
-        team::list_teams(
+        team::current_team(
             &state.db_pool,
             state.object_storage.as_ref(),
             &request.session.user_id,
@@ -205,7 +205,7 @@ async fn get_team(
             &state.db_pool,
             state.object_storage.as_ref(),
             &request.session.user_id,
-            team::TeamIdInput { team_id },
+            &team_id,
         )
         .await?
         .into(),
@@ -384,9 +384,7 @@ async fn list_invitations(
     let values: Vec<InvitationListResponse> = invitation_handlers::list_team_invitations(
         &state.db_pool,
         &request.session.user_id,
-        team::TeamIdInput {
-            team_id: team_id.clone(),
-        },
+        &team_id,
     )
     .await?
     .into_iter()
@@ -569,17 +567,12 @@ async fn list_members(
     Path(team_id): Path<String>,
     ApiPageQuery(page): ApiPageQuery,
 ) -> Result<Json<CursorPage<TeamMemberResponse>>, ApiError> {
-    let values: Vec<TeamMemberResponse> = member_handlers::list_team_members(
-        &state.db_pool,
-        &request.session.user_id,
-        team::TeamIdInput {
-            team_id: team_id.clone(),
-        },
-    )
-    .await?
-    .into_iter()
-    .map(Into::into)
-    .collect();
+    let values: Vec<TeamMemberResponse> =
+        member_handlers::list_team_members(&state.db_pool, &request.session.user_id, &team_id)
+            .await?
+            .into_iter()
+            .map(Into::into)
+            .collect();
     Ok(Json(page_values(
         values,
         &page,

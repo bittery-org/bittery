@@ -2431,10 +2431,8 @@ struct ShareAccessLog: Decodable, Hashable, Sendable, Unprinted {
 	var accessedAt: String
 	var accessedByEmail: String?
 	var id: String
-	var ipAddress: String?
 	var success: Bool
 	var tries: Int
-	var userAgent: String?
 }
 
 enum ShareExpiration: String, Encodable, Hashable, Sendable {

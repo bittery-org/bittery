@@ -6,7 +6,7 @@ use time::OffsetDateTime;
 
 use super::service::assert_manages_team;
 use crate::{
-    config::format_timestamp, db::events::insert_audit_event, error::AppError,
+    db::events::insert_audit_event, error::AppError, shared::format_timestamp,
     shared::transaction::database_error,
 };
 

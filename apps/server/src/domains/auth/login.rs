@@ -1,10 +1,10 @@
 use super::{
-    bad_request_handler_error, enforce_window_limit, format_rfc3339, hash_normalized_email,
-    request_ip_key, sign_in_log::record_failure, validate_hex_string, AuthVaultKeyResponse,
-    FinishLoginInput, FinishLoginResponse, LoginKdfParamsResponse, LoginUserResponse,
-    StartLoginInput, StartLoginResponse, CURRENT_KDF_ALGORITHM, CURRENT_KDF_ITERATIONS,
-    CURRENT_KDF_SCHEMA_VERSION,
+    enforce_window_limit, hash_normalized_email, request_ip_key, sign_in_log::record_failure,
+    validate_hex_string, AuthVaultKeyResponse, FinishLoginInput, FinishLoginResponse,
+    LoginKdfParamsResponse, LoginUserResponse, StartLoginInput, StartLoginResponse,
+    CURRENT_KDF_ALGORITHM, CURRENT_KDF_ITERATIONS, CURRENT_KDF_SCHEMA_VERSION,
 };
+use crate::shared::format_timestamp;
 use bittery_crypto_core::{normalize_email, srp6a::SrpServer};
 use regex::Regex;
 use sha2::{Digest, Sha256};
@@ -23,7 +23,7 @@ const FAKE_SRP_VERIFIER: &str = concat!(
 use crate::{
     db::enums::{VaultRole, VaultType},
     db::pages::{page_ids, Page, PageWeight, PAGE_QUERY_BYTES},
-    domains::sessions::service::{now_utc, RequestMetadata},
+    domains::sessions::service::RequestMetadata,
     error::AppError,
     integrations::storage,
     shared::{
@@ -58,7 +58,7 @@ pub(super) fn validate_login_attempt_id(value: &str) -> Result<(), AppError> {
     if RE.is_match(value) {
         Ok(())
     } else {
-        Err(bad_request_handler_error("Invalid login attempt ID"))
+        Err(AppError::bad_request("Invalid login attempt ID"))
     }
 }
 pub(crate) async fn start_login(
@@ -81,7 +81,7 @@ pub(crate) async fn start_login(
     .await?;
 
     let server = SrpServer::default();
-    let now = now_utc();
+    let now = OffsetDateTime::now_utc();
 
     query("DELETE FROM login_attempt WHERE expires_at <= $1")
         .bind(now)
@@ -223,7 +223,9 @@ async fn check_login_proof(
 	.ok_or_else(|| AppError::unauthorized("Invalid credentials"))?;
 
     let counted = count_as_refused(app_state, request, &attempt.normalized_email_hash).await?;
-    if attempt.expires_at <= now_utc() || attempt.client_public_key != input.client_public_key {
+    if attempt.expires_at <= OffsetDateTime::now_utc()
+        || attempt.client_public_key != input.client_public_key
+    {
         return Err(AppError::unauthorized("Invalid credentials"));
     }
 
@@ -317,7 +319,7 @@ pub(crate) async fn finish_login(
     Ok(FinishLoginResponse {
         token: session.token,
         session_id: session.session_id,
-        expires_at: format_rfc3339(session.expires_at),
+        expires_at: format_timestamp(session.expires_at),
         server_proof: verified.server_proof,
         user: LoginUserResponse {
             id: verified.user.id,

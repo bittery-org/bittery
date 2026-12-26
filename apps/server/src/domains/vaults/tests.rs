@@ -6,9 +6,9 @@ use crate::db::enums::VaultRole;
 use crate::domains::sessions::service::VerifiedSession;
 use crate::shared::error_code::ErrorCode;
 use crate::test_support::{
-    assign_user_to_team, authenticated_json_headers, seed_item, seed_team, seed_user, seed_vault,
-    seed_vault_key, wait_for_advisory_waiters, with_api_test_app, with_api_test_app_state,
-    with_test_config, RecordingObjectStorage,
+    assert_invalid_params_error, assert_problem, assign_user_to_team, authenticated_json_headers,
+    seed_item, seed_team, seed_user, seed_vault, seed_vault_key, wait_for_advisory_waiters,
+    with_api_test_app, with_api_test_app_state, with_test_config, RecordingObjectStorage,
 };
 use axum::http::{
     header::{CONTENT_TYPE, ETAG, IF_MATCH},
@@ -185,34 +185,6 @@ async fn assert_create_vault_rejection_history(
             0
         );
     }
-}
-
-fn assert_transport_error(body: &Value, code: &str, message: &str) {
-    assert_eq!(body["detail"], json!(message));
-    assert_eq!(body["code"], json!(code));
-}
-
-fn assert_handler_error(body: &Value, code: &str, message: &str) {
-    assert_eq!(body["code"], json!(code));
-    assert_eq!(body["detail"], json!(message));
-}
-
-fn assert_invalid_params_error(body: &Value) {
-    assert!(
-        body["code"].is_string(),
-        "unexpected invalid params body: {body}"
-    );
-    let message = body["detail"]
-        .as_str()
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    assert!(
-        (matches!(
-            body["code"].as_str(),
-            Some("INVALID_REQUEST" | "INVALID_JSON")
-        ) || message.contains("invalid")),
-        "unexpected invalid params body: {body}"
-    );
 }
 
 pub(crate) struct VaultRouterFixture {
@@ -2553,7 +2525,7 @@ async fn create_vault_rejects_every_malformed_intent_before_domain_history() {
                 label,
                 "short-id" | "dot-id" | "tilde-id" | "unsafe-id" | "long-id"
             ) {
-                assert_transport_error(&response.body, "BAD_REQUEST", "Invalid params");
+                assert_problem(&response.body, "BAD_REQUEST", "Invalid params");
             }
             assert_eq!(
                 retained_outcome_count(&app.pool, &fixture.owner_user_id, &operation_id).await,
@@ -3965,7 +3937,7 @@ async fn vault_management_handlers_enforce_access_and_validation() {
 				.api_json(Method::POST, &format!("/api/v1/vaults/{}/type-conversions", fixture.main_vault_id), Some(json!({ "targetType": "personal" })), admin_headers)
 				.await;
 			admin_convert_response.assert_contract_status();
-			assert_handler_error(
+			assert_problem(
 				&admin_convert_response.body,
 				"FORBIDDEN",
 				"Only the vault owner can convert vault type",
@@ -3980,7 +3952,7 @@ async fn vault_management_handlers_enforce_access_and_validation() {
 				.api_json(Method::POST, &format!("/api/v1/vaults/{}/type-conversions", fixture.main_vault_id), Some(json!({ "targetType": "team" })), owner_headers.clone())
 				.await;
 			same_type_response.assert_contract_status();
-			assert_handler_error(
+			assert_problem(
 				&same_type_response.body,
 				"BAD_REQUEST",
 				"Vault is already the requested type",
@@ -4054,7 +4026,7 @@ async fn vault_attachment_handlers_cover_presign_and_access_paths() {
 					.api_json(Method::POST, &format!("/api/v1/items/{}/attachment-uploads", fixture.active_item_id), Some(json!({ "vaultId": fixture.main_vault_id, "vaultKeyVersion": 1, "contentType": "   ", "fileSize": 4 })), owner_headers.clone())
 					.await;
 				invalid_attachment_upload_response.assert_contract_status();
-				assert_handler_error(
+				assert_problem(
 					&invalid_attachment_upload_response.body,
 					"BAD_REQUEST",
 					"Invalid attachment upload request",
@@ -4086,7 +4058,7 @@ async fn vault_attachment_handlers_cover_presign_and_access_paths() {
 					.api_json(Method::POST, &format!("/api/v1/items/{}/attachments", fixture.active_item_id), Some(json!({ "vaultId": fixture.main_vault_id, "vaultKeyVersion": 1, "attachmentId": "attachment_pending", "storageKey": "invalid-key", "encryptedAttachmentKey": "encrypted-attachment-key", "attachmentKeyIv": "attachment-key-iv", "attachmentKeyAlgorithm": "aes-gcm", "envelopeVersion": 0, "encryptedName": "encrypted-name", "encryptedContentType": "encrypted-content-type", "encryptionIv": "attachment-iv", "encryptedContentTypeIv": "content-type-iv", "encryptionAlgorithm": "aes-gcm", "fileSize": 4 })), owner_headers.clone())
 					.await;
 				invalid_envelope_version.assert_contract_status();
-				assert_handler_error(
+				assert_problem(
 					&invalid_envelope_version.body,
 					"BAD_REQUEST",
 					"Unsupported attachment envelope version",
@@ -4096,7 +4068,7 @@ async fn vault_attachment_handlers_cover_presign_and_access_paths() {
 					.api_json(Method::POST, &format!("/api/v1/items/{}/attachments", fixture.active_item_id), Some(json!({ "vaultId": fixture.main_vault_id, "vaultKeyVersion": 1, "attachmentId": "attachment_pending", "storageKey": "invalid-key", "encryptedAttachmentKey": "encrypted-attachment-key", "attachmentKeyIv": "attachment-key-iv", "attachmentKeyAlgorithm": "aes-gcm", "envelopeVersion": 1, "encryptedName": "encrypted-name", "encryptedContentType": "encrypted-content-type", "encryptionIv": "attachment-iv", "encryptedContentTypeIv": "content-type-iv", "encryptionAlgorithm": "aes-gcm", "fileSize": 4 })), owner_headers.clone())
 					.await;
 				create_attachment_response.assert_contract_status();
-				assert_handler_error(
+				assert_problem(
 					&create_attachment_response.body,
 					"BAD_REQUEST",
 					"Invalid or expired attachment upload reservation",
@@ -4185,7 +4157,7 @@ async fn vault_attachment_handlers_cover_presign_and_access_paths() {
 					.api_json(Method::DELETE, &format!("/api/v1/attachments/{}", fixture.attachment_id), None, member_headers)
 					.await;
 				blocked_delete_response.assert_contract_status();
-				assert_handler_error(
+				assert_problem(
 					&blocked_delete_response.body,
 					"FORBIDDEN",
 					"You can only delete your own attachments",
@@ -4349,7 +4321,7 @@ async fn vault_member_handlers_reject_invalid_and_forbidden_requests() {
                 )
                 .await;
             self_role_response.assert_contract_status();
-            assert_handler_error(
+            assert_problem(
                 &self_role_response.body,
                 "BAD_REQUEST",
                 "Cannot change your own role",
@@ -4367,7 +4339,7 @@ async fn vault_member_handlers_reject_invalid_and_forbidden_requests() {
                 )
                 .await;
             owner_role_response.assert_contract_status();
-            assert_handler_error(
+            assert_problem(
                 &owner_role_response.body,
                 "FORBIDDEN",
                 "The vault owner cannot be changed or removed",
@@ -4385,7 +4357,7 @@ async fn vault_member_handlers_reject_invalid_and_forbidden_requests() {
                 )
                 .await;
             missing_member_response.assert_contract_status();
-            assert_handler_error(
+            assert_problem(
                 &missing_member_response.body,
                 "NOT_FOUND",
                 "Member not found",
@@ -4403,7 +4375,7 @@ async fn vault_member_handlers_reject_invalid_and_forbidden_requests() {
                 )
                 .await;
             wrong_team_add_response.assert_contract_status();
-            assert_handler_error(
+            assert_problem(
                 &wrong_team_add_response.body,
                 "BAD_REQUEST",
                 "User must belong to the same team as this vault",

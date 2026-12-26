@@ -4,8 +4,7 @@ use sqlx::{query, query_as, query_scalar, PgPool, Postgres, Transaction};
 
 use super::account_lock;
 use super::service::{
-    create_personal_team_for_user, ensure_team_admin, load_team_membership_actor,
-    withdraw_invitations,
+    assert_in_team, create_personal_team_for_user, ensure_team_admin, withdraw_invitations,
 };
 use crate::{
     db::{
@@ -45,10 +44,7 @@ pub(crate) async fn remove_team_member(
         .await
         .map_err(|error| database_error(error, "Failed to start Team departure"))?;
 
-    let actor = load_team_membership_actor(&mut *transaction, actor_id)
-        .await?
-        .filter(|actor| actor.team_id.as_deref() == Some(&team_id))
-        .ok_or_else(|| AppError::forbidden("You are not a member of this team"))?;
+    let actor_role = assert_in_team(&mut *transaction, actor_id, &team_id).await?;
     // Held from here on, so that every Session made at this moment ends below with the others.
     let (name, role, team_type): (String, TeamRole, TeamType) = query_as(
         "SELECT u.name, u.role, t.type FROM \"user\" u JOIN team t ON t.id = u.team_id WHERE u.id = $1 AND t.id = $2 FOR UPDATE OF u",
@@ -63,7 +59,7 @@ pub(crate) async fn remove_team_member(
         return Err(AppError::bad_request("A personal team cannot be left"));
     }
     if !leaving {
-        ensure_team_admin(actor.role)?;
+        ensure_team_admin(actor_role)?;
     }
     if role == TeamRole::Owner {
         return Err(AppError::forbidden(

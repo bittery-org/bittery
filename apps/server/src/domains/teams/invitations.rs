@@ -1,3 +1,4 @@
+use crate::shared::validate_token;
 use bittery_crypto_core::normalize_email;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -5,20 +6,20 @@ use sqlx::{query, query_as, query_scalar, PgConnection, PgPool, Postgres, Transa
 use time::OffsetDateTime;
 
 use crate::{
-    config::format_timestamp,
     db::enums::{InvitationStatus, TeamRole, TeamType, VaultRole},
     db::events::{
         begin_sync_event_transaction, generate_resource_id, hash_token, insert_audit_event,
     },
     db::models::*,
     error::AppError,
+    shared::format_timestamp,
     shared::{generate_secure_token, transaction::database_error},
 };
 
 use super::{
     departure::end_personal_team,
     requested_vaults::{keep_requested_vaults_waiting, request_vaults, RequestedVault},
-    service::{ensure_team_admin, load_team_membership_actor, TeamIdInput},
+    service::{assert_manages_team, load_team_membership_actor},
 };
 
 #[derive(Debug, Clone, Deserialize)]
@@ -160,18 +161,7 @@ pub(crate) async fn send_invitation(
 ) -> Result<MadeInvitation, AppError> {
     // Behind the Sync order a removal has either ended the inviter's role or withdraws this too.
     let mut transaction = begin_invitation_change(pool).await?;
-    let actor = load_team_membership_actor(&mut *transaction, user_id).await?;
-    if actor
-        .as_ref()
-        .and_then(|value| value.team_id.as_ref())
-        .map(|team_id| team_id != &input.team_id)
-        .unwrap_or(true)
-    {
-        return Err(AppError::forbidden("You are not a member of this team"));
-    }
-
-    let actor = actor.ok_or_else(|| AppError::forbidden("You are not a member of this team"))?;
-    ensure_team_admin(actor.role)?;
+    assert_manages_team(&mut *transaction, user_id, &input.team_id).await?;
     // A Team has one owner. A second one could never be removed again.
     if input.role == TeamRole::Owner {
         return Err(AppError::bad_request("Invalid invitation role"));
@@ -275,7 +265,7 @@ pub(crate) async fn load_pending_invitation_by_token(
     token: &str,
 ) -> Result<DbTeamInvitationAcceptRow, AppError> {
     query_as::<_, DbTeamInvitationAcceptRow>(
-		"SELECT ti.id, ti.team_id, t.name AS team_name, t.type::text AS team_type, t.image_key AS team_image_key, ti.email, ti.role::text AS role, ti.invited_by_id, ti.expires_at FROM team_invitation ti INNER JOIN team t ON ti.team_id = t.id WHERE ti.token_hash = $1 AND ti.status = 'pending' FOR UPDATE OF ti",
+		"SELECT ti.id, ti.team_id, t.name AS team_name, ti.email, ti.role::text AS role, ti.invited_by_id, ti.expires_at FROM team_invitation ti INNER JOIN team t ON ti.team_id = t.id WHERE ti.token_hash = $1 AND ti.status = 'pending' FOR UPDATE OF ti",
 	)
 	.bind(hash_token(token))
 	.fetch_optional(connection)
@@ -294,7 +284,7 @@ async fn load_pending_invitation_by_id(
     invitation_id: &str,
 ) -> Result<DbTeamInvitationAcceptRow, AppError> {
     query_as::<_, DbTeamInvitationAcceptRow>(
-		"SELECT ti.id, ti.team_id, t.name AS team_name, t.type::text AS team_type, t.image_key AS team_image_key, ti.email, ti.role::text AS role, ti.invited_by_id, ti.expires_at FROM team_invitation ti INNER JOIN team t ON ti.team_id = t.id WHERE ti.id = $1 AND ti.status = 'pending' AND EXISTS(SELECT 1 FROM \"user\" WHERE id = $2 AND email_verified) FOR UPDATE OF ti",
+		"SELECT ti.id, ti.team_id, t.name AS team_name, ti.email, ti.role::text AS role, ti.invited_by_id, ti.expires_at FROM team_invitation ti INNER JOIN team t ON ti.team_id = t.id WHERE ti.id = $1 AND ti.status = 'pending' AND EXISTS(SELECT 1 FROM \"user\" WHERE id = $2 AND email_verified) FOR UPDATE OF ti",
 	)
 	.bind(invitation_id)
 	.bind(user_id)
@@ -585,26 +575,14 @@ pub(crate) mod invitation_handlers {
     pub(crate) async fn list_team_invitations(
         pool: &PgPool,
         user_id: &str,
-        input: TeamIdInput,
+        team_id: &str,
     ) -> Result<Vec<TeamInvitationListEntry>, AppError> {
-        let actor = load_team_membership_actor(pool, user_id).await?;
-        if actor
-            .as_ref()
-            .and_then(|value| value.team_id.as_ref())
-            .map(|team_id| team_id != &input.team_id)
-            .unwrap_or(true)
-        {
-            return Err(AppError::forbidden("You are not a member of this team"));
-        }
-
-        let actor =
-            actor.ok_or_else(|| AppError::forbidden("You are not a member of this team"))?;
-        ensure_team_admin(actor.role)?;
+        assert_manages_team(pool, user_id, team_id).await?;
 
         let invitations = query_as::<_, DbTeamInvitationListRow>(
 			"SELECT ti.id, ti.email, ti.role::text AS role, ti.status::text AS status, invited_by.name AS invited_by_name, ti.created_at, ti.expires_at, (SELECT coalesce(jsonb_agg(jsonb_build_object('vaultId', v.id, 'name', v.name, 'role', wish.role) ORDER BY v.name, v.id), '[]') FROM team_invitation_vault wish JOIN vault v ON v.id = wish.vault_id AND v.team_id = $1 JOIN vault_key own ON own.vault_id = v.id AND own.user_id = $2 AND own.role IN ('owner', 'admin') WHERE wish.invitation_id = ti.id AND stays_with($2, v.id)) AS requested_vaults FROM team_invitation ti INNER JOIN \"user\" invited_by ON ti.invited_by_id = invited_by.id WHERE ti.team_id = $1 AND ti.status <> 'accepted' ORDER BY ti.created_at DESC",
 		)
-		.bind(&input.team_id)
+		.bind(team_id)
 		.bind(user_id)
 		.fetch_all(pool)
 		.await
@@ -628,18 +606,6 @@ pub(crate) mod invitation_handlers {
 
 fn default_invitation_role() -> TeamRole {
     TeamRole::Member
-}
-
-pub(super) fn validate_token(token: &str) -> Result<(), AppError> {
-    if token.len() != 32
-        || !token.chars().all(|character| {
-            character.is_ascii_alphanumeric() || character == '_' || character == '-'
-        })
-    {
-        return Err(AppError::bad_request("Invalid token"));
-    }
-
-    Ok(())
 }
 
 #[cfg(test)]

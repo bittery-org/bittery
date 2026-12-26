@@ -6605,12 +6605,6 @@
                 "id": {
                   "type": "string"
                 },
-                "ipAddress": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
                 "success": {
                   "type": "boolean"
                 },
@@ -6618,12 +6612,6 @@
                   "type": "integer",
                   "format": "int32",
                   "description": "Refusals for the same reason with less than an hour between them are one entry."
-                },
-                "userAgent": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
                 }
               }
             },
@@ -7318,7 +7306,7 @@
             }
           }
         ],
-        "description": "The closed retained answer for one Import batch. Runtime dispatch remains gated until Ticket 57."
+        "description": "The closed retained answer for one Import batch."
       },
       "InvitationDetailsResponse": {
         "type": "object",
@@ -7490,7 +7478,6 @@
               "code": {
                 "$ref": "#/components/schemas/OperationRejectionCode"
               },
-              "details": {},
               "status": {
                 "type": "string",
                 "enum": [
@@ -9076,12 +9063,6 @@
           "id": {
             "type": "string"
           },
-          "ipAddress": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "success": {
             "type": "boolean"
           },
@@ -9089,12 +9070,6 @@
             "type": "integer",
             "format": "int32",
             "description": "Refusals for the same reason with less than an hour between them are one entry."
-          },
-          "userAgent": {
-            "type": [
-              "string",
-              "null"
-            ]
           }
         }
       },

@@ -140,8 +140,6 @@ pub(crate) enum ItemOperationResult {
     },
     Rejected {
         code: ItemOperationRejectionCode,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        details: Option<Value>,
     },
 }
 
@@ -231,7 +229,7 @@ pub(crate) enum VaultMutationOperationRejectionCode {
     VaultHasChanged,
 }
 
-/// The closed retained answer for one Import batch. Runtime dispatch remains gated until Ticket 57.
+/// The closed retained answer for one Import batch.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub(crate) enum ImportItemsOperationResult {
@@ -333,20 +331,10 @@ pub(crate) enum Decision {
     },
     /// The fields that the outcome's applied result adds to its status.
     Applied(Value),
-    Rejected {
-        code: OperationRejectionCode,
-        details: Option<Value>,
-    },
+    Rejected(OperationRejectionCode),
 }
 
 impl Decision {
-    pub(crate) fn rejected(code: OperationRejectionCode) -> Self {
-        Self::Rejected {
-            code,
-            details: None,
-        }
-    }
-
     /// The closed result type of the kind refuses a payload or a rejection of another kind.
     fn into_outcome(
         self,
@@ -361,13 +349,7 @@ impl Decision {
                 fields["status"] = json!("applied");
                 fields
             }
-            Self::Rejected {
-                code,
-                details: None,
-            } => json!({ "status": "rejected", "code": code }),
-            Self::Rejected { code, details } => {
-                json!({ "status": "rejected", "code": code, "details": details })
-            }
+            Self::Rejected(code) => json!({ "status": "rejected", "code": code }),
         };
         serde_json::from_value(
             json!({ "kind": kind, "operationId": operation_id, "result": result }),
@@ -414,7 +396,6 @@ struct StoredOutcomeRow {
     entity_id: Option<String>,
     entity_version: Option<i32>,
     rejection_code: Option<OperationRejectionCode>,
-    rejection_details: Option<Value>,
     applied_payload: Option<Value>,
 }
 
@@ -453,8 +434,6 @@ pub(crate) fn operation_fingerprint(
     hasher.finalize().into()
 }
 
-/// Hashes one Import batch: protocol, kind, the concrete route, and the exact ordered body bytes.
-///
 impl StoredOutcomeRow {
     fn into_outcome(self, operation_id: &str) -> Result<OperationOutcome, AppError> {
         let decision = match (self.result_status, self.entity_id, self.entity_version) {
@@ -464,12 +443,10 @@ impl StoredOutcomeRow {
             (OperationOutcomeStatus::Applied, ..) => {
                 Decision::Applied(self.applied_payload.unwrap_or_else(|| json!({})))
             }
-            (OperationOutcomeStatus::Rejected, ..) => Decision::Rejected {
-                code: self
-                    .rejection_code
+            (OperationOutcomeStatus::Rejected, ..) => Decision::Rejected(
+                self.rejection_code
                     .ok_or_else(|| AppError::internal("Stored rejected Operation has no code"))?,
-                details: self.rejection_details,
-            },
+            ),
         };
         decision.into_outcome(self.operation_kind, operation_id)
     }
@@ -481,7 +458,7 @@ async fn load_outcome<'e>(
     operation_id: &str,
 ) -> Result<Option<StoredOutcomeRow>, AppError> {
     query_as::<_, StoredOutcomeRow>(
-        "SELECT operation_kind::text AS operation_kind, request_fingerprint, result_status::text AS result_status, entity_id, entity_version, rejection_code::text AS rejection_code, rejection_details, applied_payload FROM operation_outcome WHERE user_id = $1 AND operation_id = $2",
+        "SELECT operation_kind::text AS operation_kind, request_fingerprint, result_status::text AS result_status, entity_id, entity_version, rejection_code::text AS rejection_code, applied_payload FROM operation_outcome WHERE user_id = $1 AND operation_id = $2",
     )
     .bind(user_id)
     .bind(operation_id)
@@ -581,7 +558,6 @@ async fn retain_decision(
         entity_id: None,
         entity_version: None,
         rejection_code: None,
-        rejection_details: None,
         applied_payload: None,
     };
     match decision {
@@ -590,13 +566,12 @@ async fn retain_decision(
             row.entity_version = Some(*version);
         }
         Decision::Applied(fields) => row.applied_payload = Some(fields.clone()),
-        Decision::Rejected { code, details } => {
+        Decision::Rejected(code) => {
             row.result_status = OperationOutcomeStatus::Rejected;
             row.rejection_code = Some(*code);
-            row.rejection_details = details.clone();
         }
     }
-    query("INSERT INTO operation_outcome (user_id, operation_id, operation_kind, request_fingerprint, result_status, entity_id, entity_version, rejection_code, rejection_details, applied_payload) VALUES ($1, $2, $3::operation_kind, $4, $5::operation_outcome_status, $6, $7, $8::operation_rejection_code, $9, $10)")
+    query("INSERT INTO operation_outcome (user_id, operation_id, operation_kind, request_fingerprint, result_status, entity_id, entity_version, rejection_code, applied_payload) VALUES ($1, $2, $3::operation_kind, $4, $5::operation_outcome_status, $6, $7, $8::operation_rejection_code, $9)")
         .bind(operation.user_id)
         .bind(operation.id)
         .bind(row.operation_kind)
@@ -605,7 +580,6 @@ async fn retain_decision(
         .bind(row.entity_id)
         .bind(row.entity_version)
         .bind(row.rejection_code)
-        .bind(row.rejection_details)
         .bind(row.applied_payload)
         .execute(&mut **transaction)
         .await
@@ -632,7 +606,7 @@ pub(crate) async fn reject_operation(
         Some(json!({ "vaultId": vault_id, "code": code })),
     )
     .await?;
-    Ok(Decision::rejected(code))
+    Ok(Decision::Rejected(code))
 }
 
 pub(crate) async fn execute_item_operation(
@@ -704,7 +678,7 @@ pub(crate) async fn execute_item_operation(
                 )
                 .await?;
             }
-            Decision::rejected(code)
+            Decision::Rejected(code)
         }
     };
     finish_operation(transaction, &operation, decision).await
@@ -768,7 +742,7 @@ async fn apply_create_share(
     .await
     .map_err(|error| database_error(error, "Failed to load Share Item access"))?;
     let Some(access) = access else {
-        return Ok(Decision::rejected(OperationRejectionCode::ItemNotFound));
+        return Ok(Decision::Rejected(OperationRejectionCode::ItemNotFound));
     };
     if !access.role.can_write() {
         return reject_share(
@@ -819,7 +793,7 @@ async fn apply_create_share(
     Ok(Decision::Applied(json!({
         "shareLinkId": share_link_id,
         "baseShareUrl": input.base_share_url,
-        "expiresAt": crate::config::format_timestamp(input.expires_at),
+        "expiresAt": crate::shared::format_timestamp(input.expires_at),
     })))
 }
 

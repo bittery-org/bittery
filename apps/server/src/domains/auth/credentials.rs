@@ -1,5 +1,4 @@
 use super::{
-    bad_request_handler_error,
     email::deliver_email_changed_notice,
     enforce_window_limit, hash_normalized_email, recovery_key_proof_hash, validate_hex_string,
     validate_own_keys, validate_resource_id, validated_name,
@@ -140,7 +139,7 @@ pub(super) fn validated_email(value: &str) -> Result<String, AppError> {
     if is_address {
         Ok(email)
     } else {
-        Err(bad_request_handler_error("Invalid email address"))
+        Err(AppError::bad_request("Invalid email address"))
     }
 }
 
@@ -149,7 +148,7 @@ fn verification_codes(app_state: &AppState) -> VerificationCodeService<'_> {
 }
 
 fn wrong_email_change_code() -> AppError {
-    bad_request_handler_error("Invalid or expired verification code")
+    AppError::bad_request("Invalid or expired verification code")
 }
 
 /// Finds the code of this User for this address. The change uses it up.
@@ -403,7 +402,7 @@ async fn update_user_email_data(
     if is_taken {
         return Err(match verification_id {
             Some(_) => wrong_email_change_code(),
-            None => bad_request_handler_error("The email address was not changed"),
+            None => AppError::bad_request("The email address was not changed"),
         });
     }
     replace_credentials(

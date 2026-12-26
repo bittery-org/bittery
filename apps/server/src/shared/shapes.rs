@@ -38,7 +38,7 @@
 //! own nested DTO. Anything else should be spelled `$crate::…` so the list does not depend on what
 //! the invoking module happens to import.
 //!
-//! `#[serde(flatten)]` would express the item shapes more directly, but utoipa 5.5 renders a
+//! `#[serde(flatten)]` would express the item shapes more directly, but utoipa 6 renders a
 //! flattened field as `{"allOf": [{"$ref": ...}]}` instead of an inline object, which would rewrite
 //! every item schema in the committed `openapi.v1.json`. The macros keep the emitted schema
 //! byte-identical to a hand-written struct.

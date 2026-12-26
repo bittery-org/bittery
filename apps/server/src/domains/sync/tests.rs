@@ -18,8 +18,8 @@ use crate::db::{
 };
 use crate::{
     test_support::{
-        authenticated_json_headers, seed_item, seed_user, seed_vault, seed_vault_key,
-        with_api_test_app, ApiTestApp, LiveTab,
+        assert_problem, authenticated_json_headers, seed_item, seed_user, seed_vault,
+        seed_vault_key, with_api_test_app, ApiTestApp, LiveTab,
     },
     AppState,
 };
@@ -211,11 +211,6 @@ struct SyncRouterFixture {
     old_primary_event_id: String,
     latest_primary_event_id: String,
     secondary_event_id: String,
-}
-
-fn assert_handler_error(body: &Value, code: &str, message: &str) {
-    assert_eq!(body["code"], json!(code));
-    assert_eq!(body["detail"], json!(message));
 }
 
 async fn with_sync_test_app<T, F, Fut>(test_name: &str, test_fn: F) -> T
@@ -714,7 +709,7 @@ async fn sync_handlers_reject_malformed_request_input() {
             for (path, code, message) in cases {
                 let response = app.api_json(Method::GET, path, None, headers.clone()).await;
                 response.assert_contract_status();
-                assert_handler_error(&response.body, code, message);
+                assert_problem(&response.body, code, message);
             }
         },
     )
@@ -1297,7 +1292,7 @@ async fn bootstrap_rejects_a_place_that_is_not_in_this_history() {
                 .await;
 
             assert_eq!(response.status, StatusCode::BAD_REQUEST);
-            assert_handler_error(&response.body, "BAD_REQUEST", expected_detail);
+            assert_problem(&response.body, "BAD_REQUEST", expected_detail);
         }
     })
     .await;

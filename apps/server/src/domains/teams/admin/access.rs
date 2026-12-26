@@ -1,6 +1,7 @@
+use crate::shared::format_timestamp;
 use serde::{Deserialize, Serialize};
 use sqlx::{query_as, query_scalar, PgPool};
-use time::{format_description::well_known::Rfc3339, OffsetDateTime};
+use time::OffsetDateTime;
 
 use crate::{
     db::enums::{ShareLinkAccessMode, ShareLinkStatus, VaultRole, VaultType},
@@ -311,10 +312,6 @@ fn to_share_link(row: MemberShareLinkRow, now: OffsetDateTime) -> MemberShareLin
         last_accessed_at: row.last_accessed_at.map(format_timestamp),
         allowed_email: row.allowed_email,
     }
-}
-
-fn format_timestamp(value: OffsetDateTime) -> String {
-    value.format(&Rfc3339).expect("timestamp should format")
 }
 
 fn to_count(value: i64) -> u32 {

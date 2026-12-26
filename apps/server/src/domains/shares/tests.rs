@@ -13,9 +13,9 @@ use crate::jobs::sql::cleanup_share_links;
 use crate::shared::error_code::ErrorCode;
 use crate::shared::generate_secure_token;
 use crate::test_support::{
-    accept_log_entries, assign_user_to_team, authenticated_json_headers, seed_item, seed_team,
-    seed_user, seed_vault, seed_vault_key, with_api_test_app, with_api_test_app_state,
-    with_test_config, ApiTestApp, ApiTestResponse,
+    accept_log_entries, assert_invalid_params_error, assert_problem, assign_user_to_team,
+    authenticated_json_headers, seed_item, seed_team, seed_user, seed_vault, seed_vault_key,
+    with_api_test_app, with_api_test_app_state, with_test_config, ApiTestApp, ApiTestResponse,
 };
 
 struct ShareActorFixture {
@@ -194,26 +194,6 @@ fn unauthenticated_json_headers() -> HeaderMap {
     headers
 }
 
-fn assert_handler_error(body: &Value, code: &str, message: &str) {
-    assert_eq!(body["code"], json!(code));
-    assert_eq!(body["detail"], json!(message));
-}
-
-fn assert_invalid_params_error(body: &Value) {
-    assert!(
-        body["code"].is_string(),
-        "unexpected invalid params body: {body}"
-    );
-    let message = body["detail"]
-        .as_str()
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    assert!(
-        (body["code"] == json!("INVALID_REQUEST") || message.contains("invalid")),
-        "unexpected invalid params message: {body}",
-    );
-}
-
 /// Whatever fits into an Item can be shared.
 #[tokio::test]
 async fn an_item_of_the_largest_size_can_be_shared() {
@@ -387,7 +367,7 @@ async fn list_by_item_returns_not_found_for_inaccessible_items() {
             .await;
 
         response.assert_contract_status();
-        assert_handler_error(&response.body, "NOT_FOUND", "Item not found");
+        assert_problem(&response.body, "NOT_FOUND", "Item not found");
     })
     .await;
 }
@@ -418,7 +398,7 @@ async fn an_owner_or_admin_revokes_every_link_and_everybody_else_their_own() {
             (&fixture.read_only_user_id, &fixture.member_link_id),
         ] {
             let answer = delete(&app, user, &path(link)).await;
-            assert_handler_error(&answer.body, "NOT_FOUND", "Share link not found");
+            assert_problem(&answer.body, "NOT_FOUND", "Share link not found");
         }
         // The creator of this link is not in the Vault any more.
         query("DELETE FROM vault_key WHERE user_id = $1")
@@ -571,7 +551,7 @@ async fn get_access_logs_returns_entries_and_not_found_for_hidden_links() {
             )
             .await;
         hidden_response.assert_contract_status();
-        assert_handler_error(&hidden_response.body, "NOT_FOUND", "Share link not found");
+        assert_problem(&hidden_response.body, "NOT_FOUND", "Share link not found");
     })
     .await;
 }
@@ -623,7 +603,7 @@ async fn get_public_info_returns_valid_and_invalid_states() {
             )
             .await;
         missing_response.assert_contract_status();
-        assert_handler_error(
+        assert_problem(
             &missing_response.body,
             "NOT_FOUND",
             "Share link not found or invalid",
@@ -663,7 +643,7 @@ async fn access_public_returns_payload_and_exhausts_one_time_links() {
 				.api_json(Method::POST, &format!("/api/v1/public/share-links/{}/accesses", fixture.one_time_token.clone()), None, unauthenticated_json_headers())
 				.await;
 			exhausted_response.assert_contract_status();
-			assert_handler_error(
+			assert_problem(
 				&exhausted_response.body,
 				"BAD_REQUEST",
 				"This share link has been exhausted",
@@ -933,7 +913,7 @@ async fn access_public_rejects_non_public_and_revoked_links() {
             )
             .await;
         email_restricted_response.assert_contract_status();
-        assert_handler_error(
+        assert_problem(
             &email_restricted_response.body,
             "NOT_FOUND",
             "Share link not found",
@@ -951,7 +931,7 @@ async fn access_public_rejects_non_public_and_revoked_links() {
             )
             .await;
         revoked_response.assert_contract_status();
-        assert_handler_error(
+        assert_problem(
             &revoked_response.body,
             "BAD_REQUEST",
             "This share link has been revoked",
@@ -1015,7 +995,7 @@ async fn request_email_verification_persists_codes_for_the_allowed_email_and_rej
             )
             .await;
         forbidden_response.assert_contract_status();
-        assert_handler_error(
+        assert_problem(
             &forbidden_response.body,
             "FORBIDDEN",
             "This email is not authorized to access this link",
@@ -1036,7 +1016,7 @@ async fn request_email_verification_persists_codes_for_the_allowed_email_and_rej
             )
             .await;
         not_found_response.assert_contract_status();
-        assert_handler_error(
+        assert_problem(
             &not_found_response.body,
             "NOT_FOUND",
             "Share link not found",
@@ -1154,7 +1134,7 @@ async fn share_email_verification_code_is_stored_hashed_and_still_verifies() {
                     "code": seeded
                 })), unauthenticated_json_headers())
             .await;
-        assert_handler_error(
+        assert_problem(
             &replayed.body,
             "BAD_REQUEST",
             "Invalid or expired verification code",
@@ -1168,7 +1148,7 @@ async fn share_email_verification_code_is_stored_hashed_and_still_verifies() {
                     "code": "000000"
                 })), unauthenticated_json_headers())
             .await;
-        assert_handler_error(
+        assert_problem(
             &wrong.body,
             "BAD_REQUEST",
             "Invalid or expired verification code",
@@ -1307,7 +1287,7 @@ async fn share_link_token_hash_cannot_be_replayed_as_a_token() {
                 )
                 .await;
             response.assert_contract_status();
-            assert_handler_error(
+            assert_problem(
                 &response.body,
                 "NOT_FOUND",
                 "Share link not found or invalid",
@@ -1334,7 +1314,7 @@ async fn share_link_token_hash_cannot_be_replayed_as_a_token() {
                 unauthenticated_json_headers(),
             )
             .await;
-        assert_handler_error(
+        assert_problem(
             &requested.body,
             "NOT_FOUND",
             "Share link not found or invalid",
@@ -1570,7 +1550,7 @@ async fn verify_email_and_access_rejects_invalid_codes_and_increments_attempts()
 				.await;
 
 			response.assert_contract_status();
-			assert_handler_error(
+			assert_problem(
 				&response.body,
 				"BAD_REQUEST",
 				"Invalid or expired verification code",
@@ -1616,14 +1596,14 @@ async fn share_email_verification_lockout_burns_pending_code() {
         };
 
         let first = wrong().await;
-        assert_handler_error(
+        assert_problem(
             &first.body,
             "BAD_REQUEST",
             "Invalid or expired verification code",
         );
 
         let locked = wrong().await;
-        assert_handler_error(
+        assert_problem(
             &locked.body,
             "RATE_LIMITED",
             crate::shared::rate_limit::RATE_LIMITED_MESSAGE,
@@ -1647,7 +1627,7 @@ async fn share_email_verification_lockout_burns_pending_code() {
                     "code": fixture.verification_code
                 })), unauthenticated_json_headers())
             .await;
-        assert_handler_error(
+        assert_problem(
             &correct.body,
             "RATE_LIMITED",
             crate::shared::rate_limit::RATE_LIMITED_MESSAGE,
@@ -1747,7 +1727,7 @@ async fn create_share_rejects_reused_operation_identity_with_different_bytes() {
             .await;
 
         assert_eq!(response.status, StatusCode::UNPROCESSABLE_ENTITY);
-        assert_handler_error(
+        assert_problem(
             &response.body,
             "OPERATION_ID_REUSED",
             "The Operation ID was already used for different immutable request bytes.",
@@ -2177,7 +2157,7 @@ async fn seed_share_access_log(
     accessed_at: time::OffsetDateTime,
 ) {
     query(
-			"INSERT INTO share_access_log (id, share_link_id, accessed_by_email, ip_address, user_agent, success, failure_reason, accessed_at) VALUES ($1, $2, $3, NULL, NULL, $4, $5, $6)",
+			"INSERT INTO share_access_log (id, share_link_id, accessed_by_email, success, failure_reason, accessed_at) VALUES ($1, $2, $3, $4, $5, $6)",
 		)
 		.bind(id)
 		.bind(share_link_id)
@@ -2269,7 +2249,7 @@ async fn create_share_via_api_is_daily_rate_limited() {
                 )
                 .await;
             blocked.assert_contract_status();
-            assert_handler_error(
+            assert_problem(
                 &blocked.body,
                 "RATE_LIMITED",
                 "Daily share link limit reached",

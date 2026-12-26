@@ -60,7 +60,6 @@ const UNDOCUMENTED_SERVER_VARS = new Map([
 		"HOST",
 		"bind address; the shipped images always run on the 0.0.0.0 default",
 	],
-	["MIGRATIONS_FOLDER", "set by the image, which brings the migrations along"],
 	[
 		"PORT",
 		"set by the image; Caddy and the health checks expect the server there",
