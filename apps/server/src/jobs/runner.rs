@@ -71,6 +71,59 @@ const fn daily_at(hour: i64, minute: i64) -> Schedule {
     }
 }
 
+/// Each job also runs once after the start, because a computer that is off every night would miss its time
+/// again and again. One after the other, so that a small computer is not busy with all of them.
+const FIRST_RUNS_APART: Duration = Duration::from_secs(20);
+
+/// SECURITY.md says after how many days the server forgets an address and removes an Item from the Trash. So
+/// those two do not wait for the next night.
+const JOBS: [(&str, Schedule, JobFn); 12] = [
+    (
+        "expired-session-cleanup",
+        EVERY_30_MINUTES,
+        run_expired_session_cleanup,
+    ),
+    (
+        "pending-attachment-upload-cleanup",
+        EVERY_15_MINUTES,
+        run_pending_attachment_cleanup,
+    ),
+    (
+        "share-link-cleanup",
+        EVERY_15_MINUTES,
+        run_share_link_cleanup,
+    ),
+    (
+        "unused-file-deletion",
+        EVERY_15_MINUTES,
+        run_unused_file_deletion,
+    ),
+    (
+        "vault-key-rotation-plan-cleanup",
+        EVERY_15_MINUTES,
+        run_rotation_plan_cleanup,
+    ),
+    (
+        "rate-limit-state-pruning",
+        EVERY_30_MINUTES,
+        run_rate_limit_state_pruning,
+    ),
+    ("tombstone-cleanup", EVERY_30_MINUTES, run_tombstone_cleanup),
+    ("sync-event-pruning", daily_at(3, 0), run_sync_event_pruning),
+    (
+        "expired-invitation-cleanup",
+        daily_at(3, 45),
+        run_expired_invitation_cleanup,
+    ),
+    (
+        "former-member-cleanup",
+        daily_at(4, 0),
+        run_former_member_cleanup,
+    ),
+    ("event-pruning", daily_at(4, 15), run_event_pruning),
+    ("favicon-refresh", SUNDAY_AT_02_30, run_favicon_refresh),
+];
+
 pub struct JobRunner {
     shutdown_tx: watch::Sender<bool>,
     handles: Vec<JoinHandle<()>>,
@@ -88,94 +141,21 @@ impl JobRunner {
             remote_documents,
         };
         let (shutdown_tx, _) = watch::channel(false);
-        let handles = vec![
-            spawn_job(
-                "expired-session-cleanup",
-                EVERY_30_MINUTES,
-                context.clone(),
-                run_expired_session_cleanup,
-                shutdown_tx.subscribe(),
-            ),
-            spawn_job(
-                "pending-attachment-upload-cleanup",
-                EVERY_15_MINUTES,
-                context.clone(),
-                run_pending_attachment_cleanup,
-                shutdown_tx.subscribe(),
-            ),
-            spawn_job(
-                "share-link-cleanup",
-                EVERY_15_MINUTES,
-                context.clone(),
-                run_share_link_cleanup,
-                shutdown_tx.subscribe(),
-            ),
-            spawn_job(
-                "unused-file-deletion",
-                EVERY_15_MINUTES,
-                context.clone(),
-                run_unused_file_deletion,
-                shutdown_tx.subscribe(),
-            ),
-            spawn_job(
-                "sync-event-pruning",
-                daily_at(3, 0),
-                context.clone(),
-                run_sync_event_pruning,
-                shutdown_tx.subscribe(),
-            ),
-            spawn_job(
-                "tombstone-cleanup",
-                daily_at(3, 15),
-                context.clone(),
-                run_tombstone_cleanup,
-                shutdown_tx.subscribe(),
-            ),
-            spawn_job(
-                "rate-limit-state-pruning",
-                daily_at(3, 30),
-                context.clone(),
-                run_rate_limit_state_pruning,
-                shutdown_tx.subscribe(),
-            ),
-            spawn_job(
-                "former-member-cleanup",
-                daily_at(4, 0),
-                context.clone(),
-                run_former_member_cleanup,
-                shutdown_tx.subscribe(),
-            ),
-            spawn_job(
-                "event-pruning",
-                daily_at(4, 15),
-                context.clone(),
-                run_event_pruning,
-                shutdown_tx.subscribe(),
-            ),
-            spawn_job(
-                "expired-invitation-cleanup",
-                daily_at(3, 45),
-                context.clone(),
-                run_expired_invitation_cleanup,
-                shutdown_tx.subscribe(),
-            ),
-            spawn_job(
-                "vault-key-rotation-plan-cleanup",
-                EVERY_15_MINUTES,
-                context.clone(),
-                run_rotation_plan_cleanup,
-                shutdown_tx.subscribe(),
-            ),
-            spawn_job(
-                "favicon-refresh",
-                SUNDAY_AT_02_30,
-                context,
-                run_favicon_refresh,
-                shutdown_tx.subscribe(),
-            ),
-        ];
+        let handles = JOBS
+            .into_iter()
+            .zip(1..)
+            .map(|((name, schedule, job), turn)| {
+                let context = context.clone();
+                spawn_scheduled_job(
+                    name,
+                    FIRST_RUNS_APART * turn,
+                    schedule,
+                    Arc::new(move || job(context.clone())),
+                    shutdown_tx.subscribe(),
+                )
+            })
+            .collect();
 
-        info!(job_count = handles.len(), "rust job runner started");
         Self {
             shutdown_tx,
             handles,
@@ -183,9 +163,9 @@ impl JobRunner {
     }
 
     #[cfg(test)]
-    fn start_test_job(schedule: Schedule, job: JobFactory) -> Self {
+    fn start_test_job(first_run_after: Duration, schedule: Schedule, job: JobFactory) -> Self {
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
-        let handle = spawn_scheduled_job("test-job", schedule, job, shutdown_rx);
+        let handle = spawn_scheduled_job("test-job", first_run_after, schedule, job, shutdown_rx);
         Self {
             shutdown_tx,
             handles: vec![handle],
@@ -255,33 +235,19 @@ impl Drop for JobRunner {
     }
 }
 
-fn spawn_job(
-    job_name: &'static str,
-    schedule: Schedule,
-    context: JobContext,
-    job: JobFn,
-    shutdown: watch::Receiver<bool>,
-) -> JoinHandle<()> {
-    let job = Arc::new(move || job(context.clone()));
-    spawn_scheduled_job(job_name, schedule, job, shutdown)
-}
-
 fn spawn_scheduled_job(
     job_name: &'static str,
+    first_run_after: Duration,
     schedule: Schedule,
     job: JobFactory,
     mut shutdown: watch::Receiver<bool>,
 ) -> JoinHandle<()> {
     tokio::spawn(async move {
+        let mut wait = first_run_after;
         loop {
             if *shutdown.borrow() {
                 return;
             }
-            let now = OffsetDateTime::now_utc();
-            let next_run = schedule.next_run(now.unix_timestamp());
-            // The next run is at least the rest of the current second away.
-            let wait = Duration::from_secs(next_run.abs_diff(now.unix_timestamp()))
-                - Duration::from_nanos(now.nanosecond().into());
             tokio::select! {
                 _ = sleep(wait) => {}
                 changed = shutdown.changed() => {
@@ -313,6 +279,12 @@ fn spawn_scheduled_job(
                 }
                 None => unreachable!("the scheduled run set contains one task"),
             }
+
+            let now = OffsetDateTime::now_utc();
+            let next_run = schedule.next_run(now.unix_timestamp());
+            // The next run is at least the rest of the current second away.
+            wait = Duration::from_secs(next_run.abs_diff(now.unix_timestamp()))
+                - Duration::from_nanos(now.nanosecond().into());
         }
     })
 }
@@ -422,10 +394,10 @@ mod tests {
     use tokio::{sync::Notify, time::Duration};
 
     use super::{
-        daily_at, JobError, JobFuture, JobRunner, Schedule, EVERY_15_MINUTES, EVERY_30_MINUTES,
-        SUNDAY_AT_02_30,
+        daily_at, JobError, JobFuture, JobRunner, Schedule, DAY, EVERY_15_MINUTES,
+        EVERY_30_MINUTES, SUNDAY_AT_02_30,
     };
-    use time::macros::datetime;
+    use time::{macros::datetime, OffsetDateTime};
 
     const EVERY_SECOND: Schedule = Schedule {
         every: 1,
@@ -449,6 +421,31 @@ mod tests {
                 expected.unix_timestamp()
             );
         }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_job_runs_soon_after_the_start_and_then_at_its_time() {
+        let runs = Arc::new(AtomicUsize::new(0));
+        let job = {
+            let runs = Arc::clone(&runs);
+            Arc::new(move || -> JobFuture {
+                runs.fetch_add(1, Ordering::SeqCst);
+                Box::pin(async { Ok(()) })
+            })
+        };
+        // Its time was a minute ago, so the next one is almost a day away.
+        let missed = Schedule {
+            every: DAY,
+            offset: OffsetDateTime::now_utc().unix_timestamp() - 60,
+        };
+        let _runner = JobRunner::start_test_job(Duration::from_secs(20), missed, job);
+
+        tokio::time::sleep(Duration::from_secs(19)).await;
+        assert_eq!(runs.load(Ordering::SeqCst), 0);
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        assert_eq!(runs.load(Ordering::SeqCst), 1);
+        tokio::time::sleep(Duration::from_secs(24 * 60 * 60)).await;
+        assert_eq!(runs.load(Ordering::SeqCst), 2);
     }
 
     struct CancellationProbe(Arc<AtomicBool>);
@@ -476,7 +473,7 @@ mod tests {
                 })
             })
         };
-        let runner = JobRunner::start_test_job(EVERY_SECOND, job);
+        let runner = JobRunner::start_test_job(Duration::ZERO, EVERY_SECOND, job);
 
         tokio::time::timeout(Duration::from_secs(2), first_run.notified())
             .await
@@ -510,7 +507,7 @@ mod tests {
                 })
             })
         };
-        let runner = JobRunner::start_test_job(EVERY_SECOND, job);
+        let runner = JobRunner::start_test_job(Duration::ZERO, EVERY_SECOND, job);
         tokio::time::timeout(Duration::from_secs(2), started.notified())
             .await
             .expect("the scheduled run should start");
@@ -547,7 +544,7 @@ mod tests {
                 })
             })
         };
-        let runner = JobRunner::start_test_job(EVERY_SECOND, job);
+        let runner = JobRunner::start_test_job(Duration::ZERO, EVERY_SECOND, job);
         tokio::time::timeout(Duration::from_secs(2), started.notified())
             .await
             .expect("the scheduled run should start");
