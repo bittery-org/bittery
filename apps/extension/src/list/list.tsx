@@ -101,7 +101,8 @@ function focusFirst() {
 	if (document.hasFocus() && document.activeElement === document.body)
 		document
 			.querySelector<HTMLElement>("input:checked, input, button:enabled")
-			?.focus();
+			// Whoever presses on something further down still has it under the pointer when they let go.
+			?.focus({ preventScroll: document.querySelector(":active") !== null });
 }
 window.addEventListener("focus", focusFirst);
 

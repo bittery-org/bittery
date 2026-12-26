@@ -476,23 +476,29 @@ test("with several logins the person says which one gets the new password", asyn
 			url: `http://kornblume.localhost:${port}`,
 		},
 	);
-	const first = "Kornblume";
-	const second = "Kornblume for two";
-	const both = async () => ({
-		[first]: await saved(first),
-		[second]: await saved(second),
+	const all = async () => ({
+		Kornblume: await saved("Kornblume"),
+		"Kornblume for two": await saved("Kornblume for two"),
+		"Kornblume for three": await saved("Kornblume for three"),
 	});
-	await expect
-		.poll(() => saved(second))
-		.toEqual([["mira@example.com", "shared secret"]]);
-	const before = await both();
+	const shared = [["mira@example.com", "shared secret"]];
+	await expect.poll(all).toMatchObject({
+		"Kornblume for two": shared,
+		"Kornblume for three": shared,
+	});
+	const before = await all();
 	await signIn("fourth secret");
 	await expect.poll(words).toContain("Which login do you mean?");
 	expect(await words()).toContain("kornblume.localhost");
 	const change = card()?.getByRole("button", { name: "Change", exact: true });
 	expect(await change?.isDisabled()).toBe(true);
+	// Somebody has to scroll to the last one, and it stays where it is when they press on it.
+	const other = card()?.getByRole("radio").last();
 	// The names are the same, so the title says which one it is.
-	const other = card()?.getByRole("radio", { name: second });
+	const title = await other?.evaluate((it) => {
+		const words = it.closest("label")?.textContent ?? "";
+		return /(Kornblume.*) · /.exec(words)?.[1] ?? "";
+	});
 	await other?.hover();
 	await page.waitForTimeout(800);
 	await other?.check();
@@ -504,11 +510,12 @@ test("with several logins the person says which one gets the new password", asyn
 		await expect(line).toBeInViewport({ ratio: 1 });
 	}
 	await answer("Change");
-	await expect
-		.poll(both)
-		.toEqual({ ...before, [second]: [["mira@example.com", "fourth secret"]] });
+	await expect.poll(all).toEqual({
+		...before,
+		[title ?? ""]: [["mira@example.com", "fourth secret"]],
+	});
 	await answer("Undo");
-	await expect.poll(both).toEqual(before);
+	await expect.poll(all).toEqual(before);
 	await page.close();
 	await helper.close();
 });
