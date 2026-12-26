@@ -471,6 +471,10 @@ pub(super) async fn settle_submission(
     match (signed_in, answer) {
         (Ok(Some(verified)), _) if verified.user.id == submitted.user_id => Ok(Some(verified)),
         (_, SubmissionAnswer::Accepted) => Ok(None),
+        // However often it was delivered, it always came to a closed door.
+        (_, SubmissionAnswer::Refused(error)) if error.code == RuntimeErrorCode::ServerClosed => {
+            Err(error)
+        }
         (Ok(None), SubmissionAnswer::Refused(error)) => Err(error),
         (Ok(None), SubmissionAnswer::Unanswered) => Err(not_applied()),
         _ => Err(outcome_unknown()),
