@@ -921,10 +921,7 @@ pub(crate) async fn wait_for_advisory_waiters(pool: &PgPool, expected: i64) {
     panic!("expected {expected} advisory-lock waiters");
 }
 
-/// Provision an empty test database WITHOUT running migrations.
-///
-/// Used by migration-level tests that need to apply the migration chain
-/// manually (e.g. to reproduce a legacy row shape before a backfill migration).
+/// An empty database, for the tests of the migrations themselves.
 pub(crate) async fn with_raw_test_db<T, F, Fut>(test_name: &str, test_fn: F) -> T
 where
     F: FnOnce(PgPool) -> Fut,

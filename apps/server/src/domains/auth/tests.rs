@@ -8,7 +8,7 @@ use axum::{
 };
 use bittery_crypto_core::srp6a::SrpClient;
 use serde_json::json;
-use sqlx::{query, query_scalar, AssertSqlSafe, PgPool};
+use sqlx::{query, query_as, query_scalar, AssertSqlSafe, PgPool};
 use std::future::Future;
 
 use super::account_deletion::account_deletion_credential_proof_for_test;
@@ -21,8 +21,8 @@ use crate::domains::auth::email::emailed_code_capture;
 use crate::test_support::{
     accept_log_entries, assert_problem, assign_user_to_team, authenticated_json_headers,
     overtaken_by, pause_account_deletion, seed_team, seed_user, seed_vault, seed_vault_key,
-    wait_for_advisory_waiters, with_api_test_app, with_api_test_app_state, with_raw_test_db,
-    with_test_config, AccountDeletionPoint, ApiTestApp, LiveTab,
+    wait_for_advisory_waiters, with_api_test_app, with_api_test_app_state, with_test_config,
+    AccountDeletionPoint, ApiTestApp, LiveTab,
 };
 use time::{Duration, OffsetDateTime};
 
@@ -3181,6 +3181,30 @@ async fn sign_in_with(
     finish.await.status
 }
 
+#[tokio::test]
+async fn a_session_keeps_no_client_id_that_is_too_long() {
+    with_api_test_app("client_id_length", |app| async move {
+        let (fixture, crypto) = seed_sign_in(&app, "client_id_length").await;
+        for (length, kept) in [(128, true), (129, false)] {
+            let (attempt, proof) = prove_login(&app, &fixture.email, &crypto).await;
+            let mut headers = unauthenticated_json_headers();
+            for name in ["bittery-client-id", "bittery-client-tab"] {
+                headers.insert(name, "x".repeat(length).parse().unwrap());
+            }
+            let path = format!("/api/v1/auth/login-attempts/{attempt}/finish");
+            let signed_in = app.api_json(Method::POST, &path, Some(proof), headers).await;
+            assert_eq!(signed_in.status, StatusCode::OK, "{}", signed_in.body);
+            let session: (bool, bool) =
+                query_as("SELECT client_id IS NOT NULL, client_tab IS NOT NULL FROM session ORDER BY created_at DESC LIMIT 1")
+                    .fetch_one(&app.pool)
+                    .await
+                    .unwrap();
+            assert_eq!(session, (kept, kept), "{length}");
+        }
+    })
+    .await;
+}
+
 async fn seed_sign_in(app: &ApiTestApp, label: &str) -> (AuthAccountFixture, AuthCryptoFixture) {
     let fixture = build_seeded_auth_account_fixture(&app.pool, label).await;
     let crypto = build_auth_crypto_fixture(label, "right-password-123");
@@ -4304,7 +4328,7 @@ async fn a_credential_change_ends_the_session_of_a_sign_in_ahead_of_it() {
                         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
                     }
                     assert!(waits, "{change} should wait for the sign-in");
-                    query("INSERT INTO session (id, user_id, expires_at, created_at, updated_at, last_active_at) VALUES ('ahead', $1, now() + interval '1 day', now(), now(), now())")
+                    query("INSERT INTO session (id, user_id, expires_at, created_at, last_active_at) VALUES ('ahead', $1, now() + interval '1 day', now(), now())")
                         .bind(&fixture.user_id)
                         .execute(&mut *sign_in)
                         .await
@@ -4639,90 +4663,6 @@ async fn change_password_rolls_back_credentials_and_vault_keys_after_late_failur
         .await
         .expect("vault key should reload");
         assert_eq!(vault_key, "original-vault-key");
-    })
-    .await;
-}
-
-#[tokio::test]
-async fn empty_database_kdf_migration_succeeds() {
-    use sqlx::migrate::Migrator;
-
-    with_raw_test_db("kdf_empty_migration", |pool| async move {
-        let migrations_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations");
-        let migrator = Migrator::new(migrations_dir)
-            .await
-            .expect("migrator should load migration chain");
-        migrator
-            .run(&pool)
-            .await
-            .expect("empty database should accept KDF migration");
-    })
-    .await;
-}
-
-#[tokio::test]
-async fn populated_legacy_database_kdf_migration_requires_reset() {
-    use sqlx::migrate::{Migrate, Migrator};
-
-    with_raw_test_db("kdf_reset_required", |pool| async move {
-        let migrations_dir =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations");
-        let migrator = Migrator::new(migrations_dir)
-            .await
-            .expect("migrator should load migration chain");
-
-        // Pin the migration under test by name, not by max(version): deriving it
-        // as "the newest migration" silently retargets this test at whatever
-        // migration someone adds next, and it would still pass while no longer
-        // exercising the KDF reset guard at all.
-        // sqlx derives `description` from the filename slug, with `_` replaced by
-        // spaces (`..._add_user_kdf_params.sql` -> "add user kdf params").
-        const MIGRATION_NAME: &str = "add user kdf params";
-        let migration_version = migrator
-            .iter()
-            .find(|migration| migration.description == MIGRATION_NAME)
-            .unwrap_or_else(|| panic!("migration '{MIGRATION_NAME}' should exist in the chain"))
-            .version;
-
-        let mut conn = pool.acquire().await.expect("connection should acquire");
-        conn.ensure_migrations_table("_sqlx_migrations")
-            .await
-            .expect("migrations table should initialize");
-
-        // Apply everything BEFORE the KDF migration so the user table exists in
-        // its legacy (pre-KDF-columns) shape.
-        for migration in migrator.iter() {
-            if migration.version < migration_version {
-                conn.apply("_sqlx_migrations", migration)
-                    .await
-                    .expect("legacy migration should apply");
-            }
-        }
-
-        // Insert a legacy-shaped row (no KDF columns yet).
-        query(
-            "INSERT INTO \"user\" (id, name, email, email_verified, srp_salt, srp_verifier, public_key, encrypted_private_key) VALUES ($1, $2, $3, true, $4, $5, $6, $7)",
-        )
-        .bind("legacy_kdf_user")
-        .bind("Legacy User")
-        .bind("legacy-kdf@example.com")
-        .bind("salt")
-        .bind("verifier")
-        .bind("public-key")
-        .bind("encrypted-private-key")
-        .execute(&mut *conn)
-        .await
-        .expect("legacy user should insert");
-
-        let migration = migrator
-            .iter()
-            .find(|migration| migration.version == migration_version)
-            .expect("KDF migration should exist");
-        let error = conn
-            .apply("_sqlx_migrations", migration)
-            .await
-            .expect_err("populated legacy database must be reset first");
-        assert!(error.to_string().contains("reset the database before applying the KDF migration"));
     })
     .await;
 }

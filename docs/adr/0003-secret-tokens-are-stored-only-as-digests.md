@@ -3,10 +3,9 @@
 Amended on 2026-12-24 for share links: the client makes the token itself and sends only its digest, so the Server never
 has it, not even in the answer to the request that creates the link.
 
-Sessions already stored only `hash_token()`; `20260730105321_hash_verification_codes_and_invite_tokens.sql`
-and `20260730134316_hash_share_link_tokens.sql` extended that to signup/recovery/share
-verification codes, team invitation tokens, and share link tokens. The exposure being closed
-is plaintext at rest: any database read (backup, replica, log shipping, a compromised
+Sessions already stored only `hash_token()`. Two migrations extended that to verification codes, team
+invitation tokens and share link tokens; since 2026-12-26 they are part of the one first migration. The
+exposure being closed is plaintext at rest: any database read (backup, replica, log shipping, a compromised
 read-only credential) previously handed over live, usable credentials. SHA-256 rather than a
 password hash is deliberate — these are high-entropy random tokens, and lookup is by digest
 equality on an indexed column.
