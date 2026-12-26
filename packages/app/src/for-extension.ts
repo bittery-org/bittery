@@ -37,22 +37,17 @@ export type { Writing } from "./items/entry/writing";
 export { ItemTile } from "./items/item-tile";
 export { ItemValues, showLabel } from "./items/item-values";
 export { type Item, ItemsProvider, useItems } from "./items/items-provider";
-export { noteItemUsed } from "./items/note-use";
 export { useOneTimeCode, useWithCodeKey } from "./items/one-time-code";
 export { QuickCopies } from "./items/quick-copy";
 export { accountOf, type Step, stepLabel, stepsOf } from "./items/steps";
 export { useItemEditor } from "./items/use-item-editor";
+export { useTrash } from "./items/use-trash";
 export { websiteOf } from "./items/website";
 export { hasOnlyKeySigns, isComplete, SECRET_KEY } from "./kit/keys";
 export { useAttempt } from "./outside/use-attempt";
 export { pauseAfter, usePause } from "./outside/use-pause";
-export { type Platform, PlatformProvider, usePlatform } from "./platform";
+export { PlatformProvider, usePlatform } from "./platform";
 export { useAcceptItem } from "./runtime/use-accept-item";
-export {
-	useDeleteItem,
-	useMoveItem,
-	useRestoreItem,
-} from "./runtime/use-runtime-item-mutations";
 export { ItemSearch, readShortForm } from "./search/find-items";
 export { SettingLine } from "./settings/setting-line";
 export {
