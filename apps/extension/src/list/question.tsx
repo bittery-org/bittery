@@ -14,6 +14,8 @@ export function Question({
 	title,
 	testId,
 	hasFailed,
+	line,
+	words,
 	action,
 	never,
 	onNotNow,
@@ -22,6 +24,10 @@ export function Question({
 	title: string;
 	testId: string;
 	hasFailed: boolean;
+	/** Above what there is to choose from. It stays in sight, however much that is. */
+	line?: string;
+	/** Below the one thing that it is about. */
+	words?: string;
 	/** The main button. Without `onClick` something has to be chosen first. */
 	action: { word: string; onClick?: () => void };
 	/** Not on this website any more. */
@@ -45,13 +51,24 @@ export function Question({
 				if (key === "Escape") onNotNow();
 			}}
 		>
-			<div className="min-h-6 flex-1 overflow-y-auto">
-				<h1 className="px-(--row-edge) pb-1 font-semibold text-lead leading-6 tracking-lead">
-					{title}
-				</h1>
-				{children}
-			</div>
-			<div className="px-(--row-edge) pt-2">
+			<h1 className="px-(--row-edge) pb-1 font-semibold text-lead leading-6 tracking-lead">
+				{title}
+			</h1>
+			{line && (
+				<p
+					role="status"
+					className="px-(--row-edge) pb-0.5 text-ink-soft text-small leading-4.5"
+				>
+					{line}
+				</p>
+			)}
+			<div className="min-h-6 overflow-y-auto">{children}</div>
+			{words && (
+				<p className="text-pretty px-(--row-edge) pt-2 text-ink-soft text-small leading-4.5">
+					{words}
+				</p>
+			)}
+			<div className="mt-auto px-(--row-edge) pt-2">
 				<Button
 					variant="main"
 					size="wide"
@@ -90,13 +107,6 @@ export function Question({
 	);
 }
 
-/** Sentences below what it is about. */
-export const Words = ({ children }: { children: ReactNode }) => (
-	<div className="text-pretty px-(--row-edge) pt-2 text-ink-soft text-small leading-4.5 [overflow-wrap:anywhere]">
-		{children}
-	</div>
-);
-
 /** Who signs in, on which website, and in which Vault that lies. */
 export function About({
 	host,
@@ -131,16 +141,12 @@ export function About({
 	);
 }
 
-/** Who else gets what is saved. It changes with the login that is chosen. */
-export function OtherPeople({ count = 0 }: { count?: number }) {
+/** Who else gets what is saved there, if anybody does. */
+export function useOthers(login: LoginToChange | undefined): string {
 	const { m } = useI18n();
-	return (
-		<span role="status">
-			{count === 1
-				? m.save_change_person()
-				: count > 1 && m.save_change_people({ count })}
-		</span>
-	);
+	const count = login?.otherPeople ?? 0;
+	if (count === 0) return "";
+	return count === 1 ? m.save_change_person() : m.save_change_people({ count });
 }
 
 /** Which of them somebody means. Where the names are the same, the title says it. */
@@ -158,9 +164,7 @@ export function Logins({
 	const hasTitles = new Set(logins.map(({ title }) => title)).size > 1;
 	return (
 		<fieldset>
-			<legend className="px-(--row-edge) pb-1 text-ink-soft text-small leading-4.5">
-				{legend}
-			</legend>
+			<legend className="sr-only">{legend}</legend>
 			{logins.map((login, at) => (
 				<label
 					key={at}

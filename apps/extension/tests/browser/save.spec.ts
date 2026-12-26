@@ -493,6 +493,10 @@ test("with several logins the person says which one gets the new password", asyn
 	await other?.hover();
 	await page.waitForTimeout(800);
 	await other?.check();
+	// Here it says who else sees the change. That has to be in sight, however many logins there are.
+	const line = card()?.getByRole("status");
+	if (!line) throw new Error("no question");
+	await expect(line).toBeInViewport({ ratio: 1 });
 	await answer("Change");
 	await expect
 		.poll(both)

@@ -3,7 +3,7 @@ import { IconCircleAlert, IconSmartphone } from "@bittery/ui/icons";
 import { useState } from "react";
 import type { ListContent } from "@/runtime/list-messages";
 import { MenuRow } from "./menu-row";
-import { About, Logins, OtherPeople, Question, Words } from "./question";
+import { About, Logins, Question, useOthers } from "./question";
 
 /** Sets up the one-time codes that the page shows a QR code for. */
 export function CodeCard({
@@ -23,6 +23,7 @@ export function CodeCard({
 	const [login, setLogin] = useState(
 		step.type === "confirm" ? step.chosen : null,
 	);
+	const others = useOthers(logins[login ?? -1]);
 	const [only] = logins;
 	if (step.type !== "confirm")
 		return (
@@ -59,6 +60,9 @@ export function CodeCard({
 			title={m.code_title()}
 			testId="code-card"
 			hasFailed={hasFailed}
+			{...(logins.length === 1
+				? { words: `${m.code_text()} ${others}` }
+				: { line: others || m.code_goes_to() })}
 			action={{
 				word: m.code_action(),
 				onClick: login === null ? undefined : () => onSetUp(login),
@@ -75,9 +79,6 @@ export function CodeCard({
 					onChoose={setLogin}
 				/>
 			)}
-			<Words>
-				{m.code_text()} <OtherPeople count={logins[login ?? -1]?.otherPeople} />
-			</Words>
 		</Question>
 	);
 }

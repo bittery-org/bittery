@@ -4,7 +4,7 @@ import { IconCheck, IconChevronDown } from "@bittery/ui/icons";
 import { useRef, useState } from "react";
 import { FaceSign } from "@/look/vault";
 import type { SaveAnswer, SaveContent } from "@/runtime/save-messages";
-import { About, Logins, OtherPeople, Question, Said, Words } from "./question";
+import { About, Logins, Question, Said, useOthers } from "./question";
 
 /** Asks once, and says who will see it. The password itself is never here. */
 export function SaveCard({
@@ -27,6 +27,9 @@ export function SaveCard({
 	);
 	const [login, setLogin] = useState<number | null>(
 		content.type === "change" && content.logins.length === 1 ? 0 : null,
+	);
+	const others = useOthers(
+		content.type === "change" ? content.logins[login ?? -1] : undefined,
 	);
 	const question = {
 		testId: "save-card",
@@ -104,6 +107,9 @@ export function SaveCard({
 				<Question
 					{...question}
 					title={m.save_change_title()}
+					{...(logins.length === 1
+						? { words: `${m.save_change_history()} ${others}` }
+						: { line: others || m.save_which() })}
 					action={{
 						word: m.save_change(),
 						onClick:
@@ -122,10 +128,6 @@ export function SaveCard({
 							onChoose={setLogin}
 						/>
 					)}
-					<Words>
-						{logins.length === 1 && `${m.save_change_history()} `}
-						<OtherPeople count={logins[login ?? -1]?.otherPeople} />
-					</Words>
 				</Question>
 			);
 		}
