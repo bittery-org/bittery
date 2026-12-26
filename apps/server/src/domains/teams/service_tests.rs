@@ -251,7 +251,6 @@ async fn team_protected_handlers_require_authentication() {
         for (method, path, payload) in [
             (Method::GET, "/api/v1/teams/current", None),
             (Method::GET, "/api/v1/teams/team_test", None),
-            (Method::GET, "/api/v1/teams/team_test/vaults", None),
             (
                 Method::PATCH,
                 "/api/v1/teams/team_test",
@@ -621,50 +620,11 @@ async fn team_list_get_and_update_paths() {
 }
 
 #[tokio::test]
-async fn team_vault_and_member_queries() {
+async fn only_members_of_a_team_see_its_members() {
     with_api_test_app("team_query_paths", |app| async move {
         let fixture = build_team_router_fixture(&app.pool).await;
         let owner_session = app.issue_session(&fixture.owner_user_id).await;
         let owner_headers = authenticated_json_headers(&owner_session.token);
-
-        let vaults_response = app
-            .api_json(
-                Method::GET,
-                &format!("/api/v1/teams/{}/vaults", fixture.team_id),
-                None,
-                owner_headers.clone(),
-            )
-            .await;
-        vaults_response.assert_contract_status();
-        assert_eq!(
-            vaults_response
-                .body
-                .get("items")
-                .and_then(Value::as_array)
-                .expect("vaults should be an array")
-                .len(),
-            1
-        );
-        assert_eq!(
-            vaults_response.body["items"][0]["encryptedVaultKey"],
-            json!("owner-accessible-key")
-        );
-
-        let member_session = app.issue_session(&fixture.member_user_id).await;
-        let forbidden_vaults = app
-            .api_json(
-                Method::GET,
-                &format!("/api/v1/teams/{}/vaults", fixture.team_id),
-                None,
-                authenticated_json_headers(&member_session.token),
-            )
-            .await;
-        forbidden_vaults.assert_contract_status();
-        assert_handler_error(
-            &forbidden_vaults.body,
-            "FORBIDDEN",
-            "Insufficient permissions",
-        );
 
         let members_response = app
             .api_json(

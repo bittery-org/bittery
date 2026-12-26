@@ -192,3 +192,23 @@ old contract yet.
 - PUT /api/v1/users/me/recovery-key added the new required request property `recoveryKeyProof`
 - PUT /api/v1/vaults/{vaultId} the `name` request property's minLength was set to `1`
 - GET /api/v1/vaults/{vaultId}/available-team-members api path removed without deprecation
+
+## A file has 100 MB at most
+
+An upload is proved by its row alone, so the request names nothing that only the signed key needed.
+
+- POST /api/v1/items/{itemId}/attachment-uploads the `fileSize` request property's max was set to `104857600.00`
+- POST /api/v1/items/{itemId}/attachment-uploads the `fileSize` request property's min was set to `1.00`
+- POST /api/v1/items/{itemId}/attachment-uploads removed the request property `fileName`
+
+## Routes that nobody calls
+
+Every client reads through Sync and writes through Operations.
+
+- GET /api/v1/teams/{teamId}/vaults api path removed without deprecation
+- GET /api/v1/vaults api path removed without deprecation
+- DELETE /api/v1/vaults/{vaultId} api removed without deprecation
+- GET /api/v1/vaults/{vaultId} api removed without deprecation
+- PATCH /api/v1/vaults/{vaultId} api removed without deprecation
+- GET /api/v1/vaults/{vaultId}/items api path removed without deprecation
+- GET /api/v1/vaults/{vaultId}/members api path removed without deprecation

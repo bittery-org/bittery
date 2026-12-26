@@ -216,7 +216,6 @@ impl Runtime {
             let body = AttachmentUploadBody {
                 vault_id: target.vault.id.clone(),
                 vault_key_version: target.vault.key_version,
-                file_name: format!("{}.enc", bittery_crypto_core::generate_uuid()),
                 content_type: "application/octet-stream".into(),
                 file_size,
             };

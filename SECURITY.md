@@ -253,6 +253,8 @@ The last number is high on purpose. Everybody who knows your email address can u
 
 A sign-in counts as refused before the server looks at it, and is taken back if it was right. So many tries at the same moment are no more than one after the other. An IPv6 address counts together with all others of its /64 network. The server stores the email address as a SHA-256 hash for this, and the IP address as it is. It deletes both two days after the last try.
 
+**A recovery** can be blocked in the same way, but only for one person an hour from one address: whoever knows your email address and the address of the server can ask for five codes in your name, and until the hour is over you get none. Each new code also ends the one before.
+
 **Codes from an email** take five tries. The server counts each before it compares the code. A share link for one email address gets five codes in its life. Everything that somebody does with share links without an account is limited to 300 requests in 15 minutes for each address.
 
 **Whether an email address has an account** is not told. The first segment of the Secret Key, which a sign-in shows as a hint, exists for every address: where there is no account, the server makes one up that looks real and stays the same.
@@ -372,7 +374,7 @@ Items can be shared via encrypted links:
 - **Email-restricted**: Only verified email addresses can access the link (6-digit verification code, five tries for each)
 - **Expiration**: Configurable from 1 hour to 30 days
 - **One-time use**: Optional single-access limit
-- **The end of a link**: The server deletes the encrypted snapshot when a link is used up or revoked, and about 15 minutes after it has expired at the latest
+- **The end of a link**: The server deletes the encrypted snapshot when a link is used up or revoked, and about 15 minutes after it has expired at the latest. A link also ends when the person who made it loses access to the item, for example because it moves to a vault that they are not in
 - **Log**: Whoever made the link, and whoever manages the vault, sees when it was opened or refused and why, and the email address that somebody typed for it. Refusals for the same reason within an hour are one entry with their number. The log has neither an IP address nor a browser
 - **Rate limiting**: 50 new links per user per day, unless the settings of the server say something else
 

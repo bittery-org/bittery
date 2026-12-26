@@ -218,13 +218,6 @@ fn assert_invalid_params_error(body: &Value) {
     );
 }
 
-fn find_entry_by_id<'a>(values: &'a [Value], id: &str) -> &'a Value {
-    values
-        .iter()
-        .find(|value| value["id"] == json!(id))
-        .unwrap_or_else(|| panic!("entry {id} not found in {values:?}"))
-}
-
 pub(crate) struct VaultRouterFixture {
     owner_user_id: String,
     admin_user_id: String,
@@ -593,15 +586,14 @@ fn an_upload_has_as_long_as_a_slow_line_needs() {
     assert_eq!(minutes(1_000), 15);
     // 100 MiB at 32 KiB a second take 53 minutes.
     assert_eq!(minutes(100 * 1024 * 1024), 15 + 53);
-    assert!(attachment_upload_lifetime(i32::MAX) < time::Duration::days(1));
+    let largest = encrypted_attachment_storage_size(crate::http::limits::FILE_BYTES);
+    assert!(attachment_upload_lifetime(largest) < time::Duration::hours(2));
 }
 
 #[tokio::test]
 async fn vault_handlers_require_authentication() {
     with_api_test_app("vault_handlers_require_authentication", |app| async move {
         let protected_calls = [
-            (Method::GET, "/api/v1/vaults", None),
-            (Method::GET, "/api/v1/vaults/vault_test", None),
             (
                 Method::PUT,
                 "/api/v1/vaults/vault_test/image",
@@ -631,14 +623,11 @@ async fn vault_handlers_require_authentication() {
             ),
             (Method::DELETE, "/api/v1/attachments/attachment_test", None),
             (Method::PUT, "/api/v1/vaults/vault_test", Some(json!({}))),
-            (Method::PATCH, "/api/v1/vaults/vault_test", Some(json!({}))),
             (
                 Method::POST,
                 "/api/v1/vaults/vault_test/type-conversions",
                 Some(json!({})),
             ),
-            (Method::DELETE, "/api/v1/vaults/vault_test", None),
-            (Method::GET, "/api/v1/vaults/vault_test/items", None),
             (Method::GET, "/api/v1/items/item_test", None),
             (
                 Method::PUT,
@@ -664,7 +653,6 @@ async fn vault_handlers_require_authentication() {
                 Some(json!({})),
             ),
             (Method::DELETE, "/api/v1/items/item_test/permanent", None),
-            (Method::GET, "/api/v1/vaults/vault_test/members", None),
             (
                 Method::PATCH,
                 "/api/v1/vaults/vault_test/members/user_test",
@@ -760,373 +748,42 @@ async fn vault_handlers_reject_malformed_request_input() {
 }
 
 #[tokio::test]
-async fn vault_query_handlers_return_expected_results() {
-    with_api_test_app(
-        "vault_query_handlers_return_expected_results",
-        |app| async move {
-            let fixture = build_vault_router_fixture(&app.pool).await;
-            let owner_session = app.issue_session(&fixture.owner_user_id).await;
-            let owner_headers = authenticated_json_headers(&owner_session.token);
-
-            let list_response = app
-                .api_json(Method::GET, "/api/v1/vaults", None, owner_headers.clone())
-                .await;
-            list_response.assert_contract_status();
-            let listed_vaults = list_response
-                .body
-                .get("items")
-                .and_then(Value::as_array)
-                .expect("vault collection should contain items");
-            assert_eq!(listed_vaults.len(), 3);
-            let main_vault = find_entry_by_id(listed_vaults, &fixture.main_vault_id);
-            assert_eq!(main_vault["role"], json!("owner"));
-            assert_eq!(main_vault["encryptedVaultKey"], json!("main-owner-key"));
-            assert_eq!(main_vault["itemCount"], json!("2"));
-
-            let get_response = app
-                .api_json(
-                    Method::GET,
-                    &format!("/api/v1/vaults/{}", fixture.main_vault_id),
-                    None,
-                    owner_headers.clone(),
-                )
-                .await;
-            get_response.assert_contract_status();
-            assert_eq!(get_response.body["id"], json!(fixture.main_vault_id));
-            assert_eq!(get_response.body["itemCount"], json!("2"));
-            assert_eq!(get_response.body["memberCount"], json!("4"));
-
-            let list_items_response = app
-                .api_json(
-                    Method::GET,
-                    &format!("/api/v1/vaults/{}/items", fixture.main_vault_id),
-                    None,
-                    owner_headers.clone(),
-                )
-                .await;
-            list_items_response.assert_contract_status();
-            let list_items = list_items_response
-                .body
-                .get("items")
-                .and_then(Value::as_array)
-                .expect("vault item collection should contain items");
-            assert_eq!(list_items.len(), 2);
-            let active_item = find_entry_by_id(list_items, &fixture.active_item_id);
-            assert_eq!(active_item["attachments"].as_array().unwrap().len(), 1);
-            assert_eq!(
-                active_item["attachments"][0]["id"],
-                json!(fixture.attachment_id)
-            );
-
-            query("UPDATE item SET updated_at = $1 WHERE vault_id = $2 AND deleted_at IS NULL")
-                .bind(OffsetDateTime::from_unix_timestamp(1_710_000_000).unwrap())
-                .bind(&fixture.main_vault_id)
-                .execute(&app.pool)
-                .await
-                .expect("equal item timestamps should be set");
-            let first_page = app
-                .api_json(
-                    Method::GET,
-                    &format!("/api/v1/vaults/{}/items?limit={}", fixture.main_vault_id, 1),
-                    None,
-                    owner_headers.clone(),
-                )
-                .await;
-            first_page.assert_contract_status();
-            assert_eq!(first_page.body["items"].as_array().unwrap().len(), 1);
-            assert_eq!(first_page.body["hasMore"], json!(true));
-            let cursor = first_page.body["nextCursor"]
-                .as_str()
-                .expect("continued page should include a cursor");
-            let second_page = app
-                .api_json(
-                    Method::GET,
-                    &format!(
-                        "/api/v1/vaults/{}/items?cursor={}&limit={}",
-                        fixture.main_vault_id, cursor, 1
-                    ),
-                    None,
-                    owner_headers.clone(),
-                )
-                .await;
-            second_page.assert_contract_status();
-            assert_ne!(
-                first_page.body["items"][0]["id"],
-                second_page.body["items"][0]["id"]
-            );
-            assert_eq!(second_page.body["hasMore"], json!(false));
-
-            let tampered_page = app
-                .api_json(
-                    Method::GET,
-                    &format!(
-                        "/api/v1/vaults/{}/items?cursor={cursor}x&limit={}",
-                        fixture.main_vault_id, 1
-                    ),
-                    None,
-                    owner_headers.clone(),
-                )
-                .await;
-            assert_eq!(tampered_page.status, StatusCode::BAD_REQUEST);
-            assert_eq!(tampered_page.body["code"], json!("INVALID_CURSOR"));
-
-            let invalid_query = app
-                .api_json(
-                    Method::GET,
-                    "/api/v1/vaults?unknown=true",
-                    None,
-                    owner_headers.clone(),
-                )
-                .await;
-            assert_eq!(invalid_query.status, StatusCode::BAD_REQUEST);
-            assert_eq!(invalid_query.body["code"], json!("INVALID_QUERY"));
-            assert_eq!(
-                invalid_query.headers.get(CONTENT_TYPE),
-                Some(&HeaderValue::from_static("application/problem+json"))
-            );
-
-            let get_item_response = app
-                .api_json(
-                    Method::GET,
-                    &format!("/api/v1/items/{}", fixture.active_item_id),
-                    None,
-                    owner_headers.clone(),
-                )
-                .await;
-            get_item_response.assert_contract_status();
-            assert_eq!(get_item_response.body["id"], json!(fixture.active_item_id));
-        },
-    )
-    .await;
-}
-
-#[tokio::test]
-async fn max_ciphertext_item_pages_stay_byte_bounded_and_continue() {
-    with_api_test_app("max_ciphertext_item_page_budget", |app| async move {
+async fn an_item_is_read_without_its_files_and_only_by_its_vault() {
+    with_api_test_app("vault_item_read", |app| async move {
         let fixture = build_vault_router_fixture(&app.pool).await;
-        let session = app.issue_session(&fixture.owner_user_id).await;
-        let headers = authenticated_json_headers(&session.token);
-        let ciphertext = "x".repeat(1_048_576);
-        let expected_ids: Vec<String> = (0..6)
-            .map(|index| format!("zz_item_budget_{index}"))
-            .collect();
-        for item_id in &expected_ids {
-            seed_item(
-                &app.pool,
-                item_id,
-                &fixture.main_vault_id,
-                "login",
-                &ciphertext,
-                "budget-iv",
+        let path = |id: &str| format!("/api/v1/items/{id}");
+        for (user, item, status, code) in [
+            (
                 &fixture.owner_user_id,
-            )
-            .await;
-        }
-
-        let mut cursor = None;
-        let mut seen_ids = Vec::new();
-        for _ in 0..4 {
-            let query = cursor.as_deref().map_or_else(
-                || "limit=500".to_string(),
-                |cursor| format!("limit=500&cursor={cursor}"),
-            );
-            let response = app
-                .api_json(
-                    Method::GET,
-                    &format!("/api/v1/vaults/{}/items?{query}", fixture.main_vault_id),
-                    None,
-                    headers.clone(),
-                )
-                .await;
-            response.assert_contract_status();
-            assert!(
-                response.body_bytes <= crate::http::pagination::RESPONSE_PAGE_BYTES,
-                "serialized page was {} bytes",
-                response.body_bytes
-            );
-            let items = response.body["items"]
-                .as_array()
-                .expect("bounded item page should contain items");
-            assert!(
-                items
-                    .iter()
-                    .filter(|item| {
-                        item["encryptedData"]
-                            .as_str()
-                            .is_some_and(|value| value.len() >= 1_048_576)
-                    })
-                    .count()
-                    <= 3,
-                "pre-budget query materialized too many maximum-size rows"
-            );
-            seen_ids.extend(
-                items
-                    .iter()
-                    .filter_map(|item| item["id"].as_str().map(str::to_string)),
-            );
-            if response.body["hasMore"] == json!(false) {
-                break;
-            }
-            cursor = Some(
-                response.body["nextCursor"]
-                    .as_str()
-                    .expect("continued item page should have a cursor")
-                    .to_string(),
-            );
-        }
-
-        for item_id in expected_ids {
-            assert_eq!(
-                seen_ids.iter().filter(|seen| **seen == item_id).count(),
-                1,
-                "item {item_id} should occur exactly once across pages"
-            );
-        }
-    })
-    .await;
-}
-
-#[tokio::test]
-async fn large_vault_metadata_pages_stay_byte_bounded_and_continue() {
-    with_api_test_app("large_vault_metadata_page_budget", |app| async move {
-        let fixture = build_vault_router_fixture(&app.pool).await;
-        let session = app.issue_session(&fixture.owner_user_id).await;
-        let headers = authenticated_json_headers(&session.token);
-        let large_name = "n".repeat(super::VAULT_NAME_MAX_CHARS);
-        let large_key = "k".repeat(super::key::ENCRYPTED_VAULT_KEY_MAX_BYTES);
-        let expected_ids: Vec<String> = (0..70)
-            .map(|index| format!("vault_metadata_budget_{index:03}"))
-            .collect();
-        for (index, vault_id) in expected_ids.iter().enumerate() {
-            seed_vault(
-                &app.pool,
-                vault_id,
-                &large_name,
-                "personal",
-                &fixture.owner_user_id,
+                "vault_active_item",
+                StatusCode::OK,
                 None,
-            )
-            .await;
-            seed_vault_key(
-                &app.pool,
-                &format!("vault_key_metadata_budget_{index:03}"),
-                vault_id,
+            ),
+            (
                 &fixture.owner_user_id,
-                &large_key,
-                "owner",
-            )
-            .await;
-        }
-
-        let mut cursor = None;
-        let mut seen_ids = Vec::new();
-        for _ in 0..4 {
-            let query = cursor.as_deref().map_or_else(
-                || "limit=500".to_string(),
-                |cursor| format!("limit=500&cursor={cursor}"),
-            );
-            let response = app
-                .api_json(
-                    Method::GET,
-                    &format!("/api/v1/vaults?{query}"),
-                    None,
-                    headers.clone(),
-                )
-                .await;
-            response.assert_contract_status();
-            assert!(response.body_bytes <= crate::http::pagination::RESPONSE_PAGE_BYTES);
-            seen_ids.extend(
-                response.body["items"]
-                    .as_array()
-                    .expect("vault page should contain items")
-                    .iter()
-                    .filter_map(|vault| vault["id"].as_str().map(str::to_string)),
-            );
-            if response.body["hasMore"] == json!(false) {
-                break;
+                "item_missing",
+                StatusCode::NOT_FOUND,
+                Some("NOT_FOUND"),
+            ),
+            (
+                &fixture.outsider_user_id,
+                "vault_active_item",
+                StatusCode::FORBIDDEN,
+                Some("FORBIDDEN"),
+            ),
+        ] {
+            let headers = authenticated_json_headers(&app.issue_session(user).await.token);
+            let answer = app.api_json(Method::GET, &path(item), None, headers).await;
+            answer.assert_contract_status();
+            assert_eq!(answer.status, status);
+            assert_eq!(answer.body["code"].as_str(), code);
+            if status == StatusCode::OK {
+                assert_eq!(answer.body["id"], item);
+                assert_eq!(answer.headers[ETAG], "\"1\"");
+                assert!(answer.body.get("attachments").is_none());
             }
-            cursor = Some(
-                response.body["nextCursor"]
-                    .as_str()
-                    .expect("continued vault page should have a cursor")
-                    .to_string(),
-            );
-        }
-        for vault_id in expected_ids {
-            assert_eq!(seen_ids.iter().filter(|seen| **seen == vault_id).count(), 1);
         }
     })
-    .await;
-}
-
-#[tokio::test]
-async fn vault_query_handlers_enforce_access_and_not_found() {
-    with_api_test_app(
-        "vault_query_handlers_enforce_access_and_not_found",
-        |app| async move {
-            let fixture = build_vault_router_fixture(&app.pool).await;
-            let owner_session = app.issue_session(&fixture.owner_user_id).await;
-            let outsider_session = app.issue_session(&fixture.outsider_user_id).await;
-            let owner_headers = authenticated_json_headers(&owner_session.token);
-            let outsider_headers = authenticated_json_headers(&outsider_session.token);
-
-            let missing_vault_response = app
-                .api_json(
-                    Method::GET,
-                    &format!("/api/v1/vaults/{}", "vault_missing"),
-                    None,
-                    owner_headers.clone(),
-                )
-                .await;
-            missing_vault_response.assert_contract_status();
-            assert_handler_error(
-                &missing_vault_response.body,
-                "NOT_FOUND",
-                "Vault not found or access denied",
-            );
-
-            let list_items_response = app
-                .api_json(
-                    Method::GET,
-                    &format!("/api/v1/vaults/{}/items", fixture.main_vault_id),
-                    None,
-                    outsider_headers.clone(),
-                )
-                .await;
-            list_items_response.assert_contract_status();
-            assert_handler_error(
-                &list_items_response.body,
-                "FORBIDDEN",
-                "Access denied to this vault",
-            );
-
-            let missing_item_response = app
-                .api_json(
-                    Method::GET,
-                    &format!("/api/v1/items/{}", "item_missing"),
-                    None,
-                    owner_headers.clone(),
-                )
-                .await;
-            missing_item_response.assert_contract_status();
-            assert_handler_error(&missing_item_response.body, "NOT_FOUND", "Item not found");
-
-            let outsider_item_response = app
-                .api_json(
-                    Method::GET,
-                    &format!("/api/v1/items/{}", fixture.active_item_id),
-                    None,
-                    outsider_headers,
-                )
-                .await;
-            outsider_item_response.assert_contract_status();
-            assert_handler_error(
-                &outsider_item_response.body,
-                "FORBIDDEN",
-                "Access denied to this vault",
-            );
-        },
-    )
     .await;
 }
 
@@ -4319,8 +3976,6 @@ async fn vault_management_handlers_manage_vault_lifecycle() {
                 let admin_session = app.issue_session(&fixture.admin_user_id).await;
                 let solo_session = app.issue_session(&fixture.solo_user_id).await;
                 let owner_headers = authenticated_json_headers(&owner_session.token);
-                let admin_headers = authenticated_json_headers(&admin_session.token);
-                let solo_headers = authenticated_json_headers(&solo_session.token);
                 let created_personal_vault_id = "vault_created_personal";
                 let created_team_vault_id = "vault_created_team";
 
@@ -4366,13 +4021,10 @@ async fn vault_management_handlers_manage_vault_lifecycle() {
                 );
 
                 let update_response = app
-                    .api_json(Method::PATCH, &format!("/api/v1/vaults/{}", fixture.main_vault_id), Some(json!({ "name": "Updated Main Vault", "icon": "briefcase" })), admin_headers)
+                    .api_json(Method::POST, &format!("/api/v1/vaults/{}/metadata-updates", fixture.main_vault_id), Some(json!({ "name": "Updated Main Vault", "icon": "briefcase" })), idempotency_headers(&admin_session.token, "update-main-vault"))
                     .await;
                 update_response.assert_contract_status();
-                assert_eq!(
-                    update_response.body["name"],
-                    json!("Updated Main Vault")
-                );
+                assert_eq!(update_response.body["result"]["status"], "applied");
                 let updated_name: String = query_scalar("SELECT name FROM vault WHERE id = $1")
                     .bind(&fixture.main_vault_id)
                     .fetch_one(&app.pool)
@@ -4445,7 +4097,7 @@ async fn vault_management_handlers_manage_vault_lifecycle() {
                 assert_eq!(converted_target_key, target_key_before);
 
                 let delete_response = app
-                    .api_json(Method::DELETE, &format!("/api/v1/vaults/{}", created_personal_vault_id), None, solo_headers)
+                    .api_json(Method::POST, &format!("/api/v1/vaults/{created_personal_vault_id}/deletions"), Some(json!({ "items": 0, "trashed": 0 })), idempotency_headers(&solo_session.token, "delete-personal-vault"))
                     .await;
                 delete_response.assert_contract_status();
                 let remaining_rows: i64 =
@@ -4466,11 +4118,9 @@ async fn vault_management_handlers_enforce_access_and_validation() {
 			let fixture = build_vault_router_fixture(&app.pool).await;
 			let owner_session = app.issue_session(&fixture.owner_user_id).await;
 			let admin_session = app.issue_session(&fixture.admin_user_id).await;
-			let member_session = app.issue_session(&fixture.member_user_id).await;
 			let solo_session = app.issue_session(&fixture.solo_user_id).await;
 			let owner_headers = authenticated_json_headers(&owner_session.token);
 			let admin_headers = authenticated_json_headers(&admin_session.token);
-			let member_headers = authenticated_json_headers(&member_session.token);
 
 			let solo_team_create_response = app
 				.api_json(Method::PUT, &format!("/api/v1/vaults/{}", "vault_explicit_request"), Some(json!({ "name": "No Team Vault", "vaultType": "team", "encryptedVaultKey": "wrapped", "icon": "users" })), idempotency_headers(&solo_session.token, "legacy-no-team-create-vault"))
@@ -4493,18 +4143,6 @@ async fn vault_management_handlers_enforce_access_and_validation() {
 				assert_eq!(one_character.body["kind"], kind);
 				assert_eq!(one_character.body["result"]["status"], "applied");
 			}
-
-			let blank_update_response = app
-				.api_json(Method::PATCH, &format!("/api/v1/vaults/{}", fixture.main_vault_id), Some(json!({ "name": "   " })), owner_headers.clone())
-				.await;
-			blank_update_response.assert_contract_status();
-			assert_handler_error(&blank_update_response.body, "BAD_REQUEST", "Invalid params");
-
-			let member_update_response = app
-				.api_json(Method::PATCH, &format!("/api/v1/vaults/{}", fixture.main_vault_id), Some(json!({ "name": "Blocked Update" })), member_headers.clone())
-				.await;
-			member_update_response.assert_contract_status();
-			assert_handler_error(&member_update_response.body, "FORBIDDEN", "Access denied");
 
 			let admin_convert_response = app
 				.api_json(Method::POST, &format!("/api/v1/vaults/{}/type-conversions", fixture.main_vault_id), Some(json!({ "targetType": "personal" })), admin_headers)
@@ -4531,15 +4169,6 @@ async fn vault_management_handlers_enforce_access_and_validation() {
 				"Vault is already the requested type",
 			);
 
-			let member_delete_response = app
-				.api_json(Method::DELETE, &format!("/api/v1/vaults/{}", fixture.main_vault_id), None, member_headers)
-				.await;
-			member_delete_response.assert_contract_status();
-			assert_handler_error(
-				&member_delete_response.body,
-				"FORBIDDEN",
-				"Only the vault owner can delete the vault",
-			);
 		})
 		.await;
 }
@@ -4594,7 +4223,6 @@ async fn vault_attachment_handlers_cover_presign_and_access_paths() {
                     ("BITTERY_STORAGE_SECRET_ACCESS_KEY", "test-secret-key"),
                     ("BITTERY_STORAGE_REGION", "auto"),
                     ("BITTERY_STORAGE_CDN_URL", "https://cdn.example.invalid/assets"),
-                    ("BITTERY_ATTACHMENT_UPLOAD_SECRET", "test-attachment-secret"),
                 ],
             )
         },
@@ -4606,7 +4234,7 @@ async fn vault_attachment_handlers_cover_presign_and_access_paths() {
 				let member_headers = authenticated_json_headers(&member_session.token);
 
 				let invalid_attachment_upload_response = app
-					.api_json(Method::POST, &format!("/api/v1/items/{}/attachment-uploads", fixture.active_item_id), Some(json!({ "vaultId": fixture.main_vault_id, "vaultKeyVersion": 1, "fileName": "   ", "contentType": "application/octet-stream", "fileSize": 4 })), owner_headers.clone())
+					.api_json(Method::POST, &format!("/api/v1/items/{}/attachment-uploads", fixture.active_item_id), Some(json!({ "vaultId": fixture.main_vault_id, "vaultKeyVersion": 1, "contentType": "   ", "fileSize": 4 })), owner_headers.clone())
 					.await;
 				invalid_attachment_upload_response.assert_contract_status();
 				assert_handler_error(
@@ -4616,7 +4244,7 @@ async fn vault_attachment_handlers_cover_presign_and_access_paths() {
 				);
 
 				let attachment_upload_response = app
-					.api_json(Method::POST, &format!("/api/v1/items/{}/attachment-uploads", fixture.active_item_id), Some(json!({ "vaultId": fixture.main_vault_id, "vaultKeyVersion": 1, "fileName": "attachment.bin", "contentType": "application/octet-stream", "fileSize": 4 })), owner_headers.clone())
+					.api_json(Method::POST, &format!("/api/v1/items/{}/attachment-uploads", fixture.active_item_id), Some(json!({ "vaultId": fixture.main_vault_id, "vaultKeyVersion": 1, "contentType": "application/octet-stream", "fileSize": 4 })), owner_headers.clone())
 					.await;
 				attachment_upload_response.assert_contract_status();
 				let attachment_upload_key = attachment_upload_response.body["key"]
@@ -4654,7 +4282,7 @@ async fn vault_attachment_handlers_cover_presign_and_access_paths() {
 				assert_handler_error(
 					&create_attachment_response.body,
 					"BAD_REQUEST",
-					"Invalid or expired attachment upload key",
+					"Invalid or expired attachment upload reservation",
 				);
 
 				let list_attachments_response = app
@@ -4824,25 +4452,6 @@ async fn vault_member_handlers_manage_members() {
         let fixture = build_vault_router_fixture(&app.pool).await;
         let owner_session = app.issue_session(&fixture.owner_user_id).await;
         let owner_headers = authenticated_json_headers(&owner_session.token);
-        let members_response = app
-            .api_json(
-                Method::GET,
-                &format!("/api/v1/vaults/{}/members", fixture.main_vault_id),
-                None,
-                owner_headers.clone(),
-            )
-            .await;
-        members_response.assert_contract_status();
-        let members = members_response
-            .body
-            .get("items")
-            .and_then(Value::as_array)
-            .expect("members should be returned");
-        assert_eq!(members.len(), 4);
-        assert!(members
-            .iter()
-            .any(|member| member["userId"] == json!(fixture.readonly_user_id)));
-
         let update_role_response = app
             .api_json(
                 Method::PATCH,

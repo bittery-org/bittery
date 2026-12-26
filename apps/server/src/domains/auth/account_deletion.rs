@@ -308,13 +308,14 @@ async fn decide_outcome(
     if normalize_email(&authority.email) != normalized_email {
         return Ok(AccountDeletionOutcome::ConfirmationEmailMismatch);
     }
-    // The Team belongs to its owner and would disappear with the Account.
+    // The Team belongs to its owner and would disappear with the Account. Nobody else could manage the
+    // Server then or invite anybody to it.
     let blocked = query_scalar::<_, bool>(
         r#"
         SELECT EXISTS(
             SELECT 1 FROM team t
             WHERE t.id = $1 AND t.type <> 'personal' AND t.owner_id = $2
-              AND (EXISTS(SELECT 1 FROM "user" u WHERE u.team_id = t.id AND u.id <> $2)
+              AND (EXISTS(SELECT 1 FROM "user" u WHERE u.id <> $2)
                    OR EXISTS(SELECT 1 FROM vault v WHERE v.team_id = t.id))
         )
         "#,

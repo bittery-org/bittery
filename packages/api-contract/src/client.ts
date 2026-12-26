@@ -1,1066 +1,142 @@
+import createClient from "openapi-fetch";
+import { parseApiMeta } from "./api-meta.ts";
+import { normalizeApiError } from "./errors.ts";
+import type { paths } from "./generated/schema.ts";
 import {
-	type ApiMeta,
-	type ApiVersionNegotiation,
-	negotiateApiVersion,
-	parseApiMeta,
-} from "./api-meta.ts";
-import type * as Final from "./facade-types.ts";
-import type {
-	AcceptTeamInvitationResponse,
-	AddVaultMemberInput,
-	ApiPage,
-	ApiPageRequest,
-	ApiResult,
-	ApiWriteOptions,
-	Attachment,
-	AttachmentDownload,
-	AttachmentUpload,
-	AttachmentUploadInput,
-	AuthUser,
-	AuthVaultKey,
-	BulkImportInput,
-	BulkImportResponse,
-	CreateAttachmentInput,
-	CreateAttachmentResponse,
-	CreateItemInput,
-	CreateItemWriteOptions,
-	CreateVaultInput,
-	CreateVaultResponse,
-	CreateVaultWriteOptions,
-	EmailCheckInput,
-	EmailCheckResponse,
-	FavoriteInput,
-	FinishLoginInput,
-	FinishLoginResponse,
-	ItemOperationOutcome,
-	ItemOperationWriteOptions,
-	ItemPayload,
-	LoginAttempt,
-	MoveItemInput,
-	OperationOutcome,
-	PendingTeamInvitation,
-	PublicTeamInvitation,
-	RefreshSessionResponse,
-	RegistrationStatus,
-	RenameSessionInput,
-	ResendTeamInvitationResponse,
-	SendTeamInvitationInput,
-	SendTeamInvitationResponse,
-	ServerAddress,
-	Session,
-	StartLoginInput,
-	SyncBootstrapPage,
-	SyncBootstrapRequest,
-	SyncChanges,
-	SyncEvent,
-	TeamDetails,
-	TeamInvitation,
-	TeamMember,
-	TeamMemberAccess,
-	TeamSummary,
-	TeamVault,
-	UpdateAttachmentInput,
-	UpdateItemInput,
-	UpdateTeamInput,
-	UpdateVaultInput,
-	UpdateVaultMemberRoleInput,
-	UpdateVaultResponse,
-	Vault,
-	VaultDetails,
-	VaultItem,
-	VaultMember,
-} from "./facade-types.ts";
-import {
-	type ApiAccessTokenProvider,
-	type ApiClientMetadata,
-	type ApiClientMetadataProvider,
-	type ApiClientPlatform,
 	type ApiFetch,
-	type ApiHttpMethod,
-	type ApiRequestOrigin,
-	type ApiTransportData,
-	type ApiTransportPath,
-	type ApiTransportRequest,
-	type ApiTransportRequestArguments,
-	createApiTransport,
-	type InsecureTransportAuthorizer,
+	classifyHttpServerUrl,
 	type InsecureTransportPolicy,
-	requestOriginHeaders,
+	reachingServer,
 } from "./transport.ts";
-import { parseDecimalString, parseRfc3339Utc } from "./value-codecs.ts";
 
-export type {
-	ApiAccessTokenProvider,
-	ApiClientMetadata,
-	ApiClientMetadataProvider,
-	ApiClientPlatform,
-	ApiFetch,
-	ApiRequestOrigin,
-	InsecureTransportAuthorizer,
-	InsecureTransportPolicy,
-};
+export type ApiClientPlatform = "web" | "desktop" | "extension";
+
+export interface ApiClientMetadata {
+	id: string;
+	platform: ApiClientPlatform;
+	version: string;
+	/** What the page speaks. Without it the Server hears the language of the browser. */
+	language?: string;
+}
 
 export interface ApiClientOptions {
 	serverUrl: string;
-	insecureTransport?: InsecureTransportPolicy;
-	authorizeInsecureTransport?: InsecureTransportAuthorizer;
-	supportedApiMajors: readonly number[];
+	/** Asked before every request. Plain HTTP to another computer needs both permissions. */
+	authorizeInsecureTransport: () => Promise<
+		InsecureTransportPolicy | undefined
+	>;
 	fetch?: ApiFetch;
-	getAccessToken?: ApiAccessTokenProvider;
-	getClientMetadata: ApiClientMetadataProvider;
-	onSessionExpires?: (expiresAt: string) => void | Promise<void>;
-	onSessionRefreshRequired?: () => void | Promise<void>;
+	getClientMetadata: () => ApiClientMetadata;
 }
 
-export interface ApiClient {
-	readonly meta: {
-		get(): Promise<ApiMeta>;
-		negotiate(): Promise<ApiVersionNegotiation>;
-	};
-	readonly door: {
-		/** Gives this browser the cookie that opens the Server. */
-		open(secret: string): Promise<void>;
-		/** The whole address. Only somebody who came in already hears it. */
-		address(): Promise<ApiResult<ServerAddress>>;
-	};
-	readonly auth: {
-		registrationStatus(): Promise<ApiResult<RegistrationStatus>>;
-		checkEmail(input: EmailCheckInput): Promise<ApiResult<EmailCheckResponse>>;
-		startLogin(input: StartLoginInput): Promise<ApiResult<LoginAttempt>>;
-		finishLogin(
-			attemptId: string,
-			input: FinishLoginInput,
-		): Promise<ApiResult<FinishLoginResponse>>;
-		drainVaultKeys(
-			accessToken: string,
-			initialPage: ApiPage<AuthVaultKey>,
-			requestOrigin: ApiRequestOrigin,
-		): Promise<ApiResult<readonly AuthVaultKey[]>>;
-		me(): Promise<ApiResult<AuthUser>>;
-		sessions: {
-			list(): Promise<ApiResult<readonly Session[]>>;
-			refresh(): Promise<ApiResult<RefreshSessionResponse>>;
-			revoke(sessionId: string): Promise<ApiResult<unknown>>;
-			rename(
-				sessionId: string,
-				input: RenameSessionInput,
-			): Promise<ApiResult<unknown>>;
-		};
-	};
-	readonly vaults: {
-		list(): Promise<ApiResult<readonly Vault[]>>;
-		get(vaultId: string): Promise<ApiResult<VaultDetails>>;
-		create(
-			vaultId: string,
-			input: CreateVaultInput,
-			options: CreateVaultWriteOptions,
-		): Promise<ApiResult<CreateVaultResponse>>;
-		update(
-			vaultId: string,
-			input: UpdateVaultInput,
-			options?: ApiWriteOptions,
-		): Promise<ApiResult<UpdateVaultResponse>>;
-		remove(
-			vaultId: string,
-			options?: ApiWriteOptions,
-		): Promise<ApiResult<unknown>>;
-		setImage(vaultId: string, image: Blob): Promise<ApiResult<unknown>>;
-		removeImage(vaultId: string): Promise<ApiResult<unknown>>;
-		/** Import is one Operation, so the stable Operation ID is required, not optional. */
-		importItems(
-			vaultId: string,
-			input: BulkImportInput,
-			options: ApiWriteOptions & { readonly idempotencyKey: string },
-		): Promise<ApiResult<BulkImportResponse>>;
-		members: {
-			list(vaultId: string): Promise<ApiResult<readonly VaultMember[]>>;
-			add(
-				vaultId: string,
-				userId: string,
-				input: AddVaultMemberInput,
-				options?: ApiWriteOptions,
-			): Promise<ApiResult<unknown>>;
-			updateRole(
-				vaultId: string,
-				userId: string,
-				input: UpdateVaultMemberRoleInput,
-				options: ApiWriteOptions,
-			): Promise<ApiResult<unknown>>;
-		};
-	};
-	readonly items: {
-		listInVault(
-			vaultId: string,
-			page?: ApiPageRequest,
-		): Promise<ApiResult<readonly VaultItem[]>>;
-		/**
-		 * `GET /items/{itemId}` answers with `ItemResponseDto` — the item and nothing else.
-		 * Callers that want the Attachments use `items.listAttachments`.
-		 */
-		get(itemId: string): Promise<ApiResult<ItemPayload>>;
-		create(
-			vaultId: string,
-			itemId: string,
-			input: CreateItemInput,
-			options: CreateItemWriteOptions,
-		): Promise<ApiResult<ItemOperationOutcome>>;
-		update(
-			itemId: string,
-			input: UpdateItemInput,
-			options: ItemOperationWriteOptions,
-		): Promise<ApiResult<ItemOperationOutcome>>;
-		/** Changes nothing about the Item, so there is no version to name. */
-		setFavorite(
-			itemId: string,
-			input: FavoriteInput,
-			options: CreateItemWriteOptions,
-		): Promise<ApiResult<ItemOperationOutcome>>;
-		move(
-			itemId: string,
-			input: MoveItemInput,
-			options: ItemOperationWriteOptions,
-		): Promise<ApiResult<ItemOperationOutcome>>;
-		trash(
-			itemId: string,
-			options: ItemOperationWriteOptions,
-		): Promise<ApiResult<ItemOperationOutcome>>;
-		deletePermanently(
-			itemId: string,
-			options: ItemOperationWriteOptions,
-		): Promise<ApiResult<ItemOperationOutcome>>;
-		restore(
-			itemId: string,
-			options: ItemOperationWriteOptions,
-		): Promise<ApiResult<ItemOperationOutcome>>;
-	};
-	readonly operations: {
-		get(operationId: string): Promise<ApiResult<OperationOutcome>>;
-	};
-	readonly attachments: {
-		list(itemId: string): Promise<ApiResult<readonly Attachment[]>>;
-		create(
-			itemId: string,
-			input: CreateAttachmentInput,
-			options?: ApiWriteOptions,
-		): Promise<ApiResult<CreateAttachmentResponse>>;
-		update(
-			attachmentId: string,
-			input: UpdateAttachmentInput,
-			options?: ApiWriteOptions,
-		): Promise<ApiResult<unknown>>;
-		remove(
-			attachmentId: string,
-			options?: ApiWriteOptions,
-		): Promise<ApiResult<unknown>>;
-		createUpload(
-			itemId: string,
-			input: AttachmentUploadInput,
-		): Promise<ApiResult<AttachmentUpload>>;
-		createDownloadUrl(
-			attachmentId: string,
-		): Promise<ApiResult<AttachmentDownload>>;
-	};
-	readonly teams: {
-		current(): Promise<ApiResult<TeamSummary>>;
-		get(teamId: string): Promise<ApiResult<TeamDetails>>;
-		update(
-			teamId: string,
-			input: UpdateTeamInput,
-			options?: ApiWriteOptions,
-		): Promise<ApiResult<unknown>>;
-		invitations: {
-			list(teamId: string): Promise<ApiResult<readonly TeamInvitation[]>>;
-			send(
-				teamId: string,
-				input: SendTeamInvitationInput,
-			): Promise<ApiResult<SendTeamInvitationResponse>>;
-			cancel(
-				teamId: string,
-				invitationId: string,
-				options?: ApiWriteOptions,
-			): Promise<ApiResult<unknown>>;
-			resend(
-				teamId: string,
-				invitationId: string,
-			): Promise<ApiResult<ResendTeamInvitationResponse>>;
-			mine(): Promise<ApiResult<readonly PendingTeamInvitation[]>>;
-			acceptMine(
-				invitationId: string,
-			): Promise<ApiResult<AcceptTeamInvitationResponse>>;
-			declineMine(
-				invitationId: string,
-				options?: ApiWriteOptions,
-			): Promise<ApiResult<unknown>>;
-			public(token: string): Promise<ApiResult<PublicTeamInvitation>>;
-			acceptPublic(
-				token: string,
-			): Promise<ApiResult<AcceptTeamInvitationResponse>>;
-			declinePublic(
-				token: string,
-				options?: ApiWriteOptions,
-			): Promise<ApiResult<unknown>>;
-		};
-		members: {
-			list(teamId: string): Promise<ApiResult<readonly TeamMember[]>>;
-			access(
-				teamId: string,
-				userId: string,
-			): Promise<ApiResult<TeamMemberAccess>>;
-		};
-		vaults(teamId: string): Promise<ApiResult<readonly TeamVault[]>>;
-	};
-	readonly sync: {
-		bootstrap(
-			page: SyncBootstrapRequest,
-		): Promise<ApiResult<SyncBootstrapPage>>;
-		changes(input?: {
-			sinceId?: string;
-			vaultIds?: readonly string[];
-			limit?: number;
-		}): Promise<ApiResult<SyncChanges>>;
-		events(signal?: AbortSignal): Promise<Response>;
-	};
-	readonly share: {
-		list(itemId: string): Promise<ApiResult<Final.ShareLinkList>>;
-		remove(linkId: string): Promise<ApiResult<unknown>>;
-		accessLogs(
-			linkId: string,
-		): Promise<ApiResult<readonly Final.ShareAccessLog[]>>;
-		public(token: string): Promise<ApiResult<Final.PublicShareInfo>>;
-		access(token: string): Promise<ApiResult<Final.PublicShareAccess>>;
-		emailAccess(
-			token: string,
-			input: Final.EmailShareAccessInput,
-		): Promise<ApiResult<Final.PublicShareAccess>>;
-		verifyEmail(
-			token: string,
-			input: Final.EmailShareVerificationInput,
-		): Promise<ApiResult<Final.EmailShareVerification>>;
-	};
-	readonly travelMode: {
-		get(): Promise<ApiResult<Final.TravelMode>>;
-		enable(
-			input: Final.EnableTravelModeInput,
-		): Promise<ApiResult<Final.TravelMode>>;
-		disable(
-			input: Final.DisableTravelModeInput,
-		): Promise<ApiResult<Final.TravelMode>>;
-	};
-	readonly audit: {
-		list(
-			input?: Final.AuditEventsRequest,
-		): Promise<ApiResult<Final.AuditEvents>>;
-	};
+export type ApiClient = ReturnType<typeof createApiClient>;
+
+async function answered<T>(
+	request: Promise<{ data?: T; error?: unknown; response: Response }>,
+): Promise<{ data: T }> {
+	const { data, error, response } = await request;
+	if (!response.ok) throw await normalizeApiError(response, Date.now(), error);
+	return { data: data as T };
 }
 
-function object(value: unknown, path: string): Record<string, unknown> {
-	if (typeof value !== "object" || value === null || Array.isArray(value)) {
-		throw new TypeError(`${path} must be an object.`);
+/** The questions of a page that need no Account. Core asks everything else, because it holds the Session. */
+export function createApiClient(options: ApiClientOptions) {
+	const { url, isRemoteHttp } = classifyHttpServerUrl(options.serverUrl);
+	if (url.search || url.hash) {
+		throw new TypeError("API base URL must not include a query or fragment.");
 	}
-	return value as Record<string, unknown>;
-}
-
-function string(value: unknown, path: string): string {
-	if (typeof value !== "string" || value.length === 0) {
-		throw new TypeError(`${path} must be a non-empty string.`);
-	}
-	return value;
-}
-
-function boolean(value: unknown, path: string): boolean {
-	if (typeof value !== "boolean") {
-		throw new TypeError(`${path} must be a boolean.`);
-	}
-	return value;
-}
-
-function writeHeaders(
-	options: ApiWriteOptions | undefined,
-): HeadersInit | undefined {
-	if (!options) return undefined;
-	const headers = new Headers();
-	if (options.etag) headers.set("If-Match", options.etag);
-	if (options.idempotencyKey) {
-		headers.set("Idempotency-Key", options.idempotencyKey);
-	}
-	return headers;
-}
-
-/**
- * The two headers an Item mutation Operation must carry.
- *
- * `If-Match` is the concurrency precondition and `Idempotency-Key` is the stable Operation ID.
- * Both are required by the Server, so neither is optional here.
- */
-function itemOperationHeaderParams(options: ItemOperationWriteOptions): {
-	header: { "If-Match": string; "Idempotency-Key": string };
-} {
-	return {
-		header: {
-			"If-Match": options.etag,
-			"Idempotency-Key": options.idempotencyKey,
+	const send = reachingServer(options.fetch ?? ((it) => globalThis.fetch(it)));
+	const http = createClient<paths>({
+		baseUrl: url.toString().replace(/\/$/, ""),
+		async fetch(request) {
+			const policy = await options.authorizeInsecureTransport();
+			if (
+				isRemoteHttp &&
+				!(policy?.operatorEnabled && policy.accountConfirmed)
+			) {
+				throw new TypeError(
+					"Remote HTTP requires operator enablement and per-account confirmation.",
+				);
+			}
+			return send(request);
 		},
-	};
-}
+	});
+	http.use({
+		onRequest({ request }) {
+			// Set in place: `new Request(request, ...)` turns the body into a stream, and WebKit cannot
+			// upload a streamed request body.
+			const { id, platform, version, language } = options.getClientMetadata();
+			request.headers.set("Bittery-Client-Id", id);
+			request.headers.set("Bittery-Client-Platform", platform);
+			request.headers.set("Bittery-Client-Version", version);
+			if (language) request.headers.set("Accept-Language", language);
+			return request;
+		},
+	});
 
-function validateLoginAttempt(value: unknown): LoginAttempt {
-	const attempt = object(value, "/loginAttempt");
-	string(attempt.attemptId, "/loginAttempt/attemptId");
-	string(attempt.salt, "/loginAttempt/salt");
-	string(attempt.serverPublicKey, "/loginAttempt/serverPublicKey");
-	object(attempt.kdfParams, "/loginAttempt/kdfParams");
-	return value as LoginAttempt;
-}
-
-function validateFinishLogin(value: unknown): FinishLoginResponse {
-	const login = object(value, "/finishLogin");
-	string(login.token, "/finishLogin/token");
-	string(login.sessionId, "/finishLogin/sessionId");
-	parseRfc3339Utc(login.expiresAt, "/finishLogin/expiresAt");
-	string(login.serverProof, "/finishLogin/serverProof");
-	object(login.user, "/finishLogin/user");
-	validateVaultKeyPage(login.vaultKeys, "/finishLogin/vaultKeys");
-	return value as FinishLoginResponse;
-}
-
-function validateVaultKeyPage(
-	value: unknown,
-	path: string,
-): ApiPage<AuthVaultKey> {
-	const page = object(value, path);
-	if (!Array.isArray(page.items)) {
-		throw new TypeError(`${path}/items must be an array.`);
-	}
-	boolean(page.hasMore, `${path}/hasMore`);
-	if (page.nextCursor !== undefined && page.nextCursor !== null) {
-		string(page.nextCursor, `${path}/nextCursor`);
-	}
-	return value as ApiPage<AuthVaultKey>;
-}
-
-function validateBootstrap(value: unknown): SyncBootstrapPage {
-	const page = object(value, "/sync/bootstrap");
-	const phase = string(page.phase, "/sync/bootstrap/phase");
-	if (phase === "vaults") {
-		if (!Array.isArray(page.vaults)) {
-			throw new TypeError("/sync/bootstrap/vaults must be an array.");
-		}
-		if (page.items !== undefined) {
-			throw new TypeError(
-				"/sync/bootstrap/items must be absent during vaults.",
-			);
-		}
-	} else if (phase === "items") {
-		if (!Array.isArray(page.items)) {
-			throw new TypeError("/sync/bootstrap/items must be an array.");
-		}
-		if (page.vaults !== undefined) {
-			throw new TypeError(
-				"/sync/bootstrap/vaults must be absent during items.",
-			);
-		}
-	} else {
-		throw new TypeError('/sync/bootstrap/phase must be "vaults" or "items".');
-	}
-	boolean(page.hasMore, "/sync/bootstrap/hasMore");
-	if (page.nextCursor !== undefined && page.nextCursor !== null) {
-		string(page.nextCursor, "/sync/bootstrap/nextCursor");
-	}
-	const cursor = object(page.syncCursor, "/sync/bootstrap/syncCursor");
-	string(cursor.id, "/sync/bootstrap/syncCursor/id");
-	return value as SyncBootstrapPage;
-}
-
-function validateSyncChanges(value: unknown): SyncChanges {
-	const page = object(value, "/sync/changes");
-	if (!Array.isArray(page.events)) {
-		throw new TypeError("/sync/changes/events must be an array.");
-	}
-	boolean(page.hasMore, "/sync/changes/hasMore");
-	boolean(page.requiresFullRefresh, "/sync/changes/requiresFullRefresh");
-	boolean(page.wasRestored, "/sync/changes/wasRestored");
-	const cursor = object(page.cursor, "/sync/changes/cursor");
-	string(cursor.id, "/sync/changes/cursor/id");
 	return {
-		...(value as Omit<SyncChanges, "events">),
-		events: page.events.map((event, index) => {
-			const parsed = object(event, `/sync/changes/events/${index}`);
-			string(parsed.id, `/sync/changes/events/${index}/id`);
-			return {
-				...(event as Omit<SyncEvent, "timestamp">),
-				timestamp: parseDecimalString(
-					parsed.timestamp,
-					`/sync/changes/events/${index}/timestamp`,
-				),
-			};
-		}),
-	};
-}
-
-function validateSessions(value: unknown): readonly Session[] {
-	if (!Array.isArray(value)) {
-		throw new TypeError("/sessions must be an array.");
-	}
-	return value.map((entry, index) => {
-		const session = object(entry, `/sessions/${index}`);
-		return {
-			...(entry as Omit<Session, "createdAt" | "lastActiveAt">),
-			createdAt: parseRfc3339Utc(
-				session.createdAt,
-				`/sessions/${index}/createdAt`,
-			),
-			lastActiveAt: parseRfc3339Utc(
-				session.lastActiveAt,
-				`/sessions/${index}/lastActiveAt`,
-			),
-		};
-	});
-}
-
-/**
- * The facade is deliberately the only public transport entry point, so clients cannot
- * couple screens to generated paths or openapi-fetch's request shape.
- */
-export function createApiClient(options: ApiClientOptions): ApiClient {
-	const transport = createApiTransport({
-		baseUrl: options.serverUrl,
-		insecureTransport: options.insecureTransport,
-		authorizeInsecureTransport: options.authorizeInsecureTransport,
-		fetch: options.fetch,
-		getAccessToken: options.getAccessToken,
-		getClientMetadata: options.getClientMetadata,
-		onSessionExpires: options.onSessionExpires,
-		onSessionRefreshRequired: options.onSessionRefreshRequired,
-	});
-
-	async function call<
-		Method extends ApiHttpMethod,
-		Path extends ApiTransportPath<Method>,
-	>(
-		method: Method,
-		path: Path,
-		...request: ApiTransportRequestArguments<Method, Path>
-	): Promise<ApiResult<ApiTransportData<Method, Path>>> {
-		const result = await transport.request(method, path, ...request);
-		return {
-			data: result.data,
-			etag: result.etag,
-			requestId: result.requestId,
-		};
-	}
-
-	async function itemOperationCall(
-		response: Promise<ApiResult<OperationOutcome>>,
-	): Promise<ApiResult<ItemOperationOutcome>> {
-		const result = await response;
-		switch (result.data.kind) {
-			case "create_item":
-			case "update_item":
-			case "set_item_favorite":
-			case "trash_item":
-			case "restore_item":
-			case "move_item":
-			case "permanently_delete_item":
-				return { ...result, data: result.data };
-			case "create_share":
-			case "create_vault":
-			case "update_vault":
-			case "delete_vault":
-			case "import_items":
-				throw new TypeError(
-					"An Item mutation returned a non-Item Operation outcome.",
-				);
-		}
-	}
-
-	type PaginatedPath = {
-		[Path in ApiTransportPath<"GET">]: ApiTransportData<"GET", Path> extends {
-			items: readonly unknown[];
-			hasMore: boolean;
-			nextCursor?: string | null;
-		}
-			? Path
-			: never;
-	}[ApiTransportPath<"GET">];
-	type PageItem<Path extends PaginatedPath> =
-		ApiTransportData<"GET", Path> extends { items: readonly (infer Item)[] }
-			? Item
-			: never;
-	type Page<Path extends PaginatedPath> = {
-		items: readonly PageItem<Path>[];
-		hasMore: boolean;
-		nextCursor?: string | null;
-	};
-
-	async function drainPages<Path extends PaginatedPath>(
-		path: Path,
-		...requestArguments: ApiTransportRequestArguments<"GET", Path>
-	): Promise<ApiResult<readonly PageItem<Path>[]>> {
-		const request = requestArguments[0];
-		const query = (request?.params?.query ?? {}) as Record<string, unknown>;
-		let cursor = typeof query.cursor === "string" ? query.cursor : undefined;
-		let latest: ApiResult<ApiTransportData<"GET", Path>> | undefined;
-		const items: PageItem<Path>[] = [];
-		const seenCursors = new Set<string>();
-
-		do {
-			const pageRequest = {
-				...request,
-				params: {
-					...request?.params,
-					query: { ...query, cursor },
-				},
-			} as Exclude<ApiTransportRequest<"GET", Path>, undefined>;
-			latest = await call(
-				"GET",
-				path,
-				...([pageRequest] as ApiTransportRequestArguments<"GET", Path>),
-			);
-			const page = latest.data as Page<Path>;
-			items.push(...(page.items as readonly PageItem<Path>[]));
-			const nextCursor = page.nextCursor ?? undefined;
-			if (page.hasMore && !nextCursor) {
-				throw new TypeError(`${path} returned hasMore without a nextCursor.`);
-			}
-			if (nextCursor && seenCursors.has(nextCursor)) {
-				throw new TypeError(`${path} returned a repeated nextCursor.`);
-			}
-			if (nextCursor) {
-				seenCursors.add(nextCursor);
-			}
-			cursor = page.hasMore ? nextCursor : undefined;
-		} while (cursor);
-
-		return {
-			data: items,
-			etag: latest?.etag ?? null,
-			requestId: latest?.requestId ?? null,
-		};
-	}
-
-	async function drainIssuedVaultKeys(
-		accessToken: string,
-		initialPage: ApiPage<AuthVaultKey>,
-		requestOrigin: ApiRequestOrigin,
-	): Promise<ApiResult<readonly AuthVaultKey[]>> {
-		const items = [...initialPage.items];
-		let cursor = initialPage.hasMore
-			? (initialPage.nextCursor ?? undefined)
-			: undefined;
-		if (initialPage.hasMore && !cursor) {
-			throw new TypeError(
-				"/finishLogin/vaultKeys returned hasMore without a nextCursor.",
-			);
-		}
-		const seenCursors = new Set<string>();
-		let latest: ApiResult<ApiPage<AuthVaultKey>> | undefined;
-		while (cursor) {
-			if (seenCursors.has(cursor)) {
-				throw new TypeError(
-					"/api/v1/users/me/vault-keys returned a repeated nextCursor.",
-				);
-			}
-			seenCursors.add(cursor);
-			const wirePage = await call("GET", "/api/v1/users/me/vault-keys", {
-				headers: new Headers({
-					...Object.fromEntries(requestOriginHeaders(requestOrigin)),
-					Authorization: `Bearer ${accessToken}`,
-				}),
-				params: { query: { cursor } },
-			});
-			latest = wirePage;
-			const page = validateVaultKeyPage(wirePage.data, "/users/me/vault-keys");
-			items.push(...page.items);
-			cursor = page.hasMore ? (page.nextCursor ?? undefined) : undefined;
-			if (page.hasMore && !cursor) {
-				throw new TypeError(
-					"/api/v1/users/me/vault-keys returned hasMore without a nextCursor.",
-				);
-			}
-		}
-		return {
-			data: items,
-			etag: latest?.etag ?? null,
-			requestId: latest?.requestId ?? null,
-		};
-	}
-
-	async function getMetadata(): Promise<ApiMeta> {
-		const result = await transport.getApiMetadata();
-		return parseApiMeta(result.data);
-	}
-
-	const client: ApiClient = {
 		meta: {
-			get: getMetadata,
-			async negotiate() {
-				return negotiateApiVersion(
-					await getMetadata(),
-					options.supportedApiMajors,
-				);
-			},
+			get: async () =>
+				parseApiMeta((await answered(http.GET("/api/meta"))).data),
 		},
 		door: {
-			async open(secret) {
-				await call("POST", "/api/v1/door", {
-					headers: { "Bittery-Door": secret },
-				});
+			/** Gives this browser the cookie that opens the Server. */
+			async open(secret: string): Promise<void> {
+				const headers = { "Bittery-Door": secret };
+				await answered(http.POST("/api/v1/door", { headers }));
 			},
-			address: () => call("GET", "/api/v1/door"),
+			/** The whole address. Only somebody who came in already hears it. */
+			address: () => answered(http.GET("/api/v1/door")),
 		},
 		auth: {
-			registrationStatus: () => call("GET", "/api/v1/auth/registration-status"),
-			checkEmail: (input) =>
-				call("POST", "/api/v1/auth/email-checks", { body: input }),
-			async startLogin(input) {
-				const result = await call("POST", "/api/v1/auth/login-attempts", {
-					body: input,
-				});
-				return { ...result, data: validateLoginAttempt(result.data) };
-			},
-			async finishLogin(attemptId, input) {
-				const result = await call(
-					"POST",
-					"/api/v1/auth/login-attempts/{attemptId}/finish",
-					{ params: { path: { attemptId } }, body: input },
-				);
-				return { ...result, data: validateFinishLogin(result.data) };
-			},
-			drainVaultKeys: drainIssuedVaultKeys,
-			me: () => call("GET", "/api/v1/users/me"),
-			sessions: {
-				async list() {
-					const result = await drainPages("/api/v1/sessions");
-					return { ...result, data: validateSessions(result.data) };
-				},
-				refresh: () => call("POST", "/api/v1/sessions/current/refresh"),
-				revoke: (sessionId) =>
-					call("DELETE", "/api/v1/sessions/{sessionId}", {
-						params: { path: { sessionId } },
-					}),
-				rename: (sessionId, input) =>
-					call("PATCH", "/api/v1/sessions/{sessionId}", {
-						params: { path: { sessionId } },
-						body: input,
-					}),
-			},
-		},
-		vaults: {
-			list: () => drainPages("/api/v1/vaults"),
-			get: (vaultId) =>
-				call("GET", "/api/v1/vaults/{vaultId}", {
-					params: { path: { vaultId } },
-				}),
-			async create(vaultId, input, write) {
-				const result = await call("PUT", "/api/v1/vaults/{vaultId}", {
-					params: {
-						path: { vaultId },
-						header: { "Idempotency-Key": write.idempotencyKey },
-					},
-					body: input,
-					headers: writeHeaders(write),
-				});
-				if (result.data.kind !== "create_vault") {
-					throw new TypeError("Create Vault returned another Operation kind.");
-				}
-				return { ...result, data: result.data };
-			},
-			update: (vaultId, input, write) =>
-				call("PATCH", "/api/v1/vaults/{vaultId}", {
-					params: { path: { vaultId } },
-					body: input,
-					headers: writeHeaders(write),
-				}),
-			remove: (vaultId, write) =>
-				call("DELETE", "/api/v1/vaults/{vaultId}", {
-					params: { path: { vaultId } },
-					headers: writeHeaders(write),
-				}),
-			setImage: (vaultId, image) =>
-				call("PUT", "/api/v1/vaults/{vaultId}/image", {
-					params: { path: { vaultId } },
-					body: image,
-					bodySerializer: () => image,
-					headers: { "Content-Type": "application/octet-stream" },
-				}),
-			removeImage: (vaultId) =>
-				call("DELETE", "/api/v1/vaults/{vaultId}/image", {
-					params: { path: { vaultId } },
-				}),
-			importItems: (vaultId, input, write) =>
-				call("POST", "/api/v1/vaults/{vaultId}/item-imports", {
-					params: {
-						path: { vaultId },
-						header: { "Idempotency-Key": write.idempotencyKey },
-					},
-					body: input,
-					headers: writeHeaders(write),
-				}),
-			members: {
-				list: (vaultId) =>
-					drainPages("/api/v1/vaults/{vaultId}/members", {
-						params: { path: { vaultId } },
-					}),
-				add: (vaultId, userId, input, write) =>
-					call("PUT", "/api/v1/vaults/{vaultId}/members/{userId}", {
-						params: { path: { vaultId, userId } },
-						body: input,
-						headers: writeHeaders(write),
-					}),
-				updateRole: (vaultId, userId, input, write) =>
-					call("PATCH", "/api/v1/vaults/{vaultId}/members/{userId}", {
-						params: { path: { vaultId, userId } },
-						body: input,
-						headers: writeHeaders(write),
-					}),
-			},
-		},
-		items: {
-			listInVault: (vaultId, page) =>
-				drainPages("/api/v1/vaults/{vaultId}/items", {
-					params: { path: { vaultId }, query: page },
-				}),
-			get: (itemId) =>
-				call("GET", "/api/v1/items/{itemId}", { params: { path: { itemId } } }),
-			create: (vaultId, itemId, input, write) =>
-				itemOperationCall(
-					call("PUT", "/api/v1/vaults/{vaultId}/items/{itemId}", {
-						params: {
-							path: { vaultId, itemId },
-							header: { "Idempotency-Key": write.idempotencyKey },
-						},
-						body: input,
-						headers: writeHeaders(write),
-					}),
-				),
-			update: (itemId, input, write) =>
-				itemOperationCall(
-					call("PATCH", "/api/v1/items/{itemId}", {
-						params: { path: { itemId }, ...itemOperationHeaderParams(write) },
-						body: input,
-						headers: writeHeaders(write),
-					}),
-				),
-			setFavorite: (itemId, input, write) =>
-				itemOperationCall(
-					call("PATCH", "/api/v1/items/{itemId}/favorite", {
-						params: {
-							path: { itemId },
-							header: { "Idempotency-Key": write.idempotencyKey },
-						},
-						body: input,
-						headers: writeHeaders(write),
-					}),
-				),
-			move: (itemId, input, write) =>
-				itemOperationCall(
-					call("POST", "/api/v1/items/{itemId}/moves", {
-						params: { path: { itemId }, ...itemOperationHeaderParams(write) },
-						body: input,
-						headers: writeHeaders(write),
-					}),
-				),
-			trash: (itemId, write) =>
-				itemOperationCall(
-					call("DELETE", "/api/v1/items/{itemId}", {
-						params: { path: { itemId }, ...itemOperationHeaderParams(write) },
-						headers: writeHeaders(write),
-					}),
-				),
-			deletePermanently: (itemId, write) =>
-				itemOperationCall(
-					call("DELETE", "/api/v1/items/{itemId}/permanent", {
-						params: { path: { itemId }, ...itemOperationHeaderParams(write) },
-						headers: writeHeaders(write),
-					}),
-				),
-			restore: (itemId, write) =>
-				itemOperationCall(
-					call("POST", "/api/v1/items/{itemId}/restore", {
-						params: { path: { itemId }, ...itemOperationHeaderParams(write) },
-						headers: writeHeaders(write),
-					}),
-				),
-		},
-		operations: {
-			get: (operationId) =>
-				call("GET", "/api/v1/operations/{operationId}", {
-					params: { path: { operationId } },
-				}),
-		},
-		attachments: {
-			list: (itemId) =>
-				drainPages("/api/v1/items/{itemId}/attachments", {
-					params: { path: { itemId } },
-				}),
-			create: (itemId, input, write) =>
-				call("POST", "/api/v1/items/{itemId}/attachments", {
-					params: { path: { itemId } },
-					body: input,
-					headers: writeHeaders(write),
-				}),
-			update: (attachmentId, input, write) =>
-				call("PATCH", "/api/v1/attachments/{attachmentId}", {
-					params: { path: { attachmentId } },
-					body: input,
-					headers: writeHeaders(write),
-				}),
-			remove: (attachmentId, write) =>
-				call("DELETE", "/api/v1/attachments/{attachmentId}", {
-					params: { path: { attachmentId } },
-					headers: writeHeaders(write),
-				}),
-			createUpload: (itemId, input) =>
-				call("POST", "/api/v1/items/{itemId}/attachment-uploads", {
-					params: { path: { itemId } },
-					body: input,
-				}),
-			createDownloadUrl: (attachmentId) =>
-				call("POST", "/api/v1/attachments/{attachmentId}/download-urls", {
-					params: { path: { attachmentId } },
-				}),
+			registrationStatus: () =>
+				answered(http.GET("/api/v1/auth/registration-status")),
+			checkEmail: (body: { email: string }) =>
+				answered(http.POST("/api/v1/auth/email-checks", { body })),
 		},
 		teams: {
-			current: () => call("GET", "/api/v1/teams/current"),
-			get: (teamId) =>
-				call("GET", "/api/v1/teams/{teamId}", {
-					params: { path: { teamId } },
-				}),
-			update: (teamId, input, write) =>
-				call("PATCH", "/api/v1/teams/{teamId}", {
-					params: { path: { teamId } },
-					body: input,
-					headers: writeHeaders(write),
-				}),
 			invitations: {
-				list: (teamId) =>
-					drainPages("/api/v1/teams/{teamId}/invitations", {
-						params: { path: { teamId } },
-					}),
-				send: (teamId, input) =>
-					call("POST", "/api/v1/teams/{teamId}/invitations", {
-						params: { path: { teamId } },
-						body: input,
-					}),
-				cancel: (teamId, invitationId, write) =>
-					call("DELETE", "/api/v1/teams/{teamId}/invitations/{invitationId}", {
-						params: { path: { teamId, invitationId } },
-						headers: writeHeaders(write),
-					}),
-				resend: (teamId, invitationId) =>
-					call(
-						"POST",
-						"/api/v1/teams/{teamId}/invitations/{invitationId}/resend",
-						{
-							params: { path: { teamId, invitationId } },
-						},
+				public: (token: string) =>
+					answered(
+						http.POST("/api/v1/public/team-invitations/details", {
+							body: { token },
+						}),
 					),
-				mine: () => drainPages("/api/v1/users/me/team-invitations"),
-				acceptMine: (invitationId) =>
-					call(
-						"POST",
-						"/api/v1/users/me/team-invitations/{invitationId}/accept",
-						{
-							params: { path: { invitationId } },
-						},
+				declinePublic: (token: string) =>
+					answered(
+						http.POST("/api/v1/public/team-invitations/decline", {
+							body: { token },
+						}),
 					),
-				declineMine: (invitationId, write) =>
-					call(
-						"POST",
-						"/api/v1/users/me/team-invitations/{invitationId}/decline",
-						{
-							params: { path: { invitationId } },
-							headers: writeHeaders(write),
-						},
-					),
-				public: (token) =>
-					call("POST", "/api/v1/public/team-invitations/details", {
-						body: { token },
-					}),
-				acceptPublic: (token) =>
-					call("POST", "/api/v1/public/team-invitations/accept", {
-						body: { token },
-					}),
-				declinePublic: (token, write) =>
-					call("POST", "/api/v1/public/team-invitations/decline", {
-						body: { token },
-						headers: writeHeaders(write),
-					}),
 			},
-			members: {
-				list: (teamId) =>
-					drainPages("/api/v1/teams/{teamId}/members", {
-						params: { path: { teamId } },
-					}),
-				access: (teamId, userId) =>
-					call("GET", "/api/v1/teams/{teamId}/members/{userId}/access", {
-						params: { path: { teamId, userId } },
-					}),
-			},
-			vaults: (teamId) =>
-				drainPages("/api/v1/teams/{teamId}/vaults", {
-					params: { path: { teamId } },
-				}),
-		},
-		sync: {
-			async bootstrap(page) {
-				const result = await call("GET", "/api/v1/sync/bootstrap", {
-					params: { query: page },
-				});
-				return { ...result, data: validateBootstrap(result.data) };
-			},
-			async changes(input) {
-				const result = await call("GET", "/api/v1/sync/changes", {
-					params: { query: input },
-				});
-				return { ...result, data: validateSyncChanges(result.data) };
-			},
-			events: (signal) => transport.openSyncEvents(signal),
 		},
 		share: {
-			list: (itemId) =>
-				call("GET", "/api/v1/items/{itemId}/share-links", {
-					params: { path: { itemId } },
-				}),
-			remove: (linkId) =>
-				call("DELETE", "/api/v1/share-links/{linkId}", {
-					params: { path: { linkId } },
-				}),
-			accessLogs: (linkId) =>
-				drainPages("/api/v1/share-links/{linkId}/access-logs", {
-					params: { path: { linkId } },
-				}),
-			public: (token) =>
-				call("GET", "/api/v1/public/share-links/{token}", {
-					params: { path: { token } },
-				}),
-			access: (token) =>
-				call("POST", "/api/v1/public/share-links/{token}/accesses", {
-					params: { path: { token } },
-				}),
-			emailAccess: (token, input) =>
-				call("POST", "/api/v1/public/share-links/{token}/email-accesses", {
-					params: { path: { token } },
-					body: input,
-				}),
-			verifyEmail: (token, input) =>
-				call("POST", "/api/v1/public/share-links/{token}/email-verifications", {
-					params: { path: { token } },
-					body: input,
-				}),
-		},
-		travelMode: {
-			get: () => call("GET", "/api/v1/travel-mode"),
-			enable: (input) =>
-				call("POST", "/api/v1/travel-mode/enable", { body: input }),
-			disable: (input) =>
-				call("POST", "/api/v1/travel-mode/disable", { body: input }),
-		},
-		audit: {
-			list: (input) =>
-				call("GET", "/api/v1/audit-events", { params: { query: input } }),
+			public: (token: string) =>
+				answered(
+					http.GET("/api/v1/public/share-links/{token}", {
+						params: { path: { token } },
+					}),
+				),
+			access: (token: string) =>
+				answered(
+					http.POST("/api/v1/public/share-links/{token}/accesses", {
+						params: { path: { token } },
+					}),
+				),
+			emailAccess: (token: string, body: { email: string; code: string }) =>
+				answered(
+					http.POST("/api/v1/public/share-links/{token}/email-accesses", {
+						params: { path: { token } },
+						body,
+					}),
+				),
+			verifyEmail: (token: string, body: { email: string }) =>
+				answered(
+					http.POST("/api/v1/public/share-links/{token}/email-verifications", {
+						params: { path: { token } },
+						body,
+					}),
+				),
 		},
 	};
-
-	return client;
 }

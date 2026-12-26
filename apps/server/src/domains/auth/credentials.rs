@@ -2,7 +2,7 @@ use super::{
     bad_request_handler_error,
     email::deliver_email_changed_notice,
     enforce_window_limit, hash_normalized_email, recovery_key_proof_hash, validate_hex_string,
-    validate_resource_id, validated_name,
+    validate_own_keys, validate_resource_id, validated_name,
     verification_code::{
         LockoutVerificationCodeOutcome, VerificationCodeService, VerificationPurpose,
     },
@@ -111,6 +111,7 @@ pub(crate) async fn update_email(
     validate_hex_string(&input.srp_verifier, "Invalid SRP verifier")?;
     let kdf_profile = ValidatedKdfProfile::try_from(&input.kdf_params)?;
     validate_encrypted_vault_keys(&input.encrypted_vault_keys)?;
+    validate_own_keys(&[&input.encrypted_private_key], &[])?;
     let new_email = validated_email(&input.new_email)?;
     // A wrong code is counted here, where no later failure takes that back.
     let verification_id = if app_state.config.sends_mail() {
@@ -193,6 +194,7 @@ pub(crate) async fn change_password(
     validate_hex_string(&input.srp_verifier, "Invalid SRP verifier")?;
     let kdf_profile = ValidatedKdfProfile::try_from(&input.kdf_params)?;
     validate_encrypted_vault_keys(&input.encrypted_vault_keys)?;
+    validate_own_keys(&[&input.encrypted_private_key], &[])?;
 
     update_user_password_data(&app_state.db_pool, session, &input, kdf_profile).await?;
     app_state.notify_sessions_ended(&session.user_id);
@@ -210,6 +212,7 @@ pub(crate) async fn regenerate_secret_key(
     validate_hex_string(&input.srp_verifier, "Invalid SRP verifier")?;
     let kdf_profile = ValidatedKdfProfile::try_from(&input.kdf_params)?;
     validate_encrypted_vault_keys(&input.encrypted_vault_keys)?;
+    validate_own_keys(&[&input.encrypted_private_key], &[&input.secret_key_hint])?;
 
     update_user_secret_key_data(&app_state.db_pool, session, &input, kdf_profile).await?;
     app_state.notify_sessions_ended(&session.user_id);
@@ -222,6 +225,7 @@ pub(crate) async fn store_recovery_key(
     input: StoreRecoveryKeyInput,
 ) -> Result<LogoutResponse, AppError> {
     require_recent_sign_in(session.password_proved_at)?;
+    validate_own_keys(&[&input.encrypted_master_key], &[&input.recovery_key_hint])?;
     store_recovery_key_data(&app_state.db_pool, session, &input).await?;
     Ok(LogoutResponse { success: true })
 }

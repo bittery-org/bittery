@@ -7,6 +7,7 @@ use time::OffsetDateTime;
 
 use crate::{
     db::enums::{TeamRole, TeamType, VaultRole, VaultType},
+    db::pages::Page,
     domains::sessions::service::{format_rfc3339, RequestMetadata},
     error::AppError,
     shapes::{me_shape, reset_password_shape},
@@ -157,8 +158,7 @@ pub struct AuthSessionUserResponse {
     pub role: TeamRole,
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub struct AuthVaultKeyResponse {
     pub vault_id: String,
     pub vault_name: String,
@@ -168,27 +168,18 @@ pub struct AuthVaultKeyResponse {
     pub encrypted_vault_key: String,
     pub key_version: i32,
     pub role: VaultRole,
-    #[serde(skip)]
     pub created_at: OffsetDateTime,
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AuthVaultKeyPage {
-    pub items: Vec<AuthVaultKeyResponse>,
-    pub has_more: bool,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SignupResponse {
+#[derive(Debug, Clone)]
+pub(crate) struct SignupResponse {
     pub success: bool,
     pub user_id: String,
     pub token: String,
     pub session_id: String,
     pub expires_at: String,
     pub user: AuthSessionUserResponse,
-    pub vault_keys: AuthVaultKeyPage,
+    pub vault_keys: Page<AuthVaultKeyResponse>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -240,15 +231,14 @@ pub struct LoginUserResponse {
     pub team_avatar_url: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FinishLoginResponse {
+#[derive(Debug, Clone)]
+pub(crate) struct FinishLoginResponse {
     pub token: String,
     pub session_id: String,
     pub expires_at: String,
     pub server_proof: String,
     pub user: LoginUserResponse,
-    pub vault_keys: AuthVaultKeyPage,
+    pub vault_keys: Page<AuthVaultKeyResponse>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -413,9 +403,9 @@ pub(crate) use registration::{check_email, registration_status, signup, signup_w
 #[cfg(test)]
 use registration::{deterministic_fake_hint, validate_token};
 pub(crate) use request_context::client_ip_address;
-pub use request_context::request_context_middleware;
 #[cfg(test)]
 use request_context::{header_value, parse_bearer_token};
+pub use request_context::{request_context_middleware, RequestTurns};
 
 fn request_ip_key(request: &RequestMetadata) -> String {
     rate_limit::address_key(request.ip_address.as_deref())
@@ -453,12 +443,24 @@ fn encode_hs256_token(
         })
 }
 
+/// The largest number that a sign-in or a verifier can have, in the group of 4096 bits.
+const HEX_MAX_CHARS: usize = 1024;
+
 fn validate_hex_string(value: &str, message: &str) -> Result<(), AppError> {
     if value.is_empty()
+        || value.len() > HEX_MAX_CHARS
         || !value.len().is_multiple_of(2)
         || !value.chars().all(|character| character.is_ascii_hexdigit())
     {
         return Err(bad_request_handler_error(message));
+    }
+    Ok(())
+}
+
+/// The keys of a person are a few kilobytes long, and a hint is the start of one. Others load some of them.
+fn validate_own_keys(keys: &[&str], hints: &[&str]) -> Result<(), AppError> {
+    if keys.iter().any(|key| key.len() > 16 * 1024) || hints.iter().any(|hint| hint.len() > 64) {
+        return Err(bad_request_handler_error("A key or a hint is too long"));
     }
     Ok(())
 }

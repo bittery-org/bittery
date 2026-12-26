@@ -1,23 +1,19 @@
 mod mutations;
 pub(crate) use mutations::{
-    delete_vault, execute_delete_vault_operation, execute_update_vault_operation,
-    remove_vault_image, set_vault_image, update_vault, ConfirmedContent, DeleteVaultOperationInput,
-    UpdateVaultOperationInput,
+    execute_delete_vault_operation, execute_update_vault_operation, remove_vault_image,
+    set_vault_image, ConfirmedContent, DeleteVaultOperationInput, UpdateVaultOperationInput,
 };
 use serde_json::json;
 use sqlx::{query, query_as, query_scalar, PgPool, Postgres, Transaction};
 use time::OffsetDateTime;
 
-use super::pagination::{bounded_page_ids, ItemPageWeight, VAULT_PAGE_QUERY_BYTES};
 use super::{access::load_vault_access, travel_mode::take_along};
 use super::{
-    ByteBoundedPage, ConvertVaultTypeInput, CreateVaultInput, SuccessResponse, UpdateVaultInput,
-    UpdateVaultResponse, VaultDetailsResponse, VaultIdInput, VaultListEntryResponse,
+    ConvertVaultTypeInput, CreateVaultInput, SuccessResponse, UpdateVaultInput,
     VAULT_ICON_MAX_CHARS, VAULT_NAME_MAX_CHARS, VAULT_NAME_MIN_CHARS, VAULT_SHORT_FORM_MAX_CHARS,
     VAULT_SHORT_FORM_MIN_CHARS,
 };
 use crate::{
-    config::format_timestamp,
     db::enums::{
         OperationKind, OperationRejectionCode, SyncEntityType, SyncEventType, VaultColor,
         VaultRole, VaultType,
@@ -46,31 +42,6 @@ pub(crate) struct CreateVaultOperationInput {
 }
 
 #[derive(Debug, sqlx::FromRow)]
-struct DbVaultListRow {
-    id: String,
-    name: String,
-    vault_type: VaultType,
-    icon: Option<String>,
-    image_key: Option<String>,
-    role: VaultRole,
-    encrypted_vault_key: String,
-    key_version: i32,
-    created_by_id: String,
-    item_count: i64,
-}
-#[derive(Debug, sqlx::FromRow)]
-struct DbVaultGetRow {
-    id: String,
-    name: String,
-    vault_type: VaultType,
-    icon: Option<String>,
-    image_key: Option<String>,
-    user_role: VaultRole,
-    item_count: i64,
-    member_count: i64,
-    created_at: OffsetDateTime,
-}
-#[derive(Debug, sqlx::FromRow)]
 pub(super) struct DbVaultOwnerAccessRow {
     pub(super) vault_type: VaultType,
     pub(super) team_id: Option<String>,
@@ -80,129 +51,6 @@ pub(super) struct DbVaultOwnerAccessRow {
 struct DbVaultMemberAccessRow {
     user_id: String,
 }
-pub(crate) async fn list_vaults_page(
-    pool: &PgPool,
-    object_storage: &dyn storage::ObjectStorage,
-    user_id: &str,
-    cursor_id: Option<&str>,
-    limit: i64,
-) -> Result<ByteBoundedPage<VaultListEntryResponse>, AppError> {
-    let cursor_created_at = if let Some(cursor_id) = cursor_id {
-        let created_at = query_scalar::<_, OffsetDateTime>(
-            "SELECT v.created_at FROM vault v JOIN vault_key vk ON vk.vault_id = v.id WHERE vk.user_id = $1 AND v.id = $2",
-        )
-        .bind(user_id)
-        .bind(cursor_id)
-        .fetch_optional(pool)
-        .await
-        .map_err(|error| database_error(error, "Failed to resolve vault page cursor"))?
-        .ok_or_else(|| AppError::bad_request("Invalid cursor"))?;
-        Some(created_at)
-    } else {
-        None
-    };
-    let weights = query_as::<_, ItemPageWeight>(
-        r#"WITH candidates AS (
-            SELECT v.id, ROW_NUMBER() OVER (ORDER BY v.created_at, v.id)::bigint AS position,
-                   (8192 + octet_length(v.id) + octet_length(v.name) + octet_length(v.type::text)
-                    + coalesce(octet_length(v.icon), 0) + coalesce(octet_length(v.image_key), 0)
-                    + octet_length(vk.role::text) + octet_length(vk.encrypted_vault_key)
-                    + octet_length(v.created_by_id))::bigint AS estimated_bytes
-            FROM vault_key vk JOIN vault v ON v.id = vk.vault_id
-            WHERE vk.user_id = $1 AND stays_with(vk.user_id, vk.vault_id)
-              AND ($2::timestamptz IS NULL OR (v.created_at, v.id) > ($2, $3))
-            ORDER BY v.created_at, v.id LIMIT $4
-        ), weighted AS (
-            SELECT id, position, count(*) OVER ()::bigint AS candidate_count,
-                   sum(estimated_bytes) OVER (ORDER BY position)::bigint AS cumulative_bytes
-            FROM candidates
-        )
-        SELECT id, position, candidate_count, cumulative_bytes FROM weighted
-        WHERE cumulative_bytes <= $5 OR position = 1 ORDER BY position"#,
-    )
-    .bind(user_id)
-    .bind(cursor_created_at)
-    .bind(cursor_id)
-    .bind(limit)
-    .bind(VAULT_PAGE_QUERY_BYTES)
-    .fetch_all(pool)
-    .await
-    .map_err(|error| database_error(error, "Failed to load vaults"))?;
-
-    let (vault_ids, has_more) = bounded_page_ids(
-        weights,
-        VAULT_PAGE_QUERY_BYTES,
-        "A single vault exceeds the response page byte budget.",
-    )?;
-    if vault_ids.is_empty() {
-        return Ok(ByteBoundedPage {
-            values: Vec::new(),
-            has_more: false,
-        });
-    }
-    let vault_rows = query_as::<_, DbVaultListRow>(
-        "SELECT v.id, v.name, v.type::text AS vault_type, v.icon, v.image_key, vk.role::text AS role, vk.encrypted_vault_key, v.key_version, v.created_by_id, (SELECT COUNT(*)::bigint FROM item i WHERE i.vault_id = v.id AND i.deleted_at IS NULL) AS item_count FROM vault_key vk INNER JOIN vault v ON vk.vault_id = v.id WHERE vk.user_id = $1 AND v.id = ANY($2) ORDER BY array_position($2::text[], v.id)",
-    )
-    .bind(user_id)
-    .bind(&vault_ids)
-    .fetch_all(pool)
-    .await
-    .map_err(|error| database_error(error, "Failed to materialize bounded vault page"))?;
-    let values = vault_rows
-        .into_iter()
-        .map(|vault| VaultListEntryResponse {
-            id: vault.id.clone(),
-            name: vault.name,
-            vault_type: vault.vault_type,
-            icon: vault.icon,
-            image_url: vault
-                .image_key
-                .as_deref()
-                .and_then(|key| object_storage.public_url(key)),
-            role: vault.role,
-            item_count: vault.item_count.to_string(),
-            encrypted_vault_key: vault.encrypted_vault_key,
-            key_version: vault.key_version,
-            created_by_id: vault.created_by_id,
-        })
-        .collect();
-    Ok(ByteBoundedPage { values, has_more })
-}
-
-pub(crate) async fn get_vault(
-    pool: &PgPool,
-    object_storage: &dyn storage::ObjectStorage,
-    user_id: &str,
-    input: VaultIdInput,
-) -> Result<VaultDetailsResponse, AppError> {
-    let Some(vault) = query_as::<_, DbVaultGetRow>(
-		"SELECT v.id, v.name, v.type::text AS vault_type, v.icon, v.image_key, vk.role::text AS user_role, (SELECT COUNT(*)::bigint FROM item i WHERE i.vault_id = v.id AND i.deleted_at IS NULL) AS item_count, (SELECT COUNT(*)::bigint FROM vault_key member WHERE member.vault_id = v.id) AS member_count, v.created_at FROM vault_key vk INNER JOIN vault v ON vk.vault_id = v.id WHERE vk.user_id = $1 AND v.id = $2 AND stays_with(vk.user_id, vk.vault_id) LIMIT 1",
-	)
-	.bind(user_id)
-	.bind(&input.vault_id)
-	.fetch_optional(pool)
-	.await
-	.map_err(|error| database_error(error, "Failed to load vault"))?
-	else {
-		return Err(AppError::not_found("Vault not found or access denied"));
-	};
-
-    Ok(VaultDetailsResponse {
-        id: vault.id,
-        name: vault.name,
-        vault_type: vault.vault_type,
-        icon: vault.icon,
-        image_url: vault
-            .image_key
-            .as_deref()
-            .and_then(|key| object_storage.public_url(key)),
-        user_role: vault.user_role,
-        item_count: vault.item_count,
-        member_count: vault.member_count,
-        created_at: format_timestamp(vault.created_at),
-    })
-}
-
 pub(crate) async fn execute_create_vault_operation(
     pool: &PgPool,
     session: &VerifiedSession,

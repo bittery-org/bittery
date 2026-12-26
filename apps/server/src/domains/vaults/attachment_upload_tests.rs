@@ -5,7 +5,7 @@ use crate::jobs::sql::cleanup_pending_attachment_uploads;
 const FILE_SIZE: i32 = 4;
 
 fn grant_body(vault_id: &str) -> Value {
-    json!({"vaultId":vault_id,"vaultKeyVersion":1,"fileName":"opaque.enc","contentType":"application/octet-stream","fileSize":FILE_SIZE})
+    json!({"vaultId":vault_id,"vaultKeyVersion":1,"contentType":"application/octet-stream","fileSize":FILE_SIZE})
 }
 
 fn metadata(vault_id: &str, grant: &Value) -> Value {
@@ -270,6 +270,199 @@ async fn an_abandoned_upload_request_stops_waiting_for_the_write_order() {
             entered.expect("the grant should wait for the write order");
             drained.expect("the abandoned request must give up its database wait");
             assert_eq!(reservations(&app.pool).await, 0);
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_person_can_open_so_many_uploads_of_such_a_size() {
+    with_api_test_app_state(
+        "attachment_open_uploads",
+        |state| {
+            state.with_object_storage(Arc::new(
+                RecordingObjectStorage::succeeding_with_object_size(storage_size()),
+            ))
+        },
+        |app| async move {
+            let fixture = build_vault_router_fixture(&app.pool).await;
+            let owner = app.issue_session(&fixture.owner_user_id).await;
+            let admin = app.issue_session(&fixture.admin_user_id).await;
+            let item = &fixture.movable_item_id;
+            let vault = &fixture.main_vault_id;
+            let grant = async |token: &str, size: i32| {
+                let mut body = grant_body(vault);
+                body["fileSize"] = size.into();
+                let path = format!("/api/v1/items/{item}/attachment-uploads");
+                let headers = authenticated_json_headers(token);
+                app.api_json(Method::POST, &path, Some(body), headers).await
+            };
+            let most = 100 * 1024 * 1024;
+            let too_large = grant(&owner.token, most + 1).await;
+            assert_eq!(
+                too_large.status,
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "{}",
+                too_large.body
+            );
+            assert_eq!(grant(&owner.token, most).await.status, StatusCode::OK);
+
+            let mut last = Value::Null;
+            for _ in 1..20 {
+                last = grant(&owner.token, FILE_SIZE).await.body;
+            }
+            let one_more = grant(&owner.token, FILE_SIZE).await;
+            assert_eq!(
+                one_more.status,
+                StatusCode::TOO_MANY_REQUESTS,
+                "{}",
+                one_more.body
+            );
+            assert_eq!(grant(&admin.token, FILE_SIZE).await.status, StatusCode::OK);
+
+            // A file that has arrived makes room, and so does an upload that has run out.
+            let path = format!("/api/v1/items/{item}/attachments");
+            let headers = authenticated_json_headers(&owner.token);
+            let stored = app
+                .api_json(Method::POST, &path, Some(metadata(vault, &last)), headers)
+                .await;
+            assert_eq!(stored.status, StatusCode::OK, "{}", stored.body);
+            assert_eq!(grant(&owner.token, FILE_SIZE).await.status, StatusCode::OK);
+            assert_eq!(
+                grant(&owner.token, FILE_SIZE).await.status,
+                StatusCode::TOO_MANY_REQUESTS
+            );
+            query("UPDATE pending_attachment_upload SET expires_at = now() WHERE file_size = $1")
+                .bind(most)
+                .execute(&app.pool)
+                .await
+                .unwrap();
+            assert_eq!(grant(&owner.token, FILE_SIZE).await.status, StatusCode::OK);
+        },
+    )
+    .await;
+}
+
+/// The row of the upload is the only proof, so nothing in it may differ.
+#[tokio::test]
+async fn a_file_is_registered_once_as_it_was_announced() {
+    with_api_test_app_state(
+        "attachment_upload_proof",
+        |state| {
+            state.with_object_storage(Arc::new(
+                RecordingObjectStorage::succeeding_with_object_size(storage_size()),
+            ))
+        },
+        |app| async move {
+            let fixture = build_vault_router_fixture(&app.pool).await;
+            let owner = app.issue_session(&fixture.owner_user_id).await;
+            let admin = app.issue_session(&fixture.admin_user_id).await;
+            let vault = &fixture.main_vault_id;
+            let ask = async |token: &str, item: &str, what: &str, body: Value| {
+                let path = format!("/api/v1/items/{item}/{what}");
+                let headers = authenticated_json_headers(token);
+                app.api_json(Method::POST, &path, Some(body), headers).await
+            };
+            let item = &fixture.movable_item_id;
+            let grant = ask(&owner.token, item, "attachment-uploads", grant_body(vault))
+                .await
+                .body;
+            let other = ask(&owner.token, item, "attachment-uploads", grant_body(vault))
+                .await
+                .body;
+            let with = |field: &str, value: Value| {
+                let mut body = metadata(vault, &grant);
+                body[field] = value;
+                body
+            };
+            let as_announced = || metadata(vault, &grant);
+            for (what, token, item, body) in [
+                ("person", &admin.token, item, as_announced()),
+                (
+                    "Item",
+                    &owner.token,
+                    &fixture.active_item_id,
+                    as_announced(),
+                ),
+                (
+                    "Vault",
+                    &owner.token,
+                    item,
+                    with("vaultId", json!(fixture.owner_personal_vault_id)),
+                ),
+                (
+                    "size",
+                    &owner.token,
+                    item,
+                    with("fileSize", json!(FILE_SIZE + 1)),
+                ),
+                (
+                    "key",
+                    &owner.token,
+                    item,
+                    with("storageKey", other["key"].clone()),
+                ),
+                (
+                    "upload",
+                    &owner.token,
+                    item,
+                    with("attachmentId", other["attachmentId"].clone()),
+                ),
+            ] {
+                let refused = ask(token, item, "attachments", body).await;
+                assert!(
+                    refused.status.is_client_error(),
+                    "another {what}: {}",
+                    refused.body
+                );
+            }
+            let stored = ask(&owner.token, item, "attachments", as_announced()).await;
+            assert_eq!(stored.status, StatusCode::OK, "{}", stored.body);
+            let again = ask(&owner.token, item, "attachments", as_announced()).await;
+            assert_eq!(again.status, StatusCode::BAD_REQUEST, "{}", again.body);
+            let files: i64 =
+                query_scalar("SELECT COUNT(*) FROM item_attachment WHERE file_size = $1")
+                    .bind(FILE_SIZE)
+                    .fetch_one(&app.pool)
+                    .await
+                    .unwrap();
+            assert_eq!(files, 1);
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn whoever_is_in_no_vault_any_more_uploads_nothing() {
+    with_api_test_app_state(
+        "attachment_upload_after_removal",
+        |state| {
+            state.with_object_storage(Arc::new(
+                RecordingObjectStorage::succeeding_with_object_size(storage_size()),
+            ))
+        },
+        |app| async move {
+            let fixture = build_vault_router_fixture(&app.pool).await;
+            let session = app.issue_session(&fixture.admin_user_id).await;
+            let headers = authenticated_json_headers(&session.token);
+            let item = format!("/api/v1/items/{}", fixture.movable_item_id);
+            let vault = &fixture.main_vault_id;
+            let uploads = format!("{item}/attachment-uploads");
+            let ask = |path: String, body: Value| {
+                let (app, headers) = (&app, headers.clone());
+                async move { app.api_json(Method::POST, &path, Some(body), headers).await }
+            };
+            let grant = ask(uploads.clone(), grant_body(vault)).await;
+            assert_eq!(grant.status, StatusCode::OK, "{}", grant.body);
+            query("DELETE FROM vault_key WHERE user_id = $1")
+                .bind(&fixture.admin_user_id)
+                .execute(&app.pool)
+                .await
+                .unwrap();
+            let refused = ask(uploads, grant_body(vault)).await;
+            assert_eq!(refused.status, StatusCode::FORBIDDEN, "{}", refused.body);
+            let refused = ask(format!("{item}/attachments"), metadata(vault, &grant.body)).await;
+            assert_eq!(refused.status, StatusCode::FORBIDDEN, "{}", refused.body);
         },
     )
     .await;

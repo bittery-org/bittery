@@ -4,8 +4,8 @@ use super::{
     encode_hs256_token, enforce_window_limit, hash_normalized_email, recovery_key_proof_hash,
     request_ip_key,
     sign_in_log::{record, record_failure},
-    validate_hex_string, GetRecoveryDataInput, GetRecoveryDataResponse, LogoutResponse,
-    RecoveryVaultKeyResponse, RequestRecoveryVerificationInput, ResetPasswordInput,
+    validate_hex_string, validate_own_keys, GetRecoveryDataInput, GetRecoveryDataResponse,
+    LogoutResponse, RecoveryVaultKeyResponse, RequestRecoveryVerificationInput, ResetPasswordInput,
     ResetPasswordResponse, ValidatedKdfProfile, VerifyRecoveryCodeInput,
     VerifyRecoveryCodeResponse, JWT_ISSUER,
 };
@@ -55,18 +55,19 @@ pub(crate) async fn request_recovery_verification(
     // Two independent counters rather than one composite `email:ip` key: a composite
     // key mints a fresh budget for every new pair, so rotating IPs for one email (or
     // emails from one IP) would bypass the limit entirely. The email dimension caps
-    // the per-account email-send budget; the IP dimension caps a single source.
+    // the per-account email-send budget; the IP dimension caps a single source. It comes first, so that an
+    // address that is refused uses up nothing of the people it names.
     enforce_window_limit(
         app_state.rate_limiter.as_ref(),
-        rate_limit::SCOPE_RECOVERY_REQUEST_EMAIL,
-        &hash_normalized_email(&normalized_email),
+        rate_limit::SCOPE_RECOVERY_REQUEST_IP,
+        &request_ip_key(request),
         recovery_request_limit(&app_state.config.rate_limit),
     )
     .await?;
     enforce_window_limit(
         app_state.rate_limiter.as_ref(),
-        rate_limit::SCOPE_RECOVERY_REQUEST_IP,
-        &request_ip_key(request),
+        rate_limit::SCOPE_RECOVERY_REQUEST_EMAIL,
+        &hash_normalized_email(&normalized_email),
         recovery_request_limit(&app_state.config.rate_limit),
     )
     .await?;
@@ -212,6 +213,13 @@ pub(crate) async fn reset_password(
     validate_hex_string(&input.srp_verifier, "Invalid SRP verifier")?;
     let kdf_profile = ValidatedKdfProfile::try_from(&input.kdf_params)?;
     super::credentials::validate_encrypted_vault_keys(&input.encrypted_vault_keys)?;
+    validate_own_keys(
+        &[&input.encrypted_private_key, &input.encrypted_master_key],
+        &[
+            input.secret_key_hint.as_deref().unwrap_or_default(),
+            &input.recovery_key_hint,
+        ],
+    )?;
     let new_proof_hash = recovery_key_proof_hash(&input.recovery_key_proof)?;
     let current_proof_hash = recovery_key_proof_hash(&input.current_recovery_key_proof)?;
     enforce_window_limit(

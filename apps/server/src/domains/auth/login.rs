@@ -1,9 +1,9 @@
 use super::{
     bad_request_handler_error, enforce_window_limit, format_rfc3339, hash_normalized_email,
-    request_ip_key, sign_in_log::record_failure, validate_hex_string, AuthVaultKeyPage,
-    AuthVaultKeyResponse, FinishLoginInput, FinishLoginResponse, LoginKdfParamsResponse,
-    LoginUserResponse, StartLoginInput, StartLoginResponse, CURRENT_KDF_ALGORITHM,
-    CURRENT_KDF_ITERATIONS, CURRENT_KDF_SCHEMA_VERSION,
+    request_ip_key, sign_in_log::record_failure, validate_hex_string, AuthVaultKeyResponse,
+    FinishLoginInput, FinishLoginResponse, LoginKdfParamsResponse, LoginUserResponse,
+    StartLoginInput, StartLoginResponse, CURRENT_KDF_ALGORITHM, CURRENT_KDF_ITERATIONS,
+    CURRENT_KDF_SCHEMA_VERSION,
 };
 use bittery_crypto_core::{normalize_email, srp6a::SrpServer};
 use regex::Regex;
@@ -22,6 +22,7 @@ const FAKE_SRP_VERIFIER: &str = concat!(
 
 use crate::{
     db::enums::{VaultRole, VaultType},
+    db::pages::{page_ids, Page, PageWeight, PAGE_QUERY_BYTES},
     domains::sessions::service::{now_utc, RequestMetadata},
     error::AppError,
     integrations::storage,
@@ -341,13 +342,12 @@ pub(crate) async fn load_auth_vault_keys_page(
     user_id: &str,
     cursor: Option<(OffsetDateTime, String)>,
     limit: i64,
-) -> Result<AuthVaultKeyPage, AppError> {
-    const PAGE_BYTES: i64 = 4 * 1024 * 1024 - 16 * 1024;
+) -> Result<Page<AuthVaultKeyResponse>, AppError> {
     let cursor_timestamp = cursor.as_ref().map(|(timestamp, _)| *timestamp);
     let cursor_id = cursor.as_ref().map(|(_, id)| id.as_str());
-    let weights = query_as::<_, AuthVaultKeyPageWeight>(
+    let weights = query_as::<_, PageWeight>(
         r#"WITH candidates AS (
-            SELECT vk.vault_id,
+            SELECT vk.vault_id AS id,
                    ROW_NUMBER() OVER (ORDER BY v.created_at, vk.vault_id)::bigint AS position,
                    (8192 + octet_length(vk.vault_id) + octet_length(v.name)
                     + octet_length(v.type::text) + coalesce(octet_length(v.icon), 0)
@@ -358,36 +358,25 @@ pub(crate) async fn load_auth_vault_keys_page(
               AND ($2::timestamptz IS NULL OR (v.created_at, vk.vault_id) > ($2, $3))
             ORDER BY v.created_at, vk.vault_id LIMIT $4
         ), weighted AS (
-            SELECT vault_id, position, count(*) OVER ()::bigint AS candidate_count,
+            SELECT id, position, count(*) OVER ()::bigint AS candidate_count,
                    sum(estimated_bytes) OVER (ORDER BY position)::bigint AS cumulative_bytes
             FROM candidates
         )
-        SELECT vault_id, position, candidate_count, cumulative_bytes FROM weighted
+        SELECT id, position, candidate_count, cumulative_bytes FROM weighted
         WHERE cumulative_bytes <= $5 OR position = 1 ORDER BY position"#,
     )
     .bind(user_id)
     .bind(cursor_timestamp)
     .bind(cursor_id)
     .bind(limit)
-    .bind(PAGE_BYTES)
+    .bind(PAGE_QUERY_BYTES)
     .fetch_all(pool)
     .await
     .map_err(|error| database_error(error, "Failed to size vault key page"))?;
-    let Some(first) = weights.first() else {
-        return Ok(AuthVaultKeyPage {
-            items: Vec::new(),
-            has_more: false,
-        });
-    };
-    if first.cumulative_bytes > PAGE_BYTES {
-        return Err(AppError::payload_too_large(
-            "A single vault key exceeds the response page byte budget.",
-        ));
-    }
-    let has_more = weights
-        .last()
-        .is_some_and(|last| last.position < last.candidate_count);
-    let vault_ids: Vec<String> = weights.into_iter().map(|row| row.vault_id).collect();
+    let Page {
+        rows: vault_ids,
+        has_more,
+    } = page_ids(weights)?;
     let rows = query_as::<_, DbAuthVaultKeyRow>(
         "SELECT vk.vault_id, v.name AS vault_name, v.type::text AS vault_type, v.icon AS vault_icon, v.image_key AS vault_image_key, vk.encrypted_vault_key, v.key_version, vk.role::text AS role, v.created_at FROM vault_key vk INNER JOIN vault v ON v.id = vk.vault_id WHERE vk.user_id = $1 AND vk.vault_id = ANY($2) ORDER BY array_position($2::text[], vk.vault_id)",
     )
@@ -397,7 +386,7 @@ pub(crate) async fn load_auth_vault_keys_page(
     .await
     .map_err(|error| database_error(error, "Failed to load vault keys"))?;
 
-    let items = rows
+    let rows = rows
         .into_iter()
         .map(|row| AuthVaultKeyResponse {
             vault_id: row.vault_id,
@@ -414,7 +403,7 @@ pub(crate) async fn load_auth_vault_keys_page(
             created_at: row.created_at,
         })
         .collect();
-    Ok(AuthVaultKeyPage { items, has_more })
+    Ok(Page { rows, has_more })
 }
 #[derive(Clone, Debug, FromRow)]
 struct DbAuthVaultKeyRow {
@@ -427,14 +416,6 @@ struct DbAuthVaultKeyRow {
     key_version: i32,
     role: VaultRole,
     created_at: OffsetDateTime,
-}
-
-#[derive(Clone, Debug, FromRow)]
-struct AuthVaultKeyPageWeight {
-    vault_id: String,
-    position: i64,
-    candidate_count: i64,
-    cumulative_bytes: i64,
 }
 
 #[allow(dead_code)]

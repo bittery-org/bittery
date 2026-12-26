@@ -57,7 +57,7 @@ async fn a_file_keeps_its_object_and_upload_vault_through_moves_and_a_deleted_va
                     Method::POST,
                     &format!("{item}/attachment-uploads"),
                     Some(json!({
-                        "vaultId": first, "vaultKeyVersion": 1, "fileName": "file", "fileSize": 4,
+                        "vaultId": first, "vaultKeyVersion": 1, "fileSize": 4,
                         "contentType": "application/octet-stream"
                     })),
                     headers.clone(),
@@ -353,7 +353,7 @@ async fn a_change_encrypted_for_the_vault_an_item_left_is_a_conflict() {
             let uploads = format!("/api/v1/items/{item}/attachment-uploads");
             let upload = |vault: &str| {
                 json!({
-                    "vaultId": vault, "vaultKeyVersion": 1, "fileName": "file", "fileSize": 4,
+                    "vaultId": vault, "vaultKeyVersion": 1, "fileSize": 4,
                     "contentType": "application/octet-stream"
                 })
             };

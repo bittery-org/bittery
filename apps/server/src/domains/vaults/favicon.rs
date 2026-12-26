@@ -11,6 +11,8 @@ const SHORTEST_PAUSE: Duration = Duration::minutes(10);
 const LONGEST_PAUSE: Duration = Duration::days(7);
 const RENEWED_AFTER: Duration = Duration::days(30);
 const RENEWED_AT_ONCE: i64 = 200;
+/// Each icon has 100 KB at most, so all of them together stay below 2 GB.
+const MOST_WEBSITES: i64 = 20_000;
 
 #[derive(Debug, Clone)]
 pub(crate) struct FaviconImage {
@@ -24,12 +26,13 @@ struct DbFaviconRow {
     content_type: Option<String>,
 }
 
+/// The icon of a website. A day counts as one use, so that hardly any look at an icon writes something.
 pub(crate) async fn get_fetched_favicon(
     pool: &PgPool,
     domain: &str,
 ) -> Result<Option<FaviconImage>, AppError> {
     let existing = query_as::<_, DbFaviconRow>(
-        "SELECT image_data, content_type FROM favicon WHERE domain = $1 AND status = 'fetched'",
+        "WITH used AS (UPDATE favicon SET used_at = now() WHERE domain = $1 AND used_at < now() - interval '1 day') SELECT image_data, content_type FROM favicon WHERE domain = $1 AND status = 'fetched'",
     )
     .bind(domain)
     .fetch_optional(pool)
@@ -72,7 +75,8 @@ pub(crate) async fn renew_old_favicons(
     Ok((domains.len(), renewed))
 }
 
-/// Fetches an icon that is not stored. After a failure it waits longer each time before the next try.
+/// Fetches an icon that is not stored. After a failure it waits longer each time before the next try. The
+/// website that nobody has asked for the longest makes room for it.
 pub(crate) async fn fetch_and_store_favicon(
     pool: &PgPool,
     fetcher: &dyn RemoteDocumentFetcher,
@@ -90,7 +94,13 @@ pub(crate) async fn fetch_and_store_favicon(
             return Ok(false);
         }
     }
-    fetch_and_store(pool, fetcher, domain).await
+    let is_stored = fetch_and_store(pool, fetcher, domain).await?;
+    query("DELETE FROM favicon WHERE domain IN (SELECT domain FROM favicon ORDER BY used_at DESC, domain OFFSET $1)")
+        .bind(MOST_WEBSITES)
+        .execute(pool)
+        .await
+        .map_err(|error| database_error(error, "Failed to make room for a favicon"))?;
+    Ok(is_stored)
 }
 
 async fn fetch_and_store(
@@ -206,6 +216,39 @@ mod tests {
             *website.0.lock().unwrap() = None;
             assert_eq!(renew_old_favicons(pool, &website).await.unwrap(), (1, 0));
             assert_eq!(icon("old.example.com").await, b"new");
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_new_icon_takes_the_place_of_the_one_that_nobody_has_asked_for() {
+        with_api_test_app("favicon_room", |app| async move {
+            let pool = &app.pool;
+            query("INSERT INTO favicon (domain, status, image_data, content_type, used_at) SELECT 'site' || n || '.example.com', 'fetched', 'icon', 'image/png', now() - n * interval '1 minute' - interval '2 days' FROM generate_series(1, 20000) AS n")
+                .execute(pool)
+                .await
+                .unwrap();
+            let is_stored = async |domain: &str| {
+                query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM favicon WHERE domain = $1)")
+                    .bind(domain)
+                    .fetch_one(pool)
+                    .await
+                    .unwrap()
+            };
+            let website = Website(Mutex::new(Some(b"new")));
+            // Somebody has just looked at the oldest one.
+            assert!(get_fetched_favicon(pool, "site20000.example.com").await.unwrap().is_some());
+            assert!(fetch_and_store_favicon(pool, &website, "new.example.com").await.unwrap());
+            assert!(is_stored("new.example.com").await);
+            assert!(is_stored("site20000.example.com").await);
+            assert!(!is_stored("site19999.example.com").await);
+            assert!(is_stored("site19998.example.com").await);
+
+            // A website without an icon takes a place as well.
+            *website.0.lock().unwrap() = None;
+            assert!(!fetch_and_store_favicon(pool, &website, "none.example.com").await.unwrap());
+            assert!(is_stored("none.example.com").await);
+            assert!(!is_stored("site19998.example.com").await);
         })
         .await;
     }
