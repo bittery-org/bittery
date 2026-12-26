@@ -448,6 +448,32 @@ async fn the_system_keeps_no_key_of_an_account_that_left() {
     assert!(enclave.keys.lock().unwrap().is_empty());
 }
 
+/// The finger was right, and the Server has not said yet what may be here.
+#[cfg(feature = "mobile")]
+#[tokio::test]
+async fn a_finger_opens_nothing_after_somebody_has_left_who_wants_it_locked_then() {
+    let (device, _) = device().await;
+    let on_leaving = RuntimeRequest::SetInactivityTimeout {
+        account_id: account(),
+        timeout_ms: 0,
+    };
+    device.request(on_leaving).await.unwrap();
+    device.server.state().stalled = Some("/travel-mode".into());
+    let unlocking = device.begin(unlock(), None);
+    device.settle().await;
+    let left = RuntimeRequest::AppLeft {
+        awaits_answer: false,
+    };
+    device.request(left).await.unwrap();
+
+    device.server.change(|state| state.stalled = None);
+    device.wait_a_while().await;
+
+    let failed = failure(unlocking.await.unwrap());
+    assert_eq!(failed, Some(BiometricFailure::AccountChanged));
+    assert_eq!(access(&device), AccountAccessState::Locked);
+}
+
 /// Bad reception: the request goes out, and nothing comes back.
 #[tokio::test]
 async fn a_finger_waits_three_seconds_at_most_for_the_travel_policy() {

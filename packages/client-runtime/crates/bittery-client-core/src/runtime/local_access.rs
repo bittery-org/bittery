@@ -127,6 +127,8 @@ impl Runtime {
         for (account_id, begun) in targets {
             let unlocked = match begun {
                 Ok(begun) if begun.is_cancelled() => Err(ended_meanwhile()),
+                // They only come along. If the first one is locked again, somebody has left meanwhile.
+                Ok(_) if self.unlocked_accounts().is_empty() => Err(ended_meanwhile()),
                 Ok(_) => match self.fits_here(&account_id, master_password).await {
                     Ok(()) => {
                         let unlock = self.unlock_with(

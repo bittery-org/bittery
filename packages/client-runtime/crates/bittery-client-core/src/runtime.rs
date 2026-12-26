@@ -243,7 +243,7 @@ pub use local_data::{LocalDatabases, Turn};
 pub use session::ObservationHandle;
 
 use projections::{shown_operation, spelled, visible_vaults};
-use session::{Access, Alive, Locks, Session};
+use session::{Access, Alive, Locks, Session, SigningIn};
 
 use crate::{
     auth_http::{AuthClientConfig, AuthHttpClient},

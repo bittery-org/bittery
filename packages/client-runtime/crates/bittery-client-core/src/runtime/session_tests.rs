@@ -684,6 +684,86 @@ async fn leaving_the_app_changes_nothing_for_everybody_else() {
     assert_closed(&device, "without a readable setting");
 }
 
+/// The keys take a moment, and nobody has used an Account since the start of the app.
+#[cfg(feature = "mobile")]
+#[tokio::test]
+async fn an_unlock_that_was_still_running_opens_nothing_after_leaving_the_app() {
+    let ways = [
+        RuntimeRequest::QuickUnlock {
+            account_id: account(),
+            master_password: PASSWORD.into(),
+        },
+        full_sign_in(PASSWORD),
+    ];
+    for (label, way) in ["the password", "a new sign-in"].into_iter().zip(ways) {
+        let device = device().await;
+        device.request(timeout(account(), 0)).await.unwrap();
+        let device = device.crash_and_restart().await;
+        device.server.state().stalled = Some("/api/".into());
+        let unlocking = device.begin(way, None);
+        device.settle().await;
+        assert!(!unlocking.is_finished(), "{label}");
+
+        assert_eq!(leave(&device, false).await, None);
+        device.server.change(|state| state.stalled = None);
+        device.wait_a_while().await;
+
+        let _ = soon(label, unlocking).await;
+        assert!(device.runtime.unlocked_accounts().is_empty(), "{label}");
+        assert_eq!(
+            device.status().access,
+            AccountAccessState::Locked,
+            "{label}"
+        );
+        device.enter_password(PASSWORD).await.unwrap();
+        assert_eq!(device.runtime.unlocked_accounts().len(), 1, "{label}");
+    }
+}
+
+/// The app opens the others after the first one, and somebody may have locked it or left just then.
+#[tokio::test]
+async fn the_other_accounts_only_open_along_with_one_that_is_open() {
+    let other = server();
+    let device = TestRuntime::start_with_two_accounts(&server(), &other).await;
+    for account_id in [account(), other_account()] {
+        let locked = RuntimeRequest::Lock { account_id };
+        device.request(locked).await.unwrap();
+    }
+    let along = async || {
+        let along = RuntimeRequest::QuickUnlockAccounts {
+            account_ids: vec![other_account()],
+            master_password: PASSWORD.into(),
+        };
+        match device.request(along).await.unwrap() {
+            RuntimeResponse::AccountsUnlocked { accounts } => accounts[0].failure,
+            other => panic!("it answers for every Account, got {other:?}"),
+        }
+    };
+    assert_eq!(along().await, Some(RuntimeErrorCode::Cancelled));
+    assert!(device.runtime.unlocked_accounts().is_empty());
+
+    device.enter_password(PASSWORD).await.unwrap();
+    assert_eq!(along().await, None);
+    assert_eq!(device.runtime.unlocked_accounts().len(), 2);
+}
+
+#[cfg(feature = "mobile")]
+#[tokio::test]
+async fn whoever_chose_minutes_finds_open_what_they_were_opening_when_they_left() {
+    let device = device().await.crash_and_restart().await;
+    device.server.state().stalled = Some("/api/".into());
+    let password = RuntimeRequest::QuickUnlock {
+        account_id: account(),
+        master_password: PASSWORD.into(),
+    };
+    let unlocking = device.begin(password, None);
+    device.settle().await;
+    leave(&device, false).await;
+    device.server.change(|state| state.stalled = None);
+    soon("the unlock", unlocking).await.unwrap().unwrap();
+    assert_eq!(device.runtime.unlocked_accounts(), [account()]);
+}
+
 #[tokio::test]
 async fn a_renewal_or_a_sync_is_no_input() {
     let device = device().await;

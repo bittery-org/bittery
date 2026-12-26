@@ -1,5 +1,7 @@
 //! Locking after a time without activity. Hosts report what the person does, and Core owns the time.
 use super::*;
+#[cfg(feature = "mobile")]
+use std::collections::HashSet;
 
 /// Whoever waits for a timer sleeps with the computer. So nothing stays open for longer than this after it.
 const LOOK_MS: u64 = 1_000;
@@ -200,12 +202,8 @@ impl Runtime {
         &self,
         awaits_answer: bool,
     ) -> Result<RuntimeResponse, RuntimeError> {
-        let last = self.inactivity.last().clone();
-        if let Some(last) = last.filter(|_| !awaits_answer) {
-            if self.chosen_timeout(&last).await == Ok(ON_LEAVING) {
-                let unlocked = self.unlocked_by_own_clock();
-                self.lock_all(&unlocked.iter().collect::<Vec<_>>()).await?;
-            }
+        if !awaits_answer {
+            self.lock_on_leaving().await?;
         }
         let remaining = self.evaluate_inactivity().await?;
         Ok(RuntimeResponse::AppLeft {
@@ -213,11 +211,42 @@ impl Runtime {
         })
     }
 
-    async fn chosen_timeout(&self, last: &Activity) -> Result<i64, RuntimeError> {
-        let is_here = self.replica.snapshot(&last.account_id).is_some();
-        if is_here && !self.is_leaving(&last.account_id) {
+    /// The Account that somebody used last decides for all of them. One that is still opening also has a word of its
+    /// own: it can be the first since the start of the app.
+    #[cfg(feature = "mobile")]
+    async fn lock_on_leaving(&self) -> Result<(), RuntimeError> {
+        let account_ids: Vec<_> = self.access().accounts.keys().cloned().collect();
+        let mut locked = HashSet::new();
+        for account_id in &account_ids {
+            // A setting that cannot be read must never count as "later".
+            let chosen = self.chosen_timeout(account_id).await;
+            if chosen.unwrap_or(ON_LEAVING) == ON_LEAVING {
+                locked.insert(account_id.clone());
+            }
+        }
+        let in_use = self.inactivity.last().clone().map(|last| last.account_id);
+        let ended = {
+            let mut access = self.access();
+            if in_use.is_some_and(|in_use| locked.contains(&in_use)) {
+                locked.extend(account_ids);
+            } else {
+                locked.retain(|account_id| access.session(account_id).is_none());
+            }
+            access.leave_app(&locked)
+        };
+        ended.gone().await;
+        let mut unlocked = self.unlocked_by_own_clock();
+        unlocked.retain(|account_id| locked.contains(account_id));
+        // Whoever is signing in to another one goes on with that.
+        let unlocked: Vec<_> = unlocked.iter().collect();
+        self.lock_each(&unlocked, |_| Default::default()).await
+    }
+
+    async fn chosen_timeout(&self, account_id: &AccountId) -> Result<i64, RuntimeError> {
+        let is_here = self.replica.snapshot(account_id).is_some();
+        if is_here && !self.is_leaving(account_id) {
             let storage = &self.platform_storage;
-            storage.load_inactivity_timeout(&last.account_id).await
+            storage.load_inactivity_timeout(account_id).await
         } else {
             // The others stay protected after the selected Account has gone.
             Ok(DEFAULT_TIMEOUT_MS)
@@ -225,7 +254,7 @@ impl Runtime {
     }
 
     async fn remaining_time(&self, last: &Activity) -> Result<Option<u64>, RuntimeError> {
-        let timeout_ms = match self.chosen_timeout(last).await? {
+        let timeout_ms = match self.chosen_timeout(&last.account_id).await? {
             ON_LEAVING => SHORTEST_TIMEOUT_MS,
             timeout_ms => timeout_ms,
         };

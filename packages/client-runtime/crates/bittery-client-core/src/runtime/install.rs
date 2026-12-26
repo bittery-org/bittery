@@ -80,7 +80,7 @@ impl Runtime {
     /// for it. Then the Account is installed and stays locked.
     pub(super) async fn install(
         &self,
-        sign_in: Alive,
+        sign_in: SigningIn,
         verified: VerifiedAuthentication,
         mut evidence: AuthenticationInstallationEvidence,
     ) -> Result<AccountId, RuntimeError> {
@@ -96,7 +96,7 @@ impl Runtime {
             let account_id = previous.as_ref().map(|(state, _)| state.account_id.clone());
             let account_id = account_id.unwrap_or_else(|| AccountId::from(generate_uuid()));
             let ended;
-            (alive, ended) = self.sign_in_to(sign_in, &account_id)?;
+            (alive, ended) = self.sign_in_to(&sign_in, &account_id)?;
             ended.gone().await;
             let _sign_in = self.sign_in_of(&account_id).await?;
 
@@ -153,6 +153,10 @@ impl Runtime {
             let adopted = self.adopt_sign_in(&scope, &keys, &keys_on_server, policy);
             adopted.await?;
             let state = self.require_snapshot(&account_id)?;
+            if self.access().has_left_since(&sign_in) {
+                self.publish_all();
+                return Ok(account_id);
+            }
             if let Err(error) = self.open_session(alive.clone(), &state, keys) {
                 self.publish_all();
                 // The desktop app has it locked. Somebody is signed in all the same, and it opens together
@@ -220,7 +224,7 @@ impl Runtime {
         }
         let metadata = &installation.metadata;
         let account_id = metadata.account_id.clone();
-        let (_alive, ended) = self.sign_in_to(sign_in, &account_id)?;
+        let (_alive, ended) = self.sign_in_to(&sign_in, &account_id)?;
         ended.gone().await;
         let _sign_in = self.sign_in_of(&account_id).await?;
         let installed = self

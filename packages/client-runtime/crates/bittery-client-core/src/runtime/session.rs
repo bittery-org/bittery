@@ -16,6 +16,8 @@ use super::shown_items::{show, ShownItems};
 use super::vault_key::VaultKeyMaterial;
 use super::*;
 use crate::{platform_storage::AccountMetadataDocument, server_address::DoorSecret};
+#[cfg(feature = "mobile")]
+use std::collections::HashSet;
 use std::{collections::BTreeMap, future::Future, sync::MutexGuard};
 use tokio::sync::watch;
 
@@ -30,6 +32,21 @@ pub(super) struct Lifetime {
 /// Part of a lifetime. Its end is complete when the last of these is dropped.
 #[derive(Clone)]
 pub(super) struct Alive(Arc<Shared>);
+
+/// A sign-in, a signup or a recovery from its start until its Account is known.
+#[derive(Clone)]
+pub(super) struct SigningIn {
+    alive: Alive,
+    /// How often somebody had left the app by then.
+    departures: u64,
+}
+
+impl std::ops::Deref for SigningIn {
+    type Target = Alive;
+    fn deref(&self) -> &Alive {
+        &self.alive
+    }
+}
 
 struct Shared {
     over: RequestCancellation,
@@ -285,7 +302,9 @@ pub(super) struct Access {
     pub(super) person: Option<super::phone_passkeys::Person>,
     /// Apps that a website has named as its own, until the next Lock.
     #[cfg(feature = "mobile")]
-    pub(super) app_links: std::collections::HashSet<super::app_links::AppLink>,
+    pub(super) app_links: HashSet<super::app_links::AppLink>,
+    /// How often somebody has left the app who wants it locked then.
+    departures: u64,
     observers: BTreeMap<u64, Observer>,
     next_observer: u64,
     /// Counts what hosts can see besides the Items and the accepted work.
@@ -312,14 +331,39 @@ impl Access {
         self.is_wiping || account.is_some_and(|account| account.is_leaving)
     }
 
-    pub(super) fn sign_in(&self) -> Alive {
-        self.sign_in.alive()
+    pub(super) fn sign_in(&self) -> SigningIn {
+        SigningIn {
+            alive: self.sign_in.alive(),
+            departures: self.departures,
+        }
+    }
+
+    /// Then the Account of this one stays locked.
+    pub(super) fn has_left_since(&self, sign_in: &SigningIn) -> bool {
+        self.departures != sign_in.departures
     }
 
     pub(super) fn end_sign_ins(&mut self) -> Ended {
         self.setup = None;
         self.asked_accounts = None;
         self.sign_in.end()
+    }
+
+    /// Somebody has left the app, and these Accounts have to be locked then. Whatever is about to open one ends.
+    ///
+    /// A sign-in, a signup and a recovery go on, because the Server may have the new keys already. Their Account
+    /// stays locked. What they have reached stays too: the person may only be looking for the code in their mails.
+    #[cfg(feature = "mobile")]
+    pub(super) fn leave_app(&mut self, locked: &HashSet<AccountId>) -> Ended {
+        let mut ended = Ended::default();
+        for (account_id, account) in &mut self.accounts {
+            if account.session.is_none() && locked.contains(account_id) {
+                account.asked_unlock = None;
+                ended = ended.and(account.until_lock.end());
+            }
+        }
+        self.departures += u64::from(!locked.is_empty());
+        ended
     }
 
     /// Takes the Session away, together with everything that is about to make one. From here on no
@@ -453,7 +497,7 @@ impl Runtime {
         storing.unwrap_or_default().gone().await;
     }
 
-    pub(super) fn until_any_lock(&self) -> Result<Alive, RuntimeError> {
+    pub(super) fn until_any_lock(&self) -> Result<SigningIn, RuntimeError> {
         self.ensure_open()?;
         let access = self.access();
         require_staying(&access, None)?;
@@ -572,7 +616,7 @@ impl Runtime {
     /// ends.
     pub(super) fn sign_in_to(
         &self,
-        sign_in: Alive,
+        sign_in: &SigningIn,
         account_id: &AccountId,
     ) -> Result<(Alive, Ended), RuntimeError> {
         let mut access = self.access();
