@@ -75,10 +75,11 @@ async fn cdn_asset(Path(key): Path<String>, State(app_state): State<AppState>) -
         }
     };
 
+    // An error names the address, and with this one anybody can fetch the picture. So the log gets it without.
     let response = match http_client().get(signed_url).send().await {
         Ok(response) => response,
         Err(error) => {
-            warn!(?error, key, "failed to fetch public storage asset");
+            warn!(error = ?error.without_url(), key, "failed to fetch public storage asset");
             return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Storage fetch failed");
         }
     };
@@ -100,7 +101,7 @@ async fn cdn_asset(Path(key): Path<String>, State(app_state): State<AppState>) -
     let body = match response.bytes().await {
         Ok(body) => body,
         Err(error) => {
-            warn!(?error, key, "failed to read public storage asset body");
+            warn!(error = ?error.without_url(), key, "failed to read public storage asset body");
             return json_error(StatusCode::INTERNAL_SERVER_ERROR, "Failed to read asset");
         }
     };
@@ -188,9 +189,13 @@ async fn favicon(
 mod tests {
     use super::create_public_http_router;
     use crate::{
-        integrations::favicon::{RemoteDocument, RemoteDocumentFetcher, RemoteDocumentKind},
+        config::{S3Config, StorageConfig},
+        integrations::{
+            favicon::{RemoteDocument, RemoteDocumentFetcher, RemoteDocumentKind},
+            storage::object_storage_from_config,
+        },
         shared::rate_limit::{SCOPE_WEBSITE_ICON_IP, WEBSITE_ICON_LIMIT},
-        test_support::{with_api_test_app_state, RecordingObjectStorage},
+        test_support::{with_api_test_app_state, Log, RecordingObjectStorage},
         AppState,
     };
     use axum::{
@@ -198,6 +203,10 @@ mod tests {
         http::{Request, StatusCode},
     };
     use std::sync::Arc;
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::TcpListener,
+    };
     use tower::ServiceExt;
 
     /// Every website has this icon.
@@ -302,5 +311,48 @@ mod tests {
             storage.calls(),
             vec!["presign_download:teams/team/avatar.png"]
         );
+    }
+
+    /// Whoever reads the log could fetch the picture with it for a few minutes.
+    #[tokio::test]
+    async fn a_picture_that_does_not_come_is_logged_without_its_signed_address() {
+        let service = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let storage = object_storage_from_config(&StorageConfig {
+            s3: Some(S3Config {
+                endpoint: format!("http://{}", service.local_addr().unwrap()),
+                region: "auto".to_owned(),
+                bucket: "bucket".to_owned(),
+                access_key_id: "key".to_owned(),
+                secret_access_key: "secret".to_owned(),
+                is_bucket_in_host: false,
+            }),
+            cdn_url: None,
+        });
+        // The first answer breaks off in the middle, and after it nobody answers any more.
+        tokio::spawn(async move {
+            let (mut connection, _) = service.accept().await.unwrap();
+            assert!(connection.read(&mut [0; 4096]).await.unwrap() > 0);
+            let half = b"HTTP/1.1 200 OK\r\ncontent-length: 10\r\n\r\nhalf";
+            connection.write_all(half).await.unwrap();
+        });
+        let state = AppState::database_free_test().with_object_storage(storage.unwrap());
+        let router = create_public_http_router().with_state(state);
+
+        for problem in [
+            "failed to read public storage asset body",
+            "failed to fetch public storage asset",
+        ] {
+            let (log, _guard) = Log::listen();
+            let picture = Request::builder().uri("/cdn/teams/team/avatar.png");
+            let request = picture.body(Body::empty()).unwrap();
+            let answer = router.clone().oneshot(request).await.unwrap();
+
+            assert_eq!(answer.status(), StatusCode::INTERNAL_SERVER_ERROR);
+            let log = log.text();
+            assert!(log.contains(problem), "{log}");
+            assert!(log.contains("reqwest::Error { kind: "), "{log}");
+            assert!(log.contains("teams/team/avatar.png"), "{log}");
+            assert!(!log.contains("X-Amz-"), "{log}");
+        }
     }
 }

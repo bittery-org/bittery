@@ -14,6 +14,7 @@ use crate::{
         CreateItemBody, FavoriteBody, ItemCategory, MoveAttachmentBody, MoveItemBody,
         UpdateItemBody,
     },
+    wire::secret_json,
     ItemDraft,
 };
 use bittery_crypto_core::{encrypt_with_aad, AadContext, EncryptedData};
@@ -1192,11 +1193,11 @@ fn require_storable_body(length: usize, limit: usize) -> Result<(), RuntimeError
 
 pub(super) fn item_plaintext(draft: &ItemDraft) -> Result<String, serde_json::Error> {
     match draft {
-        ItemDraft::Login(value) => serde_json::to_string(value),
-        ItemDraft::SecureNote(value) => serde_json::to_string(value),
-        ItemDraft::CreditCard(value) => serde_json::to_string(value),
-        ItemDraft::Identity(value) => serde_json::to_string(value),
-        ItemDraft::Authenticator(value) => serde_json::to_string(value),
+        ItemDraft::Login(value) => secret_json(value),
+        ItemDraft::SecureNote(value) => secret_json(value),
+        ItemDraft::CreditCard(value) => secret_json(value),
+        ItemDraft::Identity(value) => secret_json(value),
+        ItemDraft::Authenticator(value) => secret_json(value),
     }
 }
 

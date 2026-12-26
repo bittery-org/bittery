@@ -82,7 +82,7 @@ describe("what a person reads when something goes wrong", () => {
 				/Ab Freitag.* 21:31 kannst du es wieder versuchen\.$/,
 			);
 			expect(text(null)).toBe(
-				"Du hast das zu oft versucht. Warte ein paar Minuten und versuch es dann erneut.",
+				"Du hast das zu oft versucht. Versuch es später noch einmal.",
 			);
 		}
 		overwriteGetLocale(() => "en");

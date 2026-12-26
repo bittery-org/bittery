@@ -142,9 +142,12 @@ fn of_characters(random: &mut Random, length: usize, kinds: &[&str]) -> Zeroizin
 }
 
 fn of_words(random: &mut Random, count: usize, language: WordLanguage) -> Zeroizing<String> {
-    let mut password = Zeroizing::new(String::new());
+    let words = words(language);
+    let longest = words.iter().map(|word| word.len()).max().unwrap_or(0);
+    // With the dashes and the two digits, so that it never grows.
+    let mut password = Zeroizing::new(String::with_capacity(count * (longest + 1) + 2));
     for _ in 0..count {
-        password.push_str(random.one_of(words(language)));
+        password.push_str(random.one_of(words));
         password.push('-');
     }
     for _ in 0..2 {

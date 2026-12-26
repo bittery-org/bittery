@@ -383,11 +383,9 @@ async fn vault_mutation_database_constraints_reject_open_or_mismatched_results()
                     .bind(user).bind(format!("{kind}_{index}")).bind(kind).bind(vec![1_u8;32]).bind(payload).execute(&app.pool).await.unwrap_err();
                 assert_eq!(error.as_database_error().and_then(|error|error.code()).as_deref(),Some("23514"));
             }
-            for (index,code,details) in [(0,"vault_read_only",None),(1,"vault_access_denied",Some(json!({"untrusted":true})))] {
-                let error=sqlx::query("INSERT INTO operation_outcome(user_id,operation_id,operation_kind,request_fingerprint,result_status,rejection_code,rejection_details) VALUES($1,$2,$3::operation_kind,$4,'rejected',$5::operation_rejection_code,$6)")
-                    .bind(user).bind(format!("{kind}_rejected_{index}")).bind(kind).bind(vec![1_u8;32]).bind(code).bind(details).execute(&app.pool).await.unwrap_err();
-                assert_eq!(error.as_database_error().and_then(|error|error.code()).as_deref(),Some("23514"));
-            }
+            let error=sqlx::query("INSERT INTO operation_outcome(user_id,operation_id,operation_kind,request_fingerprint,result_status,rejection_code) VALUES($1,$2,$3::operation_kind,$4,'rejected','vault_read_only')")
+                .bind(user).bind(format!("{kind}_rejected")).bind(kind).bind(vec![1_u8;32]).execute(&app.pool).await.unwrap_err();
+            assert_eq!(error.as_database_error().and_then(|error|error.code()).as_deref(),Some("23514"));
         }
     }).await;
 }

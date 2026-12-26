@@ -8,6 +8,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.bittery.mobile.R
 import com.bittery.mobile.core.CoreClient
+import com.bittery.mobile.core.answer
+import com.bittery.mobile.core.problem
 import com.bittery.mobile.core.protocol.AccountKeyKind
 import com.bittery.mobile.core.protocol.CredentialChange
 import com.bittery.mobile.core.protocol.CurrentUserData
@@ -69,13 +71,13 @@ class AccountViewModel(private val core: CoreClient, val accountId: String, priv
 	}
 
 	private suspend fun loadUser() {
-		val answer = core.request(RuntimeRequest.ReadCurrentUser(accountId)) as? RuntimeOutcome.Succeeded
-		(answer?.value as? RuntimeResponse.CurrentUser)?.let { user = it.user }
+		val answer = core.answer(RuntimeRequest.ReadCurrentUser(accountId)) as? RuntimeResponse.CurrentUser
+		answer?.let { user = it.user }
 	}
 
 	private suspend fun loadDevices() {
-		val answer = core.request(RuntimeRequest.ReadDeviceSessions(accountId)) as? RuntimeOutcome.Succeeded
-		val sessions = (answer?.value as? RuntimeResponse.DeviceSessions)?.sessions
+		val answer = core.answer(RuntimeRequest.ReadDeviceSessions(accountId)) as? RuntimeResponse.DeviceSessions
+		val sessions = answer?.sessions
 		areDevicesUnknown = sessions == null
 		if (sessions != null) devices = sessions.sortedByDescending { it.lastActiveAt }.sortedByDescending { it.isCurrentSession }
 	}
@@ -138,16 +140,16 @@ class AccountViewModel(private val core: CoreClient, val accountId: String, priv
 				if ((outcome.value as RuntimeResponse.EmergencyKitChecked).isRight) null.also { viewModelScope.launch { loadUser() } } else R.string.kit_check_wrong
 		}
 
-	suspend fun changeName(name: String): RuntimeErrorCode? = codeOf(core.request(RuntimeRequest.ChangeName(accountId, name)))
+	suspend fun changeName(name: String): RuntimeErrorCode? = core.request(RuntimeRequest.ChangeName(accountId, name)).problem
 
 	suspend fun rename(device: DeviceSession, name: String): RuntimeErrorCode? =
-		codeOf(core.request(RuntimeRequest.RenameDeviceSession(accountId = accountId, deviceName = name, sessionId = device.id))).also { loadDevices() }
+		core.request(RuntimeRequest.RenameDeviceSession(accountId = accountId, deviceName = name, sessionId = device.id)).problem.also { loadDevices() }
 
 	/** Answers whether it worked. When not, that is said. */
 	suspend fun signOut(device: DeviceSession): Boolean {
 		val outcome = core.request(RuntimeRequest.RevokeDeviceSession(accountId = accountId, sessionId = device.id))
 		loadDevices()
-		val problem = codeOf(outcome)?.text ?: R.string.device_is_this_one.takeIf { (outcome as RuntimeOutcome.Succeeded).value is RuntimeResponse.CurrentDeviceSessionRevokeRefused }
+		val problem = outcome.problem?.text ?: R.string.device_is_this_one.takeIf { (outcome as RuntimeOutcome.Succeeded).value is RuntimeResponse.CurrentDeviceSessionRevokeRefused }
 		problem?.let { say(words.get(it), isProblem = true) }
 		return problem == null
 	}
@@ -155,6 +157,4 @@ class AccountViewModel(private val core: CoreClient, val accountId: String, priv
 	fun say(text: String, isProblem: Boolean = false) = messages.say(Message(text, isProblem, about = setOf(accountId)))
 
 	fun say(@StringRes text: Int, isProblem: Boolean = false) = say(words.get(text), isProblem)
-
-	private fun codeOf(outcome: RuntimeOutcome) = (outcome as? RuntimeOutcome.Failed)?.value?.code
 }

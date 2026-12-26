@@ -13,7 +13,8 @@ struct VaultTests {
 
 		func request(_ request: RuntimeRequest) async -> RuntimeOutcome {
 			requests.append(request)
-			return answers.isEmpty ? .succeeded(.noted) : answers.removeFirst()
+			// Nobody has prepared an answer.
+			return answers.isEmpty ? .failed(RuntimeError(code: .invariantViolation, message: "")) : answers.removeFirst()
 		}
 
 		func request(_ request: RuntimeRequest, file _: Int32) async -> RuntimeOutcome { await self.request(request) }
@@ -55,7 +56,9 @@ struct VaultTests {
 	}
 
 	@Test func onlyWhatThePersonHasReadIsDeleted() async {
-		let core = VaultCore([.failed(RuntimeError(code: .vaultHasChanged, message: ""))])
+		let core = VaultCore([
+			.failed(RuntimeError(code: .vaultHasChanged, message: "")), .succeeded(.vaultDeletionAccepted(operationId: "1", replicaRevision: "1", vaultId: "haus")),
+		])
 		let deeds = deeds(core)
 		#expect(await !deeds.delete(vault(), VaultDeeds.Goes(items: 2, trashed: 3)))
 		#expect(await deeds.delete(vault(), VaultDeeds.Goes(items: 4, trashed: 3)))
@@ -65,7 +68,7 @@ struct VaultTests {
 	}
 
 	@Test func onlyWhatSomebodyHasChangedIsSent() async {
-		let core = VaultCore()
+		let core = VaultCore([.succeeded(.vaultUpdateAccepted(operationId: "1", replicaRevision: "1", vaultId: "haus"))])
 		var look = VaultLook(vault())
 		(look.name, look.shortForm) = ("Zuhause", "")
 		#expect(await deeds(core).change(vault(), to: look, picture: nil, isPictureGone: false))
