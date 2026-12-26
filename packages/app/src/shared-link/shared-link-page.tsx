@@ -34,7 +34,8 @@ export function SharedLinkPage({
 				"grid min-h-dvh grid-rows-[auto_1fr_auto] justify-items-center",
 			)}
 		>
-			<header className="flex h-14 w-full items-center justify-between px-[max(1.25rem,(100%-62rem)/2)] phone:h-12 phone:px-7">
+			{/* On a Mac the three buttons of the window stand there first. */}
+			<header className="flex h-14 w-full items-center justify-between pr-[max(1.25rem,(100%-62rem)/2)] pl-[max(1.25rem,(100%-62rem)/2,1.25rem+var(--window-buttons))] in-[.has-window-buttons]:h-(--frame-top) phone:h-12 phone:px-7">
 				<span>{back}</span>
 				<OtherLanguage isStored={false} className="text-small" />
 			</header>
