@@ -335,14 +335,17 @@ export class CardMovement {
 			from.picture.dataset.whole = "";
 			root.append(from.picture);
 			from.picture.scrollTop = Number(from.picture.dataset.scrolled);
-			this.animate(
+			const leaving = this.animate(
 				from.picture,
 				[
 					{ opacity: 1, transform: "none" },
 					{ opacity: 0, transform: "translateY(20px)" },
 				],
 				{ duration: 150, easing: "ease-in", fill: "forwards" },
-			).onfinish = () => from.picture.remove();
+			);
+			leaving.onfinish = () => from.picture.remove();
+			// Somebody opens the next card meanwhile.
+			leaving.oncancel = () => from.picture.remove();
 			return;
 		}
 		const surface = surfaceOf(row);

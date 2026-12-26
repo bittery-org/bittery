@@ -194,7 +194,7 @@ fn to_audit_event_maps_actor_entity_network_and_metadata() {
     assert_eq!(event.actor.user_id.as_deref(), Some("user_1"));
     assert_eq!(event.actor.name.as_deref(), Some("Alice"));
     assert_eq!(event.actor.email.as_deref(), Some("alice@example.com"));
-    assert_eq!(event.entity.r#type.as_deref(), Some("user"));
+    assert_eq!(event.entity.entity_type.as_deref(), Some("user"));
     assert_eq!(event.entity.id.as_deref(), Some("user_1"));
     assert_eq!(event.network.masked_ip.as_deref(), Some("192.168.x.x"));
     assert_eq!(event.network.masked_user_agent.as_deref(), Some("Chrome"));
@@ -224,7 +224,7 @@ fn to_share_access_event_maps_failure_metadata() {
     assert_eq!(event.result, TeamEventResult::Failure);
     assert_eq!(event.actor.user_id, None);
     assert_eq!(event.actor.name.as_deref(), Some("guest@example.com"));
-    assert_eq!(event.entity.r#type.as_deref(), Some("share_link"));
+    assert_eq!(event.entity.entity_type.as_deref(), Some("share_link"));
     assert_eq!(event.entity.id.as_deref(), Some("share_link_1"));
     assert_eq!(
         event.metadata,

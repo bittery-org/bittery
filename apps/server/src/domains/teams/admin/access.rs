@@ -1,7 +1,8 @@
 use crate::shared::format_timestamp;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use sqlx::{query_as, query_scalar, PgPool};
 use time::OffsetDateTime;
+use utoipa::ToSchema;
 
 use crate::{
     db::enums::{ShareLinkAccessMode, ShareLinkStatus, VaultRole, VaultType},
@@ -161,15 +162,9 @@ async fn is_team_member(pool: &PgPool, team_id: &str, user_id: &str) -> Result<b
         .map_err(|error| database_error(error, "Failed to verify team membership"))
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct MemberAccessInput {
-    pub user_id: String,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MemberVaultAccess {
+pub(crate) struct MemberVaultAccessResponse {
     pub id: String,
     pub name: String,
     pub vault_type: VaultType,
@@ -178,46 +173,55 @@ pub struct MemberVaultAccess {
     pub item_count: u32,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct MemberDevice {
+pub(crate) struct MemberDeviceResponse {
     pub id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub device_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub platform: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub browser_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub os_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub masked_ip: Option<String>,
     pub created_at: String,
     pub last_active_at: String,
     pub expires_at: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct MemberShareLink {
+pub(crate) struct MemberShareLinkResponse {
     pub id: String,
     pub item_id: String,
     pub status: ShareLinkStatus,
     pub access_mode: ShareLinkAccessMode,
     pub access_count: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub max_access_count: Option<u32>,
     pub expires_at: String,
     pub created_at: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub last_accessed_at: Option<String>,
+    /// Whom an email-restricted link is for.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub allowed_email: Option<String>,
-    /// True when the link is still `active` but its expiry has already passed.
     pub is_expired: bool,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct MemberAccessResponse {
-    pub vaults: Vec<MemberVaultAccess>,
-    pub devices: Vec<MemberDevice>,
-    pub share_links: Vec<MemberShareLink>,
-    /// Total links created, which may exceed `share_links.len()` when capped.
+pub(crate) struct MemberAccessResponse {
+    #[schema(max_items = 500)]
+    pub vaults: Vec<MemberVaultAccessResponse>,
+    #[schema(max_items = 500)]
+    pub devices: Vec<MemberDeviceResponse>,
+    #[schema(max_items = 100)]
+    pub share_links: Vec<MemberShareLinkResponse>,
     pub share_link_total: u32,
-    /// Share links that are `active` and not past their expiry.
     pub active_share_link_count: u32,
 }
 
@@ -229,23 +233,22 @@ pub struct MemberAccessResponse {
 pub(crate) async fn get_member_access(
     pool: &sqlx::PgPool,
     caller_user_id: &str,
-    input: MemberAccessInput,
+    user_id: &str,
 ) -> Result<MemberAccessResponse, AppError> {
     let admin = authorize_team_admin(pool, caller_user_id).await?;
 
-    if !is_team_member(pool, &admin.team_id, &input.user_id).await? {
+    if !is_team_member(pool, &admin.team_id, user_id).await? {
         return Ok(empty_access());
     }
 
     let now = OffsetDateTime::now_utc();
-    let vaults = load_member_vaults(pool, &admin.team_id, &input.user_id, caller_user_id).await?;
-    let sessions = load_member_sessions(pool, &input.user_id).await?;
-    let share_rows =
-        load_member_share_links(pool, &admin.team_id, &input.user_id, caller_user_id).await?;
+    let vaults = load_member_vaults(pool, &admin.team_id, user_id, caller_user_id).await?;
+    let sessions = load_member_sessions(pool, user_id).await?;
+    let share_rows = load_member_share_links(pool, &admin.team_id, user_id, caller_user_id).await?;
     let share_link_total =
-        count_member_share_links(pool, &admin.team_id, &input.user_id, caller_user_id).await?;
+        count_member_share_links(pool, &admin.team_id, user_id, caller_user_id).await?;
 
-    let share_links: Vec<MemberShareLink> = share_rows
+    let share_links: Vec<MemberShareLinkResponse> = share_rows
         .into_iter()
         .map(|row| to_share_link(row, now))
         .collect();
@@ -273,8 +276,8 @@ fn empty_access() -> MemberAccessResponse {
     }
 }
 
-fn to_vault_access(row: MemberVaultRow) -> MemberVaultAccess {
-    MemberVaultAccess {
+fn to_vault_access(row: MemberVaultRow) -> MemberVaultAccessResponse {
+    MemberVaultAccessResponse {
         id: row.id,
         name: row.name,
         vault_type: row.vault_type,
@@ -284,8 +287,8 @@ fn to_vault_access(row: MemberVaultRow) -> MemberVaultAccess {
     }
 }
 
-fn to_device(row: MemberSessionRow) -> MemberDevice {
-    MemberDevice {
+fn to_device(row: MemberSessionRow) -> MemberDeviceResponse {
+    MemberDeviceResponse {
         id: row.id,
         device_name: row.device_name,
         platform: row.platform,
@@ -298,8 +301,8 @@ fn to_device(row: MemberSessionRow) -> MemberDevice {
     }
 }
 
-fn to_share_link(row: MemberShareLinkRow, now: OffsetDateTime) -> MemberShareLink {
-    MemberShareLink {
+fn to_share_link(row: MemberShareLinkRow, now: OffsetDateTime) -> MemberShareLinkResponse {
+    MemberShareLinkResponse {
         id: row.id,
         item_id: row.item_id,
         is_expired: row.status == ShareLinkStatus::Active && row.expires_at <= now,

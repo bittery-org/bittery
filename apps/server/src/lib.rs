@@ -9,14 +9,6 @@ pub(crate) mod shared;
 #[cfg(test)]
 pub(crate) mod test_support;
 
-pub(crate) mod shapes {
-    pub(crate) use crate::domains::auth::shape::*;
-    pub(crate) use crate::domains::shares::shape::*;
-    pub(crate) use crate::domains::sync::shape::*;
-    pub(crate) use crate::domains::vaults::shapes::*;
-    pub(crate) use crate::shared::shapes::*;
-}
-
 pub use app::ServerRuntime;
 pub(crate) use app::{create_app, AppState};
 pub(crate) use domains::auth::request_context_middleware;

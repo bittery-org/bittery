@@ -16,6 +16,7 @@ import { Row } from "../components/row";
 // What jsdom lacks because it lays nothing out. Somebody who wants no movement sees the same states.
 Object.assign(globalThis, {
 	innerHeight: 800,
+	innerWidth: 390,
 	scrollY: 0,
 	scrollBy: () => {},
 	getSelection: () => window.getSelection(),
@@ -154,4 +155,38 @@ test("whoever removes the row with the focus goes on beside it", async () => {
 	await isFocused(row("Lena"));
 	rerender(<People names={[]} />);
 	await isFocused(screen.getByRole("main"));
+});
+
+test("whoever opens the next card at once sees nothing of the one before", async () => {
+	const still = globalThis.matchMedia;
+	const { prototype } = window.Element;
+	/** Those that nobody has ended. */
+	const running = new Set<{ oncancel?: () => void }>();
+	// A phone, with movement.
+	Object.assign(globalThis, {
+		matchMedia: (query: string) => ({
+			...still(query),
+			matches: query.includes("width <= 44rem"),
+		}),
+	});
+	prototype.animate = () => {
+		const animation: { oncancel?: () => void; cancel(): void } = {
+			cancel: () => running.delete(animation) && animation.oncancel?.(),
+		};
+		running.add(animation);
+		return animation as unknown as Animation;
+	};
+	try {
+		show(<People />);
+		fireEvent.click(screen.getByRole("button", { name: "Lena" }));
+		fireEvent.click(screen.getByRole("button", { name: "Back" }));
+		// The card of Lena is still on its way out.
+		expect(screen.getAllByText("About Lena")).toHaveLength(1);
+		fireEvent.click(screen.getByRole("button", { name: "Jonas" }));
+		expect(screen.getByText("About Jonas")).toBeTruthy();
+		expect(screen.queryByText("About Lena")).toBeNull();
+	} finally {
+		Object.assign(globalThis, { matchMedia: still });
+		Reflect.deleteProperty(prototype, "animate");
+	}
 });

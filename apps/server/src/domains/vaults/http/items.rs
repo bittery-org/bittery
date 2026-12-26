@@ -8,7 +8,7 @@ pub(super) async fn get_item(
 ) -> Result<Response, ApiError> {
     let item = vault::get_vault_item(&state.db_pool, &auth.session.user_id, &item_id).await?;
     let version = item.version;
-    versioned_json(ItemResponseDto::compose(item), version)
+    versioned_json(item, version)
 }
 
 #[utoipa::path(put, path = "/vaults/{vaultId}/items/{itemId}", operation_id = "createItem", tag = "items", params(("vaultId" = String, Path), ("itemId" = String, Path), ("Idempotency-Key" = String, Header, description = "Required stable Operation ID")), request_body = CreateItemBody, responses((status = 200, description = "Retained semantic outcome", body = crate::domains::operations::OperationOutcome)))]
@@ -87,7 +87,7 @@ pub(super) async fn bulk_import_items(
             vault_id,
             vault_key_version: body.vault_key_version,
             raw_body: bytes,
-            items: body.items.into_iter().map(Into::into).collect(),
+            items: body.items,
             ciphertext_limit: ITEM_CIPHERTEXT_BYTES as usize,
         },
     )

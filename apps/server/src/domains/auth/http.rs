@@ -13,11 +13,13 @@ use crate::{
     db::enums::{VaultRole, VaultType},
     db::pages::Page,
     domains::{
-        auth::{self, KdfParamsInput},
-        sessions::service::{RenameDeviceInput, SessionIdInput},
+        auth::{
+            self, EmailCheckResponse, KdfParamsInput, LoginAttemptResponse, LoginUserResponse,
+            MeResponse, RecoveryDataResponse, RegistrationStatusResponse, VerifyRecoveryResponse,
+        },
+        sessions::service::{RefreshSessionResponse, RenameDeviceInput, SessionResponse},
     },
     error::AppError,
-    shapes::{me_shape, refresh_session_shape, session_shape},
     AppState,
 };
 
@@ -152,40 +154,9 @@ request_dto!(CreateExtensionSessionRequest {
     user_agent: String,
 });
 
-response_dto!(RegistrationStatusResponse {
-    /// True until the first person has signed up.
-    allow_public_signup: bool,
-});
 response_dto!(DeleteAccountResponse {
     request_id: String,
     outcome: String,
-});
-response_dto!(EmailCheckResponse {
-    exists: bool,
-    secret_key_hint: String,
-});
-response_dto!(KdfParamsResponse {
-    schema_version: u32,
-    algorithm: String,
-    iterations: u32,
-});
-response_dto!(LoginAttemptResponse {
-    attempt_id: String,
-    salt: String,
-    server_public_key: String,
-    kdf_params: KdfParamsResponse,
-});
-response_dto!(LoginUserResponse {
-    id: String,
-    email: String,
-    name: String,
-    secret_key_hint: String,
-    public_key: String,
-    encrypted_private_key: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    team_name: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    team_avatar_url: Option<String>,
 });
 response_dto!(FinishLoginResponse {
     token: String,
@@ -194,28 +165,6 @@ response_dto!(FinishLoginResponse {
     server_proof: String,
     user: LoginUserResponse,
     vault_keys: CursorPage<AuthVaultKeyResponse>,
-});
-response_dto!(VerifyRecoveryResponse {
-    success: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    recovery_token: Option<String>,
-});
-response_dto!(RecoveryVaultKeyResponse {
-    vault_id: String,
-    #[schema(max_length = 65536)]
-    encrypted_vault_key: String,
-    created_by_id: String,
-});
-response_dto!(RecoveryDataResponse {
-    user_id: String,
-    encrypted_master_key: String,
-    encrypted_private_key: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    secret_key_hint: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    recovery_key_hint: Option<String>,
-    #[schema(max_items = 500)]
-    vault_keys: Vec<RecoveryVaultKeyResponse>,
 });
 response_dto!(AuthVaultKeyResponse {
     vault_id: String,
@@ -237,32 +186,6 @@ response_dto!(AuthVaultKeyResponse {
 response_dto!(EmailChangeCodeResponse {
     /// False on a Server that sends no mail. The change then needs no code.
     code_required: bool,
-});
-me_shape!(wire_struct {
-    #[derive(Debug, serde::Serialize, utoipa::ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    pub(crate) struct MeResponse
-});
-me_shape!(shape_from {
-    auth::MeResponse => MeResponse
-});
-
-session_shape!(wire_struct {
-    #[derive(Debug, serde::Serialize, utoipa::ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    pub(crate) struct SessionResponse
-});
-session_shape!(shape_from {
-    crate::domains::sessions::service::DeviceSessionResponse => SessionResponse
-});
-
-refresh_session_shape!(wire_struct {
-    #[derive(Debug, serde::Serialize, utoipa::ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    pub(crate) struct RefreshSessionResponse
-});
-refresh_session_shape!(shape_from {
-    crate::domains::sessions::service::RefreshSessionResponse => RefreshSessionResponse
 });
 
 impl From<KdfParamsRequest> for KdfParamsInput {
@@ -294,22 +217,16 @@ async fn check_email(
     request: PublicRequest,
     ApiJson(input): ApiJson<EmailCheckRequest>,
 ) -> Result<Json<EmailCheckResponse>, ApiError> {
-    let input = auth::CheckEmailInput { email: input.email };
-    let response = auth::check_email(&state, &request.metadata, input).await?;
-    Ok(Json(EmailCheckResponse {
-        exists: response.exists,
-        secret_key_hint: response.secret_key_hint,
-    }))
+    Ok(Json(
+        auth::check_email(&state, &request.metadata, &input.email).await?,
+    ))
 }
 
 #[utoipa::path(get, path = "/auth/registration-status", operation_id = "getRegistrationStatus", tag = "auth", responses((status = 200, body = RegistrationStatusResponse, headers(("Cache-Control" = String, description = "Public policy responses must not be stored")))))]
 async fn registration_status(
     State(state): State<AppState>,
 ) -> Result<Json<RegistrationStatusResponse>, ApiError> {
-    let response = auth::registration_status(&state).await?;
-    Ok(Json(RegistrationStatusResponse {
-        allow_public_signup: response.allow_public_signup,
-    }))
+    Ok(Json(auth::registration_status(&state).await?))
 }
 
 #[utoipa::path(post, path = "/auth/signups", operation_id = "signup", request_body = SignupRequest, responses((status = 201, body = SuccessResponse)))]
@@ -362,7 +279,7 @@ async fn start_login(
         },
     )
     .await?;
-    Ok((axum::http::StatusCode::CREATED, Json(response.into())))
+    Ok((axum::http::StatusCode::CREATED, Json(response)))
 }
 
 #[utoipa::path(post, path = "/auth/login-attempts/{attemptId}/finish", operation_id = "finishLogin", params(("attemptId" = String, Path)), request_body = FinishLoginRequest, responses((status = 200, body = FinishLoginResponse), (status = 403, description = "The password was right, and the Account is locked", body = crate::http::dto::ProblemDetails, content_type = "application/problem+json")))]
@@ -429,12 +346,7 @@ async fn request_recovery_verification(
     request: PublicRequest,
     ApiJson(input): ApiJson<RecoveryVerificationRequest>,
 ) -> Result<(axum::http::StatusCode, Json<SuccessResponse>), ApiError> {
-    auth::request_recovery_verification(
-        &state,
-        &request.metadata,
-        auth::RequestRecoveryVerificationInput { email: input.email },
-    )
-    .await?;
+    auth::request_recovery_verification(&state, &request.metadata, &input.email).await?;
     Ok((
         axum::http::StatusCode::ACCEPTED,
         Json(SuccessResponse { success: true }),
@@ -456,10 +368,7 @@ async fn verify_recovery(
         },
     )
     .await?;
-    Ok(Json(VerifyRecoveryResponse {
-        success: response.success,
-        recovery_token: response.recovery_token,
-    }))
+    Ok(Json(response))
 }
 
 #[utoipa::path(post, path = "/auth/recovery-sessions/data", operation_id = "recoveryData", request_body = RecoverySessionRequest, responses((status = 200, body = RecoveryDataResponse)))]
@@ -468,15 +377,9 @@ async fn recovery_data(
     request: PublicRequest,
     ApiJson(input): ApiJson<RecoverySessionRequest>,
 ) -> Result<Json<RecoveryDataResponse>, ApiError> {
-    let response = auth::get_recovery_data(
-        &state,
-        &request.metadata,
-        auth::GetRecoveryDataInput {
-            recovery_token: input.recovery_token,
-        },
-    )
-    .await?;
-    Ok(Json(response.into()))
+    Ok(Json(
+        auth::get_recovery_data(&state, &request.metadata, &input.recovery_token).await?,
+    ))
 }
 
 #[utoipa::path(post, path = "/auth/recovery-sessions/reset-password", operation_id = "resetPassword", request_body = ResetPasswordRequest, responses((status = 200, body = SuccessResponse)))]
@@ -511,7 +414,7 @@ async fn me(
     State(state): State<AppState>,
     request: AuthenticatedRequest,
 ) -> Result<Json<MeResponse>, ApiError> {
-    Ok(Json(auth::get_me(&state, &request.session).await?.into()))
+    Ok(Json(auth::get_me(&state, &request.session).await?))
 }
 
 #[utoipa::path(patch, path = "/users/me", operation_id = "changeName", request_body(content = ChangeNameRequest, content_type = "application/merge-patch+json"), responses((status = 200, body = SuccessResponse)))]
@@ -541,11 +444,7 @@ async fn list_sessions(
     request: AuthenticatedRequest,
     ApiPageQuery(page): ApiPageQuery,
 ) -> Result<Json<CursorPage<SessionResponse>>, ApiError> {
-    let values: Vec<SessionResponse> = auth::list_devices(&state, &request.session)
-        .await?
-        .into_iter()
-        .map(Into::into)
-        .collect();
+    let values = auth::list_devices(&state, &request.session).await?;
     Ok(Json(page_values(
         values,
         &page,
@@ -709,7 +608,7 @@ async fn revoke_session(
     request: AuthenticatedRequest,
     Path(session_id): Path<String>,
 ) -> Result<Json<SuccessResponse>, ApiError> {
-    auth::revoke_device(&state, &request.session, SessionIdInput { session_id }).await?;
+    auth::revoke_device(&state, &request.session, &session_id).await?;
     Ok(Json(SuccessResponse { success: true }))
 }
 
@@ -747,9 +646,7 @@ async fn refresh_session(
     request: AuthenticatedRequest,
 ) -> Result<Json<RefreshSessionResponse>, ApiError> {
     Ok(Json(
-        auth::do_refresh_session(&state, &request.session)
-            .await?
-            .into(),
+        auth::do_refresh_session(&state, &request.session).await?,
     ))
 }
 
@@ -773,7 +670,7 @@ async fn create_extension_session(
         input.user_agent,
     )
     .await?;
-    Ok((axum::http::StatusCode::CREATED, Json(created.into())))
+    Ok((axum::http::StatusCode::CREATED, Json(created)))
 }
 
 pub(crate) fn router() -> OpenApiRouter<AppState> {
@@ -803,21 +700,6 @@ pub(crate) fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(refresh_session))
         .routes(routes!(create_extension_session))
         .layer(DefaultBodyLimit::max(ORDINARY_API_BODY_LIMIT_BYTES))
-}
-
-impl From<auth::StartLoginResponse> for LoginAttemptResponse {
-    fn from(value: auth::StartLoginResponse) -> Self {
-        Self {
-            attempt_id: value.attempt_id,
-            salt: value.salt,
-            server_public_key: value.server_public_key,
-            kdf_params: KdfParamsResponse {
-                schema_version: value.kdf_params.schema_version,
-                algorithm: value.kdf_params.algorithm,
-                iterations: value.kdf_params.iterations,
-            },
-        }
-    }
 }
 
 fn map_auth_vault_key(value: auth::AuthVaultKeyResponse) -> Result<AuthVaultKeyResponse, ApiError> {
@@ -883,39 +765,9 @@ fn map_finish_login_response(
         session_id: value.session_id,
         expires_at: value.expires_at,
         server_proof: value.server_proof,
-        user: LoginUserResponse {
-            id: value.user.id,
-            email: value.user.email,
-            name: value.user.name,
-            secret_key_hint: value.user.secret_key_hint,
-            public_key: value.user.public_key,
-            encrypted_private_key: value.user.encrypted_private_key,
-            team_name: value.user.team_name,
-            team_avatar_url: value.user.team_avatar_url,
-        },
+        user: value.user,
         vault_keys: initial_vault_key_page(value.vault_keys, &user_id, jwt_secret)?,
     })
-}
-
-impl From<auth::GetRecoveryDataResponse> for RecoveryDataResponse {
-    fn from(value: auth::GetRecoveryDataResponse) -> Self {
-        Self {
-            user_id: value.user_id,
-            encrypted_master_key: value.encrypted_master_key,
-            encrypted_private_key: value.encrypted_private_key,
-            secret_key_hint: value.secret_key_hint,
-            recovery_key_hint: value.recovery_key_hint,
-            vault_keys: value
-                .vault_keys
-                .into_iter()
-                .map(|key| RecoveryVaultKeyResponse {
-                    vault_id: key.vault_id,
-                    encrypted_vault_key: key.encrypted_vault_key,
-                    created_by_id: key.created_by_id,
-                })
-                .collect(),
-        }
-    }
 }
 
 #[cfg(test)]

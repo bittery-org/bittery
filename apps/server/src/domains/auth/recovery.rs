@@ -4,9 +4,9 @@ use super::{
     encode_hs256_token, enforce_window_limit, hash_normalized_email, recovery_key_proof_hash,
     request_ip_key,
     sign_in_log::{record, record_failure},
-    validate_hex_string, validate_own_keys, GetRecoveryDataInput, GetRecoveryDataResponse,
-    RecoveryVaultKeyResponse, RequestRecoveryVerificationInput, ResetPasswordInput,
-    ValidatedKdfProfile, VerifyRecoveryCodeInput, VerifyRecoveryCodeResponse, JWT_ISSUER,
+    validate_hex_string, validate_own_keys, RecoveryDataResponse, RecoveryVaultKeyResponse,
+    ResetPasswordInput, ValidatedKdfProfile, VerifyRecoveryCodeInput, VerifyRecoveryResponse,
+    JWT_ISSUER,
 };
 use bittery_crypto_core::normalize_email;
 use jsonwebtoken::{decode, Algorithm, DecodingKey, Validation};
@@ -40,10 +40,10 @@ use crate::{
 pub(crate) async fn request_recovery_verification(
     app_state: &AppState,
     request: &RequestMetadata,
-    input: RequestRecoveryVerificationInput,
+    email: &str,
 ) -> Result<(), AppError> {
     let pool = &app_state.db_pool;
-    let normalized_email = validated_email(&input.email)?;
+    let normalized_email = validated_email(email)?;
 
     // Two independent counters rather than one composite `email:ip` key: a composite
     // key mints a fresh budget for every new pair, so rotating IPs for one email (or
@@ -91,7 +91,7 @@ pub(crate) async fn verify_recovery_code(
     app_state: &AppState,
     request: &RequestMetadata,
     input: VerifyRecoveryCodeInput,
-) -> Result<VerifyRecoveryCodeResponse, AppError> {
+) -> Result<VerifyRecoveryResponse, AppError> {
     let pool = &app_state.db_pool;
     let normalized_email = normalize_email(&input.email);
     let limiter = app_state.rate_limiter.as_ref();
@@ -135,7 +135,7 @@ pub(crate) async fn verify_recovery_code(
     };
     let Some(verification_id) = verification_id else {
         record_failure(app_state, request, user_id, "recovery_code_failed");
-        return Ok(VerifyRecoveryCodeResponse {
+        return Ok(VerifyRecoveryResponse {
             success: false,
             recovery_token: None,
         });
@@ -144,7 +144,7 @@ pub(crate) async fn verify_recovery_code(
     let recovery_token = user_id
         .map(|user_id| create_recovery_token(auth, &verification_id, &user_id, &normalized_email))
         .transpose()?;
-    Ok(VerifyRecoveryCodeResponse {
+    Ok(VerifyRecoveryResponse {
         success: recovery_token.is_some(),
         recovery_token,
     })
@@ -164,8 +164,8 @@ async fn load_user_id_by_email(
 pub(crate) async fn get_recovery_data(
     app_state: &AppState,
     request: &RequestMetadata,
-    input: GetRecoveryDataInput,
-) -> Result<GetRecoveryDataResponse, AppError> {
+    recovery_token: &str,
+) -> Result<RecoveryDataResponse, AppError> {
     let pool = &app_state.db_pool;
     enforce_window_limit(
         app_state.rate_limiter.as_ref(),
@@ -174,10 +174,9 @@ pub(crate) async fn get_recovery_data(
         generic_ip_limit(&app_state.config.rate_limit),
     )
     .await?;
-    let recovery_claims =
-        verify_recovery_token(&app_state.config.auth.jwt_secret, &input.recovery_token)
-            .await
-            .ok_or_else(|| AppError::unauthorized("Invalid recovery session"))?;
+    let recovery_claims = verify_recovery_token(&app_state.config.auth.jwt_secret, recovery_token)
+        .await
+        .ok_or_else(|| AppError::unauthorized("Invalid recovery session"))?;
     let recovery_data = load_recovery_data(
         pool,
         &recovery_claims.verification_id,
@@ -187,7 +186,7 @@ pub(crate) async fn get_recovery_data(
     .ok_or_else(|| AppError::unauthorized("Invalid recovery session"))?;
     let vault_keys = load_recovery_vault_keys(pool, &recovery_data.id).await?;
 
-    Ok(GetRecoveryDataResponse {
+    Ok(RecoveryDataResponse {
         user_id: recovery_data.id,
         encrypted_master_key: recovery_data.encrypted_master_key.unwrap_or_default(),
         encrypted_private_key: recovery_data.encrypted_private_key,

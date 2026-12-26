@@ -10,30 +10,28 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{
     app::NotifySyncExt,
-    db::enums::{InvitationStatus, TeamRole, VaultRole},
+    db::enums::{TeamRole, VaultRole},
     AppState,
 };
 
 use crate::domains::auth::email::TestMailOutcome;
 use crate::domains::door::whole_address;
 use crate::domains::teams::{
-    self as team, account_lock,
+    self as team,
+    account_lock::{self, LockedAccountResponse},
     admin::{
-        access::{self, MemberAccessInput},
+        access::{self, MemberAccessResponse},
         test_mail,
     },
-    invitation_handlers, member_handlers,
-    shape::{
-        member_access_shape, member_device_shape, member_share_link_shape,
-        member_vault_access_shape, team_details_shape, team_summary_shape,
-    },
-    RequestedVault,
+    invitation_handlers::{self, InvitationListResponse},
+    member_handlers, AcceptInvitationResponse, InvitationDetailsResponse,
+    PendingInvitationResponse, TeamDetailsResponse, TeamMemberResponse, TeamSummaryResponse,
 };
 
 use crate::http::{
     dto::{
-        request_dto, response_dto, CursorPage, DecimalString, PageRequest, PatchField,
-        ProblemDetails, SuccessResponse,
+        request_dto, response_dto, CursorPage, PageRequest, PatchField, ProblemDetails,
+        SuccessResponse,
     },
     error::ApiError,
     extractors::{ApiJson, ApiMergePatch, ApiPicture, ApiQuery, AuthenticatedRequest},
@@ -66,73 +64,6 @@ request_dto!(SendInvitationRequest {
     #[schema(max_items = 500)]
     requested_vaults: Option<Vec<RequestedVaultRequest>>,
 });
-team_summary_shape!(wire_struct {
-    #[derive(Debug, Serialize, ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    struct TeamSummaryResponse
-}, count = DecimalString);
-team_summary_shape!(shape_from {
-    team::TeamSummaryResponse => TeamSummaryResponse
-}, count = DecimalString);
-
-team_details_shape!(wire_struct {
-    #[derive(Debug, Serialize, ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    struct TeamDetailsResponse
-}, count = DecimalString);
-team_details_shape!(shape_from {
-    team::TeamDetailsResponse => TeamDetailsResponse
-}, count = DecimalString);
-response_dto!(TeamMemberResponse from team::TeamMemberResponse {
-    user_id: String,
-    name: String,
-    email: String,
-    role: TeamRole,
-    joined_at: String,
-    /// Whoever gives this person a Vault wraps its key with this one.
-    public_key: String,
-    /// Vaults that this person shall get, of those that the caller manages.
-    waiting_vaults: Vec<RequestedVault>,
-    /// This Team invited the person who made the Account, so removing them may lock it.
-    can_be_locked: bool,
-});
-response_dto!(LockedAccountResponse from account_lock::LockedAccount {
-    user_id: String,
-    name: String,
-    email: String,
-    locked_by: String,
-    locked_at: String,
-});
-response_dto!(InvitationDetailsResponse from team::TeamInvitationDetailsResponse {
-    id: String,
-    email: String,
-    team_id: String,
-    team_name: String,
-    role: TeamRole,
-    status: InvitationStatus,
-    invited_by_name: String,
-    expires_at: String,
-    created_at: String,
-});
-response_dto!(PendingInvitationResponse from team::PendingTeamInvitationResponse {
-    id: String,
-    team_id: String,
-    team_name: String,
-    role: TeamRole,
-    invited_by: String,
-    expires_at: String,
-});
-response_dto!(InvitationListResponse from invitation_handlers::TeamInvitationListEntry {
-    id: String,
-    email: String,
-    role: TeamRole,
-    status: InvitationStatus,
-    invited_by: String,
-    created_at: String,
-    expires_at: String,
-    /// Of the Vaults that the Invitation asks for, those that the caller manages.
-    requested_vaults: Vec<RequestedVault>,
-});
 response_dto!(InvitationLinkResponse {
     invitation_id: String,
     /// The whole address of this Server with the token of the Invitation. Nobody can read it again.
@@ -141,38 +72,6 @@ response_dto!(InvitationLinkResponse {
 response_dto!(TestMailResponse {
     outcome: TestMailOutcome,
 });
-response_dto!(AcceptInvitationResponse from team::AcceptInvitationResponse {
-    team_id: String,
-    team_name: String,
-});
-
-member_vault_access_shape!(wire_struct {
-    #[derive(Debug, Serialize, ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    struct MemberVaultAccessResponse
-});
-member_vault_access_shape!(shape_from { access::MemberVaultAccess => MemberVaultAccessResponse });
-
-member_device_shape!(wire_struct {
-    #[derive(Debug, Serialize, ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    struct MemberDeviceResponse
-});
-member_device_shape!(shape_from { access::MemberDevice => MemberDeviceResponse });
-
-member_share_link_shape!(wire_struct {
-    #[derive(Debug, Serialize, ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    struct MemberShareLinkResponse
-});
-member_share_link_shape!(shape_from { access::MemberShareLink => MemberShareLinkResponse });
-
-member_access_shape!(wire_struct {
-    #[derive(Debug, Serialize, ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    struct MemberAccessResponse
-});
-member_access_shape!(shape_from { access::MemberAccessResponse => MemberAccessResponse });
 
 fn default_member_role() -> TeamRole {
     TeamRole::Member
@@ -189,8 +88,7 @@ async fn current_team(
             state.object_storage.as_ref(),
             &request.session.user_id,
         )
-        .await?
-        .into(),
+        .await?,
     ))
 }
 
@@ -207,8 +105,7 @@ async fn get_team(
             &request.session.user_id,
             &team_id,
         )
-        .await?
-        .into(),
+        .await?,
     ))
 }
 
@@ -313,9 +210,8 @@ async fn locked_accounts(
 ) -> Result<Json<CursorPage<LockedAccountResponse>>, ApiError> {
     let user_id = &request.session.user_id;
     let locked = account_lock::list(&state.db_pool, user_id, &team_id).await?;
-    let values: Vec<LockedAccountResponse> = locked.into_iter().map(Into::into).collect();
     Ok(Json(page_values(
-        values,
+        locked,
         &page,
         CursorContext::new(
             user_id,
@@ -343,9 +239,7 @@ async fn invitation_by_token(
     ApiJson(InvitationTokenRequest { token }): ApiJson<InvitationTokenRequest>,
 ) -> Result<Json<InvitationDetailsResponse>, ApiError> {
     Ok(Json(
-        team::get_invitation_by_token(&state.db_pool, team::TokenInput { token })
-            .await?
-            .into(),
+        team::get_invitation_by_token(&state.db_pool, &token).await?,
     ))
 }
 
@@ -355,12 +249,7 @@ async fn pending_invitations(
     request: AuthenticatedRequest,
     ApiPageQuery(page): ApiPageQuery,
 ) -> Result<Json<CursorPage<PendingInvitationResponse>>, ApiError> {
-    let values: Vec<PendingInvitationResponse> =
-        team::get_pending_invitations(&state.db_pool, &request.session.user_id)
-            .await?
-            .into_iter()
-            .map(Into::into)
-            .collect();
+    let values = team::get_pending_invitations(&state.db_pool, &request.session.user_id).await?;
     Ok(Json(page_values(
         values,
         &page,
@@ -381,15 +270,12 @@ async fn list_invitations(
     Path(team_id): Path<String>,
     ApiPageQuery(page): ApiPageQuery,
 ) -> Result<Json<CursorPage<InvitationListResponse>>, ApiError> {
-    let values: Vec<InvitationListResponse> = invitation_handlers::list_team_invitations(
+    let values = invitation_handlers::list_team_invitations(
         &state.db_pool,
         &request.session.user_id,
         &team_id,
     )
-    .await?
-    .into_iter()
-    .map(Into::into)
-    .collect();
+    .await?;
     Ok(Json(page_values(
         values,
         &page,
@@ -469,14 +355,9 @@ async fn accept_invitation(
     ApiJson(InvitationTokenRequest { token }): ApiJson<InvitationTokenRequest>,
 ) -> Result<Json<AcceptInvitationResponse>, ApiError> {
     Ok(Json(
-        team::accept_invitation(
-            &state.db_pool,
-            &request.session.user_id,
-            team::TokenInput { token },
-        )
-        .await
-        .notify_sync(&state)?
-        .into(),
+        team::accept_invitation(&state.db_pool, &request.session.user_id, &token)
+            .await
+            .notify_sync(&state)?,
     ))
 }
 
@@ -487,14 +368,9 @@ async fn accept_invitation_by_id(
     Path(invitation_id): Path<String>,
 ) -> Result<Json<AcceptInvitationResponse>, ApiError> {
     Ok(Json(
-        team::accept_invitation_by_id(
-            &state.db_pool,
-            &request.session.user_id,
-            team::InvitationIdInput { invitation_id },
-        )
-        .await
-        .notify_sync(&state)?
-        .into(),
+        team::accept_invitation_by_id(&state.db_pool, &request.session.user_id, &invitation_id)
+            .await
+            .notify_sync(&state)?,
     ))
 }
 
@@ -503,7 +379,7 @@ async fn decline_invitation(
     State(state): State<AppState>,
     ApiJson(InvitationTokenRequest { token }): ApiJson<InvitationTokenRequest>,
 ) -> Result<Json<SuccessResponse>, ApiError> {
-    team::decline_invitation(&state.db_pool, team::TokenInput { token }).await?;
+    team::decline_invitation(&state.db_pool, &token).await?;
     Ok(Json(SuccessResponse { success: true }))
 }
 
@@ -513,12 +389,8 @@ async fn decline_invitation_by_id(
     request: AuthenticatedRequest,
     Path(invitation_id): Path<String>,
 ) -> Result<Json<SuccessResponse>, ApiError> {
-    team::decline_invitation_by_id(
-        &state.db_pool,
-        &request.session.user_id,
-        team::InvitationIdInput { invitation_id },
-    )
-    .await?;
+    team::decline_invitation_by_id(&state.db_pool, &request.session.user_id, &invitation_id)
+        .await?;
     Ok(Json(SuccessResponse { success: true }))
 }
 
@@ -567,12 +439,9 @@ async fn list_members(
     Path(team_id): Path<String>,
     ApiPageQuery(page): ApiPageQuery,
 ) -> Result<Json<CursorPage<TeamMemberResponse>>, ApiError> {
-    let values: Vec<TeamMemberResponse> =
+    let values =
         member_handlers::list_team_members(&state.db_pool, &request.session.user_id, &team_id)
-            .await?
-            .into_iter()
-            .map(Into::into)
-            .collect();
+            .await?;
     Ok(Json(page_values(
         values,
         &page,
@@ -613,13 +482,7 @@ async fn member_access(
     Path((_team_id, user_id)): Path<(String, String)>,
 ) -> Result<Json<MemberAccessResponse>, ApiError> {
     Ok(Json(
-        access::get_member_access(
-            &state.db_pool,
-            &request.session.user_id,
-            MemberAccessInput { user_id },
-        )
-        .await?
-        .into(),
+        access::get_member_access(&state.db_pool, &request.session.user_id, &user_id).await?,
     ))
 }
 

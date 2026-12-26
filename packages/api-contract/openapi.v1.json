@@ -5502,84 +5502,6 @@
           }
         }
       },
-      "BootstrapAttachmentResponse": {
-        "type": "object",
-        "required": [
-          "id",
-          "itemId",
-          "vaultId",
-          "blobVaultId",
-          "storageKey",
-          "encryptedAttachmentKey",
-          "attachmentKeyIv",
-          "attachmentKeyAlgorithm",
-          "envelopeVersion",
-          "encryptedName",
-          "encryptedContentType",
-          "encryptionIv",
-          "encryptedContentTypeIv",
-          "encryptionAlgorithm",
-          "fileSize",
-          "uploadedBy",
-          "createdAt"
-        ],
-        "properties": {
-          "attachmentKeyAlgorithm": {
-            "type": "string"
-          },
-          "attachmentKeyIv": {
-            "type": "string"
-          },
-          "blobVaultId": {
-            "type": "string",
-            "description": "The Vault the file was uploaded in. Its content stays encrypted for that Vault."
-          },
-          "createdAt": {
-            "type": "string"
-          },
-          "encryptedAttachmentKey": {
-            "type": "string"
-          },
-          "encryptedContentType": {
-            "type": "string"
-          },
-          "encryptedContentTypeIv": {
-            "type": "string"
-          },
-          "encryptedName": {
-            "type": "string"
-          },
-          "encryptionAlgorithm": {
-            "type": "string"
-          },
-          "encryptionIv": {
-            "type": "string"
-          },
-          "envelopeVersion": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "fileSize": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "id": {
-            "type": "string"
-          },
-          "itemId": {
-            "type": "string"
-          },
-          "storageKey": {
-            "type": "string"
-          },
-          "uploadedBy": {
-            "type": "string"
-          },
-          "vaultId": {
-            "type": "string"
-          }
-        }
-      },
       "BootstrapItemResponse": {
         "type": "object",
         "required": [
@@ -5603,7 +5525,7 @@
           "attachments": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/BootstrapAttachmentResponse"
+              "$ref": "#/components/schemas/VaultAttachmentResponse"
             }
           },
           "category": {

@@ -5,23 +5,19 @@ use axum::{
     response::Response,
     Extension, Json,
 };
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{
-    domains::sync,
-    domains::sync::sse as sync_sse,
-    domains::vaults::http::VaultMemberResponse,
-    shapes::{
-        attachment_shape, bootstrap_vault_summary_shape, item_shape, sync_changes_shape,
-        sync_cursor_shape, sync_event_shape,
+    domains::sync::{
+        self, sse as sync_sse, BootstrapItemResponse, BootstrapItemsResponse, SyncChangesResponse,
     },
     AppState,
 };
 
 use crate::http::{
-    dto::{DecimalString, ProblemDetails, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE},
+    dto::{ProblemDetails, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE},
     error::ApiError,
     extractors::{ApiQuery, AuthenticatedRequest},
     pagination::{truncate_serialized, RESPONSE_PAGE_ITEMS_BYTES},
@@ -110,127 +106,6 @@ fn validate_page_limit(limit: u16) -> Result<(), ApiError> {
     ))
 }
 
-bootstrap_vault_summary_shape!(wire_struct {
-    #[derive(Debug, Serialize, ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    struct BootstrapVaultSummary
-}, member = VaultMemberResponse);
-bootstrap_vault_summary_shape!(shape_from {
-    sync::BootstrapVaultSummary => BootstrapVaultSummary
-}, member = VaultMemberResponse);
-
-attachment_shape! {
-    #[derive(Debug, Serialize, ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    struct BootstrapAttachmentResponse {}
-}
-
-impl From<sync::BootstrapAttachmentResponse> for BootstrapAttachmentResponse {
-    fn from(value: sync::BootstrapAttachmentResponse) -> Self {
-        Self::compose(value.decompose().0)
-    }
-}
-
-item_shape! {
-    #[derive(Debug, Serialize, ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    struct BootstrapItemResponse {
-        attachments: Vec<BootstrapAttachmentResponse>,
-        /// When the Item was made in its Vault or moved into it.
-        in_vault_since: String,
-    }
-}
-
-impl From<sync::BootstrapItemResponse> for BootstrapItemResponse {
-    fn from(value: sync::BootstrapItemResponse) -> Self {
-        let (item, (attachments, in_vault_since)) = value.decompose();
-        Self::compose(
-            item,
-            attachments.into_iter().map(Into::into).collect(),
-            in_vault_since,
-        )
-    }
-}
-
-#[derive(Debug, Serialize, ToSchema)]
-#[serde(tag = "phase", rename_all = "snake_case")]
-enum BootstrapItemsResponse {
-    Vaults {
-        vaults: Vec<BootstrapVaultSummary>,
-        #[serde(rename = "nextCursor")]
-        next_cursor: Option<String>,
-        #[serde(rename = "syncCursor")]
-        sync_cursor: SyncCursorResponse,
-        #[serde(rename = "hasMore")]
-        has_more: bool,
-    },
-    Items {
-        items: Vec<BootstrapItemResponse>,
-        #[serde(rename = "nextCursor")]
-        next_cursor: Option<String>,
-        #[serde(rename = "syncCursor")]
-        sync_cursor: SyncCursorResponse,
-        #[serde(rename = "hasMore")]
-        has_more: bool,
-    },
-}
-
-impl From<sync::BootstrapItemsResponse> for BootstrapItemsResponse {
-    fn from(value: sync::BootstrapItemsResponse) -> Self {
-        match value {
-            sync::BootstrapItemsResponse::Vaults {
-                vaults,
-                next_cursor,
-                sync_cursor,
-                has_more,
-            } => Self::Vaults {
-                vaults: vaults.into_iter().map(Into::into).collect(),
-                next_cursor,
-                sync_cursor: sync_cursor.into(),
-                has_more,
-            },
-            sync::BootstrapItemsResponse::Items {
-                items,
-                next_cursor,
-                sync_cursor,
-                has_more,
-            } => Self::Items {
-                items: items.into_iter().map(Into::into).collect(),
-                next_cursor,
-                sync_cursor: sync_cursor.into(),
-                has_more,
-            },
-        }
-    }
-}
-
-sync_event_shape!(wire_struct {
-    #[derive(Debug, Serialize, ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    struct SyncEventResponse
-}, timestamp = DecimalString);
-sync_event_shape!(shape_from {
-    sync::SyncEventDto => SyncEventResponse
-}, timestamp = DecimalString);
-
-sync_cursor_shape!(wire_struct {
-    #[derive(Debug, Serialize, ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    struct SyncCursorResponse
-});
-sync_cursor_shape!(shape_from {
-    sync::SyncCursorResponse => SyncCursorResponse
-});
-
-sync_changes_shape!(wire_struct {
-    #[derive(Debug, Serialize, ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    struct SyncChangesResponse
-}, event = SyncEventResponse);
-sync_changes_shape!(shape_from {
-    sync::GetEventsSinceResponse => SyncChangesResponse
-}, event = SyncEventResponse);
-
 #[utoipa::path(
     get,
     path = "/sync/bootstrap",
@@ -246,14 +121,13 @@ async fn bootstrap(
     BootstrapApiQuery(query): BootstrapApiQuery,
 ) -> Result<Json<BootstrapItemsResponse>, ApiError> {
     let pool = &state.db_pool;
-    let mut response: BootstrapItemsResponse = sync::bootstrap_items(
+    let mut response = sync::bootstrap_items(
         pool,
         state.object_storage.as_ref(),
         &auth.session.user_id,
         query.into(),
     )
-    .await?
-    .into();
+    .await?;
     match &mut response {
         BootstrapItemsResponse::Vaults {
             vaults,
@@ -302,7 +176,7 @@ async fn changes(
         limit: query.limit,
     };
     let changes = sync::get_events_since(pool, &auth.session.user_id, input).await?;
-    Ok(Json(changes.into()))
+    Ok(Json(changes))
 }
 
 #[utoipa::path(
@@ -334,10 +208,7 @@ async fn item_authority(
     auth: AuthenticatedRequest,
     Path(item_id): Path<String>,
 ) -> Result<Json<BootstrapItemResponse>, ApiError> {
-    let response: BootstrapItemResponse =
-        sync::item_authority(&state.db_pool, &auth.session.user_id, &item_id)
-            .await?
-            .into();
+    let response = sync::item_authority(&state.db_pool, &auth.session.user_id, &item_id).await?;
     // One complete authority record cannot be truncated. The query bounds materialization;
     // this exact wire check also accounts for JSON escaping before any response is published.
     if serde_json::to_vec(&response)
@@ -369,22 +240,17 @@ mod tests {
     use crate::db::enums::{ItemCategory, SyncEntityType, SyncEventType, VaultRole, VaultType};
 
     use super::{
-        router, validate_page_limit, BootstrapApiQuery, BootstrapItemsResponse, BootstrapQuery,
-        ChangesQuery, ErrorCode, SyncChangesResponse,
+        router, validate_page_limit, BootstrapApiQuery, BootstrapItemResponse,
+        BootstrapItemsResponse, BootstrapQuery, ChangesQuery, ErrorCode, SyncChangesResponse,
     };
-    use crate::domains::sync::{
-        BootstrapAttachmentResponse as ServiceBootstrapAttachmentResponse,
-        BootstrapItemResponse as ServiceBootstrapItemResponse,
-        BootstrapItemsResponse as ServiceBootstrapItemsResponse,
-        BootstrapVaultSummary as ServiceBootstrapVaultSummary, GetEventsSinceResponse,
-        SyncCursorResponse as ServiceSyncCursorResponse, SyncEventDto,
-    };
+    use crate::domains::sync::{BootstrapVaultSummary, SyncCursorResponse, SyncEventResponse};
+    use crate::domains::vaults::VaultAttachmentResponse;
     use crate::http::dto::MAX_PAGE_SIZE;
 
     #[test]
     fn bootstrap_wire_mapping_preserves_camel_case_and_nullable_fields() {
-        let response: BootstrapItemsResponse = ServiceBootstrapItemsResponse::Items {
-            items: vec![ServiceBootstrapItemResponse {
+        let response = BootstrapItemsResponse::Items {
+            items: vec![BootstrapItemResponse {
                 id: "item_test".to_string(),
                 vault_id: "vault_test".to_string(),
                 category: ItemCategory::Login,
@@ -400,7 +266,7 @@ mod tests {
                 updated_at: "2026-08-10T11:00:00Z".to_string(),
                 deleted_at: None,
                 in_vault_since: "2026-08-10T10:00:00Z".to_string(),
-                attachments: vec![ServiceBootstrapAttachmentResponse {
+                attachments: vec![VaultAttachmentResponse {
                     id: "attachment_test".to_string(),
                     item_id: "item_test".to_string(),
                     vault_id: "vault_test".to_string(),
@@ -421,12 +287,11 @@ mod tests {
                 }],
             }],
             next_cursor: Some("item_test".to_string()),
-            sync_cursor: ServiceSyncCursorResponse {
+            sync_cursor: SyncCursorResponse {
                 id: "history_test_7".to_string(),
             },
             has_more: true,
-        }
-        .into();
+        };
 
         let json = serde_json::to_value(response).expect("bootstrap response should serialize");
         assert_eq!(json["phase"], json!("items"));
@@ -440,8 +305,8 @@ mod tests {
         );
         assert!(json["items"][0].get("vault").is_none());
 
-        let vault_response: BootstrapItemsResponse = ServiceBootstrapItemsResponse::Vaults {
-            vaults: vec![ServiceBootstrapVaultSummary {
+        let vault_response = BootstrapItemsResponse::Vaults {
+            vaults: vec![BootstrapVaultSummary {
                 id: "vault_test".to_string(),
                 name: "encrypted-vault-name".to_string(),
                 vault_type: VaultType::Personal,
@@ -462,12 +327,11 @@ mod tests {
                 former_members: Vec::new(),
             }],
             next_cursor: None,
-            sync_cursor: ServiceSyncCursorResponse {
+            sync_cursor: SyncCursorResponse {
                 id: "history_test_7".to_string(),
             },
             has_more: false,
-        }
-        .into();
+        };
         let vault_bytes = serde_json::to_string(&vault_response)
             .expect("ordinary bootstrap vault response should serialize");
         assert_eq!(
@@ -497,21 +361,20 @@ mod tests {
 
     #[test]
     fn sync_timestamps_are_decimal_strings() {
-        let response: SyncChangesResponse = GetEventsSinceResponse {
-            events: vec![SyncEventDto {
+        let response = SyncChangesResponse {
+            events: vec![SyncEventResponse {
                 event_type: SyncEventType::ItemUpdated,
                 entity_id: "item_test".to_string(),
                 entity_type: SyncEntityType::Item,
-                timestamp: i64::MAX,
+                timestamp: i64::MAX.into(),
             }],
-            cursor: ServiceSyncCursorResponse {
+            cursor: SyncCursorResponse {
                 id: "history_test_7".to_string(),
             },
             has_more: false,
             requires_full_refresh: false,
             was_restored: false,
-        }
-        .into();
+        };
 
         let json = serde_json::to_value(response).expect("response should serialize");
         assert_eq!(json["events"][0]["timestamp"], json!(i64::MAX.to_string()));
@@ -567,7 +430,7 @@ mod tests {
     }
 
     #[test]
-    fn sync_openapi_uses_transport_owned_bootstrap_schemas() {
+    fn the_contract_describes_a_page_of_the_first_sync() {
         let openapi = serde_json::to_value(router().split_for_parts().1).unwrap();
         assert_eq!(
             openapi["paths"]["/sync/bootstrap"]["get"]["responses"]["200"]["content"]
@@ -575,8 +438,8 @@ mod tests {
             "#/components/schemas/BootstrapItemsResponse"
         );
         assert_eq!(
-            openapi["components"]["schemas"]["BootstrapAttachmentResponse"]["properties"]
-                ["fileSize"]["format"],
+            openapi["components"]["schemas"]["VaultAttachmentResponse"]["properties"]["fileSize"]
+                ["format"],
             "int32"
         );
         assert!(

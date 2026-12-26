@@ -1,9 +1,10 @@
 use crate::shared::validate_token;
 use bittery_crypto_core::normalize_email;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::json;
 use sqlx::{query, query_as, query_scalar, PgConnection, PgPool, Postgres, Transaction};
 use time::OffsetDateTime;
+use utoipa::ToSchema;
 
 use crate::{
     db::enums::{InvitationStatus, TeamRole, TeamType, VaultRole},
@@ -22,41 +23,23 @@ use super::{
     service::{assert_manages_team, load_team_membership_actor},
 };
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-#[serde(deny_unknown_fields)]
-pub struct TokenInput {
-    pub token: String,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-#[serde(deny_unknown_fields)]
-pub struct InvitationIdInput {
-    pub invitation_id: String,
-}
-
 /// An Invitation of a Team that the User manages.
 pub struct ManagedInvitationInput {
     pub team_id: String,
     pub invitation_id: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone)]
 pub struct SendInvitationInput {
     pub team_id: String,
     pub email: String,
-    #[serde(default = "default_invitation_role")]
     pub role: TeamRole,
-    #[serde(default)]
     pub requested_vaults: Vec<(String, VaultRole)>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct TeamInvitationDetailsResponse {
+pub(crate) struct InvitationDetailsResponse {
     pub id: String,
     pub email: String,
     pub team_id: String,
@@ -68,9 +51,9 @@ pub struct TeamInvitationDetailsResponse {
     pub created_at: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct PendingTeamInvitationResponse {
+pub(crate) struct PendingInvitationResponse {
     pub id: String,
     pub team_id: String,
     pub team_name: String,
@@ -86,23 +69,23 @@ pub struct MadeInvitation {
     pub token: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct AcceptInvitationResponse {
+pub(crate) struct AcceptInvitationResponse {
     pub team_id: String,
     pub team_name: String,
 }
 
 pub(crate) async fn get_invitation_by_token(
     pool: &PgPool,
-    input: TokenInput,
-) -> Result<TeamInvitationDetailsResponse, AppError> {
-    validate_token(&input.token)?;
+    token: &str,
+) -> Result<InvitationDetailsResponse, AppError> {
+    validate_token(token)?;
 
     let invitation = query_as::<_, DbTeamInvitationDetailsRow>(
 		"SELECT ti.id, ti.email, ti.team_id, t.name AS team_name, ti.role::text AS role, ti.status::text AS status, invited_by.name AS invited_by_name, ti.expires_at, ti.created_at FROM team_invitation ti INNER JOIN team t ON ti.team_id = t.id INNER JOIN \"user\" invited_by ON ti.invited_by_id = invited_by.id WHERE ti.token_hash = $1 LIMIT 1",
 	)
-	.bind(hash_token(&input.token))
+	.bind(hash_token(token))
 	.fetch_optional(pool)
 	.await
 	.map_err(|error| database_error(error, "Failed to load invitation"))?
@@ -114,7 +97,7 @@ pub(crate) async fn get_invitation_by_token(
         invitation.status
     };
 
-    Ok(TeamInvitationDetailsResponse {
+    Ok(InvitationDetailsResponse {
         id: invitation.id,
         email: invitation.email,
         team_id: invitation.team_id,
@@ -131,7 +114,7 @@ pub(crate) async fn get_invitation_by_token(
 pub(crate) async fn get_pending_invitations(
     pool: &PgPool,
     user_id: &str,
-) -> Result<Vec<PendingTeamInvitationResponse>, AppError> {
+) -> Result<Vec<PendingInvitationResponse>, AppError> {
     let invitations = query_as::<_, DbPendingTeamInvitationRow>(
 		"SELECT ti.id, ti.team_id, t.name AS team_name, ti.role::text AS role, invited_by.name AS invited_by_name, ti.expires_at FROM team_invitation ti INNER JOIN team t ON ti.team_id = t.id INNER JOIN \"user\" invited_by ON ti.invited_by_id = invited_by.id INNER JOIN \"user\" me ON me.email = ti.email AND me.email_verified WHERE me.id = $1 AND ti.status = 'pending' AND ti.expires_at > $2 ORDER BY ti.created_at DESC",
 	)
@@ -143,7 +126,7 @@ pub(crate) async fn get_pending_invitations(
 
     Ok(invitations
         .into_iter()
-        .map(|invitation| PendingTeamInvitationResponse {
+        .map(|invitation| PendingInvitationResponse {
             id: invitation.id,
             team_id: invitation.team_id,
             team_name: invitation.team_name,
@@ -297,11 +280,11 @@ async fn load_pending_invitation_by_id(
 pub(crate) async fn accept_invitation(
     pool: &PgPool,
     user_id: &str,
-    input: TokenInput,
+    token: &str,
 ) -> Result<AcceptInvitationResponse, AppError> {
-    validate_token(&input.token)?;
+    validate_token(token)?;
     let mut transaction = begin_invitation_change(pool).await?;
-    let invitation = load_pending_invitation_by_token(&mut transaction, &input.token).await?;
+    let invitation = load_pending_invitation_by_token(&mut transaction, token).await?;
     accept_loaded_invitation(transaction, user_id, invitation).await
 }
 
@@ -310,11 +293,11 @@ pub(crate) async fn accept_invitation(
 pub(crate) async fn accept_invitation_by_id(
     pool: &PgPool,
     user_id: &str,
-    input: InvitationIdInput,
+    invitation_id: &str,
 ) -> Result<AcceptInvitationResponse, AppError> {
     let mut transaction = begin_invitation_change(pool).await?;
     let invitation =
-        load_pending_invitation_by_id(&mut transaction, user_id, &input.invitation_id).await?;
+        load_pending_invitation_by_id(&mut transaction, user_id, invitation_id).await?;
     accept_loaded_invitation(transaction, user_id, invitation).await
 }
 
@@ -411,8 +394,8 @@ pub(crate) async fn join_team(
 
 /// The link is the permission to say no, as it is to read the Invitation. So somebody without an Account
 /// can do it, and saying it again changes nothing. Strangers never wait in the Sync order for this.
-pub(crate) async fn decline_invitation(pool: &PgPool, input: TokenInput) -> Result<(), AppError> {
-    validate_token(&input.token)?;
+pub(crate) async fn decline_invitation(pool: &PgPool, token: &str) -> Result<(), AppError> {
+    validate_token(token)?;
     let mut transaction = pool
         .begin()
         .await
@@ -420,7 +403,7 @@ pub(crate) async fn decline_invitation(pool: &PgPool, input: TokenInput) -> Resu
     let invitation_id = query_scalar::<_, String>(
         "UPDATE team_invitation SET status = 'declined' WHERE token_hash = $1 AND status IN ('pending', 'expired', 'declined') RETURNING id",
     )
-    .bind(hash_token(&input.token))
+    .bind(hash_token(token))
     .fetch_optional(&mut *transaction)
     .await
     .map_err(|error| database_error(error, "Failed to decline invitation"))?
@@ -433,11 +416,11 @@ pub(crate) async fn decline_invitation(pool: &PgPool, input: TokenInput) -> Resu
 pub(crate) async fn decline_invitation_by_id(
     pool: &PgPool,
     user_id: &str,
-    input: InvitationIdInput,
+    invitation_id: &str,
 ) -> Result<(), AppError> {
     let mut transaction = begin_invitation_change(pool).await?;
     let invitation =
-        load_pending_invitation_by_id(&mut transaction, user_id, &input.invitation_id).await?;
+        load_pending_invitation_by_id(&mut transaction, user_id, invitation_id).await?;
     let current_user = load_team_membership_actor(&mut *transaction, user_id)
         .await?
         .ok_or_else(|| AppError::not_found("User not found"))?;
@@ -558,9 +541,9 @@ pub(crate) async fn resend_invitation(
 pub(crate) mod invitation_handlers {
     use super::*;
 
-    #[derive(Debug, Clone, Serialize)]
+    #[derive(Debug, Clone, Serialize, ToSchema)]
     #[serde(rename_all = "camelCase")]
-    pub struct TeamInvitationListEntry {
+    pub(crate) struct InvitationListResponse {
         pub id: String,
         pub email: String,
         pub role: TeamRole,
@@ -568,6 +551,7 @@ pub(crate) mod invitation_handlers {
         pub invited_by: String,
         pub created_at: String,
         pub expires_at: String,
+        /// Of the Vaults that the Invitation asks for, those that the caller manages.
         pub requested_vaults: Vec<RequestedVault>,
     }
 
@@ -576,7 +560,7 @@ pub(crate) mod invitation_handlers {
         pool: &PgPool,
         user_id: &str,
         team_id: &str,
-    ) -> Result<Vec<TeamInvitationListEntry>, AppError> {
+    ) -> Result<Vec<InvitationListResponse>, AppError> {
         assert_manages_team(pool, user_id, team_id).await?;
 
         let invitations = query_as::<_, DbTeamInvitationListRow>(
@@ -590,7 +574,7 @@ pub(crate) mod invitation_handlers {
 
         Ok(invitations
             .into_iter()
-            .map(|invitation| TeamInvitationListEntry {
+            .map(|invitation| InvitationListResponse {
                 id: invitation.id,
                 email: invitation.email,
                 role: invitation.role,
@@ -602,10 +586,6 @@ pub(crate) mod invitation_handlers {
             })
             .collect())
     }
-}
-
-fn default_invitation_role() -> TeamRole {
-    TeamRole::Member
 }
 
 #[cfg(test)]

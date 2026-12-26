@@ -3,17 +3,20 @@ use axum::{
     http::HeaderMap,
     Json,
 };
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use utoipa::ToSchema;
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::shared::error_code::ErrorCode;
 use crate::{
     db::enums::ShareLinkAccessMode,
-    domains::{shares as share, vaults::http::ITEM_BODY_LIMIT_BYTES},
-    shapes::{
-        email_verification_shape, public_share_access_shape, public_share_info_shape,
-        share_access_log_shape, share_link_list_entry_shape, share_link_list_shape,
+    domains::{
+        shares::{
+            self as share, EmailVerificationResponse, PublicShareAccessResponse,
+            PublicShareInfoResponse, ShareAccessLogResponse, ShareLinkListEntryResponse,
+            ShareLinkListResponse,
+        },
+        vaults::http::ITEM_BODY_LIMIT_BYTES,
     },
     AppState,
 };
@@ -95,60 +98,6 @@ struct EmailAddress(String);
 #[serde(transparent)]
 #[schema(value_type = String, pattern = r"^[A-Za-z0-9_-]{32}$")]
 pub(crate) struct ShareToken(String);
-
-share_link_list_entry_shape!(wire_struct {
-    #[derive(Debug, Serialize, ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    struct ShareLinkListEntryResponse
-});
-share_link_list_entry_shape!(shape_from {
-    share::ShareLinkListEntry => ShareLinkListEntryResponse
-});
-
-share_link_list_shape!(wire_struct {
-    #[derive(Debug, Serialize, ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    struct ShareLinkListResponse
-}, link = ShareLinkListEntryResponse);
-share_link_list_shape!(shape_from {
-    share::ShareLinkListResponse => ShareLinkListResponse
-}, link = ShareLinkListEntryResponse);
-
-share_access_log_shape!(wire_struct {
-    #[derive(Debug, Serialize, ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    struct ShareAccessLogResponse
-});
-share_access_log_shape!(shape_from {
-    share::ShareAccessLogResponse => ShareAccessLogResponse
-});
-
-public_share_info_shape!(wire_struct {
-    #[derive(Debug, Serialize, ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    struct PublicShareInfoResponse
-});
-public_share_info_shape!(shape_from {
-    share::PublicShareInfoResponse => PublicShareInfoResponse
-});
-
-public_share_access_shape!(wire_struct {
-    #[derive(Debug, Serialize, ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    struct PublicShareAccessResponse
-});
-public_share_access_shape!(shape_from {
-    share::PublicShareAccessResponse => PublicShareAccessResponse
-});
-
-email_verification_shape!(wire_struct {
-    #[derive(Debug, Serialize, ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    struct EmailVerificationResponse
-});
-email_verification_shape!(shape_from {
-    share::RequestEmailVerificationResponse => EmailVerificationResponse
-});
 
 fn validate_email_length(email: &str) -> Result<(), ApiError> {
     if email.len() > 320 {
@@ -264,10 +213,9 @@ async fn list_share_links(
             &state.db_pool,
             &state.config.server,
             &request.session.user_id,
-            share::ItemIdInput { item_id },
+            &item_id,
         )
-        .await?
-        .into(),
+        .await?,
     ))
 }
 
@@ -289,7 +237,6 @@ async fn list_own_share_links(
         .transpose()?;
     let links =
         share::list_own_share_links(&state.db_pool, user_id, cursor, query_limit(&page)?).await?;
-    let links: Vec<ShareLinkListEntryResponse> = links.into_iter().map(Into::into).collect();
     Ok(Json(page_prefetched(links, &page, context, |link| {
         format!("{}\0{}", link.created_at, link.id)
     })?))
@@ -301,12 +248,7 @@ async fn revoke_share_link(
     request: AuthenticatedRequest,
     Path(link_id): Path<String>,
 ) -> Result<Json<SuccessResponse>, ApiError> {
-    share::revoke_share_link(
-        &state.db_pool,
-        &request.session.user_id,
-        share::LinkIdInput { link_id },
-    )
-    .await?;
+    share::revoke_share_link(&state.db_pool, &request.session.user_id, &link_id).await?;
     Ok(Json(SuccessResponse { success: true }))
 }
 
@@ -331,14 +273,11 @@ async fn access_logs(
     let values = share::get_share_access_logs(
         &state.db_pool,
         &request.session.user_id,
-        share::LinkIdInput {
-            link_id: link_id.clone(),
-        },
+        &link_id,
         cursor,
         query_limit(&page)?,
     )
     .await?;
-    let values: Vec<ShareAccessLogResponse> = values.into_iter().map(Into::into).collect();
     Ok(Json(page_prefetched(
         values,
         &page,
@@ -360,9 +299,7 @@ async fn public_info(
 ) -> Result<Json<PublicShareInfoResponse>, ApiError> {
     share::enforce_visitor_limit(&state, &request.metadata).await?;
     Ok(Json(
-        share::get_public_info(&state.db_pool, share::PublicTokenInput { token: token.0 })
-            .await?
-            .into(),
+        share::get_public_info(&state.db_pool, &token.0).await?,
     ))
 }
 
@@ -373,11 +310,7 @@ async fn access_public(
     Path(token): Path<ShareToken>,
 ) -> Result<Json<PublicShareAccessResponse>, ApiError> {
     share::enforce_visitor_limit(&state, &request.metadata).await?;
-    Ok(Json(
-        share::access_public(&state.db_pool, share::PublicTokenInput { token: token.0 })
-            .await?
-            .into(),
-    ))
+    Ok(Json(share::access_public(&state.db_pool, &token.0).await?))
 }
 
 #[utoipa::path(post, path = "/public/share-links/{token}/email-verifications", operation_id = "requestShareEmailVerification", tag = "public-share-links", params(("token" = ShareToken, Path)), request_body = EmailVerificationRequest, responses((status = 202, body = EmailVerificationResponse)))]
@@ -398,7 +331,7 @@ async fn request_email_verification(
         request.metadata.language,
     )
     .await?;
-    Ok((axum::http::StatusCode::ACCEPTED, Json(response.into())))
+    Ok((axum::http::StatusCode::ACCEPTED, Json(response)))
 }
 
 #[utoipa::path(post, path = "/public/share-links/{token}/email-accesses", operation_id = "verifyShareEmailAndAccess", tag = "public-share-links", params(("token" = ShareToken, Path)), request_body = EmailAccessRequest, responses((status = 200, body = PublicShareAccessResponse)))]
@@ -419,8 +352,7 @@ async fn verify_email_and_access(
                 code: body.code,
             },
         )
-        .await?
-        .into(),
+        .await?,
     ))
 }
 

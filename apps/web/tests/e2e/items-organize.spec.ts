@@ -80,24 +80,24 @@ test("an open card on a narrow window is all that somebody can reach", async ({
 	await expect(hit("Doctor")).toHaveCount(0);
 	await expect(page.getByRole("combobox")).toHaveCount(0);
 
-	const isBehind = () =>
+	/** What has the focus behind the card. A message stands above it, and may have the focus. */
+	const behind = () =>
 		page.evaluate(() => {
-			const { activeElement } = document;
-			return (
-				activeElement !== document.body &&
-				activeElement?.closest("[data-card]") === null
-			);
+			const at = document.activeElement;
+			if (!at?.closest(".app-frame") || at.closest("[data-card]")) return null;
+			const { outerHTML, scrollHeight, clientHeight } = at;
+			return `${outerHTML.slice(0, 300)} (${scrollHeight} in ${clientHeight})`;
 		});
 	for (const key of [
 		...Array.from({ length: 15 }, () => "Tab"),
 		"ControlOrMeta+k",
 	]) {
 		await page.keyboard.press(key);
-		expect(await isBehind()).toBe(false);
+		expect(await behind(), key).toBeNull();
 	}
 	await itemCard(page).locator("[data-row-hit]").focus();
 	await page.keyboard.press("ArrowDown");
-	expect(await isBehind()).toBe(false);
+	expect(await behind()).toBeNull();
 
 	await page.keyboard.press("Escape");
 	await expect(hit("Cinema")).toBeFocused();

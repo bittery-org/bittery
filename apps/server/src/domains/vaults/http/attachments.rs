@@ -60,7 +60,7 @@ pub(super) async fn create_attachment(
     )
     .await
     .notify_sync(&state)?;
-    Ok(Json(result.into()))
+    Ok(Json(result))
 }
 
 #[utoipa::path(get, path = "/items/{itemId}/attachments", operation_id = "listAttachments", tag = "attachments", params(("itemId" = String, Path), PageRequest), responses((status = 200, description = "Success", body = CursorPage<VaultAttachmentResponse>)))]
@@ -90,7 +90,6 @@ pub(super) async fn list_attachments(
         query_limit(&page)?,
     )
     .await?;
-    let values: Vec<VaultAttachmentResponse> = values.into_iter().map(Into::into).collect();
     Ok(Json(page_prefetched(
         values,
         &page,
@@ -116,10 +115,9 @@ pub(super) async fn create_attachment_download_url(
             pool,
             state.object_storage.as_ref(),
             &auth.session.user_id,
-            vault::AttachmentIdInput { attachment_id },
+            &attachment_id,
         )
-        .await?
-        .into(),
+        .await?,
     ))
 }
 
@@ -155,12 +153,8 @@ pub(super) async fn delete_attachment(
     Path(attachment_id): Path<String>,
 ) -> Result<Json<SuccessResponse>, ApiError> {
     let pool = &state.db_pool;
-    vault::delete_vault_attachment(
-        pool,
-        &auth.session.user_id,
-        vault::AttachmentIdInput { attachment_id },
-    )
-    .await
-    .notify_sync(&state)?;
+    vault::delete_vault_attachment(pool, &auth.session.user_id, &attachment_id)
+        .await
+        .notify_sync(&state)?;
     Ok(Json(SuccessResponse { success: true }))
 }

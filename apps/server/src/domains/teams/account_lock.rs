@@ -1,21 +1,26 @@
 //! Locking the Account of somebody who is removed from the Team that invited them. It gets no Session
 //! any more, and nothing of it is deleted.
+use serde::Serialize;
 use serde_json::json;
 use sqlx::{query, query_as, query_scalar, PgPool, Postgres, Transaction};
 use time::OffsetDateTime;
 
 use super::service::assert_manages_team;
+use utoipa::ToSchema;
+
 use crate::{
     db::events::insert_audit_event, error::AppError, shared::format_timestamp,
     shared::transaction::database_error,
 };
 
-pub(crate) struct LockedAccount {
-    pub(crate) user_id: String,
-    pub(crate) name: String,
-    pub(crate) email: String,
-    pub(crate) locked_by: String,
-    pub(crate) locked_at: String,
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct LockedAccountResponse {
+    pub user_id: String,
+    pub name: String,
+    pub email: String,
+    pub locked_by: String,
+    pub locked_at: String,
 }
 
 /// Part of removing somebody, which has checked already who may do that and that it is not the owner.
@@ -71,7 +76,7 @@ pub(crate) async fn list(
     pool: &PgPool,
     actor_id: &str,
     team_id: &str,
-) -> Result<Vec<LockedAccount>, AppError> {
+) -> Result<Vec<LockedAccountResponse>, AppError> {
     assert_manages_team(pool, actor_id, team_id).await?;
     let locked: Vec<(String, String, String, String, OffsetDateTime)> = query_as(
         "SELECT u.id, u.name, u.email, l.locked_by_name, l.locked_at FROM account_lock l JOIN \"user\" u ON u.id = l.user_id WHERE l.team_id = $1 ORDER BY l.locked_at DESC, u.id",
@@ -83,7 +88,7 @@ pub(crate) async fn list(
     let locked = locked.into_iter();
     Ok(locked
         .map(
-            |(user_id, name, email, locked_by, locked_at)| LockedAccount {
+            |(user_id, name, email, locked_by, locked_at)| LockedAccountResponse {
                 user_id,
                 name,
                 email,
