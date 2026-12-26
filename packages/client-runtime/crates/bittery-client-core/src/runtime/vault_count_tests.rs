@@ -56,3 +56,58 @@ async fn everything_that_goes_with_a_vault_is_counted() {
     };
     assert!(device.request(request).await.is_err());
 }
+
+fn delete(vault_id: &str, (items, trashed): (u32, u32)) -> RuntimeRequest {
+    RuntimeRequest::DeleteVault {
+        account_id: account(),
+        vault_id: vault_id.into(),
+        items,
+        trashed,
+    }
+}
+
+/// Something came in while the person read the question, and this Device already knows of it.
+#[tokio::test]
+async fn a_vault_with_more_in_it_than_confirmed_is_not_deleted() {
+    let server = TestServer::new();
+    server.add_vault(HOME, Holds::AsOwner);
+    server.add_item(HOME, "bank", &login("Bank"));
+    let device = TestRuntime::start(&server).await;
+    let confirmed = count(&device, HOME).await;
+    device.accept(create(HOME, "New")).await;
+
+    let refused = device.request(delete(HOME, confirmed)).await.unwrap_err();
+    assert_eq!(refused.code, RuntimeErrorCode::VaultHasChanged);
+
+    let confirmed = count(&device, HOME).await;
+    device.request(delete(HOME, confirmed)).await.unwrap();
+    device.deliver().await;
+    assert!(device.server.state().vaults.is_empty());
+}
+
+/// The person confirmed without a connection, and a colleague has saved something there meanwhile.
+#[tokio::test]
+async fn a_vault_that_got_more_at_the_server_stays_until_the_person_confirms_again() {
+    let server = TestServer::new();
+    server.add_vault(HOME, Holds::AsOwner);
+    server.add_item(HOME, "bank", &login("Bank"));
+    let device = TestRuntime::start(&server).await;
+    device.server.state().offline = true;
+    let confirmed = count(&device, HOME).await;
+    device.request(delete(HOME, confirmed)).await.unwrap();
+    device.server.add_item(HOME, "mail", &login("Mail"));
+    device.server.state().offline = false;
+    device.deliver().await;
+    device.wait_a_while().await;
+
+    assert_eq!(device.server.state().vaults.len(), 1);
+    let unsaved = device.unsaved();
+    assert_eq!(unsaved.len(), 1);
+    assert_eq!(unsaved[0].rejection_code, "vault_has_changed");
+    assert_eq!(count(&device, HOME).await, (2, 0));
+
+    let confirmed = count(&device, HOME).await;
+    device.request(delete(HOME, confirmed)).await.unwrap();
+    device.deliver().await;
+    assert!(device.server.state().vaults.is_empty());
+}

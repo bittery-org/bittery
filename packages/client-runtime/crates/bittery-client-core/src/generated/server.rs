@@ -80,7 +80,8 @@ pub struct AttachmentUploadResponse {
     pub upload_url: String,
 }
 
-#[derive(Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 pub enum AuditActionGroup {
     #[serde(rename = "auth")]
     Auth,
@@ -307,7 +308,7 @@ pub struct CreateItemBody {
     pub vault_key_version: i32,
 }
 
-#[derive(Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub enum CreateShareOperationRejectionCode {
     #[serde(rename = "item_not_found")]
     ItemNotFound,
@@ -333,7 +334,7 @@ pub enum CreateShareOperationResult {
     },
 }
 
-#[derive(Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub enum CreateVaultOperationRejectionCode {
     #[serde(rename = "vault_id_conflict")]
     VaultIdConflict,
@@ -467,7 +468,7 @@ pub struct EncryptedVaultKeyRequest {
     pub vault_key_version: i32,
 }
 
-#[derive(Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 pub enum ErrorCode {
     #[serde(rename = "INTERNAL_ERROR")]
@@ -552,7 +553,8 @@ pub enum ErrorCode {
     AccountLocked,
 }
 
-#[derive(Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 pub enum EventSource {
     #[serde(rename = "audit_log")]
     AuditLog,
@@ -600,7 +602,7 @@ pub struct FormerVaultMember {
     pub user_id: String,
 }
 
-#[derive(Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub enum ImportItemsOperationRejectionCode {
     #[serde(rename = "invalid_ciphertext")]
     InvalidCiphertext,
@@ -655,7 +657,7 @@ pub struct InvitationListResponse {
     pub status: InvitationStatus,
 }
 
-#[derive(Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 pub enum InvitationStatus {
     #[serde(rename = "pending")]
@@ -674,7 +676,7 @@ pub struct InvitationTokenRequest {
     pub token: String,
 }
 
-#[derive(Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub enum ItemCategory {
     #[serde(rename = "login")]
     Login,
@@ -1020,7 +1022,7 @@ pub enum OperationOutcome {
     },
 }
 
-#[derive(Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub enum OperationRejectionCode {
     #[serde(rename = "invalid_ciphertext")]
     InvalidCiphertext,
@@ -1337,7 +1339,8 @@ pub struct ShareAccessLogResponse {
     pub user_agent: Option<String>,
 }
 
-#[derive(Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 pub enum ShareLinkAccessMode {
     #[serde(rename = "anyone")]
     Anyone,
@@ -1378,7 +1381,8 @@ pub struct ShareLinkListResponse {
     pub links: Vec<ShareLinkListEntryResponse>,
 }
 
-#[derive(Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 pub enum ShareLinkStatus {
     #[serde(rename = "active")]
     Active,
@@ -1477,7 +1481,7 @@ pub struct SyncCursorResponse {
     pub id: String,
 }
 
-#[derive(Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub enum SyncEntityType {
     #[serde(rename = "item")]
     Item,
@@ -1513,7 +1517,7 @@ pub struct SyncEventResponse {
     pub version: i32,
 }
 
-#[derive(Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub enum SyncEventType {
     #[serde(rename = "item_created")]
     ItemCreated,
@@ -1623,7 +1627,8 @@ pub struct TeamEventNetwork {
     pub masked_user_agent: Option<String>,
 }
 
-#[derive(Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 pub enum TeamEventResult {
     #[serde(rename = "success")]
     Success,
@@ -1649,7 +1654,7 @@ pub struct TeamMemberResponse {
     pub waiting_vaults: Vec<RequestedVault>,
 }
 
-#[derive(Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 pub enum TeamRole {
     #[serde(rename = "owner")]
@@ -1678,7 +1683,7 @@ pub struct TeamSummaryResponse {
     pub team_type: TeamType,
 }
 
-#[derive(Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub enum TeamType {
     #[serde(rename = "personal")]
     Personal,
@@ -1686,7 +1691,7 @@ pub enum TeamType {
     Organization,
 }
 
-#[derive(Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 pub enum TestMailOutcome {
     #[serde(rename = "sent")]
@@ -1787,7 +1792,7 @@ pub struct VaultAttachmentResponse {
     pub vault_id: String,
 }
 
-#[derive(Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 pub enum VaultColor {
     #[serde(rename = "teal")]
@@ -1818,17 +1823,7 @@ pub struct VaultMemberResponse {
     pub user_id: String,
 }
 
-#[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct VaultMetadataUpdateBody {
-    pub color: Option<VaultColor>,
-    pub icon: Option<String>,
-    pub name: Option<String>,
-    #[serde(rename = "shortForm")]
-    pub short_form: Option<String>,
-}
-
-#[derive(Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub enum VaultMutationOperationRejectionCode {
     #[serde(rename = "vault_access_denied")]
     VaultAccessDenied,
@@ -1850,7 +1845,7 @@ pub enum VaultMutationOperationResult {
     },
 }
 
-#[derive(Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 pub enum VaultRole {
     #[serde(rename = "owner")]
@@ -1863,7 +1858,7 @@ pub enum VaultRole {
     ReadOnly,
 }
 
-#[derive(Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub enum VaultType {
     #[serde(rename = "personal")]
     Personal,

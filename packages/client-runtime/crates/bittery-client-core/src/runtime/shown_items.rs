@@ -47,7 +47,7 @@ pub(super) struct ShownVaults {
 
 impl ShownVaults {
     pub(super) fn next_color(&self, state: &AccountState) -> VaultColor {
-        let next = self.next_color.clone();
+        let next = self.next_color;
         next.unwrap_or_else(|| state.least_used_color())
     }
 }

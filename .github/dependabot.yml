@@ -51,7 +51,6 @@ updates:
 
   # One block for all Rust roots, so an edit to the manifest they share
   # (packages/crypto/core/Cargo.toml) arrives once and moves every lockfile.
-  # /packages/crypto/wasm/crate is missing on purpose: its generator owns it.
   - package-ecosystem: cargo
     directories:
       - "/apps/server"
@@ -71,10 +70,6 @@ updates:
       - needs-security-review
     commit-message:
       prefix: "chore(cargo)"
-    ignore:
-      # The WASM binding generator requires exactly this line.
-      - dependency-name: uniffi
-        versions: [">=0.32"]
     # Group order is significant: a dependency lands in the first group it
     # matches, so the crypto family is claimed before the catch-alls.
     groups:

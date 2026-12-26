@@ -110,7 +110,7 @@ class UnlockViewModelTest {
 
 	@Test
 	fun `a pause counts down, and nothing is asked meanwhile`() = runTest(dispatcher) {
-		val problem = TeamPageProblem(ErrorCode.RateLimited, emptyList(), "", "", 2, true, 429)
+		val problem = TeamPageProblem(ErrorCode.RateLimited, "", "", 2, true, 429)
 		val core = RefusingCore(RuntimeError(RuntimeErrorCode.RateLimited, "", problem))
 		var slept = 0L
 		val model = UnlockViewModel(core, "a", "", asksAtOnce = false, clock = { testScheduler.currentTime + slept })

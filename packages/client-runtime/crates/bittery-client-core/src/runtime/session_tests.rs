@@ -5,8 +5,8 @@ use super::test_runtime::*;
 use super::test_server::*;
 use super::*;
 use crate::{
-    server_contract::{TeamRole, VaultRole},
-    AccountKeyKind, CredentialChange, ShareAccessMode, ShareExpiration,
+    server_contract::{ShareLinkAccessMode, TeamRole, VaultRole},
+    AccountKeyKind, CredentialChange, ShareExpiration,
 };
 use std::time::Duration;
 
@@ -144,7 +144,7 @@ fn online_requests() -> Vec<RuntimeRequest> {
             account_id: account_id(),
             item_id: item_id.clone(),
             draft: crate::CreateShareDraft {
-                access_mode: ShareAccessMode::Anyone,
+                access_mode: ShareLinkAccessMode::Anyone,
                 expires_in: ShareExpiration::OneDay,
                 is_one_time_use: true,
                 allowed_email: None,
@@ -205,7 +205,7 @@ async fn nothing_stays_open_for_a_request_that_the_server_never_answers() {
     let device = device().await;
     for request in online_requests() {
         for ending in [lock(), sign_out()] {
-            let label = format!("{request:?}");
+            let label = crate::protocol::answers::type_of(&request);
             let saved = Saved::default();
             let file = match &request {
                 RuntimeRequest::UploadAttachment { .. } => chosen(b"what the file says"),
@@ -241,7 +241,7 @@ async fn too_many_requests_say_when_it_works_again() {
     limited["headers"].as_array_mut().unwrap().push(header);
     device.server.state().strange = Some(("/".into(), limited));
     for request in online_requests() {
-        let label = format!("{request:?}");
+        let label = crate::protocol::answers::type_of(&request);
         let file = match &request {
             RuntimeRequest::UploadAttachment { .. } => chosen(b"what the file says"),
             RuntimeRequest::DownloadAttachment { .. } => Saved::default().target(),
@@ -458,9 +458,6 @@ async fn an_answer_that_was_not_handed_over_before_the_lock_never_is() {
             master_password: PASSWORD.into(),
             vault_ids: vec![HOME.into()],
         },
-        RuntimeRequest::DeviceSetup {
-            account_id: account(),
-        },
         RuntimeRequest::PrepareAccountKey {
             account_id: account(),
             current_master_password: PASSWORD.into(),
@@ -619,7 +616,6 @@ async fn the_time_follows_the_setting_of_the_account_in_use() {
 
     let elsewhere = RuntimeRequest::RecordActivity {
         account_id: other_account(),
-        kind: crate::ActivityKind::Interaction,
     };
     device.request(elsewhere).await.unwrap();
     device.advance(60_000).await;

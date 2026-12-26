@@ -12,14 +12,11 @@ use crate::{
     replica::FormerMemberRecord,
     PublicLoginItemData,
 };
-use foreground_server::{ForegroundServerErrors, ForegroundServerFlow};
+use foreground_server::ForegroundServerFlow;
 use std::collections::{BTreeMap, HashSet};
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 
-const ERRORS: ForegroundServerErrors = ForegroundServerErrors {
-    authentication_required,
-    unreachable: RuntimeErrorCode::ConnectionRequired,
-};
+const UNREACHABLE: RuntimeErrorCode = RuntimeErrorCode::ConnectionRequired;
 
 /// A Login of the list, with what a comparison needs.
 struct Login<'a> {
@@ -42,7 +39,7 @@ impl<'a> Login<'a> {
         let confirmed = confirmed.filter(|confirmed| confirmed.vault_id == item.vault_id);
         Some(Self {
             item,
-            passwords: passwords(data),
+            passwords: passwords(data, moment(&item.updated_at)),
             in_vault_since: confirmed.and_then(|item| moment(&item.in_vault_since)),
         })
     }
@@ -63,12 +60,20 @@ impl<'a> Login<'a> {
     }
 }
 
-/// An entry of the history names the time when the next password took its place.
-fn passwords(data: &PublicLoginItemData) -> Vec<(&str, Option<OffsetDateTime>)> {
+/// An entry of the history names the time when the next password took its place, by the clock of the Device
+/// that did it. That may have been ahead, but nothing is newer than the last change that the Server has.
+fn passwords(
+    data: &PublicLoginItemData,
+    updated_at: Option<OffsetDateTime>,
+) -> Vec<(&str, Option<OffsetDateTime>)> {
+    let at = |spelled| {
+        let at = moment(spelled)?;
+        Some(updated_at.map_or(at, |updated_at| at.min(updated_at)))
+    };
     let mut before: Vec<_> = data
         .password_history
         .iter()
-        .map(|entry| (moment(&entry.changed_at), entry.password.as_str()))
+        .map(|entry| (at(&entry.changed_at), entry.password.as_str()))
         .collect();
     before.sort_by_key(|(until, _)| std::cmp::Reverse(*until));
     let since = before.iter().map(|(until, _)| *until).chain([None]);
@@ -79,7 +84,7 @@ fn passwords(data: &PublicLoginItemData) -> Vec<(&str, Option<OffsetDateTime>)> 
     passwords.zip(since).collect()
 }
 
-fn moment(spelled: &str) -> Option<OffsetDateTime> {
+pub(super) fn moment(spelled: &str) -> Option<OffsetDateTime> {
     OffsetDateTime::parse(spelled, &Rfc3339).ok()
 }
 
@@ -211,7 +216,8 @@ impl Runtime {
         cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
         require_identifier(&user_id)?;
-        let flow = ForegroundServerFlow::open(self, &account_id, &cancellation, ERRORS).await?;
+        let flow =
+            ForegroundServerFlow::open(self, &account_id, &cancellation, UNREACHABLE).await?;
         let is_noted = |vault: &&Arc<crate::replica::AuthorityVaultRecord>| {
             vault.former_members.iter().any(|it| it.user_id == user_id)
         };
@@ -225,11 +231,4 @@ impl Runtime {
         flow.refresh_authority().await;
         Ok(RuntimeResponse::FormerMemberHidden { user_id })
     }
-}
-
-fn authentication_required() -> RuntimeError {
-    RuntimeError::new(
-        RuntimeErrorCode::AuthenticationRequired,
-        "hiding a former Member requires an unlocked Account and Session",
-    )
 }

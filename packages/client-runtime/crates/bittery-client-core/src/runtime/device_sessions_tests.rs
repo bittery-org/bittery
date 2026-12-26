@@ -25,24 +25,10 @@ enum SessionScenario {
     HoldMutation,
 }
 
-struct SessionServer {
-    requests: Mutex<Vec<Value>>,
-    scenario: SessionScenario,
-    entered: tokio::sync::Semaphore,
-    release: tokio::sync::Semaphore,
-}
+type SessionServer = ScenarioServer<SessionScenario>;
 
 impl SessionServer {
-    fn new(scenario: SessionScenario) -> Arc<Self> {
-        Arc::new(Self {
-            requests: Mutex::new(Vec::new()),
-            scenario,
-            entered: tokio::sync::Semaphore::new(0),
-            release: tokio::sync::Semaphore::new(0),
-        })
-    }
-
-    fn calls(&self) -> Vec<String> {
+    fn whole_calls(&self) -> Vec<String> {
         self.requests
             .lock()
             .unwrap()
@@ -113,8 +99,7 @@ impl SerializedHttpExecutor for SessionServer {
         if path == "/api/v1/sessions" {
             assert_eq!(method, "GET");
             if self.scenario == SessionScenario::HoldList {
-                self.entered.add_permits(1);
-                self.release.acquire().await.unwrap().forget();
+                self.hold().await;
             }
             if self.scenario == SessionScenario::ListOffline {
                 return Ok(json!({"type":"networkFailure"}).to_string());
@@ -153,8 +138,7 @@ impl SerializedHttpExecutor for SessionServer {
         );
         assert!(method == "PATCH" || method == "DELETE");
         if self.scenario == SessionScenario::HoldMutation {
-            self.entered.add_permits(1);
-            self.release.acquire().await.unwrap().forget();
+            self.hold().await;
         }
         let answer = match self.scenario {
             SessionScenario::MutationOffline => json!({"type":"networkFailure"}).to_string(),
@@ -272,7 +256,7 @@ async fn the_read_pages_every_session_and_marks_the_held_one_current() {
         panic!("Device Sessions result");
     };
     assert_eq!(
-        server.calls(),
+        server.whole_calls(),
         vec![
             "GET /api/v1/sessions".to_owned(),
             "GET /api/v1/sessions?cursor=page-2".to_owned(),
@@ -301,7 +285,10 @@ async fn the_read_pages_every_session_and_marks_the_held_one_current() {
             .await
             .unwrap_err();
         assert_eq!(failure.code, RuntimeErrorCode::AuthorityMissing);
-        assert!(server.calls().iter().all(|call| call.starts_with("GET ")));
+        assert!(server
+            .whole_calls()
+            .iter()
+            .all(|call| call.starts_with("GET ")));
         runtime.close().await;
     }
 
@@ -333,7 +320,10 @@ async fn an_unreachable_server_is_connection_required_for_every_session_request(
             .unwrap_err();
         assert_eq!(failure.code, RuntimeErrorCode::ConnectionRequired);
         assert!(failure.team_page_problem.is_none());
-        assert_eq!(server.calls(), vec!["GET /api/v1/sessions".to_owned()]);
+        assert_eq!(
+            server.whole_calls(),
+            vec!["GET /api/v1/sessions".to_owned()]
+        );
         runtime.close().await;
     }
 
@@ -368,7 +358,7 @@ async fn rename_sends_one_fixed_merge_patch_and_the_held_session_may_be_renamed(
             device_name: "This laptop".to_owned(),
         }
     );
-    let calls = server.calls();
+    let calls = server.whole_calls();
     assert_eq!(calls.last().unwrap(), "PATCH /api/v1/sessions/session-1");
     let patch = server.request(calls.len() - 1);
     assert_eq!(
@@ -413,7 +403,10 @@ async fn rename_refuses_an_unlisted_session_or_an_unusable_name_before_patching(
             .unwrap_err();
         assert_eq!(failure.code, RuntimeErrorCode::InvariantViolation);
     }
-    assert!(server.calls().iter().all(|call| call.starts_with("GET ")));
+    assert!(server
+        .whole_calls()
+        .iter()
+        .all(|call| call.starts_with("GET ")));
     runtime.close().await;
 }
 
@@ -431,7 +424,7 @@ async fn revoke_deletes_another_listed_session() {
         }
     );
     assert_eq!(
-        server.calls(),
+        server.whole_calls(),
         vec![
             "GET /api/v1/sessions".to_owned(),
             "GET /api/v1/sessions?cursor=page-2".to_owned(),
@@ -458,7 +451,7 @@ async fn core_refuses_to_revoke_the_current_session_with_a_typed_outcome() {
             session_id: HELD.to_owned()
         }
     );
-    assert!(server.calls().is_empty());
+    assert!(server.whole_calls().is_empty());
     runtime.close().await;
 
     // A Session the Server marks current is refused even when the host names another id.
@@ -476,7 +469,10 @@ async fn core_refuses_to_revoke_the_current_session_with_a_typed_outcome() {
             session_id: "session-grouped".to_owned()
         }
     );
-    assert_eq!(server.calls(), vec!["GET /api/v1/sessions".to_owned()]);
+    assert_eq!(
+        server.whole_calls(),
+        vec!["GET /api/v1/sessions".to_owned()]
+    );
 
     // A Session the Server does not list for this User is not revoked either.
     let failure = runtime
@@ -487,7 +483,10 @@ async fn core_refuses_to_revoke_the_current_session_with_a_typed_outcome() {
         .await
         .unwrap_err();
     assert_eq!(failure.code, RuntimeErrorCode::AuthorityMissing);
-    assert!(server.calls().iter().all(|call| call.starts_with("GET ")));
+    assert!(server
+        .whole_calls()
+        .iter()
+        .all(|call| call.starts_with("GET ")));
     runtime.close().await;
 }
 

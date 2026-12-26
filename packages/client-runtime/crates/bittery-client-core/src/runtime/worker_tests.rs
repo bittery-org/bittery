@@ -1082,6 +1082,8 @@ async fn an_item_that_moves_out_of_a_vault_survives_the_deletion_of_that_vault()
     let delete = RuntimeRequest::DeleteVault {
         account_id: account(),
         vault_id: HOME.into(),
+        items: 9,
+        trashed: 9,
     };
     device.request(delete).await.unwrap();
     device.settle().await;

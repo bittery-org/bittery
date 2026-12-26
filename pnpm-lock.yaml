@@ -775,10 +775,6 @@ importers:
   packages/crypto/core: {}
 
   packages/crypto/wasm:
-    dependencies:
-      '@ubjs/core':
-        specifier: 0.31.0-8
-        version: 0.31.0-8
     devDependencies:
       binaryen:
         specifier: 132.0.0
@@ -786,9 +782,6 @@ importers:
       prettier:
         specifier: 3.10.3
         version: 3.10.3
-      uniffi-bindgen-react-native:
-        specifier: 0.31.0-8
-        version: 0.31.0-8
 
   packages/i18n:
     devDependencies:
@@ -3123,9 +3116,6 @@ packages:
   '@types/zxcvbn@4.4.5':
     resolution: {integrity: sha512-FZJgC5Bxuqg7Rhsm/bx6gAruHHhDQ55r+s0JhDh8CQ16fD7NsJJ+p8YMMQDhSQoIrSmjpqqYWA96oQVMNkjRyA==}
 
-  '@ubjs/core@0.31.0-8':
-    resolution: {integrity: sha512-jkCckXuDkjX8PUlNRAHg5JzvqzKKZVx9Qxk3s+tVbeuycqdtQYXVdXQse/yJxY4mQjGQzl30+t4jNeDbiDrQ5A==}
-
   '@ungap/structured-clone@1.4.0':
     resolution: {integrity: sha512-1mEZtMKPM09vDmQt5y7YvmN2+DFTP7Tg0EWXdic8/C6VRnpb33e4ghisCIE3WZjsE2N8mf+QV1Zqh7ZFYLWInQ==}
 
@@ -4958,10 +4948,6 @@ packages:
   undici@8.14.1:
     resolution: {integrity: sha512-mZ8eZekRw1Cv94xAigmXNwZJqvLz8VSt4w61TYkf61twqjTMog818vNzOIbnnuUeyWE5VrKQHG3607WVwRHEGQ==}
     engines: {node: '>=22.19.0'}
-
-  uniffi-bindgen-react-native@0.31.0-8:
-    resolution: {integrity: sha512-cW9ixYjkJw08vCcNlbK1/3icNnLuw1XRIvvHMzKt52iOs4mZXVVXzRnZYqaTB/ytFG8uwIZdg/6hLCGJxGgW7g==}
-    hasBin: true
 
   unified@11.0.5:
     resolution: {integrity: sha512-xKvGhPWw3k84Qjh8bI3ZeJjqnyadK+GEFtazSfZv/rKeTkTjOJho6mFqh2SM96iIcZokxiOpg78GazTSg8+KHA==}
@@ -7453,8 +7439,6 @@ snapshots:
 
   '@types/zxcvbn@4.4.5': {}
 
-  '@ubjs/core@0.31.0-8': {}
-
   '@ungap/structured-clone@1.4.0': {}
 
   '@vitejs/plugin-react@6.3.1(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.1)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))':
@@ -9524,8 +9508,6 @@ snapshots:
   undici-types@8.9.0: {}
 
   undici@8.14.1: {}
-
-  uniffi-bindgen-react-native@0.31.0-8: {}
 
   unified@11.0.5:
     dependencies:

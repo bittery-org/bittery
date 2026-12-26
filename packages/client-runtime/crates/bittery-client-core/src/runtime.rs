@@ -101,6 +101,8 @@ mod vault_count_tests;
 mod vault_key;
 mod vault_mutation;
 mod versions;
+#[cfg(any(test, feature = "binding-test-harness"))]
+mod without_host;
 mod worker;
 
 #[cfg(test)]
@@ -259,8 +261,8 @@ use crate::{
         SerializedPlatformStorageExecutor,
     },
     replica::{
-        AccountState, InMemoryReplica, OperationRecord, Replica, ReplicaPersistence,
-        SerializedReplicaExecutor, SerializedReplicaPersistence,
+        AccountState, OperationRecord, Replica, ReplicaPersistence, SerializedReplicaExecutor,
+        SerializedReplicaPersistence,
     },
     server_address::{open_picture, picture_key, whole_address, ServerAddress},
     AccountAccessState, AccountDisplayIdentity, AccountId, AccountWaitingReason, ItemProjection,
@@ -305,77 +307,29 @@ pub struct Runtime {
 }
 
 impl Runtime {
-    #[cfg_attr(
-        target_arch = "wasm32",
-        allow(
-            clippy::arc_with_non_send_sync,
-            reason = "WASM is single-threaded, while Arc keeps the Runtime lifetime identical across bindings"
-        )
-    )]
-    pub fn new() -> Arc<Self> {
-        let persistence: Arc<dyn ReplicaPersistence> = Arc::new(InMemoryReplica::default());
-        Self::with_persistence(
-            persistence,
-            Arc::new(PlatformStorage::unavailable()),
-            Arc::new(HttpTransport::unavailable()),
-            None,
-            true,
-            Arc::new(SystemClock),
-            Arc::new(SystemDeviceTimer),
-        )
-    }
-
     #[doc(hidden)]
-    #[inline]
-    #[cfg_attr(
-        target_arch = "wasm32",
-        allow(
-            clippy::arc_with_non_send_sync,
-            reason = "the serialized Web executor and Runtime share one single-threaded Worker"
-        )
-    )]
-    pub fn with_serialized_replica_executor(
-        executor: Arc<dyn SerializedReplicaExecutor>,
-    ) -> Arc<Self> {
-        let persistence: Arc<dyn ReplicaPersistence> =
-            Arc::new(SerializedReplicaPersistence::new(executor));
-        Self::with_persistence(
-            persistence,
-            Arc::new(PlatformStorage::unavailable()),
-            Arc::new(HttpTransport::unavailable()),
-            None,
-            true,
-            Arc::new(SystemClock),
-            Arc::new(SystemDeviceTimer),
-        )
-    }
-
-    #[doc(hidden)]
-    #[cfg_attr(
-        target_arch = "wasm32",
-        allow(
-            clippy::arc_with_non_send_sync,
-            reason = "the serialized Web executors and Runtime share one single-threaded Worker"
-        )
-    )]
-    pub fn with_serialized_executors(
+    pub fn with_configured_serialized_executors(
         replica: Arc<dyn SerializedReplicaExecutor>,
         platform: Arc<dyn SerializedPlatformStorageExecutor>,
         http: Arc<dyn SerializedHttpExecutor>,
+        auth_config: AuthClientConfig,
     ) -> Arc<Self> {
-        Self::with_serialized_executors_and_optional_auth_config(replica, platform, http, None)
+        Self::with_executors(replica, platform, http, Some(auth_config))
     }
 
-    /// Keeps authentication identity on the Runtime instance. Production bindings deliberately
-    /// pass a configuration only when their host-specific wiring slice lands.
-    fn with_serialized_executors_and_optional_auth_config(
+    #[cfg_attr(
+        target_arch = "wasm32",
+        allow(
+            clippy::arc_with_non_send_sync,
+            reason = "the Web executors and Runtime share one single-threaded Worker"
+        )
+    )]
+    fn with_executors(
         replica: Arc<dyn SerializedReplicaExecutor>,
         platform: Arc<dyn SerializedPlatformStorageExecutor>,
         http: Arc<dyn SerializedHttpExecutor>,
         auth_config: Option<AuthClientConfig>,
     ) -> Arc<Self> {
-        let persistence: Arc<dyn ReplicaPersistence> =
-            Arc::new(SerializedReplicaPersistence::new(replica));
         let platform_storage = PlatformStorage::for_platform(
             platform,
             auth_config
@@ -383,35 +337,13 @@ impl Runtime {
                 .map_or(crate::ClientPlatform::Web, |config| config.platform),
         );
         Self::with_persistence(
-            persistence,
+            Arc::new(SerializedReplicaPersistence::new(replica)),
             Arc::new(platform_storage),
             Arc::new(HttpTransport::new(http)),
             auth_config,
             false,
             Arc::new(SystemClock),
             Arc::new(SystemDeviceTimer),
-        )
-    }
-
-    #[doc(hidden)]
-    #[cfg_attr(
-        target_arch = "wasm32",
-        allow(
-            clippy::arc_with_non_send_sync,
-            reason = "the configured Web executors and Runtime share one single-threaded Worker"
-        )
-    )]
-    pub fn with_configured_serialized_executors(
-        replica: Arc<dyn SerializedReplicaExecutor>,
-        platform: Arc<dyn SerializedPlatformStorageExecutor>,
-        http: Arc<dyn SerializedHttpExecutor>,
-        auth_config: AuthClientConfig,
-    ) -> Arc<Self> {
-        Self::with_serialized_executors_and_optional_auth_config(
-            replica,
-            platform,
-            http,
-            Some(auth_config),
         )
     }
 
@@ -645,7 +577,7 @@ impl Runtime {
             }),
             Request::MakePassword { recipe } => match crate::new_password::make(recipe) {
                 Some(made) => Ok(RuntimeResponse::PasswordMade { made }),
-                None => Err(startup_invariant("no password is made like this")),
+                None => Err(RuntimeError::invariant("no password is made like this")),
             },
             #[cfg(feature = "mobile")]
             Request::RatePassword { password } => Ok(RuntimeResponse::PasswordRated {
@@ -655,7 +587,7 @@ impl Runtime {
                 Some(text) => Ok(RuntimeResponse::EmergencyKitWritten {
                     text: text.as_str().into(),
                 }),
-                None => Err(startup_invariant("this is no Emergency Kit")),
+                None => Err(RuntimeError::invariant("this is no Emergency Kit")),
             },
             Request::ReadEmergencyKit { text } => Ok(RuntimeResponse::EmergencyKitRead {
                 kit: crate::emergency_kit::read(&text),
@@ -707,8 +639,11 @@ impl Runtime {
             Request::DeleteVault {
                 account_id,
                 vault_id,
+                items,
+                trashed,
             } => {
-                self.accept_vault_deletion(account_id, vault_id, cancelled())
+                let confirmed = (items, trashed);
+                self.accept_vault_deletion(account_id, vault_id, confirmed, cancelled())
                     .await
             }
             Request::UpdateVault {
@@ -1009,7 +944,6 @@ impl Runtime {
         use RuntimeRequest as Request;
         let cancelled = || cancellation.clone();
         match request {
-            Request::DeviceSetup { account_id } => self.device_setup(session, account_id).await,
             Request::NoteMadePassword {
                 password,
                 address,
@@ -1236,7 +1170,7 @@ impl Runtime {
                 self.disable_travel_mode(account_id, master_password, cancelled())
                     .await
             }
-            // Everything else is about the Team.
+            // Everything else is for whoever manages the Team or a Vault.
             request => self.request_team_admin(request, cancelled()).await,
         }
     }
@@ -1248,7 +1182,7 @@ impl Runtime {
     fn ensure_open(&self) -> Result<(), RuntimeError> {
         self.ensure_not_closed()?;
         if !self.ready.load(Ordering::SeqCst) {
-            return Err(startup_invariant(
+            return Err(RuntimeError::invariant(
                 "Runtime must finish opening before it accepts work",
             ));
         }
@@ -1297,8 +1231,4 @@ fn account_presentation(
         picture_key,
         secret_key_hint: metadata.secret_key_hint.clone(),
     }
-}
-
-fn startup_invariant(message: impl Into<String>) -> RuntimeError {
-    RuntimeError::new(RuntimeErrorCode::InvariantViolation, message)
 }

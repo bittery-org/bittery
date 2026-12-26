@@ -3,10 +3,8 @@
 //!
 //! Name, email, Team and Secret Key hint are local (`AccountStatus.display_identity`). This
 //! read answers only what the Server alone holds, and never returns key material.
-use super::foreground_server::{
-    AttemptFuture, ForegroundServerErrors, ForegroundServerFlow, ServerCommandAttempt,
-};
-use super::team_page::role;
+use super::foreground_server::{AttemptFuture, ForegroundServerFlow, ServerCommandAttempt};
+use super::worker::session_required;
 use super::*;
 use crate::{
     auth_http::{AccountPageCommand, TeamPageHttpRoute},
@@ -14,10 +12,7 @@ use crate::{
     server_contract,
 };
 
-const ERRORS: ForegroundServerErrors = ForegroundServerErrors {
-    authentication_required,
-    unreachable: RuntimeErrorCode::ConnectionRequired,
-};
+const UNREACHABLE: RuntimeErrorCode = RuntimeErrorCode::ConnectionRequired;
 
 impl Runtime {
     pub(super) async fn read_current_user(
@@ -25,11 +20,12 @@ impl Runtime {
         account_id: AccountId,
         cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
-        let flow = ForegroundServerFlow::open(self, &account_id, &cancellation, ERRORS).await?;
+        let flow =
+            ForegroundServerFlow::open(self, &account_id, &cancellation, UNREACHABLE).await?;
         let user: server_contract::MeResponse = flow
             .read(TeamPageHttpRoute::User)
             .await?
-            .ok_or_else(authentication_required)?;
+            .ok_or_else(session_required)?;
         if user.id != flow.expected.user_id {
             return Err(RuntimeError::new(
                 RuntimeErrorCode::AuthenticationUnavailable,
@@ -38,7 +34,7 @@ impl Runtime {
         }
         // Map only what callers need; `encryptedPrivateKey` and `publicKey` stay behind.
         let result = CurrentUserData {
-            role: role(user.role),
+            role: user.role,
             has_recovery_key: user.has_recovery_key,
             password_changed_at: user.password_changed_at,
             recovery_key_created_at: user.recovery_key_created_at,
@@ -62,7 +58,8 @@ impl Runtime {
                 "a name has 1 to 100 characters and no control characters",
             ));
         }
-        let flow = ForegroundServerFlow::open(self, &account_id, &cancellation, ERRORS).await?;
+        let flow =
+            ForegroundServerFlow::open(self, &account_id, &cancellation, UNREACHABLE).await?;
         flow.send(&AccountPageCommand::ChangeName(name)).await?;
         self.take_over_name(&flow, name).await?;
         Ok(RuntimeResponse::NameChanged)
@@ -98,11 +95,12 @@ impl Runtime {
         last_characters: &str,
         cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
-        let flow = ForegroundServerFlow::open(self, &account_id, &cancellation, ERRORS).await?;
+        let flow =
+            ForegroundServerFlow::open(self, &account_id, &cancellation, UNREACHABLE).await?;
         let quick_unlock = self
             .platform_storage
             .load_quick_unlock(&account_id, &flow.expected.incarnation);
-        let quick_unlock = quick_unlock.await?.ok_or_else(authentication_required)?;
+        let quick_unlock = quick_unlock.await?.ok_or_else(session_required)?;
         let typed = Zeroizing::new(last_characters.trim().to_uppercase());
         let is_right = quick_unlock.secret_key.rsplit('-').next() == Some(typed.as_str());
         if is_right {
@@ -122,11 +120,4 @@ impl ServerCommandAttempt for AccountPageCommand<'_> {
     ) -> AttemptFuture<'s, Self::Output> {
         Box::pin(http.account_page_command(token, *self, cancellation))
     }
-}
-
-fn authentication_required() -> RuntimeError {
-    RuntimeError::new(
-        RuntimeErrorCode::AuthenticationRequired,
-        "Current User read requires an unlocked Account and Session",
-    )
 }

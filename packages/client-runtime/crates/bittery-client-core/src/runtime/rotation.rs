@@ -6,10 +6,9 @@
 //!
 //! What the current key does not open is sealed under a key that only somebody else has. Replacing
 //! the key would take it from them too, so that happens only when the person has agreed to it.
-use super::foreground_server::{
-    AttemptFuture, ForegroundServerErrors, ForegroundServerFlow, ServerCommandAttempt,
-};
-use super::team_admin::{invalid_answer, invalid_input, require_identifier};
+use super::foreground_server::{AttemptFuture, ForegroundServerFlow, ServerCommandAttempt};
+use super::team_admin::{invalid_answer, require_identifier};
+use super::worker::session_required;
 use super::*;
 use crate::{
     auth_http::RotationRoute,
@@ -28,10 +27,7 @@ use bittery_crypto_core::{
 use serde::{de::DeserializeOwned, Deserialize};
 use std::marker::PhantomData;
 
-const ERRORS: ForegroundServerErrors = ForegroundServerErrors {
-    authentication_required,
-    unreachable: RuntimeErrorCode::ConnectionRequired,
-};
+const UNREACHABLE: RuntimeErrorCode = RuntimeErrorCode::ConnectionRequired;
 /// Somebody else's write makes a plan stale. Constant writes must not keep a person waiting.
 const MAX_PLANS: usize = 3;
 const PAGE_RECORDS: usize = 100;
@@ -103,7 +99,7 @@ impl Runtime {
         let alive = self.session(&account_id)?.alive.clone();
         let left = alive.run(cancellation, async {
             let mut flow =
-                ForegroundServerFlow::open(self, &account_id, cancellation, ERRORS).await?;
+                ForegroundServerFlow::open(self, &account_id, cancellation, UNREACHABLE).await?;
             let user_id = flow.expected.user_id.clone();
             let route = RotationRoute::RemoveTeamMember {
                 team_id: &team_id,
@@ -130,7 +126,8 @@ impl Runtime {
             .account_id()
             .expect("membership requests are Account scoped")
             .clone();
-        let mut flow = ForegroundServerFlow::open(self, &account_id, &cancellation, ERRORS).await?;
+        let mut flow =
+            ForegroundServerFlow::open(self, &account_id, &cancellation, UNREACHABLE).await?;
         let user_id = flow.expected.user_id.clone();
         match request {
             RuntimeRequest::RemoveTeamMember {
@@ -142,7 +139,9 @@ impl Runtime {
                 require_identifier(&team_id)?;
                 require_identifier(&member_id)?;
                 if member_id == user_id {
-                    return Err(invalid_input("Leaving a Team is a request of its own"));
+                    return Err(RuntimeError::invariant(
+                        "Leaving a Team is a request of its own",
+                    ));
                 }
                 let affected = send::<RemoveTeamMemberResponse>(
                     &mut flow,
@@ -279,7 +278,7 @@ impl Runtime {
             .platform_storage
             .load_account_metadata(&flow.expected.account_id, &flow.expected.incarnation)
             .await?
-            .ok_or_else(authentication_required)?;
+            .ok_or_else(session_required)?;
         for _ in 0..MAX_PLANS {
             match self
                 .run_plan(
@@ -684,12 +683,5 @@ fn sealing_failed() -> RuntimeError {
     RuntimeError::new(
         RuntimeErrorCode::InvariantViolation,
         "The Vault content could not be sealed under a new key",
-    )
-}
-
-fn authentication_required() -> RuntimeError {
-    RuntimeError::new(
-        RuntimeErrorCode::AuthenticationRequired,
-        "This requires an unlocked Account and Session",
     )
 }

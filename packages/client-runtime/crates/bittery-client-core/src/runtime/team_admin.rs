@@ -7,25 +7,20 @@
 //! `ConnectionRequired`, and a command is never queued. A command's effect on Vault access
 //! reaches the Replica through normal Sync; nothing here writes the Replica.
 use super::audit_log::{audit_log_request, read_audit_log};
-use super::foreground_server::{
-    AttemptFuture, ForegroundServerErrors, ForegroundServerFlow, ServerCommandAttempt,
-};
-use super::team_page::{team_details, team_members, TeamPageListKind};
+use super::foreground_server::{AttemptFuture, ForegroundServerFlow, ServerCommandAttempt};
+use super::team_page::{team_details, team_members};
 use super::*;
 use crate::{
     auth_http::{AccountPageCommand, TeamAdminMutationRoute, TeamPageHttpRoute},
     protocol::{
         TeamAdminData, TeamMemberAccess, TeamMemberDevice, TeamMemberShareLink,
-        TeamMemberShareLinkStatus, TeamMemberVaultAccess,
+        TeamMemberVaultAccess,
     },
     server_contract, CreateVaultType,
 };
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 
-const ERRORS: ForegroundServerErrors = ForegroundServerErrors {
-    authentication_required,
-    unreachable: RuntimeErrorCode::ConnectionRequired,
-};
+const UNREACHABLE: RuntimeErrorCode = RuntimeErrorCode::ConnectionRequired;
 
 const MAX_IDENTIFIER_BYTES: usize = 128;
 /// The Server sets no Team name bound (`UpdateTeamRequest.name` has no `maxLength` and the
@@ -52,11 +47,11 @@ impl Runtime {
                     &account_id,
                     of_the_vault,
                     &cancellation,
-                    ERRORS,
+                    UNREACHABLE,
                 )
                 .await?
             }
-            _ => ForegroundServerFlow::open(self, &account_id, &cancellation, ERRORS).await?,
+            _ => ForegroundServerFlow::open(self, &account_id, &cancellation, UNREACHABLE).await?,
         };
         // Every input is validated before the first request: refused input never reaches
         // the Server.
@@ -95,7 +90,9 @@ impl Runtime {
                 require_identifier(&vault_id)?;
                 require_identifier(&user_id)?;
                 if matches!(role, server_contract::VaultRole::Owner) {
-                    return Err(invalid_input("A Vault member cannot be made its owner"));
+                    return Err(RuntimeError::invariant(
+                        "A Vault member cannot be made its owner",
+                    ));
                 }
                 // The Server refuses it too; Core never sends a change to the caller's own role.
                 if user_id == flow.expected.user_id {
@@ -125,7 +122,7 @@ impl Runtime {
                 require_identifier(&team_id)?;
                 require_identifier(&user_id)?;
                 if matches!(role, server_contract::TeamRole::Owner) {
-                    return Err(invalid_input("A Team keeps its owner"));
+                    return Err(RuntimeError::invariant("A Team keeps its owner"));
                 }
                 // The Server refuses it too; Core never sends a change to the caller's own role.
                 if user_id == flow.expected.user_id {
@@ -267,35 +264,19 @@ fn picture(base64: &str) -> Result<Vec<u8>, RuntimeError> {
         .decode(base64)
         .ok()
         .filter(|bytes| !bytes.is_empty())
-        .ok_or_else(|| invalid_input("Picture is empty or not base64"))
+        .ok_or_else(|| RuntimeError::invariant("Picture is empty or not base64"))
 }
 
 /// The current Team with its members, reusing the Team page's routes and bounded pagination.
 async fn read_team_admin(
     flow: &mut ForegroundServerFlow<'_>,
 ) -> Result<TeamAdminData, RuntimeError> {
-    let team: Option<server_contract::TeamSummaryResponse> =
-        flow.read(TeamPageHttpRoute::CurrentTeam).await?;
-    let Some(team) = team else {
+    let Some((details, members)) = flow.current_team().await? else {
         return Ok(TeamAdminData {
             team: None,
             members: Vec::new(),
         });
     };
-    let details: server_contract::TeamDetailsResponse = flow
-        .read(TeamPageHttpRoute::Details(&team.id))
-        .await?
-        .ok_or_else(|| {
-            RuntimeError::new(
-                RuntimeErrorCode::AuthorityMissing,
-                "Team details are missing",
-            )
-        })?;
-    if details.id != team.id {
-        return Err(invalid_answer("Team administration returned another Team"));
-    }
-    let members: Vec<server_contract::TeamMemberResponse> =
-        flow.pages(&team.id, TeamPageListKind::Members).await?;
     Ok(TeamAdminData {
         team: Some(team_details(details, &flow.metadata)),
         members: team_members(&flow.expected, members),
@@ -333,7 +314,6 @@ fn member_access(
                     id: vault.id,
                     name: vault.name,
                     role: vault.role,
-                    granted_at: vault.granted_at,
                     item_count: count(vault.item_count)?,
                 })
             })
@@ -346,7 +326,6 @@ fn member_access(
                 device_name: device.device_name,
                 browser_name: device.browser_name,
                 os_name: device.os_name,
-                masked_ip: device.masked_ip,
                 last_active_at: device.last_active_at,
             })
             .collect(),
@@ -356,20 +335,7 @@ fn member_access(
             .map(|link| {
                 Ok(TeamMemberShareLink {
                     id: link.id,
-                    status: match link.status {
-                        server_contract::ShareLinkStatus::Active => {
-                            TeamMemberShareLinkStatus::Active
-                        }
-                        server_contract::ShareLinkStatus::Expired => {
-                            TeamMemberShareLinkStatus::Expired
-                        }
-                        server_contract::ShareLinkStatus::Exhausted => {
-                            TeamMemberShareLinkStatus::Exhausted
-                        }
-                        server_contract::ShareLinkStatus::Revoked => {
-                            TeamMemberShareLinkStatus::Revoked
-                        }
-                    },
+                    status: link.status,
                     is_expired: link.is_expired,
                     allowed_email: link.allowed_email,
                     access_count: count(link.access_count)?,
@@ -377,8 +343,6 @@ fn member_access(
                 })
             })
             .collect::<Result<_, RuntimeError>>()?,
-        share_link_total: count(access.share_link_total)?,
-        active_share_link_count: count(access.active_share_link_count)?,
     })
 }
 
@@ -434,7 +398,9 @@ pub(super) fn require_identifier(value: &str) -> Result<(), RuntimeError> {
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
     {
-        return Err(invalid_input("Team administration identifier is invalid"));
+        return Err(RuntimeError::invariant(
+            "Team administration identifier is invalid",
+        ));
     }
     Ok(())
 }
@@ -447,7 +413,7 @@ fn team_name(name: &str) -> Result<&str, RuntimeError> {
         || name.chars().count() > MAX_TEAM_NAME_CHARS
         || name.chars().any(char::is_control)
     {
-        return Err(invalid_input("Team name is invalid"));
+        return Err(RuntimeError::invariant("Team name is invalid"));
     }
     Ok(name)
 }
@@ -455,10 +421,6 @@ fn team_name(name: &str) -> Result<&str, RuntimeError> {
 fn count(value: i32) -> Result<u32, RuntimeError> {
     u32::try_from(value)
         .map_err(|_| invalid_answer("Team administration response has a negative count"))
-}
-
-pub(super) fn invalid_input(message: &'static str) -> RuntimeError {
-    RuntimeError::new(RuntimeErrorCode::InvariantViolation, message)
 }
 
 pub(super) fn invalid_answer(message: &'static str) -> RuntimeError {
@@ -469,12 +431,5 @@ fn member_missing() -> RuntimeError {
     RuntimeError::new(
         RuntimeErrorCode::AuthorityMissing,
         "The member is not on the current Team",
-    )
-}
-
-fn authentication_required() -> RuntimeError {
-    RuntimeError::new(
-        RuntimeErrorCode::AuthenticationRequired,
-        "Team administration requires an unlocked Account and Session",
     )
 }

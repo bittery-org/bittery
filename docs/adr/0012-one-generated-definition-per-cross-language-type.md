@@ -6,10 +6,11 @@ not restate it.
 
 Bittery crosses the Rust/TypeScript boundary in four places, and each one already has a
 generator: the HTTP API (`openapi.v1.json` → `openapi-typescript` → `packages/api-contract`, and for the
-Runtime `generate-server-contract.mjs` → Rust), the crypto core (uniffi → `packages/crypto/wasm/generated`),
-the Tauri command surface (ts-rs → `apps/desktop/src/generated`) and the protocol of the Runtime (JSON Schema →
-TypeScript, Kotlin and Swift in `packages/client-runtime/generated`). Before this record, three of those four were routinely
-re-typed by hand downstream of the generator — `packages/shared/vault-mapping.ts` restated
+Runtime `generate-server-contract.mjs` → Rust), the functions of the Runtime in the browser (wasm-bindgen →
+`packages/crypto/wasm/generated`), the Tauri command surface (ts-rs → `apps/desktop/src/generated`) and the protocol
+of the Runtime (JSON Schema → TypeScript, Kotlin and Swift in `packages/client-runtime/generated`). The crypto core has
+no boundary of its own: only the Runtime and the Server call it, in Rust. Before this record, generated shapes were
+routinely re-typed by hand downstream of the generator — `packages/shared/vault-mapping.ts` restated
 the vault shapes, `packages/types` restated fourteen uniffi records, `auth-service.ts`
 restated the login responses, and the Tauri commands had no TypeScript representation at all.
 The duplicates were not wrong when written. They drift, silently, in the direction that
@@ -34,7 +35,7 @@ guard is mandatory: a type-only assertion that fails the build when the generate
 
 Generation is only as good as its enforcement, so the drift checks are part of the decision
 rather than a consequence of it. CI runs `check:generated` for the TypeScript API types,
-diffs freshly generated uniffi and ts-rs bindings against the committed ones, and rejects
+diffs freshly generated wasm-bindgen and ts-rs bindings against the committed ones, and rejects
 breaking changes to `/api/v1`. Closed sets — roles, item categories, sync event types,
 error codes — are Rust enums that reach OpenAPI as string enums, so the
 client unions are generated rather than typed twice; `apps/server/src/db/enums.rs` is their

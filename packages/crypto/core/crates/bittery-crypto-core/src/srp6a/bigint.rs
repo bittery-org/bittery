@@ -43,12 +43,6 @@ impl SrpInt {
         }
     }
 
-    /// Zero value
-    #[allow(dead_code)]
-    pub fn zero() -> Self {
-        Self::new(BigUint::zero())
-    }
-
     /// Parse from hex string (with optional whitespace)
     pub fn from_hex(hex: &str) -> Result<Self, CryptoError> {
         let cleaned: String = hex.chars().filter(|c| !c.is_whitespace()).collect();
@@ -83,13 +77,13 @@ impl SrpInt {
     }
 
     /// Get the underlying BigUint
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn value(&self) -> &BigUint {
         &self.value
     }
 
     /// Get hex length for padding
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn hex_length(&self) -> Option<usize> {
         self.hex_length
     }
@@ -106,12 +100,6 @@ impl SrpInt {
         } else {
             hex
         }
-    }
-
-    /// Convert to bytes
-    #[allow(dead_code)]
-    pub fn to_bytes(&self) -> Vec<u8> {
-        self.value.to_bytes_be()
     }
 
     /// Set padding length. Fails for a number that is longer, which only somebody else can send.
@@ -133,19 +121,6 @@ impl SrpInt {
     /// Addition
     pub fn add(&self, other: &SrpInt) -> Self {
         Self::new(&self.value + &other.value)
-    }
-
-    /// Subtraction
-    #[allow(dead_code)]
-    pub fn subtract(&self, other: &SrpInt) -> Self {
-        assert!(
-            self.value >= other.value,
-            "SrpInt::subtract underflow; use subtract_mod for modular subtraction"
-        );
-        Self {
-            value: &self.value - &other.value,
-            hex_length: self.hex_length,
-        }
     }
 
     /// Modular subtraction
@@ -226,12 +201,7 @@ impl SrpInt {
     }
 }
 
-impl From<BigUint> for SrpInt {
-    fn from(value: BigUint) -> Self {
-        Self::new(value)
-    }
-}
-
+#[cfg(test)]
 impl From<u32> for SrpInt {
     fn from(value: u32) -> Self {
         Self::new(BigUint::from(value))
@@ -350,7 +320,7 @@ mod tests {
     fn test_equals_treats_zero_and_empty_encoding_as_equal() {
         // `BigUint::to_bytes_be` yields a single 0x00 byte for zero; make sure
         // the max_len == 0 short-circuit and the padded compare agree.
-        let a = SrpInt::zero();
+        let a = SrpInt::from(0u32);
         let b = SrpInt::from_hex("0000").unwrap();
 
         assert!(a.equals(&b));

@@ -41,7 +41,7 @@ import com.bittery.mobile.core.protocol.TeamPageDetails
 import com.bittery.mobile.core.protocol.TeamPageInvitation
 import com.bittery.mobile.core.protocol.TeamPageLockedAccount
 import com.bittery.mobile.core.protocol.TeamPageMember
-import com.bittery.mobile.core.protocol.TeamPageRole
+import com.bittery.mobile.core.protocol.TeamRole
 import com.bittery.mobile.core.protocol.VaultProjection
 import com.bittery.mobile.ui.components.Avatar
 import com.bittery.mobile.ui.components.Button
@@ -208,7 +208,7 @@ private fun PersonRow(person: TeamPageMember, isMe: Boolean, vaults: List<VaultP
 			waiting == 1 -> stringResource(R.string.person_one_vault_waits)
 			else -> stringResource(R.string.person_no_vaults)
 		}
-	val role = person.role.takeIf { it != TeamPageRole.Member }?.let { stringResource(it.label) }
+	val role = person.role.takeIf { it != TeamRole.Member }?.let { stringResource(it.label) }
 	PersonLine(
 		person.name,
 		person.email,

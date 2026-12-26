@@ -1,19 +1,15 @@
 //! Authenticated Team Invitation work stays inside one foreground Account lifetime.
-use super::foreground_server::{ForegroundServerErrors, ForegroundServerFlow};
+use super::foreground_server::ForegroundServerFlow;
 use super::team_admin::require_identifier;
-use super::team_page::TeamPageListKind;
 use super::*;
 use crate::SecretString;
 use crate::{
-    auth_http::{InvitationMutationAnswer, TeamAdminMutationRoute, TeamPageHttpRoute},
+    auth_http::{InvitationMutationAnswer, ServerList, TeamAdminMutationRoute, TeamPageHttpRoute},
     protocol::InvitationAdminAction,
     server_contract, VaultAccess,
 };
 
-const ERRORS: ForegroundServerErrors = ForegroundServerErrors {
-    authentication_required: invitation_authentication_required,
-    unreachable: RuntimeErrorCode::RetryableTransport,
-};
+const UNREACHABLE: RuntimeErrorCode = RuntimeErrorCode::RetryableTransport;
 
 impl Runtime {
     pub(super) async fn request_team_invitation(
@@ -36,11 +32,11 @@ impl Runtime {
                     &account_id,
                     of_the_vaults,
                     &cancellation,
-                    ERRORS,
+                    UNREACHABLE,
                 )
                 .await?
             }
-            _ => ForegroundServerFlow::open(self, &account_id, &cancellation, ERRORS).await?,
+            _ => ForegroundServerFlow::open(self, &account_id, &cancellation, UNREACHABLE).await?,
         };
         match request {
             RuntimeRequest::CreateTeamInvitation {
@@ -113,7 +109,7 @@ impl ForegroundServerFlow<'_> {
         }
         self.require_team_role(team_id).await?;
         let invitations: Vec<server_contract::InvitationListResponse> =
-            self.pages(team_id, TeamPageListKind::Invitations).await?;
+            self.pages(ServerList::Invitations(team_id)).await?;
         // What may still be done with one that was answered, the Server says.
         if !invitations.iter().any(|it| it.id == invitation_id) {
             return Err(invitation_authority_missing());
@@ -186,10 +182,7 @@ impl ForegroundServerFlow<'_> {
         action: InvitationAdminAction,
     ) -> Result<RuntimeResponse, RuntimeError> {
         let pending = self
-            .pages::<server_contract::InvitationListResponse>(
-                team_id,
-                TeamPageListKind::Invitations,
-            )
+            .pages::<server_contract::InvitationListResponse>(ServerList::Invitations(team_id))
             .await
             .ok()
             .map(|invitations| {
@@ -256,7 +249,7 @@ impl ForegroundServerFlow<'_> {
         require_identifier(&team_id)?;
         require_identifier(&invitation_id)?;
         let invitations: Vec<server_contract::InvitationListResponse> =
-            self.pages(&team_id, TeamPageListKind::Invitations).await?;
+            self.pages(ServerList::Invitations(&team_id)).await?;
         let mut invitations = invitations.into_iter();
         let invitation = invitations.find(|invitation| invitation.id == invitation_id);
         let before = invitation.ok_or_else(invitation_authority_missing)?;
@@ -297,12 +290,6 @@ impl ForegroundServerFlow<'_> {
     }
 }
 
-fn invitation_authentication_required() -> RuntimeError {
-    RuntimeError::new(
-        RuntimeErrorCode::AuthenticationRequired,
-        "Invitation requires an unlocked Account and Session",
-    )
-}
 fn invitation_authority_missing() -> RuntimeError {
     RuntimeError::new(
         RuntimeErrorCode::AuthorityMissing,

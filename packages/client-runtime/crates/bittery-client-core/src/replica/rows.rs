@@ -2,7 +2,7 @@
 //!
 //! A row is JSON that only Core reads. An adapter compares one mark and writes; it never looks into
 //! a row and never decides anything.
-use super::account::{invariant, AccountState, KnownKey, SyncCursor, TravelPolicy};
+use super::account::{AccountState, KnownKey, SyncCursor, TravelPolicy};
 use super::work::AppliedOperation;
 use crate::{protocol::Incarnation, wire::decimal_u64, AccountId, RuntimeError};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
@@ -48,7 +48,6 @@ pub(crate) struct StoredHead {
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct ReplicaCommit {
-    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub account_id: AccountId,
     /// `null` expects that the Account has no head yet.
     #[serde(deserialize_with = "crate::wire::required_nullable")]
@@ -68,19 +67,16 @@ pub(crate) struct ReplicaCommit {
 )]
 pub(crate) enum ReplicaPersistenceRequest {
     Load {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
     /// The head alone, to see whether anything changed.
     LoadHead {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
     Commit {
         commit: ReplicaCommit,
     },
     DeleteAccount {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
     WipeDevice,
@@ -112,19 +108,11 @@ pub(crate) enum ReplicaPersistenceResponse {
 }
 
 #[cfg(feature = "generators")]
-#[doc(hidden)]
-pub fn persistence_contract_schema() -> schemars::Schema {
-    #[derive(schemars::JsonSchema)]
-    #[allow(dead_code, reason = "only its schema is used")]
-    struct ReplicaPersistenceContract {
-        request: ReplicaPersistenceRequest,
-        response: ReplicaPersistenceResponse,
-    }
-    let mut settings = schemars::generate::SchemaSettings::draft2020_12();
-    settings.contract = schemars::generate::Contract::Serialize;
-    settings
-        .into_generator()
-        .into_root_schema_for::<ReplicaPersistenceContract>()
+#[derive(schemars::JsonSchema)]
+#[allow(dead_code, reason = "only its schema is used")]
+pub(crate) struct ReplicaPersistenceContract {
+    request: ReplicaPersistenceRequest,
+    response: ReplicaPersistenceResponse,
 }
 
 /// Everything about an Account that is not a Vault, an Item or an Operation.
@@ -226,7 +214,7 @@ fn compare<T: PartialEq + Serialize>(
 }
 
 fn encode(row: &impl Serialize) -> Result<String, RuntimeError> {
-    serde_json::to_string(row).map_err(|_| invariant("a row could not be encoded"))
+    serde_json::to_string(row).map_err(|_| RuntimeError::invariant("a row could not be encoded"))
 }
 
 /// `None` when the head says something that Core cannot read.

@@ -140,7 +140,6 @@ pub struct ItemSection {
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ItemListProjection {
-    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub account_id: AccountId,
     /// The one that was asked for, or the one that suits this many Items and Vaults.
     pub sorting: ItemSorting,
@@ -245,7 +244,6 @@ pub struct TagLook {
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ItemPlacesProjection {
-    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub account_id: AccountId,
     /// In the order in which people look for them.
     pub vaults: Vec<VaultProjection>,
@@ -287,7 +285,6 @@ pub struct OpenedItem {
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct OpenItemProjection {
-    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub account_id: AccountId,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub item: Option<OpenedItem>,

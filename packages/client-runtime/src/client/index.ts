@@ -629,13 +629,13 @@ export interface RuntimeClient {
 		options?: RuntimeCallOptions,
 	): Promise<boolean>;
 	/**
-	 * Checks the Recovery Key and answers with the two keys of the new sheet, which count from
+	 * Checks the Recovery Key and answers with the new sheet, whose keys count from
 	 * `recoverAccount` on. `null` means that this Recovery Key does not open the Account.
 	 */
 	prepareRecovery(
 		recoveryKey: string,
 		options?: RuntimeCallOptions,
-	): Promise<RuntimeSignupKit | null>;
+	): Promise<EmergencyKit | null>;
 	/**
 	 * Replaces the master password and both keys. After `CONNECTION_REQUIRED`,
 	 * `RETRYABLE_TRANSPORT` and `RATE_LIMITED` nothing was changed and the call can be repeated; any
@@ -1499,8 +1499,7 @@ export function createRuntimeClient(
 				["recoveryPrepared", "recoveryKeyRejected"] as const,
 				callOptions,
 			);
-			if (answer.type === "recoveryKeyRejected") return null;
-			return { secretKey: answer.secretKey, recoveryKey: answer.recoveryKey };
+			return answer.type === "recoveryPrepared" ? answer.kit : null;
 		},
 		async recoverAccount(input, callOptions) {
 			const { accountId } = await call(
@@ -1731,7 +1730,7 @@ export function createRuntimeClient(
 		},
 		async recordActivity(accountId, callOptions) {
 			await call(
-				{ type: "recordActivity", accountId, kind: "interaction" },
+				{ type: "recordActivity", accountId },
 				"activityRecorded",
 				callOptions,
 			);

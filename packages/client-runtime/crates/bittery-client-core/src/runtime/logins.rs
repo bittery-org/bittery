@@ -7,11 +7,12 @@ use crate::{
         FilledValue, LoginForPage, LoginsForPage, PageValue, PublicItemDraft, PublicLoginItemData,
         SimilarLogin, TypedLogin, WhatToSave,
     },
+    server_contract::VaultRole,
     websites::{
         self, fit, has_encryption, has_same_host, is_named, likeness, loses_encryption, page, Fit,
         Likeness,
     },
-    ClientPlatform, VaultProjection, VaultProjectionRole,
+    ClientPlatform, VaultProjection,
 };
 use std::cmp::Reverse;
 use url::Url;
@@ -60,7 +61,7 @@ impl OpenLogin<'_> {
             address: address.to_owned(),
             is_exact,
             loses_encryption,
-            can_add_address: self.vault.role != VaultProjectionRole::ReadOnly,
+            can_add_address: self.vault.role != VaultRole::ReadOnly,
             other_people: u32::try_from(others).unwrap_or(u32::MAX),
         }
     }
@@ -71,7 +72,7 @@ pub(super) fn is_here(item: &ItemProjection) -> bool {
 }
 
 fn may_write(vault: &VaultProjection) -> bool {
-    vault.role != VaultProjectionRole::ReadOnly && vault.unconfirmed_key_id.is_none()
+    vault.role != VaultRole::ReadOnly && vault.unconfirmed_key_id.is_none()
 }
 
 pub(super) struct Found {
