@@ -4,6 +4,8 @@ export type Brightness = "light" | "dark";
 
 /** Nobody can say from outside what is in them. */
 const PICTURES = "img, video, canvas, svg, picture, iframe, object, embed";
+/** Filters that make something lighter or darker. A shadow or a blur does not. */
+const CHANGES_ALL = /invert|brightness|contrast|opacity|url/;
 /** From 0 to 100, as bright as people see it. In between, like on a strong red, both would do. */
 const DARK_UP_TO = 40;
 const LIGHT_FROM = 60;
@@ -67,7 +69,7 @@ function lookAt(x: number, y: number): Brightness | null {
 	return brightnessOf([...layers, canvas()]);
 }
 
-/** `null` when there is a picture, or something turns the colours of the page around. */
+/** `null` when there is a picture, or something changes all the colours in it at once. */
 function groundOf(element: Element, x: number, y: number): Color | null {
 	const { left, right, top, bottom } = element.getBoundingClientRect();
 	const isRoot =
@@ -76,17 +78,15 @@ function groundOf(element: Element, x: number, y: number): Color | null {
 	if (!isRoot && (x < left || x > right || y < top || y > bottom))
 		return NOTHING;
 	const { backgroundColor, backgroundImage } = getComputedStyle(element);
-	let shown = 1;
+	let isClear = true;
 	for (let it: Element | null = element; it; it = it.parentElement) {
 		const { opacity, filter } = getComputedStyle(it);
-		shown *= Number(opacity || 1);
-		if (/invert|brightness/.test(filter)) return null;
+		if (opacity === "0") return NOTHING;
+		if (Number(opacity || 1) < 1 || CHANGES_ALL.test(filter)) isClear = false;
 	}
-	if (shown === 0) return NOTHING;
 	const hasPicture = backgroundImage !== "" && backgroundImage !== "none";
-	if (hasPicture || element.matches(PICTURES)) return null;
-	const color = read(backgroundColor);
-	return color && [color[0], color[1], color[2], color[3] * shown];
+	if (!isClear || hasPicture || element.matches(PICTURES)) return null;
+	return read(backgroundColor);
 }
 
 const NOTHING: Color = [0, 0, 0, 0];

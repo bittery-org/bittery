@@ -75,8 +75,20 @@ test("on a picture, on a strong colour and where colours are turned around it is
 	expect(on("background-image:linear-gradient(#000,#fff)", white)).toBeNull();
 	expect(on("background-color:#ff0000", white)).toBeNull();
 	expect(on("background-color:#ffd400")).toBe("light");
+	const black = "background-color:#000";
+	expect(on(`${black};filter:opacity(0.4)`, white)).toBeNull();
+	expect(on(`${black};filter:drop-shadow(0 1px 2px #000)`, white)).toBe("dark");
 	document.documentElement.style.filter = "invert(1) hue-rotate(180deg)";
 	expect(on(white)).toBeNull();
+});
+
+test("what is half see-through as a whole is not clear, however many layers it has", () => {
+	openPage(
+		`<div id="g0" style="width:100px;background-color:#000;opacity:0.4"><p id="g1" style="width:100px;background-color:#000"></p></div>`,
+	);
+	stack = ["#g1", "#g0"];
+	document.body.style.backgroundColor = "#fff";
+	expect(brightnessAt(HERE)).toBeNull();
 });
 
 test("around a field most of the places decide", () => {
