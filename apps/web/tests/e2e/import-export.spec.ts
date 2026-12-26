@@ -58,10 +58,10 @@ import {
 // the failure semantics, so one break skips the rest instead of cascading.
 test.describe.configure({ mode: "serial" });
 
-/** Signup, WASM key generation and the seed items. */
+/** Signup and the seed items. */
 const SETUP_BUDGET_MS = 300000;
 
-/** One import: parse, per-vault key generation, encryption and upload. */
+/** One import: parse, encryption and upload. */
 const IMPORT_BUDGET_MS = 240000;
 
 const suffix = nanoid(6);

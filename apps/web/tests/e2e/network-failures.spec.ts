@@ -44,7 +44,7 @@ import {
 /** Every request the app makes to the API. */
 const API_URL_PATTERN = "**/api/**";
 
-/** Signup, WASM key generation, the seed item and one SRP sign-in. */
+/** Signup, the seed item and one SRP sign-in. */
 const SETUP_BUDGET_MS = 420000;
 
 /** A request that never answers ends after 30 seconds, and the person is told at once. */

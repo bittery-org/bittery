@@ -40,7 +40,7 @@ import {
  * when they open the URL in a browser that has never seen this account.
  *
  * One signup for the whole file, on a throwaway context - PBKDF2 at 600k
- * iterations plus SRP is far too expensive to repeat per
+ * iterations plus SRP is too expensive to repeat per
  * test.
  *
  * No test here needs a second *account*: a share link is explicitly for someone

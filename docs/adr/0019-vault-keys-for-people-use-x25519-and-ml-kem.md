@@ -28,8 +28,8 @@ standard library of Go.
 
 **The crate is `hpke`**, with `x-wing`, `ml-kem` and `x25519-dalek` below it. They are written in Rust, build for WASM and
 all our targets, share the RustCrypto traits that Core already uses, are licensed under MIT, Apache-2.0 or BSD-3-Clause,
-and have no open advisory (26 December 2026). A trial with them in WASM took 0.3 ms to make a key pair, 0.3 ms to wrap and
-0.5 ms to open.
+and have no open advisory (26 December 2026). In WASM a key pair takes 0.2 ms instead of about a second with RSA, and to open a
+wrapped key 0.5 ms instead of 44. The WASM is 90 KB smaller than with RSA, compressed.
 
 **Zero as the result of X25519 is refused, in two places.** Some public points lead to zero with every private key, and X25519 then adds
 nothing. These are two rules of their own:
@@ -125,7 +125,8 @@ from a quantum computer. These stay as they are:
 
 - **Signing in** with SRP-6a. It encrypts nothing. Whoever has the database and a quantum computer could sign in as somebody and would
   still get only what is encrypted.
-- **The connection.** Whether TLS uses `X25519MLKEM768` is up to the browser, the system and the proxy.
+- **The connection.** Whether TLS uses `X25519MLKEM768` is up to the client and the proxy. On 26 December 2026 the Caddy that we ship
+  (2.11) agreed on it with Chromium, and the HTTP client of our apps offers it first, all without a setting of ours.
 - **The handover from the desktop app to the extension,** which uses P-256 on one and the same computer. That of the unlocked state also
   needs the Secret Key. That of a whole Account at the first start does not, so somebody who records it there could open it later.
 - **Passkeys,** whose algorithm the websites choose.

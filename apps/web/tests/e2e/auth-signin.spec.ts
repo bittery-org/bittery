@@ -26,7 +26,7 @@ import {
  * between.
  *
  * One signup for the whole file, on a throwaway context: PBKDF2 at 600k
- * iterations plus SRP is far too expensive to repeat per
+ * iterations plus SRP is too expensive to repeat per
  * test, and nothing here needs a second account.
  */
 
