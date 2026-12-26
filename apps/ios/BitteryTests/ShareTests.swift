@@ -67,6 +67,24 @@ struct ShareTests {
 		#expect(odd.rest == ["tom@example", "Mila Brandt"])
 	}
 
+	/// What is pasted, what is taken, and what stays in the field. Web and Android have the same table.
+	@Test(arguments: [
+		("Ada <ada@example.org> Bob <bob@example.org>", ["ada@example.org", "bob@example.org"], ""),
+		("Ada <ada@example> Bob <bob@example.org>", ["bob@example.org"], "ada@example"),
+		("tom@example.org Ada <ada@example.org> Mila", ["tom@example.org", "ada@example.org"], "Mila"),
+		("Ada <>", [], "Ada <>"),
+		("Ada <ada@example.org", [], "Ada <ada@example.org"),
+		("\"tom@example.org\"", ["tom@example.org"], ""),
+		("\"tom@example.org\" <ada@example.org>", ["ada@example.org"], ""),
+		("tom@example Ada <ada@example.org>", ["ada@example.org"], "tom@example"),
+		("\"tom@example.org", ["tom@example.org"], ""),
+		("\"Kern, Tom\"", [], "\"Kern, Tom\""),
+	] as [(String, [String], String)])
+	func nothingInAListDisappears(pasted: String, addresses: [String], field: String) {
+		let taken = takeAddresses(in: pasted)
+		#expect(taken.addresses == addresses && taken.rest.joined(separator: ", ") == field)
+	}
+
 	@Test func aLinkForAnyoneCarriesWhatSomebodyChose() async throws {
 		let core = ShareCore()
 		let model = model(core)

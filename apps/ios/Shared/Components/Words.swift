@@ -23,7 +23,7 @@ func nameOfDevice(_ name: String?, browser: String?, system: String?) -> String 
 }
 
 /// Enough to notice a slip. The Server decides.
-func isEmail(_ text: String) -> Bool { text.wholeMatch(of: /[^\s@]+@[^\s@]+\.[^\s@.]+/) != nil }
+func isEmail(_ text: String) -> Bool { text.wholeMatch(of: /[^\s@<>]+@[^\s@<>]+\.[^\s@.<>]+/) != nil }
 
 extension WordLanguage {
 	/// The one that the texts of the app are in.
