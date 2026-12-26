@@ -1,4 +1,3 @@
-import { useRuntimeItemsView } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
 import {
 	Avatar,
@@ -14,6 +13,7 @@ import {
 import { IconPlus } from "@bittery/ui/icons";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
+import { useItems } from "../items/items-provider";
 import { useTeamPeople } from "../team/use-team";
 import { useGiveAccess } from "./give-access";
 import { firstNameOf, peopleWord } from "./people";
@@ -54,7 +54,7 @@ function NewVault({ onDone }: { onDone: () => void }) {
 	const makeVault = useMakeVault();
 	const { give } = useGiveAccess();
 	const people = useTeamPeople();
-	const { nextVaultColor } = useRuntimeItemsView();
+	const { nextVaultColor } = useItems();
 	const [chosen, setChosen] = useState<string[]>([]);
 	return (
 		<VaultForm
