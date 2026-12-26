@@ -462,21 +462,30 @@ impl AccountState {
                 _ => self.refuse(&work.operation_id, RejectionCode::VaultNotCreated),
             }
         }
-        // An Item that had left it again was never anywhere else, so only its new place counts.
+        // Now everything that names it is refused, some of it already with another new Vault.
         for work in self.operations.values_mut() {
-            let has_left = work.rejected == Some(RejectionCode::VaultNotCreated)
-                && work.vault_id() != vault_id
-                && names_it(work);
-            if has_left {
-                let work = Arc::make_mut(work);
-                work.came_from.retain(|id| id != vault_id);
-                work.request.body.clear();
+            if work.kind == OperationKind::CreateVault || !names_it(work) {
+                continue;
             }
+            let work = Arc::make_mut(work);
+            if work.vault_id() == vault_id {
+                work.rejected = Some(RejectionCode::VaultNotCreated);
+                continue;
+            }
+            // An Item that had left it again did not come from anywhere. What the person wrote about it is like
+            // any other refused change of the Vault where it was going.
+            work.came_from.retain(|id| id != vault_id);
+            let item_id = work.target.item_id();
+            work.kind = match item_id.is_some_and(|id| self.items.contains_key(id)) {
+                true => OperationKind::UpdateItem,
+                false => OperationKind::CreateItem,
+            };
+            work.rejected = Some(RejectionCode::Refused);
         }
     }
 
-    /// Whether this is about a new Vault that the Server does not have: it waits to be created, or it was
-    /// refused and the person has not decided yet about it or what is in it.
+    /// Whether the Vault of this work is a new one that the Server does not have: it waits to be created, or it
+    /// was refused and the person has not decided yet about it or what is in it.
     fn is_for_a_vault_only_here(work: &OperationRecord) -> bool {
         work.kind == OperationKind::CreateVault
             || work.rejected == Some(RejectionCode::VaultNotCreated)

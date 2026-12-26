@@ -348,31 +348,117 @@ async fn what_was_put_into_a_refused_vault_on_the_way_stays_until_somebody_decid
     assert_eq!(titles(&device), ["Bank", "Ticket"]);
 }
 
-/// It had left the refused Vault again, so only the place where it was going counts.
-#[tokio::test]
-async fn an_item_that_only_passed_through_a_refused_vault_is_still_to_decide_about() {
-    let device = device().await;
-    travel(&device, &[HOME]).await;
-    device.server.state().offline = true;
-    let vault_id = make_vault(&device).await;
-    let ticket = device.accept(create(&vault_id, "Ticket")).await;
-    let mut to_home = device.edit(&ticket.item_ids[0], "Train ticket");
+fn edit_and_move(device: &TestRuntime, item_id: &str, title: &str, place: &str) -> RuntimeRequest {
+    let mut change = device.edit(item_id, title);
     if let RuntimeRequest::UpdateItem {
         target_vault_id, ..
-    } = &mut to_home
+    } = &mut change
     {
-        *target_vault_id = Some(HOME.into());
+        *target_vault_id = Some(place.into());
     }
-    device.accept(to_home).await;
+    change
+}
+
+/// They had left the refused Vault again, so only the place where they were going counts.
+#[tokio::test]
+async fn items_that_only_passed_through_a_refused_vault_can_be_saved() {
+    let device = device().await;
+    device.server.state().offline = true;
+    let vault_id = make_vault(&device).await;
+    let new = device.accept(create(&vault_id, "Ticket")).await;
+    let train = edit_and_move(&device, &new.item_ids[0], "Train ticket", HOME);
+    device.accept(train).await;
+    for (title, place) in [("Wiki on the way", &*vault_id), ("Wiki at home", HOME)] {
+        let wiki = edit_and_move(&device, "wiki", title, place);
+        device.accept(wiki).await;
+    }
+    device.accept(import(&vault_id, &["One", "Two"])).await;
     device.server.state().refuses_new_vaults = true;
     device.server.state().offline = false;
     device.wait_a_while().await;
 
     let the_vault = device.unsaved()[0].operation_id.clone();
     dismiss(&device, &the_vault).await;
-
+    let seen = |change: &crate::UnsavedChange| {
+        let title = change.items[0].title.clone().unwrap();
+        (title, change.vault_id.clone(), change.has_content)
+    };
     let unsaved = device.unsaved();
-    assert_eq!(unsaved.len(), 1, "the Item: {unsaved:?}");
-    assert_eq!(unsaved[0].vault_id, HOME);
-    assert_eq!(unsaved[0].items[0].title.as_deref(), Some("Train ticket"));
+    let expected = [
+        ("Train ticket", HOME),
+        ("Wiki at home", HOME),
+        ("One", &*vault_id),
+    ];
+    let expected = expected.map(|(title, place)| (title.to_owned(), place.to_owned(), true));
+    assert_eq!(unsaved.iter().map(seen).collect::<Vec<_>>(), expected);
+
+    for change in &unsaved[..2] {
+        let save = RuntimeRequest::SaveUnsavedChange {
+            account_id: account(),
+            operation_id: change.operation_id.clone(),
+            vault_id: HOME.into(),
+        };
+        device.accept(save).await;
+    }
+    device.deliver().await;
+    assert_eq!(
+        titles(&device),
+        ["Bank", "Train ticket", "Wiki", "Wiki at home"]
+    );
+}
+
+/// Only what is in the refused Vault itself has no other home. Nothing else brings a Vault along.
+#[tokio::test]
+async fn an_item_that_left_a_refused_vault_keeps_no_other_vault_here() {
+    let device = device().await;
+    device.server.state().offline = true;
+    let vault_id = make_vault(&device).await;
+    let new = device.accept(create(&vault_id, "Ticket")).await;
+    let train = edit_and_move(&device, &new.item_ids[0], "Train ticket", HOME);
+    device.accept(train).await;
+    device.server.state().refuses_new_vaults = true;
+    device.server.state().offline = false;
+    device.wait_a_while().await;
+    assert_eq!(device.unsaved().len(), 2);
+
+    // Somebody turns it on at another Device.
+    device.server.hide_vaults(&[HOME]);
+    device.wait_a_while().await;
+
+    assert_eq!(device.vault_ids(), [WORK]);
+    assert_eq!(titles(&device), ["Wiki"]);
+    let unsaved = device.unsaved();
+    assert_eq!(unsaved.len(), 1, "only the Vault: {unsaved:?}");
+}
+
+#[tokio::test]
+async fn an_item_between_two_refused_vaults_stays_until_somebody_decides() {
+    let device = device().await;
+    travel(&device, &[HOME]).await;
+    device.server.state().offline = true;
+    let (one, other) = (make_vault(&device).await, make_vault(&device).await);
+    let new = device.accept(create(&one, "Ticket")).await;
+    let train = edit_and_move(&device, &new.item_ids[0], "Train ticket", &other);
+    device.accept(train).await;
+    let new = device.accept(create(&one, "Map")).await;
+    for (title, place) in [("City map", &*other), ("Map of the city", HOME)] {
+        let map = edit_and_move(&device, &new.item_ids[0], title, place);
+        device.accept(map).await;
+    }
+    device.server.state().refuses_new_vaults = true;
+    device.server.state().offline = false;
+    device.wait_a_while().await;
+
+    for change in device.unsaved().iter().filter(|change| !change.has_content) {
+        dismiss(&device, &change.operation_id).await;
+    }
+    device.server.hide_vaults(&[WORK]);
+    device.wait_a_while().await;
+
+    let titles = device.unsaved().into_iter();
+    let titles = titles.map(|change| change.items[0].title.clone().unwrap());
+    assert_eq!(
+        titles.collect::<Vec<_>>(),
+        ["Train ticket", "Map of the city"]
+    );
 }
