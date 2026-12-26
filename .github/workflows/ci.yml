@@ -104,18 +104,45 @@ jobs:
           node-version: 26
           cache: pnpm
 
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
-
       - run: pnpm install --frozen-lockfile
 
-      # The next job checks the WASM bindings, because it builds them for everybody.
+      # crypto-bindings checks the WASM bindings, because it builds them for everybody.
       - name: Runtime format, lint, tests, and generated contracts
         run: |
           pnpm --filter @bittery/client-runtime check:rust
           pnpm --filter @bittery/client-runtime test:generator
           pnpm --filter @bittery/client-runtime check:contracts
+
+  # On its own, so that a browser that is slow for once does not hold up the job above.
+  client-runtime-chromium:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            packages/client-runtime
+            packages/crypto/core
+          key: chromium
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+
+      - run: pnpm install --frozen-lockfile
 
       - name: Runtime in Chromium
         run: |
@@ -1236,6 +1263,7 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      # pnpm-workspace.yaml says how to except one.
       - name: Advisories for npm packages that we ship
         run: pnpm audit --prod
 
