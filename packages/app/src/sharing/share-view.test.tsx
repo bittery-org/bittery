@@ -323,6 +323,7 @@ test("nobody gets a link to something else than the preview shows, but a new sha
 	more = { password: "a new one" } as Partial<Item>;
 	rerender(page());
 	expect(screen.queryByRole("button", { name: "share_again" })).toBeNull();
+	expect(madeLinks()[1]?.textContent).toContain("share_item_changed");
 
 	fireEvent.click(screen.getByRole("button", { name: "share_anew" }));
 	expect(askedFor()).toEqual(["lisa@example.org", "tom@example.org"]);
