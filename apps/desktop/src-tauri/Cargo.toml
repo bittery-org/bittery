@@ -99,7 +99,7 @@ windows = { version = "0.61", features = [
 ] }
 windows-future = "0.2"
 # The clipboard, and the pipe to the native host. Already in the graph via tauri.
-windows-sys = { version = "0.61", features = [
+windows-sys = { version = "0.101", features = [
 	"Win32_Foundation",
 	"Win32_Security",
 	"Win32_Security_Authorization",
