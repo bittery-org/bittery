@@ -88,6 +88,9 @@ already have something whose event it has not read yet: the Server confirmed its
 and the Device has read only up to an event before it. So after `./bittery restore` every Device compares
 everything once.
 
+A backup that somebody puts back in another way keeps the ID of the log. So a Device notes what it has changed
+itself until the log names it, and compares everything once if the Server says that there is nothing new.
+
 `GET /api/meta` advertises supported API majors, preferred major, capabilities and protocol
 limits. `/api/v1` is additive and independent of the product release number. Future
 deprecation uses standard `Deprecation` and `Sunset` headers.
