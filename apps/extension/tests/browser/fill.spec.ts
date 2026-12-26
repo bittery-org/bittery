@@ -413,9 +413,12 @@ test("nothing that a page does to the element of the list changes how the list l
 		"mask-image": "linear-gradient(#000 10%, transparent 10%)",
 	};
 	await style(styles);
-	await click(800);
-	await expect(row).toContainText("Not encrypted");
-	// Only now, because a click has to wait until the browser has drawn the page again after a picture.
+	// With another `display` the browser takes the list for covered until something in it is drawn again. The
+	// first click does that at the latest, so the second one counts.
+	await expect(async () => {
+		await click(800);
+		await expect(row).toContainText("Not encrypted", { timeout: 1_000 });
+	}).toPass({ timeout: 10_000 });
 	const styled = await page.screenshot();
 	await style(
 		Object.fromEntries(Object.keys(styles).map((name) => [name, ""])),
@@ -441,7 +444,7 @@ test("the list is there for whoever zooms, and on a page with a zoom of its own"
 		}, factor);
 	await zoom(1.5);
 	await expect.poll(() => page.evaluate(() => devicePixelRatio)).toBe(1.5);
-	await click(800, 1.5);
+	await click(800);
 	await expect(row).toContainText("Not encrypted");
 	// The browser keeps it for this website.
 	await zoom(1);
