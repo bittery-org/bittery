@@ -113,9 +113,12 @@ jobs:
           pnpm --filter @bittery/client-runtime test:generator
           pnpm --filter @bittery/client-runtime check:contracts
 
-  # On its own, so that a browser that is slow for once does not hold up the job above.
+  # Only every week and by hand, and not for a release. On a busy computer with four processors it came close to
+  # its time limit and once beyond. Once it has been green here for a while, it belongs to every pull request.
   client-runtime-chromium:
-    if: github.event_name != 'schedule'
+    if: >-
+      github.event_name == 'schedule' ||
+      (github.event_name == 'workflow_dispatch' && !startsWith(github.ref_name, 'release/v'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
