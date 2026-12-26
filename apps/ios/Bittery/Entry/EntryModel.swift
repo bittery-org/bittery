@@ -27,13 +27,20 @@ final class EntryModel {
 	private let accountId: String
 	private let messages: Messages
 
-	/// Somebody had chosen files before the Lock, and they are not here any more.
-	private(set) var lacksFiles = false
+	/// Somebody had chosen these before the Lock, and only they can do it again.
+	private var lost: [String] = []
+	/// The ones of them that they have not chosen again.
+	var missing: [String] { lost.without(newNames) }
+	private var newNames: [String] { draft.files.filter { $0.chosen != nil }.map(\.shownName) }
 	/// What Core has of this form.
 	private var kept: KeptForm?
 	private var isClosed = false
 	/// Core has all that somebody wrote, so nothing of it is a draft any more. Files may still be on their way.
 	private var isTaken = false
+	/// They have arrived as well, or never will.
+	private var isDone = false
+	/// What a new one has become.
+	private var savedId: String?
 	/// What Core is asked about the draft, one after the other.
 	private var turn: Task<Void, Never>?
 	/// The Server has refused all of it. What somebody wrote waits among the changes that were not saved.
@@ -52,9 +59,26 @@ final class EntryModel {
 
 	private func bringBack(_ form: KeptForm?) {
 		guard let form else { return }
-		draft.bringBack(form.draft)
-		(kept, lacksFiles) = (form, form.lacksFiles)
+		if let written = form.draft { draft.bringBack(written) }
+		for index in draft.files.indices { if let name = form.files.renamed[draft.files[index].id] { draft.files[index].name = name } }
+		draft.removed.formUnion(form.files.removed)
+		(kept, lost) = (form, form.files.missing)
 		own = Set(TextName.allCases.filter { !draft[$0].isEmpty })
+	}
+
+	/// What was on its way when Bittery locked can have arrived all the same, and this phone hears of it a moment later.
+	func followArrivals() async {
+		guard let edits, !lost.isEmpty else { return }
+		do {
+			for try await projection in core.observe(.openItem(accountId: accountId, itemId: edits.itemId)) {
+				guard case .openItem(let open)? = projection, let now = open.item?.content.attachments, !isSaving else { continue }
+				let arrived = now.filter { file in !start.files.contains { $0.id == file.attachmentId } }
+				lost = lost.without(arrived.map(\.name))
+				let files = arrived.map { EntryFile(id: $0.attachmentId, name: $0.name, size: $0.fileSize) }
+				draft.files += files
+				start.files += files
+			}
+		} catch {}
 	}
 
 	/// A Lock can come at any time, and then this is what is left of the form. Also while it is being saved: a Lock ends a
@@ -63,22 +87,39 @@ final class EntryModel {
 		var isWritten = false
 		await inTurn { [self] in isWritten = await keepNow() }
 		// The keyboard has a window of its own, and nobody sees a touch there.
-		if isWritten, !isSaving { _ = await core.request(.recordActivity(accountId: accountId)) }
+		if isWritten, isChanged, !isSaving { _ = await core.request(.recordActivity(accountId: accountId)) }
 	}
 
 	/// Answers whether somebody has written something since the last time.
 	private func keepNow() async -> Bool {
-		if left != nil || isClosed { return false }
-		if isTaken || !isChanged {
+		if isClosed { return false }
+		guard let form = toKeep else {
 			await dropNow()
 			return false
 		}
-		let form = KeptForm(draft: draft.kept, asShown: edits?.editGuard, lacksFiles: lacksFiles || areFilesChanged)
 		guard form != kept, let content = form.content else { return false }
-		let place: DraftPlace = edits.map { .item(itemId: $0.itemId) } ?? .new(category: draft.category)
+		let place: DraftPlace = (savedId ?? edits?.itemId).map { .item(itemId: $0) } ?? .new(category: draft.category)
 		let request = RuntimeRequest.keepDraft(accountId: accountId, content: content, place: place, vaultId: draft.vaultId)
 		if case .succeeded = await core.request(request) { kept = form }
 		return true
+	}
+
+	private var toKeep: KeptForm? {
+		if isDone { return nil }
+		let isWritten = !isTaken && (isRewritten || draft.vaultId != start.vaultId || hidesSomething || isNew && areFilesChanged)
+		let stored = draft.files.filter { $0.chosen == nil }
+		let files = KeptForm.Files(
+			missing: missing + newNames, known: Set(start.files.map(\.id)),
+			renamed: Dictionary(uniqueKeysWithValues: stored.filter { file in start.files.first { $0.id == file.id }?.name != file.name }.map { ($0.id, $0.name) }),
+			removed: draft.removed.intersection(stored.map(\.id)))
+		if !isWritten, files.isNothing { return nil }
+		return KeptForm(draft: isWritten ? draft.kept : nil, asShown: isWritten ? edits?.editGuard : nil, files: files)
+	}
+
+	/// Nothing of the form is on its way any more.
+	private func finish() async {
+		isDone = true
+		await drop()
 	}
 
 	func close() async {
@@ -100,10 +141,14 @@ final class EntryModel {
 		await inTurn { [self] in
 			outcome = await core.request(request)
 			switch outcome {
-			case .succeeded(.accepted), .succeeded(.itemEditNotSaved): isTaken = true
+			case .succeeded(.accepted(let itemId, _, _)):
+				isTaken = true
+				if isNew { savedId = itemId }
+			case .succeeded(.itemEditNotSaved): isDone = true
 			default: return
 			}
-			await dropNow()
+			// Core has let go of the one for the text by itself.
+			_ = await keepNow()
 		}
 		return outcome
 	}
@@ -272,8 +317,7 @@ final class EntryModel {
 			} else if isMoving {
 				request = .moveItem(accountId: accountId, itemId: edits.itemId, targetVaultId: draft.vaultId)
 			} else {
-				isTaken = true
-				await drop()
+				await finish()
 				messages.say(.itemChangesSaved)
 				return edits.itemId
 			}
@@ -318,6 +362,7 @@ final class EntryModel {
 			return nil
 		}
 		left = nil
+		await finish()
 		messages.say(.itemChangesSaved)
 		return itemId
 	}
@@ -332,6 +377,7 @@ final class EntryModel {
 		default: false
 		}
 		if isRefused {
+			await finish()
 			// What somebody wrote waits, but the files that they chose do not.
 			let hadFiles = draft.files.contains { $0.chosen != nil }
 			messages.problem(hadFiles ? "\(String(localized: .unsavedStatus)). \(String(localized: .formKeptFiles))" : .unsavedStatus)
@@ -354,15 +400,27 @@ final class EntryModel {
 	/// A new Item does not wait for its files. Whatever does not arrive stays here for another try.
 	private func send(_ files: [EntryFile], of itemId: String) async -> String? {
 		for (index, file) in files.enumerated() {
-			if case .failed(let error) = await upload(file, to: itemId) {
+			switch await upload(file, to: itemId) {
+			case .succeeded(.attachmentUploaded(let id, _)): noteArrival(file, id)
+			case .succeeded:
+				left = FilesLeft(itemId: itemId, files: Array(files[index...]), problem: .mobileErrorUnexpected)
+				return nil
+			case .failed(let error):
 				if await isRefused(itemId, error.code) { return nil }
 				left = FilesLeft(itemId: itemId, files: Array(files[index...]), problem: error.code.isUnreachable ? .filesLeftOffline : error.text)
 				return nil
 			}
 		}
 		left = nil
+		await finish()
 		messages.say(.itemSaved(title: draft[.title]))
 		return itemId
+	}
+
+	private func noteArrival(_ file: EntryFile, _ id: String) {
+		let stored = EntryFile(id: id, name: file.shownName, size: file.size)
+		if let index = draft.files.firstIndex(where: { $0.id == file.id }) { draft.files[index] = stored }
+		start.files.append(stored)
 	}
 
 	/// `vaultId` is where the Item has to be by then. If it is somewhere else, the Server hears nothing.
@@ -377,10 +435,7 @@ final class EntryModel {
 			} else if file.chosen != nil {
 				switch await upload(file, to: itemId, in: vaultId) {
 				case .failed(let error): return error
-				case .succeeded(.attachmentUploaded(let id, _)):
-					let stored = EntryFile(id: id, name: file.shownName, size: file.size)
-					if let index = index() { draft.files[index] = stored }
-					start.files.append(stored)
+				case .succeeded(.attachmentUploaded(let id, _)): noteArrival(file, id)
 				case .succeeded: return RuntimeError(code: .invariantViolation, message: "")
 				}
 			} else if let before = start.files.first(where: { $0.id == file.id }), !file.shownName.isEmpty, before.name != file.shownName {

@@ -20,20 +20,46 @@ import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
-/** What Core keeps of a form over a Lock, sealed and in memory only. Files are not part of it. */
+/** What Core keeps of a form over a Lock, sealed and in memory only. Files are not part of it, only their names. */
 @Serializable
-class KeptForm(
-	/** The Item as it was when the form opened. Nothing for a new one. */
-	val before: OpenedItem?,
-	val start: EditableItemDraft,
-	val form: WrittenForm,
-	val hadFiles: Boolean,
+data class KeptForm(
+	/** Nothing once Core has all of it, or if nobody has changed it. */
+	val written: Written?,
+	val files: Files,
 ) {
+	/** What is still to be done about the files. */
+	@Serializable
+	data class Files(
+		/** The names of those that somebody has chosen. */
+		val missing: List<String> = emptyList(),
+		/** The ones that the Item had by then. If another one has come since, it is no longer missing. */
+		val known: Set<String> = emptySet(),
+		val renamed: Map<String, String> = emptyMap(),
+		val removed: Set<String> = emptySet(),
+	) {
+		val isNothing get() = missing.isEmpty() && renamed.isEmpty() && removed.isEmpty()
+
+		override fun toString() = "Files"
+	}
+
+	@Serializable
+	data class Written(
+		/** The Item as it was when the form opened. Nothing for a new one. */
+		val before: OpenedItem?,
+		val start: EditableItemDraft,
+		val form: WrittenForm,
+	) {
+		override fun toString() = "Written"
+	}
+
 	override fun toString() = "KeptForm"
 }
 
 /** [itemId] says which form it belongs to by now. Nothing for that of a new Item. */
 class Kept(val itemId: String?, val form: KeptForm)
+
+/** Two files can have the same name, so each of [others] takes only one along. */
+fun List<String>.without(others: List<String>) = toMutableList().apply { others.forEach(::remove) }.toList()
 
 /**
  * What somebody was writing when Bittery locked, or nothing. An app that was updated meanwhile may not understand it.
@@ -48,8 +74,15 @@ suspend fun CoreClient.keptForm(accountId: String): Kept? {
 	val places = (observeOpen(ObservationRequest.ItemPlaces(accountId)).filterNotNull().firstOrNull() as RuntimeProjection.ItemPlaces?)?.value
 	val canWrite = item != null && item.listed.deletedAt == null && places?.vaults?.find { it.vaultId == item.listed.vaultId }?.isWritable == true
 	// Some of its files may have been changed before the Lock ended the rest.
-	val before = item?.let { form.before?.run { copy(content = content.copy(attachments = it.content.attachments)) } }
-	return if (canWrite) Kept(itemId, KeptForm(before, form.start, form.form, form.hadFiles)) else Kept(null, KeptForm(before = null, form.start, form.form.copy(passkeys = emptyList()), form.hadFiles))
+	val now = item?.content?.attachments.orEmpty()
+	val files = form.files.copy(missing = form.files.missing.without(now.filter { it.attachmentId !in form.files.known }.map { it.name }))
+	if (form.written == null && (!canWrite || files.isNothing)) {
+		answer(RuntimeRequest.DropDraft(accountId))
+		return null
+	}
+	val written = form.written?.run { copy(before = before?.run { copy(content = content.copy(attachments = now)) }) }
+	return if (canWrite) Kept(itemId, KeptForm(written, files))
+	else Kept(null, KeptForm(written?.copy(before = null, form = written.form.copy(passkeys = emptyList())), KeptForm.Files(files.missing)))
 }
 
 /** Everything that somebody has written in a form. */

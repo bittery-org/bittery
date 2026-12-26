@@ -13,14 +13,42 @@ struct FilesTests {
 		private var failures: [RuntimeErrorCode]
 		private let refuses: Bool
 		/// The Item as everybody sees it afterwards.
-		private let item: ItemProjection?
+		private var item: ItemProjection?
+		private var viewers: [AsyncThrowingStream<RuntimeProjection?, any Error>.Continuation] = []
+		/// What Core keeps over a Lock.
+		private(set) var draft: FormDraft?
+		/// A file with this name is on its way until Bittery locks. The others arrive.
+		private var held: Set<String> = []
+		private var isLocked = false
+		private(set) var isSending = false
+
+		func hold(_ names: Set<String>) { (held, isLocked, isSending) = (names, false, false) }
+		func lock() { isLocked = true }
+		func show(_ item: ItemProjection?) {
+			self.item = item
+			for viewer in viewers { viewer.yield(.openItem(OpenItemProjection(accountId: "lena", item: item.map { OpenedItem(content: $0, listed: .github) }))) }
+		}
+		private func add(_ viewer: AsyncThrowingStream<RuntimeProjection?, any Error>.Continuation) {
+			viewers.append(viewer)
+			show(item)
+		}
 
 		init(failsAt: Int? = nil, _ failures: [RuntimeErrorCode] = [.connectionRequired], refuses: Bool = false, item: ItemProjection? = nil) {
 			(self.failsAt, self.failures, self.refuses, self.item) = (failsAt, failures, refuses, item)
 		}
 
 		func request(_ request: RuntimeRequest) async -> RuntimeOutcome {
-			requests.append(request)
+			switch request {
+			case .keepDraft(_, let content, let place, let vaultId):
+				if !isLocked { draft = FormDraft(content: content, place: place, vaultId: vaultId) }
+				return .succeeded(.noted)
+			case .dropDraft:
+				if !isLocked { draft = nil }
+				return .succeeded(.noted)
+			case .readDraft: return .succeeded(.draftRead(draft: draft))
+			case .recordActivity: return .succeeded(.activityRecorded)
+			default: requests.append(request)
+			}
 			return switch request {
 			case .checkItemDraft: .succeeded(refuses ? .itemDraftRefused(field: .title) : .itemDraftFits)
 			case .deleteAttachment(_, let id, _): .succeeded(.attachmentDeleted(accountId: "lena", attachmentId: id))
@@ -33,6 +61,11 @@ struct FilesTests {
 		func request(_ request: RuntimeRequest, file: Int32) async -> RuntimeOutcome {
 			let handle = FileHandle(fileDescriptor: file, closeOnDealloc: true)
 			requests.append(request)
+			if case .uploadAttachment(_, _, _, _, let name, _) = request, held.contains(name) {
+				isSending = true
+				while !isLocked { try? await Task.sleep(for: .milliseconds(2)) }
+				return .failed(RuntimeError(code: .cancelled, message: ""))
+			}
 			if failsAt == received.count, !failures.isEmpty { return .failed(RuntimeError(code: failures.removeFirst(), message: "")) }
 			if case .downloadAttachment = request {
 				try? handle.write(contentsOf: Data("content".utf8))
@@ -43,12 +76,7 @@ struct FilesTests {
 		}
 
 		nonisolated func observe(_: ObservationRequest) -> AsyncThrowingStream<RuntimeProjection?, any Error> {
-			AsyncThrowingStream { stream in
-				Task {
-					stream.yield(.openItem(OpenItemProjection(accountId: "lena", item: item.map { OpenedItem(content: $0, listed: .github) })))
-					stream.finish()
-				}
-			}
+			AsyncThrowingStream { stream in Task { await add(stream) } }
 		}
 	}
 
@@ -187,6 +215,101 @@ struct FilesTests {
 		#expect(await model.sendLeft() == "shop")
 		#expect(model.left == nil)
 		#expect(await core.received == [Data("1".utf8)])
+	}
+
+	private func reopened(_ core: FileCore) async -> EntryModel? {
+		await EntryModel.reopened(core: core, accountId: "lena", messages: Messages(), writable: ["privat", "home"])
+	}
+
+	/// Bittery locks while the first of `held` is on its way.
+	private func lockWhileSending(_ core: FileCore, _ model: EntryModel, held: Set<String>) async {
+		await core.hold(held)
+		let saving = Task { await model.save() }
+		while await !core.isSending { await Task.yield() }
+		await model.keep()
+		await core.lock()
+		_ = await saving.value
+		await core.hold([])
+	}
+
+	private func passport(_ core: FileCore, _ names: [String]) throws -> EntryModel {
+		let model = EntryModel(core: core, accountId: "lena", messages: Messages(), draft: EntryDraft(category: .login, vaultId: "privat", title: "Shop"))
+		for name in names { model.add(try file(name, "1"), to: \.files) }
+		return model
+	}
+
+	@Test(.timeLimit(.minutes(1))) func theFilesOfANewItemThatALockHasStoppedAreNamedUntilTheyAreHere() async throws {
+		let core = FileCore()
+		let model = try passport(core, ["one.txt", "two.txt", "three.txt"])
+		await lockWhileSending(core, model, held: ["two.txt"])
+		await core.show(shop([stored("stored-1", "one.txt")]))
+		#expect(await core.draft?.place == .item(itemId: "shop"))
+
+		// Nobody has done anything yet, and Bittery locks once more.
+		await (try #require(await reopened(core))).keep()
+		let again = try #require(await reopened(core))
+		#expect(again.missing == ["two.txt", "three.txt"])
+		#expect(!again.isNew && !again.isChanged)
+
+		again.add(try file("three.txt", "3"), to: \.files)
+		#expect(again.missing == ["two.txt"])
+		again.add(try file("two.txt", "2"), to: \.files)
+		#expect(again.missing.isEmpty)
+		let before = await core.requests.count
+		#expect(await again.save() == "shop")
+		#expect(await core.requests.count == before + 2)
+		#expect(await core.draft == nil)
+		#expect(await reopened(core) == nil)
+	}
+
+	/// Its answer came after the Lock, so the form could not hear it any more.
+	@Test(.timeLimit(.minutes(1))) func aFileThatHasArrivedAllTheSameIsNotMissing() async throws {
+		let core = FileCore()
+		await lockWhileSending(core, try passport(core, ["one.txt", "two.txt"]), held: ["one.txt"])
+		await core.show(shop([]))
+		let open = try #require(await reopened(core))
+		let following = Task { await open.followArrivals() }
+		#expect(open.missing == ["one.txt", "two.txt"])
+		await core.show(shop([stored("x", "one.txt")]))
+		while open.missing.count > 1, !Task.isCancelled { await Task.yield() }
+		#expect(open.missing == ["two.txt"] && open.draft.files.map(\.name) == ["one.txt"] && !open.isChanged)
+		following.cancel()
+
+		await core.show(shop([stored("x", "one.txt"), stored("y", "two.txt")]))
+		#expect(await reopened(core) == nil)
+		#expect(await core.draft == nil)
+	}
+
+	@Test(.timeLimit(.minutes(1))) func nobodyIsAskedForTheFilesOfAnItemThatIsGone() async throws {
+		let core = FileCore()
+		await lockWhileSending(core, try passport(core, ["one.txt"]), held: ["one.txt"])
+		await core.show(nil)
+		#expect(await reopened(core) == nil)
+		#expect(await core.draft == nil)
+	}
+
+	@Test(.timeLimit(.minutes(1))) func theFilesOfAnItemThatHasMovedAreMissingInItsNewVault() async throws {
+		let core = FileCore(item: shop([stored("a", "one.txt"), stored("b", "b.txt")]))
+		let model = EntryModel(core: core, accountId: "lena", messages: Messages(), editing: shop([stored("a", "one.txt"), stored("b", "b.txt")]))
+		model.change { $0.vaultId = "home" }
+		// The Item has another one with this name.
+		model.add(try file("one.txt", "1"), to: \.files)
+		await lockWhileSending(core, model, held: ["one.txt"])
+		#expect(await core.draft?.vaultId == "home")
+		let again = try #require(await reopened(core))
+		#expect(again.missing == ["one.txt"] && !again.isChanged)
+		await again.close()
+		#expect(await reopened(core) == nil)
+	}
+
+	@Test func aNewNameAndAFileThatSomebodyHasTakenAwayAreThereAgainAfterALock() async throws {
+		let core = FileCore(item: shop([stored("a", "a.txt"), stored("b", "b.txt")]))
+		let model = EntryModel(core: core, accountId: "lena", messages: Messages(), editing: shop([stored("a", "a.txt"), stored("b", "b.txt")]))
+		model.change { $0.files[0].name = "z.txt" }
+		model.remove(model.draft.files[1], from: \.files, isEmpty: false)
+		await model.keep()
+		let again = try #require(await reopened(core))
+		#expect(again.draft.files[0].name == "z.txt" && again.draft.removed == ["b"] && again.missing.isEmpty)
 	}
 
 	@Test func anOpenedFileIsGoneOnceSomebodyClosesIt() async throws {

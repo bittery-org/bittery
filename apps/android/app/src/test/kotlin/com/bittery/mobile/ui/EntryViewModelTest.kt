@@ -62,9 +62,10 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -102,10 +103,14 @@ class EntryViewModelTest {
 		var isGone = false
 
 		/** The files that the Item has at the Server. */
-		var files = emptyList<AttachmentProjection>()
+		val attached = MutableStateFlow(emptyList<AttachmentProjection>())
+		var files by attached::value
 
 		/** A file on its way, until the test says how that ends. */
 		var upload: CompletableDeferred<RuntimeOutcome>? = null
+
+		/** These do not wait for that. */
+		var arrives = emptySet<String>()
 
 		/** Core has taken the change, and its answer is still on the way. */
 		var answer: CompletableDeferred<Unit>? = null
@@ -117,7 +122,7 @@ class EntryViewModelTest {
 			if (observation is ObservationRequest.ItemPlaces)
 				flowOf(RuntimeProjection.ItemPlaces(ItemPlacesProjection("lena", 1, VaultColor.Teal, emptyList(), emptyList(), vaults = listOf("private", "team").map(::home))))
 			else if (isGone) flowOf(RuntimeProjection.OpenItem(OpenItemProjection("lena", null)))
-			else vault.map(::item)
+			else combine(vault, attached) { vaultId, _ -> item(vaultId) }
 
 		private fun home(vaultId: String) =
 			VaultProjection(vaultId = vaultId, name = vaultId, color = VaultColor.Teal, vaultType = VaultProjectionType.Personal, role = VaultRole.Owner, keyRotationDue = false, members = emptyList())
@@ -150,10 +155,10 @@ class EntryViewModelTest {
 		override suspend fun request(request: RuntimeRequest, file: Int): RuntimeOutcome {
 			refusal?.let { return RuntimeOutcome.Failed(RuntimeError(it, "")) }
 			if (!isOnline) return RuntimeOutcome.Failed(RuntimeError(RuntimeErrorCode.ConnectionRequired, ""))
-			upload?.let { return it.await() }
+			if ((request as RuntimeRequest.UploadAttachment).name !in arrives) upload?.let { return it.await() }
 			saved += request
-			placesOfFiles += (request as RuntimeRequest.UploadAttachment).vaultId
-			return RuntimeOutcome.Succeeded(RuntimeResponse.AttachmentUploaded("file-$file", "3"))
+			placesOfFiles += request.vaultId
+			return RuntimeOutcome.Succeeded(RuntimeResponse.AttachmentUploaded(request.name, "3"))
 		}
 
 		override suspend fun request(request: RuntimeRequest): RuntimeOutcome {
@@ -517,7 +522,7 @@ class EntryViewModelTest {
 		val again = open(core)
 		assertEquals("half a passw", again.read(Line.Password))
 		assertTrue(again.form.passkeys.isEmpty() && again.form.files.isEmpty())
-		assertTrue("somebody has to choose them again", again.areFilesGone)
+		assertEquals("somebody has to choose them again", listOf("one.pdf"), again.missing)
 		assertTrue(again.save(listOf("private")) is Saved.Done)
 		assertEquals("half a passw", ((core.saved.last() as RuntimeRequest.CreateItem).draft as EditableItemDraft.Login).data.password)
 	}
@@ -552,7 +557,7 @@ class EntryViewModelTest {
 		core.upload = null
 		val again = open(core, "item")
 		assertEquals("a new password", again.read(Line.Password))
-		assertTrue("somebody has to choose it again", again.areFilesGone)
+		assertEquals("somebody has to choose it again", listOf("large.pdf"), again.missing)
 		assertTrue("the other one is deleted by now", again.form.files.isEmpty())
 		assertTrue(again.save(listOf("private")) is Saved.Done)
 		assertEquals("a new password", ((core.saved.last() as RuntimeRequest.UpdateItem).draft as EditableItemDraft.Login).data.password)
@@ -715,7 +720,7 @@ class EntryViewModelTest {
 
 	@Test
 	fun `a new Item that is saved does not come back as a new one after a lock, although its file waits`() = runTest {
-		val core = Notebook().apply { isOnline = false }
+		val core = Notebook(passport).apply { isOnline = false }
 		val model = open(core)
 		model.write(Line.Title, "Passport")
 		model.form.add(picked("one.pdf"))
@@ -723,6 +728,128 @@ class EntryViewModelTest {
 		assertEquals(DraftPlace.New(ItemCategory.Login), core.draft?.place)
 		assertNull(model.save(listOf("private")))
 		pause()
+		assertEquals("only its file is missing", DraftPlace.Item("new"), core.draft?.place)
+		assertEquals("the form for a new one is empty", "", open(core).read(Line.Title))
+	}
+
+	private fun stored(name: String) = AttachmentProjection("lena", name, "application/pdf", "2026-12-01T10:00:00Z", 3, "new", name, "lena", "private")
+
+	/** Saves a new Item with these files, and Bittery locks before [arrived] says that the others are there. */
+	private suspend fun TestScope.lockWhileSending(core: Notebook, files: List<String>, arrived: Set<String> = emptySet()) {
+		val model = open(core)
+		model.write(Line.Title, "Passport")
+		for (name in files) model.form.add(picked(name))
+		core.arrives = arrived
+		core.upload = CompletableDeferred()
+		val saving = async { model.save(listOf("private")) }
+		model.keep()
+		core.upload?.complete(RuntimeOutcome.Failed(RuntimeError(RuntimeErrorCode.Cancelled, "")))
+		saving.await()
+		core.upload = null
+		core.files = arrived.map(::stored)
+		core.saved.clear()
+	}
+
+	private val passport = PublicItemDraft.Login(PublicLoginItemData(title = "Passport"))
+
+	@Test
+	fun `the files of a new Item that a lock has stopped are named until they are here`() = runTest(main) {
+		val core = Notebook(passport)
+		lockWhileSending(core, listOf("one.pdf", "two.pdf", "three.pdf"), arrived = setOf("one.pdf"))
+		assertEquals("new", core.keptForm("lena")?.itemId)
+
+		// Nobody has done anything yet, and Bittery locks once more.
+		open(core, "new")
+		pause()
+		val again = open(core, "new")
+		assertEquals(listOf("two.pdf", "three.pdf"), again.missing)
+		assertFalse("the rest is saved", again.isChanged)
+		assertEquals("Passport", again.read(Line.Title))
+
+		again.form.add(picked("three.pdf"))
+		assertEquals(listOf("two.pdf"), again.missing)
+		again.form.add(picked("two.pdf"))
+		assertTrue(again.missing.isEmpty())
+		assertTrue(again.save(listOf("private")) is Saved.Done)
+		assertEquals(listOf("three.pdf", "two.pdf"), core.saved.map { (it as RuntimeRequest.UploadAttachment).name })
+		pause()
+		assertNull(core.draft)
+		assertNull(core.keptForm("lena"))
+	}
+
+	/** Whoever unlocks sees the form before this phone has heard from the Server. */
+	@Test
+	fun `a file that turns up while the form is open is not missing any more`() = runTest(main) {
+		val core = Notebook(passport)
+		lockWhileSending(core, listOf("one.pdf", "two.pdf"))
+		val again = open(core, "new")
+		core.files = listOf(stored("one.pdf"))
+		assertEquals(listOf("two.pdf"), again.missing)
+		assertEquals(listOf("one.pdf"), again.form.files.map { it.name.text.toString() })
+		assertFalse(again.isChanged)
+	}
+
+	@Test
+	fun `a new name and a file that somebody has taken away are there again after a lock`() = runTest(main) {
+		val core = Notebook(passport)
+		core.files = listOf(stored("one.pdf"), stored("two.pdf"))
+		val model = open(core, "item")
+		model.form.files[0].name.setTextAndPlaceCursorAtEnd("first.pdf")
+		model.form.remove(model.form.files[1])
+		pause()
+		val again = open(core, "item")
+		assertEquals("first.pdf", again.form.files[0].name.text.toString())
+		assertTrue(again.form.files[1] in again.form.removed)
+		assertTrue(again.isChanged && again.missing.isEmpty())
+	}
+
+	/** Its answer came after the Lock, so the form could not hear it any more. */
+	@Test
+	fun `a file that has arrived all the same is not missing`() = runTest(main) {
+		val core = Notebook(passport)
+		lockWhileSending(core, listOf("one.pdf", "one.pdf"))
+		core.files = listOf(stored("one.pdf"))
+		assertEquals("only one of them", listOf("one.pdf"), core.keptForm("lena")?.form?.files?.missing)
+		core.files += stored("another").copy(name = "one.pdf")
+		assertNull(core.keptForm("lena"))
+		assertNull(core.draft)
+	}
+
+	@Test
+	fun `nobody is asked for the files of an Item that is gone or was refused`() = runTest(main) {
+		val core = Notebook(passport)
+		lockWhileSending(core, listOf("one.pdf"))
+		core.isGone = true
+		assertNull(core.keptForm("lena"))
+		assertNull(core.draft)
+
+		val refusing = Notebook(passport).apply { refusal = RuntimeErrorCode.NotApplied }
+		val model = open(refusing)
+		model.write(Line.Title, "Passport")
+		model.form.add(picked("one.pdf"))
+		assertTrue(model.save(listOf("private")) is Saved.NotSaved)
+		pause()
+		assertNull(refusing.draft)
+	}
+
+	@Test
+	fun `the files of an Item that has moved are missing in its new Vault`() = runTest(main) {
+		val core = Notebook(passport)
+		core.files = listOf(stored("one.pdf"))
+		val model = open(core, "item")
+		model.form.vaultId = "team"
+		// The Item has another one with this name.
+		model.form.add(picked("one.pdf"))
+		core.upload = CompletableDeferred()
+		val saving = async { model.save(listOf("private", "team")) }
+		model.keep()
+		assertEquals(DraftPlace.Item("item"), core.draft?.place)
+		assertEquals("team", core.draft?.vaultId)
+		val again = open(core, "item")
+		assertEquals(listOf("one.pdf"), again.missing)
+		assertFalse(again.isChanged)
+		core.upload?.complete(RuntimeOutcome.Succeeded(RuntimeResponse.AttachmentUploaded("two", "3")))
+		assertTrue(saving.await() is Saved.Done)
 		assertNull(core.draft)
 	}
 
@@ -777,7 +904,7 @@ class EntryViewModelTest {
 		model.form.files.single().name.setTextAndPlaceCursorAtEnd("other.pdf")
 		model.save(listOf("private", "team"))
 		assertEquals(
-			listOf(RuntimeRequest.UploadAttachment("lena", "application/pdf", "8", "item", "one.pdf"), RuntimeRequest.RenameAttachment("lena", "file-7", "other.pdf")),
+			listOf(RuntimeRequest.UploadAttachment("lena", "application/pdf", "8", "item", "one.pdf"), RuntimeRequest.RenameAttachment("lena", "one.pdf", "other.pdf")),
 			core.saved,
 		)
 	}

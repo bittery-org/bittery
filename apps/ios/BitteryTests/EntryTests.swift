@@ -546,7 +546,7 @@ struct EntryTests {
 		#expect(await saving.value == nil)
 
 		let again = try #require(await EntryModel.reopened(core: core, accountId: "lena", messages: Messages(), writable: ["privat"]))
-		#expect(again.draft[.title] == "Shop two" && again.lacksFiles)
+		#expect(again.draft[.title] == "Shop two" && again.missing == [chosen.name])
 	}
 
 	@Test(.timeLimit(.minutes(1)), arguments: [true, false]) func whoeverLeavesWhileCoreTakesTheChangeFindsNoDraftOfIt(isNew: Bool) async {
