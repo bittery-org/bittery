@@ -4834,6 +4834,11 @@
           "const": "TRAVEL_MODE_ON"
         },
         {
+          "description": "A journey begins only after the Server has every new Vault, or the person has let go what it refused.",
+          "type": "string",
+          "const": "VAULT_NOT_CREATED"
+        },
+        {
           "description": "A file can have 100 MB at most. Nothing of it was read or sent.",
           "type": "string",
           "const": "FILE_TOO_LARGE"

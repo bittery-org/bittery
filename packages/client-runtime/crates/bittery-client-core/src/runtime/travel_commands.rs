@@ -2,7 +2,11 @@
 use super::changes::AccountScope;
 use super::foreground_server::ForegroundServerFlow;
 use super::*;
-use crate::{auth_http::Failure, replica::TravelPolicy, TravelModeCommandResult};
+use crate::{
+    auth_http::Failure,
+    replica::{OperationKind, TravelPolicy},
+    TravelModeCommandResult,
+};
 
 const UNREACHABLE: RuntimeErrorCode = RuntimeErrorCode::RetryableTransport;
 
@@ -15,9 +19,24 @@ impl Runtime {
         cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
         self.ensure_open()?;
-        let flow =
-            ForegroundServerFlow::open(self, &account_id, &cancellation, UNREACHABLE).await?;
-        // One that waits to be created stays as well, and the Server takes it along by itself.
+        // The Server takes every Vault along that is created during a journey, chosen or not. So all new ones
+        // are created before it begins.
+        let creates_a_vault = |work: &OperationRecord| work.kind == OperationKind::CreateVault;
+        let up_to_date = ForegroundServerFlow::open_after(
+            self,
+            &account_id,
+            creates_a_vault,
+            &cancellation,
+            UNREACHABLE,
+        );
+        let flow = up_to_date.await;
+        if self.require_snapshot(&account_id)?.has_vaults_only_here() {
+            return Err(RuntimeError::new(
+                RuntimeErrorCode::VaultNotCreated,
+                "a new Vault is not at the Server",
+            ));
+        }
+        let flow = flow?;
         staying_vault_ids.retain(|vault_id| flow.expected.vaults.contains_key(vault_id));
         let wanted = TravelPolicy::Only(staying_vault_ids.iter().cloned().collect());
         let selection = crate::server_contract::EnableTravelModeRequest { staying_vault_ids };

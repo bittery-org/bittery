@@ -36,6 +36,7 @@ const TEXTS: Record<RuntimeErrorCode, () => string> = {
 	VAULT_KEY_UNCONFIRMED: m.error_vault_key_unconfirmed,
 	VAULT_MEMBERS_CHANGED: m.error_vault_members_changed,
 	VAULT_HAS_CHANGED: m.error_vault_has_changed,
+	VAULT_NOT_CREATED: m.error_vault_not_created,
 	TRAVEL_MODE_ON: m.error_travel_mode_on,
 	FILE_TOO_LARGE: m.error_file_too_large,
 	FILE_LIMIT_REACHED: m.error_file_limit,

@@ -3794,6 +3794,8 @@ pub enum RuntimeErrorCode {
     VaultKeyUnconfirmed,
     /// New credentials have to reach every Vault, and Travel mode hides some.
     TravelModeOn,
+    /// A journey begins only after the Server has every new Vault, or the person has let go what it refused.
+    VaultNotCreated,
     /// A file can have 100 MB at most. Nothing of it was read or sent.
     FileTooLarge,
     /// The files of this person would be larger together than their Server allows. The problem says how many

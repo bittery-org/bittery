@@ -1642,6 +1642,8 @@ enum class RuntimeErrorCode {
 	VaultKeyUnconfirmed,
 	@SerialName("TRAVEL_MODE_ON")
 	TravelModeOn,
+	@SerialName("VAULT_NOT_CREATED")
+	VaultNotCreated,
 	@SerialName("FILE_TOO_LARGE")
 	FileTooLarge,
 	@SerialName("FILE_LIMIT_REACHED")

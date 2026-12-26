@@ -165,6 +165,8 @@ pub(crate) enum RejectionCode {
     /// Not from the Server and not final: the Vault has a new key, and the change waits until the person
     /// confirms it.
     VaultKeyUnconfirmed,
+    /// Not from the Server: it refused the new Vault that this was for, so there never was one.
+    VaultNotCreated,
     /// The Server took none of it and gave no reason of its own.
     Refused,
 }

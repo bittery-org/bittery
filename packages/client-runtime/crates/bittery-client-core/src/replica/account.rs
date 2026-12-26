@@ -407,6 +407,11 @@ impl AccountState {
         let Some(refused) = refused.cloned() else {
             return;
         };
+        if refused.kind == OperationKind::CreateVault {
+            let vault_id = refused.vault_id().to_owned();
+            self.change_waiting(operation_id, |work| work.rejected = Some(code));
+            return self.refuse_everything_for(&vault_id);
+        }
         if refused.favorite().is_some() {
             // The Item or its Vault is gone for this person, so there is nothing to decide about.
             self.operations.remove(operation_id);
@@ -440,6 +445,48 @@ impl AccountState {
         kept.rejected = Some(code);
         self.operations
             .insert(kept.operation_id.clone(), Arc::new(kept));
+    }
+
+    /// This Vault was never created. What somebody put into it has nowhere to go, so the person decides about
+    /// that as well, and nothing of it is sent.
+    fn refuse_everything_for(&mut self, vault_id: &str) {
+        let names_it = |work: &OperationRecord| work.vault_ids().iter().any(|id| id == vault_id);
+        let ends = self.waiting().filter(|work| names_it(work));
+        let mut ends: Vec<_> = ends.cloned().collect();
+        ends.sort_by_key(|work| work.position);
+        for work in ends {
+            match work.kind {
+                OperationKind::UpdateVault | OperationKind::DeleteVault => {
+                    self.operations.remove(&work.operation_id);
+                }
+                _ => self.refuse(&work.operation_id, RejectionCode::VaultNotCreated),
+            }
+        }
+        // An Item that had left it again was never anywhere else, so only its new place counts.
+        for work in self.operations.values_mut() {
+            let has_left = work.rejected == Some(RejectionCode::VaultNotCreated)
+                && work.vault_id() != vault_id
+                && names_it(work);
+            if has_left {
+                let work = Arc::make_mut(work);
+                work.came_from.retain(|id| id != vault_id);
+                work.request.body.clear();
+            }
+        }
+    }
+
+    /// Whether this is about a new Vault that the Server does not have: it waits to be created, or it was
+    /// refused and the person has not decided yet about it or what is in it.
+    fn is_for_a_vault_only_here(work: &OperationRecord) -> bool {
+        work.kind == OperationKind::CreateVault
+            || work.rejected == Some(RejectionCode::VaultNotCreated)
+    }
+
+    pub(crate) fn has_vaults_only_here(&self) -> bool {
+        let mut works = self.operations.values();
+        works.any(|work| {
+            Self::is_for_a_vault_only_here(work) && !self.vaults.contains_key(work.vault_id())
+        })
     }
 
     /// Whether an earlier change has to arrive at the Server first. Changes of one Item, and those of a
@@ -489,16 +536,15 @@ impl AccountState {
         matches!(self.travel_policy, Some(TravelPolicy::Only(_)))
     }
 
-    /// Whether anything of this Vault may be here. A Vault that the person creates on the way stays,
-    /// also before the Server knows it.
+    /// Whether anything of this Vault may be here. A Vault that the person creates on the way stays, also
+    /// before the Server knows it, and if the Server refuses it, until the person has decided.
     pub(crate) fn stays(&self, vault_id: &str) -> bool {
         let Some(TravelPolicy::Only(staying)) = &self.travel_policy else {
             return true;
         };
-        let creates_it = |work: &Arc<OperationRecord>| {
-            work.kind == OperationKind::CreateVault && work.vault_id() == vault_id
-        };
-        staying.contains(vault_id) || self.waiting().any(creates_it)
+        let mut works = self.operations.values();
+        staying.contains(vault_id)
+            || works.any(|work| work.vault_id() == vault_id && Self::is_for_a_vault_only_here(work))
     }
 
     /// Refused changes, until the person has decided about them. A Vault that does not stay has none.

@@ -121,8 +121,11 @@ Vaults and Items at once, together with the Travel policy and the proof of a new
 
 A new Vault can be used before the Server has it, because everything about it was made here. `new_vaults` has those
 that still wait. They come from their `CreateVault` whenever an Account is read or changed, so `vaults` stays what the
-Server has confirmed. Whatever goes into such a Vault is sent after it. If the Server refuses the Vault, that is among
-the changes that were not saved.
+Server has confirmed. Whatever goes into such a Vault is sent after it. If the Server refuses the Vault, everything
+for it ends with it: both are among the changes that were not saved, the content with the reason `vault_not_created`.
+Travel mode hides neither, because the Vault has no other home. The Server takes every Vault along that is created
+during a journey, so turning it on sends the new ones first, and is refused with `VAULT_NOT_CREATED` as long as one is
+missing there or something of a refused one is undecided.
 
 The Sync cursor names the last event that this Device has read, with its own ID. A Server that was restored from
 a backup, in whichever way, does not have that event and says so. If something is missing after a refresh, Core

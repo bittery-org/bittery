@@ -17,6 +17,7 @@ describe("why a change was not saved", () => {
 				"vault_access_denied",
 				"target_vault_read_only",
 				"vault_has_changed",
+				"vault_not_created",
 				"invalid_ciphertext",
 				"something_newer",
 			])

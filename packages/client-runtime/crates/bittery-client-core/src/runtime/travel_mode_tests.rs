@@ -207,3 +207,172 @@ async fn an_edit_that_arrives_on_a_journey_is_saved() {
     assert!(titles(&device).contains(&"Wiki, mine and theirs".into()));
     assert!(device.unsaved().is_empty());
 }
+
+async fn make_vault(device: &TestRuntime) -> String {
+    let new_vault = RuntimeRequest::CreateVault {
+        account_id: account(),
+        name: "On the way".into(),
+        vault_type: crate::CreateVaultType::Personal,
+        icon: "globe".into(),
+        short_form: None,
+        color: None,
+    };
+    match device.request(new_vault).await.unwrap() {
+        RuntimeResponse::VaultCreationAccepted { vault_id, .. } => vault_id,
+        other => panic!("expected a new Vault, got {other:?}"),
+    }
+}
+
+async fn try_to_travel(device: &TestRuntime, staying: &[&str]) -> RuntimeErrorCode {
+    let enable = RuntimeRequest::EnableTravelMode {
+        account_id: account(),
+        staying_vault_ids: staying.iter().map(|id| (*id).to_owned()).collect(),
+    };
+    device.request(enable).await.unwrap_err().code
+}
+
+async fn dismiss(device: &TestRuntime, operation_id: &str) {
+    let dismiss = RuntimeRequest::DismissUnsavedChange {
+        account_id: account(),
+        operation_id: operation_id.to_owned(),
+    };
+    device.request(dismiss).await.unwrap();
+}
+
+/// The Server takes along what is created during a journey. So a new Vault has to be there before it.
+#[tokio::test]
+async fn a_new_vault_that_was_not_chosen_does_not_come_along() {
+    let device = device().await;
+    device.server.state().offline = true;
+    let left_out = make_vault(&device).await;
+    let chosen = make_vault(&device).await;
+    device.accept(create(&left_out, "Diary")).await;
+    device.settle().await;
+    assert_eq!(
+        try_to_travel(&device, &[HOME, &chosen]).await,
+        RuntimeErrorCode::VaultNotCreated
+    );
+    assert!(!seen(&device).is_on);
+
+    device.server.state().offline = false;
+    assert_eq!(
+        travel(&device, &[HOME, &chosen]).await,
+        TravelModeCommandResult::Confirmed
+    );
+    device.wait_a_while().await;
+
+    let mut stays = [HOME.to_owned(), chosen];
+    stays.sort();
+    let mut here = device.vault_ids();
+    here.sort();
+    assert_eq!(here, stays);
+    assert_eq!(titles(&device), ["Bank"]);
+    assert!(device
+        .server
+        .contents()
+        .values()
+        .any(|it| it.contains("Diary")));
+}
+
+/// Nobody could choose it any more, and what is in it would be seen on the way.
+#[tokio::test]
+async fn a_journey_waits_for_the_decision_about_a_refused_vault() {
+    let device = device().await;
+    device.server.state().refuses_new_vaults = true;
+    let vault_id = make_vault(&device).await;
+    device.accept(create(&vault_id, "Diary")).await;
+    assert_eq!(
+        try_to_travel(&device, &[HOME]).await,
+        RuntimeErrorCode::VaultNotCreated
+    );
+    for change in device.unsaved() {
+        assert_eq!(
+            try_to_travel(&device, &[HOME]).await,
+            RuntimeErrorCode::VaultNotCreated
+        );
+        dismiss(&device, &change.operation_id).await;
+    }
+    assert_eq!(
+        travel(&device, &[HOME]).await,
+        TravelModeCommandResult::Confirmed
+    );
+}
+
+#[tokio::test]
+async fn what_was_put_into_a_refused_vault_on_the_way_stays_until_somebody_decides() {
+    let device = device().await;
+    travel(&device, &[HOME]).await;
+    device.server.state().offline = true;
+    let vault_id = make_vault(&device).await;
+    device.accept(create(&vault_id, "Ticket")).await;
+    device.accept(import(&vault_id, &["One", "Two"])).await;
+    device.accept(move_item("bank", &vault_id)).await;
+    device.server.state().refuses_new_vaults = true;
+    device.server.state().offline = false;
+    device.wait_a_while().await;
+
+    let seen = |device: &TestRuntime| {
+        let unsaved = device.unsaved().into_iter();
+        let unsaved = unsaved.map(|change| {
+            let titles = change.items.into_iter().map(|item| item.title.unwrap());
+            (change.rejection_code, titles.collect::<Vec<_>>())
+        });
+        unsaved.collect::<Vec<_>>()
+    };
+    let inside = [vec!["Ticket"], vec!["One", "Two"], vec!["Bank"]];
+    let inside = inside.map(|titles| {
+        let titles = titles.into_iter().map(str::to_owned).collect::<Vec<_>>();
+        ("vault_not_created".to_owned(), titles)
+    });
+    let the_vault = ("vault_id_conflict".to_owned(), Vec::new());
+    assert_eq!(seen(&device), [&[the_vault][..], &inside[..]].concat());
+
+    // The Server says again what stays, and the Vault itself is let go first.
+    device.server.hide_vaults(&[WORK]);
+    device.wait_a_while().await;
+    let unsaved = device.unsaved();
+    dismiss(&device, &unsaved[0].operation_id).await;
+    device.lock().await;
+    device.enter_password(PASSWORD).await.unwrap();
+    device.server.hide_vaults(&[WORK]);
+    device.wait_a_while().await;
+    assert_eq!(seen(&device), inside);
+
+    let save = RuntimeRequest::SaveUnsavedChange {
+        account_id: account(),
+        operation_id: unsaved[1].operation_id.clone(),
+        vault_id: HOME.into(),
+    };
+    device.accept(save).await;
+    device.deliver().await;
+    assert_eq!(titles(&device), ["Bank", "Ticket"]);
+}
+
+/// It had left the refused Vault again, so only the place where it was going counts.
+#[tokio::test]
+async fn an_item_that_only_passed_through_a_refused_vault_is_still_to_decide_about() {
+    let device = device().await;
+    travel(&device, &[HOME]).await;
+    device.server.state().offline = true;
+    let vault_id = make_vault(&device).await;
+    let ticket = device.accept(create(&vault_id, "Ticket")).await;
+    let mut to_home = device.edit(&ticket.item_ids[0], "Train ticket");
+    if let RuntimeRequest::UpdateItem {
+        target_vault_id, ..
+    } = &mut to_home
+    {
+        *target_vault_id = Some(HOME.into());
+    }
+    device.accept(to_home).await;
+    device.server.state().refuses_new_vaults = true;
+    device.server.state().offline = false;
+    device.wait_a_while().await;
+
+    let the_vault = device.unsaved()[0].operation_id.clone();
+    dismiss(&device, &the_vault).await;
+
+    let unsaved = device.unsaved();
+    assert_eq!(unsaved.len(), 1, "the Item: {unsaved:?}");
+    assert_eq!(unsaved[0].vault_id, HOME);
+    assert_eq!(unsaved[0].items[0].title.as_deref(), Some("Train ticket"));
+}

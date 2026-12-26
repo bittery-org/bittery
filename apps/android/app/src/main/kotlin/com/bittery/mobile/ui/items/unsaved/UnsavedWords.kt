@@ -35,6 +35,7 @@ fun reasonOf(rejectionCode: String, kind: OperationProjectionKind? = null): Int 
 			if (isAboutVault) R.string.unsaved_reason_not_manager else R.string.unsaved_reason_no_access
 		"vault_read_only", "target_vault_read_only" -> R.string.unsaved_reason_read_only
 		"vault_has_changed" -> R.string.unsaved_reason_vault_has_changed
+		"vault_not_created" -> R.string.unsaved_reason_vault_not_created
 		"server_is_older" -> R.string.unsaved_reason_server_older
 		"vault_key_unconfirmed" -> R.string.unsaved_reason_key_unconfirmed
 		else -> R.string.unsaved_reason_refused

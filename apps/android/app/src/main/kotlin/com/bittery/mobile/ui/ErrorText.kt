@@ -45,6 +45,7 @@ val RuntimeErrorCode.text: Int
 			RuntimeErrorCode.VaultKeySuperseded -> R.string.error_vault_key_replaced
 			RuntimeErrorCode.VaultMembersChanged -> R.string.error_vault_members_changed
 			RuntimeErrorCode.VaultHasChanged -> R.string.error_vault_has_changed
+			RuntimeErrorCode.VaultNotCreated -> R.string.error_vault_not_created
 			RuntimeErrorCode.VaultKeyUnconfirmed -> R.string.error_vault_key_unconfirmed
 			RuntimeErrorCode.TravelModeOn -> R.string.error_travel_mode_on
 		}
