@@ -526,14 +526,20 @@ impl AccountState {
             let overlay = change.overlay.as_ref()?;
             (!overlay.permanently_deleted).then_some(overlay.deleted_at.is_some())
         });
+        // The Server takes an Import as a whole. So if one of its Items is known here, only the answer was lost, and
+        // one that is not here is gone since. If another Device has brought that Item, this counts too few, and the
+        // Server refuses. Too many would delete what nobody has seen.
+        let is_known = |id: &str| self.items.contains_key(id) || changes.contains_key(id);
         let imports = self.waiting().filter(|it| it.vault_id() == vault_id);
-        let imported: u32 = imports
-            .filter_map(|it| it.imported_count().map(u32::from))
+        let imports = imports.filter_map(|it| Some(it.imported()?.items));
+        let imported: usize = imports
+            .filter(|items| !items.iter().any(|item| is_known(&item.item_id)))
+            .map(|items| items.len())
             .sum();
         let (trashed, items): (Vec<_>, Vec<_>) =
             settled.chain(changed).partition(|is_trashed| *is_trashed);
         (
-            u32::try_from(items.len()).unwrap_or(u32::MAX) + imported,
+            u32::try_from(items.len() + imported).unwrap_or(u32::MAX),
             u32::try_from(trashed.len()).unwrap_or(u32::MAX),
         )
     }
