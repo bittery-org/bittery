@@ -1,18 +1,19 @@
+use crate::shared::format_timestamp;
 use std::collections::HashMap;
 
 use base64::Engine;
 use rand::rand_core::UnwrapErr;
 use rand::rngs::SysRng;
 use rand::Rng;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use sqlx::{query, query_as, query_scalar, FromRow, PgPool, Postgres, Transaction};
-use time::{format_description::well_known::Rfc3339, Duration, OffsetDateTime};
+use time::{Duration, OffsetDateTime};
+use utoipa::ToSchema;
 
 use crate::{
-    db::events::{generate_resource_id, hash_token, insert_audit_event},
+    db::events::{hash_token, insert_audit_event},
     domains::auth::sign_in_log,
     error::AppError,
-    shapes::{refresh_session_shape, session_shape},
     shared::{language::Language, transaction::database_error},
 };
 
@@ -77,26 +78,37 @@ pub struct SessionService {
     pool: PgPool,
 }
 
-refresh_session_shape!(service_struct {
-    #[derive(Debug, Clone, Serialize)]
-    #[serde(rename_all = "camelCase")]
-    pub struct RefreshSessionResponse
-});
-
-session_shape!(service_struct {
-    #[derive(Debug, Clone, Serialize)]
-    #[serde(rename_all = "camelCase")]
-    pub struct DeviceSessionResponse
-});
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct SessionIdInput {
+pub(crate) struct RefreshSessionResponse {
+    pub token: String,
     pub session_id: String,
+    pub expires_at: String,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+pub(crate) struct SessionResponse {
+    pub id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub device_name: Option<String>,
+    pub platform: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub browser_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub browser_version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub os_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub os_version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ip_address: Option<String>,
+    pub last_active_at: String,
+    pub created_at: String,
+    pub is_current_session: bool,
+}
+
+#[derive(Debug, Clone)]
 pub struct RenameDeviceInput {
     pub session_id: String,
     pub device_name: String,
@@ -135,7 +147,7 @@ async fn store_session(
     let platform = normalize_session_platform(request.app_platform.as_deref());
     let client_id = normalized_session_client_id(request.client_id.clone());
     let client_tab = request.client_tab.clone();
-    let issued_at = now_utc();
+    let issued_at = OffsetDateTime::now_utc();
     let expires_at = issued_at + session_duration_for_platform(&platform);
     let token = generate_opaque_session_token();
     let session_id = hash_token(&token);
@@ -177,11 +189,9 @@ async fn store_session(
 				created_at,
 				updated_at,
 				ip_address,
-				user_agent,
 				device_name,
 				platform,
 				client_id,
-				device_info,
 				browser_name,
 				browser_version,
 				os_name,
@@ -191,7 +201,7 @@ async fn store_session(
 				client_tab,
 				password_proved_at
 			) VALUES (
-				$1, $2, $3, $3, $4, $5, $6, $7, $8, NULL, $9, $10, $11, $12, $3, $13, $14, $15
+				$1, $2, $3, $3, $4, $5, $6, $7, $8, $9, $10, $11, $3, $12, $13, $14
 			)
 			"#,
     )
@@ -199,7 +209,6 @@ async fn store_session(
     .bind(expires_at)
     .bind(issued_at)
     .bind(request.ip_address.as_deref())
-    .bind(request.user_agent.as_deref())
     .bind(
         device_name
             .as_deref()
@@ -267,7 +276,14 @@ impl SessionService {
         require_current_verifier(&mut transaction, user_id, proved_verifier).await?;
         // After the password, so that nobody else learns it. Locking waits for the row that is held here.
         require_unlocked_account(&mut transaction, user_id).await?;
-        store_session(transaction, user_id, request, Some(now_utc()), logged_as).await
+        store_session(
+            transaction,
+            user_id,
+            request,
+            Some(OffsetDateTime::now_utc()),
+            logged_as,
+        )
+        .await
     }
 
     /// A Session of the browser extension that the Session `by` of the app asks for. Nobody proves a
@@ -343,7 +359,7 @@ impl SessionService {
     ) -> Result<RefreshSessionResponse, AppError> {
         let token = generate_opaque_session_token();
         let session_id = hash_token(&token);
-        let issued_at = now_utc();
+        let issued_at = OffsetDateTime::now_utc();
         let expires_at = issued_at + session_duration_for_platform(&current_session.platform);
         let renewed = query(
             "UPDATE session SET id = $1, expires_at = $2, created_at = $3, updated_at = $3, last_active_at = $3, replaced_id = $4, replaced_id_expires_at = CASE WHEN replaced_id = $4 THEN replaced_id_expires_at ELSE $5 END WHERE id = $6 AND expires_at > NOW()",
@@ -358,13 +374,13 @@ impl SessionService {
         .await
         .map_err(|error| database_error(error, "Session store is unavailable"))?;
         if renewed.rows_affected() == 0 {
-            return Err(handler_unauthorized_error("Session expired"));
+            return Err(AppError::unauthorized("Session expired"));
         }
 
         Ok(RefreshSessionResponse {
             token,
             session_id,
-            expires_at: format_rfc3339(expires_at),
+            expires_at: format_timestamp(expires_at),
         })
     }
 
@@ -383,7 +399,7 @@ impl SessionService {
         &self,
         user_id: &str,
         current_session_id: &str,
-    ) -> Result<Vec<DeviceSessionResponse>, AppError> {
+    ) -> Result<Vec<SessionResponse>, AppError> {
         let rows = query_as::<_, DbSessionRecord>(
             r#"
 			SELECT
@@ -466,7 +482,6 @@ impl SessionService {
         if !ended.is_empty() {
             insert_audit_event(
                 &mut *transaction,
-                &generate_resource_id("audit"),
                 user_id,
                 "device_revoked",
                 "session",
@@ -583,17 +598,9 @@ fn normalized_session_client_id(client_id: Option<String>) -> Option<String> {
 
 pub(crate) fn generate_opaque_session_token() -> String {
     let mut bytes = [0_u8; 32];
-    // `rand` 0.10 renamed `OsRng` -> `SysRng` and made it fallible; `UnwrapErr`
-    // restores the previous panic-on-entropy-failure behaviour so a failing
-    // system RNG can never yield a predictable session token.
+    // Without randomness from the system there is no token at all, rather than a predictable one.
     UnwrapErr(SysRng).fill_bytes(&mut bytes);
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
-}
-
-pub(crate) fn format_rfc3339(value: OffsetDateTime) -> String {
-    value
-        .format(&Rfc3339)
-        .expect("rfc3339 formatting should succeed")
 }
 
 fn snapshot_from_db_session(row: DbSessionRecord) -> SessionSnapshot {
@@ -615,7 +622,7 @@ fn snapshot_from_db_session(row: DbSessionRecord) -> SessionSnapshot {
 fn build_device_session_responses(
     sessions: Vec<SessionSnapshot>,
     current_session_id: &str,
-) -> Vec<DeviceSessionResponse> {
+) -> Vec<SessionResponse> {
     let mut logical_sessions = Vec::new();
     let mut grouped_sessions = HashMap::<(String, String), Vec<SessionSnapshot>>::new();
 
@@ -653,7 +660,7 @@ fn build_device_session_responses(
     logical_sessions.sort_by(compare_session_recency);
     logical_sessions
         .into_iter()
-        .map(|session| DeviceSessionResponse {
+        .map(|session| SessionResponse {
             id: session.id.clone(),
             device_name: session.device_name,
             platform: session.platform,
@@ -662,8 +669,8 @@ fn build_device_session_responses(
             os_name: session.os_name,
             os_version: session.os_version,
             ip_address: session.ip_address,
-            last_active_at: format_rfc3339(session.last_active_at),
-            created_at: format_rfc3339(session.created_at),
+            last_active_at: format_timestamp(session.last_active_at),
+            created_at: format_timestamp(session.created_at),
             is_current_session: session.id == current_session_id,
         })
         .collect()
@@ -679,14 +686,6 @@ fn compare_session_recency(left: &SessionSnapshot, right: &SessionSnapshot) -> s
         .cmp(&left.last_active_at)
         .then_with(|| right.created_at.cmp(&left.created_at))
         .then_with(|| right.id.cmp(&left.id))
-}
-
-pub(crate) fn now_utc() -> OffsetDateTime {
-    OffsetDateTime::now_utc()
-}
-
-fn handler_unauthorized_error(message: &str) -> AppError {
-    AppError::unauthorized(message)
 }
 
 #[cfg(test)]

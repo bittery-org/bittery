@@ -26,6 +26,7 @@ val RuntimeErrorCode.text: Int
 			RuntimeErrorCode.ServerClosed -> R.string.error_server_closed
 			RuntimeErrorCode.AccountLocked -> R.string.error_account_locked
 			RuntimeErrorCode.ReadOnly -> R.string.error_read_only
+			RuntimeErrorCode.FileTooLarge -> R.string.error_file_too_large
 			RuntimeErrorCode.SizeRejected -> R.string.error_too_large
 			RuntimeErrorCode.SourceFailure -> R.string.error_file_unreadable
 			RuntimeErrorCode.SinkFailure -> R.string.error_file_not_saved

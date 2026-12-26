@@ -1,6 +1,6 @@
 use super::*;
 
-#[utoipa::path(get, path = "/items/{itemId}", operation_id = "getItem", tag = "items", params(("itemId" = String, Path)), responses((status = 200, description = "Success", body = ItemResponseDto, headers(("ETag" = String, description = "Strong item version validator"))), VaultErrorResponses))]
+#[utoipa::path(get, path = "/items/{itemId}", operation_id = "getItem", tag = "items", params(("itemId" = String, Path)), responses((status = 200, description = "Success", body = ItemResponseDto, headers(("ETag" = String, description = "Strong item version validator")))))]
 pub(super) async fn get_item(
     State(state): State<AppState>,
     auth: AuthenticatedRequest,
@@ -8,10 +8,10 @@ pub(super) async fn get_item(
 ) -> Result<Response, ApiError> {
     let item = vault::get_vault_item(&state.db_pool, &auth.session.user_id, &item_id).await?;
     let version = item.version;
-    versioned_json(ItemResponseDto::compose(item), version)
+    versioned_json(item, version)
 }
 
-#[utoipa::path(put, path = "/vaults/{vaultId}/items/{itemId}", operation_id = "createItem", tag = "items", params(("vaultId" = String, Path), ("itemId" = String, Path), ("Idempotency-Key" = String, Header, description = "Required stable Operation ID")), request_body = CreateItemBody, responses((status = 200, description = "Retained semantic outcome", body = crate::domains::operations::OperationOutcome), ItemOperationErrorResponses))]
+#[utoipa::path(put, path = "/vaults/{vaultId}/items/{itemId}", operation_id = "createItem", tag = "items", params(("vaultId" = String, Path), ("itemId" = String, Path), ("Idempotency-Key" = String, Header, description = "Required stable Operation ID")), request_body = CreateItemBody, responses((status = 200, description = "Retained semantic outcome", body = crate::domains::operations::OperationOutcome)))]
 pub(super) async fn create_item(
     State(state): State<AppState>,
     auth: AuthenticatedRequest,
@@ -20,7 +20,6 @@ pub(super) async fn create_item(
     ApiJsonBytes { value: body, bytes }: ApiJsonBytes<CreateItemBody, ITEM_BODY_LIMIT_BYTES>,
 ) -> Result<Json<OperationOutcome>, ApiError> {
     validate_resource_id(&item_id)?;
-    let client_id = auth.effective_client_id();
     run_item_operation(
         &state,
         &headers,
@@ -34,7 +33,6 @@ pub(super) async fn create_item(
             encrypted_data: body.encrypted_data,
             encryption_iv: body.encryption_iv,
             encryption_algorithm: body.encryption_algorithm,
-            client_id,
             ciphertext_limit: ITEM_CIPHERTEXT_BYTES as usize,
         }),
     )
@@ -70,7 +68,7 @@ async fn run_item_operation(
 
 // Import is one Operation now. The route keeps its path and its 16 MiB body limit; everything
 // else about it is the same Operation contract every Item mutation uses.
-#[utoipa::path(post, path = "/vaults/{vaultId}/item-imports", operation_id = "bulkImportItems", tag = "items", params(("vaultId" = String, Path), ("Idempotency-Key" = String, Header, description = "Required stable Operation ID")), request_body = BulkImportBody, responses((status = 200, description = "Retained semantic outcome", body = crate::domains::operations::OperationOutcome), VaultErrorResponses))]
+#[utoipa::path(post, path = "/vaults/{vaultId}/item-imports", operation_id = "bulkImportItems", tag = "items", params(("vaultId" = String, Path), ("Idempotency-Key" = String, Header, description = "Required stable Operation ID")), request_body = BulkImportBody, responses((status = 200, description = "Retained semantic outcome", body = crate::domains::operations::OperationOutcome)))]
 pub(super) async fn bulk_import_items(
     State(state): State<AppState>,
     auth: AuthenticatedRequest,
@@ -88,9 +86,8 @@ pub(super) async fn bulk_import_items(
             operation_id,
             vault_id,
             vault_key_version: body.vault_key_version,
-            client_id: auth.effective_client_id(),
             raw_body: bytes,
-            items: body.items.into_iter().map(Into::into).collect(),
+            items: body.items,
             ciphertext_limit: ITEM_CIPHERTEXT_BYTES as usize,
         },
     )
@@ -98,7 +95,7 @@ pub(super) async fn bulk_import_items(
     crate::domains::operations::http::answer(&state, resolution)
 }
 
-#[utoipa::path(patch, path = "/items/{itemId}", operation_id = "updateItem", tag = "items", params(("itemId" = String, Path), ("If-Match" = String, Header, description = "Strong item version ETag"), ("Idempotency-Key" = String, Header, description = "Required stable Operation ID")), request_body(content = UpdateItemBody, content_type = "application/merge-patch+json"), responses((status = 200, description = "Retained semantic outcome", body = crate::domains::operations::OperationOutcome), ItemMutationOperationErrorResponses))]
+#[utoipa::path(patch, path = "/items/{itemId}", operation_id = "updateItem", tag = "items", params(("itemId" = String, Path), ("If-Match" = String, Header, description = "Strong item version ETag"), ("Idempotency-Key" = String, Header, description = "Required stable Operation ID")), request_body(content = UpdateItemBody, content_type = "application/merge-patch+json"), responses((status = 200, description = "Retained semantic outcome", body = crate::domains::operations::OperationOutcome)))]
 pub(super) async fn update_item(
     State(state): State<AppState>,
     auth: AuthenticatedRequest,
@@ -114,7 +111,6 @@ pub(super) async fn update_item(
     let encryption_iv = optional_patch_value(body.encryption_iv, "/encryptionIv")?;
     let encryption_algorithm =
         optional_patch_value(body.encryption_algorithm, "/encryptionAlgorithm")?;
-    let client_id = auth.effective_client_id();
     run_item_operation(
         &state,
         &headers,
@@ -128,14 +124,13 @@ pub(super) async fn update_item(
             encryption_iv,
             encryption_algorithm,
             expected_version,
-            client_id,
             ciphertext_limit: ITEM_CIPHERTEXT_BYTES as usize,
         }),
     )
     .await
 }
 
-#[utoipa::path(patch, path = "/items/{itemId}/favorite", operation_id = "setItemFavorite", tag = "items", description = "Stars an Item for the signed-in User. It changes neither the version nor the date of the Item, and only the devices of this User hear of it.", params(("itemId" = String, Path), ("Idempotency-Key" = String, Header, description = "Required stable Operation ID")), request_body(content = FavoriteBody, content_type = "application/merge-patch+json"), responses((status = 200, description = "Retained semantic outcome", body = crate::domains::operations::OperationOutcome), ItemMutationOperationErrorResponses))]
+#[utoipa::path(patch, path = "/items/{itemId}/favorite", operation_id = "setItemFavorite", tag = "items", description = "Stars an Item for the signed-in User. It changes neither the version nor the date of the Item, and only the devices of this User hear of it.", params(("itemId" = String, Path), ("Idempotency-Key" = String, Header, description = "Required stable Operation ID")), request_body(content = FavoriteBody, content_type = "application/merge-patch+json"), responses((status = 200, description = "Retained semantic outcome", body = crate::domains::operations::OperationOutcome)))]
 pub(super) async fn set_favorite(
     State(state): State<AppState>,
     auth: AuthenticatedRequest,
@@ -146,7 +141,6 @@ pub(super) async fn set_favorite(
         ITEM_BODY_LIMIT_BYTES,
     >,
 ) -> Result<Json<OperationOutcome>, ApiError> {
-    let client_id = auth.effective_client_id();
     run_item_operation(
         &state,
         &headers,
@@ -155,13 +149,12 @@ pub(super) async fn set_favorite(
         ItemOperationEffect::SetFavorite(vault::FavoriteItemEffectInput {
             item_id,
             favorite: body.favorite,
-            client_id,
         }),
     )
     .await
 }
 
-#[utoipa::path(delete, path = "/items/{itemId}", operation_id = "trashItem", tag = "items", params(("itemId" = String, Path), ("If-Match" = String, Header, description = "Strong item version ETag"), ("Idempotency-Key" = String, Header, description = "Required stable Operation ID")), responses((status = 200, description = "Retained semantic outcome", body = crate::domains::operations::OperationOutcome), ItemMutationOperationErrorResponses))]
+#[utoipa::path(delete, path = "/items/{itemId}", operation_id = "trashItem", tag = "items", params(("itemId" = String, Path), ("If-Match" = String, Header, description = "Strong item version ETag"), ("Idempotency-Key" = String, Header, description = "Required stable Operation ID")), responses((status = 200, description = "Retained semantic outcome", body = crate::domains::operations::OperationOutcome)))]
 pub(super) async fn delete_item(
     State(state): State<AppState>,
     auth: AuthenticatedRequest,
@@ -169,7 +162,6 @@ pub(super) async fn delete_item(
     Path(item_id): Path<String>,
 ) -> Result<Json<OperationOutcome>, ApiError> {
     let expected_version = required_item_version(&headers)?;
-    let client_id = auth.effective_client_id();
     run_item_operation(
         &state,
         &headers,
@@ -178,13 +170,12 @@ pub(super) async fn delete_item(
         ItemOperationEffect::Trash(vault::ItemEffectInput {
             item_id,
             expected_version,
-            client_id,
         }),
     )
     .await
 }
 
-#[utoipa::path(post, path = "/items/{itemId}/restore", operation_id = "restoreItem", tag = "items", params(("itemId" = String, Path), ("If-Match" = String, Header, description = "Strong item version ETag"), ("Idempotency-Key" = String, Header, description = "Required stable Operation ID")), responses((status = 200, description = "Retained semantic outcome", body = crate::domains::operations::OperationOutcome), ItemMutationOperationErrorResponses))]
+#[utoipa::path(post, path = "/items/{itemId}/restore", operation_id = "restoreItem", tag = "items", params(("itemId" = String, Path), ("If-Match" = String, Header, description = "Strong item version ETag"), ("Idempotency-Key" = String, Header, description = "Required stable Operation ID")), responses((status = 200, description = "Retained semantic outcome", body = crate::domains::operations::OperationOutcome)))]
 pub(super) async fn restore_item(
     State(state): State<AppState>,
     auth: AuthenticatedRequest,
@@ -192,7 +183,6 @@ pub(super) async fn restore_item(
     Path(item_id): Path<String>,
 ) -> Result<Json<OperationOutcome>, ApiError> {
     let expected_version = required_item_version(&headers)?;
-    let client_id = auth.effective_client_id();
     run_item_operation(
         &state,
         &headers,
@@ -201,13 +191,12 @@ pub(super) async fn restore_item(
         ItemOperationEffect::Restore(vault::ItemEffectInput {
             item_id,
             expected_version,
-            client_id,
         }),
     )
     .await
 }
 
-#[utoipa::path(post, path = "/items/{itemId}/moves", operation_id = "moveItem", tag = "items", params(("itemId" = String, Path), ("If-Match" = String, Header, description = "Strong item version ETag"), ("Idempotency-Key" = String, Header, description = "Required stable Operation ID")), request_body = MoveItemBody, responses((status = 200, description = "Retained semantic outcome", body = crate::domains::operations::OperationOutcome), ItemMutationOperationErrorResponses))]
+#[utoipa::path(post, path = "/items/{itemId}/moves", operation_id = "moveItem", tag = "items", params(("itemId" = String, Path), ("If-Match" = String, Header, description = "Strong item version ETag"), ("Idempotency-Key" = String, Header, description = "Required stable Operation ID")), request_body = MoveItemBody, responses((status = 200, description = "Retained semantic outcome", body = crate::domains::operations::OperationOutcome)))]
 pub(super) async fn move_item(
     State(state): State<AppState>,
     auth: AuthenticatedRequest,
@@ -216,7 +205,6 @@ pub(super) async fn move_item(
     ApiJsonBytes { value: body, bytes }: ApiJsonBytes<MoveItemBody, ITEM_BODY_LIMIT_BYTES>,
 ) -> Result<Json<OperationOutcome>, ApiError> {
     let expected_version = required_item_version(&headers)?;
-    let client_id = auth.effective_client_id();
     run_item_operation(
         &state,
         &headers,
@@ -228,7 +216,6 @@ pub(super) async fn move_item(
             target_vault_id: body.target_vault_id,
             target_vault_key_version: body.target_vault_key_version,
             expected_version,
-            client_id,
             ciphertext_limit: ITEM_CIPHERTEXT_BYTES as usize,
             encrypted_data: body.encrypted_data,
             encryption_iv: body.encryption_iv,
@@ -254,7 +241,7 @@ pub(super) async fn move_item(
     .await
 }
 
-#[utoipa::path(delete, path = "/items/{itemId}/permanent", operation_id = "permanentlyDeleteItem", tag = "items", params(("itemId" = String, Path), ("If-Match" = String, Header, description = "Strong item version ETag"), ("Idempotency-Key" = String, Header, description = "Required stable Operation ID")), responses((status = 200, description = "Retained semantic outcome", body = crate::domains::operations::OperationOutcome), ItemMutationOperationErrorResponses))]
+#[utoipa::path(delete, path = "/items/{itemId}/permanent", operation_id = "permanentlyDeleteItem", tag = "items", params(("itemId" = String, Path), ("If-Match" = String, Header, description = "Strong item version ETag"), ("Idempotency-Key" = String, Header, description = "Required stable Operation ID")), responses((status = 200, description = "Retained semantic outcome", body = crate::domains::operations::OperationOutcome)))]
 pub(super) async fn permanently_delete_item(
     State(state): State<AppState>,
     auth: AuthenticatedRequest,
@@ -262,7 +249,6 @@ pub(super) async fn permanently_delete_item(
     Path(item_id): Path<String>,
 ) -> Result<Json<OperationOutcome>, ApiError> {
     let expected_version = required_item_version(&headers)?;
-    let client_id = auth.effective_client_id();
     run_item_operation(
         &state,
         &headers,
@@ -271,7 +257,6 @@ pub(super) async fn permanently_delete_item(
         ItemOperationEffect::PermanentlyDelete(vault::ItemEffectInput {
             item_id,
             expected_version,
-            client_id,
         }),
     )
     .await

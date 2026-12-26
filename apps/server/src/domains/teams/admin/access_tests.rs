@@ -4,7 +4,7 @@ use time::{Duration, OffsetDateTime};
 use super::*;
 use crate::db::enums::VaultRole;
 use crate::db::events::hash_token;
-use crate::error::AppErrorCode;
+use crate::shared::error_code::ErrorCode;
 use crate::test_support::{
     assign_user_to_team, seed_item, seed_team, seed_user, seed_vault, seed_vault_key,
     with_api_test_app,
@@ -109,15 +109,9 @@ async fn member_access_reports_team_vaults_and_excludes_personal_ones() {
         )
         .await;
 
-        let access = get_member_access(
-            &app.pool,
-            ADMIN_ID,
-            MemberAccessInput {
-                user_id: MEMBER_ID.to_string(),
-            },
-        )
-        .await
-        .expect("admin should read member access");
+        let access = get_member_access(&app.pool, ADMIN_ID, MEMBER_ID)
+            .await
+            .expect("admin should read member access");
 
         assert_eq!(access.vaults.len(), 1);
         let vault = &access.vaults[0];
@@ -200,9 +194,7 @@ async fn member_access_counts_only_unexpired_active_share_links() {
         let access = get_member_access(
             &app.pool,
             ADMIN_ID,
-            MemberAccessInput {
-                user_id: MEMBER_ID.to_string(),
-            },
+            MEMBER_ID,
         )
         .await
         .expect("admin should read member access");
@@ -260,9 +252,7 @@ async fn member_access_reports_each_device_once_with_masked_ip() {
         let access = get_member_access(
             &app.pool,
             ADMIN_ID,
-            MemberAccessInput {
-                user_id: MEMBER_ID.to_string(),
-            },
+            MEMBER_ID,
         )
         .await
         .expect("admin should read member access");
@@ -282,17 +272,11 @@ async fn member_access_rejects_non_admin_callers() {
     with_api_test_app("access_member_forbidden", |app| async move {
         seed_team_fixture(&app.pool).await;
 
-        let error = get_member_access(
-            &app.pool,
-            MEMBER_ID,
-            MemberAccessInput {
-                user_id: ADMIN_ID.to_string(),
-            },
-        )
-        .await
-        .expect_err("a plain member must not read another member's access");
+        let error = get_member_access(&app.pool, MEMBER_ID, ADMIN_ID)
+            .await
+            .expect_err("a plain member must not read another member's access");
 
-        assert_eq!(error.code, AppErrorCode::Forbidden);
+        assert_eq!(error.code, ErrorCode::Forbidden);
     })
     .await;
 }
@@ -321,15 +305,9 @@ async fn member_access_returns_empty_for_users_outside_the_team() {
         )
         .await;
 
-        let access = get_member_access(
-            &app.pool,
-            ADMIN_ID,
-            MemberAccessInput {
-                user_id: "outsider".to_string(),
-            },
-        )
-        .await
-        .expect("cross-team lookups resolve to an empty footprint, not an error");
+        let access = get_member_access(&app.pool, ADMIN_ID, "outsider")
+            .await
+            .expect("cross-team lookups resolve to an empty footprint, not an error");
 
         assert!(access.vaults.is_empty());
         assert!(access.devices.is_empty());

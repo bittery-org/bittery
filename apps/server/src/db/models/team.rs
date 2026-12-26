@@ -34,20 +34,10 @@ pub struct DbTeamInvitationAcceptRow {
     pub id: String,
     pub team_id: String,
     pub team_name: String,
-    pub team_type: TeamType,
-    pub team_image_key: Option<String>,
     pub email: String,
     pub role: TeamRole,
     pub invited_by_id: String,
     pub expires_at: OffsetDateTime,
-}
-
-#[derive(Clone, Debug, FromRow)]
-pub struct DbTeamUserRow {
-    pub id: String,
-    pub email: String,
-    pub team_id: Option<String>,
-    pub role: TeamRole,
 }
 
 #[derive(Clone, Debug, FromRow)]

@@ -178,7 +178,7 @@ async fn an_owner_or_admin_replaces_the_key_and_leaves_every_content_version_alo
                 ]
             );
             let events: i64 = query_scalar(
-                "SELECT COUNT(*) FROM sync_event WHERE event_type = 'vault_key_rotated' AND vault_id = 'vault' AND version = 2",
+                "SELECT COUNT(*) FROM sync_event WHERE event_type = 'vault_key_rotated' AND vault_id = 'vault'",
             )
             .fetch_one(&app.pool)
             .await

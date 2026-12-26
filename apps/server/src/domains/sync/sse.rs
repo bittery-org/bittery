@@ -21,6 +21,7 @@ use crate::{
         SYNC_STREAM_HEARTBEAT_INTERVAL_MS,
     },
     http::error::ApiError,
+    shared::error_code::ErrorCode,
     AppState,
 };
 
@@ -31,7 +32,11 @@ pub(crate) async fn sync_events(
     session: Option<Extension<VerifiedSession>>,
 ) -> AxumResponse {
     let Some(Extension(session)) = session else {
-        return ApiError::unauthorized("A valid bearer session is required.").into_response();
+        return ApiError::new(
+            ErrorCode::Unauthorized,
+            "A valid bearer session is required.",
+        )
+        .into_response();
     };
     let mut notices = state.sync_pubsub.subscribe();
     let connected = json!({

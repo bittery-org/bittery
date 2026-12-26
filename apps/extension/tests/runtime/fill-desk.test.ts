@@ -5,6 +5,7 @@ import type {
 	ToFillPage,
 	ToFillWindow,
 } from "../../src/runtime/fill-messages";
+import { until } from "../until";
 
 const bank = { origin: "https://leine-bank.example", tabId: 7 };
 const wish = { ...bank, accountId: "a", itemId: "bank", isForeign: false };
@@ -45,6 +46,8 @@ function port<Received>() {
 function setUp(
 	answer: () => Promise<unknown> = async () => values,
 	hasMore = false,
+	/** Whatever ends by itself takes as long as in the browser, unless a test waits for it. */
+	times: { pageAnswersMs?: number; stepsForMs?: number } = {},
 ) {
 	const asked: unknown[] = [];
 	const next: unknown[] = [];
@@ -66,7 +69,7 @@ function setUp(
 			tab.looks += 1;
 			return tab;
 		},
-		{ pageAnswersMs: 30, lookEveryMs: 5, stepsForMs: 200 },
+		{ lookEveryMs: 5, ...times },
 	);
 	const window = port<ToFillWindow>();
 	desk.serveWindow(window.port);
@@ -164,9 +167,9 @@ test("a choice ends with its window and after a short time", async () => {
 	closed.window.leave();
 	expect(closed.page().end.isClosed).toBe(true);
 
-	const late = setUp();
+	const late = setUp(undefined, false, { pageAnswersMs: 30 });
 	await late.window.say(wish);
-	await new Promise((resolve) => setTimeout(resolve, 40));
+	await until(() => late.window.received.length > 1);
 	expect(late.window.received).toEqual(["ready", "nothing"]);
 	expect(late.page().end.isClosed).toBe(true);
 });
@@ -211,7 +214,7 @@ test("Core hears of another website even when that has no field, and it can end 
 	await page().say(wanted);
 	later.hasMore = false;
 	tab.address = "https://other.example/advert";
-	await new Promise((resolve) => setTimeout(resolve, 40));
+	await until(() => next.length);
 	expect(next).toMatchObject([
 		{ address: "https://other.example", wanted: [], userName: null },
 	]);
@@ -219,17 +222,18 @@ test("Core hears of another website even when that has no field, and it can end 
 });
 
 test("another tab gets no step, and after the time nobody does", async () => {
-	const { next, window, page } = setUp(undefined, true);
+	const { next, window, page } = setUp(undefined, true, { stepsForMs: 50 });
 	await window.say(wish);
 	await page().say(wanted);
 	expect(page({ ...bank, tabId: 8 }).end.isClosed).toBe(true);
-	await new Promise((resolve) => setTimeout(resolve, 260));
-	expect(page().end.isClosed).toBe(true);
+	await until(() => page().end.isClosed);
 	expect(next).toEqual([]);
 });
 
 test("somebody shows the fields while the window closes, and only in this page", async () => {
-	const { asked, window, page, desk } = setUp();
+	const { asked, window, page, desk } = setUp(undefined, false, {
+		pageAnswersMs: 30,
+	});
 	await window.say({ ...wish, points: true });
 	expect(window.received).toEqual(["ready"]);
 	window.leave();

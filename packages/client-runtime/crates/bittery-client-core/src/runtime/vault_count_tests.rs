@@ -57,6 +57,46 @@ async fn everything_that_goes_with_a_vault_is_counted() {
     assert!(device.request(request).await.is_err());
 }
 
+/// The Server has the Import, and only the answer is lost. Whoever confirms a number that is too large deletes what
+/// others put into the Vault meanwhile.
+#[tokio::test]
+async fn an_import_that_has_arrived_is_not_counted_twice() {
+    let server = TestServer::new();
+    for vault_id in [HOME, WORK] {
+        server.add_vault(vault_id, Holds::AsOwner);
+    }
+    let device = TestRuntime::start(&server).await;
+    server.state().lose_replies = 1;
+    let work = device.accept(import(HOME, &["One", "Two"])).await;
+    device.settle().await;
+    server.state().writes_fail = true;
+    server.hint();
+    device.wait_a_while().await;
+    assert_eq!(device.items().len(), 2);
+    assert_eq!(count(&device, HOME).await, (2, 0));
+
+    let [one, two] = &work.item_ids[..] else {
+        panic!("two Items were imported")
+    };
+    device.accept(move_item(one, WORK)).await;
+    assert_eq!(count(&device, HOME).await, (1, 0));
+    assert_eq!(count(&device, WORK).await, (1, 0));
+
+    // Somebody else erases the other one.
+    server.change(|state| {
+        state.items.retain(|item| item.id != *two);
+        state.event("item_permanently_deleted", "item", two, Some(HOME));
+    });
+    device.wait_a_while().await;
+    assert_eq!(count(&device, HOME).await, (0, 0));
+    // Once the answers arrive, nothing changes any more.
+    server.state().writes_fail = false;
+    device.deliver().await;
+    device.wait_a_while().await;
+    assert_eq!(count(&device, HOME).await, (0, 0));
+    assert_eq!(count(&device, WORK).await, (1, 0));
+}
+
 fn delete(vault_id: &str, (items, trashed): (u32, u32)) -> RuntimeRequest {
     RuntimeRequest::DeleteVault {
         account_id: account(),

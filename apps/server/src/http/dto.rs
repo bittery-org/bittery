@@ -3,27 +3,16 @@ use std::fmt;
 use serde::{de, Deserialize, Deserializer, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
-use crate::{domains, shapes::success_shape};
+use crate::shared::error_code::ErrorCode;
 
-use super::error_code::ErrorCode;
-
-pub use super::limits::{
-    BULK_IMPORT_BYTES, BULK_IMPORT_ITEMS, DEFAULT_AUDIT_EVENTS, DEFAULT_PAGE_SIZE,
-    ENCRYPTED_VAULT_KEY_BYTES, ICON_MAX_CHARS, ITEM_CIPHERTEXT_BYTES, MAX_AUDIT_EVENTS,
-    MAX_AUDIT_SEARCH_BYTES, MAX_BATCH_ITEMS, MAX_CAPABILITIES, MAX_PAGE_SIZE, NAME_MAX_CHARS,
-    NAME_MIN_CHARS, SHORT_FORM_MAX_CHARS, SHORT_FORM_MIN_CHARS, SUPPORTED_MAJORS,
+pub(crate) use super::limits::{
+    BULK_IMPORT_BYTES, BULK_IMPORT_ITEMS, DEFAULT_PAGE_SIZE, ITEM_CIPHERTEXT_BYTES, MAX_PAGE_SIZE,
 };
 
 pub const API_MAJOR: u16 = 1;
 
-/// One `#[derive]` + `#[serde]` recipe per DTO direction, so a request DTO cannot
-/// accidentally ship without `deny_unknown_fields` and a response DTO cannot ship
-/// without `camelCase`. `auth.rs` and `team.rs` each carried their own copy; the
-/// only difference was visibility, and nothing needs these to be module-private.
-///
-/// `mod.rs`'s `every_schema_type_name_is_declared_once` scans for the literal
-/// `request_dto!(`/`response_dto!(` prefixes, so the invocation form has to stay
-/// `name {` / `name from Source {`.
+/// One `#[derive]` + `#[serde]` recipe per DTO direction, so a request DTO cannot accidentally ship
+/// without `deny_unknown_fields` and a response DTO cannot ship without `camelCase`.
 macro_rules! request_dto {
     ($name:ident { $($(#[$meta:meta])* $field:ident: $type:ty),* $(,)? }) => {
         #[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
@@ -40,19 +29,6 @@ macro_rules! response_dto {
         #[serde(rename_all = "camelCase")]
         pub(crate) struct $name {
             $($(#[$meta])* pub(crate) $field: $type),*
-        }
-    };
-    ($name:ident from $source:ty { $($(#[$meta:meta])* $field:ident: $type:ty),* $(,)? }) => {
-        #[derive(Debug, serde::Serialize, utoipa::ToSchema)]
-        #[serde(rename_all = "camelCase")]
-        pub(crate) struct $name {
-            $($(#[$meta])* pub(crate) $field: $type),*
-        }
-
-        impl From<$source> for $name {
-            fn from(value: $source) -> Self {
-                Self { $($field: value.$field),* }
-            }
         }
     };
 }
@@ -182,10 +158,6 @@ impl DecimalString {
             Err(DecimalStringError)
         }
     }
-
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
 }
 
 impl From<u64> for DecimalString {
@@ -254,39 +226,22 @@ pub struct ProblemDetails {
     pub instance: String,
     pub request_id: String,
     pub retryable: bool,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    #[schema(max_items = 100)]
-    pub errors: Vec<ProblemFieldError>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct ProblemFieldError {
-    pub pointer: String,
-    pub code: String,
 }
 
 // The bare acknowledgement every "nothing else to report" endpoint returns. utoipa keys components
 // by the type's short name, so the four per-module copies this replaces were one component, and the
 // three that lost the merge were published as whichever copy happened to be merged last.
-success_shape!(wire_struct {
-    #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    pub struct SuccessResponse
-});
-success_shape!(shape_from { domains::shares::SuccessResponse => SuccessResponse });
-success_shape!(shape_from { domains::teams::SuccessResponse => SuccessResponse });
-success_shape!(shape_from { domains::vaults::SuccessResponse => SuccessResponse });
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct SuccessResponse {
+    pub success: bool,
+}
 
 #[cfg(test)]
 mod tests {
     use serde::Deserialize;
     use serde_json::json;
 
-    use super::{
-        ApiMetadata, DecimalString, ErrorCode, PageRequest, PatchField, ProblemDetails,
-        ProblemFieldError,
-    };
+    use super::{ApiMetadata, DecimalString, ErrorCode, PageRequest, PatchField, ProblemDetails};
 
     /// Strangers may ask for this, so whoever adds something here tells everybody.
     #[test]
@@ -321,35 +276,27 @@ mod tests {
     #[test]
     fn problem_details_use_the_stable_wire_shape() {
         let problem = ProblemDetails {
-            problem_type: "https://bittery.com/problems/version-conflict".to_string(),
-            title: "Version conflict".to_string(),
-            status: 412,
-            code: ErrorCode::VersionConflict,
-            detail: "The item changed after it was loaded.".to_string(),
+            problem_type: "https://bittery.com/problems/operation-id-reused".to_string(),
+            title: "Unprocessable request".to_string(),
+            status: 422,
+            code: ErrorCode::OperationIdReused,
+            detail: "This Operation ID belongs to another request.".to_string(),
             instance: "urn:bittery:request:request-1".to_string(),
             request_id: "request-1".to_string(),
             retryable: false,
-            errors: vec![ProblemFieldError {
-                pointer: "/expectedVersion".to_string(),
-                code: "STALE_VERSION".to_string(),
-            }],
         };
 
         assert_eq!(
             serde_json::to_value(problem).expect("problem details should serialize"),
             json!({
-                "type": "https://bittery.com/problems/version-conflict",
-                "title": "Version conflict",
-                "status": 412,
-                "code": "VERSION_CONFLICT",
-                "detail": "The item changed after it was loaded.",
+                "type": "https://bittery.com/problems/operation-id-reused",
+                "title": "Unprocessable request",
+                "status": 422,
+                "code": "OPERATION_ID_REUSED",
+                "detail": "This Operation ID belongs to another request.",
                 "instance": "urn:bittery:request:request-1",
                 "requestId": "request-1",
                 "retryable": false,
-                "errors": [{
-                    "pointer": "/expectedVersion",
-                    "code": "STALE_VERSION",
-                }],
             })
         );
     }
@@ -392,7 +339,7 @@ mod tests {
         assert_eq!(
             serde_json::from_value::<DecimalString>(json!("-12"))
                 .unwrap()
-                .as_str(),
+                .0,
             "-12"
         );
     }

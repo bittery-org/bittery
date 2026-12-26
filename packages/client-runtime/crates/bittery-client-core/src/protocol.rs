@@ -1416,8 +1416,6 @@ impl fmt::Debug for OwnShareLink {
 pub struct ShareAccessLog {
     pub id: String,
     pub accessed_by_email: Option<String>,
-    pub ip_address: Option<String>,
-    pub user_agent: Option<String>,
     pub success: bool,
     /// Refusals for the same reason within an hour are one entry. This says how many they were.
     #[cfg_attr(feature = "generators", schemars(schema_with = "plain_i32_schema"))]
@@ -3760,6 +3758,8 @@ pub enum RuntimeErrorCode {
     VaultKeyUnconfirmed,
     /// New credentials have to reach every Vault, and Travel mode hides some.
     TravelModeOn,
+    /// A file can have 100 MB at most. Nothing of it was read or sent.
+    FileTooLarge,
     SizeRejected,
     SourceFailure,
     SinkFailure,

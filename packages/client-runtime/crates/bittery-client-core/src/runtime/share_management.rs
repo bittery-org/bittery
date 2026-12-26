@@ -159,8 +159,6 @@ impl From<server_contract::ShareAccessLogResponse> for ShareAccessLog {
         Self {
             id: value.id,
             accessed_by_email: value.accessed_by_email,
-            ip_address: value.ip_address,
-            user_agent: value.user_agent,
             success: value.success,
             tries: value.tries,
             accessed_at: value.accessed_at,

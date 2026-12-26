@@ -14,8 +14,9 @@ RUN apt-get update \
 
 WORKDIR /app/apps/server
 
-COPY apps/server/Cargo.toml apps/server/Cargo.lock ./
+COPY apps/server/Cargo.toml apps/server/Cargo.lock apps/server/build.rs ./
 COPY apps/server/src ./src
+COPY apps/server/migrations ./migrations
 # No database reachable here, so the SQLx query macros read the committed metadata instead.
 COPY apps/server/.sqlx ./.sqlx
 COPY packages/crypto/core/Cargo.toml /app/packages/crypto/core/Cargo.toml
@@ -36,13 +37,10 @@ WORKDIR /app
 
 RUN groupadd --system --gid 10001 bittery \
 	&& useradd --system --uid 10001 --gid 10001 --home-dir /home/bittery --create-home bittery \
-	&& mkdir -p /app/migrations \
 	&& chown -R 10001:10001 /app /home/bittery
 
 COPY --from=builder --chown=10001:10001 /app/apps/server/target/release/bittery-server ./bittery-server
-COPY --chown=10001:10001 apps/server/migrations ./migrations
 
-ENV MIGRATIONS_FOLDER=/app/migrations
 ENV NODE_ENV=production
 ENV PORT=3000
 

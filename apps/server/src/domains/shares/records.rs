@@ -16,7 +16,7 @@ pub async fn load_share_links_for_item(
     created_by: Option<&str>,
 ) -> Result<Vec<DbShareLinkRow>, AppError> {
     query_as::<_, DbShareLinkRow>(
-		"SELECT sl.id, sl.item_id, sl.created_by_id, sl.status::text AS status, sl.access_mode::text AS access_mode, sl.is_one_time_use, sl.access_count, sl.max_access_count, sl.expires_at, sl.created_at, sl.last_accessed_at, sl.allowed_email, i.vault_id FROM share_link sl INNER JOIN item i ON i.id = sl.item_id WHERE sl.item_id = $1 AND ($2::text IS NULL OR sl.created_by_id = $2) ORDER BY (sl.status = 'active' AND sl.expires_at > now()) DESC, sl.created_at DESC, sl.id LIMIT $3",
+		"SELECT sl.id, sl.item_id, sl.status::text AS status, sl.access_mode::text AS access_mode, sl.is_one_time_use, sl.access_count, sl.max_access_count, sl.expires_at, sl.created_at, sl.last_accessed_at, sl.allowed_email FROM share_link sl INNER JOIN item i ON i.id = sl.item_id WHERE sl.item_id = $1 AND ($2::text IS NULL OR sl.created_by_id = $2) ORDER BY (sl.status = 'active' AND sl.expires_at > now()) DESC, sl.created_at DESC, sl.id LIMIT $3",
 	)
 	.bind(item_id)
 	.bind(created_by)
@@ -35,7 +35,7 @@ pub async fn load_own_open_share_links(
 ) -> Result<Vec<DbShareLinkRow>, AppError> {
     let (cursor_timestamp, cursor_id) = cursor.unzip();
     query_as::<_, DbShareLinkRow>(
-        "SELECT sl.id, sl.item_id, sl.created_by_id, sl.status::text AS status, sl.access_mode::text AS access_mode, sl.is_one_time_use, sl.access_count, sl.max_access_count, sl.expires_at, sl.created_at, sl.last_accessed_at, sl.allowed_email, i.vault_id FROM share_link sl INNER JOIN item i ON i.id = sl.item_id INNER JOIN vault_key vk ON vk.vault_id = i.vault_id AND vk.user_id = sl.created_by_id WHERE sl.created_by_id = $1 AND sl.status = 'active' AND sl.expires_at > now() AND stays_with($1, i.vault_id) AND ($2::timestamptz IS NULL OR (sl.created_at, sl.id) < ($2, $3)) ORDER BY sl.created_at DESC, sl.id DESC LIMIT $4",
+        "SELECT sl.id, sl.item_id, sl.status::text AS status, sl.access_mode::text AS access_mode, sl.is_one_time_use, sl.access_count, sl.max_access_count, sl.expires_at, sl.created_at, sl.last_accessed_at, sl.allowed_email FROM share_link sl INNER JOIN item i ON i.id = sl.item_id INNER JOIN vault_key vk ON vk.vault_id = i.vault_id AND vk.user_id = sl.created_by_id WHERE sl.created_by_id = $1 AND sl.status = 'active' AND sl.expires_at > now() AND stays_with($1, i.vault_id) AND ($2::timestamptz IS NULL OR (sl.created_at, sl.id) < ($2, $3)) ORDER BY sl.created_at DESC, sl.id DESC LIMIT $4",
     )
     .bind(user_id)
     .bind(cursor_timestamp)
@@ -53,7 +53,7 @@ pub async fn load_public_share_link_by_token(
     token: &str,
 ) -> Result<Option<DbPublicShareLinkRow>, AppError> {
     query_as::<_, DbPublicShareLinkRow>(
-		"SELECT sl.id, sl.status::text AS status, sl.access_mode::text AS access_mode, sl.is_one_time_use, sl.access_count, sl.max_access_count, sl.expires_at, sl.allowed_email, CASE WHEN sl.shows_sender THEN u.name END AS sender_name FROM share_link sl INNER JOIN \"user\" u ON u.id = sl.created_by_id WHERE sl.token_hash = $1 LIMIT 1",
+		"SELECT sl.id, sl.status::text AS status, sl.access_mode::text AS access_mode, sl.is_one_time_use, sl.expires_at, sl.allowed_email, CASE WHEN sl.shows_sender THEN u.name END AS sender_name FROM share_link sl INNER JOIN \"user\" u ON u.id = sl.created_by_id WHERE sl.token_hash = $1 LIMIT 1",
 	)
 	.bind(hash_token(token))
 	.fetch_optional(pool)
@@ -97,7 +97,7 @@ pub async fn log_share_access<'e>(
     refusal: Option<&str>,
 ) -> Result<(), AppError> {
     query(
-		"INSERT INTO share_access_log (id, share_link_id, accessed_by_email, ip_address, user_agent, success, failure_reason, accessed_at) VALUES ($1, $2, $3, NULL, NULL, $4, $5, $6)",
+		"INSERT INTO share_access_log (id, share_link_id, accessed_by_email, success, failure_reason, accessed_at) VALUES ($1, $2, $3, $4, $5, $6)",
 	)
 	.bind(generate_resource_id("share_access"))
 	.bind(share_link_id)
@@ -149,7 +149,7 @@ pub async fn load_share_access_logs(
     let cursor_timestamp = cursor.as_ref().map(|(timestamp, _)| *timestamp);
     let cursor_id = cursor.as_ref().map(|(_, id)| id.as_str());
     query_as::<_, DbShareAccessLogRow>(
-		"SELECT id, accessed_by_email, ip_address, user_agent, success, failure_reason, tries, accessed_at FROM share_access_log WHERE share_link_id = $1 AND ($2::timestamptz IS NULL OR (accessed_at, id) < ($2, $3)) ORDER BY accessed_at DESC, id DESC LIMIT $4",
+		"SELECT id, accessed_by_email, success, failure_reason, tries, accessed_at FROM share_access_log WHERE share_link_id = $1 AND ($2::timestamptz IS NULL OR (accessed_at, id) < ($2, $3)) ORDER BY accessed_at DESC, id DESC LIMIT $4",
 	)
 	.bind(share_link_id)
 	.bind(cursor_timestamp)

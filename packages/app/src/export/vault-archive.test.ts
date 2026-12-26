@@ -202,7 +202,7 @@ async function fixture(...fileNames: string[]) {
 					},
 				},
 			}),
-		answerDownload: (number = 0) =>
+		answerDownload: (number = 0, bytes = attachmentBytes) =>
 			transport.answer(
 				{
 					type: "succeeded",
@@ -212,7 +212,7 @@ async function fixture(...fileNames: string[]) {
 						attachmentId: `attachment-${number}`,
 					},
 				},
-				new Blob([attachmentBytes]),
+				new Blob([bytes]),
 			),
 		close: async () => {
 			for (const release of releases) release();
@@ -312,18 +312,54 @@ test("contains the bytes of each file once, and says which Item they belong to",
 	}
 });
 
-test("an unauthenticated or failed Attachment never produces a completed partial archive", async () => {
-	const f = await fixture("../résumé.bin");
+test("two files with one name are both there, each with its own bytes", async () => {
+	const f = await fixture("scan.pdf", "scan.pdf");
+	try {
+		const exporting = f.export();
+		await f.transport.settled();
+		f.answerExport();
+		for (const number of [0, 1]) {
+			await f.transport.settled();
+			f.answerDownload(number, new Uint8Array([number, 7]));
+		}
+		const zip = await JSZip.loadAsync(await (await exporting).arrayBuffer());
+		for (const number of [0, 1])
+			expect([
+				...(await requiredEntry(
+					zip,
+					`files/item-0/${number + 1}-scan.pdf`,
+				).async("uint8array")),
+			]).toEqual([number, 7]);
+	} finally {
+		await f.close();
+	}
+});
+
+test("nobody gets an archive with only some of the files", async () => {
+	const f = await fixture("contract.pdf", "film.mov");
 	try {
 		const exporting = f.export();
 		const rejected = exporting.catch((error: unknown) => error);
+		await f.transport.settled();
 		f.answerExport();
+		await f.transport.settled();
+		f.answerDownload(0);
+		await f.transport.settled();
+		const [second] = f.transport.pendingRequests();
+		expect(second?.request).toMatchObject({
+			type: "downloadAttachment",
+			attachmentId: "attachment-1",
+		});
 		f.transport.answer({
 			type: "failed",
 			value: { code: "RETRYABLE_TRANSPORT", message: "download failed" },
 		});
-		expect(await rejected).toBeInstanceOf(Error);
-		expect(f.stages()).not.toContain("completed");
+		expect(await rejected).toMatchObject({ code: "RETRYABLE_TRANSPORT" });
+		expect(f.progress.at(-1)).toMatchObject({
+			stage: "downloading-files",
+			processedAttachments: 1,
+		});
+		expect(f.transport.pendingRequests()).toEqual([]);
 	} finally {
 		await f.close();
 	}

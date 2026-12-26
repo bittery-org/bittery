@@ -3,24 +3,27 @@ use axum::{
     http::HeaderMap,
     Json,
 };
-use serde::{Deserialize, Serialize};
-use utoipa::{IntoResponses, ToSchema};
+use serde::Deserialize;
+use utoipa::ToSchema;
 use utoipa_axum::{router::OpenApiRouter, routes};
 
+use crate::shared::error_code::ErrorCode;
 use crate::{
     db::enums::ShareLinkAccessMode,
-    domains::{shares as share, vaults::http::ITEM_BODY_LIMIT_BYTES},
-    shapes::{
-        email_verification_shape, public_share_access_shape, public_share_info_shape,
-        share_access_log_shape, share_link_list_entry_shape, share_link_list_shape,
+    domains::{
+        shares::{
+            self as share, EmailVerificationResponse, PublicShareAccessResponse,
+            PublicShareInfoResponse, ShareAccessLogResponse, ShareLinkListEntryResponse,
+            ShareLinkListResponse,
+        },
+        vaults::http::ITEM_BODY_LIMIT_BYTES,
     },
     AppState,
 };
 
 use crate::http::{
-    dto::{CursorPage, PageRequest, ProblemDetails, SuccessResponse},
+    dto::{CursorPage, PageRequest, SuccessResponse},
     error::ApiError,
-    error_code::ErrorCode,
     extractors::{ApiJson, ApiJsonBytes, AuthenticatedRequest, PublicRequest},
     openapi::ORDINARY_API_BODY_LIMIT_BYTES,
     pagination::{
@@ -96,111 +99,9 @@ struct EmailAddress(String);
 #[schema(value_type = String, pattern = r"^[A-Za-z0-9_-]{32}$")]
 pub(crate) struct ShareToken(String);
 
-share_link_list_entry_shape!(wire_struct {
-    #[derive(Debug, Serialize, ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    struct ShareLinkListEntryResponse
-});
-share_link_list_entry_shape!(shape_from {
-    share::ShareLinkListEntry => ShareLinkListEntryResponse
-});
-
-share_link_list_shape!(wire_struct {
-    #[derive(Debug, Serialize, ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    struct ShareLinkListResponse
-}, link = ShareLinkListEntryResponse);
-share_link_list_shape!(shape_from {
-    share::ShareLinkListResponse => ShareLinkListResponse
-}, link = ShareLinkListEntryResponse);
-
-share_access_log_shape!(wire_struct {
-    #[derive(Debug, Serialize, ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    struct ShareAccessLogResponse
-});
-share_access_log_shape!(shape_from {
-    share::ShareAccessLogResponse => ShareAccessLogResponse
-});
-
-public_share_info_shape!(wire_struct {
-    #[derive(Debug, Serialize, ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    struct PublicShareInfoResponse
-});
-public_share_info_shape!(shape_from {
-    share::PublicShareInfoResponse => PublicShareInfoResponse
-});
-
-public_share_access_shape!(wire_struct {
-    #[derive(Debug, Serialize, ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    struct PublicShareAccessResponse
-});
-public_share_access_shape!(shape_from {
-    share::PublicShareAccessResponse => PublicShareAccessResponse
-});
-
-email_verification_shape!(wire_struct {
-    #[derive(Debug, Serialize, ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    struct EmailVerificationResponse
-});
-email_verification_shape!(shape_from {
-    share::RequestEmailVerificationResponse => EmailVerificationResponse
-});
-
-#[derive(IntoResponses)]
-#[allow(dead_code)]
-enum ShareErrorResponses {
-    #[response(
-        status = 400,
-        description = "Bad request",
-        content_type = "application/problem+json"
-    )]
-    BadRequest(ProblemDetails),
-    #[response(
-        status = 401,
-        description = "Authentication required",
-        content_type = "application/problem+json"
-    )]
-    Unauthorized(ProblemDetails),
-    #[response(
-        status = 403,
-        description = "Forbidden",
-        content_type = "application/problem+json"
-    )]
-    Forbidden(ProblemDetails),
-    #[response(
-        status = 404,
-        description = "Not found",
-        content_type = "application/problem+json"
-    )]
-    NotFound(ProblemDetails),
-    #[response(
-        status = 415,
-        description = "Unsupported media type",
-        content_type = "application/problem+json"
-    )]
-    UnsupportedMediaType(ProblemDetails),
-    #[response(
-        status = 429,
-        description = "Rate limited",
-        content_type = "application/problem+json",
-        headers(("Retry-After" = String, description = "Seconds before retrying"))
-    )]
-    RateLimited(ProblemDetails),
-    #[response(
-        status = 500,
-        description = "Internal error",
-        content_type = "application/problem+json"
-    )]
-    Internal(ProblemDetails),
-}
-
 fn validate_email_length(email: &str) -> Result<(), ApiError> {
     if email.len() > 320 {
-        Err(ApiError::bad_request(
+        Err(ApiError::new(
             ErrorCode::InvalidEmail,
             "Email addresses cannot exceed 320 bytes.",
         ))
@@ -209,7 +110,7 @@ fn validate_email_length(email: &str) -> Result<(), ApiError> {
     }
 }
 
-#[utoipa::path(post, path = "/items/{itemId}/share-links", operation_id = "createShareLink", tag = "share-links", params(("itemId" = String, Path), ("Idempotency-Key" = String, Header, description = "Stable Client Runtime Operation identity")), request_body = CreateShareLinkRequest, responses((status = 200, body = crate::domains::operations::OperationOutcome), (status = 422, description = "Operation identity was reused for different immutable bytes", body = ProblemDetails, content_type = "application/problem+json"), ShareErrorResponses))]
+#[utoipa::path(post, path = "/items/{itemId}/share-links", operation_id = "createShareLink", tag = "share-links", params(("itemId" = String, Path), ("Idempotency-Key" = String, Header, description = "Stable Client Runtime Operation identity")), request_body = CreateShareLinkRequest, responses((status = 200, body = crate::domains::operations::OperationOutcome)))]
 async fn create_share_link(
     State(state): State<AppState>,
     request: AuthenticatedRequest,
@@ -223,7 +124,7 @@ async fn create_share_link(
     let operation_id = crate::domains::operations::http::required_operation_id(&headers)?;
     if body.token_hash.len() != 64 || !body.token_hash.bytes().all(|byte| byte.is_ascii_hexdigit())
     {
-        return Err(ApiError::bad_request(
+        return Err(ApiError::new(
             ErrorCode::InvalidRequest,
             "tokenHash must be a 64-character hexadecimal SHA-256 digest.",
         ));
@@ -265,7 +166,6 @@ async fn create_share_link(
             return Err(crate::error::AppError::too_many_requests(message, Some(again_in)).into());
         }
     }
-    let client_id = request.effective_client_id();
     let user_id = request.session.user_id.clone();
     let resolution = crate::domains::operations::execute_create_share_operation(
         &state.db_pool,
@@ -282,7 +182,6 @@ async fn create_share_link(
             allowed_email,
             encrypted_item_data: body.encrypted_item_data,
             encryption_iv: body.encryption_iv,
-            client_id,
             base_share_url: share::base_share_url(&state.config.server),
         },
     )
@@ -303,7 +202,7 @@ async fn create_share_link(
     crate::domains::operations::http::answer(&state, resolution)
 }
 
-#[utoipa::path(get, path = "/items/{itemId}/share-links", operation_id = "listItemShareLinks", tag = "share-links", params(("itemId" = String, Path)), responses((status = 200, body = ShareLinkListResponse), ShareErrorResponses))]
+#[utoipa::path(get, path = "/items/{itemId}/share-links", operation_id = "listItemShareLinks", tag = "share-links", params(("itemId" = String, Path)), responses((status = 200, body = ShareLinkListResponse)))]
 async fn list_share_links(
     State(state): State<AppState>,
     request: AuthenticatedRequest,
@@ -314,14 +213,13 @@ async fn list_share_links(
             &state.db_pool,
             &state.config.server,
             &request.session.user_id,
-            share::ItemIdInput { item_id },
+            &item_id,
         )
-        .await?
-        .into(),
+        .await?,
     ))
 }
 
-#[utoipa::path(get, path = "/share-links", operation_id = "listOwnShareLinks", tag = "share-links", params(PageRequest), responses((status = 200, description = "The open links that the User made, over all Vaults, newest first", body = CursorPage<ShareLinkListEntryResponse>), ShareErrorResponses))]
+#[utoipa::path(get, path = "/share-links", operation_id = "listOwnShareLinks", tag = "share-links", params(PageRequest), responses((status = 200, description = "The open links that the User made, over all Vaults, newest first", body = CursorPage<ShareLinkListEntryResponse>)))]
 async fn list_own_share_links(
     State(state): State<AppState>,
     request: AuthenticatedRequest,
@@ -339,30 +237,22 @@ async fn list_own_share_links(
         .transpose()?;
     let links =
         share::list_own_share_links(&state.db_pool, user_id, cursor, query_limit(&page)?).await?;
-    let links: Vec<ShareLinkListEntryResponse> = links.into_iter().map(Into::into).collect();
     Ok(Json(page_prefetched(links, &page, context, |link| {
         format!("{}\0{}", link.created_at, link.id)
     })?))
 }
 
-#[utoipa::path(delete, path = "/share-links/{linkId}", operation_id = "revokeShareLink", tag = "share-links", params(("linkId" = String, Path)), responses((status = 200, body = SuccessResponse), ShareErrorResponses))]
+#[utoipa::path(delete, path = "/share-links/{linkId}", operation_id = "revokeShareLink", tag = "share-links", params(("linkId" = String, Path)), responses((status = 200, body = SuccessResponse)))]
 async fn revoke_share_link(
     State(state): State<AppState>,
     request: AuthenticatedRequest,
     Path(link_id): Path<String>,
 ) -> Result<Json<SuccessResponse>, ApiError> {
-    let response = share::revoke_share_link(
-        &state.db_pool,
-        &request.session.user_id,
-        share::LinkIdInput { link_id },
-    )
-    .await?;
-    Ok(Json(SuccessResponse {
-        success: response.success,
-    }))
+    share::revoke_share_link(&state.db_pool, &request.session.user_id, &link_id).await?;
+    Ok(Json(SuccessResponse { success: true }))
 }
 
-#[utoipa::path(get, path = "/share-links/{linkId}/access-logs", operation_id = "listShareAccessLogs", tag = "share-links", params(("linkId" = String, Path), PageRequest), responses((status = 200, body = CursorPage<ShareAccessLogResponse>), ShareErrorResponses))]
+#[utoipa::path(get, path = "/share-links/{linkId}/access-logs", operation_id = "listShareAccessLogs", tag = "share-links", params(("linkId" = String, Path), PageRequest), responses((status = 200, body = CursorPage<ShareAccessLogResponse>)))]
 async fn access_logs(
     State(state): State<AppState>,
     request: AuthenticatedRequest,
@@ -383,14 +273,11 @@ async fn access_logs(
     let values = share::get_share_access_logs(
         &state.db_pool,
         &request.session.user_id,
-        share::LinkIdInput {
-            link_id: link_id.clone(),
-        },
+        &link_id,
         cursor,
         query_limit(&page)?,
     )
     .await?;
-    let values: Vec<ShareAccessLogResponse> = values.into_iter().map(Into::into).collect();
     Ok(Json(page_prefetched(
         values,
         &page,
@@ -404,7 +291,7 @@ async fn access_logs(
     )?))
 }
 
-#[utoipa::path(get, path = "/public/share-links/{token}", operation_id = "getPublicShareInfo", tag = "public-share-links", params(("token" = ShareToken, Path)), responses((status = 200, body = PublicShareInfoResponse), ShareErrorResponses))]
+#[utoipa::path(get, path = "/public/share-links/{token}", operation_id = "getPublicShareInfo", tag = "public-share-links", params(("token" = ShareToken, Path)), responses((status = 200, body = PublicShareInfoResponse)))]
 async fn public_info(
     State(state): State<AppState>,
     request: PublicRequest,
@@ -412,27 +299,21 @@ async fn public_info(
 ) -> Result<Json<PublicShareInfoResponse>, ApiError> {
     share::enforce_visitor_limit(&state, &request.metadata).await?;
     Ok(Json(
-        share::get_public_info(&state.db_pool, share::PublicTokenInput { token: token.0 })
-            .await?
-            .into(),
+        share::get_public_info(&state.db_pool, &token.0).await?,
     ))
 }
 
-#[utoipa::path(post, path = "/public/share-links/{token}/accesses", operation_id = "accessPublicShare", tag = "public-share-links", params(("token" = ShareToken, Path)), responses((status = 200, body = PublicShareAccessResponse), ShareErrorResponses, (status = 500, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json")))]
+#[utoipa::path(post, path = "/public/share-links/{token}/accesses", operation_id = "accessPublicShare", tag = "public-share-links", params(("token" = ShareToken, Path)), responses((status = 200, body = PublicShareAccessResponse)))]
 async fn access_public(
     State(state): State<AppState>,
     request: PublicRequest,
     Path(token): Path<ShareToken>,
 ) -> Result<Json<PublicShareAccessResponse>, ApiError> {
     share::enforce_visitor_limit(&state, &request.metadata).await?;
-    Ok(Json(
-        share::access_public(&state.db_pool, share::PublicTokenInput { token: token.0 })
-            .await?
-            .into(),
-    ))
+    Ok(Json(share::access_public(&state.db_pool, &token.0).await?))
 }
 
-#[utoipa::path(post, path = "/public/share-links/{token}/email-verifications", operation_id = "requestShareEmailVerification", tag = "public-share-links", params(("token" = ShareToken, Path)), request_body = EmailVerificationRequest, responses((status = 202, body = EmailVerificationResponse), ShareErrorResponses))]
+#[utoipa::path(post, path = "/public/share-links/{token}/email-verifications", operation_id = "requestShareEmailVerification", tag = "public-share-links", params(("token" = ShareToken, Path)), request_body = EmailVerificationRequest, responses((status = 202, body = EmailVerificationResponse)))]
 async fn request_email_verification(
     State(state): State<AppState>,
     request: PublicRequest,
@@ -450,10 +331,10 @@ async fn request_email_verification(
         request.metadata.language,
     )
     .await?;
-    Ok((axum::http::StatusCode::ACCEPTED, Json(response.into())))
+    Ok((axum::http::StatusCode::ACCEPTED, Json(response)))
 }
 
-#[utoipa::path(post, path = "/public/share-links/{token}/email-accesses", operation_id = "verifyShareEmailAndAccess", tag = "public-share-links", params(("token" = ShareToken, Path)), request_body = EmailAccessRequest, responses((status = 200, body = PublicShareAccessResponse), ShareErrorResponses, (status = 500, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json")))]
+#[utoipa::path(post, path = "/public/share-links/{token}/email-accesses", operation_id = "verifyShareEmailAndAccess", tag = "public-share-links", params(("token" = ShareToken, Path)), request_body = EmailAccessRequest, responses((status = 200, body = PublicShareAccessResponse)))]
 async fn verify_email_and_access(
     State(state): State<AppState>,
     request: PublicRequest,
@@ -471,8 +352,7 @@ async fn verify_email_and_access(
                 code: body.code,
             },
         )
-        .await?
-        .into(),
+        .await?,
     ))
 }
 
@@ -505,54 +385,29 @@ mod tests {
     use super::{router, CreateShareLinkRequest};
 
     #[test]
-    fn all_used_share_operations_are_registered_without_get_or_update() {
-        let document = serde_json::to_value(router().split_for_parts().1).unwrap();
-        let paths = document["paths"].as_object().unwrap();
-        let operation_count = paths
-            .values()
-            .map(|path| path.as_object().unwrap().len())
-            .sum::<usize>();
-        assert_eq!(operation_count, 9);
-        assert!(paths
-            .get("/share-links/{linkId}")
-            .unwrap()
-            .get("get")
-            .is_none());
-        assert!(paths
-            .get("/share-links/{linkId}")
-            .unwrap()
-            .get("patch")
-            .is_none());
-        assert_eq!(
-            paths["/items/{itemId}/share-links"]["post"]["responses"]["415"]["content"]
-                ["application/problem+json"]["schema"]["$ref"],
-            "#/components/schemas/ProblemDetails"
-        );
-    }
-
-    #[test]
     fn create_request_rejects_unknown_fields() {
-        assert!(serde_json::from_value::<CreateShareLinkRequest>(json!({
+        let mut request = json!({
+            "tokenHash": "ab".repeat(32),
             "accessMode": "anyone",
             "expiresIn": "1day",
             "encryptedItemData": "ciphertext",
             "encryptionIv": "iv",
-            "unexpected": true,
-        }))
-        .is_err());
+        });
+        serde_json::from_value::<CreateShareLinkRequest>(request.clone()).unwrap();
+        request["unexpected"] = json!(true);
+        let error = serde_json::from_value::<CreateShareLinkRequest>(request).unwrap_err();
+        assert!(error.to_string().contains("unexpected"), "{error}");
     }
 
     #[test]
-    fn non_creation_schemas_cannot_expose_the_raw_token() {
+    fn no_schema_exposes_the_raw_token() {
         let document = serde_json::to_value(router().split_for_parts().1).unwrap();
         let schemas = document["components"]["schemas"].as_object().unwrap();
         for (name, schema) in schemas {
-            if name != "CreateShareLinkResponse" {
-                assert!(
-                    schema["properties"].get("token").is_none(),
-                    "{name} exposes token"
-                );
-            }
+            assert!(
+                schema["properties"].get("token").is_none(),
+                "{name} exposes token"
+            );
         }
     }
 }

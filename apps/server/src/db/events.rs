@@ -11,10 +11,7 @@ use time::OffsetDateTime;
 use tokio::sync::Semaphore;
 
 use crate::{
-    db::{
-        enums::{SyncEntityType, SyncEventType},
-        models::DbScopedItemAccessRow,
-    },
+    db::{enums::SyncEventType, models::DbScopedItemAccessRow},
     error::AppError,
     shared::transaction::database_error,
 };
@@ -102,127 +99,80 @@ pub async fn insert_vault_audit_event<'e>(
     Ok(())
 }
 
-/// Insert an audit log entry.
-///
-/// The `metadata` field is optional — when `None`, the column is omitted from the insert.
+/// An entry that is not about a Vault.
 pub async fn insert_audit_event<'e>(
     executor: impl sqlx::Executor<'e, Database = Postgres>,
-    id: &str,
     user_id: &str,
     action: &str,
     entity_type: &str,
     entity_id: &str,
     metadata: Option<Value>,
 ) -> Result<(), AppError> {
-    match metadata {
-        Some(metadata) => {
-            query(
-                "INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, metadata, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7)",
-            )
-            .bind(id)
-            .bind(user_id)
-            .bind(action)
-            .bind(entity_type)
-            .bind(entity_id)
-            .bind(metadata)
-            .bind(OffsetDateTime::now_utc())
-            .execute(executor)
-            .await
-        }
-        None => {
-            query(
-                "INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, created_at) VALUES ($1, $2, $3, $4, $5, $6)",
-            )
-            .bind(id)
-            .bind(user_id)
-            .bind(action)
-            .bind(entity_type)
-            .bind(entity_id)
-            .bind(OffsetDateTime::now_utc())
-            .execute(executor)
-            .await
-        }
-    }
-    .map_err(|e| {
-        tracing::error!(error = %e, "Failed to record audit event");
-        AppError::internal("Failed to record audit event")
-    })?;
+    query("INSERT INTO audit_log (id, user_id, action, entity_type, entity_id, metadata, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7)")
+        .bind(generate_resource_id("audit"))
+        .bind(user_id)
+        .bind(action)
+        .bind(entity_type)
+        .bind(entity_id)
+        .bind(metadata.map(|metadata| metadata.to_string()))
+        .bind(OffsetDateTime::now_utc())
+        .execute(executor)
+        .await
+        .map_err(|error| database_error(error, "Failed to record audit event"))?;
     Ok(())
 }
 
-/// Insert a sync event.
+/// Tells devices that something changed. They ask what is true now, so the event names only what.
 ///
-/// The `metadata` field is optional — when `None`, the column is omitted from the insert.
-#[allow(clippy::too_many_arguments)]
+/// Everybody sees it who is in the Vault when they read, also the devices of whoever wrote it, but nobody
+/// sees a Vault that they left behind on a journey. Five types are only for `user_id`: a deleted Vault,
+/// lost access, Travel mode, an Operation and a Favorite. `VISIBLE` in `sync/records.rs` decides that.
+///
+/// | What happens | Events |
+/// |---|---|
+/// | An Item is created, changed, trashed, restored or deleted for good | `item_*` |
+/// | A file or a share link of an Item is new, or a file is renamed or deleted | `item_updated` |
+/// | An Item moves | `item_moved`, once for each of the two Vaults |
+/// | Items are imported | `items_imported`, once for each batch that is not empty |
+/// | A Vault changes its name, look or type, a role in it, or its former members | `vault_updated` |
+/// | Somebody changes their name or email address | `vault_updated` for each of their Vaults |
+/// | Somebody joins or leaves a Team | `vault_updated` for each Vault that leaves the Team with them |
+/// | Somebody loses a Vault | `vault_member_removed` for the others, `vault_access_revoked` for them |
+/// | A Vault is deleted | `vault_deleted` for its owner, `vault_access_revoked` for each other member |
+/// | Travel mode changes, or a new Vault comes along | `travel_mode_updated` |
+/// | An Operation is applied or refused | `operation_resolved`, after the event of its effect |
 pub async fn insert_sync_event(
     transaction: &mut Transaction<'_, Postgres>,
     event_type: SyncEventType,
     entity_id: &str,
-    entity_type: SyncEntityType,
-    vault_id: &str,
+    vault_id: Option<&str>,
     user_id: &str,
-    version: i32,
-    client_id: Option<&str>,
-    metadata: Option<&str>,
 ) -> Result<(), AppError> {
     lock_sync_event_order(transaction)
         .await
         .map_err(|error| database_error(error, "Failed to serialize sync event order"))?;
-    let id = generate_resource_id("sync");
-    match metadata {
-        Some(metadata) => {
-            query(
-                "INSERT INTO sync_event (id, event_type, entity_id, entity_type, vault_id, user_id, version, client_id, metadata, created_at) VALUES ($1, $2::sync_event_type, $3, $4::sync_entity_type, $5, $6, $7, $8, $9, $10)",
-            )
-            .bind(&id)
-            .bind(event_type)
-            .bind(entity_id)
-            .bind(entity_type)
-            .bind(vault_id)
-            .bind(user_id)
-            .bind(version)
-            .bind(client_id)
-            .bind(metadata)
-            .bind(OffsetDateTime::now_utc())
-            .execute(&mut **transaction)
-            .await
-        }
-        None => {
-            query(
-                "INSERT INTO sync_event (id, event_type, entity_id, entity_type, vault_id, user_id, version, client_id, created_at) VALUES ($1, $2::sync_event_type, $3, $4::sync_entity_type, $5, $6, $7, $8, $9)",
-            )
-            .bind(&id)
-            .bind(event_type)
-            .bind(entity_id)
-            .bind(entity_type)
-            .bind(vault_id)
-            .bind(user_id)
-            .bind(version)
-            .bind(client_id)
-            .bind(OffsetDateTime::now_utc())
-            .execute(&mut **transaction)
-            .await
-        }
-    }
-    .map_err(|e| {
-        tracing::error!(error = %e, "Failed to create sync event");
-        AppError::internal("Failed to create sync event")
-    })?;
+    query("INSERT INTO sync_event (id, event_type, entity_id, entity_type, vault_id, user_id, created_at) VALUES ($1, $2::sync_event_type, $3, $4::sync_entity_type, $5, $6, $7)")
+        .bind(generate_resource_id("sync"))
+        .bind(event_type)
+        .bind(entity_id)
+        .bind(event_type.entity_type())
+        .bind(vault_id)
+        .bind(user_id)
+        .bind(OffsetDateTime::now_utc())
+        .execute(&mut **transaction)
+        .await
+        .map_err(|error| database_error(error, "Failed to create sync event"))?;
     Ok(())
 }
 
 /// The same event for each of these Vaults, in one statement. It is about `entity_id`, or else about the
 /// Vault itself.
-#[allow(clippy::too_many_arguments)]
 pub async fn insert_sync_event_for_vaults(
     transaction: &mut Transaction<'_, Postgres>,
     event_type: SyncEventType,
     entity_id: Option<&str>,
-    entity_type: SyncEntityType,
     vault_ids: &[String],
     user_id: &str,
-    client_id: Option<&str>,
-    metadata: Option<&str>,
 ) -> Result<(), AppError> {
     lock_sync_event_order(transaction)
         .await
@@ -231,77 +181,17 @@ pub async fn insert_sync_event_for_vaults(
         .iter()
         .map(|_| generate_resource_id("sync"))
         .collect();
-    query(
-        "INSERT INTO sync_event (id, event_type, entity_id, entity_type, vault_id, user_id, version, client_id, metadata, created_at) SELECT event.id, $3::sync_event_type, coalesce($4, event.vault_id), $5::sync_entity_type, event.vault_id, $6, 1, $7, $8, $9 FROM unnest($1::text[], $2::text[]) WITH ORDINALITY AS event(id, vault_id, position) ORDER BY event.position",
-    )
-    .bind(&ids)
-    .bind(vault_ids)
-    .bind(event_type)
-    .bind(entity_id)
-    .bind(entity_type)
-    .bind(user_id)
-    .bind(client_id)
-    .bind(metadata)
-    .bind(OffsetDateTime::now_utc())
-    .execute(&mut **transaction)
-    .await
-    .map_err(|error| database_error(error, "Failed to create sync events"))?;
-    Ok(())
-}
-
-/// Insert a user-scoped sync event without a vault association.
-#[allow(clippy::too_many_arguments)]
-pub async fn insert_user_sync_event(
-    transaction: &mut Transaction<'_, Postgres>,
-    event_type: SyncEventType,
-    entity_id: &str,
-    entity_type: SyncEntityType,
-    user_id: &str,
-    version: i32,
-    client_id: Option<&str>,
-    metadata: Option<&str>,
-) -> Result<(), AppError> {
-    lock_sync_event_order(transaction)
+    query("INSERT INTO sync_event (id, event_type, entity_id, entity_type, vault_id, user_id, created_at) SELECT event.id, $3::sync_event_type, coalesce($4, event.vault_id), $5::sync_entity_type, event.vault_id, $6, $7 FROM unnest($1::text[], $2::text[]) WITH ORDINALITY AS event(id, vault_id, position) ORDER BY event.position")
+        .bind(&ids)
+        .bind(vault_ids)
+        .bind(event_type)
+        .bind(entity_id)
+        .bind(event_type.entity_type())
+        .bind(user_id)
+        .bind(OffsetDateTime::now_utc())
+        .execute(&mut **transaction)
         .await
-        .map_err(|error| database_error(error, "Failed to serialize sync event order"))?;
-    let id = generate_resource_id("sync");
-    match metadata {
-        Some(metadata) => {
-            query(
-                "INSERT INTO sync_event (id, event_type, entity_id, entity_type, vault_id, user_id, version, client_id, metadata, created_at) VALUES ($1, $2::sync_event_type, $3, $4::sync_entity_type, NULL, $5, $6, $7, $8, $9)",
-            )
-            .bind(&id)
-            .bind(event_type)
-            .bind(entity_id)
-            .bind(entity_type)
-            .bind(user_id)
-            .bind(version)
-            .bind(client_id)
-            .bind(metadata)
-            .bind(OffsetDateTime::now_utc())
-            .execute(&mut **transaction)
-            .await
-        }
-        None => {
-            query(
-                "INSERT INTO sync_event (id, event_type, entity_id, entity_type, vault_id, user_id, version, client_id, created_at) VALUES ($1, $2::sync_event_type, $3, $4::sync_entity_type, NULL, $5, $6, $7, $8)",
-            )
-            .bind(&id)
-            .bind(event_type)
-            .bind(entity_id)
-            .bind(entity_type)
-            .bind(user_id)
-            .bind(version)
-            .bind(client_id)
-            .bind(OffsetDateTime::now_utc())
-            .execute(&mut **transaction)
-            .await
-        }
-    }
-    .map_err(|e| {
-        tracing::error!(error = %e, "Failed to create sync event");
-        AppError::internal("Failed to create sync event")
-    })?;
+        .map_err(|error| database_error(error, "Failed to create sync events"))?;
     Ok(())
 }
 
@@ -312,7 +202,7 @@ pub async fn load_scoped_item_access(
     item_id: &str,
 ) -> Result<Option<DbScopedItemAccessRow>, AppError> {
     query_as::<_, DbScopedItemAccessRow>(
-        "SELECT i.id AS item_id, i.vault_id, vk.role::text AS role FROM item i INNER JOIN vault_key vk ON vk.vault_id = i.vault_id AND vk.user_id = $1 WHERE i.id = $2 AND stays_with($1, i.vault_id) LIMIT 1",
+        "SELECT i.id AS item_id, vk.role::text AS role FROM item i INNER JOIN vault_key vk ON vk.vault_id = i.vault_id AND vk.user_id = $1 WHERE i.id = $2 AND stays_with($1, i.vault_id) LIMIT 1",
     )
     .bind(actor_user_id)
     .bind(item_id)

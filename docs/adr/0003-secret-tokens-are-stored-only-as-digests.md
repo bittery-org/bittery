@@ -14,9 +14,6 @@ equality on an indexed column.
 **Consequences.** Both migrations are one-way; there is no rollback that restores the
 plaintext. The verification-code migration could not derive digests for existing rows and
 therefore invalidated every live one (short TTLs made that acceptable); the share-link
-migration hashed in place, so distributed URLs kept working. A share token is now disclosed
-exactly once, in the `share.create` response — `share.listByItem` and `share.get` cannot
-return it because the server no longer has it, so a share URL cannot be re-derived after
-creation. `ee105b6a` follows from that: the client returns one assembled `shareUrl` with the
-key in the fragment instead of the parts, since a link that loses its fragment is
-unrecoverable.
+migration hashed in place, so distributed URLs kept working. Only the device that
+made a share link knows its token, because the request that creates the link carries the digest. So the
+Server cannot give anybody the address of a link again, and neither can another device.

@@ -1607,17 +1607,14 @@
         "INVALID_REQUEST",
         "UNSUPPORTED_MEDIA_TYPE",
         "PRECONDITION_REQUIRED",
-        "VERSION_CONFLICT",
         "API_ROUTE_NOT_FOUND",
         "METHOD_NOT_ALLOWED",
-        "SERVICE_UNAVAILABLE",
         "INVALID_QUERY",
         "INVALID_PAGE_LIMIT",
         "INVALID_LIMIT",
         "INVALID_CURSOR",
         "INVALID_IF_MATCH",
         "INVALID_VERSION",
-        "INVALID_ITEM_STATE",
         "INVALID_EMAIL",
         "ACCOUNT_DELETION_CONFIRMATION_MISMATCH",
         "ACCOUNT_DELETION_BLOCKED",
@@ -4816,6 +4813,11 @@
           "description": "New credentials have to reach every Vault, and Travel mode hides some.",
           "type": "string",
           "const": "TRAVEL_MODE_ON"
+        },
+        {
+          "description": "A file can have 100 MB at most. Nothing of it was read or sent.",
+          "type": "string",
+          "const": "FILE_TOO_LARGE"
         }
       ]
     },
@@ -11357,12 +11359,6 @@
         "id": {
           "type": "string"
         },
-        "ipAddress": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
         "success": {
           "type": "boolean"
         },
@@ -11371,20 +11367,12 @@
           "type": "integer",
           "maximum": 2147483647,
           "minimum": -2147483648
-        },
-        "userAgent": {
-          "type": [
-            "string",
-            "null"
-          ]
         }
       },
       "additionalProperties": false,
       "required": [
         "id",
         "accessedByEmail",
-        "ipAddress",
-        "userAgent",
         "success",
         "tries",
         "accessedAt"

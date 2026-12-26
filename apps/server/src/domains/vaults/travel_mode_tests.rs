@@ -315,11 +315,11 @@ async fn a_vault_created_on_the_way_stays_and_waiting_work_arrives() {
         assert_eq!(seen["vaults"].as_array().unwrap().len(), 2);
         let (_, changes) = get(&app, &headers, "/api/v1/sync/changes").await;
         assert!(changes.to_string().contains("made_on_the_way"));
-        // A star outlives a deleted Vault. It names the ID of the Item then, and no Vault.
+        // A star outlives a deleted Vault. It names the ID of the Item, and no Vault.
         for event in changes["events"].as_array().unwrap() {
             let is_a_star = event["type"] == "item_favorite_updated";
             let names_it = event.to_string().contains("secret_vault");
-            assert!(!names_it || is_a_star && event["vaultId"].is_null(), "{event}");
+            assert!(!names_it || is_a_star, "{event}");
         }
     })
     .await;

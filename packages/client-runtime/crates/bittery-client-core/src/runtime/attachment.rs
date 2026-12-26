@@ -696,11 +696,16 @@ impl Upload {
             return Err(size_rejected("Attachment content type is invalid"));
         }
         // The Server counts the encrypted size in the same way, so nobody has to ask it first.
-        let sealed = sealed_size(self.file_size)?;
-        if self.file_size == 0 || sealed > i32::MAX as u64 {
+        if self.file_size > AttachmentUploadBody::MAX_FILE_SIZE as u64 {
+            return Err(RuntimeError::new(
+                RuntimeErrorCode::FileTooLarge,
+                "a file can have 100 MB at most",
+            ));
+        }
+        if self.file_size == 0 {
             return Err(size_rejected("Attachment size is invalid"));
         }
-        Ok(sealed)
+        sealed_size(self.file_size)
     }
 }
 

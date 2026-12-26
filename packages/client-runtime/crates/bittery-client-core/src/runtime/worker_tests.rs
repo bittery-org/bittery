@@ -1019,6 +1019,58 @@ async fn what_somebody_imports_arrives_on_their_other_devices() {
     }
 }
 
+/// After a holiday. One request for each changed Item would take minutes.
+#[tokio::test]
+async fn many_changes_arrive_together_and_none_is_missing() {
+    let device = device().await;
+    let names: Vec<_> = (0..60).map(|number| format!("item-{number}")).collect();
+    for name in &names {
+        device.server.add_item(HOME, name, &login(name));
+    }
+    device.wait_a_while().await;
+    assert_eq!(device.items().len(), 62);
+
+    device.server.state().offline = true;
+    device.accept(device.edit("mail", "Written here")).await;
+    for name in &names {
+        device.server.edit_item(name, &login("Changed"));
+        device.server.edit_item(name, &login("Changed again"));
+    }
+    device.server.change(|state| {
+        state.items.retain(|item| item.id != names[0]);
+        state.event("item_permanently_deleted", "item", &names[0], Some(HOME));
+        let moved = state.items.iter_mut().find(|item| item.id == names[1]);
+        let moved = moved.unwrap();
+        (moved.vault_id, moved.version) = (WORK.into(), moved.version + 1);
+        moved.encryption_version = moved.version;
+        seal_item(
+            moved,
+            &login("Moved"),
+            &crate::test_fixtures::TEST_VAULT_KEY,
+        );
+        state.event("item_moved", "item", &names[1], Some(WORK));
+        state.offline = false;
+    });
+    let before = device.server.state().received.len();
+    device.wait_a_while().await;
+
+    let state = device.server.state();
+    let single = state.received[before..].iter();
+    let single = single.filter(|it| it.method == "GET" && it.path.starts_with("/api/v1/items/"));
+    assert!(single.count() < 10);
+    drop(state);
+    assert_eq!(device.items().len(), 61);
+    assert!(device.item(&names[0]).is_none());
+    assert_eq!(device.item(&names[1]).unwrap().vault_id, WORK);
+    for name in &names[2..] {
+        assert_eq!(title(&device.item(name).unwrap().data), "Changed again");
+    }
+    let mine = device.item("mail").unwrap();
+    assert_eq!(title(&mine.data), "Written here");
+    assert_eq!(mine.status, ItemProjectionStatus::Authoritative);
+    assert!(device.server.contents()["mail"].contains("Written here"));
+}
+
 /// Whoever shows how far an Import is does not have to wait for the refresh behind it.
 #[tokio::test]
 async fn an_import_says_what_the_server_has_before_the_refresh_brings_it() {

@@ -111,7 +111,7 @@ mod tests {
                 (408, ErrorCode::BadRequest),
                 (429, ErrorCode::RateLimited),
                 (500, ErrorCode::InternalError),
-                (503, ErrorCode::ServiceUnavailable),
+                (503, ErrorCode::InternalError),
                 (404, ErrorCode::ApiRouteNotFound),
             ] {
                 assert_eq!(react(&refused(status, code), about), Reaction::Retry);

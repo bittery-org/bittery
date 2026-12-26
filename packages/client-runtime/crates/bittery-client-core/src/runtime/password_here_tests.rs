@@ -156,7 +156,7 @@ async fn what_the_server_refuses_is_not_opened_here() {
     let refused = device.enter_password(PASSWORD).await.unwrap_err();
     assert_eq!(refused.code, RuntimeErrorCode::CredentialsRejected);
 
-    for (status, code) in [(429, "RATE_LIMITED"), (503, "SERVICE_UNAVAILABLE")] {
+    for (status, code) in [(429, "RATE_LIMITED"), (503, "INTERNAL_ERROR")] {
         device.server.state().strange = Some(("login-attempts".into(), problem(status, code)));
         let refused = device.enter_password(PASSWORD).await;
         assert!(refused.is_err(), "{status}");

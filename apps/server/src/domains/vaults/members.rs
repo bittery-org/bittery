@@ -4,16 +4,13 @@ use time::OffsetDateTime;
 
 use super::{
     access::find_vault_access,
-    catalog::{
-        insert_vault_audit_log_with_metadata, insert_vault_member_sync_event,
-        insert_vault_updated_sync_event, DbVaultOwnerAccessRow,
-    },
+    catalog::{insert_vault_audit_log_with_metadata, DbVaultOwnerAccessRow},
     former_members::forget_former_member,
-    AddVaultMemberInput, RemoveVaultMemberInput, SuccessResponse, UpdateVaultMemberRoleInput,
+    AddVaultMemberInput, RemoveVaultMemberInput, UpdateVaultMemberRoleInput,
 };
 use crate::{
     db::enums::{SyncEventType, VaultRole, VaultType},
-    db::events::{begin_sync_event_transaction, generate_resource_id},
+    db::events::{begin_sync_event_transaction, generate_resource_id, insert_sync_event},
     domains::vaults::{
         departure::end_vault_access,
         key::{require_current_vault_key, validate_encrypted_vault_key},
@@ -25,9 +22,8 @@ use crate::{
 pub(crate) async fn update_vault_member_role(
     pool: &PgPool,
     user_id: &str,
-    request_client_id: Option<&str>,
     input: UpdateVaultMemberRoleInput,
-) -> Result<SuccessResponse, AppError> {
+) -> Result<(), AppError> {
     let role = validate_vault_member_role(input.role)?;
     if input.user_id == user_id {
         return Err(AppError::bad_request("Cannot change your own role"));
@@ -41,11 +37,12 @@ pub(crate) async fn update_vault_member_role(
         .execute(&mut *transaction)
         .await
         .map_err(|error| database_error(error, "Failed to update vault member role"))?;
-    insert_vault_updated_sync_event(
+    insert_sync_event(
         &mut transaction,
+        SyncEventType::VaultUpdated,
         &input.vault_id,
+        Some(&input.vault_id),
         user_id,
-        request_client_id,
     )
     .await?;
     insert_vault_audit_log_with_metadata(
@@ -60,15 +57,14 @@ pub(crate) async fn update_vault_member_role(
         .commit()
         .await
         .map_err(|error| database_error(error, "Failed to commit vault member role"))?;
-    Ok(SuccessResponse { success: true })
+    Ok(())
 }
 
 pub(crate) async fn add_vault_member(
     pool: &PgPool,
     user_id: &str,
-    request_client_id: Option<&str>,
     input: AddVaultMemberInput,
-) -> Result<SuccessResponse, AppError> {
+) -> Result<(), AppError> {
     validate_encrypted_vault_key(&input.encrypted_vault_key)?;
     let role = validate_vault_member_role(input.role)?;
     let (mut transaction, actor) = begin_member_change(pool, &input.vault_id, user_id).await?;
@@ -110,14 +106,12 @@ pub(crate) async fn add_vault_member(
         .await
         .map_err(|error| database_error(error, "Failed to settle a waiting Vault"))?;
     forget_former_member(&mut transaction, &input.user_id, &input.vault_id).await?;
-    insert_vault_member_sync_event(
+    insert_sync_event(
         &mut transaction,
         SyncEventType::VaultMemberAdded,
         &input.user_id,
-        &input.vault_id,
+        Some(&input.vault_id),
         user_id,
-        input.client_id.as_deref().or(request_client_id),
-        json!({ "addedUserId": input.user_id, "role": role }),
     )
     .await?;
     insert_vault_audit_log_with_metadata(
@@ -132,16 +126,15 @@ pub(crate) async fn add_vault_member(
         .commit()
         .await
         .map_err(|error| database_error(error, "Failed to commit vault member add"))?;
-    Ok(SuccessResponse { success: true })
+    Ok(())
 }
 
 /// The removed Member loses the Vault at once. Replacing its key is a separate step.
 pub(crate) async fn remove_vault_member(
     pool: &PgPool,
     user_id: &str,
-    client_id: Option<&str>,
     input: RemoveVaultMemberInput,
-) -> Result<SuccessResponse, AppError> {
+) -> Result<(), AppError> {
     if input.user_id == user_id {
         return Err(AppError::bad_request("Cannot remove yourself"));
     }
@@ -152,7 +145,6 @@ pub(crate) async fn remove_vault_member(
         user_id,
         &input.user_id,
         std::slice::from_ref(&input.vault_id),
-        client_id,
     )
     .await?;
     insert_vault_audit_log_with_metadata(
@@ -167,7 +159,7 @@ pub(crate) async fn remove_vault_member(
         .commit()
         .await
         .map_err(|error| database_error(error, "Failed to commit vault member removal"))?;
-    Ok(SuccessResponse { success: true })
+    Ok(())
 }
 
 /// Tells everybody who is in a Vault with this User that something about the User changed. The caller
@@ -175,11 +167,9 @@ pub(crate) async fn remove_vault_member(
 pub(crate) async fn announce_changed_member(
     transaction: &mut Transaction<'_, Postgres>,
     user_id: &str,
-    client_id: Option<&str>,
 ) -> Result<(), AppError> {
-    query("INSERT INTO sync_event (id, event_type, entity_id, entity_type, vault_id, user_id, version, client_id) SELECT 'sync_' || replace(gen_random_uuid()::text, '-', ''), 'vault_updated', vault_id, 'vault', vault_id, $1, 1, $2 FROM vault_key WHERE user_id = $1")
+    query("INSERT INTO sync_event (id, event_type, entity_id, entity_type, vault_id, user_id) SELECT 'sync_' || replace(gen_random_uuid()::text, '-', ''), 'vault_updated', vault_id, 'vault', vault_id, $1 FROM vault_key WHERE user_id = $1")
         .bind(user_id)
-        .bind(client_id)
         .execute(&mut **transaction)
         .await
         .map_err(|error| database_error(error, "Failed to create sync events"))?;
@@ -192,7 +182,7 @@ pub(crate) async fn dismiss_waiting_member(
     user_id: &str,
     vault_id: &str,
     waiting_user_id: &str,
-) -> Result<SuccessResponse, AppError> {
+) -> Result<(), AppError> {
     let mut transaction = begin_managed_vault_change(pool, vault_id, user_id).await?;
     query("DELETE FROM vault_access_waiting WHERE vault_id = $1 AND user_id = $2")
         .bind(vault_id)
@@ -204,7 +194,7 @@ pub(crate) async fn dismiss_waiting_member(
         .commit()
         .await
         .map_err(|error| database_error(error, "Failed to dismiss a waiting member"))?;
-    Ok(SuccessResponse { success: true })
+    Ok(())
 }
 
 /// Takes the Sync order and only then decides whether the User manages this Vault.
@@ -303,7 +293,7 @@ pub(crate) fn validate_vault_member_role(role: VaultRole) -> Result<VaultRole, A
 #[cfg(test)]
 mod tests {
     use super::{validate_vault_member_role, VaultRole};
-    use crate::error::AppErrorCode;
+    use crate::shared::error_code::ErrorCode;
 
     #[test]
     fn validate_vault_member_role_accepts_supported_roles() {
@@ -316,7 +306,7 @@ mod tests {
     fn validate_vault_member_role_rejects_invalid_roles() {
         let error = validate_vault_member_role(VaultRole::Owner).unwrap_err();
 
-        assert_eq!(error.code, AppErrorCode::BadRequest);
+        assert_eq!(error.code, ErrorCode::BadRequest);
         assert_eq!(error.message, "Invalid member role");
     }
 }

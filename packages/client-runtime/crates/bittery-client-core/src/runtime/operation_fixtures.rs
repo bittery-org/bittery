@@ -832,13 +832,10 @@ impl FakeServer {
         let log = self.log.lock().unwrap();
         let since = request.url.split_once("sinceId=history_");
         let since = since.and_then(|(_, rest)| rest.split('&').next()?.parse().ok());
-        let events = log.iter().enumerate().skip(since.unwrap_or(0));
-        let events = events.map(|(place, item_id)| {
+        let events = log.iter().skip(since.unwrap_or(0)).map(|item_id| {
             json!({
-                "id": format!("history_{}", place + 1), "type": "item_updated",
-                "entityType": "item", "entityId": item_id, "userId": USER,
-                "vaultId": TEST_VAULT_ID, "clientId": null, "metadata": null,
-                "timestamp": "0", "version": 1,
+                "type": "item_updated", "entityType": "item", "entityId": item_id,
+                "timestamp": "0",
             })
         });
         completed(

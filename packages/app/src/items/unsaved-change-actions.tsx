@@ -2,6 +2,7 @@ import {
 	creatableVaults,
 	errorText,
 	isCancelled,
+	type RuntimeVaultOption,
 } from "@bittery/client-runtime/presentation";
 import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
@@ -15,6 +16,7 @@ import {
 } from "@bittery/ui";
 import { useState } from "react";
 import { useToast } from "../frame/messages";
+import { DeleteVaultQuestion } from "../vaults/delete-vault-question";
 import { useItems } from "./items-provider";
 
 interface UnsavedChangeActionsProps {
@@ -22,6 +24,8 @@ interface UnsavedChangeActionsProps {
 	operationId: string;
 	/** Whether the person wrote something that exists only here. */
 	hasContent: boolean;
+	/** The Vault that was not deleted, because more was in it than the person knew. */
+	fuller?: RuntimeVaultOption;
 }
 
 /** What a person can do with a change that the Server refused. */
@@ -29,12 +33,14 @@ export function UnsavedChangeActions({
 	accountId,
 	operationId,
 	hasContent,
+	fuller,
 }: UnsavedChangeActionsProps) {
 	const { m } = useI18n();
 	const toast = useToast();
 	const client = useRuntimeClient();
 	const vaults = creatableVaults(useItems().vaults);
 	const [isBusy, setIsBusy] = useState(false);
+	const [isAsking, setIsAsking] = useState(false);
 
 	// The change leaves the page before the answer arrives, and these buttons with it. The request
 	// is not tied to them, or the person would never learn how it ended.
@@ -56,6 +62,24 @@ export function UnsavedChangeActions({
 	const discard = () =>
 		run(() => client.dismissUnsavedChange({ accountId, operationId }));
 
+	if (fuller)
+		return (
+			<div className="flex shrink-0 flex-wrap gap-2">
+				<Button disabled={isBusy} onClick={() => setIsAsking(true)}>
+					{m.unsaved_action_ask_again()}
+				</Button>
+				<Button disabled={isBusy} onClick={discard}>
+					{m.unsaved_action_discard()}
+				</Button>
+				<DeleteVaultQuestion
+					vault={fuller}
+					isOpen={isAsking}
+					wasRefused
+					onAccepted={() => void discard()}
+					onClose={() => setIsAsking(false)}
+				/>
+			</div>
+		);
 	if (!hasContent)
 		return (
 			<Button disabled={isBusy} onClick={discard}>

@@ -671,9 +671,8 @@ impl ServerState {
         // The place in the log, and a part that is another one after a restore.
         let id = format!("{:08}-{}", self.events.len() + 1, self.issued_events);
         self.events.push(json!({
-            "id": id, "type": kind, "entityType": entity, "entityId": entity_id, "userId": USER,
-            "vaultId": vault_id, "clientId": null, "metadata": null,
-            "timestamp": self.now_ms.to_string(), "version": 1
+            "id": id, "type": kind, "entityType": entity, "entityId": entity_id,
+            "vaultId": vault_id, "timestamp": self.now_ms.to_string()
         }));
     }
 
@@ -1196,9 +1195,8 @@ impl ServerState {
         if self.never_ends {
             let number = self.received.len();
             let id = format!("{since}-{number}");
-            let event = json!({ "id": id, "type": "operation_resolved", "entityType": "operation",
-                "entityId": "of-another-device", "userId": USER, "vaultId": null,
-                "clientId": null, "metadata": null, "timestamp": "0", "version": 1 });
+            let event = json!({ "type": "operation_resolved", "entityType": "operation",
+                "entityId": "of-another-device", "timestamp": "0" });
             return completed(
                 200,
                 &json!({ "events": [event], "cursor": { "id": id },
@@ -1223,10 +1221,15 @@ impl ServerState {
         let last = events
             .last()
             .map_or(since, |event| event["id"].as_str().unwrap());
+        // The place and the Vault of an event only decide who hears of it.
+        let shown = events.iter().map(|event| {
+            json!({ "type": event["type"], "entityType": event["entityType"],
+                "entityId": event["entityId"], "timestamp": event["timestamp"] })
+        });
         completed(
             200,
             &json!({
-                "events": events,
+                "events": shown.collect::<Vec<_>>(),
                 "cursor": self.place(last),
                 "hasMore": newer.next().is_some(),
                 "requiresFullRefresh": false,
@@ -1432,7 +1435,7 @@ fn move_files(item: &mut AuthorityItemRecord, body: &Value) {
     item.vault_id = target;
 }
 
-fn seal_item(item: &mut AuthorityItemRecord, content: &ItemDraft, key: &[u8; 32]) {
+pub(super) fn seal_item(item: &mut AuthorityItemRecord, content: &ItemDraft, key: &[u8; 32]) {
     let content = super::create::item_plaintext(content).unwrap();
     let context = seal_scope(&item.vault_id, &item.id, "item", item.encryption_version);
     let sealed = encrypt_with_aad(&content, key, &context).unwrap();

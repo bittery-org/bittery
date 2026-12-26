@@ -168,13 +168,17 @@ export function readSheet(pdf: Buffer): Partial<EmergencyKit> {
 }
 
 /**
- * A Team without members and the link that makes `email` its owner.
+ * A Team without members and the link that brings `email` into it.
  *
  * WHY THIS IS SQL: nobody gets an Account without an Invitation, and in the product
  * only the member of a Team can send one, which would put every test into the
  * same Team. Here each Account gets its own, so no test sees another's.
  */
-export function createInvitation(email: string, teamName: string): string {
+export function createInvitation(
+	email: string,
+	teamName: string,
+	role: "owner" | "member" = "owner",
+): string {
 	const token = nanoid(32);
 	const team = `team_e2e_${nanoid(12)}`;
 	const tokenHash = createHash("sha256").update(token).digest("hex");
@@ -185,7 +189,7 @@ export function createInvitation(email: string, teamName: string): string {
 		INSERT INTO team (id, name, owner_id, type)
 			VALUES ('${team}', '${sqlString(teamName)}', 'user_e2e_founder', 'organization');
 		INSERT INTO team_invitation (id, team_id, email, role, invited_by_id, token_hash, expires_at)
-			VALUES ('invitation_${team}', '${team}', '${sqlString(email)}', 'owner', 'user_e2e_founder', '${tokenHash}', now() + interval '1 day');`,
+			VALUES ('invitation_${team}', '${team}', '${sqlString(email)}', '${role}', 'user_e2e_founder', '${tokenHash}', now() + interval '1 day');`,
 	);
 	return `/invite#${token}`;
 }
@@ -257,16 +261,29 @@ export async function signUp(
 	page: Page,
 	user: TestUser = generateTestUser(),
 ): Promise<TestUser> {
-	const registered = await signUpFromInvite(
-		page,
-		createInvitation(user.email, user.organizationName),
-		user,
-	);
+	const registered = await signUpAs("owner", page, user);
 	const owned = runE2eSql(
 		`UPDATE team SET owner_id = u.id FROM "user" u WHERE u.team_id = team.id AND u.email = '${sqlString(user.email)}'`,
 	);
 	if (owned !== "UPDATE 1")
 		throw new Error(`Expected one team for ${user.email}: ${owned}`);
+	return registered;
+}
+
+/** Somebody whose Account can go. Whoever has a Team stays as long as there are other Accounts. */
+export const signUpMember = (page: Page): Promise<TestUser> =>
+	signUpAs("member", page, generateTestUser());
+
+async function signUpAs(
+	role: "owner" | "member",
+	page: Page,
+	user: TestUser,
+): Promise<TestUser> {
+	const registered = await signUpFromInvite(
+		page,
+		createInvitation(user.email, user.organizationName, role),
+		user,
+	);
 	await page.locator('.app-column a[href="/vaults"]').click();
 	await page.waitForURL("**/vaults");
 	return registered;

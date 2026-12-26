@@ -165,11 +165,7 @@ function LinkLine({
 											? m.share_access_no_often({ count: access.tries })
 											: m.share_access_no()}
 								</b>{" "}
-								{[
-									dayAndTime(access.accessedAt),
-									access.accessedByEmail,
-									access.ipAddress,
-								]
+								{[dayAndTime(access.accessedAt), access.accessedByEmail]
 									.filter(Boolean)
 									.join(", ")}
 							</li>

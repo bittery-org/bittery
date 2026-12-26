@@ -1,11 +1,11 @@
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::json;
 use sqlx::{query, query_as, PgPool};
 use time::OffsetDateTime;
+use utoipa::ToSchema;
 
 use crate::{
-    config::format_timestamp,
-    db::enums::TeamRole,
+    db::enums::{TeamRole, TeamType},
     db::events::{begin_sync_event_transaction, generate_resource_id, insert_audit_event},
     db::models::*,
     domains::{
@@ -13,15 +13,14 @@ use crate::{
         vaults::VAULT_NAME_MAX_CHARS,
     },
     error::AppError,
+    http::dto::DecimalString,
     integrations::storage,
+    shared::format_timestamp,
     shared::transaction::database_error,
 };
 
 use super::requested_vaults::RequestedVault;
-use super::shape::{team_details_shape, team_summary_shape};
 
-#[cfg(test)]
-use super::invitations::validate_token;
 #[cfg(test)]
 use crate::shared::generate_secure_token;
 
@@ -34,53 +33,64 @@ pub(super) struct DbTeamMembershipActorRow {
     pub(super) role: TeamRole,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-#[serde(deny_unknown_fields)]
-pub struct TeamIdInput {
-    pub team_id: String,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone)]
 pub struct UpdateTeamInput {
     pub team_id: String,
     pub name: Option<String>,
 }
 
-team_summary_shape!(service_struct {
-    #[derive(Debug, Clone, Serialize)]
-    #[serde(rename_all = "camelCase")]
-    pub struct TeamSummaryResponse
-}, count = i64);
-
-team_details_shape!(service_struct {
-    #[derive(Debug, Clone, Serialize)]
-    #[serde(rename_all = "camelCase")]
-    pub struct TeamDetailsResponse
-}, count = i64);
-
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct TeamMemberResponse {
+pub(crate) struct TeamSummaryResponse {
+    pub id: String,
+    pub name: String,
+    pub team_type: TeamType,
+    pub owner_id: String,
+    pub role: TeamRole,
+    pub member_count: DecimalString,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub image_url: Option<String>,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct TeamDetailsResponse {
+    pub id: String,
+    pub name: String,
+    pub team_type: TeamType,
+    pub owner_id: String,
+    pub owner_name: String,
+    pub user_role: TeamRole,
+    pub member_count: DecimalString,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub image_url: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+    /// How many Vaults the reader still waits for.
+    pub waiting_vault_count: u32,
+    /// Who invited the reader, as long as that person is in the Team.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub invited_by: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct TeamMemberResponse {
     pub user_id: String,
     pub name: String,
     pub email: String,
     pub role: TeamRole,
     pub joined_at: String,
+    /// Whoever gives this person a Vault wraps its key with this one.
     pub public_key: String,
+    /// Vaults that this person shall get, of those that the caller manages.
     pub waiting_vaults: Vec<RequestedVault>,
+    /// This Team invited the person who made the Account, so removing them may lock it.
     pub can_be_locked: bool,
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SuccessResponse {
-    pub success: bool,
-}
-
-pub(crate) async fn list_teams(
+pub(crate) async fn current_team(
     pool: &PgPool,
     object_storage: &dyn storage::ObjectStorage,
     user_id: &str,
@@ -100,7 +110,7 @@ pub(crate) async fn list_teams(
         team_type: team.team_type,
         owner_id: team.owner_id,
         role: team.role,
-        member_count: team.member_count,
+        member_count: team.member_count.into(),
         image_url: team
             .image_key
             .as_deref()
@@ -113,22 +123,15 @@ pub(crate) async fn get_team(
     pool: &PgPool,
     object_storage: &dyn storage::ObjectStorage,
     user_id: &str,
-    input: TeamIdInput,
+    team_id: &str,
 ) -> Result<TeamDetailsResponse, AppError> {
-    let current_user = load_team_membership_actor(pool, user_id).await?;
-    if current_user
-        .as_ref()
-        .and_then(|user| user.team_id.as_deref())
-        != Some(input.team_id.as_str())
-    {
-        return Err(AppError::forbidden("You are not a member of this team"));
-    }
+    assert_in_team(pool, user_id, team_id).await?;
 
     let team = query_as::<_, DbTeamDetailsRow>(
 		"SELECT t.id, t.name, t.type::text AS team_type, t.owner_id, owner.name AS owner_name, u.role::text AS user_role, (SELECT COUNT(*)::bigint FROM \"user\" member WHERE member.team_id = t.id) AS member_count, t.image_key, t.created_at, t.updated_at, (SELECT COUNT(*)::int FROM vault_access_waiting waiting JOIN vault v ON v.id = waiting.vault_id WHERE waiting.user_id = u.id AND v.team_id = t.id) AS waiting_vault_count, (SELECT inviter.name FROM team_invitation ti JOIN \"user\" inviter ON inviter.id = ti.invited_by_id AND inviter.team_id = t.id WHERE ti.team_id = t.id AND ti.email = u.email AND ti.status = 'accepted' ORDER BY ti.accepted_at DESC LIMIT 1) AS invited_by FROM team t INNER JOIN \"user\" owner ON t.owner_id = owner.id INNER JOIN \"user\" u ON u.id = $1 WHERE t.id = $2 LIMIT 1",
 	)
 	.bind(user_id)
-	.bind(&input.team_id)
+	.bind(team_id)
 	.fetch_optional(pool)
 	.await
 	.map_err(|error| database_error(error, "Failed to load team"))?
@@ -141,7 +144,7 @@ pub(crate) async fn get_team(
         owner_id: team.owner_id,
         owner_name: team.owner_name,
         user_role: team.user_role,
-        member_count: team.member_count,
+        member_count: team.member_count.into(),
         image_url: team
             .image_key
             .as_deref()
@@ -157,7 +160,7 @@ pub(crate) async fn update_team(
     pool: &PgPool,
     user_id: &str,
     input: UpdateTeamInput,
-) -> Result<SuccessResponse, AppError> {
+) -> Result<(), AppError> {
     assert_manages_team(pool, user_id, &input.team_id).await?;
     let fits = |name: &str| !name.trim().is_empty() && name.chars().count() <= VAULT_NAME_MAX_CHARS;
     if !input.name.as_deref().is_none_or(fits) {
@@ -170,7 +173,7 @@ pub(crate) async fn update_team(
         .execute(pool)
         .await
         .map_err(|error| database_error(error, "Failed to update team"))?;
-    Ok(SuccessResponse { success: true })
+    Ok(())
 }
 
 /// The storage service gets the picture before anything is locked, because it may be slow.
@@ -180,7 +183,7 @@ pub(crate) async fn set_team_image(
     user_id: &str,
     team_id: &str,
     picture: Picture,
-) -> Result<SuccessResponse, AppError> {
+) -> Result<(), AppError> {
     assert_manages_team(pool, user_id, team_id).await?;
     let folder = format!("teams/{team_id}");
     let key = stored_objects::upload(pool, object_storage, &folder, picture).await?;
@@ -191,7 +194,7 @@ pub(crate) async fn remove_team_image(
     pool: &PgPool,
     user_id: &str,
     team_id: &str,
-) -> Result<SuccessResponse, AppError> {
+) -> Result<(), AppError> {
     change_team_image(pool, user_id, team_id, None).await
 }
 
@@ -200,7 +203,7 @@ async fn change_team_image(
     user_id: &str,
     team_id: &str,
     image_key: Option<&str>,
-) -> Result<SuccessResponse, AppError> {
+) -> Result<(), AppError> {
     let mut transaction = begin_sync_event_transaction(pool)
         .await
         .map_err(|error| database_error(error, "Failed to start team image change"))?;
@@ -219,7 +222,20 @@ async fn change_team_image(
         .commit()
         .await
         .map_err(|error| database_error(error, "Failed to commit team image change"))?;
-    Ok(SuccessResponse { success: true })
+    Ok(())
+}
+
+/// Answers the role of a User in their Team, or refuses somebody of another one.
+pub(super) async fn assert_in_team<'e>(
+    executor: impl sqlx::Executor<'e, Database = sqlx::Postgres>,
+    user_id: &str,
+    team_id: &str,
+) -> Result<TeamRole, AppError> {
+    load_team_membership_actor(executor, user_id)
+        .await?
+        .filter(|actor| actor.team_id.as_deref() == Some(team_id))
+        .map(|actor| actor.role)
+        .ok_or_else(|| AppError::forbidden("You are not a member of this team"))
 }
 
 pub(super) async fn assert_manages_team<'e>(
@@ -227,11 +243,7 @@ pub(super) async fn assert_manages_team<'e>(
     user_id: &str,
     team_id: &str,
 ) -> Result<(), AppError> {
-    let actor = load_team_membership_actor(executor, user_id)
-        .await?
-        .filter(|actor| actor.team_id.as_deref() == Some(team_id))
-        .ok_or_else(|| AppError::forbidden("You are not a member of this team"))?;
-    ensure_team_admin(actor.role)
+    ensure_team_admin(assert_in_team(executor, user_id, team_id).await?)
 }
 
 pub(crate) mod member_handlers {
@@ -240,21 +252,14 @@ pub(crate) mod member_handlers {
     pub(crate) async fn list_team_members(
         pool: &PgPool,
         user_id: &str,
-        input: TeamIdInput,
+        team_id: &str,
     ) -> Result<Vec<TeamMemberResponse>, AppError> {
-        let current_user = load_team_membership_actor(pool, user_id).await?;
-        if current_user
-            .as_ref()
-            .and_then(|user| user.team_id.as_deref())
-            != Some(input.team_id.as_str())
-        {
-            return Err(AppError::forbidden("You are not a member of this team"));
-        }
+        assert_in_team(pool, user_id, team_id).await?;
 
         let members = query_as::<_, DbTeamMemberRow>(
 			"SELECT u.id AS user_id, u.name, u.email, u.role::text AS role, u.team_joined_at AS joined_at, u.public_key, (SELECT coalesce(jsonb_agg(jsonb_build_object('vaultId', v.id, 'name', v.name, 'role', waiting.role) ORDER BY v.name, v.id), '[]') FROM vault_access_waiting waiting JOIN vault v ON v.id = waiting.vault_id JOIN vault_key own ON own.vault_id = v.id AND own.user_id = $2 AND own.role IN ('owner', 'admin') WHERE waiting.user_id = u.id AND v.team_id = $1 AND stays_with($2, v.id)) AS waiting_vaults, (u.made_by_team_id IS NOT DISTINCT FROM u.team_id AND u.role <> 'owner') AS can_be_locked FROM \"user\" u WHERE u.team_id = $1 ORDER BY u.team_joined_at ASC, u.id ASC",
 		)
-		.bind(&input.team_id)
+		.bind(team_id)
 		.bind(user_id)
 		.fetch_all(pool)
 		.await
@@ -286,7 +291,7 @@ pub(crate) mod member_handlers {
         pool: &PgPool,
         actor_id: &str,
         input: UpdateTeamMemberRoleInput,
-    ) -> Result<SuccessResponse, AppError> {
+    ) -> Result<(), AppError> {
         let UpdateTeamMemberRoleInput {
             team_id,
             user_id,
@@ -310,7 +315,7 @@ pub(crate) mod member_handlers {
             return Err(AppError::forbidden("The team owner cannot be changed"));
         }
         if member.role == role {
-            return Ok(SuccessResponse { success: true });
+            return Ok(());
         }
         query("UPDATE \"user\" SET role = $1::team_role WHERE id = $2")
             .bind(role)
@@ -323,7 +328,6 @@ pub(crate) mod member_handlers {
         }
         insert_audit_event(
             &mut *transaction,
-            &generate_resource_id("audit"),
             actor_id,
             "team_member_role_changed",
             "user",
@@ -335,7 +339,7 @@ pub(crate) mod member_handlers {
             .commit()
             .await
             .map_err(|error| database_error(error, "Failed to commit Team role change"))?;
-        Ok(SuccessResponse { success: true })
+        Ok(())
     }
 }
 
