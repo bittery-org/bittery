@@ -36,23 +36,6 @@ import com.bittery.mobile.ui.theme.look
 import com.bittery.mobile.ui.theme.medium
 import com.bittery.mobile.ui.theme.strong
 
-/** What somebody can do with the Account that is open, or with another one. */
-interface AccountActions {
-	fun choose(accountId: String)
-
-	fun add()
-
-	fun openSettings()
-
-	fun openLinks()
-
-	fun openTrash()
-
-	fun lock()
-
-	fun signOut()
-}
-
 val AccountStatus.shownName get() = displayIdentity?.let { it.name.ifEmpty { it.email } }.orEmpty()
 
 /** The address of the person, and the Server too when the address alone would not tell. */
@@ -64,7 +47,18 @@ fun AccountStatus.label(all: List<AccountStatus>): String {
 
 /** The person: what belongs to them, and the way out. */
 @Composable
-fun AccountSheet(account: AccountStatus, all: List<AccountStatus>, actions: AccountActions, onLeave: () -> Unit) {
+fun AccountSheet(
+	account: AccountStatus,
+	all: List<AccountStatus>,
+	onChoose: (accountId: String) -> Unit,
+	onAdd: () -> Unit,
+	onSettings: () -> Unit,
+	onLinks: () -> Unit,
+	onTrash: () -> Unit,
+	onLock: () -> Unit,
+	onSignOut: () -> Unit,
+	onLeave: () -> Unit,
+) {
 	fun leaving(action: () -> Unit) = {
 		onLeave()
 		action()
@@ -74,12 +68,12 @@ fun AccountSheet(account: AccountStatus, all: List<AccountStatus>, actions: Acco
 			Text(account.shownName, style = Type.row.strong)
 			Text(account.label(all), color = look.inkQuiet, style = Type.small)
 		}
-		OtherAccounts(account, all, onChoose = { leaving { actions.choose(it) }() }, onAdd = leaving(actions::add))
-		SheetEntry(R.drawable.lucide_settings, R.string.settings, leaving(actions::openSettings))
-		SheetEntry(R.drawable.lucide_link, R.string.item_share_history, leaving(actions::openLinks))
-		SheetEntry(R.drawable.lucide_trash_2, R.string.trash, leaving(actions::openTrash))
-		SheetEntry(R.drawable.lucide_lock, R.string.lock, leaving(actions::lock))
-		SheetEntry(R.drawable.lucide_log_out, R.string.nav_menu_log_out, leaving(actions::signOut))
+		OtherAccounts(account, all, onChoose = { leaving { onChoose(it) }() }, onAdd = leaving(onAdd))
+		SheetEntry(R.drawable.lucide_settings, R.string.settings, leaving(onSettings))
+		SheetEntry(R.drawable.lucide_link, R.string.item_share_history, leaving(onLinks))
+		SheetEntry(R.drawable.lucide_trash_2, R.string.trash, leaving(onTrash))
+		SheetEntry(R.drawable.lucide_lock, R.string.lock, leaving(onLock))
+		SheetEntry(R.drawable.lucide_log_out, R.string.nav_menu_log_out, leaving(onSignOut))
 	}
 }
 

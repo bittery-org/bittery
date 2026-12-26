@@ -13,6 +13,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.bittery.mobile.R
 import com.bittery.mobile.core.CoreClient
+import com.bittery.mobile.core.answer
 import com.bittery.mobile.core.observeOpen
 import com.bittery.mobile.core.protocol.CreateShareDraft
 import com.bittery.mobile.core.protocol.ItemCategory
@@ -135,8 +136,8 @@ class ShareViewModel(private val core: CoreClient, private val accountId: String
 	init {
 		viewModelScope.launch {
 			// The person agreed to this address when they signed in.
-			val answer = core.request(RuntimeRequest.FindServer(serverUrl, insecureTransportConfirmed = true)) as? RuntimeOutcome.Succeeded
-			((answer?.value as? RuntimeResponse.ServerSearched)?.answer as? ServerSearch.Found)?.let { sendsMail = it.sendsMail }
+			val answer = core.answer(RuntimeRequest.FindServer(serverUrl, insecureTransportConfirmed = true)) as? RuntimeResponse.ServerSearched
+			(answer?.answer as? ServerSearch.Found)?.let { sendsMail = it.sendsMail }
 			if (!sendsMail) isForPeople = false
 		}
 		viewModelScope.launch { snapshotFlow { address.text.toString() }.drop(1).collect { addressProblem = null } }

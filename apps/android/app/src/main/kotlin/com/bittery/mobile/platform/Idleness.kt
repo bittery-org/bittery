@@ -3,12 +3,12 @@ package com.bittery.mobile.platform
 import com.bittery.mobile.ActiveAccount
 import com.bittery.mobile.active
 import com.bittery.mobile.core.CoreClient
+import com.bittery.mobile.core.answer
 import com.bittery.mobile.core.observeOpen
 import com.bittery.mobile.core.protocol.AccountAccessState
 import com.bittery.mobile.core.protocol.AccountStatus
 import com.bittery.mobile.core.protocol.ActivityKind
 import com.bittery.mobile.core.protocol.ObservationRequest
-import com.bittery.mobile.core.protocol.RuntimeOutcome
 import com.bittery.mobile.core.protocol.RuntimeProjection
 import com.bittery.mobile.core.protocol.RuntimeRequest
 import com.bittery.mobile.core.protocol.RuntimeResponse
@@ -54,8 +54,8 @@ class Idleness(
 		val accounts = accounts()
 		val used = accounts.active(activeAccount.id.value)
 		if (used == null || accounts.none { it.access == AccountAccessState.Unlocked }) return null
-		val answer = core.request(RuntimeRequest.LocalSecuritySettings(used.accountId)) as? RuntimeOutcome.Succeeded
-		val time = (answer?.value as? RuntimeResponse.LocalSecuritySettings)?.inactivityTimeoutMs?.toLong()
+		val answer = core.answer(RuntimeRequest.LocalSecuritySettings(used.accountId)) as? RuntimeResponse.LocalSecuritySettings
+		val time = answer?.inactivityTimeoutMs?.toLong()
 		// Below 0 is never.
 		if (time == null || time < 0) return null
 		return (leftAt + time - now()).coerceAtLeast(0)

@@ -8,6 +8,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.bittery.mobile.R
 import com.bittery.mobile.core.CoreClient
+import com.bittery.mobile.core.answer
+import com.bittery.mobile.core.problem
 import com.bittery.mobile.core.protocol.BiometricFailure
 import com.bittery.mobile.core.protocol.RuntimeError
 import com.bittery.mobile.core.protocol.RuntimeErrorCode
@@ -83,8 +85,8 @@ class UnlockViewModel(
 	}
 
 	private suspend fun lookAtBiometrics() {
-		val answer = core.request(RuntimeRequest.BiometricAvailability(listOf(accountId))) as? RuntimeOutcome.Succeeded
-		val own = (answer?.value as? RuntimeResponse.BiometricAvailability)?.accounts?.find { it.accountId == accountId }
+		val answer = core.answer(RuntimeRequest.BiometricAvailability(listOf(accountId))) as? RuntimeResponse.BiometricAvailability
+		val own = answer?.accounts?.find { it.accountId == accountId }
 		finger.value =
 			when {
 				own?.enabled != true -> Biometrics.Off
@@ -126,7 +128,7 @@ class UnlockViewModel(
 				withContext(NonCancellable) {
 					core.request(request).also {
 						if (it is RuntimeOutcome.Succeeded) onOpen(request.masterPassword)
-						val code = (it as? RuntimeOutcome.Failed)?.value?.code
+						val code = it.problem
 						if (code == RuntimeErrorCode.AccountLocked || code == RuntimeErrorCode.AccountDeleted) onRefused(code)
 					}
 				}
