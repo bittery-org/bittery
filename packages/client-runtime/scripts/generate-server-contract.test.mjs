@@ -109,7 +109,6 @@ test("generation rejects unsupported shapes except audited free JSON fields", as
 	);
 
 	const generated = generateServerContract(original, source);
-	assert.match(generated, /details: Option<serde_json::Value>/);
 	assert.match(generated, /metadata: Option<serde_json::Value>/);
 });
 

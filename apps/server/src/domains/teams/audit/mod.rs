@@ -6,17 +6,11 @@ use serde_json::{json, Value};
 use sqlx::{query_as, PgPool};
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 
-use crate::{db::enums::TeamRole, error::AppError, shared::transaction::database_error};
+use crate::{error::AppError, shared::transaction::database_error};
 
 use super::admin::authorize_team_admin;
 
 pub(crate) mod routes;
-
-#[derive(Debug, sqlx::FromRow)]
-pub(super) struct AuditActorRow {
-    pub(super) team_id: Option<String>,
-    pub(super) role: TeamRole,
-}
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 struct TeamMemberRow {
@@ -45,8 +39,6 @@ struct ShareAccessEventRow {
     share_link_id: String,
     created_by_id: String,
     accessed_by_email: Option<String>,
-    ip_address: Option<String>,
-    user_agent: Option<String>,
     success: bool,
     failure_reason: Option<String>,
     tries: i32,
@@ -75,17 +67,6 @@ struct Place {
     at: OffsetDateTime,
     source: EventSource,
     id: String,
-}
-
-pub(super) async fn load_actor(pool: &PgPool, user_id: &str) -> Result<AuditActorRow, AppError> {
-    query_as::<_, AuditActorRow>(
-        "SELECT team_id, role::text AS role FROM \"user\" WHERE id = $1 LIMIT 1",
-    )
-    .bind(user_id)
-    .fetch_optional(pool)
-    .await
-    .map_err(|error| database_error(error, "Failed to load team actor"))?
-    .ok_or_else(|| AppError::not_found("Team not found"))
 }
 
 async fn load_team_members(pool: &PgPool, team_id: &str) -> Result<Vec<TeamMemberRow>, AppError> {
@@ -170,7 +151,7 @@ async fn load_share_access_events(
     result_filter: &str,
 ) -> Result<Vec<ShareAccessEventRow>, AppError> {
     query_as::<_, ShareAccessEventRow>(
-		"SELECT sal.id, sal.share_link_id, sl.created_by_id, sal.accessed_by_email, sal.ip_address, sal.user_agent, sal.success, sal.failure_reason, sal.tries, sal.accessed_at
+		"SELECT sal.id, sal.share_link_id, sl.created_by_id, sal.accessed_by_email, sal.success, sal.failure_reason, sal.tries, sal.accessed_at
 		 FROM share_access_log sal
 		 INNER JOIN share_link sl ON sal.share_link_id = sl.id
 		 INNER JOIN item i ON i.id = sl.item_id
@@ -303,7 +284,7 @@ pub struct TeamEventEntity {
     pub id: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TeamEventNetwork {
     pub masked_ip: Option<String>,
@@ -562,12 +543,7 @@ fn to_share_access_event(
         } else {
             TeamEventResult::Failure
         },
-        network: TeamEventNetwork {
-            masked_ip: mask_ip(row.ip_address.as_deref()),
-            masked_user_agent: mask_user_agent(row.user_agent.as_deref()),
-            full_ip: row.ip_address,
-            full_user_agent: row.user_agent,
-        },
+        network: TeamEventNetwork::default(),
         metadata: Some(json!({
             "failureReason": row.failure_reason,
             "tries": row.tries,

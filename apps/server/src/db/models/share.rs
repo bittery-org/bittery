@@ -7,7 +7,6 @@ use crate::db::enums::{ShareLinkAccessMode, ShareLinkStatus, VaultRole};
 pub struct DbShareLinkRow {
     pub id: String,
     pub item_id: String,
-    pub created_by_id: String,
     pub status: ShareLinkStatus,
     pub access_mode: ShareLinkAccessMode,
     pub is_one_time_use: bool,
@@ -17,15 +16,12 @@ pub struct DbShareLinkRow {
     pub created_at: OffsetDateTime,
     pub last_accessed_at: Option<OffsetDateTime>,
     pub allowed_email: Option<String>,
-    pub vault_id: String,
 }
 
 #[derive(Clone, Debug, FromRow)]
 pub struct DbShareAccessLogRow {
     pub id: String,
     pub accessed_by_email: Option<String>,
-    pub ip_address: Option<String>,
-    pub user_agent: Option<String>,
     pub success: bool,
     pub failure_reason: Option<String>,
     pub tries: i32,
@@ -38,8 +34,6 @@ pub struct DbPublicShareLinkRow {
     pub status: ShareLinkStatus,
     pub access_mode: ShareLinkAccessMode,
     pub is_one_time_use: bool,
-    pub access_count: i32,
-    pub max_access_count: Option<i32>,
     pub expires_at: OffsetDateTime,
     pub allowed_email: Option<String>,
     /// Only if the link shows who sends it.
@@ -55,6 +49,5 @@ pub struct DbShareLinkContentRow {
 #[derive(Clone, Debug, FromRow)]
 pub struct DbScopedItemAccessRow {
     pub item_id: String,
-    pub vault_id: String,
     pub role: VaultRole,
 }

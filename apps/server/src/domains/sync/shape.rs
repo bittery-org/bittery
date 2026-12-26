@@ -39,16 +39,10 @@ macro_rules! sync_cursor_shape {
 macro_rules! sync_event_shape {
     ($emit:ident $args:tt, timestamp = $timestamp:ty) => {
         $crate::shapes::$emit! { $args {
-            id: String,
             #[serde(rename = "type")]
             event_type: $crate::db::enums::SyncEventType,
             entity_id: String,
             entity_type: $crate::db::enums::SyncEntityType,
-            vault_id: Option<String>,
-            version: i32,
-            client_id: Option<String>,
-            user_id: String,
-            metadata: Option<::serde_json::Value>,
             timestamp: $timestamp = into,
         } }
     };

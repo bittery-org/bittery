@@ -11,7 +11,7 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 use crate::{
     domains::door,
     http::{
-        dto::{request_dto, ProblemDetails, SuccessResponse},
+        dto::{request_dto, SuccessResponse},
         error::ApiError,
         extractors::{ApiJson, AuthenticatedRequest},
         openapi::ORDINARY_API_BODY_LIMIT_BYTES,
@@ -30,13 +30,13 @@ struct ServerAddressResponse {
     share_links_open: bool,
 }
 
-#[utoipa::path(post, path = "/door", operation_id = "openDoor", tag = "door", description = "Gives a browser the cookie that opens this Server. The request has the secret part of the address in `Bittery-Door`, or it is refused like every other one.", responses((status = 204, description = "The cookie is set"), (status = 403, body = ProblemDetails, content_type = "application/problem+json")))]
+#[utoipa::path(post, path = "/door", operation_id = "openDoor", tag = "door", description = "Gives a browser the cookie that opens this Server. The request has the secret part of the address in `Bittery-Door`, or it is refused like every other one.", responses((status = 204, description = "The cookie is set")))]
 async fn open_door(State(state): State<AppState>) -> impl IntoResponse {
     let cookie = state.config.server.door.cookie();
     (StatusCode::NO_CONTENT, [(SET_COOKIE, cookie)])
 }
 
-#[utoipa::path(get, path = "/door", operation_id = "getServerAddress", tag = "door", description = "Tells whoever came in with the secret what it is, because a browser hides its cookie from the page. A kit is written before its Account is there, so this needs no Session.", responses((status = 200, body = ServerAddressResponse), (status = 403, body = ProblemDetails, content_type = "application/problem+json"), (status = 500, body = ProblemDetails, content_type = "application/problem+json")))]
+#[utoipa::path(get, path = "/door", operation_id = "getServerAddress", tag = "door", description = "Tells whoever came in with the secret what it is, because a browser hides its cookie from the page. A kit is written before its Account is there, so this needs no Session.", responses((status = 200, body = ServerAddressResponse)))]
 async fn server_address(
     State(state): State<AppState>,
 ) -> Result<Json<ServerAddressResponse>, ApiError> {
@@ -46,7 +46,7 @@ async fn server_address(
     }))
 }
 
-#[utoipa::path(put, path = "/door/share-links", operation_id = "setShareLinksOpen", tag = "door", description = "Only for the administrators of this Server.", request_body = ShareLinksOpenRequest, responses((status = 200, body = SuccessResponse), (status = 401, body = ProblemDetails, content_type = "application/problem+json"), (status = 403, body = ProblemDetails, content_type = "application/problem+json"), (status = 422, body = ProblemDetails, content_type = "application/problem+json"), (status = 500, body = ProblemDetails, content_type = "application/problem+json")))]
+#[utoipa::path(put, path = "/door/share-links", operation_id = "setShareLinksOpen", tag = "door", description = "Only for the administrators of this Server.", request_body = ShareLinksOpenRequest, responses((status = 200, body = SuccessResponse)))]
 async fn set_share_links_open(
     State(state): State<AppState>,
     request: AuthenticatedRequest,

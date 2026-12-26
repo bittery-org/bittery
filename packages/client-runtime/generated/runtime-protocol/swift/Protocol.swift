@@ -477,17 +477,14 @@ enum ErrorCode: String, Decodable, Hashable, Sendable {
 	case invalidRequest = "INVALID_REQUEST"
 	case unsupportedMediaType = "UNSUPPORTED_MEDIA_TYPE"
 	case preconditionRequired = "PRECONDITION_REQUIRED"
-	case versionConflict = "VERSION_CONFLICT"
 	case apiRouteNotFound = "API_ROUTE_NOT_FOUND"
 	case methodNotAllowed = "METHOD_NOT_ALLOWED"
-	case serviceUnavailable = "SERVICE_UNAVAILABLE"
 	case invalidQuery = "INVALID_QUERY"
 	case invalidPageLimit = "INVALID_PAGE_LIMIT"
 	case invalidLimit = "INVALID_LIMIT"
 	case invalidCursor = "INVALID_CURSOR"
 	case invalidIfMatch = "INVALID_IF_MATCH"
 	case invalidVersion = "INVALID_VERSION"
-	case invalidItemState = "INVALID_ITEM_STATE"
 	case invalidEmail = "INVALID_EMAIL"
 	case accountDeletionConfirmationMismatch = "ACCOUNT_DELETION_CONFIRMATION_MISMATCH"
 	case accountDeletionBlocked = "ACCOUNT_DELETION_BLOCKED"
@@ -2434,10 +2431,8 @@ struct ShareAccessLog: Decodable, Hashable, Sendable, Unprinted {
 	var accessedAt: String
 	var accessedByEmail: String?
 	var id: String
-	var ipAddress: String?
 	var success: Bool
 	var tries: Int
-	var userAgent: String?
 }
 
 enum ShareExpiration: String, Encodable, Hashable, Sendable {

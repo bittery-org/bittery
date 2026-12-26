@@ -86,7 +86,10 @@ async fn postgres_verification_propagates_backend_failures() {
         .await
         .expect_err("an unavailable session store must not look like a missing session");
 
-    assert_eq!(error.code, crate::error::AppErrorCode::InternalServerError);
+    assert_eq!(
+        error.code,
+        crate::shared::error_code::ErrorCode::InternalError
+    );
     assert_eq!(error.message, "Session store is unavailable");
 }
 

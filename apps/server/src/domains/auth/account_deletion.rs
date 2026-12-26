@@ -6,15 +6,14 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::{
-    db::events::{
-        begin_sync_event_transaction, generate_resource_id, hash_token, insert_audit_event,
-    },
+    db::events::{begin_sync_event_transaction, hash_token, insert_audit_event},
     domains::{
         sessions::control::{sign_out_devices, SignedOutBecause},
         vaults::departure::end_vault_access,
     },
-    http::{error::ApiError, error_code::ErrorCode},
+    http::error::ApiError,
     shared::{
+        error_code::ErrorCode,
         rate_limit::{account_mutation_limit, SCOPE_DELETE_ACCOUNT_USER},
         transaction::database_error,
     },
@@ -111,7 +110,10 @@ pub(crate) async fn delete_server_account(
 
     let outcome = decide_outcome(&mut transaction, &authority, &normalized_email).await?;
     #[cfg(test)]
-    crate::test_support::pause_account_deletion_after_decision(&request_uuid.to_string()).await;
+    {
+        use crate::test_support::{account_deletion_came_to, AccountDeletionPoint};
+        account_deletion_came_to(AccountDeletionPoint::Decided, request_id).await;
+    }
     insert_retained(
         &mut transaction,
         request_uuid,
@@ -124,7 +126,6 @@ pub(crate) async fn delete_server_account(
     if outcome == AccountDeletionOutcome::Deleted {
         insert_audit_event(
             &mut *transaction,
-            &generate_resource_id("audit"),
             &authority.user_id,
             "account_deleted",
             "user",
@@ -145,7 +146,6 @@ pub(crate) async fn delete_server_account(
             &authority.user_id,
             &authority.user_id,
             &shared,
-            None,
         )
         .await
         .map_err(ApiError::from)?;
@@ -169,7 +169,10 @@ pub(crate) async fn delete_server_account(
     }
 
     #[cfg(test)]
-    crate::test_support::pause_account_deletion_before_commit(&request_uuid.to_string()).await;
+    {
+        use crate::test_support::{account_deletion_came_to, AccountDeletionPoint};
+        account_deletion_came_to(AccountDeletionPoint::BeforeCommit, request_id).await;
+    }
 
     transaction
         .commit()
@@ -189,13 +192,13 @@ pub(crate) async fn delete_server_account(
 
 fn canonical_request_id(value: &str) -> Result<Uuid, ApiError> {
     let parsed = Uuid::parse_str(value).map_err(|_| {
-        ApiError::bad_request(
+        ApiError::new(
             ErrorCode::InvalidIdempotencyKey,
             "Idempotency-Key must be a canonical UUID v4.",
         )
     })?;
     if parsed.get_version_num() != 4 || parsed.to_string() != value {
-        return Err(ApiError::bad_request(
+        return Err(ApiError::new(
             ErrorCode::InvalidIdempotencyKey,
             "Idempotency-Key must be a canonical UUID v4.",
         ));
@@ -206,7 +209,7 @@ fn canonical_request_id(value: &str) -> Result<Uuid, ApiError> {
 fn canonical_email(value: &str) -> Result<String, ApiError> {
     let normalized = normalize_email(value);
     if normalized.is_empty() || normalized.len() > 254 {
-        return Err(ApiError::bad_request(
+        return Err(ApiError::new(
             ErrorCode::InvalidEmail,
             "Confirmation email must contain 1 to 254 UTF-8 bytes.",
         ));
@@ -374,7 +377,10 @@ fn decode_outcome(value: &str) -> Result<AccountDeletionOutcome, ApiError> {
 }
 
 fn unauthorized() -> ApiError {
-    ApiError::unauthorized("A valid bearer session is required.")
+    ApiError::new(
+        ErrorCode::Unauthorized,
+        "A valid bearer session is required.",
+    )
 }
 
 #[cfg(test)]

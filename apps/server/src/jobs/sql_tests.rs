@@ -305,14 +305,14 @@ async fn tombstone_cleanup_deletes_only_old_items_and_emits_sync_events() {
             .await
             .unwrap();
         assert_eq!(remaining, ["item_jobs_recent_tombstone"]);
-        let event = query_scalar::<_, String>(
-            "SELECT metadata FROM sync_event WHERE entity_id = $1 AND event_type = 'item_permanently_deleted'",
+        let events: i64 = query_scalar(
+            "SELECT count(*) FROM sync_event WHERE entity_id = $1 AND event_type = 'item_permanently_deleted'",
         )
         .bind("item_jobs_old_tombstone")
         .fetch_one(&app.pool)
         .await
-        .expect("permanent deletion sync event should exist");
-        assert_eq!(event, r#"{"reason":"tombstone_cleanup"}"#);
+        .unwrap();
+        assert_eq!(events, 1);
     })
     .await;
 }

@@ -8,15 +8,15 @@ use sqlx::{query, query_as, query_scalar, PgPool};
 use time::OffsetDateTime;
 
 use super::{
-    access::{assert_item_write_access, assert_read_access, insert_item_sync_event, load_item_row},
+    access::{assert_item_write_access, assert_read_access, load_item_row},
     key::{is_storable_ciphertext, require_current_vault_key, FILE_NAME_CIPHERTEXT_MAX_BYTES},
     AttachmentDownloadResponse, AttachmentIdInput, CreateAttachmentInput, CreateAttachmentResponse,
-    CreateAttachmentUploadInput, CreateAttachmentUploadResponse, SuccessResponse,
-    UpdateAttachmentInput, VaultAttachmentResponse,
+    CreateAttachmentUploadInput, CreateAttachmentUploadResponse, UpdateAttachmentInput,
+    VaultAttachmentResponse,
 };
 
 use crate::{
-    db::events::{begin_sync_event_transaction, generate_resource_id},
+    db::events::{begin_sync_event_transaction, generate_resource_id, insert_sync_event},
     db::{
         enums::{SyncEventType, VaultRole},
         models::{DbBootstrapAttachmentRow, DbBootstrapItemRow},
@@ -53,7 +53,6 @@ async fn insert_registered_attachment(
     input: &CreateAttachmentInput,
     scoped_item: &DbBootstrapItemRow,
     user_id: &str,
-    request_client_id: Option<&str>,
     reservation_id: &str,
 ) -> Result<(), AppError> {
     query(
@@ -84,14 +83,12 @@ async fn insert_registered_attachment(
         .execute(&mut **transaction)
         .await
         .map_err(|error| database_error(error, "Failed to consume attachment reservation"))?;
-    insert_item_sync_event(
+    insert_sync_event(
         transaction,
         SyncEventType::ItemUpdated,
         &input.item_id,
-        &scoped_item.vault_id,
+        Some(&scoped_item.vault_id),
         user_id,
-        request_client_id,
-        scoped_item.version,
     )
     .await?;
     Ok(())
@@ -188,9 +185,8 @@ async fn begin_attachment_change<'a>(
 pub(crate) async fn update_vault_attachment(
     pool: &PgPool,
     user_id: &str,
-    request_client_id: Option<&str>,
     input: UpdateAttachmentInput,
-) -> Result<SuccessResponse, AppError> {
+) -> Result<(), AppError> {
     let (mut transaction, attachment) =
         begin_attachment_change(pool, user_id, &input.attachment_id).await?;
     assert_item_write_access(attachment.role, "Access denied")?;
@@ -209,17 +205,19 @@ pub(crate) async fn update_vault_attachment(
     // Rename changes the Item's authoritative Attachment metadata, not either ciphertext AAD
     // version. Advance only its concurrency revision so an already prepared Move cannot overwrite
     // the new name. The Item and Attachment writes share this transaction and writer lock.
-    let item_version = query_scalar::<_, i32>(
-        "UPDATE item SET version = version + 1, last_modified_by = $1, updated_at = $2 WHERE id = $3 AND vault_id = $4 RETURNING version",
-    )
+    let is_there = query("UPDATE item SET version = version + 1, last_modified_by = $1, updated_at = $2 WHERE id = $3 AND vault_id = $4")
     .bind(user_id)
     .bind(OffsetDateTime::now_utc())
     .bind(&attachment.item_id)
     .bind(&attachment.vault_id)
-    .fetch_optional(&mut *transaction)
+    .execute(&mut *transaction)
     .await
     .map_err(|error| database_error(error, "Failed to advance Attachment Item authority"))?
-    .ok_or_else(|| AppError::conflict("Attachment authority changed"))?;
+    .rows_affected()
+        == 1;
+    if !is_there {
+        return Err(AppError::conflict("Attachment authority changed"));
+    }
     let updated = query(
 		"UPDATE item_attachment SET encrypted_name = $1, encryption_iv = $2, encryption_algorithm = $3 WHERE id = $4 AND vault_id = $5 AND envelope_version = $6",
 	)
@@ -235,29 +233,26 @@ pub(crate) async fn update_vault_attachment(
     if updated.rows_affected() != 1 {
         return Err(AppError::conflict("Attachment authority changed"));
     }
-    insert_item_sync_event(
+    insert_sync_event(
         &mut transaction,
         SyncEventType::ItemUpdated,
         &attachment.item_id,
-        &attachment.vault_id,
+        Some(&attachment.vault_id),
         user_id,
-        request_client_id,
-        item_version,
     )
     .await?;
     transaction
         .commit()
         .await
         .map_err(|error| database_error(error, "Failed to commit attachment update"))?;
-    Ok(SuccessResponse { success: true })
+    Ok(())
 }
 
 pub(crate) async fn delete_vault_attachment(
     pool: &PgPool,
     user_id: &str,
-    request_client_id: Option<&str>,
     input: AttachmentIdInput,
-) -> Result<SuccessResponse, AppError> {
+) -> Result<(), AppError> {
     let (mut transaction, attachment) =
         begin_attachment_change(pool, user_id, &input.attachment_id).await?;
     match attachment.role {
@@ -270,9 +265,6 @@ pub(crate) async fn delete_vault_attachment(
         }
         VaultRole::ReadOnly => return Err(AppError::forbidden("Access denied")),
     }
-    let item_version = load_item_row(&mut *transaction, &attachment.item_id, user_id)
-        .await?
-        .version;
     let deleted =
         query("DELETE FROM item_attachment WHERE id = $1 AND vault_id = $2 AND storage_key = $3")
             .bind(&input.attachment_id)
@@ -284,21 +276,19 @@ pub(crate) async fn delete_vault_attachment(
     if deleted.rows_affected() != 1 {
         return Err(AppError::conflict("Attachment authority changed"));
     }
-    insert_item_sync_event(
+    insert_sync_event(
         &mut transaction,
         SyncEventType::ItemUpdated,
         &attachment.item_id,
-        &attachment.vault_id,
+        Some(&attachment.vault_id),
         user_id,
-        request_client_id,
-        item_version,
     )
     .await?;
     transaction
         .commit()
         .await
         .map_err(|error| database_error(error, "Failed to commit attachment delete"))?;
-    Ok(SuccessResponse { success: true })
+    Ok(())
 }
 
 fn map_attachment(attachment: DbBootstrapAttachmentRow) -> VaultAttachmentResponse {

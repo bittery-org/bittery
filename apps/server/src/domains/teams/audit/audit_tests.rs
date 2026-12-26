@@ -1,16 +1,16 @@
 use std::collections::HashMap;
 
-use axum::http::{header::CONTENT_TYPE, HeaderMap, HeaderValue, Method, StatusCode};
+use axum::http::{Method, StatusCode};
 use serde_json::json;
 use sqlx::{query, PgPool};
 use time::{macros::datetime, OffsetDateTime};
 
 use super::*;
 use crate::db::events::hash_token;
-use crate::error::AppErrorCode;
+use crate::shared::error_code::ErrorCode;
 use crate::test_support::{
-    assign_user_to_team, authenticated_json_headers, seed_item, seed_team, seed_user, seed_vault,
-    seed_vault_key, with_api_test_app,
+    assert_problem, assign_user_to_team, authenticated_json_headers, seed_item, seed_team,
+    seed_user, seed_vault, seed_vault_key, with_api_test_app,
 };
 
 fn sample_member_map() -> HashMap<String, TeamMemberRow> {
@@ -65,7 +65,7 @@ fn normalize_input_rejects_invalid_dates_and_cursor() {
     };
 
     let date_error = normalize_input(&invalid_dates).unwrap_err();
-    assert_eq!(date_error.code, AppErrorCode::BadRequest);
+    assert_eq!(date_error.code, ErrorCode::BadRequest);
     assert_eq!(
         date_error.message,
         "The from date must be before the to date"
@@ -83,7 +83,7 @@ fn normalize_input_rejects_invalid_dates_and_cursor() {
     };
 
     let cursor_error = normalize_input(&invalid_cursor).unwrap_err();
-    assert_eq!(cursor_error.code, AppErrorCode::BadRequest);
+    assert_eq!(cursor_error.code, ErrorCode::BadRequest);
     assert_eq!(cursor_error.message, "Invalid pagination cursor");
 }
 
@@ -202,14 +202,12 @@ fn to_audit_event_maps_actor_entity_network_and_metadata() {
 }
 
 #[test]
-fn to_share_access_event_maps_failure_metadata_and_masks() {
+fn to_share_access_event_maps_failure_metadata() {
     let row = ShareAccessEventRow {
         id: "share_access_1".to_string(),
         share_link_id: "share_link_1".to_string(),
         created_by_id: "user_1".to_string(),
         accessed_by_email: Some("guest@example.com".to_string()),
-        ip_address: Some("2001:db8::1".to_string()),
-        user_agent: Some("Mozilla/5.0 Firefox/124.0".to_string()),
         success: false,
         failure_reason: Some("expired".to_string()),
         tries: 3,
@@ -229,11 +227,6 @@ fn to_share_access_event_maps_failure_metadata_and_masks() {
     assert_eq!(event.entity.r#type.as_deref(), Some("share_link"));
     assert_eq!(event.entity.id.as_deref(), Some("share_link_1"));
     assert_eq!(
-        event.network.masked_ip.as_deref(),
-        Some("2001:db8:xxxx:xxxx::*")
-    );
-    assert_eq!(event.network.masked_user_agent.as_deref(), Some("Firefox"));
-    assert_eq!(
         event.metadata,
         Some(json!({
             "failureReason": "expired",
@@ -249,7 +242,7 @@ fn to_share_access_event_maps_failure_metadata_and_masks() {
 fn parse_timestamp_rejects_invalid_rfc3339_values() {
     let error = parse_timestamp("not-a-timestamp").unwrap_err();
 
-    assert_eq!(error.code, AppErrorCode::BadRequest);
+    assert_eq!(error.code, ErrorCode::BadRequest);
     assert_eq!(error.message, "Invalid RFC3339 timestamp");
 }
 
@@ -265,7 +258,7 @@ fn decode_cursor_rejects_payload_with_invalid_timestamp() {
 
     let error = decode_cursor(&raw).unwrap_err();
 
-    assert_eq!(error.code, AppErrorCode::BadRequest);
+    assert_eq!(error.code, ErrorCode::BadRequest);
     assert_eq!(error.message, "Invalid RFC3339 timestamp");
 }
 
@@ -323,31 +316,6 @@ fn to_audit_event_drops_non_object_metadata() {
 }
 
 #[tokio::test]
-async fn team_events_requires_authentication() {
-    with_api_test_app(
-        "audit_team_events_requires_authentication",
-        |app| async move {
-            let response = app
-                .api_json(
-                    Method::GET,
-                    "/api/v1/audit-events",
-                    None,
-                    unauthenticated_json_headers(),
-                )
-                .await;
-
-            response.assert_contract_status();
-            assert_transport_error(
-                &response.body,
-                "UNAUTHORIZED",
-                "A valid bearer session is required.",
-            );
-        },
-    )
-    .await;
-}
-
-#[tokio::test]
 async fn team_events_enforce_access_control_and_team_not_found_paths() {
     with_api_test_app("audit_team_events_access_control", |app| async move {
         let fixture = build_audit_router_fixture(&app.pool).await;
@@ -362,7 +330,7 @@ async fn team_events_enforce_access_control_and_team_not_found_paths() {
             )
             .await;
         member_response.assert_contract_status();
-        assert_handler_error(
+        assert_problem(
             &member_response.body,
             "FORBIDDEN",
             "Only team owner or admin can access this console",
@@ -378,7 +346,7 @@ async fn team_events_enforce_access_control_and_team_not_found_paths() {
             )
             .await;
         no_team_response.assert_contract_status();
-        assert_handler_error(&no_team_response.body, "NOT_FOUND", "Team not found");
+        assert_problem(&no_team_response.body, "NOT_FOUND", "Team not found");
     })
     .await;
 }
@@ -402,7 +370,7 @@ async fn team_events_reject_malformed_request_input() {
             )
             .await;
         date_response.assert_contract_status();
-        assert_handler_error(
+        assert_problem(
             &date_response.body,
             "BAD_REQUEST",
             "The from date must be before the to date",
@@ -417,7 +385,7 @@ async fn team_events_reject_malformed_request_input() {
             )
             .await;
         cursor_response.assert_contract_status();
-        assert_handler_error(
+        assert_problem(
             &cursor_response.body,
             "BAD_REQUEST",
             "Invalid pagination cursor",
@@ -461,8 +429,6 @@ async fn team_events_return_paginated_merged_results_with_cursor() {
             "share_success",
             &fixture.share_link_id,
             Some("guest@example.com"),
-            Some("2001:db8::1"),
-            Some("Mozilla/5.0 Firefox/124.0"),
             true,
             None,
             datetime!(2025-05-02 12:00 UTC),
@@ -667,8 +633,6 @@ async fn team_events_apply_share_other_and_actor_filters() {
             "share_failed",
             &fixture.share_link_id,
             Some("failed@example.com"),
-            None,
-            None,
             false,
             Some("expired"),
             datetime!(2025-05-02 06:00 UTC),
@@ -679,8 +643,6 @@ async fn team_events_apply_share_other_and_actor_filters() {
             "share_success_other",
             &fixture.share_link_id,
             Some("ok@example.com"),
-            None,
-            None,
             true,
             None,
             datetime!(2025-05-02 05:00 UTC),
@@ -815,8 +777,6 @@ async fn the_log_and_the_links_of_a_member_leave_out_their_personal_vault() {
             "diary_opened",
             "diary_link",
             Some("friend@example.com"),
-            None,
-            None,
             true,
             None,
             OffsetDateTime::now_utc(),
@@ -845,30 +805,6 @@ async fn the_log_and_the_links_of_a_member_leave_out_their_personal_vault() {
         assert_eq!(logged, ["vault_updated", "vault_updated"]);
     })
     .await;
-}
-
-fn unauthenticated_json_headers() -> HeaderMap {
-    let mut headers = HeaderMap::new();
-    headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
-    headers.insert(
-        "bittery-client-platform",
-        HeaderValue::from_static("desktop"),
-    );
-    headers.insert(
-        "bittery-client-id",
-        HeaderValue::from_static("integration-test"),
-    );
-    headers
-}
-
-fn assert_handler_error(body: &serde_json::Value, code: &str, message: &str) {
-    assert_eq!(body["code"], json!(code));
-    assert_eq!(body["detail"], json!(message));
-}
-
-fn assert_transport_error(body: &serde_json::Value, code: &str, message: &str) {
-    assert_eq!(body["detail"], json!(message));
-    assert_eq!(body["code"], json!(code));
 }
 
 async fn build_audit_router_fixture(pool: &PgPool) -> AuditRouterFixture {
@@ -991,20 +927,16 @@ async fn seed_share_access_event(
     event_id: &str,
     share_link_id: &str,
     accessed_by_email: Option<&str>,
-    ip_address: Option<&str>,
-    user_agent: Option<&str>,
     success: bool,
     failure_reason: Option<&str>,
     accessed_at: OffsetDateTime,
 ) {
     query(
-			"INSERT INTO share_access_log (id, share_link_id, accessed_by_email, ip_address, user_agent, success, failure_reason, accessed_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+			"INSERT INTO share_access_log (id, share_link_id, accessed_by_email, success, failure_reason, accessed_at) VALUES ($1, $2, $3, $4, $5, $6)",
 		)
 		.bind(event_id)
 		.bind(share_link_id)
 		.bind(accessed_by_email)
-		.bind(ip_address)
-		.bind(user_agent)
 		.bind(success)
 		.bind(failure_reason)
 		.bind(accessed_at)

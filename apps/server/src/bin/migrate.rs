@@ -23,13 +23,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
     let pool = db::connect(&database_url).await?;
 
-    match std::env::var("MIGRATIONS_FOLDER")
-        .ok()
-        .filter(|path| !path.trim().is_empty())
-    {
-        Some(path) => db::run_migrations_from(&pool, path.trim()).await?,
-        None => db::run_migrations(&pool).await?,
-    }
+    db::run_migrations(&pool).await?;
     println!("Migrations applied successfully");
 
     Ok(())

@@ -315,12 +315,6 @@ async fn whoever_reads_about_a_move_does_not_learn_the_other_vault() {
             assert_applied(&moved.body, "move_item", item, version + 1);
         }
 
-        let events: Vec<Option<String>> =
-            query_scalar("SELECT metadata FROM sync_event WHERE event_type = 'item_moved'")
-                .fetch_all(&app.pool)
-                .await
-                .unwrap();
-        assert_eq!(events, [None, None, None, None]);
         let logged: Vec<Value> = query_scalar(
             "SELECT metadata::jsonb FROM audit_log WHERE action = 'item_moved' ORDER BY metadata::jsonb->>'version'",
         )

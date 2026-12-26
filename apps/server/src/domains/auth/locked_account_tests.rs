@@ -29,6 +29,9 @@ async fn invited(app: &ApiTestApp) -> Invited {
     let crypto = build_auth_crypto_fixture("lock", "lock-pass");
     let body = json!({
         "invitationToken": fixture.invitation_token,
+        "userId": uuid::Uuid::new_v4().to_string(),
+        "vaultId": uuid::Uuid::new_v4().to_string(),
+        "vaultName": "Personal",
         "email": fixture.invited_email,
         "name": "Invited User",
         "secretKeyHint": crypto.secret_key_hint,

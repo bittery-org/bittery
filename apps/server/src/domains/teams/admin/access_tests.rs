@@ -4,7 +4,7 @@ use time::{Duration, OffsetDateTime};
 use super::*;
 use crate::db::enums::VaultRole;
 use crate::db::events::hash_token;
-use crate::error::AppErrorCode;
+use crate::shared::error_code::ErrorCode;
 use crate::test_support::{
     assign_user_to_team, seed_item, seed_team, seed_user, seed_vault, seed_vault_key,
     with_api_test_app,
@@ -292,7 +292,7 @@ async fn member_access_rejects_non_admin_callers() {
         .await
         .expect_err("a plain member must not read another member's access");
 
-        assert_eq!(error.code, AppErrorCode::Forbidden);
+        assert_eq!(error.code, ErrorCode::Forbidden);
     })
     .await;
 }

@@ -1,8 +1,5 @@
 use std::{any::Any, time::Duration};
 
-#[cfg(test)]
-use std::env;
-
 use axum::{
     body::Body,
     extract::{MatchedPath, State},
@@ -51,13 +48,10 @@ type PanicHandler = fn(Box<dyn Any + Send + 'static>) -> Response;
 /// contained to the connection task, and no `panic = "abort"` profile is set),
 /// so this is a per-connection liveness problem rather than a crash.
 ///
-/// One panic source is not obvious from reading the handlers: `rand` 0.10 made
-/// `ThreadRng` reseed failure fatal (`panic!("could not reseed ThreadRng")`)
-/// where 0.8 logged a warning and carried on. `ThreadRng` reseeds from the OS
-/// every 64 kB of output, so any `rand::rng()` caller — share-link tokens,
-/// team invite codes, auth verification codes, sync event IDs — can panic if
-/// the OS entropy source becomes unavailable. Failing closed is correct; this
-/// layer is what keeps it from taking connections down with it.
+/// One panic source is not obvious from reading the handlers: `ThreadRng` reseeds from the OS every
+/// 64 kB of output and panics if the entropy source is unavailable, so any `rand::rng()` caller —
+/// share-link tokens, invitations, verification codes, sync event IDs — can. Failing closed is
+/// correct; this layer is what keeps it from taking connections down with it.
 pub fn catch_panic_layer() -> CatchPanicLayer<PanicHandler> {
     CatchPanicLayer::custom(response_for_panic as PanicHandler)
 }
@@ -296,32 +290,6 @@ impl EdgeHttpConfig {
     }
 }
 
-#[cfg(test)]
-pub fn load_edge_http_config() -> Result<EdgeHttpConfig, String> {
-    Ok(EdgeHttpConfig {
-        allowed_origins: parse_cors_origins(env::var("CORS_ORIGIN").ok().as_deref())?,
-        request_timeout: request_timeout_from_value(
-            env::var("REQUEST_TIMEOUT_SECONDS").ok().as_deref(),
-        )?,
-    })
-}
-
-#[cfg(test)]
-fn request_timeout_from_value(raw_value: Option<&str>) -> Result<Duration, String> {
-    let Some(raw_value) = raw_value.map(str::trim).filter(|value| !value.is_empty()) else {
-        return Ok(DEFAULT_REQUEST_TIMEOUT);
-    };
-    let seconds = raw_value.parse::<u64>().map_err(|_| {
-        "REQUEST_TIMEOUT_SECONDS must be a positive integer number of seconds".to_string()
-    })?;
-    if seconds == 0 {
-        return Err(
-            "REQUEST_TIMEOUT_SECONDS must be a positive integer number of seconds".to_string(),
-        );
-    }
-    Ok(Duration::from_secs(seconds))
-}
-
 pub async fn edge_http_middleware(
     State(config): State<EdgeHttpConfig>,
     request: Request<Body>,
@@ -434,8 +402,6 @@ fn is_sensitive_path(path: &str) -> bool {
         || path == "/api/meta"
         || path == "/api/v1"
         || path.starts_with("/api/v1/")
-        || path == "/sync"
-        || path.starts_with("/sync/")
 }
 
 fn is_cdn_path(path: &str) -> bool {
@@ -506,10 +472,7 @@ fn assert_valid_origin(value: &str) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use std::{
-        sync::{Arc, Mutex},
-        time::Duration,
-    };
+    use std::sync::{Arc, Mutex};
 
     use axum::{
         body::{to_bytes, Body},
@@ -531,35 +494,12 @@ mod tests {
 
     use super::{
         apply_cors_headers, apply_public_asset_cors, apply_security_headers, catch_panic_layer,
-        http_trace_layer, parse_cors_origins, request_timeout_from_value, trace_context,
-        trace_path_label, EdgeHttpConfig,
+        http_trace_layer, parse_cors_origins, trace_context, trace_path_label, EdgeHttpConfig,
     };
 
     async fn assert_matched_trace_path(request: Request<Body>, next: Next) -> Response {
         assert_eq!(trace_path_label(&request), "/api/v1/share-links/{token}");
         next.run(request).await
-    }
-
-    #[test]
-    fn request_timeout_defaults_to_thirty_seconds_and_accepts_an_override() {
-        assert_eq!(
-            request_timeout_from_value(None).unwrap(),
-            Duration::from_secs(30)
-        );
-        assert_eq!(
-            request_timeout_from_value(Some("12")).unwrap(),
-            Duration::from_secs(12)
-        );
-    }
-
-    #[test]
-    fn request_timeout_rejects_zero_and_non_numeric_values() {
-        for value in ["0", "later"] {
-            assert_eq!(
-                request_timeout_from_value(Some(value)).unwrap_err(),
-                "REQUEST_TIMEOUT_SECONDS must be a positive integer number of seconds"
-            );
-        }
     }
 
     #[test]
@@ -764,7 +704,7 @@ mod tests {
 
     #[test]
     fn does_not_add_wildcard_cors_for_other_paths() {
-        for path in ["/rpc", "/sync", "/cdn/teams/1/avatar.png"] {
+        for path in ["/", "/api/meta", "/cdn/teams/1/avatar.png"] {
             let mut response = Response::new(Body::empty());
             apply_public_asset_cors(path, &mut response);
             assert!(
@@ -849,7 +789,7 @@ mod tests {
         assert!(!log.contains("secret"), "{log}");
     }
 
-    /// A panicking handler — e.g. `rand` 0.10's `ThreadRng` failing to reseed —
+    /// A panicking handler — e.g. `ThreadRng` failing to reseed —
     /// must answer the request with a `500` instead of unwinding out of the
     /// service and taking the connection with it.
     #[tokio::test]

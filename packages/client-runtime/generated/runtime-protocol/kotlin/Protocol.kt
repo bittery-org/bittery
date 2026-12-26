@@ -515,14 +515,10 @@ enum class ErrorCode {
 	UnsupportedMediaType,
 	@SerialName("PRECONDITION_REQUIRED")
 	PreconditionRequired,
-	@SerialName("VERSION_CONFLICT")
-	VersionConflict,
 	@SerialName("API_ROUTE_NOT_FOUND")
 	ApiRouteNotFound,
 	@SerialName("METHOD_NOT_ALLOWED")
 	MethodNotAllowed,
-	@SerialName("SERVICE_UNAVAILABLE")
-	ServiceUnavailable,
 	@SerialName("INVALID_QUERY")
 	InvalidQuery,
 	@SerialName("INVALID_PAGE_LIMIT")
@@ -535,8 +531,6 @@ enum class ErrorCode {
 	InvalidIfMatch,
 	@SerialName("INVALID_VERSION")
 	InvalidVersion,
-	@SerialName("INVALID_ITEM_STATE")
-	InvalidItemState,
 	@SerialName("INVALID_EMAIL")
 	InvalidEmail,
 	@SerialName("ACCOUNT_DELETION_CONFIRMATION_MISMATCH")
@@ -3841,10 +3835,8 @@ data class ShareAccessLog(
 	val accessedAt: String,
 	val accessedByEmail: String?,
 	val id: String,
-	val ipAddress: String?,
 	val success: Boolean,
 	val tries: Int,
-	val userAgent: String?,
 ) {
 	override fun toString() = "ShareAccessLog"
 }
