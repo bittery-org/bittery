@@ -17,7 +17,8 @@ struct AccountTests {
 			case .readDeviceSessions: return .succeeded(.deviceSessions(sessions: []))
 			default:
 				requests.append(request)
-				return answers.isEmpty ? .succeeded(.noted) : answers.removeFirst()
+				// Nobody has prepared an answer.
+				return answers.isEmpty ? .failed(RuntimeError(code: .invariantViolation, message: "")) : answers.removeFirst()
 			}
 		}
 
@@ -78,6 +79,18 @@ struct AccountTests {
 		#expect(said == [
 			"unknown", "wrong", LocalizedStringResource.kitNotChanged.key, LocalizedStringResource.kitNotChanged.key, RuntimeErrorCode.connectionRequired.text.key, "locked", "changed",
 		])
+	}
+
+	/// Some last for hours. Where the Server says nothing, the text does not promise anything either.
+	@Test func aLimitNamesItsEndIfTheServerKnowsIt() {
+		func said(after seconds: Int?) -> LocalizedStringResource {
+			let problem = TeamPageProblem(code: .rateLimited, message: "", requestId: "", retryAfterSeconds: seconds, retryable: true, status: 429)
+			return RuntimeError(code: .rateLimited, message: "", teamPageProblem: problem).said(or: .kitNotChanged)
+		}
+		#expect(said(after: nil).key == LocalizedStringResource.errorTooOften.key)
+		#expect(said(after: 90).key == LocalizedStringResource.errorTooOftenUntil(time: "").key)
+		let tomorrow = Date.now.addingTimeInterval(86_400 + 59).formatted(.dateTime.weekday(.wide))
+		#expect(String(localized: said(after: 86_400)).contains(tomorrow))
 	}
 
 	@Test func thisDeviceComesFirstAndThenTheLastOne() {

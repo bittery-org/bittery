@@ -17,23 +17,28 @@ extension Look {
 
 /// The face of a Vault, alone in a line or on a tile.
 struct VaultSign: View {
-	let vault: VaultProjection
+	let icon: String?
+	let color: VaultColor
 	var size: CGFloat = 16
 	var isTile = false
 	@Environment(\.look) private var look
 
 	var body: some View {
-		let color = look.color(of: vault.color)
+		let color = look.color(of: color)
 		if isTile {
-			Sign(vaultSign(vault.icon), size: size / 2).foregroundStyle(color)
+			Sign(vaultSign(icon), size: size / 2).foregroundStyle(color)
 				.frame(width: size, height: size)
 				.surface(
 					RoundedRectangle.mark(size),
 					Ground(top: look.page.mix(with: color, by: 0.26), bottom: look.page.mix(with: color, by: 0.18)), look.shadowTile)
 		} else {
-			Sign(vaultSign(vault.icon), size: size).foregroundStyle(color)
+			Sign(vaultSign(icon), size: size).foregroundStyle(color)
 		}
 	}
+}
+
+extension VaultSign {
+	init(vault: VaultProjection, size: CGFloat = 16, isTile: Bool = false) { self.init(icon: vault.icon, color: vault.color, size: size, isTile: isTile) }
 }
 
 /// A tag has its colour only as a dot beside the word.

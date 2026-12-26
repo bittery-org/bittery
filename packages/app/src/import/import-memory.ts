@@ -1,5 +1,25 @@
+import type { RuntimeVaultOption } from "@bittery/client-runtime/presentation";
 import type { OperationProjection } from "@bittery/client-runtime/protocol";
 import { AccountNotes, useAccountNotes } from "../start/account-notes";
+
+/** Where somebody lets Items go. */
+export interface Chosen {
+	/** `null` is a new Vault. */
+	vaultId: string | null;
+	/** Other people saw it then. */
+	isShared: boolean;
+}
+
+/** It holds as long as Items can be saved there and nobody else sees them who did not then. */
+export const isAsChosen = (
+	{ vaultId, isShared }: Chosen,
+	vaults: readonly RuntimeVaultOption[],
+): boolean =>
+	vaultId === null ||
+	vaults.some(
+		({ id, writable, type }) =>
+			id === vaultId && writable && (isShared || type !== "team"),
+	);
 
 /** Items that Core has accepted together. */
 export interface Batch {
@@ -77,9 +97,10 @@ export const withSent = (
 export const isHandedOver = ({ parts, total }: BegunImport): boolean =>
 	parts.reduce((sum, { next }) => sum + next, 0) >= total;
 
-/** How far one Vault of the file is. */
-export interface PartMark {
-	vaultId: string | null;
+/** How far one Vault of the file is, and where the rest of it goes. */
+export interface PartMark extends Chosen {
+	/** The Vaults that have the beginning of it, if somebody had to choose another one since. */
+	earlierVaultIds: readonly string[];
 	/** So many of its Items Core has accepted, or cannot save. */
 	next: number;
 	/** The batches among them of which nobody knows yet whether the Server has them. */

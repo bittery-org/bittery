@@ -8,13 +8,16 @@ import type { ImportProviderId } from "./formats";
 import {
 	type BegunImport,
 	begunImports,
+	type Chosen,
 	followImports,
 	forgetImport,
 	hashOf,
 	importAlone,
+	isAsChosen,
 	isHandedOver,
 	otherImportEnds,
 	rememberImport,
+	thereOf,
 	withArrived,
 	withSent,
 } from "./import-memory";
@@ -29,12 +32,6 @@ import { withoutShortForm } from "./short-forms";
 
 /** Where the Items of each Vault of the file go. `null` is a new Vault with its name. */
 export type Targets = Readonly<Record<string, string | null>>;
-
-/** Somebody has said this. It holds as long as the same people see the Vault. */
-interface Chosen {
-	vaultId: string | null;
-	isShared: boolean;
-}
 
 /** A Vault of the file whose titles begin with a short form, and what the person makes of it. */
 export interface Suggestion {
@@ -53,6 +50,12 @@ interface Found {
 	suggestions: readonly Suggestion[];
 }
 
+/** What is not sent yet from a Vault of the file. */
+export interface Rest {
+	vault: FoundVault;
+	count: number;
+}
+
 type ImportState =
 	/** `isOverElsewhere`: another tab has ended the import that somebody wanted to go on with here. */
 	| { at: "provider"; isOverElsewhere?: boolean }
@@ -65,13 +68,15 @@ type ImportState =
 	| ({ at: "found" } & Found)
 	/** One question for all short forms. */
 	| ({ at: "shortForms" } & Found)
-	| {
+	| ({
 			at: "running";
 			progress: ImportProgress;
 			isHeld: boolean;
 			/** It began before this page was open, and nobody has gone on yet. */
 			isFromBefore?: boolean;
-	  }
+			/** They need another Vault before it can go on. */
+			rests?: readonly Rest[];
+	  } & Found)
 	/** Another tab imports into this Account right now. */
 	| { at: "elsewhere" }
 	| { at: "done"; report: ImportReport; isShared: boolean };
@@ -149,7 +154,7 @@ export function useImport() {
 		Object.fromEntries(
 			found.vaults.map(({ id, name }) => {
 				const choice = chosen[id];
-				if (choice && choice.isShared === isShared(choice.vaultId))
+				if (choice && isAsChosen(choice, sortedVaults))
 					return [id, choice.vaultId];
 				const [own, another] = sortedVaults.filter(
 					(vault) =>
@@ -161,12 +166,17 @@ export function useImport() {
 			}),
 		);
 
-	/** A Vault that is there already keeps its short form, and only who manages it can give it one. */
-	const canTakeShortForm = (vaultId: string | null | undefined): boolean => {
-		const vault = vaultId ? vaultById.get(vaultId) : undefined;
+	/**
+	 * A Vault that is there already keeps its short form, and only who manages it can give it one. If it gets
+	 * several Vaults of the file, their titles still have to say which one they are from.
+	 */
+	const canTakeShortForm = (targets: Targets, sourceId: string): boolean => {
+		const vault = vaultById.get(targets[sourceId] ?? "");
 		return (
 			!vault ||
-			(!vault.shortForm && (vault.role === "owner" || vault.role === "admin"))
+			(!vault.shortForm &&
+				(vault.role === "owner" || vault.role === "admin") &&
+				Object.values(targets).filter((id) => id === vault.id).length === 1)
 		);
 	};
 
@@ -181,10 +191,12 @@ export function useImport() {
 				const chosen = suggestions.find(({ vault }) => vault.id === id);
 				const isTidied = begun
 					? begun.parts[index]?.isTidied
-					: chosen?.isOn && canTakeShortForm(targets[id]);
+					: chosen?.isOn && canTakeShortForm(targets, id);
+				const vaultId = targets[id] ?? null;
 				return {
 					name,
-					vaultId: targets[id] ?? null,
+					vaultId,
+					isShared: isShared(vaultId),
 					...(isTidied && shortForm && chosen
 						? {
 								shortForm: chosen.shortForm,
@@ -231,18 +243,52 @@ export function useImport() {
 		run.current = { run: begunRun, found, isBegun: true };
 		return {
 			at: "running",
+			...found,
 			progress: begunRun.progress,
 			isHeld: true,
 			isFromBefore: true,
 		};
 	};
 
-	const go = async () => {
+	/** The rest of these Vaults of the file goes where somebody has just said. */
+	const withAnswers = (
+		begun: BegunImport,
+		{ vaults }: FoundExport,
+		answers: Targets,
+	): BegunImport => {
+		const before = vaults.map(({ id }, index) => [
+			id,
+			begun.parts[index]?.vaultId ?? null,
+		]);
+		const targets: Targets = { ...Object.fromEntries(before), ...answers };
+		const parts = begun.parts.map((part, index) => {
+			const { id = "" } = vaults[index] ?? {};
+			const vaultId = answers[id];
+			// What was on its way when a page closed is first looked for in the Vault that it was for.
+			if (vaultId === undefined || begun.sent) return part;
+			const { vaultId: earlier, earlierVaultIds } = part;
+			return {
+				...part,
+				vaultId,
+				isShared: isShared(vaultId),
+				earlierVaultIds:
+					earlier && thereOf(part) > 0
+						? [...earlierVaultIds, earlier]
+						: earlierVaultIds,
+				isTidied: part.isTidied && canTakeShortForm(targets, id),
+				isReady: false,
+			};
+		});
+		return { ...begun, parts };
+	};
+
+	const go = async (answers: Targets) => {
 		const { signal } = left.current ?? {};
 		const current = run.current;
 		if (!current || !signal || accountId === null) return;
 		try {
-			if (await importAlone(accountId, () => goAlone(current, signal))) return;
+			const work = () => goAlone(current, answers, signal);
+			if (await importAlone(accountId, work)) return;
 			if (signal.aborted) return;
 			setState({ at: "elsewhere" });
 			let isSame = false;
@@ -267,6 +313,7 @@ export function useImport() {
 	/** Another tab may have gone on with the same file since, so what is stored counts. */
 	const goAlone = async (
 		current: NonNullable<typeof run.current>,
+		answers: Targets,
 		signal: AbortSignal,
 	) => {
 		if (accountId === null) return;
@@ -279,12 +326,24 @@ export function useImport() {
 			run.current = null;
 			return setState({ at: "provider", isOverElsewhere: true });
 		}
-		const running = makeRun(current.found, begun);
+		const running = makeRun(
+			current.found,
+			begun && withAnswers(begun, found, answers),
+		);
 		current.run = running;
 		current.isBegun = true;
 		const show = (isHeld: boolean) => {
-			if (!signal.aborted)
-				setState({ at: "running", progress: running.progress, isHeld });
+			if (signal.aborted) return;
+			setState({
+				at: "running",
+				...current.found,
+				progress: running.progress,
+				isHeld,
+				rests: running.homeless.flatMap(({ index, count }) => {
+					const vault = found.vaults[index];
+					return vault ? [{ vault, count }] : [];
+				}),
+			});
 		};
 		show(false);
 		const report = await running.go(signal, () => show(false));
@@ -295,32 +354,39 @@ export function useImport() {
 	};
 	const start = (tidies: boolean) => {
 		if (state.at !== "found" && state.at !== "shortForms") return;
-		const found = tidies ? state : { ...state, suggestions: [] };
-		run.current = { found, isBegun: false };
-		void go();
+		const { at: _, ...found } = state;
+		run.current = {
+			found: tidies ? found : { ...found, suggestions: [] },
+			isBegun: false,
+		};
+		void go({});
 	};
 	const change = (next: (found: Found) => Partial<Found>) =>
 		setState((current) =>
-			current.at === "found" || current.at === "shortForms"
-				? { ...current, ...next(current) }
-				: current,
+			"chosen" in current ? { ...current, ...next(current) } : current,
 		);
 
-	const targets =
-		state.at === "found" || state.at === "shortForms" ? targetsOf(state) : {};
+	const targets = "chosen" in state ? targetsOf(state) : {};
 	return {
 		state,
 		targets,
 		suggestions:
 			state.at === "found" || state.at === "shortForms"
 				? state.suggestions.filter(({ vault }) =>
-						canTakeShortForm(targets[vault.id]),
+						canTakeShortForm(targets, vault.id),
 					)
 				: [],
 		read,
 		start,
 		hold: () => run.current?.run?.hold(),
-		goOn: () => void go(),
+		goOn: () => {
+			const { rests = [] } = state.at === "running" ? state : {};
+			void go(
+				Object.fromEntries(
+					rests.map(({ vault }) => [vault.id, targets[vault.id] ?? null]),
+				),
+			);
+		},
 		/** Forgets how far this file was, and shows again what is in it. */
 		startOver: () => {
 			const current = run.current;

@@ -29,6 +29,7 @@ use sha2::{Digest, Sha256};
 use sqlx::{query, query_scalar, AssertSqlSafe, Connection, PgConnection, PgPool};
 use tokio::sync::Notify;
 use tower::util::ServiceExt;
+use tracing_subscriber::util::SubscriberInitExt;
 use url::Url;
 
 use crate::integrations::storage::{ObjectStorage, StorageError};
@@ -212,6 +213,35 @@ impl RecordingObjectStorage {
         } else {
             Ok(())
         }
+    }
+}
+
+/// What this thread writes into the log of the Server until the guard goes.
+#[derive(Clone, Default)]
+pub(crate) struct Log(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl Log {
+    pub(crate) fn listen() -> (Self, tracing::subscriber::DefaultGuard) {
+        let log = Self::default();
+        let writer = log.clone();
+        let guard = tracing_subscriber::fmt()
+            .with_env_filter("info")
+            .with_ansi(false)
+            .with_writer(move || writer.clone())
+            .set_default();
+        (log, guard)
+    }
+    pub(crate) fn text(&self) -> String {
+        String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
+    }
+}
+
+impl std::io::Write for Log {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().write(bytes)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
     }
 }
 
@@ -921,10 +951,7 @@ pub(crate) async fn wait_for_advisory_waiters(pool: &PgPool, expected: i64) {
     panic!("expected {expected} advisory-lock waiters");
 }
 
-/// Provision an empty test database WITHOUT running migrations.
-///
-/// Used by migration-level tests that need to apply the migration chain
-/// manually (e.g. to reproduce a legacy row shape before a backfill migration).
+/// An empty database, for the tests of the migrations themselves.
 pub(crate) async fn with_raw_test_db<T, F, Fut>(test_name: &str, test_fn: F) -> T
 where
     F: FnOnce(PgPool) -> Fut,

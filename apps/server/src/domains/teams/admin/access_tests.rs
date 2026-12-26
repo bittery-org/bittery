@@ -240,8 +240,8 @@ async fn member_access_reports_each_device_once_with_masked_ip() {
             .await
             .expect("session ip should update");
         query(
-            "INSERT INTO session (id, expires_at, created_at, updated_at, last_active_at, user_id, platform, client_id, client_tab)
-             SELECT 'another-tab', expires_at, created_at, updated_at, last_active_at - interval '1 minute', user_id, platform, client_id, '2'
+            "INSERT INTO session (id, expires_at, created_at, last_active_at, user_id, platform, client_id, client_tab)
+             SELECT 'another-tab', expires_at, created_at, last_active_at - interval '1 minute', user_id, platform, client_id, '2'
              FROM session WHERE id = $1",
         )
         .bind(&session.session_id)

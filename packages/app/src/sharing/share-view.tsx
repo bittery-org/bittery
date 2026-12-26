@@ -323,7 +323,7 @@ function NewLinks({ share, item }: { share: CreatedShare; item: Item }) {
 	return (
 		<div className={formLook} data-testid="share-link">
 			{isForMany ? (
-				<CreatedLinksList item={item} links={links} />
+				<CreatedLinksList item={item} share={share} />
 			) : (
 				<LinkToCopy
 					url={made.url}
