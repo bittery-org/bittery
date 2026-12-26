@@ -2,10 +2,12 @@
 //!
 //! It holds no lock, so nothing waits for it. It runs in `Runtime::while_unlocked`, which ends it
 //! with the next Lock, and asks for the current Session at the Server before every request.
-use super::team_page::TeamPageListKind;
+use super::worker::session_required;
 use super::*;
 use crate::{
-    auth_http::{AuthenticatedOutcome, TeamPageHttpAnswer, TeamPageHttpPage, TeamPageHttpRoute},
+    auth_http::{
+        AuthenticatedOutcome, ServerList, TeamPageHttpAnswer, TeamPageHttpPage, TeamPageHttpRoute,
+    },
     platform_storage::{AccountMetadataDocument, CurrentSessionDocument},
     protocol::TeamPageProblem,
     SecretString,
@@ -36,15 +38,6 @@ pub(super) trait ServerCommandAttempt: Sync {
     ) -> AttemptFuture<'s, Self::Output>;
 }
 
-/// The module-specific errors a flow reports, so each request keeps its own wording.
-#[derive(Clone, Copy)]
-pub(super) struct ForegroundServerErrors {
-    pub(super) authentication_required: fn() -> RuntimeError,
-    /// What a read says when the Server does not answer. A page of its own is "offline"; a part of
-    /// another page is a problem that may be over soon.
-    pub(super) unreachable: RuntimeErrorCode,
-}
-
 pub(super) struct ForegroundServerFlow<'a> {
     pub(super) runtime: &'a Runtime,
     pub(super) session: Arc<Session>,
@@ -53,7 +46,9 @@ pub(super) struct ForegroundServerFlow<'a> {
     pub(super) metadata: AccountMetadataDocument,
     pub(super) http: AuthHttpClient<'a>,
     pub(super) cancellation: &'a RequestCancellation,
-    errors: ForegroundServerErrors,
+    /// What a read says when the Server does not answer. A page of its own is "offline"; a part of
+    /// another page is a problem that may be over soon.
+    unreachable: RuntimeErrorCode,
 }
 
 impl<'a> ForegroundServerFlow<'a> {
@@ -61,7 +56,7 @@ impl<'a> ForegroundServerFlow<'a> {
         runtime: &'a Runtime,
         account_id: &AccountId,
         cancellation: &'a RequestCancellation,
-        errors: ForegroundServerErrors,
+        unreachable: RuntimeErrorCode,
     ) -> Result<Self, RuntimeError> {
         let session = runtime.session(account_id)?;
         let expected = runtime.require_snapshot(account_id)?;
@@ -69,7 +64,7 @@ impl<'a> ForegroundServerFlow<'a> {
             .platform_storage
             .load_account_metadata(account_id, &expected.incarnation)
             .await?
-            .ok_or_else(errors.authentication_required)?;
+            .ok_or_else(session_required)?;
         let http = runtime.sessionless_http(
             &metadata.whole_address(),
             metadata.insecure_transport_confirmed,
@@ -81,7 +76,7 @@ impl<'a> ForegroundServerFlow<'a> {
             metadata,
             http,
             cancellation,
-            errors,
+            unreachable,
         })
     }
 
@@ -93,7 +88,7 @@ impl<'a> ForegroundServerFlow<'a> {
         account_id: &AccountId,
         builds_on: impl Fn(&OperationRecord) -> bool,
         cancellation: &'a RequestCancellation,
-        errors: ForegroundServerErrors,
+        unreachable: RuntimeErrorCode,
     ) -> Result<Self, RuntimeError> {
         let _unlocked = runtime.session(account_id)?;
         let is_behind = |state: &AccountState| {
@@ -104,12 +99,12 @@ impl<'a> ForegroundServerFlow<'a> {
             let fetched = runtime.fetch_now(account_id, cancellation).await;
             fetched.map_err(|error| match error.code {
                 RuntimeErrorCode::RetryableTransport => {
-                    RuntimeError::new(errors.unreachable, error.message)
+                    RuntimeError::new(unreachable, error.message)
                 }
                 _ => error,
             })?;
         }
-        let flow = Self::open(runtime, account_id, cancellation, errors).await?;
+        let flow = Self::open(runtime, account_id, cancellation, unreachable).await?;
         let mut waited = before.waiting().filter(|change| builds_on(change));
         let is_refused = waited.any(|change| {
             let now = flow.expected.operation(&change.operation_id);
@@ -123,7 +118,7 @@ impl<'a> ForegroundServerFlow<'a> {
         }
         if is_behind(&flow.expected) {
             return Err(RuntimeError::new(
-                errors.unreachable,
+                unreachable,
                 "a change that the request builds on is not at the Server yet",
             ));
         }
@@ -139,7 +134,7 @@ impl<'a> ForegroundServerFlow<'a> {
         self.runtime
             .stored_session(&self.expected.account_id, &self.expected.incarnation)
             .await?
-            .ok_or_else(self.errors.authentication_required)
+            .ok_or_else(session_required)
     }
 
     /// Another token for the same request, or the error that the Session is over.
@@ -153,14 +148,12 @@ impl<'a> ForegroundServerFlow<'a> {
             .runtime
             .newer_session(account_id, incarnation, refused, self.cancellation)
             .await;
-        newer.map(|session| session.token.clone()).map_err(|error| {
-            let mut error = match error.code {
-                RuntimeErrorCode::AuthenticationRequired => (self.errors.authentication_required)(),
-                _ => error,
-            };
-            error.team_page_problem = problem.map(Box::new);
-            error
-        })
+        newer
+            .map(|session| session.token.clone())
+            .map_err(|mut error| {
+                error.team_page_problem = problem.map(Box::new);
+                error
+            })
     }
 
     pub(super) async fn read<T: DeserializeOwned>(
@@ -171,12 +164,7 @@ impl<'a> ForegroundServerFlow<'a> {
         loop {
             let answer = self
                 .http
-                .read_server_resource(
-                    &token,
-                    route,
-                    self.cancellation.clone(),
-                    self.errors.unreachable,
-                )
+                .read_server_resource(&token, route, self.cancellation.clone(), self.unreachable)
                 .await;
             match answer? {
                 TeamPageHttpAnswer::Present(value) => return Ok(Some(value)),
@@ -188,18 +176,17 @@ impl<'a> ForegroundServerFlow<'a> {
         }
     }
 
-    /// Every page of a list. `id` is the Team or the Vault it belongs to.
+    /// Every page of a list.
     pub(super) async fn pages<T: DeserializeOwned>(
         &self,
-        id: &str,
-        kind: TeamPageListKind,
+        list: ServerList<'_>,
     ) -> Result<Vec<T>, RuntimeError> {
         let mut items = Vec::new();
         let mut cursor: Option<String> = None;
         let mut seen = HashSet::new();
         for _ in 0..MAX_LIST_PAGES {
             let page: TeamPageHttpPage<T> = self
-                .read(kind.route(id, cursor.as_deref()))
+                .read(TeamPageHttpRoute::Page(list, cursor.as_deref()))
                 .await?
                 .ok_or_else(|| {
                     RuntimeError::new(RuntimeErrorCode::AuthorityMissing, "the list is missing")

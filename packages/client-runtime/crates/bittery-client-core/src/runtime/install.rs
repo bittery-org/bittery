@@ -7,9 +7,7 @@ use super::changes::AccountScope;
 use super::vault_key::VaultKeyMaterial;
 use super::*;
 use crate::{
-    authentication_installation::{
-        keys_on_server, prepare_authenticated_installation, PreparedAuthenticatedInstallation,
-    },
+    authentication_installation::{prepare_authenticated_installation, PreparedSignIn},
     platform_storage::{
         AccountMetadataDocument, BiometricUnlockDocument, CurrentSessionDocument,
         PendingAccountInstallIntent, QuickUnlockDocument,
@@ -112,7 +110,6 @@ impl Runtime {
                 }
                 None => Ok(None),
             };
-            let keys_on_server = keys_on_server(&verified);
             let prepared = prepare_authenticated_installation(
                 verified,
                 evidence,
@@ -123,8 +120,9 @@ impl Runtime {
                 matches!(biometric_unlock, Ok(Some(_))),
                 &*self.clock,
             )?;
-            let PreparedAuthenticatedInstallation {
+            let PreparedSignIn {
                 travel_policy,
+                keys_on_server,
                 metadata,
                 quick_unlock,
                 biometric_unlock,
@@ -251,7 +249,7 @@ impl Runtime {
             {
                 let state = self.require_snapshot(&account.account_id)?;
                 if state.incarnation != metadata.incarnation || state.user_id != metadata.user_id {
-                    return Err(startup_invariant(
+                    return Err(RuntimeError::invariant(
                         "the list of Accounts and the stored Account disagree",
                     ));
                 }
@@ -266,12 +264,13 @@ impl Runtime {
         account: &DeviceCatalogAccount,
     ) -> Result<AccountMetadataDocument, RuntimeError> {
         let active = account.active_incarnation.as_ref();
-        let active = active.ok_or_else(|| startup_invariant("a listed Account has no sign-in"))?;
+        let active =
+            active.ok_or_else(|| RuntimeError::invariant("a listed Account has no sign-in"))?;
         let metadata = self
             .platform_storage
             .load_account_metadata(&account.account_id, active);
         let metadata = metadata.await?;
-        metadata.ok_or_else(|| startup_invariant("an installed Account has no metadata"))
+        metadata.ok_or_else(|| RuntimeError::invariant("an installed Account has no metadata"))
     }
 
     /// Until the Replica has the new incarnation, a failure takes everything back. Afterwards the next

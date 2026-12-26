@@ -67,6 +67,7 @@ fn closed_sets_keep_their_wire_strings() {
             "item_permanently_deleted",
             "item_moved",
             "item_favorite_updated",
+            "items_imported",
             "vault_created",
             "vault_updated",
             "vault_deleted",
@@ -133,6 +134,7 @@ fn closed_sets_keep_their_wire_strings() {
             "vault_id_conflict",
             "team_membership_required",
             "vault_key_superseded",
+            "vault_has_changed",
         ]
     );
 }

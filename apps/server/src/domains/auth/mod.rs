@@ -392,8 +392,6 @@ pub(crate) mod verification_code;
 
 pub(crate) use account_deletion::{delete_server_account, AccountDeletionOutcome};
 #[cfg(test)]
-use bittery_crypto_core::srp6a::{HashAlgorithm, PrimeGroup};
-#[cfg(test)]
 use credentials::validate_encrypted_vault_keys;
 pub(crate) use credentials::{
     change_name, change_password, record_kit_check, regenerate_secret_key,

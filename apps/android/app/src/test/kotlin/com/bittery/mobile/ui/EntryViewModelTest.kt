@@ -4,7 +4,6 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.snapshots.Snapshot
 import com.bittery.mobile.R
 import com.bittery.mobile.core.CoreClient
-import com.bittery.mobile.core.protocol.ActivityKind
 import com.bittery.mobile.core.protocol.Address
 import com.bittery.mobile.core.protocol.AuthenticatorItemData
 import com.bittery.mobile.core.protocol.CreditCardItemData
@@ -42,8 +41,8 @@ import com.bittery.mobile.core.protocol.TotpAlgorithm
 import com.bittery.mobile.core.protocol.TotpSetup
 import com.bittery.mobile.core.protocol.VaultColor
 import com.bittery.mobile.core.protocol.VaultProjection
-import com.bittery.mobile.core.protocol.VaultProjectionRole
 import com.bittery.mobile.core.protocol.VaultProjectionType
+import com.bittery.mobile.core.protocol.VaultRole
 import com.bittery.mobile.core.protocol.WrittenLine
 import com.bittery.mobile.ui.items.entry.AnotherWebsite
 import com.bittery.mobile.ui.items.entry.AttachedFile
@@ -108,7 +107,7 @@ class EntryViewModelTest {
 			else vault.map(::item)
 
 		private fun home(vaultId: String) =
-			VaultProjection(vaultId = vaultId, name = vaultId, color = VaultColor.Teal, vaultType = VaultProjectionType.Personal, role = VaultProjectionRole.Owner, keyRotationDue = false, members = emptyList())
+			VaultProjection(vaultId = vaultId, name = vaultId, color = VaultColor.Teal, vaultType = VaultProjectionType.Personal, role = VaultRole.Owner, keyRotationDue = false, members = emptyList())
 
 		private fun item(vaultId: String): RuntimeProjection {
 			val data = checkNotNull(stored)
@@ -170,7 +169,7 @@ class EntryViewModelTest {
 						draft = null
 						RuntimeResponse.Noted
 					}
-					RuntimeRequest.RecordActivity("lena", ActivityKind.Interaction) -> {
+					RuntimeRequest.RecordActivity("lena") -> {
 						uses++
 						RuntimeResponse.ActivityRecorded
 					}

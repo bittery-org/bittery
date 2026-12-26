@@ -3,6 +3,7 @@ package com.bittery.mobile.ui
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import com.bittery.mobile.R
 import com.bittery.mobile.core.CoreClient
+import com.bittery.mobile.core.protocol.EmergencyKit
 import com.bittery.mobile.core.protocol.ObservationRequest
 import com.bittery.mobile.core.protocol.RuntimeError
 import com.bittery.mobile.core.protocol.RuntimeErrorCode
@@ -38,7 +39,8 @@ private const val PASSWORD = "ein ganz neuer Satz"
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class RecoverViewModelTest {
-	private var ofKey: RuntimeOutcome = RuntimeOutcome.Succeeded(RuntimeResponse.RecoveryPrepared(NEW_RECOVERY_KEY, NEW_SECRET_KEY))
+	private val newKit = EmergencyKit("lena@brandt.example", NEW_RECOVERY_KEY, NEW_SECRET_KEY, WHOLE_ADDRESS)
+	private var ofKey: RuntimeOutcome = RuntimeOutcome.Succeeded(RuntimeResponse.RecoveryPrepared(newKit))
 	private var ofPassword: RuntimeOutcome = RuntimeOutcome.Succeeded(RuntimeResponse.AccountRecovered("lena"))
 	private val asked = mutableListOf<RuntimeRequest>()
 	private var done: String? = null
@@ -87,8 +89,7 @@ class RecoverViewModelTest {
 	@Test
 	fun `the new password counts only once the new kit is saved`() {
 		toTheKit()
-		val kit = model.kit
-		assertEquals(listOf(NEW_SECRET_KEY, NEW_RECOVERY_KEY, WHOLE_ADDRESS), listOf(kit?.secretKey, kit?.recoveryKey, kit?.serverUrl))
+		assertEquals(newKit, model.kit)
 		model.noteSaved(false)
 		assertEquals(RecoverStep.Kit, model.steps.last())
 		model.noteSaved(true)

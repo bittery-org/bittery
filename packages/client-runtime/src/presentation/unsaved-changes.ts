@@ -31,6 +31,7 @@ const REASONS: Partial<Record<string, () => string>> = {
 	team_membership_required: m.unsaved_reason_no_access,
 	vault_read_only: m.unsaved_reason_read_only,
 	target_vault_read_only: m.unsaved_reason_read_only,
+	vault_has_changed: m.unsaved_reason_vault_has_changed,
 };
 
 /** What the person did, in a few words. */

@@ -8,7 +8,6 @@ extension RuntimeErrorCode {
 		case .runtimeClosed: .mobileErrorStopped
 		case .cancelled: .errorInterrupted
 		case .accountMissing: .mobileErrorAccountUnavailable
-		case .accountAlreadyInstalled: .errorAccountAlreadyHere
 		case .authenticationRequired: .errorUnlockAgain
 		case .authenticationUnavailable: .mobileErrorUnexpected
 		case .credentialUnavailable: .errorSecretKeyNeeded
@@ -20,7 +19,6 @@ extension RuntimeErrorCode {
 		case .serverClosed: .errorServerClosed
 		case .accountLocked: .errorAccountLocked
 		case .readOnly: .errorReadOnly
-		case .quotaExceeded: .errorLimitReached
 		case .sizeRejected: .errorTooLarge
 		case .sourceFailure: .errorFileUnreadable
 		case .sinkFailure: .errorFileNotSaved
@@ -34,6 +32,7 @@ extension RuntimeErrorCode {
 		case .connectionRequired: .errorNoAnswer
 		case .vaultKeySuperseded: .errorVaultKeyReplaced
 		case .vaultMembersChanged: .errorVaultMembersChanged
+		case .vaultHasChanged: .errorVaultHasChanged
 		case .vaultKeyUnconfirmed: .errorVaultKeyUnconfirmed
 		case .travelModeOn: .errorTravelModeOn
 		}

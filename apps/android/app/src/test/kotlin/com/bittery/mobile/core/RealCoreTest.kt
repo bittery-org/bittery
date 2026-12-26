@@ -13,7 +13,6 @@ import com.bittery.mobile.core.protocol.AccountDeletionOutcome
 import com.bittery.mobile.core.protocol.AccountKeyKind
 import com.bittery.mobile.core.protocol.AccountStatus
 import com.bittery.mobile.core.protocol.AccountWaitingReason
-import com.bittery.mobile.core.protocol.ActivityKind
 import com.bittery.mobile.core.protocol.CreateVaultType
 import com.bittery.mobile.core.protocol.CredentialChange
 import com.bittery.mobile.core.protocol.EditableItemDraft
@@ -248,7 +247,7 @@ class RealCoreTest {
 				RuntimeRequest.NoteItemUsed(accountId, github.itemId),
 				RuntimeRequest.NoteVaultOpened(accountId, vaultId),
 				RuntimeRequest.RecheckDevice,
-				RuntimeRequest.RecordActivity(accountId, ActivityKind.Interaction),
+				RuntimeRequest.RecordActivity(accountId),
 				RuntimeRequest.NetworkReturned,
 				RuntimeRequest.LocalSecuritySettings(accountId),
 				RuntimeRequest.SetInactivityTimeout(accountId, "300000"),
@@ -298,7 +297,7 @@ class RealCoreTest {
 		val given = core.answer(RuntimeRequest.GiveAccess(accountId, listOf("nobody"), listOf(VaultAccess(VaultRole.Member, vaultId)))) as RuntimeResponse.AccessGiven
 		assertEquals(RuntimeErrorCode.AuthorityMissing, given.results.single().refused)
 		core.answer(RuntimeRequest.ConvertVaultType(accountId, vaultId, CreateVaultType.Personal))
-		core.answer(RuntimeRequest.DeleteVault(accountId, vaultId))
+		core.answer(RuntimeRequest.DeleteVault(accountId, items = 0, trashed = 0, vaultId = vaultId))
 		core.observe(ObservationRequest.ItemPlaces(accountId)).first { places -> places != null && places.places.vaults.none { it.vaultId == vaultId } }
 	}
 

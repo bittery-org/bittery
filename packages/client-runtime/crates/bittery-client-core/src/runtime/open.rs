@@ -199,7 +199,7 @@ fn reconcile_catalog_account(
         let active = account
             .active_incarnation
             .clone()
-            .ok_or_else(|| startup_invariant("catalog Account has no active incarnation"))?;
+            .ok_or_else(|| RuntimeError::invariant("catalog Account has no active incarnation"))?;
         if snapshot.is_none_or(|snapshot| snapshot.incarnation != active) {
             return Err(crate::replica::unreadable_local_data());
         }

@@ -3,7 +3,6 @@
 import {
 	type Item,
 	ItemSearch,
-	kindName,
 	labelOf,
 	latestFirst,
 	readShortForm,
@@ -218,9 +217,8 @@ export function useFound(query: string, vaultId: string | undefined): Part[] {
 			new ItemSearch(listedItems, {
 				usedAt: ({ lastUsedAt }) => lastUsedAt,
 				vaultName: (item) => vaultById.get(item.vaultId)?.name ?? "",
-				kindName: (item) => kindName[item.category](m),
 			}),
-		[listedItems, vaultById, m],
+		[listedItems, vaultById],
 	);
 	const isShort = query.trim().length < 2;
 	const { vaultIds: named } = readShortForm(query, sortedVaults);

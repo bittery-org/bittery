@@ -77,7 +77,8 @@ impl AuthHttpClient<'_> {
                 url: self.endpoint(&["api", "v1", "door", "share-links"])?,
                 body: Some((
                     "application/json",
-                    serde_json::json!({ "open": open }).to_string().into_bytes(),
+                    serde_json::to_vec(&crate::server_contract::ShareLinksOpenRequest { open })
+                        .map_err(|_| RuntimeError::invariant("a switch is always JSON"))?,
                 )),
                 response_bytes: 64 * 1024,
                 wording: &ACCOUNT_PAGE_WORDING,

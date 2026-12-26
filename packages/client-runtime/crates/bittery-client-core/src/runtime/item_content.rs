@@ -1,4 +1,5 @@
 //! What is inside an Item: opening its ciphertext and the names of its files.
+use super::attachment::{attachment_scope, open_attachment_key};
 use super::vault_key::{unwrap_vault_key, VaultKeyMaterial};
 use crate::{
     protocol::{AttachmentProjection, ItemDraft},
@@ -8,9 +9,8 @@ use crate::{
     },
     AccountId, RuntimeError, RuntimeErrorCode,
 };
-use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use bittery_crypto_core::{decrypt_with_aad, AadContext, EncryptedData};
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroizing;
 
 /// Ciphertext with everything it is bound to. The Server and accepted work both hold this.
 pub(super) struct SealedItem<'a> {
@@ -80,19 +80,19 @@ pub(super) fn open_sealed_item(
             entity_id: item.item_id.to_owned(),
             entity_type: "item".into(),
             version: u64::try_from(item.encryption_version)
-                .map_err(|_| invalid("Item encryption version is invalid"))?,
+                .map_err(|_| RuntimeError::invariant("Item encryption version is invalid"))?,
             user_id: item.encrypted_by_user_id.to_owned(),
         },
     )
     .map(Zeroizing::new)
-    .map_err(|_| invalid("Item ciphertext could not be decrypted"))
+    .map_err(|_| RuntimeError::invariant("Item ciphertext could not be decrypted"))
 }
 
 pub(super) fn decode_item_plaintext(
     plaintext: &str,
     category: &AuthorityItemCategory,
 ) -> Result<ItemDraft, RuntimeError> {
-    let invalid = |_| invalid("Item plaintext does not match its category");
+    let invalid = |_| RuntimeError::invariant("Item plaintext does not match its category");
     Ok(match category {
         AuthorityItemCategory::Login => {
             ItemDraft::Login(serde_json::from_str(plaintext).map_err(invalid)?)
@@ -124,37 +124,15 @@ pub(super) fn decrypt_attachment_projections(
             if attachment.vault_id != vault_id || attachment.envelope_version <= 0 {
                 return None;
             }
-            let scope = |entity_type: &str, version: u64| AadContext {
-                vault_id: attachment.vault_id.clone(),
-                entity_id: attachment.id.clone(),
-                entity_type: entity_type.to_owned(),
-                version,
-                user_id: attachment.uploaded_by.clone(),
-            };
-            let mut encoded_key = decrypt_with_aad(
-                &EncryptedData {
-                    ciphertext: attachment.encrypted_attachment_key.clone(),
-                    iv: attachment.attachment_key_iv.clone(),
-                    algorithm: attachment.attachment_key_algorithm.clone(),
-                },
-                vault_key,
-                &scope("attachment_key", attachment.envelope_version as u64),
-            )
-            .ok()?;
-            let decoded_key = BASE64.decode(encoded_key.as_bytes()).ok();
-            encoded_key.zeroize();
-            let attachment_key = Zeroizing::new(decoded_key?);
-            if attachment_key.len() != 32 {
-                return None;
-            }
+            let attachment_key = open_attachment_key(vault_key, attachment).ok()?;
             let name = decrypt_with_aad(
                 &EncryptedData {
                     ciphertext: attachment.encrypted_name.clone(),
                     iv: attachment.encryption_iv.clone(),
                     algorithm: attachment.encryption_algorithm.clone(),
                 },
-                &attachment_key,
-                &scope("attachment_name", 1),
+                attachment_key.as_slice(),
+                &attachment_scope(attachment, "attachment_name", 1),
             )
             .ok()?;
             let content_type = decrypt_with_aad(
@@ -163,8 +141,8 @@ pub(super) fn decrypt_attachment_projections(
                     iv: attachment.encrypted_content_type_iv.clone(),
                     algorithm: attachment.encryption_algorithm.clone(),
                 },
-                &attachment_key,
-                &scope("attachment_content_type", 1),
+                attachment_key.as_slice(),
+                &attachment_scope(attachment, "attachment_content_type", 1),
             )
             .ok()?;
             Some(AttachmentProjection {
@@ -180,10 +158,6 @@ pub(super) fn decrypt_attachment_projections(
             })
         })
         .collect()
-}
-
-fn invalid(message: &'static str) -> RuntimeError {
-    RuntimeError::new(RuntimeErrorCode::InvariantViolation, message)
 }
 
 #[cfg(test)]

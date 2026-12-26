@@ -148,7 +148,7 @@ async fn a_vault_can_be_read_but_not_written_until_its_key_is_confirmed() {
         },
     ];
     for request in refused {
-        let label = format!("{request:?}");
+        let label = crate::protocol::answers::type_of(&request);
         let error = device.request_with(request, chosen(b"text")).await;
         let error = error.unwrap_err();
         assert_eq!(error.code, RuntimeErrorCode::VaultKeyUnconfirmed, "{label}");

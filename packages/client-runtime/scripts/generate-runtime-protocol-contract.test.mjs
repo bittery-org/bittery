@@ -339,7 +339,6 @@ test("Team results keep Server invitation statuses and problem codes closed", ()
 		requestId: "request-403",
 		retryable: false,
 		retryAfterSeconds: null,
-		fieldErrors: [],
 	};
 	const failure = {
 		type: "failed",
@@ -537,7 +536,6 @@ test("a created share link carries its URL and a refusal only its reason", () =>
 	const outcome = (value) =>
 		validateRuntimeOutcome({ type: "succeeded", value });
 	const link = {
-		shareLinkId: "share-link-1",
 		shareUrl: "https://app.example.test/share/token#key",
 		expiresAt: "2099-01-02T03:04:05Z",
 	};
@@ -671,19 +669,16 @@ test("Vault mutation bindings keep patches closed and carry no picture", () => {
 		}),
 		false,
 	);
-	assert.equal(validateRuntimeRequest({ ...scope, type: "deleteVault" }), true);
-	assert.equal(
-		validateRuntimeRequest({
-			...scope,
-			type: "deleteVault",
-			sessionToken: "token",
-		}),
-		false,
-	);
-	assert.equal(
-		validateRuntimeRequest({ vaultId: "vault-1", type: "deleteVault" }),
-		false,
-	);
+	const deletion = { ...scope, type: "deleteVault", items: 2, trashed: 0 };
+	assert.equal(validateRuntimeRequest(deletion), true);
+	const { items: _items, ...unconfirmed } = deletion;
+	const { accountId: _accountId, ...ofNobody } = deletion;
+	for (const refused of [
+		{ ...deletion, sessionToken: "token" },
+		unconfirmed,
+		ofNobody,
+	])
+		assert.equal(validateRuntimeRequest(refused), false);
 	for (const type of ["vaultUpdateAccepted", "vaultDeletionAccepted"]) {
 		assert.equal(
 			validateRuntimeOutcome({

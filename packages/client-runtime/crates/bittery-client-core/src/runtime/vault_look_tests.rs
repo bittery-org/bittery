@@ -70,7 +70,7 @@ async fn new_vaults_get_the_colour_that_is_used_least() {
     device.server.state().offline = true;
     // The first Vault has no colour of its own and is shown in the first one.
     let first = look(&device, HOME).1;
-    let mut offered = vec![first.clone()];
+    let mut offered = vec![first];
     for _ in 0..8 {
         offered.push(device.next_vault_color());
         device.request(new_vault(None, None)).await.unwrap();

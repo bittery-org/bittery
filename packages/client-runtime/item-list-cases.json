@@ -134,7 +134,8 @@
 			"data": {
 				"title": "Server 10",
 				"username": "root",
-				"url": "ssh.ten.example"
+				"url": "ssh.ten.example",
+				"tags": ["Kunde 10"]
 			},
 			"updatedAt": "2026-01-06T12:00:00Z"
 		},
@@ -145,7 +146,8 @@
 			"data": {
 				"title": "Server 9",
 				"username": "root",
-				"url": "ssh.nine.example"
+				"url": "ssh.nine.example",
+				"tags": ["Kunde 9"]
 			},
 			"updatedAt": "2026-01-07T12:00:00Z"
 		},
@@ -319,6 +321,26 @@
 			"updatedAt": "2025-10-06T12:00:00Z"
 		},
 		{
+			"itemId": "phones",
+			"vaultId": "linden",
+			"category": "login",
+			"data": {
+				"title": "Telefonanlage",
+				"notes": "Die Anlage steht im Flur"
+			},
+			"updatedAt": "2025-06-01T12:00:00Z"
+		},
+		{
+			"itemId": "garden",
+			"vaultId": "fields",
+			"category": "secure-note",
+			"data": {
+				"title": "Garten",
+				"note": "   Zum   Tor hinten, der Schlüssel liegt unter dem dritten Stein"
+			},
+			"updatedAt": "2025-06-02T12:00:00Z"
+		},
+		{
 			"itemId": "old-net",
 			"vaultId": "private",
 			"category": "login",
@@ -331,7 +353,7 @@
 	],
 	"expected": {
 		"vaults": ["private", "fields", "office-9", "office-10", "linden"],
-		"tags": ["Home", "Film"],
+		"tags": ["Home", "Film", "Kunde 9", "Kunde 10"],
 		"details": {
 			"netflix": "mira@home.example",
 			"router": "net@brandt.example",
@@ -358,7 +380,9 @@
 			"greece": "",
 			"yandex": "лена",
 			"bank-ar": "",
-			"taobao": ""
+			"taobao": "",
+			"phones": "",
+			"garden": "Zum   Tor hinten, der Schlüssel liegt unter dem dritten Stei"
 		},
 		"lists": [
 			{
@@ -373,6 +397,7 @@
 							"apple",
 							"bank",
 							"printer",
+							"garden",
 							"github",
 							"lena",
 							"my-net",
@@ -384,6 +409,7 @@
 							"server-10",
 							"tram",
 							"ostrich",
+							"phones",
 							"card",
 							"wp-a",
 							"wp-b",
@@ -412,6 +438,7 @@
 							"apple",
 							"bank",
 							"printer",
+							"garden",
 							"github",
 							"lena",
 							"oresund",
@@ -421,6 +448,7 @@
 							"server-10",
 							"tram",
 							"ostrich",
+							"phones",
 							"card",
 							"wp-a",
 							"wp-mueller",
@@ -457,7 +485,8 @@
 							"github"
 						]
 					],
-					["October 2025", ["greece", "yandex", "bank-ar", "taobao"]]
+					["October 2025", ["greece", "yandex", "bank-ar", "taobao"]],
+					["June 2025", ["garden", "phones"]]
 				]
 			},
 			{
@@ -483,16 +512,18 @@
 						]
 					],
 					["office-10", ["wp-b", "printer"]],
-					["fields", ["egypt", "apple", "oresund", "zoo", "greece"]],
+					["fields", ["egypt", "apple", "garden", "oresund", "zoo", "greece"]],
 					["office-9", ["server-9", "server-10"]],
-					["linden", ["github", "wp-a", "wp-mueller"]]
+					["linden", ["github", "phones", "wp-a", "wp-mueller"]]
 				],
 				"usedVaults": 2
 			},
 			{
 				"sorting": "name",
 				"vaultId": "fields",
-				"sections": [["", ["egypt", "apple", "oresund", "zoo", "greece"]]]
+				"sections": [
+					["", ["egypt", "apple", "garden", "oresund", "zoo", "greece"]]
+				]
 			},
 			{
 				"sorting": "used",
@@ -523,11 +554,13 @@
 		"searches": [
 			{
 				"query": "net",
-				"hits": ["netflix", "my-net", "router"]
+				"hits": ["netflix", "my-net", "router"],
+				"deleted": ["old-net"]
 			},
 			{
 				"query": "NETZ",
-				"hits": ["my-net"]
+				"hits": ["my-net"],
+				"deleted": ["old-net"]
 			},
 			{
 				"query": "mueller word",
@@ -539,15 +572,20 @@
 			},
 			{
 				"query": "lindenhof",
-				"hits": ["github", "wp-a", "wp-mueller"]
+				"hits": ["github", "phones", "wp-a", "wp-mueller"],
+				"vaults": ["linden"],
+				"isPlaceMeant": true
 			},
 			{
 				"query": "ab",
-				"hits": ["github", "wp-a", "wp-mueller"]
+				"hits": ["github", "phones", "wp-a", "wp-mueller"],
+				"vaults": ["linden"],
+				"isPlaceMeant": true
 			},
 			{
 				"query": "ab word",
-				"hits": ["wp-a", "wp-mueller"]
+				"hits": ["wp-a", "wp-mueller"],
+				"vaults": ["linden"]
 			},
 			{
 				"query": "nachbar",
@@ -560,8 +598,7 @@
 			},
 			{
 				"query": "sesame",
-				"hits": [],
-				"near": []
+				"hits": []
 			},
 			{
 				"query": "netflux",
@@ -619,7 +656,9 @@
 			},
 			{
 				"query": "home",
-				"hits": ["netflix", "router", "zoo"]
+				"hits": ["netflix", "router", "zoo"],
+				"tags": ["Home"],
+				"isPlaceMeant": true
 			},
 			{
 				"query": "lena brandt",
@@ -632,7 +671,8 @@
 			},
 			{
 				"query": "ne",
-				"hits": ["netflix", "my-net", "router"]
+				"hits": ["netflix", "my-net", "router"],
+				"deleted": ["old-net"]
 			},
 			{
 				"query": "oresund",
@@ -695,6 +735,170 @@
 					"found": "抽屉",
 					"after": "里"
 				}
+			},
+			{
+				"query": "müller",
+				"hits": ["wp-mueller"]
+			},
+			{
+				"query": "muller gmbh",
+				"hits": ["wp-mueller"]
+			},
+			{
+				"query": "gmbh wordpress",
+				"hits": ["wp-mueller"]
+			},
+			{
+				"query": "aecker",
+				"hits": ["egypt", "apple", "garden", "oresund", "zoo", "greece"],
+				"vaults": ["fields"],
+				"isPlaceMeant": true
+			},
+			{
+				"query": "buero 10",
+				"hits": ["server-10", "wp-b", "printer"],
+				"vaults": ["office-10"],
+				"isPlaceMeant": true
+			},
+			{
+				"query": "büro",
+				"hits": ["wp-b", "printer", "server-9", "server-10"],
+				"vaults": ["office-10", "office-9"],
+				"isPlaceMeant": true
+			},
+			{
+				"query": "kunde",
+				"hits": ["server-9", "server-10", "bank"],
+				"tags": ["Kunde 9", "Kunde 10"],
+				"isPlaceMeant": true
+			},
+			{
+				"query": "kunde 9",
+				"hits": ["server-9", "server-10"],
+				"tags": ["Kunde 9"],
+				"isPlaceMeant": true
+			},
+			{
+				"query": "server  10",
+				"hits": ["server-10"]
+			},
+			{
+				"query": "2",
+				"hits": ["2fa"]
+			},
+			{
+				"query": "10",
+				"hits": ["server-10", "wp-b", "printer"],
+				"vaults": ["office-10"]
+			},
+			{
+				"query": "1&1",
+				"hits": ["1and1", "wp-b", "printer", "router", "server-10"]
+			},
+			{
+				"query": "192.168",
+				"hits": ["router"]
+			},
+			{
+				"query": "hom",
+				"hits": ["netflix", "router", "zoo"],
+				"tags": ["Home"],
+				"isPlaceMeant": true
+			},
+			{
+				"query": "karte",
+				"hits": ["card"]
+			},
+			{
+				"query": "credit",
+				"hits": ["card"]
+			},
+			{
+				"query": "notiz",
+				"hits": ["egypt", "garden"]
+			},
+			{
+				"query": "note",
+				"hits": ["egypt", "garden"]
+			},
+			{
+				"query": "identität",
+				"hits": ["lena"]
+			},
+			{
+				"query": "identitaet",
+				"hits": ["lena"]
+			},
+			{
+				"query": "einmalcode",
+				"hits": ["github"]
+			},
+			{
+				"query": "www.lindenhof",
+				"hits": ["github", "phones", "wp-a", "wp-mueller"],
+				"vaults": ["linden"],
+				"isPlaceMeant": true
+			},
+			{
+				"query": "linden word",
+				"hits": ["wp-a", "wp-mueller"]
+			},
+			{
+				"query": "word linden",
+				"hits": ["wp-a", "wp-mueller"]
+			},
+			{
+				"query": "ab flur",
+				"hits": ["phones"],
+				"reason": {
+					"before": "… steht im ",
+					"found": "Flur",
+					"after": ""
+				},
+				"vaults": ["linden"]
+			},
+			{
+				"query": "ab telefon anlage",
+				"hits": ["phones"],
+				"vaults": ["linden"]
+			},
+			{
+				"query": "ab nichts",
+				"hits": [],
+				"vaults": ["linden"],
+				"isPlaceMeant": true
+			},
+			{
+				"query": "netz alt",
+				"hits": [],
+				"deleted": ["old-net"]
+			},
+			{
+				"query": "alt",
+				"hits": [],
+				"deleted": ["old-net"]
+			},
+			{
+				"query": "lindenhoff",
+				"hits": [],
+				"near": ["github", "phones", "wp-a"]
+			},
+			{
+				"query": "stein",
+				"hits": ["garden"],
+				"reason": {
+					"before": "… dritten ",
+					"found": "Stein",
+					"after": ""
+				}
+			},
+			{
+				"query": "4222",
+				"hits": []
+			},
+			{
+				"query": "buro 9 root",
+				"hits": ["server-9", "server-10"]
 			}
 		]
 	}

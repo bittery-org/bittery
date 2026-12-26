@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readdir, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -9,7 +9,6 @@ const scriptRoot = dirname(fileURLToPath(import.meta.url));
 const combinedRoot =
 	process.env.BITTERY_COMBINED_WEB_BINDINGS_ROOT ??
 	resolve(scriptRoot, "../../crypto/wasm/generated/wasm-bindgen");
-const standaloneRoot = resolve(scriptRoot, "../generated/web");
 
 test("authenticated WASM construction leaves callback-liveness probing to the trusted Worker host", async () => {
 	const bindings = await import(
@@ -32,36 +31,19 @@ test("authenticated WASM construction leaves callback-liveness probing to the tr
 	}
 });
 
-test("one WebAssembly module exposes crypto and the Client Runtime", async () => {
-	const productionWasm = (
-		await Promise.all(
-			[combinedRoot, standaloneRoot].map(async (root) => {
-				try {
-					return (await readdir(root))
-						.filter((name) => name.endsWith("_bg.wasm"))
-						.map((name) => resolve(root, name));
-				} catch (error) {
-					if (error?.code === "ENOENT") return [];
-					throw error;
-				}
-			}),
-		)
-	).flat();
+test("the module offers the Runtime and a shared Item, and nothing of the crypto core", async () => {
 	const bindings = await import(
 		pathToFileURL(resolve(combinedRoot, "index.js")).href
 	);
 	const wasm = await readFile(resolve(combinedRoot, "index_bg.wasm"));
 	await bindings.default({ module_or_path: wasm });
 
-	assert.equal(
-		typeof bindings.ubrn_uniffi_bittery_crypto_api_checksum_func_generate_uuid,
-		"function",
-	);
-	assert.equal(
-		typeof bindings.ubrn_uniffi_bittery_crypto_api_fn_func_generate_uuid,
-		"function",
-	);
-	assert.equal(typeof bindings.WebClientRuntime, "function");
+	assert.deepEqual(Object.keys(bindings).sort(), [
+		"WebClientRuntime",
+		"default",
+		"initSync",
+		"openSharedItem",
+	]);
 
 	const runtime = webRuntime(bindings);
 	await runtime.open();
@@ -135,8 +117,6 @@ test("one WebAssembly module exposes crypto and the Client Runtime", async () =>
 	});
 	await failingRuntime.close();
 	failingRuntime.free();
-
-	assert.deepEqual(productionWasm, [resolve(combinedRoot, "index_bg.wasm")]);
 });
 
 test("Replica storage-unavailable startup errors retain their code across WASM and retry explicitly", async () => {

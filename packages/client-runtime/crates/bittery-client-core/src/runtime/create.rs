@@ -1,3 +1,4 @@
+use super::former_members::moment;
 use super::vault_key::{
     sealing_key, unwrap_vault_key, wrap_for_this_account, wrap_sealing_key, VaultKeyMaterial,
 };
@@ -15,7 +16,7 @@ use crate::{
     },
     ItemDraft,
 };
-use bittery_crypto_core::{encrypt_with_aad, AadContext};
+use bittery_crypto_core::{encrypt_with_aad, AadContext, EncryptedData};
 use sha2::{Digest, Sha256};
 use std::sync::LazyLock;
 use zeroize::{Zeroize, Zeroizing};
@@ -56,6 +57,17 @@ pub(super) fn apply_login_password_history(
     }
 }
 
+/// The next change moves the time of the Item, and the history must not name one after the time it had. A
+/// clock that was ahead has written such a time.
+fn date_history(login: &mut crate::LoginItemData, item: &AuthorityItemRecord) {
+    let latest = moment(&item.updated_at);
+    for entry in &mut login.password_history {
+        if latest.is_some_and(|latest| moment(&entry.changed_at) > Some(latest)) {
+            entry.changed_at.clone_from(&item.updated_at);
+        }
+    }
+}
+
 fn remove_passkeys(draft: &mut ItemDraft, removed: &[String]) {
     if let ItemDraft::Login(login) = draft {
         login
@@ -89,9 +101,9 @@ pub(super) fn edit_conflict(
     if item.deleted_at.is_some() {
         return Ok(Some(RejectionCode::ItemTrashed));
     }
-    let vault = state
-        .vault(&item.vault_id)
-        .ok_or_else(|| invalid("the selected Vault is not visible in this Replica"))?;
+    let vault = state.vault(&item.vault_id).ok_or_else(|| {
+        RuntimeError::invariant("the selected Vault is not visible in this Replica")
+    })?;
     if vault.role == AuthorityVaultRole::ReadOnly {
         return Ok(Some(RejectionCode::VaultReadOnly));
     }
@@ -316,7 +328,7 @@ impl Runtime {
         cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
         if matches!(&draft, ItemDraft::Login(login) if !login.passkeys.is_empty()) {
-            return Err(invalid(
+            return Err(RuntimeError::invariant(
                 "ordinary Item creation cannot submit private credentials",
             ));
         }
@@ -432,10 +444,13 @@ impl Runtime {
             .map_err(|_| operation_serialization_error())?;
         let work = self.accept_work(&account_id, &cancellation, |state, _, now| {
             let current = state.current_item(&item_id);
-            let (item, _) =
-                current.ok_or_else(|| invalid("the selected Item is not there any more"))?;
+            let (item, _) = current.ok_or_else(|| {
+                RuntimeError::invariant("the selected Item is not there any more")
+            })?;
             if state.vault(&item.vault_id).is_none() {
-                return Err(invalid("the selected Vault is not visible in this Replica"));
+                return Err(RuntimeError::invariant(
+                    "the selected Vault is not visible in this Replica",
+                ));
             }
             let operation = OperationRecord {
                 operation_id: bittery_crypto_core::generate_uuid(),
@@ -489,7 +504,9 @@ impl Runtime {
                 target_vault_id,
             } => {
                 if guard.item_id != item_id {
-                    return Err(invalid("the edit guard belongs to another Item"));
+                    return Err(RuntimeError::invariant(
+                        "the edit guard belongs to another Item",
+                    ));
                 }
                 // Not even encrypted: a key of this Device would open it on the way.
                 let place = target_vault_id.as_ref().unwrap_or(&guard.vault_id);
@@ -517,14 +534,7 @@ impl Runtime {
                     {
                         let mut draft = versions::with_the_rest_of(theirs, &draft, accepted_at);
                         remove_passkeys(&mut draft, &removed_passkeys);
-                        let draft = Box::new(draft);
-                        match target_vault_id {
-                            Some(target_vault_id) => ExistingItemIntent::Move {
-                                target_vault_id,
-                                content: Some(draft),
-                            },
-                            None => ExistingItemIntent::PrivateUpdate { draft },
-                        }
+                        new_content(Box::new(draft), target_vault_id)
                     }
                     // Nothing of the current Item may be overwritten, and nothing the person typed may
                     // get lost.
@@ -542,8 +552,8 @@ impl Runtime {
             }
             intent => intent,
         };
-        let (item, sealed_under) =
-            current.ok_or_else(|| invalid("the selected Item is not there any more"))?;
+        let (item, sealed_under) = current
+            .ok_or_else(|| RuntimeError::invariant("the selected Item is not there any more"))?;
         let current = (&item, sealed_under.as_ref());
         self.prepare_change_of(state, material, current, intent, accepted_at)
     }
@@ -560,7 +570,7 @@ impl Runtime {
     ) -> Result<OperationRecord, RuntimeError> {
         let item_id = item.id.as_str();
         if item.version <= 0 {
-            return Err(invalid(
+            return Err(RuntimeError::invariant(
                 "the selected Item cannot use the Item operation contract",
             ));
         }
@@ -568,18 +578,26 @@ impl Runtime {
         let open_login = || {
             let content = open_current(state, master_unlock_key, source_vault, item, content_key)?;
             match super::item_content::decode_item_plaintext(&content, &item.category)? {
-                ItemDraft::Login(login) => Ok(login),
-                _ => Err(invalid("only a Login Item can hold a credential")),
+                ItemDraft::Login(mut login) => {
+                    date_history(&mut login, item);
+                    Ok(login)
+                }
+                _ => Err(RuntimeError::invariant(
+                    "only a Login Item can hold a credential",
+                )),
             }
         };
         let intent = match intent {
             ExistingItemIntent::SetAddress { address, belongs } => {
                 // Without a port it would count for every service at this host.
                 if belongs && self.leaves_port_open(&address) {
-                    return Err(invalid("nobody knows which service this address means"));
+                    return Err(RuntimeError::invariant(
+                        "nobody knows which service this address means",
+                    ));
                 }
                 let page = crate::websites::page(&address);
-                let page = page.ok_or_else(|| invalid("this address is no website"))?;
+                let page =
+                    page.ok_or_else(|| RuntimeError::invariant("this address is no website"))?;
                 let website = crate::websites::website(&page);
                 let mut login = open_login()?;
                 login.urls.retain(|saved| *saved != website);
@@ -602,10 +620,13 @@ impl Runtime {
             }
             ExistingItemIntent::SetCode { link } => {
                 let setup = super::totp_link::read(&link);
-                let setup = setup.ok_or_else(|| invalid("this sets up no one-time codes"))?;
+                let setup = setup
+                    .ok_or_else(|| RuntimeError::invariant("this sets up no one-time codes"))?;
                 let mut login = open_login()?;
                 if login.totp_secret.is_some() {
-                    return Err(invalid("this Login makes one-time codes already"));
+                    return Err(RuntimeError::invariant(
+                        "this Login makes one-time codes already",
+                    ));
                 }
                 login.totp_secret = Some(setup.secret);
                 login.totp_issuer = setup.issuer;
@@ -624,20 +645,16 @@ impl Runtime {
                     draft: Box::new(ItemDraft::Login(login)),
                 }
             }
-            // One change, so nobody in the Vault that it leaves ever gets the new content.
             ExistingItemIntent::Update {
                 mut draft,
                 removed_passkeys,
-                target_vault_id: Some(target_vault_id),
+                target_vault_id,
                 ..
             } => {
                 let stored =
                     open_current(state, master_unlock_key, source_vault, item, content_key)?;
                 complete_form(&mut draft, &stored, item, &removed_passkeys, accepted_at)?;
-                ExistingItemIntent::Move {
-                    target_vault_id,
-                    content: Some(draft),
-                }
+                new_content(draft, target_vault_id)
             }
             other => other,
         };
@@ -672,19 +689,6 @@ impl Runtime {
                 content: Some(_), ..
             } => vec![item.vault_id.clone()],
             _ => Vec::new(),
-        };
-        let intent = match intent {
-            ExistingItemIntent::Update {
-                mut draft,
-                removed_passkeys,
-                ..
-            } => {
-                let stored =
-                    open_current(state, master_unlock_key, source_vault, item, content_key)?;
-                complete_form(&mut draft, &stored, item, &removed_passkeys, accepted_at)?;
-                ExistingItemIntent::PrivateUpdate { draft }
-            }
-            other => other,
         };
         let (kind, method, path, mut headers, body, operation_vault_id) = match intent {
             ExistingItemIntent::PrivateUpdate { draft } => {
@@ -900,12 +904,25 @@ impl Runtime {
     }
 }
 
+/// One change also when the Item moves, so nobody in the Vault that it leaves ever gets the new content.
+fn new_content(draft: Box<ItemDraft>, target_vault_id: Option<String>) -> ExistingItemIntent {
+    match target_vault_id {
+        Some(target_vault_id) => ExistingItemIntent::Move {
+            target_vault_id,
+            content: Some(draft),
+        },
+        None => ExistingItemIntent::PrivateUpdate { draft },
+    }
+}
+
 fn require_same_category(
     draft: &ItemDraft,
     item: &AuthorityItemRecord,
 ) -> Result<(), RuntimeError> {
-    if authority_item_category(draft.category()) != item.category {
-        return Err(invalid("an Item update cannot change its category"));
+    if AuthorityItemCategory::from(server_item_category(draft.category())) != item.category {
+        return Err(RuntimeError::invariant(
+            "an Item update cannot change its category",
+        ));
     }
     Ok(())
 }
@@ -920,11 +937,14 @@ fn complete_form(
 ) -> Result<(), RuntimeError> {
     require_same_category(draft, item)?;
     if matches!(&*draft, ItemDraft::Login(login) if !login.passkeys.is_empty()) {
-        return Err(invalid(
+        return Err(RuntimeError::invariant(
             "ordinary Item edits cannot submit private credentials",
         ));
     }
     let mut stored = super::item_content::decode_item_plaintext(stored, &item.category)?;
+    if let ItemDraft::Login(stored) = &mut stored {
+        date_history(stored, item);
+    }
     draft.keep_what_no_form_decides(&stored);
     if let (ItemDraft::Login(login), ItemDraft::Login(stored)) = (&mut *draft, &mut stored) {
         login.passkeys = std::mem::take(&mut stored.passkeys);
@@ -963,7 +983,7 @@ fn keep_refused_form(
     };
     let (key, sealed_under) = of_the_vault
         .or_else(of_its_own)
-        .ok_or_else(|| invalid("the changed Item could not be kept"))?;
+        .ok_or_else(|| RuntimeError::invariant("the changed Item could not be kept"))?;
     let plaintext =
         Zeroizing::new(item_plaintext(draft).map_err(|_| operation_serialization_error())?);
     let context = AadContext {
@@ -974,7 +994,7 @@ fn keep_refused_form(
         user_id: state.user_id.clone(),
     };
     let sealed = encrypt_with_aad(&plaintext, &key, &context)
-        .map_err(|_| invalid("the changed Item could not be encrypted"))?;
+        .map_err(|_| RuntimeError::invariant("the changed Item could not be encrypted"))?;
     require_storable_item(&sealed.ciphertext)?;
     // A Move is no question about two versions: it can only be saved as a new Item over there.
     let (kind, came_from) = match vault_id == guard.vault_id {
@@ -999,7 +1019,7 @@ fn keep_refused_form(
             vault_id: vault_id.to_owned(),
         },
         overlay: Some(ItemOverlay {
-            category: authority_item_category(draft.category()),
+            category: AuthorityItemCategory::from(server_item_category(draft.category())),
             encrypted_data: sealed.ciphertext,
             encryption_iv: sealed.iv,
             encryption_algorithm: sealed.algorithm,
@@ -1045,14 +1065,37 @@ pub(super) fn writable_vault<'a>(
     state: &'a AccountState,
     vault_id: &str,
 ) -> Result<&'a AuthorityVaultRecord, RuntimeError> {
-    let vault = state
-        .vault(vault_id)
-        .ok_or_else(|| invalid("the selected Vault is not visible in this Replica"))?;
+    let vault = state.vault(vault_id).ok_or_else(|| {
+        RuntimeError::invariant("the selected Vault is not visible in this Replica")
+    })?;
     state.require_vault_accepting_work(vault_id)?;
     if vault.role == AuthorityVaultRole::ReadOnly {
-        return Err(invalid("the selected Vault is read only"));
+        return Err(RuntimeError::invariant("the selected Vault is read only"));
     }
     Ok(vault)
+}
+
+/// Seals what a new Item says. It opens only for this Vault and this ID.
+pub(super) fn seal_new_item(
+    state: &AccountState,
+    vault_key: &[u8],
+    (vault_id, item_id): (&str, &str),
+    draft: &ItemDraft,
+) -> Result<EncryptedData, RuntimeError> {
+    let plaintext = item_plaintext(draft)
+        .map(Zeroizing::new)
+        .map_err(|_| RuntimeError::invariant("the Item draft could not be serialized"))?;
+    let scope = AadContext {
+        vault_id: vault_id.to_owned(),
+        entity_id: item_id.to_owned(),
+        entity_type: "item".into(),
+        version: CREATE_ITEM_ENCRYPTION_VERSION as u64,
+        user_id: state.user_id.clone(),
+    };
+    let sealed = encrypt_with_aad(&plaintext, vault_key, &scope)
+        .map_err(|_| RuntimeError::invariant("the Item draft could not be encrypted"))?;
+    require_storable_item(&sealed.ciphertext)?;
+    Ok(sealed)
 }
 
 /// Mints the final Item ID, seals the draft and builds the exact bytes that will be sent.
@@ -1077,22 +1120,7 @@ pub(super) fn prepare_create_as(
 ) -> Result<OperationRecord, RuntimeError> {
     let vault = writable_vault(state, vault_id)?;
     let vault_key = sealing_key(state, vault, material)?;
-    let plaintext = Zeroizing::new(
-        item_plaintext(draft).map_err(|_| invalid("the Item draft could not be serialized"))?,
-    );
-    let sealed = encrypt_with_aad(
-        &plaintext,
-        &vault_key,
-        &AadContext {
-            vault_id: vault_id.to_owned(),
-            entity_id: item_id.clone(),
-            entity_type: "item".into(),
-            version: CREATE_ITEM_ENCRYPTION_VERSION as u64,
-            user_id: state.user_id.clone(),
-        },
-    )
-    .map_err(|_| invalid("the Item draft could not be encrypted"))?;
-    require_storable_item(&sealed.ciphertext)?;
+    let sealed = seal_new_item(state, &vault_key, (vault_id, &item_id), draft)?;
     let body = serde_json::to_vec(&CreateItemBody {
         vault_key_version: vault.key_version,
         category: server_item_category(draft.category()),
@@ -1119,7 +1147,7 @@ pub(super) fn prepare_create_as(
             vault_id: vault_id.to_owned(),
         },
         overlay: Some(ItemOverlay {
-            category: authority_item_category(draft.category()),
+            category: AuthorityItemCategory::from(server_item_category(draft.category())),
             encrypted_data: sealed.ciphertext,
             encryption_iv: sealed.iv,
             encryption_algorithm: sealed.algorithm,
@@ -1138,10 +1166,6 @@ pub(super) fn prepare_create_as(
         rejected: None,
         position: 0,
     })
-}
-
-fn invalid(message: &str) -> RuntimeError {
-    RuntimeError::new(RuntimeErrorCode::InvariantViolation, message)
 }
 
 /// The Server's `ITEM_CIPHERTEXT_BYTES`. A contract test compares it to the published schema.
@@ -1173,16 +1197,6 @@ pub(super) fn item_plaintext(draft: &ItemDraft) -> Result<String, serde_json::Er
         ItemDraft::CreditCard(value) => serde_json::to_string(value),
         ItemDraft::Identity(value) => serde_json::to_string(value),
         ItemDraft::Authenticator(value) => serde_json::to_string(value),
-    }
-}
-
-fn authority_item_category(category: crate::ItemCategory) -> AuthorityItemCategory {
-    match category {
-        crate::ItemCategory::Login => AuthorityItemCategory::Login,
-        crate::ItemCategory::SecureNote => AuthorityItemCategory::SecureNote,
-        crate::ItemCategory::CreditCard => AuthorityItemCategory::CreditCard,
-        crate::ItemCategory::Identity => AuthorityItemCategory::Identity,
-        crate::ItemCategory::Authenticator => AuthorityItemCategory::Totp,
     }
 }
 

@@ -4,9 +4,7 @@
 //! Core there seals for Core here. Nothing proves who asks, so the app asks the person every time, and
 //! they prove themselves. The master unlock key stays where it is: the extension asks for it afterwards
 //! like for any Account that it is signed in to.
-use super::foreground_server::{
-    AttemptFuture, ForegroundServerErrors, ForegroundServerFlow, ServerCommandAttempt,
-};
+use super::foreground_server::{AttemptFuture, ForegroundServerFlow, ServerCommandAttempt};
 use super::inactivity::Moment;
 use super::install::Installation;
 use super::local_access::sign_in_required;
@@ -30,10 +28,7 @@ use zeroize::{Zeroize, ZeroizeOnDrop};
 /// The person has a minute for their answer, and then the Server has to answer too.
 const TIME_MS: u64 = 90_000;
 
-const ERRORS: ForegroundServerErrors = ForegroundServerErrors {
-    authentication_required: sign_in_required,
-    unreachable: RuntimeErrorCode::ConnectionRequired,
-};
+const UNREACHABLE: RuntimeErrorCode = RuntimeErrorCode::ConnectionRequired;
 
 /// Everything that a sign-in would have brought, except the master unlock key.
 #[derive(Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
@@ -149,7 +144,7 @@ impl Runtime {
         let mut accounts = Vec::new();
         let mut opened = Vec::new();
         for account_id in account_ids {
-            let flow = ForegroundServerFlow::open(self, account_id, &never, ERRORS).await?;
+            let flow = ForegroundServerFlow::open(self, account_id, &never, UNREACHABLE).await?;
             let storage = &self.platform_storage;
             let quick_unlock = storage.load_quick_unlock(account_id, &flow.expected.incarnation);
             let quick_unlock = quick_unlock.await?.ok_or_else(sign_in_required)?;

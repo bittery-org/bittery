@@ -162,6 +162,8 @@ pub(crate) struct RecordingObjectStorage {
     fail: bool,
     public_base: Option<String>,
     object_size: i64,
+    /// What was uploaded, by its key. Without it every object is there.
+    uploads: Option<std::sync::Mutex<std::collections::HashMap<String, i64>>>,
     fail_delete: bool,
     head_started: Option<std::sync::Arc<tokio::sync::Notify>>,
     head_release: Option<std::sync::Arc<tokio::sync::Notify>>,
@@ -175,6 +177,7 @@ impl RecordingObjectStorage {
             fail: false,
             public_base: public_base.map(str::to_owned),
             object_size: 1,
+            uploads: None,
             fail_delete: false,
             head_started: None,
             head_release: None,
@@ -198,6 +201,18 @@ impl RecordingObjectStorage {
             object_size,
             ..Self::succeeding(None)
         }
+    }
+    /// Has only what `upload` has put there.
+    pub(crate) fn empty() -> Self {
+        Self {
+            uploads: Some(std::sync::Mutex::default()),
+            ..Self::succeeding(None)
+        }
+    }
+    pub(crate) fn upload(&self, key: &str, size: i64) {
+        let uploads = self.uploads.as_ref().expect("an empty storage");
+        let mut uploads = uploads.lock().expect("uploads lock");
+        uploads.insert(key.to_owned(), size);
     }
     pub(crate) fn succeeding_with_delayed_head(
         object_size: i64,
@@ -271,8 +286,12 @@ impl ObjectStorage for RecordingObjectStorage {
             started.notify_one();
             release.notified().await;
         }
-        Ok(Some(StorageObjectHead {
-            size: self.object_size,
+        let size = match &self.uploads {
+            None => Some(self.object_size),
+            Some(uploads) => uploads.lock().expect("uploads lock").get(key).copied(),
+        };
+        Ok(size.map(|size| StorageObjectHead {
+            size,
             content_type: None,
         }))
     }

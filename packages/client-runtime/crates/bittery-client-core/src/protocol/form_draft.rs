@@ -23,7 +23,6 @@ pub struct FormDraft {
     /// The Vault that somebody has chosen in the form.
     pub vault_id: String,
     /// As the host has kept it.
-    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub content: crate::SecretString,
 }
 

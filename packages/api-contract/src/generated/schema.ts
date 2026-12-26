@@ -2597,7 +2597,7 @@ export interface components {
          * @description Sync event type — maps to PostgreSQL `sync_event_type` enum.
          * @enum {string}
          */
-        readonly SyncEventType: "item_created" | "item_updated" | "item_deleted" | "item_restored" | "item_permanently_deleted" | "item_moved" | "item_favorite_updated" | "vault_created" | "vault_updated" | "vault_deleted" | "vault_access_revoked" | "vault_member_added" | "vault_member_removed" | "vault_key_rotated" | "travel_mode_updated" | "operation_resolved";
+        readonly SyncEventType: "item_created" | "item_updated" | "item_deleted" | "item_restored" | "item_permanently_deleted" | "item_moved" | "item_favorite_updated" | "items_imported" | "vault_created" | "vault_updated" | "vault_deleted" | "vault_access_revoked" | "vault_member_added" | "vault_member_removed" | "vault_key_rotated" | "travel_mode_updated" | "operation_resolved";
         readonly TeamDetailsResponse: {
             readonly createdAt: string;
             readonly id: string;
@@ -2764,7 +2764,19 @@ export interface components {
          * @enum {string}
          */
         readonly VaultColor: "teal" | "blue" | "green" | "ochre" | "orange" | "red" | "pink" | "gray";
-        readonly VaultDeletionBody: Record<string, never>;
+        readonly VaultDeletionBody: {
+            /**
+             * Format: int32
+             * @description How many Items the person was told go with the Vault, without those in the Trash. The Server refuses
+             *     if there are more.
+             */
+            readonly items: number;
+            /**
+             * Format: int32
+             * @description How many in the Trash.
+             */
+            readonly trashed: number;
+        };
         readonly VaultDetailsResponseDto: {
             readonly createdAt: string;
             readonly icon?: string | null;
@@ -2821,7 +2833,7 @@ export interface components {
             readonly shortForm?: string | null;
         };
         /** @enum {string} */
-        readonly VaultMutationOperationRejectionCode: "vault_access_denied";
+        readonly VaultMutationOperationRejectionCode: "vault_access_denied" | "vault_has_changed";
         /** @description Vault mutations retain identity, never a stale metadata snapshot. */
         readonly VaultMutationOperationResult: {
             /** @enum {string} */

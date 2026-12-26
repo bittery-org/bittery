@@ -1,6 +1,5 @@
 package com.bittery.mobile.ui.vaults
 
-import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,7 +38,6 @@ import com.bittery.mobile.core.protocol.NamedVaultAccess
 import com.bittery.mobile.core.protocol.TeamPageMember
 import com.bittery.mobile.core.protocol.VaultMemberProjection
 import com.bittery.mobile.core.protocol.VaultProjection
-import com.bittery.mobile.core.protocol.VaultProjectionRole
 import com.bittery.mobile.core.protocol.VaultRole
 import com.bittery.mobile.ui.account.PersonLine
 import com.bittery.mobile.ui.components.Avatar
@@ -188,30 +186,15 @@ private fun OnlyYou(vault: VaultProjection, accountId: String, deeds: VaultDeeds
 	if (isAsking) ShareQuestion(vault, accountId, deeds) { isAsking = false }
 }
 
-@get:StringRes
-private val VaultProjectionRole.label
-	get() =
-		when (this) {
-			VaultProjectionRole.Owner -> R.string.vaults_common_role_owner
-			VaultProjectionRole.Admin -> R.string.vaults_common_role_admin
-			VaultProjectionRole.Member -> R.string.vaults_common_role_member
-			VaultProjectionRole.ReadOnly -> R.string.vaults_common_role_read_only
-		}
-
 /** What somebody may do in the Vault. Nobody changes the owner, and admins do not change each other. */
 @Composable
 fun MemberRole(vault: VaultProjection, member: VaultMemberProjection, accountId: String, deeds: VaultDeeds, onRemove: () -> Unit) {
 	val role = stringResource(member.role.label)
-	val canChange = !member.isYou && member.role != VaultProjectionRole.Owner && (vault.isOwned || (vault.isManaged && member.role != VaultProjectionRole.Admin))
+	val canChange = !member.isYou && member.role != VaultRole.Owner && (vault.isOwned || (vault.isManaged && member.role != VaultRole.Admin))
 	if (!canChange) return Text(role, color = look.inkQuiet, style = Type.small)
 	RoleMenu(
 		member.name,
-		when (member.role) {
-			VaultProjectionRole.Owner -> VaultRole.Owner
-			VaultProjectionRole.Admin -> VaultRole.Admin
-			VaultProjectionRole.Member -> VaultRole.Member
-			VaultProjectionRole.ReadOnly -> VaultRole.ReadOnly
-		},
+		member.role,
 		stringResource(R.string.members_role_of, firstNameOf(member.name), role),
 		stringResource(R.string.members_remove_from, vault.name),
 		onChange = { deeds.changeRole(accountId, vault.vaultId, member.userId, it) },

@@ -96,12 +96,6 @@ enum AccountWaitingReason: String, Decodable, Hashable, Sendable {
 	case serverClosed
 }
 
-enum ActivityKind: String, Encodable, Hashable, Sendable {
-	case interaction
-	case focus
-	case blur
-}
-
 struct Address: Encodable, Decodable, Hashable, Sendable, Unprinted {
 	var city: String
 	var country: String
@@ -209,7 +203,7 @@ enum CardScheme: String, Decodable, Hashable, Sendable {
 }
 
 struct CreateShareDraft: Encodable, Hashable, Sendable, Unprinted {
-	var accessMode: ShareAccessMode
+	var accessMode: ShareLinkAccessMode
 	var allowedEmail: String? = nil
 	var expiresIn: ShareExpiration
 	var includeOneTimeSecret: Bool
@@ -233,7 +227,6 @@ struct CreatedPasskey: Decodable, Hashable, Sendable, Unprinted {
 
 struct CreatedShareLink: Decodable, Hashable, Sendable, Unprinted {
 	var expiresAt: String
-	var shareLinkId: String
 	var shareUrl: String
 }
 
@@ -315,7 +308,7 @@ struct CurrentUserData: Decodable, Hashable, Sendable, Unprinted {
 	var kitCheckedAt: String? = nil
 	var passwordChangedAt: String
 	var recoveryKeyCreatedAt: String? = nil
-	var role: TeamPageRole
+	var role: TeamRole
 }
 
 struct CustomField: Encodable, Decodable, Hashable, Sendable, Unprinted {
@@ -342,7 +335,6 @@ struct DeviceSession: Decodable, Hashable, Sendable, Unprinted {
 	var isCurrentSession: Bool
 	var lastActiveAt: String
 	var osName: String?
-	var osVersion: String?
 	var platform: String
 }
 
@@ -1014,7 +1006,6 @@ struct NewPhonePasskey: Encodable, Hashable, Sendable, Unprinted {
 
 enum ObservationRequest: Encodable, Hashable, Sendable, Unprinted {
 	case travelMode(accountId: String)
-	case writableVaultCatalog
 	case itemList(accountId: String, place: ItemPlace, sorting: ItemSorting?, utcOffsetMinutes: Int)
 	case itemPlaces(accountId: String)
 	case passwordReport(accountId: String)
@@ -1027,8 +1018,6 @@ enum ObservationRequest: Encodable, Hashable, Sendable, Unprinted {
 		case let .travelMode(accountId):
 			try fields.encode("travelMode", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
-		case .writableVaultCatalog:
-			try fields.encode("writableVaultCatalog", forKey: .type)
 		case let .itemList(accountId, place, sorting, utcOffsetMinutes):
 			try fields.encode("itemList", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
@@ -1419,7 +1408,6 @@ enum RuntimeErrorCode: String, Decodable, Hashable, Sendable {
 	case runtimeClosed = "RUNTIME_CLOSED"
 	case cancelled = "CANCELLED"
 	case accountMissing = "ACCOUNT_MISSING"
-	case accountAlreadyInstalled = "ACCOUNT_ALREADY_INSTALLED"
 	case authenticationRequired = "AUTHENTICATION_REQUIRED"
 	case authenticationUnavailable = "AUTHENTICATION_UNAVAILABLE"
 	case credentialUnavailable = "CREDENTIAL_UNAVAILABLE"
@@ -1429,7 +1417,6 @@ enum RuntimeErrorCode: String, Decodable, Hashable, Sendable {
 	case authorityMissing = "AUTHORITY_MISSING"
 	case accessDenied = "ACCESS_DENIED"
 	case readOnly = "READ_ONLY"
-	case quotaExceeded = "QUOTA_EXCEEDED"
 	case sizeRejected = "SIZE_REJECTED"
 	case sourceFailure = "SOURCE_FAILURE"
 	case sinkFailure = "SINK_FAILURE"
@@ -1445,6 +1432,7 @@ enum RuntimeErrorCode: String, Decodable, Hashable, Sendable {
 	case serverClosed = "SERVER_CLOSED"
 	case vaultKeySuperseded = "VAULT_KEY_SUPERSEDED"
 	case vaultMembersChanged = "VAULT_MEMBERS_CHANGED"
+	case vaultHasChanged = "VAULT_HAS_CHANGED"
 	case vaultKeyUnconfirmed = "VAULT_KEY_UNCONFIRMED"
 	case travelModeOn = "TRAVEL_MODE_ON"
 }
@@ -1469,7 +1457,6 @@ enum RuntimeOutcome: Decodable, Hashable, Sendable, Unprinted {
 
 enum RuntimeProjection: Decodable, Hashable, Sendable, Unprinted {
 	case travelMode(TravelModeProjection)
-	case writableVaultCatalog(WritableVaultCatalogProjection)
 	case itemList(ItemListProjection)
 	case itemPlaces(ItemPlacesProjection)
 	case passwordReport(PasswordReportProjection)
@@ -1480,7 +1467,6 @@ enum RuntimeProjection: Decodable, Hashable, Sendable, Unprinted {
 		let fields = try decoder.container(keyedBy: CodingKeys.self)
 		switch try fields.decode(String.self, forKey: .type) {
 		case "travelMode": self = try .travelMode(fields.decode(TravelModeProjection.self, forKey: .value))
-		case "writableVaultCatalog": self = try .writableVaultCatalog(fields.decode(WritableVaultCatalogProjection.self, forKey: .value))
 		case "itemList": self = try .itemList(fields.decode(ItemListProjection.self, forKey: .value))
 		case "itemPlaces": self = try .itemPlaces(fields.decode(ItemPlacesProjection.self, forKey: .value))
 		case "passwordReport": self = try .passwordReport(fields.decode(PasswordReportProjection.self, forKey: .value))
@@ -1528,7 +1514,6 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 	case readTeamMemberAccess(accountId: String, userId: String)
 	case updateTeam(accountId: String, name: String, teamId: String)
 	case updateVaultMemberRole(accountId: String, role: VaultRole, userId: String, vaultId: String)
-	case readServerAddress(accountId: String)
 	case setTeamImage(accountId: String, image: String, teamId: String)
 	case removeTeamImage(accountId: String, teamId: String)
 	case setVaultImage(accountId: String, image: String, vaultId: String)
@@ -1560,7 +1545,7 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 	case setMasterPasswordReentryPeriod(periodMs: String)
 	case localSecuritySettings(accountId: String)
 	case setInactivityTimeout(accountId: String, timeoutMs: String)
-	case recordActivity(accountId: String, kind: ActivityKind)
+	case recordActivity(accountId: String)
 	case recheckDevice
 	case networkReturned
 	case setLanguage(language: WordLanguage)
@@ -1569,7 +1554,7 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 	case lock(accountId: String)
 	case removeAccount(accountId: String)
 	case deleteAccount(accountId: String, confirmEmail: String, masterPassword: String)
-	case deleteVault(accountId: String, vaultId: String)
+	case deleteVault(accountId: String, items: Int, trashed: Int, vaultId: String)
 	case updateVault(accountId: String, color: VaultColor? = nil, icon: VaultTextPatch, name: String?, shortForm: VaultTextPatch? = nil, vaultId: String)
 	case createVault(accountId: String, color: VaultColor? = nil, icon: String, name: String, shortForm: String? = nil, vaultType: CreateVaultType)
 	case createItem(accountId: String, draft: EditableItemDraft, vaultId: String)
@@ -1605,7 +1590,6 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 	case trashItem(accountId: String, itemId: String)
 	case restoreItem(accountId: String, itemId: String)
 	case moveItem(accountId: String, itemId: String, targetVaultId: String)
-	case moveItemToAccount(accountId: String, itemId: String, targetAccountId: String, targetVaultId: String)
 	case permanentlyDeleteItem(accountId: String, itemId: String)
 	case createShare(accountId: String, draft: CreateShareDraft, itemId: String)
 	case listItemShareLinks(accountId: String, itemId: String)
@@ -1764,9 +1748,6 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 			try fields.encode(role, forKey: .role)
 			try fields.encode(userId, forKey: .userId)
 			try fields.encode(vaultId, forKey: .vaultId)
-		case let .readServerAddress(accountId):
-			try fields.encode("readServerAddress", forKey: .type)
-			try fields.encode(accountId, forKey: .accountId)
 		case let .setTeamImage(accountId, image, teamId):
 			try fields.encode("setTeamImage", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
@@ -1895,10 +1876,9 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 			try fields.encode("setInactivityTimeout", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
 			try fields.encode(timeoutMs, forKey: .timeoutMs)
-		case let .recordActivity(accountId, kind):
+		case let .recordActivity(accountId):
 			try fields.encode("recordActivity", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
-			try fields.encode(kind, forKey: .kind)
 		case .recheckDevice:
 			try fields.encode("recheckDevice", forKey: .type)
 		case .networkReturned:
@@ -1925,9 +1905,11 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 			try fields.encode(accountId, forKey: .accountId)
 			try fields.encode(confirmEmail, forKey: .confirmEmail)
 			try fields.encode(masterPassword, forKey: .masterPassword)
-		case let .deleteVault(accountId, vaultId):
+		case let .deleteVault(accountId, items, trashed, vaultId):
 			try fields.encode("deleteVault", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
+			try fields.encode(items, forKey: .items)
+			try fields.encode(trashed, forKey: .trashed)
 			try fields.encode(vaultId, forKey: .vaultId)
 		case let .updateVault(accountId, color, icon, name, shortForm, vaultId):
 			try fields.encode("updateVault", forKey: .type)
@@ -2100,12 +2082,6 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 			try fields.encode(accountId, forKey: .accountId)
 			try fields.encode(itemId, forKey: .itemId)
 			try fields.encode(targetVaultId, forKey: .targetVaultId)
-		case let .moveItemToAccount(accountId, itemId, targetAccountId, targetVaultId):
-			try fields.encode("moveItemToAccount", forKey: .type)
-			try fields.encode(accountId, forKey: .accountId)
-			try fields.encode(itemId, forKey: .itemId)
-			try fields.encode(targetAccountId, forKey: .targetAccountId)
-			try fields.encode(targetVaultId, forKey: .targetVaultId)
 		case let .permanentlyDeleteItem(accountId, itemId):
 			try fields.encode("permanentlyDeleteItem", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
@@ -2163,7 +2139,7 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 	}
 
 	private enum CodingKeys: String, CodingKey {
-		case `guard`, acceptedUnreadable, accountId, accountIds, address, allowed, attachmentId, belongs, caller, category, change, code, color, confirmEmail, content, contentType, currentMasterPassword, deviceName, draft, email, enabled, favorite, fileSize, icon, image, insecureTransportConfirmed, invitationId, isForeign, isHandled, isOn, itemId, keep, keyId, kind, kit, language, lastCharacters, link, linkId, linkToken, lockAccount, masterPassword, name, newEmail, newMasterPassword, operationId, passkey, password, periodMs, place, promptMessage, query, recipe, recoveryKey, removedPasskeys, role, rpId, secretKey, serverUrl, sessionId, shortForm, sourceGuard, sourceItemId, stayingVaultIds, step, targetAccountId, targetVaultId, teamId, text, timeoutMs, title, type, userId, userIds, userName, vaultId, vaultIds, vaultType, vaults, waitsFor, wanted, written
+		case `guard`, acceptedUnreadable, accountId, accountIds, address, allowed, attachmentId, belongs, caller, category, change, code, color, confirmEmail, content, contentType, currentMasterPassword, deviceName, draft, email, enabled, favorite, fileSize, icon, image, insecureTransportConfirmed, invitationId, isForeign, isHandled, isOn, itemId, items, keep, keyId, kind, kit, language, lastCharacters, link, linkId, linkToken, lockAccount, masterPassword, name, newEmail, newMasterPassword, operationId, passkey, password, periodMs, place, promptMessage, query, recipe, recoveryKey, removedPasskeys, role, rpId, secretKey, serverUrl, sessionId, shortForm, sourceGuard, sourceItemId, stayingVaultIds, step, targetVaultId, teamId, text, timeoutMs, title, trashed, type, userId, userIds, userName, vaultId, vaultIds, vaultType, vaults, waitsFor, wanted, written
 	}
 }
 
@@ -2197,7 +2173,6 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 	case passwordMade(made: NewPassword)
 	case passwordRated(strength: NewPasswordStrength)
 	case itemTotp(code: String)
-	case itemMovedToAccount(accountId: String, itemId: String)
 	case emergencyKitWritten(text: String)
 	case emergencyKitRead(kit: EmergencyKit?)
 	case deviceSessions(sessions: [DeviceSession])
@@ -2206,7 +2181,6 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 	case currentDeviceSessionRevokeRefused(sessionId: String)
 	case teamMemberAccess(access: TeamMemberAccess)
 	case teamUpdated(teamId: String)
-	case serverAddress(address: String, shareLinksOpen: Bool)
 	case vaultChanged(vaultId: String)
 	case vaultMemberRoleUpdated(role: VaultRole, userId: String, vaultId: String)
 	case travelMode(accountId: String, result: TravelModeCommandResult)
@@ -2231,7 +2205,7 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 	case recoveryCodeSent
 	case recoveryCodeChecked(accepted: Bool)
 	case recoveryKeyRejected
-	case recoveryPrepared(recoveryKey: String, secretKey: String)
+	case recoveryPrepared(kit: EmergencyKit)
 	case accountRecovered(accountId: String?)
 	case accountSetupDiscarded
 	case accountKeyPrepared(key: String, kit: EmergencyKit)
@@ -2310,7 +2284,6 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 		case "passwordMade": self = try .passwordMade(made: fields.decode(NewPassword.self, forKey: .made))
 		case "passwordRated": self = try .passwordRated(strength: fields.decode(NewPasswordStrength.self, forKey: .strength))
 		case "itemTotp": self = try .itemTotp(code: fields.decode(String.self, forKey: .code))
-		case "itemMovedToAccount": self = try .itemMovedToAccount(accountId: fields.decode(String.self, forKey: .accountId), itemId: fields.decode(String.self, forKey: .itemId))
 		case "emergencyKitWritten": self = try .emergencyKitWritten(text: fields.decode(String.self, forKey: .text))
 		case "emergencyKitRead": self = try .emergencyKitRead(kit: fields.decodeIfPresent(EmergencyKit.self, forKey: .kit))
 		case "deviceSessions": self = try .deviceSessions(sessions: fields.decode([DeviceSession].self, forKey: .sessions))
@@ -2319,7 +2292,6 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 		case "currentDeviceSessionRevokeRefused": self = try .currentDeviceSessionRevokeRefused(sessionId: fields.decode(String.self, forKey: .sessionId))
 		case "teamMemberAccess": self = try .teamMemberAccess(access: fields.decode(TeamMemberAccess.self, forKey: .access))
 		case "teamUpdated": self = try .teamUpdated(teamId: fields.decode(String.self, forKey: .teamId))
-		case "serverAddress": self = try .serverAddress(address: fields.decode(String.self, forKey: .address), shareLinksOpen: fields.decode(Bool.self, forKey: .shareLinksOpen))
 		case "vaultChanged": self = try .vaultChanged(vaultId: fields.decode(String.self, forKey: .vaultId))
 		case "vaultMemberRoleUpdated": self = try .vaultMemberRoleUpdated(role: fields.decode(VaultRole.self, forKey: .role), userId: fields.decode(String.self, forKey: .userId), vaultId: fields.decode(String.self, forKey: .vaultId))
 		case "travelMode": self = try .travelMode(accountId: fields.decode(String.self, forKey: .accountId), result: fields.decode(TravelModeCommandResult.self, forKey: .result))
@@ -2344,7 +2316,7 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 		case "recoveryCodeSent": self = .recoveryCodeSent
 		case "recoveryCodeChecked": self = try .recoveryCodeChecked(accepted: fields.decode(Bool.self, forKey: .accepted))
 		case "recoveryKeyRejected": self = .recoveryKeyRejected
-		case "recoveryPrepared": self = try .recoveryPrepared(recoveryKey: fields.decode(String.self, forKey: .recoveryKey), secretKey: fields.decode(String.self, forKey: .secretKey))
+		case "recoveryPrepared": self = try .recoveryPrepared(kit: fields.decode(EmergencyKit.self, forKey: .kit))
 		case "accountRecovered": self = try .accountRecovered(accountId: fields.decodeIfPresent(String.self, forKey: .accountId))
 		case "accountSetupDiscarded": self = .accountSetupDiscarded
 		case "accountKeyPrepared": self = try .accountKeyPrepared(key: fields.decode(String.self, forKey: .key), kit: fields.decode(EmergencyKit.self, forKey: .kit))
@@ -2395,7 +2367,7 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 	}
 
 	private enum CodingKeys: String, CodingKey {
-		case accepted, access, accountId, accounts, action, address, answer, assertion, attachmentId, baseShareUrl, choices, code, codeRequired, count, created, currentTeamId, deviceName, draft, enabled, failures, field, found, hardware, hasMore, hint, icon, inactivityTimeoutMs, invitationId, invitations, isRight, itemId, itemIds, items, key, kit, left, link, linkId, links, logins, logs, made, masterPasswordReentryPeriodMs, membersChanged, operationId, outcome, page, passwords, pending, periodMs, reason, recoveryKey, rejectionCode, replicaRevision, restartRequired, result, results, role, saved, scope, secretKey, sessionId, sessions, setup, shareLinksOpen, status, strength, suggestions, teamId, teamName, text, trashed, type, unlocked, user, userId, value, values, vaultId, vaultIdsDue, vaultsDueForOthers, words
+		case accepted, access, accountId, accounts, action, answer, assertion, attachmentId, baseShareUrl, choices, code, codeRequired, count, created, currentTeamId, deviceName, draft, enabled, failures, field, found, hardware, hasMore, hint, icon, inactivityTimeoutMs, invitationId, invitations, isRight, itemId, itemIds, items, key, kit, left, link, linkId, links, logins, logs, made, masterPasswordReentryPeriodMs, membersChanged, operationId, outcome, page, passwords, pending, periodMs, reason, rejectionCode, replicaRevision, restartRequired, result, results, role, saved, scope, sessionId, sessions, setup, status, strength, suggestions, teamId, teamName, text, trashed, type, unlocked, user, userId, value, values, vaultId, vaultIdsDue, vaultsDueForOthers, words
 	}
 }
 
@@ -2461,17 +2433,11 @@ enum ServerSearch: Decodable, Hashable, Sendable, Unprinted {
 struct ShareAccessLog: Decodable, Hashable, Sendable, Unprinted {
 	var accessedAt: String
 	var accessedByEmail: String?
-	var failureReason: String?
 	var id: String
 	var ipAddress: String?
 	var success: Bool
 	var tries: Int
 	var userAgent: String?
-}
-
-enum ShareAccessMode: String, Encodable, Decodable, Hashable, Sendable {
-	case anyone
-	case emailRestricted = "email-restricted"
 }
 
 enum ShareExpiration: String, Encodable, Hashable, Sendable {
@@ -2480,6 +2446,11 @@ enum ShareExpiration: String, Encodable, Hashable, Sendable {
 	case _7days = "7days"
 	case _14days = "14days"
 	case _30days = "30days"
+}
+
+enum ShareLinkAccessMode: String, Encodable, Decodable, Hashable, Sendable {
+	case anyone
+	case emailRestricted = "email-restricted"
 }
 
 enum ShareLinkStatus: String, Decodable, Hashable, Sendable {
@@ -2491,14 +2462,12 @@ enum ShareLinkStatus: String, Decodable, Hashable, Sendable {
 
 struct ShareLinkSummary: Decodable, Hashable, Sendable, Unprinted {
 	var accessCount: Int
-	var accessMode: ShareAccessMode
+	var accessMode: ShareLinkAccessMode
 	var allowedEmail: String?
 	var createdAt: String
 	var expiresAt: String
 	var id: String
 	var isOneTimeUse: Bool
-	var lastAccessedAt: String?
-	var maxAccessCount: Int?
 	var status: ShareLinkStatus
 }
 
@@ -2525,9 +2494,7 @@ struct TagLook: Decodable, Hashable, Sendable, Unprinted {
 }
 
 struct TeamMemberAccess: Decodable, Hashable, Sendable, Unprinted {
-	var activeShareLinkCount: Int
 	var devices: [TeamMemberDevice]
-	var shareLinkTotal: Int
 	var shareLinks: [TeamMemberShareLink]
 	var userId: String
 	var vaults: [TeamMemberVaultAccess]
@@ -2538,7 +2505,6 @@ struct TeamMemberDevice: Decodable, Hashable, Sendable, Unprinted {
 	var deviceName: String?
 	var id: String
 	var lastActiveAt: String
-	var maskedIp: String?
 	var osName: String?
 }
 
@@ -2548,18 +2514,10 @@ struct TeamMemberShareLink: Decodable, Hashable, Sendable, Unprinted {
 	var expiresAt: String
 	var id: String
 	var isExpired: Bool
-	var status: TeamMemberShareLinkStatus
-}
-
-enum TeamMemberShareLinkStatus: String, Decodable, Hashable, Sendable {
-	case active
-	case expired
-	case exhausted
-	case revoked
+	var status: ShareLinkStatus
 }
 
 struct TeamMemberVaultAccess: Decodable, Hashable, Sendable, Unprinted {
-	var grantedAt: String
 	var id: String
 	var itemCount: Int
 	var name: String
@@ -2579,18 +2537,10 @@ struct TeamPageDetails: Decodable, Hashable, Sendable, Unprinted {
 	var id: String
 	var imageUrl: String?
 	var invitedBy: String?
-	var memberCount: String
 	var name: String
-	var ownerId: String
-	var ownerName: String
 	var updatedAt: String
-	var userRole: TeamPageRole
+	var userRole: TeamRole
 	var waitingVaultCount: Int
-}
-
-struct TeamPageFieldError: Decodable, Hashable, Sendable, Unprinted {
-	var code: String
-	var pointer: String
 }
 
 struct TeamPageInvitation: Decodable, Hashable, Sendable, Unprinted {
@@ -2599,7 +2549,7 @@ struct TeamPageInvitation: Decodable, Hashable, Sendable, Unprinted {
 	var expiresAt: String
 	var id: String
 	var invitedBy: String
-	var role: TeamPageRole
+	var role: TeamRole
 	var status: InvitationStatus
 	var vaults: [NamedVaultAccess]
 }
@@ -2617,25 +2567,18 @@ struct TeamPageMember: Decodable, Hashable, Sendable, Unprinted {
 	var email: String
 	var joinedAt: String
 	var name: String
-	var role: TeamPageRole
+	var role: TeamRole
 	var userId: String
 	var waitingVaults: [NamedVaultAccess]
 }
 
 struct TeamPageProblem: Decodable, Hashable, Sendable, Unprinted {
 	var code: ErrorCode
-	var fieldErrors: [TeamPageFieldError]
 	var message: String
 	var requestId: String
 	var retryAfterSeconds: Int?
 	var retryable: Bool
 	var status: Int
-}
-
-enum TeamPageRole: String, Decodable, Hashable, Sendable {
-	case owner
-	case admin
-	case member
 }
 
 struct TeamPageUser: Decodable, Hashable, Sendable, Unprinted {
@@ -2771,7 +2714,7 @@ struct VaultMemberProjection: Decodable, Hashable, Sendable, Unprinted {
 	var email: String
 	var isYou: Bool
 	var name: String
-	var role: VaultProjectionRole
+	var role: VaultRole
 	var userId: String
 }
 
@@ -2782,19 +2725,12 @@ struct VaultProjection: Decodable, Hashable, Sendable, Unprinted {
 	var keyRotationDue: Bool
 	var members: [VaultMemberProjection]
 	var name: String
-	var role: VaultProjectionRole
+	var role: VaultRole
 	var shortForm: String? = nil
 	var unconfirmedKeyId: String? = nil
 	var unconfirmedKeyReason: UnconfirmedKeyReason? = nil
 	var vaultId: String
 	var vaultType: VaultProjectionType
-}
-
-enum VaultProjectionRole: String, Decodable, Hashable, Sendable {
-	case owner
-	case admin
-	case member
-	case readOnly = "read-only"
 }
 
 enum VaultProjectionType: String, Decodable, Hashable, Sendable {
@@ -2840,24 +2776,6 @@ enum VersionToKeep: String, Encodable, Hashable, Sendable {
 enum WordLanguage: String, Encodable, Decodable, Hashable, Sendable {
 	case en
 	case de
-}
-
-struct WritableVaultCatalogProjection: Decodable, Hashable, Sendable, Unprinted {
-	var revision: String
-	var vaults: [WritableVaultProjection]
-}
-
-struct WritableVaultProjection: Decodable, Hashable, Sendable, Unprinted {
-	var accountId: String
-	var color: VaultColor
-	var icon: String? = nil
-	var imageUrl: String? = nil
-	var members: [VaultMemberProjection]
-	var name: String
-	var role: VaultProjectionRole
-	var shortForm: String? = nil
-	var vaultId: String
-	var vaultType: VaultProjectionType
 }
 
 enum WrittenLine: Encodable, Hashable, Sendable, Unprinted {

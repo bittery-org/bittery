@@ -315,6 +315,9 @@ pub enum SyncEventType {
     ItemMoved,
     #[serde(rename = "item_favorite_updated")]
     ItemFavoriteUpdated,
+    /// About the Vault, because one Import brings up to 200 Items.
+    #[serde(rename = "items_imported")]
+    ItemsImported,
     #[serde(rename = "vault_created")]
     VaultCreated,
     #[serde(rename = "vault_updated")]
@@ -343,6 +346,7 @@ closed_enum!(SyncEventType, "sync_event_type", {
     ItemPermanentlyDeleted => "item_permanently_deleted",
     ItemMoved => "item_moved",
     ItemFavoriteUpdated => "item_favorite_updated",
+    ItemsImported => "items_imported",
     VaultCreated => "vault_created",
     VaultUpdated => "vault_updated",
     VaultDeleted => "vault_deleted",
@@ -483,6 +487,7 @@ pub enum OperationRejectionCode {
     VaultIdConflict,
     TeamMembershipRequired,
     VaultKeySuperseded,
+    VaultHasChanged,
 }
 
 closed_enum!(OperationRejectionCode, "operation_rejection_code", {
@@ -501,6 +506,7 @@ closed_enum!(OperationRejectionCode, "operation_rejection_code", {
     VaultIdConflict => "vault_id_conflict",
     TeamMembershipRequired => "team_membership_required",
     VaultKeySuperseded => "vault_key_superseded",
+    VaultHasChanged => "vault_has_changed",
 });
 
 #[cfg(test)]

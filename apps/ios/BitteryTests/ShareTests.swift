@@ -24,7 +24,7 @@ struct ShareTests {
 			if drafts.count == 1 { await meanwhile() }
 			if let code = failures.removeValue(forKey: draft.allowedEmail ?? "") { return .failed(RuntimeError(code: code, message: "")) }
 			let link = CreatedShareLink(
-				expiresAt: "2027-01-01T10:00:00Z", shareLinkId: "\(drafts.count)", shareUrl: "https://example.org/share/\(drafts.count)")
+				expiresAt: "2027-01-01T10:00:00Z", shareUrl: "https://example.org/share/\(drafts.count)")
 			return .succeeded(.shareLinkCreated(accountId: "lena", itemId: itemId, link: link))
 		}
 

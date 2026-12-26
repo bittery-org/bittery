@@ -68,6 +68,8 @@ pub(super) struct Proof {
     master_unlock_key: MasterUnlockKey,
     encrypted_private_key: String,
     vault_keys: Vec<AuthVaultKeyResponse>,
+    /// Another device may have made it stronger since this one signed in.
+    kdf_profile: KdfProfile,
 }
 
 /// The new master unlock key has to wrap the key of every own Vault again. During a journey the Server
@@ -173,8 +175,11 @@ impl Runtime {
             AccountKeyKind::RecoveryKey => generate_recovery_key(),
         });
         let new_key = SecretString::from(key.as_str());
+        let metadata = &installed.metadata;
+        let address = metadata.whole_address();
+        let address = self.address_to_pass_on(&address, metadata.insecure_transport_confirmed);
         let kit = EmergencyKit {
-            server_url: self.address_to_pass_on(&installed.metadata).await?,
+            server_url: address.await?,
             email: normalize_email(&installed.metadata.email),
             // A new Secret Key ends the Recovery Key.
             secret_key: Some(match kind {
@@ -352,6 +357,7 @@ impl Runtime {
             master_unlock_key: verified.master_unlock_key.clone(),
             encrypted_private_key: verified.user.encrypted_private_key.clone(),
             vault_keys: verified.vault_keys.clone(),
+            kdf_profile: verified.kdf_profile.clone(),
         };
         let prepared = prepare_quick_unlock(
             verified,
@@ -436,7 +442,7 @@ impl Runtime {
                 &current.email,
                 &current.master_password,
                 &current.secret_key,
-                &current.kdf_profile,
+                &proof.kdf_profile,
                 &recovery_key,
             )?,
             recovery_key_hint: get_secret_key_hint(&recovery_key),

@@ -72,6 +72,65 @@ async fn an_object_of_another_size_is_never_registered() {
 }
 
 #[tokio::test]
+async fn a_file_that_never_arrived_is_not_registered_until_it_does() {
+    let storage = Arc::new(RecordingObjectStorage::empty());
+    let service = storage.clone();
+    with_api_test_app_state(
+        "attachment_upload_missing",
+        |state| state.with_object_storage(service),
+        |app| async move {
+            let fixture = build_vault_router_fixture(&app.pool).await;
+            let session = app.issue_session(&fixture.owner_user_id).await;
+            let item = &fixture.movable_item_id;
+            let post = async |path: String, body| {
+                let headers = authenticated_json_headers(&session.token);
+                app.api_json(Method::POST, &path, Some(body), headers).await
+            };
+            let grant = post(
+                format!("/api/v1/items/{item}/attachment-uploads"),
+                grant_body(&fixture.main_vault_id),
+            )
+            .await;
+            let register = || {
+                post(
+                    format!("/api/v1/items/{item}/attachments"),
+                    metadata(&fixture.main_vault_id, &grant.body),
+                )
+            };
+            let files = async || {
+                query_scalar::<_, i64>("SELECT COUNT(*) FROM item_attachment WHERE id=$1")
+                    .bind(grant.body["attachmentId"].as_str().unwrap())
+                    .fetch_one(&app.pool)
+                    .await
+                    .unwrap()
+            };
+            let unused = async || {
+                query_scalar::<_, i64>(
+                    "SELECT COUNT(*) FROM pending_attachment_upload WHERE consumed_at IS NULL",
+                )
+                .fetch_one(&app.pool)
+                .await
+                .unwrap()
+            };
+
+            let refused = register().await;
+            assert_eq!(refused.status, StatusCode::BAD_REQUEST);
+            assert_eq!(
+                refused.body["detail"],
+                "Uploaded attachment does not match the reserved encrypted size."
+            );
+            assert_eq!((files().await, unused().await), (0, 1));
+
+            storage.upload(grant.body["key"].as_str().unwrap(), storage_size());
+            let stored = register().await;
+            assert_eq!(stored.status, StatusCode::OK, "{}", stored.body);
+            assert_eq!((files().await, unused().await), (1, 0));
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
 async fn a_reservation_ends_with_the_item_vault_or_user_it_belongs_to() {
     for parent in ["item", "vault", "user"] {
         with_api_test_app_state(

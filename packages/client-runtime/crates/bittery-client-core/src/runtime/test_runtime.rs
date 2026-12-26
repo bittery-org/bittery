@@ -1044,7 +1044,6 @@ impl TestRuntime {
     pub(super) async fn use_the_page(&self) {
         let used = RuntimeRequest::RecordActivity {
             account_id: account(),
-            kind: crate::ActivityKind::Interaction,
         };
         // Nobody can use a page that is locked.
         let _ = self.request(used).await;
@@ -1098,7 +1097,7 @@ impl TestRuntime {
     }
 
     pub(super) fn next_vault_color(&self) -> crate::server_contract::VaultColor {
-        let next = self.seen.next_vault_color.lock().unwrap().clone();
+        let next = *self.seen.next_vault_color.lock().unwrap();
         next.expect("the Vaults were shown")
     }
 

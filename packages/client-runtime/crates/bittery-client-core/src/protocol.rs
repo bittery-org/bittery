@@ -1,4 +1,4 @@
-use crate::server_contract::VaultColor;
+use crate::server_contract::{ShareLinkAccessMode, ShareLinkStatus, VaultColor, VaultRole};
 use crate::wire::{decimal_i64, decimal_u64};
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -46,7 +46,7 @@ pub use desktop_app::{
 pub use device_sessions::DeviceSession;
 pub use form_draft::{DraftPlace, FormDraft};
 pub use give_access::{GivenAccess, KeyWords, NamedVaultAccess, VaultAccess};
-pub use invitations::{InvitationAdminAction, InvitationToken};
+pub use invitations::InvitationAdminAction;
 pub use item_form::{ItemDraftField, ItemSuggestions, TotpSetup, WrittenLine};
 pub use item_list::{
     CardScheme, HitReason, ItemDetail, ItemHeading, ItemHit, ItemListProjection, ItemPlace,
@@ -74,20 +74,20 @@ pub use shown_forms::ShownForm;
 #[cfg(feature = "mobile")]
 pub use suggestions::LoginSuggestion;
 pub use team_admin::{
-    AuditActionGroup, AuditActionGroupFilter, AuditEventActor, AuditEventEntity, AuditEventNetwork,
-    AuditEventResult, AuditEventSource, AuditLogData, AuditLogEvent, AuditLogQuery,
-    AuditResultFilter, TeamAdminData, TeamMemberAccess, TeamMemberDevice, TeamMemberShareLink,
-    TeamMemberShareLinkStatus, TeamMemberVaultAccess, MAX_AUDIT_LOG_EVENTS,
+    AuditActionGroupFilter, AuditEventActor, AuditEventEntity, AuditEventNetwork, AuditLogData,
+    AuditLogEvent, AuditLogQuery, AuditResultFilter, TeamAdminData, TeamMemberAccess,
+    TeamMemberDevice, TeamMemberShareLink, TeamMemberVaultAccess, MAX_AUDIT_LOG_EVENTS,
 };
 pub use team_page::{
-    TeamPageData, TeamPageDetails, TeamPageFieldError, TeamPageInvitation, TeamPageLockedAccount,
-    TeamPageMember, TeamPageProblem, TeamPageRole, TeamPageUser,
+    TeamPageData, TeamPageDetails, TeamPageInvitation, TeamPageLockedAccount, TeamPageMember,
+    TeamPageProblem, TeamPageUser,
 };
 pub use unlock_handover::{SealedUnlockKey, UnlockKeyRequest};
 
 macro_rules! string_id {
     ($name:ident) => {
         #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+        #[cfg_attr(feature = "generators", derive(schemars::JsonSchema), schemars(inline))]
         #[serde(transparent)]
         pub struct $name(String);
 
@@ -132,35 +132,30 @@ pub enum RuntimeRequest {
     /// Every person gets every Vault with the role that stands there. A personal Vault becomes a shared
     /// one first. The answer says for each pair whether it worked, and the same request may be repeated.
     GiveAccess {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         user_ids: Vec<String>,
         vaults: Vec<VaultAccess>,
     },
     /// This person does not get the Vault they wait for.
     DismissWaitingVault {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         vault_id: String,
         user_id: String,
     },
     /// Nobody who manages these Vaults sees any more what this former Member could see.
     HideFormerMember {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         user_id: String,
     },
     /// Eight words for the key that this Device uses for a person of the Team, or without `user_id` for
     /// the own one. They are only shown.
     ReadKeyWords {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         #[serde(default)]
         user_id: Option<String>,
     },
     /// Makes a Member an admin of the Team, or an admin a Member.
     UpdateTeamMemberRole {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         team_id: String,
         user_id: String,
@@ -168,14 +163,12 @@ pub enum RuntimeRequest {
     },
     /// Ends this User's membership and, with it, the Session.
     LeaveTeam {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         team_id: String,
     },
     /// With `lock_account` the person can no longer sign in at all. The Server allows that only where
     /// `TeamPageMember::can_be_locked` says so.
     RemoveTeamMember {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         team_id: String,
         user_id: String,
@@ -183,19 +176,16 @@ pub enum RuntimeRequest {
     },
     /// Somebody whose Account this Team has locked can sign in again.
     UnlockAccount {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         team_id: String,
         user_id: String,
     },
     RemoveVaultMember {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         vault_id: String,
         user_id: String,
     },
     ReplaceVaultKey {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         vault_id: String,
         /// How many entries that do not open the person has agreed to leave behind.
@@ -205,36 +195,29 @@ pub enum RuntimeRequest {
     /// The person asked whoever manages the Vault and trusts its new key. `key_id` is the
     /// `unconfirmed_key_id` they were shown, so no other key is confirmed by accident.
     ConfirmVaultKey {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         vault_id: String,
         key_id: String,
     },
     ListMyTeamInvitations {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
     /// `link_token` comes from an opened link. Without it the Invitation has to be in the User's list,
     /// which is empty while their address is not confirmed.
     AcceptMyTeamInvitation {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         invitation_id: String,
         #[serde(default)]
-        #[cfg_attr(feature = "generators", schemars(with = "Option<String>"))]
-        link_token: Option<InvitationToken>,
+        link_token: Option<crate::SecretString>,
     },
     DeclineMyTeamInvitation {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         invitation_id: String,
         #[serde(default)]
-        #[cfg_attr(feature = "generators", schemars(with = "Option<String>"))]
-        link_token: Option<InvitationToken>,
+        link_token: Option<crate::SecretString>,
     },
     /// The Vaults wait after the person has joined, until somebody who manages them gives access.
     CreateTeamInvitation {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         team_id: String,
         email: String,
@@ -243,100 +226,86 @@ pub enum RuntimeRequest {
     },
     /// Replaces the Vaults of an open Invitation.
     SetTeamInvitationVaults {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         team_id: String,
         invitation_id: String,
         vaults: Vec<VaultAccess>,
     },
     CancelTeamInvitation {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         team_id: String,
         invitation_id: String,
     },
     ResendTeamInvitation {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         team_id: String,
         invitation_id: String,
     },
     ReadTeamPage {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
     ReadCurrentUser {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
     /// 1 to 100 characters. Others see it with their next Sync.
     ChangeName {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         name: String,
     },
     /// The person types the last five characters of the Secret Key from their Emergency Kit. After a
     /// right answer the Server stores the date.
     CheckEmergencyKit {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         last_characters: crate::SecretString,
     },
     /// Makes a password. Needs no Account.
-    MakePassword { recipe: crate::PasswordRecipe },
+    MakePassword {
+        recipe: crate::PasswordRecipe,
+    },
     /// How good a password is that somebody typed. Needs no Account.
     #[cfg(feature = "mobile")]
     #[cfg_attr(feature = "generators", schemars(extend("x-mobile" = true)))]
     RatePassword {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         password: crate::SecretString,
     },
     /// The text of the QR code on the sheet, which `ReadEmergencyKit` reads. Needs no Account.
-    WriteEmergencyKit { kit: EmergencyKit },
+    WriteEmergencyKit {
+        kit: EmergencyKit,
+    },
     ReadEmergencyKit {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         text: crate::SecretString,
     },
     ReadDeviceSessions {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
     RenameDeviceSession {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         session_id: String,
         device_name: String,
     },
     RevokeDeviceSession {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         session_id: String,
     },
     /// The current Team and its members.
     ReadTeamAdmin {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
     /// One member of the current Team's access inventory.
     ReadTeamMemberAccess {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         user_id: String,
     },
     ReadAuditLog {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         query: AuditLogQuery,
     },
     UpdateTeam {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         team_id: String,
         name: String,
     },
     UpdateVaultMemberRole {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         vault_id: String,
         user_id: String,
@@ -344,59 +313,48 @@ pub enum RuntimeRequest {
     },
     /// The whole address of the Server, and whether share links open without it. Online-only.
     ReadServerAddress {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
     /// Only for administrators of the Server. Online-only.
     SetShareLinksOpen {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         open: bool,
     },
     /// Online-only. The Server takes the address of the admin who asks.
     SendTestMail {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
     /// Online-only, like the four commands below. `image` is the picture file in base64; the
     /// Server decides whether it is one.
     SetTeamImage {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         team_id: String,
         image: String,
     },
     RemoveTeamImage {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         team_id: String,
     },
     SetVaultImage {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         vault_id: String,
         image: String,
     },
     RemoveVaultImage {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         vault_id: String,
     },
     /// Hands a personal Vault to the Team or takes a Shared vault back. The key stays the same.
     ConvertVaultType {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         vault_id: String,
         vault_type: CreateVaultType,
     },
     DisableTravelMode {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         master_password: crate::SecretString,
     },
     EnableTravelMode {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         /// Everything else goes from every Device, also what somebody shares later.
         staying_vault_ids: Vec<String>,
@@ -406,26 +364,22 @@ pub enum RuntimeRequest {
     /// Deletes every local database. Offered only while they cannot be read.
     ResetLocalData,
     AcknowledgeLostChanges {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
     /// Saves the content of a change that was refused as new Items, and lets the change go.
     SaveUnsavedChange {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         operation_id: String,
         vault_id: String,
     },
     /// Lets one of them go for good.
     DismissUnsavedChange {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         operation_id: String,
     },
     /// Saves every change that was refused with `server_is_older`, in one step. Each Item goes back to
     /// its place. `vault_id` is for those whose own Vault is gone. Without it they stay as they are.
     SaveNewerItems {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         vault_id: Option<String>,
@@ -433,14 +387,15 @@ pub enum RuntimeRequest {
     /// Answers which version of an Item counts that two people changed. `guard` is that of the Item as
     /// the person saw it with the question.
     ChooseVersion {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         operation_id: String,
         keep: VersionToKeep,
         guard: ItemEditGuard,
     },
     /// The sign that suits a new Vault with this name. Needs no Account.
-    SuggestVaultIcon { name: String },
+    SuggestVaultIcon {
+        name: String,
+    },
     /// Looks whether a Bittery answers at what somebody typed as its address.
     ///
     /// Every `server_url` of a request may be the whole address with its secret part, and has to be when
@@ -474,10 +429,8 @@ pub enum RuntimeRequest {
         name: String,
         /// What the first Vault is called, in the language of the person.
         vault_name: String,
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         master_password: crate::SecretString,
-        #[cfg_attr(feature = "generators", schemars(with = "Option<String>"))]
-        invitation_token: Option<InvitationToken>,
+        invitation_token: Option<crate::SecretString>,
         insecure_transport_confirmed: bool,
     },
     /// Sends the code that `VerifyRecovery` asks for. The answer never says whether there is an Account.
@@ -496,7 +449,6 @@ pub enum RuntimeRequest {
     /// Checks the Recovery Key and creates the two keys that take the place of the old ones, so that the
     /// person can save them before they count. Nothing changes yet. Core answers with them only here.
     PrepareRecovery {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         recovery_key: crate::SecretString,
     },
     /// Gives the Account the new master password and the two prepared keys. The old ones open nothing
@@ -504,7 +456,6 @@ pub enum RuntimeRequest {
     /// `ConnectionRequired`, `RetryableTransport` and `RateLimited` the host may ask again with the same
     /// keys; every other error ends the recovery.
     RecoverAccount {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         new_master_password: crate::SecretString,
     },
     /// Forgets a prepared signup, recovery or key. The Server keeps what it already applied.
@@ -512,18 +463,14 @@ pub enum RuntimeRequest {
     /// Creates the key that the next change of this kind will use, so that the person can save it
     /// before it counts. Nothing changes yet. Core answers with the key only here.
     PrepareAccountKey {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         current_master_password: crate::SecretString,
         kind: AccountKeyKind,
     },
     /// Proves the master password and has the Server send a code to the new address, unless it sends no
     /// mail. Nothing changes yet.
     PrepareEmailChange {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         current_master_password: crate::SecretString,
         new_email: String,
     },
@@ -532,28 +479,22 @@ pub enum RuntimeRequest {
     /// sign in, and `OutcomeUnknown` that nobody could find out which
     /// credentials do. Both can be repeated, also when the first attempt did arrive.
     ChangeCredentials {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         current_master_password: crate::SecretString,
         change: CredentialChange,
     },
     BiometricAvailability {
-        #[cfg_attr(feature = "generators", schemars(with = "Vec<String>"))]
         account_ids: Vec<AccountId>,
     },
     SetBiometricEnabled {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         enabled: bool,
     },
     BiometricUnlock {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         prompt_message: String,
     },
     BiometricUnlockAccounts {
-        #[cfg_attr(feature = "generators", schemars(with = "Vec<String>"))]
         account_ids: Vec<AccountId>,
         prompt_message: String,
     },
@@ -567,20 +508,26 @@ pub enum RuntimeRequest {
     /// The same for one Account after a click of the person. What the app answers goes into
     /// `UnlockWithKey` within 30 seconds.
     RequestUnlockKey {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         asker: String,
     },
     /// Answers `AccessChanged`. `AccessDenied` means that the answer opens nothing, and
     /// `AuthenticationRequired` that this Device needs the password.
-    UnlockWithKey { answer: SealedUnlockKey },
+    UnlockWithKey {
+        answer: SealedUnlockKey,
+    },
     /// In a browser extension without an Account, after a click of the person: asks the desktop app for
     /// its Accounts. The answer is `AccountsRequested`, and what the app answers goes into
     /// `TakeAccounts` within 90 seconds.
-    RequestAccounts { asker: String, user_agent: String },
+    RequestAccounts {
+        asker: String,
+        user_agent: String,
+    },
     /// Answers `AccountsTaken` with those that were not here yet. `AccessDenied` means that nothing was
     /// stored.
-    TakeAccounts { answer: SealedAccounts },
+    TakeAccounts {
+        answer: SealedAccounts,
+    },
     SetMasterPasswordReentryPeriod {
         #[serde(with = "decimal_i64")]
         #[cfg_attr(
@@ -590,11 +537,9 @@ pub enum RuntimeRequest {
         period_ms: i64,
     },
     LocalSecuritySettings {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
     SetInactivityTimeout {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         #[serde(with = "decimal_i64")]
         #[cfg_attr(
@@ -604,9 +549,7 @@ pub enum RuntimeRequest {
         timeout_ms: i64,
     },
     RecordActivity {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
-        kind: ActivityKind,
     },
     /// Decides again what this Runtime may show. A host sends it when a tab comes back, and when
     /// another tab changed what both of them share.
@@ -615,31 +558,25 @@ pub enum RuntimeRequest {
     NetworkReturned,
     /// The language of the app, which can be another one than that of the Device or browser. Every
     /// request to a Server names it from now on. A host says it at its start and after each change.
-    SetLanguage { language: crate::WordLanguage },
-    DeviceSetup {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
-        account_id: AccountId,
+    SetLanguage {
+        language: crate::WordLanguage,
     },
     QuickUnlockAccounts {
-        #[cfg_attr(feature = "generators", schemars(with = "Vec<String>"))]
         account_ids: Vec<AccountId>,
         master_password: String,
     },
     QuickUnlock {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         master_password: String,
     },
     /// Retires this Account's live keys and plaintext delivery while the Device keeps the
     /// material one master password reopens.
     Lock {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
     /// Ends local ownership: the same retirement as `Lock`, and the Device forgets the
     /// Quick Unlock material and Session, so this Account needs a full Sign-in again.
     SignOut {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
     /// Irreversibly removes exactly the explicitly named Account from this Device.
@@ -659,19 +596,22 @@ pub enum RuntimeRequest {
             schemars(with = "String", regex(pattern = "^[\\s\\S]+$"))
         )]
         account_id: AccountId,
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         master_password: crate::SecretString,
         confirm_email: String,
     },
     /// Irreversibly removes every Runtime-owned Account and Device record.
     Wipe,
+    /// The numbers are those of `VaultItemsCounted` that the person has confirmed. With more in the Vault
+    /// nothing is deleted, here or at the Server.
     DeleteVault {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         vault_id: String,
+        #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
+        items: u32,
+        #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
+        trashed: u32,
     },
     UpdateVault {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         vault_id: String,
         name: Option<String>,
@@ -684,7 +624,6 @@ pub enum RuntimeRequest {
         color: Option<VaultColor>,
     },
     CreateVault {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         name: String,
         vault_type: CreateVaultType,
@@ -696,7 +635,6 @@ pub enum RuntimeRequest {
         color: Option<VaultColor>,
     },
     CreateItem {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         vault_id: String,
         #[serde(deserialize_with = "deserialize_editable_item_draft")]
@@ -704,7 +642,6 @@ pub enum RuntimeRequest {
         draft: ItemDraft,
     },
     ImportItems {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         vault_id: String,
         // `replica::MAX_IMPORT_ITEMS` owns the bound every accepting, fetching, and validating
@@ -716,7 +653,6 @@ pub enum RuntimeRequest {
         items: Vec<ImportItemDraft>,
     },
     UpdateItem {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         item_id: String,
         guard: ItemEditGuard,
@@ -736,34 +672,28 @@ pub enum RuntimeRequest {
     /// It is in memory only, sealed, and the last one replaces the one before. One that is longer than
     /// 256 KiB is not kept. It goes when its Item is changed with `UpdateItem` or its Vault stays at home.
     KeepDraft {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         place: DraftPlace,
         vault_id: String,
         /// The form in the words of the host. Only the same host reads it again, without its files.
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         content: crate::SecretString,
     },
     /// Answers `DraftRead`. A host asks right after an unlock and opens the form again.
     ReadDraft {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
     /// Somebody has closed the form, or has saved a new Item with it.
     DropDraft {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
     /// How many Items go when this Vault is deleted, with those that nobody can read.
     CountVaultItems {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         vault_id: String,
     },
     /// Whether `UpdateItem` would take this form. A host asks before it changes the files of the Item,
     /// because a file that is gone does not come back with the form.
     CheckItemDraft {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         guard: ItemEditGuard,
         #[serde(deserialize_with = "deserialize_editable_item_draft")]
@@ -772,12 +702,13 @@ pub enum RuntimeRequest {
     },
     /// The Logins that belong to the page at `address`, in every open Account. The host takes it from
     /// the browser or the system. What a page may get still needs a choice of the person.
-    FindLogins { address: String },
+    FindLogins {
+        address: String,
+    },
     /// Hands out what a page has fields for, after a person chose this Login for it. The host takes
     /// `address` from the browser or the system. `is_foreign` says that the person saw both addresses
     /// and wants it all the same: without it only a Login that belongs to the page is filled in.
     FillIn {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         item_id: String,
         address: String,
@@ -803,13 +734,11 @@ pub enum RuntimeRequest {
     /// `account_id` is the one that is shown. Answers `ServerLogins`.
     FindServerLogins {
         address: String,
-        #[cfg_attr(feature = "generators", schemars(with = "Option<String>"))]
         #[serde(default)]
         account_id: Option<AccountId>,
     },
     /// Hands out user name and password of a Login for exactly this server. Answers `FilledIn`.
     UseServerLogin {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         item_id: String,
         address: String,
@@ -817,20 +746,17 @@ pub enum RuntimeRequest {
     /// From now on the server gets this Login by itself, only on this Device and only with encryption.
     /// Without `item_id` nobody goes there by itself any more.
     SetServerSignIn {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         address: String,
         item_id: Option<String>,
     },
     /// Answers `ServerSignIns`, the last one first.
     ReadServerSignIns {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
     /// Says whether the website of this page belongs to a Login. It counts for everybody who sees the
     /// Login, and the other answer takes it back.
     SetLoginAddress {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         item_id: String,
         address: String,
@@ -842,24 +768,19 @@ pub enum RuntimeRequest {
         typed: TypedLogin,
         page: String,
         #[serde(default)]
-        #[cfg_attr(feature = "generators", schemars(with = "Option<String>"))]
         account_id: Option<AccountId>,
     },
     /// The old password stays with the Item, as after every edit.
     SetLoginPassword {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         item_id: String,
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         password: crate::SecretString,
     },
     /// A Login makes one-time codes from now on. `link` is what a website shows for that, as a QR code. A
     /// Login that makes some already keeps its own.
     SetLoginCode {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         item_id: String,
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         link: crate::SecretString,
     },
     /// The passkeys that a website may be signed in with, in every open Account. The host takes
@@ -879,13 +800,11 @@ pub enum RuntimeRequest {
         user_name: String,
     },
     UsePasskey {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         passkey: PasskeyUse,
     },
     /// Answers once the passkey is stored here.
     CreatePasskey {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         passkey: NewPasskey,
     },
@@ -893,13 +812,14 @@ pub enum RuntimeRequest {
     /// wants for it.
     #[cfg(feature = "mobile")]
     #[cfg_attr(feature = "generators", schemars(extend("x-mobile" = true)))]
-    FindLoginsForApp { app: PhoneApp },
+    FindLoginsForApp {
+        app: PhoneApp,
+    },
     /// `FillIn` for another app. `is_foreign` says that the person saw the app beside the website of the
     /// Login and wants it all the same.
     #[cfg(feature = "mobile")]
     #[cfg_attr(feature = "generators", schemars(extend("x-mobile" = true)))]
     FillInApp {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         item_id: String,
         app: PhoneApp,
@@ -911,10 +831,8 @@ pub enum RuntimeRequest {
     FindWhatToSaveForApp {
         app: PhoneApp,
         user_name: String,
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         password: crate::SecretString,
         #[serde(default)]
-        #[cfg_attr(feature = "generators", schemars(with = "Option<String>"))]
         account_id: Option<AccountId>,
     },
     /// The person wants this Login for the app next time too. It counts on this Device, and for no other
@@ -922,7 +840,6 @@ pub enum RuntimeRequest {
     #[cfg(feature = "mobile")]
     #[cfg_attr(feature = "generators", schemars(extend("x-mobile" = true)))]
     RememberLoginApp {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         item_id: String,
         app: PhoneApp,
@@ -932,7 +849,6 @@ pub enum RuntimeRequest {
     #[cfg(feature = "mobile")]
     #[cfg_attr(feature = "generators", schemars(extend("x-mobile" = true)))]
     ForgetLoginApp {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         item_id: String,
         package_name: String,
@@ -959,33 +875,28 @@ pub enum RuntimeRequest {
     #[cfg(feature = "mobile")]
     #[cfg_attr(feature = "generators", schemars(extend("x-mobile" = true)))]
     UsePhonePasskey {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         passkey: PhonePasskeyUse,
     },
     #[cfg(feature = "mobile")]
     #[cfg_attr(feature = "generators", schemars(extend("x-mobile" = true)))]
     CreatePhonePasskey {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         passkey: NewPhonePasskey,
     },
     DuplicateItem {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         source_item_id: String,
         source_guard: ItemDuplicateGuard,
         title: String,
     },
     SetItemFavorite {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         item_id: String,
         favorite: bool,
     },
     /// Looks for Items, Vaults and tags. Nothing secret is searched or answered.
     SearchItems {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         query: String,
         /// The Vault that somebody looks at. What is in it comes first.
@@ -993,7 +904,6 @@ pub enum RuntimeRequest {
     },
     /// What the form of a new Item can fill in by itself. It asks no server.
     SuggestItemValues {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         /// The Vault that the Item goes into.
         vault_id: String,
@@ -1002,7 +912,6 @@ pub enum RuntimeRequest {
     },
     /// How many Items of this kind in this Vault have that name already. They are hard to tell apart later.
     CountTwins {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         vault_id: String,
         category: ItemCategory,
@@ -1010,15 +919,15 @@ pub enum RuntimeRequest {
     },
     /// How many passwords somebody could see in these Vaults, also counting where else one of them is used.
     CountPasswordsSeen {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         vault_ids: Vec<String>,
     },
     /// Reads the text of a clipboard or a camera that sets up one-time codes, if it is one.
-    ReadTotpLink { link: String },
+    ReadTotpLink {
+        link: String,
+    },
     /// One value of an Item to copy it, for a host whose list has none. A code has a request of its own.
     ReadItemValue {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         item_id: String,
         step: ItemStep,
@@ -1026,12 +935,10 @@ pub enum RuntimeRequest {
     /// Somebody copied a secret of this Item, filled it in, signed in with it or opened its website.
     /// Looking at it does not count. Only this Device remembers it.
     NoteItemUsed {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         item_id: String,
     },
     NoteVaultOpened {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         vault_id: String,
     },
@@ -1042,9 +949,7 @@ pub enum RuntimeRequest {
     /// `waits_for` is the Login that it is meant for. It waits until that has another password than now.
     /// The same password once more without it means that nothing waits any more.
     NoteMadePassword {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         password: crate::SecretString,
         /// The page that it is for, if the host knows it. Core keeps only the website.
         #[serde(default)]
@@ -1054,65 +959,57 @@ pub enum RuntimeRequest {
     },
     /// Answers `MadePasswords`, the last one first.
     ReadMadePasswords {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
     /// Somebody showed which fields of this page are for a Login. It counts for exactly this address,
     /// without what stands behind the path, and only on this Device.
     NoteShownForm {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         address: String,
         form: ShownForm,
     },
     /// Answers `ShownForms` with those for this page, from every open Account.
-    FindShownForms { address: String },
+    FindShownForms {
+        address: String,
+    },
     /// What the system may show above its keyboard for this Account. Nothing of a Vault that stays at home.
     #[cfg(feature = "mobile")]
     #[cfg_attr(feature = "generators", schemars(extend("x-mobile" = true)))]
     ReadLoginSuggestions {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
     /// Whether `FindWhatToSave` stays silent on the website of this page. Only on this Device.
     SetQuietWebsite {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         address: String,
         is_quiet: bool,
     },
     /// Answers `QuietWebsites`, the last one first.
     ReadQuietWebsites {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
     /// Whether Core asks Have I Been Pwned about the passwords on this Device. It sends five characters
     /// of a hash, and the service sees the address of this Device.
     SetLeakCheck {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         is_on: bool,
     },
     /// Ticks off a password that a former Member could see, or takes that back. Only this Device
     /// remembers it. When somebody else leaves later, the password is on their list again.
     NotePasswordHandled {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         item_id: String,
         is_handled: bool,
     },
     TrashItem {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         item_id: String,
     },
     RestoreItem {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         item_id: String,
     },
     MoveItem {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         item_id: String,
         target_vault_id: String,
@@ -1120,48 +1017,39 @@ pub enum RuntimeRequest {
     /// Copies the Item with its files, checks the copy and moves the original to the Trash. Both Accounts
     /// are unlocked, and both Servers have to answer.
     MoveItemToAccount {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         item_id: String,
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         target_account_id: AccountId,
         target_vault_id: String,
     },
     PermanentlyDeleteItem {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         item_id: String,
     },
     CreateShare {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         item_id: String,
         draft: CreateShareDraft,
     },
     ListItemShareLinks {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         item_id: String,
     },
     /// The open links of this person, over all Vaults.
     ListOwnShareLinks {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
     ListShareAccessLogs {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         item_id: String,
         link_id: String,
     },
     RevokeShareLink {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         item_id: String,
         link_id: String,
     },
     RenameAttachment {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         attachment_id: String,
         name: String,
@@ -1170,7 +1058,6 @@ pub enum RuntimeRequest {
         vault_id: Option<String>,
     },
     DeleteAttachment {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         attachment_id: String,
         /// As in `RenameAttachment`.
@@ -1179,33 +1066,27 @@ pub enum RuntimeRequest {
     },
     /// Everything in these Vaults in the clear, for somebody who enters the master password again.
     ExportVaults {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         master_password: crate::SecretString,
         vault_ids: Vec<String>,
     },
     /// The code of this moment. A list says only that an Item has one, so nobody but Core needs the key.
     ItemTotp {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         item_id: String,
     },
     /// The key itself, for the form in which a person looks at it or replaces it.
     ItemTotpKey {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         item_id: String,
     },
     /// The opened file comes with the answer.
     DownloadAttachment {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         attachment_id: String,
     },
     /// The file comes with the request.
     UploadAttachment {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         item_id: String,
         #[cfg_attr(feature = "generators", schemars(length(min = 1, max = 255)))]
@@ -1261,7 +1142,6 @@ pub enum AccountKeyKind {
 )]
 pub enum CredentialChange {
     MasterPassword {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         new_master_password: crate::SecretString,
     },
     Email {
@@ -1274,524 +1154,13 @@ pub enum CredentialChange {
     RecoveryKey,
 }
 
+/// Nothing of what somebody asks for gets into a log.
 impl fmt::Debug for RuntimeRequest {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::ExportVaults {
-                account_id,
-                vault_ids,
-                ..
-            } => formatter
-                .debug_struct("ExportVaults")
-                .field("account_id", account_id)
-                .field("vault_ids", vault_ids)
-                .finish_non_exhaustive(),
-            Self::ItemTotp {
-                account_id,
-                item_id,
-            }
-            | Self::ItemTotpKey {
-                account_id,
-                item_id,
-            } => formatter
-                .debug_struct("ItemTotp")
-                .field("account_id", account_id)
-                .field("item_id", item_id)
-                .finish(),
-            Self::GiveAccess { account_id, .. }
-            | Self::DismissWaitingVault { account_id, .. }
-            | Self::UnlockAccount { account_id, .. }
-            | Self::HideFormerMember { account_id, .. }
-            | Self::ReadKeyWords { account_id, .. } => formatter
-                .debug_struct("GiveAccess")
-                .field("account_id", account_id)
-                .finish_non_exhaustive(),
-            Self::LeaveTeam { account_id, .. }
-            | Self::RemoveTeamMember { account_id, .. }
-            | Self::RemoveVaultMember { account_id, .. }
-            | Self::ReplaceVaultKey { account_id, .. }
-            | Self::ConfirmVaultKey { account_id, .. } => formatter
-                .debug_struct("Rotation")
-                .field("account_id", account_id)
-                .finish_non_exhaustive(),
-            Self::ListMyTeamInvitations { account_id }
-            | Self::AcceptMyTeamInvitation { account_id, .. }
-            | Self::DeclineMyTeamInvitation { account_id, .. } => formatter
-                .debug_struct("MyTeamInvitation")
-                .field("account_id", account_id)
-                .finish_non_exhaustive(),
-            Self::CreateTeamInvitation {
-                account_id,
-                team_id,
-                ..
-            }
-            | Self::CancelTeamInvitation {
-                account_id,
-                team_id,
-                ..
-            }
-            | Self::ResendTeamInvitation {
-                account_id,
-                team_id,
-                ..
-            }
-            | Self::SetTeamInvitationVaults {
-                account_id,
-                team_id,
-                ..
-            } => formatter
-                .debug_struct("TeamInvitation")
-                .field("account_id", account_id)
-                .field("team_id", team_id)
-                .finish_non_exhaustive(),
-            Self::ReadTeamPage { account_id } => formatter
-                .debug_struct("ReadTeamPage")
-                .field("account_id", account_id)
-                .finish(),
-            Self::MakePassword { recipe } => formatter
-                .debug_struct("MakePassword")
-                .field("recipe", recipe)
-                .finish(),
-            #[cfg(feature = "mobile")]
-            Self::RatePassword { .. } => formatter.write_str("RatePassword([redacted])"),
-            Self::ChangeName { .. } => formatter.write_str("ChangeName([redacted])"),
-            Self::CheckEmergencyKit { .. } => formatter.write_str("CheckEmergencyKit([redacted])"),
-            Self::WriteEmergencyKit { .. } => formatter.write_str("WriteEmergencyKit([redacted])"),
-            Self::ReadEmergencyKit { .. } => formatter.write_str("ReadEmergencyKit([redacted])"),
-            Self::ReadCurrentUser { account_id } => formatter
-                .debug_struct("ReadCurrentUser")
-                .field("account_id", account_id)
-                .finish(),
-            Self::ReadDeviceSessions { account_id }
-            | Self::RenameDeviceSession { account_id, .. }
-            | Self::RevokeDeviceSession { account_id, .. } => formatter
-                .debug_struct("DeviceSession")
-                .field("account_id", account_id)
-                .finish_non_exhaustive(),
-            Self::ReadTeamAdmin { account_id }
-            | Self::ReadTeamMemberAccess { account_id, .. }
-            | Self::ReadAuditLog { account_id, .. }
-            | Self::UpdateTeam { account_id, .. }
-            | Self::UpdateVaultMemberRole { account_id, .. }
-            | Self::UpdateTeamMemberRole { account_id, .. }
-            | Self::SendTestMail { account_id }
-            | Self::ReadServerAddress { account_id }
-            | Self::SetShareLinksOpen { account_id, .. }
-            | Self::SetTeamImage { account_id, .. }
-            | Self::RemoveTeamImage { account_id, .. }
-            | Self::SetVaultImage { account_id, .. }
-            | Self::RemoveVaultImage { account_id, .. }
-            | Self::ConvertVaultType { account_id, .. } => formatter
-                .debug_struct("TeamAdmin")
-                .field("account_id", account_id)
-                .finish_non_exhaustive(),
-            Self::EnableTravelMode { account_id, .. } => formatter
-                .debug_struct("EnableTravelMode")
-                .field("account_id", account_id)
-                .finish_non_exhaustive(),
-            Self::DisableTravelMode { account_id, .. } => formatter
-                .debug_struct("DisableTravelMode")
-                .field("account_id", account_id)
-                .field("master_password", &"[redacted]")
-                .finish(),
-            Self::InspectLocalData => formatter.write_str("InspectLocalData"),
-            Self::ResetLocalData => formatter.write_str("ResetLocalData"),
-            Self::AcknowledgeLostChanges { account_id } => formatter
-                .debug_struct("AcknowledgeLostChanges")
-                .field("account_id", account_id)
-                .finish(),
-            Self::SaveUnsavedChange {
-                account_id,
-                operation_id,
-                vault_id,
-            } => formatter
-                .debug_struct("SaveUnsavedChange")
-                .field("account_id", account_id)
-                .field("operation_id", operation_id)
-                .field("vault_id", vault_id)
-                .finish(),
-            Self::ChooseVersion {
-                account_id,
-                operation_id,
-                keep,
-                ..
-            } => formatter
-                .debug_struct("ChooseVersion")
-                .field("account_id", account_id)
-                .field("operation_id", operation_id)
-                .field("keep", keep)
-                .finish_non_exhaustive(),
-            Self::DismissUnsavedChange {
-                account_id,
-                operation_id,
-            } => formatter
-                .debug_struct("DismissUnsavedChange")
-                .field("account_id", account_id)
-                .field("operation_id", operation_id)
-                .finish(),
-            Self::SaveNewerItems {
-                account_id,
-                vault_id,
-            } => formatter
-                .debug_struct("SaveNewerItems")
-                .field("account_id", account_id)
-                .field("vault_id", vault_id)
-                .finish(),
-            Self::FindServer { .. } => formatter.write_str("FindServer([redacted])"),
-            Self::ReadSecretKeyHint { .. } => formatter.write_str("ReadSecretKeyHint([redacted])"),
-            Self::SignIn { email, .. } => formatter
-                .debug_struct("SignIn")
-                .field("email", email)
-                .field("credentials", &"[redacted]")
-                .finish(),
-            Self::PrepareSignup => formatter.write_str("PrepareSignup"),
-            Self::CompleteSignup { .. } => formatter.write_str("CompleteSignup([redacted])"),
-            Self::SendRecoveryCode { .. } => formatter.write_str("SendRecoveryCode([redacted])"),
-            Self::VerifyRecovery { .. } => formatter.write_str("VerifyRecovery([redacted])"),
-            Self::PrepareRecovery { .. } => formatter.write_str("PrepareRecovery([redacted])"),
-            Self::RecoverAccount { .. } => formatter.write_str("RecoverAccount([redacted])"),
-            Self::DiscardAccountSetup => formatter.write_str("DiscardAccountSetup"),
-            Self::PrepareAccountKey { account_id, .. } => formatter
-                .debug_struct("PrepareAccountKey")
-                .field("account_id", account_id)
-                .finish_non_exhaustive(),
-            Self::PrepareEmailChange { account_id, .. } => formatter
-                .debug_struct("PrepareEmailChange")
-                .field("account_id", account_id)
-                .finish_non_exhaustive(),
-            Self::ChangeCredentials { account_id, .. } => formatter
-                .debug_struct("ChangeCredentials")
-                .field("account_id", account_id)
-                .finish_non_exhaustive(),
-            Self::BiometricAvailability { .. } => {
-                formatter.write_str("BiometricAvailability([redacted scope])")
-            }
-            Self::SetBiometricEnabled { .. } => {
-                formatter.write_str("SetBiometricEnabled([redacted scope])")
-            }
-            Self::BiometricUnlock { .. } | Self::BiometricUnlockAccounts { .. } => {
-                formatter.write_str("BiometricUnlock([redacted scope])")
-            }
-            Self::FollowDesktopApp { .. } => {
-                formatter.write_str("FollowDesktopApp([redacted scope])")
-            }
-            Self::RequestUnlockKey { .. } => {
-                formatter.write_str("RequestUnlockKey([redacted scope])")
-            }
-            Self::UnlockWithKey { .. } => formatter.write_str("UnlockWithKey([redacted scope])"),
-            Self::RequestAccounts { .. } => formatter.write_str("RequestAccounts([redacted])"),
-            Self::TakeAccounts { .. } => formatter.write_str("TakeAccounts([redacted])"),
-            Self::SetMasterPasswordReentryPeriod { period_ms } => formatter
-                .debug_struct("SetMasterPasswordReentryPeriod")
-                .field("period_ms", period_ms)
-                .finish(),
-            Self::LocalSecuritySettings { .. } => {
-                formatter.write_str("LocalSecuritySettings([redacted])")
-            }
-            Self::SetInactivityTimeout { .. } => {
-                formatter.write_str("SetInactivityTimeout([redacted])")
-            }
-            Self::RecordActivity { .. } => formatter.write_str("RecordActivity([redacted])"),
-            Self::RecheckDevice => formatter.write_str("RecheckDevice"),
-            Self::NetworkReturned => formatter.write_str("NetworkReturned"),
-            Self::SetLanguage { language } => formatter
-                .debug_struct("SetLanguage")
-                .field("language", language)
-                .finish(),
-            Self::DeviceSetup { .. } => formatter.write_str("DeviceSetup([redacted])"),
-            Self::QuickUnlockAccounts { .. } => {
-                formatter.write_str("QuickUnlockAccounts([redacted])")
-            }
-            Self::QuickUnlock { account_id, .. } => formatter
-                .debug_struct("QuickUnlock")
-                .field("account_id", account_id)
-                .field("credentials", &"[redacted]")
-                .finish(),
-            Self::Lock { account_id } => formatter
-                .debug_struct("Lock")
-                .field("account_id", account_id)
-                .finish(),
-            Self::SignOut { account_id } => formatter
-                .debug_struct("SignOut")
-                .field("account_id", account_id)
-                .finish(),
-            Self::RemoveAccount { .. } => formatter.write_str("RemoveAccount([redacted scope])"),
-            Self::DeleteAccount { .. } => formatter.write_str("DeleteAccount([redacted])"),
-            Self::Wipe => formatter.write_str("Wipe"),
-            Self::DeleteVault {
-                account_id,
-                vault_id,
-            } => formatter
-                .debug_struct("DeleteVault")
-                .field("account_id", account_id)
-                .field("vault_id", vault_id)
-                .finish(),
-            Self::UpdateVault {
-                account_id,
-                vault_id,
-                ..
-            } => formatter
-                .debug_struct("UpdateVault")
-                .field("account_id", account_id)
-                .field("vault_id", vault_id)
-                .finish_non_exhaustive(),
-            Self::CreateVault {
-                account_id,
-                name,
-                vault_type,
-                icon,
-                ..
-            } => formatter
-                .debug_struct("CreateVault")
-                .field("account_id", account_id)
-                .field("name", name)
-                .field("vault_type", vault_type)
-                .field("icon", icon)
-                .finish_non_exhaustive(),
-            Self::CreateItem {
-                account_id,
-                vault_id,
-                draft,
-            } => formatter
-                .debug_struct("CreateItem")
-                .field("account_id", account_id)
-                .field("vault_id", vault_id)
-                .field("draft", draft)
-                .finish(),
-            Self::ImportItems {
-                account_id,
-                vault_id,
-                items,
-            } => formatter
-                .debug_struct("ImportItems")
-                .field("account_id", account_id)
-                .field("vault_id", vault_id)
-                .field("item_count", &items.len())
-                .field("plaintext", &"[redacted]")
-                .finish(),
-            Self::UpdateItem {
-                account_id,
-                item_id,
-                draft,
-                ..
-            } => formatter
-                .debug_struct("UpdateItem")
-                .field("account_id", account_id)
-                .field("item_id", item_id)
-                .field("draft", draft)
-                .finish(),
-            Self::DuplicateItem {
-                account_id,
-                source_item_id,
-                ..
-            } => formatter
-                .debug_struct("DuplicateItem")
-                .field("account_id", account_id)
-                .field("source_item_id", source_item_id)
-                .field("plaintext", &"[redacted]")
-                .finish(),
-            Self::SetItemFavorite {
-                account_id,
-                item_id,
-                favorite,
-            } => formatter
-                .debug_struct("SetItemFavorite")
-                .field("account_id", account_id)
-                .field("item_id", item_id)
-                .field("favorite", favorite)
-                .finish(),
-            Self::FindLogins { .. }
-            | Self::FillIn { .. }
-            | Self::FillInNext { .. }
-            | Self::FindServerLogins { .. }
-            | Self::UseServerLogin { .. }
-            | Self::SetServerSignIn { .. }
-            | Self::ReadServerSignIns { .. }
-            | Self::SetLoginAddress { .. }
-            | Self::FindWhatToSave { .. }
-            | Self::SetLoginPassword { .. }
-            | Self::SetLoginCode { .. } => formatter.write_str("LoginOfPage([redacted])"),
-            #[cfg(feature = "mobile")]
-            Self::FindLoginsForApp { .. }
-            | Self::FillInApp { .. }
-            | Self::FindWhatToSaveForApp { .. }
-            | Self::RememberLoginApp { .. }
-            | Self::ForgetLoginApp { .. } => formatter.write_str("LoginOfApp([redacted])"),
-            #[cfg(feature = "mobile")]
-            Self::FindPhonePasskeys { .. }
-            | Self::FindPhonePasskeyPlaces { .. }
-            | Self::UsePhonePasskey { .. }
-            | Self::CreatePhonePasskey { .. } => formatter.write_str("Passkeys([redacted])"),
-            Self::FindPasskeys { .. }
-            | Self::FindPasskeyPlaces { .. }
-            | Self::UsePasskey { .. }
-            | Self::CreatePasskey { .. } => formatter.write_str("Passkeys([redacted])"),
-            Self::NoteItemUsed { .. } => formatter.write_str("NoteItemUsed([redacted])"),
-            Self::NoteVaultOpened { .. } => formatter.write_str("NoteVaultOpened([redacted])"),
-            Self::NoteMadePassword { .. } => formatter.write_str("NoteMadePassword([redacted])"),
-            Self::ReadMadePasswords { .. } => formatter.write_str("ReadMadePasswords([redacted])"),
-            Self::NoteShownForm { .. } => formatter.write_str("NoteShownForm([redacted])"),
-            Self::FindShownForms { .. } => formatter.write_str("FindShownForms([redacted])"),
-            #[cfg(feature = "mobile")]
-            Self::ReadLoginSuggestions { .. } => {
-                formatter.write_str("ReadLoginSuggestions([redacted])")
-            }
-            Self::SetQuietWebsite { .. } => formatter.write_str("SetQuietWebsite([redacted])"),
-            Self::ReadQuietWebsites { .. } => formatter.write_str("ReadQuietWebsites([redacted])"),
-            Self::SetLeakCheck { is_on, .. } => formatter
-                .debug_struct("SetLeakCheck")
-                .field("is_on", is_on)
-                .finish_non_exhaustive(),
-            Self::NotePasswordHandled { .. } => {
-                formatter.write_str("NotePasswordHandled([redacted])")
-            }
-            Self::SearchItems { .. } => formatter.write_str("SearchItems([redacted])"),
-            Self::ReadItemValue { .. } => formatter.write_str("ReadItemValue([redacted])"),
-            Self::SuggestVaultIcon { .. } => formatter.write_str("SuggestVaultIcon([redacted])"),
-            Self::CheckItemDraft { .. } => formatter.write_str("CheckItemDraft([redacted])"),
-            Self::KeepDraft { .. } => formatter.write_str("KeepDraft([redacted])"),
-            Self::ReadDraft { .. } => formatter.write_str("ReadDraft"),
-            Self::DropDraft { .. } => formatter.write_str("DropDraft"),
-            Self::CountVaultItems { vault_id, .. } => formatter
-                .debug_struct("CountVaultItems")
-                .field("vault_id", vault_id)
-                .finish(),
-            Self::CountTwins { .. } => formatter.write_str("CountTwins([redacted])"),
-            Self::CountPasswordsSeen { .. } => {
-                formatter.write_str("CountPasswordsSeen([redacted])")
-            }
-            Self::SuggestItemValues { .. } => formatter.write_str("SuggestItemValues([redacted])"),
-            Self::ReadTotpLink { .. } => formatter.write_str("ReadTotpLink([redacted])"),
-            Self::TrashItem {
-                account_id,
-                item_id,
-            } => formatter
-                .debug_struct("TrashItem")
-                .field("account_id", account_id)
-                .field("item_id", item_id)
-                .finish(),
-            Self::RestoreItem {
-                account_id,
-                item_id,
-            } => formatter
-                .debug_struct("RestoreItem")
-                .field("account_id", account_id)
-                .field("item_id", item_id)
-                .finish(),
-            Self::MoveItem {
-                account_id,
-                item_id,
-                target_vault_id,
-            } => formatter
-                .debug_struct("MoveItem")
-                .field("account_id", account_id)
-                .field("item_id", item_id)
-                .field("target_vault_id", target_vault_id)
-                .finish(),
-            Self::MoveItemToAccount {
-                account_id,
-                item_id,
-                target_account_id,
-                target_vault_id,
-            } => formatter
-                .debug_struct("MoveItemToAccount")
-                .field("account_id", account_id)
-                .field("item_id", item_id)
-                .field("target_account_id", target_account_id)
-                .field("target_vault_id", target_vault_id)
-                .finish(),
-            Self::PermanentlyDeleteItem {
-                account_id,
-                item_id,
-            } => formatter
-                .debug_struct("PermanentlyDeleteItem")
-                .field("account_id", account_id)
-                .field("item_id", item_id)
-                .finish(),
-            Self::CreateShare {
-                account_id,
-                item_id,
-                draft,
-            } => formatter
-                .debug_struct("CreateShare")
-                .field("account_id", account_id)
-                .field("item_id", item_id)
-                .field("draft", draft)
-                .finish(),
-            Self::ListItemShareLinks {
-                account_id,
-                item_id,
-            } => formatter
-                .debug_struct("ListItemShareLinks")
-                .field("account_id", account_id)
-                .field("item_id", item_id)
-                .finish(),
-            Self::ListOwnShareLinks { account_id } => formatter
-                .debug_struct("ListOwnShareLinks")
-                .field("account_id", account_id)
-                .finish(),
-            Self::ListShareAccessLogs {
-                account_id,
-                item_id,
-                link_id,
-            } => formatter
-                .debug_struct("ListShareAccessLogs")
-                .field("account_id", account_id)
-                .field("item_id", item_id)
-                .field("link_id", link_id)
-                .finish(),
-            Self::RevokeShareLink {
-                account_id,
-                item_id,
-                link_id,
-            } => formatter
-                .debug_struct("RevokeShareLink")
-                .field("account_id", account_id)
-                .field("item_id", item_id)
-                .field("link_id", link_id)
-                .finish(),
-            Self::RenameAttachment {
-                account_id,
-                attachment_id,
-                ..
-            } => formatter
-                .debug_struct("RenameAttachment")
-                .field("account_id", account_id)
-                .field("attachment_id", attachment_id)
-                .field("plaintext", &"[redacted]")
-                .finish(),
-            Self::DeleteAttachment {
-                account_id,
-                attachment_id,
-                ..
-            } => formatter
-                .debug_struct("DeleteAttachment")
-                .field("account_id", account_id)
-                .field("attachment_id", attachment_id)
-                .finish(),
-            Self::DownloadAttachment {
-                account_id,
-                attachment_id,
-                ..
-            } => formatter
-                .debug_struct("DownloadAttachment")
-                .field("account_id", account_id)
-                .field("attachment_id", attachment_id)
-                .field("sink_capability", &"[redacted]")
-                .finish(),
-            Self::UploadAttachment {
-                account_id,
-                item_id,
-                file_size,
-                ..
-            } => formatter
-                .debug_struct("UploadAttachment")
-                .field("account_id", account_id)
-                .field("item_id", item_id)
-                .field("file_size", file_size)
-                .field("plaintext_and_source_capability", &"[redacted]")
-                .finish(),
-        }
+        formatter
+            .debug_struct("RuntimeRequest")
+            .field("account_id", &self.account_id())
+            .finish_non_exhaustive()
     }
 }
 
@@ -1900,9 +1269,7 @@ impl RuntimeRequest {
             Self::SetBiometricEnabled { account_id, .. }
             | Self::BiometricUnlock { account_id, .. }
             | Self::RequestUnlockKey { account_id, .. } => Some(account_id),
-            Self::QuickUnlock { account_id, .. } | Self::DeviceSetup { account_id } => {
-                Some(account_id)
-            }
+            Self::QuickUnlock { account_id, .. } => Some(account_id),
             Self::Lock { account_id } | Self::SignOut { account_id } => Some(account_id),
             Self::RemoveAccount { account_id } => Some(account_id),
             Self::DeleteAccount { account_id, .. } => Some(account_id),
@@ -1976,7 +1343,7 @@ pub enum CreateVaultType {
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct CreateShareDraft {
-    pub access_mode: ShareAccessMode,
+    pub access_mode: ShareLinkAccessMode,
     pub expires_in: ShareExpiration,
     #[serde(default)]
     pub is_one_time_use: bool,
@@ -1998,20 +1365,14 @@ pub struct CreateShareDraft {
 pub struct ShareLinkSummary {
     pub id: String,
     pub status: ShareLinkStatus,
-    pub access_mode: ShareAccessMode,
+    pub access_mode: ShareLinkAccessMode,
     pub is_one_time_use: bool,
     #[cfg_attr(feature = "generators", schemars(schema_with = "plain_i32_schema"))]
     pub access_count: i32,
-    #[cfg_attr(
-        feature = "generators",
-        schemars(schema_with = "optional_plain_i32_schema")
-    )]
-    pub max_access_count: Option<i32>,
     /// Whom an email-restricted link is for. Once this person has opened it, `access_count` is above 0.
     pub allowed_email: Option<String>,
     pub expires_at: String,
     pub created_at: String,
-    pub last_accessed_at: Option<String>,
 }
 /// An open link that this person made, with what only this Device can say about its Item.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -2058,30 +1419,11 @@ pub struct ShareAccessLog {
     pub ip_address: Option<String>,
     pub user_agent: Option<String>,
     pub success: bool,
-    pub failure_reason: Option<String>,
     /// Refusals for the same reason within an hour are one entry. This says how many they were.
     #[cfg_attr(feature = "generators", schemars(schema_with = "plain_i32_schema"))]
     pub tries: i32,
     pub accessed_at: String,
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "snake_case")]
-pub enum ShareLinkStatus {
-    Active,
-    Expired,
-    Exhausted,
-    Revoked,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "kebab-case")]
-pub enum ShareAccessMode {
-    Anyone,
-    EmailRestricted,
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 pub enum ShareExpiration {
@@ -2936,7 +2278,6 @@ pub enum RuntimeResponse {
         vault_id: String,
     },
     VaultKeyConfirmed {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         vault_id: String,
     },
@@ -2970,7 +2311,6 @@ pub enum RuntimeResponse {
     TeamInvitationCreated {
         invitation_id: String,
         /// Everything that the person needs: the whole address of the Server and the token.
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         link: crate::SecretString,
     },
     TeamInvitationVaultsSet {
@@ -2983,7 +2323,6 @@ pub enum RuntimeResponse {
     },
     TeamInvitationResent {
         invitation_id: String,
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         link: crate::SecretString,
     },
     TeamInvitationAdminUncertain {
@@ -3010,21 +2349,17 @@ pub enum RuntimeResponse {
         strength: crate::NewPasswordStrength,
     },
     ItemTotp {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         code: crate::SecretString,
     },
     ItemTotpKey {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         key: crate::SecretString,
     },
     /// Where the Item is now, and under which ID.
     ItemMovedToAccount {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         item_id: String,
     },
     EmergencyKitWritten {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         text: crate::SecretString,
     },
     /// `None` when the text is no Emergency Kit.
@@ -3060,7 +2395,6 @@ pub enum RuntimeResponse {
     },
     /// It has the secret part, so a page shows it only to somebody who asks for it.
     ServerAddress {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         address: crate::SecretString,
         share_links_open: bool,
     },
@@ -3079,7 +2413,6 @@ pub enum RuntimeResponse {
         role: crate::server_contract::VaultRole,
     },
     TravelMode {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         result: TravelModeCommandResult,
     },
@@ -3092,7 +2425,6 @@ pub enum RuntimeResponse {
         restart_required: bool,
     },
     LocalSecuritySettings {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         #[serde(with = "decimal_i64")]
         #[cfg_attr(
@@ -3106,9 +2438,6 @@ pub enum RuntimeResponse {
             schemars(schema_with = "decimal_i64::json_schema")
         )]
         master_password_reentry_period_ms: i64,
-    },
-    DeviceSetup {
-        disclosure: DeviceSetupDisclosure,
     },
     VaultsExported {
         export: VaultExport,
@@ -3127,7 +2456,6 @@ pub enum RuntimeResponse {
         master_password_reentry_period_ms: i64,
     },
     BiometricEnabled {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         enabled: bool,
     },
@@ -3142,7 +2470,6 @@ pub enum RuntimeResponse {
         request: AccountsRequest,
     },
     AccountsTaken {
-        #[cfg_attr(feature = "generators", schemars(with = "Vec<String>"))]
         account_ids: Vec<AccountId>,
     },
     MasterPasswordReentryPeriod {
@@ -3159,7 +2486,6 @@ pub enum RuntimeResponse {
     /// Everything local is gone. A reset that did not finish is an error instead.
     LocalDataReset,
     LostChangesAcknowledged {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
     /// The answer is an ordinary edit and waits to be sent like any other.
@@ -3167,7 +2493,6 @@ pub enum RuntimeResponse {
         item_id: String,
     },
     UnsavedChangeDismissed {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         operation_id: String,
     },
@@ -3187,20 +2512,16 @@ pub enum RuntimeResponse {
         hint: Option<String>,
     },
     SignedIn {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         user_id: String,
     },
     SignupPrepared {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         secret_key: crate::SecretString,
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         recovery_key: crate::SecretString,
     },
     /// The Account exists. Without an `account_id` this Device could not open it, and the person has
     /// to sign in.
     SignupCompleted {
-        #[cfg_attr(feature = "generators", schemars(with = "Option<String>"))]
         account_id: Option<AccountId>,
     },
     RecoveryCodeSent,
@@ -3209,20 +2530,16 @@ pub enum RuntimeResponse {
     },
     /// This Recovery Key does not open the Account. The recovery goes on with another one.
     RecoveryKeyRejected,
+    /// The new sheet, with both keys. It counts from `RecoverAccount` on.
     RecoveryPrepared {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
-        secret_key: crate::SecretString,
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
-        recovery_key: crate::SecretString,
+        kit: EmergencyKit,
     },
     /// The Account has the new credentials. `account_id` as in `SignupCompleted`.
     AccountRecovered {
-        #[cfg_attr(feature = "generators", schemars(with = "Option<String>"))]
         account_id: Option<AccountId>,
     },
     AccountSetupDiscarded,
     AccountKeyPrepared {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         key: crate::SecretString,
         /// The whole sheet. A new Recovery Key stands on it beside the Secret Key that stays.
         kit: EmergencyKit,
@@ -3240,7 +2557,6 @@ pub enum RuntimeResponse {
     /// The Account access state this Device holds after a `Lock` or `SignOut`. An Account this
     /// Device does not have answers `SignedOut`, because that is what it is.
     AccessChanged {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         access: AccountAccessState,
     },
@@ -3311,7 +2627,6 @@ pub enum RuntimeResponse {
         replica_revision: u64,
     },
     ShareLinkCreated {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         item_id: String,
         link: CreatedShareLink,
@@ -3321,7 +2636,6 @@ pub enum RuntimeResponse {
         reason: ShareRefusal,
     },
     ItemShareLinks {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         item_id: String,
         links: Vec<ShareLinkSummary>,
@@ -3359,7 +2673,6 @@ pub enum RuntimeResponse {
         found: ItemSearchResult,
     },
     ItemValueRead {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         value: crate::SecretString,
     },
     ItemValuesSuggested {
@@ -3416,28 +2729,23 @@ pub enum RuntimeResponse {
         links: Vec<OwnShareLink>,
     },
     ShareAccessLogs {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         link_id: String,
         logs: Vec<ShareAccessLog>,
     },
     ShareLinkRevoked {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         link_id: String,
     },
     AttachmentRenamed {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         attachment_id: String,
     },
     AttachmentDeleted {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         attachment_id: String,
     },
     AttachmentDownloaded {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         attachment_id: String,
     },
@@ -3552,18 +2860,15 @@ impl From<Result<RuntimeResponse, RuntimeError>> for RuntimeOutcome {
 )]
 pub enum ObservationRequest {
     TravelMode {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
     WritableVaultCatalog,
     Items {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
     /// The same Items as a list in its order, without anything secret. It is for a host that opens
     /// one of them at a time.
     ItemList {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         place: ItemPlace,
         /// Absent as long as nobody has chosen one.
@@ -3574,28 +2879,23 @@ pub enum ObservationRequest {
     },
     /// The Vaults and tags that lead to a list.
     ItemPlaces {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
     /// Which passwords somebody should change, and what matters most.
     #[cfg(feature = "mobile")]
     #[cfg_attr(feature = "generators", schemars(extend("x-mobile" = true)))]
     PasswordReport {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
     /// One Item with everything in it.
     OpenItem {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
         item_id: String,
     },
     Operations {
-        #[cfg_attr(feature = "generators", schemars(with = "String"))]
         account_id: AccountId,
     },
     RuntimeStatus {
-        #[cfg_attr(feature = "generators", schemars(with = "Option<String>"))]
         account_id: Option<AccountId>,
     },
 }
@@ -3637,7 +2937,6 @@ impl ObservationRequest {
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TravelModeProjection {
-    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub account_id: AccountId,
     #[serde(with = "decimal_u64")]
     #[cfg_attr(
@@ -3696,7 +2995,6 @@ pub struct WritableVaultCatalogProjection {
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct WritableVaultProjection {
-    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub account_id: AccountId,
     pub vault_id: String,
     pub name: String,
@@ -3708,7 +3006,7 @@ pub struct WritableVaultProjection {
     pub icon: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image_url: Option<String>,
-    pub role: VaultProjectionRole,
+    pub role: VaultRole,
     pub members: Vec<VaultMemberProjection>,
 }
 
@@ -3717,7 +3015,6 @@ pub struct WritableVaultProjection {
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct CreatedShareLink {
-    pub share_link_id: String,
     pub share_url: String,
     pub expires_at: String,
 }
@@ -3726,7 +3023,6 @@ impl fmt::Debug for CreatedShareLink {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("CreatedShareLink")
-            .field("share_link_id", &self.share_link_id)
             .field("share_url", &"[redacted]")
             .field("expires_at", &self.expires_at)
             .finish()
@@ -3747,7 +3043,6 @@ pub enum ShareRefusal {
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ItemsProjection {
-    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub account_id: AccountId,
     #[serde(with = "decimal_u64")]
     #[cfg_attr(
@@ -3782,7 +3077,6 @@ pub struct ItemsProjection {
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ItemsUpdate {
-    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub account_id: AccountId,
     #[serde(with = "decimal_u64")]
     #[cfg_attr(
@@ -3938,7 +3232,7 @@ pub struct VaultProjection {
     /// from it (anything but `ReadOnly`), and the manage affordances an Owner or Admin has
     /// and a Member does not. The first slice's narrower create rule filters on the Vault
     /// type as well.
-    pub role: VaultProjectionRole,
+    pub role: VaultRole,
     /// Somebody lost access since the last new key. Owners and admins can replace it.
     pub key_rotation_due: bool,
     /// Set while the Vault has a key that Core could not check. The Vault can be read, and
@@ -3973,7 +3267,7 @@ pub struct VaultMemberProjection {
     pub user_id: String,
     pub name: String,
     pub email: String,
-    pub role: VaultProjectionRole,
+    pub role: VaultRole,
     /// This is the person who looks at it.
     pub is_you: bool,
 }
@@ -3991,21 +3285,6 @@ pub enum ItemAuthor {
     FormerMember,
 }
 
-/// One Account's membership in one Vault.
-///
-/// The values are the Server's own closed `VaultRole` set, spelled the way the Server spells
-/// them, so a host that already renders a role does not need a second vocabulary and a
-/// translation table between the two.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "kebab-case")]
-pub enum VaultProjectionRole {
-    Owner,
-    Admin,
-    Member,
-    ReadOnly,
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
@@ -4018,7 +3297,6 @@ pub enum VaultProjectionType {
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ItemProjection {
-    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub account_id: AccountId,
     pub item_id: String,
     pub vault_id: String,
@@ -4124,9 +3402,7 @@ pub struct ItemEditGuard {
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ItemDuplicateGuard {
-    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub account_id: AccountId,
-    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub incarnation_id: Incarnation,
     #[serde(with = "decimal_u64")]
     #[cfg_attr(feature = "generators", schemars(with = "String"))]
@@ -4178,7 +3454,6 @@ mod duplicate_source_guard_tests {
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct AttachmentProjection {
-    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub account_id: AccountId,
     pub attachment_id: String,
     pub item_id: String,
@@ -4249,7 +3524,6 @@ pub enum ItemProjectionStatus {
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct RuntimeStatusProjection {
-    #[cfg_attr(feature = "generators", schemars(with = "Option<String>"))]
     pub account_id: Option<AccountId>,
     #[serde(with = "decimal_u64")]
     #[cfg_attr(
@@ -4265,7 +3539,6 @@ pub struct RuntimeStatusProjection {
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct AccountStatus {
-    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub account_id: AccountId,
     #[serde(with = "decimal_u64")]
     #[cfg_attr(
@@ -4314,7 +3587,6 @@ pub struct OfflineStatus {
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct AccountUnlockResult {
-    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub account_id: AccountId,
     pub failure: Option<RuntimeErrorCode>,
 }
@@ -4328,7 +3600,6 @@ pub(crate) fn is_zero(count: &u32) -> bool {
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct LocalDataAccount {
-    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub account_id: AccountId,
     pub display_identity: Option<AccountDisplayIdentity>,
     /// Absent when the stored changes cannot be counted.
@@ -4417,7 +3688,6 @@ pub enum BiometricFailure {
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct BiometricAccountAvailability {
-    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub account_id: AccountId,
     pub enabled: bool,
     pub failure: Option<BiometricFailure>,
@@ -4427,7 +3697,6 @@ pub struct BiometricAccountAvailability {
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct BiometricAccountUnlock {
-    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub account_id: AccountId,
     /// None means the explicitly requested Account unlocked successfully.
     pub failure: Option<BiometricFailure>,
@@ -4451,7 +3720,6 @@ pub enum RuntimeErrorCode {
     RuntimeClosed,
     Cancelled,
     AccountMissing,
-    AccountAlreadyInstalled,
     AuthenticationRequired,
     AuthenticationUnavailable,
     /// These are not the credentials of an Account. The Server does not say which part is wrong, or
@@ -4485,12 +3753,13 @@ pub enum RuntimeErrorCode {
     VaultKeySuperseded,
     /// Somebody is in the Vault who was not in the list when the person started. Its key stays.
     VaultMembersChanged,
+    /// There is more in the Vault than the person has confirmed. It is not deleted.
+    VaultHasChanged,
     /// The Vault has a new key that this Device could not check. Nothing is sealed or shared under
     /// it until the person confirms it.
     VaultKeyUnconfirmed,
     /// New credentials have to reach every Vault, and Travel mode hides some.
     TravelModeOn,
-    QuotaExceeded,
     SizeRejected,
     SourceFailure,
     SinkFailure,
@@ -4512,6 +3781,11 @@ pub struct RuntimeError {
 }
 
 impl RuntimeError {
+    /// Something that cannot be, unless this program or its host is wrong.
+    pub(crate) fn invariant(message: impl Into<String>) -> Self {
+        Self::new(RuntimeErrorCode::InvariantViolation, message)
+    }
+
     pub(crate) fn new(code: RuntimeErrorCode, message: impl Into<String>) -> Self {
         Self {
             code,
@@ -4531,7 +3805,7 @@ impl RuntimeError {
 
 #[cfg(feature = "generators")]
 #[derive(schemars::JsonSchema)]
-struct RuntimeProtocolContract {
+pub(crate) struct RuntimeProtocolContract {
     request: RuntimeRequest,
     outcome: RuntimeOutcome,
     observation: ObservationRequest,
@@ -4539,16 +3813,6 @@ struct RuntimeProtocolContract {
     // Between the desktop app and the browser extension. The generator loses the name of a type under a doc comment.
     to_desktop_app: ToDesktopApp,
     from_desktop_app: FromDesktopApp,
-}
-
-#[cfg(feature = "generators")]
-#[doc(hidden)]
-pub fn runtime_protocol_contract_schema() -> schemars::Schema {
-    let mut settings = schemars::generate::SchemaSettings::draft2020_12();
-    settings.contract = schemars::generate::Contract::Serialize;
-    settings
-        .into_generator()
-        .into_root_schema_for::<RuntimeProtocolContract>()
 }
 
 /// Where a host gets what it observes. The Runtime calls this in one step with its last look at the
@@ -4607,7 +3871,6 @@ impl RequestCancellation {
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct OperationsProjection {
-    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub account_id: AccountId,
     #[serde(with = "decimal_u64")]
     #[cfg_attr(
@@ -4719,40 +3982,6 @@ fn optional_import_count_schema(_: &mut schemars::SchemaGenerator) -> schemars::
     schemars::json_schema!({ "type": ["integer", "null"], "minimum": 0, "maximum": 200 })
 }
 
-#[cfg(feature = "generators")]
-fn optional_plain_i32_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
-    schemars::json_schema!({ "type": ["integer", "null"], "minimum": -2147483648_i64, "maximum": 2147483647_i64 })
-}
-
-/// Transient setup disclosure: never part of an observation or persisted projection.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct DeviceSetupDisclosure {
-    #[zeroize(skip)]
-    #[cfg_attr(feature = "generators", schemars(with = "String"))]
-    pub account_id: AccountId,
-    pub email: String,
-    pub server_url: String,
-    pub team_name: Option<String>,
-    #[cfg_attr(feature = "generators", schemars(with = "String"))]
-    pub secret_key: crate::SecretString,
-}
-impl fmt::Debug for DeviceSetupDisclosure {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("DeviceSetupDisclosure([redacted])")
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub enum ActivityKind {
-    Interaction,
-    Focus,
-    Blur,
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -4801,18 +4030,7 @@ mod tests {
                 updated_at: String::new(),
             }],
         };
-        let disclosure = DeviceSetupDisclosure {
-            account_id: "account".into(),
-            email: secret.into(),
-            server_url: secret.into(),
-            team_name: None,
-            secret_key: secret.into(),
-        };
-        for response in [
-            RuntimeResponse::VaultsExported { export },
-            RuntimeResponse::DeviceSetup { disclosure },
-        ] {
-            assert!(!format!("{response:?}").contains(secret));
-        }
+        let response = RuntimeResponse::VaultsExported { export };
+        assert!(!format!("{response:?}").contains(secret));
     }
 }

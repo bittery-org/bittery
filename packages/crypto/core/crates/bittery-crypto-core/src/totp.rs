@@ -7,37 +7,6 @@ use sha2::{Sha256, Sha512};
 
 use crate::error::CryptoError;
 
-/// Seconds since the Unix epoch.
-///
-/// `std::time::SystemTime::now()` has no implementation on
-/// `wasm32-unknown-unknown`: it compiles, then traps at runtime with
-/// "time not implemented on this platform", which kills the whole wasm
-/// instance. Browsers therefore have to read the clock through JS instead.
-#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
-fn now_unix_seconds() -> Result<u64, CryptoError> {
-    use std::time::{SystemTime, UNIX_EPOCH};
-
-    Ok(SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(|e| CryptoError::InvalidInput(format!("System time error: {}", e)))?
-        .as_secs())
-}
-
-#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
-fn now_unix_seconds() -> Result<u64, CryptoError> {
-    let millis = js_sys::Date::now();
-
-    // `as u64` saturates rather than wrapping, so a bogus clock would silently
-    // become 0 or u64::MAX instead of an error. Reject it up front.
-    if !millis.is_finite() || millis < 0.0 {
-        return Err(CryptoError::InvalidInput(format!(
-            "System time error: Date.now() returned {millis}"
-        )));
-    }
-
-    Ok((millis / 1000.0) as u64)
-}
-
 // Base32 alphabet (RFC 4648)
 const BASE32_ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 
@@ -72,18 +41,6 @@ fn validate_period(period: u64) -> Result<(), CryptoError> {
     Ok(())
 }
 
-/// Result of generating a TOTP code
-pub struct TotpResult {
-    /// The generated TOTP code (zero-padded)
-    pub code: String,
-    /// Seconds remaining until the code expires
-    pub remaining_seconds: u64,
-    /// Total period in seconds
-    pub period: u64,
-    /// Progress percentage (0-100) of time elapsed in current period
-    pub progress: f64,
-}
-
 fn base32_decode(input: &str) -> Result<Vec<u8>, CryptoError> {
     let sanitized: String = input
         .chars()
@@ -104,7 +61,7 @@ fn base32_decode(input: &str) -> Result<Vec<u8>, CryptoError> {
     for c in sanitized.chars() {
         let value = BASE32_ALPHABET
             .iter()
-            .position(|&b| b == c as u8)
+            .position(|&b| char::from(b) == c)
             .ok_or_else(|| CryptoError::InvalidInput(format!("Invalid base32 character: {}", c)))?;
 
         buffer = (buffer << 5) | (value as u32);
@@ -163,41 +120,7 @@ fn hotp(secret: &[u8], counter: u64, algorithm: &str, digits: u32) -> Result<Str
     Ok(format!("{:0>width$}", otp, width = digits as usize))
 }
 
-/// Generate a TOTP code for the current time (RFC 6238)
-///
-/// # Errors
-///
-/// Returns [`CryptoError::InvalidInput`] if `digits` is outside 6..=8, if
-/// `period` is 0, or if `secret` is not valid base32.
-pub fn generate_totp(
-    secret: &str,
-    algorithm: &str,
-    digits: u32,
-    period: u64,
-) -> Result<TotpResult, CryptoError> {
-    validate_digits(digits)?;
-    validate_period(period)?;
-
-    let secret_bytes = base32_decode(secret)?;
-
-    let now = now_unix_seconds()?;
-
-    let counter = now / period;
-    let code = hotp(&secret_bytes, counter, algorithm, digits)?;
-
-    let elapsed = now % period;
-    let remaining_seconds = period - elapsed;
-    let progress = (elapsed as f64 / period as f64) * 100.0;
-
-    Ok(TotpResult {
-        code,
-        remaining_seconds,
-        period,
-        progress,
-    })
-}
-
-/// Generate a TOTP code for a specific timestamp (useful for testing)
+/// Generate the TOTP code of a point in time, in seconds since the Unix epoch (RFC 6238)
 ///
 /// # Errors
 ///
@@ -289,16 +212,10 @@ mod tests {
 
     #[test]
     fn base32_decode_rejects_invalid_characters() {
-        assert!(generate_totp_at("ABC!DEF", "SHA1", 6, 30, 59).is_err());
-    }
-
-    #[test]
-    fn generate_totp_reports_period_progress() {
-        let result = generate_totp(SEED_SHA1, "SHA1", 6, 30).unwrap();
-        assert_eq!(result.period, 30);
-        assert_eq!(result.code.len(), 6);
-        assert!(result.remaining_seconds > 0 && result.remaining_seconds <= 30);
-        assert!(result.progress >= 0.0 && result.progress < 100.0);
+        // The low byte of the second one is an A.
+        for secret in ["ABC!DEF", "\u{141}BCDEFG"] {
+            assert!(generate_totp_at(secret, "SHA1", 6, 30, 59).is_err());
+        }
     }
 
     /// `10u32.pow(digits)` panics in debug and wraps in release for
@@ -319,11 +236,6 @@ mod tests {
                 err.to_string().contains("Invalid TOTP digits"),
                 "digits {digits} produced unexpected message: {err}"
             );
-
-            assert!(
-                generate_totp(SEED_SHA1, "SHA1", digits, 30).is_err(),
-                "generate_totp accepted digits {digits}"
-            );
         }
     }
 
@@ -336,8 +248,6 @@ mod tests {
         };
         assert!(matches!(err, CryptoError::InvalidInput(_)));
         assert!(err.to_string().contains("Invalid TOTP period"));
-
-        assert!(generate_totp(SEED_SHA1, "SHA1", 6, 0).is_err());
     }
 
     #[test]

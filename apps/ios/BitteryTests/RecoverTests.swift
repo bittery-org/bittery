@@ -11,7 +11,7 @@ struct RecoverTests {
 		private var isReachable = true
 
 		init(
-			prepared: RuntimeOutcome = .succeeded(.recoveryPrepared(recoveryKey: "R1-NEW", secretKey: "A3-NEW-QPZ2L")),
+			prepared: RuntimeOutcome = .succeeded(.recoveryPrepared(kit: RecoverTests.newKit)),
 			recovered: RuntimeOutcome = .succeeded(.accountRecovered(accountId: "lena"))
 		) {
 			(self.prepared, self.recovered) = (prepared, recovered)
@@ -22,7 +22,7 @@ struct RecoverTests {
 		func request(_ request: RuntimeRequest) -> RuntimeOutcome {
 			requests.append(request)
 			return switch request {
-			case .findServer where !isReachable: .failed(RuntimeError(code: .connectionRequired, message: ""))
+			case .findServer where !isReachable, .prepareRecovery where !isReachable: .failed(RuntimeError(code: .connectionRequired, message: ""))
 			case .sendRecoveryCode: .succeeded(.recoveryCodeSent)
 			case .verifyRecovery(let code, _, _, _): .succeeded(.recoveryCodeChecked(accepted: code == "123456"))
 			case .prepareRecovery: prepared
@@ -48,6 +48,8 @@ struct RecoverTests {
 	@MainActor private final class End { var accountId: String?? }
 
 	private nonisolated static let key = "R1-ABCDEF-GHIJKL-MNOPQ-RSTUV-WXYZ2-34567-ABCDE"
+	private nonisolated static let newKit = EmergencyKit(
+		email: "lena@brandt.example", recoveryKey: "R1-NEW", secretKey: "A3-NEW-QPZ2L", serverUrl: "https://closed.example/open#secret")
 	/// As the page before the app knows it. What opens the Server comes from Core.
 	private let who = Forgotten(serverUrl: "https://closed.example", email: "Lena@Brandt.example ", allowsPlainHttp: false)
 
@@ -76,7 +78,7 @@ struct RecoverTests {
 		let model = await prepared(core, end)
 		#expect(model.steps == [.code, .recoveryKey, .password, .kit])
 		// With the whole address, or the sheet opens no closed Server.
-		#expect(model.kit == EmergencyKit(email: "lena@brandt.example", recoveryKey: "R1-NEW", secretKey: "A3-NEW-QPZ2L", serverUrl: "https://closed.example/open#secret"))
+		#expect(model.kit == Self.newKit)
 		model.noteSaved()
 		model.lastCharacters = "AAAAA"
 		await model.check()
@@ -91,14 +93,14 @@ struct RecoverTests {
 		#expect(model.kit == nil && model.code.isEmpty && model.recoveryKey.isEmpty && model.password.isEmpty && model.again.isEmpty)
 	}
 
-	/// The Server was not there when the page opened. Without its whole address there is no sheet.
+	/// Core asks the Server for its whole address. Without it there is no sheet.
 	@Test func theNewSheetNamesTheWholeAddressOrThereIsNone() async {
 		let core = RecoverCore()
 		await core.reach(false)
 		let model = await atTheKey(core)
 		await model.takeKey()
 		#expect(model.kit == nil && !model.steps.contains(.password))
-		#expect(model.problem?.key == LocalizedStringResource.recoverPasswordNoConnection.key)
+		#expect(model.problem?.key == RuntimeErrorCode.connectionRequired.text.key)
 		await core.reach(true)
 		await model.takeKey()
 		#expect(model.kit?.serverUrl == "https://closed.example/open#secret" && model.steps.last == .password)

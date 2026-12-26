@@ -5,16 +5,18 @@ import type {
 	ItemCategory,
 	PasswordHistoryEntry,
 } from "@bittery/shared/types";
-import JSZip, { type JSZipObject } from "jszip";
-import { buildCustomFieldId, filled, parseTotpValue } from "../normalize";
-import type {
-	ImportDecryptedItem,
-	ImportPreview,
-	ImportProvider,
-	ImportSourceItem,
-	ImportSourceVault,
-	ImportWarning,
-} from "../types";
+import type { JSZipObject } from "jszip";
+import {
+	asRecord,
+	buildCustomFieldId,
+	filled,
+	normalizeUrl,
+	parseTotpValue,
+	toArray,
+	totpFields,
+} from "../normalize";
+import { readArchive } from "../open-file";
+import type { ImportProvider, ImportSourceItem, ImportWarning } from "../types";
 import { ImportProviderError } from "../types";
 
 const CATEGORY_UUID_MAP: Record<string, ItemCategory> = {
@@ -59,11 +61,6 @@ interface CategoryResolution {
 
 type TotpInfo = NonNullable<ReturnType<typeof parseTotpValue>>;
 
-interface ParsedVault {
-	vault: ImportSourceVault;
-	items: ImportSourceItem[];
-}
-
 interface VaultCandidate {
 	id: string;
 	name: string;
@@ -74,163 +71,43 @@ export const onePassword1puxImportProvider: ImportProvider = {
 	id: "1password-1pux",
 	title: "1Password",
 	fileAccept: ".1pux",
-	fileTypeLabel: ".1pux",
 
-	canParse(file: File): boolean {
-		const fileName = file.name.toLowerCase();
-		return fileName.endsWith(".1pux");
-	},
-
-	async parse(file: File): Promise<ImportPreview> {
+	async parse(file) {
 		const warnings: ImportWarning[] = [];
-		const sourceVaults: ImportSourceVault[] = [];
-		const sourceItems: ImportSourceItem[] = [];
-
-		const payload = await parse1puxArchive(file);
-		const vaultCandidates = extractVaultCandidates(payload);
-
-		if (vaultCandidates.length === 0) {
+		const vaults = extractVaultCandidates(
+			await readArchive(file, ".1pux", findExportDataEntry),
+		);
+		if (vaults.length === 0) {
 			throw new ImportProviderError("no-vaults-found");
 		}
-
-		for (const vaultCandidate of vaultCandidates) {
-			const parsed = parseVault(vaultCandidate, warnings);
-			sourceVaults.push(parsed.vault);
-			sourceItems.push(...parsed.items);
-		}
-
-		const skippedCount = sourceVaults.reduce(
-			(total, vault) => total + vault.skippedCount,
-			0,
-		);
-
 		return {
-			providerId: onePassword1puxImportProvider.id,
-			sourceVaults,
-			sourceItems,
+			sourceVaults: vaults.map(({ id, name }) => ({ id, name })),
+			sourceItems: vaults.flatMap((vault) => parseVault(vault, warnings)),
 			warnings,
-			errors: [],
-			summary: {
-				vaultCount: sourceVaults.length,
-				itemCount: sourceItems.length,
-				skippedCount,
-				warningCount: warnings.length,
-				errorCount: 0,
-			},
-		};
-	},
-
-	toDecryptedItemData(sourceItem: ImportSourceItem): ImportDecryptedItem {
-		if (sourceItem.providerId !== onePassword1puxImportProvider.id) {
-			throw new ImportProviderError("unsupported-item-provider", {
-				providerId: sourceItem.providerId,
-			});
-		}
-
-		return {
-			category: sourceItem.category,
-			data: sourceItem.data,
-			favorite: sourceItem.favorite ?? false,
 		};
 	},
 };
 
-async function parse1puxArchive(file: File): Promise<unknown> {
-	if (!onePassword1puxImportProvider.canParse(file)) {
-		throw new ImportProviderError("unsupported-file-type", {
-			format: onePassword1puxImportProvider.fileTypeLabel,
-		});
-	}
+const findExportDataEntry = (files: JSZipObject[]) =>
+	files.find(({ name }) => /(^|\/)export\.data$/.test(name)) ??
+	files.find(({ name }) => /\.data$/i.test(name)) ??
+	files.find(({ name }) => /\.json$/i.test(name));
 
-	let archiveEntries: JSZipObject[];
-	try {
-		const archiveBuffer = await file.arrayBuffer();
-		const archive = await JSZip.loadAsync(archiveBuffer);
-		archiveEntries = Object.values(archive.files);
-	} catch {
-		throw new ImportProviderError("archive-read-failed");
-	}
-
-	const exportDataEntry = findExportDataEntry(archiveEntries);
-	if (!exportDataEntry) {
-		throw new ImportProviderError("missing-export-data");
-	}
-
-	let exportDataText: string;
-	try {
-		exportDataText = await exportDataEntry.async("string");
-	} catch {
-		throw new ImportProviderError("read-export-data-failed");
-	}
-
-	try {
-		return JSON.parse(exportDataText);
-	} catch {
-		throw new ImportProviderError("invalid-export-data-json");
-	}
-}
-
-function findExportDataEntry(entries: JSZipObject[]): JSZipObject | null {
-	const fileEntries = entries.filter((entry) => !entry.dir);
-	const exactMatch = fileEntries.find(
-		(entry) =>
-			entry.name === "export.data" || entry.name.endsWith("/export.data"),
-	);
-	if (exactMatch) {
-		return exactMatch;
-	}
-
-	const dataFallback = fileEntries.find((entry) =>
-		entry.name.toLowerCase().endsWith(".data"),
-	);
-	if (dataFallback) {
-		return dataFallback;
-	}
-
-	return (
-		fileEntries.find((entry) => entry.name.toLowerCase().endsWith(".json")) ??
-		null
-	);
-}
-
-function parseVault(
-	vaultCandidate: VaultCandidate,
+const parseVault = (
+	vault: VaultCandidate,
 	warnings: ImportWarning[],
-): ParsedVault {
-	const parsedItems: ImportSourceItem[] = [];
-	let skippedCount = 0;
-
-	vaultCandidate.items.forEach((rawItem, index) => {
+): ImportSourceItem[] =>
+	vault.items.flatMap((rawItem, index) => {
 		try {
-			const parsedItem = parseItem(rawItem, vaultCandidate, index, warnings);
-			if (!parsedItem) {
-				skippedCount += 1;
-				return;
-			}
-			parsedItems.push(parsedItem);
+			return parseItem(rawItem, vault, index, warnings) ?? [];
 		} catch {
 			warnings.push({
 				code: "item-parse-failed",
-				params: {
-					itemNumber: index + 1,
-					vaultName: vaultCandidate.name,
-				},
-				sourceVaultId: vaultCandidate.id,
+				params: { itemNumber: index + 1, vaultName: vault.name },
 			});
-			skippedCount += 1;
+			return [];
 		}
 	});
-
-	return {
-		vault: {
-			id: vaultCandidate.id,
-			name: vaultCandidate.name,
-			itemCount: parsedItems.length,
-			skippedCount,
-		},
-		items: parsedItems,
-	};
-}
 
 function parseItem(
 	rawItem: unknown,
@@ -246,7 +123,6 @@ function parseItem(
 				itemNumber: index + 1,
 				vaultName: vault.name,
 			},
-			sourceVaultId: vault.id,
 		});
 		return null;
 	}
@@ -254,18 +130,13 @@ function parseItem(
 	const itemId = readString(item.uuid) ?? `${vault.id}-item-${index + 1}`;
 	const sourceCategory = extractSourceCategory(item);
 	const fields = collectFields(item);
-	const attachmentCount = getAttachmentCount(item);
+	const files = attachedFiles(item);
 	const { title, usedFallbackTitle } = extractTitle(item, index);
 	const hasTotpField = fields.some((field) => isTotpField(field));
 	const state = readString(item.state)?.toLowerCase();
 
 	if (state === "archived") {
-		warnings.push({
-			code: "archived-skipped",
-			params: { title },
-			sourceVaultId: vault.id,
-			sourceItemId: itemId,
-		});
+		warnings.push({ code: "archived-skipped", params: { title } });
 		return null;
 	}
 
@@ -277,27 +148,18 @@ function parseItem(
 				vaultName: vault.name,
 				title,
 			},
-			sourceVaultId: vault.id,
-			sourceItemId: itemId,
 		});
 	}
 
 	if (isDocumentItem(item, sourceCategory, fields)) {
-		warnings.push({
-			code: "documents-skipped",
-			params: { title },
-			sourceVaultId: vault.id,
-			sourceItemId: itemId,
-		});
+		warnings.push({ code: "documents-skipped", params: { title } });
 		return null;
 	}
 
-	if (attachmentCount > 0) {
+	if (files.length > 0) {
 		warnings.push({
 			code: "attachments-skipped",
-			params: { title },
-			sourceVaultId: vault.id,
-			sourceItemId: itemId,
+			params: { title, files: files.filter(Boolean).join(", ") },
 		});
 	}
 
@@ -309,8 +171,6 @@ function parseItem(
 				title,
 				sourceCategory,
 			},
-			sourceVaultId: vault.id,
-			sourceItemId: itemId,
 		});
 	}
 
@@ -324,12 +184,7 @@ function parseItem(
 			? extractTotpInfo(item, fields, usedFieldIndexes)
 			: null;
 	if (fields.some((it) => isTotpField(it) && !usedFieldIndexes.has(it.index)))
-		warnings.push({
-			code: "totp-kept-in-field",
-			params: { title },
-			sourceVaultId: vault.id,
-			sourceItemId: itemId,
-		});
+		warnings.push({ code: "totp-kept-in-field", params: { title } });
 
 	if (category === "login") {
 		data = buildLoginData(item, fields, title, totp, usedFieldIndexes, itemId);
@@ -339,12 +194,7 @@ function parseItem(
 		data = buildIdentityData(item, fields, title, usedFieldIndexes, itemId);
 	} else if (category === "totp") {
 		if (!totp?.secret) {
-			warnings.push({
-				code: "totp-secret-missing",
-				params: { title },
-				sourceVaultId: vault.id,
-				sourceItemId: itemId,
-			});
+			warnings.push({ code: "totp-secret-missing", params: { title } });
 			category = "secure-note";
 			data = buildSecureNoteData(item, fields, title, usedFieldIndexes, itemId);
 		} else {
@@ -359,11 +209,7 @@ function parseItem(
 	);
 
 	return {
-		providerId: onePassword1puxImportProvider.id,
-		id: itemId,
 		sourceVaultId: vault.id,
-		title,
-		sourceCategory,
 		category,
 		favorite: readFavorite(item),
 		data: tags.length > 0 ? { ...data, tags } : data,
@@ -395,12 +241,7 @@ function buildLoginData(
 		...(notes ? { notes } : {}),
 		...(customFields.length > 0 ? { customFields } : {}),
 		...(passwordHistory.length > 0 ? { passwordHistory } : {}),
-		...(totp?.secret ? { totpSecret: totp.secret } : {}),
-		...(totp?.issuer ? { totpIssuer: totp.issuer } : {}),
-		...(totp?.accountName ? { totpAccountName: totp.accountName } : {}),
-		...(totp?.algorithm ? { totpAlgorithm: totp.algorithm } : {}),
-		...(totp?.digits ? { totpDigits: totp.digits } : {}),
-		...(totp?.period ? { totpPeriod: totp.period } : {}),
+		...totpFields(totp),
 	};
 }
 
@@ -540,12 +381,7 @@ function buildTotpData(
 
 	return {
 		title,
-		totpSecret: totp.secret ?? "",
-		...(totp.issuer ? { totpIssuer: totp.issuer } : {}),
-		...(totp.accountName ? { totpAccountName: totp.accountName } : {}),
-		...(totp.algorithm ? { totpAlgorithm: totp.algorithm } : {}),
-		...(totp.digits ? { totpDigits: totp.digits } : {}),
-		...(totp.period ? { totpPeriod: totp.period } : {}),
+		...totpFields(totp),
 		...(notes ? { notes } : {}),
 		...(customFields.length > 0 ? { customFields } : {}),
 	};
@@ -587,23 +423,30 @@ function extractTitle(
 	};
 }
 
-function getAttachmentCount(item: Record<string, unknown>): number {
+/** The names of the files of an Item. One without a name counts as an empty one. */
+function attachedFiles(item: Record<string, unknown>): string[] {
 	const details = asRecord(item.details);
-	let count = 0;
-	count += toArray(details?.files).length;
-	count += toArray(details?.attachments).length;
-	count += toArray(item.files).length;
-	count += toArray(item.attachments).length;
-	if (asRecord(details?.file) || asRecord(item.file)) {
-		count += 1;
-	}
-	if (
-		asRecord(details?.documentAttributes) ||
-		asRecord(item.documentAttributes)
-	) {
-		count += 1;
-	}
-	return count;
+	const inFields = toArray(details?.sections)
+		.flatMap((section) => toArray(asRecord(section)?.fields))
+		.map((field) => asRecord(asRecord(field)?.value)?.file);
+	const files: unknown[] = [
+		...toArray(details?.files),
+		...toArray(details?.attachments),
+		...toArray(item.files),
+		...toArray(item.attachments),
+		...inFields,
+		details?.file,
+		item.file,
+		details?.documentAttributes,
+		item.documentAttributes,
+	];
+	const names = files.flatMap((each) => {
+		const file = asRecord(each);
+		if (!file) return [];
+		const name = [file.fileName, file.name, asRecord(file.attrs)?.name];
+		return name.flatMap((part) => readString(part) ?? [])[0] ?? "";
+	});
+	return [...new Set(names)];
 }
 
 function isDocumentItem(
@@ -1060,7 +903,7 @@ function collectFields(item: Record<string, unknown>): ParsedField[] {
 
 	const pushField = (rawField: unknown, isOwn = false) => {
 		const field = asRecord(rawField);
-		if (!field) return;
+		if (!field || asRecord(field.value)?.file) return;
 
 		const rawValue = readFieldValue(field);
 		if (!rawValue) return;
@@ -1323,28 +1166,6 @@ function extractVaultCandidates(payload: unknown): VaultCandidate[] {
 	return [];
 }
 
-function normalizeUrl(value: string): string | null {
-	const trimmed = value.trim();
-	if (!trimmed) {
-		return null;
-	}
-
-	if (/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)) {
-		return trimmed;
-	}
-	if (trimmed.startsWith("//")) {
-		return `https:${trimmed}`;
-	}
-	if (trimmed.startsWith("www.")) {
-		return `https://${trimmed}`;
-	}
-	if (/^[\w.-]+\.[a-z]{2,}(\/.*)?$/i.test(trimmed)) {
-		return `https://${trimmed}`;
-	}
-
-	return trimmed;
-}
-
 function normalizeExpiryDate(value: string): string | undefined {
 	const trimmed = value.trim();
 	if (!trimmed) {
@@ -1505,17 +1326,6 @@ function fieldMatches(field: ParsedField, normalizedTokens: string[]): boolean {
 	return normalizedTokens.some((token) =>
 		haystacks.some((haystack) => haystack.includes(token)),
 	);
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-	if (!value || typeof value !== "object" || Array.isArray(value)) {
-		return null;
-	}
-	return value as Record<string, unknown>;
-}
-
-function toArray(value: unknown): unknown[] {
-	return Array.isArray(value) ? value : [];
 }
 
 function readString(value: unknown): string | undefined {

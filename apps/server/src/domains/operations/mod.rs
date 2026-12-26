@@ -222,6 +222,8 @@ pub(crate) enum VaultMutationOperationResult {
 #[serde(rename_all = "snake_case")]
 pub(crate) enum VaultMutationOperationRejectionCode {
     VaultAccessDenied,
+    /// Only for a deletion: more is in the Vault than the person confirmed.
+    VaultHasChanged,
 }
 
 /// The closed retained answer for one Import batch. Runtime dispatch remains gated until Ticket 57.

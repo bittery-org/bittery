@@ -572,11 +572,28 @@ async fn a_list_and_a_search_are_the_same_as_on_the_web() {
         if let Some(reason) = first.and_then(|hit| hit.reason.as_ref()) {
             answer["reason"] = serde_json::to_value(reason).unwrap();
         }
-        if first.is_none() {
-            answer["near"] = found.near.iter().map(id).collect();
+        let vaults = found.vaults.iter().map(|hit| hit.vault_id.clone());
+        for (name, found) in [
+            ("vaults", vaults.collect()),
+            ("tags", found.tags.clone()),
+            ("deleted", found.deleted.iter().map(id).collect()),
+            ("near", found.near.iter().map(id).collect::<Vec<_>>()),
+        ] {
+            if !found.is_empty() {
+                answer[name] = found.into();
+            }
+        }
+        if found.is_place_meant {
+            answer["isPlaceMeant"] = true.into();
         }
         searches.push(answer);
     }
     assert_eq!(lists, expected["lists"]);
-    assert_eq!(serde_json::Value::from(searches), expected["searches"]);
+    let wanted = expected["searches"].as_array().unwrap();
+    let differ: Vec<_> = searches
+        .iter()
+        .zip(wanted)
+        .filter(|it| it.0 != it.1)
+        .collect();
+    assert!(differ.is_empty(), "(found, wanted): {differ:#?}");
 }

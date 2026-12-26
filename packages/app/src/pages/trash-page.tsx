@@ -181,9 +181,9 @@ function DeleteQuestion({
 		setIsDeleting(true);
 		let deleted = 0;
 		let problem: unknown;
-		for (const { id, vaultId, accountId } of items)
+		for (const { id, accountId } of items)
 			try {
-				await deleteForGood.mutateAsync({ itemId: id, vaultId, accountId });
+				await deleteForGood.mutateAsync({ itemId: id, accountId });
 				deleted += 1;
 			} catch (error) {
 				// The Account is locked, and nothing more happens.

@@ -122,7 +122,7 @@ final class RootModel {
 	/// Account may stay open holds for all of them.
 	func noteActivity() async {
 		guard let active, active.access == .unlocked else { return }
-		_ = await core.request(.recordActivity(accountId: active.accountId, kind: .interaction))
+		_ = await core.request(.recordActivity(accountId: active.accountId))
 	}
 
 	/// Locks every open Account of this Device.

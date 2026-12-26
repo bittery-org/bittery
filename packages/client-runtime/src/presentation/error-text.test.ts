@@ -55,7 +55,6 @@ describe("what a person reads when something goes wrong", () => {
 	test("somebody who tried too often reads when it works again", () => {
 		const problem = (retryAfterSeconds: number | null) => ({
 			code: "RATE_LIMITED" as const,
-			fieldErrors: [],
 			message: SECRET,
 			requestId: "r",
 			retryAfterSeconds,

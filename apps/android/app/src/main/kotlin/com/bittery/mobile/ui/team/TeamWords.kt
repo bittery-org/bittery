@@ -9,7 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import com.bittery.mobile.R
-import com.bittery.mobile.core.protocol.TeamPageRole
+import com.bittery.mobile.core.protocol.TeamRole
 import com.bittery.mobile.core.protocol.VaultMemberProjection
 import com.bittery.mobile.core.protocol.VaultProjection
 import com.bittery.mobile.core.protocol.VaultRole
@@ -19,12 +19,12 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 @get:StringRes
-val TeamPageRole.label
+val TeamRole.label
 	get() =
 		when (this) {
-			TeamPageRole.Owner -> R.string.team_role_owner
-			TeamPageRole.Admin -> R.string.team_role_admin
-			TeamPageRole.Member -> R.string.team_role_member
+			TeamRole.Owner -> R.string.team_role_owner
+			TeamRole.Admin -> R.string.team_role_admin
+			TeamRole.Member -> R.string.team_role_member
 		}
 
 @get:StringRes

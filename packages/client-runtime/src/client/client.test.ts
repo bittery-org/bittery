@@ -257,7 +257,6 @@ describe("Runtime client requests", () => {
 			requestId: "request-1",
 			retryable: false,
 			retryAfterSeconds: null,
-			fieldErrors: [],
 		};
 		try {
 			decodeOutcome(
@@ -294,7 +293,6 @@ describe("Runtime client requests", () => {
 			browserName: "Chrome",
 			browserVersion: null,
 			osName: null,
-			osVersion: null,
 			ipAddress: null,
 			lastActiveAt: "2026-09-25T10:00:00Z",
 			createdAt: "2026-09-01T10:00:00Z",
@@ -439,8 +437,6 @@ describe("Runtime client requests", () => {
 			vaults: [],
 			devices: [],
 			shareLinks: [],
-			shareLinkTotal: 0,
-			activeShareLinkCount: 0,
 		};
 		transport.answer({
 			type: "succeeded",
@@ -1025,7 +1021,6 @@ describe("Runtime client requests", () => {
 			accountId: "account-share",
 			itemId: "item-share",
 			link: {
-				shareLinkId: "share-1",
 				shareUrl: "https://app.example.test/share/token#key",
 				expiresAt: "2099-01-02T03:04:05Z",
 			},
@@ -1145,8 +1140,8 @@ describe("Runtime client requests", () => {
 				{ type: "vaultUpdateAccepted", ...accepted },
 			],
 			[
-				() => client.deleteVault(target),
-				{ type: "deleteVault", ...target },
+				() => client.deleteVault({ ...target, items: 2, trashed: 1 }),
+				{ type: "deleteVault", ...target, items: 2, trashed: 1 },
 				{ type: "vaultDeletionAccepted", ...accepted },
 			],
 		] as const) {

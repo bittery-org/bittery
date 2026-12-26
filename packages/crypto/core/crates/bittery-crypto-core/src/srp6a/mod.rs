@@ -11,7 +11,6 @@ mod server;
 mod test_vectors;
 
 pub use client::SrpClient;
-pub use params::{HashAlgorithm, PrimeGroup};
 pub use server::SrpServer;
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
