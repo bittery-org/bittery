@@ -139,6 +139,12 @@ class EntryViewModel(
 	/** Core has all that somebody wrote, so nothing of it is a draft any more. Files may still be on their way. */
 	private var isTaken by mutableStateOf(false)
 
+	/** They have arrived as well, or never will. */
+	private var isDone by mutableStateOf(false)
+
+	/** What a new one has become. */
+	private var savedId: String? = null
+
 	private val areFilesChanged
 		get() = form.files.any(::isFileChanged)
 
@@ -147,14 +153,20 @@ class EntryViewModel(
 
 	private fun isFileChanged(file: AttachedFile) = file.new != null || file in form.removed || file.name.text.toString() != namesBefore[file.id]
 
-	/** Somebody had chosen some before Bittery locked, and only they can do it again. */
-	var areFilesGone by mutableStateOf(false)
-		private set
+	/** Somebody had chosen these before Bittery locked, and only they can do it again. */
+	private var lost by mutableStateOf<List<String>>(emptyList())
+
+	/** The ones of them that they have not chosen again. */
+	val missing by derivedStateOf { lost.without(newNames) }
+
+	private val newNames get() = form.files.filter { it.new != null }.map { it.shownName }
 
 	private val removedPasskeys get() = form.passkeys.filter { it in form.removed }.map { it.credentialId }
 
 	/** Whether somebody would lose something. An empty line that they opened is nothing yet. */
-	val isChanged by derivedStateOf { isOpen && (form.vaultId != firstVaultId || areFilesChanged || removedPasskeys.isNotEmpty() || hasLeftover || form.draft(start, dates) != first) }
+	val isChanged by derivedStateOf { areFilesChanged || isRewritten }
+
+	private val isRewritten by derivedStateOf { isOpen && (form.vaultId != firstVaultId || removedPasskeys.isNotEmpty() || hasLeftover || form.draft(start, dates) != first) }
 
 	/** A new Item needs at least a name, or a card its number. */
 	val isNothingYet by derivedStateOf {
@@ -188,50 +200,91 @@ class EntryViewModel(
 	}
 
 	private fun goOn(kept: KeptForm) {
-		if (kept.before != null) begin(kept.before, kept.start) else choose(kept.form.category)
-		form.goOn(kept.form)
-		areFilesGone = kept.hadFiles
+		kept.written?.run {
+			if (before != null) begin(before, start) else choose(form.category)
+			this@EntryViewModel.form.goOn(form)
+		}
+		for (file in form.files.toList())
+			if (file.id in kept.files.removed) form.remove(file) else kept.files.renamed[file.id]?.let(file.name::setTextAndPlaceCursorAtEnd)
+		lost = kept.files.missing
 	}
+
+	/** What was on its way when Bittery locked can have arrived all the same, and this phone hears of it a moment later. */
+	private suspend fun followArrivals(itemId: String) =
+		core.observeOpen(ObservationRequest.OpenItem(accountId, itemId)).collect { projection ->
+			val now = (projection as RuntimeProjection.OpenItem?)?.value?.item?.content?.attachments.orEmpty()
+			val arrived = now.filter { it.attachmentId !in namesBefore }
+			// The form notes itself what it sends.
+			if (isSaving || arrived.isEmpty()) return@collect
+			lost = lost.without(arrived.map { it.name })
+			namesBefore = namesBefore + arrived.associate { it.attachmentId to it.name }
+			form.files += arrived.map { AttachedFile(it.attachmentId, it.name, it.fileSize.toLong()) }
+		}
 
 	/** Hands Core what somebody writes, a moment after they have paused, so that a Lock takes nothing away. */
 	private suspend fun keepOverLock() =
-		snapshotFlow { writing() }.collectLatest {
+		snapshotFlow { toKeep() }.collectLatest {
 			delay(PAUSE_MS)
 			keep()
 		}
 
 	/**
 	 * Also at once when somebody leaves the app, before Core may lock it, and as long as it is being saved: a Lock ends a
-	 * file on its way, and the text comes after it. One after the other, so that the newest stays.
+	 * file on its way, and only the person can choose it again. One after the other, so that the newest stays.
 	 */
 	suspend fun keep(): Unit = keeping.withLock {
-		val writing = writing() ?: return
-		val place = itemId?.let(DraftPlace::Item) ?: DraftPlace.New(form.category)
-		// It only helps. The form works without it.
-		if (writing.form != null) {
-			core.answer(RuntimeRequest.KeepDraft(accountId, Json.encodeToString(KeptForm(before, start, writing.form, hadFiles = areFilesGone || hasNewFiles)), place, form.vaultId.orEmpty()))
-			// Android tells the window of a touch, but not of a key on the screen. A file that has arrived is none.
-			if (!isSaving) core.answer(RuntimeRequest.RecordActivity(accountId))
-		} else if (isKept) core.answer(RuntimeRequest.DropDraft(accountId))
-		isKept = writing.form != null
+		keepNow()
+		// Android tells the window of a touch, but not of a key on the screen. A file that has arrived is none.
+		if (isChanged && !isSaving && left == null) core.answer(RuntimeRequest.RecordActivity(accountId))
+	}
+
+	/** It only helps. The form works without it. */
+	private suspend fun keepNow() {
+		val now = toKeep()
+		val place = (savedId ?: itemId)?.let(DraftPlace::Item) ?: DraftPlace.New(form.category)
+		if (now != null) core.answer(RuntimeRequest.KeepDraft(accountId, Json.encodeToString(now), place, form.vaultId.orEmpty()))
+		else if (isKept) core.answer(RuntimeRequest.DropDraft(accountId))
+		isKept = now != null
 	}
 
 	/** Gives Core all that somebody wrote. Nobody keeps a draft meanwhile, or it would come back although it is saved. */
 	private suspend fun hand(request: RuntimeRequest?): RuntimeOutcome? = keeping.withLock {
 		val outcome = request?.let { core.request(it) }
 		val answer = (outcome as? RuntimeOutcome.Succeeded)?.value
-		isTaken = request == null || answer is RuntimeResponse.Accepted || answer is RuntimeResponse.ItemEditNotSaved
-		if (isTaken) core.answer(RuntimeRequest.DropDraft(accountId))
-		if (isTaken) isKept = false
+		isTaken = answer is RuntimeResponse.Accepted
+		isDone = request == null || answer is RuntimeResponse.ItemEditNotSaved
+		if (isNew && answer is RuntimeResponse.Accepted) savedId = answer.itemId
+		if (isTaken || isDone) {
+			// Core has let go of the one for the text by itself.
+			isKept = true
+			keepNow()
+		}
 		outcome
 	}
 
-	private fun writing() = if (isTaken || left != null) null else Writing(form.written().takeIf { isChanged })
+	/** Nothing of the form is on its way any more. */
+	private suspend fun finish() = keeping.withLock {
+		isDone = true
+		keepNow()
+	}
+
+	private fun toKeep(): KeptForm? {
+		if (isDone) return null
+		val isWritten = !isTaken && (isRewritten || isNew && isChanged)
+		val written = if (isWritten) KeptForm.Written(before, start, form.written()) else null
+		val changed = form.files.filter { it.new == null }
+		val files =
+			KeptForm.Files(
+				missing + newNames,
+				namesBefore.keys,
+				renamed = changed.associate { it.id to it.name.text.toString() }.filter { (id, name) -> name != namesBefore[id] },
+				removed = changed.filter { it in form.removed }.map { it.id }.toSet(),
+			)
+		return KeptForm(written, files).takeUnless { written == null && files.isNothing }
+	}
 
 	private val keeping = Mutex()
 	private var isKept = false
-
-	private data class Writing(val form: WrittenForm?)
 
 	private suspend fun read(itemId: String, isMeant: (OpenedItem) -> Boolean) =
 		core.observeOpen(ObservationRequest.OpenItem(accountId, itemId)).map { (it as RuntimeProjection.OpenItem?)?.value?.item }.filterNotNull().first(isMeant)
@@ -403,7 +456,7 @@ class EntryViewModel(
 				}
 				answer is RuntimeResponse.ItemEditNotSaved -> Saved.NotSaved(checkNotNull(opened).content.itemId)
 				opened == null -> send(form.files.toList(), Saved.Done((answer as RuntimeResponse.Accepted).itemId, title))
-				!isMoving || !areFilesChanged -> Saved.Done(opened.content.itemId, title)
+				!isMoving || !areFilesChanged -> Saved.Done(opened.content.itemId, title).also { finish() }
 				else -> {
 					// It is there with all that somebody wrote, and that is not sent again. Its files follow, so nobody
 					// in the Vault that it has left gets to see them.
@@ -413,11 +466,11 @@ class EntryViewModel(
 					movedTo = vaultId
 					// The Server may have refused it by now, and then it never gets there.
 					val there = withTimeoutOrNull(THERE_WITHIN_MS) { read(opened.content.itemId) { it.content.vaultId == vaultId } }
-					before = there ?: return Saved.NotSaved(opened.content.itemId, hasNewFiles)
+					before = there ?: return Saved.NotSaved(opened.content.itemId, hasNewFiles).also { finish() }
 					val problem = changeFiles(opened.content.itemId)
 					when {
-						problem == null -> Saved.Done(opened.content.itemId, title)
-						wasRefused(problem.code, opened.content.itemId) -> Saved.NotSaved(opened.content.itemId, hasNewFiles)
+						problem == null -> Saved.Done(opened.content.itemId, title).also { finish() }
+						wasRefused(problem.code, opened.content.itemId) -> Saved.NotSaved(opened.content.itemId, hasNewFiles).also { finish() }
 						else -> {
 							// Whoever goes on writing here has something new to lose.
 							isTaken = false
@@ -449,8 +502,7 @@ class EntryViewModel(
 					val outcome = upload(itemId, file)
 					val id = ((outcome as? RuntimeOutcome.Succeeded)?.value as? RuntimeResponse.AttachmentUploaded)?.attachmentId
 					if (id == null) return outcome.failure ?: RuntimeError(RuntimeErrorCode.InvariantViolation, "")
-					namesBefore = namesBefore + (id to file.shownName)
-					form.files[form.files.indexOf(file)] = AttachedFile(id, file.shownName, file.size)
+					noteArrival(file, id)
 				}
 				name.isNotEmpty() && name != before -> {
 					core.request(RuntimeRequest.RenameAttachment(accountId = accountId, attachmentId = file.id, name = name, vaultId = movedTo)).failure?.let { return it }
@@ -478,15 +530,24 @@ class EntryViewModel(
 	/** The Item does not wait for its files. Whatever does not arrive stays here for another try. */
 	private suspend fun send(files: List<AttachedFile>, item: Saved.Done): Saved? {
 		files.forEachIndexed { index, file ->
-			val failure = upload(item.itemId, file).failure ?: return@forEachIndexed
+			val outcome = upload(item.itemId, file)
+			val uploaded = (outcome as? RuntimeOutcome.Succeeded)?.value as? RuntimeResponse.AttachmentUploaded
+			if (uploaded != null) return@forEachIndexed noteArrival(file, uploaded.attachmentId)
+			val failure = outcome.failure ?: RuntimeError(RuntimeErrorCode.InvariantViolation, "")
 			val code = failure.code
 			// The Server has refused the Item itself, so no file can ever get to it.
-			if (code == RuntimeErrorCode.NotApplied || code == RuntimeErrorCode.AuthorityMissing) return Saved.NotSaved(item.itemId, hadFiles = true)
+			if (code == RuntimeErrorCode.NotApplied || code == RuntimeErrorCode.AuthorityMissing) return Saved.NotSaved(item.itemId, hadFiles = true).also { finish() }
 			val isUnreachable = code == RuntimeErrorCode.ConnectionRequired || code == RuntimeErrorCode.RetryableTransport
 			left = FilesLeft(item, files.drop(index), if (isUnreachable) Said(R.string.files_left_offline) else failure.said)
 			return null
 		}
+		finish()
 		return item
+	}
+
+	private fun noteArrival(file: AttachedFile, id: String) {
+		namesBefore = namesBefore + (id to file.shownName)
+		form.files[form.files.indexOf(file)] = AttachedFile(id, file.shownName, file.size)
 	}
 
 	suspend fun sendAgain(): Saved? {
@@ -507,11 +568,12 @@ class EntryViewModel(
 	init {
 		viewModelScope.launch {
 			val kept = core.keptForm(accountId)?.takeIf { it.itemId == itemId }
+			if (itemId != null && kept?.form?.written == null) open(itemId)
 			if (kept != null) goOn(kept.form)
-			else if (itemId != null) open(itemId)
 			if (isNew) help()
 			if (isNew && kept == null) form.text(Line.Title).setTextAndPlaceCursorAtEnd(title)
 			isKept = kept != null
+			if (itemId != null && lost.isNotEmpty()) launch { followArrivals(itemId) }
 			keepOverLock()
 		}
 		viewModelScope.launch {

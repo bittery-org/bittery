@@ -44,6 +44,7 @@ struct EntryForm: View {
 		.showingMessages()
 		.sensoryFeedback(.error, trigger: model.wrong) { _, now in now != nil }
 		.task { await model.open() }
+		.task { await model.followArrivals() }
 		// Not with every letter. Whoever leaves the app may come back to a locked one, so `Life` asks for it then.
 		.task(id: model.draft) {
 			try? await Task.sleep(for: .seconds(1))
@@ -59,6 +60,7 @@ struct EntryForm: View {
 				ScrollView {
 					VStack(spacing: 10) {
 						NameLine(model: model)
+						if !model.missing.isEmpty { FilesMissing(model: model) }
 						if model.hidesSomething {
 							Text(.formKindHides)
 								.writing(.small).foregroundStyle(look.inkSoft)
@@ -70,9 +72,6 @@ struct EntryForm: View {
 						}
 						OwnFields(model: model)
 						FileLines(model: model)
-						if model.lacksFiles {
-							Text(.formKeptFiles).writing(.small).foregroundStyle(look.inkSoft).frame(maxWidth: .infinity, alignment: .leading)
-						}
 						TagsLine(model: model, known: ways?.tags ?? [])
 						VaultLine(model: model, ways: ways)
 						MoreLines(model: model)
