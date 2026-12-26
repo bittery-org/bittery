@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::{query_as, PgPool};
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
+use utoipa::ToSchema;
 
 use crate::{error::AppError, shared::transaction::database_error};
 
@@ -211,9 +212,7 @@ const AUTH_ACTIONS: &[&str] = &[
     "account_deleted",
 ];
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TeamEventsInput {
+pub(crate) struct TeamEventsInput {
     pub cursor: Option<String>,
     pub limit: Option<u32>,
     pub from: Option<String>,
@@ -224,9 +223,9 @@ pub struct TeamEventsInput {
     pub search: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, ToSchema)]
 #[serde(rename_all = "lowercase")]
-pub enum AuditActionGroupFilter {
+pub(crate) enum AuditActionGroupFilter {
     Auth,
     Team,
     Vault,
@@ -236,24 +235,24 @@ pub enum AuditActionGroupFilter {
     All,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, ToSchema)]
 #[serde(rename_all = "lowercase")]
-pub enum AuditResultFilter {
+pub(crate) enum AuditResultFilter {
     Success,
     Failure,
     All,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, ToSchema)]
 #[serde(rename_all = "snake_case")]
-pub enum EventSource {
+pub(crate) enum EventSource {
     AuditLog,
     ShareAccessLog,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, ToSchema)]
 #[serde(rename_all = "lowercase")]
-pub enum AuditActionGroup {
+pub(crate) enum AuditActionGroup {
     Auth,
     Team,
     Vault,
@@ -262,40 +261,49 @@ pub enum AuditActionGroup {
     Other,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, ToSchema)]
 #[serde(rename_all = "lowercase")]
-pub enum TeamEventResult {
+pub(crate) enum TeamEventResult {
     Success,
     Failure,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct TeamEventActor {
+pub(crate) struct TeamEventActor {
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub user_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub email: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TeamEventEntity {
-    pub r#type: Option<String>,
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub(crate) struct TeamEventEntity {
+    #[serde(rename = "type", skip_serializing_if = "Option::is_none")]
+    pub entity_type: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
 }
 
-#[derive(Debug, Clone, Default, Serialize)]
+// Only sign-ins and recoveries have one.
+#[derive(Debug, Clone, Default, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct TeamEventNetwork {
+pub(crate) struct TeamEventNetwork {
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub masked_ip: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub masked_user_agent: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub full_ip: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub full_user_agent: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct TeamEvent {
+pub(crate) struct TeamEvent {
     pub id: String,
     pub timestamp: String,
     pub source: EventSource,
@@ -305,13 +313,16 @@ pub struct TeamEvent {
     pub entity: TeamEventEntity,
     pub result: TeamEventResult,
     pub network: TeamEventNetwork,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Value>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct TeamEventsResponse {
+pub(crate) struct AuditEventsResponse {
+    #[schema(max_items = 100)]
     pub events: Vec<TeamEvent>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub next_cursor: Option<String>,
 }
 
@@ -326,7 +337,7 @@ pub(crate) async fn get_team_events(
     pool: &sqlx::PgPool,
     user_id: &str,
     input: TeamEventsInput,
-) -> Result<TeamEventsResponse, AppError> {
+) -> Result<AuditEventsResponse, AppError> {
     let team_id = authorize_team_admin(pool, user_id).await?.team_id;
 
     let members = load_team_members(pool, &team_id).await?;
@@ -338,7 +349,7 @@ pub(crate) async fn get_team_events(
     );
     let member_ids: Vec<String> = members.iter().map(|member| member.id.clone()).collect();
     if member_ids.is_empty() {
-        return Ok(TeamEventsResponse {
+        return Ok(AuditEventsResponse {
             events: Vec::new(),
             next_cursor: None,
         });
@@ -346,7 +357,7 @@ pub(crate) async fn get_team_events(
 
     if let Some(actor_user_id) = input.actor_user_id.as_ref() {
         if !member_map.contains_key(actor_user_id) {
-            return Ok(TeamEventsResponse {
+            return Ok(AuditEventsResponse {
                 events: Vec::new(),
                 next_cursor: None,
             });
@@ -406,7 +417,7 @@ pub(crate) async fn get_team_events(
     let has_more = events.len() > limit;
     events.truncate(limit);
     let last = events.last().filter(|_| has_more);
-    Ok(TeamEventsResponse {
+    Ok(AuditEventsResponse {
         next_cursor: last.map(|(place, _)| encode_cursor(place)),
         events: events.into_iter().map(|(_, event)| event).collect(),
     })
@@ -493,7 +504,7 @@ fn to_audit_event(row: AuditEventRow, member_map: &HashMap<String, TeamMemberRow
             email: actor.and_then(|entry| entry.email.clone()),
         },
         entity: TeamEventEntity {
-            r#type: row.entity_type,
+            entity_type: row.entity_type,
             id: row.entity_id,
         },
         result: if row.failed {
@@ -535,7 +546,7 @@ fn to_share_access_event(
             email: row.accessed_by_email.clone(),
         },
         entity: TeamEventEntity {
-            r#type: Some("share_link".to_string()),
+            entity_type: Some("share_link".to_string()),
             id: Some(row.share_link_id.clone()),
         },
         result: if row.success {

@@ -7,8 +7,8 @@ use crate::{
     db::enums::{TeamRole, TeamType},
     db::events::hash_token,
     domains::sessions::service::{
-        is_grouped_client_session, DeviceSessionResponse, RefreshSessionResponse,
-        RenameDeviceInput, RequestMetadata, SessionIdInput, VerifiedSession,
+        is_grouped_client_session, RefreshSessionResponse, RenameDeviceInput, RequestMetadata,
+        SessionResponse, VerifiedSession,
     },
     error::AppError,
     shared::{
@@ -60,7 +60,7 @@ pub(crate) async fn get_me(
 pub(crate) async fn list_devices(
     app_state: &AppState,
     session: &VerifiedSession,
-) -> Result<Vec<DeviceSessionResponse>, AppError> {
+) -> Result<Vec<SessionResponse>, AppError> {
     app_state
         .sessions
         .list_devices(&session.user_id, &session.session_id)
@@ -70,7 +70,7 @@ pub(crate) async fn list_devices(
 pub(crate) async fn revoke_device(
     app_state: &AppState,
     session: &VerifiedSession,
-    input: SessionIdInput,
+    session_id: &str,
 ) -> Result<(), AppError> {
     let rate_limit_key = device_rate_limit_key(session);
     enforce_window_limit(
@@ -80,7 +80,7 @@ pub(crate) async fn revoke_device(
         device_revoke_limit(&app_state.config.rate_limit),
     )
     .await?;
-    if input.session_id == session.session_id {
+    if session_id == session.session_id {
         return Err(AppError::bad_request(
             "Cannot revoke current session. Use logout instead.",
         ));
@@ -88,7 +88,7 @@ pub(crate) async fn revoke_device(
 
     let target_session = app_state
         .sessions
-        .get_owned_session(&input.session_id, &session.user_id)
+        .get_owned_session(session_id, &session.user_id)
         .await?;
     let current_session = app_state
         .sessions
@@ -108,7 +108,7 @@ pub(crate) async fn revoke_device(
 
     let revoked_session_ids = app_state
         .sessions
-        .revoke_device(&input.session_id, &session.user_id)
+        .revoke_device(session_id, &session.user_id)
         .await?;
 
     if !revoked_session_ids.is_empty() {

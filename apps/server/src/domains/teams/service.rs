@@ -1,10 +1,11 @@
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::json;
 use sqlx::{query, query_as, PgPool};
 use time::OffsetDateTime;
+use utoipa::ToSchema;
 
 use crate::{
-    db::enums::TeamRole,
+    db::enums::{TeamRole, TeamType},
     db::events::{begin_sync_event_transaction, generate_resource_id, insert_audit_event},
     db::models::*,
     domains::{
@@ -12,13 +13,13 @@ use crate::{
         vaults::VAULT_NAME_MAX_CHARS,
     },
     error::AppError,
+    http::dto::DecimalString,
     integrations::storage,
     shared::format_timestamp,
     shared::transaction::database_error,
 };
 
 use super::requested_vaults::RequestedVault;
-use super::shape::{team_details_shape, team_summary_shape};
 
 #[cfg(test)]
 use crate::shared::generate_secure_token;
@@ -32,36 +33,60 @@ pub(super) struct DbTeamMembershipActorRow {
     pub(super) role: TeamRole,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone)]
 pub struct UpdateTeamInput {
     pub team_id: String,
     pub name: Option<String>,
 }
 
-team_summary_shape!(service_struct {
-    #[derive(Debug, Clone, Serialize)]
-    #[serde(rename_all = "camelCase")]
-    pub struct TeamSummaryResponse
-}, count = i64);
-
-team_details_shape!(service_struct {
-    #[derive(Debug, Clone, Serialize)]
-    #[serde(rename_all = "camelCase")]
-    pub struct TeamDetailsResponse
-}, count = i64);
-
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct TeamMemberResponse {
+pub(crate) struct TeamSummaryResponse {
+    pub id: String,
+    pub name: String,
+    pub team_type: TeamType,
+    pub owner_id: String,
+    pub role: TeamRole,
+    pub member_count: DecimalString,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub image_url: Option<String>,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct TeamDetailsResponse {
+    pub id: String,
+    pub name: String,
+    pub team_type: TeamType,
+    pub owner_id: String,
+    pub owner_name: String,
+    pub user_role: TeamRole,
+    pub member_count: DecimalString,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub image_url: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+    /// How many Vaults the reader still waits for.
+    pub waiting_vault_count: u32,
+    /// Who invited the reader, as long as that person is in the Team.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub invited_by: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct TeamMemberResponse {
     pub user_id: String,
     pub name: String,
     pub email: String,
     pub role: TeamRole,
     pub joined_at: String,
+    /// Whoever gives this person a Vault wraps its key with this one.
     pub public_key: String,
+    /// Vaults that this person shall get, of those that the caller manages.
     pub waiting_vaults: Vec<RequestedVault>,
+    /// This Team invited the person who made the Account, so removing them may lock it.
     pub can_be_locked: bool,
 }
 
@@ -85,7 +110,7 @@ pub(crate) async fn current_team(
         team_type: team.team_type,
         owner_id: team.owner_id,
         role: team.role,
-        member_count: team.member_count,
+        member_count: team.member_count.into(),
         image_url: team
             .image_key
             .as_deref()
@@ -119,7 +144,7 @@ pub(crate) async fn get_team(
         owner_id: team.owner_id,
         owner_name: team.owner_name,
         user_role: team.user_role,
-        member_count: team.member_count,
+        member_count: team.member_count.into(),
         image_url: team
             .image_key
             .as_deref()

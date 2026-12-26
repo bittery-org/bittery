@@ -2,7 +2,6 @@ pub mod error;
 pub(crate) mod error_code;
 pub mod language;
 pub(crate) mod rate_limit;
-pub(crate) mod shapes;
 pub(crate) mod transaction;
 
 use std::sync::LazyLock;

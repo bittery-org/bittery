@@ -1442,30 +1442,8 @@ export interface components {
             readonly vaultName: string;
             readonly vaultType: components["schemas"]["VaultType"];
         };
-        readonly BootstrapAttachmentResponse: {
-            readonly attachmentKeyAlgorithm: string;
-            readonly attachmentKeyIv: string;
-            /** @description The Vault the file was uploaded in. Its content stays encrypted for that Vault. */
-            readonly blobVaultId: string;
-            readonly createdAt: string;
-            readonly encryptedAttachmentKey: string;
-            readonly encryptedContentType: string;
-            readonly encryptedContentTypeIv: string;
-            readonly encryptedName: string;
-            readonly encryptionAlgorithm: string;
-            readonly encryptionIv: string;
-            /** Format: int32 */
-            readonly envelopeVersion: number;
-            /** Format: int32 */
-            readonly fileSize: number;
-            readonly id: string;
-            readonly itemId: string;
-            readonly storageKey: string;
-            readonly uploadedBy: string;
-            readonly vaultId: string;
-        };
         readonly BootstrapItemResponse: {
-            readonly attachments: readonly components["schemas"]["BootstrapAttachmentResponse"][];
+            readonly attachments: readonly components["schemas"]["VaultAttachmentResponse"][];
             readonly category: components["schemas"]["ItemCategory"];
             readonly createdAt: string;
             readonly deletedAt?: string | null;

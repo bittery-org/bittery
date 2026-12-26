@@ -5,15 +5,15 @@ use base64::Engine;
 use rand::rand_core::UnwrapErr;
 use rand::rngs::SysRng;
 use rand::Rng;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use sqlx::{query, query_as, query_scalar, FromRow, PgPool, Postgres, Transaction};
 use time::{Duration, OffsetDateTime};
+use utoipa::ToSchema;
 
 use crate::{
     db::events::{hash_token, insert_audit_event},
     domains::auth::sign_in_log,
     error::AppError,
-    shapes::{refresh_session_shape, session_shape},
     shared::{language::Language, transaction::database_error},
 };
 
@@ -78,26 +78,37 @@ pub struct SessionService {
     pool: PgPool,
 }
 
-refresh_session_shape!(service_struct {
-    #[derive(Debug, Clone, Serialize)]
-    #[serde(rename_all = "camelCase")]
-    pub struct RefreshSessionResponse
-});
-
-session_shape!(service_struct {
-    #[derive(Debug, Clone, Serialize)]
-    #[serde(rename_all = "camelCase")]
-    pub struct DeviceSessionResponse
-});
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct SessionIdInput {
+pub(crate) struct RefreshSessionResponse {
+    pub token: String,
     pub session_id: String,
+    pub expires_at: String,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
+pub(crate) struct SessionResponse {
+    pub id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub device_name: Option<String>,
+    pub platform: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub browser_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub browser_version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub os_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub os_version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ip_address: Option<String>,
+    pub last_active_at: String,
+    pub created_at: String,
+    pub is_current_session: bool,
+}
+
+#[derive(Debug, Clone)]
 pub struct RenameDeviceInput {
     pub session_id: String,
     pub device_name: String,
@@ -388,7 +399,7 @@ impl SessionService {
         &self,
         user_id: &str,
         current_session_id: &str,
-    ) -> Result<Vec<DeviceSessionResponse>, AppError> {
+    ) -> Result<Vec<SessionResponse>, AppError> {
         let rows = query_as::<_, DbSessionRecord>(
             r#"
 			SELECT
@@ -611,7 +622,7 @@ fn snapshot_from_db_session(row: DbSessionRecord) -> SessionSnapshot {
 fn build_device_session_responses(
     sessions: Vec<SessionSnapshot>,
     current_session_id: &str,
-) -> Vec<DeviceSessionResponse> {
+) -> Vec<SessionResponse> {
     let mut logical_sessions = Vec::new();
     let mut grouped_sessions = HashMap::<(String, String), Vec<SessionSnapshot>>::new();
 
@@ -649,7 +660,7 @@ fn build_device_session_responses(
     logical_sessions.sort_by(compare_session_recency);
     logical_sessions
         .into_iter()
-        .map(|session| DeviceSessionResponse {
+        .map(|session| SessionResponse {
             id: session.id.clone(),
             device_name: session.device_name,
             platform: session.platform,

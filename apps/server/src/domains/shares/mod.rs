@@ -1,6 +1,7 @@
 use regex::Regex;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use sqlx::{query, query_scalar, PgPool, Postgres, Transaction};
+use utoipa::ToSchema;
 
 use crate::shared::{format_timestamp, validate_token};
 use crate::{
@@ -22,31 +23,11 @@ use crate::{
         load_share_links_for_item, log_share_access, log_share_refusal, open_share_link,
     },
     error::AppError,
-    shapes::{
-        email_verification_shape, public_share_access_shape, public_share_info_shape,
-        share_access_log_shape, share_link_list_entry_shape, share_link_list_shape,
-    },
     shared::{language::Language, rate_limit, transaction::database_error},
     AppState,
 };
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-#[serde(deny_unknown_fields)]
-pub struct ItemIdInput {
-    pub item_id: String,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-#[serde(deny_unknown_fields)]
-pub struct LinkIdInput {
-    pub link_id: String,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone)]
 pub struct CreateShareLinkInput {
     pub access_mode: ShareLinkAccessMode,
     pub expires_in: String,
@@ -55,73 +36,97 @@ pub struct CreateShareLinkInput {
     pub encryption_iv: String,
 }
 
-share_link_list_entry_shape!(service_struct {
-    #[derive(Debug, Clone, Serialize)]
-    #[serde(rename_all = "camelCase")]
-    pub struct ShareLinkListEntry
-});
-
-share_link_list_shape!(service_struct {
-    #[derive(Debug, Clone, Serialize)]
-    #[serde(rename_all = "camelCase")]
-    pub struct ShareLinkListResponse
-}, link = ShareLinkListEntry);
-
-share_access_log_shape!(service_struct {
-    #[derive(Debug, Clone, Serialize)]
-    #[serde(rename_all = "camelCase")]
-    pub struct ShareAccessLogResponse
-});
-
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-#[serde(deny_unknown_fields)]
-pub struct PublicTokenInput {
-    pub token: String,
+pub(crate) struct ShareLinkListEntryResponse {
+    pub id: String,
+    pub item_id: String,
+    pub status: ShareLinkStatus,
+    pub access_mode: ShareLinkAccessMode,
+    pub is_one_time_use: bool,
+    pub access_count: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_access_count: Option<i32>,
+    /// Whom an email-restricted link is for.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub allowed_email: Option<String>,
+    pub expires_at: String,
+    pub created_at: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_accessed_at: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-#[serde(deny_unknown_fields)]
+pub(crate) struct ShareLinkListResponse {
+    #[schema(max_items = 100)]
+    pub links: Vec<ShareLinkListEntryResponse>,
+    pub base_share_url: String,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ShareAccessLogResponse {
+    pub id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub accessed_by_email: Option<String>,
+    pub success: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub failure_reason: Option<String>,
+    /// Refusals for the same reason with less than an hour between them are one entry.
+    pub tries: i32,
+    pub accessed_at: String,
+}
+
+#[derive(Debug, Clone)]
 pub struct RequestEmailVerificationInput {
     pub token: String,
     pub email: String,
 }
 
-email_verification_shape!(service_struct {
-    #[derive(Debug, Clone, Serialize)]
-    #[serde(rename_all = "camelCase")]
-    pub struct RequestEmailVerificationResponse
-});
-
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-#[serde(deny_unknown_fields)]
+pub(crate) struct EmailVerificationResponse {
+    pub success: bool,
+    pub message: String,
+}
+
+#[derive(Debug, Clone)]
 pub struct VerifyEmailAndAccessInput {
     pub token: String,
     pub email: String,
     pub code: String,
 }
 
-public_share_info_shape!(service_struct {
-    #[derive(Debug, Clone, Serialize)]
-    #[serde(rename_all = "camelCase")]
-    pub struct PublicShareInfoResponse
-});
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PublicShareInfoResponse {
+    pub valid: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    pub access_mode: ShareLinkAccessMode,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub is_one_time_use: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sender_name: Option<String>,
+}
 
-public_share_access_shape!(service_struct {
-    #[derive(Debug, Clone, Serialize)]
-    #[serde(rename_all = "camelCase")]
-    pub struct PublicShareAccessResponse
-});
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PublicShareAccessResponse {
+    pub encrypted_item_data: String,
+    pub encryption_iv: String,
+}
 
 pub(crate) async fn list_share_links_by_item(
     pool: &PgPool,
     server_config: &ServerConfig,
     user_id: &str,
-    input: ItemIdInput,
+    item_id: &str,
 ) -> Result<ShareLinkListResponse, AppError> {
-    let scoped_item = load_scoped_item_access(pool, user_id, &input.item_id).await?;
+    let scoped_item = load_scoped_item_access(pool, user_id, item_id).await?;
     let Some(scoped_item) = scoped_item else {
         return Err(AppError::not_found("Item not found"));
     };
@@ -140,16 +145,16 @@ pub(crate) async fn list_own_share_links(
     user_id: &str,
     cursor: Option<(time::OffsetDateTime, String)>,
     limit: i64,
-) -> Result<Vec<ShareLinkListEntry>, AppError> {
+) -> Result<Vec<ShareLinkListEntryResponse>, AppError> {
     let links = load_own_open_share_links(pool, user_id, cursor, limit).await?;
     Ok(list_entries(links))
 }
 
-fn list_entries(links: Vec<DbShareLinkRow>) -> Vec<ShareLinkListEntry> {
+fn list_entries(links: Vec<DbShareLinkRow>) -> Vec<ShareLinkListEntryResponse> {
     let now = time::OffsetDateTime::now_utc();
     links
         .into_iter()
-        .map(|link| ShareLinkListEntry {
+        .map(|link| ShareLinkListEntryResponse {
             status: effective_status(link.status, link.expires_at, now),
             allowed_email: link.allowed_email,
             id: link.id,
@@ -169,15 +174,15 @@ fn list_entries(links: Vec<DbShareLinkRow>) -> Vec<ShareLinkListEntry> {
 pub(crate) async fn revoke_share_link(
     pool: &PgPool,
     user_id: &str,
-    input: LinkIdInput,
+    link_id: &str,
 ) -> Result<(), AppError> {
     let mut transaction = begin_sync_event_transaction(pool)
         .await
         .map_err(|error| database_error(error, "Failed to start share link revocation"))?;
-    let vault_id = require_visible_share_link(&mut *transaction, &input.link_id, user_id).await?;
+    let vault_id = require_visible_share_link(&mut *transaction, link_id, user_id).await?;
     // A link that ended before keeps its reason.
     let ended = query("UPDATE share_link SET status = 'revoked', ended_at = now(), encrypted_item_data = NULL, encryption_iv = NULL WHERE id = $1 AND status = 'active'")
-        .bind(&input.link_id)
+        .bind(link_id)
         .execute(&mut *transaction)
         .await
         .map_err(|error| database_error(error, "Failed to revoke share link"))?
@@ -189,7 +194,7 @@ pub(crate) async fn revoke_share_link(
             user_id,
             "share_revoked",
             "share_link",
-            &input.link_id,
+            link_id,
             None,
         )
         .await?;
@@ -205,12 +210,12 @@ pub(crate) async fn revoke_share_link(
 pub(crate) async fn get_share_access_logs(
     pool: &PgPool,
     user_id: &str,
-    input: LinkIdInput,
+    link_id: &str,
     cursor: Option<(time::OffsetDateTime, String)>,
     limit: i64,
 ) -> Result<Vec<ShareAccessLogResponse>, AppError> {
-    require_visible_share_link(pool, &input.link_id, user_id).await?;
-    let logs = load_share_access_logs(pool, &input.link_id, cursor, limit).await?;
+    require_visible_share_link(pool, link_id, user_id).await?;
+    let logs = load_share_access_logs(pool, link_id, cursor, limit).await?;
 
     Ok(logs
         .into_iter()
@@ -241,10 +246,10 @@ pub(crate) async fn enforce_visitor_limit(
 
 pub(crate) async fn get_public_info(
     pool: &PgPool,
-    input: PublicTokenInput,
+    token: &str,
 ) -> Result<PublicShareInfoResponse, AppError> {
-    validate_public_token(&input.token)?;
-    let link = load_public_share_link_by_token(pool, &input.token).await?;
+    validate_public_token(token)?;
+    let link = load_public_share_link_by_token(pool, token).await?;
     let Some(link) = link else {
         return Err(AppError::not_found("Share link not found or invalid"));
     };
@@ -263,10 +268,10 @@ pub(crate) async fn get_public_info(
 
 pub(crate) async fn access_public(
     pool: &PgPool,
-    input: PublicTokenInput,
+    token: &str,
 ) -> Result<PublicShareAccessResponse, AppError> {
-    validate_public_token(&input.token)?;
-    let link = load_public_share_link_by_token(pool, &input.token)
+    validate_public_token(token)?;
+    let link = load_public_share_link_by_token(pool, token)
         .await?
         .filter(|link| link.access_mode == ShareLinkAccessMode::Anyone)
         .ok_or_else(|| AppError::not_found("Share link not found"))?;
@@ -326,7 +331,7 @@ pub(crate) async fn request_email_verification(
     app_state: &AppState,
     input: RequestEmailVerificationInput,
     language: Language,
-) -> Result<RequestEmailVerificationResponse, AppError> {
+) -> Result<EmailVerificationResponse, AppError> {
     let pool = &app_state.db_pool;
     validate_public_token(&input.token)?;
     validate_email(&input.email)?;
@@ -350,7 +355,7 @@ pub(crate) async fn request_email_verification(
         .issue_for_share_link(&link.id, &normalized_email, language)
         .await?;
 
-    Ok(RequestEmailVerificationResponse {
+    Ok(EmailVerificationResponse {
         success: true,
         message: "Verification code sent to your email".to_string(),
     })
@@ -548,7 +553,6 @@ fn email_regex() -> &'static Regex {
 
 pub(crate) mod http;
 pub(crate) mod records;
-pub(crate) mod shape;
 /// Whoever opens a link learns only that it leads nowhere.
 fn validate_public_token(token: &str) -> Result<(), AppError> {
     validate_token(token).map_err(|_| AppError::not_found("Share link not found or invalid"))

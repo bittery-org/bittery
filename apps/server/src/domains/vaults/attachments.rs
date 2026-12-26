@@ -10,7 +10,7 @@ use time::OffsetDateTime;
 use super::{
     access::{assert_item_write_access, assert_read_access, load_item_row},
     key::{is_storable_ciphertext, require_current_vault_key, FILE_NAME_CIPHERTEXT_MAX_BYTES},
-    AttachmentDownloadResponse, AttachmentIdInput, CreateAttachmentInput, CreateAttachmentResponse,
+    AttachmentDownloadResponse, CreateAttachmentInput, CreateAttachmentResponse,
     CreateAttachmentUploadInput, CreateAttachmentUploadResponse, UpdateAttachmentInput,
     VaultAttachmentResponse,
 };
@@ -115,16 +115,16 @@ pub(crate) async fn list_vault_attachments_page(
     .fetch_all(pool)
     .await
     .map_err(|error| database_error(error, "Failed to load item attachment page"))?;
-    Ok(attachment_rows.into_iter().map(map_attachment).collect())
+    Ok(attachment_rows.into_iter().map(Into::into).collect())
 }
 
 pub(crate) async fn get_attachment_download_url(
     pool: &PgPool,
     object_storage: &dyn storage::ObjectStorage,
     user_id: &str,
-    input: AttachmentIdInput,
+    attachment_id: &str,
 ) -> Result<AttachmentDownloadResponse, AppError> {
-    let attachment = load_attachment_access(pool, &input.attachment_id, user_id).await?;
+    let attachment = load_attachment_access(pool, attachment_id, user_id).await?;
     assert_read_access(pool, &attachment.vault_id, user_id).await?;
     let download_url = object_storage
         .presign_download(&attachment.storage_key, Some(300))
@@ -251,10 +251,10 @@ pub(crate) async fn update_vault_attachment(
 pub(crate) async fn delete_vault_attachment(
     pool: &PgPool,
     user_id: &str,
-    input: AttachmentIdInput,
+    attachment_id: &str,
 ) -> Result<(), AppError> {
     let (mut transaction, attachment) =
-        begin_attachment_change(pool, user_id, &input.attachment_id).await?;
+        begin_attachment_change(pool, user_id, attachment_id).await?;
     match attachment.role {
         VaultRole::Owner | VaultRole::Admin => {}
         VaultRole::Member if attachment.uploaded_by == user_id => {}
@@ -267,7 +267,7 @@ pub(crate) async fn delete_vault_attachment(
     }
     let deleted =
         query("DELETE FROM item_attachment WHERE id = $1 AND vault_id = $2 AND storage_key = $3")
-            .bind(&input.attachment_id)
+            .bind(attachment_id)
             .bind(&attachment.vault_id)
             .bind(&attachment.storage_key)
             .execute(&mut *transaction)
@@ -289,10 +289,6 @@ pub(crate) async fn delete_vault_attachment(
         .await
         .map_err(|error| database_error(error, "Failed to commit attachment delete"))?;
     Ok(())
-}
-
-fn map_attachment(attachment: DbBootstrapAttachmentRow) -> VaultAttachmentResponse {
-    VaultAttachmentResponse::compose(attachment.into())
 }
 
 pub(super) fn base64_encoded_length(byte_length: i64) -> i64 {

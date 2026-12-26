@@ -1,11 +1,13 @@
 use crate::shared::error_code::ErrorCode;
 use axum::{extract::State, Json};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{
-    domains::teams::audit::{self, TeamEventsInput},
+    domains::teams::audit::{
+        self, AuditActionGroupFilter, AuditEventsResponse, AuditResultFilter, TeamEventsInput,
+    },
     AppState,
 };
 
@@ -33,201 +35,6 @@ struct AuditEventsQuery {
     #[param(max_length = 200)]
     #[schema(max_length = 200)]
     search: Option<String>,
-}
-
-#[derive(Debug, Deserialize, ToSchema)]
-#[serde(rename_all = "lowercase")]
-enum AuditActionGroupFilter {
-    Auth,
-    Team,
-    Vault,
-    Item,
-    Share,
-    Other,
-    All,
-}
-
-impl From<AuditActionGroupFilter> for audit::AuditActionGroupFilter {
-    fn from(value: AuditActionGroupFilter) -> Self {
-        match value {
-            AuditActionGroupFilter::Auth => Self::Auth,
-            AuditActionGroupFilter::Team => Self::Team,
-            AuditActionGroupFilter::Vault => Self::Vault,
-            AuditActionGroupFilter::Item => Self::Item,
-            AuditActionGroupFilter::Share => Self::Share,
-            AuditActionGroupFilter::Other => Self::Other,
-            AuditActionGroupFilter::All => Self::All,
-        }
-    }
-}
-
-#[derive(Debug, Deserialize, ToSchema)]
-#[serde(rename_all = "lowercase")]
-enum AuditResultFilter {
-    Success,
-    Failure,
-    All,
-}
-
-impl From<AuditResultFilter> for audit::AuditResultFilter {
-    fn from(value: AuditResultFilter) -> Self {
-        match value {
-            AuditResultFilter::Success => Self::Success,
-            AuditResultFilter::Failure => Self::Failure,
-            AuditResultFilter::All => Self::All,
-        }
-    }
-}
-
-#[derive(Debug, Serialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-enum EventSource {
-    AuditLog,
-    ShareAccessLog,
-}
-
-impl From<audit::EventSource> for EventSource {
-    fn from(value: audit::EventSource) -> Self {
-        match value {
-            audit::EventSource::AuditLog => Self::AuditLog,
-            audit::EventSource::ShareAccessLog => Self::ShareAccessLog,
-        }
-    }
-}
-
-#[derive(Debug, Serialize, ToSchema)]
-#[serde(rename_all = "lowercase")]
-enum AuditActionGroup {
-    Auth,
-    Team,
-    Vault,
-    Item,
-    Share,
-    Other,
-}
-
-impl From<audit::AuditActionGroup> for AuditActionGroup {
-    fn from(value: audit::AuditActionGroup) -> Self {
-        match value {
-            audit::AuditActionGroup::Auth => Self::Auth,
-            audit::AuditActionGroup::Team => Self::Team,
-            audit::AuditActionGroup::Vault => Self::Vault,
-            audit::AuditActionGroup::Item => Self::Item,
-            audit::AuditActionGroup::Share => Self::Share,
-            audit::AuditActionGroup::Other => Self::Other,
-        }
-    }
-}
-
-#[derive(Debug, Serialize, ToSchema)]
-#[serde(rename_all = "lowercase")]
-enum TeamEventResult {
-    Success,
-    Failure,
-}
-
-impl From<audit::TeamEventResult> for TeamEventResult {
-    fn from(value: audit::TeamEventResult) -> Self {
-        match value {
-            audit::TeamEventResult::Success => Self::Success,
-            audit::TeamEventResult::Failure => Self::Failure,
-        }
-    }
-}
-
-#[derive(Debug, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-struct TeamEventActor {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    user_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    name: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    email: Option<String>,
-}
-
-#[derive(Debug, Serialize, ToSchema)]
-struct TeamEventEntity {
-    #[serde(rename = "type", skip_serializing_if = "Option::is_none")]
-    entity_type: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    id: Option<String>,
-}
-
-#[derive(Debug, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-struct TeamEventNetwork {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    masked_ip: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    masked_user_agent: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    full_ip: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    full_user_agent: Option<String>,
-}
-
-#[derive(Debug, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-struct TeamEvent {
-    id: String,
-    timestamp: String,
-    source: EventSource,
-    action: String,
-    action_group: AuditActionGroup,
-    actor: TeamEventActor,
-    entity: TeamEventEntity,
-    result: TeamEventResult,
-    network: TeamEventNetwork,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    metadata: Option<serde_json::Value>,
-}
-
-impl From<audit::TeamEvent> for TeamEvent {
-    fn from(value: audit::TeamEvent) -> Self {
-        Self {
-            id: value.id,
-            timestamp: value.timestamp,
-            source: value.source.into(),
-            action: value.action,
-            action_group: value.action_group.into(),
-            actor: TeamEventActor {
-                user_id: value.actor.user_id,
-                name: value.actor.name,
-                email: value.actor.email,
-            },
-            entity: TeamEventEntity {
-                entity_type: value.entity.r#type,
-                id: value.entity.id,
-            },
-            result: value.result.into(),
-            network: TeamEventNetwork {
-                masked_ip: value.network.masked_ip,
-                masked_user_agent: value.network.masked_user_agent,
-                full_ip: value.network.full_ip,
-                full_user_agent: value.network.full_user_agent,
-            },
-            metadata: value.metadata,
-        }
-    }
-}
-
-#[derive(Debug, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-struct AuditEventsResponse {
-    #[schema(max_items = 100)]
-    events: Vec<TeamEvent>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    next_cursor: Option<String>,
-}
-
-impl From<audit::TeamEventsResponse> for AuditEventsResponse {
-    fn from(value: audit::TeamEventsResponse) -> Self {
-        Self {
-            events: value.events.into_iter().map(Into::into).collect(),
-            next_cursor: value.next_cursor,
-        }
-    }
 }
 
 fn validate_query(query: &AuditEventsQuery) -> Result<(), ApiError> {
@@ -269,14 +76,13 @@ async fn list_audit_events(
                 limit: query.limit.map(u32::from),
                 from: query.from,
                 to: query.to,
-                action_group: query.action_group.map(Into::into),
+                action_group: query.action_group,
                 actor_user_id: query.actor_user_id,
-                result: query.result.map(Into::into),
+                result: query.result,
                 search: query.search,
             },
         )
-        .await?
-        .into(),
+        .await?,
     ))
 }
 

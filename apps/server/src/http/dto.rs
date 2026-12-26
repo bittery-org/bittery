@@ -31,19 +31,6 @@ macro_rules! response_dto {
             $($(#[$meta])* pub(crate) $field: $type),*
         }
     };
-    ($name:ident from $source:ty { $($(#[$meta:meta])* $field:ident: $type:ty),* $(,)? }) => {
-        #[derive(Debug, serde::Serialize, utoipa::ToSchema)]
-        #[serde(rename_all = "camelCase")]
-        pub(crate) struct $name {
-            $($(#[$meta])* pub(crate) $field: $type),*
-        }
-
-        impl From<$source> for $name {
-            fn from(value: $source) -> Self {
-                Self { $($field: value.$field),* }
-            }
-        }
-    };
 }
 
 pub(crate) use {request_dto, response_dto};
