@@ -355,6 +355,7 @@ function Open({
 		<div
 			className={cn("grid gap-3 px-2.5 pb-2.5", isRaised ? "pt-1.5" : "pt-1")}
 		>
+			{login?.losesEncryption && <NoEncryption />}
 			{canFill && (login || !isLogin) && (
 				<Button
 					// Without encryption nothing is suggested.
@@ -388,7 +389,6 @@ function Open({
 					{m.server_sign_in()}
 				</Button>
 			)}
-			{login?.losesEncryption && <NoEncryption />}
 			{unclear && (
 				<UnclearFields
 					hasChanged={unclear === "changed"}
