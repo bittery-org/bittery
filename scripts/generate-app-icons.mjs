@@ -47,8 +47,8 @@ const full = (height) =>
 	svg(`<path fill="${VIOLET}" d="M0 0H256V256H0Z"/>${letter("#fff", height)}`);
 const bare = svg(letter(TOOLBAR_VIOLET, 0.94));
 
-const browser = await chromium.launch();
 const work = await mkdtemp(path.join(os.tmpdir(), "bittery-icons-"));
+const browser = await chromium.launch();
 try {
 	const page = await browser.newPage();
 	const png = async (source, size, file) => {
@@ -84,7 +84,8 @@ try {
 		execFileSync(
 			"pnpm",
 			["--filter", "desktop", "exec", "tauri", "icon", drawn, "-o", work],
-			{ cwd: root, stdio: "ignore" },
+			// On Windows pnpm is a script, which only a shell can start.
+			{ cwd: root, stdio: "ignore", shell: process.platform === "win32" },
 		);
 		for (const [from, to] of files) await copyFile(path.join(work, from), to);
 	};
