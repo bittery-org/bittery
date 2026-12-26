@@ -270,6 +270,19 @@ test("the list at a field fills in what a person has seen and clicked", async ()
 	await row.click();
 	await expect.poll(typed).toEqual(["4471 0082", "never-shown"]);
 	await expect.poll(() => page.frames().length).toBe(1);
+	// The sign in the field says so, until the website empties the field. Only the browser can look into it.
+	const devtools = await browser.newCDPSession(page);
+	const hasCheck = async () => {
+		const all = { depth: -1, pierce: true };
+		const { root } = await devtools.send("DOM.getDocument", all);
+		return JSON.stringify(root).includes("M20 6 9 17l-5-5");
+	};
+	await expect.poll(hasCheck).toBe(true);
+	await page.locator("[name=password]").evaluate((it) => {
+		(it as HTMLInputElement).value = "";
+		it.dispatchEvent(new Event("input", { bubbles: true }));
+	});
+	await expect.poll(hasCheck).toBe(false);
 
 	// The website puts a picture of its own on top, and lets the click through.
 	await page.goto(`http://workshop.localhost:${port}/login`);
