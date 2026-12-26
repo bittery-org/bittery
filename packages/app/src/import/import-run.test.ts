@@ -32,11 +32,14 @@ type OwnPart = Omit<Part, "isShared"> & Partial<Pick<Part, "isShared">>;
 function core({
 	decide = () => "applied",
 	isSlow = false,
+	showsNewVaults = true,
 	refuses = [],
 }: {
 	decide?: (batch: number) => Resolution;
 	/** The Server answers only when the test says so. */
 	isSlow?: boolean;
+	/** Otherwise Core says that they are there, and shows them only later. */
+	showsNewVaults?: boolean;
 	/** Core takes none of the next batches, for these reasons. */
 	refuses?: RuntimeErrorCode[];
 } = {}) {
@@ -52,6 +55,7 @@ function core({
 	const vaults: string[] = [];
 	/** The Vaults that Core shows. */
 	const shown = new Map<string, object>();
+	const gone = new Set<string>();
 	const shortForms: Record<string, unknown> = {};
 	const accept = (
 		kind: OperationProjection["kind"],
@@ -117,7 +121,8 @@ function core({
 						...more,
 					})),
 					lastUsed: { items: {}, vaults: {} },
-					replicaRevision: String(revision),
+					// It only moves when something about them has changed.
+					replicaRevision: "0",
 				} as never,
 			}),
 			subscribe: (listener) => {
@@ -128,7 +133,7 @@ function core({
 		createVault: async ({ name, shortForm }) => {
 			const vaultId = `vault of ${name}`;
 			vaults.push(name);
-			shown.set(vaultId, {});
+			if (showsNewVaults) shown.set(vaultId, {});
 			if (shortForm) shortForms[vaultId] = shortForm;
 			return { vaultId, ...accept("createVault", "applied", null) };
 		},
@@ -142,6 +147,8 @@ function core({
 				draft.category === "secure-note";
 			if (input.items.some((it) => isNote(it) && !("note" in it.draft.data)))
 				throw new RuntimeRequestError("INVARIANT_VIOLATION", "wrong request");
+			if (gone.has(input.vaultId))
+				throw new RuntimeRequestError("INVARIANT_VIOLATION", "no such Vault");
 			const refusal = refuses.shift();
 			if (refusal) throw new RuntimeRequestError(refusal, "refused");
 			if (titles.includes("too large"))
@@ -168,6 +175,10 @@ function core({
 		items,
 		vaults,
 		shown,
+		takeAway: (vaultId: string) => {
+			shown.delete(vaultId);
+			gone.add(vaultId);
+		},
 		shortForms,
 		/** Everything up to this batch is with Core. */
 		handedOver: async (count: number) => {
@@ -655,10 +666,10 @@ for (const [what, now] of [
 	["is gone", null],
 ] as const)
 	test(`nothing goes to a Vault that ${what}, also in the middle of an import`, async () => {
-		const { run, shown, batches } = core({
+		const { run, shown, takeAway, batches } = core({
 			decide: (batch) => {
 				if (batch === 1 && now) shown.set("work", now);
-				if (batch === 1 && !now) shown.delete("work");
+				if (batch === 1 && !now) takeAway("work");
 				return "applied";
 			},
 		});
@@ -670,6 +681,20 @@ for (const [what, now] of [
 		expect(importing.homeless).toEqual([{ index: 0, count: 1 }]);
 		expect(batches.map(({ titles }) => titles.length)).toEqual([200]);
 	});
+
+test("a new Vault that Core does not show yet is no question, and it is one if it goes after that", async () => {
+	const { run, takeAway, batches } = core({
+		showsNewVaults: false,
+		decide: (batch) => {
+			if (batch === 2) takeAway("vault of Work");
+			return "applied";
+		},
+	});
+	const importing = run([{ name: "Work", vaultId: null, items: drafts(401) }]);
+	expect(await importing.go(here(), () => {})).toBeNull();
+	expect(batches).toHaveLength(2);
+	expect(importing.homeless).toEqual([{ index: 0, count: 1 }]);
+});
 
 test("a Vault that other people saw when somebody chose it is no question", async () => {
 	const { run, shown } = core();

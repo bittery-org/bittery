@@ -102,7 +102,7 @@ const looksOf = ({ data }: ImportItemDraft["draft"] | ItemProjection["data"]) =>
 export class ImportRun {
 	private readonly parts: RunningPart[];
 	private sent: SentItems | undefined;
-	/** Core was here when it accepted something from this import last, or when its new Vaults were there. */
+	/** Core was here when it accepted something from this import last. */
 	private acceptedAt = 0n;
 	/** Of these parts so many Items need another Vault before the import can go on. */
 	homeless: readonly { index: number; count: number }[] = [];
@@ -166,10 +166,9 @@ export class ImportRun {
 			// From here on another tab with the same file knows about it.
 			this.remember();
 			await this.findSent(signal);
+			await this.checkTargets(signal);
 			// All Vaults first, so that nobody has to say again after a break what they chose for them.
-			for (const step of [this.prepare, this.fill]) {
-				await this.vaultsArrive(signal);
-				await this.checkTargets(signal);
+			for (const step of [this.prepare, this.fill])
 				for (const part of this.parts) {
 					if (arrivedOf(part) >= part.items.length) continue;
 					signal.throwIfAborted();
@@ -178,7 +177,6 @@ export class ImportRun {
 						step.call(this, part, signal, onProgress),
 					);
 				}
-			}
 		} catch (error) {
 			if (left.aborted || !(signal.aborted || isCode(error, STOPS_ALL)))
 				throw error;
@@ -238,6 +236,7 @@ export class ImportRun {
 			await step();
 		} catch (error) {
 			if (signal.aborted || isCode(error, STOPS_ALL)) throw error;
+			await this.checkTargets(signal, part);
 			part.missing += part.items.length - part.next;
 			part.next = part.items.length;
 			this.remember();
@@ -300,18 +299,18 @@ export class ImportRun {
 	}
 
 	/** Stops the import before something goes to a Vault that is not what somebody chose any more. */
-	private async checkTargets(signal: AbortSignal) {
+	private async checkTargets(signal: AbortSignal, refused?: RunningPart) {
 		const vaults = await waitFor(
 			this.runtime.items(this.accountId),
 			signal,
-			(shown) =>
-				BigInt(shown.replicaRevision) < this.acceptedAt
-					? undefined
-					: mapRuntimeVaults(shown),
+			mapRuntimeVaults,
 		);
 		this.homeless = this.parts.flatMap((part, index) => {
 			const count = part.items.length - part.next;
-			return count === 0 || isAsChosen(part, vaults) ? [] : [{ index, count }];
+			if (count === 0 || isAsChosen(part, vaults)) return [];
+			// Core shows a new Vault only a moment after it has it. One that is gone takes nothing.
+			const isShown = vaults.some(({ id }) => id === part.vaultId);
+			return isShown || part === refused ? [{ index, count }] : [];
 		});
 		if (this.homeless.length > 0) this.hold();
 		signal.throwIfAborted();
@@ -360,6 +359,7 @@ export class ImportRun {
 		};
 		for (const batch of part.underWay) follow(batch);
 		try {
+			await this.vaultsArrive(signal);
 			let size = BATCH;
 			while (part.next < part.items.length) {
 				const items = part.items.slice(part.next, part.next + size);
@@ -443,17 +443,15 @@ export class ImportRun {
 		await waitUntil(({ resolution }) => resolution !== "pending");
 	}
 
-	/** Core shows a new Vault, and puts Items into it, only once the Server knows it. */
-	private async vaultsArrive(signal: AbortSignal) {
-		this.acceptedAt = await this.look(
-			signal,
-			({ operations, replicaRevision }) =>
-				operations.some(
-					({ kind, resolution }) =>
-						kind === "createVault" && resolution === "pending",
-				)
-					? undefined
-					: BigInt(replicaRevision),
+	/** Core puts Items only into a Vault that the Server knows. */
+	private vaultsArrive(signal: AbortSignal) {
+		return this.look(signal, ({ operations }) =>
+			operations.some(
+				({ kind, resolution }) =>
+					kind === "createVault" && resolution === "pending",
+			)
+				? undefined
+				: true,
 		);
 	}
 }
