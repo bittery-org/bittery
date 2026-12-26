@@ -30,7 +30,9 @@ export function Asking({
 	return (
 		<main
 			className={cn(
-				"asking flex flex-col px-7 pt-7 pb-3.5 text-center",
+				"asking flex flex-col px-7 pt-7 text-center",
+				// What somebody chooses from opens in here, and the browser makes the window as high as the page.
+				isDoor ? "pb-3.5" : "pb-4 has-[[aria-expanded=true]]:min-h-115",
 				className,
 			)}
 		>
@@ -66,7 +68,12 @@ export function Asking({
 					</div>
 				)}
 			</header>
-			<div className={cn("flex flex-1 flex-col", step ? "pt-4.5" : "pt-5.5")}>
+			<div
+				className={cn(
+					"flex flex-1 flex-col",
+					step ? "pt-4.5" : isDoor ? "pt-5.5" : "pt-5",
+				)}
+			>
 				{children}
 			</div>
 		</main>

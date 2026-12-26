@@ -9,23 +9,23 @@ import type {
 } from "@bittery/client-runtime/client";
 import { errorText } from "@bittery/client-runtime/presentation";
 import { useI18n } from "@bittery/i18n/react";
-import {
-	Button,
-	Chooser,
-	ChosenField,
-	Field,
-	SecretInput,
-	Tile,
-} from "@bittery/ui";
-import { IconPasskey } from "@bittery/ui/icons";
+import { getFaviconUrl } from "@bittery/shared/favicon";
+import { Button, Chooser, cn, Tile } from "@bittery/ui";
 import {
 	type FormEvent,
 	useEffect,
+	useId,
+	useRef,
 	useState,
 	useSyncExternalStore,
 } from "react";
+import { FaceSign } from "@/look/vault";
 import { useIsOpenedByApp, useIsReadable } from "@/window/app";
+import { ChosenRow } from "@/window/chosen-row";
+import { Asking } from "@/window/frame";
+import { MasterPassword } from "@/window/master-password";
 import { OpenInApp } from "@/window/open-in-app";
+import { useShownItems } from "@/window/shown-items";
 import type {
 	AskedPasskey,
 	PasskeyDecision,
@@ -65,7 +65,7 @@ export function openQuestion(
 
 type Client = Pick<
 	RuntimeClient,
-	"session" | "findPasskeys" | "findPasskeyPlaces" | "quickUnlock"
+	"session" | "items" | "findPasskeys" | "findPasskeyPlaces" | "quickUnlock"
 >;
 
 export function PasskeyQuestionPage({
@@ -93,7 +93,9 @@ export function PasskeyQuestionPage({
 	const isOpenedByApp = useIsOpenedByApp(toUnlock);
 	const canDecide = useIsReadable();
 	const [chosen, setChosen] = useState(0);
-	const [password, setPassword] = useState("");
+	/** Nothing but the browser holds what is written here, and only until it is sent. */
+	const password = useRef<HTMLInputElement>(null);
+	const hintId = useId();
 	const [error, setError] = useState<string>();
 	const [isBusy, setIsBusy] = useState(false);
 	const asksForPassword = isLocked ? !isOpenedByApp : question.mustVerify;
@@ -111,21 +113,27 @@ export function PasskeyQuestionPage({
 	const submit = async (event: FormEvent) => {
 		event.preventDefault();
 		if (isBusy || !canDecide || isOpenedByApp) return;
+		const masterPassword = password.current?.value ?? "";
+		if (asksForPassword && masterPassword === "")
+			return setError(m.master_password_missing());
 		setError(undefined);
 		if (toUnlock === undefined) {
 			if (choice === undefined) return;
 			setIsBusy(true);
-			const masterPassword = question.mustVerify ? password : null;
-			return decide({ type: "choose", choice, masterPassword });
+			return decide({
+				type: "choose",
+				choice,
+				masterPassword: question.mustVerify ? masterPassword : null,
+			});
 		}
 		setIsBusy(true);
 		try {
 			await client.quickUnlock({
 				accountId: toUnlock.accountId,
-				masterPassword: password,
+				masterPassword,
 			});
 			// The same password proves the person to the website, right after.
-			if (!question.mustVerify) setPassword("");
+			if (!question.mustVerify && password.current) password.current.value = "";
 		} catch (error) {
 			setError(errorText(error));
 		} finally {
@@ -134,6 +142,21 @@ export function PasskeyQuestionPage({
 	};
 
 	const host = new URL(origin).host;
+	const { vaultOf, addressOf } = useShownItems(
+		client,
+		openAccounts.map(({ accountId }) => accountId),
+	);
+	/** Only of a login that is there already. The Server would learn of any other website. */
+	const picture = (() => {
+		const owner = accounts.find(
+			({ accountId }) => accountId === choice?.accountId,
+		);
+		const address = choice && addressOf(choice);
+		if (!address || !owner?.displayIdentity || owner.hidesWebsiteIcons)
+			return null;
+		const { serverUrl, pictureKey } = owner.displayIdentity;
+		return getFaviconUrl(address, serverUrl, pictureKey);
+	})();
 	const all = choices ?? [];
 	/** The Vault, and what tells it from another line that would look the same. */
 	const noteOf = ({
@@ -165,106 +188,109 @@ export function PasskeyQuestionPage({
 			choice.itemId || isUse
 				? choice.userName || choice.title
 				: m.ext_passkey_ask_new_login(),
-		note: noteOf(choice),
+		detail: noteOf(choice),
+		sign: <FaceSign vault={vaultOf(choice)} look="tile" />,
+		isTall: true,
 	});
 	const options = all.map(line);
 	const word = isUse ? m.ext_passkey_ask_account() : m.ext_passkey_ask_place();
 	const isEmpty = !isLocked && choices?.length === 0;
 
+	const act = isLocked
+		? m.auth_unlock_action_unlock()
+		: isUse
+			? m.vaults_signed_out_action_sign_in()
+			: m.vaults_detail_items_form_action_create();
+	const isReady = !isBusy && canDecide && (isLocked || choice !== undefined);
+	const hint = asksForPassword
+		? isLocked
+			? accounts.length > 1 && toUnlock.displayIdentity?.email
+			: m.ext_passkey_ask_verify()
+		: !isUse && !isLocked && m.ext_passkey_ask_after();
+	const below = error ?? hint;
+	const quiet = "text-balance text-ink-soft";
+
 	return (
-		<form onSubmit={submit} className="flex flex-col gap-3 p-4">
-			<header className="flex items-center gap-3">
-				<Tile name={host} sign={<IconPasskey />} />
-				<div className="min-w-0">
-					<h1 className="font-strong text-value">
-						{isUse ? m.ext_passkey_ask_use() : m.ext_passkey_ask_create()}
-					</h1>
-					<p className="break-all text-ink-soft text-small">{host}</p>
-				</div>
-			</header>
-			{options.length > 0 && !isLocked && (
-				<Field label={word}>
-					<Chooser
-						title={word}
-						ask={word}
-						options={options}
-						value={String(chosen)}
-						onChoose={(value) => setChosen(Number(value))}
-						trigger={<ChosenField label={word} choice={options[chosen]} />}
+		<form onSubmit={submit}>
+			<Asking
+				picture={
+					<Tile
+						name={host.replace(/^www\./, "")}
+						picture={picture}
+						className="size-16 text-secret"
 					/>
-				</Field>
-			)}
-			{isEmpty && (
-				<p className="text-ink-soft text-small">
-					{isUse ? m.ext_passkey_ask_none() : m.ext_passkey_ask_no_place()}
-				</p>
-			)}
-			{isOpenedByApp && (
-				<OpenInApp account={toUnlock}>
-					{(text, buttons) => (
-						<>
-							<p className="text-ink-soft text-small">{text}</p>
-							{buttons}
-						</>
+				}
+				title={isUse ? m.ext_passkey_ask_use() : m.ext_passkey_ask_create()}
+				host={host}
+			>
+				<div className="grid gap-3">
+					{options.length > 0 && !isLocked && (
+						<Chooser
+							title={word}
+							ask={word}
+							options={options}
+							value={String(chosen)}
+							onChoose={(value) => setChosen(Number(value))}
+							trigger={<ChosenRow label={word} choice={options[chosen]} />}
+						/>
 					)}
-				</OpenInApp>
-			)}
-			{asksForPassword && !isEmpty && (
-				<Field
-					label={m.master_password()}
-					hint={
-						isLocked
-							? accounts.length > 1
-								? toUnlock.displayIdentity?.email
-								: undefined
-							: m.ext_passkey_ask_verify()
-					}
-					error={error}
-				>
-					<SecretInput
-						autoFocus
-						// To unlock the browser may help. To prove who sits here somebody has to type it.
-						autoComplete={isLocked ? "current-password" : "new-password"}
-						value={password}
-						onValueChange={setPassword}
-					/>
-				</Field>
-			)}
-			{!isUse && !isLocked && !isEmpty && (
-				<p className="text-ink-soft text-small">{m.ext_passkey_ask_after()}</p>
-			)}
-			<footer className="flex items-center gap-1">
-				<Button
-					variant="quiet"
-					size="big"
-					className="mr-auto"
-					onClick={() => decide({ type: "browser" })}
-				>
-					{m.ext_passkey_ask_other_device()}
-				</Button>
-				<Button variant="quiet" size="big" onClick={onCancel}>
-					{m.ext_passkey_cancel()}
-				</Button>
-				{!isEmpty && !isOpenedByApp && (
-					<Button
-						type="submit"
-						variant="main"
-						size="big"
-						disabled={
-							isBusy ||
-							!canDecide ||
-							(asksForPassword && password === "") ||
-							(!isLocked && choice === undefined)
-						}
+					{isEmpty && (
+						<p className={cn(quiet, "-mt-1")}>
+							{isUse ? m.ext_passkey_ask_none() : m.ext_passkey_ask_no_place()}
+						</p>
+					)}
+					{isOpenedByApp && (
+						<OpenInApp account={toUnlock}>
+							{(text, buttons) => (
+								<>
+									<p className={cn(quiet, "-mt-1 mb-1.5")}>{text}</p>
+									{buttons}
+								</>
+							)}
+						</OpenInApp>
+					)}
+					{asksForPassword && !isEmpty && (
+						<MasterPassword
+							ref={password}
+							autoFocus
+							// To unlock the browser may help. To prove who sits here somebody has to type it.
+							autoComplete={isLocked ? "current-password" : "new-password"}
+							aria-describedby={below ? hintId : undefined}
+							onInput={() => setError(undefined)}
+							action={act}
+							isWrong={error !== undefined}
+							isReady={isReady}
+						/>
+					)}
+					{!asksForPassword && !isEmpty && !isOpenedByApp && (
+						<Button
+							type="submit"
+							variant="main"
+							size="wide"
+							disabled={!isReady}
+						>
+							{act}
+						</Button>
+					)}
+				</div>
+				{below && !isEmpty && !isOpenedByApp && (
+					<p
+						id={hintId}
+						role={error ? "alert" : undefined}
+						className={cn("mt-2.5", quiet, error && "text-danger-ink")}
 					>
-						{isLocked
-							? m.auth_unlock_action_unlock()
-							: isUse
-								? m.vaults_signed_out_action_sign_in()
-								: m.vaults_detail_items_form_action_create()}
-					</Button>
+						{below}
+					</p>
 				)}
-			</footer>
+				<footer className="mt-3 flex flex-wrap justify-center gap-1">
+					<Button variant="quiet" onClick={() => decide({ type: "browser" })}>
+						{m.ext_passkey_ask_other_device()}
+					</Button>
+					<Button variant="quiet" onClick={onCancel}>
+						{m.ext_passkey_cancel()}
+					</Button>
+				</footer>
+			</Asking>
 		</form>
 	);
 }

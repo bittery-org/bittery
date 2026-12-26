@@ -15,7 +15,7 @@ const writing =
 /** For the field and for its painted copy, so that both break their lines at the same letters. */
 const wrapping = cn(
 	writing,
-	"col-start-1 row-start-1 min-h-9 whitespace-pre-wrap py-2 pr-10 pl-3 leading-5 [overflow-wrap:anywhere] phone:min-h-11 phone:py-2.75 phone:pr-12 phone:pl-4 phone:leading-5.5",
+	"col-start-1 row-start-1 min-h-9 whitespace-pre-wrap py-2 pr-10 pl-(--secret-edge,0.75rem) leading-5 [overflow-wrap:anywhere] phone:min-h-11 phone:py-2.75 phone:pr-12 phone:pl-4 phone:leading-5.5",
 	"phone:group-data-word-inside/field:min-h-14 phone:group-data-word-inside/field:pt-6.75 phone:group-data-word-inside/field:pb-1.75",
 	"group-data-tall/field:min-h-14 group-data-tall/field:pt-7 group-data-tall/field:pb-2 group-data-tall/field:pl-4",
 );
@@ -92,7 +92,7 @@ export function SecretInput({
 					onValueChange={onValueChange}
 					className={cn(
 						writing,
-						"pr-10 placeholder:font-sans placeholder:text-row phone:pr-12",
+						"pr-10 pl-(--secret-edge,0.75rem) placeholder:font-sans placeholder:text-row phone:pr-12",
 						hasDots && "text-transparent caret-ink",
 						className,
 					)}
@@ -104,7 +104,7 @@ export function SecretInput({
 					aria-hidden
 					className={cn(
 						writing,
-						"pointer-events-none absolute inset-0 flex items-center px-3 phone:px-4 phone:group-data-word-inside/field:pt-5 group-data-tall/field:px-4 group-data-tall/field:pt-5",
+						"pointer-events-none absolute inset-0 flex items-center px-(--secret-edge,0.75rem) phone:px-4 phone:group-data-word-inside/field:pt-5 group-data-tall/field:px-4 group-data-tall/field:pt-5",
 					)}
 				>
 					{/* One dot for each sign, as wide as a sign of this writing is. */}

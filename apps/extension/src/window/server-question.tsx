@@ -4,6 +4,7 @@
  */
 
 import type { LoginForPage } from "@bittery/client-runtime/client";
+import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
 import {
 	Button,
@@ -25,6 +26,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { FaceSign } from "@/look/vault";
 import {
 	type FromServerWindow,
 	SERVER_WINDOW_PORT,
@@ -33,6 +35,9 @@ import {
 } from "@/runtime/server-messages";
 import { connectToRuntime } from "@/runtime/wake";
 import { useIsReadable } from "./app";
+import { ChosenRow } from "./chosen-row";
+import { Asking } from "./frame";
+import { useShownItems } from "./shown-items";
 import { NoEncryption } from "./warnings";
 
 export interface OpenServerQuestion {
@@ -79,10 +84,16 @@ function Choose({ logins, onAnswer, ...about }: Props<"choose">) {
 	const { m } = useI18n();
 	const [chosen, setChosen] = useState(0);
 	const [byItself, setByItself] = useState(false);
+	const { vaultOf } = useShownItems(
+		useRuntimeClient(),
+		logins.map(({ accountId }) => accountId),
+	);
 	const options = logins.map((login, at) => ({
 		value: String(at),
 		label: login.userName || login.title,
-		note: noteOf(login, logins),
+		detail: noteOf(login, logins),
+		sign: <FaceSign vault={vaultOf(login)} look="tile" />,
+		isTall: true,
 	}));
 	return (
 		<Card
@@ -95,20 +106,19 @@ function Choose({ logins, onAnswer, ...about }: Props<"choose">) {
 			onAct={() => onAnswer({ type: "choose", login: chosen, byItself })}
 			onAnswer={onAnswer}
 		>
-			<Field label={m.server_login()}>
-				<Chooser
-					title={m.server_login()}
-					ask={m.server_login()}
-					options={options}
-					value={String(chosen)}
-					onChoose={(value) => setChosen(Number(value))}
-					trigger={
-						<ChosenField label={m.server_login()} choice={options[chosen]} />
-					}
-				/>
-			</Field>
+			<Chooser
+				title={m.server_login()}
+				ask={m.server_login()}
+				options={options}
+				value={String(chosen)}
+				onChoose={(value) => setChosen(Number(value))}
+				trigger={
+					<ChosenRow label={m.server_login()} choice={options[chosen]} />
+				}
+			/>
 			{about.hasEncryption && (
 				<Option
+					className="mt-3"
 					label={m.server_by_itself()}
 					isOn={byItself}
 					onChange={setByItself}
@@ -134,9 +144,10 @@ function New({ places, suggested, refused, onAnswer, ...about }: Props<"new">) {
 	const [password, setPassword] = useState("");
 	const [saves, setSaves] = useState(refused?.saves ?? places.length > 0);
 	const [place, setPlace] = useState(refused?.place ?? suggested);
-	const options = places.map(({ name, people }, at) => ({
+	const options = places.map(({ name, vault, people }, at) => ({
 		value: String(at),
 		label: name,
+		sign: <FaceSign vault={vault} className="size-3.75" />,
 		note: people === 1 ? m.vault_only_you() : m.vault_people({ count: people }),
 	}));
 	return (
@@ -151,7 +162,7 @@ function New({ places, suggested, refused, onAnswer, ...about }: Props<"new">) {
 			onAct={() => onAnswer({ type: "new", username, password, saves, place })}
 			onAnswer={onAnswer}
 		>
-			<Field label={m.item_step_username()}>
+			<Field label={m.item_step_username()} isTall>
 				<Input
 					name="username"
 					autoFocus={refused === null}
@@ -161,7 +172,7 @@ function New({ places, suggested, refused, onAnswer, ...about }: Props<"new">) {
 					onValueChange={setUsername}
 				/>
 			</Field>
-			<Field label={m.item_step_password()}>
+			<Field label={m.item_step_password()} isTall>
 				<SecretInput
 					name="password"
 					autoFocus={refused !== null}
@@ -174,7 +185,7 @@ function New({ places, suggested, refused, onAnswer, ...about }: Props<"new">) {
 				<>
 					<Option label={m.server_save()} isOn={saves} onChange={setSaves} />
 					{saves && (
-						<Field label={m.vault()}>
+						<Field label={m.vault()} isTall>
 							<Chooser
 								title={m.vault()}
 								ask={m.save_where()}
@@ -210,15 +221,16 @@ function Refused({ login, onAnswer, ...about }: Props<"refused">) {
 			onAnswer={onAnswer}
 		>
 			{login.canAddAddress && (
-				<Field label={m.server_new_password()}>
-					<SecretInput
-						name="password"
-						autoFocus
-						autoComplete="off"
-						value={password}
-						onValueChange={setPassword}
-					/>
-				</Field>
+				<SecretInput
+					name="password"
+					aria-label={m.server_new_password()}
+					placeholder={m.server_new_password()}
+					autoFocus
+					autoComplete="off"
+					value={password}
+					onValueChange={setPassword}
+					className="h-wide rounded-[calc(var(--spacing-wide)/2)] py-2.75 text-value placeholder:text-value"
+				/>
 			)}
 		</Card>
 	);
@@ -267,52 +279,46 @@ function Card({
 		onAct();
 	};
 	return (
-		<form
-			onSubmit={submit}
-			data-testid="server-question"
-			className="flex flex-col gap-3 p-4"
-		>
-			<header className="flex items-center gap-3">
-				<Tile name={host} sign={<IconGlobe />} />
-				<div className="min-w-0">
-					<h1 className="font-strong text-value">{title}</h1>
-					<p className="break-all text-ink-soft text-small">{host}</p>
-				</div>
-			</header>
-			<p
-				role={isAlert ? "alert" : undefined}
-				className={cn("text-small", !isAlert && "text-ink-soft")}
+		<form onSubmit={submit} data-testid="server-question">
+			<Asking
+				picture={<Tile name="" sign={<IconGlobe />} className="size-16" />}
+				title={title}
+				host={host}
+				text={
+					<>
+						<p role={isAlert ? "alert" : undefined}>{text}</p>
+						{realm && (
+							<p className="mt-1 max-w-full truncate text-small">
+								{m.server_realm({ realm })}
+							</p>
+						)}
+					</>
+				}
 			>
-				{text}
-			</p>
-			{realm && (
-				<p className="-mt-2 truncate text-ink-quiet text-small">
-					{m.server_realm({ realm })}
-				</p>
-			)}
-			{!hasEncryption && <NoEncryption />}
-			{children}
-			<footer className="flex items-center gap-1">
-				<Button
-					variant="quiet"
-					size="big"
-					className="mr-auto -ml-3"
-					onClick={() => onAnswer({ type: "browser" })}
-				>
-					{m.server_in_browser()}
-				</Button>
+				<div className="grid gap-2 text-left [--secret-edge:1.125rem]">
+					{!hasEncryption && <NoEncryption />}
+					{children}
+				</div>
 				{action !== null && (
 					<Button
 						type="submit"
 						variant={isSuggested ? "main" : "normal"}
-						size="big"
+						size="wide"
 						ref={button}
 						disabled={isBusy || !isReadable || !isReady}
+						className="mt-3"
 					>
 						{action}
 					</Button>
 				)}
-			</footer>
+				<Button
+					variant="quiet"
+					className="mt-3 self-center"
+					onClick={() => onAnswer({ type: "browser" })}
+				>
+					{m.server_in_browser()}
+				</Button>
+			</Asking>
 		</form>
 	);
 }
@@ -321,18 +327,23 @@ function Option({
 	label,
 	isOn,
 	onChange,
+	className,
 }: {
 	label: string;
 	isOn: boolean;
 	onChange: (isOn: boolean) => void;
+	className?: string;
 }) {
 	const id = useId();
 	return (
 		<label
 			htmlFor={id}
-			className="flex min-h-8 items-center justify-between gap-3 text-small"
+			className={cn(
+				"flex items-center gap-3 py-1 pr-2 pl-3 text-small leading-4.5",
+				className,
+			)}
 		>
-			{label}
+			<span className="flex-1">{label}</span>
 			<Switch id={id} checked={isOn} onCheckedChange={onChange} />
 		</label>
 	);
