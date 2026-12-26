@@ -402,7 +402,10 @@ async function open(): Promise<void> {
 			fill: () => {
 				mine.isUnwanted = true;
 				void fillFrom(mine).then(
-					(isFilled) => showFilled(mine, isFilled),
+					// Whoever fills in stands in the last of the fields afterwards.
+					(isFilled) => {
+						if (place?.field.value) showFilled(place, isFilled);
+					},
 					() => {},
 				);
 			},
