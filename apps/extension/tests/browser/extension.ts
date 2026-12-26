@@ -182,9 +182,11 @@ export async function pressAway(page: Page, key: string): Promise<void> {
 	await gone;
 }
 
+/** A window that has just opened does not know its Account yet. */
 export async function openWindow(): Promise<Page> {
 	const page = await browser.newPage();
 	await page.goto(windowUrl);
+	await expect.poll(() => session(page)).not.toBe("loading");
 	return page;
 }
 
@@ -353,11 +355,12 @@ export function signingIn(page: Page, helper: Page) {
 			await button.click();
 		},
 		/** The names and passwords of the logins that are called like this. */
-		saved: async (title = "Kornblume") =>
-			helper.evaluate(
-				async ({ accountId, title }) => {
+		saved: async (title = "Kornblume") => {
+			await expectItems(helper);
+			return helper.evaluate(
+				({ accountId, title }) => {
 					const items = window.client.items(accountId).getSnapshot();
-					if (items.state !== "ready") return "not loaded";
+					if (items.state !== "ready") throw new Error("nothing is here");
 					return items.value.items.flatMap(({ data, deletedAt }) =>
 						data.category === "login" && data.data.title === title && !deletedAt
 							? [[data.data.username, data.data.password]]
@@ -365,6 +368,7 @@ export function signingIn(page: Page, helper: Page) {
 					);
 				},
 				{ accountId: await accountId(helper), title },
-			),
+			);
+		},
 	};
 }
