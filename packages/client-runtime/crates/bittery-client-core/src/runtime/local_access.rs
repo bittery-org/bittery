@@ -27,20 +27,22 @@ impl Runtime {
         master_password: &str,
         cancellation: &RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
-        self.unlock_with(account_id, master_password, true, cancellation)
+        let begun = self.until_lock(&account_id)?.cancellation();
+        self.unlock_with(account_id, begun, master_password, true, cancellation)
             .await
     }
 
-    /// `is_asked` is false for an Account that only opens along with another one.
+    /// `begun` is from the moment when somebody asked for it, and a Lock since then wins. `is_asked` is false for an
+    /// Account that only opens along with another one.
     async fn unlock_with(
         &self,
         account_id: AccountId,
+        begun: RequestCancellation,
         master_password: &str,
         is_asked: bool,
         cancellation: &RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
         self.ensure_open()?;
-        let begun = self.until_lock(&account_id)?.cancellation();
         self.until_locks_are_stored(&account_id).await;
         // This tab may have slept through a Lock. Only that one may come before the unlock.
         let slept_through = self.follow_other_tabs(&account_id).await?;
@@ -129,10 +131,11 @@ impl Runtime {
                 Ok(begun) if begun.is_cancelled() => Err(ended_meanwhile()),
                 // They only come along. If the first one is locked again, somebody has left meanwhile.
                 Ok(_) if self.unlocked_accounts().is_empty() => Err(ended_meanwhile()),
-                Ok(_) => match self.fits_here(&account_id, master_password).await {
+                Ok(begun) => match self.fits_here(&account_id, master_password).await {
                     Ok(()) => {
                         let unlock = self.unlock_with(
                             account_id.clone(),
+                            begun,
                             master_password,
                             false,
                             cancellation,

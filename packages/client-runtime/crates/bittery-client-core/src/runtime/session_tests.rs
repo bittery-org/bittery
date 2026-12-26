@@ -747,6 +747,53 @@ async fn the_other_accounts_only_open_along_with_one_that_is_open() {
     assert_eq!(device.runtime.unlocked_accounts().len(), 2);
 }
 
+/// Each of its steps takes a moment, and somebody can leave at any of them.
+#[cfg(feature = "mobile")]
+#[tokio::test]
+async fn no_other_account_opens_after_leaving_the_app_whenever_that_was() {
+    let mut is_over = false;
+    for step in 0.. {
+        let other = server();
+        let device = TestRuntime::start_with_two_accounts(&server(), &other).await;
+        device.request(timeout(account(), 0)).await.unwrap();
+        device.use_the_page().await;
+        let locked = RuntimeRequest::Lock {
+            account_id: other_account(),
+        };
+        device.request(locked).await.unwrap();
+        device.settle().await;
+        let steps = &device.server.steps;
+        steps.hold_one_after(step);
+        let along = RuntimeRequest::QuickUnlockAccounts {
+            account_ids: vec![other_account()],
+            master_password: PASSWORD.into(),
+        };
+        let mut opening = device.begin(along, None);
+        tokio::select! {
+            _ = &mut opening => is_over = true,
+            () = steps.reached() => {}
+        }
+        if is_over {
+            assert!(step > 3, "it was stopped nowhere");
+            break;
+        }
+        let left = RuntimeRequest::AppLeft {
+            awaits_answer: false,
+        };
+        let leaving = device.begin(left, None);
+        for _ in 0..20 {
+            tokio::task::yield_now().await;
+        }
+        steps.go_on();
+        soon("leaving", leaving).await.unwrap().unwrap();
+        let _ = soon("the other Account", opening).await;
+        assert!(
+            device.runtime.unlocked_accounts().is_empty(),
+            "left at step {step}"
+        );
+    }
+}
+
 #[cfg(feature = "mobile")]
 #[tokio::test]
 async fn whoever_chose_minutes_finds_open_what_they_were_opening_when_they_left() {
