@@ -306,11 +306,14 @@ function useChoices(
 	{ origin, question }: AskedPasskey,
 	openAccounts: number,
 ): PasskeyChoice[] | undefined {
-	const [choices, setChoices] = useState<PasskeyChoice[]>();
+	const [found, setFound] = useState<{
+		in: number;
+		choices: PasskeyChoice[];
+	}>();
 	useEffect(() => {
-		if (openAccounts === 0) return setChoices(undefined);
+		if (openAccounts === 0) return setFound(undefined);
 		const { rpId } = question;
-		const found =
+		const search =
 			question.kind === "use"
 				? client.findPasskeys({ origin, rpId, allowed: question.allowed })
 				: client.findPasskeyPlaces({
@@ -319,13 +322,13 @@ function useChoices(
 						userName: question.userName,
 					});
 		let isCurrent = true;
-		found.then(
-			(choices) => isCurrent && setChoices(choices),
-			() => isCurrent && setChoices([]),
-		);
+		const say = (choices: PasskeyChoice[]) =>
+			isCurrent && setFound({ in: openAccounts, choices });
+		search.then(say, () => say([]));
 		return () => {
 			isCurrent = false;
 		};
 	}, [client, origin, question, openAccounts]);
-	return choices;
+	// With one more Account open nobody knows yet, and what is written in the window has to stay.
+	return found?.in === openAccounts ? found.choices : undefined;
 }
