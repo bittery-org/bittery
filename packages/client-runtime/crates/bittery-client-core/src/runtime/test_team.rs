@@ -27,7 +27,7 @@ pub(super) struct Person {
     pub(super) id: String,
     pub(super) public_key: String,
     role: String,
-    waits_for: Vec<Value>,
+    pub(super) waits_for: Vec<Value>,
 }
 
 impl TestServer {

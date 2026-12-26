@@ -339,6 +339,20 @@ async fn words(device: &TestRuntime, user_id: Option<&str>) -> Result<KeyWords, 
     }
 }
 
+/// The Server fills a page with up to 4 MiB. That happens where many people wait for many Vaults.
+#[tokio::test]
+async fn a_page_of_people_may_be_as_large_as_the_server_makes_it() {
+    let device = device().await;
+    for number in 0..97 {
+        device.server.add_person(&format!("person-{number}"));
+    }
+    let wish = serde_json::json!({ "vaultId": "a", "role": "member" });
+    for person in &mut device.server.state().team.people {
+        person.waits_for = vec![wish.clone(); 700];
+    }
+    assert_eq!(refused(&device, give(&["karla"], &["a"])).await, []);
+}
+
 #[tokio::test]
 async fn both_sides_see_the_same_eight_words() {
     let device = device().await;
