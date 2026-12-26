@@ -210,10 +210,7 @@ function parseCsvExport(text: string): ImportPreview {
 			resolvedCategory === "secure-note"
 				? {
 						title,
-						// `note` is required for secure notes; `notes` mirrors it so
-						// the generic notes surface stays populated too.
 						note: notes,
-						...(notes ? { notes } : {}),
 						...(customFields.length > 0 ? { customFields } : {}),
 					}
 				: {
@@ -425,7 +422,6 @@ function parseJsonExport(text: string): ImportPreview {
 				data = {
 					title,
 					note: notes,
-					...(notes ? { notes } : {}),
 					...(customFields.length > 0 ? { customFields } : {}),
 				};
 				break;

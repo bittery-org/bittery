@@ -1,7 +1,7 @@
 use crate::{
     protocol::Incarnation,
     server_address::{whole_address, DoorSecret},
-    wire::map_only_serde,
+    wire::{map_only_serde, secret_json},
     AccountId, RuntimeError, RuntimeErrorCode,
 };
 use async_trait::async_trait;
@@ -860,23 +860,6 @@ fn require_non_empty(value: &str, field: &str) -> Result<(), RuntimeError> {
     Ok(())
 }
 
-fn serialize_sensitive_json<T>(
-    value: &T,
-    failure_message: &'static str,
-) -> Result<String, RuntimeError>
-where
-    T: Serialize,
-{
-    let mut bytes = Zeroizing::new(Vec::new());
-    serde_json::to_writer(&mut *bytes, value)
-        .map_err(|_| RuntimeError::invariant(failure_message))?;
-    String::from_utf8(std::mem::take(&mut *bytes)).map_err(|error| {
-        let mut bytes = error.into_bytes();
-        bytes.zeroize();
-        RuntimeError::invariant(failure_message)
-    })
-}
-
 #[derive(Clone, PartialEq, Eq, Serialize, Zeroize, ZeroizeOnDrop)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(
@@ -1676,10 +1659,9 @@ impl PlatformStorage {
     {
         let area = target.area(self.session_survives_restart);
         let key = target.key()?;
-        let serialized = serialize_sensitive_json(
-            document,
-            "platform storage document could not be serialized",
-        )?;
+        let serialized = secret_json(document).map_err(|_| {
+            RuntimeError::invariant("platform storage document could not be serialized")
+        })?;
         self.expect_done(PlatformStorageRequest::Set {
             area,
             key,
@@ -1729,10 +1711,10 @@ impl PlatformStorage {
         &self,
         request: PlatformStorageRequest,
     ) -> Result<PlatformStorageResponse, RuntimeError> {
-        let request_json = Zeroizing::new(serialize_sensitive_json(
-            &request,
-            "platform storage request could not be serialized",
-        )?);
+        let request_json = secret_json(&request).map_err(|_| {
+            RuntimeError::invariant("platform storage request could not be serialized")
+        })?;
+        let request_json = Zeroizing::new(request_json);
         let response_json = self.executor.invoke(request_json).await?;
         serde_json::from_str(&response_json)
             .map_err(|_| RuntimeError::invariant("platform storage returned an invalid response"))

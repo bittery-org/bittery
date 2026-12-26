@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
 import { m } from "@bittery/i18n/paraglide/messages";
+import type { SharedItemPayload } from "@bittery/shared/types";
 import JSZip from "jszip";
+import { draftOf, itemDataOf } from "../items/entry/draft";
+import { mergeRuntimeItemDraft } from "../runtime/use-runtime-item-mutations";
+import { rowsOf } from "../shared-link/shared-rows";
 import type { ImportProviderId } from "./formats";
 import { warningText } from "./import-texts";
 import { readExport } from "./read-export";
@@ -405,5 +409,41 @@ test("files do not come along, and each of them is named, however large it is", 
 		expect(words).toContain("Shop");
 		expect(words).toContain("contract.pdf");
 		expect(words).toContain("film.mov");
+	}
+});
+
+test("a link shows of a note that came along and was changed since only what stands there now", async () => {
+	const table = csv(
+		BITWARDEN,
+		"Home",
+		"",
+		"note",
+		"Shop",
+		"Before",
+		"",
+		"0",
+		"",
+		"",
+		"",
+		"",
+	);
+	const exports = await Promise.all([
+		read("bitwarden", "own.csv", table),
+		bitwardenJson({ type: 2, notes: "Before" }),
+	]);
+	const { data } = await read1Password("003", { notesPlain: "Before" });
+	const notes = [...exports.map(({ items: [item] }) => item?.data), data];
+	expect(notes).toHaveLength(3);
+	for (const data of notes) {
+		const form = draftOf("secure-note", "home", data as never);
+		const written = itemDataOf({
+			...form,
+			text: { ...form.text, note: "After" },
+		});
+		const projection = { data: { category: "secure-note", data } };
+		const changed = mergeRuntimeItemDraft(projection as never, written);
+		const shared = { ...changed.data, category: "secure-note" };
+		const rows = rowsOf(shared as SharedItemPayload, null, m);
+		expect(rows.map(({ value }) => value)).toEqual(["After"]);
 	}
 });

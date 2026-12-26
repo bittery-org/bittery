@@ -81,6 +81,7 @@ mock.module("../frame/leaving", () => ({
 		warning = now?.text ?? "";
 		asked(now?.title ?? null);
 	},
+	useLeave: () => (go: () => void) => go(),
 }));
 mock.module("./share-preview", () => ({
 	SharePreview: ({ item }: { item: Item }) => (
@@ -101,7 +102,13 @@ afterEach(() => {
 
 let more: Partial<Item> = {};
 const item = (id: string) =>
-	({ id, accountId: "account", title: id, ...more }) as unknown as Item;
+	({
+		id,
+		accountId: "account",
+		title: id,
+		projection: { editGuard: { contentId: JSON.stringify(more) } },
+		...more,
+	}) as unknown as Item;
 /** The page with one card, which shows the Item, or the form to share it. */
 const page = () => (
 	<CreatedLinkProvider>
@@ -296,6 +303,34 @@ test("a link that failed is made again, and none of the others", async () => {
 		"mila@example.org",
 		"tom@example.org",
 	]);
+});
+
+test("nobody gets a link to something else than the preview shows, but a new share of what is there now", async () => {
+	more = { password: "as shared" } as Partial<Item>;
+	let isBroken = true;
+	createShare.mockImplementation(async (input) => {
+		const { allowedEmail: email = "" } = (
+			input as { draft: { allowedEmail?: string } }
+		).draft;
+		if (email.startsWith("tom") && isBroken) throw new Error("no answer");
+		return linkFor(email);
+	});
+	const { rerender } = render(page());
+	askForPeople("lisa@example.org tom@example.org,");
+	submit();
+	await act(async () => {});
+	isBroken = false;
+	more = { password: "a new one" } as Partial<Item>;
+	rerender(page());
+	expect(screen.queryByRole("button", { name: "share_again" })).toBeNull();
+
+	fireEvent.click(screen.getByRole("button", { name: "share_anew" }));
+	expect(askedFor()).toEqual(["lisa@example.org", "tom@example.org"]);
+	submit();
+	await act(async () => {});
+	expect(askedFor().slice(2)).toEqual(["tom@example.org"]);
+	expect(shownLink()).toBe("https://share.test/tom@example.org#key");
+	expect(screen.getByTestId("preview").textContent).toBe("a new one");
 });
 
 test("whoever shares right after a change that was refused reads that nothing was shared", async () => {

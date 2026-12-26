@@ -38,7 +38,7 @@ import type { ImportProgress, ImportReport } from "./import-run";
 import { warningText } from "./import-texts";
 import { providerMark } from "./provider-marks";
 import type { FoundExport, FoundVault } from "./read-export";
-import type { Targets } from "./use-import";
+import type { Rest, Targets } from "./use-import";
 
 /** ".json or .csv" */
 const endingsOf = (id: ImportProviderId) =>
@@ -288,6 +288,7 @@ export function Found({
 						<Target
 							key={vault.id}
 							vault={vault}
+							count={vault.items.length}
 							vaultId={targets[vault.id] ?? null}
 							onChange={(vaultId) => onTarget(vault.id, vaultId)}
 						/>
@@ -329,10 +330,13 @@ const NEW = "new";
 
 function Target({
 	vault,
+	count,
 	vaultId,
 	onChange,
 }: {
 	vault: FoundVault;
+	/** So many Items go there. */
+	count: number;
 	vaultId: string | null;
 	onChange: (vaultId: string | null) => void;
 }) {
@@ -343,7 +347,6 @@ function Target({
 		...useVaultChoices(sortedVaults.filter(({ writable }) => writable)),
 	];
 	const value = vaultId ?? NEW;
-	const count = vault.items.length;
 	return (
 		<li
 			data-testid="import-vault"
@@ -418,6 +421,9 @@ export function Running({
 	progress: { name, done, total, isHandedOver },
 	isHeld,
 	isFromBefore = false,
+	rests = [],
+	targets,
+	onTarget,
 	onHold,
 	onGoOn,
 	onStartOver,
@@ -425,6 +431,9 @@ export function Running({
 	progress: ImportProgress;
 	isHeld: boolean;
 	isFromBefore?: boolean;
+	rests?: readonly Rest[];
+	targets: Targets;
+	onTarget: (sourceId: string, vaultId: string | null) => void;
 	onHold: () => void;
 	onGoOn: () => void;
 	onStartOver: () => void;
@@ -464,6 +473,22 @@ export function Running({
 								: m.import_running_text()}
 				</small>
 			</div>
+			{isHeld && rests.length > 0 && (
+				<>
+					<SettingText role="status">{m.import_target_changed()}</SettingText>
+					<Lines className={longLines}>
+						{rests.map(({ vault, count }) => (
+							<Target
+								key={vault.id}
+								vault={vault}
+								count={count}
+								vaultId={targets[vault.id] ?? null}
+								onChange={(vaultId) => onTarget(vault.id, vaultId)}
+							/>
+						))}
+					</Lines>
+				</>
+			)}
 			<SettingEnd>
 				{isFromBefore && (
 					<Button

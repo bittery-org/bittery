@@ -41,7 +41,7 @@ import kotlinx.coroutines.launch
 /** Each gets a link of its own, and the Server makes 50 a day for one person. */
 const val MOST_ADDRESSES = 20
 
-val EMAIL = Regex("[^\\s@]+@[^\\s@]+\\.[^\\s@.]+")
+val EMAIL = Regex("[^\\s@<>]+@[^\\s@<>]+\\.[^\\s@.<>]+")
 
 /**
  * The addresses in what somebody has written or pasted, and the rest of it: separated by commas, spaces or lines, and also
@@ -50,18 +50,31 @@ val EMAIL = Regex("[^\\s@]+@[^\\s@]+\\.[^\\s@.]+")
 fun addressesIn(text: String): Pair<List<String>, List<String>> {
 	val found = mutableListOf<String>()
 	val rest = mutableListOf<String>()
-	// In quotes stands only a name. Where semicolons separate people, a comma belongs to a name as well.
-	for (person in text.replace(Regex("\"[^\"]*\""), " ").split(if (';' in text) ';' else ',', '\n', '\t')) {
-		val inBrackets = Regex("<([^<>]*)>").find(person)?.let { listOf(it.groupValues[1].trim()) }
-		val words = inBrackets ?: person.split(Regex("[\\s,]+")).filter(String::isNotEmpty)
-		val (right, wrong) = words.partition { EMAIL.matches(it.withoutMailto()) }
-		found += right.map { it.withoutMailto().lowercase() }
-		if (wrong.isNotEmpty()) rest += wrong.joinToString(" ")
+	/** Takes the addresses out of these words, and answers with the others. */
+	fun others(words: List<String>): List<String> {
+		val (right, wrong) = words.partition { EMAIL.matches(it.bare()) }
+		found += right.map { it.bare().lowercase() }
+		return wrong
+	}
+	fun words(part: String) = part.split(Regex("[\\s,]+")).filter(String::isNotEmpty)
+	// In quotes before a bracket stands a name. Where semicolons separate people, a comma belongs to it too.
+	for (person in text.replace(Regex("\"[^\"]*\"(?=\\s*<)"), " ").split(if (';' in text) ';' else ',', '\n', '\t')) {
+		val left = mutableListOf<String>()
+		var end = 0
+		for (bracket in Regex("<([^<>]*)>").findAll(person)) {
+			// The name of whoever is in the bracket. An address that is not right yet is none.
+			val name = others(words(person.substring(end, bracket.range.first)))
+			val inside = bracket.groupValues[1].trim()
+			left += if (inside.isEmpty()) name + bracket.value else name.filter { '@' in it } + others(listOf(inside))
+			end = bracket.range.last + 1
+		}
+		left += others(words(person.substring(end)))
+		if (left.isNotEmpty()) rest += left.joinToString(" ")
 	}
 	return found.distinct() to rest
 }
 
-private fun String.withoutMailto() = replace(Regex("^mailto:", RegexOption.IGNORE_CASE), "")
+private fun String.bare() = replace(Regex("^\"?(mailto:)?|\"$", RegexOption.IGNORE_CASE), "")
 
 /** One link for one person, or one for anybody who has it. Nothing else in Bittery knows it. */
 data class MadeLink(

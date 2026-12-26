@@ -32,6 +32,8 @@ const begun = (hash: string, next = 0): BegunImport => ({
 	parts: [
 		{
 			vaultId: null,
+			isShared: false,
+			earlierVaultIds: [],
 			next,
 			underWay: [],
 			missing: 0,

@@ -2,7 +2,6 @@ import { mobileSurface } from "./mobile-protocol.mjs";
 
 /** The Runtime protocol in Kotlin, for the native Android app. */
 export const androidSurface = mobileSurface({
-	observed: ["writableVaultCatalog"],
 	requests: [
 		"biometricUnlock",
 		"fillInApp",
@@ -11,7 +10,6 @@ export const androidSurface = mobileSurface({
 		"findWhatToSaveForApp",
 		"forgetLoginApp",
 		"itemTotpKey",
-		"moveItemToAccount",
 		"rememberLoginApp",
 	],
 });

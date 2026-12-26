@@ -16,6 +16,7 @@ use crate::{
     platform_storage::{AccountMetadataDocument, CurrentSessionDocument, QuickUnlockDocument},
     protocol::{AccountsRequest, SealedAccounts},
     server_contract::{CreateExtensionSessionRequest, RefreshSessionResponse},
+    wire::secret_json,
     Incarnation, SecretString,
 };
 use bittery_crypto_core::{
@@ -176,7 +177,7 @@ impl Runtime {
             });
             opened.push(flow.session.alive.clone());
         }
-        let accounts = serde_json::to_string(&accounts).map(Zeroizing::new);
+        let accounts = secret_json(&accounts).map(Zeroizing::new);
         let accounts = accounts.map_err(|_| opens_nothing())?;
         let sealed = seal_account(&accounts, &request.public_key, asker, &request.request_id);
         let (public_key, sealed) = sealed.map_err(|_| opens_nothing())?;

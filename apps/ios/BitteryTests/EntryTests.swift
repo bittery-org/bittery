@@ -332,6 +332,20 @@ struct EntryTests {
 		watching.cancel()
 	}
 
+	/// Another Device has deleted it, or it has moved to another Account. What was not saved keeps its page for the question.
+	@Test(.timeLimit(.minutes(1))) func anItemThatIsInTheTrashNowClosesItsPage() async {
+		for isUnsaved in [false, true] {
+			var item = shop()
+			item.deletedAt = "2026-12-26T00:00:00Z"
+			if isUnsaved { item.unsaved = UnsavedMark(itemCount: 1, operationId: "1", rejectionCode: "item_deleted") }
+			let model = OpenItemModel(core: OneItem(item), accountId: "lena", itemId: "shop", messages: Messages())
+			let watching = Task { await model.watch() }
+			await until { model.item != nil }
+			#expect(model.isGone == !isUnsaved)
+			watching.cancel()
+		}
+	}
+
 	private actor OneItem: CoreClient {
 		private(set) var requests: [RuntimeRequest] = []
 		private let item: ItemProjection
@@ -416,12 +430,14 @@ struct EntryTests {
 			switch request {
 			case .keepDraft(_, let content, let place, let vaultId): draft = FormDraft(content: content, place: place, vaultId: vaultId)
 			case .dropDraft: draft = nil
-			case .recordActivity("lena"): uses += 1
+			case .recordActivity("lena"):
+				uses += 1
+				return .succeeded(.activityRecorded)
 			case .readDraft: return .succeeded(.draftRead(draft: draft))
 			case .updateItem, .createItem:
 				saved.append(request)
 				return .succeeded(.accepted(itemId: "shop", operationId: "1", replicaRevision: "1"))
-			default: break
+			default: return .failed(RuntimeError(code: .invariantViolation, message: ""))
 			}
 			return .succeeded(.noted)
 		}

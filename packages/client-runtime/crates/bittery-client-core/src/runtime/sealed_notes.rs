@@ -2,6 +2,7 @@
 //! master password makes it unreadable, and then it starts again empty.
 use super::vault_key::VaultKeyMaterial;
 use super::*;
+use crate::wire::secret_json;
 use bittery_crypto_core::{decrypt_with_aad, encrypt_with_aad, AadContext};
 use serde::{de::DeserializeOwned, Serialize};
 
@@ -52,7 +53,7 @@ pub(super) fn seal_as(
     notes: &impl Serialize,
 ) -> Result<String, RuntimeError> {
     let seal = || {
-        let notes = Zeroizing::new(serde_json::to_string(notes).ok()?);
+        let notes = Zeroizing::new(secret_json(notes).ok()?);
         let sealed = encrypt_with_aad(&notes, master_unlock_key, scope).ok()?;
         serde_json::to_string(&sealed).ok()
     };
