@@ -7,6 +7,14 @@ ALTER TABLE stored_object_cleanup
 CREATE INDEX stored_object_cleanup_uploaded_by_idx ON stored_object_cleanup (uploaded_by);
 CREATE INDEX item_attachment_uploaded_by_idx ON item_attachment (uploaded_by);
 
+-- Until then the URL of its upload may still be used, also after it was registered. So a file that somebody deletes
+-- before that is due only at that time, and counts until it is gone. No upload has two hours.
+ALTER TABLE item_attachment
+	ADD COLUMN upload_expires_at timestamptz NOT NULL DEFAULT now() + INTERVAL '2 hours';
+DROP TRIGGER queue_stored_object_cleanup ON item_attachment;
+CREATE TRIGGER queue_stored_object_cleanup AFTER DELETE ON item_attachment
+	FOR EACH ROW EXECUTE FUNCTION queue_stored_object_cleanup('storage_key', 'upload_expires_at');
+
 -- The same as before, with the person and the size. Only the rows of Attachments and their uploads have them.
 CREATE OR REPLACE FUNCTION queue_stored_object_cleanup() RETURNS trigger
 	LANGUAGE plpgsql

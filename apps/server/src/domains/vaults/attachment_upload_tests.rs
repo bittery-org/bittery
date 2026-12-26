@@ -404,6 +404,17 @@ async fn a_file_takes_the_space_of_its_uploader_until_it_is_really_gone() {
             let path = format!("/api/v1/attachments/{}", first.body["attachmentId"].as_str().unwrap());
             let deleted = app.api_json(Method::DELETE, &path, None, headers).await;
             assert!(deleted.status.is_success(), "{}", deleted.body);
+            // Somebody can still send the file to its address, so it goes only after that has ended.
+            assert_eq!(delete_unused(&app.pool, &gone).await.unwrap(), 0);
+            assert!(is_full(&owner.token).await, "its address is still valid");
+            let ends_with_its_address: bool = query_scalar(
+                "SELECT due_at = expires_at FROM stored_object_cleanup JOIN pending_attachment_upload ON storage_key = object_key",
+            )
+            .fetch_one(&app.pool)
+            .await
+            .unwrap();
+            assert!(ends_with_its_address);
+            query("UPDATE stored_object_cleanup SET due_at = now()").execute(&app.pool).await.unwrap();
             let refusing = RecordingObjectStorage::failing_delete();
             assert!(delete_unused(&app.pool, &refusing).await.is_err());
             assert!(is_full(&owner.token).await, "the storage still has it");

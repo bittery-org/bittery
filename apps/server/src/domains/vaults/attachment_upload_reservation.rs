@@ -341,7 +341,7 @@ pub(crate) async fn register(
         &input,
         &scope.item,
         user_id,
-        &reservation.id,
+        (&reservation.id, reservation.expires_at),
     )
     .await?;
     scope
