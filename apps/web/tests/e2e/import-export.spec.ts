@@ -730,6 +730,22 @@ test("a held import asks again when others can see its Vault since, and sends no
 			vaultId,
 			vaultType: "shared",
 		});
+		// This page hears of it through Sync, a moment after the answer.
+		const items = runtimeClient.items(accountId);
+		await new Promise<void>((resolve) => {
+			const look = () => {
+				const shown = items.getSnapshot();
+				if (shown.state !== "ready") return;
+				const vault = shown.value.vaults.find(
+					(it: { vaultId: string }) => it.vaultId === vaultId,
+				);
+				if (vault?.vaultType !== "team") return;
+				leave();
+				resolve();
+			};
+			const leave = items.subscribe(look);
+			look();
+		});
 	}, officeId);
 
 	await goOn.click();
