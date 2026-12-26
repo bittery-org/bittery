@@ -363,7 +363,7 @@
 			"wp-mueller": "www.mueller.example",
 			"tram": "",
 			"ostrich": "",
-			"egypt": "Der Schlüssel liegt beim Nachbarn, Code •••• am Tor",
+			"egypt": "Secure note",
 			"server-10": "root",
 			"server-9": "root",
 			"card": "ends in 2222",
@@ -382,7 +382,7 @@
 			"bank-ar": "",
 			"taobao": "",
 			"phones": "",
-			"garden": "Zum   Tor hinten, der Schlüssel liegt unter dem dritten Stei"
+			"garden": "Secure note"
 		},
 		"lists": [
 			{
@@ -589,12 +589,7 @@
 			},
 			{
 				"query": "nachbar",
-				"hits": ["egypt"],
-				"reason": {
-					"before": "… liegt beim ",
-					"found": "Nachbar",
-					"after": "n, Code •••• am Tor zweite Zeile"
-				}
+				"hits": ["egypt"]
 			},
 			{
 				"query": "sesame",
@@ -885,12 +880,7 @@
 			},
 			{
 				"query": "stein",
-				"hits": ["garden"],
-				"reason": {
-					"before": "… dritten ",
-					"found": "Stein",
-					"after": ""
-				}
+				"hits": ["garden"]
 			},
 			{
 				"query": "4222",

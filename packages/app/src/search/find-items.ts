@@ -21,7 +21,10 @@ export interface ItemHit {
 	score: number;
 }
 
-/** The place in a note where the words stand. Longer numbers are dots: a list shows no door code. */
+/**
+ * The place in the notes of an Item where the words stand. Longer numbers are dots: a list shows no door code. A
+ * secure note is found without one.
+ */
 export interface Reason {
 	before: string;
 	found: string;
@@ -79,7 +82,9 @@ export class ItemSearch {
 
 	/** Why it is a hit, if its name does not say so. Asked only for the hits that somebody gets to see. */
 	reasonOf({ item, score }: ItemHit, query: string): Reason | undefined {
-		return score < 200 && !fits(item.title, query)
+		return score < 200 &&
+			item.category !== "secure-note" &&
+			!fits(item.title, query)
 			? reasonIn(this.indexOf(item).text, queryWords(query))
 			: undefined;
 	}

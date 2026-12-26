@@ -1,6 +1,9 @@
 //! One upload reservation: its size, its scope and its end.
 use super::*;
-use crate::jobs::sql::cleanup_pending_attachment_uploads;
+use crate::{
+    app::state::AppState, domains::stored_objects::delete_unused,
+    jobs::sql::cleanup_pending_attachment_uploads,
+};
 
 const FILE_SIZE: i32 = 4;
 
@@ -338,6 +341,125 @@ async fn a_person_can_open_so_many_uploads_of_such_a_size() {
                 .await
                 .unwrap();
             assert_eq!(grant(&owner.token, FILE_SIZE).await.status, StatusCode::OK);
+        },
+    )
+    .await;
+}
+
+/// More than half of the one megabyte that everybody has in these tests.
+const LARGE: i32 = 600_000;
+
+fn one_megabyte(state: AppState, storage: RecordingObjectStorage) -> AppState {
+    with_test_config(state, &[("FILE_LIMIT_PER_USER_MB", "1")])
+        .with_object_storage(Arc::new(storage))
+}
+
+fn large_body(vault_id: &str) -> Value {
+    let mut body = grant_body(vault_id);
+    body["fileSize"] = LARGE.into();
+    body
+}
+
+#[tokio::test]
+async fn a_file_takes_the_space_of_its_uploader_until_it_is_really_gone() {
+    let size = encrypted_attachment_storage_size(LARGE);
+    with_api_test_app_state(
+        "attachment_space",
+        |state| one_megabyte(state, RecordingObjectStorage::succeeding_with_object_size(size)),
+        |app| async move {
+            let fixture = build_vault_router_fixture(&app.pool).await;
+            let owner = app.issue_session(&fixture.owner_user_id).await;
+            let admin = app.issue_session(&fixture.admin_user_id).await;
+            let (item, vault) = (&fixture.movable_item_id, &fixture.main_vault_id);
+            let grant = async |token: &str| {
+                let path = format!("/api/v1/items/{item}/attachment-uploads");
+                let headers = authenticated_json_headers(token);
+                app.api_json(Method::POST, &path, Some(large_body(vault)), headers).await
+            };
+            let is_full = async |token: &str| {
+                let refused = grant(token).await;
+                if refused.status == StatusCode::OK {
+                    return false;
+                }
+                assert_eq!(refused.status, StatusCode::CONFLICT, "{}", refused.body);
+                assert_eq!(refused.body["code"], "FILE_LIMIT_REACHED");
+                assert_eq!(refused.body["limitMegabytes"], 1);
+                true
+            };
+            let gone = RecordingObjectStorage::succeeding(None);
+
+            let first = grant(&owner.token).await;
+            assert_eq!(first.status, StatusCode::OK, "{}", first.body);
+            assert!(is_full(&owner.token).await, "an open upload counts");
+            assert!(!is_full(&admin.token).await, "the Vault is the same, the person is not");
+
+            let mut announced = metadata(vault, &first.body);
+            announced["fileSize"] = LARGE.into();
+            let path = format!("/api/v1/items/{item}/attachments");
+            let headers = authenticated_json_headers(&owner.token);
+            let stored = app.api_json(Method::POST, &path, Some(announced), headers.clone()).await;
+            assert_eq!(stored.status, StatusCode::OK, "{}", stored.body);
+            assert!(is_full(&owner.token).await, "a file counts");
+
+            let path = format!("/api/v1/attachments/{}", first.body["attachmentId"].as_str().unwrap());
+            let deleted = app.api_json(Method::DELETE, &path, None, headers).await;
+            assert!(deleted.status.is_success(), "{}", deleted.body);
+            // Somebody can still send the file to its address, so it goes only after that has ended.
+            assert_eq!(delete_unused(&app.pool, &gone).await.unwrap(), 0);
+            assert!(is_full(&owner.token).await, "its address is still valid");
+            let ends_with_its_address: bool = query_scalar(
+                "SELECT due_at = expires_at FROM stored_object_cleanup JOIN pending_attachment_upload ON storage_key = object_key",
+            )
+            .fetch_one(&app.pool)
+            .await
+            .unwrap();
+            assert!(ends_with_its_address);
+            query("UPDATE stored_object_cleanup SET due_at = now()").execute(&app.pool).await.unwrap();
+            let refusing = RecordingObjectStorage::failing_delete();
+            assert!(delete_unused(&app.pool, &refusing).await.is_err());
+            assert!(is_full(&owner.token).await, "the storage still has it");
+            delete_unused(&app.pool, &gone).await.unwrap();
+            assert!(!is_full(&owner.token).await);
+
+            // The admin never sent anything.
+            assert!(is_full(&admin.token).await);
+            query("UPDATE pending_attachment_upload SET expires_at = now() - INTERVAL '1 second' WHERE created_by = $1")
+                .bind(&fixture.admin_user_id)
+                .execute(&app.pool)
+                .await
+                .unwrap();
+            assert_eq!(cleanup_pending_attachment_uploads(&app.pool).await.unwrap(), 1);
+            assert!(is_full(&admin.token).await, "something may have arrived");
+            delete_unused(&app.pool, &gone).await.unwrap();
+            assert!(!is_full(&admin.token).await);
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn two_uploads_at_the_same_time_do_not_get_past_the_limit() {
+    with_api_test_app_state(
+        "attachment_space_at_once",
+        |state| one_megabyte(state, RecordingObjectStorage::succeeding(None)),
+        |app| async move {
+            let fixture = build_vault_router_fixture(&app.pool).await;
+            let owner = app.issue_session(&fixture.owner_user_id).await;
+            let grant = async |item: &str, vault: &str| {
+                let path = format!("/api/v1/items/{item}/attachment-uploads");
+                let headers = authenticated_json_headers(&owner.token);
+                app.api_json(Method::POST, &path, Some(large_body(vault)), headers)
+                    .await
+                    .status
+            };
+            let (one, other) = tokio::join!(
+                grant(&fixture.movable_item_id, &fixture.main_vault_id),
+                grant(&fixture.personal_item_id, &fixture.owner_personal_vault_id),
+            );
+            let mut answers = [one, other];
+            answers.sort();
+            assert_eq!(answers, [StatusCode::OK, StatusCode::CONFLICT]);
+            assert_eq!(reservations(&app.pool).await, 1);
         },
     )
     .await;

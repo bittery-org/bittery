@@ -13,7 +13,7 @@ use crate::{
     db::events::{begin_sync_event_transaction, generate_resource_id, insert_sync_event},
     domains::vaults::{
         departure::end_vault_access,
-        key::{require_current_vault_key, validate_encrypted_vault_key},
+        key::{require_current_vault_key, validate_vault_key_for_member},
     },
     error::AppError,
     shared::transaction::database_error,
@@ -65,7 +65,7 @@ pub(crate) async fn add_vault_member(
     user_id: &str,
     input: AddVaultMemberInput,
 ) -> Result<(), AppError> {
-    validate_encrypted_vault_key(&input.encrypted_vault_key)?;
+    validate_vault_key_for_member(&input.encrypted_vault_key)?;
     let role = validate_vault_member_role(input.role)?;
     let (mut transaction, actor) = begin_member_change(pool, &input.vault_id, user_id).await?;
     require_current_vault_key(&mut transaction, &input.vault_id, input.vault_key_version).await?;

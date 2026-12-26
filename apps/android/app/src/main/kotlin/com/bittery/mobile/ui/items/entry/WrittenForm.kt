@@ -47,7 +47,9 @@ suspend fun CoreClient.keptForm(accountId: String): Kept? {
 	val item = (observeOpen(ObservationRequest.OpenItem(accountId, itemId)).filterNotNull().firstOrNull() as RuntimeProjection.OpenItem?)?.value?.item
 	val places = (observeOpen(ObservationRequest.ItemPlaces(accountId)).filterNotNull().firstOrNull() as RuntimeProjection.ItemPlaces?)?.value
 	val canWrite = item != null && item.listed.deletedAt == null && places?.vaults?.find { it.vaultId == item.listed.vaultId }?.isWritable == true
-	return if (canWrite) Kept(itemId, form) else Kept(null, KeptForm(before = null, form.start, form.form.copy(passkeys = emptyList()), form.hadFiles))
+	// Some of its files may have been changed before the Lock ended the rest.
+	val before = item?.let { form.before?.run { copy(content = content.copy(attachments = it.content.attachments)) } }
+	return if (canWrite) Kept(itemId, KeptForm(before, form.start, form.form, form.hadFiles)) else Kept(null, KeptForm(before = null, form.start, form.form.copy(passkeys = emptyList()), form.hadFiles))
 }
 
 /** Everything that somebody has written in a form. */

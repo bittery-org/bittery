@@ -244,3 +244,26 @@ async fn a_star_for_an_item_that_is_gone_leaves_nothing_behind() {
     assert!(device.unsaved().is_empty());
     assert!(device.item("wiki").is_none());
 }
+
+/// Nobody who once turned them off has to look after that again.
+#[tokio::test]
+async fn the_icons_of_websites_are_on_until_the_person_turns_them_off_on_this_device() {
+    let device = device().await;
+    assert!(!device.status().hides_website_icons);
+    let set = |is_on| RuntimeRequest::SetWebsiteIcons {
+        account_id: account(),
+        is_on,
+    };
+    device.request(set(false)).await.unwrap();
+    assert!(device.status().hides_website_icons);
+
+    let account_id = account();
+    let sign_out = RuntimeRequest::SignOut { account_id };
+    device.request(sign_out).await.unwrap();
+    device.sign_in_again().await;
+    device.unlock().await;
+    assert!(device.status().hides_website_icons);
+
+    device.request(set(true)).await.unwrap();
+    assert!(!device.status().hides_website_icons);
+}

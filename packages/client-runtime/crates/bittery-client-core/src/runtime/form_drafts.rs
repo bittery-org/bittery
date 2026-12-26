@@ -2,7 +2,7 @@
 //!
 //! Only the private key of the Account opens it. So nobody reads it while the Account is locked, Core
 //! included.
-use super::vault_key::{open_sealing_key, wrap_for_this_account};
+use super::vault_key::{open_sealing_key, wrap_key_of_its_own};
 use super::*;
 use crate::{
     protocol::{DraftPlace, FormDraft},
@@ -52,16 +52,13 @@ impl Runtime {
         let seal = || {
             let key = Zeroizing::new(bittery_crypto_core::generate_encryption_key());
             let sealed = encrypt_with_aad(content, key.as_slice(), &scope_of(&state)).ok()?;
-            let encrypted_vault_key = wrap_for_this_account(key.as_slice(), &session.keys)?;
+            let key = wrap_key_of_its_own(key.as_slice(), &state.user_id, &session.keys)?;
             Some(KeptDraft {
                 place,
                 vault_id,
                 came_from,
                 sealed,
-                key: SealedUnder {
-                    key_version: SealedUnder::A_KEY_OF_ITS_OWN,
-                    encrypted_vault_key,
-                },
+                key,
             })
         };
         let kept = (content.len() <= LONGEST).then(seal).flatten();
@@ -81,7 +78,8 @@ impl Runtime {
         // Nobody may learn on a journey what is in a Vault that stays at home.
         kept.take_if(is_hidden);
         let open = |kept: &KeptDraft| {
-            let key = open_sealing_key(&kept.key, &session.keys).ok()?;
+            let user_id = &state.user_id;
+            let key = open_sealing_key(&kept.key, &kept.vault_id, user_id, &session.keys).ok()?;
             let content = decrypt_with_aad(&kept.sealed, &key, &scope_of(&state)).ok()?;
             Some(FormDraft {
                 place: kept.place.clone(),

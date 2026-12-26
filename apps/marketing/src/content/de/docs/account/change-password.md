@@ -30,6 +30,6 @@ Gib dort das neue Master-Passwort ein. Wenn Bittery nach allen Anmeldedaten frag
 
 Aus dem neuen Master-Passwort, deinem Secret Key und deiner E-Mail-Adresse berechnet Bittery auf deinem Gerät einen neuen **Master Unlock Key**.
 
-Dein Gerät öffnet deine eigenen Tresorschlüssel mit dem bisherigen Master Unlock Key und verschlüsselt sie mit dem neuen. Dasselbe geschieht mit deinem privaten RSA-Schlüssel. Für die Anmeldung erzeugt Bittery neue SRP-Prüfdaten und sendet sie an den Server.
+Dein Gerät öffnet deine eigenen Tresorschlüssel mit dem bisherigen Master Unlock Key und verschlüsselt sie mit dem neuen. Dasselbe geschieht mit deinem privaten Schlüssel. Für die Anmeldung erzeugt Bittery neue SRP-Prüfdaten und sendet sie an den Server.
 
 Die Passwörter, Notizen und anderen Einträge bleiben mit denselben Tresorschlüsseln verschlüsselt. Bittery muss dadurch auch bei großen Tresoren keinen einzigen Eintrag neu verschlüsseln.

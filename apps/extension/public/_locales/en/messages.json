@@ -9,7 +9,7 @@
 		"message": "Fill in the login"
 	},
 	"menuUserName": {
-		"message": "Only the user name"
+		"message": "Only the username"
 	},
 	"menuPassword": {
 		"message": "Only the password"

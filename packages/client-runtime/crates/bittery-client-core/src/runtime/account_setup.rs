@@ -193,7 +193,7 @@ impl Runtime {
     /// Takes the prepared keys out for good: whatever comes of this request, they are not used again.
     async fn complete_signup(
         &self,
-        alive: Alive,
+        alive: SigningIn,
         request: RuntimeRequest,
         cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
@@ -272,7 +272,7 @@ impl Runtime {
     /// Nothing changes yet: the person saves the new keys first, so that no lost reply locks them out.
     async fn prepare_recovery(
         &self,
-        alive: Alive,
+        alive: SigningIn,
         recovery_key: SecretString,
         cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
@@ -310,7 +310,7 @@ impl Runtime {
 
     async fn recover_account(
         &self,
-        alive: Alive,
+        alive: SigningIn,
         new_master_password: &str,
         cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
@@ -442,7 +442,7 @@ impl Runtime {
     /// with them. That is no failure of the signup or the recovery: the person can sign in.
     async fn open_account(
         &self,
-        alive: Alive,
+        alive: SigningIn,
         verified: Option<VerifiedAuthentication>,
         evidence: AuthenticationInstallationEvidence,
     ) -> Option<AccountId> {

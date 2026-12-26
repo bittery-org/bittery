@@ -12,10 +12,10 @@ import android.os.SystemClock
 import com.bittery.mobile.ActiveAccount
 import com.bittery.mobile.BitteryApp
 import com.bittery.mobile.core.CoreClient
+import com.bittery.mobile.core.answer
 import com.bittery.mobile.core.protocol.RuntimeRequest
+import com.bittery.mobile.core.protocol.RuntimeResponse
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
 private const val LOCK_JOB = 2
@@ -27,7 +27,7 @@ class Presence(
 	activeAccount: ActiveAccount,
 	private val scope: CoroutineScope,
 ) {
-	private val covered = MutableStateFlow(true)
+	private val visits = Visits(scope)
 
 	/** Windows that are seen. The next one comes before the last one goes. */
 	private var windows = 0
@@ -35,8 +35,16 @@ class Presence(
 	private val connectivity = context.getSystemService(ConnectivityManager::class.java)
 	private val idleness = Idleness(core, activeAccount, SystemClock::elapsedRealtime)
 
-	/** Until Core has said that the time is not over yet, nothing of an open Account may be seen. */
-	val isCovered: StateFlow<Boolean> = covered
+	val isCovered get() = visits.isCovered
+
+	/**
+	 * The app has opened something of the phone itself: a page to choose a file, or another app that shows one.
+	 * Whoever is there has not left.
+	 */
+	var awaitsAnswer = false
+
+	/** Each keeps what somebody is writing. That comes first, because Core may lock once somebody has left. */
+	val writers = mutableSetOf<suspend () -> Unit>()
 
 	private val network =
 		object : ConnectivityManager.NetworkCallback() {
@@ -47,32 +55,45 @@ class Presence(
 
 	fun come() {
 		if (windows++ > 0) return
-		jobs.cancel(LOCK_JOB)
 		connectivity.registerDefaultNetworkCallback(network)
-		scope.launch {
+		visits.come {
+			jobs.cancel(LOCK_JOB)
 			// Somebody may have changed it, here or in the settings of Android.
 			core.request(RuntimeRequest.SetLanguage(context.inOwnLanguage().resources.language))
 			core.request(RuntimeRequest.RecheckDevice)
-			// Somebody may have left again before Core has answered.
-			covered.value = windows == 0
 		}
 	}
 
-	fun leave() {
+	/** What is open now, for an answer to another app. */
+	suspend fun recheck() {
+		visits.inTurn { core.request(RuntimeRequest.RecheckDevice) }
+	}
+
+	/** [isStaying] says that a window goes only to come again, for example in another language. */
+	fun leave(isStaying: Boolean) {
 		if (--windows > 0) return
-		covered.value = true
 		connectivity.unregisterNetworkCallback(network)
-		scope.launch { plan(idleness.leave()) }
+		val awaitsAnswer = awaitsAnswer || isStaying
+		visits.leave {
+			for (keep in writers.toList()) keep()
+			sayLeft(awaitsAnswer)
+		}
 	}
 
-	private fun plan(time: Long?) {
-		if (time != null && covered.value) jobs.schedule(wakeAfter(time))
+	/**
+	 * Core locks at once, or by itself in time as long as it runs. But Android may freeze the app, and then its keys
+	 * would lie in memory for longer than somebody wants. So it has to be woken for that.
+	 */
+	private suspend fun sayLeft(awaitsAnswer: Boolean) {
+		val left = core.answer(RuntimeRequest.AppLeft(awaitsAnswer)) as? RuntimeResponse.AppLeft
+		val time = left?.locksInMs ?: return
+		if (isCovered.value) jobs.schedule(wakeAfter(time))
 	}
 
-	/** Woken in the background. Another Account may still be open. */
-	suspend fun lockInTime() {
+	/** Woken in the background, where nobody can leave once more. Another Account may still be open. */
+	suspend fun lockInTime() = visits.inTurn {
 		core.request(RuntimeRequest.RecheckDevice)
-		plan(idleness.untilNextLock())
+		sayLeft(awaitsAnswer = true)
 	}
 
 	/** Somebody touches the screen or types. */

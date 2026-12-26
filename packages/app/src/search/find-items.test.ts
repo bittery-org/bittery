@@ -58,7 +58,19 @@ test("of two that fit equally well the one that was used last comes first", () =
 	).toEqual(["WordPress B", "WordPress A"]);
 });
 
-test("a hit in a note shows the place, and longer numbers in it as dots", () => {
+test("a hit in the notes of a login shows the place, and longer numbers in it as dots", () => {
+	const notes = search(
+		item("Alarmanlage", {
+			notes: "Der Code lautet 4711 für den Techniker im Haus",
+		}),
+	);
+	const [hit] = notes.find("techniker");
+	const reason = hit && notes.reasonOf(hit, "techniker");
+	expect(reason?.found).toBe("Techniker");
+	expect(`${reason?.before}${reason?.after}`).not.toContain("4711");
+});
+
+test("a secure note is found by what is in it, and nothing of that is shown", () => {
 	const notes = search(
 		item("Alarmanlage", {
 			category: "secure-note",
@@ -66,9 +78,8 @@ test("a hit in a note shows the place, and longer numbers in it as dots", () => 
 		}),
 	);
 	const [hit] = notes.find("techniker");
-	const reason = hit && notes.reasonOf(hit, "techniker");
-	expect(reason?.found).toBe("Techniker");
-	expect(`${reason?.before}${reason?.after}`).not.toContain("4711");
+	expect(hit?.item.title).toBe("Alarmanlage");
+	expect(hit && notes.reasonOf(hit, "techniker")).toBeUndefined();
 });
 
 test("a password is never searched, whether it is a field of its own or not", () => {

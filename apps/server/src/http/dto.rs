@@ -226,6 +226,9 @@ pub struct ProblemDetails {
     pub instance: String,
     pub request_id: String,
     pub retryable: bool,
+    /// How many megabytes the files of one person can have together. Only with `FILE_LIMIT_REACHED`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub limit_megabytes: Option<u32>,
 }
 
 // The bare acknowledgement every "nothing else to report" endpoint returns. utoipa keys components
@@ -284,6 +287,7 @@ mod tests {
             instance: "urn:bittery:request:request-1".to_string(),
             request_id: "request-1".to_string(),
             retryable: false,
+            limit_megabytes: None,
         };
 
         assert_eq!(

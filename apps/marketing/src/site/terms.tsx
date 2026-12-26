@@ -1,5 +1,5 @@
 const TERMS =
-	/(E-Mail(?:-[A-ZÄÖÜ][a-zäöüß]+)?|IP-Adressen?|ZIP-Datei|IP address(?:es)?|ZIP file|SHA-\d+|AES-\d+-GCM|RSA-\d+|SRP-6a|A-Eintrag)/g;
+	/(E-Mail(?:-[A-ZÄÖÜ][a-zäöüß]+)?|IP-Adressen?|ZIP-Datei|IP address(?:es)?|ZIP file|SHA-\d+|AES-\d+-GCM|ML-KEM(?:-\d+)?|SRP-6a|A-Eintrag)/g;
 
 /** A text in which terms like "E-Mail" do not break at their hyphen. */
 export const Terms = ({ children }: { children: string }) =>

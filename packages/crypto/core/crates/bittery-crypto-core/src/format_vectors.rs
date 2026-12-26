@@ -5,10 +5,8 @@ use crate::{
         AttachmentBlobDecryptor, AttachmentBlobEncryptor, AttachmentBlobScope,
         AttachmentEnvelopeScanner,
     },
-    decrypt_rsa_wrapped_key, decrypt_with_aad, encrypt, encrypt_vault_key_for_member,
-    encrypt_with_aad, generate_rsa_key_pair,
-    rsa::{rsa_public_key_fingerprint, rsa_public_key_from_private},
-    rsa_decrypt, rsa_encrypt, AadContext, CryptoError, EncryptedData, SrpClient, SrpServer,
+    decrypt_vault_key_for_member, decrypt_with_aad, public_key_fingerprint,
+    public_key_from_private, AadContext, EncryptedData, SrpClient, SrpServer, VaultKeyWrapContext,
 };
 use aes_gcm::{
     aead::{Aead, KeyInit, Payload},
@@ -26,61 +24,28 @@ fn context() -> AadContext {
     }
 }
 
-#[test]
-fn a_wrapped_vault_key_opens_with_a_private_key_in_either_envelope() {
-    let pair = generate_rsa_key_pair().unwrap();
-    let (key, wrapping_key) = ([23; 32], [7; 32]);
-    let wrapped = encrypt_vault_key_for_member(&key, &pair.public_key).unwrap();
-    let short = rsa_encrypt(&BASE64.encode([1; 31]), &pair.public_key).unwrap();
-    for context in [None, Some(context())] {
-        let envelope = match &context {
-            Some(context) => encrypt_with_aad(&pair.private_key, &wrapping_key, context),
-            None => encrypt(&pair.private_key, &wrapping_key),
-        };
-        let envelope = envelope.unwrap();
-        let open = |wrapped: &str, wrapping_key: &[u8]| {
-            decrypt_rsa_wrapped_key(wrapped, &envelope, wrapping_key, context.as_ref())
-        };
-        assert_eq!(open(&wrapped, &wrapping_key).unwrap(), key);
-        assert!(open(&wrapped, &[99; 32]).is_err());
-        assert!(matches!(
-            open(&short, &wrapping_key),
-            Err(CryptoError::InvalidKeyLength {
-                expected: 32,
-                actual: 31
-            })
-        ));
-    }
+/// The value of a name in a file of vectors.
+fn named<'a>(vectors: &'a str, name: &str) -> &'a str {
+    let mut lines = vectors.lines();
+    let value = lines.find_map(|line| line.strip_prefix(name)?.strip_prefix(' '));
+    value.unwrap()
 }
 
-/// A throwaway key pair and a wrapped key, all written by `rsa` 0.9.10. They stand for the keys and
-/// wrapped Vault keys that people already have.
+/// Made with `crypto/hpke` of Go 1.26 out of ADR 0019 alone. The seed is 0x40, 0x41 and so on, the Vault key 0, 1
+/// and so on, for version 3 of the key of `vault-1` and for `user-9`.
 #[test]
-fn a_fixed_rsa_4096_key_pair_opens_a_fixed_wrapped_key() {
-    let private_key = include_str!("vectors/rsa_4096_private_key.pem");
-    let public_key = include_str!("vectors/rsa_4096_public_key.pem");
-    let wrapped_key = include_str!("vectors/rsa_4096_wrapped_key.txt").trim_end();
-    let key: Vec<u8> = (0..32).collect();
-
+fn a_fixed_key_pair_opens_a_fixed_wrapped_key() {
+    let vector = |name| named(include_str!("vectors/sharing_key.txt"), name);
+    let public_key = public_key_from_private(vector("private")).unwrap();
+    assert_eq!(public_key, vector("public"));
     assert_eq!(
-        rsa_public_key_from_private(private_key).unwrap(),
-        public_key
+        public_key_fingerprint(&public_key).unwrap(),
+        "BVK2-FDF02668E69458E2E2ABE4BB96C81756B56C82824914A36C373F170DF8510106"
     );
-    assert_eq!(
-        rsa_public_key_fingerprint(public_key).unwrap(),
-        "BVK1-0F4088751AF6E6EA4B7AF68987FA21FE78D756D0E3C7ABB411A86CD9024FBF13"
-    );
-    assert_eq!(
-        rsa_decrypt(wrapped_key, private_key).unwrap(),
-        BASE64.encode(&key)
-    );
-
-    let wrapping_key = [7; 32];
-    let envelope = encrypt(private_key, &wrapping_key).unwrap();
-    assert_eq!(
-        decrypt_rsa_wrapped_key(wrapped_key, &envelope, &wrapping_key, None).unwrap(),
-        key
-    );
+    let context = VaultKeyWrapContext::new("vault-1", "user-9", 3);
+    let opened =
+        decrypt_vault_key_for_member(vector("wrapped"), vector("private"), &context).unwrap();
+    assert_eq!(opened.to_vec(), (0..32).collect::<Vec<u8>>());
 }
 
 #[test]
@@ -189,11 +154,7 @@ fn attachment_streams_preserve_the_existing_envelope_format() {
 /// out of the RFC alone.
 #[test]
 fn a_fixed_verifier_lets_somebody_in_with_the_group_and_the_hash_of_bittery() {
-    let vector = |name: &str| {
-        let mut lines = include_str!("vectors/srp_4096_sha256.txt").lines();
-        let value = lines.find_map(|line| line.strip_prefix(name)?.strip_prefix(' '));
-        value.unwrap()
-    };
+    let vector = |name| named(include_str!("vectors/srp_4096_sha256.txt"), name);
     let (client, server) = (SrpClient::default(), SrpServer::default());
     // The password is the auth key read as text, so it can hold such a sign.
     let password = "correct horse \u{fffd} staple";

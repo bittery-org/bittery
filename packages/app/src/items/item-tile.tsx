@@ -9,7 +9,7 @@ import {
 } from "@bittery/ui/icons";
 import { usePlatform } from "../platform";
 import { cardMark } from "./card-mark";
-import type { Item } from "./items-provider";
+import { type Item, useItems } from "./items-provider";
 
 /** What stands on the tile of an Item that has no picture. */
 export const itemSigns: Partial<Record<ItemCategory, typeof IconFileText>> = {
@@ -19,7 +19,10 @@ export const itemSigns: Partial<Record<ItemCategory, typeof IconFileText>> = {
 	totp: IconSmartphone,
 };
 
-/** The picture of an Item: the mark of its website, the sign of its kind, or its first letter. */
+/**
+ * The picture of an Item: the mark of its website, the sign of its kind, or its first letter. Every mark of a
+ * website is loaded here, and none if the person does not want that.
+ */
 export function ItemTile({
 	item,
 	className,
@@ -28,15 +31,14 @@ export function ItemTile({
 	className?: string;
 }) {
 	const { serverUrl, pictureKey } = usePlatform();
+	const { hidesWebsiteIcons } = useItems();
+	const mark = (url: string) =>
+		hidesWebsiteIcons ? null : getFaviconUrl(url, serverUrl, pictureKey);
 	const Sign = itemSigns[item.category];
 	return (
 		<Tile
 			name={item.title}
-			picture={
-				item.url
-					? getFaviconUrl(item.url, serverUrl, pictureKey)
-					: cardMark(item.cardNumber)
-			}
+			picture={item.url ? mark(item.url) : cardMark(item.cardNumber)}
 			sign={Sign && <Sign />}
 			className={className}
 		/>

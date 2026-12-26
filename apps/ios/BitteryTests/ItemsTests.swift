@@ -161,13 +161,23 @@ struct ItemsTests {
 
 	@Test func onlySoManyPicturesStayInTheMemory() async {
 		let core = Signs()
-		let pictures = Pictures(core: core, serverUrl: "https://bittery.example")
+		let pictures = Pictures(core: core, iconServer: "https://bittery.example")
 		for number in 0..<400 { _ = await pictures.load("\(number).example") }
 		_ = await pictures.load("0.example")
 		#expect(await core.asked.count == 400)
 		_ = await pictures.load("one-more.example")
 		_ = await pictures.load("0.example")
 		#expect(await core.asked.count == 402)
+	}
+
+	@Test func whoeverTurnedTheIconsOffSendsNoRequestForOne() async {
+		let core = Signs()
+		var account = AccountStatus.lena
+		#expect(account.iconServer == "https://bittery.brandt.example")
+		account.hidesWebsiteIcons = true
+		let pictures = Pictures(core: core, iconServer: account.iconServer)
+		#expect(await pictures.load("github.com") == nil)
+		#expect(await core.asked.isEmpty)
 	}
 
 	@Test func theTrashCountsTheDaysThatAreLeft() throws {

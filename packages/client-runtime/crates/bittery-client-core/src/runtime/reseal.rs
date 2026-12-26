@@ -99,7 +99,7 @@ impl Runtime {
             if item.version.checked_add(1) != Some(overlay.version) {
                 return None;
             }
-            let draft = decrypt_overlay(material, None, refused, &item.id, overlay);
+            let draft = decrypt_overlay(state, material, None, refused, &item.id, overlay);
             Some(Box::new(draft.ok()?))
         } else {
             None
@@ -283,7 +283,8 @@ fn wrap_creation_again(
     if open_owner_vault_key(wrapped, vault_id, user_id, &material.master_unlock_key).is_ok() {
         return None;
     }
-    let key = open_sealing_key(creation.sealed_under.as_ref()?, material).ok()?;
+    let sealed_under = creation.sealed_under.as_ref()?;
+    let key = open_sealing_key(sealed_under, vault_id, user_id, material).ok()?;
     body["encryptedVaultKey"] = encrypt_vault_key_with_muk(
         &key,
         &*material.master_unlock_key,
@@ -298,6 +299,7 @@ fn wrap_creation_again(
 
 /// Opens accepted content with the current key of its Vault, or with the one it was sealed under.
 pub(super) fn decrypt_overlay(
+    state: &AccountState,
     material: &VaultKeyMaterial,
     vault_key: Option<&[u8]>,
     operation: &OperationRecord,
@@ -314,7 +316,9 @@ pub(super) fn decrypt_overlay(
                     "no key on this Device opens this change",
                 )
             })?;
-            open_sealed_item(&open_sealing_key(sealed_under, material)?, &item)?
+            let vault_id = operation.vault_id();
+            let key = open_sealing_key(sealed_under, vault_id, &state.user_id, material)?;
+            open_sealed_item(&key, &item)?
         }
     };
     decode_item_plaintext(&content, &overlay.category)
@@ -339,7 +343,8 @@ fn seal_content_again(
     sealed_under: &SealedUnder,
     material: &VaultKeyMaterial,
 ) -> Option<OperationRecord> {
-    let old_key = open_sealing_key(sealed_under, material).ok()?;
+    let vault_id = operation.vault_id();
+    let old_key = open_sealing_key(sealed_under, vault_id, &state.user_id, material).ok()?;
     let new_key = sealing_key(state, vault, material).ok()?;
     let mut body: Value = serde_json::from_slice(&operation.request.body).ok()?;
     let encryption_version = operation
@@ -381,7 +386,7 @@ fn seal_content_again(
     body["vaultKeyVersion"] = vault.key_version.into();
     let mut work = renewed(operation);
     work.request.body = serde_json::to_vec(&body).ok()?;
-    work.sealed_under = Some(wrap_sealing_key(vault, &new_key, material)?);
+    work.sealed_under = Some(wrap_sealing_key(vault, &state.user_id, &new_key, material)?);
     if let Some(overlay) = &mut work.overlay {
         overlay.encrypted_data = body["encryptedData"].as_str()?.to_owned();
         overlay.encryption_iv = body["encryptionIv"].as_str()?.to_owned();

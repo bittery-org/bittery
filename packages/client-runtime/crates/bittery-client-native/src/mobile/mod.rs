@@ -9,8 +9,9 @@ mod picture;
 
 use crate::{device_id, works_without_storage, NativeRuntime, SealedSecrets};
 use bittery_client_core::{
-    AuthClientConfig, ClientPlatform, ObservationHandle, ObservationSink, RequestCancellation,
-    RuntimeError, RuntimeErrorCode, RuntimeOutcome, RuntimeProjection, RuntimeRequest,
+    secret_json, AuthClientConfig, ClientPlatform, ObservationHandle, ObservationSink,
+    RequestCancellation, RuntimeError, RuntimeErrorCode, RuntimeOutcome, RuntimeProjection,
+    RuntimeRequest,
 };
 use keys::BoundBiometrics;
 pub use keys::{BiometricStatus, DeviceKeys, KeyError};
@@ -303,7 +304,7 @@ impl Drop for CancelOnDrop {
 }
 
 fn spelled(outcome: RuntimeOutcome) -> Zeroizing<String> {
-    let text = serde_json::to_string(&outcome);
+    let text = secret_json(&outcome);
     Zeroizing::new(text.unwrap_or_else(|_| {
         r#"{"type":"failed","value":{"code":"INVARIANT_VIOLATION","message":""}}"#.into()
     }))

@@ -23,6 +23,8 @@ use axum::{
     },
     Router,
 };
+use base64::{engine::general_purpose::STANDARD, Engine};
+use bittery_crypto_core::{EncryptedData, VaultKeyWrapContext, WrappedVaultKeyData};
 use futures_util::FutureExt;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -775,6 +777,38 @@ pub(crate) async fn accept_log_entries(app: &ApiTestApp, log: &str, accepted: bo
         .execute(&app.pool)
         .await
         .unwrap();
+}
+
+/// Bytes that are the same for the same name.
+fn bytes_of<const N: usize>(name: &str) -> [u8; N] {
+    let digest = Sha256::digest(name);
+    std::array::from_fn(|index| digest[index % digest.len()])
+}
+
+/// The public key of a person, another one for each name.
+pub(crate) fn public_key(name: &str) -> String {
+    let private_key = format!("BSK1-{}", STANDARD.encode(bytes_of::<32>(name)));
+    bittery_crypto_core::public_key_from_private(&private_key).expect("the seed should be valid")
+}
+
+/// What a Vault key looks like that is wrapped for somebody. It opens nothing.
+pub(crate) fn vault_key_for_member(name: &str) -> String {
+    format!("BWK1-{}", STANDARD.encode(bytes_of::<1168>(name)))
+}
+
+/// The same for the one that an owner keeps, which names what it is for.
+pub(crate) fn own_vault_key(vault_id: &str, user_id: &str, key_version: i32) -> String {
+    let context = VaultKeyWrapContext::new(vault_id, user_id, key_version as u64);
+    let name = format!("{context:?}");
+    let wrapped = WrappedVaultKeyData {
+        encrypted: EncryptedData {
+            ciphertext: STANDARD.encode(bytes_of::<60>(&name)),
+            iv: STANDARD.encode(bytes_of::<12>(&name)),
+            algorithm: "AES-GCM-AAD-V1".into(),
+        },
+        context,
+    };
+    serde_json::to_string(&wrapped).expect("a wrapped key should serialize")
 }
 
 pub(crate) async fn seed_user(pool: &PgPool, user_id: &str, name: &str, email: &str) {

@@ -27,7 +27,7 @@ use crate::{
             OperationResolution,
         },
         sessions::{control::require_session, service::VerifiedSession},
-        vaults::key::validate_encrypted_vault_key,
+        vaults::key::validate_own_vault_key,
     },
     error::AppError,
     integrations::storage,
@@ -179,7 +179,7 @@ fn validate_create_vault_intent(vault_id: &str, input: &CreateVaultInput) -> Res
     if !valid_name
         || !valid_icon
         || !input.short_form.as_deref().is_none_or(is_short_form)
-        || validate_encrypted_vault_key(&input.encrypted_vault_key).is_err()
+        || validate_own_vault_key(&input.encrypted_vault_key).is_err()
     {
         return Err(AppError::bad_request("Invalid params"));
     }
@@ -291,7 +291,7 @@ async fn insert_vault_key(
     user_id: &str,
     encrypted_vault_key: &str,
 ) -> Result<(), AppError> {
-    validate_encrypted_vault_key(encrypted_vault_key)?;
+    validate_own_vault_key(encrypted_vault_key)?;
     query("INSERT INTO vault_key (id,vault_id,user_id,encrypted_vault_key,role,created_at) VALUES ($1,$2,$3,$4,'owner',$5)")
         .bind(generate_resource_id("vault_key")).bind(vault_id).bind(user_id).bind(encrypted_vault_key).bind(OffsetDateTime::now_utc())
         .execute(&mut **transaction).await.map_err(|error| database_error(error, "Failed to create vault key"))?;

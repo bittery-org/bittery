@@ -87,7 +87,12 @@ fun VaultHead(
 					maxLines = 2,
 					style = Type.title,
 				)
-				Row(
+				if (vault.isWaiting)
+					Row(Modifier.heightIn(min = 28.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+						Sign(R.drawable.lucide_clock, size = 14.dp, tint = look.inkQuiet)
+						Text(stringResource(R.string.vaults_detail_items_status_pending), color = look.inkQuiet, style = Type.small)
+					}
+				else Row(
 					Modifier.clip(Shapes.inner).clickable(role = Role.Button, onClick = showMembers).heightIn(min = 28.dp),
 					Arrangement.spacedBy(2.dp),
 					Alignment.CenterVertically,

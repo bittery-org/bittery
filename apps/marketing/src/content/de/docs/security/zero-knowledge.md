@@ -15,8 +15,8 @@ Wer den Server betreibt, kann dein Master-Passwort nicht für dich zurücksetzen
 ## Wie dein Gerät den Tresor öffnet
 
 1. **Dein Gerät berechnet einen Schlüssel.** Es verbindet dein Master-Passwort mit deinem Secret Key. Deine E-Mail-Adresse in Kleinbuchstaben dient als zusätzlicher Wert, das sogenannte Salt. PBKDF2 mit SHA-256 verwendet dafür 600.000 Durchläufe.
-2. **Daraus entstehen zwei getrennte Schlüssel.** HKDF mit SHA-256 erzeugt den **Auth Key** für die Anmeldung und den **Master Unlock Key** zum Öffnen deiner Tresorschlüssel und deines privaten RSA-Schlüssels.
-3. **Dein Gerät öffnet den passenden Tresorschlüssel.** Jeder Tresor hat einen eigenen zufälligen AES-Schlüssel mit 256 Bit. Für jede berechtigte Person liegt er verschlüsselt auf dem Server. Deinen eigenen öffnest du mit dem Master Unlock Key. Für einen mit dir geteilten Tresor verwendet dein Gerät den privaten RSA-Schlüssel.
+2. **Daraus entstehen zwei getrennte Schlüssel.** HKDF mit SHA-256 erzeugt den **Auth Key** für die Anmeldung und den **Master Unlock Key** zum Öffnen deiner Tresorschlüssel und deines privaten Schlüssels.
+3. **Dein Gerät öffnet den passenden Tresorschlüssel.** Jeder Tresor hat einen eigenen zufälligen AES-Schlüssel mit 256 Bit. Für jede berechtigte Person liegt er verschlüsselt auf dem Server. Deinen eigenen öffnest du mit dem Master Unlock Key. Für einen mit dir geteilten Tresor verwendet dein Gerät deinen privaten Schlüssel.
 4. **Der Tresorschlüssel öffnet die Einträge.** Beim Speichern verschlüsselt dein Gerät jeden Eintrag erneut mit einem frischen Zufallswert. Bei Einträgen und Anhängen prüft es außerdem, ob die Daten zu Tresor, Objekt, Typ, Version und Person gehören. Werden verschlüsselte Daten zwischen Einträgen vertauscht, schlägt diese Prüfung fehl.
 
 Bei der Anmeldung prüft Bittery die Version (`schemaVersion`), das Verfahren (`algorithm`) und die Zahl der Durchläufe (`iterations`). Das Gerät merkt sich diese Angaben nach der ersten erfolgreichen Anmeldung. Es lehnt zum Beispiel eine spätere Aufforderung ab, weniger Durchläufe zu verwenden. Das Salt für SRP prüft es getrennt. Mehr dazu unter [Wie die Verschlüsselung funktioniert](/de/docs/security/encryption-overview).
@@ -34,15 +34,15 @@ Bei der Anmeldung prüft Bittery die Version (`schemaVersion`), das Verfahren (`
 | Geteilte Links | Für welche E-Mail-Adressen ein Link gilt und wann er geöffnet wurde |
 | Angaben zur Anmeldung | Das SRP-Salt und einen Prüfwert, aus dem sich das Master-Passwort nicht ablesen lässt |
 | Einträge | Tresor, Art, Favoriten, letzte Änderung mit Person und Zeitpunkt. Der Inhalt ist mit `AES-GCM-AAD-V1` verschlüsselt. |
-| Tresorschlüssel | Verschlüsselt mit `AES-GCM-AAD-V1` oder für andere Mitglieder mit RSA-4096 und OAEP |
-| Privater RSA-Schlüssel | Verschlüsselt mit `AES-GCM-AAD-V1` |
-| Öffentlicher RSA-Schlüssel | Im Klartext, damit andere einen Tresor mit dir teilen können |
+| Tresorschlüssel | Verschlüsselt mit `AES-GCM-AAD-V1` oder für andere Mitglieder mit X25519 und ML-KEM-768 |
+| Privater Schlüssel | Verschlüsselt mit `AES-GCM-AAD-V1` |
+| Öffentlicher Schlüssel | Im Klartext, damit andere einen Tresor mit dir teilen können |
 
 Schreibe keine Geheimnisse in den Namen eines Tresors. Auch das Symbol und die Farbe kann der Server lesen.
 
 ## Symbole und Datenlecks
 
-Für ein Website-Symbol fragt die App deinen Server nach dem Domainnamen. Er speichert die Symbole für alle gemeinsam. In der Liste steht nicht, wer welches angefordert hat. Bei der Anfrage kann der Betreiber die IP-Adresse sehen.
+Für ein Website-Symbol fragt die App deinen Server nach dem Domainnamen. Er speichert die Symbole für alle gemeinsam. In der Liste steht nicht, wer welches angefordert hat. Bei der Anfrage kann der Betreiber die IP-Adresse sehen. Wenn du das nicht möchtest, schalte unter **Einstellungen → Dieses Gerät** die Option **Symbole von Webseiten laden** aus. Dann zeigt Bittery stattdessen Buchstaben.
 
 Die Prüfung auf Datenlecks schaltest du auf jedem Gerät einzeln ein. Dann sendet dein Gerät die ersten fünf Zeichen des SHA-1-Hashs eines Passworts direkt an Have I Been Pwned. Der Dienst sieht deine IP-Adresse und im Browser auch die Adresse deines Servers. Dein Gerät vergleicht die Antwort und behält das Ergebnis für sich.
 

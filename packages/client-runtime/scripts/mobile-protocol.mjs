@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 /** What both phones ask for. Each names beside its own generator what only that one needs. */
 const REQUESTS = [
 	"acceptMyTeamInvitation",
+	"appLeft",
 	"biometricAvailability",
 	"cancelTeamInvitation",
 	"changeCredentials",
@@ -105,6 +106,7 @@ const REQUESTS = [
 	"setTeamImage",
 	"setTeamInvitationVaults",
 	"setVaultImage",
+	"setWebsiteIcons",
 	"signIn",
 	"suggestItemValues",
 	"suggestVaultIcon",

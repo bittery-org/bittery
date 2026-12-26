@@ -20,12 +20,14 @@ extension RuntimeErrorCode {
 		case .accountLocked: .errorAccountLocked
 		case .readOnly: .errorReadOnly
 		case .fileTooLarge: .errorFileTooLarge
+		case .fileLimitReached: .errorFileLimit
 		case .sizeRejected: .errorTooLarge
 		case .sourceFailure: .errorFileUnreadable
 		case .sinkFailure: .errorFileNotSaved
 		case .invariantViolation: .mobileErrorUnexpected
 		case .recipientKeyChanged: .errorRecipientKeyChanged
 		case .credentialsRejected: .errorMasterPasswordWrong
+		case .masterPasswordUnchanged: .errorMasterPasswordUnchanged
 		case .accountDeleted: .errorAccountDeleted
 		case .notApplied: .errorNotApplied
 		case .outcomeUnknown: .errorOutcomeUnknown
@@ -34,6 +36,7 @@ extension RuntimeErrorCode {
 		case .vaultKeySuperseded: .errorVaultKeyReplaced
 		case .vaultMembersChanged: .errorVaultMembersChanged
 		case .vaultHasChanged: .errorVaultHasChanged
+		case .vaultNotCreated: .errorVaultNotCreated
 		case .vaultKeyUnconfirmed: .errorVaultKeyUnconfirmed
 		case .travelModeOn: .errorTravelModeOn
 		}
@@ -41,8 +44,11 @@ extension RuntimeErrorCode {
 }
 
 extension RuntimeError {
-	/// Some limits last for hours, so a time that the Server knows is named.
+	/// Some limits last for hours, so a time that the Server knows is named. So is how much room there is for files.
 	var text: LocalizedStringResource {
+		if code == .fileLimitReached, let megabytes = teamPageProblem?.limitMegabytes {
+			return .errorFileLimitOf(size: (Int64(megabytes) * 1024 * 1024).formatted(.byteCount(style: .memory)))
+		}
 		guard code == .rateLimited, let seconds = teamPageProblem?.retryAfterSeconds else { return code.text }
 		// The next full minute, with the day if that is not today.
 		let time = Date.now.addingTimeInterval(Double(seconds) + 59)

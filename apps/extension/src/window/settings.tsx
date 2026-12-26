@@ -5,6 +5,7 @@ import {
 	SettingLine,
 	useItems,
 	usePlatform,
+	WebsiteIconsLine,
 } from "@bittery/app/for-extension";
 import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
@@ -57,6 +58,7 @@ export function Settings({ onBack }: { onBack: () => void }) {
 					</>
 				)}
 				<LanguageLine />
+				<WebsiteIconsLine />
 			</Sheet>
 			<OwnWebsites />
 			<Button

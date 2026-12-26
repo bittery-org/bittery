@@ -33,7 +33,7 @@ class AppGraph(context: Context) {
 	val logins = LoginDesk(core)
 	val passkeys = PasskeyDesk(core)
 	val typed = TypedLogins(scope)
-	val openedFiles = OpenedFiles(context, core, scope)
+	val openedFiles = OpenedFiles(context, core, presence, scope)
 	val messages = Messages()
 	val words = AppWords { context.inOwnLanguage().resources }
 	val otherAccounts = OtherAccounts(core, scope) { names -> messages.say(Message(words.get(R.string.accounts_still_locked, names))) }

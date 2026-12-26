@@ -30,6 +30,6 @@ Enter your new master password. If Bittery asks you to sign in again from scratc
 
 On your device, Bittery derives a new **master unlock key** from your new master password, Secret Key, and email address.
 
-Your device decrypts your own vault keys with the previous master unlock key and encrypts them with the new one. It does the same for your private RSA key. Bittery also generates new SRP verification data for sign-in and sends it to the server.
+Your device decrypts your own vault keys with the previous master unlock key and encrypts them with the new one. It does the same for your private key. Bittery also generates new SRP verification data for sign-in and sends it to the server.
 
 Your passwords, notes, and other items stay encrypted with the same vault keys. Even in a large vault, Bittery doesn’t have to re-encrypt a single item.

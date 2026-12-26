@@ -1,5 +1,6 @@
 package com.bittery.mobile
 
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
@@ -50,9 +51,21 @@ abstract class PrivateActivity : ComponentActivity() {
 		graph.presence.come()
 	}
 
+	override fun onResume() {
+		super.onResume()
+		graph.presence.awaitsAnswer = false
+	}
+
 	override fun onStop() {
-		graph.presence.leave()
+		graph.presence.leave(isStaying = isChangingConfigurations)
 		super.onStop()
+	}
+
+	/** Every page of Android that answers is opened here. `startActivity` comes along as well, with a number below 0. */
+	@Suppress("OVERRIDE_DEPRECATION", "DEPRECATION")
+	override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
+		super.startActivityForResult(intent, requestCode, options)
+		if (requestCode >= 0) graph.presence.awaitsAnswer = true
 	}
 
 	/**

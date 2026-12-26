@@ -10,35 +10,37 @@ use crate::{
     http_transport::{HttpHeader, HttpMethod},
     replica::{ImmutableHttpRequest, OperationKind, OperationRecord},
 };
-use bittery_crypto_core::{encrypt_vault_key_with_muk, VaultKeyWrapContext};
+use bittery_crypto_core::{
+    encrypt_vault_key_with_muk, generate_sharing_key_pair, SharingKeyPair, VaultKeyWrapContext,
+};
 
 pub(crate) const TEST_MASTER_UNLOCK_KEY: [u8; 32] = [7u8; 32];
 pub(crate) const TEST_VAULT_KEY: [u8; 32] = [11u8; 32];
 pub(crate) const TEST_VAULT_ID: &str = "vault-1";
 
-/// An RSA identity shared by the whole test process. Generating 4096-bit keys takes seconds, and no
-/// test that only needs a recipient cares which one it gets.
-pub(crate) fn rsa_identity() -> &'static bittery_crypto_core::RsaKeyPair {
-    static KEY: std::sync::OnceLock<bittery_crypto_core::RsaKeyPair> = std::sync::OnceLock::new();
-    KEY.get_or_init(|| bittery_crypto_core::generate_rsa_key_pair().unwrap())
+/// The key pair of the person whose Device this is. It is one for the whole test process, so that
+/// everything that is wrapped for them opens.
+pub(crate) fn own_key_pair() -> &'static SharingKeyPair {
+    static KEY: std::sync::OnceLock<SharingKeyPair> = std::sync::OnceLock::new();
+    KEY.get_or_init(|| generate_sharing_key_pair().unwrap())
 }
 
-/// The private key of `rsa_identity`, as an Account keeps it.
+/// The private key of `own_key_pair`, as an Account keeps it.
 pub(crate) fn encrypted_private_key() -> &'static str {
     static KEY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     KEY.get_or_init(|| {
         let encrypted =
-            bittery_crypto_core::encrypt(&rsa_identity().private_key, &TEST_MASTER_UNLOCK_KEY)
+            bittery_crypto_core::encrypt(&own_key_pair().private_key, &TEST_MASTER_UNLOCK_KEY)
                 .unwrap();
         serde_json::to_string(&encrypted).unwrap()
     })
 }
 
-/// A second identity, for tests that tell two people apart.
+/// A second key pair, for tests that tell two people apart.
 #[cfg(test)]
-pub(crate) fn other_rsa_identity() -> &'static bittery_crypto_core::RsaKeyPair {
-    static KEY: std::sync::OnceLock<bittery_crypto_core::RsaKeyPair> = std::sync::OnceLock::new();
-    KEY.get_or_init(|| bittery_crypto_core::generate_rsa_key_pair().unwrap())
+pub(crate) fn other_key_pair() -> &'static SharingKeyPair {
+    static KEY: std::sync::OnceLock<SharingKeyPair> = std::sync::OnceLock::new();
+    KEY.get_or_init(|| generate_sharing_key_pair().unwrap())
 }
 
 pub(crate) fn personal_vault(vault_id: &str, user_id: &str) -> AuthorityVaultRecord {

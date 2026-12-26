@@ -512,6 +512,7 @@ async fn a_list_and_a_search_are_the_same_as_on_the_web() {
                 None => String::new(),
                 Some(ItemDetail::Text { value }) => value.clone(),
                 Some(ItemDetail::CardEnd { value }) => format!("ends in {value}"),
+                Some(ItemDetail::SecureNote) => "Secure note".into(),
             };
             (id(row), detail.into())
         })

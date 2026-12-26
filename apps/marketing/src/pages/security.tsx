@@ -653,8 +653,8 @@ export function Security({ lang }: { lang: Lang }) {
 						<dd>
 							<Terms>
 								{t(
-									"RSA-4096 with OAEP and SHA-256, separately for each person",
-									"RSA-4096 mit OAEP und SHA-256, für jede Person einzeln",
+									"HPKE with X25519 and ML-KEM-768, separately for each person",
+									"HPKE mit X25519 und ML-KEM-768, für jede Person einzeln",
 								)}
 							</Terms>
 						</dd>

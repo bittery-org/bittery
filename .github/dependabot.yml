@@ -48,6 +48,9 @@ updates:
       # compiler API that TypeScript 7 no longer has.
       - dependency-name: typescript
         versions: [">=7"]
+      # Bun does not have what version 31 needs of undici, so no test with a page would run.
+      - dependency-name: jsdom
+        versions: [">=31"]
 
   # One block for all Rust roots, so an edit to the manifest they share
   # (packages/crypto/core/Cargo.toml) arrives once and moves every lockfile.
@@ -70,6 +73,11 @@ updates:
       - needs-security-review
     commit-message:
       prefix: "chore(cargo)"
+    ignore:
+      # Desktop takes them in the versions that Tauri brings along. They move by hand together with it.
+      - dependency-name: windows
+      - dependency-name: windows-future
+      - dependency-name: windows-sys
     # Group order is significant: a dependency lands in the first group it
     # matches, so the crypto family is claimed before the catch-alls.
     groups:
@@ -92,6 +100,7 @@ updates:
           - ghash
           - hkdf
           - hmac
+          - hpke
           - inout
           - p256
           - password-hash
@@ -100,12 +109,12 @@ updates:
           - rand
           - rand_chacha
           - rand_core
-          - rsa
           - sha1
           - sha2
           - signature
           - subtle
           - universal-hash
+          - x25519-dalek
           - zeroize
         update-types:
           - major

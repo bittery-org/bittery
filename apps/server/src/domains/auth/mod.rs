@@ -217,7 +217,7 @@ pub(crate) struct VerifyRecoveryResponse {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct RecoveryVaultKeyResponse {
     pub vault_id: String,
-    #[schema(max_length = 65536)]
+    #[schema(max_length = 2048)]
     pub encrypted_vault_key: String,
     pub created_by_id: String,
 }
@@ -375,7 +375,7 @@ fn validate_hex_string(value: &str, message: &str) -> Result<(), AppError> {
 
 /// The keys of a person are a few kilobytes long, and a hint is the start of one. Others load some of them.
 fn validate_own_keys(keys: &[&str], hints: &[&str]) -> Result<(), AppError> {
-    if keys.iter().any(|key| key.len() > 16 * 1024) || hints.iter().any(|hint| hint.len() > 64) {
+    if keys.iter().any(|key| key.len() > 1024) || hints.iter().any(|hint| hint.len() > 64) {
         return Err(AppError::bad_request("A key or a hint is too long"));
     }
     Ok(())

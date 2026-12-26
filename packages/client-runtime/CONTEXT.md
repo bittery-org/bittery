@@ -45,6 +45,11 @@ a Lock has begun. An unlock takes its lifetime before its first wait, so one tha
 overtakes stores nothing and opens nothing. Hosts must not call the Runtime while they are handed
 something.
 
+On a phone somebody can choose that leaving the app locks it (`runtime/inactivity.rs`). The host says `AppLeft`, after
+it has kept what somebody is writing. Then an unlock that still runs opens nothing either, whatever the Account in use
+says. A sign-in, a signup and a recovery go on, because the Server may have the new keys already, and their Account
+stays locked. The password opens other Accounts only along with one that is open.
+
 Locking, signing out, removing an Account and wiping the Device (`lock.rs`, `teardown.rs`) begin the same
 way. Signing out also ends the Session at the Server, once and in the background: without a connection it
 is over here at once, and the token is not kept. Travel mode takes a hidden Vault out of the Session in
@@ -118,6 +123,14 @@ and what is stored is shown. A refresh (`runtime/sync.rs`) collects every page f
 Vaults and Items at once, together with the Travel policy and the proof of a new Vault key
 (`runtime/confirmed_keys.rs`). Whatever seals or shares under a Vault key takes it from
 `vault_key::sealing_key`, which refuses one that is not confirmed. Reading uses `unwrap_vault_key`.
+
+A new Vault can be used before the Server has it, because everything about it was made here. `new_vaults` has those
+that still wait. They come from their `CreateVault` whenever an Account is read or changed, so `vaults` stays what the
+Server has confirmed. Whatever goes into such a Vault is sent after it. If the Server refuses the Vault, everything
+for it ends with it: both are among the changes that were not saved, the content with the reason `vault_not_created`.
+Travel mode hides neither, because the Vault has no other home. The Server takes every Vault along that is created
+during a journey, so turning it on sends the new ones first, and is refused with `VAULT_NOT_CREATED` as long as one is
+missing there or something of a refused one is undecided.
 
 The Sync cursor names the last event that this Device has read, with its own ID. A Server that was restored from
 a backup, in whichever way, does not have that event and says so. If something is missing after a refresh, Core

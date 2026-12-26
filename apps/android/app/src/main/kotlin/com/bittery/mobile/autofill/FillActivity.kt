@@ -10,8 +10,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
 import com.bittery.mobile.PrivateActivity
-import com.bittery.mobile.core.answer
-import com.bittery.mobile.core.protocol.RuntimeRequest
 import com.bittery.mobile.ui.filling.ChooseScreen
 import com.bittery.mobile.ui.root.RootScreen
 import kotlinx.coroutines.launch
@@ -30,7 +28,7 @@ class FillActivity : PrivateActivity() {
 		// It is looked at again now. Only an app that has opened this page can be seen.
 		val asking = graph.callers.asking(order.screen)
 		lifecycleScope.launch {
-			graph.core.answer(RuntimeRequest.RecheckDevice)
+			graph.presence.recheck()
 			val values = valuesFor(order, asking)
 			// Locked by now, or it does not fit any more. Then somebody has to look at it.
 			if (values == null) isSeen = true else fill(order, values)

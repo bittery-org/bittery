@@ -7,7 +7,7 @@ Runtime link the core crate directly, and every client uses it through the Runti
 
 - **Key Derivation**: PBKDF2-SHA256 (600k iterations) + HKDF for deriving auth and master unlock keys
 - **AES-256-GCM (`AES-GCM-AAD-V1`)**: Symmetric encryption with random IVs and entity context binding support
-- **RSA-4096 OAEP**: Asymmetric encryption for vault sharing
+- **HPKE with X25519 and ML-KEM-768 (X-Wing)**: Wraps vault keys for people, see [ADR 0019](../../../docs/adr/0019-vault-keys-for-people-use-x25519-and-ml-kem.md)
 - **Secret Key Generation**: 1Password-style A3-XXXXXX format
 - **SRP-6a Protocol**: Zero-knowledge password authentication (RFC 5054)
 - **KDF Policy Validation**: Baseline validation + pinned-parameter downgrade detection for login challenges
@@ -66,12 +66,12 @@ let verifier = client.derive_verifier(&private_key)?;
 
 ## Security
 
-All cryptographic operations use audited RustCrypto implementations:
+The cryptographic operations come from these crates:
 
 - `aes-gcm` - AES-256-GCM authenticated encryption
 - `pbkdf2` - PBKDF2-HMAC-SHA256 key derivation
 - `hkdf` - HKDF-SHA256 key expansion
-- `rsa` - RSA-OAEP encryption
+- `hpke`, with `x-wing`, `ml-kem` and `x25519-dalek` - Wrapping keys for people. Nobody has audited the first three independently
 - `sha2` - SHA-256/384/512 hashing
 - `num-bigint` - BigInteger for SRP modular arithmetic
 

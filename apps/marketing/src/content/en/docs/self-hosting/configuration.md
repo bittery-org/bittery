@@ -142,6 +142,11 @@ Set the first four variables together or leave them all unset.
 | `BITTERY_STORAGE_REGION` | S3 region. Defaults to `auto`. |
 | `BITTERY_STORAGE_URL_STYLE` | Defaults to `path`. Use `virtual` if the bucket name is a subdomain, as in `bucket.s3.example.com`. |
 | `BITTERY_STORAGE_CDN_URL` | Public base URL for team and vault images. Use your own domain in `https://<your domain>/cdn` to serve the images through Bittery. |
+| `FILE_LIMIT_PER_USER_MB` | Total space for one person’s files, in megabytes. Defaults to `5120`, which is 5 GB. |
+
+A single file can be up to 100 MB. It counts toward the limit of the person who uploaded it, even in a shared vault or while its item is in the trash. After you delete a file for good, it can take 15 minutes to free up the space. For files uploaded less than two hours ago, it can take longer.
+
+The limit uses the size of a file before encryption. In storage, it takes up almost twice as much space.
 
 ## Built-in PostgreSQL
 

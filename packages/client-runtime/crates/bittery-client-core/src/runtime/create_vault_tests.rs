@@ -82,8 +82,7 @@ async fn create_vault_coexists_with_an_active_item_operation_without_stealing_it
 }
 
 #[tokio::test]
-async fn writable_vault_catalog_is_multi_account_authority_only_and_projects_no_keys_or_pending_intent(
-) {
+async fn the_writable_vaults_of_every_account_are_there_with_new_ones_and_without_a_key() {
     let (runtime, first_account, _) = unlocked_runtime().await;
     runtime.seed_personal_vault(&first_account);
     let second_account = AccountId::from("account-2");
@@ -107,7 +106,7 @@ async fn writable_vault_catalog_is_multi_account_authority_only_and_projects_no_
         .request(
             RuntimeRequest::CreateVault {
                 account_id: first_account.clone(),
-                name: "Pending must stay hidden".into(),
+                name: "Not at the Server yet".into(),
                 vault_type: CreateVaultType::Personal,
                 icon: "lock".into(),
                 short_form: None,
@@ -123,13 +122,9 @@ async fn writable_vault_catalog_is_multi_account_authority_only_and_projects_no_
     let RuntimeProjection::WritableVaultCatalog(catalog) = projection else {
         panic!("expected writable Vault catalog")
     };
-    assert_eq!(catalog.vaults.len(), 2);
-    assert_eq!(catalog.vaults[0].account_id, first_account);
-    assert_eq!(catalog.vaults[1].account_id, second_account);
-    assert!(!catalog
-        .vaults
-        .iter()
-        .any(|vault| vault.name == "Pending must stay hidden"));
+    let accounts: Vec<_> = catalog.vaults.iter().map(|it| &it.account_id).collect();
+    assert_eq!(accounts, [&first_account, &first_account, &second_account]);
+    assert_eq!(catalog.vaults[1].name, "Not at the Server yet");
     let json = serde_json::to_string(&catalog).unwrap();
     assert!(!json.contains("encryptedVaultKey"));
     assert!(!json.contains("PendingVaultCreation"));

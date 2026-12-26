@@ -1915,7 +1915,7 @@ mod tests {
         let executor = Arc::new(PrefixStorageExecutor::new(vec![]));
         let storage = PlatformStorage::new(executor.clone());
         let identity = metadata("known-keys", "first");
-        let key = &crate::test_fixtures::rsa_identity().public_key;
+        let key = &crate::test_fixtures::own_key_pair().public_key;
         let mut known = storage.load_known_keys(&identity).await.unwrap();
         known.accept("karla", key).unwrap();
         storage.store_known_keys(&known).await.unwrap();

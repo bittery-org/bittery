@@ -32,6 +32,8 @@ final class EntryModel {
 	/// What Core has of this form.
 	private var kept: KeptForm?
 	private var isClosed = false
+	/// Core has all that somebody wrote, so nothing of it is a draft any more. Files may still be on their way.
+	private var isTaken = false
 	/// What Core is asked about the draft, one after the other.
 	private var turn: Task<Void, Never>?
 	/// The Server has refused all of it. What somebody wrote waits among the changes that were not saved.
@@ -55,19 +57,28 @@ final class EntryModel {
 		own = Set(TextName.allCases.filter { !draft[$0].isEmpty })
 	}
 
-	/// A Lock can come at any time, and then this is what is left of the form.
+	/// A Lock can come at any time, and then this is what is left of the form. Also while it is being saved: a Lock ends a
+	/// file on its way, and the text comes after it. When this ends, nothing is under way any more that concerns the draft.
 	func keep() async {
-		if isSaving || left != nil || isClosed { return }
-		guard isChanged else { return await drop() }
+		var isWritten = false
+		await inTurn { [self] in isWritten = await keepNow() }
+		// The keyboard has a window of its own, and nobody sees a touch there.
+		if isWritten, !isSaving { _ = await core.request(.recordActivity(accountId: accountId)) }
+	}
+
+	/// Answers whether somebody has written something since the last time.
+	private func keepNow() async -> Bool {
+		if left != nil || isClosed { return false }
+		if isTaken || !isChanged {
+			await dropNow()
+			return false
+		}
 		let form = KeptForm(draft: draft.kept, asShown: edits?.editGuard, lacksFiles: lacksFiles || areFilesChanged)
-		guard form != kept, let content = form.content else { return }
+		guard form != kept, let content = form.content else { return false }
 		let place: DraftPlace = edits.map { .item(itemId: $0.itemId) } ?? .new(category: draft.category)
 		let request = RuntimeRequest.keepDraft(accountId: accountId, content: content, place: place, vaultId: draft.vaultId)
-		await inTurn { [self] in
-			if !isClosed, case .succeeded = await core.request(request) { kept = form }
-		}
-		// The keyboard has a window of its own, and nobody sees a touch there.
-		_ = await core.request(.recordActivity(accountId: accountId))
+		if case .succeeded = await core.request(request) { kept = form }
+		return true
 	}
 
 	func close() async {
@@ -76,12 +87,25 @@ final class EntryModel {
 	}
 
 	/// Nothing of it is worth keeping any more.
-	private func drop() async {
+	private func drop() async { await inTurn { [self] in await dropNow() } }
+
+	private func dropNow() async {
+		if kept == nil { return }
+		if case .succeeded = await core.request(.dropDraft(accountId: accountId)) { kept = nil }
+	}
+
+	/// Gives Core all that somebody wrote. Nobody keeps a draft meanwhile, or it would come back although it is saved.
+	private func hand(_ request: RuntimeRequest) async -> RuntimeOutcome {
+		var outcome = RuntimeOutcome.failed(RuntimeError(code: .cancelled, message: ""))
 		await inTurn { [self] in
-			if kept == nil { return }
-			kept = nil
-			_ = await core.request(.dropDraft(accountId: accountId))
+			outcome = await core.request(request)
+			switch outcome {
+			case .succeeded(.accepted), .succeeded(.itemEditNotSaved): isTaken = true
+			default: return
+			}
+			await dropNow()
 		}
+		return outcome
 	}
 
 	/// A task of its own, because the page may go while Core is busy. What it keeps then still has to be dropped.
@@ -248,16 +272,17 @@ final class EntryModel {
 			} else if isMoving {
 				request = .moveItem(accountId: accountId, itemId: edits.itemId, targetVaultId: draft.vaultId)
 			} else {
+				isTaken = true
+				await drop()
 				messages.say(.itemChangesSaved)
 				return edits.itemId
 			}
 		} else {
 			request = .createItem(accountId: accountId, draft: draft.written, vaultId: draft.vaultId)
 		}
-		switch await core.request(request) {
+		switch await hand(request) {
 		case .succeeded(.accepted(let itemId, _, _)):
 			await noteMade()
-			await drop()
 			if !isNew { return await finishFiles(of: itemId) }
 			return await send(draft.files, of: itemId)
 		case .succeeded(.itemDraftRefused(let field)): wrong = field.name
@@ -287,9 +312,9 @@ final class EntryModel {
 	/// The Item is in its new Vault. What is left of its files goes there, and to no other.
 	private func finishFiles(of itemId: String) async -> String? {
 		if let problem = await changeFiles(of: itemId, in: draft.vaultId) {
-			if await isRefused(itemId, problem) { return nil }
+			if await isRefused(itemId, problem.code) { return nil }
 			let files = draft.files.filter { isChanged($0) }
-			left = FilesLeft(itemId: itemId, files: files, problem: problem.isUnreachable ? .filesLeftOffline : problem.text)
+			left = FilesLeft(itemId: itemId, files: files, problem: problem.code.isUnreachable ? .filesLeftOffline : problem.text)
 			return nil
 		}
 		left = nil
@@ -341,26 +366,26 @@ final class EntryModel {
 	}
 
 	/// `vaultId` is where the Item has to be by then. If it is somewhere else, the Server hears nothing.
-	private func changeFiles(of itemId: String, in vaultId: String?) async -> RuntimeErrorCode? {
+	private func changeFiles(of itemId: String, in vaultId: String?) async -> RuntimeError? {
 		for file in draft.files {
 			let index = { [self] in draft.files.firstIndex { $0.id == file.id } }
 			if draft.removed.contains(file.id) {
-				if case .failed(let error) = await core.request(.deleteAttachment(accountId: accountId, attachmentId: file.id, vaultId: vaultId)) { return error.code }
+				if case .failed(let error) = await core.request(.deleteAttachment(accountId: accountId, attachmentId: file.id, vaultId: vaultId)) { return error }
 				if let index = index() { draft.files.remove(at: index) }
 				draft.removed.remove(file.id)
 				start.files.removeAll { $0.id == file.id }
 			} else if file.chosen != nil {
 				switch await upload(file, to: itemId, in: vaultId) {
-				case .failed(let error): return error.code
+				case .failed(let error): return error
 				case .succeeded(.attachmentUploaded(let id, _)):
 					let stored = EntryFile(id: id, name: file.shownName, size: file.size)
 					if let index = index() { draft.files[index] = stored }
 					start.files.append(stored)
-				case .succeeded: return .invariantViolation
+				case .succeeded: return RuntimeError(code: .invariantViolation, message: "")
 				}
 			} else if let before = start.files.first(where: { $0.id == file.id }), !file.shownName.isEmpty, before.name != file.shownName {
 				let request = RuntimeRequest.renameAttachment(accountId: accountId, attachmentId: file.id, name: file.shownName, vaultId: vaultId)
-				if case .failed(let error) = await core.request(request) { return error.code }
+				if case .failed(let error) = await core.request(request) { return error }
 				if let index = start.files.firstIndex(where: { $0.id == file.id }) { start.files[index].name = file.name }
 			}
 		}

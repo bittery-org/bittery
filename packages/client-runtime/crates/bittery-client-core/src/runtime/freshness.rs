@@ -41,7 +41,7 @@ impl Contact {
     }
 }
 
-/// What somebody makes needs a Vault, and a new one is here once the Server has it.
+/// A new Vault that waits for the Server does not count: beside it, the Account would look empty.
 fn has_nothing(state: &AccountState) -> bool {
     state.cursor == SyncCursor::Cold && state.vaults.is_empty() && state.items.is_empty()
 }

@@ -333,12 +333,35 @@ async fn a_later_key_is_compared_with_the_last_confirmed_one() {
 
     device.server.change(|state| {
         let vault = &mut state.vaults[0];
-        (vault.wrapped_key, vault.key, vault.key_version) = (first, TEST_VAULT_KEY, 4);
+        (vault.wrapped_key, vault.key, vault.key_version) = (first, TEST_VAULT_KEY, 1);
         state.reseal_items(HOME, &TEST_VAULT_KEY, |item| login(&item.id));
         state.event("vault_key_rotated", "vault_key", HOME, Some(HOME));
     });
     device.settle().await;
     assert!(is_confirmed(&device, HOME).await);
+}
+
+/// A wrapped key belongs to one Vault and one version of its key, whatever the Server says about it.
+#[tokio::test]
+async fn a_wrapped_key_opens_neither_for_another_vault_nor_under_another_version() {
+    type Change = fn(&mut ServerState);
+    let changes: [Change; 2] = [
+        |state| state.vaults[0].key_version = 2,
+        |state| state.vaults[0].wrapped_key = state.vaults[1].wrapped_key.clone(),
+    ];
+    for change in changes {
+        let device = TestRuntime::start(&server(Holds::AsMember)).await;
+        assert!(is_confirmed(&device, HOME).await);
+        device.deliver().await;
+        let sent = device.server.writes().len();
+        device.server.change(|state| {
+            change(state);
+            state.event("vault_key_rotated", "vault_key", HOME, Some(HOME));
+        });
+        device.settle().await;
+        assert!(device.try_accept(create(HOME, "Secret")).await.is_err());
+        assert_eq!(device.server.writes().len(), sent);
+    }
 }
 
 #[tokio::test]

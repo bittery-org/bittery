@@ -20,6 +20,7 @@ struct DeviceSettingsModelTests {
 		let model = await read("lena")
 		#expect(model.lockAfter == 600_000 && !model.usesBiometrics)
 		await model.lock(after: DeviceSettingsModel.never)
+		#expect(model.lockTimes == [300_000, 600_000, 1_800_000, 3_600_000, DeviceSettingsModel.never])
 		await model.useBiometrics(true)
 		await model.askAgain(after: DeviceSettingsModel.periods[0])
 		#expect(messages.shown == nil)
@@ -28,6 +29,13 @@ struct DeviceSettingsModelTests {
 		#expect(other.lockAfter == 600_000 && !other.usesBiometrics)
 		// This one holds for the whole Device.
 		#expect(again.reentryAfter == DeviceSettingsModel.periods[0] && other.reentryAfter == again.reentryAfter)
+	}
+
+	@Test func lockingOnLeavingIsNoTimeAmongTheOthers() async {
+		let model = DeviceSettingsModel(core: FakeCore(accounts: [open("lena")]), accountId: "lena", messages: Messages())
+		await model.lock(after: DeviceSettingsModel.onLeaving)
+		#expect(model.lockAfter == DeviceSettingsModel.onLeaving)
+		#expect(!model.lockTimes.contains(DeviceSettingsModel.onLeaving))
 	}
 
 	@Test func aKeyThatTheSystemDoesNotMakeIsToldAndTheSwitchStaysOff() async {

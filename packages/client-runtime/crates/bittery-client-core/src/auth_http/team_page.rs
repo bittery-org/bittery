@@ -1,8 +1,6 @@
 use super::*;
 use crate::{protocol::TeamPageProblem, server_contract};
 
-const TEAM_PAGE_RESPONSE_BYTES: u32 = 512 * 1024;
-
 #[derive(Clone, Copy)]
 pub(crate) enum TeamPageHttpRoute<'a> {
     User,
@@ -97,7 +95,7 @@ impl AuthHttpClient<'_> {
                     url.into(),
                     self.headers(Some(token))?,
                     Vec::new(),
-                    TEAM_PAGE_RESPONSE_BYTES,
+                    PAGE_RESPONSE_BYTES,
                 ),
                 cancellation,
             )
@@ -166,6 +164,9 @@ pub(crate) fn server_problem(headers: &[HttpHeader], body: &[u8]) -> Option<Team
         request_id: problem.request_id,
         retryable: problem.retryable,
         retry_after_seconds,
+        limit_megabytes: problem
+            .limit_megabytes
+            .and_then(|it| u32::try_from(it).ok()),
     })
 }
 

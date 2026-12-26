@@ -48,7 +48,8 @@ const MAX_ATTACHMENT_AUTHORITY_ITEMS: usize = MAX_AUTH_VAULT_KEYS;
 const MAX_ATTACHMENT_AUTHORITY_BYTES: usize = MAX_AUTH_VAULT_KEY_BYTES;
 /// One Operation outcome is a small closed document, never an entity page.
 const OPERATION_OUTCOME_RESPONSE_BYTES: u32 = 64 * 1024;
-const VAULT_KEY_RESPONSE_BYTES: u32 = 4 * 1024 * 1024;
+/// The Server's `RESPONSE_PAGE_BYTES`. It fills every page of a list up to this.
+const PAGE_RESPONSE_BYTES: u32 = 4 * 1024 * 1024;
 
 pub(crate) enum AuthenticatedOutcome<T> {
     Ok(T),
@@ -138,6 +139,7 @@ struct RawHttpResponse {
 }
 // Authentication is all-or-nothing. These maintainer-approved aggregate bounds cover the initial
 // Finish-login page and every cursor page so a hostile Server cannot grow unique cursors forever.
+// Keys that are wrapped for a public key reach the bytes first, at about 17,000 Vaults.
 const MAX_AUTH_VAULT_KEYS: usize = 21_000;
 const MAX_AUTH_VAULT_KEY_BYTES: usize = 32 * 1024 * 1024;
 
@@ -232,6 +234,15 @@ fn refused_for_its_vault_key(headers: &[HttpHeader], body: &[u8]) -> bool {
         .is_some_and(|problem| problem.code == ErrorCode::VaultKeySuperseded)
 }
 
+/// The Server has a limit for everything that one person has uploaded.
+fn refused_for_its_limit(
+    headers: &[HttpHeader],
+    body: &[u8],
+) -> Option<crate::protocol::TeamPageProblem> {
+    team_page::server_problem(headers, body)
+        .filter(|problem| problem.code == ErrorCode::FileLimitReached)
+}
+
 fn vault_key_superseded() -> RuntimeError {
     RuntimeError::new(
         RuntimeErrorCode::VaultKeySuperseded,
@@ -297,7 +308,7 @@ impl<'transport> AuthHttpClient<'transport> {
             &["api", "v1", "auth", "login-attempts", attempt_id, "finish"],
             request,
             200,
-            VAULT_KEY_RESPONSE_BYTES,
+            PAGE_RESPONSE_BYTES,
             None,
             cancellation,
         )
@@ -329,7 +340,7 @@ impl<'transport> AuthHttpClient<'transport> {
                 .get_json(
                     url,
                     200,
-                    VAULT_KEY_RESPONSE_BYTES,
+                    PAGE_RESPONSE_BYTES,
                     Some(token),
                     cancellation.clone(),
                 )
@@ -496,7 +507,7 @@ impl<'transport> AuthHttpClient<'transport> {
                 query.append_pair("syncCursor", sync_cursor);
             }
         }
-        self.read(url, token, VAULT_KEY_RESPONSE_BYTES, cancellation)
+        self.read(url, token, PAGE_RESPONSE_BYTES, cancellation)
             .await
     }
 
@@ -514,7 +525,7 @@ impl<'transport> AuthHttpClient<'transport> {
                 query.append_pair("sinceId", since_id);
             }
         }
-        self.read(url, token, VAULT_KEY_RESPONSE_BYTES, cancellation)
+        self.read(url, token, PAGE_RESPONSE_BYTES, cancellation)
             .await
     }
 
@@ -528,7 +539,7 @@ impl<'transport> AuthHttpClient<'transport> {
         validate_identifier(item_id, "Item")?;
         let url = self.endpoint(&["api", "v1", "items", item_id])?;
         match self
-            .read(url, token, VAULT_KEY_RESPONSE_BYTES, cancellation)
+            .read(url, token, PAGE_RESPONSE_BYTES, cancellation)
             .await
         {
             Ok(item) => Ok(Some(item)),
@@ -546,7 +557,7 @@ impl<'transport> AuthHttpClient<'transport> {
     ) -> Result<crate::server_contract::BootstrapItemResponse, Failure> {
         validate_identifier(item_id, "Item")?;
         let url = self.endpoint(&["api", "v1", "items", item_id, "authority"])?;
-        self.read(url, token, VAULT_KEY_RESPONSE_BYTES, cancellation)
+        self.read(url, token, PAGE_RESPONSE_BYTES, cancellation)
             .await
     }
 
@@ -710,6 +721,18 @@ impl<'transport> AuthHttpClient<'transport> {
                 headers,
                 body,
             } if refused_for_its_vault_key(&headers, &body) => return Err(vault_key_superseded()),
+            HttpResponse::Completed {
+                status: 409,
+                headers,
+                body,
+            } if refused_for_its_limit(&headers, &body).is_some() => {
+                let mut error = RuntimeError::new(
+                    RuntimeErrorCode::FileLimitReached,
+                    "the files of this person have no room for one more",
+                );
+                error.team_page_problem = refused_for_its_limit(&headers, &body).map(Box::new);
+                return Err(error);
+            }
             HttpResponse::Completed {
                 status: 409,
                 headers,
@@ -1153,13 +1176,7 @@ impl<'transport> AuthHttpClient<'transport> {
         });
         let response = self
             .execute(
-                HttpDispatch::new(
-                    method,
-                    url.into(),
-                    headers,
-                    Vec::new(),
-                    VAULT_KEY_RESPONSE_BYTES,
-                ),
+                HttpDispatch::new(method, url.into(), headers, Vec::new(), PAGE_RESPONSE_BYTES),
                 cancellation,
             )
             .await?;
@@ -2782,8 +2799,8 @@ mod tests {
             "https://vault.example.test/bittery/api/v1/travel-mode"
         );
         assert_eq!(requests[0]["maxResponseBytes"], SMALL_AUTH_RESPONSE_BYTES);
-        assert_eq!(requests[1]["maxResponseBytes"], VAULT_KEY_RESPONSE_BYTES);
-        assert_eq!(requests[2]["maxResponseBytes"], VAULT_KEY_RESPONSE_BYTES);
+        assert_eq!(requests[1]["maxResponseBytes"], PAGE_RESPONSE_BYTES);
+        assert_eq!(requests[2]["maxResponseBytes"], PAGE_RESPONSE_BYTES);
         assert_eq!(requests[4]["maxResponseBytes"], SMALL_AUTH_RESPONSE_BYTES);
 
         let public_headers = requests[0]["headers"].as_array().unwrap();

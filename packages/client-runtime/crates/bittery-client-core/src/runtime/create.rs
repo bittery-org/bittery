@@ -1,6 +1,7 @@
 use super::former_members::moment;
 use super::vault_key::{
-    sealing_key, unwrap_vault_key, wrap_for_this_account, wrap_sealing_key, VaultKeyMaterial,
+    open_sealing_key, sealing_key, unwrap_vault_key, wrap_key_of_its_own, wrap_sealing_key,
+    VaultKeyMaterial,
 };
 use super::*;
 use crate::{
@@ -724,7 +725,8 @@ impl Runtime {
                 overlay.encryption_algorithm = sealed.algorithm.clone();
                 overlay.encryption_version = overlay.version;
                 overlay.encrypted_by_user_id = state.user_id.clone();
-                sealed_under = wrap_sealing_key(source_vault, &vault_key, master_unlock_key);
+                sealed_under =
+                    wrap_sealing_key(source_vault, &state.user_id, &vault_key, master_unlock_key);
                 let body = serde_json::to_vec(&UpdateItemBody {
                     vault_id: item.vault_id.clone(),
                     vault_key_version: source_vault.key_version,
@@ -809,7 +811,8 @@ impl Runtime {
                 overlay.encryption_algorithm = sealed.algorithm.clone();
                 overlay.encryption_version = overlay.version;
                 overlay.encrypted_by_user_id = state.user_id.clone();
-                sealed_under = wrap_sealing_key(target_vault, &target_key, master_unlock_key);
+                sealed_under =
+                    wrap_sealing_key(target_vault, &state.user_id, &target_key, master_unlock_key);
                 overlay.attachments = item
                     .attachments
                     .iter()
@@ -970,16 +973,12 @@ fn keep_refused_form(
     const VERSION: i32 = 1;
     let of_the_vault = state.vault(vault_id).and_then(|vault| {
         let key = sealing_key(state, vault, material).ok()?;
-        let sealed_under = wrap_sealing_key(vault, &key, material)?;
+        let sealed_under = wrap_sealing_key(vault, &state.user_id, &key, material)?;
         Some((Zeroizing::new(key.to_vec()), sealed_under))
     });
     let of_its_own = || {
         let key = Zeroizing::new(bittery_crypto_core::generate_encryption_key().to_vec());
-        let encrypted_vault_key = wrap_for_this_account(&key, material)?;
-        let sealed_under = SealedUnder {
-            key_version: SealedUnder::A_KEY_OF_ITS_OWN,
-            encrypted_vault_key,
-        };
+        let sealed_under = wrap_key_of_its_own(&key, &state.user_id, material)?;
         Some((key, sealed_under))
     };
     let (key, sealed_under) = of_the_vault
@@ -1054,7 +1053,7 @@ pub(super) fn open_current(
     let content = super::item_content::open_sealed_item(&vault_key, &sealed);
     match (content, content_key) {
         (Err(_), Some(content_key)) => {
-            let key = super::vault_key::open_sealing_key(content_key, material)?;
+            let key = open_sealing_key(content_key, &item.vault_id, &state.user_id, material)?;
             super::item_content::open_sealed_item(&key, &sealed)
         }
         (content, _) => content,
@@ -1161,7 +1160,7 @@ pub(super) fn prepare_create_as(
             attachments: Vec::new(),
             permanently_deleted: false,
         }),
-        sealed_under: wrap_sealing_key(vault, &vault_key, material),
+        sealed_under: wrap_sealing_key(vault, &state.user_id, &vault_key, material),
         superseded: false,
         applied: false,
         rejected: None,

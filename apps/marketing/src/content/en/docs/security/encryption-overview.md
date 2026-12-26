@@ -13,7 +13,7 @@ Your device uses separate keys to sign in and unlock your vaults. Each vault als
 | Encrypt and verify | AES-256-GCM | Protects items, attachments, your own vault keys, and private keys |
 | Derive a key | PBKDF2-SHA256 | Runs 600,000 rounds with your master password and Secret Key, using your email address as the salt |
 | Derive separate keys | HKDF-SHA256 | Produces the auth key for sign-in and the master unlock key for unlocking |
-| Share a vault | RSA-4096 with OAEP and SHA-256 | Encrypts the vault key for the other person |
+| Share a vault | HPKE with X25519 and ML-KEM-768 | Encrypts the vault key for the other person |
 | Sign in | SRP-6a | Your device and the server verify each other’s proofs |
 | Check settings | Key derivation rules and a local comparison | Your device detects invalid changes to sign-in settings. |
 
@@ -61,11 +61,17 @@ Your device saves the profile after your first successful sign-in. It then rejec
 
 ## Share a vault
 
-1. **Choose a person and a vault.** Your device gets the person’s public RSA key from the server. If it’s seen a key for that account before, the two must match.
-2. **Confirm access.** Your device encrypts the vault key with the other person’s public RSA key using RSA-4096 with OAEP and SHA-256.
-3. **The other person opens the vault.** On their device, their master unlock key unlocks their private RSA key. The private key decrypts their copy of the vault key. Your device never needs their master password or their private key.
+1. **Choose a person and a vault.** Your device gets the person’s public key from the server. If it’s seen a key for that account before, the two must match.
+2. **Confirm access.** Your device encrypts the vault key with the other person’s public key. It uses HPKE with X25519 and ML-KEM-768 together.
+3. **The other person opens the vault.** On their device, their master unlock key unlocks their private key. The private key decrypts their copy of the vault key. Your device never needs their master password or their private key.
 
 > **Important:** Your app trusts the server to supply the first key for an account. Someone who controls the server could substitute their own key and read that shared vault. You can [compare eight words before sharing](/docs/security/zero-knowledge#before-you-share).
+
+### Why Bittery uses two methods
+
+Someone could copy a database today and wait for a quantum computer. ML-KEM is designed to withstand one, but it’s still young. That’s why X25519 works alongside it. The vault key stays secret as long as one of the two holds.
+
+This protects the keys of shared vaults. It doesn’t make everything in Bittery safe from a quantum computer. Sign-in, passkeys, and the connection between the desktop app and the browser extension use older methods.
 
 ## When someone loses access
 

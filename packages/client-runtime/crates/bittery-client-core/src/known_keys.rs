@@ -3,7 +3,7 @@
 //!
 //! They belong to the Account on this Device, not to one sign-in, and go when it is removed from here.
 use crate::{AccountId, RuntimeError, RuntimeErrorCode};
-use bittery_crypto_core::rsa::rsa_public_key_fingerprint;
+use bittery_crypto_core::public_key_fingerprint;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -58,7 +58,7 @@ impl KnownKeys {
         if !is_user(user) {
             return Err(refused("the User is invalid"));
         }
-        let fingerprint = rsa_public_key_fingerprint(public_key);
+        let fingerprint = public_key_fingerprint(public_key);
         let fingerprint = fingerprint.map_err(|_| refused("the key of the User is invalid"))?;
         match self.people.get(user) {
             Some(known) if *known == fingerprint => Ok(()),
@@ -88,7 +88,7 @@ fn is_user(user: &str) -> bool {
 
 /// The number in a fingerprint.
 pub(crate) fn number(fingerprint: &str) -> Option<[u8; 32]> {
-    let digits = fingerprint.strip_prefix("BVK1-")?;
+    let digits = fingerprint.strip_prefix("BVK2-")?;
     hex::decode(digits).ok()?.try_into().ok()
 }
 

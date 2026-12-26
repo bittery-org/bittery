@@ -56,6 +56,8 @@ import com.bittery.mobile.core.protocol.TeamPageInvitation
 import com.bittery.mobile.core.protocol.TeamPageMember
 import com.bittery.mobile.core.protocol.VaultProjection
 import com.bittery.mobile.core.protocol.VaultProjectionType
+import com.bittery.mobile.platform.LocalIconServer
+import com.bittery.mobile.platform.iconServer
 import com.bittery.mobile.ui.Words
 import com.bittery.mobile.ui.account.AccountViewModel
 import com.bittery.mobile.ui.account.DeletePage
@@ -155,6 +157,7 @@ fun MainScreen(graph: AppGraph, root: RootViewModel, shown: Root.Main, places: N
 		LocalViewModelStoreOwner provides rememberViewModelStoreOwner(),
 		LocalMessages provides messages,
 		LocalServerUrl provides account.displayIdentity?.serverUrl.orEmpty(),
+		LocalIconServer provides account.iconServer,
 	) {
 		val items = viewModel { ItemsViewModel(graph.core, accountId, graph.settings) }
 		val ways by items.places.collectAsStateWithLifecycle()
@@ -343,7 +346,7 @@ when {
 						entry<Place.Trash> { frame { TrashScreen(viewModel { TrashViewModel(graph.core, accountId) }, account.offline, ways?.vaults.orEmpty()) { item, vault -> graph.deeds.restore(accountId, item, vault) } } }
 						entry<Place.Settings> {
 							val colors by graph.settings.colors.collectAsStateWithLifecycle()
-							frame { SettingsScreen(viewModel { SettingsViewModel(graph.core, accountId) }, mine, account.displayIdentity, travel, colors, graph.settings::choose, { places.open(Place.Setting(it)) }) }
+							frame { SettingsScreen(viewModel { SettingsViewModel(graph.core, accountId) }, mine, account.displayIdentity, !account.hidesWebsiteIcons, travel, colors, graph.settings::choose, { places.open(Place.Setting(it)) }) }
 						}
 						entry<Place.Setting> { place -> account.displayIdentity?.let { Setting(place.which, graph.core, mine, it, travel, ways, places) } }
 					},

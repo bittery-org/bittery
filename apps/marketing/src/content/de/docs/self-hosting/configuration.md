@@ -142,6 +142,11 @@ Setze die ersten vier Variablen gemeinsam oder lass alle vier weg.
 | `BITTERY_STORAGE_REGION` | S3-Region, standardmäßig `auto` |
 | `BITTERY_STORAGE_URL_STYLE` | Standard ist `path`. Verwende `virtual`, wenn der Bucket als Subdomain in der Adresse steht, etwa `bucket.s3.example.com`. |
 | `BITTERY_STORAGE_CDN_URL` | Öffentliche Basisadresse für Team- und Tresorbilder. Setze in `https://<your domain>/cdn` deine Domain ein, damit der Server die Bilder ausliefert. |
+| `FILE_LIMIT_PER_USER_MB` | Platz für alle Dateien einer Person zusammen, in Megabyte. Standard ist `5120`, also 5 GB. |
+
+Eine einzelne Datei darf bis zu 100 MB groß sein. Sie zählt bei der Person, die sie hochgeladen hat, auch in einem geteilten Tresor und solange ihr Eintrag im Papierkorb liegt. Nach dem endgültigen Löschen kann es 15 Minuten dauern, bis der Platz wieder frei ist. Bei Dateien, die vor weniger als zwei Stunden hochgeladen wurden, kann es länger dauern.
+
+Für die Grenze zählt die Größe vor dem Verschlüsseln. Im Speicher belegt eine Datei fast doppelt so viel Platz.
 
 ## Eingebautes PostgreSQL
 

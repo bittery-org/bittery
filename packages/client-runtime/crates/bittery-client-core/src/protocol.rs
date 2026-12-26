@@ -539,6 +539,7 @@ pub enum RuntimeRequest {
     LocalSecuritySettings {
         account_id: AccountId,
     },
+    /// Below 0 is never. 0 is as soon as somebody leaves the app, which only a phone notices: see `AppLeft`.
     SetInactivityTimeout {
         account_id: AccountId,
         #[serde(with = "decimal_i64")]
@@ -554,6 +555,13 @@ pub enum RuntimeRequest {
     /// Decides again what this Runtime may show. A host sends it when a tab comes back, and when
     /// another tab changed what both of them share.
     RecheckDevice,
+    /// The app is not in sight any more. `awaits_answer` says that it has opened a page of the system itself,
+    /// for example to choose a file, so nobody has left. Core decides what follows.
+    #[cfg(feature = "mobile")]
+    #[cfg_attr(feature = "generators", schemars(extend("x-mobile" = true)))]
+    AppLeft {
+        awaits_answer: bool,
+    },
     /// The Device is online again. Whatever waits for its next attempt goes at once.
     NetworkReturned,
     /// The language of the app, which can be another one than that of the Device or browser. Every
@@ -988,6 +996,12 @@ pub enum RuntimeRequest {
     ReadQuietWebsites {
         account_id: AccountId,
     },
+    /// Whether the host loads the icons of websites on this Device. `AccountStatus::hides_website_icons` says
+    /// it from then on. They come from the Server of the Account, which then knows the names of the websites.
+    SetWebsiteIcons {
+        account_id: AccountId,
+        is_on: bool,
+    },
     /// Whether Core asks Have I Been Pwned about the passwords on this Device. It sends five characters
     /// of a hash, and the service sees the address of this Device.
     SetLeakCheck {
@@ -1220,6 +1234,7 @@ impl RuntimeRequest {
             | Self::ChangeCredentials { account_id, .. } => Some(account_id),
             #[cfg(feature = "mobile")]
             Self::RatePassword { .. }
+            | Self::AppLeft { .. }
             | Self::FindLoginsForApp { .. }
             | Self::FindWhatToSaveForApp { .. }
             | Self::FindPhonePasskeys { .. }
@@ -1305,6 +1320,7 @@ impl RuntimeRequest {
             | Self::ReadQuietWebsites { account_id }
             | Self::NotePasswordHandled { account_id, .. }
             | Self::SetLeakCheck { account_id, .. }
+            | Self::SetWebsiteIcons { account_id, .. }
             | Self::SearchItems { account_id, .. }
             | Self::ReadItemValue { account_id, .. }
             | Self::SuggestItemValues { account_id, .. }
@@ -2415,6 +2431,18 @@ pub enum RuntimeResponse {
         result: TravelModeCommandResult,
     },
     ActivityRecorded,
+    #[cfg(feature = "mobile")]
+    #[cfg_attr(feature = "generators", schemars(extend("x-mobile" = true)))]
+    AppLeft {
+        /// After so many milliseconds Core locks, if the system lets it run then. `None` when nothing is
+        /// open, or when it stays open.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(
+            feature = "generators",
+            schemars(schema_with = "optional_plain_u32_schema")
+        )]
+        locks_in_ms: Option<u32>,
+    },
     NetworkReturnNoted,
     LanguageSet,
     DeviceRechecked {
@@ -3231,6 +3259,10 @@ pub struct VaultProjection {
     /// and a Member does not. The first slice's narrower create rule filters on the Vault
     /// type as well.
     pub role: VaultRole,
+    /// It was made here, and the Server has not confirmed it yet. Items can go into it, and they wait as well.
+    /// Whatever needs the Server, such as other people in it, needs a connection first.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_waiting: bool,
     /// Somebody lost access since the last new key. Owners and admins can replace it.
     pub key_rotation_due: bool,
     /// Set while the Vault has a key that Core could not check. The Vault can be read, and
@@ -3570,6 +3602,9 @@ pub struct AccountStatus {
     /// app decides whether it is open, and nobody types a master password here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub in_desktop_app: Option<AccountAccessState>,
+    /// The person has turned the icons of websites off on this Device, so the host asks the Server for none.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hides_website_icons: bool,
 }
 
 /// The person sees what was complete at some time. A change after that may be missing.
@@ -3620,7 +3655,8 @@ pub struct AccountDisplayIdentity {
     /// Without its secret part, so that it can be shown.
     pub server_url: String,
     /// Behind the address of the sign of a website: `<server_url>/favicon/<host>?k=<picture_key>`. It
-    /// opens pictures and nothing else. Absent where a cookie does it.
+    /// opens pictures and nothing else. Absent where a cookie does it. Nobody asks for one while
+    /// `AccountStatus::hides_website_icons` is set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub picture_key: Option<String>,
     pub secret_key_hint: String,
@@ -3723,6 +3759,8 @@ pub enum RuntimeErrorCode {
     /// These are not the credentials of an Account. The Server does not say which part is wrong, or
     /// whether the email has an Account.
     CredentialsRejected,
+    /// The new master password is the current one, maybe in another spelling. Nothing was sent.
+    MasterPasswordUnchanged,
     /// The password was right, and an administrator has locked the Account. This Device then keeps
     /// nothing of it.
     AccountLocked,
@@ -3758,8 +3796,13 @@ pub enum RuntimeErrorCode {
     VaultKeyUnconfirmed,
     /// New credentials have to reach every Vault, and Travel mode hides some.
     TravelModeOn,
+    /// A journey begins only after the Server has every new Vault, or the person has let go what it refused.
+    VaultNotCreated,
     /// A file can have 100 MB at most. Nothing of it was read or sent.
     FileTooLarge,
+    /// The files of this person would be larger together than their Server allows. The problem says how many
+    /// megabytes that are. Nothing of the file was sent.
+    FileLimitReached,
     SizeRejected,
     SourceFailure,
     SinkFailure,

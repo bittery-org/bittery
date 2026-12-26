@@ -58,7 +58,7 @@ class OpenedFile(val name: String, val type: String, content: FileDescriptor) {
  * The one file that somebody looks at in another app. It never lies on the storage of this phone, only the
  * app that they chose may read it, and it is gone with the next Lock.
  */
-class OpenedFiles(private val context: Context, private val core: CoreClient, private val scope: CoroutineScope) {
+class OpenedFiles(private val context: Context, private val core: CoreClient, private val presence: Presence, private val scope: CoroutineScope) {
 	@Volatile
 	var file: OpenedFile? = null
 		private set
@@ -97,6 +97,8 @@ class OpenedFiles(private val context: Context, private val core: CoreClient, pr
 				.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
 		try {
 			context.startActivity(view)
+			// A Lock would take the file away from the app that shows it.
+			presence.awaitsAnswer = true
 		} catch (_: ActivityNotFoundException) {
 			forget()
 			onNoApp()

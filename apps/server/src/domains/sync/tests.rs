@@ -1698,7 +1698,8 @@ async fn large_vault_metadata_bootstrap_pages_stay_bounded_and_continue() {
         let session = app.issue_session(&fixture.owner_user_id).await;
         let headers = authenticated_json_headers(&session.token);
         let large_name = "n".repeat(crate::domains::vaults::VAULT_NAME_MAX_CHARS);
-        let large_key = "k".repeat(crate::domains::vaults::key::ENCRYPTED_VAULT_KEY_MAX_BYTES);
+        // Larger than the Server takes, so that few rows fill a page.
+        let large_key = "k".repeat(64 * 1024);
         let expected_ids: Vec<String> = (0..70)
             .map(|index| format!("sync_metadata_vault_{index:03}"))
             .collect();

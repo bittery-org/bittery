@@ -92,7 +92,7 @@ fn own_content(
     let key = unwrap_vault_key(vault, &state.user_id, material).ok();
     let key = key.as_ref().map(|key| key.as_slice());
     let (item_id, overlay) = (operation.target.item_id()?, operation.overlay.as_ref()?);
-    decrypt_overlay(material, key, operation, item_id, overlay).ok()
+    decrypt_overlay(state, material, key, operation, item_id, overlay).ok()
 }
 
 /// The names of the fields that say something else. The history and the passkeys are no choice.

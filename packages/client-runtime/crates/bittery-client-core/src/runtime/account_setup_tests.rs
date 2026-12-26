@@ -192,7 +192,8 @@ impl SetupServer {
                         "keyRotationDue": false, "members": [], "formerMembers": []
                     });
                     if state.names_its_own_key {
-                        vault["encryptedVaultKey"] = json!(key_of_the_server(&state.users[&email]));
+                        vault["encryptedVaultKey"] =
+                            json!(key_of_the_server(&state.users[&email], id, *version));
                         vault["vaultType"] = json!("team");
                         vault["role"] = json!("admin");
                         vault["members"] = json!([{
@@ -800,7 +801,7 @@ fn open_keys(user: &StoredUser, email: &str, password: &str, secret_key: &str) -
     )
     .unwrap();
     assert_eq!(
-        bittery_crypto_core::rsa::rsa_public_key_from_private(&private_key).unwrap(),
+        bittery_crypto_core::public_key_from_private(&private_key).unwrap(),
         user.public_key
     );
     for (vault_id, encrypted, version) in &user.vault_keys {
@@ -1339,9 +1340,10 @@ async fn a_vault_that_the_server_already_has_is_not_created_again() {
 }
 
 /// Anybody can wrap a key for a public key, also the Server.
-fn key_of_the_server(user: &StoredUser) -> String {
+fn key_of_the_server(user: &StoredUser, vault_id: &str, version: u64) -> String {
     let key = generate_encryption_key();
-    encrypt_vault_key_for_member(&key, &user.public_key).unwrap()
+    let context = VaultKeyWrapContext::new(vault_id, &user.id, version);
+    encrypt_vault_key_for_member(&key, &user.public_key, &context).unwrap()
 }
 
 async fn saves(device: &Device, account_id: &AccountId) -> Result<RuntimeResponse, RuntimeError> {
@@ -1383,4 +1385,37 @@ async fn a_recovery_keeps_the_keys_that_it_opened() {
         .clone();
     let error = saves(&device, &account_id).await.unwrap_err();
     assert_eq!(error.code, RuntimeErrorCode::VaultKeyUnconfirmed);
+}
+
+/// The code is in a mail and the key on paper or in another app. So whoever fetches them goes on afterwards.
+#[cfg(feature = "mobile")]
+#[tokio::test]
+async fn a_recovery_goes_on_after_a_look_into_another_app() {
+    let server = SetupServer::new();
+    let (device, kit, account_id) = Device::signed_up(&server).await;
+    let on_leaving = RuntimeRequest::SetInactivityTimeout {
+        account_id: account_id.clone(),
+        timeout_ms: 0,
+    };
+    device.request(on_leaving).await.unwrap();
+    let leave = async || {
+        let left = RuntimeRequest::AppLeft {
+            awaits_answer: false,
+        };
+        device.request(left).await.unwrap();
+    };
+    // The Account is open and locks now. Its password is forgotten, and the code has just come.
+    device.verify(CODE).await;
+    leave().await;
+    assert_eq!(device.access(), [AccountAccessState::Locked]);
+    device.prepare_recovery(&kit).await;
+    leave().await;
+    let recovered = device.recover().await.unwrap();
+
+    assert!(matches!(
+        recovered,
+        RuntimeResponse::AccountRecovered {
+            account_id: Some(_)
+        }
+    ));
 }

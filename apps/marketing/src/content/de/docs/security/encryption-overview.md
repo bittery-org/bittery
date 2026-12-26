@@ -13,7 +13,7 @@ Dein Gerät verwendet für die Anmeldung einen anderen Schlüssel als zum Öffne
 | Verschlüsseln und Prüfen | AES-256-GCM | Einträge, Anhänge, eigene Tresorschlüssel und private Schlüssel |
 | Schlüssel ableiten | PBKDF2-SHA256 | 600.000 Durchläufe mit Master-Passwort, Secret Key und der E-Mail-Adresse als Salt |
 | Schlüssel trennen | HKDF-SHA256 | Auth Key für die Anmeldung und Master Unlock Key zum Entsperren |
-| Tresor freigeben | RSA-4096 mit OAEP und SHA-256 | Verschlüsselt den Tresorschlüssel für die andere Person |
+| Tresor freigeben | HPKE mit X25519 und ML-KEM-768 | Verschlüsselt den Tresorschlüssel für die andere Person |
 | Anmelden | SRP-6a | Gerät und Server prüfen ihre gegenseitigen Nachweise |
 | Vorgaben prüfen | Regeln für die Schlüsselableitung und lokaler Vergleich | Das Gerät erkennt unzulässige Änderungen der Anmeldeparameter. |
 
@@ -61,11 +61,17 @@ Nach der ersten erfolgreichen Anmeldung speichert das Gerät das Profil. Danach 
 
 ## Einen Tresor teilen
 
-1. **Du wählst Person und Tresor.** Dein Gerät bezieht den öffentlichen RSA-Schlüssel der Person vom Server. Kennt das Gerät den Schlüssel schon, muss er mit dem gespeicherten übereinstimmen.
-2. **Du bestätigst die Freigabe.** Dein Gerät verschlüsselt den Tresorschlüssel mit dem öffentlichen RSA-Schlüssel der Person. Dafür verwendet es RSA-4096 mit OAEP und SHA-256.
-3. **Die andere Person öffnet den Tresor.** Ihr Master Unlock Key öffnet auf ihrem Gerät den privaten RSA-Schlüssel. Mit diesem kann sie den für sie verschlüsselten Tresorschlüssel entschlüsseln. Dein Gerät braucht dazu weder ihr Master-Passwort noch ihren privaten Schlüssel.
+1. **Du wählst Person und Tresor.** Dein Gerät bezieht den öffentlichen Schlüssel der Person vom Server. Kennt das Gerät den Schlüssel schon, muss er mit dem gespeicherten übereinstimmen.
+2. **Du bestätigst die Freigabe.** Dein Gerät verschlüsselt den Tresorschlüssel mit dem öffentlichen Schlüssel der Person. Dafür verwendet es HPKE mit X25519 und ML-KEM-768 zusammen.
+3. **Die andere Person öffnet den Tresor.** Ihr Master Unlock Key öffnet auf ihrem Gerät den privaten Schlüssel. Mit diesem kann sie den für sie verschlüsselten Tresorschlüssel entschlüsseln. Dein Gerät braucht dazu weder ihr Master-Passwort noch ihren privaten Schlüssel.
 
 > **Wichtig:** Beim ersten Schlüssel für ein Konto vertraut deine App der Auskunft des Servers. Wer den Server kontrolliert, könnte einen eigenen Schlüssel nennen und dadurch den geteilten Tresor lesen. So könnt ihr [vor der Freigabe acht Wörter vergleichen](/de/docs/security/zero-knowledge#vor-der-freigabe).
+
+### Warum Bittery zwei Verfahren verwendet
+
+Jemand könnte heute eine Datenbank kopieren und auf einen Quantencomputer warten. ML-KEM ist dafür gemacht, auch einem Quantencomputer standzuhalten, aber noch jung. Deshalb arbeitet X25519 mit. Der Tresorschlüssel bleibt geheim, solange eines der beiden Verfahren hält.
+
+Das schützt die Schlüssel geteilter Tresore. Es macht nicht alles in Bittery sicher vor einem Quantencomputer. Die Anmeldung, Passkeys und die Verbindung zwischen Desktop-App und Browser-Erweiterung verwenden ältere Verfahren.
 
 ## Wenn jemand den Zugriff verliert
 

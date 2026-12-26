@@ -17,14 +17,14 @@ import {
 
 /**
  * Proves the harness end to end: a fresh database, the dev mail outbox, real
- * WASM key generation, SRP sign-in and item decryption after a full sign-out.
+ * SRP sign-in and item decryption after a full sign-out.
  * If this fails, no other spec is trustworthy.
  */
 test("signup, vault, item, sign out, full sign-in", async ({
 	page,
 	testUser,
 }) => {
-	// Sign-in and restart unlock handshakes plus WASM key generation live in this test.
+	// Sign-in and restart unlock handshakes live in this test.
 	test.setTimeout(240000);
 
 	const user = await signUp(page, testUser);

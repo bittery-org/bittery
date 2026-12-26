@@ -18,7 +18,8 @@ hkdf.workspace = true
 hmac.workspace = true
 sha1.workspace = true
 sha2.workspace = true
-rsa.workspace = true
+hpke.workspace = true
+x25519-dalek.workspace = true
 p256.workspace = true
 rand.workspace = true
 
@@ -41,3 +42,7 @@ thiserror.workspace = true
 subtle.workspace = true
 zeroize.workspace = true
 unicode-normalization.workspace = true
+
+[dev-dependencies]
+# The official vector of HPKE for our KEM uses ChaCha20-Poly1305.
+hpke = { workspace = true, features = ["chacha"] }

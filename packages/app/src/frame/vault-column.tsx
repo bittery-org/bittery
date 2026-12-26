@@ -1,6 +1,7 @@
 import { useI18n } from "@bittery/i18n/react";
 import { Chooser, cn, TagDot } from "@bittery/ui";
 import {
+	IconClock,
 	IconLayers,
 	IconLink,
 	IconPlus,
@@ -102,6 +103,7 @@ function Vaults() {
 					data-testid="vault-nav-link"
 					data-vault-id={vault.id}
 					data-vault-name={vault.name}
+					isWaiting={vault.isWaiting}
 				>
 					{vault.name}
 				</ColumnLink>
@@ -194,13 +196,17 @@ function Tags() {
 
 function ColumnLink({
 	sign,
+	isWaiting = false,
 	children,
 	...link
 }: LinkProps & {
 	sign: ReactNode;
+	/** The Server does not have it yet. */
+	isWaiting?: boolean;
 	children: string;
 	[data: `data-${string}`]: string;
 }) {
+	const { m } = useI18n();
 	return (
 		<Link
 			{...link}
@@ -210,6 +216,13 @@ function ColumnLink({
 		>
 			{sign}
 			<span className="truncate">{children}</span>
+			{isWaiting && (
+				<IconClock
+					role="img"
+					aria-label={m.vaults_detail_items_status_pending()}
+					className="size-3 shrink-0 text-ink-quiet"
+				/>
+			)}
 		</Link>
 	);
 }

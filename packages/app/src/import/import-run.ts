@@ -359,7 +359,6 @@ export class ImportRun {
 		};
 		for (const batch of part.underWay) follow(batch);
 		try {
-			await this.vaultsArrive(signal);
 			let size = BATCH;
 			while (part.next < part.items.length) {
 				const items = part.items.slice(part.next, part.next + size);
@@ -441,17 +440,5 @@ export class ImportRun {
 		this.remember();
 		onProgress();
 		await waitUntil(({ resolution }) => resolution !== "pending");
-	}
-
-	/** Core puts Items only into a Vault that the Server knows. */
-	private vaultsArrive(signal: AbortSignal) {
-		return this.look(signal, ({ operations }) =>
-			operations.some(
-				({ kind, resolution }) =>
-					kind === "createVault" && resolution === "pending",
-			)
-				? undefined
-				: true,
-		);
 	}
 }

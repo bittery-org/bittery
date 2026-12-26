@@ -5222,7 +5222,7 @@
         "properties": {
           "encryptedVaultKey": {
             "type": "string",
-            "maxLength": 65536
+            "maxLength": 2048
           },
           "role": {
             "$ref": "#/components/schemas/VaultRole"
@@ -5469,7 +5469,7 @@
         "properties": {
           "encryptedVaultKey": {
             "type": "string",
-            "maxLength": 65536
+            "maxLength": 2048
           },
           "keyVersion": {
             "type": "integer",
@@ -6074,7 +6074,7 @@
           },
           "encryptedVaultKey": {
             "type": "string",
-            "maxLength": 65536
+            "maxLength": 2048
           },
           "icon": {
             "type": "string",
@@ -6173,7 +6173,7 @@
               "properties": {
                 "encryptedVaultKey": {
                   "type": "string",
-                  "maxLength": 65536
+                  "maxLength": 2048
                 },
                 "keyVersion": {
                   "type": "integer",
@@ -7030,7 +7030,7 @@
         "properties": {
           "encryptedVaultKey": {
             "type": "string",
-            "maxLength": 65536
+            "maxLength": 2048
           },
           "vaultId": {
             "type": "string"
@@ -7059,6 +7059,7 @@
           "CONFLICT",
           "RATE_LIMITED",
           "PAYLOAD_TOO_LARGE",
+          "FILE_LIMIT_REACHED",
           "INVALID_REQUEST",
           "UNSUPPORTED_MEDIA_TYPE",
           "PRECONDITION_REQUIRED",
@@ -8432,6 +8433,15 @@
           "instance": {
             "type": "string"
           },
+          "limitMegabytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "How many megabytes the files of one person can have together. Only with `FILE_LIMIT_REACHED`.",
+            "minimum": 0
+          },
           "requestId": {
             "type": "string"
           },
@@ -8589,7 +8599,7 @@
           },
           "encryptedVaultKey": {
             "type": "string",
-            "maxLength": 65536
+            "maxLength": 2048
           },
           "vaultId": {
             "type": "string"
@@ -8771,7 +8781,7 @@
           "encryptedVaultKey": {
             "type": "string",
             "description": "The caller's own wrapped key of exactly that version.",
-            "maxLength": 65536
+            "maxLength": 2048
           },
           "expectedKeyVersion": {
             "type": "integer",
@@ -9149,7 +9159,7 @@
           },
           "encryptedVaultKey": {
             "type": "string",
-            "maxLength": 65536
+            "maxLength": 2048
           },
           "invitationToken": {
             "type": [

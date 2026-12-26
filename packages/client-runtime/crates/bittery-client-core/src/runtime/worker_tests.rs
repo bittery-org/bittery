@@ -972,6 +972,156 @@ async fn a_tab_that_locks_at_the_same_moment_as_another_one_opens_again() {
 
 // ------------------------------------------------------------------ Vaults
 
+fn new_vault() -> RuntimeRequest {
+    RuntimeRequest::CreateVault {
+        account_id: account(),
+        name: "Travel".into(),
+        vault_type: crate::CreateVaultType::Personal,
+        icon: "globe".into(),
+        short_form: None,
+        color: None,
+    }
+}
+
+async fn make_vault(device: &TestRuntime) -> String {
+    match device.request(new_vault()).await.unwrap() {
+        RuntimeResponse::VaultCreationAccepted { vault_id, .. } => vault_id,
+        other => panic!("expected a new Vault, got {other:?}"),
+    }
+}
+
+/// Everything about it was made on this Device, so nobody creates it a second time.
+#[tokio::test]
+async fn a_vault_that_was_made_offline_is_there_and_takes_items_at_once() {
+    let device = device().await;
+    device.server.state().offline = true;
+    let vault_id = make_vault(&device).await;
+    let shown = device.shown_vault(&vault_id);
+    assert!(shown.is_waiting && shown.unconfirmed_key_id.is_none());
+    assert!(!device.shown_vault(HOME).is_waiting);
+    let ticket = device.accept(create(&vault_id, "Ticket")).await;
+    let imported = device.accept(import(&vault_id, &["One", "Two"])).await;
+    let moved = device.accept(move_item("mail", &vault_id)).await;
+    let waits = ("Ticket".to_owned(), ItemProjectionStatus::Pending);
+    assert!(device.titles().contains(&waits));
+
+    // It is still there after a night, and a refresh that does not know it takes nothing away.
+    device.lock().await;
+    device.enter_password(PASSWORD).await.unwrap();
+    assert!(device.shown_vault(&vault_id).is_waiting);
+    assert!(device.titles().contains(&waits));
+    device.server.state().offline = false;
+    stall(&device, &format!("/vaults/{vault_id}"));
+    device.server.add_item(HOME, "new", &login("New"));
+    device.wait_a_while().await;
+    assert!(device.shown_vault(&vault_id).is_waiting);
+    assert!(device.titles().contains(&waits));
+
+    go_on(&device).await;
+    device.deliver().await;
+    assert!(!device.shown_vault(&vault_id).is_waiting);
+    for work in [&ticket, &imported, &moved] {
+        assert!(applied(&device, work));
+    }
+    let there = device.server.contents();
+    assert!(there[&ticket.item_ids[0]].contains("Ticket"));
+    assert!(device
+        .items()
+        .iter()
+        .all(|item| item.status == ItemProjectionStatus::Authoritative));
+}
+
+/// What somebody has put into it is not lost with it.
+#[tokio::test]
+async fn a_vault_that_the_server_refuses_goes_and_its_items_can_be_saved_elsewhere() {
+    let device = device().await;
+    device.server.state().offline = true;
+    let vault_id = make_vault(&device).await;
+    device.accept(create(&vault_id, "Ticket")).await;
+    device.server.state().refuses_new_vaults = true;
+    device.server.state().offline = false;
+    device.deliver().await;
+
+    assert!(!device.vault_ids().contains(&vault_id));
+    let unsaved = device.unsaved();
+    assert_eq!(unsaved.len(), 2, "the Vault and the Item: {unsaved:?}");
+    let is_ticket = |change: &&crate::UnsavedChange| change.has_content;
+    let ticket = unsaved.iter().find(is_ticket).unwrap();
+    assert_eq!(ticket.items[0].title.as_deref(), Some("Ticket"));
+    let save = RuntimeRequest::SaveUnsavedChange {
+        account_id: account(),
+        operation_id: ticket.operation_id.clone(),
+        vault_id: HOME.into(),
+    };
+    device.accept(save).await;
+    device.deliver().await;
+    let titles: Vec<_> = device.titles().into_iter().map(|it| it.0).collect();
+    assert_eq!(titles, ["Mail", "Ticket", "Wiki"]);
+}
+
+/// Its key is wrapped for the master unlock key, and that is another one now. What is in it opens with the copy
+/// for the own key pair, whatever becomes of the Vault.
+#[tokio::test]
+async fn a_new_vault_and_what_is_in_it_survive_a_new_master_password() {
+    const NEW_PASSWORD: &str = "another master password";
+    for is_refused in [false, true] {
+        let device = device().await;
+        device.server.state().offline = true;
+        let vault_id = make_vault(&device).await;
+        let ticket = device.accept(create(&vault_id, "Ticket")).await;
+        device.accept(import(&vault_id, &["One", "Two"])).await;
+        device.accept(move_item("mail", &vault_id)).await;
+        // This one has left it again.
+        let map = device.accept(create(&vault_id, "Map")).await;
+        let mut to_home = device.edit(&map.item_ids[0], "City map");
+        if let RuntimeRequest::UpdateItem {
+            target_vault_id, ..
+        } = &mut to_home
+        {
+            *target_vault_id = Some(HOME.into());
+        }
+        device.accept(to_home).await;
+        device.lock().await;
+        {
+            let mut server = device.server.state();
+            server.change_password(NEW_PASSWORD);
+            server.refuses_new_vaults = is_refused;
+            server.offline = false;
+        }
+
+        device.enter_password(NEW_PASSWORD).await.unwrap();
+        device.wait_a_while().await;
+
+        let there = device.server.contents();
+        if !is_refused {
+            assert!(device.unsaved().is_empty());
+            assert!(!device.shown_vault(&vault_id).is_waiting);
+            assert!(there[&ticket.item_ids[0]].contains("Ticket"));
+            assert!(there[&map.item_ids[0]].contains("City map"));
+            let titles: Vec<_> = device.titles().into_iter().map(|it| it.0).collect();
+            assert_eq!(titles, ["City map", "Mail", "One", "Ticket", "Two", "Wiki"]);
+            continue;
+        }
+        let unsaved = device.unsaved();
+        let written = unsaved.iter().filter(|change| change.has_content);
+        let titles = written.clone().flat_map(|change| &change.items);
+        let titles: Vec<_> = titles.map(|item| item.title.as_deref().unwrap()).collect();
+        assert_eq!(titles, ["Ticket", "One", "Two", "City map"]);
+        for change in written {
+            let save = RuntimeRequest::SaveUnsavedChange {
+                account_id: account(),
+                operation_id: change.operation_id.clone(),
+                vault_id: HOME.into(),
+            };
+            device.accept(save).await;
+        }
+        device.deliver().await;
+        let titles: Vec<_> = device.titles().into_iter().map(|it| it.0).collect();
+        assert_eq!(titles, ["City map", "Mail", "One", "Ticket", "Two", "Wiki"]);
+        assert_eq!(device.server.contents().len(), 6);
+    }
+}
+
 #[tokio::test]
 async fn a_new_vault_can_be_used_as_soon_as_its_creation_is_confirmed() {
     let device = device().await;

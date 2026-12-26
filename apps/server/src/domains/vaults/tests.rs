@@ -7,8 +7,9 @@ use crate::domains::sessions::service::VerifiedSession;
 use crate::shared::error_code::ErrorCode;
 use crate::test_support::{
     assert_invalid_params_error, assert_problem, assign_user_to_team, authenticated_json_headers,
-    seed_item, seed_team, seed_user, seed_vault, seed_vault_key, wait_for_advisory_waiters,
-    with_api_test_app, with_api_test_app_state, with_test_config, RecordingObjectStorage,
+    own_vault_key, seed_item, seed_team, seed_user, seed_vault, seed_vault_key,
+    vault_key_for_member, wait_for_advisory_waiters, with_api_test_app, with_api_test_app_state,
+    with_test_config, RecordingObjectStorage,
 };
 use axum::http::{
     header::{CONTENT_TYPE, ETAG, IF_MATCH},
@@ -656,7 +657,7 @@ async fn vault_create_audit_failure_rolls_back_mutation() {
                 Some(json!({
                     "name": "Atomic Audit Vault",
                     "vaultType": "team",
-					"encryptedVaultKey": "atomic-audit-key",
+					"encryptedVaultKey": own_vault_key(vault_id, &fixture.owner_user_id, 1),
 					"icon": "lock"
                 })),
 				idempotency_headers(&session.token, operation_id),
@@ -2388,7 +2389,7 @@ async fn create_vault_put_replays_one_retained_operation_outcome() {
         let body = Some(json!({
             "name": "Runtime created",
             "vaultType": "personal",
-            "encryptedVaultKey": "runtime-owner-key",
+            "encryptedVaultKey": own_vault_key("runtime-created-vault", &fixture.owner_user_id, 1),
             "icon": "lock"
         }));
         let headers = || {
@@ -2429,7 +2430,7 @@ async fn create_vault_rejects_every_malformed_intent_before_domain_history() {
         let valid = json!({
             "name": "Valid Vault",
             "vaultType": "personal",
-            "encryptedVaultKey": "wrapped",
+            "encryptedVaultKey": own_vault_key("rejected-vault", &fixture.owner_user_id, 1),
             "icon": "lock"
         });
         let mut cases = Vec::new();
@@ -2586,7 +2587,7 @@ async fn create_vault_rejects_every_malformed_intent_before_domain_history() {
 				Some(json!({
 					"name": "Invalid enum",
 					"vaultType": "organization",
-					"encryptedVaultKey": "wrapped",
+					"encryptedVaultKey": own_vault_key(pre_domain_vault, &fixture.owner_user_id, 1),
 					"icon": "lock"
 				})),
 				idempotency_headers(&session.token, pre_domain_operation),
@@ -2646,7 +2647,7 @@ async fn create_vault_rejects_every_malformed_intent_before_domain_history() {
                 Some(json!({
                     "name": "nn",
                     "vaultType": "personal",
-                    "encryptedVaultKey": "k".repeat(super::key::ENCRYPTED_VAULT_KEY_MAX_BYTES),
+                    "encryptedVaultKey": own_vault_key(&boundary_id, &fixture.owner_user_id, 1),
                     "icon": "i".repeat(super::VAULT_ICON_MAX_CHARS)
                 })),
                 idempotency_headers(&session.token, "valid-create-vault-boundaries"),
@@ -2673,7 +2674,7 @@ async fn create_vault_accepts_canonical_uuid_and_boundary_slug_ids() {
             let body = json!({
                 "name": "Canonical Vault",
                 "vaultType": "personal",
-                "encryptedVaultKey": "wrapped",
+                "encryptedVaultKey": own_vault_key(&vault_id, &fixture.owner_user_id, 1),
                 "icon": "lock"
             });
             let expected_fingerprint = crate::domains::operations::operation_fingerprint(
@@ -2746,7 +2747,7 @@ async fn create_vault_operation_commits_every_history_once_and_rejects_identity_
         let body = json!({
             "name": "History Vault",
             "vaultType": "team",
-            "encryptedVaultKey": "runtime-owner-key",
+            "encryptedVaultKey": own_vault_key("runtime-history-vault", &fixture.owner_user_id, 1),
             "icon": "users"
         });
         let headers = || {
@@ -2803,7 +2804,7 @@ async fn create_vault_operation_commits_every_history_once_and_rejects_identity_
 		.fetch_one(&app.pool)
 		.await
 		.unwrap();
-		assert_eq!(owner_key, ("owner".into(), "runtime-owner-key".into()));
+		assert_eq!(owner_key, ("owner".into(), own_vault_key("runtime-history-vault", &fixture.owner_user_id, 1)));
 		let audit = query_as::<_, (String, Option<String>, String, Option<String>)>(
 			"SELECT action, entity_type, entity_id, metadata FROM audit_log WHERE entity_id = $1",
 		)
@@ -2888,7 +2889,7 @@ async fn create_vault_operation_rolls_back_effect_outcome_audit_and_events_toget
                 Some(json!({
                     "name": "Rollback Vault",
                     "vaultType": "team",
-                    "encryptedVaultKey": "runtime-owner-key",
+                    "encryptedVaultKey": own_vault_key("runtime-rollback-vault", &fixture.owner_user_id, 1),
                     "icon": "lock"
                 })),
                 headers,
@@ -2945,7 +2946,7 @@ async fn create_vault_team_authority_is_read_at_its_turn() {
 						vault_id: Some("locked-team-vault".into()),
 						name: "Locked authority".into(),
 						vault_type: crate::db::enums::VaultType::Team,
-						encrypted_vault_key: "runtime-owner-key".into(),
+						encrypted_vault_key: own_vault_key("locked-team-vault", "vault_owner_user", 1),
 						icon: Some("users".into()),
 						short_form: None,
 						color: None,
@@ -3037,7 +3038,7 @@ async fn create_vault_semantic_rejections_have_exact_uncontaminated_history() {
                     Some(json!({
                         "name": "Rejected Vault",
                         "vaultType": vault_type,
-                        "encryptedVaultKey": "rejected-wrapped-key",
+                        "encryptedVaultKey": own_vault_key(vault_id, user_id, 1),
                         "icon": "lock"
                     })),
                     idempotency_headers(token, operation_id),
@@ -3103,7 +3104,7 @@ async fn concurrent_distinct_operations_for_one_fresh_vault_id_resolve_apply_the
                             vault_id: Some("concurrent-same-vault".into()),
                             name: "Same Vault".into(),
                             vault_type: crate::db::enums::VaultType::Team,
-                            encrypted_vault_key: format!("{operation_id}-key"),
+                            encrypted_vault_key: own_vault_key("concurrent-same-vault", &session.user_id, 1),
                             icon: Some("lock".into()),
                             short_form: None,
                             color: None,
@@ -3215,7 +3216,7 @@ async fn concurrent_distinct_operations_for_one_fresh_vault_id_resolve_apply_the
                         vault_id: Some("concurrent-same-vault".into()),
                         name: "Same Vault".into(),
                         vault_type: crate::db::enums::VaultType::Team,
-                        encrypted_vault_key: format!("{operation_id}-key"),
+                        encrypted_vault_key: own_vault_key("concurrent-same-vault", user_id, 1),
                         icon: Some("lock".into()),
                         short_form: None,
                         color: None,
@@ -3769,7 +3770,7 @@ async fn vault_management_handlers_manage_vault_lifecycle() {
                 let created_team_vault_id = "vault_created_team";
 
                 let create_personal_response = app
-					.api_json(Method::PUT, &format!("/api/v1/vaults/{}", created_personal_vault_id), Some(json!({ "name": "Created Personal Vault", "vaultType": "personal", "encryptedVaultKey": "created-personal-key", "icon": "lock" })), idempotency_headers(&solo_session.token, "legacy-create-personal-vault"))
+					.api_json(Method::PUT, &format!("/api/v1/vaults/{}", created_personal_vault_id), Some(json!({ "name": "Created Personal Vault", "vaultType": "personal", "encryptedVaultKey": own_vault_key(created_personal_vault_id, &fixture.solo_user_id, 1), "icon": "lock" })), idempotency_headers(&solo_session.token, "legacy-create-personal-vault"))
                     .await;
                 create_personal_response.assert_contract_status();
                 let created_personal_type: String =
@@ -3788,7 +3789,7 @@ async fn vault_management_handlers_manage_vault_lifecycle() {
                 assert!(created_personal_team_id.is_none());
 
                 let create_team_response = app
-					.api_json(Method::PUT, &format!("/api/v1/vaults/{}", created_team_vault_id), Some(json!({ "name": "Created Team Vault", "vaultType": "team", "encryptedVaultKey": "created-team-key", "icon": "users" })), idempotency_headers(&owner_session.token, "legacy-create-team-vault"))
+					.api_json(Method::PUT, &format!("/api/v1/vaults/{}", created_team_vault_id), Some(json!({ "name": "Created Team Vault", "vaultType": "team", "encryptedVaultKey": own_vault_key(created_team_vault_id, &fixture.owner_user_id, 1), "icon": "users" })), idempotency_headers(&owner_session.token, "legacy-create-team-vault"))
                     .await;
                 create_team_response.assert_contract_status();
                 let created_team_type: String =
@@ -3912,7 +3913,7 @@ async fn vault_management_handlers_enforce_access_and_validation() {
 			let admin_headers = authenticated_json_headers(&admin_session.token);
 
 			let solo_team_create_response = app
-				.api_json(Method::PUT, &format!("/api/v1/vaults/{}", "vault_explicit_request"), Some(json!({ "name": "No Team Vault", "vaultType": "team", "encryptedVaultKey": "wrapped", "icon": "users" })), idempotency_headers(&solo_session.token, "legacy-no-team-create-vault"))
+				.api_json(Method::PUT, &format!("/api/v1/vaults/{}", "vault_explicit_request"), Some(json!({ "name": "No Team Vault", "vaultType": "team", "encryptedVaultKey": own_vault_key("vault_explicit_request", &fixture.solo_user_id, 1), "icon": "users" })), idempotency_headers(&solo_session.token, "legacy-no-team-create-vault"))
 				.await;
 			solo_team_create_response.assert_contract_status();
 			assert_rejected(
@@ -3922,7 +3923,7 @@ async fn vault_management_handlers_enforce_access_and_validation() {
 			);
 
 			for (method, path, body, kind) in [
-				(Method::PUT, "", json!({ "name": "X", "vaultType": "personal", "encryptedVaultKey": "wrapped", "icon": "lock" }), "create_vault"),
+				(Method::PUT, "", json!({ "name": "X", "vaultType": "personal", "encryptedVaultKey": own_vault_key("vault_one_character", &fixture.solo_user_id, 1), "icon": "lock" }), "create_vault"),
 				(Method::POST, "/metadata-updates", json!({ "name": "Y" }), "update_vault"),
 			] {
 				let one_character = app
@@ -4280,7 +4281,7 @@ async fn vault_member_handlers_manage_members() {
                     "/api/v1/vaults/{}/members/{}",
                     fixture.main_vault_id, fixture.addable_user_id
                 ),
-                Some(json!({ "vaultKeyVersion": 1, "role": "member", "encryptedVaultKey": "addable-member-key" })),
+                Some(json!({ "vaultKeyVersion": 1, "role": "member", "encryptedVaultKey": vault_key_for_member("addable-member-key") })),
                 owner_headers.clone(),
             )
             .await;
@@ -4370,7 +4371,7 @@ async fn vault_member_handlers_reject_invalid_and_forbidden_requests() {
                         "/api/v1/vaults/{}/members/{}",
                         fixture.main_vault_id, fixture.outsider_user_id
                     ),
-                    Some(json!({ "vaultKeyVersion": 1, "role": "member", "encryptedVaultKey": "outsider-key" })),
+                    Some(json!({ "vaultKeyVersion": 1, "role": "member", "encryptedVaultKey": vault_key_for_member("outsider-key") })),
                     owner_headers.clone(),
                 )
                 .await;

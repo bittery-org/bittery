@@ -171,12 +171,12 @@ pub(super) fn open_shown_change(
     let mut keys = VaultKeys::new();
     let key = vault_key(&mut keys, state, material, change.operation.vault_id());
     let (operation, item_id) = (change.operation, &change.item_id);
-    decrypt_overlay(material, key, operation, item_id, &change.overlay).ok()
+    decrypt_overlay(state, material, key, operation, item_id, &change.overlay).ok()
 }
 
 /// Whether nothing about this Vault changed, neither its key nor the names of its Members.
 fn is_same_vault(before: &AccountState, now: &AccountState, vault_id: &str) -> bool {
-    let (before, now) = (before.vaults.get(vault_id), now.vaults.get(vault_id));
+    let (before, now) = (before.vault(vault_id), now.vault(vault_id));
     before.is_some() && before == now
 }
 
@@ -188,7 +188,9 @@ fn shown_vaults(
     let next_color = Some(state.least_used_color());
     let is_same = previous.next_color == next_color
         && before.is_some_and(|before| {
-            before.vaults == state.vaults && before.trusted_keys().eq(state.trusted_keys())
+            before.vaults == state.vaults
+                && before.new_vaults == state.new_vaults
+                && before.trusted_keys().eq(state.trusted_keys())
         });
     if is_same {
         return previous;
@@ -318,9 +320,9 @@ fn vault_key<'k, 'a>(
     material: &VaultKeyMaterial,
     vault_id: &str,
 ) -> Option<&'k [u8]> {
-    let (id, vault) = state.vaults.get_key_value(vault_id)?;
+    let vault = state.vault(vault_id)?;
     let open = || unwrap_vault_key(vault, &state.user_id, material).ok();
-    let key = keys.entry(id.as_str()).or_insert_with(open);
+    let key = keys.entry(vault.id.as_str()).or_insert_with(open);
     key.as_ref().map(|key| key.as_slice())
 }
 
@@ -397,7 +399,7 @@ fn show_change<'a>(
     let vault_id = operation.vault_id();
     state.vault(vault_id)?;
     let key = vault_key(keys, state, material, vault_id);
-    let data = decrypt_overlay(material, key, operation, &change.item_id, overlay).ok()?;
+    let data = decrypt_overlay(state, material, key, operation, &change.item_id, overlay).ok()?;
     let account_id = &state.account_id;
     let mut shown = PublicItemDraft::from(&data);
     let has_totp = shown.hide_totp_key();

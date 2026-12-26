@@ -15,8 +15,8 @@ The person running the server can’t reset your master password for you. If you
 ## How your device opens a vault
 
 1. **Your device derives a key.** It combines your master password and Secret Key and uses your lowercase email address as a salt. It runs 600,000 rounds of PBKDF2 with SHA-256.
-2. **That key yields two separate keys.** HKDF with SHA-256 produces an **auth key** for sign-in and a **master unlock key** for unlocking your vault keys and private RSA key.
-3. **Your device unlocks the vault key.** Each vault has a random 256-bit AES key. The server stores a separately encrypted copy for each person with access. Your master unlock key opens your own vault keys. For a vault shared with you, your device uses your private RSA key.
+2. **That key yields two separate keys.** HKDF with SHA-256 produces an **auth key** for sign-in and a **master unlock key** for unlocking your vault keys and private key.
+3. **Your device unlocks the vault key.** Each vault has a random 256-bit AES key. The server stores a separately encrypted copy for each person with access. Your master unlock key opens your own vault keys. For a vault shared with you, your device uses your private key.
 4. **The vault key opens your items.** Each time you save an item, your device encrypts it with a fresh random value. For items and attachments, it also checks that the data belongs to the right vault, object, type, version, and person. Swapping encrypted data between items makes this check fail.
 
 At sign-in, Bittery checks the version (`schemaVersion`), algorithm (`algorithm`), and number of rounds (`iterations`). Your device remembers these settings after your first successful sign-in. For example, it will reject a later request to use fewer rounds. It checks the SRP salt separately. See [How encryption works](/docs/security/encryption-overview).
@@ -34,15 +34,15 @@ At sign-in, Bittery checks the version (`schemaVersion`), algorithm (`algorithm`
 | Share links | The email addresses a link is for, and when it was opened |
 | Sign-in data | The SRP salt and a verifier that doesn’t reveal your master password |
 | Items | Vault, type, favorites, who last changed the item and when. Contents are encrypted with `AES-GCM-AAD-V1`. |
-| Vault keys | Encrypted with `AES-GCM-AAD-V1` or, for other members, RSA-4096 with OAEP |
-| Private RSA key | Encrypted with `AES-GCM-AAD-V1` |
-| Public RSA key | Plain text so others can share vaults with you |
+| Vault keys | Encrypted with `AES-GCM-AAD-V1` or, for other members, X25519 with ML-KEM-768 |
+| Private key | Encrypted with `AES-GCM-AAD-V1` |
+| Public key | Plain text so others can share vaults with you |
 
 Keep secrets out of vault names. Your server can also read each vault’s icon and color.
 
 ## Icons and data leaks
 
-To get a website icon, the app sends your server the domain name. The server keeps a shared list of icons. The list doesn’t identify who requested each icon, but the operator can see the IP address that made the request.
+To get a website icon, the app sends your server the domain name. The server keeps a shared list of icons. The list doesn’t identify who requested each icon, but the operator can see the IP address that made the request. To stop these requests, turn off **Load icons of websites** under **Settings → This device**. Bittery then shows letters instead.
 
 You can turn on data leak checks separately on each device. Your device sends the first five characters of a password’s SHA-1 hash directly to Have I Been Pwned. The service sees your IP address and, on the web, your server’s address. Your device checks the response and keeps the result to itself.
 

@@ -374,6 +374,34 @@ async fn a_vault_without_access_disappears() {
     assert_eq!(device.titles(), confirmed(&["Bank", "Mail"]));
 }
 
+/// Ciphertexts are Base64, and enough of it contains every short word now and then. So a word that has such signs
+/// on both sides says nothing.
+fn is_in_clear(stored: &str, word: &str) -> bool {
+    let is_base64 = |sign: Option<char>| {
+        sign.is_some_and(|sign| sign.is_ascii_alphanumeric() || "+/".contains(sign))
+    };
+    stored.match_indices(word).any(|(at, _)| {
+        let (before, after) = (&stored[..at], &stored[at + word.len()..]);
+        !is_base64(before.chars().next_back()) || !is_base64(after.chars().next())
+    })
+}
+
+#[test]
+fn a_word_in_a_ciphertext_is_not_stored_in_clear() {
+    for clear in [
+        r#"{"title":"Bank"}"#,
+        r#"{\"title\":\"Bank\"}"#,
+        "My Bank",
+        "Bank",
+    ] {
+        assert!(is_in_clear(clear, "Bank"), "{clear}");
+    }
+    assert!(!is_in_clear(
+        r#"{"encryptedData":"ECbPkBank4Pwn20c0i+Bank/w=="}"#,
+        "Bank"
+    ));
+}
+
 #[tokio::test]
 async fn nothing_that_a_person_wrote_is_stored_in_clear() {
     let device = device().await;
@@ -401,7 +429,7 @@ async fn nothing_that_a_person_wrote_is_stored_in_clear() {
             "secret",
             "notes.txt",
         ] {
-            assert!(!stored.contains(secret), "{secret} is stored in clear");
+            assert!(!is_in_clear(&stored, secret), "{secret} is stored in clear");
         }
     }
 }

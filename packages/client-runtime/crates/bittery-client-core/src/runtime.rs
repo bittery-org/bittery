@@ -243,7 +243,7 @@ pub use local_data::{LocalDatabases, Turn};
 pub use session::ObservationHandle;
 
 use projections::{shown_operation, spelled, visible_vaults};
-use session::{Access, Alive, Locks, Session};
+use session::{Access, Alive, Locks, Session, SigningIn};
 
 use crate::{
     auth_http::{AuthClientConfig, AuthHttpClient},
@@ -593,6 +593,8 @@ impl Runtime {
                 kit: crate::emergency_kit::read(&text),
             }),
             Request::RecheckDevice => self.recheck_device().await,
+            #[cfg(feature = "mobile")]
+            Request::AppLeft { awaits_answer } => self.app_left(awaits_answer).await,
             Request::NetworkReturned => self.ensure_open().map(|()| {
                 self.note_network_returned();
                 RuntimeResponse::NetworkReturnNoted
@@ -968,6 +970,7 @@ impl Runtime {
                 address, is_quiet, ..
             } => self.set_quiet_website(session, &address, is_quiet).await,
             Request::ReadQuietWebsites { .. } => self.quiet_websites(session),
+            Request::SetWebsiteIcons { is_on, .. } => self.set_website_icons(session, is_on).await,
             Request::NoteShownForm { address, form, .. } => {
                 self.note_shown_form(session, &address, form).await
             }
