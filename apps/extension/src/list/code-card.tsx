@@ -62,7 +62,7 @@ export function CodeCard({
 			hasFailed={hasFailed}
 			{...(logins.length === 1
 				? { words: `${m.code_text()} ${others}` }
-				: { line: others || m.code_goes_to() })}
+				: { host, line: others || m.code_goes_to() })}
 			action={{
 				word: m.code_action(),
 				onClick: login === null ? undefined : () => onSetUp(login),

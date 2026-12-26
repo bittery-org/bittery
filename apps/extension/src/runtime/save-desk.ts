@@ -11,6 +11,7 @@ import type {
 	SaveAnswer,
 	SaveContent,
 	SentLogin,
+	VaultFace,
 } from "./save-messages";
 import { faceOf, ready } from "./store";
 import { whoseOf } from "./whose";
@@ -101,6 +102,7 @@ export function createSaveDesk(
 		over?: AbortController;
 		/** It was saved without a question. */
 		savedAt?: number;
+		faces: Faces;
 	}
 	const typedIn = new Map<number, Typed>();
 	/** Who signed in there last. */
@@ -230,6 +232,7 @@ export function createSaveDesk(
 					userName: name,
 					password,
 					since: Date.now(),
+					faces: new Map(),
 				};
 				typedIn.set(tabId, typed);
 				// They come while the page goes on, so usually nobody waits for them.
@@ -242,7 +245,8 @@ export function createSaveDesk(
 			forget(tabId);
 			const now = Date.now();
 			const said = { origin: "", userName: "", password: "" };
-			const typed: Typed = { ...said, since: now, savedAt: now };
+			const faces: Faces = new Map();
+			const typed: Typed = { ...said, since: now, savedAt: now, faces };
 			typedIn.set(tabId, typed);
 			putQuestion(tabId, typed, card);
 			watch(tabId, typed);
@@ -250,11 +254,19 @@ export function createSaveDesk(
 	};
 }
 
+/** The signs of the Vaults in the question. Nobody has to read all Items again with every look at the page. */
+type Faces = Map<string, VaultFace>;
+
 const nothingChosen = () => new Error("Nothing was chosen.");
 
 async function ask(
 	client: Client,
-	{ origin, userName, password }: { origin: string } & SentLogin,
+	{
+		origin,
+		userName,
+		password,
+		faces,
+	}: { origin: string; faces: Faces } & SentLogin,
 	page: string,
 	accountId: string | null,
 ): Promise<
@@ -283,21 +295,20 @@ async function ask(
 				({ title, userName, vaultName }) =>
 					JSON.stringify([title, userName, vaultName]),
 			);
-			const logins = await Promise.all(
-				answer.logins.map(
-					async (it, at): Promise<LoginToChange> => ({
-						account: whose[at] ?? null,
-						title: it.title,
-						userName: it.userName,
-						vaultName: it.vaultName,
-						vault: faceOf(
-							(await itemsOf(client, it.accountId))?.vaults.find(
-								({ vaultId }) => vaultId === it.vaultId,
-							),
-						),
-						otherPeople: it.otherPeople,
-					}),
-				),
+			for (const { accountId, vaultId } of answer.logins) {
+				if (faces.has(vaultId)) continue;
+				const vaults = (await itemsOf(client, accountId))?.vaults ?? [];
+				for (const vault of vaults) faces.set(vault.vaultId, faceOf(vault));
+			}
+			const logins = answer.logins.map(
+				(it, at): LoginToChange => ({
+					account: whose[at] ?? null,
+					title: it.title,
+					userName: it.userName,
+					vaultName: it.vaultName,
+					vault: faces.get(it.vaultId) ?? faceOf(undefined),
+					otherPeople: it.otherPeople,
+				}),
 			);
 			return {
 				content: { type: "change", host, logins },

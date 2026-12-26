@@ -12,6 +12,7 @@ import type { LoginToChange } from "@/runtime/save-messages";
  */
 export function Question({
 	title,
+	host,
 	testId,
 	hasFailed,
 	line,
@@ -22,6 +23,8 @@ export function Question({
 	children,
 }: {
 	title: string;
+	/** The website, where nothing below names it. */
+	host?: string;
 	testId: string;
 	hasFailed: boolean;
 	/** Above what there is to choose from. It stays in sight, however much that is. */
@@ -51,9 +54,16 @@ export function Question({
 				if (key === "Escape") onNotNow();
 			}}
 		>
-			<h1 className="px-(--row-edge) pb-1 font-semibold text-lead leading-6 tracking-lead">
-				{title}
-			</h1>
+			<header className="flex flex-wrap items-baseline justify-between gap-x-3 px-(--row-edge) pb-1">
+				<h1 className="font-semibold text-lead leading-6 tracking-lead">
+					{title}
+				</h1>
+				{host && (
+					<span className="max-w-full truncate text-ink-soft text-small">
+						{host}
+					</span>
+				)}
+			</header>
 			{line && (
 				<p
 					role="status"
@@ -125,8 +135,8 @@ export function About({
 				title={name || host}
 				note={
 					name &&
-					// The one that is about to change has a name of its own.
-					[userName && login?.title, host].filter(Boolean).join(" · ")
+					// The one that is about to change has a name of its own. A long one never hides the website.
+					[host, userName && login?.title].filter(Boolean).join(" · ")
 				}
 				place={
 					login && (

@@ -1,5 +1,5 @@
 import { useI18n } from "@bittery/i18n/react";
-import { Chooser } from "@bittery/ui";
+import { Chooser, cn } from "@bittery/ui";
 import { IconCheck, IconChevronDown } from "@bittery/ui/icons";
 import { useRef, useState } from "react";
 import { FaceSign } from "@/look/vault";
@@ -109,7 +109,7 @@ export function SaveCard({
 					title={m.save_change_title()}
 					{...(logins.length === 1
 						? { words: `${m.save_change_history()} ${others}` }
-						: { line: others || m.save_which() })}
+						: { host, line: others || m.save_which() })}
 					action={{
 						word: m.save_change(),
 						onClick:
@@ -190,7 +190,11 @@ function Places({
 					}}
 					onChoose={(value) => onChoose(Number(value))}
 					trigger={
-						<button ref={button} type="button" className={look}>
+						<button
+							ref={button}
+							type="button"
+							className={cn(look, "rounded-in focus-visible:shadow-ring")}
+						>
 							{words}
 							<IconChevronDown className="text-ink-soft" />
 						</button>

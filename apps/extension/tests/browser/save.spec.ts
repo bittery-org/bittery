@@ -453,21 +453,23 @@ test("with several logins the person says which one gets the new password", asyn
 		async ({ accountId, url }) => {
 			const items = window.client.items(accountId).getSnapshot();
 			if (items.state !== "ready") throw new Error("nothing is here");
-			await window.client.createItem({
-				accountId,
-				vaultId: items.value.vaults[0]?.vaultId ?? "",
-				draft: {
-					category: "login",
-					data: {
-						title: "Kornblume for two",
-						url,
-						username: "mira@example.com",
-						password: "shared secret",
-						customFields: [],
-						tags: [],
+			// More than the card shows at once.
+			for (const title of ["Kornblume for two", "Kornblume for three"])
+				await window.client.createItem({
+					accountId,
+					vaultId: items.value.vaults[0]?.vaultId ?? "",
+					draft: {
+						category: "login",
+						data: {
+							title,
+							url,
+							username: "mira@example.com",
+							password: "shared secret",
+							customFields: [],
+							tags: [],
+						},
 					},
-				},
-			});
+				});
 		},
 		{
 			accountId: await accountId(helper),
@@ -486,6 +488,7 @@ test("with several logins the person says which one gets the new password", asyn
 	const before = await both();
 	await signIn("fourth secret");
 	await expect.poll(words).toContain("Which login do you mean?");
+	expect(await words()).toContain("kornblume.localhost");
 	const change = card()?.getByRole("button", { name: "Change", exact: true });
 	expect(await change?.isDisabled()).toBe(true);
 	// The names are the same, so the title says which one it is.
@@ -493,10 +496,13 @@ test("with several logins the person says which one gets the new password", asyn
 	await other?.hover();
 	await page.waitForTimeout(800);
 	await other?.check();
-	// Here it says who else sees the change. That has to be in sight, however many logins there are.
+	// Here it also says who else sees the change. That has to be in sight, wherever somebody has scrolled to.
 	const line = card()?.getByRole("status");
 	if (!line) throw new Error("no question");
-	await expect(line).toBeInViewport({ ratio: 1 });
+	for (const login of (await card()?.getByRole("radio").all()) ?? []) {
+		await login.scrollIntoViewIfNeeded();
+		await expect(line).toBeInViewport({ ratio: 1 });
+	}
 	await answer("Change");
 	await expect
 		.poll(both)

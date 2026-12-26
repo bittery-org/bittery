@@ -227,9 +227,15 @@ function stand(field: Control, kind: Place["kind"]): Place {
 		signal,
 		capture: true,
 	});
-	field.addEventListener("input", ({ isTrusted }) => isTrusted && write(mine), {
-		signal,
-	});
+	field.addEventListener(
+		"input",
+		({ isTrusted }) => {
+			if (isTrusted) write(mine);
+			// A page empties it when it did not like what was there.
+			else if (field.value === "") showFilled(mine, false);
+		},
+		{ signal },
+	);
 	field.addEventListener(
 		"blur",
 		() =>

@@ -57,6 +57,8 @@ test("two logins with the same user name in one vault are told apart by their ti
 		/>,
 	);
 	expect(names()[1]).toBe("adminClient South · Office");
+	// Which website it is about stands there all the same.
+	expect(screen.getByTestId("code-card").textContent).toContain("shop.example");
 });
 
 test("the vaults to choose from are something else to see, and so is the card after them", async () => {
