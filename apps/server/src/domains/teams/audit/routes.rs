@@ -1,6 +1,7 @@
+use crate::shared::error_code::ErrorCode;
 use axum::{extract::State, Json};
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, IntoResponses, ToSchema};
+use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{
@@ -9,9 +10,7 @@ use crate::{
 };
 
 use crate::http::{
-    dto::ProblemDetails,
     error::ApiError,
-    error_code::ErrorCode,
     extractors::{ApiQuery, AuthenticatedRequest},
     limits::{MAX_AUDIT_EVENTS, MAX_AUDIT_SEARCH_BYTES as MAX_SEARCH_BYTES},
 };
@@ -231,47 +230,12 @@ impl From<audit::TeamEventsResponse> for AuditEventsResponse {
     }
 }
 
-#[derive(IntoResponses)]
-#[allow(dead_code)]
-enum AuditErrorResponses {
-    #[response(
-        status = 400,
-        description = "Invalid filters or cursor",
-        content_type = "application/problem+json"
-    )]
-    BadRequest(ProblemDetails),
-    #[response(
-        status = 401,
-        description = "Authentication required",
-        content_type = "application/problem+json"
-    )]
-    Unauthorized(ProblemDetails),
-    #[response(
-        status = 403,
-        description = "Team administrator access required",
-        content_type = "application/problem+json"
-    )]
-    Forbidden(ProblemDetails),
-    #[response(
-        status = 404,
-        description = "Current team not found",
-        content_type = "application/problem+json"
-    )]
-    NotFound(ProblemDetails),
-    #[response(
-        status = 500,
-        description = "Internal error",
-        content_type = "application/problem+json"
-    )]
-    Internal(ProblemDetails),
-}
-
 fn validate_query(query: &AuditEventsQuery) -> Result<(), ApiError> {
     if query
         .limit
         .is_some_and(|limit| limit == 0 || limit > MAX_AUDIT_EVENTS)
     {
-        return Err(ApiError::bad_request(
+        return Err(ApiError::new(
             ErrorCode::InvalidLimit,
             format!("The audit event limit must be between 1 and {MAX_AUDIT_EVENTS}."),
         ));
@@ -281,7 +245,7 @@ fn validate_query(query: &AuditEventsQuery) -> Result<(), ApiError> {
         .as_ref()
         .is_some_and(|search| search.len() > MAX_SEARCH_BYTES)
     {
-        return Err(ApiError::bad_request(
+        return Err(ApiError::new(
             ErrorCode::SearchTooLong,
             format!("Audit search text may contain at most {MAX_SEARCH_BYTES} bytes."),
         ));
@@ -289,7 +253,7 @@ fn validate_query(query: &AuditEventsQuery) -> Result<(), ApiError> {
     Ok(())
 }
 
-#[utoipa::path(get, path = "/audit-events", operation_id = "listAuditEvents", tag = "audit", params(AuditEventsQuery), responses((status = 200, body = AuditEventsResponse), AuditErrorResponses))]
+#[utoipa::path(get, path = "/audit-events", operation_id = "listAuditEvents", tag = "audit", params(AuditEventsQuery), responses((status = 200, body = AuditEventsResponse)))]
 async fn list_audit_events(
     State(state): State<AppState>,
     request: AuthenticatedRequest,
@@ -324,18 +288,7 @@ pub(crate) fn router() -> OpenApiRouter<AppState> {
 mod tests {
     use serde_json::json;
 
-    use super::{router, validate_query, AuditEventsQuery, MAX_AUDIT_EVENTS};
-
-    #[test]
-    fn router_registers_the_used_audit_operation() {
-        let document = serde_json::to_value(router().split_for_parts().1).unwrap();
-        assert_eq!(document.to_string().matches("operationId").count(), 1);
-        assert_eq!(
-            document["paths"]["/audit-events"]["get"]["responses"]["404"]["content"]
-                ["application/problem+json"]["schema"]["$ref"],
-            "#/components/schemas/ProblemDetails"
-        );
-    }
+    use super::{validate_query, AuditEventsQuery, MAX_AUDIT_EVENTS};
 
     #[test]
     fn audit_query_enforces_bounds_and_rejects_unknown_fields() {

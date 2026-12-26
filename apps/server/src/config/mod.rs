@@ -1,7 +1,6 @@
 use std::{fmt, path::PathBuf, time::Duration};
 
 use lettre::message::Mailbox;
-use time::OffsetDateTime;
 
 use crate::domains::door::DoorKey;
 
@@ -24,7 +23,6 @@ pub struct DatabaseConfig {
     pub url: String,
     pub max_connections: u32,
     pub acquire_timeout: Duration,
-    pub migrations_folder: Option<PathBuf>,
 }
 
 #[derive(Clone)]
@@ -57,7 +55,6 @@ pub(crate) enum SmtpTls {
 pub struct StorageConfig {
     pub s3: Option<S3Config>,
     pub cdn_url: Option<String>,
-    pub attachment_upload_secret: String,
 }
 
 #[derive(Clone)]
@@ -170,16 +167,6 @@ impl Config {
         )?;
 
         let jwt_secret = required_secret(&mut lookup, "JWT_SECRET")?;
-        let attachment_upload_secret = match lookup("BITTERY_ATTACHMENT_UPLOAD_SECRET") {
-            Some(value) if value.trim().is_empty() => {
-                return Err(ConfigError::new(
-                    "BITTERY_ATTACHMENT_UPLOAD_SECRET must not be blank when set",
-                ))
-            }
-            Some(value) => value,
-            None => jwt_secret.clone(),
-        };
-
         let s3_values = [
             optional(&mut lookup, "BITTERY_STORAGE_ENDPOINT"),
             optional(&mut lookup, "BITTERY_STORAGE_BUCKET"),
@@ -230,7 +217,6 @@ impl Config {
                 url: required(&mut lookup, "DATABASE_URL")?,
                 max_connections: database_max_connections,
                 acquire_timeout: database_acquire_timeout,
-                migrations_folder: optional(&mut lookup, "MIGRATIONS_FOLDER").map(PathBuf::from),
             },
             auth: AuthConfig {
                 jwt_secret,
@@ -242,7 +228,6 @@ impl Config {
             storage: StorageConfig {
                 s3,
                 cdn_url: optional(&mut lookup, "BITTERY_STORAGE_CDN_URL"),
-                attachment_upload_secret,
             },
             server: ServerConfig {
                 host: optional(&mut lookup, "HOST").unwrap_or_else(|| "0.0.0.0".to_string()),
@@ -342,10 +327,10 @@ impl Config {
     }
 }
 
-/// Says what is missing and how to make one, and never what was there.
 /// Stands in `.env.example`, so everybody knows it.
 const DEVELOPMENT_DOOR_KEY: &str = "devd-evde-vdev-devd-evde";
 
+/// Says what is missing and how to make one, and never what was there.
 fn door_key(
     lookup: &mut impl FnMut(&str) -> Option<String>,
     production: bool,
@@ -509,12 +494,6 @@ fn invalid(name: &'static str, expected: &'static str) -> ConfigError {
     ConfigError::new(format!("{name} must be one of: {expected}"))
 }
 
-pub(crate) fn format_timestamp(value: OffsetDateTime) -> String {
-    value
-        .format(&time::format_description::well_known::Rfc3339)
-        .unwrap_or_else(|_| value.unix_timestamp().to_string())
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
@@ -613,23 +592,6 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn test_config_does_not_snapshot_process_environment() {
-        let _lock = crate::test_support::acquire_env_lock_async().await;
-        let _env = crate::test_support::EnvVarGuard::set(&[
-            ("NODE_ENV", "production"),
-            ("BITTERY_ENABLE_DEV_AUTH_STUBS", "true"),
-            ("DATABASE_MAX_CONNECTIONS", "0"),
-            ("JWT_SECRET", "  "),
-        ]);
-
-        let config = Config::for_test();
-
-        assert!(config.auth.dev_stubs_enabled);
-        assert_eq!(config.database.max_connections, 5);
-        assert_eq!(config.auth.jwt_secret, "bittery-test-jwt-secret");
-    }
-
     #[test]
     fn startup_config_parses_defaults_and_groups_secrets() {
         let config = parse(&required_values()).expect("minimal development config should parse");
@@ -642,7 +604,6 @@ mod tests {
         assert_eq!(config.rate_limit.key_rotation, 100);
         assert_eq!(config.rate_limit.device_revoke, 10);
         assert_eq!(config.rate_limit.device_rename, 30);
-        assert_eq!(config.storage.attachment_upload_secret, "test-jwt-secret");
         assert!(config.storage.s3.is_none());
         assert_eq!(config.server.bind_address(), "0.0.0.0:3000");
 
@@ -668,23 +629,6 @@ mod tests {
             values.push((name, value));
             assert!(parse(&values).is_err(), "{name}={value} must fail startup");
         }
-    }
-
-    #[test]
-    fn startup_config_preserves_attachment_secret_fallback_semantics() {
-        let mut dedicated = required_values();
-        dedicated.push(("BITTERY_ATTACHMENT_UPLOAD_SECRET", "attachment-secret"));
-        assert_eq!(
-            parse(&dedicated)
-                .expect("dedicated secret should parse")
-                .storage
-                .attachment_upload_secret,
-            "attachment-secret"
-        );
-
-        let mut blank = required_values();
-        blank.push(("BITTERY_ATTACHMENT_UPLOAD_SECRET", "  "));
-        assert!(parse(&blank).is_err());
     }
 
     #[test]

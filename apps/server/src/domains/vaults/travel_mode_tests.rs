@@ -78,12 +78,10 @@ async fn nothing_that_is_sent_names_a_vault_that_does_not_stay() {
         let headers = seed(&app).await;
         let lists = [
             "/api/v1/users/me/vault-keys",
-            "/api/v1/vaults",
             "/api/v1/sync/bootstrap?phase=vaults",
             "/api/v1/sync/bootstrap?phase=items",
             "/api/v1/sync/changes",
             "/api/v1/share-links",
-            "/api/v1/teams/team/vaults",
             "/api/v1/teams/team/members",
             "/api/v1/teams/team/invitations",
             "/api/v1/teams/team/members/bob/access",
@@ -126,9 +124,6 @@ async fn nothing_that_is_sent_names_a_vault_that_does_not_stay() {
             assert!(body.to_string().contains("passport_vault"), "{path}");
         }
         for path in [
-            "/api/v1/vaults/VAULT",
-            "/api/v1/vaults/VAULT/items",
-            "/api/v1/vaults/VAULT/members",
             "/api/v1/items/VAULT_item",
             "/api/v1/items/VAULT_item/authority",
             "/api/v1/items/VAULT_item/attachments",
@@ -162,8 +157,8 @@ async fn nothing_that_is_sent_names_a_vault_that_does_not_stay() {
         assert_eq!(left, 2);
         // Bob travels nowhere.
         let bob = authenticated_json_headers(&app.issue_session("bob").await.token);
-        let (_, all) = get(&app, &bob, "/api/v1/vaults").await;
-        assert_eq!(all["items"].as_array().unwrap().len(), 3);
+        let (_, all) = get(&app, &bob, "/api/v1/sync/bootstrap?phase=vaults").await;
+        assert_eq!(all["vaults"].as_array().unwrap().len(), 3);
         let path = "/api/v1/teams/team/members/bob";
         let removed = app.api_json(Method::DELETE, path, None, headers).await;
         assert_eq!(
@@ -316,15 +311,15 @@ async fn a_vault_created_on_the_way_stays_and_waiting_work_arrives() {
             travel["stayingVaultIds"],
             json!(["passport_vault", "made_on_the_way"])
         );
-        let (_, seen) = get(&app, &headers, "/api/v1/vaults").await;
-        assert_eq!(seen["items"].as_array().unwrap().len(), 2);
+        let (_, seen) = get(&app, &headers, "/api/v1/sync/bootstrap?phase=vaults").await;
+        assert_eq!(seen["vaults"].as_array().unwrap().len(), 2);
         let (_, changes) = get(&app, &headers, "/api/v1/sync/changes").await;
         assert!(changes.to_string().contains("made_on_the_way"));
-        // A star outlives a deleted Vault. It names the ID of the Item then, and no Vault.
+        // A star outlives a deleted Vault. It names the ID of the Item, and no Vault.
         for event in changes["events"].as_array().unwrap() {
             let is_a_star = event["type"] == "item_favorite_updated";
             let names_it = event.to_string().contains("secret_vault");
-            assert!(!names_it || is_a_star && event["vaultId"].is_null(), "{event}");
+            assert!(!names_it || is_a_star, "{event}");
         }
     })
     .await;

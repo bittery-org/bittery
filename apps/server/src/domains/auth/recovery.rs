@@ -4,10 +4,9 @@ use super::{
     encode_hs256_token, enforce_window_limit, hash_normalized_email, recovery_key_proof_hash,
     request_ip_key,
     sign_in_log::{record, record_failure},
-    validate_hex_string, GetRecoveryDataInput, GetRecoveryDataResponse, LogoutResponse,
+    validate_hex_string, validate_own_keys, GetRecoveryDataInput, GetRecoveryDataResponse,
     RecoveryVaultKeyResponse, RequestRecoveryVerificationInput, ResetPasswordInput,
-    ResetPasswordResponse, ValidatedKdfProfile, VerifyRecoveryCodeInput,
-    VerifyRecoveryCodeResponse, JWT_ISSUER,
+    ValidatedKdfProfile, VerifyRecoveryCodeInput, VerifyRecoveryCodeResponse, JWT_ISSUER,
 };
 use bittery_crypto_core::normalize_email;
 use jsonwebtoken::{decode, Algorithm, DecodingKey, Validation};
@@ -28,10 +27,7 @@ use crate::{
         auth::verification_code::{
             LockoutVerificationCodeOutcome, VerificationCodeService, VerificationPurpose,
         },
-        sessions::{
-            control::end_sessions,
-            service::{format_rfc3339, now_utc, RequestMetadata},
-        },
+        sessions::{control::end_sessions, service::RequestMetadata},
     },
     error::AppError,
     shared::{
@@ -41,32 +37,30 @@ use crate::{
     AppState,
 };
 
-fn unauthorized_handler_error(message: &str) -> AppError {
-    AppError::unauthorized(message)
-}
 pub(crate) async fn request_recovery_verification(
     app_state: &AppState,
     request: &RequestMetadata,
     input: RequestRecoveryVerificationInput,
-) -> Result<LogoutResponse, AppError> {
+) -> Result<(), AppError> {
     let pool = &app_state.db_pool;
     let normalized_email = validated_email(&input.email)?;
 
     // Two independent counters rather than one composite `email:ip` key: a composite
     // key mints a fresh budget for every new pair, so rotating IPs for one email (or
     // emails from one IP) would bypass the limit entirely. The email dimension caps
-    // the per-account email-send budget; the IP dimension caps a single source.
+    // the per-account email-send budget; the IP dimension caps a single source. It comes first, so that an
+    // address that is refused uses up nothing of the people it names.
     enforce_window_limit(
         app_state.rate_limiter.as_ref(),
-        rate_limit::SCOPE_RECOVERY_REQUEST_EMAIL,
-        &hash_normalized_email(&normalized_email),
+        rate_limit::SCOPE_RECOVERY_REQUEST_IP,
+        &request_ip_key(request),
         recovery_request_limit(&app_state.config.rate_limit),
     )
     .await?;
     enforce_window_limit(
         app_state.rate_limiter.as_ref(),
-        rate_limit::SCOPE_RECOVERY_REQUEST_IP,
-        &request_ip_key(request),
+        rate_limit::SCOPE_RECOVERY_REQUEST_EMAIL,
+        &hash_normalized_email(&normalized_email),
         recovery_request_limit(&app_state.config.rate_limit),
     )
     .await?;
@@ -90,7 +84,7 @@ pub(crate) async fn request_recovery_verification(
         codes.issue_for_nobody(purpose, &normalized_email).await?;
     }
 
-    Ok(LogoutResponse { success: true })
+    Ok(())
 }
 
 pub(crate) async fn verify_recovery_code(
@@ -183,14 +177,14 @@ pub(crate) async fn get_recovery_data(
     let recovery_claims =
         verify_recovery_token(&app_state.config.auth.jwt_secret, &input.recovery_token)
             .await
-            .ok_or_else(|| unauthorized_handler_error("Invalid recovery session"))?;
+            .ok_or_else(|| AppError::unauthorized("Invalid recovery session"))?;
     let recovery_data = load_recovery_data(
         pool,
         &recovery_claims.verification_id,
         &recovery_claims.user_id,
     )
     .await?
-    .ok_or_else(|| unauthorized_handler_error("Invalid recovery session"))?;
+    .ok_or_else(|| AppError::unauthorized("Invalid recovery session"))?;
     let vault_keys = load_recovery_vault_keys(pool, &recovery_data.id).await?;
 
     Ok(GetRecoveryDataResponse {
@@ -207,11 +201,15 @@ pub(crate) async fn reset_password(
     app_state: &AppState,
     request: &RequestMetadata,
     input: ResetPasswordInput,
-) -> Result<ResetPasswordResponse, AppError> {
+) -> Result<(), AppError> {
     validate_hex_string(&input.srp_salt, "Invalid SRP salt")?;
     validate_hex_string(&input.srp_verifier, "Invalid SRP verifier")?;
     let kdf_profile = ValidatedKdfProfile::try_from(&input.kdf_params)?;
     super::credentials::validate_encrypted_vault_keys(&input.encrypted_vault_keys)?;
+    validate_own_keys(
+        &[&input.encrypted_private_key, &input.encrypted_master_key],
+        &[&input.secret_key_hint, &input.recovery_key_hint],
+    )?;
     let new_proof_hash = recovery_key_proof_hash(&input.recovery_key_proof)?;
     let current_proof_hash = recovery_key_proof_hash(&input.current_recovery_key_proof)?;
     enforce_window_limit(
@@ -224,7 +222,7 @@ pub(crate) async fn reset_password(
     let recovery_claims =
         verify_recovery_token(&app_state.config.auth.jwt_secret, &input.recovery_token)
             .await
-            .ok_or_else(|| unauthorized_handler_error("Invalid recovery session"))?;
+            .ok_or_else(|| AppError::unauthorized("Invalid recovery session"))?;
     require_recovery_key(app_state, &recovery_claims, &current_proof_hash).await?;
     let user_id = reset_user_password_with_recovery(
         app_state,
@@ -238,17 +236,7 @@ pub(crate) async fn reset_password(
     .await?;
     deliver_recovered_notice(&app_state.config, &recovery_claims.email, request.language);
     app_state.notify_sessions_ended(&user_id);
-    let session = app_state
-        .sessions
-        .create_session(&user_id, &input.srp_verifier, request, None)
-        .await?;
-
-    Ok(ResetPasswordResponse {
-        token: session.token,
-        session_id: session.session_id,
-        expires_at: format_rfc3339(session.expires_at),
-        user_id,
-    })
+    Ok(())
 }
 
 /// Whether nobody was faster. The code is only used up together with its entry in the log.
@@ -292,7 +280,7 @@ async fn require_recovery_key(
     VerificationCodeService::new(pool, &app_state.config)
         .count_wrong_recovery_key(&claims.verification_id)
         .await?;
-    Err(unauthorized_handler_error("Invalid Recovery Key"))
+    Err(AppError::unauthorized("Invalid Recovery Key"))
 }
 
 async fn load_recovery_data(
@@ -350,7 +338,7 @@ async fn reset_user_password_with_recovery(
         .map_err(|error| database_error(error, "Failed to start recovery reset transaction"))?;
 
     let verification = query_as::<_, DbVerificationCodeRow>(
-        "SELECT id, email, attempts, max_attempts, created_at FROM verification_code WHERE id = $1 AND purpose = 'recovery' AND expires_at > $2 AND used_at IS NOT NULL AND attempts < max_attempts FOR UPDATE",
+        "SELECT id, email, created_at FROM verification_code WHERE id = $1 AND purpose = 'recovery' AND expires_at > $2 AND used_at IS NOT NULL AND attempts < max_attempts FOR UPDATE",
     )
     .bind(&claims.verification_id)
     .bind(now)
@@ -370,14 +358,14 @@ async fn reset_user_password_with_recovery(
     .map_err(|error| database_error(error, "Failed to load recovery account"))?
     .ok_or_else(|| AppError::unauthorized("Invalid recovery session"))?;
     query(
-        "UPDATE \"user\" SET srp_salt = $1, srp_verifier = $2, encrypted_private_key = $3, encrypted_master_key = $4, recovery_key_hint = $5, password_changed_at = now(), recovery_key_created_at = now(), kit_checked_at = NULL, secret_key_hint = COALESCE($6, secret_key_hint), kdf_algorithm = $7, kdf_iterations = $8, kdf_schema_version = $9, recovery_key_proof_hash = $10 WHERE id = $11",
+        "UPDATE \"user\" SET srp_salt = $1, srp_verifier = $2, encrypted_private_key = $3, encrypted_master_key = $4, recovery_key_hint = $5, password_changed_at = now(), recovery_key_created_at = now(), kit_checked_at = NULL, secret_key_hint = $6, kdf_algorithm = $7, kdf_iterations = $8, kdf_schema_version = $9, recovery_key_proof_hash = $10 WHERE id = $11",
     )
     .bind(&input.srp_salt)
     .bind(&input.srp_verifier)
     .bind(&input.encrypted_private_key)
     .bind(&input.encrypted_master_key)
     .bind(&input.recovery_key_hint)
-    .bind(input.secret_key_hint.as_deref())
+    .bind(&input.secret_key_hint)
     .bind(kdf_profile.algorithm)
     .bind(kdf_profile.iterations)
     .bind(kdf_profile.schema_version)
@@ -417,9 +405,10 @@ fn create_recovery_token(
     user_id: &str,
     email: &str,
 ) -> Result<String, AppError> {
-    let issued_at = now_utc().unix_timestamp() as usize;
-    let expires_at = (now_utc() + Duration::minutes(RECOVERY_VERIFICATION_TTL_MINUTES))
-        .unix_timestamp() as usize;
+    let issued_at = OffsetDateTime::now_utc().unix_timestamp() as usize;
+    let expires_at = (OffsetDateTime::now_utc()
+        + Duration::minutes(RECOVERY_VERIFICATION_TTL_MINUTES))
+    .unix_timestamp() as usize;
     let claims = RecoveryTokenClaims {
         verification_id: verification_id.to_string(),
         user_id: user_id.to_string(),

@@ -57,7 +57,7 @@ async fn a_file_keeps_its_object_and_upload_vault_through_moves_and_a_deleted_va
                     Method::POST,
                     &format!("{item}/attachment-uploads"),
                     Some(json!({
-                        "vaultId": first, "vaultKeyVersion": 1, "fileName": "file", "fileSize": 4,
+                        "vaultId": first, "vaultKeyVersion": 1, "fileSize": 4,
                         "contentType": "application/octet-stream"
                     })),
                     headers.clone(),
@@ -315,12 +315,6 @@ async fn whoever_reads_about_a_move_does_not_learn_the_other_vault() {
             assert_applied(&moved.body, "move_item", item, version + 1);
         }
 
-        let events: Vec<Option<String>> =
-            query_scalar("SELECT metadata FROM sync_event WHERE event_type = 'item_moved'")
-                .fetch_all(&app.pool)
-                .await
-                .unwrap();
-        assert_eq!(events, [None, None, None, None]);
         let logged: Vec<Value> = query_scalar(
             "SELECT metadata::jsonb FROM audit_log WHERE action = 'item_moved' ORDER BY metadata::jsonb->>'version'",
         )
@@ -353,7 +347,7 @@ async fn a_change_encrypted_for_the_vault_an_item_left_is_a_conflict() {
             let uploads = format!("/api/v1/items/{item}/attachment-uploads");
             let upload = |vault: &str| {
                 json!({
-                    "vaultId": vault, "vaultKeyVersion": 1, "fileName": "file", "fileSize": 4,
+                    "vaultId": vault, "vaultKeyVersion": 1, "fileSize": 4,
                     "contentType": "application/octet-stream"
                 })
             };

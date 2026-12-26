@@ -160,7 +160,6 @@ pub fn generic_ip_limit(config: &RateLimitConfig) -> WindowLimit {
 }
 
 pub fn share_create_daily_limit(config: &RateLimitConfig) -> WindowLimit {
-    // `SHARE_LINK_DAILY_LIMIT` keeps working (previous env var name is preserved).
     WindowLimit {
         max: config.share_link_daily,
         window: ONE_DAY,
@@ -361,11 +360,10 @@ impl RateLimiter for PostgresRateLimiter {
         let now = OffsetDateTime::now_utc();
         let window_cutoff = now - time::Duration::seconds(window.as_secs() as i64);
 
-        // Generalized from services/share.rs: seed the row, then atomically reset the
-        // window or increment the counter, returning the new count (or nothing when
+        // Seed the row, then atomically reset the window or increment the counter, returning the new count (or nothing when
         // the limit is already reached within the current window).
         query(
-            "INSERT INTO rate_limit_state (scope, key, subject, count, window_start_at, updated_at) VALUES ($1, $2, $2, 0, $3, $4) ON CONFLICT DO NOTHING",
+            "INSERT INTO rate_limit_state (scope, key, count, window_start_at, updated_at) VALUES ($1, $2, 0, $3, $4) ON CONFLICT DO NOTHING",
         )
         .bind(scope)
         .bind(key)
@@ -433,7 +431,7 @@ impl RateLimiter for PostgresRateLimiter {
             .map_err(|error| database_error(error, "Failed to start rate limit transaction"))?;
 
         query(
-            "INSERT INTO rate_limit_state (scope, key, subject, attempts, updated_at) VALUES ($1, $2, $2, 0, $3) ON CONFLICT DO NOTHING",
+            "INSERT INTO rate_limit_state (scope, key, attempts, updated_at) VALUES ($1, $2, 0, $3) ON CONFLICT DO NOTHING",
         )
         .bind(scope)
         .bind(key)
@@ -473,7 +471,7 @@ impl RateLimiter for PostgresRateLimiter {
         };
 
         query(
-            "UPDATE rate_limit_state SET attempts = $3, locked_until = $4, last_attempt_at = $5, updated_at = $5 WHERE scope = $1 AND key = $2",
+            "UPDATE rate_limit_state SET attempts = $3, locked_until = $4, updated_at = $5 WHERE scope = $1 AND key = $2",
         )
         .bind(scope)
         .bind(key)

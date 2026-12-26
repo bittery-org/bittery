@@ -1,6 +1,6 @@
 use super::*;
 
-#[utoipa::path(post, path = "/items/{itemId}/attachment-uploads", operation_id = "createAttachmentUpload", tag = "attachments", params(("itemId" = String, Path)), request_body = AttachmentUploadBody, responses((status = 200, description = "Success", body = AttachmentUploadResponse), VaultErrorResponses))]
+#[utoipa::path(post, path = "/items/{itemId}/attachment-uploads", operation_id = "createAttachmentUpload", tag = "attachments", params(("itemId" = String, Path)), request_body = AttachmentUploadBody, responses((status = 200, description = "Success", body = AttachmentUploadResponse)))]
 pub(super) async fn create_attachment_upload(
     State(state): State<AppState>,
     auth: AuthenticatedRequest,
@@ -11,13 +11,11 @@ pub(super) async fn create_attachment_upload(
     let result = vault::create_vault_attachment_upload(
         pool,
         state.object_storage.as_ref(),
-        &state.config.storage.attachment_upload_secret,
         &auth.session.user_id,
         vault::CreateAttachmentUploadInput {
             item_id,
             vault_id: body.vault_id,
             vault_key_version: body.vault_key_version,
-            file_name: body.file_name,
             content_type: body.content_type,
             file_size: body.file_size,
         },
@@ -30,7 +28,7 @@ pub(super) async fn create_attachment_upload(
     }))
 }
 
-#[utoipa::path(post, path = "/items/{itemId}/attachments", operation_id = "createAttachment", tag = "attachments", params(("itemId" = String, Path)), request_body = CreateAttachmentBody, responses((status = 200, description = "Success", body = CreateAttachmentResponse), VaultErrorResponses))]
+#[utoipa::path(post, path = "/items/{itemId}/attachments", operation_id = "createAttachment", tag = "attachments", params(("itemId" = String, Path)), request_body = CreateAttachmentBody, responses((status = 200, description = "Success", body = CreateAttachmentResponse)))]
 pub(super) async fn create_attachment(
     State(state): State<AppState>,
     auth: AuthenticatedRequest,
@@ -41,9 +39,7 @@ pub(super) async fn create_attachment(
     let result = vault::create_vault_attachment(
         pool,
         state.object_storage.as_ref(),
-        &state.config.storage.attachment_upload_secret,
         &auth.session.user_id,
-        auth.effective_client_id().as_deref(),
         vault::CreateAttachmentInput {
             item_id,
             vault_id: body.vault_id,
@@ -67,7 +63,7 @@ pub(super) async fn create_attachment(
     Ok(Json(result.into()))
 }
 
-#[utoipa::path(get, path = "/items/{itemId}/attachments", operation_id = "listAttachments", tag = "attachments", params(("itemId" = String, Path), PageRequest), responses((status = 200, description = "Success", body = CursorPage<VaultAttachmentResponse>), VaultErrorResponses))]
+#[utoipa::path(get, path = "/items/{itemId}/attachments", operation_id = "listAttachments", tag = "attachments", params(("itemId" = String, Path), PageRequest), responses((status = 200, description = "Success", body = CursorPage<VaultAttachmentResponse>)))]
 pub(super) async fn list_attachments(
     State(state): State<AppState>,
     auth: AuthenticatedRequest,
@@ -89,9 +85,7 @@ pub(super) async fn list_attachments(
     let values = vault::list_vault_attachments_page(
         pool,
         &auth.session.user_id,
-        vault::ItemIdInput {
-            item_id: item_id.clone(),
-        },
+        &item_id,
         cursor,
         query_limit(&page)?,
     )
@@ -110,7 +104,7 @@ pub(super) async fn list_attachments(
     )?))
 }
 
-#[utoipa::path(post, path = "/attachments/{attachmentId}/download-urls", operation_id = "createAttachmentDownloadUrl", tag = "attachments", params(("attachmentId" = String, Path)), responses((status = 200, description = "Success", body = AttachmentDownloadResponse), VaultErrorResponses))]
+#[utoipa::path(post, path = "/attachments/{attachmentId}/download-urls", operation_id = "createAttachmentDownloadUrl", tag = "attachments", params(("attachmentId" = String, Path)), responses((status = 200, description = "Success", body = AttachmentDownloadResponse)))]
 pub(super) async fn create_attachment_download_url(
     State(state): State<AppState>,
     auth: AuthenticatedRequest,
@@ -129,7 +123,7 @@ pub(super) async fn create_attachment_download_url(
     ))
 }
 
-#[utoipa::path(patch, path = "/attachments/{attachmentId}", operation_id = "updateAttachment", tag = "attachments", params(("attachmentId" = String, Path)), request_body(content = UpdateAttachmentBody, content_type = "application/merge-patch+json"), responses((status = 200, description = "Success", body = SuccessResponse), VaultErrorResponses))]
+#[utoipa::path(patch, path = "/attachments/{attachmentId}", operation_id = "updateAttachment", tag = "attachments", params(("attachmentId" = String, Path)), request_body(content = UpdateAttachmentBody, content_type = "application/merge-patch+json"), responses((status = 200, description = "Success", body = SuccessResponse)))]
 pub(super) async fn update_attachment(
     State(state): State<AppState>,
     auth: AuthenticatedRequest,
@@ -137,10 +131,9 @@ pub(super) async fn update_attachment(
     ApiMergePatch(body): ApiMergePatch<UpdateAttachmentBody>,
 ) -> Result<Json<SuccessResponse>, ApiError> {
     let pool = &state.db_pool;
-    let result = vault::update_vault_attachment(
+    vault::update_vault_attachment(
         pool,
         &auth.session.user_id,
-        auth.effective_client_id().as_deref(),
         vault::UpdateAttachmentInput {
             attachment_id,
             vault_id: body.vault_id,
@@ -152,23 +145,22 @@ pub(super) async fn update_attachment(
     )
     .await
     .notify_sync(&state)?;
-    Ok(Json(result.into()))
+    Ok(Json(SuccessResponse { success: true }))
 }
 
-#[utoipa::path(delete, path = "/attachments/{attachmentId}", operation_id = "deleteAttachment", tag = "attachments", params(("attachmentId" = String, Path)), responses((status = 200, description = "Success", body = SuccessResponse), VaultErrorResponses))]
+#[utoipa::path(delete, path = "/attachments/{attachmentId}", operation_id = "deleteAttachment", tag = "attachments", params(("attachmentId" = String, Path)), responses((status = 200, description = "Success", body = SuccessResponse)))]
 pub(super) async fn delete_attachment(
     State(state): State<AppState>,
     auth: AuthenticatedRequest,
     Path(attachment_id): Path<String>,
 ) -> Result<Json<SuccessResponse>, ApiError> {
     let pool = &state.db_pool;
-    let result = vault::delete_vault_attachment(
+    vault::delete_vault_attachment(
         pool,
         &auth.session.user_id,
-        auth.effective_client_id().as_deref(),
         vault::AttachmentIdInput { attachment_id },
     )
     .await
     .notify_sync(&state)?;
-    Ok(Json(result.into()))
+    Ok(Json(SuccessResponse { success: true }))
 }

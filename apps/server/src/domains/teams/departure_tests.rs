@@ -128,7 +128,7 @@ async fn a_departure_ends_all_access_at_once() {
                 ]
             );
             let ended = app
-                .api_json(Method::GET, "/api/v1/vaults", None, before)
+                .api_json(Method::GET, "/api/v1/users/me", None, before)
                 .await;
             assert_eq!(ended.status, StatusCode::UNAUTHORIZED);
             live.is_closed_by_the_server().await;
@@ -138,8 +138,7 @@ async fn a_departure_ends_all_access_at_once() {
             assert_eq!(items.len(), 1, "{}", boot.body);
             assert_eq!(items[0]["id"], "item-own");
             for path in [
-                "/api/v1/vaults/shared/items",
-                "/api/v1/vaults/managed/members",
+                "/api/v1/items/item-shared",
                 "/api/v1/items/item-managed",
                 "/api/v1/teams/team/members",
             ] {
@@ -210,7 +209,7 @@ async fn a_removal_from_a_vault_ends_access_to_that_vault() {
                 "adam:admin alice:owner carol:read-only"
             ),
         );
-        let refused = send(&app, "bob", Method::GET, "/api/v1/vaults/managed/items").await;
+        let refused = send(&app, "bob", Method::GET, "/api/v1/items/item-managed").await;
         assert_eq!(refused.status, StatusCode::FORBIDDEN);
         let changes = send(&app, "bob", Method::GET, "/api/v1/sync/changes").await;
         let types: Vec<&Value> = changes.body["events"]
@@ -498,7 +497,7 @@ async fn a_handover_of_a_personal_vault_is_not_in_the_audit_log() {
 
         let mut transaction = begin_sync_event_transaction(&app.pool).await.unwrap();
         let shared = ["shared".to_owned()];
-        end_vault_access(&mut transaction, "bob", "bob", &shared, None)
+        end_vault_access(&mut transaction, "bob", "bob", &shared)
             .await
             .unwrap();
         transaction.commit().await.unwrap();

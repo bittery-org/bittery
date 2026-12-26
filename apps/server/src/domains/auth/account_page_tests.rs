@@ -82,7 +82,7 @@ async fn somebody_changes_only_their_own_name_and_the_people_in_their_vaults_hea
             .as_array()
             .unwrap()
             .iter()
-            .map(|event| &event["vaultId"])
+            .map(|event| &event["entityId"])
             .collect();
         assert_eq!(vaults, ["shared", "shared"]);
     })

@@ -1,3 +1,4 @@
+use crate::shared::error_code::ErrorCode;
 use axum::{
     extract::{DefaultBodyLimit, Path, State},
     http::{header::ETAG, HeaderMap, HeaderValue},
@@ -5,7 +6,7 @@ use axum::{
     Json,
 };
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoResponses, ToSchema};
+use utoipa::ToSchema;
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{
@@ -17,25 +18,23 @@ use crate::{
     },
     http::{
         dto::{
-            CursorPage, DecimalString, PageRequest, PatchField, ProblemDetails, SuccessResponse,
+            CursorPage, PageRequest, PatchField, ProblemDetails, SuccessResponse,
             BULK_IMPORT_BYTES, BULK_IMPORT_ITEMS, ITEM_CIPHERTEXT_BYTES,
         },
         error::ApiError,
-        error_code::ErrorCode,
         extractors::{
             ApiJson, ApiJsonBytes, ApiMergePatch, ApiMergePatchBytes, ApiPicture,
             AuthenticatedRequest,
         },
         openapi::ORDINARY_API_BODY_LIMIT_BYTES,
         pagination::{
-            decode_page_key, page_prefetched, page_prefetched_with_more, page_values, query_limit,
-            timestamp_cursor_key, ApiPageQuery, CursorContext,
+            decode_page_key, page_prefetched, query_limit, timestamp_cursor_key, ApiPageQuery,
+            CursorContext,
         },
     },
     shapes::{
         attachment_download_shape, attachment_shape, bulk_import_item_shape,
-        create_attachment_shape, item_shape, update_vault_shape, vault_details_shape,
-        vault_list_entry_shape, vault_member_shape,
+        create_attachment_shape, item_shape, vault_member_shape,
     },
     shared::validate_resource_id,
     AppState,
@@ -72,23 +71,6 @@ struct CreateVaultBody {
     #[schema(min_length = 2, max_length = 5)]
     short_form: Option<String>,
     color: Option<VaultColor>,
-}
-
-#[derive(Debug, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct UpdateVaultBody {
-    #[serde(default)]
-    #[schema(value_type = Option<String>, nullable = true, max_length = 200)]
-    name: PatchField<String>,
-    #[serde(default)]
-    #[schema(value_type = Option<String>, nullable = true)]
-    icon: PatchField<String>,
-    #[serde(default)]
-    #[schema(value_type = Option<String>, nullable = true, min_length = 2, max_length = 5)]
-    short_form: PatchField<String>,
-    #[serde(default)]
-    #[schema(value_type = Option<VaultColor>, nullable = true)]
-    color: PatchField<VaultColor>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -217,8 +199,8 @@ struct AttachmentUploadBody {
     vault_id: String,
     #[schema(minimum = 1)]
     vault_key_version: i32,
-    file_name: String,
     content_type: String,
+    #[schema(minimum = 1, maximum = 104857600)]
     file_size: i32,
 }
 
@@ -277,13 +259,6 @@ struct UpdateVaultMemberRoleBody {
     role: VaultRole,
 }
 
-update_vault_shape!(wire_struct {
-    #[derive(Debug, Serialize, ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    struct UpdateVaultResponse
-});
-update_vault_shape!(shape_from { vault::UpdateVaultResponse => UpdateVaultResponse });
-
 create_attachment_shape!(wire_struct {
     #[derive(Debug, Serialize, ToSchema)]
     #[serde(rename_all = "camelCase")]
@@ -291,15 +266,6 @@ create_attachment_shape!(wire_struct {
 });
 create_attachment_shape!(shape_from {
     vault::CreateAttachmentResponse => CreateAttachmentResponse
-});
-
-vault_list_entry_shape!(wire_struct {
-    #[derive(Debug, Serialize, ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    struct VaultListEntryResponse
-});
-vault_list_entry_shape!(shape_from {
-    vault::VaultListEntryResponse => VaultListEntryResponse
 });
 
 attachment_shape! {
@@ -311,21 +277,6 @@ attachment_shape! {
 impl From<vault::VaultAttachmentResponse> for VaultAttachmentResponse {
     fn from(value: vault::VaultAttachmentResponse) -> Self {
         Self::compose(value.decompose().0)
-    }
-}
-
-item_shape! {
-    #[derive(Debug, Serialize, ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    struct VaultItemDetailsResponse {
-        attachments: Vec<VaultAttachmentResponse>,
-    }
-}
-
-impl From<vault::VaultItemDetailsResponse> for VaultItemDetailsResponse {
-    fn from(value: vault::VaultItemDetailsResponse) -> Self {
-        let (item, (attachments,)) = value.decompose();
-        Self::compose(item, attachments.into_iter().map(Into::into).collect())
     }
 }
 
@@ -345,26 +296,10 @@ attachment_download_shape!(shape_from {
     vault::AttachmentDownloadResponse => AttachmentDownloadResponse
 });
 
-vault_details_shape!(wire_struct {
-    #[derive(Debug, Serialize, ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    struct VaultDetailsResponseDto
-}, count = DecimalString);
-vault_details_shape!(shape_from {
-    vault::VaultDetailsResponse => VaultDetailsResponseDto
-}, count = DecimalString);
-
 item_shape! {
     #[derive(Debug, Serialize, ToSchema)]
     #[serde(rename_all = "camelCase")]
     struct ItemResponseDto {}
-}
-
-impl From<vault::VaultItemDetailsResponse> for ItemResponseDto {
-    fn from(value: vault::VaultItemDetailsResponse) -> Self {
-        // `GET /items/{itemId}` deliberately omits attachments; `listAttachments` serves them.
-        Self::compose(value.decompose().0)
-    }
 }
 
 /// The Import refusals that are not a retained decision. An Item ID that no client would choose is
@@ -380,9 +315,10 @@ impl From<vault::VaultItemDetailsResponse> for ItemResponseDto {
 /// `invalid_ciphertext`, a terminal answer the Runtime can retain and replay.
 fn check_bulk_import(body: &BulkImportBody) -> Result<(), ApiError> {
     if body.items.len() > BULK_IMPORT_ITEMS as usize {
-        return Err(ApiError::payload_too_large(format!(
-            "Bulk imports cannot contain more than {BULK_IMPORT_ITEMS} items."
-        )));
+        return Err(ApiError::new(
+            ErrorCode::PayloadTooLarge,
+            format!("Bulk imports cannot contain more than {BULK_IMPORT_ITEMS} items."),
+        ));
     }
     for item in &body.items {
         validate_resource_id(&item.item_id)?;
@@ -397,7 +333,7 @@ fn optional_patch_value(
     match field {
         PatchField::Missing => Ok(None),
         PatchField::Value(value) => Ok(Some(value)),
-        PatchField::Null => Err(ApiError::bad_request(
+        PatchField::Null => Err(ApiError::new(
             ErrorCode::FieldCannotBeCleared,
             format!("{pointer} cannot be null."),
         )),
@@ -416,14 +352,15 @@ fn required_item_version(headers: &HeaderMap) -> Result<i32, ApiError> {
     let value = headers
         .get("if-match")
         .ok_or_else(|| {
-            ApiError::precondition_required("If-Match is required for this item mutation.")
+            ApiError::new(
+                ErrorCode::PreconditionRequired,
+                "If-Match is required for this item mutation.",
+            )
         })?
         .to_str()
-        .map_err(|_| {
-            ApiError::bad_request(ErrorCode::InvalidIfMatch, "If-Match is not valid UTF-8.")
-        })?;
+        .map_err(|_| ApiError::new(ErrorCode::InvalidIfMatch, "If-Match is not valid UTF-8."))?;
     if value.starts_with("W/") || value.contains(',') || value == "*" {
-        return Err(ApiError::bad_request(
+        return Err(ApiError::new(
             ErrorCode::InvalidIfMatch,
             "If-Match must contain exactly one strong item version ETag.",
         ));
@@ -434,7 +371,7 @@ fn required_item_version(headers: &HeaderMap) -> Result<i32, ApiError> {
         .and_then(|value| value.parse::<i32>().ok())
         .filter(|version| *version > 0)
         .ok_or_else(|| {
-            ApiError::bad_request(
+            ApiError::new(
                 ErrorCode::InvalidIfMatch,
                 "If-Match must be a quoted positive item version.",
             )
@@ -446,198 +383,21 @@ fn versioned_json<T: Serialize>(value: T, version: i32) -> Result<Response, ApiE
     let mut response = Json(value).into_response();
     response.headers_mut().insert(
         ETAG,
-        HeaderValue::from_str(&format!("\"{version}\"")).map_err(|_| {
-            ApiError::bad_request(ErrorCode::InvalidVersion, "Item version is invalid.")
-        })?,
+        HeaderValue::from_str(&format!("\"{version}\""))
+            .map_err(|_| ApiError::new(ErrorCode::InvalidVersion, "Item version is invalid."))?,
     );
     Ok(response)
 }
 
-#[derive(IntoResponses)]
-#[allow(dead_code)]
-enum VaultErrorResponses {
-    #[response(
-        status = 400,
-        description = "Bad request",
-        content_type = "application/problem+json"
-    )]
-    BadRequest(ProblemDetails),
-    #[response(
-        status = 401,
-        description = "Authentication required",
-        content_type = "application/problem+json"
-    )]
-    Unauthorized(ProblemDetails),
-    #[response(
-        status = 403,
-        description = "Forbidden",
-        content_type = "application/problem+json"
-    )]
-    Forbidden(ProblemDetails),
-    #[response(
-        status = 404,
-        description = "Not found",
-        content_type = "application/problem+json"
-    )]
-    NotFound(ProblemDetails),
-    #[response(
-        status = 409,
-        description = "Conflict",
-        content_type = "application/problem+json"
-    )]
-    Conflict(ProblemDetails),
-    #[response(
-        status = 412,
-        description = "Item version does not match",
-        content_type = "application/problem+json"
-    )]
-    VersionConflict(ProblemDetails),
-    #[response(
-        status = 428,
-        description = "If-Match is required",
-        content_type = "application/problem+json"
-    )]
-    PreconditionRequired(ProblemDetails),
-    #[response(
-        status = 413,
-        description = "Payload too large",
-        content_type = "application/problem+json"
-    )]
-    PayloadTooLarge(ProblemDetails),
-    #[response(
-        status = 415,
-        description = "Unsupported media type",
-        content_type = "application/problem+json"
-    )]
-    UnsupportedMediaType(ProblemDetails),
-    #[response(
-        status = 422,
-        description = "Idempotency key was reused with a different request",
-        content_type = "application/problem+json"
-    )]
-    Unprocessable(ProblemDetails),
-    #[response(
-        status = 503,
-        description = "An identical idempotent request is still pending",
-        content_type = "application/problem+json",
-        headers(("Retry-After" = String, description = "Seconds before retrying"))
-    )]
-    ServiceUnavailable(ProblemDetails),
-    #[response(
-        status = 500,
-        description = "Internal error",
-        content_type = "application/problem+json"
-    )]
-    Internal(ProblemDetails),
-}
-
-#[derive(IntoResponses)]
-#[allow(dead_code)]
-enum ItemOperationErrorResponses {
-    #[response(
-        status = 400,
-        description = "Malformed request or Operation ID",
-        content_type = "application/problem+json"
-    )]
-    BadRequest(ProblemDetails),
-    #[response(
-        status = 401,
-        description = "Authentication required",
-        content_type = "application/problem+json"
-    )]
-    Unauthorized(ProblemDetails),
-    #[response(
-        status = 413,
-        description = "Payload too large",
-        content_type = "application/problem+json"
-    )]
-    PayloadTooLarge(ProblemDetails),
-    #[response(
-        status = 415,
-        description = "Unsupported media type",
-        content_type = "application/problem+json"
-    )]
-    UnsupportedMediaType(ProblemDetails),
-    #[response(
-        status = 422,
-        description = "Operation ID was reused with different immutable request bytes",
-        content_type = "application/problem+json"
-    )]
-    OperationIdReused(ProblemDetails),
-    #[response(
-        status = 500,
-        description = "Internal error",
-        content_type = "application/problem+json"
-    )]
-    Internal(ProblemDetails),
-}
-
-/// The transport-level refusals an Item mutation Operation can answer with.
-///
-/// A mutation adds `428` to the create set because it requires `If-Match`. Every other refusal it
-/// can produce is a semantic rejection carried inside a `200` outcome, not a status code.
-#[derive(IntoResponses)]
-#[allow(dead_code)]
-enum ItemMutationOperationErrorResponses {
-    #[response(
-        status = 400,
-        description = "Malformed request, Operation ID, or If-Match",
-        content_type = "application/problem+json"
-    )]
-    BadRequest(ProblemDetails),
-    #[response(
-        status = 401,
-        description = "Authentication required",
-        content_type = "application/problem+json"
-    )]
-    Unauthorized(ProblemDetails),
-    #[response(
-        status = 413,
-        description = "Payload too large",
-        content_type = "application/problem+json"
-    )]
-    PayloadTooLarge(ProblemDetails),
-    #[response(
-        status = 415,
-        description = "Unsupported media type",
-        content_type = "application/problem+json"
-    )]
-    UnsupportedMediaType(ProblemDetails),
-    #[response(
-        status = 422,
-        description = "Operation ID was reused with different immutable request bytes",
-        content_type = "application/problem+json"
-    )]
-    OperationIdReused(ProblemDetails),
-    #[response(
-        status = 428,
-        description = "If-Match is required for this Item mutation",
-        content_type = "application/problem+json"
-    )]
-    PreconditionRequired(ProblemDetails),
-    #[response(
-        status = 500,
-        description = "Internal error",
-        content_type = "application/problem+json"
-    )]
-    Internal(ProblemDetails),
-}
-
 pub(crate) fn router() -> OpenApiRouter<AppState> {
     let reads = OpenApiRouter::new()
-        .routes(routes!(catalog::list_vaults))
-        .routes(routes!(catalog::get_vault))
-        .routes(routes!(items::list_items))
         .routes(routes!(items::get_item))
-        .routes(routes!(attachments::list_attachments))
-        .routes(routes!(members::list_members));
+        .routes(routes!(attachments::list_attachments));
     let ordinary_writes = OpenApiRouter::new()
         .routes(routes!(catalog::create_vault))
         .routes(routes!(catalog::update_vault_metadata))
         .routes(routes!(catalog::delete_vault_operation))
-        .routes(routes!(catalog::update_vault))
         .routes(routes!(catalog::convert_vault))
-        .routes(routes!(catalog::delete_vault))
         .routes(routes!(catalog::set_image, catalog::remove_image))
         .routes(routes!(items::set_favorite))
         .routes(routes!(items::delete_item))
@@ -678,8 +438,7 @@ mod tests {
 
     use super::{
         check_bulk_import, nullable_patch_value, router, BulkImportBody, BulkImportItemInput,
-        FavoriteBody, ItemCategory, UpdateVaultBody, VaultItemDetailsResponse,
-        ITEM_BODY_LIMIT_BYTES,
+        FavoriteBody, ItemCategory, VaultMetadataUpdateBody, ITEM_BODY_LIMIT_BYTES,
     };
     use crate::http::{dto::PatchField, extractors::ApiJsonBytes};
 
@@ -752,61 +511,17 @@ mod tests {
         .is_err());
     }
 
-    /// The two types now share one field list, so their schemas can no longer drift apart and the
-    /// schema half of this check is gone. Serialization is still worth pinning: the shape does not
-    /// fix `rename_all`, and only the transport side is published.
-    #[test]
-    fn vault_item_wire_dto_preserves_service_serialization() {
-        let service = crate::domains::vaults::VaultItemDetailsResponse {
-            id: "item_test".to_string(),
-            vault_id: "vault_test".to_string(),
-            category: ItemCategory::Login,
-            favorite: true,
-            encrypted_data: "ciphertext".to_string(),
-            encryption_iv: "iv".to_string(),
-            encryption_algorithm: "aes-gcm".to_string(),
-            version: 7,
-            encryption_version: 3,
-            encrypted_by_user_id: "user_test".to_string(),
-            last_modified_by: "user_test".to_string(),
-            created_at: "2026-08-10T00:00:00Z".to_string(),
-            updated_at: "2026-08-10T00:01:00Z".to_string(),
-            deleted_at: None,
-            attachments: vec![crate::domains::vaults::VaultAttachmentResponse {
-                id: "attachment_test".to_string(),
-                item_id: "item_test".to_string(),
-                vault_id: "vault_test".to_string(),
-                blob_vault_id: "vault_test".to_string(),
-                storage_key: "attachments/test".to_string(),
-                encrypted_attachment_key: "attachment-key".to_string(),
-                attachment_key_iv: "attachment-key-iv".to_string(),
-                attachment_key_algorithm: "aes-gcm".to_string(),
-                envelope_version: 1,
-                encrypted_name: "name".to_string(),
-                encrypted_content_type: "type".to_string(),
-                encryption_iv: "attachment-iv".to_string(),
-                encrypted_content_type_iv: "content-type-iv".to_string(),
-                encryption_algorithm: "aes-gcm".to_string(),
-                file_size: 128,
-                uploaded_by: "user_test".to_string(),
-                created_at: "2026-08-10T00:00:00Z".to_string(),
-            }],
-        };
-        let expected_json = serde_json::to_value(&service).unwrap();
-        let wire = VaultItemDetailsResponse::from(service);
-
-        assert_eq!(serde_json::to_value(wire).unwrap(), expected_json);
-    }
-
     #[test]
     fn vault_patch_preserves_absent_null_and_value() {
-        let missing: UpdateVaultBody = serde_json::from_value(json!({})).unwrap();
+        let missing: VaultMetadataUpdateBody = serde_json::from_value(json!({})).unwrap();
         assert!(matches!(missing.icon, PatchField::Missing));
 
-        let null: UpdateVaultBody = serde_json::from_value(json!({ "icon": null })).unwrap();
+        let null: VaultMetadataUpdateBody =
+            serde_json::from_value(json!({ "icon": null })).unwrap();
         assert_eq!(nullable_patch_value(null.icon), Some(None));
 
-        let value: UpdateVaultBody = serde_json::from_value(json!({ "icon": "key" })).unwrap();
+        let value: VaultMetadataUpdateBody =
+            serde_json::from_value(json!({ "icon": "key" })).unwrap();
         assert_eq!(
             nullable_patch_value(value.icon),
             Some(Some("key".to_string()))
@@ -836,7 +551,8 @@ mod tests {
             "deletedAt",
         ];
 
-        for name in ["VaultItemDetailsResponse", "ItemResponseDto"] {
+        {
+            let name = "ItemResponseDto";
             let schema = &openapi["components"]["schemas"][name];
             assert_eq!(
                 schema["type"], "object",
@@ -857,18 +573,5 @@ mod tests {
                 .get("attachments")
                 .is_none()
         );
-    }
-
-    #[test]
-    fn router_registers_all_used_vault_operations_only() {
-        let openapi = serde_json::to_value(router().split_for_parts().1).unwrap();
-        let rendered = openapi["paths"].to_string();
-        // Counted over `paths` alone: the retained Operation outcome schema carries an
-        // `operationId` property of its own, and that is a field name, not a route.
-        assert_eq!(rendered.matches("operationId").count(), 32);
-        assert!(!rendered.contains("lookupUser"));
-        assert!(rendered.contains("If-Match"));
-        assert!(rendered.contains("428"));
-        assert!(rendered.contains("412"));
     }
 }

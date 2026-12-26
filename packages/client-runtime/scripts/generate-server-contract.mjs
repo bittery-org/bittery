@@ -95,8 +95,6 @@ export const ROOT_ALLOWLIST = Object.freeze([
 // the Runtime allowlist must have a shape the generator understands; silently replacing a new or
 // unsupported shape with `serde_json::Value` would defeat the contract drift gate.
 const FREE_JSON_FIELDS = new Set([
-	"ItemOperationResult.details",
-	"SyncEventResponse.metadata",
 	// Displayed as text only: Core pretty-prints it into `AuditLogEvent.metadataJson`.
 	"TeamEvent.metadata",
 ]);
@@ -488,12 +486,22 @@ function renderSchema(name, schema) {
 			return [...rename, `    pub ${rustField}: ${type},`].join("\n");
 		},
 	);
+	// A client refuses what is over the limit before it sends anything.
+	const limits = Object.entries(schema.properties ?? {})
+		.filter(([, fieldSchema]) => fieldSchema.maximum !== undefined)
+		.map(
+			([field, fieldSchema]) =>
+				`    pub const MAX_${snakeCase(field).toUpperCase()}: ${rustType(fieldSchema, name, field)} = ${fieldSchema.maximum};`,
+		);
 	return [
 		"#[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]",
 		"#[serde(deny_unknown_fields)]",
 		`pub struct ${rustTypeName(name)} {`,
 		...fields,
 		"}",
+		...(limits.length > 0
+			? ["", `impl ${rustTypeName(name)} {`, ...limits, "}"]
+			: []),
 	].join("\n");
 }
 

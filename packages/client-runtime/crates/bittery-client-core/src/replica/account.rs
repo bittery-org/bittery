@@ -28,6 +28,10 @@ pub(crate) struct AccountState {
     pub cursor: SyncCursor,
     /// The Vaults and Items have to be fetched again as a whole. They stay usable until then.
     pub needs_refresh: bool,
+    /// Items and Vaults that are newer here than at the cursor, because this Device has changed them itself. The log
+    /// still has to name them. If it says that there is nothing new, the Server was restored from a backup that is
+    /// older than the change, and only a refresh finds out what it has lost.
+    pub unread: BTreeSet<String>,
     /// Unknown until the Server named it once.
     pub travel_policy: Option<TravelPolicy>,
     /// When nothing was missing here. A few minutes old at most while the Server answers.
@@ -285,6 +289,7 @@ impl AccountState {
             opened_with: None,
             cursor: SyncCursor::Cold,
             needs_refresh: true,
+            unread: BTreeSet::new(),
             travel_policy: None,
             complete_at_ms: None,
             lost_changes: 0,
@@ -797,6 +802,7 @@ impl AccountState {
         self.items.clear();
         self.operations.clear();
         self.applied.clear();
+        self.unread.clear();
         self.lost_changes = 0;
         self.complete_at_ms = None;
         self.cursor = SyncCursor::Cold;

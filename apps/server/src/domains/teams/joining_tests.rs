@@ -132,7 +132,7 @@ async fn somebody_with_an_account_joins_and_keeps_their_own_vaults() {
             .unwrap();
         // Another device of Bob was here before he joined.
         let boot = "/api/v1/sync/bootstrap?phase=vaults";
-        query("INSERT INTO sync_event (id, event_type, entity_id, entity_type, vault_id, user_id, version) VALUES ('sync_before', 'vault_created', 'own', 'vault', 'own', 'bob', 1)")
+        query("INSERT INTO sync_event (id, event_type, entity_id, entity_type, vault_id, user_id) VALUES ('sync_before', 'vault_created', 'own', 'vault', 'own', 'bob')")
             .execute(&app.pool)
             .await
             .unwrap();
@@ -193,7 +193,7 @@ async fn somebody_with_an_account_joins_and_keeps_their_own_vaults() {
             .map(|event| {
                 (
                     event["type"].as_str().unwrap(),
-                    event["vaultId"].as_str().unwrap(),
+                    event["entityId"].as_str().unwrap(),
                 )
             })
             .collect();

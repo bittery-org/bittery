@@ -28,11 +28,11 @@ async function point(values: readonly ShownValue[]): Promise<void> {
 	stop?.();
 	const [first] = values;
 	if (first === undefined) return;
-	const { host, root } = standOnTop();
-	host.style.top = `${EDGE_PX}px`;
-	host.style.right = `${EDGE_PX}px`;
+	const { host, layer } = standOnTop();
+	layer.style.top = `${EDGE_PX}px`;
+	layer.style.right = `${EDGE_PX}px`;
 	const width = Math.min(WIDTH_PX, innerWidth - 2 * EDGE_PX);
-	host.style.width = `${width}px`;
+	layer.style.width = `${width}px`;
 	const listening = new AbortController();
 	const { signal } = listening;
 	let frame: OpenFrame | undefined;
@@ -65,7 +65,7 @@ async function point(values: readonly ShownValue[]): Promise<void> {
 		await fillPage();
 		frame?.point("done");
 	};
-	frame = await openFrame({ type: "open", kind: "point", step: first }, root, {
+	frame = await openFrame({ type: "open", kind: "point", step: first }, layer, {
 		height: (px) => {
 			if (!frame) return;
 			frame.element.style.width = `${width}px`;

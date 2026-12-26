@@ -49,10 +49,6 @@ const DOCS_ONLY_VARS = new Map([
 // Read by the server, but deliberately absent from the self-hosting docs.
 const UNDOCUMENTED_SERVER_VARS = new Map([
 	[
-		"BITTERY_ATTACHMENT_UPLOAD_SECRET",
-		"optional override that falls back to JWT_SECRET; no self-hoster needs to set it",
-	],
-	[
 		"BITTERY_DEV_MAIL_OUTBOX",
 		"local-development file the dev auth stubs append emailed verification codes to; must not be advertised as a deployment option",
 	],
@@ -64,7 +60,6 @@ const UNDOCUMENTED_SERVER_VARS = new Map([
 		"HOST",
 		"bind address; the shipped images always run on the 0.0.0.0 default",
 	],
-	["MIGRATIONS_FOLDER", "set by the image, which brings the migrations along"],
 	[
 		"PORT",
 		"set by the image; Caddy and the health checks expect the server there",

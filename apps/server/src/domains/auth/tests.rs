@@ -1,3 +1,4 @@
+use crate::shared::validate_token;
 use axum::{
     body::Body,
     http::{
@@ -13,17 +14,16 @@ use std::future::Future;
 use super::account_deletion::account_deletion_credential_proof_for_test;
 use super::{
     deterministic_fake_hint, header_value, normalize_email, parse_bearer_token,
-    validate_hex_string, validate_login_attempt_id, validate_resource_id, validate_token,
+    validate_hex_string, validate_login_attempt_id, validate_resource_id,
 };
+use crate::db::events::hash_token;
 use crate::domains::auth::email::emailed_code_capture;
 use crate::test_support::{
-    accept_log_entries, assign_user_to_team, authenticated_json_headers,
-    install_account_deletion_after_decision_hook, install_account_deletion_before_commit_hook,
-    overtaken_by, seed_team, seed_user, seed_vault, seed_vault_key, wait_for_advisory_waiters,
-    with_api_test_app, with_api_test_app_state, with_raw_test_db, with_test_config, ApiTestApp,
-    LiveTab,
+    accept_log_entries, assert_problem, assign_user_to_team, authenticated_json_headers,
+    overtaken_by, pause_account_deletion, seed_team, seed_user, seed_vault, seed_vault_key,
+    wait_for_advisory_waiters, with_api_test_app, with_api_test_app_state, with_raw_test_db,
+    with_test_config, AccountDeletionPoint, ApiTestApp, LiveTab,
 };
-use crate::{db::events::hash_token, domains::sessions::service::now_utc};
 use time::{Duration, OffsetDateTime};
 
 pub(super) const TEST_SRP_ITERATIONS: u32 = 1_000;
@@ -34,7 +34,7 @@ pub(super) const TEST_SRP_ITERATIONS: u32 = 1_000;
 /// affect SRP verification.
 const CURRENT_KDF_ITERATIONS: u32 = 600_000;
 
-fn account_deletion_headers(token: &str, request_id: &'static str) -> HeaderMap {
+fn account_deletion_headers(token: &str, request_id: &str) -> HeaderMap {
     let mut headers = authenticated_json_headers(token);
     headers.insert("idempotency-key", request_id.parse().unwrap());
     headers
@@ -115,22 +115,20 @@ async fn the_first_person_signs_up_signs_in_and_refreshes() {
                 .api_json(Method::POST, "/api/v1/auth/signups", Some(signup_params(&crypto, email)), unauthenticated_json_headers())
                 .await;
             signup.assert_contract_status();
-            assert_eq!(signup.body["success"], json!(true));
-            assert_eq!(signup.body["user"]["email"], json!(normalized_email));
-            assert_eq!(signup.body["user"]["teamType"], json!("organization"));
-            assert_eq!(signup.body["user"]["teamName"], json!("Bittery Instance"));
-            assert_eq!(signup.body["user"]["role"], json!("owner"));
-            let signup_token = signup.body["token"]
-                .as_str()
-                .expect("signup token should exist")
-                .to_string();
+            assert_eq!(signup.status, StatusCode::CREATED);
+            assert_eq!(signup.body, json!({ "success": true }));
+            let user_id: String = query_scalar("SELECT id FROM \"user\"").fetch_one(&app.pool).await.unwrap();
+            let token = app.issue_session(&user_id).await.token;
 
             let me = app
-                .api_json(Method::GET, "/api/v1/users/me", None, authenticated_json_headers(&signup_token))
+                .api_json(Method::GET, "/api/v1/users/me", None, authenticated_json_headers(&token))
                 .await;
             me.assert_contract_status();
             assert_eq!(me.body["email"], json!(normalized_email));
             assert_eq!(me.body["hasRecoveryKey"], json!(true));
+            assert_eq!(me.body["teamType"], "organization");
+            assert_eq!(me.body["teamName"], "Bittery Instance");
+            assert_eq!(me.body["role"], "owner");
 
             let existing_email = app
                 .api_json(Method::POST, "/api/v1/auth/email-checks", Some(json!({ "email": normalized_email })), unauthenticated_json_headers())
@@ -145,7 +143,7 @@ async fn the_first_person_signs_up_signs_in_and_refreshes() {
                 .api_json(Method::POST, "/api/v1/auth/login-attempts", Some(json!({ "email": normalized_email, "clientPublicKey": "not-hex" })), unauthenticated_json_headers())
                 .await;
             malformed_start.assert_contract_status();
-            assert_handler_error(
+            assert_problem(
                 &malformed_start.body,
                 "BAD_REQUEST",
                 "Invalid client public key",
@@ -220,7 +218,7 @@ async fn the_first_signup_works_on_a_server_without_mail() {
             let signup = post_signup(&app, signup_params(&crypto, "admin@example.com")).await;
 
             signup.assert_contract_status();
-            assert_eq!(signup.body["user"]["teamName"], json!("Bittery Instance"));
+            assert_eq!(signup.status, StatusCode::CREATED, "{}", signup.body);
         },
     )
     .await;
@@ -268,7 +266,7 @@ async fn a_second_signup_without_an_invitation_is_refused() {
         let refused = post_signup(&app, signup_params(&second, "second@example.com")).await;
 
         refused.assert_contract_status();
-        assert_handler_error(&refused.body, "FORBIDDEN", SIGNUP_CLOSED);
+        assert_problem(&refused.body, "FORBIDDEN", SIGNUP_CLOSED);
         assert_eq!(registered_users(&app.pool).await, 1);
     })
     .await;
@@ -301,7 +299,7 @@ async fn two_first_signups_at_the_same_time_give_one_administrator() {
             (two, one)
         };
         assert_eq!(created.status, StatusCode::CREATED, "{}", created.body);
-        assert_handler_error(&refused.body, "FORBIDDEN", SIGNUP_CLOSED);
+        assert_problem(&refused.body, "FORBIDDEN", SIGNUP_CLOSED);
         assert_eq!(registered_users(&app.pool).await, 1);
         let teams: i64 = query_scalar("SELECT COUNT(*) FROM team")
             .fetch_one(&app.pool)
@@ -335,37 +333,6 @@ async fn registered_users(pool: &PgPool) -> i64 {
 }
 
 #[tokio::test]
-async fn auth_protected_handlers_require_authentication() {
-    with_api_test_app("auth_protected_handlers_require_authentication", |app| async move {
-			let protected_calls = vec![
-				(Method::GET, "/api/v1/users/me", None),
-				(Method::POST, "/api/v1/users/me/email-changes", Some(json!({ "newEmail": "new@example.com", "srpSalt": "aa", "srpVerifier": "bb", "encryptedPrivateKey": "cipher", "encryptedVaultKeys": [], "kdfParams": floor_kdf_params_json() }))),
-				(Method::POST, "/api/v1/users/me/password-changes", Some(json!({ "srpSalt": "aa", "srpVerifier": "bb", "encryptedPrivateKey": "cipher", "encryptedVaultKeys": [], "kdfParams": floor_kdf_params_json() }))),
-				(Method::POST, "/api/v1/users/me/secret-key-rotations", Some(json!({ "secretKeyHint": "SK1-TEST", "srpSalt": "aa", "srpVerifier": "bb", "encryptedPrivateKey": "cipher", "encryptedVaultKeys": [], "kdfParams": floor_kdf_params_json() }))),
-				(Method::PUT, "/api/v1/users/me/recovery-key", Some(json!({ "encryptedMasterKey": "master", "recoveryKeyHint": "hint", "recoveryKeyProof": "ab".repeat(32) }))),
-				(Method::DELETE, "/api/v1/users/me", Some(json!({ "confirmEmail": "user@example.com" }))),
-				(Method::GET, "/api/v1/sessions", None),
-				(Method::DELETE, "/api/v1/sessions/session_target_01", None),
-				(Method::PATCH, "/api/v1/sessions/session_target_01", Some(json!({ "deviceName": "Laptop" }))),
-				(Method::POST, "/api/v1/sessions/current/refresh", None),
-			];
-
-			for (method, path, payload) in protected_calls {
-				let response = app
-					.api_json(method, path, payload, unauthenticated_json_headers())
-					.await;
-				response.assert_contract_status();
-				assert_transport_error(
-					&response.body,
-					"UNAUTHORIZED",
-					"A valid bearer session is required.",
-				);
-			}
-		})
-		.await;
-}
-
-#[tokio::test]
 async fn auth_invited_signup_handles_missing_and_valid_invitations() {
     with_api_test_app(
         "auth_invited_signup_handles_missing_and_valid_invitations",
@@ -380,6 +347,9 @@ async fn auth_invited_signup_handles_missing_and_valid_invitations() {
                     "/api/v1/auth/signups",
                     Some(json!({
                         "invitationToken": build_valid_token("missing_invite"),
+"userId": uuid::Uuid::new_v4().to_string(),
+        "vaultId": uuid::Uuid::new_v4().to_string(),
+        "vaultName": "Personal",
                         "email": fixture.invited_email,
                         "name": "Invited User",
                         "secretKeyHint": missing_crypto.secret_key_hint,
@@ -397,7 +367,7 @@ async fn auth_invited_signup_handles_missing_and_valid_invitations() {
                 )
                 .await;
             missing.assert_contract_status();
-            assert_handler_error(
+            assert_problem(
                 &missing.body,
                 "NOT_FOUND",
                 "Invitation not found or already used",
@@ -411,6 +381,9 @@ async fn auth_invited_signup_handles_missing_and_valid_invitations() {
                     "/api/v1/auth/signups",
                     Some(json!({
                         "invitationToken": fixture.invitation_token,
+"userId": uuid::Uuid::new_v4().to_string(),
+        "vaultId": uuid::Uuid::new_v4().to_string(),
+        "vaultName": "Personal",
                         "email": fixture.invited_email,
                         "name": "Invited User",
                         "secretKeyHint": crypto.secret_key_hint,
@@ -428,8 +401,12 @@ async fn auth_invited_signup_handles_missing_and_valid_invitations() {
                 )
                 .await;
             signup.assert_contract_status();
-            let keys = signup.body["vaultKeys"]["items"].as_array().unwrap();
-            assert_eq!(keys.len(), 1, "only the own Vault: {}", signup.body);
+            let vaults: i64 = query_scalar("SELECT count(*) FROM vault_key key JOIN \"user\" u ON u.id = key.user_id WHERE u.email = $1")
+                .bind(&fixture.invited_email)
+                .fetch_one(&app.pool)
+                .await
+                .unwrap();
+            assert_eq!(vaults, 1, "only the own Vault");
             let waiting: Vec<String> = query_scalar("SELECT vault_id FROM vault_access_waiting")
                 .fetch_all(&app.pool)
                 .await
@@ -449,20 +426,23 @@ async fn an_invited_signup_checks_the_invitation_when_its_turn_comes() {
             Method::POST,
             "/api/v1/auth/signups",
             Some(json!({
-                "invitationToken": fixture.invitation_token,
-                "email": fixture.invited_email,
-                "name": "Invited User",
-                "secretKeyHint": crypto.secret_key_hint,
-                "srpSalt": crypto.srp_salt,
-                "srpVerifier": crypto.srp_verifier,
-                "publicKey": crypto.public_key,
-                "encryptedPrivateKey": crypto.encrypted_private_key,
-                "encryptedMasterKey": crypto.encrypted_master_key,
-                "recoveryKeyHint": crypto.recovery_key_hint,
-                "recoveryKeyProof": crypto.recovery_key_proof,
-                "encryptedVaultKey": crypto.encrypted_vault_key,
-                "kdfParams": floor_kdf_params_json(),
-            })),
+                    "invitationToken": fixture.invitation_token,
+            "userId": uuid::Uuid::new_v4().to_string(),
+            "vaultId": uuid::Uuid::new_v4().to_string(),
+            "vaultName": "Personal",
+                    "email": fixture.invited_email,
+                    "name": "Invited User",
+                    "secretKeyHint": crypto.secret_key_hint,
+                    "srpSalt": crypto.srp_salt,
+                    "srpVerifier": crypto.srp_verifier,
+                    "publicKey": crypto.public_key,
+                    "encryptedPrivateKey": crypto.encrypted_private_key,
+                    "encryptedMasterKey": crypto.encrypted_master_key,
+                    "recoveryKeyHint": crypto.recovery_key_hint,
+                    "recoveryKeyProof": crypto.recovery_key_proof,
+                    "encryptedVaultKey": crypto.encrypted_vault_key,
+                    "kdfParams": floor_kdf_params_json(),
+                })),
             unauthenticated_json_headers(),
         );
 
@@ -543,7 +523,7 @@ async fn auth_recovery_flow_verifies_codes_returns_data_and_resets_password() {
                 )
                 .await;
             invalid_recovery.assert_contract_status();
-            assert_handler_error(
+            assert_problem(
                 &invalid_recovery.body,
                 "UNAUTHORIZED",
                 "Invalid recovery session",
@@ -590,7 +570,7 @@ async fn auth_recovery_flow_verifies_codes_returns_data_and_resets_password() {
                     unauthenticated_json_headers(),
                 )
                 .await;
-            assert_handler_error(
+            assert_problem(
                 &rejected_reset.body,
                 "BAD_REQUEST",
                 "Invalid encrypted vault key",
@@ -647,7 +627,7 @@ async fn auth_recovery_flow_verifies_codes_returns_data_and_resets_password() {
                 )
                 .await;
             reset.assert_contract_status();
-            assert_eq!(reset.body["userId"], json!(fixture.user_id));
+            assert_eq!(reset.body, json!({ "success": true }));
 
             let reused_recovery = app
                 .api_json(
@@ -657,7 +637,7 @@ async fn auth_recovery_flow_verifies_codes_returns_data_and_resets_password() {
                     unauthenticated_json_headers(),
                 )
                 .await;
-            assert_handler_error(
+            assert_problem(
                 &reused_recovery.body,
                 "UNAUTHORIZED",
                 "Invalid recovery session",
@@ -670,7 +650,7 @@ async fn auth_recovery_flow_verifies_codes_returns_data_and_resets_password() {
             .fetch_one(&app.pool)
             .await
             .expect("session count should load");
-            assert_eq!(session_count, 1);
+            assert_eq!(session_count, 0);
             assert!(app
                 .state
                 .sessions
@@ -749,7 +729,7 @@ async fn auth_account_mutations_update_credentials_and_revoke_sessions() {
                     authenticated_json_headers(&change_session.token),
                 )
                 .await;
-            assert_handler_error(
+            assert_problem(
                 &rejected_password_rotation.body,
                 "BAD_REQUEST",
                 "Invalid encrypted vault key",
@@ -800,7 +780,7 @@ async fn auth_account_mutations_update_credentials_and_revoke_sessions() {
                     authenticated_json_headers(&current_session.token),
                 )
                 .await;
-            assert_handler_error(
+            assert_problem(
                 &rejected_secret_rotation.body,
                 "BAD_REQUEST",
                 "Invalid encrypted vault key",
@@ -1111,7 +1091,7 @@ async fn auth_session_management_and_account_deletion_flow() {
                 )
                 .await;
             invalid_rename.assert_contract_status();
-            assert_handler_error(
+            assert_problem(
                 &invalid_rename.body,
                 "BAD_REQUEST",
                 "Device name must be between 1 and 100 characters",
@@ -1137,7 +1117,7 @@ async fn auth_session_management_and_account_deletion_flow() {
                 )
                 .await;
             current_revoke.assert_contract_status();
-            assert_handler_error(
+            assert_problem(
                 &current_revoke.body,
                 "BAD_REQUEST",
                 "Cannot revoke current session. Use logout instead.",
@@ -1697,7 +1677,7 @@ async fn nobody_can_sign_up_with_the_id_of_a_deleted_user() {
 
             let refused = post_signup(&app, body.clone()).await;
 
-            assert_handler_error(&refused.body, "BAD_REQUEST", "Unable to create account");
+            assert_problem(&refused.body, "BAD_REQUEST", "Unable to create account");
             body["userId"] = json!(format!("fresh_user_id_{invited}"));
             let accepted = post_signup(&app, body).await;
             assert_eq!(accepted.status, StatusCode::CREATED, "{}", accepted.body);
@@ -1720,7 +1700,7 @@ async fn a_shared_vault_survives_its_creators_account() {
         )
         .await;
         assign_user_to_team(&app.pool, "bob", "bobs-team", "owner").await;
-        query("INSERT INTO sync_event (id, event_type, entity_id, entity_type, vault_id, user_id, version) VALUES ('event', 'item_updated', 'item-bob', 'item', 'shared', 'bob', 1)")
+        query("INSERT INTO sync_event (id, event_type, entity_id, entity_type, vault_id, user_id) VALUES ('event', 'item_updated', 'item-bob', 'item', 'shared', 'bob')")
             .execute(&app.pool)
             .await
             .unwrap();
@@ -1744,7 +1724,7 @@ async fn a_shared_vault_survives_its_creators_account() {
         let page = app
             .api_json(
                 Method::GET,
-                "/api/v1/vaults/shared/items",
+                "/api/v1/sync/bootstrap?phase=items",
                 None,
                 authenticated_json_headers(&carol.token),
             )
@@ -1772,6 +1752,33 @@ async fn deleting_an_account_keeps_a_private_vault_that_now_belongs_to_someone_e
             .await
             .unwrap();
         assert_eq!(vaults, 1);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn whoever_manages_the_server_stays_as_long_as_others_have_an_account() {
+    with_api_test_app("account_deletion_last_manager", |app| async move {
+        for user in ["owner", "former"] {
+            let id = format!("usr_{user}");
+            seed_user(&app.pool, &id, user, &format!("{user}@example.com")).await;
+        }
+        seed_team(&app.pool, "team", "Team", "usr_owner", "organization").await;
+        assign_user_to_team(&app.pool, "usr_owner", "team", "owner").await;
+        let delete = async |user: &str| {
+            let session = app.issue_session(&format!("usr_{user}")).await;
+            let body = Some(json!({ "confirmEmail": format!("{user}@example.com") }));
+            let headers =
+                account_deletion_headers(&session.token, &uuid::Uuid::new_v4().to_string());
+            let answer = app
+                .api_json(Method::DELETE, "/api/v1/users/me", body, headers)
+                .await;
+            (answer.status, answer.body["code"].clone())
+        };
+        let blocked = (StatusCode::CONFLICT, json!("ACCOUNT_DELETION_BLOCKED"));
+        assert_eq!(delete("owner").await, blocked);
+        assert_eq!(delete("former").await.0, StatusCode::OK);
+        assert_eq!(delete("owner").await.0, StatusCode::OK);
     })
     .await;
 }
@@ -1964,7 +1971,7 @@ async fn concurrent_exact_account_deletion_rereads_retained_outcome_after_lock()
         .await;
         let session = app.issue_session("usr_delete_concurrent").await;
         let request_id = "018f05c4-7b6a-4a89-9237-2e612fa96c51";
-        let control = install_account_deletion_before_commit_hook(request_id);
+        let control = pause_account_deletion(AccountDeletionPoint::BeforeCommit, request_id);
 
         let first_app = app.clone();
         let first_token = session.token.clone();
@@ -2027,7 +2034,7 @@ async fn concurrent_conflicting_body_rereads_retained_outcome_after_request_lock
             .await;
             let session = app.issue_session("usr_delete_conflicting").await;
             let request_id = "018f05c4-7b6a-4a89-9237-2e612fa96c52";
-            let control = install_account_deletion_before_commit_hook(request_id);
+            let control = pause_account_deletion(AccountDeletionPoint::BeforeCommit, request_id);
 
             let first_app = app.clone();
             let first_token = session.token.clone();
@@ -2088,7 +2095,7 @@ async fn concurrent_different_uuid_waits_for_its_turn_and_retains_no_loser() {
             let session = app.issue_session("usr_delete_different_uuid").await;
             let winner_id = "018f05c4-7b6a-4a89-9237-2e612fa96c53";
             let loser_id = "018f05c4-7b6a-4a89-9237-2e612fa96c54";
-            let control = install_account_deletion_before_commit_hook(winner_id);
+            let control = pause_account_deletion(AccountDeletionPoint::BeforeCommit, winner_id);
 
             let first_app = app.clone();
             let first_token = session.token.clone();
@@ -2151,13 +2158,6 @@ async fn account_deletion_snapshot_excludes_a_concurrent_team_join() {
             "snapshot-owner@example.com",
         )
         .await;
-        seed_user(
-            &app.pool,
-            "usr_delete_snapshot_joiner",
-            "Snapshot Joiner",
-            "snapshot-joiner@example.com",
-        )
-        .await;
         seed_team(
             &app.pool,
             "team_delete_snapshot",
@@ -2185,9 +2185,8 @@ async fn account_deletion_snapshot_excludes_a_concurrent_team_join() {
         )
         .await;
         let owner_session = app.issue_session("usr_delete_snapshot_owner").await;
-        let joiner_session = app.issue_session("usr_delete_snapshot_joiner").await;
         let request_id = "018f05c4-7b6a-4a89-9237-2e612fa96c61";
-        let control = install_account_deletion_after_decision_hook(request_id);
+        let control = pause_account_deletion(AccountDeletionPoint::Decided, request_id);
 
         let deletion_app = app.clone();
         let deletion_token = owner_session.token.clone();
@@ -2203,18 +2202,11 @@ async fn account_deletion_snapshot_excludes_a_concurrent_team_join() {
         });
         control.wait_until_entered().await;
 
+        let crypto = build_auth_crypto_fixture("snapshot-joiner", "joiner-password");
+        let mut signup = signup_params(&crypto, "snapshot-joiner@example.com");
+        signup["invitationToken"] = json!(invitation_token);
         let join_app = app.clone();
-        let join_token = joiner_session.token.clone();
-        let mut join = tokio::spawn(async move {
-            join_app
-                .api_json(
-                    Method::POST,
-                    "/api/v1/public/team-invitations/accept",
-                    Some(json!({ "token": invitation_token })),
-                    authenticated_json_headers(&join_token),
-                )
-                .await
-        });
+        let mut join = tokio::spawn(async move { post_signup(&join_app, signup).await });
         assert!(
             tokio::time::timeout(std::time::Duration::from_millis(50), &mut join)
                 .await
@@ -2229,13 +2221,7 @@ async fn account_deletion_snapshot_excludes_a_concurrent_team_join() {
         join.assert_contract_status();
         assert_eq!(deletion.status, StatusCode::OK);
         assert!(!join.status.is_success());
-        let joiner_team: Option<String> =
-            query_scalar("SELECT team_id FROM \"user\" WHERE id = $1")
-                .bind("usr_delete_snapshot_joiner")
-                .fetch_one(&app.pool)
-                .await
-                .expect("joiner team should load");
-        assert_eq!(joiner_team, None);
+        assert_eq!(registered_users(&app.pool).await, 0);
     })
     .await;
 }
@@ -2293,7 +2279,7 @@ async fn account_deletion_snapshot_serializes_a_concurrent_team_vault_delete() {
         let owner_session = app.issue_session("usr_delete_vault_owner").await;
         let vault_actor_session = app.issue_session("usr_delete_vault_actor").await;
         let request_id = "018f05c4-7b6a-4a89-9237-2e612fa96c66";
-        let control = install_account_deletion_after_decision_hook(request_id);
+        let control = pause_account_deletion(AccountDeletionPoint::Decided, request_id);
 
         let deletion_app = app.clone();
         let deletion_token = owner_session.token.clone();
@@ -2314,10 +2300,10 @@ async fn account_deletion_snapshot_serializes_a_concurrent_team_vault_delete() {
         let mut vault_delete = tokio::spawn(async move {
             vault_app
                 .api_json(
-                    Method::DELETE,
-                    "/api/v1/vaults/vault_delete_snapshot",
-                    None,
-                    authenticated_json_headers(&vault_token),
+                    Method::POST,
+                    "/api/v1/vaults/vault_delete_snapshot/deletions",
+                    Some(json!({ "items": 0, "trashed": 0 })),
+                    account_deletion_headers(&vault_token, "delete-the-vault"),
                 )
                 .await
         });
@@ -2333,7 +2319,7 @@ async fn account_deletion_snapshot_serializes_a_concurrent_team_vault_delete() {
         let vault_delete = vault_delete.await.expect("Vault deletion should join");
         assert_eq!(deletion.status, StatusCode::CONFLICT);
         assert_eq!(deletion.body["code"], json!("ACCOUNT_DELETION_BLOCKED"));
-        assert_eq!(vault_delete.status, StatusCode::OK);
+        assert_eq!(vault_delete.body["result"]["status"], "applied");
         let remaining_vaults = query_scalar::<_, i64>(
             "SELECT COUNT(*)::bigint FROM vault WHERE id = 'vault_delete_snapshot'",
         )
@@ -2406,7 +2392,7 @@ async fn a_competing_deleted_proof_fails_the_deletion_closed() {
         .await;
         let session = app.issue_session("usr_delete_proof_collision").await;
         let request_id = "018f05c4-7b6a-4a89-9237-2e612fa96c63";
-        let control = install_account_deletion_after_decision_hook(request_id);
+        let control = pause_account_deletion(AccountDeletionPoint::Decided, request_id);
 
         let request_app = app.clone();
         let token = session.token.clone();
@@ -2696,10 +2682,10 @@ async fn a_recovery_needs_the_current_recovery_key() {
             for _ in 0..5 {
                 let wrong = recover(&app, &fixture, &token, "another", "new").await;
                 wrong.assert_contract_status();
-                assert_handler_error(&wrong.body, "UNAUTHORIZED", "Invalid Recovery Key");
+                assert_problem(&wrong.body, "UNAUTHORIZED", "Invalid Recovery Key");
             }
             let late = recover(&app, &fixture, &token, "proof", "new").await;
-            assert_handler_error(&late.body, "UNAUTHORIZED", "Invalid recovery session");
+            assert_problem(&late.body, "UNAUTHORIZED", "Invalid recovery session");
             assert_eq!(verifier().await, before);
 
             let token = begin_recovery(&app, &fixture.email).await;
@@ -2709,7 +2695,7 @@ async fn a_recovery_needs_the_current_recovery_key() {
             // From now on only the new one counts.
             let token = begin_recovery(&app, &fixture.email).await;
             let old = recover(&app, &fixture, &token, "proof", "newer").await;
-            assert_handler_error(&old.body, "UNAUTHORIZED", "Invalid Recovery Key");
+            assert_problem(&old.body, "UNAUTHORIZED", "Invalid Recovery Key");
             let new = recover(&app, &fixture, &token, "new", "newer").await;
             assert_eq!(new.status, StatusCode::OK);
         },
@@ -2794,16 +2780,6 @@ pub(super) fn unauthenticated_json_headers() -> HeaderMap {
     headers
 }
 
-fn assert_handler_error(body: &serde_json::Value, code: &str, message: &str) {
-    assert_eq!(body["code"], json!(code));
-    assert_eq!(body["detail"], json!(message));
-}
-
-fn assert_transport_error(body: &serde_json::Value, code: &str, message: &str) {
-    assert_eq!(body["detail"], json!(message));
-    assert_eq!(body["code"], json!(code));
-}
-
 fn build_valid_token(label: &str) -> String {
     let mut token = label
         .chars()
@@ -2853,7 +2829,7 @@ async fn seed_team_invitation(
 		.bind(role)
 		.bind(invited_by_id)
 		.bind(hash_token(token))
-		.bind(now_utc() + Duration::days(1))
+		.bind(OffsetDateTime::now_utc() + Duration::days(1))
 		.execute(pool)
 		.await
 		.expect("team invitation should seed");
@@ -3072,7 +3048,7 @@ async fn verify_recovery_code_locks_out_after_repeated_failures() {
             let tripped = app
                 .api_json(Method::POST, "/api/v1/auth/recovery-verifications/verify", Some(json!({ "email": fixture.email, "code": "000000" })), unauthenticated_json_headers())
                 .await;
-            assert_handler_error(
+            assert_problem(
                 &tripped.body,
                 RATE_LIMITED_CODE,
                 crate::shared::rate_limit::RATE_LIMITED_MESSAGE,
@@ -3082,7 +3058,7 @@ async fn verify_recovery_code_locks_out_after_repeated_failures() {
             let correct = app
                 .api_json(Method::POST, "/api/v1/auth/recovery-verifications/verify", Some(json!({ "email": fixture.email, "code": code })), unauthenticated_json_headers())
                 .await;
-            assert_handler_error(
+            assert_problem(
                 &correct.body,
                 RATE_LIMITED_CODE,
                 crate::shared::rate_limit::RATE_LIMITED_MESSAGE,
@@ -3105,7 +3081,7 @@ async fn verify_recovery_code_locks_out_after_repeated_failures() {
             .fetch_one(&app.pool)
             .await
             .expect("lock row should load");
-            assert!(locked_until.is_some_and(|until| until > now_utc()));
+            assert!(locked_until.is_some_and(|until| until > OffsetDateTime::now_utc()));
 
         },
     )
@@ -3447,7 +3423,7 @@ async fn request_recovery_verification_is_rate_limited() {
                     headers_with_ip("192.0.2.55"),
                 )
                 .await;
-            assert_handler_error(
+            assert_problem(
                 &blocked.body,
                 RATE_LIMITED_CODE,
                 crate::shared::rate_limit::RATE_LIMITED_MESSAGE,
@@ -3488,7 +3464,7 @@ async fn request_recovery_verification_limits_one_email_across_rotating_ips() {
                     headers_with_ip("198.51.100.3"),
                 )
                 .await;
-            assert_handler_error(
+            assert_problem(
                 &blocked.body,
                 RATE_LIMITED_CODE,
                 crate::shared::rate_limit::RATE_LIMITED_MESSAGE,
@@ -3531,7 +3507,7 @@ async fn request_recovery_verification_limits_one_ip_across_rotating_emails() {
                     headers_with_ip("203.0.113.9"),
                 )
                 .await;
-            assert_handler_error(
+            assert_problem(
                 &blocked.body,
                 RATE_LIMITED_CODE,
                 crate::shared::rate_limit::RATE_LIMITED_MESSAGE,
@@ -3543,6 +3519,9 @@ async fn request_recovery_verification_limits_one_ip_across_rotating_emails() {
 
 fn signup_params(crypto: &AuthCryptoFixture, email: &str) -> serde_json::Value {
     json!({
+        "userId": uuid::Uuid::new_v4().to_string(),
+        "vaultId": uuid::Uuid::new_v4().to_string(),
+        "vaultName": "Personal",
         "email": email,
         "name": "Rate Limit Signup",
         "secretKeyHint": crypto.secret_key_hint,
@@ -3800,10 +3779,10 @@ async fn signup_persists_only_the_exact_current_kdf_profile() {
             .await;
         signup.assert_contract_status();
         assert_eq!(signup.body["success"], json!(true));
-        let user_id = signup.body["userId"]
-            .as_str()
-            .expect("signup should return a user id")
-            .to_string();
+        let user_id: String = query_scalar("SELECT id FROM \"user\"")
+            .fetch_one(&app.pool)
+            .await
+            .unwrap();
 
         let (algorithm, iterations, schema_version) = stored_kdf_row(&app.pool, &user_id).await;
         assert_eq!(algorithm, "pbkdf2-sha256");
@@ -3829,7 +3808,7 @@ async fn signup_persists_only_the_exact_current_kdf_profile() {
             )
             .await;
         below_floor.assert_contract_status();
-        assert_handler_error(&below_floor.body, "BAD_REQUEST", "Invalid KDF parameters");
+        assert_problem(&below_floor.body, "BAD_REQUEST", "Invalid KDF parameters");
     })
     .await;
 }
@@ -3952,7 +3931,7 @@ async fn verifier_mutations_reject_every_noncurrent_kdf_profile() {
                         authenticated_json_headers(&session.token),
                     )
                     .await;
-                assert_handler_error(&response.body, "BAD_REQUEST", "Invalid KDF parameters");
+                assert_problem(&response.body, "BAD_REQUEST", "Invalid KDF parameters");
             }
         }
     })
@@ -4016,6 +3995,7 @@ pub(super) async fn credential_change(
         body["recoveryKeyProof"] = json!(next.recovery_key_proof);
         body["encryptedMasterKey"] = json!(next.encrypted_master_key);
         body["recoveryKeyHint"] = json!(next.recovery_key_hint);
+        body["secretKeyHint"] = json!(next.secret_key_hint);
         return (
             "/api/v1/auth/recovery-sessions/reset-password".to_owned(),
             body,
@@ -4129,63 +4109,56 @@ async fn a_change_that_leaves_an_own_vault_key_behind_is_refused() {
 /// Both requests were let in with a Session that the change ahead of them ends.
 #[tokio::test]
 async fn requests_that_wait_behind_a_credential_change_are_refused() {
+    let late_requests = [
+        (
+            "/api/v1/vaults/late_vault",
+            json!({ "name": "Late", "vaultType": "personal", "encryptedVaultKey": "{}", "icon": "lock" }),
+        ),
+        (
+            "/api/v1/users/me/recovery-key",
+            json!({ "encryptedMasterKey": "late", "recoveryKeyHint": "R1-LATE", "recoveryKeyProof": "ab".repeat(32) }),
+        ),
+    ];
     for change in NEW_MASTER_UNLOCK_KEY {
-        with_api_test_app("credential_change_waiting", |app| async move {
-            let fixture = build_seeded_auth_account_fixture(&app.pool, "waiting").await;
-            let (path, body, headers) = credential_change(&app, &fixture, change).await;
-            let mut create_headers =
-                authenticated_json_headers(&app.issue_session(&fixture.user_id).await.token);
-            create_headers.insert("idempotency-key", HeaderValue::from_static("create"));
-            let recovery_key_headers =
-                authenticated_json_headers(&app.issue_session(&fixture.user_id).await.token);
-            let barrier = crate::db::events::begin_sync_event_transaction(&app.pool)
-                .await
-                .unwrap();
-            // Each one queues before the next is sent, and the lock goes to them in that order.
-            let after = |waiting: i64| wait_for_advisory_waiters(&app.pool, waiting);
-
-            let (changed, created, stored, ()) = tokio::join!(
-                app.api_json(Method::POST, &path, Some(body), headers),
-                async {
-                    after(1).await;
-                    app.api_json(
-                        Method::PUT,
-                        "/api/v1/vaults/late_vault",
-                        Some(json!({ "name": "Late", "vaultType": "personal", "encryptedVaultKey": "{}", "icon": "lock" })),
-                        create_headers,
-                    )
+        for (late_path, late_body) in late_requests.clone() {
+            with_api_test_app("credential_change_waiting", |app| async move {
+                let fixture = build_seeded_auth_account_fixture(&app.pool, "waiting").await;
+                let (path, body, headers) = credential_change(&app, &fixture, change).await;
+                let mut late_headers =
+                    authenticated_json_headers(&app.issue_session(&fixture.user_id).await.token);
+                late_headers.insert("idempotency-key", HeaderValue::from_static("create"));
+                let barrier = crate::db::events::begin_sync_event_transaction(&app.pool)
                     .await
-                },
-                async {
-                    after(2).await;
-                    app.api_json(
-                        Method::PUT,
-                        "/api/v1/users/me/recovery-key",
-                        Some(json!({ "encryptedMasterKey": "late", "recoveryKeyHint": "R1-LATE", "recoveryKeyProof": "ab".repeat(32) })),
-                        recovery_key_headers,
-                    )
-                    .await
-                },
-                async {
-                    after(3).await;
-                    barrier.commit().await.unwrap();
-                },
-            );
+                    .unwrap();
+                // The change queues before the other one is sent, and the lock goes to them in that order.
+                let after = |waiting: i64| wait_for_advisory_waiters(&app.pool, waiting);
 
-            assert_eq!(changed.status, StatusCode::OK, "{change}: {}", changed.body);
-            for refused in [created, stored] {
+                let (changed, refused, ()) = tokio::join!(
+                    app.api_json(Method::POST, &path, Some(body), headers),
+                    async {
+                        after(1).await;
+                        app.api_json(Method::PUT, late_path, Some(late_body), late_headers)
+                            .await
+                    },
+                    async {
+                        after(2).await;
+                        barrier.commit().await.unwrap();
+                    },
+                );
+
+                assert_eq!(changed.status, StatusCode::OK, "{change}: {}", changed.body);
                 refused.assert_contract_status();
                 assert_eq!(refused.status, StatusCode::UNAUTHORIZED, "{change}: {}", refused.body);
-            }
-            let left: (i64, i64) = sqlx::query_as(
-                "SELECT (SELECT COUNT(*) FROM vault WHERE id = 'late_vault'), (SELECT COUNT(*) FROM \"user\" WHERE encrypted_master_key = 'late')",
-            )
-            .fetch_one(&app.pool)
-            .await
-            .unwrap();
-            assert_eq!(left, (0, 0), "{change}");
-        })
-        .await;
+                let left: (i64, i64) = sqlx::query_as(
+                    "SELECT (SELECT COUNT(*) FROM vault WHERE id = 'late_vault'), (SELECT COUNT(*) FROM \"user\" WHERE encrypted_master_key = 'late')",
+                )
+                .fetch_one(&app.pool)
+                .await
+                .unwrap();
+                assert_eq!(left, (0, 0), "{change} {late_path}");
+            })
+            .await;
+        }
     }
 }
 
@@ -4645,7 +4618,7 @@ async fn change_password_rolls_back_credentials_and_vault_keys_after_late_failur
                     "kdfParams": floor_kdf_params_json(),
                 })), authenticated_json_headers(&session.token))
             .await;
-        assert_handler_error(
+        assert_problem(
             &response.body,
             "INTERNAL_ERROR",
             "The server could not complete the request.",

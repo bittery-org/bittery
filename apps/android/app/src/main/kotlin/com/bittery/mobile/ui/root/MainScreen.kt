@@ -44,7 +44,6 @@ import androidx.navigation3.ui.NavDisplay
 import com.bittery.mobile.AppGraph
 import com.bittery.mobile.R
 import com.bittery.mobile.core.CoreClient
-import com.bittery.mobile.core.observeOpen
 import com.bittery.mobile.core.protocol.AccountDisplayIdentity
 import com.bittery.mobile.core.protocol.AccountStatus
 import com.bittery.mobile.core.protocol.AccountWaitingReason
@@ -52,8 +51,6 @@ import com.bittery.mobile.core.protocol.ItemPlace
 import com.bittery.mobile.core.protocol.ItemPlacesProjection
 import com.bittery.mobile.core.protocol.ListedItem
 import com.bittery.mobile.core.protocol.NewPassword
-import com.bittery.mobile.core.protocol.ObservationRequest
-import com.bittery.mobile.core.protocol.RuntimeProjection
 import com.bittery.mobile.core.protocol.RuntimeRequest
 import com.bittery.mobile.core.protocol.TeamPageInvitation
 import com.bittery.mobile.core.protocol.TeamPageMember
@@ -138,7 +135,6 @@ import com.bittery.mobile.ui.vaults.VaultFormViewModel
 import com.bittery.mobile.ui.vaults.VaultHead
 import com.bittery.mobile.ui.vaults.isWritable
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -457,13 +453,10 @@ private fun Setting(which: AccountSetting, core: CoreClient, account: AccountVie
 		AccountSetting.Devices -> DevicesPage(account, { turnTo(AccountSetting.Password) }, back)
 		AccountSetting.Travel -> TravelPage(viewModel { TravelViewModel(core, account, vaults, back) }, isTravelling, vaults, back)
 		AccountSetting.Delete -> {
+			val model = viewModel { DeleteViewModel(core, account.accountId, me.email) }
 			val own = vaults.filter { it.members.size <= 1 }.map { it.vaultId }
-			val count by
-				produceState<Int?>(null, own) {
-					val list = core.observeOpen(ObservationRequest.ItemList(account.accountId, ItemPlace.Everything, null, 0)).filterNotNull().first() as RuntimeProjection.ItemList
-					value = list.value.sections.sumOf { section -> section.items.count { it.vaultId in own } }
-				}
-			DeletePage(viewModel { DeleteViewModel(core, account.accountId, me.email) }, vaults, count, back)
+			val count by produceState<Long?>(null, own) { value = model.countIn(own) }
+			DeletePage(model, vaults, count, back)
 		}
 	}
 }

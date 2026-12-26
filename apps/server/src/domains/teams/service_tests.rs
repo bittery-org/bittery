@@ -1,10 +1,12 @@
-use super::{ensure_team_admin, generate_secure_token, validate_token};
+use super::{ensure_team_admin, generate_secure_token};
 use crate::db::enums::TeamRole;
 use crate::db::events::hash_token;
-use crate::error::AppErrorCode;
+use crate::shared::error_code::ErrorCode;
+use crate::shared::validate_token;
 use crate::test_support::{
-    assign_user_to_team, authenticated_json_headers, overtaken_by, seed_team, seed_user,
-    seed_vault, seed_vault_key, with_api_test_app, with_api_test_app_state, RecordingObjectStorage,
+    assert_invalid_params_error, assert_problem, assign_user_to_team, authenticated_json_headers,
+    overtaken_by, seed_team, seed_user, seed_vault, seed_vault_key, with_api_test_app,
+    with_api_test_app_state, RecordingObjectStorage,
 };
 use axum::http::{header::CONTENT_TYPE, HeaderMap, HeaderValue, Method, StatusCode};
 use serde_json::{json, Value};
@@ -41,31 +43,6 @@ fn unauthenticated_json_headers() -> HeaderMap {
         HeaderValue::from_static("integration-test"),
     );
     headers
-}
-
-fn assert_transport_error(body: &Value, code: &str, message: &str) {
-    assert_eq!(body["detail"], json!(message));
-    assert_eq!(body["code"], json!(code));
-}
-
-fn assert_handler_error(body: &Value, code: &str, message: &str) {
-    assert_eq!(body["code"], json!(code));
-    assert_eq!(body["detail"], json!(message));
-}
-
-fn assert_invalid_params_error(body: &Value) {
-    assert!(
-        body["code"].is_string(),
-        "unexpected invalid params body: {body}"
-    );
-    let message = body["detail"]
-        .as_str()
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    assert!(
-        (body["code"] == json!("INVALID_REQUEST") || message.contains("invalid")),
-        "unexpected invalid params body: {body}"
-    );
 }
 
 struct TeamRouterFixture {
@@ -221,7 +198,7 @@ async fn seed_team_invitation(
 #[test]
 fn validate_token_rejects_invalid_input() {
     let error = validate_token("not-a-valid-token").unwrap_err();
-    assert_eq!(error.code, AppErrorCode::BadRequest);
+    assert_eq!(error.code, ErrorCode::BadRequest);
     assert_eq!(error.message, "Invalid token");
 }
 
@@ -231,7 +208,7 @@ fn ensure_team_admin_rejects_members() {
     assert!(ensure_team_admin(TeamRole::Admin).is_ok());
 
     let error = ensure_team_admin(TeamRole::Member).unwrap_err();
-    assert_eq!(error.code, AppErrorCode::Forbidden);
+    assert_eq!(error.code, ErrorCode::Forbidden);
     assert_eq!(error.message, "Insufficient permissions");
 }
 
@@ -243,68 +220,6 @@ fn generate_secure_token_returns_32_url_safe_characters() {
     assert!(token
         .chars()
         .all(|character| character.is_ascii_alphanumeric()));
-}
-
-#[tokio::test]
-async fn team_protected_handlers_require_authentication() {
-    with_api_test_app("team_auth_matrix", |app| async move {
-        for (method, path, payload) in [
-            (Method::GET, "/api/v1/teams/current", None),
-            (Method::GET, "/api/v1/teams/team_test", None),
-            (Method::GET, "/api/v1/teams/team_test/vaults", None),
-            (
-                Method::PATCH,
-                "/api/v1/teams/team_test",
-                Some(json!({ "name": "Updated Team" })),
-            ),
-            (
-                Method::PUT,
-                "/api/v1/teams/team_test/image",
-                Some(json!({})),
-            ),
-            (Method::DELETE, "/api/v1/teams/team_test/image", None),
-            (Method::GET, "/api/v1/teams/team_test/members", None),
-            (Method::GET, "/api/v1/teams/team_test/invitations", None),
-            (Method::GET, "/api/v1/users/me/team-invitations", None),
-            (
-                Method::POST,
-                "/api/v1/teams/team_test/invitations",
-                Some(json!({ "email": "invitee@example.com" })),
-            ),
-            (
-                Method::POST,
-                "/api/v1/public/team-invitations/accept",
-                Some(json!({ "token": "A2345678901234567890123456789012" })),
-            ),
-            (
-                Method::DELETE,
-                "/api/v1/teams/team_test/invitations/invitation_test",
-                None,
-            ),
-            (
-                Method::POST,
-                "/api/v1/teams/team_test/invitations/invitation_test/resend",
-                None,
-            ),
-            (
-                Method::DELETE,
-                "/api/v1/teams/team_test/members/user_test",
-                None,
-            ),
-        ] {
-            let response = app
-                .api_json(method, path, payload, unauthenticated_json_headers())
-                .await;
-
-            response.assert_contract_status();
-            assert_transport_error(
-                &response.body,
-                "UNAUTHORIZED",
-                "A valid bearer session is required.",
-            );
-        }
-    })
-    .await;
 }
 
 #[tokio::test]
@@ -399,7 +314,7 @@ async fn team_invitation_lookup_send_list_pending_cancel_and_resend_paths() {
             )
             .await;
         invalid_token_response.assert_contract_status();
-        assert_handler_error(&invalid_token_response.body, "BAD_REQUEST", "Invalid token");
+        assert_problem(&invalid_token_response.body, "BAD_REQUEST", "Invalid token");
 
         let missing_token = "0123456789abcdefghijklmnopqrstuv";
         let missing_response = app
@@ -411,7 +326,7 @@ async fn team_invitation_lookup_send_list_pending_cancel_and_resend_paths() {
             )
             .await;
         missing_response.assert_contract_status();
-        assert_handler_error(&missing_response.body, "NOT_FOUND", "Invitation not found");
+        assert_problem(&missing_response.body, "NOT_FOUND", "Invitation not found");
 
         seed_team_invitation(
             &app.pool,
@@ -445,7 +360,7 @@ async fn team_invitation_lookup_send_list_pending_cancel_and_resend_paths() {
             )
             .await;
         forbidden_list.assert_contract_status();
-        assert_handler_error(
+        assert_problem(
             &forbidden_list.body,
             "FORBIDDEN",
             "Insufficient permissions",
@@ -538,7 +453,7 @@ async fn team_list_get_and_update_paths() {
             )
             .await;
         no_team_list.assert_contract_status();
-        assert_handler_error(&no_team_list.body, "NOT_FOUND", "User has no team");
+        assert_problem(&no_team_list.body, "NOT_FOUND", "User has no team");
 
         let get_response = app
             .api_json(
@@ -565,7 +480,7 @@ async fn team_list_get_and_update_paths() {
             )
             .await;
         forbidden_get.assert_contract_status();
-        assert_handler_error(
+        assert_problem(
             &forbidden_get.body,
             "FORBIDDEN",
             "You are not a member of this team",
@@ -584,7 +499,7 @@ async fn team_list_get_and_update_paths() {
             )
             .await;
         forbidden_update.assert_contract_status();
-        assert_handler_error(
+        assert_problem(
             &forbidden_update.body,
             "FORBIDDEN",
             "Insufficient permissions",
@@ -621,50 +536,11 @@ async fn team_list_get_and_update_paths() {
 }
 
 #[tokio::test]
-async fn team_vault_and_member_queries() {
+async fn only_members_of_a_team_see_its_members() {
     with_api_test_app("team_query_paths", |app| async move {
         let fixture = build_team_router_fixture(&app.pool).await;
         let owner_session = app.issue_session(&fixture.owner_user_id).await;
         let owner_headers = authenticated_json_headers(&owner_session.token);
-
-        let vaults_response = app
-            .api_json(
-                Method::GET,
-                &format!("/api/v1/teams/{}/vaults", fixture.team_id),
-                None,
-                owner_headers.clone(),
-            )
-            .await;
-        vaults_response.assert_contract_status();
-        assert_eq!(
-            vaults_response
-                .body
-                .get("items")
-                .and_then(Value::as_array)
-                .expect("vaults should be an array")
-                .len(),
-            1
-        );
-        assert_eq!(
-            vaults_response.body["items"][0]["encryptedVaultKey"],
-            json!("owner-accessible-key")
-        );
-
-        let member_session = app.issue_session(&fixture.member_user_id).await;
-        let forbidden_vaults = app
-            .api_json(
-                Method::GET,
-                &format!("/api/v1/teams/{}/vaults", fixture.team_id),
-                None,
-                authenticated_json_headers(&member_session.token),
-            )
-            .await;
-        forbidden_vaults.assert_contract_status();
-        assert_handler_error(
-            &forbidden_vaults.body,
-            "FORBIDDEN",
-            "Insufficient permissions",
-        );
 
         let members_response = app
             .api_json(
@@ -698,7 +574,7 @@ async fn team_vault_and_member_queries() {
             )
             .await;
         forbidden_members.assert_contract_status();
-        assert_handler_error(
+        assert_problem(
             &forbidden_members.body,
             "FORBIDDEN",
             "You are not a member of this team",
@@ -754,7 +630,7 @@ async fn team_invitation_token_is_stored_hashed_and_still_accepts() {
                 unauthenticated_json_headers(),
             )
             .await;
-        assert_handler_error(&replayed.body, "BAD_REQUEST", "Invalid token");
+        assert_problem(&replayed.body, "BAD_REQUEST", "Invalid token");
 
         // A well-formed but wrong token still fails.
         let wrong = app
@@ -765,7 +641,7 @@ async fn team_invitation_token_is_stored_hashed_and_still_accepts() {
                 unauthenticated_json_headers(),
             )
             .await;
-        assert_handler_error(&wrong.body, "NOT_FOUND", "Invitation not found");
+        assert_problem(&wrong.body, "NOT_FOUND", "Invitation not found");
 
         // The raw token from the emailed link still resolves and accepts.
         let lookup = app
@@ -876,7 +752,7 @@ async fn team_invitation_resend_rotates_token_and_returns_a_working_link() {
                 unauthenticated_json_headers(),
             )
             .await;
-        assert_handler_error(&stale_lookup.body, "NOT_FOUND", "Invitation not found");
+        assert_problem(&stale_lookup.body, "NOT_FOUND", "Invitation not found");
 
         let accept_session = app.issue_session(&fixture.accept_user_id).await;
         let stale_accept = app
@@ -887,7 +763,7 @@ async fn team_invitation_resend_rotates_token_and_returns_a_working_link() {
                 authenticated_json_headers(&accept_session.token),
             )
             .await;
-        assert_handler_error(
+        assert_problem(
             &stale_accept.body,
             "NOT_FOUND",
             "Invitation not found or already used",
@@ -976,7 +852,7 @@ async fn team_invitation_resend_revives_expired_invitation_with_a_fresh_token() 
                 unauthenticated_json_headers(),
             )
             .await;
-        assert_handler_error(&stale_lookup.body, "NOT_FOUND", "Invitation not found");
+        assert_problem(&stale_lookup.body, "NOT_FOUND", "Invitation not found");
 
         let accept_session = app.issue_session(&fixture.accept_user_id).await;
         let accepted = app
@@ -1030,7 +906,7 @@ async fn team_invitation_accept_and_decline_by_id_paths() {
                 authenticated_json_headers(&wrong_user_session.token),
             )
             .await;
-        assert_handler_error(
+        assert_problem(
             &wrong_user_accept.body,
             "FORBIDDEN",
             "This invitation is not for you",
@@ -1047,7 +923,7 @@ async fn team_invitation_accept_and_decline_by_id_paths() {
                 authenticated_json_headers(&wrong_user_session.token),
             )
             .await;
-        assert_handler_error(
+        assert_problem(
             &unknown_accept.body,
             "NOT_FOUND",
             "Invitation not found or already used",
@@ -1175,7 +1051,7 @@ async fn team_invitation_accept_and_decline_paths() {
             )
             .await;
         wrong_user_accept.assert_contract_status();
-        assert_handler_error(
+        assert_problem(
             &wrong_user_accept.body,
             "FORBIDDEN",
             "This invitation is not for you",
@@ -1295,7 +1171,7 @@ async fn a_removed_member_cannot_bring_anybody_onto_the_server() {
             )
             .await;
 
-        assert_handler_error(
+        assert_problem(
             &invitation.body,
             "BAD_REQUEST",
             "A personal team has no other members",

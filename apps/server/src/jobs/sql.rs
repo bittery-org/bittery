@@ -213,9 +213,9 @@ pub async fn cleanup_former_members(pool: &PgPool) -> Result<u64, sqlx::Error> {
               AND NOT EXISTS (SELECT 1 FROM "user" WHERE id = former.user_id)
             RETURNING vault_id, user_id
         )
-        INSERT INTO sync_event (id, event_type, entity_id, entity_type, vault_id, user_id, version)
+        INSERT INTO sync_event (id, event_type, entity_id, entity_type, vault_id, user_id)
         SELECT 'sync_' || replace(gen_random_uuid()::text, '-', ''), 'vault_updated', vault_id,
-               'vault', vault_id, user_id, 1
+               'vault', vault_id, user_id
         FROM deleted
         "#,
     )
@@ -243,11 +243,11 @@ pub async fn cleanup_tombstones(pool: &PgPool) -> Result<u64, sqlx::Error> {
             WITH deleted AS (
                 DELETE FROM item
                 WHERE id IN (SELECT id FROM item WHERE deleted_at < $1 LIMIT $2)
-                RETURNING id, vault_id, last_modified_by, version
+                RETURNING id, vault_id, last_modified_by
             )
-            INSERT INTO sync_event (id, event_type, entity_id, entity_type, vault_id, user_id, version, metadata)
+            INSERT INTO sync_event (id, event_type, entity_id, entity_type, vault_id, user_id)
             SELECT 'syncevt_' || replace(gen_random_uuid()::text, '-', ''), 'item_permanently_deleted',
-                   id, 'item', vault_id, last_modified_by, version, '{"reason":"tombstone_cleanup"}'
+                   id, 'item', vault_id, last_modified_by
             FROM deleted
             "#,
         )

@@ -53,6 +53,16 @@ final class AccountModel {
 		devices.sorted { ($0.isCurrentSession ? 1 : 0, $0.lastActiveAt) > ($1.isCurrentSession ? 1 : 0, $1.lastActiveAt) }
 	}
 
+	/// What goes with these Vaults, also what lies in the Trash and what does not open here. Nothing when Core does not know.
+	func countItems(in vaults: [VaultProjection]) async -> Int? {
+		var count = 0
+		for vault in vaults {
+			guard case .succeeded(.vaultItemsCounted(let items, let trashed)) = await core.request(.countVaultItems(accountId: accountId, vaultId: vault.vaultId)) else { return nil }
+			count += items + trashed
+		}
+		return count
+	}
+
 	// MARK: Credentials
 
 	func change(_ change: CredentialChange, with masterPassword: String, refused: LocalizedStringResource) async -> CredentialOutcome {

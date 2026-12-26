@@ -14,8 +14,8 @@ use axum::{
 use sqlx::{query, query_scalar, AssertSqlSafe, PgPool, Postgres, Transaction};
 
 use crate::{
-    db::enums::{SyncEntityType, SyncEventType},
-    db::events::{begin_sync_event_transaction, insert_user_sync_event},
+    db::enums::SyncEventType,
+    db::events::{begin_sync_event_transaction, insert_sync_event},
     domains::sessions::{control::require_current_verifier, service::VerifiedSession},
     error::AppError,
     http::error::ApiError,
@@ -126,7 +126,6 @@ pub(crate) async fn get_travel_mode(
 pub(crate) async fn enable_travel_mode(
     pool: &PgPool,
     user_id: &str,
-    client_id: Option<&str>,
     staying_vault_ids: Vec<String>,
 ) -> Result<StayingVaults, AppError> {
     let mut transaction = begin(pool).await?;
@@ -154,7 +153,7 @@ pub(crate) async fn enable_travel_mode(
     if !is_new {
         return Err(AppError::conflict("Travel mode is on already"));
     }
-    tell_devices(&mut transaction, user_id, client_id).await?;
+    tell_devices(&mut transaction, user_id).await?;
     commit(transaction).await?;
     Ok(Some(staying_vault_ids))
 }
@@ -163,7 +162,6 @@ pub(crate) async fn disable_travel_mode(
     pool: &PgPool,
     user_id: &str,
     proved_verifier: &str,
-    client_id: Option<&str>,
 ) -> Result<StayingVaults, AppError> {
     let mut transaction = begin(pool).await?;
     require_current_verifier(&mut transaction, user_id, proved_verifier).await?;
@@ -172,7 +170,7 @@ pub(crate) async fn disable_travel_mode(
         .execute(&mut *transaction)
         .await
         .map_err(|error| database_error(error, "Failed to turn Travel mode off"))?;
-    tell_devices(&mut transaction, user_id, client_id).await?;
+    tell_devices(&mut transaction, user_id).await?;
     commit(transaction).await?;
     Ok(None)
 }
@@ -181,7 +179,6 @@ pub(crate) async fn disable_travel_mode(
 pub(super) async fn take_along(
     transaction: &mut Transaction<'_, Postgres>,
     user_id: &str,
-    client_id: Option<&str>,
     vault_id: &str,
 ) -> Result<(), AppError> {
     let is_on = query("UPDATE user_travel_mode SET staying_vault_ids = array_append(staying_vault_ids, $2) WHERE user_id = $1")
@@ -193,7 +190,7 @@ pub(super) async fn take_along(
         .rows_affected()
         > 0;
     if is_on {
-        tell_devices(transaction, user_id, client_id).await?;
+        tell_devices(transaction, user_id).await?;
     }
     Ok(())
 }
@@ -202,17 +199,13 @@ pub(super) async fn take_along(
 async fn tell_devices(
     transaction: &mut Transaction<'_, Postgres>,
     user_id: &str,
-    client_id: Option<&str>,
 ) -> Result<(), AppError> {
-    insert_user_sync_event(
+    insert_sync_event(
         transaction,
         SyncEventType::TravelModeUpdated,
         user_id,
-        SyncEntityType::User,
-        user_id,
-        1,
-        client_id,
         None,
+        user_id,
     )
     .await
 }

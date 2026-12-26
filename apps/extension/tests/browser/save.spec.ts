@@ -5,6 +5,7 @@ import {
 	accountId,
 	addLogin,
 	browser,
+	clickComes,
 	expectItems,
 	openWindow,
 	PASSWORD,
@@ -77,7 +78,7 @@ test("the question stays in a small window, and Escape answers it", async () => 
 	expect((box?.y ?? 0) + (box?.height ?? 999)).toBeLessThanOrEqual(200);
 	// What is further down scrolls in the frame, and a click on it counts.
 	const later = card()?.getByRole("button", { name: "Not now" });
-	await later?.scrollIntoViewIfNeeded();
+	await later?.hover();
 	await page.waitForTimeout(800);
 	await later?.click();
 	await expect.poll(card).toBeUndefined();
@@ -91,20 +92,56 @@ test("the question stays in a small window, and Escape answers it", async () => 
 	await helper.close();
 });
 
+test("in large text every button of the question is whole", async () => {
+	const helper = await openWindow();
+	const page = await browser.newPage();
+	await page.setViewportSize({ width: 268, height: 700 });
+	const { card, words, signIn } = signingIn(page, helper);
+	// A new login has the most buttons.
+	await signIn("another secret", "cornflower");
+	await expect.poll(words).toContain("Never for this page");
+	await card()?.evaluate(() => {
+		document.documentElement.style.fontSize = "200%";
+	});
+	/** Those of which something is missing. */
+	const cut = () =>
+		card()
+			?.locator("button")
+			.evaluateAll((buttons) =>
+				buttons
+					.filter((it) => {
+						const { left, right, bottom } = it.getBoundingClientRect();
+						return (
+							left < 0 ||
+							right > innerWidth ||
+							bottom > innerHeight ||
+							it.scrollWidth > it.clientWidth
+						);
+					})
+					.map((it) => it.textContent),
+			);
+	await expect.poll(cut).toEqual([]);
+	await page.close();
+	await helper.close();
+});
+
 test("in a window too small to read the question no click answers it", async () => {
 	const helper = await openWindow();
 	const page = await browser.newPage();
 	const { card, words, signIn, saved } = signingIn(page, helper);
 	const before = await saved();
 	expect(before).toEqual([["mira@example.com", "second secret"]]);
-	await page.setViewportSize({ width: 100, height: 100 });
+	await page.setViewportSize({ width: 200, height: 200 });
 	await signIn("a secret nobody has seen");
 	await expect.poll(words).toContain("Change password?");
 	const change = card()?.getByRole("button", { name: "Change", exact: true });
-	await change?.scrollIntoViewIfNeeded();
-	await page.waitForTimeout(1_000);
-	await change?.click({ force: true });
-	await page.waitForTimeout(1_000);
+	if (!change) throw new Error("no question");
+	// The pointer may come with the first one. Everywhere else the second one counts then.
+	for (let n = 0; n < 2; n++) {
+		await clickComes(change, () => change.click({ force: true }));
+		// As long as it may take to save something.
+		await page.waitForTimeout(3_000);
+	}
 	expect(await saved()).toEqual(before);
 	expect(await words()).toContain("Change password?");
 	await page.close();
@@ -142,7 +179,7 @@ test("only a password that a person has put there leads to a question, and each 
 						if (
 							document
 								.elementsFromPoint(innerWidth - 40, y)
-								.some((it) => it.matches("[popover]"))
+								.some((it) => it.matches("html > div"))
 						)
 							most = Math.max(most, y);
 					await new Promise(requestAnimationFrame);
@@ -496,7 +533,7 @@ test("a server that asks before its page gets only what somebody gives it", asyn
 		// By itself from now on, also for another area of the same server.
 		await add("own", "Own", "right");
 		const third = page.goto(at("own"));
-		await expect.poll(text).toContain("Sign in by itself");
+		await expect.poll(text).toContain("Sign in automatically");
 		await helper.evaluate(() => {
 			const [view] = chrome.extension.getViews({ type: "popup" });
 			const byItself =

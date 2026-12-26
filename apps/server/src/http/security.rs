@@ -1,5 +1,3 @@
-use std::collections::BTreeMap;
-
 use utoipa::openapi::{
     path::Operation,
     security::{HttpAuthScheme, HttpBuilder, SecurityRequirement, SecurityScheme},
@@ -8,124 +6,27 @@ use utoipa::openapi::{
 
 pub(super) const BEARER_AUTH_SCHEME: &str = "bearerAuth";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum OperationSecurity {
-    Public,
-    Bearer,
-}
-
-// Contract generation fails until every new operation makes a deliberate public-or-bearer choice.
-const OPERATION_SECURITY: &[(&str, OperationSecurity)] = &[
-    ("createVaultKeyRotationPlan", OperationSecurity::Bearer),
-    ("finalizeVaultKeyRotationPlan", OperationSecurity::Bearer),
-    (
-        "getVaultKeyRotationPreparationPage",
-        OperationSecurity::Bearer,
-    ),
-    ("stageVaultKeyRotationOutputs", OperationSecurity::Bearer),
-    ("getApiMetadata", OperationSecurity::Public),
-    ("openDoor", OperationSecurity::Public),
-    ("getServerAddress", OperationSecurity::Public),
-    ("setShareLinksOpen", OperationSecurity::Bearer),
-    ("deleteAttachment", OperationSecurity::Bearer),
-    ("updateAttachment", OperationSecurity::Bearer),
-    ("createAttachmentDownloadUrl", OperationSecurity::Bearer),
-    ("listAuditEvents", OperationSecurity::Bearer),
-    ("sendTestMail", OperationSecurity::Bearer),
-    ("checkEmail", OperationSecurity::Public),
-    ("startLogin", OperationSecurity::Public),
-    ("finishLogin", OperationSecurity::Public),
-    ("listCurrentUserVaultKeys", OperationSecurity::Bearer),
-    ("recoveryData", OperationSecurity::Public),
-    ("resetPassword", OperationSecurity::Public),
-    ("requestRecoveryVerification", OperationSecurity::Public),
-    ("verifyRecovery", OperationSecurity::Public),
-    ("getRegistrationStatus", OperationSecurity::Public),
-    ("signup", OperationSecurity::Public),
-    ("getItem", OperationSecurity::Bearer),
-    ("trashItem", OperationSecurity::Bearer),
-    ("updateItem", OperationSecurity::Bearer),
-    ("createAttachmentUpload", OperationSecurity::Bearer),
-    ("listAttachments", OperationSecurity::Bearer),
-    ("createAttachment", OperationSecurity::Bearer),
-    ("setItemFavorite", OperationSecurity::Bearer),
-    ("moveItem", OperationSecurity::Bearer),
-    ("permanentlyDeleteItem", OperationSecurity::Bearer),
-    ("restoreItem", OperationSecurity::Bearer),
-    ("listItemShareLinks", OperationSecurity::Bearer),
-    ("listOwnShareLinks", OperationSecurity::Bearer),
-    ("changeName", OperationSecurity::Bearer),
-    ("dismissWaitingVaultMember", OperationSecurity::Bearer),
-    ("hideFormerVaultMember", OperationSecurity::Bearer),
-    ("setTeamInvitationVaults", OperationSecurity::Bearer),
-    ("updateTeamMemberRole", OperationSecurity::Bearer),
-    ("recordKitCheck", OperationSecurity::Bearer),
-    ("createShareLink", OperationSecurity::Bearer),
-    ("getPublicShareInfo", OperationSecurity::Public),
-    ("accessPublicShare", OperationSecurity::Public),
-    ("verifyShareEmailAndAccess", OperationSecurity::Public),
-    ("requestShareEmailVerification", OperationSecurity::Public),
-    ("getTeamInvitation", OperationSecurity::Public),
-    ("acceptTeamInvitation", OperationSecurity::Bearer),
-    ("declineTeamInvitation", OperationSecurity::Public),
-    ("listSessions", OperationSecurity::Bearer),
-    ("refreshSession", OperationSecurity::Bearer),
-    ("createExtensionSession", OperationSecurity::Bearer),
-    ("endSession", OperationSecurity::Bearer),
-    ("revokeSession", OperationSecurity::Bearer),
-    ("renameSession", OperationSecurity::Bearer),
-    ("revokeShareLink", OperationSecurity::Bearer),
-    ("listShareAccessLogs", OperationSecurity::Bearer),
-    ("bootstrapSync", OperationSecurity::Bearer),
-    ("getSyncChanges", OperationSecurity::Bearer),
-    ("streamSyncEvents", OperationSecurity::Bearer),
-    ("getCurrentTeam", OperationSecurity::Bearer),
-    ("getTeam", OperationSecurity::Bearer),
-    ("removeTeamMember", OperationSecurity::Bearer),
-    ("listLockedAccounts", OperationSecurity::Bearer),
-    ("unlockAccount", OperationSecurity::Bearer),
-    ("updateTeam", OperationSecurity::Bearer),
-    ("setTeamImage", OperationSecurity::Bearer),
-    ("removeTeamImage", OperationSecurity::Bearer),
-    ("listTeamInvitations", OperationSecurity::Bearer),
-    ("sendTeamInvitation", OperationSecurity::Bearer),
-    ("cancelTeamInvitation", OperationSecurity::Bearer),
-    ("resendTeamInvitation", OperationSecurity::Bearer),
-    ("listTeamMembers", OperationSecurity::Bearer),
-    ("getTeamMemberAccess", OperationSecurity::Bearer),
-    ("listTeamVaults", OperationSecurity::Bearer),
-    ("getTravelMode", OperationSecurity::Bearer),
-    ("disableTravelMode", OperationSecurity::Bearer),
-    ("enableTravelMode", OperationSecurity::Bearer),
-    ("me", OperationSecurity::Bearer),
-    ("deleteAccount", OperationSecurity::Bearer),
-    ("requestEmailChangeCode", OperationSecurity::Bearer),
-    ("updateEmail", OperationSecurity::Bearer),
-    ("changePassword", OperationSecurity::Bearer),
-    ("storeRecoveryKey", OperationSecurity::Bearer),
-    ("regenerateSecretKey", OperationSecurity::Bearer),
-    ("listMyTeamInvitations", OperationSecurity::Bearer),
-    ("acceptTeamInvitationById", OperationSecurity::Bearer),
-    ("declineTeamInvitationById", OperationSecurity::Bearer),
-    ("listVaults", OperationSecurity::Bearer),
-    ("getVault", OperationSecurity::Bearer),
-    ("createVault", OperationSecurity::Bearer),
-    ("deleteVault", OperationSecurity::Bearer),
-    ("updateVault", OperationSecurity::Bearer),
-    ("updateVaultMetadata", OperationSecurity::Bearer),
-    ("deleteVaultOperation", OperationSecurity::Bearer),
-    ("setVaultImage", OperationSecurity::Bearer),
-    ("removeVaultImage", OperationSecurity::Bearer),
-    ("bulkImportItems", OperationSecurity::Bearer),
-    ("listVaultItems", OperationSecurity::Bearer),
-    ("getItemAuthority", OperationSecurity::Bearer),
-    ("createItem", OperationSecurity::Bearer),
-    ("getOperationOutcome", OperationSecurity::Bearer),
-    ("listVaultMembers", OperationSecurity::Bearer),
-    ("addVaultMember", OperationSecurity::Bearer),
-    ("updateVaultMemberRole", OperationSecurity::Bearer),
-    ("removeVaultMember", OperationSecurity::Bearer),
-    ("convertVaultType", OperationSecurity::Bearer),
+/// What answers without a Session. The handlers decide that. This says it to whoever reads the contract, and
+/// a test asks every other operation without one.
+const PUBLIC_OPERATIONS: [&str; 18] = [
+    "getApiMetadata",
+    "openDoor",
+    "getServerAddress",
+    "checkEmail",
+    "startLogin",
+    "finishLogin",
+    "recoveryData",
+    "resetPassword",
+    "requestRecoveryVerification",
+    "verifyRecovery",
+    "getRegistrationStatus",
+    "signup",
+    "getPublicShareInfo",
+    "accessPublicShare",
+    "verifyShareEmailAndAccess",
+    "requestShareEmailVerification",
+    "getTeamInvitation",
+    "declineTeamInvitation",
 ];
 
 pub(super) fn operations_mut(openapi: &mut OpenApi) -> impl Iterator<Item = &mut Operation> {
@@ -163,40 +64,15 @@ pub(super) fn apply_security_contract(openapi: &mut OpenApi) {
             ),
         );
 
-    let mut classifications = BTreeMap::new();
-    for (operation_id, security) in OPERATION_SECURITY {
-        assert!(
-            classifications.insert(*operation_id, *security).is_none(),
-            "duplicate API security classification for {operation_id}"
-        );
-    }
-
     for operation in operations_mut(openapi) {
-        classify_operation(operation, &mut classifications);
-    }
-
-    assert!(
-        classifications.is_empty(),
-        "security classifications reference undocumented operations: {:?}",
-        classifications.keys().collect::<Vec<_>>()
-    );
-}
-
-fn classify_operation(
-    operation: &mut Operation,
-    classifications: &mut BTreeMap<&str, OperationSecurity>,
-) {
-    let operation_id = operation
-        .operation_id
-        .as_deref()
-        .expect("every API operation must have an operationId");
-    let security = classifications
-        .remove(operation_id)
-        .unwrap_or_else(|| panic!("API operation {operation_id} has no security classification"));
-    operation.security = Some(vec![match security {
-        OperationSecurity::Public => SecurityRequirement::default(),
-        OperationSecurity::Bearer => {
+        let is_public = operation
+            .operation_id
+            .as_deref()
+            .is_some_and(|id| PUBLIC_OPERATIONS.contains(&id));
+        operation.security = Some(vec![if is_public {
+            SecurityRequirement::default()
+        } else {
             SecurityRequirement::new(BEARER_AUTH_SCHEME, std::iter::empty::<String>())
-        }
-    }]);
+        }]);
+    }
 }

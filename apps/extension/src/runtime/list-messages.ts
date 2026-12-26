@@ -13,6 +13,12 @@ export const LIST_AGAIN = "bittery:list-again";
 /** Which field somebody is to click next, or that they are done. */
 export type PointStep = ShownValue | "done";
 
+/**
+ * How many pixels of the screen one of the page has. The frame has as many, unless the page makes it smaller
+ * or larger, and the page cannot change what the content script reads there.
+ */
+export type PageRatio = { type: "ratio"; ratio: number };
+
 /** From the content script. */
 export type OpenList =
 	/** Somebody went into a field of this kind, or there is a question for them. */
@@ -27,6 +33,7 @@ export type OpenList =
 	| { type: "open"; kind: "point"; step: PointStep };
 export type FromListPage =
 	| OpenList
+	| PageRatio
 	| { type: "point"; step: PointStep }
 	/** Somebody writes into the field. */
 	| { type: "filter"; text: string }

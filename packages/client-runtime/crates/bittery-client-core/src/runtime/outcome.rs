@@ -90,7 +90,12 @@ impl Runtime {
             self.change_account(&link.scope, |state| {
                 match &vaults {
                     Some(vaults) if state.has_vaults(vaults) => {
+                        let vault_id = operation.vault_id();
+                        let known = state.vaults.get(vault_id).cloned();
                         state.replace_vaults(vaults.clone());
+                        if state.vaults.get(vault_id) != known.as_ref() {
+                            state.unread.insert(vault_id.to_owned());
+                        }
                         state.end_applied(operation_id);
                     }
                     _ => {
@@ -133,6 +138,7 @@ impl Runtime {
                         {
                             return Ok(false);
                         }
+                        let known = state.items.get(item_id).cloned();
                         let is_gone = matches!(fetched, FetchedItem::Gone);
                         if is_gone && operation.kind != OperationKind::PermanentlyDeleteItem {
                             // Somebody has deleted it, or the Server was restored from a backup and has lost
@@ -141,6 +147,10 @@ impl Runtime {
                             is_here = false;
                         } else {
                             is_here = take_item(state, keys, item_id, &fetched);
+                        }
+                        // After a lost reply the log may have brought it already.
+                        if state.items.get(item_id) != known.as_ref() {
+                            state.unread.insert(item_id.to_owned());
                         }
                     }
                     match outcome {

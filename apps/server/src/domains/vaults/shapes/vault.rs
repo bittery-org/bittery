@@ -1,28 +1,5 @@
 //! Canonical field lists for the vault surface.
 
-/// A bare acknowledgement. Endpoints that have nothing to return still return a body.
-macro_rules! success_shape {
-    ($emit:ident $args:tt) => {
-        $crate::shapes::$emit! { $args {
-            success: bool,
-        } }
-    };
-}
-
-/// A vault after a rename or a re-icon.
-macro_rules! update_vault_shape {
-    ($emit:ident $args:tt) => {
-        $crate::shapes::$emit! { $args {
-            id: String,
-            name: String,
-            icon: Option<String>,
-            image_url: Option<String>,
-            short_form: Option<String>,
-            color: Option<$crate::db::enums::VaultColor>,
-        } }
-    };
-}
-
 /// One item of a bulk import, as the client supplies it.
 macro_rules! bulk_import_item_shape {
     ($emit:ident $args:tt) => {
@@ -43,27 +20,6 @@ macro_rules! create_attachment_shape {
     ($emit:ident $args:tt) => {
         $crate::shapes::$emit! { $args {
             attachment_id: String,
-        } }
-    };
-}
-
-/// A vault as it appears in the caller's vault list.
-macro_rules! vault_list_entry_shape {
-    ($emit:ident $args:tt) => {
-        $crate::shapes::$emit! { $args {
-            id: String,
-            name: String,
-            vault_type: $crate::db::enums::VaultType,
-            icon: Option<String>,
-            image_url: Option<String>,
-            role: $crate::db::enums::VaultRole,
-            // Counted in SQL and already rendered, so it never crosses an f64.
-            @schema(pattern = r"^(0|[1-9][0-9]*)$")
-            item_count: String,
-            encrypted_vault_key: String,
-            @schema(minimum = 1)
-            key_version: i32,
-            created_by_id: String,
         } }
     };
 }
@@ -102,24 +58,6 @@ macro_rules! attachment_download_shape {
     };
 }
 
-/// One vault in full, with the counts a detail screen shows.
-macro_rules! vault_details_shape {
-    ($emit:ident $args:tt, count = $count:ty) => {
-        $crate::shapes::$emit! { $args {
-            id: String,
-            name: String,
-            vault_type: $crate::db::enums::VaultType,
-            icon: Option<String>,
-            image_url: Option<String>,
-            user_role: $crate::db::enums::VaultRole,
-            item_count: $count = into,
-            member_count: $count = into,
-            created_at: String,
-        } }
-    };
-}
-
 pub(crate) use {
-    attachment_download_shape, bulk_import_item_shape, create_attachment_shape, success_shape,
-    update_vault_shape, vault_details_shape, vault_list_entry_shape, vault_member_shape,
+    attachment_download_shape, bulk_import_item_shape, create_attachment_shape, vault_member_shape,
 };

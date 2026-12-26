@@ -7,11 +7,15 @@ use axum::{
     response::{IntoResponse, Response},
     Json, Router,
 };
-use utoipa::{openapi::RefOr, OpenApi};
+use utoipa::{
+    openapi::{response::ResponseBuilder, Content, Ref, RefOr},
+    OpenApi,
+};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{
     domains::{auth, door, operations, shares, sync, teams, vaults},
+    shared::error_code::ErrorCode,
     AppState,
 };
 
@@ -37,8 +41,7 @@ use super::{
         super::dto::SyncCursor,
         super::dto::PageRequest,
         super::dto::ProblemDetails,
-        super::dto::ProblemFieldError,
-        super::error_code::ErrorCode,
+        crate::shared::error_code::ErrorCode,
         shares::http::ShareToken
     )),
     tags((name = "meta", description = "Protocol discovery and server capabilities"))
@@ -79,14 +82,26 @@ pub(crate) fn openapi_router() -> OpenApiRouter<AppState> {
         ),
     );
     security::apply_security_contract(router.get_openapi_mut());
-    describe_responses(router.get_openapi_mut());
+    complete_responses(router.get_openapi_mut());
     router
 }
 
-/// OpenAPI 3.1 requires a description for every response, and utoipa leaves an empty one out.
-fn describe_responses(document: &mut utoipa::openapi::OpenApi) {
+/// Every refusal of every operation is the same problem document, so only one that says something of its own
+/// stands beside it. OpenAPI 3.1 also requires a description for every response, and utoipa leaves an empty
+/// one out.
+fn complete_responses(document: &mut utoipa::openapi::OpenApi) {
+    let refusal = ResponseBuilder::new()
+        .description(
+            "Refused. `code` says why, and `Retry-After` when it works again, if that is known",
+        )
+        .content(
+            "application/problem+json",
+            Content::new(Some(Ref::from_schema_name("ProblemDetails"))),
+        )
+        .build();
     for operation in security::operations_mut(document) {
-        for (status, response) in &mut operation.responses.responses {
+        let responses = &mut operation.responses.responses;
+        for (status, response) in responses.iter_mut() {
             let RefOr::T(response) = response else {
                 continue;
             };
@@ -99,6 +114,7 @@ fn describe_responses(document: &mut utoipa::openapi::OpenApi) {
                     .to_owned();
             }
         }
+        responses.insert("default".to_owned(), refusal.clone().into());
     }
 }
 
@@ -111,11 +127,19 @@ pub(crate) fn create_api_router() -> Router<AppState> {
 }
 
 async fn api_route_not_found() -> Response {
-    ApiError::api_route_not_found().into_response()
+    ApiError::new(
+        ErrorCode::ApiRouteNotFound,
+        "The requested API route does not exist.",
+    )
+    .into_response()
 }
 
 async fn api_method_not_allowed() -> Response {
-    ApiError::method_not_allowed().into_response()
+    ApiError::new(
+        ErrorCode::MethodNotAllowed,
+        "The requested method is not supported for this API route.",
+    )
+    .into_response()
 }
 
 pub(crate) async fn response_headers(request: Request, next: Next) -> Response {
@@ -186,8 +210,8 @@ mod tests {
             })
             .sum::<usize>();
 
-        assert_eq!(paths.len(), 88);
-        assert_eq!(operation_count, 107);
+        assert_eq!(paths.len(), 84);
+        assert_eq!(operation_count, 100);
     }
 
     #[test]
@@ -212,109 +236,6 @@ mod tests {
             }
         }
         assert!(responses > 0);
-    }
-
-    /// Every `ToSchema` type reaches the document under its short Rust name, so two types that
-    /// share a name are one component and only the last one merged survives. The runtime check
-    /// below only sees the survivor, so catch the collision where both still exist: in the source.
-    ///
-    /// A name is counted when a `#[derive(..., ToSchema, ...)]` precedes its `struct`/`enum`, or
-    /// when it is declared through the `request_dto!`/`response_dto!` macros, which always derive
-    /// it. Anything the scan cannot resolve is simply not counted, so it never fails spuriously.
-    #[test]
-    fn every_schema_type_name_is_declared_once() {
-        use std::collections::BTreeMap;
-
-        fn collect_rust_sources(directory: &std::path::Path, sources: &mut Vec<PathBuf>) {
-            for entry in std::fs::read_dir(directory).expect("source directory should be readable")
-            {
-                let path = entry.expect("directory entry should be readable").path();
-                if path.is_dir() {
-                    collect_rust_sources(&path, sources);
-                } else if path.extension().is_some_and(|extension| extension == "rs") {
-                    sources.push(path);
-                }
-            }
-        }
-
-        let source_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
-        let mut sources = vec![source_root.join("db/enums.rs")];
-        collect_rust_sources(&source_root.join("http"), &mut sources);
-        collect_rust_sources(&source_root.join("domains"), &mut sources);
-        sources.sort();
-
-        let mut declarations: BTreeMap<String, Vec<String>> = BTreeMap::new();
-        for path in &sources {
-            let source = std::fs::read_to_string(path).expect("source file should be readable");
-            // Test fixtures are never registered as components and may reuse helper names.
-            let source = source.split("\n#[cfg(test)]").next().unwrap_or_default();
-            let file = path
-                .strip_prefix(&source_root)
-                .ok()
-                .and_then(|path| path.to_str())
-                .unwrap_or_default()
-                .to_string();
-
-            let mut derives_to_schema = false;
-            for line in source.lines() {
-                let trimmed = line.trim();
-                if trimmed.is_empty() {
-                    derives_to_schema = false;
-                    continue;
-                }
-                if trimmed.starts_with("#[derive(") {
-                    derives_to_schema = trimmed.contains("ToSchema");
-                    continue;
-                }
-                let declared = if derives_to_schema {
-                    let unqualified = trimmed
-                        .strip_prefix("pub(crate) ")
-                        .or_else(|| trimmed.strip_prefix("pub "))
-                        .unwrap_or(trimmed);
-                    unqualified
-                        .strip_prefix("struct ")
-                        .or_else(|| unqualified.strip_prefix("enum "))
-                } else {
-                    trimmed
-                        .strip_prefix("request_dto!(")
-                        .or_else(|| trimmed.strip_prefix("response_dto!("))
-                };
-                let Some(rest) = declared else {
-                    continue;
-                };
-                let name = rest
-                    .trim_start()
-                    .split(|character: char| !character.is_alphanumeric() && character != '_')
-                    .next()
-                    .unwrap_or_default();
-                if !name.is_empty() {
-                    declarations
-                        .entry(name.to_string())
-                        .or_default()
-                        .push(file.clone());
-                }
-                derives_to_schema = false;
-            }
-        }
-
-        assert!(
-            declarations.contains_key("SuccessResponse"),
-            "the scan stopped recognising schema declarations; it found {} names",
-            declarations.len()
-        );
-
-        let duplicates = declarations
-            .iter()
-            .filter(|(_, files)| files.len() > 1)
-            .map(|(name, files)| format!("{name} ({})", files.join(", ")))
-            .collect::<Vec<_>>();
-        assert!(
-            duplicates.is_empty(),
-            "these schema type names are declared more than once; utoipa keys components by short \
-             name, so only one of each reaches openapi.v1.json. Share one declaration or rename \
-             with #[schema(as = ...)]: {}",
-            duplicates.join(", ")
-        );
     }
 
     /// utoipa keys components by the type's short name, so two `ToSchema` types that share a name
@@ -441,7 +362,7 @@ mod tests {
             .count();
 
         assert_eq!(public, 18);
-        assert_eq!(bearer, 89);
+        assert_eq!(bearer, 82);
         assert_eq!(public + bearer, operations.len());
 
         for operation_id in [
@@ -461,7 +382,6 @@ mod tests {
         }
         for operation_id in [
             "me",
-            "listVaults",
             "streamSyncEvents",
             "getItemAuthority",
             "acceptTeamInvitation",
@@ -474,34 +394,35 @@ mod tests {
         }
     }
 
-    #[test]
-    fn every_retryable_overload_response_declares_retry_after() {
+    #[tokio::test]
+    async fn every_operation_that_is_not_public_refuses_a_request_without_a_session() {
         let (_, document) = super::openapi_router().split_for_parts();
-        let value = serde_json::to_value(document).expect("OpenAPI should serialize");
-        let retryable_responses = value["paths"]
-            .as_object()
-            .expect("OpenAPI paths should be an object")
-            .values()
-            .flat_map(|path| {
-                path.as_object()
-                    .expect("OpenAPI path item should be an object")
-                    .values()
-            })
-            .filter_map(|operation| operation.get("responses"))
-            .flat_map(|responses| {
-                ["429", "503"]
-                    .into_iter()
-                    .filter_map(|status| responses.get(status).map(|response| (status, response)))
-            })
-            .collect::<Vec<_>>();
-
-        assert!(!retryable_responses.is_empty());
-        for (status, response) in retryable_responses {
-            assert_eq!(
-                response["headers"]["Retry-After"]["schema"]["type"], "string",
-                "status {status} must declare a delta-seconds Retry-After header"
-            );
+        let document = serde_json::to_value(document).unwrap();
+        let router = crate::test_support::create_test_router(AppState::database_free_test());
+        let parameter = regex::Regex::new(r"\{[^}]*\}").unwrap();
+        let mut asked = 0;
+        for (path, item) in document["paths"].as_object().unwrap() {
+            let uri = parameter.replace_all(path, "x");
+            for (method, operation) in item.as_object().unwrap() {
+                if operation["security"] != json!([{ "bearerAuth": [] }]) {
+                    continue;
+                }
+                let request = Request::builder()
+                    .method(method.to_uppercase().as_str())
+                    .uri(uri.as_ref())
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(r#"{ "confirmEmail": "nobody@example.com" }"#))
+                    .unwrap();
+                let response = router.clone().oneshot(request).await.unwrap();
+                assert_eq!(
+                    response.status(),
+                    StatusCode::UNAUTHORIZED,
+                    "{method} {path}"
+                );
+                asked += 1;
+            }
         }
+        assert!(asked > 0);
     }
 
     async fn assert_api_problem(

@@ -245,9 +245,8 @@ impl SerializedHttpExecutor for VaultServer {
             let changed = std::mem::take(&mut self.state.lock().unwrap().changed);
             let events: Vec<Value> = changed
                 .then(|| {
-                    json!({ "id": "event", "type": "vault_key_rotated", "entityType": "vault_key",
-                        "entityId": TEST_VAULT_ID, "vaultId": TEST_VAULT_ID, "userId": USER,
-                        "version": 2, "timestamp": "1700000000000", "clientId": null, "metadata": null })
+                    json!({ "type": "vault_key_rotated", "entityType": "vault_key",
+                        "entityId": TEST_VAULT_ID, "timestamp": "1700000000000" })
                 })
                 .into_iter()
                 .collect();

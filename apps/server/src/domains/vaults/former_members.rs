@@ -5,12 +5,12 @@ use serde_json::json;
 use sqlx::{query, PgPool, Postgres, Transaction};
 use utoipa::ToSchema;
 
-use super::{
-    catalog::{insert_vault_audit_log_with_metadata, insert_vault_updated_sync_event},
-    members::begin_managed_vault_change,
-    SuccessResponse,
+use super::{catalog::insert_vault_audit_log_with_metadata, members::begin_managed_vault_change};
+use crate::{
+    db::{enums::SyncEventType, events::insert_sync_event},
+    error::AppError,
+    shared::transaction::database_error,
 };
-use crate::{error::AppError, shared::transaction::database_error};
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -55,13 +55,19 @@ pub(crate) async fn forget_former_member(
 pub(crate) async fn hide_former_member(
     pool: &PgPool,
     actor_id: &str,
-    client_id: Option<&str>,
     vault_id: &str,
     user_id: &str,
-) -> Result<SuccessResponse, AppError> {
+) -> Result<(), AppError> {
     let mut transaction = begin_managed_vault_change(pool, vault_id, actor_id).await?;
     if forget_former_member(&mut transaction, user_id, vault_id).await? {
-        insert_vault_updated_sync_event(&mut transaction, vault_id, actor_id, client_id).await?;
+        insert_sync_event(
+            &mut transaction,
+            SyncEventType::VaultUpdated,
+            vault_id,
+            Some(vault_id),
+            actor_id,
+        )
+        .await?;
         insert_vault_audit_log_with_metadata(
             &mut *transaction,
             "vault_former_member_hidden",
@@ -75,7 +81,7 @@ pub(crate) async fn hide_former_member(
         .commit()
         .await
         .map_err(|error| database_error(error, "Failed to hide a former member"))?;
-    Ok(SuccessResponse { success: true })
+    Ok(())
 }
 
 #[cfg(test)]

@@ -34,20 +34,10 @@ pub struct DbTeamInvitationAcceptRow {
     pub id: String,
     pub team_id: String,
     pub team_name: String,
-    pub team_type: TeamType,
-    pub team_image_key: Option<String>,
     pub email: String,
     pub role: TeamRole,
     pub invited_by_id: String,
     pub expires_at: OffsetDateTime,
-}
-
-#[derive(Clone, Debug, FromRow)]
-pub struct DbTeamUserRow {
-    pub id: String,
-    pub email: String,
-    pub team_id: Option<String>,
-    pub role: TeamRole,
 }
 
 #[derive(Clone, Debug, FromRow)]
@@ -94,18 +84,6 @@ pub struct DbTeamDetailsRow {
     pub updated_at: OffsetDateTime,
     pub waiting_vault_count: i32,
     pub invited_by: Option<String>,
-}
-
-#[derive(Clone, Debug, FromRow)]
-pub struct DbTeamVaultRow {
-    pub id: String,
-    pub name: String,
-}
-
-#[derive(Clone, Debug, FromRow)]
-pub struct DbUserVaultKeyRow {
-    pub vault_id: String,
-    pub encrypted_vault_key: String,
 }
 
 #[derive(Clone, Debug, FromRow)]

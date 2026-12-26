@@ -304,11 +304,8 @@ pub(super) struct FakeServer {
     pub(super) refresh_calls: AtomicUsize,
     pub(super) item_calls: AtomicUsize,
     pub(super) outcome_calls: AtomicUsize,
-    /// What `GET /sync/changes` answers: events plus the exact Cursor they end at.
-    pub(super) sync_events: Mutex<Vec<Value>>,
-    pub(super) sync_cursor: Mutex<Option<String>>,
-    /// Explicit consecutive pages, for exercising the real `hasMore` continuation contract.
-    pub(super) sync_pages: Mutex<VecDeque<Value>>,
+    /// The Items that somebody changed, in this order. `history_3` is the place behind the third.
+    pub(super) log: Mutex<Vec<String>>,
 }
 
 impl FakeServer {
@@ -331,9 +328,7 @@ impl FakeServer {
             refresh_calls: AtomicUsize::new(0),
             item_calls: AtomicUsize::new(0),
             outcome_calls: AtomicUsize::new(0),
-            sync_events: Mutex::new(Vec::new()),
-            sync_cursor: Mutex::new(None),
-            sync_pages: Mutex::new(VecDeque::new()),
+            log: Mutex::default(),
         })
     }
 
@@ -436,6 +431,7 @@ impl FakeServer {
                     favorite: false,
                     deleted_at: None,
                 });
+                self.log.lock().unwrap().push(item_id.to_owned());
                 StoredResult::Applied {
                     item_id: item_id.to_owned(),
                     version: 1,
@@ -667,6 +663,7 @@ impl FakeServer {
                 }
                 item.version = next_version;
             }
+            self.log.lock().unwrap().push(item_id.to_owned());
             StoredResult::ExistingItemApplied {
                 kind,
                 item_id: item_id.into(),
@@ -832,21 +829,20 @@ impl FakeServer {
         if !self.authorized(request) {
             return completed(401, b"{}".to_vec());
         }
-        if let Some(page) = self.sync_pages.lock().unwrap().pop_front() {
-            return completed(200, serde_json::to_vec(&page).unwrap());
-        }
-        let events = self.sync_events.lock().unwrap().clone();
-        let cursor = self
-            .sync_cursor
-            .lock()
-            .unwrap()
-            .clone()
-            .unwrap_or("history_0".into());
+        let log = self.log.lock().unwrap();
+        let since = request.url.split_once("sinceId=history_");
+        let since = since.and_then(|(_, rest)| rest.split('&').next()?.parse().ok());
+        let events = log.iter().skip(since.unwrap_or(0)).map(|item_id| {
+            json!({
+                "type": "item_updated", "entityType": "item", "entityId": item_id,
+                "timestamp": "0",
+            })
+        });
         completed(
             200,
             serde_json::to_vec(&json!({
-                "events": events,
-                "cursor": { "id": cursor },
+                "events": events.collect::<Vec<_>>(),
+                "cursor": { "id": format!("history_{}", log.len()) },
                 "hasMore": false,
                 "requiresFullRefresh": false,
                 "wasRestored": false,

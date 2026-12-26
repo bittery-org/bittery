@@ -109,7 +109,6 @@ test("generation rejects unsupported shapes except audited free JSON fields", as
 	);
 
 	const generated = generateServerContract(original, source);
-	assert.match(generated, /details: Option<serde_json::Value>/);
 	assert.match(generated, /metadata: Option<serde_json::Value>/);
 });
 
@@ -165,6 +164,21 @@ test("generated auth requests preserve the established immutable JSON field orde
 	assert.ok(
 		finish.indexOf("pub client_public_key: String") <
 			finish.indexOf("pub client_proof: String"),
+	);
+});
+
+test("the largest value of a field is a constant", async () => {
+	const source = await readFile(
+		new URL("../../api-contract/openapi.v1.json", import.meta.url),
+	);
+	const document = JSON.parse(source);
+	const { maximum } =
+		document.components.schemas.AttachmentUploadBody.properties.fileSize;
+	assert.match(
+		generateServerContract(document, source),
+		new RegExp(
+			`impl AttachmentUploadBody \\{\\n    pub const MAX_FILE_SIZE: i32 = ${maximum};`,
+		),
 	);
 });
 

@@ -1,6 +1,7 @@
 use std::{
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
     sync::{Arc, LazyLock},
+    time::Duration,
 };
 
 use regex::Regex;
@@ -10,10 +11,14 @@ use reqwest::{
     redirect::Policy,
     Client, Response,
 };
+use tokio::time::timeout;
 use url::{Host, Url};
 
 const FETCH_TIMEOUT_SECONDS: u64 = 5;
-const MAX_DOWNLOAD_BYTES: usize = 1_000_000;
+/// For the page and all its icons together.
+const WEBSITE_TIMEOUT_SECONDS: u64 = 15;
+const MAX_PAGE_BYTES: usize = 1_000_000;
+const MAX_ICON_BYTES: usize = 100 * 1024;
 const MAX_REDIRECTS: usize = 5;
 const MAX_ICONS_OF_A_PAGE: usize = 8;
 const PICTURE_TYPES: [&str; 8] = [
@@ -59,7 +64,7 @@ impl ReqwestRemoteDocumentFetcher {
     fn with_resolver(resolver: impl Resolve + 'static) -> Self {
         Self {
             client: Client::builder()
-                .timeout(std::time::Duration::from_secs(FETCH_TIMEOUT_SECONDS))
+                .timeout(Duration::from_secs(FETCH_TIMEOUT_SECONDS))
                 .redirect(redirects())
                 .no_proxy()
                 .dns_resolver(PublicAddresses(Arc::new(resolver)))
@@ -194,15 +199,19 @@ async fn read_document(
         }
         _ => {}
     }
+    let most = match kind {
+        RemoteDocumentKind::Html => MAX_PAGE_BYTES,
+        RemoteDocumentKind::Image => MAX_ICON_BYTES,
+    };
     if response
         .content_length()
-        .is_some_and(|size| size > MAX_DOWNLOAD_BYTES as u64)
+        .is_some_and(|size| size > most as u64)
     {
         return Ok(None);
     }
     let mut data = Vec::new();
     while let Some(chunk) = response.chunk().await? {
-        if data.len() + chunk.len() > MAX_DOWNLOAD_BYTES {
+        if data.len() + chunk.len() > most {
             return Ok(None);
         }
         data.extend_from_slice(&chunk);
@@ -254,12 +263,15 @@ pub(crate) async fn fetch_favicon_document(
     fetcher: &dyn RemoteDocumentFetcher,
     domain: &str,
 ) -> Result<Option<RemoteDocument>, Box<dyn std::error::Error + Send + Sync>> {
-    for candidate in resolve_candidate_urls(fetcher, domain).await? {
-        if let Ok(Some(document)) = fetcher.fetch(&candidate, RemoteDocumentKind::Image).await {
-            return Ok(Some(document));
+    let find = async {
+        for candidate in resolve_candidate_urls(fetcher, domain).await? {
+            if let Ok(Some(document)) = fetcher.fetch(&candidate, RemoteDocumentKind::Image).await {
+                return Ok(Some(document));
+            }
         }
-    }
-    Ok(None)
+        Ok(None)
+    };
+    timeout(Duration::from_secs(WEBSITE_TIMEOUT_SECONDS), find).await?
 }
 
 async fn resolve_candidate_urls(
@@ -634,10 +646,57 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_icon_can_be_smaller_than_a_page() {
+        for (kind, content_type, size, fits) in [
+            (RemoteDocumentKind::Image, "image/png", 100 * 1024, true),
+            (
+                RemoteDocumentKind::Image,
+                "image/png",
+                100 * 1024 + 1,
+                false,
+            ),
+            (RemoteDocumentKind::Html, "text/html", 100 * 1024 + 1, true),
+        ] {
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {size}\r\n\r\n"
+            );
+            let (url, server) = spawn_response([head.as_bytes(), &vec![b'x'; size]].concat());
+            let read = read_document(reqwest::get(&url).await.unwrap(), kind).await;
+            assert_eq!(
+                read.is_ok_and(|document| document.is_some()),
+                fits,
+                "{content_type} {size}"
+            );
+            server.join().expect("server should finish");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_website_has_so_much_time_for_everything_together() {
+        /// Each request ends just before its own limit.
+        struct Slow;
+        #[async_trait::async_trait]
+        impl RemoteDocumentFetcher for Slow {
+            async fn fetch(
+                &self,
+                _url: &str,
+                _kind: RemoteDocumentKind,
+            ) -> Result<Option<RemoteDocument>, Box<dyn std::error::Error + Send + Sync>>
+            {
+                tokio::time::sleep(std::time::Duration::from_secs(8)).await;
+                Ok(None)
+            }
+        }
+        let started = tokio::time::Instant::now();
+        assert!(fetch_favicon_document(&Slow, "example.com").await.is_err());
+        assert_eq!(started.elapsed().as_secs(), 15);
+    }
+
+    #[tokio::test]
     async fn production_fetcher_rejects_declared_oversized_documents() {
         let response = format!(
             "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: {}\r\n\r\n",
-            MAX_DOWNLOAD_BYTES + 1
+            MAX_ICON_BYTES + 1
         );
         let (url, server) = spawn_response(response.into_bytes());
         let result = read_document(reqwest::get(&url).await.unwrap(), RemoteDocumentKind::Image)
@@ -649,7 +708,7 @@ mod tests {
 
     #[tokio::test]
     async fn production_fetcher_stops_streaming_oversized_chunked_documents() {
-        let chunk = vec![b'x'; MAX_DOWNLOAD_BYTES / 2 + 1];
+        let chunk = vec![b'x'; MAX_ICON_BYTES / 2 + 1];
         let mut response =
             b"HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nTransfer-Encoding: chunked\r\n\r\n"
                 .to_vec();

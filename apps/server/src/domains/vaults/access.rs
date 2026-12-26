@@ -1,9 +1,8 @@
 use sqlx::{query_as, query_scalar, AssertSqlSafe, Postgres};
 
 use crate::{
-    db::events::insert_sync_event,
     db::{
-        enums::{SyncEntityType, SyncEventType, VaultRole},
+        enums::VaultRole,
         models::{DbBootstrapItemRow, BOOTSTRAP_ITEM_COLUMNS},
     },
     error::AppError,
@@ -106,28 +105,4 @@ pub(super) async fn find_item_row<'e>(
     .fetch_optional(executor)
     .await
     .map_err(|error| database_error(error, "Failed to load item"))
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(super) async fn insert_item_sync_event(
-    transaction: &mut sqlx::Transaction<'_, Postgres>,
-    event_type: SyncEventType,
-    item_id: &str,
-    vault_id: &str,
-    user_id: &str,
-    client_id: Option<&str>,
-    version: i32,
-) -> Result<(), AppError> {
-    insert_sync_event(
-        transaction,
-        event_type,
-        item_id,
-        SyncEntityType::Item,
-        vault_id,
-        user_id,
-        version,
-        client_id,
-        None,
-    )
-    .await
 }

@@ -41,10 +41,6 @@ macro_rules! share_access_log_shape {
             id: String,
             #[serde(skip_serializing_if = "Option::is_none")]
             accessed_by_email: Option<String>,
-            #[serde(skip_serializing_if = "Option::is_none")]
-            ip_address: Option<String>,
-            #[serde(skip_serializing_if = "Option::is_none")]
-            user_agent: Option<String>,
             success: bool,
             #[serde(skip_serializing_if = "Option::is_none")]
             failure_reason: Option<String>,

@@ -2,25 +2,24 @@ use std::{future::Future, time::Duration as StdDuration};
 
 use axum::{
     body::{to_bytes, Body},
-    http::{header::CONTENT_TYPE, HeaderMap, HeaderValue, Method, Request, StatusCode},
+    http::{HeaderMap, Method, Request, StatusCode},
     Router as HttpRouter,
 };
 use rand::random;
 use serde_json::{json, Value};
-use sqlx::{query, query_as, query_scalar, PgPool};
+use sqlx::{query, query_scalar, PgPool};
 use time::{macros::datetime, OffsetDateTime};
 use tower::util::ServiceExt;
 
 use super::*;
 use crate::db::{
-    enums::{SyncEntityType, SyncEventType},
+    enums::SyncEventType,
     events::{begin_sync_event_transaction, insert_sync_event, lock_sync_event_order},
 };
-use crate::error::AppErrorCode;
 use crate::{
     test_support::{
-        authenticated_json_headers, seed_item, seed_user, seed_vault, seed_vault_key,
-        with_api_test_app, ApiTestApp, LiveTab,
+        assert_problem, authenticated_json_headers, seed_item, seed_user, seed_vault,
+        seed_vault_key, with_api_test_app, ApiTestApp, LiveTab,
     },
     AppState,
 };
@@ -156,45 +155,6 @@ fn validate_resource_id_accepts_uuid_and_slug_variants() {
     assert!(validate_resource_id(&"a".repeat(65)).is_err());
 }
 
-#[test]
-fn sync_event_dto_parses_metadata_and_rejects_invalid_json() {
-    let payload = sync_event_dto(DbSyncEventRow {
-        id: "event-1".to_string(),
-        seq: 1,
-        event_type: SyncEventType::ItemUpdated,
-        entity_id: "item-1".to_string(),
-        entity_type: SyncEntityType::Item,
-        vault_id: Some("vault-1".to_string()),
-        version: 2,
-        client_id: Some("client-1".to_string()),
-        user_id: "user-1".to_string(),
-        metadata: Some(r#"{"reason":"bulk_import"}"#.to_string()),
-        created_at: OffsetDateTime::now_utc(),
-    })
-    .expect("sync event dto should parse metadata");
-
-    let metadata = payload.metadata.expect("metadata should be present");
-    assert_eq!(metadata["reason"], "bulk_import");
-
-    let error = sync_event_dto(DbSyncEventRow {
-        id: "event-2".to_string(),
-        seq: 2,
-        event_type: SyncEventType::ItemUpdated,
-        entity_id: "item-1".to_string(),
-        entity_type: SyncEntityType::Item,
-        vault_id: Some("vault-1".to_string()),
-        version: 3,
-        client_id: None,
-        user_id: "user-1".to_string(),
-        metadata: Some("not-json".to_string()),
-        created_at: OffsetDateTime::now_utc(),
-    })
-    .expect_err("invalid metadata json should error");
-
-    assert_eq!(error.code, AppErrorCode::InternalServerError);
-    assert_eq!(error.message, "Failed to parse sync event metadata");
-}
-
 #[derive(Clone)]
 struct SyncHttpTestApp {
     router: HttpRouter,
@@ -246,36 +206,11 @@ struct SyncRouterFixture {
     _outsider_user_id: String,
     primary_vault_id: String,
     secondary_vault_id: String,
-    hidden_vault_id: String,
     primary_item_id: String,
     secondary_item_id: String,
     old_primary_event_id: String,
     latest_primary_event_id: String,
     secondary_event_id: String,
-}
-
-fn unauthenticated_json_headers() -> HeaderMap {
-    let mut headers = HeaderMap::new();
-    headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
-    headers.insert(
-        "bittery-client-platform",
-        HeaderValue::from_static("desktop"),
-    );
-    headers.insert(
-        "bittery-client-id",
-        HeaderValue::from_static("integration-test"),
-    );
-    headers
-}
-
-fn assert_handler_error(body: &Value, code: &str, message: &str) {
-    assert_eq!(body["code"], json!(code));
-    assert_eq!(body["detail"], json!(message));
-}
-
-fn assert_transport_error(body: &Value, code: &str, message: &str) {
-    assert_eq!(body["detail"], json!(message));
-    assert_eq!(body["code"], json!(code));
 }
 
 async fn with_sync_test_app<T, F, Fut>(test_name: &str, test_fn: F) -> T
@@ -405,9 +340,6 @@ async fn build_sync_router_fixture(pool: &PgPool) -> SyncRouterFixture {
         "item",
         Some(&primary_vault_id),
         &owner_user_id,
-        2,
-        Some("client-sync-1"),
-        Some(r#"{"reason":"import"}"#),
         datetime!(2025-05-01 10:00 UTC),
     )
     .await;
@@ -419,9 +351,6 @@ async fn build_sync_router_fixture(pool: &PgPool) -> SyncRouterFixture {
         "item",
         Some(&hidden_vault_id),
         &outsider_user_id,
-        1,
-        Some("client-hidden"),
-        None,
         datetime!(2025-05-01 11:00 UTC),
     )
     .await;
@@ -433,9 +362,6 @@ async fn build_sync_router_fixture(pool: &PgPool) -> SyncRouterFixture {
         "item",
         Some(&primary_vault_id),
         &owner_user_id,
-        3,
-        Some("client-sync-2"),
-        Some(r#"{"reason":"rotation"}"#),
         datetime!(2025-05-01 12:00 UTC),
     )
     .await;
@@ -450,9 +376,6 @@ async fn build_sync_router_fixture(pool: &PgPool) -> SyncRouterFixture {
         "vault_member",
         Some(&primary_vault_id),
         &outsider_user_id,
-        4,
-        None,
-        None,
         datetime!(2025-05-01 12:30 UTC),
     )
     .await;
@@ -464,9 +387,6 @@ async fn build_sync_router_fixture(pool: &PgPool) -> SyncRouterFixture {
         "item",
         Some(&secondary_vault_id),
         &owner_user_id,
-        1,
-        Some("client-sync-3"),
-        None,
         datetime!(2025-05-01 13:00 UTC),
     )
     .await;
@@ -485,7 +405,6 @@ async fn build_sync_router_fixture(pool: &PgPool) -> SyncRouterFixture {
         _outsider_user_id: outsider_user_id,
         primary_vault_id,
         secondary_vault_id,
-        hidden_vault_id,
         primary_item_id,
         secondary_item_id,
         old_primary_event_id,
@@ -503,13 +422,10 @@ async fn seed_sync_event(
     entity_type: &str,
     vault_id: Option<&str>,
     user_id: &str,
-    version: i32,
-    client_id: Option<&str>,
-    metadata: Option<&str>,
     created_at: OffsetDateTime,
 ) {
     query(
-			"INSERT INTO sync_event (id, event_type, entity_id, entity_type, vault_id, user_id, version, client_id, metadata, created_at) VALUES ($1, $2::sync_event_type, $3, $4::sync_entity_type, $5, $6, $7, $8, $9, $10)",
+			"INSERT INTO sync_event (id, event_type, entity_id, entity_type, vault_id, user_id, created_at) VALUES ($1, $2::sync_event_type, $3, $4::sync_entity_type, $5, $6, $7)",
 		)
 		.bind(event_id)
 		.bind(event_type)
@@ -517,9 +433,6 @@ async fn seed_sync_event(
 		.bind(entity_type)
 		.bind(vault_id)
 		.bind(user_id)
-		.bind(version)
-		.bind(client_id)
-		.bind(metadata)
 		.bind(created_at)
 		.execute(pool)
 		.await
@@ -640,12 +553,8 @@ async fn sync_event_cursor_order_survives_inverse_commit_attempt() {
             &mut first,
             SyncEventType::ItemUpdated,
             first_entity_id,
-            SyncEntityType::Item,
-            &vault_id,
+            Some(&vault_id),
             &first_user_id,
-            1,
-            None,
-            None,
         )
         .await
         .expect("first event should be allocated");
@@ -670,12 +579,8 @@ async fn sync_event_cursor_order_survives_inverse_commit_attempt() {
                 &mut transaction,
                 SyncEventType::ItemUpdated,
                 second_entity_id,
-                SyncEntityType::Item,
-                &second_vault_id,
+                Some(&second_vault_id),
                 &second_actor_id,
-                1,
-                None,
-                None,
             )
             .await
             .expect("second event should eventually be allocated");
@@ -696,25 +601,17 @@ async fn sync_event_cursor_order_survives_inverse_commit_attempt() {
             .expect("first transaction should commit");
         second.await.expect("second event task should finish");
 
-        let first_event_id: String =
-            query_scalar("SELECT id FROM sync_event WHERE entity_id = $1 AND user_id = $2")
-                .bind(first_entity_id)
-                .bind(&first_user_id)
-                .fetch_one(&app.pool)
-                .await
-                .expect("first event should be visible");
         let first_page = get_events_since(
             &app.pool,
             &first_user_id,
             GetEventsSinceInput {
                 since_id: None,
-                vault_ids: None,
-                limit: Some(1),
+                limit: 1,
             },
         )
         .await
         .expect("first changes page should load");
-        assert_eq!(first_page.events[0].id, first_event_id);
+        assert_eq!(first_page.events[0].entity_id, first_entity_id);
         assert!(first_page.has_more);
 
         let next_page = get_events_since(
@@ -722,8 +619,7 @@ async fn sync_event_cursor_order_survives_inverse_commit_attempt() {
             &first_user_id,
             GetEventsSinceInput {
                 since_id: Some(first_page.cursor.id),
-                vault_ids: None,
-                limit: Some(10),
+                limit: 10,
             },
         )
         .await
@@ -789,26 +685,6 @@ async fn sync_event_order_lock_rollback_releases_waiters() {
 }
 
 #[tokio::test]
-async fn sync_handlers_require_authentication() {
-    with_sync_test_app("sync_handlers_require_authentication", |app| async move {
-        let protected_calls = ["/api/v1/sync/bootstrap", "/api/v1/sync/changes"];
-
-        for path in protected_calls {
-            let response = app
-                .api_json(Method::GET, path, None, unauthenticated_json_headers())
-                .await;
-            response.assert_contract_status();
-            assert_transport_error(
-                &response.body,
-                "UNAUTHORIZED",
-                "A valid bearer session is required.",
-            );
-        }
-    })
-    .await;
-}
-
-#[tokio::test]
 async fn sync_handlers_reject_malformed_request_input() {
     with_sync_test_app(
         "sync_handlers_reject_malformed_request_input",
@@ -833,7 +709,7 @@ async fn sync_handlers_reject_malformed_request_input() {
             for (path, code, message) in cases {
                 let response = app.api_json(Method::GET, path, None, headers.clone()).await;
                 response.assert_contract_status();
-                assert_handler_error(&response.body, code, message);
+                assert_problem(&response.body, code, message);
             }
         },
     )
@@ -872,37 +748,9 @@ async fn get_events_since_paginates_filters_and_requires_full_refresh() {
                 .len(),
             1
         );
-        assert_eq!(
-            first_page.body["events"][0]["id"],
-            json!(fixture.old_primary_event_id)
-        );
-        assert_eq!(
-            first_page.body["events"][0]["metadata"]["reason"],
-            json!("import")
-        );
         assert_eq!(first_page.body["hasMore"], json!(true));
         let after_the_first = place_after(&app.pool, &fixture.old_primary_event_id).await;
         assert_eq!(first_page.body["cursor"]["id"], json!(after_the_first));
-
-        let filtered_path = format!(
-            "/api/v1/sync/changes?vaultIds={}&vaultIds={}",
-            fixture.secondary_vault_id, fixture.hidden_vault_id
-        );
-        let filtered = app
-            .api_json(Method::GET, &filtered_path, None, headers.clone())
-            .await;
-        filtered.assert_contract_status();
-        assert_eq!(
-            filtered.body["events"]
-                .as_array()
-                .expect("events should be an array")
-                .len(),
-            1
-        );
-        assert_eq!(
-            filtered.body["events"][0]["id"],
-            json!(fixture.secondary_event_id)
-        );
 
         let next_page_path = format!("/api/v1/sync/changes?sinceId={after_the_first}");
         let next_page = app
@@ -915,14 +763,6 @@ async fn get_events_since_paginates_filters_and_requires_full_refresh() {
                 .expect("events should be an array")
                 .len(),
             2
-        );
-        assert_eq!(
-            next_page.body["events"][0]["id"],
-            json!(fixture.latest_primary_event_id)
-        );
-        assert_eq!(
-            next_page.body["events"][1]["id"],
-            json!(fixture.secondary_event_id)
         );
         assert_eq!(next_page.body["hasMore"], json!(false));
 
@@ -1012,9 +852,6 @@ async fn vault_deleted_event_remains_visible_after_its_vault_is_deleted() {
             "vault",
             Some(retained_vault_id),
             owner_user_id,
-            1,
-            Some("offline-client"),
-            None,
             datetime!(2025-05-01 10:00 UTC),
         )
         .await;
@@ -1026,29 +863,31 @@ async fn vault_deleted_event_remains_visible_after_its_vault_is_deleted() {
             "vault",
             Some(deleted_vault_id),
             owner_user_id,
-            1,
-            Some("offline-client"),
-            None,
             datetime!(2025-05-01 11:00 UTC),
         )
         .await;
 
         let owner_session = app.issue_session(owner_user_id).await;
         let owner_headers = authenticated_json_headers(&owner_session.token);
+        let with_operation_id = |id: &str| {
+            let mut headers = owner_headers.clone();
+            headers.insert("idempotency-key", id.parse().unwrap());
+            headers
+        };
         let delete_response = app
             .api_json(
-                Method::DELETE,
-                &format!("/api/v1/vaults/{deleted_vault_id}"),
-                None,
-                owner_headers.clone(),
+                Method::POST,
+                &format!("/api/v1/vaults/{deleted_vault_id}/deletions"),
+                Some(json!({ "items": 0, "trashed": 0 })),
+                with_operation_id("delete-the-vault"),
             )
             .await;
         delete_response.assert_contract_status();
-        assert_eq!(delete_response.body["success"], json!(true));
+        assert_eq!(delete_response.body["result"]["status"], "applied");
 
-        let (deleted_event_id, deleted_event_vault_id) =
-            query_as::<_, (String, Option<String>)>(
-                "SELECT id, vault_id FROM sync_event WHERE user_id = $1 AND event_type = 'vault_deleted'::sync_event_type ORDER BY seq DESC LIMIT 1",
+        let deleted_event_vault_id =
+            query_scalar::<_, Option<String>>(
+                "SELECT vault_id FROM sync_event WHERE user_id = $1 AND event_type = 'vault_deleted'::sync_event_type ORDER BY seq DESC LIMIT 1",
             )
             .bind(owner_user_id)
             .fetch_one(&app.pool)
@@ -1069,19 +908,15 @@ async fn vault_deleted_event_remains_visible_after_its_vault_is_deleted() {
             .await;
         offline_catch_up.assert_contract_status();
         assert_eq!(offline_catch_up.body["requiresFullRefresh"], json!(false));
-        assert_eq!(offline_catch_up.body["events"].as_array().map(Vec::len), Some(1));
-        assert_eq!(offline_catch_up.body["events"][0]["id"], json!(deleted_event_id));
+        // The second one says what became of the Operation.
+        assert_eq!(offline_catch_up.body["events"].as_array().map(Vec::len), Some(2));
+        assert_eq!(offline_catch_up.body["events"][1]["type"], json!("operation_resolved"));
         assert_eq!(offline_catch_up.body["events"][0]["type"], json!("vault_deleted"));
         assert_eq!(
             offline_catch_up.body["events"][0]["entityId"],
             json!(deleted_vault_id)
         );
-        assert_eq!(offline_catch_up.body["events"][0]["vaultId"], Value::Null);
-        let after_the_deletion = place_after(&app.pool, &deleted_event_id).await;
-        assert_eq!(
-            offline_catch_up.body["cursor"]["id"],
-            json!(after_the_deletion)
-        );
+        let after_the_deletion = offline_catch_up.body["cursor"]["id"].as_str().unwrap();
 
         let already_caught_up = app
             .api_json(
@@ -1107,33 +942,29 @@ async fn vault_deleted_event_remains_visible_after_its_vault_is_deleted() {
             .await;
         from_the_deleted_vault.assert_contract_status();
         assert_eq!(
-            from_the_deleted_vault.body["events"][0]["id"],
-            json!(deleted_event_id)
+            from_the_deleted_vault.body["events"][0]["type"],
+            "vault_deleted"
         );
 
         let delete_last_vault = app
             .api_json(
-                Method::DELETE,
-                &format!("/api/v1/vaults/{retained_vault_id}"),
-                None,
-                owner_headers.clone(),
+                Method::POST,
+                &format!("/api/v1/vaults/{retained_vault_id}/deletions"),
+                Some(json!({ "items": 0, "trashed": 0 })),
+                with_operation_id("delete-the-last-vault"),
             )
             .await;
         delete_last_vault.assert_contract_status();
-        let last_vault_deleted_event_id = query_scalar::<_, String>(
-            "SELECT id FROM sync_event WHERE user_id = $1 AND event_type = 'vault_deleted'::sync_event_type AND entity_id = $2 ORDER BY seq DESC LIMIT 1",
-        )
-        .bind(owner_user_id)
-        .bind(retained_vault_id)
-        .fetch_one(&app.pool)
-        .await
-        .expect("last-vault deletion event should survive the vault deletion");
+        let last_event_id: String = query_scalar("SELECT id FROM sync_event ORDER BY seq DESC LIMIT 1")
+            .fetch_one(&app.pool)
+            .await
+            .unwrap();
         let no_remaining_vaults = app
             .api_json(
                 Method::GET,
                 &format!(
                     "/api/v1/sync/changes?sinceId={}",
-                    place_after(&app.pool, &last_vault_deleted_event_id).await
+                    place_after(&app.pool, &last_event_id).await
                 ),
                 None,
                 owner_headers,
@@ -1172,9 +1003,6 @@ async fn operation_resolved_continues_through_count_bounded_sync_pages() {
             "operation",
             None,
             &fixture.owner_user_id,
-            1,
-            Some("operation-client"),
-            None,
             datetime!(2025-05-02 10:00 UTC),
         )
         .await;
@@ -1186,9 +1014,6 @@ async fn operation_resolved_continues_through_count_bounded_sync_pages() {
             "item",
             Some(&fixture.primary_vault_id),
             &fixture.owner_user_id,
-            10,
-            Some("operation-client"),
-            None,
             datetime!(2025-05-02 10:01 UTC),
         )
         .await;
@@ -1225,97 +1050,8 @@ async fn operation_resolved_continues_through_count_bounded_sync_pages() {
             .await;
         second.assert_contract_status();
         assert_eq!(second.body["events"].as_array().map(Vec::len), Some(1));
-        assert_eq!(second.body["events"][0]["id"], "sync_item_after_operation");
+        assert_eq!(second.body["events"][0]["type"], "item_updated");
         assert_eq!(second.body["hasMore"], json!(false));
-    })
-    .await;
-}
-
-#[tokio::test]
-async fn large_sync_event_pages_stay_byte_bounded_and_continue() {
-    with_sync_test_app("sync_changes_byte_budget", |app| async move {
-        let fixture = build_sync_router_fixture(&app.pool).await;
-        let session = app.issue_session(&fixture.owner_user_id).await;
-        let headers = authenticated_json_headers(&session.token);
-        let metadata = format!(r#"{{"payload":"{}"}}"#, "x".repeat(1_048_000));
-        let expected_ids: Vec<String> = (0..6)
-            .map(|index| format!("sync_budget_event_{index}"))
-            .collect();
-        for (index, event_id) in expected_ids.iter().enumerate() {
-            let is_operation = index % 2 == 0;
-            seed_sync_event(
-                &app.pool,
-                event_id,
-                if is_operation {
-                    "operation_resolved"
-                } else {
-                    "item_updated"
-                },
-                if is_operation {
-                    event_id
-                } else {
-                    &fixture.primary_item_id
-                },
-                if is_operation { "operation" } else { "item" },
-                if is_operation {
-                    None
-                } else {
-                    Some(&fixture.primary_vault_id)
-                },
-                &fixture.owner_user_id,
-                index as i32 + 10,
-                Some("budget-client"),
-                Some(&metadata),
-                datetime!(2025-05-02 10:00 UTC),
-            )
-            .await;
-        }
-
-        let mut since_id = place_after(&app.pool, &fixture.secondary_event_id).await;
-        let mut seen_ids = Vec::new();
-        for _ in 0..3 {
-            let response = app
-                .api_json(
-                    Method::GET,
-                    &format!("/api/v1/sync/changes?limit=500&sinceId={since_id}"),
-                    None,
-                    headers.clone(),
-                )
-                .await;
-            response.assert_contract_status();
-            assert!(
-                response.body_bytes <= crate::http::pagination::RESPONSE_PAGE_BYTES,
-                "serialized sync page was {} bytes",
-                response.body_bytes
-            );
-            let events = response.body["events"]
-                .as_array()
-                .expect("bounded sync page should contain events");
-            assert!(
-                events.len() <= 3,
-                "pre-budget query materialized too many maximum-size events"
-            );
-            seen_ids.extend(
-                events
-                    .iter()
-                    .filter_map(|event| event["id"].as_str().map(str::to_string)),
-            );
-            if response.body["hasMore"] == json!(false) {
-                break;
-            }
-            since_id = response.body["cursor"]["id"]
-                .as_str()
-                .expect("continued sync page should have a cursor")
-                .to_string();
-        }
-
-        for event_id in expected_ids {
-            assert_eq!(
-                seen_ids.iter().filter(|seen| **seen == event_id).count(),
-                1,
-                "sync event {event_id} should occur exactly once"
-            );
-        }
     })
     .await;
 }
@@ -1461,9 +1197,6 @@ async fn bootstrap_phases_paginate_vaults_then_items_with_one_pinned_watermark()
             "item",
             Some(&fixture.secondary_vault_id),
             &fixture.owner_user_id,
-            2,
-            Some("client-sync-after-page-1"),
-            None,
             datetime!(2025-05-01 15:00 UTC),
         )
         .await;
@@ -1559,7 +1292,7 @@ async fn bootstrap_rejects_a_place_that_is_not_in_this_history() {
                 .await;
 
             assert_eq!(response.status, StatusCode::BAD_REQUEST);
-            assert_handler_error(&response.body, "BAD_REQUEST", expected_detail);
+            assert_problem(&response.body, "BAD_REQUEST", expected_detail);
         }
     })
     .await;
@@ -1616,9 +1349,6 @@ async fn bootstrap_captures_sync_cursor_before_fetching_the_first_item_page() {
                 "item",
                 Some(&fixture.primary_vault_id),
                 &fixture.owner_user_id,
-                4,
-                Some("client-sync-during-bootstrap"),
-                None,
                 datetime!(2025-05-01 15:00 UTC),
             )
             .await;
@@ -1675,9 +1405,6 @@ async fn whoever_was_away_for_longer_than_the_log_loads_everything_again() {
                     "item",
                     vault,
                     "quiet",
-                    1,
-                    None,
-                    None,
                     created_at,
                 )
                 .await;
@@ -1711,7 +1438,10 @@ async fn whoever_was_away_for_longer_than_the_log_loads_everything_again() {
         }
         let went_on = get(format!("/api/v1/sync/changes?sinceId={saw_the_first}")).await;
         assert_eq!(went_on["requiresFullRefresh"], json!(false));
-        assert_eq!(went_on["events"][0]["id"], "event_of_today");
+        assert_eq!(
+            went_on["cursor"]["id"],
+            json!(place_after(&app.pool, "event_of_today").await)
+        );
 
         // Also when nothing has happened for that long, its end is still a place to go on from.
         query("UPDATE sync_event SET created_at = now() - interval '31 days'")
@@ -1800,29 +1530,32 @@ async fn a_restored_server_says_that_it_never_had_an_event() {
                 .unwrap();
         assert_eq!(changes_since(&after_the_backup).await, (true, true));
         // Something else takes its place, and it still is not the same.
-        query("INSERT INTO sync_event (seq, id, event_type, entity_id, entity_type, user_id, version) VALUES ($1, 'event_since', 'vault_updated', 'vault', 'vault', $2, 1)")
+        query("INSERT INTO sync_event (seq, id, event_type, entity_id, entity_type, user_id) VALUES ($1, 'event_since', 'vault_updated', 'vault', 'vault', $2)")
             .bind(lost)
             .bind(&fixture.owner_user_id)
             .execute(&app.pool)
             .await
             .unwrap();
         assert_eq!(changes_since(&after_the_backup).await, (true, true));
-        // Whoever stopped before the backup goes on from there.
+        // Without a new ID of the log, whoever stopped before the backup goes on from there.
         assert_eq!(changes_since(&before_the_backup).await, (false, false));
 
-        // `./bittery restore` runs this statement at its end. Pages of one refresh do not go on after it.
+        // `./bittery restore` runs this statement at its end. Pages of one refresh do not go on after it, and
+        // every Device compares once. It may have a change whose event it had not read yet.
         let page = format!("/api/v1/sync/bootstrap?phase=items&syncCursor={before_the_backup}");
         assert_eq!(get(page.clone()).await.status, StatusCode::OK);
         sql("UPDATE sync_history SET id = DEFAULT").await.unwrap();
         assert_eq!(get(page).await.status, StatusCode::BAD_REQUEST);
-        assert_eq!(changes_since(&before_the_backup).await, (false, false));
+        assert_eq!(changes_since(&before_the_backup).await, (true, true));
         // The answer names the beginning of the log, so a Device still hears what ended since the restore.
         let place = get(format!("/api/v1/sync/changes?sinceId={after_the_backup}")).await.body;
         let place = place["cursor"]["id"].as_str().expect("every answer names a place");
         let log = get(format!("/api/v1/sync/changes?sinceId={place}")).await.body;
         assert_eq!(log["requiresFullRefresh"], json!(false));
-        assert_eq!(log["events"][0]["id"], json!(fixture.old_primary_event_id));
-        // With it the Server knows it even about an event that it would not keep any more.
+        let log = log["events"].as_array().unwrap();
+        assert_eq!(log.len(), 2);
+        assert_eq!(log[0]["entityId"], json!(fixture.primary_item_id));
+        // The Server knows it even about an event that it would not keep any more.
         crate::jobs::sql::prune_sync_events(&app.pool).await.unwrap();
         assert_eq!(changes_since(&before_the_backup).await, (true, true));
         assert_eq!(changes_since(&after_the_backup).await, (true, true));

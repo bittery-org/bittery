@@ -6,7 +6,10 @@ use super::account::{AccountState, KnownKey, SyncCursor, TravelPolicy};
 use super::work::AppliedOperation;
 use crate::{protocol::Incarnation, wire::decimal_u64, AccountId, RuntimeError};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
-use std::{collections::BTreeMap, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
@@ -128,6 +131,8 @@ struct Head {
     opened_with: Option<String>,
     cursor: SyncCursor,
     needs_refresh: bool,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    unread: BTreeSet<String>,
     travel_policy: Option<TravelPolicy>,
     complete_at_ms: Option<u64>,
     lost_changes: u32,
@@ -163,6 +168,7 @@ pub(super) fn difference(
                 opened_with: after.opened_with.clone(),
                 cursor: after.cursor.clone(),
                 needs_refresh: after.needs_refresh,
+                unread: after.unread.clone(),
                 travel_policy: after.travel_policy.clone(),
                 complete_at_ms: after.complete_at_ms,
                 lost_changes: after.lost_changes,
@@ -226,6 +232,7 @@ pub(super) fn read_head(account_id: &AccountId, stored: &StoredHead) -> Option<A
         opened_with: head.opened_with,
         cursor: head.cursor,
         needs_refresh: head.needs_refresh,
+        unread: head.unread,
         travel_policy: head.travel_policy,
         complete_at_ms: head.complete_at_ms,
         lost_changes: head.lost_changes,

@@ -1,15 +1,23 @@
-use super::format_rfc3339;
+use crate::shared::format_timestamp;
 use axum::{
     extract::{ConnectInfo, State},
     http::{header::HeaderName, HeaderValue, Request},
     middleware::Next,
     response::{IntoResponse, Response},
 };
-use std::net::SocketAddr;
+use std::{
+    collections::HashMap,
+    net::SocketAddr,
+    sync::{Arc, Mutex},
+};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use crate::{
-    config::TrustProxyMode, domains::sessions::service::RequestMetadata, http::error::ApiError,
-    shared::language::Language, AppState,
+    config::TrustProxyMode,
+    domains::sessions::service::RequestMetadata,
+    http::{error::ApiError, limits::CLIENT_ID_MAX_BYTES},
+    shared::language::Language,
+    AppState,
 };
 
 const AUTHORIZATION_HEADER: &str = "authorization";
@@ -17,6 +25,28 @@ const CLIENT_ID_HEADER: &str = "bittery-client-id";
 const CLIENT_TAB_HEADER: &str = "bittery-client-tab";
 const CLIENT_PLATFORM_HEADER: &str = "bittery-client-platform";
 const SESSION_EXPIRY_HEADER: &str = "bittery-session-expires";
+/// So many requests of one person at a time.
+const REQUESTS_AT_A_TIME: usize = 3;
+
+/// Whoever sends more at once waits, before the Server reads what they send. The event stream does not
+/// count, because its turn ends when it begins to send.
+#[derive(Clone, Default)]
+pub struct RequestTurns(Arc<Mutex<HashMap<String, Arc<Semaphore>>>>);
+
+impl RequestTurns {
+    async fn next(&self, user_id: &str) -> Option<OwnedSemaphorePermit> {
+        let turns = {
+            let mut people = self.0.lock().expect("nothing panics with this lock");
+            people.retain(|_, turns| Arc::strong_count(turns) > 1);
+            let turns = people.entry(user_id.to_owned());
+            turns
+                .or_insert_with(|| Arc::new(Semaphore::new(REQUESTS_AT_A_TIME)))
+                .clone()
+        };
+        turns.acquire_owned().await.ok()
+    }
+}
+
 pub async fn request_context_middleware(
     State(state): State<AppState>,
     mut request: Request<axum::body::Body>,
@@ -24,8 +54,8 @@ pub async fn request_context_middleware(
 ) -> Response {
     let metadata = RequestMetadata {
         auth_token: parse_bearer_token(&request),
-        client_id: header_value(&request, CLIENT_ID_HEADER),
-        client_tab: header_value(&request, CLIENT_TAB_HEADER),
+        client_id: id_header(&request, CLIENT_ID_HEADER),
+        client_tab: id_header(&request, CLIENT_TAB_HEADER),
         app_platform: header_value(&request, CLIENT_PLATFORM_HEADER),
         user_agent: header_value(&request, "user-agent"),
         ip_address: client_ip_address(state.config.server.trust_proxy_mode, &request),
@@ -58,6 +88,10 @@ pub async fn request_context_middleware(
         }
     }
 
+    let _turn = match &verified_session {
+        Some(session) => state.request_turns.next(&session.user_id).await,
+        None => None,
+    };
     request.extensions_mut().insert(metadata);
     if let Some(session) = verified_session.clone() {
         request.extensions_mut().insert(session);
@@ -65,7 +99,7 @@ pub async fn request_context_middleware(
 
     let mut response = next.run(request).await;
     if let Some(session) = verified_session {
-        if let Ok(value) = HeaderValue::from_str(&format_rfc3339(session.expires_at)) {
+        if let Ok(value) = HeaderValue::from_str(&format_timestamp(session.expires_at)) {
             response
                 .headers_mut()
                 .insert(session_expiry_header_name(), value);
@@ -91,6 +125,11 @@ pub(super) fn header_value(request: &Request<axum::body::Body>, name: &str) -> O
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(ToOwned::to_owned)
+}
+
+/// The ID that a device or a tab gives itself. It is in every Sync event, so one that is too long counts as none.
+fn id_header(request: &Request<axum::body::Body>, name: &str) -> Option<String> {
+    header_value(request, name).filter(|id| id.len() <= CLIENT_ID_MAX_BYTES)
 }
 
 /// Resolves the client address the per-IP rate limits key on.

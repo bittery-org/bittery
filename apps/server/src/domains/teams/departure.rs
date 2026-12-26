@@ -4,16 +4,12 @@ use sqlx::{query, query_as, query_scalar, PgPool, Postgres, Transaction};
 
 use super::account_lock;
 use super::service::{
-    create_personal_team_for_user, ensure_team_admin, load_team_membership_actor,
-    withdraw_invitations,
+    assert_in_team, create_personal_team_for_user, ensure_team_admin, withdraw_invitations,
 };
 use crate::{
     db::{
-        enums::{SyncEntityType, SyncEventType, TeamRole, TeamType},
-        events::{
-            begin_sync_event_transaction, generate_resource_id, insert_audit_event,
-            insert_sync_event_for_vaults,
-        },
+        enums::{SyncEventType, TeamRole, TeamType},
+        events::{begin_sync_event_transaction, insert_audit_event, insert_sync_event_for_vaults},
     },
     domains::{
         sessions::control::{end_sessions, sign_out_devices, SignedOutBecause},
@@ -26,7 +22,6 @@ use crate::{
 pub(crate) struct RemoveTeamMemberInput {
     pub team_id: String,
     pub user_id: String,
-    pub client_id: Option<String>,
     /// The person can no longer sign in at all. Nothing is deleted.
     pub locks_account: bool,
 }
@@ -42,7 +37,6 @@ pub(crate) async fn remove_team_member(
     let RemoveTeamMemberInput {
         team_id,
         user_id,
-        client_id,
         locks_account,
     } = input;
     let leaving = actor_id == user_id;
@@ -50,10 +44,7 @@ pub(crate) async fn remove_team_member(
         .await
         .map_err(|error| database_error(error, "Failed to start Team departure"))?;
 
-    let actor = load_team_membership_actor(&mut *transaction, actor_id)
-        .await?
-        .filter(|actor| actor.team_id.as_deref() == Some(&team_id))
-        .ok_or_else(|| AppError::forbidden("You are not a member of this team"))?;
+    let actor_role = assert_in_team(&mut *transaction, actor_id, &team_id).await?;
     // Held from here on, so that every Session made at this moment ends below with the others.
     let (name, role, team_type): (String, TeamRole, TeamType) = query_as(
         "SELECT u.name, u.role, t.type FROM \"user\" u JOIN team t ON t.id = u.team_id WHERE u.id = $1 AND t.id = $2 FOR UPDATE OF u",
@@ -68,7 +59,7 @@ pub(crate) async fn remove_team_member(
         return Err(AppError::bad_request("A personal team cannot be left"));
     }
     if !leaving {
-        ensure_team_admin(actor.role)?;
+        ensure_team_admin(actor_role)?;
     }
     if role == TeamRole::Owner {
         return Err(AppError::forbidden(
@@ -89,15 +80,8 @@ pub(crate) async fn remove_team_member(
     .fetch_all(&mut *transaction)
     .await
     .map_err(|error| database_error(error, "Failed to load shared Vaults"))?;
-    end_vault_access(
-        &mut transaction,
-        actor_id,
-        &user_id,
-        &shared,
-        client_id.as_deref(),
-    )
-    .await?;
-    take_own_vaults_along(&mut transaction, &team_id, &user_id, client_id.as_deref()).await?;
+    end_vault_access(&mut transaction, actor_id, &user_id, &shared).await?;
+    take_own_vaults_along(&mut transaction, &team_id, &user_id).await?;
     withdraw_invitations(&mut transaction, &team_id, &user_id).await?;
     query("DELETE FROM vault_access_waiting WHERE user_id = $1")
         .bind(&user_id)
@@ -114,7 +98,6 @@ pub(crate) async fn remove_team_member(
     create_personal_team_for_user(&mut transaction, &user_id, &name).await?;
     insert_audit_event(
         &mut *transaction,
-        &generate_resource_id("audit"),
         actor_id,
         "team_member_removed",
         "user",
@@ -145,7 +128,7 @@ pub(super) async fn end_personal_team(
     team_id: &str,
     user_id: &str,
 ) -> Result<(), AppError> {
-    take_own_vaults_along(transaction, team_id, user_id, None).await?;
+    take_own_vaults_along(transaction, team_id, user_id).await?;
     query("UPDATE \"user\" SET team_id = NULL WHERE id = $1")
         .bind(user_id)
         .execute(&mut **transaction)
@@ -164,7 +147,6 @@ async fn take_own_vaults_along(
     transaction: &mut Transaction<'_, Postgres>,
     team_id: &str,
     user_id: &str,
-    client_id: Option<&str>,
 ) -> Result<(), AppError> {
     let taken: Vec<String> = query_scalar(
         "UPDATE vault SET type = 'personal', team_id = NULL, updated_at = now() WHERE team_id = $1 AND id IN (SELECT vault_id FROM vault_key WHERE user_id = $2) RETURNING id",
@@ -178,11 +160,8 @@ async fn take_own_vaults_along(
         transaction,
         SyncEventType::VaultUpdated,
         None,
-        SyncEntityType::Vault,
         &taken,
         user_id,
-        client_id,
-        None,
     )
     .await
 }
