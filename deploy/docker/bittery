@@ -162,6 +162,14 @@ check() {
 
 # ── Backup ─────────────────────────────────────────────────
 
+# The file in $1 with which somebody changes what runs, or nothing. Docker Compose takes the first of these.
+changes_in() {
+  local name
+  for name in compose.override.yml compose.override.yaml docker-compose.override.yml docker-compose.override.yaml; do
+    if [[ -f "$1/${name}" ]]; then echo "$1/${name}"; return; fi
+  done
+}
+
 # Whether this installation runs a service itself. No answer is not a no.
 runs() {
   local services
@@ -231,10 +239,11 @@ start_again() {
 
 # Sets BACKUP. Bittery stands still afterwards.
 write_backup() {
-  local parts="${WORK}/backup/bittery" name
+  local parts="${WORK}/backup/bittery" name changes
   mkdir -p "$parts"
   cp -p .env "${FILES[@]}" "$parts/"
-  [[ ! -f docker-compose.override.yml ]] || cp -p docker-compose.override.yml "$parts/"
+  changes="$(changes_in .)"
+  [[ -z "$changes" ]] || cp -p "$changes" "$parts/"
   echo "Making a backup. Bittery stands still meanwhile."
   stop_writers
   database_tool 'exec pg_dump --no-owner --no-privileges "$url"' </dev/null > "${parts}/database.sql"
@@ -342,7 +351,7 @@ Go back with a backup from before: ./bittery restore backups/…"
   sed "s/^BITTERY_RELEASE=.*/BITTERY_RELEASE=${new}/" .env > "${WORK}/.env"
   [[ "$(setting BITTERY_RELEASE "${WORK}/.env")" == "$new" &&
     "$(wc -l < "${WORK}/.env")" -eq "$(wc -l < "${WORK}/before.env")" ]] || fail ".env could not be prepared."
-  use_prepared_files docker-compose.override.yml
+  use_prepared_files "$(changes_in .)"
   "${COMPOSE[@]}" config --quiet
   "${COMPOSE[@]}" pull
   COMPOSE=(docker compose)
@@ -374,7 +383,7 @@ Go back with a backup from before: ./bittery restore backups/…"
 # Docker Compose with the files that are not in their place yet, and with $1, in which somebody changes them.
 use_prepared_files() {
   COMPOSE=(docker compose --project-directory "$PWD" --env-file "${WORK}/.env" --file "${WORK}/docker-compose.yml")
-  [[ ! -f "$1" ]] || COMPOSE+=(--file "$1")
+  [[ -z "$1" ]] || COMPOSE+=(--file "$1")
 }
 
 # ── Restore ────────────────────────────────────────────────
@@ -422,7 +431,7 @@ restore_database() {
 }
 
 restore() {
-  local file="${1:-}" answer release name changes
+  local file="${1:-}" answer release name changes here
   [[ -f "$file" ]] || fail "Name the backup, for example: ./bittery restore backups/bittery-0.6.0-2027-01-31-120000.tar"
   begin_work
   ON_FAILURE=nothing_is_restored
@@ -436,16 +445,18 @@ restore() {
   is_whole "${WORK}/database.sql" || fail "The database in ${file} is not complete."
   release="$(setting BITTERY_RELEASE "${WORK}/.env")"
 
-  changes="${WORK}/parts/docker-compose.override.yml"
-  if [[ -f docker-compose.override.yml && ! -f "$changes" ]]; then
-    fail "docker-compose.override.yml changes what runs here, and it is not in the backup. With it this would not be
+  changes="$(changes_in "${WORK}/parts")"
+  here="$(changes_in .)"
+  here="${here##*/}"
+  if [[ "$here" != "" && "$here" != "${changes##*/}" ]]; then
+    fail "${here} changes what runs here, and it is not in the backup. With it this would not be
 the Bittery from the backup. Put it aside, then repeat the same command. If you want to keep it, put it back
 afterwards and run: docker compose up -d"
   fi
 
   echo "This replaces everything in this Bittery with the backup, and brings back release ${release}."
-  if [[ -f docker-compose.override.yml ]] && ! cmp -s docker-compose.override.yml "$changes"; then
-    echo "Your docker-compose.override.yml is replaced by the one in the backup."
+  if [[ -n "$here" ]] && ! cmp -s "$here" "$changes"; then
+    echo "Your ${here} is replaced by the one in the backup."
   fi
   if [[ "${2:-}" != --yes ]]; then
     read -rp "What came later is gone on the server. Type yes to go on: " answer || true
@@ -476,7 +487,7 @@ afterwards and run: docker compose up -d"
   fi
   chmod +x "${WORK}/bittery"
   for name in "${FILES[@]}" .env; do mv -f "${WORK}/${name}" "$name"; done
-  [[ ! -f "$changes" ]] || mv -f "$changes" .
+  [[ -z "$changes" ]] || mv -f "$changes" .
   ON_FAILURE=restored_and_start
   docker compose up -d
   docker compose restart caddy
