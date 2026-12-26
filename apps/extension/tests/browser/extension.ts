@@ -337,12 +337,18 @@ export function signingIn(page: Page, helper: Page) {
 				?.locator("body")
 				.innerText()
 				.catch(() => "")) ?? "",
-		signIn: async (password: string, host = "kornblume") => {
+		signIn: async (
+			password: string,
+			host = "kornblume",
+			/** What happens after the last letter. */
+			before: () => Promise<unknown> = async () => {},
+		) => {
 			await page.goto(`http://${host}.localhost:${port}/login`);
 			await page.fill("[name=user]", "mira@example.com");
 			// Only what somebody types leads to a question.
 			await page.locator("[name=password]").pressSequentially(password);
 			await page.keyboard.press("Escape");
+			await before();
 			await page.click("button");
 			await page.waitForURL("**/session**");
 		},
