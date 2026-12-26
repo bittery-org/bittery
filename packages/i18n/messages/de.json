@@ -175,6 +175,7 @@
 	"unsaved_status": "Nicht gespeichert",
 	"unsaved_action_save": "Als neuen Eintrag speichern",
 	"unsaved_action_discard": "Verwerfen",
+	"unsaved_action_ask_again": "Noch einmal prüfen",
 	"unsaved_toast_saved": "Als neuer Eintrag gespeichert",
 	"unsaved_discard_title": "Diese Änderung verwerfen?",
 	"unsaved_discard_description": "Was du geschrieben hast, gibt es nur hier und ist danach weg.",
