@@ -65,6 +65,8 @@ const run = (command, args) =>
 			cwd: root,
 			encoding: "utf8",
 			maxBuffer: 2 ** 30,
+			// On Windows pnpm is a script, which only a shell can start.
+			shell: command === "pnpm" && process.platform === "win32",
 		}),
 	);
 
