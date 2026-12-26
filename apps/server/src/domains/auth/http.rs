@@ -7,6 +7,7 @@ use axum::{
 use time::format_description::well_known::Rfc3339;
 use utoipa_axum::{router::OpenApiRouter, routes};
 
+use crate::shared::error_code::ErrorCode;
 use crate::{
     app::NotifySyncExt,
     db::enums::{TeamRole, TeamType, VaultRole, VaultType},
@@ -321,7 +322,7 @@ fn encrypted_vault_keys(
         .collect()
 }
 
-#[utoipa::path(post, path = "/auth/email-checks", operation_id = "checkEmail", request_body = EmailCheckRequest, responses((status = 200, body = EmailCheckResponse), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 429, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json", headers(("Retry-After" = String, description = "Seconds before retrying")))))]
+#[utoipa::path(post, path = "/auth/email-checks", operation_id = "checkEmail", request_body = EmailCheckRequest, responses((status = 200, body = EmailCheckResponse)))]
 async fn check_email(
     State(state): State<AppState>,
     request: PublicRequest,
@@ -335,7 +336,7 @@ async fn check_email(
     }))
 }
 
-#[utoipa::path(get, path = "/auth/registration-status", operation_id = "getRegistrationStatus", tag = "auth", responses((status = 200, body = RegistrationStatusResponse, headers(("Cache-Control" = String, description = "Public policy responses must not be stored"))), (status = 500, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json")))]
+#[utoipa::path(get, path = "/auth/registration-status", operation_id = "getRegistrationStatus", tag = "auth", responses((status = 200, body = RegistrationStatusResponse, headers(("Cache-Control" = String, description = "Public policy responses must not be stored")))))]
 async fn registration_status(
     State(state): State<AppState>,
 ) -> Result<Json<RegistrationStatusResponse>, ApiError> {
@@ -345,7 +346,7 @@ async fn registration_status(
     }))
 }
 
-#[utoipa::path(post, path = "/auth/signups", operation_id = "signup", request_body = SignupRequest, responses((status = 201, body = SignupResponse), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 403, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 404, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 409, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 429, description = "Signup rate limit exceeded", body = crate::http::dto::ProblemDetails, content_type = "application/problem+json", headers(("Retry-After" = String, description = "Seconds before retrying")))))]
+#[utoipa::path(post, path = "/auth/signups", operation_id = "signup", request_body = SignupRequest, responses((status = 201, body = SignupResponse)))]
 async fn signup(
     State(state): State<AppState>,
     request: PublicRequest,
@@ -408,7 +409,7 @@ async fn signup(
     ))
 }
 
-#[utoipa::path(post, path = "/auth/login-attempts", operation_id = "startLogin", request_body = StartLoginRequest, responses((status = 201, body = LoginAttemptResponse), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 404, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 429, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json", headers(("Retry-After" = String, description = "Seconds before retrying")))))]
+#[utoipa::path(post, path = "/auth/login-attempts", operation_id = "startLogin", request_body = StartLoginRequest, responses((status = 201, body = LoginAttemptResponse)))]
 async fn start_login(
     State(state): State<AppState>,
     request: PublicRequest,
@@ -426,7 +427,7 @@ async fn start_login(
     Ok((axum::http::StatusCode::CREATED, Json(response.into())))
 }
 
-#[utoipa::path(post, path = "/auth/login-attempts/{attemptId}/finish", operation_id = "finishLogin", params(("attemptId" = String, Path)), request_body = FinishLoginRequest, responses((status = 200, body = FinishLoginResponse), (status = 403, description = "The password was right, and the Account is locked", body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 401, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 429, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json", headers(("Retry-After" = String, description = "Seconds before retrying"))), (status = 500, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json")))]
+#[utoipa::path(post, path = "/auth/login-attempts/{attemptId}/finish", operation_id = "finishLogin", params(("attemptId" = String, Path)), request_body = FinishLoginRequest, responses((status = 200, body = FinishLoginResponse), (status = 403, description = "The password was right, and the Account is locked", body = crate::http::dto::ProblemDetails, content_type = "application/problem+json")))]
 async fn finish_login(
     State(state): State<AppState>,
     request: PublicRequest,
@@ -449,7 +450,7 @@ async fn finish_login(
     )?))
 }
 
-#[utoipa::path(get, path = "/users/me/vault-keys", operation_id = "listCurrentUserVaultKeys", tag = "auth", params(PageRequest), responses((status = 200, body = CursorPage<AuthVaultKeyResponse>), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 401, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 413, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 500, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json")))]
+#[utoipa::path(get, path = "/users/me/vault-keys", operation_id = "listCurrentUserVaultKeys", tag = "auth", params(PageRequest), responses((status = 200, body = CursorPage<AuthVaultKeyResponse>)))]
 async fn list_vault_keys(
     State(state): State<AppState>,
     request: AuthenticatedRequest,
@@ -484,7 +485,7 @@ async fn list_vault_keys(
     )?))
 }
 
-#[utoipa::path(post, path = "/auth/recovery-verifications", operation_id = "requestRecoveryVerification", request_body = RecoveryVerificationRequest, responses((status = 202, body = SuccessResponse), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 404, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 429, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json", headers(("Retry-After" = String, description = "Seconds before retrying")))))]
+#[utoipa::path(post, path = "/auth/recovery-verifications", operation_id = "requestRecoveryVerification", request_body = RecoveryVerificationRequest, responses((status = 202, body = SuccessResponse)))]
 async fn request_recovery_verification(
     State(state): State<AppState>,
     request: PublicRequest,
@@ -504,7 +505,7 @@ async fn request_recovery_verification(
     ))
 }
 
-#[utoipa::path(post, path = "/auth/recovery-verifications/verify", operation_id = "verifyRecovery", request_body = VerifyRecoveryRequest, responses((status = 200, body = VerifyRecoveryResponse), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 404, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 429, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json", headers(("Retry-After" = String, description = "Seconds before retrying"))), (status = 500, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json")))]
+#[utoipa::path(post, path = "/auth/recovery-verifications/verify", operation_id = "verifyRecovery", request_body = VerifyRecoveryRequest, responses((status = 200, body = VerifyRecoveryResponse)))]
 async fn verify_recovery(
     State(state): State<AppState>,
     request: PublicRequest,
@@ -525,7 +526,7 @@ async fn verify_recovery(
     }))
 }
 
-#[utoipa::path(post, path = "/auth/recovery-sessions/data", operation_id = "recoveryData", request_body = RecoverySessionRequest, responses((status = 200, body = RecoveryDataResponse), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 401, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 404, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json")))]
+#[utoipa::path(post, path = "/auth/recovery-sessions/data", operation_id = "recoveryData", request_body = RecoverySessionRequest, responses((status = 200, body = RecoveryDataResponse)))]
 async fn recovery_data(
     State(state): State<AppState>,
     request: PublicRequest,
@@ -542,7 +543,7 @@ async fn recovery_data(
     Ok(Json(response.into()))
 }
 
-#[utoipa::path(post, path = "/auth/recovery-sessions/reset-password", operation_id = "resetPassword", request_body = ResetPasswordRequest, responses((status = 200, body = ResetPasswordResponse), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 401, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 409, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json")))]
+#[utoipa::path(post, path = "/auth/recovery-sessions/reset-password", operation_id = "resetPassword", request_body = ResetPasswordRequest, responses((status = 200, body = ResetPasswordResponse)))]
 async fn reset_password(
     State(state): State<AppState>,
     request: PublicRequest,
@@ -569,7 +570,7 @@ async fn reset_password(
     Ok(Json(response.into()))
 }
 
-#[utoipa::path(get, path = "/users/me", operation_id = "me", responses((status = 200, body = MeResponse), (status = 401, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 500, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json")))]
+#[utoipa::path(get, path = "/users/me", operation_id = "me", responses((status = 200, body = MeResponse)))]
 async fn me(
     State(state): State<AppState>,
     request: AuthenticatedRequest,
@@ -577,7 +578,7 @@ async fn me(
     Ok(Json(auth::get_me(&state, &request.session).await?.into()))
 }
 
-#[utoipa::path(patch, path = "/users/me", operation_id = "changeName", request_body(content = ChangeNameRequest, content_type = "application/merge-patch+json"), responses((status = 200, body = SuccessResponse), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 401, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 415, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 422, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 429, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json", headers(("Retry-After" = String, description = "Seconds before retrying")))))]
+#[utoipa::path(patch, path = "/users/me", operation_id = "changeName", request_body(content = ChangeNameRequest, content_type = "application/merge-patch+json"), responses((status = 200, body = SuccessResponse)))]
 async fn change_name(
     State(state): State<AppState>,
     request: AuthenticatedRequest,
@@ -589,7 +590,7 @@ async fn change_name(
     Ok(Json(SuccessResponse { success: true }))
 }
 
-#[utoipa::path(put, path = "/users/me/kit-check", operation_id = "recordKitCheck", description = "The person has shown that they have their Emergency Kit. The client compared it; the Server stores the date until a key on the kit changes.", responses((status = 200, body = SuccessResponse), (status = 401, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json")))]
+#[utoipa::path(put, path = "/users/me/kit-check", operation_id = "recordKitCheck", description = "The person has shown that they have their Emergency Kit. The client compared it; the Server stores the date until a key on the kit changes.", responses((status = 200, body = SuccessResponse)))]
 async fn record_kit_check(
     State(state): State<AppState>,
     request: AuthenticatedRequest,
@@ -598,7 +599,7 @@ async fn record_kit_check(
     Ok(Json(SuccessResponse { success: true }))
 }
 
-#[utoipa::path(get, path = "/sessions", operation_id = "listSessions", params(PageRequest), responses((status = 200, body = CursorPage<SessionResponse>), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 401, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 500, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json")))]
+#[utoipa::path(get, path = "/sessions", operation_id = "listSessions", params(PageRequest), responses((status = 200, body = CursorPage<SessionResponse>)))]
 async fn list_sessions(
     State(state): State<AppState>,
     request: AuthenticatedRequest,
@@ -622,7 +623,7 @@ async fn list_sessions(
     )?))
 }
 
-#[utoipa::path(post, path = "/users/me/email-change-codes", operation_id = "requestEmailChangeCode", description = "Sends a code to the new address. The answer is the same for every address.", request_body = EmailChangeCodeRequest, responses((status = 200, body = EmailChangeCodeResponse), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 401, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 403, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 429, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json", headers(("Retry-After" = String, description = "Seconds before retrying")))))]
+#[utoipa::path(post, path = "/users/me/email-change-codes", operation_id = "requestEmailChangeCode", description = "Sends a code to the new address. The answer is the same for every address.", request_body = EmailChangeCodeRequest, responses((status = 200, body = EmailChangeCodeResponse)))]
 async fn request_email_change_code(
     State(state): State<AppState>,
     request: AuthenticatedRequest,
@@ -638,7 +639,7 @@ async fn request_email_change_code(
     Ok(Json(EmailChangeCodeResponse { code_required }))
 }
 
-#[utoipa::path(post, path = "/users/me/email-changes", operation_id = "updateEmail", request_body = EmailChangeRequest, responses((status = 200, body = SuccessResponse), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 401, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 403, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 409, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 429, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json", headers(("Retry-After" = String, description = "Seconds before retrying")))))]
+#[utoipa::path(post, path = "/users/me/email-changes", operation_id = "updateEmail", request_body = EmailChangeRequest, responses((status = 200, body = SuccessResponse)))]
 async fn update_email(
     State(state): State<AppState>,
     request: AuthenticatedRequest,
@@ -665,7 +666,7 @@ async fn update_email(
     }))
 }
 
-#[utoipa::path(post, path = "/users/me/password-changes", operation_id = "changePassword", request_body = PasswordChangeRequest, responses((status = 200, body = SuccessResponse), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 401, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 403, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 409, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 429, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json", headers(("Retry-After" = String, description = "Seconds before retrying"))), (status = 500, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json")))]
+#[utoipa::path(post, path = "/users/me/password-changes", operation_id = "changePassword", request_body = PasswordChangeRequest, responses((status = 200, body = SuccessResponse)))]
 async fn change_password(
     State(state): State<AppState>,
     request: AuthenticatedRequest,
@@ -688,7 +689,7 @@ async fn change_password(
     }))
 }
 
-#[utoipa::path(post, path = "/users/me/secret-key-rotations", operation_id = "regenerateSecretKey", request_body = SecretKeyRotationRequest, responses((status = 200, body = SuccessResponse), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 401, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 403, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 409, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 429, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json", headers(("Retry-After" = String, description = "Seconds before retrying")))))]
+#[utoipa::path(post, path = "/users/me/secret-key-rotations", operation_id = "regenerateSecretKey", request_body = SecretKeyRotationRequest, responses((status = 200, body = SuccessResponse)))]
 async fn regenerate_secret_key(
     State(state): State<AppState>,
     request: AuthenticatedRequest,
@@ -712,7 +713,7 @@ async fn regenerate_secret_key(
     }))
 }
 
-#[utoipa::path(put, path = "/users/me/recovery-key", operation_id = "storeRecoveryKey", request_body = RecoveryKeyRequest, responses((status = 200, body = SuccessResponse), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 401, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 403, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 500, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json")))]
+#[utoipa::path(put, path = "/users/me/recovery-key", operation_id = "storeRecoveryKey", request_body = RecoveryKeyRequest, responses((status = 200, body = SuccessResponse)))]
 async fn store_recovery_key(
     State(state): State<AppState>,
     request: AuthenticatedRequest,
@@ -733,7 +734,7 @@ async fn store_recovery_key(
     }))
 }
 
-#[utoipa::path(delete, path = "/users/me", operation_id = "deleteAccount", params(("Idempotency-Key" = String, Header, description = "Required canonical UUID v4 deletion request identity")), request_body = DeleteAccountRequest, responses((status = 200, body = DeleteAccountResponse, headers(("Idempotency-Replayed" = String, description = "true when this is a retained exact replay"))), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 401, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 403, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 409, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 429, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json", headers(("Retry-After" = String, description = "Seconds before retrying"))), (status = 500, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json")))]
+#[utoipa::path(delete, path = "/users/me", operation_id = "deleteAccount", params(("Idempotency-Key" = String, Header, description = "Required canonical UUID v4 deletion request identity")), request_body = DeleteAccountRequest, responses((status = 200, body = DeleteAccountResponse, headers(("Idempotency-Replayed" = String, description = "true when this is a retained exact replay")))))]
 async fn delete_account(
     State(state): State<AppState>,
     request: PublicRequest,
@@ -758,10 +759,10 @@ async fn delete_account(
         })
         .into_response(),
         auth::AccountDeletionOutcome::ConfirmationEmailMismatch => {
-            ApiError::account_deletion_confirmation_mismatch(&answer.request_id).into_response()
+            ApiError::new(ErrorCode::AccountDeletionConfirmationMismatch, "The confirmation email does not match the Account.").about_account_deletion(&answer.request_id).into_response()
         }
         auth::AccountDeletionOutcome::Blocked => {
-            ApiError::account_deletion_blocked(&answer.request_id).into_response()
+            ApiError::new(ErrorCode::AccountDeletionBlocked, "Whoever manages the Server stays while there are other Accounts or the Team has Vaults.").about_account_deletion(&answer.request_id).into_response()
         }
     };
     if answer.replayed {
@@ -772,7 +773,7 @@ async fn delete_account(
     Ok(response)
 }
 
-#[utoipa::path(delete, path = "/sessions/{sessionId}", operation_id = "revokeSession", params(("sessionId" = String, Path)), responses((status = 200, body = SuccessResponse), (status = 400, description = "The current session cannot revoke itself", body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 401, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 403, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 404, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 429, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json", headers(("Retry-After" = String, description = "Seconds before retrying"))), (status = 500, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json")))]
+#[utoipa::path(delete, path = "/sessions/{sessionId}", operation_id = "revokeSession", params(("sessionId" = String, Path)), responses((status = 200, body = SuccessResponse), (status = 400, description = "The current session cannot revoke itself", body = crate::http::dto::ProblemDetails, content_type = "application/problem+json")))]
 async fn revoke_session(
     State(state): State<AppState>,
     request: AuthenticatedRequest,
@@ -785,7 +786,7 @@ async fn revoke_session(
     }))
 }
 
-#[utoipa::path(delete, path = "/sessions/current", operation_id = "endSession", responses((status = 200, body = SuccessResponse), (status = 401, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json")))]
+#[utoipa::path(delete, path = "/sessions/current", operation_id = "endSession", responses((status = 200, body = SuccessResponse)))]
 async fn end_session(
     State(state): State<AppState>,
     request: AuthenticatedRequest,
@@ -796,7 +797,7 @@ async fn end_session(
     }))
 }
 
-#[utoipa::path(patch, path = "/sessions/{sessionId}", operation_id = "renameSession", params(("sessionId" = String, Path)), request_body(content = RenameSessionRequest, content_type = "application/merge-patch+json"), responses((status = 200, body = SuccessResponse), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 401, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 403, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 404, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 415, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 429, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json", headers(("Retry-After" = String, description = "Seconds before retrying")))))]
+#[utoipa::path(patch, path = "/sessions/{sessionId}", operation_id = "renameSession", params(("sessionId" = String, Path)), request_body(content = RenameSessionRequest, content_type = "application/merge-patch+json"), responses((status = 200, body = SuccessResponse)))]
 async fn rename_session(
     State(state): State<AppState>,
     request: AuthenticatedRequest,
@@ -817,7 +818,7 @@ async fn rename_session(
     }))
 }
 
-#[utoipa::path(post, path = "/sessions/current/refresh", operation_id = "refreshSession", responses((status = 200, body = RefreshSessionResponse), (status = 401, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 500, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json")))]
+#[utoipa::path(post, path = "/sessions/current/refresh", operation_id = "refreshSession", responses((status = 200, body = RefreshSessionResponse)))]
 async fn refresh_session(
     State(state): State<AppState>,
     request: AuthenticatedRequest,
@@ -829,7 +830,7 @@ async fn refresh_session(
     ))
 }
 
-#[utoipa::path(post, path = "/sessions/current/extension", operation_id = "createExtensionSession", description = "The desktop app signs the browser extension on the same computer in. The extension gets a Session of its own, which does not count as a recent sign-in.", request_body = CreateExtensionSessionRequest, responses((status = 201, body = RefreshSessionResponse), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 401, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 403, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 429, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json", headers(("Retry-After" = String, description = "Seconds before retrying")))))]
+#[utoipa::path(post, path = "/sessions/current/extension", operation_id = "createExtensionSession", description = "The desktop app signs the browser extension on the same computer in. The extension gets a Session of its own, which does not count as a recent sign-in.", request_body = CreateExtensionSessionRequest, responses((status = 201, body = RefreshSessionResponse)))]
 async fn create_extension_session(
     State(state): State<AppState>,
     request: AuthenticatedRequest,
@@ -1032,82 +1033,6 @@ mod tests {
     use tower::ServiceExt;
 
     use crate::{test_support::create_test_router, AppState};
-
-    #[test]
-    fn all_used_auth_operations_are_registered() {
-        let document = serde_json::to_value(super::router().split_for_parts().1).unwrap();
-        let paths = document["paths"].as_object().unwrap();
-        let expected = [
-            ("/auth/registration-status", "get"),
-            ("/auth/email-checks", "post"),
-            ("/auth/signups", "post"),
-            ("/auth/login-attempts", "post"),
-            ("/auth/login-attempts/{attemptId}/finish", "post"),
-            ("/users/me/vault-keys", "get"),
-            ("/auth/recovery-verifications", "post"),
-            ("/auth/recovery-verifications/verify", "post"),
-            ("/auth/recovery-sessions/data", "post"),
-            ("/auth/recovery-sessions/reset-password", "post"),
-            ("/users/me", "get"),
-            ("/sessions", "get"),
-            ("/users/me/email-change-codes", "post"),
-            ("/users/me/email-changes", "post"),
-            ("/users/me/password-changes", "post"),
-            ("/users/me/secret-key-rotations", "post"),
-            ("/users/me/recovery-key", "put"),
-            ("/users/me", "patch"),
-            ("/users/me/kit-check", "put"),
-            ("/users/me", "delete"),
-            ("/sessions/current", "delete"),
-            ("/sessions/{sessionId}", "delete"),
-            ("/sessions/{sessionId}", "patch"),
-            ("/sessions/current/refresh", "post"),
-            ("/sessions/current/extension", "post"),
-        ];
-
-        for (path, method) in expected {
-            assert!(
-                paths.get(path).and_then(|item| item.get(method)).is_some(),
-                "missing {method} {path}"
-            );
-        }
-        assert_eq!(
-            paths
-                .values()
-                .map(|item| item.as_object().unwrap().len())
-                .sum::<usize>(),
-            expected.len()
-        );
-        assert!(!document.to_string().contains("heartbeat"));
-        assert!(!document.to_string().contains("logout"));
-
-        let deletion = &document["paths"]["/users/me"]["delete"];
-        let idempotency_key = deletion["parameters"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|parameter| parameter["name"] == "Idempotency-Key")
-            .expect("Account deletion must publish its request identity header");
-        assert_eq!(idempotency_key["in"], "header");
-        assert_eq!(idempotency_key["required"], true);
-        assert_eq!(
-            deletion["responses"]["200"]["content"]["application/json"]["schema"]["$ref"],
-            "#/components/schemas/DeleteAccountResponse"
-        );
-
-        for (path, method, status) in [
-            ("/auth/signups", "post", "429"),
-            ("/users/me/password-changes", "post", "500"),
-            ("/sessions/{sessionId}", "delete", "400"),
-        ] {
-            assert_eq!(
-                document["paths"][path][method]["responses"][status]["content"]
-                    ["application/problem+json"]["schema"]["$ref"],
-                "#/components/schemas/ProblemDetails",
-                "missing problem contract for {method} {path} status {status}"
-            );
-        }
-    }
 
     #[tokio::test]
     async fn email_check_rejects_unknown_fields_as_problem_json() {

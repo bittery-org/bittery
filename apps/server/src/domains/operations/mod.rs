@@ -79,16 +79,36 @@ impl ItemOperationEffect {
         }
     }
 
+    /// What the log of the Team says when the Server refuses it.
+    fn rejected_action(&self) -> &'static str {
+        match self {
+            Self::Create(_) => "item_create_rejected",
+            Self::Update(_) => "item_update_rejected",
+            Self::SetFavorite(_) => "item_favorite_rejected",
+            Self::Trash(_) => "item_delete_rejected",
+            Self::Restore(_) => "item_restore_rejected",
+            Self::Move(_) => "item_move_rejected",
+            Self::PermanentlyDelete(_) => "item_permanent_delete_rejected",
+        }
+    }
+
+    fn item_id(&self) -> &str {
+        match self {
+            Self::Create(input) => &input.item_id,
+            Self::Update(input) => &input.item_id,
+            Self::SetFavorite(input) => &input.item_id,
+            Self::Move(input) => &input.item_id,
+            Self::Trash(input) | Self::Restore(input) | Self::PermanentlyDelete(input) => {
+                &input.item_id
+            }
+        }
+    }
+
     /// The path values, in route order.
     fn path_values(&self) -> Vec<&str> {
         match self {
-            Self::Create(input) => vec![input.vault_id.as_str(), input.item_id.as_str()],
-            Self::Update(input) => vec![input.item_id.as_str()],
-            Self::SetFavorite(input) => vec![input.item_id.as_str()],
-            Self::Trash(input) => vec![input.item_id.as_str()],
-            Self::Restore(input) => vec![input.item_id.as_str()],
-            Self::Move(input) => vec![input.item_id.as_str()],
-            Self::PermanentlyDelete(input) => vec![input.item_id.as_str()],
+            Self::Create(input) => vec![&input.vault_id, &input.item_id],
+            _ => vec![self.item_id()],
         }
     }
 
@@ -644,6 +664,8 @@ pub(crate) async fn execute_item_operation(
         Ok(transaction) => transaction,
         Err(decided) => return Ok(decided),
     };
+    let rejected_action = effect.rejected_action();
+    let item_id = effect.item_id().to_owned();
     let effect = match effect {
         ItemOperationEffect::Create(input) => {
             vaults::apply_create_item(&mut transaction, &user_id, input).await?
@@ -669,7 +691,21 @@ pub(crate) async fn execute_item_operation(
     };
     let decision = match effect {
         ItemEffect::Applied { item_id, version } => Decision::AppliedItem { item_id, version },
-        ItemEffect::Rejected(code) => Decision::rejected(code),
+        ItemEffect::Rejected { vault_id, code } => {
+            if let Some(vault_id) = vault_id {
+                let details = json!({ "code": code });
+                vaults::insert_item_audit_log(
+                    &mut *transaction,
+                    rejected_action,
+                    &item_id,
+                    &user_id,
+                    &vault_id,
+                    details,
+                )
+                .await?;
+            }
+            Decision::rejected(code)
+        }
     };
     finish_operation(transaction, &operation, decision).await
 }

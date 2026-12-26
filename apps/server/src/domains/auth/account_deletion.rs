@@ -11,8 +11,9 @@ use crate::{
         sessions::control::{sign_out_devices, SignedOutBecause},
         vaults::departure::end_vault_access,
     },
-    http::{error::ApiError, error_code::ErrorCode},
+    http::error::ApiError,
     shared::{
+        error_code::ErrorCode,
         rate_limit::{account_mutation_limit, SCOPE_DELETE_ACCOUNT_USER},
         transaction::database_error,
     },
@@ -185,13 +186,13 @@ pub(crate) async fn delete_server_account(
 
 fn canonical_request_id(value: &str) -> Result<Uuid, ApiError> {
     let parsed = Uuid::parse_str(value).map_err(|_| {
-        ApiError::bad_request(
+        ApiError::new(
             ErrorCode::InvalidIdempotencyKey,
             "Idempotency-Key must be a canonical UUID v4.",
         )
     })?;
     if parsed.get_version_num() != 4 || parsed.to_string() != value {
-        return Err(ApiError::bad_request(
+        return Err(ApiError::new(
             ErrorCode::InvalidIdempotencyKey,
             "Idempotency-Key must be a canonical UUID v4.",
         ));
@@ -202,7 +203,7 @@ fn canonical_request_id(value: &str) -> Result<Uuid, ApiError> {
 fn canonical_email(value: &str) -> Result<String, ApiError> {
     let normalized = normalize_email(value);
     if normalized.is_empty() || normalized.len() > 254 {
-        return Err(ApiError::bad_request(
+        return Err(ApiError::new(
             ErrorCode::InvalidEmail,
             "Confirmation email must contain 1 to 254 UTF-8 bytes.",
         ));
@@ -370,7 +371,10 @@ fn decode_outcome(value: &str) -> Result<AccountDeletionOutcome, ApiError> {
 }
 
 fn unauthorized() -> ApiError {
-    ApiError::unauthorized("A valid bearer session is required.")
+    ApiError::new(
+        ErrorCode::Unauthorized,
+        "A valid bearer session is required.",
+    )
 }
 
 #[cfg(test)]

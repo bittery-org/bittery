@@ -74,8 +74,7 @@ impl SerializedHttpExecutor for CurrentUserServer {
                     "body":serde_json::to_vec(&json!({
                         "type":"https://bittery.com/problems/forbidden", "title":"Forbidden", "status":403,
                         "code":"FORBIDDEN", "detail":"User read refused", "instance":"/api/v1/users/me",
-                        "requestId":"request-403", "retryable":false,
-                        "errors":[{"pointer":"/user","code":"not_allowed"}]
+                        "requestId":"request-403", "retryable":false
                     })).unwrap()
                 })
                 .to_string());
@@ -85,7 +84,7 @@ impl SerializedHttpExecutor for CurrentUserServer {
                     503,
                     json!({
                         "type":"https://bittery.com/problems/unavailable", "title":"Unavailable", "status":503,
-                        "code":"SERVICE_UNAVAILABLE", "detail":"Try again", "instance":"/api/v1/users/me",
+                        "code":"INTERNAL_ERROR", "detail":"Try again", "instance":"/api/v1/users/me",
                         "requestId":"request-503", "retryable":true
                     }),
                 ));

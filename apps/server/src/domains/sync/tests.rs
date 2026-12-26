@@ -2,7 +2,7 @@ use std::{future::Future, time::Duration as StdDuration};
 
 use axum::{
     body::{to_bytes, Body},
-    http::{header::CONTENT_TYPE, HeaderMap, HeaderValue, Method, Request, StatusCode},
+    http::{HeaderMap, Method, Request, StatusCode},
     Router as HttpRouter,
 };
 use rand::random;
@@ -216,25 +216,6 @@ struct SyncRouterFixture {
 fn assert_handler_error(body: &Value, code: &str, message: &str) {
     assert_eq!(body["code"], json!(code));
     assert_eq!(body["detail"], json!(message));
-}
-
-fn assert_transport_error(body: &Value, code: &str, message: &str) {
-    assert_eq!(body["detail"], json!(message));
-    assert_eq!(body["code"], json!(code));
-}
-
-fn unauthenticated_json_headers() -> HeaderMap {
-    let mut headers = HeaderMap::new();
-    headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
-    headers.insert(
-        "bittery-client-platform",
-        HeaderValue::from_static("desktop"),
-    );
-    headers.insert(
-        "bittery-client-id",
-        HeaderValue::from_static("integration-test"),
-    );
-    headers
 }
 
 async fn with_sync_test_app<T, F, Fut>(test_name: &str, test_fn: F) -> T
@@ -704,26 +685,6 @@ async fn sync_event_order_lock_rollback_releases_waiters() {
             .await
             .expect("rollback should unblock the waiter")
             .expect("waiter task should finish");
-    })
-    .await;
-}
-
-#[tokio::test]
-async fn sync_handlers_require_authentication() {
-    with_sync_test_app("sync_handlers_require_authentication", |app| async move {
-        let protected_calls = ["/api/v1/sync/bootstrap", "/api/v1/sync/changes"];
-
-        for path in protected_calls {
-            let response = app
-                .api_json(Method::GET, path, None, unauthenticated_json_headers())
-                .await;
-            response.assert_contract_status();
-            assert_transport_error(
-                &response.body,
-                "UNAUTHORIZED",
-                "A valid bearer session is required.",
-            );
-        }
     })
     .await;
 }

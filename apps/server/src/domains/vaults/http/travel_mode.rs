@@ -3,7 +3,7 @@ use axum::{
     Json,
 };
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoResponses, ToSchema};
+use utoipa::ToSchema;
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{
@@ -13,7 +13,6 @@ use crate::{
         vaults::travel_mode::{self, StayingVaults},
     },
     http::{
-        dto::ProblemDetails,
         error::ApiError,
         extractors::{ApiJson, AuthenticatedRequest},
         openapi::ORDINARY_API_BODY_LIMIT_BYTES,
@@ -53,48 +52,7 @@ impl From<StayingVaults> for TravelModeResponse {
     }
 }
 
-#[derive(IntoResponses)]
-#[allow(dead_code)]
-enum TravelModeErrorResponses {
-    #[response(
-        status = 400,
-        description = "Bad request",
-        content_type = "application/problem+json"
-    )]
-    BadRequest(ProblemDetails),
-    #[response(
-        status = 401,
-        description = "Authentication required",
-        content_type = "application/problem+json"
-    )]
-    Unauthorized(ProblemDetails),
-    #[response(
-        status = 403,
-        description = "Forbidden",
-        content_type = "application/problem+json"
-    )]
-    Forbidden(ProblemDetails),
-    #[response(
-        status = 404,
-        description = "Not found",
-        content_type = "application/problem+json"
-    )]
-    NotFound(ProblemDetails),
-    #[response(
-        status = 409,
-        description = "Travel mode is on already",
-        content_type = "application/problem+json"
-    )]
-    Conflict(ProblemDetails),
-    #[response(
-        status = 500,
-        description = "Internal error",
-        content_type = "application/problem+json"
-    )]
-    Internal(ProblemDetails),
-}
-
-#[utoipa::path(get, path = "/travel-mode", operation_id = "getTravelMode", tag = "travel-mode", responses((status = 200, body = TravelModeResponse), TravelModeErrorResponses))]
+#[utoipa::path(get, path = "/travel-mode", operation_id = "getTravelMode", tag = "travel-mode", responses((status = 200, body = TravelModeResponse)))]
 async fn get_travel_mode(
     State(state): State<AppState>,
     request: AuthenticatedRequest,
@@ -106,7 +64,7 @@ async fn get_travel_mode(
     ))
 }
 
-#[utoipa::path(post, path = "/travel-mode/enable", operation_id = "enableTravelMode", tag = "travel-mode", request_body = EnableTravelModeRequest, responses((status = 200, body = TravelModeResponse), TravelModeErrorResponses))]
+#[utoipa::path(post, path = "/travel-mode/enable", operation_id = "enableTravelMode", tag = "travel-mode", request_body = EnableTravelModeRequest, responses((status = 200, body = TravelModeResponse)))]
 async fn enable_travel_mode(
     State(state): State<AppState>,
     request: AuthenticatedRequest,
@@ -122,7 +80,7 @@ async fn enable_travel_mode(
     Ok(Json(response.into()))
 }
 
-#[utoipa::path(post, path = "/travel-mode/disable", operation_id = "disableTravelMode", tag = "travel-mode", request_body = DisableTravelModeRequest, responses((status = 200, body = TravelModeResponse), TravelModeErrorResponses))]
+#[utoipa::path(post, path = "/travel-mode/disable", operation_id = "disableTravelMode", tag = "travel-mode", request_body = DisableTravelModeRequest, responses((status = 200, body = TravelModeResponse)))]
 async fn disable_travel_mode(
     State(state): State<AppState>,
     request: AuthenticatedRequest,

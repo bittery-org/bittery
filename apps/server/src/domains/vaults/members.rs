@@ -293,7 +293,7 @@ pub(crate) fn validate_vault_member_role(role: VaultRole) -> Result<VaultRole, A
 #[cfg(test)]
 mod tests {
     use super::{validate_vault_member_role, VaultRole};
-    use crate::error::AppErrorCode;
+    use crate::shared::error_code::ErrorCode;
 
     #[test]
     fn validate_vault_member_role_accepts_supported_roles() {
@@ -306,7 +306,7 @@ mod tests {
     fn validate_vault_member_role_rejects_invalid_roles() {
         let error = validate_vault_member_role(VaultRole::Owner).unwrap_err();
 
-        assert_eq!(error.code, AppErrorCode::BadRequest);
+        assert_eq!(error.code, ErrorCode::BadRequest);
         assert_eq!(error.message, "Invalid member role");
     }
 }

@@ -1,6 +1,6 @@
 use super::*;
 
-#[utoipa::path(post, path = "/items/{itemId}/attachment-uploads", operation_id = "createAttachmentUpload", tag = "attachments", params(("itemId" = String, Path)), request_body = AttachmentUploadBody, responses((status = 200, description = "Success", body = AttachmentUploadResponse), (status = 429, description = "Too many uploads are open", body = crate::http::dto::ProblemDetails, content_type = "application/problem+json", headers(("Retry-After" = String, description = "Seconds before retrying"))), VaultErrorResponses))]
+#[utoipa::path(post, path = "/items/{itemId}/attachment-uploads", operation_id = "createAttachmentUpload", tag = "attachments", params(("itemId" = String, Path)), request_body = AttachmentUploadBody, responses((status = 200, description = "Success", body = AttachmentUploadResponse)))]
 pub(super) async fn create_attachment_upload(
     State(state): State<AppState>,
     auth: AuthenticatedRequest,
@@ -28,7 +28,7 @@ pub(super) async fn create_attachment_upload(
     }))
 }
 
-#[utoipa::path(post, path = "/items/{itemId}/attachments", operation_id = "createAttachment", tag = "attachments", params(("itemId" = String, Path)), request_body = CreateAttachmentBody, responses((status = 200, description = "Success", body = CreateAttachmentResponse), VaultErrorResponses))]
+#[utoipa::path(post, path = "/items/{itemId}/attachments", operation_id = "createAttachment", tag = "attachments", params(("itemId" = String, Path)), request_body = CreateAttachmentBody, responses((status = 200, description = "Success", body = CreateAttachmentResponse)))]
 pub(super) async fn create_attachment(
     State(state): State<AppState>,
     auth: AuthenticatedRequest,
@@ -63,7 +63,7 @@ pub(super) async fn create_attachment(
     Ok(Json(result.into()))
 }
 
-#[utoipa::path(get, path = "/items/{itemId}/attachments", operation_id = "listAttachments", tag = "attachments", params(("itemId" = String, Path), PageRequest), responses((status = 200, description = "Success", body = CursorPage<VaultAttachmentResponse>), VaultErrorResponses))]
+#[utoipa::path(get, path = "/items/{itemId}/attachments", operation_id = "listAttachments", tag = "attachments", params(("itemId" = String, Path), PageRequest), responses((status = 200, description = "Success", body = CursorPage<VaultAttachmentResponse>)))]
 pub(super) async fn list_attachments(
     State(state): State<AppState>,
     auth: AuthenticatedRequest,
@@ -104,7 +104,7 @@ pub(super) async fn list_attachments(
     )?))
 }
 
-#[utoipa::path(post, path = "/attachments/{attachmentId}/download-urls", operation_id = "createAttachmentDownloadUrl", tag = "attachments", params(("attachmentId" = String, Path)), responses((status = 200, description = "Success", body = AttachmentDownloadResponse), VaultErrorResponses))]
+#[utoipa::path(post, path = "/attachments/{attachmentId}/download-urls", operation_id = "createAttachmentDownloadUrl", tag = "attachments", params(("attachmentId" = String, Path)), responses((status = 200, description = "Success", body = AttachmentDownloadResponse)))]
 pub(super) async fn create_attachment_download_url(
     State(state): State<AppState>,
     auth: AuthenticatedRequest,
@@ -123,7 +123,7 @@ pub(super) async fn create_attachment_download_url(
     ))
 }
 
-#[utoipa::path(patch, path = "/attachments/{attachmentId}", operation_id = "updateAttachment", tag = "attachments", params(("attachmentId" = String, Path)), request_body(content = UpdateAttachmentBody, content_type = "application/merge-patch+json"), responses((status = 200, description = "Success", body = SuccessResponse), VaultErrorResponses))]
+#[utoipa::path(patch, path = "/attachments/{attachmentId}", operation_id = "updateAttachment", tag = "attachments", params(("attachmentId" = String, Path)), request_body(content = UpdateAttachmentBody, content_type = "application/merge-patch+json"), responses((status = 200, description = "Success", body = SuccessResponse)))]
 pub(super) async fn update_attachment(
     State(state): State<AppState>,
     auth: AuthenticatedRequest,
@@ -148,7 +148,7 @@ pub(super) async fn update_attachment(
     Ok(Json(result.into()))
 }
 
-#[utoipa::path(delete, path = "/attachments/{attachmentId}", operation_id = "deleteAttachment", tag = "attachments", params(("attachmentId" = String, Path)), responses((status = 200, description = "Success", body = SuccessResponse), VaultErrorResponses))]
+#[utoipa::path(delete, path = "/attachments/{attachmentId}", operation_id = "deleteAttachment", tag = "attachments", params(("attachmentId" = String, Path)), responses((status = 200, description = "Success", body = SuccessResponse)))]
 pub(super) async fn delete_attachment(
     State(state): State<AppState>,
     auth: AuthenticatedRequest,

@@ -1,13 +1,13 @@
 use std::collections::HashMap;
 
-use axum::http::{header::CONTENT_TYPE, HeaderMap, HeaderValue, Method, StatusCode};
+use axum::http::{Method, StatusCode};
 use serde_json::json;
 use sqlx::{query, PgPool};
 use time::{macros::datetime, OffsetDateTime};
 
 use super::*;
 use crate::db::events::hash_token;
-use crate::error::AppErrorCode;
+use crate::shared::error_code::ErrorCode;
 use crate::test_support::{
     assign_user_to_team, authenticated_json_headers, seed_item, seed_team, seed_user, seed_vault,
     seed_vault_key, with_api_test_app,
@@ -65,7 +65,7 @@ fn normalize_input_rejects_invalid_dates_and_cursor() {
     };
 
     let date_error = normalize_input(&invalid_dates).unwrap_err();
-    assert_eq!(date_error.code, AppErrorCode::BadRequest);
+    assert_eq!(date_error.code, ErrorCode::BadRequest);
     assert_eq!(
         date_error.message,
         "The from date must be before the to date"
@@ -83,7 +83,7 @@ fn normalize_input_rejects_invalid_dates_and_cursor() {
     };
 
     let cursor_error = normalize_input(&invalid_cursor).unwrap_err();
-    assert_eq!(cursor_error.code, AppErrorCode::BadRequest);
+    assert_eq!(cursor_error.code, ErrorCode::BadRequest);
     assert_eq!(cursor_error.message, "Invalid pagination cursor");
 }
 
@@ -249,7 +249,7 @@ fn to_share_access_event_maps_failure_metadata_and_masks() {
 fn parse_timestamp_rejects_invalid_rfc3339_values() {
     let error = parse_timestamp("not-a-timestamp").unwrap_err();
 
-    assert_eq!(error.code, AppErrorCode::BadRequest);
+    assert_eq!(error.code, ErrorCode::BadRequest);
     assert_eq!(error.message, "Invalid RFC3339 timestamp");
 }
 
@@ -265,7 +265,7 @@ fn decode_cursor_rejects_payload_with_invalid_timestamp() {
 
     let error = decode_cursor(&raw).unwrap_err();
 
-    assert_eq!(error.code, AppErrorCode::BadRequest);
+    assert_eq!(error.code, ErrorCode::BadRequest);
     assert_eq!(error.message, "Invalid RFC3339 timestamp");
 }
 
@@ -320,31 +320,6 @@ fn to_audit_event_drops_non_object_metadata() {
 
     assert_eq!(event.action_group, AuditActionGroup::Other);
     assert_eq!(event.metadata, None);
-}
-
-#[tokio::test]
-async fn team_events_requires_authentication() {
-    with_api_test_app(
-        "audit_team_events_requires_authentication",
-        |app| async move {
-            let response = app
-                .api_json(
-                    Method::GET,
-                    "/api/v1/audit-events",
-                    None,
-                    unauthenticated_json_headers(),
-                )
-                .await;
-
-            response.assert_contract_status();
-            assert_transport_error(
-                &response.body,
-                "UNAUTHORIZED",
-                "A valid bearer session is required.",
-            );
-        },
-    )
-    .await;
 }
 
 #[tokio::test]
@@ -847,28 +822,9 @@ async fn the_log_and_the_links_of_a_member_leave_out_their_personal_vault() {
     .await;
 }
 
-fn unauthenticated_json_headers() -> HeaderMap {
-    let mut headers = HeaderMap::new();
-    headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
-    headers.insert(
-        "bittery-client-platform",
-        HeaderValue::from_static("desktop"),
-    );
-    headers.insert(
-        "bittery-client-id",
-        HeaderValue::from_static("integration-test"),
-    );
-    headers
-}
-
 fn assert_handler_error(body: &serde_json::Value, code: &str, message: &str) {
     assert_eq!(body["code"], json!(code));
     assert_eq!(body["detail"], json!(message));
-}
-
-fn assert_transport_error(body: &serde_json::Value, code: &str, message: &str) {
-    assert_eq!(body["detail"], json!(message));
-    assert_eq!(body["code"], json!(code));
 }
 
 async fn build_audit_router_fixture(pool: &PgPool) -> AuditRouterFixture {

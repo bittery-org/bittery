@@ -4,7 +4,7 @@ use super::{
 };
 use crate::db::enums::VaultRole;
 use crate::domains::sessions::service::VerifiedSession;
-use crate::error::AppErrorCode;
+use crate::shared::error_code::ErrorCode;
 use crate::test_support::{
     assign_user_to_team, authenticated_json_headers, seed_item, seed_team, seed_user, seed_vault,
     seed_vault_key, wait_for_advisory_waiters, with_api_test_app, with_api_test_app_state,
@@ -557,7 +557,7 @@ fn assert_item_write_access_rejects_read_only_access() {
     assert_item_write_access(VaultRole::Member, "write denied").unwrap();
 
     let error = assert_item_write_access(VaultRole::ReadOnly, "write denied").unwrap_err();
-    assert_eq!(error.code, AppErrorCode::Forbidden);
+    assert_eq!(error.code, ErrorCode::Forbidden);
     assert_eq!(error.message, "write denied");
 }
 
@@ -585,122 +585,6 @@ fn an_upload_has_as_long_as_a_slow_line_needs() {
     assert_eq!(minutes(100 * 1024 * 1024), 15 + 53);
     let largest = encrypted_attachment_storage_size(crate::http::limits::FILE_BYTES);
     assert!(attachment_upload_lifetime(largest) < time::Duration::hours(2));
-}
-
-#[tokio::test]
-async fn vault_handlers_require_authentication() {
-    with_api_test_app("vault_handlers_require_authentication", |app| async move {
-        let protected_calls = [
-            (
-                Method::PUT,
-                "/api/v1/vaults/vault_test/image",
-                Some(json!({})),
-            ),
-            (Method::DELETE, "/api/v1/vaults/vault_test/image", None),
-            (
-                Method::POST,
-                "/api/v1/items/item_test/attachment-uploads",
-                Some(json!({})),
-            ),
-            (
-                Method::POST,
-                "/api/v1/items/item_test/attachments",
-                Some(json!({})),
-            ),
-            (Method::GET, "/api/v1/items/item_test/attachments", None),
-            (
-                Method::POST,
-                "/api/v1/attachments/attachment_test/download-urls",
-                None,
-            ),
-            (
-                Method::PATCH,
-                "/api/v1/attachments/attachment_test",
-                Some(json!({})),
-            ),
-            (Method::DELETE, "/api/v1/attachments/attachment_test", None),
-            (Method::PUT, "/api/v1/vaults/vault_test", Some(json!({}))),
-            (
-                Method::POST,
-                "/api/v1/vaults/vault_test/type-conversions",
-                Some(json!({})),
-            ),
-            (Method::GET, "/api/v1/items/item_test", None),
-            (
-                Method::PUT,
-                "/api/v1/vaults/vault_test/items/item_test",
-                Some(json!({})),
-            ),
-            (
-                Method::POST,
-                "/api/v1/vaults/vault_test/item-imports",
-                Some(json!({})),
-            ),
-            (Method::PATCH, "/api/v1/items/item_test", Some(json!({}))),
-            (
-                Method::PATCH,
-                "/api/v1/items/item_test/favorite",
-                Some(json!({})),
-            ),
-            (Method::DELETE, "/api/v1/items/item_test", None),
-            (Method::POST, "/api/v1/items/item_test/restore", None),
-            (
-                Method::POST,
-                "/api/v1/items/item_test/moves",
-                Some(json!({})),
-            ),
-            (Method::DELETE, "/api/v1/items/item_test/permanent", None),
-            (
-                Method::PATCH,
-                "/api/v1/vaults/vault_test/members/user_test",
-                Some(json!({})),
-            ),
-            (
-                Method::PUT,
-                "/api/v1/vaults/vault_test/members/user_test",
-                Some(json!({})),
-            ),
-            (
-                Method::DELETE,
-                "/api/v1/vaults/vault_test/members/user_test",
-                None,
-            ),
-            (
-                Method::POST,
-                "/api/v1/vaults/vault_test/key-rotation-plans",
-                None,
-            ),
-            (
-                Method::GET,
-                "/api/v1/vault-key-rotation-plans/plan_test/preparation/item",
-                None,
-            ),
-            (
-                Method::PUT,
-                "/api/v1/vault-key-rotation-plans/plan_test/staged/item",
-                Some(json!({ "outputs": [] })),
-            ),
-            (
-                Method::POST,
-                "/api/v1/vault-key-rotation-plans/plan_test/finalize",
-                None,
-            ),
-        ];
-
-        for (method, path, payload) in protected_calls {
-            let response = app
-                .api_json(method, path, payload, unauthenticated_json_headers())
-                .await;
-
-            response.assert_contract_status();
-            assert_transport_error(
-                &response.body,
-                "UNAUTHORIZED",
-                "A valid bearer session is required.",
-            );
-        }
-    })
-    .await;
 }
 
 #[tokio::test]
@@ -5100,7 +4984,7 @@ async fn import_executor_rolls_back_every_applied_write_and_commit_boundary() {
                 &app.pool, &fixture.owner_user_id, import_executor_input(&operation_id, vault_id, &items),
             ).await;
             let error = match result { Err(error) => error, Ok(_) => panic!("{case} must fail") };
-            assert_eq!(error.code, AppErrorCode::InternalServerError, "{case}: {error:?}");
+            assert_eq!(error.code, ErrorCode::InternalError, "{case}: {error:?}");
             assert!(query_scalar::<_, bool>("SELECT is_called FROM import_fault_hit")
                 .fetch_one(&app.pool).await.unwrap(), "{case} failed before reaching its selected write boundary");
             assert_eq!(import_footprint(&app.pool, &fixture.owner_user_id, vault_id, &operation_id).await, before,

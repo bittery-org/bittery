@@ -44,7 +44,7 @@ pub(crate) use former_members::{hide_former_member, FormerVaultMember};
 pub(crate) use items::{
     apply_create_item, apply_move_item, apply_permanently_delete_item, apply_restore_item,
     apply_set_item_favorite, apply_trash_item, apply_update_item, execute_import_items_operation,
-    get_vault_item,
+    get_vault_item, insert_item_audit_log,
 };
 pub(crate) use members::{
     add_vault_member, announce_changed_member, dismiss_waiting_member, remove_vault_member,
@@ -83,8 +83,32 @@ pub(crate) struct CreateItemEffectInput {
 /// proved one closed reason it never will. Anything else is an infrastructure failure and leaves
 /// through `Err`, where it retains nothing.
 pub(crate) enum ItemEffect {
-    Applied { item_id: String, version: i32 },
-    Rejected(OperationRejectionCode),
+    Applied {
+        item_id: String,
+        version: i32,
+    },
+    /// The Vault that refused it, if there is one. Its log says so.
+    Rejected {
+        vault_id: Option<String>,
+        code: OperationRejectionCode,
+    },
+}
+
+impl ItemEffect {
+    /// Nothing that the User may know of is behind this ID, so no Vault has to log it.
+    fn rejected(code: OperationRejectionCode) -> Self {
+        Self::Rejected {
+            vault_id: None,
+            code,
+        }
+    }
+
+    fn rejected_by(vault_id: &str, code: OperationRejectionCode) -> Self {
+        Self::Rejected {
+            vault_id: Some(vault_id.to_owned()),
+            code,
+        }
+    }
 }
 
 pub(crate) struct UpdateItemEffectInput {

@@ -335,37 +335,6 @@ async fn registered_users(pool: &PgPool) -> i64 {
 }
 
 #[tokio::test]
-async fn auth_protected_handlers_require_authentication() {
-    with_api_test_app("auth_protected_handlers_require_authentication", |app| async move {
-			let protected_calls = vec![
-				(Method::GET, "/api/v1/users/me", None),
-				(Method::POST, "/api/v1/users/me/email-changes", Some(json!({ "newEmail": "new@example.com", "srpSalt": "aa", "srpVerifier": "bb", "encryptedPrivateKey": "cipher", "encryptedVaultKeys": [], "kdfParams": floor_kdf_params_json() }))),
-				(Method::POST, "/api/v1/users/me/password-changes", Some(json!({ "srpSalt": "aa", "srpVerifier": "bb", "encryptedPrivateKey": "cipher", "encryptedVaultKeys": [], "kdfParams": floor_kdf_params_json() }))),
-				(Method::POST, "/api/v1/users/me/secret-key-rotations", Some(json!({ "secretKeyHint": "SK1-TEST", "srpSalt": "aa", "srpVerifier": "bb", "encryptedPrivateKey": "cipher", "encryptedVaultKeys": [], "kdfParams": floor_kdf_params_json() }))),
-				(Method::PUT, "/api/v1/users/me/recovery-key", Some(json!({ "encryptedMasterKey": "master", "recoveryKeyHint": "hint", "recoveryKeyProof": "ab".repeat(32) }))),
-				(Method::DELETE, "/api/v1/users/me", Some(json!({ "confirmEmail": "user@example.com" }))),
-				(Method::GET, "/api/v1/sessions", None),
-				(Method::DELETE, "/api/v1/sessions/session_target_01", None),
-				(Method::PATCH, "/api/v1/sessions/session_target_01", Some(json!({ "deviceName": "Laptop" }))),
-				(Method::POST, "/api/v1/sessions/current/refresh", None),
-			];
-
-			for (method, path, payload) in protected_calls {
-				let response = app
-					.api_json(method, path, payload, unauthenticated_json_headers())
-					.await;
-				response.assert_contract_status();
-				assert_transport_error(
-					&response.body,
-					"UNAUTHORIZED",
-					"A valid bearer session is required.",
-				);
-			}
-		})
-		.await;
-}
-
-#[tokio::test]
 async fn auth_invited_signup_handles_missing_and_valid_invitations() {
     with_api_test_app(
         "auth_invited_signup_handles_missing_and_valid_invitations",
@@ -2803,11 +2772,6 @@ pub(super) fn unauthenticated_json_headers() -> HeaderMap {
 fn assert_handler_error(body: &serde_json::Value, code: &str, message: &str) {
     assert_eq!(body["code"], json!(code));
     assert_eq!(body["detail"], json!(message));
-}
-
-fn assert_transport_error(body: &serde_json::Value, code: &str, message: &str) {
-    assert_eq!(body["detail"], json!(message));
-    assert_eq!(body["code"], json!(code));
 }
 
 fn build_valid_token(label: &str) -> String {

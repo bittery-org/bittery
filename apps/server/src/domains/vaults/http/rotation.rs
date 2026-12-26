@@ -1,3 +1,4 @@
+use crate::shared::error_code::ErrorCode;
 use std::str::FromStr;
 
 use axum::{
@@ -6,7 +7,7 @@ use axum::{
     Json,
 };
 use serde::Deserialize;
-use utoipa::{IntoResponses, ToSchema};
+use utoipa::ToSchema;
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{
@@ -17,81 +18,13 @@ use crate::{
         vaults::rotation::{self, PreparationPage, RotationPlan, RotationResult, StagedOutput},
     },
     http::{
-        dto::ProblemDetails,
         error::ApiError,
-        error_code::ErrorCode,
         extractors::{ApiJson, AuthenticatedRequest},
         limits::ITEM_CIPHERTEXT_BYTES,
     },
     shared::rate_limit::{key_rotation_limit, SCOPE_KEY_ROTATION_USER},
     AppState,
 };
-
-#[derive(IntoResponses)]
-#[allow(dead_code)]
-enum RotationErrorResponses {
-    #[response(
-        status = 400,
-        description = "Bad request",
-        content_type = "application/problem+json"
-    )]
-    BadRequest(ProblemDetails),
-    #[response(
-        status = 401,
-        description = "Authentication required",
-        content_type = "application/problem+json"
-    )]
-    Unauthorized(ProblemDetails),
-    #[response(
-        status = 403,
-        description = "Forbidden",
-        content_type = "application/problem+json"
-    )]
-    Forbidden(ProblemDetails),
-    #[response(
-        status = 404,
-        description = "Not found",
-        content_type = "application/problem+json"
-    )]
-    NotFound(ProblemDetails),
-    #[response(
-        status = 409,
-        description = "The plan is stale or completed, or an output conflicts with an earlier upload",
-        content_type = "application/problem+json"
-    )]
-    Conflict(ProblemDetails),
-    #[response(
-        status = 413,
-        description = "Payload too large",
-        content_type = "application/problem+json"
-    )]
-    PayloadTooLarge(ProblemDetails),
-    #[response(
-        status = 415,
-        description = "Unsupported media type",
-        content_type = "application/problem+json"
-    )]
-    UnsupportedMediaType(ProblemDetails),
-    #[response(
-        status = 422,
-        description = "JSON body does not match the request schema",
-        content_type = "application/problem+json"
-    )]
-    Unprocessable(ProblemDetails),
-    #[response(
-        status = 429,
-        description = "Too many new plans",
-        content_type = "application/problem+json",
-        headers(("Retry-After" = String, description = "Seconds before retrying"))
-    )]
-    RateLimited(ProblemDetails),
-    #[response(
-        status = 500,
-        description = "Internal error",
-        content_type = "application/problem+json"
-    )]
-    Internal(ProblemDetails),
-}
 
 /// Several Items of the largest size fit into one request.
 const STAGE_BODY_LIMIT_BYTES: usize = 8 * ITEM_CIPHERTEXT_BYTES as usize;
@@ -112,10 +45,10 @@ struct StageRequest {
 
 fn kind(value: &str) -> Result<VaultKeyRotationManifestKind, ApiError> {
     VaultKeyRotationManifestKind::from_str(value)
-        .map_err(|_| ApiError::bad_request(ErrorCode::InvalidRequest, "Unknown record kind"))
+        .map_err(|_| ApiError::new(ErrorCode::InvalidRequest, "Unknown record kind"))
 }
 
-#[utoipa::path(post, path="/vaults/{vaultId}/key-rotation-plans", operation_id="createVaultKeyRotationPlan", tag="vault-key-rotation", params(("vaultId"=String,Path)), responses((status=200, body=RotationPlan), RotationErrorResponses))]
+#[utoipa::path(post, path="/vaults/{vaultId}/key-rotation-plans", operation_id="createVaultKeyRotationPlan", tag="vault-key-rotation", params(("vaultId"=String,Path)), responses((status=200, body=RotationPlan)))]
 async fn create(
     State(state): State<AppState>,
     auth: AuthenticatedRequest,
@@ -133,7 +66,7 @@ async fn create(
     ))
 }
 
-#[utoipa::path(get, path="/vault-key-rotation-plans/{planId}/preparation/{kind}", operation_id="getVaultKeyRotationPreparationPage", tag="vault-key-rotation", params(("planId"=String, Path),("kind"=String, Path),("cursor"=Option<String>, Query),("limit"=Option<usize>, Query)), responses((status=200, body=PreparationPage), RotationErrorResponses))]
+#[utoipa::path(get, path="/vault-key-rotation-plans/{planId}/preparation/{kind}", operation_id="getVaultKeyRotationPreparationPage", tag="vault-key-rotation", params(("planId"=String, Path),("kind"=String, Path),("cursor"=Option<String>, Query),("limit"=Option<usize>, Query)), responses((status=200, body=PreparationPage)))]
 async fn page(
     State(state): State<AppState>,
     auth: AuthenticatedRequest,
@@ -153,7 +86,7 @@ async fn page(
     ))
 }
 
-#[utoipa::path(put, path="/vault-key-rotation-plans/{planId}/staged/{kind}", operation_id="stageVaultKeyRotationOutputs", tag="vault-key-rotation", params(("planId"=String,Path),("kind"=String,Path)), request_body=StageRequest, responses((status=204), RotationErrorResponses))]
+#[utoipa::path(put, path="/vault-key-rotation-plans/{planId}/staged/{kind}", operation_id="stageVaultKeyRotationOutputs", tag="vault-key-rotation", params(("planId"=String,Path),("kind"=String,Path)), request_body=StageRequest, responses((status=204)))]
 async fn stage(
     State(state): State<AppState>,
     auth: AuthenticatedRequest,
@@ -171,7 +104,7 @@ async fn stage(
     Ok(StatusCode::NO_CONTENT)
 }
 
-#[utoipa::path(post, path="/vault-key-rotation-plans/{planId}/finalize", operation_id="finalizeVaultKeyRotationPlan", tag="vault-key-rotation", params(("planId"=String,Path)), responses((status=200, description="The key is replaced. Repeating the request returns the same result", body=RotationResult), RotationErrorResponses))]
+#[utoipa::path(post, path="/vault-key-rotation-plans/{planId}/finalize", operation_id="finalizeVaultKeyRotationPlan", tag="vault-key-rotation", params(("planId"=String,Path)), responses((status=200, description="The key is replaced. Repeating the request returns the same result", body=RotationResult)))]
 async fn finalize(
     State(state): State<AppState>,
     auth: AuthenticatedRequest,

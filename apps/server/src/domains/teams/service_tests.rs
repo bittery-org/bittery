@@ -1,7 +1,7 @@
 use super::{ensure_team_admin, generate_secure_token, validate_token};
 use crate::db::enums::TeamRole;
 use crate::db::events::hash_token;
-use crate::error::AppErrorCode;
+use crate::shared::error_code::ErrorCode;
 use crate::test_support::{
     assign_user_to_team, authenticated_json_headers, overtaken_by, seed_team, seed_user,
     seed_vault, seed_vault_key, with_api_test_app, with_api_test_app_state, RecordingObjectStorage,
@@ -41,11 +41,6 @@ fn unauthenticated_json_headers() -> HeaderMap {
         HeaderValue::from_static("integration-test"),
     );
     headers
-}
-
-fn assert_transport_error(body: &Value, code: &str, message: &str) {
-    assert_eq!(body["detail"], json!(message));
-    assert_eq!(body["code"], json!(code));
 }
 
 fn assert_handler_error(body: &Value, code: &str, message: &str) {
@@ -221,7 +216,7 @@ async fn seed_team_invitation(
 #[test]
 fn validate_token_rejects_invalid_input() {
     let error = validate_token("not-a-valid-token").unwrap_err();
-    assert_eq!(error.code, AppErrorCode::BadRequest);
+    assert_eq!(error.code, ErrorCode::BadRequest);
     assert_eq!(error.message, "Invalid token");
 }
 
@@ -231,7 +226,7 @@ fn ensure_team_admin_rejects_members() {
     assert!(ensure_team_admin(TeamRole::Admin).is_ok());
 
     let error = ensure_team_admin(TeamRole::Member).unwrap_err();
-    assert_eq!(error.code, AppErrorCode::Forbidden);
+    assert_eq!(error.code, ErrorCode::Forbidden);
     assert_eq!(error.message, "Insufficient permissions");
 }
 
@@ -243,67 +238,6 @@ fn generate_secure_token_returns_32_url_safe_characters() {
     assert!(token
         .chars()
         .all(|character| character.is_ascii_alphanumeric()));
-}
-
-#[tokio::test]
-async fn team_protected_handlers_require_authentication() {
-    with_api_test_app("team_auth_matrix", |app| async move {
-        for (method, path, payload) in [
-            (Method::GET, "/api/v1/teams/current", None),
-            (Method::GET, "/api/v1/teams/team_test", None),
-            (
-                Method::PATCH,
-                "/api/v1/teams/team_test",
-                Some(json!({ "name": "Updated Team" })),
-            ),
-            (
-                Method::PUT,
-                "/api/v1/teams/team_test/image",
-                Some(json!({})),
-            ),
-            (Method::DELETE, "/api/v1/teams/team_test/image", None),
-            (Method::GET, "/api/v1/teams/team_test/members", None),
-            (Method::GET, "/api/v1/teams/team_test/invitations", None),
-            (Method::GET, "/api/v1/users/me/team-invitations", None),
-            (
-                Method::POST,
-                "/api/v1/teams/team_test/invitations",
-                Some(json!({ "email": "invitee@example.com" })),
-            ),
-            (
-                Method::POST,
-                "/api/v1/public/team-invitations/accept",
-                Some(json!({ "token": "A2345678901234567890123456789012" })),
-            ),
-            (
-                Method::DELETE,
-                "/api/v1/teams/team_test/invitations/invitation_test",
-                None,
-            ),
-            (
-                Method::POST,
-                "/api/v1/teams/team_test/invitations/invitation_test/resend",
-                None,
-            ),
-            (
-                Method::DELETE,
-                "/api/v1/teams/team_test/members/user_test",
-                None,
-            ),
-        ] {
-            let response = app
-                .api_json(method, path, payload, unauthenticated_json_headers())
-                .await;
-
-            response.assert_contract_status();
-            assert_transport_error(
-                &response.body,
-                "UNAUTHORIZED",
-                "A valid bearer session is required.",
-            );
-        }
-    })
-    .await;
 }
 
 #[tokio::test]

@@ -132,10 +132,6 @@ fn key_schemas_publish_their_named_limits() {
         SUPPORTED_MAJORS as u64
     );
     assert_eq!(
-        schemas["ProblemDetails"]["properties"]["errors"]["maxItems"],
-        MAX_BATCH_ITEMS as u64
-    );
-    assert_eq!(
         schemas["CreateItemBody"]["properties"]["encryptedData"]["maxLength"],
         ITEM_CIPHERTEXT_BYTES
     );

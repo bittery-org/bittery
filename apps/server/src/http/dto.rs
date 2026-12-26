@@ -5,7 +5,7 @@ use utoipa::{IntoParams, ToSchema};
 
 use crate::{domains, shapes::success_shape};
 
-use super::error_code::ErrorCode;
+use crate::shared::error_code::ErrorCode;
 
 pub use super::limits::{
     BULK_IMPORT_BYTES, BULK_IMPORT_ITEMS, DEFAULT_AUDIT_EVENTS, DEFAULT_PAGE_SIZE,
@@ -254,16 +254,6 @@ pub struct ProblemDetails {
     pub instance: String,
     pub request_id: String,
     pub retryable: bool,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    #[schema(max_items = 100)]
-    pub errors: Vec<ProblemFieldError>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct ProblemFieldError {
-    pub pointer: String,
-    pub code: String,
 }
 
 // The bare acknowledgement every "nothing else to report" endpoint returns. utoipa keys components
@@ -283,10 +273,7 @@ mod tests {
     use serde::Deserialize;
     use serde_json::json;
 
-    use super::{
-        ApiMetadata, DecimalString, ErrorCode, PageRequest, PatchField, ProblemDetails,
-        ProblemFieldError,
-    };
+    use super::{ApiMetadata, DecimalString, ErrorCode, PageRequest, PatchField, ProblemDetails};
 
     /// Strangers may ask for this, so whoever adds something here tells everybody.
     #[test]
@@ -321,35 +308,27 @@ mod tests {
     #[test]
     fn problem_details_use_the_stable_wire_shape() {
         let problem = ProblemDetails {
-            problem_type: "https://bittery.com/problems/version-conflict".to_string(),
-            title: "Version conflict".to_string(),
-            status: 412,
-            code: ErrorCode::VersionConflict,
-            detail: "The item changed after it was loaded.".to_string(),
+            problem_type: "https://bittery.com/problems/operation-id-reused".to_string(),
+            title: "Unprocessable request".to_string(),
+            status: 422,
+            code: ErrorCode::OperationIdReused,
+            detail: "This Operation ID belongs to another request.".to_string(),
             instance: "urn:bittery:request:request-1".to_string(),
             request_id: "request-1".to_string(),
             retryable: false,
-            errors: vec![ProblemFieldError {
-                pointer: "/expectedVersion".to_string(),
-                code: "STALE_VERSION".to_string(),
-            }],
         };
 
         assert_eq!(
             serde_json::to_value(problem).expect("problem details should serialize"),
             json!({
-                "type": "https://bittery.com/problems/version-conflict",
-                "title": "Version conflict",
-                "status": 412,
-                "code": "VERSION_CONFLICT",
-                "detail": "The item changed after it was loaded.",
+                "type": "https://bittery.com/problems/operation-id-reused",
+                "title": "Unprocessable request",
+                "status": 422,
+                "code": "OPERATION_ID_REUSED",
+                "detail": "This Operation ID belongs to another request.",
                 "instance": "urn:bittery:request:request-1",
                 "requestId": "request-1",
                 "retryable": false,
-                "errors": [{
-                    "pointer": "/expectedVersion",
-                    "code": "STALE_VERSION",
-                }],
             })
         );
     }

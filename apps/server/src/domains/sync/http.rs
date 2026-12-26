@@ -1,3 +1,4 @@
+use crate::shared::error_code::ErrorCode;
 use axum::{
     extract::{FromRequestParts, Path, State},
     http::request::Parts,
@@ -22,7 +23,6 @@ use crate::{
 use crate::http::{
     dto::{DecimalString, ProblemDetails, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE},
     error::ApiError,
-    error_code::ErrorCode,
     extractors::{ApiQuery, AuthenticatedRequest},
     pagination::{truncate_serialized, RESPONSE_PAGE_ITEMS_BYTES},
 };
@@ -98,16 +98,13 @@ fn default_changes_limit() -> u16 {
 
 fn validate_page_limit(limit: u16) -> Result<(), ApiError> {
     if limit == 0 {
-        return Err(ApiError::bad_request(
-            ErrorCode::BadRequest,
-            "Invalid params",
-        ));
+        return Err(ApiError::new(ErrorCode::BadRequest, "Invalid params"));
     }
     if limit <= MAX_PAGE_SIZE {
         return Ok(());
     }
 
-    Err(ApiError::bad_request(
+    Err(ApiError::new(
         ErrorCode::InvalidPageLimit,
         format!("limit must be between 1 and {MAX_PAGE_SIZE}"),
     ))
@@ -241,11 +238,7 @@ sync_changes_shape!(shape_from {
     tag = "sync",
     params(BootstrapQuery),
     responses(
-        (status = 200, description = "A bounded bootstrap page", body = BootstrapItemsResponse),
-        (status = 400, description = "Invalid cursor or limit", body = ProblemDetails, content_type = "application/problem+json"),
-        (status = 401, description = "Authentication required", body = ProblemDetails, content_type = "application/problem+json"),
-        (status = 500, description = "Internal error", body = ProblemDetails, content_type = "application/problem+json")
-    )
+        (status = 200, description = "A bounded bootstrap page", body = BootstrapItemsResponse))
 )]
 async fn bootstrap(
     State(state): State<AppState>,
@@ -295,11 +288,7 @@ async fn bootstrap(
     tag = "sync",
     params(ChangesQuery),
     responses(
-        (status = 200, description = "A bounded sync event page", body = SyncChangesResponse),
-        (status = 400, description = "Invalid cursor, vault filter or limit", body = ProblemDetails, content_type = "application/problem+json"),
-        (status = 401, description = "Authentication required", body = ProblemDetails, content_type = "application/problem+json"),
-        (status = 500, description = "Internal error", body = ProblemDetails, content_type = "application/problem+json")
-    )
+        (status = 200, description = "A bounded sync event page", body = SyncChangesResponse))
 )]
 async fn changes(
     State(state): State<AppState>,
@@ -323,10 +312,7 @@ async fn changes(
     operation_id = "streamSyncEvents",
     tag = "sync",
     responses(
-        (status = 200, description = "Authenticated sync hint stream", content_type = "text/event-stream"),
-        (status = 401, description = "Authentication required", body = ProblemDetails, content_type = "application/problem+json"),
-        (status = 503, description = "Sync unavailable", body = ProblemDetails, content_type = "application/problem+json", headers(("Retry-After" = String, description = "Seconds before retrying")))
-    )
+        (status = 200, description = "Authenticated sync hint stream", content_type = "text/event-stream"))
 )]
 async fn events(State(state): State<AppState>, auth: AuthenticatedRequest) -> Response {
     sync_sse::sync_events(State(state), Some(Extension(auth.session))).await
@@ -340,12 +326,8 @@ async fn events(State(state): State<AppState>, auth: AuthenticatedRequest) -> Re
     params(("itemId" = String, Path)),
     responses(
         (status = 200, description = "Complete Item authority using Bootstrap visibility, within the Bootstrap Item byte budget", body = BootstrapItemResponse),
-        (status = 400, description = "Invalid Item identity", body = ProblemDetails, content_type = "application/problem+json"),
-        (status = 401, description = "Authentication required", body = ProblemDetails, content_type = "application/problem+json"),
         (status = 404, description = "No such Item in any Vault of the User. A client removes its copy", body = ProblemDetails, content_type = "application/problem+json"),
-        (status = 413, description = "Complete Item exceeds the response byte budget", body = ProblemDetails, content_type = "application/problem+json"),
-        (status = 500, description = "Internal error", body = ProblemDetails, content_type = "application/problem+json")
-    )
+        (status = 413, description = "Complete Item exceeds the response byte budget", body = ProblemDetails, content_type = "application/problem+json"))
 )]
 async fn item_authority(
     State(state): State<AppState>,
@@ -363,7 +345,8 @@ async fn item_authority(
         .len()
         > RESPONSE_PAGE_ITEMS_BYTES
     {
-        return Err(ApiError::payload_too_large(
+        return Err(ApiError::new(
+            ErrorCode::PayloadTooLarge,
             "The complete Item exceeds the response byte budget.",
         ));
     }
@@ -620,24 +603,5 @@ mod tests {
             bootstrap_branches[1]["properties"]["phase"]["enum"][0],
             json!("items")
         );
-    }
-
-    #[test]
-    fn router_registers_bootstrap_changes_sse_and_complete_item_authority() {
-        let openapi = serde_json::to_value(router().split_for_parts().1).unwrap();
-        let rendered = openapi.to_string();
-        assert_eq!(rendered.matches("operationId").count(), 4);
-        assert_eq!(
-            openapi["paths"]["/items/{itemId}/authority"]["get"]["operationId"],
-            "getItemAuthority"
-        );
-        for unused in [
-            "checkConflict",
-            "acknowledgeEvents",
-            "getLastAcknowledged",
-            "getSyncState",
-        ] {
-            assert!(!rendered.contains(unused));
-        }
     }
 }

@@ -120,7 +120,7 @@ async fn nobody_is_asked_without_encryption_before_the_person_agrees() {
 async fn a_closed_server_is_a_bittery_that_wants_its_whole_address() {
     let closed = json!({
         "code": "SERVER_CLOSED", "status": 403, "title": "", "detail": "", "instance": "",
-        "requestId": "", "retryable": false, "type": "", "errors": [],
+        "requestId": "", "retryable": false, "type": "",
     });
     let closed = json!({
         "type": "completed", "status": 403,

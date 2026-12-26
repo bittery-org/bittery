@@ -1,6 +1,6 @@
 use super::*;
 
-#[utoipa::path(put, path = "/vaults/{vaultId}", operation_id = "createVault", tag = "vaults", params(("vaultId" = String, Path), ("Idempotency-Key" = String, Header, description = "Required stable Operation ID")), request_body = CreateVaultBody, responses((status = 200, description = "Retained semantic outcome", body = crate::domains::operations::OperationOutcome), VaultErrorResponses))]
+#[utoipa::path(put, path = "/vaults/{vaultId}", operation_id = "createVault", tag = "vaults", params(("vaultId" = String, Path), ("Idempotency-Key" = String, Header, description = "Required stable Operation ID")), request_body = CreateVaultBody, responses((status = 200, description = "Retained semantic outcome", body = crate::domains::operations::OperationOutcome)))]
 pub(super) async fn create_vault(
     State(state): State<AppState>,
     auth: AuthenticatedRequest,
@@ -34,7 +34,7 @@ pub(super) async fn create_vault(
     crate::domains::operations::http::answer(&state, result)
 }
 
-#[utoipa::path(post, path = "/vaults/{vaultId}/metadata-updates", operation_id = "updateVaultMetadata", tag = "vaults", params(("vaultId" = String, Path), ("Idempotency-Key" = String, Header, description = "Required stable Operation ID")), request_body = VaultMetadataUpdateBody, responses((status = 200, description = "Retained semantic outcome", body = crate::domains::operations::OperationOutcome), (status = 409, description = "Current authority changed; retry the same Operation", body = ProblemDetails, content_type = "application/problem+json"), ItemOperationErrorResponses))]
+#[utoipa::path(post, path = "/vaults/{vaultId}/metadata-updates", operation_id = "updateVaultMetadata", tag = "vaults", params(("vaultId" = String, Path), ("Idempotency-Key" = String, Header, description = "Required stable Operation ID")), request_body = VaultMetadataUpdateBody, responses((status = 200, description = "Retained semantic outcome", body = crate::domains::operations::OperationOutcome), (status = 409, description = "Current authority changed; retry the same Operation", body = ProblemDetails, content_type = "application/problem+json")))]
 pub(super) async fn update_vault_metadata(
     State(state): State<AppState>,
     auth: AuthenticatedRequest,
@@ -65,7 +65,7 @@ pub(super) async fn update_vault_metadata(
     crate::domains::operations::http::answer(&state, result)
 }
 
-#[utoipa::path(post, path = "/vaults/{vaultId}/deletions", operation_id = "deleteVaultOperation", tag = "vaults", params(("vaultId" = String, Path), ("Idempotency-Key" = String, Header, description = "Required stable Operation ID")), request_body = VaultDeletionBody, responses((status = 200, description = "Retained semantic outcome", body = crate::domains::operations::OperationOutcome), (status = 409, description = "Current authority changed; retry the same Operation", body = ProblemDetails, content_type = "application/problem+json"), ItemOperationErrorResponses))]
+#[utoipa::path(post, path = "/vaults/{vaultId}/deletions", operation_id = "deleteVaultOperation", tag = "vaults", params(("vaultId" = String, Path), ("Idempotency-Key" = String, Header, description = "Required stable Operation ID")), request_body = VaultDeletionBody, responses((status = 200, description = "Retained semantic outcome", body = crate::domains::operations::OperationOutcome), (status = 409, description = "Current authority changed; retry the same Operation", body = ProblemDetails, content_type = "application/problem+json")))]
 pub(super) async fn delete_vault_operation(
     State(state): State<AppState>,
     auth: AuthenticatedRequest,
@@ -94,7 +94,7 @@ pub(super) async fn delete_vault_operation(
     crate::domains::operations::http::answer(&state, result)
 }
 
-#[utoipa::path(post, path = "/vaults/{vaultId}/type-conversions", operation_id = "convertVaultType", tag = "vaults", params(("vaultId" = String, Path)), request_body = ConvertVaultBody, responses((status = 200, description = "Success", body = SuccessResponse), VaultErrorResponses))]
+#[utoipa::path(post, path = "/vaults/{vaultId}/type-conversions", operation_id = "convertVaultType", tag = "vaults", params(("vaultId" = String, Path)), request_body = ConvertVaultBody, responses((status = 200, description = "Success", body = SuccessResponse)))]
 pub(super) async fn convert_vault(
     State(state): State<AppState>,
     auth: AuthenticatedRequest,
@@ -115,7 +115,7 @@ pub(super) async fn convert_vault(
     Ok(Json(result.into()))
 }
 
-#[utoipa::path(put, path = "/vaults/{vaultId}/image", operation_id = "setVaultImage", tag = "vaults", params(("vaultId" = String, Path)), request_body(description = "A JPEG, PNG, WebP, GIF or AVIF picture of at most 2 MiB", content(("application/octet-stream"))), responses((status = 200, description = "Success", body = SuccessResponse), (status = 413, description = "Picture too large", body = ProblemDetails, content_type = "application/problem+json"), VaultErrorResponses))]
+#[utoipa::path(put, path = "/vaults/{vaultId}/image", operation_id = "setVaultImage", tag = "vaults", params(("vaultId" = String, Path)), request_body(description = "A JPEG, PNG, WebP, GIF or AVIF picture of at most 2 MiB", content(("application/octet-stream"))), responses((status = 200, description = "Success", body = SuccessResponse)))]
 pub(super) async fn set_image(
     State(state): State<AppState>,
     auth: AuthenticatedRequest,
@@ -134,7 +134,7 @@ pub(super) async fn set_image(
     Ok(Json(result.into()))
 }
 
-#[utoipa::path(delete, path = "/vaults/{vaultId}/image", operation_id = "removeVaultImage", tag = "vaults", params(("vaultId" = String, Path)), responses((status = 200, description = "Success", body = SuccessResponse), VaultErrorResponses))]
+#[utoipa::path(delete, path = "/vaults/{vaultId}/image", operation_id = "removeVaultImage", tag = "vaults", params(("vaultId" = String, Path)), responses((status = 200, description = "Success", body = SuccessResponse)))]
 pub(super) async fn remove_image(
     State(state): State<AppState>,
     auth: AuthenticatedRequest,

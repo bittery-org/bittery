@@ -1,6 +1,6 @@
 use super::*;
 
-#[utoipa::path(put, path = "/vaults/{vaultId}/members/{userId}", operation_id = "addVaultMember", tag = "vault-members", params(("vaultId" = String, Path), ("userId" = String, Path)), request_body = AddVaultMemberBody, responses((status = 200, description = "Success", body = SuccessResponse), VaultErrorResponses))]
+#[utoipa::path(put, path = "/vaults/{vaultId}/members/{userId}", operation_id = "addVaultMember", tag = "vault-members", params(("vaultId" = String, Path), ("userId" = String, Path)), request_body = AddVaultMemberBody, responses((status = 200, description = "Success", body = SuccessResponse)))]
 pub(super) async fn add_member(
     State(state): State<AppState>,
     auth: AuthenticatedRequest,
@@ -24,7 +24,7 @@ pub(super) async fn add_member(
     Ok(Json(result.into()))
 }
 
-#[utoipa::path(patch, path = "/vaults/{vaultId}/members/{userId}", operation_id = "updateVaultMemberRole", tag = "vault-members", params(("vaultId" = String, Path), ("userId" = String, Path)), request_body(content = UpdateVaultMemberRoleBody, content_type = "application/merge-patch+json"), responses((status = 200, description = "Success", body = SuccessResponse), VaultErrorResponses))]
+#[utoipa::path(patch, path = "/vaults/{vaultId}/members/{userId}", operation_id = "updateVaultMemberRole", tag = "vault-members", params(("vaultId" = String, Path), ("userId" = String, Path)), request_body(content = UpdateVaultMemberRoleBody, content_type = "application/merge-patch+json"), responses((status = 200, description = "Success", body = SuccessResponse)))]
 pub(super) async fn update_member_role(
     State(state): State<AppState>,
     auth: AuthenticatedRequest,
@@ -46,7 +46,7 @@ pub(super) async fn update_member_role(
     Ok(Json(result.into()))
 }
 
-#[utoipa::path(delete, path = "/vaults/{vaultId}/members/{userId}", operation_id = "removeVaultMember", tag = "vault-members", params(("vaultId" = String, Path), ("userId" = String, Path)), responses((status = 200, description = "The member lost access and the vault is due for a new key", body = SuccessResponse), VaultErrorResponses))]
+#[utoipa::path(delete, path = "/vaults/{vaultId}/members/{userId}", operation_id = "removeVaultMember", tag = "vault-members", params(("vaultId" = String, Path), ("userId" = String, Path)), responses((status = 200, description = "The member lost access and the vault is due for a new key", body = SuccessResponse)))]
 pub(super) async fn remove_member(
     State(state): State<AppState>,
     auth: AuthenticatedRequest,
@@ -62,7 +62,7 @@ pub(super) async fn remove_member(
     Ok(Json(result.into()))
 }
 
-#[utoipa::path(delete, path = "/vaults/{vaultId}/waiting-members/{userId}", operation_id = "dismissWaitingVaultMember", tag = "vault-members", params(("vaultId" = String, Path), ("userId" = String, Path)), responses((status = 200, description = "The Vault no longer waits for this person", body = SuccessResponse), VaultErrorResponses))]
+#[utoipa::path(delete, path = "/vaults/{vaultId}/waiting-members/{userId}", operation_id = "dismissWaitingVaultMember", tag = "vault-members", params(("vaultId" = String, Path), ("userId" = String, Path)), responses((status = 200, description = "The Vault no longer waits for this person", body = SuccessResponse)))]
 pub(super) async fn dismiss_waiting_member(
     State(state): State<AppState>,
     auth: AuthenticatedRequest,
@@ -74,7 +74,7 @@ pub(super) async fn dismiss_waiting_member(
     Ok(Json(result.into()))
 }
 
-#[utoipa::path(delete, path = "/vaults/{vaultId}/former-members/{userId}", operation_id = "hideFormerVaultMember", tag = "vault-members", params(("vaultId" = String, Path), ("userId" = String, Path)), responses((status = 200, description = "Nobody who manages the Vault sees this person any more", body = SuccessResponse), VaultErrorResponses))]
+#[utoipa::path(delete, path = "/vaults/{vaultId}/former-members/{userId}", operation_id = "hideFormerVaultMember", tag = "vault-members", params(("vaultId" = String, Path), ("userId" = String, Path)), responses((status = 200, description = "Nobody who manages the Vault sees this person any more", body = SuccessResponse)))]
 pub(super) async fn hide_former_member(
     State(state): State<AppState>,
     auth: AuthenticatedRequest,

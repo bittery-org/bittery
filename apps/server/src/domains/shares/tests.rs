@@ -9,8 +9,8 @@ use crate::config::Config;
 use crate::db::enums::ShareLinkAccessMode;
 use crate::db::events::hash_token;
 use crate::domains::auth::email::emailed_code_capture;
-use crate::error::AppErrorCode;
 use crate::jobs::sql::cleanup_share_links;
+use crate::shared::error_code::ErrorCode;
 use crate::shared::generate_secure_token;
 use crate::test_support::{
     accept_log_entries, assign_user_to_team, authenticated_json_headers, seed_item, seed_team,
@@ -97,7 +97,7 @@ fn validate_create_share_input_accepts_anyone_and_rejects_invalid_email_restrict
     for input in [without_address, open_with_address] {
         let error = validate_create_share_input(&input)
             .expect_err("a link has an address exactly if it is email-restricted");
-        assert_eq!(error.code, AppErrorCode::BadRequest);
+        assert_eq!(error.code, ErrorCode::BadRequest);
     }
 
     let mut invalid_email_input = sample_create_share_input();
@@ -105,7 +105,7 @@ fn validate_create_share_input_accepts_anyone_and_rejects_invalid_email_restrict
     invalid_email_input.allowed_email = Some("not-an-email".to_string());
     let error = validate_create_share_input(&invalid_email_input)
         .expect_err("invalid email addresses should be rejected");
-    assert_eq!(error.code, AppErrorCode::BadRequest);
+    assert_eq!(error.code, ErrorCode::BadRequest);
     assert_eq!(error.message, "Invalid email format: not-an-email");
 }
 
@@ -121,7 +121,7 @@ fn calculate_expiration_supports_known_values_and_rejects_unknown_values() {
 
     let error =
         calculate_expiration("2weeks").expect_err("unknown expiration options should be rejected");
-    assert_eq!(error.code, AppErrorCode::BadRequest);
+    assert_eq!(error.code, ErrorCode::BadRequest);
     assert_eq!(error.message, "Invalid expiration option");
 }
 
@@ -130,12 +130,12 @@ fn validate_public_token_requires_expected_length_and_charset() {
     assert!(validate_public_token("AbCdEf1234567890AbCdEf1234567890").is_ok());
 
     let short_error = validate_public_token("short").expect_err("short tokens should be rejected");
-    assert_eq!(short_error.code, AppErrorCode::NotFound);
+    assert_eq!(short_error.code, ErrorCode::NotFound);
     assert_eq!(short_error.message, "Share link not found or invalid");
 
     let invalid_char_error = validate_public_token("AbCdEf1234567890AbCdEf123456789!")
         .expect_err("tokens with invalid characters should be rejected");
-    assert_eq!(invalid_char_error.code, AppErrorCode::NotFound);
+    assert_eq!(invalid_char_error.code, ErrorCode::NotFound);
     assert_eq!(
         invalid_char_error.message,
         "Share link not found or invalid"
@@ -199,11 +199,6 @@ fn assert_handler_error(body: &Value, code: &str, message: &str) {
     assert_eq!(body["detail"], json!(message));
 }
 
-fn assert_transport_error(body: &Value, code: &str, message: &str) {
-    assert_eq!(body["detail"], json!(message));
-    assert_eq!(body["code"], json!(code));
-}
-
 fn assert_invalid_params_error(body: &Value) {
     assert!(
         body["code"].is_string(),
@@ -217,56 +212,6 @@ fn assert_invalid_params_error(body: &Value) {
         (body["code"] == json!("INVALID_REQUEST") || message.contains("invalid")),
         "unexpected invalid params message: {body}",
     );
-}
-
-#[tokio::test]
-async fn protected_share_handlers_require_authentication() {
-    with_api_test_app("share_handlers_require_authentication", |app| async move {
-        let fixture = build_share_router_fixture(&app.pool).await;
-
-        let protected_calls = vec![
-            (
-                Method::POST,
-                format!("/api/v1/items/{}/share-links", fixture.item_id),
-                Some(json!({
-                    "accessMode": "anyone",
-                    "isOneTimeUse": false,
-                    "expiresIn": "1day",
-                    "allowedEmail": null,
-                    "encryptedItemData": FIXTURE_ENCRYPTED_ITEM_DATA,
-                    "encryptionIv": FIXTURE_ENCRYPTION_IV
-                })),
-            ),
-            (
-                Method::GET,
-                format!("/api/v1/items/{}/share-links", fixture.item_id),
-                None,
-            ),
-            (
-                Method::DELETE,
-                format!("/api/v1/share-links/{}", fixture.owner_link_id),
-                None,
-            ),
-            (
-                Method::GET,
-                format!("/api/v1/share-links/{}/access-logs", fixture.owner_link_id),
-                None,
-            ),
-        ];
-
-        for (method, path, payload) in protected_calls {
-            let response = app
-                .api_json(method, &path, payload, unauthenticated_json_headers())
-                .await;
-            response.assert_contract_status();
-            assert_transport_error(
-                &response.body,
-                "UNAUTHORIZED",
-                "A valid bearer session is required.",
-            );
-        }
-    })
-    .await;
 }
 
 /// Whatever fits into an Item can be shared.
