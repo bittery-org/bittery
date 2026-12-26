@@ -32,6 +32,7 @@
 		"build:web": "pnpm build:crypto-wasm && turbo -F web build",
 		"build:server": "cargo build --manifest-path apps/server/Cargo.toml --release",
 		"build:extension": "turbo -F extension build:release",
+		"generate:app-icons": "node scripts/generate-app-icons.mjs",
 		"build:crypto-wasm": "cd packages/crypto/core && ./build-wasm.sh",
 		"db:check": "node ./scripts/check-migrations.mjs",
 		"db:create": "node ./scripts/create-rust-migration.mjs",
