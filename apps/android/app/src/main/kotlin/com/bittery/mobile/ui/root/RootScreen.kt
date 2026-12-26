@@ -138,8 +138,8 @@ fun RootScreen(
 							onForgotten = model::startRecovery,
 						)
 					}
-				is Root.Main -> // Two of them are there at once while one goes and the other comes.
-					behind.SaveableStateProvider(shown.account.accountId) { if (instead != null) instead(shown) else MainScreen(graph, model, shown, places) }
+				is Root.Main -> // Two of them are there at once while one goes and the other comes. Once it is locked, nothing of it fades out.
+					if (root is Root.Main) behind.SaveableStateProvider(shown.account.accountId) { if (instead != null) instead(shown) else MainScreen(graph, model, shown, places) }
 			}
 		}
 		// In the moment of coming back, before Core has looked at the clock.
