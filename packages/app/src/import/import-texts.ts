@@ -72,10 +72,13 @@ export function warningText(warning: ImportWarning, m: Messages): string {
 			return m.vaults_import_warning_documents_skipped({
 				title: text(warning.params, "title"),
 			});
-		case "attachments-skipped":
-			return m.vaults_import_warning_attachments_skipped({
-				title: text(warning.params, "title"),
-			});
+		case "attachments-skipped": {
+			const title = text(warning.params, "title");
+			const files = text(warning.params, "files");
+			return files
+				? m.vaults_import_warning_files_skipped({ title, files })
+				: m.vaults_import_warning_attachments_skipped({ title });
+		}
 		case "category-fallback": {
 			const sourceCategory = text(warning.params, "sourceCategory");
 			return m.vaults_import_warning_category_fallback({
@@ -182,10 +185,6 @@ export function importErrorText(error: unknown, m: Messages): string {
 			return m.vaults_import_error_bitwarden_attachment_export_unsupported();
 		case "keepassxc-keepass1-export-unsupported":
 			return m.vaults_import_error_keepassxc_keepass1_export_unsupported();
-		case "unsupported-item-provider":
-			return m.vaults_import_error_unsupported_item_provider({
-				providerId: text(error.params, "providerId"),
-			});
 		default:
 			return m.vaults_import_error_parse_failed();
 	}

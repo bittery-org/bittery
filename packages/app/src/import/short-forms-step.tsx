@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { SettingEnd, SettingText, settingStack } from "../settings/setting-row";
 import { asShortForm, isShortFormFine } from "../vaults/short-form-text";
+import { longLines } from "./import-steps";
 import type { FoundShortForm } from "./short-forms";
 import type { Suggestion } from "./use-import";
 
@@ -66,10 +67,7 @@ export function ShortForms({
 				/>
 			</ul>
 			{isEach ? (
-				<Lines
-					ref={list}
-					className="max-h-76 overflow-y-auto overscroll-contain [scrollbar-color:var(--color-line-strong)_transparent] [scrollbar-width:thin] phone:max-h-none"
-				>
+				<Lines ref={list} className={longLines}>
 					{suggestions.map((suggestion) => (
 						<Each
 							key={suggestion.vault.id}

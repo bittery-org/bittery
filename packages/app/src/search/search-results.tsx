@@ -257,6 +257,7 @@ function useRun(onLeave: () => void) {
 			case "command":
 				return entry.command.run();
 			case "deleted":
+				if (!entry.canRestore) return void navigate({ to: "/vaults/trash" });
 				return void restore(entry.item).then((isBack) => {
 					if (isBack)
 						void navigate({

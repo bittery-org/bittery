@@ -18,7 +18,6 @@ const search = (...items: Item[]) =>
 	new ItemSearch(items, {
 		usedAt: ({ lastUsedAt }) => lastUsedAt ?? null,
 		vaultName: (each) => each.vaultId,
-		kindName: () => "Login",
 	});
 const titles = (query: string, ...items: Item[]) =>
 	search(...items)
