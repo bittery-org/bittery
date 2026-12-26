@@ -4,7 +4,9 @@ description: Bringe Server und Web-App gemeinsam auf eine neue Version und prüf
 order: 6
 ---
 
-Lies vorab die [Hinweise zur Version](https://github.com/bittery-org/bittery/releases). Prüfe, ob neue Einstellungen nötig sind. Verwende für Server und Web-App dieselbe Versionsnummer. Die Beispiele verwenden `0.6.0` als neue Version und `0.5.0` als bisherige Version.
+Lies vorab die [Hinweise zur Version](https://github.com/bittery-org/bittery/releases). Prüfe, ob neue Einstellungen nötig sind. Verwende für Server und Web-App dieselbe Versionsnummer. Die Beispiele verwenden `0.7.0` als neue Version und `0.6.0` als bisherige Version.
+
+> **Wichtig:** Version `0.5.2` und ältere kannst du nicht aktualisieren. Mit `0.6.0` beginnt eine neue Datenbank. Der Server lässt eine alte unverändert und startet damit nicht. Exportiere deine Einträge in der alten Version, [installiere Bittery](/de/docs/self-hosting/docker-compose) mit einer leeren Datenbank neu und importiere sie dort.
 
 ## Docker Compose
 
@@ -12,7 +14,7 @@ Lies vorab die [Hinweise zur Version](https://github.com/bittery-org/bittery/rel
 
    ```bash
    cd ~/bittery
-   ./bittery update 0.6.0
+   ./bittery update 0.7.0
    ```
 
 2. **Prüfe die Ausgabe.** Das Skript lädt zuerst die Dateien und Images der neuen Version. Für die [Sicherung](/de/docs/self-hosting/docker-compose#sicherungen) hält es Bittery an. Erst dann wechselt es die Version und startet die Dienste. Der Server passt die Datenbank beim Start selbst an. Am Ende prüft das Skript die Dienste und den Zugang.
@@ -30,7 +32,7 @@ Bei Docker Compose stellst du die damalige Version und die Daten zusammen wieder
 
 ```bash
 ls backups
-./bittery restore backups/bittery-0.5.0-2027-01-31-120000.tar
+./bittery restore backups/bittery-0.6.0-2027-01-31-120000.tar
 ```
 
 ## Zustand prüfen

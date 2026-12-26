@@ -6,7 +6,7 @@ umask 077
 # Bittery Self-Hosted Installer
 # Usage:
 #   Interactive:  curl -fsSL https://github.com/bittery-org/bittery/releases/latest/download/install.sh | bash
-#   Non-interactive: bash install.sh --domain bittery.example.com --release 0.5.0 --install-dir /opt/bittery
+#   Non-interactive: bash install.sh --domain bittery.example.com --release 0.6.0 --install-dir /opt/bittery
 
 REPO_BASE_URL="https://raw.githubusercontent.com/bittery-org/bittery"
 NEWEST_RELEASE_URL="https://github.com/bittery-org/bittery/releases/latest"

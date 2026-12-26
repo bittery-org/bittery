@@ -11,7 +11,7 @@ Die Web-App verbindet sich mit dem Server unter derselben Adresse. Sie braucht k
 | Variable | Was du einträgst |
 |---|---|
 | `DOMAIN` | Bei Docker Compose die Domain ohne `https://`. Caddy braucht sie für das TLS-Zertifikat. |
-| `BITTERY_RELEASE` | Bei Docker Compose die genaue Version für beide Images, etwa `0.5.0`. |
+| `BITTERY_RELEASE` | Bei Docker Compose die genaue Version für beide Images, etwa `0.6.0`. |
 | `DATABASE_URL` | Verbindung zu PostgreSQL. Für die eingebaute Datenbank setzt Compose `postgresql://bittery:${DB_PASSWORD}@postgres:5432/bittery` ein. |
 | `JWT_SECRET` | Geheimer Schlüssel für kurzlebige Tokens, etwa für die Wiederherstellung und für Uploads. Erzeuge ihn mit `openssl rand -hex 32`. |
 | `BITTERY_DOOR_KEY` | [Geheimer Teil der Serveradresse](/de/docs/self-hosting/address). Er besteht aus 20 Zeichen aus `23456789abcdefghjkmnpqrstuvwxyz`. Bindestriche trennen die Gruppen der lesbaren Adresse. |
