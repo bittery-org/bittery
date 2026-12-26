@@ -13,7 +13,7 @@ use crate::{
     },
     GivenAccess, NamedVaultAccess, VaultAccess,
 };
-use bittery_crypto_core::encrypt_vault_key_for_member;
+use bittery_crypto_core::{encrypt_vault_key_for_member, VaultKeyWrapContext};
 
 const UNREACHABLE: RuntimeErrorCode = RuntimeErrorCode::ConnectionRequired;
 
@@ -150,7 +150,10 @@ impl ForegroundServerFlow<'_> {
         let vault = self.managed_vault(vault_id)?;
         let state = self.runtime.require_snapshot(&self.expected.account_id)?;
         let key = super::vault_key::sealing_key(&state, &vault, &self.session.keys)?;
-        let encrypted_vault_key = encrypt_vault_key_for_member(&key, public_key)
+        let version = u64::try_from(vault.key_version)
+            .map_err(|_| RuntimeError::invariant("a Vault key names an impossible version"))?;
+        let context = VaultKeyWrapContext::new(vault_id, user_id, version);
+        let encrypted_vault_key = encrypt_vault_key_for_member(&key, public_key, &context)
             .map_err(|_| missing("the Vault key could not be wrapped"))?;
         let body = &AddVaultMemberBody {
             role: access.role,

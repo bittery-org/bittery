@@ -25,7 +25,7 @@ This is intentionally broader than the current roadmap. The goal is to capture t
 - Dual-key model: Master Password plus Secret Key
 - SRP-6a authentication
 - Per-vault encryption keys
-- RSA-4096 for vault sharing
+- X25519 with ML-KEM-768 for vault sharing
 - Recovery Kit based account recovery
 - Master password change flow without re-encrypting all vault data
 - Session revocation across devices

@@ -6,13 +6,13 @@ use crate::{
     http_transport::SerializedHttpExecutor,
     replica::{AuthorityVaultRecord, AuthorityVaultRole, VaultMember},
     test_fixtures::{
-        other_rsa_identity, rsa_identity, TEST_MASTER_UNLOCK_KEY, TEST_VAULT_ID, TEST_VAULT_KEY,
+        other_key_pair, own_key_pair, TEST_MASTER_UNLOCK_KEY, TEST_VAULT_ID, TEST_VAULT_KEY,
     },
 };
 use async_trait::async_trait;
 use bittery_crypto_core::{
-    decrypt_rsa_wrapped_key, decrypt_vault_key_with_muk, decrypt_with_aad, encrypt,
-    encrypt_vault_key_for_member, encrypt_with_aad, AadContext, EncryptedData, RsaKeyPair,
+    decrypt_vault_key_for_member, decrypt_vault_key_with_muk, decrypt_with_aad,
+    encrypt_vault_key_for_member, encrypt_with_aad, AadContext, EncryptedData, SharingKeyPair,
     VaultKeyWrapContext,
 };
 use serde_json::{json, Value};
@@ -79,9 +79,9 @@ impl VaultServer {
             "attachment" => state.attachments.clone(),
             _ => {
                 let own = (!self.behaviour.lock().unwrap().omit_caller)
-                    .then(|| (USER, rsa_identity().public_key.clone()));
+                    .then(|| (USER, own_key_pair().public_key.clone()));
                 let removed = (self.behaviour.lock().unwrap().lists_removed_member)
-                    .then(|| ("member-2", other_rsa_identity().public_key.clone()));
+                    .then(|| ("member-2", other_key_pair().public_key.clone()));
                 let mut members: Vec<Record> = own
                     .into_iter()
                     .chain(removed)
@@ -341,7 +341,7 @@ async fn setup(behaviour: Behaviour) -> Setup {
         state: Mutex::new(State {
             item: crate::test_fixtures::item_as_sent(item.as_ref()),
             vault,
-            members: vec![("member-3", other_rsa_identity().public_key.clone())],
+            members: vec![("member-3", other_key_pair().public_key.clone())],
             wrapped: HashMap::new(),
             items: vec![
                 item_record("item-existing", &sealed),
@@ -427,9 +427,10 @@ impl Setup {
     }
 }
 
-fn open_with_private_key(wrapped: &str, identity: &RsaKeyPair) -> Vec<u8> {
-    let private_key = encrypt(&identity.private_key, &TEST_MASTER_UNLOCK_KEY).unwrap();
-    decrypt_rsa_wrapped_key(wrapped, &private_key, &TEST_MASTER_UNLOCK_KEY, None).unwrap()
+fn open_as(member: &str, wrapped: &str, own: &SharingKeyPair, version: u64) -> Option<Vec<u8>> {
+    let context = VaultKeyWrapContext::new(TEST_VAULT_ID, member, version);
+    let key = decrypt_vault_key_for_member(wrapped, &own.private_key, &context);
+    key.ok().map(|key| key.to_vec())
 }
 
 fn open(record: &Record, fields: [&str; 3], key: &[u8], context: &AadContext) -> Option<String> {
@@ -469,10 +470,10 @@ async fn replacing_the_key_seals_the_whole_vault_for_exactly_its_members() {
     {
         let state = setup.server.state.lock().unwrap();
         assert_eq!(state.wrapped.len(), 2);
-        assert_eq!(
-            open_with_private_key(&state.wrapped["member-3"], other_rsa_identity()),
-            new_key
-        );
+        let wrapped = &state.wrapped["member-3"];
+        let opened_as = |version| open_as("member-3", wrapped, other_key_pair(), version);
+        assert_eq!(opened_as(2).unwrap(), new_key);
+        assert!(opened_as(1).is_none());
         let second = context("second", "item", 1);
         assert_eq!(
             open(&state.items[1], ITEM, &new_key, &second).unwrap(),
@@ -499,7 +500,7 @@ async fn a_second_key_for_a_member_is_refused_before_anything_is_wrapped() {
     assert_eq!(setup.server_version(), 2);
     let written = setup.server.calls("PUT");
     setup.server.state.lock().unwrap().members =
-        vec![("member-3", rsa_identity().public_key.clone())];
+        vec![("member-3", own_key_pair().public_key.clone())];
 
     let refused = setup.replace().await.unwrap_err();
 
@@ -844,8 +845,9 @@ async fn a_key_is_replaced_again_only_after_the_last_new_one_is_confirmed() {
     {
         let mut state = setup.server.state.lock().unwrap();
         state.vault.key_version = 2;
+        let second = VaultKeyWrapContext::new(TEST_VAULT_ID, USER, 2);
         state.vault.encrypted_vault_key =
-            encrypt_vault_key_for_member(&FASTER, &rsa_identity().public_key).unwrap();
+            encrypt_vault_key_for_member(&FASTER, &own_key_pair().public_key, &second).unwrap();
         for item in &mut state.items {
             let sealed = encrypt_with_aad("content", &FASTER, &context(&item.id, "item", 1));
             *item = item_record(&item.id, &sealed.unwrap());

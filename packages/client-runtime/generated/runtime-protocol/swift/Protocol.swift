@@ -1428,6 +1428,7 @@ enum RuntimeErrorCode: String, Decodable, Hashable, Sendable {
 	case invariantViolation = "INVARIANT_VIOLATION"
 	case recipientKeyChanged = "RECIPIENT_KEY_CHANGED"
 	case credentialsRejected = "CREDENTIALS_REJECTED"
+	case masterPasswordUnchanged = "MASTER_PASSWORD_UNCHANGED"
 	case accountLocked = "ACCOUNT_LOCKED"
 	case accountDeleted = "ACCOUNT_DELETED"
 	case notApplied = "NOT_APPLIED"

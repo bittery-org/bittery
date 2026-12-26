@@ -5,7 +5,8 @@ use sqlx::{query, query_as, query_scalar, PgPool};
 
 use crate::test_support::{
     assign_user_to_team, authenticated_json_headers, overtaken_by, seed_item, seed_team, seed_user,
-    seed_vault, seed_vault_key, with_api_test_app, ApiTestApp, ApiTestResponse, LiveTab,
+    seed_vault, seed_vault_key, vault_key_for_member, with_api_test_app, ApiTestApp,
+    ApiTestResponse, LiveTab,
 };
 use crate::{
     db::events::begin_sync_event_transaction, domains::vaults::departure::end_vault_access,
@@ -412,7 +413,7 @@ async fn an_owner_gives_access_and_takes_it_away() {
             (
                 Method::PUT,
                 format!("{members}/dave"),
-                Some(json!({ "role": "member", "encryptedVaultKey": "wrapped", "vaultKeyVersion": 1 })),
+                Some(json!({ "role": "member", "encryptedVaultKey": vault_key_for_member("wrapped"), "vaultKeyVersion": 1 })),
             ),
             (
                 Method::DELETE,

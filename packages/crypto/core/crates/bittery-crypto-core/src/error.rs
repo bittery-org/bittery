@@ -20,12 +20,6 @@ pub enum CryptoError {
     #[error("Invalid IV length: expected {expected}, got {actual}")]
     InvalidIvLength { expected: usize, actual: usize },
 
-    #[error("RSA operation failed: {0}")]
-    Rsa(String),
-
-    #[error("Invalid PEM format: {0}")]
-    InvalidPem(String),
-
     #[error("Invalid secret key format")]
     InvalidSecretKey,
 

@@ -92,6 +92,23 @@ async fn only_five_characters_leave_and_only_after_the_person_agreed() {
     assert!(!state.received.iter().any(|it| it.path.contains("range")));
 }
 
+/// A leak has the bytes that somebody typed. Only the master password has one spelling.
+#[tokio::test]
+async fn a_password_is_looked_for_exactly_as_it_was_typed() {
+    let spellings = ["Gr\u{fc}\u{df}e", "Gru\u{308}\u{df}e"];
+    let server = TestServer::new();
+    server.add_vault(HOME, Holds::AsOwner);
+    for (item_id, password) in ["one", "two"].into_iter().zip(spellings) {
+        server.add_item(HOME, item_id, &with_password(item_id, password));
+    }
+    server.state().leaks = vec![(sha1(spellings[1]), 3)];
+    let device = TestRuntime::start(&server).await;
+    device.request(set(true)).await.unwrap();
+    check(&device).await;
+    assert_eq!(found(&device.leak_check()), [vec!["two"], vec![]]);
+    assert_eq!(device.server.state().asked_about_leaks.len(), 2);
+}
+
 #[tokio::test]
 async fn an_answer_counts_for_a_month_and_for_one_password() {
     let device = device().await;

@@ -33,3 +33,4 @@ those rather than restating them.
 - [0016 — Bittery is only self-hosted](0016-bittery-is-only-self-hosted.md)
 - [0017 — The Server is trusted for the keys of other people](0017-the-server-is-trusted-for-the-keys-of-other-people.md)
 - [0018 — The address opens the Server](0018-the-address-opens-the-server.md)
+- [0019 — Vault keys for people are wrapped with X25519 and ML-KEM together](0019-vault-keys-for-people-use-x25519-and-ml-kem.md)

@@ -235,3 +235,15 @@ Every client reads through Sync and writes through Operations.
 - POST /api/v1/auth/signups the request property `userId` became required
 - POST /api/v1/auth/signups the request property `vaultId` became not nullable
 - POST /api/v1/auth/signups the request property `vaultId` became required
+
+## Wrapped Vault keys have an exact form
+
+A key is 1,565 characters long, or an envelope of a few hundred ([ADR 0019](adr/0019-vault-keys-for-people-use-x25519-and-ml-kem.md)).
+
+- POST /api/v1/auth/recovery-sessions/reset-password the `encryptedVaultKeys/items/encryptedVaultKey` request property's maxLength was decreased to `2048`
+- POST /api/v1/auth/signups the `encryptedVaultKey` request property's maxLength was decreased to `2048`
+- POST /api/v1/users/me/email-changes the `encryptedVaultKeys/items/encryptedVaultKey` request property's maxLength was decreased to `2048`
+- POST /api/v1/users/me/password-changes the `encryptedVaultKeys/items/encryptedVaultKey` request property's maxLength was decreased to `2048`
+- POST /api/v1/users/me/secret-key-rotations the `encryptedVaultKeys/items/encryptedVaultKey` request property's maxLength was decreased to `2048`
+- PUT /api/v1/vaults/{vaultId} the `encryptedVaultKey` request property's maxLength was decreased to `2048`
+- PUT /api/v1/vaults/{vaultId}/members/{userId} the `encryptedVaultKey` request property's maxLength was decreased to `2048`

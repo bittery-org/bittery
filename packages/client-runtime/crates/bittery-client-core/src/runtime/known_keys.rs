@@ -12,7 +12,7 @@ use crate::{
     words::{eight_words, WordLanguage},
     KeyWords,
 };
-use bittery_crypto_core::rsa::{rsa_public_key_fingerprint, rsa_public_key_from_private};
+use bittery_crypto_core::{public_key_fingerprint, public_key_from_private};
 
 const UNREACHABLE: RuntimeErrorCode = RuntimeErrorCode::ConnectionRequired;
 
@@ -62,8 +62,8 @@ impl Runtime {
                 let keys = &flow.session.keys;
                 let private =
                     open_private_key(&keys.encrypted_private_key, &keys.master_unlock_key)?;
-                let public = rsa_public_key_from_private(&private);
-                rsa_public_key_fingerprint(&public.map_err(|_| no_key())?).map_err(|_| no_key())?
+                let public = public_key_from_private(&private);
+                public_key_fingerprint(&public.map_err(|_| no_key())?).map_err(|_| no_key())?
             }
         };
         let number = number(&fingerprint).ok_or_else(no_key)?;
@@ -93,7 +93,7 @@ impl Runtime {
         let offered = [(person.user_id, person.public_key)];
         let keys = self.keys_to_use(&flow.metadata, offered).await?;
         let key = keys.into_values().next().ok_or_else(no_key)??;
-        rsa_public_key_fingerprint(&key).map_err(|_| no_key())
+        public_key_fingerprint(&key).map_err(|_| no_key())
     }
 }
 

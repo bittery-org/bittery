@@ -97,17 +97,13 @@ fn prepare_vault(
     .map_err(|_| RuntimeError::invariant("Vault key could not be wrapped"))?;
     // A sign-in with other credentials wraps the key again from this copy. Without it, nobody could
     // open a Vault that is sent after the password changed.
-    let sealed_under = SealedUnder {
-        key_version: 1,
-        encrypted_vault_key: wrap_for_this_account(vault_key.as_slice(), material).ok_or_else(
-            || {
-                RuntimeError::new(
-                    RuntimeErrorCode::AuthenticationRequired,
-                    "the private key of the selected Account is not available",
-                )
-            },
-        )?,
-    };
+    let sealed_under = wrap_for_this_account(&*vault_key, (vault_id, user_id, 1), material);
+    let sealed_under = sealed_under.ok_or_else(|| {
+        RuntimeError::new(
+            RuntimeErrorCode::AuthenticationRequired,
+            "the private key of the selected Account is not available",
+        )
+    })?;
     let body = serde_json::json!({
         "name": vault.name,
         "vaultType": match vault.vault_type {

@@ -5,10 +5,10 @@ use super::*;
 use crate::{
     protocol::TeamPageMember,
     server_contract::{TeamRole, VaultRole},
-    test_fixtures::{other_rsa_identity, rsa_identity, TEST_MASTER_UNLOCK_KEY, TEST_VAULT_KEY},
+    test_fixtures::{other_key_pair, own_key_pair, TEST_VAULT_KEY},
     KeyWords, NamedVaultAccess, VaultAccess,
 };
-use bittery_crypto_core::{decrypt_rsa_wrapped_key, encrypt};
+use bittery_crypto_core::{decrypt_vault_key_for_member, VaultKeyWrapContext};
 
 const NEW_KEY: [u8; 32] = [42; 32];
 
@@ -59,11 +59,12 @@ fn no(vault: &str, person: &str, code: RuntimeErrorCode) -> (String, String, Run
 
 /// The key that a person has now, opened with their own private key.
 fn key_of(device: &TestRuntime, vault_id: &str, person: &str) -> Vec<u8> {
-    let given = &device.server.state().team.given;
-    let wrapped = &given[&(vault_id.to_owned(), person.to_owned())];
-    let private_key = &other_rsa_identity().private_key;
-    let private_key = encrypt(private_key, &TEST_MASTER_UNLOCK_KEY).unwrap();
-    decrypt_rsa_wrapped_key(wrapped, &private_key, &TEST_MASTER_UNLOCK_KEY, None).unwrap()
+    let mut state = device.server.state();
+    let version = state.vault_mut(vault_id).key_version as u64;
+    let wrapped = &state.team.given[&(vault_id.to_owned(), person.to_owned())];
+    let context = VaultKeyWrapContext::new(vault_id, person, version);
+    let key = decrypt_vault_key_for_member(wrapped, &other_key_pair().private_key, &context);
+    key.unwrap().to_vec()
 }
 
 fn puts(device: &TestRuntime) -> usize {
@@ -182,7 +183,7 @@ async fn a_second_key_for_a_person_is_refused() {
     assert_eq!(refused(&device, give(&["karla"], &["a"])).await, []);
     device
         .server
-        .set_public_key("karla", &rsa_identity().public_key);
+        .set_public_key("karla", &own_key_pair().public_key);
     let device = device.crash_and_restart().await;
     device.unlock().await;
 
@@ -205,7 +206,7 @@ async fn the_first_key_of_a_person_counts_after_a_full_sign_in() {
     device.request(full_sign_in(PASSWORD)).await.unwrap();
     device
         .server
-        .set_public_key("karla", &rsa_identity().public_key);
+        .set_public_key("karla", &own_key_pair().public_key);
 
     let missing = refused(&device, give(&["karla", "jonas"], &["a"])).await;
 
@@ -234,7 +235,7 @@ async fn two_tabs_remember_the_keys_of_both_people() {
         jonas.await.unwrap().unwrap();
 
         for person in ["karla", "jonas"] {
-            let other = &rsa_identity().public_key;
+            let other = &own_key_pair().public_key;
             first.server.set_public_key(person, other);
         }
         let missing = refused(&first, give(&["karla", "jonas"], &["a"])).await;
@@ -338,6 +339,20 @@ async fn words(device: &TestRuntime, user_id: Option<&str>) -> Result<KeyWords, 
     }
 }
 
+/// The Server fills a page with up to 4 MiB. That happens where many people wait for many Vaults.
+#[tokio::test]
+async fn a_page_of_people_may_be_as_large_as_the_server_makes_it() {
+    let device = device().await;
+    for number in 0..97 {
+        device.server.add_person(&format!("person-{number}"));
+    }
+    let wish = serde_json::json!({ "vaultId": "a", "role": "member" });
+    for person in &mut device.server.state().team.people {
+        person.waits_for = vec![wish.clone(); 700];
+    }
+    assert_eq!(refused(&device, give(&["karla"], &["a"])).await, []);
+}
+
 #[tokio::test]
 async fn both_sides_see_the_same_eight_words() {
     let device = device().await;
@@ -345,7 +360,7 @@ async fn both_sides_see_the_same_eight_words() {
     assert_eq!((own.en.len(), own.de.len()), (8, 8));
     assert_ne!(own.en, own.de);
     // Whoever has this private key is Karla for the others, who know only the public one.
-    let public_key = &rsa_identity().public_key;
+    let public_key = &own_key_pair().public_key;
     device.server.set_public_key("karla", public_key);
     assert_eq!(words(&device, Some("karla")).await.unwrap(), own);
     assert_ne!(words(&device, Some("jonas")).await.unwrap(), own);
@@ -361,7 +376,7 @@ async fn the_key_whose_words_were_shown_is_the_one_that_is_used() {
     let shown = words(&device, Some("karla")).await.unwrap();
     device
         .server
-        .set_public_key("karla", &rsa_identity().public_key);
+        .set_public_key("karla", &own_key_pair().public_key);
     let changed = RuntimeErrorCode::RecipientKeyChanged;
     let missing = refused(&device, give(&["karla"], &["a"])).await;
     assert_eq!(missing, [no("a", "karla", changed)]);

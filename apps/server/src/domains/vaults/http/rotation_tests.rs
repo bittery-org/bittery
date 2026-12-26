@@ -4,10 +4,12 @@ use serde_json::{json, Value};
 use sqlx::{query, query_as, query_scalar, PgPool};
 
 use crate::http::limits::ITEM_CIPHERTEXT_BYTES;
+use bittery_crypto_core::{VaultKeyWrapContext, WrappedVaultKeyData};
+
 use crate::test_support::{
-    assign_user_to_team, authenticated_json_headers, overtaken_by, seed_item, seed_team, seed_user,
-    seed_vault, seed_vault_key, with_api_test_app, with_api_test_app_state, with_test_config,
-    ApiTestApp, ApiTestResponse,
+    assign_user_to_team, authenticated_json_headers, overtaken_by, own_vault_key, seed_item,
+    seed_team, seed_user, seed_vault, seed_vault_key, vault_key_for_member, with_api_test_app,
+    with_api_test_app_state, with_test_config, ApiTestApp, ApiTestResponse,
 };
 
 /// Alice owns the Team and its Vault. Each of the others is named after their role in the Vault.
@@ -110,6 +112,15 @@ fn file_output(envelope_version: i32) -> Value {
     json!({ "encryptedAttachmentKey": "new-file-key", "attachmentKeyIv": "new-iv", "attachmentKeyAlgorithm": "AES-GCM-AAD-V1", "envelopeVersion": envelope_version })
 }
 
+/// The new key for this person, as `user` wraps it.
+fn new_key(id: &str, user: &str) -> String {
+    match id == user {
+        // A plan replaces version 1.
+        true => own_vault_key("vault", id, 2),
+        false => vault_key_for_member(id),
+    }
+}
+
 /// A plan of this User with every output uploaded.
 async fn staged_plan(app: &ApiTestApp, user: &str) -> String {
     let created = create(app, user).await;
@@ -118,7 +129,7 @@ async fn staged_plan(app: &ApiTestApp, user: &str) -> String {
     let members = read(app, user, &plan, "member").await;
     for member in members.body["records"].as_array().unwrap() {
         let id = member["id"].as_str().unwrap();
-        let key = json!({ "encryptedVaultKey": format!("new-key-{id}") });
+        let key = json!({ "encryptedVaultKey": new_key(id, user) });
         let stored = stage(app, user, &plan, "member", output(id, key)).await;
         assert_eq!(stored.status, StatusCode::NO_CONTENT, "{}", stored.body);
     }
@@ -169,14 +180,22 @@ async fn an_owner_or_admin_replaces_the_key_and_leaves_every_content_version_alo
             assert_eq!(
                 vault_content(&app.pool).await,
                 [
-                    "admin:new-key-admin",
-                    "alice:new-key-alice",
-                    "file:new-file-key:3:first-vault",
-                    "item:new-data:1",
-                    "member:new-key-member",
-                    "reader:new-key-reader",
+                    format!("admin:{}", new_key("admin", user)),
+                    format!("alice:{}", new_key("alice", user)),
+                    "file:new-file-key:3:first-vault".into(),
+                    "item:new-data:1".into(),
+                    format!("member:{}", new_key("member", user)),
+                    format!("reader:{}", new_key("reader", user)),
                 ]
             );
+            // Whoever replaced the key has to be able to open it.
+            let own: String = query_scalar("SELECT encrypted_vault_key FROM vault_key WHERE vault_id = 'vault' AND user_id = $1")
+                .bind(user)
+                .fetch_one(&app.pool)
+                .await
+                .unwrap();
+            let own: WrappedVaultKeyData = serde_json::from_str(&own).unwrap();
+            assert_eq!(own.context, VaultKeyWrapContext::new("vault", user, 2));
             let events: i64 = query_scalar(
                 "SELECT COUNT(*) FROM sync_event WHERE event_type = 'vault_key_rotated' AND vault_id = 'vault'",
             )
@@ -390,6 +409,23 @@ async fn outputs_must_fit_the_plan() {
                 output("alice", json!({ "encryptedVaultKey": " " })),
                 StatusCode::BAD_REQUEST,
             ),
+            // Each in the form of the other.
+            (
+                "member",
+                output(
+                    "alice",
+                    json!({ "encryptedVaultKey": vault_key_for_member("alice") }),
+                ),
+                StatusCode::BAD_REQUEST,
+            ),
+            (
+                "member",
+                output(
+                    "member",
+                    json!({ "encryptedVaultKey": own_vault_key("vault", "member", 2) }),
+                ),
+                StatusCode::BAD_REQUEST,
+            ),
             // A file key wrapped for the next envelope version could never be opened.
             (
                 "attachment",
@@ -600,7 +636,7 @@ async fn a_page_of_outputs_is_stored_as_a_whole_or_not_at_all() {
         let created = create(&app, "alice").await;
         let plan = created.body["id"].as_str().unwrap().to_owned();
         let page = |member: &str, admin: &str| {
-            let key = |key: &str| json!({ "encryptedVaultKey": key }).to_string();
+            let key = |key: &str| json!({ "encryptedVaultKey": vault_key_for_member(key) }).to_string();
             json!([
                 { "id": "member", "payload": key(member) },
                 { "id": "admin", "payload": key(admin) },
@@ -622,7 +658,7 @@ async fn a_page_of_outputs_is_stored_as_a_whole_or_not_at_all() {
             .fetch_all(&app.pool)
             .await
             .unwrap();
-        let one = |id: &str| (id.to_owned(), "one".to_owned());
+        let one = |id: &str| (id.to_owned(), vault_key_for_member("one"));
         assert_eq!(stored, [one("admin"), one("member")]);
     })
     .await;

@@ -30,9 +30,16 @@ const kit = {
 };
 
 const calls: string[] = [];
-const fails = (code: "CREDENTIALS_REJECTED" | "OUTCOME_UNKNOWN") => () => {
-	throw new RuntimeRequestError(code, "refused");
-};
+const fails =
+	(
+		code:
+			| "CREDENTIALS_REJECTED"
+			| "MASTER_PASSWORD_UNCHANGED"
+			| "OUTCOME_UNKNOWN",
+	) =>
+	() => {
+		throw new RuntimeRequestError(code, "refused");
+	};
 const made = () => ({ type: "credentialsChanged", unlocked: true });
 let change: (code?: string | null) => unknown;
 let deletion: () => unknown;
@@ -377,6 +384,18 @@ test("somebody who made a typing error goes back and gets a code for the right a
 		`code for ${NEW_EMAIL}`,
 		"code for right@brandt.example",
 	]);
+});
+
+test("a new password that is the current one is refused at its field", async () => {
+	change = fails("MASTER_PASSWORD_UNCHANGED");
+	await show("password");
+	write("password-current", PASSWORD);
+	write("password-next", PASSWORD);
+	write("password-again", PASSWORD);
+	await press(m.password_change());
+	expect(alert()).toBe(m.error_master_password_unchanged());
+	expect(document.activeElement?.id).toBe("password-next");
+	expect(calls).toEqual(["change masterPassword"]);
 });
 
 test("whoever has a new password but no new kit yet hears it at once, and stands at the kit", async () => {

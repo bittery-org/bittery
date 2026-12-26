@@ -132,6 +132,7 @@
 	"team_role_member": "Member",
 	"error_unexpected": "Something unexpected happened. Reload Bittery and check what is there before you try again.",
 	"error_master_password_wrong": "The master password is wrong.",
+	"error_master_password_unchanged": "The new master password is the same as the current one. Choose another one.",
 	"error_no_answer": "No answer from the server. Check your connection and try again.",
 	"error_server_problem": "The server cannot be reached or has a problem. Try again in a moment.",
 	"error_too_often": "Too many tries. Try again later.",

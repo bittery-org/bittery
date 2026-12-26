@@ -58,10 +58,10 @@ import {
 // the failure semantics, so one break skips the rest instead of cascading.
 test.describe.configure({ mode: "serial" });
 
-/** Signup, WASM key generation and the seed items. */
+/** Signup and the seed items. */
 const SETUP_BUDGET_MS = 300000;
 
-/** One import: parse, per-vault key generation, encryption and upload. */
+/** One import: parse, encryption and upload. */
 const IMPORT_BUDGET_MS = 240000;
 
 const suffix = nanoid(6);
@@ -732,18 +732,19 @@ test("a held import asks again when others can see its Vault since, and sends no
 		});
 		// This client can only ask about what it knows, and it hears of the change a moment after the Server has it.
 		// Until then an import goes into the Vault without a question, like every Item that somebody writes there.
-		const store = runtimeClient.items(accountId);
+		const items = runtimeClient.items(accountId);
 		await new Promise<void>((resolve) => {
 			const look = () => {
-				const { state, value } = store.getSnapshot();
-				const vault =
-					state === "ready" &&
-					value.vaults.find(
-						(it: { vaultId: string }) => it.vaultId === vaultId,
-					);
-				if (vault?.vaultType === "team") resolve();
+				const shown = items.getSnapshot();
+				if (shown.state !== "ready") return;
+				const vault = shown.value.vaults.find(
+					(it: { vaultId: string }) => it.vaultId === vaultId,
+				);
+				if (vault?.vaultType !== "team") return;
+				leave();
+				resolve();
 			};
-			store.subscribe(look);
+			const leave = items.subscribe(look);
 			look();
 		});
 	}, officeId);

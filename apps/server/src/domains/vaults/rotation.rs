@@ -16,7 +16,10 @@ use uuid::Uuid;
 
 use super::{
     access::load_vault_access,
-    key::{is_storable_ciphertext, validate_encrypted_vault_key, ENCRYPTED_VAULT_KEY_MAX_BYTES},
+    key::{
+        is_storable_ciphertext, validate_own_vault_key, validate_vault_key_for_member,
+        ENCRYPTED_VAULT_KEY_MAX_BYTES,
+    },
 };
 use crate::{
     db::{
@@ -64,7 +67,7 @@ pub(crate) struct RotationPlan {
     #[schema(minimum = 1)]
     pub expected_key_version: i32,
     /// The caller's own wrapped key of exactly that version.
-    #[schema(max_length = 65536)]
+    #[schema(max_length = 2048)]
     pub encrypted_vault_key: String,
 }
 
@@ -354,7 +357,8 @@ pub(crate) async fn stage_outputs(
         let expected_version = *planned
             .get(&output.id)
             .ok_or_else(|| AppError::bad_request("Staged output is not part of the plan"))?;
-        validate_output(kind, &output.payload, expected_version)?;
+        let is_own = output.id == user_id;
+        validate_output(kind, &output.payload, expected_version, is_own)?;
     }
     let payloads: Vec<String> = outputs
         .iter()
@@ -379,12 +383,21 @@ pub(crate) async fn stage_outputs(
 }
 
 /// Content that nobody can open comes back as it is stored.
-fn validate_output(kind: RecordKind, payload: &str, expected_version: i32) -> Result<(), AppError> {
+fn validate_output(
+    kind: RecordKind,
+    payload: &str,
+    expected_version: i32,
+    is_own: bool,
+) -> Result<(), AppError> {
     let invalid = || AppError::bad_request("Invalid staged output");
     let valid = match kind {
         RecordKind::Member => {
             let output: MemberOutput = serde_json::from_str(payload).map_err(|_| invalid())?;
-            validate_encrypted_vault_key(&output.encrypted_vault_key).is_ok()
+            let key = &output.encrypted_vault_key;
+            match is_own {
+                true => validate_own_vault_key(key).is_ok(),
+                false => validate_vault_key_for_member(key).is_ok(),
+            }
         }
         RecordKind::Item => {
             let output: ItemOutput = serde_json::from_str(payload).map_err(|_| invalid())?;

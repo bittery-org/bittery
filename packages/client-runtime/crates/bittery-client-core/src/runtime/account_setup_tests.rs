@@ -192,7 +192,8 @@ impl SetupServer {
                         "keyRotationDue": false, "members": [], "formerMembers": []
                     });
                     if state.names_its_own_key {
-                        vault["encryptedVaultKey"] = json!(key_of_the_server(&state.users[&email]));
+                        vault["encryptedVaultKey"] =
+                            json!(key_of_the_server(&state.users[&email], id, *version));
                         vault["vaultType"] = json!("team");
                         vault["role"] = json!("admin");
                         vault["members"] = json!([{
@@ -800,7 +801,7 @@ fn open_keys(user: &StoredUser, email: &str, password: &str, secret_key: &str) -
     )
     .unwrap();
     assert_eq!(
-        bittery_crypto_core::rsa::rsa_public_key_from_private(&private_key).unwrap(),
+        bittery_crypto_core::public_key_from_private(&private_key).unwrap(),
         user.public_key
     );
     for (vault_id, encrypted, version) in &user.vault_keys {
@@ -1339,9 +1340,10 @@ async fn a_vault_that_the_server_already_has_is_not_created_again() {
 }
 
 /// Anybody can wrap a key for a public key, also the Server.
-fn key_of_the_server(user: &StoredUser) -> String {
+fn key_of_the_server(user: &StoredUser, vault_id: &str, version: u64) -> String {
     let key = generate_encryption_key();
-    encrypt_vault_key_for_member(&key, &user.public_key).unwrap()
+    let context = VaultKeyWrapContext::new(vault_id, &user.id, version);
+    encrypt_vault_key_for_member(&key, &user.public_key, &context).unwrap()
 }
 
 async fn saves(device: &Device, account_id: &AccountId) -> Result<RuntimeResponse, RuntimeError> {

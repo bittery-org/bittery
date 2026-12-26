@@ -4,8 +4,8 @@ use serde_json::{json, Value};
 use sqlx::{query, query_scalar};
 
 use crate::test_support::{
-    assign_user_to_team, authenticated_json_headers, seed_item, seed_team, seed_user, seed_vault,
-    seed_vault_key, with_api_test_app, ApiTestApp,
+    assign_user_to_team, authenticated_json_headers, own_vault_key, seed_item, seed_team,
+    seed_user, seed_vault, seed_vault_key, with_api_test_app, ApiTestApp,
 };
 
 const ENABLE: &str = "/api/v1/travel-mode/enable";
@@ -296,7 +296,7 @@ async fn a_vault_created_on_the_way_stays_and_waiting_work_arrives() {
         send(
             Method::PUT,
             "/api/v1/vaults/made_on_the_way",
-            json!({ "name": "New", "vaultType": "personal", "encryptedVaultKey": "wrapped", "icon": "lock" }),
+            json!({ "name": "New", "vaultType": "personal", "encryptedVaultKey": own_vault_key("made_on_the_way", "alice", 1), "icon": "lock" }),
         )
         .await;
         send(

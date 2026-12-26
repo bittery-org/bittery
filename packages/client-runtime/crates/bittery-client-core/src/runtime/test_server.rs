@@ -10,7 +10,7 @@ use crate::{
         AuthorityAttachmentRecord, AuthorityItemCategory, AuthorityItemRecord,
         MAX_IMPORT_ITEMS as MAX_IMPORT,
     },
-    test_fixtures::{rsa_identity, TEST_VAULT_KEY},
+    test_fixtures::{own_key_pair, TEST_VAULT_KEY},
     ItemDraft,
 };
 use async_trait::async_trait;
@@ -47,7 +47,7 @@ impl Credentials {
         let created =
             crate::account_keys::AccountCredentials::with_profile(EMAIL, password, SECRET_KEY, kdf);
         let created = created.unwrap();
-        let private_key = &rsa_identity().private_key;
+        let private_key = &own_key_pair().private_key;
         let sealed = bittery_crypto_core::encrypt(private_key, &*created.master_unlock_key);
         Self {
             master_unlock_key: *created.master_unlock_key,
@@ -378,7 +378,10 @@ pub(super) fn wrapped_vault_key(
             &Credentials::first().master_unlock_key,
             &VaultKeyWrapContext::new(vault_id, USER, version as u64),
         ),
-        Holds::AsMember => encrypt_vault_key_for_member(key, &rsa_identity().public_key),
+        Holds::AsMember => {
+            let context = VaultKeyWrapContext::new(vault_id, USER, version as u64);
+            encrypt_vault_key_for_member(key, &own_key_pair().public_key, &context)
+        }
     }
     .unwrap()
 }
@@ -600,7 +603,7 @@ impl ServerState {
                 "serverProof": proof, "sessionId": format!("session-of-{token}"), "token": token,
                 "user": {
                     "id": USER, "email": EMAIL, "name": self.name,
-                    "publicKey": rsa_identity().public_key,
+                    "publicKey": own_key_pair().public_key,
                     "encryptedPrivateKey": self.credentials.encrypted_private_key,
                     "secretKeyHint": &SECRET_KEY[..9]
                 },
@@ -612,7 +615,7 @@ impl ServerState {
     fn me(&self) -> Value {
         json!({
             "id": USER, "email": EMAIL, "name": self.name, "role": "owner",
-            "publicKey": rsa_identity().public_key,
+            "publicKey": own_key_pair().public_key,
             "encryptedPrivateKey": self.credentials.encrypted_private_key,
             "secretKeyHint": &SECRET_KEY[..9], "hasRecoveryKey": true,
             "createdAt": CREATED_AT, "passwordChangedAt": CREATED_AT,

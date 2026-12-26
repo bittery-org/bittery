@@ -92,6 +92,7 @@ updates:
           - ghash
           - hkdf
           - hmac
+          - hpke
           - inout
           - p256
           - password-hash
@@ -100,12 +101,12 @@ updates:
           - rand
           - rand_chacha
           - rand_core
-          - rsa
           - sha1
           - sha2
           - signature
           - subtle
           - universal-hash
+          - x25519-dalek
           - zeroize
         update-types:
           - major

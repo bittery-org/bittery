@@ -125,7 +125,7 @@ impl HandoverKey {
 }
 
 /// Each part after its length, so that nothing can move from one part to the next.
-fn joined(parts: &[&[u8]]) -> Result<Vec<u8>, CryptoError> {
+pub(crate) fn joined(parts: &[&[u8]]) -> Result<Vec<u8>, CryptoError> {
     // In one piece, because a vector that grows leaves copies behind.
     let mut joined = Vec::with_capacity(parts.iter().map(|part| 4 + part.len()).sum());
     for part in parts {

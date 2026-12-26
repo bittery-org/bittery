@@ -10,7 +10,7 @@ use crate::{
         AuthorityVaultType, VaultMember,
     },
     test_fixtures::{
-        personal_vault, rsa_identity, TEST_MASTER_UNLOCK_KEY, TEST_VAULT_ID, TEST_VAULT_KEY,
+        own_key_pair, personal_vault, TEST_MASTER_UNLOCK_KEY, TEST_VAULT_ID, TEST_VAULT_KEY,
     },
     ImportItemDraft, ItemDraft, ItemProjectionStatus, OperationResolution,
 };
@@ -391,7 +391,10 @@ fn wrapped(holds: Holds, vault_id: &str, key: &[u8; 32], version: i32) -> String
             &TEST_MASTER_UNLOCK_KEY,
             &VaultKeyWrapContext::new(vault_id, USER, version as u64),
         ),
-        Holds::AsMember => encrypt_vault_key_for_member(key, &rsa_identity().public_key),
+        Holds::AsMember => {
+            let context = VaultKeyWrapContext::new(vault_id, USER, version as u64);
+            encrypt_vault_key_for_member(key, &own_key_pair().public_key, &context)
+        }
     }
     .unwrap()
 }
@@ -1013,7 +1016,7 @@ async fn an_item_under_an_unknown_key_asks_for_a_refresh() {
 impl Setup {
     /// What a sign-in leaves here after the password was changed on another device.
     fn sign_in_with_the_new_password(&self) {
-        let private_key = encrypt(&rsa_identity().private_key, &NEW_MASTER_UNLOCK_KEY).unwrap();
+        let private_key = encrypt(&own_key_pair().private_key, &NEW_MASTER_UNLOCK_KEY).unwrap();
         let mut state = self.state();
         for vault in &mut state.vaults {
             if self.holds == Holds::AsOwner {

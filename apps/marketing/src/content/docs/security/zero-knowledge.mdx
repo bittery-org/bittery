@@ -35,7 +35,7 @@ Master Password + Secret Key + Email
                           │
                    ┌──────┴──────┐
                    │             │
-               Vault Keys   RSA Private Key
+               Vault Keys   Private Key
                    │
                Item Data
          (AES-GCM-AAD-V1)
@@ -54,9 +54,9 @@ During login, clients validate and pin the server-provided KDF profile (`schemaV
 
 ## Vault encryption
 
-Each vault has its own **symmetric key** (AES-256). The key of a vault you created is encrypted with your Master Unlock Key. The key of a vault that somebody shared with you is encrypted with your public RSA key instead, and your Master Unlock Key opens the private one. When you access a vault:
+Each vault has its own **symmetric key** (AES-256). The key of a vault you created is encrypted with your Master Unlock Key. The key of a vault that somebody shared with you is encrypted for your public key instead, and your Master Unlock Key opens the private one. When you access a vault:
 
-1. Your Master Unlock Key decrypts the vault key, for a shared vault by way of your RSA private key
+1. Your Master Unlock Key decrypts the vault key, for a shared vault by way of your private key
 2. The vault key decrypts individual items
 3. Each item uses a unique random IV (initialization vector)
 4. Item and attachment payloads are bound to deterministic entity context (vault, entity, type, version, user) to prevent ciphertext swapping
@@ -79,9 +79,9 @@ Every encryption operation uses a fresh random IV. For item and attachment data,
 | Addresses a share link is for, and when it was opened | No | Yes |
 | SRP verifier | No (but it's a one-way value) | Cannot derive password |
 | Vault items | Yes (AES-GCM-AAD-V1) | No |
-| Vault keys | Yes (AES-GCM-AAD-V1, or RSA-4096 for a member) | No |
-| RSA private key | Yes (AES-GCM-AAD-V1) | No |
-| RSA public key | No | Yes (it's public by design) |
+| Vault keys | Yes (AES-GCM-AAD-V1, or X25519 with ML-KEM-768 for a member) | No |
+| Private key | Yes (AES-GCM-AAD-V1) | No |
+| Public key | No | Yes (it's public by design) |
 
 The apps ask your server for the icon of a website, so that the website does not learn about you. That is how the server knows for which websites its users have logins.
 

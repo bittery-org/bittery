@@ -35,7 +35,7 @@ pub(crate) use map_only_serde;
 /// JSON with something secret in it. Whoever gets it wipes it.
 ///
 /// The buffer has its length from the start. One that grows leaves its earlier copies behind in the memory.
-pub(crate) fn secret_json(value: &impl serde::Serialize) -> serde_json::Result<String> {
+pub fn secret_json(value: &impl serde::Serialize) -> serde_json::Result<String> {
     struct Length(usize);
     impl std::io::Write for Length {
         fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
@@ -139,4 +139,17 @@ fn positive_decimal_pattern(maximum: u64) -> String {
         maximum.len() - 2,
         alternatives.join("|")
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::secret_json;
+
+    #[test]
+    fn a_secret_is_written_into_a_buffer_of_its_length() {
+        let secrets = vec!["pässword \"\n".repeat(3); 1000];
+        let text = secret_json(&secrets).unwrap();
+        assert_eq!(text, serde_json::to_string(&secrets).unwrap());
+        assert_eq!(text.capacity(), text.len());
+    }
 }

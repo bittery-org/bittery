@@ -695,7 +695,7 @@ fn keep_what_is_newer_here(
         let vault = &before.vaults[&item.vault_id];
         let sealed_under = sealed_under
             .entry(item.vault_id.clone())
-            .or_insert_with(|| seal_for_this_account(vault, &key, material))
+            .or_insert_with(|| seal_for_this_account(vault, &state.user_id, &key, material))
             .clone();
         kept.push(newer_here(item, sealed_under));
     }

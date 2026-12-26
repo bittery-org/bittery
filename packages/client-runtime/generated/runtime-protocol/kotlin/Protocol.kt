@@ -1618,6 +1618,8 @@ enum class RuntimeErrorCode {
 	RecipientKeyChanged,
 	@SerialName("CREDENTIALS_REJECTED")
 	CredentialsRejected,
+	@SerialName("MASTER_PASSWORD_UNCHANGED")
+	MasterPasswordUnchanged,
 	@SerialName("ACCOUNT_LOCKED")
 	AccountLocked,
 	@SerialName("ACCOUNT_DELETED")

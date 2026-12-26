@@ -4774,6 +4774,11 @@
           "const": "CREDENTIALS_REJECTED"
         },
         {
+          "description": "The new master password is the current one, maybe in another spelling. Nothing was sent.",
+          "type": "string",
+          "const": "MASTER_PASSWORD_UNCHANGED"
+        },
+        {
           "description": "The password was right, and an administrator has locked the Account. This Device then keeps\nnothing of it.",
           "type": "string",
           "const": "ACCOUNT_LOCKED"

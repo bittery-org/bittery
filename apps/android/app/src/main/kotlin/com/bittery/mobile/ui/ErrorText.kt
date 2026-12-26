@@ -37,6 +37,7 @@ val RuntimeErrorCode.text: Int
 			RuntimeErrorCode.InvariantViolation -> R.string.mobile_error_unexpected
 			RuntimeErrorCode.RecipientKeyChanged -> R.string.error_recipient_key_changed
 			RuntimeErrorCode.CredentialsRejected -> R.string.error_master_password_wrong
+			RuntimeErrorCode.MasterPasswordUnchanged -> R.string.error_master_password_unchanged
 			RuntimeErrorCode.AccountDeleted -> R.string.error_account_deleted
 			RuntimeErrorCode.NotApplied -> R.string.error_not_applied
 			RuntimeErrorCode.OutcomeUnknown -> R.string.error_outcome_unknown

@@ -50,7 +50,7 @@ _Avoid_: account key, device secret
 The first segment of a Secret Key, the only part the server holds, kept purely so a user can tell their accounts apart.
 
 **Master unlock key**:
-The key derived from master password plus Secret Key that unwraps this account's vault keys and RSA private key. Its plaintext form exists only in memory and is never persisted. In the Runtime a wrapped copy is on the device only while biometric unlock is on for the account. It stays inside Core: no page and no host ever gets it, and what goes from the desktop app to the extension is sealed from one Core to the other.
+The key derived from master password plus Secret Key that unwraps this account's vault keys and private key. Its plaintext form exists only in memory and is never persisted. In the Runtime a wrapped copy is on the device only while biometric unlock is on for the account. It stays inside Core: no page and no host ever gets it, and what goes from the desktop app to the extension is sealed from one Core to the other.
 _Avoid_: MUK in user-facing copy, master key, unlock key
 
 **Vault key**:
