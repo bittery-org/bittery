@@ -283,6 +283,55 @@ async fn what_happens_to_the_original_at_the_last_moment_is_not_lost() {
     }
 }
 
+/// Somebody adds a file, so the original has to come back from the Trash. Before that is sent, the Account is signed
+/// out from another device.
+#[tokio::test]
+async fn an_original_that_was_not_brought_back_leaves_the_copy() {
+    let two = two().await;
+    two.here.state().stalled = Some("/api/v1/items/bank".into());
+    let moved = two.device.begin(moving(), None);
+    two.device.settle().await;
+    assert_eq!(found(&two.there).len(), 1, "only the Trash is left to do");
+    two.here.change(|state| {
+        let mut file = state.items[0].attachments[0].clone();
+        file.id = "of-somebody-else".into();
+        state.items[0].attachments.push(file);
+        state.event("item_updated", "item", "bank", Some(HOME));
+        state.stalled = Some("/items/bank/restore".into());
+    });
+    two.device.settle().await;
+    assert!(two.here.state().items[0].deleted_at.is_some());
+    two.here.end_sessions(Some("DEVICE_SIGNED_OUT"));
+    two.here.change(|state| state.stalled = None);
+    let _ = moved.await.unwrap();
+    two.device.wait_a_while().await;
+
+    assert!(found(&two.here).is_empty(), "nothing brought it back");
+    assert_eq!(found(&two.there).len(), 1);
+}
+
+/// The Server refuses the Trash because somebody else was faster with the same. Then the original is not here.
+#[tokio::test]
+async fn an_original_that_somebody_else_has_trashed_leaves_the_copy() {
+    let two = two().await;
+    two.here.state().stalled = Some("/api/v1/items/bank".into());
+    let moved = two.device.begin(moving(), None);
+    two.device.settle().await;
+    assert_eq!(found(&two.there).len(), 1, "only the Trash is left to do");
+    two.here.change(|state| {
+        state.items[0].deleted_at = Some(CREATED_AT.into());
+        state.items[0].version += 1;
+        state.event("item_deleted", "item", "bank", Some(HOME));
+        state.stalled = None;
+    });
+    let _ = moved.await.unwrap();
+    two.device.deliver().await;
+    two.device.wait_a_while().await;
+
+    assert!(found(&two.here).is_empty());
+    assert_eq!(found(&two.there).len(), 1);
+}
+
 /// The other Account loses another Vault while the original is on its way to the Trash. That ends every
 /// transfer, and nobody can say any more what became of this one.
 #[tokio::test]

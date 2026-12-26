@@ -37,6 +37,7 @@ const TEXTS: Record<RuntimeErrorCode, () => string> = {
 	VAULT_MEMBERS_CHANGED: m.error_vault_members_changed,
 	VAULT_HAS_CHANGED: m.error_vault_has_changed,
 	TRAVEL_MODE_ON: m.error_travel_mode_on,
+	FILE_TOO_LARGE: m.error_file_too_large,
 	SIZE_REJECTED: m.error_too_large,
 	SOURCE_FAILURE: m.error_file_unreadable,
 	SINK_FAILURE: m.error_file_not_saved,
