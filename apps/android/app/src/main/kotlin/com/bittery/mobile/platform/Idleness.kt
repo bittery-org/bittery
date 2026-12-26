@@ -7,7 +7,6 @@ import com.bittery.mobile.core.answer
 import com.bittery.mobile.core.observeOpen
 import com.bittery.mobile.core.protocol.AccountAccessState
 import com.bittery.mobile.core.protocol.AccountStatus
-import com.bittery.mobile.core.protocol.ActivityKind
 import com.bittery.mobile.core.protocol.ObservationRequest
 import com.bittery.mobile.core.protocol.RuntimeProjection
 import com.bittery.mobile.core.protocol.RuntimeRequest
@@ -40,7 +39,7 @@ class Idleness(
 		reportedFor = chosen
 		// Without a choice the first Account is the one that somebody sees.
 		val account = accounts().active(chosen) ?: return
-		core.request(RuntimeRequest.RecordActivity(account.accountId, ActivityKind.Interaction))
+		core.request(RuntimeRequest.RecordActivity(account.accountId))
 	}
 
 	/** Nobody looks at the app any more. Answers when it has to be woken, or with nothing if there is nothing to lock. */

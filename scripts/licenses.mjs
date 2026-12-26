@@ -31,7 +31,7 @@ const PROGRAMS = {
 	server: { texts: [["Bittery", "LICENSE"]], cargo: "apps/server" },
 	wasm: {
 		texts: [],
-		cargo: "packages/crypto/wasm/crate",
+		cargo: "packages/client-runtime/crates/bittery-client-bindings",
 		also: [WEBSITES],
 	},
 	web: { texts: [GPL, ...FONTS, WASM], npm: "web" },

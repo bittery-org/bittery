@@ -180,6 +180,47 @@ async fn hiding_somebody_ends_the_note_in_every_vault() {
     assert!(device.former_members().is_empty());
 }
 
+/// The Device that changes the password dates it to tomorrow, and Paula has seen it today.
+#[tokio::test]
+async fn a_clock_that_is_ahead_does_not_hide_a_password_that_somebody_saw() {
+    const DAY: u64 = 24 * 60 * MINUTE;
+    let device = device().await;
+    device.server.state().session_ms = 30 * DAY;
+    // Another time on the clock locks the Account.
+    device.set_clock_ahead(DAY);
+    device.enter_password(PASSWORD).await.unwrap();
+    device
+        .accept(change_password(&device, "bank", "Bank", "gold"))
+        .await;
+    device.deliver().await;
+    device.set_clock_back(DAY);
+    device.enter_password(PASSWORD).await.unwrap();
+    device.advance(MINUTE).await;
+    device.server.remove_member(TEAM, "paula");
+    device.wait_a_while().await;
+    let banks = |device: &TestRuntime| {
+        let people = device.former_members();
+        left(&people[0])
+            .iter()
+            .filter(|(id, _)| *id == "bank")
+            .count()
+    };
+    assert_eq!(banks(&device), 1);
+
+    // Another change of the Login says nothing about its password.
+    device.advance(MINUTE).await;
+    device
+        .accept(change_password(&device, "bank", "The bank", "gold"))
+        .await;
+    device.deliver().await;
+    assert_eq!(banks(&device), 1);
+    device
+        .accept(change_password(&device, "bank", "The bank", "silver"))
+        .await;
+    device.deliver().await;
+    assert_eq!(banks(&device), 0);
+}
+
 #[tokio::test]
 async fn a_hidden_vault_takes_its_former_members_along() {
     let device = device().await;

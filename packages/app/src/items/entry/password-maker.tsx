@@ -6,11 +6,11 @@ import { errorText, isCancelled } from "@bittery/client-runtime/presentation";
 import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { getLocale } from "@bittery/i18n/paraglide/runtime";
 import { useI18n } from "@bittery/i18n/react";
-import { ratePassword } from "@bittery/shared/password-analysis";
 import { cn, Segmented, Slider, Switch } from "@bittery/ui";
 import { IconCheck } from "@bittery/ui/icons";
 import { useId, useRef, useState } from "react";
 import { useToast } from "../../frame/messages";
+import { useRatePassword } from "../../security/password-rating";
 
 type Kind = PasswordRecipe["type"];
 type Recipes = { [Each in Kind]: Extract<PasswordRecipe, { type: Each }> };
@@ -80,7 +80,10 @@ export function Quality({
 	hasLength: boolean;
 }) {
 	const { m } = useI18n();
-	const quality = made?.strength ?? ratePassword(password);
+	const rate = useRatePassword(made === null);
+	const known = made?.strength ?? rate?.(password);
+	// The first letters are always weak. Until that is known, the word only keeps its place.
+	const quality = known ?? "weak";
 	const word = {
 		strong: m.form_password_strong,
 		fair:
@@ -90,7 +93,13 @@ export function Quality({
 		weak: m.form_password_weak,
 	}[quality]();
 	return (
-		<span className={cn("inline-flex items-center gap-1.5", looks[quality])}>
+		<span
+			className={cn(
+				"inline-flex items-center gap-1.5",
+				looks[quality],
+				!known && "invisible",
+			)}
+		>
 			{quality === "strong" && <IconCheck className="size-3.5 stroke-[2.25]" />}
 			{word}
 			{hasLength && (

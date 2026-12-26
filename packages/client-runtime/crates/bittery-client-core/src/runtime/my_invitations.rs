@@ -1,18 +1,15 @@
 //! Current-User Invitation reads and writes are bound to the unlocked Account and its Session.
-use super::foreground_server::{ForegroundServerErrors, ForegroundServerFlow};
-use super::team_page::TeamPageListKind;
+use super::foreground_server::ForegroundServerFlow;
+use super::worker::session_required;
 use super::*;
 use crate::{
-    auth_http::{InvitationAccess, MyInvitationMutationAnswer, TeamPageHttpRoute},
-    protocol::{InvitationToken, MyInvitationAction, MyTeamInvitation},
-    server_contract,
+    auth_http::{InvitationAccess, MyInvitationMutationAnswer, ServerList, TeamPageHttpRoute},
+    protocol::{MyInvitationAction, MyTeamInvitation},
+    server_contract, SecretString,
 };
 use std::collections::HashSet;
 
-const ERRORS: ForegroundServerErrors = ForegroundServerErrors {
-    authentication_required: my_invitation_authentication_required,
-    unreachable: RuntimeErrorCode::RetryableTransport,
-};
+const UNREACHABLE: RuntimeErrorCode = RuntimeErrorCode::RetryableTransport;
 
 enum ConfirmedMutation {
     Accepted(server_contract::AcceptInvitationResponse),
@@ -29,7 +26,8 @@ impl Runtime {
             .account_id()
             .expect("current-User Invitation requests are Account scoped")
             .clone();
-        let mut flow = ForegroundServerFlow::open(self, &account_id, &cancellation, ERRORS).await?;
+        let mut flow =
+            ForegroundServerFlow::open(self, &account_id, &cancellation, UNREACHABLE).await?;
         match request {
             RuntimeRequest::ListMyTeamInvitations { .. } => {
                 let invitations = flow.pending().await?;
@@ -59,7 +57,7 @@ impl Runtime {
 impl ForegroundServerFlow<'_> {
     async fn pending(&mut self) -> Result<Vec<MyTeamInvitation>, RuntimeError> {
         let entries: Vec<server_contract::PendingInvitationResponse> =
-            self.pages("", TeamPageListKind::MyInvitations).await?;
+            self.pages(ServerList::MyInvitations).await?;
         let mut seen = HashSet::new();
         entries
             .into_iter()
@@ -83,7 +81,7 @@ impl ForegroundServerFlow<'_> {
     async fn mutate(
         &mut self,
         invitation_id: &str,
-        link_token: Option<InvitationToken>,
+        link_token: Option<SecretString>,
         action: MyInvitationAction,
     ) -> Result<RuntimeResponse, RuntimeError> {
         if invitation_id.is_empty() {
@@ -91,10 +89,7 @@ impl ForegroundServerFlow<'_> {
         }
         // The Server checks that a link belongs to the User's address.
         let (access, listed_team_id) = match &link_token {
-            Some(token) => {
-                let token = token.expose_for_delivery();
-                (InvitationAccess::Link { token }, None)
-            }
+            Some(token) => (InvitationAccess::Link { token }, None),
             None => {
                 let listed = self
                     .pending()
@@ -160,7 +155,7 @@ impl ForegroundServerFlow<'_> {
             }
             MyInvitationMutationAnswer::ReauthenticationRequired => {
                 self.newer_token(&token, None).await?;
-                Err(my_invitation_authentication_required())
+                Err(session_required())
             }
         }
     }
@@ -195,13 +190,6 @@ impl ForegroundServerFlow<'_> {
             current_team_id,
         })
     }
-}
-
-fn my_invitation_authentication_required() -> RuntimeError {
-    RuntimeError::new(
-        RuntimeErrorCode::AuthenticationRequired,
-        "Invitation Session is unavailable",
-    )
 }
 
 fn my_invitation_authority_missing() -> RuntimeError {

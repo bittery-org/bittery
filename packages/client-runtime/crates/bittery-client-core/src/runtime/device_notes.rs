@@ -11,7 +11,7 @@ use super::*;
 #[cfg(feature = "mobile")]
 use crate::protocol::{AppOfLogin, PhoneApp};
 use crate::{replica::DeviceNotesRecord, LastUsed};
-use bittery_crypto_core::{decrypt_with_aad, encrypt_with_aad, AadContext};
+use bittery_crypto_core::AadContext;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
@@ -65,13 +65,10 @@ fn scope_of(state: &AccountState, vault_id: &str) -> AadContext {
 
 fn open(state: &AccountState, keys: &VaultKeyMaterial, vault_id: &str) -> Notes {
     let record = state.device_notes.get(vault_id);
-    let notes = record.and_then(|record| {
-        let sealed = serde_json::from_str(&record.sealed).ok()?;
-        let key = keys.master_unlock_key.as_slice();
-        let notes = decrypt_with_aad(&sealed, key, &scope_of(state, vault_id)).ok()?;
-        serde_json::from_str(&Zeroizing::new(notes)).ok()
-    });
-    notes.unwrap_or_default()
+    let scope = scope_of(state, vault_id);
+    record
+        .and_then(|record| sealed_notes::open_as(&scope, &keys.master_unlock_key, &record.sealed))
+        .unwrap_or_default()
 }
 
 fn change(
@@ -101,10 +98,8 @@ fn change(
         state.device_notes.remove(vault_id);
         return Some(());
     }
-    let notes = Zeroizing::new(serde_json::to_string(&notes).ok()?);
-    let key = keys.master_unlock_key.as_slice();
-    let sealed = encrypt_with_aad(&notes, key, &scope_of(state, vault_id)).ok()?;
-    let sealed = serde_json::to_string(&sealed).ok()?;
+    let scope = scope_of(state, vault_id);
+    let sealed = sealed_notes::seal_as(&scope, &keys.master_unlock_key, &notes).ok()?;
     let record = DeviceNotesRecord {
         vault_id: vault_id.to_owned(),
         sealed,

@@ -44,13 +44,19 @@ impl Runtime {
         }
         vault.short_form = vault.short_form.map(|it| it.trim().to_owned());
         if !(1..=VAULT_NAME_MAX_CHARS).contains(&vault.name.chars().count()) {
-            return Err(invalid_request("Vault name is outside the shared bound"));
+            return Err(RuntimeError::invariant(
+                "Vault name is outside the shared bound",
+            ));
         }
         if !(1..=VAULT_ICON_MAX_CHARS).contains(&vault.icon.chars().count()) {
-            return Err(invalid_request("Vault icon is outside the shared bound"));
+            return Err(RuntimeError::invariant(
+                "Vault icon is outside the shared bound",
+            ));
         }
         if !vault.short_form.as_deref().is_none_or(is_short_form) {
-            return Err(invalid_request("a short form has two to five characters"));
+            return Err(RuntimeError::invariant(
+                "a short form has two to five characters",
+            ));
         }
         let work = self
             .accept_work(&account_id, &cancellation, |state, session, now| {
@@ -60,7 +66,7 @@ impl Runtime {
                     &session.keys,
                     &vault_id,
                     &vault,
-                    vault.color.clone().unwrap_or(state.least_used_color()),
+                    vault.color.unwrap_or(state.least_used_color()),
                     now,
                 )?;
                 Ok((operation, vault_id))
@@ -88,7 +94,7 @@ fn prepare_vault(
         material.master_unlock_key.as_slice(),
         &VaultKeyWrapContext::new(vault_id, user_id, 1),
     )
-    .map_err(|_| invalid_request("Vault key could not be wrapped"))?;
+    .map_err(|_| RuntimeError::invariant("Vault key could not be wrapped"))?;
     // A sign-in with other credentials wraps the key again from this copy. Without it, nobody could
     // open a Vault that is sent after the password changed.
     let sealed_under = SealedUnder {
@@ -159,8 +165,4 @@ pub(super) fn vault_operation(
         rejected: None,
         position: 0,
     }
-}
-
-fn invalid_request(message: &str) -> RuntimeError {
-    RuntimeError::new(RuntimeErrorCode::InvariantViolation, message)
 }

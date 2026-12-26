@@ -524,7 +524,7 @@ async fn a_member_becomes_an_admin_of_the_team_and_a_member_again() {
             account_id: account(),
             team_id: "team-1".into(),
             user_id: "karla".into(),
-            role: role.clone(),
+            role,
         };
         device.request(request).await.unwrap();
         let page = RuntimeRequest::ReadTeamAdmin {
@@ -534,7 +534,7 @@ async fn a_member_becomes_an_admin_of_the_team_and_a_member_again() {
             panic!("expected the Team")
         };
         let karla = &admin.members[0];
-        assert_eq!(karla.role, super::team_page::role(role));
+        assert_eq!(karla.role, role);
     }
 }
 

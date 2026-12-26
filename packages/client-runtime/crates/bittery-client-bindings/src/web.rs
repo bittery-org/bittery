@@ -130,7 +130,7 @@ async fn invoke_serialized(
     error: fn(&str, Option<&JsValue>) -> core::RuntimeError,
 ) -> Result<String, core::RuntimeError> {
     let promise = invoke
-        .call1(&JsValue::UNDEFINED, &JsValue::from_str(&request_json))
+        .call1(&JsValue::UNDEFINED, &JsValue::from_str(request_json))
         .map_err(|cause| error("invocation failed", Some(&cause)))?
         .dyn_into::<js_sys::Promise>()
         .map_err(|_| error("did not return a Promise", None))?;
@@ -405,6 +405,10 @@ impl WebClientRuntime {
         answer.map_err(|_| JsValue::from_str("Runtime outcome encoding failed"))
     }
 
+    #[allow(
+        clippy::arc_with_non_send_sync,
+        reason = "WASM is single-threaded, and the Worker keeps an observation until it is closed"
+    )]
     pub fn observe_json(
         &self,
         observation_id: String,

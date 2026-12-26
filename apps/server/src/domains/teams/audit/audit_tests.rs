@@ -837,7 +837,7 @@ async fn the_log_and_the_links_of_a_member_leave_out_their_personal_vault() {
             let vault_changes = vault_changes.filter(|event| event["action"] == "vault_updated");
             assert_eq!(vault_changes.count(), entries, "{log}");
         }
-        send(Method::POST, "vaults/diary_vault/deletions", json!({})).await;
+        send(Method::POST, "vaults/diary_vault/deletions", json!({ "items": 1, "trashed": 0 })).await;
         let logged: Vec<String> = sqlx::query_scalar("SELECT action FROM audit_log")
             .fetch_all(&app.pool)
             .await

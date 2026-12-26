@@ -1,3 +1,2 @@
-/crate/target/
 /generated/wasm-bindgen/*.wasm
 /generated/wasm-bindgen/licenses.txt

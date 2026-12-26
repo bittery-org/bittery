@@ -1,13 +1,10 @@
 //! Turning Travel mode on and off. What the Server says afterwards counts, and is stored here at once.
 use super::changes::AccountScope;
-use super::foreground_server::{ForegroundServerErrors, ForegroundServerFlow};
+use super::foreground_server::ForegroundServerFlow;
 use super::*;
 use crate::{auth_http::Failure, replica::TravelPolicy, TravelModeCommandResult};
 
-const ERRORS: ForegroundServerErrors = ForegroundServerErrors {
-    authentication_required: session_required,
-    unreachable: RuntimeErrorCode::RetryableTransport,
-};
+const UNREACHABLE: RuntimeErrorCode = RuntimeErrorCode::RetryableTransport;
 
 impl Runtime {
     /// Everything else goes from every Device, also what somebody shares later.
@@ -18,7 +15,8 @@ impl Runtime {
         cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
         self.ensure_open()?;
-        let flow = ForegroundServerFlow::open(self, &account_id, &cancellation, ERRORS).await?;
+        let flow =
+            ForegroundServerFlow::open(self, &account_id, &cancellation, UNREACHABLE).await?;
         // One that waits to be created stays as well, and the Server takes it along by itself.
         staying_vault_ids.retain(|vault_id| flow.expected.vault(vault_id).is_some());
         let wanted = TravelPolicy::Only(staying_vault_ids.iter().cloned().collect());
@@ -39,7 +37,8 @@ impl Runtime {
         cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
         self.ensure_open()?;
-        let flow = ForegroundServerFlow::open(self, &account_id, &cancellation, ERRORS).await?;
+        let flow =
+            ForegroundServerFlow::open(self, &account_id, &cancellation, UNREACHABLE).await?;
         let quick = self
             .platform_storage
             .load_quick_unlock(&account_id, &flow.expected.incarnation)
@@ -132,11 +131,4 @@ async fn current_policy(flow: &ForegroundServerFlow<'_>) -> Result<TravelPolicy,
             Err(failure) => return Err(failure.into()),
         }
     }
-}
-
-fn session_required() -> RuntimeError {
-    RuntimeError::new(
-        RuntimeErrorCode::AuthenticationRequired,
-        "Travel settings require the unlocked Account and a Session",
-    )
 }

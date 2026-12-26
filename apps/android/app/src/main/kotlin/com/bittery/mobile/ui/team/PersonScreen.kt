@@ -28,10 +28,10 @@ import com.bittery.mobile.R
 import com.bittery.mobile.core.CoreClient
 import com.bittery.mobile.core.protocol.ItemPlacesProjection
 import com.bittery.mobile.core.protocol.NamedVaultAccess
+import com.bittery.mobile.core.protocol.ShareLinkStatus
 import com.bittery.mobile.core.protocol.TeamMemberAccess
-import com.bittery.mobile.core.protocol.TeamMemberShareLinkStatus
 import com.bittery.mobile.core.protocol.TeamPageMember
-import com.bittery.mobile.core.protocol.TeamPageRole
+import com.bittery.mobile.core.protocol.TeamRole
 import com.bittery.mobile.core.protocol.VaultProjection
 import com.bittery.mobile.core.protocol.VaultRole
 import com.bittery.mobile.ui.account.nameOf
@@ -70,8 +70,8 @@ import java.time.OffsetDateTime
 fun PersonScreen(core: CoreClient, model: TeamViewModel, person: TeamPageMember, places: ItemPlacesProjection, deeds: VaultDeeds, accountId: String, onBack: () -> Unit) {
 	val page = model.page ?: return
 	val isMe = person.userId == page.user.id
-	val canRemove = page.canManage && !isMe && person.role != TeamPageRole.Owner
-	val canLeave = isMe && person.role != TeamPageRole.Owner
+	val canRemove = page.canManage && !isMe && person.role != TeamRole.Owner
+	val canLeave = isMe && person.role != TeamRole.Owner
 	// Owners and admins see where somebody is signed in, and all of their Vaults.
 	val access = if (page.canManage && !isMe) readAccess(model, person) else null
 	var isLeaving by remember { mutableStateOf(false) }
@@ -86,15 +86,15 @@ fun PersonScreen(core: CoreClient, model: TeamViewModel, person: TeamPageMember,
 		}
 		if (!isMe)
 			NameAbove(stringResource(R.string.person_role)) {
-				if (page.canManage && person.role != TeamPageRole.Owner)
+				if (page.canManage && person.role != TeamRole.Owner)
 					Segmented(
 						listOf(false to stringResource(R.string.team_role_member), true to stringResource(R.string.team_role_admin)),
-						person.role == TeamPageRole.Admin,
-						{ isAdmin -> if (isAdmin != (person.role == TeamPageRole.Admin)) model.changeRole(person, isAdmin) },
+						person.role == TeamRole.Admin,
+						{ isAdmin -> if (isAdmin != (person.role == TeamRole.Admin)) model.changeRole(person, isAdmin) },
 					)
 				else Text(stringResource(person.role.label), Modifier.padding(vertical = 8.dp))
 				Text(
-					stringResource(if (person.role == TeamPageRole.Member) R.string.person_role_member_text else R.string.person_role_admin_text),
+					stringResource(if (person.role == TeamRole.Member) R.string.person_role_member_text else R.string.person_role_admin_text),
 					Modifier.padding(top = 6.dp),
 					look.inkQuiet,
 					style = Type.tiny,
@@ -179,7 +179,7 @@ private fun Activity(access: Access) {
 				Line({ Sign(R.drawable.lucide_laptop, size = 16.dp, tint = look.inkQuiet) }, LocalResources.current.nameOf(device.deviceName, device.browserName, device.osName), stringResource(R.string.device_last, agoOf(device.lastActiveAt)))
 		}),
 	)
-	val links = access.value?.shareLinks.orEmpty().filter { it.status == TeamMemberShareLinkStatus.Active && !it.isExpired }
+	val links = access.value?.shareLinks.orEmpty().filter { it.status == ShareLinkStatus.Active && !it.isExpired }
 	Foldable(
 		stringResource(R.string.person_links),
 		nothingYet

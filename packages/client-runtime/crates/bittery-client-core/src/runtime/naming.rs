@@ -227,7 +227,7 @@ impl Runtime {
 }
 
 impl Runtime {
-    /// Also what waits to be sent and what does not open here. All of it goes with the Vault.
+    /// What goes with a Vault.
     pub(super) fn count_vault_items(&self, account_id: &AccountId, vault_id: &str) -> Answer {
         self.about_the_shown(account_id, |_, state| {
             if state.vault(vault_id).is_none() {
@@ -236,36 +236,8 @@ impl Runtime {
                     "there is no such Vault",
                 ));
             }
-            // The last change of an Item says where it is.
-            let mut changes: Vec<_> = state.waiting().collect();
-            changes.sort_by_key(|change| change.position);
-            let changes: HashMap<_, _> = changes
-                .into_iter()
-                .filter(|change| change.overlay.is_some())
-                .filter_map(|change| Some((change.target.item_id()?, change)))
-                .collect();
-            let settled = state
-                .items
-                .values()
-                .filter(|item| item.vault_id == vault_id);
-            let settled = settled
-                .filter(|item| !changes.contains_key(item.id.as_str()))
-                .map(|item| item.deleted_at.is_some());
-            let changed = changes.values().filter(|it| it.vault_id() == vault_id);
-            let changed = changed.filter_map(|change| {
-                let overlay = change.overlay.as_ref()?;
-                (!overlay.permanently_deleted).then_some(overlay.deleted_at.is_some())
-            });
-            let imports = state.waiting().filter(|it| it.vault_id() == vault_id);
-            let imported: u32 = imports
-                .filter_map(|it| it.imported_count().map(u32::from))
-                .sum();
-            let (trashed, items): (Vec<_>, Vec<_>) =
-                settled.chain(changed).partition(|is_trashed| *is_trashed);
-            Ok(RuntimeResponse::VaultItemsCounted {
-                items: u32::try_from(items.len()).unwrap_or(u32::MAX) + imported,
-                trashed: u32::try_from(trashed.len()).unwrap_or(u32::MAX),
-            })
+            let (items, trashed) = state.count_content(vault_id);
+            Ok(RuntimeResponse::VaultItemsCounted { items, trashed })
         })
     }
 

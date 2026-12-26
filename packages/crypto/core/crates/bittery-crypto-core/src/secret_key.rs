@@ -6,77 +6,57 @@ use rand::Rng;
 
 use crate::system_rng;
 
-/// Base32 charset without confusing characters (0, 1, 8, 9, O, I, L)
-pub(crate) const CHARSET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+/// The alphabet of Base32 (RFC 4648)
+const CHARSET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 
-/// Version prefix for secret keys
-const VERSION_PREFIX: &str = "A3";
+/// A3-XXXXXX-XXXXXX-XXXXX-XXXXX-XXXXX (34 characters including dashes)
+const FORM: KeyForm = KeyForm {
+    version: "A3",
+    segments: &[6, 6, 5, 5, 5],
+};
+
+/// How a key looks that a person writes down: a version, and then segments of random characters.
+pub(crate) struct KeyForm {
+    pub(crate) version: &'static str,
+    pub(crate) segments: &'static [usize],
+}
+
+impl KeyForm {
+    pub(crate) fn generate(&self) -> String {
+        let mut key = self.version.to_string();
+        for &length in self.segments {
+            let mut bytes = vec![0u8; length];
+            system_rng().fill_bytes(&mut bytes);
+            key.push('-');
+            key.extend(
+                bytes
+                    .iter()
+                    .map(|&byte| char::from(CHARSET[usize::from(byte) % CHARSET.len()])),
+            );
+        }
+        key
+    }
+
+    pub(crate) fn matches(&self, key: &str) -> bool {
+        let mut parts = key.split('-');
+        parts.next() == Some(self.version)
+            && self.segments.iter().all(|&length| {
+                parts.next().is_some_and(|segment| {
+                    segment.len() == length && segment.bytes().all(|byte| CHARSET.contains(&byte))
+                })
+            })
+            && parts.next().is_none()
+    }
+}
 
 /// Generate a cryptographically secure Secret Key
-///
-/// Format: A3-XXXXXX-XXXXXX-XXXXX-XXXXX-XXXXX (34 characters including dashes)
-///
-/// # Returns
-/// A new secret key string
 pub fn generate_secret_key() -> String {
-    let segments = [
-        VERSION_PREFIX.to_string(),
-        generate_segment(6),
-        generate_segment(6),
-        generate_segment(5),
-        generate_segment(5),
-        generate_segment(5),
-    ];
-    segments.join("-")
+    FORM.generate()
 }
 
-/// Generate a random segment of specified length
-fn generate_segment(length: usize) -> String {
-    let mut rng = system_rng();
-    let mut bytes = vec![0u8; length];
-    rng.fill_bytes(&mut bytes);
-
-    bytes
-        .iter()
-        .map(|&byte| CHARSET[(byte as usize) % CHARSET.len()] as char)
-        .collect()
-}
-
-/// Validate Secret Key format
-///
-/// # Arguments
-/// * `secret_key` - The secret key to validate
-///
-/// # Returns
-/// `true` if the format is valid, `false` otherwise
+/// Whether this has the format of a Secret Key
 pub fn validate_secret_key(secret_key: &str) -> bool {
-    // Pattern: A3-XXXXXX-XXXXXX-XXXXX-XXXXX-XXXXX
-    // where X is [A-Z2-7]
-    let parts: Vec<&str> = secret_key.split('-').collect();
-
-    if parts.len() != 6 {
-        return false;
-    }
-
-    // Check version prefix
-    if parts[0] != VERSION_PREFIX {
-        return false;
-    }
-
-    // Check segment lengths: 6, 6, 5, 5, 5
-    let expected_lengths = [6, 6, 5, 5, 5];
-    for (i, &expected_len) in expected_lengths.iter().enumerate() {
-        let segment = parts[i + 1];
-        if segment.len() != expected_len {
-            return false;
-        }
-        // Check all characters are valid base32
-        if !segment.chars().all(|c| CHARSET.contains(&(c as u8))) {
-            return false;
-        }
-    }
-
-    true
+    FORM.matches(secret_key)
 }
 
 /// Get Secret Key hint (first segment for UX display)
@@ -163,8 +143,16 @@ mod tests {
         // Invalid characters (0, 1, 8, 9 not in charset)
         assert!(!validate_secret_key("A3-ABC019-GHIJKL-MNOPQ-RSTUV-WXYZ2"));
 
-        // Too few segments
+        // A character whose low byte is an A
+        assert!(!validate_secret_key(
+            "A3-\u{141}BCDE-GHIJKL-MNOPQ-RSTUV-WXYZ2"
+        ));
+
+        // Too few segments, and too many
         assert!(!validate_secret_key("A3-ABCDEF-GHIJKL"));
+        assert!(!validate_secret_key(
+            "A3-ABCDEF-GHIJKL-MNOPQ-RSTUV-WXYZ2-BCDEF"
+        ));
 
         // Empty
         assert!(!validate_secret_key(""));

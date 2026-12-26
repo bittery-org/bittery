@@ -93,7 +93,13 @@ struct UpdateVaultBody {
 
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct VaultDeletionBody {}
+struct VaultDeletionBody {
+    /// How many Items the person was told go with the Vault, without those in the Trash. The Server refuses
+    /// if there are more.
+    items: u32,
+    /// How many in the Trash.
+    trashed: u32,
+}
 
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

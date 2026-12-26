@@ -9,10 +9,10 @@ use crate::{
     replica::{
         AuthorityVaultRecord, AuthorityVaultRole, AuthorityVaultType, OperationRecord, VaultMember,
     },
+    server_contract::VaultRole,
     AccountStatus, FormerMember, ItemsProjection, ItemsUpdate, LastUsed, LeakCheck,
     RuntimeStatusProjection, UnconfirmedKeyReason, VaultMemberProjection, VaultProjection,
-    VaultProjectionRole, VaultProjectionType, WritableVaultCatalogProjection,
-    WritableVaultProjection,
+    VaultProjectionType, WritableVaultCatalogProjection, WritableVaultProjection,
 };
 
 type VaultsOf = (AccountId, Arc<ShownVaults>);
@@ -362,7 +362,7 @@ pub(super) fn vaults_that_are_here(shown: &ShownItems, state: &AccountState) -> 
     }
     Arc::new(ShownVaults {
         list: vaults.list.iter().filter(is_here).cloned().collect(),
-        next_color: vaults.next_color.clone(),
+        next_color: vaults.next_color,
     })
 }
 
@@ -371,13 +371,13 @@ pub(super) fn writable_vaults(open: &[VaultsOf]) -> Vec<WritableVaultProjection>
         let writable = vaults
             .list
             .iter()
-            .filter(|vault| vault.role != VaultProjectionRole::ReadOnly);
+            .filter(|vault| vault.role != VaultRole::ReadOnly);
         let writable = writable.map(|vault| WritableVaultProjection {
             account_id: account_id.clone(),
             vault_id: vault.vault_id.clone(),
             name: vault.name.clone(),
             short_form: vault.short_form.clone(),
-            color: vault.color.clone(),
+            color: vault.color,
             vault_type: vault.vault_type,
             icon: vault.icon.clone(),
             image_url: vault.image_url.clone(),
@@ -493,11 +493,11 @@ fn members(vault: &AuthorityVaultRecord, user_id: &str) -> Vec<VaultMemberProjec
     vault.members.iter().map(member).collect()
 }
 
-fn shown_role(role: &AuthorityVaultRole) -> VaultProjectionRole {
+fn shown_role(role: &AuthorityVaultRole) -> VaultRole {
     match role {
-        AuthorityVaultRole::Owner => VaultProjectionRole::Owner,
-        AuthorityVaultRole::Admin => VaultProjectionRole::Admin,
-        AuthorityVaultRole::Member => VaultProjectionRole::Member,
-        AuthorityVaultRole::ReadOnly => VaultProjectionRole::ReadOnly,
+        AuthorityVaultRole::Owner => VaultRole::Owner,
+        AuthorityVaultRole::Admin => VaultRole::Admin,
+        AuthorityVaultRole::Member => VaultRole::Member,
+        AuthorityVaultRole::ReadOnly => VaultRole::ReadOnly,
     }
 }

@@ -1,8 +1,7 @@
 use super::operation_fixtures::*;
 use super::*;
 use crate::http_transport::SerializedHttpExecutor;
-use crate::protocol::{TeamMemberShareLinkStatus, TeamPageRole};
-use crate::server_contract::{ErrorCode, VaultRole};
+use crate::server_contract::{ErrorCode, ShareLinkStatus, TeamRole, VaultRole};
 use async_trait::async_trait;
 use serde_json::{json, Value};
 
@@ -34,33 +33,9 @@ enum AdminScenario {
     Hold(&'static str, &'static str),
 }
 
-struct AdminServer {
-    requests: Mutex<Vec<Value>>,
-    scenario: AdminScenario,
-    entered: tokio::sync::Semaphore,
-    release: tokio::sync::Semaphore,
-}
+type AdminServer = ScenarioServer<AdminScenario>;
 
 impl AdminServer {
-    fn new(scenario: AdminScenario) -> Arc<Self> {
-        Arc::new(Self {
-            requests: Mutex::new(Vec::new()),
-            scenario,
-            entered: tokio::sync::Semaphore::new(0),
-            release: tokio::sync::Semaphore::new(0),
-        })
-    }
-
-    /// `METHOD path` for every request, in order.
-    fn calls(&self) -> Vec<String> {
-        self.requests
-            .lock()
-            .unwrap()
-            .iter()
-            .map(|request| format!("{} {}", method(request), path(request)))
-            .collect()
-    }
-
     fn only(&self, expected_method: &str, expected_path: &str) -> Value {
         let requests = self.requests.lock().unwrap();
         let matching: Vec<&Value> = requests
@@ -134,8 +109,7 @@ impl SerializedHttpExecutor for AdminServer {
         if matches!(self.scenario, AdminScenario::Hold(held_method, held_path)
             if held_method == method && held_path == path)
         {
-            self.entered.add_permits(1);
-            self.release.acquire().await.unwrap().forget();
+            self.hold().await;
         }
         let command = method != "GET";
         if path != REFRESH {
@@ -419,9 +393,9 @@ async fn the_admin_read_reuses_the_team_routes() {
     };
     let team = admin.team.unwrap();
     assert_eq!(team.id, "team-1");
-    assert_eq!(team.user_role, TeamPageRole::Owner);
+    assert_eq!(team.user_role, TeamRole::Owner);
     assert_eq!(admin.members.len(), 2);
-    assert_eq!(admin.members[1].role, TeamPageRole::Member);
+    assert_eq!(admin.members[1].role, TeamRole::Member);
     assert_eq!(
         server.calls(),
         vec![
@@ -463,15 +437,10 @@ async fn member_access_reads_the_current_team_then_one_members_access() {
     assert_eq!(access.vaults[0].item_count, 3);
     assert_eq!(access.devices[0].browser_name.as_deref(), Some("Firefox"));
     assert_eq!(access.devices[0].device_name, None);
-    assert_eq!(
-        access.share_links[0].status,
-        TeamMemberShareLinkStatus::Active
-    );
+    assert_eq!(access.share_links[0].status, ShareLinkStatus::Active);
     assert_eq!(access.share_links[0].access_count, 2);
     let for_whom = access.share_links[0].allowed_email.as_deref();
     assert_eq!(for_whom, Some("lisa@example.org"));
-    assert_eq!(access.share_link_total, 4);
-    assert_eq!(access.active_share_link_count, 1);
     assert_eq!(
         server.calls(),
         vec![format!("GET {CURRENT}"), format!("GET {ACCESS}")]

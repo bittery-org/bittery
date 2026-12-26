@@ -3,7 +3,7 @@ FROM node:26-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d027
 RUN npm install -g pnpm@12.29.0
 
 # ============================================================
-# Stage 1: UniFFI WASM builder
+# Stage 1: WASM builder
 # ============================================================
 # The version matches rust-toolchain.toml.
 FROM rust:1.100.1-trixie@sha256:d8efef4176c256ac3b3a94cb964ce570e37906df5a818b4e8a0993a886b5932f AS wasm-builder
@@ -16,10 +16,9 @@ WORKDIR /build
 COPY rust-toolchain.toml ./
 RUN rustup toolchain install
 
-# Copy the generator's locked dependency graph and Rust workspace.
+# Copy the locked tools of the build and the Rust workspaces.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY packages/crypto/wasm/package.json packages/crypto/wasm/package.json
-COPY packages/crypto/wasm/crate/Cargo.lock packages/crypto/wasm/crate/Cargo.lock
 COPY packages/crypto/core packages/crypto/core
 COPY packages/client-runtime packages/client-runtime
 COPY packages/crypto/kdf-policy.json packages/crypto/kdf-policy.json

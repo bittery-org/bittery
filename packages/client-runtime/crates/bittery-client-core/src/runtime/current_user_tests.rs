@@ -1,7 +1,7 @@
 use super::operation_fixtures::*;
 use super::*;
 use crate::http_transport::SerializedHttpExecutor;
-use crate::protocol::TeamPageRole;
+use crate::server_contract::TeamRole;
 use async_trait::async_trait;
 use serde_json::{json, Value};
 
@@ -16,37 +16,9 @@ enum UserScenario {
     Hold,
 }
 
-struct CurrentUserServer {
-    requests: Mutex<Vec<Value>>,
-    scenario: UserScenario,
-    entered: tokio::sync::Semaphore,
-    release: tokio::sync::Semaphore,
-}
+type CurrentUserServer = ScenarioServer<UserScenario>;
 
 impl CurrentUserServer {
-    fn new(scenario: UserScenario) -> Arc<Self> {
-        Arc::new(Self {
-            requests: Mutex::new(Vec::new()),
-            scenario,
-            entered: tokio::sync::Semaphore::new(0),
-            release: tokio::sync::Semaphore::new(0),
-        })
-    }
-
-    fn paths(&self) -> Vec<String> {
-        self.requests
-            .lock()
-            .unwrap()
-            .iter()
-            .map(|request| {
-                url::Url::parse(request["url"].as_str().unwrap())
-                    .unwrap()
-                    .path()
-                    .to_owned()
-            })
-            .collect()
-    }
-
     fn authorizations(&self, path: &str) -> Vec<String> {
         self.requests
             .lock()
@@ -89,8 +61,7 @@ impl SerializedHttpExecutor for CurrentUserServer {
         }
         assert_eq!(path, "/api/v1/users/me", "unexpected Current User route");
         if self.scenario == UserScenario::Hold {
-            self.entered.add_permits(1);
-            self.release.acquire().await.unwrap().forget();
+            self.hold().await;
         }
         match self.scenario {
             UserScenario::NetworkFailure => {
@@ -184,7 +155,7 @@ async fn current_user_reads_one_exact_route_and_returns_no_key_material() {
     let RuntimeResponse::CurrentUser { user } = answer else {
         panic!("Current User result");
     };
-    assert_eq!(user.role, TeamPageRole::Admin);
+    assert_eq!(user.role, TeamRole::Admin);
     assert!(!value.to_string().contains("NOT-FOR-HOST"));
     assert_eq!(server.paths(), vec!["/api/v1/users/me".to_owned()]);
     {
@@ -228,7 +199,6 @@ async fn maps_typed_problems_and_an_unreachable_server_to_connection_required() 
     assert_eq!(problem.request_id, "request-403");
     assert!(!problem.retryable);
     assert_eq!(problem.retry_after_seconds, Some(7));
-    assert_eq!(problem.field_errors[0].pointer, "/user");
     runtime.close().await;
 
     let (runtime, account, _) = setup(UserScenario::ServerError).await;

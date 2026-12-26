@@ -106,7 +106,6 @@ class RecoverViewModel(
 		if (who.sendsMail == null) viewModelScope.launch { findServer()?.let { sendsMail = it.sendsMail } }
 	}
 
-	/** With its whole address, which the new sheet needs. */
 	private suspend fun findServer(): ServerSearch.Found? {
 		val outcome = core.answer(RuntimeRequest.FindServer(who.serverUrl, who.allowsPlainHttp)) as? RuntimeResponse.ServerSearched
 		return outcome?.answer as? ServerSearch.Found
@@ -168,16 +167,10 @@ class RecoverViewModel(
 	}
 
 	private suspend fun prepare(key: String): EmergencyKit? {
-		val serverUrl = findServer()?.serverUrl
-		if (serverUrl == null) {
-			recoveryKey.problem = R.string.recover_password_no_connection
-			return null
-		}
 		when (val outcome = core.request(RuntimeRequest.PrepareRecovery(key))) {
 			is RuntimeOutcome.Succeeded ->
 				when (val answer = outcome.value) {
-					is RuntimeResponse.RecoveryPrepared ->
-						return EmergencyKit(email = address(), recoveryKey = answer.recoveryKey, secretKey = answer.secretKey, serverUrl = serverUrl)
+					is RuntimeResponse.RecoveryPrepared -> return answer.kit
 					else -> recoveryKey.problem = R.string.recover_key_rejected
 				}
 			is RuntimeOutcome.Failed -> {

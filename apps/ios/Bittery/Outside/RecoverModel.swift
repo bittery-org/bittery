@@ -56,14 +56,9 @@ final class RecoverModel {
 	var address: String { email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
 
 	/// Without mail there is no code, and nobody should learn that at the end.
-	func open() async { _ = await wholeAddress() }
-
-	/// Also of an Account that is here and closed. Without it the new sheet would not open a closed Server.
-	private func wholeAddress() async -> String? {
+	func open() async {
 		let request = RuntimeRequest.findServer(address: who.serverUrl, insecureTransportConfirmed: who.allowsPlainHttp)
-		guard case .succeeded(.serverSearched(.found(let sendsMail, let serverUrl))) = await core.request(request) else { return nil }
-		self.sendsMail = sendsMail
-		return serverUrl
+		if case .succeeded(.serverSearched(.found(let sendsMail, _))) = await core.request(request) { self.sendsMail = sendsMail }
 	}
 
 	func sendCode() async {
@@ -120,11 +115,9 @@ final class RecoverModel {
 		if PrintedKey.recovery.missing(in: recoveryKey) > 0 { return }
 		if !PrintedKey.recovery.hasOnlyItsSigns(recoveryKey) { return problem = .keyMistyped }
 		await work {
-			guard let serverUrl = await wholeAddress() else { return problem = .recoverPasswordNoConnection }
 			switch await core.request(.prepareRecovery(recoveryKey: recoveryKey)) {
-			case .succeeded(.recoveryPrepared(let newRecoveryKey, let secretKey)):
-				kit = EmergencyKit(email: address, recoveryKey: newRecoveryKey, secretKey: secretKey, serverUrl: serverUrl)
-				isSaved = false
+			case .succeeded(.recoveryPrepared(let kit)):
+				(self.kit, isSaved) = (kit, false)
 				steps.append(.password)
 			case .succeeded: problem = .recoverKeyRejected
 			case .failed(let error): if error.code.isWorthAnotherTry { problem = error.text } else { begin(.notChanged) }

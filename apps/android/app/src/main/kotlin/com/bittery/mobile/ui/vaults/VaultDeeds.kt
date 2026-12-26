@@ -189,7 +189,7 @@ class VaultDeeds(
 	 * What nobody sees in the list goes too: what lies in the Trash, and what does not open here. Nothing when Core
 	 * does not know, and then nobody is asked.
 	 */
-	suspend fun whatGoesWith(accountId: String, vault: VaultProjection): String? {
+	suspend fun whatGoesWith(accountId: String, vault: VaultProjection): Goes? {
 		val counted = answerTo(accountId, RuntimeRequest.CountVaultItems(accountId = accountId, vaultId = vault.vaultId)) as? RuntimeResponse.VaultItemsCounted ?: return null
 		val (items, trashed) = counted.items to counted.trashed
 		val count = items + trashed
@@ -201,15 +201,22 @@ class VaultDeeds(
 				count == 1L -> words.get(R.string.vault_delete_one)
 				else -> words.get(R.string.vault_delete_many, count)
 			}
-		return if (count > 0 && vault.peopleCount > 1) words.get(R.string.vault_delete_for_all, what, vault.peopleCount) else "$what."
+		return Goes(counted, if (count > 0 && vault.peopleCount > 1) words.get(R.string.vault_delete_for_all, what, vault.peopleCount) else "$what.")
 	}
 
-	fun delete(accountId: String, vault: VaultProjection, onDone: () -> Unit) =
+	/** Only what the person has read goes. [onRefused] when there is more by now, and then they have to be asked again. */
+	fun delete(accountId: String, vault: VaultProjection, goes: Goes, onRefused: () -> Unit, onDone: () -> Unit) =
 		run(listOf(vault.vaultId)) {
-			answerTo(accountId, RuntimeRequest.DeleteVault(accountId = accountId, vaultId = vault.vaultId)) ?: return@run
-			say(accountId, words.get(R.string.vault_deleted, vault.name))
+			val (items, trashed) = goes.counted
+			val request = RuntimeRequest.DeleteVault(accountId = accountId, items = items, trashed = trashed, vaultId = vault.vaultId)
+			answerTo(accountId, request) ?: return@run onRefused()
+			// It is noted here. The Server may only hear of it later, and can still refuse.
+			say(accountId, words.get(R.string.vault_will_be_deleted, vault.name))
 			onDone()
 		}
+
+	/** What goes with a Vault, and the words for it. */
+	class Goes(val counted: RuntimeResponse.VaultItemsCounted, val words: String)
 
 	/** Never twice at the same time for the same Vault or person. */
 	private fun run(ids: List<String>, work: suspend () -> Unit) {

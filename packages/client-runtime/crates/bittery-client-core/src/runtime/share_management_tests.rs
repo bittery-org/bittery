@@ -131,10 +131,13 @@ async fn share_history_uses_private_session_and_returns_existing_nonsecret_summa
     assert_eq!(item_id, "item-existing");
     assert_eq!(base_share_url, "https://vault.example.test/share");
     assert_eq!(result.len(), 1);
-    assert_eq!(result[0].status, crate::ShareLinkStatus::Active);
+    assert_eq!(
+        result[0].status,
+        crate::server_contract::ShareLinkStatus::Active
+    );
     assert_eq!(
         result[0].access_mode,
-        crate::ShareAccessMode::EmailRestricted
+        crate::server_contract::ShareLinkAccessMode::EmailRestricted
     );
     assert_eq!(
         result[0].allowed_email.as_deref(),

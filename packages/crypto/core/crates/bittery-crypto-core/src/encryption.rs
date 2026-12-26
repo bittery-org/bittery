@@ -121,33 +121,16 @@ fn encrypt_internal(plaintext: &str, key: &[u8], aad: &[u8]) -> Result<Encrypted
 
     // Generate random IV
     let mut iv = [0u8; IV_LENGTH];
-    let mut rng = system_rng();
-    rng.fill_bytes(&mut iv);
-    let nonce = Nonce::from(iv);
+    system_rng().fill_bytes(&mut iv);
 
-    // Encrypt
-    let mut plaintext_bytes = plaintext.as_bytes().to_vec();
-    let ciphertext = match cipher.encrypt(
-        &nonce,
-        Payload {
-            msg: plaintext_bytes.as_slice(),
-            aad,
-        },
-    ) {
-        Ok(value) => value,
-        Err(e) => {
-            plaintext_bytes.zeroize();
-            iv.zeroize();
-            return Err(CryptoError::Encryption(e.to_string()));
-        }
-    };
-    let iv_base64 = BASE64.encode(iv);
-    plaintext_bytes.zeroize();
-    iv.zeroize();
+    let msg = plaintext.as_bytes();
+    let ciphertext = cipher
+        .encrypt(&Nonce::from(iv), Payload { msg, aad })
+        .map_err(|e| CryptoError::Encryption(e.to_string()))?;
 
     Ok(EncryptedData {
         ciphertext: BASE64.encode(&ciphertext),
-        iv: iv_base64,
+        iv: BASE64.encode(iv),
         algorithm: ALGORITHM.to_string(),
     })
 }
@@ -198,62 +181,22 @@ fn decrypt_internal(
         Aes256Gcm::new_from_slice(key).map_err(|e| CryptoError::Decryption(e.to_string()))?;
 
     // Decode base64
-    let mut ciphertext = BASE64.decode(&encrypted_data.ciphertext)?;
-    let mut iv = BASE64.decode(&encrypted_data.iv)?;
+    let ciphertext = BASE64.decode(&encrypted_data.ciphertext)?;
+    let iv = BASE64.decode(&encrypted_data.iv)?;
+    let nonce = Nonce::try_from(iv.as_slice()).map_err(|_| CryptoError::InvalidIvLength {
+        expected: IV_LENGTH,
+        actual: iv.len(),
+    })?;
 
-    if iv.len() != IV_LENGTH {
-        return Err(CryptoError::InvalidIvLength {
-            expected: IV_LENGTH,
-            actual: iv.len(),
-        });
-    }
-
-    // Length is already validated above; `try_from` re-checks it rather than
-    // panicking, so a malformed IV can never reach the AEAD.
-    let nonce = match Nonce::try_from(&iv[..]) {
-        Ok(value) => value,
-        Err(_) => {
-            let actual = iv.len();
-            ciphertext.zeroize();
-            iv.zeroize();
-            return Err(CryptoError::InvalidIvLength {
-                expected: IV_LENGTH,
-                actual,
-            });
-        }
-    };
-
-    // Decrypt
-    let plaintext_bytes = match cipher.decrypt(
-        &nonce,
-        Payload {
-            msg: ciphertext.as_slice(),
-            aad,
-        },
-    ) {
-        Ok(value) => value,
-        Err(e) => {
-            ciphertext.zeroize();
-            iv.zeroize();
-            return Err(CryptoError::Decryption(e.to_string()));
-        }
-    };
-
-    let plaintext = match String::from_utf8(plaintext_bytes) {
-        Ok(value) => value,
-        Err(e) => {
-            let err_msg = e.utf8_error().to_string();
-            let mut bytes = e.into_bytes();
-            bytes.zeroize();
-            ciphertext.zeroize();
-            iv.zeroize();
-            return Err(CryptoError::Utf8Error(err_msg));
-        }
-    };
-
-    ciphertext.zeroize();
-    iv.zeroize();
-    Ok(plaintext)
+    let msg = ciphertext.as_slice();
+    let plaintext = cipher
+        .decrypt(&nonce, Payload { msg, aad })
+        .map_err(|e| CryptoError::Decryption(e.to_string()))?;
+    String::from_utf8(plaintext).map_err(|error| {
+        let message = error.utf8_error().to_string();
+        error.into_bytes().zeroize();
+        CryptoError::Utf8Error(message)
+    })
 }
 
 /// Generate a random 32-byte encryption key

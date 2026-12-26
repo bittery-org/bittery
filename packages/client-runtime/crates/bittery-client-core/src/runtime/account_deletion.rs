@@ -158,7 +158,7 @@ impl Runtime {
             .platform_storage
             .load_current_session(&snapshot.account_id, &snapshot.incarnation)
             .await?
-            .ok_or_else(|| startup_invariant("the Session of the sign-in is not stored"))?;
+            .ok_or_else(|| RuntimeError::invariant("the Session of the sign-in is not stored"))?;
         session.deletion_request_id = request_id.map(str::to_owned);
         self.platform_storage.store_current_session(&session).await
     }

@@ -50,8 +50,7 @@ jobs:
   # dependency of the server, so `cargo test -p bittery-server` never runs its
   # tests. It needs its own job.
   #
-  # `--workspace` keeps the exported UniFFI API and its format vectors covered
-  # with the core, rather than leaving either outside the host test suite.
+  # They include the format vectors.
   crypto:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
@@ -127,9 +126,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: |
-            packages/client-runtime
-            packages/crypto/core
+          workspaces: packages/client-runtime
           key: chromium
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -162,7 +159,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: packages/crypto/core
+          workspaces: packages/client-runtime
           key: bindings-wasm
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -174,42 +171,30 @@ jobs:
           node-version: 26
           cache: pnpm
 
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
-
       - run: pnpm install --frozen-lockfile
 
       - name: Lint WASM binding
         run: >-
-          cargo clippy --locked --manifest-path packages/crypto/wasm/crate/Cargo.toml
-          --target wasm32-unknown-unknown --all-targets -- -D warnings
+          cargo clippy --locked --manifest-path packages/client-runtime/Cargo.toml
+          --package bittery-client-bindings --lib --target wasm32-unknown-unknown -- -D warnings
 
       - name: Build crypto WASM
         run: packages/crypto/core/build-wasm.sh
 
-      - name: Test combined crypto and Runtime WASM
-        run: |
-          pnpm --filter @bittery/crypto-wasm run test:combined
-          node --test packages/client-runtime/scripts/combined-web-bindings.test.mjs
+      - name: Test the Runtime in the WASM
+        run: node --test packages/client-runtime/scripts/combined-web-bindings.test.mjs
 
-      # The uniffi/wasm-bindgen output above is committed (only the .wasm binary is
+      # The wasm-bindgen output above is committed (only the .wasm binary is
       # gitignored), so a source change that regenerates it differently than what's
       # checked in must fail here rather than surface as an unreviewed drift later.
       - name: Check generated bindings are committed
         shell: bash
         run: |
           set -euo pipefail
-          paths=(
-            packages/crypto/wasm/generated
-            packages/crypto/wasm/crate/Cargo.lock
-            packages/crypto/wasm/crate/Cargo.toml
-            packages/crypto/wasm/crate/src
-            packages/crypto/wasm/index.ts
-          )
-          git add --intent-to-add -- "${paths[@]}"
-          if ! git diff --exit-code -- "${paths[@]}"; then
-            echo "::error::Generated crypto bindings under ${paths[*]} are out of date. Re-run \`pnpm run build:crypto-wasm\` locally and commit the updated files."
+          bindings=packages/crypto/wasm/generated
+          git add --intent-to-add -- "$bindings"
+          if ! git diff --exit-code -- "$bindings"; then
+            echo "::error::Generated bindings under $bindings are out of date. Re-run \`pnpm run build:crypto-wasm\` locally and commit the updated files."
             exit 1
           fi
 
@@ -783,7 +768,7 @@ jobs:
   #
   # Takes the crypto WASM artifact from crypto-bindings like js-static / js-types / js-tests:
   # the web app does not resolve without it, and rebuilding it here would mean a
-  # another copy of the pinned ubrn build for no gain.
+  # another copy of the same build for no gain.
   web-e2e-run:
     name: web-e2e-run (${{ matrix.name }})
     if: >-
@@ -1287,7 +1272,7 @@ jobs:
 
       # Every lockfile is checked even if an earlier one fails, so one bad bump
       # does not hide another.
-      - name: Advisories (all five lockfiles)
+      - name: Advisories (all four lockfiles)
         shell: bash
         run: |
           set -euo pipefail
@@ -1297,11 +1282,10 @@ jobs:
             apps/server/Cargo.toml \
             apps/desktop/src-tauri/Cargo.toml \
             packages/crypto/core/Cargo.toml \
-            packages/client-runtime/Cargo.toml \
-            packages/crypto/wasm/crate/Cargo.toml
+            packages/client-runtime/Cargo.toml
           do
             echo "::group::cargo deny check advisories -- $manifest"
-            # --allow advisory-not-detected: one shared deny.toml spans five
+            # --allow advisory-not-detected: one shared deny.toml spans four
             # disjoint dependency graphs, so every ignore entry belonging to a
             # different lockfile would otherwise warn on each run.
             if cargo deny --manifest-path "$manifest" --config deny.toml \

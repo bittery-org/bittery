@@ -157,6 +157,8 @@ pub(crate) enum RejectionCode {
     /// Sealed under a Vault key that has been replaced. The same bytes are never stored.
     VaultKeySuperseded,
     VaultIdConflict,
+    /// There is more in it than the person has confirmed, so it was not deleted.
+    VaultHasChanged,
     TeamMembershipRequired,
     /// Not from the Server: it only has an older version than this Device, or none any more.
     ServerIsOlder,

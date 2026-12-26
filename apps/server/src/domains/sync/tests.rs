@@ -2072,9 +2072,9 @@ async fn a_tab_that_closes_cuts_nobody_off() {
         assert!(staying.is_live(&app).await);
 
         // It still hears when its own Session ends.
-        app.state
-            .sessions
-            .delete_all_user_sessions(user)
+        query("DELETE FROM session WHERE user_id = $1")
+            .bind(user)
+            .execute(&app.pool)
             .await
             .unwrap();
         app.state.notify_sessions_ended(user);

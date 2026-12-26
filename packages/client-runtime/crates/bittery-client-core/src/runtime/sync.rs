@@ -523,8 +523,7 @@ fn changes_the_policy(event: &crate::server_contract::SyncEventResponse) -> bool
 
 /// An Import is one change of its Vault, and no event names its Items.
 fn is_import(event: &crate::server_contract::SyncEventResponse) -> bool {
-    let metadata = event.metadata.as_ref();
-    metadata.is_some_and(|metadata| metadata["reason"] == "bulk_import")
+    event.r#type == SyncEventType::ItemsImported
 }
 
 /// Whether anything about a Vault itself changed, such as its name, its key or who is in it.
@@ -800,7 +799,7 @@ fn authority_vault(vault: &BootstrapVaultSummary) -> Result<AuthorityVaultRecord
         icon: vault.icon.clone(),
         image_url: vault.image_url.clone(),
         short_form: vault.short_form.clone(),
-        color: vault.color.clone(),
+        color: vault.color,
         encrypted_vault_key: vault.encrypted_vault_key.clone(),
         key_version: vault.key_version,
         key_rotation_due: vault.key_rotation_due,
@@ -840,7 +839,7 @@ pub(super) fn authority_item_from_bootstrap(item: &BootstrapItemResponse) -> Aut
     AuthorityItemRecord {
         id: item.id.clone(),
         vault_id: item.vault_id.clone(),
-        category: item.category.clone().into(),
+        category: item.category.into(),
         favorite: item.favorite,
         encrypted_data: item.encrypted_data.clone(),
         encryption_iv: item.encryption_iv.clone(),

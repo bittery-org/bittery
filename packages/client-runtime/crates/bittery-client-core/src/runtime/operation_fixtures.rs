@@ -863,6 +863,49 @@ impl FakeServer {
 }
 
 /// A refusal without a reason of its own carries the problem that the real Server writes.
+/// A small Server for one kind of request. Each test says in `SerializedHttpExecutor` what it answers.
+pub(super) struct ScenarioServer<Scenario> {
+    pub(super) scenario: Scenario,
+    pub(super) requests: Mutex<Vec<Value>>,
+    /// A request has come that waits for its answer until somebody adds a permit to `release`.
+    pub(super) entered: tokio::sync::Semaphore,
+    pub(super) release: tokio::sync::Semaphore,
+}
+
+impl<Scenario> ScenarioServer<Scenario> {
+    pub(super) fn new(scenario: Scenario) -> Arc<Self> {
+        Arc::new(Self {
+            scenario,
+            requests: Mutex::default(),
+            entered: tokio::sync::Semaphore::new(0),
+            release: tokio::sync::Semaphore::new(0),
+        })
+    }
+
+    pub(super) async fn hold(&self) {
+        self.entered.add_permits(1);
+        self.release.acquire().await.unwrap().forget();
+    }
+
+    fn each(&self, name: impl Fn(&Value, &str) -> String) -> Vec<String> {
+        let requests = self.requests.lock().unwrap();
+        let named = requests.iter().map(|request| {
+            let url = url::Url::parse(request["url"].as_str().unwrap()).unwrap();
+            name(request, url.path())
+        });
+        named.collect()
+    }
+
+    pub(super) fn paths(&self) -> Vec<String> {
+        self.each(|_, path| path.to_owned())
+    }
+
+    /// `METHOD path` for every request, in order.
+    pub(super) fn calls(&self) -> Vec<String> {
+        self.each(|request, path| format!("{} {path}", request["method"].as_str().unwrap()))
+    }
+}
+
 pub(super) fn completed(status: u16, body: Vec<u8>) -> Value {
     let has_reason =
         serde_json::from_slice::<Value>(&body).is_ok_and(|body| body["code"].is_string());

@@ -49,17 +49,11 @@ export function useProblem(name: Problem): string | undefined {
 export function TextLine({
 	name,
 	label,
-	hint,
-	error,
 	...props
-}: { name: TextName; label: string } & Pick<
-	ComponentProps<typeof Field>,
-	"hint" | "error"
-> &
-	Omit<InputProps, "name">) {
+}: { name: TextName; label: string } & Omit<InputProps, "name">) {
 	const text = useText(name);
 	return (
-		<Field label={label} hint={hint} error={error}>
+		<Field label={label}>
 			<Input {...text} {...props} />
 		</Field>
 	);

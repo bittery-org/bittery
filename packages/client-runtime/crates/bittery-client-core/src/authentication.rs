@@ -8,16 +8,14 @@ use crate::{
     RequestCancellation, RuntimeError, RuntimeErrorCode,
 };
 use bittery_crypto_core::{
-    derive_keys,
-    srp6a::{HashAlgorithm, PrimeGroup},
-    validate_kdf_profile, validate_secret_key, CryptoError, KdfProfile, SrpClient,
+    derive_keys, validate_kdf_profile, validate_secret_key, CryptoError, KdfProfile, SrpClient,
 };
 use zeroize::Zeroizing;
 
 const SRP_USERNAME: &str = "";
 
 pub(crate) fn srp_client() -> SrpClient {
-    SrpClient::new(HashAlgorithm::Sha256, PrimeGroup::G4096)
+    SrpClient::default()
 }
 
 /// The SRP password is the auth key read as lossy UTF-8, as the Web client has always done it.
@@ -307,8 +305,8 @@ mod tests {
 
     impl RealSrpExecutor {
         fn new(kdf_profile: KdfProfile, bad_server_proof: bool) -> Self {
-            let srp = SrpClient::new(HashAlgorithm::Sha256, PrimeGroup::G4096);
-            let server = SrpServer::new(HashAlgorithm::Sha256, PrimeGroup::G4096);
+            let srp = SrpClient::default();
+            let server = SrpServer::default();
             let derived = derive_keys(PASSWORD, SECRET_KEY, EMAIL, &kdf_profile).unwrap();
             let password = Zeroizing::new(String::from_utf8_lossy(&derived.auth_key).into_owned());
             let private_key =
