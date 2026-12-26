@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, generateTestUser, signUp, test } from "../fixtures/auth";
+import { expect, signUp, signUpMember, test } from "../fixtures/auth";
 import { uiText } from "../fixtures/messages";
 import {
 	appShell,
@@ -19,10 +19,10 @@ const RUNTIME_STORAGE_PREFIX = "bittery:runtime:platform-storage:";
 
 async function signUpWithoutCredentialArtifacts(
 	page: Page,
-	user: ReturnType<typeof generateTestUser>,
+	makeAccount: typeof signUpMember = signUp,
 ) {
 	try {
-		return await signUp(page, user);
+		return await makeAccount(page);
 	} catch (error) {
 		// Playwright 1.62 still writes an ARIA error-context attachment when all
 		// configured media artifacts are off. Never leave a credential ceremony in
@@ -76,7 +76,7 @@ test("Signing out asks first, and then nothing of the Account is left", async ({
 	context,
 }) => {
 	test.setTimeout(300000);
-	await signUpWithoutCredentialArtifacts(page, generateTestUser());
+	await signUpWithoutCredentialArtifacts(page);
 	const accountId = await runtimeAccountId(page);
 	expect(accountId).not.toBeNull();
 	const cached = () =>
@@ -129,7 +129,7 @@ test("Signing out names what is left and stays until a further attempt removes i
 	page,
 }) => {
 	test.setTimeout(300000);
-	await signUpWithoutCredentialArtifacts(page, generateTestUser());
+	await signUpWithoutCredentialArtifacts(page);
 	const accountId = await runtimeAccountId(page);
 	const path = new URL(page.url()).pathname;
 	await refuseRemoval(page);
@@ -157,7 +157,7 @@ test("Use a different account says when it failed, and then asks for everything"
 	page,
 }) => {
 	test.setTimeout(300000);
-	await signUpWithoutCredentialArtifacts(page, generateTestUser());
+	await signUpWithoutCredentialArtifacts(page);
 	await page.goto("/login");
 	const form = page.getByTestId("signin-form");
 	const different = page.getByTestId("use-different-account");
@@ -203,13 +203,9 @@ test("Danger Zone deletion stays with its Account until all of it is gone, and t
 	const fallbackContext = await browser.newContext();
 	const fallback = await signUpWithoutCredentialArtifacts(
 		await fallbackContext.newPage(),
-		generateTestUser(),
 	);
 	await fallbackContext.close();
-	const disposable = await signUpWithoutCredentialArtifacts(
-		page,
-		generateTestUser(),
-	);
+	const disposable = await signUpWithoutCredentialArtifacts(page, signUpMember);
 	const accountId = (await runtimeAccountId(page)) as string;
 	await page.evaluate(
 		async ({ activeRuntimeAccountId, activePassword, fallback }) => {

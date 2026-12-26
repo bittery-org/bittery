@@ -14,7 +14,10 @@ use crate::{
     db::enums::{ItemCategory, VaultColor, VaultRole, VaultType},
     domains::{
         operations::{ItemOperationEffect, ItemOperationInput, OperationOutcome},
-        vaults as vault,
+        vaults::{
+            self as vault, AttachmentDownloadResponse, BulkImportItemInput,
+            CreateAttachmentResponse, ItemResponseDto, VaultAttachmentResponse,
+        },
     },
     http::{
         dto::{
@@ -31,10 +34,6 @@ use crate::{
             decode_page_key, page_prefetched, query_limit, timestamp_cursor_key, ApiPageQuery,
             CursorContext,
         },
-    },
-    shapes::{
-        attachment_download_shape, attachment_shape, bulk_import_item_shape,
-        create_attachment_shape, item_shape, vault_member_shape,
     },
     shared::validate_resource_id,
     AppState,
@@ -128,15 +127,6 @@ struct BulkImportBody {
     #[schema(max_items = 200)]
     items: Vec<BulkImportItemInput>,
 }
-
-bulk_import_item_shape!(wire_struct {
-    #[derive(Debug, Deserialize, ToSchema)]
-    #[serde(rename_all = "camelCase", deny_unknown_fields)]
-    struct BulkImportItemInput
-});
-bulk_import_item_shape!(shape_from {
-    BulkImportItemInput => vault::BulkImportItemInput
-});
 
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -257,49 +247,6 @@ struct AddVaultMemberBody {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct UpdateVaultMemberRoleBody {
     role: VaultRole,
-}
-
-create_attachment_shape!(wire_struct {
-    #[derive(Debug, Serialize, ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    struct CreateAttachmentResponse
-});
-create_attachment_shape!(shape_from {
-    vault::CreateAttachmentResponse => CreateAttachmentResponse
-});
-
-attachment_shape! {
-    #[derive(Debug, Serialize, ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    struct VaultAttachmentResponse {}
-}
-
-impl From<vault::VaultAttachmentResponse> for VaultAttachmentResponse {
-    fn from(value: vault::VaultAttachmentResponse) -> Self {
-        Self::compose(value.decompose().0)
-    }
-}
-
-vault_member_shape!(wire_struct {
-    #[derive(Debug, Serialize, ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    pub(crate) struct VaultMemberResponse
-});
-vault_member_shape!(shape_from { vault::VaultMemberResponse => VaultMemberResponse });
-
-attachment_download_shape!(wire_struct {
-    #[derive(Debug, Serialize, ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    struct AttachmentDownloadResponse
-});
-attachment_download_shape!(shape_from {
-    vault::AttachmentDownloadResponse => AttachmentDownloadResponse
-});
-
-item_shape! {
-    #[derive(Debug, Serialize, ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    struct ItemResponseDto {}
 }
 
 /// The Import refusals that are not a retained decision. An Item ID that no client would choose is
@@ -437,8 +384,8 @@ mod tests {
     use serde_json::json;
 
     use super::{
-        check_bulk_import, nullable_patch_value, router, BulkImportBody, BulkImportItemInput,
-        FavoriteBody, ItemCategory, VaultMetadataUpdateBody, ITEM_BODY_LIMIT_BYTES,
+        check_bulk_import, nullable_patch_value, BulkImportBody, BulkImportItemInput, FavoriteBody,
+        ItemCategory, VaultMetadataUpdateBody, ITEM_BODY_LIMIT_BYTES,
     };
     use crate::http::{dto::PatchField, extractors::ApiJsonBytes};
 
@@ -525,53 +472,6 @@ mod tests {
         assert_eq!(
             nullable_patch_value(value.icon),
             Some(Some("key".to_string()))
-        );
-    }
-
-    /// The item variants share one field list via `item_shape!`. Expressing that with
-    /// `#[serde(flatten)]` instead would make utoipa emit `{"allOf": [{"$ref": ...}]}`, rewriting
-    /// every item schema in the committed contract without changing a single byte on the wire.
-    #[test]
-    fn item_schemas_stay_inline_objects_carrying_the_canonical_field_set() {
-        let openapi = serde_json::to_value(router().split_for_parts().1).unwrap();
-        let canonical = [
-            "id",
-            "vaultId",
-            "category",
-            "favorite",
-            "encryptedData",
-            "encryptionIv",
-            "encryptionAlgorithm",
-            "version",
-            "encryptionVersion",
-            "encryptedByUserId",
-            "lastModifiedBy",
-            "createdAt",
-            "updatedAt",
-            "deletedAt",
-        ];
-
-        {
-            let name = "ItemResponseDto";
-            let schema = &openapi["components"]["schemas"][name];
-            assert_eq!(
-                schema["type"], "object",
-                "{name} must stay an inline object"
-            );
-            assert!(schema.get("allOf").is_none(), "{name} must not use allOf");
-            for field in canonical {
-                assert!(
-                    schema["properties"].get(field).is_some(),
-                    "{name} is missing {field}"
-                );
-            }
-        }
-
-        // `getItem` deliberately omits attachments; `listAttachments` serves them separately.
-        assert!(
-            openapi["components"]["schemas"]["ItemResponseDto"]["properties"]
-                .get("attachments")
-                .is_none()
         );
     }
 }

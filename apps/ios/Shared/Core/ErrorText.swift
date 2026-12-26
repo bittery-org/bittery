@@ -19,6 +19,7 @@ extension RuntimeErrorCode {
 		case .serverClosed: .errorServerClosed
 		case .accountLocked: .errorAccountLocked
 		case .readOnly: .errorReadOnly
+		case .fileTooLarge: .errorFileTooLarge
 		case .sizeRejected: .errorTooLarge
 		case .sourceFailure: .errorFileUnreadable
 		case .sinkFailure: .errorFileNotSaved

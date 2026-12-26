@@ -11,7 +11,7 @@ use super::{
 };
 use super::{
     CreateItemEffectInput, FavoriteItemEffectInput, ImportItemsOperationInput, ItemEffect,
-    ItemEffectInput, MoveItemEffectInput, UpdateItemEffectInput,
+    ItemEffectInput, ItemResponseDto, MoveItemEffectInput, UpdateItemEffectInput,
 };
 use crate::{
     db::events::{begin_sync_event_transaction, insert_sync_event, insert_vault_audit_event},
@@ -24,7 +24,6 @@ use crate::{
         OperationResolution,
     },
     error::AppError,
-    shapes::ItemPayload,
     shared::transaction::database_error,
 };
 
@@ -32,7 +31,7 @@ pub(crate) async fn get_vault_item(
     pool: &PgPool,
     user_id: &str,
     item_id: &str,
-) -> Result<ItemPayload, AppError> {
+) -> Result<ItemResponseDto, AppError> {
     let item_row = query_as::<_, DbBootstrapItemRow>(AssertSqlSafe(format!(
         "SELECT {BOOTSTRAP_ITEM_COLUMNS} FROM item WHERE id = $1 LIMIT 1"
     )))

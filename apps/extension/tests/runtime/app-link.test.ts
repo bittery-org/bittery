@@ -5,6 +5,7 @@ import type {
 } from "@bittery/client-runtime/client";
 import { createAppLink, type ToAppWindow } from "../../src/runtime/app-link";
 import { NO_APP } from "../../src/runtime/wake";
+import { until } from "../until";
 
 const settle = (ms = 5) => new Promise((resolve) => setTimeout(resolve, ms));
 const TOUCH_ID = { hasHardware: true, isEnrolled: true, kind: "touchId" };
@@ -39,7 +40,7 @@ function port<Received>() {
 }
 
 /** Core with one Account, which the test locks and opens. */
-async function setUp() {
+async function setUp({ lookEveryMs = 10_000 } = {}) {
 	const followed: unknown[] = [];
 	const colors: string[] = [];
 	const apps: ReturnType<typeof port<ToDesktopApp>>[] = [];
@@ -101,7 +102,7 @@ async function setUp() {
 			},
 			showColors: (it) => colors.push(it),
 		},
-		{ againAfterMs: 10, lookEveryMs: 100 },
+		{ againAfterMs: 10, lookEveryMs },
 	);
 	await settle();
 	const last = () => apps.at(-1) as (typeof apps)[number];
@@ -140,21 +141,22 @@ test("it connects again after the app was there, and not all the time without it
 	expect(apps).toHaveLength(1);
 	for (let time = 0; time < 5; time += 1) link.look();
 	expect(apps).toHaveLength(1);
-	await settle(100);
-	link.look();
+
+	// Somebody has started the app and opens the window right away.
+	link.serveWindow(port<ToAppWindow>().port);
 	await settle();
 	expect(apps).toHaveLength(2);
 
-	// Somebody has started the app and opens the window right away.
-	await last().leave();
-	link.serveWindow(port<ToAppWindow>().port);
-	await settle();
-	expect(apps).toHaveLength(3);
-
 	await hear();
 	await last().leave();
-	await settle(30);
-	expect(apps).toHaveLength(4);
+	await until(() => apps.length === 3);
+
+	const later = await setUp({ lookEveryMs: 20 });
+	await later.last().leave();
+	await until(() => {
+		later.link.look();
+		return later.apps.length === 2;
+	});
 });
 
 test("a click asks the app to open, and fetches the key when it is open there", async () => {
@@ -261,7 +263,9 @@ test("the colours follow only an app that has the same Account", async () => {
 });
 
 test("when Core cannot follow, it hears that the app is gone, and later it is tried again", async () => {
-	const { core, followed, apps, last, hear } = await setUp();
+	const { core, followed, apps, last, hear } = await setUp({
+		lookEveryMs: 100,
+	});
 	core.refuses = true;
 	const accounts = [{ serverUrl: "s", userId: "u", isOpen: true }];
 	await hear({ accounts });
@@ -269,8 +273,7 @@ test("when Core cannot follow, it hears that the app is gone, and later it is tr
 	expect(followed).toEqual([accounts, null]);
 	core.refuses = false;
 	expect(apps).toHaveLength(1);
-	await settle(130);
-	expect(apps).toHaveLength(2);
+	await until(() => apps.length === 2);
 	await hear({ accounts });
 	expect(followed.at(-1)).toEqual(accounts);
 });

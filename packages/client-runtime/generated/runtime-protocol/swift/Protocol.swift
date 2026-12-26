@@ -1435,6 +1435,7 @@ enum RuntimeErrorCode: String, Decodable, Hashable, Sendable {
 	case vaultHasChanged = "VAULT_HAS_CHANGED"
 	case vaultKeyUnconfirmed = "VAULT_KEY_UNCONFIRMED"
 	case travelModeOn = "TRAVEL_MODE_ON"
+	case fileTooLarge = "FILE_TOO_LARGE"
 }
 
 enum RuntimeOutcome: Decodable, Hashable, Sendable, Unprinted {

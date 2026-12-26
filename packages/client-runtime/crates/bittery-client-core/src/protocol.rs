@@ -3758,6 +3758,8 @@ pub enum RuntimeErrorCode {
     VaultKeyUnconfirmed,
     /// New credentials have to reach every Vault, and Travel mode hides some.
     TravelModeOn,
+    /// A file can have 100 MB at most. Nothing of it was read or sent.
+    FileTooLarge,
     SizeRejected,
     SourceFailure,
     SinkFailure,

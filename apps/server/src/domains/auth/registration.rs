@@ -1,7 +1,7 @@
 use super::{
     enforce_window_limit, hash_normalized_email, recovery_key_proof_hash, request_ip_key,
-    validate_hex_string, validate_own_keys, validate_resource_id, validated_name, CheckEmailInput,
-    CheckEmailResponse, RegistrationStatusResponse, SignupInput, ValidatedKdfProfile,
+    validate_hex_string, validate_own_keys, validate_resource_id, validated_name,
+    EmailCheckResponse, RegistrationStatusResponse, SignupInput, ValidatedKdfProfile,
 };
 use crate::shared::validate_token;
 use bittery_crypto_core::normalize_email;
@@ -121,8 +121,8 @@ pub(crate) async fn registration_status(
 pub(crate) async fn check_email(
     app_state: &AppState,
     request: &RequestMetadata,
-    input: CheckEmailInput,
-) -> Result<CheckEmailResponse, AppError> {
+    email: &str,
+) -> Result<EmailCheckResponse, AppError> {
     enforce_window_limit(
         app_state.rate_limiter.as_ref(),
         rate_limit::SCOPE_EMAIL_CHECK_IP,
@@ -130,7 +130,7 @@ pub(crate) async fn check_email(
         generic_ip_limit(&app_state.config.rate_limit),
     )
     .await?;
-    let normalized_email = normalize_email(&input.email);
+    let normalized_email = normalize_email(email);
     let secret_key_hint = query_as::<_, DbCheckEmailRow>(
         "SELECT secret_key_hint FROM \"user\" WHERE LOWER(email) = $1 LIMIT 1",
     )
@@ -143,7 +143,7 @@ pub(crate) async fn check_email(
         deterministic_fake_hint(&app_state.config.auth.jwt_secret, &normalized_email)
     });
 
-    Ok(CheckEmailResponse {
+    Ok(EmailCheckResponse {
         exists: true,
         secret_key_hint,
     })
