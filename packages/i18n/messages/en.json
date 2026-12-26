@@ -1350,6 +1350,7 @@
 	"vault_closed": "This vault cannot be opened here",
 	"vault_closed_text": "This device does not have its key. The items are not gone: ask somebody who manages the vault to remove you and add you again.",
 	"members_look": "View the members",
+	"vault_waits": "Not on the server yet",
 	"vault_missing": "This vault is not here",
 	"vault_download_is": "It is",
 	"key_talk_tell_text_somebody": "Another new key solves this. Then Bittery asks you again.",

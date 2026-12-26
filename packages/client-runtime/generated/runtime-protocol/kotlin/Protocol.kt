@@ -4276,6 +4276,7 @@ data class VaultProjection(
 	val color: VaultColor,
 	val icon: String? = null,
 	val imageUrl: String? = null,
+	val isWaiting: Boolean = false,
 	val keyRotationDue: Boolean,
 	val members: List<VaultMemberProjection>,
 	val name: String,

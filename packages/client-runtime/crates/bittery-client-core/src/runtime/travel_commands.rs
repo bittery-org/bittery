@@ -18,7 +18,7 @@ impl Runtime {
         let flow =
             ForegroundServerFlow::open(self, &account_id, &cancellation, UNREACHABLE).await?;
         // One that waits to be created stays as well, and the Server takes it along by itself.
-        staying_vault_ids.retain(|vault_id| flow.expected.vault(vault_id).is_some());
+        staying_vault_ids.retain(|vault_id| flow.expected.vaults.contains_key(vault_id));
         let wanted = TravelPolicy::Only(staying_vault_ids.iter().cloned().collect());
         let selection = crate::server_contract::EnableTravelModeRequest { staying_vault_ids };
         let token = flow.token().await?;

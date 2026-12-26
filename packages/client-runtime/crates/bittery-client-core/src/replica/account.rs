@@ -58,6 +58,9 @@ pub(crate) struct AccountState {
     /// By Vault, so that a Vault that goes takes its part along, also while the Account is locked.
     pub device_notes: BTreeMap<String, Arc<DeviceNotesRecord>>,
     pub vaults: BTreeMap<String, Arc<AuthorityVaultRecord>>,
+    /// The Vaults that were made here and that the Server has not confirmed yet. They are not stored: each one
+    /// is what its `CreateVault` says, see `with_new_vaults`.
+    pub new_vaults: BTreeMap<String, Arc<AuthorityVaultRecord>>,
     pub items: BTreeMap<String, Arc<AuthorityItemRecord>>,
     pub operations: BTreeMap<String, Arc<OperationRecord>>,
 }
@@ -305,13 +308,27 @@ impl AccountState {
             server_sign_ins: None,
             device_notes: BTreeMap::new(),
             vaults: BTreeMap::new(),
+            new_vaults: BTreeMap::new(),
             items: BTreeMap::new(),
             operations: BTreeMap::new(),
         }
     }
 
+    /// A Vault as the person sees it, also one that the Server has not confirmed yet.
     pub(crate) fn vault(&self, vault_id: &str) -> Option<&AuthorityVaultRecord> {
-        self.vaults.get(vault_id).map(Arc::as_ref)
+        let vault = self.vaults.get(vault_id);
+        vault
+            .or_else(|| self.new_vaults.get(vault_id))
+            .map(Arc::as_ref)
+    }
+
+    /// Everything about a new Vault was made here, so it can be used before the Server has it.
+    pub(crate) fn with_new_vaults(mut self) -> Self {
+        let created = self.waiting().filter_map(|work| work.created_vault());
+        let created = created.filter(|vault| !self.vaults.contains_key(&vault.id));
+        let created = created.map(|vault| (vault.id.clone(), Arc::new(vault)));
+        self.new_vaults = created.collect();
+        self
     }
 
     pub(crate) fn item(&self, item_id: &str) -> Option<&AuthorityItemRecord> {
@@ -426,12 +443,14 @@ impl AccountState {
     }
 
     /// Whether an earlier change has to arrive at the Server first. Changes of one Item, and those of a
-    /// Vault and what is in it or leaves it, keep their order.
+    /// Vault and what is in it or leaves it, keep their order. A new Vault comes before everything in it.
     pub(crate) fn waits_for_another(&self, operation: &OperationRecord) -> bool {
         let concerns_a_vault = |operation: &OperationRecord| {
             matches!(
                 operation.kind,
-                OperationKind::UpdateVault | OperationKind::DeleteVault
+                OperationKind::CreateVault
+                    | OperationKind::UpdateVault
+                    | OperationKind::DeleteVault
             )
         };
         let share_a_vault = |one: &OperationRecord, other: &OperationRecord| {
@@ -724,8 +743,10 @@ impl AccountState {
         self.items = shared(items, &self.items, |item| &item.id);
         self.items
             .retain(|_, item| self.vaults.contains_key(&item.vault_id));
-        self.device_notes
-            .retain(|vault_id, _| self.vaults.contains_key(vault_id));
+        let (vaults, new_vaults) = (&self.vaults, &self.new_vaults);
+        self.device_notes.retain(|vault_id, _| {
+            vaults.contains_key(vault_id) || new_vaults.contains_key(vault_id)
+        });
         for vault in self.vaults.values().cloned().collect::<Vec<_>>() {
             self.remember(&vault);
         }

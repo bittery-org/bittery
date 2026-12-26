@@ -174,7 +174,7 @@ impl Runtime {
         let (account_id, replica_revision) = (account_id.clone(), shown_state.revision);
         // The plaintext may be one change behind. Then nothing of a Vault that is gone meanwhile is in
         // the frame, and the next one is complete again.
-        let is_here = |vault_id: &String| state.vaults.contains_key(vault_id);
+        let is_here = |vault_id: &String| state.vault(vault_id).is_some();
         let vaults = vaults_that_are_here(&shown, &state);
         let is_behind = !Arc::ptr_eq(&vaults, &shown.vaults);
         let is_known = seen.items.is_some() && !is_behind;
@@ -356,7 +356,7 @@ pub(super) fn locked() -> RuntimeError {
 
 /// What is shown may be one change behind, and nothing of a Vault that is gone meanwhile may be.
 pub(super) fn vaults_that_are_here(shown: &ShownItems, state: &AccountState) -> Arc<ShownVaults> {
-    let is_here = |vault: &&VaultProjection| state.vaults.contains_key(&vault.vault_id);
+    let is_here = |vault: &&VaultProjection| state.vault(&vault.vault_id).is_some();
     let vaults = &shown.vaults;
     if vaults.list.iter().all(|vault| is_here(&vault)) {
         return Arc::clone(vaults);
@@ -455,9 +455,10 @@ pub(super) fn shown_operation(operation: &OperationRecord) -> crate::OperationPr
 
 /// The Vaults of an Account, in the order a host can rely on. Their names were never ciphertext.
 pub(super) fn visible_vaults(state: &AccountState) -> Vec<VaultProjection> {
-    let vaults = state.vaults.values();
+    let vaults = state.vaults.values().chain(state.new_vaults.values());
     vaults
         .map(|vault| VaultProjection {
+            is_waiting: !state.vaults.contains_key(&vault.id),
             vault_id: vault.id.clone(),
             name: vault.name.clone(),
             short_form: vault.short_form.clone(),

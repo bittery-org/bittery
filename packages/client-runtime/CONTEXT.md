@@ -119,6 +119,11 @@ Vaults and Items at once, together with the Travel policy and the proof of a new
 (`runtime/confirmed_keys.rs`). Whatever seals or shares under a Vault key takes it from
 `vault_key::sealing_key`, which refuses one that is not confirmed. Reading uses `unwrap_vault_key`.
 
+A new Vault can be used before the Server has it, because everything about it was made here. `new_vaults` has those
+that still wait. They come from their `CreateVault` whenever an Account is read or changed, so `vaults` stays what the
+Server has confirmed. Whatever goes into such a Vault is sent after it. If the Server refuses the Vault, that is among
+the changes that were not saved.
+
 The Sync cursor names the last event that this Device has read, with its own ID. A Server that was restored from
 a backup, in whichever way, does not have that event and says so. If something is missing after a refresh, Core
 asks what happened since the cursor, or reads the whole log if the Server was restored. A missing Item that has

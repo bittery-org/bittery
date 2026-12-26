@@ -3259,6 +3259,10 @@ pub struct VaultProjection {
     /// and a Member does not. The first slice's narrower create rule filters on the Vault
     /// type as well.
     pub role: VaultRole,
+    /// It was made here, and the Server has not confirmed it yet. Items can go into it, and they wait as well.
+    /// Whatever needs the Server, such as other people in it, needs a connection first.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_waiting: bool,
     /// Somebody lost access since the last new key. Owners and admins can replace it.
     pub key_rotation_due: bool,
     /// Set while the Vault has a key that Core could not check. The Vault can be read, and

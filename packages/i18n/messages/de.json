@@ -1350,6 +1350,7 @@
 	"vault_closed": "Dieser Tresor lässt sich hier nicht öffnen",
 	"vault_closed_text": "Diesem Gerät fehlt sein Schlüssel. Die Einträge sind nicht weg: Bitte jemanden, der den Tresor verwaltet, dich zu entfernen und wieder hinzuzufügen.",
 	"members_look": "Mitglieder ansehen",
+	"vault_waits": "Noch nicht auf dem Server",
 	"vault_missing": "Diesen Tresor gibt es hier nicht",
 	"vault_download_is": "Sie ist",
 	"key_talk_tell_text_somebody": "Ein neuer Schlüssel löst das. Dann fragt Bittery dich wieder.",

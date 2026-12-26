@@ -12686,6 +12686,10 @@
             "null"
           ]
         },
+        "isWaiting": {
+          "description": "It was made here, and the Server has not confirmed it yet. Items can go into it, and they wait as well.\nWhatever needs the Server, such as other people in it, needs a connection first.",
+          "type": "boolean"
+        },
         "keyRotationDue": {
           "description": "Somebody lost access since the last new key. Owners and admins can replace it.",
           "type": "boolean"

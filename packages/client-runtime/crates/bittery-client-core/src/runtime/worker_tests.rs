@@ -972,6 +972,93 @@ async fn a_tab_that_locks_at_the_same_moment_as_another_one_opens_again() {
 
 // ------------------------------------------------------------------ Vaults
 
+fn new_vault() -> RuntimeRequest {
+    RuntimeRequest::CreateVault {
+        account_id: account(),
+        name: "Travel".into(),
+        vault_type: crate::CreateVaultType::Personal,
+        icon: "globe".into(),
+        short_form: None,
+        color: None,
+    }
+}
+
+async fn make_vault(device: &TestRuntime) -> String {
+    match device.request(new_vault()).await.unwrap() {
+        RuntimeResponse::VaultCreationAccepted { vault_id, .. } => vault_id,
+        other => panic!("expected a new Vault, got {other:?}"),
+    }
+}
+
+/// Everything about it was made on this Device, so nobody creates it a second time.
+#[tokio::test]
+async fn a_vault_that_was_made_offline_is_there_and_takes_items_at_once() {
+    let device = device().await;
+    device.server.state().offline = true;
+    let vault_id = make_vault(&device).await;
+    let shown = device.shown_vault(&vault_id);
+    assert!(shown.is_waiting && shown.unconfirmed_key_id.is_none());
+    assert!(!device.shown_vault(HOME).is_waiting);
+    let ticket = device.accept(create(&vault_id, "Ticket")).await;
+    let imported = device.accept(import(&vault_id, &["One", "Two"])).await;
+    let moved = device.accept(move_item("mail", &vault_id)).await;
+    let waits = ("Ticket".to_owned(), ItemProjectionStatus::Pending);
+    assert!(device.titles().contains(&waits));
+
+    // It is still there after a night, and a refresh that does not know it takes nothing away.
+    device.lock().await;
+    device.enter_password(PASSWORD).await.unwrap();
+    assert!(device.shown_vault(&vault_id).is_waiting);
+    assert!(device.titles().contains(&waits));
+    device.server.state().offline = false;
+    stall(&device, &format!("/vaults/{vault_id}"));
+    device.server.add_item(HOME, "new", &login("New"));
+    device.wait_a_while().await;
+    assert!(device.shown_vault(&vault_id).is_waiting);
+    assert!(device.titles().contains(&waits));
+
+    go_on(&device).await;
+    device.deliver().await;
+    assert!(!device.shown_vault(&vault_id).is_waiting);
+    for work in [&ticket, &imported, &moved] {
+        assert!(applied(&device, work));
+    }
+    let there = device.server.contents();
+    assert!(there[&ticket.item_ids[0]].contains("Ticket"));
+    assert!(device
+        .items()
+        .iter()
+        .all(|item| item.status == ItemProjectionStatus::Authoritative));
+}
+
+/// What somebody has put into it is not lost with it.
+#[tokio::test]
+async fn a_vault_that_the_server_refuses_goes_and_its_items_can_be_saved_elsewhere() {
+    let device = device().await;
+    device.server.state().offline = true;
+    let vault_id = make_vault(&device).await;
+    device.accept(create(&vault_id, "Ticket")).await;
+    device.server.state().refuses_new_vaults = true;
+    device.server.state().offline = false;
+    device.deliver().await;
+
+    assert!(!device.vault_ids().contains(&vault_id));
+    let unsaved = device.unsaved();
+    assert_eq!(unsaved.len(), 2, "the Vault and the Item: {unsaved:?}");
+    let is_ticket = |change: &&crate::UnsavedChange| change.has_content;
+    let ticket = unsaved.iter().find(is_ticket).unwrap();
+    assert_eq!(ticket.items[0].title.as_deref(), Some("Ticket"));
+    let save = RuntimeRequest::SaveUnsavedChange {
+        account_id: account(),
+        operation_id: ticket.operation_id.clone(),
+        vault_id: HOME.into(),
+    };
+    device.accept(save).await;
+    device.deliver().await;
+    let titles: Vec<_> = device.titles().into_iter().map(|it| it.0).collect();
+    assert_eq!(titles, ["Mail", "Ticket", "Wiki"]);
+}
+
 #[tokio::test]
 async fn a_new_vault_can_be_used_as_soon_as_its_creation_is_confirmed() {
     let device = device().await;

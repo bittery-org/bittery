@@ -230,6 +230,7 @@ pub(super) struct ServerState {
     /// Answers to requests whose path contains this are ready, and arrive one by one with `let_arrive`.
     pub(super) on_the_way: Option<String>,
     pub(super) refuses_files: bool,
+    pub(super) refuses_new_vaults: bool,
     /// How many events there ever were. No restore changes that, so no two events have the same ID.
     issued_events: usize,
     /// Cursors that this Server does not know any more.
@@ -843,7 +844,7 @@ impl ServerState {
     }
 
     fn create_vault(&mut self, vault_id: &str, body: &Value) -> Value {
-        if self.vault(vault_id).is_some() {
+        if self.refuses_new_vaults || self.vault(vault_id).is_some() {
             return rejected("vault_id_conflict");
         }
         let wrapped_key = text(body, "encryptedVaultKey");
@@ -1552,6 +1553,7 @@ impl TestServer {
                 sync_fails: false,
                 on_the_way: None,
                 refuses_files: false,
+                refuses_new_vaults: false,
                 issued_events: 0,
                 forgotten_cursors: Vec::new(),
                 always_superseded: false,

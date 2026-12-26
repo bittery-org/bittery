@@ -2059,6 +2059,11 @@ color: VaultColor
 icon?: (string | null)
 imageUrl?: (string | null)
 /**
+ * It was made here, and the Server has not confirmed it yet. Items can go into it, and they wait as well.
+ * Whatever needs the Server, such as other people in it, needs a connection first.
+ */
+isWaiting?: boolean
+/**
  * Somebody lost access since the last new key. Owners and admins can replace it.
  */
 keyRotationDue: boolean

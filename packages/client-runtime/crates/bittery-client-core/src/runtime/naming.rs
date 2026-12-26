@@ -271,7 +271,7 @@ fn known_logins<'a>(
     state: &'a AccountState,
 ) -> impl Iterator<Item = (&'a crate::protocol::EditableLoginItemData, &'a str)> {
     let items = shown.items.iter().filter(|item| is_here(item));
-    let items = items.filter(|item| state.vaults.contains_key(&item.vault_id));
+    let items = items.filter(|item| state.vault(&item.vault_id).is_some());
     items.filter_map(|item| match &item.data {
         PublicItemDraft::Login(login) => Some((&login.editable, item.vault_id.as_str())),
         _ => None,

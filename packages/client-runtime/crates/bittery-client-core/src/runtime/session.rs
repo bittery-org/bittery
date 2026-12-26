@@ -188,8 +188,8 @@ impl Session {
             return None;
         }
         let has_lost_a_vault = before.is_some_and(|before| {
-            let mut vaults = before.vaults.keys();
-            vaults.any(|vault_id| !state.vaults.contains_key(vault_id))
+            let mut vaults = before.vaults.keys().chain(before.new_vaults.keys());
+            vaults.any(|vault_id| state.vault(vault_id).is_none())
         });
         let previous = std::mem::take(&mut *shown);
         *shown = show(state, &self.keys, previous);

@@ -30,6 +30,8 @@ export type RuntimeVaultOption = VaultOption & {
 	readonly role: VaultRole;
 	/** Whether this Device may write Items here. The Vault's role, not the create rule. */
 	readonly writable: boolean;
+	/** It was made here, and the Server has not confirmed it yet. What goes into it waits as well. */
+	readonly isWaiting: boolean;
 	/** Somebody lost access, and this Account is an owner or admin who can replace the key. */
 	readonly needsNewKey: boolean;
 	/**
@@ -314,6 +316,7 @@ export function mapRuntimeVaults(
 		// Every role but read-only may write an Item. The Runtime publishes the role and
 		// the host asks its own question of it, so "may I write here" is answered once.
 		writable: vault.role !== "read-only",
+		isWaiting: vault.isWaiting ?? false,
 		// A key that is not confirmed cannot be replaced yet, so there is one notice at a time.
 		needsNewKey:
 			vault.keyRotationDue &&

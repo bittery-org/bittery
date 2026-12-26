@@ -148,7 +148,7 @@ pub(super) fn open_item(
     item_id: &str,
 ) -> OpenItemProjection {
     let item = shown.items.iter().find(|item| item.item_id == item_id);
-    let item = item.filter(|item| state.vaults.contains_key(&item.vault_id));
+    let item = item.filter(|item| state.vault(&item.vault_id).is_some());
     let titles = Titles::of(shown.items.iter().filter(|item| is_here(item)));
     OpenItemProjection {
         account_id: account_id.clone(),
@@ -174,7 +174,7 @@ impl Runtime {
     ) -> Answer {
         self.about_the_shown(account_id, |shown, state| {
             let vaults = shown.vaults.list.iter();
-            let vaults = vaults.filter(|vault| state.vaults.contains_key(&vault.vault_id));
+            let vaults = vaults.filter(|vault| state.vault(&vault.vault_id).is_some());
             let vaults: Vec<_> = vaults.cloned().collect();
             let found = search(shown, &vaults, query, vault_id);
             Ok(RuntimeResponse::ItemsFound { found })
@@ -189,7 +189,7 @@ impl Runtime {
     ) -> Answer {
         self.about_the_shown(account_id, |shown, state| {
             let item = shown.items.iter().find(|item| item.item_id == item_id);
-            let item = item.filter(|item| state.vaults.contains_key(&item.vault_id));
+            let item = item.filter(|item| state.vault(&item.vault_id).is_some());
             let value = item.and_then(|item| value_of(&item.data, step));
             let value = value.ok_or_else(|| {
                 RuntimeError::new(

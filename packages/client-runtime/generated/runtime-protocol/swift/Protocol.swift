@@ -2750,6 +2750,7 @@ struct VaultProjection: Decodable, Hashable, Sendable, Unprinted {
 	var color: VaultColor
 	var icon: String? = nil
 	var imageUrl: String? = nil
+	var isWaiting: Bool = false
 	var keyRotationDue: Bool
 	var members: [VaultMemberProjection]
 	var name: String
@@ -2759,6 +2760,29 @@ struct VaultProjection: Decodable, Hashable, Sendable, Unprinted {
 	var unconfirmedKeyReason: UnconfirmedKeyReason? = nil
 	var vaultId: String
 	var vaultType: VaultProjectionType
+}
+
+extension VaultProjection {
+	init(from decoder: any Decoder) throws {
+		let fields = try decoder.container(keyedBy: CodingKeys.self)
+		color = try fields.decode(VaultColor.self, forKey: .color)
+		icon = try fields.decodeIfPresent(String.self, forKey: .icon)
+		imageUrl = try fields.decodeIfPresent(String.self, forKey: .imageUrl)
+		isWaiting = try fields.decodeIfPresent(Bool.self, forKey: .isWaiting) ?? false
+		keyRotationDue = try fields.decode(Bool.self, forKey: .keyRotationDue)
+		members = try fields.decode([VaultMemberProjection].self, forKey: .members)
+		name = try fields.decode(String.self, forKey: .name)
+		role = try fields.decode(VaultRole.self, forKey: .role)
+		shortForm = try fields.decodeIfPresent(String.self, forKey: .shortForm)
+		unconfirmedKeyId = try fields.decodeIfPresent(String.self, forKey: .unconfirmedKeyId)
+		unconfirmedKeyReason = try fields.decodeIfPresent(UnconfirmedKeyReason.self, forKey: .unconfirmedKeyReason)
+		vaultId = try fields.decode(String.self, forKey: .vaultId)
+		vaultType = try fields.decode(VaultProjectionType.self, forKey: .vaultType)
+	}
+
+	private enum CodingKeys: String, CodingKey {
+		case color, icon, imageUrl, isWaiting, keyRotationDue, members, name, role, shortForm, unconfirmedKeyId, unconfirmedKeyReason, vaultId, vaultType
+	}
 }
 
 enum VaultProjectionType: String, Decodable, Hashable, Sendable {
