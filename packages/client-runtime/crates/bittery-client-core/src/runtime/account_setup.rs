@@ -17,7 +17,7 @@ use crate::{
         EncryptedVaultKeyRequest, KdfParamsRequest, RecoveryDataResponse, ResetPasswordRequest,
         SignupRequest,
     },
-    AccountKeyKind, SecretString,
+    AccountKeyKind, EmergencyKit, SecretString,
 };
 use bittery_crypto_core::{
     derive_recovery_key_proof, generate_recovery_key, generate_secret_key, generate_uuid,
@@ -226,7 +226,7 @@ impl Runtime {
             user_id: Some(user_id.clone()),
             vault_id: Some(vault_id.clone()),
             email: email.clone(),
-            invitation_token: invitation_token.map(|token| token.expose_for_delivery().to_owned()),
+            invitation_token: invitation_token.map(|token| token.to_string()),
             name,
             vault_name: Some(vault_name),
             secret_key_hint: get_secret_key_hint(&secret_key),
@@ -282,18 +282,30 @@ impl Runtime {
             self.keep_recovery(&alive, recovery);
             return Ok(RuntimeResponse::RecoveryKeyRejected);
         }
+        let confirmed = recovery.insecure_transport_confirmed;
+        let address = self.address_to_pass_on(&recovery.server_url, confirmed);
+        let server_url = match alive.run(&cancellation, address).await {
+            Ok(address) => address,
+            Err(error) => {
+                // Nothing has changed, so the person can try it again.
+                self.keep_recovery(&alive, recovery);
+                return Err(error);
+            }
+        };
         let keys = RecoveryKeys {
             current: recovery_key,
             new_secret_key: SecretString::from(generate_secret_key()),
             new_recovery_key: SecretString::from(generate_recovery_key()),
         };
-        let response = RuntimeResponse::RecoveryPrepared {
-            secret_key: keys.new_secret_key.clone(),
-            recovery_key: keys.new_recovery_key.clone(),
+        let kit = EmergencyKit {
+            server_url,
+            email: recovery.email.clone(),
+            secret_key: Some(keys.new_secret_key.clone()),
+            recovery_key: Some(keys.new_recovery_key.clone()),
         };
         recovery.keys = Some(keys);
         self.keep_recovery(&alive, recovery);
-        Ok(response)
+        Ok(RuntimeResponse::RecoveryPrepared { kit })
     }
 
     async fn recover_account(
@@ -488,12 +500,12 @@ pub(super) fn outcome_unknown() -> RuntimeError {
 pub(super) fn recovery_key_proof(recovery_key: &str) -> Result<String, RuntimeError> {
     derive_recovery_key_proof(recovery_key)
         .map(|proof| proof.to_string())
-        .map_err(|_| startup_invariant("The Recovery Key gives no proof"))
+        .map_err(|_| RuntimeError::invariant("The Recovery Key gives no proof"))
 }
 
 pub(super) fn kdf_params(profile: &KdfProfile) -> Result<KdfParamsRequest, RuntimeError> {
     let number = |value: u32| {
-        i32::try_from(value).map_err(|_| startup_invariant("KDF profile is out of range"))
+        i32::try_from(value).map_err(|_| RuntimeError::invariant("KDF profile is out of range"))
     };
     Ok(KdfParamsRequest {
         algorithm: profile.algorithm.clone(),

@@ -2726,7 +2726,7 @@ fn auth_email_normalization_uses_nfkc() {
 }
 
 pub(super) fn build_auth_crypto_fixture(label: &str, auth_password: &str) -> AuthCryptoFixture {
-    let client = SrpClient::new(super::HashAlgorithm::Sha256, super::PrimeGroup::G4096);
+    let client = SrpClient::default();
     let srp_salt = client.generate_salt();
     let private_key = client
         .derive_safe_private_key(&srp_salt, auth_password, Some(TEST_SRP_ITERATIONS))
@@ -2755,7 +2755,7 @@ pub(super) fn recovery_key_proof(label: &str) -> String {
 }
 
 pub(super) fn build_login_ephemeral_fixture() -> LoginEphemeralFixture {
-    let client = SrpClient::new(super::HashAlgorithm::Sha256, super::PrimeGroup::G4096);
+    let client = SrpClient::default();
     let ephemeral = client.generate_ephemeral();
     LoginEphemeralFixture {
         public_key: ephemeral.public.clone(),
@@ -2770,7 +2770,7 @@ pub(super) fn derive_login_proof(
     auth_password: &str,
     iterations: u32,
 ) -> String {
-    let client = SrpClient::new(super::HashAlgorithm::Sha256, super::PrimeGroup::G4096);
+    let client = SrpClient::default();
     let private_key = client
         .derive_safe_private_key(salt, auth_password, Some(iterations))
         .expect("private key should derive");
@@ -3642,7 +3642,7 @@ async fn start_login_unknown_email_returns_stable_default_kdf_params() {
         // enumeration probes look identical to accounts created today.
         assert_eq!(
             first["kdfParams"]["iterations"],
-            json!(bittery_crypto_core::PBKDF2_ITERATIONS)
+            json!(bittery_crypto_core::current_kdf_profile().iterations)
         );
         assert_eq!(first["kdfParams"]["algorithm"], json!("pbkdf2-sha256"));
         assert_eq!(first["kdfParams"]["schemaVersion"], json!(1));

@@ -1,160 +1,99 @@
-//! SRP Parameters
-//!
-//! RFC 5054 prime groups and hash algorithm configurations.
+//! What the client and the server calculate with: the group, the hash, and the values that both form.
 
-use num_bigint::BigUint;
+use sha2::{Digest, Sha256};
 
-/// Hash algorithms supported by SRP
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HashAlgorithm {
-    Sha1,
-    Sha256,
-    Sha384,
-    Sha512,
-}
+use super::bigint::SrpInt;
+use crate::error::CryptoError;
+use crate::identity::normalize_srp_username;
 
-impl HashAlgorithm {
-    /// Get the output size in bytes
-    pub fn output_size(&self) -> usize {
-        match self {
-            HashAlgorithm::Sha1 => 20,
-            HashAlgorithm::Sha256 => 32,
-            HashAlgorithm::Sha384 => 48,
-            HashAlgorithm::Sha512 => 64,
-        }
-    }
+/// The length of a salt and of a secret ephemeral number: as many bytes as the hash has.
+pub(super) const RANDOM_BYTES: usize = 32;
 
-    /// Get the default PBKDF2 iterations (OWASP recommendations)
-    pub fn pbkdf2_iterations(&self) -> u32 {
-        match self {
-            HashAlgorithm::Sha1 => 720_000,
-            HashAlgorithm::Sha256 => 310_000,
-            HashAlgorithm::Sha384 => 215_000,
-            HashAlgorithm::Sha512 => 120_000,
-        }
-    }
-}
-
-/// Prime groups from RFC 5054 Appendix A
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PrimeGroup {
-    G1024,
-    G1536,
-    G2048,
-    G3072,
-    G4096,
-    G6144,
-    G8192,
-}
-
-impl PrimeGroup {
-    /// Get the bit size of this prime group
-    pub fn bit_size(&self) -> usize {
-        match self {
-            PrimeGroup::G1024 => 1024,
-            PrimeGroup::G1536 => 1536,
-            PrimeGroup::G2048 => 2048,
-            PrimeGroup::G3072 => 3072,
-            PrimeGroup::G4096 => 4096,
-            PrimeGroup::G6144 => 6144,
-            PrimeGroup::G8192 => 8192,
-        }
-    }
-
-    /// Get the byte size for padding
-    pub fn byte_size(&self) -> usize {
-        self.bit_size() / 8
-    }
-
-    /// Get the hex length for padding
-    pub fn hex_length(&self) -> usize {
-        self.byte_size() * 2
-    }
-}
-
-/// SRP parameters for a given prime group
-pub struct SrpParams {
+pub(super) struct Protocol {
     /// Large safe prime N
-    pub n: BigUint,
-    /// Generator g
-    pub g: BigUint,
-    /// Hex length for padding
-    pub hex_length: usize,
+    pub(super) n: SrpInt,
+    /// Generator g, as long as N
+    pub(super) g: SrpInt,
+    hash: fn(&[u8]) -> Vec<u8>,
 }
 
-/// Get SRP parameters for a prime group
-pub fn get_params(group: PrimeGroup) -> SrpParams {
-    let (n_hex, g_hex) = match group {
-        PrimeGroup::G1024 => (PRIME_1024, "02"),
-        PrimeGroup::G1536 => (PRIME_1536, "02"),
-        PrimeGroup::G2048 => (PRIME_2048, "02"),
-        PrimeGroup::G3072 => (PRIME_3072, "05"),
-        PrimeGroup::G4096 => (PRIME_4096, "05"),
-        PrimeGroup::G6144 => (PRIME_6144, "05"),
-        PrimeGroup::G8192 => (PRIME_8192, "13"), // 19 in decimal = 13 in hex
-    };
-
-    let n = parse_hex(n_hex);
-    let g = parse_hex(g_hex);
-
-    SrpParams {
-        n,
-        g,
-        hex_length: group.hex_length(),
+/// The 4096-bit group of RFC 5054 Appendix A with SHA-256.
+impl Default for Protocol {
+    fn default() -> Self {
+        Self::new(PRIME_4096, 5, |data| Sha256::digest(data).to_vec())
     }
 }
 
-/// Parse a hex string (with optional whitespace) to BigUint
-fn parse_hex(hex: &str) -> BigUint {
-    let cleaned: String = hex.chars().filter(|c| c.is_ascii_hexdigit()).collect();
-    BigUint::parse_bytes(cleaned.as_bytes(), 16).expect("Invalid hex string")
+impl Protocol {
+    /// The 1024-bit group with SHA-1, for which RFC 5054 publishes its test vectors.
+    #[cfg(test)]
+    pub(super) fn of_the_vectors() -> Self {
+        Self::new(PRIME_1024, 2, |data| sha1::Sha1::digest(data).to_vec())
+    }
+
+    fn new(prime: &str, generator: u32, hash: fn(&[u8]) -> Vec<u8>) -> Self {
+        let n = SrpInt::from_hex(prime).expect("the prime is written in hex");
+        let g = SrpInt::with_length(generator.into(), n.to_hex().len());
+        Self { n, g, hash }
+    }
+
+    /// k = H(N, PAD(g))
+    pub(super) fn multiplier(&self) -> SrpInt {
+        self.hash_values(&[&self.n, &self.g])
+    }
+
+    /// u = H(PAD(A), PAD(B))
+    pub(super) fn scrambler(&self, big_a: &SrpInt, big_b: &SrpInt) -> Result<SrpInt, CryptoError> {
+        let hex_length = self.n.to_hex().len();
+        Ok(self.hash_values(&[&big_a.pad(hex_length)?, &big_b.pad(hex_length)?]))
+    }
+
+    /// M = H(H(N) xor H(g), H(I), s, A, B, K)
+    pub(super) fn client_proof(
+        &self,
+        username: &str,
+        salt: &SrpInt,
+        big_a: &SrpInt,
+        big_b: &SrpInt,
+        big_k: &SrpInt,
+    ) -> SrpInt {
+        let group = self
+            .hash_values(&[&self.n])
+            .xor(&self.hash_values(&[&self.g]));
+        let identity = self.hash_string(&normalize_srp_username(username));
+        self.hash_values(&[&group, &identity, salt, big_a, big_b, big_k])
+    }
+
+    /// P = H(A, M, K)
+    pub(super) fn server_proof(&self, big_a: &SrpInt, big_m: &SrpInt, big_k: &SrpInt) -> SrpInt {
+        self.hash_values(&[big_a, big_m, big_k])
+    }
+
+    /// Hashes the numbers one after the other, each with all of its leading zeros.
+    pub(super) fn hash_values(&self, values: &[&SrpInt]) -> SrpInt {
+        let combined: String = values.iter().map(|value| value.to_hex()).collect();
+        self.hash_bytes(&hex::decode(combined).expect("SrpInt::to_hex must produce valid hex"))
+    }
+
+    pub(super) fn hash_string(&self, input: &str) -> SrpInt {
+        self.hash_bytes(input.as_bytes())
+    }
+
+    fn hash_bytes(&self, data: &[u8]) -> SrpInt {
+        let hash = (self.hash)(data);
+        SrpInt::with_length(num_bigint::BigUint::from_bytes_be(&hash), hash.len() * 2)
+    }
 }
 
-// RFC 5054 Appendix A prime groups
+// RFC 5054 Appendix A
 
+#[cfg(test)]
 const PRIME_1024: &str = "
 EEAF0AB9 ADB38DD6 9C33F80A FA8FC5E8 60726187 75FF3C0B 9EA2314C
 9C256576 D674DF74 96EA81D3 383B4813 D692C6E0 E0D5D8E2 50B98BE4
 8E495C1D 6089DAD1 5DC7D7B4 6154D6B6 CE8EF4AD 69B15D49 82559B29
 7BCF1885 C529F566 660E57EC 68EDBC3C 05726CC0 2FD4CBF4 976EAA9A
 FD5138FE 8376435B 9FC61D2F C0EB06E3";
-
-const PRIME_1536: &str = "
-9DEF3CAF B939277A B1F12A86 17A47BBB DBA51DF4 99AC4C80 BEEEA961
-4B19CC4D 5F4F5F55 6E27CBDE 51C6A94B E4607A29 1558903B A0D0F843
-80B655BB 9A22E8DC DF028A7C EC67F0D0 8134B1C8 B9798914 9B609E0B
-E3BAB63D 47548381 DBC5B1FC 764E3F4B 53DD9DA1 158BFD3E 2B9C8CF5
-6EDF0195 39349627 DB2FD53D 24B7C486 65772E43 7D6C7F8C E442734A
-F7CCB7AE 837C264A E3A9BEB8 7F8A2FE9 B8B5292E 5A021FFF 5E91479E
-8CE7A28C 2442C6F3 15180F93 499A234D CF76E3FE D135F9BB";
-
-const PRIME_2048: &str = "
-AC6BDB41 324A9A9B F166DE5E 1389582F AF72B665 1987EE07 FC319294
-3DB56050 A37329CB B4A099ED 8193E075 7767A13D D52312AB 4B03310D
-CD7F48A9 DA04FD50 E8083969 EDB767B0 CF609517 9A163AB3 661A05FB
-D5FAAAE8 2918A996 2F0B93B8 55F97993 EC975EEA A80D740A DBF4FF74
-7359D041 D5C33EA7 1D281E44 6B14773B CA97B43A 23FB8016 76BD207A
-436C6481 F1D2B907 8717461A 5B9D32E6 88F87748 544523B5 24B0D57D
-5EA77A27 75D2ECFA 032CFBDB F52FB378 61602790 04E57AE6 AF874E73
-03CE5329 9CCC041C 7BC308D8 2A5698F3 A8D0C382 71AE35F8 E9DBFBB6
-94B5C803 D89F7AE4 35DE236D 525F5475 9B65E372 FCD68EF2 0FA7111F
-9E4AFF73";
-
-const PRIME_3072: &str = "
-FFFFFFFF FFFFFFFF C90FDAA2 2168C234 C4C6628B 80DC1CD1 29024E08
-8A67CC74 020BBEA6 3B139B22 514A0879 8E3404DD EF9519B3 CD3A431B
-302B0A6D F25F1437 4FE1356D 6D51C245 E485B576 625E7EC6 F44C42E9
-A637ED6B 0BFF5CB6 F406B7ED EE386BFB 5A899FA5 AE9F2411 7C4B1FE6
-49286651 ECE45B3D C2007CB8 A163BF05 98DA4836 1C55D39A 69163FA8
-FD24CF5F 83655D23 DCA3AD96 1C62F356 208552BB 9ED52907 7096966D
-670C354E 4ABC9804 F1746C08 CA18217C 32905E46 2E36CE3B E39E772C
-180E8603 9B2783A2 EC07A28F B5C55DF0 6F4C52C9 DE2BCBF6 95581718
-3995497C EA956AE5 15D22618 98FA0510 15728E5A 8AAAC42D AD33170D
-04507A33 A85521AB DF1CBA64 ECFB8504 58DBEF0A 8AEA7157 5D060C7D
-B3970F85 A6E1E4C7 ABF5AE8C DB0933D7 1E8C94E0 4A25619D CEE3D226
-1AD2EE6B F12FFA06 D98A0864 D8760273 3EC86A64 521F2B18 177B200C
-BBE11757 7A615D6C 770988C0 BAD946E2 08E24FA0 74E5AB31 43DB5BFC
-E0FD108E 4B82D120 A93AD2CA FFFFFFFF FFFFFFFF";
 
 const PRIME_4096: &str = "
 FFFFFFFF FFFFFFFF C90FDAA2 2168C234 C4C6628B 80DC1CD1 29024E08
@@ -177,112 +116,50 @@ E0FD108E 4B82D120 A9210801 1A723C12 A787E6D7 88719A10 BDBA5B26
 D5B05AA9 93B4EA98 8D8FDDC1 86FFB7DC 90A6C08F 4DF435C9 34063199
 FFFFFFFF FFFFFFFF";
 
-const PRIME_6144: &str = "
-FFFFFFFF FFFFFFFF C90FDAA2 2168C234 C4C6628B 80DC1CD1 29024E08
-8A67CC74 020BBEA6 3B139B22 514A0879 8E3404DD EF9519B3 CD3A431B
-302B0A6D F25F1437 4FE1356D 6D51C245 E485B576 625E7EC6 F44C42E9
-A637ED6B 0BFF5CB6 F406B7ED EE386BFB 5A899FA5 AE9F2411 7C4B1FE6
-49286651 ECE45B3D C2007CB8 A163BF05 98DA4836 1C55D39A 69163FA8
-FD24CF5F 83655D23 DCA3AD96 1C62F356 208552BB 9ED52907 7096966D
-670C354E 4ABC9804 F1746C08 CA18217C 32905E46 2E36CE3B E39E772C
-180E8603 9B2783A2 EC07A28F B5C55DF0 6F4C52C9 DE2BCBF6 95581718
-3995497C EA956AE5 15D22618 98FA0510 15728E5A 8AAAC42D AD33170D
-04507A33 A85521AB DF1CBA64 ECFB8504 58DBEF0A 8AEA7157 5D060C7D
-B3970F85 A6E1E4C7 ABF5AE8C DB0933D7 1E8C94E0 4A25619D CEE3D226
-1AD2EE6B F12FFA06 D98A0864 D8760273 3EC86A64 521F2B18 177B200C
-BBE11757 7A615D6C 770988C0 BAD946E2 08E24FA0 74E5AB31 43DB5BFC
-E0FD108E 4B82D120 A9210801 1A723C12 A787E6D7 88719A10 BDBA5B26
-99C32718 6AF4E23C 1A946834 B6150BDA 2583E9CA 2AD44CE8 DBBBC2DB
-04DE8EF9 2E8EFC14 1FBECAA6 287C5947 4E6BC05D 99B2964F A090C3A2
-233BA186 515BE7ED 1F612970 CEE2D7AF B81BDD76 2170481C D0069127
-D5B05AA9 93B4EA98 8D8FDDC1 86FFB7DC 90A6C08F 4DF435C9 34028492
-36C3FAB4 D27C7026 C1D4DCB2 602646DE C9751E76 3DBA37BD F8FF9406
-AD9E530E E5DB382F 413001AE B06A53ED 9027D831 179727B0 865A8918
-DA3EDBEB CF9B14ED 44CE6CBA CED4BB1B DB7F1447 E6CC254B 33205151
-2BD7AF42 6FB8F401 378CD2BF 5983CA01 C64B92EC F032EA15 D1721D03
-F482D7CE 6E74FEF6 D55E702F 46980C82 B5A84031 900B1C9E 59E7C97F
-BEC7E8F3 23A97A7E 36CC88BE 0F1D45B7 FF585AC5 4BD407B2 2B4154AA
-CC8F6D7E BF48E1D8 14CC5ED2 0F8037E0 A79715EE F29BE328 06A1D58B
-B7C5DA76 F550AA3D 8A1FBFF0 EB19CCB1 A313D55C DA56C9EC 2EF29632
-387FE8D7 6E3C0468 043E8F66 3F4860EE 12BF2D5B 0B7474D6 E694F91E
-6DCC4024 FFFFFFFF FFFFFFFF";
-
-const PRIME_8192: &str = "
-FFFFFFFF FFFFFFFF C90FDAA2 2168C234 C4C6628B 80DC1CD1 29024E08
-8A67CC74 020BBEA6 3B139B22 514A0879 8E3404DD EF9519B3 CD3A431B
-302B0A6D F25F1437 4FE1356D 6D51C245 E485B576 625E7EC6 F44C42E9
-A637ED6B 0BFF5CB6 F406B7ED EE386BFB 5A899FA5 AE9F2411 7C4B1FE6
-49286651 ECE45B3D C2007CB8 A163BF05 98DA4836 1C55D39A 69163FA8
-FD24CF5F 83655D23 DCA3AD96 1C62F356 208552BB 9ED52907 7096966D
-670C354E 4ABC9804 F1746C08 CA18217C 32905E46 2E36CE3B E39E772C
-180E8603 9B2783A2 EC07A28F B5C55DF0 6F4C52C9 DE2BCBF6 95581718
-3995497C EA956AE5 15D22618 98FA0510 15728E5A 8AAAC42D AD33170D
-04507A33 A85521AB DF1CBA64 ECFB8504 58DBEF0A 8AEA7157 5D060C7D
-B3970F85 A6E1E4C7 ABF5AE8C DB0933D7 1E8C94E0 4A25619D CEE3D226
-1AD2EE6B F12FFA06 D98A0864 D8760273 3EC86A64 521F2B18 177B200C
-BBE11757 7A615D6C 770988C0 BAD946E2 08E24FA0 74E5AB31 43DB5BFC
-E0FD108E 4B82D120 A9210801 1A723C12 A787E6D7 88719A10 BDBA5B26
-99C32718 6AF4E23C 1A946834 B6150BDA 2583E9CA 2AD44CE8 DBBBC2DB
-04DE8EF9 2E8EFC14 1FBECAA6 287C5947 4E6BC05D 99B2964F A090C3A2
-233BA186 515BE7ED 1F612970 CEE2D7AF B81BDD76 2170481C D0069127
-D5B05AA9 93B4EA98 8D8FDDC1 86FFB7DC 90A6C08F 4DF435C9 34028492
-36C3FAB4 D27C7026 C1D4DCB2 602646DE C9751E76 3DBA37BD F8FF9406
-AD9E530E E5DB382F 413001AE B06A53ED 9027D831 179727B0 865A8918
-DA3EDBEB CF9B14ED 44CE6CBA CED4BB1B DB7F1447 E6CC254B 33205151
-2BD7AF42 6FB8F401 378CD2BF 5983CA01 C64B92EC F032EA15 D1721D03
-F482D7CE 6E74FEF6 D55E702F 46980C82 B5A84031 900B1C9E 59E7C97F
-BEC7E8F3 23A97A7E 36CC88BE 0F1D45B7 FF585AC5 4BD407B2 2B4154AA
-CC8F6D7E BF48E1D8 14CC5ED2 0F8037E0 A79715EE F29BE328 06A1D58B
-B7C5DA76 F550AA3D 8A1FBFF0 EB19CCB1 A313D55C DA56C9EC 2EF29632
-387FE8D7 6E3C0468 043E8F66 3F4860EE 12BF2D5B 0B7474D6 E694F91E
-6DBE1159 74A3926F 12FEE5E4 38777CB6 A932DF8C D8BEC4D0 73B931BA
-3BC832B6 8D9DD300 741FA7BF 8AFC47ED 2576F693 6BA42466 3AAB639C
-5AE4F568 3423B474 2BF1C978 238F16CB E39D652D E3FDB8BE FC848AD9
-22222E04 A4037C07 13EB57A8 1A23F0C7 3473FC64 6CEA306B 4BCBC886
-2F8385DD FA9D4B7F A2C087E8 79683303 ED5BDD3A 062B3CF5 B3A278A6
-6D2A13F8 3F44F82D DF310EE0 74AB6A36 4597E899 A0255DC1 64F31CC5
-0846851D F9AB4819 5DED7EA1 B1D510BD 7EE74D73 FAF36BC3 1ECFA268
-359046F4 EB879F92 4009438B 481C6CD7 889A002E D5EE382B C9190DA6
-FC026E47 9558E447 5677E9AA 9E3050E2 765694DF C81F56E8 80B96E71
-60C980DD 98EDD3DF FFFFFFFF FFFFFFFF";
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use num_traits::Zero;
+    use crate::srp6a::test_vectors as v;
 
     #[test]
-    fn test_parse_1024_bit_prime() {
-        let params = get_params(PrimeGroup::G1024);
-        assert_eq!(params.hex_length, 256); // 1024 bits = 128 bytes = 256 hex chars
-        assert_eq!(params.g, BigUint::from(2u32));
+    fn the_primes_have_their_length() {
+        assert_eq!(Protocol::default().n.to_hex().len(), 4096 / 4);
+        assert_eq!(Protocol::of_the_vectors().n.to_hex().len(), 1024 / 4);
     }
 
     #[test]
-    fn test_parse_4096_bit_prime() {
-        let params = get_params(PrimeGroup::G4096);
-        assert_eq!(params.hex_length, 1024); // 4096 bits = 512 bytes = 1024 hex chars
-        assert_eq!(params.g, BigUint::from(5u32));
+    fn rfc5054_multiplier_k_matches_vector() {
+        let protocol = Protocol::of_the_vectors();
+        assert_eq!(protocol.multiplier().to_hex(), v::K_MULTIPLIER);
+
+        // g = 2 encodes as a single byte, but k = H(N, PAD(g)) hashes it as
+        // a full modulus-width value. Dropping the pad silently changes k
+        // (and therefore B, S and every proof), so assert both directions.
+        let unpadded_g = SrpInt::from_hex("02").unwrap();
+        let without_pad = protocol.hash_values(&[&protocol.n, &unpadded_g]);
+        assert_ne!(without_pad.to_hex(), v::K_MULTIPLIER);
     }
 
     #[test]
-    fn test_all_primes_parse() {
-        let groups = [
-            PrimeGroup::G1024,
-            PrimeGroup::G1536,
-            PrimeGroup::G2048,
-            PrimeGroup::G3072,
-            PrimeGroup::G4096,
-            PrimeGroup::G6144,
-            PrimeGroup::G8192,
-        ];
+    fn rfc5054_scrambling_parameter_u_matches_vector() {
+        let big_a = SrpInt::from_hex(v::CLIENT_PUBLIC).unwrap();
+        let big_b = SrpInt::from_hex(v::SERVER_PUBLIC).unwrap();
+        let u = Protocol::of_the_vectors().scrambler(&big_a, &big_b);
+        assert_eq!(u.unwrap().to_hex(), v::U);
+    }
 
-        for group in groups {
-            let params = get_params(group);
-            // Verify N is non-zero and has expected size
-            assert!(!params.n.is_zero());
-            // Verify g is small (2, 5, or 19)
-            assert!(params.g <= BigUint::from(20u32));
-        }
+    #[test]
+    fn rfc5054_session_key_is_hash_of_the_premaster_secret() {
+        // Ties the session-key vector back to RFC 5054's published premaster
+        // secret, so `SESSION_KEY` is not an unanchored constant: it is
+        // exactly H(PAD(S)) for the RFC's S.
+        let big_s = SrpInt::from_hex(v::PREMASTER_SECRET).unwrap();
+        let big_k = Protocol::of_the_vectors().hash_values(&[&big_s]).to_hex();
+        assert_eq!(big_k, v::SESSION_KEY);
+
+        // It starts with a zero digit. `to_hex` must keep it, otherwise the
+        // 20-byte K fed into M1/M2 would change and both proofs with it.
+        assert!(big_k.starts_with("01"));
+        assert_eq!(big_k.len(), 40);
     }
 }

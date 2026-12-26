@@ -25,8 +25,8 @@ import com.bittery.mobile.core.protocol.RuntimeProjection
 import com.bittery.mobile.core.protocol.RuntimeRequest
 import com.bittery.mobile.core.protocol.RuntimeResponse
 import com.bittery.mobile.core.protocol.ServerSearch
-import com.bittery.mobile.core.protocol.ShareAccessMode
 import com.bittery.mobile.core.protocol.ShareExpiration
+import com.bittery.mobile.core.protocol.ShareLinkAccessMode
 import com.bittery.mobile.core.protocol.ShareRefusal
 import com.bittery.mobile.ui.text
 import java.time.OffsetDateTime
@@ -206,7 +206,7 @@ class ShareViewModel(private val core: CoreClient, private val accountId: String
 	private suspend fun make(email: String?, terms: ShareTerms): Pair<MadeLink, Boolean> {
 		val draft =
 			CreateShareDraft(
-				accessMode = if (email == null) ShareAccessMode.Anyone else ShareAccessMode.EmailRestricted,
+				accessMode = if (email == null) ShareLinkAccessMode.Anyone else ShareLinkAccessMode.EmailRestricted,
 				allowedEmail = email,
 				expiresIn = terms.expiresIn,
 				includeOneTimeSecret = terms.hasCode,

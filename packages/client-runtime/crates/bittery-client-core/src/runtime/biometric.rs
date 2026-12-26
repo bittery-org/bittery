@@ -143,7 +143,9 @@ impl Runtime {
         document: &BiometricUnlockDocument,
     ) -> Result<(), RuntimeError> {
         let StoredDeviceKey::Plain(device_key) = document.device_key()? else {
-            return Err(startup_invariant("a new Device key is not sealed yet"));
+            return Err(RuntimeError::invariant(
+                "a new Device key is not sealed yet",
+            ));
         };
         let account_id = &document.account_id;
         let storage = &self.platform_storage;

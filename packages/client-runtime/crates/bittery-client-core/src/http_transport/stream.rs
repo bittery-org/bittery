@@ -71,7 +71,7 @@ impl HttpTransport {
         let request = dispatch.into_request(bittery_crypto_core::generate_uuid());
         request.validate()?;
         if request.max_response_bytes == 0 {
-            return Err(transport_invariant("HTTP stream chunk limit is zero"));
+            return Err(RuntimeError::invariant("HTTP stream chunk limit is zero"));
         }
         if cancellation.is_cancelled() {
             return Ok(HttpStreamOpening::Cancelled);
@@ -89,7 +89,7 @@ impl HttpTransport {
         match response {
             HttpStreamResponse::Opened { status, headers } => {
                 if status != 0 && !(100..=599).contains(&status) {
-                    return Err(transport_invariant(
+                    return Err(RuntimeError::invariant(
                         "HTTP stream returned an invalid status",
                     ));
                 }
@@ -107,7 +107,7 @@ impl HttpTransport {
                 Ok(HttpStreamOpening::Unavailable)
             }
             HttpStreamResponse::Cancelled => Ok(HttpStreamOpening::Cancelled),
-            _ => Err(transport_invariant(
+            _ => Err(RuntimeError::invariant(
                 "HTTP stream opening returned an invalid response",
             )),
         }
@@ -133,7 +133,7 @@ impl HttpByteStream {
         {
             HttpStreamResponse::Chunk { bytes } => {
                 if bytes.is_empty() || bytes.len() as u64 > u64::from(self.max_chunk_bytes) {
-                    return Err(transport_invariant(
+                    return Err(RuntimeError::invariant(
                         "HTTP stream chunk is empty or exceeds its limit",
                     ));
                 }
@@ -151,7 +151,7 @@ impl HttpByteStream {
                     "HTTP stream transport failed",
                 ))
             }
-            _ => Err(transport_invariant(
+            _ => Err(RuntimeError::invariant(
                 "HTTP stream read returned an invalid response",
             )),
         }
@@ -165,15 +165,15 @@ async fn invoke_stream(
 ) -> Result<HttpStreamResponse, RuntimeError> {
     let request = Zeroizing::new(
         serde_json::to_string(&command)
-            .map_err(|_| transport_invariant("HTTP stream command could not be serialized"))?,
+            .map_err(|_| RuntimeError::invariant("HTTP stream command could not be serialized"))?,
     );
     drop(command);
     tokio::select! {
         biased;
         () = cancellation.cancelled() => Ok(HttpStreamResponse::Cancelled),
         result = lease.executor.invoke(request) => {
-            let response = result.map_err(|_| transport_invariant("HTTP stream executor invocation failed"))?;
-            serde_json::from_str(&response).map_err(|_| transport_invariant("HTTP stream executor response is invalid"))
+            let response = result.map_err(|_| RuntimeError::invariant("HTTP stream executor invocation failed"))?;
+            serde_json::from_str(&response).map_err(|_| RuntimeError::invariant("HTTP stream executor response is invalid"))
         }
     }
 }

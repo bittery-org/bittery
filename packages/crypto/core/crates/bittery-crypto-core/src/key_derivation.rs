@@ -6,17 +6,11 @@
 use hkdf::Hkdf;
 use pbkdf2::pbkdf2_hmac;
 use sha2::Sha256;
-use zeroize::{Zeroize, ZeroizeOnDrop};
+use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 use crate::error::CryptoError;
 use crate::identity::normalize_email;
 use crate::kdf_policy::{validate_kdf_profile, KdfProfile};
-
-/// Default number of PBKDF2 iterations.
-///
-/// Current iteration count retained for compatibility with non-profile callers.
-/// Account key derivation receives the complete required `KdfProfile` instead.
-pub const PBKDF2_ITERATIONS: u32 = 600_000;
 
 /// Key length in bytes (256 bits)
 const KEY_LENGTH: usize = 32;
@@ -48,15 +42,14 @@ impl std::fmt::Debug for DerivedKeys {
 /// * `account_password` - User's account password
 /// * `secret_key` - User's secret key (A3-XXXXXX format)
 /// * `email` - User's email (used as salt)
-/// * `algorithm` - KDF algorithm identifier (currently only `pbkdf2-sha256`)
-/// * `iterations` - Number of PBKDF2 iterations to run
+/// * `profile` - KDF algorithm and its number of iterations
 ///
 /// # Returns
 /// `DerivedKeys` containing auth_key and master_unlock_key
 ///
 /// # Algorithm
 /// 1. Combine with length prefixes to avoid concatenation collisions
-/// 2. PBKDF2(SHA-256, `iterations`) with email.lowercase() as salt
+/// 2. PBKDF2(SHA-256, `profile.iterations`) with email.lowercase() as salt
 /// 3. HKDF(SHA-256) with different info strings for each key
 pub fn derive_keys(
     account_password: &str,
@@ -64,10 +57,13 @@ pub fn derive_keys(
     email: &str,
     profile: &KdfProfile,
 ) -> Result<DerivedKeys, CryptoError> {
-    let mut master_key = derive_master_key(account_password, secret_key, email, profile)?;
-    let derived_keys = derive_keys_from_master_key(&master_key, email);
-    master_key.zeroize();
-    derived_keys
+    let master_key = Zeroizing::new(derive_master_key(
+        account_password,
+        secret_key,
+        email,
+        profile,
+    )?);
+    derive_keys_from_master_key(master_key.as_slice(), email)
 }
 
 /// Derive the intermediate 32-byte master key from password + secret key
@@ -91,22 +87,22 @@ pub fn derive_master_key(
     let secret_len = u32::try_from(secret_bytes.len())
         .map_err(|_| CryptoError::InvalidInput("Secret key too long".to_string()))?;
 
-    let mut combined = Vec::with_capacity(8 + password_bytes.len() + secret_bytes.len());
+    let mut combined = Zeroizing::new(Vec::with_capacity(
+        8 + password_bytes.len() + secret_bytes.len(),
+    ));
     combined.extend_from_slice(&password_len.to_be_bytes());
     combined.extend_from_slice(password_bytes);
     combined.extend_from_slice(&secret_len.to_be_bytes());
     combined.extend_from_slice(secret_bytes);
 
-    // Use the canonical email as salt for PBKDF2.
-    let mut salt_bytes = normalize_email(email).into_bytes();
-
-    // Derive master key using PBKDF2
+    // The canonical email is the salt.
     let mut master_key = [0u8; KEY_LENGTH];
-    pbkdf2_hmac::<Sha256>(&combined, &salt_bytes, profile.iterations, &mut master_key);
-
-    combined.zeroize();
-    salt_bytes.zeroize();
-
+    pbkdf2_hmac::<Sha256>(
+        &combined,
+        normalize_email(email).as_bytes(),
+        profile.iterations,
+        &mut master_key,
+    );
     Ok(master_key)
 }
 
@@ -124,30 +120,16 @@ pub fn derive_keys_from_master_key(
         });
     }
 
-    let mut salt_bytes = normalize_email(email).into_bytes();
-
     // Split master key into auth key and master unlock key using HKDF
-    let hkdf = Hkdf::<Sha256>::new(Some(&salt_bytes), master_key);
-
-    let mut auth_key = [0u8; KEY_LENGTH];
-    if let Err(e) = hkdf.expand(AUTH_KEY_INFO, &mut auth_key) {
-        salt_bytes.zeroize();
-        return Err(CryptoError::KeyDerivation(e.to_string()));
-    }
-
-    let mut master_unlock_key = [0u8; KEY_LENGTH];
-    if let Err(e) = hkdf.expand(UNLOCK_KEY_INFO, &mut master_unlock_key) {
-        auth_key.zeroize();
-        salt_bytes.zeroize();
-        return Err(CryptoError::KeyDerivation(e.to_string()));
-    }
-
-    salt_bytes.zeroize();
-
-    Ok(DerivedKeys {
-        auth_key,
-        master_unlock_key,
-    })
+    let hkdf = Hkdf::<Sha256>::new(Some(normalize_email(email).as_bytes()), master_key);
+    let mut keys = DerivedKeys {
+        auth_key: [0u8; KEY_LENGTH],
+        master_unlock_key: [0u8; KEY_LENGTH],
+    };
+    hkdf.expand(AUTH_KEY_INFO, &mut keys.auth_key)
+        .and_then(|()| hkdf.expand(UNLOCK_KEY_INFO, &mut keys.master_unlock_key))
+        .map_err(|error| CryptoError::KeyDerivation(error.to_string()))?;
+    Ok(keys)
 }
 
 #[cfg(test)]
@@ -189,8 +171,8 @@ mod tests {
         let secret_key = "A3-ABCDEF-GHIJKL-MNOPQ-RSTUV-WXYZ2";
         let email = "test@example.com";
 
-        let keys1 = derive_keys(password, secret_key, email, &profile(PBKDF2_ITERATIONS)).unwrap();
-        let keys2 = derive_keys(password, secret_key, email, &profile(PBKDF2_ITERATIONS)).unwrap();
+        let keys1 = derive_keys(password, secret_key, email, &profile(600_000)).unwrap();
+        let keys2 = derive_keys(password, secret_key, email, &profile(600_000)).unwrap();
 
         assert_eq!(keys1.auth_key, keys2.auth_key);
         assert_eq!(keys1.master_unlock_key, keys2.master_unlock_key);
@@ -224,14 +206,9 @@ mod tests {
         let secret_key = "A3-ABCDEF-GHIJKL-MNOPQ-RSTUV-WXYZ2";
         let email = "test@example.com";
 
-        let keys1 = derive_keys(password, secret_key, email, &profile(PBKDF2_ITERATIONS)).unwrap();
-        let keys2 = derive_keys(
-            "different_password",
-            secret_key,
-            email,
-            &profile(PBKDF2_ITERATIONS),
-        )
-        .unwrap();
+        let keys1 = derive_keys(password, secret_key, email, &profile(600_000)).unwrap();
+        let keys2 =
+            derive_keys("different_password", secret_key, email, &profile(600_000)).unwrap();
 
         assert_ne!(keys1.auth_key, keys2.auth_key);
         assert_ne!(keys1.master_unlock_key, keys2.master_unlock_key);

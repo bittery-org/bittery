@@ -2,12 +2,11 @@
 //!
 //! Only a person does that, with a request that names everybody and every Vault. The Server says who is
 //! in the Team and which Vaults wait for whom, and nothing here acts on that by itself (ADR 0017).
-use super::foreground_server::{ForegroundServerErrors, ForegroundServerFlow};
+use super::foreground_server::ForegroundServerFlow;
 use super::team_admin::require_identifier;
-use super::team_page::TeamPageListKind;
 use super::*;
 use crate::{
-    auth_http::{TeamAdminMutationRoute, TeamPageHttpRoute},
+    auth_http::{ServerList, TeamAdminMutationRoute, TeamPageHttpRoute},
     replica::{AuthorityVaultRecord, AuthorityVaultRole, AuthorityVaultType},
     server_contract::{
         AddVaultMemberBody, ErrorCode, RequestedVault, TeamMemberResponse, TeamSummaryResponse,
@@ -16,10 +15,7 @@ use crate::{
 };
 use bittery_crypto_core::encrypt_vault_key_for_member;
 
-const ERRORS: ForegroundServerErrors = ForegroundServerErrors {
-    authentication_required,
-    unreachable: RuntimeErrorCode::ConnectionRequired,
-};
+const UNREACHABLE: RuntimeErrorCode = RuntimeErrorCode::ConnectionRequired;
 
 impl Runtime {
     /// Every person gets every Vault, one after the other. What fails says so and stops nothing else,
@@ -42,7 +38,7 @@ impl Runtime {
             &account_id,
             of_the_vaults,
             &cancellation,
-            ERRORS,
+            UNREACHABLE,
         )
         .await?;
         let people = flow.team_members().await?.into_iter();
@@ -113,7 +109,7 @@ impl ForegroundServerFlow<'_> {
     pub(super) async fn team_members(&self) -> Result<Vec<TeamMemberResponse>, RuntimeError> {
         let team: Option<TeamSummaryResponse> = self.read(TeamPageHttpRoute::CurrentTeam).await?;
         match team {
-            Some(team) => self.pages(&team.id, TeamPageListKind::Members).await,
+            Some(team) => self.pages(ServerList::Members(&team.id)).await,
             None => Ok(Vec::new()),
         }
     }
@@ -157,7 +153,7 @@ impl ForegroundServerFlow<'_> {
         let encrypted_vault_key = encrypt_vault_key_for_member(&key, public_key)
             .map_err(|_| missing("the Vault key could not be wrapped"))?;
         let body = &AddVaultMemberBody {
-            role: access.role.clone(),
+            role: access.role,
             encrypted_vault_key,
             vault_key_version: vault.key_version,
         };
@@ -181,11 +177,4 @@ fn is_member_already(error: &RuntimeError) -> bool {
 
 fn missing(message: &'static str) -> RuntimeError {
     RuntimeError::new(RuntimeErrorCode::AuthorityMissing, message)
-}
-
-fn authentication_required() -> RuntimeError {
-    RuntimeError::new(
-        RuntimeErrorCode::AuthenticationRequired,
-        "giving access requires an unlocked Account and Session",
-    )
 }

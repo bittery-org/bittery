@@ -15,6 +15,19 @@ async fn device() -> TestRuntime {
     TestRuntime::start(&server).await
 }
 
+/// The address on a new Emergency Kit.
+async fn passed_on(device: &TestRuntime) -> Result<String, RuntimeError> {
+    let new_key = RuntimeRequest::PrepareAccountKey {
+        account_id: account(),
+        current_master_password: PASSWORD.into(),
+        kind: crate::AccountKeyKind::RecoveryKey,
+    };
+    match device.request(new_key).await? {
+        RuntimeResponse::AccountKeyPrepared { kit, .. } => Ok(kit.server_url),
+        other => panic!("expected a kit, got {other:?}"),
+    }
+}
+
 fn sign_in_with(door: &str) -> RuntimeRequest {
     let RuntimeRequest::SignIn {
         email,
@@ -112,14 +125,8 @@ async fn only_what_somebody_passes_on_shows_the_secret() {
     let request = sign_in_with(DOOR);
     assert!(!format!("{request:?}").contains(DOOR));
 
-    let setup = RuntimeRequest::DeviceSetup {
-        account_id: account(),
-    };
-    let RuntimeResponse::DeviceSetup { disclosure } = device.request(setup).await.unwrap() else {
-        panic!("expected the setup of a Device")
-    };
     let whole = format!("{HOME_SERVER}/open#{DOOR}");
-    assert_eq!(disclosure.server_url, whole);
+    assert_eq!(passed_on(&device).await.unwrap(), whole);
 }
 
 /// The secret comes from the Server, and the place is where this Device has reached it.
@@ -134,13 +141,8 @@ async fn a_browser_passes_on_the_address_that_it_uses_itself() {
     storage.store_account_metadata(&metadata).await.unwrap();
     device.server.state().has_cookie = true;
 
-    let setup = RuntimeRequest::DeviceSetup {
-        account_id: account(),
-    };
-    let RuntimeResponse::DeviceSetup { disclosure } = device.request(setup).await.unwrap() else {
-        panic!("expected the setup of a Device")
-    };
-    assert_eq!(disclosure.server_url, format!("{HOME_SERVER}/open#{DOOR}"));
+    let whole = format!("{HOME_SERVER}/open#{DOOR}");
+    assert_eq!(passed_on(&device).await.unwrap(), whole);
 
     let official = RuntimeRequest::ReadServerAddress {
         account_id: account(),

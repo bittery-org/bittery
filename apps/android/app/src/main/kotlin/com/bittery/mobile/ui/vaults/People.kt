@@ -3,8 +3,8 @@ package com.bittery.mobile.ui.vaults
 import android.content.res.Resources
 import com.bittery.mobile.R
 import com.bittery.mobile.core.protocol.VaultProjection
-import com.bittery.mobile.core.protocol.VaultProjectionRole
 import com.bittery.mobile.core.protocol.VaultProjectionType
+import com.bittery.mobile.core.protocol.VaultRole
 import com.bittery.mobile.ui.peopleWord
 
 fun firstNameOf(name: String) = name.substringBefore(' ').ifEmpty { name }
@@ -12,12 +12,12 @@ fun firstNameOf(name: String) = name.substringBefore(' ').ifEmpty { name }
 /** How many see a Vault. For a moment a new one names nobody, and then it is whoever made it. */
 val VaultProjection.peopleCount get() = members.size.coerceAtLeast(1)
 
-val VaultProjection.isWritable get() = role != VaultProjectionRole.ReadOnly
+val VaultProjection.isWritable get() = role != VaultRole.ReadOnly
 
-val VaultProjection.isOwned get() = role == VaultProjectionRole.Owner
+val VaultProjection.isOwned get() = role == VaultRole.Owner
 
 /** Whoever manages a Vault decides who sees it and how it looks. */
-val VaultProjection.isManaged get() = isOwned || role == VaultProjectionRole.Admin
+val VaultProjection.isManaged get() = isOwned || role == VaultRole.Admin
 
 val VaultProjection.isShared get() = vaultType == VaultProjectionType.Team
 
@@ -31,5 +31,5 @@ fun Resources.seenBy(vault: VaultProjection): String {
 val VaultProjection.host: String?
 	get() {
 		val others = members.filter { !it.isYou }
-		return (others.find { it.role == VaultProjectionRole.Owner } ?: others.find { it.role == VaultProjectionRole.Admin })?.name
+		return (others.find { it.role == VaultRole.Owner } ?: others.find { it.role == VaultRole.Admin })?.name
 	}

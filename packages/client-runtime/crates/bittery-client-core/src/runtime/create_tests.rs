@@ -832,8 +832,8 @@ async fn create_acceptance_preserves_each_category_in_personal_and_writable_shar
                 serde_json::from_slice(&snapshot.operations.values().next().unwrap().request.body)
                     .unwrap();
             assert_eq!(
-                serde_json::to_value(&body.category).unwrap(),
-                serde_json::to_value(&server_category).unwrap()
+                serde_json::to_value(body.category).unwrap(),
+                serde_json::to_value(server_category).unwrap()
             );
             assert_eq!(
                 pending_overlay(&snapshot, &item_id).category,
@@ -1417,7 +1417,7 @@ async fn the_items_projection_names_the_vaults_a_host_may_offer() {
     assert_eq!(vaults[0].vault_type, crate::VaultProjectionType::Personal);
     assert_eq!(
         vaults[0].role,
-        crate::VaultProjectionRole::Owner,
+        crate::server_contract::VaultRole::Owner,
         "an owned personal Vault is where a create goes"
     );
 }
@@ -1432,7 +1432,7 @@ async fn a_read_only_vault_is_projected_as_one() {
     assert_eq!(vaults.len(), 1);
     assert_eq!(
         vaults[0].role,
-        crate::VaultProjectionRole::ReadOnly,
+        crate::server_contract::VaultRole::ReadOnly,
         "the same refusal the create path makes, before the user tries"
     );
 }

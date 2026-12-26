@@ -334,7 +334,6 @@ test("a link that arrives after somebody went to another Account is not shown th
 			accountId: "mine",
 			itemId: "Cinema",
 			link: {
-				shareLinkId: "link",
 				shareUrl: "https://share.test/mine#key",
 				expiresAt: "2099-01-01T00:00:00Z",
 			},

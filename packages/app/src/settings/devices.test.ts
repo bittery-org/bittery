@@ -17,7 +17,6 @@ const device = (deviceName: string | null, minutesAgo = 0): Device => ({
 	browserName: "Firefox",
 	browserVersion: "134.0.2",
 	osName: "Windows",
-	osVersion: "10",
 	platform: "web",
 	ipAddress: null,
 	isCurrentSession: false,

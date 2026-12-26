@@ -37,7 +37,7 @@ impl Runtime {
     ) -> Result<RuntimeResponse, RuntimeError> {
         let page = websites::page(address);
         let page = page.filter(|_| form.form.len() <= LONGEST_FORM);
-        let page = page.ok_or_else(|| startup_invariant("this is no form of a website"))?;
+        let page = page.ok_or_else(|| RuntimeError::invariant("this is no form of a website"))?;
         let address = address_of(&page);
         self.change_account(&session.scope, |state| {
             let mut pages = open(state, &session.keys);

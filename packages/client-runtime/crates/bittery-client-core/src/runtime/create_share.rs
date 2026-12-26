@@ -5,9 +5,7 @@
 //! nobody can open; the person revokes it and creates another.
 use super::attachment::item_and_vault;
 use super::create::{item_plaintext, require_storable_item, ZeroizingJsonValue};
-use super::foreground_server::{
-    AttemptFuture, ForegroundServerErrors, ForegroundServerFlow, ServerCommandAttempt,
-};
+use super::foreground_server::{AttemptFuture, ForegroundServerFlow, ServerCommandAttempt};
 use super::item_content::{decode_item_plaintext, decrypt_item, SealedItem};
 use super::vault_key::VaultKeyMaterial;
 use super::*;
@@ -16,18 +14,16 @@ use crate::{
     replica::{AuthorityItemCategory, AuthorityItemRecord, AuthorityVaultRole},
     server_contract::{
         CreateShareOperationRejectionCode, CreateShareOperationResult, ItemCategory,
+        ShareLinkAccessMode,
     },
-    CreateShareDraft, ShareAccessMode,
+    CreateShareDraft,
 };
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use bittery_crypto_core::{decrypt, encrypt, generate_encryption_key, EncryptedData};
 use serde::Serialize;
 use sha2::Digest;
 
-const ERRORS: ForegroundServerErrors = ForegroundServerErrors {
-    authentication_required,
-    unreachable: RuntimeErrorCode::ConnectionRequired,
-};
+const UNREACHABLE: RuntimeErrorCode = RuntimeErrorCode::ConnectionRequired;
 
 /// The first one, and two more when no answer comes.
 const ATTEMPTS: usize = 3;
@@ -36,7 +32,7 @@ const ATTEMPTS: usize = 3;
 #[serde(rename_all = "camelCase")]
 struct CreateShareBody {
     token_hash: String,
-    access_mode: crate::ShareAccessMode,
+    access_mode: crate::server_contract::ShareLinkAccessMode,
     expires_in: crate::ShareExpiration,
     is_one_time_use: bool,
     allowed_email: Option<String>,
@@ -81,9 +77,14 @@ impl Runtime {
     ) -> Result<RuntimeResponse, RuntimeError> {
         validate_share_draft(&draft)?;
         let of_the_item = |change: &OperationRecord| change.changes_item(&item_id);
-        let flow =
-            ForegroundServerFlow::open_after(self, &account_id, of_the_item, &cancellation, ERRORS)
-                .await?;
+        let flow = ForegroundServerFlow::open_after(
+            self,
+            &account_id,
+            of_the_item,
+            &cancellation,
+            UNREACHABLE,
+        )
+        .await?;
         let is_empty = !draft.include_one_time_secret
             && flow.expected.item(&item_id).is_some_and(is_only_a_secret);
         if is_empty {
@@ -93,17 +94,16 @@ impl Runtime {
         let (command, link_key) = seal_share(&flow.expected, &flow.session.keys, &item_id, draft)?;
         let answer = send_until_answered(&flow, &command)
             .await?
-            .ok_or_else(|| invalid("the share link answer is empty"))?;
+            .ok_or_else(|| RuntimeError::invariant("the share link answer is empty"))?;
         let response = match answer {
             CreateShareOperationResult::Applied {
                 base_share_url,
                 expires_at,
-                share_link_id,
+                ..
             } => RuntimeResponse::ShareLinkCreated {
                 account_id,
                 item_id: item_id.clone(),
                 link: CreatedShareLink {
-                    share_link_id,
                     share_url: format!("{base_share_url}{}", *link_key),
                     expires_at,
                 },
@@ -168,9 +168,10 @@ fn seal_share<'a>(
     )?;
     let payload = ZeroizingJsonValue::new(
         serde_json::from_str(&Zeroizing::new(
-            item_plaintext(&item_draft).map_err(|_| invalid("the Item is invalid"))?,
+            item_plaintext(&item_draft)
+                .map_err(|_| RuntimeError::invariant("the Item is invalid"))?,
         ))
-        .map_err(|_| invalid("the Item is invalid"))?,
+        .map_err(|_| RuntimeError::invariant("the Item is invalid"))?,
     );
     let mut content = build_shared_payload(payload.as_value(), &item.category)?;
     if !draft.include_one_time_secret {
@@ -178,7 +179,8 @@ fn seal_share<'a>(
     }
     let payload = ZeroizingJsonValue::new(content);
     let payload = Zeroizing::new(
-        serde_json::to_string(payload.as_value()).map_err(|_| invalid("the Item is invalid"))?,
+        serde_json::to_string(payload.as_value())
+            .map_err(|_| RuntimeError::invariant("the Item is invalid"))?,
     );
 
     let token = Zeroizing::new(generate_share_token());
@@ -186,7 +188,7 @@ fn seal_share<'a>(
     let share_key_base64 = Zeroizing::new(BASE64.encode(share_key.as_slice()));
     let seal = |plaintext: &str| {
         encrypt(plaintext, share_key.as_slice())
-            .map_err(|_| invalid("the shared Item could not be encrypted"))
+            .map_err(|_| RuntimeError::invariant("the shared Item could not be encrypted"))
     };
     let encrypted_item = seal(&payload)?;
     require_storable_item(&encrypted_item.ciphertext)?;
@@ -200,7 +202,7 @@ fn seal_share<'a>(
         encryption_iv: encrypted_item.iv,
         show_sender_name: draft.show_sender_name,
     })
-    .map_err(|_| invalid("the share link request is invalid"))?;
+    .map_err(|_| RuntimeError::invariant("the share link request is invalid"))?;
     Ok((
         CreateShareCommand {
             item_id,
@@ -250,8 +252,8 @@ pub(super) fn is_email(address: &str) -> bool {
 
 fn validate_share_draft(draft: &CreateShareDraft) -> Result<(), RuntimeError> {
     let valid = match (draft.access_mode, &draft.allowed_email) {
-        (ShareAccessMode::Anyone, None) => true,
-        (ShareAccessMode::EmailRestricted, Some(email)) => is_email(email),
+        (ShareLinkAccessMode::Anyone, None) => true,
+        (ShareLinkAccessMode::EmailRestricted, Some(email)) => is_email(email),
         _ => false,
     };
     if valid {
@@ -361,15 +363,4 @@ fn build_shared_payload(
         serde_json::Value::String(category.into()),
     );
     Ok(serde_json::Value::Object(shared))
-}
-
-fn invalid(message: &str) -> RuntimeError {
-    RuntimeError::new(RuntimeErrorCode::InvariantViolation, message)
-}
-
-fn authentication_required() -> RuntimeError {
-    RuntimeError::new(
-        RuntimeErrorCode::AuthenticationRequired,
-        "Creating a share link requires an unlocked Account and Session",
-    )
 }

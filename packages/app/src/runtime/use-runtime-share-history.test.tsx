@@ -12,11 +12,9 @@ const link = {
 	accessMode: "anyone" as const,
 	isOneTimeUse: false,
 	accessCount: 0,
-	maxAccessCount: null,
 	allowedEmail: null,
 	expiresAt: "2099-01-01",
 	createdAt: "2026-01-01",
-	lastAccessedAt: null,
 };
 async function fixture() {
 	const transport = createFakeRuntimeTransport();

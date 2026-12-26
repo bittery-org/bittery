@@ -163,7 +163,7 @@ pub(super) async fn delete_vault_operation(
     auth: AuthenticatedRequest,
     headers: HeaderMap,
     Path(vault_id): Path<String>,
-    ApiJsonBytes { value: _, bytes }: ApiJsonBytes<
+    ApiJsonBytes { value: body, bytes }: ApiJsonBytes<
         VaultDeletionBody,
         ORDINARY_API_BODY_LIMIT_BYTES,
     >,
@@ -176,6 +176,10 @@ pub(super) async fn delete_vault_operation(
             operation_id,
             raw_body: bytes,
             vault_id,
+            confirmed: vault::ConfirmedContent {
+                items: body.items,
+                trashed: body.trashed,
+            },
             client_id: auth.effective_client_id(),
         },
     )

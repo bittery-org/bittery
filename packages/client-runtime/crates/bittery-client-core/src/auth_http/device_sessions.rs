@@ -45,14 +45,16 @@ impl AuthHttpClient<'_> {
                 serde_json::to_vec(&server_contract::RenameSessionRequest {
                     device_name: device_name.to_owned(),
                 })
-                .map_err(|_| invariant("Session rename request could not be serialized"))?,
+                .map_err(|_| {
+                    RuntimeError::invariant("Session rename request could not be serialized")
+                })?,
             ),
             DeviceSessionMutation::Revoke { session_id } => {
                 (HttpMethod::Delete, session_id, Vec::new())
             }
         };
         if session_id.is_empty() {
-            return Err(invariant("Session identity is empty"));
+            return Err(RuntimeError::invariant("Session identity is empty"));
         }
         let command = SuccessCommand {
             method,

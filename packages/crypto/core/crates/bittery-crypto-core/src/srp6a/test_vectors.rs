@@ -40,7 +40,7 @@
 //! values, so the padding and ordering conventions it used for `K`/`M1`/`M2`
 //! are the ones the RFC vectors already validated.
 //!
-//! Note that `K` begins with a zero byte (`01 7e ef ...`). Any regression that
+//! Note that `K` begins with a zero digit (`01 7e ef ...`). Any regression that
 //! dropped the leading-zero padding when re-encoding hash outputs would change
 //! `M1` and `M2`, so these vectors also pin the padding behaviour.
 

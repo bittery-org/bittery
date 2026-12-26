@@ -1,9 +1,9 @@
 # cargo-deny configuration — RustSec advisory gate.
 #
-# This repo has five independent Cargo lockfiles (apps/server,
-# apps/desktop/src-tauri, packages/crypto/core, packages/client-runtime,
-# packages/crypto/wasm/crate) and takes weekly automated Cargo bumps from
-# Dependabot. One shared config keeps the gate identical for all five; CI passes
+# This repo has four independent Cargo lockfiles (apps/server,
+# apps/desktop/src-tauri, packages/crypto/core, packages/client-runtime)
+# and takes weekly automated Cargo bumps from
+# Dependabot. One shared config keeps the gate identical for all four; CI passes
 # it explicitly with `--config deny.toml` so the per-workspace directories do not
 # each need a copy.
 #

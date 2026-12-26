@@ -1,12 +1,11 @@
 //! Opening an installed Account with its master password, and what a new Device needs for that.
 use super::changes::AccountScope;
 use super::password_here::{is_silence, no_connection};
-use super::session::{ended_meanwhile, Session};
+use super::session::ended_meanwhile;
 use super::vault_key::VaultKeyMaterial;
 use super::*;
 use crate::{
     device_timer::within,
-    platform_storage::AccountMetadataDocument,
     server_address::{whole_address, ServerAddress},
 };
 use std::collections::HashSet;
@@ -263,45 +262,25 @@ impl Runtime {
 
     /// The Server under the address that opened it here, which is not always the one it calls its own.
     /// Where a browser has a cookie, only the Server knows the secret part. It tells everybody who came in
-    /// with it.
+    /// with it. Without that part nobody gets in, so there is no address then.
     pub(super) async fn address_to_pass_on(
         &self,
-        metadata: &AccountMetadataDocument,
+        server_url: &str,
+        insecure_transport_confirmed: bool,
     ) -> Result<String, RuntimeError> {
-        if metadata.door.is_some() {
-            return Ok(metadata.whole_address());
+        let http = self.sessionless_http(server_url, insecure_transport_confirmed)?;
+        if http.door().is_some() {
+            return Ok(http.whole_address());
         }
-        let (server_url, confirmed) = (
-            &metadata.normalized_server_url,
-            metadata.insecure_transport_confirmed,
-        );
-        let http = self.sessionless_http(server_url, confirmed)?;
         let answer = http.server_address(RequestCancellation::new()).await?;
-        let door = ServerAddress::parse(&answer.address, confirmed)?.door;
-        Ok(whole_address(server_url, door.as_ref()))
-    }
-
-    /// What the person types on another Device to sign in there.
-    pub(super) async fn device_setup(
-        &self,
-        session: &Session,
-        account_id: AccountId,
-    ) -> Result<RuntimeResponse, RuntimeError> {
-        let (storage, scope) = (&self.platform_storage, &session.scope);
-        let metadata = storage.load_account_metadata(&account_id, &scope.incarnation);
-        let metadata = metadata.await?.ok_or_else(sign_in_required)?;
-        let quick_unlock = storage.load_quick_unlock(&account_id, &scope.incarnation);
-        let quick_unlock = quick_unlock.await?.ok_or_else(sign_in_required)?;
-        let name = Some(&metadata.name).filter(|name| !name.is_empty());
-        Ok(RuntimeResponse::DeviceSetup {
-            disclosure: crate::DeviceSetupDisclosure {
-                account_id,
-                email: metadata.email.clone(),
-                server_url: self.address_to_pass_on(&metadata).await?,
-                team_name: metadata.team_name.as_ref().or(name).cloned(),
-                secret_key: quick_unlock.secret_key.clone(),
-            },
-        })
+        let door = ServerAddress::parse(&answer.address, insecure_transport_confirmed)?.door;
+        let door = door.ok_or_else(|| {
+            RuntimeError::new(
+                RuntimeErrorCode::AuthenticationUnavailable,
+                "the Server does not say what opens it",
+            )
+        })?;
+        Ok(whole_address(&http.normalized_server_url(), Some(&door)))
     }
 }
 

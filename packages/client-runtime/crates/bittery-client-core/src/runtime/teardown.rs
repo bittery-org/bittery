@@ -7,7 +7,7 @@ impl Runtime {
     ) -> Result<RuntimeResponse, RuntimeError> {
         self.ensure_open()?;
         if account_id.as_str().is_empty() {
-            return Err(startup_invariant("Account teardown scope is invalid"));
+            return Err(RuntimeError::invariant("Account teardown scope is invalid"));
         }
         self.teardown(TeardownScope::Account { account_id }).await
     }

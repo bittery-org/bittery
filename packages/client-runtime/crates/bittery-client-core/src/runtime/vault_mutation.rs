@@ -23,17 +23,26 @@ impl Runtime {
         &self,
         account_id: AccountId,
         vault_id: String,
+        (items, trashed): (u32, u32),
         cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
+        let body = serde_json::json!({ "items": items, "trashed": trashed }).to_string();
         let work = self
             .accept_work(&account_id, &cancellation, |state, _, now| {
                 require_vault_manager(state, &vault_id, true)?;
+                let (items_here, trashed_here) = state.count_content(&vault_id);
+                if items_here > items || trashed_here > trashed {
+                    return Err(RuntimeError::new(
+                        RuntimeErrorCode::VaultHasChanged,
+                        "there is more in the Vault than was confirmed",
+                    ));
+                }
                 let operation = vault_operation(
                     OperationKind::DeleteVault,
                     &vault_id,
                     HttpMethod::Post,
                     format!("/api/v1/vaults/{vault_id}/deletions"),
-                    b"{}".to_vec(),
+                    body.clone().into_bytes(),
                     None,
                     now,
                 );

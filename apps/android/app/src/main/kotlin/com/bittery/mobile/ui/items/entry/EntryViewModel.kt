@@ -16,7 +16,6 @@ import com.bittery.mobile.core.CoreClient
 import com.bittery.mobile.core.problem
 import com.bittery.mobile.core.answer
 import com.bittery.mobile.core.observeOpen
-import com.bittery.mobile.core.protocol.ActivityKind
 import com.bittery.mobile.core.protocol.DraftPlace
 import com.bittery.mobile.core.protocol.EditableItemDraft
 import com.bittery.mobile.core.protocol.ItemCategory
@@ -199,7 +198,7 @@ class EntryViewModel(
 			if (writing.form != null) {
 				core.answer(RuntimeRequest.KeepDraft(accountId, Json.encodeToString(KeptForm(before, start, writing.form, hadFiles = areFilesGone || hasNewFiles)), place, form.vaultId.orEmpty()))
 				// Android tells the window of a touch, but not of a key on the screen.
-				core.answer(RuntimeRequest.RecordActivity(accountId, ActivityKind.Interaction))
+				core.answer(RuntimeRequest.RecordActivity(accountId))
 			} else if (isKept) core.answer(RuntimeRequest.DropDraft(accountId))
 			isKept = writing.form != null
 		}

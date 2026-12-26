@@ -30,7 +30,7 @@ struct VaultTests {
 		VaultDeeds(core: core, accountId: "lena", messages: messages, memory: VaultMemory(accountId: "lena", store: store()))
 	}
 
-	private func person(_ id: String, _ name: String, role: VaultProjectionRole = .member, isYou: Bool = false) -> VaultMemberProjection {
+	private func person(_ id: String, _ name: String, role: VaultRole = .member, isYou: Bool = false) -> VaultMemberProjection {
 		VaultMemberProjection(email: "\(id)@brandt.example", isYou: isYou, name: name, role: role, userId: id)
 	}
 
@@ -52,6 +52,16 @@ struct VaultTests {
 		#expect(VaultDeeds.Goes(items: 0, trashed: 0).sentence(for: 3) == "\(String(localized: .vaultDeleteEmpty)).")
 		#expect(VaultDeeds.Goes(items: 0, trashed: 1).sentence(for: 3).contains("3"))
 		#expect(words(0, 1) == "vault_delete_only_trash_one" && words(0, 3) == "vault_delete_only_trash" && words(2, 3) == "vault_delete_with_trash")
+	}
+
+	@Test func onlyWhatThePersonHasReadIsDeleted() async {
+		let core = VaultCore([.failed(RuntimeError(code: .vaultHasChanged, message: ""))])
+		let deeds = deeds(core)
+		#expect(await !deeds.delete(vault(), VaultDeeds.Goes(items: 2, trashed: 3)))
+		#expect(await deeds.delete(vault(), VaultDeeds.Goes(items: 4, trashed: 3)))
+		#expect(await core.requests == [
+			.deleteVault(accountId: "lena", items: 2, trashed: 3, vaultId: "haus"), .deleteVault(accountId: "lena", items: 4, trashed: 3, vaultId: "haus")
+		])
 	}
 
 	@Test func onlyWhatSomebodyHasChangedIsSent() async {

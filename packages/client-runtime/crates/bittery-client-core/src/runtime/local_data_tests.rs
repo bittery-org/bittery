@@ -40,13 +40,13 @@ impl LocalDatabases for Files {
     }
     async fn claim(&self) -> Result<(), RuntimeError> {
         if self.fault == Fault::InUse {
-            return Err(startup_invariant("another tab uses the databases"));
+            return Err(RuntimeError::invariant("another tab uses the databases"));
         }
         Ok(())
     }
     async fn recreate(&self) -> Result<(), RuntimeError> {
         if self.fault == Fault::Recreate {
-            return Err(startup_invariant("a file cannot be deleted"));
+            return Err(RuntimeError::invariant("a file cannot be deleted"));
         }
         self.recreated.fetch_add(1, Ordering::SeqCst);
         self.replica.recreate()

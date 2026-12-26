@@ -307,7 +307,7 @@ async fn a_vault_created_on_the_way_stays_and_waiting_work_arrives() {
         send(
             Method::POST,
             "/api/v1/vaults/secret_vault_1/deletions",
-            json!({}),
+            json!({ "items": 1, "trashed": 0 }),
         )
         .await;
 

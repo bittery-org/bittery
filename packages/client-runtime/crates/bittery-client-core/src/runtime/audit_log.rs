@@ -4,14 +4,13 @@
 //! filter, builds the Server query itself and walks the Server's opaque cursors, refusing a
 //! repeated, oversized or endless cursor. Cursors never cross the Runtime boundary.
 use super::foreground_server::ForegroundServerFlow;
-use super::team_admin::{invalid_answer, invalid_input, require_identifier};
+use super::team_admin::{invalid_answer, require_identifier};
 use super::*;
 use crate::{
     auth_http::{AuditEventsFilter, TeamPageHttpRoute},
     protocol::{
-        AuditActionGroup, AuditActionGroupFilter, AuditEventActor, AuditEventEntity,
-        AuditEventNetwork, AuditEventResult, AuditEventSource, AuditLogData, AuditLogEvent,
-        AuditLogQuery, AuditResultFilter, MAX_AUDIT_LOG_EVENTS,
+        AuditActionGroupFilter, AuditEventActor, AuditEventEntity, AuditEventNetwork, AuditLogData,
+        AuditLogEvent, AuditLogQuery, AuditResultFilter, MAX_AUDIT_LOG_EVENTS,
     },
     server_contract,
 };
@@ -52,7 +51,7 @@ impl AuditLogRequest {
 
 pub(super) fn audit_log_request(query: &AuditLogQuery) -> Result<AuditLogRequest, RuntimeError> {
     if query.limit == 0 || query.limit > MAX_AUDIT_LOG_EVENTS {
-        return Err(invalid_input("Audit log limit is out of range"));
+        return Err(RuntimeError::invariant("Audit log limit is out of range"));
     }
     if let Some(actor) = &query.actor_user_id {
         require_identifier(actor)?;
@@ -66,13 +65,15 @@ pub(super) fn audit_log_request(query: &AuditLogQuery) -> Result<AuditLogRequest
     if search.is_some_and(|search| {
         search.len() > MAX_AUDIT_SEARCH_BYTES || search.chars().any(char::is_control)
     }) {
-        return Err(invalid_input("Audit log search is invalid"));
+        return Err(RuntimeError::invariant("Audit log search is invalid"));
     }
     let from = query.from.as_deref().map(instant).transpose()?;
     let to = query.to.as_deref().map(instant).transpose()?;
     if let (Some(from), Some(to)) = (from, to) {
         if from > to {
-            return Err(invalid_input("Audit log range ends before it starts"));
+            return Err(RuntimeError::invariant(
+                "Audit log range ends before it starts",
+            ));
         }
     }
     Ok(AuditLogRequest {
@@ -103,16 +104,16 @@ fn utc(instant: OffsetDateTime) -> Result<String, RuntimeError> {
     instant
         .to_offset(time::UtcOffset::UTC)
         .format(&Rfc3339)
-        .map_err(|_| invalid_input("Audit log instant is invalid"))
+        .map_err(|_| RuntimeError::invariant("Audit log instant is invalid"))
 }
 
 /// An RFC 3339 instant, as the Server parses it.
 fn instant(value: &str) -> Result<OffsetDateTime, RuntimeError> {
     if value.len() > 64 {
-        return Err(invalid_input("Audit log instant is invalid"));
+        return Err(RuntimeError::invariant("Audit log instant is invalid"));
     }
     OffsetDateTime::parse(value, &Rfc3339)
-        .map_err(|_| invalid_input("Audit log instant is invalid"))
+        .map_err(|_| RuntimeError::invariant("Audit log instant is invalid"))
 }
 
 pub(super) async fn read_audit_log(
@@ -167,19 +168,9 @@ fn audit_event(event: server_contract::TeamEvent) -> AuditLogEvent {
     AuditLogEvent {
         id: event.id,
         timestamp: event.timestamp,
-        source: match event.source {
-            server_contract::EventSource::AuditLog => AuditEventSource::AuditLog,
-            server_contract::EventSource::ShareAccessLog => AuditEventSource::ShareAccessLog,
-        },
+        source: event.source,
         action: event.action,
-        action_group: match event.action_group {
-            server_contract::AuditActionGroup::Auth => AuditActionGroup::Auth,
-            server_contract::AuditActionGroup::Team => AuditActionGroup::Team,
-            server_contract::AuditActionGroup::Vault => AuditActionGroup::Vault,
-            server_contract::AuditActionGroup::Item => AuditActionGroup::Item,
-            server_contract::AuditActionGroup::Share => AuditActionGroup::Share,
-            server_contract::AuditActionGroup::Other => AuditActionGroup::Other,
-        },
+        action_group: event.action_group,
         actor: AuditEventActor {
             user_id: event.actor.user_id,
             name: event.actor.name,
@@ -189,10 +180,7 @@ fn audit_event(event: server_contract::TeamEvent) -> AuditLogEvent {
             entity_type: event.entity.r#type,
             id: event.entity.id,
         },
-        result: match event.result {
-            server_contract::TeamEventResult::Success => AuditEventResult::Success,
-            server_contract::TeamEventResult::Failure => AuditEventResult::Failure,
-        },
+        result: event.result,
         network: AuditEventNetwork {
             masked_ip: event.network.masked_ip,
             masked_user_agent: event.network.masked_user_agent,

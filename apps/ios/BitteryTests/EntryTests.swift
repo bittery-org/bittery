@@ -416,7 +416,7 @@ struct EntryTests {
 			switch request {
 			case .keepDraft(_, let content, let place, let vaultId): draft = FormDraft(content: content, place: place, vaultId: vaultId)
 			case .dropDraft: draft = nil
-			case .recordActivity("lena", .interaction): uses += 1
+			case .recordActivity("lena"): uses += 1
 			case .readDraft: return .succeeded(.draftRead(draft: draft))
 			case .updateItem, .createItem:
 				saved.append(request)
