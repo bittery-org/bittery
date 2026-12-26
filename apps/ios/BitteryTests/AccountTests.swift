@@ -84,7 +84,7 @@ struct AccountTests {
 	/// Some last for hours. Where the Server says nothing, the text does not promise anything either.
 	@Test func aLimitNamesItsEndIfTheServerKnowsIt() {
 		func said(after seconds: Int?) -> LocalizedStringResource {
-			let problem = TeamPageProblem(code: .rateLimited, fieldErrors: [], message: "", requestId: "", retryAfterSeconds: seconds, retryable: true, status: 429)
+			let problem = TeamPageProblem(code: .rateLimited, message: "", requestId: "", retryAfterSeconds: seconds, retryable: true, status: 429)
 			return RuntimeError(code: .rateLimited, message: "", teamPageProblem: problem).said(or: .kitNotChanged)
 		}
 		#expect(said(after: nil).key == LocalizedStringResource.errorTooOften.key)
