@@ -12,8 +12,8 @@ import { useRuntimeSession } from "../hooks";
 /**
  * `variables` are the read's typed inputs (a member id, audit filters): part of the cache key
  * and captured by `read`. `enabled: false` holds a read whose input is not chosen yet; it
- * stays `loading`. `keepPreviousOfAccount` keeps showing the last answer while new variables
- * are read (so "Load more" extends a list instead of blanking it) - but only an answer of the
+ * stays `loading`. `extendsPrevious` says for which variables before the last answer stays while the new
+ * ones are read (so "Load more" extends a list instead of blanking it) - but only an answer of the
  * same Account, never another Account's, even for a moment. `rereadOnOpen` asks the Server every
  * time a screen shows the read, however fresh the host's cache considers the last answer.
  * `isDecrypted` says that the answer holds what only an open Vault may show, so the cache drops it
@@ -23,7 +23,7 @@ import { useRuntimeSession } from "../hooks";
 export interface ServerReadOptions {
 	variables?: unknown;
 	enabled?: boolean;
-	keepPreviousOfAccount?: boolean;
+	extendsPrevious?: (before: unknown) => boolean;
 	rereadOnOpen?: boolean;
 	isDecrypted?: boolean;
 	showsOwnError?: boolean;
@@ -65,10 +65,11 @@ export function useRuntimeServerRead<T>(
 		...(options.isDecrypted && { gcTime: 0 }),
 		meta: { showsOwnError: options.showsOwnError ?? false },
 		// The Account id is the key's third segment: a kept answer never crosses Accounts.
-		placeholderData: options.keepPreviousOfAccount
-			? (previous, previousQuery) =>
-					previousQuery?.queryKey[2] === accountId ? previous : undefined
-			: undefined,
+		placeholderData: (previous, before) =>
+			before?.queryKey[2] === accountId &&
+			options.extendsPrevious?.(before.queryKey[3])
+				? previous
+				: undefined,
 	});
 	return {
 		...deriveServerReadState({

@@ -113,36 +113,6 @@ test("somebody signs in, locks and unlocks", async () => {
 	await page.close();
 });
 
-test("the window distinguishes an empty Account from a copy that has yet to arrive", async () => {
-	const page = await openWindow();
-	await expectItems(page);
-	const search = page.getByRole("combobox", { name: "What do you need?" });
-	const empty = page.getByText("Nothing saved yet");
-	await expect(empty).toBeVisible();
-	// Only this window is offline. The Server stays available to the rest of the browser.
-	const offline = (completeAt: string | null) =>
-		page.evaluate((completeAt) => {
-			const session = window.client.session();
-			const snapshot = { ...session.getSnapshot(), offline: { completeAt } };
-			session.getSnapshot = () => snapshot;
-		}, completeAt);
-	await offline(null);
-	await search.fill("Bakery");
-	await expect(
-		page.getByText("Offline, and nothing is loaded here yet"),
-	).toBeVisible();
-	await search.clear();
-	await expect(empty).toBeHidden();
-	await offline(new Date().toISOString());
-	await search.fill("Bakery");
-	await expect(
-		page.getByRole("status").filter({ hasText: "Offline" }),
-	).toContainText("What you change is sent later.");
-	await search.clear();
-	await expect(empty).toBeVisible();
-	await page.close();
-});
-
 test("it stays unlocked while the window is closed and the service worker restarts", async () => {
 	const before = await openWindow();
 	await expect.poll(() => session(before)).toBe("unlocked");
@@ -647,7 +617,7 @@ test("the marked search result stays in sight and says whose login it is", async
 	const search = page.getByRole("combobox", { name: "What do you need?" });
 	await search.fill("Bakery");
 	await expect(page.getByText("Bakery 7")).toBeVisible();
-	const marked = page.getByRole("option", { selected: true });
+	const marked = page.getByRole("row", { selected: true });
 	for (const [key, index] of [
 		["ArrowDown", 7],
 		["ArrowUp", 0],

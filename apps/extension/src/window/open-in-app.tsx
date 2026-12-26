@@ -1,9 +1,9 @@
 import { wayOf } from "@bittery/app/for-extension";
 import type { RuntimeSessionSnapshot } from "@bittery/client-runtime/client";
+import { useI18n } from "@bittery/i18n/react";
 import { Button } from "@bittery/ui";
 import { IconFingerprint } from "@bittery/ui/icons";
 import type { ReactNode } from "react";
-import { useI18n } from "@/providers/i18n-provider";
 import { tellApp, useApp, useIsReadable } from "./app";
 
 /** The ways to open an Account in the desktop app, for every page that needs it open. */

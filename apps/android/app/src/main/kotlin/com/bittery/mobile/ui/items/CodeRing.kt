@@ -55,14 +55,15 @@ fun CodeText(code: OneTimeCode?, style: TextStyle) {
 	)
 }
 
-/** How long a code is still good. It is silent, or TalkBack would count along. */
+/** How long a code is still good. TalkBack hears it on this place, in steps, so that nothing counts along. */
 @Composable
 fun CodeRing(code: OneTimeCode) {
 	val isLate = code.secondsLeft <= LATE
 	val color = if (isLate) look.symbol else look.inkQuiet
 	val ground = look.lineStrong
 	val part by animateFloatAsState(code.secondsLeft / code.period.toFloat(), tween(1_000, easing = LinearEasing), label = "ring")
-	Row(Modifier.clearAndSetSemantics {}, Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+	val said = stringResource(R.string.item_code_valid, if (isLate) LATE else (code.secondsLeft + 9) / 10 * 10)
+	Row(Modifier.clearAndSetSemantics { contentDescription = said }, Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
 		Canvas(Modifier.size(14.dp)) {
 			val stroke = Stroke(2.dp.toPx())
 			val inset = 2.dp.toPx()

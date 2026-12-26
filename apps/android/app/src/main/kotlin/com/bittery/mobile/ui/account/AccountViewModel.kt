@@ -121,9 +121,10 @@ class AccountViewModel(private val core: CoreClient, val accountId: String, priv
 			is RuntimeOutcome.Failed -> null to outcome.value.code
 		}
 
-	/** After a change that has ended the Recovery Key. Without a sheet the settings say that the kit is missing. */
+	/** After a change that has ended the Recovery Key. */
 	suspend fun prepareNextSheet(masterPassword: String): Boolean {
 		nextSheet = prepareSheet(masterPassword, AccountKeyKind.RecoveryKey).first
+		if (nextSheet == null) say(R.string.kit_is_due)
 		return nextSheet != null
 	}
 

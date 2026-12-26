@@ -21,7 +21,7 @@ import com.bittery.mobile.ui.theme.look
 /** On or off, and it counts at once. The row around it is what somebody presses and what TalkBack reads. */
 @Composable
 fun Switch(isOn: Boolean, modifier: Modifier = Modifier) {
-	val ground by animateColorAsState(if (isOn) look.main else look.lineStrong, tween(Sizes.durationFast), label = "ground")
+	val ground by animateColorAsState(if (isOn) look.main else look.inkQuiet, tween(Sizes.durationFast), label = "ground")
 	val at by animateDpAsState(if (isOn) 14.dp else 2.dp, tween(Sizes.durationFast, easing = Sizes.easeMove), label = "thumb")
 	Box(modifier.size(width = 30.dp, height = 18.dp).background(ground, Shapes.round)) {
 		Box(

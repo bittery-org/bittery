@@ -221,7 +221,17 @@ An attachment that you open or save on iOS lies decrypted in a folder of the app
 
 To fill in other apps, iOS starts a process of its own that knows nothing of an open app, so it needs your face, your finger or your master password for each answer. On Android, Bittery fills in as long as it is unlocked, and only after you touched a login. While it is locked, it asks you to unlock and does not say whether there is a login. Android learns the names and user names of the logins that fit while it shows them, and the password only of the one you touched.
 
-If you choose suggestions above the keyboard on iOS, the system learns for which websites you have a login and with which user name, and for a passkey its ID. It never learns a password or a code. iOS keeps this list itself and shows it while Bittery is locked. Without suggestions it learns nothing.
+If you choose suggestions above the keyboard on iOS, the system learns for which websites you have a login and with which user name, and for a passkey its ID and the ID of your account at that website. It never learns a password or a code. iOS keeps this list itself and shows it while Bittery is locked. Without suggestions it learns nothing.
+
+### The Clipboard
+
+What you copy can be read by every program on the device. A password, a code and any other secret should not stay there, so Bittery clears the clipboard after 30 seconds. A user name or an address stays. How sure that is depends on the app:
+
+- **The desktop app and the extension** clear it themselves, also while their window is closed.
+- **The phone apps** do the same. On iOS the system does it, even if the app is gone.
+- **The web app** can only try. The browser may refuse while you are in another window, and then Bittery tries again when you come back. If you close the page before that, the secret stays until you copy something else.
+
+A program that keeps a history of the clipboard may keep a copy. The desktop app and the Android app mark a secret, so that such a program can leave it out.
 
 ### Travel Mode
 
@@ -372,7 +382,7 @@ Items can be shared via encrypted links:
 The app has two halves. The page in its window shows what you see. The process behind it, written in Rust, owns the accounts, the keys, the local database and every request to the server.
 
 - **The page never holds a key or a session token.** It sends typed requests and gets back what it shows. Only the page that came with the app can send them, and it cannot load anything from another address into its window.
-- **What the page may do is a closed list** (`capabilities/default.json`): ask the runtime, copy, save a file where you choose, connect the browsers of this computer, start the app again after an update, and move the window. A web link opens in the browser.
+- **What the page may do is a closed list** (`capabilities/default.json`): ask the runtime, copy, save a file where you choose, connect the browsers of this computer, start the app again when it cannot open its data, and move the window. A web link opens in the browser.
 - **A link from a website** (`bittery-app:open`) can only name a server. The app shows its host and sends and changes nothing before you agree.
 - **Before you sign in**, the page has a few questions for a server, for example whether it is there at all. They go through the process as well, to the address you typed and nowhere else, and never carry anything of an account.
 - **Its content security policy** allows no script but its own and no connection but the one to the process. Pictures may come from any address, because every server has its own.
@@ -385,8 +395,10 @@ While both run, the extension follows the app: what is locked in one is locked i
 - **The first start** can take the open accounts over from the app. Then the address of the server, the full Secret Key and the token of a new session go over, sealed from one Rust core to the other with a new P-256 key pair on both sides. Your Master Unlock Key is not part of it. The app asks you every time, and "Connect" needs Touch ID or your master password. Nothing proves that the request comes from the extension and not from another program that runs with your rights. When two ask at the same time, neither gets anything and the app tells you. Say no when you did not click "Connect to the desktop app" in the browser yourself: whoever gets a yes has everything that is in the account.
 - **The key is sealed from one Rust core to the other.** Each request has a new P-256 key pair. HKDF-SHA256 over the shared secret and the Secret Key of the account gives the key for AES-256-GCM. The browser, the service worker of the extension and the native messaging host pass on what they cannot open. An answer counts once, for 30 seconds, and is never stored.
 - **A server that asks for a login before it shows its page** (HTTP Basic Auth) gets one only for exactly its host and port. The browser takes that answer only from the service worker of the extension, so this one password passes it, once and without being stored.
-- **A card or an address** goes into a page only after a click, and only what the row names: "Name, Postcode, Phone". A page that wants more gets no more. Neither goes into a page without encryption.
-- **The list at a field** follows what you type, and only what you press on the keyboard counts, not what a page writes there. It finds only logins of this website. The page sees that the list is there and how large it is, and nothing that is in it.
+- **A card or an address** goes into a page only after a click, and only what the row names: "Name, Postal code, Phone". A page that wants more gets no more. Neither goes into a page without encryption. A page with fields for them can tell from the height of the list whether you have saved any, and roughly how many. It learns nothing else about them.
+- **The list at a field** follows what you type, and only what you press on the keyboard counts, not what a page writes there. It finds only logins of this website, and without one nothing opens. The page sees that the list is there and how large it is, and nothing that is in it. A login that was saved for another address of the same website says for which one, and Enter in the empty field does not take it. While Bittery is locked, every page sees the same list.
+- **An address that looks like one of yours**, or another service of the same computer, gets an exclamation mark at the icon of Bittery in the toolbar. No page can see that. The window behind it shows both addresses.
+- **The question whether to save a login** comes only for a password that you typed or pasted, or that the browser or Bittery filled in, and once for each click or Enter. What a page writes into its fields itself leads to none. The page sees that a question is there, and it is always equally large. It cannot see whether the login is new or has another password. Only for a password that Bittery made itself a small note can stand there instead, because a new login with it is saved at once. Without a question it can tell that there was nothing to ask, for example because you have saved exactly this login already.
 - **The keys and the right mouse button** fill in at once only a login for exactly this address, with encryption. Everything else opens the list or the window first.
 - **One-time codes from a QR code:** after your click the extension takes a picture of the visible part of the page and reads it on your computer. The picture is never stored or sent. Only a code for one-time codes counts, and you see which login gets it before it is saved.
 - **The extension keeps its own session.** While the app has the account, the session token of the extension also lies in the browser profile, sealed under the Master Unlock Key. Without unlocking the account it opens nothing. It is deleted when you sign out, when the app no longer has the account and when you turn the connection off.

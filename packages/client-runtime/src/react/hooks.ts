@@ -31,6 +31,15 @@ export function useRuntimeItems(
 	);
 }
 
+/** The Vaults that the open Account shows now, or `null` as long as nobody knows. */
+export function useShownVaultIds(): readonly string[] | null {
+	const { state, accountId } = useRuntimeSession();
+	const items = useRuntimeItems(state === "unlocked" ? accountId : null);
+	return items.state === "ready"
+		? items.value.vaults.map(({ vaultId }) => vaultId)
+		: null;
+}
+
 /** The Vaults of every open Account that take Items. `isNeeded` keeps a closed list from asking. */
 export function useRuntimeWritableVaults(
 	isNeeded: boolean,

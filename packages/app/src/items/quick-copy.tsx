@@ -36,9 +36,10 @@ export function QuickCopies({
 			data-returns
 			className="absolute right-2 z-1 flex phone:static phone:col-start-3 phone:-mr-2"
 		>
-			{shown.map((step) => (
+			{shown.map((step, at) => (
 				<QuickCopy
-					key={step.name}
+					// The code stands on the button of the password, so whoever has the focus there keeps it.
+					key={steps[at]?.name ?? step.name}
 					item={item}
 					step={step}
 					isNext={next === step.name}
@@ -70,6 +71,8 @@ function QuickCopy({
 				type="button"
 				aria-label={m.item_copy_step_of({ step: label, title: item.title })}
 				onClick={() => void copyStep(item, step)}
+				// Held down, Enter would go on with the next step.
+				onKeyDown={(event) => event.repeat && event.preventDefault()}
 				{...copied}
 				className={cn(
 					"group/copy flex h-tap w-8 items-center justify-center gap-1.5 rounded-full font-medium text-ink-quiet text-small transition-[color,background-color,box-shadow] phone:h-11 phone:w-11 phone:[&>span]:text-[1.125rem]",

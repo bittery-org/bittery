@@ -157,6 +157,7 @@ The included Caddy configuration routes traffic as follows:
 | `/api/*` | Versioned API and protocol metadata |
 | `/api/v1/sync/events` | Real-time sync hints (SSE, unbuffered) |
 | `/cdn/*` | CDN proxy |
+| `/bittery-storage/*` | Files, with the `storage` profile. Copy the headers from the [`Caddyfile`](https://github.com/bittery-org/bittery/blob/main/deploy/docker/Caddyfile) |
 | `/favicon/*` | Favicon service |
 | `/healthz` | Health check |
 | Everything else | Web SPA |

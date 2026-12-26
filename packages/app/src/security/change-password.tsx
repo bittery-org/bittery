@@ -145,17 +145,19 @@ function Steps({
 	const step = !password ? 1 : isTaken ? 3 : 2;
 	const website = websiteOf(item);
 
-	const make = async (recipe: PasswordRecipe) => {
+	const make = async (recipe: PasswordRecipe): Promise<boolean> => {
 		try {
 			const answer = await runtime.makePassword(recipe);
 			setMade(answer.password);
+			return true;
 		} catch (error) {
 			if (!isCancelled(error)) toast.error(errorText(error));
+			return false;
 		}
 	};
 	const makeOther = async () => {
 		const recipe = isPlain ? STRONG : PLAIN;
-		await make(recipe);
+		if (!(await make(recipe))) return;
 		const count = recipe.length;
 		toast(
 			recipe.symbols

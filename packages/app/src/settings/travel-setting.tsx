@@ -4,7 +4,7 @@ import {
 	useRuntimeTravelMode,
 } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
-import { Button } from "@bittery/ui";
+import { Button, Still } from "@bittery/ui";
 import { IconPlane } from "@bittery/ui/icons";
 import { useState } from "react";
 import { useToast } from "../frame/messages";
@@ -72,19 +72,21 @@ function BeginTravel() {
 			data-testid="travel-form"
 		>
 			<SettingText>{m.travel_text()}</SettingText>
-			<VaultsField
-				label={m.travel_stays()}
-				title={m.travel_choose()}
-				vaultIds={staying}
-				onChange={setStaying}
-				hint={
-					going === 0
-						? m.travel_nothing_goes()
-						: going === 1
-							? m.travel_goes_one()
-							: m.travel_goes({ count: going })
-				}
-			/>
+			<Still isStill={starting.isRunning}>
+				<VaultsField
+					label={m.travel_stays()}
+					title={m.travel_choose()}
+					vaultIds={staying}
+					onChange={setStaying}
+					hint={
+						going === 0
+							? m.travel_nothing_goes()
+							: going === 1
+								? m.travel_goes_one()
+								: m.travel_goes({ count: going })
+					}
+				/>
+			</Still>
 			<SettingEnd>
 				<Button
 					type="submit"

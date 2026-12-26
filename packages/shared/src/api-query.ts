@@ -1,5 +1,6 @@
 import type { ApiClient } from "@bittery/api-contract";
 
+/** What needs no Account, or is about the Team. Everything else comes from the Runtime. */
 export const apiQueryKeys = {
 	auth: {
 		registrationStatus: ["api", "v1", "auth", "registration-status"] as const,

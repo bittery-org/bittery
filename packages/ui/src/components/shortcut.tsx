@@ -18,7 +18,16 @@ export function shortcutText(keys: string): string {
 	].join("+");
 }
 
-/** The keys that do the same. A screen reader hears of them elsewhere. */
+/** The same for `aria-keyshortcuts`, which has names of its own: "Meta+Shift+C". */
+export const spokenShortcut = (keys: string): string =>
+	[
+		...(keys.includes("⌘") ? [isApple ? "Meta" : "Control"] : []),
+		...(keys.includes("⌥") ? ["Alt"] : []),
+		...(keys.includes("⇧") ? ["Shift"] : []),
+		keys.replace(/[⌘⌥⇧]/g, ""),
+	].join("+");
+
+/** The keys that do the same. A screen reader hears of them at the control, from `spokenShortcut`. */
 export function Shortcut({
 	keys,
 	className,

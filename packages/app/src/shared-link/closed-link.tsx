@@ -177,9 +177,7 @@ export function BrokenLink({
 									place: "share-ask",
 									announcement: m.ui_copied(),
 								},
-							).catch(() =>
-								toast.error(m.vaults_detail_items_copy_toast_failed()),
-							)
+							).catch(() => toast.error(m.copy_failed()))
 						}
 					>
 						{m.share_page_ask()}

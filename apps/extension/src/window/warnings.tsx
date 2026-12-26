@@ -5,11 +5,12 @@ import {
 	type RuntimeVaultOption,
 } from "@bittery/client-runtime/presentation";
 import { useRuntimeClient } from "@bittery/client-runtime/react";
+import { useI18n } from "@bittery/i18n/react";
 import { Button, toast } from "@bittery/ui";
 import { IconCircleAlert, IconTriangleAlert } from "@bittery/ui/icons";
-import { useI18n } from "@/providers/i18n-provider";
+import { hostOf } from "@/lib/address";
 import { differenceOf } from "./difference";
-import { hostOf, openWebsite, type PageBelow } from "./page";
+import { openWebsite, type PageBelow } from "./page";
 
 export function NoEncryption() {
 	const { m } = useI18n();

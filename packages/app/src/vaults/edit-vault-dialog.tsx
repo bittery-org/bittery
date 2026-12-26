@@ -22,20 +22,10 @@ export function EditVaultDialog({
 	const toast = useToast();
 	const runtime = useRuntimeClient();
 	const { accountId, id: vaultId } = vault;
-	const start: VaultDraft = {
-		name: vault.name,
-		color: vault.color,
-		icon: vault.icon ?? "folder",
-		shortForm: vault.shortForm ?? "",
-		picture: vault.imageUrl ?? null,
-	};
-	const save = async ({
-		name,
-		color,
-		icon,
-		shortForm,
-		picture,
-	}: VaultDraft) => {
+	const save = async (
+		{ name, color, icon, shortForm, picture }: VaultDraft,
+		start: VaultDraft,
+	) => {
 		const isNewPicture = picture instanceof File;
 		try {
 			// The picture needs the Server and may be refused. It goes first, so a refusal leaves the whole
@@ -55,7 +45,7 @@ export function EditVaultDialog({
 				await runtime.updateVault({
 					accountId,
 					vaultId,
-					name: name === vault.name ? null : name,
+					name: name === start.name ? null : name,
 					icon:
 						icon === start.icon
 							? { type: "unchanged" }
@@ -88,7 +78,13 @@ export function EditVaultDialog({
 				<DialogTitle>{m.vault_edit()}</DialogTitle>
 			</DialogHeader>
 			<VaultForm
-				start={start}
+				start={{
+					name: vault.name,
+					color: vault.color,
+					icon: vault.icon ?? "folder",
+					shortForm: vault.shortForm ?? "",
+					picture: vault.imageUrl ?? null,
+				}}
 				vaultId={vaultId}
 				saveLabel={m.save()}
 				testId="vault-form"

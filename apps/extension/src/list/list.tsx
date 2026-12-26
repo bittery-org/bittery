@@ -3,6 +3,7 @@
 import "./list.css";
 import { VaultSign, wayOf } from "@bittery/app/for-extension";
 import type { PageValue } from "@bittery/client-runtime/client";
+import { I18nProvider, useI18n } from "@bittery/i18n/react/browser";
 import { Button, cn, type SignColor } from "@bittery/ui";
 import {
 	IconFingerprint,
@@ -10,17 +11,10 @@ import {
 	IconSearch,
 	IconTriangleAlert,
 } from "@bittery/ui/icons";
-import {
-	type ReactNode,
-	useEffect,
-	useEffectEvent,
-	useRef,
-	useState,
-} from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { applyTheme } from "@/lib/theme";
 import { namesOf } from "@/lib/value-names";
-import { I18nProvider, useI18n } from "@/providers/i18n-provider";
 import type {
 	FromListFrame,
 	ListContent,
@@ -85,10 +79,13 @@ const keyOf = (content: Content): string =>
 const taken = new EventTarget();
 
 /** With the keys somebody comes from the field into the list. */
-window.addEventListener("focus", () => {
-	if (document.activeElement === document.body)
-		document.querySelector("button")?.focus();
-});
+function focusFirst() {
+	if (document.hasFocus() && document.activeElement === document.body)
+		document
+			.querySelector<HTMLElement>("input:checked, input, button:enabled")
+			?.focus();
+}
+window.addEventListener("focus", focusFirst);
 
 function Frame({
 	content,
@@ -100,7 +97,11 @@ function Frame({
 	say: Say;
 }) {
 	const box = useRef<HTMLDivElement>(null);
-	const isSeen = useSeen(box);
+	/** As high as the frame. In a low window the rest of the box scrolls in it, and nobody presses that. */
+	const sight = useRef<HTMLDivElement>(null);
+	const isSeen = useSeen(sight);
+	// Whoever was in here with the keys goes on in what stands here now.
+	useEffect(focusFirst, []);
 	useEffect(() => {
 		if (!box.current) return;
 		const observer = new ResizeObserver(([entry]) => {
@@ -120,47 +121,47 @@ function Frame({
 	const unlock = () => say({ type: "unlock" });
 	const isMarkedSeen = () => isSeen(new Event("take"));
 	return (
-		<div ref={box} className="bg-paper p-1">
-			{content.type === "rows" ||
-			content.type === "locked" ||
-			content.type === "similar" ? (
-				<List
-					content={content}
-					really={really}
-					isMarkedSeen={isMarkedSeen}
-					say={say}
-					onOpenWindow={really(openWindow)}
-					onUnlock={really(unlock)}
-				/>
-			) : content.type === "newPassword" ? (
-				<StrongPassword
-					{...content}
-					really={really}
-					onUse={(length, symbols) =>
-						say({ type: "makePassword", length, symbols })
-					}
-					onClose={() => say({ type: "close" })}
-				/>
-			) : content.type === "code" ? (
-				<CodeCard
-					content={content}
-					hasFailed={hasFailed}
-					really={really}
-					onRead={() => say({ type: "readCode" })}
-					onSetUp={(login) => say({ type: "setUpCode", login })}
-					onClose={() => say({ type: "close" })}
-				/>
-			) : content.type === "point" ? (
-				<Pointing content={content} onCancel={() => say({ type: "close" })} />
-			) : (
-				<SaveCard
-					content={content}
-					hasFailed={hasFailed}
-					really={really}
-					onAnswer={(answer) => say({ type: "answer", answer })}
-					onUnlock={unlock}
-				/>
-			)}
+		<div ref={sight} className="max-h-dvh overflow-y-auto">
+			<div ref={box} className="bg-paper p-1 dark:bg-page">
+				{content.type === "rows" || content.type === "locked" ? (
+					<List
+						content={content}
+						really={really}
+						isMarkedSeen={isMarkedSeen}
+						say={say}
+						onOpenWindow={really(openWindow)}
+						onUnlock={really(unlock)}
+					/>
+				) : content.type === "newPassword" ? (
+					<StrongPassword
+						{...content}
+						really={really}
+						onUse={(length, symbols) =>
+							say({ type: "makePassword", length, symbols })
+						}
+						onClose={() => say({ type: "close" })}
+					/>
+				) : content.type === "code" ? (
+					<CodeCard
+						content={content}
+						hasFailed={hasFailed}
+						really={really}
+						onRead={() => say({ type: "readCode" })}
+						onSetUp={(login) => say({ type: "setUpCode", login })}
+						onClose={() => say({ type: "close" })}
+					/>
+				) : content.type === "point" ? (
+					<Pointing content={content} onCancel={() => say({ type: "close" })} />
+				) : (
+					<SaveCard
+						content={content}
+						hasFailed={hasFailed}
+						really={really}
+						onAnswer={(answer) => say({ type: "answer", answer })}
+						onUnlock={unlock}
+					/>
+				)}
+			</div>
 		</div>
 	);
 }
@@ -221,36 +222,22 @@ function List({
 					)}
 				</>
 			) : (
-				<Say
-					sign={
-						content.type === "locked" ? (
-							<IconLock />
-						) : (
-							<IconTriangleAlert
-								className={cn(content.isSuspicious && "text-danger-ink")}
-							/>
-						)
-					}
-					action={
-						content.type !== "locked" ? (
-							m.list_look()
-						) : content.biometrics ? (
+				<div className="flex min-h-12 items-center gap-2.5 px-2.5">
+					<IconLock />
+					<span className="min-w-0 flex-1 font-medium text-row">
+						{m.list_locked()}
+					</span>
+					<Button variant="main" onClick={unlock}>
+						{content.biometrics ? (
 							<>
 								<IconFingerprint />
 								{wayOf(content.biometrics, m)}
 							</>
 						) : (
 							m.unlock_action()
-						)
-					}
-					onAct={content.type === "locked" ? unlock : openWindow}
-				>
-					{content.type === "locked"
-						? m.list_locked()
-						: content.isSuspicious
-							? m.window_fake_title()
-							: m.window_other_title()}
-				</Say>
+						)}
+					</Button>
+				</div>
 			)}
 		</div>
 	);
@@ -291,7 +278,7 @@ function Row({
 			role="menuitem"
 			data-marked={isMarked || undefined}
 			onClick={really(act)}
-			className="flex min-h-12 w-full items-center gap-2.5 rounded-in px-2 text-left outline-none hover:bg-hover focus-visible:bg-hover data-marked:bg-hover"
+			className="flex min-h-12 w-full items-center gap-2.5 rounded-in px-2 text-left outline-none hover:bg-hover focus-visible:bg-hover focus-visible:shadow-ring in-[[role=menu]:not(:focus-within)]:data-marked:bg-hover"
 		>
 			<VaultSign
 				vault={{ ...vault, color: vault.color as SignColor }}
@@ -318,27 +305,5 @@ function Row({
 			</span>
 			{losesEncryption && <IconTriangleAlert className="size-4 text-symbol" />}
 		</button>
-	);
-}
-
-function Say({
-	sign,
-	action,
-	onAct,
-	children,
-}: {
-	sign: ReactNode;
-	action: ReactNode;
-	onAct: (event: { nativeEvent: Event }) => void;
-	children: ReactNode;
-}) {
-	return (
-		<div className="flex min-h-12 items-center gap-2.5 px-2.5">
-			{sign}
-			<span className="min-w-0 flex-1 font-medium text-row">{children}</span>
-			<Button variant="main" onClick={onAct}>
-				{action}
-			</Button>
-		</div>
 	);
 }

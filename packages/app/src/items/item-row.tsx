@@ -1,5 +1,12 @@
 import { useI18n } from "@bittery/i18n/react";
-import { cn, FoundText, foundPieces, Row, type RowCard } from "@bittery/ui";
+import {
+	cn,
+	FoundText,
+	foundPieces,
+	Row,
+	type RowCard,
+	type RowPlace,
+} from "@bittery/ui";
 import { IconClock, IconStar } from "@bittery/ui/icons";
 import { memo } from "react";
 import { VaultSign } from "../vaults/vault-look";
@@ -22,7 +29,7 @@ const columns = {
 		"grid-cols-[var(--spacing-tile)_minmax(0,0.85fr)_minmax(0,1.2fr)_minmax(0,0.9fr)]",
 } as const;
 
-interface ItemRowProps {
+interface ItemRowProps extends RowPlace {
 	item: Item;
 	where: keyof typeof columns;
 	onOpen: (itemId: string) => void;
@@ -47,6 +54,7 @@ export const ItemRow = memo(function ItemRow({
 	reason,
 	isSelected,
 	isBest,
+	...rowPlace
 }: ItemRowProps) {
 	const { m } = useI18n();
 	const { names, vaultById, vaults } = useItems();
@@ -61,6 +69,7 @@ export const ItemRow = memo(function ItemRow({
 		<Row
 			id={item.id}
 			testId="item-row"
+			{...rowPlace}
 			picture={<ItemTile item={item} />}
 			title={
 				query ? <FoundText query={query}>{item.title}</FoundText> : item.title

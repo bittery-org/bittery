@@ -109,7 +109,6 @@ fun OpenItemScreen(
 	modifier: Modifier = Modifier,
 ) {
 	val open by model.item.collectAsStateWithLifecycle()
-	val isShown by model.isShown.collectAsStateWithLifecycle()
 	Column(
 		modifier.fillMaxSize()
 			.background(Brush.verticalGradient(listOf(look.sheet, look.sheetEnd)))
@@ -137,10 +136,10 @@ fun OpenItemScreen(
 				Text(stringResource(R.string.vaults_detail_items_status_pending), Modifier.padding(bottom = 8.dp), look.inkSoft, style = Type.small)
 			val code by model.code.collectAsStateWithLifecycle()
 			val hasSteps = item.listed.category == ItemCategory.Login || item.listed.category == ItemCategory.CreditCard
-			if (hasSteps) SignInSteps(item, code, isShown, actions) { model.isShown.value = !isShown }
+			if (hasSteps) SignInSteps(item, code, model.shown, actions)
 			else MainValue(item, code, actions)
 			if (item.content.unsaved == null && item.content.ownVersion == null && item.listed.deletedAt == null) passwordHint()
-			Rest(item, isShown, !hasSteps, tagColor, actions) { model.isShown.value = !isShown }
+			Rest(item, model.shown, tagColor, actions)
 		}
 	}
 }
@@ -220,7 +219,7 @@ private fun Well(content: @Composable ColumnScope.() -> Unit) {
 
 /** What a website asks for, below each other and in its order. The whole line copies, not only the button. */
 @Composable
-private fun SignInSteps(item: OpenedItem, code: OneTimeCode?, isShown: Boolean, actions: ItemActions, onToggle: () -> Unit) {
+private fun SignInSteps(item: OpenedItem, code: OneTimeCode?, shown: Shown, actions: ItemActions) {
 	// The question above shows both passwords, and which one counts is the first thing to say.
 	val isAsked = item.content.ownVersion?.differs?.contains("password") == true
 	val steps = if (isAsked) item.listed.steps - ItemStep.Password else item.listed.steps
@@ -229,7 +228,7 @@ private fun SignInSteps(item: OpenedItem, code: OneTimeCode?, isShown: Boolean, 
 	Well {
 		steps.forEachIndexed { index, step ->
 			if (index > 0) Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(1.dp).background(look.line))
-			StepLine(item, step, code, isShown, isNext = !isAsked && step == next, actions, onToggle)
+			StepLine(item, step, code, shown, isNext = !isAsked && step == next, actions)
 		}
 	}
 }
@@ -239,11 +238,12 @@ private fun StepLine(
 	item: OpenedItem,
 	step: ItemStep,
 	code: OneTimeCode?,
-	isShown: Boolean,
+	shown: Shown,
 	isNext: Boolean,
 	actions: ItemActions,
-	onToggle: () -> Unit,
 ) {
+	val name = "step ${step.name}"
+	val isShown = name in shown
 	val place = placeOf(item.listed.itemId, step)
 	val label = stringResource(step.label)
 	val text = textOf(item.content.data, step, item.listed.website)
@@ -263,7 +263,7 @@ private fun StepLine(
 				}
 			}
 		}
-		if (step.isSecret && step != ItemStep.Code) QuietShow(isShown, label, onToggle)
+		if (step.isSecret && step != ItemStep.Code) QuietShow(isShown, label) { shown.toggle(name) }
 		RoundCopy(isMain = isNext, isCopied = actions.copied?.place == place)
 	}
 }
@@ -361,25 +361,21 @@ private fun Code(code: OneTimeCode?, style: TextStyle) {
 @Composable
 private fun Rest(
 	item: OpenedItem,
-	isShown: Boolean,
-	/** Nothing above has a button for it. */
-	needsShow: Boolean,
+	shown: Shown,
 	tagColor: (String) -> Int,
 	actions: ItemActions,
-	onToggle: () -> Unit,
 ) {
 	val words = LocalResources.current
 	val rest = remember(item, words) { restOf(item.content.data, words) }
-	val firstSecret = rest.values.firstOrNull { it.isSecret }
 	val lines =
 		buildList<@Composable () -> Unit> {
 			if (!rest.notes.isNullOrEmpty()) add { Said(stringResource(R.string.item_value_note)) { Text(rest.notes, style = Type.value) } }
-			for (value in rest.values) add { ValueLine(item, value, isShown, actions, onToggle.takeIf { needsShow && value === firstSecret }) }
+			for (value in rest.values) add { ValueLine(item, value, shown, actions) }
 			if (rest.passkeys.isNotEmpty()) add { Passkeys(rest.passkeys) }
 			if (item.apps.isNotEmpty()) add { Apps(item.apps, actions.onForgetApp) }
 			val files = item.content.attachments
 			if (files.isNotEmpty()) add { Files(files, actions) }
-			if (rest.earlier.isNotEmpty()) add { Earlier(rest.earlier, isShown) }
+			if (rest.earlier.isNotEmpty()) add { Earlier(rest.earlier) }
 		}
 	Column(Modifier.padding(top = 12.dp)) {
 		lines.forEachIndexed { index, line ->
@@ -394,11 +390,10 @@ private fun Rest(
 private fun ValueLine(
 	item: OpenedItem,
 	value: ItemValue,
-	isShown: Boolean,
+	shown: Shown,
 	actions: ItemActions,
-	/** Stands at the first secret and shows all of them. */
-	onToggle: (() -> Unit)?,
 ) {
+	val isShown = value.label in shown
 	val place = placeOf(item.listed.itemId, value.label)
 	CopyLine(value.label, place, actions.copied, { actions.onCopyValue(item, value) }) {
 		Column(Modifier.weight(1f)) {
@@ -409,7 +404,7 @@ private fun ValueLine(
 				else -> HiddenSecret()
 			}
 		}
-		if (onToggle != null) QuietShow(isShown, value.label, onToggle)
+		if (value.isSecret) QuietShow(isShown, value.label) { shown.toggle(value.label) }
 		Box(Modifier.size(44.dp), Alignment.Center) {
 			Sign(if (actions.copied?.place == place) R.drawable.lucide_check else R.drawable.lucide_copy, tint = look.inkQuiet)
 		}
@@ -476,8 +471,9 @@ private fun Files(files: List<AttachmentProjection>, actions: ItemActions) {
 	}
 }
 
+/** Whoever opens them sees them. There may be no password any more that has a switch. */
 @Composable
-private fun Earlier(earlier: List<PasswordHistoryEntry>, isShown: Boolean) {
+private fun Earlier(earlier: List<PasswordHistoryEntry>) {
 	var isOpen by remember { mutableStateOf(false) }
 	val locale = LocalResources.current.configuration.locales[0]
 	if (!isOpen)
@@ -492,7 +488,7 @@ private fun Earlier(earlier: List<PasswordHistoryEntry>, isShown: Boolean) {
 		Said(stringResource(R.string.item_value_earlier)) {
 			for (entry in earlier)
 				Row(Modifier.heightIn(min = 40.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-					if (isShown) Secret(entry.password, Modifier.weight(1f, fill = false), Type.row) else HiddenSecret()
+					Secret(entry.password, Modifier.weight(1f, fill = false), Type.row)
 					Text(stringResource(R.string.item_earlier_until, longDate(entry.changedAt, locale)), color = look.inkQuiet, style = Type.small)
 				}
 		}

@@ -231,7 +231,7 @@ test("deleting a vault removes it from the column and leaves its route", async (
 
 	await expect(dialog).toBeHidden();
 	await expect(
-		toastWithText(page, uiText("vault_deleted", { vault: name })),
+		toastWithText(page, uiText("vault_will_be_deleted", { vault: name })),
 	).toBeVisible();
 	await expect(vaultNavLink(page, vaultId)).toHaveCount(0, {
 		timeout: VAULT_READY_TIMEOUT_MS,

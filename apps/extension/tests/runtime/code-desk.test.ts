@@ -60,6 +60,12 @@ test("the page names the login, and what is no code for that is not taken", asyn
 		link,
 		step: { type: "confirm", chosen: 1 },
 	});
+	// The same name twice says nothing.
+	const twins = [targets[1], { ...targets[1], itemId: "other" }];
+	expect((await read(link, twins as typeof targets))?.step).toEqual({
+		type: "confirm",
+		chosen: null,
+	});
 	// A single one is meant, whatever the website calls it.
 	expect((await read(link, targets.slice(0, 1)))?.step).toEqual({
 		type: "confirm",

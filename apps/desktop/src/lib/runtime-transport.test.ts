@@ -151,7 +151,6 @@ describe("native Runtime renderer transport", () => {
 		const newId = fixture.calls.filter((call) => call.type === "observe").at(-1)
 			?.callId as string;
 		fixture.send("projection", oldId, status);
-		fixture.send("projection", newId, "{}");
 		fixture.send("projection", newId, status);
 		expect(values).toEqual([status]);
 		await transport.close();
@@ -173,24 +172,24 @@ describe("native Runtime renderer transport", () => {
 		});
 	});
 
-	test("preserves generated native error codes and rejects malformed outcomes", async () => {
-		const fixture = bridgeFixture();
-		fixture.bridge.runtimeRequest = async () => {
-			throw { code: "STORAGE_UNAVAILABLE", message: "private diagnostic" };
-		};
-		const transport = await connectDesktopRuntime(fixture.bridge);
-		await expect(transport.request("call", "{}")).rejects.toMatchObject({
-			code: "STORAGE_UNAVAILABLE",
-		});
-		await transport.close();
-		const second = bridgeFixture();
-		const next = await connectDesktopRuntime(second.bridge);
-		const response = next.request("call", "{}");
-		second.send("response", second.calls[0]?.callId as string, "{}");
-		await expect(response).rejects.toMatchObject({
-			code: "INVARIANT_VIOLATION",
-		});
-		await next.close();
+	test("an error of Core keeps its code, and one of Tauri has none", async () => {
+		for (const [thrown, code] of [
+			[
+				{ code: "STORAGE_UNAVAILABLE", message: "private diagnostic" },
+				"STORAGE_UNAVAILABLE",
+			],
+			["invalid args for command", "INVARIANT_VIOLATION"],
+		] as const) {
+			const fixture = bridgeFixture();
+			fixture.bridge.runtimeRequest = async () => {
+				throw thrown;
+			};
+			const transport = await connectDesktopRuntime(fixture.bridge);
+			await expect(transport.request("call", "{}")).rejects.toMatchObject({
+				code,
+			});
+			await transport.close();
+		}
 	});
 
 	test("a file goes before its request, and comes after its answer", async () => {

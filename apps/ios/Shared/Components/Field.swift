@@ -29,6 +29,7 @@ struct Field: View {
 				.overlay(alignment: .leading) { if isHidden { Text(verbatim: "••••••••").writing(writing).accessibilityHidden(true) } }
 				.focused($isFocused)
 				.accessibilityLabel(Text(label))
+				.accessibilityHint((error ?? hint).map { Text($0) } ?? Text(verbatim: ""))
 			}
 			.padding(.horizontal, 16)
 			.padding(.vertical, 7)
@@ -73,6 +74,6 @@ struct Problem: View {
 		}
 		.foregroundStyle(look.dangerInk)
 		.accessibilityElement(children: .combine)
-		.onAppear { AccessibilityNotification.Announcement(String(localized: text)).post() }
+		.onChange(of: text, initial: true) { AccessibilityNotification.Announcement(String(localized: text)).post() }
 	}
 }

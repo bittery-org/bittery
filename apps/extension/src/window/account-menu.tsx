@@ -7,6 +7,7 @@ import {
 	useRuntimeClient,
 	useRuntimeSession,
 } from "@bittery/client-runtime/react";
+import { useI18n } from "@bittery/i18n/react";
 import {
 	Menu,
 	MenuContent,
@@ -16,7 +17,6 @@ import {
 } from "@bittery/ui";
 import { IconLogOut } from "@bittery/ui/icons";
 import { type ReactNode, useState } from "react";
-import { useI18n } from "@/providers/i18n-provider";
 
 /** Who is here, the other Accounts of this browser, and the way out. */
 export function AccountMenu({

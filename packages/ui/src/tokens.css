@@ -226,9 +226,7 @@
 		0.5 0.013 285
 	); /* all that steps back behind an open card */
 	--color-line: oklch(0.2 0.02 285 / 0.085); /* divider */
-	--color-line-strong: oklch(
-		0.2 0.02 285 / 0.18
-	); /* stronger line, switch that is off */
+	--color-line-strong: oklch(0.2 0.02 285 / 0.18); /* stronger line */
 	/* Colours with a meaning */
 	--color-main: oklch(
 		0.52 0.215 286
@@ -247,7 +245,7 @@
 	--color-done: oklch(0.2 0.016 285); /* button after "Copied", tooltip */
 	--color-on-done: oklch(1 0 0);
 	--color-key-hover: color-mix(in oklch, var(--color-key), var(--color-ink) 5%);
-	/* Copy signs in a row nobody points at. Above 3 to 1. */
+	/* Copy signs in a row nobody points at, switch that is off. Above 3 to 1. */
 	--color-ink-rest: color-mix(
 		in oklab,
 		var(--color-ink-quiet),
