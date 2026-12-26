@@ -136,12 +136,12 @@ test("in a window too small to read the question no click answers it", async () 
 	await expect.poll(words).toContain("Change password?");
 	const change = card()?.getByRole("button", { name: "Change", exact: true });
 	if (!change) throw new Error("no question");
-	// Everywhere else a click counts once the pointer has been there for so long.
-	await change.hover({ force: true });
-	await page.waitForTimeout(1_000);
-	await clickComes(change, () => change.click({ force: true }));
-	// As long as it may take to save something.
-	await page.waitForTimeout(3_000);
+	// The pointer may come with the first one. Everywhere else the second one counts then.
+	for (let n = 0; n < 2; n++) {
+		await clickComes(change, () => change.click({ force: true }));
+		// As long as it may take to save something.
+		await page.waitForTimeout(3_000);
+	}
 	expect(await saved()).toEqual(before);
 	expect(await words()).toContain("Change password?");
 	await page.close();
