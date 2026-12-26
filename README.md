@@ -23,7 +23,7 @@
 
 1. [**Set up your server**](https://bittery.com/docs/self-hosting/overview) and open its whole address in the browser. The first person who signs up becomes the administrator.
 2. Invite everybody else from the Team page.
-3. [**Download the apps**](https://bittery.com/download) for desktop and browser, and enter the address of your server.
+3. [**Download the apps**](https://bittery.com/apps) for desktop and browser, and enter the address of your server.
 
 New to Bittery? Read the [getting started guide](https://bittery.com/docs/getting-started/create-account) or [import from another password manager](https://bittery.com/docs/getting-started/import-passwords) (1Password, Bitwarden, KeePassXC, Chrome, and Firefox).
 
@@ -36,7 +36,7 @@ Bittery is built around a zero-knowledge architecture:
 - **Vault sharing** with key pairs of X25519 and ML-KEM together, so that a copy of the database stays closed for a later quantum computer as well
 - **Strong key derivation** (PBKDF2 + HKDF) from your master password
 
-For the full security model, see the [security documentation](https://bittery.com/docs/security).
+For the full security model, see the [page about security](https://bittery.com/security).
 
 Found a vulnerability? Please report it privately — see [SECURITY.md](SECURITY.md).
 

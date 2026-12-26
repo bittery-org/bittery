@@ -24,7 +24,8 @@ import { join, relative, resolve } from "node:path";
 // Usage: node scripts/check-env-docs.mjs
 
 const SERVER_SRC = "apps/server/src";
-const DOCS_DIR = "apps/marketing/src/content/docs/self-hosting";
+const DOCS_DIR = "apps/marketing/src/content";
+const LANGUAGES = ["en", "de"];
 const ENV_EXAMPLE = ".env.example";
 const SERVER_CONFIG = "apps/server/src/config/mod.rs";
 const COMPOSE_FILE = "deploy/docker/docker-compose.yml";
@@ -136,21 +137,35 @@ for (const filePath of listFiles(
 	}
 }
 
-const documentedVars = new Set();
-const varsByDocFile = new Map();
-for (const filePath of listFiles(DOCS_DIR, (name) => name.endsWith(".mdx"))) {
-	const content = readFileSync(filePath, "utf8");
-	const names = [
-		...matchAll(content, DOC_TABLE_ROW),
-		...matchAll(content, DOC_ASSIGNMENT),
-	];
-	varsByDocFile.set(filePath, new Set(names));
-	for (const name of names) {
-		documentedVars.add(name);
+const varsByLanguage = new Map(LANGUAGES.map((lang) => [lang, new Set()]));
+const docFiles = [];
+for (const [language, names] of varsByLanguage) {
+	const dir = `${DOCS_DIR}/${language}/docs/self-hosting`;
+	for (const filePath of listFiles(dir, (name) => name.endsWith(".md"))) {
+		docFiles.push(filePath);
+		const content = readFileSync(filePath, "utf8");
+		for (const name of [
+			...matchAll(content, DOC_TABLE_ROW),
+			...matchAll(content, DOC_ASSIGNMENT),
+		]) {
+			names.add(name);
+		}
 	}
 }
+const documentedVars = new Set(
+	[...varsByLanguage.values()].flatMap((names) => [...names]),
+);
 
 const errors = [];
+
+// Both languages document the same.
+for (const [language, names] of varsByLanguage) {
+	for (const name of [...documentedVars].sort()) {
+		if (!names.has(name)) {
+			errors.push(`${name} is missing in the guides in "${language}".`);
+		}
+	}
+}
 
 if (serverVars.size === 0) {
 	errors.push(
@@ -248,7 +263,7 @@ const serverDefaults = new Map(
 if (serverDefaults.size === 0) {
 	errors.push(`no defaults found in ${SERVER_CONFIG} - the pattern is stale`);
 }
-for (const filePath of varsByDocFile.keys()) {
+for (const filePath of docFiles) {
 	const content = readFileSync(filePath, "utf8");
 	for (const [, name, documented] of content.matchAll(
 		/^\|\s*`([A-Z][A-Z0-9_]*)`\s*\|\s*`([^`]+)`\s*\|/gm,

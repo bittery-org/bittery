@@ -10,4 +10,4 @@ Unacceptable behavior includes harassment, personal attacks, sustained disruptio
 
 Project maintainers may remove content, close discussions, or restrict participation for behavior that violates this code of conduct.
 
-To report a concern, email `hello@bittery.com`. Security vulnerabilities should be reported to `security@bittery.com`.
+To report a concern, email `hello@qrawall.com`. Security vulnerabilities should be reported to `developer@qrawall.com`.

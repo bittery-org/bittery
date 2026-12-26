@@ -10,34 +10,29 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as AboutRouteImport } from './routes/about'
-import { Route as ContactRouteImport } from './routes/contact'
-import { Route as DownloadRouteImport } from './routes/download'
+import { Route as AppsRouteImport } from './routes/apps'
 import { Route as ImprintRouteImport } from './routes/imprint'
 import { Route as PrivacyRouteImport } from './routes/privacy'
-import { Route as RoadmapRouteImport } from './routes/roadmap'
+import { Route as SecurityRouteImport } from './routes/security'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
+import { Route as DeIndexRouteImport } from './routes/de/index'
+import { Route as DeAppsRouteImport } from './routes/de/apps'
+import { Route as DeDatenschutzRouteImport } from './routes/de/datenschutz'
+import { Route as DeImpressumRouteImport } from './routes/de/impressum'
+import { Route as DeSicherheitRouteImport } from './routes/de/sicherheit'
 import { Route as DocsIndexRouteImport } from './routes/docs/index'
 import { Route as DocsSplatRouteImport } from './routes/docs/$'
+import { Route as DeDocsIndexRouteImport } from './routes/de/docs/index'
+import { Route as DeDocsSplatRouteImport } from './routes/de/docs/$'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AboutRoute = AboutRouteImport.update({
-  id: '/about',
-  path: '/about',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ContactRoute = ContactRouteImport.update({
-  id: '/contact',
-  path: '/contact',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const DownloadRoute = DownloadRouteImport.update({
-  id: '/download',
-  path: '/download',
+const AppsRoute = AppsRouteImport.update({
+  id: '/apps',
+  path: '/apps',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ImprintRoute = ImprintRouteImport.update({
@@ -50,14 +45,39 @@ const PrivacyRoute = PrivacyRouteImport.update({
   path: '/privacy',
   getParentRoute: () => rootRouteImport,
 } as any)
-const RoadmapRoute = RoadmapRouteImport.update({
-  id: '/roadmap',
-  path: '/roadmap',
+const SecurityRoute = SecurityRouteImport.update({
+  id: '/security',
+  path: '/security',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
   id: '/sitemap.xml',
   path: '/sitemap.xml',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DeIndexRoute = DeIndexRouteImport.update({
+  id: '/de/',
+  path: '/de/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DeAppsRoute = DeAppsRouteImport.update({
+  id: '/de/apps',
+  path: '/de/apps',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DeDatenschutzRoute = DeDatenschutzRouteImport.update({
+  id: '/de/datenschutz',
+  path: '/de/datenschutz',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DeImpressumRoute = DeImpressumRouteImport.update({
+  id: '/de/impressum',
+  path: '/de/impressum',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DeSicherheitRoute = DeSicherheitRouteImport.update({
+  id: '/de/sicherheit',
+  path: '/de/sicherheit',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DocsIndexRoute = DocsIndexRouteImport.update({
@@ -70,94 +90,139 @@ const DocsSplatRoute = DocsSplatRouteImport.update({
   path: '/docs/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DeDocsIndexRoute = DeDocsIndexRouteImport.update({
+  id: '/de/docs/',
+  path: '/de/docs/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DeDocsSplatRoute = DeDocsSplatRouteImport.update({
+  id: '/de/docs/$',
+  path: '/de/docs/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
-  '/about': typeof AboutRoute
-  '/contact': typeof ContactRoute
-  '/download': typeof DownloadRoute
+  '/apps': typeof AppsRoute
   '/imprint': typeof ImprintRoute
   '/privacy': typeof PrivacyRoute
-  '/roadmap': typeof RoadmapRoute
+  '/security': typeof SecurityRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/de/apps': typeof DeAppsRoute
+  '/de/datenschutz': typeof DeDatenschutzRoute
+  '/de/impressum': typeof DeImpressumRoute
+  '/de/sicherheit': typeof DeSicherheitRoute
   '/docs/$': typeof DocsSplatRoute
+  '/de/': typeof DeIndexRoute
   '/docs/': typeof DocsIndexRoute
+  '/de/docs/$': typeof DeDocsSplatRoute
+  '/de/docs/': typeof DeDocsIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/about': typeof AboutRoute
-  '/contact': typeof ContactRoute
-  '/download': typeof DownloadRoute
+  '/apps': typeof AppsRoute
   '/imprint': typeof ImprintRoute
   '/privacy': typeof PrivacyRoute
-  '/roadmap': typeof RoadmapRoute
+  '/security': typeof SecurityRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/de/apps': typeof DeAppsRoute
+  '/de/datenschutz': typeof DeDatenschutzRoute
+  '/de/impressum': typeof DeImpressumRoute
+  '/de/sicherheit': typeof DeSicherheitRoute
   '/docs/$': typeof DocsSplatRoute
+  '/de': typeof DeIndexRoute
   '/docs': typeof DocsIndexRoute
+  '/de/docs/$': typeof DeDocsSplatRoute
+  '/de/docs': typeof DeDocsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
-  '/about': typeof AboutRoute
-  '/contact': typeof ContactRoute
-  '/download': typeof DownloadRoute
+  '/apps': typeof AppsRoute
   '/imprint': typeof ImprintRoute
   '/privacy': typeof PrivacyRoute
-  '/roadmap': typeof RoadmapRoute
+  '/security': typeof SecurityRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/de/apps': typeof DeAppsRoute
+  '/de/datenschutz': typeof DeDatenschutzRoute
+  '/de/impressum': typeof DeImpressumRoute
+  '/de/sicherheit': typeof DeSicherheitRoute
   '/docs/$': typeof DocsSplatRoute
+  '/de/': typeof DeIndexRoute
   '/docs/': typeof DocsIndexRoute
+  '/de/docs/$': typeof DeDocsSplatRoute
+  '/de/docs/': typeof DeDocsIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
-    | '/about'
-    | '/contact'
-    | '/download'
+    | '/apps'
     | '/imprint'
     | '/privacy'
-    | '/roadmap'
+    | '/security'
     | '/sitemap.xml'
+    | '/de/apps'
+    | '/de/datenschutz'
+    | '/de/impressum'
+    | '/de/sicherheit'
     | '/docs/$'
+    | '/de/'
     | '/docs/'
+    | '/de/docs/$'
+    | '/de/docs/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
-    | '/about'
-    | '/contact'
-    | '/download'
+    | '/apps'
     | '/imprint'
     | '/privacy'
-    | '/roadmap'
+    | '/security'
     | '/sitemap.xml'
+    | '/de/apps'
+    | '/de/datenschutz'
+    | '/de/impressum'
+    | '/de/sicherheit'
     | '/docs/$'
+    | '/de'
     | '/docs'
+    | '/de/docs/$'
+    | '/de/docs'
   id:
     | '__root__'
     | '/'
-    | '/about'
-    | '/contact'
-    | '/download'
+    | '/apps'
     | '/imprint'
     | '/privacy'
-    | '/roadmap'
+    | '/security'
     | '/sitemap.xml'
+    | '/de/apps'
+    | '/de/datenschutz'
+    | '/de/impressum'
+    | '/de/sicherheit'
     | '/docs/$'
+    | '/de/'
     | '/docs/'
+    | '/de/docs/$'
+    | '/de/docs/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
-  AboutRoute: typeof AboutRoute
-  ContactRoute: typeof ContactRoute
-  DownloadRoute: typeof DownloadRoute
+  AppsRoute: typeof AppsRoute
   ImprintRoute: typeof ImprintRoute
   PrivacyRoute: typeof PrivacyRoute
-  RoadmapRoute: typeof RoadmapRoute
+  SecurityRoute: typeof SecurityRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
+  DeAppsRoute: typeof DeAppsRoute
+  DeDatenschutzRoute: typeof DeDatenschutzRoute
+  DeImpressumRoute: typeof DeImpressumRoute
+  DeSicherheitRoute: typeof DeSicherheitRoute
   DocsSplatRoute: typeof DocsSplatRoute
+  DeIndexRoute: typeof DeIndexRoute
   DocsIndexRoute: typeof DocsIndexRoute
+  DeDocsSplatRoute: typeof DeDocsSplatRoute
+  DeDocsIndexRoute: typeof DeDocsIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -169,25 +234,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/about': {
-      id: '/about'
-      path: '/about'
-      fullPath: '/about'
-      preLoaderRoute: typeof AboutRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/contact': {
-      id: '/contact'
-      path: '/contact'
-      fullPath: '/contact'
-      preLoaderRoute: typeof ContactRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/download': {
-      id: '/download'
-      path: '/download'
-      fullPath: '/download'
-      preLoaderRoute: typeof DownloadRouteImport
+    '/apps': {
+      id: '/apps'
+      path: '/apps'
+      fullPath: '/apps'
+      preLoaderRoute: typeof AppsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/imprint': {
@@ -204,11 +255,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PrivacyRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/roadmap': {
-      id: '/roadmap'
-      path: '/roadmap'
-      fullPath: '/roadmap'
-      preLoaderRoute: typeof RoadmapRouteImport
+    '/security': {
+      id: '/security'
+      path: '/security'
+      fullPath: '/security'
+      preLoaderRoute: typeof SecurityRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/sitemap.xml': {
@@ -216,6 +267,41 @@ declare module '@tanstack/react-router' {
       path: '/sitemap.xml'
       fullPath: '/sitemap.xml'
       preLoaderRoute: typeof SitemapDotxmlRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/de/': {
+      id: '/de/'
+      path: '/de'
+      fullPath: '/de/'
+      preLoaderRoute: typeof DeIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/de/apps': {
+      id: '/de/apps'
+      path: '/de/apps'
+      fullPath: '/de/apps'
+      preLoaderRoute: typeof DeAppsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/de/datenschutz': {
+      id: '/de/datenschutz'
+      path: '/de/datenschutz'
+      fullPath: '/de/datenschutz'
+      preLoaderRoute: typeof DeDatenschutzRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/de/impressum': {
+      id: '/de/impressum'
+      path: '/de/impressum'
+      fullPath: '/de/impressum'
+      preLoaderRoute: typeof DeImpressumRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/de/sicherheit': {
+      id: '/de/sicherheit'
+      path: '/de/sicherheit'
+      fullPath: '/de/sicherheit'
+      preLoaderRoute: typeof DeSicherheitRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/docs/': {
@@ -232,20 +318,39 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DocsSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/de/docs/': {
+      id: '/de/docs/'
+      path: '/de/docs'
+      fullPath: '/de/docs/'
+      preLoaderRoute: typeof DeDocsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/de/docs/$': {
+      id: '/de/docs/$'
+      path: '/de/docs/$'
+      fullPath: '/de/docs/$'
+      preLoaderRoute: typeof DeDocsSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
-  AboutRoute: AboutRoute,
-  ContactRoute: ContactRoute,
-  DownloadRoute: DownloadRoute,
+  AppsRoute: AppsRoute,
   ImprintRoute: ImprintRoute,
   PrivacyRoute: PrivacyRoute,
-  RoadmapRoute: RoadmapRoute,
+  SecurityRoute: SecurityRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
+  DeAppsRoute: DeAppsRoute,
+  DeDatenschutzRoute: DeDatenschutzRoute,
+  DeImpressumRoute: DeImpressumRoute,
+  DeSicherheitRoute: DeSicherheitRoute,
   DocsSplatRoute: DocsSplatRoute,
+  DeIndexRoute: DeIndexRoute,
   DocsIndexRoute: DocsIndexRoute,
+  DeDocsSplatRoute: DeDocsSplatRoute,
+  DeDocsIndexRoute: DeDocsIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

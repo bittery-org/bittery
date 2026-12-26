@@ -8,7 +8,7 @@ This document describes the security architecture, cryptographic design, and vul
 
 If you discover a security vulnerability, please report it responsibly:
 
-- **Email**: security@bittery.com
+- **Email**: developer@qrawall.com
 - **Do not** open a public GitHub issue for security vulnerabilities
 - Include steps to reproduce, affected versions, and potential impact
 - You will receive an acknowledgment within 48 hours
@@ -483,4 +483,4 @@ An entry is deleted after one year. That an account was deleted stays, with its 
 
 ## Third-Party Audits
 
-Bittery has not yet undergone a third-party security audit. If you are a security researcher interested in reviewing the codebase, please reach out at security@bittery.com.
+Bittery has not yet undergone a third-party security audit. If you are a security researcher interested in reviewing the codebase, please reach out at developer@qrawall.com.

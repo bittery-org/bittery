@@ -33,7 +33,7 @@ We'd email you. That's it.
 
 We only care about people passing off modified software as ours, or implying we endorse something we don't. We have no interest in using the name to lean on forks, competitors, packagers, or anyone criticising us — and if you think you're playing fair and we get in touch anyway, just say so. It's far more likely we misread something than that you did anything wrong.
 
-Questions, or want to use the name in a way that isn't covered here? `legal@bittery.com` — we're friendly.
+Questions, or want to use the name in a way that isn't covered here? `hello@qrawall.com` — we're friendly.
 
 ---
 

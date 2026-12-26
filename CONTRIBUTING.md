@@ -13,7 +13,7 @@ Please don't send substantial work before signing — we'd hate to have to turn 
 ## Before You Start
 
 - Search existing issues and discussions before opening a new one.
-- For security issues, do not open a public issue. Email `security@bittery.com` and see [SECURITY.md](SECURITY.md).
+- For security issues, do not open a public issue. Email `developer@qrawall.com` and see [SECURITY.md](SECURITY.md).
 - Keep changes focused. Avoid unrelated refactors in feature or bugfix pull requests.
 
 ## Local Setup
