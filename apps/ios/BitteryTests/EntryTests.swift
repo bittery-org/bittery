@@ -417,6 +417,19 @@ struct EntryTests {
 		private let item: ItemProjection?
 		private let isSlow: Bool
 		private(set) var isAsked = false
+		/// Core has taken the change, and its answer is on the way until the test lets it go.
+		private(set) var isTaking = false
+		private var holdsAnswer = false
+		private var holdsFile = false
+		func hold(answer: Bool = false, file: Bool = false) { (holdsAnswer, holdsFile) = (answer, file) }
+
+		func request(_: RuntimeRequest, file: Int32) async -> RuntimeOutcome {
+			close(file)
+			while holdsFile { try? await Task.sleep(for: .milliseconds(5)) }
+			// The Lock ends it.
+			return .failed(RuntimeError(code: .cancelled, message: ""))
+		}
+
 		init(item: ItemProjection? = nil, isSlow: Bool = false) { (self.item, self.isSlow) = (item, isSlow) }
 
 		func request(_ request: RuntimeRequest) async -> RuntimeOutcome {
@@ -434,8 +447,11 @@ struct EntryTests {
 				uses += 1
 				return .succeeded(.activityRecorded)
 			case .readDraft: return .succeeded(.draftRead(draft: draft))
+			case .checkItemDraft: return .succeeded(.itemDraftFits)
 			case .updateItem, .createItem:
 				saved.append(request)
+				isTaking = true
+				while holdsAnswer { try? await Task.sleep(for: .milliseconds(5)) }
 				return .succeeded(.accepted(itemId: "shop", operationId: "1", replicaRevision: "1"))
 			default: return .failed(RuntimeError(code: .invariantViolation, message: ""))
 			}
@@ -502,6 +518,48 @@ struct EntryTests {
 		model.write(.title, "Shop")
 		await model.keep()
 		#expect(await model.save() == "shop")
+		#expect(await core.draft == nil)
+	}
+
+	/// The Lock ends the file, and the change of the text would have come after it.
+	@Test(.timeLimit(.minutes(1))) func whatSomebodyWroteIsKeptWhileItsFilesAreOnTheirWay() async throws {
+		let item = shop(data: .login(data: PublicLoginItemData(title: "Shop")), hasTotp: false)
+		let core = KeepingCore(item: item)
+		let model = EntryModel(core: core, accountId: "lena", messages: Messages(), editing: item)
+		model.write(.title, "Shop two")
+		let url = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).txt")
+		try Data("large".utf8).write(to: url)
+		defer { try? FileManager.default.removeItem(at: url) }
+		let chosen = try #require(ChosenFile(url))
+		model.change { $0.files.append(EntryFile(id: "new", name: chosen.name, size: chosen.size, chosen: chosen)) }
+		await core.hold(file: true)
+		let saving = Task { await model.save() }
+		while !model.isSaving { await Task.yield() }
+		await model.keep()
+		#expect(await core.uses == 0, "nobody has typed anything")
+		await core.hold()
+		#expect(await saving.value == nil)
+
+		let again = try #require(await EntryModel.reopened(core: core, accountId: "lena", messages: Messages(), writable: ["privat"]))
+		#expect(again.draft[.title] == "Shop two" && again.lacksFiles)
+	}
+
+	@Test(.timeLimit(.minutes(1)), arguments: [true, false]) func whoeverLeavesWhileCoreTakesTheChangeFindsNoDraftOfIt(isNew: Bool) async {
+		let item = shop(data: .login(data: PublicLoginItemData(title: "Shop")), hasTotp: false)
+		let core = KeepingCore(item: item)
+		let model = isNew
+			? EntryModel(core: core, accountId: "lena", messages: Messages(), draft: EntryDraft(category: .login, vaultId: "privat"))
+			: EntryModel(core: core, accountId: "lena", messages: Messages(), editing: item)
+		model.write(.title, "Shop two")
+		await core.hold(answer: true)
+		let saving = Task { await model.save() }
+		while await !core.isTaking { await Task.yield() }
+		let leaving = Task { await model.keep() }
+		try? await Task.sleep(for: .milliseconds(50))
+		await core.hold()
+		await leaving.value
+		#expect(await saving.value == "shop")
+		await model.keep()
 		#expect(await core.draft == nil)
 	}
 

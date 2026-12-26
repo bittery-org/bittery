@@ -5,6 +5,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import com.bittery.mobile.R
 import com.bittery.mobile.core.CoreClient
 import com.bittery.mobile.core.protocol.Address
+import com.bittery.mobile.core.protocol.AttachmentProjection
 import com.bittery.mobile.core.protocol.AuthenticatorItemData
 import com.bittery.mobile.core.protocol.CreditCardItemData
 import com.bittery.mobile.core.protocol.CustomField
@@ -55,12 +56,15 @@ import com.bittery.mobile.ui.items.entry.editable
 import com.bittery.mobile.ui.items.entry.keptForm
 import com.bittery.mobile.ui.items.entry.written
 import java.util.Locale
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -97,6 +101,15 @@ class EntryViewModelTest {
 
 		var isGone = false
 
+		/** The files that the Item has at the Server. */
+		var files = emptyList<AttachmentProjection>()
+
+		/** A file on its way, until the test says how that ends. */
+		var upload: CompletableDeferred<RuntimeOutcome>? = null
+
+		/** Core has taken the change, and its answer is still on the way. */
+		var answer: CompletableDeferred<Unit>? = null
+
 		/** How often Core heard that somebody is there. */
 		var uses = 0
 
@@ -114,6 +127,7 @@ class EntryViewModelTest {
 			val content =
 				ItemProjection(
 					accountId = "lena",
+					attachments = files,
 					changedBy = ItemAuthor.You,
 					createdAt = "2026-12-01T10:00:00Z",
 					data = data,
@@ -136,6 +150,7 @@ class EntryViewModelTest {
 		override suspend fun request(request: RuntimeRequest, file: Int): RuntimeOutcome {
 			refusal?.let { return RuntimeOutcome.Failed(RuntimeError(it, "")) }
 			if (!isOnline) return RuntimeOutcome.Failed(RuntimeError(RuntimeErrorCode.ConnectionRequired, ""))
+			upload?.let { return it.await() }
 			saved += request
 			placesOfFiles += (request as RuntimeRequest.UploadAttachment).vaultId
 			return RuntimeOutcome.Succeeded(RuntimeResponse.AttachmentUploaded("file-$file", "3"))
@@ -154,6 +169,7 @@ class EntryViewModelTest {
 					is RuntimeRequest.CreateItem, is RuntimeRequest.UpdateItem, is RuntimeRequest.MoveItem -> {
 						saved += request
 						((request as? RuntimeRequest.UpdateItem)?.targetVaultId ?: (request as? RuntimeRequest.MoveItem)?.targetVaultId)?.let { if (!refusesMoves) vault.value = it }
+						answer?.await()
 						val card = (request as? RuntimeRequest.CreateItem)?.draft as? EditableItemDraft.CreditCard
 						if (card?.data?.cardNumber == "4111") RuntimeResponse.ItemDraftRefused(ItemDraftField.CardNumber)
 						else RuntimeResponse.Accepted("new", "operation", "2")
@@ -176,6 +192,11 @@ class EntryViewModelTest {
 					is RuntimeRequest.NoteMadePassword -> {
 						saved += request
 						RuntimeResponse.Noted
+					}
+					is RuntimeRequest.DeleteAttachment -> {
+						saved += request
+						files = files.filter { it.attachmentId != request.attachmentId }
+						RuntimeResponse.AttachmentDeleted("lena", request.attachmentId)
 					}
 					is RuntimeRequest.RenameAttachment -> {
 						saved += request
@@ -509,6 +530,66 @@ class EntryViewModelTest {
 		assertNull("nobody waits for each letter", core.draft)
 		model.keep()
 		assertEquals("Half a na", open(core).read(Line.Title))
+	}
+
+	/** The Lock ends the file, and the change of the text would have come after it. */
+	@Test
+	fun `what somebody wrote is kept while its files are on their way`() = runTest(main) {
+		val core = Notebook(PublicItemDraft.Login(login))
+		core.files = listOf(AttachmentProjection("lena", "old", "application/pdf", "2026-12-01T10:00:00Z", 3, "item", "old.pdf", "lena", "private"))
+		val model = open(core, "item")
+		model.write(Line.Password, "a new password")
+		model.form.remove(model.form.files.single())
+		model.form.add(picked("large.pdf"))
+		core.upload = CompletableDeferred()
+		val saving = async { model.save(listOf("private")) }
+		val uses = core.uses
+		model.keep()
+		assertEquals("nobody has typed anything", uses, core.uses)
+		core.upload?.complete(RuntimeOutcome.Failed(RuntimeError(RuntimeErrorCode.Cancelled, "")))
+		assertTrue(saving.await() is Saved.Problem)
+
+		core.upload = null
+		val again = open(core, "item")
+		assertEquals("a new password", again.read(Line.Password))
+		assertTrue("somebody has to choose it again", again.areFilesGone)
+		assertTrue("the other one is deleted by now", again.form.files.isEmpty())
+		assertTrue(again.save(listOf("private")) is Saved.Done)
+		assertEquals("a new password", ((core.saved.last() as RuntimeRequest.UpdateItem).draft as EditableItemDraft.Login).data.password)
+		assertNull(core.draft)
+	}
+
+	@Test
+	fun `whoever leaves while Core takes the change does not find a draft of it afterwards`() = runTest(main) {
+		for (itemId in listOf(null, "item")) {
+			val core = Notebook(PublicItemDraft.Login(login))
+			val model = open(core, itemId)
+			model.write(Line.Title, "Laden")
+			pause()
+			core.answer = CompletableDeferred()
+			val saving = async { model.save(listOf("private")) }
+			val leaving = launch { model.keep() }
+			assertFalse("Core may still say no", leaving.isCompleted)
+			core.answer?.complete(Unit)
+			leaving.join()
+			assertTrue(saving.await() is Saved.Done)
+			model.keep()
+			pause()
+			assertNull(core.draft)
+		}
+	}
+
+	@Test
+	fun `a move and a change of files alone leave no draft either`() = runTest(main) {
+		val core = Notebook(PublicItemDraft.Login(login))
+		for (change in listOf<(EntryViewModel) -> Unit>({ it.form.vaultId = "team" }, { it.form.add(picked("one.pdf")) })) {
+			val model = open(core, "item")
+			change(model)
+			pause()
+			assertFalse(core.draft == null)
+			assertTrue(model.save(listOf("private", "team")) is Saved.Done)
+			assertNull(core.draft)
+		}
 	}
 
 	@Test

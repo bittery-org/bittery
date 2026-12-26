@@ -32,6 +32,8 @@ final class EntryModel {
 	/// What Core has of this form.
 	private var kept: KeptForm?
 	private var isClosed = false
+	/// Core has all that somebody wrote, so nothing of it is a draft any more. Files may still be on their way.
+	private var isTaken = false
 	/// What Core is asked about the draft, one after the other.
 	private var turn: Task<Void, Never>?
 	/// The Server has refused all of it. What somebody wrote waits among the changes that were not saved.
@@ -55,17 +57,19 @@ final class EntryModel {
 		own = Set(TextName.allCases.filter { !draft[$0].isEmpty })
 	}
 
-	/// A Lock can come at any time, and then this is what is left of the form.
+	/// A Lock can come at any time, and then this is what is left of the form. Also while it is being saved: a Lock ends a
+	/// file on its way, and the text comes after it.
 	func keep() async {
-		if isSaving || left != nil || isClosed { return }
+		if isTaken || left != nil || isClosed { return }
 		guard isChanged else { return await drop() }
 		let form = KeptForm(draft: draft.kept, asShown: edits?.editGuard, lacksFiles: lacksFiles || areFilesChanged)
 		guard form != kept, let content = form.content else { return }
 		let place: DraftPlace = edits.map { .item(itemId: $0.itemId) } ?? .new(category: draft.category)
 		let request = RuntimeRequest.keepDraft(accountId: accountId, content: content, place: place, vaultId: draft.vaultId)
 		await inTurn { [self] in
-			if !isClosed, case .succeeded = await core.request(request) { kept = form }
+			if !isClosed, !isTaken, case .succeeded = await core.request(request) { kept = form }
 		}
+		if isSaving { return }
 		// The keyboard has a window of its own, and nobody sees a touch there.
 		_ = await core.request(.recordActivity(accountId: accountId))
 	}
@@ -76,12 +80,26 @@ final class EntryModel {
 	}
 
 	/// Nothing of it is worth keeping any more.
-	private func drop() async {
+	private func drop() async { await inTurn { [self] in await dropNow() } }
+
+	private func dropNow() async {
+		if kept == nil { return }
+		kept = nil
+		_ = await core.request(.dropDraft(accountId: accountId))
+	}
+
+	/// Gives Core all that somebody wrote. Nobody keeps a draft meanwhile, or it would come back although it is saved.
+	private func hand(_ request: RuntimeRequest) async -> RuntimeOutcome {
+		var outcome = RuntimeOutcome.failed(RuntimeError(code: .cancelled, message: ""))
 		await inTurn { [self] in
-			if kept == nil { return }
-			kept = nil
-			_ = await core.request(.dropDraft(accountId: accountId))
+			outcome = await core.request(request)
+			switch outcome {
+			case .succeeded(.accepted), .succeeded(.itemEditNotSaved): isTaken = true
+			default: return
+			}
+			await dropNow()
 		}
+		return outcome
 	}
 
 	/// A task of its own, because the page may go while Core is busy. What it keeps then still has to be dropped.
@@ -248,16 +266,17 @@ final class EntryModel {
 			} else if isMoving {
 				request = .moveItem(accountId: accountId, itemId: edits.itemId, targetVaultId: draft.vaultId)
 			} else {
+				isTaken = true
+				await drop()
 				messages.say(.itemChangesSaved)
 				return edits.itemId
 			}
 		} else {
 			request = .createItem(accountId: accountId, draft: draft.written, vaultId: draft.vaultId)
 		}
-		switch await core.request(request) {
+		switch await hand(request) {
 		case .succeeded(.accepted(let itemId, _, _)):
 			await noteMade()
-			await drop()
 			if !isNew { return await finishFiles(of: itemId) }
 			return await send(draft.files, of: itemId)
 		case .succeeded(.itemDraftRefused(let field)): wrong = field.name
