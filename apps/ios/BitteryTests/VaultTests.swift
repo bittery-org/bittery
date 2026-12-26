@@ -56,7 +56,9 @@ struct VaultTests {
 	}
 
 	@Test func onlyWhatThePersonHasReadIsDeleted() async {
-		let core = VaultCore([.failed(RuntimeError(code: .vaultHasChanged, message: ""))])
+		let core = VaultCore([
+			.failed(RuntimeError(code: .vaultHasChanged, message: "")), .succeeded(.vaultDeletionAccepted(operationId: "1", replicaRevision: "1", vaultId: "haus")),
+		])
 		let deeds = deeds(core)
 		#expect(await !deeds.delete(vault(), VaultDeeds.Goes(items: 2, trashed: 3)))
 		#expect(await deeds.delete(vault(), VaultDeeds.Goes(items: 4, trashed: 3)))
