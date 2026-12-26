@@ -5,9 +5,7 @@
 //! nobody can open; the person revokes it and creates another.
 use super::attachment::item_and_vault;
 use super::create::{item_plaintext, require_storable_item, ZeroizingJsonValue};
-use super::foreground_server::{
-    AttemptFuture, ForegroundServerErrors, ForegroundServerFlow, ServerCommandAttempt,
-};
+use super::foreground_server::{AttemptFuture, ForegroundServerFlow, ServerCommandAttempt};
 use super::item_content::{decode_item_plaintext, decrypt_item, SealedItem};
 use super::vault_key::VaultKeyMaterial;
 use super::*;
@@ -25,10 +23,7 @@ use bittery_crypto_core::{decrypt, encrypt, generate_encryption_key, EncryptedDa
 use serde::Serialize;
 use sha2::Digest;
 
-const ERRORS: ForegroundServerErrors = ForegroundServerErrors {
-    authentication_required,
-    unreachable: RuntimeErrorCode::ConnectionRequired,
-};
+const UNREACHABLE: RuntimeErrorCode = RuntimeErrorCode::ConnectionRequired;
 
 /// The first one, and two more when no answer comes.
 const ATTEMPTS: usize = 3;
@@ -82,9 +77,14 @@ impl Runtime {
     ) -> Result<RuntimeResponse, RuntimeError> {
         validate_share_draft(&draft)?;
         let of_the_item = |change: &OperationRecord| change.changes_item(&item_id);
-        let flow =
-            ForegroundServerFlow::open_after(self, &account_id, of_the_item, &cancellation, ERRORS)
-                .await?;
+        let flow = ForegroundServerFlow::open_after(
+            self,
+            &account_id,
+            of_the_item,
+            &cancellation,
+            UNREACHABLE,
+        )
+        .await?;
         let is_empty = !draft.include_one_time_secret
             && flow.expected.item(&item_id).is_some_and(is_only_a_secret);
         if is_empty {
@@ -363,11 +363,4 @@ fn build_shared_payload(
         serde_json::Value::String(category.into()),
     );
     Ok(serde_json::Value::Object(shared))
-}
-
-fn authentication_required() -> RuntimeError {
-    RuntimeError::new(
-        RuntimeErrorCode::AuthenticationRequired,
-        "Creating a share link requires an unlocked Account and Session",
-    )
 }

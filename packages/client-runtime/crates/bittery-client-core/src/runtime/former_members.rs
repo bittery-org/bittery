@@ -12,14 +12,11 @@ use crate::{
     replica::FormerMemberRecord,
     PublicLoginItemData,
 };
-use foreground_server::{ForegroundServerErrors, ForegroundServerFlow};
+use foreground_server::ForegroundServerFlow;
 use std::collections::{BTreeMap, HashSet};
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 
-const ERRORS: ForegroundServerErrors = ForegroundServerErrors {
-    authentication_required,
-    unreachable: RuntimeErrorCode::ConnectionRequired,
-};
+const UNREACHABLE: RuntimeErrorCode = RuntimeErrorCode::ConnectionRequired;
 
 /// A Login of the list, with what a comparison needs.
 struct Login<'a> {
@@ -219,7 +216,8 @@ impl Runtime {
         cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
         require_identifier(&user_id)?;
-        let flow = ForegroundServerFlow::open(self, &account_id, &cancellation, ERRORS).await?;
+        let flow =
+            ForegroundServerFlow::open(self, &account_id, &cancellation, UNREACHABLE).await?;
         let is_noted = |vault: &&Arc<crate::replica::AuthorityVaultRecord>| {
             vault.former_members.iter().any(|it| it.user_id == user_id)
         };
@@ -233,11 +231,4 @@ impl Runtime {
         flow.refresh_authority().await;
         Ok(RuntimeResponse::FormerMemberHidden { user_id })
     }
-}
-
-fn authentication_required() -> RuntimeError {
-    RuntimeError::new(
-        RuntimeErrorCode::AuthenticationRequired,
-        "hiding a former Member requires an unlocked Account and Session",
-    )
 }

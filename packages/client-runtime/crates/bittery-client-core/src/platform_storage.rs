@@ -785,6 +785,10 @@ impl KeptSessionDocument {
             sealed,
         }
     }
+
+    fn validate(&self) -> Result<(), RuntimeError> {
+        require_version(self.version, "Kept Session")
+    }
 }
 
 impl CurrentSessionDocument {
@@ -1129,20 +1133,10 @@ pub(crate) struct PlatformStorageContract {
     response: PlatformStorageResponse,
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-#[async_trait]
+#[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
+#[cfg_attr(not(target_arch = "wasm32"), async_trait)]
 #[doc(hidden)]
-pub trait SerializedPlatformStorageExecutor: Send + Sync {
-    async fn invoke(
-        &self,
-        request_json: Zeroizing<String>,
-    ) -> Result<Zeroizing<String>, RuntimeError>;
-}
-
-#[cfg(target_arch = "wasm32")]
-#[async_trait(?Send)]
-#[doc(hidden)]
-pub trait SerializedPlatformStorageExecutor {
+pub trait SerializedPlatformStorageExecutor: crate::ports::HostPort {
     async fn invoke(
         &self,
         request_json: Zeroizing<String>,
@@ -1369,21 +1363,9 @@ impl PlatformStorage {
         account_id: &AccountId,
         incarnation: &Incarnation,
     ) -> Result<Option<AccountMetadataDocument>, RuntimeError> {
-        require_account_id(account_id)?;
-        require_incarnation(incarnation)?;
-        let expected = account_id.clone();
-        let expected_incarnation = incarnation.clone();
         self.load_document(
             PlatformStorageValue::AccountMetadata(account_id.clone(), incarnation.clone()),
-            move |value: &AccountMetadataDocument| {
-                value.validate()?;
-                require_matching_account(&expected, &value.account_id, "Account metadata")?;
-                require_matching_incarnation(
-                    &expected_incarnation,
-                    &value.incarnation,
-                    "Account metadata",
-                )
-            },
+            |value: &AccountMetadataDocument| value.validate_for(account_id, incarnation),
         )
         .await
     }
@@ -1439,21 +1421,9 @@ impl PlatformStorage {
         account_id: &AccountId,
         incarnation: &Incarnation,
     ) -> Result<Option<AccountMetadataDocument>, RuntimeError> {
-        require_account_id(account_id)?;
-        require_incarnation(incarnation)?;
-        let expected = account_id.clone();
-        let expected_incarnation = incarnation.clone();
         self.load_authentication_document(
             PlatformStorageValue::AccountMetadata(account_id.clone(), incarnation.clone()),
-            move |value: &AccountMetadataDocument| {
-                value.validate()?;
-                require_matching_account(&expected, &value.account_id, "Account metadata")?;
-                require_matching_incarnation(
-                    &expected_incarnation,
-                    &value.incarnation,
-                    "Account metadata",
-                )
-            },
+            |value: &AccountMetadataDocument| value.validate_for(account_id, incarnation),
         )
         .await
     }
@@ -1492,11 +1462,7 @@ impl PlatformStorage {
     ) -> Result<Option<BiometricUnlockDocument>, RuntimeError> {
         self.load_document(
             PlatformStorageValue::BiometricUnlock(account_id.clone(), incarnation.clone()),
-            |value: &BiometricUnlockDocument| {
-                value.validate()?;
-                require_matching_account(account_id, &value.account_id, "Biometric-unlock")?;
-                require_matching_incarnation(incarnation, &value.incarnation, "Biometric-unlock")
-            },
+            |value: &BiometricUnlockDocument| value.validate_for(account_id, incarnation),
         )
         .await
     }
@@ -1566,11 +1532,7 @@ impl PlatformStorage {
     ) -> Result<Option<KeptSessionDocument>, RuntimeError> {
         self.load_document(
             PlatformStorageValue::KeptSession(account_id.clone(), incarnation.clone()),
-            |value: &KeptSessionDocument| {
-                require_version(value.version, "Kept Session")?;
-                require_matching_account(account_id, &value.account_id, "Kept Session")?;
-                require_matching_incarnation(incarnation, &value.incarnation, "Kept Session")
-            },
+            |value: &KeptSessionDocument| value.validate_for(account_id, incarnation),
         )
         .await
     }
@@ -1580,21 +1542,9 @@ impl PlatformStorage {
         account_id: &AccountId,
         incarnation: &Incarnation,
     ) -> Result<Option<QuickUnlockDocument>, RuntimeError> {
-        require_account_id(account_id)?;
-        require_incarnation(incarnation)?;
-        let expected = account_id.clone();
-        let expected_incarnation = incarnation.clone();
         self.load_document(
             PlatformStorageValue::AccountQuickUnlock(account_id.clone(), incarnation.clone()),
-            move |value: &QuickUnlockDocument| {
-                value.validate()?;
-                require_matching_account(&expected, &value.account_id, "Quick-unlock")?;
-                require_matching_incarnation(
-                    &expected_incarnation,
-                    &value.incarnation,
-                    "Quick-unlock",
-                )
-            },
+            |value: &QuickUnlockDocument| value.validate_for(account_id, incarnation),
         )
         .await
     }
@@ -1604,21 +1554,9 @@ impl PlatformStorage {
         account_id: &AccountId,
         incarnation: &Incarnation,
     ) -> Result<Option<QuickUnlockDocument>, RuntimeError> {
-        require_account_id(account_id)?;
-        require_incarnation(incarnation)?;
-        let expected = account_id.clone();
-        let expected_incarnation = incarnation.clone();
         self.load_authentication_document(
             PlatformStorageValue::AccountQuickUnlock(account_id.clone(), incarnation.clone()),
-            move |value: &QuickUnlockDocument| {
-                value.validate()?;
-                require_matching_account(&expected, &value.account_id, "Quick-unlock")?;
-                require_matching_incarnation(
-                    &expected_incarnation,
-                    &value.incarnation,
-                    "Quick-unlock",
-                )
-            },
+            |value: &QuickUnlockDocument| value.validate_for(account_id, incarnation),
         )
         .await
     }
@@ -1655,28 +1593,14 @@ impl PlatformStorage {
         account_id: &AccountId,
         incarnation: &Incarnation,
     ) -> Result<Option<CurrentSessionDocument>, RuntimeError> {
-        require_account_id(account_id)?;
-        require_incarnation(incarnation)?;
-        let expected = account_id.clone();
-        let expected_incarnation = incarnation.clone();
-        let document = self
-            .load_document(
-                PlatformStorageValue::CurrentSessionCredentials(
-                    account_id.clone(),
-                    incarnation.clone(),
-                ),
-                move |value: &CurrentSessionDocument| {
-                    value.validate()?;
-                    require_matching_account(&expected, &value.account_id, "Current Session")?;
-                    require_matching_incarnation(
-                        &expected_incarnation,
-                        &value.incarnation,
-                        "Current Session",
-                    )
-                },
-            )
-            .await?;
-        Ok(document)
+        self.load_document(
+            PlatformStorageValue::CurrentSessionCredentials(
+                account_id.clone(),
+                incarnation.clone(),
+            ),
+            |value: &CurrentSessionDocument| value.validate_for(account_id, incarnation),
+        )
+        .await
     }
 
     pub(crate) async fn store_current_session(
@@ -1815,31 +1739,35 @@ impl PlatformStorage {
     }
 }
 
-fn require_matching_account(
-    requested: &AccountId,
-    stored: &AccountId,
-    document: &str,
-) -> Result<(), RuntimeError> {
-    if requested != stored {
-        return Err(RuntimeError::invariant(format!(
-            "{document} belongs to another Account"
-        )));
-    }
-    Ok(())
+/// A document of another sign-in never counts, wherever it was found.
+macro_rules! belongs_to_a_sign_in {
+    ($($document:ty: $name:literal),* $(,)?) => {$(
+        impl $document {
+            fn validate_for(
+                &self,
+                account_id: &AccountId,
+                incarnation: &Incarnation,
+            ) -> Result<(), RuntimeError> {
+                self.validate()?;
+                if (&self.account_id, &self.incarnation) != (account_id, incarnation) {
+                    return Err(RuntimeError::invariant(concat!(
+                        $name,
+                        " belongs to another sign-in"
+                    )));
+                }
+                Ok(())
+            }
+        }
+    )*};
 }
 
-fn require_matching_incarnation(
-    requested: &Incarnation,
-    stored: &Incarnation,
-    document: &str,
-) -> Result<(), RuntimeError> {
-    if requested != stored {
-        return Err(RuntimeError::invariant(format!(
-            "{document} belongs to another Account incarnation"
-        )));
-    }
-    Ok(())
-}
+belongs_to_a_sign_in!(
+    AccountMetadataDocument: "Account metadata",
+    BiometricUnlockDocument: "Biometric-unlock",
+    QuickUnlockDocument: "Quick-unlock",
+    CurrentSessionDocument: "Current Session",
+    KeptSessionDocument: "Kept Session",
+);
 
 fn unavailable_quick_unlock_material() -> RuntimeError {
     RuntimeError::new(

@@ -34,7 +34,7 @@ pub(crate) use rotation::RotationRoute;
 pub(crate) use success_command::AccountPageCommand;
 pub(crate) use team_admin::{AuditEventsFilter, TeamAdminMutationRoute};
 use team_page::{refused_server_answer, server_problem};
-pub(crate) use team_page::{TeamPageHttpAnswer, TeamPageHttpPage, TeamPageHttpRoute};
+pub(crate) use team_page::{ServerList, TeamPageHttpAnswer, TeamPageHttpPage, TeamPageHttpRoute};
 
 const SMALL_AUTH_RESPONSE_BYTES: u32 = 64 * 1024;
 // One grant contains one bounded Attachment authority document and one invocation-scoped signed
@@ -1883,58 +1883,34 @@ fn is_event_stream(headers: &[HttpHeader]) -> bool {
 }
 
 fn require_json_content_type(headers: &[HttpHeader]) -> Result<(), RuntimeError> {
-    let mut values = headers
-        .iter()
-        .filter(|header| header.name.eq_ignore_ascii_case("content-type"));
-    let Some(value) = values.next() else {
-        return Err(authentication_failure(
-            "Authentication Server response is not JSON",
-        ));
-    };
-    if values.next().is_some() {
-        return Err(authentication_failure(
-            "Authentication Server response has ambiguous content type",
-        ));
+    if has_media_type(headers, "application/json") {
+        return Ok(());
     }
-    let mut parts = value.value.split(';');
-    if !parts
-        .next()
-        .is_some_and(|media_type| media_type.trim().eq_ignore_ascii_case("application/json"))
-        || parts.any(|parameter| !parameter.trim().eq_ignore_ascii_case("charset=utf-8"))
-    {
-        return Err(authentication_failure(
-            "Authentication Server response is not JSON",
-        ));
-    }
-    Ok(())
+    Err(authentication_failure("Server response is not JSON"))
 }
 
 fn require_problem_json_content_type(headers: &[HttpHeader]) -> Result<(), RuntimeError> {
+    if has_media_type(headers, "application/problem+json") {
+        return Ok(());
+    }
+    Err(authentication_failure(
+        "Server problem is not Problem Details JSON",
+    ))
+}
+
+/// Whether the answer names exactly this type, once, and no other encoding than UTF-8.
+fn has_media_type(headers: &[HttpHeader], expected: &str) -> bool {
     let mut values = headers
         .iter()
         .filter(|header| header.name.eq_ignore_ascii_case("content-type"));
-    let Some(value) = values.next() else {
-        return Err(authentication_failure(
-            "Server problem is not Problem Details JSON",
-        ));
+    let (Some(value), None) = (values.next(), values.next()) else {
+        return false;
     };
-    if values.next().is_some() {
-        return Err(authentication_failure(
-            "Server problem has an ambiguous content type",
-        ));
-    }
-    let mut parts = value.value.split(';');
-    if !parts.next().is_some_and(|media_type| {
-        media_type
-            .trim()
-            .eq_ignore_ascii_case("application/problem+json")
-    }) || parts.any(|parameter| !parameter.trim().eq_ignore_ascii_case("charset=utf-8"))
-    {
-        return Err(authentication_failure(
-            "Server problem is not Problem Details JSON",
-        ));
-    }
-    Ok(())
+    let mut parts = value.value.split(';').map(str::trim);
+    parts
+        .next()
+        .is_some_and(|media_type| media_type.eq_ignore_ascii_case(expected))
+        && parts.all(|parameter| parameter.eq_ignore_ascii_case("charset=utf-8"))
 }
 
 fn next_cursor(

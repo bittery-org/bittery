@@ -16,7 +16,7 @@ use crate::{
     },
     ItemDraft,
 };
-use bittery_crypto_core::{encrypt_with_aad, AadContext};
+use bittery_crypto_core::{encrypt_with_aad, AadContext, EncryptedData};
 use sha2::{Digest, Sha256};
 use std::sync::LazyLock;
 use zeroize::{Zeroize, Zeroizing};
@@ -534,14 +534,7 @@ impl Runtime {
                     {
                         let mut draft = versions::with_the_rest_of(theirs, &draft, accepted_at);
                         remove_passkeys(&mut draft, &removed_passkeys);
-                        let draft = Box::new(draft);
-                        match target_vault_id {
-                            Some(target_vault_id) => ExistingItemIntent::Move {
-                                target_vault_id,
-                                content: Some(draft),
-                            },
-                            None => ExistingItemIntent::PrivateUpdate { draft },
-                        }
+                        new_content(Box::new(draft), target_vault_id)
                     }
                     // Nothing of the current Item may be overwritten, and nothing the person typed may
                     // get lost.
@@ -652,20 +645,16 @@ impl Runtime {
                     draft: Box::new(ItemDraft::Login(login)),
                 }
             }
-            // One change, so nobody in the Vault that it leaves ever gets the new content.
             ExistingItemIntent::Update {
                 mut draft,
                 removed_passkeys,
-                target_vault_id: Some(target_vault_id),
+                target_vault_id,
                 ..
             } => {
                 let stored =
                     open_current(state, master_unlock_key, source_vault, item, content_key)?;
                 complete_form(&mut draft, &stored, item, &removed_passkeys, accepted_at)?;
-                ExistingItemIntent::Move {
-                    target_vault_id,
-                    content: Some(draft),
-                }
+                new_content(draft, target_vault_id)
             }
             other => other,
         };
@@ -700,19 +689,6 @@ impl Runtime {
                 content: Some(_), ..
             } => vec![item.vault_id.clone()],
             _ => Vec::new(),
-        };
-        let intent = match intent {
-            ExistingItemIntent::Update {
-                mut draft,
-                removed_passkeys,
-                ..
-            } => {
-                let stored =
-                    open_current(state, master_unlock_key, source_vault, item, content_key)?;
-                complete_form(&mut draft, &stored, item, &removed_passkeys, accepted_at)?;
-                ExistingItemIntent::PrivateUpdate { draft }
-            }
-            other => other,
         };
         let (kind, method, path, mut headers, body, operation_vault_id) = match intent {
             ExistingItemIntent::PrivateUpdate { draft } => {
@@ -928,11 +904,22 @@ impl Runtime {
     }
 }
 
+/// One change also when the Item moves, so nobody in the Vault that it leaves ever gets the new content.
+fn new_content(draft: Box<ItemDraft>, target_vault_id: Option<String>) -> ExistingItemIntent {
+    match target_vault_id {
+        Some(target_vault_id) => ExistingItemIntent::Move {
+            target_vault_id,
+            content: Some(draft),
+        },
+        None => ExistingItemIntent::PrivateUpdate { draft },
+    }
+}
+
 fn require_same_category(
     draft: &ItemDraft,
     item: &AuthorityItemRecord,
 ) -> Result<(), RuntimeError> {
-    if authority_item_category(draft.category()) != item.category {
+    if AuthorityItemCategory::from(server_item_category(draft.category())) != item.category {
         return Err(RuntimeError::invariant(
             "an Item update cannot change its category",
         ));
@@ -1032,7 +1019,7 @@ fn keep_refused_form(
             vault_id: vault_id.to_owned(),
         },
         overlay: Some(ItemOverlay {
-            category: authority_item_category(draft.category()),
+            category: AuthorityItemCategory::from(server_item_category(draft.category())),
             encrypted_data: sealed.ciphertext,
             encryption_iv: sealed.iv,
             encryption_algorithm: sealed.algorithm,
@@ -1088,6 +1075,29 @@ pub(super) fn writable_vault<'a>(
     Ok(vault)
 }
 
+/// Seals what a new Item says. It opens only for this Vault and this ID.
+pub(super) fn seal_new_item(
+    state: &AccountState,
+    vault_key: &[u8],
+    (vault_id, item_id): (&str, &str),
+    draft: &ItemDraft,
+) -> Result<EncryptedData, RuntimeError> {
+    let plaintext = item_plaintext(draft)
+        .map(Zeroizing::new)
+        .map_err(|_| RuntimeError::invariant("the Item draft could not be serialized"))?;
+    let scope = AadContext {
+        vault_id: vault_id.to_owned(),
+        entity_id: item_id.to_owned(),
+        entity_type: "item".into(),
+        version: CREATE_ITEM_ENCRYPTION_VERSION as u64,
+        user_id: state.user_id.clone(),
+    };
+    let sealed = encrypt_with_aad(&plaintext, vault_key, &scope)
+        .map_err(|_| RuntimeError::invariant("the Item draft could not be encrypted"))?;
+    require_storable_item(&sealed.ciphertext)?;
+    Ok(sealed)
+}
+
 /// Mints the final Item ID, seals the draft and builds the exact bytes that will be sent.
 pub(super) fn prepare_create(
     state: &AccountState,
@@ -1110,23 +1120,7 @@ pub(super) fn prepare_create_as(
 ) -> Result<OperationRecord, RuntimeError> {
     let vault = writable_vault(state, vault_id)?;
     let vault_key = sealing_key(state, vault, material)?;
-    let plaintext = Zeroizing::new(
-        item_plaintext(draft)
-            .map_err(|_| RuntimeError::invariant("the Item draft could not be serialized"))?,
-    );
-    let sealed = encrypt_with_aad(
-        &plaintext,
-        &vault_key,
-        &AadContext {
-            vault_id: vault_id.to_owned(),
-            entity_id: item_id.clone(),
-            entity_type: "item".into(),
-            version: CREATE_ITEM_ENCRYPTION_VERSION as u64,
-            user_id: state.user_id.clone(),
-        },
-    )
-    .map_err(|_| RuntimeError::invariant("the Item draft could not be encrypted"))?;
-    require_storable_item(&sealed.ciphertext)?;
+    let sealed = seal_new_item(state, &vault_key, (vault_id, &item_id), draft)?;
     let body = serde_json::to_vec(&CreateItemBody {
         vault_key_version: vault.key_version,
         category: server_item_category(draft.category()),
@@ -1153,7 +1147,7 @@ pub(super) fn prepare_create_as(
             vault_id: vault_id.to_owned(),
         },
         overlay: Some(ItemOverlay {
-            category: authority_item_category(draft.category()),
+            category: AuthorityItemCategory::from(server_item_category(draft.category())),
             encrypted_data: sealed.ciphertext,
             encryption_iv: sealed.iv,
             encryption_algorithm: sealed.algorithm,
@@ -1203,16 +1197,6 @@ pub(super) fn item_plaintext(draft: &ItemDraft) -> Result<String, serde_json::Er
         ItemDraft::CreditCard(value) => serde_json::to_string(value),
         ItemDraft::Identity(value) => serde_json::to_string(value),
         ItemDraft::Authenticator(value) => serde_json::to_string(value),
-    }
-}
-
-fn authority_item_category(category: crate::ItemCategory) -> AuthorityItemCategory {
-    match category {
-        crate::ItemCategory::Login => AuthorityItemCategory::Login,
-        crate::ItemCategory::SecureNote => AuthorityItemCategory::SecureNote,
-        crate::ItemCategory::CreditCard => AuthorityItemCategory::CreditCard,
-        crate::ItemCategory::Identity => AuthorityItemCategory::Identity,
-        crate::ItemCategory::Authenticator => AuthorityItemCategory::Totp,
     }
 }
 

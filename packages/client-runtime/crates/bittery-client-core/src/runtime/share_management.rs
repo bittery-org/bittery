@@ -2,7 +2,7 @@
 //!
 //! These are online requests and no accepted work. A link counts as revoked only when the Server says
 //! so, and nothing here repeats a request whose answer is unclear.
-use super::foreground_server::{ForegroundServerErrors, ForegroundServerFlow};
+use super::foreground_server::ForegroundServerFlow;
 use super::*;
 use crate::{
     protocol::{OwnShareLink, ShareAccessLog, ShareLinkSummary, SharedItemName},
@@ -10,10 +10,7 @@ use crate::{
 };
 use std::collections::HashSet;
 
-const ERRORS: ForegroundServerErrors = ForegroundServerErrors {
-    authentication_required,
-    unreachable: RuntimeErrorCode::RetryableTransport,
-};
+const UNREACHABLE: RuntimeErrorCode = RuntimeErrorCode::RetryableTransport;
 
 impl Runtime {
     pub(super) async fn manage_share(
@@ -22,7 +19,8 @@ impl Runtime {
         cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
         let account_id = request.account_id().expect("it is about an Item").clone();
-        let flow = ForegroundServerFlow::open(self, &account_id, &cancellation, ERRORS).await?;
+        let flow =
+            ForegroundServerFlow::open(self, &account_id, &cancellation, UNREACHABLE).await?;
         match request {
             RuntimeRequest::ListItemShareLinks { item_id, .. } => {
                 let answer = flow.share_links(&item_id).await?;
@@ -86,8 +84,9 @@ impl ForegroundServerFlow<'_> {
 
     /// The Server names Items, and only this Device knows what they are called.
     async fn own_share_links(&self) -> Result<Vec<OwnShareLink>, RuntimeError> {
-        let kind = super::team_page::TeamPageListKind::OwnShareLinks;
-        let links: Vec<server_contract::ShareLinkListEntryResponse> = self.pages("", kind).await?;
+        let links: Vec<server_contract::ShareLinkListEntryResponse> = self
+            .pages(crate::auth_http::ServerList::OwnShareLinks)
+            .await?;
         let shown = self.session.shown();
         let state = shown.state.as_ref();
         let name = |item_id: &str| {
@@ -152,13 +151,6 @@ fn unconfirmed() -> RuntimeError {
     RuntimeError::new(
         RuntimeErrorCode::RetryableTransport,
         "Share management could not be confirmed",
-    )
-}
-
-fn authentication_required() -> RuntimeError {
-    RuntimeError::new(
-        RuntimeErrorCode::AuthenticationRequired,
-        "Share management requires an unlocked Account and Session",
     )
 }
 

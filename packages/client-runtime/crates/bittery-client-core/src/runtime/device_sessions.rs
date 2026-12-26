@@ -2,21 +2,19 @@
 //!
 //! Nothing here is queued. An unreachable Server is `ConnectionRequired`, and Core never
 //! revokes the Session it holds for the Account: `SignOut` stays that Session's only exit.
-use super::foreground_server::{
-    AttemptFuture, ForegroundServerErrors, ForegroundServerFlow, ServerCommandAttempt,
-};
-use super::team_page::TeamPageListKind;
+use super::foreground_server::{AttemptFuture, ForegroundServerFlow, ServerCommandAttempt};
 use super::*;
-use crate::{auth_http::DeviceSessionMutation, protocol::DeviceSession, server_contract};
+use crate::{
+    auth_http::{DeviceSessionMutation, ServerList},
+    protocol::DeviceSession,
+    server_contract,
+};
 use std::collections::HashSet;
 
 /// The Server's own bound on a device name, in bytes after trimming.
 const MAX_DEVICE_NAME_BYTES: usize = 100;
 
-const ERRORS: ForegroundServerErrors = ForegroundServerErrors {
-    authentication_required: device_session_authentication_required,
-    unreachable: RuntimeErrorCode::ConnectionRequired,
-};
+const UNREACHABLE: RuntimeErrorCode = RuntimeErrorCode::ConnectionRequired;
 
 impl Runtime {
     pub(super) async fn request_device_sessions(
@@ -28,7 +26,8 @@ impl Runtime {
             .account_id()
             .expect("Device Session requests are Account scoped")
             .clone();
-        let mut flow = ForegroundServerFlow::open(self, &account_id, &cancellation, ERRORS).await?;
+        let mut flow =
+            ForegroundServerFlow::open(self, &account_id, &cancellation, UNREACHABLE).await?;
         match request {
             RuntimeRequest::ReadDeviceSessions { .. } => {
                 let sessions = list(&mut flow).await?;
@@ -51,7 +50,7 @@ impl Runtime {
 /// Core holds for this Account, so a host can never unmark the Session it runs on.
 async fn list(flow: &mut ForegroundServerFlow<'_>) -> Result<Vec<DeviceSession>, RuntimeError> {
     let entries: Vec<server_contract::SessionResponse> =
-        flow.pages("", TeamPageListKind::DeviceSessions).await?;
+        flow.pages(ServerList::DeviceSessions).await?;
     let own = flow.session().await?.session_id.clone();
     let mut seen = HashSet::new();
     entries
@@ -176,13 +175,6 @@ impl ServerCommandAttempt for DeviceSessionMutation<'_> {
 /// Whether `session_id` is the Session Core holds for this Account.
 async fn holds(flow: &ForegroundServerFlow<'_>, session_id: &str) -> Result<bool, RuntimeError> {
     Ok(flow.session().await?.session_id.as_deref() == Some(session_id))
-}
-
-fn device_session_authentication_required() -> RuntimeError {
-    RuntimeError::new(
-        RuntimeErrorCode::AuthenticationRequired,
-        "Device Sessions require an unlocked Account and Session",
-    )
 }
 
 fn device_session_authority_missing() -> RuntimeError {

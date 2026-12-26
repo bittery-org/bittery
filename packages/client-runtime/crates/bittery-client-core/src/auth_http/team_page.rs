@@ -8,15 +8,38 @@ pub(crate) enum TeamPageHttpRoute<'a> {
     User,
     CurrentTeam,
     Details(&'a str),
-    Members(&'a str, Option<&'a str>),
-    Invitations(&'a str, Option<&'a str>),
-    LockedAccounts(&'a str, Option<&'a str>),
-    MyInvitations(Option<&'a str>),
-    DeviceSessions(Option<&'a str>),
-    OwnShareLinks(Option<&'a str>),
+    /// One page of a list, from this cursor on.
+    Page(ServerList<'a>, Option<&'a str>),
     MemberAccess(&'a str, &'a str),
     ServerAddress,
     AuditEvents(AuditEventsFilter<'a>, Option<&'a str>, u32),
+}
+
+/// What the Server hands out in pages.
+#[derive(Clone, Copy)]
+pub(crate) enum ServerList<'a> {
+    /// Of the Team with this ID, like the next two.
+    Members(&'a str),
+    Invitations(&'a str),
+    LockedAccounts(&'a str),
+    MyInvitations,
+    DeviceSessions,
+    OwnShareLinks,
+}
+
+impl ServerList<'_> {
+    fn path(&self) -> Vec<&str> {
+        match *self {
+            Self::Members(team_id) => vec!["api", "v1", "teams", team_id, "members"],
+            Self::Invitations(team_id) => vec!["api", "v1", "teams", team_id, "invitations"],
+            Self::LockedAccounts(team_id) => {
+                vec!["api", "v1", "teams", team_id, "locked-accounts"]
+            }
+            Self::MyInvitations => vec!["api", "v1", "users", "me", "team-invitations"],
+            Self::DeviceSessions => vec!["api", "v1", "sessions"],
+            Self::OwnShareLinks => vec!["api", "v1", "share-links"],
+        }
+    }
 }
 
 pub(crate) enum TeamPageHttpAnswer<T> {
@@ -51,32 +74,7 @@ impl AuthHttpClient<'_> {
             TeamPageHttpRoute::Details(id) => {
                 (self.endpoint(&["api", "v1", "teams", id])?, false, None)
             }
-            TeamPageHttpRoute::Members(id, cursor) => (
-                self.endpoint(&["api", "v1", "teams", id, "members"])?,
-                false,
-                cursor,
-            ),
-            TeamPageHttpRoute::Invitations(id, cursor) => (
-                self.endpoint(&["api", "v1", "teams", id, "invitations"])?,
-                false,
-                cursor,
-            ),
-            TeamPageHttpRoute::LockedAccounts(id, cursor) => (
-                self.endpoint(&["api", "v1", "teams", id, "locked-accounts"])?,
-                false,
-                cursor,
-            ),
-            TeamPageHttpRoute::MyInvitations(cursor) => (
-                self.endpoint(&["api", "v1", "users", "me", "team-invitations"])?,
-                false,
-                cursor,
-            ),
-            TeamPageHttpRoute::DeviceSessions(cursor) => {
-                (self.endpoint(&["api", "v1", "sessions"])?, false, cursor)
-            }
-            TeamPageHttpRoute::OwnShareLinks(cursor) => {
-                (self.endpoint(&["api", "v1", "share-links"])?, false, cursor)
-            }
+            TeamPageHttpRoute::Page(list, cursor) => (self.endpoint(&list.path())?, false, cursor),
             TeamPageHttpRoute::MemberAccess(team_id, user_id) => (
                 self.endpoint(&["api", "v1", "teams", team_id, "members", user_id, "access"])?,
                 false,

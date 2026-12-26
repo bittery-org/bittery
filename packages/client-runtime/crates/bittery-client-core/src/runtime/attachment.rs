@@ -4,7 +4,7 @@
 //! of a file outlives the Session. The host gives the file along with the request, or takes it with
 //! the answer.
 use super::changes::AccountScope;
-use super::foreground_server::{ForegroundServerErrors, ForegroundServerFlow};
+use super::foreground_server::ForegroundServerFlow;
 use super::session::ended_meanwhile;
 use super::vault_key::{sealing_key, unwrap_vault_key, SealingKey, VaultKeyMaterial};
 use super::*;
@@ -98,10 +98,7 @@ pub enum ObjectUploadOutcome {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TransferFailed;
 
-const ERRORS: ForegroundServerErrors = ForegroundServerErrors {
-    authentication_required,
-    unreachable: RuntimeErrorCode::RetryableTransport,
-};
+const UNREACHABLE: RuntimeErrorCode = RuntimeErrorCode::RetryableTransport;
 
 pub(super) struct Upload {
     pub(super) account_id: AccountId,
@@ -131,13 +128,16 @@ impl Runtime {
             return Err(sink_missing());
         };
         let storage = self.object_storage()?;
-        let flow = ForegroundServerFlow::open(self, &account_id, &cancellation, ERRORS).await?;
+        let flow =
+            ForegroundServerFlow::open(self, &account_id, &cancellation, UNREACHABLE).await?;
         let (source, vault) = attachment_and_vault(&flow.expected, &attachment_id)?;
         let key = unwrap_vault_key(&vault, &flow.expected.user_id, &flow.session.keys)
             .map_err(|error| RuntimeError::invariant(&error.message))?;
         let key = open_attachment_key(&key, &source)?;
         let url = download_address(&flow, &source).await?;
-        let most = attachment_response_bound(source.file_size)?;
+        let file_size = u64::try_from(source.file_size)
+            .map_err(|_| size_rejected("Attachment size authority is invalid"))?;
+        let most = sealed_size(file_size)?;
         let mut checked = Arriving::open(self, &*storage, &url, most).await?;
         let mut scanner = AttachmentEnvelopeScanner::new();
         while let Some(content) = checked.next().await? {
@@ -159,7 +159,7 @@ impl Runtime {
         let mut opened = OpenedFile {
             target: &mut **target,
             bytes: 0,
-            expected: source.file_size as u64,
+            expected: file_size,
         };
         let not_authentic = |_| retryable("Attachment ciphertext authentication failed");
         // On a slow line the first address is over by now.
@@ -190,7 +190,7 @@ impl Runtime {
         file: &mut Option<RequestFile>,
         cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
-        upload.validate()?;
+        let sealed_bytes = upload.validate()?;
         let Some(RequestFile::Source(source)) = file else {
             return Err(RuntimeError::new(
                 RuntimeErrorCode::SourceFailure,
@@ -200,9 +200,14 @@ impl Runtime {
         let storage = self.object_storage()?;
         let (account_id, item_id) = (&upload.account_id, &upload.item_id);
         let of_the_item = |change: &OperationRecord| change.changes_item(item_id);
-        let flow =
-            ForegroundServerFlow::open_after(self, account_id, of_the_item, &cancellation, ERRORS)
-                .await?;
+        let flow = ForegroundServerFlow::open_after(
+            self,
+            account_id,
+            of_the_item,
+            &cancellation,
+            UNREACHABLE,
+        )
+        .await?;
         let mut target = UploadTarget::of(&flow, &upload)?;
         let file_size = i32::try_from(upload.file_size)
             .map_err(|_| size_rejected("Attachment plaintext is too large"))?;
@@ -249,7 +254,6 @@ impl Runtime {
         }
 
         let user_id = &flow.expected.user_id;
-        let envelope_bytes = encrypted_attachment_storage_size(upload.file_size)?;
         let scope = AttachmentBlobScope::new(
             target.vault.id.clone(),
             grant.attachment_id.clone(),
@@ -287,7 +291,7 @@ impl Runtime {
         let finish = encryptor
             .finish()
             .map_err(|_| RuntimeError::invariant("Attachment blob encryption failed"))?;
-        if finish.byte_length != envelope_bytes || finish.plaintext_length != upload.file_size {
+        if finish.byte_length != sealed_bytes || finish.plaintext_length != upload.file_size {
             return Err(RuntimeError::invariant(
                 "Attachment encrypted size is inconsistent",
             ));
@@ -295,7 +299,7 @@ impl Runtime {
         sending.write(&finish.final_chunk).await.map_err(failed)?;
         let finished = within(
             self.http_transport.timer(),
-            upload_ms(envelope_bytes),
+            upload_ms(sealed_bytes),
             sending.finish(),
         );
         let finished = finished.await;
@@ -371,9 +375,14 @@ impl Runtime {
         let state = self.require_snapshot(&account_id)?;
         let item_id = attachment_and_vault(&state, &attachment_id)?.0.item_id;
         let of_the_item = |change: &OperationRecord| change.changes_item(&item_id);
-        let flow =
-            ForegroundServerFlow::open_after(self, &account_id, of_the_item, &cancellation, ERRORS)
-                .await?;
+        let flow = ForegroundServerFlow::open_after(
+            self,
+            &account_id,
+            of_the_item,
+            &cancellation,
+            UNREACHABLE,
+        )
+        .await?;
         let (file, vault) = changeable_attachment(&flow.expected, &attachment_id)?;
         require_place(&vault, vault_id.as_deref())?;
         let answer = flow.answered(|token| {
@@ -410,9 +419,14 @@ impl Runtime {
             .lock(&(account_id.clone(), item_id.clone()))
             .await;
         let of_the_item = |change: &OperationRecord| change.changes_item(&item_id);
-        let flow =
-            ForegroundServerFlow::open_after(self, &account_id, of_the_item, &cancellation, ERRORS)
-                .await?;
+        let flow = ForegroundServerFlow::open_after(
+            self,
+            &account_id,
+            of_the_item,
+            &cancellation,
+            UNREACHABLE,
+        )
+        .await?;
         let keys = &flow.session.keys;
         let (mut file, mut vault) = changeable_attachment(&flow.expected, &attachment_id)?;
         require_place(&vault, vault_id.as_deref())?;
@@ -673,31 +687,28 @@ impl UploadTarget {
 }
 
 impl Upload {
-    fn validate(&self) -> Result<(), RuntimeError> {
+    /// Answers how many bytes the Server will store.
+    fn validate(&self) -> Result<u64, RuntimeError> {
         validate_name(&self.name)?;
         if self.content_type.trim().is_empty() || self.content_type.len() > 255 {
             return Err(size_rejected("Attachment content type is invalid"));
         }
         // The Server counts the encrypted size in the same way, so nobody has to ask it first.
-        let sealed = encrypted_attachment_storage_size(self.file_size)?;
+        let sealed = sealed_size(self.file_size)?;
         if self.file_size == 0 || sealed > i32::MAX as u64 {
             return Err(size_rejected("Attachment size is invalid"));
         }
-        Ok(())
+        Ok(sealed)
     }
 }
 
-fn encrypted_attachment_storage_size(file_size: u64) -> Result<u64, RuntimeError> {
-    let b64 = |length: u64| length.checked_add(2).map(|value| value / 3 * 4);
-    let plaintext = b64(file_size).ok_or_else(|| size_rejected("Attachment is too large"))?;
-    let ciphertext = b64(plaintext
-        .checked_add(16)
-        .ok_or_else(|| size_rejected("Attachment is too large"))?)
-    .ok_or_else(|| size_rejected("Attachment is too large"))?;
-    40_u64
-        .checked_add(ciphertext)
-        .and_then(|value| value.checked_add(16))
-        .and_then(|value| value.checked_add(14))
+/// How long the envelope of a file of this size is: Base64 of the sealed Base64 of its content, with the tag of
+/// 16 bytes in between, and 70 characters around it.
+fn sealed_size(file_size: u64) -> Result<u64, RuntimeError> {
+    let base64 = |length: u64| length.div_ceil(3).checked_mul(4);
+    base64(file_size)
+        .and_then(|content| base64(content.checked_add(16)?))
+        .and_then(|content| content.checked_add(70))
         .ok_or_else(|| size_rejected("Attachment is too large"))
 }
 
@@ -1041,31 +1052,6 @@ fn validate_download_grant(
     Ok(grant)
 }
 
-fn attachment_response_bound(file_size: i32) -> Result<u64, RuntimeError> {
-    let plaintext = u64::try_from(file_size)
-        .map_err(|_| size_rejected("Attachment size authority is invalid"))?;
-    let encoded_plaintext = base64_length(plaintext)?;
-    let ciphertext = encoded_plaintext
-        .checked_add(16)
-        .ok_or_else(|| size_rejected("Attachment size is too large"))?;
-    let encoded_ciphertext = base64_length(ciphertext)?;
-    let fixed = (r#"{"ciphertext":""#.len()
-        + r#"","iv":""#.len()
-        + 16
-        + r#"","algorithm":"AES-GCM-AAD-V1"}"#.len()) as u64;
-    encoded_ciphertext
-        .checked_add(fixed)
-        .ok_or_else(|| size_rejected("Attachment size is too large"))
-}
-
-fn base64_length(length: u64) -> Result<u64, RuntimeError> {
-    length
-        .checked_add(2)
-        .and_then(|value| value.checked_div(3))
-        .and_then(|groups| groups.checked_mul(4))
-        .ok_or_else(|| size_rejected("Attachment size is too large"))
-}
-
 pub(super) fn authority_attachment_from_dto(
     attachment: VaultAttachmentResponse,
 ) -> AuthorityAttachmentRecord {
@@ -1140,9 +1126,23 @@ fn sink_missing() -> RuntimeError {
     )
 }
 
-fn authentication_required() -> RuntimeError {
-    RuntimeError::new(
-        RuntimeErrorCode::AuthenticationRequired,
-        "Session is missing or expired",
-    )
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_sealed_file_is_as_long_as_its_size_says() {
+        for bytes in [0, 1, 2, 3, 4, 100, 30_001] {
+            let scope = AttachmentBlobScope::new("vault".into(), "file".into(), "user".into());
+            let mut encryptor = AttachmentBlobEncryptor::new([7; 32], scope).unwrap();
+            let mut sealed = encryptor.push(&vec![b'x'; bytes]).unwrap();
+            sealed.extend(encryptor.finish().unwrap().final_chunk);
+            assert_eq!(sealed.len() as u64, sealed_size(bytes as u64).unwrap());
+        }
+        assert!(sealed_size(i32::MAX as u64).is_ok());
+        for bytes in [u64::MAX, u64::MAX / 4 * 3, u64::MAX / 8 * 5] {
+            let refused = sealed_size(bytes).unwrap_err();
+            assert_eq!(refused.code, RuntimeErrorCode::SizeRejected);
+        }
+    }
 }

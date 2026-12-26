@@ -1167,7 +1167,7 @@ impl Runtime {
                 self.disable_travel_mode(account_id, master_password, cancelled())
                     .await
             }
-            // Everything else is about the Team.
+            // Everything else is for whoever manages the Team or a Vault.
             request => self.request_team_admin(request, cancelled()).await,
         }
     }

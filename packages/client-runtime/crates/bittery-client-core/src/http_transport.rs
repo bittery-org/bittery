@@ -238,16 +238,9 @@ pub(crate) struct HttpTransportContract {
     stream_response: stream::HttpStreamResponse,
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-#[async_trait]
-pub trait SerializedHttpExecutor: Send + Sync {
-    async fn invoke(&self, request_json: Zeroizing<String>) -> Result<String, RuntimeError>;
-    fn cancel(&self, dispatch_id: &str);
-}
-
-#[cfg(target_arch = "wasm32")]
-#[async_trait(?Send)]
-pub trait SerializedHttpExecutor {
+#[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
+#[cfg_attr(not(target_arch = "wasm32"), async_trait)]
+pub trait SerializedHttpExecutor: crate::ports::HostPort {
     async fn invoke(&self, request_json: Zeroizing<String>) -> Result<String, RuntimeError>;
     fn cancel(&self, dispatch_id: &str);
 }

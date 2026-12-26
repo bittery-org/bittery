@@ -7,9 +7,7 @@ use super::changes::AccountScope;
 use super::vault_key::VaultKeyMaterial;
 use super::*;
 use crate::{
-    authentication_installation::{
-        keys_on_server, prepare_authenticated_installation, PreparedAuthenticatedInstallation,
-    },
+    authentication_installation::{prepare_authenticated_installation, PreparedSignIn},
     platform_storage::{
         AccountMetadataDocument, BiometricUnlockDocument, CurrentSessionDocument,
         PendingAccountInstallIntent, QuickUnlockDocument,
@@ -112,7 +110,6 @@ impl Runtime {
                 }
                 None => Ok(None),
             };
-            let keys_on_server = keys_on_server(&verified);
             let prepared = prepare_authenticated_installation(
                 verified,
                 evidence,
@@ -123,8 +120,9 @@ impl Runtime {
                 matches!(biometric_unlock, Ok(Some(_))),
                 &*self.clock,
             )?;
-            let PreparedAuthenticatedInstallation {
+            let PreparedSignIn {
                 travel_policy,
+                keys_on_server,
                 metadata,
                 quick_unlock,
                 biometric_unlock,

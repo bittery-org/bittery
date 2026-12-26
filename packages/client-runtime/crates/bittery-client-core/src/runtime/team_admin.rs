@@ -7,10 +7,8 @@
 //! `ConnectionRequired`, and a command is never queued. A command's effect on Vault access
 //! reaches the Replica through normal Sync; nothing here writes the Replica.
 use super::audit_log::{audit_log_request, read_audit_log};
-use super::foreground_server::{
-    AttemptFuture, ForegroundServerErrors, ForegroundServerFlow, ServerCommandAttempt,
-};
-use super::team_page::{team_details, team_members, TeamPageListKind};
+use super::foreground_server::{AttemptFuture, ForegroundServerFlow, ServerCommandAttempt};
+use super::team_page::{team_details, team_members};
 use super::*;
 use crate::{
     auth_http::{AccountPageCommand, TeamAdminMutationRoute, TeamPageHttpRoute},
@@ -22,10 +20,7 @@ use crate::{
 };
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 
-const ERRORS: ForegroundServerErrors = ForegroundServerErrors {
-    authentication_required,
-    unreachable: RuntimeErrorCode::ConnectionRequired,
-};
+const UNREACHABLE: RuntimeErrorCode = RuntimeErrorCode::ConnectionRequired;
 
 const MAX_IDENTIFIER_BYTES: usize = 128;
 /// The Server sets no Team name bound (`UpdateTeamRequest.name` has no `maxLength` and the
@@ -52,11 +47,11 @@ impl Runtime {
                     &account_id,
                     of_the_vault,
                     &cancellation,
-                    ERRORS,
+                    UNREACHABLE,
                 )
                 .await?
             }
-            _ => ForegroundServerFlow::open(self, &account_id, &cancellation, ERRORS).await?,
+            _ => ForegroundServerFlow::open(self, &account_id, &cancellation, UNREACHABLE).await?,
         };
         // Every input is validated before the first request: refused input never reaches
         // the Server.
@@ -276,28 +271,12 @@ fn picture(base64: &str) -> Result<Vec<u8>, RuntimeError> {
 async fn read_team_admin(
     flow: &mut ForegroundServerFlow<'_>,
 ) -> Result<TeamAdminData, RuntimeError> {
-    let team: Option<server_contract::TeamSummaryResponse> =
-        flow.read(TeamPageHttpRoute::CurrentTeam).await?;
-    let Some(team) = team else {
+    let Some((details, members)) = flow.current_team().await? else {
         return Ok(TeamAdminData {
             team: None,
             members: Vec::new(),
         });
     };
-    let details: server_contract::TeamDetailsResponse = flow
-        .read(TeamPageHttpRoute::Details(&team.id))
-        .await?
-        .ok_or_else(|| {
-            RuntimeError::new(
-                RuntimeErrorCode::AuthorityMissing,
-                "Team details are missing",
-            )
-        })?;
-    if details.id != team.id {
-        return Err(invalid_answer("Team administration returned another Team"));
-    }
-    let members: Vec<server_contract::TeamMemberResponse> =
-        flow.pages(&team.id, TeamPageListKind::Members).await?;
     Ok(TeamAdminData {
         team: Some(team_details(details, &flow.metadata)),
         members: team_members(&flow.expected, members),
@@ -452,12 +431,5 @@ fn member_missing() -> RuntimeError {
     RuntimeError::new(
         RuntimeErrorCode::AuthorityMissing,
         "The member is not on the current Team",
-    )
-}
-
-fn authentication_required() -> RuntimeError {
-    RuntimeError::new(
-        RuntimeErrorCode::AuthenticationRequired,
-        "Team administration requires an unlocked Account and Session",
     )
 }

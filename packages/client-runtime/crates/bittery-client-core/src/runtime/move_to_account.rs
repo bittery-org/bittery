@@ -6,17 +6,14 @@
 use super::attachment::{item_and_vault, Upload};
 use super::create::{content_id, writable_vault, ExistingItemIntent, ItemChange};
 use super::export::open_whole;
-use super::foreground_server::{ForegroundServerErrors, ForegroundServerFlow};
+use super::foreground_server::ForegroundServerFlow;
 use super::item_content::{decrypt_item, SealedItem};
 use super::*;
 use crate::{replica::AuthorityItemRecord, AttachmentProjection, ItemDraft};
 use async_trait::async_trait;
 use std::collections::VecDeque;
 
-const ERRORS: ForegroundServerErrors = ForegroundServerErrors {
-    authentication_required: super::worker::session_required,
-    unreachable: RuntimeErrorCode::ConnectionRequired,
-};
+const UNREACHABLE: RuntimeErrorCode = RuntimeErrorCode::ConnectionRequired;
 
 pub(super) struct MoveToAccount {
     pub(super) account_id: AccountId,
@@ -170,9 +167,7 @@ impl Runtime {
     ) -> Result<(), RuntimeError> {
         let fetched = self.fetch_now(account_id, cancellation).await;
         fetched.map_err(|error| match error.code {
-            RuntimeErrorCode::RetryableTransport => {
-                RuntimeError::new(ERRORS.unreachable, error.message)
-            }
+            RuntimeErrorCode::RetryableTransport => RuntimeError::new(UNREACHABLE, error.message),
             _ => error,
         })
     }
@@ -185,8 +180,13 @@ impl Runtime {
         cancellation: &RequestCancellation,
     ) -> Result<Arc<AccountState>, RuntimeError> {
         let of_the_item = |change: &OperationRecord| change.changes_item(item_id);
-        let flow =
-            ForegroundServerFlow::open_after(self, account_id, of_the_item, cancellation, ERRORS);
+        let flow = ForegroundServerFlow::open_after(
+            self,
+            account_id,
+            of_the_item,
+            cancellation,
+            UNREACHABLE,
+        );
         Ok(flow.await?.expected)
     }
 

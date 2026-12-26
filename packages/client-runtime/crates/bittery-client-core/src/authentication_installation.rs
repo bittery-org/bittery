@@ -46,8 +46,9 @@ impl AuthenticationInstallationEvidence {
 
 /// Fully prepared generation documents. Construction validates all authenticated timestamps and
 /// names what Travel mode leaves here before any installation write starts.
-pub(crate) struct PreparedAuthenticatedInstallation {
+pub(crate) struct PreparedSignIn {
     pub(crate) travel_policy: TravelPolicy,
+    pub(crate) keys_on_server: KeysOnServer,
     pub(crate) metadata: AccountMetadataDocument,
     pub(crate) quick_unlock: QuickUnlockDocument,
     pub(crate) biometric_unlock: Option<BiometricUnlockDocument>,
@@ -57,23 +58,6 @@ pub(crate) struct PreparedAuthenticatedInstallation {
 
 /// The wrapped key of every Vault by its ID, as a sign-in answers them.
 pub(crate) type KeysOnServer = HashMap<String, String>;
-
-pub(crate) fn keys_on_server(verified: &VerifiedAuthentication) -> KeysOnServer {
-    let keys = verified.vault_keys.iter();
-    keys.map(|key| (key.vault_id.clone(), key.encrypted_vault_key.clone()))
-        .collect()
-}
-
-/// Fully prepared writes for re-authenticating one existing Account generation.
-pub(crate) struct PreparedQuickUnlock {
-    pub(crate) travel_policy: TravelPolicy,
-    pub(crate) metadata: AccountMetadataDocument,
-    pub(crate) quick_unlock: QuickUnlockDocument,
-    pub(crate) biometric_unlock: Option<BiometricUnlockDocument>,
-    pub(crate) current_session: CurrentSessionDocument,
-    pub(crate) master_unlock_key: Zeroizing<[u8; MASTER_UNLOCK_KEY_BYTES]>,
-    pub(crate) keys_on_server: KeysOnServer,
-}
 
 /// The one clock capability Account installation needs.
 pub(crate) trait Clock: Send + Sync {
@@ -124,7 +108,43 @@ struct ValidatedAuthentication {
     session_id: String,
     user: crate::server_contract::LoginUserResponse,
     travel_policy: TravelPolicy,
+    keys_on_server: KeysOnServer,
     expires_at_ms: u64,
+}
+
+impl ValidatedAuthentication {
+    /// What is stored of the sign-in, for the Account that these documents name.
+    fn prepare(
+        mut self,
+        metadata: AccountMetadataDocument,
+        quick_unlock: QuickUnlockDocument,
+        biometric_unlock: bool,
+    ) -> Result<PreparedSignIn, RuntimeError> {
+        let (account_id, incarnation) = (&metadata.account_id, &metadata.incarnation);
+        // Another Device may have changed the credentials, and with them the master unlock key.
+        let biometric_unlock = biometric_unlock
+            .then(|| seal_biometric_unlock(account_id, incarnation, &self.master_unlock_key))
+            .transpose()?;
+        let mut current_session = CurrentSessionDocument::new(
+            account_id.clone(),
+            incarnation.clone(),
+            std::mem::take(&mut *self.token),
+            Some(self.session_id),
+            self.expires_at_ms,
+            Some(self.expires_at_ms),
+            self.user.encrypted_private_key,
+        )?;
+        current_session.renew_halfway(self.now_ms);
+        Ok(PreparedSignIn {
+            travel_policy: self.travel_policy,
+            keys_on_server: self.keys_on_server,
+            metadata,
+            quick_unlock,
+            biometric_unlock,
+            current_session,
+            master_unlock_key: self.master_unlock_key,
+        })
+    }
 }
 
 fn validate_authenticated_session(
@@ -145,12 +165,11 @@ fn validate_authenticated_session(
         return Err(invalid_authenticated_session());
     }
 
-    let mut authenticated_vault_ids = std::collections::HashSet::new();
-    for vault_key in &verified.vault_keys {
-        if vault_key.vault_id.is_empty()
-            || vault_key.encrypted_vault_key.is_empty()
-            || !authenticated_vault_ids.insert(vault_key.vault_id.as_str())
-        {
+    let mut keys_on_server = KeysOnServer::new();
+    for key in verified.vault_keys {
+        let is_empty = key.vault_id.is_empty() || key.encrypted_vault_key.is_empty();
+        let before = keys_on_server.insert(key.vault_id, key.encrypted_vault_key);
+        if is_empty || before.is_some() {
             return Err(invalid_authenticated_session());
         }
     }
@@ -173,6 +192,7 @@ fn validate_authenticated_session(
         session_id: verified.session_id,
         user: verified.user,
         travel_policy: verified.travel_mode.into(),
+        keys_on_server,
         expires_at_ms,
     })
 }
@@ -186,8 +206,8 @@ pub(crate) fn prepare_authenticated_installation(
     previous_metadata: Option<&AccountMetadataDocument>,
     biometric_unlock: bool,
     clock: &dyn Clock,
-) -> Result<PreparedAuthenticatedInstallation, RuntimeError> {
-    let mut authenticated = validate_authenticated_session(
+) -> Result<PreparedSignIn, RuntimeError> {
+    let authenticated = validate_authenticated_session(
         verified,
         previous_metadata.map(|metadata| &metadata.pinned_kdf_profile),
         clock,
@@ -195,9 +215,6 @@ pub(crate) fn prepare_authenticated_installation(
 
     let added_at_ms =
         previous_metadata.map_or(authenticated.now_ms, |metadata| metadata.added_at_ms);
-    let biometric_unlock = biometric_unlock
-        .then(|| seal_biometric_unlock(&account_id, &incarnation, &authenticated.master_unlock_key))
-        .transpose()?;
     let secret_key = std::mem::take(&mut *evidence.secret_key);
     let mut metadata = AccountMetadataDocument::new(
         account_id.clone(),
@@ -205,43 +222,25 @@ pub(crate) fn prepare_authenticated_installation(
         authenticated.user.id.clone(),
         authenticated.user.email.clone(),
         authenticated.user.name.clone(),
-        authenticated.normalized_server_url,
+        authenticated.normalized_server_url.clone(),
         authenticated.user.team_name.clone(),
         authenticated.user.team_avatar_url.clone(),
         authenticated.user.secret_key_hint.clone(),
         added_at_ms,
         authenticated.now_ms,
         evidence.insecure_transport_confirmed,
-        authenticated.kdf_profile,
+        authenticated.kdf_profile.clone(),
     )?;
     // The Server has just let somebody in with it, so it counts from now on.
-    metadata.door = authenticated.door;
+    metadata.door = authenticated.door.clone();
     let quick_unlock = QuickUnlockDocument::new(
-        account_id.clone(),
-        incarnation.clone(),
+        account_id,
+        incarnation,
         secret_key,
         metadata.last_active_at_ms,
         Some(authenticated.now_ms),
     )?;
-    let mut current_session = CurrentSessionDocument::new(
-        account_id,
-        incarnation,
-        std::mem::take(&mut *authenticated.token),
-        Some(authenticated.session_id),
-        authenticated.expires_at_ms,
-        Some(authenticated.expires_at_ms),
-        authenticated.user.encrypted_private_key,
-    )?;
-    current_session.renew_halfway(authenticated.now_ms);
-
-    Ok(PreparedAuthenticatedInstallation {
-        travel_policy: authenticated.travel_policy,
-        metadata,
-        quick_unlock,
-        biometric_unlock,
-        current_session,
-        master_unlock_key: authenticated.master_unlock_key,
-    })
+    authenticated.prepare(metadata, quick_unlock, biometric_unlock)
 }
 
 /// Validates fresh Server evidence against the exact installed generation before any Quick Unlock
@@ -253,7 +252,7 @@ pub(crate) fn prepare_quick_unlock(
     quick_unlock: QuickUnlockDocument,
     biometric_unlock: bool,
     clock: &dyn Clock,
-) -> Result<PreparedQuickUnlock, RuntimeError> {
+) -> Result<PreparedSignIn, RuntimeError> {
     if verified.normalized_server_url != metadata.normalized_server_url
         || verified.user.id != metadata.user_id
     {
@@ -262,28 +261,27 @@ pub(crate) fn prepare_quick_unlock(
             "Authenticated Account evidence does not match the installed Account",
         ));
     }
-    let keys_on_server = keys_on_server(&verified);
     let mut authenticated =
         validate_authenticated_session(verified, Some(&metadata.pinned_kdf_profile), clock)?;
 
-    let account_id = metadata.account_id.clone();
-    let incarnation = metadata.incarnation.clone();
-    let refreshed_name = if authenticated.user.name.is_empty() {
+    let refreshed = std::mem::take(&mut authenticated.user.name);
+    let refreshed_name = if refreshed.is_empty() {
         metadata.name
     } else {
-        authenticated.user.name
+        refreshed
     };
     let mut updated_metadata = AccountMetadataDocument::new(
-        account_id.clone(),
-        incarnation.clone(),
+        metadata.account_id,
+        metadata.incarnation,
         metadata.user_id,
         metadata.email,
         refreshed_name,
         metadata.normalized_server_url,
-        authenticated.user.team_name.or(metadata.team_name),
+        authenticated.user.team_name.take().or(metadata.team_name),
         authenticated
             .user
             .team_avatar_url
+            .take()
             .or(metadata.team_avatar_url),
         // Quick Unlock reuses the installed Secret Key, so its installed hint remains authoritative.
         metadata.secret_key_hint,
@@ -295,30 +293,7 @@ pub(crate) fn prepare_quick_unlock(
     )?;
     updated_metadata.door = metadata.door;
     let updated_quick_unlock = quick_unlock.record_master_password_entry(authenticated.now_ms)?;
-    // Another Device may have changed the credentials, and with them the master unlock key.
-    let biometric_unlock = biometric_unlock
-        .then(|| seal_biometric_unlock(&account_id, &incarnation, &authenticated.master_unlock_key))
-        .transpose()?;
-    let mut current_session = CurrentSessionDocument::new(
-        account_id,
-        incarnation,
-        std::mem::take(&mut *authenticated.token),
-        Some(authenticated.session_id),
-        authenticated.expires_at_ms,
-        Some(authenticated.expires_at_ms),
-        authenticated.user.encrypted_private_key,
-    )?;
-    current_session.renew_halfway(authenticated.now_ms);
-
-    Ok(PreparedQuickUnlock {
-        travel_policy: authenticated.travel_policy,
-        keys_on_server,
-        metadata: updated_metadata,
-        quick_unlock: updated_quick_unlock,
-        biometric_unlock,
-        current_session,
-        master_unlock_key: authenticated.master_unlock_key,
-    })
+    authenticated.prepare(updated_metadata, updated_quick_unlock, biometric_unlock)
 }
 
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]

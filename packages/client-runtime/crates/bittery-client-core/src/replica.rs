@@ -41,36 +41,19 @@ pub(crate) use work::{
     SealedUnder, MAX_IMPORT_ITEMS,
 };
 
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) trait PersistenceRequirements: Send + Sync {}
-#[cfg(not(target_arch = "wasm32"))]
-impl<T: Send + Sync> PersistenceRequirements for T {}
-
-#[cfg(target_arch = "wasm32")]
-pub(crate) trait PersistenceRequirements {}
-#[cfg(target_arch = "wasm32")]
-impl<T> PersistenceRequirements for T {}
-
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
-pub(crate) trait ReplicaPersistence: PersistenceRequirements {
+pub(crate) trait ReplicaPersistence: crate::ports::HostPort {
     async fn invoke(
         &self,
         request: ReplicaPersistenceRequest,
     ) -> Result<ReplicaPersistenceResponse, RuntimeError>;
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-#[async_trait]
+#[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
+#[cfg_attr(not(target_arch = "wasm32"), async_trait)]
 #[doc(hidden)]
-pub trait SerializedReplicaExecutor: Send + Sync {
-    async fn invoke(&self, request_json: String) -> Result<String, RuntimeError>;
-}
-
-#[cfg(target_arch = "wasm32")]
-#[async_trait(?Send)]
-#[doc(hidden)]
-pub trait SerializedReplicaExecutor {
+pub trait SerializedReplicaExecutor: crate::ports::HostPort {
     async fn invoke(&self, request_json: String) -> Result<String, RuntimeError>;
 }
 
