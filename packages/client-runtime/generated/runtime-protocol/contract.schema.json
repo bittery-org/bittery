@@ -4816,6 +4816,11 @@
           "description": "New credentials have to reach every Vault, and Travel mode hides some.",
           "type": "string",
           "const": "TRAVEL_MODE_ON"
+        },
+        {
+          "description": "A file can have 100 MB at most. Nothing of it was read or sent.",
+          "type": "string",
+          "const": "FILE_TOO_LARGE"
         }
       ]
     },
