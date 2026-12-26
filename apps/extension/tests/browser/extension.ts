@@ -16,22 +16,20 @@ import {
 	type Page,
 	test,
 } from "@playwright/test";
-import { build } from "vite";
 import { E2E_SERVER_RATE_LIMITS } from "../../../web/tests/e2e-server-env";
 import { E2E_DOOR_KEY } from "../../../web/tests/fixtures/door";
 import {
 	E2E_POSTGRES_BASE_URL,
 	EMPTY_E2E_DATABASE,
 } from "../../../web/tests/fixtures/e2e-database";
-import config, { BUILT_EXTENSION } from "./vite.config";
+import { BUILT_EXTENSION } from "./vite.config";
 import { openWebsite, type Website } from "./website";
 
 const extension = fileURLToPath(new URL("../..", import.meta.url));
 export const SERVER = "http://localhost:3020";
 export const SERVER_URL = wholeAddress(SERVER, E2E_DOOR_KEY);
 export const PASSWORD = "correct horse battery staple";
-/** The first `cargo build` of a computer takes long. */
-const SERVER_STARTS_MS = 600_000;
+const SERVER_STARTS_MS = 60_000;
 
 /**
  * A Server without any Account. The port and the database are also used by the tests of apps/web, so only
@@ -93,9 +91,8 @@ export function useExtension({ isSignedIn }: { isSignedIn: boolean }): void {
 	test.describe.configure({ mode: "serial" });
 
 	test.beforeAll(async () => {
-		test.setTimeout(SERVER_STARTS_MS);
+		test.setTimeout(2 * SERVER_STARTS_MS);
 		stopServer = await startServer();
-		await build({ ...config, configFile: false, logLevel: "warn" });
 		website = await openWebsite();
 		profile = mkdtempSync(path.join(tmpdir(), "bittery-extension-"));
 		browser = await chromium.launchPersistentContext(profile, {

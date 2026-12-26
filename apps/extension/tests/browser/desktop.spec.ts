@@ -13,11 +13,10 @@ import {
 	type Page,
 	test,
 } from "@playwright/test";
-import { build } from "vite";
 import { E2E_DOOR_KEY } from "../../../web/tests/fixtures/door";
 import { browserData, buildDesktopApp, DesktopApp } from "./desktop-app";
 import { startServer } from "./extension";
-import config, { BUILT_EXTENSION } from "./vite.config";
+import { BUILT_EXTENSION } from "./vite.config";
 import { openWebsite, type Website } from "./website";
 
 const PERSON = {
@@ -45,7 +44,6 @@ test.beforeAll(async () => {
 	mkdirSync(cache, { recursive: true });
 	home = mkdtempSync(path.join(cache, "desktop-"));
 	program = buildDesktopApp(home);
-	await build({ ...config, configFile: false, logLevel: "warn" });
 	website = await openWebsite();
 	const profile = browserData(home);
 	mkdirSync(profile, { recursive: true });

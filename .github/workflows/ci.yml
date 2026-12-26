@@ -104,10 +104,23 @@ jobs:
           node-version: 26
           cache: pnpm
 
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+
       - run: pnpm install --frozen-lockfile
 
+      # The next job checks the WASM bindings, because it builds them for everybody.
       - name: Runtime format, lint, tests, and generated contracts
-        run: pnpm --filter @bittery/client-runtime check
+        run: |
+          pnpm --filter @bittery/client-runtime check:rust
+          pnpm --filter @bittery/client-runtime test:generator
+          pnpm --filter @bittery/client-runtime check:contracts
+
+      - name: Runtime in Chromium
+        run: |
+          pnpm --filter @bittery/client-runtime exec playwright install --with-deps chromium
+          pnpm --filter @bittery/client-runtime test:chromium
 
   crypto-bindings:
     name: crypto-bindings-wasm
@@ -146,7 +159,9 @@ jobs:
         run: packages/crypto/core/build-wasm.sh
 
       - name: Test combined crypto and Runtime WASM
-        run: pnpm --filter @bittery/crypto-wasm run test:combined
+        run: |
+          pnpm --filter @bittery/crypto-wasm run test:combined
+          node --test packages/client-runtime/scripts/combined-web-bindings.test.mjs
 
       # The uniffi/wasm-bindgen output above is committed (only the .wasm binary is
       # gitignored), so a source change that regenerates it differently than what's
@@ -447,15 +462,6 @@ jobs:
       - name: API contract generated schema
         run: pnpm --filter @bittery/api-contract run check:generated
 
-      - name: Generate i18n
-        shell: bash
-        run: |
-          set -euo pipefail
-          start="$(date +%s)"
-          pnpm run i18n:generate
-          elapsed="$(( $(date +%s) - start ))"
-          echo "i18n generate: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
-
       - name: Biome
         shell: bash
         run: |
@@ -556,15 +562,6 @@ jobs:
           pnpm install --frozen-lockfile
           elapsed="$(( $(date +%s) - start ))"
           echo "pnpm install: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Generate i18n
-        shell: bash
-        run: |
-          set -euo pipefail
-          start="$(date +%s)"
-          pnpm run i18n:generate
-          elapsed="$(( $(date +%s) - start ))"
-          echo "i18n generate: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Typecheck
         shell: bash
@@ -813,17 +810,6 @@ jobs:
           elapsed="$(( $(date +%s) - start ))"
           echo "pnpm install: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
 
-      # playwright.config.ts generates this on load if it is missing, but doing
-      # it here keeps the cost out of the webServer startup window.
-      - name: Generate i18n
-        shell: bash
-        run: |
-          set -euo pipefail
-          start="$(date +%s)"
-          pnpm run i18n:generate
-          elapsed="$(( $(date +%s) - start ))"
-          echo "i18n generate: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
-
       # e2e-launch.mjs builds these on demand, but it does so inside Playwright's
       # webServer timeout and with both API servers contending for the same cargo
       # target lock. Building once, up front, keeps a cold build in its own step.
@@ -936,13 +922,7 @@ jobs:
           --health-retries 10
     env:
       RUSTC_WRAPPER: sccache
-      # The database is empty while the Server is built.
-      SQLX_OFFLINE: "true"
-      DATABASE_URL: postgresql://postgres:password@localhost:5436/postgres
-      JWT_SECRET: ci-test-secret
-      BITTERY_DOOR_KEY: test-test-test-test-test
-      CORS_ORIGIN: http://localhost:3001
-      WEB_APP_URL: http://localhost:3001
+      E2E_SERVER_BINARIES_READY: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -971,10 +951,6 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      - run: pnpm run i18n:generate
-
-      # playwright.config.ts starts `apps/server`'s dev script inside its
-      # webServer timeout; a cold cargo build does not fit in it.
       - name: Build server binaries
         run: cargo build --locked --manifest-path apps/server/Cargo.toml --bin bittery-server --bin migrate
 
@@ -987,10 +963,8 @@ jobs:
             libxdo-dev \
             libssl-dev \
             libayatana-appindicator3-dev \
-            librsvg2-dev
-
-      - name: Migrate database
-        run: cargo run --locked --manifest-path apps/server/Cargo.toml --bin migrate
+            librsvg2-dev \
+            postgresql-client
 
       - name: Install Chromium
         run: pnpm --filter extension exec playwright install --with-deps chromium
@@ -1005,13 +979,13 @@ jobs:
           elapsed="$(( $(date +%s) - start ))"
           echo "extension e2e: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !cancelled() }}
-        with:
-          name: extension-e2e-report
-          path: apps/extension/playwright-report
-          retention-days: 7
-          if-no-files-found: ignore
+      # The part of the Runtime that is only in the desktop app, against a real Server.
+      - name: Native Runtime
+        env:
+          BITTERY_NATIVE_FOUNDATION: "1"
+        run: |
+          cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --lib --no-run
+          pnpm --filter web exec playwright test runtime-native-foundation
 
   web-e2e-report:
     if: always() && needs.web-e2e-run.result != 'skipped' && needs.web-e2e-run.result != 'cancelled'
@@ -1243,6 +1217,9 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      - name: Advisories for npm packages that we ship
+        run: pnpm audit --prod
+
       # cargo-deny shells out to `cargo metadata`, so a toolchain is still
       # needed even though nothing is compiled.
       - run: rustup toolchain install
@@ -1295,3 +1272,27 @@ jobs:
           elapsed="$(( $(date +%s) - start ))"
           echo "cargo-deny advisories: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
           exit "$failed"
+
+  # What nobody can repair at once holds no pull request up and no release. It is red here once a week instead.
+  # Dependabot does not understand the names that Silo gives its releases.
+  weekly-look:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Advisories for the tools that we build with
+        run: pnpm audit
+
+      - name: The file storage is the newest one
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          newest="$(gh api repos/pgsty/silo/releases/latest --jq .tag_name)"
+          echo "The newest Silo is $newest"
+          grep -F "image: pgsty/silo:$newest" deploy/docker/docker-compose.yml
