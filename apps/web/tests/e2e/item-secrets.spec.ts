@@ -130,14 +130,14 @@ test("a shown value is hidden again when another entry opens", async ({
 
 	const firstCard = await createCard(page, "4111111111111111", "123");
 	const secondCard = await createCard(page, "5555555555554444", "456");
-	// One button shows everything in the card.
+	// Each value has a button of its own, and shows nothing but itself.
 	await revealValue(row(page, CARD_NUMBER));
-	for (const [field, value] of [
-		[CARD_NUMBER, grouped(secondCard.cardNumber)],
-		[CVV, secondCard.cvv],
-	] as const) {
-		await expect(row(page, field)).toContainText(value);
-	}
+	await expect(row(page, CARD_NUMBER)).toContainText(
+		grouped(secondCard.cardNumber),
+	);
+	await expect(row(page, CVV)).not.toContainText(secondCard.cvv);
+	await revealValue(row(page, CVV));
+	await expect(row(page, CVV)).toContainText(secondCard.cvv);
 	await openItem(page, firstCard.title);
 	await expect(row(page, CARD_NUMBER)).toBeVisible();
 	await expect(row(page, CARD_NUMBER)).not.toContainText(

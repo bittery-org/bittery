@@ -117,11 +117,11 @@ let isAsking = false;
 async function showQuestion(): Promise<void> {
 	if (isAsking) return;
 	isAsking = true;
-	const { host, root } = standOnTop();
-	host.style.top = `${EDGE_PX}px`;
-	host.style.right = `${EDGE_PX}px`;
+	const { host, layer } = standOnTop();
+	layer.style.top = `${EDGE_PX}px`;
+	layer.style.right = `${EDGE_PX}px`;
 	const width = fitInto(innerWidth - 2 * EDGE_PX, WIDTH_PX, "width");
-	host.style.width = `${width}px`;
+	layer.style.width = `${width}px`;
 	const closed = () => {
 		isAsking = false;
 		host.remove();
@@ -129,7 +129,7 @@ async function showQuestion(): Promise<void> {
 	try {
 		const frame: OpenFrame = await openFrame(
 			{ type: "open", kind: "question" },
-			root,
+			layer,
 			{
 				height: (px) => {
 					frame.element.style.width = `${width}px`;

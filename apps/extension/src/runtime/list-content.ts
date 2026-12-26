@@ -48,7 +48,7 @@ interface Place {
 	isCode?: boolean;
 	/** Holds the sign, and the list as long as it is open. */
 	host: HTMLElement;
-	root: ShadowRoot;
+	layer: HTMLElement;
 	stop: AbortController;
 	list?: OpenFrame;
 	isOpening?: boolean;
@@ -180,7 +180,7 @@ function showAt(
 
 /** Puts the sign into the field, in the top layer, where nothing of the page stands above it. */
 function stand(field: Control, kind: Place["kind"]): Place {
-	const { host, root } = standOnTop();
+	const { host, layer } = standOnTop();
 	const sign = document.createElement("button");
 	sign.type = "button";
 	sign.tabIndex = -1;
@@ -194,12 +194,12 @@ function stand(field: Control, kind: Place["kind"]): Place {
 	path.setAttribute("d", SIGN);
 	picture.append(path);
 	sign.append(picture);
-	root.append(sign);
+	layer.append(sign);
 
 	const stop = new AbortController();
 	const { signal } = stop;
 	const typed = field.value === "" ? "" : undefined;
-	const mine: Place = { field, kind, host, root, stop, height: 0, typed };
+	const mine: Place = { field, kind, host, layer, stop, height: 0, typed };
 	// The field keeps the focus.
 	sign.addEventListener("pointerdown", (event) => event.preventDefault());
 	sign.addEventListener("click", ({ isTrusted }) => {
@@ -299,12 +299,12 @@ function onKey(mine: Place, event: Event) {
 	}
 }
 
-function arrange({ field, host, root, list, height }: Place) {
+function arrange({ field, layer, list, height }: Place) {
 	if (!field.isConnected) return leave();
 	const box = field.getBoundingClientRect();
-	host.style.left = `${box.left}px`;
-	host.style.top = `${box.top}px`;
-	const sign = root.querySelector("button");
+	layer.style.left = `${box.left}px`;
+	layer.style.top = `${box.top}px`;
+	const sign = layer.querySelector("button");
 	if (sign) {
 		sign.style.left = `${box.width - SIGN_PX - 8}px`;
 		sign.style.top = `${(box.height - SIGN_PX) / 2}px`;
@@ -346,7 +346,7 @@ async function open(): Promise<void> {
 	mine.isUnwanted = false;
 	mine.missed = undefined;
 	try {
-		const list = await openFrame(whatFor(mine), mine.root, {
+		const list = await openFrame(whatFor(mine), mine.layer, {
 			height: (px) => {
 				mine.height = Math.min(px, HIGHEST_PX);
 				arrange(mine);
