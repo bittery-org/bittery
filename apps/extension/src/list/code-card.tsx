@@ -23,7 +23,7 @@ export function CodeCard({
 	const [login, setLogin] = useState(
 		step.type === "confirm" ? step.chosen : null,
 	);
-	const others = useOthers(logins[login ?? -1]);
+	const words = `${m.code_text()} ${useOthers(logins[login ?? -1])}`;
 	const [only] = logins;
 	if (step.type !== "confirm")
 		return (
@@ -60,9 +60,7 @@ export function CodeCard({
 			title={m.code_title()}
 			testId="code-card"
 			hasFailed={hasFailed}
-			{...(logins.length === 1
-				? { words: `${m.code_text()} ${others}` }
-				: { host, line: others || m.code_goes_to() })}
+			{...(logins.length === 1 ? { words } : { host, line: words })}
 			action={{
 				word: m.code_action(),
 				onClick: login === null ? undefined : () => onSetUp(login),
