@@ -342,7 +342,7 @@ Go back with a backup from before: ./bittery restore backups/…"
   sed "s/^BITTERY_RELEASE=.*/BITTERY_RELEASE=${new}/" .env > "${WORK}/.env"
   [[ "$(setting BITTERY_RELEASE "${WORK}/.env")" == "$new" &&
     "$(wc -l < "${WORK}/.env")" -eq "$(wc -l < "${WORK}/before.env")" ]] || fail ".env could not be prepared."
-  use_prepared_files
+  use_prepared_files docker-compose.override.yml
   "${COMPOSE[@]}" config --quiet
   "${COMPOSE[@]}" pull
   COMPOSE=(docker compose)
@@ -371,9 +371,10 @@ Go back with a backup from before: ./bittery restore backups/…"
   done
 }
 
-# Docker Compose with the files that are not in their place yet.
+# Docker Compose with the files that are not in their place yet, and with $1, in which somebody changes them.
 use_prepared_files() {
-  COMPOSE=(docker compose --project-directory "$PWD" --file "${WORK}/docker-compose.yml" --env-file "${WORK}/.env")
+  COMPOSE=(docker compose --project-directory "$PWD" --env-file "${WORK}/.env" --file "${WORK}/docker-compose.yml")
+  [[ ! -f "$1" ]] || COMPOSE+=(--file "$1")
 }
 
 # ── Restore ────────────────────────────────────────────────
@@ -421,7 +422,7 @@ restore_database() {
 }
 
 restore() {
-  local file="${1:-}" answer release name
+  local file="${1:-}" answer release name changes
   [[ -f "$file" ]] || fail "Name the backup, for example: ./bittery restore backups/bittery-0.6.0-2027-01-31-120000.tar"
   begin_work
   ON_FAILURE=nothing_is_restored
@@ -435,12 +436,22 @@ restore() {
   is_whole "${WORK}/database.sql" || fail "The database in ${file} is not complete."
   release="$(setting BITTERY_RELEASE "${WORK}/.env")"
 
+  changes="${WORK}/parts/docker-compose.override.yml"
+  if [[ -f docker-compose.override.yml && ! -f "$changes" ]]; then
+    fail "docker-compose.override.yml changes what runs here, and it is not in the backup. With it this would not be
+the Bittery from the backup. Put it aside, then repeat the same command. If you want to keep it, put it back
+afterwards and run: docker compose up -d"
+  fi
+
   echo "This replaces everything in this Bittery with the backup, and brings back release ${release}."
+  if [[ -f docker-compose.override.yml ]] && ! cmp -s docker-compose.override.yml "$changes"; then
+    echo "Your docker-compose.override.yml is replaced by the one in the backup."
+  fi
   if [[ "${2:-}" != --yes ]]; then
     read -rp "What came later is gone on the server. Type yes to go on: " answer || true
     [[ "$answer" == yes ]] || fail "Stopped."
   fi
-  use_prepared_files
+  use_prepared_files "$changes"
   "${COMPOSE[@]}" pull
   ON_FAILURE=nothing_is_restored_and_start
   # What runs now can have other services than the backup.
@@ -465,9 +476,7 @@ restore() {
   fi
   chmod +x "${WORK}/bittery"
   for name in "${FILES[@]}" .env; do mv -f "${WORK}/${name}" "$name"; done
-  if [[ -f "${WORK}/parts/docker-compose.override.yml" ]]; then
-    mv -f "${WORK}/parts/docker-compose.override.yml" .
-  fi
+  [[ ! -f "$changes" ]] || mv -f "$changes" .
   ON_FAILURE=restored_and_start
   docker compose up -d
   docker compose restart caddy
