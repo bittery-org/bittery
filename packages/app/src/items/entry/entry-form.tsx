@@ -37,7 +37,10 @@ import {
 } from "./use-entry-form";
 import { VaultLine } from "./vault-line";
 
-const kindLines: Record<Draft["category"], () => ReactNode> = {
+const kindLines: Record<
+	Draft["category"],
+	(props: { isShort?: boolean }) => ReactNode
+> = {
 	login: LoginLines,
 	"credit-card": CardLines,
 	"secure-note": NoteLine,
@@ -54,7 +57,9 @@ export function EntryForm({
 	isShort = false,
 	saveWord,
 	children,
+	aside,
 	className,
+	linesClassName,
 }: {
 	form: Form;
 	/** What it throws is said here. The form stays, with everything in it. */
@@ -69,7 +74,11 @@ export function EntryForm({
 	saveWord?: string;
 	/** Stands below the lines. */
 	children?: ReactNode;
+	/** At the other end of the buttons, for what is seldom wanted. */
+	aside?: ReactNode;
 	className?: string;
+	/** For a form whose lines lie on a surface of their own. */
+	linesClassName?: string;
 }) {
 	const { m } = useI18n();
 	const toast = useToast();
@@ -114,51 +123,56 @@ export function EntryForm({
 				)}
 			>
 				<Still isStill={isSaving}>
-					{isNew || isShort ? <NewName /> : <Name />}
-					<KindLines />
-					{draft.category !== "secure-note" && (
-						<LongLine
-							line="notes"
-							label={m.item_value_note()}
-							isAlwaysThere={isShort}
-						/>
-					)}
-					{!isShort && (
-						<>
-							<OwnFields />
-							<FileLines />
-							<TagsLine />
-						</>
-					)}
-					<VaultLine />
-					{!isShort && (
-						<>
-							<MoreLines onChooseFile={() => file.current?.click()} />
-							<input
-								ref={file}
-								type="file"
-								multiple
-								hidden
-								data-testid="file-input"
-								onChange={({ target }) => {
-									const added = filesThatFit(
-										[...(target.files ?? [])],
-										toast,
-									).map(newEntry.file);
-									target.value = "";
-									form.change((now) => ({
-										...now,
-										files: [...now.files, ...added],
-									}));
-								}}
+					<div className={cn("contents", linesClassName)}>
+						{isNew || isShort ? <NewName isShort={isShort} /> : <Name />}
+						<KindLines isShort={isShort} />
+						{isShort && <VaultLine />}
+						{draft.category !== "secure-note" && (
+							<LongLine
+								line="notes"
+								label={m.item_value_note()}
+								isAlwaysThere={isShort}
 							/>
-						</>
-					)}
-					{children}
+						)}
+						{!isShort && (
+							<>
+								<OwnFields />
+								<FileLines />
+								<TagsLine />
+							</>
+						)}
+						{!isShort && (
+							<>
+								<VaultLine />
+								<MoreLines onChooseFile={() => file.current?.click()} />
+								<input
+									ref={file}
+									type="file"
+									multiple
+									hidden
+									data-testid="file-input"
+									onChange={({ target }) => {
+										const added = filesThatFit(
+											[...(target.files ?? [])],
+											toast,
+										).map(newEntry.file);
+										target.value = "";
+										form.change((now) => ({
+											...now,
+											files: [...now.files, ...added],
+										}));
+									}}
+								/>
+							</>
+						)}
+						{children}
+					</div>
 				</Still>
 				<DialogFooter className="mt-1 pr-[calc(var(--sheet-inset)+var(--form-aside,0px))] phone:mt-auto phone:pr-(--sheet-inset)">
+					{aside && <div className="mr-auto">{aside}</div>}
 					{/* On the phone the arrow at the top does the same. */}
 					<Button
+						variant={isShort ? "quiet" : "normal"}
 						onClick={onCancel}
 						disabled={isSaving}
 						className="phone:hidden"
@@ -199,7 +213,7 @@ function Name() {
 }
 
 /** The first line of a new Item, and of a short form. Its picture appears while somebody writes. */
-function NewName() {
+function NewName({ isShort }: { isShort: boolean }) {
 	const { m } = useI18n();
 	const { draft, finishName } = useEntry();
 	const text = useText("title");
@@ -218,7 +232,8 @@ function NewName() {
 			onBlur={() => void finishName()}
 			label={useNameLabel()}
 			placeholder={examples[draft.category]}
-			picture={<EntryPicture draft={draft} />}
+			picture={<EntryPicture draft={draft} isSmall={isShort} />}
+			isLow={isShort}
 			error={useProblem("title")}
 			hint={useTwinHint()}
 		/>

@@ -101,7 +101,7 @@ function Earlier({ password, usedAt, website }: MadePassword) {
 			type="button"
 			title={m.item_copy()}
 			onClick={() => void copy()}
-			className="group/copy flex min-h-9 w-full items-center gap-3 rounded-in px-2 text-left hover:bg-hover phone:min-h-11"
+			className="group/copy flex min-h-value w-full items-center gap-3 rounded-in px-2 text-left hover:bg-hover phone:min-h-11"
 		>
 			<Secret className="min-w-0 flex-1 truncate text-ink text-small">
 				{password}

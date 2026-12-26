@@ -115,13 +115,19 @@ export function Quality({
 export function RecipeFields({
 	maker: { recipe, recipes, make },
 	autoFocus = false,
+	hasLines = false,
 	className,
 }: {
 	maker: PasswordMaker;
 	autoFocus?: boolean;
+	/** Each of them in a line of its own, like the settings. */
+	hasLines?: boolean;
 	className?: string;
 }) {
 	const { m } = useI18n();
+	const line =
+		hasLines &&
+		"flex min-h-12 items-center justify-between gap-3 border-t py-2 text-ink text-row";
 	const onChange = (next: PasswordRecipe) => void make(next);
 	const size =
 		recipe.type === "words"
@@ -142,9 +148,19 @@ export function RecipeFields({
 	return (
 		<fieldset
 			aria-label={m.form_password_generate()}
-			className={cn("grid gap-2.5 text-ink-soft text-small", className)}
+			className={cn(
+				"grid text-ink-soft text-small",
+				!hasLines && "gap-2.5",
+				className,
+			)}
 		>
-			<div className="grid grid-cols-[auto_1fr_4.75rem] items-center gap-3 whitespace-nowrap">
+			<div
+				className={cn(
+					line ||
+						"grid grid-cols-[auto_1fr_4.75rem] items-center gap-3 whitespace-nowrap",
+					hasLines && "*:first:flex-1",
+				)}
+			>
 				{m.form_password_length()}
 				<Slider
 					aria-label={m.form_password_length()}
@@ -159,27 +175,36 @@ export function RecipeFields({
 					{size.word}
 				</output>
 			</div>
-			<div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-				<Segmented
-					label={m.form_password_kind()}
-					value={recipe.type}
-					onChange={(kind) => onChange(recipes[kind])}
-					options={[
-						{ value: "characters", label: m.form_password_characters() },
-						{ value: "words", label: m.form_password_words() },
-					]}
-					className="mr-auto"
-				/>
+			<div
+				className={
+					hasLines ? "contents" : "flex flex-wrap items-center gap-x-5 gap-y-2"
+				}
+			>
+				<div className={line || "mr-auto"}>
+					<Segmented
+						label={m.form_password_kind()}
+						value={recipe.type}
+						onChange={(kind) => onChange(recipes[kind])}
+						options={[
+							{ value: "characters", label: m.form_password_characters() },
+							{ value: "words", label: m.form_password_words() },
+						]}
+					/>
+				</div>
 				{recipe.type === "words" ? (
-					<span className="text-ink-quiet">{m.form_password_words_why()}</span>
+					<span className={line || "text-ink-quiet"}>
+						{m.form_password_words_why()}
+					</span>
 				) : (
 					<>
 						<RecipeSwitch
+							className={line}
 							label={m.form_password_numbers()}
 							isOn={recipe.digits}
 							onChange={(digits) => onChange({ ...recipe, digits })}
 						/>
 						<RecipeSwitch
+							className={line}
 							label={m.form_password_symbols()}
 							isOn={recipe.symbols}
 							onChange={(symbols) => onChange({ ...recipe, symbols })}
@@ -195,16 +220,21 @@ function RecipeSwitch({
 	label,
 	isOn,
 	onChange,
+	className,
 }: {
 	label: string;
 	isOn: boolean;
 	onChange: (isOn: boolean) => void;
+	className?: string | false;
 }) {
 	const id = useId();
 	return (
 		<label
 			htmlFor={id}
-			className="inline-flex min-h-7 cursor-pointer items-center gap-2 phone:min-h-11"
+			className={cn(
+				"cursor-pointer",
+				className || "inline-flex min-h-7 items-center gap-2 phone:min-h-11",
+			)}
 		>
 			{label}
 			<Switch id={id} checked={isOn} onCheckedChange={onChange} />

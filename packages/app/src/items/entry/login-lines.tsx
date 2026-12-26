@@ -7,12 +7,12 @@ import { Links, PasswordLine, QuietLink } from "./password-line";
 import { useEntry } from "./use-entry-form";
 
 /** What a website asks for, in its order. */
-export function LoginLines() {
+export function LoginLines({ isShort }: { isShort?: boolean }) {
 	return (
 		<>
 			<Websites />
 			<UsernameLine />
-			<PasswordLine />
+			<PasswordLine isShort={isShort} />
 			<PasskeyLines />
 			<CodeKeyLine isOptional />
 			<CodeSettingsLine />

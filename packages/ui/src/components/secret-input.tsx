@@ -109,7 +109,7 @@ export function SecretInput({
 				>
 					{/* One dot for each sign, as wide as a sign of this writing is. */}
 					<span
-						className="h-dot bg-[radial-gradient(circle,var(--color-dot)_calc(var(--spacing-dot)/2),transparent_calc(var(--spacing-dot)/2+0.03125rem))] bg-[length:0.6em_100%]"
+						className="h-1.25 bg-[radial-gradient(circle,var(--color-dot)_0.15625rem,transparent_0.1875rem)] bg-[length:0.6em_100%]"
 						style={{ width: `${value.length * 0.6}em` }}
 					/>
 				</span>

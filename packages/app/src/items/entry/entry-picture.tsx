@@ -24,16 +24,23 @@ const signs: Record<Draft["category"], ReactNode> = {
 };
 
 /** The picture that the Item will have in the list, as far as it is known by now. */
-export function EntryPicture({ draft }: { draft: Draft }) {
+export function EntryPicture({
+	draft,
+	isSmall,
+}: {
+	draft: Draft;
+	/** As large as in a row. */
+	isSmall: boolean;
+}) {
 	const { title, url, cardNumber } = draft.text;
 	const settledUrl = useSettled(url);
 	const isNothingYet = title.trim() === "" && cardNumber === "";
-	const look = "[--spacing-tile:3.25rem] text-big";
+	const look = isSmall ? "" : "[--spacing-tile:3.25rem] text-big";
 	return isNothingYet ? (
 		<Tile
 			name=""
 			sign={signs[draft.category]}
-			className={cn(look, "opacity-70 [&_.lucide]:size-5")}
+			className={cn(look, "opacity-70", !isSmall && "[&_.lucide]:size-5")}
 		/>
 	) : (
 		<ItemTile
@@ -43,7 +50,7 @@ export function EntryPicture({ draft }: { draft: Draft }) {
 				url: WHOLE.test(settledUrl) ? settledUrl : undefined,
 				cardNumber: cardNumber.replace(/\s/g, "") || undefined,
 			}}
-			className={cn(look, "[&_.lucide]:size-5")}
+			className={cn(look, !isSmall && "[&_.lucide]:size-5")}
 		/>
 	);
 }
