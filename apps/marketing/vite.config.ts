@@ -8,10 +8,11 @@ import { defineConfig, type Plugin } from "vite";
 export default defineConfig({
 	plugins: [
 		emitStyles(),
-		tanstackStart({
-			prerender: { enabled: true, filter: ({ path }) => !path.includes("#") },
-		}),
+		tanstackStart(),
 		nitro({
+			// Nitro writes the pages and not TanStack Start, which does it only after the server is built. The server would
+			// not know the files, write every page anew for every visit and send it without compression.
+			prerender: { routes: ["/", "/de"], crawlLinks: true, failOnError: true },
 			compressPublicAssets: true,
 			routeRules: {
 				// Addresses of the website before this one.
