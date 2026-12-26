@@ -101,6 +101,8 @@ key for another person only as `BWK1-`, and a person's own key only as the envel
   mistake in `ml-kem` leaves X25519 standing. One in `hpke` or `x-wing` could hit both halves, and the vectors are what we have
   against that. `hpke` takes reports of security problems only in public.
 - **Constant time is written into the Rust code,** and nobody can prove by reading that the compiler of a browser keeps it.
+- **Not every intermediate value is wiped.** Core wipes the seed and the opened key, and `hpke` its secrets. `x-wing` leaves short-lived
+  copies on the stack of what it makes from the seed.
 - **It is larger.** A wrapped key grows from 684 to 1,565 characters and a public key from 800 to 1,629.
 - **There is no forward secrecy,** as with RSA. Whoever gets a private key opens everything that was ever wrapped for it.
 

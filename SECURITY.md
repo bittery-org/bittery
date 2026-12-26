@@ -93,7 +93,7 @@ Your master password is brought into one spelling first (Unicode NFKC), because 
    - **Auth Key** (info: `"bittery-auth-key"`) — used for SRP-6a authentication
    - **Master Unlock Key** (info: `"bittery-unlock-key"`) — encrypts your vault keys and your private key
 
-The iteration count follows [OWASP recommendations](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) for PBKDF2-SHA256. The keys and intermediate values of this derivation are erased from memory with the Rust `zeroize` crate. Two things are not: the numbers that the SRP-6a proof calculates with, because the library for them has no way to do it, and in a browser the copies of your password and of keys that JavaScript has held. They go when the memory is used again or the page is closed.
+The iteration count follows [OWASP recommendations](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) for PBKDF2-SHA256. The keys and intermediate values of this derivation are erased from memory with the Rust `zeroize` crate. Three things are not: a few characters at a time while the spelling of your password is unified, the numbers that the SRP-6a proof calculates with, because the library for them has no way to do it, and in a browser the copies of your password and of keys that JavaScript has held. They go when the memory is used again or the page is closed.
 
 ### Secret Key
 
