@@ -54,6 +54,10 @@ struct ThisDevice: View {
 			.buttonStyle(PressedStyle())
 			divider
 			SettingLine(name: .lockByItself) {
+				// Too long to stand beside the times.
+				Segmented(label: .lockByItself, value: model.lockAfter, options: [(DeviceSettingsModel.onLeaving, .mobileLockOnLeaving)]) { choice in
+					Task { await model.lock(after: choice) }
+				}
 				Segmented(label: .lockAfter, value: model.lockAfter, options: model.lockTimes.map { ($0, word($0)) }) { time in
 					Task { await model.lock(after: time) }
 				}

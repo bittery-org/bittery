@@ -539,6 +539,7 @@ pub enum RuntimeRequest {
     LocalSecuritySettings {
         account_id: AccountId,
     },
+    /// Below 0 is never. 0 is as soon as somebody leaves the app, which only a phone notices: see `AppLeft`.
     SetInactivityTimeout {
         account_id: AccountId,
         #[serde(with = "decimal_i64")]
@@ -554,6 +555,13 @@ pub enum RuntimeRequest {
     /// Decides again what this Runtime may show. A host sends it when a tab comes back, and when
     /// another tab changed what both of them share.
     RecheckDevice,
+    /// The app is not in sight any more. `awaits_answer` says that it has opened a page of the system itself,
+    /// for example to choose a file, so nobody has left. Core decides what follows.
+    #[cfg(feature = "mobile")]
+    #[cfg_attr(feature = "generators", schemars(extend("x-mobile" = true)))]
+    AppLeft {
+        awaits_answer: bool,
+    },
     /// The Device is online again. Whatever waits for its next attempt goes at once.
     NetworkReturned,
     /// The language of the app, which can be another one than that of the Device or browser. Every
@@ -1220,6 +1228,7 @@ impl RuntimeRequest {
             | Self::ChangeCredentials { account_id, .. } => Some(account_id),
             #[cfg(feature = "mobile")]
             Self::RatePassword { .. }
+            | Self::AppLeft { .. }
             | Self::FindLoginsForApp { .. }
             | Self::FindWhatToSaveForApp { .. }
             | Self::FindPhonePasskeys { .. }
@@ -2415,6 +2424,18 @@ pub enum RuntimeResponse {
         result: TravelModeCommandResult,
     },
     ActivityRecorded,
+    #[cfg(feature = "mobile")]
+    #[cfg_attr(feature = "generators", schemars(extend("x-mobile" = true)))]
+    AppLeft {
+        /// After so many milliseconds Core locks, if the system lets it run then. `None` when nothing is
+        /// open, or when it stays open.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(
+            feature = "generators",
+            schemars(schema_with = "optional_plain_u32_schema")
+        )]
+        locks_in_ms: Option<u32>,
+    },
     NetworkReturnNoted,
     LanguageSet,
     DeviceRechecked {

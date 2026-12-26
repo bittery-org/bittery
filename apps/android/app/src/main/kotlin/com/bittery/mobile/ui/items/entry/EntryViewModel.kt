@@ -53,6 +53,8 @@ import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 
@@ -188,21 +190,29 @@ class EntryViewModel(
 	}
 
 	/** Hands Core what somebody writes, a moment after they have paused, so that a Lock takes nothing away. */
-	private suspend fun keepOverLock(isKept: Boolean) {
-		var isKept = isKept
-		snapshotFlow { if (isSaving || left != null) null else Writing(form.written().takeIf { isChanged }) }.collectLatest { writing ->
-			if (writing == null) return@collectLatest
+	private suspend fun keepOverLock() =
+		snapshotFlow { writing() }.collectLatest {
 			delay(PAUSE_MS)
-			val place = itemId?.let(DraftPlace::Item) ?: DraftPlace.New(form.category)
-			// It only helps. The form works without it.
-			if (writing.form != null) {
-				core.answer(RuntimeRequest.KeepDraft(accountId, Json.encodeToString(KeptForm(before, start, writing.form, hadFiles = areFilesGone || hasNewFiles)), place, form.vaultId.orEmpty()))
-				// Android tells the window of a touch, but not of a key on the screen.
-				core.answer(RuntimeRequest.RecordActivity(accountId))
-			} else if (isKept) core.answer(RuntimeRequest.DropDraft(accountId))
-			isKept = writing.form != null
+			keep()
 		}
+
+	/** Also at once when somebody leaves the app, before Core may lock it. One after the other, so that the newest stays. */
+	suspend fun keep(): Unit = keeping.withLock {
+		val writing = writing() ?: return
+		val place = itemId?.let(DraftPlace::Item) ?: DraftPlace.New(form.category)
+		// It only helps. The form works without it.
+		if (writing.form != null) {
+			core.answer(RuntimeRequest.KeepDraft(accountId, Json.encodeToString(KeptForm(before, start, writing.form, hadFiles = areFilesGone || hasNewFiles)), place, form.vaultId.orEmpty()))
+			// Android tells the window of a touch, but not of a key on the screen.
+			core.answer(RuntimeRequest.RecordActivity(accountId))
+		} else if (isKept) core.answer(RuntimeRequest.DropDraft(accountId))
+		isKept = writing.form != null
 	}
+
+	private fun writing() = if (isSaving || left != null) null else Writing(form.written().takeIf { isChanged })
+
+	private val keeping = Mutex()
+	private var isKept = false
 
 	private data class Writing(val form: WrittenForm?)
 
@@ -483,7 +493,8 @@ class EntryViewModel(
 			else if (itemId != null) open(itemId)
 			if (isNew) help()
 			if (isNew && kept == null) form.text(Line.Title).setTextAndPlaceCursorAtEnd(title)
-			keepOverLock(isKept = kept != null)
+			isKept = kept != null
+			keepOverLock()
 		}
 		viewModelScope.launch {
 			val changes = Line.entries.map { line -> snapshotFlow { form.text(line).text.toString() }.drop(1).map { line } }

@@ -6,6 +6,10 @@ const LOOK_MS: u64 = 1_000;
 /// Another tab may have shared its activity or changed the timeout.
 const READ_MS: u64 = 5_000;
 const DEFAULT_TIMEOUT_MS: i64 = 10 * 60 * 1_000;
+/// What somebody chooses instead of a time: locked as soon as they leave the app.
+const ON_LEAVING: i64 = 0;
+/// The shortest time there is to choose. It also counts for whoever locks on leaving and stays in the app.
+const SHORTEST_TIMEOUT_MS: i64 = 5 * 60 * 1_000;
 
 #[derive(Clone, PartialEq, Eq)]
 struct Activity {
@@ -189,14 +193,41 @@ impl Runtime {
         Ok(())
     }
 
-    async fn remaining_time(&self, last: &Activity) -> Result<Option<u64>, RuntimeError> {
+    /// Somebody has left the app of a phone, or `awaits_answer`: the app has opened a page of the system
+    /// itself. Then the time goes on as if they were still in the app.
+    #[cfg(feature = "mobile")]
+    pub(super) async fn app_left(
+        &self,
+        awaits_answer: bool,
+    ) -> Result<RuntimeResponse, RuntimeError> {
+        let last = self.inactivity.last().clone();
+        if let Some(last) = last.filter(|_| !awaits_answer) {
+            if self.chosen_timeout(&last).await == Ok(ON_LEAVING) {
+                let unlocked = self.unlocked_by_own_clock();
+                self.lock_all(&unlocked.iter().collect::<Vec<_>>()).await?;
+            }
+        }
+        let remaining = self.evaluate_inactivity().await?;
+        Ok(RuntimeResponse::AppLeft {
+            locks_in_ms: remaining.map(|left| u32::try_from(left).unwrap_or(u32::MAX)),
+        })
+    }
+
+    async fn chosen_timeout(&self, last: &Activity) -> Result<i64, RuntimeError> {
         let is_here = self.replica.snapshot(&last.account_id).is_some();
-        let timeout_ms = if is_here && !self.is_leaving(&last.account_id) {
+        if is_here && !self.is_leaving(&last.account_id) {
             let storage = &self.platform_storage;
-            storage.load_inactivity_timeout(&last.account_id).await?
+            storage.load_inactivity_timeout(&last.account_id).await
         } else {
             // The others stay protected after the selected Account has gone.
-            DEFAULT_TIMEOUT_MS
+            Ok(DEFAULT_TIMEOUT_MS)
+        }
+    }
+
+    async fn remaining_time(&self, last: &Activity) -> Result<Option<u64>, RuntimeError> {
+        let timeout_ms = match self.chosen_timeout(last).await? {
+            ON_LEAVING => SHORTEST_TIMEOUT_MS,
+            timeout_ms => timeout_ms,
         };
         let Ok(timeout_ms) = u64::try_from(timeout_ms) else {
             // Another tab may choose a time while this one waits for nothing.

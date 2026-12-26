@@ -622,6 +622,68 @@ async fn the_time_follows_the_setting_of_the_account_in_use() {
     assert!(device.runtime.unlocked_accounts().is_empty());
 }
 
+#[cfg(feature = "mobile")]
+async fn leave(device: &TestRuntime, awaits_answer: bool) -> Option<u32> {
+    let request = RuntimeRequest::AppLeft { awaits_answer };
+    match device.request(request).await.unwrap() {
+        RuntimeResponse::AppLeft { locks_in_ms } => locks_in_ms,
+        other => panic!("expected when it locks, got {other:?}"),
+    }
+}
+
+#[cfg(feature = "mobile")]
+#[tokio::test]
+async fn whoever_wants_it_finds_every_account_locked_after_leaving_the_app() {
+    let other = server();
+    let device = TestRuntime::start_with_two_accounts(&server(), &other).await;
+    device.request(timeout(account(), 0)).await.unwrap();
+    device.use_the_page().await;
+    assert_eq!(
+        device.runtime.unlocked_accounts().len(),
+        2,
+        "still in the app"
+    );
+
+    // A page of the system to choose a file. Nobody has left, and still it does not stay open for ever.
+    const FIVE_MINUTES: u64 = TEN_MINUTES / 2;
+    assert_eq!(leave(&device, true).await, Some(FIVE_MINUTES as u32));
+    device.advance(FIVE_MINUTES - 1).await;
+    assert_eq!(device.runtime.unlocked_accounts().len(), 2);
+    device.advance(1).await;
+    assert!(device.runtime.unlocked_accounts().is_empty());
+
+    device.unlock().await;
+    assert_eq!(leave(&device, false).await, None);
+    assert_closed(&device, "after leaving");
+}
+
+#[cfg(feature = "mobile")]
+#[tokio::test]
+async fn leaving_the_app_changes_nothing_for_everybody_else() {
+    let device = device().await;
+    device.advance(TEN_MINUTES / 2).await;
+    let left = Some((TEN_MINUTES / 2) as u32);
+    assert_eq!(
+        leave(&device, false).await,
+        left,
+        "ten minutes since the last use"
+    );
+    assert_eq!(device.runtime.unlocked_accounts().len(), 1);
+
+    device.request(timeout(account(), -1)).await.unwrap();
+    leave(&device, false).await;
+    device.advance(3 * TEN_MINUTES).await;
+    assert_eq!(device.runtime.unlocked_accounts().len(), 1);
+
+    device.disk.spoil("local-security");
+    let _ = device
+        .request(RuntimeRequest::AppLeft {
+            awaits_answer: false,
+        })
+        .await;
+    assert_closed(&device, "without a readable setting");
+}
+
 #[tokio::test]
 async fn a_renewal_or_a_sync_is_no_input() {
     let device = device().await;

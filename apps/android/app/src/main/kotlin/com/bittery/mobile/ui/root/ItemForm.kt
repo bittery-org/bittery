@@ -1,6 +1,7 @@
 package com.bittery.mobile.ui.root
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalResources
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -51,6 +52,11 @@ fun ItemForm(
 	val into = writable.find { it.vaultId == vaultId } ?: writable.firstOrNull()
 	val model = viewModel {
 		EntryViewModel(graph.core, account.accountId, itemId, title, into?.vaultId, account.displayIdentity?.name.orEmpty(), words.configuration.locales[0])
+	}
+	DisposableEffect(model) {
+		val keep = suspend { model.keep() }
+		graph.presence.writers += keep
+		onDispose { graph.presence.writers -= keep }
 	}
 	LeavesWith(model.listed?.vaultId, isTravelling, ways, places)
 	LaunchedEffect(into?.vaultId) { into?.let { model.offerVault(it.vaultId) } }

@@ -6764,6 +6764,7 @@
           ]
         },
         {
+          "description": "Below 0 is never. 0 is as soon as somebody leaves the app, which only a phone notices: see `AppLeft`.",
           "type": "object",
           "properties": {
             "accountId": {

@@ -1552,6 +1552,7 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 	case setInactivityTimeout(accountId: String, timeoutMs: String)
 	case recordActivity(accountId: String)
 	case recheckDevice
+	case appLeft(awaitsAnswer: Bool)
 	case networkReturned
 	case setLanguage(language: WordLanguage)
 	case quickUnlockAccounts(accountIds: [String], masterPassword: String)
@@ -1887,6 +1888,9 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 			try fields.encode(accountId, forKey: .accountId)
 		case .recheckDevice:
 			try fields.encode("recheckDevice", forKey: .type)
+		case let .appLeft(awaitsAnswer):
+			try fields.encode("appLeft", forKey: .type)
+			try fields.encode(awaitsAnswer, forKey: .awaitsAnswer)
 		case .networkReturned:
 			try fields.encode("networkReturned", forKey: .type)
 		case let .setLanguage(language):
@@ -2151,7 +2155,7 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 	}
 
 	private enum CodingKeys: String, CodingKey {
-		case `guard`, acceptedUnreadable, accountId, accountIds, address, allowed, attachmentId, belongs, caller, category, change, code, color, confirmEmail, content, contentType, currentMasterPassword, deviceName, draft, email, enabled, favorite, fileSize, icon, image, insecureTransportConfirmed, invitationId, isForeign, isHandled, isOn, itemId, items, keep, keyId, kind, kit, language, lastCharacters, link, linkId, linkToken, lockAccount, masterPassword, name, newEmail, newMasterPassword, operationId, passkey, password, periodMs, place, promptMessage, query, recipe, recoveryKey, removedPasskeys, role, rpId, secretKey, serverUrl, sessionId, shortForm, sourceGuard, sourceItemId, stayingVaultIds, step, targetAccountId, targetVaultId, teamId, text, timeoutMs, title, trashed, type, userId, userIds, userName, vaultId, vaultIds, vaultType, vaults, waitsFor, wanted, written
+		case `guard`, acceptedUnreadable, accountId, accountIds, address, allowed, attachmentId, awaitsAnswer, belongs, caller, category, change, code, color, confirmEmail, content, contentType, currentMasterPassword, deviceName, draft, email, enabled, favorite, fileSize, icon, image, insecureTransportConfirmed, invitationId, isForeign, isHandled, isOn, itemId, items, keep, keyId, kind, kit, language, lastCharacters, link, linkId, linkToken, lockAccount, masterPassword, name, newEmail, newMasterPassword, operationId, passkey, password, periodMs, place, promptMessage, query, recipe, recoveryKey, removedPasskeys, role, rpId, secretKey, serverUrl, sessionId, shortForm, sourceGuard, sourceItemId, stayingVaultIds, step, targetAccountId, targetVaultId, teamId, text, timeoutMs, title, trashed, type, userId, userIds, userName, vaultId, vaultIds, vaultType, vaults, waitsFor, wanted, written
 	}
 }
 
@@ -2198,6 +2202,7 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 	case vaultMemberRoleUpdated(role: VaultRole, userId: String, vaultId: String)
 	case travelMode(accountId: String, result: TravelModeCommandResult)
 	case activityRecorded
+	case appLeft(locksInMs: Int? = nil)
 	case networkReturnNoted
 	case languageSet
 	case deviceRechecked(restartRequired: Bool)
@@ -2310,6 +2315,7 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 		case "vaultMemberRoleUpdated": self = try .vaultMemberRoleUpdated(role: fields.decode(VaultRole.self, forKey: .role), userId: fields.decode(String.self, forKey: .userId), vaultId: fields.decode(String.self, forKey: .vaultId))
 		case "travelMode": self = try .travelMode(accountId: fields.decode(String.self, forKey: .accountId), result: fields.decode(TravelModeCommandResult.self, forKey: .result))
 		case "activityRecorded": self = .activityRecorded
+		case "appLeft": self = try .appLeft(locksInMs: fields.decodeIfPresent(Int.self, forKey: .locksInMs))
 		case "networkReturnNoted": self = .networkReturnNoted
 		case "languageSet": self = .languageSet
 		case "deviceRechecked": self = try .deviceRechecked(restartRequired: fields.decode(Bool.self, forKey: .restartRequired))
@@ -2381,7 +2387,7 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 	}
 
 	private enum CodingKeys: String, CodingKey {
-		case accepted, access, accountId, accounts, action, answer, assertion, attachmentId, baseShareUrl, choices, code, codeRequired, count, created, currentTeamId, deviceName, draft, enabled, failures, field, found, hardware, hasMore, hint, icon, inactivityTimeoutMs, invitationId, invitations, isRight, itemId, itemIds, items, key, kit, left, link, linkId, links, logins, logs, made, masterPasswordReentryPeriodMs, membersChanged, operationId, outcome, page, passwords, pending, periodMs, reason, rejectionCode, replicaRevision, restartRequired, result, results, role, saved, scope, sessionId, sessions, setup, status, strength, suggestions, teamId, teamName, text, trashed, type, unlocked, user, userId, value, values, vaultId, vaultIdsDue, vaultsDueForOthers, words
+		case accepted, access, accountId, accounts, action, answer, assertion, attachmentId, baseShareUrl, choices, code, codeRequired, count, created, currentTeamId, deviceName, draft, enabled, failures, field, found, hardware, hasMore, hint, icon, inactivityTimeoutMs, invitationId, invitations, isRight, itemId, itemIds, items, key, kit, left, link, linkId, links, locksInMs, logins, logs, made, masterPasswordReentryPeriodMs, membersChanged, operationId, outcome, page, passwords, pending, periodMs, reason, rejectionCode, replicaRevision, restartRequired, result, results, role, saved, scope, sessionId, sessions, setup, status, strength, suggestions, teamId, teamName, text, trashed, type, unlocked, user, userId, value, values, vaultId, vaultIdsDue, vaultsDueForOthers, words
 	}
 }
 

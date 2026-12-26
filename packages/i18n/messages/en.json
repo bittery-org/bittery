@@ -1081,6 +1081,7 @@
 	"lock_minutes": "{count} min",
 	"lock_hours": "{count} h",
 	"lock_never": "never",
+	"mobile_lock_on_leaving": "Lock when leaving the app",
 	"lock_after_time": "Locks after {time}",
 	"lock_after_never": "Does not lock automatically",
 	"import_name": "Import",

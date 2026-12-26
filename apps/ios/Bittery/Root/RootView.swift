@@ -55,6 +55,7 @@ struct RootView: View {
 		}
 		.animation(.easeOut(duration: Sizes.durationSlow), value: model.root)
 		.showing(model.messages)
+		.environment(\.life, life)
 		.modifier(Signals(core: core, onTouch: model.noteActivity))
 		.preferredColorScheme(colors.scheme)
 		.onChange(of: scenePhase) { _, phase in model.note(phase) }

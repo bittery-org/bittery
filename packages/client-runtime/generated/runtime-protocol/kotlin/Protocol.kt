@@ -2313,6 +2313,14 @@ sealed interface RuntimeRequest {
 	data object RecheckDevice : RuntimeRequest
 
 	@Serializable
+	@SerialName("appLeft")
+	data class AppLeft(
+		val awaitsAnswer: Boolean,
+	) : RuntimeRequest {
+		override fun toString() = "AppLeft"
+	}
+
+	@Serializable
 	@SerialName("networkReturned")
 	data object NetworkReturned : RuntimeRequest
 
@@ -3247,6 +3255,14 @@ sealed interface RuntimeResponse {
 	@Serializable
 	@SerialName("activityRecorded")
 	data object ActivityRecorded : RuntimeResponse
+
+	@Serializable
+	@SerialName("appLeft")
+	data class AppLeft(
+		val locksInMs: Long? = null,
+	) : RuntimeResponse {
+		override fun toString() = "AppLeft"
+	}
 
 	@Serializable
 	@SerialName("networkReturnNoted")

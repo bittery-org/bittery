@@ -65,6 +65,7 @@ import kotlin.time.Duration.Companion.minutes
 
 /** As Core spells it. */
 private val NEVER = (-1).milliseconds
+private val ON_LEAVING = Duration.ZERO
 private val LOCK_TIMES = listOf(5.minutes, 10.minutes, 30.minutes, 1.hours, NEVER)
 private val REENTRY_TIMES = listOf(14.days, 30.days, 60.days, 90.days)
 
@@ -144,8 +145,10 @@ private fun LanguageLine() {
 @Composable
 private fun LockLine(lockAfter: Duration?, onChoose: (Duration) -> Unit) {
 	Line(stringResource(R.string.lock_by_itself)) {
+		// Too long to stand beside the times.
+		Segmented(listOf(ON_LEAVING to stringResource(R.string.mobile_lock_on_leaving)), lockAfter, onChoose)
 		// Whatever was chosen before stands among the others.
-		val times = if (lockAfter == null || lockAfter in LOCK_TIMES) LOCK_TIMES else (LOCK_TIMES - NEVER + lockAfter).sorted() + NEVER
+		val times = if (lockAfter == null || lockAfter == ON_LEAVING || lockAfter in LOCK_TIMES) LOCK_TIMES else (LOCK_TIMES - NEVER + lockAfter).sorted() + NEVER
 		Segmented(
 			times.map {
 				it to

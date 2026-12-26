@@ -5,6 +5,7 @@
 		"myTeamInvitationUncertain"
 	],
 	"acknowledgeLostChanges": ["lostChangesAcknowledged"],
+	"appLeft": ["appLeft"],
 	"biometricAvailability": ["biometricAvailability"],
 	"biometricUnlock": ["biometricUnlock"],
 	"biometricUnlockAccounts": ["biometricUnlock"],

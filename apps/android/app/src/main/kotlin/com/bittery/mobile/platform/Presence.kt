@@ -12,7 +12,9 @@ import android.os.SystemClock
 import com.bittery.mobile.ActiveAccount
 import com.bittery.mobile.BitteryApp
 import com.bittery.mobile.core.CoreClient
+import com.bittery.mobile.core.answer
 import com.bittery.mobile.core.protocol.RuntimeRequest
+import com.bittery.mobile.core.protocol.RuntimeResponse
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -38,6 +40,15 @@ class Presence(
 	/** Until Core has said that the time is not over yet, nothing of an open Account may be seen. */
 	val isCovered: StateFlow<Boolean> = covered
 
+	/**
+	 * The app has opened something of the phone itself: a page to choose a file, or another app that shows one.
+	 * Whoever is there has not left.
+	 */
+	var awaitsAnswer = false
+
+	/** Each keeps what somebody is writing. That comes first, because Core may lock once somebody has left. */
+	val writers = mutableSetOf<suspend () -> Unit>()
+
 	private val network =
 		object : ConnectivityManager.NetworkCallback() {
 			override fun onAvailable(network: Network) {
@@ -58,21 +69,32 @@ class Presence(
 		}
 	}
 
-	fun leave() {
+	/** [isStaying] says that a window goes only to come again, for example in another language. */
+	fun leave(isStaying: Boolean) {
 		if (--windows > 0) return
 		covered.value = true
 		connectivity.unregisterNetworkCallback(network)
-		scope.launch { plan(idleness.leave()) }
+		val awaitsAnswer = awaitsAnswer || isStaying
+		scope.launch {
+			for (keep in writers.toList()) keep()
+			sayLeft(awaitsAnswer)
+		}
 	}
 
-	private fun plan(time: Long?) {
-		if (time != null && covered.value) jobs.schedule(wakeAfter(time))
+	/**
+	 * Core locks at once, or by itself in time as long as it runs. But Android may freeze the app, and then its keys
+	 * would lie in memory for longer than somebody wants. So it has to be woken for that.
+	 */
+	private suspend fun sayLeft(awaitsAnswer: Boolean) {
+		val left = core.answer(RuntimeRequest.AppLeft(awaitsAnswer)) as? RuntimeResponse.AppLeft
+		val time = left?.locksInMs ?: return
+		if (covered.value) jobs.schedule(wakeAfter(time))
 	}
 
-	/** Woken in the background. Another Account may still be open. */
+	/** Woken in the background, where nobody can leave once more. Another Account may still be open. */
 	suspend fun lockInTime() {
 		core.request(RuntimeRequest.RecheckDevice)
-		plan(idleness.untilNextLock())
+		sayLeft(awaitsAnswer = true)
 	}
 
 	/** Somebody touches the screen or types. */

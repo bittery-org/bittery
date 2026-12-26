@@ -502,6 +502,16 @@ class EntryViewModelTest {
 	}
 
 	@Test
+	fun `whoever leaves the app right after a letter finds it again`() = runTest {
+		val core = Notebook(PublicItemDraft.Login(login))
+		val model = open(core)
+		model.write(Line.Title, "Half a na")
+		assertNull("nobody waits for each letter", core.draft)
+		model.keep()
+		assertEquals("Half a na", open(core).read(Line.Title))
+	}
+
+	@Test
 	fun `a new Item is kept as well, and the form of another one does not get it`() {
 		val core = Notebook(PublicItemDraft.Login(login))
 		val model = open(core)

@@ -593,6 +593,8 @@ impl Runtime {
                 kit: crate::emergency_kit::read(&text),
             }),
             Request::RecheckDevice => self.recheck_device().await,
+            #[cfg(feature = "mobile")]
+            Request::AppLeft { awaits_answer } => self.app_left(awaits_answer).await,
             Request::NetworkReturned => self.ensure_open().map(|()| {
                 self.note_network_returned();
                 RuntimeResponse::NetworkReturnNoted

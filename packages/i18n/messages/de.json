@@ -1081,6 +1081,7 @@
 	"lock_minutes": "{count} Min.",
 	"lock_hours": "{count} Std.",
 	"lock_never": "nie",
+	"mobile_lock_on_leaving": "Beim Verlassen der App sperren",
 	"lock_after_time": "Sperrt nach {time}",
 	"lock_after_never": "Sperrt nicht von selbst",
 	"import_name": "Importieren",

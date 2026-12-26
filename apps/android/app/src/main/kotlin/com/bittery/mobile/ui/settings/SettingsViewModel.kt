@@ -16,7 +16,7 @@ import kotlinx.coroutines.launch
 
 /** What is set on this phone. Everything is `null` until Core has said it. */
 data class DeviceSettings(
-	/** After how long without use Bittery locks itself. Negative for never. */
+	/** After how long without use Bittery locks itself. Negative for never, and nothing as soon as somebody leaves it. */
 	val lockAfter: Duration? = null,
 	/** `null` also where there is nothing that knows a finger or a face. */
 	val fingerprint: Fingerprint? = null,

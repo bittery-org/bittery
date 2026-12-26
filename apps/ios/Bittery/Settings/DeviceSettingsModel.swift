@@ -6,6 +6,8 @@ final class DeviceSettingsModel {
 	private static let minute = 60_000
 	private static let day = 24 * 60 * minute
 	static let never = -1
+	/// As soon as somebody leaves the app.
+	static let onLeaving = 0
 	static let periods = [14, 30, 60, 90].map { $0 * day }
 
 	private(set) var lockAfter: Int?
@@ -25,7 +27,7 @@ final class DeviceSettingsModel {
 	/// Whatever was chosen elsewhere stands among the others.
 	var lockTimes: [Int] {
 		let usual = [5, 10, 30, 60].map { $0 * Self.minute }
-		guard let lockAfter, lockAfter != Self.never, !usual.contains(lockAfter) else { return usual + [Self.never] }
+		guard let lockAfter, lockAfter > 0, !usual.contains(lockAfter) else { return usual + [Self.never] }
 		return (usual + [lockAfter]).sorted() + [Self.never]
 	}
 
