@@ -1,0 +1,5 @@
+url,username,password,totp,extra,name,grouping,fav
+example.org,Jo,"  q""uote  ",GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ,"line 1
+line 2","A, B",Club,1
+http://sn,,,,"NoteType:Credit Card
+Number:1234",Card,,0

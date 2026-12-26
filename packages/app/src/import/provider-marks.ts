@@ -26,7 +26,7 @@ const MARKS: Partial<Record<ImportProviderId, [color: string, path: string]>> =
 	};
 
 export function providerMark(id: ImportProviderId): string | null {
-	const mark = MARKS[id];
+	const mark = MARKS[id === "1password-csv" ? "1password-1pux" : id];
 	if (!mark) return null;
 	const [color, path] = mark;
 	return `data:image/svg+xml,${encodeURIComponent(

@@ -1,0 +1,238 @@
+{
+  "accounts": [
+    {
+      "attrs": {
+        "name": "Main Account"
+      },
+      "vaults": [
+        {
+          "attrs": {
+            "uuid": "vault-personal",
+            "name": "Personal"
+          },
+          "items": [
+            {
+              "uuid": "login-1",
+              "categoryUuid": "001",
+              "favIndex": 1,
+              "overview": {
+                "title": "GitHub",
+                "url": "github.com",
+                "urls": [
+                  {
+                    "url": "https://github.com/login"
+                  }
+                ]
+              },
+              "details": {
+                "notesPlain": "primary login",
+                "loginFields": [
+                  {
+                    "id": "username",
+                    "designation": "username",
+                    "value": "octocat"
+                  },
+                  {
+                    "id": "password",
+                    "designation": "password",
+                    "value": {
+                      "concealed": "hunter2"
+                    }
+                  },
+                  {
+                    "id": "otp",
+                    "designation": "totp",
+                    "value": "otpauth://totp/GitHub:octocat?secret=JBSWY3DPEHPK3PXP&issuer=GitHub&digits=6&period=30"
+                  },
+                  {
+                    "id": "favorite-color",
+                    "title": "Favorite Color",
+                    "value": "blue"
+                  }
+                ]
+              }
+            },
+            {
+              "uuid": "card-1",
+              "categoryUuid": "002",
+              "overview": {
+                "title": "Visa Personal"
+              },
+              "details": {
+                "fields": [
+                  {
+                    "id": "cardholder",
+                    "value": "Jane Doe"
+                  },
+                  {
+                    "id": "ccnum",
+                    "value": "4111111111111111"
+                  },
+                  {
+                    "id": "expiry",
+                    "value": "08/2032"
+                  },
+                  {
+                    "id": "cvv",
+                    "value": "123"
+                  },
+                  {
+                    "id": "pin",
+                    "value": "0815"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "attrs": {
+            "uuid": "vault-work",
+            "name": "Work"
+          },
+          "items": [
+            {
+              "uuid": "identity-1",
+              "categoryUuid": "004",
+              "overview": {
+                "title": "Identity"
+              },
+              "details": {
+                "fields": [
+                  {
+                    "id": "firstName",
+                    "value": "Jane"
+                  },
+                  {
+                    "id": "lastName",
+                    "value": "Doe"
+                  },
+                  {
+                    "id": "email",
+                    "value": "jane@example.com"
+                  },
+                  {
+                    "id": "phone",
+                    "value": "+1 555 0100"
+                  },
+                  {
+                    "id": "street",
+                    "value": "1 Main St"
+                  },
+                  {
+                    "id": "city",
+                    "value": "San Francisco"
+                  },
+                  {
+                    "id": "state",
+                    "value": "CA"
+                  },
+                  {
+                    "id": "zip",
+                    "value": "94105"
+                  },
+                  {
+                    "id": "country",
+                    "value": "US"
+                  }
+                ]
+              }
+            },
+            {
+              "uuid": "totp-1",
+              "category": "one-time password",
+              "overview": {
+                "title": "AWS OTP"
+              },
+              "details": {
+                "fields": [
+                  {
+                    "id": "totp",
+                    "designation": "totp",
+                    "value": "otpauth://totp/AWS:jane@example.com?secret=JBSWY3DPEHPK3PXP&issuer=AWS&algorithm=SHA1&digits=6&period=30"
+                  }
+                ]
+              }
+            },
+            {
+              "uuid": "doc-1",
+              "category": "document",
+              "overview": {
+                "title": "Passport Scan"
+              },
+              "details": {
+                "documentAttributes": {
+                  "fileName": "passport.pdf"
+                }
+              }
+            },
+            {
+              "uuid": "attach-login",
+              "categoryUuid": "001",
+              "overview": {
+                "title": "AWS Root"
+              },
+              "file": {
+                "attrs": {
+                  "name": "backup.txt"
+                }
+              },
+              "details": {
+                "fields": [
+                  {
+                    "id": "username",
+                    "value": "root"
+                  },
+                  {
+                    "id": "password",
+                    "value": "secret"
+                  }
+                ],
+                "files": [
+                  {
+                    "name": "backup.txt"
+                  }
+                ]
+              }
+            },
+            {
+              "uuid": "unknown-1",
+              "category": "spaceship",
+              "overview": {
+                "title": "Unknown Category"
+              },
+              "details": {
+                "fields": [
+                  {
+                    "id": "username",
+                    "value": "pilot"
+                  }
+                ]
+              }
+            },
+            {
+              "uuid": "archived-1",
+              "state": "archived",
+              "categoryUuid": "001",
+              "overview": {
+                "title": "Archived Login"
+              },
+              "details": {
+                "fields": [
+                  {
+                    "id": "username",
+                    "value": "old-user"
+                  },
+                  {
+                    "id": "password",
+                    "value": "old-pass"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

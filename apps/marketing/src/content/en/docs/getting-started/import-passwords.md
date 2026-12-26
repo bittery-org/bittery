@@ -1,48 +1,49 @@
 ---
 title: Import passwords
-description: Move items from 1Password, Bitwarden, KeePassXC, Chrome, or Firefox into new or existing vaults.
+description: Move passwords, one-time codes and attachments into Bittery. Choose a file format and review the preview before importing.
 order: 3
 ---
 
-You choose where your items go before you import them. Bittery reads the file and encrypts the items on your device before sending them to your server.
+Open **Settings → Data → Import** in the web or desktop app. Choose the app your data comes from. Bittery reads the file on your device. Once you confirm the preview, Bittery encrypts the items and sends them to your server.
 
-> **Important:** Anyone who opens the export file can read your passwords. Keep it on your device. Once you’ve moved everything over, delete the file and empty the trash.
+## Which file should I choose?
 
-To leave out individual items, delete them in your current app before you export. Save attachments yourself. No import brings them over, not even from a Bittery export.
+| App | File | What comes over |
+|---|---|---|
+| KeePass or KeePassXC | **.kdbx** | Groups, logins, notes, custom fields, tags, one-time codes and attachments |
+| Bitwarden | **Password-protected JSON**, plain JSON or CSV | Folders, collections, logins and notes. JSON also includes cards, identities and password history. |
+| 1Password | **.1pux** or CSV from 1Password 8 | 1PUX also includes vaults, custom fields and files. CSV is limited to logins and passwords. |
+| Apple Passwords or Safari | CSV | Title, website, username, password and, when present, notes and one-time codes |
+| Chrome or Chromium | CSV | Logins and any notes |
+| Firefox | CSV | Logins and HTTP authentication realms |
+| LastPass | CSV | Groups, favorites, logins, secure notes and any one-time codes |
+| Dashlane | ZIP, folder or multiple CSV files | Logins, secure notes, payments, IDs and personal information |
+| NordPass | CSV | Folders, logins, additional URLs, custom fields, cards, identities and notes |
+| KeePassXC | CSV | Groups, logins, notes and any one-time codes |
+| KeePass 1.x | CSV with the five standard columns | Title, username, password, website and notes |
+| Bittery | .bttrx | Vaults and items with favorites, passkeys and included attachments |
 
-## Choose a file format
+**Protect your files.** CSV, 1PUX, BTTRX and Dashlane ZIP exports contain readable passwords. Keep these temporary copies on your device. Leave columns and filenames unchanged. Spreadsheet apps can change leading zeros and special characters.
 
-| Where are your passwords? | What to export |
-|---|---|
-| 1Password | `.1pux` |
-| Bitwarden | `.json` or `.csv` from your individual or organization vault |
-| KeePassXC 2.0 or later | `.csv` |
-| Chrome or Chromium | `.csv` |
-| Firefox | `.csv` |
+## Open an encrypted file
 
-Bittery can’t read KDBX databases from KeePassXC or KeePass. It also doesn’t support CSV files from KeePass 1.x, KeePass 2, LastPass, Dashlane, Safari, or Apple Keychain.
+**KeePass and KeePassXC.** Choose the database itself. Bittery reads KDBX 3 and 4 with the database password and, if needed, a key file. If you use only a key file, leave the password blank. Hardware keys such as YubiKey and older KDB files are unsupported. Items in the recycle bin and previous versions stay in the database. The preview tells you how many were skipped. For AES-KDF, the web app supports up to 20 million rounds and the desktop app up to 100 million rounds. Use the desktop app if your database exceeds the web limit.
 
-## Export from your current app
+**Bitwarden.** Choose password-protected JSON when exporting. Enter the password you set for the export in Bittery. Only the original Bitwarden account can open account-restricted exports. Choose an export without ZIP attachments. Passkeys, SSH keys, archived and deleted items stay in Bitwarden.
 
-### 1Password
+The limit is 32 MiB per selection. BTTRX and 1PUX archives can be up to 256 MiB. Once unpacked, they can contain 32 MiB of item data and 512 MiB of attachments, with up to 100 MiB per attachment. Bittery skips oversized attachments in BTTRX and 1PUX archives and warns you in the preview. A KeePass key file can be up to 64 KiB. Bittery also limits the memory and processing time needed to unlock a file. If a file is too large, try exporting individual vaults where possible.
 
-Choose **1PUX** when you export. This brings over custom fields and the secret keys for one-time codes. Bittery skips documents and attachments, so save those separately.
+## What to check in your export
 
-### Bitwarden
+**1Password.** Choose 1PUX when possible. Bittery attaches files to their items and imports documents as secure notes with attachments. The 1Password 8 CSV includes favorites, tags and one-time codes. It leaves out custom fields, security questions, linked items and apps, and passkeys. Bittery skips archived items. Bittery skips SSH keys and warns you in the preview. Transfer them separately.
 
-Export your **individual vault** or an **organization vault** as JSON or CSV. We recommend JSON because it also includes cards, identities, and password history. Turn off password protection and encryption for this export. Leave out attachments. Bittery can’t read encrypted exports or ZIP files with attachments.
+**Apple.** Choose the password CSV from Passwords or Safari. The Safari browsing-data ZIP is unsupported. Bittery reads one-time codes when the `OTPAuth` column contains a supported key. CSV leaves out passkeys.
 
-### KeePassXC
+**Dashlane.** Choose the original ZIP or the entire export folder. You can also select the CSV files together. The preview identifies missing and unknown files. If a recognized table is damaged, Bittery stops the entire import. Bank accounts become secure notes. Wi-Fi lists, passkeys and attachments stay behind.
 
-1. **Open your database.** Check the Recycle Bin. If you no longer need the deleted items, empty it before exporting. Otherwise, they’ll appear in the export without any indication that you deleted them and arrive as an ordinary group.
-2. **Choose Database → Export → Export to CSV.** In a terminal, `keepassxc-cli export --format csv` followed by the path to your database creates the same export. Use KeePassXC 2.0 or later.
-3. **Check your one-time codes.** KeePassXC includes the keys in CSV exports starting with version 2.6.3. For Steam, Bittery imports the key but can’t use Steam’s custom alphabet. The codes will differ. The preview flags each affected item.
+**LastPass.** Structured notes such as cards retain their full text in a secure note. The preview flags these items.
 
-The file includes the group, title, username, password, URL, and notes. Bittery skips the icon and the dates the item was created and modified.
-
-KeePassXC leaves custom fields, attachments, tags, expiration dates, and password history out of the CSV file. If you also have the data in 1Password or Bitwarden, you can import custom fields from there. Save attachments separately.
-
-> **Note:** KeePass 1.x and KeePass 2 also produce CSV files, but their columns differ from KeePassXC’s. Bittery rejects those files.
+**KeePass CSV.** In KeePassXC choose **Database → Export → Export to CSV**. The recycle bin can appear as an ordinary group. CSV leaves out custom fields, tags, attachments and password history. KeePass 1.x also leaves out groups and one-time codes. Custom column layouts and CSV from KeePass 2 are unsupported. Use the KDBX database for KeePass 2.
 
 ### Chrome and Chromium
 
@@ -60,30 +61,11 @@ Firefox exports website logins. Bittery imports the URL, username, and password 
 
 The file doesn’t include custom item names, notes, folders, or keys for one-time codes. Bittery skips internal details like the form’s destination, the item ID (GUID), and the dates the login was created, last used, and last changed.
 
-> **Note:** If you use Firefox Sync, the file may include an item for `chrome://FirefoxAccounts`. It contains your sync keys. Bittery skips it and lets you know in the preview.
+> If you use Firefox Sync, the file may include an item for `chrome://FirefoxAccounts`. It contains your sync keys. Bittery skips it and lets you know in the preview.
 
-## Import into Bittery
+## Review and import
 
-Use a computer for this step. The mobile apps can’t import files.
-
-1. **Open Settings** in the web or desktop app. Under **Data**, select **Import** and choose the app you exported from.
-2. **Open your export.** Select **Choose a file** and find the file you saved. Bittery shows you a preview before saving anything.
-3. **Review the items and warnings.** For each vault in the file, choose a new or existing vault in Bittery. Everyone with access to a shared vault can see what you put there.
-4. **Confirm the import.** Bittery encrypts and saves the items. Check for anything missing and add those items by hand while you still have the file.
-
-## How groups appear
-
-| Source | What you’ll see in the preview |
-|---|---|
-| 1Password | Each vault appears separately. |
-| Bitwarden | Folders or collections appear as vaults. Unassigned items appear under **No Folder** or **No Collection**. If an item belongs to several collections, the preview shows which one Bittery uses. |
-| KeePassXC | Each group appears separately. Nested groups keep their full path. `Work/Servers` appears as a separate vault alongside `Work`. Items in the top-level group appear under **No Group**. |
-| Chrome and Chromium | All items appear under **Chrome Passwords**. |
-| Firefox | All items appear under **Firefox**. |
-
-## After import
-
-1. **Delete the export file** once all your items are in Bittery. Empty the trash.
-2. **Try a few logins.** Visit the websites and sign in with the imported details.
-3. **Organize your vaults.** Check who should have access. The file doesn’t include your old sharing permissions.
-4. **Remove old copies if you want to.** Wait until you’re sure you have everything you need before deleting passwords from your old app.
+1. **Read the warnings.** Check for missing files and one-time codes. Special settings such as the Steam alphabet can produce different codes. Bittery saves unreadable keys in a hidden field when possible.
+2. **Choose the destination vaults.** Pick new or existing vaults. The preview counts items whose titles already appear in the selected vault. Bittery keeps both items. Nested groups like `Work/Servers` keep their full path. When an item belongs to several Bitwarden collections, the preview shows which one Bittery uses. Previous sharing permissions stay behind. Everyone with access to the destination vault can see the imported items.
+3. **Confirm the import.** Keep the page open until the attachments finish uploading. If interrupted, choose the same files again to continue.
+4. **Check the result.** Try a few logins and one-time codes and open the attachments. Then delete temporary unencrypted export copies and empty the trash. Keep your original database and key file.

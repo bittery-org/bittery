@@ -92,7 +92,15 @@ export function ImportSetting({ importing }: { importing: Importing }) {
 			{state.at === "file" && (
 				<ChooseFile
 					{...state}
-					onFile={(file) => void importing.read(file, state.providerId)}
+					onFile={(file, others) =>
+						void importing.read(file, state.providerId, others)
+					}
+					onUnlock={(file, password, keyFile) =>
+						void importing.read(file, state.providerId, [], {
+							password,
+							keyFile,
+						})
+					}
 					onBack={importing.back}
 				/>
 			)}

@@ -8,6 +8,9 @@ await generateContract("runtime-protocol", {
 	schema: withoutMobile(whole),
 	title: "RuntimeProtocolContract",
 	more: {
+		"limits.ts": `// Generated from the Rust Runtime.
+export const importLimits = ${JSON.stringify(await schemaOf("import-limits"))} as const;
+`,
 		"kotlin/Protocol.kt": kotlinProtocol(whole, withAnswers(androidSurface)),
 		"swift/Protocol.swift": swiftProtocol(whole, withAnswers(iosSurface)),
 	},

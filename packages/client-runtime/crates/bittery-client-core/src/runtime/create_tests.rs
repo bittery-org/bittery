@@ -442,9 +442,11 @@ async fn ordinary_login_edit_keeps_real_es256_credential_private_and_signable() 
     let import = runtime
         .request(
             RuntimeRequest::ImportItems {
+                reservation: None,
                 account_id: account_id.clone(),
                 vault_id: TEST_VAULT_ID.into(),
                 items: vec![crate::ImportItemDraft {
+                    sealed_passkeys: None,
                     draft: export.items[0].data.clone(),
                     favorite: export.items[0].favorite,
                 }],

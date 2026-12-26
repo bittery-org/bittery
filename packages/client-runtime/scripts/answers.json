@@ -64,6 +64,8 @@
 	"forgetLoginApp": ["noted"],
 	"giveAccess": ["accessGiven"],
 	"hideFormerMember": ["formerMemberHidden"],
+	"openImport": ["importOpened"],
+	"planImportBatch": ["importBatchPlanned"],
 	"importItems": ["importBatchAccepted"],
 	"inspectLocalData": ["localData"],
 	"itemTotp": ["itemTotp"],

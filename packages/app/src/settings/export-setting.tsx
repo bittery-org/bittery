@@ -51,9 +51,12 @@ function ExportForm() {
 		[items, vaultIds],
 	);
 	const save = async () => {
-		if (!(await download(m.export_file_name(), vaultIds ?? undefined))) return;
+		const result = await download(m.export_file_name(), vaultIds ?? undefined);
+		if (!result) return;
 		finish();
-		toast(m.export_done());
+		toast(
+			result === "large" ? m.export_too_large_for_import() : m.export_done(),
+		);
 	};
 	return (
 		<SettingForm onSubmit={() => void save()} data-testid="export-form">

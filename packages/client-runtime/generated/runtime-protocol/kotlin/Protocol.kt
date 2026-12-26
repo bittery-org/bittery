@@ -638,6 +638,17 @@ data class IdentityItemData(
 }
 
 @Serializable
+data class ImportUpload(
+	val claimedIds: List<String>,
+	val deflated: Boolean,
+	val isShared: Boolean,
+	val retry: Boolean,
+	val size: Long,
+) {
+	override fun toString() = "ImportUpload"
+}
+
+@Serializable
 enum class InvitationAdminAction {
 	@SerialName("cancel")
 	Cancel,
@@ -2915,6 +2926,7 @@ sealed interface RuntimeRequest {
 		val accountId: String,
 		val contentType: String,
 		val fileSize: String,
+		val importFile: ImportUpload? = null,
 		val itemId: String,
 		val name: String,
 		val vaultId: String? = null,

@@ -102,6 +102,7 @@ pub(crate) enum AttachmentDeleteAnswer {
 }
 
 pub(crate) enum AttachmentUploadGrantAnswer {
+    Unavailable,
     Grant(crate::server_contract::AttachmentUploadResponse),
     AccessDenied,
     SizeRejected,
@@ -749,6 +750,11 @@ impl<'transport> AuthHttpClient<'transport> {
             HttpResponse::Completed {
                 status: 400 | 413, ..
             } => AuthenticatedOutcome::Ok(AttachmentUploadGrantAnswer::SizeRejected),
+            // A Server without object storage responds to the grant request
+            // with 500. No bytes have been uploaded and there is no ambiguity.
+            HttpResponse::Completed { status: 500, .. } => {
+                AuthenticatedOutcome::Ok(AttachmentUploadGrantAnswer::Unavailable)
+            }
             HttpResponse::Completed {
                 status: 408 | 425 | 429 | 500..=599,
                 ..

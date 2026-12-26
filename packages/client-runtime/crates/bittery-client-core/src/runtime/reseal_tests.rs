@@ -601,10 +601,12 @@ impl Setup {
                     target_vault_id: None,
                 },
                 Work::Import => RuntimeRequest::ImportItems {
+                    reservation: None,
                     account_id,
                     vault_id: TEST_VAULT_ID.into(),
                     items: [true, false]
                         .map(|favorite| ImportItemDraft {
+                            sealed_passkeys: None,
                             draft: login("Offline"),
                             favorite,
                         })
@@ -1073,6 +1075,7 @@ impl Setup {
             .install_object_storage(Arc::new(storage.clone()));
         let content = b"what the file says";
         let request = RuntimeRequest::UploadAttachment {
+            import_file: None,
             account_id: self.seed.account_id.clone(),
             item_id: "item-existing".into(),
             name: "report.txt".into(),

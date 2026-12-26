@@ -16,8 +16,10 @@ mobile = ["dep:zxcvbn"]
 
 [dependencies]
 async-trait.workspace = true
+neotales-keepass = "0.1.0"
 base64.workspace = true
-bittery-crypto-core.workspace = true
+bittery-crypto-core = { workspace = true, features = ["bitwarden-import"] }
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 hex.workspace = true
 hmac.workspace = true
 idna = "1"
@@ -36,6 +38,7 @@ unicode-normalization = "0.1"
 unicode-security = "0.1"
 url.workspace = true
 zeroize.workspace = true
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 zxcvbn = { version = "3.1.2", default-features = false, optional = true }
 
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]

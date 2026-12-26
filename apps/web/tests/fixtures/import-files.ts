@@ -1,16 +1,4 @@
-/**
- * The export files the import specs feed to the import dialog.
- *
- * Everything a provider's own unit tests already pin byte-for-byte is reused
- * from `packages/app/src/import/formats/__tests__/fixtures` rather than copied: those files
- * are real sanitized exports, their SHA-256 is asserted in the unit suite, and
- * `biome.json` excludes that directory from formatting so the bytes stay put. A
- * second copy under `apps/web` would drift the moment one of them is refreshed.
- *
- * Only the two files no provider suite owns live here: the 1PUX payload (its
- * unit test builds the archive in memory and commits nothing) and an encrypted
- * Bitwarden export, which exists purely to reach a parse error.
- */
+/** The Web suite reads the exact same export files as the Rust provider tests. */
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -25,14 +13,16 @@ const testsDir = path.resolve(
 /** Where the provider suites keep their pinned exports. */
 const sharedFixturesDir = path.resolve(
 	testsDir,
-	"../../../packages/app/src/import/formats/__tests__/fixtures",
+	"../../../packages/client-runtime/crates/bittery-client-core/src/runtime/import_formats/fixtures",
 );
 
 /** Files authored for this suite, because no provider suite commits one. */
 const localFixturesDir = path.join(testsDir, "fixtures/import-files");
 
-/** An export file reused from the provider suite that pins it. */
 export const sharedFixture = {
+	provider: (name: string) => path.join(sharedFixturesDir, "providers", name),
+	bitwardenPassword: path.join(sharedFixturesDir, "argon2id.json"),
+	kdbx: path.join(sharedFixturesDir, "xc.kdbx"),
 	bitwardenJson: path.join(
 		sharedFixturesDir,
 		"bitwarden/individual-export.json",

@@ -4,14 +4,13 @@ import { plain } from "@bittery/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useItems } from "../items/items-provider";
 import { waitFor } from "../runtime/runtime-import-progress";
-import type { ImportProviderId } from "./formats";
+import { ImportProviderError, type ImportProviderId } from "./formats";
 import {
 	type BegunImport,
 	begunImports,
 	type Chosen,
 	followImports,
 	forgetImport,
-	hashOf,
 	importAlone,
 	isAsChosen,
 	isHandedOver,
@@ -19,7 +18,6 @@ import {
 	rememberImport,
 	thereOf,
 	withArrived,
-	withSent,
 } from "./import-memory";
 import {
 	type ImportProgress,
@@ -63,6 +61,7 @@ type ImportState =
 			at: "file";
 			providerId: ImportProviderId;
 			isReading?: boolean;
+			lockedFile?: File;
 			error?: string;
 	  }
 	| ({ at: "found" } & Found)
@@ -106,16 +105,38 @@ export function useImport() {
 		return () => controller.abort();
 	}, []);
 
-	const reset = useCallback(() => setState(BEGIN), []);
-	const read = async (file: File, providerId: ImportProviderId) => {
-		setState({ at: "file", providerId, isReading: true });
+	const reading = useRef(0);
+	const reset = useCallback(() => {
+		reading.current++;
+		run.current = null;
+		setState(BEGIN);
+	}, []);
+	const read = async (
+		file: File,
+		providerId: ImportProviderId,
+		otherFiles: File[] = [],
+		unlock?: { password: string; keyFile?: File },
+	) => {
+		if (accountId === null) return;
+		const attempt = ++reading.current;
+		setState({
+			at: "file",
+			providerId,
+			isReading: true,
+			lockedFile: unlock ? file : undefined,
+		});
 		const signal = left.current?.signal;
 		try {
-			const [exported, hash] = await Promise.all([
-				readExport(file, providerId),
-				hashOf(file),
-			]);
-			if (signal?.aborted || accountId === null) return;
+			const { hash, ...exported } = await readExport(
+				file,
+				providerId,
+				runtime,
+				accountId,
+				otherFiles,
+				unlock,
+				signal,
+			);
+			if (signal?.aborted || attempt !== reading.current) return;
 			for (const vault of exported.vaults) vault.name = nameOfVault(vault, m);
 			const found: Found = {
 				providerId,
@@ -129,6 +150,7 @@ export function useImport() {
 				),
 			};
 			let begun = await begunNow(found, signal);
+			if (signal?.aborted || attempt !== reading.current) return;
 			// Everything of it has arrived meanwhile, so this is a new import of the same file.
 			if (
 				begun &&
@@ -140,8 +162,16 @@ export function useImport() {
 			}
 			setState(goOnWith(found, begun) ?? { at: "found", ...found });
 		} catch (error) {
-			if (signal?.aborted) return;
-			setState({ at: "file", providerId, error: importErrorText(error, m) });
+			if (signal?.aborted || attempt !== reading.current) return;
+			const needsPassword =
+				error instanceof ImportProviderError &&
+				error.code === "password-required";
+			setState({
+				at: "file",
+				providerId,
+				lockedFile: needsPassword || unlock ? file : undefined,
+				error: needsPassword ? undefined : importErrorText(error, m),
+			});
 		}
 	};
 	const isShared = (vaultId: string | null) =>
@@ -187,7 +217,7 @@ export function useImport() {
 		return new ImportRun(
 			runtime,
 			accountId,
-			found.vaults.map(({ id, name, items, shortForm }, index) => {
+			found.vaults.map(({ id, name, items, shortForm, files }, index) => {
 				const chosen = suggestions.find(({ vault }) => vault.id === id);
 				const isTidied = begun
 					? begun.parts[index]?.isTidied
@@ -195,6 +225,7 @@ export function useImport() {
 				const vaultId = targets[id] ?? null;
 				return {
 					name,
+					files,
 					vaultId,
 					isShared: isShared(vaultId),
 					...(isTidied && shortForm && chosen
@@ -318,9 +349,6 @@ export function useImport() {
 	) => {
 		if (accountId === null) return;
 		const { hash, found } = current.found;
-		const operations = await operationsNow(accountId, signal);
-		for (const each of begunImports(accountId))
-			if (each.sent) rememberImport(accountId, withSent(each, operations));
 		const begun = begunOf(current.found);
 		if (current.isBegun && !begun) {
 			run.current = null;
@@ -426,6 +454,8 @@ export function useImport() {
 		/** One step back, or to the beginning. */
 		back: () =>
 			setState((current) => {
+				if (current.at === "file" && current.lockedFile)
+					return { at: "file", providerId: current.providerId };
 				if (current.at === "shortForms") return { ...current, at: "found" };
 				return current.at === "found"
 					? { at: "file", providerId: current.providerId }

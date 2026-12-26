@@ -25,8 +25,10 @@ async function afterwards(report: Partial<ImportReport>) {
 	cleanup();
 	await account.runtime.close();
 	return {
-		keep: said.includes("Keep the export file"),
-		remove: said.includes("delete the export file"),
+		keep:
+			said.includes("Keep the export file") ||
+			said.includes("Keep the original file"),
+		remove: said.includes("Delete any unencrypted export copies"),
 	};
 }
 
@@ -41,6 +43,10 @@ test("nobody is told to delete the file while it has something that Bittery has 
 		remove: false,
 	});
 	expect(await afterwards({ failures: some })).toEqual({
+		keep: true,
+		remove: false,
+	});
+	expect(await afterwards({ importedCount: 2, missingFiles: 1 })).toEqual({
 		keep: true,
 		remove: false,
 	});

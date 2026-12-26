@@ -58,6 +58,12 @@ const runtime = {
 		}),
 		subscribe: () => () => {},
 	}),
+	planImportBatch: async ({ count }: { count: number }) => ({
+		action: "send",
+		reservation: "planned",
+		operationId: `import-${batches.length}`,
+		itemIds: Array(count).fill("item"),
+	}),
 	importItems: async ({ items }: { items: { draft: { data: object } }[] }) => {
 		const operationId = `import-${batches.length}`;
 		batches.push(items.map(({ draft }) => JSON.stringify(draft.data)));
@@ -76,7 +82,11 @@ const runtime = {
 			);
 			for (const listener of listeners) listener();
 		};
-		return { operationId, replicaRevision: "1" };
+		return {
+			operationId,
+			itemIds: items.map(() => "item"),
+			replicaRevision: "1",
+		};
 	},
 };
 const react = await import("@bittery/client-runtime/react");
@@ -94,6 +104,7 @@ mock.module("@bittery/i18n/react", () => ({
 }));
 mock.module("./read-export", () => ({
 	readExport: async (file: File) => ({
+		hash: await hashOf(await file.text()),
 		vaults: [
 			{
 				id: "source",
@@ -296,7 +307,7 @@ test("what was on its way when the page closed is not taken for a file that came
 				isReady: true,
 			},
 		],
-		sent: { part: 0, count: 1, knownIds: [], alike: 0 },
+		sent: { part: 0, count: 1, reservation: "earlier" },
 	};
 	localStorage.setItem(
 		"bittery_begun_imports_account",
@@ -318,6 +329,5 @@ test("what was on its way when the page closed is not taken for a file that came
 });
 
 async function hashOf(content: string) {
-	const { hashOf } = await import("./import-memory");
-	return hashOf(new File([content], "export.json"));
+	return `file-${content}`;
 }

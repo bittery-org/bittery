@@ -42,6 +42,8 @@ mod freshness;
 mod give_access;
 mod hints;
 mod import;
+pub(crate) mod import_formats;
+mod import_upload;
 mod inactivity;
 mod install;
 mod invitations;
@@ -691,12 +693,18 @@ impl Runtime {
                 self.accept_create_login_item(account_id, vault_id, draft, cancelled())
                     .await
             }
+            Request::PlanImportBatch {
+                account_id,
+                count,
+                reservation,
+            } => self.plan_import_batch(&account_id, count as usize, reservation),
             Request::ImportItems {
+                reservation,
                 account_id,
                 vault_id,
                 items,
             } => {
-                self.accept_import_items(account_id, vault_id, items, cancelled())
+                self.accept_import_items(account_id, vault_id, items, reservation, cancelled())
                     .await
             }
             Request::DuplicateItem {
@@ -902,6 +910,7 @@ impl Runtime {
         let uses_content = matches!(
             request,
             RuntimeRequest::UploadAttachment { .. }
+                | RuntimeRequest::OpenImport { .. }
                 | RuntimeRequest::DownloadAttachment { .. }
                 | RuntimeRequest::RenameAttachment { .. }
                 | RuntimeRequest::ExportVaults { .. }
@@ -1079,7 +1088,25 @@ impl Runtime {
                 self.download_attachment(account_id, attachment_id, file, cancelled())
                     .await
             }
+            Request::OpenImport {
+                format,
+                sources,
+                password,
+                key_file,
+                ..
+            } => {
+                import_formats::read(
+                    session,
+                    file,
+                    format,
+                    &sources,
+                    password.as_deref(),
+                    key_file.as_deref(),
+                )
+                .await
+            }
             Request::UploadAttachment {
+                import_file,
                 account_id,
                 item_id,
                 name,
@@ -1088,6 +1115,7 @@ impl Runtime {
                 vault_id,
             } => {
                 let upload = attachment::Upload {
+                    import_shared: import_file.as_ref().map(|file| file.is_shared),
                     account_id,
                     item_id,
                     name,
@@ -1095,6 +1123,11 @@ impl Runtime {
                     file_size,
                     vault_id,
                 };
+                if let Some(import) = import_file {
+                    return self
+                        .upload_import_file(upload, import, file, cancelled())
+                        .await;
+                }
                 self.upload_attachment(upload, file, cancelled()).await
             }
             request @ (Request::RemoveTeamMember { .. }

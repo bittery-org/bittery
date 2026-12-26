@@ -4,6 +4,7 @@
 	"private": true,
 	"type": "module",
 	"exports": {
+		"./import-limits": "./generated/runtime-protocol/limits.ts",
 		"./protocol": {
 			"default": "./generated/runtime-protocol/contract.ts"
 		},

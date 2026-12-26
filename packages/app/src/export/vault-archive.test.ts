@@ -6,7 +6,6 @@ import type {
 } from "@bittery/client-runtime/protocol";
 import { createFakeRuntimeTransport } from "@bittery/client-runtime/testing";
 import JSZip from "jszip";
-import { bitteryBttrxImportProvider } from "../import/formats/providers/bittery-bttrx";
 import type { VaultExportPayload } from "./archive-format";
 import { createVaultArchive, type ExportProgress } from "./vault-archive";
 
@@ -243,13 +242,6 @@ test("archives all categories, favorites and fields from Runtime without a beare
 		expect(payload.items[0]?.data.passkeys?.[0]?.privateKey).toBe(
 			credential.privateKey,
 		);
-		const imported = await bitteryBttrxImportProvider.parse(
-			new File([bytes], "round-trip.bttrx"),
-		);
-		// What went out comes back, also what only one kind of Item has.
-		expect(imported.sourceItems.map(({ data }) => data)).toEqual(
-			JSON.parse(JSON.stringify(drafts.map(({ data }) => data))),
-		);
 		expect(payload.items.map((item) => item.favorite)).toEqual([
 			true,
 			false,
@@ -437,31 +429,3 @@ for (const moment of ["before", "building-archive"] as const) {
 		}
 	});
 }
-
-test("whoever reads the archive again hears which files stay behind, and of which Item", async () => {
-	const f = await fixture("contract.pdf", "film.mov");
-	try {
-		const exporting = f.export();
-		await f.transport.settled();
-		f.answerExport();
-		for (const number of [0, 1]) {
-			await f.transport.settled();
-			f.answerDownload(number);
-		}
-		const archive = new File([await exporting], "own.bttrx");
-		const { sourceItems, warnings } =
-			await bitteryBttrxImportProvider.parse(archive);
-		expect(sourceItems).toHaveLength(drafts.length);
-		expect(warnings).toEqual([
-			{
-				code: "attachments-skipped",
-				params: {
-					title: drafts[0]?.data.title ?? "",
-					files: "contract.pdf, film.mov",
-				},
-			},
-		]);
-	} finally {
-		await f.close();
-	}
-});

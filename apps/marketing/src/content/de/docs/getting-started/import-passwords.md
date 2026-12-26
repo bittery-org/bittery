@@ -1,48 +1,49 @@
 ---
 title: Passwörter importieren
-description: Übernimm deine Einträge aus 1Password, Bitwarden, KeePassXC, Chrome oder Firefox in neue oder bestehende Tresore.
+description: Zieh mit deinen Passwörtern, Einmalcodes und Anhängen zu Bittery um. Wähle das passende Format und prüfe die Vorschau.
 order: 3
 ---
 
-Du entscheidest vor dem Import, in welchen Tresor deine Einträge kommen. Bittery liest die Datei und verschlüsselt die Einträge auf deinem Gerät. Erst danach sendet es sie an deinen Server.
+Öffne in der Web-App oder Desktop-App **Einstellungen → Daten → Importieren**. Wähle das Programm, aus dem deine Daten stammen. Bittery liest die Datei auf deinem Gerät. Erst wenn du die Vorschau bestätigst, verschlüsselt Bittery die Einträge und schickt sie an deinen Server.
 
-> **Wichtig:** In der Exportdatei stehen deine Passwörter im Klartext. Bewahre sie nur auf deinem Gerät auf. Lösche sie, sobald du alles übernommen hast, und leere auch den Papierkorb.
+## Welche Datei brauche ich?
 
-Einzelne Einträge kannst du beim Import nicht auslassen. Lösche sie vor dem Export im bisherigen Programm. Anhänge sicherst du selbst. Kein Import bringt sie mit, auch nicht der aus einem Export von Bittery.
+| Programm | Datei | Was mitkommt |
+|---|---|---|
+| KeePass oder KeePassXC | **.kdbx** | Gruppen, Anmeldungen, Notizen, eigene Felder, Tags, Einmalcodes und Anhänge |
+| Bitwarden | **Passwortgeschützte JSON-Datei**, unverschlüsselte JSON-Datei oder CSV | Ordner und Sammlungen, Anmeldungen und Notizen. JSON enthält auch Karten, Identitäten und frühere Passwörter. |
+| 1Password | **.1pux** oder CSV aus 1Password 8 | 1PUX enthält auch Tresore, eigene Felder und Dateien. CSV ist auf Anmeldungen und Passwörter beschränkt. |
+| Apple Passwörter oder Safari | CSV | Titel, Website, Benutzername, Passwort und je nach Export Notizen und Einmalcodes |
+| Chrome oder Chromium | CSV | Anmeldungen und gegebenenfalls Notizen |
+| Firefox | CSV | Anmeldungen und HTTP-Authentifizierungsbereiche |
+| LastPass | CSV | Gruppen, Favoriten, Anmeldungen, sichere Notizen und gegebenenfalls Einmalcodes |
+| Dashlane | ZIP, Ordner oder mehrere CSV-Dateien | Anmeldungen, sichere Notizen, Zahlungsdaten, Ausweise und persönliche Daten |
+| NordPass | CSV | Ordner, Anmeldungen, zusätzliche URLs, eigene Felder, Karten, Identitäten und Notizen |
+| KeePassXC | CSV | Gruppen, Anmeldungen, Notizen und gegebenenfalls Einmalcodes |
+| KeePass 1.x | CSV mit den fünf Standardspalten | Titel, Benutzername, Passwort, Website und Notizen |
+| Bittery | .bttrx | Tresore und Einträge mit Favoriten, Passkeys und enthaltenen Anhängen |
 
-## Das passende Dateiformat
+**Schütze deine Dateien.** CSV, 1PUX, BTTRX und die ZIP-Datei von Dashlane enthalten lesbare Passwörter. Speichere sie nur vorübergehend auf deinem Gerät. Lass die Spalten und Dateinamen unverändert. Tabellenprogramme können führende Nullen und Sonderzeichen verändern.
 
-| Wo liegen deine Passwörter? | Was du exportierst |
-|---|---|
-| 1Password | `.1pux` |
-| Bitwarden | `.json` oder `.csv` aus deinem persönlichen Tresor oder dem einer Organisation |
-| KeePassXC ab 2.0 | `.csv` |
-| Chrome oder Chromium | `.csv` |
-| Firefox | `.csv` |
+## Verschlüsselte Dateien öffnen
 
-Bittery kann keine KDBX-Datenbanken aus KeePassXC oder KeePass einlesen. CSV-Dateien aus KeePass 1.x, KeePass 2, LastPass, Dashlane, Safari oder dem Apple-Schlüsselbund unterstützt Bittery ebenfalls nicht.
+**KeePass und KeePassXC.** Wähle die Datenbank selbst. Bittery öffnet KDBX 3 und 4 mit dem Datenbankpasswort und bei Bedarf einer Schlüsseldatei. Benutzt du ausschließlich eine Schlüsseldatei, lass das Passwortfeld leer. Hardware-Schlüssel wie YubiKey und alte KDB-Dateien werden nicht unterstützt. Einträge im Papierkorb und frühere Versionen bleiben in der Datenbank. Die Vorschau nennt ihre Anzahl. Bei AES-KDF unterstützt die Web-App bis zu 20 Millionen Runden und die Desktop-App bis zu 100 Millionen. Liegt deine Datenbank über der Grenze für die Web-App, nutze den Desktop-Import.
 
-## Aus dem bisherigen Programm exportieren
+**Bitwarden.** Wähle beim Export das passwortgeschützte JSON-Format. Gib in Bittery das Passwort ein, das du für diesen Export festgelegt hast. Kontogebundene Exporte kann nur das ursprüngliche Bitwarden-Konto öffnen. Wähle für den Import einen Export ohne ZIP-Anhänge. Passkeys, SSH-Schlüssel, archivierte und gelöschte Einträge bleiben in Bitwarden.
 
-### 1Password
+Pro Auswahl sind bis zu 32 MiB möglich. BTTRX- und 1PUX-Archive dürfen bis zu 256 MiB groß sein. Entpackt dürfen sie 32 MiB Eintragsdaten und insgesamt 512 MiB Anhänge enthalten. Pro Anhang sind bis zu 100 MiB möglich, für eine KeePass-Schlüsseldatei bis zu 64 KiB. Zu große Anhänge in BTTRX- und 1PUX-Archiven überspringt Bittery mit einem Hinweis. Bittery begrenzt zusätzlich den Speicherbedarf und den Rechenaufwand beim Entsperren. Ist die Datei zu groß, exportiere wenn möglich einzelne Tresore.
 
-Wähle beim Export **1PUX**. Damit übernimmst du auch eigene Felder und die geheimen Schlüssel für Einmalcodes. Dokumente und Anhänge überspringt Bittery. Sichere sie getrennt.
+## Besonderheiten der Exporte
 
-### Bitwarden
+**1Password.** Wähle nach Möglichkeit 1PUX. Bittery ordnet Anhänge ihren Einträgen zu und legt Dokumente als sichere Notizen mit Datei an. Die CSV-Datei von 1Password 8 enthält auch Favoriten, Tags und Einmalcodes, aber keine eigenen Felder, Sicherheitsfragen, verknüpften Einträge, Apps oder Passkeys. Archivierte Einträge werden übersprungen. Bittery lässt SSH-Schlüssel aus und weist in der Vorschau darauf hin. Übertrage sie separat.
 
-Exportiere deinen **persönlichen Tresor** oder den **Tresor einer Organisation** als JSON oder CSV. Wir empfehlen JSON, weil du damit auch Karten, Identitäten und den Passwortverlauf übernimmst. Schalte den Passwortschutz und die Verschlüsselung für diesen Export aus. Lass Anhänge weg. Bittery kann verschlüsselte Exporte und ZIP-Dateien mit Anhängen nicht einlesen.
+**Apple.** Wähle die Passwort-CSV aus der App „Passwörter“ oder aus Safari. Ein Safari-Archiv mit Browserdaten lässt sich hier nicht öffnen. Bittery liest Einmalcodes, sofern die Spalte `OTPAuth` einen unterstützten Schlüssel enthält. Passkeys fehlen in der CSV-Datei.
 
-### KeePassXC
+**Dashlane.** Wähle die ursprüngliche ZIP-Datei oder den ganzen Exportordner. Du kannst die CSV-Dateien auch zusammen auswählen. Die Vorschau meldet fehlende und unbekannte Dateien. Ist eine erkannte Tabelle beschädigt, bricht Bittery die gesamte Auswahl ab. Bankkonten werden zu sicheren Notizen. WLAN-Listen, Passkeys und Anhänge kommen nicht mit.
 
-1. **Öffne die Datenbank.** Sieh den Papierkorb durch. Wenn du die gelöschten Einträge nicht mehr brauchst, leere ihn vor dem Export. Sonst stehen sie ohne Kennzeichnung mit in der Datei und kommen als gewöhnliche Gruppe an.
-2. **Wähle Datenbank → Exportieren → Als CSV exportieren.** Im Terminal erzeugt `keepassxc-cli export --format csv` mit dem Pfad zu deiner Datenbank denselben Export. Verwende dafür KeePassXC ab Version 2.0.
-3. **Prüfe deine Einmalcodes.** Erst ab Version 2.6.3 schreibt KeePassXC die Schlüssel dafür in die CSV-Datei. Bei Steam übernimmt Bittery den Schlüssel, aber nicht das besondere Alphabet. Die Codes weichen dadurch ab. Die Vorschau weist auf jeden betroffenen Eintrag hin.
+**LastPass.** Strukturierte Notizen wie Karten bleiben vollständig als Text in einer sicheren Notiz erhalten. Die Vorschau weist darauf hin.
 
-Die Datei enthält Gruppe, Titel, Benutzername, Passwort, Adresse und Notizen. Bittery lässt das Symbol sowie Erstellungs- und Änderungszeit weg.
-
-Eigene Felder, Anhänge, Schlagwörter, Ablaufdaten und der Passwortverlauf fehlen bereits in der Datei. Wenn du die Daten auch in 1Password oder Bitwarden hast, kannst du eigene Felder von dort übernehmen. Anhänge musst du gesondert sichern.
-
-> **Hinweis:** Auch wenn die Dateiendung gleich aussieht, erkennt Bittery nur die Spalten des CSV-Exports von KeePassXC. Dateien aus KeePass 1.x oder KeePass 2 lehnt es ab.
+**KeePass-CSV.** In KeePassXC findest du die Datei unter **Datenbank → Exportieren → Als CSV exportieren**. Auch der Papierkorb kann darin als gewöhnliche Gruppe stehen. Die CSV-Datei enthält keine eigenen Felder, Tags, Anhänge oder früheren Passwörter. Bei KeePass 1.x fehlen außerdem Gruppen und Einmalcodes. Eigene Spaltenlayouts und CSV-Dateien aus KeePass 2 unterstützt Bittery nicht. Verwende dafür die KDBX-Datei.
 
 ### Chrome und Chromium
 
@@ -60,30 +61,11 @@ Firefox exportiert die Anmeldedaten für Websites. Bittery übernimmt die Adress
 
 Die Datei enthält keine eigenen Eintragsnamen, Notizen, Ordner oder Schlüssel für Einmalcodes. Interne Angaben wie die Zieladresse des Formulars, die Kennung (GUID) und die Zeitpunkte für Erstellung, letzte Nutzung und Passwortänderung übernimmt Bittery nicht.
 
-> **Hinweis:** Wenn du Firefox Sync nutzt, kann ein Eintrag für `chrome://FirefoxAccounts` in der Datei stehen. Er enthält die Schlüssel für die Synchronisierung. Bittery überspringt ihn und zeigt das in der Vorschau an.
+> Wenn du Firefox Sync nutzt, kann ein Eintrag für `chrome://FirefoxAccounts` in der Datei stehen. Er enthält die Schlüssel für die Synchronisierung. Bittery überspringt ihn und zeigt das in der Vorschau an.
 
-## In Bittery importieren
+## Vorschau und Import
 
-Importiere am Rechner. Die Apps auf dem Telefon können keine Dateien importieren.
-
-1. **Öffne die Einstellungen** in der Web-App oder der Desktop-App. Wähle unter **Daten** den Punkt **Importieren** und dann dein bisheriges Programm.
-2. **Öffne die Exportdatei** über **Datei auswählen**. Bittery zeigt dir eine Vorschau, bevor es etwas speichert.
-3. **Prüfe die Einträge und Hinweise.** Wähle für jeden Tresor aus der Datei einen neuen oder einen vorhandenen Tresor als Ziel. In einem geteilten Tresor sehen alle mit Zugriff, was du dort hineinlegst.
-4. **Bestätige den Import.** Bittery verschlüsselt und speichert die Einträge. Prüfe am Ende, ob etwas fehlt. Übernimm fehlende Einträge von Hand, solange du die Datei noch hast.
-
-## Wie die Gruppen ankommen
-
-| Quelle | Was in der Vorschau steht |
-|---|---|
-| 1Password | Jeder Tresor erscheint einzeln. |
-| Bitwarden | Ordner oder Sammlungen erscheinen als Tresore. Nicht zugeordnete Einträge stehen unter **Ohne Ordner** oder **Ohne Sammlung**. Bei Einträgen in mehreren Sammlungen siehst du, in welche Sammlung Bittery den Eintrag übernimmt. |
-| KeePassXC | Jede Gruppe erscheint einzeln. Untergruppen behalten den ganzen Pfad. `Work/Servers` ist ein eigener Tresor neben `Work`. Einträge direkt in der obersten Gruppe stehen unter **Ohne Gruppe**. |
-| Chrome und Chromium | Alle Einträge stehen zusammen unter **Chrome-Passwörter**. |
-| Firefox | Alle Einträge stehen zusammen unter **Firefox**. |
-
-## Nach dem Import
-
-1. **Lösche die Exportdatei**, sobald die Einträge vollständig sind. Leere danach den Papierkorb.
-2. **Probiere einige Anmeldungen aus.** Öffne die Websites und melde dich mit den importierten Daten an.
-3. **Ordne die Einträge in deinen Tresoren.** Prüfe, wer Zugriff haben soll. Alte Freigaben stehen nicht in der Datei.
-4. **Entferne die alten Kopien bei Bedarf.** Lösche Passwörter im bisherigen Programm erst, wenn du sicher bist, dass du alle wichtigen Daten übernommen hast.
+1. **Prüf die Hinweise.** Achte auf fehlende Dateien und Einmalcodes. Bei besonderen Einstellungen wie dem Steam-Alphabet können die Codes abweichen. Nicht lesbare Schlüssel bleiben, soweit möglich, in einem verdeckten Feld.
+2. **Wähle die Zieltresore.** Du kannst neue oder vorhandene Tresore wählen. Die Vorschau zeigt, wie viele Titel im gewählten Tresor schon vorkommen. Bittery behält beide Einträge. Untergruppen wie `Arbeit/Server` behalten ihren Pfad. Gehört ein Bitwarden-Eintrag zu mehreren Sammlungen, zeigt die Vorschau die gewählte Sammlung an. Alte Freigaben werden nicht übertragen. Alle mit Zugriff auf den Zieltresor können die importierten Einträge sehen.
+3. **Bestätige den Import.** Lass die Seite geöffnet, bis auch die Anhänge gespeichert sind. Nach einer Unterbrechung wählst du dieselben Dateien erneut, um fortzufahren.
+4. **Prüf das Ergebnis.** Probier einige Anmeldungen und Einmalcodes aus und öffne die Anhänge. Lösch danach temporäre unverschlüsselte Exportkopien und leer den Papierkorb. Behalte deine ursprüngliche Datenbank und die Schlüsseldatei.
