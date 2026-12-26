@@ -86,7 +86,7 @@ Bittery can look for your passwords in known data leaks. The check is off until 
 
 ### Key Derivation
 
-Your master password and Secret Key are combined into a single input using length-prefixed concatenation (preventing collision attacks), then processed through two stages:
+Your master password is brought into one spelling first (Unicode NFKC), because an "ü" is one character on some keyboards and two on others. Upper and lower case and all spaces stay as you typed them. The password and your Secret Key are then combined into a single input using length-prefixed concatenation (preventing collision attacks) and processed through two stages:
 
 1. **PBKDF2-SHA256** with 600,000 iterations and your lowercase email as the salt, producing a 256-bit master key
 2. **HKDF-SHA256** splits this master key into two purpose-specific keys:
