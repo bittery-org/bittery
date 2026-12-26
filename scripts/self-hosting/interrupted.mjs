@@ -21,16 +21,21 @@ import test, { after } from "node:test";
 const repositoryRoot = resolve(import.meta.dirname, "../..");
 const FILES = [".env", "Caddyfile", "docker-compose.yml", "bittery"];
 
-/** Stands in for `docker` and `mv`. Each call is a step, and the one with the number BREAK_AT is broken off. */
+/**
+ * Stands in for `docker` and `mv`. Each call is a step, and the one with the number BREAK_AT is broken off.
+ * Whoever presses Ctrl+C does so again and again until the script ends.
+ */
 const STEP = `#!/bin/sh
 echo x >> "$STATE/steps"
-here() { [ "$(wc -l < "$STATE/steps")" -eq "\${BREAK_AT:-0}" ]; }
+step="$(wc -l < "$STATE/steps")"
+here() { [ "$step" -eq "\${BREAK_AT:-0}" ] || { [ "$BREAK_WITH" = INT ] && [ "$step" -gt "$BREAK_AT" ]; }; }
 break_off() {
-  echo "\${0##*/} $*" > "$STATE/broken"
+  [ -e "$STATE/broken" ] || echo "\${0##*/} $*" > "$STATE/broken"
   case "$BREAK_WITH" in
-    # Docker listens to Ctrl+C also where the script does not, and ends by itself.
+    # Docker listens to Ctrl+C also where the script does not, if it reaches it: everything in the same group
+    # of processes gets it.
     INT) [ "\${0##*/}" = mv ] || trap '' INT; kill -INT -- "-$SCRIPT"
-      [ "\${0##*/}" = mv ] || exit 130 ;;
+      [ "\${0##*/}" = mv ] || [ "$(perl -e 'print getpgrp')" != "$SCRIPT" ] || exit 130 ;;
     HUP) kill -HUP -- "-$SCRIPT" ;;
     TERM) kill -TERM "$SCRIPT" ;;
     PIPE) kill -KILL "$(cat "$STATE/reader")"; /bin/sleep 0.1 ;;
@@ -179,11 +184,7 @@ function problem(command, how, it) {
 	if (it.brokenAt === "") return "it was never broken off";
 	const release = /^BITTERY_RELEASE=(.*)$/m.exec(it.env)?.[1];
 	const isRunning = it.running !== "" && it.running === release;
-	const saysWhatToDo = /repeat the same command|docker compose up -d/.test(
-		it.said,
-	);
-	// Nobody reads any more what is said after the connection is lost.
-	if (!isRunning && (["HUP", "PIPE"].includes(how) || !saysWhatToDo))
+	if (!isRunning)
 		return `Bittery does not run (${it.running || "stopped"}, .env ${release})`;
 	const last = it.said.trim().split("\n").at(-1);
 	if (["INT", "TERM"].includes(how) && /One moment|at work/.test(last))
