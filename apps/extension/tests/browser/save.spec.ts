@@ -5,6 +5,7 @@ import {
 	accountId,
 	addLogin,
 	browser,
+	clickComes,
 	expectItems,
 	openWindow,
 	PASSWORD,
@@ -77,7 +78,7 @@ test("the question stays in a small window, and Escape answers it", async () => 
 	expect((box?.y ?? 0) + (box?.height ?? 999)).toBeLessThanOrEqual(200);
 	// What is further down scrolls in the frame, and a click on it counts.
 	const later = card()?.getByRole("button", { name: "Not now" });
-	await later?.scrollIntoViewIfNeeded();
+	await later?.hover();
 	await page.waitForTimeout(800);
 	await later?.click();
 	await expect.poll(card).toBeUndefined();
@@ -129,13 +130,15 @@ test("in a window too small to read the question no click answers it", async () 
 	const { card, words, signIn, saved } = signingIn(page, helper);
 	const before = await saved();
 	expect(before).toEqual([["mira@example.com", "second secret"]]);
-	await page.setViewportSize({ width: 100, height: 100 });
+	await page.setViewportSize({ width: 200, height: 200 });
 	await signIn("a secret nobody has seen");
 	await expect.poll(words).toContain("Change password?");
 	const change = card()?.getByRole("button", { name: "Change", exact: true });
-	await change?.scrollIntoViewIfNeeded();
+	if (!change) throw new Error("no question");
+	// Everywhere else a click counts once the pointer has been there for so long.
+	await change.hover({ force: true });
 	await page.waitForTimeout(1_000);
-	await change?.click({ force: true });
+	await clickComes(change, () => change.click({ force: true }));
 	await page.waitForTimeout(1_000);
 	expect(await saved()).toEqual(before);
 	expect(await words()).toContain("Change password?");

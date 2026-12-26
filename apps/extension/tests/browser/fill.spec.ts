@@ -5,6 +5,7 @@ import {
 	accountId,
 	addLogin,
 	browser,
+	clickComes,
 	expectItems,
 	openWindow,
 	PASSWORD,
@@ -376,18 +377,7 @@ async function openRow(ownZoom = "") {
 			] as const;
 			await page.mouse.move(...at);
 			await page.waitForTimeout(after);
-			const came = row.evaluate(
-				(it) =>
-					new Promise<number>((resolve) =>
-						it.addEventListener("click", () => resolve(Date.now()), {
-							once: true,
-						}),
-					),
-			);
-			// So that the row listens before the click comes.
-			await row.evaluate(() => {});
-			await page.mouse.click(...at);
-			return came;
+			return clickComes(row, () => page.mouse.click(...at));
 		},
 		/** What the page does to the element of Bittery that it can see. */
 		style: (styles: Record<string, string>) =>
