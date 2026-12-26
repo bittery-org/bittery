@@ -4,7 +4,7 @@ use super::logins::is_here;
 use super::shown_items::{ShownItems, ShownVaults};
 use super::*;
 use crate::{
-    found_text::{by_name, in_alphabet, plain, words_in},
+    found_text::{by_name, in_alphabet, plain, words_in, Name},
     protocol::{
         CardScheme, IdentityItemData, ItemDetail, ItemHeading, ItemListProjection, ItemPlace,
         ItemPlacesProjection, ItemSection, ItemSorting, ItemStep, ListedItem, OpenItemProjection,
@@ -280,26 +280,31 @@ fn belongs(item: &ItemProjection, place: &ItemPlace) -> bool {
     }
 }
 
+/// Each name is made ready once, and not again for every comparison.
+fn with_name(row: Row<'_>) -> (Name<'_>, Row<'_>) {
+    (Name::of(row.item.data.title()), row)
+}
+
 /// Puts the rows in order and says what stands above them. The number counts the Vaults with something
 /// used, which come first; it is 0 when there are no others.
 fn arrange(
-    mut rows: Vec<Row<'_>>,
+    rows: Vec<Row<'_>>,
     sorting: ItemSorting,
     vaults: &[VaultProjection],
     wanted: &Wanted<'_>,
     titles: &Titles,
 ) -> (Vec<ItemSection>, u32) {
-    let name =
-        |one: &Row<'_>, other: &Row<'_>| by_name(one.item.data.title(), other.item.data.title());
-    rows.sort_by(|one, other| {
+    let mut rows: Vec<_> = rows.into_iter().map(with_name).collect();
+    rows.sort_by(|(name, one), (other_name, other)| {
         match sorting {
             ItemSorting::ByName => Ordering::Equal,
             ItemSorting::ByChange => other.arrived.changed.cmp(&one.arrived.changed),
             ItemSorting::ByUse | ItemSorting::ByVault => other.arrived.used.cmp(&one.arrived.used),
         }
-        .then_with(|| name(one, other))
+        .then_with(|| name.cmp(other_name))
         .then_with(|| one.item.item_id.cmp(&other.item.item_id))
     });
+    let rows: Vec<_> = rows.into_iter().map(|(_, row)| row).collect();
     let calendar = Calendar::new(wanted);
     let heading = |row: &Row<'_>| match sorting {
         ItemSorting::ByVault => ItemHeading::InVault {
