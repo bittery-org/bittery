@@ -155,6 +155,8 @@ export async function openAccounts(...accountIds: string[]) {
 		runtime,
 		lock: (accountId = first) =>
 			answersIn(() => access({ ...open, [accountId]: "locked" })),
+		/** From elsewhere, for example with a finger in the browser extension. */
+		unlock: () => answersIn(() => access(open)),
 		/** The Server does not answer. The copy here was complete then, or never. */
 		goOffline: (completeAt: string | null) =>
 			answersIn(() => access(open, { completeAt })),

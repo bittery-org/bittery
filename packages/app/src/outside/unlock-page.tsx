@@ -48,16 +48,16 @@ const STUBBORN_TRIES = 3;
 /** A longer pause is shown in minutes. */
 const SHOWN_IN_SECONDS = 90;
 
-/** Somebody Bittery knows. The field is the one that later holds the search, and the list sleeps below. */
+/**
+ * Somebody Bittery knows. The field is the one that later holds the search, and the list sleeps below. The page
+ * around it goes on once the Account is open.
+ */
 export function UnlockPage({
 	said,
-	onOpen,
 	onAddAccount,
 }: {
 	/** Why somebody has to unlock, if it is not just the lock. */
 	said?: string;
-	/** Core has stored everything that the next visit needs. */
-	onOpen?: () => void;
 	/** Leads to the sign-in for one more Account, if this app keeps several. */
 	onAddAccount?: () => void;
 }) {
@@ -121,7 +121,6 @@ export function UnlockPage({
 				if (mine?.failure === "cancelled") return;
 				if (mine?.failure !== null) return refuse(m.unlock_biometric_failed());
 				announce(m.unlock_done());
-				onOpen?.();
 				sayWhoIsLocked(runtime, accountId, m);
 			} catch (error) {
 				if (!isCancelled(error)) refuse(errorText(error));
@@ -136,7 +135,6 @@ export function UnlockPage({
 			try {
 				await runtime.quickUnlock({ accountId, masterPassword });
 				announce(m.unlock_done());
-				onOpen?.();
 				// The page does not wait for the others.
 				if (onAddAccount)
 					void openOthers(runtime, accountId, masterPassword, m);
@@ -295,14 +293,7 @@ export function UnlockPage({
 									<MenuContent align="center">
 										<OtherAccounts
 											onAdd={onAddAccount}
-											onChoose={(choose) => {
-												choose();
-												// Nobody has to open that one any more.
-												if (
-													runtime.session().getSnapshot().state === "unlocked"
-												)
-													onOpen?.();
-											}}
+											onChoose={(choose) => choose()}
 										/>
 										<MenuSeparator />
 										<MenuItem onClick={() => setIsLeaving(true)} isDangerous>

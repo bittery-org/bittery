@@ -40,14 +40,17 @@ export function LoginPage({
 	// `href` keeps the search parameters of the requested page.
 	const open = () => void navigate({ href: returnTo, replace: true });
 	const openAtOnce = useEffectEvent(open);
+	// It does not matter who has opened the Account. The browser extension can do it as well.
+	const isOpen =
+		state === "unlocked" && (shown === "unlocked" || shown === "locked");
 	useEffect(() => {
-		if (shown === "unlocked") openAtOnce();
-	}, [shown]);
+		if (isOpen) openAtOnce();
+	}, [isOpen]);
 
 	if (shown === "locked")
 		return (
 			// Another Account begins with an empty field.
-			<UnlockPage key={accountId} onOpen={open} onAddAccount={onAddAccount} />
+			<UnlockPage key={accountId} onAddAccount={onAddAccount} />
 		);
 	if (shown === "loading" || shown === "unlocked") return <WaitingPage />;
 	if (shown === "unavailable") return <StoppedPage />;
