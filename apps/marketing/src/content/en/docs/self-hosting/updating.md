@@ -4,7 +4,9 @@ description: Update the server and web app together, then check that both are ru
 order: 6
 ---
 
-Read the [release notes](https://github.com/bittery-org/bittery/releases) first. Check for new settings. Use the same version number for the server and web app. The examples update from `0.5.0` to `0.6.0`.
+Read the [release notes](https://github.com/bittery-org/bittery/releases) first. Check for new settings. Use the same version number for the server and web app. The examples update from `0.6.0` to `0.7.0`.
+
+> **Important:** You can’t update `0.5.2` or earlier. Version `0.6.0` starts with a new database. The server leaves an old one unchanged and won’t start with it. Export your items in the old version, [install Bittery](/docs/self-hosting/docker-compose) again with an empty database, and import them there.
 
 ## Docker Compose
 
@@ -12,7 +14,7 @@ Read the [release notes](https://github.com/bittery-org/bittery/releases) first.
 
    ```bash
    cd ~/bittery
-   ./bittery update 0.6.0
+   ./bittery update 0.7.0
    ```
 
 2. **Check the output.** The script downloads the files and images for the new release. It pauses Bittery to make a [backup](/docs/self-hosting/docker-compose#backups), then switches releases and starts the services. The server updates the database on startup. The script checks the services and access to sign-in.
@@ -30,7 +32,7 @@ With Docker Compose, restore the data and the matching release together. Check t
 
 ```bash
 ls backups
-./bittery restore backups/bittery-0.5.0-2027-01-31-120000.tar
+./bittery restore backups/bittery-0.6.0-2027-01-31-120000.tar
 ```
 
 ## Check status
