@@ -20,8 +20,8 @@ import androidx.core.content.res.ResourcesCompat
 import androidx.core.graphics.withTranslation
 import com.bittery.mobile.R
 import com.bittery.mobile.core.CoreClient
+import com.bittery.mobile.core.answer
 import com.bittery.mobile.core.protocol.EmergencyKit
-import com.bittery.mobile.core.protocol.RuntimeOutcome
 import com.bittery.mobile.core.protocol.RuntimeRequest
 import com.bittery.mobile.core.protocol.RuntimeResponse
 import com.bittery.mobile.ui.root.Root
@@ -57,7 +57,7 @@ private val FRAME = 0xFF8C8C8C.toInt()
 
 /** The text of the code on the sheet. Without it the sheet still has both keys. */
 suspend fun CoreClient.codeOf(kit: EmergencyKit): String? =
-	((request(RuntimeRequest.WriteEmergencyKit(kit)) as? RuntimeOutcome.Succeeded)?.value as? RuntimeResponse.EmergencyKitWritten)?.text
+	(answer(RuntimeRequest.WriteEmergencyKit(kit)) as? RuntimeResponse.EmergencyKitWritten)?.text
 
 /** Writes the sheet to where the person wants it. Answers whether they have it now. */
 suspend fun ContentResolver.saveKit(place: Uri, kit: EmergencyKit, name: String, code: String?, words: Resources): Boolean =

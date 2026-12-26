@@ -105,7 +105,7 @@ class RealCoreTest {
 		main.close()
 	}
 
-	private suspend fun open(directory: File = folder.root) =
+	private suspend fun open(directory: File = folder.root, keys: TestKeys = this.keys) =
 		BitteryCore.open(CoreConfig(directory.path, "1.0.0"), keys)
 
 	private fun client() = NativeCoreClient { open() }
@@ -140,14 +140,9 @@ class RealCoreTest {
 	}
 
 	@Test
-	fun `whoever stops observing hears nothing more, and many can come and go`() = test {
+	fun `many can come and go, and each of them hears something`() = test {
 		val core = client()
-		repeat(200) { core.observe(status).first() }
-		coroutineScope {
-			val frames = core.observe(status).produceIn(this)
-			frames.receive()
-			frames.cancel()
-		}
+		repeat(200) { assertEquals(emptyList<Any>(), (core.observe(status).first() as RuntimeProjection.RuntimeStatus).value.accounts) }
 		core.shutdown()
 	}
 
@@ -379,9 +374,11 @@ class RealCoreTest {
 		suspend fun phone(): Phone {
 			lateinit var raw: BitteryCore
 			val directory = folder.newFolder()
-			val client = NativeCoreClient { open(directory).also { raw = it } }
+			// What one phone has sealed, no other one can open.
+			val keys = TestKeys()
+			val client = NativeCoreClient { open(directory, keys).also { raw = it } }
 			client.observe(status).first()
-			return Phone(client, raw, directory)
+			return Phone(client, raw, directory, keys)
 		}
 		fun signIn(password: String, secretKey: String) = RuntimeRequest.SignIn(email, false, password, secretKey, server)
 		suspend fun Phone.signIn(password: String, secretKey: String) = (core.answer(signIn(password, secretKey)) as RuntimeResponse.SignedIn).accountId
@@ -426,7 +423,10 @@ class RealCoreTest {
 		// A new Secret Key. It counts only once somebody has saved it.
 		val prepared = own.core.answer(RuntimeRequest.PrepareAccountKey(accountId = accountId, currentMasterPassword = NEXT_PASSWORD, kind = AccountKeyKind.SecretKey)) as RuntimeResponse.AccountKeyPrepared
 		val nextKey = checkNotNull(prepared.kit.secretKey)
-		phone().signIn(NEXT_PASSWORD, firstKey)
+		phone().run {
+			signIn(NEXT_PASSWORD, firstKey)
+			core.shutdown()
+		}
 		own.core.answer(RuntimeRequest.ChangeCredentials(accountId, CredentialChange.SecretKey, NEXT_PASSWORD))
 		assertEquals(both, own.titles(accountId))
 		other.hasToSignInAgain()
@@ -446,11 +446,13 @@ class RealCoreTest {
 		assertEquals(TravelModeCommandResult.RetryRequired, wrong.result)
 		assertEquals("the old password ends no journey", setOf("Zu Hause"), own.titles(accountId))
 		assertEquals(TravelModeCommandResult.Confirmed, (own.core.answer(RuntimeRequest.DisableTravelMode(accountId, NEXT_PASSWORD)) as RuntimeResponse.TravelMode).result)
-		own.core.observe(ObservationRequest.ItemList(accountId, ItemPlace.Everything, null, 0)).first { it.items.map { item -> item.title }.toSet() == both }
+		other.core.request(RuntimeRequest.NetworkReturned)
+		for ((phone, id) in listOf(own to accountId, other to again))
+			phone.core.observe(ObservationRequest.ItemList(id, ItemPlace.Everything, null, 0)).first { it.items.map { item -> item.title }.toSet() == both }
 
 		// A restart shows whether the phone has kept what belongs to the new credentials.
 		own.core.shutdown()
-		val restarted = NativeCoreClient { open(own.directory) }
+		val restarted = NativeCoreClient { open(own.directory, own.keys) }
 		assertTrue(restarted.request(RuntimeRequest.QuickUnlock(accountId, PASSWORD)) is RuntimeOutcome.Failed)
 		restarted.answer(RuntimeRequest.QuickUnlock(accountId, NEXT_PASSWORD))
 
@@ -468,7 +470,7 @@ class RealCoreTest {
 	}
 
 	/** Somebody's phone, with everything that it keeps. */
-	private class Phone(val core: NativeCoreClient, val raw: BitteryCore, val directory: File) {
+	private class Phone(val core: NativeCoreClient, val raw: BitteryCore, val directory: File, val keys: TestKeys) {
 		fun filesWith(id: String) = directory.walk().filter { it.isFile && id in it.readText(Charsets.ISO_8859_1) }.toList()
 	}
 

@@ -14,6 +14,6 @@ final class StoredActiveAccount: ActiveAccount {
 }
 
 extension [AccountStatus] {
-	/// Without a pointer to one that is here, the first one counts.
-	func active(_ id: String?) -> AccountStatus? { first { $0.accountId == id } ?? first }
+	/// Without a pointer to one that is here, the first one counts that nobody has to sign in to.
+	func active(_ id: String?) -> AccountStatus? { first { $0.accountId == id } ?? first { $0.access != .signedOut } ?? first }
 }

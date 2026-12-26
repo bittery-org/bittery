@@ -95,6 +95,9 @@ struct RootModelTests {
 		let core = FakeCore(accounts: [.lena, jonas])
 		await watching(core, "jonas") { await shows(.main(jonas), $0) }
 		await watching(core, "gone") { await shows(.unlock(.lena), $0) }
+		// Somebody would have to sign in to the first one.
+		jonas.access = .signedOut
+		await watching(FakeCore(accounts: [jonas, .lena]), "gone") { await shows(.unlock(.lena), $0) }
 	}
 
 	/// Two of them have ended. "Cancel" must not lead from one to the other.

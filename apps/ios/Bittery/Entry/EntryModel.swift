@@ -66,6 +66,8 @@ final class EntryModel {
 		await inTurn { [self] in
 			if !isClosed, case .succeeded = await core.request(request) { kept = form }
 		}
+		// The keyboard has a window of its own, and nobody sees a touch there.
+		_ = await core.request(.recordActivity(accountId: accountId))
 	}
 
 	func close() async {
@@ -230,7 +232,7 @@ final class EntryModel {
 					wrong = field.name
 					return nil
 				case .failed(let error):
-					messages.problem(error.code.text)
+					messages.problem(error.text)
 					return nil
 				case .succeeded: break
 				}
@@ -264,7 +266,7 @@ final class EntryModel {
 			messages.problem(.unsavedStatus)
 			return edits?.itemId
 		case .succeeded: messages.problem(.mobileErrorUnexpected)
-		case .failed(let error): messages.problem(error.code.text)
+		case .failed(let error): messages.problem(error.text)
 		}
 		return nil
 	}
@@ -329,7 +331,7 @@ final class EntryModel {
 		for (index, file) in files.enumerated() {
 			if case .failed(let error) = await upload(file, to: itemId) {
 				if await isRefused(itemId, error.code) { return nil }
-				left = FilesLeft(itemId: itemId, files: Array(files[index...]), problem: error.code.isUnreachable ? .filesLeftOffline : error.code.text)
+				left = FilesLeft(itemId: itemId, files: Array(files[index...]), problem: error.code.isUnreachable ? .filesLeftOffline : error.text)
 				return nil
 			}
 		}

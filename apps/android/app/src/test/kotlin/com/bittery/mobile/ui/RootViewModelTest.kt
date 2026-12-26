@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -59,6 +60,17 @@ class RootViewModelTest {
 		assertEquals("lena", (model.root.value as Root.Main).account.accountId)
 		core.request(RuntimeRequest.Lock("lena"))
 		assertEquals(Root.Unlock(FakeCore.lena, listOf(FakeCore.lena)), model.root.value)
+	}
+
+	@Test
+	fun `whoever comes back after a while finds the page that they left`() = runTest(dispatcher) {
+		val open = FakeCore.lena.copy(access = AccountAccessState.Unlocked)
+		val model = RootViewModel(FakeCore(open), Pointer())
+		launch { model.root.first { it is Root.Main } }.join()
+		advanceTimeBy(60_000)
+		val seen = mutableListOf<Root>()
+		backgroundScope.launch(dispatcher) { model.root.collect(seen::add) }
+		assertEquals(listOf<Root>(Root.Main(open, listOf(open))), seen)
 	}
 
 	@Test

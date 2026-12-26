@@ -8,6 +8,7 @@ struct RecoverTests {
 	private actor RecoverCore: CoreClient {
 		private(set) var requests: [RuntimeRequest] = []
 		private let (prepared, recovered): (RuntimeOutcome, RuntimeOutcome)
+		private var isReachable = true
 
 		init(
 			prepared: RuntimeOutcome = .succeeded(.recoveryPrepared(kit: RecoverTests.newKit)),
@@ -16,9 +17,12 @@ struct RecoverTests {
 			(self.prepared, self.recovered) = (prepared, recovered)
 		}
 
+		func reach(_ isReachable: Bool) { self.isReachable = isReachable }
+
 		func request(_ request: RuntimeRequest) -> RuntimeOutcome {
 			requests.append(request)
 			return switch request {
+			case .findServer where !isReachable, .prepareRecovery where !isReachable: .failed(RuntimeError(code: .connectionRequired, message: ""))
 			case .sendRecoveryCode: .succeeded(.recoveryCodeSent)
 			case .verifyRecovery(let code, _, _, _): .succeeded(.recoveryCodeChecked(accepted: code == "123456"))
 			case .prepareRecovery: prepared
@@ -47,14 +51,20 @@ struct RecoverTests {
 	/// As the page before the app knows it. What opens the Server comes from Core.
 	private let who = Forgotten(serverUrl: "https://closed.example", email: "Lena@Brandt.example ", allowsPlainHttp: false)
 
-	/// Up to the new sheet.
-	private func prepared(_ core: RecoverCore, _ end: End = End()) async -> RecoverModel {
+	/// With the old key in its field.
+	private func atTheKey(_ core: RecoverCore, _ end: End = End()) async -> RecoverModel {
 		let model = RecoverModel(core: core, who: who) { end.accountId = $0 }
 		await model.open()
 		await model.sendCode()
 		model.code = "123456"
 		await model.checkCode()
 		model.recoveryKey = Self.key
+		return model
+	}
+
+	/// Up to the new sheet.
+	private func prepared(_ core: RecoverCore, _ end: End = End()) async -> RecoverModel {
+		let model = await atTheKey(core, end)
 		await model.takeKey()
 		(model.password, model.again) = ("correct horse", "correct horse")
 		model.takePassword()
@@ -79,6 +89,19 @@ struct RecoverTests {
 		#expect(await core.requests.contains(.recoverAccount(newMasterPassword: "correct horse")))
 		#expect(await core.requests.contains(.checkEmergencyKit(accountId: "lena", lastCharacters: "QPZ2L")))
 		#expect(model.kit == nil && model.code.isEmpty && model.recoveryKey.isEmpty && model.password.isEmpty && model.again.isEmpty)
+	}
+
+	/// Core asks the Server for its whole address. Without it there is no sheet.
+	@Test func theNewSheetNamesTheWholeAddressOrThereIsNone() async {
+		let core = RecoverCore()
+		await core.reach(false)
+		let model = await atTheKey(core)
+		await model.takeKey()
+		#expect(model.kit == nil && !model.steps.contains(.password))
+		#expect(model.problem?.key == RuntimeErrorCode.connectionRequired.text.key)
+		await core.reach(true)
+		await model.takeKey()
+		#expect(model.kit?.serverUrl == "https://closed.example/open#secret" && model.steps.last == .password)
 	}
 
 	@Test func aWrongCodeAndAKeyThatOpensNothingLeadNowhere() async {

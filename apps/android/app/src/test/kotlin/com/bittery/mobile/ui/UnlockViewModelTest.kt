@@ -73,6 +73,28 @@ class UnlockViewModelTest {
 	}
 
 	@Test
+	fun `only a wrong password counts as one`() {
+		val model = UnlockViewModel(RefusingCore(RuntimeError(RuntimeErrorCode.CredentialsRejected, "")), "a", "", asksAtOnce = false)
+		model.unlock()
+		model.unlock()
+		assertEquals(Unlock.Refused(R.string.master_password_missing, 2), model.unlock.value)
+		model.attempt()
+		assertEquals(Unlock.Refused(R.string.unlock_wrong, 3), model.unlock.value)
+	}
+
+	/** With a new Secret Key the right password never fits again, and trying on does not help. */
+	@Test
+	fun `after the Session has ended the first wrong password names the way out`() {
+		for (isKnownBefore in listOf(true, false)) {
+			val model = UnlockViewModel(RefusingCore(RuntimeError(RuntimeErrorCode.CredentialsRejected, "")), "a", "", asksAtOnce = false)
+			model.isSessionOver = isKnownBefore
+			model.attempt()
+			model.isSessionOver = true
+			assertEquals(Unlock.Refused(R.string.unlock_wrong_ended, 1), model.unlock.value)
+		}
+	}
+
+	@Test
 	fun `the other Accounts get their turn, also when the page is gone before Core has answered`() = runTest(dispatcher) {
 		val core = FakeCore()
 		var others: String? = null

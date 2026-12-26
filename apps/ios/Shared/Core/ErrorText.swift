@@ -37,3 +37,14 @@ extension RuntimeErrorCode {
 		}
 	}
 }
+
+extension RuntimeError {
+	/// Some limits last for hours, so a time that the Server knows is named.
+	var text: LocalizedStringResource {
+		guard code == .rateLimited, let seconds = teamPageProblem?.retryAfterSeconds else { return code.text }
+		// The next full minute, with the day if that is not today.
+		let time = Date.now.addingTimeInterval(Double(seconds) + 59)
+		let isToday = Calendar.current.isDateInToday(time)
+		return .errorTooOftenUntil(time: isToday ? time.formatted(date: .omitted, time: .shortened) : time.formatted(.dateTime.weekday(.wide).hour().minute()))
+	}
+}

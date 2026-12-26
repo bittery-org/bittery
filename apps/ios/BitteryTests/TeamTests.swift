@@ -78,6 +78,25 @@ struct TeamTests {
 		#expect(messages.shown?.text.key == LocalizedStringResource.inviteUncertain.key)
 	}
 
+	/// `notApplied` is about an earlier change of a Vault, and says nothing about the address or the Invitation.
+	@Test func whatTheServerRefusesIsExplainedAndNothingElseIs() async {
+		let core = TeamCore(page())
+		let messages = Messages()
+		let model = await model(core, messages)
+		let invitation = MyTeamInvitation(expiresAt: "2027-01-01T10:00:00Z", id: "i", invitedBy: "Karla Ohm", role: .member, teamId: "ohm", teamName: "Ohm")
+		func said(_ code: RuntimeErrorCode, _ act: () async -> Void) async -> String? {
+			await core.next(.failed(RuntimeError(code: code, message: "")))
+			await act()
+			return messages.shown?.text.key
+		}
+		let invite = { _ = await model.invite("karla@ohm.example", as: .member, with: []) }
+		#expect(await said(.authenticationUnavailable, invite) == LocalizedStringResource.inviteRefused.key)
+		#expect(await said(.notApplied, invite) == LocalizedStringResource.errorNotApplied.key)
+		#expect(await said(.authenticationUnavailable) { await model.answer(invitation, accepts: true) } == LocalizedStringResource.teamInvitationErrorRefused.key)
+		#expect(await said(.notApplied) { await model.answer(invitation, accepts: true) } == LocalizedStringResource.errorNotApplied.key)
+		#expect(await said(.authenticationUnavailable) { await model.answer(invitation, accepts: false) } == LocalizedStringResource.mobileErrorUnexpected.key)
+	}
+
 	@Test func anAccountIsOnlyLockedWhenSomebodyWantsItAndTheServerCan() async throws {
 		let core = TeamCore(page())
 		let model = await model(core)

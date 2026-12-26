@@ -128,8 +128,7 @@ struct PersonPage: View {
 			Text(.vaults).writing(.small).foregroundStyle(look.inkQuiet).padding(.bottom, 4)
 			ForEach(shared, id: \.vault.vaultId) { vault, member in
 				line(vault.name, VaultSign(vault: vault, size: 18)) {
-					// Nobody changes the owner, and admins do not change each other.
-					if vault.isShared, vault.isManaged, !member.isYou, member.role != .owner, vault.isOwned || member.role != .admin {
+					if vault.canChange(member) {
 						if deeds.isBusy(userId) { Spinner() } else {
 							RoleMenu(role: member.role, name: vault.name, remove: .membersRemoveFrom(vault: vault.name)) { role in
 								Task {

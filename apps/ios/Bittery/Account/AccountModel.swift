@@ -67,6 +67,7 @@ final class AccountModel {
 			switch error.code {
 			case let code where code.mayHaveCounted: return .unknown
 			case .credentialsRejected: return .wrongPassword
+			case .rateLimited: return .refused(error.text)
 			default: return .refused(error.code.said(or: refused))
 			}
 		}
@@ -119,7 +120,7 @@ final class AccountModel {
 			await readDevices()
 			return answer
 		case .failed(let error):
-			if error.code != .cancelled { messages.problem(error.code.text) }
+			if error.code != .cancelled { messages.problem(error.text) }
 			return nil
 		}
 	}
@@ -135,7 +136,7 @@ extension RuntimeErrorCode {
 	/// Some codes only say that it did not work, and then the page knows more.
 	func said(or other: LocalizedStringResource) -> LocalizedStringResource {
 		switch self {
-		case .notApplied, .invariantViolation, .accessDenied: other
+		case .authenticationUnavailable, .notApplied, .invariantViolation, .accessDenied: other
 		default: text
 		}
 	}

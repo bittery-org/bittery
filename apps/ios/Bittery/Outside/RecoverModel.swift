@@ -79,7 +79,7 @@ final class RecoverModel {
 	private func send() async -> Bool {
 		let request = RuntimeRequest.sendRecoveryCode(email: address, insecureTransportConfirmed: who.allowsPlainHttp, serverUrl: who.serverUrl)
 		guard case .failed(let error) = await core.request(request) else { return true }
-		problem = error.code == .authenticationUnavailable ? .recoverEmailRefused : error.code.text
+		problem = error.code == .authenticationUnavailable ? .recoverEmailRefused : error.text
 		return false
 	}
 
@@ -91,7 +91,7 @@ final class RecoverModel {
 			switch await core.request(request) {
 			case .succeeded(.recoveryCodeChecked(true)): steps.append(.recoveryKey)
 			case .succeeded: problem = .recoverCodeWrong
-			case .failed(let error): problem = error.code.text
+			case .failed(let error): problem = error.text
 			}
 		}
 	}
@@ -120,7 +120,7 @@ final class RecoverModel {
 				(self.kit, isSaved) = (kit, false)
 				steps.append(.password)
 			case .succeeded: problem = .recoverKeyRejected
-			case .failed(let error): if error.code.isWorthAnotherTry { problem = error.code.text } else { begin(.notChanged) }
+			case .failed(let error): if error.code.isWorthAnotherTry { problem = error.text } else { begin(.notChanged) }
 			}
 		}
 	}
@@ -151,7 +151,7 @@ final class RecoverModel {
 				onDone(accountId)
 			case .succeeded: begin(.unknown)
 			case .failed(let error):
-				if error.code.isWorthAnotherTry { problem = error.code == .rateLimited ? error.code.text : .recoverPasswordNoConnection }
+				if error.code.isWorthAnotherTry { problem = error.code == .rateLimited ? error.text : .recoverPasswordNoConnection }
 				else { begin(error.code.mayHaveCounted ? .unknown : .notChanged) }
 			}
 		}

@@ -87,7 +87,7 @@ fun CodeScanner(
 				when (camera) {
 					Camera.Refused -> R.string.kit_scan_refused_title
 					Camera.Missing -> R.string.kit_scan_missing_title
-					else -> R.string.kit_scan
+					else -> what.title
 				},
 			),
 			Modifier.semantics { heading() },

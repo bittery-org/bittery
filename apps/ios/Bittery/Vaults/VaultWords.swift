@@ -8,6 +8,10 @@ extension VaultProjection {
 	/// Whoever manages a Vault decides who sees it and how it looks.
 	var isManaged: Bool { isOwned || role == .admin }
 	var isShared: Bool { vaultType == .team }
+	/// Nobody changes the owner, and admins do not change each other.
+	func canChange(_ member: VaultMemberProjection) -> Bool {
+		isShared && isManaged && !member.isYou && member.role != .owner && (isOwned || member.role != .admin)
+	}
 	/// For a moment a new one names nobody, and then it is whoever made it.
 	var peopleCount: Int { max(1, members.count) }
 

@@ -84,7 +84,7 @@ final class TeamModel {
 			switch await core.request(request) {
 			case .succeeded(.teamInvitationCreated(_, let link)): made = InvitationLink(email: email, link: link, vaults: vaults)
 			case .succeeded: messages.problem(.inviteUncertain)
-			case .failed(let error): messages.problem(error.code == .notApplied ? .inviteRefused : error.code.text)
+			case .failed(let error): messages.problem(error.code == .authenticationUnavailable ? .inviteRefused : error.text)
 			}
 		}
 		return made
@@ -132,7 +132,7 @@ final class TeamModel {
 				: .declineMyTeamInvitation(accountId: accountId, invitationId: invitation.id, linkToken: nil)
 			switch await core.request(request) {
 			case .succeeded(.myTeamInvitationUncertain): messages.problem(.errorOutcomeUnknown)
-			case .failed(let error): messages.problem(error.code == .notApplied ? .teamInvitationErrorRefused : error.code.text)
+			case .failed(let error): messages.problem(accepts && error.code == .authenticationUnavailable ? .teamInvitationErrorRefused : error.text)
 			case .succeeded: break
 			}
 		}
@@ -232,7 +232,7 @@ final class TeamModel {
 		switch await core.request(request) {
 		case .succeeded(let response): return response
 		case .failed(let error):
-			if error.code != .cancelled { messages.problem(error.code.text) }
+			if error.code != .cancelled { messages.problem(error.text) }
 			return nil
 		}
 	}

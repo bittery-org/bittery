@@ -384,7 +384,7 @@ final class AutoFillModel {
 			if error.code == .accountLocked, case .open(var account) = stage {
 				account.access = .locked
 				close(account)
-			} else { problem = error.code.text }
+			} else { problem = error.text }
 			return nil
 		}
 	}

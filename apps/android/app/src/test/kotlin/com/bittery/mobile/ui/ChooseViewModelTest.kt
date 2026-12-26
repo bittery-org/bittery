@@ -18,6 +18,7 @@ import com.bittery.mobile.core.protocol.RuntimeOutcome
 import com.bittery.mobile.core.protocol.RuntimeProjection
 import com.bittery.mobile.core.protocol.RuntimeRequest
 import com.bittery.mobile.core.protocol.RuntimeResponse
+import com.bittery.mobile.core.protocol.WhatToSave
 import com.bittery.mobile.ui.filling.ChooseViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -50,7 +51,10 @@ class ChooseViewModelTest {
 					when (request) {
 						is RuntimeRequest.FindLogins, is RuntimeRequest.FindLoginsForApp -> RuntimeResponse.LoginsFound(if (isAtHome) LoginsForPage(isPortOpen = true, logins = emptyList(), sameHost = listOf(fitting)) else LoginsForPage(logins = listOf(fitting)))
 						is RuntimeRequest.FillIn, is RuntimeRequest.FillInApp -> RuntimeResponse.FilledIn(hasMore = false, values = listOf(FilledValue("secret", PageValue.Password)))
-						else -> RuntimeResponse.Noted
+						is RuntimeRequest.SetLoginAddress -> RuntimeResponse.Accepted(itemId = request.itemId, operationId = "one", replicaRevision = "2")
+						is RuntimeRequest.RememberLoginApp -> RuntimeResponse.Noted
+						is RuntimeRequest.FindWhatToSaveForApp -> RuntimeResponse.WhatToSaveAnswer(WhatToSave.Nothing)
+						else -> error("not asked here: $request")
 					},
 				)
 			}

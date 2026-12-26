@@ -13,6 +13,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -67,6 +68,7 @@ fun UnlockScreen(core: CoreClient, account: AccountStatus, asksAtOnce: Boolean, 
 	// It ends with this page, and what somebody typed ends with it.
 	val model =
 		viewModel(rememberViewModelStoreOwner(), key = account.accountId) { UnlockViewModel(core, account.accountId, prompt, asksAtOnce, onOpen, onRefused) }
+	LaunchedEffect(model, account.waitingReason) { model.isSessionOver = account.waitingReason == AccountWaitingReason.ReauthenticationRequired }
 	val biometrics by model.biometrics.collectAsStateWithLifecycle()
 	val unlock by model.unlock.collectAsStateWithLifecycle()
 	val name = account.displayIdentity?.let { it.name.ifEmpty { it.email } }.orEmpty()

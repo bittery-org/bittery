@@ -266,7 +266,7 @@ jobs:
             *) echo "found=true" >> "$GITHUB_OUTPUT"; exit 0 ;;
           esac
           if git diff --quiet "$before...HEAD" -- \
-            apps/android packages/client-runtime packages/crypto/core \
+            apps/android apps/extension/tests/lib/login-fields.json packages/client-runtime packages/crypto/core \
             packages/i18n/messages packages/ui/src packages/ui/package.json \
             scripts/generate-mobile-resources.mjs scripts/check-android-page-size.mjs \
             .cargo rust-toolchain.toml .github/workflows/ci.yml
@@ -280,6 +280,20 @@ jobs:
     needs: android-changes
     if: needs.android-changes.outputs.found == 'true'
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: password
+          POSTGRES_DB: postgres
+        ports:
+          - 5436:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     env:
       CARGO_NDK_VERSION: "4.1.2"
     steps:
@@ -307,7 +321,9 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: packages/client-runtime
+          workspaces: |
+            packages/client-runtime
+            apps/server
           key: android
 
       - run: cargo install cargo-ndk --version "$CARGO_NDK_VERSION" --locked
@@ -321,6 +337,9 @@ jobs:
       - name: Tests, lint and a release that nobody has signed
         working-directory: apps/android
         run: ./gradlew -Pabis=arm64-v8a :app:testDebugUnitTest :app:lintDebug :app:assembleRelease
+
+      - name: A whole Account with a real Server
+        run: apps/android/scripts/test-with-server.sh -Pabis=arm64-v8a
 
       - name: Other apps can start only what they should
         run: node apps/android/scripts/check-exported.mjs
@@ -631,7 +650,7 @@ jobs:
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U postgres -d bittery_test"
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d bittery_test"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
@@ -761,7 +780,7 @@ jobs:
           # both places.
           - 5436:5432
         options: >-
-          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d postgres"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
@@ -919,7 +938,7 @@ jobs:
           # 5436, matching web-e2e-run and apps/server/docker-compose.yml.
           - 5436:5432
         options: >-
-          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d postgres"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
@@ -1188,6 +1207,9 @@ jobs:
 
       - name: Try backup, update and restore
         run: scripts/self-hosting/try.sh
+
+      - name: Break them off at each step
+        run: node --test scripts/self-hosting/interrupted.mjs
 
       - name: Validate both Caddyfiles
         shell: bash

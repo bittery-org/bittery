@@ -31,11 +31,15 @@ struct AutoFillTests {
 			case .readLoginSuggestions: .succeeded(.loginSuggestions(suggestions: [.password(itemId: "shop", userName: "lena", website: "shop.example")]))
 			case .findLogins(let address): .succeeded(.loginsFound(logins: LoginsForPage(logins: address.contains("shop.example") ? [Self.login] : [])))
 			case .fillIn where isClosed: .failed(RuntimeError(code: .accountLocked, message: ""))
-			case .fillIn(_, _, _, _, _, let wanted):
-				.succeeded(
-					.filledIn(
-						hasMore: false,
-						values: wanted.map { FilledValue(text: $0 == .password ? "secret" : $0 == .oneTimeCode ? "123456" : "lena", value: $0) }))
+			case .fillIn(let account, _, _, let item, _, let wanted):
+				if let password = Self.passwords["\(account)/\(item)"] {
+					.succeeded(
+						.filledIn(
+							hasMore: false,
+							values: wanted.map { FilledValue(text: $0 == .password ? password : $0 == .oneTimeCode ? "123456" : "lena", value: $0) }))
+				} else {
+					.failed(RuntimeError(code: .authorityMissing, message: ""))
+				}
 			case .findPhonePasskeys:
 				.succeeded(
 					.passkeyChoices(choices: [PasskeyChoice(accountId: "a", credentialId: "AQ", itemId: "shop", title: "Shop", userName: "lena", vaultId: "v", vaultName: "Private")]))
@@ -75,6 +79,9 @@ struct AutoFillTests {
 			let accounts = isKnown ? [AutoFillTests.lena] : []
 			return AsyncThrowingStream { $0.yield(.runtimeStatus(RuntimeStatusProjection(accountId: nil, accounts: accounts, closed: false, revision: "1"))) }
 		}
+
+		/// Under the Account and the Item, as Core finds them.
+		private static let passwords = ["a/shop": "secret", "a/bank": "secret", "a/codes": "", "a/photos": "of a", "b/photos": "of b"]
 
 		/// The same shared Login in two Accounts.
 		private static func atHome(_ accountId: String) -> LoginForPage {
@@ -194,9 +201,15 @@ struct AutoFillTests {
 		let model = await opened(.password(websites: ["http://nas.home"]), core, given)
 		#expect(model.offers.count == 2 && Set(model.offers.map(\.id)).count == 2)
 		#expect(model.offers.allSatisfy { $0.isUncertain && $0.savedFor == "nas.home:5000" })
-		model.foreign = model.offers.first
+		// The one of the second Account, although the Item is the same.
+		let second = model.offers.last
+		#expect(second?.accountId == "b" && second?.itemId == model.offers.first?.itemId)
+		model.foreign = second
 		await model.chooseForeign()
-		#expect(model.joining == nil && given.answers.count == 1)
+		#expect(
+			await core.requests.last
+				== .fillIn(accountId: "b", address: "http://nas.home", isForeign: true, itemId: "photos", place: nil, wanted: [.userName, .password]))
+		#expect(model.joining == nil && given.answers == [.password(userName: "lena", password: "of b")])
 	}
 
 	@Test func aCodeCanComeFromAnItemOfItsOwn() async {
@@ -451,11 +464,11 @@ struct AutoFillTests {
 		nonisolated func observe(_: ObservationRequest) -> AsyncThrowingStream<RuntimeProjection?, any Error> { .init { $0.finish() } }
 	}
 
-	@Test func whatWasToldLastCountsHoweverSlowIosIs() async {
+	@Test(.timeLimit(.minutes(1))) func whatWasToldLastCountsHoweverSlowIosIs() async {
 		let (shelf, core) = (Shelf(isSlow: true), WaitingCore())
 		let suggestions = await Self.suggestions(shelf)
 		let first = Task { await suggestions.follow("a", core) }
-		while await !core.isAsked { await Task.yield() }
+		while await !core.isAsked, !Task.isCancelled { await Task.yield() }
 		// Somebody signs out while the list is still on its way.
 		let second = Task { await suggestions.empty() }
 		try? await Task.sleep(for: .milliseconds(20))
