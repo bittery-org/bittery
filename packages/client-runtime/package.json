@@ -65,7 +65,7 @@
 		"fake-indexeddb": "6.2.9",
 		"jsdom": "catalog:",
 		"json-schema-to-typescript": "16.0.0",
-		"playwright": "^1.66.0",
+		"playwright": "^1.66.1",
 		"react": "catalog:",
 		"react-dom": "catalog:",
 		"typescript": "catalog:"
