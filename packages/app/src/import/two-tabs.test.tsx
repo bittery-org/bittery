@@ -47,7 +47,15 @@ const runtime = {
 		},
 	}),
 	items: () => ({
-		getSnapshot: () => ({ state: "ready", value: { items: [] } }),
+		getSnapshot: () => ({
+			state: "ready",
+			value: {
+				items: [],
+				vaults: [{ vaultId: "home", vaultType: "personal", role: "owner" }],
+				lastUsed: { items: {}, vaults: {} },
+				replicaRevision: "1",
+			},
+		}),
 		subscribe: () => () => {},
 	}),
 	importItems: async ({ items }: { items: { draft: { data: object } }[] }) => {
@@ -270,7 +278,7 @@ test("whoever comes back sees what Core has brought meanwhile", async () => {
 	] as OperationProjection[];
 	const { arrivedOf, withArrived } = await import("./import-memory");
 	const [now] = left.parts;
-	expect(arrivedOf(withArrived(now as PartMark, answers))).toBe(430);
+	expect(arrivedOf(withArrived(now as unknown as PartMark, answers))).toBe(430);
 });
 
 test("what was on its way when the page closed is not taken for a file that came in between", async () => {

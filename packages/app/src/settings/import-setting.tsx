@@ -118,6 +118,8 @@ export function ImportSetting({ importing }: { importing: Importing }) {
 			{state.at === "running" && (
 				<Running
 					{...state}
+					targets={importing.targets}
+					onTarget={importing.setTarget}
 					onHold={importing.hold}
 					onGoOn={importing.goOn}
 					onStartOver={importing.startOver}
