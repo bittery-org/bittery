@@ -25,6 +25,7 @@ import {
 	editItem,
 	itemRow,
 	itemRowTitles,
+	openAllItems,
 	openItem,
 	openSetting,
 	openSettings,
@@ -912,6 +913,8 @@ test("an export of one Vault holds nothing of another one, no file and nothing f
 			await sheet.locator("#title").fill(name);
 			await sheet.locator("#username").fill(username);
 		};
+	// The test before leaves the settings open, and they have a column of their own.
+	await openAllItems(page);
 	await createVault(page, `Customer A ${suffix}`);
 	await createItem(page, "login", fill("only-a"));
 	await attachFile(page, "contract-a.txt", Buffer.from("only for A"));
