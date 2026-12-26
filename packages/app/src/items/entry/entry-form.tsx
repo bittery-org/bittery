@@ -139,10 +139,6 @@ export function EntryForm({
 								<OwnFields />
 								<FileLines />
 								<TagsLine />
-							</>
-						)}
-						{!isShort && (
-							<>
 								<VaultLine />
 								<MoreLines onChooseFile={() => file.current?.click()} />
 								<input
