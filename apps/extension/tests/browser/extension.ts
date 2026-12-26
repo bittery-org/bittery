@@ -13,6 +13,7 @@ import {
 	type BrowserContext,
 	chromium,
 	expect,
+	type Locator,
 	type Page,
 	test,
 } from "@playwright/test";
@@ -301,6 +302,23 @@ export const typeInto = (type: Look["type"]) =>
 		() => true,
 		() => false,
 	);
+
+/** Clicks, and says when that has come to the target. It may come and still not count for Bittery. */
+export async function clickComes(
+	target: Locator,
+	click: () => Promise<void>,
+): Promise<number> {
+	const came = target.evaluate(
+		(it) =>
+			new Promise<number>((resolve) =>
+				it.addEventListener("click", () => resolve(Date.now()), { once: true }),
+			),
+	);
+	// So that the target listens before the click comes.
+	await target.evaluate(() => {});
+	await click();
+	return came;
+}
 
 /** Somebody types a login into a website and answers the question about it. */
 export function signingIn(page: Page, helper: Page) {

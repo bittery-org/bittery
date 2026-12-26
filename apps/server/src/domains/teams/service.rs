@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::{query, query_as, PgPool};
@@ -62,14 +60,6 @@ team_details_shape!(service_struct {
     #[serde(rename_all = "camelCase")]
     pub struct TeamDetailsResponse
 }, count = i64);
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TeamVaultResponse {
-    pub id: String,
-    pub name: String,
-    pub encrypted_vault_key: Option<String>,
-}
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -161,61 +151,6 @@ pub(crate) async fn get_team(
         waiting_vault_count: team.waiting_vault_count.unsigned_abs(),
         invited_by: team.invited_by,
     })
-}
-
-pub(crate) async fn get_team_vaults(
-    pool: &PgPool,
-    user_id: &str,
-    input: TeamIdInput,
-) -> Result<Vec<TeamVaultResponse>, AppError> {
-    let actor = load_team_membership_actor(pool, user_id).await?;
-    if actor
-        .as_ref()
-        .and_then(|value| value.team_id.as_ref())
-        .map(|team_id| team_id != &input.team_id)
-        .unwrap_or(true)
-    {
-        return Err(AppError::forbidden("You are not a member of this team"));
-    }
-
-    let actor = actor.ok_or_else(|| AppError::forbidden("You are not a member of this team"))?;
-    ensure_team_admin(actor.role)?;
-
-    let team_vaults = query_as::<_, DbTeamVaultRow>(
-        "SELECT id, name FROM vault WHERE team_id = $1 AND stays_with($2, id) ORDER BY created_at ASC",
-    )
-    .bind(&input.team_id)
-    .bind(user_id)
-    .fetch_all(pool)
-    .await
-    .map_err(|error| database_error(error, "Failed to load team vaults"))?;
-    if team_vaults.is_empty() {
-        return Ok(Vec::new());
-    }
-
-    let team_vault_ids: Vec<String> = team_vaults.iter().map(|vault| vault.id.clone()).collect();
-    let user_vault_keys = query_as::<_, DbUserVaultKeyRow>(
-		"SELECT vault_id, encrypted_vault_key FROM vault_key WHERE user_id = $1 AND vault_id = ANY($2)",
-	)
-	.bind(user_id)
-	.bind(&team_vault_ids)
-	.fetch_all(pool)
-	.await
-	.map_err(|error| database_error(error, "Failed to load user vault keys"))?;
-
-    let key_map: HashMap<String, String> = user_vault_keys
-        .into_iter()
-        .map(|record| (record.vault_id, record.encrypted_vault_key))
-        .collect();
-
-    Ok(team_vaults
-        .into_iter()
-        .map(|vault| TeamVaultResponse {
-            encrypted_vault_key: key_map.get(&vault.id).cloned(),
-            id: vault.id,
-            name: vault.name,
-        })
-        .collect())
 }
 
 pub(crate) async fn update_team(

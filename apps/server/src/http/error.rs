@@ -163,7 +163,7 @@ impl ApiError {
             StatusCode::CONFLICT,
             ErrorCode::AccountDeletionBlocked,
             "Account deletion blocked",
-            "The Account cannot be deleted while it shares a Team with other members or the Team has Vaults.",
+            "Whoever manages the Server stays while there are other Accounts or the Team has Vaults.",
             request_id,
         )
     }

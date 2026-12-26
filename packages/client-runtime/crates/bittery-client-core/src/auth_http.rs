@@ -2231,7 +2231,6 @@ mod tests {
         let grant_body = crate::server_contract::AttachmentUploadBody {
             vault_id: "vault-7".into(),
             vault_key_version: 1,
-            file_name: "opaque.enc".into(),
             content_type: "application/octet-stream".into(),
             file_size: 7,
         };
@@ -2339,7 +2338,6 @@ mod tests {
         let body = crate::server_contract::AttachmentUploadBody {
             vault_id: "vault-7".into(),
             vault_key_version: 1,
-            file_name: "opaque.enc".into(),
             content_type: "application/octet-stream".into(),
             file_size: 7,
         };

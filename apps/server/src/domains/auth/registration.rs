@@ -1,8 +1,8 @@
 use super::{
     bad_request_handler_error, enforce_window_limit, hash_normalized_email,
     login::load_auth_vault_keys_page, recovery_key_proof_hash, request_ip_key, validate_hex_string,
-    validate_resource_id, validated_name, AuthSessionUserResponse, CheckEmailInput,
-    CheckEmailResponse, RegistrationStatusResponse, SignupInput, SignupResponse,
+    validate_own_keys, validate_resource_id, validated_name, AuthSessionUserResponse,
+    CheckEmailInput, CheckEmailResponse, RegistrationStatusResponse, SignupInput, SignupResponse,
     SignupWithInvitationInput, ValidatedKdfProfile,
 };
 use bittery_crypto_core::normalize_email;
@@ -470,6 +470,14 @@ fn validate_signup_input(input: &SignupInput) -> Result<ValidatedKdfProfile, App
     validate_hex_string(&input.srp_verifier, "Invalid SRP verifier")?;
     validate_encrypted_vault_key(&input.encrypted_vault_key)?;
     validate_first_vault_name(input.vault_name.as_deref())?;
+    validate_own_keys(
+        &[
+            &input.public_key,
+            &input.encrypted_private_key,
+            &input.encrypted_master_key,
+        ],
+        &[&input.secret_key_hint, &input.recovery_key_hint],
+    )?;
     recovery_key_proof_hash(&input.recovery_key_proof)?;
     ValidatedKdfProfile::try_from(&input.kdf_params)
 }
@@ -488,6 +496,14 @@ fn validate_signup_with_invitation_input(
     validate_hex_string(&input.srp_verifier, "Invalid SRP verifier")?;
     validate_encrypted_vault_key(&input.encrypted_vault_key)?;
     validate_first_vault_name(input.vault_name.as_deref())?;
+    validate_own_keys(
+        &[
+            &input.public_key,
+            &input.encrypted_private_key,
+            &input.encrypted_master_key,
+        ],
+        &[&input.secret_key_hint, &input.recovery_key_hint],
+    )?;
     recovery_key_proof_hash(&input.recovery_key_proof)?;
     ValidatedKdfProfile::try_from(&input.kdf_params)
 }

@@ -67,6 +67,7 @@ fn registered_bounds() -> BTreeSet<u64> {
         1,
         ITEM_CIPHERTEXT_BYTES,
         u64::from(BULK_IMPORT_ITEMS),
+        FILE_BYTES as u64,
         u64::from(MAX_PAGE_SIZE),
         ENCRYPTED_VAULT_KEY_BYTES as u64,
         NAME_MIN_CHARS as u64,

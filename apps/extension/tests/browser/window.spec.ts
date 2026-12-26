@@ -118,14 +118,19 @@ test("it stays unlocked while the window is closed and the service worker restar
 	await expect.poll(() => session(before)).toBe("unlocked");
 	const [first] = await serviceWorkers(before);
 	expect(first).toBeDefined();
+	await before.evaluate(() => {
+		document.title = "The same window";
+	});
 	const devtools = await browser.newCDPSession(before);
 	await devtools.send("ServiceWorker.enable");
 	await devtools.send("ServiceWorker.stopAllWorkers");
-	await expect.poll(() => serviceWorkers(before)).toEqual([]);
-	// The open window goes on without the service worker.
+	// The window may still be asking for something from its start, and that begins the next one at once.
+	await expect.poll(() => serviceWorkers(before)).not.toContain(first);
+	// What the window says does not pass the service worker. Its connection would have ended with it, and
+	// then the window loads again.
 	await before.evaluate(() => window.client.recheckDevice());
 	expect(await session(before)).toBe("unlocked");
-	expect(await serviceWorkers(before)).toEqual([]);
+	expect(await before.title()).toBe("The same window");
 	await before.close();
 
 	const after = await openWindow();

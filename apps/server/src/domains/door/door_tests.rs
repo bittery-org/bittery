@@ -190,20 +190,20 @@ async fn the_question_for_the_methods_has_one_answer_for_every_path() {
 async fn slashes_dots_and_unknown_paths_lead_nowhere() {
     let router = server(&AppState::database_free_test());
     for path in [
-        "/api/v1/vaults/",
-        "//api/v1/vaults",
+        "/api/v1/share-links/",
+        "//api/v1/share-links",
         "/api//meta",
         "/api/meta/",
-        "/api/meta%2F..%2Fv1%2Fvaults",
-        "/api/meta/../v1/vaults",
+        "/api/meta%2F..%2Fv1%2Fshare-links",
+        "/api/meta/../v1/share-links",
         "/api/%6Deta",
-        "/healthz/../api/v1/vaults",
-        "/healthz%2F..%2Fapi%2Fv1%2Fvaults",
+        "/healthz/../api/v1/share-links",
+        "/healthz%2F..%2Fapi%2Fv1%2Fshare-links",
         "/healthz/",
         "/api/v1/public/share-links",
         "/api/v1/public/share-links/",
-        "/api/v1/public/share-links/x/../../../vaults",
-        "/api/v1/public/share-links/x/%2e%2e/%2e%2e/%2e%2e/vaults",
+        "/api/v1/public/share-links/x/../../../share-links",
+        "/api/v1/public/share-links/x/%2e%2e/%2e%2e/%2e%2e/share-links",
         "/api/v1/public/share-links/x/accesses/..",
         "/api/v1/public%2Fshare-links%2Fx",
         "/API/META",
@@ -222,8 +222,8 @@ async fn an_encoded_slash_stays_in_the_token_of_a_share_link() {
     with_api_test_app("door_share_token", |app| async move {
         let router = server(&app.state);
         for path in [
-            "/api/v1/public/share-links/x%2F..%2F..%2F..%2Fvaults",
-            "/api/v1/public/share-links/..%2F..%2Fvaults",
+            "/api/v1/public/share-links/x%2F..%2F..%2F..%2Fshare-links",
+            "/api/v1/public/share-links/..%2F..%2Fshare-links",
             "/api/v1/public/share-links/%2e%2e",
         ] {
             let response = get(&router, path, &[]).await;
@@ -310,7 +310,7 @@ async fn the_key_for_pictures_opens_pictures_and_nothing_else() {
         format!("{picture}?k={}", &key[1..]),
         format!("{picture}?k={TEST_DOOR_KEY}"),
         format!("{picture}?key={key}"),
-        format!("/api/v1/vaults?k={key}"),
+        format!("/api/v1/share-links?k={key}"),
         format!("/api/v1/door?k={key}"),
     ];
     for uri in closed {

@@ -356,7 +356,11 @@ export async function openNewItem(
 	page: Page,
 	category: ItemCategory,
 ): Promise<Locator> {
-	await page.getByTestId("new-item-button").click();
+	// It stands in the header, and on a narrow window in the bar at the bottom.
+	await page
+		.locator("[data-testid=new-item-button], .app-dock > button")
+		.filter({ visible: true })
+		.click();
 	const dialog = page.getByTestId("new-item-dialog");
 	await expect(dialog).toBeVisible();
 	if (category !== "login") {

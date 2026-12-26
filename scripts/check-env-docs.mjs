@@ -49,10 +49,6 @@ const DOCS_ONLY_VARS = new Map([
 // Read by the server, but deliberately absent from the self-hosting docs.
 const UNDOCUMENTED_SERVER_VARS = new Map([
 	[
-		"BITTERY_ATTACHMENT_UPLOAD_SECRET",
-		"optional override that falls back to JWT_SECRET; no self-hoster needs to set it",
-	],
-	[
 		"BITTERY_DEV_MAIL_OUTBOX",
 		"local-development file the dev auth stubs append emailed verification codes to; must not be advertised as a deployment option",
 	],

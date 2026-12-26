@@ -118,7 +118,6 @@ export function createApiClientForServer(
 				accountConfirmed: insecureTransportConfirmed,
 				fetch: metadata?.fetch,
 			}),
-		supportedApiMajors: [1],
 		getClientMetadata: () => ({
 			id: resolvedClientId,
 			platform: normalizePlatform(metadata?.clientPlatform),

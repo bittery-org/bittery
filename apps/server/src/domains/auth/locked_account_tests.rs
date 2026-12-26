@@ -123,7 +123,7 @@ async fn a_locked_account_gets_no_session_until_it_is_unlocked() {
         assert_eq!(locked.status, StatusCode::OK, "{}", locked.body);
         live.is_closed_by_the_server().await;
         let headers = authenticated_json_headers(&person.token);
-        let old = app.api_json(Method::GET, "/api/v1/vaults", None, headers).await;
+        let old = app.api_json(Method::GET, "/api/v1/users/me", None, headers).await;
         assert_eq!(old.status, StatusCode::UNAUTHORIZED);
         let link: (String, Option<String>) =
             sqlx::query_as("SELECT status::text, encrypted_item_data FROM share_link")

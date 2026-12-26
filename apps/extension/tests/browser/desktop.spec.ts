@@ -209,7 +209,7 @@ test("the list at a field opens with a finger, and a website cannot do that", as
 	await expect(button).toBeVisible();
 	// What a script does is no click.
 	await page.evaluate(() => {
-		for (const host of document.querySelectorAll("[popover]"))
+		for (const host of document.querySelectorAll("html > div"))
 			host.dispatchEvent(new MouseEvent("click", { bubbles: true }));
 	});
 	await ask("look", "locked");
@@ -309,12 +309,12 @@ test("at the first start one click brings the Account from the app", async () =>
 	await connect.click();
 	await expect(page.getByText("Answer in the desktop app")).toBeVisible();
 	await ask("no", "open");
-	await expect(page.getByText("has handed nothing over")).toBeVisible();
+	await expect(page.getByText("has not shared anything")).toBeVisible();
 	await connect.click();
-	await expect(page.getByText("has handed nothing over")).toBeVisible();
+	await expect(page.getByText("has not shared anything")).toBeVisible();
 	// The app answers this one by itself. The words from before are gone as long as it takes.
 	await page.waitForTimeout(1_000);
-	await expect(page.getByText("has handed nothing over")).toBeVisible();
+	await expect(page.getByText("has not shared anything")).toBeVisible();
 	await expect(connect).toBeEnabled();
 	expect(await session(page)).toBe("signedOut");
 

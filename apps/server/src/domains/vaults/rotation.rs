@@ -21,7 +21,7 @@ use super::{
 use crate::{
     db::{
         enums::{SyncEntityType, SyncEventType, VaultKeyRotationManifestKind as RecordKind},
-        events::{insert_sync_event, insert_vault_audit_event, lock_sync_event_order},
+        events::{begin_sync_event_transaction, insert_sync_event, insert_vault_audit_event},
     },
     error::AppError,
     http::limits::ITEM_CIPHERTEXT_BYTES,
@@ -421,10 +421,7 @@ pub(crate) async fn finalize_plan(
     plan_id: &str,
     client_id: Option<&str>,
 ) -> Result<RotationResult, AppError> {
-    let mut transaction = begin_bounded(pool).await?;
-    lock_sync_event_order(&mut transaction)
-        .await
-        .map_err(failed)?;
+    let mut transaction = begin_sync_event_transaction(pool).await.map_err(failed)?;
     let plan = load_plan(&mut transaction, plan_id, user_id).await?;
     let result = RotationResult {
         key_version: plan.expected_key_version + 1,

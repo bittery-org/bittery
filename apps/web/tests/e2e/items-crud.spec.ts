@@ -453,7 +453,7 @@ test("a card is saved with its PIN and a file in one go, and both are there afte
 	await openItem(page, card.title);
 	const pin = detailRow(itemCard(page), uiText("item_value_pin"));
 	await expect(pin).not.toContainText("4071");
-	await revealValue(detailRow(itemCard(page), uiText("item_step_number")));
+	await revealValue(pin);
 	await expect(pin).toContainText("4071");
 	const downloading = page.waitForEvent("download");
 	await fileButton(page, "contract.txt").click();
