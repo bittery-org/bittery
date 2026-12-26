@@ -67,11 +67,11 @@ afterEach(() => {
 	prompts.length = 0;
 });
 
-function show(onOpen = () => {}) {
+function show() {
 	render(
 		<I18nProvider>
 			<QueryClientProvider client={new QueryClient()}>
-				<UnlockPage onOpen={onOpen} />
+				<UnlockPage />
 			</QueryClientProvider>
 		</I18nProvider>,
 	);
@@ -81,8 +81,7 @@ const said = () => screen.getByTestId("unlock-said").textContent;
 test("a finger opens the Account, and a written password takes the place of the button", async () => {
 	availability = { hasHardware: true, enabled: true, failure: null };
 	answer = null;
-	const opened = mock(() => {});
-	show(opened);
+	show();
 	const button = await screen.findByTestId("unlock-biometric");
 	expect(button.textContent).toBe("Touch ID");
 
@@ -92,15 +91,13 @@ test("a finger opens the Account, and a written password takes the place of the 
 	fireEvent.input(field, { target: { value: "" } });
 
 	fireEvent.click(screen.getByTestId("unlock-biometric"));
-	await waitFor(() => expect(opened).toHaveBeenCalledTimes(1));
-	expect(prompts).toEqual([["mine"]]);
+	await waitFor(() => expect(prompts).toEqual([["mine"]]));
 });
 
 test("whoever takes the finger away has said nothing wrong, and a finger that fails leads to the password", async () => {
 	availability = { hasHardware: true, enabled: true, failure: null };
 	answer = "cancelled";
-	const opened = mock(() => {});
-	show(opened);
+	show();
 	const before = await screen
 		.findByTestId("unlock-biometric")
 		.then(() => said());
@@ -119,7 +116,6 @@ test("whoever takes the finger away has said nothing wrong, and a finger that fa
 		expect(said()).toBe("That did not work. Use your master password."),
 	);
 	screen.getByTestId("unlock-submit");
-	expect(opened).not.toHaveBeenCalled();
 });
 
 test("without a sensor, or when the password is due, only the password is asked for", async () => {
