@@ -284,7 +284,7 @@ struct MainView: View {
 
 	private func item(_ itemId: String, in main: MainPlace) -> some View {
 		OpenItemView(
-			core: core, account: account, itemId: itemId, messages: messages, ways: items.places, security: security, isTravelling: isTravelling,
+			core: core, account: account, root: root, itemId: itemId, messages: messages, ways: items.places, security: security, isTravelling: isTravelling,
 			onTag: { places.show(.tag(tag: $0)) }, onOpen: { places.open(.item($0)) },
 			onNewPassword: { places.open(.newPassword(itemId)) }, onGone: { places[main].removeAll { $0 == .item(itemId) } })
 	}

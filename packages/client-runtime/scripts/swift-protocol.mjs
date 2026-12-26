@@ -12,6 +12,7 @@ export const iosSurface = {
 		"passwordReport",
 		"runtimeStatus",
 		"travelMode",
+		"writableVaultCatalog",
 	],
 	RuntimeProjection: [
 		"itemList",
@@ -20,6 +21,7 @@ export const iosSurface = {
 		"passwordReport",
 		"runtimeStatus",
 		"travelMode",
+		"writableVaultCatalog",
 	],
 	RuntimeRequest: [
 		"acceptMyTeamInvitation",
@@ -72,6 +74,7 @@ export const iosSurface = {
 		"lock",
 		"makePassword",
 		"moveItem",
+		"moveItemToAccount",
 		"networkReturned",
 		"noteItemUsed",
 		"noteMadePassword",

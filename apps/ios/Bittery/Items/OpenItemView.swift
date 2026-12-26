@@ -10,6 +10,7 @@ struct OpenItemView: View {
 	let ways: ItemPlacesProjection?
 	let onOpen: (String) -> Void
 	let account: AccountStatus
+	let root: RootModel
 	let security: SecurityModel
 	let isTravelling: Bool
 	let onNewPassword: () -> Void
@@ -19,6 +20,8 @@ struct OpenItemView: View {
 	/// What lies above the page. It keeps the Item as it was, whatever another Device does with it meanwhile.
 	@State private var above: Above?
 	@State private var isMoving = false
+	/// The Vaults of every open Account that take an Item.
+	@State private var writable: [WritableVaultProjection] = []
 	/// iOS shows no sheet while another one goes.
 	@State private var wantsToMove = false
 	@Namespace private var sheets
@@ -28,13 +31,14 @@ struct OpenItemView: View {
 	@Environment(\.isSceneCaptured) private var isCaptured
 
 	init(
-		core: any CoreClient, account: AccountStatus, itemId: String, messages: Messages, ways: ItemPlacesProjection?, security: SecurityModel, isTravelling: Bool,
+		core: any CoreClient, account: AccountStatus, root: RootModel, itemId: String, messages: Messages, ways: ItemPlacesProjection?,
+		security: SecurityModel, isTravelling: Bool,
 		onTag: @escaping (String) -> Void, onOpen: @escaping (String) -> Void, onNewPassword: @escaping () -> Void, onGone: @escaping () -> Void
 	) {
 		(vaults, tags, self.ways) = (ways?.vaults ?? [], ways?.tags ?? [], ways)
 		(self.onTag, self.onOpen, self.onGone, self.core, self.messages) = (onTag, onOpen, onGone, core, messages)
 		let accountId = account.accountId
-		(self.account, self.accountId, self.security, self.onNewPassword) = (account, accountId, security, onNewPassword)
+		(self.account, self.root, self.accountId, self.security, self.onNewPassword) = (account, root, accountId, security, onNewPassword)
 		self.isTravelling = isTravelling
 		_unsaved = State(initialValue: UnsavedModel(core: core, accountId: accountId, messages: messages))
 		_model = State(initialValue: OpenItemModel(core: core, accountId: accountId, itemId: itemId, messages: messages))
@@ -84,16 +88,13 @@ struct OpenItemView: View {
 		}
 		.sheet(isPresented: $isMoving) {
 			if let item = model.item?.content {
-				let targets = targets(item)
-				Chooser(
-					title: .itemMoveTitle, ask: .vaultFind,
-					choices: targets.map { Choice(id: $0.vaultId, label: $0.name, alias: $0.shortForm) },
-					first: (ways?.recentVaultIds ?? []).filter { $0 != item.vaultId }, chosen: nil,
-					onChoose: { id in if let target = targets.first(where: { $0.vaultId == id }) { Task { await model.move(to: target) } } }
-				) { id in if let vault = targets.first(where: { $0.vaultId == id }) { VaultSign(vault: vault, size: 18) } }
+				MoveChooser(
+					item: item, here: targets(item), elsewhere: elsewhere(item), recent: ways?.recentVaultIds ?? [], root: root,
+					onMove: { target in Task { await model.move(to: target) } })
 			}
 		}
 		.task { await model.watch() }
+		.task { await core.watch(.writableVaultCatalog) { if case .writableVaultCatalog(let catalog)? = $0 { writable = catalog.vaults } else { writable = [] } } }
 		.onChange(of: model.isGone) { leaveIfGone() }
 		.onChange(of: isTravelling) { leaveIfGone() }
 	}
@@ -158,7 +159,7 @@ struct OpenItemView: View {
 						Button { Task { if let copy = await model.duplicate() { onOpen(copy) } } } label: {
 							Label { Text(.itemDuplicate) } icon: { Image(.lucideCopy) }
 						}
-						if !targets(item.content).isEmpty {
+						if !targets(item.content).isEmpty || !elsewhere(item.content).isEmpty {
 							Button { isMoving = true } label: { Label { Text(.itemMove) } icon: { Image(.lucideFolderInput) } }
 						}
 						Button(role: .destructive) { Task { await model.trash() } } label: {
@@ -177,6 +178,8 @@ struct OpenItemView: View {
 	}
 
 	private func targets(_ item: ItemProjection) -> [VaultProjection] { vaults.filter { $0.canWrite && $0.vaultId != item.vaultId } }
+
+	private func elsewhere(_ item: ItemProjection) -> [WritableVaultProjection] { Bittery.elsewhere(item, here: targets(item), writable) }
 
 	private func foot(_ item: ItemProjection) -> some View {
 		VStack(alignment: .leading, spacing: 0) {

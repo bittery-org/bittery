@@ -9,6 +9,8 @@ final class Messages {
 		var isProblem = false
 		/// Takes back what just happened.
 		var undo: (@MainActor () -> Void)?
+		/// Until something else is said, for work that takes its time.
+		var stays = false
 
 		static func == (one: Self, other: Self) -> Bool { one.id == other.id }
 	}
@@ -16,7 +18,9 @@ final class Messages {
 	fileprivate(set) var shown: Message?
 	private var isOver = false
 
-	func say(_ text: LocalizedStringResource, undo: (@MainActor () -> Void)? = nil) { show(Message(text: text, undo: undo)) }
+	func say(_ text: LocalizedStringResource, stays: Bool = false, undo: (@MainActor () -> Void)? = nil) {
+		show(Message(text: text, undo: undo, stays: stays))
+	}
 
 	func problem(_ text: LocalizedStringResource) { show(Message(text: text, isProblem: true)) }
 
@@ -82,6 +86,7 @@ private struct ShownMessages: ViewModifier {
 				.transition(.move(edge: .bottom).combined(with: .opacity))
 				.id(message.id)
 				.task(id: message.id) {
+					if message.stays { return }
 					try? await Task.sleep(for: .seconds(message.undo == nil ? 3.6 : 8))
 					if !Task.isCancelled { messages.shown = nil }
 				}

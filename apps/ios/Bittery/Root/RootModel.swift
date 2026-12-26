@@ -165,6 +165,20 @@ final class RootModel {
 		return hasTwin ? "\(identity.email), \(hostOf(identity.serverUrl))" : identity.email
 	}
 
+	/// It goes on when somebody looks at the other Account meanwhile. Only a Lock ends it.
+	func move(_ item: ItemProjection, to vault: WritableVaultProjection) async {
+		guard let target = accounts.first(where: { $0.accountId == vault.accountId }) else { return }
+		let (title, name) = (item.data.title, label(of: target))
+		messages.say(.itemMovingToAccount(title: title, account: name), stays: true)
+		let request = RuntimeRequest.moveItemToAccount(
+			accountId: item.accountId, itemId: item.itemId, targetAccountId: vault.accountId, targetVaultId: vault.vaultId)
+		switch await core.request(request) {
+		// The page of the lock names no Item.
+		case .succeeded: if root.openAccount != nil { messages.say(.itemMovedToAccount(title: title, vault: vault.name, account: name)) }
+		case .failed(let error): messages.problem(error.code == .cancelled ? .itemMoveInterrupted : error.text)
+		}
+	}
+
 	func watch() async {
 		root = .loading
 		do {

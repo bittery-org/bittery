@@ -155,6 +155,100 @@ struct RootModelTests {
 		}
 	}
 
+	/// Two open Accounts, and a move that takes until the test says how it ends.
+	private actor MovingCore: CoreClient {
+		private let accounts: [AccountStatus]
+		private(set) var asked: RuntimeRequest?
+		private var waiting: CheckedContinuation<RuntimeOutcome, Never>?
+		private var watcher: AsyncThrowingStream<RuntimeProjection?, any Error>.Continuation?
+
+		init(_ accounts: [AccountStatus]) { self.accounts = accounts }
+
+		func request(_ request: RuntimeRequest) async -> RuntimeOutcome {
+			asked = request
+			return await withCheckedContinuation { waiting = $0 }
+		}
+
+		func end(_ outcome: RuntimeOutcome) { waiting?.resume(returning: outcome) }
+
+		/// Core ends the move with the Lock.
+		func lock() {
+			show(accounts.map { account in
+				var account = account
+				account.access = .locked
+				return account
+			})
+		}
+
+		nonisolated func observe(_: ObservationRequest) -> AsyncThrowingStream<RuntimeProjection?, any Error> {
+			let (stream, watcher) = AsyncThrowingStream.makeStream(of: RuntimeProjection?.self)
+			Task { await watch(watcher) }
+			return stream
+		}
+
+		private func watch(_ watcher: AsyncThrowingStream<RuntimeProjection?, any Error>.Continuation) {
+			self.watcher = watcher
+			show(accounts)
+		}
+
+		private func show(_ accounts: [AccountStatus]) {
+			watcher?.yield(.runtimeStatus(RuntimeStatusProjection(accountId: nil, accounts: accounts, closed: false, revision: "1")))
+		}
+	}
+
+	private func moving(_ check: (RootModel, MovingCore, Task<Void, Never>) async -> Void) async {
+		var jonas = open
+		jonas.accountId = "jonas"
+		jonas.displayIdentity?.email = "jonas@kern.example"
+		let core = MovingCore([open, jonas])
+		let model = RootModel(core: core, activeAccount: Pointer("lena"))
+		let watch = Task { await model.watch() }
+		await shows(.main(open), model)
+		let target = WritableVaultProjection(
+			accountId: "jonas", color: .blue, members: [], name: "Work", role: .member, vaultId: "work", vaultType: .team)
+		let move = Task { await model.move(.shop, to: target) }
+		while await core.asked == nil, !Task.isCancelled { await Task.yield() }
+		#expect(await core.asked == .moveItemToAccount(accountId: "lena", itemId: "shop", targetAccountId: "jonas", targetVaultId: "work"))
+		#expect(model.messages.shown?.text == .itemMovingToAccount(title: "Shop", account: "jonas@kern.example") && model.messages.shown?.stays == true)
+		await check(model, core, move)
+		watch.cancel()
+	}
+
+	@Test(.timeLimit(.minutes(1))) func aMoveGoesOnWhileSomebodyLooksAtTheOtherAccount() async {
+		await moving { model, core, move in
+			model.show("jonas")
+			await core.end(.succeeded(.itemMovedToAccount(accountId: "jonas", itemId: "copy")))
+			await move.value
+			#expect(model.messages.shown?.text == .itemMovedToAccount(title: "Shop", vault: "Work", account: "jonas@kern.example"))
+		}
+	}
+
+	@Test(.timeLimit(.minutes(1))) func aMoveThatALockHasEndedSaysSoAndNamesNothing() async {
+		await moving { model, core, move in
+			await core.lock()
+			while model.root.openAccount != nil, !Task.isCancelled { await Task.yield() }
+			await core.end(.failed(RuntimeError(code: .cancelled, message: "")))
+			await move.value
+			#expect(model.messages.shown?.text == .itemMoveInterrupted && model.messages.shown?.isProblem == true)
+		}
+		await moving { model, core, move in
+			await core.lock()
+			while model.root.openAccount != nil, !Task.isCancelled { await Task.yield() }
+			await core.end(.succeeded(.itemMovedToAccount(accountId: "jonas", itemId: "copy")))
+			await move.value
+			#expect(model.messages.shown == nil)
+		}
+	}
+
+	@Test func aVaultThatTwoOpenAccountsShareStandsThereOnce() {
+		func of(_ accountId: String, _ vaultId: String) -> WritableVaultProjection {
+			WritableVaultProjection(accountId: accountId, color: .blue, members: [], name: vaultId, role: .member, vaultId: vaultId, vaultType: .team)
+		}
+		let family = VaultProjection(color: .blue, keyRotationDue: false, members: [], name: "family", role: .owner, vaultId: "family", vaultType: .team)
+		let writable = [of("lena", "lenas"), of("lena", "family"), of("jonas", "family"), of("jonas", "lenas"), of("jonas", "work"), of("mila", "work")]
+		#expect(elsewhere(.shop, here: [family], writable) == [of("jonas", "work"), of("mila", "work")])
+	}
+
 	@Test func onlyTheBackgroundCountsAsLeaving() {
 		let model = RootModel(core: FakeCore(), activeAccount: Pointer())
 		// What the prompt for a face does.
@@ -180,4 +274,10 @@ struct RootModelTests {
 			#expect(await core.requests.count == 2)
 		}
 	}
+}
+
+extension ItemProjection {
+	fileprivate static let shop = ItemProjection(
+		accountId: "lena", changedBy: .you, createdAt: "", data: .login(data: PublicLoginItemData(title: "Shop")), favorite: false, itemId: "shop",
+		status: .authoritative, updatedAt: "", vaultId: "lenas")
 }
