@@ -46,7 +46,7 @@
 		"@bittery/config": "workspace:*",
 		"@remotion/cli": "^4.0.550",
 		"@remotion/tailwind-v4": "^4.0.550",
-		"@tanstack/devtools-vite": "^0.8.7",
+		"@tanstack/devtools-vite": "^0.8.8",
 		"@types/node": "catalog:",
 		"@types/react": "catalog:",
 		"@types/react-dom": "catalog:",
