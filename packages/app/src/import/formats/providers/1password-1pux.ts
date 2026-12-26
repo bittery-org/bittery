@@ -268,7 +268,6 @@ function buildSecureNoteData(
 	return {
 		title,
 		note: notes ?? "",
-		...(notes ? { notes } : {}),
 		...(customFields.length > 0 ? { customFields } : {}),
 	};
 }

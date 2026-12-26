@@ -145,7 +145,6 @@ describe("Bitwarden import provider", () => {
 
 			expect(note.category).toBe("secure-note");
 			expect(note.data.note).toBe("one\ntwo");
-			expect(note.data.notes).toBe("one\ntwo");
 		});
 
 		test("warns about reprompt, missing titles, unknown types and bad TOTP", async () => {
