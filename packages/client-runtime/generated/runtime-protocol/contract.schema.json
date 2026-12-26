@@ -2008,6 +2008,143 @@
         "title"
       ]
     },
+    "ImportAttachment": {
+      "type": "object",
+      "properties": {
+        "contentType": {
+          "type": "string"
+        },
+        "item": {
+          "type": "integer",
+          "maximum": 4294967295,
+          "minimum": 0
+        },
+        "name": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/ImportFileSource"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "item",
+        "name",
+        "contentType",
+        "source"
+      ]
+    },
+    "ImportBatchAction": {
+      "type": "string",
+      "enum": [
+        "send",
+        "follow",
+        "unclear"
+      ]
+    },
+    "ImportErrorCode": {
+      "type": "string",
+      "enum": [
+        "unsupported-file-type",
+        "archive-read-failed",
+        "missing-export-data",
+        "read-export-data-failed",
+        "invalid-export-data-json",
+        "no-vaults-found",
+        "key-file-limit",
+        "unlock-limit",
+        "csv-empty-file",
+        "csv-malformed-quoting",
+        "csv-duplicate-header",
+        "csv-missing-header",
+        "csv-row-column-mismatch",
+        "csv-unknown-header-variant",
+        "bitwarden-encrypted-export-unsupported",
+        "bitwarden-attachment-export-unsupported",
+        "keepassxc-keepass1-export-unsupported",
+        "import-limit",
+        "import-damaged",
+        "import-unlock",
+        "import-unsupported",
+        "password-required"
+      ]
+    },
+    "ImportFileSource": {
+      "oneOf": [
+        {
+          "description": "The original KDBX is encrypted. Only this in-memory copy holds the file.",
+          "type": "object",
+          "properties": {
+            "base64": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "inline"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "base64"
+          ]
+        },
+        {
+          "description": "A checked range in the selected ZIP. The host can slice it without copying.",
+          "type": "object",
+          "properties": {
+            "deflated": {
+              "type": "boolean"
+            },
+            "length": {
+              "type": "integer",
+              "maximum": 4294967295,
+              "minimum": 0
+            },
+            "offset": {
+              "type": "integer",
+              "maximum": 4294967295,
+              "minimum": 0
+            },
+            "size": {
+              "type": "integer",
+              "maximum": 4294967295,
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "archive"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "offset",
+            "length",
+            "size",
+            "deflated"
+          ]
+        }
+      ]
+    },
+    "ImportFormat": {
+      "type": "string",
+      "enum": [
+        "1password-1pux",
+        "bittery-bttrx",
+        "bitwarden",
+        "chrome",
+        "firefox",
+        "keepassxc",
+        "keepass1",
+        "safari",
+        "1password-csv",
+        "lastpass",
+        "nordpass",
+        "dashlane",
+        "kdbx"
+      ]
+    },
     "ImportItemDraft": {
       "description": "One plaintext Import draft. The host supplies only category data and Favorite; Rust owns the\nfinal Item identity, ciphertext, and immutable batch request.",
       "type": "object",
@@ -2018,12 +2155,168 @@
         "favorite": {
           "type": "boolean",
           "default": false
+        },
+        "sealedPasskeys": {
+          "description": "Signing material from a Bittery archive stays sealed until Core accepts this Item.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "additionalProperties": false,
       "required": [
         "draft",
         "favorite"
+      ]
+    },
+    "ImportSource": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "size": {
+          "type": "integer",
+          "maximum": 4294967295,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "size"
+      ]
+    },
+    "ImportUpload": {
+      "type": "object",
+      "properties": {
+        "claimedIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "deflated": {
+          "type": "boolean"
+        },
+        "isShared": {
+          "type": "boolean"
+        },
+        "retry": {
+          "type": "boolean"
+        },
+        "size": {
+          "type": "integer",
+          "maximum": 4294967295,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "isShared",
+        "claimedIds",
+        "retry",
+        "size",
+        "deflated"
+      ]
+    },
+    "ImportVault": {
+      "type": "object",
+      "properties": {
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ImportAttachment"
+          }
+        },
+        "id": {
+          "type": "string"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ImportItemDraft"
+          }
+        },
+        "name": {
+          "type": "string"
+        },
+        "nameCode": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ImportVaultName"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "nameCode",
+        "items",
+        "files"
+      ]
+    },
+    "ImportVaultName": {
+      "type": "string",
+      "enum": [
+        "no-folder",
+        "no-collection",
+        "chrome-passwords",
+        "no-group"
+      ]
+    },
+    "ImportWarning": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/ImportWarningCode"
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "params"
+      ]
+    },
+    "ImportWarningCode": {
+      "type": "string",
+      "enum": [
+        "unresolved-reference",
+        "invalid-item",
+        "archived-skipped",
+        "deleted-skipped",
+        "missing-title",
+        "documents-skipped",
+        "attachments-skipped",
+        "category-fallback",
+        "totp-secret-missing",
+        "totp-kept-in-field",
+        "totp-settings-unsupported",
+        "reprompt-not-supported",
+        "unsupported-item-type",
+        "ssh-keys-skipped",
+        "passkeys-skipped",
+        "linked-field-skipped",
+        "sync-account-skipped",
+        "several-collections",
+        "structured-note",
+        "dashlane-missing",
+        "dashlane-extra",
+        "dashlane-exclusions",
+        "history-skipped",
+        "trash-skipped"
       ]
     },
     "InvitationAdminAction": {
@@ -3860,6 +4153,69 @@
       "additionalProperties": false,
       "required": [
         "accountId"
+      ]
+    },
+    "OpenedImport": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "hash": {
+              "type": "string"
+            },
+            "isShared": {
+              "type": "boolean"
+            },
+            "type": {
+              "type": "string",
+              "const": "preview"
+            },
+            "vaults": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ImportVault"
+              }
+            },
+            "warnings": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ImportWarning"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "vaults",
+            "warnings",
+            "isShared",
+            "hash"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "code": {
+              "$ref": "#/$defs/ImportErrorCode"
+            },
+            "params": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "failed"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "code",
+            "params"
+          ]
+        }
       ]
     },
     "OpenedItem": {
@@ -7163,6 +7519,80 @@
           ]
         },
         {
+          "description": "Read the chosen file in memory while this Account stays unlocked.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "format": {
+              "$ref": "#/$defs/ImportFormat"
+            },
+            "keyFile": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "password": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "sources": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ImportSource"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "openImport"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "format",
+            "sources",
+            "password",
+            "keyFile"
+          ]
+        },
+        {
+          "description": "Plan a batch, or recover the exact same batch after a lost reply.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "count": {
+              "type": "integer",
+              "maximum": 4294967295,
+              "minimum": 0
+            },
+            "reservation": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "type": "string",
+              "const": "planImportBatch"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "count",
+            "reservation"
+          ]
+        },
+        {
           "type": "object",
           "properties": {
             "accountId": {
@@ -7174,6 +7604,12 @@
                 "$ref": "#/$defs/ImportItemDraft"
               },
               "maxItems": 200
+            },
+            "reservation": {
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "type": {
               "type": "string",
@@ -8645,6 +9081,16 @@
             "fileSize": {
               "type": "string",
               "pattern": "^(?:0|[1-9][0-9]{0,18}|(?:1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4][0-9]{0}|18446744073709551615))$"
+            },
+            "importFile": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ImportUpload"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "itemId": {
               "type": "string"
@@ -10413,6 +10859,55 @@
           "additionalProperties": false,
           "required": [
             "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "result": {
+              "$ref": "#/$defs/OpenedImport"
+            },
+            "type": {
+              "type": "string",
+              "const": "importOpened"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "result"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "action": {
+              "$ref": "#/$defs/ImportBatchAction"
+            },
+            "itemIds": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "operationId": {
+              "type": "string"
+            },
+            "reservation": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "importBatchPlanned"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "action",
+            "operationId",
+            "itemIds",
+            "reservation"
           ]
         },
         {

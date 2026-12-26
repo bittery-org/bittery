@@ -263,6 +263,7 @@ fn refused_drafts(
         .map(|(item_id, overlay)| {
             let key = key.as_ref().map(|key| key.as_slice());
             Ok(ImportItemDraft {
+                sealed_passkeys: None,
                 draft: decrypt_overlay(state, material, key, refused, &item_id, &overlay)?,
                 favorite: starred(&item_id),
             })

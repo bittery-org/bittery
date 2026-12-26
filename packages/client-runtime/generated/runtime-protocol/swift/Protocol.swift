@@ -590,6 +590,14 @@ extension IdentityItemData {
 	}
 }
 
+struct ImportUpload: Encodable, Hashable, Sendable, Unprinted {
+	var claimedIds: [String]
+	var deflated: Bool
+	var isShared: Bool
+	var retry: Bool
+	var size: Int
+}
+
 enum InvitationAdminAction: String, Decodable, Hashable, Sendable {
 	case cancel
 	case resend
@@ -1614,7 +1622,7 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 	case deleteAttachment(accountId: String, attachmentId: String, vaultId: String? = nil)
 	case itemTotp(accountId: String, itemId: String)
 	case downloadAttachment(accountId: String, attachmentId: String)
-	case uploadAttachment(accountId: String, contentType: String, fileSize: String, itemId: String, name: String, vaultId: String? = nil)
+	case uploadAttachment(accountId: String, contentType: String, fileSize: String, importFile: ImportUpload? = nil, itemId: String, name: String, vaultId: String? = nil)
 
 	func encode(to encoder: any Encoder) throws {
 		var fields = encoder.container(keyedBy: CodingKeys.self)
@@ -2154,11 +2162,12 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 			try fields.encode("downloadAttachment", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
 			try fields.encode(attachmentId, forKey: .attachmentId)
-		case let .uploadAttachment(accountId, contentType, fileSize, itemId, name, vaultId):
+		case let .uploadAttachment(accountId, contentType, fileSize, importFile, itemId, name, vaultId):
 			try fields.encode("uploadAttachment", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
 			try fields.encode(contentType, forKey: .contentType)
 			try fields.encode(fileSize, forKey: .fileSize)
+			try fields.encodeIfPresent(importFile, forKey: .importFile)
 			try fields.encode(itemId, forKey: .itemId)
 			try fields.encode(name, forKey: .name)
 			try fields.encodeIfPresent(vaultId, forKey: .vaultId)
@@ -2166,7 +2175,7 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 	}
 
 	private enum CodingKeys: String, CodingKey {
-		case `guard`, acceptedUnreadable, accountId, accountIds, address, allowed, attachmentId, awaitsAnswer, belongs, caller, category, change, code, color, confirmEmail, content, contentType, currentMasterPassword, deviceName, draft, email, enabled, favorite, fileSize, icon, image, insecureTransportConfirmed, invitationId, isForeign, isHandled, isOn, itemId, items, keep, keyId, kind, kit, language, lastCharacters, link, linkId, linkToken, lockAccount, masterPassword, name, newEmail, newMasterPassword, operationId, passkey, password, periodMs, place, promptMessage, query, recipe, recoveryKey, removedPasskeys, role, rpId, secretKey, serverUrl, sessionId, shortForm, sourceGuard, sourceItemId, stayingVaultIds, step, targetAccountId, targetVaultId, teamId, text, timeoutMs, title, trashed, type, userId, userIds, userName, vaultId, vaultIds, vaultType, vaults, waitsFor, wanted, written
+		case `guard`, acceptedUnreadable, accountId, accountIds, address, allowed, attachmentId, awaitsAnswer, belongs, caller, category, change, code, color, confirmEmail, content, contentType, currentMasterPassword, deviceName, draft, email, enabled, favorite, fileSize, icon, image, importFile, insecureTransportConfirmed, invitationId, isForeign, isHandled, isOn, itemId, items, keep, keyId, kind, kit, language, lastCharacters, link, linkId, linkToken, lockAccount, masterPassword, name, newEmail, newMasterPassword, operationId, passkey, password, periodMs, place, promptMessage, query, recipe, recoveryKey, removedPasskeys, role, rpId, secretKey, serverUrl, sessionId, shortForm, sourceGuard, sourceItemId, stayingVaultIds, step, targetAccountId, targetVaultId, teamId, text, timeoutMs, title, trashed, type, userId, userIds, userName, vaultId, vaultIds, vaultType, vaults, waitsFor, wanted, written
 	}
 }
 

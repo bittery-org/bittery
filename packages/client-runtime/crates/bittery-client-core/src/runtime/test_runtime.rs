@@ -1247,6 +1247,7 @@ pub(super) fn full_sign_in(password: &str) -> RuntimeRequest {
 /// `report.txt` as a new file of an Item.
 pub(super) fn upload(item_id: &str, content: &[u8]) -> RuntimeRequest {
     RuntimeRequest::UploadAttachment {
+        import_file: None,
         account_id: account(),
         item_id: item_id.into(),
         name: "report.txt".into(),
@@ -1288,10 +1289,12 @@ pub(super) fn move_item(item_id: &str, target_vault_id: &str) -> RuntimeRequest 
 
 pub(super) fn import(vault_id: &str, titles: &[&str]) -> RuntimeRequest {
     let items = titles.iter().map(|title| crate::ImportItemDraft {
+        sealed_passkeys: None,
         draft: login(title),
         favorite: false,
     });
     RuntimeRequest::ImportItems {
+        reservation: None,
         account_id: account(),
         vault_id: vault_id.into(),
         items: items.collect(),

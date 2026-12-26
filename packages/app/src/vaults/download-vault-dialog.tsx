@@ -27,8 +27,13 @@ export function DownloadVaultDialog({
 	const count = useItems().countIn.get(vault.id) ?? 0;
 	const { download, isRunning, password, status } = useVaultDownload();
 	const save = async () => {
-		if (!(await download(fileNameOf(vault.name), [vault.id]))) return;
-		toast(m.vault_downloaded({ vault: vault.name }));
+		const result = await download(fileNameOf(vault.name), [vault.id]);
+		if (!result) return;
+		toast(
+			result === "large"
+				? m.export_too_large_for_import()
+				: m.vault_downloaded({ vault: vault.name }),
+		);
 		onClose();
 	};
 	return (

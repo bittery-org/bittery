@@ -8,6 +8,8 @@ use rand::rngs::SysRng;
 
 pub mod account_handover;
 pub mod attachment_blob;
+#[cfg(feature = "bitwarden-import")]
+pub mod bitwarden_export;
 pub mod encryption;
 pub mod error;
 #[cfg(test)]

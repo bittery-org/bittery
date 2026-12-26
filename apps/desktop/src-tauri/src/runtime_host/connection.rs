@@ -152,7 +152,9 @@ impl RuntimeConnection {
             }
             state.requests.insert(id.clone(), cancellation.clone());
             file = match &request {
-                RuntimeRequest::UploadAttachment { .. } => state.given.remove(&id).map(given),
+                RuntimeRequest::UploadAttachment { .. } | RuntimeRequest::OpenImport { .. } => {
+                    state.given.remove(&id).map(given)
+                }
                 RuntimeRequest::DownloadAttachment { .. } => Some(opened.target()),
                 _ => None,
             };

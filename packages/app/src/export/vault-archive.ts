@@ -1,4 +1,5 @@
 import type { RuntimeClient } from "@bittery/client-runtime/client";
+import { importLimits } from "@bittery/client-runtime/import-limits";
 import { deriveAccountIdentity } from "@bittery/client-runtime/presentation";
 import type { VaultExport } from "@bittery/client-runtime/protocol";
 import type { DecryptedItemData } from "@bittery/shared/types";
@@ -14,6 +15,7 @@ type ExportStage =
 	| "error";
 export interface ExportProgress {
 	stage: ExportStage;
+	exceedsImportLimit?: boolean;
 	totalItems: number;
 	processedItems: number;
 	totalAttachments: number;
@@ -107,12 +109,19 @@ export async function createVaultArchive(
 			totalVaults: exportedVaults.length,
 		},
 	};
-	zip.file("export.json", JSON.stringify(payload, null, 2));
+	const manifest = JSON.stringify(payload, null, 2);
+	zip.file("export.json", manifest);
 	const archive = await zip.generateAsync({ type: "blob" }, () =>
 		signal.throwIfAborted(),
 	);
 	signal.throwIfAborted();
-	report({ ...progress, stage: "completed" });
+	report({
+		...progress,
+		stage: "completed",
+		exceedsImportLimit:
+			archive.size > importLimits.archive ||
+			new Blob([manifest]).size > importLimits.input,
+	});
 	return archive;
 }
 

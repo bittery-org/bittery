@@ -4,10 +4,10 @@ import {
 	RuntimeRequestError,
 } from "@bittery/client-runtime/client";
 import type {
+	ImportUpload,
 	OperationProjection,
 	RuntimeErrorCode,
 } from "@bittery/client-runtime/protocol";
-import { type BegunImport, withSent } from "./import-memory";
 import { type ImportMarks, ImportRun } from "./import-run";
 
 const draft = (title: string, category = "login") =>
@@ -51,7 +51,7 @@ function core({
 	let revision = 0;
 	const batches: { vaultId: string; titles: string[] }[] = [];
 	/** What lies in the Vaults, as Core shows it. */
-	const items: { vaultId: string; data: object }[] = [];
+	const items: { vaultId: string; data: object; itemId?: string }[] = [];
 	const vaults: string[] = [];
 	/** The Vaults that Core shows. */
 	const shown = new Map<string, object>();
@@ -61,10 +61,11 @@ function core({
 		kind: OperationProjection["kind"],
 		resolution: Resolution,
 		importedCount: number | null,
+		reservedId?: string,
 	) => {
 		revision += 1;
 		// Core shows them by their ids, which say nothing about the order.
-		const operationId = `operation-${1_000 - revision}`;
+		const operationId = reservedId ?? `operation-${1_000 - revision}`;
 		operations.push({
 			operationId,
 			kind,
@@ -92,6 +93,8 @@ function core({
 		for (const listener of listeners) listener();
 		await settled();
 	};
+	const uploaded: string[] = [];
+	const attempts: ImportUpload[] = [];
 	const runtime: ConstructorParameters<typeof ImportRun>[0] = {
 		operations: () => ({
 			getSnapshot: () => ({
@@ -142,6 +145,42 @@ function core({
 			if (shortForm?.type === "set") shortForms[vaultId] = shortForm.value;
 			return undefined as never;
 		},
+		uploadAttachment: async ({ itemId, vaultId, name, importFile }, file) => {
+			if (importFile) attempts.push(importFile);
+			if (name === "retry" && attempts.length === 1)
+				throw new RuntimeRequestError("RETRYABLE_TRANSPORT", "offline");
+			if (name === "broken")
+				throw new RuntimeRequestError("NOT_APPLIED", "upload declined");
+			uploaded.push([itemId, vaultId, name, await file.text()].join("/"));
+			return { attachmentId: "id", replicaRevision: "2" };
+		},
+		planImportBatch: async ({ reservation, count }) => {
+			const operationId = reservation ?? `operation-${999 - revision}`;
+			const start = reservation
+				? sent
+						.slice(
+							0,
+							sent.findIndex((b) => b.operationId === reservation),
+						)
+						.reduce((n, b) => n + b.count, 0)
+				: 0;
+			const itemIds = Array.from(
+				{ length: count },
+				(_, i) => `Item ${start + i}`,
+			);
+			const present = itemIds.filter((id) =>
+				items.some((item) => item.itemId === id),
+			).length;
+			const known = operations.some((op) => op.operationId === operationId);
+			const action = !reservation
+				? "send"
+				: known || present === count
+					? "follow"
+					: present
+						? "unclear"
+						: "send";
+			return { action, operationId, itemIds, reservation: operationId };
+		},
 		importItems: async (input) => {
 			const titles = input.items.map(({ draft }) => draft.data.title);
 			const isNote = ({ draft }: ImportItemDraft) =>
@@ -158,10 +197,16 @@ function core({
 			items.push(
 				...input.items.map(({ draft }) => ({
 					vaultId: input.vaultId,
+					itemId: draft.data.title,
 					data: draft,
 				})),
 			);
-			const accepted = accept("importItems", "pending", null);
+			const accepted = accept(
+				"importItems",
+				"pending",
+				null,
+				input.reservation ?? undefined,
+			);
 			const { operationId } = accepted;
 			sent.push({ operationId, count: titles.length });
 			if (!isSlow)
@@ -173,6 +218,8 @@ function core({
 	};
 	return {
 		batches,
+		uploaded,
+		attempts,
 		items,
 		vaults,
 		shown,
@@ -187,8 +234,7 @@ function core({
 			await settled();
 		},
 		/** What a page finds that opens now, once it has asked Core. */
-		reopened: (marks: ImportMarks | undefined) =>
-			withSent(stored(marks) as BegunImport, operations),
+		reopened: (marks: ImportMarks | undefined) => stored(marks),
 		/** So many other changes that Core keeps no answer to an import any more. */
 		forgetAnswers: () => {
 			operations = [];
@@ -461,7 +507,7 @@ test("what looks the same and was there before does not count as a batch that ha
 				isReady: true,
 			},
 		],
-		sent: { part: 0, count: 2, knownIds: [], alike: 2 },
+		sent: { part: 0, count: 2, reservation: "never-sent" },
 	};
 	expect(
 		await run(parts, () => {}, reopened(begun)).go(here(), () => {}),
@@ -751,4 +797,165 @@ test("a Vault of the file whose rest went somewhere else is in both", async () =
 		},
 	).go(here(), () => {});
 	expect(report).toMatchObject({ importedCount: 3, vaultCount: 2 });
+});
+
+function withFiles(index: number, ...files: File[]): OwnPart {
+	const items = drafts(index + 1);
+	return {
+		name: "Work",
+		vaultId: "work",
+		items,
+		files: new Map([[index, files]]),
+	};
+}
+
+test("an attachment follows its row across batches and a failed upload stays visible", async () => {
+	const { run, uploaded } = core();
+	const report = await run([
+		withFiles(
+			200,
+			new File(["example"], "readme.txt"),
+			new File(["bad"], "broken"),
+		),
+	]).go(here(), () => {});
+	expect(uploaded).toEqual(["Item 200/work/readme.txt/example"]);
+	expect(report).toMatchObject({ importedCount: 201, missingFiles: 1 });
+});
+
+test("resuming with two equally sized files of one name still uploads the second", async () => {
+	const { run, items, uploaded } = core();
+	const part = withFiles(
+		0,
+		new File(["first"], "same.txt"),
+		new File(["other"], "same.txt"),
+	);
+	let marks: ImportMarks | undefined;
+	const first = run([part], (value) => {
+		marks = value;
+	});
+	await first.go(here(), () => {
+		if (uploaded.length === 1) first.hold();
+	});
+	expect(uploaded).toEqual(["Item 0/work/same.txt/first"]);
+	Object.assign(items[0] ?? {}, {
+		attachments: [{ name: "same.txt", fileSize: 5 }],
+	});
+	const report = await run([part], undefined, marks).go(here(), () => {});
+	expect(uploaded).toEqual([
+		"Item 0/work/same.txt/first",
+		"Item 0/work/same.txt/other",
+	]);
+	expect(report?.missingFiles).toBeUndefined();
+});
+
+test("an existing file of the same length and name does not prove receipt", async () => {
+	const client = core();
+	const part = withFiles(0, new File(["abc"], "a.bin"));
+	const report = await client.run([part]).go(here(), () => {
+		if (client.items[0])
+			Object.assign(client.items[0], {
+				attachments: [
+					{ attachmentId: "different", name: "a.bin", fileSize: 3 },
+				],
+			});
+	});
+	expect(report?.missingFiles).toBeUndefined();
+	expect(client.uploaded).toEqual(["Item 0/work/a.bin/abc"]);
+});
+test("a lost batch reply keeps the attachment target even if Core no longer lists the operation", async () => {
+	for (const expired of [false, true]) {
+		const client = core();
+		const part = withFiles(0, new File(["abc"], "a.bin"));
+		let sending: ImportMarks | undefined;
+		const first = client.run([part], (marks) => {
+			if (marks.sent) sending = stored(marks);
+		});
+		await first.go(here(), () => {
+			if (client.batches.length) first.hold();
+		});
+		expect(client.uploaded.length).toBe(0);
+		if (expired) client.forgetAnswers();
+		const resume = client.run([part], () => {}, client.reopened(sending));
+		const report = await resume.go(here(), () => {});
+		expect(report?.importedCount).toBe(1);
+		expect(client.batches).toHaveLength(1);
+		expect(client.uploaded).toEqual(["Item 0/work/a.bin/abc"]);
+	}
+});
+test("a lost connection keeps the file queued and requests verification only on retry", async () => {
+	const client = core();
+	const part = withFiles(0, new File(["abc"], "retry"));
+	let mark: ImportMarks | undefined;
+	const first = client.run([part], (marks) => {
+		mark = stored(marks);
+	});
+	expect(await first.go(here(), () => {})).toBeNull();
+	expect(first.progress.isHandedOver).toBe(false);
+	const report = await client.run([part], undefined, mark).go(here(), () => {});
+	expect(client.attempts.map(({ retry }) => retry)).toEqual([false, true]);
+	expect(client.uploaded).toEqual(["Item 0/work/retry/abc"]);
+	expect(report?.importedCount).toBe(1);
+});
+test("a resumed upload waits for Core to apply the batch after the server has counted it", async () => {
+	const client = core({ isSlow: true });
+	const parts = [withFiles(0, new File(["abc"], "a.bin"))];
+	let mark: ImportMarks | undefined;
+	const first = client.run(parts, (m) => {
+		mark = stored(m);
+	});
+	const running = first.go(here(), () => {});
+	await client.handedOver(1);
+	await client.reach(1);
+	first.hold();
+	await running;
+	const item = client.items.pop();
+	const second = client.run(parts, undefined, mark);
+	const running2 = second.go(here(), () => {});
+	await settled();
+	expect(client.attempts).toHaveLength(0);
+	if (item) client.items.push(item);
+	await client.answer();
+	const report = await running2;
+	expect(report?.importedCount).toBe(1);
+	expect(client.uploaded).toEqual(["Item 0/work/a.bin/abc"]);
+});
+
+test("a missing attachment row cannot make another row of the same batch come twice", async () => {
+	const client = core();
+	const part = withFiles(0, new File(["abc"], "a.bin"));
+	part.items = [...part.items, draft("Item 1")];
+	let sending: ImportMarks | undefined;
+	const first = client.run([part], (marks) => {
+		if (marks.sent) sending = stored(marks);
+	});
+	await first.go(here(), () => {
+		if (client.batches.length) first.hold();
+	});
+	client.items.shift();
+	client.forgetAnswers();
+	const report = await client
+		.run([part], undefined, client.reopened(sending))
+		.go(here(), () => {});
+	expect(client.batches).toHaveLength(1);
+	expect(client.uploaded).toHaveLength(0);
+	expect(report?.unclear).toEqual([{ name: "Work", count: 2 }]);
+});
+test("a new Vault can receive its attachment before its view refreshes", async () => {
+	const client = core({ showsNewVaults: false });
+	const part = { ...withFiles(0, new File(["abc"], "a.bin")), vaultId: null };
+	const report = await client.run([part]).go(here(), () => {});
+	expect(client.uploaded).toEqual(["Item 0/vault of Work/a.bin/abc"]);
+	expect(report?.missingFiles).toBeUndefined();
+});
+
+test("a Server that declines uploads does not prevent the remaining files or the final report", async () => {
+	const client = core();
+	const part = withFiles(
+		0,
+		new File(["no"], "broken"),
+		new File(["yes"], "next"),
+	);
+	const report = await client.run([part]).go(here(), () => {});
+	expect(client.uploaded).toEqual(["Item 0/work/next/yes"]);
+	expect(report).toMatchObject({ importedCount: 1, missingFiles: 1 });
 });

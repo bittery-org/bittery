@@ -150,6 +150,7 @@ async fn pending_deletion_refuses_new_item_import_and_metadata_work_but_keeps_re
             draft: draft(),
         },
         RuntimeRequest::ImportItems {
+            reservation: None,
             account_id: h.account_id.clone(),
             vault_id: crate::test_fixtures::TEST_VAULT_ID.into(),
             items: vec![],

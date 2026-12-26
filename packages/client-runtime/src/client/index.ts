@@ -1026,6 +1026,17 @@ export interface RuntimeClient {
 		input: PermanentlyDeleteItemInput,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeAccepted>;
+	/** Core assigns the batch and Item IDs and resolves an interrupted handover. */
+	planImportBatch(
+		input: AskFor<"planImportBatch">,
+		options?: RuntimeCallOptions,
+	): Promise<AnswerTo<"importBatchPlanned">>;
+	/** Read the selected files locally and return the preview without saving any Items. */
+	openImport(
+		input: AskFor<"openImport">,
+		file: Blob,
+		options?: RuntimeCallOptions,
+	): Promise<AnswerTo<"importOpened">["result"]>;
 	/**
 	 * Durably accepts one ordered Import batch. Resolving means the batch survives a restart, not
 	 * that the Server applied it.
@@ -2114,6 +2125,21 @@ export function createRuntimeClient(
 					callOptions,
 				),
 			);
+		},
+		async planImportBatch(input, callOptions) {
+			return call(
+				{ type: "planImportBatch", ...input },
+				"importBatchPlanned",
+				callOptions,
+			);
+		},
+		async openImport(input, file, callOptions) {
+			const { response } = await exchange(
+				{ type: "openImport", ...input },
+				"importOpened",
+				{ ...callOptions, file },
+			);
+			return response.result;
 		},
 		async importItems(input, callOptions) {
 			const { operationId, vaultId, itemIds, replicaRevision } = await call(

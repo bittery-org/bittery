@@ -3,7 +3,6 @@ import {
 	type BegunImport,
 	begunImports,
 	forgetImport,
-	hashOf,
 	rememberImport,
 } from "./import-memory";
 
@@ -53,11 +52,4 @@ test("the last word about a file counts, until its import is done", () => {
 	forgetImport("lena", "a");
 	forgetImport("lena", "b");
 	expect(device.size).toBe(0);
-});
-
-test("a file is known by what is in it, not by its name", async () => {
-	const hash = await hashOf(new File(["one"], "a.csv"));
-	expect(hash).toHaveLength(64);
-	expect(await hashOf(new File(["one"], "b.csv"))).toBe(hash);
-	expect(await hashOf(new File(["two"], "a.csv"))).not.toBe(hash);
 });

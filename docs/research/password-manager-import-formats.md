@@ -1,30 +1,55 @@
-# Password-manager import formats (issue #29)
+# Password-manager imports
 
-Research date: 2026-07-19. Scope: [bittery-org/bittery#29](https://github.com/bittery-org/bittery/issues/29).
+[Bittery #29](https://github.com/bittery-org/bittery/issues/29) covers CSV imports.
+[Direct KeePass import](https://github.com/bittery-org/bittery/issues/218) also supports
+passwords and key files. The [user guide](../../apps/marketing/src/content/en/docs/getting-started/import-passwords.md)
+lists the supported formats and limitations.
 
-## Executive conclusion
+## Add a format
 
-Implement these providers incrementally. Documentation is sufficient to start Bitwarden, Chrome, Firefox, 1Password CSV, and KeePass 1.x. For the remaining formats, documentation explains how to export but does not always define a versioned schema. An importer should therefore be based on both a pinned schema and a sanitized export produced by the real application.
+Start in [Core](../../packages/client-runtime/crates/bittery-client-core/src/runtime/import_formats).
+The hosting app only selects files, requests a preview and lets the person choose destinations.
+A preview does not save anything. The usual Import operation still accepts and seals batches.
 
-The issue should clarify two names:
+1. Add an `ImportFormat` variant in [the protocol](../../packages/client-runtime/crates/bittery-client-core/src/protocol/import_formats.rs)
+   and a match arm in `import_formats/mod.rs`. For a single login table, follow `logins::safari`.
+   Use `Table::read`, declare the accepted layouts, then call `out.folder`, `out.title`,
+   `out.code` and `out.add`. Use a separate module when a source has multiple item categories.
+2. Keep passwords and notes byte-for-byte, including spaces. Reject structural errors for the entire
+   selection. Report losses on individual items with a typed warning. Reuse `fields.rs` for URLs,
+   expiry dates and one-time codes, and `archive::unpack` for bounded in-memory ZIP reading.
+   Keep the order stable across reads. Attach files to the next item with `out.attach` before `out.add`.
+3. Run `pnpm --filter @bittery/client-runtime generate:runtime-protocol-contract`.
+   The exhaustive [file picker](../../packages/app/src/import/formats.ts) now needs the label and extensions.
+   Translate new messages in both locales and run `pnpm i18n:generate`.
+4. Add a safe input with [provenance and checksum](../../packages/client-runtime/crates/bittery-client-core/src/runtime/import_formats/fixtures/README.md).
+   Test the preview, malformed rows, wrong layouts, supported categories and a fixed-time TOTP when applicable.
+   Run `cargo test --manifest-path packages/client-runtime/Cargo.toml -p bittery-client-core import_formats`,
+   rebuild with `pnpm build:crypto-wasm`, and exercise the picker in `import-export.spec.ts`.
+   Update the English and German guides together.
 
-- Current Dashlane “CSV export” is normally a ZIP/folder containing several CSV files, not one CSV.
-- “KeePass CSV” can mean KeePass 1.x or KeePassXC. They have different headers and data coverage; make them distinct providers (or explicitly scope v1 to one of them).
+## Boundaries
 
-## Format matrix
+The file port supplies the combined bytes and an ordered list of names and lengths. Dashlane processes
+recognized members in a fixed order. The resume mark uses a digest of file contents, and also the member
+names for a Dashlane selection. It contains no file contents, passwords or key files. Attachments are
+uploaded separately. Before handover, `PlanImportBatch` reserves all Item IDs and the Operation ID.
+A sealed receipt lets Core distinguish pending, absent and ambiguous batches on resume. On a retry it
+checks file contents on the exact Item and excludes attachment IDs already confirmed for another file.
+Bittery passkeys stay sealed between preview and acceptance.
 
-| Source | Current export shape | Schema / mapping | TOTP | Confidence and caveats |
-| --- | --- | --- | --- | --- |
-| Bitwarden CSV | UTF-8 plaintext CSV | Official header: `folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp`. Types are login and note; `fields` contains custom fields. | `login_totp` is a seed or URI. | High. Bitwarden publishes exact headers and samples. CSV omits cards, identities, passkeys, attachments, trash, and Sends. |
-| Bitwarden JSON | Plaintext JSON (also offers encrypted JSON and ZIP-with-attachments) | Official sample defines `folders` and `items`; item types cover login, secure note, card, and identity, with login URIs, fields, and TOTP. | `login.totp`. | High for plaintext JSON. Reject encrypted/account-restricted JSON in v1 with a specific error; do not pretend it is malformed plaintext JSON. |
-| LastPass | Plaintext CSV | Baseline header is `url,username,password,extra,name,grouping,fav`; current exports/importers may also include `totp`. `http://sn` represents secure notes; structured secure-note contents can encode cards/identities. | Optional `totp` column in current compatible exports. | Medium. LastPass documents the export procedure but does not publish a stable formal schema. Pin an authentic fixture and corroborate against Bitwarden’s maintained LastPass importer/tests. |
-| Dashlane | ZIP/folder of CSVs | Separate files for credentials, IDs, payment information, personal information, and secure notes (and Wi-Fi on some platforms). The credentials schema in current exports includes the login data and OTP secret; filenames/content vary across generations. | Current credential exports can carry OTP secrets; verify the exact current header with a fixture. | Medium. Implement the ZIP as the provider input, then parse recognized member files. Do not label a single `credentials.csv` parser as full Dashlane support. Passkeys and secure-note attachments are not usable in CSV export. |
-| Chrome / Chromium | UTF-8 plaintext CSV | Current Chromium source writes `name,url,username,password,note` in that order. | Not exported to CSV. | High. Chromium source and tests are the schema authority. Android/older exports may omit `name` or `note`; support only explicitly tested header variants. |
-| Firefox | Plaintext CSV | Current desktop exporter writes login URL, username, password, HTTP realm/form-action metadata, GUID, and created/used/changed timestamps. The canonical fixture header used by current Firefox should be pinned verbatim. | Not exported. | High when tied to Mozilla exporter source plus a current fixture. Mozilla support docs only promise CSV, not the full header contract. |
-| Safari / Passwords | Plaintext CSV | Current macOS Passwords app exports website/app passwords. Common desktop exports contain title, URL, username, password, and notes; header spelling and OTP behavior must be pinned from the target macOS version. | Do not promise it until an authentic current export demonstrates it. | Medium. Apple documents export availability and exclusions, but not a machine-readable schema. Also distinguish the Passwords-app CSV from Safari’s broader browsing-data ZIP. |
-| KeePass 1.x | UTF-8 plaintext CSV | Official exact schema: `"Account","Login Name","Password","Web Site","Comments"`. Only title, username, password, URL, and notes are preserved. | Not exported. | High. This is the only CSV format formally documented by KeePass itself. |
-| KeePassXC | Plaintext CSV | Common/current schema starts `Group,Title,Username,Password,URL,Notes` and newer versions may append TOTP/icon/timestamps. | Version-dependent; newer exports may include `TOTP`. | Medium/high when pinned to a KeePassXC version. Treat separately from KeePass 1.x. |
-| 1Password 8 CSV | Plaintext CSV | Officially includes Title, Website, Username, Password, one-time password, favorite, archived, tags, and notes. It only exports Login and Password items. | Official one-time-password field. | High for field set, but pin exact header spelling/order with a fixture. Custom fields, linked items/apps, security questions, and desktop passkeys are omitted; retain 1PUX as the recommended path. |
+The input limit is 32 MiB. BTTRX and 1PUX allow 256 MiB archives with 32 MiB of expanded metadata,
+100 MiB per file and 512 MiB of expanded files in total. Oversized files are skipped with a warning. Preview checks accepted ZIP members and keeps their
+byte ranges. Core expands a compressed attachment again only when it is needed for upload.
+Unlock limits live in the Crypto Core's `bitwarden_export.rs` and the KDBX reader in `kdbx.rs`.
+
+For KDBX 3 and 4 we chose [neotales-keepass](https://crates.io/crates/neotales-keepass) for its
+configurable limits on key derivation work, decompression, pooled binaries and XML depth. The same
+reader builds for native clients and WebAssembly. Fixtures cover both versions, key files, wrong
+passwords, groups and attachments. A key file can contain up to 64 KiB. Hardware keys are outside
+the current file picker. The AES-KDF limit is 20 million rounds in WebAssembly and 100 million
+on native platforms. UUID references occupying a whole title, password, username, URL or notes field
+can copy that same field. Unresolved references are kept hidden with a warning.
 
 ## Primary sources
 
@@ -37,35 +62,6 @@ The issue should clarify two names:
 - KeePass: [official import/export formats](https://keepass.info/help/base/importexport.html) and [generic CSV examples](https://keepass.info/help/kb/imp_csv.html).
 - KeePassXC: [official project/source](https://github.com/keepassxreboot/keepassxc) and a maintainer-produced [CSV example showing the six-column schema](https://github.com/keepassxreboot/keepassxc/issues/4558).
 - LastPass schema corroboration: Bitwarden’s maintained [LastPass CSV importer](https://github.com/bitwarden/clients/blob/main/libs/importer/src/importers/lastpass/lastpass-csv-importer.ts) and [tests, including TOTP](https://github.com/bitwarden/clients/blob/main/libs/importer/src/importers/lastpass/lastpass-csv-importer.spec.ts). This is not a LastPass-owned schema, hence the lower confidence rating.
-
-## Fixture strategy without purchasing every product
-
-Do not commit real personal vaults and do not hand-author the only “happy path” fixture.
-
-1. Define one synthetic migration corpus: quoted commas/newlines, non-ASCII text, empty username/password, multiple URLs, notes, folders, favorite/archive state, custom text/password fields, secure note, card, identity, raw TOTP seed, `otpauth://` URI, and an unsupported attachment/passkey.
-2. Populate that corpus in each real product, export it, and replace any vendor-generated account identifiers if necessary without changing headers, quoting, line endings, filenames, or archive structure.
-3. Commit the sanitized export with a fixture README recording product/version, OS, export date, export path, expected losses, and SHA-256.
-4. Add separate malformed fixtures: unclosed quote, truncated final row, duplicate/missing headers, extra/fewer columns, invalid UTF-8/BOM handling, empty file, oversized field, and malformed JSON/ZIP.
-5. Re-export on meaningful vendor releases and review fixture diffs before broadening accepted variants.
-
-Most fixtures require no purchase: Bitwarden, Chrome, Firefox, Safari/Passwords, KeePass, and KeePassXC are freely usable; LastPass has a consumer/free path; 1Password and Dashlane can be validated with their trials. If a trial is unavailable, request a sanitized synthetic export from a user/maintainer and record its provenance. Third-party importer fixtures are useful corroboration, but should not be the only acceptance fixture.
-
-## Recommended implementation slices
-
-1. **Strict CSV foundation + Bitwarden CSV/JSON.** Add `papaparse` to `@bittery/shared` (already present elsewhere in the workspace), fail the whole parse on structural CSV errors, validate exact required headers, and add deterministic IDs. Bitwarden exercises folders, custom fields, notes, favorites, richer JSON categories, and TOTP early.
-2. **Chrome, Firefox, Safari.** Three small login-only providers, each with explicit accepted header variants and documented lossiness.
-3. **1Password CSV.** Keep separate from 1PUX and recommend 1PUX in the UI because CSV is intentionally lossy.
-4. **LastPass.** Handle `extra`, grouping, secure-note sentinel, and optional TOTP after securing an authentic fixture.
-5. **KeePass 1.x and KeePassXC.** Prefer two provider IDs; do not guess based only on `.csv` extension.
-6. **Dashlane ZIP/multi-CSV.** Reuse JSZip, parse every recognized member atomically, map each file type, and warn for attachments/passkeys. This is the broadest and most version-sensitive slice, so land it last.
-
-For every slice, update the provider union/registry, translations in every locale followed by `pnpm i18n:generate`, provider UI descriptions, tests, and `import-passwords.mdx`. Import support ships incrementally: the public documentation currently lists 1Password and Bitwarden as supported and every other source as coming soon, so extend that table one slice at a time as code lands.
-
-## Parser and test design for this repository
-
-- The web flow already makes the user choose a provider before selecting a file. Multiple providers accepting `.csv` therefore do not require unreliable auto-detection. `canParse()` can check extension/type; `parse()` must validate the selected provider’s header signature.
-- Parse and structurally validate the entire file before producing any `ImportPreview`. Any CSV parser error, duplicate header, missing required header, or row-width mismatch should throw a localized `ImportProviderError`; this satisfies “never partial silent import.” Semantic per-item loss may produce explicit warnings only after the file is structurally valid.
-- Generate stable source IDs from provider + row/index (or source GUID), never `Date.now()`/`Math.random()`, so previews and tests are deterministic.
-- Centralize CSV decoding, header normalization/BOM handling, structural validation, TOTP parsing, URL normalization, preview summaries, and deterministic custom-field IDs. Keep vendor row mapping in separate providers; avoid one permissive alias-heavy parser that can silently accept the wrong export.
-- Test raw CSV behavior, provider mapping, and end-to-end `ImportPreview`. Verify TOTP by generating a code from the imported secret/algorithm/digits/period against a fixed clock, not merely by asserting the secret string.
-- The legacy `apps/desktop/src/utils/import-parsers.ts` is not a safe base: it targets an older item shape, marks parses successful even when parser errors coexist with items, skips row failures as warnings, and generates custom-field IDs with time/randomness. Replace or delete it only when the shared providers are wired to desktop.
+- Bitwarden [encrypted export types](https://bitwarden.com/help/encrypted-export/) and [password-protected JSON writer](https://github.com/bitwarden/sdk-internal/blob/1de9a6a8fa3a2839601cf5b0789cde2611406f2b/crates/bitwarden-exporters/src/encrypted_json.rs).
+- Apple [Safari export contents](https://developer.apple.com/documentation/safariservices/importing-data-exported-from-safari).
+- NordPass [CSV examples in Proton Pass](https://github.com/ProtonMail/WebClients/tree/321ec53056fdbc409cdcb03358eb3f0ecf9df04e/packages/pass/lib/import/providers/nordpass).

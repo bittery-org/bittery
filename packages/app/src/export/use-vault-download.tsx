@@ -27,7 +27,7 @@ export function useVaultDownload() {
 	const download = async (
 		name: string,
 		vaultIds?: readonly string[],
-	): Promise<boolean> => {
+	): Promise<false | "saved" | "large"> => {
 		if (attempt.current) return false;
 		if (masterPassword === "") {
 			setError(m.master_password_missing());
@@ -37,14 +37,19 @@ export function useVaultDownload() {
 		attempt.current = controller;
 		setProgress(NO_EXPORT);
 		try {
+			let large = false;
 			const archive = await createVaultArchive(
 				runtime,
 				masterPassword,
-				setProgress,
+				(current) => {
+					large = !!current.exceedsImportLimit;
+					setProgress(current);
+				},
 				controller.signal,
 				vaultIds,
 			);
-			return await saveFile(archive, `${name}.bttrx`);
+			if (!(await saveFile(archive, `${name}.bttrx`))) return false;
+			return large ? "large" : "saved";
 		} catch (error) {
 			if (isAboutPassword(error)) setError(errorText(error));
 			else if (!isCancelled(error)) toast.error(errorText(error));

@@ -34,7 +34,7 @@
 			"!**/paraglide",
 			"!**/project.inlang",
 			"!apps/marketing/src/excerpts",
-			"!packages/app/src/import/formats/__tests__/fixtures",
+			"!packages/client-runtime/crates/bittery-client-core/src/runtime/import_formats/fixtures",
 			"!apps/extension/tests/lib/forms"
 		]
 	},

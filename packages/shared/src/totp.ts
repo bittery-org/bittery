@@ -21,20 +21,6 @@ interface TotpOptions {
 	period?: number;
 }
 
-/**
- * Parsed otpauth URI
- */
-interface ParsedOtpAuthUri {
-	type: "totp" | "hotp";
-	secret: string;
-	issuer?: string;
-	accountName?: string;
-	algorithm?: TotpAlgorithm;
-	digits?: TotpDigits;
-	period?: number;
-	counter?: number;
-}
-
 // Base32 alphabet (RFC 4648)
 const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 
@@ -111,25 +97,6 @@ export function base32Decode(input: string): Uint8Array<ArrayBuffer> {
 	}
 
 	return output;
-}
-
-/**
- * Validate a base32-encoded secret
- */
-export function isValidBase32(input: string): boolean {
-	try {
-		const sanitized = input.replace(/\s/g, "").toUpperCase().replace(/=+$/, "");
-		if (sanitized.length === 0) return false;
-
-		for (const char of sanitized) {
-			if (!BASE32_ALPHABET.includes(char)) {
-				return false;
-			}
-		}
-		return true;
-	} catch {
-		return false;
-	}
 }
 
 /**
@@ -224,86 +191,6 @@ export async function generateTotpAt(
 	const counter = Math.floor(timestamp / period);
 
 	return generateHotp(secretBytes, counter, algorithm, digits);
-}
-
-/**
- * Parse an otpauth:// URI (RFC 6238)
- * Format: otpauth://totp/ISSUER:ACCOUNT?secret=SECRET&issuer=ISSUER&algorithm=SHA1&digits=6&period=30
- */
-export function parseOtpAuthUri(uri: string): ParsedOtpAuthUri {
-	const url = new URL(uri);
-
-	if (url.protocol !== "otpauth:") {
-		throw new Error("Invalid URI scheme. Expected otpauth://");
-	}
-
-	const type = url.hostname as "totp" | "hotp";
-	if (type !== "totp" && type !== "hotp") {
-		throw new Error("Invalid OTP type. Expected totp or hotp.");
-	}
-
-	// Parse label (format: "issuer:account" or just "account")
-	const label = decodeURIComponent(url.pathname.slice(1)); // Remove leading /
-	let issuer: string | undefined;
-	let accountName: string;
-
-	if (label.includes(":")) {
-		const [issuerPart, ...accountParts] = label.split(":");
-		issuer = issuerPart;
-		accountName = accountParts.join(":");
-	} else {
-		accountName = label;
-	}
-
-	// Get parameters
-	const params = url.searchParams;
-	const secret = params.get("secret");
-
-	if (!secret) {
-		throw new Error("Missing required 'secret' parameter");
-	}
-
-	// Issuer from params takes precedence
-	const issuerParam = params.get("issuer");
-	if (issuerParam) {
-		issuer = issuerParam;
-	}
-
-	const algorithmParam = params.get("algorithm")?.toUpperCase();
-	let algorithm: TotpAlgorithm | undefined;
-	if (
-		algorithmParam === "SHA1" ||
-		algorithmParam === "SHA256" ||
-		algorithmParam === "SHA512"
-	) {
-		algorithm = algorithmParam;
-	}
-
-	const digitsParam = params.get("digits");
-	let digits: TotpDigits | undefined;
-	if (digitsParam) {
-		const parsedDigits = Number.parseInt(digitsParam, 10);
-		if (parsedDigits === 6 || parsedDigits === 7 || parsedDigits === 8) {
-			digits = parsedDigits;
-		}
-	}
-
-	const periodParam = params.get("period");
-	const period = periodParam ? Number.parseInt(periodParam, 10) : undefined;
-
-	const counterParam = params.get("counter");
-	const counter = counterParam ? Number.parseInt(counterParam, 10) : undefined;
-
-	return {
-		type,
-		secret,
-		issuer,
-		accountName,
-		algorithm,
-		digits,
-		period,
-		counter,
-	};
 }
 
 /**
