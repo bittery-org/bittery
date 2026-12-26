@@ -22,7 +22,9 @@ final class OpenItemModel {
 	func watch() async {
 		await core.watch(.openItem(accountId: accountId, itemId: itemId)) {
 			guard case .openItem(let opened)? = $0 else { return forget() }
-			(item, isGone) = (opened.item, opened.item == nil)
+			item = opened.item
+			// What was not saved keeps its page, because the question about it stands there.
+			isGone = item.map { $0.content.deletedAt != nil && $0.content.unsaved == nil } ?? true
 		}
 		forget()
 	}

@@ -323,6 +323,20 @@ struct EntryTests {
 		watching.cancel()
 	}
 
+	/// Another Device has deleted it, or it has moved to another Account. What was not saved keeps its page for the question.
+	@Test(.timeLimit(.minutes(1))) func anItemThatIsInTheTrashNowClosesItsPage() async {
+		for isUnsaved in [false, true] {
+			var item = shop()
+			item.deletedAt = "2026-12-26T00:00:00Z"
+			if isUnsaved { item.unsaved = UnsavedMark(itemCount: 1, operationId: "1", rejectionCode: "item_deleted") }
+			let model = OpenItemModel(core: OneItem(item), accountId: "lena", itemId: "shop", messages: Messages())
+			let watching = Task { await model.watch() }
+			await until { model.item != nil }
+			#expect(model.isGone == !isUnsaved)
+			watching.cancel()
+		}
+	}
+
 	private actor OneItem: CoreClient {
 		private(set) var requests: [RuntimeRequest] = []
 		private let item: ItemProjection

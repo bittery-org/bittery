@@ -63,8 +63,10 @@ private struct ShownMessages: ViewModifier {
 		content.overlay(alignment: .bottom) {
 			if let message = messages.shown {
 				HStack(spacing: 8) {
-					Sign(message.isProblem ? .lucideCircleAlert : .lucideCheck, size: 16)
-						.foregroundStyle(message.isProblem ? look.dangerInk : look.good)
+					if message.stays { Spinner().foregroundStyle(look.inkQuiet) } else {
+						Sign(message.isProblem ? .lucideCircleAlert : .lucideCheck, size: 16)
+							.foregroundStyle(message.isProblem ? look.dangerInk : look.good)
+					}
 					Text(message.text).writing(.small.medium)
 					if let undo = message.undo {
 						Button {
