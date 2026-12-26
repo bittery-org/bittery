@@ -42,7 +42,7 @@ impl ServerRuntime {
         let pool = db::connect_with_config(&config.database)
             .await
             .map_err(db::does_not_open)?;
-        db::run_migrations(&pool).await.map_err(db::does_not_fit)?;
+        db::run_migrations(&pool).await?;
 
         let object_storage = object_storage_from_config(&config.storage)?;
         let state = AppState::from_pool_with_config(pool.clone(), Arc::clone(&config))
