@@ -36,9 +36,9 @@ Bittery uses a **dual-key architecture**: your master password and a randomly ge
 | Recovery Key proof | SHA-256 of a value derived from the Recovery Key | No (only hash stored) |
 | Master key, for a recovery | AES-GCM-AAD-V1 encrypted with a key from the Recovery Key | No |
 | SRP salt and verifier | Hex strings | Cannot recover password |
-| RSA public key | PEM plaintext | Yes (needed for sharing) |
-| RSA private key | AES-GCM-AAD-V1 encrypted | No |
-| Vault encryption keys | AES-GCM-AAD-V1 or RSA-OAEP encrypted | Not from what is stored. For shared vaults see below |
+| Public key | Plaintext | Yes (needed for sharing) |
+| Private key | AES-GCM-AAD-V1 encrypted | No |
+| Vault encryption keys | AES-GCM-AAD-V1 encrypted, or wrapped for the public key of a person | Not from what is stored. For shared vaults see below |
 | Vault item data | AES-GCM-AAD-V1 encrypted | Not from what is stored. For shared vaults see below |
 | Shared item snapshots | AES-GCM-AAD-V1 encrypted | No |
 | Session tokens | SHA-256 hashed | No (only hash stored) |
@@ -67,7 +67,7 @@ The address of a server has a secret part behind the `#`, made at the installati
 - Full Secret Key
 - Master Unlock Key
 - Vault encryption keys (decrypted)
-- RSA private key (decrypted)
+- Private key (decrypted)
 - Plaintext passwords, notes, or anything else that is written in an item, with one exception: the websites, for their icons
 
 ### Website Icons
@@ -91,7 +91,7 @@ Your master password and Secret Key are combined into a single input using lengt
 1. **PBKDF2-SHA256** with 600,000 iterations and your lowercase email as the salt, producing a 256-bit master key
 2. **HKDF-SHA256** splits this master key into two purpose-specific keys:
    - **Auth Key** (info: `"bittery-auth-key"`) — used for SRP-6a authentication
-   - **Master Unlock Key** (info: `"bittery-unlock-key"`) — encrypts your vault keys and RSA private key
+   - **Master Unlock Key** (info: `"bittery-unlock-key"`) — encrypts your vault keys and your private key
 
 The iteration count follows [OWASP recommendations](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) for PBKDF2-SHA256. The keys and intermediate values of this derivation are erased from memory with the Rust `zeroize` crate. Two things are not: the numbers that the SRP-6a proof calculates with, because the library for them has no way to do it, and in a browser the copies of your password and of keys that JavaScript has held. They go when the memory is used again or the page is closed.
 
@@ -129,13 +129,23 @@ Bittery uses **AES-256-GCM** for symmetric encryption. Serialized payloads use t
 
 ### Asymmetric Encryption
 
-Each user has an **RSA-4096** key pair:
+Each user has a key pair that joins **X25519** and **ML-KEM-768**. Others use it to wrap the key of a vault for that person, and nothing else is encrypted with it.
 
-- **Padding**: OAEP with SHA-256 (randomized — same plaintext produces different ciphertexts)
-- **Public key**: Stored on the server in SPKI PEM format (needed for vault sharing)
-- **Private key**: Encrypted with the Master Unlock Key (`AES-GCM-AAD-V1` payload format backed by AES-256-GCM) before being stored on the server
+- **Method**: HPKE ([RFC 9180](https://www.rfc-editor.org/rfc/rfc9180)) in base mode, with X-Wing (`0x647a`), HKDF-SHA256 and AES-256-GCM. Wrapping the same key twice gives two different results
+- **Public key**: 1,216 bytes, stored on the server as `BPK1-` and Base64 (needed for vault sharing)
+- **Private key**: a seed of 32 bytes. It is encrypted with the Master Unlock Key (`AES-GCM-AAD-V1`) before it is stored on the server
+- **Context binding**: a wrapped key opens only for the vault, the person and the version of the key that it was made for. So the server cannot pass the key of one vault off as that of another
 
-RSA is used exclusively for encrypting vault keys when sharing vaults with other users. It is not used for bulk data encryption.
+**What this is for.** Somebody may copy a database today and wait for a quantum computer. X25519 would fall to it, as RSA would have. ML-KEM is made to withstand one, but it is young. Together they keep the vault key secret as long as one of the two holds.
+
+**What it does not cover.** It protects the keys of shared vaults against somebody who records now and computes later. It does not make everything in Bittery safe from a quantum computer:
+
+- The sign-in (SRP-6a) encrypts nothing. Somebody who has the database and such a computer could sign in as you, and would get what is encrypted, but not the keys for it.
+- Whether the connection to your server uses a method of this kind depends on the browser, the system and the proxy.
+- The [connection between the desktop app and the extension](#the-browser-extension) uses P-256 on one and the same computer. Passkeys use what the websites support.
+- X-Wing and its use in HPKE are still drafts, and nobody has audited the libraries for them independently.
+
+The decision, the formats and what speaks against it are in [ADR 0019](docs/adr/0019-vault-keys-for-people-use-x25519-and-ml-kem.md).
 
 ### All Crypto in Rust
 
@@ -276,7 +286,7 @@ Auth Key   Master Unlock Key
    │         │
    │    ┌────┴─────────────────┐
    │    ▼                      ▼
-   │  Vault Keys          RSA Private Key
+   │  Vault Keys          Private Key
    │  (AES-GCM-AAD-V1)    (AES-GCM-AAD-V1)
    │    │
    │    ▼
@@ -300,8 +310,8 @@ When you share a vault with another user:
 
 1. You choose the person and the vaults, and confirm with one click. The app never gives access by itself, whatever the server says.
 2. The Rust client runtime takes the public key of that person from the server. If this device has seen a key for them before, it has to be the same one.
-3. The vault key is encrypted with their **RSA-4096 public key** (OAEP padding) and stored in the `vault_key` table for them.
-4. They decrypt the vault key using their RSA private key, which is encrypted under their Master Unlock Key.
+3. The vault key is wrapped for their **public key** (see [Asymmetric Encryption](#asymmetric-encryption)) and stored in the `vault_key` table for them.
+4. They open the vault key with their private key, which is encrypted under their Master Unlock Key.
 
 An invitation carries no keys. It can name vaults, and after the person has joined, these vaults wait until somebody who manages them gives access.
 
@@ -309,7 +319,7 @@ An invitation carries no keys. It can name vaults, and after the person has join
 
 **What this does not cover.** The first key comes from the server. A malicious server operator, or an attacker who controls the server at that moment, can name a key of their own. Your app would encrypt the vault key for it, and they could read that vault and everything added to it. They could also pass the vault key on to the real person, so that everything looks right. This needs control over the running server. A stolen database is not enough, and vaults that nobody shares are not affected (see [below](#which-vault-key-an-app-uses)). The same goes for the list of members: when a vault gets a new key, everybody in the list on your device gets it. Look at that list from time to time, and remove anybody you do not know.
 
-**Eight words, if you want to be sure.** Where you give access, and in the list of your team, you can open eight words for every person. Your own eight words are in the settings. They stand for the key: the SHA-256 digest of a versioned, domain-separated canonical public-key encoding, read as a number and written with a list of 7,776 words, which gives 103 bits. Your own words are made on your device from your private key, and the words of somebody else from the key your device uses for them. Call the other person and compare. If the words differ, share nothing with them and tell whoever runs the server. There is nothing to confirm in the app, and nothing is blocked if you do not compare.
+**Eight words, if you want to be sure.** Where you give access, and in the list of your team, you can open eight words for every person. Your own eight words are in the settings. They stand for the key: the SHA-256 digest of a label with a version and the bytes of the public key, read as a number and written with a list of 7,776 words, which gives 103 bits. Your own words are made on your device from your private key, and the words of somebody else from the key your device uses for them. Call the other person and compare. If the words differ, share nothing with them and tell whoever runs the server. There is nothing to confirm in the app, and nothing is blocked if you do not compare.
 
 The decision behind this is [ADR 0017](docs/adr/0017-the-server-is-trusted-for-the-keys-of-other-people.md).
 
@@ -324,7 +334,7 @@ Whoever removes a member can also lock their account, if it was made with an inv
 Each vault that others still use is then due for a new key, because the person may have kept a copy of the old one. Only an owner or admin of that vault can replace it, never the person who lost access. The app of whoever removed the member does it right away for the vaults they manage; every other vault asks its owners and admins to do it.
 
 1. A new random vault key is generated on the device of the owner or admin
-2. It is encrypted for every member who was in the list on this device when you started (RSA-OAEP for them, `AES-GCM-AAD-V1` for the own copy). If the server names somebody else, nothing is replaced: the app shows them in the list and asks you to look at it first. The same key for an account as before is needed too
+2. It is encrypted for every member who was in the list on this device when you started (for the public key of each of them, and with `AES-GCM-AAD-V1` for the own copy). If the server names somebody else, nothing is replaced: the app shows them in the list and asks you to look at it first. The same key for an account as before is needed too
 3. All items in the vault are re-encrypted with the new key (each with a fresh random IV), and the attachment keys are wrapped again
 4. The server applies everything in one transaction, or nothing if the vault changed in the meantime
 
@@ -462,7 +472,7 @@ An entry is deleted after one year. That an account was deleted stays, with its 
 | Ciphertext binding | Deterministic entity context for items and attachments |
 | GCM IV length | 96 bits (random per operation) |
 | Login KDF hardening | Baseline policy checks + local parameter pinning |
-| Asymmetric encryption | RSA-4096 OAEP (SHA-256) |
+| Asymmetric encryption | HPKE with X25519 and ML-KEM-768 (X-Wing), HKDF-SHA256 and AES-256-GCM |
 | SRP group | 4,096-bit safe prime (RFC 5054) |
 | SRP hash | SHA-256 |
 | Secret Key entropy | 135 bits |

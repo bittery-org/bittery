@@ -21,7 +21,7 @@ import {
 
 /** Signup through an Invitation. `first-signup.spec.ts` has the one without. */
 
-/** PBKDF2 at 600k iterations, SRP registration and RSA key generation. */
+/** PBKDF2 at 600k iterations and SRP registration. */
 const SIGNUP_BUDGET_MS = 240000;
 
 /** The address bar and everything that this origin stores as text. */

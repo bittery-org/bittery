@@ -36,7 +36,7 @@ import {
  * off the open card: custom fields, earlier passwords, star, copy and reveal.
  *
  * One signup for the whole file, on a throwaway context - PBKDF2 at 600k
- * iterations plus SRP and RSA key generation is far too expensive to repeat per
+ * iterations plus SRP is far too expensive to repeat per
  * test. Every test signs that one account back in on its own fresh context and
  * creates its own vault, so no test can see another's items.
  */

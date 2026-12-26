@@ -44,7 +44,7 @@ import {
  *
  * ONE signup for the whole file, in `beforeAll` on a throwaway context. Every
  * test after it pays only for a sign-in, which is the cheaper half of the
- * crypto (one SRP handshake instead of a handshake plus RSA keygen).
+ * crypto (one SRP handshake instead of a registration and a handshake).
  *
  * The order below is not cosmetic, and moving a test breaks the one after it:
  *

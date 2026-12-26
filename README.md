@@ -33,7 +33,7 @@ Bittery is built around a zero-knowledge architecture:
 
 - **Client-side encryption** with AES-256-GCM before data is stored or synced
 - **SRP authentication** — your password is never sent to the server, not even as a hash
-- **Vault sharing** with RSA-4096 key pairs
+- **Vault sharing** with key pairs of X25519 and ML-KEM together, so that a copy of the database stays closed for a later quantum computer as well
 - **Strong key derivation** (PBKDF2 + HKDF) from your master password
 
 For the full security model, see the [security documentation](https://bittery.com/docs/security).
