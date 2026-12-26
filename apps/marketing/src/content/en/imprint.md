@@ -30,6 +30,14 @@ Phone [+49 7731 926 288 8](tel:+4977319262888)
 Email [hello@qrawall.com](mailto:hello@qrawall.com)  
 Website [https://bittery.com](https://bittery.com)
 
+## Responsible for content under Section 18(2) MStV
+
+Christopher Federico  
+qrawall GmbH  
+Inselstraße 29c  
+78239 Rielasingen-Worblingen  
+Germany
+
 ## Consumer arbitration
 
 We are neither willing nor required to participate in dispute resolution proceedings before a consumer arbitration board.

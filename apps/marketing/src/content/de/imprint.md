@@ -28,6 +28,14 @@ Telefon [+49 7731 926 288 8](tel:+4977319262888)
 E-Mail [hello@qrawall.com](mailto:hello@qrawall.com)  
 Website [https://bittery.com](https://bittery.com)
 
+## Verantwortlich für den Inhalt nach § 18 Abs. 2 Medienstaatsvertrag (MStV)
+
+Christopher Federico  
+qrawall GmbH  
+Inselstraße 29c  
+78239 Rielasingen-Worblingen  
+Deutschland
+
 ## Verbraucherschlichtung
 
 Wir sind weder bereit noch verpflichtet, an einem Streitbeilegungsverfahren vor einer Verbraucherschlichtungsstelle teilzunehmen.
