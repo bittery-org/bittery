@@ -224,12 +224,16 @@ struct RootModelTests {
 	}
 
 	@Test(.timeLimit(.minutes(1))) func aMoveThatALockHasEndedSaysSoAndNamesNothing() async {
-		await moving { model, core, move in
-			await core.lock()
-			while model.root.openAccount != nil, !Task.isCancelled { await Task.yield() }
-			await core.end(.failed(RuntimeError(code: .cancelled, message: "")))
-			await move.value
-			#expect(model.messages.shown?.text == .itemMoveInterrupted && model.messages.shown?.isProblem == true)
+		// Core ends the move with the Lock, and either of the two can be here first.
+		for isLockFirst in [true, false] {
+			await moving { model, core, move in
+				if isLockFirst { await core.lock() } else { await core.end(.failed(RuntimeError(code: .cancelled, message: ""))) }
+				if isLockFirst { while model.root.openAccount != nil, !Task.isCancelled { await Task.yield() } } else { await move.value }
+				if isLockFirst { await core.end(.failed(RuntimeError(code: .cancelled, message: ""))) } else { await core.lock() }
+				await move.value
+				while model.root.openAccount != nil, !Task.isCancelled { await Task.yield() }
+				#expect(model.messages.shown?.text == .itemMoveInterrupted && model.messages.shown?.isProblem == true, "the Lock first: \(isLockFirst)")
+			}
 		}
 		await moving { model, core, move in
 			await core.lock()

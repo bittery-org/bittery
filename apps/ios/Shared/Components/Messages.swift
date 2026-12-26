@@ -11,6 +11,8 @@ final class Messages {
 		var undo: (@MainActor () -> Void)?
 		/// Until something else is said, for work that takes its time.
 		var stays = false
+		/// Then a Lock does not take it away.
+		var namesNothing = false
 
 		static func == (one: Self, other: Self) -> Bool { one.id == other.id }
 	}
@@ -22,10 +24,16 @@ final class Messages {
 		show(Message(text: text, undo: undo, stays: stays))
 	}
 
-	func problem(_ text: LocalizedStringResource) { show(Message(text: text, isProblem: true)) }
+	func problem(_ text: LocalizedStringResource, namesNothing: Bool = false) { show(Message(text: text, isProblem: true, namesNothing: namesNothing)) }
 
-	/// Nothing more is said. An answer can come after the Lock, and its words can name an Item.
-	func end() { (shown, isOver) = (nil, true) }
+	/// Those for whoever comes next. Here nothing more is said: an answer can come after the Lock, and its words can name
+	/// an Item.
+	func next() -> Messages {
+		let next = Messages()
+		if let shown, shown.namesNothing { next.show(shown) }
+		(shown, isOver) = (nil, true)
+		return next
+	}
 
 	private func show(_ message: Message) {
 		if isOver { return }

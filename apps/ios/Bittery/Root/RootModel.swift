@@ -35,8 +35,7 @@ final class RootModel {
 			if root.openAccount == oldValue.openAccount { return }
 			onLeave()
 			if oldValue.openAccount == nil { return }
-			messages.end()
-			messages = Messages()
+			messages = messages.next()
 		}
 	}
 	/// Those of the Account that is open end with it.
@@ -175,7 +174,8 @@ final class RootModel {
 		switch await core.request(request) {
 		// The page of the lock names no Item.
 		case .succeeded: if root.openAccount != nil { messages.say(.itemMovedToAccount(title: title, vault: vault.name, account: name)) }
-		case .failed(let error): messages.problem(error.code == .cancelled ? .itemMoveInterrupted : error.text)
+		case .failed(let error) where error.code == .cancelled: messages.problem(.itemMoveInterrupted, namesNothing: true)
+		case .failed(let error): messages.problem(error.text)
 		}
 	}
 
