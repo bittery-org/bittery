@@ -30,7 +30,7 @@ export function Asking({
 	return (
 		<main
 			className={cn(
-				"asking flex flex-col px-7 pt-7 text-center",
+				"asking flex flex-col px-7 pt-7 text-center [&_[data-tall]_button[aria-haspopup]]:text-value [&_[data-tall]_input:not(.font-mono)]:text-value [&_small]:text-ink-soft",
 				// What somebody chooses from opens in here, and the browser makes the window as high as the page.
 				isDoor ? "pb-3.5" : "pb-4 has-[[aria-expanded=true]]:min-h-115",
 				className,

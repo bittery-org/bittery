@@ -27,7 +27,10 @@ import { fillIn, hasFieldsFor, type PageBelow } from "./page";
 const look = {
 	className:
 		"flex flex-1 flex-col px-4 [--form-label:7rem] [--sheet-inset:1rem] has-[[data-slot=field-aside]]:[--form-aside:2rem] [&_[data-slot=dialog-footer]]:pb-4",
-	linesClassName: cn(surface, "-mx-1 mb-auto grid gap-2 p-3 pl-4"),
+	linesClassName: cn(
+		surface,
+		"-mx-1 mb-auto grid gap-2 p-3 pl-4 [&_label]:text-ink-soft [&_small]:text-ink-soft",
+	),
 };
 
 /** Any click beside the window closes it, so nothing waits for somebody to pause. */

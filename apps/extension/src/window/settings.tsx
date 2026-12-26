@@ -38,7 +38,7 @@ export function Settings({ onBack }: { onBack: () => void }) {
 	return (
 		<Page title={m.settings()} onBack={onBack}>
 			{/* There is no room for a name and all its choices in one line. */}
-			<Lines className="[&>li>span:first-child]:font-normal [&>li]:flex-wrap [&>li]:gap-x-3 [&>li]:gap-y-2 [&>li]:min-h-12 [&>li]:py-2 [&>li:has([role=radio]~[role=radio]~[role=radio])>span:first-child]:basis-full">
+			<Lines className="[&>li>span:first-child]:font-normal [&>li]:flex-wrap [&>li]:gap-x-3 [&>li]:gap-y-3 [&>li]:min-h-12 [&>li]:py-2 [&>li:has([role=radio]~[role=radio]~[role=radio])>span:first-child]:basis-full">
 				{isInApp ? (
 					<>
 						<SettingLine name={m.window_app_connected()}>
@@ -84,7 +84,7 @@ const Lines = ({
 
 /** Below the name of a setting. */
 const Below = ({ children }: { children: ReactNode }) => (
-	<span className="-mt-2 basis-full text-ink-soft text-small leading-4.5">
+	<span className="-mt-3 basis-full text-ink-soft text-small leading-4.5">
 		{children}
 	</span>
 );
