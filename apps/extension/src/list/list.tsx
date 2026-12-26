@@ -11,7 +11,7 @@ import {
 	IconSearch,
 	IconTriangleAlert,
 } from "@bittery/ui/icons";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { applyTheme } from "@/lib/theme";
 import { namesOf } from "@/lib/value-names";
@@ -29,7 +29,7 @@ import { CodeCard } from "./code-card";
 import { Pointing } from "./pointing";
 import { SaveCard } from "./save-card";
 import { StrongPassword } from "./strong-password";
-import { type Really, useSeen } from "./use-seen";
+import { useSeen } from "./use-seen";
 
 type Say = (message: FromListFrame) => void;
 type Content = ListContent | SaveContent | PointContent;
@@ -108,9 +108,7 @@ function Frame({
 	say: Say;
 }) {
 	const box = useRef<HTMLDivElement>(null);
-	/** As high as the frame. In a low window the rest of the box scrolls in it, and nobody presses that. */
-	const sight = useRef<HTMLDivElement>(null);
-	const isSeen = useSeen(sight, pageRatio);
+	const seen = useSeen(pageRatio);
 	// Whoever was in here with the keys goes on in what stands here now.
 	useEffect(focusFirst, []);
 	useEffect(() => {
@@ -122,31 +120,31 @@ function Frame({
 		observer.observe(box.current);
 		return () => observer.disconnect();
 	}, [say]);
-	/** Only what a person did themselves, and only once they could see what it is. */
-	const really =
-		(act: () => void) =>
-		({ nativeEvent }: { nativeEvent: Event }) => {
-			if (nativeEvent.isTrusted && isSeen(nativeEvent)) act();
+	useEffect(() => {
+		const take = () => {
+			const marked = document.querySelector<HTMLElement>("[data-marked]");
+			if (marked && seen.countsKey()) marked.click();
 		};
+		taken.addEventListener("take", take);
+		return () => taken.removeEventListener("take", take);
+	}, [seen]);
 	const openWindow = () => say({ type: "openWindow" });
 	const unlock = () => say({ type: "unlock" });
-	const isMarkedSeen = () => isSeen(new Event("take"));
 	return (
-		<div ref={sight} className="max-h-dvh overflow-y-auto">
+		// As high as the frame. In a low window the rest scrolls in it, or the browser would say that some is cut off.
+		<div className="max-h-dvh overflow-y-auto">
 			<div ref={box} className="bg-paper p-1 dark:bg-page">
 				{content.type === "rows" || content.type === "locked" ? (
 					<List
 						content={content}
-						really={really}
-						isMarkedSeen={isMarkedSeen}
 						say={say}
-						onOpenWindow={really(openWindow)}
-						onUnlock={really(unlock)}
+						onOpenWindow={openWindow}
+						onUnlock={unlock}
+						onNew={seen.renew}
 					/>
 				) : content.type === "newPassword" ? (
 					<StrongPassword
 						{...content}
-						really={really}
 						onUse={(length, symbols) =>
 							say({ type: "makePassword", length, symbols })
 						}
@@ -156,7 +154,6 @@ function Frame({
 					<CodeCard
 						content={content}
 						hasFailed={hasFailed}
-						really={really}
 						onRead={() => say({ type: "readCode" })}
 						onSetUp={(login) => say({ type: "setUpCode", login })}
 						onClose={() => say({ type: "close" })}
@@ -167,9 +164,9 @@ function Frame({
 					<SaveCard
 						content={content}
 						hasFailed={hasFailed}
-						really={really}
 						onAnswer={(answer) => say({ type: "answer", answer })}
 						onUnlock={unlock}
+						onNew={seen.renew}
 					/>
 				)}
 			</div>
@@ -179,18 +176,17 @@ function Frame({
 
 function List({
 	content,
-	really,
-	isMarkedSeen,
 	say,
 	onOpenWindow: openWindow,
 	onUnlock: unlock,
+	onNew,
 }: {
 	content: Exclude<ListContent, { type: "newPassword" | "code" }>;
-	really: Really;
-	isMarkedSeen: () => boolean;
 	say: Say;
-	onOpenWindow: (event: { nativeEvent: Event }) => void;
-	onUnlock: (event: { nativeEvent: Event }) => void;
+	onOpenWindow: () => void;
+	onUnlock: () => void;
+	/** There is something else to see now. */
+	onNew: () => void;
 }) {
 	const { m } = useI18n();
 	return (
@@ -214,11 +210,10 @@ function List({
 						<Row
 							key={row.at}
 							isMarked={row.at === content.marked}
-							isMarkedSeen={isMarkedSeen}
 							row={row}
 							gives={content.gives}
-							really={really}
 							onChoose={() => say({ type: "choose", row: row.at })}
+							onNew={onNew}
 						/>
 					))}
 					{content.kind === "login" && (
@@ -258,37 +253,31 @@ function Row({
 	row: { title, note, vault, losesEncryption },
 	gives,
 	isMarked,
-	isMarkedSeen,
-	really,
 	onChoose,
+	onNew,
 }: {
 	row: ListRow;
 	gives: readonly PageValue[];
 	isMarked: boolean;
-	isMarkedSeen: () => boolean;
-	really: Really;
 	onChoose: () => void;
+	onNew: () => void;
 }) {
 	const { m } = useI18n();
 	/** Without encryption the first click says so, and only the second one fills in. */
 	const [isWarned, setIsWarned] = useState(false);
-	const act = () =>
-		losesEncryption && !isWarned ? setIsWarned(true) : onChoose();
-	const take = useEffectEvent(() => {
-		if (isMarkedSeen()) act();
-	});
-	useEffect(() => {
-		if (!isMarked) return;
-		const listen = () => take();
-		taken.addEventListener("take", listen);
-		return () => taken.removeEventListener("take", listen);
-	}, [isMarked]);
 	return (
 		<button
 			type="button"
 			role="menuitem"
 			data-marked={isMarked || undefined}
-			onClick={really(act)}
+			onClick={({ currentTarget }) => {
+				// The last line says for which address it is, or what goes into the page.
+				if (currentTarget.getBoundingClientRect().bottom > innerHeight + 1)
+					currentTarget.scrollIntoView({ block: "end" });
+				else if (losesEncryption && !isWarned) setIsWarned(true);
+				else return onChoose();
+				onNew();
+			}}
 			className="flex min-h-12 w-full items-center gap-2.5 rounded-in px-2 text-left outline-none hover:bg-hover focus-visible:bg-hover focus-visible:shadow-ring in-[[role=menu]:not(:focus-within)]:data-marked:bg-hover"
 		>
 			<VaultSign

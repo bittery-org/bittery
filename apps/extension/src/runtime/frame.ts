@@ -1,11 +1,12 @@
 /** A frame of the Extension in a website. What is in it neither the page nor this script can read. */
 
 import { onPixelRatio } from "../lib/pixel-ratio";
-import type {
-	FromListPage,
-	OpenList,
-	PointStep,
-	ToListPage,
+import {
+	type FromListPage,
+	MOVED,
+	type OpenList,
+	type PointStep,
+	type ToListPage,
 } from "./list-messages";
 import { connectToRuntime, LIST_PAGE, LIST_PORT } from "./wake";
 
@@ -19,6 +20,8 @@ export interface OpenFrame {
 	/** Takes the row that is marked, if there is one now. */
 	take(): void;
 	isMarked(): boolean;
+	/** It stands somewhere else now, and whoever is about to press has to look again. */
+	moved(): void;
 }
 
 interface Hears {
@@ -43,6 +46,21 @@ export const fitInto = (
 ): number => Math.min(wanted, Math.max(room, LEAST_PX[side]));
 
 /**
+ * Where something of Bittery has to stand, so that somebody can press it: while a modal dialog is open,
+ * nothing outside of it can be reached. With several only the one on top counts, and only that one is found
+ * at its own place.
+ */
+export function placeOnTop(): Element {
+	const dialogs = [...document.querySelectorAll("dialog:modal")];
+	const onTop = dialogs.find((it) => {
+		const { left, top, width, height } = it.getBoundingClientRect();
+		const at = document.elementFromPoint(left + width / 2, top + height / 2);
+		return it.contains(at);
+	});
+	return onTop ?? dialogs.at(-1) ?? document.documentElement;
+}
+
+/**
  * A layer on top of everything of the page. The page only has the host. The layer is inside of it, where
  * nobody finds it, and because it is on top, nothing that the page does to the host changes how it looks.
  */
@@ -54,7 +72,7 @@ export function standOnTop(): { host: HTMLElement; layer: HTMLElement } {
 	layer.style.cssText =
 		"all:initial;position:fixed;inset:auto;margin:0;border:0;padding:0;background:none;overflow:visible;";
 	host.attachShadow({ mode: "closed" }).append(layer);
-	document.documentElement.append(host);
+	placeOnTop().append(host);
 	layer.showPopover();
 	// Only a zoom of the page still reaches it. Chrome 127 does not say it yet.
 	layer.style.zoom = String(1 / (layer.currentCSSZoom ?? 1));
@@ -70,7 +88,9 @@ export async function openFrame(
 	const port = await connectToRuntime(LIST_PORT);
 	const element = document.createElement("iframe");
 	const over = new AbortController();
+	const origin = `chrome-extension://${chrome.runtime.id}`;
 	let isMarked = false;
+	let isDrawn = false;
 	const close = (isFieldNext = false) => {
 		if (over.signal.aborted) return;
 		over.abort();
@@ -82,9 +102,6 @@ export async function openFrame(
 	port.onMessage.addListener((message: ToListPage) => {
 		switch (message.type) {
 			case "show": {
-				// The address changes with every start of the browser, so that no website can look whether
-				// Bittery is there. The page in the frame has the origin of the Extension all the same.
-				const origin = `chrome-extension://${chrome.runtime.id}`;
 				element.title = "Bittery";
 				// Before it has drawn itself it would be an empty box, as high as the browser makes any frame.
 				element.style.cssText =
@@ -92,6 +109,8 @@ export async function openFrame(
 				// Only the Extension itself can read this, whatever the page puts there.
 				element.onload = () =>
 					element.contentWindow?.postMessage(message.id, origin);
+				// The address changes with every start of the browser, so that no website can look whether
+				// Bittery is there. The page in the frame has the origin of the Extension all the same.
 				element.src = chrome.runtime.getURL(LIST_PAGE);
 				layer.append(element);
 				return;
@@ -101,6 +120,7 @@ export async function openFrame(
 				return;
 			case "height":
 				hears.height(Math.max(message.height, 0));
+				isDrawn = true;
 				element.style.opacity = "";
 				element.style.pointerEvents = "";
 				return;
@@ -113,6 +133,11 @@ export async function openFrame(
 		}
 	});
 	port.postMessage(what satisfies FromListPage);
+	const moved = () => {
+		if (isDrawn) element.contentWindow?.postMessage(MOVED, origin);
+	};
+	// What stands at the edge of the window goes with it.
+	window.addEventListener("resize", moved, { signal: over.signal });
 	const tellRatio = () =>
 		port.postMessage({
 			type: "ratio",
@@ -128,6 +153,7 @@ export async function openFrame(
 		filter: (text) =>
 			port.postMessage({ type: "filter", text } satisfies FromListPage),
 		isMarked: () => isMarked,
+		moved,
 		take: () => port.postMessage({ type: "take" } satisfies FromListPage),
 	};
 }

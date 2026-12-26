@@ -266,6 +266,7 @@ test("the list at a field fills in what a person has seen and clicked", async ()
 	// It was saved with https, and this page has no encryption.
 	await expect(row).toContainText("Not encrypted");
 	expect(await typed()).toEqual(["", ""]);
+	await page.waitForTimeout(800);
 	await row.click();
 	await expect.poll(typed).toEqual(["4471 0082", "never-shown"]);
 	await expect.poll(() => page.frames().length).toBe(1);
@@ -328,6 +329,7 @@ test("the list at a field fills in what a person has seen and clicked", async ()
 	await page.waitForTimeout(300);
 	await page.keyboard.press("Enter");
 	await expect(again).toContainText("Not encrypted");
+	await page.waitForTimeout(800);
 	await pressAway(page, "Enter");
 	await expect.poll(typed).toEqual(["4471 0082", "never-shown"]);
 
@@ -395,6 +397,83 @@ async function openRow(ownZoom = "") {
 			}, styles),
 	};
 }
+
+test("the list and its warning each want a press of their own", async () => {
+	// Again, should the computer once take half a second between the two clicks.
+	await expect(async () => {
+		const { page, row } = await openRow();
+		await row.hover();
+		await page.waitForTimeout(800);
+		await row.dblclick();
+		await page.waitForTimeout(300);
+		const value = await page.inputValue("[name=user]");
+		await page.close();
+		expect(value).toBe("");
+	}).toPass({ timeout: 30_000 });
+
+	const { page } = await openRow();
+	const user = page.locator("[name=user]");
+	// The key is down before there is a list.
+	await page.reload();
+	await page.evaluate(() => {
+		const go = (event: Event) => {
+			event.preventDefault();
+			document.querySelector<HTMLElement>("[name=user]")?.focus();
+		};
+		addEventListener("keydown", go, { once: true });
+	});
+	await page.keyboard.down("Enter");
+	const list = () =>
+		page.frames().find((it) => it.url().endsWith("/list.html"));
+	await expect.poll(() => list()?.getByRole("menuitem").count()).toBe(1);
+	await page.waitForTimeout(800);
+	for (let n = 0; n < 3; n++) await page.keyboard.down("Enter");
+	await page.waitForTimeout(300);
+	expect(await list()?.locator("body").textContent()).not.toContain(
+		"Not encrypted",
+	);
+	await expect(user).toHaveValue("");
+	await page.close();
+});
+
+test("the list comes back when a person takes a letter away, and not when the page does", async () => {
+	const { page } = await openRow();
+	await page.keyboard.type("x");
+	await expect.poll(() => page.frames().length).toBe(1);
+	await page.evaluate(() => {
+		const field = document.querySelector<HTMLInputElement>("[name=user]");
+		if (field) field.value = "";
+	});
+	await page.keyboard.type("4");
+	await page.waitForTimeout(1_000);
+	expect(page.frames()).toHaveLength(1);
+	await page.keyboard.press("Backspace");
+	await expect.poll(() => page.frames().length).toBe(2);
+	await page.close();
+});
+
+test("in a modal dialog the list stands where somebody can press it", async () => {
+	const { page } = await openRow();
+	await page.reload();
+	await page.evaluate(() => {
+		const dialog = document.createElement("dialog");
+		dialog.append(...document.querySelectorAll("form"));
+		document.body.append(dialog);
+		dialog.showModal();
+	});
+	await page.click("[name=user]");
+	const row = () =>
+		page
+			.frames()
+			.find((it) => it.url().endsWith("/list.html"))
+			?.getByRole("menuitem");
+	await expect.poll(() => row()?.count()).toBe(1);
+	await row()?.hover();
+	await page.waitForTimeout(800);
+	await row()?.click();
+	await expect(row() ?? page.locator("body")).toContainText("Not encrypted");
+	await page.close();
+});
 
 // How long it has to stand there is in `use-seen.test.tsx`, where the test has the clock.
 test("a click in the list counts only where the list has its own size", async () => {
@@ -1216,6 +1295,30 @@ test("a card and an address go into a checkout", async () => {
 		await page.waitForTimeout(800);
 		await row()?.click();
 		await expect.poll(filled).toEqual(given);
+
+		// With so little room the end of the row is cut off. The first press only shows it.
+		await visit("greedy");
+		await page.evaluate(() => {
+			const field = document.querySelector<HTMLElement>("[name=shown-zip]");
+			if (field)
+				field.style.cssText = `position:fixed;left:400px;top:80px;width:320px;height:${innerHeight - 160}px`;
+		});
+		await page.click("[name=shown-zip]");
+		await expect.poll(() => row()?.textContent()).toContain("Goes into");
+		const isWhole = () =>
+			row()?.evaluate(
+				(it) => it.getBoundingClientRect().bottom <= innerHeight + 1,
+			);
+		expect(await isWhole()).toBe(false);
+		const at = { position: { x: 100, y: 10 } };
+		await row()?.hover(at);
+		await page.waitForTimeout(800);
+		await row()?.click(at);
+		await expect.poll(isWhole).toBe(true);
+		expect(await filled()).toEqual([]);
+		await page.waitForTimeout(800);
+		await row()?.click();
+		await expect.poll(filled).toContain("shown-name");
 	});
 });
 

@@ -92,6 +92,36 @@ test("the question stays in a small window, and Escape answers it", async () => 
 	await helper.close();
 });
 
+test("the question stands where somebody can answer it, whatever dialog the page opens or closes", async () => {
+	const helper = await openWindow();
+	const page = await browser.newPage();
+	const { words, signIn, answer, saved } = signingIn(page, helper);
+	const stands = (where: string) =>
+		expect.poll(() => page.locator(`${where} > div`).count()).toBe(1);
+	await signIn("a secret", "terrace");
+	await expect.poll(words).toContain("Save login?");
+	await stands("html");
+	await page.evaluate(() => {
+		const dialog = document.createElement("dialog");
+		dialog.innerHTML = "<h2>Welcome</h2>";
+		document.body.append(dialog);
+		dialog.showModal();
+	});
+	await stands("dialog");
+	await page.evaluate(() => document.querySelector("dialog")?.close());
+	await stands("html");
+	await expect.poll(words).toContain("Save login?");
+	await page.evaluate(() => document.querySelector("dialog")?.showModal());
+	await stands("dialog");
+	await expect.poll(words).toContain("Save login?");
+	await answer("Save");
+	await expect
+		.poll(() => saved("Terrace"))
+		.toEqual([["mira@example.com", "a secret"]]);
+	await page.close();
+	await helper.close();
+});
+
 test("in large text every button of the question is whole", async () => {
 	const helper = await openWindow();
 	const page = await browser.newPage();
@@ -459,7 +489,10 @@ test("with several logins the person says which one gets the new password", asyn
 	const change = card()?.getByRole("button", { name: "Change", exact: true });
 	expect(await change?.isDisabled()).toBe(true);
 	// The names are the same, so the title says which one it is.
-	await card()?.getByRole("radio", { name: second }).check();
+	const other = card()?.getByRole("radio", { name: second });
+	await other?.hover();
+	await page.waitForTimeout(800);
+	await other?.check();
 	await answer("Change");
 	await expect
 		.poll(both)
@@ -644,10 +677,14 @@ test("somebody finds a vault by name when saving a login", async () => {
 		expect(await words()).not.toContain(name);
 		const frame = card();
 		if (!frame) throw new Error("No card");
-		await frame.getByRole("button", { name: /only for you/ }).click();
+		const place = frame.getByRole("button", { name: /only for you/ });
+		await place.hover();
+		await page.waitForTimeout(800);
+		await place.click();
 		const find = frame.getByPlaceholder("Find a vault");
 		await find.fill("Tübingen");
 		await expect(frame.getByRole("option")).toHaveCount(1);
+		await page.waitForTimeout(800);
 		await find.press("Enter");
 		const chosen = frame.getByRole("button", { name: new RegExp(name) });
 		await expect(chosen).toBeVisible();

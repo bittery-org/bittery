@@ -7,21 +7,21 @@ import type {
 	SaveAnswer,
 	SaveContent,
 } from "@/runtime/save-messages";
-import type { Really } from "./use-seen";
 
 /** Asks once, and says who will see it. The password itself is never here. */
 export function SaveCard({
 	content,
 	hasFailed,
-	really,
 	onAnswer,
 	onUnlock,
+	onNew,
 }: {
 	content: SaveContent;
 	hasFailed: boolean;
-	really: Really;
 	onAnswer: (answer: SaveAnswer) => void;
 	onUnlock: () => void;
+	/** There is something else to see now. */
+	onNew: () => void;
 }) {
 	const { m } = useI18n();
 	const [place, setPlace] = useState(
@@ -49,7 +49,7 @@ export function SaveCard({
 				{next && (
 					<Button
 						variant="quiet"
-						onClick={really(() => onAnswer({ type: next }))}
+						onClick={() => onAnswer({ type: next })}
 						className="ml-auto"
 					>
 						{next === "undo" ? m.undo() : m.save_change()}
@@ -100,6 +100,7 @@ export function SaveCard({
 										content={content}
 										chosen={place}
 										onChoose={setPlace}
+										onNew={onNew}
 									/>
 								</Fact>
 							)}
@@ -115,7 +116,7 @@ export function SaveCard({
 				{isNew && (
 					<Button
 						variant="quiet"
-						onClick={really(() => onAnswer({ type: "never" }))}
+						onClick={() => onAnswer({ type: "never" })}
 						className="-ml-2 mr-auto"
 					>
 						{m.save_never()}
@@ -124,12 +125,12 @@ export function SaveCard({
 				<Button
 					variant="quiet"
 					size="big"
-					onClick={really(() => onAnswer({ type: "notNow" }))}
+					onClick={() => onAnswer({ type: "notNow" })}
 				>
 					{m.save_not_now()}
 				</Button>
 				{content.type === "saveLocked" ? (
-					<Button variant="main" size="big" onClick={really(onUnlock)}>
+					<Button variant="main" size="big" onClick={onUnlock}>
 						{m.unlock_action()}
 					</Button>
 				) : content.type === "change" ? (
@@ -137,9 +138,9 @@ export function SaveCard({
 						variant="main"
 						size="big"
 						disabled={login === null}
-						onClick={really(
-							() => login !== null && onAnswer({ type: "change", login }),
-						)}
+						onClick={() =>
+							login !== null && onAnswer({ type: "change", login })
+						}
 					>
 						{m.save_change()}
 					</Button>
@@ -147,7 +148,7 @@ export function SaveCard({
 					<Button
 						variant="main"
 						size="big"
-						onClick={really(() => onAnswer({ type: "save", place }))}
+						onClick={() => onAnswer({ type: "save", place })}
 					>
 						{m.save()}
 					</Button>
@@ -185,12 +186,16 @@ function Places({
 	content: { places },
 	chosen,
 	onChoose,
+	onNew,
 }: {
 	content: Extract<SaveContent, { type: "save" }>;
 	chosen: number;
 	onChoose: (place: number) => void;
+	onNew: () => void;
 }) {
 	const { m } = useI18n();
+	const button = useRef<HTMLButtonElement>(null);
+	const [isOpen, setIsOpen] = useState(false);
 	const options = places.map(({ name, people }, at) => ({
 		value: String(at),
 		label: name,
@@ -211,9 +216,19 @@ function Places({
 			ask={m.vault_find()}
 			options={options}
 			value={place.value}
+			// The Vaults lie over all of the question. So one of them comes under the pointer, and then a button.
+			opened={{
+				isOpen,
+				at: button,
+				onChange: (isOpen) => {
+					setIsOpen(isOpen);
+					onNew();
+				},
+			}}
 			onChoose={(value) => onChoose(Number(value))}
 			trigger={
 				<button
+					ref={button}
 					type="button"
 					className="-my-1 flex w-full items-center gap-2 rounded-in py-1 text-left"
 				>

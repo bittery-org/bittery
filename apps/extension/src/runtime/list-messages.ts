@@ -10,6 +10,9 @@ import type { OnlyValue } from "./shortcut-messages";
 /** To the page: open the list again at the field where it was. It answers whether that field is there. */
 export const LIST_AGAIN = "bittery:list-again";
 
+/** To the frame, from the content script alone: it stands somewhere else now. */
+export const MOVED = "bittery:moved";
+
 /** Which field somebody is to click next, or that they are done. */
 export type PointStep = ShownValue | "done";
 
