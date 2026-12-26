@@ -18,7 +18,10 @@ test("an Item is created and edited twice offline, and each change arrives once 
 	/** How often each change was sent again. */
 	const repeats = new Map<string, number>();
 	const lostAnswers: unknown[] = [];
+	let isOffline = true;
 	await context.route("**/api/v1/**", async (route) => {
+		// The network of the page says nothing about what this test sends itself.
+		if (isOffline) return route.abort("internetdisconnected");
 		const operationId = route.request().headers()["idempotency-key"];
 		if (!operationId) return route.continue();
 		const known = repeats.get(operationId);
@@ -44,6 +47,7 @@ test("an Item is created and edited twice offline, and each change arrives once 
 			`SELECT 'items=' || count(*) || ' version=' || coalesce(max(version), 0) || ';' FROM item WHERE id = '${sqlString(itemId)}'`,
 		);
 	expect(stored()).toContain("items=0 ");
+	isOffline = false;
 	await context.setOffline(false);
 
 	await expectAllSent(page);
