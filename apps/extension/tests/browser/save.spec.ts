@@ -142,7 +142,7 @@ test("only a password that a person has put there leads to a question, and each 
 						if (
 							document
 								.elementsFromPoint(innerWidth - 40, y)
-								.some((it) => it.matches("[popover]"))
+								.some((it) => it.matches("html > div"))
 						)
 							most = Math.max(most, y);
 					await new Promise(requestAnimationFrame);

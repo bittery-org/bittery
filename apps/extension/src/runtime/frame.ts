@@ -1,5 +1,6 @@
 /** A frame of the Extension in a website. What is in it neither the page nor this script can read. */
 
+import { onPixelRatio } from "../lib/pixel-ratio";
 import type {
 	FromListPage,
 	OpenList,
@@ -41,31 +42,38 @@ export const fitInto = (
 	side: keyof typeof LEAST_PX,
 ): number => Math.min(wanted, Math.max(room, LEAST_PX[side]));
 
-/** Something in the top layer, where nothing of the page stands above it, and nobody finds the inside. */
-export function standOnTop(): { host: HTMLElement; root: ShadowRoot } {
+/**
+ * A layer on top of everything of the page. The page only has the host. The layer is inside of it, where
+ * nobody finds it, and because it is on top, nothing that the page does to the host changes how it looks.
+ */
+export function standOnTop(): { host: HTMLElement; layer: HTMLElement } {
 	const host = document.createElement("div");
-	host.popover = "manual";
-	host.style.cssText =
+	host.style.cssText = "all:initial;display:contents;";
+	const layer = document.createElement("div");
+	layer.popover = "manual";
+	layer.style.cssText =
 		"all:initial;position:fixed;inset:auto;margin:0;border:0;padding:0;background:none;overflow:visible;";
-	const root = host.attachShadow({ mode: "closed" });
+	host.attachShadow({ mode: "closed" }).append(layer);
 	document.documentElement.append(host);
-	host.showPopover();
-	return { host, root };
+	layer.showPopover();
+	// Only a zoom of the page still reaches it. Chrome 127 does not say it yet.
+	layer.style.zoom = String(1 / (layer.currentCSSZoom ?? 1));
+	return { host, layer };
 }
 
 /** Throws when the Extension was updated or removed. This page still has its old scripts then. */
 export async function openFrame(
 	what: OpenList,
-	root: ShadowRoot,
+	layer: HTMLElement,
 	hears: Hears,
 ): Promise<OpenFrame> {
 	const port = await connectToRuntime(LIST_PORT);
 	const element = document.createElement("iframe");
-	let isOpen = true;
+	const over = new AbortController();
 	let isMarked = false;
 	const close = (isFieldNext = false) => {
-		if (!isOpen) return;
-		isOpen = false;
+		if (over.signal.aborted) return;
+		over.abort();
 		port.disconnect();
 		element.remove();
 		hears.closed(isFieldNext);
@@ -85,7 +93,7 @@ export async function openFrame(
 				element.onload = () =>
 					element.contentWindow?.postMessage(message.id, origin);
 				element.src = chrome.runtime.getURL(LIST_PAGE);
-				root.append(element);
+				layer.append(element);
 				return;
 			}
 			case "marked":
@@ -105,6 +113,13 @@ export async function openFrame(
 		}
 	});
 	port.postMessage(what satisfies FromListPage);
+	const tellRatio = () =>
+		port.postMessage({
+			type: "ratio",
+			ratio: devicePixelRatio,
+		} satisfies FromListPage);
+	tellRatio();
+	onPixelRatio(tellRatio, over.signal);
 	return {
 		element,
 		close,

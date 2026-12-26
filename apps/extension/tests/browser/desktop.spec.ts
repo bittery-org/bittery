@@ -211,7 +211,7 @@ test("the list at a field opens with a finger, and a website cannot do that", as
 	await expect(button).toBeVisible();
 	// What a script does is no click.
 	await page.evaluate(() => {
-		for (const host of document.querySelectorAll("[popover]"))
+		for (const host of document.querySelectorAll("html > div"))
 			host.dispatchEvent(new MouseEvent("click", { bubbles: true }));
 	});
 	await ask("look", "locked");
