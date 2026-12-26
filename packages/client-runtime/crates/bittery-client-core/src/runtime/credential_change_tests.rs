@@ -719,6 +719,33 @@ async fn both_spellings_of_a_master_password_open_the_same_account() {
     }
 }
 
+/// The old one would sign in with it as well, so a lost request would pass for a change. One that arrives would
+/// end the Recovery Key for nothing.
+#[tokio::test]
+async fn the_current_master_password_is_no_new_one_in_any_spelling() {
+    let (server, device, account_id, _, person) = open_account().await;
+    let full_width = PASSWORD.replacen('f', "\u{ff46}", 1);
+    let asked = || server.state.lock().unwrap().requests.len();
+    let before = asked();
+    for (current, new) in [
+        (PASSWORD, PASSWORD),
+        (PASSWORD, &*full_width),
+        (&*full_width, PASSWORD),
+    ] {
+        let change = CredentialChange::MasterPassword {
+            new_master_password: new.into(),
+        };
+        let refused = device.change(&account_id, current, change).await;
+        let code = refused.unwrap_err().code;
+        assert_eq!(code, RuntimeErrorCode::MasterPasswordUnchanged);
+        assert_eq!(asked(), before, "{current} {new}");
+    }
+    assert!(!server.user().encrypted_master_key.is_empty());
+    let (change, _) = device.replacing_changes(&account_id, &person, 0).await;
+    let changed = device.change(&account_id, &full_width, change).await;
+    assert_eq!(changed.unwrap(), CHANGED);
+}
+
 /// Another tab does not hear of the change, and it holds the keys of the old credentials.
 #[tokio::test]
 async fn new_credentials_lock_the_other_tabs_of_a_browser() {

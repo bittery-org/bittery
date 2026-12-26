@@ -31,7 +31,8 @@ use crate::{
     AccountKeyKind, CredentialChange, EmergencyKit, SecretString,
 };
 use bittery_crypto_core::{
-    generate_recovery_key, generate_secret_key, get_secret_key_hint, normalize_email, KdfProfile,
+    generate_recovery_key, generate_secret_key, get_secret_key_hint, is_same_password,
+    normalize_email, KdfProfile,
 };
 
 /// An unlocked Account, and what this Device stores about how it is opened.
@@ -251,7 +252,16 @@ impl Runtime {
         match change {
             CredentialChange::MasterPassword {
                 new_master_password,
-            } => next.master_password = new_master_password.clone(),
+            } => {
+                // It signs in as before, so nobody could tell a lost request from one that arrived.
+                if is_same_password(&current.master_password, new_master_password) {
+                    return Err(RuntimeError::new(
+                        RuntimeErrorCode::MasterPasswordUnchanged,
+                        "the new master password is the current one",
+                    ));
+                }
+                next.master_password = new_master_password.clone();
+            }
             CredentialChange::Email { new_email, .. } => next.email = normalize_email(new_email),
             CredentialChange::SecretKey => {
                 let key =

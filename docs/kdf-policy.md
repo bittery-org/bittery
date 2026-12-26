@@ -27,8 +27,8 @@ data leaks asks for a password exactly as it was typed, because a leak contains 
 ## One spelling for the master password
 
 An "ü" is one character on some keyboards and two on others. NFKC makes them the same, so both open the same Account. It
-also joins characters that only look different, such as "１" and "1". Nothing else changes: upper and lower case count, and so do
-spaces, also at the ends.
+also joins characters that only look different, such as "１" and "1", or a space that does not break and an ordinary one. Upper
+and lower case count, and nothing is cut off, also no space at the ends.
 
 **Characters that the tables do not know.** Our tables are those of Unicode 18.0. A character that came later, such as a new emoji, is
 kept as it is, and what stands before and after it is spelled on its own. Unicode promises that the spelling of

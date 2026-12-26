@@ -31,7 +31,7 @@ pub use encryption::{
     EncryptedData,
 };
 pub use error::CryptoError;
-pub use identity::normalize_email;
+pub use identity::{is_same_password, normalize_email};
 pub use kdf_policy::{
     current_kdf_profile, is_current_kdf_profile, maximum_iterations, minimum_iterations,
     validate_kdf_profile, KdfProfile,

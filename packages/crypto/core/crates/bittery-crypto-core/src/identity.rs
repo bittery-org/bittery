@@ -17,7 +17,7 @@ pub(crate) fn normalize_srp_username(username: &str) -> String {
 }
 
 /// One spelling for a master password, because an "ü" is one character on some keyboards and two on
-/// others. Spaces stay, also at the ends.
+/// others. Nothing is cut off at the ends, but every kind of space becomes the ordinary one.
 ///
 /// `docs/kdf-policy.md` says what happens with characters that the tables of Unicode do not know yet.
 pub(crate) fn normalize_password(password: &str) -> Zeroizing<String> {
@@ -26,6 +26,11 @@ pub(crate) fn normalize_password(password: &str) -> Zeroizing<String> {
     let mut normalized = String::with_capacity(password.len() * MOST_BYTES_PER_BYTE);
     normalized.extend(password.nfkc());
     Zeroizing::new(normalized)
+}
+
+/// Whether both open the same Account.
+pub fn is_same_password(one: &str, other: &str) -> bool {
+    *normalize_password(one) == *normalize_password(other)
 }
 
 #[cfg(test)]
@@ -38,6 +43,8 @@ mod tests {
         for (typed, normalized) in [
             ("Gru\u{308}n", "Gr\u{fc}n"),
             ("  two  spaces ", "  two  spaces "),
+            // Nothing is cut off, but every kind of space becomes the ordinary one.
+            ("\u{a0}one\u{3000}two\u{2009}", " one two "),
             ("Upper and lower", "Upper and lower"),
             ("\u{1f511}\u{fe0f}", "\u{1f511}\u{fe0f}"),
             ("", ""),
