@@ -5,14 +5,20 @@ import { extendTailwindMerge } from "tailwind-merge";
 const twMerge = extendTailwindMerge({
 	extend: {
 		theme: {
-			text: "mark tiny small row value lead big title secret hero".split(" "),
+			text: "mark tiny small row button value lead big title secret hero".split(
+				" ",
+			),
 			"font-weight": ["quiet", "strong"],
 			tracking: "hero title lead key caps".split(" "),
 			radius: ["box", "in", "mark"],
-			shadow: "raise float key main paper leaf search well tile ring".split(
-				" ",
-			),
-			spacing: "row inset mid tile tap label".split(" "),
+			shadow:
+				"raise float key main off paper leaf search search-on well tile ring".split(
+					" ",
+				),
+			spacing:
+				"row inset mid tile tap press sign wide choice choice-edge value dot label".split(
+					" ",
+				),
 			ease: ["move"],
 			animate: "rise menu late pulse-late spinner".split(" "),
 		},

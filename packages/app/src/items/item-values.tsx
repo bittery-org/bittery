@@ -150,7 +150,7 @@ function useValues(item: Item): Value[] {
 }
 
 const line =
-	"group/value relative flex min-h-9 items-center rounded-in pr-1.5 pl-inset transition-colors before:absolute before:inset-x-inset before:top-0 before:h-px before:bg-line first:before:hidden phone:min-h-15 phone:rounded-none phone:pr-0 phone:pl-4 phone:before:right-0 phone:before:left-4";
+	"group/value relative flex min-h-value items-center rounded-in pr-1.5 pl-inset transition-colors before:absolute before:inset-x-inset before:top-0 before:h-px before:bg-line first:before:hidden phone:min-h-15 phone:rounded-none phone:pr-0 phone:pl-4 phone:before:right-0 phone:before:left-4";
 const words =
 	"grid min-w-0 flex-1 grid-cols-[var(--spacing-label)_minmax(0,1fr)] items-center py-2 phone:grid-cols-1";
 const word =

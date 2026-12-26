@@ -291,7 +291,7 @@ function CardTools({
 	return (
 		<div
 			data-enters
-			className="-mr-2 flex items-center gap-0.5 phone:col-span-full phone:row-start-1 phone:-mx-2.5 phone:h-14 phone:[--spacing-tap:2.5rem] phone:[&_.lucide]:size-4.5 phone:[&_button]:text-ink"
+			className="-mr-2 flex items-center gap-0.5 phone:col-span-full phone:row-start-1 phone:-mx-2.5 phone:h-14 phone:[--spacing-sign:2.5rem] phone:[--spacing-tap:2.5rem] phone:[&_.lucide]:size-4.5 phone:[&_button]:text-ink"
 		>
 			<Button
 				variant="quiet"

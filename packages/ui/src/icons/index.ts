@@ -29,6 +29,7 @@ export {
 	Contact as IconContact,
 	Copy as IconCopy,
 	CopyPlus as IconDuplicate,
+	CornerDownLeft as IconEnter,
 	CreditCard as IconCreditCard,
 	Download as IconDownload,
 	Earth as IconEarth,
