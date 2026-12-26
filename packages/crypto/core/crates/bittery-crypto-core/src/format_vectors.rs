@@ -8,7 +8,7 @@ use crate::{
     decrypt_rsa_wrapped_key, decrypt_with_aad, encrypt, encrypt_vault_key_for_member,
     encrypt_with_aad, generate_rsa_key_pair,
     rsa::{rsa_public_key_fingerprint, rsa_public_key_from_private},
-    rsa_decrypt, rsa_encrypt, AadContext, CryptoError, EncryptedData,
+    rsa_decrypt, rsa_encrypt, AadContext, CryptoError, EncryptedData, SrpClient, SrpServer,
 };
 use aes_gcm::{
     aead::{Aead, KeyInit, Payload},
@@ -182,4 +182,35 @@ fn attachment_streams_preserve_the_existing_envelope_format() {
     }
     decryptor.finish().unwrap();
     assert_eq!(opened, plaintext);
+}
+
+/// The Server keeps a verifier for as long as somebody has an Account. RFC 5054 publishes no case for the group
+/// and the hash of Bittery, so this one was calculated by the code before SRP was simplified, and again in Python
+/// out of the RFC alone.
+#[test]
+fn a_fixed_verifier_lets_somebody_in_with_the_group_and_the_hash_of_bittery() {
+    let vector = |name: &str| {
+        let mut lines = include_str!("vectors/srp_4096_sha256.txt").lines();
+        let value = lines.find_map(|line| line.strip_prefix(name)?.strip_prefix(' '));
+        value.unwrap()
+    };
+    let (client, server) = (SrpClient::default(), SrpServer::default());
+    // The password is the auth key read as text, so it can hold such a sign.
+    let password = "correct horse \u{fffd} staple";
+    let salt = vector("salt");
+    let private_key = client
+        .derive_safe_private_key(salt, password, None)
+        .unwrap();
+    let verifier = client.derive_verifier(&private_key).unwrap();
+    assert_eq!(verifier, vector("verifier"));
+
+    // Each side makes its own public number out of its secret one, and both stand in the proofs.
+    let ours = client
+        .derive_session(vector("a"), vector("B"), salt, "", &private_key)
+        .unwrap();
+    assert_eq!((&*ours.key, &*ours.proof), (vector("K"), vector("M1")));
+    let theirs = server
+        .derive_session(vector("b"), vector("A"), salt, "", &verifier, vector("M1"))
+        .unwrap();
+    assert_eq!((&*theirs.key, &*theirs.proof), (vector("K"), vector("M2")));
 }

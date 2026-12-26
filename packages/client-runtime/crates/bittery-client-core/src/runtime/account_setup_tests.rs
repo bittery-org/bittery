@@ -96,6 +96,8 @@ struct SetupState {
     /// What each request says about the language of its app.
     languages: Vec<Option<String>>,
     offline: bool,
+    /// Nobody has named its secret part, so it looks at nothing.
+    is_closed: bool,
     /// Says where it is and not what opens it.
     hides_its_secret: bool,
     /// The next request with this end comes too soon.
@@ -550,6 +552,11 @@ impl SerializedHttpExecutor for SetupServer {
             return lost();
         }
         let deliver = |state: &mut SetupState| {
+            if state.is_closed {
+                let mut closed = problem(403, "This Server is closed");
+                closed["code"] = json!("SERVER_CLOSED");
+                return (403, closed);
+            }
             if state.too_often.is_some_and(|end| path.ends_with(end)) {
                 state.too_often = None;
                 return (429, problem(429, "Too many requests"));
@@ -976,6 +983,20 @@ async fn a_lost_signup_reply_is_settled_by_signing_in() {
             }
         );
     }
+}
+
+/// The sign-in behind the signup is refused as well. That leaves nothing unknown here.
+#[tokio::test]
+async fn a_closed_server_has_certainly_not_made_the_account() {
+    let server = SetupServer::new();
+    let device = Device::new(&server).await;
+    device.prepare().await;
+    server.state.lock().unwrap().is_closed = true;
+
+    let refused = device.request(signup()).await.unwrap_err();
+    assert_eq!(refused.code, RuntimeErrorCode::ServerClosed);
+    assert!(device.access().is_empty());
+    assert!(server.state.lock().unwrap().users.is_empty());
 }
 
 #[tokio::test]

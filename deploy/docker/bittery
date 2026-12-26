@@ -17,6 +17,7 @@ WORK=""
 # What to say, and maybe to do, when something fails from here on.
 ON_FAILURE=""
 BACKUP=""
+APART=()
 COMPOSE=(docker compose)
 
 fail() { echo "$1" >&2; exit 1; }
@@ -38,12 +39,21 @@ finish() {
 # Ctrl+C, `kill` and a lost connection are failures like any other. After a lost connection nobody reads any
 # more, and a word written there would end the script too early.
 can_be_broken_off() {
+  APART=()
   trap 'exit 1' INT TERM
   trap 'exec &>/dev/null; exit 1' HUP PIPE
 }
 
-# For steps of which the half would be worse than the whole. Docker still listens to Ctrl+C.
-go_on_to_the_end() { trap '' HUP INT TERM PIPE; }
+# For steps of which the half would be worse than the whole. Ctrl+C reaches everything that belongs to the same
+# terminal, and Docker listens to it by itself. So from here on it runs apart from that.
+go_on_to_the_end() {
+  trap '' HUP INT TERM PIPE
+  if command -v setsid &>/dev/null; then
+    APART=(setsid)
+  else
+    APART=(perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV')
+  fi
+}
 
 # Two at a time would stop and start the containers of each other. The system lets go of this folder as soon as
 # the script ends, however that happens.
@@ -57,7 +67,9 @@ be_the_only_one() {
 }
 
 # What is started here may outlive the script, and then it must not keep the folder.
-docker() { command docker "$@" 9<&-; }
+docker() {
+  if [[ ${#APART[@]} -eq 0 ]]; then command docker "$@" 9<&-; else "${APART[@]}" docker "$@" 9<&-; fi
+}
 
 begin_work() {
   be_the_only_one

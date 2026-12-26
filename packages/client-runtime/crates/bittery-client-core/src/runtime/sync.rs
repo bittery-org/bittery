@@ -23,12 +23,15 @@ use crate::{
         VaultAttachmentResponse, VaultMemberResponse, VaultRole, VaultType,
     },
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 
 const MAX_BOOTSTRAP_PAGES: usize = 4_096;
 
 const PHASES: [&str; 2] = ["vaults", "items"];
+
+/// More of them in one page of changes take longer than everything in its few pages.
+const MOST_SINGLE_ITEMS: usize = 40;
 
 /// Everything the Server has for this Account, read in pages that belong together.
 #[derive(Default)]
@@ -358,13 +361,13 @@ impl Runtime {
     async fn catch_up(&self, link: &Link<'_>, before: &AccountState) -> Result<Fetched, Failure> {
         let account_id = &link.scope.account_id;
         let changes = self.fetch_changes(link, &before.cursor).await?;
-        let vaults = match changes.requires_full_refresh {
+        let starts_again = changes.requires_full_refresh || names_too_much(&changes);
+        let vaults = match starts_again {
             false if concerns_vaults(&changes) => Some(self.fetch_vaults(link).await?),
             _ => None,
         };
         let has_other_vaults = vaults.as_ref().is_some_and(|it| !before.has_vaults(it));
-        let has_imported = changes.events.iter().any(is_import);
-        if changes.requires_full_refresh || has_other_vaults || has_imported {
+        if starts_again || has_other_vaults {
             self.require_authority_refresh(account_id).await?;
             return Ok(Fetched::StartAgain);
         }
@@ -536,9 +539,14 @@ fn changes_the_policy(event: &crate::server_contract::SyncEventResponse) -> bool
     event.r#type == SyncEventType::TravelModeUpdated
 }
 
-/// An Import is one change of its Vault, and no event names its Items.
-fn is_import(event: &crate::server_contract::SyncEventResponse) -> bool {
-    event.r#type == SyncEventType::ItemsImported
+/// Whether everything is here sooner than one Item after the other. An Import is one change of its Vault,
+/// and no event names its Items, so even a small one brings everything.
+fn names_too_much(changes: &SyncChangesResponse) -> bool {
+    let events = changes.events.iter();
+    let items = events.filter(|event| event.entity_type == SyncEntityType::Item);
+    let items: HashSet<_> = items.map(|event| &event.entity_id).collect();
+    let mut events = changes.events.iter();
+    items.len() > MOST_SINGLE_ITEMS || events.any(|it| it.r#type == SyncEventType::ItemsImported)
 }
 
 /// Whether anything about a Vault itself changed, such as its name, its key or who is in it.
