@@ -421,7 +421,9 @@ struct EntryTests {
 		private(set) var isTaking = false
 		private var holdsAnswer = false
 		private var holdsFile = false
-		func hold(answer: Bool = false, file: Bool = false) { (holdsAnswer, holdsFile) = (answer, file) }
+		private(set) var isDropping = false
+		private var holdsDrop = false
+		func hold(answer: Bool = false, file: Bool = false, drop: Bool = false) { (holdsAnswer, holdsFile, holdsDrop) = (answer, file, drop) }
 
 		func request(_: RuntimeRequest, file: Int32) async -> RuntimeOutcome {
 			close(file)
@@ -442,7 +444,10 @@ struct EntryTests {
 			}
 			switch request {
 			case .keepDraft(_, let content, let place, let vaultId): draft = FormDraft(content: content, place: place, vaultId: vaultId)
-			case .dropDraft: draft = nil
+			case .dropDraft:
+				isDropping = true
+				while holdsDrop { try? await Task.sleep(for: .milliseconds(5)) }
+				draft = nil
 			case .recordActivity("lena"):
 				uses += 1
 				return .succeeded(.activityRecorded)
@@ -561,6 +566,28 @@ struct EntryTests {
 		#expect(await saving.value == "shop")
 		await model.keep()
 		#expect(await core.draft == nil)
+	}
+
+	/// `Life` tells Core that somebody has left as soon as this has ended, and then nothing can drop it any more.
+	@Test(.timeLimit(.minutes(1))) func whoeverLeavesRightAfterSavingWaitsUntilTheDraftIsGone() async {
+		let core = KeepingCore()
+		let model = EntryModel(core: core, accountId: "lena", messages: Messages(), draft: EntryDraft(category: .login, vaultId: "privat"))
+		model.write(.title, "Shop")
+		await model.keep()
+		await core.hold(drop: true)
+		let saving = Task { await model.save() }
+		while await !core.isDropping { await Task.yield() }
+		var hasLeft = false
+		let leaving = Task {
+			await model.keep()
+			hasLeft = true
+		}
+		try? await Task.sleep(for: .milliseconds(50))
+		#expect(!hasLeft)
+		await core.hold()
+		await leaving.value
+		#expect(await core.draft == nil)
+		#expect(await saving.value == "shop")
 	}
 
 	/// Whatever happened to the Item meanwhile, the form belongs to the version that somebody saw.

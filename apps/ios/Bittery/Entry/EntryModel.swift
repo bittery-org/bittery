@@ -58,20 +58,27 @@ final class EntryModel {
 	}
 
 	/// A Lock can come at any time, and then this is what is left of the form. Also while it is being saved: a Lock ends a
-	/// file on its way, and the text comes after it.
+	/// file on its way, and the text comes after it. When this ends, nothing is under way any more that concerns the draft.
 	func keep() async {
-		if isTaken || left != nil || isClosed { return }
-		guard isChanged else { return await drop() }
+		var isWritten = false
+		await inTurn { [self] in isWritten = await keepNow() }
+		// The keyboard has a window of its own, and nobody sees a touch there.
+		if isWritten, !isSaving { _ = await core.request(.recordActivity(accountId: accountId)) }
+	}
+
+	/// Answers whether somebody has written something since the last time.
+	private func keepNow() async -> Bool {
+		if left != nil || isClosed { return false }
+		if isTaken || !isChanged {
+			await dropNow()
+			return false
+		}
 		let form = KeptForm(draft: draft.kept, asShown: edits?.editGuard, lacksFiles: lacksFiles || areFilesChanged)
-		guard form != kept, let content = form.content else { return }
+		guard form != kept, let content = form.content else { return false }
 		let place: DraftPlace = edits.map { .item(itemId: $0.itemId) } ?? .new(category: draft.category)
 		let request = RuntimeRequest.keepDraft(accountId: accountId, content: content, place: place, vaultId: draft.vaultId)
-		await inTurn { [self] in
-			if !isClosed, !isTaken, case .succeeded = await core.request(request) { kept = form }
-		}
-		if isSaving { return }
-		// The keyboard has a window of its own, and nobody sees a touch there.
-		_ = await core.request(.recordActivity(accountId: accountId))
+		if case .succeeded = await core.request(request) { kept = form }
+		return true
 	}
 
 	func close() async {
@@ -84,8 +91,7 @@ final class EntryModel {
 
 	private func dropNow() async {
 		if kept == nil { return }
-		kept = nil
-		_ = await core.request(.dropDraft(accountId: accountId))
+		if case .succeeded = await core.request(.dropDraft(accountId: accountId)) { kept = nil }
 	}
 
 	/// Gives Core all that somebody wrote. Nobody keeps a draft meanwhile, or it would come back although it is saved.
