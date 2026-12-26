@@ -139,8 +139,9 @@ struct RawHttpResponse {
 }
 // Authentication is all-or-nothing. These maintainer-approved aggregate bounds cover the initial
 // Finish-login page and every cursor page so a hostile Server cannot grow unique cursors forever.
+// Keys that are wrapped for a public key reach the bytes first, at about 17,000 Vaults.
 const MAX_AUTH_VAULT_KEYS: usize = 21_000;
-const MAX_AUTH_VAULT_KEY_BYTES: usize = 48 * 1024 * 1024;
+const MAX_AUTH_VAULT_KEY_BYTES: usize = 32 * 1024 * 1024;
 
 #[doc(hidden)]
 #[derive(Clone, Copy, Debug)]
@@ -2966,14 +2967,7 @@ mod tests {
     #[test]
     fn aggregate_vault_key_count_and_serialized_bytes_are_exact_and_all_or_nothing() {
         assert_eq!(MAX_AUTH_VAULT_KEYS, 21_000);
-        assert_eq!(MAX_AUTH_VAULT_KEY_BYTES, 48 * 1024 * 1024);
-
-        // All of them fit if each is wrapped for a public key, which is the longer form.
-        let id = bittery_crypto_core::generate_uuid();
-        let mut longest = contract_vault_key(&id, &"k".repeat(1565));
-        longest.vault_name = "n".repeat(200);
-        let longest = serde_json::to_vec(&longest).unwrap().len();
-        assert!(longest * MAX_AUTH_VAULT_KEYS <= MAX_AUTH_VAULT_KEY_BYTES);
+        assert_eq!(MAX_AUTH_VAULT_KEY_BYTES, 32 * 1024 * 1024);
 
         let first = contract_vault_key("one", "wrapped-one");
         let second = contract_vault_key("two", "wrapped-two");
