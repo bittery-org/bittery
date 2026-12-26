@@ -163,6 +163,11 @@ impl Runtime {
                 if !keep_what_is_newer_here(state, before, fetched, keys) {
                     return Ok(false);
                 }
+                // What was confirmed since the first of these pages is still to come.
+                let is_later = |id: &String| state.items.get(id) != before.items.get(id);
+                state
+                    .unread
+                    .retain(|id| !before.unread.contains(id) || is_later(id));
                 state.replace_cache(vaults, items, refresh.cursor.clone());
                 self.seal_waiting_work_again(state, keys);
                 self.settle_equal_versions(state, keys);
@@ -364,6 +369,10 @@ impl Runtime {
             return Ok(Fetched::StartAgain);
         }
         if changes.events.is_empty() && !changes.has_more {
+            if !before.unread.is_empty() {
+                self.require_authority_refresh(account_id).await?;
+                return Ok(Fetched::StartAgain);
+            }
             return Ok(Fetched::Everything);
         }
         let next = place(&changes.cursor);
@@ -421,6 +430,12 @@ impl Runtime {
                 }
                 self.settle_equal_versions(state, keys);
                 state.cursor = next.clone();
+                for event in &changes.events {
+                    state.unread.remove(&event.entity_id);
+                }
+                // What was confirmed while this answer was on its way is not missing in it.
+                let is_missing = before.unread.iter().any(|id| state.unread.contains(id));
+                state.needs_refresh |= is_missing && !changes.has_more;
                 let is_complete = !changes.has_more && !state.needs_refresh;
                 if is_complete {
                     state.complete_at_ms = Some(now_ms);
