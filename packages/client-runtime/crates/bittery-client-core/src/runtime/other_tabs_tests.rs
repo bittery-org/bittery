@@ -443,3 +443,32 @@ async fn nobody_gets_the_items_again_while_they_are_the_same() {
     second.recheck().await;
     assert!(first.item_frames() > frames.0 && second.item_frames() > frames.1);
 }
+
+/// The Server takes along what is created during a journey, so a new Vault has to be there before it.
+#[tokio::test]
+async fn a_journey_sees_the_new_vault_of_another_tab() {
+    let (first, second) = two_tabs().await;
+    first.server.state().offline = true;
+    let new_vault = RuntimeRequest::CreateVault {
+        account_id: account(),
+        name: "Diary".into(),
+        vault_type: crate::CreateVaultType::Personal,
+        icon: "lock".into(),
+        short_form: None,
+        color: None,
+    };
+    first.request(new_vault).await.unwrap();
+    first.server.state().offline = false;
+
+    let enable = RuntimeRequest::EnableTravelMode {
+        account_id: account(),
+        staying_vault_ids: vec![VAULT.into()],
+    };
+    second.request(enable).await.unwrap();
+
+    first.wait_a_while().await;
+    second.wait_a_while().await;
+    for tab in [&first, &second] {
+        assert_eq!(tab.vault_ids(), [VAULT]);
+    }
+}
