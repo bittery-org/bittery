@@ -155,10 +155,10 @@ pub(crate) async fn grant(
     let attachment_id = generate_resource_id("attachment");
     // Signing may await the provider, so the lease starts after it.
     let now = OffsetDateTime::now_utc();
-    query("INSERT INTO pending_attachment_upload (id,attachment_id,vault_id,item_id,storage_key,file_size,storage_size,content_type,created_by,expires_at,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)")
+    query("INSERT INTO pending_attachment_upload (id,attachment_id,vault_id,item_id,storage_key,file_size,storage_size,created_by,expires_at,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)")
         .bind(generate_resource_id("attachment_pending")).bind(&attachment_id)
         .bind(&scope.item.vault_id).bind(&input.item_id).bind(&key).bind(input.file_size).bind(size)
-        .bind(&input.content_type).bind(user_id).bind(now + lifetime).bind(now)
+        .bind(user_id).bind(now + lifetime).bind(now)
         .execute(&mut *scope.transaction).await
         .map_err(|e| database_error(e, "Failed to retain Attachment reservation"))?;
     scope

@@ -85,11 +85,10 @@ async fn time_based_pruning_deletes_only_expired_database_rows() {
             ("session_jobs_live", now + Duration::hours(1)),
         ] {
             query(
-                "INSERT INTO session (id, expires_at, updated_at, user_id) VALUES ($1, $2, $3, $4)",
+                "INSERT INTO session (id, expires_at, user_id) VALUES ($1, $2, $3)",
             )
             .bind(id)
             .bind(expires_at)
-            .bind(now)
             .bind("user_jobs_pruning")
             .execute(&app.pool)
             .await
@@ -217,7 +216,7 @@ async fn pending_attachment_cleanup_deletes_expired_reservations_and_storage_obj
             ),
         ] {
             query(
-                "INSERT INTO pending_attachment_upload (id, vault_id, item_id, storage_key, file_size, storage_size, content_type, created_by, expires_at, consumed_at, attachment_id) VALUES ($1, $2, $3, $4, 1, 1, 'text/plain', $5, $6, $7, $8)",
+                "INSERT INTO pending_attachment_upload (id, vault_id, item_id, storage_key, file_size, storage_size, created_by, expires_at, consumed_at, attachment_id) VALUES ($1, $2, $3, $4, 1, 1, $5, $6, $7, $8)",
             )
             .bind(id)
             .bind("vault_jobs_attachment")

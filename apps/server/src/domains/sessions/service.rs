@@ -187,7 +187,6 @@ async fn store_session(
 				id,
 				expires_at,
 				created_at,
-				updated_at,
 				ip_address,
 				device_name,
 				platform,
@@ -201,7 +200,7 @@ async fn store_session(
 				client_tab,
 				password_proved_at
 			) VALUES (
-				$1, $2, $3, $3, $4, $5, $6, $7, $8, $9, $10, $11, $3, $12, $13, $14
+				$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $3, $12, $13, $14
 			)
 			"#,
     )
@@ -362,7 +361,7 @@ impl SessionService {
         let issued_at = OffsetDateTime::now_utc();
         let expires_at = issued_at + session_duration_for_platform(&current_session.platform);
         let renewed = query(
-            "UPDATE session SET id = $1, expires_at = $2, created_at = $3, updated_at = $3, last_active_at = $3, replaced_id = $4, replaced_id_expires_at = CASE WHEN replaced_id = $4 THEN replaced_id_expires_at ELSE $5 END WHERE id = $6 AND expires_at > NOW()",
+            "UPDATE session SET id = $1, expires_at = $2, created_at = $3, last_active_at = $3, replaced_id = $4, replaced_id_expires_at = CASE WHEN replaced_id = $4 THEN replaced_id_expires_at ELSE $5 END WHERE id = $6 AND expires_at > NOW()",
         )
         .bind(&session_id)
         .bind(expires_at)

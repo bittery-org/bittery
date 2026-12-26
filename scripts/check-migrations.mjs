@@ -19,6 +19,8 @@ import { resolve } from "node:path";
 // Without a baseRef only check 1 runs (nothing to diff against).
 
 const MIGRATIONS_DIR = "apps/server/migrations";
+// The Server opens no database from before it, so nothing older can be in use.
+const FIRST = "20261226000000";
 const baseRef = process.argv[2];
 const errors = [];
 
@@ -61,7 +63,7 @@ if (baseRef) {
 
 	for (const line of changed) {
 		const [status, path] = line.split("\t");
-		if (status === "A") {
+		if (status === "A" || path.slice(MIGRATIONS_DIR.length + 1) < FIRST) {
 			continue;
 		}
 		const verb = status.startsWith("D") ? "deleted" : "modified";
