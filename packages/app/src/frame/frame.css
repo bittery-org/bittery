@@ -249,3 +249,14 @@
 		display: none;
 	}
 }
+
+/* An open card fills the phone, so nobody can reach or hear what it covers, once it has grown over it. */
+@media (width <= 44rem) {
+	:root:has([data-card]) .app-frame {
+		visibility: hidden;
+		transition: visibility 0s var(--transition-duration-slow);
+	}
+	:is([data-card], .card-ghost) {
+		visibility: visible;
+	}
+}

@@ -317,7 +317,8 @@ export function signingIn(page: Page, helper: Page) {
 		signIn: async (password: string, host = "kornblume") => {
 			await page.goto(`http://${host}.localhost:${port}/login`);
 			await page.fill("[name=user]", "mira@example.com");
-			await page.fill("[name=password]", password);
+			// Only what somebody types leads to a question.
+			await page.locator("[name=password]").pressSequentially(password);
 			await page.keyboard.press("Escape");
 			await page.click("button");
 			await page.waitForURL("**/session**");
@@ -325,16 +326,17 @@ export function signingIn(page: Page, helper: Page) {
 		answer: async (name: string) => {
 			await expect.poll(() => card() !== undefined).toBe(true);
 			const button = card()?.getByRole("button", { name, exact: true });
-			await button?.hover();
+			if (!button) throw new Error(`Nothing asks for "${name}".`);
+			await button.hover();
 			await page.waitForTimeout(800);
-			await button?.click();
+			await button.click();
 		},
 		/** The names and passwords of the logins that are called like this. */
 		saved: async (title = "Kornblume") =>
 			helper.evaluate(
 				async ({ accountId, title }) => {
 					const items = window.client.items(accountId).getSnapshot();
-					if (items.state !== "ready") return [];
+					if (items.state !== "ready") return "not loaded";
 					return items.value.items.flatMap(({ data, deletedAt }) =>
 						data.category === "login" && data.data.title === title && !deletedAt
 							? [[data.data.username, data.data.password]]

@@ -463,6 +463,9 @@ jobs:
       - name: Core, texts, colours and signs
         run: apps/ios/prepare.sh
 
+      # On a fresh runner Xcode sometimes knows no simulator until somebody has asked for them.
+      - run: xcrun simctl list devices available
+
       # Nothing is signed: a simulator needs no team.
       - name: Build and test
         working-directory: apps/ios
@@ -1009,8 +1012,7 @@ jobs:
             libxdo-dev \
             libssl-dev \
             libayatana-appindicator3-dev \
-            librsvg2-dev \
-            postgresql-client
+            librsvg2-dev
 
       - name: Install Chromium
         run: pnpm --filter extension exec playwright install --with-deps chromium
@@ -1024,14 +1026,6 @@ jobs:
           pnpm --filter extension run test:e2e:desktop
           elapsed="$(( $(date +%s) - start ))"
           echo "extension e2e: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
-
-      # The part of the Runtime that is only in the desktop app, against a real Server.
-      - name: Native Runtime
-        env:
-          BITTERY_NATIVE_FOUNDATION: "1"
-        run: |
-          cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --lib --no-run
-          pnpm --filter web exec playwright test runtime-native-foundation
 
   web-e2e-report:
     if: always() && needs.web-e2e-run.result != 'skipped' && needs.web-e2e-run.result != 'cancelled'

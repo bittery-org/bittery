@@ -22,12 +22,6 @@ export {
 	useRuntimeWritableVaults,
 } from "./hooks";
 export { useAccountPresentationState } from "./presentation/use-account-presentation-state";
-export { useAvailableTags } from "./presentation/use-available-tags";
-export {
-	useItemCounts,
-	type VaultItemCounts,
-} from "./presentation/use-item-counts";
-export { useItemListFilters } from "./presentation/use-item-list-filters";
 export { useRuntimeAccountIdentity } from "./presentation/use-runtime-account-identity";
 export { useRuntimeCurrentUser } from "./presentation/use-runtime-current-user";
 export {

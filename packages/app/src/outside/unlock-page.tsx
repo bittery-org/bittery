@@ -295,7 +295,14 @@ export function UnlockPage({
 									<MenuContent align="center">
 										<OtherAccounts
 											onAdd={onAddAccount}
-											onChoose={(choose) => choose()}
+											onChoose={(choose) => {
+												choose();
+												// Nobody has to open that one any more.
+												if (
+													runtime.session().getSnapshot().state === "unlocked"
+												)
+													onOpen?.();
+											}}
 										/>
 										<MenuSeparator />
 										<MenuItem onClick={() => setIsLeaving(true)} isDangerous>

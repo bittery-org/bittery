@@ -35,8 +35,6 @@ export interface WebClientRuntimeDeps {
 	 * entry, and a test passes an in-process double through the same seam.
 	 */
 	createWorker: () => SharedWorkerHandle;
-	/** Overrides the platform-storage reverse RPC. Tests use it; production does not. */
-	handleHostRequest?: (payload: unknown) => Promise<unknown>;
 }
 
 export interface WebClientRuntime {
@@ -52,8 +50,6 @@ export function createWebClientRuntime(
 ): WebClientRuntime {
 	const platformStorage = new WebPlatformStorageHost();
 	const http = new WebHttpTransportExecutor();
-	const fallbackHostRequest =
-		deps.handleHostRequest ?? platformStorage.invoke.bind(platformStorage);
 	// A new Worker of the same page is still the same tab.
 	let claiming: Promise<string | undefined> | undefined;
 	let tab: string | undefined;
@@ -73,12 +69,10 @@ export function createWebClientRuntime(
 				});
 				return claiming;
 			}
-			return fallbackHostRequest(payload);
+			return platformStorage.invoke(payload);
 		},
 	});
-	const runtime = createWorkerRuntime(workerOwner.channel("runtime"), () =>
-		workerOwner.close(),
-	);
+	const runtime = createWorkerRuntime(workerOwner);
 	return {
 		workerOwner,
 		runtime,

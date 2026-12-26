@@ -12,8 +12,3 @@ export interface LocaleStorageAdapter {
 	getItem(key: string): string | null | Promise<string | null>;
 	setItem(key: string, value: string): void | Promise<void>;
 }
-
-export interface LocaleEnvironmentAdapter {
-	getBrowserLocale(): string | null | undefined;
-	applyLocale?(locale: AppLocale): void;
-}

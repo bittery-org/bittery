@@ -170,13 +170,15 @@ function MainCode({ item }: { item: SharedItemPayload }) {
 				{code && <CodeRing period={item.totpPeriod} />}
 			</span>
 			<div className="flex min-h-9 items-center gap-2 font-semibold text-[1.875rem] leading-9 tabular-nums tracking-key">
-				{code ? (
-					code.map((half, at) => <span key={at === 0 ? "a" : "b"}>{half}</span>)
-				) : (
-					<span className="font-normal text-row text-danger-ink">
-						{m.item_code_broken()}
-					</span>
-				)}
+				{code
+					? code.map((half, at) => (
+							<span key={at === 0 ? "a" : "b"}>{half}</span>
+						))
+					: code === null && (
+							<span className="font-normal text-row text-danger-ink">
+								{m.item_code_broken()}
+							</span>
+						)}
 			</div>
 			{code && (
 				<CopyButton

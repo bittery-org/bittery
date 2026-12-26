@@ -15,7 +15,7 @@ import {
 } from "@playwright/test";
 import { E2E_DOOR_KEY } from "../../../web/tests/fixtures/door";
 import { browserData, buildDesktopApp, DesktopApp } from "./desktop-app";
-import { startServer } from "./extension";
+import { addLogin, startServer } from "./extension";
 import { BUILT_EXTENSION } from "./vite.config";
 import { openWebsite, type Website } from "./website";
 
@@ -227,34 +227,68 @@ test("the list at a field opens with a finger, and a website cannot do that", as
 test("the extension closes with the app, and opens with the next one", async () => {
 	const page = await openWindow();
 	await expectSession(page, "unlocked");
+	await addLogin(page, {
+		title: "Bakery",
+		url: "https://bakery.example",
+		username: "frieda",
+	});
+	// The app hears of it from the Server and keeps it in its files.
+	await expect
+		.poll(() => {
+			app.tell("read");
+			return app.said;
+		})
+		.toContain("read: Bakery");
 	await app.kill();
 	await expectSession(page, "locked");
 	await expect(page.getByPlaceholder("Master password")).toBeVisible();
 
 	app = start();
 	await expectApp("ready");
+	expect(app.said).toContain("stored: Bakery");
 	await expectSession(page, "unlocked");
 
-	// Chrome ends the service worker, and with it the connection.
+	// Chrome ends the service worker, and with it the connection. It is back so soon that asking now and then
+	// could miss that the extension was locked.
+	const states = await page.evaluateHandle(() => {
+		const session = window.client.session();
+		const all: string[] = [];
+		session.subscribe(() => all.push(session.getSnapshot().state));
+		return all;
+	});
 	const devtools = await browser.newCDPSession(page);
 	await devtools.send("ServiceWorker.enable");
 	await devtools.send("ServiceWorker.stopAllWorkers");
-	const states: string[] = [];
 	await expect
-		.poll(async () => {
-			states.push(await session(page));
-			return states.includes("locked") && states.at(-1) === "unlocked";
-		})
+		.poll(() =>
+			states.evaluate(
+				(all) => all.includes("locked") && all.at(-1) === "unlocked",
+			),
+		)
 		.toBe(true);
 	await page.close();
 });
 
-test("a browser that has just started follows the app by itself", async () => {
+/** The document that runs the Runtime. Each one that is opened has another id. */
+const runtimeDocument = (page: Page) =>
+	page.evaluate(async () => {
+		const [document] = await chrome.runtime.getContexts({
+			contextTypes: [chrome.runtime.ContextType.OFFSCREEN_DOCUMENT],
+		});
+		return document?.contextId;
+	});
+
+test("a Runtime that has just started follows the app by itself", async () => {
 	const page = await openWindow();
+	await expectSession(page, "unlocked");
+	const before = await runtimeDocument(page);
+	expect(before).toBeDefined();
+	// The window goes with it, so nobody may be left to say that it is closed.
 	await page.evaluate(() => chrome.offscreen.closeDocument()).catch(() => {});
 	await page.close().catch(() => {});
 	const next = await openWindow();
 	await expectSession(next, "unlocked");
+	expect(await runtimeDocument(next)).not.toBe(before);
 	await expect(next.getByPlaceholder("Master password")).toHaveCount(0);
 	await next.close();
 });

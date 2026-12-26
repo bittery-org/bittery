@@ -27,21 +27,21 @@ afterEach(() => {
 	page.search = {};
 });
 
-function Search() {
+function Search({ query = "bakery" }: { query?: string }) {
 	const input = useRef<HTMLInputElement>(null);
 	const keys = useRef(null);
 	return (
 		<>
 			<SearchLine
 				input={input}
-				query="bakery"
+				query={query}
 				onChange={() => {}}
 				keys={keys}
 				vaultName={undefined}
 				onDown={() => {}}
 			/>
 			<SearchResults
-				query="bakery"
+				query={query}
 				vaultId={undefined}
 				keys={keys}
 				field={input}
@@ -52,8 +52,14 @@ function Search() {
 	);
 }
 
-type Account = Awaited<ReturnType<typeof openAccounts>>;
-const show = (account: Account) =>
+/** The page of a search in one Account with these Items. */
+async function search(
+	query: string,
+	items: Parameters<Account["show"]>[1],
+	vaults = [vault("Home")],
+) {
+	const account = await openAccounts("mine");
+	await account.show(vaults, items);
 	account.render(
 		<PlatformProvider platform={{} as never}>
 			<ItemsProvider>
@@ -63,7 +69,7 @@ const show = (account: Account) =>
 							<FrameContext.Provider
 								value={{ focusSearch() {}, newVault() {}, invite() {} }}
 							>
-								<Search />
+								<Search query={query} />
 							</FrameContext.Provider>
 						</ItemActionsProvider>
 					</VaultKeyTalkProvider>
@@ -71,19 +77,20 @@ const show = (account: Account) =>
 			</ItemsProvider>
 		</PlatformProvider>,
 	);
+	await act(() => new Promise((done) => setTimeout(done, 80)));
+	return account;
+}
+type Account = Awaited<ReturnType<typeof openAccounts>>;
 
 test("a screen reader hears how many there are, and which one is marked", async () => {
-	const account = await openAccounts("mine");
-	await account.show(
-		[vault("Home")],
+	const account = await search(
+		"bakery",
 		Array.from({ length: 1200 }, (_, index) =>
 			login(`Bakery ${index}`, "Home"),
 		),
 	);
-	show(account);
-	await act(() => new Promise((done) => setTimeout(done, 80)));
 	expect(document.querySelector("[aria-live]")?.textContent).toBe(
-		"1,200 items found, the first 60 are shown",
+		"1,200 items found, showing the first 60",
 	);
 
 	const field = screen.getByRole("combobox");
@@ -102,18 +109,56 @@ test("a screen reader hears how many there are, and which one is marked", async 
 	await account.runtime.close();
 });
 
+/** The keys below the hits, with what they are for: "Ctrl+CUsername". */
+const hints = () =>
+	[...screen.getByTestId("search-keys").children].map(
+		({ textContent }) => textContent,
+	);
+const down = () =>
+	act(async () =>
+		fireEvent.keyDown(screen.getByRole("combobox"), { key: "ArrowDown" }),
+	);
+
+test("the keys say what they really copy of the marked hit", async () => {
+	const card = {
+		...login("Bakery card", "Home"),
+		data: {
+			category: "credit-card" as const,
+			data: { title: "Bakery card", cardNumber: "4111", cvv: "123" },
+		},
+	};
+	const account = await search("bakery", [
+		login("Bakery", "Home", { password: "one" }),
+		card as never,
+	]);
+	expect(hints()).toContain("Ctrl+CPassword");
+	expect(hints().join()).not.toContain("Username");
+	await down();
+	expect(hints()).toContain("Ctrl+CCard number");
+	expect(hints()).toContain("Ctrl+Shift+CSecurity code");
+	await account.runtime.close();
+});
+
+test("a hit that holds no value offers none to copy", async () => {
+	const account = await search(
+		"bakery",
+		[login("Something", "Bakery", { username: "ada", password: "one" })],
+		[vault("Bakery")],
+	);
+	expect(hints().join()).not.toContain("Ctrl");
+	await account.runtime.close();
+});
+
 test("nothing out of the Trash of a Vault that somebody only reads is offered to them", async () => {
-	const account = await openAccounts("mine");
 	const trashed = (id: string, vaultId: string) => ({
 		...login(id, vaultId),
 		deletedAt: "2026-01-02",
 	});
-	await account.show(
-		[vault("Home"), vault("Office", { role: "read-only" })],
+	const account = await search(
+		"bakery",
 		[trashed("Old bakery", "Home"), trashed("Other bakery", "Office")],
+		[vault("Home"), vault("Office", { role: "read-only" })],
 	);
-	show(account);
-	await account.settled();
 	expect(screen.getAllByText("Restore")).toHaveLength(1);
 	expect(document.body.textContent).toContain("Old bakery");
 	expect(document.body.textContent).not.toContain("Other bakery");
@@ -121,11 +166,8 @@ test("nothing out of the Trash of a Vault that somebody only reads is offered to
 });
 
 test("a new Item is in sight, whatever somebody was looking for when they made it", async () => {
-	const account = await openAccounts("mine");
 	const items = [login("Bakery", "Home"), login("Cinema", "Home")];
-	await account.show([vault("Home")], items);
-	show(account);
-	await account.settled();
+	const account = await search("bakery", items);
 	for (const [itemId, times] of [
 		["Bakery", 0],
 		["Cinema", 1],
@@ -139,12 +181,9 @@ test("a new Item is in sight, whatever somebody was looking for when they made i
 });
 
 test("whoever searches while an Item is open keeps the search, although the card closes a moment later", async () => {
-	const account = await openAccounts("mine");
 	const items = [login("Bakery", "Home"), login("Cinema", "Home")];
-	await account.show([vault("Home")], items);
 	page.search = { itemId: "Cinema" };
-	show(account);
-	await account.settled();
+	const account = await search("bakery", items);
 	expect(left).not.toHaveBeenCalled();
 	// What opens after that is something new.
 	for (const search of [{}, { itemId: "Cinema" }]) {

@@ -41,8 +41,8 @@ interface Settings {
 	/** What the open card shows, if that is not what it shows first. */
 	view: string | undefined;
 	turnTo: (view: string | undefined) => void;
-	/** Opens the kit with this sheet, after a change that ended the old one. */
-	openNewSheet: (sheet: NewSheet) => void;
+	/** Opens the kit after a change that ended the old one. `null` if its new sheet could not be made. */
+	openNewSheet: (sheet: NewSheet | null) => void;
 	/** Until the card of the kit has taken it over. */
 	newSheet: RefObject<NewSheet | null>;
 }

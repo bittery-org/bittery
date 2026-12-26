@@ -8,7 +8,6 @@ import {
 	useRuntimeClient,
 	useRuntimeSession,
 } from "@bittery/client-runtime/react";
-import { formatDate } from "@bittery/i18n/format/browser";
 import { useI18n } from "@bittery/i18n/react";
 import { Avatar, Button, toast } from "@bittery/ui";
 import {
@@ -22,6 +21,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { useAnswerInvitation } from "../runtime/use-answer-invitation";
+import { lastDayOf } from "../team/last-day";
 import { useAccountServer } from "./account-server";
 import { LeaveAccountQuestion } from "./leave-account-question";
 import { MessagePage } from "./message-page";
@@ -206,10 +206,7 @@ export function InvitationPage({ token }: { token: string }) {
 			</QuietLinks>
 			<SmallPrint>
 				{m.invite_until({
-					date: formatDate(new Date(invitation.expiresAt), {
-						day: "numeric",
-						month: "long",
-					}),
+					date: lastDayOf(invitation),
 				})}
 			</SmallPrint>
 		</OutsidePage>

@@ -1,6 +1,6 @@
 import { Tooltip } from "@base-ui/react/tooltip";
 import type { ReactElement } from "react";
-import { shortcutText } from "./shortcut";
+import { shortcutText, spokenShortcut } from "./shortcut";
 
 interface Tip {
 	text: string;
@@ -26,6 +26,7 @@ export function WithTip({
 			handle={tips}
 			payload={{ text, keys }}
 			delay={atOnce ? 0 : 500}
+			aria-keyshortcuts={keys && spokenShortcut(keys)}
 			render={children}
 		/>
 	);

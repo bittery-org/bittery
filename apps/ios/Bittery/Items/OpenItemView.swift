@@ -46,12 +46,12 @@ struct OpenItemView: View {
 				VStack(alignment: .leading, spacing: 0) {
 					ItemHead(item: item.listed, page: item.page, vault: vaults.first { $0.vaultId == item.listed.vaultId })
 					if let mark = item.content.unsaved { UnsavedNote(mark: mark, vaults: vaults, model: unsaved).padding(.top, 16) }
-					if item.content.ownVersion != nil { VersionQuestion(item: item, model: model, isShown: isShown).padding(.top, 16) }
-					SignInSteps(item: item, model: model, isShown: isShown).padding(.top, 20)
+					if item.content.ownVersion != nil { VersionQuestion(item: item, model: model, isShown: shown.contains(VersionQuestion.secrets)).padding(.top, 16) }
+					SignInSteps(item: item, model: model, shown: shown).padding(.top, 20)
 					if item.content.unsaved == nil, item.content.ownVersion == nil {
 						PasswordHint(security: security, itemId: item.listed.itemId, onChange: onNewPassword)
 					}
-					ItemValues(item: item, model: model, isShown: isShown, messages: messages).padding(.top, 12)
+					ItemValues(item: item, model: model, shown: shown, messages: messages).padding(.top, 12)
 					foot(item.content)
 				}
 				.padding(.horizontal, 20)
@@ -135,7 +135,7 @@ struct OpenItemView: View {
 	}
 
 	/// While somebody records the screen or shows it elsewhere, secrets stay hidden.
-	private var isShown: Bool { model.isShown && !isCaptured }
+	private var shown: Set<String> { isCaptured ? [] : model.shown }
 
 	@ToolbarContentBuilder private var tools: some ToolbarContent {
 		ToolbarItemGroup(placement: .topBarTrailing) {

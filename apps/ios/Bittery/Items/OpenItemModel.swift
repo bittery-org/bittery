@@ -9,7 +9,8 @@ final class OpenItemModel {
 	private(set) var code: String?
 	private(set) var isCodeBroken = false
 	/// Counts until the page closes.
-	var isShown = false
+	/// Which of the hidden values somebody looks at, each by a name of its own.
+	private(set) var shown: Set<String> = []
 	let itemId: String
 	private let core: any CoreClient
 	private let accountId: String
@@ -95,7 +96,9 @@ final class OpenItemModel {
 		}
 	}
 
-	private func forget() { (item, code, isShown) = (nil, nil, false) }
+	private func forget() { (item, code, shown) = (nil, nil, []) }
+
+	func toggle(_ name: String) { shown.formSymmetricDifference([name]) }
 }
 
 /// One line below the sign-in: what it is called, and what it says.
