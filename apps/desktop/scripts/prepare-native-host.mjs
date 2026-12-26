@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdirSync } from "node:fs";
+import { cpSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -42,4 +42,12 @@ mkdirSync(bundleResourcesDir, { recursive: true });
 cpSync(
 	join(tauriDir, "target", target, "release", binaryName),
 	join(bundleResourcesDir, binaryName),
+);
+const licenses = join(desktopDir, "../../scripts/licenses.mjs");
+writeFileSync(
+	join(bundleResourcesDir, "licenses.txt"),
+	execFileSync("node", [licenses, "desktop", target], {
+		maxBuffer: 2 ** 30,
+		stdio: ["ignore", "pipe", "inherit"],
+	}),
 );

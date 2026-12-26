@@ -230,9 +230,6 @@ jobs:
         shell: bash
         run: bash packages/crypto/core/build-wasm.sh
 
-      - name: Generate i18n
-        run: pnpm run i18n:generate
-
       # The code of others runs in this step and the next one, so it comes before any secret.
       - name: Build desktop app
         run: pnpm --filter desktop exec tauri build --no-bundle --target ${{ matrix.target }}
@@ -248,8 +245,8 @@ jobs:
             cargo install artifact-signing-cli --version "$SIGNING_CLI_VERSION" --locked
           fi
 
-      # Signing. As long as a secret is missing, the app is built without it, and the release says so.
-      # RELEASING.md names the certificates and secrets.
+      # Signing. Without any of these values the app is not signed, and the release says so. With only some of them
+      # it ends here. RELEASING.md names the certificates and secrets.
       - name: Prepare signing for macOS
         if: runner.os == 'macOS'
         env:
@@ -260,11 +257,11 @@ jobs:
           API_KEY: ${{ secrets.APPLE_API_KEY }}
         run: |
           set -euo pipefail
-          if [ -z "$CERTIFICATE" ]; then
+          if [ -z "$CERTIFICATE$CERTIFICATE_PASSWORD$API_ISSUER$API_KEY_ID$API_KEY" ]; then
             echo "::warning::There is no certificate from Apple. This build is not signed."
             exit 0
           fi
-          : "${CERTIFICATE_PASSWORD:?}" "${API_ISSUER:?}" "${API_KEY_ID:?}" "${API_KEY:?}"
+          : "${CERTIFICATE:?}" "${CERTIFICATE_PASSWORD:?}" "${API_ISSUER:?}" "${API_KEY_ID:?}" "${API_KEY:?}"
           keychain="$RUNNER_TEMP/signing.keychain-db"
           keychain_password="$(openssl rand -hex 32)"
           (
@@ -300,11 +297,11 @@ jobs:
           PROFILE: ${{ vars.WINDOWS_SIGNING_PROFILE }}
         run: |
           set -euo pipefail
-          if [ -z "$AZURE_CLIENT_SECRET" ]; then
+          if [ -z "$AZURE_TENANT_ID$AZURE_CLIENT_ID$AZURE_CLIENT_SECRET$ENDPOINT$ACCOUNT$PROFILE" ]; then
             echo "::warning::There is no access to a certificate for Windows. This build is not signed."
             exit 0
           fi
-          : "${AZURE_TENANT_ID:?}" "${AZURE_CLIENT_ID:?}" "${ENDPOINT:?}" "${ACCOUNT:?}" "${PROFILE:?}"
+          : "${AZURE_TENANT_ID:?}" "${AZURE_CLIENT_ID:?}" "${AZURE_CLIENT_SECRET:?}" "${ENDPOINT:?}" "${ACCOUNT:?}" "${PROFILE:?}"
           {
             echo "AZURE_TENANT_ID=$AZURE_TENANT_ID"
             echo "AZURE_CLIENT_ID=$AZURE_CLIENT_ID"
@@ -405,9 +402,6 @@ jobs:
 
       - name: Build crypto WASM
         run: pnpm run build:crypto-wasm
-
-      - name: Generate i18n
-        run: pnpm run i18n:generate
 
       - name: Build extension
         run: pnpm run build:extension

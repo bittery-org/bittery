@@ -105,8 +105,49 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      # crypto-bindings checks the WASM bindings, because it builds them for everybody.
       - name: Runtime format, lint, tests, and generated contracts
-        run: pnpm --filter @bittery/client-runtime check
+        run: |
+          pnpm --filter @bittery/client-runtime check:rust
+          pnpm --filter @bittery/client-runtime test:generator
+          pnpm --filter @bittery/client-runtime check:contracts
+
+  # Only every week and by hand, and not for a release. On a busy computer with four processors it came close to
+  # its time limit and once beyond. Once it has been green here for a while, it belongs to every pull request.
+  client-runtime-chromium:
+    if: >-
+      github.event_name == 'schedule' ||
+      (github.event_name == 'workflow_dispatch' && !startsWith(github.ref_name, 'release/v'))
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: packages/client-runtime
+          key: chromium
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Runtime in Chromium
+        run: |
+          pnpm --filter @bittery/client-runtime exec playwright install --with-deps chromium
+          pnpm --filter @bittery/client-runtime test:chromium
 
   crypto-bindings:
     name: crypto-bindings-wasm
@@ -458,15 +499,6 @@ jobs:
       - name: API contract generated schema
         run: pnpm --filter @bittery/api-contract run check:generated
 
-      - name: Generate i18n
-        shell: bash
-        run: |
-          set -euo pipefail
-          start="$(date +%s)"
-          pnpm run i18n:generate
-          elapsed="$(( $(date +%s) - start ))"
-          echo "i18n generate: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
-
       - name: Biome
         shell: bash
         run: |
@@ -567,15 +599,6 @@ jobs:
           pnpm install --frozen-lockfile
           elapsed="$(( $(date +%s) - start ))"
           echo "pnpm install: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Generate i18n
-        shell: bash
-        run: |
-          set -euo pipefail
-          start="$(date +%s)"
-          pnpm run i18n:generate
-          elapsed="$(( $(date +%s) - start ))"
-          echo "i18n generate: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Typecheck
         shell: bash
@@ -824,17 +847,6 @@ jobs:
           elapsed="$(( $(date +%s) - start ))"
           echo "pnpm install: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
 
-      # playwright.config.ts generates this on load if it is missing, but doing
-      # it here keeps the cost out of the webServer startup window.
-      - name: Generate i18n
-        shell: bash
-        run: |
-          set -euo pipefail
-          start="$(date +%s)"
-          pnpm run i18n:generate
-          elapsed="$(( $(date +%s) - start ))"
-          echo "i18n generate: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
-
       # e2e-launch.mjs builds these on demand, but it does so inside Playwright's
       # webServer timeout and with both API servers contending for the same cargo
       # target lock. Building once, up front, keeps a cold build in its own step.
@@ -947,13 +959,7 @@ jobs:
           --health-retries 10
     env:
       RUSTC_WRAPPER: sccache
-      # The database is empty while the Server is built.
-      SQLX_OFFLINE: "true"
-      DATABASE_URL: postgresql://postgres:password@localhost:5436/postgres
-      JWT_SECRET: ci-test-secret
-      BITTERY_DOOR_KEY: test-test-test-test-test
-      CORS_ORIGIN: http://localhost:3001
-      WEB_APP_URL: http://localhost:3001
+      E2E_SERVER_BINARIES_READY: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -982,10 +988,6 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      - run: pnpm run i18n:generate
-
-      # playwright.config.ts starts `apps/server`'s dev script inside its
-      # webServer timeout; a cold cargo build does not fit in it.
       - name: Build server binaries
         run: cargo build --locked --manifest-path apps/server/Cargo.toml --bin bittery-server --bin migrate
 
@@ -1000,9 +1002,6 @@ jobs:
             libayatana-appindicator3-dev \
             librsvg2-dev
 
-      - name: Migrate database
-        run: cargo run --locked --manifest-path apps/server/Cargo.toml --bin migrate
-
       - name: Install Chromium
         run: pnpm --filter extension exec playwright install --with-deps chromium
 
@@ -1015,14 +1014,6 @@ jobs:
           pnpm --filter extension run test:e2e:desktop
           elapsed="$(( $(date +%s) - start ))"
           echo "extension e2e: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !cancelled() }}
-        with:
-          name: extension-e2e-report
-          path: apps/extension/playwright-report
-          retention-days: 7
-          if-no-files-found: ignore
 
   web-e2e-report:
     if: always() && needs.web-e2e-run.result != 'skipped' && needs.web-e2e-run.result != 'cancelled'
@@ -1119,21 +1110,8 @@ jobs:
             exit 1
           fi
 
-  # Nothing in CI built a container image; the release workflow was the first
-  # thing to try, which is how an unreachable HEALTHCHECK probe and a corepack
-  # removal in a floating Node base tag both reached a tag before anyone noticed.
-  # Build only - the release workflow is the only place that pushes.
-  #
-  # Deliberately has no `if: github.event_name != 'schedule'` guard, for the same
-  # reason as cargo-deny: the inputs that can break these builds live outside the
-  # repo. `rust:1.100.1-trixie`, `node:26-trixie-slim`, `debian:trixie-slim`,
-  # `nginxinc/nginx-unprivileged:1.31-alpine` and `caddy:alpine` are all floating
-  # tags, and a base image that changes under an untouched Dockerfile is exactly
-  # the failure the corepack break was. No commit triggers it, so only the cron
-  # catches it.
-  #
-  # Same GHA cache scopes as release.yml, so the two workflows warm each other's
-  # layers rather than each paying for a cold Rust build.
+  # The images as a release builds them. What can break them lies partly outside the repository, such as the
+  # packages of Debian, so this also runs every week.
   docker-build:
     runs-on: ${{ matrix.runner }}
     strategy:
@@ -1157,7 +1135,8 @@ jobs:
         with:
           context: .
           file: apps/${{ matrix.name }}/Dockerfile
-          push: false
+          tags: ghcr.io/bittery-org/bittery-${{ matrix.name }}:0.0.0
+          outputs: type=docker,dest=${{ runner.temp }}/${{ matrix.name }}.tar
           cache-from: type=gha,scope=${{ matrix.name }}-${{ runner.arch }}
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}-${{ runner.arch }}
 
@@ -1169,44 +1148,57 @@ jobs:
           elapsed="$(( $(date +%s) - DOCKER_BUILD_START ))"
           echo "docker ${{ matrix.name }} image for ${{ runner.arch }}: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
 
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-${{ matrix.name }}-${{ matrix.runner }}
+          path: ${{ runner.temp }}/${{ matrix.name }}.tar
+          retention-days: 1
+          if-no-files-found: error
+
+  # Both images together, with the files that people get.
+  docker-start:
+    needs: docker-build
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: image-*-${{ matrix.runner }}
+          path: images
+          merge-multiple: true
+
+      - name: Start them and ask the Server
+        run: |
+          for image in images/*.tar; do docker load --input "$image"; done
+          scripts/self-hosting/start.sh 0.0.0
+
   # `docker` is the required status check, but a matrix job reports one context
   # per leg (`docker (server, ., apps/server/Dockerfile)`), so the bare name was
   # never reported and the requirement sat pending on every PR. This job owns
   # that name and survives matrix edits, which the per-leg contexts do not.
   docker:
     if: always()
-    needs: docker-build
+    needs: docker-start
     runs-on: ubuntu-latest
     steps:
-      - name: Check image builds
+      # It is skipped when an image could not be built.
+      - name: Check that the images start
         run: |
-          set -euo pipefail
-          result="${{ needs.docker-build.result }}"
-          if [ "$result" != "success" ]; then
-            echo "docker-build: $result"
-            exit 1
-          fi
+          result="${{ needs.docker-start.result }}"
+          echo "docker-start: $result"
+          [ "$result" = "success" ]
 
-  # The self-hosting Compose stack ships no Dockerfile of its own - it pins
-  # published images - so there is nothing to build, but an interpolation typo or
-  # an unknown key in it breaks every self-hoster who copies the file. `config`
-  # parses and resolves it; the placeholder values satisfy the `${VAR:?}` guards
-  # so the parse is what fails, not a missing variable.
+  # The Compose file, the Caddyfile and ./bittery as people use them, with stand-ins for the two images.
   docker-compose-config:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Validate self-hosted Compose stack
-        shell: bash
-        env:
-          DOMAIN: example.com
-          BITTERY_RELEASE: 0.0.0-ci-validation-only
-          JWT_SECRET: ci-validation-only
-          BITTERY_DOOR_KEY: test-test-test-test-test
-          DB_PASSWORD: ci-validation-only
-        run: docker compose -f deploy/docker/docker-compose.yml config --quiet
 
       - name: Try backup, update and restore
         run: scripts/self-hosting/try.sh
@@ -1252,6 +1244,10 @@ jobs:
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
+
+      # pnpm-workspace.yaml says how to except one.
+      - name: Advisories for npm packages that we ship
+        run: pnpm audit --prod
 
       # cargo-deny shells out to `cargo metadata`, so a toolchain is still
       # needed even though nothing is compiled.
@@ -1304,3 +1300,27 @@ jobs:
           elapsed="$(( $(date +%s) - start ))"
           echo "cargo-deny advisories: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
           exit "$failed"
+
+  # What nobody can repair at once holds no pull request up and no release. It is red here once a week instead.
+  # Dependabot does not understand the names that Silo gives its releases.
+  weekly-look:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Advisories for the tools that we build with
+        run: pnpm audit
+
+      - name: The file storage is the newest one
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          newest="$(gh api repos/pgsty/silo/releases/latest --jq .tag_name)"
+          echo "The newest Silo is $newest"
+          grep -F "image: pgsty/silo:$newest" deploy/docker/docker-compose.yml

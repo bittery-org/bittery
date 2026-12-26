@@ -59,7 +59,7 @@ Then change the release in the template for Railway, see [its README](deploy/rai
 
 ## Signing the desktop app
 
-Without a certificate the workflow still builds the desktop app, and the GitHub Release says for each system that it is not signed. macOS then refuses to open the app at first, and Windows warns before the installer starts. As soon as the secrets below exist, the next release is signed. If only some of a system's secrets exist, or a signature is not valid, the release stops.
+Without a certificate the workflow still builds the desktop app, and the GitHub Release says for each system that it is not signed. macOS then refuses to open the app at first, and Windows warns before the installer starts. As soon as the secrets below exist, the next release is signed. If only some of a system's secrets and variables exist, or a signature is not valid, the release stops.
 
 Enter them in the repository under **Settings, Secrets and variables, Actions**. Never put a certificate or a key into the repository.
 

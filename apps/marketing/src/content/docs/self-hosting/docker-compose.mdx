@@ -184,7 +184,8 @@ Caddy-to-storage may remain HTTP when it is confined to the deployment's private
 
 This writes the database, the files of the `storage` profile and your settings into one file in the folder `backups`.
 Bittery stands still meanwhile, usually for less than a minute. `./bittery update` does the same by itself before it
-changes anything.
+changes anything. If you break it off, Bittery starts again. Only after a power cut in that minute do you have to start it
+yourself, with `docker compose up -d`.
 
 <Callout type="warning">
 The backup holds the secrets of `.env`. Copy it to another computer or disk, to a place that only you can read. A backup
@@ -213,6 +214,9 @@ After any other way, a device that somebody has signed out since the backup is b
 
 This replaces everything on the server with the backup and brings back the release that belongs to it. If anything fails while
 the database is read in, the server stays as it was.
+
+If you have changed something with a `docker-compose.override.yml`, it is part of the backup and comes back with it. If the
+backup has none, but one lies here, the restore stops before it changes anything and says so.
 
 What is newer on a device than in the backup stays there as "not saved", whichever way the database came back, and one click
 saves it again. If somebody has written something else in the same item since then, Bittery asks which version counts. The

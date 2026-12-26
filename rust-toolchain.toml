@@ -1,4 +1,4 @@
-# The one Rust version for local builds and CI. The Docker builds repeat it in apps/server/Dockerfile.
+# The one Rust version for local builds and CI. The Docker builds repeat it in apps/server/Dockerfile and apps/web/Dockerfile.
 [toolchain]
 channel = "1.100.1"
 profile = "minimal"

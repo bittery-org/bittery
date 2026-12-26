@@ -13,11 +13,10 @@ import {
 	type Page,
 	test,
 } from "@playwright/test";
-import { build } from "vite";
 import { E2E_DOOR_KEY } from "../../../web/tests/fixtures/door";
 import { browserData, buildDesktopApp, DesktopApp } from "./desktop-app";
 import { addLogin, startServer } from "./extension";
-import config, { BUILT_EXTENSION } from "./vite.config";
+import { BUILT_EXTENSION } from "./vite.config";
 import { openWebsite, type Website } from "./website";
 
 const PERSON = {
@@ -45,7 +44,6 @@ test.beforeAll(async () => {
 	mkdirSync(cache, { recursive: true });
 	home = mkdtempSync(path.join(cache, "desktop-"));
 	program = buildDesktopApp(home);
-	await build({ ...config, configFile: false, logLevel: "warn" });
 	website = await openWebsite();
 	const profile = browserData(home);
 	mkdirSync(profile, { recursive: true });
@@ -234,20 +232,20 @@ test("the extension closes with the app, and opens with the next one", async () 
 		url: "https://bakery.example",
 		username: "frieda",
 	});
-	// The app hears of it from the Server and keeps it in its files.
+	// The app hears of it from the Server and keeps it in its files, beside the passkey from before.
 	await expect
 		.poll(() => {
 			app.tell("read");
 			return app.said;
 		})
-		.toContain("read: Bakery");
+		.toContainEqual(expect.stringMatching(/^read: .*Bakery/));
 	await app.kill();
 	await expectSession(page, "locked");
 	await expect(page.getByPlaceholder("Master password")).toBeVisible();
 
 	app = start();
 	await expectApp("ready");
-	expect(app.said).toContain("stored: Bakery");
+	expect(app.said).toContainEqual(expect.stringMatching(/^stored: .*Bakery/));
 	await expectSession(page, "unlocked");
 
 	// Chrome ends the service worker, and with it the connection. It is back so soon that asking now and then

@@ -61,3 +61,5 @@ trap 'rm -f "$OPTIMIZED_WASM"' EXIT
 pnpm exec wasm-opt -Oz "$WASM_FILE" -o "$OPTIMIZED_WASM"
 mv "$OPTIMIZED_WASM" "$WASM_FILE"
 trap - EXIT
+
+node ../../../scripts/licenses.mjs wasm wasm32-unknown-unknown > "$OUTPUT/licenses.txt"

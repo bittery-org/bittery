@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 
@@ -52,6 +53,51 @@ test("nothing is tagged before CI is green, and nothing is published before ever
 		job("release", "publish-release"),
 		/if: startsWith\(github\.ref, 'refs\/tags\/v'\)\n\s+needs:\n\s+- assemble\n\s+- publish-images\n/,
 	);
+});
+
+test("a release is unsigned only if nothing is there to sign with, and stops at a half", () => {
+	for (const system of ["macOS", "Windows"]) {
+		const [, step] = job("release", "build-desktop").split(
+			`- name: Prepare signing for ${system}\n`,
+		);
+		const [, env, script] =
+			/^ {8}env:\n([\s\S]*?)^ {8}run: \|\n([\s\S]*?^ {10}: "\$\{.*\n)/m.exec(
+				step,
+			);
+		const names = [...env.matchAll(/^ {10}(\w+):/gm)].map(([, name]) => name);
+		assert.ok(names.length >= 5, system);
+		const decide = (given) => {
+			const values = names.map((name) => [name, given(name) ? "x" : ""]);
+			const { status, stdout } = spawnSync("bash", ["-c", script], {
+				env: { PATH: process.env.PATH, ...Object.fromEntries(values) },
+				encoding: "utf8",
+			});
+			return [status === 0, stdout.includes("not signed")];
+		};
+		assert.deepEqual(
+			decide(() => false),
+			[true, true],
+			system,
+		);
+		assert.deepEqual(
+			decide(() => true),
+			[true, false],
+			system,
+		);
+		for (const one of names) {
+			const [stops, says] = [[false, false], `${system}, ${one}`];
+			assert.deepEqual(
+				decide((name) => name !== one),
+				stops,
+				`${says} missing`,
+			);
+			assert.deepEqual(
+				decide((name) => name === one),
+				stops,
+				`${says} alone`,
+			);
+		}
+	}
 });
 
 test("a release has every file that the website links to", () => {

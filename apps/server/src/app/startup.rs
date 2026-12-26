@@ -7,7 +7,6 @@ use std::{
 };
 
 use axum::Router;
-
 use tokio::{net::TcpListener, sync::oneshot, time::timeout};
 use tracing::warn;
 
@@ -40,7 +39,9 @@ impl ServerRuntime {
             warn!("SMTP_TLS=none: mails, their codes and the SMTP password travel without encryption. Use it only for a mail server in the same private network");
         }
         let bind_address = config.server.bind_address();
-        let pool = db::connect_with_config(&config.database).await?;
+        let pool = db::connect_with_config(&config.database)
+            .await
+            .map_err(db::does_not_open)?;
         db::run_migrations(&pool).await?;
 
         let object_storage = object_storage_from_config(&config.storage)?;

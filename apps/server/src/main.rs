@@ -1,3 +1,5 @@
+use std::{io::IsTerminal, process::ExitCode};
+
 use bittery_server::ServerRuntime;
 use tokio::net::TcpListener;
 use tracing::{error, info};
@@ -6,14 +8,27 @@ use tracing_subscriber::EnvFilter;
 fn init_tracing() {
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
 
-    tracing_subscriber::fmt().with_env_filter(filter).init();
+    tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        // Docker keeps the colours as signs that nobody can read.
+        .with_ansi(std::io::stdout().is_terminal())
+        .init();
 }
 
 #[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+async fn main() -> ExitCode {
     dotenvy::dotenv().ok();
     init_tracing();
+    match run().await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            error!("{error}");
+            ExitCode::FAILURE
+        }
+    }
+}
 
+async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let runtime = ServerRuntime::from_env().await?;
     let bind_address = runtime.bind_address().to_string();
 

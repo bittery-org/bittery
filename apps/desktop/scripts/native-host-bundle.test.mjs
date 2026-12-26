@@ -14,7 +14,7 @@ const platformResources = [
 	["windows", "bittery-native-host.exe"],
 ];
 
-test("desktop bundles the native messaging host at the resource root", async () => {
+test("desktop bundles the native messaging host and all licences at the resource root", async () => {
 	for (const [platform, binaryName] of platformResources) {
 		const configPath = join(
 			desktopDir,
@@ -25,6 +25,7 @@ test("desktop bundles the native messaging host at the resource root", async () 
 
 		assert.deepEqual(config.bundle?.resources, {
 			[`target/bundle-resources/${binaryName}`]: binaryName,
+			"target/bundle-resources/licenses.txt": "licenses.txt",
 		});
 	}
 });

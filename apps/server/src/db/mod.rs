@@ -40,11 +40,24 @@ pub async fn run_migrations(pool: &PgPool) -> Result<(), Box<dyn Error + Send + 
         Err(MigrateError::VersionMissing(version)) if Some(version) < first => {
             Err(BEFORE_THE_FIRST_MIGRATION.into())
         }
+        Err(MigrateError::VersionMissing(_)) => Err(FROM_A_NEWER_RELEASE.into()),
         result => Ok(result?),
     }
 }
 
 const BEFORE_THE_FIRST_MIGRATION: &str = "This database is from a Bittery before its first release, and this version cannot read it. Nothing in it was changed. To keep what is in it, start the version that made it, export your items there and import them into a Bittery with a new, empty database. To begin again, name an empty database in DATABASE_URL.";
+
+const FROM_A_NEWER_RELEASE: &str = "A newer release of Bittery has changed this database, and this one cannot read it. Start the newer release, or go back with a backup from before: ./bittery restore backups/…";
+
+pub(crate) fn does_not_open(error: sqlx::Error) -> Box<dyn Error + Send + Sync> {
+    match error {
+        sqlx::Error::PoolTimedOut => {
+            "The database does not answer. Is PostgreSQL running, and does DATABASE_URL lead to it?"
+                .into()
+        }
+        other => other.into(),
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -82,6 +95,28 @@ mod tests {
             assert_eq!(before[2][0]["id"], "kept");
         })
         .await;
+    }
+
+    #[tokio::test]
+    async fn a_database_from_a_newer_release_says_what_to_do() {
+        with_raw_test_db("newer_release", |pool| async move {
+            run_migrations(&pool).await.unwrap();
+            query("INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time) VALUES (20991231000000, 'later', true, 'x', 1)")
+                .execute(&pool)
+                .await
+                .unwrap();
+
+            let refused = run_migrations(&pool).await.unwrap_err().to_string();
+
+            assert_eq!(refused, FROM_A_NEWER_RELEASE);
+        })
+        .await;
+    }
+
+    #[test]
+    fn a_database_that_does_not_answer_says_what_to_do() {
+        let silent = does_not_open(sqlx::Error::PoolTimedOut).to_string();
+        assert!(silent.contains("Is PostgreSQL running"), "{silent}");
     }
 
     #[tokio::test]

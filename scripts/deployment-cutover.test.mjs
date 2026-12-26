@@ -27,6 +27,15 @@ for (const path of ["deploy/docker/Caddyfile", "deploy/railway/Caddyfile"]) {
 		assert.doesNotMatch(caddyfile, /handle \/rpc/);
 		assert.doesNotMatch(caddyfile, /handle \/sync\/\*/);
 		assert.match(caddyfile, /\/healthz/);
+		// Answers with tokens in them are never compressed.
+		const compressed = caddyfile.match(/^\s*(encode|@sync) .*$/gm);
+		assert.deepEqual(
+			compressed?.map((line) => line.trim()),
+			[
+				"@sync path /api/v1/sync/bootstrap /api/v1/sync/changes",
+				"encode @sync zstd gzip",
+			],
+		);
 	});
 }
 
@@ -43,12 +52,15 @@ test("recommended Compose deployment pins server and web as one release", () => 
 	assert.match(compose, /\$\$\{MINIO_ROOT_PASSWORD:\?/);
 });
 
-test("the Server image builds with the Rust version of rust-toolchain.toml", () => {
+test("both images build with the Rust version of rust-toolchain.toml, from bases that cannot change", () => {
 	const version = read("rust-toolchain.toml").match(/channel = "([^"]+)"/)?.[1];
-	assert.match(
-		read("apps/server/Dockerfile"),
-		new RegExp(`^FROM rust:${version}-`, "m"),
-	);
+	for (const name of ["server", "web"]) {
+		const dockerfile = read(`apps/${name}/Dockerfile`);
+		assert.match(dockerfile, new RegExp(`^FROM rust:${version}-`, "m"), name);
+		for (const [, base] of dockerfile.matchAll(/^FROM (\S+:\S+)/gm))
+			assert.match(base, /@sha256:[0-9a-f]{64}$/, name);
+		assert.doesNotMatch(dockerfile, /curl .*\| *sh/, name);
+	}
 });
 
 test("installer persists the exact coordinated release", () => {
@@ -478,6 +490,68 @@ test("a restore refuses what is no complete backup and changes nothing", () => {
 		assert.deepEqual(FILES.map(read), before);
 		assert.equal(docker(), calls);
 	});
+});
+
+/** Docker Compose takes such a file under each of these names. */
+const OVERRIDES = [
+	...["docker-compose.override.yml", "docker-compose.override.yaml"],
+	...["compose.override.yml", "compose.override.yaml"],
+];
+const newestBackup = (target) =>
+	`backups/${readdirSync(join(target, "backups")).sort().at(-1)}`;
+
+test("a restore stops before anything if a file here would change what comes back", () => {
+	for (const name of OVERRIDES)
+		install(withoutQuestions, ({ target, read, bittery, docker }) => {
+			assert.equal(bittery("backup").status, 0);
+			const later = "services: { web: { image: another } }\n";
+			writeFileSync(join(target, name), later);
+			const calls = docker();
+			const { status, stderr } = bittery(
+				...["restore", newestBackup(target), "--yes"],
+			);
+			assert.equal(status, 1);
+			assert.match(stderr, new RegExp(`${name} .*not in the backup`));
+			assert.match(stderr, /nothing has changed/);
+			assert.equal(docker(), calls);
+			assert.equal(read(name), later);
+		});
+});
+
+test("a restore brings back the changes from the backup, says so, and prepares with them", () => {
+	for (const name of OVERRIDES)
+		install(withoutQuestions, ({ target, read, bittery, docker }) => {
+			const inTheBackup = "services: { web: { image: one } }\n";
+			writeFileSync(join(target, name), inTheBackup);
+			assert.equal(bittery("backup").status, 0);
+			writeFileSync(join(target, name), "services: {}\n");
+			const before = docker().length;
+			const { status, stdout, stderr } = bittery(
+				...["restore", newestBackup(target), "--yes"],
+			);
+			assert.equal(status, 0, stderr);
+			assert.match(stdout, new RegExp(`Your ${name} is replaced`));
+			assert.equal(read(name), inTheBackup);
+			const prepared = docker()
+				.slice(before)
+				.split("\n")
+				.filter((line) => line.includes("--project-directory"));
+			assert.ok(prepared.length > 3);
+			for (const line of prepared)
+				assert.match(line, new RegExp(`--file \\S+parts/${name} `));
+		});
+});
+
+test("an update prepares with the changes that stay", () => {
+	for (const name of OVERRIDES)
+		install(withoutQuestions, ({ target, bittery, docker }) => {
+			writeFileSync(join(target, name), "services: {}\n");
+			assert.equal(bittery("update", "0.7.0").status, 0);
+			assert.match(
+				docker(),
+				new RegExp(`--project-directory .* --file \\S*${name} pull$`, "m"),
+			);
+		});
 });
 
 test("Compose and Caddy give the Server its secret and write it into no log", () => {

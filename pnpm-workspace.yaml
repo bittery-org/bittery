@@ -49,5 +49,12 @@ overrides:
 allowBuilds:
   esbuild: false
 
+# CI stops at a known gap in a package that we ship. If no newer version repairs it, name it here, each with
+# the date, why it does not concern us, and what has to happen before it can go:
+#
+# auditConfig:
+#   ignoreGhsas:
+#     - GHSA-xxxx-xxxx-xxxx
+
 # A release must be a week old before an install picks it.
 minimumReleaseAge: 10080
