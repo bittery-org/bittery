@@ -30,13 +30,7 @@ struct MoreLines: View {
 		}
 		.bitteryButton(.quiet)
 		.frame(maxWidth: .infinity, alignment: .leading)
-		.fileImporter(isPresented: $isChoosing, allowedContentTypes: [.item], allowsMultipleSelection: true) { chosen in
-			let files = ((try? chosen.get()) ?? []).map(ChosenFile.init)
-			isUnreadable = files.contains { $0 == nil }
-			for file in files.compactMap(\.self) {
-				model.add(EntryFile(id: UUID().uuidString, name: file.name, size: file.size, chosen: file), to: \.files)
-			}
-		}
+		.choosesFiles($isChoosing, for: model, isUnreadable: $isUnreadable)
 		if isUnreadable { Problem(.errorFileUnreadable) }
 	}
 

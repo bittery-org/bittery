@@ -63,6 +63,39 @@ struct FileLines: View {
 	}
 }
 
+/// Bittery locked before these had arrived, or before somebody had saved them.
+struct FilesMissing: View {
+	let model: EntryModel
+	@State private var isChoosing = false
+	@State private var isUnreadable = false
+	@Environment(\.look) private var look
+
+	var body: some View {
+		let names = model.missing
+		VStack(alignment: .leading, spacing: 10) {
+			Text(names.count == 1 ? .formFileMissing(name: names[0]) : .formFilesMissing(names: names.formatted(.list(type: .and))))
+				.writing(.row).foregroundStyle(look.inkSoft)
+			Button { isChoosing = true } label: { Label { Text(.formFilesAgain) } icon: { Sign(.lucidePaperclip, size: 16) } }.bitteryButton()
+				.choosesFiles($isChoosing, for: model, isUnreadable: $isUnreadable)
+			if isUnreadable { Problem(.errorFileUnreadable) }
+		}
+		.frame(maxWidth: .infinity, alignment: .leading)
+	}
+}
+
+extension View {
+	/// They are only read once the form is saved.
+	func choosesFiles(_ isChoosing: Binding<Bool>, for model: EntryModel, isUnreadable: Binding<Bool>) -> some View {
+		fileImporter(isPresented: isChoosing, allowedContentTypes: [.item], allowsMultipleSelection: true) { chosen in
+			let files = ((try? chosen.get()) ?? []).map(ChosenFile.init)
+			isUnreadable.wrappedValue = files.contains { $0 == nil }
+			for file in files.compactMap(\.self) {
+				model.add(EntryFile(id: UUID().uuidString, name: file.name, size: file.size, chosen: file), to: \.files)
+			}
+		}
+	}
+}
+
 /// In place of the form, once the Item is saved and a file of it is not.
 struct FilesLeftPage: View {
 	let left: FilesLeft

@@ -168,7 +168,7 @@ fun MainScreen(graph: AppGraph, root: RootViewModel, shown: Root.Main, places: N
 		// Bittery locked while somebody was writing. The form stands there again, and reads itself what was in it.
 		LaunchedEffect(accountId) {
 			val kept = graph.core.keptForm(accountId)
-			if (kept != null) places.goOnWriting(kept.itemId, kept.form.form.vaultId)
+			if (kept != null) places.goOnWriting(kept.itemId, kept.form.written?.form?.vaultId)
 		}
 		var before by remember { mutableStateOf(places.toList()) }
 		val here = places.toList()

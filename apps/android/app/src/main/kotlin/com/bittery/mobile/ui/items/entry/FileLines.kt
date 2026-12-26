@@ -42,6 +42,7 @@ import com.bittery.mobile.ui.components.NameAbove
 import com.bittery.mobile.ui.components.Question
 import com.bittery.mobile.ui.components.Sign
 import com.bittery.mobile.ui.components.SignButton
+import com.bittery.mobile.ui.list
 import com.bittery.mobile.ui.theme.Type
 import com.bittery.mobile.ui.theme.look
 
@@ -92,6 +93,14 @@ private fun FileName(file: AttachedFile, onDone: () -> Unit) {
 		onDone = { onDone() },
 	)
 }
+
+/** Bittery locked before these had arrived, or before somebody had saved them. */
+@Composable
+fun FilesMissing(names: List<String>, onChoose: () -> Unit) =
+	Column(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }, Arrangement.spacedBy(10.dp)) {
+		Text(if (names.size == 1) stringResource(R.string.form_file_missing, names.single()) else stringResource(R.string.form_files_missing, LocalResources.current.list(names)), color = look.inkSoft)
+		Button(stringResource(R.string.form_files_again), onChoose, sign = R.drawable.lucide_paperclip)
+	}
 
 /** In place of the form, once the Item is saved and a file of it is not. */
 @Composable

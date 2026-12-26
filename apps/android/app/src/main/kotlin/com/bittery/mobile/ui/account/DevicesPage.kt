@@ -1,7 +1,6 @@
 package com.bittery.mobile.ui.account
 
 import android.content.res.Resources
-import android.icu.text.ListFormatter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -44,6 +43,7 @@ import com.bittery.mobile.ui.components.Sign
 import com.bittery.mobile.ui.components.SignButton
 import com.bittery.mobile.ui.components.Spinner
 import com.bittery.mobile.ui.components.Trouble
+import com.bittery.mobile.ui.list
 import com.bittery.mobile.ui.team.agoOf
 import com.bittery.mobile.ui.text
 import com.bittery.mobile.ui.theme.Type
@@ -68,8 +68,6 @@ fun Resources.nameOf(name: String?, browser: String?, system: String?): String {
 }
 
 fun Resources.nameOf(device: DeviceSession) = nameOf(device.deviceName, device.browserName, device.osName)
-
-private fun Resources.list(words: List<String>): String = ListFormatter.getInstance(configuration.locales[0]).format(words)
 
 /** Each name once: "iPhone 16, Chrome on macOS (3 times) and 2 more". */
 fun Resources.deviceNames(devices: List<DeviceSession>): String {

@@ -1,7 +1,6 @@
 package com.bittery.mobile.ui.account
 
 import android.content.res.Resources
-import android.icu.text.ListFormatter
 import androidx.annotation.StringRes
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
@@ -23,6 +22,7 @@ import com.bittery.mobile.core.protocol.RuntimeRequest
 import com.bittery.mobile.core.protocol.RuntimeResponse
 import com.bittery.mobile.core.protocol.VaultProjection
 import com.bittery.mobile.ui.components.ButtonKind
+import com.bittery.mobile.ui.list
 import com.bittery.mobile.ui.text
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
@@ -84,7 +84,7 @@ class DeleteViewModel(private val core: CoreClient, private val accountId: Strin
 
 /** "Privat, Kita and 2 more" */
 private fun Resources.vaultNames(names: List<String>): String =
-	ListFormatter.getInstance(configuration.locales[0]).format(if (names.size > 3) names.take(2) + getString(R.string.vaults_more_count, "${names.size - 2}") else names)
+	list(if (names.size > 3) names.take(2) + getString(R.string.vaults_more_count, "${names.size - 2}") else names)
 
 @Composable
 fun DeletePage(

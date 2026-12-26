@@ -8,6 +8,7 @@ import com.bittery.mobile.ui.root.closesItemForm
 import com.bittery.mobile.ui.root.endsSearch
 import com.bittery.mobile.ui.root.goOnWriting
 import com.bittery.mobile.ui.root.goTo
+import com.bittery.mobile.ui.root.open
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -32,8 +33,17 @@ class PlaceTest {
 		assertEquals(listOf(Place.Items, Place.EditItem("bank")), places.toList())
 		places.goOnWriting(null, "home")
 		assertEquals(listOf(Place.Items, Place.NewItem("home")), places.toList())
+		places.goTo(MainPlace.Team)
+		places.open(Place.Invite)
 		places.goOnWriting("bank", "home")
-		assertEquals("another form is never taken away", listOf(Place.Items, Place.NewItem("home")), places.toList())
+		assertEquals("another form is never taken away", listOf(Place.Items, Place.Team, Place.Invite), places.toList())
+	}
+
+	@Test
+	fun `a new Item that is saved has no form for a new one any more, and going back from its own leads to it`() {
+		val places = NavBackStack<NavKey>(Place.Items, Place.NewItem("home"))
+		places.goOnWriting("passport", null)
+		assertEquals(listOf(Place.Items, Place.Item("passport"), Place.EditItem("passport")), places.toList())
 	}
 
 	@Test
