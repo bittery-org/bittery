@@ -1,8 +1,14 @@
+use std::{
+    collections::HashMap,
+    sync::{Arc, LazyLock, Mutex},
+};
+
 use rand::random;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use sqlx::{query, query_as, PgPool, Postgres, Transaction};
 use time::OffsetDateTime;
+use tokio::sync::Semaphore;
 
 use crate::{
     db::{
@@ -22,12 +28,31 @@ const SYNC_EVENT_ORDER_LOCK_KEY: &str = "commit-order";
 /// mutation. This conservative ordering makes sequence allocation follow commit visibility without
 /// introducing row/advisory lock cycles. It serializes sync-producing writes until a future buffered
 /// event tail can narrow the critical section.
+///
+/// Each statement has a deadline. Without it, a request that nobody waits for any more goes on in the
+/// database.
 pub async fn begin_sync_event_transaction(
     pool: &PgPool,
 ) -> Result<Transaction<'_, Postgres>, sqlx::Error> {
+    let _next = next_in_order(pool).acquire_owned().await;
     let mut transaction = pool.begin().await?;
+    query("SET LOCAL statement_timeout = '30s'")
+        .execute(&mut *transaction)
+        .await?;
     lock_sync_event_order(&mut transaction).await?;
     Ok(transaction)
+}
+
+/// Only one transaction has the write order. Two more wait for it in the database, which is enough that no
+/// time is lost, and all others wait here without a connection, so that everybody can go on reading.
+fn next_in_order(pool: &PgPool) -> Arc<Semaphore> {
+    static OF_DATABASE: LazyLock<Mutex<HashMap<String, Arc<Semaphore>>>> =
+        LazyLock::new(Mutex::default);
+    let options = pool.connect_options();
+    let database = options.get_database().unwrap_or_default().to_owned();
+    let mut of_database = OF_DATABASE.lock().expect("nothing panics with this lock");
+    let next = of_database.entry(database);
+    next.or_insert_with(|| Arc::new(Semaphore::new(2))).clone()
 }
 
 /// Assert/reacquire the global sync-event commit-order lock before allocating a sequence.

@@ -481,17 +481,21 @@ pub(crate) fn router() -> OpenApiRouter<AppState> {
     let create = OpenApiRouter::new()
         .routes(routes!(create_share_link))
         .route_layer(DefaultBodyLimit::max(ITEM_BODY_LIMIT_BYTES));
+    // They send an email address and a code at most, and nobody has checked who they are.
+    let for_visitors = OpenApiRouter::new()
+        .routes(routes!(public_info))
+        .routes(routes!(access_public))
+        .routes(routes!(request_email_verification))
+        .routes(routes!(verify_email_and_access))
+        .route_layer(DefaultBodyLimit::max(4 * 1024));
     OpenApiRouter::new()
         .routes(routes!(list_share_links))
         .routes(routes!(list_own_share_links))
         .routes(routes!(revoke_share_link))
         .routes(routes!(access_logs))
-        .routes(routes!(public_info))
-        .routes(routes!(access_public))
-        .routes(routes!(request_email_verification))
-        .routes(routes!(verify_email_and_access))
         .route_layer(DefaultBodyLimit::max(ORDINARY_API_BODY_LIMIT_BYTES))
         .merge(create)
+        .merge(for_visitors)
 }
 
 #[cfg(test)]

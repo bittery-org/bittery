@@ -4,8 +4,7 @@ use crate::{
     db::enums::{ItemCategory, OperationRejectionCode, VaultColor, VaultRole, VaultType},
     shapes::{
         attachment_download_shape, attachment_shape, bulk_import_item_shape,
-        create_attachment_shape, item_shape, success_shape, update_vault_shape,
-        vault_details_shape, vault_list_entry_shape, vault_member_shape,
+        create_attachment_shape, success_shape, vault_member_shape,
     },
 };
 
@@ -25,7 +24,6 @@ pub(crate) mod http;
 mod items;
 pub(crate) mod key;
 mod members;
-mod pagination;
 pub(crate) mod rotation;
 pub(crate) mod shapes;
 pub(crate) mod travel_mode;
@@ -35,10 +33,9 @@ pub(crate) use attachments::{
     get_attachment_download_url, list_vault_attachments_page, update_vault_attachment,
 };
 pub(crate) use catalog::{
-    convert_vault_type, delete_vault, execute_create_vault_operation,
-    execute_delete_vault_operation, execute_update_vault_operation, get_vault, list_vaults_page,
-    remove_vault_image, set_vault_image, update_vault, ConfirmedContent, CreateVaultOperationInput,
-    DeleteVaultOperationInput, UpdateVaultOperationInput,
+    convert_vault_type, execute_create_vault_operation, execute_delete_vault_operation,
+    execute_update_vault_operation, remove_vault_image, set_vault_image, ConfirmedContent,
+    CreateVaultOperationInput, DeleteVaultOperationInput, UpdateVaultOperationInput,
 };
 pub(crate) use favicon::{
     fetch_and_store_favicon, get_fetched_favicon, renew_old_favicons, FaviconImage,
@@ -47,13 +44,12 @@ pub(crate) use former_members::{hide_former_member, FormerVaultMember};
 pub(crate) use items::{
     apply_create_item, apply_move_item, apply_permanently_delete_item, apply_restore_item,
     apply_set_item_favorite, apply_trash_item, apply_update_item, execute_import_items_operation,
-    get_vault_item, list_vault_items_page,
+    get_vault_item,
 };
 pub(crate) use members::{
-    add_vault_member, announce_changed_member, dismiss_waiting_member, list_vault_members,
-    remove_vault_member, update_vault_member_role, validate_vault_member_role,
+    add_vault_member, announce_changed_member, dismiss_waiting_member, remove_vault_member,
+    update_vault_member_role, validate_vault_member_role,
 };
-pub(crate) use pagination::ByteBoundedPage;
 
 #[cfg(test)]
 use access::assert_item_write_access;
@@ -69,20 +65,6 @@ mod key_version_tests;
 pub(crate) mod tests;
 #[cfg(test)]
 mod vault_mutation_tests;
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-#[serde(deny_unknown_fields)]
-pub struct VaultIdInput {
-    pub vault_id: String,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-#[serde(deny_unknown_fields)]
-pub struct ItemIdInput {
-    pub item_id: String,
-}
 
 pub(crate) struct CreateItemEffectInput {
     pub(crate) item_id: String,
@@ -166,7 +148,6 @@ pub struct CreateAttachmentUploadInput {
     pub item_id: String,
     pub vault_id: String,
     pub vault_key_version: i32,
-    pub file_name: String,
     pub content_type: String,
     pub file_size: i32,
 }
@@ -283,24 +264,6 @@ pub struct CreateVaultInput {
     pub client_id: Option<String>,
 }
 
-item_shape! {
-    #[derive(Debug, Clone, Serialize)]
-    #[serde(rename_all = "camelCase")]
-    pub struct VaultItemResponse {}
-}
-
-vault_list_entry_shape!(service_struct {
-    #[derive(Debug, Clone, Serialize)]
-    #[serde(rename_all = "camelCase")]
-    pub struct VaultListEntryResponse
-});
-
-vault_details_shape!(service_struct {
-    #[derive(Debug, Clone, Serialize)]
-    #[serde(rename_all = "camelCase")]
-    pub struct VaultDetailsResponse
-}, count = i64);
-
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[serde(deny_unknown_fields)]
@@ -312,12 +275,6 @@ pub struct UpdateVaultInput {
     pub color: Option<Option<VaultColor>>,
     pub client_id: Option<String>,
 }
-
-update_vault_shape!(service_struct {
-    #[derive(Debug, Clone, Serialize)]
-    #[serde(rename_all = "camelCase")]
-    pub struct UpdateVaultResponse
-});
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -337,14 +294,6 @@ attachment_shape! {
     #[derive(Debug, Clone, Serialize)]
     #[serde(rename_all = "camelCase")]
     pub struct VaultAttachmentResponse {}
-}
-
-item_shape! {
-    #[derive(Debug, Clone, Serialize)]
-    #[serde(rename_all = "camelCase")]
-    pub struct VaultItemDetailsResponse {
-        attachments: Vec<VaultAttachmentResponse>,
-    }
 }
 
 vault_member_shape!(service_struct {

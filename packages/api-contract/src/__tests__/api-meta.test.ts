@@ -1,10 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-	ApiMetaValidationError,
-	ApiVersionMismatchError,
-	negotiateApiVersion,
-	parseApiMeta,
-} from "../api-meta.ts";
+import { ApiMetaValidationError, parseApiMeta } from "../api-meta.ts";
 
 function metadata() {
 	return {
@@ -61,25 +56,6 @@ describe("API metadata", () => {
 		noncanonicalLimit.limits.bulkImportBytes = "016777216";
 		expect(() => parseApiMeta(noncanonicalLimit)).toThrow(
 			ApiMetaValidationError,
-		);
-	});
-
-	test("selects the server preferred major when it is mutually supported", () => {
-		const negotiation = negotiateApiVersion(parseApiMeta(metadata()), [1, 2]);
-
-		expect(negotiation.major).toBe(2);
-		expect(negotiation.capabilities.has("sync-sse")).toBe(true);
-	});
-
-	test("selects the newest mutually supported major when necessary", () => {
-		const negotiation = negotiateApiVersion(parseApiMeta(metadata()), [1, 3]);
-
-		expect(negotiation.major).toBe(1);
-	});
-
-	test("fails before callers can use an incompatible server", () => {
-		expect(() => negotiateApiVersion(parseApiMeta(metadata()), [3])).toThrow(
-			ApiVersionMismatchError,
 		);
 	});
 });

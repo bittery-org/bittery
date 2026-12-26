@@ -17,32 +17,10 @@ export interface ApiMeta {
 	limits: ApiLimits;
 }
 
-export interface ApiVersionNegotiation {
-	major: number;
-	serverRelease: string;
-	capabilities: ReadonlySet<string>;
-	limits: ApiLimits;
-}
-
 export class ApiMetaValidationError extends Error {
 	constructor(message: string) {
 		super(message);
 		this.name = "ApiMetaValidationError";
-	}
-}
-
-export class ApiVersionMismatchError extends Error {
-	readonly serverSupportedMajors: readonly number[];
-	readonly clientSupportedMajors: readonly number[];
-
-	constructor(
-		serverSupportedMajors: readonly number[],
-		clientSupportedMajors: readonly number[],
-	) {
-		super("The server and client do not support a common API major version.");
-		this.name = "ApiVersionMismatchError";
-		this.serverSupportedMajors = serverSupportedMajors;
-		this.clientSupportedMajors = clientSupportedMajors;
 	}
 }
 
@@ -112,7 +90,7 @@ function uniqueNonEmptyStrings(value: unknown, path: string): string[] {
 	return strings;
 }
 
-/** Validates the discovery payload before it can influence login or sync policy. */
+/** Also tells a Bittery Server from another one that answers at this address. */
 export function parseApiMeta(value: unknown): ApiMeta {
 	const meta = object(value, "");
 	const api = object(meta.api, "/api");
@@ -157,33 +135,5 @@ export function parseApiMeta(value: unknown): ApiMeta {
 				"/limits/bulkImportItems",
 			),
 		},
-	};
-}
-
-export function negotiateApiVersion(
-	meta: ApiMeta,
-	clientSupportedMajors: readonly number[],
-): ApiVersionNegotiation {
-	const clientMajors = uniquePositiveSafeIntegers(
-		clientSupportedMajors,
-		"/clientSupportedMajors",
-	);
-	const mutuallySupported = meta.api.supportedMajors.filter((major) =>
-		clientMajors.includes(major),
-	);
-
-	if (mutuallySupported.length === 0) {
-		throw new ApiVersionMismatchError(meta.api.supportedMajors, clientMajors);
-	}
-
-	const major = mutuallySupported.includes(meta.api.preferredMajor)
-		? meta.api.preferredMajor
-		: Math.max(...mutuallySupported);
-
-	return {
-		major,
-		serverRelease: meta.serverRelease,
-		capabilities: new Set(meta.capabilities),
-		limits: meta.limits,
 	};
 }

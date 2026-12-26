@@ -216,7 +216,6 @@ impl Runtime {
             let body = AttachmentUploadBody {
                 vault_id: target.vault.id.clone(),
                 vault_key_version: target.vault.key_version,
-                file_name: format!("{}.enc", bittery_crypto_core::generate_uuid()),
                 content_type: "application/octet-stream".into(),
                 file_size,
             };
@@ -513,6 +512,9 @@ impl Runtime {
                         // It does not come back.
                     } else if current.is_some_and(|it| it.key_version == vault.key_version) {
                         state.put_item(item.clone());
+                        if state.item(item_id) != before.item(item_id) {
+                            state.unread.insert(item_id.to_owned());
+                        }
                     } else {
                         state.needs_refresh = true;
                     }

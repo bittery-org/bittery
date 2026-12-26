@@ -7,6 +7,7 @@ use crate::{
     db::{
         enums::{VaultColor, VaultRole, VaultType},
         models::*,
+        pages::{page_ids, Page, PageWeight, PAGE_QUERY_BYTES},
     },
     domains::sync::SyncCursorResponse,
     domains::vaults::{FormerVaultMember, VaultMemberResponse},
@@ -14,22 +15,11 @@ use crate::{
     shared::transaction::database_error,
 };
 
-const BOOTSTRAP_QUERY_BYTES: i64 = 4 * 1024 * 1024 - 16 * 1024;
 /// What an Item counts at least, so no more than 204 of them fit into a page.
 const BOOTSTRAP_ITEM_BYTES: i64 = 20 * 1024;
 
 // Deleting a vault nulls sync_event.vault_id, so its owner-targeted tombstone stays user-scoped.
 // Access revocations are already user-scoped for the same reason.
-
-pub struct BoundedBootstrapRows {
-    pub rows: Vec<DbBootstrapItemRow>,
-    pub has_more: bool,
-}
-
-pub struct BoundedBootstrapVaultRows {
-    pub rows: Vec<BootstrapVersionedVaultRow>,
-    pub has_more: bool,
-}
 
 #[derive(FromRow)]
 pub struct BootstrapVersionedVaultRow {
@@ -46,27 +36,6 @@ pub struct BootstrapVersionedVaultRow {
     pub key_rotation_due: bool,
     pub members: Json<Vec<VaultMemberResponse>>,
     pub former_members: Json<Vec<FormerVaultMember>>,
-}
-
-pub struct BoundedSyncEventRows {
-    pub rows: Vec<DbSyncEventRow>,
-    pub has_more: bool,
-}
-
-#[derive(FromRow)]
-struct BootstrapPageWeight {
-    id: String,
-    position: i64,
-    candidate_count: i64,
-    cumulative_bytes: i64,
-}
-
-#[derive(FromRow)]
-struct SyncEventPageWeight {
-    id: String,
-    position: i64,
-    candidate_count: i64,
-    cumulative_bytes: i64,
 }
 
 pub async fn fetch_user_vault_ids(
@@ -109,7 +78,8 @@ pub async fn begin_consistent_read(pool: &PgPool) -> Result<Transaction<'_, Post
 /// The event log as it is now.
 #[derive(FromRow)]
 pub struct SyncHistory {
-    /// `./bittery restore` makes a new one.
+    /// `./bittery restore` makes a new one, and no place from before counts any more. A Device can already
+    /// have something whose event it has not read yet.
     id: String,
     /// Up to here the events are gone.
     pruned_through: i64,
@@ -130,7 +100,7 @@ pub struct SyncPlace {
 
 pub enum FoundPlace {
     Here(SyncPlace),
-    /// The Server does not keep events for so long, or it was restored from a backup and never had this one.
+    /// The Server does not keep events for so long, or it was restored from a backup.
     Gone {
         was_restored: bool,
     },
@@ -156,11 +126,6 @@ impl SyncHistory {
         }
     }
 
-    pub fn is_current(&self, cursor: &str) -> bool {
-        let rest = cursor.strip_prefix(&self.id);
-        rest.is_some_and(|rest| rest.starts_with('_'))
-    }
-
     pub async fn find(
         &self,
         connection: &mut PgConnection,
@@ -176,7 +141,10 @@ impl SyncHistory {
                 was_restored: false,
             });
         };
-        let is_here = if event_id == BEFORE_ALL_EVENTS {
+        let is_another_history = history != self.id;
+        let is_here = if is_another_history {
+            false
+        } else if event_id == BEFORE_ALL_EVENTS {
             seq == self.pruned_through
         } else {
             query_scalar("SELECT EXISTS (SELECT 1 FROM sync_event WHERE seq = $1 AND id = $2)")
@@ -193,7 +161,7 @@ impl SyncHistory {
             })
         } else {
             FoundPlace::Gone {
-                was_restored: seq > self.pruned_through || history != self.id,
+                was_restored: is_another_history || seq > self.pruned_through,
             }
         })
     }
@@ -212,8 +180,8 @@ pub async fn fetch_visible_events_since(
     target_vault_ids: &[String],
     cursor_seq: i64,
     limit: i32,
-) -> Result<BoundedSyncEventRows, AppError> {
-    let weights = query_as::<_, SyncEventPageWeight>(AssertSqlSafe(format!(
+) -> Result<Page<DbSyncEventRow>, AppError> {
+    let weights = query_as::<_, PageWeight>(AssertSqlSafe(format!(
         r#"WITH candidates AS (
             SELECT id, ROW_NUMBER() OVER (ORDER BY seq ASC)::bigint AS position,
                    (4096 + octet_length(id) + octet_length(event_type::text)
@@ -234,26 +202,15 @@ pub async fn fetch_visible_events_since(
     .bind(target_vault_ids)
     .bind(cursor_seq)
     .bind(limit + 1)
-    .bind(BOOTSTRAP_QUERY_BYTES)
+    .bind(PAGE_QUERY_BYTES)
     .fetch_all(&mut *connection)
     .await
     .map_err(|error| database_error(error, "Failed to size sync event page"))?;
 
-    let Some(first) = weights.first() else {
-        return Ok(BoundedSyncEventRows {
-            rows: Vec::new(),
-            has_more: false,
-        });
-    };
-    if first.cumulative_bytes > BOOTSTRAP_QUERY_BYTES {
-        return Err(AppError::payload_too_large(
-            "A single sync event exceeds the response page byte budget.",
-        ));
-    }
-    let has_more = weights
-        .last()
-        .is_some_and(|last| last.position < last.candidate_count);
-    let event_ids: Vec<String> = weights.into_iter().map(|weight| weight.id).collect();
+    let Page {
+        rows: event_ids,
+        has_more,
+    } = page_ids(weights)?;
     let rows = query_as::<_, DbSyncEventRow>(
         "SELECT id, seq, event_type::text AS event_type, entity_id, entity_type::text AS entity_type, vault_id, version, client_id, user_id, metadata, created_at FROM sync_event WHERE id = ANY($1) ORDER BY array_position($1::text[], id)",
     )
@@ -261,7 +218,7 @@ pub async fn fetch_visible_events_since(
     .fetch_all(&mut *connection)
     .await
     .map_err(|error| database_error(error, "Failed to materialize bounded sync event page"))?;
-    Ok(BoundedSyncEventRows { rows, has_more })
+    Ok(Page { rows, has_more })
 }
 
 pub async fn fetch_bootstrap_items(
@@ -269,7 +226,7 @@ pub async fn fetch_bootstrap_items(
     user_id: &str,
     cursor: Option<&str>,
     limit: i32,
-) -> Result<BoundedBootstrapRows, AppError> {
+) -> Result<Page<DbBootstrapItemRow>, AppError> {
     fetch_scoped_bootstrap_items(connection, user_id, cursor, limit, None).await
 }
 
@@ -291,7 +248,7 @@ async fn fetch_scoped_bootstrap_items(
     cursor: Option<&str>,
     limit: i32,
     item_id: Option<&str>,
-) -> Result<BoundedBootstrapRows, AppError> {
+) -> Result<Page<DbBootstrapItemRow>, AppError> {
     // No Item can become larger than a page. If one is all the same, the others still arrive.
     // Keep the exact-identity query indexable even when PostgreSQL chooses a generic plan.
     let item_filter = if item_id.is_some() {
@@ -301,7 +258,7 @@ async fn fetch_scoped_bootstrap_items(
     };
     // The Items come in their order, and measuring them ends as soon as the page is full: `OFFSET 0` keeps
     // PostgreSQL from measuring all of them first.
-    let weights = query_as::<_, BootstrapPageWeight>(AssertSqlSafe(format!(r#"WITH sized AS (
+    let weights = query_as::<_, PageWeight>(AssertSqlSafe(format!(r#"WITH sized AS (
             SELECT visible.id, size.estimated_bytes
             FROM (SELECT i.id FROM item i
                 WHERE EXISTS (SELECT 1 FROM vault_key access WHERE access.vault_id = i.vault_id AND access.user_id = $1
@@ -339,27 +296,16 @@ async fn fetch_scoped_bootstrap_items(
     .bind(user_id)
     .bind(cursor)
     // One more says whether another page follows.
-    .bind(i64::from(limit).min(BOOTSTRAP_QUERY_BYTES / BOOTSTRAP_ITEM_BYTES) + 1)
-    .bind(BOOTSTRAP_QUERY_BYTES)
+    .bind(i64::from(limit).min(PAGE_QUERY_BYTES / BOOTSTRAP_ITEM_BYTES) + 1)
+    .bind(PAGE_QUERY_BYTES)
     .bind(item_id)
     .fetch_all(&mut *connection)
     .await
     .map_err(|error| database_error(error, "Failed to size bootstrap item page"))?;
-    let Some(first) = weights.first() else {
-        return Ok(BoundedBootstrapRows {
-            rows: Vec::new(),
-            has_more: false,
-        });
-    };
-    if first.cumulative_bytes > BOOTSTRAP_QUERY_BYTES {
-        return Err(AppError::payload_too_large(
-            "A single bootstrap item exceeds the response page byte budget.",
-        ));
-    }
-    let has_more = weights
-        .last()
-        .is_some_and(|last| last.position < last.candidate_count);
-    let item_ids: Vec<String> = weights.into_iter().map(|weight| weight.id).collect();
+    let Page {
+        rows: item_ids,
+        has_more,
+    } = page_ids(weights)?;
     let rows = query_as::<_, DbBootstrapItemRow>(AssertSqlSafe(format!(
         "SELECT {BOOTSTRAP_ITEM_COLUMNS} FROM item WHERE id = ANY($1) ORDER BY array_position($1::text[], id)"
     )))
@@ -368,7 +314,7 @@ async fn fetch_scoped_bootstrap_items(
     .fetch_all(&mut *connection)
     .await
     .map_err(|error| database_error(error, "Failed to materialize bounded bootstrap item page"))?;
-    Ok(BoundedBootstrapRows { rows, has_more })
+    Ok(Page { rows, has_more })
 }
 
 pub async fn fetch_bootstrap_vaults(
@@ -376,8 +322,8 @@ pub async fn fetch_bootstrap_vaults(
     user_id: &str,
     cursor: Option<&str>,
     limit: i32,
-) -> Result<BoundedBootstrapVaultRows, AppError> {
-    let weights = query_as::<_, BootstrapPageWeight>(
+) -> Result<Page<BootstrapVersionedVaultRow>, AppError> {
+    let weights = query_as::<_, PageWeight>(
         r#"WITH candidates AS (
             SELECT vk.vault_id AS id, ROW_NUMBER() OVER (ORDER BY vk.vault_id ASC)::bigint AS position,
                    (4096 + octet_length(vk.vault_id) + octet_length(v.name) + octet_length(v.type::text)
@@ -404,25 +350,14 @@ pub async fn fetch_bootstrap_vaults(
     .bind(user_id)
     .bind(cursor)
     .bind(limit + 1)
-    .bind(BOOTSTRAP_QUERY_BYTES)
+    .bind(PAGE_QUERY_BYTES)
     .fetch_all(&mut *connection)
     .await
     .map_err(|error| database_error(error, "Failed to size bootstrap vault page"))?;
-    let Some(first) = weights.first() else {
-        return Ok(BoundedBootstrapVaultRows {
-            rows: Vec::new(),
-            has_more: false,
-        });
-    };
-    if first.cumulative_bytes > BOOTSTRAP_QUERY_BYTES {
-        return Err(AppError::payload_too_large(
-            "A single bootstrap vault exceeds the response page byte budget.",
-        ));
-    }
-    let has_more = weights
-        .last()
-        .is_some_and(|last| last.position < last.candidate_count);
-    let vault_ids: Vec<String> = weights.into_iter().map(|weight| weight.id).collect();
+    let Page {
+        rows: vault_ids,
+        has_more,
+    } = page_ids(weights)?;
     let rows = query_as::<_, BootstrapVersionedVaultRow>(
         "SELECT vk.vault_id, v.name AS vault_name, v.type::text AS vault_type, v.icon AS vault_icon, v.image_key AS vault_image_key, v.short_form, v.color, vk.encrypted_vault_key, vk.role::text AS role, v.key_version, v.key_rotation_due, (SELECT jsonb_agg(jsonb_build_object('userId', u.id, 'name', u.name, 'email', u.email, 'role', member.role) ORDER BY member.created_at, u.id) FROM vault_key member JOIN \"user\" u ON u.id = member.user_id WHERE member.vault_id = v.id) AS members, CASE WHEN vk.role IN ('owner', 'admin') THEN (SELECT coalesce(jsonb_agg(jsonb_build_object('userId', former.user_id, 'name', former.name, 'accessEndedAt', to_char(former.access_ended_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')) ORDER BY former.access_ended_at DESC, former.user_id), '[]') FROM vault_former_member former WHERE former.vault_id = v.id) ELSE '[]' END AS former_members FROM vault_key vk INNER JOIN vault v ON vk.vault_id = v.id WHERE vk.user_id = $1 AND vk.vault_id = ANY($2) ORDER BY array_position($2::text[], vk.vault_id)",
     )
@@ -431,7 +366,7 @@ pub async fn fetch_bootstrap_vaults(
     .fetch_all(&mut *connection)
     .await
     .map_err(|error| database_error(error, "Failed to materialize bounded bootstrap vault page"))?;
-    Ok(BoundedBootstrapVaultRows { rows, has_more })
+    Ok(Page { rows, has_more })
 }
 
 pub async fn load_bootstrap_attachment_rows(

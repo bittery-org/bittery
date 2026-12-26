@@ -22,6 +22,9 @@ pub const BULK_IMPORT_BYTES: u64 = 16_777_216;
 /// Maximum items in one bulk import request.
 pub const BULK_IMPORT_ITEMS: u16 = 200;
 
+/// The largest file that an Item can have. The clients read it from the contract.
+pub const FILE_BYTES: i32 = 104_857_600;
+
 /// Page size used when a request omits `limit`.
 pub const DEFAULT_PAGE_SIZE: u16 = 100;
 

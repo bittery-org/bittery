@@ -55,9 +55,9 @@ macro_rules! sync_event_shape {
 }
 
 /// A bounded page of sync events. `requires_full_refresh` reports a cursor the server can no
-/// longer resolve, which is the client's signal to bootstrap again. With `was_restored` it never had that
-/// event, because it was restored from a backup, and the client may have what the server has lost. The
-/// `cursor` is before the whole log then, which says what has ended since the restore.
+/// longer resolve, which is the client's signal to bootstrap again. With `was_restored` it was restored from
+/// a backup since then, and the client may have what the server has lost. The `cursor` is before the whole
+/// log then, which says what has ended since the restore.
 macro_rules! sync_changes_shape {
     ($emit:ident $args:tt, event = $event:ty) => {
         $crate::shapes::$emit! { $args {

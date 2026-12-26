@@ -1197,7 +1197,7 @@
 	"account_delete_final": "Nobody can undo this.",
 	"account_export_first": "Export first",
 	"account_delete_busy": "Deleting",
-	"account_delete_blocked": "You own a team. First remove the other members and the shared vaults.",
+	"account_delete_blocked": "You manage this server. First the others have to delete their accounts, and you the shared vaults.",
 	"account_delete_other_email": "Your email address was just changed on another device. Reload the page and try again.",
 	"account_delete_unknown": "The server did not answer. Your account may already be deleted. Try again to find out.",
 	"account_not_deleted": "Your account was not deleted. Try again.",

@@ -1197,7 +1197,7 @@
 	"account_delete_final": "Niemand kann das rückgängig machen.",
 	"account_export_first": "Vorher exportieren",
 	"account_delete_busy": "Wird gelöscht",
-	"account_delete_blocked": "Dir gehört ein Team. Entferne zuerst die anderen Mitglieder und die geteilten Tresore.",
+	"account_delete_blocked": "Du verwaltest diesen Server. Zuerst müssen die anderen ihre Konten löschen, und du die geteilten Tresore.",
 	"account_delete_other_email": "Deine E‑Mail-Adresse wurde gerade auf einem anderen Gerät geändert. Lade die Seite neu und versuch es noch einmal.",
 	"account_delete_unknown": "Der Server hat nicht geantwortet. Vielleicht ist dein Konto schon gelöscht. Versuch es noch einmal, dann weißt du es.",
 	"account_not_deleted": "Dein Konto wurde nicht gelöscht. Versuch es noch einmal.",

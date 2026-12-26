@@ -8,7 +8,7 @@ use serde_json::json;
 use sqlx::{query_scalar, AssertSqlSafe};
 
 #[tokio::test]
-async fn retained_rename_replays_one_effect_and_does_not_roll_back_newer_legacy_metadata() {
+async fn retained_rename_replays_one_effect_and_does_not_roll_back_a_newer_one() {
     with_api_test_app("retained_vault_rename", |app| async move {
         let user = "retained_vault_rename_user";
         let vault = "retained_vault_rename_vault";
@@ -96,15 +96,17 @@ async fn retained_rename_replays_one_effect_and_does_not_roll_back_newer_legacy_
         assert_eq!(equivalent_json.status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(equivalent_json.body["code"], "OPERATION_ID_REUSED");
 
-        let legacy = app
+        let mut newer = headers();
+        newer.insert("idempotency-key", "a_newer_rename".parse().unwrap());
+        let newer = app
             .api_json(
-                Method::PATCH,
-                &format!("/api/v1/vaults/{vault}"),
-                Some(json!({"name":"Newer legacy rename"})),
-                authenticated_json_headers(&session.token),
+                Method::POST,
+                &path,
+                Some(json!({"name":"Newer rename"})),
+                newer,
             )
             .await;
-        assert_eq!(legacy.status, StatusCode::OK);
+        assert_eq!(newer.body["result"]["status"], "applied");
         let replay = app.api_json(Method::POST, &path, body, headers()).await;
         assert_eq!(replay.body, first.body);
         assert_eq!(
@@ -113,7 +115,7 @@ async fn retained_rename_replays_one_effect_and_does_not_roll_back_newer_legacy_
                 .fetch_one(&app.pool)
                 .await
                 .unwrap(),
-            "Newer legacy rename"
+            "Newer rename"
         );
         let lookup = app
             .api_json(

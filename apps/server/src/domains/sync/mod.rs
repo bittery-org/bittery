@@ -224,10 +224,8 @@ pub(crate) async fn bootstrap_items(
     let sync_cursor = match sync_cursor {
         // The pages belong together, so all of them come from before a restore or after it.
         Some(pinned) => match history.find(&mut read, Some(pinned)).await? {
-            FoundPlace::Here(place) if history.is_current(pinned) => {
-                history.cursor(place.seq, &place.event_id)
-            }
-            _ => return Err(AppError::bad_request("Invalid params")),
+            FoundPlace::Here(place) => history.cursor(place.seq, &place.event_id),
+            FoundPlace::Gone { .. } => return Err(AppError::bad_request("Invalid params")),
         },
         None => history.latest(),
     };

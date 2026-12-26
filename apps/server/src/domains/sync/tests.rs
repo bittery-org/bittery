@@ -1035,16 +1035,21 @@ async fn vault_deleted_event_remains_visible_after_its_vault_is_deleted() {
 
         let owner_session = app.issue_session(owner_user_id).await;
         let owner_headers = authenticated_json_headers(&owner_session.token);
+        let with_operation_id = |id: &str| {
+            let mut headers = owner_headers.clone();
+            headers.insert("idempotency-key", id.parse().unwrap());
+            headers
+        };
         let delete_response = app
             .api_json(
-                Method::DELETE,
-                &format!("/api/v1/vaults/{deleted_vault_id}"),
-                None,
-                owner_headers.clone(),
+                Method::POST,
+                &format!("/api/v1/vaults/{deleted_vault_id}/deletions"),
+                Some(json!({ "items": 0, "trashed": 0 })),
+                with_operation_id("delete-the-vault"),
             )
             .await;
         delete_response.assert_contract_status();
-        assert_eq!(delete_response.body["success"], json!(true));
+        assert_eq!(delete_response.body["result"]["status"], "applied");
 
         let (deleted_event_id, deleted_event_vault_id) =
             query_as::<_, (String, Option<String>)>(
@@ -1069,7 +1074,9 @@ async fn vault_deleted_event_remains_visible_after_its_vault_is_deleted() {
             .await;
         offline_catch_up.assert_contract_status();
         assert_eq!(offline_catch_up.body["requiresFullRefresh"], json!(false));
-        assert_eq!(offline_catch_up.body["events"].as_array().map(Vec::len), Some(1));
+        // The second one says what became of the Operation.
+        assert_eq!(offline_catch_up.body["events"].as_array().map(Vec::len), Some(2));
+        assert_eq!(offline_catch_up.body["events"][1]["type"], json!("operation_resolved"));
         assert_eq!(offline_catch_up.body["events"][0]["id"], json!(deleted_event_id));
         assert_eq!(offline_catch_up.body["events"][0]["type"], json!("vault_deleted"));
         assert_eq!(
@@ -1077,11 +1084,7 @@ async fn vault_deleted_event_remains_visible_after_its_vault_is_deleted() {
             json!(deleted_vault_id)
         );
         assert_eq!(offline_catch_up.body["events"][0]["vaultId"], Value::Null);
-        let after_the_deletion = place_after(&app.pool, &deleted_event_id).await;
-        assert_eq!(
-            offline_catch_up.body["cursor"]["id"],
-            json!(after_the_deletion)
-        );
+        let after_the_deletion = offline_catch_up.body["cursor"]["id"].as_str().unwrap();
 
         let already_caught_up = app
             .api_json(
@@ -1113,27 +1116,23 @@ async fn vault_deleted_event_remains_visible_after_its_vault_is_deleted() {
 
         let delete_last_vault = app
             .api_json(
-                Method::DELETE,
-                &format!("/api/v1/vaults/{retained_vault_id}"),
-                None,
-                owner_headers.clone(),
+                Method::POST,
+                &format!("/api/v1/vaults/{retained_vault_id}/deletions"),
+                Some(json!({ "items": 0, "trashed": 0 })),
+                with_operation_id("delete-the-last-vault"),
             )
             .await;
         delete_last_vault.assert_contract_status();
-        let last_vault_deleted_event_id = query_scalar::<_, String>(
-            "SELECT id FROM sync_event WHERE user_id = $1 AND event_type = 'vault_deleted'::sync_event_type AND entity_id = $2 ORDER BY seq DESC LIMIT 1",
-        )
-        .bind(owner_user_id)
-        .bind(retained_vault_id)
-        .fetch_one(&app.pool)
-        .await
-        .expect("last-vault deletion event should survive the vault deletion");
+        let last_event_id: String = query_scalar("SELECT id FROM sync_event ORDER BY seq DESC LIMIT 1")
+            .fetch_one(&app.pool)
+            .await
+            .unwrap();
         let no_remaining_vaults = app
             .api_json(
                 Method::GET,
                 &format!(
                     "/api/v1/sync/changes?sinceId={}",
-                    place_after(&app.pool, &last_vault_deleted_event_id).await
+                    place_after(&app.pool, &last_event_id).await
                 ),
                 None,
                 owner_headers,
@@ -1807,22 +1806,23 @@ async fn a_restored_server_says_that_it_never_had_an_event() {
             .await
             .unwrap();
         assert_eq!(changes_since(&after_the_backup).await, (true, true));
-        // Whoever stopped before the backup goes on from there.
+        // Without a new ID of the log, whoever stopped before the backup goes on from there.
         assert_eq!(changes_since(&before_the_backup).await, (false, false));
 
-        // `./bittery restore` runs this statement at its end. Pages of one refresh do not go on after it.
+        // `./bittery restore` runs this statement at its end. Pages of one refresh do not go on after it, and
+        // every Device compares once. It may have a change whose event it had not read yet.
         let page = format!("/api/v1/sync/bootstrap?phase=items&syncCursor={before_the_backup}");
         assert_eq!(get(page.clone()).await.status, StatusCode::OK);
         sql("UPDATE sync_history SET id = DEFAULT").await.unwrap();
         assert_eq!(get(page).await.status, StatusCode::BAD_REQUEST);
-        assert_eq!(changes_since(&before_the_backup).await, (false, false));
+        assert_eq!(changes_since(&before_the_backup).await, (true, true));
         // The answer names the beginning of the log, so a Device still hears what ended since the restore.
         let place = get(format!("/api/v1/sync/changes?sinceId={after_the_backup}")).await.body;
         let place = place["cursor"]["id"].as_str().expect("every answer names a place");
         let log = get(format!("/api/v1/sync/changes?sinceId={place}")).await.body;
         assert_eq!(log["requiresFullRefresh"], json!(false));
         assert_eq!(log["events"][0]["id"], json!(fixture.old_primary_event_id));
-        // With it the Server knows it even about an event that it would not keep any more.
+        // The Server knows it even about an event that it would not keep any more.
         crate::jobs::sql::prune_sync_events(&app.pool).await.unwrap();
         assert_eq!(changes_since(&before_the_backup).await, (true, true));
         assert_eq!(changes_since(&after_the_backup).await, (true, true));

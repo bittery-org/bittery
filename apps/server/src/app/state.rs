@@ -4,7 +4,7 @@ use sqlx::PgPool;
 
 use crate::{
     config::Config,
-    domains::{sessions::service::SessionService, sync::pubsub::SyncPubSub},
+    domains::{auth::RequestTurns, sessions::service::SessionService, sync::pubsub::SyncPubSub},
     integrations::{
         favicon::{RemoteDocumentFetcher, ReqwestRemoteDocumentFetcher},
         storage::{ObjectStorage, UnavailableObjectStorage},
@@ -18,6 +18,7 @@ pub struct AppState {
     pub db_pool: PgPool,
     pub sessions: SessionService,
     pub sync_pubsub: SyncPubSub,
+    pub(crate) request_turns: RequestTurns,
     pub rate_limiter: Arc<dyn RateLimiter>,
     pub object_storage: Arc<dyn ObjectStorage>,
     pub remote_documents: Arc<dyn RemoteDocumentFetcher>,
@@ -30,6 +31,7 @@ impl AppState {
             db_pool: pool.clone(),
             sessions: SessionService::from_pool(pool.clone()),
             sync_pubsub: SyncPubSub::new(),
+            request_turns: RequestTurns::default(),
             rate_limiter: Arc::new(PostgresRateLimiter::new(pool)),
             object_storage: Arc::new(UnavailableObjectStorage::new(None)),
             remote_documents: Arc::new(ReqwestRemoteDocumentFetcher::new()),
