@@ -8,7 +8,7 @@ use axum::{
 };
 use bittery_crypto_core::srp6a::SrpClient;
 use serde_json::json;
-use sqlx::{query, query_scalar, AssertSqlSafe, PgPool};
+use sqlx::{query, query_as, query_scalar, AssertSqlSafe, PgPool};
 use std::future::Future;
 
 use super::account_deletion::account_deletion_credential_proof_for_test;
@@ -3179,6 +3179,30 @@ async fn sign_in_with(
     let finish = json!({ "clientPublicKey": ephemeral.public_key, "clientProof": proof });
     let finish = app.api_json(Method::POST, &path, Some(finish), headers_with_ip(from));
     finish.await.status
+}
+
+#[tokio::test]
+async fn a_session_keeps_no_client_id_that_is_too_long() {
+    with_api_test_app("client_id_length", |app| async move {
+        let (fixture, crypto) = seed_sign_in(&app, "client_id_length").await;
+        for (length, kept) in [(128, true), (129, false)] {
+            let (attempt, proof) = prove_login(&app, &fixture.email, &crypto).await;
+            let mut headers = unauthenticated_json_headers();
+            for name in ["bittery-client-id", "bittery-client-tab"] {
+                headers.insert(name, "x".repeat(length).parse().unwrap());
+            }
+            let path = format!("/api/v1/auth/login-attempts/{attempt}/finish");
+            let signed_in = app.api_json(Method::POST, &path, Some(proof), headers).await;
+            assert_eq!(signed_in.status, StatusCode::OK, "{}", signed_in.body);
+            let session: (bool, bool) =
+                query_as("SELECT client_id IS NOT NULL, client_tab IS NOT NULL FROM session ORDER BY created_at DESC LIMIT 1")
+                    .fetch_one(&app.pool)
+                    .await
+                    .unwrap();
+            assert_eq!(session, (kept, kept), "{length}");
+        }
+    })
+    .await;
 }
 
 async fn seed_sign_in(app: &ApiTestApp, label: &str) -> (AuthAccountFixture, AuthCryptoFixture) {
