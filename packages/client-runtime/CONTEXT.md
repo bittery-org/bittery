@@ -128,6 +128,10 @@ Saving all of them again keeps each ID and each Vault. If somebody has changed a
 becomes a question about two versions. Only two times of the Server say that. A change of this Device has the
 time of its own clock, so it is a question whenever the Item is there.
 
+A Device may have changed something itself and not read of it in the log yet. If the backup is from in between, the
+Server still has the event of the cursor and says that there is nothing new. So `unread` names what the log has to
+name, and Core fetches everything again once if it does not.
+
 On a Device that never had anything of an Account, no list of Items comes before the first load is over. If the Server
 cannot give it, `offline` in the state of the Account says that nothing is here yet (`runtime/freshness.rs`).
 
