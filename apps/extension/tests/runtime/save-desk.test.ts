@@ -35,7 +35,13 @@ function setUp({ saidAfterMs = 0 } = {}) {
 		looks: Promise.resolve(),
 		/** How often the desk has looked at the tab. */
 		tabLooks: 0,
+		session: "unlocked",
+		/** The Accounts whose Vaults are still on the way. */
+		waitsFor: [] as string[],
+		/** So often something goes wrong before it works. */
+		failures: 0,
 	};
+	const arrivals = new Set<() => void>();
 	let sessionChanged = () => {};
 	const client = {
 		session: () => ({
@@ -43,12 +49,15 @@ function setUp({ saidAfterMs = 0 } = {}) {
 				sessionChanged = listener;
 				return () => {};
 			},
-			getSnapshot: () => ({ state: "unlocked", accounts: state.accounts }),
+			getSnapshot: () => ({ state: state.session, accounts: state.accounts }),
 		}),
-		items: () => ({
-			subscribe: () => () => {},
+		items: (accountId: string) => ({
+			subscribe: (listener: () => void) => {
+				arrivals.add(listener);
+				return () => arrivals.delete(listener);
+			},
 			getSnapshot: () => ({
-				state: "ready",
+				state: state.waitsFor.includes(accountId) ? "loading" : "ready",
 				value: {
 					vaults: VAULTS,
 					items: [
@@ -63,7 +72,8 @@ function setUp({ saidAfterMs = 0 } = {}) {
 		findWhatToSave: async (input: unknown) => {
 			asked.push(input);
 			await state.looks;
-			return state.answer;
+			// As Core does it while it has no Vault.
+			return state.waitsFor.length > 0 ? { type: "nothing" } : state.answer;
 		},
 		suggestItemValues: async ({ written }: { written: unknown }) => {
 			expect(written).toEqual({ line: "website", text: "kornblume.example" });
@@ -85,6 +95,7 @@ function setUp({ saidAfterMs = 0 } = {}) {
 		{
 			look: async () => {
 				state.tabLooks += 1;
+				if (state.failures-- > 0) throw new Error("Nobody answers.");
 				const { isThere, hasPasswordField } = state;
 				return isThere
 					? { address: `${origin}/account`, hasPasswordField }
@@ -124,6 +135,17 @@ function setUp({ saidAfterMs = 0 } = {}) {
 		send,
 		signOut: () => {
 			state.accounts = [];
+			sessionChanged();
+		},
+		/** The Vaults of this Account come. */
+		arrive: (accountId: string) => {
+			state.waitsFor = state.waitsFor.filter((it) => it !== accountId);
+			for (const listener of [...arrivals]) listener();
+		},
+		setAccess: (accountId: string, access: string) => {
+			state.accounts = state.accounts.map((it) =>
+				it.accountId === accountId ? { accountId, access } : it,
+			);
 			sessionChanged();
 		},
 	};
@@ -197,6 +219,49 @@ test("it asks once the page has gone on, and never says the password", async () 
 
 	expect(await question?.answer({ type: "undo" })).toBeNull();
 	expect(done.at(-1)).toEqual({ accountId: "a", itemId: "new" });
+});
+
+test("before the Vaults of every open Account are here nobody says that there is nothing to save", async () => {
+	const it = setUp();
+	it.state.accounts.push({ accountId: "b", access: "unlocked" });
+	it.state.waitsFor = ["a", "b"];
+	it.send(typed);
+	await wait();
+	it.arrive("a");
+	await wait();
+	// The other one may have this login.
+	expect(it.state.tabLooks).toBeGreaterThan(1);
+	expect(it.asked).toEqual([]);
+	expect(it.shownIn).toEqual([]);
+	it.arrive("b");
+	expect((await it.question()).content.type).toBe("save");
+
+	// Whoever unlocks has to wait for them once more.
+	it.state.waitsFor = ["b"];
+	it.setAccess("b", "locked");
+	it.setAccess("b", "unlocked");
+	const before = it.asked.length;
+	it.send(typed);
+	await wait();
+	expect(it.asked).toHaveLength(before);
+	it.arrive("b");
+	await it.question();
+
+	const starts = setUp();
+	starts.state.session = "loading";
+	starts.send(typed);
+	await wait();
+	expect(starts.asked).toEqual([]);
+	starts.state.session = "unlocked";
+	await starts.question();
+});
+
+test("what somebody typed is not lost when something fails once", async () => {
+	const { state, question, send } = setUp();
+	state.failures = 2;
+	send(typed);
+	expect((await question()).content.type).toBe("save");
+	expect(state.tabLooks).toBeGreaterThan(2);
 });
 
 test("a changed login gets its old password again", async () => {
