@@ -4,68 +4,38 @@
 //! the intermediate password-derived master key for account recovery flows.
 
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
+use hkdf::Hkdf;
 use pbkdf2::pbkdf2_hmac;
-use rand::Rng;
 use sha2::Sha256;
-use zeroize::Zeroize;
+use zeroize::Zeroizing;
 
 use crate::identity::normalize_email;
-use crate::secret_key::CHARSET;
-use crate::{decrypt, encrypt, system_rng, CryptoError, EncryptedData};
+use crate::secret_key::KeyForm;
+use crate::{decrypt, encrypt, CryptoError, EncryptedData};
 
-/// Version prefix for recovery keys
-const VERSION_PREFIX: &str = "R1";
+/// R1-XXXXXX-XXXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX
+const FORM: KeyForm = KeyForm {
+    version: "R1",
+    segments: &[6, 6, 5, 5, 5, 5, 5],
+};
 
 /// Number of PBKDF2 iterations for recovery key encryption key derivation
 const RECOVERY_PBKDF2_ITERATIONS: u32 = 100_000;
+
+/// HKDF info of the value that proves a Recovery Key to the Server
+const PROOF_INFO: &[u8] = b"bittery-recovery-key-proof-v1";
 
 /// Master key length in bytes (256 bits)
 const MASTER_KEY_LENGTH: usize = 32;
 
 /// Generate a cryptographically secure Recovery Key
-///
-/// Format: R1-XXXXXX-XXXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX
 pub fn generate_recovery_key() -> String {
-    let segments = [
-        VERSION_PREFIX.to_string(),
-        generate_segment(6),
-        generate_segment(6),
-        generate_segment(5),
-        generate_segment(5),
-        generate_segment(5),
-        generate_segment(5),
-        generate_segment(5),
-    ];
-    segments.join("-")
+    FORM.generate()
 }
 
-/// Validate Recovery Key format
-///
-/// Pattern: R1-XXXXXX-XXXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX
-/// where X is [A-Z2-7]
+/// Whether this has the format of a Recovery Key
 pub fn validate_recovery_key(recovery_key: &str) -> bool {
-    let parts: Vec<&str> = recovery_key.split('-').collect();
-    if parts.len() != 8 {
-        return false;
-    }
-
-    if parts[0] != VERSION_PREFIX {
-        return false;
-    }
-
-    let expected_lengths = [6, 6, 5, 5, 5, 5, 5];
-    for (i, &expected_len) in expected_lengths.iter().enumerate() {
-        let segment = parts[i + 1];
-        if segment.len() != expected_len {
-            return false;
-        }
-
-        if !segment.chars().all(|c| CHARSET.contains(&(c as u8))) {
-            return false;
-        }
-    }
-
-    true
+    FORM.matches(recovery_key)
 }
 
 /// Derive a 32-byte encryption key from Recovery Key + email
@@ -82,17 +52,29 @@ pub fn derive_recovery_encryption_key(
     }
 
     let mut derived_key = [0u8; MASTER_KEY_LENGTH];
-    let mut salt_bytes = normalize_email(email).into_bytes();
-
     pbkdf2_hmac::<Sha256>(
         recovery_key.as_bytes(),
-        &salt_bytes,
+        normalize_email(email).as_bytes(),
         RECOVERY_PBKDF2_ITERATIONS,
         &mut derived_key,
     );
-
-    salt_bytes.zeroize();
     Ok(derived_key)
+}
+
+/// The value that proves to the Server that somebody has the Recovery Key: HKDF-SHA256 without a salt,
+/// as 64 hexadecimal characters. A Recovery Key has 185 random bits, so nobody finds it from the proof,
+/// and the proof opens nothing.
+pub fn derive_recovery_key_proof(recovery_key: &str) -> Result<Zeroizing<String>, CryptoError> {
+    if !validate_recovery_key(recovery_key) {
+        return Err(CryptoError::InvalidInput(
+            "Invalid recovery key format".to_string(),
+        ));
+    }
+    let mut proof = Zeroizing::new([0u8; MASTER_KEY_LENGTH]);
+    Hkdf::<Sha256>::new(None, recovery_key.as_bytes())
+        .expand(PROOF_INFO, proof.as_mut())
+        .map_err(|error| CryptoError::KeyDerivation(error.to_string()))?;
+    Ok(Zeroizing::new(hex::encode(proof.as_ref())))
 }
 
 /// Encrypt a raw 32-byte master key with a recovery key
@@ -108,11 +90,9 @@ pub fn encrypt_master_key(
         });
     }
 
-    let mut encryption_key = derive_recovery_encryption_key(recovery_key, email)?;
-    let encoded_master_key = BASE64.encode(master_key);
-    let result = encrypt(&encoded_master_key, &encryption_key);
-    encryption_key.zeroize();
-    result
+    let encryption_key = Zeroizing::new(derive_recovery_encryption_key(recovery_key, email)?);
+    let encoded_master_key = Zeroizing::new(BASE64.encode(master_key));
+    encrypt(&encoded_master_key, encryption_key.as_slice())
 }
 
 /// Decrypt an encrypted master key blob using the recovery key
@@ -121,37 +101,16 @@ pub fn decrypt_master_key(
     recovery_key: &str,
     email: &str,
 ) -> Result<[u8; MASTER_KEY_LENGTH], CryptoError> {
-    let mut encryption_key = derive_recovery_encryption_key(recovery_key, email)?;
-    let mut encoded_master_key = decrypt(encrypted, &encryption_key)?;
-    encryption_key.zeroize();
-
-    let mut decoded_master_key = BASE64.decode(&encoded_master_key)?;
-    encoded_master_key.zeroize();
-
-    if decoded_master_key.len() != MASTER_KEY_LENGTH {
-        decoded_master_key.zeroize();
-        return Err(CryptoError::InvalidKeyLength {
+    let encryption_key = Zeroizing::new(derive_recovery_encryption_key(recovery_key, email)?);
+    let encoded_master_key = Zeroizing::new(decrypt(encrypted, encryption_key.as_slice())?);
+    let master_key = Zeroizing::new(BASE64.decode(encoded_master_key.as_bytes())?);
+    master_key
+        .as_slice()
+        .try_into()
+        .map_err(|_| CryptoError::InvalidKeyLength {
             expected: MASTER_KEY_LENGTH,
-            actual: decoded_master_key.len(),
-        });
-    }
-
-    let mut master_key = [0u8; MASTER_KEY_LENGTH];
-    master_key.copy_from_slice(&decoded_master_key);
-    decoded_master_key.zeroize();
-
-    Ok(master_key)
-}
-
-fn generate_segment(length: usize) -> String {
-    let mut rng = system_rng();
-    let mut bytes = vec![0u8; length];
-    rng.fill_bytes(&mut bytes);
-
-    bytes
-        .iter()
-        .map(|&byte| CHARSET[(byte as usize) % CHARSET.len()] as char)
-        .collect()
+            actual: master_key.len(),
+        })
 }
 
 #[cfg(test)]
@@ -212,6 +171,18 @@ mod tests {
             .unwrap();
 
         assert_eq!(nfc, nfd);
+    }
+
+    #[test]
+    fn test_recovery_key_proof_is_fixed_and_not_the_encryption_key() {
+        let proof = derive_recovery_key_proof(TEST_RECOVERY_KEY).unwrap();
+        assert_eq!(
+            *proof,
+            "cf568c3fbcd030894b2ec50c75fb5f59336212ebff467eb7a9378f0e7a623782"
+        );
+        let key = derive_recovery_encryption_key(TEST_RECOVERY_KEY, "test@example.com").unwrap();
+        assert_ne!(*proof, hex::encode(key));
+        assert!(derive_recovery_key_proof("R1-ABC").is_err());
     }
 
     #[test]

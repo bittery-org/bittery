@@ -1,34 +1,11 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { z } from "zod";
-import SignInForm from "@/components/sign-in-form";
-
-const searchSchema = z.object({
-	redirect: z.string().optional(),
-});
+import { LoginPage, returnPathSearch } from "@bittery/app";
+import { m } from "@bittery/i18n/paraglide/messages";
+import { createFileRoute } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/_auth/login")({
-	component: RouteComponent,
-	validateSearch: searchSchema,
-	head: () => ({
-		meta: [{ title: "Sign In - Bittery" }],
-	}),
+	validateSearch: returnPathSearch,
+	head: () => ({ meta: [{ title: m.sign_in_meta_title() }] }),
+	component: function Login() {
+		return <LoginPage returnTo={Route.useSearch().redirect} />;
+	},
 });
-
-function RouteComponent() {
-	const navigate = useNavigate();
-	const { redirect } = Route.useSearch();
-
-	return (
-		<SignInForm
-			onSwitchToSignUp={() => {
-				if (redirect) {
-					navigate({ to: "/signup", search: { redirect }, resetScroll: true });
-					return;
-				}
-
-				navigate({ to: "/signup", resetScroll: true });
-			}}
-			redirectTo={redirect}
-		/>
-	);
-}

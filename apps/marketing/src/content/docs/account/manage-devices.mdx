@@ -1,51 +1,56 @@
 ---
 title: Manage Your Devices
-description: View, rename, and revoke access for devices connected to your Bittery account.
+description: See where you are signed in, rename devices, and sign them out.
 category: account
 order: 2
 ---
 
 # Manage Your Devices
 
-Bittery keeps track of all devices where you're signed in. You can view active sessions, rename devices for easy identification, and revoke access to any device remotely.
+Bittery keeps track of all devices where you're signed in. You can see them all, give them names, and sign out any of them from afar.
 
 ## Viewing your devices
 
-Go to **Settings → Devices** in the web or desktop app to see all active sessions. Each entry shows:
+Open **Settings → Devices**. Each entry shows:
 
-- **Device name** (e.g., "MacBook Pro", "iPhone 15")
-- **Platform** (web, desktop, mobile, extension)
-- **Browser / OS** information
-- **Last active** timestamp
-- **Current device** indicator
+- the **name** of the device
+- whether it is **this device**, or when it was last used
+- the **browser and system**, or which app it is
+- the **IP address**
+
+## Adding a device
+
+Under the list is the whole address of your server, also as a code for a phone. On the new device, sign in with your email, your Secret Key and your master password.
+
+Then your items are loaded. Until they are there, Bittery shows that it is loading. If the server does not answer or cannot give them, it says that nothing is here yet, and tries again by itself. That does not mean that your items are gone.
 
 ## Renaming a device
 
-Click the device name or the edit icon to give it a recognizable name. This is especially helpful if you have multiple devices of the same type.
+Click the pencil beside the name. This helps if you have several devices of the same kind.
 
-## Revoking access
+## Signing out a device
 
-If you've lost a device or want to sign out remotely:
+If you have lost a device:
 
 <Steps>
 <Step title="Find the device">
-Locate the device in your active sessions list.
+Look for it in the list.
 </Step>
-<Step title="Click 'Revoke'">
-Confirm the action. The session will be immediately invalidated.
+<Step title="Click 'Sign out'">
+Confirm the question. The session ends at once.
 </Step>
 <Step title="The device is signed out">
-The next time the device tries to communicate with Bittery, it will be required to sign in again with the full credentials (email + password + Secret Key).
+The device gets nothing new from now on. As soon as Bittery runs there and is online, it deletes everything of your account. Changes that it has not sent yet are lost, and signing in there needs your email, master password and Secret Key again. A device that never comes online again keeps an encrypted copy, and so does a browser that was closed.
 </Step>
 </Steps>
 
 <Callout type="tip">
-If you suspect unauthorized access, use **"Sign out all devices"** to revoke every session at once, then change your password immediately.
+If you suspect unauthorized access, sign out the devices you do not know, then change your password. That ends every session.
 </Callout>
 
 ## Session security
 
-- Sessions are encrypted and expire after **14 days** of inactivity
-- Each device has a unique **device key** for session persistence
-- The Master Unlock Key is never stored on disk — it's kept in memory only
-- Quick unlock (biometric/PIN) is available on supported devices but never stores the master password
+- A session lasts **24 hours** on the web, **7 days** in the browser extension and **30 days** in the apps for desktop and phones. An app in use renews it
+- The server keeps only a hash of the session, so a copy of its database signs nobody in
+- The Master Unlock Key is kept in memory only. While biometric unlock is on, the device also keeps a wrapped copy of it
+- No device stores the master password

@@ -18,17 +18,16 @@ cross-platform vector before accepting timings:
 - Auth key: `ZceGVJ8qMMsFI+KQQBwCkK36+s1tZcnalkgD5HX8JCk=`
 - Master unlock key: `o3TQ32pQg8cRvihBOAZxiA+Hz+7+o4wqWSlt4s0McNo=`
 
-## Extension service worker
+## Extension
 
-Run the measurement inside the installed extension's service-worker context,
-using the packaged WASM artifact and `performance.now()`. Keep DevTools open so
-the worker is not suspended between samples. Record the browser version,
+Run the measurement inside the Worker of the installed extension's offscreen document,
+using the packaged WASM artifact and `performance.now()`. Record the browser version,
 extension build revision, operating system, CPU, median, and maximum.
 
 ## Low-end Android
 
-Run the same vector through the Expo/Kotlin/JNI path on a named low-end physical
-device. Use `SystemClock.elapsedRealtimeNanos()` around the complete call and
+Run the same vector through its Runtime binding on a
+named low-end physical device. Use `SystemClock.elapsedRealtimeNanos()` around the complete call and
 keep the device unplugged from thermal throttling or record its thermal state.
 Record device model, Android version, ABI, build revision, median, and maximum.
 
@@ -38,5 +37,5 @@ are run; leaving them blank is preferable to recording desktop proxy evidence.
 
 | Target | Environment | Median (ms) | Maximum (ms) |
 | --- | --- | ---: | ---: |
-| Extension service worker | Pending authorized packaged run | — | — |
-| Low-end Android | Pending authorized physical-device run | — | — |
+| Extension | Pending authorized packaged run | — | — |
+| Low-end Android | Pending authorized run on a phone | — | — |

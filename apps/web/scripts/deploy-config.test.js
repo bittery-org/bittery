@@ -113,3 +113,39 @@ describe("web container health probe", () => {
 		expect(nginxTemplate).not.toMatch(/listen\s+\[::\]/);
 	});
 });
+
+describe("headers of the web app", () => {
+	const headers = readFileSync(
+		resolve(repoRoot, "apps/web/nginx-headers.conf"),
+		"utf8",
+	);
+	const [outside, assets] = nginxTemplate.split("location /assets/");
+
+	test("a page is asked for anew each time, and a script with a hash is kept", () => {
+		expect(outside).toContain('add_header Cache-Control "no-cache" always;');
+		expect(nginxTemplate).toMatch(
+			/location \/assets\/ \{[^}]*add_header Cache-Control "public, max-age=31536000, immutable";/,
+		);
+	});
+
+	// nginx drops every header from outside where a location sets one of its own.
+	test("every place that sets a header brings the common ones along", () => {
+		const include = "include /etc/nginx/headers.conf;";
+		expect(outside).toContain(include);
+		expect(assets?.split("location")[0]).toContain(include);
+		expect(headers).toContain('Cross-Origin-Opener-Policy "same-origin"');
+		expect(dockerfile).toContain(
+			"apps/web/nginx-headers.conf /etc/nginx/headers.conf",
+		);
+	});
+
+	test("an installation decides nothing for the other hosts of its domain", () => {
+		for (const place of ["docker", "railway"]) {
+			const caddy = readFileSync(
+				resolve(repoRoot, `deploy/${place}/Caddyfile`),
+				"utf8",
+			);
+			expect(caddy).toContain('Strict-Transport-Security "max-age=31536000"');
+		}
+	});
+});

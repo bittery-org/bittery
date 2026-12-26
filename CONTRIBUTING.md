@@ -18,17 +18,23 @@ Please don't send substantial work before signing — we'd hate to have to turn 
 
 ## Local Setup
 
+The [README](README.md#contributing) lists what has to be installed.
+
 ```bash
+cp .env.example .env         # then set JWT_SECRET, for example to: openssl rand -hex 32
 pnpm install
+pnpm run build:crypto-wasm
 pnpm run db:start
 pnpm run db:migrate
 ```
 
-The app expects a dev server to be started separately when needed:
+Then start what you need, each in a terminal of its own:
 
 ```bash
-pnpm run dev:web
 pnpm run dev:server
+pnpm run dev:web
+pnpm run dev:desktop
+pnpm run dev:extension
 pnpm run dev:marketing
 ```
 
@@ -51,6 +57,8 @@ pnpm --filter web check-types
 pnpm i18n:check
 ```
 
+Before a pull request, run `pnpm check:ci`, and `pnpm check:ci:rust` if you changed Rust. [CLAUDE.md](CLAUDE.md) has the rules of this repository and what often goes wrong, for people as well as for AI agents.
+
 If you change translation files in `packages/i18n/messages/*.json`, run:
 
 ```bash
@@ -62,4 +70,4 @@ pnpm i18n:generate
 - Explain the user-facing change and why it is needed.
 - Include tests for bug fixes when practical.
 - Keep user-facing text in the i18n message files for every supported language.
-- Do not commit secrets, local database files, or generated build outputs.
+- Do not commit secrets, local database files, or build outputs. Generated bindings and contracts are the exception: they belong into the commit that changes them.

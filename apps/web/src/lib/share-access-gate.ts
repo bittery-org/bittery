@@ -19,7 +19,7 @@ export interface ShareLinkPublicInfo {
 	expiresAt?: string | null;
 }
 
-export type ShareLinkInfoStatus = "loading" | "error" | "ready";
+type ShareLinkInfoStatus = "loading" | "error" | "ready";
 
 export type ShareAccessStage =
 	/** `share.getPublicInfo` is still in flight. */
@@ -28,7 +28,7 @@ export type ShareAccessStage =
 	| "link-not-found"
 	/** The link is expired / revoked / exhausted / disabled. */
 	| "link-unavailable"
-	/** The URL fragment carrying the decryption key is absent. */
+	/** The URL fragment carrying the decryption key is absent or cut off. */
 	| "missing-key"
 	/** Access or decryption failed. */
 	| "failed"

@@ -8,14 +8,11 @@
 		"check-types": "tsc --noEmit"
 	},
 	"exports": {
-		".": "./src/index.ts"
-	},
-	"dependencies": {
-		"@bittery/api-contract": "workspace:*"
+		".": "./src/index.ts",
+		"./item-data": "./src/item-data.ts"
 	},
 	"devDependencies": {
 		"@bittery/config": "workspace:*",
-		"typescript": "^5.7.2"
-	},
-	"peerDependencies": {}
+		"typescript": "catalog:"
+	}
 }

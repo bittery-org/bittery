@@ -13,7 +13,6 @@ default-run = "Bittery"
 # to make the lib name unique and wouldn't conflict with the bin name.
 # This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
 name = "bittery_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
 
 # Native messaging host binary
 [[bin]]
@@ -25,21 +24,29 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
-tauri-plugin-biometry = "0.2"
-tauri-plugin-store = "2"
+tauri-plugin-deep-link = "2"
+tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["raw_value"] }
 tokio = { version = "1", features = ["full"] }
-dirs = "6.0"
-base64 = "0.23"
+tempfile = "3"
+percent-encoding = "2"
 
 # Native crypto
 bittery-crypto-core = { path = "../../../packages/crypto/core/crates/bittery-crypto-core" }
+bittery-client-core = { path = "../../../packages/client-runtime/crates/bittery-client-core" }
+bittery-client-native = { path = "../../../packages/client-runtime/crates/bittery-client-native" }
+async-trait = "0.1"
+zeroize = { version = "1", features = ["derive", "serde"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 ts-rs = { version = "12.0.1", features = ["no-serde-warnings"] }
 
-# OS keychain access (macOS Keychain, Windows Credential Manager, Linux Secret Service)
-# Platform-specific features must be enabled for actual keychain storage
+[dev-dependencies]
+tauri = { version = "2", features = ["test"] }
+bittery-client-core = { path = "../../../packages/client-runtime/crates/bittery-client-core", features = ["binding-test-harness"] }
+
+# Where the system keeps the key of the app. Without its feature a system would get a store that forgets.
 [target.'cfg(target_os = "macos")'.dependencies.keyring]
 version = "3"
 features = ["apple-native"]
@@ -50,22 +57,55 @@ features = ["windows-native"]
 
 [target.'cfg(target_os = "linux")'.dependencies.keyring]
 version = "3"
-features = ["linux-native"]
+# Pure Rust, so nothing has to be installed for building.
+features = ["async-secret-service", "crypto-rust", "tokio"]
 
-# Peer credentials on the local IPC socket (SO_PEERCRED / getpeereid,
-# LOCAL_PEERPID, proc_pidpath). Already in the dependency graph transitively, so
-# this only promotes it to a direct dependency rather than adding a new crate.
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+# The marks that keep a copied secret out of histories and other devices, and the signs of sleep and of
+# a locked screen. Tauri uses the same crates.
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSPasteboard", "NSWorkspace"] }
+objc2-foundation = { version = "0.3", default-features = false, features = [
+	"std",
+	"block2",
+	"NSDistributedNotificationCenter",
+	"NSError",
+	"NSNotification",
+	"NSOperation",
+	"NSString",
+] }
+# Touch ID.
+objc2-local-authentication = { version = "0.3", default-features = false, features = ["std", "LABiometryType", "LAContext", "LAError", "block2"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.19"
+
+# macOS starts an app only once by itself.
+[target.'cfg(any(windows, target_os = "linux"))'.dependencies]
+tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
+
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"
-# Named pipe security descriptor (SDDL), peer process id and peer executable
-# lookup. Also already in the graph via tauri/tokio.
+# Windows Hello, in the versions that Tauri brings along.
+windows = { version = "0.61", features = [
+	"Foundation",
+	"Security_Credentials_UI",
+	"Win32_Foundation",
+	"Win32_UI_WindowsAndMessaging",
+] }
+windows-future = "0.2"
+# The clipboard, and the pipe to the native host. Already in the graph via tauri.
 windows-sys = { version = "0.61", features = [
 	"Win32_Foundation",
 	"Win32_Security",
 	"Win32_Security_Authorization",
+	"Win32_System_DataExchange",
+	"Win32_System_Memory",
+	"Win32_System_Ole",
 	"Win32_System_Pipes",
 	"Win32_System_Threading",
 ] }

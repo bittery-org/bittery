@@ -4,51 +4,35 @@
 	"private": true,
 	"license": "AGPL-3.0-only",
 	"type": "module",
-	"pnpm": {
-		"overrides": {
-			"react": "19.2.8",
-			"react-dom": "19.2.8",
-			"react-native": "0.86.2"
-		},
-		"patchedDependencies": {
-			"uniffi-bindgen-react-native@0.31.0-3": "patches/uniffi-bindgen-react-native@0.31.0-3.patch"
-		}
-	},
 	"scripts": {
 		"preinstall": "node ./scripts/load-env.mjs",
 		"postinstall": "pnpm --filter @bittery/i18n run build",
 		"setup:worktree": "./scripts/setup-worktree.sh",
 		"check": "biome check . && pnpm --filter server check",
 		"check:fix": "biome check --write --unsafe . && pnpm --filter server format",
-		"check:ci": "pnpm run i18n:generate && pnpm run db:check && pnpm run i18n:check && pnpm run env:check && pnpm run architecture:check && pnpm run contracts:check && pnpm exec biome check . && pnpm run check-types && pnpm exec turbo run test --filter='!server' --filter='!@bittery/crypto-core' && node --test \"scripts/**/*.test.mjs\"",
-		"check:ci:rust": "pnpm --filter server check && pnpm --filter @bittery/crypto-core test && cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml --check && cargo clippy --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets -- -D warnings && cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml && git diff --exit-code apps/desktop/src/generated",
-		"check-types": "turbo check-types",
+		"check:ci": "pnpm run i18n:generate && pnpm run db:check && pnpm run i18n:check && pnpm run env:check && pnpm run architecture:check && pnpm run contracts:check && pnpm exec biome check . && pnpm run check-types && pnpm exec turbo run test --concurrency=2 --filter='!server' --filter='!@bittery/crypto-core' && node --test \"scripts/**/*.test.mjs\" && pnpm --filter @bittery/client-runtime run test:chromium",
+		"check:ci:rust": "pnpm --filter server check && pnpm --filter @bittery/crypto-core check && pnpm --filter @bittery/client-runtime check && cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml --check && cargo clippy --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets -- -D warnings && cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml && git diff --exit-code apps/desktop/src/generated",
+		"check-types": "turbo check-types --concurrency=2",
 		"i18n:check": "pnpm --filter @bittery/i18n run check:keys",
 		"shadcn": "pnpm --filter @bittery/ui run shadcn",
 		"test": "node --test \"scripts/**/*.test.mjs\" && turbo test",
 		"test:server": "pnpm --filter server test",
-		"dev": "turbo dev --filter=!mobile",
-		"dev:all": "turbo dev",
+		"dev": "turbo dev",
 		"dev:desktop": "turbo -F desktop dev",
 		"dev:web": "turbo -F web dev",
 		"dev:server": "pnpm --filter server run dev",
 		"dev:server:once": "pnpm --filter server run dev:once",
 		"dev:extension": "turbo -F extension dev",
-		"dev:mobile": "turbo -F mobile dev",
 		"dev:marketing": "turbo -F marketing dev",
 		"check:server": "cargo check --manifest-path apps/server/Cargo.toml",
 		"architecture:check": "node ./scripts/check-architecture.mjs",
-		"contracts:check": "cargo run --quiet --manifest-path apps/server/Cargo.toml --bin write-openapi -- --check && pnpm --filter @bittery/api-contract run check:generated",
+		"contracts:check": "cargo run --quiet --manifest-path apps/server/Cargo.toml --bin write-openapi -- --check && pnpm --filter @bittery/api-contract run check:generated && pnpm --filter @bittery/client-runtime run check:server-contract",
 		"build": "turbo build",
 		"build:desktop": "turbo -F desktop build:release",
 		"build:web": "pnpm build:crypto-wasm && turbo -F web build",
 		"build:server": "cargo build --manifest-path apps/server/Cargo.toml --release",
 		"build:extension": "turbo -F extension build:release",
-		"build:mobile": "turbo -F mobile build",
 		"build:crypto-wasm": "cd packages/crypto/core && ./build-wasm.sh",
-		"build:crypto-android": "pnpm --filter @bittery/crypto-react-native run build:android",
-		"build:crypto-ios": "pnpm --filter @bittery/crypto-react-native run build:ios",
-		"build:crypto": "pnpm run build:crypto-wasm && pnpm run build:crypto-android && pnpm run build:crypto-ios",
 		"db:check": "node ./scripts/check-migrations.mjs",
 		"db:create": "node ./scripts/create-rust-migration.mjs",
 		"db:migrate": "cargo run --manifest-path apps/server/Cargo.toml --bin migrate",
@@ -58,21 +42,17 @@
 		"db:stop": "docker compose -f apps/server/docker-compose.yml stop",
 		"db:down": "docker compose -f apps/server/docker-compose.yml down",
 		"start:server": "cargo run --manifest-path apps/server/Cargo.toml --release",
-		"stripe:webhooks": "stripe listen --forward-to http://localhost:3000/webhooks/stripe",
 		"i18n:generate": "pnpm --filter @bittery/i18n run build",
 		"version:sync": "node ./scripts/sync-version.mjs",
 		"version:check": "node ./scripts/sync-version.mjs --check --check-history",
 		"version:next": "node ./scripts/sync-version.mjs --next",
 		"env:check": "node ./scripts/check-env-docs.mjs"
 	},
-	"dependencies": {
-		"dotenv": "^17.4.2",
-		"zod": "^4.1.13"
-	},
 	"devDependencies": {
-		"turbo": "^2.10.9",
-		"@biomejs/biome": "^2.5.7",
-		"@types/bun": "^1.3.14"
+		"turbo": "^2.11.15",
+		"@biomejs/biome": "^2.6.11",
+		"@types/bun": "^1.4.5",
+		"@types/node": "catalog:"
 	},
-	"packageManager": "pnpm@10.18.3"
+	"packageManager": "pnpm@12.29.0"
 }

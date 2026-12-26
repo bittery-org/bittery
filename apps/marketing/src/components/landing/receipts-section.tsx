@@ -19,7 +19,7 @@ const RECEIPTS = [
 	},
 	{
 		mono: "Rust → WASM & native",
-		title: "One audited crypto core",
+		title: "One crypto core",
 		body: "All cryptography lives in a single memory-safe Rust core, compiled for every platform. No JavaScript crypto.",
 	},
 ];
@@ -33,7 +33,7 @@ export function ReceiptsSection() {
 						How it's built
 					</p>
 					<h2 className="font-semibold text-[30px] leading-[1.1] tracking-[-0.035em] sm:text-[40px]">
-						We can't read your vault.
+						What your server stores, it can't read.
 						<br />
 						Not won't — can't.
 					</h2>

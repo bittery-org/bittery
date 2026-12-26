@@ -27,30 +27,11 @@ export function collectInlineScriptHashes(htmlDocuments) {
 	return [...hashes].sort();
 }
 
-export function resolveConnectSrc(serverUrl) {
-	const sources = new Set(["'self'"]);
+/** Core asks it about leaked passwords, if the person has turned that on. */
+const LEAK_SERVICE = "https://api.pwnedpasswords.com";
 
-	if (!serverUrl) {
-		return [...sources].join(" ");
-	}
-
-	let parsed;
-	try {
-		parsed = new URL(serverUrl);
-	} catch {
-		return [...sources].join(" ");
-	}
-
-	if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-		return [...sources].join(" ");
-	}
-
-	sources.add(parsed.origin);
-	return [...sources].join(" ");
-}
-
-export function renderNginxConfig(template, scriptHashes, connectSrc) {
+export function renderNginxConfig(template, scriptHashes) {
 	return template
 		.replace("__CSP_SCRIPT_HASHES__", scriptHashes.join(" "))
-		.replace("__CSP_CONNECT_SRC__", connectSrc);
+		.replace("__CSP_CONNECT_SRC__", `'self' ${LEAK_SERVICE}`);
 }

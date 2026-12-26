@@ -12,7 +12,6 @@ import {
 	Plane,
 	Puzzle,
 	ShieldCheck,
-	Smartphone,
 	Terminal,
 } from "lucide-react";
 import { motion } from "motion/react";
@@ -143,7 +142,7 @@ function SentinelDemo() {
 						1 weak password
 					</span>
 					<span className="block text-[11px] text-muted-foreground">
-						Crack-time estimate: under a day
+						8 characters, for 4 years
 					</span>
 				</span>
 				<motion.span
@@ -377,8 +376,6 @@ const PLATFORMS: { label: string; icon: LucideIcon }[] = [
 	{ label: "macOS", icon: Laptop },
 	{ label: "Windows", icon: MonitorSmartphone },
 	{ label: "Linux", icon: Terminal },
-	{ label: "iOS", icon: Smartphone },
-	{ label: "Android", icon: Smartphone },
 	{ label: "Extension", icon: Puzzle },
 ];
 
@@ -437,8 +434,8 @@ export function BentoGrid() {
 						index={0}
 						className="lg:col-span-4"
 						icon={ShieldCheck}
-						title="Sentinel — your whole security posture, live"
-						description="A prioritized briefing, not a wall of warnings. Sentinel scores every vault, flags weak, reused and aging passwords, and tells you exactly what to fix first."
+						title="Security — which passwords to change, at a glance"
+						description="A prioritized briefing, not a wall of warnings. Security finds weak and reused passwords, and leaked ones if you turn that check on, and shows you what to change first."
 					>
 						<SentinelDemo />
 					</Tile>
@@ -455,8 +452,8 @@ export function BentoGrid() {
 						index={2}
 						className="lg:col-span-2"
 						icon={MousePointerClick}
-						title="Autofill that can't be phished"
-						description="Isolated in its own Shadow DOM and iframe, matched by exact hostname. Fills, never leaks."
+						title="Autofill that knows the real page"
+						description="Isolated in its own Shadow DOM and iframe, matched by the domain of the page. Warns you when an address only looks like a saved one."
 					>
 						<AutofillDemo />
 					</Tile>
@@ -474,7 +471,7 @@ export function BentoGrid() {
 						className="lg:col-span-2"
 						icon={Link2}
 						title="Share a secret, not a screenshot"
-						description="Expiring links, one-time views, verified recipients — with an access log you can revoke from."
+						description="Expiring links, one-time views, only for the addresses you choose — with an access log you can revoke from."
 					>
 						<ShareDemo />
 					</Tile>
@@ -484,7 +481,7 @@ export function BentoGrid() {
 						className="lg:col-span-6"
 						icon={Globe}
 						title="Everywhere you are — one vault, every device"
-						description="One encrypted vault on web, desktop and mobile, with autofill in your browser. Every change syncs across all of them in seconds."
+						description="One encrypted vault on web and desktop, with autofill in your browser. Every change syncs across all of them in seconds."
 					>
 						<PlatformsDemo />
 					</Tile>

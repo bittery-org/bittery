@@ -1,21 +1,29 @@
 use super::{
-    assert_item_write_access, attachment_quota_lock_key, base64_encoded_length,
-    encrypted_attachment_storage_size, pending_attachment_upload_expiry, toggle_vault_favorite,
-    ToggleFavoriteInput,
+    assert_item_write_access, attachment_upload_lifetime, base64_encoded_length,
+    encrypted_attachment_storage_size,
 };
 use crate::db::enums::VaultRole;
-use crate::error::AppErrorCode;
+use crate::domains::sessions::service::VerifiedSession;
+use crate::shared::error_code::ErrorCode;
 use crate::test_support::{
-    assign_user_to_team, authenticated_json_headers, seed_item, seed_team, seed_user, seed_vault,
-    seed_vault_key, with_api_test_app, with_api_test_app_state, with_test_config,
+    assert_invalid_params_error, assert_problem, assign_user_to_team, authenticated_json_headers,
+    seed_item, seed_team, seed_user, seed_vault, seed_vault_key, wait_for_advisory_waiters,
+    with_api_test_app, with_api_test_app_state, with_test_config, RecordingObjectStorage,
 };
 use axum::http::{
     header::{CONTENT_TYPE, ETAG, IF_MATCH},
     HeaderMap, HeaderValue, Method, StatusCode,
 };
 use serde_json::{json, Value};
-use sqlx::{query, query_scalar, PgPool};
-use time::{Duration, OffsetDateTime};
+use sqlx::{postgres::PgPoolOptions, query, query_as, query_scalar, AssertSqlSafe, PgPool};
+use time::OffsetDateTime;
+
+use std::sync::Arc;
+
+#[path = "attachment_upload_tests.rs"]
+mod attachment_upload;
+#[path = "item_move_tests.rs"]
+mod item_move;
 
 fn with_if_match(mut headers: HeaderMap, version: impl std::fmt::Display) -> HeaderMap {
     headers.insert(
@@ -62,42 +70,124 @@ fn idempotency_headers(token: &str, key: &str) -> HeaderMap {
     headers
 }
 
-fn assert_transport_error(body: &Value, code: &str, message: &str) {
-    assert_eq!(body["detail"], json!(message));
-    assert_eq!(body["code"], json!(code));
-}
-
-fn assert_handler_error(body: &Value, code: &str, message: &str) {
-    assert_eq!(body["code"], json!(code));
-    assert_eq!(body["detail"], json!(message));
-}
-
-fn assert_invalid_params_error(body: &Value) {
-    assert!(
-        body["code"].is_string(),
-        "unexpected invalid params body: {body}"
-    );
-    let message = body["detail"]
-        .as_str()
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    assert!(
-        (matches!(
-            body["code"].as_str(),
-            Some("INVALID_REQUEST" | "INVALID_JSON")
-        ) || message.contains("invalid")),
-        "unexpected invalid params body: {body}"
+/// Asserts one applied Operation outcome: the kind the caller asked for, the Item it names, and
+/// the version the effect reached.
+fn assert_applied(body: &Value, kind: &str, item_id: &str, version: i32) {
+    assert_eq!(body["kind"], json!(kind), "unexpected outcome kind: {body}");
+    assert_eq!(
+        body["result"],
+        json!({ "status": "applied", "itemId": item_id, "version": version }),
+        "unexpected applied outcome: {body}"
     );
 }
 
-fn find_entry_by_id<'a>(values: &'a [Value], id: &str) -> &'a Value {
-    values
-        .iter()
-        .find(|value| value["id"] == json!(id))
-        .unwrap_or_else(|| panic!("entry {id} not found in {values:?}"))
+/// Asserts one retained semantic rejection.
+fn assert_rejected(body: &Value, kind: &str, code: &str) {
+    assert_eq!(body["kind"], json!(kind), "unexpected outcome kind: {body}");
+    assert_eq!(
+        body["result"],
+        json!({ "status": "rejected", "code": code }),
+        "unexpected rejected outcome: {body}"
+    );
 }
 
-struct VaultRouterFixture {
+async fn assert_create_vault_rejection_history(
+    pool: &PgPool,
+    user_id: &str,
+    operation_id: &str,
+    vault_id: &str,
+    code: &str,
+    vault_must_be_absent: bool,
+) {
+    let outcome = query_as::<_, (String, String, Option<String>, Option<Value>)>(
+		"SELECT operation_kind::text, result_status::text, rejection_code::text, applied_payload FROM operation_outcome WHERE user_id = $1 AND operation_id = $2",
+	)
+	.bind(user_id)
+	.bind(operation_id)
+	.fetch_all(pool)
+	.await
+	.unwrap();
+    assert_eq!(
+        outcome,
+        vec![(
+            "create_vault".into(),
+            "rejected".into(),
+            Some(code.into()),
+            None,
+        )]
+    );
+    // Nothing happened in any Vault, so no Team reads about it.
+    assert_eq!(
+        query_scalar::<_, i64>("SELECT COUNT(*) FROM audit_log WHERE entity_id = $1")
+            .bind(operation_id)
+            .fetch_one(pool)
+            .await
+            .unwrap(),
+        0
+    );
+    let events = query_as::<_, (String, Option<String>, String, String)>(
+		"SELECT event_type::text, vault_id, entity_id, entity_type::text FROM sync_event WHERE user_id = $1 AND entity_id = $2",
+	)
+	.bind(user_id)
+	.bind(operation_id)
+	.fetch_all(pool)
+	.await
+	.unwrap();
+    assert_eq!(
+        events,
+        vec![(
+            "operation_resolved".into(),
+            None,
+            operation_id.into(),
+            "operation".into(),
+        )]
+    );
+    assert_eq!(
+		query_scalar::<_, i64>(
+			"SELECT COUNT(*)::bigint FROM audit_log WHERE user_id = $1 AND entity_id = $2 AND action = 'vault_created'",
+		)
+		.bind(user_id)
+		.bind(vault_id)
+		.fetch_one(pool)
+		.await
+		.unwrap(),
+		0
+	);
+    assert_eq!(
+		query_scalar::<_, i64>(
+			"SELECT COUNT(*)::bigint FROM sync_event WHERE user_id = $1 AND entity_id = $2 AND event_type = 'vault_created'",
+		)
+		.bind(user_id)
+		.bind(vault_id)
+		.fetch_one(pool)
+		.await
+		.unwrap(),
+		0
+	);
+    assert_eq!(
+        query_scalar::<_, i64>(
+            "SELECT COUNT(*)::bigint FROM vault_key WHERE vault_id = $1 AND user_id = $2",
+        )
+        .bind(vault_id)
+        .bind(user_id)
+        .fetch_one(pool)
+        .await
+        .unwrap(),
+        0
+    );
+    if vault_must_be_absent {
+        assert_eq!(
+            query_scalar::<_, i64>("SELECT COUNT(*)::bigint FROM vault WHERE id = $1")
+                .bind(vault_id)
+                .fetch_one(pool)
+                .await
+                .unwrap(),
+            0
+        );
+    }
+}
+
+pub(crate) struct VaultRouterFixture {
     owner_user_id: String,
     admin_user_id: String,
     member_user_id: String,
@@ -105,7 +195,7 @@ struct VaultRouterFixture {
     addable_user_id: String,
     outsider_user_id: String,
     solo_user_id: String,
-    paid_team_id: String,
+    team_id: String,
     other_team_id: String,
     main_vault_id: String,
     target_vault_id: String,
@@ -117,7 +207,7 @@ struct VaultRouterFixture {
     attachment_id: String,
 }
 
-async fn build_vault_router_fixture(pool: &PgPool) -> VaultRouterFixture {
+pub(crate) async fn build_vault_router_fixture(pool: &PgPool) -> VaultRouterFixture {
     let fixture = VaultRouterFixture {
         owner_user_id: "vault_owner_user".to_string(),
         admin_user_id: "vault_admin_user".to_string(),
@@ -126,7 +216,7 @@ async fn build_vault_router_fixture(pool: &PgPool) -> VaultRouterFixture {
         addable_user_id: "vault_addable_user".to_string(),
         outsider_user_id: "vault_outsider_user".to_string(),
         solo_user_id: "vault_solo_user".to_string(),
-        paid_team_id: "vault_paid_team".to_string(),
+        team_id: "vault_team".to_string(),
         other_team_id: "vault_other_team".to_string(),
         main_vault_id: "vault_main_team_vault".to_string(),
         target_vault_id: "vault_target_team_vault".to_string(),
@@ -190,12 +280,10 @@ async fn build_vault_router_fixture(pool: &PgPool) -> VaultRouterFixture {
 
     seed_team(
         pool,
-        &fixture.paid_team_id,
+        &fixture.team_id,
         "Vault Paid Team",
         &fixture.owner_user_id,
-        "family",
-        "family",
-        "active",
+        "organization",
     )
     .await;
     seed_team(
@@ -203,35 +291,15 @@ async fn build_vault_router_fixture(pool: &PgPool) -> VaultRouterFixture {
         &fixture.other_team_id,
         "Vault Other Team",
         &fixture.outsider_user_id,
-        "family",
-        "family",
-        "active",
+        "organization",
     )
     .await;
 
-    assign_user_to_team(pool, &fixture.owner_user_id, &fixture.paid_team_id, "owner").await;
-    assign_user_to_team(pool, &fixture.admin_user_id, &fixture.paid_team_id, "admin").await;
-    assign_user_to_team(
-        pool,
-        &fixture.member_user_id,
-        &fixture.paid_team_id,
-        "member",
-    )
-    .await;
-    assign_user_to_team(
-        pool,
-        &fixture.readonly_user_id,
-        &fixture.paid_team_id,
-        "member",
-    )
-    .await;
-    assign_user_to_team(
-        pool,
-        &fixture.addable_user_id,
-        &fixture.paid_team_id,
-        "member",
-    )
-    .await;
+    assign_user_to_team(pool, &fixture.owner_user_id, &fixture.team_id, "owner").await;
+    assign_user_to_team(pool, &fixture.admin_user_id, &fixture.team_id, "admin").await;
+    assign_user_to_team(pool, &fixture.member_user_id, &fixture.team_id, "member").await;
+    assign_user_to_team(pool, &fixture.readonly_user_id, &fixture.team_id, "member").await;
+    assign_user_to_team(pool, &fixture.addable_user_id, &fixture.team_id, "member").await;
     assign_user_to_team(
         pool,
         &fixture.outsider_user_id,
@@ -246,7 +314,7 @@ async fn build_vault_router_fixture(pool: &PgPool) -> VaultRouterFixture {
         "Main Team Vault",
         "team",
         &fixture.owner_user_id,
-        Some(&fixture.paid_team_id),
+        Some(&fixture.team_id),
     )
     .await;
     seed_vault(
@@ -255,7 +323,7 @@ async fn build_vault_router_fixture(pool: &PgPool) -> VaultRouterFixture {
         "Target Team Vault",
         "team",
         &fixture.owner_user_id,
-        Some(&fixture.paid_team_id),
+        Some(&fixture.team_id),
     )
     .await;
     seed_vault(
@@ -387,12 +455,31 @@ async fn install_required_audit_failure_trigger(pool: &PgPool, action: &str) {
     .execute(pool)
     .await
     .expect("audit failure function should install");
-    query(&format!(
+    query(AssertSqlSafe(format!(
         "CREATE TRIGGER reject_required_audit_insert BEFORE INSERT ON audit_log FOR EACH ROW WHEN (NEW.action = '{action}') EXECUTE FUNCTION reject_required_audit_insert()"
-    ))
+    )))
     .execute(pool)
     .await
     .expect("audit failure trigger should install");
+}
+
+async fn install_operation_step_failure_trigger(pool: &PgPool, table: &str, when_clause: &str) {
+    query(
+        r#"CREATE FUNCTION reject_operation_step_insert() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+            RAISE EXCEPTION 'Operation step rejected by test';
+        END;
+        $$"#,
+    )
+    .execute(pool)
+    .await
+    .expect("Operation failure function should install");
+    query(AssertSqlSafe(format!(
+        "CREATE TRIGGER reject_operation_step_insert BEFORE INSERT ON {table} FOR EACH ROW {when_clause} EXECUTE FUNCTION reject_operation_step_insert()"
+    )))
+    .execute(pool)
+    .await
+    .expect("Operation failure trigger should install");
 }
 
 async fn seed_attachment(
@@ -403,7 +490,7 @@ async fn seed_attachment(
     uploaded_by: &str,
 ) {
     query(
-			"INSERT INTO item_attachment (id, item_id, vault_id, storage_key, encrypted_attachment_key, attachment_key_iv, attachment_key_algorithm, envelope_version, encrypted_name, encrypted_content_type, encryption_iv, encrypted_content_type_iv, encryption_algorithm, file_size, storage_size, uploaded_by, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
+			"INSERT INTO item_attachment (id, item_id, vault_id, blob_vault_id, storage_key, encrypted_attachment_key, attachment_key_iv, attachment_key_algorithm, envelope_version, encrypted_name, encrypted_content_type, encryption_iv, encrypted_content_type_iv, encryption_algorithm, file_size, uploaded_by, created_at) VALUES ($1, $2, $3, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
 		)
 		.bind(attachment_id)
 		.bind(item_id)
@@ -418,7 +505,6 @@ async fn seed_attachment(
 		.bind("attachment-iv")
 		.bind(Some("attachment-content-type-iv"))
 		.bind("AES-GCM-AAD-V1")
-		.bind(128_i32)
 		.bind(128_i32)
 		.bind(uploaded_by)
 		.bind(OffsetDateTime::now_utc())
@@ -436,18 +522,6 @@ async fn mark_item_deleted(pool: &PgPool, item_id: &str) {
         .expect("item should mark deleted");
 }
 
-async fn set_team_billing(pool: &PgPool, team_id: &str, plan: &str, status: &str) {
-    query(
-			"UPDATE team SET billing_plan = $1::billing_plan, billing_status = $2::billing_status WHERE id = $3",
-		)
-		.bind(plan)
-		.bind(status)
-		.bind(team_id)
-		.execute(pool)
-		.await
-		.expect("team billing should update");
-}
-
 #[test]
 fn assert_item_write_access_rejects_read_only_access() {
     assert_item_write_access(VaultRole::Owner, "write denied").unwrap();
@@ -455,16 +529,8 @@ fn assert_item_write_access_rejects_read_only_access() {
     assert_item_write_access(VaultRole::Member, "write denied").unwrap();
 
     let error = assert_item_write_access(VaultRole::ReadOnly, "write denied").unwrap_err();
-    assert_eq!(error.code, AppErrorCode::Forbidden);
+    assert_eq!(error.code, ErrorCode::Forbidden);
     assert_eq!(error.message, "write denied");
-}
-
-#[test]
-fn attachment_quota_lock_key_scopes_by_team() {
-    assert_eq!(
-        attachment_quota_lock_key("team_123"),
-        "attachment-quota:team_123"
-    );
 }
 
 #[test]
@@ -484,128 +550,13 @@ fn encrypted_attachment_storage_size_accounts_for_metadata_overhead() {
 }
 
 #[test]
-fn pending_attachment_upload_expiry_adds_fifteen_minutes() {
-    let now = OffsetDateTime::from_unix_timestamp(1_717_171_717).unwrap();
-
-    assert_eq!(
-        pending_attachment_upload_expiry(now) - now,
-        Duration::minutes(15)
-    );
-}
-
-#[tokio::test]
-async fn vault_handlers_require_authentication() {
-    with_api_test_app("vault_handlers_require_authentication", |app| async move {
-        let protected_calls = [
-            (Method::GET, "/api/v1/vaults", None),
-            (Method::GET, "/api/v1/vaults/vault_test", None),
-            (
-                Method::POST,
-                "/api/v1/vaults/vault_test/image-uploads",
-                Some(json!({})),
-            ),
-            (
-                Method::POST,
-                "/api/v1/items/item_test/attachment-uploads",
-                Some(json!({})),
-            ),
-            (
-                Method::POST,
-                "/api/v1/items/item_test/attachments",
-                Some(json!({})),
-            ),
-            (Method::GET, "/api/v1/items/item_test/attachments", None),
-            (
-                Method::POST,
-                "/api/v1/attachments/attachment_test/download-urls",
-                None,
-            ),
-            (
-                Method::PATCH,
-                "/api/v1/attachments/attachment_test",
-                Some(json!({})),
-            ),
-            (Method::DELETE, "/api/v1/attachments/attachment_test", None),
-            (Method::PUT, "/api/v1/vaults/vault_test", Some(json!({}))),
-            (Method::PATCH, "/api/v1/vaults/vault_test", Some(json!({}))),
-            (
-                Method::POST,
-                "/api/v1/vaults/vault_test/type-conversions",
-                Some(json!({})),
-            ),
-            (Method::DELETE, "/api/v1/vaults/vault_test", None),
-            (Method::GET, "/api/v1/vaults/vault_test/items", None),
-            (Method::GET, "/api/v1/items", None),
-            (Method::GET, "/api/v1/items/trashed", None),
-            (Method::GET, "/api/v1/items/item_test", None),
-            (
-                Method::PUT,
-                "/api/v1/vaults/vault_test/items/item_test",
-                Some(json!({})),
-            ),
-            (
-                Method::POST,
-                "/api/v1/vaults/vault_test/item-imports",
-                Some(json!({})),
-            ),
-            (Method::PATCH, "/api/v1/items/item_test", Some(json!({}))),
-            (
-                Method::PATCH,
-                "/api/v1/items/item_test/favorite",
-                Some(json!({})),
-            ),
-            (Method::DELETE, "/api/v1/items/item_test", None),
-            (Method::GET, "/api/v1/vaults/vault_test/items/trashed", None),
-            (Method::POST, "/api/v1/items/item_test/restore", None),
-            (
-                Method::POST,
-                "/api/v1/items/item_test/moves",
-                Some(json!({})),
-            ),
-            (Method::DELETE, "/api/v1/items/item_test/permanent", None),
-            (Method::GET, "/api/v1/vault-stats", None),
-            (Method::GET, "/api/v1/vaults/vault_test/members", None),
-            (
-                Method::GET,
-                "/api/v1/vaults/vault_test/available-team-members",
-                None,
-            ),
-            (
-                Method::PATCH,
-                "/api/v1/vaults/vault_test/members/user_test",
-                Some(json!({})),
-            ),
-            (
-                Method::PUT,
-                "/api/v1/vaults/vault_test/members/user_test",
-                Some(json!({})),
-            ),
-            (
-                Method::POST,
-                "/api/v1/vaults/vault_test/members/user_test/removal-rotation-plans",
-                None,
-            ),
-            (
-                Method::POST,
-                "/api/v1/vaults/vault_test/members/user_test/removal-rotation-plans/finalize",
-                Some(json!({ "planIds": [] })),
-            ),
-        ];
-
-        for (method, path, payload) in protected_calls {
-            let response = app
-                .api_json(method, path, payload, unauthenticated_json_headers())
-                .await;
-
-            response.assert_contract_status();
-            assert_transport_error(
-                &response.body,
-                "UNAUTHORIZED",
-                "A valid bearer session is required.",
-            );
-        }
-    })
-    .await;
+fn an_upload_has_as_long_as_a_slow_line_needs() {
+    let minutes = |size| attachment_upload_lifetime(size).whole_minutes();
+    assert_eq!(minutes(1_000), 15);
+    // 100 MiB at 32 KiB a second take 53 minutes.
+    assert_eq!(minutes(100 * 1024 * 1024), 15 + 53);
+    let largest = encrypted_attachment_storage_size(crate::http::limits::FILE_BYTES);
+    assert!(attachment_upload_lifetime(largest) < time::Duration::hours(2));
 }
 
 #[tokio::test]
@@ -636,13 +587,6 @@ async fn vault_handlers_reject_malformed_request_input() {
                         fixture.main_vault_id
                     ),
                 ),
-                (
-                    Method::POST,
-                    format!(
-                        "/api/v1/vaults/{}/members/{}/removal-rotation-plans/finalize",
-                        fixture.main_vault_id, fixture.member_user_id
-                    ),
-                ),
             ] {
                 let response = app
                     .api_json(method, &path, Some(json!({})), headers.clone())
@@ -657,427 +601,42 @@ async fn vault_handlers_reject_malformed_request_input() {
 }
 
 #[tokio::test]
-async fn vault_query_handlers_return_expected_results() {
-    with_api_test_app(
-        "vault_query_handlers_return_expected_results",
-        |app| async move {
-            let fixture = build_vault_router_fixture(&app.pool).await;
-            let owner_session = app.issue_session(&fixture.owner_user_id).await;
-            let owner_headers = authenticated_json_headers(&owner_session.token);
-
-            let list_response = app
-                .api_json(Method::GET, "/api/v1/vaults", None, owner_headers.clone())
-                .await;
-            list_response.assert_contract_status();
-            let listed_vaults = list_response
-                .body
-                .get("items")
-                .and_then(Value::as_array)
-                .expect("vault collection should contain items");
-            assert_eq!(listed_vaults.len(), 3);
-            let main_vault = find_entry_by_id(listed_vaults, &fixture.main_vault_id);
-            assert_eq!(main_vault["role"], json!("owner"));
-            assert_eq!(main_vault["encryptedVaultKey"], json!("main-owner-key"));
-            assert_eq!(main_vault["itemCount"], json!("2"));
-
-            let get_response = app
-                .api_json(
-                    Method::GET,
-                    &format!("/api/v1/vaults/{}", fixture.main_vault_id),
-                    None,
-                    owner_headers.clone(),
-                )
-                .await;
-            get_response.assert_contract_status();
-            assert_eq!(get_response.body["id"], json!(fixture.main_vault_id));
-            assert_eq!(get_response.body["itemCount"], json!("2"));
-            assert_eq!(get_response.body["memberCount"], json!("4"));
-
-            let list_items_response = app
-                .api_json(
-                    Method::GET,
-                    &format!("/api/v1/vaults/{}/items", fixture.main_vault_id),
-                    None,
-                    owner_headers.clone(),
-                )
-                .await;
-            list_items_response.assert_contract_status();
-            let list_items = list_items_response
-                .body
-                .get("items")
-                .and_then(Value::as_array)
-                .expect("vault item collection should contain items");
-            assert_eq!(list_items.len(), 2);
-            let active_item = find_entry_by_id(list_items, &fixture.active_item_id);
-            assert_eq!(active_item["attachments"].as_array().unwrap().len(), 1);
-            assert_eq!(
-                active_item["attachments"][0]["id"],
-                json!(fixture.attachment_id)
-            );
-
-            query("UPDATE item SET updated_at = $1 WHERE vault_id = $2 AND deleted_at IS NULL")
-                .bind(OffsetDateTime::from_unix_timestamp(1_710_000_000).unwrap())
-                .bind(&fixture.main_vault_id)
-                .execute(&app.pool)
-                .await
-                .expect("equal item timestamps should be set");
-            let first_page = app
-                .api_json(
-                    Method::GET,
-                    &format!("/api/v1/vaults/{}/items?limit={}", fixture.main_vault_id, 1),
-                    None,
-                    owner_headers.clone(),
-                )
-                .await;
-            first_page.assert_contract_status();
-            assert_eq!(first_page.body["items"].as_array().unwrap().len(), 1);
-            assert_eq!(first_page.body["hasMore"], json!(true));
-            let cursor = first_page.body["nextCursor"]
-                .as_str()
-                .expect("continued page should include a cursor");
-            let second_page = app
-                .api_json(
-                    Method::GET,
-                    &format!(
-                        "/api/v1/vaults/{}/items?cursor={}&limit={}",
-                        fixture.main_vault_id, cursor, 1
-                    ),
-                    None,
-                    owner_headers.clone(),
-                )
-                .await;
-            second_page.assert_contract_status();
-            assert_ne!(
-                first_page.body["items"][0]["id"],
-                second_page.body["items"][0]["id"]
-            );
-            assert_eq!(second_page.body["hasMore"], json!(false));
-
-            let tampered_page = app
-                .api_json(
-                    Method::GET,
-                    &format!(
-                        "/api/v1/vaults/{}/items?cursor={cursor}x&limit={}",
-                        fixture.main_vault_id, 1
-                    ),
-                    None,
-                    owner_headers.clone(),
-                )
-                .await;
-            assert_eq!(tampered_page.status, StatusCode::BAD_REQUEST);
-            assert_eq!(tampered_page.body["code"], json!("INVALID_CURSOR"));
-
-            let list_all_items_response = app
-                .api_json(Method::GET, "/api/v1/items", None, owner_headers.clone())
-                .await;
-            list_all_items_response.assert_contract_status();
-            let all_items = list_all_items_response
-                .body
-                .get("items")
-                .and_then(Value::as_array)
-                .expect("item collection should contain items");
-            assert_eq!(all_items.len(), 3);
-            let personal_item = find_entry_by_id(all_items, &fixture.personal_item_id);
-            assert_eq!(
-                personal_item["vault"]["id"],
-                json!(fixture.owner_personal_vault_id)
-            );
-
-            let invalid_query = app
-                .api_json(
-                    Method::GET,
-                    "/api/v1/items?unknown=true",
-                    None,
-                    owner_headers.clone(),
-                )
-                .await;
-            assert_eq!(invalid_query.status, StatusCode::BAD_REQUEST);
-            assert_eq!(invalid_query.body["code"], json!("INVALID_QUERY"));
-            assert_eq!(
-                invalid_query.headers.get(CONTENT_TYPE),
-                Some(&HeaderValue::from_static("application/problem+json"))
-            );
-
-            let list_all_deleted_response = app
-                .api_json(
-                    Method::GET,
-                    "/api/v1/items/trashed",
-                    None,
-                    owner_headers.clone(),
-                )
-                .await;
-            list_all_deleted_response.assert_contract_status();
-            let all_deleted_items = list_all_deleted_response
-                .body
-                .get("items")
-                .and_then(Value::as_array)
-                .expect("trashed item collection should contain items");
-            assert_eq!(all_deleted_items.len(), 1);
-            assert_eq!(all_deleted_items[0]["id"], json!(fixture.deleted_item_id));
-
-            let list_deleted_response = app
-                .api_json(
-                    Method::GET,
-                    &format!("/api/v1/vaults/{}/items/trashed", fixture.main_vault_id),
-                    None,
-                    owner_headers.clone(),
-                )
-                .await;
-            list_deleted_response.assert_contract_status();
-            let deleted_items = list_deleted_response
-                .body
-                .get("items")
-                .and_then(Value::as_array)
-                .expect("trashed vault item collection should contain items");
-            assert_eq!(deleted_items.len(), 1);
-            assert_eq!(deleted_items[0]["id"], json!(fixture.deleted_item_id));
-
-            let get_item_response = app
-                .api_json(
-                    Method::GET,
-                    &format!("/api/v1/items/{}", fixture.active_item_id),
-                    None,
-                    owner_headers.clone(),
-                )
-                .await;
-            get_item_response.assert_contract_status();
-            assert_eq!(get_item_response.body["id"], json!(fixture.active_item_id));
-
-            let stats_response = app
-                .api_json(Method::GET, "/api/v1/vault-stats", None, owner_headers)
-                .await;
-            stats_response.assert_contract_status();
-            assert_eq!(stats_response.body["teamCount"], json!(1));
-            assert_eq!(stats_response.body["vaultCount"], json!("3"));
-            assert_eq!(stats_response.body["itemCount"], json!("3"));
-        },
-    )
-    .await;
-}
-
-#[tokio::test]
-async fn max_ciphertext_item_pages_stay_byte_bounded_and_continue() {
-    with_api_test_app("max_ciphertext_item_page_budget", |app| async move {
+async fn an_item_is_read_without_its_files_and_only_by_its_vault() {
+    with_api_test_app("vault_item_read", |app| async move {
         let fixture = build_vault_router_fixture(&app.pool).await;
-        let session = app.issue_session(&fixture.owner_user_id).await;
-        let headers = authenticated_json_headers(&session.token);
-        let ciphertext = "x".repeat(1_048_576);
-        let expected_ids: Vec<String> = (0..6)
-            .map(|index| format!("zz_item_budget_{index}"))
-            .collect();
-        for item_id in &expected_ids {
-            seed_item(
-                &app.pool,
-                item_id,
-                &fixture.main_vault_id,
-                "login",
-                &ciphertext,
-                "budget-iv",
+        let path = |id: &str| format!("/api/v1/items/{id}");
+        for (user, item, status, code) in [
+            (
                 &fixture.owner_user_id,
-            )
-            .await;
-        }
-
-        let mut cursor = None;
-        let mut seen_ids = Vec::new();
-        for _ in 0..4 {
-            let query = cursor.as_deref().map_or_else(
-                || "limit=500".to_string(),
-                |cursor| format!("limit=500&cursor={cursor}"),
-            );
-            let response = app
-                .api_json(
-                    Method::GET,
-                    &format!("/api/v1/vaults/{}/items?{query}", fixture.main_vault_id),
-                    None,
-                    headers.clone(),
-                )
-                .await;
-            response.assert_contract_status();
-            assert!(
-                response.body_bytes <= crate::http::pagination::RESPONSE_PAGE_BYTES,
-                "serialized page was {} bytes",
-                response.body_bytes
-            );
-            let items = response.body["items"]
-                .as_array()
-                .expect("bounded item page should contain items");
-            assert!(
-                items
-                    .iter()
-                    .filter(|item| {
-                        item["encryptedData"]
-                            .as_str()
-                            .is_some_and(|value| value.len() >= 1_048_576)
-                    })
-                    .count()
-                    <= 3,
-                "pre-budget query materialized too many maximum-size rows"
-            );
-            seen_ids.extend(
-                items
-                    .iter()
-                    .filter_map(|item| item["id"].as_str().map(str::to_string)),
-            );
-            if response.body["hasMore"] == json!(false) {
-                break;
-            }
-            cursor = Some(
-                response.body["nextCursor"]
-                    .as_str()
-                    .expect("continued item page should have a cursor")
-                    .to_string(),
-            );
-        }
-
-        for item_id in expected_ids {
-            assert_eq!(
-                seen_ids.iter().filter(|seen| **seen == item_id).count(),
-                1,
-                "item {item_id} should occur exactly once across pages"
-            );
-        }
-    })
-    .await;
-}
-
-#[tokio::test]
-async fn large_vault_metadata_pages_stay_byte_bounded_and_continue() {
-    with_api_test_app("large_vault_metadata_page_budget", |app| async move {
-        let fixture = build_vault_router_fixture(&app.pool).await;
-        let session = app.issue_session(&fixture.owner_user_id).await;
-        let headers = authenticated_json_headers(&session.token);
-        let large_name = "n".repeat(super::VAULT_NAME_MAX_CHARS);
-        let large_key = "k".repeat(super::key::ENCRYPTED_VAULT_KEY_MAX_BYTES);
-        let expected_ids: Vec<String> = (0..70)
-            .map(|index| format!("vault_metadata_budget_{index:03}"))
-            .collect();
-        for (index, vault_id) in expected_ids.iter().enumerate() {
-            seed_vault(
-                &app.pool,
-                vault_id,
-                &large_name,
-                "personal",
-                &fixture.owner_user_id,
+                "vault_active_item",
+                StatusCode::OK,
                 None,
-            )
-            .await;
-            seed_vault_key(
-                &app.pool,
-                &format!("vault_key_metadata_budget_{index:03}"),
-                vault_id,
+            ),
+            (
                 &fixture.owner_user_id,
-                &large_key,
-                "owner",
-            )
-            .await;
-        }
-
-        let mut cursor = None;
-        let mut seen_ids = Vec::new();
-        for _ in 0..4 {
-            let query = cursor.as_deref().map_or_else(
-                || "limit=500".to_string(),
-                |cursor| format!("limit=500&cursor={cursor}"),
-            );
-            let response = app
-                .api_json(
-                    Method::GET,
-                    &format!("/api/v1/vaults?{query}"),
-                    None,
-                    headers.clone(),
-                )
-                .await;
-            response.assert_contract_status();
-            assert!(response.body_bytes <= crate::http::pagination::RESPONSE_PAGE_BYTES);
-            seen_ids.extend(
-                response.body["items"]
-                    .as_array()
-                    .expect("vault page should contain items")
-                    .iter()
-                    .filter_map(|vault| vault["id"].as_str().map(str::to_string)),
-            );
-            if response.body["hasMore"] == json!(false) {
-                break;
+                "item_missing",
+                StatusCode::NOT_FOUND,
+                Some("NOT_FOUND"),
+            ),
+            (
+                &fixture.outsider_user_id,
+                "vault_active_item",
+                StatusCode::FORBIDDEN,
+                Some("FORBIDDEN"),
+            ),
+        ] {
+            let headers = authenticated_json_headers(&app.issue_session(user).await.token);
+            let answer = app.api_json(Method::GET, &path(item), None, headers).await;
+            answer.assert_contract_status();
+            assert_eq!(answer.status, status);
+            assert_eq!(answer.body["code"].as_str(), code);
+            if status == StatusCode::OK {
+                assert_eq!(answer.body["id"], item);
+                assert_eq!(answer.headers[ETAG], "\"1\"");
+                assert!(answer.body.get("attachments").is_none());
             }
-            cursor = Some(
-                response.body["nextCursor"]
-                    .as_str()
-                    .expect("continued vault page should have a cursor")
-                    .to_string(),
-            );
-        }
-        for vault_id in expected_ids {
-            assert_eq!(seen_ids.iter().filter(|seen| **seen == vault_id).count(), 1);
         }
     })
-    .await;
-}
-
-#[tokio::test]
-async fn vault_query_handlers_enforce_access_and_not_found() {
-    with_api_test_app(
-        "vault_query_handlers_enforce_access_and_not_found",
-        |app| async move {
-            let fixture = build_vault_router_fixture(&app.pool).await;
-            let owner_session = app.issue_session(&fixture.owner_user_id).await;
-            let outsider_session = app.issue_session(&fixture.outsider_user_id).await;
-            let owner_headers = authenticated_json_headers(&owner_session.token);
-            let outsider_headers = authenticated_json_headers(&outsider_session.token);
-
-            let missing_vault_response = app
-                .api_json(
-                    Method::GET,
-                    &format!("/api/v1/vaults/{}", "vault_missing"),
-                    None,
-                    owner_headers.clone(),
-                )
-                .await;
-            missing_vault_response.assert_contract_status();
-            assert_handler_error(
-                &missing_vault_response.body,
-                "NOT_FOUND",
-                "Vault not found or access denied",
-            );
-
-            let list_items_response = app
-                .api_json(
-                    Method::GET,
-                    &format!("/api/v1/vaults/{}/items", fixture.main_vault_id),
-                    None,
-                    outsider_headers.clone(),
-                )
-                .await;
-            list_items_response.assert_contract_status();
-            assert_handler_error(
-                &list_items_response.body,
-                "FORBIDDEN",
-                "Access denied to this vault",
-            );
-
-            let missing_item_response = app
-                .api_json(
-                    Method::GET,
-                    &format!("/api/v1/items/{}", "item_missing"),
-                    None,
-                    owner_headers.clone(),
-                )
-                .await;
-            missing_item_response.assert_contract_status();
-            assert_handler_error(&missing_item_response.body, "NOT_FOUND", "Item not found");
-
-            let outsider_item_response = app
-                .api_json(
-                    Method::GET,
-                    &format!("/api/v1/items/{}", fixture.active_item_id),
-                    None,
-                    outsider_headers,
-                )
-                .await;
-            outsider_item_response.assert_contract_status();
-            assert_handler_error(&outsider_item_response.body, "FORBIDDEN", "Access denied");
-        },
-    )
     .await;
 }
 
@@ -1086,8 +645,9 @@ async fn vault_create_audit_failure_rolls_back_mutation() {
     with_api_test_app("vault_create_audit_atomicity", |app| async move {
         let fixture = build_vault_router_fixture(&app.pool).await;
         install_required_audit_failure_trigger(&app.pool, "vault_created").await;
-        let session = app.issue_session(&fixture.solo_user_id).await;
+        let session = app.issue_session(&fixture.owner_user_id).await;
         let vault_id = "vault_rejected_audit";
+		let operation_id = "vault-create-audit-rollback";
 
         let response = app
             .api_json(
@@ -1095,10 +655,11 @@ async fn vault_create_audit_failure_rolls_back_mutation() {
                 &format!("/api/v1/vaults/{vault_id}"),
                 Some(json!({
                     "name": "Atomic Audit Vault",
-                    "vaultType": "personal",
-                    "encryptedVaultKey": "atomic-audit-key"
+                    "vaultType": "team",
+					"encryptedVaultKey": "atomic-audit-key",
+					"icon": "lock"
                 })),
-                authenticated_json_headers(&session.token),
+				idempotency_headers(&session.token, operation_id),
             )
             .await;
 
@@ -1124,6 +685,16 @@ async fn vault_create_audit_failure_rolls_back_mutation() {
             sync_event_count, 0,
             "vault sync event must roll back with its audit"
         );
+		assert_eq!(
+			retained_outcome_count(&app.pool, &fixture.owner_user_id, operation_id).await,
+			0,
+			"failed audit must roll back the retained outcome"
+		);
+		assert_eq!(
+			entity_event_count(&app.pool, operation_id, "operation_resolved").await,
+			0,
+			"failed audit must roll back operation resolution"
+		);
     })
     .await;
 }
@@ -1141,15 +712,15 @@ async fn item_create_audit_failure_rolls_back_mutation() {
                 Method::PUT,
                 &format!(
                     "/api/v1/vaults/{}/items/{item_id}",
-                    fixture.owner_personal_vault_id
+                    fixture.main_vault_id
                 ),
-                Some(json!({
+                Some(json!({ "vaultKeyVersion": 1,
                     "category": "login",
                     "encryptedData": "atomic-audit-data",
                     "encryptionIv": "atomic-audit-iv",
                     "encryptionAlgorithm": "aes-gcm"
                 })),
-                authenticated_json_headers(&session.token),
+                idempotency_headers(&session.token, "item-create-audit-failure"),
             )
             .await;
 
@@ -1177,31 +748,103 @@ async fn item_create_audit_failure_rolls_back_mutation() {
 }
 
 #[tokio::test]
+async fn create_item_rolls_back_when_a_late_operation_step_fails() {
+    for (test_name, table, when_clause) in [
+        (
+            "item_create_item_event_failure",
+            "sync_event",
+            "WHEN (NEW.event_type = 'item_created')",
+        ),
+        ("item_create_outcome_failure", "operation_outcome", ""),
+        (
+            "item_create_operation_event_failure",
+            "sync_event",
+            "WHEN (NEW.event_type = 'operation_resolved')",
+        ),
+    ] {
+        with_api_test_app(test_name, |app| async move {
+            let fixture = build_vault_router_fixture(&app.pool).await;
+            install_operation_step_failure_trigger(&app.pool, table, when_clause).await;
+            let session = app.issue_session(&fixture.owner_user_id).await;
+            let item_id = format!("{test_name}_item");
+            let operation_id = format!("{test_name}_operation");
+            let response = app
+                .api_json(
+                    Method::PUT,
+                    &format!(
+                        "/api/v1/vaults/{}/items/{item_id}",
+                        fixture.owner_personal_vault_id
+                    ),
+                    Some(json!({ "vaultKeyVersion": 1,
+                        "category": "login",
+                        "encryptedData": "atomic-ciphertext",
+                        "encryptionIv": "atomic-iv",
+                        "encryptionAlgorithm": "aes-gcm"
+                    })),
+                    idempotency_headers(&session.token, &operation_id),
+                )
+                .await;
+            assert_eq!(response.status, StatusCode::INTERNAL_SERVER_ERROR);
+            let item_count: i64 = query_scalar("SELECT COUNT(*)::bigint FROM item WHERE id = $1")
+                .bind(&item_id)
+                .fetch_one(&app.pool)
+                .await
+                .expect("Item count should load");
+            let audit_count: i64 = query_scalar(
+                "SELECT COUNT(*)::bigint FROM audit_log WHERE entity_id = $1 AND action = 'item_created'",
+            )
+            .bind(&item_id)
+            .fetch_one(&app.pool)
+            .await
+            .expect("audit count should load");
+            let event_count: i64 = query_scalar(
+                "SELECT COUNT(*)::bigint FROM sync_event WHERE entity_id = $1 OR entity_id = $2",
+            )
+            .bind(&item_id)
+            .bind(&operation_id)
+            .fetch_one(&app.pool)
+            .await
+            .expect("event count should load");
+            let outcome_count: i64 = query_scalar(
+                "SELECT COUNT(*)::bigint FROM operation_outcome WHERE user_id = $1 AND operation_id = $2",
+            )
+            .bind(&fixture.owner_user_id)
+            .bind(&operation_id)
+            .fetch_one(&app.pool)
+            .await
+            .expect("outcome count should load");
+            assert_eq!((item_count, audit_count, event_count, outcome_count), (0, 0, 0, 0));
+        })
+        .await;
+    }
+}
+
+#[tokio::test]
 async fn vault_item_mutation_handlers_manage_item_lifecycle() {
     with_api_test_app(
         "vault_item_mutation_handlers_manage_item_lifecycle",
         |app| async move {
             let fixture = build_vault_router_fixture(&app.pool).await;
             let owner_session = app.issue_session(&fixture.owner_user_id).await;
-            let owner_headers = authenticated_json_headers(&owner_session.token);
             let created_item_id = "vault_created_item";
             let imported_item_a = "vault_import_item_a";
             let imported_item_b = "vault_import_item_b";
 
             let empty_import_response = app
-                .api_json(Method::POST, &format!("/api/v1/vaults/{}/item-imports", fixture.owner_personal_vault_id), Some(json!({ "items": [] })), owner_headers.clone())
+                .api_json(Method::POST, &format!("/api/v1/vaults/{}/item-imports", fixture.owner_personal_vault_id), Some(json!({ "vaultKeyVersion": 1, "items": [] })), idempotency_headers(&owner_session.token, "lifecycle-empty-import"))
                 .await;
             empty_import_response.assert_contract_status();
-            assert_eq!(empty_import_response.body["importedCount"], json!(0));
+            assert_eq!(empty_import_response.body["kind"], json!("import_items"));
+            assert_eq!(empty_import_response.body["result"]["importedCount"], json!(0));
 
             let create_item_response = app
-                .api_json(Method::PUT, &format!("/api/v1/vaults/{}/items/{}", fixture.owner_personal_vault_id, created_item_id), Some(json!({ "category": "login", "encryptedData": "created-encrypted-data", "encryptionIv": "created-iv", "encryptionAlgorithm": "aes-gcm" })), owner_headers.clone())
+                .api_json(Method::PUT, &format!("/api/v1/vaults/{}/items/{}", fixture.owner_personal_vault_id, created_item_id), Some(json!({ "vaultKeyVersion": 1, "category": "login", "encryptedData": "created-encrypted-data", "encryptionIv": "created-iv", "encryptionAlgorithm": "aes-gcm" })), idempotency_headers(&owner_session.token, "lifecycle-create-item"))
                 .await;
             create_item_response.assert_contract_status();
-            assert_eq!(create_item_response.body["itemId"], json!(created_item_id));
+            assert_eq!(create_item_response.body["result"]["itemId"], json!(created_item_id));
 
             let bulk_import_response = app
-                .api_json(Method::POST, &format!("/api/v1/vaults/{}/item-imports", fixture.owner_personal_vault_id), Some(json!({ "items": [
+                .api_json(Method::POST, &format!("/api/v1/vaults/{}/item-imports", fixture.owner_personal_vault_id), Some(json!({ "vaultKeyVersion": 1, "items": [
                             {
                                 "itemId": imported_item_a,
                                 "category": "login",
@@ -1217,10 +860,11 @@ async fn vault_item_mutation_handlers_manage_item_lifecycle() {
                                 "encryptionIv": "imported-b-iv",
                                 "encryptionAlgorithm": "aes-gcm"
                             }
-                        ] })), owner_headers.clone())
+                        ] })), idempotency_headers(&owner_session.token, "lifecycle-bulk-import"))
                 .await;
             bulk_import_response.assert_contract_status();
-            assert_eq!(bulk_import_response.body["importedCount"], json!(2));
+            assert_eq!(bulk_import_response.body["kind"], json!("import_items"));
+            assert_eq!(bulk_import_response.body["result"]["importedCount"], json!(2));
 
             let current_version: i32 = query_scalar("SELECT version FROM item WHERE id = $1")
                 .bind(&fixture.active_item_id)
@@ -1228,10 +872,10 @@ async fn vault_item_mutation_handlers_manage_item_lifecycle() {
                 .await
                 .expect("active item version should load");
             let update_response = app
-                .api_json(Method::PATCH, &format!("/api/v1/items/{}", fixture.active_item_id), Some(json!({ "encryptedData": "active-encrypted-data-updated", "encryptionIv": "active-iv-updated" })), with_if_match(owner_headers.clone(), current_version))
+                .api_json(Method::PATCH, &format!("/api/v1/items/{}", fixture.active_item_id), Some(json!({ "vaultId": fixture.main_vault_id, "vaultKeyVersion": 1, "encryptedData": "active-encrypted-data-updated", "encryptionIv": "active-iv-updated" })), idempotent_item_headers(&owner_session.token, current_version, "lifecycle-update-item"))
                 .await;
             update_response.assert_contract_status();
-            assert_eq!(update_response.body["version"], json!(current_version + 1));
+            assert_applied(&update_response.body, "update_item", &fixture.active_item_id, current_version + 1);
             let updated_data: String =
                 query_scalar("SELECT encrypted_data FROM item WHERE id = $1")
                     .bind(&fixture.active_item_id)
@@ -1241,20 +885,21 @@ async fn vault_item_mutation_handlers_manage_item_lifecycle() {
             assert_eq!(updated_data, "active-encrypted-data-updated");
 
             let toggle_response = app
-                .api_json(Method::PATCH, &format!("/api/v1/items/{}/favorite", fixture.active_item_id), Some(json!({ "favorite": true })), with_if_match(owner_headers.clone(), current_version + 1))
+                .api_json(Method::PATCH, &format!("/api/v1/items/{}/favorite", fixture.active_item_id), Some(json!({ "favorite": true })), idempotent_item_headers(&owner_session.token, current_version + 1, "lifecycle-favorite-item"))
                 .await;
             toggle_response.assert_contract_status();
-            let favorite: bool = query_scalar("SELECT favorite FROM item WHERE id = $1")
-                .bind(&fixture.active_item_id)
-                .fetch_one(&app.pool)
-                .await
-                .expect("favorite flag should load");
-            assert!(favorite);
+            assert_applied(&toggle_response.body, "set_item_favorite", &fixture.active_item_id, current_version + 1);
+            let mut starred = favorites(&app.pool, &fixture.owner_user_id).await;
+            starred.sort();
+            let mut expected = [fixture.active_item_id.clone(), imported_item_a.to_string()];
+            expected.sort();
+            assert_eq!(starred, expected);
 
             let delete_response = app
-                .api_json(Method::DELETE, &format!("/api/v1/items/{}", imported_item_a), None, with_if_match(owner_headers.clone(), 1))
+                .api_json(Method::DELETE, &format!("/api/v1/items/{}", imported_item_a), None, idempotent_item_headers(&owner_session.token, 1, "lifecycle-trash-item"))
                 .await;
             delete_response.assert_contract_status();
+            assert_applied(&delete_response.body, "trash_item", imported_item_a, 2);
             let deleted_at: Option<OffsetDateTime> =
                 query_scalar("SELECT deleted_at FROM item WHERE id = $1")
                     .bind(imported_item_a)
@@ -1264,9 +909,10 @@ async fn vault_item_mutation_handlers_manage_item_lifecycle() {
             assert!(deleted_at.is_some());
 
             let restore_response = app
-                .api_json(Method::POST, &format!("/api/v1/items/{}/restore", fixture.deleted_item_id), None, with_if_match(owner_headers.clone(), 1))
+                .api_json(Method::POST, &format!("/api/v1/items/{}/restore", fixture.deleted_item_id), None, idempotent_item_headers(&owner_session.token, 1, "lifecycle-restore-item"))
                 .await;
             restore_response.assert_contract_status();
+            assert_applied(&restore_response.body, "restore_item", &fixture.deleted_item_id, 2);
             let restored_deleted_at: Option<OffsetDateTime> =
                 query_scalar("SELECT deleted_at FROM item WHERE id = $1")
                     .bind(&fixture.deleted_item_id)
@@ -1276,9 +922,10 @@ async fn vault_item_mutation_handlers_manage_item_lifecycle() {
             assert!(restored_deleted_at.is_none());
 
             let move_response = app
-                .api_json(Method::POST, &format!("/api/v1/items/{}/moves", fixture.movable_item_id), Some(json!({ "sourceVaultId": fixture.main_vault_id, "targetVaultId": fixture.target_vault_id, "encryptedData": "moved-encrypted-data", "encryptionIv": "moved-iv", "encryptionAlgorithm": "aes-gcm" })), with_if_match(owner_headers.clone(), 1))
+                .api_json(Method::POST, &format!("/api/v1/items/{}/moves", fixture.movable_item_id), Some(json!({ "sourceVaultId": fixture.main_vault_id, "targetVaultId": fixture.target_vault_id, "targetVaultKeyVersion": 1, "attachments": [], "encryptedData": "moved-encrypted-data", "encryptionIv": "moved-iv", "encryptionAlgorithm": "aes-gcm" })), idempotent_item_headers(&owner_session.token, 1, "lifecycle-move-item"))
                 .await;
             move_response.assert_contract_status();
+            assert_applied(&move_response.body, "move_item", &fixture.movable_item_id, 2);
             let moved_vault_id: String = query_scalar("SELECT vault_id FROM item WHERE id = $1")
                 .bind(&fixture.movable_item_id)
                 .fetch_one(&app.pool)
@@ -1287,9 +934,10 @@ async fn vault_item_mutation_handlers_manage_item_lifecycle() {
             assert_eq!(moved_vault_id, fixture.target_vault_id);
 
             let permanent_delete_response = app
-                .api_json(Method::DELETE, &format!("/api/v1/items/{}/permanent", imported_item_a), None, with_if_match(owner_headers, 2))
+                .api_json(Method::DELETE, &format!("/api/v1/items/{}/permanent", imported_item_a), None, idempotent_item_headers(&owner_session.token, 2, "lifecycle-permanent-delete-item"))
                 .await;
             permanent_delete_response.assert_contract_status();
+            assert_applied(&permanent_delete_response.body, "permanently_delete_item", imported_item_a, 3);
             let remaining_rows: i64 =
                 query_scalar("SELECT COUNT(*)::bigint FROM item WHERE id = $1")
                     .bind(imported_item_a)
@@ -1322,7 +970,7 @@ async fn rest_item_mutations_require_and_advance_strong_versions() {
                 .api_json(
                     Method::PATCH,
                     &item_uri,
-                    Some(json!({ "encryptedData": "must-not-write" })),
+                    Some(json!({ "vaultId": fixture.main_vault_id, "vaultKeyVersion": 1, "encryptedData": "must-not-write" })),
                     headers.clone(),
                 )
                 .await;
@@ -1334,27 +982,48 @@ async fn rest_item_mutations_require_and_advance_strong_versions() {
                 .await;
             assert_eq!(missing_delete.status, StatusCode::PRECONDITION_REQUIRED);
 
-            let mut stale_headers = headers.clone();
-            stale_headers.insert(IF_MATCH, HeaderValue::from_static("\"99\""));
+            // A well-formed precondition without a stable Operation ID is still malformed
+            // transport, and it must not reach semantic execution.
+            let missing_operation_id = app
+                .api_json(
+                    Method::PATCH,
+                    &item_uri,
+                    Some(json!({ "vaultId": fixture.main_vault_id, "vaultKeyVersion": 1, "encryptedData": "must-not-write" })),
+                    with_if_match(headers.clone(), 1),
+                )
+                .await;
+            assert_eq!(missing_operation_id.status, StatusCode::BAD_REQUEST);
+            assert_eq!(
+                missing_operation_id.body["code"],
+                json!("INVALID_OPERATION_ID")
+            );
+
             let stale = app
                 .api_json(
                     Method::PATCH,
                     &item_uri,
-                    Some(json!({ "encryptedData": "stale-write" })),
-                    stale_headers,
+                    Some(json!({ "vaultId": fixture.main_vault_id, "vaultKeyVersion": 1, "encryptedData": "stale-write" })),
+                    idempotent_item_headers(
+                        &owner_session.token,
+                        99,
+                        "strong-version-stale-update",
+                    ),
                 )
                 .await;
-            assert_eq!(stale.status, StatusCode::PRECONDITION_FAILED);
-            assert_eq!(stale.body["code"], json!("VERSION_CONFLICT"));
-            let mut stale_delete_headers = headers.clone();
-            stale_delete_headers.insert(IF_MATCH, HeaderValue::from_static("\"99\""));
+            stale.assert_contract_status();
+            assert_rejected(&stale.body, "update_item", "item_version_conflict");
             let stale_delete = app
-                .api_json(Method::DELETE, &item_uri, None, stale_delete_headers)
+                .api_json(
+                    Method::DELETE,
+                    &item_uri,
+                    None,
+                    idempotent_item_headers(&owner_session.token, 99, "strong-version-stale-trash"),
+                )
                 .await;
-            assert_eq!(stale_delete.status, StatusCode::PRECONDITION_FAILED);
-            assert_eq!(stale_delete.body["code"], json!("VERSION_CONFLICT"));
-            let unchanged: (String, i32, bool, Option<OffsetDateTime>) = sqlx::query_as(
-                "SELECT encrypted_data, version, favorite, deleted_at FROM item WHERE id = $1",
+            stale_delete.assert_contract_status();
+            assert_rejected(&stale_delete.body, "trash_item", "item_version_conflict");
+            let unchanged: (String, i32, Option<OffsetDateTime>) = sqlx::query_as(
+                "SELECT encrypted_data, version, deleted_at FROM item WHERE id = $1",
             )
             .bind(&fixture.active_item_id)
             .fetch_one(&app.pool)
@@ -1362,152 +1031,148 @@ async fn rest_item_mutations_require_and_advance_strong_versions() {
             .unwrap();
             assert_eq!(
                 unchanged,
-                ("active-encrypted-data".to_string(), 1, false, None)
+                ("active-encrypted-data".to_string(), 1, None)
             );
 
-            let mut version_headers = headers.clone();
-            version_headers.insert(IF_MATCH, HeaderValue::from_static("\"1\""));
             let updated = app
                 .api_json(
                     Method::PATCH,
                     &item_uri,
-                    Some(json!({ "encryptedData": "version-two" })),
-                    version_headers,
+                    Some(json!({ "vaultId": fixture.main_vault_id, "vaultKeyVersion": 1, "encryptedData": "version-two" })),
+                    idempotent_item_headers(&owner_session.token, 1, "strong-version-update"),
                 )
                 .await;
             updated.assert_contract_status();
-            assert_eq!(updated.headers.get(ETAG).unwrap(), "\"2\"");
+            assert_applied(&updated.body, "update_item", &fixture.active_item_id, 2);
 
-            let mut favorite_headers = headers.clone();
-            favorite_headers.insert(IF_MATCH, HeaderValue::from_static("\"2\""));
-            let favorite = app
+            let trashed = app
                 .api_json(
-                    Method::PATCH,
-                    &format!("{item_uri}/favorite"),
-                    Some(json!({ "favorite": true })),
-                    favorite_headers,
+                    Method::DELETE,
+                    &item_uri,
+                    None,
+                    idempotent_item_headers(&owner_session.token, 2, "strong-version-trash"),
                 )
                 .await;
-            favorite.assert_contract_status();
-            let after_favorite: (i32, bool) =
-                sqlx::query_as("SELECT version, favorite FROM item WHERE id = $1")
-                    .bind(&fixture.active_item_id)
-                    .fetch_one(&app.pool)
-                    .await
-                    .unwrap();
-            assert_eq!(after_favorite, (3, true));
-
-            let mut trash_headers = headers.clone();
-            trash_headers.insert(IF_MATCH, HeaderValue::from_static("\"3\""));
-            let trashed = app
-                .api_json(Method::DELETE, &item_uri, None, trash_headers)
-                .await;
             trashed.assert_contract_status();
+            assert_applied(&trashed.body, "trash_item", &fixture.active_item_id, 3);
             let after_trash: (i32, Option<OffsetDateTime>) =
                 sqlx::query_as("SELECT version, deleted_at FROM item WHERE id = $1")
                     .bind(&fixture.active_item_id)
                     .fetch_one(&app.pool)
                     .await
                     .unwrap();
-            assert_eq!(after_trash.0, 4);
+            assert_eq!(after_trash.0, 3);
             assert!(after_trash.1.is_some());
 
-            let mut restore_headers = headers;
-            restore_headers.insert(IF_MATCH, HeaderValue::from_static("\"4\""));
             let restored = app
                 .api_json(
                     Method::POST,
                     &format!("{item_uri}/restore"),
                     None,
-                    restore_headers,
+                    idempotent_item_headers(&owner_session.token, 3, "strong-version-restore"),
                 )
                 .await;
             restored.assert_contract_status();
+            assert_applied(&restored.body, "restore_item", &fixture.active_item_id, 4);
             let after_restore: (i32, Option<OffsetDateTime>) =
                 sqlx::query_as("SELECT version, deleted_at FROM item WHERE id = $1")
                     .bind(&fixture.active_item_id)
                     .fetch_one(&app.pool)
                     .await
                     .unwrap();
-            assert_eq!(after_restore, (5, None));
+            assert_eq!(after_restore, (4, None));
         },
     )
     .await;
 }
 
-#[tokio::test]
-async fn favorite_service_advances_item_version() {
-    with_api_test_app("favorite_service_advances_item_version", |app| async move {
-        let fixture = build_vault_router_fixture(&app.pool).await;
-        toggle_vault_favorite(
-            &app.pool,
-            &fixture.owner_user_id,
-            ToggleFavoriteInput {
-                item_id: fixture.active_item_id.clone(),
-                favorite: true,
-                expected_version: None,
-                client_id: Some("favorite-service-client".to_string()),
-            },
-        )
+async fn favorites(pool: &PgPool, user_id: &str) -> Vec<String> {
+    query_scalar("SELECT item_id FROM item_favorite WHERE user_id = $1")
+        .bind(user_id)
+        .fetch_all(pool)
         .await
-        .expect("favorite mutation should succeed");
-
-        let version: i32 = query_scalar("SELECT version FROM item WHERE id = $1")
-            .bind(&fixture.active_item_id)
-            .fetch_one(&app.pool)
-            .await
-            .unwrap();
-        assert_eq!(version, 2);
-    })
-    .await;
+        .expect("favorites should load")
 }
 
 #[tokio::test]
-async fn favorite_event_retains_the_request_client_id_and_encryption_context() {
-    with_api_test_app("favorite_event_client_and_context", |app| async move {
+async fn a_favorite_belongs_to_one_user_and_changes_nothing_about_the_item() {
+    with_api_test_app("favorite_of_one_user", |app| async move {
         let fixture = build_vault_router_fixture(&app.pool).await;
-        query(
-            "UPDATE item SET encryption_version = 1, encrypted_by_user_id = $1 WHERE id = $2",
-        )
-        .bind(&fixture.owner_user_id)
-        .bind(&fixture.active_item_id)
-        .execute(&app.pool)
-        .await
-        .unwrap();
-        let session = app.issue_session(&fixture.owner_user_id).await;
-        let mut headers = with_if_match(authenticated_json_headers(&session.token), 1);
-        headers.insert(
-            "bittery-client-id",
-            HeaderValue::from_static("favorite-regression-client"),
-        );
+        let item_id = &fixture.active_item_id;
+        let owner = app.issue_session(&fixture.owner_user_id).await;
+        // Whoever may only read stars as well.
+        let reader = app.issue_session(&fixture.readonly_user_id).await;
+        let item = async || -> (i32, OffsetDateTime, String) {
+            sqlx::query_as("SELECT version, updated_at, last_modified_by FROM item WHERE id = $1")
+                .bind(item_id)
+                .fetch_one(&app.pool)
+                .await
+                .unwrap()
+        };
+        let sees = async |token: &str| {
+            let read = async |path: String| {
+                let headers = authenticated_json_headers(token);
+                app.api_json(Method::GET, &path, None, headers).await
+            };
+            let one = read(format!("/api/v1/items/{item_id}/authority")).await;
+            let all = read("/api/v1/sync/bootstrap?phase=items".into()).await;
+            let listed = all.body["items"].as_array().unwrap().iter();
+            let listed = listed.clone().find(|item| item["id"] == json!(item_id));
+            assert_eq!(one.body["favorite"], listed.unwrap()["favorite"]);
+            one.body["favorite"] == json!(true)
+        };
+        let star = async |favorite: bool, key: &str| {
+            let response = app
+                .api_json(
+                    Method::PATCH,
+                    &format!("/api/v1/items/{item_id}/favorite"),
+                    Some(json!({ "favorite": favorite })),
+                    idempotency_headers(&reader.token, key),
+                )
+                .await;
+            response.assert_contract_status();
+            assert_applied(&response.body, "set_item_favorite", item_id, 1);
+        };
+        let before = item().await;
+        star(true, "star").await;
+        star(true, "star-again").await;
+        assert_eq!(item().await, before);
+        assert!(sees(&reader.token).await);
+        assert!(!sees(&owner.token).await);
 
-        let response = app
+        let hears = async |token: &str| {
+            let changes = app
+                .api_json(
+                    Method::GET,
+                    "/api/v1/sync/changes",
+                    None,
+                    authenticated_json_headers(token),
+                )
+                .await;
+            changes.body.to_string().contains("item_favorite_updated")
+        };
+        assert!(hears(&reader.token).await);
+        assert!(!hears(&owner.token).await);
+
+        star(false, "unstar").await;
+        assert!(!sees(&reader.token).await);
+
+        star(true, "star-before-leaving").await;
+        let removed = app
             .api_json(
-                Method::PATCH,
-                &format!("/api/v1/items/{}/favorite", fixture.active_item_id),
-                Some(json!({ "favorite": true })),
-                headers,
+                Method::DELETE,
+                &format!(
+                    "/api/v1/vaults/{}/members/{}",
+                    fixture.main_vault_id, fixture.readonly_user_id
+                ),
+                None,
+                authenticated_json_headers(&owner.token),
             )
             .await;
-
-        assert_eq!(response.status, StatusCode::OK);
-        assert_eq!(response.headers.get(ETAG).unwrap(), "\"2\"");
-        let event: (Option<String>, String) = sqlx::query_as(
-            "SELECT client_id, entity_id FROM sync_event WHERE event_type = 'item_updated'::sync_event_type ORDER BY created_at DESC LIMIT 1",
-        )
-        .fetch_one(&app.pool)
-        .await
-        .unwrap();
-        assert_eq!(event.0.as_deref(), Some("favorite-regression-client"));
-        assert_eq!(event.1, fixture.active_item_id);
-        let context: (Option<i32>, Option<String>) = sqlx::query_as(
-            "SELECT encryption_version, encrypted_by_user_id FROM item WHERE id = $1",
-        )
-        .bind(&fixture.active_item_id)
-        .fetch_one(&app.pool)
-        .await
-        .unwrap();
-        assert_eq!(context, (Some(1), Some(fixture.owner_user_id)));
+        assert_eq!(removed.status, StatusCode::OK, "{}", removed.body);
+        assert!(favorites(&app.pool, &fixture.readonly_user_id)
+            .await
+            .is_empty());
     })
     .await;
 }
@@ -1522,7 +1187,7 @@ async fn attachment_update_event_names_the_parent_item() {
             .api_json(
                 Method::PATCH,
                 &format!("/api/v1/attachments/{}", fixture.attachment_id),
-                Some(json!({
+                Some(json!({ "vaultId": fixture.main_vault_id, "vaultKeyVersion": 1,
                     "encryptedName": "renamed-attachment",
                     "encryptionIv": "renamed-iv",
                     "encryptionAlgorithm": "aes-gcm"
@@ -1556,13 +1221,13 @@ async fn item_encryption_context_tracks_ciphertext_not_metadata_revisions() {
             .api_json(
                 Method::PUT,
                 &format!("/api/v1/vaults/{}/items/{item_id}", fixture.main_vault_id),
-                Some(json!({
+                Some(json!({ "vaultKeyVersion": 1,
                     "category": "login",
                     "encryptedData": "created-ciphertext",
                     "encryptionIv": "created-iv",
                     "encryptionAlgorithm": "aes-gcm"
                 })),
-                authenticated_json_headers(&owner_session.token),
+                idempotency_headers(&owner_session.token, "encryption-context-create"),
             )
             .await;
         assert_eq!(created.status, StatusCode::OK);
@@ -1583,28 +1248,28 @@ async fn item_encryption_context_tracks_ciphertext_not_metadata_revisions() {
                 Method::PATCH,
                 &format!("{item_uri}/favorite"),
                 Some(json!({ "favorite": true })),
-                with_if_match(authenticated_json_headers(&owner_session.token), 1),
+                idempotent_item_headers(&owner_session.token, 1, "encryption-context-favorite"),
             )
             .await;
-        assert_eq!(favorite.status, StatusCode::OK);
+        assert_applied(&favorite.body, "set_item_favorite", item_id, 1);
         let trashed = app
             .api_json(
                 Method::DELETE,
                 &item_uri,
                 None,
-                with_if_match(authenticated_json_headers(&member_session.token), 2),
+                idempotent_item_headers(&member_session.token, 1, "encryption-context-trash"),
             )
             .await;
-        assert_eq!(trashed.status, StatusCode::OK);
+        assert_applied(&trashed.body, "trash_item", item_id, 2);
         let restored = app
             .api_json(
                 Method::POST,
                 &format!("{item_uri}/restore"),
                 None,
-                with_if_match(authenticated_json_headers(&member_session.token), 3),
+                idempotent_item_headers(&member_session.token, 2, "encryption-context-restore"),
             )
             .await;
-        assert_eq!(restored.status, StatusCode::OK);
+        assert_applied(&restored.body, "restore_item", item_id, 3);
         let after_metadata: (i32, Option<i32>, Option<String>, Option<String>) =
             sqlx::query_as(
                 "SELECT version, encryption_version, encrypted_by_user_id, last_modified_by FROM item WHERE id = $1",
@@ -1613,7 +1278,7 @@ async fn item_encryption_context_tracks_ciphertext_not_metadata_revisions() {
             .fetch_one(&app.pool)
             .await
             .unwrap();
-        assert_eq!(after_metadata.0, 4);
+        assert_eq!(after_metadata.0, 3);
         assert_eq!(after_metadata.1, Some(1));
         assert_eq!(after_metadata.2, Some(fixture.owner_user_id));
         assert_eq!(after_metadata.3, Some(fixture.member_user_id.clone()));
@@ -1622,14 +1287,14 @@ async fn item_encryption_context_tracks_ciphertext_not_metadata_revisions() {
             .api_json(
                 Method::PATCH,
                 &item_uri,
-                Some(json!({
+                Some(json!({ "vaultId": fixture.main_vault_id, "vaultKeyVersion": 1,
                     "encryptedData": "member-ciphertext",
                     "encryptionIv": "member-iv"
                 })),
-                with_if_match(authenticated_json_headers(&member_session.token), 4),
+                idempotent_item_headers(&member_session.token, 3, "encryption-context-update"),
             )
             .await;
-        assert_eq!(updated.status, StatusCode::OK);
+        assert_applied(&updated.body, "update_item", item_id, 4);
         let after_content: (i32, Option<i32>, Option<String>) = sqlx::query_as(
             "SELECT version, encryption_version, encrypted_by_user_id FROM item WHERE id = $1",
         )
@@ -1639,7 +1304,7 @@ async fn item_encryption_context_tracks_ciphertext_not_metadata_revisions() {
         .unwrap();
         assert_eq!(
             after_content,
-            (5, Some(5), Some(fixture.member_user_id))
+            (4, Some(4), Some(fixture.member_user_id))
         );
     })
     .await;
@@ -1663,15 +1328,11 @@ async fn move_item_requires_source_vault_write_access() {
             let readonly_session = app.issue_session(&fixture.readonly_user_id).await;
 
             let response = app
-                .api_json(Method::POST, &format!("/api/v1/items/{}/moves", fixture.movable_item_id), Some(json!({ "sourceVaultId": fixture.main_vault_id, "targetVaultId": fixture.target_vault_id, "encryptedData": "moved-encrypted-data", "encryptionIv": "moved-iv", "encryptionAlgorithm": "aes-gcm" })), with_if_match(authenticated_json_headers(&readonly_session.token), 1))
+                .api_json(Method::POST, &format!("/api/v1/items/{}/moves", fixture.movable_item_id), Some(json!({ "sourceVaultId": fixture.main_vault_id, "targetVaultId": fixture.target_vault_id, "targetVaultKeyVersion": 1, "attachments": [], "encryptedData": "moved-encrypted-data", "encryptionIv": "moved-iv", "encryptionAlgorithm": "aes-gcm" })), idempotent_item_headers(&readonly_session.token, 1, "move-readonly-source"))
                 .await;
 
             response.assert_contract_status();
-            assert_handler_error(
-                &response.body,
-                "FORBIDDEN",
-                "Cannot move items from a read-only vault",
-            );
+            assert_rejected(&response.body, "move_item", "vault_read_only");
             let vault_id: String = query_scalar("SELECT vault_id FROM item WHERE id = $1")
                 .bind(&fixture.movable_item_id)
                 .fetch_one(&app.pool)
@@ -1683,59 +1344,57 @@ async fn move_item_requires_source_vault_write_access() {
     .await;
 }
 
+/// A Member who only sees the source Vault has to learn that the Item is gone.
 #[tokio::test]
-async fn item_update_idempotency_replays_without_a_second_mutation() {
-    with_api_test_app(
-        "item_update_idempotency_replay",
-        |app| async move {
-            let fixture = build_vault_router_fixture(&app.pool).await;
-            let session = app.issue_session(&fixture.owner_user_id).await;
-            let body = json!({
-                "encryptedData": "idempotent-encrypted-data",
-                "encryptionIv": "idempotent-iv"
-            });
-
-            let first = app
-                .api_json(
-                    Method::PATCH,
-                    &format!("/api/v1/items/{}", fixture.active_item_id),
-                    Some(body.clone()),
-                    idempotent_item_headers(&session.token, 1, "update-replay-key"),
-                )
-                .await;
-            let replay = app
-                .api_json(
-                    Method::PATCH,
-                    &format!("/api/v1/items/{}", fixture.active_item_id),
-                    Some(body),
-                    idempotent_item_headers(&session.token, 1, "update-replay-key"),
-                )
-                .await;
-
-            assert_eq!(first.status, StatusCode::OK);
-            assert_eq!(replay.status, first.status);
-            assert_eq!(replay.body, first.body);
-            assert_eq!(replay.headers.get(ETAG), first.headers.get(ETAG));
-            assert_eq!(
-                replay.headers.get("idempotency-replayed"),
-                Some(&HeaderValue::from_static("true")),
-            );
-            let version: i32 = query_scalar("SELECT version FROM item WHERE id = $1")
-                .bind(&fixture.active_item_id)
+async fn a_move_reaches_the_members_of_the_vault_the_item_left() {
+    with_api_test_app("move_item_source_members", |app| async move {
+        let fixture = build_vault_router_fixture(&app.pool).await;
+        let item_id = &fixture.movable_item_id;
+        query("INSERT INTO sync_event (id, event_type, entity_id, entity_type, vault_id, user_id) VALUES ('event_seen', 'item_updated', $1, 'item', $2, $3)")
+            .bind(item_id)
+            .bind(&fixture.main_vault_id)
+            .bind(&fixture.owner_user_id)
+            .execute(&app.pool)
+            .await
+            .unwrap();
+        let seen: String =
+            query_scalar("SELECT history.id || '_' || event.seq || '_' || event.id FROM sync_event event, sync_history history WHERE event.id = 'event_seen'")
                 .fetch_one(&app.pool)
                 .await
-                .expect("item version should load");
-            let events: i64 = query_scalar(
-                "SELECT COUNT(*)::bigint FROM sync_event WHERE entity_id = $1 AND event_type = 'item_updated'::sync_event_type",
+                .unwrap();
+        let owner = app.issue_session(&fixture.owner_user_id).await;
+        let moved = app
+            .api_json(Method::POST, &format!("/api/v1/items/{item_id}/moves"), Some(json!({ "sourceVaultId": fixture.main_vault_id, "targetVaultId": fixture.target_vault_id, "targetVaultKeyVersion": 1, "attachments": [], "encryptedData": "moved-encrypted-data", "encryptionIv": "moved-iv", "encryptionAlgorithm": "aes-gcm" })), idempotent_item_headers(&owner.token, 1, "move-away"))
+            .await;
+        assert_applied(&moved.body, "move_item", item_id, 2);
+
+        let member = app.issue_session(&fixture.member_user_id).await;
+        let headers = authenticated_json_headers(&member.token);
+        let changes = app
+            .api_json(
+                Method::GET,
+                &format!("/api/v1/sync/changes?sinceId={seen}"),
+                None,
+                headers.clone(),
             )
-            .bind(&fixture.active_item_id)
-            .fetch_one(&app.pool)
-            .await
-            .expect("sync event count should load");
-            assert_eq!(version, 2);
-            assert_eq!(events, 1);
-        },
-    )
+            .await;
+        let events: Vec<_> = changes.body["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|event| (event["type"].as_str().unwrap(), event["entityId"].as_str().unwrap()))
+            .collect();
+        assert_eq!(events, [("item_moved", item_id.as_str())]);
+        let item = app
+            .api_json(
+                Method::GET,
+                &format!("/api/v1/items/{item_id}/authority"),
+                None,
+                headers,
+            )
+            .await;
+        assert_eq!(item.status, StatusCode::NOT_FOUND);
+    })
     .await;
 }
 
@@ -1749,12 +1408,13 @@ async fn queued_item_create_replays_a_lost_success_without_duplicate_side_effect
             "/api/v1/vaults/{}/items/{item_id}",
             fixture.main_vault_id
         );
-        let body = json!({
+        let body = json!({ "vaultKeyVersion": 1,
             "category": "login",
             "encryptedData": "queued-create-ciphertext",
             "encryptionIv": "queued-create-iv",
             "encryptionAlgorithm": "aes-gcm"
         });
+        let mut sync_notifications = app.state.sync_pubsub.subscribe().changed;
 
         let first = app
             .api_json(
@@ -1764,6 +1424,13 @@ async fn queued_item_create_replays_a_lost_success_without_duplicate_side_effect
                 idempotency_headers(&session.token, "queued-create-key"),
             )
             .await;
+		tokio::time::timeout(
+			std::time::Duration::from_secs(1),
+			sync_notifications.recv(),
+		)
+		.await
+		.expect("a newly committed outcome should wake Sync")
+		.expect("Sync notification channel should stay open");
         let replay = app
             .api_json(
                 Method::PUT,
@@ -1772,16 +1439,96 @@ async fn queued_item_create_replays_a_lost_success_without_duplicate_side_effect
                 idempotency_headers(&session.token, "queued-create-key"),
             )
             .await;
+		assert!(
+			tokio::time::timeout(
+				std::time::Duration::from_millis(50),
+				sync_notifications.recv(),
+			)
+			.await
+			.is_err(),
+			"a retained replay must not emit another Sync wake",
+		);
 
-        assert_eq!(first.status, StatusCode::OK);
+        assert_eq!(first.status, StatusCode::OK, "{}", first.body);
         assert_eq!(replay.status, first.status);
         assert_eq!(replay.body, first.body);
-        assert_eq!(first.headers.get(ETAG), Some(&HeaderValue::from_static("\"1\"")));
-        assert_eq!(replay.headers.get(ETAG), first.headers.get(ETAG));
         assert_eq!(
-            replay.headers.get("idempotency-replayed"),
-            Some(&HeaderValue::from_static("true")),
+            first.body,
+            json!({
+                "operationId": "queued-create-key",
+                "kind": "create_item",
+                "result": {
+                    "status": "applied",
+                    "itemId": item_id,
+                    "version": 1
+                }
+            })
         );
+        let lookup = app
+            .api_json(
+                Method::GET,
+                "/api/v1/operations/queued-create-key",
+                None,
+                authenticated_json_headers(&session.token),
+            )
+            .await;
+        assert_eq!(lookup.status, StatusCode::OK);
+        assert_eq!(lookup.body, first.body);
+        query("UPDATE operation_outcome SET resolved_at = NOW() - INTERVAL '10 years' WHERE user_id = $1 AND operation_id = $2")
+            .bind(&fixture.owner_user_id)
+            .bind("queued-create-key")
+            .execute(&app.pool)
+            .await
+            .expect("outcome age should be adjustable for retention test");
+        let renewed_session = app.issue_session(&fixture.owner_user_id).await;
+        let retained = app
+            .api_json(
+                Method::GET,
+                "/api/v1/operations/queued-create-key",
+                None,
+                authenticated_json_headers(&renewed_session.token),
+            )
+            .await;
+        assert_eq!(retained.status, StatusCode::OK);
+        assert_eq!(retained.body, first.body);
+        let outsider_session = app.issue_session(&fixture.outsider_user_id).await;
+        let isolated = app
+            .api_json(
+                Method::GET,
+                "/api/v1/operations/queued-create-key",
+                None,
+                authenticated_json_headers(&outsider_session.token),
+            )
+            .await;
+        assert_eq!(isolated.status, StatusCode::NOT_FOUND);
+        assert_eq!(isolated.body["code"], "OPERATION_OUTCOME_NOT_FOUND");
+        let changes = app
+            .api_json(
+                Method::GET,
+                "/api/v1/sync/changes",
+                None,
+                authenticated_json_headers(&renewed_session.token),
+            )
+            .await;
+        changes.assert_contract_status();
+        assert!(changes.body["events"]
+            .as_array()
+            .expect("changes events should be an array")
+            .iter()
+            .any(|event| {
+                event["type"] == "operation_resolved"
+                    && event["entityId"] == "queued-create-key"
+            }));
+        let bootstrap = app
+            .api_json(
+                Method::GET,
+                "/api/v1/sync/bootstrap",
+                None,
+                authenticated_json_headers(&renewed_session.token),
+            )
+            .await;
+        bootstrap.assert_contract_status();
+        assert!(!bootstrap.body.to_string().contains("queued-create-key"));
         let item_count: i64 = query_scalar("SELECT COUNT(*)::bigint FROM item WHERE id = $1")
             .bind(item_id)
             .fetch_one(&app.pool)
@@ -1794,157 +1541,164 @@ async fn queued_item_create_replays_a_lost_success_without_duplicate_side_effect
         .fetch_one(&app.pool)
         .await
         .expect("created event count should load");
+        let outcome_count: i64 = query_scalar(
+            "SELECT COUNT(*)::bigint FROM operation_outcome WHERE user_id = $1 AND operation_id = $2",
+        )
+        .bind(&fixture.owner_user_id)
+        .bind("queued-create-key")
+        .fetch_one(&app.pool)
+        .await
+        .expect("operation outcome count should load");
+        let operation_event_count: i64 = query_scalar(
+            "SELECT COUNT(*)::bigint FROM sync_event WHERE user_id = $1 AND entity_id = $2 AND event_type = 'operation_resolved'::sync_event_type",
+        )
+        .bind(&fixture.owner_user_id)
+        .bind("queued-create-key")
+        .fetch_one(&app.pool)
+        .await
+        .expect("operation event count should load");
         assert_eq!(item_count, 1);
         assert_eq!(event_count, 1);
+        assert_eq!(outcome_count, 1);
+        assert_eq!(operation_event_count, 1);
     })
     .await;
 }
 
 #[tokio::test]
-async fn queued_item_trash_replays_a_lost_success_without_advancing_twice() {
-    with_api_test_app("queued_item_trash_replay", |app| async move {
+async fn create_item_retains_a_semantic_rejection_even_after_authorization_changes() {
+    with_api_test_app("create_item_retained_rejection", |app| async move {
         let fixture = build_vault_router_fixture(&app.pool).await;
-        let session = app.issue_session(&fixture.owner_user_id).await;
-        let uri = format!("/api/v1/items/{}", fixture.active_item_id);
-        let headers = || idempotent_item_headers(&session.token, 1, "queued-trash-key");
+        let session = app.issue_session(&fixture.readonly_user_id).await;
+        let item_id = "item_retained_rejection";
+        let uri = format!("/api/v1/vaults/{}/items/{item_id}", fixture.main_vault_id);
+        let body = json!({ "vaultKeyVersion": 1,
+            "category": "login",
+            "encryptedData": "rejected-ciphertext",
+            "encryptionIv": "rejected-iv",
+            "encryptionAlgorithm": "aes-gcm"
+        });
 
-        let first = app.api_json(Method::DELETE, &uri, None, headers()).await;
-        let replay = app.api_json(Method::DELETE, &uri, None, headers()).await;
-
+        let first = app
+            .api_json(
+                Method::PUT,
+                &uri,
+                Some(body.clone()),
+                idempotency_headers(&session.token, "retained-rejection-key"),
+            )
+            .await;
         assert_eq!(first.status, StatusCode::OK);
-        assert_eq!(replay.status, first.status);
-        assert_eq!(replay.body, first.body);
-        assert_eq!(replay.headers.get(ETAG), first.headers.get(ETAG));
-        assert_eq!(
-            replay.headers.get("idempotency-replayed"),
-            Some(&HeaderValue::from_static("true")),
-        );
-        let version: i32 = query_scalar("SELECT version FROM item WHERE id = $1")
-            .bind(&fixture.active_item_id)
-            .fetch_one(&app.pool)
+        assert_eq!(first.body["result"]["status"], "rejected");
+        assert_eq!(first.body["result"]["code"], "vault_read_only");
+
+        query("UPDATE vault_key SET role = 'member' WHERE vault_id = $1 AND user_id = $2")
+            .bind(&fixture.main_vault_id)
+            .bind(&fixture.readonly_user_id)
+            .execute(&app.pool)
             .await
-            .expect("trashed item version should load");
-        let events: i64 = query_scalar(
-            "SELECT COUNT(*)::bigint FROM sync_event WHERE entity_id = $1 AND event_type = 'item_deleted'::sync_event_type",
-        )
-        .bind(&fixture.active_item_id)
-        .fetch_one(&app.pool)
-        .await
-        .expect("trash event count should load");
-        assert_eq!(version, 2);
-        assert_eq!(events, 1);
-    })
-    .await;
-}
-
-#[tokio::test]
-async fn queued_item_permanent_delete_replays_a_lost_success_without_second_delete() {
-    with_api_test_app("queued_item_permanent_delete_replay", |app| async move {
-        let fixture = build_vault_router_fixture(&app.pool).await;
-        let session = app.issue_session(&fixture.owner_user_id).await;
-        let uri = format!(
-            "/api/v1/items/{}/permanent",
-            fixture.deleted_item_id
-        );
-        let headers = || {
-            idempotent_item_headers(&session.token, 1, "queued-permanent-delete-key")
-        };
-
-        let first = app.api_json(Method::DELETE, &uri, None, headers()).await;
-        let replay = app.api_json(Method::DELETE, &uri, None, headers()).await;
-
-        assert_eq!(first.status, StatusCode::OK);
-        assert_eq!(replay.status, first.status);
+            .expect("test authorization should change");
+        let replay = app
+            .api_json(
+                Method::PUT,
+                &uri,
+                Some(body),
+                idempotency_headers(&session.token, "retained-rejection-key"),
+            )
+            .await;
+        assert_eq!(replay.status, StatusCode::OK);
         assert_eq!(replay.body, first.body);
-        assert_eq!(replay.headers.get(ETAG), first.headers.get(ETAG));
-        assert_eq!(
-            replay.headers.get("idempotency-replayed"),
-            Some(&HeaderValue::from_static("true")),
-        );
+
         let item_count: i64 = query_scalar("SELECT COUNT(*)::bigint FROM item WHERE id = $1")
-            .bind(&fixture.deleted_item_id)
+            .bind(item_id)
             .fetch_one(&app.pool)
             .await
-            .expect("permanently deleted item count should load");
-        let events: i64 = query_scalar(
-            "SELECT COUNT(*)::bigint FROM sync_event WHERE entity_id = $1 AND event_type = 'item_permanently_deleted'::sync_event_type",
+            .expect("rejected item count should load");
+        let rejection_audits: i64 = query_scalar(
+            "SELECT COUNT(*)::bigint FROM audit_log WHERE user_id = $1 AND entity_id = $2 AND action = 'item_create_rejected'",
         )
-        .bind(&fixture.deleted_item_id)
+        .bind(&fixture.readonly_user_id)
+        .bind(item_id)
         .fetch_one(&app.pool)
         .await
-        .expect("permanent delete event count should load");
+        .expect("rejection audit count should load");
+        let operation_events: i64 = query_scalar(
+            "SELECT COUNT(*)::bigint FROM sync_event WHERE user_id = $1 AND entity_id = $2 AND event_type = 'operation_resolved'::sync_event_type",
+        )
+        .bind(&fixture.readonly_user_id)
+        .bind("retained-rejection-key")
+        .fetch_one(&app.pool)
+        .await
+        .expect("rejection Operation event count should load");
         assert_eq!(item_count, 0);
-        assert_eq!(events, 1);
+        assert_eq!(rejection_audits, 1);
+        assert_eq!(operation_events, 1);
     })
     .await;
 }
 
 #[tokio::test]
-async fn queued_item_idempotency_rejects_changed_bodies_and_preconditions() {
-    with_api_test_app("queued_item_idempotency_mismatch", |app| async move {
+async fn create_item_requires_an_operation_id_before_semantic_execution() {
+    with_api_test_app("create_item_requires_operation_id", |app| async move {
         let fixture = build_vault_router_fixture(&app.pool).await;
         let session = app.issue_session(&fixture.owner_user_id).await;
-        let create_uri = format!(
-            "/api/v1/vaults/{}/items/item_queued_mismatch",
-            fixture.main_vault_id
-        );
-        let create_headers = || idempotency_headers(&session.token, "queued-create-mismatch");
-        let first = app
+        let item_id = "item_without_operation_id";
+        let response = app
             .api_json(
                 Method::PUT,
-                &create_uri,
-                Some(json!({
+                &format!("/api/v1/vaults/{}/items/{item_id}", fixture.main_vault_id),
+                Some(json!({ "vaultKeyVersion": 1,
                     "category": "login",
-                    "encryptedData": "first",
+                    "encryptedData": "ciphertext",
                     "encryptionIv": "iv",
                     "encryptionAlgorithm": "aes-gcm"
                 })),
-                create_headers(),
+                authenticated_json_headers(&session.token),
             )
             .await;
-        assert_eq!(first.status, StatusCode::OK);
-        let body_mismatch = app
-            .api_json(
-                Method::PUT,
-                &create_uri,
-                Some(json!({
-                    "category": "login",
-                    "encryptedData": "second",
-                    "encryptionIv": "iv",
-                    "encryptionAlgorithm": "aes-gcm"
-                })),
-                create_headers(),
-            )
-            .await;
-        assert_eq!(body_mismatch.status, StatusCode::UNPROCESSABLE_ENTITY);
-        assert_eq!(body_mismatch.body["code"], json!("IDEMPOTENCY_KEY_REUSED"));
+        assert_eq!(response.status, StatusCode::BAD_REQUEST);
+        assert_eq!(response.body["code"], "INVALID_OPERATION_ID");
+        let item_count: i64 = query_scalar("SELECT COUNT(*)::bigint FROM item WHERE id = $1")
+            .bind(item_id)
+            .fetch_one(&app.pool)
+            .await
+            .expect("Item count should load");
+        assert_eq!(item_count, 0);
+    })
+    .await;
+}
 
-        let trash_uri = format!("/api/v1/items/{}", fixture.active_item_id);
-        let first = app
-            .api_json(
-                Method::DELETE,
-                &trash_uri,
-                None,
-                idempotent_item_headers(&session.token, 1, "queued-trash-mismatch"),
-            )
-            .await;
-        assert_eq!(first.status, StatusCode::OK);
-        let precondition_mismatch = app
-            .api_json(
-                Method::DELETE,
-                &trash_uri,
-                None,
-                idempotent_item_headers(&session.token, 2, "queued-trash-mismatch"),
-            )
-            .await;
-        assert_eq!(
-            precondition_mismatch.status,
-            StatusCode::UNPROCESSABLE_ENTITY
-        );
-        assert_eq!(
-            precondition_mismatch.body["code"],
-            json!("IDEMPOTENCY_KEY_REUSED")
-        );
+#[tokio::test]
+async fn deleting_a_user_cascades_retained_operation_outcomes() {
+    with_api_test_app("operation_outcome_user_cascade", |app| async move {
+        let user_id = "operation_outcome_cascade_user";
+        seed_user(
+            &app.pool,
+            user_id,
+            "Outcome Cascade",
+            "operation-outcome-cascade@example.com",
+        )
+        .await;
+        query(
+            "INSERT INTO operation_outcome (user_id, operation_id, operation_kind, request_fingerprint, result_status, rejection_code) VALUES ($1, 'cascade-operation', 'create_item', $2, 'rejected', 'vault_access_denied')",
+        )
+        .bind(user_id)
+        .bind(vec![7_u8; 32])
+        .execute(&app.pool)
+        .await
+        .expect("outcome fixture should insert");
+        query("DELETE FROM \"user\" WHERE id = $1")
+            .bind(user_id)
+            .execute(&app.pool)
+            .await
+            .expect("standalone User should delete");
+        let count: i64 = query_scalar(
+            "SELECT COUNT(*)::bigint FROM operation_outcome WHERE user_id = $1",
+        )
+        .bind(user_id)
+        .fetch_one(&app.pool)
+        .await
+        .expect("outcome count should load");
+        assert_eq!(count, 0);
     })
     .await;
 }
@@ -1959,7 +1713,7 @@ async fn concurrent_queued_item_create_executes_once_and_then_replays() {
             "/api/v1/vaults/{}/items/{item_id}",
             fixture.main_vault_id
         );
-        let body = json!({
+        let body = json!({ "vaultKeyVersion": 1,
             "category": "login",
             "encryptedData": "concurrent-create",
             "encryptionIv": "concurrent-iv",
@@ -1978,15 +1732,9 @@ async fn concurrent_queued_item_create_executes_once_and_then_replays() {
             idempotency_headers(&session.token, "concurrent-create-key"),
         );
         let (first, second) = tokio::join!(first, second);
-        assert!(matches!(
-            first.status,
-            StatusCode::OK | StatusCode::SERVICE_UNAVAILABLE
-        ));
-        assert!(matches!(
-            second.status,
-            StatusCode::OK | StatusCode::SERVICE_UNAVAILABLE
-        ));
-        assert!(first.status == StatusCode::OK || second.status == StatusCode::OK);
+        assert_eq!(first.status, StatusCode::OK);
+        assert_eq!(second.status, StatusCode::OK);
+        assert_eq!(first.body, second.body);
 
         let replay = app
             .api_json(
@@ -1997,10 +1745,7 @@ async fn concurrent_queued_item_create_executes_once_and_then_replays() {
             )
             .await;
         assert_eq!(replay.status, StatusCode::OK);
-        assert_eq!(
-            replay.headers.get("idempotency-replayed"),
-            Some(&HeaderValue::from_static("true"))
-        );
+        assert_eq!(replay.body, first.body);
         let item_count: i64 = query_scalar("SELECT COUNT(*)::bigint FROM item WHERE id = $1")
             .bind(item_id)
             .fetch_one(&app.pool)
@@ -2020,278 +1765,61 @@ async fn concurrent_queued_item_create_executes_once_and_then_replays() {
 }
 
 #[tokio::test]
-async fn stale_idempotency_claims_fail_closed_and_completed_records_are_cleaned() {
-    use crate::shared::idempotency::{claim, Claim, RequestScope};
-
-    with_api_test_app("idempotency_claim_lifecycle", |app| async move {
-        let fingerprint = [7_u8; 32];
-        let scope = RequestScope {
-            principal_id: "user_idempotency_lifecycle",
-            method: "DELETE",
-            route_target: "/api/v1/items/item_stale",
-            key: "stale-key",
-        };
-        assert!(matches!(
-            claim(&app.pool, &scope, &fingerprint).await.unwrap(),
-            Claim::Execute
-        ));
-        query(
-            "UPDATE idempotency_record SET claim_expires_at = NOW() - INTERVAL '1 second' WHERE idempotency_key = $1",
-        )
-        .bind(scope.key)
-        .execute(&app.pool)
-        .await
-        .expect("claim should become stale");
-        assert!(matches!(
-            claim(&app.pool, &scope, &fingerprint).await.unwrap(),
-            Claim::Indeterminate
-        ));
-        assert!(matches!(
-            claim(&app.pool, &scope, &fingerprint).await.unwrap(),
-            Claim::Indeterminate
-        ));
-
-        query(
-            "INSERT INTO idempotency_record (principal_id, method, route_target, idempotency_key, request_fingerprint, state, response_status, response_content_type, response_body, expires_at) VALUES ($1, 'PATCH', '/api/v1/items/expired', 'expired-key', $2, 'completed', 200, 'application/json', $3, NOW() - INTERVAL '1 second')",
-        )
-        .bind(scope.principal_id)
-        .bind(fingerprint.as_slice())
-        .bind(b"{}".as_slice())
-        .execute(&app.pool)
-        .await
-        .expect("expired completed record should insert");
-        let maintenance_scope = RequestScope {
-            principal_id: scope.principal_id,
-            method: "POST",
-            route_target: "/api/v1/items/maintenance",
-            key: "maintenance-key",
-        };
-        assert!(matches!(
-            claim(&app.pool, &maintenance_scope, &[8_u8; 32])
-                .await
-                .unwrap(),
-            Claim::Execute
-        ));
-        let expired_count: i64 = query_scalar(
-            "SELECT COUNT(*)::bigint FROM idempotency_record WHERE idempotency_key = 'expired-key'",
-        )
-        .fetch_one(&app.pool)
-        .await
-        .expect("expired record count should load");
-        let stale_state: String = query_scalar(
-            "SELECT state FROM idempotency_record WHERE idempotency_key = 'stale-key'",
-        )
-        .fetch_one(&app.pool)
-        .await
-        .expect("stale record should remain terminal");
-        assert_eq!(expired_count, 0);
-        assert_eq!(stale_state, "indeterminate");
-    })
-    .await;
-}
-
-#[tokio::test]
-async fn concurrent_item_update_idempotency_executes_once() {
-    with_api_test_app("concurrent_item_update_idempotency", |app| async move {
+async fn different_operations_racing_for_one_item_retain_applied_and_rejected_outcomes() {
+    with_api_test_app("different_create_operations_race", |app| async move {
         let fixture = build_vault_router_fixture(&app.pool).await;
         let session = app.issue_session(&fixture.owner_user_id).await;
-        let uri = format!("/api/v1/items/{}", fixture.active_item_id);
-        let body = json!({
-            "encryptedData": "concurrent-encrypted-data",
-            "encryptionIv": "concurrent-iv"
-        });
-        let request_a = app.api_json(
-            Method::PATCH,
-            &uri,
-            Some(body.clone()),
-            idempotent_item_headers(&session.token, 1, "concurrent-update-key"),
-        );
-        let request_b = app.api_json(
-            Method::PATCH,
-            &uri,
-            Some(body),
-            idempotent_item_headers(&session.token, 1, "concurrent-update-key"),
-        );
-
-        let (first, second) = tokio::join!(request_a, request_b);
-        assert!(matches!(
-            first.status,
-            StatusCode::OK | StatusCode::SERVICE_UNAVAILABLE
-        ));
-        assert!(matches!(
-            second.status,
-            StatusCode::OK | StatusCode::SERVICE_UNAVAILABLE
-        ));
-        assert!(first.status == StatusCode::OK || second.status == StatusCode::OK);
-        let version: i32 = query_scalar("SELECT version FROM item WHERE id = $1")
-            .bind(&fixture.active_item_id)
-            .fetch_one(&app.pool)
-            .await
-            .expect("item version should load");
-        assert_eq!(version, 2);
-    })
-    .await;
-}
-
-#[tokio::test]
-async fn item_update_idempotency_rejects_body_mismatch() {
-    with_api_test_app("item_update_idempotency_mismatch", |app| async move {
-        let fixture = build_vault_router_fixture(&app.pool).await;
-        let session = app.issue_session(&fixture.owner_user_id).await;
-        let uri = format!("/api/v1/items/{}", fixture.active_item_id);
-        let headers = || idempotent_item_headers(&session.token, 1, "mismatch-key");
-        let first = app
-            .api_json(
-                Method::PATCH,
-                &uri,
-                Some(json!({ "encryptedData": "first", "encryptionIv": "iv" })),
-                headers(),
-            )
-            .await;
-        assert_eq!(first.status, StatusCode::OK);
-
-        let mismatch = app
-            .api_json(
-                Method::PATCH,
-                &uri,
-                Some(json!({ "encryptedData": "second", "encryptionIv": "iv" })),
-                headers(),
-            )
-            .await;
-        assert_eq!(mismatch.status, StatusCode::UNPROCESSABLE_ENTITY);
-        assert_handler_error(
-            &mismatch.body,
-            "IDEMPOTENCY_KEY_REUSED",
-            "The idempotency key was already used for a different request.",
-        );
-
-        let precondition_mismatch = app
-            .api_json(
-                Method::PATCH,
-                &uri,
-                Some(json!({ "encryptedData": "first", "encryptionIv": "iv" })),
-                idempotent_item_headers(&session.token, 2, "mismatch-key"),
-            )
-            .await;
-        assert_eq!(
-            precondition_mismatch.status,
-            StatusCode::UNPROCESSABLE_ENTITY
-        );
-        assert_eq!(
-            precondition_mismatch.body["code"],
-            json!("IDEMPOTENCY_KEY_REUSED")
-        );
-    })
-    .await;
-}
-
-#[tokio::test]
-async fn completed_item_idempotency_records_expire_after_twenty_four_hours() {
-    with_api_test_app(
-        "completed_item_idempotency_expiry",
-        |app| async move {
-            let fixture = build_vault_router_fixture(&app.pool).await;
-            let session = app.issue_session(&fixture.owner_user_id).await;
-            let uri = format!("/api/v1/items/{}", fixture.active_item_id);
-            let first = app
-                .api_json(
-                    Method::PATCH,
-                    &uri,
-                    Some(json!({ "encryptedData": "first", "encryptionIv": "iv" })),
-                    idempotent_item_headers(&session.token, 1, "expiry-key"),
-                )
-                .await;
-            assert_eq!(first.status, StatusCode::OK);
-            query("UPDATE idempotency_record SET expires_at = NOW() - INTERVAL '1 second' WHERE idempotency_key = $1")
-                .bind("expiry-key")
-                .execute(&app.pool)
-                .await
-                .expect("idempotency record should expire");
-
-            let after_expiry = app
-                .api_json(
-                    Method::PATCH,
-                    &uri,
-                    Some(json!({ "encryptedData": "second", "encryptionIv": "iv-2" })),
-                    idempotent_item_headers(&session.token, 2, "expiry-key"),
-                )
-                .await;
-            assert_eq!(after_expiry.status, StatusCode::OK);
-            let version: i32 = query_scalar("SELECT version FROM item WHERE id = $1")
-                .bind(&fixture.active_item_id)
-                .fetch_one(&app.pool)
-                .await
-                .expect("item version should load");
-            assert_eq!(version, 3);
-        },
-    )
-    .await;
-}
-
-#[tokio::test]
-async fn restore_move_and_favorite_commands_replay_idempotently() {
-    with_api_test_app("restore_move_favorite_idempotency", |app| async move {
-        let fixture = build_vault_router_fixture(&app.pool).await;
-        let session = app.issue_session(&fixture.owner_user_id).await;
-
-        let restore_uri = format!("/api/v1/items/{}/restore", fixture.deleted_item_id);
-        for _ in 0..2 {
-            let response = app
-                .api_json(
-                    Method::POST,
-                    &restore_uri,
-                    None,
-                    idempotent_item_headers(&session.token, 1, "restore-command-key"),
-                )
-                .await;
-            assert_eq!(response.status, StatusCode::OK);
-        }
-
-        let favorite_uri = format!("/api/v1/items/{}/favorite", fixture.active_item_id);
-        for _ in 0..2 {
-            let response = app
-                .api_json(
-                    Method::PATCH,
-                    &favorite_uri,
-                    Some(json!({ "favorite": true })),
-                    idempotent_item_headers(&session.token, 1, "favorite-command-key"),
-                )
-                .await;
-            assert_eq!(response.status, StatusCode::OK);
-        }
-
-        let move_uri = format!("/api/v1/items/{}/moves", fixture.movable_item_id);
-        let move_body = json!({
-            "sourceVaultId": fixture.main_vault_id,
-            "targetVaultId": fixture.target_vault_id,
-            "encryptedData": "moved-idempotently",
-            "encryptionIv": "moved-iv",
+        let item_id = "item_different_operation_race";
+        let uri = format!("/api/v1/vaults/{}/items/{item_id}", fixture.main_vault_id);
+        let body = json!({ "vaultKeyVersion": 1,
+            "category": "login",
+            "encryptedData": "race-ciphertext",
+            "encryptionIv": "race-iv",
             "encryptionAlgorithm": "aes-gcm"
         });
-        for _ in 0..2 {
-            let response = app
-                .api_json(
-                    Method::POST,
-                    &move_uri,
-                    Some(move_body.clone()),
-                    idempotent_item_headers(&session.token, 1, "move-command-key"),
-                )
-                .await;
-            assert_eq!(response.status, StatusCode::OK);
-        }
+        let first = app.api_json(
+            Method::PUT,
+            &uri,
+            Some(body.clone()),
+            idempotency_headers(&session.token, "race-operation-a"),
+        );
+        let second = app.api_json(
+            Method::PUT,
+            &uri,
+            Some(body),
+            idempotency_headers(&session.token, "race-operation-b"),
+        );
+        let (first, second) = tokio::join!(first, second);
+        assert_eq!(first.status, StatusCode::OK);
+        assert_eq!(second.status, StatusCode::OK);
+        let statuses = [
+            first.body["result"]["status"].as_str().unwrap(),
+            second.body["result"]["status"].as_str().unwrap(),
+        ];
+        assert!(statuses.contains(&"applied"));
+        assert!(statuses.contains(&"rejected"));
+        let rejected = if first.body["result"]["status"] == "rejected" {
+            &first.body
+        } else {
+            &second.body
+        };
+        assert_eq!(rejected["result"]["code"], "item_id_conflict");
 
-        for item_id in [
-            fixture.deleted_item_id,
-            fixture.active_item_id,
-            fixture.movable_item_id,
-        ] {
-            let version: i32 = query_scalar("SELECT version FROM item WHERE id = $1")
-                .bind(item_id)
-                .fetch_one(&app.pool)
-                .await
-                .expect("item version should load");
-            assert_eq!(version, 2);
-        }
+        let outcome_count: i64 = query_scalar(
+            "SELECT COUNT(*)::bigint FROM operation_outcome WHERE user_id = $1 AND operation_id = ANY($2)",
+        )
+        .bind(&fixture.owner_user_id)
+        .bind(vec!["race-operation-a", "race-operation-b"])
+        .fetch_one(&app.pool)
+        .await
+        .expect("racing outcomes should load");
+        let item_count: i64 = query_scalar("SELECT COUNT(*)::bigint FROM item WHERE id = $1")
+            .bind(item_id)
+            .fetch_one(&app.pool)
+            .await
+            .expect("racing Item count should load");
+        assert_eq!(outcome_count, 2);
+        assert_eq!(item_count, 1);
     })
     .await;
 }
@@ -2304,27 +1832,29 @@ async fn vault_item_mutation_handlers_reject_invalid_state_and_access() {
             let fixture = build_vault_router_fixture(&app.pool).await;
             let owner_session = app.issue_session(&fixture.owner_user_id).await;
             let readonly_session = app.issue_session(&fixture.readonly_user_id).await;
-            let owner_headers = authenticated_json_headers(&owner_session.token);
-            let readonly_headers = authenticated_json_headers(&readonly_session.token);
 
             let readonly_create_response = app
-                .api_json(Method::PUT, &format!("/api/v1/vaults/{}/items/{}", fixture.main_vault_id, "item_explicit_request"), Some(json!({ "category": "login", "encryptedData": "enc", "encryptionIv": "iv", "encryptionAlgorithm": "aes-gcm" })), readonly_headers.clone())
+                .api_json(Method::PUT, &format!("/api/v1/vaults/{}/items/{}", fixture.main_vault_id, "item_explicit_request"), Some(json!({ "vaultKeyVersion": 1, "category": "login", "encryptedData": "enc", "encryptionIv": "iv", "encryptionAlgorithm": "aes-gcm" })), idempotency_headers(&readonly_session.token, "readonly-create-item"))
                 .await;
             readonly_create_response.assert_contract_status();
-            assert_handler_error(
+            assert_rejected(
                 &readonly_create_response.body,
-                "FORBIDDEN",
-                "Read-only access cannot create items",
+                "create_item",
+                "vault_read_only",
             );
 
             let readonly_update_response = app
-                .api_json(Method::PATCH, &format!("/api/v1/items/{}", fixture.active_item_id), Some(json!({ "encryptedData": "enc" })), with_if_match(readonly_headers, 1))
+                .api_json(Method::PATCH, &format!("/api/v1/items/{}", fixture.active_item_id), Some(json!({ "vaultId": fixture.main_vault_id, "vaultKeyVersion": 1, "encryptedData": "enc" })), idempotent_item_headers(&readonly_session.token, 1, "readonly-update-item"))
                 .await;
             readonly_update_response.assert_contract_status();
-            assert_handler_error(&readonly_update_response.body, "FORBIDDEN", "Access denied");
+            assert_rejected(
+                &readonly_update_response.body,
+                "update_item",
+                "vault_read_only",
+            );
 
             let duplicate_import_response = app
-                .api_json(Method::POST, &format!("/api/v1/vaults/{}/item-imports", fixture.owner_personal_vault_id), Some(json!({ "items": [
+                .api_json(Method::POST, &format!("/api/v1/vaults/{}/item-imports", fixture.owner_personal_vault_id), Some(json!({ "vaultKeyVersion": 1, "items": [
                             {
                                 "itemId": "duplicate_item",
                                 "category": "login",
@@ -2339,56 +1869,1889 @@ async fn vault_item_mutation_handlers_reject_invalid_state_and_access() {
                                 "encryptionIv": "duplicate-b-iv",
                                 "encryptionAlgorithm": "aes-gcm"
                             }
-                        ] })), owner_headers.clone())
+                        ] })), idempotency_headers(&owner_session.token, "duplicate-import"))
                 .await;
             duplicate_import_response.assert_contract_status();
-            assert_handler_error(
+            // A repeated identity inside one body is the same collision as an identity that
+            // already exists, so it is one retained decision rather than a request error.
+            assert_rejected(
                 &duplicate_import_response.body,
-                "BAD_REQUEST",
-                "Duplicate item IDs in import payload",
+                "import_items",
+                "item_id_conflict",
             );
 
             let stale_update_response = app
-                .api_json(Method::PATCH, &format!("/api/v1/items/{}", fixture.active_item_id), Some(json!({ "encryptedData": "stale-update" })), with_if_match(owner_headers.clone(), 99))
+                .api_json(Method::PATCH, &format!("/api/v1/items/{}", fixture.active_item_id), Some(json!({ "vaultId": fixture.main_vault_id, "vaultKeyVersion": 1, "encryptedData": "stale-update" })), idempotent_item_headers(&owner_session.token, 99, "stale-update-item"))
                 .await;
             stale_update_response.assert_contract_status();
-            assert_handler_error(
+            assert_rejected(
                 &stale_update_response.body,
-                "VERSION_CONFLICT",
-                "Item has been modified by another client",
+                "update_item",
+                "item_version_conflict",
             );
 
             let restore_active_response = app
-                .api_json(Method::POST, &format!("/api/v1/items/{}/restore", fixture.active_item_id), None, with_if_match(owner_headers.clone(), 1))
+                .api_json(Method::POST, &format!("/api/v1/items/{}/restore", fixture.active_item_id), None, idempotent_item_headers(&owner_session.token, 1, "restore-active-item"))
                 .await;
             restore_active_response.assert_contract_status();
-            assert_handler_error(
+            assert_rejected(
                 &restore_active_response.body,
-                "BAD_REQUEST",
-                "Item is not deleted",
+                "restore_item",
+                "item_not_trashed",
             );
 
             let wrong_source_response = app
-                .api_json(Method::POST, &format!("/api/v1/items/{}/moves", fixture.movable_item_id), Some(json!({ "sourceVaultId": fixture.target_vault_id, "targetVaultId": fixture.main_vault_id, "encryptedData": "enc", "encryptionIv": "iv", "encryptionAlgorithm": "aes-gcm" })), with_if_match(owner_headers.clone(), 1))
+                .api_json(Method::POST, &format!("/api/v1/items/{}/moves", fixture.movable_item_id), Some(json!({ "sourceVaultId": fixture.target_vault_id, "targetVaultId": fixture.main_vault_id, "targetVaultKeyVersion": 1, "attachments": [], "encryptedData": "enc", "encryptionIv": "iv", "encryptionAlgorithm": "aes-gcm" })), idempotent_item_headers(&owner_session.token, 1, "move-wrong-source"))
                 .await;
             wrong_source_response.assert_contract_status();
-            assert_handler_error(
+            assert_rejected(
                 &wrong_source_response.body,
-                "BAD_REQUEST",
-                "Item does not belong to the source vault",
+                "move_item",
+                "source_vault_mismatch",
             );
 
             let permanent_delete_active_response = app
-                .api_json(Method::DELETE, &format!("/api/v1/items/{}/permanent", fixture.active_item_id), None, with_if_match(owner_headers, 1))
+                .api_json(Method::DELETE, &format!("/api/v1/items/{}/permanent", fixture.active_item_id), None, idempotent_item_headers(&owner_session.token, 1, "permanent-delete-active-item"))
                 .await;
             permanent_delete_active_response.assert_contract_status();
-            assert_handler_error(
+            assert_rejected(
                 &permanent_delete_active_response.body,
-                "BAD_REQUEST",
-                "Can only permanently delete items in trash",
+                "permanently_delete_item",
+                "item_not_trashed",
             );
+
+            // Every one of those rejections is retained, and none of them wrote.
+            let unchanged: (String, i32, Option<OffsetDateTime>) = sqlx::query_as(
+                "SELECT encrypted_data, version, deleted_at FROM item WHERE id = $1",
+            )
+            .bind(&fixture.active_item_id)
+            .fetch_one(&app.pool)
+            .await
+            .unwrap();
+            assert_eq!(unchanged, ("active-encrypted-data".to_string(), 1, None));
+            let retained: i64 = query_scalar(
+                "SELECT COUNT(*)::bigint FROM operation_outcome WHERE result_status = 'rejected'::operation_outcome_status AND operation_id = ANY($1)",
+            )
+            .bind(vec![
+                "readonly-create-item",
+                "readonly-update-item",
+                "stale-update-item",
+                "restore-active-item",
+                "move-wrong-source",
+                "permanent-delete-active-item",
+            ])
+            .fetch_one(&app.pool)
+            .await
+            .expect("retained rejection count should load");
+            assert_eq!(retained, 6);
         },
     )
+    .await;
+}
+
+/// One Item Operation, described once so every contract test can drive all six routes.
+struct ItemOperationCase {
+    kind: &'static str,
+    method: Method,
+    path: String,
+    body: Option<Value>,
+    /// The same Operation with one byte or one precondition changed. Sending it under the first
+    /// Operation ID is identity reuse, and the Server must refuse rather than answer.
+    other_bytes: Option<Value>,
+    other_precondition: i32,
+    item_id: String,
+    expected_version: i32,
+    applied_version: i32,
+    event_type: &'static str,
+    /// The audit action an applied Operation writes, where the Domain writes one.
+    applied_audit: Option<&'static str>,
+}
+
+impl ItemOperationCase {
+    /// A Move tells the Members of both Vaults.
+    fn entity_events(&self) -> i64 {
+        if self.kind == "move_item" {
+            2
+        } else {
+            1
+        }
+    }
+}
+
+/// Seeds one Item per case so the six Operations never contend for the same row.
+async fn item_operation_cases(
+    pool: &PgPool,
+    fixture: &VaultRouterFixture,
+) -> Vec<ItemOperationCase> {
+    for (item_id, trashed) in [
+        ("case_update_item", false),
+        ("case_favorite_item", false),
+        ("case_trash_item", false),
+        ("case_restore_item", true),
+        ("case_move_item", false),
+        ("case_permanent_item", true),
+    ] {
+        seed_item(
+            pool,
+            item_id,
+            &fixture.main_vault_id,
+            "login",
+            "case-ciphertext",
+            "case-iv",
+            &fixture.owner_user_id,
+        )
+        .await;
+        if trashed {
+            query("UPDATE item SET deleted_at = NOW() WHERE id = $1")
+                .bind(item_id)
+                .execute(pool)
+                .await
+                .expect("case item should trash");
+        }
+    }
+    let move_body = |ciphertext: &str| {
+        json!({
+            "sourceVaultId": fixture.main_vault_id,
+            "targetVaultId": fixture.target_vault_id, "targetVaultKeyVersion": 1, "attachments": [],
+            "encryptedData": ciphertext,
+            "encryptionIv": "case-iv",
+            "encryptionAlgorithm": "aes-gcm"
+        })
+    };
+    vec![
+        ItemOperationCase {
+            kind: "update_item",
+            method: Method::PATCH,
+            path: "/api/v1/items/case_update_item".into(),
+            body: Some(
+                json!({ "vaultId": fixture.main_vault_id, "vaultKeyVersion": 1, "encryptedData": "case-updated", "encryptionIv": "case-iv" }),
+            ),
+            other_bytes: Some(
+                json!({ "vaultId": fixture.main_vault_id, "vaultKeyVersion": 1, "encryptedData": "case-other", "encryptionIv": "case-iv" }),
+            ),
+            other_precondition: 2,
+            item_id: "case_update_item".into(),
+            expected_version: 1,
+            applied_version: 2,
+            event_type: "item_updated",
+            applied_audit: None,
+        },
+        ItemOperationCase {
+            kind: "set_item_favorite",
+            method: Method::PATCH,
+            path: "/api/v1/items/case_favorite_item/favorite".into(),
+            body: Some(json!({ "favorite": true })),
+            other_bytes: Some(json!({ "favorite": false })),
+            other_precondition: 2,
+            item_id: "case_favorite_item".into(),
+            expected_version: 1,
+            applied_version: 1,
+            event_type: "item_favorite_updated",
+            applied_audit: None,
+        },
+        ItemOperationCase {
+            kind: "trash_item",
+            method: Method::DELETE,
+            path: "/api/v1/items/case_trash_item".into(),
+            body: None,
+            other_bytes: None,
+            other_precondition: 2,
+            item_id: "case_trash_item".into(),
+            expected_version: 1,
+            applied_version: 2,
+            event_type: "item_deleted",
+            applied_audit: Some("item_deleted"),
+        },
+        ItemOperationCase {
+            kind: "restore_item",
+            method: Method::POST,
+            path: "/api/v1/items/case_restore_item/restore".into(),
+            body: None,
+            other_bytes: None,
+            other_precondition: 2,
+            item_id: "case_restore_item".into(),
+            expected_version: 1,
+            applied_version: 2,
+            event_type: "item_restored",
+            applied_audit: Some("item_restored"),
+        },
+        ItemOperationCase {
+            kind: "move_item",
+            method: Method::POST,
+            path: "/api/v1/items/case_move_item/moves".into(),
+            body: Some(move_body("case-moved")),
+            other_bytes: Some(move_body("case-moved-differently")),
+            other_precondition: 2,
+            item_id: "case_move_item".into(),
+            expected_version: 1,
+            applied_version: 2,
+            event_type: "item_moved",
+            applied_audit: Some("item_moved"),
+        },
+        ItemOperationCase {
+            kind: "permanently_delete_item",
+            method: Method::DELETE,
+            path: "/api/v1/items/case_permanent_item/permanent".into(),
+            body: None,
+            other_bytes: None,
+            other_precondition: 2,
+            item_id: "case_permanent_item".into(),
+            expected_version: 1,
+            applied_version: 2,
+            event_type: "item_permanently_deleted",
+            applied_audit: Some("item_permanently_deleted"),
+        },
+    ]
+}
+
+async fn entity_event_count(pool: &PgPool, entity_id: &str, event_type: &str) -> i64 {
+    query_scalar(
+        "SELECT COUNT(*)::bigint FROM sync_event WHERE entity_id = $1 AND event_type::text = $2",
+    )
+    .bind(entity_id)
+    .bind(event_type)
+    .fetch_one(pool)
+    .await
+    .expect("entity event count should load")
+}
+
+async fn retained_outcome_count(pool: &PgPool, user_id: &str, operation_id: &str) -> i64 {
+    query_scalar(
+        "SELECT COUNT(*)::bigint FROM operation_outcome WHERE user_id = $1 AND operation_id = $2",
+    )
+    .bind(user_id)
+    .bind(operation_id)
+    .fetch_one(pool)
+    .await
+    .expect("retained outcome count should load")
+}
+
+#[tokio::test]
+async fn create_share_outcome_schema_keeps_payload_and_rejection_sets_closed() {
+    with_api_test_app("create_share_outcome_schema", |app| async move {
+        let user_id = "share_outcome_schema_user";
+        seed_user(
+            &app.pool,
+            user_id,
+            "Share Outcome Schema User",
+            "share-outcome-schema@example.com",
+        )
+        .await;
+
+        let missing_payload = query(
+            "INSERT INTO operation_outcome (user_id, operation_id, operation_kind, request_fingerprint, result_status, applied_payload) VALUES ($1, 'missing-share-payload', 'create_share', $2, 'applied', NULL)",
+        )
+        .bind(user_id)
+        .bind(vec![0_u8; 32])
+        .execute(&app.pool)
+        .await;
+        assert!(missing_payload.is_err());
+
+        for (index, payload) in [
+            Value::Null,
+            json!({
+                "shareLinkId": "share_link_1",
+                "baseShareUrl": "https://app.example/share/"
+            }),
+            json!({
+                "shareLinkId": "share_link_1",
+                "baseShareUrl": "https://app.example/share/",
+                "expiresAt": "2026-08-27T00:00:00Z",
+                "token": "must-never-be-retained"
+            }),
+            json!({
+                "shareLinkId": 1,
+                "baseShareUrl": "https://app.example/share/",
+                "expiresAt": "2026-08-27T00:00:00Z"
+            }),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let result = query(
+                "INSERT INTO operation_outcome (user_id, operation_id, operation_kind, request_fingerprint, result_status, applied_payload) VALUES ($1, $2, 'create_share', $3, 'applied', $4)",
+            )
+            .bind(user_id)
+            .bind(format!("invalid-share-payload-{index}"))
+            .bind(vec![index as u8; 32])
+            .bind(payload)
+            .execute(&app.pool)
+            .await;
+            assert!(result.is_err(), "invalid applied payload {index} was retained");
+        }
+
+        for (index, code) in [
+            "item_not_found",
+            "vault_read_only",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            query(
+                "INSERT INTO operation_outcome (user_id, operation_id, operation_kind, request_fingerprint, result_status, rejection_code) VALUES ($1, $2, 'create_share', $3, 'rejected', $4::operation_rejection_code)",
+            )
+            .bind(user_id)
+            .bind(format!("valid-share-rejection-{index}"))
+            .bind(vec![index as u8; 32])
+            .bind(code)
+            .execute(&app.pool)
+            .await
+            .expect("each decided Share rejection should be retained");
+        }
+
+        let foreign_share_rejection = query(
+            "INSERT INTO operation_outcome (user_id, operation_id, operation_kind, request_fingerprint, result_status, rejection_code) VALUES ($1, 'foreign-share-rejection', 'create_share', $2, 'rejected', 'item_version_conflict')",
+        )
+        .bind(user_id)
+        .bind(vec![8_u8; 32])
+        .execute(&app.pool)
+        .await;
+        assert!(foreign_share_rejection.is_err());
+
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn operation_lookup_reads_preseeded_applied_and_rejected_share_outcomes() {
+    with_api_test_app("create_share_outcome_lookup", |app| async move {
+        let user_id = "share_outcome_lookup_user";
+        seed_user(
+            &app.pool,
+            user_id,
+            "Share Outcome Lookup User",
+            "share-outcome-lookup@example.com",
+        )
+        .await;
+        query(
+            "INSERT INTO operation_outcome (user_id, operation_id, operation_kind, request_fingerprint, result_status, applied_payload) VALUES ($1, 'share-applied', 'create_share', $2, 'applied', $3)",
+        )
+        .bind(user_id)
+        .bind(vec![1_u8; 32])
+        .bind(json!({
+            "shareLinkId": "share_link_1",
+            "baseShareUrl": "https://app.example/share/",
+            "expiresAt": "2026-08-27T00:00:00Z"
+        }))
+        .execute(&app.pool)
+        .await
+        .expect("applied Share outcome should seed");
+        query(
+            "INSERT INTO operation_outcome (user_id, operation_id, operation_kind, request_fingerprint, result_status, rejection_code) VALUES ($1, 'share-rejected', 'create_share', $2, 'rejected', 'vault_read_only')",
+        )
+        .bind(user_id)
+        .bind(vec![2_u8; 32])
+        .execute(&app.pool)
+        .await
+        .expect("rejected Share outcome should seed");
+        let session = app.issue_session(user_id).await;
+
+        let applied = app
+            .api_json(
+                Method::GET,
+                "/api/v1/operations/share-applied",
+                None,
+                authenticated_json_headers(&session.token),
+            )
+            .await;
+        applied.assert_contract_status();
+        assert_eq!(
+            applied.body,
+            json!({
+                "kind": "create_share",
+                "operationId": "share-applied",
+                "result": {
+                    "status": "applied",
+                    "shareLinkId": "share_link_1",
+                    "baseShareUrl": "https://app.example/share/",
+                    "expiresAt": "2026-08-27T00:00:00Z"
+                }
+            })
+        );
+
+        let rejected = app
+            .api_json(
+                Method::GET,
+                "/api/v1/operations/share-rejected",
+                None,
+                authenticated_json_headers(&session.token),
+            )
+            .await;
+        rejected.assert_contract_status();
+        assert_eq!(
+            rejected.body,
+            json!({
+                "kind": "create_share",
+                "operationId": "share-rejected",
+                "result": { "status": "rejected", "code": "vault_read_only" }
+            })
+        );
+    })
+    .await;
+}
+
+/// An identical retry answers the retained outcome, and a lost response is recoverable by lookup.
+#[tokio::test]
+async fn every_item_operation_replays_one_retained_outcome() {
+    with_api_test_app("item_operation_replay", |app| async move {
+        let fixture = build_vault_router_fixture(&app.pool).await;
+        let cases = item_operation_cases(&app.pool, &fixture).await;
+        let session = app.issue_session(&fixture.owner_user_id).await;
+        let outsider = app.issue_session(&fixture.outsider_user_id).await;
+
+        for case in cases {
+            let operation_id = format!("replay-{}", case.kind);
+            let headers =
+                || idempotent_item_headers(&session.token, case.expected_version, &operation_id);
+            let first = app
+                .api_json(
+                    case.method.clone(),
+                    &case.path,
+                    case.body.clone(),
+                    headers(),
+                )
+                .await;
+            first.assert_contract_status();
+            assert_applied(&first.body, case.kind, &case.item_id, case.applied_version);
+
+            let replay = app
+                .api_json(
+                    case.method.clone(),
+                    &case.path,
+                    case.body.clone(),
+                    headers(),
+                )
+                .await;
+            assert_eq!(replay.status, first.status);
+            assert_eq!(replay.body, first.body, "{} must replay", case.kind);
+
+            // The response the client lost is recoverable without replaying the effect, and a
+            // renewed Session reads the same answer because identity is `(User, Operation ID)`.
+            let renewed = app.issue_session(&fixture.owner_user_id).await;
+            let lookup = app
+                .api_json(
+                    Method::GET,
+                    &format!("/api/v1/operations/{operation_id}"),
+                    None,
+                    authenticated_json_headers(&renewed.token),
+                )
+                .await;
+            lookup.assert_contract_status();
+            assert_eq!(lookup.body, first.body);
+
+            let isolated = app
+                .api_json(
+                    Method::GET,
+                    &format!("/api/v1/operations/{operation_id}"),
+                    None,
+                    authenticated_json_headers(&outsider.token),
+                )
+                .await;
+            assert_eq!(isolated.status, StatusCode::NOT_FOUND);
+            assert_eq!(isolated.body["code"], json!("OPERATION_OUTCOME_NOT_FOUND"));
+
+            assert_eq!(
+                entity_event_count(&app.pool, &case.item_id, case.event_type).await,
+                case.entity_events(),
+                "{} must emit exactly one entity event",
+                case.kind
+            );
+            assert_eq!(
+                entity_event_count(&app.pool, &operation_id, "operation_resolved").await,
+                1,
+                "{} must resolve exactly once",
+                case.kind
+            );
+            if let Some(action) = case.applied_audit {
+                let audits: i64 = query_scalar(
+                    "SELECT COUNT(*)::bigint FROM audit_log WHERE entity_id = $1 AND action = $2",
+                )
+                .bind(&case.item_id)
+                .bind(action)
+                .fetch_one(&app.pool)
+                .await
+                .expect("audit count should load");
+                assert_eq!(audits, 1, "{} must audit exactly once", case.kind);
+            }
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn create_vault_put_replays_one_retained_operation_outcome() {
+    with_api_test_app("create_vault_operation_replay", |app| async move {
+        let fixture = build_vault_router_fixture(&app.pool).await;
+        let session = app.issue_session(&fixture.owner_user_id).await;
+        let operation_id = "create-vault-operation-replay";
+        let path = "/api/v1/vaults/runtime-created-vault";
+        let body = Some(json!({
+            "name": "Runtime created",
+            "vaultType": "personal",
+            "encryptedVaultKey": "runtime-owner-key",
+            "icon": "lock"
+        }));
+        let headers = || {
+            let mut headers = authenticated_json_headers(&session.token);
+            headers.insert("idempotency-key", operation_id.parse().unwrap());
+            headers
+        };
+        let first = app
+            .api_json(Method::PUT, path, body.clone(), headers())
+            .await;
+        assert_eq!(first.status, StatusCode::OK);
+        assert_eq!(first.body["kind"], json!("create_vault"));
+        assert_eq!(first.body["operationId"], json!(operation_id));
+        assert_eq!(first.body["result"]["status"], json!("applied"));
+        assert_eq!(
+            first.body["result"]["vaultId"],
+            json!("runtime-created-vault")
+        );
+        let replay = app.api_json(Method::PUT, path, body, headers()).await;
+        assert_eq!(replay.body, first.body);
+        assert_eq!(
+            retained_outcome_count(&app.pool, &fixture.owner_user_id, operation_id).await,
+            1
+        );
+        assert_eq!(
+            entity_event_count(&app.pool, operation_id, "operation_resolved").await,
+            1
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn create_vault_rejects_every_malformed_intent_before_domain_history() {
+    with_api_test_app("create_vault_intent_validation", |app| async move {
+        let fixture = build_vault_router_fixture(&app.pool).await;
+        let session = app.issue_session(&fixture.owner_user_id).await;
+        let valid = json!({
+            "name": "Valid Vault",
+            "vaultType": "personal",
+            "encryptedVaultKey": "wrapped",
+            "icon": "lock"
+        });
+        let mut cases = Vec::new();
+        for (label, vault_id, field, value) in [
+            (
+                "short-id",
+                "short-id".to_string(),
+                "name",
+                json!("Valid Vault"),
+            ),
+            (
+                "dot-id",
+                "invalid.vault.id".to_string(),
+                "name",
+                json!("Valid Vault"),
+            ),
+            (
+                "tilde-id",
+                "invalid~vault~id".to_string(),
+                "name",
+                json!("Valid Vault"),
+            ),
+            (
+                "unsafe-id",
+                "unsafe%20id".to_string(),
+                "name",
+                json!("Valid Vault"),
+            ),
+            ("long-id", "a".repeat(65), "name", json!("Valid Vault")),
+            ("blank-name", "invalid-blank-name".into(), "name", json!("")),
+            (
+                "trim-name",
+                "invalid-trim-name".into(),
+                "name",
+                json!(" Valid"),
+            ),
+            (
+                "long-name",
+                "invalid-long-name".into(),
+                "name",
+                json!("n".repeat(201)),
+            ),
+            ("blank-icon", "invalid-blank-icon".into(), "icon", json!("")),
+            (
+                "trim-icon",
+                "invalid-trim-icon".into(),
+                "icon",
+                json!(" lock"),
+            ),
+            (
+                "long-icon",
+                "invalid-long-icon".into(),
+                "icon",
+                json!("i".repeat(129)),
+            ),
+            (
+                "blank-key",
+                "invalid-blank-key".into(),
+                "encryptedVaultKey",
+                json!("   "),
+            ),
+            (
+                "long-key",
+                "invalid-long-key".into(),
+                "encryptedVaultKey",
+                json!("k".repeat(super::key::ENCRYPTED_VAULT_KEY_MAX_BYTES + 1)),
+            ),
+        ] {
+            let mut body = valid.clone();
+            body[field] = value;
+            cases.push((label, vault_id, body));
+        }
+        let mut missing_icon = valid.clone();
+        missing_icon.as_object_mut().unwrap().remove("icon");
+        cases.push(("missing-icon", "invalid-missing-icon".into(), missing_icon));
+
+		for (label, vault_id, body) in cases {
+            let operation_id = format!("invalid-create-vault-{label}");
+            let response = app
+                .api_json(
+                    Method::PUT,
+                    &format!("/api/v1/vaults/{vault_id}"),
+                    Some(body),
+                    idempotency_headers(&session.token, &operation_id),
+                )
+                .await;
+            assert!(
+                response.status.is_client_error(),
+                "{label}: {}",
+                response.body
+            );
+            if matches!(
+                label,
+                "short-id" | "dot-id" | "tilde-id" | "unsafe-id" | "long-id"
+            ) {
+                assert_problem(&response.body, "BAD_REQUEST", "Invalid params");
+            }
+            assert_eq!(
+                retained_outcome_count(&app.pool, &fixture.owner_user_id, &operation_id).await,
+                0,
+                "{label} retained an outcome"
+            );
+            assert_eq!(
+                entity_event_count(&app.pool, &operation_id, "operation_resolved").await,
+                0
+            );
+			assert_eq!(
+				query_scalar::<_, i64>(
+					"SELECT COUNT(*)::bigint FROM audit_log WHERE entity_id = $1"
+                )
+                .bind(&operation_id)
+                .fetch_one(&app.pool)
+                .await
+				.unwrap(),
+				0
+			);
+			assert_eq!(
+				query_scalar::<_, i64>("SELECT COUNT(*)::bigint FROM vault WHERE id = $1")
+					.bind(&vault_id)
+					.fetch_one(&app.pool)
+					.await
+					.unwrap(),
+				0,
+				"{label} created a Vault"
+			);
+			assert_eq!(
+				query_scalar::<_, i64>("SELECT COUNT(*)::bigint FROM vault_key WHERE vault_id = $1")
+					.bind(&vault_id)
+					.fetch_one(&app.pool)
+					.await
+					.unwrap(),
+				0,
+				"{label} created a Vault key"
+			);
+			assert_eq!(
+				query_scalar::<_, i64>(
+					"SELECT COUNT(*)::bigint FROM sync_event WHERE entity_id = $1 AND event_type = 'vault_created'",
+				)
+				.bind(&vault_id)
+				.fetch_one(&app.pool)
+				.await
+				.unwrap(),
+				0,
+				"{label} emitted a success event"
+			);
+		}
+
+		let pre_domain_operation = "invalid-create-vault-enum";
+		let pre_domain_vault = "invalid-create-vault-enum-target";
+		let pre_domain = app
+			.api_json(
+				Method::PUT,
+				&format!("/api/v1/vaults/{pre_domain_vault}"),
+				Some(json!({
+					"name": "Invalid enum",
+					"vaultType": "organization",
+					"encryptedVaultKey": "wrapped",
+					"icon": "lock"
+				})),
+				idempotency_headers(&session.token, pre_domain_operation),
+			)
+			.await;
+		assert!(pre_domain.status.is_client_error(), "{}", pre_domain.body);
+		assert_eq!(
+			query_scalar::<_, i64>(
+				"SELECT COUNT(*)::bigint FROM operation_outcome WHERE user_id = $1 AND operation_id = $2",
+			)
+			.bind(&fixture.owner_user_id)
+			.bind(pre_domain_operation)
+			.fetch_one(&app.pool)
+			.await
+			.unwrap(),
+			0
+		);
+		assert_eq!(
+			query_scalar::<_, i64>(
+				"SELECT COUNT(*)::bigint FROM audit_log WHERE user_id = $1 AND entity_id = $2",
+			)
+			.bind(&fixture.owner_user_id)
+			.bind(pre_domain_operation)
+			.fetch_one(&app.pool)
+			.await
+			.unwrap(),
+			0
+		);
+		assert_eq!(
+			query_scalar::<_, i64>(
+				"SELECT COUNT(*)::bigint FROM sync_event WHERE user_id = $1 AND (entity_id = $2 OR entity_id = $3)",
+			)
+			.bind(&fixture.owner_user_id)
+			.bind(pre_domain_operation)
+			.bind(pre_domain_vault)
+			.fetch_one(&app.pool)
+			.await
+			.unwrap(),
+			0
+		);
+		assert_eq!(
+			query_scalar::<_, i64>(
+				"SELECT (SELECT COUNT(*) FROM vault WHERE id = $1) + (SELECT COUNT(*) FROM vault_key WHERE vault_id = $1)",
+			)
+			.bind(pre_domain_vault)
+			.fetch_one(&app.pool)
+			.await
+			.unwrap(),
+			0
+		);
+
+			let boundary_id = "A0_-".repeat(16);
+        let boundary = app
+            .api_json(
+                Method::PUT,
+                &format!("/api/v1/vaults/{boundary_id}"),
+                Some(json!({
+                    "name": "nn",
+                    "vaultType": "personal",
+                    "encryptedVaultKey": "k".repeat(super::key::ENCRYPTED_VAULT_KEY_MAX_BYTES),
+                    "icon": "i".repeat(super::VAULT_ICON_MAX_CHARS)
+                })),
+                idempotency_headers(&session.token, "valid-create-vault-boundaries"),
+            )
+            .await;
+        assert_eq!(boundary.status, StatusCode::OK, "{}", boundary.body);
+        assert_eq!(boundary.body["result"]["status"], json!("applied"));
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn create_vault_accepts_canonical_uuid_and_boundary_slug_ids() {
+    with_api_test_app("create_vault_canonical_ids", |app| async move {
+        let fixture = build_vault_router_fixture(&app.pool).await;
+        let session = app.issue_session(&fixture.owner_user_id).await;
+        for (label, vault_id) in [
+            ("uuid", "550e8400-e29b-41d4-a716-446655440000".to_owned()),
+            ("slug-min", "aB0_-z9_Xy".to_owned()),
+            ("slug-max", "A0_-".repeat(16)),
+        ] {
+            let operation_id = format!("canonical-create-vault-{label}");
+            let path = format!("/api/v1/vaults/{vault_id}");
+            let body = json!({
+                "name": "Canonical Vault",
+                "vaultType": "personal",
+                "encryptedVaultKey": "wrapped",
+                "icon": "lock"
+            });
+            let expected_fingerprint = crate::domains::operations::operation_fingerprint(
+                crate::db::enums::OperationKind::CreateVault,
+                "PUT /api/v1/vaults/{vaultId}",
+                &[&vault_id],
+                body.to_string().as_bytes(),
+                None,
+            );
+            let first = app
+                .api_json(
+                    Method::PUT,
+                    &path,
+                    Some(body.clone()),
+                    idempotency_headers(&session.token, &operation_id),
+                )
+                .await;
+            assert_eq!(first.status, StatusCode::OK, "{label}: {}", first.body);
+            assert_eq!(first.body["kind"], json!("create_vault"));
+            assert_eq!(
+                first.body["result"],
+                json!({ "status": "applied", "vaultId": vault_id })
+            );
+
+            let replay = app
+                .api_json(
+                    Method::PUT,
+                    &path,
+                    Some(body),
+                    idempotency_headers(&session.token, &operation_id),
+                )
+                .await;
+            assert_eq!(replay.body, first.body, "{label} must replay exactly");
+            assert_eq!(
+                query_as::<_, (String, String, Vec<u8>, Option<Value>)>(
+                    "SELECT operation_kind::text, result_status::text, request_fingerprint, applied_payload FROM operation_outcome WHERE user_id = $1 AND operation_id = $2",
+                )
+                .bind(&fixture.owner_user_id)
+                .bind(&operation_id)
+                .fetch_one(&app.pool)
+                .await
+                .unwrap(),
+                (
+                    "create_vault".into(),
+                    "applied".into(),
+                    expected_fingerprint.to_vec(),
+                    Some(json!({ "vaultId": vault_id })),
+                )
+            );
+            assert_eq!(
+                entity_event_count(&app.pool, &operation_id, "operation_resolved").await,
+                1
+            );
+            assert_eq!(
+                entity_event_count(&app.pool, &vault_id, "vault_created").await,
+                1
+            );
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn create_vault_operation_commits_every_history_once_and_rejects_identity_reuse() {
+    with_api_test_app("create_vault_complete_history", |app| async move {
+        let fixture = build_vault_router_fixture(&app.pool).await;
+        let session = app.issue_session(&fixture.owner_user_id).await;
+        let operation_id = "create-vault-complete-history";
+        let path = "/api/v1/vaults/runtime-history-vault";
+        let body = json!({
+            "name": "History Vault",
+            "vaultType": "team",
+            "encryptedVaultKey": "runtime-owner-key",
+            "icon": "users"
+        });
+        let headers = || {
+            let mut headers = authenticated_json_headers(&session.token);
+            headers.insert("idempotency-key", operation_id.parse().unwrap());
+            headers
+        };
+
+        let first = app
+            .api_json(Method::PUT, path, Some(body.clone()), headers())
+            .await;
+        assert_eq!(first.status, StatusCode::OK, "{}", first.body);
+        assert_eq!(first.body["result"]["status"], json!("applied"));
+        let replay = app
+            .api_json(Method::PUT, path, Some(body.clone()), headers())
+            .await;
+        assert_eq!(replay.body, first.body);
+        let mut changed_body = body;
+        changed_body["name"] = json!("Other");
+        let reused = app
+            .api_json(
+                Method::PUT,
+                path,
+                Some(changed_body),
+                headers(),
+            )
+            .await;
+        assert_eq!(reused.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(reused.body["code"], json!("OPERATION_ID_REUSED"));
+
+		let vault = query_as::<_, (String, String, String, Option<String>, Option<String>, String)>(
+			"SELECT id, name, type::text, icon, team_id, created_by_id FROM vault WHERE id = $1",
+		)
+		.bind("runtime-history-vault")
+		.fetch_one(&app.pool)
+		.await
+		.unwrap();
+		assert_eq!(
+			vault,
+			(
+				"runtime-history-vault".into(),
+				"History Vault".into(),
+				"team".into(),
+				Some("users".into()),
+				Some(fixture.team_id.clone()),
+				fixture.owner_user_id.clone(),
+			)
+		);
+		let owner_key = query_as::<_, (String, String)>(
+			"SELECT role::text, encrypted_vault_key FROM vault_key WHERE vault_id = $1 AND user_id = $2",
+		)
+		.bind("runtime-history-vault")
+		.bind(&fixture.owner_user_id)
+		.fetch_one(&app.pool)
+		.await
+		.unwrap();
+		assert_eq!(owner_key, ("owner".into(), "runtime-owner-key".into()));
+		let audit = query_as::<_, (String, Option<String>, String, Option<String>)>(
+			"SELECT action, entity_type, entity_id, metadata FROM audit_log WHERE entity_id = $1",
+		)
+		.bind("runtime-history-vault")
+		.fetch_one(&app.pool)
+		.await
+		.unwrap();
+		assert_eq!(
+			audit,
+			(
+				"vault_created".into(),
+				Some("vault".into()),
+				"runtime-history-vault".into(),
+				None,
+			)
+		);
+		let events = query_as::<_, (String, Option<String>, String, String)>(
+			"SELECT event_type::text, vault_id, entity_id, entity_type::text FROM sync_event WHERE user_id = $1 AND (entity_id = $2 OR entity_id = $3) ORDER BY event_type::text",
+		)
+		.bind(&fixture.owner_user_id)
+		.bind("runtime-history-vault")
+		.bind(operation_id)
+		.fetch_all(&app.pool)
+		.await
+		.unwrap();
+		assert_eq!(
+			events,
+			vec![
+				(
+					"operation_resolved".into(),
+					None,
+					operation_id.into(),
+					"operation".into(),
+				),
+				(
+					"vault_created".into(),
+					Some("runtime-history-vault".into()),
+					"runtime-history-vault".into(),
+					"vault".into(),
+				),
+			],
+		);
+		let outcome = query_as::<_, (String, String, Option<String>, Option<Value>)>(
+			"SELECT operation_kind::text, result_status::text, rejection_code::text, applied_payload FROM operation_outcome WHERE user_id = $1 AND operation_id = $2",
+		)
+		.bind(&fixture.owner_user_id)
+		.bind(operation_id)
+		.fetch_one(&app.pool)
+		.await
+		.unwrap();
+		assert_eq!(
+			outcome,
+			(
+				"create_vault".into(),
+				"applied".into(),
+				None,
+				Some(json!({ "vaultId": "runtime-history-vault" })),
+			)
+		);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn create_vault_operation_rolls_back_effect_outcome_audit_and_events_together() {
+    with_api_test_app("create_vault_atomic_rollback", |app| async move {
+        let fixture = build_vault_router_fixture(&app.pool).await;
+        install_operation_step_failure_trigger(
+            &app.pool,
+            "sync_event",
+            "WHEN (NEW.event_type = 'operation_resolved')",
+        )
+        .await;
+        let session = app.issue_session(&fixture.owner_user_id).await;
+        let operation_id = "create-vault-atomic-rollback";
+        let mut headers = authenticated_json_headers(&session.token);
+        headers.insert("idempotency-key", operation_id.parse().unwrap());
+        let response = app
+            .api_json(
+                Method::PUT,
+                "/api/v1/vaults/runtime-rollback-vault",
+                Some(json!({
+                    "name": "Rollback Vault",
+                    "vaultType": "team",
+                    "encryptedVaultKey": "runtime-owner-key",
+                    "icon": "lock"
+                })),
+                headers,
+            )
+            .await;
+        assert_eq!(response.status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(
+            query_scalar::<_, i64>(
+                "SELECT COUNT(*)::bigint FROM vault WHERE id = 'runtime-rollback-vault'"
+            )
+            .fetch_one(&app.pool)
+            .await
+            .unwrap(),
+            0
+        );
+        assert_eq!(
+            retained_outcome_count(&app.pool, &fixture.owner_user_id, operation_id).await,
+            0
+        );
+        assert_eq!(
+            entity_event_count(&app.pool, operation_id, "operation_resolved").await,
+            0
+        );
+        assert_eq!(
+            query_scalar::<_, i64>(
+                "SELECT COUNT(*)::bigint FROM audit_log WHERE entity_id = 'runtime-rollback-vault'"
+            )
+            .fetch_one(&app.pool)
+            .await
+            .unwrap(),
+            0
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn create_vault_team_authority_is_read_at_its_turn() {
+    with_api_test_app("create_vault_locked_team_authority", |app| async move {
+        let fixture = build_vault_router_fixture(&app.pool).await;
+		let mut blocker = crate::db::events::begin_sync_event_transaction(&app.pool)
+			.await
+			.unwrap();
+		let request_pool = app.pool.clone();
+		let request_session = app.issue_session(&fixture.owner_user_id).await;
+		let request = tokio::spawn(async move {
+			super::execute_create_vault_operation(
+				&request_pool,
+				&request_session,
+				super::CreateVaultOperationInput {
+					operation_id: "locked-team-authority".into(),
+					raw_body: br#"{"name":"Locked authority","vaultType":"team","encryptedVaultKey":"runtime-owner-key","icon":"users"}"#.to_vec(),
+					vault: super::CreateVaultInput {
+						vault_id: Some("locked-team-vault".into()),
+						name: "Locked authority".into(),
+						vault_type: crate::db::enums::VaultType::Team,
+						encrypted_vault_key: "runtime-owner-key".into(),
+						icon: Some("users".into()),
+						short_form: None,
+						color: None,
+					},
+				},
+			)
+			.await
+		});
+		let mut observed_lock_wait = false;
+		for _ in 0..200 {
+			let waiting = query_scalar::<_, bool>(
+				"SELECT EXISTS(SELECT 1 FROM pg_stat_activity activity WHERE activity.datname = current_database() AND pg_backend_pid() = ANY(pg_blocking_pids(activity.pid)))",
+            )
+			.fetch_one(&mut *blocker)
+			.await
+			.unwrap();
+			if waiting {
+				observed_lock_wait = true;
+				break;
+			}
+			tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+		}
+		assert!(observed_lock_wait, "create-Vault request never waited for its turn");
+        query("UPDATE \"user\" SET team_id = NULL WHERE id = $1")
+            .bind(&fixture.owner_user_id)
+            .execute(&mut *blocker)
+            .await
+            .unwrap();
+        blocker.commit().await.unwrap();
+		let resolution = request.await.unwrap().unwrap();
+		let response = match resolution {
+			crate::domains::operations::OperationResolution::Outcome { outcome, .. } =>
+				serde_json::to_value(outcome).unwrap(),
+			crate::domains::operations::OperationResolution::IdReused =>
+				panic!("fresh Operation ID was reused"),
+		};
+		assert_eq!(response["result"]["status"], json!("rejected"));
+		assert_eq!(response["result"]["code"], json!("team_membership_required"));
+        assert_eq!(
+            query_scalar::<_, i64>("SELECT COUNT(*)::bigint FROM vault WHERE id = 'locked-team-vault'")
+                .fetch_one(&app.pool).await.unwrap(),
+            0
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn create_vault_semantic_rejections_have_exact_uncontaminated_history() {
+    with_api_test_app("create_vault_rejection_matrix", |app| async move {
+        let fixture = build_vault_router_fixture(&app.pool).await;
+        seed_vault(
+            &app.pool,
+            "conflicting-vault-id",
+            "Existing identity",
+            "personal",
+            &fixture.outsider_user_id,
+            None,
+        )
+        .await;
+
+        let owner_session = app.issue_session(&fixture.owner_user_id).await;
+        let solo_session = app.issue_session(&fixture.solo_user_id).await;
+        let cases = [
+            (
+                &owner_session.token,
+                fixture.owner_user_id.as_str(),
+                "reject-vault-id-conflict",
+                "conflicting-vault-id",
+                "personal",
+                "vault_id_conflict",
+                false,
+            ),
+            (
+                &solo_session.token,
+                fixture.solo_user_id.as_str(),
+                "reject-team-membership",
+                "missing-team-vault",
+                "team",
+                "team_membership_required",
+                true,
+            ),
+        ];
+        for (token, user_id, operation_id, vault_id, vault_type, code, absent) in cases {
+            let response = app
+                .api_json(
+                    Method::PUT,
+                    &format!("/api/v1/vaults/{vault_id}"),
+                    Some(json!({
+                        "name": "Rejected Vault",
+                        "vaultType": vault_type,
+                        "encryptedVaultKey": "rejected-wrapped-key",
+                        "icon": "lock"
+                    })),
+                    idempotency_headers(token, operation_id),
+                )
+                .await;
+            assert_eq!(response.status, StatusCode::OK, "{}", response.body);
+            assert_rejected(&response.body, "create_vault", code);
+            assert_create_vault_rejection_history(
+                &app.pool,
+                user_id,
+                operation_id,
+                vault_id,
+                code,
+                absent,
+            )
+            .await;
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn concurrent_distinct_operations_for_one_fresh_vault_id_resolve_apply_then_conflict() {
+    with_api_test_app("create_vault_concurrent_same_id", |app| async move {
+        let fixture = build_vault_router_fixture(&app.pool).await;
+        query(
+            r#"CREATE FUNCTION test_hold_same_vault_insert() RETURNS trigger AS $$
+               BEGIN
+                 PERFORM pg_advisory_xact_lock(hashtext('test-create-same-vault-insert'));
+                 RETURN NEW;
+               END;
+               $$ LANGUAGE plpgsql"#,
+        )
+        .execute(&app.pool)
+        .await
+        .unwrap();
+        query(
+            "CREATE TRIGGER test_hold_same_vault_insert BEFORE INSERT ON vault FOR EACH ROW WHEN (NEW.id = 'concurrent-same-vault') EXECUTE FUNCTION test_hold_same_vault_insert()",
+        )
+        .execute(&app.pool)
+        .await
+        .unwrap();
+        let mut barrier = app.pool.begin().await.unwrap();
+        query("SELECT pg_advisory_xact_lock(hashtext('test-create-same-vault-insert'))")
+            .execute(&mut *barrier)
+            .await
+            .unwrap();
+        let concurrency_pool = PgPoolOptions::new()
+            .max_connections(3)
+            .connect_with(app.pool.connect_options().as_ref().clone())
+            .await
+            .unwrap();
+        let spawn = |session: VerifiedSession, operation_id: &'static str| {
+            let pool = concurrency_pool.clone();
+            tokio::spawn(async move {
+                super::execute_create_vault_operation(
+                    &pool,
+                    &session,
+                    super::CreateVaultOperationInput {
+                        operation_id: operation_id.into(),
+                        raw_body: format!(r#"{{"name":"Same Vault","vaultType":"team","encryptedVaultKey":"{operation_id}-key","icon":"lock"}}"#).into_bytes(),
+                        vault: super::CreateVaultInput {
+                            vault_id: Some("concurrent-same-vault".into()),
+                            name: "Same Vault".into(),
+                            vault_type: crate::db::enums::VaultType::Team,
+                            encrypted_vault_key: format!("{operation_id}-key"),
+                            icon: Some("lock".into()),
+                            short_form: None,
+                            color: None,
+                        },
+                    },
+                )
+                .await
+            })
+        };
+        let first = spawn(
+            app.issue_session(&fixture.owner_user_id).await,
+            "concurrent-same-first",
+        );
+        wait_for_advisory_waiters(&app.pool, 1).await;
+        let second = spawn(
+            app.issue_session(&fixture.admin_user_id).await,
+            "concurrent-same-second",
+        );
+        wait_for_advisory_waiters(&app.pool, 2).await;
+        barrier.commit().await.unwrap();
+
+        let resolutions = [first.await.unwrap(), second.await.unwrap()];
+        assert!(resolutions.iter().all(Result::is_ok));
+        let outcomes = resolutions
+            .into_iter()
+            .map(|resolution| match resolution.unwrap() {
+                crate::domains::operations::OperationResolution::Outcome { outcome, .. } => {
+                    serde_json::to_value(outcome).unwrap()
+                }
+                crate::domains::operations::OperationResolution::IdReused => {
+                    panic!("fresh Operation identity was reused")
+                }
+            })
+            .collect::<Vec<_>>();
+        let applied = outcomes
+            .iter()
+            .find(|outcome| outcome["result"]["status"] == "applied")
+            .expect("one Operation must apply");
+        let rejected = outcomes
+            .iter()
+            .find(|outcome| outcome["result"]["status"] == "rejected")
+            .expect("one Operation must reject");
+        assert_eq!(applied["result"]["vaultId"], json!("concurrent-same-vault"));
+        assert_eq!(rejected["result"]["code"], json!("vault_id_conflict"));
+        let applied_operation = applied["operationId"].as_str().unwrap();
+        let rejected_operation = rejected["operationId"].as_str().unwrap();
+        let applied_user = if applied_operation == "concurrent-same-first" {
+            &fixture.owner_user_id
+        } else {
+            &fixture.admin_user_id
+        };
+        let rejected_user = if rejected_operation == "concurrent-same-first" {
+            &fixture.owner_user_id
+        } else {
+            &fixture.admin_user_id
+        };
+        assert_eq!(
+            query_as::<_, (String, String, Option<String>, Option<Value>)>(
+                "SELECT operation_kind::text, result_status::text, rejection_code::text, applied_payload FROM operation_outcome WHERE user_id = $1 AND operation_id = $2",
+            )
+            .bind(applied_user)
+            .bind(applied_operation)
+            .fetch_all(&app.pool)
+            .await
+            .unwrap(),
+            vec![("create_vault".into(), "applied".into(), None, Some(json!({ "vaultId": "concurrent-same-vault" })))],
+        );
+        assert_eq!(
+            query_scalar::<_, i64>("SELECT COUNT(*)::bigint FROM audit_log WHERE user_id = $1 AND entity_id = 'concurrent-same-vault' AND action = 'vault_created'")
+                .bind(applied_user)
+                .fetch_one(&app.pool)
+                .await
+                .unwrap(),
+            1,
+        );
+        assert_eq!(
+            query_scalar::<_, i64>("SELECT COUNT(*)::bigint FROM sync_event WHERE user_id = $1 AND ((entity_id = 'concurrent-same-vault' AND event_type = 'vault_created') OR (entity_id = $2 AND event_type = 'operation_resolved'))")
+                .bind(applied_user)
+                .bind(applied_operation)
+                .fetch_one(&app.pool)
+                .await
+                .unwrap(),
+            2,
+        );
+        assert_create_vault_rejection_history(
+            &app.pool,
+            rejected_user,
+            rejected_operation,
+            "concurrent-same-vault",
+            "vault_id_conflict",
+            false,
+        )
+        .await;
+
+        for outcome in outcomes {
+            let operation_id = outcome["operationId"].as_str().unwrap();
+            let user_id = if operation_id == "concurrent-same-first" {
+                &fixture.owner_user_id
+            } else {
+                &fixture.admin_user_id
+            };
+            let replay = super::execute_create_vault_operation(
+                &app.pool,
+                &app.issue_session(user_id).await,
+                super::CreateVaultOperationInput {
+                    operation_id: operation_id.into(),
+                    raw_body: format!(r#"{{"name":"Same Vault","vaultType":"team","encryptedVaultKey":"{operation_id}-key","icon":"lock"}}"#).into_bytes(),
+                    vault: super::CreateVaultInput {
+                        vault_id: Some("concurrent-same-vault".into()),
+                        name: "Same Vault".into(),
+                        vault_type: crate::db::enums::VaultType::Team,
+                        encrypted_vault_key: format!("{operation_id}-key"),
+                        icon: Some("lock".into()),
+                        short_form: None,
+                        color: None,
+                    },
+                },
+            )
+            .await
+            .unwrap();
+            let replay = match replay {
+                crate::domains::operations::OperationResolution::Outcome { outcome, newly_committed } => {
+                    assert!(!newly_committed);
+                    serde_json::to_value(outcome).unwrap()
+                }
+                crate::domains::operations::OperationResolution::IdReused => panic!("replay changed identity"),
+            };
+            assert_eq!(replay, outcome);
+        }
+        concurrency_pool.close().await;
+    })
+    .await;
+}
+
+/// The same Operation ID with other immutable bytes is identity reuse, never a second answer.
+#[tokio::test]
+async fn every_item_operation_refuses_a_reused_id_with_other_bytes() {
+    with_api_test_app("item_operation_id_reuse", |app| async move {
+        let fixture = build_vault_router_fixture(&app.pool).await;
+        let cases = item_operation_cases(&app.pool, &fixture).await;
+        let session = app.issue_session(&fixture.owner_user_id).await;
+
+        for case in cases {
+            let operation_id = format!("reuse-{}", case.kind);
+            let first = app
+                .api_json(
+                    case.method.clone(),
+                    &case.path,
+                    case.body.clone(),
+                    idempotent_item_headers(&session.token, case.expected_version, &operation_id),
+                )
+                .await;
+            assert_applied(&first.body, case.kind, &case.item_id, case.applied_version);
+
+            // Body routes change one byte; the bodyless routes change the normalized precondition.
+            let (changed_body, changed_version) = match case.other_bytes.clone() {
+                Some(body) => (Some(body), case.expected_version),
+                None => (case.body.clone(), case.other_precondition),
+            };
+            let reused = app
+                .api_json(
+                    case.method.clone(),
+                    &case.path,
+                    changed_body,
+                    idempotent_item_headers(&session.token, changed_version, &operation_id),
+                )
+                .await;
+            assert_eq!(
+                reused.status,
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "{} must refuse a reused Operation ID: {}",
+                case.kind,
+                reused.body
+            );
+            assert_eq!(reused.body["code"], json!("OPERATION_ID_REUSED"));
+
+            let lookup = app
+                .api_json(
+                    Method::GET,
+                    &format!("/api/v1/operations/{operation_id}"),
+                    None,
+                    authenticated_json_headers(&session.token),
+                )
+                .await;
+            assert_eq!(
+                lookup.body, first.body,
+                "{} must leave the original outcome untouched",
+                case.kind
+            );
+            assert_eq!(
+                entity_event_count(&app.pool, &case.item_id, case.event_type).await,
+                case.entity_events()
+            );
+        }
+    })
+    .await;
+}
+
+/// Two identical requests in flight at once resolve to one effect and one shared answer.
+#[tokio::test]
+async fn concurrent_duplicate_item_operations_execute_once() {
+    with_api_test_app("item_operation_concurrency", |app| async move {
+        let fixture = build_vault_router_fixture(&app.pool).await;
+        let cases = item_operation_cases(&app.pool, &fixture).await;
+        let session = app.issue_session(&fixture.owner_user_id).await;
+
+        for case in cases {
+            let operation_id = format!("concurrent-{}", case.kind);
+            let headers =
+                || idempotent_item_headers(&session.token, case.expected_version, &operation_id);
+            let (first, second) = tokio::join!(
+                app.api_json(
+                    case.method.clone(),
+                    &case.path,
+                    case.body.clone(),
+                    headers()
+                ),
+                app.api_json(
+                    case.method.clone(),
+                    &case.path,
+                    case.body.clone(),
+                    headers()
+                ),
+            );
+            assert_eq!(first.status, StatusCode::OK, "{}", first.body);
+            assert_eq!(second.status, StatusCode::OK, "{}", second.body);
+            assert_eq!(first.body, second.body);
+            assert_applied(&first.body, case.kind, &case.item_id, case.applied_version);
+            assert_eq!(
+                entity_event_count(&app.pool, &case.item_id, case.event_type).await,
+                case.entity_events(),
+                "{} must apply exactly once",
+                case.kind
+            );
+            assert_eq!(
+                retained_outcome_count(&app.pool, &fixture.owner_user_id, &operation_id).await,
+                1
+            );
+        }
+    })
+    .await;
+}
+
+/// Malformed transport and failed authentication are refused before semantic execution, so they
+/// retain nothing a later lookup could mistake for a decision.
+#[tokio::test]
+async fn item_operations_retain_nothing_for_malformed_or_unauthenticated_requests() {
+    with_api_test_app("item_operation_no_retention", |app| async move {
+        let fixture = build_vault_router_fixture(&app.pool).await;
+        let cases = item_operation_cases(&app.pool, &fixture).await;
+        let session = app.issue_session(&fixture.owner_user_id).await;
+
+        for case in cases {
+            let operation_id = format!("unretained-{}", case.kind);
+            let without_operation_id = app
+                .api_json(
+                    case.method.clone(),
+                    &case.path,
+                    case.body.clone(),
+                    with_if_match(
+                        authenticated_json_headers(&session.token),
+                        case.expected_version,
+                    ),
+                )
+                .await;
+            assert_eq!(without_operation_id.status, StatusCode::BAD_REQUEST);
+            assert_eq!(
+                without_operation_id.body["code"],
+                json!("INVALID_OPERATION_ID")
+            );
+
+            // Starring needs no version, so nothing is missing there.
+            if case.kind != "set_item_favorite" {
+                let without_precondition = app
+                    .api_json(
+                        case.method.clone(),
+                        &case.path,
+                        case.body.clone(),
+                        idempotency_headers(&session.token, &operation_id),
+                    )
+                    .await;
+                assert_eq!(
+                    without_precondition.status,
+                    StatusCode::PRECONDITION_REQUIRED
+                );
+            }
+
+            let mut unauthenticated = unauthenticated_json_headers();
+            unauthenticated.insert(
+                IF_MATCH,
+                HeaderValue::from_str(&format!("\"{}\"", case.expected_version)).unwrap(),
+            );
+            unauthenticated.insert(
+                "idempotency-key",
+                HeaderValue::from_str(&operation_id).unwrap(),
+            );
+            let unauthorized = app
+                .api_json(
+                    case.method.clone(),
+                    &case.path,
+                    case.body.clone(),
+                    unauthenticated,
+                )
+                .await;
+            assert_eq!(unauthorized.status, StatusCode::UNAUTHORIZED);
+
+            assert_eq!(
+                retained_outcome_count(&app.pool, &fixture.owner_user_id, &operation_id).await,
+                0,
+                "{} must retain nothing for refused transport",
+                case.kind
+            );
+            assert_eq!(
+                entity_event_count(&app.pool, &case.item_id, case.event_type).await,
+                0
+            );
+            let lookup = app
+                .api_json(
+                    Method::GET,
+                    &format!("/api/v1/operations/{operation_id}"),
+                    None,
+                    authenticated_json_headers(&session.token),
+                )
+                .await;
+            assert_eq!(lookup.status, StatusCode::NOT_FOUND);
+        }
+    })
+    .await;
+}
+
+/// The effect, its audit, its entity Sync event, the retained outcome and `operation_resolved` all
+/// commit together or not at all.
+#[tokio::test]
+async fn item_operations_roll_back_every_step_together() {
+    for (kind, table, when_clause) in [
+        ("update_item", "operation_outcome", ""),
+        (
+            "set_item_favorite",
+            "sync_event",
+            "WHEN (NEW.event_type = 'operation_resolved')",
+        ),
+        (
+            "trash_item",
+            "audit_log",
+            "WHEN (NEW.action = 'item_deleted')",
+        ),
+        (
+            "restore_item",
+            "sync_event",
+            "WHEN (NEW.event_type = 'item_restored')",
+        ),
+        ("move_item", "operation_outcome", ""),
+        (
+            "permanently_delete_item",
+            "sync_event",
+            "WHEN (NEW.event_type = 'operation_resolved')",
+        ),
+    ] {
+        with_api_test_app(
+            &format!("item_operation_atomicity_{kind}"),
+            |app| async move {
+                let fixture = build_vault_router_fixture(&app.pool).await;
+                let cases = item_operation_cases(&app.pool, &fixture).await;
+                let case = cases
+                    .into_iter()
+                    .find(|case| case.kind == kind)
+                    .expect("every kind has a case");
+                install_operation_step_failure_trigger(&app.pool, table, when_clause).await;
+                let session = app.issue_session(&fixture.owner_user_id).await;
+                let operation_id = format!("atomic-{kind}");
+
+                let response = app
+                    .api_json(
+                        case.method.clone(),
+                        &case.path,
+                        case.body.clone(),
+                        idempotent_item_headers(
+                            &session.token,
+                            case.expected_version,
+                            &operation_id,
+                        ),
+                    )
+                    .await;
+                assert_eq!(response.status, StatusCode::INTERNAL_SERVER_ERROR);
+
+                let version: Option<i32> = query_scalar("SELECT version FROM item WHERE id = $1")
+                    .bind(&case.item_id)
+                    .fetch_optional(&app.pool)
+                    .await
+                    .expect("case item version should load");
+                assert_eq!(
+                    version,
+                    Some(case.expected_version),
+                    "{kind} must leave the Item exactly where it was"
+                );
+                assert_eq!(
+                    entity_event_count(&app.pool, &case.item_id, case.event_type).await,
+                    0
+                );
+                assert_eq!(
+                    entity_event_count(&app.pool, &operation_id, "operation_resolved").await,
+                    0
+                );
+                assert_eq!(
+                    retained_outcome_count(&app.pool, &fixture.owner_user_id, &operation_id).await,
+                    0
+                );
+                if let Some(action) = case.applied_audit {
+                    let audits: i64 = query_scalar(
+                    "SELECT COUNT(*)::bigint FROM audit_log WHERE entity_id = $1 AND action = $2",
+                )
+                .bind(&case.item_id)
+                .bind(action)
+                .fetch_one(&app.pool)
+                .await
+                .expect("audit count should load");
+                    assert_eq!(audits, 0, "{kind} must roll its audit back too");
+                }
+            },
+        )
+        .await;
+    }
+}
+
+/// Every Item kind proves its own closed rejection set, and one fact keeps one name across kinds.
+#[tokio::test]
+async fn item_operations_prove_their_closed_rejection_sets() {
+    with_api_test_app("item_operation_rejection_sets", |app| async move {
+        let fixture = build_vault_router_fixture(&app.pool).await;
+        let owner = app.issue_session(&fixture.owner_user_id).await;
+        let readonly = app.issue_session(&fixture.readonly_user_id).await;
+        let outsider = app.issue_session(&fixture.outsider_user_id).await;
+        let missing = "item_that_never_existed";
+
+        // `item_not_found` is the same fact for all five Operations that address an existing Item.
+        for (index, (method, path, body, kind)) in [
+            (
+                Method::PATCH,
+                format!("/api/v1/items/{missing}"),
+                Some(json!({ "vaultId": fixture.main_vault_id, "vaultKeyVersion": 1, "encryptedData": "enc" })),
+                "update_item",
+            ),
+            (
+                Method::PATCH,
+                format!("/api/v1/items/{missing}/favorite"),
+                Some(json!({ "favorite": true })),
+                "set_item_favorite",
+            ),
+            (
+                Method::DELETE,
+                format!("/api/v1/items/{missing}"),
+                None,
+                "trash_item",
+            ),
+            (
+                Method::POST,
+                format!("/api/v1/items/{missing}/restore"),
+                None,
+                "restore_item",
+            ),
+            (
+                Method::POST,
+                format!("/api/v1/items/{missing}/moves"),
+                Some(json!({
+                    "sourceVaultId": fixture.main_vault_id,
+                    "targetVaultId": fixture.target_vault_id, "targetVaultKeyVersion": 1, "attachments": [],
+                    "encryptedData": "enc",
+                    "encryptionIv": "iv",
+                    "encryptionAlgorithm": "aes-gcm"
+                })),
+                "move_item",
+            ),
+            (
+                Method::DELETE,
+                format!("/api/v1/items/{missing}/permanent"),
+                None,
+                "permanently_delete_item",
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let response = app
+                .api_json(
+                    method,
+                    &path,
+                    body,
+                    idempotent_item_headers(&owner.token, 1, &format!("missing-item-{index}")),
+                )
+                .await;
+            response.assert_contract_status();
+            assert_rejected(&response.body, kind, "item_not_found");
+        }
+
+        // `vault_access_denied` and `vault_read_only` likewise keep one name for every kind.
+        for (index, (token, code)) in [
+            (&outsider.token, "vault_access_denied"),
+            (&readonly.token, "vault_read_only"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let favorite = app
+                .api_json(
+                    Method::PATCH,
+                    &format!("/api/v1/items/{}/favorite", fixture.active_item_id),
+                    Some(json!({ "favorite": true })),
+                    idempotent_item_headers(token, 1, &format!("favorite-access-{index}")),
+                )
+                .await;
+            favorite.assert_contract_status();
+            if code == "vault_read_only" {
+                assert_applied(&favorite.body, "set_item_favorite", &fixture.active_item_id, 1);
+            } else {
+                assert_rejected(&favorite.body, "set_item_favorite", code);
+            }
+
+            let trash = app
+                .api_json(
+                    Method::DELETE,
+                    &format!("/api/v1/items/{}", fixture.active_item_id),
+                    None,
+                    idempotent_item_headers(token, 1, &format!("trash-access-{index}")),
+                )
+                .await;
+            trash.assert_contract_status();
+            assert_rejected(&trash.body, "trash_item", code);
+
+            let restore = app
+                .api_json(
+                    Method::POST,
+                    &format!("/api/v1/items/{}/restore", fixture.deleted_item_id),
+                    None,
+                    idempotent_item_headers(token, 1, &format!("restore-access-{index}")),
+                )
+                .await;
+            restore.assert_contract_status();
+            assert_rejected(&restore.body, "restore_item", code);
+
+            let permanent = app
+                .api_json(
+                    Method::DELETE,
+                    &format!("/api/v1/items/{}/permanent", fixture.deleted_item_id),
+                    None,
+                    idempotent_item_headers(token, 1, &format!("permanent-access-{index}")),
+                )
+                .await;
+            permanent.assert_contract_status();
+            assert_rejected(&permanent.body, "permanently_delete_item", code);
+        }
+
+        // A move carries two Vaults, so the destination keeps its own two codes.
+        seed_vault_key(
+            &app.pool,
+            "vault_key_member_readonly_target",
+            &fixture.target_vault_id,
+            &fixture.member_user_id,
+            "target-readonly-key",
+            "read-only",
+        )
+        .await;
+        let member = app.issue_session(&fixture.member_user_id).await;
+        let readonly_target = app
+            .api_json(
+                Method::POST,
+                &format!("/api/v1/items/{}/moves", fixture.active_item_id),
+                Some(json!({
+                    "sourceVaultId": fixture.main_vault_id,
+                    "targetVaultId": fixture.target_vault_id, "targetVaultKeyVersion": 1, "attachments": [],
+                    "encryptedData": "enc",
+                    "encryptionIv": "iv",
+                    "encryptionAlgorithm": "aes-gcm"
+                })),
+                idempotent_item_headers(&member.token, 1, "move-target-read-only"),
+            )
+            .await;
+        readonly_target.assert_contract_status();
+        assert_rejected(&readonly_target.body, "move_item", "target_vault_read_only");
+
+        let denied_target = app
+            .api_json(
+                Method::POST,
+                &format!("/api/v1/items/{}/moves", fixture.active_item_id),
+                Some(json!({
+                    "sourceVaultId": fixture.main_vault_id,
+                    "targetVaultId": fixture.owner_personal_vault_id, "targetVaultKeyVersion": 1, "attachments": [],
+                    "encryptedData": "enc",
+                    "encryptionIv": "iv",
+                    "encryptionAlgorithm": "aes-gcm"
+                })),
+                idempotent_item_headers(&member.token, 1, "move-target-unreadable"),
+            )
+            .await;
+        denied_target.assert_contract_status();
+        assert_rejected(
+            &denied_target.body,
+            "move_item",
+            "target_vault_access_denied",
+        );
+
+        // A trashed Item cannot move; that is the exact inverse of `item_not_trashed`.
+        let trashed_move = app
+            .api_json(
+                Method::POST,
+                &format!("/api/v1/items/{}/moves", fixture.deleted_item_id),
+                Some(json!({
+                    "sourceVaultId": fixture.main_vault_id,
+                    "targetVaultId": fixture.target_vault_id, "targetVaultKeyVersion": 1, "attachments": [],
+                    "encryptedData": "enc",
+                    "encryptionIv": "iv",
+                    "encryptionAlgorithm": "aes-gcm"
+                })),
+                idempotent_item_headers(&owner.token, 1, "move-trashed-item"),
+            )
+            .await;
+        trashed_move.assert_contract_status();
+        assert_rejected(&trashed_move.body, "move_item", "item_trashed");
+
+        // Oversized ciphertext is a retained semantic rejection on the two kinds that carry one.
+        let oversized = "x".repeat(1_048_577);
+        let oversized_update = app
+            .api_json(
+                Method::PATCH,
+                &format!("/api/v1/items/{}", fixture.active_item_id),
+                Some(json!({ "vaultId": fixture.main_vault_id, "vaultKeyVersion": 1, "encryptedData": oversized })),
+                idempotent_item_headers(&owner.token, 1, "oversized-update"),
+            )
+            .await;
+        oversized_update.assert_contract_status();
+        assert_rejected(&oversized_update.body, "update_item", "invalid_ciphertext");
+
+        let oversized_move = app
+            .api_json(
+                Method::POST,
+                &format!("/api/v1/items/{}/moves", fixture.active_item_id),
+                Some(json!({
+                    "sourceVaultId": fixture.main_vault_id,
+                    "targetVaultId": fixture.target_vault_id, "targetVaultKeyVersion": 1, "attachments": [],
+                    "encryptedData": oversized,
+                    "encryptionIv": "iv",
+                    "encryptionAlgorithm": "aes-gcm"
+                })),
+                idempotent_item_headers(&owner.token, 1, "oversized-move"),
+            )
+            .await;
+        oversized_move.assert_contract_status();
+        assert_rejected(&oversized_move.body, "move_item", "invalid_ciphertext");
+    })
     .await;
 }
 
@@ -2402,13 +3765,11 @@ async fn vault_management_handlers_manage_vault_lifecycle() {
                 let admin_session = app.issue_session(&fixture.admin_user_id).await;
                 let solo_session = app.issue_session(&fixture.solo_user_id).await;
                 let owner_headers = authenticated_json_headers(&owner_session.token);
-                let admin_headers = authenticated_json_headers(&admin_session.token);
-                let solo_headers = authenticated_json_headers(&solo_session.token);
                 let created_personal_vault_id = "vault_created_personal";
                 let created_team_vault_id = "vault_created_team";
 
                 let create_personal_response = app
-                    .api_json(Method::PUT, &format!("/api/v1/vaults/{}", created_personal_vault_id), Some(json!({ "name": "Created Personal Vault", "vaultType": "personal", "encryptedVaultKey": "created-personal-key" })), solo_headers.clone())
+					.api_json(Method::PUT, &format!("/api/v1/vaults/{}", created_personal_vault_id), Some(json!({ "name": "Created Personal Vault", "vaultType": "personal", "encryptedVaultKey": "created-personal-key", "icon": "lock" })), idempotency_headers(&solo_session.token, "legacy-create-personal-vault"))
                     .await;
                 create_personal_response.assert_contract_status();
                 let created_personal_type: String =
@@ -2427,7 +3788,7 @@ async fn vault_management_handlers_manage_vault_lifecycle() {
                 assert!(created_personal_team_id.is_none());
 
                 let create_team_response = app
-                    .api_json(Method::PUT, &format!("/api/v1/vaults/{}", created_team_vault_id), Some(json!({ "name": "Created Team Vault", "vaultType": "team", "encryptedVaultKey": "created-team-key" })), owner_headers.clone())
+					.api_json(Method::PUT, &format!("/api/v1/vaults/{}", created_team_vault_id), Some(json!({ "name": "Created Team Vault", "vaultType": "team", "encryptedVaultKey": "created-team-key", "icon": "users" })), idempotency_headers(&owner_session.token, "legacy-create-team-vault"))
                     .await;
                 create_team_response.assert_contract_status();
                 let created_team_type: String =
@@ -2445,17 +3806,14 @@ async fn vault_management_handlers_manage_vault_lifecycle() {
                 assert_eq!(created_team_type, "team");
                 assert_eq!(
                     created_team_team_id.as_deref(),
-                    Some(fixture.paid_team_id.as_str())
+                    Some(fixture.team_id.as_str())
                 );
 
                 let update_response = app
-                    .api_json(Method::PATCH, &format!("/api/v1/vaults/{}", fixture.main_vault_id), Some(json!({ "name": "Updated Main Vault", "icon": "briefcase" })), admin_headers)
+                    .api_json(Method::POST, &format!("/api/v1/vaults/{}/metadata-updates", fixture.main_vault_id), Some(json!({ "name": "Updated Main Vault", "icon": "briefcase" })), idempotency_headers(&admin_session.token, "update-main-vault"))
                     .await;
                 update_response.assert_contract_status();
-                assert_eq!(
-                    update_response.body["name"],
-                    json!("Updated Main Vault")
-                );
+                assert_eq!(update_response.body["result"]["status"], "applied");
                 let updated_name: String = query_scalar("SELECT name FROM vault WHERE id = $1")
                     .bind(&fixture.main_vault_id)
                     .fetch_one(&app.pool)
@@ -2474,10 +3832,7 @@ async fn vault_management_handlers_manage_vault_lifecycle() {
                     .api_json(Method::POST, &format!("/api/v1/vaults/{}/type-conversions", fixture.owner_personal_vault_id), Some(json!({ "targetType": "team" })), owner_headers.clone())
                     .await;
                 convert_to_team_response.assert_contract_status();
-                assert_eq!(
-                    convert_to_team_response.body["previousType"],
-                    json!("personal")
-                );
+                assert_eq!(convert_to_team_response.status, StatusCode::OK);
                 let converted_personal_type: String =
                     query_scalar("SELECT type::text FROM vault WHERE id = $1")
                         .bind(&fixture.owner_personal_vault_id)
@@ -2493,17 +3848,26 @@ async fn vault_management_handlers_manage_vault_lifecycle() {
                 assert_eq!(converted_personal_type, "team");
                 assert_eq!(
                     converted_personal_team_id.as_deref(),
-                    Some(fixture.paid_team_id.as_str())
+                    Some(fixture.team_id.as_str())
                 );
 
+                let owner_key_of = |vault_id: String| {
+                    let (pool, user_id) = (app.pool.clone(), fixture.owner_user_id.clone());
+                    async move {
+                        query_scalar::<_, String>("SELECT encrypted_vault_key FROM vault_key WHERE vault_id = $1 AND user_id = $2")
+                            .bind(vault_id)
+                            .bind(user_id)
+                            .fetch_one(&pool)
+                            .await
+                            .expect("the owner should have a key")
+                    }
+                };
+                let target_key_before = owner_key_of(fixture.target_vault_id.clone()).await;
                 let convert_to_personal_response = app
-                    .api_json(Method::POST, &format!("/api/v1/vaults/{}/type-conversions", fixture.target_vault_id), Some(json!({ "targetType": "personal", "personalEncryptedVaultKey": "target-personal-key" })), owner_headers.clone())
+                    .api_json(Method::POST, &format!("/api/v1/vaults/{}/type-conversions", fixture.target_vault_id), Some(json!({ "targetType": "personal" })), owner_headers.clone())
                     .await;
                 convert_to_personal_response.assert_contract_status();
-                assert_eq!(
-                    convert_to_personal_response.body["newType"],
-                    json!("personal")
-                );
+                assert_eq!(convert_to_personal_response.status, StatusCode::OK);
                 let converted_target_type: String =
                     query_scalar("SELECT type::text FROM vault WHERE id = $1")
                         .bind(&fixture.target_vault_id)
@@ -2516,20 +3880,13 @@ async fn vault_management_handlers_manage_vault_lifecycle() {
                         .fetch_one(&app.pool)
                         .await
                         .expect("converted target vault team id should load");
-                let converted_target_key: String = query_scalar(
-				"SELECT encrypted_vault_key FROM vault_key WHERE vault_id = $1 AND user_id = $2",
-			)
-			.bind(&fixture.target_vault_id)
-			.bind(&fixture.owner_user_id)
-			.fetch_one(&app.pool)
-			.await
-			.expect("converted target key should load");
+                let converted_target_key = owner_key_of(fixture.target_vault_id.clone()).await;
                 assert_eq!(converted_target_type, "personal");
                 assert!(converted_target_team_id.is_none());
-                assert_eq!(converted_target_key, "target-personal-key");
+                assert_eq!(converted_target_key, target_key_before);
 
                 let delete_response = app
-                    .api_json(Method::DELETE, &format!("/api/v1/vaults/{}", created_personal_vault_id), None, solo_headers)
+                    .api_json(Method::POST, &format!("/api/v1/vaults/{created_personal_vault_id}/deletions"), Some(json!({ "items": 0, "trashed": 0 })), idempotency_headers(&solo_session.token, "delete-personal-vault"))
                     .await;
                 delete_response.assert_contract_status();
                 let remaining_rows: i64 =
@@ -2550,75 +3907,57 @@ async fn vault_management_handlers_enforce_access_and_validation() {
 			let fixture = build_vault_router_fixture(&app.pool).await;
 			let owner_session = app.issue_session(&fixture.owner_user_id).await;
 			let admin_session = app.issue_session(&fixture.admin_user_id).await;
-			let member_session = app.issue_session(&fixture.member_user_id).await;
 			let solo_session = app.issue_session(&fixture.solo_user_id).await;
 			let owner_headers = authenticated_json_headers(&owner_session.token);
 			let admin_headers = authenticated_json_headers(&admin_session.token);
-			let member_headers = authenticated_json_headers(&member_session.token);
-			let solo_headers = authenticated_json_headers(&solo_session.token);
 
 			let solo_team_create_response = app
-				.api_json(Method::PUT, &format!("/api/v1/vaults/{}", "vault_explicit_request"), Some(json!({ "name": "No Team Vault", "vaultType": "team", "encryptedVaultKey": "wrapped" })), solo_headers)
+				.api_json(Method::PUT, &format!("/api/v1/vaults/{}", "vault_explicit_request"), Some(json!({ "name": "No Team Vault", "vaultType": "team", "encryptedVaultKey": "wrapped", "icon": "users" })), idempotency_headers(&solo_session.token, "legacy-no-team-create-vault"))
 				.await;
 			solo_team_create_response.assert_contract_status();
-			assert_handler_error(
+			assert_rejected(
 				&solo_team_create_response.body,
-				"BAD_REQUEST",
-				"You must belong to a team to create a team vault",
+				"create_vault",
+				"team_membership_required",
 			);
 
-			let blank_update_response = app
-				.api_json(Method::PATCH, &format!("/api/v1/vaults/{}", fixture.main_vault_id), Some(json!({ "name": "   " })), owner_headers.clone())
-				.await;
-			blank_update_response.assert_contract_status();
-			assert_handler_error(&blank_update_response.body, "BAD_REQUEST", "Invalid params");
-
-			let member_update_response = app
-				.api_json(Method::PATCH, &format!("/api/v1/vaults/{}", fixture.main_vault_id), Some(json!({ "name": "Blocked Update" })), member_headers.clone())
-				.await;
-			member_update_response.assert_contract_status();
-			assert_handler_error(&member_update_response.body, "FORBIDDEN", "Access denied");
+			for (method, path, body, kind) in [
+				(Method::PUT, "", json!({ "name": "X", "vaultType": "personal", "encryptedVaultKey": "wrapped", "icon": "lock" }), "create_vault"),
+				(Method::POST, "/metadata-updates", json!({ "name": "Y" }), "update_vault"),
+			] {
+				let one_character = app
+					.api_json(method, &format!("/api/v1/vaults/vault_one_character{path}"), Some(body), idempotency_headers(&solo_session.token, kind))
+					.await;
+				one_character.assert_contract_status();
+				assert_eq!(one_character.body["kind"], kind);
+				assert_eq!(one_character.body["result"]["status"], "applied");
+			}
 
 			let admin_convert_response = app
 				.api_json(Method::POST, &format!("/api/v1/vaults/{}/type-conversions", fixture.main_vault_id), Some(json!({ "targetType": "personal" })), admin_headers)
 				.await;
 			admin_convert_response.assert_contract_status();
-			assert_handler_error(
+			assert_problem(
 				&admin_convert_response.body,
 				"FORBIDDEN",
 				"Only the vault owner can convert vault type",
 			);
 
+			let foreign_key_response = app
+				.api_json(Method::POST, &format!("/api/v1/vaults/{}/type-conversions", fixture.main_vault_id), Some(json!({ "targetType": "personal", "personalEncryptedVaultKey": "another key" })), owner_headers.clone())
+				.await;
+			assert_eq!(foreign_key_response.status, StatusCode::UNPROCESSABLE_ENTITY);
+
 			let same_type_response = app
 				.api_json(Method::POST, &format!("/api/v1/vaults/{}/type-conversions", fixture.main_vault_id), Some(json!({ "targetType": "team" })), owner_headers.clone())
 				.await;
 			same_type_response.assert_contract_status();
-			assert_handler_error(
+			assert_problem(
 				&same_type_response.body,
 				"BAD_REQUEST",
 				"Vault is already the requested type",
 			);
 
-			let member_delete_response = app
-				.api_json(Method::DELETE, &format!("/api/v1/vaults/{}", fixture.main_vault_id), None, member_headers)
-				.await;
-			member_delete_response.assert_contract_status();
-			assert_handler_error(
-				&member_delete_response.body,
-				"FORBIDDEN",
-				"Only the vault owner can delete the vault",
-			);
-
-			set_team_billing(&app.pool, &fixture.paid_team_id, "free", "active").await;
-			let plan_forbidden_create_response = app
-				.api_json(Method::PUT, &format!("/api/v1/vaults/{}", "vault_explicit_request"), Some(json!({ "name": "Blocked Team Vault", "vaultType": "team", "encryptedVaultKey": "blocked-key" })), owner_headers)
-				.await;
-			plan_forbidden_create_response.assert_contract_status();
-			assert_handler_error(
-				&plan_forbidden_create_response.body,
-				"FORBIDDEN",
-				"Shared vaults are only available on Family or Team plans with active billing.",
-			);
 		})
 		.await;
 }
@@ -2635,7 +3974,8 @@ async fn vault_key_write_routes_reject_oversized_keys() {
             (
                 Method::PUT,
                 "/api/v1/vaults/vault_oversized_key".to_string(),
-                json!({ "name": "Oversized", "vaultType": "personal", "encryptedVaultKey": oversized.clone() }),
+                json!({ "name": "Oversized", "vaultType": "personal", "encryptedVaultKey": oversized.clone(), "icon": "folder" }),
+                idempotency_headers(&session.token, "oversized-vault-key"),
             ),
             (
                 Method::PUT,
@@ -2643,20 +3983,13 @@ async fn vault_key_write_routes_reject_oversized_keys() {
                     "/api/v1/vaults/{}/members/{}",
                     fixture.main_vault_id, fixture.addable_user_id
                 ),
-                json!({ "role": "member", "encryptedVaultKey": oversized.clone() }),
-            ),
-            (
-                Method::POST,
-                format!(
-                    "/api/v1/vaults/{}/type-conversions",
-                    fixture.main_vault_id
-                ),
-                json!({ "targetType": "personal", "personalEncryptedVaultKey": oversized.clone() }),
+                json!({ "vaultKeyVersion": 1, "role": "member", "encryptedVaultKey": oversized }),
+                headers,
             ),
         ];
-        for (method, path, body) in requests {
+        for (method, path, body, headers) in requests {
             let response = app
-                .api_json(method, &path, Some(body), headers.clone())
+                .api_json(method, &path, Some(body), headers)
                 .await;
             assert_eq!(response.status, axum::http::StatusCode::BAD_REQUEST);
             assert_eq!(response.body["code"], json!("BAD_REQUEST"));
@@ -2679,53 +4012,28 @@ async fn vault_attachment_handlers_cover_presign_and_access_paths() {
                     ("BITTERY_STORAGE_SECRET_ACCESS_KEY", "test-secret-key"),
                     ("BITTERY_STORAGE_REGION", "auto"),
                     ("BITTERY_STORAGE_CDN_URL", "https://cdn.example.invalid/assets"),
-                    ("BITTERY_ATTACHMENT_UPLOAD_SECRET", "test-attachment-secret"),
                 ],
             )
         },
         |app| async move {
 				let fixture = build_vault_router_fixture(&app.pool).await;
 				let owner_session = app.issue_session(&fixture.owner_user_id).await;
-				let readonly_session = app.issue_session(&fixture.readonly_user_id).await;
 				let member_session = app.issue_session(&fixture.member_user_id).await;
 				let owner_headers = authenticated_json_headers(&owner_session.token);
-				let readonly_headers = authenticated_json_headers(&readonly_session.token);
 				let member_headers = authenticated_json_headers(&member_session.token);
 
-				let image_upload_response = app
-					.api_json(Method::POST, &format!("/api/v1/vaults/{}/image-uploads", fixture.main_vault_id), Some(json!({ "fileName": "cover.png", "contentType": "image/png" })), owner_headers.clone())
-					.await;
-				image_upload_response.assert_contract_status();
-				let image_key = image_upload_response.body["key"]
-					.as_str()
-					.expect("image upload key should exist");
-				assert!(image_key.starts_with(&format!(
-					"vaults/{}/{}/",
-					fixture.owner_user_id, fixture.main_vault_id
-				)));
-				let image_public_url = image_upload_response.body["publicUrl"]
-					.as_str()
-					.expect("image public url should exist");
-				assert!(image_public_url.contains("cdn.example.invalid/assets/vaults/"));
-
-				let blocked_image_upload_response = app
-					.api_json(Method::POST, &format!("/api/v1/vaults/{}/image-uploads", fixture.main_vault_id), Some(json!({ "fileName": "blocked.png", "contentType": "image/png" })), readonly_headers)
-					.await;
-				blocked_image_upload_response.assert_contract_status();
-				assert_handler_error(&blocked_image_upload_response.body, "FORBIDDEN", "Access denied");
-
 				let invalid_attachment_upload_response = app
-					.api_json(Method::POST, &format!("/api/v1/items/{}/attachment-uploads", fixture.active_item_id), Some(json!({ "fileName": "   ", "contentType": "application/octet-stream", "fileSize": 4 })), owner_headers.clone())
+					.api_json(Method::POST, &format!("/api/v1/items/{}/attachment-uploads", fixture.active_item_id), Some(json!({ "vaultId": fixture.main_vault_id, "vaultKeyVersion": 1, "contentType": "   ", "fileSize": 4 })), owner_headers.clone())
 					.await;
 				invalid_attachment_upload_response.assert_contract_status();
-				assert_handler_error(
+				assert_problem(
 					&invalid_attachment_upload_response.body,
 					"BAD_REQUEST",
 					"Invalid attachment upload request",
 				);
 
 				let attachment_upload_response = app
-					.api_json(Method::POST, &format!("/api/v1/items/{}/attachment-uploads", fixture.active_item_id), Some(json!({ "fileName": "attachment.bin", "contentType": "application/octet-stream", "fileSize": 4 })), owner_headers.clone())
+					.api_json(Method::POST, &format!("/api/v1/items/{}/attachment-uploads", fixture.active_item_id), Some(json!({ "vaultId": fixture.main_vault_id, "vaultKeyVersion": 1, "contentType": "application/octet-stream", "fileSize": 4 })), owner_headers.clone())
 					.await;
 				attachment_upload_response.assert_contract_status();
 				let attachment_upload_key = attachment_upload_response.body["key"]
@@ -2747,23 +4055,23 @@ async fn vault_attachment_handlers_cover_presign_and_access_paths() {
 				assert_eq!(pending_storage_size, 102);
 
 				let invalid_envelope_version = app
-					.api_json(Method::POST, &format!("/api/v1/items/{}/attachments", fixture.active_item_id), Some(json!({ "attachmentId": "attachment_pending", "storageKey": "invalid-key", "encryptedAttachmentKey": "encrypted-attachment-key", "attachmentKeyIv": "attachment-key-iv", "attachmentKeyAlgorithm": "aes-gcm", "envelopeVersion": 0, "encryptedName": "encrypted-name", "encryptedContentType": "encrypted-content-type", "encryptionIv": "attachment-iv", "encryptedContentTypeIv": "content-type-iv", "encryptionAlgorithm": "aes-gcm", "fileSize": 4 })), owner_headers.clone())
+					.api_json(Method::POST, &format!("/api/v1/items/{}/attachments", fixture.active_item_id), Some(json!({ "vaultId": fixture.main_vault_id, "vaultKeyVersion": 1, "attachmentId": "attachment_pending", "storageKey": "invalid-key", "encryptedAttachmentKey": "encrypted-attachment-key", "attachmentKeyIv": "attachment-key-iv", "attachmentKeyAlgorithm": "aes-gcm", "envelopeVersion": 0, "encryptedName": "encrypted-name", "encryptedContentType": "encrypted-content-type", "encryptionIv": "attachment-iv", "encryptedContentTypeIv": "content-type-iv", "encryptionAlgorithm": "aes-gcm", "fileSize": 4 })), owner_headers.clone())
 					.await;
 				invalid_envelope_version.assert_contract_status();
-				assert_handler_error(
+				assert_problem(
 					&invalid_envelope_version.body,
 					"BAD_REQUEST",
 					"Unsupported attachment envelope version",
 				);
 
 				let create_attachment_response = app
-					.api_json(Method::POST, &format!("/api/v1/items/{}/attachments", fixture.active_item_id), Some(json!({ "attachmentId": "attachment_pending", "storageKey": "invalid-key", "encryptedAttachmentKey": "encrypted-attachment-key", "attachmentKeyIv": "attachment-key-iv", "attachmentKeyAlgorithm": "aes-gcm", "envelopeVersion": 1, "encryptedName": "encrypted-name", "encryptedContentType": "encrypted-content-type", "encryptionIv": "attachment-iv", "encryptedContentTypeIv": "content-type-iv", "encryptionAlgorithm": "aes-gcm", "fileSize": 4 })), owner_headers.clone())
+					.api_json(Method::POST, &format!("/api/v1/items/{}/attachments", fixture.active_item_id), Some(json!({ "vaultId": fixture.main_vault_id, "vaultKeyVersion": 1, "attachmentId": "attachment_pending", "storageKey": "invalid-key", "encryptedAttachmentKey": "encrypted-attachment-key", "attachmentKeyIv": "attachment-key-iv", "attachmentKeyAlgorithm": "aes-gcm", "envelopeVersion": 1, "encryptedName": "encrypted-name", "encryptedContentType": "encrypted-content-type", "encryptionIv": "attachment-iv", "encryptedContentTypeIv": "content-type-iv", "encryptionAlgorithm": "aes-gcm", "fileSize": 4 })), owner_headers.clone())
 					.await;
 				create_attachment_response.assert_contract_status();
-				assert_handler_error(
+				assert_problem(
 					&create_attachment_response.body,
 					"BAD_REQUEST",
-					"Invalid or expired attachment upload key",
+					"Invalid or expired attachment upload reservation",
 				);
 
 				let list_attachments_response = app
@@ -2787,34 +4095,141 @@ async fn vault_attachment_handlers_cover_presign_and_access_paths() {
 				assert!(download_url.contains("storage.example.invalid"));
 				assert_eq!(download_response.body["fileSize"], json!(128));
 
+				let original_authority: (String, String, String, i32, String, String, String) = query_as(
+					"SELECT encrypted_name, encryption_iv, encryption_algorithm, envelope_version, encrypted_attachment_key, attachment_key_iv, attachment_key_algorithm FROM item_attachment WHERE id = $1",
+				)
+				.bind(&fixture.attachment_id)
+				.fetch_one(&app.pool)
+				.await
+				.expect("original Attachment key authority should load");
+
 				let update_attachment_response = app
-					.api_json(Method::PATCH, &format!("/api/v1/attachments/{}", fixture.attachment_id), Some(json!({ "encryptedName": "updated-encrypted-name", "encryptionIv": "updated-attachment-iv", "encryptionAlgorithm": "aes-gcm" })), owner_headers.clone())
+					.api_json(Method::PATCH, &format!("/api/v1/attachments/{}", fixture.attachment_id), Some(json!({ "vaultId": fixture.main_vault_id, "vaultKeyVersion": 1, "encryptedName": "first-renamed-encrypted-name", "encryptionIv": "first-renamed-attachment-iv", "encryptionAlgorithm": "first-rename-algorithm" })), owner_headers.clone())
 					.await;
 				update_attachment_response.assert_contract_status();
-				let updated_attachment_name: String =
-					query_scalar("SELECT encrypted_name FROM item_attachment WHERE id = $1")
-						.bind(&fixture.attachment_id)
-						.fetch_one(&app.pool)
-						.await
-						.expect("updated attachment name should load");
-				let updated_attachment_iv: String =
-					query_scalar("SELECT encryption_iv FROM item_attachment WHERE id = $1")
-						.bind(&fixture.attachment_id)
-						.fetch_one(&app.pool)
-						.await
-						.expect("updated attachment iv should load");
-				assert_eq!(updated_attachment_name, "updated-encrypted-name");
-				assert_eq!(updated_attachment_iv, "updated-attachment-iv");
+				let first_renamed_authority: (String, String, String, i32, String, String, String) = query_as(
+					"SELECT encrypted_name, encryption_iv, encryption_algorithm, envelope_version, encrypted_attachment_key, attachment_key_iv, attachment_key_algorithm FROM item_attachment WHERE id = $1",
+				)
+				.bind(&fixture.attachment_id)
+				.fetch_one(&app.pool)
+				.await
+				.expect("first renamed Attachment authority should load");
+				assert_eq!(first_renamed_authority.0, "first-renamed-encrypted-name");
+				assert_eq!(first_renamed_authority.1, "first-renamed-attachment-iv");
+				assert_eq!(first_renamed_authority.2, "first-rename-algorithm");
+				assert_ne!(first_renamed_authority.0, original_authority.0);
+				assert_ne!(first_renamed_authority.1, original_authority.1);
+				assert_ne!(first_renamed_authority.2, original_authority.2);
+				assert_eq!(first_renamed_authority.3, original_authority.3);
+				assert_eq!(
+					(&first_renamed_authority.4, &first_renamed_authority.5, &first_renamed_authority.6),
+					(&original_authority.4, &original_authority.5, &original_authority.6),
+					"first Rename must not replace Attachment key-envelope authority",
+				);
+				let second_update_attachment_response = app
+					.api_json(Method::PATCH, &format!("/api/v1/attachments/{}", fixture.attachment_id), Some(json!({ "vaultId": fixture.main_vault_id, "vaultKeyVersion": 1, "encryptedName": "second-renamed-encrypted-name", "encryptionIv": "second-renamed-attachment-iv", "encryptionAlgorithm": "second-rename-algorithm" })), owner_headers.clone())
+					.await;
+				second_update_attachment_response.assert_contract_status();
+				let renamed_authority: (String, String, String, i32, String, String, String) = query_as(
+					"SELECT encrypted_name, encryption_iv, encryption_algorithm, envelope_version, encrypted_attachment_key, attachment_key_iv, attachment_key_algorithm FROM item_attachment WHERE id = $1",
+				)
+				.bind(&fixture.attachment_id)
+				.fetch_one(&app.pool)
+				.await
+				.expect("renamed Attachment authority should load");
+				assert_eq!(renamed_authority.0, "second-renamed-encrypted-name");
+				assert_eq!(renamed_authority.1, "second-renamed-attachment-iv");
+				assert_eq!(renamed_authority.2, "second-rename-algorithm");
+				assert_ne!(renamed_authority.0, first_renamed_authority.0);
+				assert_ne!(renamed_authority.1, first_renamed_authority.1);
+				assert_ne!(renamed_authority.2, first_renamed_authority.2);
+				assert_ne!(renamed_authority.0, original_authority.0);
+				assert_ne!(renamed_authority.1, original_authority.1);
+				assert_ne!(renamed_authority.2, original_authority.2);
+				assert_eq!(renamed_authority.3, original_authority.3);
+				assert_eq!(
+					(&renamed_authority.4, &renamed_authority.5, &renamed_authority.6),
+					(&original_authority.4, &original_authority.5, &original_authority.6),
+					"second Rename must not replace Attachment key-envelope authority",
+				);
 
 				let blocked_delete_response = app
 					.api_json(Method::DELETE, &format!("/api/v1/attachments/{}", fixture.attachment_id), None, member_headers)
 					.await;
 				blocked_delete_response.assert_contract_status();
-				assert_handler_error(
+				assert_problem(
 					&blocked_delete_response.body,
 					"FORBIDDEN",
 					"You can only delete your own attachments",
 				);
+        },
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn attachment_download_grant_returns_the_presigned_row_authority() {
+    with_api_test_app_state(
+        "attachment_download_grant_returns_the_presigned_row_authority",
+        |state| {
+            with_test_config(
+                state,
+                &[
+                    (
+                        "BITTERY_STORAGE_ENDPOINT",
+                        "https://storage.example.invalid",
+                    ),
+                    ("BITTERY_STORAGE_BUCKET", "bittery-test"),
+                    ("BITTERY_STORAGE_ACCESS_KEY_ID", "test-access-key"),
+                    ("BITTERY_STORAGE_SECRET_ACCESS_KEY", "test-secret-key"),
+                    ("BITTERY_STORAGE_REGION", "auto"),
+                ],
+            )
+        },
+        |app| async move {
+            let fixture = build_vault_router_fixture(&app.pool).await;
+            let session = app.issue_session(&fixture.owner_user_id).await;
+            let response = app
+                .api_json(
+                    Method::POST,
+                    &format!(
+                        "/api/v1/attachments/{}/download-urls",
+                        fixture.attachment_id
+                    ),
+                    None,
+                    authenticated_json_headers(&session.token),
+                )
+                .await;
+
+            response.assert_contract_status();
+            assert_eq!(response.status, StatusCode::OK);
+            assert_eq!(
+                response.body,
+                json!({
+                    "attachmentId": fixture.attachment_id,
+                    "itemId": fixture.active_item_id,
+                    "vaultId": fixture.main_vault_id,
+                    "blobVaultId": fixture.main_vault_id,
+                    "storageKey": "attachments/vault_main_attachment",
+                    "envelopeVersion": 1,
+                    "uploadedBy": fixture.owner_user_id,
+                    "downloadUrl": response.body["downloadUrl"],
+                    "encryptedName": "encrypted-attachment-name",
+                    "encryptedContentType": "encrypted-content-type",
+                    "encryptionIv": "attachment-iv",
+                    "encryptedContentTypeIv": "attachment-content-type-iv",
+                    "encryptionAlgorithm": "AES-GCM-AAD-V1",
+                    "fileSize": 128,
+                })
+            );
+            let download_url = response.body["downloadUrl"]
+                .as_str()
+                .expect("download URL should exist");
+            let parsed = url::Url::parse(download_url).expect("download URL should parse");
+            assert_eq!(
+                parsed.path(),
+                "/bittery-test/attachments/vault_main_attachment"
+            );
         },
     )
     .await;
@@ -2826,49 +4241,6 @@ async fn vault_member_handlers_manage_members() {
         let fixture = build_vault_router_fixture(&app.pool).await;
         let owner_session = app.issue_session(&fixture.owner_user_id).await;
         let owner_headers = authenticated_json_headers(&owner_session.token);
-        let members_response = app
-            .api_json(
-                Method::GET,
-                &format!("/api/v1/vaults/{}/members", fixture.main_vault_id),
-                None,
-                owner_headers.clone(),
-            )
-            .await;
-        members_response.assert_contract_status();
-        let members = members_response
-            .body
-            .get("items")
-            .and_then(Value::as_array)
-            .expect("members should be returned");
-        assert_eq!(members.len(), 4);
-        assert!(members
-            .iter()
-            .any(|member| member["userId"] == json!(fixture.readonly_user_id)));
-
-        let available_members_response = app
-            .api_json(
-                Method::GET,
-                &format!(
-                    "/api/v1/vaults/{}/available-team-members",
-                    fixture.main_vault_id
-                ),
-                None,
-                owner_headers.clone(),
-            )
-            .await;
-        available_members_response.assert_contract_status();
-        let available_members = available_members_response
-            .body
-            .get("items")
-            .and_then(Value::as_array)
-            .expect("available members should be returned");
-        assert!(available_members
-            .iter()
-            .any(|member| member["userId"] == json!(fixture.addable_user_id)));
-        assert!(!available_members
-            .iter()
-            .any(|member| member["userId"] == json!(fixture.member_user_id)));
-
         let update_role_response = app
             .api_json(
                 Method::PATCH,
@@ -2889,6 +4261,17 @@ async fn vault_member_handlers_manage_members() {
                 .await
                 .expect("updated vault role should load");
         assert_eq!(updated_role, "member");
+        let announced: Vec<String> = query_scalar(
+            "SELECT 'event ' || event_type::text FROM sync_event WHERE vault_id = $1 AND entity_type = 'vault' UNION ALL SELECT 'audit ' || action FROM audit_log WHERE entity_id = $1",
+        )
+        .bind(&fixture.main_vault_id)
+        .fetch_all(&app.pool)
+        .await
+        .expect("announcements should load");
+        assert_eq!(
+            announced,
+            ["event vault_updated", "audit vault_member_role_changed"]
+        );
 
         let add_member_response = app
             .api_json(
@@ -2897,7 +4280,7 @@ async fn vault_member_handlers_manage_members() {
                     "/api/v1/vaults/{}/members/{}",
                     fixture.main_vault_id, fixture.addable_user_id
                 ),
-                Some(json!({ "role": "member", "encryptedVaultKey": "addable-member-key" })),
+                Some(json!({ "vaultKeyVersion": 1, "role": "member", "encryptedVaultKey": "addable-member-key" })),
                 owner_headers.clone(),
             )
             .await;
@@ -2923,28 +4306,8 @@ async fn vault_member_handlers_reject_invalid_and_forbidden_requests() {
             let fixture = build_vault_router_fixture(&app.pool).await;
             let owner_session = app.issue_session(&fixture.owner_user_id).await;
             let admin_session = app.issue_session(&fixture.admin_user_id).await;
-            let member_session = app.issue_session(&fixture.member_user_id).await;
             let owner_headers = authenticated_json_headers(&owner_session.token);
             let admin_headers = authenticated_json_headers(&admin_session.token);
-            let member_headers = authenticated_json_headers(&member_session.token);
-
-            let blocked_available_response = app
-                .api_json(
-                    Method::GET,
-                    &format!(
-                        "/api/v1/vaults/{}/available-team-members",
-                        fixture.main_vault_id
-                    ),
-                    None,
-                    member_headers.clone(),
-                )
-                .await;
-            blocked_available_response.assert_contract_status();
-            assert_handler_error(
-                &blocked_available_response.body,
-                "FORBIDDEN",
-                "Only vault owner or admin can manage members",
-            );
 
             let self_role_response = app
                 .api_json(
@@ -2958,7 +4321,7 @@ async fn vault_member_handlers_reject_invalid_and_forbidden_requests() {
                 )
                 .await;
             self_role_response.assert_contract_status();
-            assert_handler_error(
+            assert_problem(
                 &self_role_response.body,
                 "BAD_REQUEST",
                 "Cannot change your own role",
@@ -2976,10 +4339,10 @@ async fn vault_member_handlers_reject_invalid_and_forbidden_requests() {
                 )
                 .await;
             owner_role_response.assert_contract_status();
-            assert_handler_error(
+            assert_problem(
                 &owner_role_response.body,
                 "FORBIDDEN",
-                "Cannot change vault owner's role",
+                "The vault owner cannot be changed or removed",
             );
 
             let missing_member_response = app
@@ -2994,7 +4357,7 @@ async fn vault_member_handlers_reject_invalid_and_forbidden_requests() {
                 )
                 .await;
             missing_member_response.assert_contract_status();
-            assert_handler_error(
+            assert_problem(
                 &missing_member_response.body,
                 "NOT_FOUND",
                 "Member not found",
@@ -3007,12 +4370,12 @@ async fn vault_member_handlers_reject_invalid_and_forbidden_requests() {
                         "/api/v1/vaults/{}/members/{}",
                         fixture.main_vault_id, fixture.outsider_user_id
                     ),
-                    Some(json!({ "role": "member", "encryptedVaultKey": "outsider-key" })),
+                    Some(json!({ "vaultKeyVersion": 1, "role": "member", "encryptedVaultKey": "outsider-key" })),
                     owner_headers.clone(),
                 )
                 .await;
             wrong_team_add_response.assert_contract_status();
-            assert_handler_error(
+            assert_problem(
                 &wrong_team_add_response.body,
                 "BAD_REQUEST",
                 "User must belong to the same team as this vault",
@@ -3020,4 +4383,805 @@ async fn vault_member_handlers_reject_invalid_and_forbidden_requests() {
         },
     )
     .await;
+}
+
+// ---------------------------------------------------------------------------
+// Ticket 57 — Import is one Operation, and one paged authority read serves it.
+// ---------------------------------------------------------------------------
+
+/// Every wire category an Import batch may carry, in the spelling the closed set publishes.
+const IMPORT_CATEGORIES: [&str; 5] = ["login", "secure-note", "credit-card", "identity", "totp"];
+
+fn import_item(item_id: &str, category: &str, favorite: bool, ciphertext: &str) -> Value {
+    json!({
+        "itemId": item_id,
+        "category": category,
+        "favorite": favorite,
+        "encryptedData": ciphertext,
+        "encryptionIv": "import-iv",
+        "encryptionAlgorithm": "AES-GCM-AAD-V1",
+    })
+}
+
+/// Everything one Import batch may have written, counted from the persistence seam.
+#[derive(Debug, PartialEq, Eq)]
+struct ImportFootprint {
+    items: i64,
+    audit: i64,
+    imported: i64,
+    outcome: i64,
+    resolved: i64,
+}
+
+async fn import_footprint(
+    pool: &PgPool,
+    user_id: &str,
+    vault_id: &str,
+    operation_id: &str,
+) -> ImportFootprint {
+    let scalar = |sql: &'static str, first: String, second: String| async move {
+        query_scalar::<_, i64>(sql)
+            .bind(first)
+            .bind(second)
+            .fetch_one(pool)
+            .await
+            .expect("Import footprint should load")
+    };
+    ImportFootprint {
+        items: scalar(
+            "SELECT COUNT(*)::bigint FROM item WHERE vault_id = $1 AND encryption_iv = $2",
+            vault_id.to_owned(),
+            "import-iv".to_owned(),
+        )
+        .await,
+        audit: scalar(
+            "SELECT COUNT(*)::bigint FROM audit_log WHERE entity_id = $1 AND action = $2",
+            vault_id.to_owned(),
+            "vault_updated".to_owned(),
+        )
+        .await,
+        imported: scalar(
+            "SELECT COUNT(*)::bigint FROM sync_event WHERE entity_id = $1 AND event_type::text = $2",
+            vault_id.to_owned(),
+            "items_imported".to_owned(),
+        )
+        .await,
+        outcome: scalar(
+            "SELECT COUNT(*)::bigint FROM operation_outcome WHERE user_id = $1 AND operation_id = $2",
+            user_id.to_owned(),
+            operation_id.to_owned(),
+        )
+        .await,
+        resolved: scalar(
+            "SELECT COUNT(*)::bigint FROM sync_event WHERE entity_id = $1 AND event_type::text = $2",
+            operation_id.to_owned(),
+            "operation_resolved".to_owned(),
+        )
+        .await,
+    }
+}
+
+/// An empty applied batch is a decision, not a no-op — and it must leave nothing else behind.
+#[tokio::test]
+async fn import_items_applies_an_empty_batch_without_audit_or_vault_event() {
+    with_api_test_app("import_items_empty_batch", |app| async move {
+        let fixture = build_vault_router_fixture(&app.pool).await;
+        let session = app.issue_session(&fixture.owner_user_id).await;
+        let vault_id = fixture.owner_personal_vault_id.clone();
+        let operation_id = "import-empty-batch";
+
+        let response = app
+            .api_json(
+                Method::POST,
+                &format!("/api/v1/vaults/{vault_id}/item-imports"),
+                Some(json!({ "vaultKeyVersion": 1, "items": [] })),
+                idempotency_headers(&session.token, operation_id),
+            )
+            .await;
+        response.assert_contract_status();
+        assert_eq!(
+            response.body,
+            json!({
+                "kind": "import_items",
+                "operationId": operation_id,
+                "result": { "status": "applied", "vaultId": vault_id, "importedCount": 0 }
+            })
+        );
+        let footprint =
+            import_footprint(&app.pool, &fixture.owner_user_id, &vault_id, operation_id).await;
+        assert_eq!(
+            footprint,
+            ImportFootprint {
+                items: 0,
+                audit: 0,
+                imported: 0,
+                outcome: 1,
+                resolved: 1
+            }
+        );
+        let operation_audit: i64 =
+            query_scalar("SELECT COUNT(*)::bigint FROM audit_log WHERE entity_id = $1")
+                .bind(operation_id)
+                .fetch_one(&app.pool)
+                .await
+                .expect("Operation audit count should load");
+        assert_eq!(
+            operation_audit, 0,
+            "an applied empty batch decided nothing to audit"
+        );
+
+        // The exact same empty bytes again: the retained answer, and not one new row anywhere.
+        let replay = app
+            .api_json(
+                Method::POST,
+                &format!("/api/v1/vaults/{vault_id}/item-imports"),
+                Some(json!({ "vaultKeyVersion": 1, "items": [] })),
+                idempotency_headers(&session.token, operation_id),
+            )
+            .await;
+        replay.assert_contract_status();
+        assert_eq!(replay.body, response.body);
+        assert_eq!(
+            import_footprint(&app.pool, &fixture.owner_user_id, &vault_id, operation_id).await,
+            footprint
+        );
+
+        // A different body under the same Operation ID is still the one structured refusal.
+        let reused = app
+            .api_json(
+                Method::POST,
+                &format!("/api/v1/vaults/{vault_id}/item-imports"),
+                Some(
+                    json!({ "vaultKeyVersion": 1, "items": [import_item("import_empty_reuse", "login", false, "enc")] }),
+                ),
+                idempotency_headers(&session.token, operation_id),
+            )
+            .await;
+        assert_eq!(reused.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(reused.body["code"], json!("OPERATION_ID_REUSED"));
+        assert_eq!(
+            import_footprint(&app.pool, &fixture.owner_user_id, &vault_id, operation_id).await,
+            footprint
+        );
+    })
+    .await;
+}
+
+/// One nonempty batch commits every Item, exactly one Vault event and exactly one audit row.
+#[tokio::test]
+async fn import_items_applies_one_nonempty_batch_atomically() {
+    with_api_test_app("import_items_nonempty_batch", |app| async move {
+        let fixture = build_vault_router_fixture(&app.pool).await;
+        let session = app.issue_session(&fixture.owner_user_id).await;
+        let vault_id = fixture.main_vault_id.clone();
+        let operation_id = "import-nonempty-batch";
+        // One Item per category, because the executor encodes the category as text into a
+        // `text[]` and casts it back to `item_category`. A login-only batch cannot see a
+        // mis-encoded category; five can.
+        let items: Vec<Value> = IMPORT_CATEGORIES
+            .iter()
+            .enumerate()
+            .map(|(index, category)| {
+                import_item(
+                    &format!("import_batch_item_{index}"),
+                    category,
+                    index % 2 == 0,
+                    &format!("import-{index}"),
+                )
+            })
+            .collect();
+        let body = json!({ "vaultKeyVersion": 1, "items": items });
+
+        let response = app
+            .api_json(
+                Method::POST,
+                &format!("/api/v1/vaults/{vault_id}/item-imports"),
+                Some(body.clone()),
+                idempotency_headers(&session.token, operation_id),
+            )
+            .await;
+        response.assert_contract_status();
+        assert_eq!(
+            response.body,
+            json!({
+                "kind": "import_items",
+                "operationId": operation_id,
+                "result": { "status": "applied", "vaultId": vault_id, "importedCount": 5 }
+            })
+        );
+        assert_eq!(
+            import_footprint(&app.pool, &fixture.owner_user_id, &vault_id, operation_id).await,
+            ImportFootprint {
+                items: 5,
+                audit: 1,
+                imported: 1,
+                outcome: 1,
+                resolved: 1
+            }
+        );
+        let rows = query_as::<_, (String, String, bool, i32, i32)>(
+            "SELECT id, category::text, EXISTS (SELECT 1 FROM item_favorite WHERE item_id = item.id), version, encryption_version FROM item WHERE vault_id = $1 AND encryption_iv = 'import-iv' ORDER BY id",
+        )
+        .bind(&vault_id)
+        .fetch_all(&app.pool)
+        .await
+        .expect("imported rows should load");
+        assert_eq!(
+            rows,
+            IMPORT_CATEGORIES
+                .iter()
+                .enumerate()
+                .map(|(index, category)| (
+                    format!("import_batch_item_{index}"),
+                    (*category).to_owned(),
+                    index % 2 == 0,
+                    1,
+                    1
+                ))
+                .collect::<Vec<_>>(),
+            "every category must survive the text[] round trip unchanged"
+        );
+
+        // Everybody in the Vault hears that Items came in, and not that the Vault changed.
+        let member = app.issue_session(&fixture.member_user_id).await;
+        let changes = app
+            .api_json(
+                Method::GET,
+                "/api/v1/sync/changes",
+                None,
+                authenticated_json_headers(&member.token),
+            )
+            .await;
+        changes.assert_contract_status();
+        let events: Vec<_> = changes.body["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|event| [&event["type"], &event["entityType"], &event["entityId"]])
+            .collect();
+        assert_eq!(
+            events,
+            [[&json!("items_imported"), &json!("vault"), &json!(vault_id)]]
+        );
+
+        // The exact bytes again: the retained answer, and not one new row anywhere.
+        let replay = app
+            .api_json(
+                Method::POST,
+                &format!("/api/v1/vaults/{vault_id}/item-imports"),
+                Some(body),
+                idempotency_headers(&session.token, operation_id),
+            )
+            .await;
+        replay.assert_contract_status();
+        assert_eq!(replay.body, response.body);
+        assert_eq!(
+            import_footprint(&app.pool, &fixture.owner_user_id, &vault_id, operation_id).await,
+            ImportFootprint {
+                items: 5,
+                audit: 1,
+                imported: 1,
+                outcome: 1,
+                resolved: 1
+            }
+        );
+
+        // The same Operation ID with different bytes is the one structured refusal.
+        let reused = app
+            .api_json(
+                Method::POST,
+                &format!("/api/v1/vaults/{vault_id}/item-imports"),
+                Some(json!({ "vaultKeyVersion": 1, "items": [import_item("import_batch_item_c", "login", false, "import-c")] })),
+                idempotency_headers(&session.token, operation_id),
+            )
+            .await;
+        assert_eq!(reused.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(reused.body["code"], json!("OPERATION_ID_REUSED"));
+        assert_eq!(
+            import_footprint(&app.pool, &fixture.owner_user_id, &vault_id, operation_id).await,
+            ImportFootprint {
+                items: 5,
+                audit: 1,
+                imported: 1,
+                outcome: 1,
+                resolved: 1
+            }
+        );
+    })
+    .await;
+}
+
+/// The Operation ID is the batch's identity; without it there is nothing to retain an answer for.
+#[tokio::test]
+async fn import_items_requires_a_stable_operation_id() {
+    with_api_test_app("import_items_requires_operation_id", |app| async move {
+        let fixture = build_vault_router_fixture(&app.pool).await;
+        let session = app.issue_session(&fixture.owner_user_id).await;
+        let vault_id = fixture.owner_personal_vault_id.clone();
+
+        let response = app
+            .api_json(
+                Method::POST,
+                &format!("/api/v1/vaults/{vault_id}/item-imports"),
+                Some(json!({ "vaultKeyVersion": 1, "items": [import_item("import_headerless_item", "login", false, "x")] })),
+                authenticated_json_headers(&session.token),
+            )
+            .await;
+        assert_eq!(response.status, StatusCode::BAD_REQUEST);
+        assert_eq!(response.body["code"], json!("INVALID_OPERATION_ID"));
+        let items: i64 = query_scalar(
+            "SELECT COUNT(*)::bigint FROM item WHERE vault_id = $1 AND encryption_iv = 'import-iv'",
+        )
+        .bind(&vault_id)
+        .fetch_one(&app.pool)
+        .await
+        .expect("item count should load");
+        assert_eq!(items, 0);
+    })
+    .await;
+}
+
+/// Every refusal Import can reach is terminal, retained and replayable.
+#[tokio::test]
+async fn import_items_rejections_are_terminal_and_replayable() {
+    with_api_test_app("import_items_rejections", |app| async move {
+        let fixture = build_vault_router_fixture(&app.pool).await;
+        let owner = app.issue_session(&fixture.owner_user_id).await;
+        let readonly = app.issue_session(&fixture.readonly_user_id).await;
+        let outsider = app.issue_session(&fixture.outsider_user_id).await;
+        let oversized = "o".repeat(1_048_577);
+
+        for (name, token, vault_id, items, code) in [
+            (
+                "read-only",
+                readonly.token.clone(),
+                fixture.main_vault_id.clone(),
+                json!([import_item("import_reject_readonly", "login", false, "enc")]),
+                "vault_read_only",
+            ),
+            (
+                "no-access",
+                outsider.token.clone(),
+                fixture.main_vault_id.clone(),
+                json!([import_item("import_reject_outsider", "login", false, "enc")]),
+                "vault_access_denied",
+            ),
+            (
+                "existing-identity",
+                owner.token.clone(),
+                fixture.main_vault_id.clone(),
+                json!([
+                    import_item("import_reject_fresh", "login", false, "enc"),
+                    import_item(&fixture.active_item_id, "login", false, "enc"),
+                ]),
+                "item_id_conflict",
+            ),
+            (
+                "duplicate-identity",
+                owner.token.clone(),
+                fixture.main_vault_id.clone(),
+                json!([
+                    import_item("import_reject_duplicate", "login", false, "enc-a"),
+                    import_item("import_reject_duplicate", "login", false, "enc-b"),
+                ]),
+                "item_id_conflict",
+            ),
+            (
+                "oversized-ciphertext",
+                owner.token.clone(),
+                fixture.main_vault_id.clone(),
+                json!([import_item("import_reject_oversized", "login", false, &oversized)]),
+                "invalid_ciphertext",
+            ),
+        ] {
+            let operation_id = format!("import-reject-{name}");
+            let body = json!({ "vaultKeyVersion": 1, "items": items });
+            let expected = json!({
+                "kind": "import_items",
+                "operationId": operation_id,
+                "result": { "status": "rejected", "code": code }
+            });
+            let response = app
+                .api_json(
+                    Method::POST,
+                    &format!("/api/v1/vaults/{vault_id}/item-imports"),
+                    Some(body.clone()),
+                    idempotency_headers(&token, &operation_id),
+                )
+                .await;
+            response.assert_contract_status();
+            assert_eq!(response.body, expected, "{name} was not rejected");
+
+            let footprint =
+                import_footprint(&app.pool, &fixture.owner_user_id, &vault_id, &operation_id).await;
+            assert_eq!(footprint.items, 0, "{name} left Items behind");
+            assert_eq!(footprint.audit, 0, "{name} wrote a bulk audit row");
+            assert_eq!(footprint.imported, 0, "{name} emitted items_imported");
+            assert_eq!(
+                footprint.resolved, 1,
+                "{name} did not resolve its Operation"
+            );
+            // The rejection audit row every sibling Operation writes, on the Operation rather
+            // than the Vault so it can never be mistaken for an applied batch.
+            let rejected_audit: i64 = query_scalar(
+                "SELECT COUNT(*)::bigint FROM audit_log WHERE entity_type = 'operation' AND entity_id = $1 AND action = 'item_import_rejected' AND metadata::jsonb->>'code' = $2",
+            )
+            .bind(&operation_id)
+            .bind(code)
+            .fetch_one(&app.pool)
+            .await
+            .expect("rejection audit count should load");
+            assert_eq!(rejected_audit, 1, "{name} wrote no rejection audit row");
+
+            let replay = app
+                .api_json(
+                    Method::POST,
+                    &format!("/api/v1/vaults/{vault_id}/item-imports"),
+                    Some(body),
+                    idempotency_headers(&token, &operation_id),
+                )
+                .await;
+            replay.assert_contract_status();
+            assert_eq!(replay.body, expected, "{name} did not replay its rejection");
+        }
+    })
+    .await;
+}
+
+/// A batch beyond the published Item bound is a malformed request, not a retained decision.
+///
+/// No closed Import rejection code describes it, and no Runtime can produce one: acceptance
+/// enforces the same 200 before an Operation exists.
+#[tokio::test]
+async fn import_items_refuses_a_batch_beyond_its_item_bound() {
+    with_api_test_app("import_items_item_bound", |app| async move {
+        let fixture = build_vault_router_fixture(&app.pool).await;
+        let session = app.issue_session(&fixture.owner_user_id).await;
+        let vault_id = fixture.owner_personal_vault_id.clone();
+        let operation_id = "import-over-bound";
+
+        let over: Vec<Value> = (0..201)
+            .map(|index| import_item(&format!("import_bound_item_{index}"), "login", false, "enc"))
+            .collect();
+        let response = app
+            .api_json(
+                Method::POST,
+                &format!("/api/v1/vaults/{vault_id}/item-imports"),
+                Some(json!({ "vaultKeyVersion": 1, "items": over })),
+                idempotency_headers(&session.token, operation_id),
+            )
+            .await;
+        assert_eq!(response.status, StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(
+            import_footprint(&app.pool, &fixture.owner_user_id, &vault_id, operation_id).await,
+            ImportFootprint {
+                items: 0,
+                audit: 0,
+                imported: 0,
+                outcome: 0,
+                resolved: 0
+            }
+        );
+
+        let at_bound: Vec<Value> = (0..200)
+            .map(|index| import_item(&format!("import_bound_item_{index}"), "login", false, "enc"))
+            .collect();
+        let accepted = app
+            .api_json(
+                Method::POST,
+                &format!("/api/v1/vaults/{vault_id}/item-imports"),
+                Some(json!({ "vaultKeyVersion": 1, "items": at_bound })),
+                idempotency_headers(&session.token, "import-at-bound"),
+            )
+            .await;
+        accepted.assert_contract_status();
+        assert_eq!(accepted.body["result"]["importedCount"], json!(200));
+    })
+    .await;
+}
+
+fn import_executor_input(
+    operation_id: &str,
+    vault_id: &str,
+    items: &[Value],
+) -> super::ImportItemsOperationInput {
+    super::ImportItemsOperationInput {
+        vault_key_version: 1,
+        operation_id: operation_id.into(),
+        vault_id: vault_id.into(),
+        raw_body: serde_json::to_vec(&json!({ "vaultKeyVersion": 1, "items": items })).unwrap(),
+        items: items
+            .iter()
+            .map(|item| serde_json::from_value(item.clone()).unwrap())
+            .collect(),
+        ciphertext_limit: 1024 * 1024,
+    }
+}
+
+fn import_resolution_value(
+    resolution: crate::domains::operations::OperationResolution,
+) -> (Value, bool) {
+    match resolution {
+        crate::domains::operations::OperationResolution::Outcome {
+            outcome,
+            newly_committed,
+        } => (serde_json::to_value(outcome).unwrap(), newly_committed),
+        crate::domains::operations::OperationResolution::IdReused => {
+            panic!("exact Import bytes cannot reuse an Operation identity")
+        }
+    }
+}
+
+/// PostgreSQL AFTER-row triggers fail the real executor after its prospective write. A sequence
+/// survives rollback and proves the selected boundary fired, including a deferred commit error.
+/// Import inserts all Items in one statement, so row triggers exercise each Item of that statement
+/// without changing production into a per-Item loop merely to expose a test seam.
+#[tokio::test]
+async fn import_executor_rolls_back_every_applied_write_and_commit_boundary() {
+    with_api_test_app("import_executor_write_faults", |app| async move {
+        let fixture = build_vault_router_fixture(&app.pool).await;
+        let vault_id = &fixture.main_vault_id;
+        query("CREATE SEQUENCE import_fault_hit")
+            .execute(&app.pool)
+            .await
+            .unwrap();
+        query(
+            "CREATE FUNCTION fail_import_write() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM nextval('import_fault_hit'); RAISE EXCEPTION 'injected Import prospective write failure'; END $$",
+        )
+        .execute(&app.pool)
+        .await
+        .unwrap();
+        for (case, table, predicate, deferred) in [
+            ("first_item", "item", "NEW.id = 'import-fault-first_item-0'", false),
+            ("middle_item", "item", "NEW.id = 'import-fault-middle_item-1'", false),
+            ("last_item", "item", "NEW.id = 'import-fault-last_item-2'", false),
+            ("vault_sync", "sync_event", "NEW.event_type = 'items_imported'", false),
+            ("bulk_audit", "audit_log", "NEW.action = 'vault_updated'", false),
+            ("outcome", "operation_outcome", "NEW.operation_kind = 'import_items'", false),
+            ("resolved", "sync_event", "NEW.event_type = 'operation_resolved'", false),
+            ("commit", "operation_outcome", "NEW.operation_kind = 'import_items'", true),
+        ] {
+            let operation_id = format!("import-fault-{case}");
+            let items = (0..3).map(|index| import_item(
+                &format!("{operation_id}-{index}"), IMPORT_CATEGORIES[index], index == 1, "fault-ciphertext",
+            )).collect::<Vec<_>>();
+            let before = import_footprint(&app.pool, &fixture.owner_user_id, vault_id, &operation_id).await;
+            query("SELECT setval('import_fault_hit', 1, false)")
+                .execute(&app.pool).await.unwrap();
+            let kind = if deferred { "CONSTRAINT TRIGGER" } else { "TRIGGER" };
+            let deferral = if deferred { "DEFERRABLE INITIALLY DEFERRED" } else { "" };
+            query(AssertSqlSafe(format!("CREATE {kind} fail_import_write AFTER INSERT ON {table} {deferral} FOR EACH ROW WHEN ({predicate}) EXECUTE FUNCTION fail_import_write()")))
+                .execute(&app.pool).await.unwrap();
+            let result = super::execute_import_items_operation(
+                &app.pool, &fixture.owner_user_id, import_executor_input(&operation_id, vault_id, &items),
+            ).await;
+            let error = match result { Err(error) => error, Ok(_) => panic!("{case} must fail") };
+            assert_eq!(error.code, ErrorCode::InternalError, "{case}: {error:?}");
+            assert!(query_scalar::<_, bool>("SELECT is_called FROM import_fault_hit")
+                .fetch_one(&app.pool).await.unwrap(), "{case} failed before reaching its selected write boundary");
+            assert_eq!(import_footprint(&app.pool, &fixture.owner_user_id, vault_id, &operation_id).await, before,
+                "{case} must roll back Items, bulk audit, Vault Sync, outcome and resolution together");
+            assert_eq!(query_scalar::<_, i64>("SELECT COUNT(*)::bigint FROM audit_log WHERE entity_id = $1")
+                .bind(&operation_id).fetch_one(&app.pool).await.unwrap(), 0, "failed transport must not leave a rejection audit");
+            assert!(crate::domains::operations::get_operation_outcome(&app.pool, &fixture.owner_user_id, &operation_id)
+                .await.unwrap().is_none(), "{case} left a false terminal answer");
+            query(AssertSqlSafe(format!("DROP TRIGGER fail_import_write ON {table}")))
+                .execute(&app.pool).await.unwrap();
+            let (outcome, newly_committed) = import_resolution_value(super::execute_import_items_operation(
+                &app.pool, &fixture.owner_user_id, import_executor_input(&operation_id, vault_id, &items),
+            ).await.unwrap());
+            assert!(newly_committed, "{case} exact retry must execute the rolled-back work");
+            assert_eq!(outcome["result"], json!({"status": "applied", "vaultId": vault_id, "importedCount": 3}));
+            let applied = ImportFootprint {items: before.items + 3, audit: before.audit + 1,
+                imported: before.imported + 1, outcome: 1, resolved: 1};
+            assert_eq!(import_footprint(&app.pool, &fixture.owner_user_id, vault_id, &operation_id).await, applied);
+            let (replayed, newly_committed) = import_resolution_value(super::execute_import_items_operation(
+                &app.pool, &fixture.owner_user_id, import_executor_input(&operation_id, vault_id, &items),
+            ).await.unwrap());
+            assert!(!newly_committed);
+            assert_eq!(replayed, outcome);
+            assert_eq!(import_footprint(&app.pool, &fixture.owner_user_id, vault_id, &operation_id).await, applied);
+        }
+    }).await;
+}
+
+#[tokio::test]
+async fn import_executor_empty_and_rejected_decisions_roll_back_at_every_write_boundary() {
+    with_api_test_app("import_executor_terminal_faults", |app| async move {
+        let fixture = build_vault_router_fixture(&app.pool).await;
+        let vault_id = &fixture.main_vault_id;
+        query("CREATE SEQUENCE import_fault_hit").execute(&app.pool).await.unwrap();
+        query("CREATE FUNCTION fail_import_terminal() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM nextval('import_fault_hit'); RAISE EXCEPTION 'injected Import terminal write failure'; END $$")
+            .execute(&app.pool).await.unwrap();
+        for rejected in [false, true] {
+            for (case, table, predicate, deferred) in [
+                ("audit", "audit_log", "NEW.action = 'item_import_rejected'", false),
+                ("outcome", "operation_outcome", "NEW.operation_kind = 'import_items'", false),
+                ("resolved", "sync_event", "NEW.event_type = 'operation_resolved'", false),
+                ("commit", "operation_outcome", "NEW.operation_kind = 'import_items'", true),
+            ] {
+                if !rejected && case == "audit" { continue; }
+                let operation_id = format!("import-terminal-{rejected}-{case}");
+                // A fresh sibling is provisionally inserted alongside the conflicting Item;
+                // the rejected batch must leave neither it nor any false terminal progress.
+                let items = if rejected { vec![
+                    import_item(&format!("{operation_id}-fresh"), "login", false, "fresh"),
+                    import_item(&fixture.active_item_id, "login", false, "conflict"),
+                ] } else { vec![] };
+                let before = import_footprint(&app.pool, &fixture.owner_user_id, vault_id, &operation_id).await;
+                query("SELECT setval('import_fault_hit', 1, false)").execute(&app.pool).await.unwrap();
+                let kind = if deferred { "CONSTRAINT TRIGGER" } else { "TRIGGER" };
+                let deferral = if deferred { "DEFERRABLE INITIALLY DEFERRED" } else { "" };
+                query(AssertSqlSafe(format!("CREATE {kind} fail_import_terminal AFTER INSERT ON {table} {deferral} FOR EACH ROW WHEN ({predicate}) EXECUTE FUNCTION fail_import_terminal()")))
+                    .execute(&app.pool).await.unwrap();
+                assert!(super::execute_import_items_operation(&app.pool, &fixture.owner_user_id,
+                    import_executor_input(&operation_id, vault_id, &items)).await.is_err());
+                assert!(query_scalar::<_, bool>("SELECT is_called FROM import_fault_hit").fetch_one(&app.pool).await.unwrap());
+                assert_eq!(import_footprint(&app.pool, &fixture.owner_user_id, vault_id, &operation_id).await, before);
+                assert_eq!(query_scalar::<_, i64>("SELECT COUNT(*)::bigint FROM audit_log WHERE entity_id = $1")
+                    .bind(&operation_id).fetch_one(&app.pool).await.unwrap(), 0);
+                query(AssertSqlSafe(format!("DROP TRIGGER fail_import_terminal ON {table}")))
+                    .execute(&app.pool).await.unwrap();
+                let (outcome, newly_committed) = import_resolution_value(super::execute_import_items_operation(
+                    &app.pool, &fixture.owner_user_id, import_executor_input(&operation_id, vault_id, &items)).await.unwrap());
+                assert!(newly_committed);
+                let expected = if rejected {json!({"status": "rejected", "code": "item_id_conflict"})}
+                    else {json!({"status": "applied", "vaultId": vault_id, "importedCount": 0})};
+                assert_eq!(outcome["result"], expected);
+                assert_eq!(import_footprint(&app.pool, &fixture.owner_user_id, vault_id, &operation_id).await,
+                    ImportFootprint {items: before.items, audit: before.audit, imported: before.imported, outcome: 1, resolved: 1});
+                assert_eq!(query_scalar::<_, i64>("SELECT COUNT(*)::bigint FROM audit_log WHERE entity_id = $1 AND action = 'item_import_rejected'")
+                    .bind(&operation_id).fetch_one(&app.pool).await.unwrap(), i64::from(rejected));
+            }
+        }
+    }).await;
+}
+
+/// The first writer is held after entering the actual Item insert, while the second is verified
+/// blocked inside the executor. This tests overlapping calls, not sequential replay disguised by
+/// an async join. The production Sync commit-order lock deliberately serializes the two writers.
+#[tokio::test]
+async fn import_executor_concurrent_duplicate_and_conflicting_batches_resolve_atomically() {
+    for duplicate in [true, false] {
+        with_api_test_app(if duplicate {"import_executor_duplicate"} else {"import_executor_conflict"}, move |app| async move {
+            let fixture = build_vault_router_fixture(&app.pool).await;
+            let vault_id = fixture.main_vault_id.clone();
+            query("CREATE FUNCTION hold_import_insert() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_advisory_xact_lock(hashtext('test-hold-import-insert')); RETURN NEW; END $$")
+                .execute(&app.pool).await.unwrap();
+            query("CREATE TRIGGER hold_import_insert BEFORE INSERT ON item FOR EACH ROW WHEN (NEW.id = 'import-race-shared') EXECUTE FUNCTION hold_import_insert()")
+                .execute(&app.pool).await.unwrap();
+            let mut barrier = app.pool.begin().await.unwrap();
+            query("SELECT pg_advisory_xact_lock(hashtext('test-hold-import-insert'))")
+                .execute(&mut *barrier).await.unwrap();
+            let pool = PgPoolOptions::new().max_connections(3)
+                .connect_with(app.pool.connect_options().as_ref().clone()).await.unwrap();
+            let first_items = vec![import_item("import-race-shared", "login", true, "winner"),
+                import_item("import-race-first", "secure-note", false, "winner-sibling")];
+            let second_items = if duplicate {first_items.clone()} else {vec![
+                import_item("import-race-second", "credit-card", false, "loser-sibling"),
+                import_item("import-race-shared", "identity", false, "loser"),
+            ]};
+            let second_operation = if duplicate {"import-race-first-op"} else {"import-race-second-op"};
+            let spawn = |operation_id: &'static str, items: Vec<Value>| {
+                let pool = pool.clone();
+                let user_id = fixture.owner_user_id.clone();
+                let input = import_executor_input(operation_id, &vault_id, &items);
+                tokio::spawn(async move {super::execute_import_items_operation(&pool, &user_id, input).await})
+            };
+            let first = spawn("import-race-first-op", first_items.clone());
+            wait_for_advisory_waiters(&app.pool, 1).await;
+            let second = spawn(second_operation, second_items.clone());
+            wait_for_advisory_waiters(&app.pool, 2).await;
+            barrier.commit().await.unwrap();
+            let (first_outcome, first_new) = import_resolution_value(first.await.unwrap().unwrap());
+            let (second_outcome, second_new) = import_resolution_value(second.await.unwrap().unwrap());
+            assert!(first_new);
+            assert_eq!(first_outcome["result"], json!({"status": "applied", "vaultId": vault_id, "importedCount": 2}));
+            if duplicate {
+                assert!(!second_new);
+                assert_eq!(second_outcome, first_outcome);
+            } else {
+                assert!(second_new);
+                assert_eq!(second_outcome["result"], json!({"status": "rejected", "code": "item_id_conflict"}));
+                assert_eq!(query_scalar::<_, i64>("SELECT COUNT(*)::bigint FROM item WHERE id = 'import-race-second'")
+                    .fetch_one(&app.pool).await.unwrap(), 0, "the losing batch cannot keep its otherwise valid sibling");
+            }
+            assert_eq!(import_footprint(&app.pool, &fixture.owner_user_id, &vault_id, "import-race-first-op").await,
+                ImportFootprint {items: 2, audit: 1, imported: 1, outcome: 1, resolved: 1});
+            assert_eq!(query_as::<_, (String, String, bool, String)>("SELECT id, category::text, EXISTS (SELECT 1 FROM item_favorite WHERE item_id = item.id), encrypted_data FROM item WHERE vault_id = $1 AND encryption_iv = 'import-iv' ORDER BY id")
+                .bind(&vault_id).fetch_all(&app.pool).await.unwrap(), vec![
+                    ("import-race-first".into(), "secure-note".into(), false, "winner-sibling".into()),
+                    ("import-race-shared".into(), "login".into(), true, "winner".into()),
+                ], "the losing batch cannot alter the winner's category, favorite or ciphertext");
+            let retained = query_as::<_, (String, Vec<u8>, String)>("SELECT operation_id, request_fingerprint, result_status::text FROM operation_outcome WHERE user_id = $1 ORDER BY operation_id")
+                .bind(&fixture.owner_user_id).fetch_all(&app.pool).await.unwrap();
+            assert_eq!(retained.len(), if duplicate {1} else {2});
+            assert_eq!(query_scalar::<_, i64>("SELECT COUNT(*)::bigint FROM sync_event WHERE event_type = 'operation_resolved'")
+                .fetch_one(&app.pool).await.unwrap(), if duplicate {1} else {2});
+            // Later authority cannot change either historical outcome: an applied replay does
+            // not recreate a deleted Item, and a rejected replay cannot seize the freed ID.
+            query("DELETE FROM item WHERE id = 'import-race-shared'").execute(&app.pool).await.unwrap();
+            for (operation_id, items, expected) in [
+                ("import-race-first-op", first_items, first_outcome),
+                (second_operation, second_items, second_outcome),
+            ] {
+                let (replayed, newly_committed) = import_resolution_value(super::execute_import_items_operation(
+                    &app.pool, &fixture.owner_user_id, import_executor_input(operation_id, &vault_id, &items)).await.unwrap());
+                assert!(!newly_committed);
+                assert_eq!(replayed, expected);
+            }
+            assert_eq!(query_scalar::<_, i64>("SELECT COUNT(*)::bigint FROM item WHERE vault_id = $1 AND encryption_iv = 'import-iv'")
+                .bind(&vault_id).fetch_one(&app.pool).await.unwrap(), 1);
+            assert_eq!(query_as::<_, (String, Vec<u8>, String)>("SELECT operation_id, request_fingerprint, result_status::text FROM operation_outcome WHERE user_id = $1 ORDER BY operation_id")
+                .bind(&fixture.owner_user_id).fetch_all(&app.pool).await.unwrap(), retained);
+            pool.close().await;
+        }).await;
+    }
+}
+
+#[tokio::test]
+async fn import_executor_lost_response_is_recovered_after_session_renewal_and_is_user_scoped() {
+    with_api_test_app("import_executor_response_loss", |app| async move {
+        let fixture = build_vault_router_fixture(&app.pool).await;
+        let session = app.issue_session(&fixture.owner_user_id).await;
+        let mut current_token = session.token.clone();
+        let outsider = app.issue_session(&fixture.outsider_user_id).await;
+        let vault_id = &fixture.owner_personal_vault_id;
+        for (case, items, expected_result) in [
+            ("applied", vec![
+                import_item("import-lost-first", "login", true, "first"),
+                import_item("import-lost-second", "credit-card", false, "second"),
+            ], json!({"status": "applied", "vaultId": vault_id, "importedCount": 2})),
+            ("empty", vec![], json!({"status": "applied", "vaultId": vault_id, "importedCount": 0})),
+            ("rejected", vec![import_item(&fixture.active_item_id, "login", false, "conflict")],
+                json!({"status": "rejected", "code": "item_id_conflict"})),
+        ] {
+            let operation_id = format!("import-lost-{case}");
+            // The Server commits, but no caller consumes its response. A later authenticated
+            // lookup must recover the durable semantic answer independently of that response.
+            drop(super::execute_import_items_operation(&app.pool, &fixture.owner_user_id,
+                import_executor_input(&operation_id, vault_id, &items)).await.unwrap());
+            let expected = json!({"kind": "import_items", "operationId": operation_id, "result": expected_result});
+            let footprint = import_footprint(&app.pool, &fixture.owner_user_id, vault_id, &operation_id).await;
+            let refreshed = app.api_json(Method::POST, "/api/v1/sessions/current/refresh", None,
+                authenticated_json_headers(&current_token)).await;
+            assert_eq!(refreshed.status, StatusCode::OK, "{}", refreshed.body);
+            let renewed_token = refreshed.body["token"].as_str().expect("renewed Session token");
+            assert_ne!(renewed_token, current_token, "the lookup must use an actually renewed credential");
+            current_token = renewed_token.to_owned();
+            let lookup = app.api_json(Method::GET, &format!("/api/v1/operations/{operation_id}"), None,
+                authenticated_json_headers(renewed_token)).await;
+            lookup.assert_contract_status();
+            assert_eq!(lookup.body, expected);
+            let replay = app.api_json(Method::POST, &format!("/api/v1/vaults/{vault_id}/item-imports"),
+                Some(json!({ "vaultKeyVersion": 1,"items": items})), idempotency_headers(renewed_token, &operation_id)).await;
+            replay.assert_contract_status();
+            assert_eq!(replay.body, expected);
+            assert_eq!(import_footprint(&app.pool, &fixture.owner_user_id, vault_id, &operation_id).await, footprint);
+            if items.len() > 1 {
+                let mut reordered = items.clone();
+                reordered.reverse();
+                let changed = app.api_json(Method::POST, &format!("/api/v1/vaults/{vault_id}/item-imports"),
+                    Some(json!({ "vaultKeyVersion": 1,"items": reordered})), idempotency_headers(renewed_token, &operation_id)).await;
+                assert_eq!(changed.status, StatusCode::UNPROCESSABLE_ENTITY);
+                assert_eq!(changed.body["code"], json!("OPERATION_ID_REUSED"), "ordered Import bytes cannot change on replay");
+                assert_eq!(import_footprint(&app.pool, &fixture.owner_user_id, vault_id, &operation_id).await, footprint);
+            }
+            let isolated = app.api_json(Method::GET, &format!("/api/v1/operations/{operation_id}"), None,
+                authenticated_json_headers(&outsider.token)).await;
+            assert_eq!(isolated.status, StatusCode::NOT_FOUND);
+            assert_eq!(isolated.body["code"], json!("OPERATION_OUTCOME_NOT_FOUND"));
+            // The same identity belongs to an independent Operation for another User. Their
+            // retained access rejection cannot replace or reveal the original User's answer.
+            let outsider_result = app.api_json(Method::POST, &format!("/api/v1/vaults/{vault_id}/item-imports"),
+                Some(json!({ "vaultKeyVersion": 1,"items": items})), idempotency_headers(&outsider.token, &operation_id)).await;
+            outsider_result.assert_contract_status();
+            assert_eq!(outsider_result.body["result"], json!({"status": "rejected", "code": "vault_access_denied"}));
+            let owner_again = app.api_json(Method::GET, &format!("/api/v1/operations/{operation_id}"), None,
+                authenticated_json_headers(renewed_token)).await;
+            assert_eq!(owner_again.body, expected);
+            assert_eq!(query_scalar::<_, i64>("SELECT COUNT(*)::bigint FROM operation_outcome WHERE operation_id = $1")
+                .bind(&operation_id).fetch_one(&app.pool).await.unwrap(), 2);
+        }
+    }).await;
 }

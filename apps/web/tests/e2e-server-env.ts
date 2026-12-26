@@ -12,14 +12,8 @@
  *
  * With production defaults the suite trips its own limits partway through and
  * later tests fail with "Too many requests", which reads like a product bug:
- *   - RATE_LIMIT_SIGNUP_VERIFY_REQUEST (5/hour, enforced per email AND per IP)
- *     runs out after the 5th signup in the run.
  *   - RATE_LIMIT_SIGNUP_IP (10/hour) and RATE_LIMIT_LOGIN_IP (20/15min) run out
- *     shortly after.
- *   - RATE_LIMIT_SIGNUP_VERIFY_MAX is a *lifetime* failure counter keyed on the
- *     email hash that a fresh code request deliberately does not reset, so a
- *     spec that ever submits a wrong code would poison that address until the
- *     lockout expires.
+ *     early in the run.
  *
  * These are the same `RATE_LIMIT_*` variables the server already reads, set
  * only for the process Playwright spawns. Nothing here is a new server code
@@ -41,24 +35,15 @@ export const E2E_SERVER_RATE_LIMITS: Record<string, string> = {
 	RATE_LIMIT_SIGNUP_IP: "2000", // default 10 per hour
 	RATE_LIMIT_AUTH_IP: "2000", // default 30 per 15 min (generic auth endpoints)
 	RATE_LIMIT_ACCOUNT_MUTATION: "2000", // default 5 per hour per user and operation
+	RATE_LIMIT_KEY_ROTATION: "2000", // default 100 per hour per user
 	RATE_LIMIT_DEVICE_REVOKE: "2000", // default 10 per 15 min per authenticated device
 	RATE_LIMIT_DEVICE_RENAME: "2000", // default 30 per 15 min per authenticated device
-
-	// Signup verification code requests: 5/hour per email *and* per IP by
-	// default; the per-IP half is what breaks the suite first.
-	RATE_LIMIT_SIGNUP_VERIFY_REQUEST: "2000",
 
 	// Per-email windows: kept small-ish, emails are unique per run.
 	RATE_LIMIT_LOGIN_EMAIL: "200", // default 10 per 15 min
 	RATE_LIMIT_SIGNUP_EMAIL: "50", // default 5 per hour
 
-	// Lifetime wrong-code counter + lockout. Raised, and the lockout shortened
-	// to the minimum so that a spec which deliberately submits a bad code
-	// recovers inside the same run instead of poisoning the address for 15 min.
-	RATE_LIMIT_SIGNUP_VERIFY_MAX: "500", // default 10 (lifetime, survives re-request)
-	RATE_LIMIT_SIGNUP_VERIFY_LOCK_MINUTES: "1", // default 15
-
-	// Account recovery, same shape as signup: the request limit is enforced per
+	// Account recovery: the request limit is enforced per
 	// email *and* per IP, so with CI `retries` a twice-retried recovery spec
 	// exhausts the per-IP hour budget and fails with "Too many requests",
 	// masking whatever went wrong the first time. The lockouts are shortened so

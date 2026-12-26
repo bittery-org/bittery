@@ -1,0 +1,171 @@
+//! A Member stops belonging to a Team, by leaving or by being removed.
+use serde_json::json;
+use sqlx::{query, query_as, query_scalar, PgPool, Postgres, Transaction};
+
+use super::account_lock;
+use super::service::{
+    assert_in_team, create_personal_team_for_user, ensure_team_admin, withdraw_invitations,
+};
+use crate::{
+    db::{
+        enums::{SyncEventType, TeamRole, TeamType},
+        events::{begin_sync_event_transaction, insert_audit_event, insert_sync_event_for_vaults},
+    },
+    domains::{
+        sessions::control::{end_sessions, sign_out_devices, SignedOutBecause},
+        vaults::departure::end_vault_access,
+    },
+    error::AppError,
+    shared::transaction::database_error,
+};
+
+pub(crate) struct RemoveTeamMemberInput {
+    pub team_id: String,
+    pub user_id: String,
+    /// The person can no longer sign in at all. Nothing is deleted.
+    pub locks_account: bool,
+}
+
+/// Ends a Team membership in one transaction and returns the Vaults that are now due for a new key, as far
+/// as the actor may hear of them.
+/// Removing yourself is leaving.
+pub(crate) async fn remove_team_member(
+    pool: &PgPool,
+    actor_id: &str,
+    input: RemoveTeamMemberInput,
+) -> Result<Vec<String>, AppError> {
+    let RemoveTeamMemberInput {
+        team_id,
+        user_id,
+        locks_account,
+    } = input;
+    let leaving = actor_id == user_id;
+    let mut transaction = begin_sync_event_transaction(pool)
+        .await
+        .map_err(|error| database_error(error, "Failed to start Team departure"))?;
+
+    let actor_role = assert_in_team(&mut *transaction, actor_id, &team_id).await?;
+    // Held from here on, so that every Session made at this moment ends below with the others.
+    let (name, role, team_type): (String, TeamRole, TeamType) = query_as(
+        "SELECT u.name, u.role, t.type FROM \"user\" u JOIN team t ON t.id = u.team_id WHERE u.id = $1 AND t.id = $2 FOR UPDATE OF u",
+    )
+    .bind(&user_id)
+    .bind(&team_id)
+    .fetch_optional(&mut *transaction)
+    .await
+    .map_err(|error| database_error(error, "Failed to load Team member"))?
+    .ok_or_else(|| AppError::not_found("Member not found"))?;
+    if team_type == TeamType::Personal {
+        return Err(AppError::bad_request("A personal team cannot be left"));
+    }
+    if !leaving {
+        ensure_team_admin(actor_role)?;
+    }
+    if role == TeamRole::Owner {
+        return Err(AppError::forbidden(
+            "The team owner cannot leave or be removed",
+        ));
+    }
+
+    if locks_account {
+        // First, so that a sign-in at this moment is over before its Session ends below.
+        account_lock::lock(&mut transaction, &team_id, actor_id, &user_id).await?;
+    }
+
+    let shared: Vec<String> = query_scalar(
+        "SELECT v.id FROM vault v JOIN vault_key vk ON vk.vault_id = v.id WHERE v.team_id = $1 AND vk.user_id = $2 AND EXISTS(SELECT 1 FROM vault_key other WHERE other.vault_id = v.id AND other.user_id <> $2) ORDER BY v.id",
+    )
+    .bind(&team_id)
+    .bind(&user_id)
+    .fetch_all(&mut *transaction)
+    .await
+    .map_err(|error| database_error(error, "Failed to load shared Vaults"))?;
+    end_vault_access(&mut transaction, actor_id, &user_id, &shared).await?;
+    take_own_vaults_along(&mut transaction, &team_id, &user_id).await?;
+    withdraw_invitations(&mut transaction, &team_id, &user_id).await?;
+    query("DELETE FROM vault_access_waiting WHERE user_id = $1")
+        .bind(&user_id)
+        .execute(&mut *transaction)
+        .await
+        .map_err(|error| database_error(error, "Failed to settle waiting Vaults"))?;
+    // Whoever leaves keeps what their devices have until they sign in again. Whoever is removed does not.
+    if leaving {
+        end_sessions(&mut transaction, &user_id, None).await?;
+    } else {
+        let reason = SignedOutBecause::RemovedFromTeam;
+        sign_out_devices(&mut *transaction, &user_id, None, reason).await?;
+    }
+    create_personal_team_for_user(&mut transaction, &user_id, &name).await?;
+    insert_audit_event(
+        &mut *transaction,
+        actor_id,
+        "team_member_removed",
+        "user",
+        &user_id,
+        Some(json!({
+            "teamId": team_id,
+            "reason": if leaving { "voluntary_leave" } else { "administrative_removal" },
+        })),
+    )
+    .await?;
+    let shown = query_scalar("SELECT id FROM unnest($1::text[]) AS id WHERE stays_with($2, id)")
+        .bind(&shared)
+        .bind(actor_id)
+        .fetch_all(&mut *transaction)
+        .await
+        .map_err(|error| database_error(error, "Failed to load shared Vaults"))?;
+    transaction
+        .commit()
+        .await
+        .map_err(|error| database_error(error, "Failed to commit Team departure"))?;
+
+    Ok(shown)
+}
+
+/// A personal Team ends when its owner joins another one. Their Vaults stay theirs.
+pub(super) async fn end_personal_team(
+    transaction: &mut Transaction<'_, Postgres>,
+    team_id: &str,
+    user_id: &str,
+) -> Result<(), AppError> {
+    take_own_vaults_along(transaction, team_id, user_id).await?;
+    query("UPDATE \"user\" SET team_id = NULL WHERE id = $1")
+        .bind(user_id)
+        .execute(&mut **transaction)
+        .await
+        .map_err(|error| database_error(error, "Failed to leave the personal Team"))?;
+    query("DELETE FROM team WHERE id = $1 AND type = 'personal'")
+        .bind(team_id)
+        .execute(&mut **transaction)
+        .await
+        .map_err(|error| database_error(error, "Failed to end the personal Team"))?;
+    Ok(())
+}
+
+/// A Vault that nobody else can open leaves the Team together with its owner.
+async fn take_own_vaults_along(
+    transaction: &mut Transaction<'_, Postgres>,
+    team_id: &str,
+    user_id: &str,
+) -> Result<(), AppError> {
+    let taken: Vec<String> = query_scalar(
+        "UPDATE vault SET type = 'personal', team_id = NULL, updated_at = now() WHERE team_id = $1 AND id IN (SELECT vault_id FROM vault_key WHERE user_id = $2) RETURNING id",
+    )
+    .bind(team_id)
+    .bind(user_id)
+    .fetch_all(&mut **transaction)
+    .await
+    .map_err(|error| database_error(error, "Failed to detach Vaults from the Team"))?;
+    insert_sync_event_for_vaults(
+        transaction,
+        SyncEventType::VaultUpdated,
+        None,
+        &taken,
+        user_id,
+    )
+    .await
+}
+
+#[cfg(test)]
+#[path = "departure_tests.rs"]
+mod tests;

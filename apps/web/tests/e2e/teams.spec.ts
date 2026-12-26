@@ -3,49 +3,57 @@ import { nanoid } from "nanoid";
 import {
 	expect,
 	generateTestUser,
+	openInvitedSignup,
 	signIn,
 	signUp,
+	signUpFromInvite,
 	type TestUser,
 	test,
-	waitForAppReady,
 } from "../fixtures/auth";
-import { activateTeamPlan } from "../fixtures/billing";
 import { uiText } from "../fixtures/messages";
+import { PAGE_NAMED_PICTURE, PNG_PICTURE } from "../fixtures/pictures";
 import {
+	invitationRow,
 	inviteMember,
+	leaveTeam,
 	memberRow,
 	openInviteLink,
+	openPerson,
 	openTeamPage,
-	openTeamTab,
-	signUpFromInvite,
+	personRow,
+	withdrawInvitation,
 } from "../fixtures/team";
 import {
+	attachFile,
+	closeVaultMembers,
 	createItem,
 	createVault,
+	fileButton,
 	gotoRoute,
+	itemCard,
 	itemRow,
 	openItem,
+	openSetting,
 	openVault,
+	openVaultMembers,
+	reloadRoute,
+	returnToTab,
+	settingsPage,
 	toastWithText,
 	VAULT_READY_TIMEOUT_MS,
 } from "../fixtures/vault";
 
 /**
  * Teams end to end: the team a signup creates, its invitations, Vault-only
- * member removal, and the two ways a member stops being one - removed by an
- * owner, or leaving - all driving key rotation on the real client.
+ * member removal, and the three ways a member stops being one - removed by an
+ * owner, leaving, or deleting the account - with the new Vault key that follows.
  *
- * The owner signs up once for the whole file, on a throwaway context, and its
- * team is put on an active Team plan (see `../fixtures/billing`) because
- * `assert_team_management_entitlement` refuses every invitation on Free.
+ * The owner signs up once for the whole file, on a throwaway context.
  *
- * Four tests below pay for a *second* signup each, and there is no way around
- * it: `send_invitation` refuses any address whose user already has a `team_id`
- * and every signup creates a team, so a second team member can only ever be
- * minted by signing up through the invitation link. Removing a member and
- * leaving a team each consume that member permanently (both hand them a fresh
- * personal team), and the pending-invitation surface needs an account that
- * signed up *outside* the invitation - so the four cannot share one account.
+ * Four tests below pay for further signups. Removing a member and leaving a team each
+ * consume that member for good (both hand them a fresh personal team), and the
+ * pending-invitation surface needs an account of another team - so the four cannot share
+ * one account.
  */
 
 // Every test accumulates members, vaults and invitations on the one owner team,
@@ -73,33 +81,19 @@ test.beforeAll(async ({ browser }) => {
 	test.setTimeout(300000);
 	const context = await browser.newContext();
 	try {
-		// The Team plan's signup step is the product's only "create a team" form:
-		// it is what names the team the new account owns.
-		owner = await signUp(await context.newPage(), generateTestUser(), {
-			plan: "team",
-		});
+		const ownerPage = await context.newPage();
+		owner = await signUp(ownerPage, generateTestUser());
 	} finally {
 		await context.close();
 	}
-	activateTeamPlan(owner.email);
 });
 
 /**
  * A shared vault for a team member to be added to.
  */
 async function createSharedVault(page: Page): Promise<string> {
-	const vaultId = await createVault(page, `Team vault ${nanoid(6)}`);
-
-	await page.getByTestId("vault-menu-button").click();
-	await page.getByTestId("make-shared-button").click();
-	await page.getByTestId("make-shared-confirm-button").click();
-	await expect(
-		toastWithText(
-			page,
-			uiText("vaults_detail_toast_convert_to_shared_success"),
-		),
-	).toBeVisible();
-	return vaultId;
+	// Exercise sharing independently of the separate personal-to-team conversion flow.
+	return createVault(page, `Team vault ${nanoid(6)}`, { type: "team" });
 }
 
 /** Add a login and optionally an Attachment, exercising both rotation manifests. */
@@ -117,26 +111,7 @@ async function populateSharedVault(
 
 	if (attachmentName) {
 		const attachmentContents = `rotation attachment ${nanoid(12)}`;
-		const pane = page.getByTestId("item-detail-pane");
-		await pane.locator('input[type="file"]').setInputFiles({
-			name: attachmentName,
-			mimeType: "text/plain",
-			buffer: Buffer.from(attachmentContents),
-		});
-		await pane
-			.getByRole("button", {
-				name: uiText("vaults_detail_items_attachments_action_upload"),
-			})
-			.click();
-		await expect(
-			toastWithText(
-				page,
-				uiText("vaults_detail_items_attachments_toast_uploaded"),
-			),
-		).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
-		await expect(pane.getByText(attachmentName, { exact: true })).toBeVisible({
-			timeout: VAULT_READY_TIMEOUT_MS,
-		});
+		await attachFile(page, attachmentName, Buffer.from(attachmentContents));
 		return { itemTitle, attachmentContents };
 	}
 
@@ -175,11 +150,7 @@ async function expectAttachmentDownload(
 			};
 		});
 	});
-	const downloadButton = page
-		.getByTestId("item-detail-pane")
-		.getByRole("button", {
-			name: uiText("vaults_detail_items_attachments_action_download"),
-		});
+	const downloadButton = fileButton(page, attachmentName);
 	await expect(downloadButton).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 	await downloadButton.click();
 	let timeout: ReturnType<typeof setTimeout> | undefined;
@@ -201,50 +172,56 @@ async function expectAttachmentDownload(
 	expect(Buffer.from(result.bytes).toString("utf8")).toBe(expectedContents);
 }
 
-/** Open the members dialog of the vault the page is showing. */
-async function openVaultMembers(page: Page) {
-	await page.getByTestId("vault-menu-button").click();
-	await page
-		.getByRole("menuitem", {
-			name: uiText("vaults_detail_tab_members"),
-			exact: true,
-		})
+/** Grant a team member access to the vault the members dialog belongs to. */
+async function addVaultMember(
+	page: Page,
+	email: string,
+	membersAfter = 2,
+): Promise<void> {
+	const membersDialog = await openVaultMembers(page);
+	const missing = membersDialog.locator(
+		`[data-testid="missing-member"][data-member-email="${email}"]`,
+	);
+	await expect(missing).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+	await missing
+		.getByRole("button", { name: uiText("members_add"), exact: true })
 		.click();
-	const dialog = page.getByRole("dialog", {
-		name: uiText("vaults_nav_members_dialog_title"),
+	await expect(memberRow(page, email)).toBeVisible({
+		timeout: VAULT_READY_TIMEOUT_MS,
 	});
-	await expect(dialog).toBeVisible();
-	return dialog;
+	await expect(membersDialog.getByTestId("member-row")).toHaveCount(
+		membersAfter,
+		{
+			timeout: VAULT_READY_TIMEOUT_MS,
+		},
+	);
 }
 
-/** Grant a team member access to the vault the members dialog belongs to. */
-async function addVaultMember(page: Page, email: string): Promise<void> {
-	const membersDialog = await openVaultMembers(page);
-	await membersDialog
-		.getByRole("button", { name: uiText("vaults_add_member_dialog_trigger") })
-		.click();
-	const addDialog = page.getByRole("dialog", {
-		name: uiText("vaults_add_member_dialog_title"),
-	});
-	await expect(addDialog.getByText(email)).toBeVisible({
+/** The Vault on the page is due for a new key, or it is not. */
+async function expectKeyDue(page: Page, due: boolean): Promise<void> {
+	await expect(page.getByTestId("vault-key-notice")).toHaveCount(due ? 1 : 0, {
 		timeout: VAULT_READY_TIMEOUT_MS,
 	});
-	await addDialog
-		.getByText(email, { exact: true })
-		.locator("xpath=../..")
-		.getByRole("button", {
-			name: uiText("vaults_add_member_dialog_action_add"),
-			exact: true,
-		})
+}
+
+/** Replace the key of the Vault on the page. */
+async function replaceVaultKey(page: Page): Promise<void> {
+	await page
+		.getByTestId("vault-key-notice")
+		.getByRole("button", { name: uiText("vault_key_notice_action_replace") })
 		.click();
 	await expect(
-		toastWithText(page, uiText("vaults_add_member_dialog_toast_member_added")),
-	).toBeVisible();
-	await page.keyboard.press("Escape");
-	await expect(addDialog).toBeHidden();
-	await expect(membersDialog.getByTestId("member-row")).toHaveCount(2, {
-		timeout: VAULT_READY_TIMEOUT_MS,
-	});
+		toastWithText(page, uiText("vault_key_notice_toast_replaced")),
+	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+	await expectKeyDue(page, false);
+}
+
+async function deleteAccount(page: Page, user: TestUser): Promise<void> {
+	await gotoRoute(page, "/settings", settingsPage(page));
+	const card = await openSetting(page, "delete");
+	await card.locator("#delete-password").fill(user.password);
+	await card.getByTestId("delete-account-confirm").click();
+	await page.waitForURL("**/login", { timeout: VAULT_READY_TIMEOUT_MS });
 }
 
 /** Sign a second account up through an invitation and hand back its page. */
@@ -266,108 +243,130 @@ async function joinTeamThroughInvite(
 	return { invitee, memberPage, close: () => context.close() };
 }
 
-test("the Team plan signup names the team the new account owns", async ({
+test("the Team page shows its owner, and says that nobody else is here", async ({
 	page,
 }) => {
 	test.setTimeout(TEST_BUDGET_MS);
 	await signIn(page, owner);
 	await openTeamPage(page);
 
-	await expect(
-		page.getByRole("heading", { name: owner.organizationName }),
-	).toBeVisible();
-	await expect(
-		page.getByText(
-			uiText("team_page_hero_member_count_created_by_single", {
-				count: 1,
-				ownerName: owner.name,
-			}),
-		),
-	).toBeVisible();
-	// A solo team is still a team: one member, and that member is the owner.
-	await expect(page.getByTestId("member-row")).toHaveCount(1);
-	const row = memberRow(page, owner.email);
-	await expect(row).toContainText(owner.name);
-	await expect(row).toContainText(uiText("team_members_badge_you"));
+	await expect(page.getByTestId("person-row")).toHaveCount(1);
+	const row = personRow(page, owner.email);
+	await expect(row).toContainText(`${owner.name} ${uiText("members_me")}`);
 	await expect(row).toContainText(uiText("team_role_owner"));
 	await expect(
-		page.getByRole("button", { name: uiText("team_invite_dialog_trigger") }),
+		page.getByRole("heading", { name: uiText("team_alone") }),
 	).toBeVisible();
+	await expect(page.getByTestId("invite-button")).toHaveCount(1);
+	await expect(page.getByTestId("invitation-row")).toHaveCount(0);
 
-	await openTeamTab(page, "team_page_tab_invitations");
-	await expect(
-		page.getByText(uiText("team_invitations_empty_title")),
-	).toBeVisible();
+	// The owner cannot leave, so nothing offers it.
+	await openPerson(page, owner.email);
+	await expect(page.getByTestId("leave-team")).toHaveCount(0);
 });
 
-test("an invitation can be resent for a fresh link and then cancelled", async ({
+test("the owner sets and removes the picture of the Team", async ({ page }) => {
+	test.setTimeout(TEST_BUDGET_MS);
+	await signIn(page, owner);
+	await openTeamPage(page);
+	const row = page.getByTestId("team-row");
+	const card = page.getByTestId("team-card");
+	const input = page.getByTestId("team-picture-input");
+	const saved = toastWithText(page, uiText("team_saved"));
+	const save = card.getByRole("button", { name: uiText("save") });
+	await expect(row).toContainText(owner.organizationName);
+	await expect(row.locator("img")).toHaveCount(0);
+
+	// What only has the name of a picture is refused by the Server, and the form stays.
+	await row.getByRole("button").first().click();
+	await input.setInputFiles(PAGE_NAMED_PICTURE);
+	await save.click();
+	await expect(
+		toastWithText(page, uiText("error_image_refused")),
+	).toBeVisible();
+	await expect(card).toBeVisible();
+
+	await card.getByRole("button", { name: uiText("picture_remove") }).click();
+	await input.setInputFiles(PNG_PICTURE);
+	await save.click();
+	await expect(saved).toBeVisible();
+	await expect(card).toBeHidden();
+	await expect(row.locator("img")).toHaveCount(1);
+
+	await row.getByRole("button").first().click();
+	await card.getByRole("button", { name: uiText("picture_remove") }).click();
+	await save.click();
+	await expect(card).toBeHidden();
+	await expect(row.locator("img")).toHaveCount(0);
+});
+
+test("whoever has the link of an invitation declines it without an Account", async ({
 	page,
 	browser,
 }) => {
 	test.setTimeout(TEST_BUDGET_MS);
 	await signIn(page, owner);
 	await openTeamPage(page);
+	const email = inviteeAddress();
+	const link = await inviteMember(page, email, "member");
+	expect(link).toMatch(/\/open#[a-z2-9-]{24}\/[\w-]{32}$/);
+	const invitation = invitationRow(page, email);
+	await expect(invitation).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+	await expect(invitation).toContainText(uiText("team_role_member"));
+
+	const stranger = await browser.newContext();
+	try {
+		const view = await stranger.newPage();
+		const paths: string[] = [];
+		view.on("request", (request) => paths.push(request.url()));
+		const decline = view.getByRole("button", {
+			name: uiText("invite_decline"),
+		});
+		await openInviteLink(view, link, decline);
+		await decline.click();
+		await expect(
+			view.getByRole("heading", { name: uiText("invite_declined_title") }),
+		).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+		// A browser never sends what stands behind the `#`, and Bittery puts it into no path.
+		const token = new URL(link).hash.slice(1);
+		expect(paths.filter((url) => url.split("#")[0]?.includes(token))).toEqual(
+			[],
+		);
+	} finally {
+		await stranger.close();
+	}
+	await returnToTab(page);
+	await expect(invitation).toContainText(uiText("invitation_declined"), {
+		timeout: VAULT_READY_TIMEOUT_MS,
+	});
+	// The tests below share this Team and expect only their own invitations.
+	await invitation.getByTestId("invitation-withdraw").click();
+	await expect(invitation).toHaveCount(0, { timeout: VAULT_READY_TIMEOUT_MS });
+});
+
+test("an invitation can have a fresh link and is then withdrawn", async ({
+	page,
+	browser,
+	context,
+}) => {
+	test.setTimeout(TEST_BUDGET_MS);
+	await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+	await signIn(page, owner);
+	await openTeamPage(page);
 
 	const inviteeEmail = inviteeAddress();
 	const firstLink = await inviteMember(page, inviteeEmail, "admin");
+	const invitation = invitationRow(page, inviteeEmail);
+	await expect(invitation).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+	await expect(invitation).toContainText(uiText("team_role_admin"));
 
-	// Reloaded because the invitation list was already fetched when the page
-	// loaded and `invalidateTeam` never matches it - see the product bug
-	// reported for this step.
-	await openTeamPage(page);
-	await openTeamTab(page, "team_page_tab_invitations");
-	// Scoped to the open tab panel: the sidebar has its own "Admin" link, and the
-	// tab heading reads "Pending Invitations".
-	const invitations = page.getByRole("tabpanel");
-	await expect(invitations.getByText(inviteeEmail)).toBeVisible({
-		timeout: VAULT_READY_TIMEOUT_MS,
-	});
+	// A new link rotates the token, so it is a different URL and the old one no longer resolves.
+	await invitation.getByTestId("invitation-new-link").click();
 	await expect(
-		invitations.getByText(uiText("team_invitations_status_pending"), {
-			exact: true,
-		}),
+		toastWithText(page, uiText("invitation_new_link_copied")),
 	).toBeVisible();
-	await expect(
-		invitations.getByText(uiText("team_role_admin"), { exact: true }),
-	).toBeVisible();
-
-	// A signed-in visitor gets the accept/decline screen, not a signup form.
-	await openInviteLink(
-		page,
-		firstLink,
-		page.getByRole("heading", { name: uiText("auth_invite_header_title") }),
-	);
-	await expect(page.getByText(owner.organizationName).first()).toBeVisible();
-	await expect(
-		page.getByRole("button", { name: uiText("auth_invite_action_accept") }),
-	).toBeVisible();
-	await expect(
-		page.getByRole("button", { name: uiText("auth_invite_action_decline") }),
-	).toBeVisible();
-
-	await openTeamPage(page);
-	await openTeamTab(page, "team_page_tab_invitations");
-	await page
-		.getByRole("button", { name: uiText("team_invitations_action_resend") })
-		.click();
-	await expect(
-		toastWithText(page, uiText("team_invitations_toast_resent")),
-	).toBeVisible();
-	await expect(
-		page.getByText(uiText("team_invitations_resend_link_title")),
-	).toBeVisible();
-
-	// Resending rotates the token, so the new link is a different URL and the
-	// old one no longer resolves to anything.
-	// The new link sits in the paragraph right after the hint; neither carries a
-	// testid, and the hint is the only text that anchors the block.
-	const secondLink = (
-		await page
-			.locator("p")
-			.filter({ hasText: uiText("team_invitations_resend_link_hint") })
-			.locator("xpath=following-sibling::p[1]")
-			.innerText()
-	).trim();
+	const secondLink = await page.evaluate(() => navigator.clipboard.readText());
+	expect(secondLink).toMatch(/\/open#[a-z2-9-]{24}\/[\w-]{32}$/);
 	expect(secondLink).not.toBe(firstLink);
 
 	const stale = await browser.newContext();
@@ -377,31 +376,17 @@ test("an invitation can be resent for a fresh link and then cancelled", async ({
 			view,
 			firstLink,
 			view.getByRole("heading", {
-				name: uiText("auth_invite_not_found_title"),
+				name: uiText("invite_gone_title"),
 			}),
 		);
 		// The replacement link is live and offers a signed-out visitor a signup.
-		await openInviteLink(view, secondLink, view.getByTestId("signup-form"));
-		await expect(view.getByTestId("signup-form").locator("#email")).toHaveValue(
-			inviteeEmail,
-		);
+		await openInvitedSignup(view, secondLink);
+		await expect(view.getByText(inviteeEmail)).toBeVisible();
 	} finally {
 		await stale.close();
 	}
 
-	await page
-		.getByRole("button", { name: uiText("team_invitations_action_cancel") })
-		.click();
-	await expect(
-		toastWithText(page, uiText("team_invitations_toast_cancelled")),
-	).toBeVisible();
-
-	// Reloading also verifies that cancellation survived beyond the query cache.
-	await openTeamPage(page);
-	await openTeamTab(page, "team_page_tab_invitations");
-	await expect(
-		page.getByText(uiText("team_invitations_empty_title")),
-	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+	await withdrawInvitation(page, inviteeEmail);
 
 	const cancelled = await browser.newContext();
 	try {
@@ -410,7 +395,7 @@ test("an invitation can be resent for a fresh link and then cancelled", async ({
 			view,
 			secondLink,
 			view.getByRole("heading", {
-				name: uiText("auth_invite_not_found_title"),
+				name: uiText("invite_gone_title"),
 			}),
 		);
 	} finally {
@@ -418,7 +403,7 @@ test("an invitation can be resent for a fresh link and then cancelled", async ({
 	}
 });
 
-test("removing a Vault member rotates its Item and Attachment keys", async ({
+test("removing a Vault member ends access and replaces the key", async ({
 	page,
 	browser,
 }) => {
@@ -439,14 +424,12 @@ test("removing a Vault member rotates its Item and Attachment keys", async ({
 	try {
 		await openVault(page, vaultId);
 		await addVaultMember(page, joined.invitee.email);
-		await page.keyboard.press("Escape");
+		await closeVaultMembers(page);
 
 		// Establish that the member can decrypt the Vault's Item before the owner
 		// removes only this Vault grant. The owner's successful upload above and
 		// exact download below cover the Attachment ciphertext on both sides of the
 		// rotation.
-		await joined.memberPage.reload();
-		await waitForAppReady(joined.memberPage);
 		await openVault(joined.memberPage, vaultId);
 		await openItem(joined.memberPage, itemTitle);
 		await expect(
@@ -461,54 +444,50 @@ test("removing a Vault member rotates its Item and Attachment keys", async ({
 		await openVault(page, vaultId);
 		const membersDialog = await openVaultMembers(page);
 		await memberRow(page, joined.invitee.email)
-			.getByRole("button", {
-				name: uiText("vaults_member_list_remove_dialog_title"),
-			})
+			.getByTestId("member-role")
 			.click();
-		const confirm = page.getByRole("alertdialog");
+		await page.getByTestId("member-remove").click();
+		const confirm = page.getByTestId("remove-member-question");
+		const name = joined.invitee.name.split(" ")[0] ?? "";
+		// It ends at once, but whoever could read a password may still know it.
+		await expect(confirm).toContainText(uiText("members_remove_at_once"));
 		await expect(confirm).toContainText(
-			uiText("vaults_member_list_remove_dialog_description", {
-				name: joined.invitee.name,
-			}),
-		);
-		await expect(confirm).toContainText(
-			uiText("vaults_member_list_remove_dialog_rotation_notice"),
+			uiText("members_could_see_one", { name }),
 		);
 		await confirm
-			.getByRole("button", {
-				name: uiText("vaults_member_list_remove_dialog_action_confirm"),
-			})
+			.getByRole("button", { name: uiText("members_remove", { name }) })
 			.click();
-		await expect(
-			toastWithText(page, uiText("vaults_member_list_toast_member_removed")),
-		).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+		await expect(confirm).toBeHidden({ timeout: VAULT_READY_TIMEOUT_MS });
 		await expect(membersDialog.getByTestId("member-row")).toHaveCount(1, {
 			timeout: VAULT_READY_TIMEOUT_MS,
 		});
-		await page.keyboard.press("Escape");
+		await closeVaultMembers(page);
 
-		// Reloading discards every in-memory query result, so these assertions prove
-		// the server-committed key and Attachment envelope survive a fresh client.
-		await page.reload();
-		await waitForAppReady(page);
-		await openVault(page, vaultId);
+		// A new document discards everything in memory, so these assertions prove that
+		// the new key and Attachment envelope on the Server open the content.
+		await reloadRoute(
+			page,
+			`/vaults/${vaultId}`,
+			owner.password,
+			page.getByTestId("vault-detail-list"),
+		);
+		await expectKeyDue(page, false);
 		await openItem(page, itemTitle);
 		await expectAttachmentDownload(page, attachmentName, attachmentContents);
 
 		// Vault-only removal keeps team membership but evicts the inaccessible
 		// Vault from the removed member's authoritative client state.
-		await joined.memberPage.reload();
-		await waitForAppReady(joined.memberPage);
-		await gotoRoute(
+		await reloadRoute(
 			joined.memberPage,
 			"/vaults",
+			joined.invitee.password,
 			joined.memberPage.getByTestId("new-vault-button"),
 		);
 		await expect(
 			joined.memberPage.locator(`a[href="/vaults/${vaultId}"]`),
 		).toHaveCount(0);
 		await openTeamPage(joined.memberPage);
-		await expect(memberRow(joined.memberPage, owner.email)).toBeVisible({
+		await expect(personRow(joined.memberPage, owner.email)).toBeVisible({
 			timeout: VAULT_READY_TIMEOUT_MS,
 		});
 	} finally {
@@ -516,7 +495,7 @@ test("removing a Vault member rotates its Item and Attachment keys", async ({
 	}
 });
 
-test("member departure rotates multiple shared vaults and an attachment", async ({
+test("removing a Team member replaces the keys of every shared Vault", async ({
 	page,
 	browser,
 }) => {
@@ -540,47 +519,49 @@ test("member departure rotates multiple shared vaults and an attachment", async 
 
 	const joined = await joinTeamThroughInvite(page, browser);
 	try {
-		// The invitation is accepted during signup, so the member lands on /team.
-		await expect(joined.memberPage).toHaveURL(/\/team$/);
-		await expect(memberRow(joined.memberPage, owner.email)).toBeVisible({
+		// The invitation is accepted during signup, so the member is in the Team already.
+		await openTeamPage(joined.memberPage);
+		await expect(personRow(joined.memberPage, owner.email)).toBeVisible({
 			timeout: VAULT_READY_TIMEOUT_MS,
 		});
 
-		await openTeamPage(page);
-		await expect(memberRow(page, owner.email)).toBeVisible({
-			timeout: VAULT_READY_TIMEOUT_MS,
-		});
-		const row = memberRow(page, joined.invitee.email);
+		// The Team page was open all the time, and shows the new Member to a person who comes back.
+		const row = personRow(page, joined.invitee.email);
+		await expect(row).toHaveCount(0);
+		await returnToTab(page);
+		await expect(row).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 		await expect(row).toContainText(joined.invitee.name);
-		await expect(row).toContainText(uiText("team_role_member"));
+
+		// A Member becomes an admin of the Team and a Member again.
+		const card = await openPerson(page, joined.invitee.email);
+		for (const role of ["team_role_admin", "team_role_member"] as const) {
+			const choice = card.getByRole("radio", { name: uiText(role) });
+			await choice.click();
+			await expect(choice).toBeChecked({ timeout: VAULT_READY_TIMEOUT_MS });
+		}
 
 		await openVault(page, firstVaultId);
 		await addVaultMember(page, joined.invitee.email);
 
-		// Vault roles are the only roles the product lets an owner change.
 		const vaultRow = memberRow(page, joined.invitee.email);
-		const roleSelect = vaultRow.getByTestId("member-role-select");
-		await expect(roleSelect).toContainText(uiText("vaults_common_role_member"));
-		await roleSelect.click();
+		const role = vaultRow.getByTestId("member-role");
+		await expect(role).toContainText(uiText("vaults_common_role_member"));
+		await role.click();
 		await page
-			.getByRole("option", { name: uiText("vaults_common_role_read_only") })
+			.getByRole("menuitemradio", {
+				name: uiText("vaults_common_role_read_only"),
+			})
 			.click();
-		await expect(
-			toastWithText(page, uiText("vaults_member_list_toast_role_updated")),
-		).toBeVisible();
-		await expect(roleSelect).toContainText(
-			uiText("vaults_common_role_read_only"),
-			{ timeout: VAULT_READY_TIMEOUT_MS },
-		);
-		await page.keyboard.press("Escape");
+		await expect(role).toContainText(uiText("vaults_common_role_read_only"), {
+			timeout: VAULT_READY_TIMEOUT_MS,
+		});
+		await closeVaultMembers(page);
 		await openVault(page, secondVaultId);
 		await addVaultMember(page, joined.invitee.email);
-		await page.keyboard.press("Escape");
+		await closeVaultMembers(page);
 
 		// Both Vault grants are visible to the member before departure, including
 		// the Vault whose rotation manifest contains an Attachment key envelope.
-		await joined.memberPage.reload();
-		await waitForAppReady(joined.memberPage);
 		await gotoRoute(
 			joined.memberPage,
 			"/vaults",
@@ -590,85 +571,75 @@ test("member departure rotates multiple shared vaults and an attachment", async 
 			joined.memberPage.locator(`a[href="/vaults/${secondVaultId}"]`),
 		).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 
-		// Let finalization commit, then lose only its response. Replaying the exact
-		// request proves recovery returns the stored result instead of rotating a
-		// second time or treating the already-removed member as a new operation.
-		let finishLostFinalize: (request: {
-			url: string;
-			headers: Record<string, string>;
-			body: string | null;
-		}) => void = () => {};
-		const lostFinalize = new Promise<{
-			url: string;
-			headers: Record<string, string>;
-			body: string | null;
-		}>((resolve) => {
-			finishLostFinalize = resolve;
+		// Ticket 113: the role change went through the Runtime's closed command and
+		// reached the member's Replica through Sync. An Item in the read-only Vault
+		// cannot be edited; one in the Vault they still hold as a member can.
+		await joined.memberPage
+			.locator(`a[href="/vaults/${firstVaultId}"]`)
+			.first()
+			.click();
+		await expect(
+			joined.memberPage.getByTestId("vault-detail-list"),
+		).toHaveAttribute("data-vault-id", firstVaultId, {
+			timeout: VAULT_READY_TIMEOUT_MS,
 		});
+		const editButton = joined.memberPage.getByTestId("item-edit-button");
+		await openItem(joined.memberPage, firstItemTitle);
+		await expect(editButton).toHaveCount(0, {
+			timeout: VAULT_READY_TIMEOUT_MS,
+		});
+		await openVault(joined.memberPage, secondVaultId);
+		await joined.memberPage.getByTestId("item-row").first().click();
+		await expect(editButton).toBeVisible();
+
+		// The Server applies the first new key, but its answer is lost. Core asks again and
+		// gets the stored result instead of replacing the key a second time.
+		const finalized: string[] = [];
 		await page.route(
-			/\/teams\/[^/]+\/members\/[^/]+\/removal-rotation-plans\/finalize$/,
+			/\/vault-key-rotation-plans\/[^/]+\/finalize$/,
 			async (route) => {
-				const request = route.request();
+				finalized.push(new URL(route.request().url()).pathname);
 				const response = await route.fetch();
 				expect(response.ok()).toBe(true);
-				finishLostFinalize({
-					url: request.url(),
-					headers: request.headers(),
-					body: request.postData(),
-				});
-				await route.fulfill({ response });
+				if (finalized.length === 1) await route.abort("connectionreset");
+				else await route.fulfill({ response });
 			},
-			{ times: 1 },
 		);
 
 		await openTeamPage(page);
-		await memberRow(page, joined.invitee.email)
-			.getByRole("button", { name: uiText("team_members_action_remove") })
-			.click();
-		const confirm = page.getByRole("alertdialog");
+		await openPerson(page, joined.invitee.email);
+		await page.getByTestId("remove-person").click();
+		const confirm = page.getByTestId("remove-person-question");
+		const [name = ""] = joined.invitee.name.split(" ");
 		await expect(confirm).toContainText(
-			uiText("team_members_remove_dialog_description", {
-				name: joined.invitee.name,
-			}),
+			uiText("person_remove_question", { name }),
 		);
 		await confirm
-			.getByRole("button", {
-				name: uiText("team_members_remove_dialog_action_confirm"),
-			})
+			.getByRole("button", { name: uiText("members_remove", { name }) })
 			.click();
 
-		const finalizeRequest = await lostFinalize;
-		const replay = await page.request.fetch(finalizeRequest.url, {
-			method: "POST",
-			headers: finalizeRequest.headers,
-			data: finalizeRequest.body ?? undefined,
-		});
-		expect(replay.ok()).toBe(true);
-		expect(replay.headers()["idempotency-replayed"]).toBe("true");
 		await expect(
-			toastWithText(page, uiText("team_members_toast_remove_success")),
+			toastWithText(page, uiText("person_removed", { name })),
 		).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+		expect(finalized).toHaveLength(3);
+		expect(new Set(finalized).size).toBe(2);
 
 		await openVault(page, firstVaultId);
+		await expectKeyDue(page, false);
 		await expect(itemRow(page, firstItemTitle)).toBeVisible({
 			timeout: VAULT_READY_TIMEOUT_MS,
 		});
 
-		// Reloaded because the team queries are never invalidated - see the
-		// product bug reported for this step.
 		await openTeamPage(page);
-		await expect(memberRow(page, joined.invitee.email)).toHaveCount(0, {
+		await expect(personRow(page, joined.invitee.email)).toHaveCount(0, {
 			timeout: VAULT_READY_TIMEOUT_MS,
 		});
-		await expect(memberRow(page, owner.email)).toBeVisible();
+		await expect(personRow(page, owner.email)).toBeVisible();
 
 		// The rotation has to leave the owner's own copy of the vault key usable,
 		// and the vault has to be theirs alone again.
 		await openVault(page, firstVaultId);
 		await openItem(page, firstItemTitle);
-		await expect(page.getByText(attachmentName, { exact: true })).toBeVisible({
-			timeout: VAULT_READY_TIMEOUT_MS,
-		});
 		await expectAttachmentDownload(
 			page,
 			attachmentName,
@@ -678,38 +649,43 @@ test("member departure rotates multiple shared vaults and an attachment", async 
 		await expect(remaining.getByTestId("member-row")).toHaveCount(1, {
 			timeout: VAULT_READY_TIMEOUT_MS,
 		});
-		await page.keyboard.press("Escape");
-		await page.goto("about:blank");
+		await closeVaultMembers(page);
 		await openVault(page, secondVaultId);
+		await expectKeyDue(page, false);
 		await expect(itemRow(page, secondItemTitle)).toBeVisible({
 			timeout: VAULT_READY_TIMEOUT_MS,
 		});
 
-		// Finalization revokes the departed member's sessions. A stale tab cannot
-		// reopen either Vault after it asks the server for authoritative state.
-		await joined.memberPage.goto(`/vaults/${firstVaultId}`);
-		await expect(joined.memberPage.getByTestId("new-item-button")).toHaveCount(
-			0,
-			{
-				timeout: VAULT_READY_TIMEOUT_MS,
-			},
-		);
-		await expect(joined.memberPage).not.toHaveURL(
-			new RegExp(`/vaults/${firstVaultId}$`),
+		// The removal signs the member's browser out, so both Vaults leave the open page. The master
+		// password alone does not open it any more, and a full sign-in shows neither Vault.
+		const expectNeitherVault = async () => {
+			for (const vaultId of [firstVaultId, secondVaultId])
+				await expect(
+					joined.memberPage.locator(`a[href="/vaults/${vaultId}"]`),
+				).toHaveCount(0, { timeout: VAULT_READY_TIMEOUT_MS });
+		};
+		await expectNeitherVault();
+		await expect(
+			joined.memberPage.getByRole("heading", {
+				name: uiText("left_team_title"),
+			}),
+		).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+		await signIn(joined.memberPage, joined.invitee);
+		await expect(joined.memberPage.getByTestId("new-vault-button")).toBeVisible(
 			{ timeout: VAULT_READY_TIMEOUT_MS },
 		);
+		await expectNeitherVault();
 	} finally {
 		await joined.close();
 	}
 });
 
-test("a member can leave the team, rotating the keys they held", async ({
+test("leaving and deleting an account leave a Vault that asks its owner for a new key", async ({
 	page,
 	browser,
 }) => {
-	// Pays for one second signup; the removed member of the previous test cannot
-	// be reused, because leaving and being removed both end a membership.
-	test.setTimeout(SECOND_ACCOUNT_BUDGET_MS);
+	// Pays for two more signups: one member leaves, and one stays in the Vault.
+	test.setTimeout(SECOND_ACCOUNT_BUDGET_MS * 2);
 	await signIn(page, owner);
 	const vaultId = await createSharedVault(page);
 	const attachmentName = `team-leave-${nanoid(6)}.txt`;
@@ -722,77 +698,106 @@ test("a member can leave the team, rotating the keys they held", async ({
 		throw new Error("Attachment fixture did not return its plaintext");
 	}
 
-	const joined = await joinTeamThroughInvite(page, browser);
+	const leaving = await joinTeamThroughInvite(page, browser);
+	const staying = await joinTeamThroughInvite(page, browser);
+	const ownersOtherDevice = await browser.newContext();
 	try {
 		await openVault(page, vaultId);
-		await addVaultMember(page, joined.invitee.email);
-		await page.keyboard.press("Escape");
+		await addVaultMember(page, leaving.invitee.email, 2);
+		await closeVaultMembers(page);
+		await addVaultMember(page, staying.invitee.email, 3);
+		await closeVaultMembers(page);
 
-		const member = joined.memberPage;
-		await member.reload();
-		await waitForAppReady(member);
+		const member = leaving.memberPage;
 		await openVault(member, vaultId);
 		await openItem(member, itemTitle);
 		await expect(member.getByRole("heading", { name: itemTitle })).toBeVisible({
 			timeout: VAULT_READY_TIMEOUT_MS,
 		});
-		await openTeamPage(member);
-		await openTeamTab(member, "team_page_tab_settings");
-		// The section heading and its trigger button carry the same copy.
-		await expect(
-			member.getByText(uiText("team_settings_danger_leave_title")).first(),
-		).toBeVisible();
-		await expect(
-			member.getByText(uiText("team_settings_danger_leave_description")),
-		).toBeVisible();
-		// Only a non-owner is offered the exit; the owner gets deletion instead.
-		await expect(
-			member.getByRole("button", {
-				name: uiText("team_delete_dialog_trigger"),
-			}),
-		).toHaveCount(0);
+		await leaveTeam(member, leaving.invitee.email, owner.organizationName);
+		await reloadRoute(
+			member,
+			"/vaults",
+			leaving.invitee.password,
+			member.getByTestId("new-vault-button"),
+		);
+		await expect(member.locator(`a[href="/vaults/${vaultId}"]`)).toHaveCount(
+			0,
+			{ timeout: VAULT_READY_TIMEOUT_MS },
+		);
 
-		await member
-			.getByRole("button", { name: uiText("team_leave_dialog_trigger") })
+		// Only somebody who can replace the key is told about it.
+		await openVault(staying.memberPage, vaultId);
+		await expect(itemRow(staying.memberPage, itemTitle)).toBeVisible({
+			timeout: VAULT_READY_TIMEOUT_MS,
+		});
+		await expectKeyDue(staying.memberPage, false);
+		const memberNetwork = staying.memberPage.context();
+		await memberNetwork.setOffline(true);
+		const writtenOffline = `Written offline ${nanoid(6)}`;
+		await createItem(staying.memberPage, "login", async (sheet) => {
+			await sheet.locator("#title").fill(writtenOffline);
+			await sheet.locator("#username").fill("under-the-old-key");
+		});
+		const other = await ownersOtherDevice.newPage();
+		await signIn(other, owner);
+		await openVault(other, vaultId);
+		await expectKeyDue(other, true);
+		await replaceVaultKey(other);
+
+		// One Item is too little to check the new key with, so the member is asked. Then the work is
+		// sealed again under the new key before the owner can read it.
+		await memberNetwork.setOffline(false);
+		const question = staying.memberPage.getByTestId("unconfirmed-key-notice");
+		await expect(question).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+		await expect(itemRow(staying.memberPage, itemTitle)).toBeVisible();
+		await expect(itemRow(other, writtenOffline)).toHaveCount(0);
+		await question
+			.getByRole("button", { name: uiText("key_notice_ask") })
 			.click();
-		const confirm = member.getByRole("alertdialog");
-		await expect(confirm).toContainText(owner.organizationName);
-		await confirm
+		await staying.memberPage
+			.getByTestId("vault-key-talk")
 			.getByRole("button", {
-				name: uiText("team_leave_dialog_action_confirm"),
+				name: uiText("key_talk_yes", {
+					name: owner.name.split(" ")[0] ?? "",
+				}),
 			})
 			.click();
-		await expect(
-			toastWithText(member, uiText("team_leave_dialog_toast_left")),
-		).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
-
-		await openTeamPage(page);
-		await expect(memberRow(page, joined.invitee.email)).toHaveCount(0, {
+		await expect(question).toHaveCount(0);
+		await expect(itemRow(other, writtenOffline)).toBeVisible({
 			timeout: VAULT_READY_TIMEOUT_MS,
 		});
-		await expect(memberRow(page, owner.email)).toBeVisible();
+		await openItem(other, writtenOffline);
+		await expect(itemCard(other).getByText("under-the-old-key")).toBeVisible();
+		await openItem(other, itemTitle);
+		await expectAttachmentDownload(other, attachmentName, attachmentContents);
 
-		// The leaver rotated the vault key; the owner must still hold a usable copy
-		// of the Item and Attachment key, and be the only member left.
-		await openVault(page, vaultId);
-		await openItem(page, itemTitle);
-		await expect(page.getByText(attachmentName, { exact: true })).toBeVisible({
-			timeout: VAULT_READY_TIMEOUT_MS,
-		});
-		await expectAttachmentDownload(page, attachmentName, attachmentContents);
-		const membersDialog = await openVaultMembers(page);
+		// The remaining member reads the Vault under the new key.
+		await reloadRoute(
+			staying.memberPage,
+			`/vaults/${vaultId}`,
+			staying.invitee.password,
+			staying.memberPage.getByTestId("vault-detail-list"),
+		);
+		await openItem(staying.memberPage, itemTitle);
+		await expectAttachmentDownload(
+			staying.memberPage,
+			attachmentName,
+			attachmentContents,
+		);
+
+		// Deleting the account needs no departure first and has the same effect.
+		await deleteAccount(staying.memberPage, staying.invitee);
+		await expectKeyDue(other, true);
+		await replaceVaultKey(other);
+		const membersDialog = await openVaultMembers(other);
 		await expect(membersDialog.getByTestId("member-row")).toHaveCount(1, {
 			timeout: VAULT_READY_TIMEOUT_MS,
 		});
-
-		// Finalization revokes the leaver's old session. After authenticating again,
-		// their fresh personal Team must not retain the former Team's Vault.
-		await member.reload();
-		await signIn(member, joined.invitee);
-		await gotoRoute(member, "/vaults", member.getByTestId("new-vault-button"));
-		await expect(member.locator(`a[href="/vaults/${vaultId}"]`)).toHaveCount(0);
 	} finally {
-		await joined.close();
+		await ownersOtherDevice.close();
+		await leaving.close();
+		await staying.close();
 	}
 });
 
@@ -800,8 +805,8 @@ test("a pending invitation reaches an account that signed up on its own", async 
 	page,
 	browser,
 }) => {
-	// Pays for one second signup. It cannot be an invitation signup: this is the
-	// only way an account can exist *and* still have an invitation outstanding.
+	// Pays for one second signup, into a team of its own: an account that exists *and*
+	// still has an invitation outstanding.
 	test.setTimeout(SECOND_ACCOUNT_BUDGET_MS);
 	await signIn(page, owner);
 	await openTeamPage(page);
@@ -814,28 +819,15 @@ test("a pending invitation reaches an account that signed up on its own", async 
 		const invitedPage = await context.newPage();
 		await signUp(invitedPage, invitee);
 
-		await gotoRoute(
-			invitedPage,
-			"/home",
-			invitedPage.getByText(uiText("dashboard_pending_title")),
+		const pending = invitedPage.getByText(
+			uiText("invitation_to", { team: owner.organizationName }),
 		);
+		await gotoRoute(invitedPage, "/vaults", pending);
 		await expect(
-			invitedPage.getByText(
-				uiText("dashboard_pending_description_single", { count: 1 }),
-			),
-		).toBeVisible();
-		await expect(
-			invitedPage.getByText(owner.organizationName).first(),
-		).toBeVisible();
-		await expect(
-			invitedPage.getByText(
-				uiText("dashboard_pending_invited_by", { invitedBy: owner.name }),
-			),
+			invitedPage.getByText(`From ${owner.name}.`, { exact: false }),
 		).toBeVisible();
 
-		// Accepting is refused: `accept_invitation_by_id` requires a null
-		// `team_id`, and an ordinary signup has already created a team of one.
-		// See the product gap called out in the step report.
+		// Accepting is refused: this account owns an organization, and nobody is in two teams.
 		const accept = invitedPage.getByRole("button", {
 			name: uiText("dashboard_pending_action_accept"),
 		});
@@ -843,31 +835,31 @@ test("a pending invitation reaches an account that signed up on its own", async 
 		await expect(
 			invitedPage
 				.locator("[data-sonner-toast]")
-				.filter({ has: invitedPage.locator(".text-destructive") })
+				.filter({ has: invitedPage.locator(".text-danger-ink") })
 				.first(),
 		).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 
-		// Declining is the only action that resolves the invitation.
 		await invitedPage.getByTestId("invitation-decline-button").click();
 		await expect(
 			toastWithText(invitedPage, uiText("dashboard_pending_toast_declined")),
 		).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 
-		// Reloaded because `invalidateTeamInvitations` misses the same way - see
-		// the product bug reported for this step.
-		await invitedPage.reload();
-		await waitForAppReady(invitedPage);
-		await expect(
-			invitedPage.getByText(uiText("dashboard_pending_title")),
-		).toHaveCount(0, { timeout: VAULT_READY_TIMEOUT_MS });
+		await reloadRoute(
+			invitedPage,
+			"/vaults",
+			invitee.password,
+			invitedPage.getByTestId("user-menu"),
+		);
+		await expect(pending).toHaveCount(0, { timeout: VAULT_READY_TIMEOUT_MS });
 	} finally {
 		await context.close();
 	}
 
-	// The owner's list no longer shows the invitation either.
-	await openTeamPage(page);
-	await openTeamTab(page, "team_page_tab_invitations");
-	await expect(
-		page.getByText(uiText("team_invitations_empty_title")),
-	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+	// The owner's open Team page learns of it when the owner comes back to the tab.
+	const row = invitationRow(page, invitee.email);
+	await expect(row).not.toContainText(uiText("invitation_declined"));
+	await returnToTab(page);
+	await expect(row).toContainText(uiText("invitation_declined"), {
+		timeout: VAULT_READY_TIMEOUT_MS,
+	});
 });

@@ -2,65 +2,39 @@
 //!
 //! Server-side operations for Secure Remote Password authentication.
 
-use sha1::Sha1;
-use sha2::{Digest, Sha256, Sha384, Sha512};
-
 use super::bigint::SrpInt;
-use super::params::{get_params, HashAlgorithm, PrimeGroup};
+use super::params::{Protocol, RANDOM_BYTES};
 use super::{Ephemeral, Session};
 use crate::error::CryptoError;
-use crate::identity::normalize_srp_username;
 
 /// SRP Server for authentication
+#[derive(Default)]
 pub struct SrpServer {
-    hash_algorithm: HashAlgorithm,
-    #[allow(dead_code)]
-    prime_group: PrimeGroup,
-    n: SrpInt,
-    g: SrpInt,
-    hex_length: usize,
+    protocol: Protocol,
 }
 
 impl SrpServer {
-    /// Create a new SRP server with specified parameters
-    pub fn new(hash_algorithm: HashAlgorithm, prime_group: PrimeGroup) -> Self {
-        let params = get_params(prime_group);
-        let hex_length = params.hex_length;
-
-        Self {
-            hash_algorithm,
-            prime_group,
-            n: SrpInt::with_length(params.n, hex_length),
-            g: SrpInt::with_length(params.g, hex_length),
-            hex_length,
-        }
-    }
-
     /// Generate server ephemeral key pair
     ///
     /// # Arguments
     /// * `verifier` - User's verifier (v)
     ///
     /// # Returns
-    /// Server ephemeral (B, b) where B = kv + g^b mod N
+    /// Server ephemeral (B, b)
     pub fn generate_ephemeral(&self, verifier: &str) -> Result<Ephemeral, CryptoError> {
         let v = SrpInt::from_hex(verifier)?;
-        let hash_bytes = self.hash_algorithm.output_size();
-        let b = SrpInt::random(hash_bytes);
-
-        // k = H(N, PAD(g))
-        let padded_g = self.g.pad(self.hex_length);
-        let k = self.hash_values(&[&self.n, &padded_g]);
-
-        // B = kv + g^b mod N
-        let kv = k.multiply(&v).modulo(&self.n);
-        let g_b = self.g.mod_pow(&b, &self.n);
-        let big_b = kv.add(&g_b).modulo(&self.n);
-
+        let b = SrpInt::random(RANDOM_BYTES);
         Ok(Ephemeral {
-            secret: b.pad(hash_bytes * 2).to_hex(),
-            public: big_b.to_hex(),
+            secret: b.to_hex(),
+            public: self.public_ephemeral(&b, &v).to_hex(),
         })
+    }
+
+    /// B = kv + g^b mod N
+    fn public_ephemeral(&self, b: &SrpInt, v: &SrpInt) -> SrpInt {
+        let Protocol { n, g, .. } = &self.protocol;
+        let kv = self.protocol.multiplier().multiply(v).modulo(n);
+        kv.add(&g.mod_pow(b, n)).modulo(n)
     }
 
     /// Derive session key and verify client proof
@@ -84,107 +58,39 @@ impl SrpServer {
         verifier: &str,
         client_session_proof: &str,
     ) -> Result<Session, CryptoError> {
+        let n = &self.protocol.n;
         let b = SrpInt::from_hex(server_secret_ephemeral)?;
         let big_a = SrpInt::from_hex(client_public_ephemeral)?;
         let s = SrpInt::from_hex(salt)?;
         let v = SrpInt::from_hex(verifier)?;
-
-        // k = H(N, PAD(g))
-        let padded_g = self.g.pad(self.hex_length);
-        let k = self.hash_values(&[&self.n, &padded_g]);
-
-        // B = kv + g^b mod N
-        let kv = k.multiply(&v).modulo(&self.n);
-        let g_b = self.g.mod_pow(&b, &self.n);
-        let big_b = kv.add(&g_b).modulo(&self.n);
+        let big_b = self.public_ephemeral(&b, &v);
 
         // A % N > 0
-        if big_a.modulo(&self.n).is_zero() {
+        if big_a.modulo(n).is_zero() {
             return Err(CryptoError::InvalidPublicEphemeral);
         }
 
-        // u = H(PAD(A), PAD(B))
-        let padded_a = big_a.pad(self.hex_length);
-        let padded_b = big_b.pad(self.hex_length);
-        let u = self.hash_values(&[&padded_a, &padded_b]);
-
         // S = (A * v^u)^b mod N
-        let v_u = v.mod_pow(&u, &self.n);
-        let a_v_u = big_a.multiply(&v_u).modulo(&self.n);
-        let big_s = a_v_u.mod_pow(&b, &self.n);
+        let u = self.protocol.scrambler(&big_a, &big_b)?;
+        let a_v_u = big_a.multiply(&v.mod_pow(&u, n)).modulo(n);
+        let big_s = a_v_u.mod_pow(&b, n);
 
         // K = H(S)
-        let big_k = self.hash_values(&[&big_s]);
-
-        // M = H(H(N) xor H(g), H(I), s, A, B, K)
-        let h_n = self.hash_values(&[&self.n]);
-        let h_g = self.hash_values(&[&self.g]);
-        let h_n_xor_h_g = h_n.xor(&h_g);
-        let username = normalize_srp_username(username);
-        let h_i = self.hash_string(&username);
-        let h_i_int = SrpInt::from_hex(&h_i)?;
-
-        let expected_m = self.hash_values(&[&h_n_xor_h_g, &h_i_int, &s, &big_a, &big_b, &big_k]);
-
-        // Verify client proof
-        let actual_m = SrpInt::from_hex(client_session_proof)?;
-        if !actual_m.equals(&expected_m) {
+        let big_k = self.protocol.hash_values(&[&big_s]);
+        let expected_m = self
+            .protocol
+            .client_proof(username, &s, &big_a, &big_b, &big_k);
+        if !SrpInt::from_hex(client_session_proof)?.equals(&expected_m) {
             return Err(CryptoError::InvalidSessionProof);
         }
 
-        // P = H(A, M, K)
-        let big_p = self.hash_values(&[&big_a, &expected_m, &big_k]);
-
         Ok(Session {
             key: big_k.to_hex(),
-            proof: big_p.to_hex(),
+            proof: self
+                .protocol
+                .server_proof(&big_a, &expected_m, &big_k)
+                .to_hex(),
         })
-    }
-
-    /// Hash multiple SrpInt values together
-    fn hash_values(&self, values: &[&SrpInt]) -> SrpInt {
-        let mut combined = Vec::new();
-        for value in values {
-            let hex = value.to_hex();
-            let bytes = hex::decode(&hex).expect("SrpInt::to_hex must produce valid hex");
-            combined.extend_from_slice(&bytes);
-        }
-
-        let hash = self.hash_bytes(&combined);
-        let hash_bytes = self.hash_algorithm.output_size();
-        SrpInt::with_length(num_bigint::BigUint::from_bytes_be(&hash), hash_bytes * 2)
-    }
-
-    /// Hash a string
-    fn hash_string(&self, input: &str) -> String {
-        let hash = self.hash_bytes(input.as_bytes());
-        hex::encode(hash)
-    }
-
-    /// Hash raw bytes
-    fn hash_bytes(&self, data: &[u8]) -> Vec<u8> {
-        match self.hash_algorithm {
-            HashAlgorithm::Sha1 => {
-                let mut hasher = Sha1::new();
-                hasher.update(data);
-                hasher.finalize().to_vec()
-            }
-            HashAlgorithm::Sha256 => {
-                let mut hasher = Sha256::new();
-                hasher.update(data);
-                hasher.finalize().to_vec()
-            }
-            HashAlgorithm::Sha384 => {
-                let mut hasher = Sha384::new();
-                hasher.update(data);
-                hasher.finalize().to_vec()
-            }
-            HashAlgorithm::Sha512 => {
-                let mut hasher = Sha512::new();
-                hasher.update(data);
-                hasher.finalize().to_vec()
-            }
-        }
     }
 }
 
@@ -194,12 +100,31 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_full_srp_flow() {
-        let hash_algorithm = HashAlgorithm::Sha256;
-        let prime_group = PrimeGroup::G4096;
+    fn a_number_that_no_client_sends_is_refused() {
+        let server = SrpServer::default();
+        let verifier = "ab".repeat(512);
+        let ephemeral = server.generate_ephemeral(&verifier).unwrap();
+        for public in ["abc".to_string(), "ab".repeat(513), String::new()] {
+            let salt = "ab".repeat(16);
+            let session = server.derive_session(
+                &ephemeral.secret,
+                &public,
+                &salt,
+                "",
+                &verifier,
+                &"ab".repeat(32),
+            );
+            assert!(!matches!(
+                session,
+                Ok(_) | Err(CryptoError::InvalidSessionProof)
+            ));
+        }
+    }
 
-        let client = SrpClient::new(hash_algorithm, prime_group);
-        let server = SrpServer::new(hash_algorithm, prime_group);
+    #[test]
+    fn test_full_srp_flow() {
+        let client = SrpClient::default();
+        let server = SrpServer::default();
 
         let username = "testuser";
         let password = "secretpassword123";
@@ -255,10 +180,8 @@ mod tests {
 
     #[test]
     fn test_full_srp_flow_nfkc_normalizes_username() {
-        let hash_algorithm = HashAlgorithm::Sha256;
-        let prime_group = PrimeGroup::G1024;
-        let client = SrpClient::new(hash_algorithm, prime_group);
-        let server = SrpServer::new(hash_algorithm, prime_group);
+        let client = SrpClient::default();
+        let server = SrpServer::default();
         let nfc_username = "müller@example.com";
         let nfd_username = "mu\u{0308}ller@example.com";
         let password = "secretpassword123";
@@ -306,11 +229,8 @@ mod tests {
 
     #[test]
     fn test_wrong_password_fails() {
-        let hash_algorithm = HashAlgorithm::Sha256;
-        let prime_group = PrimeGroup::G4096;
-
-        let client = SrpClient::new(hash_algorithm, prime_group);
-        let server = SrpServer::new(hash_algorithm, prime_group);
+        let client = SrpClient::default();
+        let server = SrpServer::default();
 
         let username = "testuser";
         let correct_password = "correctpassword";
@@ -355,7 +275,7 @@ mod tests {
 
     #[test]
     fn test_generate_ephemeral_invalid_verifier_returns_error() {
-        let server = SrpServer::new(HashAlgorithm::Sha256, PrimeGroup::G4096);
+        let server = SrpServer::default();
         let result = server.generate_ephemeral("ZZZZ");
         assert!(result.is_err());
     }
@@ -367,30 +287,17 @@ mod tests {
         use crate::srp6a::test_vectors as v;
 
         fn server() -> SrpServer {
-            SrpServer::new(HashAlgorithm::Sha1, PrimeGroup::G1024)
-        }
-
-        #[test]
-        fn rfc5054_multiplier_k_matches_vector() {
-            let server = server();
-            // k = H(N, PAD(g))
-            let padded_g = server.g.pad(server.hex_length);
-            let k = server.hash_values(&[&server.n, &padded_g]);
-            assert_eq!(k.to_hex(), v::K_MULTIPLIER);
+            SrpServer {
+                protocol: Protocol::of_the_vectors(),
+            }
         }
 
         #[test]
         fn rfc5054_server_public_ephemeral_matches_vector() {
-            let server = server();
-            let k = server.hash_values(&[&server.n, &server.g.pad(server.hex_length)]);
-            let verifier = SrpInt::from_hex(v::VERIFIER).unwrap();
-            let b = SrpInt::from_hex(v::SERVER_SECRET).unwrap();
-
-            // B = (k*v + g^b) mod N
-            let kv = k.multiply(&verifier).modulo(&server.n);
-            let g_b = server.g.mod_pow(&b, &server.n);
-            let big_b = kv.add(&g_b).modulo(&server.n);
-
+            let big_b = server().public_ephemeral(
+                &SrpInt::from_hex(v::SERVER_SECRET).unwrap(),
+                &SrpInt::from_hex(v::VERIFIER).unwrap(),
+            );
             assert_eq!(big_b.to_hex(), v::SERVER_PUBLIC);
         }
 
@@ -413,13 +320,6 @@ mod tests {
 
             assert_eq!(session.key, v::SESSION_KEY);
             assert_eq!(session.proof, v::SERVER_PROOF);
-        }
-
-        #[test]
-        fn rfc5054_server_session_key_is_hash_of_the_premaster_secret() {
-            let server = server();
-            let big_s = SrpInt::from_hex(v::PREMASTER_SECRET).unwrap();
-            assert_eq!(server.hash_values(&[&big_s]).to_hex(), v::SESSION_KEY);
         }
 
         #[test]

@@ -1,0 +1,39 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "../../../../packages/ui/src/styles.css";
+
+/* The window is as narrow as a phone, but somebody has a mouse and the keys here. */
+@custom-variant phone (@media (width <= 1rem));
+
+@source "../../../../packages/ui/src";
+@source "../../../../packages/app/src";
+
+/* The sizes of a computer again, and what only this window has. */
+:root {
+	--text-tiny: 0.75rem;
+	--text-small: 0.8125rem;
+	--text-row: 0.875rem;
+	--text-value: 0.875rem;
+	--text-title: 1.375rem;
+	--text-hero: 1.375rem;
+	--spacing-mid: 0.75rem;
+	--spacing-tile: 2rem;
+	--spacing-tap: 1.875rem;
+	--spacing-label: 6.125rem;
+}
+
+/* The browser gives the window 600 pixels at most, and less if it is low itself. Then all of it scrolls. */
+html {
+	background: var(--color-page);
+	scrollbar-width: thin;
+}
+
+/* Leave the search field and the tools at the bottom in sight while moving through the results. */
+html:has(#results) {
+	scroll-padding-block: 4rem 3rem;
+}
+
+body {
+	width: 24.25rem;
+	margin: 0;
+}

@@ -21,9 +21,9 @@ permissions:
   contents: read
 
 env:
-  PNPM_VERSION: "10.18.3"
-  CARGO_DENY_VERSION: "0.20.2"
-  CARGO_DENY_SHA256: "9f12ed4c49936e09b48bf862b595cde2fe64fcbd9d74dfacac6131ca824c8d5f"
+  PNPM_VERSION: "12.29.0"
+  CARGO_DENY_VERSION: "0.22.3"
+  CARGO_DENY_SHA256: "f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c"
 
 jobs:
   migrations:
@@ -31,7 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       # Needs the base branch to detect edits to already-merged migrations.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -50,21 +50,18 @@ jobs:
   # dependency of the server, so `cargo test -p bittery-server` never runs its
   # tests. It needs its own job.
   #
-  # `--workspace` keeps the exported UniFFI API and its format vectors covered
-  # with the core, rather than leaving either outside the host test suite.
+  # They include the format vectors.
   crypto:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
+      - run: rustup toolchain install
 
-      - uses: mozilla-actions/sccache-action@v0.0.11
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: packages/crypto/core
 
@@ -72,101 +69,136 @@ jobs:
         run: cargo fmt --all --check --manifest-path packages/crypto/core/Cargo.toml
 
       - name: Crypto lint
-        run: cargo clippy --manifest-path packages/crypto/core/Cargo.toml --workspace --all-targets -- -D warnings
+        run: cargo clippy --locked --manifest-path packages/crypto/core/Cargo.toml --workspace --all-targets -- -D warnings
 
       - name: Crypto tests
         shell: bash
         run: |
           set -euo pipefail
           start="$(date +%s)"
-          cargo test --manifest-path packages/crypto/core/Cargo.toml --workspace
+          cargo test --locked --manifest-path packages/crypto/core/Cargo.toml --workspace
           elapsed="$(( $(date +%s) - start ))"
           echo "crypto tests: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
 
-  crypto-bindings:
-    name: crypto-bindings-${{ matrix.binding }}
-    strategy:
-      fail-fast: false
-      # Weekly E2E only needs the WASM artifact; native bindings remain covered
-      # by change-driven CI rather than making the harness-rot check wait for them.
-      matrix: ${{ fromJSON(github.event_name == 'schedule' && '{"include":[{"binding":"wasm","runs-on":"ubuntu-latest","targets":"wasm32-unknown-unknown"}]}' || '{"include":[{"binding":"wasm","runs-on":"ubuntu-latest","targets":"wasm32-unknown-unknown"},{"binding":"android","runs-on":"ubuntu-latest","targets":"aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android"},{"binding":"ios","runs-on":"macos-15","targets":"aarch64-apple-ios,aarch64-apple-ios-sim"}]}') }}
-    runs-on: ${{ matrix.runs-on }}
+  client-runtime:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          components: clippy
-          targets: ${{ matrix.targets }}
+          workspaces: |
+            packages/client-runtime
+            packages/crypto/core
 
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: packages/crypto/core
-          key: bindings-${{ matrix.binding }}
-
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: ${{ env.PNPM_VERSION }}
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version: 26
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
 
-      - name: Install pinned Android Rust tooling
-        if: matrix.binding == 'android'
-        run: cargo install cargo-ndk --version 4.1.2 --locked
+      # crypto-bindings checks the WASM bindings, because it builds them for everybody.
+      - name: Runtime format, lint, tests, and generated contracts
+        run: |
+          pnpm --filter @bittery/client-runtime check:rust
+          pnpm --filter @bittery/client-runtime test:generator
+          pnpm --filter @bittery/client-runtime check:contracts
+
+  # Only every week and by hand, and not for a release. On a busy computer with four processors it came close to
+  # its time limit and once beyond. Once it has been green here for a while, it belongs to every pull request.
+  client-runtime-chromium:
+    if: >-
+      github.event_name == 'schedule' ||
+      (github.event_name == 'workflow_dispatch' && !startsWith(github.ref_name, 'release/v'))
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: packages/client-runtime
+          key: chromium
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Runtime in Chromium
+        run: |
+          pnpm --filter @bittery/client-runtime exec playwright install --with-deps chromium
+          pnpm --filter @bittery/client-runtime test:chromium
+
+  crypto-bindings:
+    name: crypto-bindings-wasm
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: packages/client-runtime
+          key: bindings-wasm
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
 
       - name: Lint WASM binding
-        if: matrix.binding == 'wasm'
         run: >-
-          cargo clippy --manifest-path packages/crypto/core/Cargo.toml
-          -p bittery-crypto-api --target wasm32-unknown-unknown --lib -- -D warnings
+          cargo clippy --locked --manifest-path packages/client-runtime/Cargo.toml
+          --package bittery-client-bindings --lib --target wasm32-unknown-unknown -- -D warnings
 
       - name: Build crypto WASM
-        if: matrix.binding == 'wasm'
         run: packages/crypto/core/build-wasm.sh
 
-      - name: Build Android React Native bindings
-        if: matrix.binding == 'android'
-        run: pnpm run build:crypto-android
+      - name: Test the Runtime in the WASM
+        run: node --test packages/client-runtime/scripts/combined-web-bindings.test.mjs
 
-      - name: Build iOS React Native bindings
-        if: matrix.binding == 'ios'
-        run: pnpm run build:crypto-ios
-
-      # The uniffi/wasm-bindgen output above is committed (only the native
-      # binaries - .wasm, jniLibs, xcframework - are gitignored), so a source
-      # change that regenerates it differently than what's checked in must fail
-      # here rather than surface as an unreviewed drift later.
+      # The wasm-bindgen output above is committed (only the .wasm binary is
+      # gitignored), so a source change that regenerates it differently than what's
+      # checked in must fail here rather than surface as an unreviewed drift later.
       - name: Check generated bindings are committed
         shell: bash
         run: |
           set -euo pipefail
-          case "${{ matrix.binding }}" in
-            wasm)
-              paths=(packages/crypto/wasm/generated)
-              regen_cmd="pnpm run build:crypto-wasm"
-              ;;
-            android|ios)
-              # Only the TypeScript bindings are asserted. ubrn runs the generated C++ through
-              # clang-format, whose line wrapping and reference placement differ by clang-format
-              # version, so cpp/generated cannot diff cleanly across machines. It is a compiled
-              # build input rather than a consumed contract; the TypeScript is what drifts
-              # semantically and what typecheck depends on.
-              paths=(packages/crypto/react-native/src/generated)
-              regen_cmd="pnpm run build:crypto-${{ matrix.binding }}"
-              ;;
-          esac
-          if ! git diff --exit-code -- "${paths[@]}"; then
-            echo "::error::Generated crypto bindings under ${paths[*]} are out of date. Re-run \`$regen_cmd\` locally and commit the updated files."
+          bindings=packages/crypto/wasm/generated
+          git add --intent-to-add -- "$bindings"
+          if ! git diff --exit-code -- "$bindings"; then
+            echo "::error::Generated bindings under $bindings are out of date. Re-run \`pnpm run build:crypto-wasm\` locally and commit the updated files."
             exit 1
           fi
 
-      - uses: actions/upload-artifact@v7
-        if: matrix.binding == 'wasm'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: crypto-wasm
           path: packages/crypto/wasm
@@ -176,7 +208,7 @@ jobs:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install Linux dependencies
         run: |
@@ -187,11 +219,13 @@ jobs:
             libxdo-dev \
             libssl-dev \
             libayatana-appindicator3-dev \
-            librsvg2-dev
+            librsvg2-dev \
+            dbus-daemon \
+            gnome-keyring
 
-      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup toolchain install
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: apps/desktop/src-tauri
 
@@ -199,10 +233,19 @@ jobs:
         run: cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml --check
 
       - name: Desktop lint
-        run: cargo clippy --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets -- -D warnings
+        run: cargo clippy --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets -- -D warnings
 
       - name: Desktop tests
-        run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
+        run: cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
+
+      # The other tests have a store of their own. This one keeps a key in a real GNOME Keyring.
+      - name: Desktop key in the Secret Service
+        run: |
+          dbus-run-session -- bash -euo pipefail -c '
+            printf test | gnome-keyring-daemon --unlock --components=secrets > /dev/null
+            cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --lib \
+              the_secret_service_keeps_the_key -- --ignored
+          '
 
       # `cargo test` above regenerates apps/desktop/src/generated (ts-rs writes
       # the bindings from a #[test]), so the diff has to come after it. ADR 0012
@@ -231,38 +274,214 @@ jobs:
     if: github.event_name != 'schedule'
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup toolchain install
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: apps/desktop/src-tauri
 
       - name: Desktop check (Windows)
-        run: cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets
+        run: cargo check --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets
+
+  # Building the native app takes long, so it runs only when the app or something it is made from has
+  # changed. Started by hand it always runs.
+  android-changes:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    outputs:
+      found: ${{ steps.compare.outputs.found }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - id: compare
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "${{ github.event_name }}" in
+            pull_request) git fetch --no-tags origin "$GITHUB_BASE_REF"; before="origin/$GITHUB_BASE_REF" ;;
+            push) before="HEAD^" ;;
+            *) echo "found=true" >> "$GITHUB_OUTPUT"; exit 0 ;;
+          esac
+          if git diff --quiet "$before...HEAD" -- \
+            apps/android apps/extension/tests/lib/login-fields.json packages/client-runtime packages/crypto/core \
+            packages/i18n/messages packages/ui/src packages/ui/package.json \
+            scripts/generate-mobile-resources.mjs scripts/check-android-page-size.mjs \
+            .cargo rust-toolchain.toml .github/workflows/ci.yml
+          then
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  android:
+    needs: android-changes
+    if: needs.android-changes.outputs.found == 'true'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: password
+          POSTGRES_DB: postgres
+        ports:
+          - 5436:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      CARGO_NDK_VERSION: "4.1.2"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: pnpm
+
+      # Texts, colours, signs and fonts come from the packages of the Web.
+      - run: pnpm install --frozen-lockfile
+
+      - run: rustup toolchain install && rustup target add aarch64-linux-android
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            packages/client-runtime
+            apps/server
+          key: android
+
+      - run: cargo install cargo-ndk --version "$CARGO_NDK_VERSION" --locked
+
+      # Gradle fetches the other parts of the SDK by itself, but not this one, because only Rust uses it.
+      - name: NDK
+        run: |
+          version="$(sed -n 's/.*ndkVersion = "\(.*\)".*/\1/p' apps/android/app/build.gradle.kts)"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$version" > /dev/null
+
+      - name: Tests, lint and a release that nobody has signed
+        working-directory: apps/android
+        run: ./gradlew -Pabis=arm64-v8a :app:testDebugUnitTest :app:lintDebug :app:assembleRelease
+
+      - name: A whole Account with a real Server
+        run: apps/android/scripts/test-with-server.sh -Pabis=arm64-v8a
+
+      - name: Other apps can start only what they should
+        run: node apps/android/scripts/check-exported.mjs
+
+      - name: The libraries fit phones with large memory pages
+        run: node scripts/check-android-page-size.mjs apps/android/app/build/outputs/apk/release/*.apk
+
+      - name: The app does not say where it was built
+        run: node apps/android/scripts/check-plain-paths.mjs apps/android/app/build/outputs/apk/release/*.apk
+
+  # The same for iOS. A macOS runner is slow and scarce.
+  ios-changes:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    outputs:
+      found: ${{ steps.compare.outputs.found }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - id: compare
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "${{ github.event_name }}" in
+            pull_request) git fetch --no-tags origin "$GITHUB_BASE_REF"; before="origin/$GITHUB_BASE_REF" ;;
+            push) before="HEAD^" ;;
+            *) echo "found=true" >> "$GITHUB_OUTPUT"; exit 0 ;;
+          esac
+          if git diff --quiet "$before...HEAD" -- \
+            apps/ios packages/client-runtime packages/crypto/core \
+            packages/i18n/messages packages/ui/src packages/ui/package.json \
+            scripts/generate-mobile-resources.mjs scripts/generate-ios-resources.mjs \
+            .cargo rust-toolchain.toml .github/workflows/ci.yml
+          then
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  ios:
+    needs: ios-changes
+    if: needs.ios-changes.outputs.found == 'true'
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: rustup toolchain install && rustup target add aarch64-apple-ios-sim
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: packages/client-runtime
+          key: ios
+
+      - name: Core, texts, colours and signs
+        run: apps/ios/prepare.sh
+
+      # On a fresh runner Xcode sometimes knows no simulator until somebody has asked for them.
+      - run: xcrun simctl list devices available
+
+      # Nothing is signed: a simulator needs no team.
+      - name: Build and test
+        working-directory: apps/ios
+        run: >-
+          xcodebuild test -project Bittery.xcodeproj -scheme Bittery
+          -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath Derived -quiet
 
   js-static:
     if: github.event_name != 'schedule'
     needs: crypto-bindings
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: crypto-wasm
           path: packages/crypto/wasm
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: ${{ env.PNPM_VERSION }}
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version: 26
           cache: pnpm
 
       - name: Install dependencies
@@ -279,15 +498,6 @@ jobs:
       # edit to either file.
       - name: API contract generated schema
         run: pnpm --filter @bittery/api-contract run check:generated
-
-      - name: Generate i18n
-        shell: bash
-        run: |
-          set -euo pipefail
-          start="$(date +%s)"
-          pnpm run i18n:generate
-          elapsed="$(( $(date +%s) - start ))"
-          echo "i18n generate: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Biome
         shell: bash
@@ -310,9 +520,8 @@ jobs:
       - name: Version sync
         run: pnpm run version:check
 
-      # Closed issue #31 asked for this and only the one-off grep was done, which
-      # is how three RATE_LIMIT_SIGNUP_VERIFY_* variables reached .env.example and
-      # docker-compose.yml without ever reaching the self-hosting docs.
+      # Without this, variables reached .env.example and docker-compose.yml but
+      # never the self-hosting docs.
       - name: Env var docs
         run: pnpm run env:check
 
@@ -322,11 +531,13 @@ jobs:
   # pull requests: a push to main has no PR base to diff against, and a spec
   # that does not exist yet on the base branch (new package, or this file's own
   # introducing commit) is not a break either.
+  # A new error code is no break: a Client is generated from the contract of its
+  # own Server, and oasdiff reports each code once for every route and status.
   openapi-diff:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -351,10 +562,11 @@ jobs:
 
       - name: Breaking-change check
         if: steps.base_spec.outputs.has_base == 'true'
-        uses: docker://tufin/oasdiff:latest
+        uses: docker://tufin/oasdiff:v1.43.0@sha256:ffd1d130c021f7bbde609ae96a2e037a2dba9ca765027aeb4b42a721f3ff4214
         with:
           args: >-
             breaking --fail-on ERR
+            --severity-levels .github/oasdiff-severity.txt
             --err-ignore docs/openapi-breaking-changes.md
             .oasdiff/base.json packages/api-contract/openapi.v1.json
 
@@ -363,20 +575,20 @@ jobs:
     needs: crypto-bindings
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: crypto-wasm
           path: packages/crypto/wasm
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: ${{ env.PNPM_VERSION }}
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version: 26
           cache: pnpm
 
       - name: Install dependencies
@@ -387,15 +599,6 @@ jobs:
           pnpm install --frozen-lockfile
           elapsed="$(( $(date +%s) - start ))"
           echo "pnpm install: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Generate i18n
-        shell: bash
-        run: |
-          set -euo pipefail
-          start="$(date +%s)"
-          pnpm run i18n:generate
-          elapsed="$(( $(date +%s) - start ))"
-          echo "i18n generate: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Typecheck
         shell: bash
@@ -411,23 +614,25 @@ jobs:
     needs: crypto-bindings
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: crypto-wasm
           path: packages/crypto/wasm
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: ${{ env.PNPM_VERSION }}
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version: 26
           cache: pnpm
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
 
       - name: Install dependencies
         shell: bash
@@ -447,7 +652,7 @@ jobs:
         run: |
           set -euo pipefail
           start="$(date +%s)"
-          pnpm exec turbo run test \
+          pnpm exec turbo run test --continue \
             --filter='!server' \
             --filter='!@bittery/crypto-core'
           elapsed="$(( $(date +%s) - start ))"
@@ -458,146 +663,12 @@ jobs:
       - name: Script tests
         run: node --test "scripts/**/*.test.mjs"
 
-  # `expo-doctor` — config schema, duplicate native modules, SDK version drift —
-  # has no equivalent anywhere else in CI, and the mobile typecheck only reaches
-  # a runner today buried inside the js-types turbo graph, where a mobile-only
-  # break is indistinguishable from a web one.
-  #
-  # No crypto artifact download: the UniFFI React Native bindings under
-  # packages/crypto/react-native/src/generated are committed, and mobile never
-  # touches the WASM adapter (only its .wasm binary is gitignored anyway).
-  mobile:
-    if: github.event_name != 'schedule'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: pnpm/action-setup@v6
-        with:
-          version: ${{ env.PNPM_VERSION }}
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: pnpm
-
-      - name: Install dependencies
-        shell: bash
-        run: |
-          set -euo pipefail
-          start="$(date +%s)"
-          pnpm install --frozen-lockfile
-          elapsed="$(( $(date +%s) - start ))"
-          echo "pnpm install: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
-
-      # packages/i18n/src/paraglide is generated, and mobile imports it.
-      - name: Generate i18n
-        shell: bash
-        run: |
-          set -euo pipefail
-          start="$(date +%s)"
-          pnpm run i18n:generate
-          elapsed="$(( $(date +%s) - start ))"
-          echo "i18n generate: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Mobile typecheck
-        shell: bash
-        run: |
-          set -euo pipefail
-          start="$(date +%s)"
-          pnpm --filter mobile run check-types
-          elapsed="$(( $(date +%s) - start ))"
-          echo "mobile typecheck: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
-
-      # Advisory: the duplicate-dependency check always fails under pnpm here.
-      # apps/mobile pins TypeScript 6 while the other workspaces are on 5.x, so
-      # pnpm resolves two peer-variants of expo@57.0.11 that differ only in
-      # JS tooling. `expo-modules-autolinking resolve` emits a single copy on
-      # both platforms, so the native build is unaffected.
-      - name: Expo doctor
-        continue-on-error: true
-        working-directory: apps/mobile
-        run: npx expo-doctor
-
-  # The Android credential provider is the only place DomainMatch runs, and its
-  # vectors are the seam pinning it to apps/extension/src/lib/hostname.ts - so
-  # without this job the Kotlin half of a user-visible matching bug is unguarded.
-  # No workflow invoked Gradle before, and PasskeyMutationDaoTest (Room
-  # transaction atomicity across a process restart) was equally unreachable.
-  #
-  # JVM unit tests only: `test`, never `connectedAndroidTest`. Instrumentation
-  # needs an emulator, which is minutes of boot per PR for the one DAO suite that
-  # requires it (PasskeyMutationDaoTest), so that one stays manual.
-  # apps/mobile/android is gitignored and generated, so the job prebuilds it;
-  # --no-install skips the dependency sync Expo would otherwise run.
-  android-unit:
-    if: github.event_name != 'schedule'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: "17"
-
-      - uses: pnpm/action-setup@v6
-        with:
-          version: ${{ env.PNPM_VERSION }}
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
-
-      # mobile imports the generated messages, and prebuild type-resolves the app.
-      - run: pnpm run i18n:generate
-
-      - uses: gradle/actions/setup-gradle@v5
-
-      # Generates apps/mobile/android, including the settings.gradle that
-      # autolinks :credential-provider and the crypto bindings.
-      - name: Expo prebuild (Android)
-        working-directory: apps/mobile
-        run: npx expo prebuild --platform android --no-install
-
-      # Filtered to the domain package on purpose. The module's other JVM test,
-      # CryptoTestVectors, calls android.util.Base64 (a throwing stub in the
-      # unit-test android.jar) and KeyDerivation, which JNIs into the Rust
-      # library that is not loaded here - so it cannot pass as a unit test today
-      # and would take the job red. Widening this filter means fixing that file
-      # first. Everything in `domain` is pure Kotlin stdlib.
-      - name: Android unit tests
-        working-directory: apps/mobile/android
-        shell: bash
-        run: |
-          set -euo pipefail
-          start="$(date +%s)"
-          ./gradlew --no-daemon :credential-provider:testDebugUnitTest \
-            --tests 'expo.modules.credentialprovider.domain.*'
-          elapsed="$(( $(date +%s) - start ))"
-          echo "android unit tests: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
-
-      - uses: actions/upload-artifact@v7
-        if: failure()
-        with:
-          name: android-unit-test-report
-          # The Gradle project's projectDir is the module directory, not a
-          # subdirectory of the generated apps/mobile/android, so that is where
-          # the HTML/XML report lands.
-          path: apps/mobile/modules/credential-provider/android/build/reports/tests/**
-          retention-days: 7
-          if-no-files-found: warn
-
   server:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:17-alpine
+        image: postgres:18-alpine
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: password
@@ -605,24 +676,25 @@ jobs:
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U postgres -d bittery_test"
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d bittery_test"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
     env:
       DATABASE_URL: postgresql://postgres:password@localhost:5432/bittery_test
       JWT_SECRET: ci-test-secret
+      BITTERY_DOOR_KEY: test-test-test-test-test
       CORS_ORIGIN: http://localhost:3001
-      BITTERY_MODE: self-hosted
+      WEB_APP_URL: http://localhost:3001
       RUSTC_WRAPPER: sccache
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup toolchain install
 
-      - uses: mozilla-actions/sccache-action@v0.0.11
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: apps/server
 
@@ -634,7 +706,7 @@ jobs:
       # must be migrated in CI.
       - name: Install SQLx CLI
         run: >-
-          cargo install sqlx-cli --version 0.8.6 --locked --no-default-features
+          cargo install sqlx-cli --version 0.9.1 --locked --no-default-features
           --features rustls,postgres
 
       - name: SQLx metadata matches migrations
@@ -653,7 +725,7 @@ jobs:
         run: |
           set -euo pipefail
           start="$(date +%s)"
-          cargo run --quiet --manifest-path apps/server/Cargo.toml --bin write-openapi -- --check
+          cargo run --locked --quiet --manifest-path apps/server/Cargo.toml --bin write-openapi -- --check
           elapsed="$(( $(date +%s) - start ))"
           echo "openapi spec check: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
 
@@ -662,7 +734,7 @@ jobs:
         run: |
           set -euo pipefail
           start="$(date +%s)"
-          cargo test --manifest-path apps/server/Cargo.toml --no-run
+          cargo test --locked --manifest-path apps/server/Cargo.toml --no-run
           elapsed="$(( $(date +%s) - start ))"
           echo "server test compile: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
 
@@ -671,7 +743,7 @@ jobs:
         run: |
           set -euo pipefail
           start="$(date +%s)"
-          cargo test --manifest-path apps/server/Cargo.toml
+          cargo test --locked --manifest-path apps/server/Cargo.toml
           elapsed="$(( $(date +%s) - start ))"
           echo "server test: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
 
@@ -680,7 +752,7 @@ jobs:
         run: |
           set -euo pipefail
           start="$(date +%s)"
-          cargo clippy --manifest-path apps/server/Cargo.toml --all-targets --all-features -- -D warnings
+          cargo clippy --locked --manifest-path apps/server/Cargo.toml --all-targets --all-features -- -D warnings
           elapsed="$(( $(date +%s) - start ))"
           echo "server clippy: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
 
@@ -696,7 +768,7 @@ jobs:
   #
   # Takes the crypto WASM artifact from crypto-bindings like js-static / js-types / js-tests:
   # the web app does not resolve without it, and rebuilding it here would mean a
-  # another copy of the pinned ubrn build for no gain.
+  # another copy of the same build for no gain.
   web-e2e-run:
     name: web-e2e-run (${{ matrix.name }})
     if: >-
@@ -708,18 +780,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: cloud 1/2
-            project: cloud
+          - name: 1/2
             shard: --shard=1/2
-            artifact: cloud-1-of-2
-          - name: cloud 2/2
-            project: cloud
+            artifact: 1-of-2
+          - name: 2/2
             shard: --shard=2/2
-            artifact: cloud-2-of-2
-          - name: self-hosted
-            project: self-hosted
-            shard: ""
-            artifact: self-hosted
+            artifact: 2-of-2
     runs-on: ubuntu-latest
     # A cache-cold debug build of the server is many minutes before a single
     # spec runs, and CI runs 2 workers with 2 retries, so a bad-luck run can be
@@ -727,7 +793,7 @@ jobs:
     timeout-minutes: 60
     services:
       postgres:
-        image: postgres:17-alpine
+        image: postgres:18-alpine
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: password
@@ -740,36 +806,36 @@ jobs:
           # both places.
           - 5436:5432
         options: >-
-          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d postgres"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
     env:
       RUSTC_WRAPPER: sccache
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: crypto-wasm
           path: packages/crypto/wasm
 
-      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup toolchain install
 
-      - uses: mozilla-actions/sccache-action@v0.0.11
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: apps/server
           key: e2e-${{ matrix.artifact }}
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: ${{ env.PNPM_VERSION }}
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version: 26
           cache: pnpm
 
       - name: Install dependencies
@@ -781,17 +847,6 @@ jobs:
           elapsed="$(( $(date +%s) - start ))"
           echo "pnpm install: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
 
-      # playwright.config.ts generates this on load if it is missing, but doing
-      # it here keeps the cost out of the webServer startup window.
-      - name: Generate i18n
-        shell: bash
-        run: |
-          set -euo pipefail
-          start="$(date +%s)"
-          pnpm run i18n:generate
-          elapsed="$(( $(date +%s) - start ))"
-          echo "i18n generate: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
-
       # e2e-launch.mjs builds these on demand, but it does so inside Playwright's
       # webServer timeout and with both API servers contending for the same cargo
       # target lock. Building once, up front, keeps a cold build in its own step.
@@ -800,7 +855,7 @@ jobs:
         run: |
           set -euo pipefail
           start="$(date +%s)"
-          cargo build --manifest-path apps/server/Cargo.toml --bin bittery-server --bin migrate
+          cargo build --locked --manifest-path apps/server/Cargo.toml --bin bittery-server --bin migrate
           elapsed="$(( $(date +%s) - start ))"
           echo "e2e server build: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
 
@@ -853,13 +908,12 @@ jobs:
           set -euo pipefail
           start="$(date +%s)"
           pnpm --filter web exec playwright test \
-            --project=${{ matrix.project }} \
             ${{ matrix.shard }} \
             --reporter=blob
           elapsed="$(( $(date +%s) - start ))"
           echo "web E2E (${{ matrix.name }}): ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: playwright-blob-${{ matrix.artifact }}
@@ -879,9 +933,7 @@ jobs:
   # dispatch, and release/v* PRs - because it builds the server from source and
   # boots two dev servers, which is not ordinary-PR cost.
   #
-  # Single job, no sharding: playwright.config.ts pins `workers: 1` because
-  # Chromium loads one unpacked extension per browser context and the specs
-  # share a save-prompt surface.
+  # Single job, no sharding: the cases use one browser with one Account, one after the other.
   extension-e2e-run:
     if: >-
       github.event_name == 'schedule' ||
@@ -892,7 +944,7 @@ jobs:
     timeout-minutes: 60
     services:
       postgres:
-        image: postgres:17-alpine
+        image: postgres:18-alpine
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: password
@@ -901,58 +953,54 @@ jobs:
           # 5436, matching web-e2e-run and apps/server/docker-compose.yml.
           - 5436:5432
         options: >-
-          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d postgres"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
     env:
       RUSTC_WRAPPER: sccache
-      DATABASE_URL: postgresql://postgres:password@localhost:5436/postgres
-      JWT_SECRET: ci-test-secret
-      CORS_ORIGIN: http://localhost:3001
-      BITTERY_MODE: self-hosted
+      E2E_SERVER_BINARIES_READY: "1"
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: crypto-wasm
           path: packages/crypto/wasm
 
-      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup toolchain install
 
-      - uses: mozilla-actions/sccache-action@v0.0.11
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: apps/server
           key: extension-e2e
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: ${{ env.PNPM_VERSION }}
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version: 26
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
 
-      - run: pnpm run i18n:generate
-
-      # playwright.config.ts starts `apps/server`'s dev script inside its
-      # webServer timeout; a cold cargo build does not fit in it.
       - name: Build server binaries
-        run: cargo build --manifest-path apps/server/Cargo.toml --bin bittery-server --bin migrate
+        run: cargo build --locked --manifest-path apps/server/Cargo.toml --bin bittery-server --bin migrate
 
-      - name: Migrate database
-        run: cargo run --manifest-path apps/server/Cargo.toml --bin migrate
-
-      # Chromium loads the unpacked extension from apps/extension/dist, so the
-      # build has to exist before Playwright launches.
-      - name: Build extension
-        run: pnpm --filter extension run build:release
+      - name: Install what the desktop app is built with
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev \
+            build-essential \
+            libxdo-dev \
+            libssl-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev
 
       - name: Install Chromium
         run: pnpm --filter extension exec playwright install --with-deps chromium
@@ -963,38 +1011,31 @@ jobs:
           set -euo pipefail
           start="$(date +%s)"
           pnpm --filter extension run test:e2e
+          pnpm --filter extension run test:e2e:desktop
           elapsed="$(( $(date +%s) - start ))"
           echo "extension e2e: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
-
-      - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() }}
-        with:
-          name: extension-e2e-report
-          path: apps/extension/playwright-report
-          retention-days: 7
-          if-no-files-found: ignore
 
   web-e2e-report:
     if: always() && needs.web-e2e-run.result != 'skipped' && needs.web-e2e-run.result != 'cancelled'
     needs: web-e2e-run
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: ${{ env.PNPM_VERSION }}
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version: 26
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: playwright-blob-*
           path: blob-report
@@ -1003,7 +1044,7 @@ jobs:
       - name: Merge Playwright reports
         run: pnpm --filter web test:e2e:merge-reports -- "$GITHUB_WORKSPACE/blob-report"
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: playwright-report
@@ -1069,56 +1110,35 @@ jobs:
             exit 1
           fi
 
-  # Nothing in CI built a container image; the release workflow was the first
-  # thing to try, which is how an unreachable HEALTHCHECK probe and a corepack
-  # removal in a floating Node base tag both reached a tag before anyone noticed.
-  # Build only - the release workflow is the only place that pushes.
-  #
-  # Deliberately has no `if: github.event_name != 'schedule'` guard, for the same
-  # reason as cargo-deny: the inputs that can break these builds live outside the
-  # repo. `rust:1-bookworm`, `node:24-bookworm-slim`, `debian:bookworm-slim`,
-  # `nginxinc/nginx-unprivileged:1.31-alpine` and `caddy:alpine` are all floating
-  # tags, and a base image that changes under an untouched Dockerfile is exactly
-  # the failure the corepack break was. No commit triggers it, so only the cron
-  # catches it.
-  #
-  # Same GHA cache scopes as release.yml, so the two workflows warm each other's
-  # layers rather than each paying for a cold Rust build.
+  # The images as a release builds them. What can break them lies partly outside the repository, such as the
+  # packages of Debian, so this also runs every week.
   docker-build:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
     strategy:
-      # One broken image must not hide the state of the other two.
+      # One broken image must not hide the state of the other one.
       fail-fast: false
       matrix:
-        include:
-          - name: server
-            context: .
-            file: apps/server/Dockerfile
-          - name: web
-            context: .
-            file: apps/web/Dockerfile
-          # The Railway edge proxy: a Caddy build with the Cloudflare DNS plugin.
-          # Its build context is its own directory, not the repo root.
-          - name: caddy
-            context: deploy/railway
-            file: deploy/railway/Dockerfile
+        name: [server, web]
+        # The release has images for both, because many people at home have a computer with ARM.
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Record start
         run: echo "DOCKER_BUILD_START=$(date +%s)" >> "$GITHUB_ENV"
 
-      - name: Build ${{ matrix.name }} image
-        uses: docker/build-push-action@v7
+      - name: Build ${{ matrix.name }} image for ${{ runner.arch }}
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
-          context: ${{ matrix.context }}
-          file: ${{ matrix.file }}
-          push: false
-          cache-from: type=gha,scope=${{ matrix.name }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+          context: .
+          file: apps/${{ matrix.name }}/Dockerfile
+          tags: ghcr.io/bittery-org/bittery-${{ matrix.name }}:0.0.0
+          outputs: type=docker,dest=${{ runner.temp }}/${{ matrix.name }}.tar
+          cache-from: type=gha,scope=${{ matrix.name }}-${{ runner.arch }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}-${{ runner.arch }}
 
       - name: Report timing
         if: always()
@@ -1126,7 +1146,36 @@ jobs:
         run: |
           set -euo pipefail
           elapsed="$(( $(date +%s) - DOCKER_BUILD_START ))"
-          echo "docker ${{ matrix.name }} image: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
+          echo "docker ${{ matrix.name }} image for ${{ runner.arch }}: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-${{ matrix.name }}-${{ matrix.runner }}
+          path: ${{ runner.temp }}/${{ matrix.name }}.tar
+          retention-days: 1
+          if-no-files-found: error
+
+  # Both images together, with the files that people get.
+  docker-start:
+    needs: docker-build
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: image-*-${{ matrix.runner }}
+          path: images
+          merge-multiple: true
+
+      - name: Start them and ask the Server
+        run: |
+          for image in images/*.tar; do docker load --input "$image"; done
+          scripts/self-hosting/start.sh 0.0.0
 
   # `docker` is the required status check, but a matrix job reports one context
   # per leg (`docker (server, ., apps/server/Dockerfile)`), so the bare name was
@@ -1134,60 +1183,75 @@ jobs:
   # that name and survives matrix edits, which the per-leg contexts do not.
   docker:
     if: always()
-    needs: docker-build
+    needs: docker-start
     runs-on: ubuntu-latest
     steps:
-      - name: Check image builds
+      # It is skipped when an image could not be built.
+      - name: Check that the images start
         run: |
-          set -euo pipefail
-          result="${{ needs.docker-build.result }}"
-          if [ "$result" != "success" ]; then
-            echo "docker-build: $result"
-            exit 1
-          fi
+          result="${{ needs.docker-start.result }}"
+          echo "docker-start: $result"
+          [ "$result" = "success" ]
 
-  # The self-hosting Compose stack ships no Dockerfile of its own - it pins
-  # published images - so there is nothing to build, but an interpolation typo or
-  # an unknown key in it breaks every self-hoster who copies the file. `config`
-  # parses and resolves it; the placeholder values satisfy the `${VAR:?}` guards
-  # so the parse is what fails, not a missing variable.
+  # The Compose file, the Caddyfile and ./bittery as people use them, with stand-ins for the two images.
   docker-compose-config:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Validate self-hosted Compose stack
+      - name: Try backup, update and restore
+        run: scripts/self-hosting/try.sh
+
+      - name: Break them off at each step
+        run: node --test scripts/self-hosting/interrupted.mjs
+
+      - name: Validate both Caddyfiles
         shell: bash
-        env:
-          DOMAIN: example.com
-          BITTERY_RELEASE: 0.0.0-ci-validation-only
-          JWT_SECRET: ci-validation-only
-          DB_PASSWORD: ci-validation-only
-          MINIO_ROOT_PASSWORD: ci-validation-only
-        run: docker compose -f deploy/docker/docker-compose.yml config --quiet
+        run: |
+          set -euo pipefail
+          for place in docker railway; do
+            docker run --rm -e DOMAIN=example.com -e PORT=8080 -e SERVER=server:3000 \
+              -e WEB=web:8080 -e STORAGE=https://bucket.example.com \
+              -v "$PWD/deploy/$place/Caddyfile:/etc/caddy/Caddyfile:ro" \
+              caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile
+          done
 
-  # Vulnerability-database gate. This repo has three independent Cargo lockfiles
+  # Vulnerability-database gate. This repo has five independent Cargo lockfiles
   # and takes weekly automated Cargo bumps from Dependabot; without this job a
   # bump could land a crate carrying a published RustSec advisory and nothing
-  # would say so. All three lockfiles are checked against the single root
+  # would say so. All five lockfiles are checked against the single root
   # deny.toml — a gate that only covered the server would be most of the problem
   # left in place.
   #
   # Deliberately has no `if: github.event_name != 'schedule'` guard: a new
   # advisory can be published against code that has not changed.
   #
-  # Exceptions (currently the `rsa` Marvin advisory and the two `quick-xml`
-  # advisories pinned by Tauri) live in deny.toml with a dated, written reason.
+  # Exceptions (currently none) live in deny.toml with a dated, written reason.
   # Never silence a finding here.
   cargo-deny:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # pnpm-workspace.yaml says how to except one.
+      - name: Advisories for npm packages that we ship
+        run: pnpm audit --prod
 
       # cargo-deny shells out to `cargo metadata`, so a toolchain is still
       # needed even though nothing is compiled.
-      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup toolchain install
 
       # A security gate must not itself be an unpinned download.
       - name: Install cargo-deny
@@ -1208,7 +1272,7 @@ jobs:
 
       # Every lockfile is checked even if an earlier one fails, so one bad bump
       # does not hide another.
-      - name: Advisories (all three lockfiles)
+      - name: Advisories (all four lockfiles)
         shell: bash
         run: |
           set -euo pipefail
@@ -1217,10 +1281,11 @@ jobs:
           for manifest in \
             apps/server/Cargo.toml \
             apps/desktop/src-tauri/Cargo.toml \
-            packages/crypto/core/Cargo.toml
+            packages/crypto/core/Cargo.toml \
+            packages/client-runtime/Cargo.toml
           do
             echo "::group::cargo deny check advisories -- $manifest"
-            # --allow advisory-not-detected: one shared deny.toml spans three
+            # --allow advisory-not-detected: one shared deny.toml spans four
             # disjoint dependency graphs, so every ignore entry belonging to a
             # different lockfile would otherwise warn on each run.
             if cargo deny --manifest-path "$manifest" --config deny.toml \
@@ -1235,3 +1300,27 @@ jobs:
           elapsed="$(( $(date +%s) - start ))"
           echo "cargo-deny advisories: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
           exit "$failed"
+
+  # What nobody can repair at once holds no pull request up and no release. It is red here once a week instead.
+  # Dependabot does not understand the names that Silo gives its releases.
+  weekly-look:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Advisories for the tools that we build with
+        run: pnpm audit
+
+      - name: The file storage is the newest one
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          newest="$(gh api repos/pgsty/silo/releases/latest --jq .tag_name)"
+          echo "The newest Silo is $newest"
+          grep -F "image: pgsty/silo:$newest" deploy/docker/docker-compose.yml

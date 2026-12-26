@@ -1,0 +1,40 @@
+# The address opens the Server
+
+Since ADR 0017 a Server deserves that strangers cannot reach it, and since ADR 0016 everybody who runs one does so alone,
+often without knowing networks. So the address of a Server has a secret part, and without it the Server answers only the
+page of a share link. People get the whole address with their Invitation and find it on their Emergency Kit. Nobody
+installs or pays for anything.
+
+    https://bittery.example.com/open#k7qm-x2pd-9rtw-h4vz-c3nb
+
+- **One secret for a Server**, made at the installation. It is a first door and replaces neither the sign-in nor any key.
+  Whoever knows it can reach the sign-in, as everybody could before.
+- **The Server checks it, and nothing in front of it does.** A proxy compares the path after cleaning it and passes on the
+  raw one, so a rule there can let through what it means to stop. The Server decides on the route it matched, and that
+  works behind Caddy, Railway and any other proxy.
+- **It stands behind the `#`,** like the key of a share link, because no browser sends that part. Clients show it in a
+  header, and Web exchanges it once for a cookie. So it is in no path, where hosts such as Railway log it for months. The
+  token of an Invitation moves there too.
+- **It is not part of who an Account is.** Core keeps it beside the address, so that a new secret changes neither Accounts
+  nor the keys that a Device remembers for other people.
+- **It is configuration, like `JWT_SECRET`,** and not a token in the sense of ADR 0003: the Server has to show it to
+  whoever came in with it, so it cannot keep only a digest. That needs no Session, because a kit is written before its
+  Account is there. It never reaches the database.
+- **There is no switch to turn it off.** Share links can be closed as well.
+
+**Rejected.** The secret in the path: simpler, because pictures and every client would work as they are, but every proxy
+on the way writes it down. A private network such as Tailscale as the default: it is clearly stronger, because strangers
+find nothing, but every person needs one more app and account on every device, and companies pay for each person. The
+guide explains it for those who want it, and the lock stays on. A tunnel with a sign-in in front, such as Cloudflare
+Access: the connection ends at the provider, who could change the Web app, and our own clients would have to learn its
+sign-in. Client certificates: people cannot be expected to install them in a browser, an extension and on a phone. A
+secret for each person: it needs a database query before the lock, and removing somebody from the Team already ends
+their Sessions and their access to shared Vaults.
+
+**Consequences.** The machine stays visible, and strangers reach the code that reads requests and the operations of a
+share link. A mistake in the lock has nothing behind it, so a test walks every route. The bundled object storage is
+protected only by its signed addresses. Browser histories keep the whole address, and a proxy that logs headers keeps
+the secret; the bundled Caddy leaves it out. A program that cuts a link at the `#` breaks it, so the page says so and
+takes a pasted address. Pictures in Desktop and the Extension cannot send a header and use a derived key that opens only
+them. Until clients can change the secret by themselves, a new one means that everybody opens the new address and signs
+in again in apps. A client that asks for the address of a Server, as in ADR 0016, asks for the whole one.

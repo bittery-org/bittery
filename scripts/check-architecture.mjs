@@ -15,10 +15,11 @@ const ignoredDirectory = new Set([
 ]);
 
 const forbiddenDependencies = new Map([
-	["ui", new Set(["core", "storage", "sync"])],
-	["core", new Set(["ui"])],
-	["sync", new Set(["core", "storage", "ui"])],
-	["shared", new Set(["core", "storage", "sync", "ui"])],
+	// Building blocks know nothing about Vaults, Accounts or the Runtime.
+	["ui", new Set(["app", "client-runtime"])],
+	["shared", new Set(["app", "client-runtime", "ui"])],
+	// Core runs in the process of the app. Its crypto never reaches the window.
+	["desktop", new Set(["crypto-wasm"])],
 ]);
 
 function tokens(source, start = 0, stopAtClosingBrace = false) {
@@ -172,7 +173,8 @@ export function classifyImport(
 }
 
 export function findViolation(importerPackage, dependency) {
-	if (dependency === "apps") return "packages cannot import apps";
+	if (dependency === "apps")
+		return importerPackage === "web" ? null : "packages cannot import apps";
 	if (importerPackage === "types" && dependency !== "api-contract") {
 		return "@bittery/types may only import @bittery/api-contract";
 	}
@@ -237,9 +239,10 @@ export async function discoverPackages(packagesRoot) {
 }
 
 export async function checkArchitecture(repositoryRoot) {
-	const packageOwners = await discoverPackages(
-		path.join(repositoryRoot, "packages"),
-	);
+	const packageOwners = [
+		...(await discoverPackages(path.join(repositoryRoot, "packages"))),
+		{ name: "web", root: path.join(repositoryRoot, "apps/web") },
+	];
 	const violations = [];
 	for (const owner of packageOwners) {
 		const files = await packageSourceFiles(owner);

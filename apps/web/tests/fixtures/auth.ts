@@ -3,17 +3,14 @@
  * sign-out helpers that drive the real DOM, so a spec never has to know the
  * shape of the auth forms.
  */
-import {
-	type Browser,
-	test as base,
-	expect,
-	type Locator,
-	type Page,
-} from "@playwright/test";
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { constants, inflateSync } from "node:zlib";
+import { test as base, expect, type Page } from "@playwright/test";
 import { nanoid } from "nanoid";
-import { mailOutboxNow, waitForCode } from "./mail-outbox";
+import { runE2eSql, sqlString } from "./e2e-database";
 import { uiText } from "./messages";
-import { gotoRoute } from "./vault";
+import { appShell, gotoRoute, VAULT_READY_TIMEOUT_MS } from "./vault";
 
 /**
  * Test user credentials interface
@@ -22,6 +19,8 @@ export interface TestUser {
 	email: string;
 	password: string;
 	secretKey: string;
+	/** From the Emergency Kit of the signup. */
+	recoveryKey?: string;
 	name: string;
 	organizationName: string;
 }
@@ -29,11 +28,7 @@ export interface TestUser {
 /**
  * Generate a unique test user for isolation.
  *
- * The email must stay per-run unique - do not replace it with a fixed fixture
- * address. Signup-code verification keeps a *lifetime* wrong-code counter keyed
- * on the email hash which requesting a fresh code deliberately does not reset
- * (`RATE_LIMIT_SIGNUP_VERIFY_MAX`, see apps/server/src/services/rate_limit.rs),
- * so a reused address accumulates failures across runs until it is locked out.
+ * The email must stay unique - every test has an Account and a Team of its own.
  *
  * The address is lowercased because signup lowercases it before storing it, and
  * anything the server hands back - `data-member-email`, an invitation row - is
@@ -107,256 +102,213 @@ export function generateTestCreditCard(): TestCreditCard {
 	};
 }
 
-/** Cloud plan tile a signup starts from. */
-export type SignUpPlan = "free" | "personal" | "family" | "team";
-
-export interface SignUpOptions {
-	/**
-	 * Passed as `?plan=`, which skips the plan-selection step entirely - except
-	 * for `team`, which has to walk that step to name the team.
-	 */
-	plan?: SignUpPlan;
-	/** Budget for the whole flow; WASM key generation and SRP dominate it. */
-	timeoutMs?: number;
-}
-
-/** The Team tile's name in `packages/shared/src/pricing.ts`. */
-const TEAM_PLAN_NAME = "Team";
-
 /**
  * Vite's first paint of an auth route is slow enough to trip the default
  * expect timeout on a cold dev server.
  */
 const COLD_START_TIMEOUT_MS = 60000;
 
-/** The authed layout only exists once the account is unlocked. */
-function appShell(page: Page): Locator {
-	return page.locator("#app-scroll-area");
-}
-
 export async function waitForAppReady(page: Page): Promise<void> {
 	await expect(appShell(page)).toBeVisible({ timeout: COLD_START_TIMEOUT_MS });
 }
 
-/**
- * The Secret Key is generated in the browser and never rendered, so
- * localStorage is the only place a spec can read it back from.
- * Key scheme: `packages/storage/src/keys.ts`.
- */
-export async function readSecretKey(page: Page): Promise<string> {
-	const deadline = Date.now() + 15000;
-	for (;;) {
-		const secretKey = await page.evaluate(() => {
-			const suffix = "_secret_key";
-			const stored = Object.keys(localStorage)
-				.filter((key) => key.startsWith("bittery_account_"))
-				.filter((key) => key.endsWith(suffix))
-				.map((key) => ({
-					accountId: key.slice("bittery_account_".length, -suffix.length),
-					value: localStorage.getItem(key),
-				}))
-				.filter((entry): entry is { accountId: string; value: string } =>
-					Boolean(entry.value),
-				);
-			if (stored.length === 0) {
-				return null;
-			}
-			// A full sign-in mints a fresh accountId and leaves the previous
-			// account's Secret Key behind, so the active pointer decides; the
-			// single-entry fallback only covers a pointer that has not caught up.
-			const activeAccountId = localStorage.getItem("bittery_active_account");
-			const active = stored.find(
-				(entry) => entry.accountId === activeAccountId,
-			);
-			if (active) {
-				return active.value;
-			}
-			return stored.length === 1 ? (stored[0]?.value ?? null) : null;
-		});
-		if (secretKey) {
-			return secretKey;
-		}
-		if (Date.now() >= deadline) {
-			const keys = await page.evaluate(() => Object.keys(localStorage));
-			throw new Error(
-				`No Secret Key in localStorage - signup did not finish, or several accounts are stored and none is the active one.\nlocalStorage keys: ${JSON.stringify(keys, null, 2)}`,
-			);
-		}
-		await page.waitForTimeout(250);
-	}
+/** The two keys that only the Emergency Kit shows. */
+export interface EmergencyKit {
+	secretKey: string;
+	recoveryKey: string;
 }
 
 /**
- * Complete cloud signup and land on `/home`.
+ * Saves the Emergency Kit and reads the keys from the PDF, as a person has to: the app shows them only
+ * this once.
+ */
+export async function saveEmergencyKit(page: Page): Promise<EmergencyKit> {
+	const { secretKey, recoveryKey } = readSheet(await saveSheet(page));
+	if (!secretKey || !recoveryKey)
+		throw new Error("The Emergency Kit does not show both keys");
+	return { secretKey, recoveryKey };
+}
+
+/** Saves the sheet that is shown, and answers the file. */
+export async function saveSheet(page: Page): Promise<Buffer> {
+	const button = page.getByTestId("kit-download");
+	await expect(button).toBeEnabled({ timeout: COLD_START_TIMEOUT_MS });
+	const [download] = await Promise.all([
+		page.waitForEvent("download"),
+		button.click(),
+	]);
+	expect(download.suggestedFilename()).toBe("bittery-emergency-kit.pdf");
+	return readFile(await download.path());
+}
+
+/** What somebody reads on the printed sheet. A key that has two lines goes on behind its hyphen. */
+export function readSheet(pdf: Buffer): Partial<EmergencyKit> {
+	const file = pdf.toString("latin1");
+	const words = [...file.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)]
+		.map(([, stream = ""]) => {
+			try {
+				// A stream may end in what looks like the line break behind it, and then misses it here.
+				return inflateSync(Buffer.from(stream, "latin1"), {
+					finishFlush: constants.Z_SYNC_FLUSH,
+				}).toString("latin1");
+			} catch {
+				return "";
+			}
+		})
+		.flatMap((content) => [...content.matchAll(/<([0-9A-F]+)> Tj/g)])
+		.map(([, hex = ""]) => Buffer.from(hex, "hex").toString("latin1"));
+	const printed = words.join("\n").replaceAll("-\n", "-");
+	const secretKey = /^A3(-[A-Z2-7]{6}){2}(-[A-Z2-7]{5}){3}$/m.exec(
+		printed,
+	)?.[0];
+	const recoveryKey = /^R1(-[A-Z2-7]{6}){2}(-[A-Z2-7]{5}){5}$/m.exec(
+		printed,
+	)?.[0];
+	return { secretKey, recoveryKey };
+}
+
+/**
+ * A Team without members and the link that brings `email` into it.
  *
- * Returns the same user object with `secretKey` filled in, so the caller can
- * sign back in later - after a sign out the local copy is gone for good.
+ * WHY THIS IS SQL: nobody gets an Account without an Invitation, and in the product
+ * only the member of a Team can send one, which would put every test into the
+ * same Team. Here each Account gets its own, so no test sees another's.
+ */
+export function createInvitation(
+	email: string,
+	teamName: string,
+	role: "owner" | "member" = "owner",
+): string {
+	const token = nanoid(32);
+	const team = `team_e2e_${nanoid(12)}`;
+	const tokenHash = createHash("sha256").update(token).digest("hex");
+	runE2eSql(
+		`INSERT INTO "user" (id, name, email, srp_salt, srp_verifier, public_key, encrypted_private_key, kdf_algorithm, kdf_iterations, kdf_schema_version)
+			VALUES ('user_e2e_founder', 'Founder', 'founder@test.bittery.com', '', '', '', '', 'pbkdf2-sha256', 600000, 1)
+			ON CONFLICT DO NOTHING;
+		INSERT INTO team (id, name, owner_id, type)
+			VALUES ('${team}', '${sqlString(teamName)}', 'user_e2e_founder', 'organization');
+		INSERT INTO team_invitation (id, team_id, email, role, invited_by_id, token_hash, expires_at)
+			VALUES ('invitation_${team}', '${team}', '${sqlString(email)}', '${role}', 'user_e2e_founder', '${tokenHash}', now() + interval '1 day');`,
+	);
+	return `/invite#${token}`;
+}
+
+/** Sign an account up through the link of an invitation. It ends on the team page. */
+export async function signUpFromInvite(
+	page: Page,
+	inviteUrl: string,
+	invitee: TestUser,
+	/** Runs before the Account exists, for tests that must be able to delete it whatever happens. */
+	onKitSaved?: (invitee: TestUser) => Promise<void>,
+): Promise<TestUser> {
+	await openInvitedSignup(page, inviteUrl);
+	await expect(page.getByText(invitee.email)).toBeVisible();
+	const registered = await submitSignupForm(page, invitee, onKitSaved);
+	await page.waitForURL("**/team", { timeout: VAULT_READY_TIMEOUT_MS });
+	await waitForAppReady(page);
+	return registered;
+}
+
+/** Accept an Invitation without an Account, up to the first questions. */
+export async function openInvitedSignup(
+	page: Page,
+	inviteUrl: string,
+): Promise<void> {
+	const accept = page.getByRole("button", { name: uiText("invite_accept") });
+	await gotoRoute(page, inviteUrl, accept);
+	await accept.click();
+	await expect(page.getByTestId("signup-form")).toBeVisible();
+}
+
+/** Fill in what an invited person is asked for, save the kit and create the Account. */
+export async function submitSignupForm(
+	page: Page,
+	user: TestUser,
+	onKitSaved?: (user: TestUser) => Promise<void>,
+): Promise<TestUser> {
+	await page.locator("#name").fill(user.name);
+	await page.locator("#password").fill(user.password);
+	await page.keyboard.press("Enter");
+	return finishSignup(page, user, onKitSaved);
+}
+
+/** Shows that the kit is at hand, as Bittery asks after the download. */
+export async function showKit(page: Page, secretKey: string): Promise<void> {
+	await page.locator("#last-characters").fill(secretKey.slice(-5));
+	await page.getByTestId("kit-done").click();
+}
+
+/** The last step of every signup: the Emergency Kit first, and then the Account. */
+export async function finishSignup(
+	page: Page,
+	user: TestUser,
+	onKitSaved?: (user: TestUser) => Promise<void>,
+): Promise<TestUser> {
+	const registered = { ...user, ...(await saveEmergencyKit(page)) };
+	await onKitSaved?.(registered);
+	await showKit(page, registered.secretKey);
+	return registered;
+}
+
+/**
+ * Sign an account up that owns a team of its own, and land on the list of all Items.
+ *
+ * Returns the same user object with the keys of the Emergency Kit filled in, so the
+ * caller can sign back in later - after a sign out the local copy is gone for good.
  */
 export async function signUp(
 	page: Page,
 	user: TestUser = generateTestUser(),
-	options: SignUpOptions = {},
 ): Promise<TestUser> {
-	const plan = options.plan ?? "free";
-	const timeout = options.timeoutMs ?? COLD_START_TIMEOUT_MS;
-
-	// `?plan=` skips the plan step, and the team-name field only exists *on* that
-	// step - a Team signup that skips it silently gets the default team name.
-	const choosesTeamName = plan === "team";
-	await page.goto(choosesTeamName ? "/signup" : `/signup?plan=${plan}`);
-	const appOrigin = new URL(page.url()).origin;
-
-	if (choosesTeamName) {
-		await expect(
-			page.getByRole("heading", { name: "Choose your plan" }),
-		).toBeVisible({ timeout });
-		// The plan tiles are unlabelled buttons and their names are hardcoded
-		// English in `packages/shared/src/pricing.ts`, not message keys, so the
-		// only tile whose text mentions Team is the one to click.
-		await page.locator("button").filter({ hasText: TEAM_PLAN_NAME }).click();
-		await page.locator("#organizationName").fill(user.organizationName);
-		await page.getByRole("button", { name: "Continue" }).click();
-	}
-
-	await expect(
-		page.getByRole("heading", { name: "Create your account" }),
-	).toBeVisible({ timeout });
-
-	await page.locator("#name").fill(user.name);
-	await page.locator("#email").fill(user.email);
-	await page.locator("#password").fill(user.password);
-
-	// The gate and the disabled submit both read "Download Emergency Kit"; only
-	// the gate carries this description.
-	const emergencyKitGate = page
-		.locator("button")
-		.filter({ hasText: "Required before creating your account" });
-	await expect(emergencyKitGate).toBeEnabled({ timeout });
-	const download = page.waitForEvent("download").catch(() => null);
-	await emergencyKitGate.click();
-	await download;
-	await expect(
-		page.getByText("Your Secret Key & Recovery Key have been saved"),
-	).toBeVisible({ timeout });
-
-	const since = mailOutboxNow();
-	await page.getByRole("button", { name: "Continue to verification" }).click();
-
-	await expect(
-		page.getByRole("heading", { name: "Verify your email" }),
-	).toBeVisible({ timeout });
-
-	const code = await waitForCode({
-		purpose: "signup",
-		email: user.email,
-		since,
-	});
-
-	// One real input backs the six decorative slots.
-	await page.locator("#signup-verification-step-code").fill(code);
-	await page.getByRole("button", { name: "Verify code" }).click();
-
-	// A paid plan hands straight off to Stripe checkout. Depending on the test
-	// Stripe configuration that may stay on local /billing or reach the hosted
-	// checkout page. The account and Team exist either way; only the subscription
-	// is missing until the database fixture activates it.
-	await page.waitForURL(
-		plan === "free"
-			? "**/home"
-			: (url) =>
-					url.pathname === "/billing" || url.hostname === "checkout.stripe.com",
-		{ timeout },
+	const registered = await signUpAs("owner", page, user);
+	const owned = runE2eSql(
+		`UPDATE team SET owner_id = u.id FROM "user" u WHERE u.team_id = team.id AND u.email = '${sqlString(user.email)}'`,
 	);
-	if (plan !== "free") {
-		await page.goto(new URL("/home", appOrigin).href);
-		await page.waitForURL("**/home", { timeout });
-	}
-	await waitForAppReady(page);
-
-	return { ...user, secretKey: await readSecretKey(page) };
+	if (owned !== "UPDATE 1")
+		throw new Error(`Expected one team for ${user.email}: ${owned}`);
+	return registered;
 }
 
-export interface SelfHostedSignUpOptions {
-	/**
-	 * The `/invite/$token` link this signup accepts. Without it the form is the
-	 * bootstrap one at `/signup`, which only a server with no users at all
-	 * still serves.
-	 */
-	inviteUrl?: string;
-	/** Budget for the whole flow; WASM key generation and SRP dominate it. */
-	timeoutMs?: number;
-}
+/** Somebody whose Account can go. Whoever has a Team stays as long as there are other Accounts. */
+export const signUpMember = (page: Page): Promise<TestUser> =>
+	signUpAs("member", page, generateTestUser());
 
-/**
- * Complete a signup against a self-hosted server, where `SelfHostedSignUpForm`
- * is what `/signup` and `/invite/$token` both render.
- *
- * A different form from the one `signUp()` drives, and a shorter flow: the
- * server reports `requiresEmailVerification: false` in self-hosted mode, so
- * there is no code to wait for and the outbox never receives one.
- */
-export async function signUpSelfHosted(
+async function signUpAs(
+	role: "owner" | "member",
 	page: Page,
-	user: TestUser = generateTestUser(),
-	options: SelfHostedSignUpOptions = {},
+	user: TestUser,
 ): Promise<TestUser> {
-	const timeout = options.timeoutMs ?? COLD_START_TIMEOUT_MS;
-	const inviteUrl = options.inviteUrl;
-
-	// Which form renders is decided by `registrationStatus`, which is undefined
-	// on first paint - so the cloud plan step flashes before the swap. Anchoring
-	// on the self-hosted heading is what waits that swap out.
-	await gotoRoute(
+	const registered = await signUpFromInvite(
 		page,
-		inviteUrl ?? "/signup",
-		page.getByRole("heading", {
-			name: uiText(
-				inviteUrl
-					? "auth_self_hosted_title_accept_invitation"
-					: "auth_self_hosted_title_create_admin",
-			),
-		}),
+		createInvitation(user.email, user.organizationName, role),
+		user,
 	);
+	await page.locator('.app-column a[href="/vaults"]').click();
+	await page.waitForURL("**/vaults");
+	return registered;
+}
 
-	const form = page.getByTestId("signup-form");
-	await form.locator("#name").fill(user.name);
-	if (inviteUrl) {
-		// The invitation fixes the address, and the input is disabled.
-		await expect(form.locator("#email")).toHaveValue(user.email);
-	} else {
-		await form.locator("#email").fill(user.email);
-	}
-	await form.locator("#password").fill(user.password);
-
-	// Disabled until the Secret Key and Recovery Key the kit carries exist.
-	const emergencyKit = page.getByTestId("emergency-kit-download-button");
-	await expect(emergencyKit).toBeEnabled({ timeout });
-	const download = page.waitForEvent("download").catch(() => null);
-	await emergencyKit.click();
-	await download;
-	await expect(emergencyKit).toContainText(
-		uiText("auth_signup_emergency_kit_saved_title"),
-	);
-
-	// The submit button stays disabled until the kit has been taken.
-	const submit = page.getByTestId("signup-submit-button");
-	await expect(submit).toBeEnabled({ timeout });
-	await submit.click();
-
-	// An invitation is accepted server-side as part of the signup, which is what
-	// lands the new account on the team rather than on its own home.
-	await page.waitForURL(inviteUrl ? "**/team" : "**/home", { timeout });
-	await waitForAppReady(page);
-
-	return { ...user, secretKey: await readSecretKey(page) };
+/** The three questions of a sign-in, one after the other. What comes of it is for the test. */
+export async function enterCredentials(
+	page: Page,
+	{ email, secretKey, password }: Omit<TestUser, "name" | "organizationName">,
+): Promise<void> {
+	const emailInput = page.getByTestId("signin-form").locator("#email");
+	await expect(emailInput).toBeVisible({ timeout: COLD_START_TIMEOUT_MS });
+	await emailInput.fill(email);
+	await emailInput.press("Enter");
+	await page.locator("#secretKey").fill(secretKey);
+	await page.locator("#secretKey").press("Enter");
+	await page.locator("#password").fill(password);
+	await page.locator("#password").press("Enter");
 }
 
 /**
  * Full sign-in with email, Secret Key and master password.
  *
- * A context that still holds quick-unlock material renders the one-field
- * "Welcome back" form instead, which has no Secret Key input - use a fresh
- * browser context, or `signOut()` first.
+ * A context that still knows the Account asks only for the master password - use a fresh browser
+ * context, or `signOut()` first.
  */
 export async function signIn(page: Page, user: TestUser): Promise<void> {
 	if (!user.secretKey) {
@@ -366,272 +318,21 @@ export async function signIn(page: Page, user: TestUser): Promise<void> {
 	}
 
 	await page.goto("/login");
-	const secretKeyInput = page.locator("#secretKey");
-	await expect(secretKeyInput).toBeVisible({ timeout: COLD_START_TIMEOUT_MS });
-
-	await page.locator("#email").fill(user.email);
-	await secretKeyInput.fill(user.secretKey);
-	await page.locator("#password").fill(user.password);
-	await page.getByRole("button", { name: "Sign In", exact: true }).click();
-
-	await page.waitForURL("**/home", { timeout: COLD_START_TIMEOUT_MS });
+	await enterCredentials(page, user);
+	await page.waitForURL("**/vaults", { timeout: COLD_START_TIMEOUT_MS });
 	await waitForAppReady(page);
 }
 
 /**
- * Sign out from the sidebar user menu. On web this also removes the account
+ * Sign out from the account menu. On web this also removes the account
  * from the device, so the next sign-in is a full one.
  */
 export async function signOut(page: Page): Promise<void> {
 	await page.getByTestId("user-menu").click();
 	await page.getByTestId("sign-out-button").click();
+	await expect(page.getByTestId("log-out-dialog")).toBeVisible();
+	await page.getByTestId("log-out-confirm").click();
 	await page.waitForURL("**/login", { timeout: COLD_START_TIMEOUT_MS });
-}
-
-/**
- * One browser profile's whole Bittery auth state, split by the store it came
- * from - `packages/storage/src/tiers.ts` puts the session-bound values in
- * `sessionStorage` and the device-bound ones in `localStorage`, and Playwright's
- * own `storageState` carries only the latter.
- */
-export interface AuthSnapshot {
-	local: Record<string, string>;
-	session: Record<string, string>;
-}
-
-/**
- * Sync state is deliberately not part of a snapshot: two contexts sharing a
- * `bittery_sync_client_id` would be one device, and self-echo suppression would
- * stop being exercised. `sync.spec.ts` pins that the two ids differ.
- */
-const SYNC_KEY_PREFIX = "bittery_sync_";
-
-const ACCOUNT_KEY_PREFIX = "bittery_account_";
-
-/** Session-bound per-account values; `STORAGE_TIERS` lines 59-61. */
-const SESSION_BOUND_VALUES = [
-	"jwt_token",
-	"vault_keys",
-	"encrypted_private_key",
-] as const;
-
-/**
- * Load-bearing as a pair with `bittery_device_key`: `session_data` carries the
- * master unlock key wrapped under it, so replaying one without the other logs
- * the page in and then fails every decrypt.
- */
-const DEVICE_KEY = "bittery_device_key";
-
-const ACTIVE_ACCOUNT_KEY = "bittery_active_account";
-
-const ACCOUNTS_LIST_KEY = "bittery_accounts_list";
-
-/**
- * Copy every `bittery_` value the profile holds, out of both stores.
- *
- * Throws unless the five values a restore actually needs are present, and in
- * the store this suite expects them in: a tier moved in
- * `packages/storage/src/tiers.ts` then fails here, by name, instead of
- * degrading into unreadable UI flake in every spec that restores.
- */
-export async function captureAuthSnapshot(page: Page): Promise<AuthSnapshot> {
-	const snapshot = await page.evaluate((syncPrefix) => {
-		const copy = (store: Storage): Record<string, string> => {
-			const entries: Record<string, string> = {};
-			for (let index = 0; index < store.length; index += 1) {
-				const key = store.key(index);
-				if (!key?.startsWith("bittery_") || key.startsWith(syncPrefix)) {
-					continue;
-				}
-				const value = store.getItem(key);
-				if (value !== null) {
-					entries[key] = value;
-				}
-			}
-			return entries;
-		};
-		return { local: copy(localStorage), session: copy(sessionStorage) };
-	}, SYNC_KEY_PREFIX);
-
-	assertSnapshotComplete(snapshot);
-	return snapshot;
-}
-
-/** `bittery_account_<id>_<name>` for every key naming `name`, id extracted. */
-function accountIdsFor(
-	entries: Record<string, string>,
-	name: string,
-): Set<string> {
-	const suffix = `_${name}`;
-	return new Set(
-		Object.keys(entries)
-			.filter((key) => key.startsWith(ACCOUNT_KEY_PREFIX))
-			.filter((key) => key.endsWith(suffix))
-			.map((key) => key.slice(ACCOUNT_KEY_PREFIX.length, -suffix.length)),
-	);
-}
-
-/**
- * The account a restore would come back as. The active pointer decides, because
- * a re-login mints a fresh accountId and leaves the old account's keys behind;
- * the single-id fallback only covers a pointer that has not caught up.
- */
-function snapshotAccountId(snapshot: AuthSnapshot): string | null {
-	const active = snapshot.local[ACTIVE_ACCOUNT_KEY];
-	if (active) {
-		return active;
-	}
-	const ids = accountIdsFor(snapshot.session, "jwt_token");
-	return ids.size === 1 ? ([...ids][0] ?? null) : null;
-}
-
-function assertSnapshotComplete(snapshot: AuthSnapshot): void {
-	const accountId = snapshotAccountId(snapshot);
-	const missing: string[] = [];
-
-	if (accountId) {
-		for (const name of SESSION_BOUND_VALUES) {
-			const key = `${ACCOUNT_KEY_PREFIX}${accountId}_${name}`;
-			if (!(key in snapshot.session)) {
-				missing.push(`sessionStorage: ${key}`);
-			}
-		}
-		const sessionData = `${ACCOUNT_KEY_PREFIX}${accountId}_session_data`;
-		if (!(sessionData in snapshot.local)) {
-			missing.push(`localStorage: ${sessionData}`);
-		}
-	} else {
-		missing.push(
-			`localStorage: ${ACTIVE_ACCOUNT_KEY} (and no single signed-in account to fall back on)`,
-		);
-	}
-
-	if (!(DEVICE_KEY in snapshot.local)) {
-		missing.push(`localStorage: ${DEVICE_KEY}`);
-	}
-
-	if (missing.length > 0) {
-		throw new Error(
-			`captureAuthSnapshot: the page is not fully signed in, or a value moved between storage tiers.\nMissing:\n  ${missing.join("\n  ")}\nIf a value was moved on purpose, packages/storage/src/tiers.ts is the table to reconcile this list with.\nsessionStorage: ${JSON.stringify(Object.keys(snapshot.session))}\nlocalStorage: ${JSON.stringify(Object.keys(snapshot.local))}`,
-		);
-	}
-}
-
-/** Throwaway context, one signup, capture, close - the block copied into 14 specs. */
-export async function signUpForSpec(
-	browser: Browser,
-	user: TestUser = generateTestUser(),
-	options: SignUpOptions = {},
-): Promise<{ user: TestUser; snapshot: AuthSnapshot }> {
-	const context = await browser.newContext();
-	try {
-		const page = await context.newPage();
-		const signedUp = await signUp(page, user, options);
-		return { user: signedUp, snapshot: await captureAuthSnapshot(page) };
-	} finally {
-		await context.close();
-	}
-}
-
-/**
- * Not `bittery_`-prefixed, so a snapshot captured from a restored context never
- * carries it back out.
- */
-const RESTORE_SENTINEL_KEY = "__e2e_session_restored";
-
-/**
- * What a restore is allowed to cost. Measured at ~5.5s against ~7s for the
- * sign-in it replaces on an idle cloud stack - nearly all of both is the app's
- * own boot rather than the KDF a restore skips. The headroom is for restores
- * that run concurrently; what this budget catches is a restore that has quietly
- * grown a whole second page load or a blocking derivation before first paint.
- */
-export const RESTORE_BUDGET_MS = 20000;
-
-/**
- * Signed-in and unlocked without re-running the KDF. Lands on /home (or
- * `options.route`).
- *
- * A restore is only ever a shortcut *past* the sign-in, never a replacement for
- * a test of it. See `apps/web/tests/CONTEXT.md`.
- */
-export async function restoreSession(
-	page: Page,
-	snapshot: AuthSnapshot,
-	options: { route?: string } = {},
-): Promise<void> {
-	await page.context().addInitScript(
-		({ local, session, sentinel }) => {
-			// about:blank has an opaque origin, where touching either store throws.
-			if (!location.protocol.startsWith("http")) {
-				return;
-			}
-			// Only the first document of a context gets seeded: a later navigation
-			// would otherwise stamp the captured vault_keys / session_data back over
-			// whatever this context has since become.
-			if (sessionStorage.getItem(sentinel)) {
-				return;
-			}
-			sessionStorage.setItem(sentinel, "1");
-			for (const [key, value] of Object.entries(session)) {
-				sessionStorage.setItem(key, value);
-			}
-			for (const [key, value] of Object.entries(local)) {
-				if (localStorage.getItem(key) === null) {
-					localStorage.setItem(key, value);
-				}
-			}
-		},
-		{ ...snapshot, sentinel: RESTORE_SENTINEL_KEY },
-	);
-
-	await gotoRoute(page, options.route ?? "/home", appShell(page));
-	await assertServerAuthenticated(page, snapshot);
-}
-
-/**
- * Seeded storage alone would make a page *look* signed in. The two ways a
- * restore can be hollow are a token the server rejects - which bounces to
- * /login - and a master unlock key that never unwrapped, which leaves every
- * decrypt empty. The sidebar footer's email comes from `auth.me`, so it renders
- * only after a round trip the server accepted, and matching it against the
- * account the snapshot names proves it is the right session.
- */
-async function assertServerAuthenticated(
-	page: Page,
-	snapshot: AuthSnapshot,
-): Promise<void> {
-	const { pathname } = new URL(page.url());
-	if (pathname.startsWith("/login")) {
-		throw new Error(
-			`restoreSession: the app redirected to ${pathname} - the replayed session was rejected.`,
-		);
-	}
-
-	const email = snapshotEmail(snapshot);
-	await expect(
-		page.locator('[data-sidebar="footer"] [data-testid="user-menu"]'),
-		"the restored session never rendered an account email, so no authenticated round trip completed",
-	).toContainText(email ?? "@", { timeout: COLD_START_TIMEOUT_MS });
-}
-
-/** The address the accounts list holds for the snapshot's active account. */
-function snapshotEmail(snapshot: AuthSnapshot): string | null {
-	const accountId = snapshotAccountId(snapshot);
-	const raw = snapshot.local[ACCOUNTS_LIST_KEY];
-	if (!accountId || !raw) {
-		return null;
-	}
-	const parsed: unknown = JSON.parse(raw);
-	const accounts = (parsed as { accounts?: unknown }).accounts;
-	if (!Array.isArray(accounts)) {
-		return null;
-	}
-	const account = accounts.find(
-		(entry: unknown) =>
-			(entry as { accountId?: unknown }).accountId === accountId,
-	) as { email?: unknown } | undefined;
-	return typeof account?.email === "string" ? account.email : null;
 }
 
 /**

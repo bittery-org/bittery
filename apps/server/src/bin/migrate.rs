@@ -1,5 +1,5 @@
 use bittery_server::db;
-use sqlx::query;
+use sqlx::{query, AssertSqlSafe};
 use url::Url;
 
 /// `--fresh` drops the database it is pointed at, so it is restricted to the
@@ -23,13 +23,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
     let pool = db::connect(&database_url).await?;
 
-    match std::env::var("MIGRATIONS_FOLDER")
-        .ok()
-        .filter(|path| !path.trim().is_empty())
-    {
-        Some(path) => db::run_migrations_from(&pool, path.trim()).await?,
-        None => db::run_migrations(&pool).await?,
-    }
+    db::run_migrations(&pool).await?;
     println!("Migrations applied successfully");
 
     Ok(())
@@ -55,10 +49,10 @@ async fn recreate_database(
     .execute(&admin_pool)
     .await?;
 
-    query(&format!("DROP DATABASE IF EXISTS \"{name}\""))
+    query(AssertSqlSafe(format!("DROP DATABASE IF EXISTS \"{name}\"")))
         .execute(&admin_pool)
         .await?;
-    query(&format!("CREATE DATABASE \"{name}\""))
+    query(AssertSqlSafe(format!("CREATE DATABASE \"{name}\"")))
         .execute(&admin_pool)
         .await?;
 

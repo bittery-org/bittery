@@ -1,16 +1,13 @@
 use std::{any::Any, time::Duration};
 
-#[cfg(test)]
-use std::env;
-
 use axum::{
     body::Body,
     extract::{MatchedPath, State},
     http::{
         header::{
             HeaderName, HeaderValue, ACCESS_CONTROL_ALLOW_HEADERS, ACCESS_CONTROL_ALLOW_METHODS,
-            ACCESS_CONTROL_ALLOW_ORIGIN, ACCESS_CONTROL_EXPOSE_HEADERS, CACHE_CONTROL, EXPIRES,
-            ORIGIN, PRAGMA, VARY,
+            ACCESS_CONTROL_ALLOW_ORIGIN, ACCESS_CONTROL_EXPOSE_HEADERS, ALLOW, CACHE_CONTROL,
+            EXPIRES, ORIGIN, PRAGMA, VARY,
         },
         HeaderMap, Method, Request, StatusCode,
     },
@@ -51,13 +48,10 @@ type PanicHandler = fn(Box<dyn Any + Send + 'static>) -> Response;
 /// contained to the connection task, and no `panic = "abort"` profile is set),
 /// so this is a per-connection liveness problem rather than a crash.
 ///
-/// One panic source is not obvious from reading the handlers: `rand` 0.10 made
-/// `ThreadRng` reseed failure fatal (`panic!("could not reseed ThreadRng")`)
-/// where 0.8 logged a warning and carried on. `ThreadRng` reseeds from the OS
-/// every 64 kB of output, so any `rand::rng()` caller — share-link tokens,
-/// team invite codes, auth verification codes, sync event IDs — can panic if
-/// the OS entropy source becomes unavailable. Failing closed is correct; this
-/// layer is what keeps it from taking connections down with it.
+/// One panic source is not obvious from reading the handlers: `ThreadRng` reseeds from the OS every
+/// 64 kB of output and panics if the entropy source is unavailable, so any `rand::rng()` caller —
+/// share-link tokens, invitations, verification codes, sync event IDs — can. Failing closed is
+/// correct; this layer is what keeps it from taking connections down with it.
 pub fn catch_panic_layer() -> CatchPanicLayer<PanicHandler> {
     CatchPanicLayer::custom(response_for_panic as PanicHandler)
 }
@@ -75,7 +69,8 @@ fn response_for_panic(panic: Box<dyn Any + Send + 'static>) -> Response {
 
 fn make_http_trace_span(request: &Request<Body>) -> Span {
     let trace_context = trace_context(request.headers());
-    tracing::debug_span!(
+    // At `info`, so that an error says which request it belongs to. By itself it writes nothing.
+    tracing::info_span!(
         "request",
         method = %request.method(),
         path = %trace_path_label(request),
@@ -206,9 +201,24 @@ fn parse_tracestate_member_count(value: &str) -> Option<usize> {
     Some(members.len())
 }
 
-const LOCALHOST_HOSTS: [&str; 4] = ["localhost", "127.0.0.1", "::1", "[::1]"];
+// `tauri.localhost` is the origin a Tauri v2 WebView uses to serve the
+// bundled Desktop app on Windows. It is not a routable host — it never
+// leaves the device — so it is admitted here for the same reason `localhost`
+// is: the https requirement below exists to stop credentials crossing a
+// network in the clear, and this origin has no network to cross. Allowing it
+// grants an attacker nothing, because `Origin` is set by the browser/WebView
+// and can't be forged from a web page, and a malicious native app never
+// needed CORS to begin with — it can just issue the request directly. CORS
+// only protects browser-embedded callers, and this entry lets exactly one
+// such local WebView through. Compare the comment near `apply_cors_headers`
+// about the desktop webview's `tauri://localhost`: that origin can never be
+// allowlisted because `tauri://` isn't an http(s) scheme, but Windows'
+// `http://tauri.localhost` is, which is why it can go in this list. Nothing
+// here is automatic — this only takes effect once an operator actually adds
+// `http://tauri.localhost` to `CORS_ORIGIN`.
+const LOCALHOST_HOSTS: [&str; 5] = ["localhost", "127.0.0.1", "::1", "[::1]", "tauri.localhost"];
 const ALLOW_METHODS: &str = "GET, POST, PUT, PATCH, DELETE, OPTIONS";
-const ALLOW_HEADERS: &str = "Content-Type, Authorization, Bittery-Client-Id, Bittery-Client-Platform, Bittery-Client-Version, Idempotency-Key, Traceparent, Tracestate, If-Match, If-None-Match";
+const ALLOW_HEADERS: &str = "Content-Type, Authorization, Bittery-Client-Id, Bittery-Client-Tab, Bittery-Client-Platform, Bittery-Client-Version, Bittery-Door, Idempotency-Key, Traceparent, Tracestate, If-Match, If-None-Match";
 const EXPOSE_HEADERS: &str = "Bittery-Request-Id, Bittery-Api-Version, Bittery-Session-Expires, ETag, Retry-After, Idempotency-Replayed";
 const PERMISSIONS_POLICY: &str = "accelerometer=(), autoplay=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()";
 const SECURITY_HEADERS: [(HeaderName, HeaderValue); 6] = [
@@ -280,32 +290,6 @@ impl EdgeHttpConfig {
     }
 }
 
-#[cfg(test)]
-pub fn load_edge_http_config() -> Result<EdgeHttpConfig, String> {
-    Ok(EdgeHttpConfig {
-        allowed_origins: parse_cors_origins(env::var("CORS_ORIGIN").ok().as_deref())?,
-        request_timeout: request_timeout_from_value(
-            env::var("REQUEST_TIMEOUT_SECONDS").ok().as_deref(),
-        )?,
-    })
-}
-
-#[cfg(test)]
-fn request_timeout_from_value(raw_value: Option<&str>) -> Result<Duration, String> {
-    let Some(raw_value) = raw_value.map(str::trim).filter(|value| !value.is_empty()) else {
-        return Ok(DEFAULT_REQUEST_TIMEOUT);
-    };
-    let seconds = raw_value.parse::<u64>().map_err(|_| {
-        "REQUEST_TIMEOUT_SECONDS must be a positive integer number of seconds".to_string()
-    })?;
-    if seconds == 0 {
-        return Err(
-            "REQUEST_TIMEOUT_SECONDS must be a positive integer number of seconds".to_string(),
-        );
-    }
-    Ok(Duration::from_secs(seconds))
-}
-
 pub async fn edge_http_middleware(
     State(config): State<EdgeHttpConfig>,
     request: Request<Body>,
@@ -320,7 +304,8 @@ pub async fn edge_http_middleware(
     let is_preflight = request.method() == Method::OPTIONS;
 
     let mut response = if is_preflight {
-        StatusCode::NO_CONTENT.into_response()
+        // The same for every path. Without this the router would add the methods of this one.
+        (StatusCode::NO_CONTENT, [(ALLOW, ALLOW_METHODS)]).into_response()
     } else {
         next.run(request).await
     };
@@ -417,10 +402,6 @@ fn is_sensitive_path(path: &str) -> bool {
         || path == "/api/meta"
         || path == "/api/v1"
         || path.starts_with("/api/v1/")
-        || path == "/sync"
-        || path.starts_with("/sync/")
-        || path == "/webhooks"
-        || path.starts_with("/webhooks/")
 }
 
 fn is_cdn_path(path: &str) -> bool {
@@ -491,8 +472,6 @@ fn assert_valid_origin(value: &str) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
     use axum::{
         body::{to_bytes, Body},
         http::{
@@ -512,35 +491,13 @@ mod tests {
 
     use super::{
         apply_cors_headers, apply_public_asset_cors, apply_security_headers, catch_panic_layer,
-        parse_cors_origins, request_timeout_from_value, trace_context, trace_path_label,
-        EdgeHttpConfig,
+        http_trace_layer, parse_cors_origins, trace_context, trace_path_label, EdgeHttpConfig,
     };
+    use crate::test_support::Log;
 
     async fn assert_matched_trace_path(request: Request<Body>, next: Next) -> Response {
         assert_eq!(trace_path_label(&request), "/api/v1/share-links/{token}");
         next.run(request).await
-    }
-
-    #[test]
-    fn request_timeout_defaults_to_thirty_seconds_and_accepts_an_override() {
-        assert_eq!(
-            request_timeout_from_value(None).unwrap(),
-            Duration::from_secs(30)
-        );
-        assert_eq!(
-            request_timeout_from_value(Some("12")).unwrap(),
-            Duration::from_secs(12)
-        );
-    }
-
-    #[test]
-    fn request_timeout_rejects_zero_and_non_numeric_values() {
-        for value in ["0", "later"] {
-            assert_eq!(
-                request_timeout_from_value(Some(value)).unwrap_err(),
-                "REQUEST_TIMEOUT_SECONDS must be a positive integer number of seconds"
-            );
-        }
     }
 
     #[test]
@@ -650,6 +607,7 @@ mod tests {
             "Content-Type",
             "Authorization",
             "Bittery-Client-Id",
+            "Bittery-Client-Tab",
             "Bittery-Client-Platform",
             "Bittery-Client-Version",
             "Idempotency-Key",
@@ -666,7 +624,7 @@ mod tests {
     }
 
     #[test]
-    fn api_cors_exposes_idempotency_replay_status() {
+    fn api_cors_exposes_the_headers_browser_clients_must_read() {
         let config = EdgeHttpConfig {
             allowed_origins: vec!["https://app.example.com".to_string()],
             ..EdgeHttpConfig::default()
@@ -744,7 +702,7 @@ mod tests {
 
     #[test]
     fn does_not_add_wildcard_cors_for_other_paths() {
-        for path in ["/rpc", "/sync", "/cdn/teams/1/avatar.png", "/waitlist"] {
+        for path in ["/", "/api/meta", "/cdn/teams/1/avatar.png"] {
             let mut response = Response::new(Body::empty());
             apply_public_asset_cors(path, &mut response);
             assert!(
@@ -775,7 +733,44 @@ mod tests {
         assert!(parse_cors_origins(Some("https://app.example.com/path")).is_err());
     }
 
-    /// A panicking handler — e.g. `rand` 0.10's `ThreadRng` failing to reseed —
+    #[test]
+    fn accepts_tauri_windows_webview_origin_but_not_other_bare_http_hosts() {
+        assert_eq!(
+            parse_cors_origins(Some("http://tauri.localhost"))
+                .expect("the Tauri Windows WebView origin should be accepted"),
+            vec!["http://tauri.localhost".to_string()],
+        );
+
+        assert_eq!(
+            parse_cors_origins(Some("http://example.com")).unwrap_err(),
+            "CORS_ORIGIN must use https outside localhost development: http://example.com"
+        );
+    }
+
+    /// What somebody reads who runs a Server: nothing about a request that worked, and for an error which one
+    /// it was.
+    #[tokio::test]
+    async fn the_log_names_only_requests_that_failed() {
+        let (log, _guard) = Log::listen();
+        let router = Router::new()
+            .route("/healthz", get(|| async { "OK" }))
+            .route(
+                "/files/{id}",
+                get(|| async { StatusCode::INTERNAL_SERVER_ERROR }),
+            )
+            .layer(http_trace_layer());
+        for path in ["/healthz", "/files/secret"] {
+            let request = Request::builder().uri(path).body(Body::empty()).unwrap();
+            router.clone().oneshot(request).await.unwrap();
+        }
+
+        let log = log.text();
+        assert_eq!(log.lines().count(), 1, "{log}");
+        assert!(log.contains("method=GET path=/files/{id}"), "{log}");
+        assert!(!log.contains("secret"), "{log}");
+    }
+
+    /// A panicking handler — e.g. `ThreadRng` failing to reseed —
     /// must answer the request with a `500` instead of unwinding out of the
     /// service and taking the connection with it.
     #[tokio::test]

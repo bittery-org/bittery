@@ -34,7 +34,6 @@ describe("API problem errors", () => {
 					detail: "The item changed after it was loaded.",
 					requestId: "req_123",
 					retryable: false,
-					errors: [{ pointer: "/expectedVersion", code: "STALE_VERSION" }],
 				}),
 				{
 					status: 412,
@@ -46,9 +45,6 @@ describe("API problem errors", () => {
 		expect(error.status).toBe(412);
 		expect(error.code).toBe("VERSION_CONFLICT");
 		expect(error.requestId).toBe("req_123");
-		expect(error.errors).toEqual([
-			{ pointer: "/expectedVersion", code: "STALE_VERSION" },
-		]);
 	});
 
 	test("does not trust a body that disagrees with HTTP status", async () => {

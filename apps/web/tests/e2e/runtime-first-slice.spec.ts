@@ -1,0 +1,404 @@
+import { readFileSync } from "node:fs";
+import type { Page, Route } from "@playwright/test";
+import { nanoid } from "nanoid";
+import { expect, generateTestUser, signUp, test } from "../fixtures/auth";
+import { runE2eSql, sqlString } from "../fixtures/e2e-database";
+import {
+	createItem,
+	createVault,
+	expectAllSent,
+	gotoRoute,
+	itemCard,
+	itemRow,
+	openItemId,
+	openVault,
+	settingsPage,
+	unlock,
+	VAULT_READY_TIMEOUT_MS,
+} from "../fixtures/vault";
+
+const TEST_BUDGET_MS = 420_000;
+const TRANSIENT_FAILURES = 6;
+/** The page and the API have one address, as behind Caddy. */
+const API_ORIGIN = "http://localhost:3011";
+
+type StoredHead = { accountId: string; mark: string; payload: string };
+type StoredRow = {
+	accountId: string;
+	kind: "vault" | "item" | "operation";
+	id: string;
+	payload: string;
+};
+type ReplicaContents = { heads: StoredHead[]; rows: StoredRow[] };
+
+const SERVER_DIAGNOSTIC_LOG = new URL(
+	"../../../../node_modules/.cache/e2e-tmp/api.log",
+	import.meta.url,
+);
+
+async function replicaContents(page: Page): Promise<ReplicaContents> {
+	return page.evaluate(async () => {
+		const database = await new Promise<IDBDatabase>((resolve, reject) => {
+			const request = indexedDB.open("bittery_replica");
+			request.onsuccess = () => resolve(request.result);
+			request.onerror = () => reject(request.error);
+		});
+		try {
+			const stores = [...database.objectStoreNames];
+			const transaction = database.transaction(stores, "readonly");
+			const entries = await Promise.all(
+				stores.map(
+					(storeName) =>
+						new Promise<[string, unknown[]]>((resolve, reject) => {
+							const request = transaction.objectStore(storeName).getAll();
+							request.onsuccess = () =>
+								resolve([storeName, request.result as unknown[]]);
+							request.onerror = () => reject(request.error);
+						}),
+				),
+			);
+			return Object.fromEntries(entries) as ReplicaContents;
+		} finally {
+			database.close();
+		}
+	});
+}
+
+function operationId(route: Route): string | undefined {
+	return route.request().headers()["idempotency-key"];
+}
+
+function replicaAccountId(contents: ReplicaContents): string {
+	expect(contents.heads).toHaveLength(1);
+	const accountId = contents.heads[0]?.accountId;
+	expect(accountId).toBeTruthy();
+	for (const row of contents.rows)
+		expect(row.accountId, `${row.kind}/${row.id}`).toBe(accountId);
+	return accountId ?? "";
+}
+
+function operations(contents: ReplicaContents): StoredRow[] {
+	return contents.rows.filter((row) => row.kind === "operation");
+}
+
+test("the Rust Runtime durably reconciles an offline create after restart and repeated transport loss", async ({
+	browser,
+}) => {
+	test.setTimeout(TEST_BUDGET_MS);
+
+	const context = await browser.newContext();
+	const page = await context.newPage();
+	const suffix = nanoid(6);
+	const title = `Runtime durable ${suffix}`;
+	const plaintextMarker = `PLAINTEXT-RUNTIME-${suffix}`;
+	const requestBodies: string[] = [];
+	const observedOperationIds: string[] = [];
+	const preparedRequests: Array<{
+		method: string;
+		url: string;
+		contentType: string | undefined;
+	}> = [];
+	const consoleMessages: string[] = [];
+	const heldDispatchResolvers: Array<(decision: "abort" | "proceed") => void> =
+		[];
+	let dispatchReleased = false;
+	let heldDispatches = 0;
+	let putAttempts = 0;
+	let successfulResponseLost = false;
+
+	page.on("console", (message) => consoleMessages.push(message.text()));
+
+	try {
+		// One finite wakeup frame, so this test does not depend on the event stream.
+		await page.route("**/api/v1/sync/events", (route) =>
+			route.fulfill({
+				status: 200,
+				contentType: "text/event-stream",
+				body: "event: ping\ndata: {}\n\n",
+			}),
+		);
+		const user = await signUp(page, generateTestUser());
+		const vaultId = runE2eSql(`
+			SELECT vault.id
+			FROM vault
+			JOIN "user" ON "user".id = vault.created_by_id
+			WHERE "user".email = '${sqlString(user.email)}' AND vault.type = 'personal'
+			LIMIT 1;
+		`)
+			.split("\n")
+			.find((line) => /^[0-9a-f-]{36}$/.test(line.trim()))
+			?.trim();
+		if (!vaultId) throw new Error("Signup did not create a personal Vault.");
+		await openVault(page, vaultId);
+
+		await context.route("**/api/v1/**", async (route) => {
+			const request = route.request();
+			const pathname = new URL(request.url()).pathname;
+			if (
+				request.method() !== "PUT" ||
+				!pathname.startsWith(`/api/v1/vaults/${vaultId}/items/`)
+			) {
+				await route.continue();
+				return;
+			}
+
+			requestBodies.push(request.postData() ?? "");
+			preparedRequests.push({
+				method: request.method(),
+				url: request.url(),
+				contentType: request.headers()["content-type"],
+			});
+			const id = operationId(route);
+			if (!id) {
+				throw new Error(
+					"Runtime dispatch omitted its durable Idempotency key.",
+				);
+			}
+			observedOperationIds.push(id);
+			if (!dispatchReleased) {
+				heldDispatches += 1;
+				const decision = await new Promise<"abort" | "proceed">((resolve) =>
+					heldDispatchResolvers.push(resolve),
+				);
+				if (decision === "abort") {
+					await route.abort("connectionreset");
+					return;
+				}
+			}
+
+			putAttempts += 1;
+
+			if (putAttempts <= TRANSIENT_FAILURES) {
+				await route.abort("connectionreset");
+				return;
+			}
+			if (putAttempts === TRANSIENT_FAILURES + 1) {
+				// Not the word of Bittery's Server, so it decides nothing.
+				await route.fulfill({ status: 401, body: "" });
+				return;
+			}
+			if (putAttempts === TRANSIENT_FAILURES + 2) {
+				successfulResponseLost = (await route.fetch()).ok();
+				await route.abort("connectionreset");
+				return;
+			}
+			await route.continue();
+		});
+
+		await createItem(page, "login", async (sheet) => {
+			await sheet.locator("#title").fill(title);
+			await sheet.locator("#username").fill(plaintextMarker);
+			await sheet.locator("#password").fill(`Password-${suffix}!`);
+		});
+		const itemId = await openItemId(page);
+		await expect(page.getByTestId("item-detail-status-pending")).toBeVisible();
+
+		const acceptedReplica = await replicaContents(page);
+		const persistedAccountId = replicaAccountId(acceptedReplica);
+		expect(operations(acceptedReplica)).toHaveLength(1);
+		expect(JSON.stringify(acceptedReplica)).not.toContain(plaintextMarker);
+		const [acceptedOperationRow] = operations(acceptedReplica);
+		if (!acceptedOperationRow) throw new Error("The accepted work is gone.");
+		const acceptedOperation = JSON.parse(acceptedOperationRow.payload) as {
+			operationId: string;
+			target: { type: "item"; itemId: string; vaultId: string };
+			request: {
+				method: string;
+				path: string;
+				headers: Array<{ name: string; value: string }>;
+				body: number[];
+			};
+		};
+		expect(acceptedOperation).toMatchObject({
+			target: { type: "item", itemId, vaultId },
+			request: {
+				method: "PUT",
+				path: `/api/v1/vaults/${vaultId}/items/${itemId}`,
+				headers: [{ name: "Content-Type", value: "application/json" }],
+			},
+		});
+		expect(acceptedOperation.target).toEqual({ type: "item", itemId, vaultId });
+		expect(acceptedOperationRow.id).toBe(acceptedOperation.operationId);
+		const durableRequestBody = new TextDecoder().decode(
+			Uint8Array.from(acceptedOperation.request.body),
+		);
+		expect(durableRequestBody).not.toContain(plaintextMarker);
+		await expect.poll(() => heldDispatches).toBeGreaterThanOrEqual(1);
+		expect(putAttempts).toBe(0);
+		expect(successfulResponseLost).toBe(false);
+		const beforeRestartFacts = JSON.parse(
+			runE2eSql(`
+				SELECT json_build_object(
+					'items', (SELECT count(*) FROM item WHERE id = '${sqlString(itemId)}'),
+					'outcomes', (SELECT count(*) FROM operation_outcome WHERE operation_id = '${sqlString(acceptedOperation.operationId)}')
+				)::text;
+			`).match(/\{.*\}/s)?.[0] ?? "{}",
+		);
+		expect(beforeRestartFacts).toEqual({ items: 0, outcomes: 0 });
+
+		// Reloading tears down the process-owned Worker. The route remains intercepted,
+		// so the new Worker can only restore the accepted Operation from IndexedDB.
+		const initialRuntimeWorkers = page
+			.workers()
+			.filter((worker) => worker.url().includes("runtime.worker"));
+		expect(initialRuntimeWorkers).toHaveLength(1);
+		const initialWorker = initialRuntimeWorkers[0];
+		if (!initialWorker) throw new Error("The Runtime Worker was not running.");
+		const initialWorkerClosed = new Promise<void>((resolve) =>
+			initialWorker.once("close", () => resolve()),
+		);
+		await page.reload();
+		await initialWorkerClosed;
+		for (const resolveHeldDispatch of heldDispatchResolvers.splice(0)) {
+			resolveHeldDispatch("abort");
+		}
+		await page.waitForLoadState("domcontentloaded");
+		await expect
+			.poll(
+				() => {
+					const runtimeWorkers = page
+						.workers()
+						.filter((worker) => worker.url().includes("runtime.worker"));
+					return (
+						runtimeWorkers.length === 1 && runtimeWorkers[0] !== initialWorker
+					);
+				},
+				{ timeout: VAULT_READY_TIMEOUT_MS },
+			)
+			.toBe(true);
+		const restoredReplica = await replicaContents(page);
+		expect(replicaAccountId(restoredReplica)).toBe(persistedAccountId);
+		expect(operations(restoredReplica)).toEqual([acceptedOperationRow]);
+		await expect(page.getByTestId("unlock-form")).toBeVisible({
+			timeout: VAULT_READY_TIMEOUT_MS,
+		});
+		await unlock(page, user.password);
+		await expect(itemRow(page, title)).toBeVisible({
+			timeout: VAULT_READY_TIMEOUT_MS,
+		});
+
+		// Settings has no route Items consumer. Leave the Vault the unlock led back to
+		// before letting the Runtime dispatch continue.
+		await gotoRoute(page, "/settings", settingsPage(page));
+		await expect(page.getByTestId("item-row")).toHaveCount(0);
+		await expect(itemCard(page)).toHaveCount(0);
+		dispatchReleased = true;
+		for (const resolveHeldDispatch of heldDispatchResolvers.splice(0)) {
+			resolveHeldDispatch("proceed");
+		}
+		await expect
+			.poll(() => putAttempts, { timeout: 240_000 })
+			.toBeGreaterThanOrEqual(TRANSIENT_FAILURES + 3);
+		expect(successfulResponseLost).toBe(true);
+		expect(observedOperationIds).toHaveLength(requestBodies.length);
+		expect(observedOperationIds).toHaveLength(preparedRequests.length);
+		expect(new Set(requestBodies).size).toBe(1);
+		expect(new Set(observedOperationIds).size).toBe(1);
+		expect(observedOperationIds).not.toHaveLength(0);
+		expect(
+			observedOperationIds.every(
+				(operationId) => operationId === acceptedOperation.operationId,
+			),
+		).toBe(true);
+		expect(requestBodies.every((body) => body === durableRequestBody)).toBe(
+			true,
+		);
+		expect(
+			new Set(preparedRequests.map((request) => JSON.stringify(request))),
+		).toEqual(
+			new Set([
+				JSON.stringify({
+					method: "PUT",
+					url: `${API_ORIGIN}/api/v1/vaults/${vaultId}/items/${itemId}`,
+					contentType: "application/json",
+				}),
+			]),
+		);
+
+		await openVault(page, vaultId);
+		await expect(itemRow(page, title)).toHaveCount(1);
+		await expectAllSent(page);
+		await expect(page.getByTestId("item-status-unsaved")).toHaveCount(0);
+
+		const operation = observedOperationIds[0];
+		if (!operation) {
+			throw new Error("The accepted create did not expose durable identities.");
+		}
+		const reconciledReplica = await replicaContents(page);
+		expect(replicaAccountId(reconciledReplica)).toBe(persistedAccountId);
+		expect(operations(reconciledReplica)).toEqual([]);
+		expect(JSON.stringify(reconciledReplica)).not.toContain(plaintextMarker);
+		const serverFacts = runE2eSql(`
+			WITH subject AS (
+				SELECT id FROM "user" WHERE email = '${sqlString(user.email)}'
+			)
+			SELECT json_build_object(
+				'items', (SELECT count(*) FROM item WHERE id = '${sqlString(itemId)}'),
+				'audits', (SELECT count(*) FROM audit_log WHERE user_id = (SELECT id FROM subject) AND entity_id = '${sqlString(itemId)}' AND action = 'item_created'),
+				'item_events', (SELECT count(*) FROM sync_event WHERE user_id = (SELECT id FROM subject) AND entity_id = '${sqlString(itemId)}' AND event_type = 'item_created'),
+				'outcomes', (SELECT count(*) FROM operation_outcome WHERE user_id = (SELECT id FROM subject) AND operation_id = '${sqlString(operation)}'),
+				'operation_events', (SELECT count(*) FROM sync_event WHERE user_id = (SELECT id FROM subject) AND entity_id = '${sqlString(operation)}' AND event_type = 'operation_resolved'),
+				'plaintext', (
+					SELECT count(*) FROM (
+						SELECT to_jsonb(item)::text AS value FROM item WHERE id = '${sqlString(itemId)}'
+						UNION ALL SELECT to_jsonb(audit_log)::text FROM audit_log WHERE user_id = (SELECT id FROM subject)
+						UNION ALL SELECT to_jsonb(sync_event)::text FROM sync_event WHERE user_id = (SELECT id FROM subject)
+						UNION ALL SELECT to_jsonb(operation_outcome)::text FROM operation_outcome WHERE user_id = (SELECT id FROM subject)
+					) diagnostics WHERE value LIKE '%${sqlString(plaintextMarker)}%'
+				)
+			)::text;
+		`);
+		const facts = JSON.parse(serverFacts.match(/\{.*\}/s)?.[0] ?? "{}");
+		expect(facts).toEqual({
+			items: 1,
+			// The Vault is a personal one, so no Team reads about it.
+			audits: 0,
+			item_events: 1,
+			outcomes: 1,
+			operation_events: 1,
+			plaintext: 0,
+		});
+		const serverDiagnostics = readFileSync(SERVER_DIAGNOSTIC_LOG, "utf8");
+		expect(serverDiagnostics).toContain(
+			"method=PUT path=/api/v1/vaults/{vaultId}/items/{itemId}",
+		);
+		expect(serverDiagnostics).not.toContain(plaintextMarker);
+		expect(consoleMessages.join("\n")).not.toContain(plaintextMarker);
+	} finally {
+		await context.close();
+	}
+});
+
+test("an online page opens while a write still waits for its answer", async ({
+	page,
+}) => {
+	const suffix = nanoid(6);
+	await signUp(page, generateTestUser());
+	await createVault(page, `Held write ${suffix}`);
+
+	let heldWrites = 0;
+	let release = () => {};
+	const released = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	await page.context().route("**/api/v1/vaults/*/items/*", async (route) => {
+		if (route.request().method() === "PUT") {
+			heldWrites += 1;
+			await released;
+		}
+		await route.continue();
+	});
+
+	try {
+		await createItem(page, "login", async (sheet) => {
+			await sheet.locator("#title").fill(`Held write ${suffix}`);
+		});
+		await expect.poll(() => heldWrites).toBe(1);
+
+		await page.getByRole("link", { name: "Team", exact: true }).click();
+		await expect(page.getByTestId("person-row").first()).toBeVisible();
+	} finally {
+		release();
+		await page.context().unrouteAll({ behavior: "ignoreErrors" });
+	}
+});

@@ -28,10 +28,6 @@ mkdirSync(migrationsDir, { recursive: true });
 // files, so two branches forking from the same point both pick the same number —
 // and because the filenames differ, git merges them without a conflict and the
 // collision only surfaces at migrate time. Timestamps make that near-impossible.
-//
-// The legacy `0000`-`0009` migrations keep their versions: sqlx stores versions
-// as i64 and applies them in numeric order, so a timestamp always sorts after
-// them and no already-applied migration is disturbed.
 const now = new Date();
 const version = [
 	now.getUTCFullYear(),

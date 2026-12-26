@@ -1,7 +1,10 @@
 use std::{
+    collections::HashMap,
     future::Future,
-    sync::atomic::{AtomicU64, Ordering},
-    sync::OnceLock,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc, LazyLock, Mutex, OnceLock,
+    },
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -13,7 +16,7 @@ fn load_dotenv_once() {
 }
 
 use axum::{
-    body::{to_bytes, Body},
+    body::{to_bytes, Body, Bytes},
     http::{
         header::{AUTHORIZATION, CONTENT_TYPE},
         HeaderMap, HeaderValue, Method, Request, StatusCode,
@@ -22,14 +25,86 @@ use axum::{
 };
 use futures_util::FutureExt;
 use serde_json::{json, Value};
-use sqlx::{query, PgPool};
+use sha2::{Digest, Sha256};
+use sqlx::{query, query_scalar, AssertSqlSafe, Connection, PgConnection, PgPool};
+use tokio::sync::Notify;
 use tower::util::ServiceExt;
+use tracing_subscriber::util::SubscriberInitExt;
 use url::Url;
 
-use crate::integrations::storage::{
-    ObjectStorage, PresignedUploadResult, StorageError, StorageObjectHead,
-};
+use crate::integrations::storage::{ObjectStorage, StorageError};
 use crate::{create_app, db, AppState, EdgeHttpConfig};
+
+/// A point in the transaction that deletes an Account. A test can stop one request there.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum AccountDeletionPoint {
+    Decided,
+    BeforeCommit,
+}
+
+#[derive(Default)]
+pub(crate) struct AccountDeletionPause {
+    entered: Notify,
+    release: Notify,
+}
+
+impl AccountDeletionPause {
+    pub(crate) async fn wait_until_entered(&self) {
+        self.entered.notified().await;
+    }
+
+    pub(crate) fn release(&self) {
+        self.release.notify_one();
+    }
+}
+
+type PausedDeletions = HashMap<(AccountDeletionPoint, String), Arc<AccountDeletionPause>>;
+static PAUSED_DELETIONS: LazyLock<Mutex<PausedDeletions>> = LazyLock::new(Mutex::default);
+
+/// The first request with this ID that comes to the point waits there until the test lets it go on.
+pub(crate) fn pause_account_deletion(
+    at: AccountDeletionPoint,
+    request_id: &str,
+) -> Arc<AccountDeletionPause> {
+    let pause = Arc::<AccountDeletionPause>::default();
+    let mut paused = PAUSED_DELETIONS.lock().unwrap();
+    paused.insert((at, request_id.to_owned()), pause.clone());
+    pause
+}
+
+pub(crate) async fn account_deletion_came_to(at: AccountDeletionPoint, request_id: &str) {
+    let pause = PAUSED_DELETIONS
+        .lock()
+        .unwrap()
+        .remove(&(at, request_id.to_owned()));
+    if let Some(pause) = pause {
+        pause.entered.notify_one();
+        pause.release.notified().await;
+    }
+}
+
+pub(crate) fn assert_problem(body: &Value, code: &str, detail: &str) {
+    assert_eq!(body["code"], json!(code));
+    assert_eq!(body["detail"], json!(detail));
+}
+
+pub(crate) fn assert_invalid_params_error(body: &Value) {
+    assert!(
+        body["code"].is_string(),
+        "unexpected invalid params body: {body}"
+    );
+    let message = body["detail"]
+        .as_str()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    assert!(
+        (matches!(
+            body["code"].as_str(),
+            Some("INVALID_REQUEST" | "INVALID_JSON")
+        ) || message.contains("invalid")),
+        "unexpected invalid params body: {body}"
+    );
+}
 
 pub(crate) fn with_test_config(state: AppState, overrides: &[(&str, &str)]) -> AppState {
     with_test_config_value(state, crate::config::Config::for_test_with(overrides))
@@ -52,6 +127,13 @@ pub(crate) struct RecordingObjectStorage {
     calls: std::sync::Mutex<Vec<String>>,
     fail: bool,
     public_base: Option<String>,
+    object_size: i64,
+    /// What was uploaded, by its key. Without it every object is there.
+    uploads: Option<std::sync::Mutex<std::collections::HashMap<String, i64>>>,
+    fail_delete: bool,
+    head_started: Option<std::sync::Arc<tokio::sync::Notify>>,
+    head_release: Option<std::sync::Arc<tokio::sync::Notify>>,
+    silent: bool,
 }
 
 impl RecordingObjectStorage {
@@ -60,6 +142,59 @@ impl RecordingObjectStorage {
             calls: std::sync::Mutex::new(Vec::new()),
             fail: false,
             public_base: public_base.map(str::to_owned),
+            object_size: 1,
+            uploads: None,
+            fail_delete: false,
+            head_started: None,
+            head_release: None,
+            silent: false,
+        }
+    }
+    /// Accepts every request and never answers it.
+    pub(crate) fn silent() -> Self {
+        Self {
+            silent: true,
+            ..Self::succeeding(None)
+        }
+    }
+    async fn answer(&self) {
+        if self.silent {
+            std::future::pending::<()>().await;
+        }
+    }
+    pub(crate) fn succeeding_with_object_size(object_size: i64) -> Self {
+        Self {
+            object_size,
+            ..Self::succeeding(None)
+        }
+    }
+    /// Has only what `upload` has put there.
+    pub(crate) fn empty() -> Self {
+        Self {
+            uploads: Some(std::sync::Mutex::default()),
+            ..Self::succeeding(None)
+        }
+    }
+    pub(crate) fn upload(&self, key: &str, size: i64) {
+        let uploads = self.uploads.as_ref().expect("an empty storage");
+        let mut uploads = uploads.lock().expect("uploads lock");
+        uploads.insert(key.to_owned(), size);
+    }
+    pub(crate) fn succeeding_with_delayed_head(
+        object_size: i64,
+        head_started: std::sync::Arc<tokio::sync::Notify>,
+        head_release: std::sync::Arc<tokio::sync::Notify>,
+    ) -> Self {
+        Self {
+            head_started: Some(head_started),
+            head_release: Some(head_release),
+            ..Self::succeeding_with_object_size(object_size)
+        }
+    }
+    pub(crate) fn failing_delete() -> Self {
+        Self {
+            fail_delete: true,
+            ..Self::succeeding(None)
         }
     }
     pub(crate) fn failing() -> Self {
@@ -81,6 +216,35 @@ impl RecordingObjectStorage {
     }
 }
 
+/// What this thread writes into the log of the Server until the guard goes.
+#[derive(Clone, Default)]
+pub(crate) struct Log(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl Log {
+    pub(crate) fn listen() -> (Self, tracing::subscriber::DefaultGuard) {
+        let log = Self::default();
+        let writer = log.clone();
+        let guard = tracing_subscriber::fmt()
+            .with_env_filter("info")
+            .with_ansi(false)
+            .with_writer(move || writer.clone())
+            .set_default();
+        (log, guard)
+    }
+    pub(crate) fn text(&self) -> String {
+        String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
+    }
+}
+
+impl std::io::Write for Log {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().write(bytes)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 #[async_trait::async_trait]
 impl ObjectStorage for RecordingObjectStorage {
     async fn presign_upload(
@@ -89,13 +253,9 @@ impl ObjectStorage for RecordingObjectStorage {
         _content_type: &str,
         _content_length: Option<i64>,
         _expires: Option<u64>,
-    ) -> Result<PresignedUploadResult, StorageError> {
+    ) -> Result<String, StorageError> {
         self.record(format!("presign_upload:{key}"))?;
-        Ok(PresignedUploadResult {
-            key: key.into(),
-            upload_url: format!("https://upload.invalid/{key}"),
-            public_url: self.public_url(key),
-        })
+        Ok(format!("https://upload.invalid/{key}"))
     }
     async fn presign_download(
         &self,
@@ -105,15 +265,32 @@ impl ObjectStorage for RecordingObjectStorage {
         self.record(format!("presign_download:{key}"))?;
         Ok(format!("https://download.invalid/{key}"))
     }
-    async fn head(&self, key: &str) -> Result<Option<StorageObjectHead>, StorageError> {
+    async fn put(&self, key: &str, content_type: &str, bytes: Bytes) -> Result<(), StorageError> {
+        self.record(format!("put:{key}:{content_type}:{}", bytes.len()))?;
+        self.answer().await;
+        Ok(())
+    }
+    async fn head(&self, key: &str) -> Result<Option<i64>, StorageError> {
         self.record(format!("head:{key}"))?;
-        Ok(Some(StorageObjectHead {
-            size: 1,
-            content_type: None,
-        }))
+        self.answer().await;
+        if let (Some(started), Some(release)) = (&self.head_started, &self.head_release) {
+            started.notify_one();
+            release.notified().await;
+        }
+        Ok(match &self.uploads {
+            None => Some(self.object_size),
+            Some(uploads) => uploads.lock().expect("uploads lock").get(key).copied(),
+        })
     }
     async fn delete(&self, key: &str) -> Result<(), StorageError> {
-        self.record(format!("delete:{key}"))
+        self.record(format!("delete:{key}"))?;
+        self.answer().await;
+        if self.fail_delete {
+            return Err(StorageError::DeleteObject(
+                "injected delete failure".to_owned(),
+            ));
+        }
+        Ok(())
     }
     fn public_url(&self, key: &str) -> Option<String> {
         self.public_base
@@ -134,6 +311,15 @@ pub(crate) struct ApiTestResponse {
 }
 
 impl ApiTestResponse {
+    /// The last part of the link that whoever invites passes on.
+    pub(crate) fn invitation_token(&self) -> String {
+        let link = self.body["link"].as_str().expect("a link");
+        let start = format!("https://bittery.test/open#{TEST_DOOR_KEY}/");
+        link.strip_prefix(&start)
+            .expect("the whole address")
+            .to_owned()
+    }
+
     pub(crate) fn assert_contract_status(&self) {
         if self.status.is_success() {
             assert!(
@@ -165,8 +351,19 @@ pub(crate) struct ApiTestApp {
     router: Router,
 }
 
+pub(crate) const TEST_DOOR_KEY: &str = "test-test-test-test-test";
+
+/// The whole Server for somebody who knows its address. `door_tests.rs` has those who do not.
 pub(crate) fn create_test_router(state: AppState) -> Router {
-    create_app(state, EdgeHttpConfig::default())
+    create_app(state, EdgeHttpConfig::default()).layer(axum::middleware::map_request(
+        |mut request: Request<Body>| async move {
+            let secret = HeaderValue::from_static(TEST_DOOR_KEY);
+            request
+                .headers_mut()
+                .insert(crate::domains::door::DOOR_HEADER, secret);
+            request
+        },
+    ))
 }
 
 impl ApiTestApp {
@@ -270,48 +467,6 @@ impl ApiTestApp {
             .issue_session_for_tests(user_id, "desktop", Some(client_id.as_str()))
             .await
     }
-
-    pub(crate) async fn post_public_json(
-        &self,
-        path: &str,
-        payload: Value,
-        headers: HeaderMap,
-    ) -> ApiTestResponse {
-        let mut builder = Request::builder().method("POST").uri(path);
-        for (name, value) in &headers {
-            builder = builder.header(name, value);
-        }
-
-        let response = self
-            .router
-            .clone()
-            .oneshot(
-                builder
-                    .body(Body::from(payload.to_string()))
-                    .expect("public test request should build"),
-            )
-            .await
-            .expect("public test request should resolve");
-
-        let status = response.status();
-        let headers = response.headers().clone();
-        let bytes = to_bytes(response.into_body(), usize::MAX)
-            .await
-            .expect("public response body should be readable");
-        let body = if bytes.is_empty() {
-            Value::Null
-        } else {
-            serde_json::from_slice(&bytes)
-                .unwrap_or_else(|_| json!({ "raw": String::from_utf8_lossy(&bytes) }))
-        };
-
-        ApiTestResponse {
-            status,
-            headers,
-            body,
-            body_bytes: bytes.len(),
-        }
-    }
 }
 
 fn validate_openapi_response(method: &Method, uri: &str, response: &ApiTestResponse) {
@@ -338,16 +493,16 @@ fn validate_openapi_response(method: &Method, uri: &str, response: &ApiTestRespo
         .unwrap_or_else(|| {
             panic!("{method} {path_template} does not declare response status {status}")
         });
-    if matches!(
-        response.status,
-        StatusCode::TOO_MANY_REQUESTS | StatusCode::SERVICE_UNAVAILABLE
-    ) {
-        let retry_after = response
-            .headers
-            .get("retry-after")
-            .unwrap_or_else(|| {
-                panic!("{method} {path_template} status {status} requires Retry-After")
-            })
+    let retry_after = response.headers.get("retry-after");
+    // Some limits last until somebody does something, so nobody knows a time.
+    if response.status == StatusCode::SERVICE_UNAVAILABLE {
+        assert!(
+            retry_after.is_some(),
+            "{method} {path_template} status {status} requires Retry-After"
+        );
+    }
+    if let Some(retry_after) = retry_after {
+        let retry_after = retry_after
             .to_str()
             .expect("Retry-After should contain visible ASCII")
             .parse::<u32>()
@@ -380,6 +535,7 @@ fn validate_openapi_response(method: &Method, uri: &str, response: &ApiTestRespo
         }
     }
     if let Some(headers) = declared.get("headers").and_then(Value::as_object) {
+        // An idempotent route sets `Idempotency-Replayed` only on a replay.
         for name in headers
             .keys()
             .filter(|name| name.as_str() != "Idempotency-Replayed")
@@ -608,47 +764,17 @@ pub(crate) fn authenticated_json_headers(token: &str) -> HeaderMap {
     headers
 }
 
-fn env_lock() -> &'static tokio::sync::Mutex<()> {
-    static LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
-    LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
-}
-
-pub(crate) struct EnvLockGuard {
-    _guard: tokio::sync::MutexGuard<'static, ()>,
-}
-
-pub(crate) async fn acquire_env_lock_async() -> EnvLockGuard {
-    EnvLockGuard {
-        _guard: env_lock().lock().await,
-    }
-}
-
-/// Sets env vars for the duration of a test and restores them on drop, so an
-/// assertion failure unwinding out of the test body cannot poison later tests.
-pub(crate) struct EnvVarGuard {
-    previous: Vec<(String, Option<String>)>,
-}
-
-impl EnvVarGuard {
-    pub(crate) fn set(vars: &[(&str, &str)]) -> Self {
-        let mut previous = Vec::new();
-        for (key, value) in vars {
-            previous.push(((*key).to_string(), std::env::var(key).ok()));
-            unsafe { std::env::set_var(key, value) };
-        }
-        Self { previous }
-    }
-}
-
-impl Drop for EnvVarGuard {
-    fn drop(&mut self) {
-        for (key, previous) in &self.previous {
-            match previous {
-                Some(value) => unsafe { std::env::set_var(key, value) },
-                None => unsafe { std::env::remove_var(key) },
-            }
-        }
-    }
+/// Lets the database refuse every new entry of this log, or take them again.
+pub(crate) async fn accept_log_entries(app: &ApiTestApp, log: &str, accepted: bool) {
+    let change = if accepted {
+        "DROP CONSTRAINT refuses_entries"
+    } else {
+        "ADD CONSTRAINT refuses_entries CHECK (false) NOT VALID"
+    };
+    query(AssertSqlSafe(format!("ALTER TABLE {log} {change}")))
+        .execute(&app.pool)
+        .await
+        .unwrap();
 }
 
 pub(crate) async fn seed_user(pool: &PgPool, user_id: &str, name: &str, email: &str) {
@@ -684,25 +810,19 @@ pub(crate) async fn seed_team(
     name: &str,
     owner_user_id: &str,
     team_type: &str,
-    billing_plan: &str,
-    billing_status: &str,
 ) {
-    query(
-		"INSERT INTO team (id, name, owner_id, type, billing_plan, billing_status) VALUES ($1, $2, $3, $4::team_type, $5::billing_plan, $6::billing_status)",
-	)
-	.bind(team_id)
-	.bind(name)
-	.bind(owner_user_id)
-	.bind(team_type)
-	.bind(billing_plan)
-	.bind(billing_status)
-	.execute(pool)
-	.await
-	.expect("team should seed");
+    query("INSERT INTO team (id, name, owner_id, type) VALUES ($1, $2, $3, $4::team_type)")
+        .bind(team_id)
+        .bind(name)
+        .bind(owner_user_id)
+        .bind(team_type)
+        .execute(pool)
+        .await
+        .expect("team should seed");
 }
 
 pub(crate) async fn assign_user_to_team(pool: &PgPool, user_id: &str, team_id: &str, role: &str) {
-    query("UPDATE \"user\" SET team_id = $1, role = $2::team_role WHERE id = $3")
+    query("UPDATE \"user\" SET team_id = $1, role = $2::team_role, team_joined_at = '2000-01-01' WHERE id = $3")
         .bind(team_id)
         .bind(role)
         .bind(user_id)
@@ -778,10 +898,60 @@ pub(crate) async fn seed_item(
 	.expect("item should seed");
 }
 
-/// Provision an empty test database WITHOUT running migrations.
-///
-/// Used by migration-level tests that need to apply the migration chain
-/// manually (e.g. to reproduce a legacy row shape before a backfill migration).
+/// Commits `change` ahead of a `request` that already waits for its turn in the Server-wide write
+/// order. A request that answers without waiting is not overtaken.
+pub(crate) async fn overtaken_by<T>(
+    pool: &PgPool,
+    change: &'static str,
+    request: impl Future<Output = T>,
+) -> T {
+    let mut ahead = db::events::begin_sync_event_transaction(pool)
+        .await
+        .expect("the write order should be free");
+    let mut request = std::pin::pin!(request);
+    loop {
+        tokio::select! {
+            answer = &mut request => return answer,
+            () = tokio::time::sleep(std::time::Duration::from_millis(10)) => {}
+        }
+        let waiting: bool = query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM pg_locks WHERE NOT granted AND locktype = 'advisory' AND database = (SELECT oid FROM pg_database WHERE datname = current_database()))",
+        )
+        .fetch_one(&mut *ahead)
+        .await
+        .expect("waiting requests should load");
+        if waiting {
+            break;
+        }
+    }
+    query(change)
+        .execute(&mut *ahead)
+        .await
+        .expect("the change ahead should apply");
+    ahead
+        .commit()
+        .await
+        .expect("the change ahead should commit");
+    request.await
+}
+
+pub(crate) async fn wait_for_advisory_waiters(pool: &PgPool, expected: i64) {
+    for _ in 0..200 {
+        let waiters = query_scalar::<_, i64>(
+            "SELECT COUNT(*)::bigint FROM pg_stat_activity WHERE datname = current_database() AND wait_event = 'advisory'",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        if waiters >= expected {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("expected {expected} advisory-lock waiters");
+}
+
+/// An empty database, for the tests of the migrations themselves.
 pub(crate) async fn with_raw_test_db<T, F, Fut>(test_name: &str, test_fn: F) -> T
 where
     F: FnOnce(PgPool) -> Fut,
@@ -822,13 +992,10 @@ where
     F: FnOnce(ApiTestApp) -> Fut,
     Fut: Future<Output = T>,
 {
-    let database = TestDatabase::create(test_name).await;
+    let database = TestDatabase::create_migrated(test_name).await;
     let pool = db::connect(&database.database_url)
         .await
         .expect("test database should connect");
-    db::run_migrations(&pool)
-        .await
-        .expect("test database migrations should run");
 
     let state = AppState::from_pool(pool.clone());
     let object_storage =
@@ -859,8 +1026,65 @@ struct TestDatabase {
     name: String,
 }
 
+/// A migrated database that every test copies, which is much cheaper than running the whole
+/// migration chain again. The name carries the checksum of the migrations, so runs share it.
+static MIGRATED_TEMPLATE: tokio::sync::OnceCell<String> = tokio::sync::OnceCell::const_new();
+
+async fn build_migrated_template() -> String {
+    load_dotenv_once();
+    let base_database_url = std::env::var("DATABASE_URL")
+        .expect("DATABASE_URL must be set to run server integration tests");
+    let mut checksum = Sha256::new();
+    for migration in db::MIGRATIONS.iter() {
+        checksum.update(&migration.checksum);
+    }
+    let checksum = hex::encode(&checksum.finalize()[..8]);
+    let template = format!("{DATABASE_PREFIX}template_{checksum}");
+    let mut admin = PgConnection::connect(&admin_database_url(&base_database_url))
+        .await
+        .expect("admin database should connect");
+    // Two test processes may start together. The lock ends with this connection.
+    query("SELECT pg_advisory_lock(hashtext('bittery_test_template'))")
+        .execute(&mut admin)
+        .await
+        .expect("template lock should be granted");
+    let exists: bool = query_scalar("SELECT EXISTS (SELECT FROM pg_database WHERE datname = $1)")
+        .bind(&template)
+        .fetch_one(&mut admin)
+        .await
+        .expect("template lookup should run");
+    if !exists {
+        // Migrated under another name, so an interrupted run never leaves a half-built template.
+        let database = TestDatabase::create("template_build").await;
+        let pool = db::connect(&database.database_url)
+            .await
+            .expect("template database should connect");
+        db::run_migrations(&pool)
+            .await
+            .expect("test database migrations should run");
+        pool.close().await;
+        query(AssertSqlSafe(format!(
+            "ALTER DATABASE {} RENAME TO {template}",
+            database.name
+        )))
+        .execute(&mut admin)
+        .await
+        .expect("template database should be published");
+    }
+    template
+}
+
 impl TestDatabase {
     async fn create(test_name: &str) -> Self {
+        Self::create_from(test_name, "template1").await
+    }
+
+    async fn create_migrated(test_name: &str) -> Self {
+        let template = MIGRATED_TEMPLATE.get_or_init(build_migrated_template).await;
+        Self::create_from(test_name, template).await
+    }
+
+    async fn create_from(test_name: &str, template: &str) -> Self {
         load_dotenv_once();
         let base_database_url = std::env::var("DATABASE_URL")
             .expect("DATABASE_URL must be set to run server integration tests");
@@ -871,10 +1095,12 @@ impl TestDatabase {
             .await
             .expect("admin database should connect");
 
-        query(&format!("CREATE DATABASE {name}"))
-            .execute(&admin_pool)
-            .await
-            .expect("test database should be created");
+        query(AssertSqlSafe(format!(
+            "CREATE DATABASE {name} TEMPLATE {template}"
+        )))
+        .execute(&admin_pool)
+        .await
+        .expect("test database should be created");
 
         Self {
             admin_database_url,
@@ -896,10 +1122,13 @@ impl TestDatabase {
 		.await
 		.expect("test database connections should terminate");
 
-        query(&format!("DROP DATABASE IF EXISTS {}", self.name))
-            .execute(&admin_pool)
-            .await
-            .expect("test database should drop");
+        query(AssertSqlSafe(format!(
+            "DROP DATABASE IF EXISTS {}",
+            self.name
+        )))
+        .execute(&admin_pool)
+        .await
+        .expect("test database should drop");
     }
 }
 
@@ -950,13 +1179,74 @@ fn next_test_database_sequence() -> u64 {
     NEXT_DATABASE_SEQUENCE.fetch_add(1, Ordering::Relaxed)
 }
 
+/// The open stream of one tab.
+pub(crate) struct LiveTab {
+    stream: axum::body::BodyDataStream,
+    pub(crate) token: String,
+}
+
+impl LiveTab {
+    pub(crate) async fn open(app: &ApiTestApp, user_id: &str, tab: &str) -> Self {
+        let verifier: String =
+            sqlx::query_scalar("SELECT srp_verifier FROM \"user\" WHERE id = $1")
+                .bind(user_id)
+                .fetch_one(&app.pool)
+                .await
+                .unwrap();
+        let request = crate::domains::sessions::service::RequestMetadata {
+            client_id: Some("browser".into()),
+            client_tab: Some(tab.into()),
+            app_platform: Some("web".into()),
+            ..Default::default()
+        };
+        let sessions = &app.state.sessions;
+        let session = sessions
+            .create_session(user_id, &verifier, &request, None)
+            .await;
+        Self::with_token(app, session.unwrap().token).await
+    }
+
+    pub(crate) async fn with_token(app: &ApiTestApp, token: String) -> Self {
+        let request = Request::builder()
+            .uri(crate::domains::sync::SSE_EVENTS_PATH)
+            .header("authorization", format!("Bearer {token}"));
+        let response = create_test_router(app.state.clone())
+            .oneshot(request.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let stream = response.into_body().into_data_stream();
+        let mut tab = Self { stream, token };
+        assert!(tab.next().await.unwrap().starts_with("event: connected"));
+        assert!(tab.next().await.unwrap().starts_with(": heartbeat"));
+        tab
+    }
+
+    /// The next event, or nothing once the Server closed the stream. That is long before the next beat.
+    pub(crate) async fn next(&mut self) -> Option<String> {
+        let next = futures_util::StreamExt::next(&mut self.stream);
+        let next = tokio::time::timeout(std::time::Duration::from_secs(5), next);
+        let bytes = next.await.expect("the stream says nothing")?;
+        Some(String::from_utf8(bytes.unwrap().to_vec()).unwrap())
+    }
+
+    pub(crate) async fn is_live(&mut self, app: &ApiTestApp) -> bool {
+        app.state.notify_sync();
+        let next = self.next().await;
+        next.is_some_and(|event| event.starts_with("event: sync"))
+    }
+
+    pub(crate) async fn is_closed_by_the_server(&mut self) {
+        while self.next().await.is_some() {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::panic::AssertUnwindSafe;
 
     use futures_util::FutureExt;
     use rand::random;
-    use sqlx::query_scalar;
 
     use super::*;
 

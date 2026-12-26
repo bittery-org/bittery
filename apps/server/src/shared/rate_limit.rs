@@ -1,65 +1,84 @@
 //! Shared rate limiting service.
 //!
-//! Provides a backend-agnostic [`RateLimiter`] with two families of operations:
+//! Provides [`RateLimiter`] with two families of operations:
 //! - a windowed counter (`check_and_increment`) for "N requests per window" limits, and
 //! - an attempt/lockout counter (`record_failure` / `is_locked` / `clear`) for
 //!   brute-force protection (e.g. recovery-code verification).
 //!
-//! Two backends are provided:
-//! - [`PostgresRateLimiter`], which uses the `rate_limit_state` table, and
-//! - [`RedisRateLimiter`], which uses `INCR`/`EXPIRE` and small atomic Lua scripts.
-//!
-//! The active backend is chosen at startup from `RATE_LIMIT_ADAPTER`
-//! (`auto` | `postgres` | `redis`) and `RATE_LIMIT_REDIS_URL`.
+//! [`PostgresRateLimiter`] keeps them in the `rate_limit_state` table. Tests put others in its place.
 
-use std::sync::Arc;
+use std::net::IpAddr;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use fred::prelude::*;
 use sqlx::{query, query_as, query_scalar, PgPool};
 use time::OffsetDateTime;
-use tracing::info;
 
-use crate::{
-    config::{RateLimitAdapter, RateLimitConfig},
-    error::AppError,
-    shared::transaction::database_error,
-};
+use crate::{config::RateLimitConfig, error::AppError, shared::transaction::database_error};
 
 // ---------------------------------------------------------------------------
 // Scope names
 // ---------------------------------------------------------------------------
 
+/// Sign-ins that begin. Each costs the Server some work.
+pub const SCOPE_LOGIN_START_IP: &str = "auth_login_start_ip";
+/// Refused sign-ins of one address, of one address with one email, and of one email from everywhere.
 pub const SCOPE_LOGIN_IP: &str = "auth_login_ip";
+pub const SCOPE_LOGIN_EMAIL_IP: &str = "auth_login_email_ip";
 pub const SCOPE_LOGIN_EMAIL: &str = "auth_login_email";
+pub const SCOPE_EMAIL_CHECK_IP: &str = "auth_email_check_ip";
+pub const SCOPE_SHARE_LINK_IP: &str = "share_link_ip";
 pub const SCOPE_SIGNUP_IP: &str = "auth_signup_ip";
 pub const SCOPE_SIGNUP_EMAIL: &str = "auth_signup_email";
-pub const SCOPE_SIGNUP_VERIFY_REQUEST_EMAIL: &str = "auth_signup_verify_request_email";
-pub const SCOPE_SIGNUP_VERIFY_REQUEST_IP: &str = "auth_signup_verify_request_ip";
-pub const SCOPE_SIGNUP_VERIFY: &str = "auth_signup_verify";
 pub const SCOPE_RECOVERY_REQUEST_EMAIL: &str = "auth_recovery_request_email";
 pub const SCOPE_RECOVERY_REQUEST_IP: &str = "auth_recovery_request_ip";
 pub const SCOPE_RECOVERY_VERIFY: &str = "auth_recovery_verify";
 pub const SCOPE_SHARE_EMAIL_VERIFY: &str = "share_email_verify";
 pub const SCOPE_GENERIC_IP: &str = "auth_generic_ip";
 pub const SCOPE_SHARE_CREATE_DAILY: &str = "share_create_daily";
+pub const SCOPE_CHANGE_NAME_USER: &str = "auth_change_name_user";
 pub const SCOPE_UPDATE_EMAIL_USER: &str = "auth_update_email_user";
+pub const SCOPE_EMAIL_CHANGE_CODE_USER: &str = "auth_email_change_code_user";
+pub const SCOPE_EMAIL_CHANGE_CODE_EMAIL: &str = "auth_email_change_code_email";
+pub const SCOPE_EMAIL_CHANGE_VERIFY: &str = "auth_email_change_verify";
 pub const SCOPE_CHANGE_PASSWORD_USER: &str = "auth_change_password_user";
 pub const SCOPE_REGENERATE_SECRET_KEY_USER: &str = "auth_regenerate_secret_key_user";
 pub const SCOPE_DELETE_ACCOUNT_USER: &str = "auth_delete_account_user";
 pub const SCOPE_REVOKE_SESSION_ACTOR: &str = "auth_revoke_session_actor";
+pub const SCOPE_EXTENSION_SESSION_USER: &str = "auth_extension_session_user";
 pub const SCOPE_RENAME_SESSION_ACTOR: &str = "auth_rename_session_actor";
+pub const SCOPE_KEY_ROTATION_USER: &str = "key_rotation_user";
+
+pub const SCOPE_WEBSITE_ICON_IP: &str = "website_icon_ip";
+pub const SCOPE_TEST_MAIL_USER: &str = "test_mail_user";
 
 /// Sentinel key used when a per-IP scope has no client IP available, so
 /// unproxied deployments still get a shared global backstop rather than no limit.
-pub const UNKNOWN_IP_KEY: &str = "unknown";
+const UNKNOWN_IP_KEY: &str = "unknown";
+
+/// What a limit for one address counts by. Whoever has one IPv6 address has all of its /64.
+pub fn address_key(address: Option<&str>) -> String {
+    let Some(address) = address.filter(|address| !address.is_empty()) else {
+        return UNKNOWN_IP_KEY.to_owned();
+    };
+    match address
+        .parse::<IpAddr>()
+        .map(|address| address.to_canonical())
+    {
+        Ok(IpAddr::V6(address)) => {
+            let [a, b, c, d, ..] = address.segments();
+            format!("{a:x}:{b:x}:{c:x}:{d:x}::/64")
+        }
+        Ok(address) => address.to_string(),
+        Err(_) => address.to_owned(),
+    }
+}
 
 /// Generic, non-enumerating message surfaced to clients when a limit trips.
 pub const RATE_LIMITED_MESSAGE: &str = "Too many requests. Please try again later.";
 
-pub fn rate_limited_error() -> AppError {
-    AppError::too_many_requests(RATE_LIMITED_MESSAGE)
+pub fn rate_limited_error(again_in: Duration) -> AppError {
+    AppError::too_many_requests(RATE_LIMITED_MESSAGE, Some(again_in))
 }
 
 // ---------------------------------------------------------------------------
@@ -91,6 +110,27 @@ pub fn login_email_limit(config: &RateLimitConfig) -> WindowLimit {
     }
 }
 
+/// Far more than one person needs, and far too few to guess anything. It is high, because somebody else
+/// can use it up.
+pub const LOGIN_EMAIL_EVERYWHERE_LIMIT: WindowLimit = WindowLimit {
+    max: 100,
+    window: ONE_HOUR,
+};
+
+/// Whoever begins does not have to finish, so this is more than what may be refused.
+pub fn login_start_limit(config: &RateLimitConfig) -> WindowLimit {
+    WindowLimit {
+        max: config.login_ip.saturating_mul(10),
+        window: FIFTEEN_MINUTES,
+    }
+}
+
+/// Everything that somebody does with share links without an Account. A whole office may share one address.
+pub const SHARE_LINK_LIMIT: WindowLimit = WindowLimit {
+    max: 300,
+    window: FIFTEEN_MINUTES,
+};
+
 pub fn signup_ip_limit(config: &RateLimitConfig) -> WindowLimit {
     WindowLimit {
         max: config.signup_ip,
@@ -101,17 +141,6 @@ pub fn signup_ip_limit(config: &RateLimitConfig) -> WindowLimit {
 pub fn signup_email_limit(config: &RateLimitConfig) -> WindowLimit {
     WindowLimit {
         max: config.signup_email,
-        window: ONE_HOUR,
-    }
-}
-
-/// Caps how often a signup verification code may be *requested*. Each request
-/// sends an email and mints a fresh code, so this is both an email-abuse limit
-/// and the outer bound on how many independent codes an attacker can guess
-/// against (the per-email lockout below caps guesses within that budget).
-pub fn signup_verification_request_limit(config: &RateLimitConfig) -> WindowLimit {
-    WindowLimit {
-        max: config.signup_verify_request,
         window: ONE_HOUR,
     }
 }
@@ -131,7 +160,6 @@ pub fn generic_ip_limit(config: &RateLimitConfig) -> WindowLimit {
 }
 
 pub fn share_create_daily_limit(config: &RateLimitConfig) -> WindowLimit {
-    // `SHARE_LINK_DAILY_LIMIT` keeps working (previous env var name is preserved).
     WindowLimit {
         max: config.share_link_daily,
         window: ONE_DAY,
@@ -141,6 +169,26 @@ pub fn share_create_daily_limit(config: &RateLimitConfig) -> WindowLimit {
 pub fn account_mutation_limit(config: &RateLimitConfig) -> WindowLimit {
     WindowLimit {
         max: config.account_mutation,
+        window: ONE_HOUR,
+    }
+}
+
+/// Icons that are not stored yet. Enough for somebody who opens a large Vault for the first time.
+pub const WEBSITE_ICON_LIMIT: WindowLimit = WindowLimit {
+    max: 1000,
+    window: ONE_HOUR,
+};
+
+/// Enough to try out the settings of a mail server.
+pub const TEST_MAIL_LIMIT: WindowLimit = WindowLimit {
+    max: 10,
+    window: ONE_HOUR,
+};
+
+/// Each plan copies a whole Vault. One removal needs a plan for every Vault the person manages.
+pub fn key_rotation_limit(config: &RateLimitConfig) -> WindowLimit {
+    WindowLimit {
+        max: config.key_rotation,
         window: ONE_HOUR,
     }
 }
@@ -159,23 +207,10 @@ pub fn device_rename_limit(config: &RateLimitConfig) -> WindowLimit {
     }
 }
 
-pub fn signup_verify_max_attempts(config: &RateLimitConfig) -> i64 {
-    // Lifetime lockout threshold for signup-code guessing, keyed on the email
-    // hash rather than the code row. The per-code database cap
-    // (`signup_verification.max_attempts`, default 5) resets whenever a new code
-    // is requested, so on its own it bounds guesses per code, not per identity.
-    // This limiter is what makes the ~19.8-bit code space unguessable.
-    config.signup_verify_max
-}
-
-pub fn signup_verify_lock_duration(config: &RateLimitConfig) -> Duration {
-    config.signup_verify_lock
-}
-
 pub fn recovery_verify_max_attempts(config: &RateLimitConfig) -> i64 {
     // This is the rate-limiter lockout threshold that also throttles/locks the
     // caller across recovery-code attempts. It is independent of the per-code
-    // database cap enforced by `recovery_verification.max_attempts` (default 5),
+    // database cap enforced by `verification_code.max_attempts` (default 5),
     // which invalidates a single code after too many guesses regardless of this
     // limiter. Both caps apply; the stricter one trips first.
     config.recovery_verify_max
@@ -201,12 +236,22 @@ pub fn share_email_verify_lock_duration(config: &RateLimitConfig) -> Duration {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RateLimitOutcome {
     Allowed,
-    Limited,
+    Limited { again_in: Duration },
 }
 
 impl RateLimitOutcome {
-    pub fn is_limited(self) -> bool {
-        matches!(self, RateLimitOutcome::Limited)
+    /// `None` when the request may go on.
+    pub fn again_in(self) -> Option<Duration> {
+        match self {
+            Self::Allowed => None,
+            Self::Limited { again_in } => Some(again_in),
+        }
+    }
+
+    fn until(end: OffsetDateTime, now: OffsetDateTime) -> Self {
+        Self::Limited {
+            again_in: (end - now).try_into().unwrap_or_default(),
+        }
     }
 }
 
@@ -222,6 +267,9 @@ pub trait RateLimiter: Send + Sync {
         limit: i64,
         window: Duration,
     ) -> Result<RateLimitOutcome, AppError>;
+
+    /// Takes back one request that `check_and_increment` has allowed.
+    async fn take_back(&self, scope: &str, key: &str) -> Result<(), AppError>;
 
     /// Records a failed attempt against `(scope, key)`. Once `max_attempts` failures
     /// accumulate, a lock lasting `lock_duration` is set. Returns
@@ -243,7 +291,7 @@ pub trait RateLimiter: Send + Sync {
 }
 
 // ---------------------------------------------------------------------------
-// No-op backend (used when no database/redis is configured)
+// No-op backend
 // ---------------------------------------------------------------------------
 
 /// Always-allow limiter for database-free router and middleware tests.
@@ -261,6 +309,10 @@ impl RateLimiter for NoopRateLimiter {
         _window: Duration,
     ) -> Result<RateLimitOutcome, AppError> {
         Ok(RateLimitOutcome::Allowed)
+    }
+
+    async fn take_back(&self, _scope: &str, _key: &str) -> Result<(), AppError> {
+        Ok(())
     }
 
     async fn record_failure(
@@ -308,11 +360,10 @@ impl RateLimiter for PostgresRateLimiter {
         let now = OffsetDateTime::now_utc();
         let window_cutoff = now - time::Duration::seconds(window.as_secs() as i64);
 
-        // Generalized from services/share.rs: seed the row, then atomically reset the
-        // window or increment the counter, returning the new count (or nothing when
+        // Seed the row, then atomically reset the window or increment the counter, returning the new count (or nothing when
         // the limit is already reached within the current window).
         query(
-            "INSERT INTO rate_limit_state (scope, key, subject, count, window_start_at, updated_at) VALUES ($1, $2, $2, 0, $3, $4) ON CONFLICT DO NOTHING",
+            "INSERT INTO rate_limit_state (scope, key, count, window_start_at, updated_at) VALUES ($1, $2, 0, $3, $4) ON CONFLICT DO NOTHING",
         )
         .bind(scope)
         .bind(key)
@@ -334,11 +385,29 @@ impl RateLimiter for PostgresRateLimiter {
         .await
         .map_err(|error| database_error(error, "Failed to increment rate limit window"))?;
 
-        if count.flatten().is_none() {
-            Ok(RateLimitOutcome::Limited)
-        } else {
-            Ok(RateLimitOutcome::Allowed)
+        if count.flatten().is_some() {
+            return Ok(RateLimitOutcome::Allowed);
         }
+        let started_at = query_scalar::<_, Option<OffsetDateTime>>(
+            "SELECT window_start_at FROM rate_limit_state WHERE scope = $1 AND key = $2",
+        )
+        .bind(scope)
+        .bind(key)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|error| database_error(error, "Failed to read rate limit window"))?;
+        let end = started_at.flatten().unwrap_or(now) + window;
+        Ok(RateLimitOutcome::until(end, now))
+    }
+
+    async fn take_back(&self, scope: &str, key: &str) -> Result<(), AppError> {
+        query("UPDATE rate_limit_state SET count = GREATEST(count - 1, 0) WHERE scope = $1 AND key = $2")
+            .bind(scope)
+            .bind(key)
+            .execute(&self.pool)
+            .await
+            .map_err(|error| database_error(error, "Failed to take back a counted request"))?;
+        Ok(())
     }
 
     async fn record_failure(
@@ -351,10 +420,8 @@ impl RateLimiter for PostgresRateLimiter {
         // Note: unlike the windowed counter, the attempt count here persists in
         // `rate_limit_state` until the lock trips (setting `locked_until`) or
         // `clear()` is called. There is no sliding expiry on the attempt count, so
-        // a slow drip of failures still accumulates toward the lock. The Redis
-        // backend approximates this with a fixed `ATTEMPTS_RETENTION` TTL set once
-        // on the first failure (it cannot retain keys forever), so idle counters
-        // there self-evict after a day while paced attempts still accumulate.
+        // a slow drip of failures still accumulates toward the lock. A job removes
+        // rows that nobody has touched for days.
         let now = OffsetDateTime::now_utc();
 
         let mut tx = self
@@ -364,7 +431,7 @@ impl RateLimiter for PostgresRateLimiter {
             .map_err(|error| database_error(error, "Failed to start rate limit transaction"))?;
 
         query(
-            "INSERT INTO rate_limit_state (scope, key, subject, attempts, updated_at) VALUES ($1, $2, $2, 0, $3) ON CONFLICT DO NOTHING",
+            "INSERT INTO rate_limit_state (scope, key, attempts, updated_at) VALUES ($1, $2, 0, $3) ON CONFLICT DO NOTHING",
         )
         .bind(scope)
         .bind(key)
@@ -385,11 +452,11 @@ impl RateLimiter for PostgresRateLimiter {
         let (attempts, locked_until) = row;
 
         // Already locked: report Limited without recording another attempt.
-        if locked_until.is_some_and(|until| until > now) {
+        if let Some(until) = locked_until.filter(|until| *until > now) {
             tx.commit()
                 .await
                 .map_err(|error| database_error(error, "Failed to commit lockout transaction"))?;
-            return Ok(RateLimitOutcome::Limited);
+            return Ok(RateLimitOutcome::until(until, now));
         }
 
         // A stale lock (or no lock) resets the attempt counter.
@@ -404,7 +471,7 @@ impl RateLimiter for PostgresRateLimiter {
         };
 
         query(
-            "UPDATE rate_limit_state SET attempts = $3, locked_until = $4, last_attempt_at = $5, updated_at = $5 WHERE scope = $1 AND key = $2",
+            "UPDATE rate_limit_state SET attempts = $3, locked_until = $4, updated_at = $5 WHERE scope = $1 AND key = $2",
         )
         .bind(scope)
         .bind(key)
@@ -419,11 +486,10 @@ impl RateLimiter for PostgresRateLimiter {
             .await
             .map_err(|error| database_error(error, "Failed to commit lockout transaction"))?;
 
-        if now_locked {
-            Ok(RateLimitOutcome::Limited)
-        } else {
-            Ok(RateLimitOutcome::Allowed)
-        }
+        Ok(match new_locked_until {
+            Some(until) => RateLimitOutcome::until(until, now),
+            None => RateLimitOutcome::Allowed,
+        })
     }
 
     async fn is_locked(&self, scope: &str, key: &str) -> Result<RateLimitOutcome, AppError> {
@@ -438,11 +504,10 @@ impl RateLimiter for PostgresRateLimiter {
         .map_err(|error| database_error(error, "Failed to read lockout state"))?
         .flatten();
 
-        if locked_until.is_some_and(|until| until > now) {
-            Ok(RateLimitOutcome::Limited)
-        } else {
-            Ok(RateLimitOutcome::Allowed)
-        }
+        Ok(match locked_until.filter(|until| *until > now) {
+            Some(until) => RateLimitOutcome::until(until, now),
+            None => RateLimitOutcome::Allowed,
+        })
     }
 
     async fn clear(&self, scope: &str, key: &str) -> Result<(), AppError> {
@@ -456,219 +521,6 @@ impl RateLimiter for PostgresRateLimiter {
         .await
         .map_err(|error| database_error(error, "Failed to clear lockout state"))?;
         Ok(())
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Redis backend
-// ---------------------------------------------------------------------------
-
-/// Atomic windowed counter: INCR then EXPIRE on first hit; returns 1 when over limit.
-const COUNTER_SCRIPT: &str = r#"
-local c = redis.call('INCR', KEYS[1])
-if c == 1 then
-  redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1]))
-end
-if c > tonumber(ARGV[2]) then
-  return 1
-end
-return 0
-"#;
-
-/// Atomic failure/lockout: returns 1 when locked (already or newly), else 0.
-/// How long an un-tripped attempt counter is retained. Long enough that a
-/// drip-fed brute force still accumulates toward the lock, short enough that
-/// abandoned counters evict themselves.
-const ATTEMPTS_RETENTION: Duration = Duration::from_secs(24 * 60 * 60);
-
-const FAILURE_SCRIPT: &str = r#"
-local akey = KEYS[1]
-local lkey = KEYS[2]
-local max = tonumber(ARGV[1])
-local lock_secs = tonumber(ARGV[2])
-if redis.call('EXISTS', lkey) == 1 then
-  return 1
-end
-local a = redis.call('INCR', akey)
--- Set the retention TTL once, on the first failure, instead of refreshing it on
--- every increment. Refreshing per-increment made the counter expire `lock_secs`
--- after the LAST failure, so failures drip-fed slower than that reset forever and
--- never reached the lock. Setting it once means attempts accumulate for a fixed
--- retention window regardless of pacing, approximating the Postgres backend
--- (where attempts persist until the lock trips or clear() is called) while still
--- letting idle keys self-evict.
-if a == 1 then
-  redis.call('EXPIRE', akey, tonumber(ARGV[3]))
-end
-if a >= max then
-  redis.call('SET', lkey, '1', 'EX', lock_secs)
-  redis.call('DEL', akey)
-  return 1
-end
-return 0
-"#;
-
-pub struct RedisRateLimiter {
-    pool: Pool,
-}
-
-impl RedisRateLimiter {
-    /// Connects to Redis using the provided URL. Fails fast on connection error.
-    pub async fn connect(url: &str) -> Result<Self, String> {
-        let config =
-            Config::from_url(url).map_err(|e| format!("invalid RATE_LIMIT_REDIS_URL: {e}"))?;
-        let pool = Builder::from_config(config)
-            .with_connection_config(|config| {
-                config.connection_timeout = Duration::from_secs(5);
-            })
-            .set_policy(ReconnectPolicy::new_exponential(0, 100, 30_000, 2))
-            .build_pool(4)
-            .map_err(|e| format!("failed to build Redis rate-limit pool: {e}"))?;
-        pool.init()
-            .await
-            .map_err(|e| format!("failed to connect to Redis rate-limit backend: {e}"))?;
-        Ok(Self { pool })
-    }
-
-    fn counter_key(scope: &str, key: &str) -> String {
-        format!("rl:c:{scope}:{key}")
-    }
-
-    // The attempts and lock keys are passed together as multiple KEYS to
-    // FAILURE_SCRIPT and to clear(), so they share a hash tag to stay in the same
-    // slot on a clustered Redis (otherwise those calls fail with CROSSSLOT).
-    fn attempts_key(scope: &str, key: &str) -> String {
-        format!("rl:a:{{{scope}:{key}}}")
-    }
-
-    fn lock_key(scope: &str, key: &str) -> String {
-        format!("rl:l:{{{scope}:{key}}}")
-    }
-}
-
-#[async_trait]
-impl RateLimiter for RedisRateLimiter {
-    async fn check_and_increment(
-        &self,
-        scope: &str,
-        key: &str,
-        limit: i64,
-        window: Duration,
-    ) -> Result<RateLimitOutcome, AppError> {
-        let redis_key = Self::counter_key(scope, key);
-        let limited: i64 = self
-            .pool
-            .eval(
-                COUNTER_SCRIPT,
-                vec![redis_key],
-                vec![window.as_secs() as i64, limit],
-            )
-            .await
-            .map_err(|e| {
-                tracing::error!(error = %e, scope, "Redis rate limit counter failed");
-                AppError::internal("Failed to evaluate rate limit")
-            })?;
-        Ok(if limited == 1 {
-            RateLimitOutcome::Limited
-        } else {
-            RateLimitOutcome::Allowed
-        })
-    }
-
-    async fn record_failure(
-        &self,
-        scope: &str,
-        key: &str,
-        max_attempts: i64,
-        lock_duration: Duration,
-    ) -> Result<RateLimitOutcome, AppError> {
-        let attempts_key = Self::attempts_key(scope, key);
-        let lock_key = Self::lock_key(scope, key);
-        let limited: i64 = self
-            .pool
-            .eval(
-                FAILURE_SCRIPT,
-                vec![attempts_key, lock_key],
-                vec![
-                    max_attempts,
-                    lock_duration.as_secs() as i64,
-                    ATTEMPTS_RETENTION.as_secs() as i64,
-                ],
-            )
-            .await
-            .map_err(|e| {
-                tracing::error!(error = %e, scope, "Redis lockout failed");
-                AppError::internal("Failed to record failed attempt")
-            })?;
-        Ok(if limited == 1 {
-            RateLimitOutcome::Limited
-        } else {
-            RateLimitOutcome::Allowed
-        })
-    }
-
-    async fn is_locked(&self, scope: &str, key: &str) -> Result<RateLimitOutcome, AppError> {
-        let lock_key = Self::lock_key(scope, key);
-        let exists: i64 = self.pool.exists(lock_key).await.map_err(|e| {
-            tracing::error!(error = %e, scope, "Redis lock check failed");
-            AppError::internal("Failed to read lockout state")
-        })?;
-        Ok(if exists > 0 {
-            RateLimitOutcome::Limited
-        } else {
-            RateLimitOutcome::Allowed
-        })
-    }
-
-    async fn clear(&self, scope: &str, key: &str) -> Result<(), AppError> {
-        let attempts_key = Self::attempts_key(scope, key);
-        let lock_key = Self::lock_key(scope, key);
-        self.pool
-            .del::<(), _>(vec![attempts_key, lock_key])
-            .await
-            .map_err(|e| {
-                tracing::error!(error = %e, scope, "Redis clear failed");
-                AppError::internal("Failed to clear lockout state")
-            })?;
-        Ok(())
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Startup selection
-// ---------------------------------------------------------------------------
-
-/// Builds the configured rate limiter from `RATE_LIMIT_ADAPTER` /
-/// `RATE_LIMIT_REDIS_URL`. Fails fast on invalid combinations (e.g. `redis`
-/// without a URL, or an unreachable Redis).
-pub async fn build_rate_limiter(
-    pool: &PgPool,
-    config: &RateLimitConfig,
-) -> Result<Arc<dyn RateLimiter>, String> {
-    match config.adapter {
-        RateLimitAdapter::Postgres => {
-            info!("rate limiter: postgres backend");
-            Ok(Arc::new(PostgresRateLimiter::new(pool.clone())))
-        }
-        RateLimitAdapter::Redis => {
-            let url = config.redis_url.as_deref().ok_or_else(|| {
-                "RATE_LIMIT_ADAPTER=redis requires RATE_LIMIT_REDIS_URL to be set".to_string()
-            })?;
-            let limiter = RedisRateLimiter::connect(url).await?;
-            info!("rate limiter: redis backend");
-            Ok(Arc::new(limiter))
-        }
-        RateLimitAdapter::Auto => match config.redis_url.as_deref() {
-            Some(url) => {
-                let limiter = RedisRateLimiter::connect(url).await?;
-                info!("rate limiter: redis backend (auto)");
-                Ok(Arc::new(limiter))
-            }
-            None => {
-                info!("rate limiter: postgres backend (auto)");
-                Ok(Arc::new(PostgresRateLimiter::new(pool.clone())))
-            }
-        },
     }
 }
 

@@ -11,247 +11,95 @@ use axum::{
 };
 use serde_json::json;
 use time::OffsetDateTime;
-use tokio::sync::broadcast;
+use tokio::sync::broadcast::error::RecvError;
 use tracing::warn;
 
 use crate::{
-    domains::sessions::control::load_session_revocation,
     domains::sessions::service::VerifiedSession,
-    domains::sync::pubsub::SyncNotification,
     domains::sync::{
         generate_sync_connection_id, sse_heartbeat_event, sse_json_event, timestamp_millis,
         SYNC_STREAM_HEARTBEAT_INTERVAL_MS,
     },
     http::error::ApiError,
-    shared::connection_registry::{resolve_connection_limit, ConnectionGuard},
+    shared::error_code::ErrorCode,
     AppState,
 };
 
-/// Interval for refreshing the Redis connection TTL (60s).
-const CONN_TTL_REFRESH_INTERVAL_MS: u64 = 60_000;
-
+/// Tells one tab or device that something changed, for as long as its own Session lives. What happens
+/// to other Sessions of the same User does not touch it.
 pub(crate) async fn sync_events(
     State(state): State<AppState>,
     session: Option<Extension<VerifiedSession>>,
 ) -> AxumResponse {
     let Some(Extension(session)) = session else {
-        return ApiError::unauthorized("A valid bearer session is required.").into_response();
-    };
-    let pool = &state.db_pool;
-
-    // Determine device identity for connection tracking
-    let device_id = session
-        .client_id
-        .clone()
-        .unwrap_or_else(|| session.session_id.clone());
-
-    // Enforce per-plan connection limit via Redis (if available)
-    if state.connection_registry.is_active() {
-        let plan_limit = resolve_connection_limit(
-            &state.redis,
-            pool,
-            &session.user_id,
-            state.config.server.mode,
+        return ApiError::new(
+            ErrorCode::Unauthorized,
+            "A valid bearer session is required.",
         )
-        .await;
-
-        match state
-            .connection_registry
-            .try_register(&session.user_id, &device_id, &state.instance_id, plan_limit)
-            .await
-        {
-            Ok(true) => { /* registered successfully */ }
-            Ok(false) => {
-                let user_id = session.user_id.clone();
-                let rejection_stream = stream! {
-                    match sse_json_event("limit_exceeded", &json!({
-                        "type": "limit_exceeded",
-                        "userId": user_id,
-                        "limit": plan_limit,
-                        "timestamp": timestamp_millis(OffsetDateTime::now_utc()),
-                    })) {
-                        Ok(event) => yield Ok::<Event, Infallible>(event),
-                        Err(error) => {
-                            warn!(error = %error.message, "failed to encode limit_exceeded event");
-                        }
-                    }
-                };
-                return Sse::new(rejection_stream).into_response();
-            }
-            Err(error) => {
-                warn!(error = %error, "Redis connection registry error, allowing connection");
-            }
-        }
-    }
-
-    // Create connection guard that unregisters on drop
-    let _connection_guard = if state.connection_registry.is_active() {
-        Some(ConnectionGuard::new(
-            state.connection_registry.clone(),
-            session.user_id.clone(),
-            device_id.clone(),
-        ))
-    } else {
-        None
+        .into_response();
     };
-
-    // Check for persisted session revocation before establishing stream
-    match load_session_revocation(pool, &session.user_id, &session.session_id).await {
-        Ok(Some(revocation)) => {
-            let rejection_stream = stream! {
-                match sse_json_event("session_revoked", &json!({
-                    "session_id": session.session_id,
-                    "reason": revocation.reason,
-                    "timestamp": revocation.timestamp,
-                })) {
-                    Ok(event) => yield Ok::<Event, Infallible>(event),
-                    Err(error) => {
-                        warn!(error = %error.message, "failed to encode session_revoked event");
-                    }
-                }
-            };
-            return Sse::new(rejection_stream).into_response();
-        }
-        Ok(None) => {}
-        Err(error) => {
-            warn!(user_id = %session.user_id, error = %error, "failed to check session revocation");
-        }
-    }
-
-    // Subscribe to notifications
-    let (mut sync_rx, mut control_rx) = state.sync_pubsub.subscribe(&session.user_id).await;
-
-    let sync_pubsub = state.sync_pubsub.clone();
-    let connection_registry = state.connection_registry.clone();
-    let sessions = state.sessions.clone();
-    let session_user_id = session.user_id.clone();
-    let session_id = session.session_id.clone();
-    let session_token = session.token.clone();
-    let connection_id = generate_sync_connection_id();
-    let heartbeat_interval = Duration::from_millis(SYNC_STREAM_HEARTBEAT_INTERVAL_MS);
-    let ttl_refresh_interval = Duration::from_millis(CONN_TTL_REFRESH_INTERVAL_MS);
+    let mut notices = state.sync_pubsub.subscribe();
+    let connected = json!({
+        "type": "connected",
+        "userId": session.user_id,
+        "connectionId": generate_sync_connection_id(),
+        "timestamp": timestamp_millis(OffsetDateTime::now_utc()),
+    });
 
     let stream = stream! {
-        // Move connection guard into the stream so it's dropped when the stream ends
-        let _guard = _connection_guard;
+        let Ok(event) = sse_json_event("connected", &connected) else {
+            return;
+        };
+        yield Ok::<Event, Infallible>(event);
 
-        let mut last_heartbeat_at = std::time::Instant::now();
-        let mut last_ttl_refresh_at = std::time::Instant::now();
-
-        // Send connected event
-        match sse_json_event(
-            "connected",
-            &json!({
-                "type": "connected",
-                "userId": session_user_id,
-                "connectionId": connection_id,
-                "timestamp": timestamp_millis(OffsetDateTime::now_utc()),
-            }),
-        ) {
-            Ok(event) => yield Ok::<Event, Infallible>(event),
-            Err(error) => {
-                warn!(error = %error.message, "failed to initialize sync event stream");
-                sync_pubsub.unsubscribe(&session_user_id).await;
-                return;
-            }
-        }
-
+        // The first beat comes at once. It finds a Session that ended just before this subscribed.
+        let mut heartbeat =
+            tokio::time::interval(Duration::from_millis(SYNC_STREAM_HEARTBEAT_INTERVAL_MS));
         loop {
-            // Heartbeat
-            if last_heartbeat_at.elapsed() >= heartbeat_interval {
-                // Verify session is still valid
-                if sessions.verify_token(&session_token).await.is_none() {
-                    break;
-                }
-
-                match sse_heartbeat_event() {
-                    Ok(event) => yield Ok(event),
-                    Err(error) => {
-                        warn!(error = %error.message, "failed to encode heartbeat");
+            let mut is_beat = false;
+            tokio::select! {
+                changed = notices.changed.recv() => {
+                    if matches!(changed, Err(RecvError::Closed)) {
                         break;
                     }
+                    let ping = json!({ "timestamp": timestamp_millis(OffsetDateTime::now_utc()) });
+                    let Ok(event) = sse_json_event("sync", &ping) else {
+                        break;
+                    };
+                    yield Ok(event);
+                    continue;
                 }
-                last_heartbeat_at = std::time::Instant::now();
+                ended = notices.ended.recv() => match ended {
+                    Ok(user_id) if user_id != session.user_id => continue,
+                    Err(RecvError::Closed) => break,
+                    Ok(_) | Err(RecvError::Lagged(_)) => {}
+                },
+                _ = heartbeat.tick() => is_beat = true,
             }
-
-            // Redis connection TTL refresh
-            if connection_registry.is_active() && last_ttl_refresh_at.elapsed() >= ttl_refresh_interval {
-                connection_registry.refresh_ttl(&session_user_id).await;
-                last_ttl_refresh_at = std::time::Instant::now();
+            if is_over(&state, &session).await {
+                break;
             }
-
-            // Wait for a notification or heartbeat timeout
-            tokio::select! {
-                result = sync_rx.recv() => {
-                    match result {
-                        Ok(()) => {
-                            // Something changed — tell client to fetch
-                            match sse_json_event("sync", &json!({
-                                "timestamp": timestamp_millis(OffsetDateTime::now_utc()),
-                            })) {
-                                Ok(event) => yield Ok(event),
-                                Err(error) => {
-                                    warn!(error = %error.message, "failed to encode sync ping");
-                                    break;
-                                }
-                            }
-                        }
-                        Err(broadcast::error::RecvError::Lagged(_)) => {
-                            // Missed some notifications — just send one sync ping
-                            match sse_json_event("sync", &json!({
-                                "timestamp": timestamp_millis(OffsetDateTime::now_utc()),
-                            })) {
-                                Ok(event) => yield Ok(event),
-                                Err(error) => {
-                                    warn!(error = %error.message, "failed to encode sync ping");
-                                    break;
-                                }
-                            }
-                        }
-                        Err(broadcast::error::RecvError::Closed) => break,
-                    }
-                }
-                result = control_rx.recv() => {
-                    match result {
-                        Ok(SyncNotification::SessionRevoked { session_id: revoked_id, reason }) => {
-                            if revoked_id == session_id {
-                                match sse_json_event("session_revoked", &json!({
-                                    "session_id": revoked_id,
-                                    "reason": reason,
-                                    "timestamp": timestamp_millis(OffsetDateTime::now_utc()),
-                                })) {
-                                    Ok(event) => yield Ok(event),
-                                    Err(error) => {
-                                        warn!(error = %error.message, "failed to encode session_revoked");
-                                    }
-                                }
-                                break;
-                            }
-                        }
-                        Ok(SyncNotification::Sync) => {
-                            // Shouldn't arrive on control channel, but handle gracefully
-                            match sse_json_event("sync", &json!({
-                                "timestamp": timestamp_millis(OffsetDateTime::now_utc()),
-                            })) {
-                                Ok(event) => yield Ok(event),
-                                Err(_) => break,
-                            }
-                        }
-                        Err(broadcast::error::RecvError::Lagged(_)) => continue,
-                        Err(broadcast::error::RecvError::Closed) => break,
-                    }
-                }
-                _ = tokio::time::sleep(heartbeat_interval) => {
-                    // Heartbeat timeout — loop back to top for heartbeat/TTL handling
-                }
+            if is_beat {
+                let Ok(event) = sse_heartbeat_event() else {
+                    break;
+                };
+                yield Ok(event);
             }
         }
-
-        // Cleanup
-        sync_pubsub.unsubscribe(&session_user_id).await;
     };
 
     Sse::new(stream).into_response()
+}
+
+/// Also when nobody can say. The client connects again and hears what is true then.
+async fn is_over(state: &AppState, session: &VerifiedSession) -> bool {
+    match state.sessions.verify_token(&session.token).await {
+        Ok(verified) => verified.is_none(),
+        Err(error) => {
+            warn!(session_id = %session.session_id, error = %error, "failed to verify SSE session");
+            true
+        }
+    }
 }
 
 #[cfg(test)]

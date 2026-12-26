@@ -1,36 +1,27 @@
 {
   "name": "@bittery/crypto-wasm",
   "type": "module",
-  "description": "WebAssembly bindings for Bittery crypto",
+  "description": "The Client Runtime with the crypto core for the browser",
   "version": "0.1.0",
   "license": "GPL-3.0-only",
   "files": [
-    "crate",
     "generated",
-    "index.ts"
+    "runtime.ts"
   ],
-  "main": "index.ts",
-  "types": "index.ts",
   "exports": {
-    ".": {
-      "types": "./index.ts",
-      "import": "./index.ts"
-    }
+    "./runtime": "./runtime.ts"
   },
-  "sideEffects": [
-    "./index.ts"
-  ],
+  "sideEffects": false,
+  "scripts": {
+    "test": "bun test runtime.test.ts"
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/bittery-org/bittery",
     "directory": "packages/crypto/wasm"
   },
-  "dependencies": {
-    "@ubjs/core": "0.31.0-3"
-  },
   "devDependencies": {
-    "binaryen": "131.0.0",
-    "prettier": "3.9.6",
-    "uniffi-bindgen-react-native": "0.31.0-3"
+    "binaryen": "132.0.0",
+    "prettier": "3.10.3"
   }
 }

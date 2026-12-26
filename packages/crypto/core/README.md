@@ -1,9 +1,7 @@
 # Bittery Crypto
 
-The Rust core is the only implementation of Bittery's crypto formats and primitives. The
-`bittery-crypto-api` UniFFI crate generates the WASM bindings used by web, desktop, and the
-browser extension, plus JSI/TurboModule bindings for React Native. The server links the core
-crate directly; ADR 0010 documents the limited desktop native-host dependency.
+The Rust core is the only implementation of Bittery's crypto formats and primitives. The server and the
+Runtime link the core crate directly, and every client uses it through the Runtime.
 
 ## Features
 
@@ -18,9 +16,8 @@ crate directly; ADR 0010 documents the limited desktop native-host dependency.
 
 ### Prerequisites
 
-- Rust stable with the `wasm32-unknown-unknown` target
-- Node.js 24 and the repository's pinned pnpm version
-- Xcode command line tools (for iOS)
+- Rust through rustup; `rust-toolchain.toml` names the version and the WASM target
+- Node.js 26 and the repository's pinned pnpm version
 
 ### Core Library
 
@@ -35,24 +32,11 @@ cargo test
 pnpm run build:crypto-wasm
 ```
 
-### React Native
-
-```bash
-pnpm run build:crypto-android
-pnpm run build:crypto-ios
-```
-
-These commands generate the Kotlin, Objective-C++, C++, JSI, and TurboModule sources consumed
-by `@bittery/crypto-react-native`. The Android command covers all shipped ABIs; the iOS command
-builds device and simulator XCFrameworks. `BUILD.md` describes the generated and ignored
-outputs.
-
 ## Crate Structure
 
 ```
 crates/
-├── bittery-crypto-core/    # Core crypto primitives (no platform deps)
-└── bittery-crypto-api/     # Shared UniFFI API for web and React Native
+└── bittery-crypto-core/    # Core crypto primitives (no platform deps), and the format vectors
 ```
 
 ## API Usage
@@ -62,7 +46,7 @@ crates/
 ```rust
 use bittery_crypto_core::{
     current_kdf_profile, derive_keys, encrypt, decrypt, generate_secret_key,
-    srp6a::{SrpClient, SrpServer, HashAlgorithm, PrimeGroup},
+    SrpClient,
 };
 
 // Key derivation
@@ -74,10 +58,10 @@ let encrypted = encrypt("secret", &keys.master_unlock_key)?;
 let plaintext = decrypt(&encrypted, &keys.master_unlock_key)?;
 
 // SRP-6a
-let client = SrpClient::new(HashAlgorithm::Sha256, PrimeGroup::G4096);
+let client = SrpClient::default();
 let salt = client.generate_salt();
-let private_key = client.derive_safe_private_key(&salt, "password", None);
-let verifier = client.derive_verifier(&private_key);
+let private_key = client.derive_safe_private_key(&salt, "password", None)?;
+let verifier = client.derive_verifier(&private_key)?;
 ```
 
 ## Security
@@ -93,14 +77,14 @@ All cryptographic operations use audited RustCrypto implementations:
 
 ## Testing
 
-Run the full core and generated API test suite:
+Run the full test suite:
 
 ```bash
 cargo test
 ```
 
-The workspace includes persisted-format vectors. WASM linting and native binding generation are
-covered by CI; device and browser smoke checks remain required after binding changes.
+The workspace includes persisted-format vectors. WASM linting and binding generation are
+covered by CI; browser smoke checks remain required after binding changes.
 
 ## License
 

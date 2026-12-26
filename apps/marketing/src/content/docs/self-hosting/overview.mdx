@@ -7,7 +7,9 @@ order: 1
 
 # Self-Hosting Overview
 
-Bittery is free and open source software — AGPLv3 for the server, GPLv3 for the clients — and is designed to be self-hosted. You keep complete control over your data: nothing ever leaves your infrastructure, and there is no subscription or license key to run it.
+Every feature is there for everyone on your server, including team sharing, share links, and attachments. There is no license file and no subscription.
+
+Bittery is open source: AGPLv3 for the server, GPLv3 for the clients, and no proprietary part. You run it on your own server and keep complete control over your data.
 
 ## Architecture
 
@@ -24,19 +26,14 @@ Optional services can be enabled via Docker Compose profiles:
 | Service | Profile | Description |
 |---------|---------|------------|
 | **PostgreSQL** | `builtin-db` | Built-in database (or bring your own) |
-| **MinIO** | `storage` | S3-compatible object storage for file attachments |
-| **Valkey** | `cache` | Redis-compatible cache for rate limiting and pub/sub |
+| **Silo** | `storage` | S3-compatible object storage for attachments and images (or bring your own) |
 
-Self-hosted deployments do not require Stripe or hosted-cloud billing. In `BITTERY_MODE=self-hosted`, team sharing, share links, and attachments are available without a subscription gate.
+The first person who signs up on a new server becomes its administrator. Everybody else needs an invite link from the Team page.
 
 ## Deployment Options
 
-<Callout type="tip">
-If you want the fastest path to a running instance, start with the Railway template — it takes under 5 minutes.
-</Callout>
-
-- **Railway** — One-click deploy with managed Postgres. Best for getting started quickly. See [Railway Quick Start](/docs/self-hosting/railway).
-- **Docker Compose** — Full control on any Linux VPS. See [Docker Compose Setup](/docs/self-hosting/docker-compose).
+- **Docker Compose** — One command on any Linux computer, at home or rented. See [Docker Compose Setup](/docs/self-hosting/docker-compose).
+- **Railway** — Without a machine of your own, as soon as its template is public. See [Railway Quick Start](/docs/self-hosting/railway).
 - **Custom** — Pull the container images and wire them into your own orchestration (Kubernetes, Nomad, etc.). See [Configuration Reference](/docs/self-hosting/configuration) for all environment variables.
 
 ## Requirements
@@ -48,7 +45,9 @@ If you want the fastest path to a running instance, start with the Railway templ
 
 ## Security
 
-Bittery uses zero-knowledge encryption — your server never sees plaintext vault data. Even on a compromised server, an attacker cannot decrypt user vaults without the master password and secret key.
+Bittery uses zero-knowledge encryption — your server never sees plaintext vault data. A stolen database cannot be decrypted without the master password and Secret Key.
+
+The running server deserves protection all the same. It tells the apps which key belongs to which person, so somebody who controls it could read a vault that is shared for the first time while they do. [Zero-Knowledge Architecture](/docs/security/zero-knowledge) explains this and how two people can check it with eight words. So a new server is closed: its address has a secret part, and without it the server answers only share links. See [Who Gets In](/docs/self-hosting/address).
 
 <Callout type="warning">
 Always run Bittery behind HTTPS. The included Caddy configuration handles this automatically with Let's Encrypt certificates.

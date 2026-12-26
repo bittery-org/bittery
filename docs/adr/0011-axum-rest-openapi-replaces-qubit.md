@@ -1,6 +1,11 @@
 # Axum REST and OpenAPI replace Qubit JSON-RPC
 
-Status: Proposed
+Status: Accepted and carried out. Since [ADR 0014](0014-evolve-the-existing-product-around-a-shared-rust-runtime.md) the
+Runtime talks to the Server, with types from the same OpenAPI document. The facade in `packages/api-contract` is left
+for the questions of a page that need no Account.
+Amended on 2026-12-26: an answer type belongs to the service and is the contract at the same time. A type of its own is
+only for an answer where the two differ. Requests keep their own types, because these refuse unknown fields and carry
+the limits.
 
 ## Context
 
@@ -10,7 +15,7 @@ TypeScript client. Bittery has already vendored and patched Qubit after dependen
 correctness failures.
 
 There are 45 queries, 68 mutations and no subscriptions. Realtime sync already uses
-authenticated SSE outside Qubit. Four clients share `packages/core` and connect to cloud or
+authenticated SSE outside Qubit. Four clients share `packages/core` and connect to
 arbitrary self-hosted servers. There are currently no users or deployed compatibility
 obligations, so a coordinated pre-launch cutover is possible.
 
@@ -24,13 +29,12 @@ Bittery will replace `/rpc` with a versioned HTTP API rooted at `/api/v1`.
 
 Runtime routing, extraction and middleware will use Axum and Tower directly. The API will
 use resource-oriented HTTP methods where their semantics are honest and explicit command
-resources for sign-in ceremonies, recovery, invitations, key rotation, billing and other
+resources for sign-in ceremonies, recovery, invitations, key rotation and other
 workflows.
 
-The Rust transport module is the API authoring source. It owns dedicated Serde
-request/response DTOs, Axum route registration and OpenAPI metadata. Transport DTOs are not
-service or database models. Handlers map between transport and service types; services
-retain authorization rules and SQL ownership.
+The Rust transport module is the API authoring source. It owns the Serde request types, Axum
+route registration and OpenAPI metadata. An answer type belongs to the service, which derives its
+schema, and never to the database. Services retain authorization rules and SQL ownership.
 
 A deterministic OpenAPI 3.1 document will be generated and committed. Utoipa and
 utoipa-axum will be used for route and schema registration, with exact version pins. Because
@@ -55,12 +59,12 @@ IDs. Optimistic concurrency uses ETag and If-Match. Generic batching is removed.
 non-idempotent commands may use a documented `Idempotency-Key` contract, except operations
 returning one-time secrets.
 
-Queued item creation, trash and permanent deletion also persist idempotency outcomes. Although
-their HTTP methods are normally idempotent, replaying a lost success against version checks can
-otherwise wedge the outbound queue. A claim that outlives its five-minute execution lease is
-terminally marked indeterminate and is never executed automatically again. This fail-closed
-choice avoids duplicating a mutation that may have committed immediately before a server crash;
-operator recovery follows `docs/idempotency-recovery.md`.
+The original response-cache claim/lease protocol was superseded by retained semantic Operation
+outcomes, implemented in `apps/server/src/domains/operations`.
+Item, Share, Vault, Import, and Rotation writers commit their effect or terminal rejection together
+with audit, Sync, and the User-scoped outcome. Replay and lookup return that retained answer;
+transaction failures retain nothing. The separate account-deletion proof and one-time-secret
+header refusal remain in force. The unused response cache is gone.
 
 All collections are cursor-paginated and bounded by record count and serialized bytes.
 Encrypted item ciphertext is capped at 1 MiB. Bulk import is capped at 200 items and 16 MiB.
@@ -68,8 +72,26 @@ Attachments continue using authorized presigned storage transfers.
 
 SSE remains the only realtime transport. It carries notifications and control events, not
 authoritative data. Durable sync uses cursor-paginated HTTP bootstrap and change endpoints.
-Full bootstrap writes into a staging cache generation and atomically promotes it only after
-completion. The previous offline cache remains usable during failures.
+A full bootstrap replaces the cache in one step, after every page has arrived. The previous
+offline cache remains usable until then.
+
+A place in the event log is the event that a Device has read up to: its number and its own random ID. It counts
+for every User, also for one who sees none of the events. The log keeps 30 days and always the last event before
+that. If the Server has exactly this event, the Device goes on from there. If it has another one at that number,
+or none yet, it was restored from a backup, in whichever way, and the answer says so with `wasRestored`. Then
+the Device compares, and keeps what the Server has lost. The answer also names the place before the whole log,
+so the Device reads there what somebody has ended since the restore, and does not keep that. If the number is
+older than the log, the Device loads everything again, and what is missing was deleted. Every deletion has to
+write an event, because a Device takes whatever is missing without one for lost.
+
+`./bittery restore` also gives the log a new ID with `UPDATE sync_history SET id = DEFAULT`, which stands in every
+place. A place with another ID is answered with `wasRestored`, even if its event is still there. A Device can
+already have something whose event it has not read yet: the Server confirmed its change after the backup was made,
+and the Device has read only up to an event before it. So after `./bittery restore` every Device compares
+everything once.
+
+A backup that somebody puts back in another way keeps the ID of the log. So a Device notes what it has changed
+itself until the log names it, and compares everything once if the Server says that there is nothing new.
 
 `GET /api/meta` advertises supported API majors, preferred major, capabilities and protocol
 limits. `/api/v1` is additive and independent of the product release number. Future

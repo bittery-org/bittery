@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE item i\n           SET encrypted_data = r.output::jsonb->>'encryptedData',\n               encryption_iv = r.output::jsonb->>'encryptionIv',\n               encryption_algorithm = r.output::jsonb->>'encryptionAlgorithm'\n           FROM vault_key_rotation_plan_record r\n           WHERE r.plan_id = $1 AND r.kind = 'item' AND i.vault_id = $2 AND i.id = r.entity_id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "985411d7ceef57600aecbeaf17823abd6991f5e2b14b36cdc329215764c9ec4e"
+}

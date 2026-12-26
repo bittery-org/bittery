@@ -1,8 +1,6 @@
-/**
- * Credit card utilities for brand detection, validation, and masking
- */
+/** How a card is read: its brand, its number in groups and its date. Core checks what somebody writes. */
 
-export type CardBrand =
+type CardBrand =
 	| "visa"
 	| "mastercard"
 	| "amex"
@@ -12,56 +10,14 @@ export type CardBrand =
 	| "unionpay"
 	| "unknown";
 
-interface CardBrandConfig {
-	name: CardBrand;
-	pattern: RegExp;
-	lengths: number[];
-	cvvLength: number;
-}
-
-const CARD_BRANDS: CardBrandConfig[] = [
-	{
-		name: "visa",
-		pattern: /^4/,
-		lengths: [13, 16, 19],
-		cvvLength: 3,
-	},
-	{
-		name: "mastercard",
-		pattern: /^(5[1-5]|2[2-7])/,
-		lengths: [16],
-		cvvLength: 3,
-	},
-	{
-		name: "amex",
-		pattern: /^3[47]/,
-		lengths: [15],
-		cvvLength: 4,
-	},
-	{
-		name: "discover",
-		pattern: /^(6011|65|64[4-9]|622)/,
-		lengths: [16, 19],
-		cvvLength: 3,
-	},
-	{
-		name: "diners",
-		pattern: /^(36|38|30[0-5])/,
-		lengths: [14, 16],
-		cvvLength: 3,
-	},
-	{
-		name: "jcb",
-		pattern: /^35/,
-		lengths: [16, 19],
-		cvvLength: 3,
-	},
-	{
-		name: "unionpay",
-		pattern: /^62/,
-		lengths: [16, 17, 18, 19],
-		cvvLength: 3,
-	},
+const CARD_BRANDS: readonly [CardBrand, RegExp][] = [
+	["visa", /^4/],
+	["mastercard", /^(5[1-5]|2[2-7])/],
+	["amex", /^3[47]/],
+	["discover", /^(6011|65|64[4-9]|622)/],
+	["diners", /^(36|38|30[0-5])/],
+	["jcb", /^35/],
+	["unionpay", /^62/],
 ];
 
 /**
@@ -70,70 +26,9 @@ const CARD_BRANDS: CardBrandConfig[] = [
 export function detectCardBrand(cardNumber: string): CardBrand {
 	const cleaned = cardNumber.replace(/\s/g, "");
 
-	for (const brand of CARD_BRANDS) {
-		if (brand.pattern.test(cleaned)) {
-			return brand.name;
-		}
-	}
-
-	return "unknown";
-}
-
-/**
- * Get card brand configuration
- */
-export function getCardBrandConfig(brand: CardBrand): CardBrandConfig | null {
-	return CARD_BRANDS.find((b) => b.name === brand) || null;
-}
-
-/**
- * Validate card number using Luhn algorithm
- */
-export function validateCardNumber(cardNumber: string): boolean {
-	const cleaned = cardNumber.replace(/\s/g, "");
-
-	// Check if it's all digits
-	if (!/^\d+$/.test(cleaned)) {
-		return false;
-	}
-
-	// Check length
-	if (cleaned.length < 13 || cleaned.length > 19) {
-		return false;
-	}
-
-	// Luhn algorithm
-	let sum = 0;
-	let isEven = false;
-
-	for (let i = cleaned.length - 1; i >= 0; i--) {
-		let digit = Number.parseInt(cleaned[i] ?? "0", 10);
-
-		if (isEven) {
-			digit *= 2;
-			if (digit > 9) {
-				digit -= 9;
-			}
-		}
-
-		sum += digit;
-		isEven = !isEven;
-	}
-
-	return sum % 10 === 0;
-}
-
-/**
- * Mask card number for display (shows last 4 digits)
- */
-export function maskCardNumber(cardNumber: string): string {
-	const cleaned = cardNumber.replace(/\s/g, "");
-	if (cleaned.length < 4) {
-		return "••••";
-	}
-
-	const last4 = cleaned.slice(-4);
-	return `•••• ${last4}`;
+	return (
+		CARD_BRANDS.find(([, pattern]) => pattern.test(cleaned))?.[0] ?? "unknown"
+	);
 }
 
 /**
@@ -157,27 +52,6 @@ export function formatCardNumber(
 
 	// Default: groups of 4
 	return cleaned.replace(/(\d{4})/g, "$1 ").trim();
-}
-
-/**
- * Validate CVV based on card brand
- */
-export function validateCVV(cvv: string, brand?: CardBrand): boolean {
-	const cleaned = cvv.replace(/\s/g, "");
-
-	if (!/^\d+$/.test(cleaned)) {
-		return false;
-	}
-
-	if (brand) {
-		const config = getCardBrandConfig(brand);
-		if (config) {
-			return cleaned.length === config.cvvLength;
-		}
-	}
-
-	// Generic validation: 3 or 4 digits
-	return cleaned.length === 3 || cleaned.length === 4;
 }
 
 /**
@@ -210,31 +84,6 @@ export function parseExpiryDate(expiry: string): {
 }
 
 /**
- * Validate expiry date (checks if card is not expired)
- */
-export function validateExpiryDate(expiry: string): boolean {
-	const parsed = parseExpiryDate(expiry);
-	if (!parsed) {
-		return false;
-	}
-
-	const now = new Date();
-	const currentYear = now.getFullYear();
-	const currentMonth = now.getMonth() + 1; // 0-indexed
-
-	// Card expires at the end of the expiry month
-	if (parsed.year < currentYear) {
-		return false;
-	}
-
-	if (parsed.year === currentYear && parsed.month < currentMonth) {
-		return false;
-	}
-
-	return true;
-}
-
-/**
  * Format expiry date as MM/YY
  */
 export function formatExpiryDate(expiry: string): string {
@@ -247,22 +96,4 @@ export function formatExpiryDate(expiry: string): string {
 	const year = parsed.year.toString().slice(-2);
 
 	return `${month}/${year}`;
-}
-
-/**
- * Get card brand display name
- */
-export function getCardBrandDisplayName(brand: CardBrand): string {
-	const names: Record<CardBrand, string> = {
-		visa: "Visa",
-		mastercard: "Mastercard",
-		amex: "American Express",
-		discover: "Discover",
-		diners: "Diners Club",
-		jcb: "JCB",
-		unionpay: "UnionPay",
-		unknown: "Unknown",
-	};
-
-	return names[brand];
 }

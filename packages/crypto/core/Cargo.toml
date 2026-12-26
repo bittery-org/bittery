@@ -1,7 +1,6 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/bittery-crypto-api",
     "crates/bittery-crypto-core",
 ]
 
@@ -9,25 +8,19 @@ members = [
 version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0-only"
-repository = "https://github.com/bittery-org/bittery"
-authors = ["Bittery <team@bittery.com>"]
 
 [workspace.dependencies]
 # Crypto (RustCrypto - audited)
 aes-gcm = "0.11"
+aes = { version = "0.9", features = ["zeroize"] }
+ghash = { version = "0.6", features = ["zeroize"] }
 pbkdf2 = "0.13"
 hkdf = "0.13"
 hmac = "0.13"
 sha1 = "0.11"
 sha2 = "0.11"
-# `rsa` has no stable release on the `digest` 0.11 generation yet (only
-# 0.10.0-rc.*), and shipping a release candidate of the RSA implementation in a
-# password manager is not acceptable. It therefore stays on 0.9, which brings
-# its own `sha2` 0.10 / `rand_core` 0.6 stack. `rsa.rs` uses the re-exports
-# (`rsa::sha2`, `rsa::rand_core`) so the two generations never get mixed up.
-rsa = { version = "0.9", features = ["sha2", "getrandom"] }
-p256 = { version = "0.14", features = ["ecdsa"] }
-ecdsa = "0.17"
+rsa = "0.10"
+p256 = { version = "0.14", features = ["ecdh", "ecdsa"] }
 # `unbiased` restores rand 0.8's rejection-sampling guarantee for ranged
 # sampling (rand 0.9 made the default single-value sampler Canon's method, which
 # is documented as biased). This crate only draws raw bytes today, but the flag
@@ -37,23 +30,11 @@ rand = { version = "0.10", features = ["unbiased"] }
 # BigInteger for SRP
 num-bigint = "0.5"
 num-traits = "0.2"
-num-integer = "0.1"
 
 # Encoding
 base64 = "0.23"
 hex = "0.4"
 ciborium = "0.2"
-
-# Bindings
-wasm-bindgen = "0.2"
-wasm-bindgen-futures = "0.4"
-js-sys = "0.3"
-# Two getrandom generations are in the graph on purpose: 0.4 backs `rand` 0.10
-# (and everything on the new RustCrypto stack), 0.2 backs `rand_core` 0.6 which
-# `rsa` 0.9 still requires. Both need their JS backend turned on explicitly for
-# wasm32-unknown-unknown; the feature was renamed `js` -> `wasm_js` in 0.3.
-getrandom = { version = "0.4", features = ["wasm_js"] }
-getrandom_02 = { package = "getrandom", version = "0.2", features = ["js"] }
 
 # Serialization
 serde = { version = "1.0", features = ["derive"] }
@@ -64,9 +45,6 @@ thiserror = "2.0"
 subtle = "2"
 zeroize = { version = "1", features = ["derive"] }
 unicode-normalization = "0.1"
-
-# Internal crates
-bittery-crypto-core = { path = "crates/bittery-crypto-core" }
 
 [profile.release]
 lto = true

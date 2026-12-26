@@ -11,7 +11,6 @@ import {
 import { motion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { seo } from "@/lib/seo";
-import { billingMarketingEnabled } from "@/lib/urls";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/roadmap")({
@@ -52,17 +51,6 @@ const roadmapCategories: RoadmapCategory[] = [
 		description: "Core features required before our public release.",
 		items: [
 			{
-				title: "iOS Autofill",
-				description:
-					"Native iOS autofill integration so Bittery works seamlessly on iPhone and iPad.",
-				status: "planned",
-			},
-			{
-				title: "Billing",
-				description: "Plans, payment processing, and upgrade/downgrade flows.",
-				status: "done",
-			},
-			{
 				title: "Onboarding",
 				description: "First-run onboarding flow and import handoff.",
 				status: "done",
@@ -76,7 +64,7 @@ const roadmapCategories: RoadmapCategory[] = [
 			{
 				title: "Account Recovery",
 				description:
-					"Recovery Kit PDF generation and forgotten master password flow.",
+					"Emergency Kit PDF generation and forgotten master password flow.",
 				status: "done",
 			},
 			{
@@ -87,14 +75,13 @@ const roadmapCategories: RoadmapCategory[] = [
 			},
 			{
 				title: "Security Audit",
-				description:
-					"Comprehensive third-party security audit including session revocation enforcement.",
-				status: "in-progress",
+				description: "A comprehensive security audit by a third party.",
+				status: "planned",
 			},
 			{
 				title: "Session Revocation",
 				description:
-					"Enforce token revocation across all clients — Desktop, Mobile, and Extension.",
+					"Enforce token revocation across all clients — Web, Desktop, and Extension.",
 				status: "done",
 			},
 			{
@@ -109,6 +96,12 @@ const roadmapCategories: RoadmapCategory[] = [
 		title: "Important Features",
 		description: "High-impact features that make Bittery even better.",
 		items: [
+			{
+				title: "Native Mobile Apps",
+				description:
+					"Native apps for iOS and Android, with autofill on your phone and tablet.",
+				status: "in-progress",
+			},
 			{
 				title: "Emergency Access",
 				description:
@@ -163,8 +156,8 @@ const roadmapCategories: RoadmapCategory[] = [
 			{
 				title: "Offboarding Flow",
 				description:
-					"Cleanly revoke access on team removal and mark shared passwords as compromised.",
-				status: "planned",
+					"See which shared passwords to change when somebody leaves the team.",
+				status: "done",
 			},
 		],
 	},
@@ -228,16 +221,6 @@ const statusConfig: Record<
 };
 
 // ─── Stats ───────────────────────────────────────────────────────────
-
-function getVisibleRoadmapCategories() {
-	if (billingMarketingEnabled()) {
-		return roadmapCategories;
-	}
-	return roadmapCategories.map((category) => ({
-		...category,
-		items: category.items.filter((item) => item.title !== "Billing"),
-	}));
-}
 
 function getRoadmapStats(categories: RoadmapCategory[]) {
 	const all = categories.flatMap((c) => c.items);
@@ -317,8 +300,6 @@ function ProgressBar({ categories }: { categories: RoadmapCategory[] }) {
 }
 
 function RoadmapPage() {
-	const visibleRoadmapCategories = getVisibleRoadmapCategories();
-
 	return (
 		<>
 			{/* ─── Hero ──────────────────────────────────────────── */}
@@ -356,7 +337,7 @@ function RoadmapPage() {
 						transition={{ duration: 0.5, delay: 0.2, ease: "easeOut" }}
 					>
 						<div className="rounded-2xl border border-border/60 bg-card p-5 sm:p-6">
-							<ProgressBar categories={visibleRoadmapCategories} />
+							<ProgressBar categories={roadmapCategories} />
 						</div>
 					</motion.div>
 				</div>
@@ -365,7 +346,7 @@ function RoadmapPage() {
 			{/* ─── Roadmap categories ────────────────────────────── */}
 			<section className="px-4 pt-16 pb-16 sm:pb-20">
 				<div className="mx-auto max-w-5xl space-y-12 sm:space-y-16">
-					{visibleRoadmapCategories.map((category, categoryIndex) => (
+					{roadmapCategories.map((category, categoryIndex) => (
 						<motion.div
 							key={category.title}
 							initial={{ opacity: 0, y: 16 }}
@@ -457,26 +438,28 @@ function RoadmapPage() {
 								community, share your ideas, or contribute directly on GitHub.
 							</p>
 							<div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-								<Button size="lg" className="gap-2 rounded-full px-7" asChild>
-									<a
-										href="https://github.com/bittery-org/bittery"
-										target="_blank"
-										rel="noopener noreferrer"
-									>
-										<Rocket className="size-4" />
-										Contribute on GitHub
-									</a>
+								<Button
+									size="lg"
+									className="gap-2 rounded-full px-7"
+									render={
+										<a
+											href="https://github.com/bittery-org/bittery"
+											target="_blank"
+											rel="noopener noreferrer"
+										/>
+									}
+								>
+									<Rocket className="size-4" />
+									Contribute on GitHub
 								</Button>
 								<Button
 									size="lg"
 									variant="outline"
 									className="gap-2 rounded-full px-7"
-									asChild
+									render={<Link to="/contact" />}
 								>
-									<Link to="/contact">
-										Share feedback
-										<ArrowRight className="size-4" />
-									</Link>
+									Share feedback
+									<ArrowRight className="size-4" />
 								</Button>
 							</div>
 						</div>

@@ -1,15 +1,21 @@
 use axum::http::{header::CONTENT_TYPE, HeaderMap, HeaderValue, Method, StatusCode};
 use serde_json::{json, Value};
+use sqlx::postgres::PgPoolOptions;
 use sqlx::{query, query_as, query_scalar, FromRow};
+use std::time::Duration;
 
 use super::*;
 use crate::config::Config;
-use crate::db::enums::{ShareLinkAccessMode, ShareLinkStatus};
+use crate::db::enums::ShareLinkAccessMode;
+use crate::db::events::hash_token;
 use crate::domains::auth::email::emailed_code_capture;
-use crate::error::AppErrorCode;
+use crate::jobs::sql::cleanup_share_links;
+use crate::shared::error_code::ErrorCode;
+use crate::shared::generate_secure_token;
 use crate::test_support::{
-    assign_user_to_team, authenticated_json_headers, seed_item, seed_team, seed_user, seed_vault,
-    seed_vault_key, with_api_test_app, with_api_test_app_state, with_test_config,
+    accept_log_entries, assert_invalid_params_error, assert_problem, assign_user_to_team,
+    authenticated_json_headers, seed_item, seed_team, seed_user, seed_vault, seed_vault_key,
+    with_api_test_app, with_api_test_app_state, with_test_config, ApiTestApp, ApiTestResponse,
 };
 
 struct ShareActorFixture {
@@ -32,46 +38,27 @@ struct ShareRouterFixture {
     one_time_link_id: String,
     one_time_token: String,
     revoked_token: String,
-    allowed_email_id: String,
     allowed_email: String,
-    request_email: String,
     verification_code: String,
 }
 
 const FIXTURE_ENCRYPTED_ITEM_DATA: &str = "fixture-encrypted-item-data";
 const FIXTURE_ENCRYPTION_IV: &str = "fixture-item-iv";
-const FIXTURE_ENCRYPTED_SHARE_KEY: &str = "fixture-encrypted-share-key";
-const FIXTURE_SHARE_KEY_IV: &str = "fixture-share-key-iv";
+const FIXTURE_RAW_SHARE_TOKEN: &str = "RuntimeOwnsThisToken1234567890ab";
+
+fn share_operation_headers(token: &str, operation_id: &'static str) -> HeaderMap {
+    let mut headers = authenticated_json_headers(token);
+    headers.insert("idempotency-key", HeaderValue::from_static(operation_id));
+    headers
+}
 
 fn sample_create_share_input() -> CreateShareLinkInput {
     CreateShareLinkInput {
-        item_id: "item_123".to_string(),
         access_mode: ShareLinkAccessMode::Anyone,
-        is_one_time_use: false,
         expires_in: "1day".to_string(),
-        allowed_emails: None,
+        allowed_email: None,
         encrypted_item_data: "encrypted-item-data".to_string(),
         encryption_iv: "item-iv".to_string(),
-        encrypted_share_key: "encrypted-share-key".to_string(),
-        share_key_iv: "share-key-iv".to_string(),
-    }
-}
-
-fn sample_share_link_row() -> DbShareLinkRow {
-    let now = time::OffsetDateTime::now_utc();
-    DbShareLinkRow {
-        id: "share_link_123".to_string(),
-        item_id: "item_123".to_string(),
-        created_by_id: "user_123".to_string(),
-        status: ShareLinkStatus::Active,
-        access_mode: ShareLinkAccessMode::Anyone,
-        is_one_time_use: false,
-        access_count: 0,
-        max_access_count: None,
-        expires_at: now + time::Duration::days(1),
-        created_at: now,
-        last_accessed_at: None,
-        vault_id: "vault_123".to_string(),
     }
 }
 
@@ -94,13 +81,6 @@ struct ShareLinkStateRow {
 }
 
 #[derive(FromRow)]
-struct ShareAllowedEmailStateRow {
-    email: String,
-    verified: bool,
-    verified_at: Option<time::OffsetDateTime>,
-}
-
-#[derive(FromRow)]
 struct ShareVerificationStateRow {
     attempts: i32,
     used_at: Option<time::OffsetDateTime>,
@@ -110,22 +90,22 @@ struct ShareVerificationStateRow {
 fn validate_create_share_input_accepts_anyone_and_rejects_invalid_email_restrictions() {
     assert!(validate_create_share_input(&sample_create_share_input()).is_ok());
 
-    let mut missing_allowed_emails = sample_create_share_input();
-    missing_allowed_emails.access_mode = ShareLinkAccessMode::EmailRestricted;
-    let error = validate_create_share_input(&missing_allowed_emails)
-        .expect_err("email-restricted shares should require allowed emails");
-    assert_eq!(error.code, AppErrorCode::BadRequest);
-    assert_eq!(
-        error.message,
-        "At least one email address is required for email-restricted sharing"
-    );
+    let mut without_address = sample_create_share_input();
+    without_address.access_mode = ShareLinkAccessMode::EmailRestricted;
+    let mut open_with_address = sample_create_share_input();
+    open_with_address.allowed_email = Some("bob@example.com".to_string());
+    for input in [without_address, open_with_address] {
+        let error = validate_create_share_input(&input)
+            .expect_err("a link has an address exactly if it is email-restricted");
+        assert_eq!(error.code, ErrorCode::BadRequest);
+    }
 
     let mut invalid_email_input = sample_create_share_input();
     invalid_email_input.access_mode = ShareLinkAccessMode::EmailRestricted;
-    invalid_email_input.allowed_emails = Some(vec!["not-an-email".to_string()]);
+    invalid_email_input.allowed_email = Some("not-an-email".to_string());
     let error = validate_create_share_input(&invalid_email_input)
         .expect_err("invalid email addresses should be rejected");
-    assert_eq!(error.code, AppErrorCode::BadRequest);
+    assert_eq!(error.code, ErrorCode::BadRequest);
     assert_eq!(error.message, "Invalid email format: not-an-email");
 }
 
@@ -141,7 +121,7 @@ fn calculate_expiration_supports_known_values_and_rejects_unknown_values() {
 
     let error =
         calculate_expiration("2weeks").expect_err("unknown expiration options should be rejected");
-    assert_eq!(error.code, AppErrorCode::BadRequest);
+    assert_eq!(error.code, ErrorCode::BadRequest);
     assert_eq!(error.message, "Invalid expiration option");
 }
 
@@ -150,12 +130,12 @@ fn validate_public_token_requires_expected_length_and_charset() {
     assert!(validate_public_token("AbCdEf1234567890AbCdEf1234567890").is_ok());
 
     let short_error = validate_public_token("short").expect_err("short tokens should be rejected");
-    assert_eq!(short_error.code, AppErrorCode::NotFound);
+    assert_eq!(short_error.code, ErrorCode::NotFound);
     assert_eq!(short_error.message, "Share link not found or invalid");
 
     let invalid_char_error = validate_public_token("AbCdEf1234567890AbCdEf123456789!")
         .expect_err("tokens with invalid characters should be rejected");
-    assert_eq!(invalid_char_error.code, AppErrorCode::NotFound);
+    assert_eq!(invalid_char_error.code, ErrorCode::NotFound);
     assert_eq!(
         invalid_char_error.message,
         "Share link not found or invalid"
@@ -187,47 +167,12 @@ fn generate_secure_token_yields_distinct_32_character_tokens() {
 }
 
 #[test]
-fn effective_share_link_status_reports_expired_and_exhausted_states() {
-    let now = time::OffsetDateTime::now_utc();
-
-    let mut expired_link = sample_share_link_row();
-    expired_link.expires_at = now - time::Duration::minutes(1);
-    assert_eq!(
-        effective_share_link_status(&expired_link, now),
-        ShareLinkStatus::Expired
-    );
-
-    let mut exhausted_link = sample_share_link_row();
-    exhausted_link.max_access_count = Some(1);
-    exhausted_link.access_count = 1;
-    assert_eq!(
-        effective_share_link_status(&exhausted_link, now),
-        ShareLinkStatus::Exhausted
-    );
-
-    let revoked_link = DbShareLinkRow {
-        status: ShareLinkStatus::Revoked,
-        ..sample_share_link_row()
-    };
-    assert_eq!(
-        effective_share_link_status(&revoked_link, now),
-        ShareLinkStatus::Revoked
-    );
-}
-
-#[test]
-fn base_share_url_uses_startup_config_and_production_fallback() {
+fn a_share_link_leads_to_the_address_of_this_server() {
     let mut configured = Config::for_test().server;
-    configured.web_app_url = Some("https://app.example.com/".to_string());
+    configured.web_app_url = "https://passwords.example.com/".to_string();
     assert_eq!(
         base_share_url(&configured),
-        "https://app.example.com/share/"
-    );
-
-    configured.web_app_url = None;
-    assert_eq!(
-        base_share_url(&configured),
-        "https://app.bittery.com/share/"
+        "https://passwords.example.com/share/"
     );
 }
 
@@ -249,79 +194,33 @@ fn unauthenticated_json_headers() -> HeaderMap {
     headers
 }
 
-fn assert_handler_error(body: &Value, code: &str, message: &str) {
-    assert_eq!(body["code"], json!(code));
-    assert_eq!(body["detail"], json!(message));
-}
-
-fn assert_transport_error(body: &Value, code: &str, message: &str) {
-    assert_eq!(body["detail"], json!(message));
-    assert_eq!(body["code"], json!(code));
-}
-
-fn assert_invalid_params_error(body: &Value) {
-    assert!(
-        body["code"].is_string(),
-        "unexpected invalid params body: {body}"
-    );
-    let message = body["detail"]
-        .as_str()
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    assert!(
-        (body["code"] == json!("INVALID_REQUEST") || message.contains("invalid")),
-        "unexpected invalid params message: {body}",
-    );
-}
-
+/// Whatever fits into an Item can be shared.
 #[tokio::test]
-async fn protected_share_handlers_require_authentication() {
-    with_api_test_app("share_handlers_require_authentication", |app| async move {
+async fn an_item_of_the_largest_size_can_be_shared() {
+    with_api_test_app("share_largest_item", |app| async move {
         let fixture = build_share_router_fixture(&app.pool).await;
+        let session = app.issue_session(&fixture.owner_user_id).await;
+        let mut headers = authenticated_json_headers(&session.token);
+        headers.insert("idempotency-key", "largest-share".parse().unwrap());
 
-        let protected_calls = vec![
-            (
+        let response = app
+            .api_json(
                 Method::POST,
-                format!("/api/v1/items/{}/share-links", fixture.item_id),
+                &format!("/api/v1/items/{}/share-links", fixture.item_id),
                 Some(json!({
+                    "tokenHash": "a".repeat(64),
                     "accessMode": "anyone",
                     "isOneTimeUse": false,
                     "expiresIn": "1day",
-                    "allowedEmails": null,
-                    "encryptedItemData": FIXTURE_ENCRYPTED_ITEM_DATA,
-                    "encryptionIv": FIXTURE_ENCRYPTION_IV,
-                    "encryptedShareKey": FIXTURE_ENCRYPTED_SHARE_KEY,
-                    "shareKeyIv": FIXTURE_SHARE_KEY_IV
+                    "encryptedItemData": "a".repeat(crate::http::limits::ITEM_CIPHERTEXT_BYTES as usize),
+                    "encryptionIv": FIXTURE_ENCRYPTION_IV
                 })),
-            ),
-            (
-                Method::GET,
-                format!("/api/v1/items/{}/share-links", fixture.item_id),
-                None,
-            ),
-            (
-                Method::DELETE,
-                format!("/api/v1/share-links/{}", fixture.owner_link_id),
-                None,
-            ),
-            (
-                Method::GET,
-                format!("/api/v1/share-links/{}/access-logs", fixture.owner_link_id),
-                None,
-            ),
-        ];
+                headers,
+            )
+            .await;
 
-        for (method, path, payload) in protected_calls {
-            let response = app
-                .api_json(method, &path, payload, unauthenticated_json_headers())
-                .await;
-            response.assert_contract_status();
-            assert_transport_error(
-                &response.body,
-                "UNAUTHORIZED",
-                "A valid bearer session is required.",
-            );
-        }
+        assert_eq!(response.status.as_u16(), 200, "{}", response.body);
+        assert_eq!(response.body["result"]["status"], "applied");
     })
     .await;
 }
@@ -358,25 +257,30 @@ async fn create_share_via_api_rejects_read_only_users() {
                 &format!("/api/v1/items/{}/share-links", fixture.item_id),
                 Some(json!({
 
+                    "tokenHash": hash_token(FIXTURE_RAW_SHARE_TOKEN),
                     "accessMode": "anyone",
                     "isOneTimeUse": false,
                     "expiresIn": "1day",
-                    "allowedEmails": null,
+                    "allowedEmail": null,
                     "encryptedItemData": FIXTURE_ENCRYPTED_ITEM_DATA,
-                    "encryptionIv": FIXTURE_ENCRYPTION_IV,
-                    "encryptedShareKey": FIXTURE_ENCRYPTED_SHARE_KEY,
-                    "shareKeyIv": FIXTURE_SHARE_KEY_IV
+                    "encryptionIv": FIXTURE_ENCRYPTION_IV
                 })),
-                authenticated_json_headers(&session.token),
+                share_operation_headers(&session.token, "share-read-only"),
             )
             .await;
 
         response.assert_contract_status();
-        assert_handler_error(
-            &response.body,
-            "FORBIDDEN",
-            "Read-only users cannot share items",
-        );
+        assert_eq!(response.body["kind"], json!("create_share"));
+        assert_eq!(response.body["result"]["status"], json!("rejected"));
+        assert_eq!(response.body["result"]["code"], json!("vault_read_only"));
+        let rejection_audits: i64 = query_scalar(
+            "SELECT COUNT(*)::bigint FROM audit_log WHERE user_id = $1 AND action = 'share_create_rejected' AND entity_type = 'operation' AND (metadata::jsonb)->>'code' = 'vault_read_only'",
+        )
+        .bind(&fixture.read_only_user_id)
+        .fetch_one(&app.pool)
+        .await
+        .expect("Share rejection audit should load");
+        assert_eq!(rejection_audits, 1);
 
         let share_link_count = query_scalar::<_, i64>(
             "SELECT COUNT(*)::bigint FROM share_link WHERE created_by_id = $1",
@@ -463,66 +367,128 @@ async fn list_by_item_returns_not_found_for_inaccessible_items() {
             .await;
 
         response.assert_contract_status();
-        assert_handler_error(&response.body, "NOT_FOUND", "Item not found");
+        assert_problem(&response.body, "NOT_FOUND", "Item not found");
+    })
+    .await;
+}
+
+async fn delete(app: &ApiTestApp, user_id: &str, path: &str) -> ApiTestResponse {
+    let session = app.issue_session(user_id).await;
+    let headers = authenticated_json_headers(&session.token);
+    let answer = app.api_json(Method::DELETE, path, None, headers).await;
+    answer.assert_contract_status();
+    answer
+}
+
+async fn active_links(pool: &PgPool) -> Vec<String> {
+    query_scalar("SELECT id FROM share_link WHERE status = 'active' ORDER BY id")
+        .fetch_all(pool)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn an_owner_or_admin_revokes_every_link_and_everybody_else_their_own() {
+    with_api_test_app("share_revoke_paths", |app| async move {
+        let fixture = build_share_router_fixture(&app.pool).await;
+        let path = |link_id: &str| format!("/api/v1/share-links/{link_id}");
+        for (user, link) in [
+            (&fixture.member_user_id, &fixture.owner_link_id),
+            (&fixture.outsider_user_id, &fixture.owner_link_id),
+            (&fixture.read_only_user_id, &fixture.member_link_id),
+        ] {
+            let answer = delete(&app, user, &path(link)).await;
+            assert_problem(&answer.body, "NOT_FOUND", "Share link not found");
+        }
+        // The creator of this link is not in the Vault any more.
+        query("DELETE FROM vault_key WHERE user_id = $1")
+            .bind(&fixture.member_user_id)
+            .execute(&app.pool)
+            .await
+            .unwrap();
+        for (user, link) in [
+            (&fixture.owner_user_id, &fixture.member_link_id),
+            (&fixture.admin_user_id, &fixture.owner_link_id),
+            (&fixture.read_only_user_id, &fixture.read_only_link_id),
+        ] {
+            let answer = delete(&app, user, &path(link)).await;
+            assert_eq!(answer.body, json!({ "success": true }));
+        }
+        assert_eq!(
+            active_links(&app.pool).await,
+            ["share_link_email", "share_link_one_time"]
+        );
     })
     .await;
 }
 
 #[tokio::test]
-async fn revoke_share_link_enforces_role_rules_and_updates_status() {
-    with_api_test_app("share_revoke_paths", |app| async move {
-        let fixture = build_share_router_fixture(&app.pool).await;
-        let admin_session = app.issue_session(&fixture.admin_user_id).await;
-        let member_session = app.issue_session(&fixture.member_user_id).await;
-        let outsider_session = app.issue_session(&fixture.outsider_user_id).await;
-
-        let forbidden_response = app
-            .api_json(
-                Method::DELETE,
-                &format!("/api/v1/share-links/{}", fixture.owner_link_id.clone()),
+async fn links_end_with_the_vault_access_of_the_person_who_made_them() {
+    for path in ["vaults/share_vault_main", "teams/share_team_main"] {
+        with_api_test_app("share_access_ends", |app| async move {
+            let fixture = build_share_router_fixture(&app.pool).await;
+            // The same person shared an Item of a Vault that stays theirs.
+            seed_vault(
+                &app.pool,
+                "own_vault",
+                "Own",
+                "personal",
+                &fixture.member_user_id,
                 None,
-                authenticated_json_headers(&admin_session.token),
             )
             .await;
-        forbidden_response.assert_contract_status();
-        assert_handler_error(
-            &forbidden_response.body,
-            "FORBIDDEN",
-            "You do not have permission to revoke this link",
-        );
-
-        let success_response = app
-            .api_json(
-                Method::DELETE,
-                &format!("/api/v1/share-links/{}", fixture.member_link_id.clone()),
-                None,
-                authenticated_json_headers(&member_session.token),
+            seed_vault_key(
+                &app.pool,
+                "own_key",
+                "own_vault",
+                &fixture.member_user_id,
+                "key",
+                "owner",
             )
             .await;
-        success_response.assert_contract_status();
-        assert_eq!(success_response.body["success"], json!(true));
-
-        let status = query_scalar::<_, String>(
-            "SELECT status::text AS status FROM share_link WHERE id = $1",
-        )
-        .bind(&fixture.member_link_id)
-        .fetch_one(&app.pool)
-        .await
-        .expect("revoked share link status should load");
-        assert_eq!(status, "revoked");
-
-        let hidden_response = app
-            .api_json(
-                Method::DELETE,
-                &format!("/api/v1/share-links/{}", fixture.owner_link_id),
-                None,
-                authenticated_json_headers(&outsider_session.token),
+            seed_item(
+                &app.pool,
+                "own_item",
+                "own_vault",
+                "login",
+                "data",
+                "iv",
+                &fixture.member_user_id,
             )
             .await;
-        hidden_response.assert_contract_status();
-        assert_handler_error(&hidden_response.body, "NOT_FOUND", "Share link not found");
-    })
-    .await;
+            let expires_at = time::OffsetDateTime::now_utc() + time::Duration::days(2);
+            seed_share_link(
+                &app.pool,
+                "share_link_own",
+                "own_item",
+                &fixture.member_user_id,
+                &share_token('9'),
+                "anyone",
+                "active",
+                false,
+                0,
+                None,
+                expires_at,
+            )
+            .await;
+
+            let path = format!("/api/v1/{path}/members/{}", fixture.member_user_id);
+            let answer = delete(&app, &fixture.owner_user_id, &path).await;
+
+            assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
+            assert_eq!(
+                active_links(&app.pool).await,
+                [
+                    "share_link_email",
+                    "share_link_one_time",
+                    "share_link_own",
+                    "share_link_owner",
+                    "share_link_read_only",
+                ]
+            );
+        })
+        .await;
+    }
 }
 
 #[tokio::test]
@@ -585,7 +551,7 @@ async fn get_access_logs_returns_entries_and_not_found_for_hidden_links() {
             )
             .await;
         hidden_response.assert_contract_status();
-        assert_handler_error(&hidden_response.body, "NOT_FOUND", "Share link not found");
+        assert_problem(&hidden_response.body, "NOT_FOUND", "Share link not found");
     })
     .await;
 }
@@ -637,7 +603,7 @@ async fn get_public_info_returns_valid_and_invalid_states() {
             )
             .await;
         missing_response.assert_contract_status();
-        assert_handler_error(
+        assert_problem(
             &missing_response.body,
             "NOT_FOUND",
             "Share link not found or invalid",
@@ -659,10 +625,6 @@ async fn access_public_returns_payload_and_exhausts_one_time_links() {
 				success_response.body["encryptedItemData"],
 				json!(FIXTURE_ENCRYPTED_ITEM_DATA),
 			);
-			assert_eq!(
-				success_response.body["encryptedShareKey"],
-				json!(FIXTURE_ENCRYPTED_SHARE_KEY),
-			);
 
 			let link_state = query_as::<_, ShareLinkStateRow>(
 				"SELECT status::text AS status, access_count, max_access_count, is_one_time_use, last_accessed_at FROM share_link WHERE id = $1 LIMIT 1",
@@ -681,7 +643,7 @@ async fn access_public_returns_payload_and_exhausts_one_time_links() {
 				.api_json(Method::POST, &format!("/api/v1/public/share-links/{}/accesses", fixture.one_time_token.clone()), None, unauthenticated_json_headers())
 				.await;
 			exhausted_response.assert_contract_status();
-			assert_handler_error(
+			assert_problem(
 				&exhausted_response.body,
 				"BAD_REQUEST",
 				"This share link has been exhausted",
@@ -697,6 +659,241 @@ async fn access_public_returns_payload_and_exhausts_one_time_links() {
 			assert_eq!(access_log_count, 2);
 		})
 		.await;
+}
+
+/// Shares the Item of the fixture as its owner and answers the ID of the link.
+async fn share(
+    app: &ApiTestApp,
+    item_id: &str,
+    user_id: &str,
+    token: &str,
+    extra: Value,
+) -> String {
+    let session = app.issue_session(user_id).await;
+    let mut body = sample_create_share_params();
+    body["tokenHash"] = json!(hash_token(token));
+    for (name, value) in extra.as_object().unwrap() {
+        body[name] = value.clone();
+    }
+    let mut headers = authenticated_json_headers(&session.token);
+    headers.insert("idempotency-key", HeaderValue::from_str(token).unwrap());
+    let path = format!("/api/v1/items/{item_id}/share-links");
+    let answer = app.api_json(Method::POST, &path, Some(body), headers).await;
+    let id = answer.body["result"]["shareLinkId"].as_str();
+    id.unwrap_or_else(|| panic!("{}", answer.body)).to_string()
+}
+
+async fn public_info(app: &ApiTestApp, token: &str) -> ApiTestResponse {
+    let path = format!("/api/v1/public/share-links/{token}");
+    app.api_json(Method::GET, &path, None, unauthenticated_json_headers())
+        .await
+}
+
+async fn open(app: &ApiTestApp, token: &str) -> ApiTestResponse {
+    let path = format!("/api/v1/public/share-links/{token}/accesses");
+    app.api_json(Method::POST, &path, None, unauthenticated_json_headers())
+        .await
+}
+
+#[tokio::test]
+async fn an_opening_that_cannot_be_logged_takes_nothing_from_the_link() {
+    with_api_test_app("share_opening_log", |app| async move {
+        let fixture = build_share_router_fixture(&app.pool).await;
+        let code = json!({ "email": fixture.allowed_email, "code": fixture.verification_code });
+        let with_code = |token: &str| {
+            let path = format!("/api/v1/public/share-links/{token}/email-accesses");
+            let headers = unauthenticated_json_headers();
+            let body = Some(code.clone());
+            let app = &app;
+            async move { app.api_json(Method::POST, &path, body, headers).await }
+        };
+
+        accept_log_entries(&app, "share_access_log", false).await;
+        let refused = open(&app, &fixture.one_time_token).await;
+        assert_eq!(refused.status, StatusCode::INTERNAL_SERVER_ERROR);
+        let refused = with_code(&fixture.email_link_token).await;
+        assert_eq!(refused.status, StatusCode::INTERNAL_SERVER_ERROR);
+
+        accept_log_entries(&app, "share_access_log", true).await;
+        let opened = open(&app, &fixture.one_time_token).await;
+        assert_eq!(opened.status, StatusCode::OK, "{}", opened.body);
+        let opened = with_code(&fixture.email_link_token).await;
+        assert_eq!(opened.status, StatusCode::OK, "{}", opened.body);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_link_names_its_sender_only_if_they_chose_that_and_only_while_it_is_open() {
+    with_api_test_app("share_sender_name", |app| async move {
+        let fixture = build_share_actor_fixture(&app.pool).await;
+        let (named, unnamed) = (share_token('a'), share_token('b'));
+        let extra = json!({ "showSenderName": true, "isOneTimeUse": true });
+        share(&app, &fixture.item_id, &fixture.user_id, &named, extra).await;
+        share(
+            &app,
+            &fixture.item_id,
+            &fixture.user_id,
+            &unnamed,
+            json!({}),
+        )
+        .await;
+        query("UPDATE \"user\" SET name = 'Karla' WHERE id = $1")
+            .bind(&fixture.user_id)
+            .execute(&app.pool)
+            .await
+            .unwrap();
+
+        // Asking twice does not use up a link that works once.
+        for _ in 0..2 {
+            let answer = public_info(&app, &named).await;
+            assert_eq!(answer.body["valid"], json!(true));
+            assert_eq!(answer.body["senderName"], json!("Karla"));
+        }
+        let answer = public_info(&app, &unnamed).await;
+        assert_eq!(answer.body["valid"], json!(true));
+        assert!(answer.body.get("senderName").is_none());
+
+        assert_eq!(open(&app, &named).await.status, StatusCode::OK);
+        assert_eq!(
+            public_info(&app, &named).await.body,
+            json!({ "valid": false, "reason": "exhausted", "accessMode": "anyone" })
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_link_that_ended_leaves_only_the_reason_and_for_thirty_days() {
+    with_api_test_app("share_ends", |app| async move {
+        let fixture = build_share_actor_fixture(&app.pool).await;
+        let (item, user) = (&fixture.item_id, &fixture.user_id);
+        let session = app.issue_session(user).await;
+        let headers = authenticated_json_headers(&session.token);
+        let tokens = [share_token('a'), share_token('b'), share_token('c')];
+        let [revoked, used_up, expired] = &tokens;
+        let revoked_id = share(&app, item, user, revoked, json!({})).await;
+        let used_up_id = share(&app, item, user, used_up, json!({ "isOneTimeUse": true })).await;
+        let expired_id = share(&app, item, user, expired, json!({})).await;
+
+        delete(&app, user, &format!("/api/v1/share-links/{revoked_id}")).await;
+        let content = open(&app, used_up).await;
+        assert_eq!(
+            content.body["encryptedItemData"],
+            json!(FIXTURE_ENCRYPTED_ITEM_DATA)
+        );
+        query("UPDATE share_link SET expires_at = now() - interval '1 second' WHERE id = $1")
+            .bind(&expired_id)
+            .execute(&app.pool)
+            .await
+            .unwrap();
+        // Nobody gets the content of an expired link, also before the clean-up.
+        assert_eq!(open(&app, expired).await.status, StatusCode::BAD_REQUEST);
+        assert_eq!(public_info(&app, expired).await.body["reason"], "expired");
+        assert_eq!(cleanup_share_links(&app.pool).await.unwrap(), 1);
+        // Revoking what has ended does not change why.
+        delete(&app, user, &format!("/api/v1/share-links/{used_up_id}")).await;
+
+        let left: i64 = query_scalar("SELECT count(*) FROM share_link WHERE num_nonnulls(encrypted_item_data, encryption_iv) > 0")
+            .fetch_one(&app.pool)
+            .await
+            .unwrap();
+        assert_eq!(left, 0);
+        for (token, reason) in tokens.iter().zip(["revoked", "exhausted", "expired"]) {
+            assert_eq!(public_info(&app, token).await.body["reason"], reason);
+            assert_eq!(open(&app, token).await.status, StatusCode::BAD_REQUEST);
+        }
+
+        for (days, status) in [(29, StatusCode::OK), (31, StatusCode::NOT_FOUND)] {
+            query("UPDATE share_link SET ended_at = now() - make_interval(days => $1)")
+                .bind(days)
+                .execute(&app.pool)
+                .await
+                .unwrap();
+            cleanup_share_links(&app.pool).await.unwrap();
+            for token in &tokens {
+                assert_eq!(public_info(&app, token).await.status, status);
+            }
+        }
+        let path = format!("/api/v1/share-links/{used_up_id}/access-logs");
+        let logs = app.api_json(Method::GET, &path, None, headers).await;
+        assert_eq!(logs.body["items"].as_array().unwrap().len(), 2);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn two_people_who_open_a_one_time_link_together_get_its_content_once() {
+    with_api_test_app("share_one_time_race", |app| async move {
+        let fixture = build_share_router_fixture(&app.pool).await;
+        let token = &fixture.one_time_token;
+
+        let (first, second) = tokio::join!(open(&app, token), open(&app, token));
+
+        let mut answers = [first.status, second.status];
+        answers.sort();
+        assert_eq!(answers, [StatusCode::OK, StatusCode::BAD_REQUEST]);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn own_open_links_are_listed_over_all_vaults_in_pages() {
+    with_api_test_app("share_own_list", |app| async move {
+        let fixture = build_share_router_fixture(&app.pool).await;
+        let owner = &fixture.owner_user_id;
+        for name in ["second", "hidden", "lost"] {
+            seed_vault(&app.pool, name, name, "personal", owner, None).await;
+            seed_vault_key(&app.pool, name, name, owner, "key", "owner").await;
+            seed_item(&app.pool, name, name, "login", "data", "iv", owner).await;
+        }
+        let list = async |query: &str| {
+            let session = app.issue_session(owner).await;
+            let headers = authenticated_json_headers(&session.token);
+            let path = format!("/api/v1/share-links?{query}");
+            let answer = app.api_json(Method::GET, &path, None, headers).await;
+            answer.assert_contract_status();
+            answer.body
+        };
+        let second = share(&app, "second", owner, &share_token('a'), json!({})).await;
+        share(&app, "hidden", owner, &share_token('b'), json!({})).await;
+        share(&app, "lost", owner, &share_token('c'), json!({})).await;
+        query("INSERT INTO user_travel_mode (user_id, staying_vault_ids) SELECT $1, array_agg(id) FROM vault WHERE id <> 'hidden'")
+            .bind(owner)
+            .execute(&app.pool)
+            .await
+            .unwrap();
+        query("DELETE FROM vault_key WHERE id = 'lost'")
+            .execute(&app.pool)
+            .await
+            .unwrap();
+
+        let first_page = list("limit=1").await;
+        assert_eq!(first_page["items"][0]["id"], json!(second));
+        assert_eq!(first_page["items"][0]["itemId"], json!("second"));
+        let mut listed = Vec::new();
+        let mut page = first_page;
+        loop {
+            for link in page["items"].as_array().unwrap() {
+                listed.push(link["id"].as_str().unwrap().to_string());
+            }
+            let Some(cursor) = page["nextCursor"].as_str().map(str::to_owned) else {
+                break;
+            };
+            page = list(&format!("limit=1&cursor={cursor}")).await;
+        }
+        listed.sort();
+        // Neither links of others, nor the revoked one, nor those of Vaults they do not see.
+        let mut expected = [
+            second,
+            fixture.owner_link_id.clone(),
+            fixture.email_link_id.clone(),
+            fixture.one_time_link_id.clone(),
+        ];
+        expected.sort();
+        assert_eq!(listed, expected);
+    })
+    .await;
 }
 
 #[tokio::test]
@@ -716,7 +913,7 @@ async fn access_public_rejects_non_public_and_revoked_links() {
             )
             .await;
         email_restricted_response.assert_contract_status();
-        assert_handler_error(
+        assert_problem(
             &email_restricted_response.body,
             "NOT_FOUND",
             "Share link not found",
@@ -734,7 +931,7 @@ async fn access_public_rejects_non_public_and_revoked_links() {
             )
             .await;
         revoked_response.assert_contract_status();
-        assert_handler_error(
+        assert_problem(
             &revoked_response.body,
             "BAD_REQUEST",
             "This share link has been revoked",
@@ -744,7 +941,8 @@ async fn access_public_rejects_non_public_and_revoked_links() {
 }
 
 #[tokio::test]
-async fn request_email_verification_persists_codes_for_allowed_emails_and_rejects_invalid_access() {
+async fn request_email_verification_persists_codes_for_the_allowed_email_and_rejects_invalid_access(
+) {
     with_api_test_app("share_request_email_verification_paths", |app| async move {
         let fixture = build_share_router_fixture(&app.pool).await;
 
@@ -757,7 +955,7 @@ async fn request_email_verification_persists_codes_for_allowed_emails_and_reject
                 ),
                 Some(json!({
 
-                    "email": fixture.request_email.clone()
+                    "email": fixture.allowed_email.clone()
                 })),
                 unauthenticated_json_headers(),
             )
@@ -770,14 +968,17 @@ async fn request_email_verification_persists_codes_for_allowed_emails_and_reject
         );
 
         let verification_count = query_scalar::<_, i64>(
-				"SELECT COUNT(*)::bigint FROM share_email_verification WHERE share_link_id = $1 AND email = $2",
+				"SELECT COUNT(*)::bigint FROM verification_code WHERE share_link_id = $1 AND email = $2",
 			)
 			.bind(&fixture.email_link_id)
-			.bind(&fixture.request_email)
+			.bind(&fixture.allowed_email)
 			.fetch_one(&app.pool)
 			.await
 			.expect("verification count should load");
-        assert_eq!(verification_count, 1);
+        assert_eq!(
+            verification_count, 2,
+            "the one of the fixture and the new one"
+        );
 
         let forbidden_response = app
             .api_json(
@@ -794,7 +995,7 @@ async fn request_email_verification_persists_codes_for_allowed_emails_and_reject
             )
             .await;
         forbidden_response.assert_contract_status();
-        assert_handler_error(
+        assert_problem(
             &forbidden_response.body,
             "FORBIDDEN",
             "This email is not authorized to access this link",
@@ -809,13 +1010,13 @@ async fn request_email_verification_persists_codes_for_allowed_emails_and_reject
                 ),
                 Some(json!({
 
-                    "email": fixture.request_email
+                    "email": fixture.allowed_email
                 })),
                 unauthenticated_json_headers(),
             )
             .await;
         not_found_response.assert_contract_status();
-        assert_handler_error(
+        assert_problem(
             &not_found_response.body,
             "NOT_FOUND",
             "Share link not found",
@@ -842,7 +1043,7 @@ async fn request_email_verification_delivers_a_code_the_recipient_can_use() {
                     ),
                     Some(json!({
 
-                        "email": fixture.request_email.clone()
+                        "email": fixture.allowed_email.clone()
                     })),
                     unauthenticated_json_headers(),
                 )
@@ -851,10 +1052,10 @@ async fn request_email_verification_delivers_a_code_the_recipient_can_use() {
             assert_eq!(requested.body["success"], json!(true));
 
             let verification_id = query_scalar::<_, String>(
-                "SELECT id FROM share_email_verification WHERE share_link_id = $1 AND email = $2 ORDER BY created_at DESC LIMIT 1",
+                "SELECT id FROM verification_code WHERE share_link_id = $1 AND email = $2 ORDER BY created_at DESC LIMIT 1",
             )
             .bind(&fixture.email_link_id)
-            .bind(&fixture.request_email)
+            .bind(&fixture.allowed_email)
             .fetch_one(&app.pool)
             .await
             .expect("share email verification row should exist in this test database");
@@ -870,7 +1071,7 @@ async fn request_email_verification_delivers_a_code_the_recipient_can_use() {
                     ),
                     Some(json!({
 
-                        "email": fixture.request_email.clone(),
+                        "email": fixture.allowed_email.clone(),
                         "code": code
                     })),
                     unauthenticated_json_headers(),
@@ -895,7 +1096,7 @@ async fn share_email_verification_code_is_stored_hashed_and_still_verifies() {
 
         // The seeded code: the column holds its digest, not the code.
         let seeded = query_scalar::<_, String>(
-			"SELECT code_hash FROM share_email_verification WHERE share_link_id = $1 AND email = $2 LIMIT 1",
+			"SELECT code_hash FROM verification_code WHERE share_link_id = $1 AND email = $2 LIMIT 1",
 		)
 		.bind(&fixture.email_link_id)
 		.bind(&fixture.allowed_email)
@@ -910,15 +1111,15 @@ async fn share_email_verification_code_is_stored_hashed_and_still_verifies() {
         let requested = app
             .api_json(Method::POST, &format!("/api/v1/public/share-links/{}/email-verifications", fixture.email_link_token.clone()), Some(json!({
 
-                    "email": fixture.request_email.clone()
+                    "email": fixture.allowed_email.clone()
                 })), unauthenticated_json_headers())
             .await;
         assert_eq!(requested.body["success"], json!(true));
         let generated = query_scalar::<_, String>(
-			"SELECT code_hash FROM share_email_verification WHERE share_link_id = $1 AND email = $2 ORDER BY created_at DESC LIMIT 1",
+			"SELECT code_hash FROM verification_code WHERE share_link_id = $1 AND email = $2 ORDER BY created_at DESC LIMIT 1",
 		)
 		.bind(&fixture.email_link_id)
-		.bind(&fixture.request_email)
+		.bind(&fixture.allowed_email)
 		.fetch_one(&app.pool)
 		.await
 		.expect("generated verification row should load");
@@ -933,7 +1134,7 @@ async fn share_email_verification_code_is_stored_hashed_and_still_verifies() {
                     "code": seeded
                 })), unauthenticated_json_headers())
             .await;
-        assert_handler_error(
+        assert_problem(
             &replayed.body,
             "BAD_REQUEST",
             "Invalid or expired verification code",
@@ -947,7 +1148,7 @@ async fn share_email_verification_code_is_stored_hashed_and_still_verifies() {
                     "code": "000000"
                 })), unauthenticated_json_headers())
             .await;
-        assert_handler_error(
+        assert_problem(
             &wrong.body,
             "BAD_REQUEST",
             "Invalid or expired verification code",
@@ -971,14 +1172,13 @@ async fn share_email_verification_code_is_stored_hashed_and_still_verifies() {
 
 fn sample_create_share_params() -> Value {
     json!({
+        "tokenHash": hash_token(FIXTURE_RAW_SHARE_TOKEN),
         "accessMode": "anyone",
         "isOneTimeUse": false,
         "expiresIn": "1day",
-        "allowedEmails": null,
+        "allowedEmail": null,
         "encryptedItemData": FIXTURE_ENCRYPTED_ITEM_DATA,
-        "encryptionIv": FIXTURE_ENCRYPTION_IV,
-        "encryptedShareKey": FIXTURE_ENCRYPTED_SHARE_KEY,
-        "shareKeyIv": FIXTURE_SHARE_KEY_IV
+        "encryptionIv": FIXTURE_ENCRYPTION_IV
     })
 }
 
@@ -1001,26 +1201,22 @@ async fn share_link_token_is_stored_hashed_and_still_resolves() {
         assert_eq!(seeded, hash_token(&fixture.one_time_token));
         assert_eq!(seeded.len(), 64);
 
-        // A server-generated token is persisted the same way.
+        // Runtime supplies the digest and keeps the raw token; the Server returns neither.
         let session = app.issue_session(&fixture.owner_user_id).await;
         let created = app
             .api_json(
                 Method::POST,
                 &format!("/api/v1/items/{}/share-links", fixture.item_id),
                 Some(sample_create_share_params()),
-                authenticated_json_headers(&session.token),
+                share_operation_headers(&session.token, "share-hash-resolution"),
             )
             .await;
         created.assert_contract_status();
-        let created_link_id = created.body["id"]
+        let created_link_id = created.body["result"]["shareLinkId"]
             .as_str()
             .expect("create should return a link id")
             .to_string();
-        let created_token = created.body["token"]
-            .as_str()
-            .expect("create should return the raw token exactly once")
-            .to_string();
-        assert_eq!(created_token.len(), 32);
+        assert!(created.body.get("token").is_none());
 
         let stored =
             query_scalar::<_, String>("SELECT token_hash FROM share_link WHERE id = $1 LIMIT 1")
@@ -1028,8 +1224,8 @@ async fn share_link_token_is_stored_hashed_and_still_resolves() {
                 .fetch_one(&app.pool)
                 .await
                 .expect("created share link should load");
-        assert_ne!(stored, created_token);
-        assert_eq!(stored, hash_token(&created_token));
+        assert_ne!(stored, FIXTURE_RAW_SHARE_TOKEN);
+        assert_eq!(stored, hash_token(FIXTURE_RAW_SHARE_TOKEN));
         assert_eq!(stored.len(), 64);
         assert!(stored.chars().all(|ch| ch.is_ascii_hexdigit()));
 
@@ -1037,7 +1233,7 @@ async fn share_link_token_is_stored_hashed_and_still_resolves() {
         let info = app
             .api_json(
                 Method::GET,
-                &format!("/api/v1/public/share-links/{}", created_token.clone()),
+                &format!("/api/v1/public/share-links/{FIXTURE_RAW_SHARE_TOKEN}"),
                 None,
                 unauthenticated_json_headers(),
             )
@@ -1051,7 +1247,7 @@ async fn share_link_token_is_stored_hashed_and_still_resolves() {
                 Method::POST,
                 &format!(
                     "/api/v1/public/share-links/{}/accesses",
-                    created_token.clone()
+                    FIXTURE_RAW_SHARE_TOKEN
                 ),
                 None,
                 unauthenticated_json_headers(),
@@ -1091,7 +1287,7 @@ async fn share_link_token_hash_cannot_be_replayed_as_a_token() {
                 )
                 .await;
             response.assert_contract_status();
-            assert_handler_error(
+            assert_problem(
                 &response.body,
                 "NOT_FOUND",
                 "Share link not found or invalid",
@@ -1118,7 +1314,7 @@ async fn share_link_token_hash_cannot_be_replayed_as_a_token() {
                 unauthenticated_json_headers(),
             )
             .await;
-        assert_handler_error(
+        assert_problem(
             &requested.body,
             "NOT_FOUND",
             "Share link not found or invalid",
@@ -1158,46 +1354,147 @@ async fn list_by_item_and_get_do_not_expose_share_tokens() {
     .await;
 }
 
-/// The create response is the single legitimate disclosure of the raw token. It is
-/// copy-once: nothing afterwards can return it.
 #[tokio::test]
-async fn create_share_returns_token_exactly_once() {
-    with_api_test_app("share_create_token_once", |app| async move {
+async fn create_share_retains_a_hash_only_operation_outcome_for_exact_replay() {
+    with_api_test_app("share_create_operation_replay", |app| async move {
         let fixture = build_share_router_fixture(&app.pool).await;
         let session = app.issue_session(&fixture.owner_user_id).await;
+        let operation_id = "share-operation-replay";
+        let token_hash = "07ef5131b9c182e8ae8a0c135e43ad2f5df86a07020f897bf7d4ee312f765a54";
+        let payload = json!({
+            "tokenHash": token_hash,
+            "accessMode": "anyone",
+            "isOneTimeUse": false,
+            "expiresIn": "1day",
+            "allowedEmail": null,
+            "encryptedItemData": FIXTURE_ENCRYPTED_ITEM_DATA,
+            "encryptionIv": FIXTURE_ENCRYPTION_IV
+        });
+        let mut headers = authenticated_json_headers(&session.token);
+        headers.insert("idempotency-key", HeaderValue::from_static(operation_id));
 
         let created = app
             .api_json(
                 Method::POST,
                 &format!("/api/v1/items/{}/share-links", fixture.item_id),
-                Some(sample_create_share_params()),
-                authenticated_json_headers(&session.token),
+                Some(payload.clone()),
+                headers.clone(),
             )
             .await;
         created.assert_contract_status();
-        let created_link_id = created.body["id"]
+        assert_eq!(created.body["operationId"], json!(operation_id));
+        assert_eq!(created.body["kind"], json!("create_share"));
+        assert_eq!(created.body["result"]["status"], json!("applied"));
+        assert!(created.body.get("token").is_none());
+        let created_link_id = created.body["result"]["shareLinkId"]
             .as_str()
             .expect("create should return a link id")
             .to_string();
-        let created_token = created.body["token"]
-            .as_str()
-            .expect("create should return the raw token")
-            .to_string();
-        assert_eq!(created_token.len(), 32);
 
         let stored_token_hash: String =
             query_scalar("SELECT token_hash FROM share_link WHERE id = $1")
-                .bind(created_link_id)
+                .bind(&created_link_id)
                 .fetch_one(&app.pool)
                 .await
                 .expect("created share token hash should load");
-        assert_ne!(stored_token_hash, created_token);
+        assert_eq!(stored_token_hash, token_hash);
+        let sync_events = query_scalar::<_, String>(
+            "SELECT event_type::text FROM sync_event WHERE user_id = $1 AND entity_id = ANY($2) ORDER BY seq ASC",
+        )
+        .bind(&fixture.owner_user_id)
+        .bind(vec![fixture.item_id.clone(), operation_id.to_string()])
+        .fetch_all(&app.pool)
+        .await
+        .expect("Share Operation Sync events should load");
+        assert_eq!(sync_events, vec!["item_updated", "operation_resolved"]);
+
+        let replayed = app
+            .api_json(
+                Method::POST,
+                &format!("/api/v1/items/{}/share-links", fixture.item_id),
+                Some(payload),
+                headers,
+            )
+            .await;
+        replayed.assert_contract_status();
+        assert_eq!(replayed.body, created.body);
+        let link_count: i64 = query_scalar("SELECT COUNT(*)::bigint FROM share_link WHERE id = $1")
+            .bind(&created_link_id)
+            .fetch_one(&app.pool)
+            .await
+            .expect("created share count should load");
+        assert_eq!(link_count, 1);
+        let applied_audit_count: i64 = query_scalar(
+            "SELECT COUNT(*)::bigint FROM audit_log WHERE user_id = $1 AND action = 'share_created' AND entity_type = 'share_link' AND entity_id = $2",
+        )
+        .bind(&fixture.owner_user_id)
+        .bind(&created_link_id)
+        .fetch_one(&app.pool)
+        .await
+        .expect("applied Share audit count should load");
+        assert_eq!(applied_audit_count, 1);
     })
     .await;
 }
 
 #[tokio::test]
-async fn verify_email_and_access_returns_payload_and_marks_email_verified() {
+async fn create_share_needs_one_connection_only() {
+    with_api_test_app("share_create_single_connection", |app| async move {
+        let fixture = build_share_router_fixture(&app.pool).await;
+        let one_connection_pool = PgPoolOptions::new()
+            .max_connections(1)
+            .connect_with(app.pool.connect_options().as_ref().clone())
+            .await
+            .expect("single-connection Share pool should connect");
+        let operation_id = "share-single-connection".to_string();
+        let result = tokio::time::timeout(
+            Duration::from_secs(2),
+            crate::domains::operations::execute_create_share_operation(
+                &one_connection_pool,
+                crate::domains::operations::CreateShareOperationInput {
+                    operation_id: operation_id.clone(),
+                    user_id: fixture.owner_user_id,
+                    item_id: fixture.item_id,
+                    raw_body: br#"{"tokenHash":"single-connection"}"#.to_vec(),
+                    token_hash: "10ef5131b9c182e8ae8a0c135e43ad2f5df86a07020f897bf7d4ee312f765a54"
+                        .to_string(),
+                    access_mode: ShareLinkAccessMode::Anyone,
+                    is_one_time_use: false,
+                    shows_sender: false,
+                    expires_at: time::OffsetDateTime::now_utc() + time::Duration::days(1),
+                    allowed_email: None,
+                    encrypted_item_data: FIXTURE_ENCRYPTED_ITEM_DATA.to_string(),
+                    encryption_iv: FIXTURE_ENCRYPTION_IV.to_string(),
+                    base_share_url: "https://share.example.test/share/".to_string(),
+                },
+            ),
+        )
+        .await
+        .expect("Share creation must not wait for a second pool connection")
+        .expect("Share creation should resolve");
+        match result {
+            crate::domains::operations::OperationResolution::Outcome {
+                outcome,
+                newly_committed,
+            } => {
+                assert!(newly_committed);
+                assert_eq!(
+                    serde_json::to_value(outcome).expect("Share outcome should encode")
+                        ["operationId"],
+                    json!(operation_id),
+                );
+            }
+            crate::domains::operations::OperationResolution::IdReused => {
+                panic!("fresh Share Operation ID cannot be reused")
+            }
+        }
+        one_connection_pool.close().await;
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn verify_email_and_access_returns_payload_and_counts_the_access() {
     with_api_test_app("share_verify_email_success", |app| async move {
 			let fixture = build_share_router_fixture(&app.pool).await;
 
@@ -1214,27 +1511,12 @@ async fn verify_email_and_access_returns_payload_and_marks_email_verified() {
 				response.body["encryptedItemData"],
 				json!(FIXTURE_ENCRYPTED_ITEM_DATA),
 			);
-			assert_eq!(
-				response.body["shareKeyIv"],
-				json!(FIXTURE_SHARE_KEY_IV),
-			);
-
-			let allowed_email_state = query_as::<_, ShareAllowedEmailStateRow>(
-				"SELECT email, verified, verified_at FROM share_link_allowed_email WHERE id = $1 LIMIT 1",
-			)
-			.bind(&fixture.allowed_email_id)
-			.fetch_one(&app.pool)
-			.await
-			.expect("allowed email state should load");
-			assert_eq!(allowed_email_state.email, fixture.allowed_email);
-			assert!(allowed_email_state.verified);
-			assert!(allowed_email_state.verified_at.is_some());
 
 			let verification_state = query_as::<_, ShareVerificationStateRow>(
-				"SELECT attempts, used_at FROM share_email_verification WHERE share_link_id = $1 AND email = $2 LIMIT 1",
+				"SELECT attempts, used_at FROM verification_code WHERE share_link_id = $1 AND email = $2 LIMIT 1",
 			)
 			.bind(&fixture.email_link_id)
-			.bind(&allowed_email_state.email)
+			.bind(&fixture.allowed_email)
 			.fetch_one(&app.pool)
 			.await
 			.expect("verification state should load");
@@ -1268,14 +1550,14 @@ async fn verify_email_and_access_rejects_invalid_codes_and_increments_attempts()
 				.await;
 
 			response.assert_contract_status();
-			assert_handler_error(
+			assert_problem(
 				&response.body,
 				"BAD_REQUEST",
 				"Invalid or expired verification code",
 			);
 
 			let verification_state = query_as::<_, ShareVerificationStateRow>(
-				"SELECT attempts, used_at FROM share_email_verification WHERE share_link_id = $1 AND email = $2 LIMIT 1",
+				"SELECT attempts, used_at FROM verification_code WHERE share_link_id = $1 AND email = $2 LIMIT 1",
 			)
 			.bind(&fixture.email_link_id)
 			.bind(&fixture.allowed_email)
@@ -1314,21 +1596,21 @@ async fn share_email_verification_lockout_burns_pending_code() {
         };
 
         let first = wrong().await;
-        assert_handler_error(
+        assert_problem(
             &first.body,
             "BAD_REQUEST",
             "Invalid or expired verification code",
         );
 
         let locked = wrong().await;
-        assert_handler_error(
+        assert_problem(
             &locked.body,
             "RATE_LIMITED",
             crate::shared::rate_limit::RATE_LIMITED_MESSAGE,
         );
 
         let state = query_as::<_, ShareVerificationStateRow>(
-            "SELECT attempts, used_at FROM share_email_verification WHERE share_link_id = $1 AND email = $2 LIMIT 1",
+            "SELECT attempts, used_at FROM verification_code WHERE share_link_id = $1 AND email = $2 LIMIT 1",
         )
         .bind(&fixture.email_link_id)
         .bind(&fixture.allowed_email)
@@ -1345,7 +1627,7 @@ async fn share_email_verification_lockout_burns_pending_code() {
                     "code": fixture.verification_code
                 })), unauthenticated_json_headers())
             .await;
-        assert_handler_error(
+        assert_problem(
             &correct.body,
             "RATE_LIMITED",
             crate::shared::rate_limit::RATE_LIMITED_MESSAGE,
@@ -1356,7 +1638,7 @@ async fn share_email_verification_lockout_burns_pending_code() {
 }
 
 #[tokio::test]
-async fn create_share_via_api_persists_link_and_allowed_emails() {
+async fn create_share_via_api_persists_link_and_allowed_email() {
     with_api_test_app("share_create_happy_path", |app| async move {
 			let fixture = build_share_actor_fixture(&app.pool).await;
 			let session = app.issue_session(&fixture.user_id).await;
@@ -1366,29 +1648,26 @@ async fn create_share_via_api_persists_link_and_allowed_emails() {
 					.config
 					.server
 					.web_app_url
-					.as_deref()
-					.unwrap_or("https://app.bittery.com")
 					.trim_end_matches('/'),
 			);
 
 			let response = app
 				.api_json(Method::POST, &format!("/api/v1/items/{}/share-links", fixture.item_id), Some(json!({
 
+						"tokenHash": hash_token(FIXTURE_RAW_SHARE_TOKEN),
 						"accessMode": "email-restricted",
 						"isOneTimeUse": true,
 						"expiresIn": "1day",
-						"allowedEmails": ["bob@example.com", "alice@example.com"],
+						"allowedEmail": "Bob@example.com",
 						"encryptedItemData": "encrypted-item-data",
-						"encryptionIv": "item-iv",
-						"encryptedShareKey": "encrypted-share-key",
-						"shareKeyIv": "share-key-iv"
-					})), authenticated_json_headers(&session.token))
+						"encryptionIv": "item-iv"
+					})), share_operation_headers(&session.token, "share-email-operation"))
 				.await;
 
 			response.assert_contract_status();
-			assert_eq!(response.body["baseShareUrl"], json!(expected_base_share_url));
+			assert_eq!(response.body["result"]["baseShareUrl"], json!(expected_base_share_url));
 
-			let link_id = response.body["id"]
+			let link_id = response.body["result"]["shareLinkId"]
 				.as_str()
 				.expect("share link id should be present");
 
@@ -1406,53 +1685,52 @@ async fn create_share_via_api_persists_link_and_allowed_emails() {
 			assert!(stored_link.is_one_time_use);
 			assert_eq!(stored_link.max_access_count, Some(1));
 
-			let allowed_emails = query_scalar::<_, String>(
-				"SELECT email FROM share_link_allowed_email WHERE share_link_id = $1 ORDER BY email ASC",
+			let allowed_email = query_scalar::<_, Option<String>>(
+				"SELECT allowed_email FROM share_link WHERE id = $1",
 			)
 			.bind(link_id)
-			.fetch_all(&app.pool)
+			.fetch_one(&app.pool)
 			.await
-			.expect("allowed emails should be stored");
+			.expect("the allowed email should be stored");
 
-			assert_eq!(allowed_emails, vec!["alice@example.com", "bob@example.com"]);
+			assert_eq!(allowed_email.as_deref(), Some("bob@example.com"));
 		})
 		.await;
 }
 
 #[tokio::test]
-async fn create_share_rejects_idempotency_keys_before_disclosing_a_secret() {
-    with_api_test_app("share_create_rejects_idempotency", |app| async move {
+async fn create_share_rejects_reused_operation_identity_with_different_bytes() {
+    with_api_test_app("share_create_rejects_identity_reuse", |app| async move {
         let fixture = build_share_actor_fixture(&app.pool).await;
         let session = app.issue_session(&fixture.user_id).await;
-        let mut headers = authenticated_json_headers(&session.token);
-        headers.insert(
-            "idempotency-key",
-            HeaderValue::from_static("share-secret-key"),
-        );
+        let headers = share_operation_headers(&session.token, "share-reused-identity");
+        let first = app
+            .api_json(
+                Method::POST,
+                &format!("/api/v1/items/{}/share-links", fixture.item_id),
+                Some(sample_create_share_params()),
+                headers.clone(),
+            )
+            .await;
+        first.assert_contract_status();
 
+        let mut changed = sample_create_share_params();
+        changed["tokenHash"] =
+            json!("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
         let response = app
             .api_json(
                 Method::POST,
                 &format!("/api/v1/items/{}/share-links", fixture.item_id),
-                Some(json!({
-
-                    "accessMode": "anyone",
-                    "isOneTimeUse": true,
-                    "expiresIn": "1day",
-                    "encryptedItemData": "encrypted-item-data",
-                    "encryptionIv": "item-iv",
-                    "encryptedShareKey": "encrypted-share-key",
-                    "shareKeyIv": "share-key-iv"
-                })),
+                Some(changed),
                 headers,
             )
             .await;
 
         assert_eq!(response.status, StatusCode::UNPROCESSABLE_ENTITY);
-        assert_handler_error(
+        assert_problem(
             &response.body,
-            "IDEMPOTENCY_NOT_ALLOWED",
-            "Idempotency keys are not accepted for operations that return one-time secrets.",
+            "OPERATION_ID_REUSED",
+            "The Operation ID was already used for different immutable request bytes.",
         );
         let created: i64 = query_scalar(
             "SELECT COUNT(*)::bigint FROM share_link WHERE item_id = $1 AND created_by_id = $2",
@@ -1462,7 +1740,7 @@ async fn create_share_rejects_idempotency_keys_before_disclosing_a_secret() {
         .fetch_one(&app.pool)
         .await
         .expect("share link count should load");
-        assert_eq!(created, 0);
+        assert_eq!(created, 1);
     })
     .await;
 }
@@ -1482,11 +1760,9 @@ async fn create_share_via_api_rejects_invalid_access_mode() {
                     "accessMode": "invalid-mode",
                     "isOneTimeUse": false,
                     "expiresIn": "1day",
-                    "allowedEmails": null,
+                    "allowedEmail": null,
                     "encryptedItemData": "encrypted-item-data",
-                    "encryptionIv": "item-iv",
-                    "encryptedShareKey": "encrypted-share-key",
-                    "shareKeyIv": "share-key-iv"
+                    "encryptionIv": "item-iv"
                 })),
                 authenticated_json_headers(&session.token),
             )
@@ -1535,16 +1811,7 @@ async fn build_share_actor_fixture(pool: &PgPool) -> ShareActorFixture {
     let item_id = "item_share_owner".to_string();
 
     seed_user(pool, &user_id, "Share Owner", "owner@example.com").await;
-    seed_team(
-        pool,
-        &team_id,
-        "Personal Team",
-        &user_id,
-        "personal",
-        "personal",
-        "active",
-    )
-    .await;
+    seed_team(pool, &team_id, "Personal Team", &user_id, "personal").await;
     assign_user_to_team(pool, &user_id, &team_id, "owner").await;
     seed_vault(
         pool,
@@ -1624,16 +1891,7 @@ async fn build_share_router_fixture(pool: &PgPool) -> ShareRouterFixture {
     )
     .await;
 
-    seed_team(
-        pool,
-        &team_id,
-        "Share Team",
-        &owner_user_id,
-        "organization",
-        "team",
-        "active",
-    )
-    .await;
+    seed_team(pool, &team_id, "Share Team", &owner_user_id, "organization").await;
     assign_user_to_team(pool, &owner_user_id, &team_id, "owner").await;
     assign_user_to_team(pool, &admin_user_id, &team_id, "admin").await;
     assign_user_to_team(pool, &member_user_id, &team_id, "member").await;
@@ -1796,40 +2054,8 @@ async fn build_share_router_fixture(pool: &PgPool) -> ShareRouterFixture {
     )
     .await;
 
-    let allowed_email_id = "share_allowed_email_primary".to_string();
     let allowed_email = "allowed@example.com".to_string();
-    let removable_email_id = "share_allowed_email_removable".to_string();
-    let removable_email = "remove@example.com".to_string();
-    let request_email = "request@example.com".to_string();
     let verification_code = "123456".to_string();
-
-    seed_share_allowed_email(
-        pool,
-        &allowed_email_id,
-        &email_link_id,
-        &allowed_email,
-        false,
-        None,
-    )
-    .await;
-    seed_share_allowed_email(
-        pool,
-        &removable_email_id,
-        &email_link_id,
-        &removable_email,
-        false,
-        None,
-    )
-    .await;
-    seed_share_allowed_email(
-        pool,
-        "share_allowed_email_request",
-        &email_link_id,
-        &request_email,
-        false,
-        None,
-    )
-    .await;
 
     seed_share_access_log(
         pool,
@@ -1865,20 +2091,6 @@ async fn build_share_router_fixture(pool: &PgPool) -> ShareRouterFixture {
         None,
     )
     .await;
-    seed_share_email_verification(
-        pool,
-        "share_verification_removable",
-        &email_link_id,
-        &removable_email,
-        "654321",
-        0,
-        5,
-        now + time::Duration::minutes(15),
-        now - time::Duration::minutes(3),
-        None,
-    )
-    .await;
-
     ShareRouterFixture {
         owner_user_id,
         admin_user_id,
@@ -1894,9 +2106,7 @@ async fn build_share_router_fixture(pool: &PgPool) -> ShareRouterFixture {
         one_time_link_id,
         one_time_token,
         revoked_token,
-        allowed_email_id,
         allowed_email,
-        request_email,
         verification_code,
     }
 }
@@ -1918,7 +2128,7 @@ async fn seed_share_link(
     expires_at: time::OffsetDateTime,
 ) {
     query(
-			"INSERT INTO share_link (id, item_id, created_by_id, token_hash, status, access_mode, is_one_time_use, encrypted_item_data, encryption_iv, encrypted_share_key, share_key_iv, access_count, max_access_count, expires_at) VALUES ($1, $2, $3, $4, $5::share_link_status, $6::share_link_access_mode, $7, $8, $9, $10, $11, $12, $13, $14)",
+			"INSERT INTO share_link (id, item_id, created_by_id, token_hash, status, access_mode, is_one_time_use, encrypted_item_data, encryption_iv, access_count, max_access_count, expires_at, ended_at, allowed_email) SELECT $1, $2, $3, $4, $5::share_link_status, $6::share_link_access_mode, $7, CASE WHEN active THEN $8 END, CASE WHEN active THEN $9 END, $10, $11, $12, CASE WHEN NOT active THEN now() END, CASE WHEN $6 = 'email-restricted' THEN 'allowed@example.com' END FROM (SELECT $5 = 'active' AS active) AS link",
 		)
 		.bind(id)
 		.bind(item_id)
@@ -1929,35 +2139,12 @@ async fn seed_share_link(
 		.bind(is_one_time_use)
 		.bind(FIXTURE_ENCRYPTED_ITEM_DATA)
 		.bind(FIXTURE_ENCRYPTION_IV)
-		.bind(FIXTURE_ENCRYPTED_SHARE_KEY)
-		.bind(FIXTURE_SHARE_KEY_IV)
 		.bind(access_count)
 		.bind(max_access_count)
 		.bind(expires_at)
 		.execute(pool)
 		.await
 		.expect("share link should seed");
-}
-
-async fn seed_share_allowed_email(
-    pool: &PgPool,
-    id: &str,
-    share_link_id: &str,
-    email: &str,
-    verified: bool,
-    verified_at: Option<time::OffsetDateTime>,
-) {
-    query(
-			"INSERT INTO share_link_allowed_email (id, share_link_id, email, verified, verified_at) VALUES ($1, $2, $3, $4, $5)",
-		)
-		.bind(id)
-		.bind(share_link_id)
-		.bind(email)
-		.bind(verified)
-		.bind(verified_at)
-		.execute(pool)
-		.await
-		.expect("share allowed email should seed");
 }
 
 async fn seed_share_access_log(
@@ -1970,7 +2157,7 @@ async fn seed_share_access_log(
     accessed_at: time::OffsetDateTime,
 ) {
     query(
-			"INSERT INTO share_access_log (id, share_link_id, accessed_by_email, ip_address, user_agent, success, failure_reason, accessed_at) VALUES ($1, $2, $3, NULL, NULL, $4, $5, $6)",
+			"INSERT INTO share_access_log (id, share_link_id, accessed_by_email, success, failure_reason, accessed_at) VALUES ($1, $2, $3, $4, $5, $6)",
 		)
 		.bind(id)
 		.bind(share_link_id)
@@ -1997,7 +2184,7 @@ async fn seed_share_email_verification(
     used_at: Option<time::OffsetDateTime>,
 ) {
     query(
-			"INSERT INTO share_email_verification (id, share_link_id, email, code_hash, attempts, max_attempts, expires_at, created_at, used_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+			"INSERT INTO verification_code (id, purpose, share_link_id, email, code_hash, attempts, max_attempts, expires_at, created_at, used_at) VALUES ($1, 'share_email', $2, $3, $4, $5, $6, $7, $8, $9)",
 		)
 		.bind(id)
 		.bind(share_link_id)
@@ -2021,30 +2208,36 @@ async fn create_share_via_api_is_daily_rate_limited() {
         |app| async move {
             let fixture = build_share_router_fixture(&app.pool).await;
             let session = app.issue_session(&fixture.owner_user_id).await;
-            let headers = authenticated_json_headers(&session.token);
 
             let params = json!({
+                "tokenHash": hash_token(FIXTURE_RAW_SHARE_TOKEN),
                 "accessMode": "anyone",
                 "isOneTimeUse": false,
                 "expiresIn": "1day",
-                "allowedEmails": null,
+                "allowedEmail": null,
                 "encryptedItemData": FIXTURE_ENCRYPTED_ITEM_DATA,
-                "encryptionIv": FIXTURE_ENCRYPTION_IV,
-                "encryptedShareKey": FIXTURE_ENCRYPTED_SHARE_KEY,
-                "shareKeyIv": FIXTURE_SHARE_KEY_IV
+                "encryptionIv": FIXTURE_ENCRYPTION_IV
             });
 
-            for _ in 0..2 {
+            for index in 0..2 {
+                let mut params = params.clone();
+                params["tokenHash"] = json!(hash_token(&format!("link {index}")));
+                let mut headers = authenticated_json_headers(&session.token);
+                headers.insert(
+                    "idempotency-key",
+                    HeaderValue::from_str(&format!("share-rate-{index}"))
+                        .expect("test Operation ID should be a header"),
+                );
                 let response = app
                     .api_json(
                         Method::POST,
                         &format!("/api/v1/items/{}/share-links", fixture.item_id),
-                        Some(params.clone()),
-                        headers.clone(),
+                        Some(params),
+                        headers,
                     )
                     .await;
                 response.assert_contract_status();
-                assert!(response.body.is_object());
+                assert_eq!(response.body["result"]["status"], "applied");
             }
 
             let blocked = app
@@ -2052,16 +2245,126 @@ async fn create_share_via_api_is_daily_rate_limited() {
                     Method::POST,
                     &format!("/api/v1/items/{}/share-links", fixture.item_id),
                     Some(params.clone()),
-                    headers.clone(),
+                    share_operation_headers(&session.token, "share-rate-blocked"),
                 )
                 .await;
             blocked.assert_contract_status();
-            assert_handler_error(
+            assert_problem(
                 &blocked.body,
                 "RATE_LIMITED",
                 "Daily share link limit reached",
             );
+            // The day begins with the first link.
+            let again_in = blocked.headers["retry-after"].to_str().unwrap();
+            let again_in: u32 = again_in.parse().unwrap();
+            assert!((86_000..=86_400).contains(&again_in), "{again_in}");
         },
     )
+    .await;
+}
+
+#[tokio::test]
+async fn at_most_a_hundred_links_of_an_item_are_listed_and_the_open_ones_first() {
+    with_api_test_app("share_list_bound", |app| async move {
+        let fixture = build_share_router_fixture(&app.pool).await;
+        // Newer links of somebody else, all of them ended.
+        query("INSERT INTO share_link (id, item_id, created_by_id, token_hash, status, expires_at, created_at, ended_at) SELECT 'ended_' || n, $1, $2, 'ended_' || n, 'revoked', now(), now() + interval '1 minute', now() FROM generate_series(1, 120) n")
+            .bind(&fixture.item_id)
+            .bind(&fixture.owner_user_id)
+            .execute(&app.pool)
+            .await
+            .unwrap();
+        for (user, listed, open) in [
+            (&fixture.owner_user_id, 100, 5),
+            (&fixture.member_user_id, 1, 1),
+        ] {
+            let session = app.issue_session(user).await;
+            let path = format!("/api/v1/items/{}/share-links", fixture.item_id);
+            let headers = authenticated_json_headers(&session.token);
+            let answer = app.api_json(Method::GET, &path, None, headers).await;
+            let links = answer.body["links"].as_array().unwrap();
+            assert_eq!(links.len(), listed);
+            let first = links.iter().take_while(|link| link["status"] == "active");
+            assert_eq!(first.count(), open);
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_link_that_is_asked_for_several_times_counts_once() {
+    with_api_test_app("share_quota_once", |app| async move {
+        let fixture = build_share_router_fixture(&app.pool).await;
+        let session = app.issue_session(&fixture.owner_user_id).await;
+        let ask = || {
+            let body = json!({
+                "tokenHash": hash_token("asked-for-several-times"),
+                "accessMode": "anyone", "isOneTimeUse": false, "expiresIn": "1day",
+                "allowedEmail": null, "encryptedItemData": FIXTURE_ENCRYPTED_ITEM_DATA,
+                "encryptionIv": FIXTURE_ENCRYPTION_IV
+            });
+            let path = format!("/api/v1/items/{}/share-links", fixture.item_id);
+            let headers = share_operation_headers(&session.token, "share-quota-once");
+            let app = &app;
+            async move { app.api_json(Method::POST, &path, Some(body), headers).await }
+        };
+        let mut answers = futures_util::future::join_all((0..6).map(|_| ask())).await;
+        answers.push(ask().await);
+        for answer in &answers {
+            assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
+            assert_eq!(answer.body, answers[0].body);
+        }
+        let counted: i32 =
+            query_scalar("SELECT count FROM rate_limit_state WHERE scope = 'share_create_daily'")
+                .fetch_one(&app.pool)
+                .await
+                .unwrap();
+        assert_eq!(counted, 1);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn refusals_of_a_link_are_one_entry_with_their_number() {
+    with_api_test_app("share_refusals", |app| async move {
+        let fixture = build_share_router_fixture(&app.pool).await;
+        let link: String = query_scalar("SELECT id FROM share_link LIMIT 1")
+            .fetch_one(&app.pool)
+            .await
+            .unwrap();
+        query("DELETE FROM share_access_log")
+            .execute(&app.pool)
+            .await
+            .unwrap();
+        let refuse = |reason| log_share_refusal(&app.pool, &link, None, reason);
+        for logged in futures_util::future::join_all((0..20).map(|_| refuse("Link expired"))).await
+        {
+            logged.unwrap();
+        }
+        refuse("Verification lockout").await.unwrap();
+        for _ in 0..2 {
+            log_share_access(&app.pool, &link, None, None)
+                .await
+                .unwrap();
+        }
+        let entries: Vec<(bool, i32)> =
+            sqlx::query_as("SELECT success, tries FROM share_access_log ORDER BY success, tries")
+                .fetch_all(&app.pool)
+                .await
+                .unwrap();
+        assert_eq!(entries, [(false, 1), (false, 20), (true, 1), (true, 1)]);
+        // After an hour it is a new one.
+        query("UPDATE share_access_log SET accessed_at = accessed_at - interval '2 hours'")
+            .execute(&app.pool)
+            .await
+            .unwrap();
+        refuse("Link expired").await.unwrap();
+        let count: i64 = query_scalar("SELECT COUNT(*) FROM share_access_log WHERE NOT success")
+            .fetch_one(&app.pool)
+            .await
+            .unwrap();
+        assert_eq!(count, 3);
+        drop(fixture);
+    })
     .await;
 }

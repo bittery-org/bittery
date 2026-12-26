@@ -7,31 +7,37 @@ order: 1
 
 # Create Your Account
 
-Getting started with Bittery takes less than two minutes. Your account is secured from the very first step — we never see your password or encryption keys.
+Getting started with Bittery takes less than two minutes. Your account is secured from the very first step — the server never sees your password or encryption keys.
 
 ## What you'll need
 
+- A Bittery server. [Set one up](/docs/self-hosting/overview), or ask the person who runs yours for an invite link
 - An email address
-- A strong master password (we recommend 14+ characters)
+- A strong master password (at least 8 characters, better a whole sentence)
 
 ## Sign up
 
 <Steps>
 <Step title="Go to the sign-up page">
-Visit [app.bittery.com](https://app.bittery.com) and click **Create Account**.
+**You run the server:** open its whole address in the browser, with the secret part behind the `#`, and click **Let’s go**. The first person who signs up becomes the administrator.
+
+**You were invited:** open the invite link. After the first person, an account can only be created with one.
 </Step>
-<Step title="Enter your email">
-Provide a valid email address. This is used as part of your encryption salt and for account recovery.
+<Step title="Enter your name and email">
+The others in your team see your name. With an invite link the email is known already. You sign in with it, and your keys are derived with it.
 </Step>
 <Step title="Choose a master password">
 Pick a strong, memorable password. This is the only password you'll ever need to remember. Bittery will never store or transmit it.
 </Step>
-<Step title="Save your Secret Key">
-After signing up, you'll receive a **Secret Key** in the format `A3-XXXXXX-XXXXXX-...`. Write this down and store it somewhere safe — it's required to sign in on new devices.
+<Step title="Save your Emergency Kit">
+Download the Emergency Kit. Your account is only created after that. It contains your **Secret Key** in the format `A3-XXXXXX-XXXXXX-...`, which is required to sign in on new devices, your Recovery Key, and the whole address of your server.
 
 <Callout type="warning">
-Your Secret Key cannot be recovered if lost. Store it in a secure physical location.
+Nobody can restore these keys for you. Store the kit in a secure physical location. If you make a new one later, throw the old one away: its Recovery Key no longer works.
 </Callout>
+</Step>
+<Step title="Check the kit">
+Type the last five characters of the Secret Key from the kit you saved, or choose **Later**. This checks the Secret Key and not the Recovery Key.
 </Step>
 <Step title="You're in!">
 Your vault is created and encrypted. Start adding passwords, secure notes, and more.
@@ -45,10 +51,14 @@ Bittery uses a **dual-key architecture** for maximum security:
 | Credential | Purpose | Can be changed? |
 |-----------|---------|----------------|
 | **Master Password** | Unlocks your vault on trusted devices | Yes |
-| **Secret Key** | Required for new device sign-ins | Yes (regenerate) |
+| **Secret Key** | Required for new device sign-ins | Yes, with a new Emergency Kit |
 | **Email** | Account identifier and encryption salt | Yes |
 
-Together, these derive your **Master Unlock Key** via PBKDF2 (600,000 iterations), which encrypts and decrypts everything in your vault.
+Together, these derive your **Master Unlock Key** via PBKDF2 (600,000 iterations). It opens the keys of your vaults, and those open your items. [Zero-Knowledge Architecture](/docs/security/zero-knowledge) says how that works for shared vaults.
+
+## If you forget your master password
+
+The person who runs the server cannot reset it for you. You can set a new one yourself: choose **Forgot your password?** where you sign in. You need the current Recovery Key from your Emergency Kit and a code that the server sends to your email. A [server without email](/docs/self-hosting/configuration#email) cannot send that code.
 
 ## Next steps
 

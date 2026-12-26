@@ -1,7 +1,5 @@
 import {
 	DESKTOP_DOWNLOADS,
-	detectOS,
-	getPrimaryDownloadForOS,
 	RELEASES_PAGE_URL,
 	resolveLatestRelease,
 } from "@bittery/shared/releases";
@@ -18,6 +16,7 @@ import {
 	Smartphone,
 } from "lucide-react";
 import { motion } from "motion/react";
+import { DesktopDownloadButton } from "@/components/desktop-download-button";
 import {
 	AndroidIcon,
 	AppleIcon,
@@ -45,7 +44,7 @@ export const Route = createFileRoute("/download")({
 		meta: seo({
 			title: "Download — Bittery",
 			description:
-				"Download Bittery for desktop, mobile, browser extension, or use the web app. Available on Windows, macOS, Linux, iOS, Android, and all major browsers.",
+				"Download Bittery for desktop or as a browser extension, or use the web app. Available for Windows, macOS, Linux, Chrome, Edge, and Brave.",
 		}),
 	}),
 });
@@ -74,13 +73,9 @@ const desktopDownloads: DownloadOption[] = [
 	},
 	{
 		label: "Windows",
-		description: "Installer or portable .exe",
+		description: "Installer for 64-bit Windows",
 		href: DESKTOP_DOWNLOADS.windows.url,
 		icon: WindowsIcon,
-		secondaryHref: {
-			label: "Portable .exe",
-			href: DESKTOP_DOWNLOADS.windowsPortable.url,
-		},
 	},
 	{
 		label: "Linux",
@@ -120,9 +115,10 @@ const browserDownloads: DownloadOption[] = [
 	},
 	{
 		label: "Firefox",
-		description: "Sideload extension (.zip)",
-		href: extensionDownloadUrl,
+		description: "Firefox Add-ons",
+		href: "#",
 		icon: FirefoxIcon,
+		badge: "Coming soon",
 	},
 	{
 		label: "Edge",
@@ -260,8 +256,6 @@ function SectionBlock({
 
 function DownloadPage() {
 	const { latestRelease } = Route.useLoaderData();
-	const os = detectOS();
-	const primaryDownload = getPrimaryDownloadForOS(os);
 
 	return (
 		<>
@@ -292,65 +286,35 @@ function DownloadPage() {
 							</span>
 						</h1>
 						<p className="mx-auto mt-4 max-w-2xl text-base text-muted-foreground leading-relaxed sm:text-lg">
-							Download native desktop apps and the browser extension, use the
-							web app during hosted beta, or self-host Bittery on your own
-							infrastructure.
+							Download the desktop app and the browser extension, and connect
+							them to your own server.
 						</p>
 
 						<div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-							{primaryDownload ? (
-								<Button size="lg" className="gap-2 rounded-full px-7" asChild>
-									<a
-										href={primaryDownload.url}
-										target="_blank"
-										rel="noopener noreferrer"
-									>
-										<Download className="size-4" />
-										Download for{" "}
-										{os === "macos"
-											? "macOS"
-											: os === "windows"
-												? "Windows"
-												: "Linux"}
-									</a>
-								</Button>
-							) : (
-								<Button size="lg" className="gap-2 rounded-full px-7" asChild>
-									<a
-										href={RELEASES_PAGE_URL}
-										target="_blank"
-										rel="noopener noreferrer"
-									>
-										<Download className="size-4" />
-										Download Desktop
-									</a>
-								</Button>
-							)}
+							<DesktopDownloadButton />
 							<Button
 								size="lg"
 								variant="outline"
 								className="gap-2 rounded-full px-7"
-								asChild
+								render={
+									<a
+										href={RELEASES_PAGE_URL}
+										target="_blank"
+										rel="noopener noreferrer"
+									/>
+								}
 							>
-								<a
-									href={RELEASES_PAGE_URL}
-									target="_blank"
-									rel="noopener noreferrer"
-								>
-									All downloads
-									<ExternalLink className="size-4" />
-								</a>
+								All downloads
+								<ExternalLink className="size-4" />
 							</Button>
 							<Button
 								size="lg"
 								variant="outline"
 								className="gap-2 rounded-full px-7"
-								asChild
+								render={<a href="#web-app" />}
 							>
-								<a href="#web-app">
-									<Globe className="size-4" />
-									Use Web App
-								</a>
+								<Globe className="size-4" />
+								Use Web App
 							</Button>
 						</div>
 					</motion.div>
@@ -392,7 +356,7 @@ function DownloadPage() {
 					<SectionBlock
 						icon={Puzzle}
 						title="Browser Extensions"
-						subtitle="Autofill passwords in any browser"
+						subtitle="Autofill passwords in Chrome, Edge and Brave"
 						delay={0.2}
 					>
 						<div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -423,19 +387,16 @@ function DownloadPage() {
 										Web App
 									</h3>
 									<p className="mt-1 text-muted-foreground text-sm leading-relaxed">
-										Access your vault from any modern browser — no installation
-										required. Works on any device with a web browser.
+										The web app comes with your server. Open its address in any
+										modern browser — no installation required.
 									</p>
 								</div>
-								<Button size="lg" className="gap-2 rounded-full px-7" asChild>
-									<a
-										href="https://app.bittery.com"
-										target="_blank"
-										rel="noopener noreferrer"
-									>
-										Open Web App
-										<ExternalLink className="size-4" />
-									</a>
+								<Button
+									size="lg"
+									className="gap-2 rounded-full px-7"
+									render={<a href="/docs/self-hosting/overview" />}
+								>
+									Set up your server
 								</Button>
 							</div>
 						</div>
@@ -458,8 +419,8 @@ function DownloadPage() {
 							</h4>
 							<p className="mt-1 text-muted-foreground text-sm leading-relaxed">
 								Every Bittery app uses the same zero-knowledge architecture.
-								Your passwords are encrypted on your device before they leave it
-								— we never see your data, no matter which platform you use.
+								Your passwords are encrypted on your device before they leave
+								it, no matter which platform you use.
 							</p>
 						</div>
 					</motion.div>

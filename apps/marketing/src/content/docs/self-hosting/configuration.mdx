@@ -2,24 +2,27 @@
 title: Configuration Reference
 description: All environment variables and settings for configuring your Bittery instance.
 category: self-hosting
-order: 4
+order: 5
 ---
 
 # Configuration Reference
 
-All configuration is done through environment variables on the **server** service. The web app is a static SPA that only needs `VITE_SERVER_URL` at build time.
+With Docker Compose, everything here goes into `.env`. Then run `docker compose up -d` and `./bittery check`. The web app
+needs no settings: it talks to the server that it was loaded from.
 
 ## Required variables
 
 | Variable | Description |
 |----------|-------------|
 | `DATABASE_URL` | PostgreSQL connection string. When using built-in Postgres: `postgresql://bittery:${DB_PASSWORD}@postgres:5432/bittery` |
-| `JWT_SECRET` | Secret key for signing authentication tokens. Generate with `openssl rand -hex 32` |
+| `JWT_SECRET` | Secret that signs short-lived tokens, for example for recovery and for uploads. Generate with `openssl rand -hex 32` |
+| `BITTERY_DOOR_KEY` | Secret part of the address, 20 characters of `23456789abcdefghjkmnpqrstuvwxyz`. Without it the server answers only share links. See [Who Gets In](/docs/self-hosting/address) |
+| `WEB_APP_URL` | Address people open in the browser. Share links lead there. The Compose stack sets it to `https://${DOMAIN}` |
 | `DOMAIN` | Your domain name (used by Caddy for TLS) |
-| `BITTERY_RELEASE` | Exact release tag used by both the server and web images |
+| `BITTERY_RELEASE` | Release of the server and the web app. [Change it](/docs/self-hosting/updating) with `./bittery update` |
 
 <Callout type="danger">
-Never reuse `JWT_SECRET` across instances or commit it to version control. Rotating this secret will invalidate all active sessions.
+Never reuse `JWT_SECRET` across instances or commit it to version control. Rotating it ends account recoveries and uploads that are under way. Sessions stay valid.
 </Callout>
 
 ## Transport security
@@ -34,17 +37,12 @@ are managed outside Bittery.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `BITTERY_MODE` | `self-hosted` | Operating mode. Use `self-hosted` for self-hosted deployments |
-| `BITTERY_CLOUD_PUBLIC_SIGNUP` | `true` | Cloud-only flag. Set `false` on hosted Bittery Cloud to make signup invite-only |
-| `BITTERY_CLOUD_BILLING_ENABLED` | `true` | Cloud-only flag. Set `false` on hosted Bittery Cloud to disable Stripe billing |
 | `BITTERY_ALLOW_INSECURE_HTTP` | `false` | Advertise operator permission for non-loopback HTTP. Each client account must still confirm before sending credentials |
 | `CORS_ORIGIN` | `https://${DOMAIN}` | Comma-separated list of allowed origins for API requests |
 | `REQUEST_TIMEOUT_SECONDS` | `30` | Maximum duration for ordinary HTTP requests. The long-lived sync event stream is exempt |
 | `DATABASE_MAX_CONNECTIONS` | `5` | Maximum Postgres connections per server instance. Required when `NODE_ENV=production` |
 | `DATABASE_ACQUIRE_TIMEOUT_SECONDS` | `5` | Maximum wait for a Postgres pool connection before failing the request |
-| `TRUST_PROXY_MODE` | `none` | How to read client IPs. Options: `none`, `cloudflare`, `forwarded`. See the warning under [Rate limiting](#rate-limiting) |
-| `PORT` | `3000` | Port the API server listens on |
-| `MIGRATIONS_FOLDER` | `/app/migrations` | Path to SQL migration files |
+| `TRUST_PROXY_MODE` | `forwarded` | How to read client IPs. Options: `none`, `cloudflare`, `forwarded`. Without Docker Compose the default is `none`. See the warning under [Rate limiting](#rate-limiting) |
 
 Size `DATABASE_MAX_CONNECTIONS` per server instance, not for the deployment as a whole. For a
 managed database such as Railway Postgres, start with
@@ -53,10 +51,42 @@ number to the concurrency the instance can actually use. Leave several connectio
 migrations and operator access, and verify that all replica pools together stay below the provider's
 limit.
 
+## Email
+
+Bittery sends email for five things: the code to recover an account, the code to open a share link that
+is limited to certain addresses, the code for a new email address, the notice to the old one, and the notice after a recovery.
+Without these settings it sends none. Nobody can then recover an account with a code or limit a share
+link to addresses, and an email address changes without a code.
+
+Any provider works that offers SMTP. Copy the values from its settings page:
+
+```bash
+SMTP_HOST=smtp.example.com
+SMTP_PORT=587
+SMTP_USERNAME=bittery@example.com
+SMTP_PASSWORD='your-smtp-password'
+MAIL_FROM="Bittery <bittery@example.com>"
+```
+
+Single quotes keep a `$` in the password as it is.
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `SMTP_HOST` | — | Name of the mail server. Required for email |
+| `SMTP_PORT` | `587` | Port of the mail server. `465` uses TLS from the start, and every other port has to switch to TLS (STARTTLS) before anything is sent |
+| `SMTP_USERNAME` | — | User name. Leave it out together with the password if the mail server knows your server by its address |
+| `SMTP_PASSWORD` | — | Password. Many providers want an app password or an API key here |
+| `MAIL_FROM` | — | Sender, as an address or as `Name <address>`. Required for email. Your provider has to allow it |
+| `SMTP_TLS` | — | Only `none` is possible. It sends everything unencrypted, including the password and the codes. Use it only for a mail server in the same private network |
+
+The server does not start with only half of these settings. Restart it after a change, then open
+**Administration** in the web app and choose **Send a test email**. It goes to your own address, and the page
+says what is wrong if it fails.
+
 ## Rate limiting
 
 The per-IP limits key on the client address resolved via `TRUST_PROXY_MODE`. With
-the default `none`, that is the TCP peer address, which a caller cannot forge.
+`none`, that is the TCP peer address, which a caller cannot forge.
 
 Only set `cloudflare` or `forwarded` if the server is genuinely behind a proxy
 that **overwrites** `CF-Connecting-IP` / `X-Forwarded-For` on every request. If
@@ -65,10 +95,11 @@ rotating them hands out a fresh per-IP budget per request, defeating the limits
 below. Conversely, leaving it at `none` behind a proxy makes every request appear
 to come from the proxy, collapsing all clients onto one shared budget.
 
+The included Compose file sets `forwarded`: its server is only reachable through Caddy, and Caddy
+replaces the header.
+
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `RATE_LIMIT_ADAPTER` | `auto` | Rate limiter backend: `auto`, `postgres`, or `redis`. `auto` uses Redis when `RATE_LIMIT_REDIS_URL` is set, otherwise Postgres. `redis` requires `RATE_LIMIT_REDIS_URL` (fails at startup if unset). There is no in-memory backend |
-| `RATE_LIMIT_REDIS_URL` | — | Redis/Valkey URL for the Redis rate-limiting backend |
 | `SHARE_LINK_DAILY_LIMIT` | `50` | Maximum shared links a user can create per fixed 24-hour window |
 
 ### Tuning limits
@@ -77,63 +108,42 @@ Override the maximum request counts below. The time windows are fixed in code; o
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `RATE_LIMIT_LOGIN_IP` | `20` | Login attempts per 15 minutes per IP |
-| `RATE_LIMIT_LOGIN_EMAIL` | `10` | Login attempts per 15 minutes per email |
+| `RATE_LIMIT_LOGIN_IP` | `20` | Refused sign-ins per 15 minutes per IP. Ten times as many may be started |
+| `RATE_LIMIT_LOGIN_EMAIL` | `10` | Refused sign-ins per 15 minutes for one email from one IP |
 | `RATE_LIMIT_SIGNUP_IP` | `10` | Signups per hour per IP |
 | `RATE_LIMIT_SIGNUP_EMAIL` | `5` | Signups per hour per email |
-| `RATE_LIMIT_SIGNUP_VERIFY_REQUEST` | `5` | Signup verification code requests per hour, counted independently per email and per IP |
-| `RATE_LIMIT_SIGNUP_VERIFY_MAX` | `10` | Failed signup verification code guesses per email before lockout |
-| `RATE_LIMIT_SIGNUP_VERIFY_LOCK_MINUTES` | `15` | Signup verification lockout duration in minutes |
 | `RATE_LIMIT_RECOVERY_REQUEST` | `5` | Recovery requests per hour |
 | `RATE_LIMIT_RECOVERY_VERIFY_MAX` | `5` | Recovery verification attempts before lockout |
 | `RATE_LIMIT_RECOVERY_LOCK_MINUTES` | `15` | Recovery lockout duration in minutes |
 | `RATE_LIMIT_SHARE_EMAIL_VERIFY_MAX` | `5` | Failed share-link email verification attempts before lockout |
 | `RATE_LIMIT_SHARE_EMAIL_VERIFY_LOCK_MINUTES` | `15` | Share-link email verification lockout duration in minutes |
 | `RATE_LIMIT_AUTH_IP` | `30` | Requests per 15 minutes per IP for other auth endpoints |
-| `RATE_LIMIT_ACCOUNT_MUTATION` | `5` | Attempts per hour per user and operation for email, password, secret-key, and account-deletion mutations |
+| `RATE_LIMIT_ACCOUNT_MUTATION` | `5` | Attempts per hour per user and operation for email, password, secret-key, and account-deletion mutations, and for signing in the browser extension from the desktop app |
+| `RATE_LIMIT_KEY_ROTATION` | `100` | Started vault key replacements per hour per user. Removing a member starts one for each vault the person manages |
 | `RATE_LIMIT_DEVICE_REVOKE` | `10` | Session revocations per 15 minutes per authenticated device |
 | `RATE_LIMIT_DEVICE_RENAME` | `30` | Session renames per 15 minutes per authenticated device |
 
-<Callout type="info">
-`RATE_LIMIT_SIGNUP_VERIFY_MAX` counts failed guesses against the email address, not against a single code, and **requesting a new verification code does not reset it**. That is deliberate: the per-code counter in the database does reset with every new code, so without this an attacker could buy a fresh set of guesses just by asking for another email. The count clears only on a successful verification or once the `RATE_LIMIT_SIGNUP_VERIFY_LOCK_MINUTES` lockout has elapsed — a locked-out user has to wait the window out, and sending themselves another code will not help.
-</Callout>
-
 ## Object storage (S3-compatible)
 
-Required only if you enable the `storage` profile for file attachments.
+Required for attachments and images. Browsers and apps upload and download directly, so the endpoint
+must be a URL they can reach, not an address inside the Docker network. See
+[File storage](/docs/self-hosting/docker-compose#file-storage) for the bundled service and for
+external providers.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `BITTERY_STORAGE_ENDPOINT` | — | S3 endpoint URL (e.g. `http://minio:9000`) |
-| `BITTERY_STORAGE_BUCKET` | — | S3 bucket name |
+| `BITTERY_STORAGE_ENDPOINT` | — | S3 endpoint URL that clients can reach. `https://<your domain>` for the bundled storage |
+| `BITTERY_STORAGE_BUCKET` | — | S3 bucket name. `bittery-storage` for the bundled storage |
 | `BITTERY_STORAGE_ACCESS_KEY_ID` | — | S3 access key |
 | `BITTERY_STORAGE_SECRET_ACCESS_KEY` | — | S3 secret key |
 | `BITTERY_STORAGE_REGION` | `auto` | S3 region |
-| `BITTERY_STORAGE_CDN_URL` | — | Public CDN URL for uploaded files |
-
-## Cache (Redis / Valkey)
-
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `REDIS_URL` | — | Redis/Valkey connection URL for pub/sub and caching |
+| `BITTERY_STORAGE_URL_STYLE` | `path` | `virtual` when the bucket is a subdomain of the endpoint, as `bucket.s3.example.com` |
+| `BITTERY_STORAGE_CDN_URL` | — | Public base URL for team and vault images. `https://<your domain>/cdn` lets the server deliver them |
 
 ## Built-in PostgreSQL
 
-These apply when using the `builtin-db` profile:
+With `builtin-db` in `COMPOSE_PROFILES`, the database runs beside the server:
 
 | Variable | Description |
 |----------|-------------|
-| `DB_PASSWORD` | Password for the built-in PostgreSQL instance |
-| `POSTGRES_DB` | Database name (default: `bittery`) |
-| `POSTGRES_USER` | Database user (default: `bittery`) |
-
-## Web app (build-time only)
-
-| Variable | Description |
-|----------|-------------|
-| `VITE_SERVER_URL` | API server URL. Inlined at build time by Vite |
-| `VITE_BILLING_MARKETING_ENABLED` | Marketing-site flag for hosted pricing and billing documentation. Defaults to disabled |
-
-<Callout type="info">
-Since `VITE_SERVER_URL` is inlined at build time, changing it requires rebuilding the web image. For Docker Compose deployments with Caddy, the web app and server share the same domain, so this is not needed.
-</Callout>
+| `DB_PASSWORD` | Password of the built-in database. It counts when the database starts for the first time. An external database does not need it |

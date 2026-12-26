@@ -1,0 +1,445 @@
+import { readFileSync } from "node:fs";
+import type { BrowserContext, Page, Request } from "@playwright/test";
+import { nanoid } from "nanoid";
+import {
+	expect,
+	generateTestUser,
+	signIn,
+	signUp,
+	test,
+} from "../fixtures/auth";
+import { runE2eSql, sqlString } from "../fixtures/e2e-database";
+import { uiText } from "../fixtures/messages";
+import {
+	appShell,
+	createItem,
+	detailRow,
+	expectAllSent,
+	gotoRoute,
+	itemCard,
+	itemRow,
+	openItem,
+	openVault,
+	unlock,
+	VAULT_READY_TIMEOUT_MS,
+} from "../fixtures/vault";
+
+const TEST_BUDGET_MS = 480_000;
+
+type StoredHead = { accountId: string; mark: string; payload: string };
+type StoredRow = {
+	accountId: string;
+	kind: "vault" | "item" | "operation";
+	id: string;
+	payload: string;
+};
+type ReplicaContents = { heads: StoredHead[]; rows: StoredRow[] };
+type RuntimeObservationCommand = {
+	type: "observe" | "unobserve";
+	observationId: string;
+	requestJson?: string;
+};
+type TransportRecord = { method: string; pathname: string };
+
+const SERVER_DIAGNOSTIC_LOG = new URL(
+	"../../../../node_modules/.cache/e2e-tmp/api.log",
+	import.meta.url,
+);
+
+async function databaseContents(
+	page: Page,
+	databaseName: string,
+): Promise<Record<string, unknown[]> | null> {
+	return page.evaluate(async (name) => {
+		const databases = await indexedDB.databases();
+		if (!databases.some((database) => database.name === name)) return null;
+		const database = await new Promise<IDBDatabase>((resolve, reject) => {
+			const request = indexedDB.open(name);
+			request.onsuccess = () => resolve(request.result);
+			request.onerror = () => reject(request.error);
+		});
+		try {
+			const stores = [...database.objectStoreNames];
+			const transaction = database.transaction(stores, "readonly");
+			const entries = await Promise.all(
+				stores.map(
+					(storeName) =>
+						new Promise<[string, unknown[]]>((resolve, reject) => {
+							const request = transaction.objectStore(storeName).getAll();
+							request.onsuccess = () =>
+								resolve([storeName, request.result as unknown[]]);
+							request.onerror = () => reject(request.error);
+						}),
+				),
+			);
+			return Object.fromEntries(entries);
+		} finally {
+			database.close();
+		}
+	}, databaseName);
+}
+
+async function installRuntimeObservationProbe(
+	context: BrowserContext,
+): Promise<void> {
+	await context.addInitScript(() => {
+		const scope = globalThis as typeof globalThis & {
+			__ticket36RuntimeCommands?: Array<{
+				type: "observe" | "unobserve";
+				observationId: string;
+				requestJson?: string;
+			}>;
+		};
+		scope.__ticket36RuntimeCommands = [];
+		const originalPostMessage = Worker.prototype.postMessage;
+		Worker.prototype.postMessage = function postMessage(
+			this: Worker,
+			message: unknown,
+			...rest: unknown[]
+		) {
+			if (typeof message === "object" && message !== null) {
+				const envelope = message as {
+					type?: unknown;
+					payload?: unknown;
+				};
+				if (
+					envelope.type === "request" &&
+					typeof envelope.payload === "object" &&
+					envelope.payload !== null
+				) {
+					const payload = envelope.payload as {
+						type?: unknown;
+						observationId?: unknown;
+						requestJson?: unknown;
+					};
+					if (
+						(payload.type === "observe" || payload.type === "unobserve") &&
+						typeof payload.observationId === "string"
+					) {
+						scope.__ticket36RuntimeCommands?.push({
+							type: payload.type,
+							observationId: payload.observationId,
+							...(typeof payload.requestJson === "string"
+								? { requestJson: payload.requestJson }
+								: {}),
+						});
+					}
+				}
+			}
+			return Reflect.apply(originalPostMessage, this, [message, ...rest]);
+		} as typeof Worker.prototype.postMessage;
+	});
+}
+
+async function runtimeObservationCommands(
+	page: Page,
+): Promise<RuntimeObservationCommand[]> {
+	return page.evaluate(
+		() =>
+			(
+				globalThis as typeof globalThis & {
+					__ticket36RuntimeCommands?: RuntimeObservationCommand[];
+				}
+			).__ticket36RuntimeCommands ?? [],
+	);
+}
+
+function observesItemsFor(
+	command: RuntimeObservationCommand,
+	accountId: string,
+): boolean {
+	if (command.type !== "observe" || command.requestJson === undefined) {
+		return false;
+	}
+	try {
+		const request = JSON.parse(command.requestJson) as {
+			type?: unknown;
+			accountId?: unknown;
+		};
+		return request.type === "items" && request.accountId === accountId;
+	} catch {
+		return false;
+	}
+}
+
+async function replicaContents(page: Page): Promise<ReplicaContents> {
+	const contents = await databaseContents(page, "bittery_replica");
+	if (contents === null)
+		throw new Error("The Runtime Replica database is absent.");
+	return contents as ReplicaContents;
+}
+
+function explicitReplicaAccount(contents: ReplicaContents): string {
+	expect(contents.heads).toHaveLength(1);
+	const accountId = contents.heads[0]?.accountId;
+	expect(accountId).toBeTruthy();
+	for (const row of contents.rows)
+		expect(row.accountId, `${row.kind}/${row.id}`).toBe(accountId);
+	return accountId ?? "";
+}
+
+function storedItem(
+	contents: ReplicaContents,
+	itemId: string,
+): { row: StoredRow; payload: Record<string, unknown> } | null {
+	const row = contents.rows.find(
+		(row) => row.kind === "item" && row.id === itemId,
+	);
+	return row ? { row, payload: JSON.parse(row.payload) } : null;
+}
+
+async function installTransportControl(context: BrowserContext): Promise<{
+	disconnect: () => void;
+	/** The requests that the Server has not answered yet. */
+	waitingForAnswer: () => string[];
+	/** After a page is closed: nobody hears any more what became of its requests. */
+	forgetWaiting: () => void;
+	attemptedAfterDisconnect: TransportRecord[];
+	responsesAfterDisconnect: TransportRecord[];
+}> {
+	let disconnected = false;
+	const attemptedAfterDisconnect: TransportRecord[] = [];
+	const responsesAfterDisconnect: TransportRecord[] = [];
+
+	const waiting = new Set<Request>();
+	context.on("request", (request) => {
+		if (request.url().includes("/api/v1/")) waiting.add(request);
+	});
+	const isOver = (request: Request) => waiting.delete(request);
+	context.on("requestfinished", isOver);
+	context.on("requestfailed", isOver);
+	context.on("response", (response) => {
+		if (disconnected && response.url().includes("/api/v1/")) {
+			responsesAfterDisconnect.push({
+				method: response.request().method(),
+				pathname: new URL(response.url()).pathname,
+			});
+		}
+	});
+	// Ticket 30 owns held-SSE reconnect and backoff. Online ceremonies receive one
+	// deterministic finite hint; after disconnection the later general route aborts it.
+	await context.route("**/api/v1/sync/events", (route) =>
+		route.fulfill({
+			status: 200,
+			contentType: "text/event-stream",
+			body: "event: ping\ndata: {}\n\n",
+		}),
+	);
+	await context.route("**/api/v1/**", async (route) => {
+		if (!disconnected) {
+			await route.fallback();
+			return;
+		}
+		attemptedAfterDisconnect.push({
+			method: route.request().method(),
+			pathname: new URL(route.request().url()).pathname,
+		});
+		await route.abort("internetdisconnected");
+	});
+
+	return {
+		disconnect: () => {
+			disconnected = true;
+		},
+		waitingForAnswer: () =>
+			[...waiting].map((request) => `${request.method()} ${request.url()}`),
+		forgetWaiting: () => waiting.clear(),
+		attemptedAfterDisconnect,
+		responsesAfterDisconnect,
+	};
+}
+
+test("a replaced Runtime renders bootstrapped encrypted authority after transport disconnection", async ({
+	browser,
+}) => {
+	test.setTimeout(TEST_BUDGET_MS);
+
+	const suffix = nanoid(6);
+	const title = `Offline authority ${suffix}`;
+	const plaintextMarker = `PLAINTEXT-OFFLINE-AUTHORITY-${suffix}`;
+	const consoleMessages: string[] = [];
+	const seedContext = await browser.newContext();
+	const authorityContext = await browser.newContext();
+	await installRuntimeObservationProbe(authorityContext);
+	await installTransportControl(seedContext);
+	const authorityTransport = await installTransportControl(authorityContext);
+
+	try {
+		const seedPage = await seedContext.newPage();
+		seedPage.on("console", (message) => consoleMessages.push(message.text()));
+		const user = await signUp(seedPage, generateTestUser());
+		const vaultId = runE2eSql(`
+			SELECT vault.id
+			FROM vault
+			JOIN "user" ON "user".id = vault.created_by_id
+			WHERE "user".email = '${sqlString(user.email)}' AND vault.type = 'personal'
+			LIMIT 1;
+		`)
+			.split("\n")
+			.find((line) => /^[0-9a-f-]{36}$/.test(line.trim()))
+			?.trim();
+		if (!vaultId) throw new Error("Signup did not create a personal Vault.");
+
+		await openVault(seedPage, vaultId);
+		const itemId = await createItem(seedPage, "login", async (sheet) => {
+			await sheet.locator("#title").fill(title);
+			await sheet.locator("#username").fill(plaintextMarker);
+			await sheet.locator("#password").fill(`Password-${suffix}!`);
+		});
+		await expectAllSent(seedPage);
+		await expect
+			.poll(
+				async () =>
+					storedItem(await replicaContents(seedPage), itemId) !== null,
+				{ timeout: 120_000 },
+			)
+			.toBe(true);
+		// A fresh browser profile can only learn the Runtime-created Item through the
+		// bounded Rust Bootstrap. It does not have the seed profile's Replica.
+		let page = await authorityContext.newPage();
+		page.on("console", (message) => consoleMessages.push(message.text()));
+		await signIn(page, user);
+		await openVault(page, vaultId);
+		await expect(itemRow(page, title)).toBeVisible({
+			timeout: VAULT_READY_TIMEOUT_MS,
+		});
+		await expect
+			.poll(
+				async () => storedItem(await replicaContents(page), itemId) !== null,
+				{ timeout: VAULT_READY_TIMEOUT_MS },
+			)
+			.toBe(true);
+
+		const bootstrappedReplica = await replicaContents(page);
+		const accountId = explicitReplicaAccount(bootstrappedReplica);
+		const bootstrappedAuthority = storedItem(bootstrappedReplica, itemId);
+		expect(bootstrappedAuthority).not.toBeNull();
+		expect(
+			JSON.parse(bootstrappedReplica.heads[0]?.payload ?? "{}"),
+		).toMatchObject({ needsRefresh: false });
+		expect(bootstrappedAuthority?.payload).toMatchObject({
+			id: itemId,
+			vaultId,
+			category: "login",
+			version: 1,
+		});
+		expect(bootstrappedAuthority?.row.accountId).toBe(accountId);
+		expect(bootstrappedAuthority?.row.id).toBe(itemId);
+		expect(bootstrappedAuthority?.row.payload).not.toContain(plaintextMarker);
+		expect(JSON.stringify(bootstrappedReplica)).not.toContain(plaintextMarker);
+
+		const initialWorkers = page
+			.workers()
+			.filter((worker) => worker.url().includes("runtime.worker"));
+		expect(initialWorkers).toHaveLength(1);
+		const initialWorker = initialWorkers[0];
+		if (!initialWorker) throw new Error("The Runtime Worker was not running.");
+		const initialWorkerClosed = new Promise<void>((resolve) =>
+			initialWorker.once("close", () => resolve()),
+		);
+		await page.close();
+		await initialWorkerClosed;
+		authorityTransport.forgetWaiting();
+
+		// A new Page replaces both the browser document process and its dedicated
+		// Runtime Worker while preserving only this browser profile's durable stores.
+		page = await authorityContext.newPage();
+		page.on("console", (message) => consoleMessages.push(message.text()));
+		await page.goto("/vaults");
+		await expect(page.getByTestId("unlock-form")).toBeVisible({
+			timeout: VAULT_READY_TIMEOUT_MS,
+		});
+		const replacementWorkers = page
+			.workers()
+			.filter((worker) => worker.url().includes("runtime.worker"));
+		expect(replacementWorkers).toHaveLength(1);
+		const replacementWorker = replacementWorkers[0];
+		expect(replacementWorker).not.toBe(initialWorker);
+		const lockedReplica = await replicaContents(page);
+		expect(explicitReplicaAccount(lockedReplica)).toBe(accountId);
+		expect(storedItem(lockedReplica, itemId)?.row.payload).toBe(
+			bootstrappedAuthority?.row.payload,
+		);
+
+		await unlock(page, user.password);
+		await page.waitForURL("**/vaults", { timeout: 120_000 });
+		await expect(appShell(page)).toBeVisible({
+			timeout: VAULT_READY_TIMEOUT_MS,
+		});
+		let firstItemsObservationId: string | undefined;
+		await expect
+			.poll(async () => {
+				const commands = await runtimeObservationCommands(page);
+				firstItemsObservationId = commands.find((command) =>
+					observesItemsFor(command, accountId),
+				)?.observationId;
+				return firstItemsObservationId;
+			})
+			.toBeTruthy();
+		if (firstItemsObservationId === undefined) {
+			throw new Error("The first Items observation did not reach the Worker.");
+		}
+
+		// The frame reads the Items on every page, so the one observation lives on. Without a network
+		// it has to fill a page that was never open before.
+		await gotoRoute(page, "/team", page.getByTestId("person-row").first());
+		await expect.poll(() => authorityTransport.waitingForAnswer()).toEqual([]);
+		authorityTransport.disconnect();
+		await openVault(page, vaultId);
+		await expect(itemRow(page, title)).toBeVisible({
+			timeout: VAULT_READY_TIMEOUT_MS,
+		});
+		await openItem(page, title);
+		await expect(
+			detailRow(itemCard(page), uiText("item_step_username")),
+		).toContainText(plaintextMarker);
+
+		const offlineReplica = await replicaContents(page);
+		expect(explicitReplicaAccount(offlineReplica)).toBe(accountId);
+		expect(storedItem(offlineReplica, itemId)?.row.payload).toBe(
+			bootstrappedAuthority?.row.payload,
+		);
+		expect(JSON.stringify(offlineReplica)).not.toContain(plaintextMarker);
+
+		const observationCommands = await runtimeObservationCommands(page);
+		const itemObserves = observationCommands.filter((command) =>
+			observesItemsFor(command, accountId),
+		);
+		expect(itemObserves.map((command) => command.observationId)).toEqual([
+			firstItemsObservationId,
+		]);
+		const offlineReadPaths = new Set([
+			"/api/v1/sync/bootstrap",
+			"/api/v1/sync/changes",
+			`/api/v1/items/${itemId}`,
+		]);
+		test.info().annotations.push({
+			type: "post-disconnect-api-attempts",
+			description: JSON.stringify(authorityTransport.attemptedAfterDisconnect),
+		});
+		expect(
+			authorityTransport.responsesAfterDisconnect.filter((record) =>
+				offlineReadPaths.has(record.pathname),
+			),
+		).toEqual([]);
+		// Attempts are deliberately not constrained here: ticket 30 decides catch-up and
+		// held-SSE reconnect/backoff. The catch-all still aborts them, and this proves no
+		// Bootstrap, changes, exact Item GET, SSE, or other API response supplied the Item.
+		expect(authorityTransport.responsesAfterDisconnect).toEqual([]);
+		expect(consoleMessages.join("\n")).not.toContain(plaintextMarker);
+		expect(readFileSync(SERVER_DIAGNOSTIC_LOG, "utf8")).not.toContain(
+			plaintextMarker,
+		);
+		const serverFacts = JSON.parse(
+			runE2eSql(`
+				SELECT json_build_object(
+					'items', (SELECT count(*) FROM item WHERE id = '${sqlString(itemId)}'),
+					'plaintext', (SELECT count(*) FROM item WHERE id = '${sqlString(itemId)}' AND encrypted_data LIKE '%${sqlString(plaintextMarker)}%')
+				)::text;
+			`).match(/\{.*\}/s)?.[0] ?? "{}",
+		);
+		expect(serverFacts).toEqual({ items: 1, plaintext: 0 });
+	} finally {
+		await Promise.all([seedContext.close(), authorityContext.close()]);
+	}
+});

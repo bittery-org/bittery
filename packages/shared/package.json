@@ -7,43 +7,27 @@
 		"test": "bun test src/__tests__"
 	},
 	"exports": {
-		"./billing": "./src/billing.ts",
 		"./credit-card": "./src/credit-card.ts",
-		"./device-setup": "./src/device-setup.ts",
-		"./password": "./src/password.ts",
 		"./password-analysis": "./src/password-analysis.ts",
 		"./favicon": "./src/favicon.ts",
 		"./identity": "./src/identity.ts",
-		"./api": "./src/api.ts",
 		"./api-client-factory": "./src/api-client-factory.ts",
 		"./api-query": "./src/api-query.ts",
-		"./api-session-refresh": "./src/api-session-refresh.ts",
 		"./totp": "./src/totp.ts",
-		"./crypto": "./src/crypto.ts",
-		"./kdf-policy": "./src/kdf-policy.ts",
+		"./server-address": "./src/server-address.ts",
 		"./server-url": "./src/server-url.ts",
 		"./server-transport-policy": "./src/server-transport-policy.ts",
-		"./session-refresh": "./src/session-refresh.ts",
 		"./types": "./src/types.ts",
-		"./pricing": "./src/pricing.ts",
-		"./releases": "./src/releases.ts",
-		"./vault-mapping": "./src/vault-mapping.ts",
-		"./item-mapping": "./src/item-mapping.ts",
-		"./testing/item-fixtures": "./src/testing/item-fixtures.ts"
+		"./releases": "./src/releases.ts"
 	},
 	"dependencies": {
 		"@bittery/api-contract": "workspace:*",
-		"@bittery/crypto-port": "workspace:*",
 		"@bittery/types": "workspace:*",
-		"@tanstack/react-query": "^5.101.4"
+		"zxcvbn": "^4.4.2"
 	},
 	"devDependencies": {
 		"@bittery/config": "workspace:*",
-		"@types/react": "catalog:",
-		"react": "catalog:",
-		"typescript": "^5.7.2"
-	},
-	"peerDependencies": {
-		"react": "^18.0.0 || ^19.0.0"
+		"@types/zxcvbn": "^4.4.5",
+		"typescript": "catalog:"
 	}
 }

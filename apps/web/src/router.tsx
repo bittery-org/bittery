@@ -1,159 +1,23 @@
-import {
-	isApiTransportError,
-	isUnauthorizedApiError,
-} from "@bittery/api-contract";
-import { m } from "@bittery/i18n/paraglide/messages";
-import { ApiProvider } from "@bittery/shared/api";
-import { createSessionRefreshingApiClient } from "@bittery/shared/api-session-refresh";
-import { getOrCreateClientId } from "@bittery/sync";
-import { toast } from "@bittery/ui";
+// First, before anything reads the address bar.
+import "./lib/door";
+import { AppProviders, createQueryClient, routerOptions } from "@bittery/app";
 import { createRouter as createTanStackRouter } from "@tanstack/react-router";
-import { PendingLoader } from "./components/loader";
-import { getServerUrl } from "./lib/auth-server";
-import { forgetActiveSession, initializeStorage, storage } from "./lib/storage";
+import { runtimeClient } from "./lib/runtime";
+import { routeTree } from "./routeTree.gen";
 import "./index.css";
 
-import {
-	MutationCache,
-	QueryCache,
-	QueryClient,
-	QueryClientProvider,
-} from "@tanstack/react-query";
-import { AccountRuntimeProvider } from "./providers/account-runtime-provider";
-import { I18nProvider } from "./providers/i18n-provider";
-import { WebPlatformProvider } from "./providers/platform-provider";
-import { SyncProvider } from "./providers/sync-provider";
-import { routeTree } from "./routeTree.gen";
-
-let isHandlingAuthError = false;
-
-function handleUnauthorizedError() {
-	if (isHandlingAuthError) return;
-
-	// Don't handle unauthorized errors on public routes — avoids infinite reload loop
-	// when sync or other background queries fire without a valid token
-	if (window.location.pathname === "/login") return;
-
-	isHandlingAuthError = true;
-
-	queryClient.clear();
-
-	// An expired session is a sign-out, so the quick-unlock offer in `session_data` goes too.
-	forgetActiveSession()
-		.then(() => {
-			toast.error(m.toast_auth_session_expired());
-			window.location.href = "/login";
-		})
-		// Without this reset one rejection pins the latch and every later 401 is dropped.
-		.catch(() => {
-			isHandlingAuthError = false;
-		});
-}
-
-export const queryClient = new QueryClient({
-	queryCache: new QueryCache({
-		onError: (error) => {
-			if (isUnauthorizedApiError(error)) {
-				handleUnauthorizedError();
-				return;
-			}
-			// An answered request carries the API's own problem detail, which is
-			// written to be read. A request that never arrived carries nothing but
-			// the engine's rejection, so the app supplies the copy instead.
-			const message = isApiTransportError(error)
-				? m.toast_api_unreachable()
-				: error.message;
-			toast.error(message, {
-				action: {
-					label: "retry",
-					onClick: () => {
-						queryClient.invalidateQueries();
-					},
-				},
-			});
-		},
-	}),
-	mutationCache: new MutationCache({
-		onError: (error) => {
-			if (isUnauthorizedApiError(error)) {
-				handleUnauthorizedError();
-			}
-		},
-	}),
-	defaultOptions: { queries: { staleTime: 60 * 1000 } },
-});
-
-async function getSyncClientIdHeader(): Promise<string | null> {
-	if (typeof window === "undefined") {
-		return null;
-	}
-
-	try {
-		return getOrCreateClientId(window.sessionStorage);
-	} catch {
-		return null;
-	}
-}
-
-async function getApiClientId(): Promise<string> {
-	return (await getSyncClientIdHeader()) ?? crypto.randomUUID();
-}
-
-const apiClient = createSessionRefreshingApiClient({
-	defaultServerUrl: getServerUrl(),
-	getAccountSnapshot: async (originAccountId) => {
-		await initializeStorage();
-		const accountId = originAccountId ?? (await storage.getActiveAccount());
-		if (!accountId) return null;
-		const [token, sessionData, serverUrl, account] = await Promise.all([
-			storage.getAuthToken(accountId),
-			storage.getStoredSessionData(accountId),
-			storage.getServerUrl(accountId),
-			storage.getAccountMetadata(accountId),
-		]);
-		return {
-			accountId,
-			serverUrl: serverUrl ?? getServerUrl(),
-			token,
-			issuedAt: sessionData?.createdAt ?? null,
-			expiresAt: sessionData?.serverExpiresAt ?? sessionData?.expiresAt ?? null,
-			insecureTransportConfirmed: account?.insecureTransportConfirmed === true,
-		};
-	},
-	storeRefreshedSession: async (snapshot, { token, sessionId, expiresAt }) => {
-		await storage.storeAuthToken(token, snapshot.accountId);
-		await storage.updateStoredSessionMetadata(snapshot.accountId, {
-			sessionId,
-			expiresAt,
-		});
-	},
-	getClientId: getApiClientId,
-	clientPlatform: "web",
-	clientVersion: import.meta.env.VITE_APP_VERSION ?? "0.0.0",
-});
+export const queryClient = createQueryClient();
 
 export const getRouter = () => {
 	const router = createTanStackRouter({
+		...routerOptions,
 		routeTree,
-		scrollRestoration: true,
-		scrollToTopSelectors: ["#auth-scroll-area", "#app-scroll-area"],
-		defaultPreloadStaleTime: 0,
-		defaultPendingMinMs: 350,
-		context: { api: apiClient, queryClient },
-		defaultPendingComponent: PendingLoader,
+		context: { queryClient },
 		defaultNotFoundComponent: () => <div>Not Found</div>,
 		Wrap: ({ children }) => (
-			<I18nProvider>
-				<QueryClientProvider client={queryClient}>
-					<ApiProvider apiClient={apiClient}>
-						<AccountRuntimeProvider queryClient={queryClient}>
-							<SyncProvider queryClient={queryClient}>
-								<WebPlatformProvider>{children}</WebPlatformProvider>
-							</SyncProvider>
-						</AccountRuntimeProvider>
-					</ApiProvider>
-				</QueryClientProvider>
-			</I18nProvider>
+			<AppProviders queryClient={queryClient} runtimeClient={runtimeClient}>
+				{children}
+			</AppProviders>
 		),
 	});
 	return router;

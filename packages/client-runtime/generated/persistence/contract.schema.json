@@ -1,0 +1,296 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ReplicaPersistenceContract",
+  "type": "object",
+  "properties": {
+    "request": {
+      "$ref": "#/$defs/ReplicaPersistenceRequest"
+    },
+    "response": {
+      "$ref": "#/$defs/ReplicaPersistenceResponse"
+    }
+  },
+  "required": [
+    "request",
+    "response"
+  ],
+  "$defs": {
+    "ReplicaCommit": {
+      "type": "object",
+      "properties": {
+        "accountId": {
+          "type": "string"
+        },
+        "delete": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RowKey"
+          }
+        },
+        "expectedMark": {
+          "description": "`null` expects that the Account has no head yet.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "head": {
+          "$ref": "#/$defs/StoredHead"
+        },
+        "put": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/StoredRow"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "accountId",
+        "expectedMark",
+        "head",
+        "put",
+        "delete"
+      ]
+    },
+    "ReplicaPersistenceRequest": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "load"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId"
+          ]
+        },
+        {
+          "description": "The head alone, to see whether anything changed.",
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "loadHead"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "commit": {
+              "$ref": "#/$defs/ReplicaCommit"
+            },
+            "type": {
+              "type": "string",
+              "const": "commit"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "commit"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "deleteAccount"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "wipeDevice"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        }
+      ]
+    },
+    "ReplicaPersistenceResponse": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "head": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/StoredHead"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "rows": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/StoredRow"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "loaded"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "head",
+            "rows"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "head": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/StoredHead"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": {
+              "type": "string",
+              "const": "loadedHead"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "head"
+          ]
+        },
+        {
+          "description": "`applied` is false when somebody else changed the Account since the expected mark.",
+          "type": "object",
+          "properties": {
+            "applied": {
+              "type": "boolean"
+            },
+            "type": {
+              "type": "string",
+              "const": "committed"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "applied"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "deleted"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        }
+      ]
+    },
+    "RowKey": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/RowKind"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "id"
+      ]
+    },
+    "RowKind": {
+      "type": "string",
+      "enum": [
+        "vault",
+        "item",
+        "operation",
+        "deviceNotes"
+      ]
+    },
+    "StoredHead": {
+      "description": "The mark changes with every commit. Whoever wants to write names the one they have seen.",
+      "type": "object",
+      "properties": {
+        "mark": {
+          "type": "string"
+        },
+        "payload": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "mark",
+        "payload"
+      ]
+    },
+    "StoredRow": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/RowKind"
+        },
+        "payload": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "id",
+        "payload"
+      ]
+    }
+  },
+  "$id": "urn:bittery:client-runtime:persistence"
+}

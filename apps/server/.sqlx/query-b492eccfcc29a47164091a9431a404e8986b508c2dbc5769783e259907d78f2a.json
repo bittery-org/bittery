@@ -1,0 +1,44 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH current AS (\n               SELECT v.key_version, vk.encrypted_vault_key\n               FROM vault v JOIN vault_key vk ON vk.vault_id = v.id\n               WHERE v.id = $2 AND vk.user_id = $3\n           ), plan AS (\n               INSERT INTO vault_key_rotation_plan (id, vault_id, initiator_user_id, expected_key_version, idle_expires_at, absolute_expires_at)\n               SELECT $1, $2, $3, key_version, $4, $5 FROM current\n           ), records AS (\n           INSERT INTO vault_key_rotation_plan_record (plan_id, kind, entity_id, expected_version, input)\n           SELECT $1, 'member'::vault_key_rotation_manifest_kind, vk.user_id, current.key_version,\n                  json_build_object(\n                      'userId', vk.user_id,\n                      'publicKey', u.public_key,\n                      'role', vk.role,\n                      'ownWrappedKey', CASE WHEN vk.user_id = $3 THEN vk.encrypted_vault_key END\n                  )::text\n           FROM vault_key vk JOIN \"user\" u ON u.id = vk.user_id CROSS JOIN current\n           WHERE vk.vault_id = $2\n           UNION ALL\n           SELECT $1, 'item', i.id, i.version,\n                  json_build_object(\n                      'id', i.id,\n                      'vaultId', i.vault_id,\n                      'encryptedData', i.encrypted_data,\n                      'encryptionIv', i.encryption_iv,\n                      'encryptionAlgorithm', i.encryption_algorithm,\n                      'encryptionVersion', i.encryption_version,\n                      'encryptedByUserId', i.encrypted_by_user_id\n                  )::text\n           FROM item i WHERE i.vault_id = $2\n           UNION ALL\n           SELECT $1, 'attachment', a.id, a.envelope_version,\n                  json_build_object(\n                      'attachmentId', a.id,\n                      'vaultId', a.vault_id,\n                      'uploadedBy', a.uploaded_by,\n                      'encryptedAttachmentKey', a.encrypted_attachment_key,\n                      'attachmentKeyIv', a.attachment_key_iv,\n                      'attachmentKeyAlgorithm', a.attachment_key_algorithm,\n                      'envelopeVersion', a.envelope_version\n                  )::text\n           FROM item_attachment a WHERE a.vault_id = $2\n           )\n           SELECT key_version, encrypted_vault_key FROM current",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "key_version",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "vault",
+            "name": "key_version"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "encrypted_vault_key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "vault_key",
+            "name": "encrypted_vault_key"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "b492eccfcc29a47164091a9431a404e8986b508c2dbc5769783e259907d78f2a"
+}

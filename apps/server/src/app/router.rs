@@ -15,8 +15,10 @@ use tower_http::timeout::Timeout;
 
 use crate::{
     api_response_headers, catch_panic_layer, create_api_router, create_public_http_router,
-    domains::sync::SSE_EVENTS_PATH, edge_http_middleware, http_trace_layer,
-    request_context_middleware, AppState, EdgeHttpConfig,
+    domains::{
+        door::door_middleware, sync::SSE_EVENTS_PATH, vaults::travel_mode::travel_mode_middleware,
+    },
+    edge_http_middleware, http_trace_layer, request_context_middleware, AppState, EdgeHttpConfig,
 };
 
 pub fn create_app(state: AppState, edge_config: EdgeHttpConfig) -> Router {
@@ -25,9 +27,14 @@ pub fn create_app(state: AppState, edge_config: EdgeHttpConfig) -> Router {
         .route_layer(middleware::from_fn(api_response_headers))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
+            travel_mode_middleware,
+        ))
+        // Around the layer above, which needs the Session.
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
             request_context_middleware,
         ))
-        .with_state(state);
+        .with_state(state.clone());
 
     let routes = Router::new()
         .route("/", get(|| async { "OK" }))
@@ -36,7 +43,9 @@ pub fn create_app(state: AppState, edge_config: EdgeHttpConfig) -> Router {
             get(|| async { Json(json!({ "status": "ok" })) }),
         )
         .merge(public_http_routes)
-        .merge(api_routes);
+        .merge(api_routes)
+        // Around every route above and around paths that do not exist.
+        .layer(middleware::from_fn_with_state(state, door_middleware));
 
     apply_http_layers(routes, edge_config)
 }
@@ -91,10 +100,10 @@ mod tests {
 
     use super::{apply_http_layers, create_app};
     use crate::{
-        domains::sync::SSE_EVENTS_PATH,
+        domains::{door::DOOR_HEADER, sync::SSE_EVENTS_PATH},
         error::AppError,
         shared::rate_limit::{RateLimitOutcome, RateLimiter},
-        test_support::{acquire_env_lock_async, create_test_router, EnvVarGuard},
+        test_support::{create_test_router, TEST_DOOR_KEY},
         AppState, EdgeHttpConfig,
     };
 
@@ -165,8 +174,6 @@ mod tests {
 
     #[tokio::test]
     async fn test_support_matches_production_router_shape() {
-        let _env_lock = acquire_env_lock_async().await;
-        let _env = EnvVarGuard::set(&[("BITTERY_MODE", "cloud")]);
         let production = create_app(AppState::database_free_test(), EdgeHttpConfig::default());
         let test_support = create_test_router(AppState::database_free_test());
 
@@ -190,59 +197,25 @@ mod tests {
         assert_eq!(health.status, StatusCode::OK);
         assert_eq!(health.body, br#"{"status":"ok"}"#);
 
-        let api_meta = assert_matching_response(&production, &test_support, || {
-            Request::builder()
-                .uri("/api/meta")
-                .body(Body::empty())
-                .expect("API metadata request should build")
-        })
-        .await;
-        assert_eq!(api_meta.status, StatusCode::OK);
-        let metadata = serde_json::from_slice::<serde_json::Value>(&api_meta.body)
-            .expect("API metadata should be JSON");
-        assert_eq!(metadata["serverRelease"], env!("CARGO_PKG_VERSION"));
-        assert_eq!(metadata["api"]["supportedMajors"], json!([1]));
-        assert_eq!(metadata["api"]["preferredMajor"], json!(1));
-
         let api_v1 = assert_matching_response(&production, &test_support, || {
             Request::builder()
                 .uri("/api/v1")
+                .header(DOOR_HEADER, TEST_DOOR_KEY)
                 .body(Body::empty())
                 .expect("API v1 request should build")
         })
         .await;
         assert_eq!(api_v1.status, StatusCode::NOT_FOUND);
 
-        let legacy_sync = assert_matching_response(&production, &test_support, || {
-            Request::builder()
-                .uri("/sync/health")
-                .body(Body::empty())
-                .expect("sync request should build")
-        })
-        .await;
-        assert_eq!(legacy_sync.status, StatusCode::NOT_FOUND);
-
         let public = assert_matching_response(&production, &test_support, || {
             Request::builder()
-                .method("POST")
-                .uri("/waitlist")
-                .header(header::CONTENT_TYPE, "application/json")
-                .body(Body::from("{}"))
+                .uri("/cdn/teams/team/avatar.png")
+                .header(DOOR_HEADER, TEST_DOOR_KEY)
+                .body(Body::empty())
                 .expect("public request should build")
         })
         .await;
         assert_ne!(public.status, StatusCode::NOT_FOUND);
-
-        let legacy_rpc = assert_matching_response(&production, &test_support, || {
-            Request::builder()
-                .method("POST")
-                .uri("/rpc")
-                .header(header::CONTENT_TYPE, "text/plain")
-                .body(Body::from("{}"))
-                .expect("legacy route request should build")
-        })
-        .await;
-        assert_eq!(legacy_rpc.status, StatusCode::NOT_FOUND);
     }
 
     struct PanickingRateLimiter;
@@ -327,6 +300,10 @@ mod tests {
             panic!("rate limiter panic")
         }
 
+        async fn take_back(&self, _scope: &str, _key: &str) -> Result<(), AppError> {
+            unreachable!("the test request only checks a windowed limit")
+        }
+
         async fn record_failure(
             &self,
             _scope: &str,
@@ -348,9 +325,7 @@ mod tests {
 
     #[tokio::test(flavor = "current_thread")]
     async fn panic_responses_keep_edge_headers() {
-        let _env_lock = acquire_env_lock_async().await;
-        let _env = EnvVarGuard::set(&[("CORS_ORIGIN", "https://app.example.com")]);
-        let edge_config = crate::load_edge_http_config().expect("CORS config should load");
+        let edge_config = EdgeHttpConfig::default().with_allowed_origin("https://app.example.com");
         let pool = PgPoolOptions::new()
             .connect_lazy("postgres://postgres@localhost/bittery")
             .expect("lazy test pool should build");
@@ -362,6 +337,7 @@ mod tests {
                 Request::builder()
                     .method("POST")
                     .uri("/api/v1/auth/login-attempts")
+                    .header(DOOR_HEADER, TEST_DOOR_KEY)
                     .header(header::CONTENT_TYPE, "application/json")
                     .header(header::ORIGIN, "https://app.example.com")
                     .body(Body::from(

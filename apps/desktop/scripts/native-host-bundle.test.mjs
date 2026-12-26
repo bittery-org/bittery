@@ -14,7 +14,7 @@ const platformResources = [
 	["windows", "bittery-native-host.exe"],
 ];
 
-test("desktop bundles the native messaging host at the resource root", async () => {
+test("desktop bundles the native messaging host and all licences at the resource root", async () => {
 	for (const [platform, binaryName] of platformResources) {
 		const configPath = join(
 			desktopDir,
@@ -25,6 +25,7 @@ test("desktop bundles the native messaging host at the resource root", async () 
 
 		assert.deepEqual(config.bundle?.resources, {
 			[`target/bundle-resources/${binaryName}`]: binaryName,
+			"target/bundle-resources/licenses.txt": "licenses.txt",
 		});
 	}
 });
@@ -40,36 +41,28 @@ test("Windows releases only build the published NSIS installer", async () => {
 	assert.deepEqual(config.bundle?.targets, ["nsis"]);
 });
 
-test("desktop bundles module workers as ES modules", async () => {
-	const viteConfig = await readFile(join(desktopDir, "vite.config.ts"), "utf8");
-
-	assert.match(viteConfig, /worker:\s*\{\s*format:\s*"es",?\s*\}/);
-});
-
-test("the release workflow builds the native host before the desktop bundle", async () => {
+test("a release compiles everything before the secrets for signing are there", async () => {
 	const workflow = await readFile(
 		join(repositoryDir, ".github", "workflows", "release.yml"),
 		"utf8",
 	);
-	const nativeHostBuild = workflow.indexOf("name: Build desktop native host");
-	const desktopBundle = workflow.indexOf("name: Build desktop app");
+	const [compiles, signs, bundles] = [
+		"name: Build desktop app",
+		"name: Prepare signing for macOS",
+		"name: Bundle desktop app",
+	].map((step) => workflow.indexOf(step));
 
-	assert.notEqual(nativeHostBuild, -1);
-	assert.ok(nativeHostBuild < desktopBundle);
-	assert.match(
-		workflow.slice(nativeHostBuild, desktopBundle),
-		/node apps\/desktop\/scripts\/prepare-native-host\.mjs \$\{\{ matrix\.target \}\}/,
+	assert.ok(-1 < compiles && compiles < signs && signs < bundles);
+	assert.doesNotMatch(
+		workflow.slice(workflow.indexOf("  build-desktop:"), signs),
+		/secrets\.\w+ \}\}/,
 	);
-	for (const [platform] of platformResources) {
-		assert.match(
-			workflow,
-			new RegExp(`bundle_config: bundle\\.${platform}\\.conf\\.json`),
-		);
-	}
-	assert.match(
-		workflow,
-		/--config src-tauri\/\$\{\{ matrix\.bundle_config \}\}/,
+	assert.doesNotMatch(
+		workflow.slice(signs, workflow.indexOf("  build-extension:")),
+		/cargo |tauri build|pnpm install|prepare-native-host/,
 	);
+	for (const [platform] of platformResources)
+		assert.ok(workflow.includes(`bundle_config: bundle.${platform}.conf.json`));
 });
 
 test("the Tauri build script does not claim that an environment variable bundles files", async () => {

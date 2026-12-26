@@ -6,8 +6,9 @@ use time::OffsetDateTime;
 
 use crate::{
     shared::rate_limit::{
-        SCOPE_CHANGE_PASSWORD_USER, SCOPE_DELETE_ACCOUNT_USER, SCOPE_REGENERATE_SECRET_KEY_USER,
-        SCOPE_RENAME_SESSION_ACTOR, SCOPE_REVOKE_SESSION_ACTOR, SCOPE_UPDATE_EMAIL_USER,
+        SCOPE_CHANGE_PASSWORD_USER, SCOPE_DELETE_ACCOUNT_USER, SCOPE_EXTENSION_SESSION_USER,
+        SCOPE_REGENERATE_SECRET_KEY_USER, SCOPE_RENAME_SESSION_ACTOR, SCOPE_REVOKE_SESSION_ACTOR,
+        SCOPE_UPDATE_EMAIL_USER,
     },
     test_support::{authenticated_json_headers, seed_user, with_api_test_app_state, ApiTestApp},
 };
@@ -49,22 +50,35 @@ async fn assert_first_allowed_then_limited(
     payload: Option<Value>,
     token: &str,
 ) {
+    let mut first_headers = authenticated_json_headers(token);
+    if method == Method::DELETE {
+        first_headers.insert(
+            "idempotency-key",
+            "018f05c4-7b6a-4a89-9237-2e612fa96c21".parse().unwrap(),
+        );
+    }
     let first = app
-        .api_json(
-            method.clone(),
-            path,
-            payload.clone(),
-            authenticated_json_headers(token),
-        )
+        .api_json(method.clone(), path, payload.clone(), first_headers)
         .await;
     assert_ne!(first.status, StatusCode::TOO_MANY_REQUESTS);
 
-    let limited = app
-        .api_json(method, path, payload, authenticated_json_headers(token))
-        .await;
+    let mut limited_headers = authenticated_json_headers(token);
+    if method == Method::DELETE {
+        limited_headers.insert(
+            "idempotency-key",
+            "018f05c4-7b6a-4a89-9237-2e612fa96c22".parse().unwrap(),
+        );
+    }
+    let limited = app.api_json(method, path, payload, limited_headers).await;
     assert_eq!(limited.status, StatusCode::TOO_MANY_REQUESTS);
     assert_eq!(limited.body["code"], json!("RATE_LIMITED"));
-    assert_eq!(limited.headers["retry-after"], "60");
+    let again_in: u32 = limited.headers["retry-after"]
+        .to_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    // The windows are a quarter of an hour and an hour, and they have just begun.
+    assert!((800..=3600).contains(&again_in), "{again_in}");
 }
 
 #[tokio::test]
@@ -114,6 +128,12 @@ async fn sensitive_account_operations_have_independent_per_user_limits() {
                     Some(json!({ "confirmEmail": "wrong@example.com" })),
                     SCOPE_DELETE_ACCOUNT_USER,
                 ),
+                (
+                    Method::POST,
+                    "/api/v1/sessions/current/extension",
+                    Some(json!({ "clientId": "chrome", "userAgent": "Chrome" })),
+                    SCOPE_EXTENSION_SESSION_USER,
+                ),
             ] {
                 assert_first_allowed_then_limited(&app, method, path, payload, &session_a.token)
                     .await;
@@ -128,6 +148,17 @@ async fn sensitive_account_operations_have_independent_per_user_limits() {
                 .expect("rate-limit state should load");
                 assert_eq!(count, 1);
             }
+
+            let deletion_outcomes = sqlx::query_scalar::<_, i64>(
+                "SELECT COUNT(*)::bigint FROM account_deletion_outcome",
+            )
+            .fetch_one(&app.pool)
+            .await
+            .expect("Account deletion outcome count should load");
+            assert_eq!(
+                deletion_outcomes, 1,
+                "the rejected 429 must not retain a row"
+            );
 
             let other_user = app
                 .api_json(
@@ -232,6 +263,7 @@ fn device_limit_identity_survives_refresh_without_merging_devices() {
             expires_at: OffsetDateTime::now_utc(),
             platform: "desktop".to_owned(),
             client_id: client_id.map(str::to_owned),
+            password_proved_at: None,
         }
     };
 

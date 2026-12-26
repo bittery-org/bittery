@@ -4,12 +4,12 @@ use axum::{
     Json,
 };
 
-use crate::error::{AppError, AppErrorCode};
+use crate::{
+    domains::sessions::control::SignedOutBecause, error::AppError, shared::error_code::ErrorCode,
+};
 
-use super::{dto::ProblemDetails, error_code::ErrorCode};
+use super::dto::ProblemDetails;
 
-const RATE_LIMIT_RETRY_AFTER_SECONDS: u32 = 60;
-const TEMPORARY_UNAVAILABLE_RETRY_AFTER_SECONDS: u32 = 1;
 pub(crate) const MAX_RETRY_AFTER_SECONDS: u32 = 86_400;
 
 #[derive(Clone, Copy, Debug)]
@@ -38,258 +38,78 @@ pub(crate) struct ApiError {
 }
 
 impl ApiError {
-    pub(crate) fn internal() -> Self {
-        AppError::internal("API contract processing failed").into()
-    }
-
     #[cfg(test)]
     pub(crate) fn code(&self) -> ErrorCode {
         self.problem.code
     }
 
-    pub(crate) fn bad_request(code: ErrorCode, detail: impl Into<String>) -> Self {
-        Self::new(StatusCode::BAD_REQUEST, code, "Bad request", detail, false)
+    pub(crate) fn new(code: ErrorCode, detail: impl Into<String>) -> Self {
+        AppError::new(code, detail).into()
     }
 
+    pub(crate) fn internal() -> Self {
+        AppError::internal("API contract processing failed").into()
+    }
+
+    /// The parser of the request says which status fits.
     pub(crate) fn invalid_request(status: StatusCode, detail: impl Into<String>) -> Self {
-        Self::new(
-            status,
-            ErrorCode::InvalidRequest,
-            "Invalid request",
-            detail,
-            false,
-        )
+        let mut error = Self::new(ErrorCode::InvalidRequest, detail);
+        error.problem.status = status.as_u16();
+        Self { status, ..error }
     }
 
-    pub(crate) fn payload_too_large(detail: impl Into<String>) -> Self {
-        Self::new(
-            StatusCode::PAYLOAD_TOO_LARGE,
-            ErrorCode::PayloadTooLarge,
-            "Payload too large",
-            detail,
-            false,
-        )
+    /// For the token of a Session that somebody else ended.
+    pub(crate) fn signed_out(reason: SignedOutBecause) -> Self {
+        let (code, detail) = match reason {
+            SignedOutBecause::SignedOut => (
+                ErrorCode::DeviceSignedOut,
+                "This device was signed out on another one.",
+            ),
+            SignedOutBecause::RemovedFromTeam => (
+                ErrorCode::RemovedFromTeam,
+                "The user was removed from their team.",
+            ),
+            SignedOutBecause::AccountDeleted => {
+                (ErrorCode::AccountDeleted, "This account was deleted.")
+            }
+        };
+        Self::new(code, detail)
     }
 
-    pub(crate) fn unsupported_media_type(detail: impl Into<String>) -> Self {
-        Self::new(
-            StatusCode::UNSUPPORTED_MEDIA_TYPE,
-            ErrorCode::UnsupportedMediaType,
-            "Unsupported media type",
-            detail,
-            false,
-        )
-    }
-
-    pub(crate) fn precondition_required(detail: impl Into<String>) -> Self {
-        Self::new(
-            StatusCode::PRECONDITION_REQUIRED,
-            ErrorCode::PreconditionRequired,
-            "Precondition required",
-            detail,
-            false,
-        )
-    }
-
-    pub(crate) fn version_conflict(detail: impl Into<String>) -> Self {
-        Self::new(
-            StatusCode::PRECONDITION_FAILED,
-            ErrorCode::VersionConflict,
-            "Version conflict",
-            detail,
-            false,
-        )
-    }
-
-    pub(crate) fn unprocessable(code: ErrorCode, detail: impl Into<String>) -> Self {
-        Self::new(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            code,
-            "Unprocessable request",
-            detail,
-            false,
-        )
-    }
-
-    pub(crate) fn conflict(code: ErrorCode, detail: impl Into<String>) -> Self {
-        Self::new(StatusCode::CONFLICT, code, "Conflict", detail, false)
-    }
-
-    pub(crate) fn service_unavailable(code: ErrorCode, detail: impl Into<String>) -> Self {
-        Self::new(
-            StatusCode::SERVICE_UNAVAILABLE,
-            code,
-            "Service unavailable",
-            detail,
-            true,
-        )
-        .with_retry_after(RetryAfter::seconds(
-            TEMPORARY_UNAVAILABLE_RETRY_AFTER_SECONDS,
-        ))
-    }
-
-    pub(crate) fn unauthorized(detail: impl Into<String>) -> Self {
-        Self::new(
-            StatusCode::UNAUTHORIZED,
-            ErrorCode::Unauthorized,
-            "Authentication required",
-            detail,
-            false,
-        )
-    }
-
-    pub(crate) fn api_route_not_found() -> Self {
-        Self::new(
-            StatusCode::NOT_FOUND,
-            ErrorCode::ApiRouteNotFound,
-            "API route not found",
-            "The requested API route does not exist.",
-            false,
-        )
-    }
-
-    pub(crate) fn method_not_allowed() -> Self {
-        Self::new(
-            StatusCode::METHOD_NOT_ALLOWED,
-            ErrorCode::MethodNotAllowed,
-            "Method not allowed",
-            "The requested method is not supported for this API route.",
-            false,
-        )
-    }
-
-    fn new(
-        status: StatusCode,
-        code: ErrorCode,
-        title: &str,
-        detail: impl Into<String>,
-        retryable: bool,
-    ) -> Self {
-        let request_id = uuid::Uuid::new_v4().to_string();
-        Self {
-            status,
-            retry_after: None,
-            problem: Box::new(ProblemDetails {
-                problem_type: code.problem_type(),
-                title: title.to_string(),
-                status: status.as_u16(),
-                code,
-                detail: detail.into(),
-                instance: format!("urn:bittery:request:{request_id}"),
-                request_id,
-                retryable,
-                errors: Vec::new(),
-            }),
-        }
-    }
-
-    fn with_retry_after(mut self, retry_after: RetryAfter) -> Self {
-        self.retry_after = Some(retry_after);
+    /// Names the request as the client did, so that both sides find it again.
+    pub(crate) fn about_account_deletion(mut self, request_id: &str) -> Self {
+        self.problem.instance = format!("urn:bittery:account-deletion:{request_id}");
+        self.problem.request_id = request_id.to_owned();
         self
     }
 }
 
 impl From<AppError> for ApiError {
     fn from(error: AppError) -> Self {
-        let (status, code, title, detail, retryable) = match error.code {
-            AppErrorCode::InternalServerError => (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                ErrorCode::InternalError,
-                "Internal server error",
-                "The server could not complete the request.".to_string(),
-                false,
-            ),
-            AppErrorCode::BadRequest => (
-                StatusCode::BAD_REQUEST,
-                ErrorCode::BadRequest,
-                "Bad request",
-                error.message,
-                false,
-            ),
-            AppErrorCode::NotFound => (
-                StatusCode::NOT_FOUND,
-                ErrorCode::NotFound,
-                "Not found",
-                error.message,
-                false,
-            ),
-            AppErrorCode::Forbidden => (
-                StatusCode::FORBIDDEN,
-                ErrorCode::Forbidden,
-                "Forbidden",
-                error.message,
-                false,
-            ),
-            AppErrorCode::Unauthorized => (
-                StatusCode::UNAUTHORIZED,
-                ErrorCode::Unauthorized,
-                "Authentication required",
-                error.message,
-                false,
-            ),
-            AppErrorCode::Conflict => (
-                StatusCode::CONFLICT,
-                ErrorCode::Conflict,
-                "Conflict",
-                error.message,
-                false,
-            ),
-            AppErrorCode::RetryableConflict => (
-                StatusCode::CONFLICT,
-                ErrorCode::Conflict,
-                "Conflict",
-                error.message,
-                true,
-            ),
-            AppErrorCode::TooManyRequests => (
-                StatusCode::TOO_MANY_REQUESTS,
-                ErrorCode::RateLimited,
-                "Too many requests",
-                error.message,
-                true,
-            ),
-            AppErrorCode::PayloadTooLarge => (
-                StatusCode::PAYLOAD_TOO_LARGE,
-                ErrorCode::PayloadTooLarge,
-                "Payload too large",
-                error.message,
-                false,
-            ),
-            AppErrorCode::RotationStaleVaultVersion => (
-                StatusCode::CONFLICT,
-                ErrorCode::RotationStaleVaultVersion,
-                "Rotation plan stale",
-                error.message,
-                false,
-            ),
-            AppErrorCode::RotationStaleMemberSet => (
-                StatusCode::CONFLICT,
-                ErrorCode::RotationStaleMemberSet,
-                "Rotation plan stale",
-                error.message,
-                false,
-            ),
-            AppErrorCode::RotationStaleItemState => (
-                StatusCode::CONFLICT,
-                ErrorCode::RotationStaleItemState,
-                "Rotation plan stale",
-                error.message,
-                false,
-            ),
-            AppErrorCode::RotationStaleAttachmentState => (
-                StatusCode::CONFLICT,
-                ErrorCode::RotationStaleAttachmentState,
-                "Rotation plan stale",
-                error.message,
-                false,
-            ),
+        let (status, title) = error.code.status_and_title();
+        let detail = match error.code {
+            ErrorCode::InternalError => "The server could not complete the request.".to_owned(),
+            _ => error.message,
         };
-
-        let api_error = Self::new(status, code, title, detail, retryable);
-        if status == StatusCode::TOO_MANY_REQUESTS {
-            api_error.with_retry_after(RetryAfter::seconds(RATE_LIMIT_RETRY_AFTER_SECONDS))
-        } else {
-            api_error
+        // Rounded up, because a moment too early is refused again.
+        let again_in = error
+            .again_in
+            .map(|again_in| again_in.as_millis().div_ceil(1000));
+        let request_id = uuid::Uuid::new_v4().to_string();
+        Self {
+            status,
+            retry_after: again_in
+                .map(|seconds| RetryAfter::seconds(u32::try_from(seconds).unwrap_or(u32::MAX))),
+            problem: Box::new(ProblemDetails {
+                problem_type: error.code.problem_type(),
+                title: title.to_owned(),
+                status: status.as_u16(),
+                code: error.code,
+                detail,
+                instance: format!("urn:bittery:request:{request_id}"),
+                request_id,
+                retryable: error.retryable,
+            }),
         }
     }
 }
@@ -316,6 +136,8 @@ impl IntoResponse for ApiError {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use axum::{
         body::to_bytes,
         http::{header::CONTENT_TYPE, StatusCode},
@@ -323,7 +145,7 @@ mod tests {
     };
     use serde_json::Value;
 
-    use crate::{error::AppError, http::error_code::ErrorCode};
+    use crate::{error::AppError, shared::error_code::ErrorCode};
 
     #[tokio::test]
     async fn internal_errors_are_redacted_as_problem_json() {
@@ -347,31 +169,16 @@ mod tests {
     }
 
     #[test]
-    fn rate_limits_and_temporary_unavailability_have_typed_retry_delays() {
-        let rate_limited =
-            super::ApiError::from(AppError::too_many_requests("slow down")).into_response();
-        assert_eq!(rate_limited.status(), StatusCode::TOO_MANY_REQUESTS);
-        assert_eq!(
-            rate_limited.headers()["retry-after"]
-                .to_str()
-                .unwrap()
-                .parse::<u32>()
-                .unwrap(),
-            super::RATE_LIMIT_RETRY_AFTER_SECONDS
-        );
-
-        let unavailable =
-            super::ApiError::service_unavailable(ErrorCode::ServiceUnavailable, "try again")
-                .into_response();
-        assert_eq!(unavailable.status(), StatusCode::SERVICE_UNAVAILABLE);
-        assert_eq!(
-            unavailable.headers()["retry-after"]
-                .to_str()
-                .unwrap()
-                .parse::<u32>()
-                .unwrap(),
-            super::TEMPORARY_UNAVAILABLE_RETRY_AFTER_SECONDS
-        );
+    fn a_rate_limit_says_when_it_works_again_if_that_is_known() {
+        let header = |again_in| {
+            let error = AppError::too_many_requests("slow down", again_in);
+            let answer = super::ApiError::from(error).into_response();
+            assert_eq!(answer.status(), StatusCode::TOO_MANY_REQUESTS);
+            let header = answer.headers().get("retry-after");
+            header.map(|seconds| seconds.to_str().unwrap().to_owned())
+        };
+        assert_eq!(header(Some(Duration::from_millis(1_500))).unwrap(), "2");
+        assert_eq!(header(None), None);
     }
 
     #[test]

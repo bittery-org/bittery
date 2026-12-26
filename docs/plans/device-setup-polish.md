@@ -1,7 +1,8 @@
 # Device Setup Polish
 
 ## Status
-Track A — **Done**
+Track A was done and then removed on 2026-12-23, because no app can read the QR code. It returns with the
+native Android app (ticket 128).
 
 ## What Was Done (Track A)
 

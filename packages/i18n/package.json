@@ -35,11 +35,11 @@
 		"test": "bun test ./src"
 	},
 	"devDependencies": {
-		"@inlang/paraglide-js": "^2.23.2",
+		"@inlang/paraglide-js": "^3.5.1",
 		"@bittery/config": "workspace:*",
 		"@types/react": "catalog:",
 		"react": "catalog:",
-		"typescript": "^5.7.2"
+		"typescript": "catalog:"
 	},
 	"peerDependencies": {
 		"react": "^18.0.0 || ^19.0.0"

@@ -11,18 +11,16 @@
  * had none at all.
  *
  * It is TYPE-ONLY by construction: every declaration is a `type` alias, so
- * nothing is emitted and no module imports this at runtime. The vocabulary
- * mirrors `packages/sync/src/types.drift-guard.ts`.
+ * nothing is emitted and no module imports this at runtime.
  *
  * A guard fails as `Type 'X' does not satisfy the constraint 'true'` where `X`
  * names the field that drifted.
  */
 
-import type { ApiProblem, ApiProblemFieldError } from "./errors";
+import type { ApiProblem } from "./errors";
 import type { components } from "./generated/schema";
 
 type WireProblem = components["schemas"]["ProblemDetails"];
-type WireProblemFieldError = components["schemas"]["ProblemFieldError"];
 
 /** Fails as "Type 'false' does not satisfy the constraint 'true'", naming the guard. */
 type Assert<Holds extends true> = Holds;
@@ -46,10 +44,6 @@ export type ProblemFieldsMatchWire = Assert<
 	SameFields<ApiProblem, WireProblem>
 >;
 
-export type ProblemFieldErrorFieldsMatchWire = Assert<
-	SameFields<ApiProblemFieldError, WireProblemFieldError>
->;
-
 /**
  * A problem document that came off the wire satisfies the client interface —
  * which is what `normalizeApiError` assumes when it casts a parsed body. This is
@@ -62,8 +56,4 @@ export type ProblemFieldErrorFieldsMatchWire = Assert<
  */
 export type WireProblemSatisfiesClient = Assert<
 	WireProblem extends ApiProblem ? true : false
->;
-
-export type WireProblemFieldErrorSatisfiesClient = Assert<
-	WireProblemFieldError extends ApiProblemFieldError ? true : false
 >;

@@ -7,6 +7,7 @@
 		"directory": "packages/crypto/core"
 	},
 	"scripts": {
+		"check": "cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace",
 		"test": "cargo test --manifest-path Cargo.toml --workspace",
 		"build:wasm": "./build-wasm.sh"
 	}

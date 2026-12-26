@@ -1,0 +1,58 @@
+[package]
+name = "bittery-client-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Shared Bittery client Runtime and Replica policy"
+
+[features]
+default = []
+# Everything the generator binaries need. One feature, so all of them share one build.
+generators = ["dep:schemars", "bittery-crypto-core/contract-schema", "mobile"]
+binding-test-harness = []
+# What only the native apps ask for. The Web and Desktop have it in TypeScript, and in the WASM the word
+# lists for the password rating would weigh 600 KB.
+mobile = ["dep:zxcvbn"]
+
+[dependencies]
+async-trait.workspace = true
+base64.workspace = true
+bittery-crypto-core.workspace = true
+hex.workspace = true
+hmac.workspace = true
+idna = "1"
+percent-encoding = "2"
+publicsuffix = "2.3.0"
+serde.workspace = true
+serde_json.workspace = true
+sha1.workspace = true
+sha2.workspace = true
+schemars = { version = "1", optional = true }
+subtle.workspace = true
+thiserror.workspace = true
+time.workspace = true
+tokio.workspace = true
+unicode-normalization = "0.1"
+unicode-security = "0.1"
+url.workspace = true
+zeroize.workspace = true
+zxcvbn = { version = "3.1.2", default-features = false, optional = true }
+
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+js-sys = "0.3"
+wasm-bindgen.workspace = true
+wasm-bindgen-futures = "0.4"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rusqlite.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+p256 = { version = "0.14", features = ["ecdsa", "pkcs8"] }
+
+[[bin]]
+name = "generate-contract-schema"
+path = "src/bin/generate_contract_schema.rs"
+required-features = ["generators"]

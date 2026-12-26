@@ -1,23 +1,20 @@
-use super::{enforce_window_limit, LogoutResponse, MeResponse};
+use super::{enforce_window_limit, MeResponse};
+use crate::shared::format_timestamp;
 use sqlx::query_as;
 use time::OffsetDateTime;
 
 use crate::{
     db::enums::{TeamRole, TeamType},
-    db::events::{hash_token, insert_audit_event},
-    domains::sessions::{
-        control::record_session_revocations,
-        service::{
-            format_rfc3339, generate_opaque_session_token, is_grouped_client_session,
-            DeviceSessionResponse, RefreshSessionResponse, RenameDeviceInput, SessionIdInput,
-            VerifiedSession,
-        },
+    db::events::hash_token,
+    domains::sessions::service::{
+        is_grouped_client_session, RefreshSessionResponse, RenameDeviceInput, RequestMetadata,
+        SessionResponse, VerifiedSession,
     },
     error::AppError,
     shared::{
         rate_limit::{
-            device_rename_limit, device_revoke_limit, SCOPE_RENAME_SESSION_ACTOR,
-            SCOPE_REVOKE_SESSION_ACTOR,
+            account_mutation_limit, device_rename_limit, device_revoke_limit,
+            SCOPE_EXTENSION_SESSION_USER, SCOPE_RENAME_SESSION_ACTOR, SCOPE_REVOKE_SESSION_ACTOR,
         },
         transaction::database_error,
     },
@@ -29,7 +26,7 @@ pub(crate) async fn get_me(
 ) -> Result<MeResponse, AppError> {
     let pool = &app_state.db_pool;
     let user = query_as::<_, DbMeRow>(
-		"SELECT u.id, u.email, u.name, u.team_id, t.name AS team_name, t.type::text AS team_type, t.image_key AS team_image_key, u.role::text AS role, u.secret_key_hint, u.public_key, u.encrypted_private_key, u.encrypted_master_key, u.created_at FROM \"user\" u LEFT JOIN team t ON u.team_id = t.id WHERE u.id = $1 LIMIT 1",
+		"SELECT u.id, u.email, u.name, u.team_id, t.name AS team_name, t.type::text AS team_type, t.image_key AS team_image_key, u.role::text AS role, u.secret_key_hint, u.public_key, u.encrypted_private_key, u.encrypted_master_key, u.password_changed_at, u.recovery_key_created_at, u.kit_checked_at, u.created_at FROM \"user\" u LEFT JOIN team t ON u.team_id = t.id WHERE u.id = $1 LIMIT 1",
 	)
 	.bind(&session.user_id)
 	.fetch_optional(pool)
@@ -53,14 +50,17 @@ pub(crate) async fn get_me(
         public_key: user.public_key,
         encrypted_private_key: user.encrypted_private_key,
         has_recovery_key: user.encrypted_master_key.is_some(),
-        created_at: format_rfc3339(user.created_at),
+        password_changed_at: format_timestamp(user.password_changed_at),
+        recovery_key_created_at: user.recovery_key_created_at.map(format_timestamp),
+        kit_checked_at: user.kit_checked_at.map(format_timestamp),
+        created_at: format_timestamp(user.created_at),
     })
 }
 
 pub(crate) async fn list_devices(
     app_state: &AppState,
     session: &VerifiedSession,
-) -> Result<Vec<DeviceSessionResponse>, AppError> {
+) -> Result<Vec<SessionResponse>, AppError> {
     app_state
         .sessions
         .list_devices(&session.user_id, &session.session_id)
@@ -70,8 +70,8 @@ pub(crate) async fn list_devices(
 pub(crate) async fn revoke_device(
     app_state: &AppState,
     session: &VerifiedSession,
-    input: SessionIdInput,
-) -> Result<LogoutResponse, AppError> {
+    session_id: &str,
+) -> Result<(), AppError> {
     let rate_limit_key = device_rate_limit_key(session);
     enforce_window_limit(
         app_state.rate_limiter.as_ref(),
@@ -80,7 +80,7 @@ pub(crate) async fn revoke_device(
         device_revoke_limit(&app_state.config.rate_limit),
     )
     .await?;
-    if input.session_id == session.session_id {
+    if session_id == session.session_id {
         return Err(AppError::bad_request(
             "Cannot revoke current session. Use logout instead.",
         ));
@@ -88,7 +88,7 @@ pub(crate) async fn revoke_device(
 
     let target_session = app_state
         .sessions
-        .get_owned_session(&input.session_id, &session.user_id)
+        .get_owned_session(session_id, &session.user_id)
         .await?;
     let current_session = app_state
         .sessions
@@ -108,53 +108,34 @@ pub(crate) async fn revoke_device(
 
     let revoked_session_ids = app_state
         .sessions
-        .revoke_device(&input.session_id, &session.user_id)
+        .revoke_device(session_id, &session.user_id)
         .await?;
 
     if !revoked_session_ids.is_empty() {
-        for revoked_session_id in &revoked_session_ids {
-            app_state.sync_pubsub.notify_session_revoked(
-                &session.user_id,
-                revoked_session_id,
-                "device_revoked",
-            );
-        }
-
-        record_session_revocations(
-            &app_state.db_pool,
-            &session.user_id,
-            &revoked_session_ids,
-            "device_revoked",
-        )
-        .await
-        .map_err(|error| database_error(error, "Failed to record session revocations"))?;
-        insert_audit_event(
-            &app_state.db_pool,
-            &format!(
-                "audit_{}",
-                &hash_token(&generate_opaque_session_token())[..16]
-            ),
-            &session.user_id,
-            "device_revoked",
-            "session",
-            &input.session_id,
-            None,
-        )
-        .await
-        .map_err(|error| {
-            tracing::error!(error = %error, "Failed to record device revoke audit event");
-            AppError::internal("Failed to record device revoke audit event")
-        })?;
+        app_state.notify_sessions_ended(&session.user_id);
     }
 
-    Ok(LogoutResponse { success: true })
+    Ok(())
+}
+
+/// Signing out. Other tabs of the same browser keep their own Sessions.
+pub(crate) async fn end_session(
+    app_state: &AppState,
+    session: &VerifiedSession,
+) -> Result<(), AppError> {
+    app_state
+        .sessions
+        .delete_session(&session.session_id)
+        .await?;
+    app_state.notify_sessions_ended(&session.user_id);
+    Ok(())
 }
 
 pub(crate) async fn rename_device(
     app_state: &AppState,
     session: &VerifiedSession,
     input: RenameDeviceInput,
-) -> Result<LogoutResponse, AppError> {
+) -> Result<(), AppError> {
     let rate_limit_key = device_rate_limit_key(session);
     enforce_window_limit(
         app_state.rate_limiter.as_ref(),
@@ -177,7 +158,7 @@ pub(crate) async fn rename_device(
             input.device_name.trim(),
         )
         .await?;
-    Ok(LogoutResponse { success: true })
+    Ok(())
 }
 
 pub(crate) async fn do_refresh_session(
@@ -185,6 +166,48 @@ pub(crate) async fn do_refresh_session(
     session: &VerifiedSession,
 ) -> Result<RefreshSessionResponse, AppError> {
     app_state.sessions.refresh_session(session).await
+}
+
+/// The app signs the browser extension on the same computer in. Only the app can: a Session that came
+/// from here makes no other one.
+pub(crate) async fn create_extension_session(
+    app_state: &AppState,
+    session: &VerifiedSession,
+    request: &RequestMetadata,
+    client_id: String,
+    user_agent: String,
+) -> Result<RefreshSessionResponse, AppError> {
+    if session.platform != "desktop" {
+        return Err(AppError::forbidden(
+            "Only the desktop app can sign the browser extension in",
+        ));
+    }
+    enforce_window_limit(
+        app_state.rate_limiter.as_ref(),
+        SCOPE_EXTENSION_SESSION_USER,
+        &session.user_id,
+        account_mutation_limit(&app_state.config.rate_limit),
+    )
+    .await?;
+    let extension = RequestMetadata {
+        auth_token: None,
+        client_id: Some(client_id),
+        client_tab: None,
+        app_platform: Some("extension".to_owned()),
+        user_agent: Some(user_agent),
+        ..request.clone()
+    };
+    let created = app_state
+        .sessions
+        .create_extension_session(session, &extension)
+        .await?;
+    // It replaced the one that the extension had before.
+    app_state.notify_sessions_ended(&session.user_id);
+    Ok(RefreshSessionResponse {
+        token: created.token,
+        session_id: created.session_id,
+        expires_at: format_timestamp(created.expires_at),
+    })
 }
 
 pub(super) fn device_rate_limit_key(session: &VerifiedSession) -> String {
@@ -225,5 +248,8 @@ struct DbMeRow {
     public_key: String,
     encrypted_private_key: String,
     encrypted_master_key: Option<String>,
+    password_changed_at: OffsetDateTime,
+    recovery_key_created_at: Option<OffsetDateTime>,
+    kit_checked_at: Option<OffsetDateTime>,
     created_at: OffsetDateTime,
 }

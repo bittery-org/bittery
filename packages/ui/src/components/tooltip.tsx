@@ -1,54 +1,56 @@
-import { cn } from "@bittery/ui/lib/utils";
-import { Tooltip as TooltipPrimitive } from "radix-ui";
-import type * as React from "react";
+import { Tooltip } from "@base-ui/react/tooltip";
+import type { ReactElement } from "react";
+import { shortcutText, spokenShortcut } from "./shortcut";
 
-function TooltipProvider({
-	delayDuration = 0,
-	...props
-}: React.ComponentProps<typeof TooltipPrimitive.Provider>) {
+interface Tip {
+	text: string;
+	keys?: string;
+}
+
+/** One tooltip for the whole app: a list of 1,500 Items would otherwise hold 3,000 of them. */
+const tips = Tooltip.createHandle<Tip>();
+
+/** Shows what a sign means. The element names itself for a screen reader as well. */
+export function WithTip({
+	text,
+	keys,
+	atOnce = false,
+	children,
+}: Tip & {
+	/** In a row, where the signs are close together. Everywhere else it takes a moment. */
+	atOnce?: boolean;
+	children: ReactElement;
+}) {
 	return (
-		<TooltipPrimitive.Provider
-			data-slot="tooltip-provider"
-			delayDuration={delayDuration}
-			{...props}
+		<Tooltip.Trigger
+			handle={tips}
+			payload={{ text, keys }}
+			delay={atOnce ? 0 : 500}
+			aria-keyshortcuts={keys && spokenShortcut(keys)}
+			render={children}
 		/>
 	);
 }
 
-function Tooltip({
-	...props
-}: React.ComponentProps<typeof TooltipPrimitive.Root>) {
-	return <TooltipPrimitive.Root data-slot="tooltip" {...props} />;
-}
-
-function TooltipTrigger({
-	...props
-}: React.ComponentProps<typeof TooltipPrimitive.Trigger>) {
-	return <TooltipPrimitive.Trigger data-slot="tooltip-trigger" {...props} />;
-}
-
-function TooltipContent({
-	className,
-	sideOffset = 0,
-	children,
-	...props
-}: React.ComponentProps<typeof TooltipPrimitive.Content>) {
+/** Stands once in every app, beside the messages. */
+export function TipLayer() {
 	return (
-		<TooltipPrimitive.Portal>
-			<TooltipPrimitive.Content
-				data-slot="tooltip-content"
-				sideOffset={sideOffset}
-				className={cn(
-					"fade-in-0 zoom-in-95 data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 z-50 w-fit origin-(--radix-tooltip-content-transform-origin) animate-in text-balance rounded-md bg-foreground px-2 py-1 text-background text-xs shadow-pop data-[state=closed]:animate-out",
-					className,
-				)}
-				{...props}
-			>
-				{children}
-				<TooltipPrimitive.Arrow className="z-50 size-2.5 translate-y-[calc(-50%_-_2px)] rotate-45 rounded-[2px] bg-foreground fill-foreground" />
-			</TooltipPrimitive.Content>
-		</TooltipPrimitive.Portal>
+		<Tooltip.Root handle={tips}>
+			{({ payload }) => (
+				<Tooltip.Portal>
+					<Tooltip.Positioner sideOffset={6} className="z-tip">
+						<Tooltip.Popup
+							aria-hidden
+							className="flex h-7 animate-rise items-center gap-2 whitespace-nowrap rounded-full bg-ink px-2.5 font-medium text-page text-tiny"
+						>
+							{payload?.text}
+							{payload?.keys && (
+								<span className="opacity-65">{shortcutText(payload.keys)}</span>
+							)}
+						</Tooltip.Popup>
+					</Tooltip.Positioner>
+				</Tooltip.Portal>
+			)}
+		</Tooltip.Root>
 	);
 }
-
-export { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider };

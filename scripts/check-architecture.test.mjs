@@ -43,28 +43,28 @@ test("extracts supported imports without matching comments or ordinary strings",
 test("classifies workspace aliases and relative imports outside a package", () => {
 	const packageOwners = [
 		{ name: "ui", root: "/repo/packages/ui" },
-		{ name: "core", root: "/repo/packages/core" },
+		{ name: "app", root: "/repo/packages/app" },
 	];
 	assert.equal(
 		classifyImport(
 			"/repo/packages/ui/src/button.tsx",
-			"@bittery/core/hooks",
+			"@bittery/app/hooks",
 			"/repo",
 		),
-		"core",
+		"app",
 	);
 	assert.equal(
 		classifyImport(
 			"/repo/packages/ui/src/button.tsx",
-			"../../core/src/index.ts",
+			"../../app/src/index.ts",
 			"/repo",
 			packageOwners,
 		),
-		"core",
+		"app",
 	);
 	assert.equal(
 		classifyImport(
-			"/repo/packages/core/src/service.ts",
+			"/repo/packages/app/src/service.ts",
 			"../../../apps/web/src/config.ts",
 			"/repo",
 		),
@@ -72,12 +72,12 @@ test("classifies workspace aliases and relative imports outside a package", () =
 	);
 	assert.equal(
 		classifyImport(
-			"/repo/packages/core/src/service.ts",
+			"/repo/packages/app/src/service.ts",
 			"./local.ts",
 			"/repo",
 			packageOwners,
 		),
-		"core",
+		"app",
 	);
 });
 
@@ -105,15 +105,14 @@ test("nested workspace packages cannot escape into apps", async (context) => {
 
 test("enforces package dependency direction", () => {
 	assert.match(
-		findViolation("ui", "core"),
-		/@bittery\/ui cannot import @bittery\/core/,
+		findViolation("ui", "client-runtime"),
+		/@bittery\/ui cannot import @bittery\/client-runtime/,
 	);
-	assert.match(findViolation("core", "apps"), /packages cannot import apps/);
+	assert.match(findViolation("app", "apps"), /packages cannot import apps/);
 	assert.match(
-		findViolation("sync", "storage"),
-		/@bittery\/sync cannot import @bittery\/storage/,
+		findViolation("desktop", "crypto-wasm"),
+		/@bittery\/desktop cannot import @bittery\/crypto-wasm/,
 	);
-	assert.equal(findViolation("sync", "types"), null);
 	assert.equal(findViolation("shared", "api-contract"), null);
 	assert.equal(findViolation("types", "api-contract"), null);
 	assert.match(

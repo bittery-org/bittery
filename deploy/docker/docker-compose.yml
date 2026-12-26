@@ -1,7 +1,12 @@
+# Docker keeps every line for ever if nobody says otherwise. This one keeps the newest 100 MB of each service.
+x-log: &log
+  driver: local
+
 services:
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
+    logging: *log
     ports:
       - "80:80"
       - "443:443"
@@ -12,6 +17,12 @@ services:
       - caddy_config:/config
     environment:
       - DOMAIN=${DOMAIN:?DOMAIN is required}
+    networks:
+      default:
+        # The server signs storage URLs for the public domain and also calls them itself. The alias
+        # keeps those calls inside the Compose network.
+        aliases:
+          - ${DOMAIN}
     depends_on:
       server:
         condition: service_healthy
@@ -21,57 +32,64 @@ services:
   server:
     image: ghcr.io/bittery-org/bittery-server:${BITTERY_RELEASE:?BITTERY_RELEASE must pin an exact release}
     restart: unless-stopped
+    logging: *log
     environment:
-      - DATABASE_URL=${DATABASE_URL:-postgresql://bittery:${DB_PASSWORD}@postgres:5432/bittery}
+      - DATABASE_URL=${DATABASE_URL:-postgresql://bittery:${DB_PASSWORD:-}@postgres:5432/bittery}
       - DATABASE_MAX_CONNECTIONS=${DATABASE_MAX_CONNECTIONS:-5}
       - DATABASE_ACQUIRE_TIMEOUT_SECONDS=${DATABASE_ACQUIRE_TIMEOUT_SECONDS:-5}
       - JWT_SECRET=${JWT_SECRET:?JWT_SECRET is required}
-      - CORS_ORIGIN=https://${DOMAIN}
+      - BITTERY_DOOR_KEY=${BITTERY_DOOR_KEY:?BITTERY_DOOR_KEY is required. It is the secret part of the address}
+      - CORS_ORIGIN=${CORS_ORIGIN:-https://${DOMAIN}}
+      - WEB_APP_URL=https://${DOMAIN}
       - REQUEST_TIMEOUT_SECONDS=${REQUEST_TIMEOUT_SECONDS:-30}
-      - BITTERY_MODE=${BITTERY_MODE:-self-hosted}
       - BITTERY_ALLOW_INSECURE_HTTP=${BITTERY_ALLOW_INSECURE_HTTP:-false}
-      - TRUST_PROXY_MODE=${TRUST_PROXY_MODE:-none}
+      # Only Caddy reaches the server, and it replaces the header with the real address. Without this
+      # everybody would share the limits for one address.
+      - TRUST_PROXY_MODE=${TRUST_PROXY_MODE:-forwarded}
+      - SMTP_HOST=${SMTP_HOST:-}
+      - SMTP_PORT=${SMTP_PORT:-}
+      - SMTP_USERNAME=${SMTP_USERNAME:-}
+      - SMTP_PASSWORD=${SMTP_PASSWORD:-}
+      - MAIL_FROM=${MAIL_FROM:-}
+      - SMTP_TLS=${SMTP_TLS:-}
       - BITTERY_STORAGE_ENDPOINT=${BITTERY_STORAGE_ENDPOINT:-}
       - BITTERY_STORAGE_BUCKET=${BITTERY_STORAGE_BUCKET:-}
       - BITTERY_STORAGE_ACCESS_KEY_ID=${BITTERY_STORAGE_ACCESS_KEY_ID:-}
       - BITTERY_STORAGE_SECRET_ACCESS_KEY=${BITTERY_STORAGE_SECRET_ACCESS_KEY:-}
       - BITTERY_STORAGE_REGION=${BITTERY_STORAGE_REGION:-auto}
+      - BITTERY_STORAGE_URL_STYLE=${BITTERY_STORAGE_URL_STYLE:-}
       - BITTERY_STORAGE_CDN_URL=${BITTERY_STORAGE_CDN_URL:-}
-      - RATE_LIMIT_ADAPTER=${RATE_LIMIT_ADAPTER:-auto}
-      - RATE_LIMIT_REDIS_URL=${RATE_LIMIT_REDIS_URL:-}
-      - REDIS_URL=${REDIS_URL:-}
       - SHARE_LINK_DAILY_LIMIT=${SHARE_LINK_DAILY_LIMIT:-50}
       - RATE_LIMIT_LOGIN_IP=${RATE_LIMIT_LOGIN_IP:-}
       - RATE_LIMIT_LOGIN_EMAIL=${RATE_LIMIT_LOGIN_EMAIL:-}
       - RATE_LIMIT_SIGNUP_IP=${RATE_LIMIT_SIGNUP_IP:-}
       - RATE_LIMIT_SIGNUP_EMAIL=${RATE_LIMIT_SIGNUP_EMAIL:-}
-      - RATE_LIMIT_SIGNUP_VERIFY_REQUEST=${RATE_LIMIT_SIGNUP_VERIFY_REQUEST:-}
-      - RATE_LIMIT_SIGNUP_VERIFY_MAX=${RATE_LIMIT_SIGNUP_VERIFY_MAX:-}
-      - RATE_LIMIT_SIGNUP_VERIFY_LOCK_MINUTES=${RATE_LIMIT_SIGNUP_VERIFY_LOCK_MINUTES:-}
       - RATE_LIMIT_RECOVERY_REQUEST=${RATE_LIMIT_RECOVERY_REQUEST:-}
       - RATE_LIMIT_RECOVERY_VERIFY_MAX=${RATE_LIMIT_RECOVERY_VERIFY_MAX:-}
       - RATE_LIMIT_RECOVERY_LOCK_MINUTES=${RATE_LIMIT_RECOVERY_LOCK_MINUTES:-}
+      - RATE_LIMIT_SHARE_EMAIL_VERIFY_MAX=${RATE_LIMIT_SHARE_EMAIL_VERIFY_MAX:-}
+      - RATE_LIMIT_SHARE_EMAIL_VERIFY_LOCK_MINUTES=${RATE_LIMIT_SHARE_EMAIL_VERIFY_LOCK_MINUTES:-}
       - RATE_LIMIT_AUTH_IP=${RATE_LIMIT_AUTH_IP:-}
       - RATE_LIMIT_ACCOUNT_MUTATION=${RATE_LIMIT_ACCOUNT_MUTATION:-}
+      - RATE_LIMIT_KEY_ROTATION=${RATE_LIMIT_KEY_ROTATION:-}
       - RATE_LIMIT_DEVICE_REVOKE=${RATE_LIMIT_DEVICE_REVOKE:-}
       - RATE_LIMIT_DEVICE_RENAME=${RATE_LIMIT_DEVICE_RENAME:-}
     depends_on:
       postgres:
         condition: service_healthy
         required: false
-      valkey:
-        condition: service_healthy
-        required: false
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://localhost:3000/healthz"]
       interval: 10s
       timeout: 5s
-      start_period: 15s
+      # As long as nothing is wrong, the first answer counts at once.
+      start_period: 5m
       retries: 3
 
   web:
     image: ghcr.io/bittery-org/bittery-web:${BITTERY_RELEASE:?BITTERY_RELEASE must pin an exact release}
     restart: unless-stopped
+    logging: *log
     healthcheck:
       # 127.0.0.1, not `localhost`: the web image's busybox wget only tries the
       # first address getaddrinfo returns ([::1]) and nginx listens on IPv4 only.
@@ -84,49 +102,58 @@ services:
 
   # Built-in PostgreSQL — activate with: docker compose --profile builtin-db up -d
   postgres:
-    image: postgres:17-alpine
+    image: postgres:18-alpine
+    # A health check that takes too long leaves its last process behind. Postgres would take that for one of
+    # its own that has crashed, and start anew. So something else is the first process here.
+    init: true
     restart: unless-stopped
+    logging: *log
     profiles:
       - builtin-db
     environment:
       - POSTGRES_DB=bittery
       - POSTGRES_USER=bittery
-      - POSTGRES_PASSWORD=${DB_PASSWORD:?DB_PASSWORD is required when using built-in database}
+      # Not asked for here, because Compose would then ask everybody, also with an external database.
+      # Without it this container stops and says so.
+      - POSTGRES_PASSWORD=${DB_PASSWORD:-}
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - postgres_data:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U bittery -d bittery"]
+      # Over the network: while it makes a new database, it answers inside the container and then ends once more.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U bittery -d bittery"]
       interval: 5s
       timeout: 3s
+      # A small computer needs a while to make a new database.
+      start_period: 5m
       retries: 5
 
-  # Optional MinIO for image/file uploads — activate with: docker compose --profile storage up -d
-  minio:
-    image: minio/minio:latest
+  # Optional S3 storage for attachments and images — activate with: docker compose --profile storage up -d
+  # Silo is the maintained fork of MinIO, hence the variable names. A directory below /data is a
+  # bucket. Clients reach it through Caddy.
+  storage:
+    image: pgsty/silo:RELEASE.2026-12-16T00-00-00Z
     restart: unless-stopped
+    logging: *log
     profiles:
       - storage
-    command: server /data --console-address ":9001"
+    # Without credentials Silo would start with its well-known defaults, so refuse that.
+    entrypoint:
+      - sh
+      - -euc
+      - |
+        : "$${MINIO_ROOT_USER:?set BITTERY_STORAGE_ACCESS_KEY_ID}"
+        : "$${MINIO_ROOT_PASSWORD:?set BITTERY_STORAGE_SECRET_ACCESS_KEY}"
+        mkdir -p /data/bittery-storage
+        exec silo server /data
     environment:
-      - MINIO_ROOT_USER=bittery
-      - MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD is required}
+      - MINIO_ROOT_USER=${BITTERY_STORAGE_ACCESS_KEY_ID:-}
+      - MINIO_ROOT_PASSWORD=${BITTERY_STORAGE_SECRET_ACCESS_KEY:-}
+      - MINIO_REGION=${BITTERY_STORAGE_REGION:-auto}
+      - MINIO_BROWSER=off
     volumes:
-      - minio_data:/data
+      - storage_data:/data
     healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
-      interval: 10s
-      timeout: 5s
-      retries: 3
-
-  # Optional Valkey for shared pubsub + rate limiting — activate with: docker compose --profile cache up -d
-  valkey:
-    image: valkey/valkey:8-alpine
-    restart: unless-stopped
-    profiles:
-      - cache
-    command: valkey-server --save "" --appendonly no
-    healthcheck:
-      test: ["CMD", "valkey-cli", "ping"]
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/minio/health/live"]
       interval: 10s
       timeout: 5s
       retries: 3
@@ -135,4 +162,4 @@ volumes:
   caddy_data:
   caddy_config:
   postgres_data:
-  minio_data:
+  storage_data:

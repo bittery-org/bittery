@@ -8,7 +8,6 @@ const STATIC_ROUTES = [
 	"/roadmap",
 	"/contact",
 	"/docs",
-	"/terms",
 	"/privacy",
 	"/imprint",
 ];

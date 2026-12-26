@@ -1,17 +1,25 @@
 use axum::{
     extract::{DefaultBodyLimit, Path, State},
+    http::{HeaderMap, HeaderValue},
+    response::{IntoResponse, Response},
     Json,
 };
 use time::format_description::well_known::Rfc3339;
 use utoipa_axum::{router::OpenApiRouter, routes};
 
+use crate::shared::error_code::ErrorCode;
 use crate::{
-    db::enums::{TeamRole, TeamType, VaultRole, VaultType},
+    app::NotifySyncExt,
+    db::enums::{VaultRole, VaultType},
+    db::pages::Page,
     domains::{
-        auth::{self, KdfParamsInput},
-        sessions::service::{RenameDeviceInput, SessionIdInput},
+        auth::{
+            self, EmailCheckResponse, KdfParamsInput, LoginAttemptResponse, LoginUserResponse,
+            MeResponse, RecoveryDataResponse, RegistrationStatusResponse, VerifyRecoveryResponse,
+        },
+        sessions::service::{RefreshSessionResponse, RenameDeviceInput, SessionResponse},
     },
-    shapes::{me_shape, refresh_session_shape, reset_password_shape, session_shape},
+    error::AppError,
     AppState,
 };
 
@@ -19,6 +27,7 @@ use crate::http::{
     dto::{request_dto, response_dto, CursorPage, PageRequest, SuccessResponse},
     error::ApiError,
     extractors::{ApiJson, ApiMergePatch, AuthenticatedRequest, PublicRequest},
+    limits::{CLIENT_ID_MAX_BYTES, USER_AGENT_MAX_BYTES},
     openapi::ORDINARY_API_BODY_LIMIT_BYTES,
     pagination::{
         decode_page_key, page_prefetched_with_more, page_values, query_limit, timestamp_cursor_key,
@@ -27,29 +36,19 @@ use crate::http::{
 };
 
 request_dto!(EmailCheckRequest { email: String });
-request_dto!(SignupVerificationRequest {
-    email: String,
-    invitation_token: Option<String>,
-});
-request_dto!(VerifySignupVerificationRequest {
-    email: String,
-    code: String,
-    invitation_token: Option<String>,
-});
 request_dto!(KdfParamsRequest {
     schema_version: u32,
     algorithm: String,
     iterations: u32,
 });
 request_dto!(SignupRequest {
-    user_id: Option<String>,
-    vault_id: Option<String>,
+    user_id: String,
+    vault_id: String,
     email: String,
-    signup_verification_token: String,
     invitation_token: Option<String>,
     name: String,
-    plan: Option<String>,
-    organization_name: Option<String>,
+    /// What the first Vault is called, in the language of the person.
+    vault_name: String,
     secret_key_hint: String,
     srp_salt: String,
     srp_verifier: String,
@@ -57,6 +56,8 @@ request_dto!(SignupRequest {
     encrypted_private_key: String,
     encrypted_master_key: String,
     recovery_key_hint: String,
+    /// Proves the Recovery Key at a recovery. The Server stores only its SHA-256.
+    recovery_key_proof: String,
     #[schema(max_length = 65536)]
     encrypted_vault_key: String,
     kdf_params: KdfParamsRequest,
@@ -81,6 +82,8 @@ request_dto!(EncryptedVaultKeyRequest {
     vault_id: String,
     #[schema(max_length = 65536)]
     encrypted_vault_key: String,
+    #[schema(minimum = 1)]
+    vault_key_version: i32,
 });
 request_dto!(ResetPasswordRequest {
     recovery_token: String,
@@ -89,13 +92,20 @@ request_dto!(ResetPasswordRequest {
     encrypted_private_key: String,
     encrypted_master_key: String,
     recovery_key_hint: String,
-    secret_key_hint: Option<String>,
+    /// Of the new Recovery Key.
+    recovery_key_proof: String,
+    /// Of the Recovery Key that the person has typed.
+    current_recovery_key_proof: String,
+    secret_key_hint: String,
     #[schema(max_items = 500)]
     encrypted_vault_keys: Vec<EncryptedVaultKeyRequest>,
     kdf_params: KdfParamsRequest,
 });
+request_dto!(EmailChangeCodeRequest { new_email: String });
 request_dto!(EmailChangeRequest {
     new_email: String,
+    /// From the mail to the new address. A Server that sends no mail asks for none.
+    code: Option<String>,
     srp_salt: String,
     srp_verifier: String,
     encrypted_private_key: String,
@@ -123,6 +133,11 @@ request_dto!(SecretKeyRotationRequest {
 request_dto!(RecoveryKeyRequest {
     encrypted_master_key: String,
     recovery_key_hint: String,
+    recovery_key_proof: String,
+});
+request_dto!(ChangeNameRequest {
+    #[schema(min_length = 1, max_length = 100)]
+    name: String,
 });
 request_dto!(DeleteAccountRequest {
     confirm_email: String,
@@ -130,46 +145,18 @@ request_dto!(DeleteAccountRequest {
 request_dto!(RenameSessionRequest {
     device_name: String,
 });
+request_dto!(CreateExtensionSessionRequest {
+    /// The `bittery-client-id` that the extension sends itself.
+    #[schema(min_length = 1, max_length = 128)]
+    client_id: String,
+    /// The browser that the extension is in.
+    #[schema(max_length = 512)]
+    user_agent: String,
+});
 
-response_dto!(RegistrationStatusResponse {
-    mode: String,
-    billing_enabled: bool,
-    allow_public_signup: bool,
-    requires_email_verification: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    reason: Option<String>,
-});
-response_dto!(EmailCheckResponse {
-    exists: bool,
-    secret_key_hint: String,
-});
-response_dto!(VerifySignupVerificationResponse {
-    success: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    signup_verification_token: Option<String>,
-});
-response_dto!(KdfParamsResponse {
-    schema_version: u32,
-    algorithm: String,
-    iterations: u32,
-});
-response_dto!(LoginAttemptResponse {
-    attempt_id: String,
-    salt: String,
-    server_public_key: String,
-    kdf_params: KdfParamsResponse,
-});
-response_dto!(LoginUserResponse {
-    id: String,
-    email: String,
-    name: String,
-    secret_key_hint: String,
-    public_key: String,
-    encrypted_private_key: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    team_name: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    team_avatar_url: Option<String>,
+response_dto!(DeleteAccountResponse {
+    request_id: String,
+    outcome: String,
 });
 response_dto!(FinishLoginResponse {
     token: String,
@@ -178,53 +165,6 @@ response_dto!(FinishLoginResponse {
     server_proof: String,
     user: LoginUserResponse,
     vault_keys: CursorPage<AuthVaultKeyResponse>,
-});
-response_dto!(VerifyRecoveryResponse {
-    success: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    recovery_token: Option<String>,
-});
-response_dto!(RecoveryVaultKeyResponse {
-    vault_id: String,
-    #[schema(max_length = 65536)]
-    encrypted_vault_key: String,
-    created_by_id: String,
-});
-response_dto!(RecoveryDataResponse {
-    user_id: String,
-    encrypted_master_key: String,
-    encrypted_private_key: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    secret_key_hint: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    recovery_key_hint: Option<String>,
-    #[schema(max_items = 500)]
-    vault_keys: Vec<RecoveryVaultKeyResponse>,
-});
-reset_password_shape!(wire_struct {
-    #[derive(Debug, serde::Serialize, utoipa::ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    pub(crate) struct ResetPasswordResponse
-});
-reset_password_shape!(shape_from {
-    auth::ResetPasswordResponse => ResetPasswordResponse
-});
-response_dto!(AuthUserResponse {
-    id: String,
-    email: String,
-    name: String,
-    secret_key_hint: String,
-    public_key: String,
-    encrypted_private_key: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    team_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    team_name: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    team_type: Option<TeamType>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    team_avatar_url: Option<String>,
-    role: TeamRole,
 });
 response_dto!(AuthVaultKeyResponse {
     vault_id: String,
@@ -236,45 +176,16 @@ response_dto!(AuthVaultKeyResponse {
     vault_image_url: Option<String>,
     #[schema(max_length = 65536)]
     encrypted_vault_key: String,
+    #[schema(minimum = 1)]
+    key_version: i32,
     role: VaultRole,
     #[serde(skip)]
     #[schema(ignore)]
     cursor_key: String,
 });
-response_dto!(SignupResponse {
-    success: bool,
-    user_id: String,
-    token: String,
-    session_id: String,
-    expires_at: String,
-    user: AuthUserResponse,
-    vault_keys: CursorPage<AuthVaultKeyResponse>,
-});
-me_shape!(wire_struct {
-    #[derive(Debug, serde::Serialize, utoipa::ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    pub(crate) struct MeResponse
-});
-me_shape!(shape_from {
-    auth::MeResponse => MeResponse
-});
-
-session_shape!(wire_struct {
-    #[derive(Debug, serde::Serialize, utoipa::ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    pub(crate) struct SessionResponse
-});
-session_shape!(shape_from {
-    crate::domains::sessions::service::DeviceSessionResponse => SessionResponse
-});
-
-refresh_session_shape!(wire_struct {
-    #[derive(Debug, serde::Serialize, utoipa::ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    pub(crate) struct RefreshSessionResponse
-});
-refresh_session_shape!(shape_from {
-    crate::domains::sessions::service::RefreshSessionResponse => RefreshSessionResponse
+response_dto!(EmailChangeCodeResponse {
+    /// False on a Server that sends no mail. The change then needs no code.
+    code_required: bool,
 });
 
 impl From<KdfParamsRequest> for KdfParamsInput {
@@ -295,145 +206,65 @@ fn encrypted_vault_keys(
         .map(|value| auth::EncryptedVaultKeyInput {
             vault_id: value.vault_id,
             encrypted_vault_key: value.encrypted_vault_key,
+            vault_key_version: value.vault_key_version,
         })
         .collect()
 }
 
-#[utoipa::path(post, path = "/auth/email-checks", operation_id = "checkEmail", request_body = EmailCheckRequest, responses((status = 200, body = EmailCheckResponse), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json")))]
+#[utoipa::path(post, path = "/auth/email-checks", operation_id = "checkEmail", request_body = EmailCheckRequest, responses((status = 200, body = EmailCheckResponse)))]
 async fn check_email(
     State(state): State<AppState>,
+    request: PublicRequest,
     ApiJson(input): ApiJson<EmailCheckRequest>,
 ) -> Result<Json<EmailCheckResponse>, ApiError> {
-    let response = auth::check_email(&state, auth::CheckEmailInput { email: input.email }).await?;
-    Ok(Json(EmailCheckResponse {
-        exists: response.exists,
-        secret_key_hint: response.secret_key_hint,
-    }))
-}
-
-#[utoipa::path(get, path = "/auth/registration-status", operation_id = "getRegistrationStatus", tag = "auth", responses((status = 200, body = RegistrationStatusResponse, headers(("Cache-Control" = String, description = "Public policy responses must not be stored"))), (status = 500, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json")))]
-async fn registration_status(
-    State(state): State<AppState>,
-) -> Result<Json<RegistrationStatusResponse>, ApiError> {
-    let response = auth::registration_status(&state).await?;
-    Ok(Json(RegistrationStatusResponse {
-        mode: response.mode,
-        billing_enabled: response.billing_enabled,
-        allow_public_signup: response.allow_public_signup,
-        requires_email_verification: response.requires_email_verification,
-        reason: response.reason,
-    }))
-}
-
-#[utoipa::path(post, path = "/auth/signup-verifications", operation_id = "requestSignupVerification", request_body = SignupVerificationRequest, responses((status = 202, body = SuccessResponse), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 403, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 429, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json", headers(("Retry-After" = String, description = "Seconds before retrying")))))]
-async fn request_signup_verification(
-    State(state): State<AppState>,
-    request: PublicRequest,
-    ApiJson(input): ApiJson<SignupVerificationRequest>,
-) -> Result<(axum::http::StatusCode, Json<SuccessResponse>), ApiError> {
-    let response = auth::request_signup_verification(
-        &state,
-        &request.metadata,
-        auth::RequestSignupVerificationInput {
-            email: input.email,
-            invitation_token: input.invitation_token,
-        },
-    )
-    .await?;
-    Ok((
-        axum::http::StatusCode::ACCEPTED,
-        Json(SuccessResponse {
-            success: response.success,
-        }),
+    Ok(Json(
+        auth::check_email(&state, &request.metadata, &input.email).await?,
     ))
 }
 
-#[utoipa::path(post, path = "/auth/signup-verifications/verify", operation_id = "verifySignupVerification", request_body = VerifySignupVerificationRequest, responses((status = 200, body = VerifySignupVerificationResponse), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 404, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 429, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json", headers(("Retry-After" = String, description = "Seconds before retrying")))))]
-async fn verify_signup_verification(
+#[utoipa::path(get, path = "/auth/registration-status", operation_id = "getRegistrationStatus", tag = "auth", responses((status = 200, body = RegistrationStatusResponse, headers(("Cache-Control" = String, description = "Public policy responses must not be stored")))))]
+async fn registration_status(
     State(state): State<AppState>,
-    request: PublicRequest,
-    ApiJson(input): ApiJson<VerifySignupVerificationRequest>,
-) -> Result<Json<VerifySignupVerificationResponse>, ApiError> {
-    let response = auth::verify_signup_verification(
-        &state,
-        &request.metadata,
-        auth::VerifySignupVerificationInput {
-            email: input.email,
-            code: input.code,
-            invitation_token: input.invitation_token,
-        },
-    )
-    .await?;
-    Ok(Json(VerifySignupVerificationResponse {
-        success: response.success,
-        signup_verification_token: response.signup_verification_token,
-    }))
+) -> Result<Json<RegistrationStatusResponse>, ApiError> {
+    Ok(Json(auth::registration_status(&state).await?))
 }
 
-#[utoipa::path(post, path = "/auth/signups", operation_id = "signup", request_body = SignupRequest, responses((status = 201, body = SignupResponse), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 401, description = "Signup verification token is missing or invalid", body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 403, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 404, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 409, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 429, description = "Signup rate limit exceeded", body = crate::http::dto::ProblemDetails, content_type = "application/problem+json", headers(("Retry-After" = String, description = "Seconds before retrying")))))]
+#[utoipa::path(post, path = "/auth/signups", operation_id = "signup", request_body = SignupRequest, responses((status = 201, body = SuccessResponse)))]
 async fn signup(
     State(state): State<AppState>,
     request: PublicRequest,
     ApiJson(input): ApiJson<SignupRequest>,
-) -> Result<(axum::http::StatusCode, Json<SignupResponse>), ApiError> {
-    let response = if let Some(token) = input.invitation_token {
-        auth::signup_with_invitation(
-            &state,
-            &request.metadata,
-            auth::SignupWithInvitationInput {
-                token,
-                user_id: input.user_id,
-                vault_id: input.vault_id,
-                email: input.email,
-                signup_verification_token: input.signup_verification_token,
-                name: input.name,
-                secret_key_hint: input.secret_key_hint,
-                srp_salt: input.srp_salt,
-                srp_verifier: input.srp_verifier,
-                public_key: input.public_key,
-                encrypted_private_key: input.encrypted_private_key,
-                encrypted_master_key: input.encrypted_master_key,
-                recovery_key_hint: input.recovery_key_hint,
-                encrypted_vault_key: input.encrypted_vault_key,
-                kdf_params: input.kdf_params.into(),
-            },
-        )
-        .await?
-    } else {
-        auth::signup(
-            &state,
-            &request.metadata,
-            auth::SignupInput {
-                user_id: input.user_id,
-                vault_id: input.vault_id,
-                email: input.email,
-                signup_verification_token: input.signup_verification_token,
-                name: input.name,
-                plan: input.plan,
-                organization_name: input.organization_name,
-                secret_key_hint: input.secret_key_hint,
-                srp_salt: input.srp_salt,
-                srp_verifier: input.srp_verifier,
-                public_key: input.public_key,
-                encrypted_private_key: input.encrypted_private_key,
-                encrypted_master_key: input.encrypted_master_key,
-                recovery_key_hint: input.recovery_key_hint,
-                encrypted_vault_key: input.encrypted_vault_key,
-                kdf_params: input.kdf_params.into(),
-            },
-        )
-        .await?
-    };
+) -> Result<(axum::http::StatusCode, Json<SuccessResponse>), ApiError> {
+    auth::signup(
+        &state,
+        &request.metadata,
+        auth::SignupInput {
+            invitation_token: input.invitation_token,
+            user_id: input.user_id,
+            vault_id: input.vault_id,
+            email: input.email,
+            name: input.name,
+            vault_name: input.vault_name,
+            secret_key_hint: input.secret_key_hint,
+            srp_salt: input.srp_salt,
+            srp_verifier: input.srp_verifier,
+            public_key: input.public_key,
+            encrypted_private_key: input.encrypted_private_key,
+            encrypted_master_key: input.encrypted_master_key,
+            recovery_key_hint: input.recovery_key_hint,
+            recovery_key_proof: input.recovery_key_proof,
+            encrypted_vault_key: input.encrypted_vault_key,
+            kdf_params: input.kdf_params.into(),
+        },
+    )
+    .await?;
     Ok((
         axum::http::StatusCode::CREATED,
-        Json(map_signup_response(
-            response,
-            &state.config.auth.jwt_secret,
-        )?),
+        Json(SuccessResponse { success: true }),
     ))
 }
 
-#[utoipa::path(post, path = "/auth/login-attempts", operation_id = "startLogin", request_body = StartLoginRequest, responses((status = 201, body = LoginAttemptResponse), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 404, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 429, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json", headers(("Retry-After" = String, description = "Seconds before retrying")))))]
+#[utoipa::path(post, path = "/auth/login-attempts", operation_id = "startLogin", request_body = StartLoginRequest, responses((status = 201, body = LoginAttemptResponse)))]
 async fn start_login(
     State(state): State<AppState>,
     request: PublicRequest,
@@ -448,10 +279,10 @@ async fn start_login(
         },
     )
     .await?;
-    Ok((axum::http::StatusCode::CREATED, Json(response.into())))
+    Ok((axum::http::StatusCode::CREATED, Json(response)))
 }
 
-#[utoipa::path(post, path = "/auth/login-attempts/{attemptId}/finish", operation_id = "finishLogin", params(("attemptId" = String, Path)), request_body = FinishLoginRequest, responses((status = 200, body = FinishLoginResponse), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 401, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 429, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json", headers(("Retry-After" = String, description = "Seconds before retrying")))))]
+#[utoipa::path(post, path = "/auth/login-attempts/{attemptId}/finish", operation_id = "finishLogin", params(("attemptId" = String, Path)), request_body = FinishLoginRequest, responses((status = 200, body = FinishLoginResponse), (status = 403, description = "The password was right, and the Account is locked", body = crate::http::dto::ProblemDetails, content_type = "application/problem+json")))]
 async fn finish_login(
     State(state): State<AppState>,
     request: PublicRequest,
@@ -474,7 +305,7 @@ async fn finish_login(
     )?))
 }
 
-#[utoipa::path(get, path = "/users/me/vault-keys", operation_id = "listCurrentUserVaultKeys", tag = "auth", params(PageRequest), responses((status = 200, body = CursorPage<AuthVaultKeyResponse>), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 401, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 413, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 500, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json")))]
+#[utoipa::path(get, path = "/users/me/vault-keys", operation_id = "listCurrentUserVaultKeys", tag = "auth", params(PageRequest), responses((status = 200, body = CursorPage<AuthVaultKeyResponse>)))]
 async fn list_vault_keys(
     State(state): State<AppState>,
     request: AuthenticatedRequest,
@@ -509,27 +340,20 @@ async fn list_vault_keys(
     )?))
 }
 
-#[utoipa::path(post, path = "/auth/recovery-verifications", operation_id = "requestRecoveryVerification", request_body = RecoveryVerificationRequest, responses((status = 202, body = SuccessResponse), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 404, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 429, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json", headers(("Retry-After" = String, description = "Seconds before retrying")))))]
+#[utoipa::path(post, path = "/auth/recovery-verifications", operation_id = "requestRecoveryVerification", request_body = RecoveryVerificationRequest, responses((status = 202, body = SuccessResponse)))]
 async fn request_recovery_verification(
     State(state): State<AppState>,
     request: PublicRequest,
     ApiJson(input): ApiJson<RecoveryVerificationRequest>,
 ) -> Result<(axum::http::StatusCode, Json<SuccessResponse>), ApiError> {
-    let response = auth::request_recovery_verification(
-        &state,
-        &request.metadata,
-        auth::RequestRecoveryVerificationInput { email: input.email },
-    )
-    .await?;
+    auth::request_recovery_verification(&state, &request.metadata, &input.email).await?;
     Ok((
         axum::http::StatusCode::ACCEPTED,
-        Json(SuccessResponse {
-            success: response.success,
-        }),
+        Json(SuccessResponse { success: true }),
     ))
 }
 
-#[utoipa::path(post, path = "/auth/recovery-verifications/verify", operation_id = "verifyRecovery", request_body = VerifyRecoveryRequest, responses((status = 200, body = VerifyRecoveryResponse), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 404, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 429, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json", headers(("Retry-After" = String, description = "Seconds before retrying")))))]
+#[utoipa::path(post, path = "/auth/recovery-verifications/verify", operation_id = "verifyRecovery", request_body = VerifyRecoveryRequest, responses((status = 200, body = VerifyRecoveryResponse)))]
 async fn verify_recovery(
     State(state): State<AppState>,
     request: PublicRequest,
@@ -544,36 +368,27 @@ async fn verify_recovery(
         },
     )
     .await?;
-    Ok(Json(VerifyRecoveryResponse {
-        success: response.success,
-        recovery_token: response.recovery_token,
-    }))
+    Ok(Json(response))
 }
 
-#[utoipa::path(post, path = "/auth/recovery-sessions/data", operation_id = "recoveryData", request_body = RecoverySessionRequest, responses((status = 200, body = RecoveryDataResponse), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 401, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 404, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json")))]
+#[utoipa::path(post, path = "/auth/recovery-sessions/data", operation_id = "recoveryData", request_body = RecoverySessionRequest, responses((status = 200, body = RecoveryDataResponse)))]
 async fn recovery_data(
     State(state): State<AppState>,
     request: PublicRequest,
     ApiJson(input): ApiJson<RecoverySessionRequest>,
 ) -> Result<Json<RecoveryDataResponse>, ApiError> {
-    let response = auth::get_recovery_data(
-        &state,
-        &request.metadata,
-        auth::GetRecoveryDataInput {
-            recovery_token: input.recovery_token,
-        },
-    )
-    .await?;
-    Ok(Json(response.into()))
+    Ok(Json(
+        auth::get_recovery_data(&state, &request.metadata, &input.recovery_token).await?,
+    ))
 }
 
-#[utoipa::path(post, path = "/auth/recovery-sessions/reset-password", operation_id = "resetPassword", request_body = ResetPasswordRequest, responses((status = 200, body = ResetPasswordResponse), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 401, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 409, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json")))]
+#[utoipa::path(post, path = "/auth/recovery-sessions/reset-password", operation_id = "resetPassword", request_body = ResetPasswordRequest, responses((status = 200, body = SuccessResponse)))]
 async fn reset_password(
     State(state): State<AppState>,
     request: PublicRequest,
     ApiJson(input): ApiJson<ResetPasswordRequest>,
-) -> Result<Json<ResetPasswordResponse>, ApiError> {
-    let response = auth::reset_password(
+) -> Result<Json<SuccessResponse>, ApiError> {
+    auth::reset_password(
         &state,
         &request.metadata,
         auth::ResetPasswordInput {
@@ -583,34 +398,53 @@ async fn reset_password(
             encrypted_private_key: input.encrypted_private_key,
             encrypted_master_key: input.encrypted_master_key,
             recovery_key_hint: input.recovery_key_hint,
+            recovery_key_proof: input.recovery_key_proof,
+            current_recovery_key_proof: input.current_recovery_key_proof,
             secret_key_hint: input.secret_key_hint,
             encrypted_vault_keys: encrypted_vault_keys(input.encrypted_vault_keys),
             kdf_params: input.kdf_params.into(),
         },
     )
     .await?;
-    Ok(Json(response.into()))
+    Ok(Json(SuccessResponse { success: true }))
 }
 
-#[utoipa::path(get, path = "/users/me", operation_id = "me", responses((status = 200, body = MeResponse), (status = 401, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 500, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json")))]
+#[utoipa::path(get, path = "/users/me", operation_id = "me", responses((status = 200, body = MeResponse)))]
 async fn me(
     State(state): State<AppState>,
     request: AuthenticatedRequest,
 ) -> Result<Json<MeResponse>, ApiError> {
-    Ok(Json(auth::get_me(&state, &request.session).await?.into()))
+    Ok(Json(auth::get_me(&state, &request.session).await?))
 }
 
-#[utoipa::path(get, path = "/sessions", operation_id = "listSessions", params(PageRequest), responses((status = 200, body = CursorPage<SessionResponse>), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 401, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 500, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json")))]
+#[utoipa::path(patch, path = "/users/me", operation_id = "changeName", request_body(content = ChangeNameRequest, content_type = "application/merge-patch+json"), responses((status = 200, body = SuccessResponse)))]
+async fn change_name(
+    State(state): State<AppState>,
+    request: AuthenticatedRequest,
+    ApiMergePatch(input): ApiMergePatch<ChangeNameRequest>,
+) -> Result<Json<SuccessResponse>, ApiError> {
+    auth::change_name(&state, &request.session, &input.name)
+        .await
+        .notify_sync(&state)?;
+    Ok(Json(SuccessResponse { success: true }))
+}
+
+#[utoipa::path(put, path = "/users/me/kit-check", operation_id = "recordKitCheck", description = "The person has shown that they have their Emergency Kit. The client compared it; the Server stores the date until a key on the kit changes.", responses((status = 200, body = SuccessResponse)))]
+async fn record_kit_check(
+    State(state): State<AppState>,
+    request: AuthenticatedRequest,
+) -> Result<Json<SuccessResponse>, ApiError> {
+    auth::record_kit_check(&state, &request.session).await?;
+    Ok(Json(SuccessResponse { success: true }))
+}
+
+#[utoipa::path(get, path = "/sessions", operation_id = "listSessions", params(PageRequest), responses((status = 200, body = CursorPage<SessionResponse>)))]
 async fn list_sessions(
     State(state): State<AppState>,
     request: AuthenticatedRequest,
     ApiPageQuery(page): ApiPageQuery,
 ) -> Result<Json<CursorPage<SessionResponse>>, ApiError> {
-    let values: Vec<SessionResponse> = auth::list_devices(&state, &request.session)
-        .await?
-        .into_iter()
-        .map(Into::into)
-        .collect();
+    let values = auth::list_devices(&state, &request.session).await?;
     Ok(Json(page_values(
         values,
         &page,
@@ -624,40 +458,59 @@ async fn list_sessions(
     )?))
 }
 
-#[utoipa::path(post, path = "/users/me/email-changes", operation_id = "updateEmail", request_body = EmailChangeRequest, responses((status = 200, body = SuccessResponse), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 401, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 409, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 429, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json", headers(("Retry-After" = String, description = "Seconds before retrying")))))]
+#[utoipa::path(post, path = "/users/me/email-change-codes", operation_id = "requestEmailChangeCode", description = "Sends a code to the new address. The answer is the same for every address.", request_body = EmailChangeCodeRequest, responses((status = 200, body = EmailChangeCodeResponse)))]
+async fn request_email_change_code(
+    State(state): State<AppState>,
+    request: AuthenticatedRequest,
+    ApiJson(input): ApiJson<EmailChangeCodeRequest>,
+) -> Result<Json<EmailChangeCodeResponse>, ApiError> {
+    let code_required = auth::request_email_change_code(
+        &state,
+        &request.session,
+        &input.new_email,
+        request.metadata.language,
+    )
+    .await?;
+    Ok(Json(EmailChangeCodeResponse { code_required }))
+}
+
+#[utoipa::path(post, path = "/users/me/email-changes", operation_id = "updateEmail", request_body = EmailChangeRequest, responses((status = 200, body = SuccessResponse)))]
 async fn update_email(
     State(state): State<AppState>,
     request: AuthenticatedRequest,
     ApiJson(input): ApiJson<EmailChangeRequest>,
 ) -> Result<Json<SuccessResponse>, ApiError> {
-    let response = auth::update_email(
+    auth::update_email(
         &state,
         &request.session,
         auth::UpdateEmailInput {
             new_email: input.new_email,
-            srp_salt: input.srp_salt,
-            srp_verifier: input.srp_verifier,
-            encrypted_private_key: input.encrypted_private_key,
-            encrypted_vault_keys: encrypted_vault_keys(input.encrypted_vault_keys),
-            kdf_params: input.kdf_params.into(),
+            code: input.code,
+            credentials: auth::CredentialsInput {
+                srp_salt: input.srp_salt,
+                srp_verifier: input.srp_verifier,
+                encrypted_private_key: input.encrypted_private_key,
+                encrypted_vault_keys: encrypted_vault_keys(input.encrypted_vault_keys),
+                kdf_params: input.kdf_params.into(),
+            },
         },
+        request.metadata.language,
     )
-    .await?;
-    Ok(Json(SuccessResponse {
-        success: response.success,
-    }))
+    .await
+    .notify_sync(&state)?;
+    Ok(Json(SuccessResponse { success: true }))
 }
 
-#[utoipa::path(post, path = "/users/me/password-changes", operation_id = "changePassword", request_body = PasswordChangeRequest, responses((status = 200, body = SuccessResponse), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 401, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 429, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json", headers(("Retry-After" = String, description = "Seconds before retrying"))), (status = 500, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json")))]
+#[utoipa::path(post, path = "/users/me/password-changes", operation_id = "changePassword", request_body = PasswordChangeRequest, responses((status = 200, body = SuccessResponse)))]
 async fn change_password(
     State(state): State<AppState>,
     request: AuthenticatedRequest,
     ApiJson(input): ApiJson<PasswordChangeRequest>,
 ) -> Result<Json<SuccessResponse>, ApiError> {
-    let response = auth::change_password(
+    auth::change_password(
         &state,
         &request.session,
-        auth::ChangePasswordInput {
+        auth::CredentialsInput {
             srp_salt: input.srp_salt,
             srp_verifier: input.srp_verifier,
             encrypted_private_key: input.encrypted_private_key,
@@ -666,22 +519,20 @@ async fn change_password(
         },
     )
     .await?;
-    Ok(Json(SuccessResponse {
-        success: response.success,
-    }))
+    Ok(Json(SuccessResponse { success: true }))
 }
 
-#[utoipa::path(post, path = "/users/me/secret-key-rotations", operation_id = "regenerateSecretKey", request_body = SecretKeyRotationRequest, responses((status = 200, body = SuccessResponse), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 401, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 429, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json", headers(("Retry-After" = String, description = "Seconds before retrying")))))]
+#[utoipa::path(post, path = "/users/me/secret-key-rotations", operation_id = "regenerateSecretKey", request_body = SecretKeyRotationRequest, responses((status = 200, body = SuccessResponse)))]
 async fn regenerate_secret_key(
     State(state): State<AppState>,
     request: AuthenticatedRequest,
     ApiJson(input): ApiJson<SecretKeyRotationRequest>,
 ) -> Result<Json<SuccessResponse>, ApiError> {
-    let response = auth::regenerate_secret_key(
+    auth::regenerate_secret_key(
         &state,
         &request.session,
-        auth::RegenerateSecretKeyInput {
-            secret_key_hint: input.secret_key_hint,
+        &input.secret_key_hint,
+        auth::CredentialsInput {
             srp_salt: input.srp_salt,
             srp_verifier: input.srp_verifier,
             encrypted_private_key: input.encrypted_private_key,
@@ -690,71 +541,94 @@ async fn regenerate_secret_key(
         },
     )
     .await?;
-    Ok(Json(SuccessResponse {
-        success: response.success,
-    }))
+    Ok(Json(SuccessResponse { success: true }))
 }
 
-#[utoipa::path(put, path = "/users/me/recovery-key", operation_id = "storeRecoveryKey", request_body = RecoveryKeyRequest, responses((status = 200, body = SuccessResponse), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 401, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json")))]
+#[utoipa::path(put, path = "/users/me/recovery-key", operation_id = "storeRecoveryKey", request_body = RecoveryKeyRequest, responses((status = 200, body = SuccessResponse)))]
 async fn store_recovery_key(
     State(state): State<AppState>,
     request: AuthenticatedRequest,
     ApiJson(input): ApiJson<RecoveryKeyRequest>,
 ) -> Result<Json<SuccessResponse>, ApiError> {
-    let response = auth::store_recovery_key(
+    auth::store_recovery_key(
         &state,
         &request.session,
         auth::StoreRecoveryKeyInput {
             encrypted_master_key: input.encrypted_master_key,
             recovery_key_hint: input.recovery_key_hint,
+            recovery_key_proof: input.recovery_key_proof,
         },
     )
     .await?;
-    Ok(Json(SuccessResponse {
-        success: response.success,
-    }))
+    Ok(Json(SuccessResponse { success: true }))
 }
 
-#[utoipa::path(delete, path = "/users/me", operation_id = "deleteAccount", request_body = DeleteAccountRequest, responses((status = 200, body = SuccessResponse), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 401, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 403, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 409, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 429, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json", headers(("Retry-After" = String, description = "Seconds before retrying")))))]
+#[utoipa::path(delete, path = "/users/me", operation_id = "deleteAccount", params(("Idempotency-Key" = String, Header, description = "Required canonical UUID v4 deletion request identity")), request_body = DeleteAccountRequest, responses((status = 200, body = DeleteAccountResponse, headers(("Idempotency-Replayed" = String, description = "true when this is a retained exact replay")))))]
 async fn delete_account(
     State(state): State<AppState>,
-    request: AuthenticatedRequest,
+    request: PublicRequest,
+    headers: HeaderMap,
     ApiJson(input): ApiJson<DeleteAccountRequest>,
-) -> Result<Json<SuccessResponse>, ApiError> {
-    let response = auth::delete_account(
+) -> Result<Response, ApiError> {
+    let request_id = headers
+        .get("idempotency-key")
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default();
+    let answer = auth::delete_server_account(
         &state,
-        &request.session,
-        auth::DeleteAccountInput {
-            confirm_email: input.confirm_email,
-        },
+        request.metadata.auth_token.as_deref(),
+        request_id,
+        &input.confirm_email,
     )
     .await?;
-    Ok(Json(SuccessResponse {
-        success: response.success,
-    }))
+    let mut response = match answer.outcome {
+        auth::AccountDeletionOutcome::Deleted => Json(DeleteAccountResponse {
+            request_id: answer.request_id.clone(),
+            outcome: "deleted".to_string(),
+        })
+        .into_response(),
+        auth::AccountDeletionOutcome::ConfirmationEmailMismatch => {
+            ApiError::new(ErrorCode::AccountDeletionConfirmationMismatch, "The confirmation email does not match the Account.").about_account_deletion(&answer.request_id).into_response()
+        }
+        auth::AccountDeletionOutcome::Blocked => {
+            ApiError::new(ErrorCode::AccountDeletionBlocked, "Whoever manages the Server stays while there are other Accounts or the Team has Vaults.").about_account_deletion(&answer.request_id).into_response()
+        }
+    };
+    if answer.replayed {
+        response
+            .headers_mut()
+            .insert("idempotency-replayed", HeaderValue::from_static("true"));
+    }
+    Ok(response)
 }
 
-#[utoipa::path(delete, path = "/sessions/{sessionId}", operation_id = "revokeSession", params(("sessionId" = String, Path)), responses((status = 200, body = SuccessResponse), (status = 400, description = "The current session cannot revoke itself", body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 401, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 403, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 404, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 429, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json", headers(("Retry-After" = String, description = "Seconds before retrying")))))]
+#[utoipa::path(delete, path = "/sessions/{sessionId}", operation_id = "revokeSession", params(("sessionId" = String, Path)), responses((status = 200, body = SuccessResponse), (status = 400, description = "The current session cannot revoke itself", body = crate::http::dto::ProblemDetails, content_type = "application/problem+json")))]
 async fn revoke_session(
     State(state): State<AppState>,
     request: AuthenticatedRequest,
     Path(session_id): Path<String>,
 ) -> Result<Json<SuccessResponse>, ApiError> {
-    let response =
-        auth::revoke_device(&state, &request.session, SessionIdInput { session_id }).await?;
-    Ok(Json(SuccessResponse {
-        success: response.success,
-    }))
+    auth::revoke_device(&state, &request.session, &session_id).await?;
+    Ok(Json(SuccessResponse { success: true }))
 }
 
-#[utoipa::path(patch, path = "/sessions/{sessionId}", operation_id = "renameSession", params(("sessionId" = String, Path)), request_body(content = RenameSessionRequest, content_type = "application/merge-patch+json"), responses((status = 200, body = SuccessResponse), (status = 400, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 401, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 403, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 404, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 415, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 429, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json", headers(("Retry-After" = String, description = "Seconds before retrying")))))]
+#[utoipa::path(delete, path = "/sessions/current", operation_id = "endSession", responses((status = 200, body = SuccessResponse)))]
+async fn end_session(
+    State(state): State<AppState>,
+    request: AuthenticatedRequest,
+) -> Result<Json<SuccessResponse>, ApiError> {
+    auth::end_session(&state, &request.session).await?;
+    Ok(Json(SuccessResponse { success: true }))
+}
+
+#[utoipa::path(patch, path = "/sessions/{sessionId}", operation_id = "renameSession", params(("sessionId" = String, Path)), request_body(content = RenameSessionRequest, content_type = "application/merge-patch+json"), responses((status = 200, body = SuccessResponse)))]
 async fn rename_session(
     State(state): State<AppState>,
     request: AuthenticatedRequest,
     Path(session_id): Path<String>,
     ApiMergePatch(input): ApiMergePatch<RenameSessionRequest>,
 ) -> Result<Json<SuccessResponse>, ApiError> {
-    let response = auth::rename_device(
+    auth::rename_device(
         &state,
         &request.session,
         RenameDeviceInput {
@@ -763,29 +637,46 @@ async fn rename_session(
         },
     )
     .await?;
-    Ok(Json(SuccessResponse {
-        success: response.success,
-    }))
+    Ok(Json(SuccessResponse { success: true }))
 }
 
-#[utoipa::path(post, path = "/sessions/current/refresh", operation_id = "refreshSession", responses((status = 200, body = RefreshSessionResponse), (status = 401, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json"), (status = 500, body = crate::http::dto::ProblemDetails, content_type = "application/problem+json")))]
+#[utoipa::path(post, path = "/sessions/current/refresh", operation_id = "refreshSession", responses((status = 200, body = RefreshSessionResponse)))]
 async fn refresh_session(
     State(state): State<AppState>,
     request: AuthenticatedRequest,
 ) -> Result<Json<RefreshSessionResponse>, ApiError> {
     Ok(Json(
-        auth::do_refresh_session(&state, &request.session)
-            .await?
-            .into(),
+        auth::do_refresh_session(&state, &request.session).await?,
     ))
+}
+
+#[utoipa::path(post, path = "/sessions/current/extension", operation_id = "createExtensionSession", description = "The desktop app signs the browser extension on the same computer in. The extension gets a Session of its own, which does not count as a recent sign-in.", request_body = CreateExtensionSessionRequest, responses((status = 201, body = RefreshSessionResponse)))]
+async fn create_extension_session(
+    State(state): State<AppState>,
+    request: AuthenticatedRequest,
+    ApiJson(input): ApiJson<CreateExtensionSessionRequest>,
+) -> Result<(axum::http::StatusCode, Json<RefreshSessionResponse>), ApiError> {
+    if input.client_id.trim().is_empty()
+        || input.client_id.len() > CLIENT_ID_MAX_BYTES
+        || input.user_agent.len() > USER_AGENT_MAX_BYTES
+    {
+        return Err(AppError::bad_request("This is not a browser extension").into());
+    }
+    let created = auth::create_extension_session(
+        &state,
+        &request.session,
+        &request.metadata,
+        input.client_id,
+        input.user_agent,
+    )
+    .await?;
+    Ok((axum::http::StatusCode::CREATED, Json(created)))
 }
 
 pub(crate) fn router() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(registration_status))
         .routes(routes!(check_email))
-        .routes(routes!(request_signup_verification))
-        .routes(routes!(verify_signup_verification))
         .routes(routes!(signup))
         .routes(routes!(start_login))
         .routes(routes!(finish_login))
@@ -794,32 +685,21 @@ pub(crate) fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(verify_recovery))
         .routes(routes!(recovery_data))
         .routes(routes!(reset_password))
-        .routes(routes!(me))
+        .routes(routes!(me, change_name))
+        .routes(routes!(record_kit_check))
         .routes(routes!(list_sessions))
+        .routes(routes!(request_email_change_code))
         .routes(routes!(update_email))
         .routes(routes!(change_password))
         .routes(routes!(regenerate_secret_key))
         .routes(routes!(store_recovery_key))
         .routes(routes!(delete_account))
+        .routes(routes!(end_session))
         .routes(routes!(revoke_session))
         .routes(routes!(rename_session))
         .routes(routes!(refresh_session))
+        .routes(routes!(create_extension_session))
         .layer(DefaultBodyLimit::max(ORDINARY_API_BODY_LIMIT_BYTES))
-}
-
-impl From<auth::StartLoginResponse> for LoginAttemptResponse {
-    fn from(value: auth::StartLoginResponse) -> Self {
-        Self {
-            attempt_id: value.attempt_id,
-            salt: value.salt,
-            server_public_key: value.server_public_key,
-            kdf_params: KdfParamsResponse {
-                schema_version: value.kdf_params.schema_version,
-                algorithm: value.kdf_params.algorithm,
-                iterations: value.kdf_params.iterations,
-            },
-        }
-    }
 }
 
 fn map_auth_vault_key(value: auth::AuthVaultKeyResponse) -> Result<AuthVaultKeyResponse, ApiError> {
@@ -835,19 +715,20 @@ fn map_auth_vault_key(value: auth::AuthVaultKeyResponse) -> Result<AuthVaultKeyR
         vault_icon: value.vault_icon,
         vault_image_url: value.vault_image_url,
         encrypted_vault_key: value.encrypted_vault_key,
+        key_version: value.key_version,
         role: value.role,
     })
 }
 
 fn map_vault_key_page(
-    value: auth::AuthVaultKeyPage,
+    value: Page<auth::AuthVaultKeyResponse>,
     request: &PageRequest,
     user_id: &str,
     jwt_secret: &str,
 ) -> Result<CursorPage<AuthVaultKeyResponse>, ApiError> {
     page_prefetched_with_more(
         value
-            .items
+            .rows
             .into_iter()
             .map(map_auth_vault_key)
             .collect::<Result<Vec<_>, _>>()?,
@@ -859,7 +740,7 @@ fn map_vault_key_page(
 }
 
 fn initial_vault_key_page(
-    value: auth::AuthVaultKeyPage,
+    value: Page<auth::AuthVaultKeyResponse>,
     user_id: &str,
     jwt_secret: &str,
 ) -> Result<CursorPage<AuthVaultKeyResponse>, ApiError> {
@@ -884,65 +765,7 @@ fn map_finish_login_response(
         session_id: value.session_id,
         expires_at: value.expires_at,
         server_proof: value.server_proof,
-        user: LoginUserResponse {
-            id: value.user.id,
-            email: value.user.email,
-            name: value.user.name,
-            secret_key_hint: value.user.secret_key_hint,
-            public_key: value.user.public_key,
-            encrypted_private_key: value.user.encrypted_private_key,
-            team_name: value.user.team_name,
-            team_avatar_url: value.user.team_avatar_url,
-        },
-        vault_keys: initial_vault_key_page(value.vault_keys, &user_id, jwt_secret)?,
-    })
-}
-
-impl From<auth::GetRecoveryDataResponse> for RecoveryDataResponse {
-    fn from(value: auth::GetRecoveryDataResponse) -> Self {
-        Self {
-            user_id: value.user_id,
-            encrypted_master_key: value.encrypted_master_key,
-            encrypted_private_key: value.encrypted_private_key,
-            secret_key_hint: value.secret_key_hint,
-            recovery_key_hint: value.recovery_key_hint,
-            vault_keys: value
-                .vault_keys
-                .into_iter()
-                .map(|key| RecoveryVaultKeyResponse {
-                    vault_id: key.vault_id,
-                    encrypted_vault_key: key.encrypted_vault_key,
-                    created_by_id: key.created_by_id,
-                })
-                .collect(),
-        }
-    }
-}
-
-fn map_signup_response(
-    value: auth::SignupResponse,
-    jwt_secret: &str,
-) -> Result<SignupResponse, ApiError> {
-    let user_id = value.user.id.clone();
-    Ok(SignupResponse {
-        success: value.success,
-        user_id: value.user_id,
-        token: value.token,
-        session_id: value.session_id,
-        expires_at: value.expires_at,
-        user: AuthUserResponse {
-            id: value.user.id,
-            email: value.user.email,
-            name: value.user.name,
-            secret_key_hint: value.user.secret_key_hint,
-            public_key: value.user.public_key,
-            encrypted_private_key: value.user.encrypted_private_key,
-            team_id: value.user.team_id,
-            team_name: value.user.team_name,
-            team_type: value.user.team_type,
-            team_avatar_url: value.user.team_avatar_url,
-            role: value.user.role,
-        },
+        user: value.user,
         vault_keys: initial_vault_key_page(value.vault_keys, &user_id, jwt_secret)?,
     })
 }
@@ -956,71 +779,11 @@ mod tests {
     use serde_json::{json, Value};
     use tower::ServiceExt;
 
-    use crate::{create_app, AppState, EdgeHttpConfig};
-
-    #[test]
-    fn all_used_auth_operations_are_registered() {
-        let document = serde_json::to_value(super::router().split_for_parts().1).unwrap();
-        let paths = document["paths"].as_object().unwrap();
-        let expected = [
-            ("/auth/registration-status", "get"),
-            ("/auth/email-checks", "post"),
-            ("/auth/signup-verifications", "post"),
-            ("/auth/signup-verifications/verify", "post"),
-            ("/auth/signups", "post"),
-            ("/auth/login-attempts", "post"),
-            ("/auth/login-attempts/{attemptId}/finish", "post"),
-            ("/users/me/vault-keys", "get"),
-            ("/auth/recovery-verifications", "post"),
-            ("/auth/recovery-verifications/verify", "post"),
-            ("/auth/recovery-sessions/data", "post"),
-            ("/auth/recovery-sessions/reset-password", "post"),
-            ("/users/me", "get"),
-            ("/sessions", "get"),
-            ("/users/me/email-changes", "post"),
-            ("/users/me/password-changes", "post"),
-            ("/users/me/secret-key-rotations", "post"),
-            ("/users/me/recovery-key", "put"),
-            ("/users/me", "delete"),
-            ("/sessions/{sessionId}", "delete"),
-            ("/sessions/{sessionId}", "patch"),
-            ("/sessions/current/refresh", "post"),
-        ];
-
-        for (path, method) in expected {
-            assert!(
-                paths.get(path).and_then(|item| item.get(method)).is_some(),
-                "missing {method} {path}"
-            );
-        }
-        assert_eq!(
-            paths
-                .values()
-                .map(|item| item.as_object().unwrap().len())
-                .sum::<usize>(),
-            expected.len()
-        );
-        assert!(!document.to_string().contains("heartbeat"));
-        assert!(!document.to_string().contains("logout"));
-
-        for (path, method, status) in [
-            ("/auth/signups", "post", "401"),
-            ("/auth/signups", "post", "429"),
-            ("/users/me/password-changes", "post", "500"),
-            ("/sessions/{sessionId}", "delete", "400"),
-        ] {
-            assert_eq!(
-                document["paths"][path][method]["responses"][status]["content"]
-                    ["application/problem+json"]["schema"]["$ref"],
-                "#/components/schemas/ProblemDetails",
-                "missing problem contract for {method} {path} status {status}"
-            );
-        }
-    }
+    use crate::{test_support::create_test_router, AppState};
 
     #[tokio::test]
     async fn email_check_rejects_unknown_fields_as_problem_json() {
-        let response = create_app(AppState::database_free_test(), EdgeHttpConfig::default())
+        let response = create_test_router(AppState::database_free_test())
             .oneshot(
                 Request::builder()
                     .method("POST")
@@ -1044,7 +807,7 @@ mod tests {
 
     #[tokio::test]
     async fn authenticated_routes_reject_missing_sessions() {
-        let response = create_app(AppState::database_free_test(), EdgeHttpConfig::default())
+        let response = create_test_router(AppState::database_free_test())
             .oneshot(
                 Request::builder()
                     .uri("/api/v1/users/me")

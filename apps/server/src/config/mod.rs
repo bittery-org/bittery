@@ -1,9 +1,8 @@
 use std::{fmt, path::PathBuf, time::Duration};
 
-use time::OffsetDateTime;
+use lettre::message::Mailbox;
 
-pub(crate) const CLOUD_MODE: &str = "cloud";
-pub(crate) const SELF_HOSTED_MODE: &str = "self-hosted";
+use crate::domains::door::DoorKey;
 
 const DEFAULT_DATABASE_MAX_CONNECTIONS: u32 = 5;
 const DEFAULT_DATABASE_ACQUIRE_TIMEOUT_SECONDS: u64 = 5;
@@ -13,10 +12,9 @@ const DEFAULT_REQUEST_TIMEOUT_SECONDS: u64 = 30;
 pub struct Config {
     pub database: DatabaseConfig,
     pub auth: AuthConfig,
-    pub stripe: StripeConfig,
+    pub(crate) smtp: Option<SmtpConfig>,
     pub storage: StorageConfig,
     pub server: ServerConfig,
-    pub redis: RedisConfig,
     pub rate_limit: RateLimitConfig,
 }
 
@@ -25,7 +23,6 @@ pub struct DatabaseConfig {
     pub url: String,
     pub max_connections: u32,
     pub acquire_timeout: Duration,
-    pub migrations_folder: Option<PathBuf>,
 }
 
 #[derive(Clone)]
@@ -35,20 +32,29 @@ pub struct AuthConfig {
     pub dev_mail_outbox: Option<PathBuf>,
 }
 
-#[derive(Clone, Default)]
-pub struct StripeConfig {
-    pub secret_key: Option<String>,
-    pub webhook_secret: Option<String>,
-    pub personal_monthly_price_id: Option<String>,
-    pub family_monthly_price_id: Option<String>,
-    pub team_seat_monthly_price_id: Option<String>,
+/// The mail server that sends for this Server.
+#[derive(Clone)]
+pub(crate) struct SmtpConfig {
+    pub(crate) host: String,
+    pub(crate) port: u16,
+    /// User name and password. A mail server may also know this Server by its address.
+    pub(crate) credentials: Option<(String, String)>,
+    pub(crate) from: Mailbox,
+    pub(crate) tls: SmtpTls,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SmtpTls {
+    FromTheStart,
+    /// The connection has to switch to TLS before anything is sent.
+    StartTls,
+    None,
 }
 
 #[derive(Clone)]
 pub struct StorageConfig {
     pub s3: Option<S3Config>,
     pub cdn_url: Option<String>,
-    pub attachment_upload_secret: String,
 }
 
 #[derive(Clone)]
@@ -58,20 +64,19 @@ pub struct S3Config {
     pub bucket: String,
     pub access_key_id: String,
     pub secret_access_key: String,
+    /// The bucket is a subdomain of the endpoint, and otherwise the first part of the path.
+    pub is_bucket_in_host: bool,
 }
 
 #[derive(Clone)]
 pub struct ServerConfig {
     pub host: String,
     pub port: u16,
-    pub node_environment: String,
-    pub mode: DeploymentMode,
-    pub cloud_public_signup: bool,
-    pub cloud_billing: bool,
     pub allow_insecure_http: bool,
     pub trust_proxy_mode: TrustProxyMode,
     pub cors_origin: Option<String>,
-    pub web_app_url: Option<String>,
+    pub web_app_url: String,
+    pub(crate) door: DoorKey,
     pub request_timeout: Duration,
 }
 
@@ -81,59 +86,23 @@ impl ServerConfig {
     }
 }
 
-#[derive(Clone, Default)]
-pub struct RedisConfig {
-    pub url: Option<String>,
-    pub pool_size: usize,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RateLimitAdapter {
-    Auto,
-    Postgres,
-    Redis,
-}
-
 #[derive(Clone)]
 pub struct RateLimitConfig {
-    pub adapter: RateLimitAdapter,
-    pub redis_url: Option<String>,
     pub login_ip: i64,
     pub login_email: i64,
     pub signup_ip: i64,
     pub signup_email: i64,
-    pub signup_verify_request: i64,
     pub recovery_request: i64,
     pub auth_ip: i64,
     pub account_mutation: i64,
+    pub key_rotation: i64,
     pub device_revoke: i64,
     pub device_rename: i64,
     pub share_link_daily: i64,
-    pub signup_verify_max: i64,
-    pub signup_verify_lock: Duration,
     pub recovery_verify_max: i64,
     pub recovery_verify_lock: Duration,
     pub share_email_verify_max: i64,
     pub share_email_verify_lock: Duration,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DeploymentMode {
-    Cloud,
-    SelfHosted,
-}
-
-impl DeploymentMode {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Cloud => CLOUD_MODE,
-            Self::SelfHosted => SELF_HOSTED_MODE,
-        }
-    }
-
-    pub fn is_self_hosted(self) -> bool {
-        matches!(self, Self::SelfHosted)
-    }
 }
 
 /// How the client IP is derived, per `TRUST_PROXY_MODE`.
@@ -170,22 +139,18 @@ impl fmt::Display for ConfigError {
 impl std::error::Error for ConfigError {}
 
 impl Config {
+    /// Whether this Server can send mail. The development outbox counts.
+    pub(crate) fn sends_mail(&self) -> bool {
+        self.smtp.is_some() || self.auth.dev_stubs_enabled
+    }
+
     pub fn from_env() -> Result<Self, ConfigError> {
         Self::from_lookup(|name| std::env::var(name).ok())
     }
 
     fn from_lookup(mut lookup: impl FnMut(&str) -> Option<String>) -> Result<Self, ConfigError> {
-        let node_environment =
-            optional(&mut lookup, "NODE_ENV").unwrap_or_else(|| "development".to_string());
-        let production = node_environment.eq_ignore_ascii_case("production");
-        let mode_value =
-            optional(&mut lookup, "BITTERY_MODE").map(|value| value.to_ascii_lowercase());
-        let mode = match mode_value.as_deref() {
-            None | Some(CLOUD_MODE) => DeploymentMode::Cloud,
-            Some(SELF_HOSTED_MODE) => DeploymentMode::SelfHosted,
-            Some(_) => return Err(invalid("BITTERY_MODE", "cloud or self-hosted")),
-        };
-
+        let production = optional(&mut lookup, "NODE_ENV")
+            .is_some_and(|environment| environment.eq_ignore_ascii_case("production"));
         let database_max_connections = match optional(&mut lookup, "DATABASE_MAX_CONNECTIONS") {
             Some(value) => parse_positive(&value, "DATABASE_MAX_CONNECTIONS")?,
             None if production => {
@@ -202,16 +167,6 @@ impl Config {
         )?;
 
         let jwt_secret = required_secret(&mut lookup, "JWT_SECRET")?;
-        let attachment_upload_secret = match lookup("BITTERY_ATTACHMENT_UPLOAD_SECRET") {
-            Some(value) if value.trim().is_empty() => {
-                return Err(ConfigError::new(
-                    "BITTERY_ATTACHMENT_UPLOAD_SECRET must not be blank when set",
-                ))
-            }
-            Some(value) => value,
-            None => jwt_secret.clone(),
-        };
-
         let s3_values = [
             optional(&mut lookup, "BITTERY_STORAGE_ENDPOINT"),
             optional(&mut lookup, "BITTERY_STORAGE_BUCKET"),
@@ -228,6 +183,15 @@ impl Config {
                     bucket,
                     access_key_id,
                     secret_access_key,
+                    is_bucket_in_host: match optional(&mut lookup, "BITTERY_STORAGE_URL_STYLE")
+                        .as_deref()
+                    {
+                        None | Some("path") => false,
+                        Some("virtual") => true,
+                        Some(_) => {
+                            return Err(invalid("BITTERY_STORAGE_URL_STYLE", "path or virtual"))
+                        }
+                    },
                 })
             }
             _ => {
@@ -236,21 +200,6 @@ impl Config {
                 ))
             }
         };
-
-        let rate_limit_adapter_value =
-            optional(&mut lookup, "RATE_LIMIT_ADAPTER").map(|value| value.to_ascii_lowercase());
-        let rate_limit_adapter = match rate_limit_adapter_value.as_deref() {
-            None | Some("auto") => RateLimitAdapter::Auto,
-            Some("postgres") => RateLimitAdapter::Postgres,
-            Some("redis") => RateLimitAdapter::Redis,
-            Some(_) => return Err(invalid("RATE_LIMIT_ADAPTER", "auto, postgres, or redis")),
-        };
-        let rate_limit_redis_url = optional(&mut lookup, "RATE_LIMIT_REDIS_URL");
-        if rate_limit_adapter == RateLimitAdapter::Redis && rate_limit_redis_url.is_none() {
-            return Err(ConfigError::new(
-                "RATE_LIMIT_ADAPTER=redis requires RATE_LIMIT_REDIS_URL",
-            ));
-        }
 
         let dev_stubs_enabled = boolean(
             optional(&mut lookup, "BITTERY_ENABLE_DEV_AUTH_STUBS"),
@@ -268,7 +217,6 @@ impl Config {
                 url: required(&mut lookup, "DATABASE_URL")?,
                 max_connections: database_max_connections,
                 acquire_timeout: database_acquire_timeout,
-                migrations_folder: optional(&mut lookup, "MIGRATIONS_FOLDER").map(PathBuf::from),
             },
             auth: AuthConfig {
                 jwt_secret,
@@ -276,17 +224,10 @@ impl Config {
                 dev_mail_outbox: optional(&mut lookup, "BITTERY_DEV_MAIL_OUTBOX")
                     .map(PathBuf::from),
             },
-            stripe: StripeConfig {
-                secret_key: optional(&mut lookup, "STRIPE_SECRET_KEY"),
-                webhook_secret: optional(&mut lookup, "STRIPE_WEBHOOK_SECRET"),
-                personal_monthly_price_id: optional(&mut lookup, "STRIPE_PRICE_PERSONAL_MONTHLY"),
-                family_monthly_price_id: optional(&mut lookup, "STRIPE_PRICE_FAMILY_MONTHLY"),
-                team_seat_monthly_price_id: optional(&mut lookup, "STRIPE_PRICE_TEAM_SEAT_MONTHLY"),
-            },
+            smtp: smtp_config(&mut lookup)?,
             storage: StorageConfig {
                 s3,
                 cdn_url: optional(&mut lookup, "BITTERY_STORAGE_CDN_URL"),
-                attachment_upload_secret,
             },
             server: ServerConfig {
                 host: optional(&mut lookup, "HOST").unwrap_or_else(|| "0.0.0.0".to_string()),
@@ -294,18 +235,6 @@ impl Config {
                     .map(|value| parse_positive(&value, "PORT"))
                     .transpose()?
                     .unwrap_or(3000),
-                node_environment,
-                mode,
-                cloud_public_signup: boolean(
-                    optional(&mut lookup, "BITTERY_CLOUD_PUBLIC_SIGNUP"),
-                    "BITTERY_CLOUD_PUBLIC_SIGNUP",
-                    true,
-                )?,
-                cloud_billing: boolean(
-                    optional(&mut lookup, "BITTERY_CLOUD_BILLING_ENABLED"),
-                    "BITTERY_CLOUD_BILLING_ENABLED",
-                    true,
-                )?,
                 allow_insecure_http: boolean(
                     optional(&mut lookup, "BITTERY_ALLOW_INSECURE_HTTP"),
                     "BITTERY_ALLOW_INSECURE_HTTP",
@@ -326,44 +255,30 @@ impl Config {
                     }
                 },
                 cors_origin: optional(&mut lookup, "CORS_ORIGIN"),
-                web_app_url: optional(&mut lookup, "WEB_APP_URL"),
+                web_app_url: optional(&mut lookup, "WEB_APP_URL").ok_or_else(|| {
+                    ConfigError::new(
+                        "WEB_APP_URL is required. It is the address people open in the browser, for example https://bittery.example.com",
+                    )
+                })?,
+                door: door_key(&mut lookup, production)?,
                 request_timeout: positive_seconds(
                     optional(&mut lookup, "REQUEST_TIMEOUT_SECONDS"),
                     "REQUEST_TIMEOUT_SECONDS",
                     DEFAULT_REQUEST_TIMEOUT_SECONDS,
                 )?,
             },
-            redis: RedisConfig {
-                url: optional(&mut lookup, "REDIS_URL"),
-                pool_size: optional(&mut lookup, "REDIS_POOL_SIZE")
-                    .map(|value| parse_positive(&value, "REDIS_POOL_SIZE"))
-                    .transpose()?
-                    .unwrap_or(4),
-            },
             rate_limit: RateLimitConfig {
-                adapter: rate_limit_adapter,
-                redis_url: rate_limit_redis_url,
                 login_ip: positive_i64(&mut lookup, "RATE_LIMIT_LOGIN_IP", 20)?,
                 login_email: positive_i64(&mut lookup, "RATE_LIMIT_LOGIN_EMAIL", 10)?,
                 signup_ip: positive_i64(&mut lookup, "RATE_LIMIT_SIGNUP_IP", 10)?,
                 signup_email: positive_i64(&mut lookup, "RATE_LIMIT_SIGNUP_EMAIL", 5)?,
-                signup_verify_request: positive_i64(
-                    &mut lookup,
-                    "RATE_LIMIT_SIGNUP_VERIFY_REQUEST",
-                    5,
-                )?,
                 recovery_request: positive_i64(&mut lookup, "RATE_LIMIT_RECOVERY_REQUEST", 5)?,
                 auth_ip: positive_i64(&mut lookup, "RATE_LIMIT_AUTH_IP", 30)?,
                 account_mutation: positive_i64(&mut lookup, "RATE_LIMIT_ACCOUNT_MUTATION", 5)?,
+                key_rotation: positive_i64(&mut lookup, "RATE_LIMIT_KEY_ROTATION", 100)?,
                 device_revoke: positive_i64(&mut lookup, "RATE_LIMIT_DEVICE_REVOKE", 10)?,
                 device_rename: positive_i64(&mut lookup, "RATE_LIMIT_DEVICE_RENAME", 30)?,
                 share_link_daily: positive_i64(&mut lookup, "SHARE_LINK_DAILY_LIMIT", 50)?,
-                signup_verify_max: positive_i64(&mut lookup, "RATE_LIMIT_SIGNUP_VERIFY_MAX", 10)?,
-                signup_verify_lock: positive_minutes(
-                    &mut lookup,
-                    "RATE_LIMIT_SIGNUP_VERIFY_LOCK_MINUTES",
-                    15,
-                )?,
                 recovery_verify_max: positive_i64(
                     &mut lookup,
                     "RATE_LIMIT_RECOVERY_VERIFY_MAX",
@@ -404,11 +319,93 @@ impl Config {
                     "JWT_SECRET" => Some("bittery-test-jwt-secret".to_string()),
                     "BITTERY_ENABLE_DEV_AUTH_STUBS" => Some("true".to_string()),
                     "WEB_APP_URL" => Some("https://bittery.test".to_string()),
+                    "BITTERY_DOOR_KEY" => Some(crate::test_support::TEST_DOOR_KEY.to_string()),
                     _ => None,
                 })
         })
         .expect("fixed test configuration should be valid")
     }
+}
+
+/// Stands in `.env.example`, so everybody knows it.
+const DEVELOPMENT_DOOR_KEY: &str = "devd-evde-vdev-devd-evde";
+
+/// Says what is missing and how to make one, and never what was there.
+fn door_key(
+    lookup: &mut impl FnMut(&str) -> Option<String>,
+    production: bool,
+) -> Result<DoorKey, ConfigError> {
+    let key = optional(lookup, "BITTERY_DOOR_KEY")
+        .and_then(|value| DoorKey::parse(&value))
+        .ok_or_else(|| {
+            ConfigError::new(
+                "BITTERY_DOOR_KEY is required. It is the secret part of the address, 20 characters of 23456789abcdefghjkmnpqrstuvwxyz. Make one with: head -c 4096 /dev/urandom | LC_ALL=C tr -dc 23456789abcdefghjkmnpqrstuvwxyz | head -c 20",
+            )
+        })?;
+    if production && key.opens(DEVELOPMENT_DOOR_KEY) {
+        return Err(ConfigError::new(
+            "BITTERY_DOOR_KEY still has the value for development, which everybody can read in the source code. Make one of your own with: head -c 4096 /dev/urandom | LC_ALL=C tr -dc 23456789abcdefghjkmnpqrstuvwxyz | head -c 20",
+        ));
+    }
+    Ok(key)
+}
+
+fn smtp_config(
+    lookup: &mut impl FnMut(&str) -> Option<String>,
+) -> Result<Option<SmtpConfig>, ConfigError> {
+    let host = optional(lookup, "SMTP_HOST");
+    let port = optional(lookup, "SMTP_PORT");
+    let username = optional(lookup, "SMTP_USERNAME");
+    // Spaces at the ends may belong to a password.
+    let password = lookup("SMTP_PASSWORD").filter(|value| !value.trim().is_empty());
+    let from = optional(lookup, "MAIL_FROM");
+    let tls = optional(lookup, "SMTP_TLS");
+
+    let (host, from) = match (host, from) {
+        (Some(host), Some(from)) => (host, from),
+        (None, None)
+            if port.is_none() && username.is_none() && password.is_none() && tls.is_none() =>
+        {
+            return Ok(None)
+        }
+        _ => {
+            return Err(ConfigError::new(
+                "SMTP_HOST and MAIL_FROM are both required to send mail. Remove every SMTP_ setting and MAIL_FROM for a server that sends none",
+            ))
+        }
+    };
+    let port = port
+        .map(|value| parse_positive(&value, "SMTP_PORT"))
+        .transpose()?
+        .unwrap_or(587);
+    Ok(Some(SmtpConfig {
+        host,
+        port,
+        credentials: match (username, password) {
+            (Some(username), Some(password)) => Some((username, password)),
+            (None, None) => None,
+            _ => {
+                return Err(ConfigError::new(
+                    "SMTP_USERNAME and SMTP_PASSWORD must be set together",
+                ))
+            }
+        },
+        from: from.parse().map_err(|_| {
+            ConfigError::new(
+                "MAIL_FROM must be an email address, for example Bittery <bittery@example.com>",
+            )
+        })?,
+        tls: match tls.map(|value| value.to_ascii_lowercase()).as_deref() {
+            None if port == 465 => SmtpTls::FromTheStart,
+            None => SmtpTls::StartTls,
+            Some("none") => SmtpTls::None,
+            Some(_) => {
+                return Err(ConfigError::new(
+                    "SMTP_TLS can only be none. Leave it out to send with TLS",
+                ))
+            }
+        },
+    }))
 }
 
 fn required(
@@ -497,12 +494,6 @@ fn invalid(name: &'static str, expected: &'static str) -> ConfigError {
     ConfigError::new(format!("{name} must be one of: {expected}"))
 }
 
-pub(crate) fn format_timestamp(value: OffsetDateTime) -> String {
-    value
-        .format(&time::format_description::well_known::Rfc3339)
-        .unwrap_or_else(|_| value.unix_timestamp().to_string())
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
@@ -521,27 +512,84 @@ mod tests {
         vec![
             ("DATABASE_URL", "postgres://localhost/bittery"),
             ("JWT_SECRET", "test-jwt-secret"),
+            ("WEB_APP_URL", "https://bittery.test"),
+            ("BITTERY_DOOR_KEY", "k7qm-x2pd-9rtw-h4vz-c3nb"),
         ]
     }
 
-    #[tokio::test]
-    async fn test_config_does_not_snapshot_process_environment() {
-        let _lock = crate::test_support::acquire_env_lock_async().await;
-        let _env = crate::test_support::EnvVarGuard::set(&[
-            ("NODE_ENV", "production"),
-            ("BITTERY_MODE", "invalid"),
-            ("BITTERY_ENABLE_DEV_AUTH_STUBS", "true"),
-            ("DATABASE_MAX_CONNECTIONS", "0"),
-            ("JWT_SECRET", "  "),
-        ]);
+    #[test]
+    fn no_server_starts_without_the_secret_part_of_its_address() {
+        for wrong in [
+            None,
+            Some(""),
+            Some("k7qm-x2pd-9rtw-h4vz"),
+            Some("k7qm-x2pd-9rtw-h4vz-c3n!"),
+        ] {
+            let mut values = required_values();
+            values.retain(|(name, _)| *name != "BITTERY_DOOR_KEY");
+            values.extend(wrong.map(|wrong| ("BITTERY_DOOR_KEY", wrong)));
+            let error = parse(&values)
+                .err()
+                .expect("a secret is required")
+                .to_string();
+            assert!(error.contains("BITTERY_DOOR_KEY") && error.contains("/dev/urandom"));
+            assert!(!error.contains("k7qm"));
+        }
+    }
 
-        let config = Config::for_test();
+    /// The template of Railway starts without a question, so it has to bring everything by itself.
+    #[test]
+    fn the_template_for_railway_starts_the_server() {
+        let template: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../deploy/railway/template.json")).unwrap();
+        let services = template["services"].as_array().unwrap();
+        let server = services.iter().find(|it| it["name"] == "Server").unwrap();
+        let made = regex::Regex::new(r#"\$\{\{secret\((\d+)(?:, "(\w+)")?\)\}\}"#).unwrap();
+        let named = regex::Regex::new(r"\$\{\{[^}]+\}\}").unwrap();
+        let values: std::collections::HashMap<String, String> = server["variables"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .map(|(name, variable)| {
+                // What Railway puts in there when somebody uses the template.
+                let value = variable["value"].as_str().unwrap();
+                let value = made.replace_all(value, |found: &regex::Captures| {
+                    let signs = found.get(2).map_or("x", |signs| signs.as_str());
+                    signs
+                        .chars()
+                        .cycle()
+                        .take(found[1].parse().unwrap())
+                        .collect::<String>()
+                });
+                (
+                    name.clone(),
+                    named.replace_all(&value, "named.example").into_owned(),
+                )
+            })
+            .chain([("NODE_ENV".to_owned(), "production".to_owned())])
+            .collect();
 
-        assert_eq!(config.server.node_environment, "development");
-        assert_eq!(config.server.mode, DeploymentMode::Cloud);
-        assert!(config.auth.dev_stubs_enabled);
-        assert_eq!(config.database.max_connections, 5);
-        assert_eq!(config.auth.jwt_secret, "bittery-test-jwt-secret");
+        let config = Config::from_lookup(|name| values.get(name).cloned()).unwrap();
+        assert_eq!(config.server.port, 3000);
+        assert_eq!(config.server.web_app_url, "https://named.example");
+        assert_eq!(config.server.trust_proxy_mode, TrustProxyMode::Forwarded);
+        assert!(config.storage.s3.unwrap().is_bucket_in_host);
+    }
+
+    #[test]
+    fn the_secret_for_development_opens_no_server_in_production() {
+        for written in ["devd-evde-vdev-devd-evde", "DEVDEVDEVDEVDEVDEVDE"] {
+            let mut values = required_values();
+            values.retain(|(name, _)| *name != "BITTERY_DOOR_KEY");
+            values.push(("BITTERY_DOOR_KEY", written));
+            assert!(parse(&values).is_ok());
+            values.extend([
+                ("NODE_ENV", "production"),
+                ("DATABASE_MAX_CONNECTIONS", "5"),
+            ]);
+            let error = parse(&values).err().unwrap().to_string();
+            assert!(error.contains("BITTERY_DOOR_KEY still has the value for development"));
+        }
     }
 
     #[test]
@@ -550,64 +598,37 @@ mod tests {
 
         assert_eq!(config.database.max_connections, 5);
         assert_eq!(config.database.acquire_timeout, Duration::from_secs(5));
-        assert_eq!(config.server.mode, DeploymentMode::Cloud);
         assert_eq!(config.server.request_timeout, Duration::from_secs(30));
-        assert_eq!(config.rate_limit.adapter, RateLimitAdapter::Auto);
         assert_eq!(config.rate_limit.login_ip, 20);
         assert_eq!(config.rate_limit.account_mutation, 5);
+        assert_eq!(config.rate_limit.key_rotation, 100);
         assert_eq!(config.rate_limit.device_revoke, 10);
         assert_eq!(config.rate_limit.device_rename, 30);
-        assert_eq!(config.storage.attachment_upload_secret, "test-jwt-secret");
         assert!(config.storage.s3.is_none());
         assert_eq!(config.server.bind_address(), "0.0.0.0:3000");
 
         let mut case_insensitive = required_values();
-        case_insensitive.extend([
-            ("BITTERY_MODE", "SELF-HOSTED"),
-            ("TRUST_PROXY_MODE", "Cloudflare"),
-            ("RATE_LIMIT_ADAPTER", "POSTGRES"),
-        ]);
+        case_insensitive.extend([("TRUST_PROXY_MODE", "Cloudflare")]);
         let config = parse(&case_insensitive).expect("legacy enum casing should remain accepted");
-        assert_eq!(config.server.mode, DeploymentMode::SelfHosted);
         assert_eq!(config.server.trust_proxy_mode, TrustProxyMode::Cloudflare);
-        assert_eq!(config.rate_limit.adapter, RateLimitAdapter::Postgres);
     }
 
     #[test]
     fn startup_config_rejects_invalid_security_and_tunable_values() {
         for (name, value) in [
-            ("BITTERY_MODE", "hybrid"),
             ("TRUST_PROXY_MODE", "always"),
-            ("BITTERY_CLOUD_PUBLIC_SIGNUP", "perhaps"),
             ("REQUEST_TIMEOUT_SECONDS", "0"),
             ("DATABASE_ACQUIRE_TIMEOUT_SECONDS", "later"),
             ("RATE_LIMIT_LOGIN_IP", "-1"),
             ("RATE_LIMIT_ACCOUNT_MUTATION", "0"),
+            ("RATE_LIMIT_KEY_ROTATION", "0"),
             ("RATE_LIMIT_DEVICE_REVOKE", "-1"),
             ("RATE_LIMIT_DEVICE_RENAME", "0"),
-            ("RATE_LIMIT_ADAPTER", "memory"),
         ] {
             let mut values = required_values();
             values.push((name, value));
             assert!(parse(&values).is_err(), "{name}={value} must fail startup");
         }
-    }
-
-    #[test]
-    fn startup_config_preserves_attachment_secret_fallback_semantics() {
-        let mut dedicated = required_values();
-        dedicated.push(("BITTERY_ATTACHMENT_UPLOAD_SECRET", "attachment-secret"));
-        assert_eq!(
-            parse(&dedicated)
-                .expect("dedicated secret should parse")
-                .storage
-                .attachment_upload_secret,
-            "attachment-secret"
-        );
-
-        let mut blank = required_values();
-        blank.push(("BITTERY_ATTACHMENT_UPLOAD_SECRET", "  "));
-        assert!(parse(&blank).is_err());
     }
 
     #[test]
@@ -620,6 +641,77 @@ mod tests {
         dev_stubs.push(("DATABASE_MAX_CONNECTIONS", "12"));
         dev_stubs.push(("BITTERY_ENABLE_DEV_AUTH_STUBS", "true"));
         assert!(parse(&dev_stubs).is_err());
+    }
+
+    #[test]
+    fn a_missing_address_stops_the_start_and_says_what_belongs_there() {
+        let mut values = required_values();
+        values.retain(|(name, _)| *name != "WEB_APP_URL");
+
+        let error = parse(&values)
+            .err()
+            .expect("the address is required")
+            .to_string();
+
+        assert!(error.contains("WEB_APP_URL") && error.contains("https://bittery.example.com"));
+    }
+
+    fn smtp(settings: &[(&'static str, &'static str)]) -> Result<Option<SmtpConfig>, ConfigError> {
+        let mut values = required_values();
+        values.extend([
+            ("NODE_ENV", "production"),
+            ("DATABASE_MAX_CONNECTIONS", "5"),
+        ]);
+        values.extend(settings);
+        parse(&values).map(|config| config.smtp)
+    }
+
+    const HOST: (&str, &str) = ("SMTP_HOST", "smtp.example.com");
+    const FROM: (&str, &str) = ("MAIL_FROM", "Bittery <bittery@example.com>");
+
+    #[test]
+    fn mail_needs_a_host_and_a_sender_and_insists_on_tls() {
+        assert!(smtp(&[]).unwrap().is_none());
+        // Compose passes a setting that nobody made as an empty one.
+        assert!(smtp(&[("SMTP_HOST", ""), ("SMTP_PASSWORD", "")])
+            .unwrap()
+            .is_none());
+
+        let minimal = smtp(&[HOST, FROM]).unwrap().unwrap();
+        assert_eq!((minimal.port, minimal.tls), (587, SmtpTls::StartTls));
+        assert!(minimal.credentials.is_none());
+
+        for (port, tls) in [
+            ("465", SmtpTls::FromTheStart),
+            ("25", SmtpTls::StartTls),
+            ("2525", SmtpTls::StartTls),
+        ] {
+            let config = smtp(&[HOST, FROM, ("SMTP_PORT", port)]).unwrap().unwrap();
+            assert_eq!(config.tls, tls, "port {port}");
+        }
+        let plain = smtp(&[HOST, FROM, ("SMTP_TLS", "none")]).unwrap().unwrap();
+        assert_eq!(plain.tls, SmtpTls::None);
+    }
+
+    #[test]
+    fn half_of_the_mail_settings_stop_the_start_without_naming_the_password() {
+        const PASSWORD: (&str, &str) = ("SMTP_PASSWORD", "very-secret");
+        const USER: (&str, &str) = ("SMTP_USERNAME", "bittery");
+        for settings in [
+            &[HOST][..],
+            &[FROM],
+            &[("SMTP_PORT", "465")],
+            &[("SMTP_TLS", "none")],
+            &[USER, PASSWORD],
+            &[HOST, FROM, USER],
+            &[HOST, FROM, PASSWORD],
+            &[HOST, PASSWORD, ("MAIL_FROM", "nobody")],
+            &[HOST, FROM, ("SMTP_PORT", "mail")],
+            &[HOST, FROM, ("SMTP_TLS", "maybe")],
+        ] {
+            let error = smtp(settings).err().expect("half of the settings");
+            assert!(!error.to_string().contains("very-secret"));
+        }
     }
 
     #[test]

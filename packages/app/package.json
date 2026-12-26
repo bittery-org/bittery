@@ -1,0 +1,46 @@
+{
+	"name": "@bittery/app",
+	"version": "0.1.0",
+	"private": true,
+	"type": "module",
+	"sideEffects": [
+		"*.css"
+	],
+	"exports": {
+		".": "./src/index.ts",
+		"./for-extension": "./src/for-extension.ts",
+		"./keep-current": "./src/start/keep-current.ts",
+		"./shared-link": "./src/shared-link/index.ts",
+		"./testing": "./src/testing/open-account.tsx"
+	},
+	"scripts": {
+		"check-types": "tsc --noEmit",
+		"test": "node ../config/run-tests.mjs"
+	},
+	"dependencies": {
+		"@bittery/api-contract": "workspace:*",
+		"@bittery/client-runtime": "workspace:*",
+		"@bittery/i18n": "workspace:*",
+		"@bittery/shared": "workspace:*",
+		"@bittery/ui": "workspace:*",
+		"@tanstack/react-query": "catalog:",
+		"@tanstack/react-router": "catalog:",
+		"jszip": "^3.10.2",
+		"next-themes": "catalog:",
+		"pdf-lib": "^1.17.1",
+		"qr": "^0.7.2"
+	},
+	"devDependencies": {
+		"@bittery/config": "workspace:*",
+		"@testing-library/react": "catalog:",
+		"@types/react": "catalog:",
+		"@types/react-dom": "catalog:",
+		"react": "catalog:",
+		"react-dom": "catalog:",
+		"typescript": "catalog:"
+	},
+	"peerDependencies": {
+		"react": "^18.0.0 || ^19.0.0",
+		"react-dom": "^18.0.0 || ^19.0.0"
+	}
+}

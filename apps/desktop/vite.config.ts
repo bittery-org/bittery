@@ -1,9 +1,13 @@
+import { readFileSync } from "node:fs";
 import tailwindcss from "@tailwindcss/vite";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
-const host = process.env.TAURI_DEV_HOST;
+// What stands in the settings. A release has the same version everywhere, see `RELEASING.md`.
+process.env.VITE_APP_VERSION ??= JSON.parse(
+	readFileSync(new URL("./package.json", import.meta.url), "utf8"),
+).version;
 
 export default defineConfig({
 	plugins: [
@@ -18,20 +22,9 @@ export default defineConfig({
 		tsconfigPaths: true,
 	},
 	clearScreen: false,
-	worker: {
-		format: "es",
-	},
 	server: {
 		port: 3002,
 		strictPort: true,
-		host: host || false,
-		hmr: host
-			? {
-					protocol: "ws",
-					host,
-					port: 3002,
-				}
-			: undefined,
 		watch: {
 			ignored: ["**/src-tauri/**"],
 		},

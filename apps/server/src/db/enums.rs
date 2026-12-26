@@ -6,10 +6,8 @@
 //!
 //! # Wire compatibility
 //!
-//! The strings in [`closed_enum!`] are the contract. They match the PostgreSQL labels created in
-//! `migrations/0000_fresh_pandemic.sql` (plus `migrations/0008_add_user_travel_mode.sql`) *and*
-//! the JSON the API has always emitted. Changing one is a breaking API change; `enums_tests.rs`
-//! pins every string.
+//! The strings in [`closed_enum!`] are the contract. They match the labels in PostgreSQL *and* the JSON
+//! of the API. Changing one is a breaking API change; `enums_tests.rs` pins every string.
 //!
 //! # Database representation
 //!
@@ -60,7 +58,8 @@ impl std::error::Error for UnknownEnumValue {}
 macro_rules! closed_enum {
     ($name:ident, $pg_type:literal, { $($variant:ident => $wire:literal),+ $(,)? }) => {
         impl $name {
-            /// Every variant, in declaration order. Used by the wire-format tests.
+            /// Every variant, in declaration order.
+            #[cfg(test)]
             pub const ALL: &'static [Self] = &[$(Self::$variant),+];
 
             pub const fn as_str(&self) -> &'static str {
@@ -70,6 +69,7 @@ macro_rules! closed_enum {
             }
 
             /// The PostgreSQL enum type this set mirrors.
+            #[cfg(test)]
             pub const fn pg_type_name() -> &'static str {
                 $pg_type
             }
@@ -178,17 +178,6 @@ impl TeamRole {
     pub fn can_manage(&self) -> bool {
         matches!(self, Self::Owner | Self::Admin)
     }
-
-    /// The vault role a team member of this rank receives on team vaults.
-    ///
-    /// Team owners administer the team but hold the same vault rights as an admin; the vault
-    /// owner is whoever created the vault.
-    pub fn vault_role(&self) -> VaultRole {
-        match self {
-            Self::Owner | Self::Admin => VaultRole::Admin,
-            Self::Member => VaultRole::Member,
-        }
-    }
 }
 
 /// Vault type — maps to PostgreSQL `vault_type` enum.
@@ -205,83 +194,44 @@ closed_enum!(VaultType, "vault_type", {
     Team => "team",
 });
 
+/// Vault colour — maps to PostgreSQL `vault_color` enum. A client decides how each one looks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum VaultColor {
+    Teal,
+    Blue,
+    Green,
+    Ochre,
+    Orange,
+    Red,
+    Pink,
+    Gray,
+}
+
+closed_enum!(VaultColor, "vault_color", {
+    Teal => "teal",
+    Blue => "blue",
+    Green => "green",
+    Ochre => "ochre",
+    Orange => "orange",
+    Red => "red",
+    Pink => "pink",
+    Gray => "gray",
+});
+
 /// Team type — maps to PostgreSQL `team_type` enum.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub enum TeamType {
     #[serde(rename = "personal")]
     Personal,
-    #[serde(rename = "family")]
-    Family,
     #[serde(rename = "organization")]
     Organization,
 }
 
 closed_enum!(TeamType, "team_type", {
     Personal => "personal",
-    Family => "family",
     Organization => "organization",
 });
-
-/// Billing plan — maps to PostgreSQL `billing_plan` enum.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-pub enum BillingPlan {
-    #[serde(rename = "free")]
-    Free,
-    #[serde(rename = "personal")]
-    Personal,
-    #[serde(rename = "family")]
-    Family,
-    #[serde(rename = "team")]
-    Team,
-}
-
-closed_enum!(BillingPlan, "billing_plan", {
-    Free => "free",
-    Personal => "personal",
-    Family => "family",
-    Team => "team",
-});
-
-impl BillingPlan {
-    pub fn is_paid(&self) -> bool {
-        !matches!(self, Self::Free)
-    }
-}
-
-/// Billing status — maps to PostgreSQL `billing_status` enum.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-pub enum BillingStatus {
-    #[serde(rename = "none")]
-    None,
-    #[serde(rename = "incomplete")]
-    Incomplete,
-    #[serde(rename = "trialing")]
-    Trialing,
-    #[serde(rename = "active")]
-    Active,
-    #[serde(rename = "past_due")]
-    PastDue,
-    #[serde(rename = "canceled")]
-    Canceled,
-    #[serde(rename = "unpaid")]
-    Unpaid,
-}
-
-closed_enum!(BillingStatus, "billing_status", {
-    None => "none",
-    Incomplete => "incomplete",
-    Trialing => "trialing",
-    Active => "active",
-    PastDue => "past_due",
-    Canceled => "canceled",
-    Unpaid => "unpaid",
-});
-
-impl BillingStatus {
-    pub fn is_active(&self) -> bool {
-        matches!(self, Self::Active | Self::Trialing)
-    }
-}
 
 /// Invitation status — maps to PostgreSQL `invitation_status` enum.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -352,6 +302,11 @@ pub enum SyncEventType {
     ItemPermanentlyDeleted,
     #[serde(rename = "item_moved")]
     ItemMoved,
+    #[serde(rename = "item_favorite_updated")]
+    ItemFavoriteUpdated,
+    /// About the Vault, because one Import brings up to 200 Items.
+    #[serde(rename = "items_imported")]
+    ItemsImported,
     #[serde(rename = "vault_created")]
     VaultCreated,
     #[serde(rename = "vault_updated")]
@@ -368,6 +323,32 @@ pub enum SyncEventType {
     VaultKeyRotated,
     #[serde(rename = "travel_mode_updated")]
     TravelModeUpdated,
+    #[serde(rename = "operation_resolved")]
+    OperationResolved,
+}
+
+impl SyncEventType {
+    /// What the ID in such an event names.
+    pub(crate) fn entity_type(self) -> SyncEntityType {
+        match self {
+            Self::ItemCreated
+            | Self::ItemUpdated
+            | Self::ItemDeleted
+            | Self::ItemRestored
+            | Self::ItemPermanentlyDeleted
+            | Self::ItemMoved
+            | Self::ItemFavoriteUpdated => SyncEntityType::Item,
+            Self::ItemsImported
+            | Self::VaultCreated
+            | Self::VaultUpdated
+            | Self::VaultDeleted
+            | Self::VaultAccessRevoked => SyncEntityType::Vault,
+            Self::VaultMemberAdded | Self::VaultMemberRemoved => SyncEntityType::VaultMember,
+            Self::VaultKeyRotated => SyncEntityType::VaultKey,
+            Self::TravelModeUpdated => SyncEntityType::User,
+            Self::OperationResolved => SyncEntityType::Operation,
+        }
+    }
 }
 
 closed_enum!(SyncEventType, "sync_event_type", {
@@ -377,6 +358,8 @@ closed_enum!(SyncEventType, "sync_event_type", {
     ItemRestored => "item_restored",
     ItemPermanentlyDeleted => "item_permanently_deleted",
     ItemMoved => "item_moved",
+    ItemFavoriteUpdated => "item_favorite_updated",
+    ItemsImported => "items_imported",
     VaultCreated => "vault_created",
     VaultUpdated => "vault_updated",
     VaultDeleted => "vault_deleted",
@@ -385,6 +368,7 @@ closed_enum!(SyncEventType, "sync_event_type", {
     VaultMemberRemoved => "vault_member_removed",
     VaultKeyRotated => "vault_key_rotated",
     TravelModeUpdated => "travel_mode_updated",
+    OperationResolved => "operation_resolved",
 });
 
 /// Sync entity type — maps to PostgreSQL `sync_entity_type` enum.
@@ -400,6 +384,8 @@ pub enum SyncEntityType {
     VaultKey,
     #[serde(rename = "user")]
     User,
+    #[serde(rename = "operation")]
+    Operation,
 }
 
 closed_enum!(SyncEntityType, "sync_entity_type", {
@@ -408,6 +394,7 @@ closed_enum!(SyncEntityType, "sync_entity_type", {
     VaultMember => "vault_member",
     VaultKey => "vault_key",
     User => "user",
+    Operation => "operation",
 });
 
 /// Item category — maps to PostgreSQL `item_category` enum.
@@ -435,57 +422,6 @@ closed_enum!(ItemCategory, "item_category", {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
-pub enum KeyRotationReason {
-    MemberRemoved,
-    Scheduled,
-    SecurityBreach,
-    Manual,
-}
-closed_enum!(KeyRotationReason, "key_rotation_reason", {
-    MemberRemoved => "member_removed", Scheduled => "scheduled",
-    SecurityBreach => "security_breach", Manual => "manual",
-});
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum VaultKeyRotationPlanState {
-    Preparing,
-    Ready,
-    Completed,
-    Stale,
-    Failed,
-    Abandoned,
-    Expired,
-}
-
-closed_enum!(VaultKeyRotationPlanState, "vault_key_rotation_plan_state", {
-    Preparing => "preparing",
-    Ready => "ready",
-    Completed => "completed",
-    Stale => "stale",
-    Failed => "failed",
-    Abandoned => "abandoned",
-    Expired => "expired",
-});
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum VaultKeyRotationStaleReason {
-    VaultVersion,
-    MemberSet,
-    ItemState,
-    AttachmentState,
-}
-
-closed_enum!(VaultKeyRotationStaleReason, "vault_key_rotation_stale_reason", {
-    VaultVersion => "vault_version",
-    MemberSet => "member_set",
-    ItemState => "item_state",
-    AttachmentState => "attachment_state",
-});
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
 pub enum VaultKeyRotationManifestKind {
     Member,
     Item,
@@ -496,6 +432,94 @@ closed_enum!(VaultKeyRotationManifestKind, "vault_key_rotation_manifest_kind", {
     Member => "member",
     Item => "item",
     Attachment => "attachment",
+});
+
+/// The Domain operation represented by one retained outcome.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum OperationKind {
+    CreateItem,
+    UpdateItem,
+    SetItemFavorite,
+    TrashItem,
+    RestoreItem,
+    MoveItem,
+    PermanentlyDeleteItem,
+    CreateShare,
+    CreateVault,
+    UpdateVault,
+    DeleteVault,
+    ImportItems,
+}
+
+closed_enum!(OperationKind, "operation_kind", {
+    CreateItem => "create_item",
+    UpdateItem => "update_item",
+    SetItemFavorite => "set_item_favorite",
+    TrashItem => "trash_item",
+    RestoreItem => "restore_item",
+    MoveItem => "move_item",
+    PermanentlyDeleteItem => "permanently_delete_item",
+    CreateShare => "create_share",
+    CreateVault => "create_vault",
+    UpdateVault => "update_vault",
+    DeleteVault => "delete_vault",
+    ImportItems => "import_items",
+});
+
+/// Whether a retained Operation applied its effect or proved a terminal rejection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum OperationOutcomeStatus {
+    Applied,
+    Rejected,
+}
+
+closed_enum!(OperationOutcomeStatus, "operation_outcome_status", {
+    Applied => "applied",
+    Rejected => "rejected",
+});
+
+/// Storage vocabulary for terminal semantic Operation rejections.
+/// Each wire result and the database shape constraint restrict this vocabulary to its own kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum OperationRejectionCode {
+    InvalidCiphertext,
+    VaultAccessDenied,
+    VaultReadOnly,
+    ItemIdConflict,
+    ItemNotFound,
+    ItemVersionConflict,
+    ItemTrashed,
+    ItemNotTrashed,
+    SourceVaultMismatch,
+    TargetVaultAccessDenied,
+    TargetVaultReadOnly,
+    AttachmentStateConflict,
+    VaultIdConflict,
+    TeamMembershipRequired,
+    VaultKeySuperseded,
+    VaultHasChanged,
+}
+
+closed_enum!(OperationRejectionCode, "operation_rejection_code", {
+    InvalidCiphertext => "invalid_ciphertext",
+    VaultAccessDenied => "vault_access_denied",
+    VaultReadOnly => "vault_read_only",
+    ItemIdConflict => "item_id_conflict",
+    ItemNotFound => "item_not_found",
+    ItemVersionConflict => "item_version_conflict",
+    ItemTrashed => "item_trashed",
+    ItemNotTrashed => "item_not_trashed",
+    SourceVaultMismatch => "source_vault_mismatch",
+    TargetVaultAccessDenied => "target_vault_access_denied",
+    TargetVaultReadOnly => "target_vault_read_only",
+    AttachmentStateConflict => "attachment_state_conflict",
+    VaultIdConflict => "vault_id_conflict",
+    TeamMembershipRequired => "team_membership_required",
+    VaultKeySuperseded => "vault_key_superseded",
+    VaultHasChanged => "vault_has_changed",
 });
 
 #[cfg(test)]

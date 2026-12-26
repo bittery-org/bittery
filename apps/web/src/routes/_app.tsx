@@ -1,55 +1,21 @@
-import { cn, SidebarInset, SidebarProvider, SidebarTrigger } from "@bittery/ui";
-import {
-	createFileRoute,
-	Outlet,
-	redirect,
-	useMatch,
-	useRouterState,
-} from "@tanstack/react-router";
-import { AppSidebar } from "@/components/layout/sidebar";
-import { RevealLoader } from "@/components/loader";
-import { useVaultKeysSync } from "@/hooks/use-vault-keys-sync";
-import { storage } from "@/lib/storage";
+import { OpenApp, requireUnlocked } from "@bittery/app";
+import { createFileRoute, Outlet } from "@tanstack/react-router";
+import { z } from "zod";
+import { runtimeClient, startRuntime } from "@/lib/runtime";
+import { webPlatform } from "@/lib/web-platform";
 
 export const Route = createFileRoute("/_app")({
-	component: AppLayout,
-	beforeLoad: async () => {
-		if (!(await storage.isAuthenticated())) {
-			throw redirect({ to: "/login" });
-		}
+	// The open Item, on every page: a search shows Items everywhere.
+	validateSearch: z.object({ itemId: z.string().optional() }),
+	component: () => (
+		<OpenApp platform={webPlatform}>
+			<Outlet />
+		</OpenApp>
+	),
+	beforeLoad: async ({ location }) => {
+		// A prerender has no Worker and renders nothing account-scoped.
+		if (typeof window === "undefined") return;
+		startRuntime();
+		await requireUnlocked(runtimeClient, location);
 	},
 });
-
-function AppLayout() {
-	useVaultKeysSync();
-	const isLoading = useRouterState({ select: (s) => s.isLoading });
-	const isVaultsRoute = !!useMatch({
-		from: "/_app/vaults",
-		shouldThrow: false,
-	});
-
-	return (
-		<SidebarProvider className="h-svh overflow-hidden">
-			<AppSidebar />
-			<SidebarInset className="min-h-0 overflow-hidden">
-				<header className="absolute top-0 z-[50] flex h-11 shrink-0 items-center gap-2 xl:h-12">
-					<div className="flex items-center gap-2 px-4">
-						<SidebarTrigger className="-ml-1" />
-					</div>
-				</header>
-				<div
-					id="app-scroll-area"
-					className={cn(
-						"flex min-h-0 flex-1 flex-col",
-						isVaultsRoute
-							? "overflow-hidden"
-							: "gap-4 overflow-y-auto px-5 pt-11 pb-4 lg:pl-13 xl:pt-12",
-					)}
-				>
-					<Outlet />
-				</div>
-			</SidebarInset>
-			<RevealLoader isLoading={isLoading} />
-		</SidebarProvider>
-	);
-}

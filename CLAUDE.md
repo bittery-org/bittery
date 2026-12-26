@@ -1,46 +1,52 @@
 # Bittery
 
+Zero-knowledge password manager: a Rust Server that people host themselves, with Web, Desktop, Extension
+and native Android and iOS apps.
+Client behaviour lives once, in the shared Rust Runtime `packages/client-runtime`. The clients are its
+hosts.
+
+- `CONTEXT.md`: product vocabulary for code, UI copy and docs.
+- `docs/adr/`: settled decisions. If a change conflicts with one, say so and amend the ADR first.
+- `planning/evolutionary-rust-runtime/map.md`: the Runtime migration. Read it before changing
+  authentication, storage, Sync or which module owns client state. Tickets: `docs/agents/issue-tracker.md`.
+- `DESIGN.md` for UI: building blocks in `packages/ui`, the pages of Web and Desktop in `packages/app`.
+- `RELEASING.md` for versions, `packages/crypto/core/DEVELOPMENT.md` for crypto.
+
+## Rules
+
+- Build the simplest design that serves a person using the product today. Prefer deleting code to
+  generalising it, and test behaviour at public interfaces rather than internals.
+- Bittery has no users yet: no upgrade paths, compatibility layers or old protocol versions on clients.
+- Cryptographic algorithms and persisted formats stay as they are.
+- Runtime policy exists once, in Core. A host supplies platform primitives and never receives Session
+  credentials or private keys, not even through a generic authenticated proxy.
+- A bug fix includes a test that failed before it.
+
 ## Checks
 
-`pnpm exec turbo -F <pkg> check-types` while working (`-F '...<pkg>'` to include dependents,
-`pnpm check:server` for Rust). `pnpm check:ci` when done, plus `pnpm check:ci:rust` if you
-touched Rust.
+- Types: `pnpm exec turbo -F <pkg> check-types`, with `-F '...<pkg>'` for dependents. Server:
+  `pnpm check:server`.
+- One test: `pnpm --filter <pkg> exec bun test <file>`,
+  `cargo test --manifest-path <Cargo.toml> <name>`, or
+  `pnpm --filter web exec playwright test <spec>` (slow: rebuilds the Server).
+- Android, in `apps/android`: `./gradlew -Pabis=arm64-v8a :app:testDebugUnitTest :app:lintDebug`. iOS:
+  `apps/ios/prepare.sh` before the first build and after a change of Core, then the scheme `Bittery` in
+  Xcode. `.github/workflows/ci.yml` has both in full.
+- Format: `pnpm exec biome check --write <files>`.
+- Before a ticket is done: `pnpm check:ci`, and `pnpm check:ci:rust` if Rust changed.
 
-Not `pnpm --filter <app> check-types` — skips Paraglide, fakes missing-module errors.
-Not root `pnpm test` — drags `cargo test` into the sandbox and fails there.
+## Gotchas
 
-## Tests
-
-Prefer test-first: write the failing test, then the code. Always for bugfixes — a bug without a
-reproducing test isn't fixed. Prototypes and spikes are exempt; say which you're doing.
-
-| most packages, and `web` | `pnpm --filter <name> exec bun test src/x.test.ts -t "name"` |
-| --- | --- |
-| `apps/extension` | `bun test tests/background/x.test.ts` — one file per process, `mock.module` leaks |
-| root `scripts/`, `desktop` | `node --test scripts/release-version.test.mjs` |
-| server | `cargo test --manifest-path apps/server/Cargo.toml services::auth::tests::name` |
-| crypto | `cargo test --manifest-path packages/crypto/core/Cargo.toml -p bittery-crypto-core <name>` |
-| e2e | `pnpm --filter web exec playwright test --project=cloud tests/e2e/x.spec.ts -g "name"` |
-
-Server tests need a running database, in dev one is always running and attach via `#[cfg(test)] #[path = "auth_tests.rs"] mod
-tests;` at the bottom of the parent file. E2E rebuilds the server and boots Vite every run — save
-it for `tests/e2e` changes.
-
-## Bites
-
-- i18n keys go in `en.json` and `de.json`, then `pnpm i18n:generate`.
-- `pnpm exec biome check --write <changed files>`; `check:fix` is repo-wide `--unsafe`.
-- Clippy only runs in CI, so local `cargo check` proves little.
-- New server route: `write-openapi`, `@bittery/api-contract generate`, bump the `assert_eq!` counts.
-- Rust-defined type? Generate it, never re-type it — ADR 0012. Closed sets live in `db/enums.rs`.
-- Migrations: `pnpm run db:create -- <name>`, and frozen once merged.
-- `react`, `zod`, `@types/react*` come from the `catalog:`.
-
-## Style
-
-`DESIGN.md` for UI (tokens, the `@bittery/ui/icons` barrel, semantic colours). `CONTEXT.md` for
-vocabulary. `docs/adr/` for settled decisions — ADR 0002: server services own their SQL, ADR 0012:
-one generated definition per cross-language type.
-
-Avoid `useEffect`. Comments say *why*, briefly. A dev server is always running; skip builds unless
-asked. `RELEASING.md` for versions, `packages/crypto/core/DEVELOPMENT.md` for crypto.
+- Web and Extension tests need one `bun test` process per file because module mocks leak between
+  files. Web `.tsx` tests also need the DOM preload from `packages/config/run-tests.mjs`.
+- Server and end-to-end tests need Postgres: `pnpm db:start`.
+- Missing `paraglide` modules mean `pnpm i18n:generate` has not run. New text goes into both
+  `en.json` and `de.json` in `packages/i18n/messages`.
+- Types defined in Rust are generated for other languages (ADR 0012). Change the Rust type and rerun
+  its `generate:*` script.
+- A new Server route needs the `write-openapi` binary, `pnpm --filter @bittery/api-contract generate`
+  and the new counts in `apps/server/src/http/openapi.rs`. `pnpm contracts:check` shows what is stale.
+- Changed Core or crypto code, a new Rust version or a changed lockfile changes the WASM bindings. Run
+  `pnpm build:crypto-wasm` and commit the result. The WASM itself is not in Git. So run it after a merge or a
+  checkout that brings another Core as well, or browser tests use the old one and do not say so.
+- Create migrations with `pnpm run db:create -- <name>`. A merged migration is frozen.

@@ -1,152 +1,43 @@
-# Bittery Browser Extension
+# Bittery in the browser
 
-Chrome extension (Manifest V3) for the Bittery password manager with secure autofill capabilities.
+The Chrome extension (Manifest V3, Chrome 127 or newer). Everything it knows and decides comes from the shared Rust
+Runtime, which runs in a Worker of an offscreen document. What is open is gone with that document.
 
-## Features
+| Folder | What is in it |
+| --- | --- |
+| `src/runtime` | The document of the Runtime, who may ask it (`callers.ts`), and the scripts in websites (`*.iife.ts`) |
+| `src/window` | The small window at the sign of Bittery |
+| `src/list` | The list at a field, one-time codes from a QR code, and the question after signing in, in a frame on the website |
+| `src/lib/field-detection` | What a field on a page is for |
 
-- **Zero-knowledge architecture**: Master Unlock Key never leaves your device
-- **Secure autofill**: Shadow DOM + iframe isolation (1Password pattern)
-- **Quick unlock**: Password-only unlock for 14 days after full login
-- **Time-based re-authentication**: 5-minute window for autofill security
-- **Hot reload development**: Fast development with @crxjs/vite-plugin
+A website and the scripts in it get answers only for their own address, which the browser names, and only the values that a
+person chose for them.
 
-## Architecture
+The keys (`commands` in `manifest.config.js`) and the right mouse button come from the browser. `src/runtime/shortcut-desk.ts`
+decides whether they fill in at once or open the list.
 
-### Components
+With the desktop app on the same computer both lock and open together
+([ADR 0004](../../docs/adr/0004-reachable-desktop-app-owns-lock-state.md)). `src/runtime/app-link.ts` carries the messages,
+the service worker passes them on, and Core decides.
 
-- **Popup UI** (`popup.tsx`): React app with TanStack Router for vault management
-  - `/login` - Full login with email, password, and Secret Key
-  - `/unlock` - Quick unlock with password only
-  - `/vault` - Browse and search vault items
-  - `/item/:id` - View and copy item details
-
-- **Background Service Worker** (`background/`): 
-  - Manages Master Unlock Key in memory
-  - Handles all cryptographic operations
-  - Proxies API calls to the server
-  - Tracks autofill authentication state
-
-- **Content Script** (`content.ts`):
-  - Detects password/username/email fields
-  - Injects shadow DOM with iframe for autofill UI
-  - Filters items by hostname
-  - Keyboard navigation (↑↓ Enter Esc)
-
-- **Autofill Iframe** (`autofill-iframe.tsx`):
-  - Isolated React app for credential selection
-  - Secure communication via postMessage
-  - Keyboard navigation support
-
-### Storage
-
-Uses `chrome.storage` APIs via adapter in `@bittery/crypto`:
-
-- **chrome.storage.local**: Secret Key, encrypted session data, device key
-- **chrome.storage.session**: JWT token, encrypted vault keys
-- **Memory**: Master Unlock Key (service worker lifecycle)
-
-### Security Features
-
-- **14-day quick unlock window**: Secret Key stored on device, encrypted Master Unlock Key
-- **5-minute autofill re-auth**: Requires re-authentication if >5min since last autofill
-- **Shadow DOM isolation**: Autofill UI isolated from page scripts
-- **iframe security**: Additional isolation layer for credential display
-
-## Development
-
-### Prerequisites
+## Working on it
 
 ```bash
-pnpm install
+pnpm --filter extension dev            # builds into dist and keeps up with changes
+pnpm --filter extension build:release  # what is released
+pnpm --filter extension test           # without a browser
+pnpm --filter extension test:e2e       # in Chrome with a Server, needs pnpm db:start
+pnpm --filter extension test:e2e:desktop  # the same with the desktop app, which it builds
 ```
 
-### Run in development mode
+In `chrome://extensions`, switch on "Developer mode" and load `apps/extension/dist` with "Load unpacked".
 
-```bash
-cd apps/extension
-pnpm dev
-```
-
-This will:
-1. Build the extension with hot reload enabled
-2. Output to `dist/` directory
-3. Watch for changes and rebuild automatically
-
-### Load in Chrome
-
-1. Open Chrome and navigate to `chrome://extensions`
-2. Enable "Developer mode" (toggle in top right)
-3. Click "Load unpacked"
-4. Select the `apps/extension/dist` directory
-
-### Build for production
-
-```bash
-pnpm build
-```
-
-The production-ready extension will be in `dist/`.
-
-## Project Structure
-
-```
-apps/extension/
-├── manifest.json           # Extension manifest (MV3)
-├── popup.html             # Popup entry point
-├── autofill-iframe.html   # Autofill iframe entry point
-├── src/
-│   ├── popup.tsx          # Popup app entry
-│   ├── background/        # Service worker modules
-│   ├── content.ts         # Content script
-│   ├── autofill-iframe.tsx # Autofill UI
-│   ├── routes/            # TanStack Router routes
-│   │   ├── __root.tsx
-│   │   ├── index.tsx
-│   │   ├── login.tsx
-│   │   ├── unlock.tsx
-│   │   ├── vault.tsx
-│   │   └── item.$itemId.tsx
-│   └── pages/             # Page components
-│       ├── login.tsx
-│       ├── unlock.tsx
-│       ├── vault.tsx
-│       └── item-detail.tsx
-└── icons/                 # Extension icons
-```
-
-## Shared Packages
-
-The extension uses shared packages:
-
-- **@bittery/ui**: shadcn components (Button, Input, Card, etc.)
-- **@bittery/shared**: Utilities (crypto wrappers, favicon, API clients, billing metadata)
-- **@bittery/crypto**: Core cryptography (including chrome.storage adapter)
-
-## Configuration
-
-### API Server URL
-
-Update the API server URL in:
-
-- `src/popup.tsx`
-- `src/pages/login.tsx`
-- `src/background/services/sync-cache-service.ts`
-
-Default: `http://localhost:3000`
-
-## Permissions
-
-The extension requires:
-
-- `storage`: For chrome.storage APIs
-- `activeTab`: For content script injection
-- `scripting`: For dynamic script injection
-- `clipboardWrite`: For copy-to-clipboard features
-- `<all_urls>`: For autofill on any website
-
-## Notes
-
-- Icons need to be added to `icons/` directory (16x16, 32x32, 48x48, 128x128)
-- Extension popup is 375px wide by default
-- Master Unlock Key is cleared when service worker is terminated
-- Session data is encrypted with device-specific key
+| Permission | What for |
+| --- | --- |
+| `offscreen` | The document of the Runtime |
+| `contextMenus` | The entries at the right mouse button in a field: the login, one value of it, or a strong password |
+| `nativeMessaging` | The connection to the desktop app |
+| `clipboardWrite` | Copying, and clearing a password after 30 seconds |
+| `unlimitedStorage` | The browser must not throw away changes that wait for the Server |
+| `webRequest`, `webRequestAuthProvider` | Servers that ask for a login before they show a page |
+| all websites | Filling in, saving, passkeys, a picture of the page to read a QR code, and the address of the page below the window |

@@ -10,55 +10,198 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 use tracing::{info, warn};
+use utoipa::ToSchema;
 
 use crate::{
-    config::AuthConfig, domains::auth::verification_code::VerificationPurpose, error::AppError,
+    config::Config,
+    domains::auth::verification_code::VerificationPurpose,
+    integrations::smtp::{self, Mail, MailProblem},
+    shared::language::Language,
 };
 
 /// The single sink every emailed verification code passes through, so a new
 /// purpose cannot be added that issues a code and forgets to send it.
 pub(crate) fn deliver_code(
-    config: &AuthConfig,
+    config: &Config,
     purpose: &VerificationPurpose<'_>,
     email: &str,
     code: &str,
     _delivery_id: &str,
-) -> Result<(), AppError> {
-    if !config.dev_stubs_enabled {
-        return Err(AppError::internal(
-			"Auth email delivery is not configured. Set BITTERY_ENABLE_DEV_AUTH_STUBS=true for local development or configure a real email provider.",
-		));
-    }
-
+    language: Language,
+) {
     #[cfg(test)]
     emailed_code_capture::record(_delivery_id, code);
 
-    log_delivery(purpose, email, code);
-    append_to_dev_outbox(config.dev_mail_outbox.as_deref(), purpose, email, code);
-
-    Ok(())
+    let (subject, body) = code_text(purpose, code, language);
+    if !deliver(config, purpose.slug(), email, subject, body) && config.auth.dev_stubs_enabled {
+        let purpose_slug = purpose.slug();
+        info!(%email, %code, purpose = purpose_slug, "[auth-email] Verification code");
+        append_to_dev_outbox(
+            config.auth.dev_mail_outbox.as_deref(),
+            purpose_slug,
+            email,
+            Some(code),
+            purpose_context(purpose),
+        );
+    }
 }
 
-fn log_delivery(purpose: &VerificationPurpose<'_>, email: &str, code: &str) {
-    match purpose {
-        VerificationPurpose::Signup { invitation_token } => info!(
-            email = %email,
-            code = %code,
-            invitation_token = invitation_token.unwrap_or("<none>"),
-            "[auth-email] Signup verification code"
+/// Tells the old address that it no longer belongs to the Account. Whoever reads it may not be the
+/// person who changed it, so it does not name the new one.
+pub(crate) fn deliver_email_changed_notice(config: &Config, old_email: &str, language: Language) {
+    const KIND: &str = "email_changed_notice";
+    let (subject, body) = match language {
+        Language::En => (
+            "Your Bittery email address was changed",
+            "This address no longer belongs to your Bittery account. The account now uses another one.\n\nIf that was not you, contact whoever runs your Bittery server.\n",
         ),
-        VerificationPurpose::Recovery => info!(
-            email = %email,
-            code = %code,
-            "[auth-email] Recovery code"
+        Language::De => (
+            "Deine E-Mail-Adresse bei Bittery wurde geändert",
+            "Diese Adresse gehört nicht mehr zu deinem Bittery-Konto. Das Konto nutzt jetzt eine andere.\n\nWarst du das nicht? Dann wende dich an die Person, die euren Bittery-Server betreibt.\n",
         ),
-        VerificationPurpose::ShareEmail { share_link_id } => info!(
-            email = %email,
-            code = %code,
-            share_link_id = %share_link_id,
-            "[auth-email] Share link verification code"
+    };
+    deliver_notice(config, KIND, old_email, subject, body);
+}
+
+/// Tells the person that somebody got into the Account with the Recovery Key.
+pub(crate) fn deliver_recovered_notice(config: &Config, email: &str, language: Language) {
+    const KIND: &str = "account_recovered_notice";
+    let (subject, body) = match language {
+        Language::En => (
+            "Your Bittery account was recovered",
+            "Somebody used your Recovery Key and set a new master password. Your old Emergency Kit no longer works, and all your devices are signed out.\n\nIf that was not you, contact whoever runs your Bittery server at once.\n",
         ),
+        Language::De => (
+            "Dein Bittery-Konto wurde wiederhergestellt",
+            "Jemand hat mit deinem Recovery Key ein neues Master-Passwort gesetzt. Dein altes Notfall-Kit gilt nicht mehr, und alle deine Geräte sind abgemeldet.\n\nWarst du das nicht? Dann wende dich sofort an die Person, die euren Bittery-Server betreibt.\n",
+        ),
+    };
+    deliver_notice(config, KIND, email, subject, body);
+}
+
+fn deliver_notice(
+    config: &Config,
+    kind: &'static str,
+    to: &str,
+    subject: &'static str,
+    body: &str,
+) {
+    if !deliver(config, kind, to, subject, body.to_owned()) && config.auth.dev_stubs_enabled {
+        info!(email = %to, kind, "[auth-email] Notice");
+        let outbox = config.auth.dev_mail_outbox.as_deref();
+        append_to_dev_outbox(outbox, kind, to, None, json!({}));
     }
+}
+
+/// How a test mail went.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum TestMailOutcome {
+    Sent,
+    NotSetUp,
+    Unreachable,
+    NoTls,
+    SignInRefused,
+    Refused,
+    Other,
+}
+
+/// Waits for the mail server, because the admin wants to know what it says.
+pub(crate) async fn deliver_test_mail(
+    config: &Config,
+    to: String,
+    language: Language,
+) -> TestMailOutcome {
+    let Some(smtp) = &config.smtp else {
+        if !config.auth.dev_stubs_enabled {
+            return TestMailOutcome::NotSetUp;
+        }
+        let outbox = config.auth.dev_mail_outbox.as_deref();
+        append_to_dev_outbox(outbox, "test_mail", &to, None, json!({}));
+        return TestMailOutcome::Sent;
+    };
+    let (subject, body) = match language {
+        Language::En => (
+            "Test email from Bittery",
+            "Your Bittery server can send email.\n",
+        ),
+        Language::De => (
+            "Test-E-Mail von Bittery",
+            "Dein Bittery-Server kann E-Mails verschicken.\n",
+        ),
+    };
+    let body = body.to_owned();
+    let Err(error) = smtp::send(smtp, &Mail { to, subject, body }).await else {
+        return TestMailOutcome::Sent;
+    };
+    warn!(problem = ?error.problem, detail = %error.detail, "The test mail could not be sent");
+    match error.problem {
+        MailProblem::Unreachable => TestMailOutcome::Unreachable,
+        MailProblem::NoTls => TestMailOutcome::NoTls,
+        MailProblem::SignInRefused => TestMailOutcome::SignInRefused,
+        MailProblem::Refused => TestMailOutcome::Refused,
+        MailProblem::Other => TestMailOutcome::Other,
+    }
+}
+
+/// Hands a mail to the mail server in the background, or answers that there is none.
+fn deliver(
+    config: &Config,
+    kind: &'static str,
+    to: &str,
+    subject: &'static str,
+    body: String,
+) -> bool {
+    let Some(smtp) = &config.smtp else {
+        return false;
+    };
+    let mail = Mail {
+        to: to.to_owned(),
+        subject,
+        body,
+    };
+    smtp::send_in_background(smtp.clone(), kind, mail);
+    true
+}
+
+fn code_text(
+    purpose: &VerificationPurpose<'_>,
+    code: &str,
+    language: Language,
+) -> (&'static str, String) {
+    let (subject, reason) = match (language, purpose) {
+        (Language::En, VerificationPurpose::Recovery) => (
+            "Your code to recover your Bittery account",
+            "Enter this code in Bittery to recover your account:",
+        ),
+        (Language::En, VerificationPurpose::ShareEmail { .. }) => (
+            "Your code to open a Bittery share link",
+            "Enter this code to open what was shared with you:",
+        ),
+        (Language::En, VerificationPurpose::EmailChange { .. }) => (
+            "Your code to confirm your new email address",
+            "Enter this code in Bittery to use this address for your account:",
+        ),
+        (Language::De, VerificationPurpose::Recovery) => (
+            "Dein Code, um dein Bittery-Konto wiederherzustellen",
+            "Gib diesen Code in Bittery ein, um dein Konto wiederherzustellen:",
+        ),
+        (Language::De, VerificationPurpose::ShareEmail { .. }) => (
+            "Dein Code für einen Freigabelink von Bittery",
+            "Gib diesen Code ein, um zu öffnen, was mit dir geteilt wurde:",
+        ),
+        (Language::De, VerificationPurpose::EmailChange { .. }) => (
+            "Dein Code für deine neue E-Mail-Adresse",
+            "Gib diesen Code in Bittery ein, um diese Adresse für dein Konto zu nutzen:",
+        ),
+    };
+    let ending = match language {
+        Language::En => "It is valid for 15 minutes. If you did not ask for it, ignore this email.",
+        Language::De => {
+            "Er gilt 15 Minuten. Hast du ihn nicht angefordert, ignoriere diese E-Mail."
+        }
+    };
+    (subject, format!("{reason}\n\n{code}\n\n{ending}\n"))
 }
 
 #[derive(Serialize)]
@@ -66,7 +209,8 @@ fn log_delivery(purpose: &VerificationPurpose<'_>, email: &str, code: &str) {
 struct DevOutboxEntry<'a> {
     purpose: &'a str,
     email: &'a str,
-    code: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    code: Option<&'a str>,
     context: Value,
     issued_at: String,
 }
@@ -75,9 +219,10 @@ struct DevOutboxEntry<'a> {
 /// every network surface; an endpoint serving them would be a takeover primitive.
 fn append_to_dev_outbox(
     path: Option<&Path>,
-    purpose: &VerificationPurpose<'_>,
+    purpose: &str,
     email: &str,
-    code: &str,
+    code: Option<&str>,
+    context: Value,
 ) {
     let Some(path) = path else {
         return;
@@ -86,10 +231,10 @@ fn append_to_dev_outbox(
         return;
     };
     let entry = DevOutboxEntry {
-        purpose: purpose_slug(purpose),
+        purpose,
         email,
         code,
-        context: purpose_context(purpose),
+        context,
         issued_at,
     };
     let Ok(line) = serde_json::to_string(&entry) else {
@@ -131,23 +276,9 @@ fn restrict_to_owner(_file: &File) -> std::io::Result<()> {
     Ok(())
 }
 
-fn purpose_slug(purpose: &VerificationPurpose<'_>) -> &'static str {
-    match purpose {
-        VerificationPurpose::Signup { .. } => "signup",
-        VerificationPurpose::Recovery => "recovery",
-        VerificationPurpose::ShareEmail { .. } => "share_email",
-    }
-}
-
 fn purpose_context(purpose: &VerificationPurpose<'_>) -> Value {
     match purpose {
-        VerificationPurpose::Signup {
-            invitation_token: Some(invitation_token),
-        } => json!({ "invitationToken": invitation_token }),
-        VerificationPurpose::Signup {
-            invitation_token: None,
-        }
-        | VerificationPurpose::Recovery => json!({}),
+        VerificationPurpose::Recovery | VerificationPurpose::EmailChange { .. } => json!({}),
         VerificationPurpose::ShareEmail { share_link_id } => {
             json!({ "shareLinkId": share_link_id })
         }

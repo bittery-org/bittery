@@ -8,12 +8,11 @@
 		"jsx": "react-jsx",
 		"allowJs": true,
 		"types": ["vite/client", "chrome"],
-		"baseUrl": ".",
 		"paths": {
 			"@/*": ["./src/*"]
 		},
 		"noEmit": true
 	},
-	"include": ["src/**/*"],
+	"include": ["src/**/*", "tests/browser/**/*"],
 	"exclude": ["node_modules", "dist", "manifest.config.js"]
 }

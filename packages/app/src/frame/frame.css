@@ -1,0 +1,262 @@
+/*
+ * The frame of every page. The widths follow the window:
+ *   up to 704      the phone: one column, a bar at the bottom
+ *   up to 799      one column, the search stands in the header
+ *   from 800       two columns: Vaults and tags, then the page
+ *   from 1180      three columns: what goes fast stands at the right
+ */
+:root {
+	/* The three buttons that a Mac puts into the header of a window. */
+	--window-buttons: 0rem;
+	--frame-top: 3.5rem;
+	--below-frame: var(--frame-top);
+}
+.app-frame {
+	display: grid;
+	grid-template-columns: max-content minmax(0, 1fr) max-content;
+	align-content: start;
+	min-height: 100dvh;
+	padding: 0 1rem;
+	background: radial-gradient(
+			60rem 22rem at 50% -8rem,
+			var(--color-glow),
+			transparent
+		)
+		no-repeat;
+}
+.app-header {
+	position: sticky;
+	top: 0;
+	z-index: var(--z-index-frame);
+	grid-column: 1 / -1;
+	grid-row: 1;
+	display: grid;
+	grid-template-columns: subgrid;
+	align-items: center;
+	height: var(--frame-top);
+	margin: 0 -1rem;
+	padding: 0 1rem;
+	transition: background-color var(--transition-duration-fast);
+}
+.app-search {
+	position: sticky;
+	top: 0;
+	z-index: calc(var(--z-index-frame) + 1);
+	grid-column: 2;
+	grid-row: 1;
+	display: flex;
+	align-items: center;
+	height: var(--frame-top);
+	min-width: 0;
+	margin: 0 0.75rem;
+}
+.app-page {
+	grid-column: 1 / -1;
+	width: min(44rem, 100%);
+	min-width: 0;
+	margin-inline: auto;
+	padding-bottom: 6rem;
+}
+.app-column,
+.app-shelf,
+.app-dock {
+	display: none;
+}
+[data-scrolled] .app-header {
+	background: color-mix(in oklch, var(--color-page), transparent 8%);
+	backdrop-filter: blur(20px) saturate(1.4);
+	box-shadow: 0 1px 0 var(--color-line);
+}
+
+@media (width >= 50rem) {
+	:root {
+		--frame-top: 4.5rem;
+		--below-frame: calc(var(--frame-top) + 3.75rem);
+		--frame-gutter: 1.5rem;
+		--frame-gap: 1.25rem;
+		--frame-left: clamp(11.75rem, 10vw + 6.75rem, 15rem);
+		--frame-page: 51.5rem;
+		--frame-right: 0rem;
+	}
+	.app-frame {
+		grid-template: var(--frame-top) auto 1fr / minmax(var(--frame-gutter), 1fr) var(
+				--frame-left
+			) minmax(0, var(--frame-page)) var(--frame-right) minmax(
+				var(--frame-gutter),
+				1fr
+			);
+		padding: 0;
+		overflow-x: clip;
+	}
+	.app-header {
+		display: flex;
+		justify-content: space-between;
+		margin: 0;
+		padding: 0
+			max(
+				var(--frame-gutter),
+				(100% - var(--frame-left) - var(--frame-page) - var(--frame-right)) /
+				2
+			);
+	}
+	[data-scrolled] .app-header {
+		background: var(--color-page);
+		backdrop-filter: none;
+		box-shadow: none;
+	}
+	.app-search {
+		grid-column: 3;
+		grid-row: 2;
+		top: var(--frame-top);
+		z-index: var(--z-index-search);
+		height: auto;
+		margin: 0;
+		padding: 0.25rem 0 0.75rem;
+	}
+	/* Rows dissolve below the search instead of being cut. */
+	.app-search::before {
+		content: "";
+		position: absolute;
+		z-index: -1;
+		inset: 0 -2.25rem -0.75rem;
+		background: linear-gradient(
+			var(--color-page) calc(100% - 0.75rem),
+			transparent
+		);
+		opacity: 0;
+		pointer-events: none;
+	}
+	[data-scrolled] .app-search::before {
+		opacity: 1;
+	}
+	.app-page {
+		grid-column: 3;
+		grid-row: 3;
+		width: auto;
+		margin: 0;
+	}
+	.app-column {
+		display: block;
+		grid-column: 2;
+		grid-row: 2 / span 2;
+		margin: 0 var(--frame-gap) 0 -0.625rem;
+		padding-bottom: 1.5rem;
+		overflow-y: auto;
+		scrollbar-width: none;
+	}
+	.app-column,
+	.app-shelf {
+		position: sticky;
+		z-index: var(--z-index-frame);
+		top: var(--frame-top);
+		align-self: start;
+		max-height: calc(100dvh - var(--frame-top));
+		padding-top: 0.25rem;
+	}
+}
+@media (width >= 50rem) and (width < 73.75rem) {
+	.app-column {
+		padding-right: var(--frame-gap);
+	}
+}
+@media (width >= 73.75rem) {
+	:root {
+		--frame-gutter: 2.5rem;
+		--frame-gap: 2.5rem;
+		--frame-left: clamp(13.75rem, 17vw + 1rem, 19.5rem);
+		--frame-right: 20rem;
+	}
+	.app-shelf {
+		display: block;
+		grid-column: 4;
+		grid-row: 2 / span 2;
+		margin-left: var(--frame-gap);
+	}
+}
+@media (width >= 73.75rem) and (width <= 84rem) {
+	:root {
+		--frame-gutter: 2rem;
+		--frame-gap: 1.5rem;
+		--frame-right: 16.5rem;
+	}
+}
+@media (width >= 100rem) {
+	:root {
+		--frame-gap: 3.5rem;
+		--frame-page: 56rem;
+		--frame-right: 24rem;
+	}
+}
+@media (width >= 50rem) and (height <= 48rem) {
+	:root {
+		--frame-top: 4rem;
+	}
+}
+
+@media (width <= 44rem) {
+	:root {
+		--frame-top: 3.75rem;
+	}
+	.app-frame {
+		grid-template-columns: minmax(0, 1fr) max-content;
+		column-gap: 0.75rem;
+		padding: 0 1rem calc(6.5rem + env(safe-area-inset-bottom));
+	}
+	.app-header {
+		grid-column: 2;
+		z-index: calc(var(--z-index-frame) + 2);
+		margin: 0;
+		padding: 0;
+	}
+	[data-scrolled] .app-header {
+		background: none;
+		backdrop-filter: none;
+		box-shadow: none;
+	}
+	.app-search {
+		grid-column: 1;
+		margin: 0;
+	}
+	[data-scrolled] .app-search::before {
+		content: "";
+		position: fixed;
+		z-index: -1;
+		inset: 0 0 auto;
+		height: var(--frame-top);
+		background: var(--color-page);
+		box-shadow: 0 1px 0 var(--color-line);
+	}
+	.app-page {
+		width: auto;
+		margin-inline: 0;
+		padding-bottom: 0.5rem;
+	}
+	.app-dock {
+		position: fixed;
+		z-index: var(--z-index-dock);
+		inset: auto 0 0;
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		gap: 0.625rem;
+		padding: 2.25rem 1rem
+			max(0.75rem, calc(env(safe-area-inset-bottom) - 0.25rem));
+		background: linear-gradient(transparent, var(--color-page) 2rem);
+		pointer-events: none;
+	}
+	/* The keyboard or a menu is open. */
+	:root:has(:is(input:not([type="range"]), textarea, select):focus) .app-dock,
+	:root:has([data-layer]) .app-dock {
+		display: none;
+	}
+}
+
+/* An open card fills the phone, so nobody can reach or hear what it covers, once it has grown over it. */
+@media (width <= 44rem) {
+	:root:has([data-card]) .app-frame {
+		visibility: hidden;
+		transition: visibility 0s var(--transition-duration-slow);
+	}
+	:is([data-card], .card-ghost) {
+		visibility: visible;
+	}
+}

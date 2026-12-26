@@ -1,57 +1,81 @@
+import { mergeProps } from "@base-ui/react/merge-props";
+import { useRender } from "@base-ui/react/use-render";
 import { cva, type VariantProps } from "class-variance-authority";
-import { Slot as SlotPrimitive } from "radix-ui";
-import type * as React from "react";
-import { cn } from "../lib/utils.js";
+import { cn } from "../lib/utils";
+import { Spinner } from "./spinner";
 
 const buttonVariants = cva(
-	"inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md font-medium text-sm outline-none transition-all duration-120 focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/30 disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 [&_svg:not([class*='size-'])]:size-4 [&_svg]:pointer-events-none [&_svg]:shrink-0",
+	"relative inline-flex h-tap shrink-0 select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3 font-medium text-small transition-[background-color,color,box-shadow,transform] active:scale-[0.975] disabled:pointer-events-none [&_svg]:pointer-events-none",
 	{
 		variants: {
+			/**
+			 * `main` stands at most once in a view: what most people want to do here. `danger` is only the
+			 * button that confirms in a `Question`, `quietDanger` leads there.
+			 */
 			variant: {
-				default:
-					"bg-linear-to-b from-primary to-primary-deep text-primary-foreground shadow-[inset_0_1px_0_oklch(1_0_0/0.22),0_1px_2px_oklch(0_0_0/0.3)] hover:brightness-108 dark:shadow-[inset_0_1px_0_oklch(1_0_0/0.22),0_1px_2px_oklch(0_0_0/0.3),0_0_14px_oklch(0.58_0.185_292/0.35)] dark:hover:shadow-[inset_0_1px_0_oklch(1_0_0/0.22),0_1px_2px_oklch(0_0_0/0.3),0_0_20px_oklch(0.58_0.185_292/0.5)]",
-				destructive:
-					"bg-destructive text-white shadow-[inset_0_1px_0_oklch(1_0_0/0.22),0_1px_2px_oklch(0_0_0/0.3)] hover:brightness-108 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40",
-				outline: "border bg-transparent hover:bg-accent hover:text-accent-foreground",
-				secondary:
-					"bg-secondary text-secondary-foreground hover:bg-secondary/80",
-				ghost:
-					"text-muted-foreground hover:bg-accent hover:text-foreground dark:hover:bg-accent/50",
-				link: "text-primary underline-offset-4 hover:underline",
+				main: "bg-main font-strong text-on-main shadow-main hover:bg-main-hover disabled:bg-key disabled:bg-none disabled:text-ink-quiet disabled:shadow-key dark:bg-linear-to-b dark:from-main-hover dark:to-main dark:hover:to-main-hover",
+				normal:
+					"bg-key text-ink shadow-key hover:bg-key-hover data-popup-open:bg-key-hover disabled:opacity-45 [&_svg]:text-ink-soft hover:[&_svg]:text-current",
+				quiet:
+					"text-ink-soft hover:bg-quiet-strong hover:text-ink data-popup-open:bg-quiet-strong data-popup-open:text-ink disabled:opacity-45",
+				danger:
+					"bg-danger text-on-main hover:brightness-108 disabled:opacity-45 dark:hover:brightness-92",
+				quietDanger:
+					"text-danger-ink hover:bg-quiet-strong disabled:opacity-45",
+				quietLink:
+					"h-auto rounded-in px-0 font-normal text-ink-soft underline decoration-line-strong underline-offset-[0.1875rem] hover:text-ink disabled:opacity-45 aria-pressed:text-ink aria-pressed:decoration-brand phone:min-h-8 finger",
+				link: "h-auto rounded-in px-0 text-brand hover:underline hover:underline-offset-[0.2em] disabled:opacity-45",
 			},
 			size: {
-				default: "h-8 gap-1.5 px-3 has-[>svg]:px-2.5",
-				sm: "h-7 gap-1.5 rounded-md px-2.5 has-[>svg]:px-2",
-				lg: "h-9 rounded-md px-4 has-[>svg]:px-3.5",
-				icon: "size-8 rounded-md",
+				normal: "finger",
+				big: "h-9 px-3.5 phone:h-11",
+				wide: "h-12 w-full text-value phone:text-row",
 			},
 		},
-		defaultVariants: {
-			variant: "default",
-			size: "default",
-		},
+		defaultVariants: { variant: "normal", size: "normal" },
 	},
 );
 
-function Button({
+export type ButtonProps = useRender.ComponentProps<"button"> &
+	VariantProps<typeof buttonVariants> & {
+		/** What is going on, for a screen reader. A ring takes the place of the words meanwhile. */
+		busy?: string | false;
+	};
+
+// Not the Button of Base UI: that one gives a link that looks like a button the role "button".
+export function Button({
 	className,
 	variant,
 	size,
-	asChild = false,
+	render,
+	busy,
+	disabled,
+	children,
 	...props
-}: React.ComponentProps<"button"> &
-	VariantProps<typeof buttonVariants> & {
-		asChild?: boolean;
-	}) {
-	const Comp = asChild ? SlotPrimitive.Slot : "button";
-
-	return (
-		<Comp
-			data-slot="button"
-			className={cn(buttonVariants({ variant, size, className }))}
-			{...props}
-		/>
-	);
+}: ButtonProps) {
+	return useRender({
+		defaultTagName: "button",
+		render,
+		props: mergeProps<"button">(
+			{
+				className: cn(buttonVariants({ variant, size, className })),
+				children: busy ? (
+					<>
+						<Spinner className="absolute" />
+						<span className="invisible contents">{children}</span>
+					</>
+				) : (
+					children
+				),
+			},
+			{
+				"data-slot": "button",
+				type: "button",
+				...props,
+				disabled,
+				// Whatever its owner says besides.
+				...(busy && { disabled: true, "aria-label": busy }),
+			} as typeof props,
+		),
+	});
 }
-
-export { Button, buttonVariants };

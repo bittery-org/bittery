@@ -1,0 +1,46 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/bittery-client-bindings",
+    "crates/bittery-client-core",
+    "crates/bittery-client-native",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+
+[workspace.dependencies]
+async-trait = "0.1"
+base64 = "0.23"
+bittery-client-core = { path = "crates/bittery-client-core" }
+bittery-crypto-core = { path = "../crypto/core/crates/bittery-crypto-core" }
+hex = "0.4"
+hmac = "0.13"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.43", features = ["blob", "bundled"] }
+sha1 = "0.11"
+sha2 = "0.11"
+subtle = "2"
+thiserror = "2"
+time = { version = "0.3", default-features = false, features = ["formatting", "parsing"] }
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
+url = "2"
+wasm-bindgen = "=0.2.130"
+zeroize = { version = "1", features = ["derive", "serde"] }
+
+[profile.release]
+lto = true
+opt-level = "z"
+codegen-units = 1
+
+# The apps on a phone. `release` is made small for the browser, and there key derivation would take long.
+[profile.mobile]
+inherits = "release"
+opt-level = 3
+
+# Key derivation and SRP are most of what the tests wait for.
+[profile.dev.package."*"]
+opt-level = 2

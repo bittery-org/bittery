@@ -14,5 +14,6 @@ execFileSync(
 		`src-tauri/bundle.${platform}.conf.json`,
 		...forwardedArgs,
 	],
-	{ stdio: "inherit" },
+	// On Windows pnpm is a script, which only a shell can start.
+	{ stdio: "inherit", shell: process.platform === "win32" },
 );

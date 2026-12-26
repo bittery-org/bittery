@@ -2,7 +2,10 @@ name: bittery
 
 services:
   postgres:
-    image: postgres
+    image: postgres:18
+    # A health check that takes too long leaves its last process behind. Postgres would take that for one of
+    # its own that has crashed, and start anew. So something else is the first process here.
+    init: true
     container_name: bittery-postgres
     environment:
       POSTGRES_DB: bittery
@@ -17,19 +20,6 @@ services:
       - ./init:/docker-entrypoint-initdb.d
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    restart: unless-stopped
-
-  valkey:
-    image: valkey/valkey:8-alpine
-    container_name: bittery-valkey
-    ports:
-      - "127.0.0.1:6379:6379"
-    command: valkey-server --save "" --appendonly no
-    healthcheck:
-      test: ["CMD", "valkey-cli", "ping"]
       interval: 10s
       timeout: 5s
       retries: 5

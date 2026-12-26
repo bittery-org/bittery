@@ -1,29 +1,18 @@
-use super::{
-    assert_optional_team_management_entitlement, assert_team_management_entitlement,
-    ensure_team_admin, generate_secure_token, normalize_pending_vault_keys,
-    parse_pending_vault_keys, validate_token, PendingVaultKeyEntry,
-    TEAM_MANAGEMENT_UNAVAILABLE_MESSAGE,
-};
-use crate::config::DeploymentMode;
-use crate::db::enums::{BillingPlan, BillingStatus, TeamRole};
+use super::{ensure_team_admin, generate_secure_token};
+use crate::db::enums::TeamRole;
 use crate::db::events::hash_token;
-use crate::error::AppErrorCode;
+use crate::shared::error_code::ErrorCode;
+use crate::shared::validate_token;
 use crate::test_support::{
-    assign_user_to_team, authenticated_json_headers, seed_team, seed_user, seed_vault,
-    seed_vault_key, with_api_test_app, with_api_test_app_state, RecordingObjectStorage,
+    assert_invalid_params_error, assert_problem, assign_user_to_team, authenticated_json_headers,
+    overtaken_by, seed_team, seed_user, seed_vault, seed_vault_key, with_api_test_app,
+    with_api_test_app_state, RecordingObjectStorage,
 };
-use axum::http::{header::CONTENT_TYPE, HeaderMap, HeaderValue, Method};
+use axum::http::{header::CONTENT_TYPE, HeaderMap, HeaderValue, Method, StatusCode};
 use serde_json::{json, Value};
-use sqlx::{query, query_scalar, PgPool};
+use sqlx::{query, query_as, query_scalar, PgPool};
 use std::{future::Future, sync::Arc};
 use time::{Duration, OffsetDateTime};
-
-fn with_deployment_mode(mut state: crate::AppState, mode: DeploymentMode) -> crate::AppState {
-    let mut config = (*state.config).clone();
-    config.server.mode = mode;
-    state.config = Arc::new(config);
-    state
-}
 
 async fn with_team_storage_test_app<T, F, Fut>(test_name: &str, test_fn: F) -> T
 where
@@ -56,31 +45,6 @@ fn unauthenticated_json_headers() -> HeaderMap {
     headers
 }
 
-fn assert_transport_error(body: &Value, code: &str, message: &str) {
-    assert_eq!(body["detail"], json!(message));
-    assert_eq!(body["code"], json!(code));
-}
-
-fn assert_handler_error(body: &Value, code: &str, message: &str) {
-    assert_eq!(body["code"], json!(code));
-    assert_eq!(body["detail"], json!(message));
-}
-
-fn assert_invalid_params_error(body: &Value) {
-    assert!(
-        body["code"].is_string(),
-        "unexpected invalid params body: {body}"
-    );
-    let message = body["detail"]
-        .as_str()
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    assert!(
-        (body["code"] == json!("INVALID_REQUEST") || message.contains("invalid")),
-        "unexpected invalid params body: {body}"
-    );
-}
-
 struct TeamRouterFixture {
     owner_user_id: String,
     member_user_id: String,
@@ -91,7 +55,6 @@ struct TeamRouterFixture {
     invitee_user_id: String,
     accept_user_id: String,
     decline_user_id: String,
-    accessible_vault_id: String,
 }
 
 async fn build_team_router_fixture(pool: &PgPool) -> TeamRouterFixture {
@@ -150,8 +113,6 @@ async fn build_team_router_fixture(pool: &PgPool) -> TeamRouterFixture {
         "Router Team",
         &owner_user_id,
         "organization",
-        "team",
-        "active",
     )
     .await;
     assign_user_to_team(pool, &owner_user_id, &team_id, "owner").await;
@@ -163,8 +124,6 @@ async fn build_team_router_fixture(pool: &PgPool) -> TeamRouterFixture {
         "Other Team",
         &outsider_user_id,
         "organization",
-        "team",
-        "active",
     )
     .await;
     assign_user_to_team(pool, &outsider_user_id, &outsider_team_id, "owner").await;
@@ -207,7 +166,6 @@ async fn build_team_router_fixture(pool: &PgPool) -> TeamRouterFixture {
         invitee_user_id,
         accept_user_id,
         decline_user_id,
-        accessible_vault_id,
     }
 }
 
@@ -220,11 +178,10 @@ async fn seed_team_invitation(
     role: &str,
     invited_by_id: &str,
     token: &str,
-    pending_vault_keys: Option<&str>,
     expires_at: OffsetDateTime,
 ) {
     query(
-			"INSERT INTO team_invitation (id, team_id, email, role, invited_by_id, token_hash, pending_vault_keys, expires_at) VALUES ($1, $2, $3, $4::team_role, $5, $6, $7, $8)",
+			"INSERT INTO team_invitation (id, team_id, email, role, invited_by_id, token_hash, expires_at) VALUES ($1, $2, $3, $4::team_role, $5, $6, $7)",
 		)
 		.bind(invitation_id)
 		.bind(team_id)
@@ -232,7 +189,6 @@ async fn seed_team_invitation(
 		.bind(role)
 		.bind(invited_by_id)
 		.bind(hash_token(token))
-		.bind(pending_vault_keys)
 		.bind(expires_at)
 		.execute(pool)
 		.await
@@ -240,134 +196,10 @@ async fn seed_team_invitation(
 }
 
 #[test]
-fn assert_team_management_entitlement_respects_mode_and_billing() {
-    assert!(assert_team_management_entitlement(
-        DeploymentMode::SelfHosted,
-        BillingPlan::Free,
-        BillingStatus::None,
-    )
-    .is_ok());
-
-    assert!(assert_team_management_entitlement(
-        DeploymentMode::Cloud,
-        BillingPlan::Team,
-        BillingStatus::Active,
-    )
-    .is_ok());
-    assert!(assert_team_management_entitlement(
-        DeploymentMode::Cloud,
-        BillingPlan::Family,
-        BillingStatus::Trialing,
-    )
-    .is_ok());
-
-    let error = assert_team_management_entitlement(
-        DeploymentMode::Cloud,
-        BillingPlan::Free,
-        BillingStatus::None,
-    )
-    .unwrap_err();
-    assert_eq!(error.code, AppErrorCode::Forbidden);
-    assert_eq!(error.message, TEAM_MANAGEMENT_UNAVAILABLE_MESSAGE);
-}
-
-#[test]
-fn assert_optional_team_management_entitlement_requires_team_billing_fields() {
-    let missing_plan = assert_optional_team_management_entitlement(
-        DeploymentMode::Cloud,
-        None,
-        Some(BillingStatus::Active),
-    )
-    .unwrap_err();
-    assert_eq!(missing_plan.code, AppErrorCode::NotFound);
-    assert_eq!(missing_plan.message, "Team not found");
-
-    let missing_status = assert_optional_team_management_entitlement(
-        DeploymentMode::Cloud,
-        Some(BillingPlan::Team),
-        None,
-    )
-    .unwrap_err();
-    assert_eq!(missing_status.code, AppErrorCode::NotFound);
-    assert_eq!(missing_status.message, "Team not found");
-}
-
-#[test]
 fn validate_token_rejects_invalid_input() {
     let error = validate_token("not-a-valid-token").unwrap_err();
-    assert_eq!(error.code, AppErrorCode::BadRequest);
+    assert_eq!(error.code, ErrorCode::BadRequest);
     assert_eq!(error.message, "Invalid token");
-}
-
-#[test]
-fn parse_pending_vault_keys_rejects_invalid_payload() {
-    let error = parse_pending_vault_keys(Some("{not-json}")).unwrap_err();
-    assert_eq!(error.code, AppErrorCode::BadRequest);
-    assert_eq!(error.message, "Invalid pendingVaultKeys payload");
-}
-
-#[test]
-fn parse_pending_vault_keys_accepts_missing_or_blank_values() {
-    assert!(parse_pending_vault_keys(None).unwrap().is_empty());
-    assert!(parse_pending_vault_keys(Some("   ")).unwrap().is_empty());
-}
-
-#[test]
-fn normalize_pending_vault_keys_rejects_duplicate_vault_ids() {
-    let error = normalize_pending_vault_keys(Some(vec![
-        PendingVaultKeyEntry {
-            vault_id: "vault_1".to_string(),
-            encrypted_vault_key: "encrypted-a".to_string(),
-        },
-        PendingVaultKeyEntry {
-            vault_id: "vault_1".to_string(),
-            encrypted_vault_key: "encrypted-b".to_string(),
-        },
-    ]))
-    .unwrap_err();
-
-    assert_eq!(error.code, AppErrorCode::BadRequest);
-    assert_eq!(
-        error.message,
-        "Duplicate vault IDs are not allowed in pendingVaultKeys",
-    );
-}
-
-#[test]
-fn normalize_pending_vault_keys_trims_valid_entries() {
-    let entries = normalize_pending_vault_keys(Some(vec![PendingVaultKeyEntry {
-        vault_id: " vault_1 ".to_string(),
-        encrypted_vault_key: " wrapped-key ".to_string(),
-    }]))
-    .unwrap();
-
-    assert_eq!(entries.len(), 1);
-    assert_eq!(entries[0].vault_id, "vault_1");
-    assert_eq!(entries[0].encrypted_vault_key, "wrapped-key");
-}
-
-#[test]
-fn normalize_pending_vault_keys_rejects_blank_entries() {
-    let error = normalize_pending_vault_keys(Some(vec![PendingVaultKeyEntry {
-        vault_id: " ".to_string(),
-        encrypted_vault_key: "wrapped-key".to_string(),
-    }]))
-    .unwrap_err();
-
-    assert_eq!(error.code, AppErrorCode::BadRequest);
-    assert_eq!(error.message, "Invalid pendingVaultKeys entry at index 0");
-}
-
-#[test]
-fn team_invitation_rejects_oversized_vault_keys() {
-    let oversized = "k".repeat(crate::domains::vaults::key::ENCRYPTED_VAULT_KEY_MAX_BYTES + 1);
-    assert!(
-        normalize_pending_vault_keys(Some(vec![PendingVaultKeyEntry {
-            vault_id: "vault_pending_limit".to_string(),
-            encrypted_vault_key: oversized.clone(),
-        }]))
-        .is_err()
-    );
 }
 
 #[test]
@@ -376,7 +208,7 @@ fn ensure_team_admin_rejects_members() {
     assert!(ensure_team_admin(TeamRole::Admin).is_ok());
 
     let error = ensure_team_admin(TeamRole::Member).unwrap_err();
-    assert_eq!(error.code, AppErrorCode::Forbidden);
+    assert_eq!(error.code, ErrorCode::Forbidden);
     assert_eq!(error.message, "Insufficient permissions");
 }
 
@@ -391,103 +223,13 @@ fn generate_secure_token_returns_32_url_safe_characters() {
 }
 
 #[tokio::test]
-async fn team_protected_handlers_require_authentication() {
-    with_api_test_app("team_auth_matrix", |app| async move {
-        for (method, path, payload) in [
-            (Method::GET, "/api/v1/teams/current", None),
-            (Method::GET, "/api/v1/teams/team_test", None),
-            (Method::GET, "/api/v1/teams/team_test/vaults", None),
-            (
-                Method::POST,
-                "/api/v1/teams",
-                Some(json!({ "name": "Example Team" })),
-            ),
-            (
-                Method::PATCH,
-                "/api/v1/teams/team_test",
-                Some(json!({ "name": "Updated Team" })),
-            ),
-            (
-                Method::POST,
-                "/api/v1/teams/team_test/image-uploads",
-                Some(json!({
-                    "fileName": "logo.png",
-                    "contentType": "image/png"
-                })),
-            ),
-            (Method::DELETE, "/api/v1/teams/team_test", None),
-            (Method::GET, "/api/v1/teams/team_test/members", None),
-            (Method::GET, "/api/v1/teams/team_test/invitations", None),
-            (Method::GET, "/api/v1/users/me/team-invitations", None),
-            (
-                Method::POST,
-                "/api/v1/teams/team_test/invitations",
-                Some(json!({ "email": "invitee@example.com" })),
-            ),
-            (
-                Method::POST,
-                "/api/v1/public/team-invitations/A234567890123456789012345678901/accept",
-                None,
-            ),
-            (
-                Method::DELETE,
-                "/api/v1/teams/team_test/invitations/invitation_test",
-                None,
-            ),
-            (
-                Method::POST,
-                "/api/v1/teams/team_test/invitations/invitation_test/resend",
-                None,
-            ),
-            (
-                Method::POST,
-                "/api/v1/public/team-invitations/A234567890123456789012345678901/decline",
-                None,
-            ),
-            (
-                Method::POST,
-                "/api/v1/teams/team_test/leave-rotation-plans",
-                None,
-            ),
-            (
-                Method::POST,
-                "/api/v1/teams/team_test/leave-rotation-plans/finalize",
-                Some(json!({ "planIds": [] })),
-            ),
-            (
-                Method::POST,
-                "/api/v1/teams/team_test/members/user_test/removal-rotation-plans",
-                None,
-            ),
-            (
-                Method::POST,
-                "/api/v1/teams/team_test/members/user_test/removal-rotation-plans/finalize",
-                Some(json!({ "planIds": [] })),
-            ),
-        ] {
-            let response = app
-                .api_json(method, path, payload, unauthenticated_json_headers())
-                .await;
-
-            response.assert_contract_status();
-            assert_transport_error(
-                &response.body,
-                "UNAUTHORIZED",
-                "A valid bearer session is required.",
-            );
-        }
-    })
-    .await;
-}
-
-#[tokio::test]
 async fn team_handlers_reject_malformed_request_input() {
     with_api_test_app("team_bad_params", |app| async move {
         let token_response = app
             .api_json(
-                Method::GET,
-                &format!("/api/v1/public/team-invitations/{}", "missing-token"),
-                None,
+                Method::POST,
+                "/api/v1/public/team-invitations/details",
+                Some(json!({ "token": "missing-token" })),
                 unauthenticated_json_headers(),
             )
             .await;
@@ -508,30 +250,16 @@ async fn team_invitation_lookup_send_list_pending_cancel_and_resend_paths() {
             .api_json(
                 Method::POST,
                 &format!("/api/v1/teams/{}/invitations", fixture.team_id),
-                Some(json!({
-
-                    "email": "team-invitee@example.com",
-                    "pendingVaultKeys": [{
-                        "vaultId": fixture.accessible_vault_id,
-                        "encryptedVaultKey": "invitee-wrapped-key"
-                    }]
-                })),
+                Some(json!({ "email": "team-invitee@example.com" })),
                 owner_headers.clone(),
             )
             .await;
         send_response.assert_contract_status();
-        assert_eq!(
-            send_response.body["existingUserPublicKey"],
-            json!("public-key")
-        );
         let invitation_id = send_response.body["invitationId"]
             .as_str()
             .expect("invitation id should exist")
             .to_string();
-        let invitation_token = send_response.body["token"]
-            .as_str()
-            .expect("invitation token should exist")
-            .to_string();
+        let invitation_token = send_response.invitation_token();
 
         let list_response = app
             .api_json(
@@ -567,12 +295,9 @@ async fn team_invitation_lookup_send_list_pending_cancel_and_resend_paths() {
 
         let public_lookup = app
             .api_json(
-                Method::GET,
-                &format!(
-                    "/api/v1/public/team-invitations/{}",
-                    invitation_token.clone()
-                ),
-                None,
+                Method::POST,
+                "/api/v1/public/team-invitations/details",
+                Some(json!({ "token": invitation_token.clone() })),
                 unauthenticated_json_headers(),
             )
             .await;
@@ -582,26 +307,26 @@ async fn team_invitation_lookup_send_list_pending_cancel_and_resend_paths() {
 
         let invalid_token_response = app
             .api_json(
-                Method::GET,
-                &format!("/api/v1/public/team-invitations/{}", "short-token"),
-                None,
+                Method::POST,
+                "/api/v1/public/team-invitations/details",
+                Some(json!({ "token": "short-token" })),
                 unauthenticated_json_headers(),
             )
             .await;
         invalid_token_response.assert_contract_status();
-        assert_handler_error(&invalid_token_response.body, "BAD_REQUEST", "Invalid token");
+        assert_problem(&invalid_token_response.body, "BAD_REQUEST", "Invalid token");
 
         let missing_token = "0123456789abcdefghijklmnopqrstuv";
         let missing_response = app
             .api_json(
-                Method::GET,
-                &format!("/api/v1/public/team-invitations/{}", missing_token),
-                None,
+                Method::POST,
+                "/api/v1/public/team-invitations/details",
+                Some(json!({ "token": missing_token })),
                 unauthenticated_json_headers(),
             )
             .await;
         missing_response.assert_contract_status();
-        assert_handler_error(&missing_response.body, "NOT_FOUND", "Invitation not found");
+        assert_problem(&missing_response.body, "NOT_FOUND", "Invitation not found");
 
         seed_team_invitation(
             &app.pool,
@@ -611,18 +336,14 @@ async fn team_invitation_lookup_send_list_pending_cancel_and_resend_paths() {
             "member",
             &fixture.owner_user_id,
             "ZXCVBNMASDFGHJKLQWERTYUIOP123456",
-            None,
             OffsetDateTime::now_utc() - Duration::days(1),
         )
         .await;
         let expired_lookup = app
             .api_json(
-                Method::GET,
-                &format!(
-                    "/api/v1/public/team-invitations/{}",
-                    "ZXCVBNMASDFGHJKLQWERTYUIOP123456"
-                ),
-                None,
+                Method::POST,
+                "/api/v1/public/team-invitations/details",
+                Some(json!({ "token": "ZXCVBNMASDFGHJKLQWERTYUIOP123456" })),
                 unauthenticated_json_headers(),
             )
             .await;
@@ -639,7 +360,7 @@ async fn team_invitation_lookup_send_list_pending_cancel_and_resend_paths() {
             )
             .await;
         forbidden_list.assert_contract_status();
-        assert_handler_error(
+        assert_problem(
             &forbidden_list.body,
             "FORBIDDEN",
             "Insufficient permissions",
@@ -668,10 +389,7 @@ async fn team_invitation_lookup_send_list_pending_cancel_and_resend_paths() {
             resend_response.body["invitationId"],
             json!(invitation_id.clone())
         );
-        assert!(
-            resend_response.body["token"].is_string(),
-            "resend must hand back the rotated invite token"
-        );
+        assert_ne!(resend_response.invitation_token(), invitation_token);
         let resent_expires_at = query_scalar::<_, OffsetDateTime>(
             "SELECT expires_at FROM team_invitation WHERE id = $1",
         )
@@ -707,7 +425,7 @@ async fn team_invitation_lookup_send_list_pending_cancel_and_resend_paths() {
 }
 
 #[tokio::test]
-async fn team_list_get_create_update_and_image_upload_paths() {
+async fn team_list_get_and_update_paths() {
     with_team_storage_test_app("team_core_mutations", |app| async move {
         let fixture = build_team_router_fixture(&app.pool).await;
         let owner_session = app.issue_session(&fixture.owner_user_id).await;
@@ -735,7 +453,7 @@ async fn team_list_get_create_update_and_image_upload_paths() {
             )
             .await;
         no_team_list.assert_contract_status();
-        assert_handler_error(&no_team_list.body, "NOT_FOUND", "User has no team");
+        assert_problem(&no_team_list.body, "NOT_FOUND", "User has no team");
 
         let get_response = app
             .api_json(
@@ -762,25 +480,10 @@ async fn team_list_get_create_update_and_image_upload_paths() {
             )
             .await;
         forbidden_get.assert_contract_status();
-        assert_handler_error(
+        assert_problem(
             &forbidden_get.body,
             "FORBIDDEN",
             "You are not a member of this team",
-        );
-
-        let create_response = app
-            .api_json(
-                Method::POST,
-                "/api/v1/teams",
-                Some(json!({ "name": "Manual Team" })),
-                owner_headers.clone(),
-            )
-            .await;
-        create_response.assert_contract_status();
-        assert_handler_error(
-            &create_response.body,
-            "BAD_REQUEST",
-            "Teams are automatically created on signup. Contact support to upgrade your team type.",
         );
 
         let member_session = app.issue_session(&fixture.member_user_id).await;
@@ -796,20 +499,26 @@ async fn team_list_get_create_update_and_image_upload_paths() {
             )
             .await;
         forbidden_update.assert_contract_status();
-        assert_handler_error(
+        assert_problem(
             &forbidden_update.body,
             "FORBIDDEN",
             "Insufficient permissions",
         );
 
+        for name in [" ".to_owned(), "x".repeat(201)] {
+            let path = format!("/api/v1/teams/{}", fixture.team_id);
+            let headers = owner_headers.clone();
+            let refused =
+                app.api_json(Method::PATCH, &path, Some(json!({ "name": name })), headers);
+            assert_eq!(refused.await.status, StatusCode::BAD_REQUEST);
+        }
         let update_response = app
             .api_json(
                 Method::PATCH,
                 &format!("/api/v1/teams/{}", fixture.team_id),
                 Some(json!({
 
-                    "name": "Renamed Router Team",
-                    "imageKey": "teams/team_router_main/custom-logo.png"
+                    "name": "Renamed Router Team"
                 })),
                 owner_headers.clone(),
             )
@@ -821,151 +530,17 @@ async fn team_list_get_create_update_and_image_upload_paths() {
             .fetch_one(&app.pool)
             .await
             .expect("team name should load");
-        let updated_image_key =
-            query_scalar::<_, Option<String>>("SELECT image_key FROM team WHERE id = $1")
-                .bind(&fixture.team_id)
-                .fetch_one(&app.pool)
-                .await
-                .expect("team image key should load");
         assert_eq!(updated_name, "Renamed Router Team");
-        assert_eq!(
-            updated_image_key,
-            Some("teams/team_router_main/custom-logo.png".to_string())
-        );
-
-        let team_after_update = app
-            .api_json(
-                Method::GET,
-                &format!("/api/v1/teams/{}", fixture.team_id),
-                None,
-                owner_headers.clone(),
-            )
-            .await;
-        team_after_update.assert_contract_status();
-        assert_eq!(
-            team_after_update.body["imageUrl"],
-            json!("https://cdn.example.invalid/assets/teams/team_router_main/custom-logo.png")
-        );
-
-        let forbidden_upload = app
-            .api_json(
-                Method::POST,
-                &format!("/api/v1/teams/{}/image-uploads", fixture.team_id),
-                Some(json!({
-
-                    "fileName": "logo.png",
-                    "contentType": "image/png"
-                })),
-                authenticated_json_headers(&member_session.token),
-            )
-            .await;
-        forbidden_upload.assert_contract_status();
-        assert_handler_error(
-            &forbidden_upload.body,
-            "FORBIDDEN",
-            "Insufficient permissions",
-        );
-
-        let invalid_upload = app
-            .api_json(
-                Method::POST,
-                &format!("/api/v1/teams/{}/image-uploads", fixture.team_id),
-                Some(json!({
-
-                    "fileName": "logo.txt",
-                    "contentType": "text/plain"
-                })),
-                owner_headers.clone(),
-            )
-            .await;
-        invalid_upload.assert_contract_status();
-        assert_handler_error(
-            &invalid_upload.body,
-            "BAD_REQUEST",
-            "Only image files are allowed",
-        );
-
-        let upload_response = app
-            .api_json(
-                Method::POST,
-                &format!("/api/v1/teams/{}/image-uploads", fixture.team_id),
-                Some(json!({
-
-                    "fileName": "logo.png",
-                    "contentType": "image/png"
-                })),
-                owner_headers,
-            )
-            .await;
-        upload_response.assert_contract_status();
-        let key = upload_response.body["key"]
-            .as_str()
-            .expect("upload key should exist");
-        assert!(
-            key.starts_with("teams/team_router_main/"),
-            "unexpected key: {key}"
-        );
-        assert_eq!(
-            upload_response.body["uploadUrl"],
-            json!(format!("https://upload.invalid/{key}"))
-        );
-        assert!(
-            upload_response.body["publicUrl"]
-                .as_str()
-                .expect("public url should exist")
-                .starts_with("https://cdn.example.invalid/assets/teams/team_router_main/"),
-            "unexpected upload response: {}",
-            upload_response.body
-        );
     })
     .await;
 }
 
 #[tokio::test]
-async fn team_vault_and_member_queries() {
+async fn only_members_of_a_team_see_its_members() {
     with_api_test_app("team_query_paths", |app| async move {
         let fixture = build_team_router_fixture(&app.pool).await;
         let owner_session = app.issue_session(&fixture.owner_user_id).await;
         let owner_headers = authenticated_json_headers(&owner_session.token);
-
-        let vaults_response = app
-            .api_json(
-                Method::GET,
-                &format!("/api/v1/teams/{}/vaults", fixture.team_id),
-                None,
-                owner_headers.clone(),
-            )
-            .await;
-        vaults_response.assert_contract_status();
-        assert_eq!(
-            vaults_response
-                .body
-                .get("items")
-                .and_then(Value::as_array)
-                .expect("vaults should be an array")
-                .len(),
-            1
-        );
-        assert_eq!(
-            vaults_response.body["items"][0]["encryptedVaultKey"],
-            json!("owner-accessible-key")
-        );
-
-        let member_session = app.issue_session(&fixture.member_user_id).await;
-        let forbidden_vaults = app
-            .api_json(
-                Method::GET,
-                &format!("/api/v1/teams/{}/vaults", fixture.team_id),
-                None,
-                authenticated_json_headers(&member_session.token),
-            )
-            .await;
-        forbidden_vaults.assert_contract_status();
-        assert_handler_error(
-            &forbidden_vaults.body,
-            "FORBIDDEN",
-            "Insufficient permissions",
-        );
 
         let members_response = app
             .api_json(
@@ -999,7 +574,7 @@ async fn team_vault_and_member_queries() {
             )
             .await;
         forbidden_members.assert_contract_status();
-        assert_handler_error(
+        assert_problem(
             &forbidden_members.body,
             "FORBIDDEN",
             "You are not a member of this team",
@@ -1034,10 +609,7 @@ async fn team_invitation_token_is_stored_hashed_and_still_accepts() {
             .as_str()
             .expect("invitation id should exist")
             .to_string();
-        let token = send_response.body["token"]
-            .as_str()
-            .expect("invitation token should exist")
-            .to_string();
+        let token = send_response.invitation_token();
 
         let stored =
             query_scalar::<_, String>("SELECT token_hash FROM team_invitation WHERE id = $1")
@@ -1052,34 +624,31 @@ async fn team_invitation_token_is_stored_hashed_and_still_accepts() {
         // The stored digest is not a bearer token: replaying it must not resolve.
         let replayed = app
             .api_json(
-                Method::GET,
-                &format!("/api/v1/public/team-invitations/{}", stored),
-                None,
+                Method::POST,
+                "/api/v1/public/team-invitations/details",
+                Some(json!({ "token": stored })),
                 unauthenticated_json_headers(),
             )
             .await;
-        assert_handler_error(&replayed.body, "BAD_REQUEST", "Invalid token");
+        assert_problem(&replayed.body, "BAD_REQUEST", "Invalid token");
 
         // A well-formed but wrong token still fails.
         let wrong = app
             .api_json(
-                Method::GET,
-                &format!(
-                    "/api/v1/public/team-invitations/{}",
-                    "0123456789abcdefghijklmnopqrstuv"
-                ),
-                None,
+                Method::POST,
+                "/api/v1/public/team-invitations/details",
+                Some(json!({ "token": "0123456789abcdefghijklmnopqrstuv" })),
                 unauthenticated_json_headers(),
             )
             .await;
-        assert_handler_error(&wrong.body, "NOT_FOUND", "Invitation not found");
+        assert_problem(&wrong.body, "NOT_FOUND", "Invitation not found");
 
         // The raw token from the emailed link still resolves and accepts.
         let lookup = app
             .api_json(
-                Method::GET,
-                &format!("/api/v1/public/team-invitations/{}", token.clone()),
-                None,
+                Method::POST,
+                "/api/v1/public/team-invitations/details",
+                Some(json!({ "token": token.clone() })),
                 unauthenticated_json_headers(),
             )
             .await;
@@ -1089,8 +658,8 @@ async fn team_invitation_token_is_stored_hashed_and_still_accepts() {
         let accepted = app
             .api_json(
                 Method::POST,
-                &format!("/api/v1/public/team-invitations/{}/accept", token),
-                None,
+                "/api/v1/public/team-invitations/accept",
+                Some(json!({ "token": token })),
                 authenticated_json_headers(&accept_session.token),
             )
             .await;
@@ -1126,10 +695,7 @@ async fn team_invitation_resend_rotates_token_and_returns_a_working_link() {
             .as_str()
             .expect("invitation id should exist")
             .to_string();
-        let original_token = send_response.body["token"]
-            .as_str()
-            .expect("invitation token should exist")
-            .to_string();
+        let original_token = send_response.invitation_token();
 
         let hash_before =
             query_scalar::<_, String>("SELECT token_hash FROM team_invitation WHERE id = $1")
@@ -1155,10 +721,7 @@ async fn team_invitation_resend_rotates_token_and_returns_a_working_link() {
             resend_response.body["invitationId"],
             json!(invitation_id.clone())
         );
-        let rotated_token = resend_response.body["token"]
-            .as_str()
-            .expect("resend should return a fresh invitation token")
-            .to_string();
+        let rotated_token = resend_response.invitation_token();
         assert_ne!(
             rotated_token, original_token,
             "resend must not hand back the token it was given at creation time"
@@ -1183,24 +746,24 @@ async fn team_invitation_resend_rotates_token_and_returns_a_working_link() {
         // The link handed out before the resend is dead.
         let stale_lookup = app
             .api_json(
-                Method::GET,
-                &format!("/api/v1/public/team-invitations/{}", original_token.clone()),
-                None,
+                Method::POST,
+                "/api/v1/public/team-invitations/details",
+                Some(json!({ "token": original_token.clone() })),
                 unauthenticated_json_headers(),
             )
             .await;
-        assert_handler_error(&stale_lookup.body, "NOT_FOUND", "Invitation not found");
+        assert_problem(&stale_lookup.body, "NOT_FOUND", "Invitation not found");
 
         let accept_session = app.issue_session(&fixture.accept_user_id).await;
         let stale_accept = app
             .api_json(
                 Method::POST,
-                &format!("/api/v1/public/team-invitations/{}/accept", original_token),
-                None,
+                "/api/v1/public/team-invitations/accept",
+                Some(json!({ "token": original_token })),
                 authenticated_json_headers(&accept_session.token),
             )
             .await;
-        assert_handler_error(
+        assert_problem(
             &stale_accept.body,
             "NOT_FOUND",
             "Invitation not found or already used",
@@ -1209,9 +772,9 @@ async fn team_invitation_resend_rotates_token_and_returns_a_working_link() {
         // The link built from the resend response works end to end.
         let fresh_lookup = app
             .api_json(
-                Method::GET,
-                &format!("/api/v1/public/team-invitations/{}", rotated_token.clone()),
-                None,
+                Method::POST,
+                "/api/v1/public/team-invitations/details",
+                Some(json!({ "token": rotated_token.clone() })),
                 unauthenticated_json_headers(),
             )
             .await;
@@ -1220,8 +783,8 @@ async fn team_invitation_resend_rotates_token_and_returns_a_working_link() {
         let accepted = app
             .api_json(
                 Method::POST,
-                &format!("/api/v1/public/team-invitations/{}/accept", rotated_token),
-                None,
+                "/api/v1/public/team-invitations/accept",
+                Some(json!({ "token": rotated_token })),
                 authenticated_json_headers(&accept_session.token),
             )
             .await;
@@ -1247,7 +810,6 @@ async fn team_invitation_resend_revives_expired_invitation_with_a_fresh_token() 
             "member",
             &fixture.owner_user_id,
             original_token,
-            None,
             OffsetDateTime::now_utc() - Duration::days(1),
         )
         .await;
@@ -1270,10 +832,7 @@ async fn team_invitation_resend_revives_expired_invitation_with_a_fresh_token() 
             )
             .await;
         resend_response.assert_contract_status();
-        let rotated_token = resend_response.body["token"]
-            .as_str()
-            .expect("resend should return a fresh invitation token")
-            .to_string();
+        let rotated_token = resend_response.invitation_token();
         assert_ne!(rotated_token, original_token);
 
         let stored =
@@ -1287,20 +846,20 @@ async fn team_invitation_resend_revives_expired_invitation_with_a_fresh_token() 
 
         let stale_lookup = app
             .api_json(
-                Method::GET,
-                &format!("/api/v1/public/team-invitations/{}", original_token),
-                None,
+                Method::POST,
+                "/api/v1/public/team-invitations/details",
+                Some(json!({ "token": original_token })),
                 unauthenticated_json_headers(),
             )
             .await;
-        assert_handler_error(&stale_lookup.body, "NOT_FOUND", "Invitation not found");
+        assert_problem(&stale_lookup.body, "NOT_FOUND", "Invitation not found");
 
         let accept_session = app.issue_session(&fixture.accept_user_id).await;
         let accepted = app
             .api_json(
                 Method::POST,
-                &format!("/api/v1/public/team-invitations/{}/accept", rotated_token),
-                None,
+                "/api/v1/public/team-invitations/accept",
+                Some(json!({ "token": rotated_token })),
                 authenticated_json_headers(&accept_session.token),
             )
             .await;
@@ -1347,7 +906,7 @@ async fn team_invitation_accept_and_decline_by_id_paths() {
                 authenticated_json_headers(&wrong_user_session.token),
             )
             .await;
-        assert_handler_error(
+        assert_problem(
             &wrong_user_accept.body,
             "FORBIDDEN",
             "This invitation is not for you",
@@ -1364,7 +923,7 @@ async fn team_invitation_accept_and_decline_by_id_paths() {
                 authenticated_json_headers(&wrong_user_session.token),
             )
             .await;
-        assert_handler_error(
+        assert_problem(
             &unknown_accept.body,
             "NOT_FOUND",
             "Invitation not found or already used",
@@ -1431,6 +990,35 @@ async fn team_invitation_accept_and_decline_by_id_paths() {
     .await;
 }
 
+/// The Invitation may be withdrawn right before it is accepted.
+#[tokio::test]
+async fn accepting_an_invitation_checks_it_when_its_turn_comes() {
+    with_api_test_app("team_accept_order", |app| async move {
+        let fixture = build_team_router_fixture(&app.pool).await;
+        let owner_session = app.issue_session(&fixture.owner_user_id).await;
+        let invitation = app
+            .api_json(
+                Method::POST,
+                &format!("/api/v1/teams/{}/invitations", fixture.team_id),
+                Some(json!({ "email": "team-accept@example.com" })),
+                authenticated_json_headers(&owner_session.token),
+            )
+            .await;
+        let session = app.issue_session(&fixture.accept_user_id).await;
+        let path = format!(
+            "/api/v1/users/me/team-invitations/{}/accept",
+            invitation.body["invitationId"].as_str().unwrap()
+        );
+        let headers = authenticated_json_headers(&session.token);
+        let accept = app.api_json(Method::POST, &path, None, headers);
+
+        let answer = overtaken_by(&app.pool, "DELETE FROM team_invitation", accept).await;
+
+        assert_eq!(answer.status, StatusCode::NOT_FOUND, "{}", answer.body);
+    })
+    .await;
+}
+
 #[tokio::test]
 async fn team_invitation_accept_and_decline_paths() {
     with_api_test_app("team_accept_decline", |app| async move {
@@ -1442,14 +1030,7 @@ async fn team_invitation_accept_and_decline_paths() {
             .api_json(
                 Method::POST,
                 &format!("/api/v1/teams/{}/invitations", fixture.team_id),
-                Some(json!({
-
-                    "email": "team-accept@example.com",
-                    "pendingVaultKeys": [{
-                        "vaultId": fixture.accessible_vault_id,
-                        "encryptedVaultKey": "accepted-user-key"
-                    }]
-                })),
+                Some(json!({ "email": "team-accept@example.com" })),
                 owner_headers.clone(),
             )
             .await;
@@ -1458,25 +1039,19 @@ async fn team_invitation_accept_and_decline_paths() {
             .as_str()
             .expect("accept invitation id should exist")
             .to_string();
-        let accept_token = accept_invitation.body["token"]
-            .as_str()
-            .expect("accept token should exist")
-            .to_string();
+        let accept_token = accept_invitation.invitation_token();
 
         let wrong_user_session = app.issue_session(&fixture.no_team_user_id).await;
         let wrong_user_accept = app
             .api_json(
                 Method::POST,
-                &format!(
-                    "/api/v1/public/team-invitations/{}/accept",
-                    accept_token.clone()
-                ),
-                None,
+                "/api/v1/public/team-invitations/accept",
+                Some(json!({ "token": accept_token.clone() })),
                 authenticated_json_headers(&wrong_user_session.token),
             )
             .await;
         wrong_user_accept.assert_contract_status();
-        assert_handler_error(
+        assert_problem(
             &wrong_user_accept.body,
             "FORBIDDEN",
             "This invitation is not for you",
@@ -1486,11 +1061,8 @@ async fn team_invitation_accept_and_decline_paths() {
         let accept_response = app
             .api_json(
                 Method::POST,
-                &format!(
-                    "/api/v1/public/team-invitations/{}/accept",
-                    accept_token.clone()
-                ),
-                None,
+                "/api/v1/public/team-invitations/accept",
+                Some(json!({ "token": accept_token.clone() })),
                 authenticated_json_headers(&accept_user_session.token),
             )
             .await;
@@ -1511,14 +1083,6 @@ async fn team_invitation_accept_and_decline_paths() {
                 .fetch_one(&app.pool)
                 .await
                 .expect("accepted user role should load");
-        let accepted_vault_role = query_scalar::<_, String>(
-            "SELECT role::text FROM vault_key WHERE vault_id = $1 AND user_id = $2",
-        )
-        .bind(&fixture.accessible_vault_id)
-        .bind(&fixture.accept_user_id)
-        .fetch_one(&app.pool)
-        .await
-        .expect("accepted vault key should load");
         let accepted_status =
             query_scalar::<_, String>("SELECT status::text FROM team_invitation WHERE id = $1")
                 .bind(&accept_invitation_id)
@@ -1527,7 +1091,6 @@ async fn team_invitation_accept_and_decline_paths() {
                 .expect("accepted invitation status should load");
         assert_eq!(accepted_team_id, Some(fixture.team_id.clone()));
         assert_eq!(accepted_role, "member");
-        assert_eq!(accepted_vault_role, "member");
         assert_eq!(accepted_status, "accepted");
 
         let decline_invitation = app
@@ -1546,17 +1109,14 @@ async fn team_invitation_accept_and_decline_paths() {
             .as_str()
             .expect("decline invitation id should exist")
             .to_string();
-        let decline_token = decline_invitation.body["token"]
-            .as_str()
-            .expect("decline token should exist")
-            .to_string();
+        let decline_token = decline_invitation.invitation_token();
 
         let decline_user_session = app.issue_session(&fixture.decline_user_id).await;
         let decline_response = app
             .api_json(
                 Method::POST,
-                &format!("/api/v1/public/team-invitations/{}/decline", decline_token),
-                None,
+                "/api/v1/public/team-invitations/decline",
+                Some(json!({ "token": decline_token })),
                 authenticated_json_headers(&decline_user_session.token),
             )
             .await;
@@ -1573,158 +1133,54 @@ async fn team_invitation_accept_and_decline_paths() {
     .await;
 }
 
+/// Whoever is removed owns a personal Team afterwards. An Invitation from there would give an
+/// outsider an Account on this Server.
 #[tokio::test]
-async fn team_delete_paths() {
-    with_api_test_app_state(
-        "team_delete_self_hosted",
-        |state| with_deployment_mode(state, DeploymentMode::SelfHosted),
-        |app| async move {
-            let fixture = build_team_router_fixture(&app.pool).await;
-            let owner_session = app.issue_session(&fixture.owner_user_id).await;
-            let response = app
-                .api_json(
-                    Method::DELETE,
-                    &format!("/api/v1/teams/{}", fixture.team_id),
-                    None,
-                    authenticated_json_headers(&owner_session.token),
-                )
-                .await;
-            response.assert_contract_status();
-            assert_handler_error(
-                &response.body,
-                "BAD_REQUEST",
-                "Team deletion is disabled in self-hosted mode. This instance uses a single team.",
-            );
-        },
-    )
-    .await;
-
-    with_api_test_app("team_delete", |app| async move {
-        let fixture = build_team_router_fixture(&app.pool).await;
-
-        let member_session = app.issue_session(&fixture.member_user_id).await;
-        let forbidden_delete = app
+async fn a_removed_member_cannot_bring_anybody_onto_the_server() {
+    with_api_test_app("team_personal_invitation", |app| async move {
+        for user in ["alice", "bob"] {
+            seed_user(&app.pool, user, user, &format!("{user}@example.com")).await;
+        }
+        seed_team(&app.pool, "team", "Team", "alice", "organization").await;
+        assign_user_to_team(&app.pool, "alice", "team", "owner").await;
+        assign_user_to_team(&app.pool, "bob", "team", "admin").await;
+        let alice = app.issue_session("alice").await;
+        let removed = app
             .api_json(
                 Method::DELETE,
-                &format!("/api/v1/teams/{}", fixture.team_id),
+                "/api/v1/teams/team/members/bob",
                 None,
-                authenticated_json_headers(&member_session.token),
+                authenticated_json_headers(&alice.token),
             )
             .await;
-        forbidden_delete.assert_contract_status();
-        assert_handler_error(
-            &forbidden_delete.body,
-            "FORBIDDEN",
-            "Only the team owner can delete the team",
-        );
-
-        let owner_session = app.issue_session(&fixture.owner_user_id).await;
-        let members_blocked = app
-            .api_json(
-                Method::DELETE,
-                &format!("/api/v1/teams/{}", fixture.team_id),
-                None,
-                authenticated_json_headers(&owner_session.token),
-            )
-            .await;
-        members_blocked.assert_contract_status();
-        assert_handler_error(
-            &members_blocked.body,
-            "BAD_REQUEST",
-            "Team deletion is blocked until the owner is the only remaining member.",
-        );
-
-        let vault_owner_id = "team_delete_vault_owner";
-        let vault_team_id = "team_delete_vault_team";
-        seed_user(
-            &app.pool,
-            vault_owner_id,
-            "Vault Delete Owner",
-            "team-delete-vault-owner@example.com",
-        )
-        .await;
-        seed_team(
-            &app.pool,
-            vault_team_id,
-            "Vault Delete Team",
-            vault_owner_id,
-            "organization",
-            "team",
-            "active",
-        )
-        .await;
-        assign_user_to_team(&app.pool, vault_owner_id, vault_team_id, "owner").await;
-        seed_vault(
-            &app.pool,
-            "team_delete_blocking_vault",
-            "Blocking Vault",
-            "personal",
-            vault_owner_id,
-            Some(vault_team_id),
-        )
-        .await;
-        let vault_owner_session = app.issue_session(vault_owner_id).await;
-        let vault_blocked = app
-            .api_json(
-                Method::DELETE,
-                &format!("/api/v1/teams/{}", vault_team_id),
-                None,
-                authenticated_json_headers(&vault_owner_session.token),
-            )
-            .await;
-        vault_blocked.assert_contract_status();
-        assert_handler_error(
-            &vault_blocked.body,
-            "BAD_REQUEST",
-            "Team deletion is blocked until all team vaults have been removed or converted.",
-        );
-
-        let success_owner_id = "team_delete_success_owner";
-        let success_team_id = "team_delete_success_team";
-        seed_user(
-            &app.pool,
-            success_owner_id,
-            "Delete Success Owner",
-            "team-delete-success-owner@example.com",
-        )
-        .await;
-        seed_team(
-            &app.pool,
-            success_team_id,
-            "Delete Success Team",
-            success_owner_id,
-            "organization",
-            "team",
-            "active",
-        )
-        .await;
-        assign_user_to_team(&app.pool, success_owner_id, success_team_id, "owner").await;
-        let success_session = app.issue_session(success_owner_id).await;
-        let delete_success = app
-            .api_json(
-                Method::DELETE,
-                &format!("/api/v1/teams/{}", success_team_id),
-                None,
-                authenticated_json_headers(&success_session.token),
-            )
-            .await;
-        delete_success.assert_contract_status();
-        assert_eq!(delete_success.body["success"], json!(true));
-        let deleted_team_exists =
-            query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM team WHERE id = $1)")
-                .bind(success_team_id)
+        assert_eq!(removed.status, StatusCode::OK, "{}", removed.body);
+        let (personal, role): (String, String) =
+            query_as("SELECT team_id, role::text FROM \"user\" WHERE id = 'bob'")
                 .fetch_one(&app.pool)
                 .await
-                .expect("deleted team existence query should load");
-        let reassigned_team_type = query_scalar::<_, String>(
-				"SELECT t.type::text FROM team t INNER JOIN \"user\" u ON u.team_id = t.id WHERE u.id = $1",
-			)
-			.bind(success_owner_id)
-			.fetch_one(&app.pool)
-			.await
-			.expect("reassigned team type should load");
-        assert!(!deleted_team_exists);
-        assert_eq!(reassigned_team_type, "personal");
+                .unwrap();
+        assert_eq!(role, "owner");
+
+        let bob = app.issue_session("bob").await;
+        let invitation = app
+            .api_json(
+                Method::POST,
+                &format!("/api/v1/teams/{personal}/invitations"),
+                Some(json!({ "email": "outsider@example.com" })),
+                authenticated_json_headers(&bob.token),
+            )
+            .await;
+
+        assert_problem(
+            &invitation.body,
+            "BAD_REQUEST",
+            "A personal team has no other members",
+        );
+        let invitations: i64 = query_scalar("SELECT COUNT(*) FROM team_invitation")
+            .fetch_one(&app.pool)
+            .await
+            .unwrap();
+        assert_eq!(invitations, 0);
     })
     .await;
 }

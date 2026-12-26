@@ -1,0 +1,15 @@
+<form class="checkout_coupon" method="post"><label for="coupon_code">Gutschein:</label><input type="text" name="coupon_code" id="coupon_code" placeholder="Gutscheincode"><button type="submit" name="apply_coupon">Gutschein anwenden</button></form>
+<form name="checkout" method="post" class="checkout woocommerce-checkout">
+	<h3>Rechnungsdetails</h3>
+	<label for="billing_first_name">Vorname</label><input type="text" name="billing_first_name" id="billing_first_name" autocomplete="given-name">
+	<label for="billing_last_name">Nachname</label><input type="text" name="billing_last_name" id="billing_last_name" autocomplete="family-name">
+	<label for="billing_company">Firmenname (optional)</label><input type="text" name="billing_company" id="billing_company" autocomplete="organization">
+	<label for="billing_country">Land / Region</label><select name="billing_country" id="billing_country" autocomplete="country"><option value="DE">Deutschland</option></select>
+	<label for="billing_address_1">Straße</label><input type="text" name="billing_address_1" id="billing_address_1" autocomplete="address-line1" placeholder="Straßenname und Hausnummer">
+	<label for="billing_postcode">Postleitzahl</label><input type="text" name="billing_postcode" id="billing_postcode" autocomplete="postal-code">
+	<label for="billing_city">Ort / Stadt</label><input type="text" name="billing_city" id="billing_city" autocomplete="address-level2">
+	<label for="billing_phone">Telefon</label><input type="tel" name="billing_phone" id="billing_phone" autocomplete="tel">
+	<label for="billing_email">E-Mail-Adresse</label><input type="email" name="billing_email" id="billing_email" autocomplete="email">
+	<label for="account_password">Passwort für das Kundenkonto erstellen</label><input type="password" name="account_password" id="account_password">
+	<button type="submit" id="place_order">Zahlungspflichtig bestellen</button>
+</form>

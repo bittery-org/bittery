@@ -1,3 +1,22 @@
+{
+	# The connections for Sync stay open until somebody ends them, and a backup waits for that.
+	grace_period 3s
+
+	# Caddy writes the headers of a request with every error of the server. The one that opens Bittery
+	# stays out, and so does the key in the address of a picture. Cookies are left out by Caddy itself.
+	log default {
+		format filter {
+			wrap json
+			fields {
+				request>headers>Bittery-Door delete
+				request>uri query {
+					replace k REDACTED
+				}
+			}
+		}
+	}
+}
+
 {$DOMAIN} {
 	# Disable proxy buffering for the realtime SSE hint stream.
 	handle /api/v1/sync/events {
@@ -8,12 +27,30 @@
 
 	# Versioned application API and protocol discovery → server
 	handle /api/* {
+		# Only what the browser reads for Sync, which is large. The other answers can hold tokens, and the length of
+		# a compressed answer says something about what is in it.
+		@sync path /api/v1/sync/bootstrap /api/v1/sync/changes
+		encode @sync zstd gzip
 		reverse_proxy server:3000
 	}
 
 	# CDN proxy for uploaded images → server
 	handle /cdn/* {
 		reverse_proxy server:3000
+	}
+
+	# Bundled object storage (profile `storage`). Uploads are untrusted files on the app's origin, so
+	# the browser must never run one as a page.
+	handle /bittery-storage/* {
+		header {
+			Content-Security-Policy "sandbox; default-src 'none'"
+			Content-Disposition "attachment"
+		}
+		reverse_proxy storage:9000 {
+			# Its addresses are signed. What opens Bittery is nothing for it.
+			header_up -Cookie
+			header_up -Bittery-Door
+		}
 	}
 
 	# Favicon proxy route → server
@@ -26,11 +63,6 @@
 		reverse_proxy server:3000
 	}
 
-	# Stripe webhooks → server
-	handle /webhooks/* {
-		reverse_proxy server:3000
-	}
-
 	# Everything else → web SPA
 	handle {
 		reverse_proxy web:8080
@@ -39,11 +71,12 @@
 	# Security headers
 	header {
 		-Server
-		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+		# Only for this host. The others of the domain belong to somebody else.
+		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options "nosniff"
 		X-Frame-Options "DENY"
 		Referrer-Policy "no-referrer"
-		Permissions-Policy "accelerometer=(), autoplay=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()"
+		Permissions-Policy "accelerometer=(), autoplay=(), camera=(self), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()"
 		X-XSS-Protection "0"
 		X-Permitted-Cross-Domain-Policies "none"
 	}

@@ -1,5 +1,5 @@
 use axum::{
-    body::to_bytes,
+    body::{to_bytes, Bytes},
     extract::{
         rejection::{JsonRejection, QueryRejection},
         FromRequest, FromRequestParts, Query, Request,
@@ -9,9 +9,16 @@ use axum::{
 };
 use serde::{de::DeserializeOwned, Deserialize};
 
-use crate::domains::sessions::service::{RequestMetadata, VerifiedSession};
+use crate::domains::{
+    sessions::{
+        control::SignedOutBecause,
+        service::{RequestMetadata, VerifiedSession},
+    },
+    stored_objects::Picture,
+};
 
-use super::{error::ApiError, error_code::ErrorCode};
+use super::error::ApiError;
+use crate::shared::error_code::ErrorCode;
 
 #[derive(Debug)]
 pub(crate) struct ApiJson<T>(pub(crate) T);
@@ -31,7 +38,7 @@ where
             .await
             .map(|Query(value)| Self(value))
             .map_err(|error: QueryRejection| {
-                ApiError::bad_request(ErrorCode::InvalidQuery, error.body_text())
+                ApiError::new(ErrorCode::InvalidQuery, error.body_text())
             })
     }
 }
@@ -110,12 +117,48 @@ where
     }
 }
 
+/// Of a Vault or a Team. The clients say so before they send one, see `packages/app/src/vaults/picture.ts`.
+const PICTURE_LIMIT_BYTES: usize = 2 * 1024 * 1024;
+
+/// A picture as the raw request body. Its bytes decide the type, not the `Content-Type` header.
+#[derive(Debug)]
+pub(crate) struct ApiPicture(pub(crate) Picture);
+
+impl<S> FromRequest<S> for ApiPicture
+where
+    S: Send + Sync,
+{
+    type Rejection = ApiError;
+
+    async fn from_request(request: Request, _state: &S) -> Result<Self, Self::Rejection> {
+        let bytes = read_body(request, PICTURE_LIMIT_BYTES).await?;
+        Picture::from_bytes(bytes).map(Self).ok_or_else(|| {
+            ApiError::new(
+                ErrorCode::UnsupportedMediaType,
+                "Expected a JPEG, PNG, WebP, GIF or AVIF picture.",
+            )
+        })
+    }
+}
+
+async fn read_body(request: Request, max_bytes: usize) -> Result<Bytes, ApiError> {
+    to_bytes(request.into_body(), max_bytes).await.map_err(|_| {
+        ApiError::new(
+            ErrorCode::PayloadTooLarge,
+            "The request body exceeds this route's byte limit.",
+        )
+    })
+}
+
 fn json_rejection_error(error: JsonRejection) -> ApiError {
     match error.status() {
-        StatusCode::UNSUPPORTED_MEDIA_TYPE => ApiError::unsupported_media_type(error.body_text()),
-        StatusCode::PAYLOAD_TOO_LARGE => {
-            ApiError::payload_too_large("The request body exceeds this route's byte limit.")
+        StatusCode::UNSUPPORTED_MEDIA_TYPE => {
+            ApiError::new(ErrorCode::UnsupportedMediaType, error.body_text())
         }
+        StatusCode::PAYLOAD_TOO_LARGE => ApiError::new(
+            ErrorCode::PayloadTooLarge,
+            "The request body exceeds this route's byte limit.",
+        ),
         _ => ApiError::invalid_request(error.status(), error.body_text()),
     }
 }
@@ -136,7 +179,8 @@ fn require_json_content_type(request: &Request) -> Result<(), ApiError> {
         return Ok(());
     }
 
-    Err(ApiError::unsupported_media_type(
+    Err(ApiError::new(
+        ErrorCode::UnsupportedMediaType,
         "Expected a JSON request content type.",
     ))
 }
@@ -146,7 +190,8 @@ fn require_merge_patch_content_type(request: &Request) -> Result<(), ApiError> {
         return Ok(());
     }
 
-    Err(ApiError::unsupported_media_type(
+    Err(ApiError::new(
+        ErrorCode::UnsupportedMediaType,
         "Expected application/merge-patch+json.",
     ))
 }
@@ -155,11 +200,7 @@ async fn parse_json_bytes<T>(request: Request, max_bytes: usize) -> Result<(T, V
 where
     T: DeserializeOwned,
 {
-    let bytes = to_bytes(request.into_body(), max_bytes)
-        .await
-        .map_err(|_| {
-            ApiError::payload_too_large("The request body exceeds this route's byte limit.")
-        })?;
+    let bytes = read_body(request, max_bytes).await?;
     let Json(value) = Json::<T>::from_bytes(&bytes).map_err(json_rejection_error)?;
     Ok((value, bytes.to_vec()))
 }
@@ -168,15 +209,6 @@ where
 pub(crate) struct AuthenticatedRequest {
     pub(crate) session: VerifiedSession,
     pub(crate) metadata: RequestMetadata,
-}
-
-impl AuthenticatedRequest {
-    pub(crate) fn effective_client_id(&self) -> Option<String> {
-        self.metadata
-            .client_id
-            .clone()
-            .or_else(|| self.session.client_id.clone())
-    }
 }
 
 #[derive(Debug)]
@@ -212,7 +244,13 @@ where
             .extensions
             .get::<VerifiedSession>()
             .cloned()
-            .ok_or_else(|| ApiError::unauthorized("A valid bearer session is required."))?;
+            .ok_or_else(|| match parts.extensions.get::<SignedOutBecause>() {
+                Some(reason) => ApiError::signed_out(*reason),
+                None => ApiError::new(
+                    ErrorCode::Unauthorized,
+                    "A valid bearer session is required.",
+                ),
+            })?;
         let metadata = parts
             .extensions
             .get::<RequestMetadata>()

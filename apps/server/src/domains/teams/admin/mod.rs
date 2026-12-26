@@ -1,16 +1,16 @@
-use sqlx::PgPool;
+use sqlx::{query_scalar, PgPool};
 
-use crate::{config::DeploymentMode, db::enums::BillingPlan, error::AppError};
+use crate::{error::AppError, shared::transaction::database_error};
 
-use super::audit::load_actor;
-use crate::domains::billing::entitlements::team_management_enabled;
+use super::service::load_team_membership_actor;
 
 pub(crate) mod access;
+pub(crate) mod test_mail;
 
-/// Proof that a caller is the owner/admin of a team entitled to the admin console.
+/// Proof that a caller is the owner/admin of a team.
 ///
 /// Only obtainable through [`authorize_team_admin`], so any handler holding one has
-/// already passed the role, plan, and billing checks.
+/// already passed the role check.
 #[derive(Debug, Clone)]
 pub(crate) struct TeamAdmin {
     pub team_id: String,
@@ -23,13 +23,12 @@ pub(crate) struct TeamAdmin {
 pub(crate) async fn authorize_team_admin(
     pool: &PgPool,
     user_id: &str,
-    deployment_mode: DeploymentMode,
 ) -> Result<TeamAdmin, AppError> {
-    let actor = load_actor(pool, user_id).await?;
-    let team_id = actor
-        .team_id
-        .clone()
-        .ok_or_else(|| AppError::not_found("Team not found"))?;
+    let not_found = || AppError::not_found("Team not found");
+    let actor = load_team_membership_actor(pool, user_id)
+        .await?
+        .ok_or_else(not_found)?;
+    let team_id = actor.team_id.ok_or_else(not_found)?;
 
     if !actor.role.can_manage() {
         return Err(AppError::forbidden(
@@ -37,21 +36,24 @@ pub(crate) async fn authorize_team_admin(
         ));
     }
 
-    if !deployment_mode.is_self_hosted() && actor.billing_plan != Some(BillingPlan::Team) {
-        return Err(AppError::forbidden(
-            "This console is only available on Team plans",
-        ));
-    }
-
-    if !team_management_enabled(
-        deployment_mode.as_str(),
-        Some(BillingPlan::Team),
-        actor.billing_status,
-    ) {
-        return Err(AppError::forbidden(
-            "Team management is unavailable until billing is active",
-        ));
-    }
-
     Ok(TeamAdmin { team_id })
+}
+
+/// Gate for what concerns the whole Server. Whoever left the Team owns a personal one, and that does
+/// not make them run the Server.
+pub(crate) async fn authorize_server_admin(pool: &PgPool, user_id: &str) -> Result<(), AppError> {
+    let team_id = authorize_team_admin(pool, user_id).await?.team_id;
+    let runs_the_server: bool =
+        query_scalar("SELECT EXISTS(SELECT 1 FROM team WHERE id = $1 AND type = 'organization')")
+            .bind(&team_id)
+            .fetch_one(pool)
+            .await
+            .map_err(|error| database_error(error, "Failed to load the Team of an admin"))?;
+    if runs_the_server {
+        Ok(())
+    } else {
+        Err(AppError::forbidden(
+            "Only an admin of this server can do this",
+        ))
+    }
 }

@@ -1,47 +1,70 @@
-/**
- * Team helpers: the `/team` page, the invite dialog and the one signup that
- * has to run *through* an invitation link.
- *
- * `signUpFromInvite()` lives here rather than in a spec because it is the only
- * way to put a second account on a team at all: `send_invitation`
- * (`apps/server/src/services/team.rs`) refuses any address whose user already
- * has a `team_id`, and every ordinary signup creates a team of one.
- */
+/** Team helpers: the `/team` page and the invite dialog. */
 import { expect, type Locator, type Page } from "@playwright/test";
-import { readSecretKey, type TestUser, waitForAppReady } from "./auth";
-import { mailOutboxNow, waitForCode } from "./mail-outbox";
 import { uiText } from "./messages";
-import { cssAttributeValue, gotoRoute, VAULT_READY_TIMEOUT_MS } from "./vault";
+import {
+	cssAttributeValue,
+	gotoRoute,
+	returnToTab,
+	toastWithText,
+	VAULT_READY_TIMEOUT_MS,
+} from "./vault";
 
 export type TeamRole = "member" | "admin";
 
-/** Open `/team` and wait for the tabs, which only render once the team loads. */
+/** Open `/team` and wait for the people, who only render once the Team loads. */
 export async function openTeamPage(page: Page): Promise<void> {
-	await gotoRoute(
-		page,
-		"/team",
-		page.getByRole("tab", { name: uiText("team_page_tab_members") }),
-	);
+	const ready = page.getByTestId("person-row").first();
+	const link = page.locator('a[href="/team"]').first();
+	if (await link.isVisible()) {
+		// Keep the process-owned Runtime unlocked during ordinary in-app navigation.
+		await link.click();
+		await expect(ready).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+		return;
+	}
+	await gotoRoute(page, "/team", ready);
 }
 
-/** Switch to one of the `/team` tabs and wait for it to become the active one. */
-export async function openTeamTab(
+/** Somebody in the Team, addressed by the email that the row shows. */
+export function personRow(page: Page, email: string): Locator {
+	return page.getByTestId("person-row").filter({ hasText: email });
+}
+
+/** Open what the Team page knows about one person. */
+export async function openPerson(page: Page, email: string): Promise<Locator> {
+	await personRow(page, email).getByRole("button").first().click();
+	const card = page.getByTestId("person-card");
+	await expect(card).toBeVisible();
+	return card;
+}
+
+/** Somebody who was invited and has not answered yet. */
+export function invitationRow(page: Page, email: string): Locator {
+	return page.getByTestId("invitation-row").filter({ hasText: email });
+}
+
+/** Withdraw an Invitation, with the question that comes before it. */
+export async function withdrawInvitation(
 	page: Page,
-	messageKey:
-		| "team_page_tab_members"
-		| "team_page_tab_invitations"
-		| "team_page_tab_settings",
+	email: string,
 ): Promise<void> {
-	const tab = page.getByRole("tab", { name: uiText(messageKey) });
-	await tab.click();
-	await expect(tab).toHaveAttribute("data-state", "active");
+	await invitationRow(page, email).getByTestId("invitation-withdraw").click();
+	await page
+		.getByTestId("withdraw-invitation-question")
+		.getByRole("button", { name: uiText("invitation_withdraw") })
+		.click();
+	await expect(toastWithText(page, uiText("invitation_withdrawn"))).toBeVisible(
+		{ timeout: VAULT_READY_TIMEOUT_MS },
+	);
+	await expect(invitationRow(page, email)).toHaveCount(0, {
+		timeout: VAULT_READY_TIMEOUT_MS,
+	});
 }
 
 /**
  * Open an invite link, in a fresh context or a signed-in one.
  *
  * `ready` is what that visitor is expected to get - a signup form, an
- * accept/decline prompt, or a dead-link notice - because `/invite/$token`
+ * accept/decline prompt, or a dead-link notice - because `/invite`
  * renders a different screen for each and shares no wrapper between them.
  */
 export async function openInviteLink(
@@ -52,7 +75,7 @@ export async function openInviteLink(
 	await gotoRoute(page, inviteUrl, ready);
 }
 
-/** One team- or vault-member card, addressed by the email it renders. */
+/** Somebody who sees a Vault, in its dialog, addressed by the email it renders. */
 export function memberRow(page: Page, email: string): Locator {
 	return page.locator(
 		`[data-testid="member-row"][data-member-email="${cssAttributeValue(email)}"]`,
@@ -69,16 +92,25 @@ export async function inviteMember(
 	page: Page,
 	email: string,
 	role: TeamRole = "member",
+	/** The names of the Vaults that wait for the person after joining. */
+	vaults: readonly string[] = [],
 ): Promise<string> {
-	await page
-		.getByRole("button", { name: uiText("team_invite_dialog_trigger") })
-		.click();
+	await page.getByTestId("invite-button").click();
 	const dialog = page.getByTestId("invite-dialog");
 	await expect(dialog).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
-	await dialog.locator("#email").fill(email);
-	if (role !== "member") {
-		await dialog.getByRole("combobox").click();
-		await page.getByRole("option", { name: uiText("team_role_admin") }).click();
+	await dialog.locator("#invite-email").fill(email);
+	if (role !== "member")
+		await dialog
+			.getByRole("radio", { name: uiText("team_role_admin") })
+			.click();
+	if (vaults.length > 0) {
+		await dialog.getByTestId("choose-vaults-button").click();
+		for (const vault of vaults)
+			await page.getByRole("option", { name: vault, exact: true }).click();
+		await page
+			.getByRole("button", { name: uiText("apply"), exact: true })
+			.click();
+		await expect(dialog.getByTestId("wished-vault")).toHaveCount(vaults.length);
 	}
 	await page.getByTestId("invite-submit-button").click();
 
@@ -86,54 +118,51 @@ export async function inviteMember(
 	await expect(inviteLink).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 	const inviteUrl = (await inviteLink.innerText()).trim();
 
-	await dialog
-		.getByRole("button", { name: uiText("team_common_action_cancel") })
-		.click();
+	await dialog.getByRole("button", { name: uiText("done") }).click();
 	await expect(dialog).toBeHidden();
 	return inviteUrl;
 }
 
-/**
- * Sign a brand-new account up through an invitation link.
- *
- * An invitation signup renders `SelfHostedSignUpForm` even in cloud mode, so
- * this is a different form from the one `signUp()` drives: the email is fixed
- * by the invitation, and the code is confirmed in a dialog rather than a step.
- * The server accepts the invitation as part of the signup, which is what puts
- * the new account on the inviter's team.
- */
-export async function signUpFromInvite(
+/** Gives somebody who joined the Vaults of their Invitation, on the open Team page. */
+export async function giveWaitingVaults(
 	page: Page,
-	inviteUrl: string,
-	invitee: TestUser,
-): Promise<TestUser> {
-	const form = page.getByTestId("signup-form");
-	await openInviteLink(page, inviteUrl, form);
-	await expect(form.locator("#email")).toHaveValue(invitee.email);
+	email: string,
+	vaults: readonly string[],
+): Promise<void> {
+	await returnToTab(page);
+	const card = newcomerCard(page, email);
+	for (const vault of vaults)
+		await expect(card).toContainText(vault, {
+			timeout: VAULT_READY_TIMEOUT_MS,
+		});
+	await card
+		.getByRole("button", { name: uiText("access_give"), exact: true })
+		.click();
+	await expect(card).toHaveCount(0, { timeout: VAULT_READY_TIMEOUT_MS });
+}
 
-	await form.locator("#name").fill(invitee.name);
-	await form.locator("#password").fill(invitee.password);
+/** Somebody who has joined and waits for Vaults. */
+export function newcomerCard(page: Page, email: string): Locator {
+	return page.locator(
+		`[data-testid="newcomer"][data-member-email="${cssAttributeValue(email)}"]`,
+	);
+}
 
-	const download = page.waitForEvent("download").catch(() => null);
-	await page.getByTestId("emergency-kit-download-button").click();
-	await download;
-
-	const since = mailOutboxNow();
-	await page.getByTestId("signup-submit-button").click();
-	const verification = page.getByTestId("signup-verification-dialog");
-	await expect(verification).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
-
-	const code = await waitForCode({
-		purpose: "signup",
-		email: invitee.email,
-		since,
+/** Leaves the Team for a personal one. That ends every Session, so the next page asks to unlock. */
+export async function leaveTeam(
+	page: Page,
+	email: string,
+	teamName: string,
+): Promise<void> {
+	await openTeamPage(page);
+	await openPerson(page, email);
+	await page.getByTestId("leave-team").click();
+	const confirm = page.getByTestId("leave-team-question");
+	await expect(confirm).toContainText(
+		uiText("team_leave_question", { team: teamName }),
+	);
+	await confirm.getByRole("button", { name: uiText("team_leave") }).click();
+	await expect(toastWithText(page, uiText("team_left"))).toBeVisible({
+		timeout: VAULT_READY_TIMEOUT_MS,
 	});
-	await verification.locator("#signup-verification-code").fill(code);
-	await page.getByTestId("signup-verification-submit").click();
-
-	// The server accepts the invitation during signup, so the new member lands
-	// on the team page rather than back on the invitation.
-	await page.waitForURL("**/team", { timeout: VAULT_READY_TIMEOUT_MS });
-	await waitForAppReady(page);
-	return { ...invitee, secretKey: await readSecretKey(page) };
 }

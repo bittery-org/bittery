@@ -1,0 +1,29 @@
+[package]
+name = "bittery-client-bindings"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Shallow Web bindings for the Bittery Client Runtime"
+
+[features]
+default = []
+binding-test-harness = ["bittery-client-core/binding-test-harness"]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+# Native builds only run the tests of what the bindings decide themselves.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+async-trait.workspace = true
+bittery-client-core.workspace = true
+getrandom = { version = "0.4", features = ["wasm_js"] }
+js-sys = "0.3"
+serde_json.workspace = true
+tokio.workspace = true
+wasm-bindgen.workspace = true
+wasm-bindgen-futures = "0.4"
+zeroize.workspace = true
+
+[dev-dependencies]
+bittery-client-core.workspace = true
+tokio.workspace = true

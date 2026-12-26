@@ -1,0 +1,93 @@
+import { useI18n } from "@bittery/i18n/react";
+import { Field, Input } from "@bittery/ui";
+import { CodeKeyLine, CodeSettingsLine } from "./code-lines";
+import { EntryLine, useText } from "./lines";
+import { PasskeyLines } from "./passkey-lines";
+import { Links, PasswordLine, QuietLink } from "./password-line";
+import { useEntry } from "./use-entry-form";
+
+/** What a website asks for, in its order. */
+export function LoginLines() {
+	return (
+		<>
+			<Websites />
+			<UsernameLine />
+			<PasswordLine />
+			<PasskeyLines />
+			<CodeKeyLine isOptional />
+			<CodeSettingsLine />
+		</>
+	);
+}
+
+function Websites() {
+	const { m } = useI18n();
+	const { draft, change, fresh } = useEntry();
+	const url = useText("url");
+	const address = { inputMode: "url", autoCapitalize: "off" } as const;
+	return (
+		<>
+			<Field label={m.item_value_website()}>
+				<Input {...url} {...address} placeholder="netflix.com" />
+			</Field>
+			{draft.websites.map((website) => (
+				<EntryLine
+					key={website.id}
+					list="websites"
+					id={website.id}
+					label={m.form_another_website()}
+				>
+					<Input
+						{...address}
+						value={website.url}
+						autoFocus={fresh === website.id}
+						onValueChange={(next) =>
+							change((now) => ({
+								...now,
+								websites: now.websites.map((each) =>
+									each.id === website.id ? { ...each, url: next } : each,
+								),
+							}))
+						}
+					/>
+				</EntryLine>
+			))}
+		</>
+	);
+}
+
+/** Below a new one stand the addresses that somebody uses most, one click away. */
+function UsernameLine() {
+	const { m } = useI18n();
+	const { isNew, usernames } = useEntry();
+	const text = useText("username");
+	return (
+		<Field
+			label={m.item_step_username()}
+			hint={
+				usernames.length > 0 && (
+					<Links>
+						{usernames.map((address) => (
+							<QuietLink
+								key={address}
+								aria-pressed={text.value === address}
+								onClick={() => {
+									text.onValueChange(address);
+									document.getElementById("password")?.focus();
+								}}
+							>
+								{address}
+							</QuietLink>
+						))}
+					</Links>
+				)
+			}
+		>
+			<Input
+				{...text}
+				autoCapitalize="off"
+				placeholder={isNew ? m.form_or_email() : undefined}
+			/>
+		</Field>
+	);
+}

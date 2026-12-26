@@ -4,30 +4,28 @@
 [![License](https://img.shields.io/badge/license-AGPL--3.0--only-f97316)](LICENSE)
 [![Docs](https://img.shields.io/badge/docs-bittery.com%2Fdocs-64748b)](https://bittery.com/docs)
 
-**Bittery is a source-available password manager with zero-knowledge, end-to-end encryption.** Your passwords, notes, cards, and TOTP secrets are encrypted on your device before they ever reach a server — so no one else can read them, not even us.
+**Bittery is an open source password manager with zero-knowledge, end-to-end encryption.** Your passwords, notes, cards, and TOTP secrets are encrypted on your device before they ever reach a server — so a stolen copy of the server's data opens nothing. The one thing you trust the server with is the key of a person you share a vault with, and [eight words](SECURITY.md#shared-vaults-teams) let you check even that.
 
-> The password manager that can't spy on you — even if it wanted to.
+> Your passwords are encrypted on your device, before anything leaves it.
 
 ---
 
 ## Why Bittery?
 
-- **True zero-knowledge** — Your master password and Secret Key never leave your device. We only store encrypted data.
+- **True zero-knowledge** — Your master password and Secret Key never leave your device. The server only stores encrypted data.
 - **Two-key protection** — Your master password plus a unique Secret Key. Guessing one isn't enough.
-- **Everywhere you are** — Web, desktop (macOS, Windows, Linux), mobile (iOS & Android), and a browser extension. Syncs across every device in seconds.
+- **Everywhere you are** — Web, desktop (macOS, Windows, Linux), and an extension for Chrome, Edge and Brave. Native apps for Android and iOS are in this repository and not released yet. Syncs across every device in seconds.
 - **Share safely** — Encrypted vault sharing for families and teams, plus expiring secure links.
-- **Your choice of hosting** — Use [Bittery Cloud](https://app.bittery.com) or [self-host](https://bittery.com/docs/self-hosting/overview) on your own infrastructure with Docker.
+- **Your own server** — [Host it yourself](https://bittery.com/docs/self-hosting/overview) with Docker. Every feature is included, without a subscription.
 - **Transparent by design** — Source code is public. Anyone can verify how encryption works — or run their own instance.
 
 ## Get started
 
-| Option | Best for |
-|--------|----------|
-| [**Bittery Cloud**](https://app.bittery.com) | Hosted sync with no server setup (invite-only closed beta) |
-| [**Self-host**](https://bittery.com/docs/self-hosting/overview) | Full control on your own server — no subscription required |
-| [**Download apps**](https://bittery.com/download) | Desktop, mobile, and browser extension |
+1. [**Set up your server**](https://bittery.com/docs/self-hosting/overview) and open its whole address in the browser. The first person who signs up becomes the administrator.
+2. Invite everybody else from the Team page.
+3. [**Download the apps**](https://bittery.com/download) for desktop and browser, and enter the address of your server.
 
-New to Bittery? Read the [getting started guide](https://bittery.com/docs/getting-started/create-account) or [import from another password manager](https://bittery.com/docs/getting-started/import-passwords) (1Password, Bitwarden, LastPass, and more).
+New to Bittery? Read the [getting started guide](https://bittery.com/docs/getting-started/create-account) or [import from another password manager](https://bittery.com/docs/getting-started/import-passwords) (1Password, Bitwarden, KeePassXC, Chrome, and Firefox).
 
 ## Security
 
@@ -51,28 +49,35 @@ We welcome bug reports, feature ideas, and pull requests. See [CONTRIBUTING.md](
 
 ### Prerequisites
 
-- [Node.js](https://nodejs.org/) 24+
-- [pnpm](https://pnpm.io/) 10+
+- [Node.js](https://nodejs.org/) 26
+- [pnpm](https://pnpm.io/) 12
 - [Rust](https://www.rust-lang.org/tools/install)
 - [Docker](https://www.docker.com/) (for PostgreSQL)
 
 ### Quick start
 
 ```bash
+cp .env.example .env         # then set JWT_SECRET, for example to: openssl rand -hex 32
 pnpm install
+pnpm run build:crypto-wasm   # the Rust core for the browser
 pnpm run db:start
 pnpm run db:migrate
-pnpm run dev
+pnpm run dev:server          # in one terminal
+pnpm run dev:web             # in another one
 ```
 
-Local URLs: web app at [localhost:3001](http://localhost:3001), API at [localhost:3000](http://localhost:3000), marketing site at [localhost:3003](http://localhost:3003).
+Open [localhost:3001/open#devd-evde-vdev-devd-evde](http://localhost:3001/open#devd-evde-vdev-devd-evde) once in your browser, because a server is closed without the secret part of its address. Use Chrome or Firefox, or HTTPS: Safari keeps no such cookie for `http://localhost`.
 
-For Rust API auto-restart, install `cargo-watch` once: `cargo install cargo-watch`.
+Local URLs: web app at [localhost:3001](http://localhost:3001), API at [localhost:3000](http://localhost:3000), marketing site at [localhost:3003](http://localhost:3003) with `pnpm run dev:marketing`.
+
+The server restarts by itself after a change. For that, install `cargo-watch` once: `cargo install cargo-watch`. Without it, use `pnpm run dev:server:once`.
 
 </details>
 
 <details>
 <summary><strong>Tech stack & project structure</strong></summary>
+
+Every client runs on one shared Rust core, `packages/client-runtime`. It signs in, holds the keys, stores and syncs. The apps around it show what it says.
 
 ### Platforms
 
@@ -81,8 +86,9 @@ For Rust API auto-restart, install `cargo-watch` once: `cargo install cargo-watc
 | Web | React, TanStack Router, Vite |
 | Server | Rust, Axum |
 | Desktop | Tauri 2 |
-| Mobile | React Native, Expo |
 | Extension | Chrome Manifest V3 |
+| Android | Kotlin, Jetpack Compose |
+| iOS | Swift, SwiftUI |
 
 ### Monorepo layout
 
@@ -94,9 +100,14 @@ bittery/
 │   ├── server/           # API server
 │   ├── desktop/          # Desktop app
 │   ├── extension/        # Browser extension
-│   └── mobile/           # Mobile app
-├── packages/             # Shared libraries (core, ui, sync, crypto, i18n, …)
-└── deploy/docker/        # Self-hosted Docker Compose
+│   ├── android/          # Android app
+│   └── ios/              # iOS app
+├── packages/
+│   ├── client-runtime/   # The shared Rust core of every client
+│   ├── crypto/           # Cryptography in Rust, and its WebAssembly
+│   ├── app/              # The pages of web and desktop
+│   └── …                 # ui, i18n, api-contract, shared, types, config
+└── deploy/               # Docker Compose for a server, and the template for Railway
 ```
 
 </details>
@@ -104,20 +115,7 @@ bittery/
 <details>
 <summary><strong>Environment variables</strong></summary>
 
-Create `.env` in the repository root:
-
-```env
-DATABASE_URL=postgresql://postgres:postgres@localhost:5432/bittery
-JWT_SECRET=<random-secret>
-CORS_ORIGIN=http://localhost:3000,http://localhost:3001
-TRUST_PROXY_MODE=none
-BITTERY_MODE=cloud
-BITTERY_CLOUD_PUBLIC_SIGNUP=true
-BITTERY_CLOUD_BILLING_ENABLED=true
-BITTERY_ALLOW_INSECURE_HTTP=false
-```
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) and the [self-hosting docs](https://bittery.com/docs/self-hosting/overview) for the full list including optional storage, production Redis, and rate limiting settings.
+[`.env.example`](.env.example) has everything for development, and only `JWT_SECRET` is missing there. The [configuration reference](https://bittery.com/docs/self-hosting/configuration) explains every variable of the server.
 
 </details>
 
@@ -130,12 +128,14 @@ Bittery is free software, licensed under the GNU AGPLv3 and GPLv3. The split fol
 | Component | License |
 | --- | --- |
 | `apps/server` | [AGPL-3.0-only](LICENSE) |
-| `apps/web`, `apps/extension`, `apps/desktop`, `apps/mobile`, `apps/marketing` | [GPL-3.0-only](LICENSE-GPL) |
+| `apps/web`, `apps/extension`, `apps/desktop`, `apps/android`, `apps/ios`, `apps/marketing` | [GPL-3.0-only](LICENSE-GPL) |
 | `packages/*` (including `packages/crypto/*`) | [GPL-3.0-only](LICENSE-GPL) |
 
 Each app and package carries its own `LICENSE` file, so the boundary is unambiguous in any subtree you vendor or redistribute.
 
 The crypto core is GPLv3 rather than AGPLv3 so that it links cleanly into both the AGPL server (via AGPLv3 §13 cross-compatibility) and the GPL clients.
+
+The word lists for passwords come from others: the English one from the [EFF](https://www.eff.org/deeplinks/2016/07/new-wordlists-random-passphrases) (CC BY 4.0), the German one from [dys2p](https://github.com/dys2p/wordlists-de) (CC0). Details are [next to them](packages/client-runtime/crates/bittery-client-core/src/words/README.md).
 
 The license covers the code, not the name: Bittery™ is our unregistered trademark, so please rename your fork if you distribute a modified version. See [TRADEMARK.md](TRADEMARK.md) — it's short and friendlier than it sounds.
 

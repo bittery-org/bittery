@@ -8,19 +8,25 @@ const { version } = JSON.parse(
 );
 
 export default defineManifest({
+	// Gives the Extension the same id on every computer, so that the desktop app knows it. The private
+	// half was thrown away. A store has a key of its own and does not take this one.
+	key: "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAjqFp9zztfRenuQzYbOnnZwZeEFi5NicBwWo+i3ifo/OTQNoLdY7PtmHIYQTX53sEGY0EdZRPa9U7TFfuUBTycL2WZXtCPsHAAxzRy15kdIlqM3xU5kjVSxBLCoRb00GLBGH5HDlUFHqqrCBHFSAwcsF+vn90EqLNH0nPq2JIQntgLPSNJzRRCz0hNlc9MWnCXp1W5joCrFIz+4uR4e/I7r7gxKc9Azb9v00jNhJkL0cZFtcX+JL4fRm5MshTJF2uqVUDx/562D9kFCzpnOsZZAFHTgYyjDMTITSvCbDyuTltqIrww0WQRQHkvP3CifUblyj6y1S4ggGedjrA3xrR2QIDAQAB",
 	manifest_version: 3,
 	default_locale: "en",
 	name: "__MSG_extName__",
 	version,
 	description: "__MSG_extDescription__",
+	// 127 is the first one that opens the window by itself, for a passkey.
+	minimum_chrome_version: "127",
 	permissions: [
-		"storage",
-		"unlimitedStorage",
-		"activeTab",
-		"scripting",
 		"clipboardWrite",
-		"alarms",
+		"contextMenus",
 		"nativeMessaging",
+		"offscreen",
+		"unlimitedStorage",
+		// For servers that ask for a login before they show a page.
+		"webRequest",
+		"webRequestAuthProvider",
 	],
 	host_permissions: ["<all_urls>"],
 	action: {
@@ -32,29 +38,33 @@ export default defineManifest({
 			128: "icons/icon-128.png",
 		},
 	},
+	commands: {
+		// Somebody can choose other keys in the browser.
+		"fill-in": {
+			suggested_key: { default: "Ctrl+Shift+L", mac: "Command+Shift+L" },
+			description: "__MSG_menuLogin__",
+		},
+	},
 	background: {
-		service_worker: "src/background/index.ts",
+		service_worker: "src/runtime/service-worker.ts",
 		type: "module",
 	},
 	content_scripts: [
 		{
 			matches: ["<all_urls>"],
-			js: ["src/page-script/passkey.ts"],
+			js: ["src/runtime/passkey-page.iife.ts"],
 			run_at: "document_start",
-			all_frames: true,
 			world: "MAIN",
 		},
 		{
 			matches: ["<all_urls>"],
-			js: ["src/content-script/passkey-bridge-entry.ts"],
+			js: ["src/runtime/passkey-content.iife.ts"],
 			run_at: "document_start",
-			all_frames: true,
 		},
 		{
 			matches: ["<all_urls>"],
-			js: ["src/content.ts"],
-			run_at: "document_end",
-			all_frames: false,
+			js: ["src/runtime/fill-content.iife.ts"],
+			run_at: "document_idle",
 		},
 	],
 	icons: {
@@ -64,20 +74,15 @@ export default defineManifest({
 		128: "icons/icon-128.png",
 	},
 	content_security_policy: {
-		extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'",
+		extension_pages:
+			"script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'; form-action 'none'",
 	},
 	web_accessible_resources: [
 		{
-			resources: [
-				"autofill-iframe.html",
-				"save-prompt-iframe.html",
-				"credit-card-autofill-iframe.html",
-				"identity-autofill-iframe.html",
-				"passkey-picker-iframe.html",
-				"passkey-save-target-iframe.html",
-				"icons/lock-icon.png",
-			],
+			resources: ["list.html", "assets/*"],
 			matches: ["<all_urls>"],
+			// So that no website can look whether Bittery is there. Chrome 127 does not do it yet.
+			use_dynamic_url: true,
 		},
 	],
 });

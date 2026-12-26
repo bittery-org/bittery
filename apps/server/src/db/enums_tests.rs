@@ -43,20 +43,11 @@ fn closed_sets_keep_their_wire_strings() {
     assert_wire_labels!(VaultRole, ["owner", "admin", "member", "read-only"]);
     assert_wire_labels!(TeamRole, ["owner", "admin", "member"]);
     assert_wire_labels!(VaultType, ["personal", "team"]);
-    assert_wire_labels!(TeamType, ["personal", "family", "organization"]);
-    assert_wire_labels!(BillingPlan, ["free", "personal", "family", "team"]);
     assert_wire_labels!(
-        BillingStatus,
-        [
-            "none",
-            "incomplete",
-            "trialing",
-            "active",
-            "past_due",
-            "canceled",
-            "unpaid",
-        ]
+        VaultColor,
+        ["teal", "blue", "green", "ochre", "orange", "red", "pink", "gray"]
     );
+    assert_wire_labels!(TeamType, ["personal", "organization"]);
     assert_wire_labels!(
         InvitationStatus,
         ["pending", "accepted", "declined", "expired"]
@@ -75,6 +66,8 @@ fn closed_sets_keep_their_wire_strings() {
             "item_restored",
             "item_permanently_deleted",
             "item_moved",
+            "item_favorite_updated",
+            "items_imported",
             "vault_created",
             "vault_updated",
             "vault_deleted",
@@ -83,48 +76,70 @@ fn closed_sets_keep_their_wire_strings() {
             "vault_member_removed",
             "vault_key_rotated",
             "travel_mode_updated",
+            "operation_resolved",
         ]
     );
     assert_wire_labels!(
         SyncEntityType,
-        ["item", "vault", "vault_member", "vault_key", "user"]
+        [
+            "item",
+            "vault",
+            "vault_member",
+            "vault_key",
+            "user",
+            "operation"
+        ]
     );
     assert_wire_labels!(
         ItemCategory,
         ["login", "secure-note", "credit-card", "identity", "totp"]
     );
     assert_wire_labels!(
-        KeyRotationReason,
-        ["member_removed", "scheduled", "security_breach", "manual"]
-    );
-    assert_wire_labels!(
-        VaultKeyRotationPlanState,
-        [
-            "preparing",
-            "ready",
-            "completed",
-            "stale",
-            "failed",
-            "abandoned",
-            "expired"
-        ]
-    );
-    assert_wire_labels!(
-        VaultKeyRotationStaleReason,
-        [
-            "vault_version",
-            "member_set",
-            "item_state",
-            "attachment_state"
-        ]
-    );
-    assert_wire_labels!(
         VaultKeyRotationManifestKind,
         ["member", "item", "attachment"]
     );
+    assert_wire_labels!(
+        OperationKind,
+        [
+            "create_item",
+            "update_item",
+            "set_item_favorite",
+            "trash_item",
+            "restore_item",
+            "move_item",
+            "permanently_delete_item",
+            "create_share",
+            "create_vault",
+            "update_vault",
+            "delete_vault",
+            "import_items",
+        ]
+    );
+    assert_wire_labels!(OperationOutcomeStatus, ["applied", "rejected"]);
+    assert_wire_labels!(
+        OperationRejectionCode,
+        [
+            "invalid_ciphertext",
+            "vault_access_denied",
+            "vault_read_only",
+            "item_id_conflict",
+            "item_not_found",
+            "item_version_conflict",
+            "item_trashed",
+            "item_not_trashed",
+            "source_vault_mismatch",
+            "target_vault_access_denied",
+            "target_vault_read_only",
+            "attachment_state_conflict",
+            "vault_id_conflict",
+            "team_membership_required",
+            "vault_key_superseded",
+            "vault_has_changed",
+        ]
+    );
 }
 
-/// Reads every `CREATE TYPE ... AS ENUM (...)` and `ALTER TYPE ... ADD VALUE` label.
+/// Reads the labels of the last `CREATE TYPE ... AS ENUM (...)` and every `ADD VALUE` after it.
 fn postgres_enum_labels(type_name: &str) -> BTreeSet<String> {
     let migrations = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("migrations");
     let mut labels = BTreeSet::new();
@@ -137,15 +152,13 @@ fn postgres_enum_labels(type_name: &str) -> BTreeSet<String> {
     for file in files {
         let sql = std::fs::read_to_string(&file).expect("migration should be readable");
         for statement in sql.split(';') {
-            let normalized = statement.replace('"', "");
-            let Some(rest) = normalized
-                .split_once(&format!("CREATE TYPE public.{type_name} AS ENUM"))
-                .map(|(_, rest)| rest)
-                .or_else(|| {
-                    normalized
-                        .split_once(&format!("ALTER TYPE public.{type_name} ADD VALUE"))
-                        .map(|(_, rest)| rest)
-                })
+            let normalized = statement.replace('"', "").replace("public.", "");
+            let created = normalized.split_once(&format!("CREATE TYPE {type_name} AS ENUM"));
+            if created.is_some() {
+                labels.clear();
+            }
+            let Some((_, rest)) = created
+                .or_else(|| normalized.split_once(&format!("ALTER TYPE {type_name} ADD VALUE")))
             else {
                 continue;
             };
@@ -186,21 +199,20 @@ fn closed_sets_match_the_postgres_enums() {
     }
 
     assert_matches_postgres!(VaultRole);
+    assert_matches_postgres!(VaultColor);
     assert_matches_postgres!(TeamRole);
     assert_matches_postgres!(VaultType);
     assert_matches_postgres!(TeamType);
-    assert_matches_postgres!(BillingPlan);
-    assert_matches_postgres!(BillingStatus);
     assert_matches_postgres!(InvitationStatus);
     assert_matches_postgres!(ShareLinkStatus);
     assert_matches_postgres!(ShareLinkAccessMode);
     assert_matches_postgres!(SyncEventType);
     assert_matches_postgres!(SyncEntityType);
     assert_matches_postgres!(ItemCategory);
-    assert_matches_postgres!(KeyRotationReason);
-    assert_matches_postgres!(VaultKeyRotationPlanState);
-    assert_matches_postgres!(VaultKeyRotationStaleReason);
     assert_matches_postgres!(VaultKeyRotationManifestKind);
+    assert_matches_postgres!(OperationKind);
+    assert_matches_postgres!(OperationOutcomeStatus);
+    assert_matches_postgres!(OperationRejectionCode);
 }
 
 #[test]
@@ -211,11 +223,4 @@ fn role_predicates_describe_the_authorization_ladder() {
 
     assert!(TeamRole::Owner.can_manage() && TeamRole::Admin.can_manage());
     assert!(!TeamRole::Member.can_manage());
-    assert_eq!(TeamRole::Owner.vault_role(), VaultRole::Admin);
-    assert_eq!(TeamRole::Admin.vault_role(), VaultRole::Admin);
-    assert_eq!(TeamRole::Member.vault_role(), VaultRole::Member);
-
-    assert!(BillingStatus::Active.is_active() && BillingStatus::Trialing.is_active());
-    assert!(!BillingStatus::PastDue.is_active());
-    assert!(BillingPlan::Team.is_paid() && !BillingPlan::Free.is_paid());
 }

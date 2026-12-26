@@ -10,17 +10,17 @@ export const faqs = [
 	{
 		question: "How much does Bittery cost?",
 		answer:
-			"Hosted cloud access is invite-only during beta, and paid subscriptions are not being sold yet. Self-hosting is free and always will be — Bittery is open source under the AGPLv3 — if you prefer full control over your data.",
+			"Nothing. Bittery is open source: AGPLv3 for the server, GPLv3 for the apps, and no proprietary part. You run it on your own server, and every feature is included for everyone on it.",
 	},
 	{
 		question: "What happens if I forget my master password?",
 		answer:
-			"You can reset your password using the Recovery Kit you created when you signed up (or generated later in Settings). The Recovery Kit lets you regain access to your account and re-encrypt your data with a new password. That's why it's important to store it somewhere safe — without it, no one, including us, can recover your account.",
+			"You set a new one with the Recovery Key on your Emergency Kit, which you save when you sign up, and with a code from your email. So your server has to be able to send email. Keep the kit somewhere safe — without it, no one can recover your account, not even the person who runs the server.",
 	},
 	{
 		question: "Can I switch from another password manager?",
 		answer:
-			"Absolutely. Bittery supports importing from 1Password, Bitwarden, LastPass, Dashlane, KeePass, and most other password managers. The import process takes about a minute and brings over all your logins, notes, and cards.",
+			"Absolutely. Bittery imports from 1Password, Bitwarden, KeePassXC, Chrome and Firefox. The import takes about a minute and brings over your logins, and also cards, identities and notes if your old manager exports them.",
 	},
 	{
 		question: "How is Bittery different from 1Password or Bitwarden?",
@@ -28,14 +28,14 @@ export const faqs = [
 			"Bittery combines a polished product experience with public source code that can be audited. Our dual-key encryption (master password + Secret Key) provides an extra layer of security, and our apps are built from the ground up with modern design principles.",
 	},
 	{
-		question: "Is my data safe in the cloud?",
+		question: "Where is my data stored?",
 		answer:
-			"Your data is encrypted on your device before it ever reaches our servers. We use end-to-end encryption, which means even our team can't read your passwords. The cloud just stores encrypted blobs — useless without your master password and Secret Key.",
+			"On your devices and on the server that you or someone you trust runs. Your data is encrypted on your device before it gets there, so the server only stores ciphertext — useless without your master password and Secret Key.",
 	},
 	{
 		question: "Do I need an internet connection to use Bittery?",
 		answer:
-			"Yes — Bittery needs a connection to unlock and sync your vault. Decryption always happens on your device, never on our servers, and any change you make shows up on your other devices within seconds.",
+			"Not always. On a device where you have signed in, the apps for desktop and phones and the browser extension open without a connection and show what was there last. Your changes are sent later. You need a connection to sign in on a new device, to share, and to sync.",
 	},
 ];
 
@@ -64,7 +64,7 @@ export function FAQSection() {
 					viewport={{ once: true, margin: "-80px" }}
 					transition={{ duration: 0.4 }}
 				>
-					<Accordion type="single" collapsible className="w-full">
+					<Accordion className="w-full">
 						{faqs.map((faq, i) => (
 							<AccordionItem key={faq.question} value={`item-${i}`}>
 								<AccordionTrigger className="py-4 text-left font-medium text-[15px] hover:no-underline">

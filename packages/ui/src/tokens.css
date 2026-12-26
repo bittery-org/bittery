@@ -1,174 +1,451 @@
 /*
- * Bittery design tokens — single source of truth for all apps.
+ * Every colour, size, distance, radius, shadow and duration of Bittery. One name for each value, and
+ * the name says what it is for. `DESIGN.md` says how they belong together.
  *
- * Imported by:
- *   apps/desktop/src/styles.css
- *   apps/web/src/index.css
- *   apps/extension/src/index.css
- *   packages/ui/src/index.css
- *
- * System ("Brand-Forward"): near-black cool base (hue ~283, very low
- * chroma) with a strict elevation ladder — background → sidebar → card →
- * popover → overlay — hairline alpha borders, 10px radii, and purple
- * reserved for primary actions, focus and deliberate brand moments.
- * Light mode is derived from the same ladder (cards rise to white above
- * a faintly tinted background).
+ * Sizes stand in `@theme`, and what a phone has differently follows below. Colours and shadows stand
+ * under `:root` and `.dark`. `.light` keeps a part of a dark page light, like a sheet of paper.
  */
 @import "./fonts/fonts.css";
 
-@theme {
-	--font-sans:
-		"Inter", ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji",
-		"Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
-	/* Crisp density: text-sm is the app's base size — 13px, Linear-style */
-	--text-sm: 0.8125rem;
-	--text-sm--line-height: 1.125rem;
+@custom-variant dark (&:where(.dark, .dark *):not(:where(.light, .light *)));
+/* One column, a bar for the thumb, and whatever opens fills the screen. */
+@custom-variant phone (@media (width <= 44rem));
+/* On the phone it takes the finger over 44 pixels, however low it looks. */
+@utility finger {
+	@variant phone {
+		position: relative;
+		&::after {
+			content: "";
+			position: absolute;
+			inset-inline: 0;
+			top: 50%;
+			height: max(100%, 2.75rem);
+			translate: 0 -50%;
+		}
+	}
+}
+/* A list that is wide enough for words in place of signs. */
+@custom-variant row-words (
+	@media ((width >= 64rem) and (width < 73.75rem)) or (width >= 88rem)
+);
+/* A low window, like the smallest of the Desktop app: less air above, the end of a form stays in sight. */
+@custom-variant low (@media (width > 44rem) and (height <= 48rem));
+
+@theme static {
+	--font-sans: "Inter", system-ui, sans-serif;
+	--font-mono: "Geist Mono", ui-monospace, monospace; /* secrets */
+
+	--text-mark: 0.6875rem; /* 11: keys, letters beside the list, initials */
+	--text-tiny: 0.75rem; /* 12, phone 13: hints, times, headings of groups */
+	--text-small: 0.8125rem; /* 13, phone 14: second line, labels, buttons */
+	--text-row: 0.875rem; /* 14, phone 16: names, fields, running text */
+	--text-value: 0.9375rem; /* 15, phone 17: a value in an open Item */
+	--text-lead: 1.0625rem; /* 17: title of a dialog, answers */
+	--text-big: 1.25rem; /* 20: title of a conversation, one-time codes */
+	--text-title: 1.375rem; /* 22, phone 24: name of the page and of the open Item */
+	--text-secret: 1.6875rem; /* 27, phone 26: a secret shown large */
+	--text-hero: 2rem; /* 32, phone 28: pages before the app, the very first start */
+
+	--tracking-hero: -0.026em;
+	--tracking-title: -0.021em;
+	--tracking-lead: -0.014em; /* 17 px and shown secrets */
+	--tracking-key: 0.01em;
+	--tracking-caps: 0.04em;
+
+	--font-weight-quiet: 450; /* quiet buttons, menu */
+	--font-weight-strong: 550; /* main button, what is chosen */
+
+	/* What you press is `rounded-full`. */
+	--radius-box: 1.25rem; /* what holds something: paper, card, dialog, menu */
+	--radius-in: 0.875rem; /* what lies in a box: field, menu entry, row under the pointer */
+	--radius-mark: 26%; /* the picture of an Item or a Vault, however large */
+
+	--spacing-row: 2.75rem; /* 44, phone 58 */
+	--spacing-inset: 0.75rem; /* from the edge of a row or a card inwards */
+	--spacing-mid: 0.75rem; /* 12, phone 10: between the sign and the words */
+	--spacing-tile: 1.75rem; /* 28, phone 34: tile and avatar in a row */
+	--spacing-tap: 1.875rem; /* 30, phone 36: button */
+	--spacing-label: 12.25rem; /* the column that says what a value is called */
+
+	--ease-move: cubic-bezier(
+		0.22,
+		1,
+		0.36,
+		1
+	); /* whatever moves; what goes takes `ease-in` */
+	--default-transition-duration: 120ms;
+	--transition-duration-fast: 120ms; /* colour, a press, a switch */
+	--transition-duration-slow: 220ms; /* whatever steps back or comes forward */
+
+	--z-index-search: 29;
+	--z-index-frame: 30; /* header and both columns: the ground behind the search never covers them */
+	--z-index-dock: 40;
+	--z-index-card: 60; /* an open card on the phone */
+	--z-index-dialog: 70;
+	--z-index-question: 80;
+	--z-index-message: 95;
+	--z-index-menu: 96;
+	--z-index-tip: 97;
+
+	--breakpoint-columns: 50rem; /* 800: the left column */
+	--breakpoint-shelf: 73.75rem; /* 1180: the right column */
+
+	--animate-rise: rise 200ms var(--ease-move);
+	--animate-menu: menu 140ms var(--ease-move);
+	--animate-late: rise 200ms 600ms var(--ease-move) backwards; /* only if it takes a while */
+	--animate-pulse-late: pulse-late 1.1s 200ms infinite alternate;
+	--animate-spinner: spinner 650ms linear infinite;
+	--animate-drain: drain 30s linear forwards;
+
+	@keyframes rise {
+		from {
+			opacity: 0;
+			transform: translateY(4px);
+		}
+	}
+	@keyframes menu {
+		from {
+			opacity: 0;
+			transform: translateY(-4px) scale(0.985);
+		}
+	}
+	@keyframes pulse-late {
+		to {
+			opacity: 0.45;
+		}
+	}
+	@keyframes drain {
+		to {
+			transform: scaleX(0);
+		}
+	}
+	@keyframes spinner {
+		to {
+			transform: rotate(1turn);
+		}
+	}
 }
 
-:root {
-	--radius: 0.625rem;
+/* Tailwind only has to know the names. The values follow below, once for each look. */
+@theme inline {
+	--color-page: var(--color-page);
+	--color-glow: var(--color-glow);
+	--color-lamp: var(--color-lamp);
+	--color-sheet: var(--color-sheet);
+	--color-sheet-end: var(--color-sheet-end);
+	--color-paper: var(--color-paper);
+	--color-search: var(--color-search);
+	--color-key: var(--color-key);
+	--color-well: var(--color-well);
+	--color-quiet: var(--color-quiet);
+	--color-quiet-strong: var(--color-quiet-strong);
+	--color-hover: var(--color-hover);
+	--color-veil: var(--color-veil);
+	--color-ink: var(--color-ink);
+	--color-ink-soft: var(--color-ink-soft);
+	--color-ink-quiet: var(--color-ink-quiet);
+	--color-ink-back: var(--color-ink-back);
+	--color-line: var(--color-line);
+	--color-line-strong: var(--color-line-strong);
+	--color-main: var(--color-main);
+	--color-main-hover: var(--color-main-hover);
+	--color-on-main: var(--color-on-main);
+	--color-brand: var(--color-brand);
+	--color-symbol: var(--color-symbol);
+	--color-danger: var(--color-danger);
+	--color-danger-ink: var(--color-danger-ink);
+	--color-good: var(--color-good);
+	--color-done: var(--color-done);
+	--color-on-done: var(--color-on-done);
+	--color-key-hover: var(--color-key-hover);
+	--color-ink-rest: var(--color-ink-rest);
+	--color-vault-teal: var(--color-vault-teal);
+	--color-vault-blue: var(--color-vault-blue);
+	--color-vault-green: var(--color-vault-green);
+	--color-vault-ochre: var(--color-vault-ochre);
+	--color-vault-orange: var(--color-vault-orange);
+	--color-vault-red: var(--color-vault-red);
+	--color-vault-pink: var(--color-vault-pink);
+	--color-vault-gray: var(--color-vault-gray);
+	--color-tag-0: var(--color-tag-0);
+	--color-tag-1: var(--color-tag-1);
+	--color-tag-2: var(--color-tag-2);
+	--color-tag-3: var(--color-tag-3);
+	--color-tag-4: var(--color-tag-4);
+	--color-tag-5: var(--color-tag-5);
+	--color-tag-6: var(--color-tag-6);
+	--color-tag-7: var(--color-tag-7);
+	--color-tag-8: var(--color-tag-8);
+	--color-tag-9: var(--color-tag-9);
+	--background-image-lift: var(--background-image-lift);
+	--background-image-leaf: var(--background-image-leaf);
+	--shadow-raise: var(--shadow-raise);
+	--shadow-float: var(--shadow-float);
+	--shadow-key: var(--shadow-key);
+	--shadow-main: var(--shadow-main);
+	--shadow-paper: var(--shadow-paper);
+	--shadow-leaf: var(--shadow-leaf);
+	--shadow-search: var(--shadow-search);
+	--shadow-well: var(--shadow-well);
+	--shadow-tile: var(--shadow-tile);
+	--shadow-ring: var(--shadow-ring);
+}
 
-	--background: oklch(0.985 0.003 286);
-	--foreground: oklch(0.185 0.012 285);
-	--card: oklch(1 0 0);
-	--card-foreground: oklch(0.185 0.012 285);
-	--popover: oklch(1 0 0);
-	--popover-foreground: oklch(0.185 0.012 285);
-	--overlay: oklch(0.945 0.006 286);
-	--primary: oklch(0.585 0.19 289);
-	--primary-deep: oklch(0.5 0.2 292);
-	--primary-foreground: oklch(0.985 0.005 288);
-	--secondary: oklch(0.955 0.006 286);
-	--secondary-foreground: oklch(0.25 0.015 285);
-	--muted: oklch(0.955 0.006 286);
-	--muted-foreground: oklch(0.5 0.013 286);
-	--accent: oklch(0.945 0.008 288);
-	--accent-foreground: oklch(0.25 0.015 285);
-	--selected: oklch(0.585 0.19 289 / 0.09);
-	--destructive: oklch(0.577 0.245 27.325);
-	--success: oklch(0.55 0.14 160);
-	--warning: oklch(0.6 0.13 75);
-	--info: oklch(0.55 0.12 230);
-	--border: oklch(0 0 0 / 0.08);
-	--border-strong: oklch(0 0 0 / 0.14);
-	--input: oklch(0 0 0 / 0.1);
-	--ring: oklch(0.585 0.19 289);
-	--chart-1: oklch(0.585 0.19 289);
-	--chart-2: oklch(0.6 0.118 184.704);
-	--chart-3: oklch(0.398 0.07 227.392);
-	--chart-4: oklch(0.65 0.22 310);
-	--chart-5: oklch(0.7 0.15 260);
-	--sidebar: oklch(0.965 0.005 286);
-	--sidebar-foreground: oklch(0.185 0.012 285);
-	--sidebar-primary: oklch(0.585 0.19 289);
-	--sidebar-primary-foreground: oklch(0.985 0.005 288);
-	--sidebar-accent: oklch(0.93 0.008 287);
-	--sidebar-accent-foreground: oklch(0.185 0.012 285);
-	--sidebar-border: oklch(0 0 0 / 0.07);
-	--sidebar-ring: oklch(0.585 0.19 289);
-	--shadow-pop:
-		0 0 0 1px oklch(0 0 0 / 0.04), 0 12px 32px oklch(0 0 0 / 0.07),
-		0 2px 8px oklch(0 0 0 / 0.05);
+:root,
+.light {
+	color-scheme: light;
+	--vault-lightness: 0.52;
+	--vault-tone: 0.52 0.12;
+	--tag-lightness: 0.56;
+
+	/* The ground, and what lies on it */
+	--color-page: oklch(0.942 0.0055 285); /* the ground of the page */
+	--color-glow: oklch(0.962 0.004 285); /* light on it, at the top */
+	--color-lamp: oklch(
+		0.78 0.1 58 / 0.055
+	); /* a little warmth before the app, where the person sits */
+	--color-sheet: oklch(1 0 0); /* card, dialog, menu */
+	--color-sheet-end: oklch(1 0 0); /* its lower end, behind the end of a form */
+	--color-paper: oklch(0.995 0.0008 285); /* the paper under a list */
+	--color-search: oklch(1 0 0); /* search field */
+	--color-key: oklch(1 0 0); /* button, notice, what is chosen */
+	--color-well: oklch(
+		0.952 0.0045 285
+	); /* sunk: field, switch between views, secrets */
+	--color-quiet: oklch(0.2 0.02 285 / 0.055); /* tag, quiet surface */
+	--color-quiet-strong: oklch(
+		0.2 0.02 285 / 0.095
+	); /* the same under the pointer */
+	--color-hover: oklch(0.2 0.02 285 / 0.045); /* row under the pointer */
+	--color-veil: oklch(0.45 0.02 285 / 0.32); /* behind a dialog */
+	/* Writing and lines */
+	--color-ink: oklch(0.2 0.016 285); /* writing */
+	--color-ink-soft: oklch(0.42 0.016 285); /* second line, sentences */
+	--color-ink-quiet: oklch(0.49 0.015 285); /* hints, signs at rest */
+	--color-ink-back: oklch(
+		0.5 0.013 285
+	); /* all that steps back behind an open card */
+	--color-line: oklch(0.2 0.02 285 / 0.085); /* divider */
+	--color-line-strong: oklch(0.2 0.02 285 / 0.18); /* stronger line */
+	/* Colours with a meaning */
+	--color-main: oklch(
+		0.52 0.215 286
+	); /* the one main button, switch that is on */
+	--color-main-hover: oklch(0.48 0.215 286);
+	--color-on-main: oklch(1 0 0);
+	--color-brand: oklch(
+		0.49 0.21 286
+	); /* violet writing, focus, logo, digits in a password */
+	--color-symbol: oklch(
+		0.5 0.15 40
+	); /* symbols in a password, last seconds of a code */
+	--color-danger: oklch(0.53 0.195 24); /* button that cannot be taken back */
+	--color-danger-ink: oklch(0.5 0.19 24); /* red writing and signs */
+	--color-good: oklch(0.47 0.11 158); /* green writing and signs */
+	--color-done: oklch(0.2 0.016 285); /* button after "Copied", tooltip */
+	--color-on-done: oklch(1 0 0);
+	--color-key-hover: color-mix(in oklch, var(--color-key), var(--color-ink) 5%);
+	/* Copy signs in a row nobody points at, switch that is off. Above 3 to 1. */
+	--color-ink-rest: color-mix(
+		in oklab,
+		var(--color-ink-quiet),
+		var(--color-page) 20%
+	);
+
+	/* Vaults: one lightness and one saturation, only the hue differs. Violet is taken by the app. */
+	--color-vault-teal: oklch(var(--vault-tone) 205);
+	--color-vault-blue: oklch(var(--vault-tone) 245);
+	--color-vault-green: oklch(var(--vault-tone) 158);
+	--color-vault-ochre: oklch(var(--vault-tone) 88);
+	--color-vault-orange: oklch(var(--vault-tone) 52);
+	--color-vault-red: oklch(var(--vault-tone) 22);
+	--color-vault-pink: oklch(var(--vault-tone) 352);
+	--color-vault-gray: oklch(var(--vault-lightness) 0.018 285);
+
+	/* Tags: the first six are furthest apart. Only ever a dot beside the word. */
+	--color-tag-0: oklch(var(--tag-lightness) 0.17 255);
+	--color-tag-1: oklch(var(--tag-lightness) 0.17 45);
+	--color-tag-2: oklch(var(--tag-lightness) 0.15 150);
+	--color-tag-3: oklch(var(--tag-lightness) 0.18 330);
+	--color-tag-4: oklch(var(--tag-lightness) 0.14 95);
+	--color-tag-5: oklch(var(--tag-lightness) 0.17 295);
+	--color-tag-6: oklch(var(--tag-lightness) 0.12 200);
+	--color-tag-7: oklch(var(--tag-lightness) 0.19 18);
+	--color-tag-8: oklch(var(--tag-lightness) 0.16 125);
+	--color-tag-9: oklch(var(--tag-lightness) 0.03 270);
+
+	--background-image-lift: linear-gradient(
+		oklch(1 0 0),
+		oklch(1 0 0)
+	); /* all that is raised */
+	--background-image-leaf: linear-gradient(
+		oklch(0.995 0.002 90),
+		oklch(0.965 0.005 90)
+	); /* a real sheet of paper: the Emergency Kit */
+
+	--shadow-raise:
+		0 0 0 1px oklch(0.2 0.03 285 / 0.12),
+		0 1px 1px oklch(0.2 0.03 285 / 0.06),
+		0 3px 6px -1px oklch(0.2 0.04 285 / 0.08),
+		0 14px 28px -8px oklch(0.2 0.05 285 / 0.16),
+		0 40px 72px -24px oklch(0.2 0.05 285 / 0.24); /* open card, dialog, menu, message */
+	--shadow-float:
+		0 0 0 1px oklch(0.2 0.02 285 / 0.1), 0 1px 2px oklch(0.2 0.03 285 / 0.08),
+		0 8px 20px -8px oklch(0.2 0.05 285 / 0.18); /* bar on the phone */
+	--shadow-key:
+		0 0 0 1px oklch(0.2 0.02 285 / 0.1), 0 1px 2px oklch(0.2 0.03 285 / 0.08),
+		0 3px 8px -3px oklch(0.2 0.03 285 / 0.07); /* button, notice */
+	--shadow-main:
+		inset 0 1px 0 oklch(1 0 0 / 0.22), 0 0 0 1px oklch(0.42 0.2 286),
+		0 1px 2px oklch(0.3 0.15 286 / 0.45); /* main button */
+	--shadow-paper:
+		0 0 0 1px oklch(0.2 0.02 285 / 0.09), 0 1px 2px oklch(0.2 0.03 285 / 0.06),
+		0 12px 28px -18px oklch(0.2 0.04 285 / 0.18); /* paper under a list */
+	--shadow-leaf:
+		0 0 0 1px oklch(0.2 0.02 285 / 0.08),
+		0 1.5rem 3rem -1.25rem oklch(0.2 0.04 285 / 0.35); /* a real sheet, on the table */
+	--shadow-search:
+		0 0 0 1px oklch(0.2 0.02 285 / 0.14), 0 1px 2px oklch(0.2 0.03 285 / 0.08),
+		0 4px 10px -4px oklch(0.2 0.03 285 / 0.08); /* search field */
+	--shadow-well:
+		inset 0 1px 2px oklch(0.2 0.02 285 / 0.1),
+		inset 0 0 0 1px oklch(0.2 0.02 285 / 0.07); /* sunk */
+	--shadow-tile: inset 0 0 0 1px oklch(0.2 0.02 285 / 0.12); /* edge of a tile */
+	--shadow-ring: inset 0 0 0 1.5px var(--color-brand); /* the field you write in, what is chosen */
 }
 
 .dark {
-	--background: oklch(0.126 0.008 282);
-	--foreground: oklch(0.935 0.005 288);
-	--card: oklch(0.172 0.013 283);
-	--card-foreground: oklch(0.935 0.005 288);
-	--popover: oklch(0.196 0.015 284);
-	--popover-foreground: oklch(0.935 0.005 288);
-	--overlay: oklch(0.225 0.017 284);
-	--primary: oklch(0.7 0.165 288);
-	--primary-deep: oklch(0.58 0.185 292);
-	--primary-foreground: oklch(0.985 0.005 288);
-	--secondary: oklch(0.21 0.016 283);
-	--secondary-foreground: oklch(0.9 0.008 288);
-	--muted: oklch(0.196 0.015 283);
-	--muted-foreground: oklch(0.6 0.012 288);
-	--accent: oklch(0.225 0.017 284);
-	--accent-foreground: oklch(0.9 0.008 288);
-	--selected: oklch(0.7 0.165 288 / 0.09);
-	--destructive: oklch(0.68 0.18 22);
-	--success: oklch(0.72 0.14 160);
-	--warning: oklch(0.78 0.13 75);
-	--info: oklch(0.72 0.12 230);
-	--border: oklch(1 0 0 / 0.07);
-	--border-strong: oklch(1 0 0 / 0.11);
-	--input: oklch(1 0 0 / 0.09);
-	--ring: oklch(0.7 0.165 288);
-	--chart-1: oklch(0.7 0.165 288);
-	--chart-2: oklch(0.696 0.17 162.48);
-	--chart-3: oklch(0.769 0.188 70.08);
-	--chart-4: oklch(0.627 0.265 303.9);
-	--chart-5: oklch(0.645 0.246 16.439);
-	--sidebar: oklch(0.148 0.011 283);
-	--sidebar-foreground: oklch(0.935 0.005 288);
-	--sidebar-primary: oklch(0.7 0.165 288);
-	--sidebar-primary-foreground: oklch(0.985 0.005 288);
-	--sidebar-accent: oklch(0.19 0.014 283);
-	--sidebar-accent-foreground: oklch(0.935 0.005 288);
-	--sidebar-border: oklch(1 0 0 / 0.06);
-	--sidebar-ring: oklch(0.7 0.165 288);
-	--shadow-pop:
-		0 0 0 1px oklch(1 0 0 / 0.07), 0 10px 28px oklch(0 0 0 / 0.5),
-		0 2px 8px oklch(0 0 0 / 0.35);
+	color-scheme: dark;
+	--vault-lightness: 0.755;
+	--vault-tone: 0.755 0.098;
+	--tag-lightness: 0.74;
+
+	--color-page: oklch(0.142 0.006 285);
+	--color-glow: oklch(0.178 0.008 285);
+	--color-sheet: oklch(0.205 0.0085 285);
+	--color-sheet-end: oklch(0.199 0.0085 285);
+	--color-paper: transparent;
+	--color-search: oklch(0.186 0.008 285);
+	--color-key: oklch(0.235 0.0095 285);
+	--color-well: oklch(0.15 0.0065 285);
+	--color-quiet: oklch(1 0 0 / 0.05);
+	--color-quiet-strong: oklch(1 0 0 / 0.085);
+	--color-hover: oklch(1 0 0 / 0.042);
+	--color-veil: oklch(0.1 0.006 285 / 0.62);
+	--color-ink: oklch(0.955 0.004 285);
+	--color-ink-soft: oklch(0.735 0.01 285);
+	--color-ink-quiet: oklch(0.645 0.012 285);
+	--color-ink-back: oklch(0.6 0.01 285);
+	--color-line: oklch(1 0 0 / 0.06);
+	--color-line-strong: oklch(1 0 0 / 0.13);
+	--color-main: oklch(0.54 0.205 287);
+	--color-main-hover: oklch(0.574 0.2 287);
+	--color-on-main: oklch(1 0 0);
+	--color-brand: oklch(0.775 0.125 290);
+	--color-symbol: oklch(0.79 0.1 55);
+	--color-danger: oklch(0.572 0.19 24);
+	--color-danger-ink: oklch(0.76 0.13 22);
+	--color-good: oklch(0.8 0.12 158);
+	--color-done: oklch(0.955 0.004 285);
+	--color-on-done: oklch(0.2 0.01 285);
+	--color-ink-rest: color-mix(
+		in oklab,
+		var(--color-ink-quiet),
+		var(--color-page) 22%
+	);
+	--background-image-lift: linear-gradient(
+		oklch(0.226 0.009 285),
+		oklch(0.199 0.0085 285) 9rem
+	);
+
+	--shadow-raise:
+		inset 0 1px 0 oklch(1 0 0 / 0.09),
+		inset 0 0 0 1px oklch(1 0 0 / 0.055),
+		0 0 0 1px oklch(0 0 0 / 0.5),
+		0 1px 2px oklch(0 0 0 / 0.4),
+		0 14px 28px -10px oklch(0 0 0 / 0.55),
+		0 36px 72px -24px oklch(0 0 0 / 0.7);
+	--shadow-float:
+		inset 0 1px 0 oklch(1 0 0 / 0.08), inset 0 0 0 1px oklch(1 0 0 / 0.055),
+		0 8px 20px -8px oklch(0 0 0 / 0.6);
+	--shadow-key:
+		inset 0 1px 0 oklch(1 0 0 / 0.07), inset 0 0 0 1px oklch(1 0 0 / 0.05),
+		0 1px 2px oklch(0 0 0 / 0.35);
+	--shadow-main:
+		inset 0 1px 0 oklch(1 0 0 / 0.24), inset 0 0 0 1px oklch(1 0 0 / 0.07),
+		0 1px 2px oklch(0 0 0 / 0.5);
+	--shadow-paper: none;
+	--shadow-leaf:
+		0 0 0 1px oklch(0 0 0 / 0.08), 0 1.5rem 3rem -1rem oklch(0 0 0 / 0.55);
+	--shadow-search:
+		inset 0 0 0 1px oklch(1 0 0 / 0.075), inset 0 1px 2px oklch(0 0 0 / 0.4);
+	--shadow-well:
+		inset 0 1px 3px oklch(0 0 0 / 0.55), inset 0 0 0 1px oklch(0 0 0 / 0.35),
+		0 1px 0 oklch(1 0 0 / 0.06);
+	--shadow-tile:
+		inset 0 1px 0 oklch(1 0 0 / 0.18), inset 0 0 0 0.5px oklch(1 0 0 / 0.14);
 }
 
-@theme inline {
-	--radius-sm: calc(var(--radius) - 4px);
-	--radius-md: calc(var(--radius) - 2px);
-	--radius-lg: var(--radius);
-	--radius-xl: calc(var(--radius) + 4px);
-	--color-background: var(--background);
-	--color-foreground: var(--foreground);
-	--color-card: var(--card);
-	--color-card-foreground: var(--card-foreground);
-	--color-popover: var(--popover);
-	--color-popover-foreground: var(--popover-foreground);
-	--color-overlay: var(--overlay);
-	--color-primary: var(--primary);
-	--color-primary-deep: var(--primary-deep);
-	--color-primary-foreground: var(--primary-foreground);
-	--color-secondary: var(--secondary);
-	--color-secondary-foreground: var(--secondary-foreground);
-	--color-muted: var(--muted);
-	--color-muted-foreground: var(--muted-foreground);
-	--color-accent: var(--accent);
-	--color-accent-foreground: var(--accent-foreground);
-	--color-selected: var(--selected);
-	--color-destructive: var(--destructive);
-	--color-success: var(--success);
-	--color-warning: var(--warning);
-	--color-info: var(--info);
-	--color-border: var(--border);
-	--color-border-strong: var(--border-strong);
-	--color-input: var(--input);
-	--color-ring: var(--ring);
-	--color-chart-1: var(--chart-1);
-	--color-chart-2: var(--chart-2);
-	--color-chart-3: var(--chart-3);
-	--color-chart-4: var(--chart-4);
-	--color-chart-5: var(--chart-5);
-	--color-sidebar: var(--sidebar);
-	--color-sidebar-foreground: var(--sidebar-foreground);
-	--color-sidebar-primary: var(--sidebar-primary);
-	--color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-	--color-sidebar-accent: var(--sidebar-accent);
-	--color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-	--color-sidebar-border: var(--sidebar-border);
-	--color-sidebar-ring: var(--sidebar-ring);
-	--shadow-pop: var(--shadow-pop);
+@media (width <= 44rem) {
+	:root {
+		--text-tiny: 0.8125rem;
+		--text-small: 0.875rem;
+		--text-row: 1rem; /* iOS enlarges the page for a field with smaller writing */
+		--text-value: 1.0625rem;
+		--text-title: 1.5rem;
+		--text-secret: 1.625rem;
+		--text-hero: 1.75rem;
+		--spacing-row: 3.625rem;
+		--spacing-mid: 0.625rem;
+		--spacing-tile: 2.125rem;
+		--spacing-tap: 2.25rem;
+	}
 }
 
 @layer base {
 	* {
-		@apply border-border outline-ring/50;
+		@apply border-line;
+	}
+	html {
+		scrollbar-gutter: stable;
+		background: var(--color-page);
 	}
 	body {
-		@apply bg-background text-foreground;
-		font-feature-settings: "cv05", "cv11";
+		@apply bg-page font-sans text-ink text-row;
+		line-height: 1.45;
 		letter-spacing: -0.006em;
+		font-feature-settings: "cv05", "calt";
 		-webkit-font-smoothing: antialiased;
+		text-rendering: optimizeLegibility;
+	}
+	button,
+	[role="button"] {
+		cursor: pointer;
+	}
+	/* 16 pixels with a line of 1.75, unless a class says otherwise. */
+	.lucide {
+		width: 1rem;
+		height: 1rem;
+		flex: none;
+		stroke-width: 1.75;
+	}
+	::selection {
+		background: var(--color-main);
+		color: var(--color-on-main);
+	}
+	:focus-visible {
+		outline: 2px solid var(--color-brand);
+		outline-offset: 2px;
+	}
+}
+
+/* No travelling, no growing, no rolling. What tells a time, like the 30 seconds of a copy, goes on. */
+@media (prefers-reduced-motion: reduce) {
+	*:not([data-keeps-moving]),
+	*::before,
+	*::after {
+		animation-duration: 0.01ms !important;
+		animation-delay: 0ms !important;
+		transition: none !important;
 	}
 }

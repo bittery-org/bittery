@@ -16,12 +16,11 @@
 		".": "./src/index.ts"
 	},
 	"dependencies": {
-		"openapi-fetch": "0.17.0",
-		"openapi-typescript-helpers": "0.1.0"
+		"openapi-fetch": "0.17.0"
 	},
 	"devDependencies": {
 		"@bittery/config": "workspace:*",
 		"openapi-typescript": "7.13.0",
-		"typescript": "^5.7.2"
+		"typescript": "^5.9.3"
 	}
 }

@@ -9,58 +9,49 @@
 		"ignoreUnknown": false,
 		"includes": [
 			"**",
-			"!**/.next",
-			"!**/.expo",
-			"!**/.automaker",
 			"!**/.claude",
-			"!**/.agents",
 			"!**/.tanstack",
 			"!**/.output",
-			"!**/android",
-			"!**/ios",
 			"!**/node_modules",
 			"!**/test-results",
 			"!**/dist",
-			"!**/build",
-			"!packages/crypto/react-native",
 			"!packages/crypto/wasm",
-			"!packages/ui/src/components",
 			"!docs/design-explorations",
 			"!**/target",
+			"!apps/android/**/build",
+			"!apps/ios/Derived",
+			"!apps/ios/Generated",
 			"!**/.turbo",
-			"!**/dev-dist",
-			"!**/.zed",
 			"!**/.vscode",
 			"!**/routeTree.gen.ts",
-			"!**/expo-env.d.ts",
 			"!packages/api-contract/openapi.v1.json",
 			"!packages/api-contract/src/generated",
+			"!packages/client-runtime/generated",
 			"!apps/desktop/src/generated",
 			"!apps/server/.sqlx",
 			"!**/src-tauri",
-			"!**/.nuxt",
-			"!bts.jsonc",
-			"!**/.expo",
-			"!**/.wrangler",
-			"!**/.alchemy",
-			"!**/.svelte-kit",
-			"!**/wrangler.jsonc",
-			"!**/.source",
 			"!**/playwright-report",
 			"!**/paraglide",
 			"!**/project.inlang",
-			"!apps/web/src/lib/import/__tests__/fixtures"
+			"!packages/app/src/import/formats/__tests__/fixtures",
+			"!apps/extension/tests/lib/forms"
 		]
 	},
 	"formatter": {
 		"enabled": true,
 		"indentStyle": "tab"
 	},
-	"assist": { "actions": { "source": { "organizeImports": "on" } } },
+	"assist": {
+		"actions": {
+			"source": {
+				"organizeImports": "on"
+			}
+		}
+	},
 	"linter": {
 		"enabled": true,
 		"rules": {
-			"recommended": true,
+			"preset": "recommended",
 			"correctness": {
 				"useExhaustiveDependencies": "info"
 			},
@@ -68,28 +59,12 @@
 				"noExplicitAny": "off",
 				"noUnknownAtRules": "off"
 			},
-			"nursery": {
-				"useSortedClasses": {
-					"level": "warn",
-					"fix": "safe",
-					"options": {
-						"functions": ["clsx", "cva", "cn"]
-					}
-				}
-			},
 			"style": {
 				"noRestrictedImports": {
 					"level": "error",
 					"options": {
 						"paths": {
-							"@bittery/core/hooks/auth": "Removed alias. Import from \"@bittery/core/services/auth-service\" instead.",
-							"@bittery/core/hooks/utils": "Removed barrel over compatibility wrappers. Import the underlying service from \"@bittery/core/services/*\" instead.",
-							"@bittery/core/hooks/services": "Removed forwarder. Import from \"@bittery/core/hooks/services/autolock-web\" or \"@bittery/core/hooks/services/autolock-mobile\" instead.",
-							"@bittery/core/types": "Removed cross-package alias. Import from \"@bittery/types\" instead.",
-							"@bittery/core/core-context": "Removed subpath export. Import from the \"@bittery/core\" root entry instead.",
-							"@bittery/api-contract/src/generated/schema": "Import server types from @bittery/api-contract's public exports, never the generated schema directly.",
-							"@bittery/crypto-wasm": "Only @bittery/crypto-port may import generated crypto bindings.",
-							"@bittery/crypto-react-native": "Only @bittery/crypto-port may import generated crypto bindings."
+							"@bittery/api-contract/src/generated/schema": "Import server types from @bittery/api-contract's public exports, never the generated schema directly."
 						},
 						"patterns": [
 							{
@@ -99,9 +74,9 @@
 							{
 								"group": [
 									"@bittery/crypto-wasm/**",
-									"@bittery/crypto-react-native/**"
+									"!@bittery/crypto-wasm/runtime"
 								],
-								"message": "Only @bittery/crypto-port may import generated crypto bindings."
+								"message": "Load the Runtime from @bittery/crypto-wasm/runtime."
 							}
 						]
 					}
@@ -129,6 +104,16 @@
 			"tailwindDirectives": true
 		}
 	},
+	"markdown": {
+		"formatter": {
+			"enabled": false
+		}
+	},
+	"yaml": {
+		"formatter": {
+			"enabled": false
+		}
+	},
 	"overrides": [
 		{
 			"includes": ["apps/*/public/**/*.svg"],
@@ -136,16 +121,6 @@
 				"rules": {
 					"a11y": {
 						"noSvgWithoutTitle": "off"
-					}
-				}
-			}
-		},
-		{
-			"includes": ["apps/mobile/global.css"],
-			"linter": {
-				"rules": {
-					"suspicious": {
-						"noDuplicateCustomProperties": "off"
 					}
 				}
 			}
@@ -161,11 +136,11 @@
 			}
 		},
 		{
-			"includes": ["packages/crypto/port/**"],
+			"includes": ["**/*.test.tsx"],
 			"linter": {
 				"rules": {
-					"style": {
-						"noRestrictedImports": "off"
+					"correctness": {
+						"noComponentHookFactories": "off"
 					}
 				}
 			}

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdirSync } from "node:fs";
+import { cpSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -16,8 +16,21 @@ if (!target) {
 
 execFileSync(
 	"cargo",
-	["build", "--release", "--bin", "bittery-native-host", "--target", target],
-	{ cwd: tauriDir, stdio: "inherit" },
+	[
+		"build",
+		"--locked",
+		"--release",
+		"--bin",
+		"bittery-native-host",
+		"--target",
+		target,
+	],
+	{
+		cwd: tauriDir,
+		stdio: "inherit",
+		// Tauri hands its configuration on, and that asks for the file which this makes.
+		env: { ...process.env, TAURI_CONFIG: undefined },
+	},
 );
 
 const binaryName = target.includes("windows")
@@ -29,4 +42,12 @@ mkdirSync(bundleResourcesDir, { recursive: true });
 cpSync(
 	join(tauriDir, "target", target, "release", binaryName),
 	join(bundleResourcesDir, binaryName),
+);
+const licenses = join(desktopDir, "../../scripts/licenses.mjs");
+writeFileSync(
+	join(bundleResourcesDir, "licenses.txt"),
+	execFileSync("node", [licenses, "desktop", target], {
+		maxBuffer: 2 ** 30,
+		stdio: ["ignore", "pipe", "inherit"],
+	}),
 );

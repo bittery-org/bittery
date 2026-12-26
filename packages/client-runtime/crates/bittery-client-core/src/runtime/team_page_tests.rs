@@ -1,0 +1,417 @@
+use super::operation_fixtures::*;
+use super::*;
+use crate::http_transport::SerializedHttpExecutor;
+use crate::server_contract::TeamRole;
+use async_trait::async_trait;
+use serde_json::{json, Value};
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum TeamScenario {
+    #[default]
+    Owner,
+    Member,
+    Absent,
+    Forbidden,
+    NetworkFailure,
+    RepeatedCursor,
+    OversizedCursor,
+    EndlessCursor,
+    WrongUser,
+    WrongTeam,
+    /// Another member becomes the owner between two requests.
+    NewOwner,
+    RefreshRefused,
+    HoldMembers,
+}
+
+type TeamPageServer = ScenarioServer<TeamScenario>;
+
+fn problem(status: u16, body: Value) -> String {
+    let mut response = completed(status, serde_json::to_vec(&body).unwrap());
+    response["headers"][0]["value"] = json!("application/problem+json");
+    response.to_string()
+}
+
+#[async_trait]
+impl SerializedHttpExecutor for TeamPageServer {
+    async fn invoke(&self, request: zeroize::Zeroizing<String>) -> Result<String, RuntimeError> {
+        let request: Value = serde_json::from_str(&request).unwrap();
+        let url = url::Url::parse(request["url"].as_str().unwrap()).unwrap();
+        let path = url.path().to_owned();
+        let cursor = url
+            .query_pairs()
+            .find(|(key, _)| key == "cursor")
+            .map(|(_, value)| value.into_owned());
+        self.requests.lock().unwrap().push(request);
+        let count = self
+            .paths()
+            .iter()
+            .filter(|candidate| candidate.as_str() == path.as_str())
+            .count();
+        if self.scenario == TeamScenario::HoldMembers && path.ends_with("/members") {
+            self.hold().await;
+        }
+        if path == "/api/v1/teams/current" {
+            match self.scenario {
+                TeamScenario::Absent => return Ok(completed(404, Vec::new()).to_string()),
+                TeamScenario::NetworkFailure => return Ok(json!({"type":"networkFailure"}).to_string()),
+                TeamScenario::Forbidden => return Ok(json!({
+                    "type":"completed", "status":403,
+                    "headers":[{"name":"content-type","value":"application/problem+json"},{"name":"Retry-After","value":"12"}],
+                    "body":serde_json::to_vec(&json!({
+                        "type":"https://bittery.com/problems/forbidden", "title":"Forbidden", "status":403,
+                        "code":"FORBIDDEN", "detail":"Team read refused", "instance":"/api/v1/teams/current",
+                        "requestId":"request-403", "retryable":false
+                    })).unwrap()
+                }).to_string()),
+                _ => {}
+            }
+        }
+        if path == "/api/v1/users/me" && self.scenario == TeamScenario::RefreshRefused {
+            return Ok(problem(
+                401,
+                json!({
+                    "type":"https://bittery.com/problems/unauthorized", "title":"Unauthorized", "status":401,
+                    "code":"UNAUTHORIZED", "detail":"Session expired", "instance":"/api/v1/users/me",
+                    "requestId":"request-401", "retryable":false
+                }),
+            ));
+        }
+        let body = match path.as_str() {
+            "/api/v1/users/me" => {
+                let id = if self.scenario == TeamScenario::WrongUser {
+                    "wrong-user"
+                } else {
+                    USER
+                };
+                json!({"id": id, "email":"owner@example.test", "name":"Owner", "role":"owner", "publicKey":"public", "encryptedPrivateKey":"PRIVATE-NOT-FOR-HOST", "hasRecoveryKey":false, "passwordChangedAt":"2026-01-01T00:00:00Z", "createdAt":"2026-01-01T00:00:00Z"})
+            }
+            "/api/v1/teams/current" => {
+                let role = if self.scenario == TeamScenario::Member {
+                    "member"
+                } else {
+                    "owner"
+                };
+                json!({"id":"team-1", "name":"Runtime Team", "teamType":"organization", "ownerId":USER, "role":role, "memberCount":"1", "createdAt":"2026-01-01T00:00:00Z"})
+            }
+            "/api/v1/teams/team-1" => {
+                let role = if self.scenario == TeamScenario::Member {
+                    "member"
+                } else {
+                    "owner"
+                };
+                let owner = if self.scenario == TeamScenario::NewOwner {
+                    "user-2"
+                } else {
+                    USER
+                };
+                let id = if self.scenario == TeamScenario::WrongTeam {
+                    "wrong-team"
+                } else {
+                    "team-1"
+                };
+                json!({"id":id, "name":"Runtime Team", "teamType":"organization", "ownerId":owner, "waitingVaultCount":3, "invitedBy":"Lena", "ownerName":"Owner", "userRole":role, "memberCount":"1", "createdAt":"2026-01-01T00:00:00Z", "updatedAt":"2026-01-01T00:00:00Z"})
+            }
+            "/api/v1/sessions/current/refresh" => {
+                json!({"token":SECOND_TOKEN,"sessionId":"session-1","expiresAt":"2099-01-01T00:00:00Z"})
+            }
+            "/api/v1/teams/team-1/members" => {
+                if matches!(
+                    self.scenario,
+                    TeamScenario::RepeatedCursor
+                        | TeamScenario::OversizedCursor
+                        | TeamScenario::EndlessCursor
+                ) {
+                    let next = if self.scenario == TeamScenario::OversizedCursor {
+                        "x".repeat(1_025)
+                    } else if self.scenario == TeamScenario::EndlessCursor {
+                        format!("cursor-{count}")
+                    } else {
+                        "same".to_owned()
+                    };
+                    json!({"items":[],"hasMore":true,"nextCursor":next})
+                } else {
+                    assert!(cursor.is_none());
+                    json!({"items":[{"userId":USER,"name":"Owner","email":"owner@example.test","role":"owner","joinedAt":"2026-01-01T00:00:00Z","publicKey": "key", "waitingVaults":[], "canBeLocked":false}],"hasMore":false,"nextCursor":null})
+                }
+            }
+            "/api/v1/teams/team-1/invitations" => {
+                json!({"items":[{"id":"open","email":"new@example.test","role":"member","status":"pending","invitedBy":USER,"createdAt":"2026-01-01T00:00:00Z","expiresAt":"2099-01-01T00:00:00Z","requestedVaults":[]}],"hasMore":false,"nextCursor":null})
+            }
+            "/api/v1/teams/team-1/locked-accounts" => {
+                json!({"items":[],"hasMore":false,"nextCursor":null})
+            }
+            _ => panic!("unexpected Team route: {path}"),
+        };
+        Ok(completed(200, serde_json::to_vec(&body).unwrap()).to_string())
+    }
+    fn cancel(&self, _: &str) {}
+}
+
+async fn setup(scenario: TeamScenario) -> (Arc<Runtime>, AccountId, Arc<TeamPageServer>) {
+    let seed = seeded_with_share_item(true).await;
+    let server = TeamPageServer::new(scenario);
+    let runtime = Runtime::with_test_dispatch_environment(
+        seed.replica,
+        seed.platform,
+        server.clone(),
+        auth_config(),
+        seed.clock,
+        seed.timer,
+    );
+    runtime
+        .replica
+        .load(&seed.account_id)
+        .await
+        .unwrap()
+        .unwrap();
+    runtime.unlock_account(&seed.account_id).await.unwrap();
+    (runtime, seed.account_id, server)
+}
+
+fn request(account_id: AccountId) -> RuntimeRequest {
+    RuntimeRequest::ReadTeamPage { account_id }
+}
+
+#[tokio::test]
+async fn team_page_read_uses_the_account_session_and_never_returns_private_identity() {
+    let (runtime, account_id, server) = setup(TeamScenario::Owner).await;
+    let answer = runtime
+        .request(request(account_id), RequestCancellation::new())
+        .await
+        .unwrap();
+    let value = serde_json::to_value(answer).unwrap();
+    assert_eq!(value["page"]["team"]["name"], "Runtime Team");
+    assert_eq!(value["page"]["user"]["id"], USER);
+    assert_eq!(value["page"]["members"].as_array().unwrap().len(), 1);
+    assert_eq!(value["page"]["invitations"].as_array().unwrap().len(), 1);
+    assert!(value.to_string().find("PRIVATE-NOT-FOR-HOST").is_none());
+    {
+        let requests = server.requests.lock().unwrap();
+        assert_eq!(requests.len(), 6);
+        assert!(requests.iter().all(|request| request["method"] == "GET"
+            && request["headers"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|header| header["name"] == "Authorization")));
+    }
+    runtime.close().await;
+}
+
+#[tokio::test]
+async fn member_reads_a_valid_team_without_requesting_owner_only_invitations() {
+    let (runtime, account, server) = setup(TeamScenario::Member).await;
+    let RuntimeResponse::TeamPage { page } = runtime
+        .request(request(account), RequestCancellation::new())
+        .await
+        .unwrap()
+    else {
+        panic!("Team page result");
+    };
+    let team = page.team.unwrap();
+    assert_eq!(team.user_role, TeamRole::Member);
+    assert_eq!(team.waiting_vault_count, 3);
+    assert_eq!(team.invited_by.as_deref(), Some("Lena"));
+    assert!(page.invitations.is_empty());
+    assert!(!server
+        .paths()
+        .iter()
+        .any(|path| path.ends_with("/invitations")));
+    runtime.close().await;
+}
+
+#[tokio::test]
+async fn absence_is_distinct_from_forbidden_and_network_failure() {
+    let (runtime, account, server) = setup(TeamScenario::Absent).await;
+    let RuntimeResponse::TeamPage { page } = runtime
+        .request(request(account), RequestCancellation::new())
+        .await
+        .unwrap()
+    else {
+        panic!("Team page result");
+    };
+    assert!(page.team.is_none());
+    assert_eq!(
+        server.paths(),
+        vec![
+            "/api/v1/users/me".to_owned(),
+            "/api/v1/teams/current".to_owned()
+        ]
+    );
+    runtime.close().await;
+
+    let (runtime, account, _) = setup(TeamScenario::Forbidden).await;
+    let denied = runtime
+        .request(request(account), RequestCancellation::new())
+        .await
+        .unwrap_err();
+    assert_eq!(denied.code, RuntimeErrorCode::AccessDenied);
+    let problem = denied.team_page_problem.unwrap();
+    assert_eq!(problem.status, 403);
+    assert_eq!(problem.code, crate::server_contract::ErrorCode::Forbidden);
+    assert_eq!(problem.message, "Team read refused");
+    assert_eq!(problem.request_id, "request-403");
+    assert!(!problem.retryable);
+    assert_eq!(problem.retry_after_seconds, Some(12));
+    runtime.close().await;
+
+    let (runtime, account, _) = setup(TeamScenario::NetworkFailure).await;
+    let failure = runtime
+        .request(request(account), RequestCancellation::new())
+        .await
+        .unwrap_err();
+    assert_eq!(failure.code, RuntimeErrorCode::RetryableTransport);
+    assert!(failure.team_page_problem.is_none());
+    runtime.close().await;
+}
+
+#[tokio::test]
+async fn pages_refuse_repeated_oversized_or_endless_cursors() {
+    for scenario in [
+        TeamScenario::RepeatedCursor,
+        TeamScenario::OversizedCursor,
+        TeamScenario::EndlessCursor,
+    ] {
+        let (runtime, account, server) = setup(scenario).await;
+        let failure = runtime
+            .request(request(account), RequestCancellation::new())
+            .await
+            .unwrap_err();
+        assert_eq!(failure.code, RuntimeErrorCode::AuthenticationUnavailable);
+        let member_requests = server
+            .paths()
+            .into_iter()
+            .filter(|path| path.ends_with("/members"))
+            .count();
+        assert_eq!(
+            member_requests,
+            match scenario {
+                TeamScenario::RepeatedCursor => 2,
+                TeamScenario::OversizedCursor => 1,
+                TeamScenario::EndlessCursor => 64,
+                _ => unreachable!(),
+            }
+        );
+        runtime.close().await;
+    }
+}
+
+#[tokio::test]
+async fn a_team_that_changes_its_owner_during_the_read_is_shown() {
+    let (runtime, account, _server) = setup(TeamScenario::NewOwner).await;
+    let answer = runtime
+        .request(request(account), RequestCancellation::new())
+        .await
+        .unwrap();
+    let RuntimeResponse::TeamPage { page } = answer else {
+        panic!("expected the Team page");
+    };
+    assert!(page.team.is_some());
+    runtime.close().await;
+}
+
+#[tokio::test]
+async fn refuses_cross_user_or_inconsistent_team_identity_before_publication() {
+    for scenario in [TeamScenario::WrongUser, TeamScenario::WrongTeam] {
+        let (runtime, account, server) = setup(scenario).await;
+        let failure = runtime
+            .request(request(account), RequestCancellation::new())
+            .await
+            .unwrap_err();
+        assert_eq!(failure.code, RuntimeErrorCode::AuthenticationUnavailable);
+        assert!(!server.paths().iter().any(|path| path.ends_with("/members")));
+        runtime.close().await;
+    }
+}
+
+#[tokio::test]
+async fn caller_loss_and_lock_retire_a_held_team_read() {
+    let (runtime, account, server) = setup(TeamScenario::HoldMembers).await;
+    let cancellation = RequestCancellation::new();
+    let read = tokio::spawn({
+        let runtime = runtime.clone();
+        let account = account.clone();
+        let cancellation = cancellation.clone();
+        async move { runtime.request(request(account), cancellation).await }
+    });
+    server.entered.acquire().await.unwrap().forget();
+    cancellation.cancel();
+    server.release.add_permits(1);
+    assert_eq!(
+        read.await.unwrap().unwrap_err().code,
+        RuntimeErrorCode::Cancelled
+    );
+    runtime.close().await;
+
+    let (runtime, account, server) = setup(TeamScenario::HoldMembers).await;
+    let mut read = tokio::spawn({
+        let runtime = runtime.clone();
+        let account = account.clone();
+        async move {
+            runtime
+                .request(request(account), RequestCancellation::new())
+                .await
+        }
+    });
+    server.entered.acquire().await.unwrap().forget();
+    let lock = tokio::spawn({
+        let runtime = runtime.clone();
+        let account = account.clone();
+        async move {
+            runtime
+                .request(
+                    RuntimeRequest::Lock {
+                        account_id: account,
+                    },
+                    RequestCancellation::new(),
+                )
+                .await
+        }
+    });
+    let read_result = tokio::time::timeout(std::time::Duration::from_secs(5), &mut read)
+        .await
+        .expect("Lock must retire a held Team read")
+        .unwrap();
+    assert_eq!(read_result.unwrap_err().code, RuntimeErrorCode::Cancelled);
+    server.release.add_permits(1);
+    lock.await.unwrap().unwrap();
+    runtime.close().await;
+}
+
+#[tokio::test]
+async fn removing_the_account_cancels_its_held_team_read() {
+    let (runtime, account, server) = setup(TeamScenario::HoldMembers).await;
+    let mut read = tokio::spawn({
+        let runtime = runtime.clone();
+        let account = account.clone();
+        async move {
+            runtime
+                .request(request(account), RequestCancellation::new())
+                .await
+        }
+    });
+    server.entered.acquire().await.unwrap().forget();
+    let removal = tokio::spawn({
+        let runtime = runtime.clone();
+        let account = account.clone();
+        async move {
+            runtime
+                .request(
+                    RuntimeRequest::RemoveAccount {
+                        account_id: account,
+                    },
+                    RequestCancellation::new(),
+                )
+                .await
+        }
+    });
+    let read_result = tokio::time::timeout(std::time::Duration::from_secs(5), &mut read)
+        .await
+        .expect("Account removal must retire a held Team read")
+        .unwrap();
+    assert_eq!(read_result.unwrap_err().code, RuntimeErrorCode::Cancelled);
+    server.release.add_permits(1);
+    removal.await.unwrap().unwrap();
+    runtime.close().await;
+}

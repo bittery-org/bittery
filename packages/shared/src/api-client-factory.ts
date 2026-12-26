@@ -1,35 +1,17 @@
 import {
 	type ApiClient,
 	type ApiClientPlatform,
+	type ApiFetch,
 	createApiClient,
 } from "@bittery/api-contract";
-import { createSessionRefreshingApiClient } from "./api-session-refresh";
 import { resolveInsecureTransportPolicy } from "./server-transport-policy";
-import { normalizeServerUrl } from "./server-url";
-import type { RefreshResult, SessionSnapshot } from "./session-refresh";
+import { NO_SERVER_URL, normalizeServerUrl } from "./server-url";
 
-interface AccountStoreLike {
-	getUnlockedAccounts(): Promise<string[]>;
-	getAuthToken(accountId: string): Promise<string | null>;
-	getServerUrl(accountId: string): Promise<string | null>;
-	getAccountMetadata(accountId: string): Promise<{
-		insecureTransportConfirmed?: boolean;
-	} | null>;
-}
-
-export interface AccountApiClientMetadataOptions {
+interface Metadata {
 	clientPlatform?: string;
 	clientVersion?: string;
 	insecureTransportConfirmed?: boolean;
-}
-
-export interface AccountSessionRefreshOptions {
-	accountId?: string;
-	getSessionSnapshot: () => Promise<SessionSnapshot>;
-	storeRefreshedSession: (session: RefreshResult) => Promise<void>;
-	thresholdRatio?: number;
-	appPlatform?: string;
-	getInsecureTransportConfirmed?: () => Promise<boolean>;
+	fetch?: ApiFetch;
 }
 
 function getRuntimeClientId(): string | undefined {
@@ -66,9 +48,6 @@ function normalizePlatform(value?: string): ApiClientPlatform {
 	if (value === "desktop" || value === "extension" || value === "web") {
 		return value;
 	}
-	if (value === "mobile" || value === "ios" || value === "android") {
-		return "mobile";
-	}
 	return "web";
 }
 
@@ -84,7 +63,11 @@ function getClientVersion(value?: string): string {
 	);
 }
 
-export function getDefaultServerUrl(): string {
+/**
+ * `VITE_SERVER_URL` in development. Otherwise a web page uses the Server it was loaded from, and
+ * nobody else has a default: Desktop and the Extension ask for the address.
+ */
+function getDefaultServerUrl(): string {
 	const configuredServerUrl = import.meta.env?.VITE_SERVER_URL;
 	if (configuredServerUrl?.trim()) {
 		return resolveServerUrl(configuredServerUrl);
@@ -97,10 +80,9 @@ export function getDefaultServerUrl(): string {
 	}
 	const windowOrigin =
 		typeof window !== "undefined" ? window.location?.origin : null;
-	if (windowOrigin?.trim()) {
-		return resolveServerUrl(windowOrigin);
-	}
-	return normalizeServerUrl("http://localhost:3000") ?? "http://localhost:3000";
+	return windowOrigin?.startsWith("http")
+		? resolveServerUrl(windowOrigin)
+		: NO_SERVER_URL;
 }
 
 function resolveServerUrl(serverUrl?: string | null): string {
@@ -117,65 +99,11 @@ function resolveServerUrl(serverUrl?: string | null): string {
 	return normalized;
 }
 
-export function createAccountApiClient(
-	authToken: string,
-	serverUrl?: string | null,
-	clientId?: string,
-	sessionRefresh?: AccountSessionRefreshOptions,
-	metadata?: AccountApiClientMetadataOptions,
-): ApiClient {
-	const insecureTransportConfirmed =
-		metadata?.insecureTransportConfirmed === true;
-	const resolvedServerUrl = resolveServerUrl(serverUrl);
-	const resolvedClientId = resolveClientId(clientId);
-	const clientPlatform = normalizePlatform(
-		metadata?.clientPlatform ?? sessionRefresh?.appPlatform,
-	);
-	const clientVersion = getClientVersion(metadata?.clientVersion);
-	return sessionRefresh
-		? createSessionRefreshingApiClient({
-				defaultServerUrl: resolvedServerUrl,
-				getAccountSnapshot: async (originAccountId) => {
-					if (originAccountId && originAccountId !== sessionRefresh.accountId) {
-						return null;
-					}
-					return {
-						...(await sessionRefresh.getSessionSnapshot()),
-						accountId:
-							sessionRefresh.accountId ?? `${resolvedServerUrl}:${authToken}`,
-						serverUrl: resolvedServerUrl,
-						insecureTransportConfirmed:
-							(await sessionRefresh.getInsecureTransportConfirmed?.()) ??
-							insecureTransportConfirmed,
-					};
-				},
-				storeRefreshedSession: (_snapshot, session) =>
-					sessionRefresh.storeRefreshedSession(session),
-				getClientId: async () => resolvedClientId,
-				clientPlatform,
-				clientVersion,
-			})
-		: createApiClient({
-				serverUrl: resolvedServerUrl,
-				authorizeInsecureTransport: () =>
-					resolveInsecureTransportPolicy({
-						serverUrl: resolvedServerUrl,
-						accountConfirmed: insecureTransportConfirmed,
-					}),
-				supportedApiMajors: [1],
-				getAccessToken: () => authToken,
-				getClientMetadata: () => ({
-					id: resolvedClientId,
-					platform: clientPlatform,
-					version: clientVersion,
-				}),
-			});
-}
-
+/** For what needs no Account. Everything else goes through Core, which holds the Session. */
 export function createApiClientForServer(
 	serverUrl: string,
 	clientId?: string,
-	metadata?: AccountApiClientMetadataOptions,
+	metadata?: Metadata,
 ): ApiClient {
 	const insecureTransportConfirmed =
 		metadata?.insecureTransportConfirmed === true;
@@ -183,47 +111,17 @@ export function createApiClientForServer(
 	const resolvedClientId = resolveClientId(clientId);
 	return createApiClient({
 		serverUrl: resolvedServerUrl,
+		fetch: metadata?.fetch,
 		authorizeInsecureTransport: () =>
 			resolveInsecureTransportPolicy({
 				serverUrl: resolvedServerUrl,
 				accountConfirmed: insecureTransportConfirmed,
+				fetch: metadata?.fetch,
 			}),
-		supportedApiMajors: [1],
 		getClientMetadata: () => ({
 			id: resolvedClientId,
 			platform: normalizePlatform(metadata?.clientPlatform),
 			version: getClientVersion(metadata?.clientVersion),
 		}),
 	});
-}
-
-export async function createAllAccountApiClients(
-	storage: AccountStoreLike,
-	clientId?: string,
-): Promise<Map<string, ApiClient>> {
-	const accountIds = await storage.getUnlockedAccounts();
-	const clients = new Map<string, ApiClient>();
-
-	for (const accountId of accountIds) {
-		const [authToken, account] = await Promise.all([
-			storage.getAuthToken(accountId),
-			storage.getAccountMetadata(accountId),
-		]);
-		if (!authToken) continue;
-		clients.set(
-			accountId,
-			createAccountApiClient(
-				authToken,
-				await storage.getServerUrl(accountId),
-				clientId,
-				undefined,
-				{
-					insecureTransportConfirmed:
-						account?.insecureTransportConfirmed === true,
-				},
-			),
-		);
-	}
-
-	return clients;
 }

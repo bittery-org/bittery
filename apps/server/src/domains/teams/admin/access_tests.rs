@@ -4,7 +4,7 @@ use time::{Duration, OffsetDateTime};
 use super::*;
 use crate::db::enums::VaultRole;
 use crate::db::events::hash_token;
-use crate::error::AppErrorCode;
+use crate::shared::error_code::ErrorCode;
 use crate::test_support::{
     assign_user_to_team, seed_item, seed_team, seed_user, seed_vault, seed_vault_key,
     with_api_test_app,
@@ -14,20 +14,11 @@ const ADMIN_ID: &str = "access-admin";
 const MEMBER_ID: &str = "access-member";
 const TEAM_ID: &str = "access-team";
 
-/// A team on an active Team plan: an owner/admin plus one ordinary member.
+/// A team: an owner/admin plus one ordinary member.
 async fn seed_team_fixture(pool: &PgPool) {
     seed_user(pool, ADMIN_ID, "Admin", "admin@example.com").await;
     seed_user(pool, MEMBER_ID, "Member", "member@example.com").await;
-    seed_team(
-        pool,
-        TEAM_ID,
-        "Access Team",
-        ADMIN_ID,
-        "organization",
-        "team",
-        "active",
-    )
-    .await;
+    seed_team(pool, TEAM_ID, "Access Team", ADMIN_ID, "organization").await;
     assign_user_to_team(pool, ADMIN_ID, TEAM_ID, "admin").await;
     assign_user_to_team(pool, MEMBER_ID, TEAM_ID, "member").await;
 }
@@ -41,7 +32,7 @@ async fn seed_share_link(
     expires_at: OffsetDateTime,
 ) {
     query(
-		"INSERT INTO share_link (id, item_id, created_by_id, token_hash, status, access_mode, encrypted_item_data, encryption_iv, encrypted_share_key, share_key_iv, expires_at) VALUES ($1, $2, $3, $4, $5::share_link_status, 'anyone'::share_link_access_mode, 'data', 'iv', 'key', 'key-iv', $6)",
+		"INSERT INTO share_link (id, item_id, created_by_id, token_hash, status, access_mode, encrypted_item_data, encryption_iv, expires_at, ended_at) SELECT $1, $2, $3, $4, $5::share_link_status, 'anyone', content, content, $6, CASE WHEN content IS NULL THEN now() END FROM (SELECT CASE WHEN $5 = 'active' THEN 'data' END AS content) AS link",
 	)
 	.bind(link_id)
 	.bind(item_id)
@@ -118,16 +109,9 @@ async fn member_access_reports_team_vaults_and_excludes_personal_ones() {
         )
         .await;
 
-        let access = get_member_access(
-            &app.pool,
-            ADMIN_ID,
-            app.state.config.server.mode,
-            MemberAccessInput {
-                user_id: MEMBER_ID.to_string(),
-            },
-        )
-        .await
-        .expect("admin should read member access");
+        let access = get_member_access(&app.pool, ADMIN_ID, MEMBER_ID)
+            .await
+            .expect("admin should read member access");
 
         assert_eq!(access.vaults.len(), 1);
         let vault = &access.vaults[0];
@@ -202,17 +186,25 @@ async fn member_access_counts_only_unexpired_active_share_links() {
         )
         .await;
 
+        query("UPDATE share_link SET access_mode = 'email-restricted', allowed_email = 'lisa@example.org' WHERE id = 'live'")
+            .execute(&app.pool)
+            .await
+            .unwrap();
+
         let access = get_member_access(
             &app.pool,
             ADMIN_ID,
-            app.state.config.server.mode,
-            MemberAccessInput {
-                user_id: MEMBER_ID.to_string(),
-            },
+            MEMBER_ID,
         )
         .await
         .expect("admin should read member access");
 
+        let for_whom = |id: &str| {
+            let mut links = access.share_links.iter();
+            links.find(|link| link.id == id).unwrap().allowed_email.as_deref()
+        };
+        assert_eq!(for_whom("live"), Some("lisa@example.org"));
+        assert_eq!(for_whom("stale"), None);
         assert_eq!(access.share_link_total, 3);
         assert_eq!(access.share_links.len(), 3);
         assert_eq!(access.active_share_link_count, 1);
@@ -238,7 +230,7 @@ async fn member_access_counts_only_unexpired_active_share_links() {
 }
 
 #[tokio::test]
-async fn member_access_reports_unexpired_sessions_with_masked_ip() {
+async fn member_access_reports_each_device_once_with_masked_ip() {
     with_api_test_app("access_member_sessions", |app| async move {
         seed_team_fixture(&app.pool).await;
         let session = app.issue_session(MEMBER_ID).await;
@@ -247,14 +239,20 @@ async fn member_access_reports_unexpired_sessions_with_masked_ip() {
             .execute(&app.pool)
             .await
             .expect("session ip should update");
+        query(
+            "INSERT INTO session (id, expires_at, created_at, last_active_at, user_id, platform, client_id, client_tab)
+             SELECT 'another-tab', expires_at, created_at, last_active_at - interval '1 minute', user_id, platform, client_id, '2'
+             FROM session WHERE id = $1",
+        )
+        .bind(&session.session_id)
+        .execute(&app.pool)
+        .await
+        .expect("a second tab should have its own session");
 
         let access = get_member_access(
             &app.pool,
             ADMIN_ID,
-            app.state.config.server.mode,
-            MemberAccessInput {
-                user_id: MEMBER_ID.to_string(),
-            },
+            MEMBER_ID,
         )
         .await
         .expect("admin should read member access");
@@ -274,18 +272,11 @@ async fn member_access_rejects_non_admin_callers() {
     with_api_test_app("access_member_forbidden", |app| async move {
         seed_team_fixture(&app.pool).await;
 
-        let error = get_member_access(
-            &app.pool,
-            MEMBER_ID,
-            app.state.config.server.mode,
-            MemberAccessInput {
-                user_id: ADMIN_ID.to_string(),
-            },
-        )
-        .await
-        .expect_err("a plain member must not read another member's access");
+        let error = get_member_access(&app.pool, MEMBER_ID, ADMIN_ID)
+            .await
+            .expect_err("a plain member must not read another member's access");
 
-        assert_eq!(error.code, AppErrorCode::Forbidden);
+        assert_eq!(error.code, ErrorCode::Forbidden);
     })
     .await;
 }
@@ -314,16 +305,9 @@ async fn member_access_returns_empty_for_users_outside_the_team() {
         )
         .await;
 
-        let access = get_member_access(
-            &app.pool,
-            ADMIN_ID,
-            app.state.config.server.mode,
-            MemberAccessInput {
-                user_id: "outsider".to_string(),
-            },
-        )
-        .await
-        .expect("cross-team lookups resolve to an empty footprint, not an error");
+        let access = get_member_access(&app.pool, ADMIN_ID, "outsider")
+            .await
+            .expect("cross-team lookups resolve to an empty footprint, not an error");
 
         assert!(access.vaults.is_empty());
         assert!(access.devices.is_empty());

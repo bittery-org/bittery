@@ -4,12 +4,11 @@
  * gated on `BITTERY_ENABLE_DEV_AUTH_STUBS` + `BITTERY_DEV_MAIL_OUTBOX`).
  *
  * Codes are never exposed over the network, so this file is the only way a spec
- * can complete signup, recovery or an email-restricted share link.
+ * can complete recovery or an email-restricted share link.
  */
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { test } from "@playwright/test";
 
 const webAppDir = path.resolve(
 	path.dirname(fileURLToPath(import.meta.url)),
@@ -17,52 +16,30 @@ const webAppDir = path.resolve(
 );
 
 /** Matches `purpose` in the outbox line; mirrors `VerificationPurpose`. */
-export type MailPurpose = "signup" | "recovery" | "share_email";
+export type MailPurpose =
+	| "recovery"
+	| "share_email"
+	| "email_change"
+	| "email_changed_notice"
+	| "account_recovered_notice"
+	| "test_mail";
 
 export interface MailOutboxEntry {
 	purpose: MailPurpose;
 	email: string;
-	code: string;
+	/** A notice has none. */
+	code?: string;
 	context: Record<string, unknown>;
 	/** RFC3339 with nanosecond precision; `new Date()` parses it. */
 	issuedAt: string;
 }
 
-/**
- * One outbox per API server, because each project resets its own database and
- * a shared file would let one project's codes satisfy the other's waits.
- */
-export const MAIL_OUTBOX_PATHS = {
-	cloud: path.join(webAppDir, "test-results", "mail-outbox.jsonl"),
-	"self-hosted": path.join(
-		webAppDir,
-		"test-results",
-		"mail-outbox-self-hosted.jsonl",
-	),
-} satisfies Record<string, string>;
-
-export type MailOutboxProject = keyof typeof MAIL_OUTBOX_PATHS;
-
-function currentProjectName(): string {
-	try {
-		return test.info().project.name;
-	} catch {
-		return "cloud";
-	}
-}
-
-/** Absolute path of the outbox the given project's API server writes to. */
-export function mailOutboxPath(projectName = currentProjectName()): string {
-	const outboxPath = (MAIL_OUTBOX_PATHS as Record<string, string | undefined>)[
-		projectName
-	];
-	if (!outboxPath) {
-		throw new Error(
-			`No mail outbox is configured for project "${projectName}". Known projects: ${Object.keys(MAIL_OUTBOX_PATHS).join(", ")}.`,
-		);
-	}
-	return outboxPath;
-}
+/** The file the API server writes to. */
+export const MAIL_OUTBOX_PATH = path.join(
+	webAppDir,
+	"test-results",
+	"mail-outbox.jsonl",
+);
 
 /**
  * The `since` watermark to take *before* triggering the email.
@@ -92,7 +69,7 @@ function parseOutbox(contents: string): MailOutboxEntry[] {
 
 /** Every entry currently in the outbox, oldest first. */
 export async function readOutbox(
-	outboxPath = mailOutboxPath(),
+	outboxPath = MAIL_OUTBOX_PATH,
 ): Promise<MailOutboxEntry[]> {
 	try {
 		return parseOutbox(await readFile(outboxPath, "utf8"));
@@ -149,7 +126,7 @@ function describeFailure(
 export async function waitForMail(
 	options: WaitForMailOptions,
 ): Promise<MailOutboxEntry> {
-	const outboxPath = options.outboxPath ?? mailOutboxPath();
+	const outboxPath = options.outboxPath ?? MAIL_OUTBOX_PATH;
 	const timeoutMs = options.timeoutMs ?? 30000;
 	const pollIntervalMs = options.pollIntervalMs ?? 100;
 	const email = options.email.trim().toLowerCase();
@@ -175,9 +152,9 @@ export async function waitForMail(
 	throw new Error(describeFailure(options, outboxPath, entries, timeoutMs));
 }
 
-/** The 6-digit code of the newest matching outbox entry. */
+/** The 6-digit code of the newest matching outbox entry, or nothing for a notice. */
 export async function waitForCode(
 	options: WaitForMailOptions,
 ): Promise<string> {
-	return (await waitForMail(options)).code;
+	return (await waitForMail(options)).code ?? "";
 }

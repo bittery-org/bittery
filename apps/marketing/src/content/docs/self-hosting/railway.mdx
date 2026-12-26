@@ -1,72 +1,107 @@
 ---
 title: Railway Quick Start
-description: Deploy Bittery to Railway in under 5 minutes with a one-click template.
+description: Run Bittery without a machine of your own. What it costs, how to update it, and how to keep a backup.
 category: self-hosting
 order: 2
 ---
 
 # Railway Quick Start
 
-The fastest way to self-host Bittery is with Railway. The template provisions everything you need — Caddy reverse proxy, server, web app, database, object storage, and networking — in a single click.
+[Railway](https://railway.com) runs programs for you on its computers. That is the simplest way to a Bittery of your own if
+you have no machine for it. One click starts everything.
 
-## Deploy in under 5 minutes
+<Callout type="warning">
+The template is not public yet, so nobody can start Bittery there today. Until then, take
+[a machine of your own](/docs/self-hosting/docker-compose).
+</Callout>
+
+## Start it
 
 <Steps>
-<Step title="Click the deploy button">
-Open the Bittery Railway template:
-
-**[Deploy on Railway](https://railway.com/template/PLACEHOLDER)**
-
-Click **Deploy Now** to start provisioning.
+<Step title="Use the template">
+Open the template of Bittery on Railway and click **Deploy Now**. There is nothing to fill in.
 </Step>
-<Step title="Open your instance">
-The template uses Caddy as the only public entry point. Railway terminates HTTPS at the edge; Caddy reaches **server** and **web** over private networking (`server.railway.internal`, `web.railway.internal`) — not the Docker Compose hostnames `server:3000` / `web:8080`.
-
-Open the **caddy** service's public URL (or add a custom domain under **Settings → Networking**).
+<Step title="Open your address">
+When everything is ready, open the service **Server** and its **Variables**. Copy `BITTERY_ADDRESS` and open it in your
+browser. The part behind the `#` is secret: without it, strangers only see
+[a closed page](/docs/self-hosting/address).
 </Step>
 <Step title="Create your account">
-Create your first account in the browser. The first user on a self-hosted instance has full access.
+The first person who signs up becomes the administrator. Everybody else needs an invitation.
 </Step>
 </Steps>
 
-<Callout type="tip">
-Railway's free tier includes enough resources to run a personal Bittery instance. For teams, consider upgrading to a paid plan for more memory and storage.
-</Callout>
+For a domain of your own, open the service **Caddy**, then **Settings → Networking**. `BITTERY_ADDRESS` follows it. Do this
+before you invite anybody, because the old address stays on every Emergency Kit.
 
-## What the template includes
+## What it costs
 
-| Service | Details |
-|---------|---------|
-| **caddy** | Public reverse proxy — routes `/api`, `/cdn`, and related server paths over private networking; everything else to web |
-| **bittery-server** | Rust API server pinned to the template's Bittery release |
-| **bittery-web** | Web vault SPA pinned to the same Bittery release as the server |
-| **PostgreSQL** | Managed Railway Postgres instance |
-| **Object storage** | S3-compatible bucket for file attachments |
+Railway charges for what the services use. Its Hobby plan costs $5 a month and includes $5 of use. Bittery runs all day but has
+little to do, so for a few people it is mostly memory that counts, at $10 for one GB and month. Expect the price of the plan or
+a few dollars more, and look at **Usage** after some days. The free trial is enough for a look, not for your passwords: when
+its credit is used up, your server stops. These prices are from December 2026,
+[Railway has the current ones](https://docs.railway.com/pricing/plans).
 
-## Environment variables
+Bittery gets a share of what Railway charges you, up to 25%. You do not pay more because of that.
 
-The template pre-configures most variables, including `DATABASE_URL`, storage bucket credentials, and Caddy upstream reference variables (`SERVER_PRIVATE_DOMAIN`, `WEB_PRIVATE_DOMAIN`, etc.). You may want to customize:
+## A company in between
 
-| Variable | Service | Default | Description |
-|----------|---------|---------|-------------|
-| `JWT_SECRET` | server | Auto-generated | Secret for signing auth tokens |
-| `CORS_ORIGIN` | server | Caddy public URL | Allowed origins for API requests |
-| `SHARE_LINK_DAILY_LIMIT` | server | `50` | Max shared links per user per day |
+Your passwords are encrypted on your device, so a copy of what Railway stores opens nothing. But everything you see in the
+**browser** comes from Railway's computers. Whoever controls those could change the web app and wait for your master password,
+or name a false key when you share a vault. The desktop app does not come from there, and
+[eight words](/docs/security/zero-knowledge#where-you-trust-the-server) show whether a key is the right one. If that is too much for you, take
+[a machine of your own](/docs/self-hosting/docker-compose).
 
-<Callout type="info">
-`VITE_SERVER_URL` is not needed. Caddy serves the web app and API on the same domain, so the SPA talks to the server via the current origin.
-</Callout>
+## What does not work
 
-See [Configuration Reference](/docs/self-hosting/configuration) for the full list.
+**Email** needs the [Pro plan](https://docs.railway.com/networking/outbound-networking#email-delivery) for $20 a month,
+because Railway allows outgoing SMTP only there. Without email nobody can recover an account with a code, and share links cannot
+be limited to certain people. With the Pro plan, set the [SMTP variables](/docs/self-hosting/configuration#email) at the service
+**Server**.
 
 ## Updating
 
-Pin the server and web services to the same exact release tag. To update:
+Railway does not tell you about a new release of Bittery.
 
-1. Go to your Railway project dashboard
-2. Change both image tags to the same target release
-3. Redeploy both services as one coordinated update
+1. Make a backup first, as below.
+2. Read the [release notes](https://github.com/bittery-org/bittery/releases). They say if a variable has to change.
+3. Change the tag of the image at **Server** and at **Web** to the same release, under **Settings → Source**.
+4. Deploy both changes together.
 
-<Callout type="info">
-Database migrations run automatically on server startup — no manual migration step is needed.
+The server brings its database up to date by itself.
+
+<Callout type="warning">
+Never use `latest`, and never let the two have different releases.
 </Callout>
+
+## Backup
+
+Open the service **Postgres** and its **Backups** tab. Make a backup there and turn on a schedule. On the Pro plan the schedules
+are on from the start. Restoring one works in the same place. What is newer on a device than in the backup stays there as "not
+saved", and one click saves it again.
+
+- **People that you have removed** since the backup are back after restoring, and so are devices that were signed out and
+  share links that had ended. Remove those people, sign out those devices and end those links once more.
+- **An old master password** counts again if somebody has changed theirs since the backup.
+- Backups stay with Railway, and they end when you delete the volume or the project.
+- The files in the **bucket** are not in them. Railway makes no backups of buckets.
+
+So copy the files of the bucket somewhere else from time to time as well. Any program for S3 can do that with
+the access data of the bucket.
+
+An export under **Settings** is no backup of the server. It holds only the vaults of the person who makes it, and it is **not
+encrypted**: whoever has the file can read every password. Keep one only in an encrypted place. An import brings the items back,
+but not their attachments.
+
+## What the template starts
+
+| Service | What it does |
+|---------|--------------|
+| **Caddy** | The only public one. Leads visitors to the server and the web app |
+| **Server** | Keeps the encrypted data and checks who may see it |
+| **Web** | The app in the browser |
+| **Postgres** | The database |
+| **Bucket** | Files and pictures |
+
+All variables are set. The [configuration reference](/docs/self-hosting/configuration) says what else you can change at
+**Server**.

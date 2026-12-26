@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM vault_key_rotation_plan WHERE id IN (\n               SELECT id FROM vault_key_rotation_plan\n               WHERE absolute_expires_at <= now() OR (completed_at IS NULL AND idle_expires_at <= now())\n               ORDER BY absolute_expires_at, id\n               LIMIT $1\n               FOR UPDATE SKIP LOCKED\n           )",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "017d1e38c23a9c03083eba9cdba5e3368d1b8465c3583a2fba9a04f93dfe0aa7"
+}

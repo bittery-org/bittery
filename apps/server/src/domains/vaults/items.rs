@@ -1,487 +1,335 @@
-use std::collections::HashMap;
-
 use serde_json::json;
-use sqlx::{query, query_as, query_scalar, PgPool, Postgres, Transaction};
+use sqlx::{query, query_as, query_scalar, AssertSqlSafe, PgPool, Postgres, Transaction};
 use time::OffsetDateTime;
 
 use super::{
-    access::{
-        assert_item_read_access, assert_item_write_access, insert_item_sync_event, load_item_row,
-        load_vault_access,
+    access::{assert_read_access, find_item_row, find_vault_access},
+    key::{
+        is_current_vault_key, is_storable_ciphertext, ENCRYPTED_VAULT_KEY_MAX_BYTES,
+        FILE_NAME_CIPHERTEXT_MAX_BYTES,
     },
-    attachments::load_item_attachments,
-    pagination::{bounded_page_ids, ByteBoundedPage, ItemPageWeight, ITEM_PAGE_QUERY_BYTES},
 };
 use super::{
-    BulkImportItemsInput, BulkImportItemsResponse, CreateItemInput, CreateItemResponse,
-    DeletedVaultItemWithVaultResponse, ItemClientInput, ItemIdInput, MoveItemInput,
-    SuccessResponse, ToggleFavoriteInput, UpdateItemInput, UpdateItemResponse, VaultIdInput,
-    VaultItemDetailsResponse, VaultItemResponse, VaultItemWithVaultResponse, VaultSummaryResponse,
+    CreateItemEffectInput, FavoriteItemEffectInput, ImportItemsOperationInput, ItemEffect,
+    ItemEffectInput, ItemResponseDto, MoveItemEffectInput, UpdateItemEffectInput,
 };
 use crate::{
-    config::DeploymentMode,
-    db::events::{generate_resource_id, insert_audit_event, insert_sync_event},
+    db::events::{begin_sync_event_transaction, insert_sync_event, insert_vault_audit_event},
     db::{
-        enums::{SyncEntityType, SyncEventType},
-        models::{DbBootstrapItemRow, DbBootstrapVaultAccessRow, BOOTSTRAP_ITEM_COLUMNS},
+        enums::{OperationKind, OperationRejectionCode, SyncEventType},
+        models::{DbBootstrapItemRow, BOOTSTRAP_ITEM_COLUMNS},
     },
-    domains::billing::entitlements::attachments_enabled_for_user,
+    domains::operations::{
+        begin_operation, finish_operation, operation_fingerprint, Decision, Operation,
+        OperationResolution,
+    },
     error::AppError,
-    integrations::storage,
     shared::transaction::database_error,
 };
 
-pub(crate) async fn list_vault_items_page(
-    pool: &PgPool,
-    deployment_mode: DeploymentMode,
-    user_id: &str,
-    input: VaultIdInput,
-    cursor: Option<(OffsetDateTime, String)>,
-    limit: i64,
-) -> Result<ByteBoundedPage<VaultItemDetailsResponse>, AppError> {
-    let _access = load_vault_access(pool, &input.vault_id, user_id).await?;
-    let cursor_timestamp = cursor.as_ref().map(|(timestamp, _)| *timestamp);
-    let cursor_id = cursor.as_ref().map(|(_, id)| id.as_str());
-    let weights = query_as::<_, ItemPageWeight>(
-        r#"WITH candidates AS (
-            SELECT i.id,
-                   ROW_NUMBER() OVER (ORDER BY i.updated_at DESC, i.id DESC)::bigint AS position,
-                   (16384 + octet_length(i.id) + octet_length(i.vault_id) + octet_length(i.category::text)
-                    + octet_length(i.encrypted_data) + octet_length(i.encryption_iv)
-                    + octet_length(i.encryption_algorithm) + octet_length(i.last_modified_by)
-                    + coalesce((SELECT sum(1024 + octet_length(a.id) + octet_length(a.item_id)
-                        + octet_length(a.vault_id) + octet_length(a.storage_key) + octet_length(a.encrypted_name)
-                        + octet_length(a.encrypted_content_type) + octet_length(a.encryption_iv)
-                        + coalesce(octet_length(a.encrypted_content_type_iv), 0)
-                        + octet_length(a.encryption_algorithm) + coalesce(octet_length(a.uploaded_by), 0))
-                      FROM item_attachment a WHERE a.item_id = i.id), 0))::bigint AS estimated_bytes
-            FROM item i
-            WHERE i.vault_id = $1 AND i.deleted_at IS NULL
-              AND ($2::timestamptz IS NULL OR (i.updated_at, i.id) < ($2, $3))
-            ORDER BY i.updated_at DESC, i.id DESC
-            LIMIT $4
-        ), weighted AS (
-            SELECT id, position, count(*) OVER ()::bigint AS candidate_count,
-                   sum(estimated_bytes) OVER (ORDER BY position)::bigint AS cumulative_bytes
-            FROM candidates
-        )
-        SELECT id, position, candidate_count, cumulative_bytes FROM weighted
-        WHERE cumulative_bytes <= $5 OR position = 1 ORDER BY position"#,
-    )
-    .bind(&input.vault_id)
-    .bind(cursor_timestamp)
-    .bind(cursor_id)
-    .bind(limit)
-    .bind(ITEM_PAGE_QUERY_BYTES)
-    .fetch_all(pool)
-    .await
-    .map_err(|error| database_error(error, "Failed to load vault item page"))?;
-    let (item_ids, source_has_more) = bounded_page_ids(
-        weights,
-        ITEM_PAGE_QUERY_BYTES,
-        "A single item exceeds the response page byte budget.",
-    )?;
-    if item_ids.is_empty() {
-        return Ok(ByteBoundedPage {
-            values: Vec::new(),
-            has_more: false,
-        });
-    }
-    let item_rows = query_as::<_, DbBootstrapItemRow>(&format!(
-        "SELECT {BOOTSTRAP_ITEM_COLUMNS} FROM item WHERE id = ANY($1) ORDER BY array_position($1::text[], id)"
-    ))
-    .bind(&item_ids)
-    .fetch_all(pool)
-    .await
-    .map_err(|error| database_error(error, "Failed to materialize bounded vault item page"))?;
-    let attachments_enabled = attachments_enabled_for_user(pool, user_id, deployment_mode).await?;
-    let attachments_by_item = if attachments_enabled {
-        load_item_attachments(pool, &item_rows).await?
-    } else {
-        HashMap::new()
-    };
-
-    let values = item_rows
-        .into_iter()
-        .map(|item| VaultItemDetailsResponse {
-            attachments: attachments_by_item
-                .get(&item.id)
-                .cloned()
-                .unwrap_or_default(),
-            ..map_item_details(item)
-        })
-        .collect();
-    Ok(ByteBoundedPage {
-        values,
-        has_more: source_has_more,
-    })
-}
-
-pub(crate) async fn list_all_vault_items_page(
-    pool: &PgPool,
-    object_storage: &dyn storage::ObjectStorage,
-    deployment_mode: DeploymentMode,
-    user_id: &str,
-    cursor: Option<(OffsetDateTime, String)>,
-    limit: i64,
-) -> Result<ByteBoundedPage<VaultItemWithVaultResponse>, AppError> {
-    let cursor_timestamp = cursor.as_ref().map(|(timestamp, _)| *timestamp);
-    let cursor_id = cursor.as_ref().map(|(_, id)| id.as_str());
-    let weights = query_as::<_, ItemPageWeight>(
-        r#"WITH candidates AS (
-            SELECT i.id,
-                   ROW_NUMBER() OVER (ORDER BY i.updated_at DESC, i.id DESC)::bigint AS position,
-                   (20480 + octet_length(i.id) + octet_length(i.vault_id) + octet_length(i.category::text)
-                    + octet_length(i.encrypted_data) + octet_length(i.encryption_iv)
-                    + octet_length(i.encryption_algorithm) + octet_length(i.last_modified_by)
-                    + coalesce((SELECT sum(1024 + octet_length(a.id) + octet_length(a.item_id)
-                        + octet_length(a.vault_id) + octet_length(a.storage_key) + octet_length(a.encrypted_name)
-                        + octet_length(a.encrypted_content_type) + octet_length(a.encryption_iv)
-                        + coalesce(octet_length(a.encrypted_content_type_iv), 0)
-                        + octet_length(a.encryption_algorithm) + coalesce(octet_length(a.uploaded_by), 0))
-                      FROM item_attachment a WHERE a.item_id = i.id), 0)
-                    + coalesce((SELECT octet_length(v.name) + coalesce(octet_length(v.icon), 0)
-                        + coalesce(octet_length(v.image_key), 0) + octet_length(v.type::text)
-                        + octet_length(vk.encrypted_vault_key) + octet_length(vk.role::text)
-                      FROM vault v JOIN vault_key vk ON vk.vault_id = v.id
-                      WHERE v.id = i.vault_id AND vk.user_id = $1 LIMIT 1), 4096))::bigint AS estimated_bytes
-            FROM item i
-            WHERE EXISTS (SELECT 1 FROM vault_key access WHERE access.vault_id = i.vault_id AND access.user_id = $1)
-              AND i.deleted_at IS NULL
-              AND ($2::timestamptz IS NULL OR (i.updated_at, i.id) < ($2, $3))
-            ORDER BY i.updated_at DESC, i.id DESC
-            LIMIT $4
-        ), weighted AS (
-            SELECT id, position, count(*) OVER ()::bigint AS candidate_count,
-                   sum(estimated_bytes) OVER (ORDER BY position)::bigint AS cumulative_bytes
-            FROM candidates
-        )
-        SELECT id, position, candidate_count, cumulative_bytes FROM weighted
-        WHERE cumulative_bytes <= $5 OR position = 1 ORDER BY position"#,
-    )
-    .bind(user_id)
-    .bind(cursor_timestamp)
-    .bind(cursor_id)
-    .bind(limit)
-    .bind(ITEM_PAGE_QUERY_BYTES)
-    .fetch_all(pool)
-    .await
-    .map_err(|error| database_error(error, "Failed to load item page"))?;
-    let (item_ids, source_has_more) = bounded_page_ids(
-        weights,
-        ITEM_PAGE_QUERY_BYTES,
-        "A single item exceeds the response page byte budget.",
-    )?;
-    if item_ids.is_empty() {
-        return Ok(ByteBoundedPage {
-            values: Vec::new(),
-            has_more: false,
-        });
-    }
-    let item_rows = query_as::<_, DbBootstrapItemRow>(&format!(
-        "SELECT {BOOTSTRAP_ITEM_COLUMNS} FROM item WHERE id = ANY($1) ORDER BY array_position($1::text[], id)"
-    ))
-    .bind(&item_ids)
-    .fetch_all(pool)
-    .await
-    .map_err(|error| database_error(error, "Failed to materialize bounded item page"))?;
-    let attachments_enabled = attachments_enabled_for_user(pool, user_id, deployment_mode).await?;
-    let attachments_by_item = if attachments_enabled {
-        load_item_attachments(pool, &item_rows).await?
-    } else {
-        HashMap::new()
-    };
-    let selected_vault_ids = distinct_item_vault_ids(&item_rows);
-    let vault_map = build_vault_summary_map(
-        object_storage,
-        load_user_vault_summaries(pool, user_id, &selected_vault_ids).await?,
-    );
-
-    let values = item_rows
-        .into_iter()
-        .map(|item| {
-            let attachments = attachments_by_item
-                .get(&item.id)
-                .cloned()
-                .unwrap_or_default();
-            let vault = vault_map.get(&item.vault_id).cloned();
-            VaultItemWithVaultResponse::compose(item.into(), attachments, vault)
-        })
-        .collect();
-    Ok(ByteBoundedPage {
-        values,
-        has_more: source_has_more,
-    })
-}
-
-pub(crate) async fn list_all_deleted_vault_items_page(
-    pool: &PgPool,
-    object_storage: &dyn storage::ObjectStorage,
-    user_id: &str,
-    cursor: Option<(OffsetDateTime, String)>,
-    limit: i64,
-) -> Result<ByteBoundedPage<DeletedVaultItemWithVaultResponse>, AppError> {
-    let cursor_timestamp = cursor.as_ref().map(|(timestamp, _)| *timestamp);
-    let cursor_id = cursor.as_ref().map(|(_, id)| id.as_str());
-    let weights = query_as::<_, ItemPageWeight>(
-        r#"WITH candidates AS (
-            SELECT i.id,
-                   ROW_NUMBER() OVER (ORDER BY i.deleted_at DESC, i.id DESC)::bigint AS position,
-                   (20480 + octet_length(i.id) + octet_length(i.vault_id) + octet_length(i.category::text)
-                    + octet_length(i.encrypted_data) + octet_length(i.encryption_iv)
-                    + octet_length(i.encryption_algorithm) + octet_length(i.last_modified_by)
-                    + coalesce((SELECT octet_length(v.name) + coalesce(octet_length(v.icon), 0)
-                        + coalesce(octet_length(v.image_key), 0) + octet_length(v.type::text)
-                        + octet_length(vk.encrypted_vault_key) + octet_length(vk.role::text)
-                      FROM vault v JOIN vault_key vk ON vk.vault_id = v.id
-                      WHERE v.id = i.vault_id AND vk.user_id = $1 LIMIT 1), 4096))::bigint AS estimated_bytes
-            FROM item i
-            WHERE EXISTS (SELECT 1 FROM vault_key access WHERE access.vault_id = i.vault_id AND access.user_id = $1)
-              AND i.deleted_at IS NOT NULL
-              AND ($2::timestamptz IS NULL OR (i.deleted_at, i.id) < ($2, $3))
-            ORDER BY i.deleted_at DESC, i.id DESC
-            LIMIT $4
-        ), weighted AS (
-            SELECT id, position, count(*) OVER ()::bigint AS candidate_count,
-                   sum(estimated_bytes) OVER (ORDER BY position)::bigint AS cumulative_bytes
-            FROM candidates
-        )
-        SELECT id, position, candidate_count, cumulative_bytes FROM weighted
-        WHERE cumulative_bytes <= $5 OR position = 1 ORDER BY position"#,
-    )
-    .bind(user_id)
-    .bind(cursor_timestamp)
-    .bind(cursor_id)
-    .bind(limit)
-    .bind(ITEM_PAGE_QUERY_BYTES)
-    .fetch_all(pool)
-    .await
-    .map_err(|error| database_error(error, "Failed to load deleted item page"))?;
-    let (item_ids, source_has_more) = bounded_page_ids(
-        weights,
-        ITEM_PAGE_QUERY_BYTES,
-        "A single item exceeds the response page byte budget.",
-    )?;
-    if item_ids.is_empty() {
-        return Ok(ByteBoundedPage {
-            values: Vec::new(),
-            has_more: false,
-        });
-    }
-    let item_rows = query_as::<_, DbBootstrapItemRow>(&format!(
-        "SELECT {BOOTSTRAP_ITEM_COLUMNS} FROM item WHERE id = ANY($1) ORDER BY array_position($1::text[], id)"
-    ))
-    .bind(&item_ids)
-    .fetch_all(pool)
-    .await
-    .map_err(|error| database_error(error, "Failed to materialize bounded deleted item page"))?;
-    let selected_vault_ids = distinct_item_vault_ids(&item_rows);
-    let vault_map = build_vault_summary_map(
-        object_storage,
-        load_user_vault_summaries(pool, user_id, &selected_vault_ids).await?,
-    );
-
-    let values = item_rows
-        .into_iter()
-        .map(|item| {
-            let vault = vault_map.get(&item.vault_id).cloned();
-            DeletedVaultItemWithVaultResponse::compose(item.into(), vault)
-        })
-        .collect();
-    Ok(ByteBoundedPage {
-        values,
-        has_more: source_has_more,
-    })
-}
-
 pub(crate) async fn get_vault_item(
     pool: &PgPool,
-    deployment_mode: DeploymentMode,
     user_id: &str,
-    input: ItemIdInput,
-) -> Result<VaultItemDetailsResponse, AppError> {
-    let item_row = query_as::<_, DbBootstrapItemRow>(&format!(
+    item_id: &str,
+) -> Result<ItemResponseDto, AppError> {
+    let item_row = query_as::<_, DbBootstrapItemRow>(AssertSqlSafe(format!(
         "SELECT {BOOTSTRAP_ITEM_COLUMNS} FROM item WHERE id = $1 LIMIT 1"
-    ))
-    .bind(&input.item_id)
+    )))
+    .bind(item_id)
+    .bind(user_id)
     .fetch_optional(pool)
     .await
     .map_err(|error| database_error(error, "Failed to load item"))?
     .ok_or_else(|| AppError::not_found("Item not found"))?;
-    assert_item_read_access(pool, &item_row.vault_id, user_id).await?;
-    let attachments_enabled = attachments_enabled_for_user(pool, user_id, deployment_mode).await?;
-    let attachments_by_item = if attachments_enabled {
-        load_item_attachments(pool, std::slice::from_ref(&item_row)).await?
+    assert_read_access(pool, &item_row.vault_id, user_id).await?;
+    Ok(item_row.into())
+}
+
+pub(crate) async fn apply_create_item(
+    transaction: &mut Transaction<'_, Postgres>,
+    user_id: &str,
+    input: CreateItemEffectInput,
+) -> Result<ItemEffect, AppError> {
+    let mut rejection = if !is_storable_ciphertext(
+        &input.encrypted_data,
+        input.ciphertext_limit,
+        [&input.encryption_iv, &input.encryption_algorithm],
+    ) {
+        Some(OperationRejectionCode::InvalidCiphertext)
     } else {
-        HashMap::new()
+        sealed_write_rejection(
+            transaction,
+            &input.vault_id,
+            user_id,
+            input.vault_key_version,
+        )
+        .await?
     };
 
-    Ok(VaultItemDetailsResponse {
-        attachments: attachments_by_item
-            .get(&item_row.id)
-            .cloned()
-            .unwrap_or_default(),
-        ..map_item_details(item_row)
-    })
-}
+    if rejection.is_none() {
+        let inserted = query(
+            "INSERT INTO item (id, vault_id, category, encrypted_data, encryption_iv, encryption_algorithm, version, encryption_version, encrypted_by_user_id, last_modified_by) VALUES ($1, $2, $3::item_category, $4, $5, $6, 1, 1, $7, $7) ON CONFLICT (id) DO NOTHING",
+        )
+        .bind(&input.item_id)
+        .bind(&input.vault_id)
+        .bind(input.category)
+        .bind(&input.encrypted_data)
+        .bind(&input.encryption_iv)
+        .bind(&input.encryption_algorithm)
+        .bind(user_id)
+        .execute(&mut **transaction)
+        .await
+        .map_err(|error| database_error(error, "Failed to create Item"))?;
+        if inserted.rows_affected() == 0 {
+            rejection = Some(OperationRejectionCode::ItemIdConflict);
+        }
+    }
 
-pub(crate) async fn create_vault_item(
-    pool: &PgPool,
-    user_id: &str,
-    input: CreateItemInput,
-) -> Result<CreateItemResponse, AppError> {
-    let access = load_vault_access(pool, &input.vault_id, user_id).await?;
-    assert_item_write_access(access.role, "Read-only access cannot create items")?;
-    let item_id = input
-        .item_id
-        .clone()
-        .unwrap_or_else(|| generate_resource_id("item"));
+    if let Some(code) = rejection {
+        return Ok(ItemEffect::rejected_by(&input.vault_id, code));
+    }
+
     let version = 1;
-    let mut transaction = pool
-        .begin()
-        .await
-        .map_err(|error| database_error(error, "Failed to start item transaction"))?;
-    query(
-		"INSERT INTO item (id, vault_id, category, encrypted_data, encryption_iv, encryption_algorithm, version, encryption_version, encrypted_by_user_id, last_modified_by) VALUES ($1, $2, $3::item_category, $4, $5, $6, $7, $7, $8, $8)",
-	)
-	.bind(&item_id)
-	.bind(&input.vault_id)
-	.bind(input.category)
-	.bind(&input.encrypted_data)
-	.bind(&input.encryption_iv)
-	.bind(&input.encryption_algorithm)
-	.bind(version)
-	.bind(user_id)
-	.execute(&mut *transaction)
-	.await
-	.map_err(|error| database_error(error, "Failed to create item"))?;
-    insert_item_sync_event(
-        &mut *transaction,
-        SyncEventType::ItemCreated,
-        &item_id,
-        &input.vault_id,
-        user_id,
-        input.client_id.as_deref(),
-        version,
-    )
-    .await?;
     insert_item_audit_log(
-        &mut *transaction,
+        &mut **transaction,
         "item_created",
-        &item_id,
+        &input.item_id,
         user_id,
-        Some(json!({ "vaultId": input.vault_id, "category": input.category })),
+        &input.vault_id,
+        json!({ "category": input.category }),
     )
     .await?;
-    transaction
-        .commit()
-        .await
-        .map_err(|error| database_error(error, "Failed to commit item creation"))?;
-
-    Ok(CreateItemResponse {
-        item_id: item_id.clone(),
-        id: item_id,
+    insert_sync_event(
+        transaction,
+        SyncEventType::ItemCreated,
+        &input.item_id,
+        Some(&input.vault_id),
+        user_id,
+    )
+    .await?;
+    Ok(ItemEffect::Applied {
+        item_id: input.item_id,
+        version,
     })
 }
 
-pub(crate) async fn bulk_import_vault_items(
+/// Runs one Import batch to a terminal answer, exactly once per `(User, Operation ID)`.
+///
+/// Import retains an applied *payload* rather than an entity identity and version, so it follows
+/// the create-Vault Operation shape: validate, fingerprint, lock the Operation, probe the retained
+/// answer, then apply or reject inside the one transaction that also writes `operation_resolved`.
+/// The Vault access check lives inside that transaction on purpose — a check taken outside it
+/// could let one replay answer differently from the batch it is replaying.
+pub(crate) async fn execute_import_items_operation(
     pool: &PgPool,
     user_id: &str,
-    input: BulkImportItemsInput,
-) -> Result<BulkImportItemsResponse, AppError> {
-    let access = load_vault_access(pool, &input.vault_id, user_id).await?;
-    assert_item_write_access(access.role, "Read-only access cannot create items")?;
-    if input.items.is_empty() {
-        return Ok(BulkImportItemsResponse {
-            success: true,
-            imported_count: 0,
-            item_ids: Vec::new(),
-        });
-    }
-    if input.items.len() > 200 {
-        return Err(AppError::bad_request(
-            "Cannot import more than 200 items at once",
-        ));
-    }
-
-    let item_ids: Vec<String> = input
-        .items
-        .iter()
-        .map(|item| item.item_id.clone())
-        .collect();
-    let unique_ids: std::collections::HashSet<&str> =
-        item_ids.iter().map(std::string::String::as_str).collect();
-    if unique_ids.len() != item_ids.len() {
-        return Err(AppError::bad_request(
-            "Duplicate item IDs in import payload",
-        ));
-    }
-
-    let mut transaction = pool
-        .begin()
+    input: ImportItemsOperationInput,
+) -> Result<OperationResolution, AppError> {
+    let transaction = begin_sync_event_transaction(pool)
         .await
-        .map_err(|error| database_error(error, "Failed to start bulk import transaction"))?;
-    for item in &input.items {
-        query(
-			"INSERT INTO item (id, vault_id, category, favorite, encrypted_data, encryption_iv, encryption_algorithm, version, encryption_version, encrypted_by_user_id, last_modified_by) VALUES ($1, $2, $3::item_category, $4, $5, $6, $7, 1, 1, $8, $8)",
-		)
-		.bind(&item.item_id)
-		.bind(&input.vault_id)
-		.bind(item.category)
-		.bind(item.favorite.unwrap_or(false))
-		.bind(&item.encrypted_data)
-		.bind(&item.encryption_iv)
-		.bind(&item.encryption_algorithm)
-		.bind(user_id)
-		.execute(&mut *transaction)
-		.await
-		.map_err(|error| database_error(error, "Failed to import vault items"))?;
-    }
-    insert_bulk_import_sync_event(
-        &mut transaction,
-        &input.vault_id,
+        .map_err(|error| database_error(error, "Failed to start Import Operation"))?;
+    let operation = Operation {
+        id: &input.operation_id,
         user_id,
-        input.client_id.as_deref(),
-        json!({ "reason": "bulk_import", "importedCount": item_ids.len() }),
-    )
-    .await?;
-    insert_bulk_import_audit_event(
-        &mut *transaction,
-        "vault_updated",
-        &input.vault_id,
-        user_id,
-        json!({ "reason": "bulk_import", "importedCount": item_ids.len() }),
-    )
-    .await?;
-    transaction
-        .commit()
-        .await
-        .map_err(|error| database_error(error, "Failed to commit bulk import"))?;
-
-    Ok(BulkImportItemsResponse {
-        success: true,
-        imported_count: item_ids.len(),
-        item_ids,
-    })
+        kind: OperationKind::ImportItems,
+        fingerprint: operation_fingerprint(
+            OperationKind::ImportItems,
+            "POST /api/v1/vaults/{vaultId}/item-imports",
+            &[&input.vault_id],
+            &input.raw_body,
+            None,
+        ),
+    };
+    let mut transaction = match begin_operation(transaction, &operation).await? {
+        Ok(transaction) => transaction,
+        Err(decided) => return Ok(decided),
+    };
+    let decision = apply_import_items(&mut transaction, user_id, &input).await?;
+    finish_operation(transaction, &operation, decision).await
 }
 
-pub(crate) async fn update_vault_item(
-    pool: &PgPool,
+/// Decides one Import batch inside the caller's Operation transaction.
+///
+/// Every refusal here is a terminal semantic rejection, never a transport error: the request was
+/// well formed and authenticated, and the Server decided. Only a database failure leaves through
+/// `Err`, and that rolls the whole Operation back without retaining anything.
+async fn apply_import_items(
+    transaction: &mut Transaction<'_, Postgres>,
     user_id: &str,
-    input: UpdateItemInput,
-) -> Result<UpdateItemResponse, AppError> {
-    let existing_item = load_item_row(pool, &input.item_id).await?;
-    let access = load_vault_access(pool, &existing_item.vault_id, user_id).await?;
-    assert_item_write_access(access.role, "Access denied")?;
-    let expected_version = input.expected_version.unwrap_or(existing_item.version);
+    input: &ImportItemsOperationInput,
+) -> Result<Decision, AppError> {
+    let mut rejection = if !input.items.iter().all(|item| {
+        is_storable_ciphertext(
+            &item.encrypted_data,
+            input.ciphertext_limit,
+            [&item.encryption_iv, &item.encryption_algorithm],
+        )
+    }) {
+        Some(OperationRejectionCode::InvalidCiphertext)
+    } else {
+        sealed_write_rejection(
+            transaction,
+            &input.vault_id,
+            user_id,
+            input.vault_key_version,
+        )
+        .await?
+    };
+
+    if rejection.is_none() && !input.items.is_empty() {
+        // One statement inserts the whole batch, and a savepoint keeps it all-or-nothing.
+        //
+        // `ON CONFLICT DO NOTHING` answers both ways an identity can already be taken: an Item
+        // that exists in any Vault, and a second occurrence of the same ID inside these frozen
+        // bytes. The Server cannot tell those apart at commit time and must not answer one
+        // collision two ways, so both are `ItemIdConflict` — a retained, replayable decision
+        // rather than a request error the Runtime would retry forever. Anything skipped means the
+        // batch is not the complete set the caller asked for, so the savepoint discards the rest.
+        let mut batch = sqlx::Acquire::begin(&mut **transaction)
+            .await
+            .map_err(|error| database_error(error, "Failed to open the Import batch savepoint"))?;
+        let inserted = query(
+            r#"INSERT INTO item (id, vault_id, category, encrypted_data, encryption_iv, encryption_algorithm, version, encryption_version, encrypted_by_user_id, last_modified_by)
+            SELECT draft.id, $1, draft.category::item_category, draft.encrypted_data, draft.encryption_iv, draft.encryption_algorithm, 1, 1, $2, $2
+            FROM UNNEST($3::text[], $4::text[], $5::text[], $6::text[], $7::text[])
+                AS draft(id, category, encrypted_data, encryption_iv, encryption_algorithm)
+            ON CONFLICT (id) DO NOTHING"#,
+        )
+        .bind(&input.vault_id)
+        .bind(user_id)
+        .bind(input.items.iter().map(|item| item.item_id.clone()).collect::<Vec<_>>())
+        .bind(input.items.iter().map(|item| item.category.as_str().to_owned()).collect::<Vec<_>>())
+        .bind(input.items.iter().map(|item| item.encrypted_data.clone()).collect::<Vec<_>>())
+        .bind(input.items.iter().map(|item| item.encryption_iv.clone()).collect::<Vec<_>>())
+        .bind(input.items.iter().map(|item| item.encryption_algorithm.clone()).collect::<Vec<_>>())
+        .execute(&mut *batch)
+        .await
+        .map_err(|error| database_error(error, "Failed to import Vault Items"))?;
+        if inserted.rows_affected() == input.items.len() as u64 {
+            let starred = input
+                .items
+                .iter()
+                .filter(|item| item.favorite == Some(true));
+            let starred: Vec<_> = starred.map(|item| item.item_id.clone()).collect();
+            query("INSERT INTO item_favorite (user_id, item_id) SELECT $1, UNNEST($2::text[])")
+                .bind(user_id)
+                .bind(&starred)
+                .execute(&mut *batch)
+                .await
+                .map_err(|error| database_error(error, "Failed to star imported Items"))?;
+            batch
+                .commit()
+                .await
+                .map_err(|error| database_error(error, "Failed to close the Import batch"))?;
+        } else {
+            batch.rollback().await.map_err(|error| {
+                database_error(error, "Failed to discard the conflicted Import batch")
+            })?;
+            rejection = Some(OperationRejectionCode::ItemIdConflict);
+        }
+    }
+
+    if let Some(code) = rejection {
+        // The rejection audit row every sibling Operation writes: `share_create_rejected` in
+        // `operations/mod.rs`, `item_create_rejected` above. It records that the Server decided and why.
+        //
+        // It is on the Operation, not on the Vault, and its action is not `vault_updated`. That
+        // keeps it strictly separate from the applied batch's Vault audit row.
+        insert_vault_audit_event(
+            &mut **transaction,
+            &input.vault_id,
+            user_id,
+            "item_import_rejected",
+            "operation",
+            &input.operation_id,
+            Some(json!({ "vaultId": input.vault_id, "code": code.as_str() })),
+        )
+        .await?;
+        return Ok(Decision::Rejected(code));
+    }
+
+    let imported_count = input.items.len();
+    // An applied empty batch is a decision about the Vault, not a change to it: no Item came in, so
+    // no audit row and no event may claim one did.
+    if imported_count > 0 {
+        let metadata = json!({ "reason": "bulk_import", "importedCount": imported_count });
+        insert_sync_event(
+            transaction,
+            SyncEventType::ItemsImported,
+            &input.vault_id,
+            Some(&input.vault_id),
+            user_id,
+        )
+        .await?;
+        insert_bulk_import_audit_event(
+            &mut **transaction,
+            "vault_updated",
+            &input.vault_id,
+            user_id,
+            metadata,
+        )
+        .await?;
+    }
+    Ok(Decision::Applied(json!({
+        "vaultId": input.vault_id,
+        "importedCount": imported_count,
+    })))
+}
+
+/// Applies one Item update inside the caller's Operation transaction, or proves why it cannot.
+///
+/// Every refusal on this path is a terminal semantic rejection, never a transport error: the
+/// request was well formed and authenticated, and the Server decided. Only a database failure
+/// leaves through `Err`, and that rolls the whole Operation back without retaining anything.
+pub(crate) async fn apply_update_item(
+    transaction: &mut Transaction<'_, Postgres>,
+    user_id: &str,
+    input: UpdateItemEffectInput,
+) -> Result<ItemEffect, AppError> {
+    // A field that is left out keeps its stored value.
+    if !is_storable_ciphertext(
+        input.encrypted_data.as_deref().unwrap_or("kept"),
+        input.ciphertext_limit,
+        [
+            input.encryption_iv.as_deref().unwrap_or("kept"),
+            input.encryption_algorithm.as_deref().unwrap_or("kept"),
+        ],
+    ) {
+        return Ok(ItemEffect::rejected(
+            OperationRejectionCode::InvalidCiphertext,
+        ));
+    }
+    let Some(existing_item) = find_item_row(&mut **transaction, &input.item_id, user_id).await?
+    else {
+        return Ok(ItemEffect::rejected(OperationRejectionCode::ItemNotFound));
+    };
+    let refused = if existing_item.vault_id == input.vault_id {
+        sealed_write_rejection(
+            transaction,
+            &input.vault_id,
+            user_id,
+            input.vault_key_version,
+        )
+        .await?
+    } else {
+        // The Item is in another Vault by now. That is a change like any other.
+        writable_vault_rejection(
+            &mut **transaction,
+            &existing_item.vault_id,
+            user_id,
+            OperationRejectionCode::VaultAccessDenied,
+            OperationRejectionCode::VaultReadOnly,
+        )
+        .await?
+        .or(Some(OperationRejectionCode::ItemVersionConflict))
+    };
+    if let Some(code) = refused {
+        return Ok(ItemEffect::rejected_by(&existing_item.vault_id, code));
+    }
+
     let updates_ciphertext = input.encrypted_data.is_some()
         || input.encryption_iv.is_some()
         || input.encryption_algorithm.is_some();
-
-    let mut transaction = pool
-        .begin()
-        .await
-        .map_err(|error| database_error(error, "Failed to start item update transaction"))?;
     let new_version = query_scalar::<_, i32>(
 		"UPDATE item SET encrypted_data = COALESCE($1, encrypted_data), encryption_iv = COALESCE($2, encryption_iv), encryption_algorithm = COALESCE($3, encryption_algorithm), version = version + 1, encryption_version = CASE WHEN $4 THEN version + 1 ELSE encryption_version END, encrypted_by_user_id = CASE WHEN $4 THEN $5 ELSE encrypted_by_user_id END, last_modified_by = $5, updated_at = $6 WHERE id = $7 AND version = $8 RETURNING version",
 	)
@@ -492,93 +340,133 @@ pub(crate) async fn update_vault_item(
 	.bind(user_id)
 	.bind(OffsetDateTime::now_utc())
 	.bind(&input.item_id)
-	.bind(expected_version)
-	.fetch_optional(&mut *transaction)
+	.bind(input.expected_version)
+	.fetch_optional(&mut **transaction)
 	.await
-	.map_err(|error| database_error(error, "Failed to update item"))?
-    .ok_or_else(item_version_conflict)?;
-    insert_item_sync_event(
-        &mut *transaction,
+	.map_err(|error| database_error(error, "Failed to update item"))?;
+    let Some(new_version) = new_version else {
+        return Ok(ItemEffect::rejected_by(
+            &existing_item.vault_id,
+            OperationRejectionCode::ItemVersionConflict,
+        ));
+    };
+    insert_sync_event(
+        transaction,
         SyncEventType::ItemUpdated,
         &input.item_id,
-        &existing_item.vault_id,
+        Some(&existing_item.vault_id),
         user_id,
-        input.client_id.as_deref(),
-        new_version,
     )
     .await?;
-    transaction
-        .commit()
-        .await
-        .map_err(|error| database_error(error, "Failed to commit item update"))?;
 
-    Ok(UpdateItemResponse {
-        success: true,
+    Ok(ItemEffect::Applied {
+        item_id: input.item_id,
         version: new_version,
     })
 }
 
-fn item_version_conflict() -> AppError {
-    AppError::conflict("Item has been modified by another client")
+/// The Vault-level refusal that stops a write, if there is one.
+async fn writable_vault_rejection<'e>(
+    executor: impl sqlx::Executor<'e, Database = Postgres>,
+    vault_id: &str,
+    user_id: &str,
+    denied: OperationRejectionCode,
+    read_only: OperationRejectionCode,
+) -> Result<Option<OperationRejectionCode>, AppError> {
+    Ok(
+        match find_vault_access(executor, vault_id, user_id).await? {
+            None => Some(denied),
+            Some(access) if !access.role.can_write() => Some(read_only),
+            Some(_) => None,
+        },
+    )
 }
 
-pub(crate) async fn toggle_vault_favorite(
-    pool: &PgPool,
+/// The same for a write that carries ciphertext: first the access, then the key it is sealed under.
+async fn sealed_write_rejection(
+    transaction: &mut Transaction<'_, Postgres>,
+    vault_id: &str,
     user_id: &str,
-    input: ToggleFavoriteInput,
-) -> Result<SuccessResponse, AppError> {
-    let existing_item = load_item_row(pool, &input.item_id).await?;
-    let access = load_vault_access(pool, &existing_item.vault_id, user_id).await?;
-    assert_item_write_access(access.role, "Access denied")?;
-
-    let expected_version = input.expected_version.unwrap_or(existing_item.version);
-    let mut transaction = pool
-        .begin()
-        .await
-        .map_err(|error| database_error(error, "Failed to start favorite update transaction"))?;
-    let new_version = query_scalar::<_, i32>(
-        "UPDATE item SET favorite = $1, version = version + 1, updated_at = $2 WHERE id = $3 AND version = $4 RETURNING version",
-    )
-        .bind(input.favorite)
-        .bind(OffsetDateTime::now_utc())
-        .bind(&input.item_id)
-        .bind(expected_version)
-        .fetch_optional(&mut *transaction)
-        .await
-        .map_err(|error| database_error(error, "Failed to update favorite state"))?
-        .ok_or_else(item_version_conflict)?;
-    insert_item_sync_event(
-        &mut *transaction,
-        SyncEventType::ItemUpdated,
-        &input.item_id,
-        &existing_item.vault_id,
+    key_version: i32,
+) -> Result<Option<OperationRejectionCode>, AppError> {
+    let refused = writable_vault_rejection(
+        &mut **transaction,
+        vault_id,
         user_id,
-        input.client_id.as_deref(),
-        new_version,
+        OperationRejectionCode::VaultAccessDenied,
+        OperationRejectionCode::VaultReadOnly,
     )
     .await?;
-    transaction
-        .commit()
-        .await
-        .map_err(|error| database_error(error, "Failed to commit favorite update"))?;
-
-    Ok(SuccessResponse { success: true })
+    if refused.is_some() || is_current_vault_key(transaction, vault_id, key_version).await? {
+        return Ok(refused);
+    }
+    Ok(Some(OperationRejectionCode::VaultKeySuperseded))
 }
 
-pub(crate) async fn delete_vault_item(
-    pool: &PgPool,
+/// Stars an Item for one User. Whoever may read it may do this. It changes nothing about the Item, so
+/// it has no version to expect, and only the devices of this User hear of it.
+pub(crate) async fn apply_set_item_favorite(
+    transaction: &mut Transaction<'_, Postgres>,
     user_id: &str,
-    input: ItemClientInput,
-) -> Result<SuccessResponse, AppError> {
-    let existing_item = load_item_row(pool, &input.item_id).await?;
-    let access = load_vault_access(pool, &existing_item.vault_id, user_id).await?;
-    assert_item_write_access(access.role, "Access denied")?;
-    let expected_version = input.expected_version.unwrap_or(existing_item.version);
-
-    let mut transaction = pool
-        .begin()
+    input: FavoriteItemEffectInput,
+) -> Result<ItemEffect, AppError> {
+    let Some(item) = find_item_row(&mut **transaction, &input.item_id, user_id).await? else {
+        return Ok(ItemEffect::rejected(OperationRejectionCode::ItemNotFound));
+    };
+    let access = find_vault_access(&mut **transaction, &item.vault_id, user_id).await?;
+    if access.is_none() {
+        return Ok(ItemEffect::rejected_by(
+            &item.vault_id,
+            OperationRejectionCode::VaultAccessDenied,
+        ));
+    }
+    let change = if input.favorite {
+        "INSERT INTO item_favorite (user_id, item_id) VALUES ($1, $2) ON CONFLICT DO NOTHING"
+    } else {
+        "DELETE FROM item_favorite WHERE user_id = $1 AND item_id = $2"
+    };
+    query(change)
+        .bind(user_id)
+        .bind(&item.id)
+        .execute(&mut **transaction)
         .await
-        .map_err(|error| database_error(error, "Failed to start item delete transaction"))?;
+        .map_err(|error| database_error(error, "Failed to change a Favorite"))?;
+    insert_sync_event(
+        transaction,
+        SyncEventType::ItemFavoriteUpdated,
+        &item.id,
+        Some(&item.vault_id),
+        user_id,
+    )
+    .await?;
+    Ok(ItemEffect::Applied {
+        item_id: item.id,
+        version: item.version,
+    })
+}
+
+/// Moves one Item to the Trash inside the caller's Operation transaction, or proves why it cannot.
+pub(crate) async fn apply_trash_item(
+    transaction: &mut Transaction<'_, Postgres>,
+    user_id: &str,
+    input: ItemEffectInput,
+) -> Result<ItemEffect, AppError> {
+    let Some(existing_item) = find_item_row(&mut **transaction, &input.item_id, user_id).await?
+    else {
+        return Ok(ItemEffect::rejected(OperationRejectionCode::ItemNotFound));
+    };
+    if let Some(code) = writable_vault_rejection(
+        &mut **transaction,
+        &existing_item.vault_id,
+        user_id,
+        OperationRejectionCode::VaultAccessDenied,
+        OperationRejectionCode::VaultReadOnly,
+    )
+    .await?
+    {
+        return Ok(ItemEffect::rejected_by(&existing_item.vault_id, code));
+    }
+
     let new_version = query_scalar::<_, i32>(
         "UPDATE item SET deleted_at = $1, version = version + 1, last_modified_by = $2, updated_at = $3 WHERE id = $4 AND version = $5 RETURNING version",
     )
@@ -586,306 +474,393 @@ pub(crate) async fn delete_vault_item(
         .bind(user_id)
         .bind(OffsetDateTime::now_utc())
         .bind(&input.item_id)
-        .bind(expected_version)
-        .fetch_optional(&mut *transaction)
+        .bind(input.expected_version)
+        .fetch_optional(&mut **transaction)
         .await
-        .map_err(|error| database_error(error, "Failed to delete item"))?
-        .ok_or_else(item_version_conflict)?;
-    insert_item_sync_event(
-        &mut *transaction,
+        .map_err(|error| database_error(error, "Failed to delete item"))?;
+    let Some(new_version) = new_version else {
+        return Ok(ItemEffect::rejected_by(
+            &existing_item.vault_id,
+            OperationRejectionCode::ItemVersionConflict,
+        ));
+    };
+    insert_sync_event(
+        transaction,
         SyncEventType::ItemDeleted,
         &input.item_id,
-        &existing_item.vault_id,
+        Some(&existing_item.vault_id),
         user_id,
-        input.client_id.as_deref(),
-        new_version,
     )
     .await?;
     insert_item_audit_log(
-        &mut *transaction,
+        &mut **transaction,
         "item_deleted",
         &input.item_id,
         user_id,
-        Some(json!({ "vaultId": existing_item.vault_id, "version": new_version })),
+        &existing_item.vault_id,
+        json!({ "version": new_version }),
     )
     .await?;
-    transaction
-        .commit()
-        .await
-        .map_err(|error| database_error(error, "Failed to commit item delete"))?;
 
-    Ok(SuccessResponse { success: true })
-}
-
-pub(crate) async fn list_deleted_vault_items_page(
-    pool: &PgPool,
-    user_id: &str,
-    input: VaultIdInput,
-    cursor: Option<(OffsetDateTime, String)>,
-    limit: i64,
-) -> Result<ByteBoundedPage<VaultItemResponse>, AppError> {
-    let _access = load_vault_access(pool, &input.vault_id, user_id).await?;
-    let cursor_timestamp = cursor.as_ref().map(|(timestamp, _)| *timestamp);
-    let cursor_id = cursor.as_ref().map(|(_, id)| id.as_str());
-    let weights = query_as::<_, ItemPageWeight>(
-        r#"WITH candidates AS (
-            SELECT i.id,
-                   ROW_NUMBER() OVER (ORDER BY i.deleted_at DESC, i.id DESC)::bigint AS position,
-                   (16384 + octet_length(i.id) + octet_length(i.vault_id) + octet_length(i.category::text)
-                    + octet_length(i.encrypted_data) + octet_length(i.encryption_iv)
-                    + octet_length(i.encryption_algorithm) + octet_length(i.last_modified_by))::bigint AS estimated_bytes
-            FROM item i
-            WHERE i.vault_id = $1 AND i.deleted_at IS NOT NULL
-              AND ($2::timestamptz IS NULL OR (i.deleted_at, i.id) < ($2, $3))
-            ORDER BY i.deleted_at DESC, i.id DESC
-            LIMIT $4
-        ), weighted AS (
-            SELECT id, position, count(*) OVER ()::bigint AS candidate_count,
-                   sum(estimated_bytes) OVER (ORDER BY position)::bigint AS cumulative_bytes
-            FROM candidates
-        )
-        SELECT id, position, candidate_count, cumulative_bytes FROM weighted
-        WHERE cumulative_bytes <= $5 OR position = 1 ORDER BY position"#,
-    )
-    .bind(&input.vault_id)
-    .bind(cursor_timestamp)
-    .bind(cursor_id)
-    .bind(limit)
-    .bind(ITEM_PAGE_QUERY_BYTES)
-    .fetch_all(pool)
-    .await
-    .map_err(|error| database_error(error, "Failed to load deleted item page"))?;
-
-    let (item_ids, source_has_more) = bounded_page_ids(
-        weights,
-        ITEM_PAGE_QUERY_BYTES,
-        "A single item exceeds the response page byte budget.",
-    )?;
-    if item_ids.is_empty() {
-        return Ok(ByteBoundedPage {
-            values: Vec::new(),
-            has_more: false,
-        });
-    }
-    let item_rows = query_as::<_, DbBootstrapItemRow>(&format!(
-        "SELECT {BOOTSTRAP_ITEM_COLUMNS} FROM item WHERE id = ANY($1) ORDER BY array_position($1::text[], id)"
-    ))
-    .bind(&item_ids)
-    .fetch_all(pool)
-    .await
-    .map_err(|error| database_error(error, "Failed to materialize bounded deleted vault item page"))?;
-
-    Ok(ByteBoundedPage {
-        values: item_rows.into_iter().map(map_item).collect(),
-        has_more: source_has_more,
+    Ok(ItemEffect::Applied {
+        item_id: input.item_id,
+        version: new_version,
     })
 }
 
-pub(crate) async fn restore_vault_item(
-    pool: &PgPool,
+/// Restores one trashed Item inside the caller's Operation transaction, or proves why it cannot.
+pub(crate) async fn apply_restore_item(
+    transaction: &mut Transaction<'_, Postgres>,
     user_id: &str,
-    input: ItemClientInput,
-) -> Result<SuccessResponse, AppError> {
-    let existing_item = load_item_row(pool, &input.item_id).await?;
-    if existing_item.deleted_at.is_none() {
-        return Err(AppError::bad_request("Item is not deleted"));
+    input: ItemEffectInput,
+) -> Result<ItemEffect, AppError> {
+    let Some(existing_item) = find_item_row(&mut **transaction, &input.item_id, user_id).await?
+    else {
+        return Ok(ItemEffect::rejected(OperationRejectionCode::ItemNotFound));
+    };
+    if let Some(code) = writable_vault_rejection(
+        &mut **transaction,
+        &existing_item.vault_id,
+        user_id,
+        OperationRejectionCode::VaultAccessDenied,
+        OperationRejectionCode::VaultReadOnly,
+    )
+    .await?
+    {
+        return Ok(ItemEffect::rejected_by(&existing_item.vault_id, code));
     }
-    let access = load_vault_access(pool, &existing_item.vault_id, user_id).await?;
-    assert_item_write_access(access.role, "Access denied")?;
-    let expected_version = input.expected_version.unwrap_or(existing_item.version);
+    if existing_item.deleted_at.is_none() {
+        return Ok(ItemEffect::rejected_by(
+            &existing_item.vault_id,
+            OperationRejectionCode::ItemNotTrashed,
+        ));
+    }
 
-    let mut transaction = pool
-        .begin()
-        .await
-        .map_err(|error| database_error(error, "Failed to start item restore transaction"))?;
     let new_version = query_scalar::<_, i32>(
         "UPDATE item SET deleted_at = NULL, version = version + 1, last_modified_by = $1, updated_at = $2 WHERE id = $3 AND version = $4 RETURNING version",
     )
     .bind(user_id)
     .bind(OffsetDateTime::now_utc())
     .bind(&input.item_id)
-    .bind(expected_version)
-    .fetch_optional(&mut *transaction)
+    .bind(input.expected_version)
+    .fetch_optional(&mut **transaction)
     .await
-    .map_err(|error| database_error(error, "Failed to restore item"))?
-    .ok_or_else(item_version_conflict)?;
-    insert_item_sync_event(
-        &mut *transaction,
+    .map_err(|error| database_error(error, "Failed to restore item"))?;
+    let Some(new_version) = new_version else {
+        return Ok(ItemEffect::rejected_by(
+            &existing_item.vault_id,
+            OperationRejectionCode::ItemVersionConflict,
+        ));
+    };
+    insert_sync_event(
+        transaction,
         SyncEventType::ItemRestored,
         &input.item_id,
-        &existing_item.vault_id,
+        Some(&existing_item.vault_id),
         user_id,
-        input.client_id.as_deref(),
-        new_version,
     )
     .await?;
     insert_item_audit_log(
-        &mut *transaction,
+        &mut **transaction,
         "item_restored",
         &input.item_id,
         user_id,
-        Some(json!({ "vaultId": existing_item.vault_id, "version": new_version })),
+        &existing_item.vault_id,
+        json!({ "version": new_version }),
     )
     .await?;
-    transaction
-        .commit()
-        .await
-        .map_err(|error| database_error(error, "Failed to commit item restore"))?;
 
-    Ok(SuccessResponse { success: true })
-}
-
-pub(crate) async fn move_vault_item(
-    pool: &PgPool,
-    user_id: &str,
-    input: MoveItemInput,
-) -> Result<UpdateItemResponse, AppError> {
-    let existing_item = load_item_row(pool, &input.item_id).await?;
-    if existing_item.vault_id != input.source_vault_id {
-        return Err(AppError::bad_request(
-            "Item does not belong to the source vault",
-        ));
-    }
-    if existing_item.deleted_at.is_some() {
-        return Err(AppError::bad_request(
-            "Cannot move items that are in trash. Restore first.",
-        ));
-    }
-    let source_access = load_vault_access(pool, &input.source_vault_id, user_id).await?;
-    assert_item_write_access(
-        source_access.role,
-        "Cannot move items from a read-only vault",
-    )?;
-    let target_access = load_vault_access(pool, &input.target_vault_id, user_id).await?;
-    assert_item_write_access(target_access.role, "Cannot move items to a read-only vault")?;
-    let expected_version = input.expected_version.unwrap_or(existing_item.version);
-
-    let mut transaction = pool
-        .begin()
-        .await
-        .map_err(|error| database_error(error, "Failed to start item move transaction"))?;
-    let new_version = query_scalar::<_, i32>(
-		"UPDATE item SET vault_id = $1, encrypted_data = $2, encryption_iv = $3, encryption_algorithm = $4, version = version + 1, encryption_version = version + 1, encrypted_by_user_id = $5, last_modified_by = $5, updated_at = $6 WHERE id = $7 AND version = $8 RETURNING version",
-	)
-	.bind(&input.target_vault_id)
-	.bind(&input.encrypted_data)
-	.bind(&input.encryption_iv)
-	.bind(&input.encryption_algorithm)
-	.bind(user_id)
-	.bind(OffsetDateTime::now_utc())
-	.bind(&input.item_id)
-	.bind(expected_version)
-	.fetch_optional(&mut *transaction)
-	.await
-	.map_err(|error| database_error(error, "Failed to move item"))?
-    .ok_or_else(item_version_conflict)?;
-    insert_item_sync_event_with_metadata(
-        &mut transaction,
-        SyncEventType::ItemMoved,
-        &input.item_id,
-        &input.target_vault_id,
-        user_id,
-        input.client_id.as_deref(),
-        new_version,
-        json!({ "sourceVaultId": input.source_vault_id }),
-    )
-    .await?;
-    insert_item_audit_log(
-        &mut *transaction,
-        "item_moved",
-        &input.item_id,
-        user_id,
-        Some(json!({
-            "sourceVaultId": input.source_vault_id,
-            "targetVaultId": input.target_vault_id,
-            "version": new_version,
-        })),
-    )
-    .await?;
-    transaction
-        .commit()
-        .await
-        .map_err(|error| database_error(error, "Failed to commit item move"))?;
-
-    Ok(UpdateItemResponse {
-        success: true,
+    Ok(ItemEffect::Applied {
+        item_id: input.item_id,
         version: new_version,
     })
 }
 
-pub(crate) async fn permanently_delete_vault_item(
-    pool: &PgPool,
+/// Moves one Item and its files between Vaults inside the caller's Operation transaction, or proves
+/// why it cannot.
+///
+/// The stored files stay where they are. Only the wrapped file key, the name and the content type
+/// are encrypted for the target Vault, so the request carries them for the exact set of files. Files
+/// that were added, removed or changed since then are a conflict, and the client seals a new request.
+///
+/// A move is the one Item Operation with two Vaults, so the destination keeps its own refusals.
+/// Collapsing them into the source codes would tell a client to look at the wrong Vault.
+pub(crate) async fn apply_move_item(
+    transaction: &mut Transaction<'_, Postgres>,
     user_id: &str,
-    input: ItemClientInput,
-) -> Result<SuccessResponse, AppError> {
-    let existing_item = load_item_row(pool, &input.item_id).await?;
+    input: MoveItemEffectInput,
+) -> Result<ItemEffect, AppError> {
+    crate::shared::transaction::acquire_item_attachment_writer_lock(
+        &mut **transaction,
+        &input.item_id,
+        "Failed to lock Item Attachment writer",
+    )
+    .await?;
+    if let Some((vault_id, code)) = move_rejection(transaction, user_id, &input).await? {
+        return Ok(ItemEffect::Rejected { vault_id, code });
+    }
+    let new_version = query_scalar::<_, i32>(
+        "UPDATE item SET vault_id = $1, in_vault_since = clock_timestamp(), encrypted_data = $2, encryption_iv = $3, encryption_algorithm = $4, version = version + 1, encryption_version = version + 1, encrypted_by_user_id = $5, last_modified_by = $5, updated_at = $6 WHERE id = $7 AND version = $8 RETURNING version",
+    )
+    .bind(&input.target_vault_id)
+    .bind(&input.encrypted_data)
+    .bind(&input.encryption_iv)
+    .bind(&input.encryption_algorithm)
+    .bind(user_id)
+    .bind(OffsetDateTime::now_utc())
+    .bind(&input.item_id)
+    .bind(input.expected_version)
+    .fetch_optional(&mut **transaction)
+    .await
+    .map_err(|error| database_error(error, "Failed to move item"))?;
+    let Some(new_version) = new_version else {
+        return Ok(ItemEffect::rejected_by(
+            &input.source_vault_id,
+            OperationRejectionCode::ItemVersionConflict,
+        ));
+    };
+    // Whoever is not in the target Vault could no longer end a link that they have made.
+    query("UPDATE share_link SET status = 'revoked', ended_at = now(), encrypted_item_data = NULL, encryption_iv = NULL WHERE item_id = $1 AND status = 'active' AND NOT EXISTS (SELECT 1 FROM vault_key WHERE vault_id = $2 AND user_id = share_link.created_by_id)")
+        .bind(&input.item_id)
+        .bind(&input.target_vault_id)
+        .execute(&mut **transaction)
+        .await
+        .map_err(|error| database_error(error, "Failed to end share links"))?;
+    // `blob_vault_id` and `storage_key` stay: the content remains encrypted for the first Vault.
+    for attachment in &input.attachments {
+        let updated = query(
+            "UPDATE item_attachment SET vault_id = $1, encrypted_attachment_key = $2, attachment_key_iv = $3, attachment_key_algorithm = $4, envelope_version = envelope_version + 1, encrypted_name = $5, encrypted_content_type = $6, encryption_iv = $7, encrypted_content_type_iv = $8, encryption_algorithm = $9 WHERE id = $10 AND item_id = $11 AND envelope_version = $12",
+        )
+        .bind(&input.target_vault_id)
+        .bind(&attachment.encrypted_attachment_key)
+        .bind(&attachment.attachment_key_iv)
+        .bind(&attachment.attachment_key_algorithm)
+        .bind(&attachment.encrypted_name)
+        .bind(&attachment.encrypted_content_type)
+        .bind(&attachment.encryption_iv)
+        .bind(&attachment.encrypted_content_type_iv)
+        .bind(&attachment.encryption_algorithm)
+        .bind(&attachment.attachment_id)
+        .bind(&input.item_id)
+        .bind(attachment.expected_envelope_version)
+        .execute(&mut **transaction)
+        .await
+        .map_err(|error| database_error(error, "Failed to move Attachment"))?;
+        if updated.rows_affected() != 1 {
+            return Err(AppError::internal("Locked Attachment changed during Move"));
+        }
+    }
+    // Members of only one of the two Vaults get only that Vault's events.
+    for vault_id in [&input.source_vault_id, &input.target_vault_id] {
+        insert_sync_event(
+            transaction,
+            SyncEventType::ItemMoved,
+            &input.item_id,
+            Some(vault_id),
+            user_id,
+        )
+        .await?;
+    }
+    // Neither its log nor its members learn which other Vault it was. The Team hears where an Item came to,
+    // and that one is gone if it went to a personal Vault.
+    let logged_for: String = query_scalar(
+        "SELECT CASE WHEN team_id IS NULL THEN $2 ELSE id END FROM vault WHERE id = $1",
+    )
+    .bind(&input.target_vault_id)
+    .bind(&input.source_vault_id)
+    .fetch_one(&mut **transaction)
+    .await
+    .map_err(|error| database_error(error, "Failed to load the Vault of a Move"))?;
+    insert_item_audit_log(
+        &mut **transaction,
+        "item_moved",
+        &input.item_id,
+        user_id,
+        &logged_for,
+        json!({ "version": new_version }),
+    )
+    .await?;
+
+    Ok(ItemEffect::Applied {
+        item_id: input.item_id,
+        version: new_version,
+    })
+}
+
+fn is_storable_move(input: &MoveItemEffectInput) -> bool {
+    is_storable_ciphertext(
+        &input.encrypted_data,
+        input.ciphertext_limit,
+        [&input.encryption_iv, &input.encryption_algorithm],
+    ) && input.attachments.iter().all(|file| {
+        [
+            (
+                &file.encrypted_attachment_key,
+                &file.attachment_key_iv,
+                &file.attachment_key_algorithm,
+                ENCRYPTED_VAULT_KEY_MAX_BYTES,
+            ),
+            (
+                &file.encrypted_name,
+                &file.encryption_iv,
+                &file.encryption_algorithm,
+                FILE_NAME_CIPHERTEXT_MAX_BYTES,
+            ),
+            (
+                &file.encrypted_content_type,
+                &file.encrypted_content_type_iv,
+                &file.encryption_algorithm,
+                FILE_NAME_CIPHERTEXT_MAX_BYTES,
+            ),
+        ]
+        .into_iter()
+        .all(|(data, iv, algorithm, limit)| is_storable_ciphertext(data, limit, [iv, algorithm]))
+    })
+}
+
+/// Why this Move cannot happen, and the Vault that refused it. Only the Item version is left for
+/// the update itself to check.
+async fn move_rejection(
+    transaction: &mut Transaction<'_, Postgres>,
+    user_id: &str,
+    input: &MoveItemEffectInput,
+) -> Result<Option<(Option<String>, OperationRejectionCode)>, AppError> {
+    if !is_storable_move(input) {
+        return Ok(Some((None, OperationRejectionCode::InvalidCiphertext)));
+    }
+    let Some(item) = find_item_row(&mut **transaction, &input.item_id, user_id).await? else {
+        return Ok(Some((None, OperationRejectionCode::ItemNotFound)));
+    };
+    if let Some(code) = writable_vault_rejection(
+        &mut **transaction,
+        &item.vault_id,
+        user_id,
+        OperationRejectionCode::VaultAccessDenied,
+        OperationRejectionCode::VaultReadOnly,
+    )
+    .await?
+    {
+        return Ok(Some((Some(item.vault_id), code)));
+    }
+    if item.vault_id != input.source_vault_id {
+        let code = OperationRejectionCode::SourceVaultMismatch;
+        return Ok(Some((Some(item.vault_id), code)));
+    }
+    if item.deleted_at.is_some() {
+        let code = OperationRejectionCode::ItemTrashed;
+        return Ok(Some((Some(item.vault_id), code)));
+    }
+    if let Some(code) = writable_vault_rejection(
+        &mut **transaction,
+        &input.target_vault_id,
+        user_id,
+        OperationRejectionCode::TargetVaultAccessDenied,
+        OperationRejectionCode::TargetVaultReadOnly,
+    )
+    .await?
+    {
+        return Ok(Some((Some(input.target_vault_id.clone()), code)));
+    }
+    if !is_current_vault_key(
+        transaction,
+        &input.target_vault_id,
+        input.target_vault_key_version,
+    )
+    .await?
+    {
+        let code = OperationRejectionCode::VaultKeySuperseded;
+        return Ok(Some((Some(input.target_vault_id.clone()), code)));
+    }
+
+    let current = query_as::<_, (String, i32)>(
+        "SELECT id, envelope_version FROM item_attachment WHERE item_id = $1 ORDER BY id FOR UPDATE",
+    )
+    .bind(&input.item_id)
+    .fetch_all(&mut **transaction)
+    .await
+    .map_err(|error| database_error(error, "Failed to lock Move Attachments"))?;
+    let mut expected = input
+        .attachments
+        .iter()
+        .map(|attachment| {
+            (
+                attachment.attachment_id.clone(),
+                attachment.expected_envelope_version,
+            )
+        })
+        .collect::<Vec<_>>();
+    expected.sort();
+    if current != expected {
+        let code = OperationRejectionCode::AttachmentStateConflict;
+        return Ok(Some((Some(input.source_vault_id.clone()), code)));
+    }
+    Ok(None)
+}
+
+/// Deletes one trashed Item forever inside the caller's Operation transaction, or proves why it cannot.
+pub(crate) async fn apply_permanently_delete_item(
+    transaction: &mut Transaction<'_, Postgres>,
+    user_id: &str,
+    input: ItemEffectInput,
+) -> Result<ItemEffect, AppError> {
+    let Some(existing_item) = find_item_row(&mut **transaction, &input.item_id, user_id).await?
+    else {
+        return Ok(ItemEffect::rejected(OperationRejectionCode::ItemNotFound));
+    };
+    if let Some(code) = writable_vault_rejection(
+        &mut **transaction,
+        &existing_item.vault_id,
+        user_id,
+        OperationRejectionCode::VaultAccessDenied,
+        OperationRejectionCode::VaultReadOnly,
+    )
+    .await?
+    {
+        return Ok(ItemEffect::rejected_by(&existing_item.vault_id, code));
+    }
     if existing_item.deleted_at.is_none() {
-        return Err(AppError::bad_request(
-            "Can only permanently delete items in trash",
+        return Ok(ItemEffect::rejected_by(
+            &existing_item.vault_id,
+            OperationRejectionCode::ItemNotTrashed,
         ));
     }
-    let access = load_vault_access(pool, &existing_item.vault_id, user_id).await?;
-    assert_item_write_access(access.role, "Access denied")?;
-    let expected_version = input.expected_version.unwrap_or(existing_item.version);
 
-    let mut transaction = pool
-        .begin()
-        .await
-        .map_err(|error| database_error(error, "Failed to start permanent delete transaction"))?;
     let deleted_version = query_scalar::<_, i32>(
         "DELETE FROM item WHERE id = $1 AND version = $2 RETURNING version + 1",
     )
     .bind(&input.item_id)
-    .bind(expected_version)
-    .fetch_optional(&mut *transaction)
+    .bind(input.expected_version)
+    .fetch_optional(&mut **transaction)
     .await
-    .map_err(|error| database_error(error, "Failed to permanently delete item"))?
-    .ok_or_else(item_version_conflict)?;
-    insert_item_sync_event(
-        &mut *transaction,
+    .map_err(|error| database_error(error, "Failed to permanently delete item"))?;
+    let Some(deleted_version) = deleted_version else {
+        return Ok(ItemEffect::rejected_by(
+            &existing_item.vault_id,
+            OperationRejectionCode::ItemVersionConflict,
+        ));
+    };
+    insert_sync_event(
+        transaction,
         SyncEventType::ItemPermanentlyDeleted,
         &input.item_id,
-        &existing_item.vault_id,
+        Some(&existing_item.vault_id),
         user_id,
-        input.client_id.as_deref(),
-        deleted_version,
     )
     .await?;
     insert_item_audit_log(
-        &mut *transaction,
+        &mut **transaction,
         "item_permanently_deleted",
         &input.item_id,
         user_id,
-        Some(json!({ "vaultId": existing_item.vault_id, "version": deleted_version })),
+        &existing_item.vault_id,
+        json!({ "version": deleted_version }),
     )
     .await?;
-    transaction
-        .commit()
-        .await
-        .map_err(|error| database_error(error, "Failed to commit permanent delete"))?;
 
-    Ok(SuccessResponse { success: true })
-}
-
-async fn insert_bulk_import_sync_event(
-    transaction: &mut Transaction<'_, Postgres>,
-    vault_id: &str,
-    user_id: &str,
-    client_id: Option<&str>,
-    metadata: serde_json::Value,
-) -> Result<(), AppError> {
-    insert_sync_event(
-        &mut **transaction,
-        SyncEventType::VaultUpdated,
-        vault_id,
-        SyncEntityType::Vault,
-        vault_id,
-        user_id,
-        1,
-        client_id,
-        Some(&metadata.to_string()),
-    )
-    .await
+    Ok(ItemEffect::Applied {
+        item_id: input.item_id,
+        version: deleted_version,
+    })
 }
 
 async fn insert_bulk_import_audit_event<'e>(
@@ -895,9 +870,9 @@ async fn insert_bulk_import_audit_event<'e>(
     user_id: &str,
     metadata: serde_json::Value,
 ) -> Result<(), AppError> {
-    insert_audit_event(
+    insert_vault_audit_event(
         executor,
-        &generate_resource_id("audit"),
+        vault_id,
         user_id,
         action,
         "vault",
@@ -907,105 +882,23 @@ async fn insert_bulk_import_audit_event<'e>(
     .await
 }
 
-#[allow(clippy::too_many_arguments)]
-async fn insert_item_sync_event_with_metadata(
-    transaction: &mut Transaction<'_, Postgres>,
-    event_type: SyncEventType,
-    item_id: &str,
-    vault_id: &str,
-    user_id: &str,
-    client_id: Option<&str>,
-    version: i32,
-    metadata: serde_json::Value,
-) -> Result<(), AppError> {
-    insert_sync_event(
-        &mut **transaction,
-        event_type,
-        item_id,
-        SyncEntityType::Item,
-        vault_id,
-        user_id,
-        version,
-        client_id,
-        Some(&metadata.to_string()),
-    )
-    .await
-}
-
-async fn insert_item_audit_log<'e>(
+pub(crate) async fn insert_item_audit_log<'e>(
     executor: impl sqlx::Executor<'e, Database = Postgres>,
     action: &str,
     item_id: &str,
     user_id: &str,
-    metadata: Option<serde_json::Value>,
+    vault_id: &str,
+    mut details: serde_json::Value,
 ) -> Result<(), AppError> {
-    insert_audit_event(
+    details["vaultId"] = json!(vault_id);
+    insert_vault_audit_event(
         executor,
-        &generate_resource_id("audit"),
+        vault_id,
         user_id,
         action,
         "item",
         item_id,
-        metadata,
+        Some(details),
     )
     .await
-}
-
-fn map_item(item: DbBootstrapItemRow) -> VaultItemResponse {
-    VaultItemResponse::compose(item.into())
-}
-
-fn map_item_details(item: DbBootstrapItemRow) -> VaultItemDetailsResponse {
-    VaultItemDetailsResponse::compose(item.into(), Vec::new())
-}
-
-fn build_vault_summary_map(
-    object_storage: &dyn storage::ObjectStorage,
-    vaults: Vec<DbBootstrapVaultAccessRow>,
-) -> HashMap<String, VaultSummaryResponse> {
-    vaults
-        .into_iter()
-        .map(|vault| {
-            (
-                vault.vault_id.clone(),
-                VaultSummaryResponse {
-                    id: vault.vault_id,
-                    name: vault.vault_name,
-                    vault_type: vault.vault_type,
-                    icon: vault.vault_icon,
-                    image_url: vault
-                        .vault_image_key
-                        .as_deref()
-                        .and_then(|key| object_storage.public_url(key)),
-                    encrypted_vault_key: vault.encrypted_vault_key,
-                    role: vault.role,
-                },
-            )
-        })
-        .collect()
-}
-
-async fn load_user_vault_summaries(
-    pool: &PgPool,
-    user_id: &str,
-    vault_ids: &[String],
-) -> Result<Vec<DbBootstrapVaultAccessRow>, AppError> {
-    if vault_ids.is_empty() {
-        return Ok(Vec::new());
-    }
-    query_as::<_, DbBootstrapVaultAccessRow>(
-        "SELECT vk.vault_id, v.name AS vault_name, v.type::text AS vault_type, v.icon AS vault_icon, v.image_key AS vault_image_key, vk.encrypted_vault_key, vk.role::text AS role FROM vault_key vk INNER JOIN vault v ON vk.vault_id = v.id WHERE vk.user_id = $1 AND vk.vault_id = ANY($2)",
-    )
-    .bind(user_id)
-    .bind(vault_ids)
-    .fetch_all(pool)
-    .await
-    .map_err(|error| database_error(error, "Failed to load user vaults"))
-}
-
-fn distinct_item_vault_ids(items: &[DbBootstrapItemRow]) -> Vec<String> {
-    let mut vault_ids: Vec<String> = items.iter().map(|item| item.vault_id.clone()).collect();
-    vault_ids.sort_unstable();
-    vault_ids.dedup();
-    vault_ids
 }

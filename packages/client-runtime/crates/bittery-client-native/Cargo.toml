@@ -1,0 +1,39 @@
+[package]
+name = "bittery-client-native"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "What the Client Runtime needs from a native system: HTTP, SQLite and files"
+
+[features]
+# The bindings for the apps in Kotlin and Swift. Desktop links the crate without them.
+mobile = ["dep:uniffi", "bittery-client-core/mobile"]
+bindgen = ["mobile", "uniffi/cli"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi_bindgen.rs"
+required-features = ["bindgen"]
+
+[dependencies]
+async-trait.workspace = true
+bittery-client-core.workspace = true
+bittery-crypto-core.workspace = true
+bytes = "1"
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "stream"] }
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tempfile = "3"
+tokio = { workspace = true, features = ["fs", "io-util", "rt-multi-thread"] }
+tokio-util = { version = "0.7", features = ["io"] }
+uniffi = { version = "0.33", optional = true }
+zeroize.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["net"] }
+
+# In the versions that reqwest brings along.
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.22"
+rustls-platform-verifier = "0.7"

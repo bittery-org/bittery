@@ -1,13 +1,11 @@
 use super::{
-    bad_request_handler_error, enforce_window_limit, format_rfc3339, hash_normalized_email,
-    request_ip_key, validate_hex_string, AuthVaultKeyPage, AuthVaultKeyResponse, FinishLoginInput,
-    FinishLoginResponse, LoginKdfParamsResponse, LoginUserResponse, StartLoginInput,
-    StartLoginResponse, CURRENT_KDF_ALGORITHM, CURRENT_KDF_ITERATIONS, CURRENT_KDF_SCHEMA_VERSION,
+    enforce_window_limit, hash_normalized_email, request_ip_key, sign_in_log::record_failure,
+    validate_hex_string, AuthVaultKeyResponse, FinishLoginInput, FinishLoginResponse,
+    KdfParamsResponse, LoginAttemptResponse, LoginUserResponse, StartLoginInput,
+    CURRENT_KDF_ALGORITHM, CURRENT_KDF_ITERATIONS, CURRENT_KDF_SCHEMA_VERSION,
 };
-use bittery_crypto_core::{
-    normalize_email,
-    srp6a::{HashAlgorithm, PrimeGroup, SrpServer},
-};
+use crate::shared::format_timestamp;
+use bittery_crypto_core::{normalize_email, srp6a::SrpServer};
 use regex::Regex;
 use sha2::{Digest, Sha256};
 use sqlx::{query, query_as, FromRow, PgPool};
@@ -24,11 +22,15 @@ const FAKE_SRP_VERIFIER: &str = concat!(
 
 use crate::{
     db::enums::{VaultRole, VaultType},
-    domains::sessions::service::{now_utc, RequestMetadata},
+    db::pages::{page_ids, Page, PageWeight, PAGE_QUERY_BYTES},
+    domains::sessions::service::RequestMetadata,
     error::AppError,
     integrations::storage,
     shared::{
-        rate_limit::{self, generic_ip_limit, login_email_limit, login_ip_limit},
+        rate_limit::{
+            self, login_email_limit, login_ip_limit, login_start_limit,
+            LOGIN_EMAIL_EVERYWHERE_LIMIT,
+        },
         transaction::database_error,
     },
     AppState,
@@ -56,14 +58,14 @@ pub(super) fn validate_login_attempt_id(value: &str) -> Result<(), AppError> {
     if RE.is_match(value) {
         Ok(())
     } else {
-        Err(bad_request_handler_error("Invalid login attempt ID"))
+        Err(AppError::bad_request("Invalid login attempt ID"))
     }
 }
 pub(crate) async fn start_login(
     app_state: &AppState,
     request: &RequestMetadata,
     input: StartLoginInput,
-) -> Result<StartLoginResponse, AppError> {
+) -> Result<LoginAttemptResponse, AppError> {
     validate_hex_string(&input.client_public_key, "Invalid client public key")?;
     let pool = &app_state.db_pool;
     let normalized_email = normalize_email(&input.email);
@@ -72,21 +74,14 @@ pub(crate) async fn start_login(
     let limiter = app_state.rate_limiter.as_ref();
     enforce_window_limit(
         limiter,
-        rate_limit::SCOPE_LOGIN_IP,
+        rate_limit::SCOPE_LOGIN_START_IP,
         &request_ip_key(request),
-        login_ip_limit(&app_state.config.rate_limit),
-    )
-    .await?;
-    enforce_window_limit(
-        limiter,
-        rate_limit::SCOPE_LOGIN_EMAIL,
-        &normalized_email_hash,
-        login_email_limit(&app_state.config.rate_limit),
+        login_start_limit(&app_state.config.rate_limit),
     )
     .await?;
 
-    let server = SrpServer::new(HashAlgorithm::Sha256, PrimeGroup::G4096);
-    let now = now_utc();
+    let server = SrpServer::default();
+    let now = OffsetDateTime::now_utc();
 
     query("DELETE FROM login_attempt WHERE expires_at <= $1")
         .bind(now)
@@ -135,20 +130,20 @@ pub(crate) async fn start_login(
     // real account uses the same profile as this decoy. Do not introduce a
     // second stored profile without redesigning enumeration-resistant decoys.
     let kdf_params = match user.as_ref() {
-        Some(existing) => LoginKdfParamsResponse {
+        Some(existing) => KdfParamsResponse {
             schema_version: u32::try_from(existing.kdf_schema_version)
                 .map_err(|_| AppError::internal("Stored KDF profile violates server policy"))?,
             algorithm: existing.kdf_algorithm.clone(),
             iterations: u32::try_from(existing.kdf_iterations)
                 .map_err(|_| AppError::internal("Stored KDF profile violates server policy"))?,
         },
-        None => LoginKdfParamsResponse {
+        None => KdfParamsResponse {
             schema_version: CURRENT_KDF_SCHEMA_VERSION,
             algorithm: CURRENT_KDF_ALGORITHM.to_string(),
             iterations: CURRENT_KDF_ITERATIONS,
         },
     };
-    Ok(StartLoginResponse {
+    Ok(LoginAttemptResponse {
         attempt_id,
         salt,
         server_public_key: ephemeral.public.clone(),
@@ -161,10 +156,60 @@ struct VerifiedLoginProof {
     server_proof: String,
 }
 
-async fn verify_login_proof_and_get_user(
-    pool: &PgPool,
+enum LoginProof {
+    Verified(Box<VerifiedLoginProof>),
+    /// `None` when the email address belongs to no Account.
+    Wrong {
+        user_id: Option<String>,
+    },
+}
+
+/// Counts a proof as refused before anybody looks at it, so that many at once do not get past a limit.
+/// Answers what to take back once it was right.
+async fn count_as_refused(
+    app_state: &AppState,
+    request: &RequestMetadata,
+    email_hash: &str,
+) -> Result<[(&'static str, String); 3], AppError> {
+    let config = &app_state.config.rate_limit;
+    let address = request_ip_key(request);
+    let email_from_here = format!("{email_hash}:{address}");
+    let counts = [
+        (rate_limit::SCOPE_LOGIN_IP, address),
+        (rate_limit::SCOPE_LOGIN_EMAIL_IP, email_from_here),
+        (rate_limit::SCOPE_LOGIN_EMAIL, email_hash.to_owned()),
+    ];
+    let limits = [
+        login_ip_limit(config),
+        login_email_limit(config),
+        LOGIN_EMAIL_EVERYWHERE_LIMIT,
+    ];
+    let limiter = app_state.rate_limiter.as_ref();
+    for (index, ((scope, key), limit)) in counts.iter().zip(limits).enumerate() {
+        let allowed = enforce_window_limit(limiter, scope, key, limit).await;
+        if allowed.is_err() {
+            // Nobody looks at this proof, so it is not refused either.
+            take_back(app_state, &counts[..index]).await?;
+            allowed?;
+        }
+    }
+    Ok(counts)
+}
+
+async fn take_back(app_state: &AppState, counts: &[(&str, String)]) -> Result<(), AppError> {
+    for (scope, key) in counts {
+        app_state.rate_limiter.take_back(scope, key).await?;
+    }
+    Ok(())
+}
+
+/// Without an Account it does the same work, so that nobody learns from the time whether there is one.
+async fn check_login_proof(
+    app_state: &AppState,
+    request: &RequestMetadata,
     input: &FinishLoginInput,
-) -> Result<VerifiedLoginProof, AppError> {
+) -> Result<LoginProof, AppError> {
+    let pool = &app_state.db_pool;
     validate_login_attempt_id(&input.attempt_id)?;
     validate_hex_string(&input.client_public_key, "Invalid client public key")?;
     validate_hex_string(&input.client_proof, "Invalid client proof")?;
@@ -177,50 +222,65 @@ async fn verify_login_proof_and_get_user(
 	.map_err(|error| database_error(error, "Failed to consume login attempt"))?
 	.ok_or_else(|| AppError::unauthorized("Invalid credentials"))?;
 
-    if attempt.expires_at <= now_utc() || attempt.client_public_key != input.client_public_key {
+    let counted = count_as_refused(app_state, request, &attempt.normalized_email_hash).await?;
+    if attempt.expires_at <= OffsetDateTime::now_utc()
+        || attempt.client_public_key != input.client_public_key
+    {
         return Err(AppError::unauthorized("Invalid credentials"));
     }
 
-    let Some(user_id) = attempt.user_id.as_deref() else {
-        return Err(AppError::unauthorized("Invalid credentials"));
-    };
     let user = query_as::<_, DbLoginUserRow>(
 		"SELECT u.id, u.email, u.name, u.secret_key_hint, u.srp_salt, u.srp_verifier, u.public_key, u.encrypted_private_key, u.kdf_algorithm, u.kdf_iterations, u.kdf_schema_version, t.name AS team_name, t.image_key AS team_image_key FROM \"user\" u LEFT JOIN team t ON u.team_id = t.id WHERE u.id = $1 LIMIT 1",
 	)
-	.bind(user_id)
+	.bind(&attempt.user_id)
 	.fetch_optional(pool)
 	.await
-	.map_err(|error| database_error(error, "Failed to load login account"))?
-	.ok_or_else(|| AppError::unauthorized("Invalid credentials"))?;
-
-    let server = SrpServer::new(HashAlgorithm::Sha256, PrimeGroup::G4096);
-    let session_result = server
-        .derive_session(
-            &attempt.server_ephemeral_secret,
-            &input.client_public_key,
-            &user.srp_salt,
-            "",
-            &user.srp_verifier,
-            &input.client_proof,
-        )
-        .map_err(|_| AppError::unauthorized("Invalid credentials"))?;
-
-    Ok(VerifiedLoginProof {
-        user,
-        server_proof: session_result.proof.clone(),
+	.map_err(|error| database_error(error, "Failed to load login account"))?;
+    let (salt, verifier) = match &user {
+        Some(user) => (user.srp_salt.clone(), user.srp_verifier.as_str()),
+        None => (
+            build_fake_login_salt(
+                &app_state.config.auth.jwt_secret,
+                &attempt.normalized_email_hash,
+            ),
+            FAKE_SRP_VERIFIER,
+        ),
+    };
+    let session = SrpServer::default().derive_session(
+        &attempt.server_ephemeral_secret,
+        &input.client_public_key,
+        &salt,
+        "",
+        verifier,
+        &input.client_proof,
+    );
+    if user.is_some() && session.is_ok() {
+        take_back(app_state, &counted).await?;
+    }
+    Ok(match (user, session) {
+        (Some(user), Ok(session)) => LoginProof::Verified(Box::new(VerifiedLoginProof {
+            user,
+            server_proof: session.proof.clone(),
+        })),
+        (user, _) => LoginProof::Wrong {
+            user_id: user.map(|user| user.id),
+        },
     })
 }
 
+/// Answers the verifier that the proof fits, for `require_current_verifier` where it takes effect.
 pub(crate) async fn verify_login_proof_for_user(
-    pool: &PgPool,
+    app_state: &AppState,
+    request: &RequestMetadata,
     expected_user_id: &str,
     input: &FinishLoginInput,
-) -> Result<(), AppError> {
-    let verified = verify_login_proof_and_get_user(pool, input).await?;
-    if verified.user.id != expected_user_id {
-        return Err(AppError::unauthorized("Invalid credentials"));
+) -> Result<String, AppError> {
+    match check_login_proof(app_state, request, input).await? {
+        LoginProof::Verified(verified) if verified.user.id == expected_user_id => {
+            Ok(verified.user.srp_verifier)
+        }
+        _ => Err(AppError::unauthorized("Invalid credentials")),
     }
-    Ok(())
 }
 
 pub(crate) async fn finish_login(
@@ -229,18 +289,24 @@ pub(crate) async fn finish_login(
     input: FinishLoginInput,
 ) -> Result<FinishLoginResponse, AppError> {
     let pool = &app_state.db_pool;
-    enforce_window_limit(
-        app_state.rate_limiter.as_ref(),
-        rate_limit::SCOPE_GENERIC_IP,
-        &request_ip_key(request),
-        generic_ip_limit(&app_state.config.rate_limit),
-    )
-    .await?;
-    let verified = verify_login_proof_and_get_user(pool, &input).await?;
+    let verified = match check_login_proof(app_state, request, &input).await? {
+        LoginProof::Verified(verified) => *verified,
+        LoginProof::Wrong { user_id } => {
+            record_failure(app_state, request, user_id, "sign_in_failed");
+            return Err(AppError::unauthorized("Invalid credentials"));
+        }
+    };
     let session = app_state
         .sessions
-        .create_session(&verified.user.id, request)
+        .create_session(
+            &verified.user.id,
+            &verified.user.srp_verifier,
+            request,
+            Some("sign_in"),
+        )
         .await?;
+    // It replaced the one that this tab or device had before.
+    app_state.notify_sessions_ended(&verified.user.id);
     let vault_keys = load_auth_vault_keys_page(
         pool,
         app_state.object_storage.as_ref(),
@@ -253,7 +319,7 @@ pub(crate) async fn finish_login(
     Ok(FinishLoginResponse {
         token: session.token,
         session_id: session.session_id,
-        expires_at: format_rfc3339(session.expires_at),
+        expires_at: format_timestamp(session.expires_at),
         server_proof: verified.server_proof,
         user: LoginUserResponse {
             id: verified.user.id,
@@ -278,55 +344,43 @@ pub(crate) async fn load_auth_vault_keys_page(
     user_id: &str,
     cursor: Option<(OffsetDateTime, String)>,
     limit: i64,
-) -> Result<AuthVaultKeyPage, AppError> {
-    const PAGE_BYTES: i64 = 4 * 1024 * 1024 - 16 * 1024;
+) -> Result<Page<AuthVaultKeyResponse>, AppError> {
     let cursor_timestamp = cursor.as_ref().map(|(timestamp, _)| *timestamp);
     let cursor_id = cursor.as_ref().map(|(_, id)| id.as_str());
-    let weights = query_as::<_, AuthVaultKeyPageWeight>(
+    let weights = query_as::<_, PageWeight>(
         r#"WITH candidates AS (
-            SELECT vk.vault_id,
+            SELECT vk.vault_id AS id,
                    ROW_NUMBER() OVER (ORDER BY v.created_at, vk.vault_id)::bigint AS position,
                    (8192 + octet_length(vk.vault_id) + octet_length(v.name)
                     + octet_length(v.type::text) + coalesce(octet_length(v.icon), 0)
                     + coalesce(octet_length(v.image_key), 0) + octet_length(vk.encrypted_vault_key)
                     + octet_length(vk.role::text))::bigint AS estimated_bytes
             FROM vault_key vk JOIN vault v ON v.id = vk.vault_id
-            WHERE vk.user_id = $1
+            WHERE vk.user_id = $1 AND stays_with(vk.user_id, vk.vault_id)
               AND ($2::timestamptz IS NULL OR (v.created_at, vk.vault_id) > ($2, $3))
             ORDER BY v.created_at, vk.vault_id LIMIT $4
         ), weighted AS (
-            SELECT vault_id, position, count(*) OVER ()::bigint AS candidate_count,
+            SELECT id, position, count(*) OVER ()::bigint AS candidate_count,
                    sum(estimated_bytes) OVER (ORDER BY position)::bigint AS cumulative_bytes
             FROM candidates
         )
-        SELECT vault_id, position, candidate_count, cumulative_bytes FROM weighted
+        SELECT id, position, candidate_count, cumulative_bytes FROM weighted
         WHERE cumulative_bytes <= $5 OR position = 1 ORDER BY position"#,
     )
     .bind(user_id)
     .bind(cursor_timestamp)
     .bind(cursor_id)
     .bind(limit)
-    .bind(PAGE_BYTES)
+    .bind(PAGE_QUERY_BYTES)
     .fetch_all(pool)
     .await
     .map_err(|error| database_error(error, "Failed to size vault key page"))?;
-    let Some(first) = weights.first() else {
-        return Ok(AuthVaultKeyPage {
-            items: Vec::new(),
-            has_more: false,
-        });
-    };
-    if first.cumulative_bytes > PAGE_BYTES {
-        return Err(AppError::payload_too_large(
-            "A single vault key exceeds the response page byte budget.",
-        ));
-    }
-    let has_more = weights
-        .last()
-        .is_some_and(|last| last.position < last.candidate_count);
-    let vault_ids: Vec<String> = weights.into_iter().map(|row| row.vault_id).collect();
+    let Page {
+        rows: vault_ids,
+        has_more,
+    } = page_ids(weights)?;
     let rows = query_as::<_, DbAuthVaultKeyRow>(
-        "SELECT vk.vault_id, v.name AS vault_name, v.type::text AS vault_type, v.icon AS vault_icon, v.image_key AS vault_image_key, vk.encrypted_vault_key, vk.role::text AS role, v.created_at FROM vault_key vk INNER JOIN vault v ON v.id = vk.vault_id WHERE vk.user_id = $1 AND vk.vault_id = ANY($2) ORDER BY array_position($2::text[], vk.vault_id)",
+        "SELECT vk.vault_id, v.name AS vault_name, v.type::text AS vault_type, v.icon AS vault_icon, v.image_key AS vault_image_key, vk.encrypted_vault_key, v.key_version, vk.role::text AS role, v.created_at FROM vault_key vk INNER JOIN vault v ON v.id = vk.vault_id WHERE vk.user_id = $1 AND vk.vault_id = ANY($2) ORDER BY array_position($2::text[], vk.vault_id)",
     )
     .bind(user_id)
     .bind(&vault_ids)
@@ -334,7 +388,7 @@ pub(crate) async fn load_auth_vault_keys_page(
     .await
     .map_err(|error| database_error(error, "Failed to load vault keys"))?;
 
-    let items = rows
+    let rows = rows
         .into_iter()
         .map(|row| AuthVaultKeyResponse {
             vault_id: row.vault_id,
@@ -346,11 +400,12 @@ pub(crate) async fn load_auth_vault_keys_page(
                 .as_deref()
                 .and_then(|key| object_storage.public_url(key)),
             encrypted_vault_key: row.encrypted_vault_key,
+            key_version: row.key_version,
             role: row.role,
             created_at: row.created_at,
         })
         .collect();
-    Ok(AuthVaultKeyPage { items, has_more })
+    Ok(Page { rows, has_more })
 }
 #[derive(Clone, Debug, FromRow)]
 struct DbAuthVaultKeyRow {
@@ -360,16 +415,9 @@ struct DbAuthVaultKeyRow {
     vault_icon: Option<String>,
     vault_image_key: Option<String>,
     encrypted_vault_key: String,
+    key_version: i32,
     role: VaultRole,
     created_at: OffsetDateTime,
-}
-
-#[derive(Clone, Debug, FromRow)]
-struct AuthVaultKeyPageWeight {
-    vault_id: String,
-    position: i64,
-    candidate_count: i64,
-    cumulative_bytes: i64,
 }
 
 #[allow(dead_code)]

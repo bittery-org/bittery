@@ -1,36 +1,36 @@
+FROM node:26-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS js-base
+
+RUN npm install -g pnpm@12.29.0
+
 # ============================================================
-# Stage 1: UniFFI WASM builder
+# Stage 1: WASM builder
 # ============================================================
-FROM node:24-bookworm AS wasm-builder
+# The version matches rust-toolchain.toml.
+FROM rust:1.100.1-trixie@sha256:d8efef4176c256ac3b3a94cb964ce570e37906df5a818b4e8a0993a886b5932f AS wasm-builder
 
-RUN apt-get update \
- && apt-get install -y --no-install-recommends build-essential curl \
- && rm -rf /var/lib/apt/lists/* \
- && curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
-
-ENV PATH="/root/.cargo/bin:${PATH}"
-
-RUN corepack enable && corepack prepare pnpm@10.18.3 --activate \
- && rustup target add wasm32-unknown-unknown
+COPY --from=js-base /usr/local/bin /usr/local/bin
+COPY --from=js-base /usr/local/lib/node_modules /usr/local/lib/node_modules
 
 WORKDIR /build
 
-# Copy the generator's locked dependency graph and Rust workspace.
+COPY rust-toolchain.toml ./
+RUN rustup toolchain install
+
+# Copy the locked tools of the build and the Rust workspaces.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-COPY patches patches
 COPY packages/crypto/wasm/package.json packages/crypto/wasm/package.json
 COPY packages/crypto/core packages/crypto/core
+COPY packages/client-runtime packages/client-runtime
 COPY packages/crypto/kdf-policy.json packages/crypto/kdf-policy.json
+COPY scripts/licenses.mjs scripts/licenses.mjs
 RUN pnpm install --frozen-lockfile --ignore-scripts --filter @bittery/crypto-wasm
 
-RUN packages/crypto/core/build-wasm.sh
+RUN CI=true packages/crypto/core/build-wasm.sh
 
 # ============================================================
 # Stage 2: JS builder — install deps and build Vite SPA
 # ============================================================
-FROM node:24-bookworm-slim AS js-builder
-
-RUN corepack enable && corepack prepare pnpm@10.18.3 --activate
+FROM js-base AS js-builder
 
 WORKDIR /app
 
@@ -50,12 +50,10 @@ RUN pnpm run i18n:check
 
 RUN pnpm run i18n:generate
 
-# Accept VITE_SERVER_URL from Railway build-time variables
-ARG VITE_SERVER_URL
-ENV VITE_SERVER_URL=$VITE_SERVER_URL
-
 # Build the web app (Vite inlines VITE_* env vars at build time)
 RUN cd apps/web && pnpm run build
+RUN node scripts/licenses.mjs web > apps/web/dist/client/licenses.txt
+RUN find apps/web/dist/client -type f \( -name '*.js' -o -name '*.css' -o -name '*.wasm' \) -exec gzip -9 -k {} +
 
 # Render nginx config with CSP hashes for inline bootstrap scripts.
 RUN node apps/web/scripts/render-nginx-config.mjs
@@ -63,13 +61,14 @@ RUN node apps/web/scripts/render-nginx-config.mjs
 # ============================================================
 # Stage 3: Runtime — nginx to serve static files
 # ============================================================
-FROM nginxinc/nginx-unprivileged:1.31-alpine
+FROM nginxinc/nginx-unprivileged:1.31-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
 
 # Remove default nginx config
 USER root
 RUN rm /etc/nginx/conf.d/default.conf
 
 COPY --from=js-builder --chown=101:101 /app/apps/web/.generated/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --chown=101:101 apps/web/nginx-headers.conf /etc/nginx/headers.conf
 COPY --from=js-builder --chown=101:101 /app/apps/web/dist/client /usr/share/nginx/html
 USER 101:101
 

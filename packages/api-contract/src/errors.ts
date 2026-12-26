@@ -1,8 +1,3 @@
-export interface ApiProblemFieldError {
-	pointer: string;
-	code: string;
-}
-
 export interface ApiProblem {
 	type: string;
 	title: string;
@@ -12,7 +7,6 @@ export interface ApiProblem {
 	instance?: string;
 	requestId?: string;
 	retryable?: boolean;
-	errors?: readonly ApiProblemFieldError[];
 }
 
 export class ApiError extends Error {
@@ -22,7 +16,6 @@ export class ApiError extends Error {
 	readonly requestId: string | null;
 	readonly retryable: boolean;
 	readonly retryAfterSeconds: number | null;
-	readonly errors: readonly ApiProblemFieldError[];
 
 	constructor(problem: ApiProblem, retryAfterSeconds: number | null) {
 		super(problem.detail ?? problem.title);
@@ -33,7 +26,6 @@ export class ApiError extends Error {
 		this.requestId = problem.requestId ?? null;
 		this.retryable = problem.retryable ?? false;
 		this.retryAfterSeconds = retryAfterSeconds;
-		this.errors = problem.errors ?? [];
 	}
 }
 
@@ -42,6 +34,11 @@ export function isApiErrorStatus(
 	status: number,
 ): error is ApiError {
 	return error instanceof ApiError && error.status === status;
+}
+
+/** The request had not the secret part of the address, so the Server looked at nothing else. */
+export function isServerClosed(error: unknown): boolean {
+	return error instanceof ApiError && error.code === "SERVER_CLOSED";
 }
 
 export function isUnauthorizedApiError(error: unknown): error is ApiError {
@@ -54,25 +51,6 @@ function string(value: unknown): string | undefined {
 
 function boolean(value: unknown): boolean | undefined {
 	return typeof value === "boolean" ? value : undefined;
-}
-
-function fieldErrors(
-	value: unknown,
-): readonly ApiProblemFieldError[] | undefined {
-	if (!Array.isArray(value)) return undefined;
-
-	const errors: ApiProblemFieldError[] = [];
-	for (const entry of value) {
-		if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
-			return undefined;
-		}
-		const pointer = string(entry.pointer);
-		const code = string(entry.code);
-		if (!pointer || !code) return undefined;
-		errors.push({ pointer, code });
-	}
-
-	return errors;
 }
 
 function statusCode(value: unknown): number | undefined {
@@ -124,7 +102,6 @@ function problemFrom(value: unknown, response: Response): ApiProblem {
 		instance: string(problem.instance),
 		requestId: string(problem.requestId) ?? fallbackRequestId,
 		retryable: boolean(problem.retryable),
-		errors: fieldErrors(problem.errors),
 	};
 }
 

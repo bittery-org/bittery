@@ -1,22 +1,22 @@
 ---
 title: Zero-Knowledge Architecture
-description: How Bittery ensures that nobody — not even us — can access your data.
+description: What the server can and cannot see, and the one point where you trust it.
 category: security
 order: 1
 ---
 
 # Zero-Knowledge Architecture
 
-Bittery is built on a **zero-knowledge** security model. This means your sensitive data is encrypted and decrypted entirely on your device. Our servers never see your master password, Secret Key, or any plaintext vault data.
+Bittery is built on a **zero-knowledge** security model. This means your sensitive data is encrypted and decrypted entirely on your device. The server never sees your master password, your Secret Key, or a password, note or file in plain form. What it does see is [in the table below](#what-the-server-stores).
 
 ## What "zero-knowledge" means
 
 In a zero-knowledge system:
 
 - **Your password never leaves your device.** We use SRP-6a (Secure Remote Password) for authentication — even during login, your password is never transmitted.
-- **Encryption happens locally.** Vault data is encrypted with AES-256-GCM (`AES-GCM-AAD-V1`) on your device before being sent to our servers.
-- **We cannot read your data.** Even with full database access, your vault contents remain encrypted and unreadable without your keys.
-- **We cannot reset your password.** Because we don't have it. Only you can decrypt your vault.
+- **Encryption happens locally.** Vault data is encrypted with AES-256-GCM (`AES-GCM-AAD-V1`) on your device before being sent to the server.
+- **The database opens nothing.** Even with full database access, your vault contents remain encrypted and unreadable without your keys.
+- **Nobody can reset your password for you.** The server does not have it. You can set a new one yourself, with your current Recovery Key and a code sent to your email.
 
 ## The encryption flow
 
@@ -54,9 +54,9 @@ During login, clients validate and pin the server-provided KDF profile (`schemaV
 
 ## Vault encryption
 
-Each vault has its own **symmetric key** (AES-256). This vault key is encrypted with your Master Unlock Key and stored per-user. When you access a vault:
+Each vault has its own **symmetric key** (AES-256). The key of a vault you created is encrypted with your Master Unlock Key. The key of a vault that somebody shared with you is encrypted with your public RSA key instead, and your Master Unlock Key opens the private one. When you access a vault:
 
-1. Your Master Unlock Key decrypts the vault key
+1. Your Master Unlock Key decrypts the vault key, for a shared vault by way of your RSA private key
 2. The vault key decrypts individual items
 3. Each item uses a unique random IV (initialization vector)
 4. Item and attachment payloads are bound to deterministic entity context (vault, entity, type, version, user) to prevent ciphertext swapping
@@ -65,17 +65,35 @@ Each vault has its own **symmetric key** (AES-256). This vault key is encrypted 
 Every encryption operation uses a fresh random IV. For item and attachment data, context binding also ensures ciphertext cannot be moved between entities without decryption failing.
 </Callout>
 
-## What we store
+## What the server stores
 
-| Data | Encrypted? | Can we read it? |
+| Data | Encrypted? | Can the server read it? |
 |------|-----------|----------------|
-| Email | No | Yes |
+| Email and name | No | Yes |
+| Names of vaults, and who is in them | No | Yes |
+| Category of an item and when it changed | No | Yes |
+| Websites, for their icons | No | Yes, without whose they are |
+| Your devices, with IP address | No | Yes |
+| Size of a file and who uploaded it | No | Yes |
+| Which items you starred | No | Yes |
+| Addresses a share link is for, and when it was opened | No | Yes |
 | SRP verifier | No (but it's a one-way value) | Cannot derive password |
 | Vault items | Yes (AES-GCM-AAD-V1) | No |
-| Vault keys | Yes (AES-GCM-AAD-V1) | No |
+| Vault keys | Yes (AES-GCM-AAD-V1, or RSA-4096 for a member) | No |
 | RSA private key | Yes (AES-GCM-AAD-V1) | No |
 | RSA public key | No | Yes (it's public by design) |
 
+The apps ask your server for the icon of a website, so that the website does not learn about you. That is how the server knows for which websites its users have logins.
+
+## Where you trust the server
+
+When you share a vault, your device encrypts its key for the other person. It gets that person's public key from the server. Somebody who controls the running server at that moment could name a key of their own and read that vault. This is the one point where Bittery trusts the server. Vaults that you share with nobody are not affected.
+
+Two things limit this:
+
+- **The first key counts.** Your device remembers the key of an account and refuses a different one later. A new account of the same person has a new key.
+- **Eight words.** Where you share, you can open eight words for the key of every person, and your own are in the settings. Call each other and compare them if you want to be sure. If they differ, share nothing and tell whoever runs the server.
+
 ## Why this matters
 
-If Bittery's servers were ever breached, attackers would get encrypted blobs that are computationally infeasible to decrypt. Your data remains safe even in the worst-case scenario.
+If somebody steals the database of your server, they get encrypted data that is computationally infeasible to decrypt. Somebody who takes over the running server cannot open what is there either, but can interfere the next time a vault is shared. So keep the server up to date, and let only your team reach it if you can.

@@ -1,47 +1,17 @@
-use std::{collections::HashMap, sync::Arc};
+use std::collections::HashMap;
 
-use axum::http::{header::CONTENT_TYPE, HeaderMap, HeaderValue, Method};
+use axum::http::{Method, StatusCode};
 use serde_json::json;
 use sqlx::{query, PgPool};
 use time::{macros::datetime, OffsetDateTime};
 
 use super::*;
-use crate::config::DeploymentMode;
-use crate::db::enums::{BillingPlan, BillingStatus};
 use crate::db::events::hash_token;
-use crate::domains::billing::entitlements::team_management_enabled;
-use crate::error::AppErrorCode;
+use crate::shared::error_code::ErrorCode;
 use crate::test_support::{
-    assign_user_to_team, authenticated_json_headers, seed_item, seed_team, seed_user, seed_vault,
-    seed_vault_key, with_api_test_app, with_api_test_app_state,
+    assert_problem, assign_user_to_team, authenticated_json_headers, seed_item, seed_team,
+    seed_user, seed_vault, seed_vault_key, with_api_test_app,
 };
-
-fn sample_event(id: &str, timestamp: &str, source: EventSource) -> TeamEvent {
-    TeamEvent {
-        id: id.to_string(),
-        timestamp: timestamp.to_string(),
-        source,
-        action: "team_member_added".to_string(),
-        action_group: AuditActionGroup::Team,
-        actor: TeamEventActor {
-            user_id: Some("user_1".to_string()),
-            name: Some("Alice".to_string()),
-            email: Some("alice@example.com".to_string()),
-        },
-        entity: TeamEventEntity {
-            r#type: Some("team".to_string()),
-            id: Some("team_1".to_string()),
-        },
-        result: TeamEventResult::Success,
-        network: TeamEventNetwork {
-            masked_ip: Some("10.0.x.x".to_string()),
-            masked_user_agent: Some("Chrome".to_string()),
-            full_ip: Some("10.0.0.1".to_string()),
-            full_user_agent: Some("Chrome/123.0".to_string()),
-        },
-        metadata: None,
-    }
-}
 
 fn sample_member_map() -> HashMap<String, TeamMemberRow> {
     HashMap::from([(
@@ -95,7 +65,7 @@ fn normalize_input_rejects_invalid_dates_and_cursor() {
     };
 
     let date_error = normalize_input(&invalid_dates).unwrap_err();
-    assert_eq!(date_error.code, AppErrorCode::BadRequest);
+    assert_eq!(date_error.code, ErrorCode::BadRequest);
     assert_eq!(
         date_error.message,
         "The from date must be before the to date"
@@ -113,20 +83,19 @@ fn normalize_input_rejects_invalid_dates_and_cursor() {
     };
 
     let cursor_error = normalize_input(&invalid_cursor).unwrap_err();
-    assert_eq!(cursor_error.code, AppErrorCode::BadRequest);
+    assert_eq!(cursor_error.code, ErrorCode::BadRequest);
     assert_eq!(cursor_error.message, "Invalid pagination cursor");
 }
 
 #[test]
 fn cursor_round_trip_preserves_timestamp_source_and_id() {
-    let event = sample_event("evt_2", "2025-05-02T12:30:00Z", EventSource::ShareAccessLog);
-
-    let encoded = encode_cursor(&event);
-    let decoded = decode_cursor(&encoded).expect("cursor should decode");
-
-    assert_eq!(decoded.timestamp, event.timestamp);
-    assert_eq!(decoded.source, event.source);
-    assert_eq!(decoded.id, event.id);
+    let place = Place {
+        at: datetime!(2025-05-02 12:30:00.123456 UTC),
+        source: EventSource::ShareAccessLog,
+        id: "evt_2".to_string(),
+    };
+    let decoded = decode_cursor(&encode_cursor(&place)).expect("cursor should decode");
+    assert_eq!(decoded, place);
 }
 
 #[test]
@@ -169,46 +138,6 @@ fn action_group_for_action_classifies_known_prefixes_and_auth_actions() {
 }
 
 #[test]
-fn compare_event_order_and_cursor_logic_follow_descending_sort() {
-    let newest = sample_event("evt_3", "2025-05-03T00:00:00Z", EventSource::AuditLog);
-    let same_time_audit = sample_event("evt_2", "2025-05-02T00:00:00Z", EventSource::AuditLog);
-    let same_time_share =
-        sample_event("evt_4", "2025-05-02T00:00:00Z", EventSource::ShareAccessLog);
-    let same_time_lower_id =
-        sample_event("evt_1", "2025-05-02T00:00:00Z", EventSource::ShareAccessLog);
-    let oldest = sample_event("evt_0", "2025-05-01T00:00:00Z", EventSource::AuditLog);
-
-    let mut events = [
-        same_time_share.clone(),
-        oldest.clone(),
-        newest.clone(),
-        same_time_lower_id.clone(),
-        same_time_audit.clone(),
-    ];
-    events.sort_by(compare_event_order);
-
-    assert_eq!(
-        events
-            .iter()
-            .map(|event| event.id.as_str())
-            .collect::<Vec<_>>(),
-        vec!["evt_3", "evt_2", "evt_4", "evt_1", "evt_0"]
-    );
-
-    let cursor = CursorPayload {
-        timestamp: "2025-05-02T00:00:00Z".to_string(),
-        source: EventSource::ShareAccessLog,
-        id: "evt_4".to_string(),
-    };
-
-    assert!(!event_after_cursor(&newest, &cursor));
-    assert!(!event_after_cursor(&same_time_audit, &cursor));
-    assert!(!event_after_cursor(&same_time_share, &cursor));
-    assert!(event_after_cursor(&same_time_lower_id, &cursor));
-    assert!(event_after_cursor(&oldest, &cursor));
-}
-
-#[test]
 fn mask_ip_handles_ipv4_ipv6_and_unknown_values() {
     assert_eq!(
         mask_ip(Some("192.168.10.42")),
@@ -240,30 +169,6 @@ fn mask_user_agent_handles_common_browsers_and_fallbacks() {
 }
 
 #[test]
-fn team_management_enabled_respects_billing_state_and_mode() {
-    // The console gate resolves entitlement on the team plan; these assertions pin
-    // the billing states it accepts. The gate itself lives in `domains::teams::admin`.
-    let console_gate = |mode: DeploymentMode, billing_status: Option<BillingStatus>| {
-        team_management_enabled(mode.as_str(), Some(BillingPlan::Team), billing_status)
-    };
-
-    assert!(!console_gate(DeploymentMode::Cloud, None));
-    assert!(!console_gate(
-        DeploymentMode::Cloud,
-        Some(BillingStatus::PastDue)
-    ));
-    assert!(console_gate(
-        DeploymentMode::Cloud,
-        Some(BillingStatus::Active)
-    ));
-    assert!(console_gate(
-        DeploymentMode::Cloud,
-        Some(BillingStatus::Trialing)
-    ));
-    assert!(console_gate(DeploymentMode::SelfHosted, None));
-}
-
-#[test]
 fn to_audit_event_maps_actor_entity_network_and_metadata() {
     let row = AuditEventRow {
         id: "audit_1".to_string(),
@@ -274,6 +179,7 @@ fn to_audit_event_maps_actor_entity_network_and_metadata() {
         ip_address: Some("192.168.10.42".to_string()),
         user_agent: Some("Mozilla/5.0 Chrome/123.0.0.0 Safari/537.36".to_string()),
         metadata: Some(r#"{"ipAddress":"sensitive"}"#.to_string()),
+        failed: false,
         created_at: datetime!(2025-05-02 12:30 UTC),
     };
 
@@ -288,7 +194,7 @@ fn to_audit_event_maps_actor_entity_network_and_metadata() {
     assert_eq!(event.actor.user_id.as_deref(), Some("user_1"));
     assert_eq!(event.actor.name.as_deref(), Some("Alice"));
     assert_eq!(event.actor.email.as_deref(), Some("alice@example.com"));
-    assert_eq!(event.entity.r#type.as_deref(), Some("user"));
+    assert_eq!(event.entity.entity_type.as_deref(), Some("user"));
     assert_eq!(event.entity.id.as_deref(), Some("user_1"));
     assert_eq!(event.network.masked_ip.as_deref(), Some("192.168.x.x"));
     assert_eq!(event.network.masked_user_agent.as_deref(), Some("Chrome"));
@@ -296,16 +202,15 @@ fn to_audit_event_maps_actor_entity_network_and_metadata() {
 }
 
 #[test]
-fn to_share_access_event_maps_failure_metadata_and_masks() {
+fn to_share_access_event_maps_failure_metadata() {
     let row = ShareAccessEventRow {
         id: "share_access_1".to_string(),
         share_link_id: "share_link_1".to_string(),
         created_by_id: "user_1".to_string(),
         accessed_by_email: Some("guest@example.com".to_string()),
-        ip_address: Some("2001:db8::1".to_string()),
-        user_agent: Some("Mozilla/5.0 Firefox/124.0".to_string()),
         success: false,
         failure_reason: Some("expired".to_string()),
+        tries: 3,
         accessed_at: datetime!(2025-05-02 12:45 UTC),
     };
 
@@ -319,17 +224,13 @@ fn to_share_access_event_maps_failure_metadata_and_masks() {
     assert_eq!(event.result, TeamEventResult::Failure);
     assert_eq!(event.actor.user_id, None);
     assert_eq!(event.actor.name.as_deref(), Some("guest@example.com"));
-    assert_eq!(event.entity.r#type.as_deref(), Some("share_link"));
+    assert_eq!(event.entity.entity_type.as_deref(), Some("share_link"));
     assert_eq!(event.entity.id.as_deref(), Some("share_link_1"));
-    assert_eq!(
-        event.network.masked_ip.as_deref(),
-        Some("2001:db8:xxxx:xxxx::*")
-    );
-    assert_eq!(event.network.masked_user_agent.as_deref(), Some("Firefox"));
     assert_eq!(
         event.metadata,
         Some(json!({
             "failureReason": "expired",
+            "tries": 3,
             "createdByUserId": "user_1",
             "createdByName": "Alice",
             "createdByEmail": "alice@example.com"
@@ -341,7 +242,7 @@ fn to_share_access_event_maps_failure_metadata_and_masks() {
 fn parse_timestamp_rejects_invalid_rfc3339_values() {
     let error = parse_timestamp("not-a-timestamp").unwrap_err();
 
-    assert_eq!(error.code, AppErrorCode::BadRequest);
+    assert_eq!(error.code, ErrorCode::BadRequest);
     assert_eq!(error.message, "Invalid RFC3339 timestamp");
 }
 
@@ -357,7 +258,7 @@ fn decode_cursor_rejects_payload_with_invalid_timestamp() {
 
     let error = decode_cursor(&raw).unwrap_err();
 
-    assert_eq!(error.code, AppErrorCode::BadRequest);
+    assert_eq!(error.code, ErrorCode::BadRequest);
     assert_eq!(error.message, "Invalid RFC3339 timestamp");
 }
 
@@ -380,7 +281,7 @@ fn normalize_input_ignores_blank_search_terms() {
     assert_eq!(normalized.action_group, AuditActionGroupFilter::Auth);
     assert_eq!(normalized.result, AuditResultFilter::Success);
     assert_eq!(normalized.search_pattern, None);
-    assert_eq!(normalized.cursor, None);
+    assert_eq!(normalized.after, None);
 }
 
 #[test]
@@ -404,6 +305,7 @@ fn to_audit_event_drops_non_object_metadata() {
         ip_address: None,
         user_agent: None,
         metadata: Some(r#"[1,2,3]"#.to_string()),
+        failed: false,
         created_at: OffsetDateTime::UNIX_EPOCH,
     };
 
@@ -411,31 +313,6 @@ fn to_audit_event_drops_non_object_metadata() {
 
     assert_eq!(event.action_group, AuditActionGroup::Other);
     assert_eq!(event.metadata, None);
-}
-
-#[tokio::test]
-async fn team_events_requires_authentication() {
-    with_api_test_app(
-        "audit_team_events_requires_authentication",
-        |app| async move {
-            let response = app
-                .api_json(
-                    Method::GET,
-                    "/api/v1/audit-events",
-                    None,
-                    unauthenticated_json_headers(),
-                )
-                .await;
-
-            response.assert_contract_status();
-            assert_transport_error(
-                &response.body,
-                "UNAUTHORIZED",
-                "A valid bearer session is required.",
-            );
-        },
-    )
-    .await;
 }
 
 #[tokio::test]
@@ -453,42 +330,10 @@ async fn team_events_enforce_access_control_and_team_not_found_paths() {
             )
             .await;
         member_response.assert_contract_status();
-        assert_handler_error(
+        assert_problem(
             &member_response.body,
             "FORBIDDEN",
             "Only team owner or admin can access this console",
-        );
-
-        let personal_session = app.issue_session(&fixture.personal_owner_user_id).await;
-        let personal_response = app
-            .api_json(
-                Method::GET,
-                "/api/v1/audit-events",
-                None,
-                authenticated_json_headers(&personal_session.token),
-            )
-            .await;
-        personal_response.assert_contract_status();
-        assert_handler_error(
-            &personal_response.body,
-            "FORBIDDEN",
-            "This console is only available on Team plans",
-        );
-
-        let inactive_session = app.issue_session(&fixture.inactive_owner_user_id).await;
-        let inactive_response = app
-            .api_json(
-                Method::GET,
-                "/api/v1/audit-events",
-                None,
-                authenticated_json_headers(&inactive_session.token),
-            )
-            .await;
-        inactive_response.assert_contract_status();
-        assert_handler_error(
-            &inactive_response.body,
-            "FORBIDDEN",
-            "Team management is unavailable until billing is active",
         );
 
         let no_team_session = app.issue_session(&fixture.no_team_user_id).await;
@@ -501,39 +346,8 @@ async fn team_events_enforce_access_control_and_team_not_found_paths() {
             )
             .await;
         no_team_response.assert_contract_status();
-        assert_handler_error(&no_team_response.body, "NOT_FOUND", "Team not found");
+        assert_problem(&no_team_response.body, "NOT_FOUND", "Team not found");
     })
-    .await;
-}
-
-#[tokio::test]
-async fn team_events_allow_self_hosted_admins_without_team_plan() {
-    with_api_test_app_state(
-        "audit_team_events_self_hosted",
-        |mut state| {
-            Arc::make_mut(&mut state.config).server.mode = DeploymentMode::SelfHosted;
-            state
-        },
-        |app| async move {
-            let fixture = build_audit_router_fixture(&app.pool).await;
-            let session = app.issue_session(&fixture.personal_owner_user_id).await;
-            let response = app
-                .api_json(
-                    Method::GET,
-                    &format!("/api/v1/audit-events?limit={}", 1),
-                    None,
-                    authenticated_json_headers(&session.token),
-                )
-                .await;
-
-            response.assert_contract_status();
-            assert!(
-                response.body["events"].is_array(),
-                "expected team events payload, got {:?}",
-                response.body
-            );
-        },
-    )
     .await;
 }
 
@@ -556,7 +370,7 @@ async fn team_events_reject_malformed_request_input() {
             )
             .await;
         date_response.assert_contract_status();
-        assert_handler_error(
+        assert_problem(
             &date_response.body,
             "BAD_REQUEST",
             "The from date must be before the to date",
@@ -571,7 +385,7 @@ async fn team_events_reject_malformed_request_input() {
             )
             .await;
         cursor_response.assert_contract_status();
-        assert_handler_error(
+        assert_problem(
             &cursor_response.body,
             "BAD_REQUEST",
             "Invalid pagination cursor",
@@ -615,8 +429,6 @@ async fn team_events_return_paginated_merged_results_with_cursor() {
             "share_success",
             &fixture.share_link_id,
             Some("guest@example.com"),
-            Some("2001:db8::1"),
-            Some("Mozilla/5.0 Firefox/124.0"),
             true,
             None,
             datetime!(2025-05-02 12:00 UTC),
@@ -680,6 +492,112 @@ async fn team_events_return_paginated_merged_results_with_cursor() {
     .await;
 }
 
+/// More events than one page has, several of them at the same moment and with parts of a second.
+#[tokio::test]
+async fn a_filter_finds_what_is_older_than_everything_else_and_pages_miss_nothing() {
+    with_api_test_app("audit_team_events_all", |app| async move {
+        let fixture = build_audit_router_fixture(&app.pool).await;
+        query("INSERT INTO audit_log (id, user_id, action, created_at) SELECT 'event-' || n, $1, CASE WHEN n = 700 THEN 'custom_event' ELSE 'item_updated' END, timestamptz '2025-05-03 09:00+00' - (n / 3) * interval '0.5 seconds' FROM generate_series(1, 700) AS n")
+            .bind(&fixture.owner_user_id)
+            .execute(&app.pool)
+            .await
+            .unwrap();
+        query("INSERT INTO share_access_log (id, share_link_id, success, accessed_at) SELECT 'opened-' || n, $1, true, timestamptz '2025-05-03 09:00+00' - n * interval '1 second' FROM generate_series(1, 50) AS n")
+            .bind(&fixture.share_link_id)
+            .execute(&app.pool)
+            .await
+            .unwrap();
+        let headers =
+            authenticated_json_headers(&app.issue_session(&fixture.owner_user_id).await.token);
+        let page = async |filter: &str| {
+            let path = format!("/api/v1/audit-events?{filter}");
+            let answer = app.api_json(Method::GET, &path, None, headers.clone()).await;
+            answer.assert_contract_status();
+            answer.body
+        };
+
+        for filter in ["actionGroup=other", "search=custom"] {
+            let found = page(filter).await;
+            assert_eq!(found["events"][0]["id"], json!("event-700"), "{filter}");
+        }
+
+        let mut seen: Vec<(String, String)> = Vec::new();
+        let mut cursor = String::new();
+        loop {
+            let found = page(&format!("limit=100{cursor}")).await;
+            for event in found["events"].as_array().unwrap() {
+                let text = |name: &str| event[name].as_str().unwrap().to_owned();
+                seen.push((text("timestamp"), text("id")));
+            }
+            let Some(next) = found["nextCursor"].as_str() else {
+                break;
+            };
+            cursor = format!("&cursor={next}");
+        }
+        let ids: std::collections::HashSet<_> = seen.iter().map(|(_, id)| id).collect();
+        assert_eq!((seen.len(), ids.len()), (750, 750));
+        let times: Vec<_> = seen
+            .iter()
+            .map(|(time, _)| OffsetDateTime::parse(time, &Rfc3339).unwrap())
+            .collect();
+        assert!(times.is_sorted_by(|one, next| one >= next));
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_refused_change_is_found_among_the_failures() {
+    with_api_test_app("audit_team_events_refused", |app| async move {
+        let fixture = build_audit_router_fixture(&app.pool).await;
+        for action in [
+            "item_created",
+            "item_update_rejected",
+            "share_create_rejected",
+            "vault_delete_rejected",
+        ] {
+            seed_audit_event(
+                &app.pool,
+                action,
+                &fixture.owner_user_id,
+                action,
+                None,
+                None,
+                None,
+                None,
+                None,
+                datetime!(2025-05-03 09:00 UTC),
+            )
+            .await;
+        }
+        let session = app.issue_session(&fixture.owner_user_id).await;
+        let found = async |filter: &str| {
+            let path = format!("/api/v1/audit-events?{filter}");
+            let headers = authenticated_json_headers(&session.token);
+            let answer = app.api_json(Method::GET, &path, None, headers).await;
+            let events = answer.body["events"].as_array().unwrap().iter();
+            events
+                .map(|event| format!("{} {}", event["action"], event["result"]).replace('"', ""))
+                .collect::<Vec<_>>()
+        };
+
+        assert_eq!(
+            found("result=failure").await,
+            [
+                "vault_delete_rejected failure",
+                "share_create_rejected failure",
+                "item_update_rejected failure"
+            ]
+        );
+        let refused_link = ["share_create_rejected failure"];
+        assert_eq!(
+            found("result=failure&actionGroup=share").await,
+            refused_link
+        );
+        assert_eq!(found("result=success").await, ["item_created success"]);
+    })
+    .await;
+}
+
 #[tokio::test]
 async fn team_events_apply_share_other_and_actor_filters() {
     with_api_test_app("audit_team_events_filtering", |app| async move {
@@ -715,8 +633,6 @@ async fn team_events_apply_share_other_and_actor_filters() {
             "share_failed",
             &fixture.share_link_id,
             Some("failed@example.com"),
-            None,
-            None,
             false,
             Some("expired"),
             datetime!(2025-05-02 06:00 UTC),
@@ -727,8 +643,6 @@ async fn team_events_apply_share_other_and_actor_filters() {
             "share_success_other",
             &fixture.share_link_id,
             Some("ok@example.com"),
-            None,
-            None,
             true,
             None,
             datetime!(2025-05-02 05:00 UTC),
@@ -815,42 +729,87 @@ async fn team_events_apply_share_other_and_actor_filters() {
 struct AuditRouterFixture {
     owner_user_id: String,
     member_user_id: String,
-    personal_owner_user_id: String,
-    inactive_owner_user_id: String,
     no_team_user_id: String,
     team_id: String,
     share_link_id: String,
 }
 
-fn unauthenticated_json_headers() -> HeaderMap {
-    let mut headers = HeaderMap::new();
-    headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
-    headers.insert(
-        "bittery-client-platform",
-        HeaderValue::from_static("desktop"),
-    );
-    headers.insert(
-        "bittery-client-id",
-        HeaderValue::from_static("integration-test"),
-    );
-    headers
-}
+#[tokio::test]
+async fn the_log_and_the_links_of_a_member_leave_out_their_personal_vault() {
+    with_api_test_app("audit_personal_vault", |app| async move {
+        let fixture = build_audit_router_fixture(&app.pool).await;
+        let member = &fixture.member_user_id;
+        let theirs = authenticated_json_headers(&app.issue_session(member).await.token);
+        let admin = app.issue_session(&fixture.owner_user_id).await;
+        let send = async |method: Method, path: &str, body: serde_json::Value| {
+            let mut headers = theirs.clone();
+            let operation = format!("{method}-{}", path.replace('/', "-"));
+            headers.insert("idempotency-key", operation.parse().unwrap());
+            let path = format!("/api/v1/{path}");
+            let answer = app.api_json(method, &path, Some(body), headers).await;
+            assert!(answer.status.is_success(), "{path}: {}", answer.body);
+            assert_ne!(answer.body["result"]["status"], "rejected", "{path}: {}", answer.body);
+        };
+        let read = async |path: &str| {
+            let headers = authenticated_json_headers(&admin.token);
+            let answer = app.api_json(Method::GET, path, None, headers).await;
+            assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
+            answer.body
+        };
+        let log = format!("/api/v1/audit-events?actorUserId={member}");
+        let access = format!("/api/v1/teams/{}/members/{member}/access", fixture.team_id);
 
-fn assert_handler_error(body: &serde_json::Value, code: &str, message: &str) {
-    assert_eq!(body["code"], json!(code));
-    assert_eq!(body["detail"], json!(message));
-}
+        send(
+            Method::PUT,
+            "vaults/diary_vault",
+            json!({ "name": "Diary", "vaultType": "personal", "encryptedVaultKey": "wrapped", "icon": "lock" }),
+        )
+        .await;
+        send(
+            Method::PUT,
+            "vaults/diary_vault/items/diary_page",
+            json!({ "category": "login", "encryptedData": "data", "encryptionIv": "iv", "encryptionAlgorithm": "AES-GCM-AAD-V1", "vaultKeyVersion": 1 }),
+        )
+        .await;
+        seed_share_link(&app.pool, "diary_link", "diary_page", member).await;
+        seed_share_access_event(
+            &app.pool,
+            "diary_opened",
+            "diary_link",
+            Some("friend@example.com"),
+            true,
+            None,
+            OffsetDateTime::now_utc(),
+        )
+        .await;
+        assert_eq!(read(&log).await["events"], json!([]));
+        let links = read(&access).await;
+        assert_eq!(links["shareLinks"], json!([]));
+        assert_eq!(links["shareLinkTotal"], json!(0));
+        send(Method::DELETE, "share-links/diary_link", json!({})).await;
 
-fn assert_transport_error(body: &serde_json::Value, code: &str, message: &str) {
-    assert_eq!(body["detail"], json!(message));
-    assert_eq!(body["code"], json!(code));
+        // The Team reads when it comes and when it goes.
+        for (kind, entries) in [("team", 1), ("personal", 2)] {
+            let path = "vaults/diary_vault/type-conversions";
+            send(Method::POST, path, json!({ "targetType": kind })).await;
+            let log = read(&log).await;
+            let vault_changes = log["events"].as_array().unwrap().iter();
+            let vault_changes = vault_changes.filter(|event| event["action"] == "vault_updated");
+            assert_eq!(vault_changes.count(), entries, "{log}");
+        }
+        send(Method::POST, "vaults/diary_vault/deletions", json!({ "items": 1, "trashed": 0 })).await;
+        let logged: Vec<String> = sqlx::query_scalar("SELECT action FROM audit_log")
+            .fetch_all(&app.pool)
+            .await
+            .unwrap();
+        assert_eq!(logged, ["vault_updated", "vault_updated"]);
+    })
+    .await;
 }
 
 async fn build_audit_router_fixture(pool: &PgPool) -> AuditRouterFixture {
     let owner_user_id = "audit_owner_user".to_string();
     let member_user_id = "audit_member_user".to_string();
-    let personal_owner_user_id = "audit_personal_owner".to_string();
-    let inactive_owner_user_id = "audit_inactive_owner".to_string();
     let no_team_user_id = "audit_no_team_user".to_string();
     let team_id = "audit_team_main".to_string();
     let share_link_id = "audit_share_link".to_string();
@@ -869,70 +828,11 @@ async fn build_audit_router_fixture(pool: &PgPool) -> AuditRouterFixture {
         "audit-member@example.com",
     )
     .await;
-    seed_user(
-        pool,
-        &personal_owner_user_id,
-        "Personal Owner",
-        "personal-owner@example.com",
-    )
-    .await;
-    seed_user(
-        pool,
-        &inactive_owner_user_id,
-        "Inactive Owner",
-        "inactive-owner@example.com",
-    )
-    .await;
     seed_user(pool, &no_team_user_id, "No Team", "no-team@example.com").await;
 
-    seed_team(
-        pool,
-        &team_id,
-        "Audit Team",
-        &owner_user_id,
-        "organization",
-        "team",
-        "active",
-    )
-    .await;
+    seed_team(pool, &team_id, "Audit Team", &owner_user_id, "organization").await;
     assign_user_to_team(pool, &owner_user_id, &team_id, "owner").await;
     assign_user_to_team(pool, &member_user_id, &team_id, "member").await;
-
-    seed_team(
-        pool,
-        "audit_team_personal",
-        "Personal Team",
-        &personal_owner_user_id,
-        "organization",
-        "personal",
-        "active",
-    )
-    .await;
-    assign_user_to_team(
-        pool,
-        &personal_owner_user_id,
-        "audit_team_personal",
-        "owner",
-    )
-    .await;
-
-    seed_team(
-        pool,
-        "audit_team_inactive",
-        "Inactive Team",
-        &inactive_owner_user_id,
-        "organization",
-        "team",
-        "past_due",
-    )
-    .await;
-    assign_user_to_team(
-        pool,
-        &inactive_owner_user_id,
-        "audit_team_inactive",
-        "owner",
-    )
-    .await;
 
     let vault_id = "audit_vault".to_string();
     let item_id = "audit_item".to_string();
@@ -969,8 +869,6 @@ async fn build_audit_router_fixture(pool: &PgPool) -> AuditRouterFixture {
     AuditRouterFixture {
         owner_user_id,
         member_user_id,
-        personal_owner_user_id,
-        inactive_owner_user_id,
         no_team_user_id,
         team_id,
         share_link_id,
@@ -979,16 +877,14 @@ async fn build_audit_router_fixture(pool: &PgPool) -> AuditRouterFixture {
 
 async fn seed_share_link(pool: &PgPool, share_link_id: &str, item_id: &str, user_id: &str) {
     query(
-			"INSERT INTO share_link (id, item_id, created_by_id, token_hash, access_mode, is_one_time_use, encrypted_item_data, encryption_iv, encrypted_share_key, share_key_iv, max_access_count, expires_at) VALUES ($1, $2, $3, $4, 'anyone', false, $5, $6, $7, $8, NULL, $9)",
+			"INSERT INTO share_link (id, item_id, created_by_id, token_hash, access_mode, is_one_time_use, encrypted_item_data, encryption_iv, max_access_count, expires_at) VALUES ($1, $2, $3, $4, 'anyone', false, $5, $6, NULL, $7)",
 		)
 		.bind(share_link_id)
 		.bind(item_id)
 		.bind(user_id)
-		.bind(hash_token("audit-share-token"))
+		.bind(hash_token(share_link_id))
 		.bind("encrypted-item-data")
 		.bind("item-iv")
-		.bind("encrypted-share-key")
-		.bind("share-key-iv")
 		.bind(datetime!(2030-01-01 0:00 UTC))
 		.execute(pool)
 		.await
@@ -1031,20 +927,16 @@ async fn seed_share_access_event(
     event_id: &str,
     share_link_id: &str,
     accessed_by_email: Option<&str>,
-    ip_address: Option<&str>,
-    user_agent: Option<&str>,
     success: bool,
     failure_reason: Option<&str>,
     accessed_at: OffsetDateTime,
 ) {
     query(
-			"INSERT INTO share_access_log (id, share_link_id, accessed_by_email, ip_address, user_agent, success, failure_reason, accessed_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+			"INSERT INTO share_access_log (id, share_link_id, accessed_by_email, success, failure_reason, accessed_at) VALUES ($1, $2, $3, $4, $5, $6)",
 		)
 		.bind(event_id)
 		.bind(share_link_id)
 		.bind(accessed_by_email)
-		.bind(ip_address)
-		.bind(user_agent)
 		.bind(success)
 		.bind(failure_reason)
 		.bind(accessed_at)

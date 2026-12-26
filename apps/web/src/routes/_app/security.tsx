@@ -1,11 +1,8 @@
+import { SecurityPage } from "@bittery/app";
+import { m } from "@bittery/i18n/paraglide/messages";
 import { createFileRoute } from "@tanstack/react-router";
-import { createRouteGuard } from "@/lib/route-guards";
 
 export const Route = createFileRoute("/_app/security")({
-	beforeLoad: createRouteGuard({
-		requiresEntitlements: ["sentinel"],
-	}),
-	head: () => ({
-		meta: [{ title: "Sentinel - Bittery" }],
-	}),
+	component: SecurityPage,
+	head: () => ({ meta: [{ title: m.security_meta_title() }] }),
 });

@@ -1,278 +1,282 @@
 use super::{
-    bad_request_handler_error, enforce_window_limit, validate_hex_string, validate_resource_id,
-    ChangePasswordInput, DeleteAccountInput, EncryptedVaultKeyInput, LogoutResponse,
-    RegenerateSecretKeyInput, StoreRecoveryKeyInput, UpdateEmailInput, ValidatedKdfProfile,
+    email::deliver_email_changed_notice,
+    enforce_window_limit, hash_normalized_email, recovery_key_proof_hash, validate_hex_string,
+    validate_own_keys, validate_resource_id, validated_name,
+    verification_code::{
+        LockoutVerificationCodeOutcome, VerificationCodeService, VerificationPurpose,
+    },
+    CredentialsInput, EncryptedVaultKeyInput, StoreRecoveryKeyInput, UpdateEmailInput,
+    ValidatedKdfProfile,
 };
 use bittery_crypto_core::normalize_email;
-use serde_json::json;
-use sqlx::{query, query_as, query_scalar, PgPool, Postgres};
+use serde_json::{json, Value};
+use sqlx::{query, query_as, query_scalar, PgPool, Postgres, Transaction};
+use time::{Duration, OffsetDateTime};
 
 use crate::{
-    db::enums::TeamType,
-    db::events::{generate_resource_id, insert_audit_event},
+    db::events::{begin_sync_event_transaction, insert_audit_event},
     domains::{
-        sessions::{control::record_session_revocations, service::VerifiedSession},
-        vaults::key::validate_encrypted_vault_key,
+        sessions::{
+            control::{end_sessions, require_session},
+            service::VerifiedSession,
+        },
+        vaults::{
+            announce_changed_member, key::validate_encrypted_vault_key,
+            rotation::abandon_open_plans,
+        },
     },
     error::AppError,
     shared::{
+        language::Language,
         rate_limit::{
-            account_mutation_limit, SCOPE_CHANGE_PASSWORD_USER, SCOPE_DELETE_ACCOUNT_USER,
-            SCOPE_REGENERATE_SECRET_KEY_USER, SCOPE_UPDATE_EMAIL_USER,
+            account_mutation_limit, rate_limited_error, recovery_request_limit,
+            SCOPE_CHANGE_NAME_USER, SCOPE_CHANGE_PASSWORD_USER, SCOPE_EMAIL_CHANGE_CODE_EMAIL,
+            SCOPE_EMAIL_CHANGE_CODE_USER, SCOPE_REGENERATE_SECRET_KEY_USER,
+            SCOPE_UPDATE_EMAIL_USER,
         },
         transaction::database_error,
     },
     AppState,
 };
+
+/// How old the last sign-in of a Session may be for a credential change.
+const RECENT_SIGN_IN: Duration = Duration::minutes(10);
+
+/// Renewing a Session is no sign-in.
+pub(super) fn require_recent_sign_in(
+    password_proved_at: Option<OffsetDateTime>,
+) -> Result<(), AppError> {
+    match password_proved_at {
+        Some(at) if OffsetDateTime::now_utc() - at <= RECENT_SIGN_IN => Ok(()),
+        _ => Err(AppError::recent_sign_in_required()),
+    }
+}
+
+/// Sends a code to the new address and answers whether the change needs one.
+///
+/// Whether another Account uses the address stays unknown: that Account's address gets no code, but the
+/// answers here and to a guessed code are the same.
+pub(crate) async fn request_email_change_code(
+    app_state: &AppState,
+    session: &VerifiedSession,
+    new_email: &str,
+    language: Language,
+) -> Result<bool, AppError> {
+    require_recent_sign_in(session.password_proved_at)?;
+    if !app_state.config.sends_mail() {
+        return Ok(false);
+    }
+    let new_email = validated_email(new_email)?;
+    let limit = recovery_request_limit(&app_state.config.rate_limit);
+    for (scope, key) in [
+        (SCOPE_EMAIL_CHANGE_CODE_USER, session.user_id.clone()),
+        (
+            SCOPE_EMAIL_CHANGE_CODE_EMAIL,
+            hash_normalized_email(&new_email),
+        ),
+    ] {
+        enforce_window_limit(app_state.rate_limiter.as_ref(), scope, &key, limit).await?;
+    }
+    let is_taken: bool =
+        query_scalar("SELECT EXISTS(SELECT 1 FROM \"user\" WHERE LOWER(email) = $1 AND id <> $2)")
+            .bind(&new_email)
+            .bind(&session.user_id)
+            .fetch_one(&app_state.db_pool)
+            .await
+            .map_err(|error| database_error(error, "Failed to check email"))?;
+    let codes = verification_codes(app_state);
+    let purpose = VerificationPurpose::EmailChange {
+        user_id: &session.user_id,
+    };
+    if is_taken {
+        codes.issue_for_nobody(purpose, &new_email).await?;
+    } else {
+        codes
+            .issue_and_deliver(purpose, &new_email, language)
+            .await?;
+    }
+    Ok(true)
+}
+
 pub(crate) async fn update_email(
     app_state: &AppState,
     session: &VerifiedSession,
     input: UpdateEmailInput,
-) -> Result<LogoutResponse, AppError> {
+    language: Language,
+) -> Result<(), AppError> {
+    require_recent_sign_in(session.password_proved_at)?;
     enforce_account_mutation_limit(app_state, session, SCOPE_UPDATE_EMAIL_USER).await?;
-    validate_hex_string(&input.srp_salt, "Invalid SRP salt")?;
-    validate_hex_string(&input.srp_verifier, "Invalid SRP verifier")?;
-    let kdf_profile = ValidatedKdfProfile::try_from(&input.kdf_params)?;
-    validate_encrypted_vault_keys(&input.encrypted_vault_keys)?;
-    let pool = &app_state.db_pool;
-    let normalized_new_email = normalize_email(&input.new_email);
-    let existing_user_id =
-        query_scalar::<_, String>("SELECT id FROM \"user\" WHERE LOWER(email) = $1 LIMIT 1")
-            .bind(&normalized_new_email)
-            .fetch_optional(pool)
-            .await
-            .map_err(|error| database_error(error, "Failed to check email"))?;
-    if existing_user_id
-        .as_deref()
-        .is_some_and(|value| value != session.user_id)
-    {
-        return Err(bad_request_handler_error("Email already in use"));
-    }
+    let kdf_profile = validate_credentials(&input.credentials)?;
+    let new_email = validated_email(&input.new_email)?;
+    // A wrong code is counted here, where no later failure takes that back.
+    let verification_id = if app_state.config.sends_mail() {
+        Some(check_email_change_code(app_state, session, &new_email, input.code.as_deref()).await?)
+    } else {
+        None
+    };
 
-    update_user_email_data(
-        pool,
-        &session.user_id,
-        &normalized_new_email,
+    let old_email = update_user_email_data(
+        app_state,
+        session,
+        &new_email,
+        verification_id.as_deref(),
         &input,
         kdf_profile,
     )
     .await?;
-    let revoked_session_ids = app_state
-        .sessions
-        .delete_all_user_sessions(&session.user_id)
-        .await?;
-    record_session_revocations(
-        pool,
-        &session.user_id,
-        &revoked_session_ids,
-        "email_changed",
-    )
-    .await
-    .map_err(|error| database_error(error, "Failed to record session revocations"))?;
-    insert_audit_event(
-        pool,
-        &generate_resource_id("audit"),
-        &session.user_id,
-        "email_changed",
-        "user",
-        &session.user_id,
-        Some(json!({ "newEmail": normalized_new_email, "vaultKeysUpdated": input.encrypted_vault_keys.len() })),
-    )
-    .await
-    .map_err(|error| {
-        tracing::error!(error = %error, "Failed to record email change audit event");
-        AppError::internal("Failed to record email change audit event")
-    })?;
+    deliver_email_changed_notice(&app_state.config, &old_email, language);
+    app_state.notify_sessions_ended(&session.user_id);
+    Ok(())
+}
 
-    Ok(LogoutResponse { success: true })
+pub(super) fn validated_email(value: &str) -> Result<String, AppError> {
+    let email = normalize_email(value);
+    let is_address = email.len() <= 254
+        && !email.chars().any(char::is_whitespace)
+        && email
+            .split_once('@')
+            .is_some_and(|(name, domain)| !name.is_empty() && !domain.is_empty());
+    if is_address {
+        Ok(email)
+    } else {
+        Err(AppError::bad_request("Invalid email address"))
+    }
+}
+
+fn verification_codes(app_state: &AppState) -> VerificationCodeService<'_> {
+    VerificationCodeService::new(&app_state.db_pool, &app_state.config)
+}
+
+fn wrong_email_change_code() -> AppError {
+    AppError::bad_request("Invalid or expired verification code")
+}
+
+/// Finds the code of this User for this address. The change uses it up.
+async fn check_email_change_code(
+    app_state: &AppState,
+    session: &VerifiedSession,
+    new_email: &str,
+    code: Option<&str>,
+) -> Result<String, AppError> {
+    let outcome = verification_codes(app_state)
+        .verify_with_lockout(
+            VerificationPurpose::EmailChange {
+                user_id: &session.user_id,
+            },
+            new_email,
+            code.unwrap_or_default(),
+            app_state.rate_limiter.as_ref(),
+        )
+        .await?;
+    match outcome {
+        LockoutVerificationCodeOutcome::Valid { verification_id } => Ok(verification_id),
+        LockoutVerificationCodeOutcome::Invalid => Err(wrong_email_change_code()),
+        LockoutVerificationCodeOutcome::Locked { again_in }
+        | LockoutVerificationCodeOutcome::LockoutTriggered { again_in } => {
+            Err(rate_limited_error(again_in))
+        }
+    }
 }
 
 pub(crate) async fn change_password(
     app_state: &AppState,
     session: &VerifiedSession,
-    input: ChangePasswordInput,
-) -> Result<LogoutResponse, AppError> {
+    input: CredentialsInput,
+) -> Result<(), AppError> {
+    require_recent_sign_in(session.password_proved_at)?;
     enforce_account_mutation_limit(app_state, session, SCOPE_CHANGE_PASSWORD_USER).await?;
-    validate_hex_string(&input.srp_salt, "Invalid SRP salt")?;
-    validate_hex_string(&input.srp_verifier, "Invalid SRP verifier")?;
-    let kdf_profile = ValidatedKdfProfile::try_from(&input.kdf_params)?;
-    validate_encrypted_vault_keys(&input.encrypted_vault_keys)?;
-    let pool = &app_state.db_pool;
+    let kdf_profile = validate_credentials(&input)?;
 
-    update_user_password_data(pool, &session.user_id, &input, kdf_profile).await?;
-    let revoked_session_ids = app_state
-        .sessions
-        .delete_all_user_sessions(&session.user_id)
-        .await?;
-    record_session_revocations(
-        pool,
-        &session.user_id,
-        &revoked_session_ids,
-        "password_changed",
-    )
-    .await
-    .map_err(|error| database_error(error, "Failed to record session revocations"))?;
-    insert_audit_event(
-        pool,
-        &generate_resource_id("audit"),
-        &session.user_id,
-        "password_changed",
-        "user",
-        &session.user_id,
-        Some(json!({ "vaultKeysUpdated": input.encrypted_vault_keys.len() })),
-    )
-    .await
-    .map_err(|error| {
-        tracing::error!(error = %error, "Failed to record password change audit event");
-        AppError::internal("Failed to record password change audit event")
-    })?;
-
-    Ok(LogoutResponse { success: true })
+    let mut transaction = begin_credential_change(&app_state.db_pool, session).await?;
+    replace_credentials(&mut transaction, session, &input, kdf_profile, None).await?;
+    query("UPDATE \"user\" SET password_changed_at = now() WHERE id = $1")
+        .bind(&session.user_id)
+        .execute(transaction.as_mut())
+        .await
+        .map_err(|error| database_error(error, "Failed to date the password"))?;
+    log_change(&mut transaction, session, "password_changed", None).await?;
+    commit_change(transaction).await?;
+    app_state.notify_sessions_ended(&session.user_id);
+    Ok(())
 }
 
 pub(crate) async fn regenerate_secret_key(
     app_state: &AppState,
     session: &VerifiedSession,
-    input: RegenerateSecretKeyInput,
-) -> Result<LogoutResponse, AppError> {
+    secret_key_hint: &str,
+    input: CredentialsInput,
+) -> Result<(), AppError> {
+    require_recent_sign_in(session.password_proved_at)?;
     enforce_account_mutation_limit(app_state, session, SCOPE_REGENERATE_SECRET_KEY_USER).await?;
-    validate_hex_string(&input.srp_salt, "Invalid SRP salt")?;
-    validate_hex_string(&input.srp_verifier, "Invalid SRP verifier")?;
-    let kdf_profile = ValidatedKdfProfile::try_from(&input.kdf_params)?;
-    validate_encrypted_vault_keys(&input.encrypted_vault_keys)?;
-    let pool = &app_state.db_pool;
+    validate_own_keys(&[], &[secret_key_hint])?;
+    let kdf_profile = validate_credentials(&input)?;
 
-    update_user_secret_key_data(pool, &session.user_id, &input, kdf_profile).await?;
-    let revoked_session_ids = app_state
-        .sessions
-        .delete_other_user_sessions(&session.user_id, &session.session_id)
-        .await?;
-    record_session_revocations(
-        pool,
-        &session.user_id,
-        &revoked_session_ids,
-        "secret_key_regenerated",
-    )
-    .await
-    .map_err(|error| database_error(error, "Failed to record session revocations"))?;
-    insert_audit_event(
-        pool,
-        &generate_resource_id("audit"),
-        &session.user_id,
-        "secret_key_regenerated",
-        "user",
-        &session.user_id,
-        Some(json!({ "vaultKeysUpdated": input.encrypted_vault_keys.len() })),
-    )
-    .await
-    .map_err(|error| {
-        tracing::error!(error = %error, "Failed to record secret key regeneration audit event");
-        AppError::internal("Failed to record secret key regeneration audit event")
-    })?;
-
-    Ok(LogoutResponse { success: true })
+    let mut transaction = begin_credential_change(&app_state.db_pool, session).await?;
+    let kept = Some(session.session_id.as_str());
+    replace_credentials(&mut transaction, session, &input, kdf_profile, kept).await?;
+    query("UPDATE \"user\" SET secret_key_hint = $1 WHERE id = $2")
+        .bind(secret_key_hint)
+        .bind(&session.user_id)
+        .execute(transaction.as_mut())
+        .await
+        .map_err(|error| database_error(error, "Failed to update the Secret Key hint"))?;
+    log_change(&mut transaction, session, "secret_key_regenerated", None).await?;
+    commit_change(transaction).await?;
+    app_state.notify_sessions_ended(&session.user_id);
+    Ok(())
 }
 
 pub(crate) async fn store_recovery_key(
     app_state: &AppState,
     session: &VerifiedSession,
     input: StoreRecoveryKeyInput,
-) -> Result<LogoutResponse, AppError> {
-    let pool = &app_state.db_pool;
-    let user = query_as::<_, DbAccountMutationUserRow>(
-		"SELECT u.email, u.encrypted_master_key, u.team_id, t.owner_id AS team_owner_id, t.type::text AS team_type FROM \"user\" u LEFT JOIN team t ON u.team_id = t.id WHERE u.id = $1 LIMIT 1",
-	)
-	.bind(&session.user_id)
-	.fetch_optional(pool)
-	.await
-	.map_err(|error| database_error(error, "Failed to load user"))?
-	.ok_or_else(|| AppError::not_found("User not found"))?;
-    let had_recovery_key = user.encrypted_master_key.is_some();
-
-    store_recovery_key_data(pool, &session.user_id, &input).await?;
-    insert_audit_event(
-        pool,
-        &generate_resource_id("audit"),
-        &session.user_id,
-        if had_recovery_key {
-            "recovery_key_regenerated"
-        } else {
-            "recovery_key_setup"
-        },
-        "user",
-        &session.user_id,
-        None,
-    )
-    .await
-    .map_err(|error| {
-        tracing::error!(error = %error, "Failed to record recovery key audit event");
-        AppError::internal("Failed to record recovery key audit event")
-    })?;
-
-    Ok(LogoutResponse { success: true })
+) -> Result<(), AppError> {
+    require_recent_sign_in(session.password_proved_at)?;
+    validate_own_keys(&[&input.encrypted_master_key], &[&input.recovery_key_hint])?;
+    store_recovery_key_data(&app_state.db_pool, session, &input).await?;
+    Ok(())
 }
 
-pub(crate) async fn delete_account(
+/// Everybody who is in a Vault with this User reads the new name with their next Sync.
+pub(crate) async fn change_name(
     app_state: &AppState,
     session: &VerifiedSession,
-    input: DeleteAccountInput,
-) -> Result<LogoutResponse, AppError> {
-    enforce_account_mutation_limit(app_state, session, SCOPE_DELETE_ACCOUNT_USER).await?;
-    let pool = &app_state.db_pool;
-    let user = query_as::<_, DbAccountMutationUserRow>(
-		"SELECT u.email, u.encrypted_master_key, u.team_id, t.owner_id AS team_owner_id, t.type::text AS team_type FROM \"user\" u LEFT JOIN team t ON u.team_id = t.id WHERE u.id = $1 LIMIT 1",
-	)
-	.bind(&session.user_id)
-	.fetch_optional(pool)
-	.await
-	.map_err(|error| database_error(error, "Failed to load user"))?
-	.ok_or_else(|| AppError::not_found("User not found"))?;
-
-    if normalize_email(&user.email) != normalize_email(&input.confirm_email) {
-        return Err(bad_request_handler_error("Email does not match"));
+    name: &str,
+) -> Result<(), AppError> {
+    let name = validated_name(name)?;
+    enforce_account_mutation_limit(app_state, session, SCOPE_CHANGE_NAME_USER).await?;
+    let mut transaction = begin_credential_change(&app_state.db_pool, session).await?;
+    let renamed = query("UPDATE \"user\" SET name = $1 WHERE id = $2 AND name <> $1")
+        .bind(name)
+        .bind(&session.user_id)
+        .execute(transaction.as_mut())
+        .await
+        .map_err(|error| database_error(error, "Failed to change the name"))?
+        .rows_affected();
+    if renamed > 0 {
+        announce_changed_member(&mut transaction, &session.user_id).await?;
     }
-    if user.team_owner_id.as_deref() == Some(session.user_id.as_str())
-        && user.team_type != Some(TeamType::Personal)
-    {
-        if let Some(team_id) = user.team_id.as_deref() {
-            let remaining_members =
-                query_scalar::<_, i64>("SELECT COUNT(*)::bigint FROM \"user\" WHERE team_id = $1")
-                    .bind(team_id)
-                    .fetch_one(pool)
-                    .await
-                    .map_err(|error| database_error(error, "Failed to load team members"))?;
-            let remaining_vaults =
-                query_scalar::<_, i64>("SELECT COUNT(*)::bigint FROM vault WHERE team_id = $1")
-                    .bind(team_id)
-                    .fetch_one(pool)
-                    .await
-                    .map_err(|error| database_error(error, "Failed to load team vaults"))?;
-            if remaining_members > 1 || remaining_vaults > 0 {
-                return Err(bad_request_handler_error(
-					"You cannot delete your account while you still own a non-personal team with members or team vaults. Dismantle the team or transfer ownership first.",
-				));
-            }
-        }
-    }
+    transaction
+        .commit()
+        .await
+        .map_err(|error| database_error(error, "Failed to commit the name"))
+}
 
-    insert_audit_event(
-        pool,
-        &generate_resource_id("audit"),
-        &session.user_id,
-        "account_deleted",
-        "user",
-        &session.user_id,
-        None,
-    )
-    .await
-    .map_err(|error| {
-        tracing::error!(error = %error, "Failed to record account deletion audit event");
-        AppError::internal("Failed to record account deletion audit event")
-    })?;
-
-    delete_user_account_data(pool, &session.user_id).await?;
-
-    Ok(LogoutResponse { success: true })
+/// The client has compared what the person typed from their kit. The Server learns only that.
+pub(crate) async fn record_kit_check(
+    app_state: &AppState,
+    session: &VerifiedSession,
+) -> Result<(), AppError> {
+    let mut transaction = begin_credential_change(&app_state.db_pool, session).await?;
+    query("UPDATE \"user\" SET kit_checked_at = now() WHERE id = $1")
+        .bind(&session.user_id)
+        .execute(transaction.as_mut())
+        .await
+        .map_err(|error| database_error(error, "Failed to record the kit check"))?;
+    transaction
+        .commit()
+        .await
+        .map_err(|error| database_error(error, "Failed to commit the kit check"))
 }
 
 async fn enforce_account_mutation_limit(
@@ -299,148 +303,214 @@ pub(super) fn validate_encrypted_vault_keys(
     Ok(())
 }
 
+/// Credential changes follow each other. One that ended this Session leaves nothing to change with it.
+async fn begin_credential_change<'pool>(
+    pool: &'pool PgPool,
+    session: &VerifiedSession,
+) -> Result<Transaction<'pool, Postgres>, AppError> {
+    let mut transaction = begin_sync_event_transaction(pool)
+        .await
+        .map_err(|error| database_error(error, "Failed to start credential change"))?;
+    require_session(&mut transaction, &session.session_id).await?;
+    Ok(transaction)
+}
+
+/// In the transaction of the change, so there is never one without the other.
+async fn log_change(
+    transaction: &mut Transaction<'_, Postgres>,
+    session: &VerifiedSession,
+    action: &str,
+    metadata: Option<Value>,
+) -> Result<(), AppError> {
+    insert_audit_event(
+        &mut **transaction,
+        &session.user_id,
+        action,
+        "user",
+        &session.user_id,
+        metadata,
+    )
+    .await
+}
+
+fn validate_credentials(input: &CredentialsInput) -> Result<ValidatedKdfProfile, AppError> {
+    validate_hex_string(&input.srp_salt, "Invalid SRP salt")?;
+    validate_hex_string(&input.srp_verifier, "Invalid SRP verifier")?;
+    validate_own_keys(&[&input.encrypted_private_key], &[])?;
+    validate_encrypted_vault_keys(&input.encrypted_vault_keys)?;
+    ValidatedKdfProfile::try_from(&input.kdf_params)
+}
+
+/// What every change of the credentials has in common. The old Recovery Key opens nothing any more, the
+/// kit is outdated, and all Sessions end but the `kept` one.
+async fn replace_credentials(
+    transaction: &mut Transaction<'_, Postgres>,
+    session: &VerifiedSession,
+    input: &CredentialsInput,
+    kdf_profile: ValidatedKdfProfile,
+    kept: Option<&str>,
+) -> Result<(), AppError> {
+    query("UPDATE \"user\" SET srp_salt = $1, srp_verifier = $2, encrypted_private_key = $3, encrypted_master_key = NULL, recovery_key_hint = NULL, recovery_key_proof_hash = NULL, recovery_key_created_at = NULL, kit_checked_at = NULL, kdf_algorithm = $4, kdf_iterations = $5, kdf_schema_version = $6 WHERE id = $7")
+        .bind(&input.srp_salt)
+        .bind(&input.srp_verifier)
+        .bind(&input.encrypted_private_key)
+        .bind(kdf_profile.algorithm)
+        .bind(kdf_profile.iterations)
+        .bind(kdf_profile.schema_version)
+        .bind(&session.user_id)
+        .execute(transaction.as_mut())
+        .await
+        .map_err(|error| database_error(error, "Failed to replace the credentials"))?;
+    end_sessions(transaction, &session.user_id, kept).await?;
+    apply_encrypted_vault_key_updates(transaction, &session.user_id, &input.encrypted_vault_keys)
+        .await
+}
+
+async fn commit_change(transaction: Transaction<'_, Postgres>) -> Result<(), AppError> {
+    transaction
+        .commit()
+        .await
+        .map_err(|error| database_error(error, "Failed to commit the credential change"))
+}
+
+/// Answers the old address.
 async fn update_user_email_data(
-    pool: &PgPool,
-    user_id: &str,
+    app_state: &AppState,
+    session: &VerifiedSession,
     new_email: &str,
+    verification_id: Option<&str>,
     input: &UpdateEmailInput,
     kdf_profile: ValidatedKdfProfile,
-) -> Result<(), AppError> {
-    let mut transaction = pool
-        .begin()
-        .await
-        .map_err(|error| database_error(error, "Failed to start email update transaction"))?;
-    query(
-        "UPDATE \"user\" SET email = $1, srp_salt = $2, srp_verifier = $3, encrypted_private_key = $4, encrypted_master_key = NULL, recovery_key_hint = NULL, kdf_algorithm = $5, kdf_iterations = $6, kdf_schema_version = $7 WHERE id = $8",
+) -> Result<String, AppError> {
+    let mut transaction = begin_credential_change(&app_state.db_pool, session).await?;
+    if let Some(verification_id) = verification_id {
+        let is_used_now = verification_codes(app_state)
+            .consume(&mut *transaction, verification_id)
+            .await?;
+        if !is_used_now {
+            return Err(wrong_email_change_code());
+        }
+    }
+    let (old_email, is_taken): (String, bool) = query_as(
+        "SELECT email, EXISTS(SELECT 1 FROM \"user\" other WHERE LOWER(other.email) = $1 AND other.id <> $2) FROM \"user\" WHERE id = $2",
     )
     .bind(new_email)
-    .bind(&input.srp_salt)
-    .bind(&input.srp_verifier)
-    .bind(&input.encrypted_private_key)
-    .bind(kdf_profile.algorithm)
-    .bind(kdf_profile.iterations)
-    .bind(kdf_profile.schema_version)
-    .bind(user_id)
-    .execute(transaction.as_mut())
+    .bind(&session.user_id)
+    .fetch_one(&mut *transaction)
     .await
-    .map_err(|error| database_error(error, "Failed to update email"))?;
-    apply_encrypted_vault_key_updates(&mut transaction, user_id, &input.encrypted_vault_keys)
-        .await?;
-    transaction
-        .commit()
-        .await
-        .map_err(|error| database_error(error, "Failed to commit email update"))
-}
-
-async fn update_user_password_data(
-    pool: &PgPool,
-    user_id: &str,
-    input: &ChangePasswordInput,
-    kdf_profile: ValidatedKdfProfile,
-) -> Result<(), AppError> {
-    let mut transaction = pool
-        .begin()
-        .await
-        .map_err(|error| database_error(error, "Failed to start password update transaction"))?;
-    query(
-        "UPDATE \"user\" SET srp_salt = $1, srp_verifier = $2, encrypted_private_key = $3, encrypted_master_key = NULL, recovery_key_hint = NULL, kdf_algorithm = $4, kdf_iterations = $5, kdf_schema_version = $6 WHERE id = $7",
+    .map_err(|error| database_error(error, "Failed to check email"))?;
+    if is_taken {
+        return Err(match verification_id {
+            Some(_) => wrong_email_change_code(),
+            None => AppError::bad_request("The email address was not changed"),
+        });
+    }
+    replace_credentials(
+        &mut transaction,
+        session,
+        &input.credentials,
+        kdf_profile,
+        None,
     )
-    .bind(&input.srp_salt)
-    .bind(&input.srp_verifier)
-    .bind(&input.encrypted_private_key)
-    .bind(kdf_profile.algorithm)
-    .bind(kdf_profile.iterations)
-    .bind(kdf_profile.schema_version)
-    .bind(user_id)
-    .execute(transaction.as_mut())
-    .await
-    .map_err(|error| database_error(error, "Failed to update password"))?;
-    apply_encrypted_vault_key_updates(&mut transaction, user_id, &input.encrypted_vault_keys)
-        .await?;
-    transaction
-        .commit()
+    .await?;
+    query("UPDATE \"user\" SET email = $1, email_verified = $2 WHERE id = $3")
+        .bind(new_email)
+        .bind(verification_id.is_some())
+        .bind(&session.user_id)
+        .execute(transaction.as_mut())
         .await
-        .map_err(|error| database_error(error, "Failed to commit password update"))
-}
-
-async fn update_user_secret_key_data(
-    pool: &PgPool,
-    user_id: &str,
-    input: &RegenerateSecretKeyInput,
-    kdf_profile: ValidatedKdfProfile,
-) -> Result<(), AppError> {
-    let mut transaction = pool
-        .begin()
-        .await
-        .map_err(|error| database_error(error, "Failed to start secret key transaction"))?;
-    query(
-        "UPDATE \"user\" SET secret_key_hint = $1, srp_salt = $2, srp_verifier = $3, encrypted_private_key = $4, encrypted_master_key = NULL, recovery_key_hint = NULL, kdf_algorithm = $5, kdf_iterations = $6, kdf_schema_version = $7 WHERE id = $8",
-    )
-    .bind(&input.secret_key_hint)
-    .bind(&input.srp_salt)
-    .bind(&input.srp_verifier)
-    .bind(&input.encrypted_private_key)
-    .bind(kdf_profile.algorithm)
-    .bind(kdf_profile.iterations)
-    .bind(kdf_profile.schema_version)
-    .bind(user_id)
-    .execute(transaction.as_mut())
-    .await
-    .map_err(|error| database_error(error, "Failed to regenerate secret key"))?;
-    apply_encrypted_vault_key_updates(&mut transaction, user_id, &input.encrypted_vault_keys)
-        .await?;
-    transaction
-        .commit()
-        .await
-        .map_err(|error| database_error(error, "Failed to commit secret key update"))
+        .map_err(|error| database_error(error, "Failed to update email"))?;
+    announce_changed_member(&mut transaction, &session.user_id).await?;
+    let metadata = json!({ "newEmail": new_email });
+    log_change(&mut transaction, session, "email_changed", Some(metadata)).await?;
+    commit_change(transaction).await?;
+    Ok(old_email)
 }
 
 async fn store_recovery_key_data(
     pool: &PgPool,
-    user_id: &str,
+    session: &VerifiedSession,
     input: &StoreRecoveryKeyInput,
 ) -> Result<(), AppError> {
-    query("UPDATE \"user\" SET encrypted_master_key = $1, recovery_key_hint = $2 WHERE id = $3")
+    let mut transaction = begin_credential_change(pool, session).await?;
+    let had_recovery_key: bool =
+        query_scalar("SELECT encrypted_master_key IS NOT NULL FROM \"user\" WHERE id = $1")
+            .bind(&session.user_id)
+            .fetch_one(&mut *transaction)
+            .await
+            .map_err(|error| database_error(error, "Failed to load user"))?;
+    query("UPDATE \"user\" SET encrypted_master_key = $1, recovery_key_hint = $2, recovery_key_proof_hash = $3, recovery_key_created_at = now(), kit_checked_at = NULL WHERE id = $4")
         .bind(&input.encrypted_master_key)
         .bind(&input.recovery_key_hint)
-        .bind(user_id)
-        .execute(pool)
+        .bind(recovery_key_proof_hash(&input.recovery_key_proof)?)
+        .bind(&session.user_id)
+        .execute(transaction.as_mut())
         .await
         .map_err(|error| database_error(error, "Failed to store recovery key"))?;
-    Ok(())
-}
-
-async fn delete_user_account_data(pool: &PgPool, user_id: &str) -> Result<(), AppError> {
-    query("DELETE FROM \"user\" WHERE id = $1")
-        .bind(user_id)
-        .execute(pool)
+    let action = if had_recovery_key {
+        "recovery_key_regenerated"
+    } else {
+        "recovery_key_setup"
+    };
+    log_change(&mut transaction, session, action, None).await?;
+    transaction
+        .commit()
         .await
-        .map_err(|error| database_error(error, "Failed to delete account"))?;
-    Ok(())
+        .map_err(|error| database_error(error, "Failed to commit recovery key"))
 }
 
-async fn apply_encrypted_vault_key_updates(
-    transaction: &mut sqlx::Transaction<'_, Postgres>,
+/// Stores the User's Vault keys as the new master unlock key wraps them, and refuses the change if one
+/// of theirs is missing or replaced. The caller holds the Sync order, as every writer of wrapped Vault
+/// keys does.
+pub(super) async fn apply_encrypted_vault_key_updates(
+    transaction: &mut Transaction<'_, Postgres>,
     user_id: &str,
     encrypted_vault_keys: &[EncryptedVaultKeyInput],
 ) -> Result<(), AppError> {
+    abandon_open_plans(transaction, user_id).await?;
     for vault_key in encrypted_vault_keys {
         validate_encrypted_vault_key(&vault_key.encrypted_vault_key)?;
-        query("UPDATE vault_key SET encrypted_vault_key = $1 WHERE vault_id = $2 AND user_id = $3")
-            .bind(&vault_key.encrypted_vault_key)
-            .bind(&vault_key.vault_id)
-            .bind(user_id)
-            .execute(&mut **transaction)
-            .await
-            .map_err(|error| database_error(error, "Failed to update vault keys"))?;
+    }
+    let covered: Vec<&str> = encrypted_vault_keys
+        .iter()
+        .map(|vault_key| vault_key.vault_id.as_str())
+        .collect();
+    let wrapped: Vec<&str> = encrypted_vault_keys
+        .iter()
+        .map(|vault_key| vault_key.encrypted_vault_key.as_str())
+        .collect();
+    let versions: Vec<i32> = encrypted_vault_keys
+        .iter()
+        .map(|vault_key| vault_key.vault_key_version)
+        .collect();
+    // Somebody who has lost access to a Vault since then can still change their password.
+    let are_current: Vec<bool> = query_scalar(
+        "UPDATE vault_key SET encrypted_vault_key = given.wrapped FROM unnest($1::text[], $2::text[], $3::int[]) AS given(vault_id, wrapped, version) JOIN vault ON vault.id = given.vault_id WHERE vault_key.vault_id = given.vault_id AND vault_key.user_id = $4 RETURNING vault.key_version = given.version",
+    )
+    .bind(&covered)
+    .bind(&wrapped)
+    .bind(&versions)
+    .bind(user_id)
+    .fetch_all(&mut **transaction)
+    .await
+    .map_err(|error| database_error(error, "Failed to update vault keys"))?;
+    // A replaced key opens nothing any more. Keeping it would lock the User out of the Vault, so the
+    // whole change is undone.
+    if are_current.contains(&false) {
+        return Err(AppError::vault_key_superseded());
+    }
+    // The master unlock key wraps a key as a JSON envelope. A key that somebody shared is wrapped for
+    // the User's public key, which no change replaces.
+    let left_behind: bool = query_scalar(
+        r"SELECT EXISTS(SELECT 1 FROM vault_key WHERE user_id = $1 AND encrypted_vault_key ~ '^\s*\{' AND vault_id != ALL($2))",
+    )
+    .bind(user_id)
+    .bind(&covered)
+    .fetch_one(&mut **transaction)
+    .await
+    .map_err(|error| database_error(error, "Failed to check the vault keys"))?;
+    if left_behind {
+        return Err(AppError::vault_key_superseded());
     }
     Ok(())
-}
-#[derive(Debug, sqlx::FromRow)]
-struct DbAccountMutationUserRow {
-    email: String,
-    encrypted_master_key: Option<String>,
-    team_id: Option<String>,
-    team_owner_id: Option<String>,
-    team_type: Option<TeamType>,
 }

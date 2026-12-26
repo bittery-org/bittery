@@ -1,286 +1,259 @@
-//! OS Keychain access for secure storage of sensitive data
-//!
-//! All key-value pairs are stored as a single JSON blob under one keychain entry
-//! (`bittery_vault`). This means only **one** OS keychain prompt is needed per
-//! app session (or after a binary signature change), instead of one prompt per
-//! individual key.
-//!
-//! An in-memory cache (`VAULT_CACHE`) avoids redundant keychain reads after the
-//! first load. Writes are write-through: the cache and the keychain entry are
-//! always updated together.
-//!
-//! Uses the `keyring` crate for platform-specific secure storage:
-//! - macOS: Keychain
-//! - Windows: Credential Manager
-//! - Linux: Secret Service (via libsecret/GNOME Keyring)
+//! The one key that the system keeps for this app: in the Keychain of macOS, the Credential Manager of
+//! Windows, or the Secret Service of Linux (GNOME Keyring, KWallet). It seals the secrets, and those lie
+//! in a file of the Runtime, because Windows takes no more than 2,560 bytes.
 
-use std::collections::HashMap;
-use std::sync::{LazyLock, Mutex};
-
+use bittery_client_core::{RuntimeError, RuntimeErrorCode};
+use bittery_client_native::{DeviceSecrets, SealedSecrets, SealingKey};
+use bittery_crypto_core::{decrypt, encrypt, generate_encryption_key, EncryptedData};
 use keyring::Entry;
+use std::path::Path;
+use zeroize::Zeroizing;
 
-use crate::tauri_api::{KeychainDeleteArgs, KeychainGetArgs, KeychainSetArgs};
+const NAME: &str = "bittery_key";
 
-/// Service identifier for Bittery in the OS keychain
-const SERVICE: &str = "com.bittery.desktop";
-
-/// Single keychain entry that holds all key-value pairs as JSON.
-const VAULT_KEY: &str = "bittery_vault";
-
-/// In-memory cache of the vault contents.
-/// `None` means the vault hasn't been loaded from the keychain yet.
-static VAULT_CACHE: LazyLock<Mutex<Option<HashMap<String, String>>>> =
-    LazyLock::new(|| Mutex::new(None));
-static VAULT_ENTRY: LazyLock<Mutex<Option<Entry>>> = LazyLock::new(|| Mutex::new(None));
-
-fn with_vault_entry<T>(
-    operation: impl FnOnce(&Entry) -> Result<T, keyring::Error>,
-) -> Result<Result<T, keyring::Error>, String> {
-    let mut stored_entry = VAULT_ENTRY
-        .lock()
-        .map_err(|e| format!("Vault keychain entry lock poisoned: {}", e))?;
-    if stored_entry.is_none() {
-        *stored_entry = Some(
-            Entry::new(SERVICE, VAULT_KEY)
-                .map_err(|e| format!("Failed to create vault keychain entry: {}", e))?,
-        );
-    }
-
-    Ok(operation(stored_entry.as_ref().unwrap()))
+pub(crate) struct DeviceKey {
+    key: Zeroizing<[u8; 32]>,
+    /// The system had none, so nothing that was sealed before opens again.
+    is_new: bool,
 }
 
-fn read_vault_entry() -> Result<HashMap<String, String>, String> {
-    match with_vault_entry(Entry::get_password)? {
-        Ok(json) => serde_json::from_str(&json).map_err(|error| {
-            eprintln!("[keychain] Failed to deserialize vault: {}", error);
-            format!("Failed to deserialize vault from keychain: {}", error)
-        }),
-        Err(keyring::Error::NoEntry) => Ok(HashMap::new()),
-        Err(error) => Err(format!("Failed to read vault from keychain: {}", error)),
-    }
+/// Asks the system once for each start. `identifier` is the one of the app, so that two builds never get
+/// each other's key.
+pub(crate) async fn device_key(identifier: &str) -> keyring::Result<DeviceKey> {
+    let identifier = identifier.to_owned();
+    // The system may show a dialog, and on Linux the answer must not wait for this thread.
+    let asked = tokio::task::spawn_blocking(move || DeviceKey::load(&entry(&identifier)?));
+    asked
+        .await
+        .map_err(|error| keyring::Error::PlatformFailure(error.into()))?
 }
 
-/// Load the vault from cache or keychain. Returns a clone of the current data.
-fn load_vault() -> Result<HashMap<String, String>, String> {
-    let mut cache = VAULT_CACHE
-        .lock()
-        .map_err(|e| format!("Vault cache lock poisoned: {}", e))?;
-
-    if let Some(ref data) = *cache {
-        return Ok(data.clone());
-    }
-
-    let data = read_vault_entry()?;
-
-    *cache = Some(data.clone());
-    Ok(data)
+#[cfg(not(test))]
+fn entry(identifier: &str) -> keyring::Result<Entry> {
+    Entry::new(identifier, NAME)
 }
 
-/// Persist the vault HashMap to the single keychain entry.
-fn save_vault(data: &HashMap<String, String>) -> Result<(), String> {
-    let json =
-        serde_json::to_string(data).map_err(|e| format!("Failed to serialize vault: {}", e))?;
-
-    with_vault_entry(|entry| entry.set_password(&json))?
-        .map_err(|e| format!("Failed to store vault in keychain: {}", e))?;
-
-    Ok(())
+/// A test never sees the store of the person who runs it.
+#[cfg(test)]
+fn entry(identifier: &str) -> keyring::Result<Entry> {
+    let store = keyring::mock::default_credential_builder();
+    let credential = store.build(None, identifier, NAME)?;
+    Ok(Entry::new_with_credential(credential))
 }
 
-/// Store a value in the OS keychain (inside the single vault blob)
-///
-/// The three commands in this file are thin adapters: they name their arguments
-/// through `tauri_api`, so the generated TypeScript and the parameters Tauri
-/// actually binds cannot drift apart, and then hand off to the plain functions
-/// below, which is what the tests exercise.
-#[tauri::command]
-pub fn keychain_set(key: String, value: String) -> Result<(), String> {
-    let args = KeychainSetArgs { key, value };
-    set_value(&args.key, &args.value)
-}
-
-/// Retrieve a value from the OS keychain (from the single vault blob)
-#[tauri::command]
-pub fn keychain_get(key: String) -> Result<Option<String>, String> {
-    let args = KeychainGetArgs { key };
-    get_value(&args.key)
-}
-
-/// Delete a value from the OS keychain (from the single vault blob)
-#[tauri::command]
-pub fn keychain_delete(key: String) -> Result<bool, String> {
-    let args = KeychainDeleteArgs { key };
-    delete_value(&args.key)
-}
-
-pub(crate) fn set_value(key: &str, value: &str) -> Result<(), String> {
-    let mut cache = VAULT_CACHE
-        .lock()
-        .map_err(|e| format!("Vault cache lock poisoned: {}", e))?;
-
-    // Ensure vault is loaded
-    let data = match cache.as_mut() {
-        Some(d) => d,
-        None => {
-            let loaded = read_vault_entry()?;
-            *cache = Some(loaded);
-            cache.as_mut().unwrap()
+impl DeviceKey {
+    /// Makes a key if there is none. What another one has sealed is lost then, and whoever was signed in
+    /// signs in anew. A store that does not answer is a failure and no missing key.
+    pub(crate) fn load(entry: &Entry) -> keyring::Result<Self> {
+        let stored = match entry.get_secret() {
+            Ok(stored) => Zeroizing::new(stored),
+            Err(keyring::Error::NoEntry) => Zeroizing::default(),
+            Err(error) => return Err(error),
+        };
+        if let Ok(key) = <[u8; 32]>::try_from(stored.as_slice()) {
+            return Ok(Self {
+                key: Zeroizing::new(key),
+                is_new: false,
+            });
         }
-    };
-
-    data.insert(key.to_string(), value.to_string());
-    save_vault(data)?;
-
-    Ok(())
-}
-
-pub(crate) fn get_value(key: &str) -> Result<Option<String>, String> {
-    Ok(load_vault()?.get(key).cloned())
-}
-
-pub(crate) fn delete_value(key: &str) -> Result<bool, String> {
-    let mut cache = VAULT_CACHE
-        .lock()
-        .map_err(|e| format!("Vault cache lock poisoned: {}", e))?;
-
-    // Ensure vault is loaded
-    let data = match cache.as_mut() {
-        Some(d) => d,
-        None => {
-            let loaded = read_vault_entry()?;
-            *cache = Some(loaded);
-            cache.as_mut().unwrap()
-        }
-    };
-
-    let removed = data.remove(key).is_some();
-
-    if removed {
-        save_vault(data)?;
+        let key = Zeroizing::new(generate_encryption_key());
+        entry.set_secret(&*key)?;
+        Ok(Self { key, is_new: true })
     }
 
-    Ok(removed)
+    /// The secrets in this folder.
+    pub(crate) fn open(self, folder: &Path) -> Result<SealedSecrets, RuntimeError> {
+        let is_new = self.is_new;
+        let secrets = SealedSecrets::open(&folder.join("secrets.sqlite"), Box::new(self))?;
+        if is_new {
+            secrets.delete_prefix("")?;
+        }
+        Ok(secrets)
+    }
+}
+
+impl SealingKey for DeviceKey {
+    fn seal(&self, plain: Zeroizing<Vec<u8>>) -> Result<Vec<u8>, RuntimeError> {
+        let plain = std::str::from_utf8(&plain).map_err(|_| unavailable())?;
+        let sealed = encrypt(plain, &*self.key).map_err(|_| unavailable())?;
+        serde_json::to_vec(&sealed).map_err(|_| unavailable())
+    }
+
+    fn unseal(&self, sealed: Vec<u8>) -> Result<Option<Zeroizing<Vec<u8>>>, RuntimeError> {
+        let sealed = serde_json::from_slice::<EncryptedData>(&sealed).ok();
+        let opened = sealed.and_then(|sealed| decrypt(&sealed, &*self.key).ok());
+        Ok(opened.map(|opened| Zeroizing::new(opened.into_bytes())))
+    }
+}
+
+fn unavailable() -> RuntimeError {
+    RuntimeError {
+        code: RuntimeErrorCode::StorageUnavailable,
+        message: "A secret could not be sealed".into(),
+        team_page_problem: None,
+    }
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
-    use std::sync::{MutexGuard, Once};
+    use std::{
+        path::PathBuf,
+        sync::{
+            atomic::{AtomicBool, AtomicUsize, Ordering},
+            Arc,
+        },
+    };
 
-    static INSTALL_MOCK_KEYRING: Once = Once::new();
-    static TEST_LOCK: Mutex<()> = Mutex::new(());
+    /// As much as the Credential Manager of Windows takes.
+    const LIMIT: usize = 2560;
 
-    fn setup() -> MutexGuard<'static, ()> {
-        let guard = TEST_LOCK.lock().unwrap_or_else(|error| error.into_inner());
-        INSTALL_MOCK_KEYRING.call_once(|| {
-            keyring::set_default_credential_builder(keyring::mock::default_credential_builder());
-        });
-        let _ = with_vault_entry(Entry::delete_credential);
-        reset_cache();
-        guard
+    /// The store of a system, in a file, so that it outlives the app of a test.
+    #[derive(Clone, Debug)]
+    pub(crate) struct TestStore {
+        file: PathBuf,
+        asked: Arc<AtomicUsize>,
+        is_closed: Arc<AtomicBool>,
     }
 
-    /// Reset the in-memory cache between tests
-    fn reset_cache() {
-        let mut cache = VAULT_CACHE.lock().unwrap();
-        *cache = None;
-    }
-
-    #[test]
-    fn test_keychain_roundtrip() {
-        let _guard = setup();
-
-        let test_key = "bittery_test_key";
-        let test_value = "test_secret_value_12345";
-
-        // Clean up any existing entry
-        let _ = delete_value(test_key);
-
-        // Reset cache so we re-read from keychain
-        reset_cache();
-
-        // Test that key doesn't exist initially
-        let result = get_value(test_key).unwrap();
-        assert!(result.is_none());
-
-        // Store the value
-        set_value(test_key, test_value).unwrap();
-
-        // Retrieve and verify
-        let result = get_value(test_key).unwrap();
-        assert_eq!(result, Some(test_value.to_string()));
-
-        // Delete the entry
-        let deleted = delete_value(test_key).unwrap();
-        assert!(deleted);
-
-        // Verify it's gone
-        let result = get_value(test_key).unwrap();
-        assert!(result.is_none());
-
-        // Delete again should return false
-        let deleted = delete_value(test_key).unwrap();
-        assert!(!deleted);
-    }
-
-    #[test]
-    fn test_multiple_keys_single_vault() {
-        let _guard = setup();
-
-        let _ = delete_value("key_a");
-        let _ = delete_value("key_b");
-        reset_cache();
-
-        set_value("key_a", "value_a").unwrap();
-        set_value("key_b", "value_b").unwrap();
-
-        assert_eq!(get_value("key_a").unwrap(), Some("value_a".to_string()));
-        assert_eq!(get_value("key_b").unwrap(), Some("value_b".to_string()));
-
-        // Deleting one key should not affect the other
-        delete_value("key_a").unwrap();
-        assert!(get_value("key_a").unwrap().is_none());
-        assert_eq!(get_value("key_b").unwrap(), Some("value_b".to_string()));
-
-        // Cleanup
-        let _ = delete_value("key_b");
-    }
-
-    #[test]
-    fn test_cache_survives_across_calls() {
-        let _guard = setup();
-
-        let _ = delete_value("cache_test");
-        reset_cache();
-
-        set_value("cache_test", "cached_value").unwrap();
-
-        // Multiple reads should all return from cache
-        for _ in 0..5 {
-            assert_eq!(
-                get_value("cache_test").unwrap(),
-                Some("cached_value".to_string())
-            );
+    impl TestStore {
+        pub(crate) fn new(folder: &Path) -> Self {
+            Self {
+                file: folder.join("test-store"),
+                asked: Arc::default(),
+                is_closed: Arc::default(),
+            }
         }
 
-        // Cleanup
-        let _ = delete_value("cache_test");
+        pub(crate) fn key(&self) -> keyring::Result<DeviceKey> {
+            DeviceKey::load(&Entry::new_with_credential(Box::new(self.clone())))
+        }
+
+        fn answer(&self) -> keyring::Result<()> {
+            self.asked.fetch_add(1, Ordering::SeqCst);
+            if self.is_closed.load(Ordering::SeqCst) {
+                return Err(keyring::Error::NoStorageAccess("closed".into()));
+            }
+            Ok(())
+        }
+    }
+
+    impl keyring::credential::CredentialApi for TestStore {
+        fn set_secret(&self, secret: &[u8]) -> keyring::Result<()> {
+            self.answer()?;
+            if secret.len() > LIMIT {
+                return Err(keyring::Error::TooLong("secret".into(), LIMIT as u32));
+            }
+            std::fs::write(&self.file, secret).unwrap();
+            Ok(())
+        }
+
+        fn get_secret(&self) -> keyring::Result<Vec<u8>> {
+            self.answer()?;
+            std::fs::read(&self.file).map_err(|_| keyring::Error::NoEntry)
+        }
+
+        fn delete_credential(&self) -> keyring::Result<()> {
+            std::fs::remove_file(&self.file).map_err(|_| keyring::Error::NoEntry)
+        }
+
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+    }
+
+    fn secrets(folder: &Path, store: &TestStore) -> SealedSecrets {
+        store.key().unwrap().open(folder).unwrap()
+    }
+
+    fn read(secrets: &SealedSecrets, name: &str) -> Option<String> {
+        let value = secrets.get(name).unwrap();
+        value.map(|value| value.to_string())
     }
 
     #[test]
-    fn corrupt_vault_is_reported_and_not_overwritten() {
-        let _guard = setup();
-        let corrupt_payload = "{truncated";
-        with_vault_entry(|entry| entry.set_password(corrupt_payload))
-            .unwrap()
-            .unwrap();
+    fn the_records_of_many_accounts_survive_a_start_with_a_store_as_small_as_that_of_windows() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = TestStore::new(folder.path());
+        let session = "s".repeat(4_800);
+        let before = secrets(folder.path(), &store);
+        for account in ["lena", "tom"] {
+            before.set(account, &session).unwrap();
+        }
+        drop(before);
 
-        let error = set_value("new_key", "new_value").unwrap_err();
+        store.asked.store(0, Ordering::SeqCst);
+        let after = secrets(folder.path(), &store);
+        assert_eq!(read(&after, "lena").as_ref(), Some(&session));
+        after.set("lena", "another").unwrap();
+        after.delete("tom").unwrap();
+        assert_eq!(read(&after, "lena").unwrap(), "another");
+        assert_eq!(read(&after, "tom"), None);
+        assert_eq!(store.asked.load(Ordering::SeqCst), 1);
+    }
 
-        assert!(error.contains("deserialize"));
+    #[test]
+    fn secrets_without_their_key_count_as_never_stored() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = TestStore::new(folder.path());
+        secrets(folder.path(), &store).set("lena", "old").unwrap();
+        // Lost, and cut off.
+        for left in [None, Some(&[7; 31][..])] {
+            std::fs::remove_file(&store.file).unwrap();
+            if let Some(left) = left {
+                std::fs::write(&store.file, left).unwrap();
+            }
+            let without = secrets(folder.path(), &store);
+            assert_eq!(read(&without, "lena"), None);
+            let file = std::fs::read(folder.path().join("secrets.sqlite")).unwrap();
+            assert!(!file.windows(4).any(|part| part == b"lena"));
+            without.set("lena", "new").unwrap();
+            assert_eq!(
+                read(&secrets(folder.path(), &store), "lena").unwrap(),
+                "new"
+            );
+        }
+    }
+
+    #[test]
+    fn a_damaged_file_costs_a_sign_in_and_not_the_app() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = TestStore::new(folder.path());
+        std::fs::write(folder.path().join("secrets.sqlite"), b"no database").unwrap();
+        let secrets = secrets(folder.path(), &store);
+        assert_eq!(read(&secrets, "lena"), None);
+        secrets.set("lena", "new").unwrap();
+        assert_eq!(read(&secrets, "lena").unwrap(), "new");
+    }
+
+    #[test]
+    fn a_closed_store_is_a_failure_and_costs_nothing() {
+        let folder = tempfile::tempdir().unwrap();
+        let store = TestStore::new(folder.path());
+        store.is_closed.store(true, Ordering::SeqCst);
+        assert!(store.key().is_err());
+        store.is_closed.store(false, Ordering::SeqCst);
+        secrets(folder.path(), &store).set("lena", "kept").unwrap();
+        store.is_closed.store(true, Ordering::SeqCst);
+        assert!(store.key().is_err());
+        store.is_closed.store(false, Ordering::SeqCst);
         assert_eq!(
-            with_vault_entry(Entry::get_password).unwrap().unwrap(),
-            corrupt_payload
+            read(&secrets(folder.path(), &store), "lena").unwrap(),
+            "kept"
         );
+    }
+
+    /// CI runs it with a GNOME Keyring of its own.
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "asks the real Secret Service"]
+    fn the_secret_service_keeps_the_key() {
+        let entry = Entry::new("com.bittery.desktop.test", NAME).unwrap();
+        let _ = entry.delete_credential();
+        let first = DeviceKey::load(&entry).unwrap();
+        let entry = Entry::new("com.bittery.desktop.test", NAME).unwrap();
+        let second = DeviceKey::load(&entry).unwrap();
+        entry.delete_credential().unwrap();
+        assert_eq!(*first.key, *second.key);
     }
 }

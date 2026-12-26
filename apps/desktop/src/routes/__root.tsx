@@ -1,49 +1,49 @@
-import type { ApiClient } from "@bittery/api-contract";
-import type { ClientRuntime } from "@bittery/core/services/client-runtime";
-import { Toaster } from "@bittery/ui";
-import type { QueryClient } from "@tanstack/react-query";
+import { type createQueryClient, ServerLinkPage } from "@bittery/app";
+import type { RuntimeClient } from "@bittery/client-runtime/client";
 import {
 	createRootRouteWithContext,
 	Outlet,
 	useNavigate,
 } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { AuthRevealLoader } from "@/components/auth/auth-reveal-loader";
-import { subscribeAuthRevealToVault } from "@/lib/auth-reveal-transition";
+import type { ServerLink } from "@/generated/tauri-commands";
+import { listenServerLink, takeServerLink } from "@/lib/native";
+import { offerAddress } from "@/lib/offered-address";
 
-export interface DesktopRouterContext {
-	apiClient: ApiClient;
-	queryClient: QueryClient;
-	runtime: ClientRuntime;
-}
-
-export const Route = createRootRouteWithContext<DesktopRouterContext>()({
-	component: RootComponent,
+export const Route = createRootRouteWithContext<{
+	queryClient: ReturnType<typeof createQueryClient>;
+	runtimeClient: RuntimeClient;
+}>()({
+	component: Root,
+	// An address that does not exist leads to the start.
+	notFoundComponent: () => null,
 });
 
-function RootComponent() {
-	// Activity tracking happens automatically via DOM listeners in autolock service
-	// No additional action needed on route navigation
+/** A link from a browser lies above every page until the person has answered. The page below stays. */
+function Root() {
+	const [link, setLink] = useState<ServerLink | null>(null);
 	const navigate = useNavigate();
-	const [isAuthRevealing, setIsAuthRevealing] = useState(false);
-
 	useEffect(() => {
-		return subscribeAuthRevealToVault(() => {
-			setIsAuthRevealing(true);
-			void navigate({ to: "/vault" });
-		});
-	}, [navigate]);
-
+		const take = () =>
+			void takeServerLink().then((next) => next && setLink(next));
+		const listening = listenServerLink(take);
+		take();
+		return () => void listening.then((stop) => stop());
+	}, []);
 	return (
-		<div className="h-screen w-screen overflow-hidden">
+		<>
 			<Outlet />
-			<Toaster />
-			<AuthRevealLoader
-				isVisible={isAuthRevealing}
-				onComplete={() => {
-					setIsAuthRevealing(false);
-				}}
-			/>
-		</div>
+			{link && (
+				<ServerLinkPage
+					host={link.host}
+					onCancel={() => setLink(null)}
+					onConnect={() => {
+						offerAddress(link.address);
+						setLink(null);
+						void navigate({ to: "/login", search: { isAdding: true } });
+					}}
+				/>
+			)}
+		</>
 	);
 }

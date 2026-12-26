@@ -1,35 +1,7 @@
 @import "tailwindcss";
 @import "tw-animate-css";
-@import "../../../packages/ui/src/tokens.css";
+@import "../../../packages/ui/src/styles.css";
+@import "../../../packages/app/src/frame/frame.css";
 
-@source "../../../packages/ui/**/*.{ts,tsx}";
-
-@custom-variant dark (&:where(.dark, .dark *));
-
-html {
-	color-scheme: light dark;
-}
-
-/* Web-specific tokens */
-:root {
-	--auth-panel: oklch(0.965 0.005 286);
-}
-
-.dark {
-	--auth-panel: oklch(0.148 0.011 283);
-}
-
-@theme inline {
-	--color-auth-panel: var(--auth-panel);
-}
-
-/* Breathing glow segment on the auth "vault doors" seam */
-@keyframes auth-seam-breathe {
-	0%,
-	100% {
-		opacity: 0.55;
-	}
-	50% {
-		opacity: 1;
-	}
-}
+@source "../../../packages/ui/src";
+@source "../../../packages/app/src";

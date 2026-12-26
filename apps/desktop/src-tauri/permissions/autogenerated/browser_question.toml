@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-browser-question"
+description = "Enables the browser_question command without any pre-configured scope."
+commands.allow = ["browser_question"]
+
+[[permission]]
+identifier = "deny-browser-question"
+description = "Denies the browser_question command without any pre-configured scope."
+commands.deny = ["browser_question"]

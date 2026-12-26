@@ -2,81 +2,51 @@
 title: Updating
 description: Keep your self-hosted Bittery instance up to date.
 category: self-hosting
-order: 5
+order: 6
 ---
 
 # Updating
 
-Bittery publishes new Docker images to `ghcr.io/bittery-org` with every release. Database migrations run automatically on server startup — no manual migration step is needed.
+Read the [notes of the release](https://github.com/bittery-org/bittery/releases) first. They say if a setting has to change.
 
 ## Docker Compose
 
-<Steps>
-<Step title="Choose the target release">
+Name the release, in the folder of your installation:
+
 ```bash
 cd ~/bittery
-sed -i 's/^BITTERY_RELEASE=.*/BITTERY_RELEASE=0.5.1/' .env
-docker compose pull
-```
-</Step>
-<Step title="Restart the services">
-```bash
-COMPOSE_PROFILES=builtin-db docker compose up -d
+./bittery update 0.6.0
 ```
 
-Adjust `COMPOSE_PROFILES` to match your setup (e.g. `builtin-db,storage,cache`).
-</Step>
-<Step title="Verify">
-```bash
-docker compose ps
-```
+It loads everything first, then makes a [backup](/docs/self-hosting/docker-compose#backups), and only then changes the server
+and the web app together. The server brings its database up to date by itself. If something fails before that, nothing has
+changed. At the end it looks whether everything answers and strangers stay outside.
 
-All services should show `(healthy)` within a minute.
-</Step>
-</Steps>
-
-<Callout type="tip">
-You can combine both steps into a single command:
-```bash
-docker compose pull && COMPOSE_PROFILES=builtin-db docker compose up -d
-```
-</Callout>
+A `docker-compose.yml` or `Caddyfile` that you have changed stays as it is, and the new one is put beside it. Compare them.
 
 ## Railway
 
-1. Go to your Railway project dashboard
-2. Set the server and web image tags to the same exact release
-3. Redeploy both services together
+Change the image of **Server** and of **Web** to the same release and deploy both together. The
+[Railway guide](/docs/self-hosting/railway#updating) has the steps, and the backup that comes before them.
 
-## Rollback
+## Going back
 
-If something goes wrong after an update, you can roll back to a specific version:
+An older release cannot read a database that a newer one has changed. So go back with the backup from before the update,
+which brings its release along:
 
 ```bash
-# Set the previous exact release for both images, then recreate the pair:
-sed -i 's/^BITTERY_RELEASE=.*/BITTERY_RELEASE=0.5.0/' .env
-docker compose pull
-docker compose up -d
+ls backups
+./bittery restore backups/bittery-0.5.0-2027-01-31-120000.tar
 ```
 
-<Callout type="warning">
-Database migrations are forward-only. If you roll back to an older server version, ensure the database schema is still compatible. For major version upgrades, always back up your database first.
-</Callout>
+[Restoring](/docs/self-hosting/docker-compose#restoring) says what happens to changes from after the backup.
 
-Never mix server and web releases during an update or rollback. Rollback means deploying the
-previous compatible `/api/v1` server and web pair.
-
-## Monitoring
-
-Check the health of your instance at any time:
+## See whether it works
 
 ```bash
-# Service status
-docker compose ps
-
-# Server logs
+./bittery check
 docker compose logs -f server
-
-# Health endpoint
-curl https://your-domain.com/healthz
 ```
+
+`./bittery check` also looks at the database. The address `/healthz` does not: it says only that the server itself runs, so
+that Docker does not restart it when the database is missing.

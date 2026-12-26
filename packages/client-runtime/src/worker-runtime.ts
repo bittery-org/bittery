@@ -1,0 +1,679 @@
+import { FileSource, FileTarget, type WebObjectStorage } from "./web-files";
+import type { SharedWorkerOwner, WorkerRpcError } from "./worker/owner";
+
+export interface ReplicaExecutor {
+	invoke(requestJson: string): Promise<string>;
+}
+
+export interface PlatformStorageExecutor {
+	invoke(requestJson: string): Promise<string>;
+}
+
+export interface HttpExecutor {
+	invoke(requestJson: string): Promise<string>;
+	cancel(dispatchId: string): void;
+}
+
+/** Core decides when these run. See `LocalDatabases` in the Core. */
+export interface LocalDatabases {
+	open(): Promise<void>;
+	claim(): Promise<void>;
+	recreate(): Promise<void>;
+	/** Resolves to the function that ends the turn, or to undefined where the browser has no locks. */
+	turn(at: string): Promise<(() => void) | undefined>;
+}
+
+export interface WebClientRuntimeLike {
+	installLocalDatabases?(databases: LocalDatabases): void;
+	cancel(requestId: string): void;
+	close(): Promise<void>;
+	open(): Promise<void>;
+	observe_json(
+		observationId: string,
+		requestJson: string,
+		callback: (projectionJson: string) => void,
+	): void;
+	request_json(
+		requestId: string,
+		requestJson: string,
+		source: FileSource | undefined,
+		target: FileTarget,
+	): Promise<string>;
+	unobserve(observationId: string): void;
+}
+
+interface RuntimeIncarnation {
+	runtime: WebClientRuntimeLike;
+	/** Present only when `open()` rejected. See `WedgedRuntime`. */
+	wedged?: WedgedRuntime;
+}
+
+/**
+ * A Runtime that was built but could not open.
+ *
+ * `open()` fails for as long as the persisted Device state is unreadable or disagrees with itself,
+ * so it fails again on every reload. That is exactly the Device a user asks to wipe, and the
+ * Runtime stays the only authority that may destroy Device storage. The un-opened Runtime is
+ * therefore kept alive for a Device wipe alone. Every other request retires it first and reports
+ * the `open()` failure, which keeps the established behaviour: the next request builds and opens a
+ * new Runtime.
+ */
+interface WedgedRuntime {
+	error: unknown;
+	/** Keeps the un-opened Runtime alive while a wipe is still using it. */
+	hold(): void;
+	release(): void;
+	/**
+	 * Closes the un-opened Runtime unless a wipe still holds it, and drops it from the cache so the
+	 * next request starts over.
+	 */
+	retire(): Promise<void>;
+}
+
+export interface RuntimeAuthClientConfig {
+	clientId: string;
+	platform: string;
+	version: string;
+}
+
+export interface RuntimeWasm {
+	WebClientRuntime: {
+		withConfiguredHost(
+			replicaInvoke: (requestJson: string) => Promise<string>,
+			platformStorageInvoke: (requestJson: string) => Promise<string>,
+			httpInvoke: (requestJson: string) => Promise<string>,
+			httpCancel: (dispatchId: string) => void,
+			objectStorage: WebObjectStorage,
+			clientId: string,
+			platform: string,
+			version: string,
+			clientTab?: string,
+		): WebClientRuntimeLike;
+	};
+}
+
+export interface RuntimeWorkerService {
+	request(
+		payload: unknown,
+		signal: AbortSignal,
+		notify: (value: unknown) => void,
+	): Promise<unknown>;
+	close(): Promise<void>;
+}
+
+export interface RuntimeWorkerServiceDeps {
+	/** The browser databases behind the executors. They close after the Runtime has drained. */
+	storage?: LocalDatabases & { close(): Promise<void> };
+	executor: ReplicaExecutor;
+	platformStorageExecutor: PlatformStorageExecutor;
+	httpExecutor: HttpExecutor;
+	objectStorage: WebObjectStorage;
+	/** Trusted host probe; production uses the Worker-global timer and MessageChannel task source. */
+	deviceTimerLivenessProbe?: (signal: AbortSignal) => Promise<void>;
+	loadWasm(): Promise<RuntimeWasm>;
+	authClient: RuntimeAuthClientConfig;
+	/** Which tab of the browser this is. It is asked before anything stored is read. */
+	claimTab?(): Promise<string | undefined>;
+}
+
+type RuntimeCommand =
+	| {
+			type: "request";
+			requestId: string;
+			requestJson: string;
+			file?: Blob;
+	  }
+	| { type: "observe"; observationId: string; requestJson: string }
+	| { type: "unobserve"; observationId: string };
+
+type RuntimeNotification = {
+	type: "observation";
+	observationId: string;
+	projectionJson: string;
+};
+
+/** What the Runtime answers, and the file that comes with it. */
+export interface RuntimeAnswer {
+	json: string;
+	file?: Blob;
+}
+
+function invalidInput(message: string): Error {
+	return Object.assign(new Error(message), { code: "invalid-input" });
+}
+
+function closed(): Error {
+	return Object.assign(new Error("The Runtime worker is closing."), {
+		code: "closed",
+	});
+}
+
+function startFailed(): Error {
+	return Object.assign(new Error("The Runtime worker could not start."), {
+		code: "RUNTIME_START_FAILED",
+	});
+}
+
+/** Proves callback liveness without imposing a host-speed deadline. */
+export function probeSystemDeviceTimerLiveness(
+	signal: AbortSignal,
+): Promise<void> {
+	return new Promise((resolve, reject) => {
+		const Timer = globalThis.setTimeout;
+		if (typeof Timer !== "function") {
+			reject(new Error("Device timer is unavailable"));
+			return;
+		}
+		let settled = false;
+		let handle: ReturnType<typeof setTimeout> | undefined;
+		const finish = (error?: Error) => {
+			if (settled) return;
+			settled = true;
+			signal.removeEventListener("abort", abort);
+			if (handle !== undefined) globalThis.clearTimeout(handle);
+			if (error === undefined) resolve();
+			else reject(error);
+		};
+		const abort = () => finish(new Error("Device timer probe was cancelled"));
+		if (signal.aborted) {
+			abort();
+			return;
+		}
+		signal.addEventListener("abort", abort, { once: true });
+		try {
+			handle = Timer(() => finish(), 0);
+		} catch {
+			finish(new Error("Device timer is unavailable"));
+		}
+	});
+}
+
+function hasExactKeys(
+	value: Record<string, unknown>,
+	keys: readonly string[],
+): boolean {
+	const actual = Object.keys(value);
+	return (
+		actual.length === keys.length && keys.every((key) => actual.includes(key))
+	);
+}
+
+const WITHOUT_OPENING = ["wipe", "inspectLocalData", "resetLocalData"];
+
+/**
+ * Whether the Runtime answers this command although it could not open.
+ *
+ * The Runtime denies unknown fields, so `{"type":"wipe","accountId":"x"}` is not a wipe. Matching
+ * loosely here would hand a Runtime that never opened to a request the Runtime itself refuses.
+ */
+function worksWithoutOpening(command: RuntimeCommand): boolean {
+	if (command.type !== "request") return false;
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(command.requestJson);
+	} catch {
+		return false;
+	}
+	if (typeof parsed !== "object" || parsed === null) return false;
+	const request = parsed as Record<string, unknown>;
+	return (
+		WITHOUT_OPENING.includes(String(request.type)) &&
+		hasExactKeys(request, ["type"])
+	);
+}
+
+function parseCommand(value: unknown): RuntimeCommand {
+	if (typeof value !== "object" || value === null) {
+		throw invalidInput("Runtime commands must be plain objects.");
+	}
+	const command = value as Record<string, unknown>;
+	if (
+		command.type === "request" &&
+		typeof command.requestId === "string" &&
+		typeof command.requestJson === "string" &&
+		(command.file === undefined || command.file instanceof Blob) &&
+		hasExactKeys(
+			command,
+			"file" in command
+				? ["type", "requestId", "requestJson", "file"]
+				: ["type", "requestId", "requestJson"],
+		)
+	) {
+		return command as RuntimeCommand;
+	}
+	if (
+		command.type === "observe" &&
+		typeof command.observationId === "string" &&
+		typeof command.requestJson === "string" &&
+		hasExactKeys(command, ["type", "observationId", "requestJson"])
+	) {
+		return command as RuntimeCommand;
+	}
+	if (
+		command.type === "unobserve" &&
+		typeof command.observationId === "string" &&
+		hasExactKeys(command, ["type", "observationId"])
+	) {
+		return command as RuntimeCommand;
+	}
+	throw invalidInput("Unknown or malformed Runtime worker command.");
+}
+
+export function createRuntimeWorkerService(
+	deps: RuntimeWorkerServiceDeps,
+): RuntimeWorkerService {
+	let runtimeTask: Promise<RuntimeIncarnation> | undefined;
+	let closeTask: Promise<void> | undefined;
+	let restartBarrier: Promise<void> | undefined;
+	let terminalFailure: Error | undefined;
+	let closing = false;
+	let startupAbort: AbortController | undefined;
+	/**
+	 * Device wipes that were accepted but have not taken their hold on the Runtime yet.
+	 *
+	 * A wipe can only `hold()` the un-opened Runtime after its own `await runtime()` resumes. Every
+	 * concurrent request awaits the same cached Runtime task, so a request that resumes first would
+	 * otherwise see no holder, retire the Runtime, and close it under the wipe. Counting the wipe
+	 * before it yields keeps its Runtime alive, and keeps a second Runtime from opening over storage
+	 * the first one is still destroying.
+	 */
+	let wipesPending = 0;
+	const runtimeClosers = new WeakMap<
+		WebClientRuntimeLike,
+		() => Promise<void>
+	>();
+	const closeRuntime = (created: WebClientRuntimeLike): Promise<void> => {
+		const closeCreated = runtimeClosers.get(created);
+		if (closeCreated === undefined) {
+			return Promise.reject(
+				new Error("The Runtime worker lost its shutdown owner."),
+			);
+		}
+		return closeCreated();
+	};
+	const runtime = (): Promise<RuntimeIncarnation> => {
+		if (terminalFailure !== undefined) {
+			return Promise.reject(terminalFailure);
+		}
+		if (closing) return Promise.reject(closed());
+		if (restartBarrier !== undefined) {
+			return restartBarrier.then(runtime, () => {
+				throw terminalFailure ?? startFailed();
+			});
+		}
+		if (runtimeTask !== undefined) return runtimeTask;
+		const startup = new AbortController();
+		startupAbort = startup;
+		let started!: Promise<RuntimeIncarnation>;
+		started = deps.loadWasm().then(async ({ WebClientRuntime }) => {
+			const clientTab = await deps.claimTab?.();
+			const replicaInvoke = deps.executor.invoke.bind(deps.executor);
+			const platformInvoke = deps.platformStorageExecutor.invoke.bind(
+				deps.platformStorageExecutor,
+			);
+			const httpInvoke = deps.httpExecutor.invoke.bind(deps.httpExecutor);
+			const httpCancel = deps.httpExecutor.cancel.bind(deps.httpExecutor);
+			let created: WebClientRuntimeLike;
+			let closeCreatedTask: Promise<void> | undefined;
+			const closeCreated = (): Promise<void> => {
+				closeCreatedTask ??= Promise.resolve()
+					.then(() => created.close())
+					.then(() => deps.storage?.close());
+				return closeCreatedTask;
+			};
+			try {
+				await (deps.deviceTimerLivenessProbe?.(startup.signal) ??
+					probeSystemDeviceTimerLiveness(startup.signal));
+			} catch {
+				throw startFailed();
+			}
+			try {
+				created = WebClientRuntime.withConfiguredHost(
+					replicaInvoke,
+					platformInvoke,
+					httpInvoke,
+					httpCancel,
+					deps.objectStorage,
+					deps.authClient.clientId,
+					deps.authClient.platform,
+					deps.authClient.version,
+					clientTab,
+				);
+			} catch {
+				throw startFailed();
+			}
+			const incarnation: RuntimeIncarnation = { runtime: created };
+			runtimeClosers.set(created, closeCreated);
+			try {
+				if (deps.storage !== undefined)
+					created.installLocalDatabases?.(deps.storage);
+				await created.open();
+			} catch (error) {
+				let holders = 0;
+				incarnation.wedged = {
+					error,
+					hold: () => {
+						holders += 1;
+					},
+					release: () => {
+						holders -= 1;
+					},
+					retire: async () => {
+						if (holders > 0 || wipesPending > 0) return;
+						if (runtimeTask === started) runtimeTask = undefined;
+						// Dropping the cached task alone would let the next request build and open a
+						// second Runtime over storage this one is still writing, because `close()`
+						// keeps writing after every in-process lock is gone. Hold the rebuild behind
+						// the close.
+						let barrier!: Promise<void>;
+						const reopen = () => {
+							if (restartBarrier === barrier) restartBarrier = undefined;
+						};
+						barrier = closeCreated().then(reopen, () => {
+							// A close that rejects leaves the Runtime in an unknown state, so no later
+							// request may reuse this worker. Decide that here, before anyone waiting on
+							// the barrier resumes.
+							terminalFailure ??= startFailed();
+							reopen();
+						});
+						restartBarrier = barrier;
+						// The barrier never rejects. A caller that this close did not poison should get
+						// a fresh Runtime, not the close's error.
+						await barrier;
+					},
+				};
+				return incarnation;
+			}
+			return incarnation;
+		});
+		runtimeTask = started;
+		void started.then(
+			() => {
+				if (startupAbort === startup) startupAbort = undefined;
+			},
+			() => {
+				if (startupAbort === startup) startupAbort = undefined;
+			},
+		);
+		void started.catch(() => {
+			if (runtimeTask === started && terminalFailure === undefined) {
+				runtimeTask = undefined;
+			}
+		});
+		return started;
+	};
+
+	return {
+		async request(payload, signal, notify) {
+			const command = parseCommand(payload);
+			if (closing && command.type === "unobserve") {
+				// Cleanup uses the already-created Runtime and its exact observation table. It
+				// must never call runtime(), which may initialize or replace an incarnation.
+				if (runtimeTask === undefined) throw terminalFailure ?? closed();
+				const ready = await runtimeTask;
+				ready.runtime.unobserve(command.observationId);
+				return undefined;
+			}
+			// A wipe can only hold the Runtime after `runtime()` resumes it. Claim its interest here,
+			// before the first `await`, where no other request's continuation can run.
+			let counted = worksWithoutOpening(command);
+			if (counted) wipesPending += 1;
+			const uncount = () => {
+				if (!counted) return;
+				counted = false;
+				wipesPending -= 1;
+			};
+			try {
+				const incarnation = await runtime();
+				const wedged = incarnation.wedged;
+				// `counted` still carries `worksWithoutOpening(command)` here: nothing has called `uncount`
+				// yet, and the command cannot change. Reuse it rather than parse the request again.
+				if (wedged !== undefined && !counted) {
+					await wedged.retire();
+					if (terminalFailure !== undefined) throw terminalFailure;
+					throw wedged.error;
+				}
+				const ready = incarnation.runtime;
+				if (closing && command.type !== "unobserve") throw closed();
+				if (command.type === "observe") {
+					if (signal.aborted) return undefined;
+					let cancelled = false;
+					const cancel = () => {
+						if (cancelled) return;
+						cancelled = true;
+						ready.unobserve(command.observationId);
+					};
+					signal.addEventListener("abort", cancel, { once: true });
+					ready.observe_json(
+						command.observationId,
+						command.requestJson,
+						(projectionJson) =>
+							notify({
+								type: "observation",
+								observationId: command.observationId,
+								projectionJson,
+							} satisfies RuntimeNotification),
+					);
+					if (signal.aborted) cancel();
+					signal.removeEventListener("abort", cancel);
+					return undefined;
+				}
+				if (command.type === "unobserve") {
+					ready.unobserve(command.observationId);
+					return undefined;
+				}
+				const cancel = () => ready.cancel(command.requestId);
+				signal.addEventListener("abort", cancel, { once: true });
+				if (signal.aborted) cancel();
+				wedged?.hold();
+				// The hold now keeps this Runtime alive, so the wipe must stop blocking its own retire.
+				uncount();
+				try {
+					const target = new FileTarget();
+					const json = await ready.request_json(
+						command.requestId,
+						command.requestJson,
+						command.file && new FileSource(command.file),
+						target,
+					);
+					return {
+						json,
+						...(target.file && { file: target.file }),
+					} satisfies RuntimeAnswer;
+				} finally {
+					signal.removeEventListener("abort", cancel);
+					if (wedged !== undefined) {
+						// The wipe destroyed the storage that `open()` choked on, so the next request should
+						// build a Runtime that can open. Retire this one either way: an incomplete wipe is
+						// retried against a fresh Runtime.
+						wedged.release();
+						// A retire that sets `terminalFailure` does not take the wipe's answer away. The
+						// wipe finished; only the worker is spent. Later requests carry that failure, so
+						// this stays deliberately asymmetric with the non-wipe path above, which throws it.
+						await wedged.retire();
+					}
+				}
+			} finally {
+				uncount();
+			}
+		},
+		close() {
+			if (closeTask === undefined) {
+				closing = true;
+				startupAbort?.abort();
+				closeTask =
+					terminalFailure === undefined
+						? restartBarrier !== undefined
+							? restartBarrier.then(() => {
+									// The barrier hides a failed close from `runtime()` so a caller it did not
+									// poison gets a fresh Runtime. `close()` owns the shutdown, so it must
+									// report that failure instead of a clean shutdown that never happened.
+									if (terminalFailure !== undefined) throw terminalFailure;
+								})
+							: runtimeTask === undefined
+								? Promise.resolve()
+								: runtimeTask.then(
+										(ready) =>
+											closeRuntime(ready.runtime).catch((error: unknown) => {
+												// A Runtime that never opened escalates a failed close the same way
+												// startup does, so the redacted terminal failure stays authoritative.
+												if (ready.wedged === undefined) throw error;
+												terminalFailure ??= startFailed();
+												throw terminalFailure;
+											}),
+										() => {
+											if (terminalFailure !== undefined) throw terminalFailure;
+										},
+									)
+						: Promise.reject(terminalFailure);
+				void closeTask.catch(() => undefined);
+			}
+			return closeTask;
+		},
+	};
+}
+
+export interface WorkerRuntime {
+	request(
+		requestId: string,
+		requestJson: string,
+		options?: { signal?: AbortSignal; file?: Blob },
+	): Promise<RuntimeAnswer>;
+	observe(
+		observationId: string,
+		requestJson: string,
+		listener: (projectionJson: string) => void,
+		options?: {
+			signal?: AbortSignal;
+			onError?: (error: unknown) => void;
+		},
+	): Promise<void>;
+	unobserve(observationId: string): Promise<void>;
+	close(): Promise<void>;
+}
+
+function notification(value: unknown): RuntimeNotification | null {
+	if (typeof value !== "object" || value === null) return null;
+	const candidate = value as Partial<RuntimeNotification>;
+	if (
+		candidate.type === "observation" &&
+		typeof candidate.observationId === "string" &&
+		typeof candidate.projectionJson === "string"
+	)
+		return candidate as RuntimeNotification;
+	return null;
+}
+
+export function createWorkerRuntime(worker: SharedWorkerOwner): WorkerRuntime {
+	const observations = new Map<
+		string,
+		{
+			listener: (projectionJson: string) => void;
+			onError?: (error: unknown) => void;
+		}
+	>();
+	let connectionFailure: WorkerRpcError | undefined;
+	const detach = worker.subscribe(
+		(value) => {
+			if (connectionFailure !== undefined) return;
+			const event = notification(value);
+			if (event === null) return;
+			observations.get(event.observationId)?.listener(event.projectionJson);
+		},
+		(error) => {
+			if (connectionFailure !== undefined) return;
+			connectionFailure = error;
+			const retired = [...observations.values()];
+			observations.clear();
+			for (const observation of retired) {
+				try {
+					observation.onError?.(error);
+				} catch {
+					// One observer that throws must not keep the others from hearing of it.
+				}
+			}
+		},
+	);
+	let closeTask: Promise<void> | undefined;
+
+	return {
+		request(requestId, requestJson, options) {
+			const file = options?.file;
+			return worker.request<RuntimeAnswer>(
+				{
+					type: "request",
+					requestId,
+					requestJson,
+					...(file && { file }),
+				} satisfies RuntimeCommand,
+				options,
+			);
+		},
+		async observe(observationId, requestJson, listener, options) {
+			if (connectionFailure !== undefined) throw connectionFailure;
+			// Replacing here would silently destroy the first consumer's observation and
+			// leave its `unobserve` to cancel the second's. A minted id makes this
+			// unreachable, so reaching it is a defect and says so.
+			if (observations.has(observationId)) {
+				throw invalidInput(
+					`Observation ${observationId} is already installed.`,
+				);
+			}
+			const observation = {
+				listener,
+				onError: options?.onError,
+			};
+			observations.set(observationId, observation);
+			try {
+				await worker.request(
+					{
+						type: "observe",
+						observationId,
+						requestJson,
+					} satisfies RuntimeCommand,
+					options,
+				);
+			} catch (error) {
+				if (observations.get(observationId) === observation) {
+					observations.delete(observationId);
+				}
+				if (options?.signal?.aborted) {
+					try {
+						await worker.request({
+							type: "unobserve",
+							observationId,
+						} satisfies RuntimeCommand);
+					} catch {
+						// The original cancellation remains authoritative; worker close/crash
+						// already guarantees the observation cannot survive.
+					}
+				}
+				throw error;
+			}
+		},
+		async unobserve(observationId) {
+			const observation = observations.get(observationId);
+			await worker.request({
+				type: "unobserve",
+				observationId,
+			} satisfies RuntimeCommand);
+			if (observations.get(observationId) === observation)
+				observations.delete(observationId);
+		},
+		close() {
+			if (closeTask === undefined) {
+				const closing = worker.close().then(() => {
+					detach();
+					observations.clear();
+				});
+				closeTask = closing;
+				void closing.catch(() => {
+					// An incomplete host cleanup must keep terminal delivery and the existing
+					// owner's close retry available; rejection is not a cleanup acknowledgement.
+					if (closeTask === closing) closeTask = undefined;
+				});
+			}
+			return closeTask;
+		},
+	};
+}

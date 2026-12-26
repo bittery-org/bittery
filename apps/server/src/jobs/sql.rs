@@ -1,20 +1,22 @@
-use rand::Rng;
 use sqlx::{query, query_as, query_scalar, PgPool};
 use time::{Duration, OffsetDateTime};
-use tracing::{error, info};
+use tracing::info;
 
-use crate::{
-    db::models::{DbPendingAttachmentUploadRow, DbTombstoneCandidate},
-    integrations::storage,
-};
+use crate::db::events::begin_sync_event_transaction;
 
 const EXPIRED_SESSION_BATCH_SIZE: i64 = 1000;
-const PENDING_ATTACHMENT_UPLOAD_BATCH_SIZE: i64 = 100;
 const SYNC_EVENT_RETENTION_DAYS: i64 = 30;
 /// Comfortably longer than the longest limiter window (the 24h share-link
-/// counter) and the 24h Redis attempt retention it mirrors, so pruning can never
-/// reset a window that is still in force.
+/// counter), so pruning can never reset a window that is still in force.
 const RATE_LIMIT_STATE_RETENTION_DAYS: i64 = 2;
+/// How long the page behind a link can say why it ended.
+const ENDED_SHARE_LINK_DAYS: i64 = 30;
+/// How long an expired Invitation can be sent again as it was.
+const EXPIRED_INVITATION_DAYS: i64 = 30;
+/// How long the name of a deleted Account stays with the Vaults it could open.
+const DELETED_FORMER_MEMBER_DAYS: i64 = 365;
+/// How long the administrators of a Team can read what happened.
+const EVENT_RETENTION_DAYS: i64 = 365;
 const TOMBSTONE_RETENTION_DAYS: i64 = 90;
 const TOMBSTONE_BATCH_SIZE: i64 = 200;
 
@@ -43,6 +45,10 @@ pub async fn cleanup_expired_sessions(pool: &PgPool) -> Result<u64, sqlx::Error>
         total_deleted += expired_session_ids.len() as u64;
     }
 
+    query("DELETE FROM ended_session WHERE expires_at < now()")
+        .execute(pool)
+        .await?;
+
     if total_deleted > 0 {
         info!(deleted = total_deleted, "expired-session-cleanup completed");
     }
@@ -50,14 +56,39 @@ pub async fn cleanup_expired_sessions(pool: &PgPool) -> Result<u64, sqlx::Error>
     Ok(total_deleted)
 }
 
+/// Deletes codes that nobody can use any more. Those of a share link that is still open stay, because
+/// their number limits how many one address gets.
+pub async fn cleanup_verification_codes(pool: &PgPool) -> Result<u64, sqlx::Error> {
+    let deleted = query("DELETE FROM verification_code code WHERE expires_at < now() AND NOT EXISTS (SELECT 1 FROM share_link link WHERE link.id = code.share_link_id AND link.status = 'active')")
+        .execute(pool)
+        .await?
+        .rows_affected();
+    if deleted > 0 {
+        info!(deleted, "verification-code-cleanup completed");
+    }
+    Ok(deleted)
+}
+
 pub async fn prune_sync_events(pool: &PgPool) -> Result<u64, sqlx::Error> {
     let cutoff = OffsetDateTime::now_utc() - Duration::days(SYNC_EVENT_RETENTION_DAYS);
-    let deleted = query("DELETE FROM sync_event WHERE created_at < $1")
-        .bind(cutoff)
-        .execute(pool)
+    // Always everything up to one place, which is noted in the same step. The last event that is old enough
+    // stays. So a Device that has read up to it can still name it, and the log is never empty again.
+    let mut transaction = pool.begin().await?;
+    let (through, deleted): (Option<i64>, i64) = query_as(
+        "WITH pruned AS (DELETE FROM sync_event WHERE seq < (SELECT max(seq) FROM sync_event WHERE created_at < $1) RETURNING seq) SELECT max(seq), count(*) FROM pruned",
+    )
+    .bind(cutoff)
+    .fetch_one(&mut *transaction)
+    .await?;
+    let Some(through) = through else {
+        return Ok(0);
+    };
+    let deleted = deleted.unsigned_abs();
+    query("UPDATE sync_history SET pruned_through = $1")
+        .bind(through)
+        .execute(&mut *transaction)
         .await?;
-
-    let deleted = deleted.rows_affected();
+    transaction.commit().await?;
     if deleted > 0 {
         info!(
             deleted,
@@ -96,157 +127,151 @@ pub async fn prune_rate_limit_state(pool: &PgPool) -> Result<u64, sqlx::Error> {
     Ok(deleted)
 }
 
-pub async fn cleanup_pending_attachment_uploads(
-    pool: &PgPool,
-    object_storage: &dyn storage::ObjectStorage,
-) -> Result<u64, Box<dyn std::error::Error + Send + Sync>> {
-    let mut total_deleted = 0;
-
-    loop {
-        let now = OffsetDateTime::now_utc();
-        let expired_reservations = query_as::<_, DbPendingAttachmentUploadRow>(
-			"SELECT id, storage_key FROM pending_attachment_upload WHERE consumed_at IS NULL AND expires_at < $1 LIMIT $2",
-		)
-		.bind(now)
-		.bind(PENDING_ATTACHMENT_UPLOAD_BATCH_SIZE)
-		.fetch_all(pool)
-		.await?;
-
-        if expired_reservations.is_empty() {
-            break;
-        }
-
-        for reservation in &expired_reservations {
-            if let Err(error) = object_storage.delete(&reservation.storage_key).await {
-                error!(
-                    storage_key = %reservation.storage_key,
-                    error = %error,
-                    "pending-attachment-upload-cleanup failed to delete object"
-                );
-            }
-        }
-
-        let expired_ids: Vec<String> = expired_reservations.iter().map(|r| r.id.clone()).collect();
-
-        query("DELETE FROM pending_attachment_upload WHERE id = ANY($1)")
-            .bind(&expired_ids)
-            .execute(pool)
-            .await?;
-
-        total_deleted += expired_reservations.len() as u64;
-
-        if expired_reservations.len() < PENDING_ATTACHMENT_UPLOAD_BATCH_SIZE as usize {
-            break;
-        }
+/// An expired reservation goes at once. A trigger lists its file for deletion.
+pub async fn cleanup_pending_attachment_uploads(pool: &PgPool) -> Result<u64, sqlx::Error> {
+    let deleted = query(
+        "DELETE FROM pending_attachment_upload WHERE consumed_at IS NULL AND expires_at < now()",
+    )
+    .execute(pool)
+    .await?
+    .rows_affected();
+    if deleted > 0 {
+        info!(deleted, "pending-attachment-upload-cleanup completed");
     }
+    Ok(deleted)
+}
 
-    if total_deleted > 0 {
+/// Deletes the content of expired links, and 30 days after the end of any link its token, so that
+/// nobody can ask about it any more. The row stays as long as the access log, which belongs to it.
+pub async fn cleanup_share_links(pool: &PgPool) -> Result<u64, sqlx::Error> {
+    let now = OffsetDateTime::now_utc();
+    let expired = query("UPDATE share_link SET status = 'expired', ended_at = expires_at, encrypted_item_data = NULL, encryption_iv = NULL WHERE status = 'active' AND expires_at <= $1")
+        .bind(now)
+        .execute(pool)
+        .await?
+        .rows_affected();
+    query("UPDATE share_link SET token_hash = NULL WHERE token_hash IS NOT NULL AND ended_at < $1")
+        .bind(now - Duration::days(ENDED_SHARE_LINK_DAYS))
+        .execute(pool)
+        .await?;
+    if expired > 0 {
+        info!(expired, "share-link-cleanup completed");
+    }
+    Ok(expired)
+}
+
+/// An Invitation that was declined, or that nobody sent again after it expired, goes with its wishes.
+pub async fn cleanup_expired_invitations(pool: &PgPool) -> Result<u64, sqlx::Error> {
+    let deleted =
+        query("DELETE FROM team_invitation WHERE status <> 'accepted' AND expires_at < $1")
+            .bind(OffsetDateTime::now_utc() - Duration::days(EXPIRED_INVITATION_DAYS))
+            .execute(pool)
+            .await?
+            .rows_affected();
+    if deleted > 0 {
         info!(
-            deleted = total_deleted,
-            "pending-attachment-upload-cleanup completed"
+            deleted,
+            retention_days = EXPIRED_INVITATION_DAYS,
+            "expired-invitation-cleanup completed"
         );
     }
+    Ok(deleted)
+}
 
-    Ok(total_deleted)
+/// Deletes old events of the Team log, and with them each link that ended before, because it names the
+/// address of its receiver. Only that an Account was deleted stays, without a name: its User
+/// ID may never be used again.
+pub async fn prune_events(pool: &PgPool) -> Result<u64, sqlx::Error> {
+    let cutoff = OffsetDateTime::now_utc() - Duration::days(EVENT_RETENTION_DAYS);
+    let mut deleted = 0;
+    for statement in [
+        "DELETE FROM audit_log WHERE created_at < $1 AND action <> 'account_deleted'",
+        "DELETE FROM share_access_log WHERE accessed_at < $1",
+        "DELETE FROM share_link WHERE ended_at < $1",
+    ] {
+        let done = query(statement).bind(cutoff).execute(pool).await?;
+        deleted += done.rows_affected();
+    }
+    if deleted > 0 {
+        info!(
+            deleted,
+            retention_days = EVENT_RETENTION_DAYS,
+            "event-pruning completed"
+        );
+    }
+    Ok(deleted)
+}
+
+/// Forgets the names of deleted Accounts, also on the devices of those who manage the Vaults.
+pub async fn cleanup_former_members(pool: &PgPool) -> Result<u64, sqlx::Error> {
+    let mut transaction = begin_sync_event_transaction(pool).await?;
+    let deleted = query(
+        r#"
+        WITH deleted AS (
+            DELETE FROM vault_former_member former
+            WHERE access_ended_at < $1
+              AND NOT EXISTS (SELECT 1 FROM "user" WHERE id = former.user_id)
+            RETURNING vault_id, user_id
+        )
+        INSERT INTO sync_event (id, event_type, entity_id, entity_type, vault_id, user_id)
+        SELECT 'sync_' || replace(gen_random_uuid()::text, '-', ''), 'vault_updated', vault_id,
+               'vault', vault_id, user_id
+        FROM deleted
+        "#,
+    )
+    .bind(OffsetDateTime::now_utc() - Duration::days(DELETED_FORMER_MEMBER_DAYS))
+    .execute(&mut *transaction)
+    .await?
+    .rows_affected();
+    transaction.commit().await?;
+    if deleted > 0 {
+        info!(deleted, "former-member-cleanup completed");
+    }
+    Ok(deleted)
 }
 
 pub async fn cleanup_tombstones(pool: &PgPool) -> Result<u64, sqlx::Error> {
     let cutoff = OffsetDateTime::now_utc() - Duration::days(TOMBSTONE_RETENTION_DAYS);
     let mut total_deleted = 0;
-    let mut total_events = 0;
 
     loop {
-        let candidates = query_as::<_, DbTombstoneCandidate>(
-			"SELECT id, vault_id, last_modified_by, version FROM item WHERE deleted_at IS NOT NULL AND deleted_at < $1 LIMIT $2",
-		)
-		.bind(cutoff)
-		.bind(TOMBSTONE_BATCH_SIZE)
-		.fetch_all(pool)
-		.await?;
-
-        if candidates.is_empty() {
+        // Only the rows that are still in the Trash at this turn in the write order go, so an Item
+        // that somebody restored while the job waited survives.
+        let mut transaction = begin_sync_event_transaction(pool).await?;
+        let deleted = query(
+            r#"
+            WITH deleted AS (
+                DELETE FROM item
+                WHERE id IN (SELECT id FROM item WHERE deleted_at < $1 LIMIT $2)
+                RETURNING id, vault_id, last_modified_by
+            )
+            INSERT INTO sync_event (id, event_type, entity_id, entity_type, vault_id, user_id)
+            SELECT 'syncevt_' || replace(gen_random_uuid()::text, '-', ''), 'item_permanently_deleted',
+                   id, 'item', vault_id, last_modified_by
+            FROM deleted
+            "#,
+        )
+        .bind(cutoff)
+        .bind(TOMBSTONE_BATCH_SIZE)
+        .execute(transaction.as_mut())
+        .await?
+        .rows_affected();
+        transaction.commit().await?;
+        if deleted == 0 {
             break;
         }
-
-        let candidate_ids: Vec<String> = candidates
-            .iter()
-            .map(|candidate| candidate.id.clone())
-            .collect();
-
-        let event_rows: Vec<(String, String, String, String, i32, String)> = candidates
-            .iter()
-            .map(|candidate| {
-                (
-                    generate_sync_event_id(),
-                    candidate.id.clone(),
-                    candidate.vault_id.clone(),
-                    candidate.last_modified_by.clone(),
-                    candidate.version,
-                    "{\"reason\":\"tombstone_cleanup\"}".to_string(),
-                )
-            })
-            .collect();
-
-        let mut transaction = pool.begin().await?;
-
-        if !event_rows.is_empty() {
-            let mut ids = Vec::with_capacity(event_rows.len());
-            let mut entity_ids = Vec::with_capacity(event_rows.len());
-            let mut vault_ids = Vec::with_capacity(event_rows.len());
-            let mut user_ids = Vec::with_capacity(event_rows.len());
-            let mut versions = Vec::with_capacity(event_rows.len());
-            let mut metadatas = Vec::with_capacity(event_rows.len());
-            for (id, entity_id, vault_id, user_id, version, metadata) in &event_rows {
-                ids.push(id.as_str());
-                entity_ids.push(entity_id.as_str());
-                vault_ids.push(vault_id.as_str());
-                user_ids.push(user_id.as_str());
-                versions.push(*version);
-                metadatas.push(metadata.as_str());
-            }
-
-            query(
-				"INSERT INTO sync_event (id, event_type, entity_id, entity_type, vault_id, user_id, version, metadata) SELECT UNNEST($1::text[]), $2::sync_event_type, UNNEST($3::text[]), $4::sync_entity_type, UNNEST($5::text[]), UNNEST($6::text[]), UNNEST($7::int[]), UNNEST($8::text[])",
-			)
-			.bind(&ids)
-			.bind("item_permanently_deleted")
-			.bind(&entity_ids)
-			.bind("item")
-			.bind(&vault_ids)
-			.bind(&user_ids)
-			.bind(&versions)
-			.bind(&metadatas)
-			.execute(transaction.as_mut())
-			.await?;
-        }
-
-        query("DELETE FROM item WHERE id = ANY($1)")
-            .bind(&candidate_ids)
-            .execute(transaction.as_mut())
-            .await?;
-
-        transaction.commit().await?;
-
-        total_deleted += candidate_ids.len() as u64;
-        total_events += event_rows.len() as u64;
+        total_deleted += deleted;
     }
 
     if total_deleted > 0 {
         info!(
             deleted = total_deleted,
-            events = total_events,
             retention_days = TOMBSTONE_RETENTION_DAYS,
             "tombstone-cleanup completed"
         );
     }
 
     Ok(total_deleted)
-}
-
-fn generate_sync_event_id() -> String {
-    let mut bytes = [0_u8; 16];
-    rand::rng().fill_bytes(&mut bytes);
-    format!("syncevt_{}", hex::encode(bytes))
 }
 
 #[cfg(test)]

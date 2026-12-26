@@ -1,4 +1,4 @@
-import type { ApiClient } from "@bittery/api-contract";
+import { useI18n } from "@bittery/i18n/react";
 import { Toaster } from "@bittery/ui";
 import type { QueryClient } from "@tanstack/react-query";
 import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
@@ -10,21 +10,14 @@ import {
 } from "@tanstack/react-router";
 import { TanStackRouterDevtools } from "@tanstack/react-router-devtools";
 import { ThemeProvider } from "next-themes";
+import { SecurePageBoundary } from "../components/secure-page-boundary";
 import appCss from "../index.css?url";
-import { initializeStorage } from "../lib/storage";
-import { useI18n } from "../providers/i18n-provider";
 
-export interface RouterAppContext {
-	api: ApiClient;
+interface RouterAppContext {
 	queryClient: QueryClient;
 }
 
 export const Route = createRootRouteWithContext<RouterAppContext>()({
-	// The single choke point for storage readiness. `AccountStore` keys everything by
-	// accountId, so the web active account must be seeded before any route guard, loader
-	// or component makes an account-scoped call. Root `beforeLoad` runs ahead of all of
-	// them, and `initializeStorage` is memoised so repeated navigations are free.
-	beforeLoad: () => initializeStorage(),
 	head: () => ({
 		meta: [
 			{
@@ -101,7 +94,9 @@ function RootDocument() {
 					enableSystem
 					disableTransitionOnChange
 				>
-					<Outlet />
+					<SecurePageBoundary>
+						<Outlet />
+					</SecurePageBoundary>
 					<Toaster />
 				</ThemeProvider>
 				{isDev && <TanStackRouterDevtools position="bottom-left" />}

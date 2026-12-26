@@ -1,65 +1,45 @@
+mod mutations;
+pub(crate) use mutations::{
+    execute_delete_vault_operation, execute_update_vault_operation, remove_vault_image,
+    set_vault_image, ConfirmedContent, DeleteVaultOperationInput, UpdateVaultOperationInput,
+};
 use serde_json::json;
 use sqlx::{query, query_as, query_scalar, PgPool, Postgres, Transaction};
 use time::OffsetDateTime;
 
-use super::pagination::{bounded_page_ids, ItemPageWeight, VAULT_PAGE_QUERY_BYTES};
+use super::{access::load_vault_access, travel_mode::take_along};
 use super::{
-    ByteBoundedPage, ConvertVaultTypeInput, ConvertVaultTypeResponse, CreateVaultImageUploadInput,
-    CreateVaultInput, CreateVaultResponse, SuccessResponse, UpdateVaultInput, UpdateVaultResponse,
-    VaultDetailsResponse, VaultIdInput, VaultListEntryResponse, VaultStatsResponse,
-    VAULT_NAME_MAX_CHARS,
+    ConvertVaultTypeInput, CreateVaultInput, UpdateVaultInput, VAULT_ICON_MAX_CHARS,
+    VAULT_NAME_MAX_CHARS, VAULT_NAME_MIN_CHARS, VAULT_SHORT_FORM_MAX_CHARS,
+    VAULT_SHORT_FORM_MIN_CHARS,
 };
 use crate::{
-    config::{format_timestamp, DeploymentMode},
-    db::events::{generate_resource_id, insert_audit_event, insert_sync_event},
-    db::{
-        enums::{BillingPlan, BillingStatus, SyncEntityType, SyncEventType, VaultRole, VaultType},
-        models::DbVaultRoleRow,
+    db::enums::{
+        OperationKind, OperationRejectionCode, SyncEventType, VaultColor, VaultRole, VaultType,
+    },
+    db::events::{
+        begin_sync_event_transaction, generate_resource_id, insert_sync_event,
+        insert_vault_audit_event,
     },
     domains::{
-        billing::entitlements::{
-            load_team_billing_entitlement,
-            resolve_vault_sharing_entitlement as shared_resolve_vault_sharing_entitlement,
-            VaultSharingEntitlement,
+        operations::{
+            begin_operation, finish_operation, operation_fingerprint, Decision, Operation,
+            OperationResolution,
         },
+        sessions::{control::require_session, service::VerifiedSession},
         vaults::key::validate_encrypted_vault_key,
     },
     error::AppError,
     integrations::storage,
-    shared::transaction::{acquire_advisory_lock, database_error},
+    shared::{transaction::database_error, validate_resource_id},
 };
 
-#[derive(Debug, sqlx::FromRow)]
-struct DbVaultListRow {
-    id: String,
-    name: String,
-    vault_type: VaultType,
-    icon: Option<String>,
-    image_key: Option<String>,
-    role: VaultRole,
-    encrypted_vault_key: String,
-    created_by_id: String,
-    item_count: i64,
+pub(crate) struct CreateVaultOperationInput {
+    pub(crate) operation_id: String,
+    pub(crate) raw_body: Vec<u8>,
+    pub(crate) vault: CreateVaultInput,
 }
-#[derive(Debug, sqlx::FromRow)]
-struct DbVaultGetRow {
-    id: String,
-    name: String,
-    vault_type: VaultType,
-    icon: Option<String>,
-    image_key: Option<String>,
-    user_role: VaultRole,
-    item_count: i64,
-    member_count: i64,
-    created_at: OffsetDateTime,
-}
-#[derive(Debug, sqlx::FromRow)]
-struct DbManagedVaultRow {
-    name: String,
-    icon: Option<String>,
-    image_key: Option<String>,
-    role: VaultRole,
-}
+
 #[derive(Debug, sqlx::FromRow)]
 pub(super) struct DbVaultOwnerAccessRow {
     pub(super) vault_type: VaultType,
@@ -67,603 +47,217 @@ pub(super) struct DbVaultOwnerAccessRow {
     pub(super) role: VaultRole,
 }
 #[derive(Debug, sqlx::FromRow)]
-struct DbVaultDeleteRow {
-    image_key: Option<String>,
-    role: VaultRole,
-}
-#[derive(Debug, sqlx::FromRow)]
 struct DbVaultMemberAccessRow {
     user_id: String,
 }
-pub(crate) async fn list_vaults_page(
+pub(crate) async fn execute_create_vault_operation(
     pool: &PgPool,
-    object_storage: &dyn storage::ObjectStorage,
-    user_id: &str,
-    cursor_id: Option<&str>,
-    limit: i64,
-) -> Result<ByteBoundedPage<VaultListEntryResponse>, AppError> {
-    let cursor_created_at = if let Some(cursor_id) = cursor_id {
-        let created_at = query_scalar::<_, OffsetDateTime>(
-            "SELECT v.created_at FROM vault v JOIN vault_key vk ON vk.vault_id = v.id WHERE vk.user_id = $1 AND v.id = $2",
-        )
-        .bind(user_id)
-        .bind(cursor_id)
-        .fetch_optional(pool)
+    session: &VerifiedSession,
+    input: CreateVaultOperationInput,
+) -> Result<OperationResolution, AppError> {
+    let vault_id = input
+        .vault
+        .vault_id
+        .as_deref()
+        .ok_or_else(|| AppError::bad_request("Vault ID is required"))?;
+    validate_create_vault_intent(vault_id, &input.vault)?;
+    let user_id = session.user_id.as_str();
+    let mut transaction = begin_sync_event_transaction(pool)
         .await
-        .map_err(|error| database_error(error, "Failed to resolve vault page cursor"))?
-        .ok_or_else(|| AppError::bad_request("Invalid cursor"))?;
-        Some(created_at)
-    } else {
-        None
+        .map_err(|error| database_error(error, "Failed to start create-Vault Operation"))?;
+    // The new key is wrapped with the master unlock key. A credential change replaces that and ends the
+    // Session.
+    require_session(&mut transaction, &session.session_id).await?;
+    let operation = Operation {
+        id: &input.operation_id,
+        user_id,
+        kind: OperationKind::CreateVault,
+        fingerprint: operation_fingerprint(
+            OperationKind::CreateVault,
+            "PUT /api/v1/vaults/{vaultId}",
+            &[vault_id],
+            &input.raw_body,
+            None,
+        ),
     };
-    let weights = query_as::<_, ItemPageWeight>(
-        r#"WITH candidates AS (
-            SELECT v.id, ROW_NUMBER() OVER (ORDER BY v.created_at, v.id)::bigint AS position,
-                   (8192 + octet_length(v.id) + octet_length(v.name) + octet_length(v.type::text)
-                    + coalesce(octet_length(v.icon), 0) + coalesce(octet_length(v.image_key), 0)
-                    + octet_length(vk.role::text) + octet_length(vk.encrypted_vault_key)
-                    + octet_length(v.created_by_id))::bigint AS estimated_bytes
-            FROM vault_key vk JOIN vault v ON v.id = vk.vault_id
-            WHERE vk.user_id = $1
-              AND ($2::timestamptz IS NULL OR (v.created_at, v.id) > ($2, $3))
-            ORDER BY v.created_at, v.id LIMIT $4
-        ), weighted AS (
-            SELECT id, position, count(*) OVER ()::bigint AS candidate_count,
-                   sum(estimated_bytes) OVER (ORDER BY position)::bigint AS cumulative_bytes
-            FROM candidates
-        )
-        SELECT id, position, candidate_count, cumulative_bytes FROM weighted
-        WHERE cumulative_bytes <= $5 OR position = 1 ORDER BY position"#,
-    )
-    .bind(user_id)
-    .bind(cursor_created_at)
-    .bind(cursor_id)
-    .bind(limit)
-    .bind(VAULT_PAGE_QUERY_BYTES)
-    .fetch_all(pool)
-    .await
-    .map_err(|error| database_error(error, "Failed to load vaults"))?;
-
-    let (vault_ids, has_more) = bounded_page_ids(
-        weights,
-        VAULT_PAGE_QUERY_BYTES,
-        "A single vault exceeds the response page byte budget.",
-    )?;
-    if vault_ids.is_empty() {
-        return Ok(ByteBoundedPage {
-            values: Vec::new(),
-            has_more: false,
-        });
-    }
-    let vault_rows = query_as::<_, DbVaultListRow>(
-        "SELECT v.id, v.name, v.type::text AS vault_type, v.icon, v.image_key, vk.role::text AS role, vk.encrypted_vault_key, v.created_by_id, (SELECT COUNT(*)::bigint FROM item i WHERE i.vault_id = v.id AND i.deleted_at IS NULL) AS item_count FROM vault_key vk INNER JOIN vault v ON vk.vault_id = v.id WHERE vk.user_id = $1 AND v.id = ANY($2) ORDER BY array_position($2::text[], v.id)",
-    )
-    .bind(user_id)
-    .bind(&vault_ids)
-    .fetch_all(pool)
-    .await
-    .map_err(|error| database_error(error, "Failed to materialize bounded vault page"))?;
-    let values = vault_rows
-        .into_iter()
-        .map(|vault| VaultListEntryResponse {
-            id: vault.id.clone(),
-            name: vault.name,
-            vault_type: vault.vault_type,
-            icon: vault.icon,
-            image_url: vault
-                .image_key
-                .as_deref()
-                .and_then(|key| object_storage.public_url(key)),
-            role: vault.role,
-            item_count: vault.item_count.to_string(),
-            encrypted_vault_key: vault.encrypted_vault_key,
-            created_by_id: vault.created_by_id,
-        })
-        .collect();
-    Ok(ByteBoundedPage { values, has_more })
-}
-
-pub(crate) async fn get_vault(
-    pool: &PgPool,
-    object_storage: &dyn storage::ObjectStorage,
-    user_id: &str,
-    input: VaultIdInput,
-) -> Result<VaultDetailsResponse, AppError> {
-    let Some(vault) = query_as::<_, DbVaultGetRow>(
-		"SELECT v.id, v.name, v.type::text AS vault_type, v.icon, v.image_key, vk.role::text AS user_role, (SELECT COUNT(*)::bigint FROM item i WHERE i.vault_id = v.id AND i.deleted_at IS NULL) AS item_count, (SELECT COUNT(*)::bigint FROM vault_key member WHERE member.vault_id = v.id) AS member_count, v.created_at FROM vault_key vk INNER JOIN vault v ON vk.vault_id = v.id WHERE vk.user_id = $1 AND v.id = $2 LIMIT 1",
-	)
-	.bind(user_id)
-	.bind(&input.vault_id)
-	.fetch_optional(pool)
-	.await
-	.map_err(|error| database_error(error, "Failed to load vault"))?
-	else {
-		return Err(AppError::not_found("Vault not found or access denied"));
-	};
-
-    Ok(VaultDetailsResponse {
-        id: vault.id,
-        name: vault.name,
-        vault_type: vault.vault_type,
-        icon: vault.icon,
-        image_url: vault
-            .image_key
-            .as_deref()
-            .and_then(|key| object_storage.public_url(key)),
-        user_role: vault.user_role,
-        item_count: vault.item_count,
-        member_count: vault.member_count,
-        created_at: format_timestamp(vault.created_at),
-    })
-}
-
-pub(crate) async fn create_vault_image_upload(
-    pool: &PgPool,
-    object_storage: &dyn storage::ObjectStorage,
-    user_id: &str,
-    input: CreateVaultImageUploadInput,
-) -> Result<storage::PresignedUploadResult, AppError> {
-    if !input.content_type.starts_with("image/") {
-        return Err(AppError::bad_request("Only image uploads are allowed"));
-    }
-    if let Some(vault_id) = input.vault_id.as_deref() {
-        let role = query_as::<_, DbVaultRoleRow>(
-			"SELECT vault_id, role::text AS role FROM vault_key WHERE vault_id = $1 AND user_id = $2 LIMIT 1",
-		)
-		.bind(vault_id)
-		.bind(user_id)
-		.fetch_optional(pool)
-		.await
-		.map_err(|error| database_error(error, "Failed to load vault role"))?;
-        let Some(role) = role else {
-            return Err(AppError::forbidden("Access denied"));
+    let mut transaction = match begin_operation(transaction, &operation).await? {
+        Ok(transaction) => transaction,
+        Err(decided) => return Ok(decided),
+    };
+    let decision =
+        match authorize_create_vault(&mut transaction, user_id, vault_id, input.vault.vault_type)
+            .await?
+        {
+            Ok(team_id) => {
+                insert_vault(
+                    &mut transaction,
+                    vault_id,
+                    user_id,
+                    team_id.as_deref(),
+                    &input.vault,
+                )
+                .await?;
+                insert_vault_key(
+                    &mut transaction,
+                    vault_id,
+                    user_id,
+                    &input.vault.encrypted_vault_key,
+                )
+                .await?;
+                take_along(&mut transaction, user_id, vault_id).await?;
+                insert_sync_event(
+                    &mut transaction,
+                    SyncEventType::VaultCreated,
+                    vault_id,
+                    Some(vault_id),
+                    user_id,
+                )
+                .await?;
+                insert_vault_created_audit_log(&mut *transaction, vault_id, user_id).await?;
+                Decision::Applied(json!({ "vaultId": vault_id }))
+            }
+            Err(code) => Decision::Rejected(code),
         };
-        if !role.role.can_manage() {
-            return Err(AppError::forbidden("Access denied"));
-        }
-    }
-
-    let key = storage::create_vault_image_key(user_id, input.vault_id.as_deref(), &input.file_name);
-    object_storage
-        .presign_upload(&key, &input.content_type, None, None)
-        .await
-        .map_err(|error| {
-            tracing::error!(error = %error, "Internal error");
-            AppError::internal("An internal error occurred")
-        })
+    finish_operation(transaction, &operation, decision).await
 }
 
-pub(crate) async fn create_vault(
-    pool: &PgPool,
-    deployment_mode: DeploymentMode,
+/// Decides whether the User may create this Vault, and for which Team.
+async fn authorize_create_vault(
+    transaction: &mut Transaction<'_, Postgres>,
     user_id: &str,
-    request_client_id: Option<&str>,
-    input: CreateVaultInput,
-) -> Result<CreateVaultResponse, AppError> {
-    if input.name.trim().is_empty()
-        || input.name.chars().count() > VAULT_NAME_MAX_CHARS
+    vault_id: &str,
+    vault_type: VaultType,
+) -> Result<Result<Option<String>, OperationRejectionCode>, AppError> {
+    let taken = query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM vault WHERE id = $1)")
+        .bind(vault_id)
+        .fetch_one(&mut **transaction)
+        .await
+        .map_err(|error| database_error(error, "Failed to check Vault identity"))?;
+    if taken {
+        return Ok(Err(OperationRejectionCode::VaultIdConflict));
+    }
+    if vault_type != VaultType::Team {
+        return Ok(Ok(None));
+    }
+    Ok(load_team_id(transaction, user_id)
+        .await?
+        .map(Some)
+        .ok_or(OperationRejectionCode::TeamMembershipRequired))
+}
+
+fn is_icon(value: &str) -> bool {
+    value == value.trim() && (1..=VAULT_ICON_MAX_CHARS).contains(&value.chars().count())
+}
+
+/// Two to five visible characters, for example the initials of a customer.
+fn is_short_form(value: &str) -> bool {
+    (VAULT_SHORT_FORM_MIN_CHARS..=VAULT_SHORT_FORM_MAX_CHARS).contains(&value.chars().count())
+        && !value
+            .chars()
+            .any(|character| character.is_whitespace() || character.is_control())
+}
+
+async fn load_team_id(
+    transaction: &mut Transaction<'_, Postgres>,
+    user_id: &str,
+) -> Result<Option<String>, AppError> {
+    query_scalar("SELECT team_id FROM \"user\" WHERE id = $1")
+        .bind(user_id)
+        .fetch_one(&mut **transaction)
+        .await
+        .map_err(|error| database_error(error, "Failed to load team membership"))
+}
+
+fn validate_create_vault_intent(vault_id: &str, input: &CreateVaultInput) -> Result<(), AppError> {
+    if validate_resource_id(vault_id).is_err() {
+        return Err(AppError::bad_request("Invalid params"));
+    }
+    let name_chars = input.name.chars().count();
+    let valid_name = input.name == input.name.trim()
+        && (VAULT_NAME_MIN_CHARS..=VAULT_NAME_MAX_CHARS).contains(&name_chars);
+    let valid_icon = input.icon.as_deref().is_some_and(is_icon);
+    if !valid_name
+        || !valid_icon
+        || !input.short_form.as_deref().is_none_or(is_short_form)
         || validate_encrypted_vault_key(&input.encrypted_vault_key).is_err()
     {
         return Err(AppError::bad_request("Invalid params"));
     }
-
-    let vault_id = input
-        .vault_id
-        .clone()
-        .unwrap_or_else(|| generate_resource_id("vault"));
-    let mut team_id: Option<String> = None;
-    let mut shared_vault_limit: Option<i64> = None;
-    if input.vault_type == VaultType::Team {
-        let actor =
-            load_team_billing_entitlement(pool, user_id, "Failed to load team membership").await?;
-        let Some(actor) = actor else {
-            return Err(AppError::bad_request(
-                "You must belong to a team to create a team vault",
-            ));
-        };
-        let Some(actor_team_id) = actor.team_id else {
-            return Err(AppError::bad_request(
-                "You must belong to a team to create a team vault",
-            ));
-        };
-        let Some(plan) = actor.billing_plan else {
-            return Err(AppError::bad_request(
-                "You must belong to a team to create a team vault",
-            ));
-        };
-        let Some(status) = actor.billing_status else {
-            return Err(AppError::bad_request(
-                "You must belong to a team to create a team vault",
-            ));
-        };
-
-        let entitlement = resolve_vault_sharing_entitlement(deployment_mode, plan, status);
-        if !entitlement.allowed {
-            return Err(AppError::forbidden(
-                "Shared vaults are only available on Family or Team plans with active billing.",
-            ));
-        }
-        team_id = Some(actor_team_id);
-        shared_vault_limit = entitlement.shared_vault_limit;
-    }
-
-    let mut transaction = pool
-        .begin()
-        .await
-        .map_err(|error| database_error(error, "Failed to start vault transaction"))?;
-    if input.vault_type == VaultType::Team {
-        if let (Some(team_id), Some(limit)) = (team_id.as_deref(), shared_vault_limit) {
-            assert_shared_vault_quota(&mut transaction, team_id, limit).await?;
-        }
-    }
-
-    insert_vault(
-        &mut transaction,
-        &vault_id,
-        user_id,
-        team_id.as_deref(),
-        &input,
-    )
-    .await?;
-    insert_vault_key(
-        &mut transaction,
-        &vault_id,
-        user_id,
-        &input.encrypted_vault_key,
-    )
-    .await?;
-    insert_vault_created_sync_event(
-        &mut transaction,
-        &vault_id,
-        user_id,
-        input.client_id.as_deref().or(request_client_id),
-    )
-    .await?;
-    insert_vault_created_audit_log(&mut *transaction, &vault_id, user_id).await?;
-    transaction
-        .commit()
-        .await
-        .map_err(|error| database_error(error, "Failed to commit vault transaction"))?;
-
-    Ok(CreateVaultResponse { vault_id })
-}
-
-pub(crate) async fn update_vault(
-    pool: &PgPool,
-    object_storage: &dyn storage::ObjectStorage,
-    user_id: &str,
-    request_client_id: Option<&str>,
-    input: UpdateVaultInput,
-) -> Result<UpdateVaultResponse, AppError> {
-    if let Some(name) = input.name.as_deref() {
-        if name.trim().is_empty() || name.chars().count() > VAULT_NAME_MAX_CHARS {
-            return Err(AppError::bad_request("Invalid params"));
-        }
-    }
-    let Some(current_vault) = query_as::<_, DbManagedVaultRow>(
-		"SELECT v.id, v.name, v.icon, v.image_key, vk.role::text AS role FROM vault_key vk INNER JOIN vault v ON vk.vault_id = v.id WHERE vk.vault_id = $1 AND vk.user_id = $2 LIMIT 1",
-	)
-	.bind(&input.vault_id)
-	.bind(user_id)
-	.fetch_optional(pool)
-	.await
-	.map_err(|error| database_error(error, "Failed to load vault"))?
-	else {
-		return Err(AppError::forbidden("Access denied"));
-	};
-    if !current_vault.role.can_manage() {
-        return Err(AppError::forbidden("Access denied"));
-    }
-
-    let old_image_key = current_vault.image_key.clone();
-    let updated_name = input
-        .name
-        .as_deref()
-        .map(str::trim)
-        .unwrap_or(current_vault.name.as_str())
-        .to_string();
-    let updated_icon = input.icon.clone().unwrap_or(current_vault.icon.clone());
-    let updated_image_key = input
-        .image_key
-        .clone()
-        .unwrap_or(current_vault.image_key.clone());
-
-    let mut transaction = pool
-        .begin()
-        .await
-        .map_err(|error| database_error(error, "Failed to start vault transaction"))?;
-    query("UPDATE vault SET name = $1, icon = $2, image_key = $3, updated_at = $4 WHERE id = $5")
-        .bind(&updated_name)
-        .bind(updated_icon.as_deref())
-        .bind(updated_image_key.as_deref())
-        .bind(OffsetDateTime::now_utc())
-        .bind(&input.vault_id)
-        .execute(&mut *transaction)
-        .await
-        .map_err(|error| database_error(error, "Failed to update vault"))?;
-    insert_vault_updated_sync_event(
-        &mut transaction,
-        &input.vault_id,
-        user_id,
-        input.client_id.as_deref().or(request_client_id),
-    )
-    .await?;
-    insert_vault_updated_audit_log(&mut *transaction, &input.vault_id, user_id).await?;
-    transaction
-        .commit()
-        .await
-        .map_err(|error| database_error(error, "Failed to commit vault update"))?;
-    if let Some(old_image_key) = old_image_key {
-        if Some(old_image_key.as_str()) != updated_image_key.as_deref() {
-            let _ = object_storage.delete(&old_image_key).await;
-        }
-    }
-
-    Ok(UpdateVaultResponse {
-        id: input.vault_id,
-        name: updated_name,
-        icon: updated_icon,
-        image_url: updated_image_key
-            .as_deref()
-            .and_then(|key| object_storage.public_url(key)),
-    })
+    Ok(())
 }
 
 pub(crate) async fn convert_vault_type(
     pool: &PgPool,
-    deployment_mode: DeploymentMode,
     user_id: &str,
-    request_client_id: Option<&str>,
     input: ConvertVaultTypeInput,
-) -> Result<ConvertVaultTypeResponse, AppError> {
-    if let Some(personal_key) = input.personal_encrypted_vault_key.as_deref() {
-        validate_encrypted_vault_key(personal_key)?;
-    }
-    let Some(owner_vault) = query_as::<_, DbVaultOwnerAccessRow>(
-		"SELECT vk.user_id, v.id AS vault_id, v.type::text AS vault_type, v.team_id, vk.role::text AS role FROM vault_key vk INNER JOIN vault v ON vk.vault_id = v.id WHERE vk.vault_id = $1 AND vk.user_id = $2 LIMIT 1",
+) -> Result<(), AppError> {
+    let mut transaction = begin_sync_event_transaction(pool)
+        .await
+        .map_err(|error| database_error(error, "Failed to start vault conversion transaction"))?;
+    let previous_type = query_as::<_, DbVaultOwnerAccessRow>(
+		"SELECT v.type::text AS vault_type, v.team_id, vk.role::text AS role FROM vault_key vk INNER JOIN vault v ON vk.vault_id = v.id WHERE vk.vault_id = $1 AND vk.user_id = $2 LIMIT 1",
 	)
 	.bind(&input.vault_id)
 	.bind(user_id)
-	.fetch_optional(pool)
+	.fetch_optional(&mut *transaction)
 	.await
 	.map_err(|error| database_error(error, "Failed to load vault ownership"))?
-	else {
-		return Err(AppError::forbidden("Only the vault owner can convert vault type"));
-	};
-    if owner_vault.role != VaultRole::Owner {
-        return Err(AppError::forbidden(
-            "Only the vault owner can convert vault type",
-        ));
-    }
-    let previous_type = owner_vault.vault_type;
+    .filter(|vault| vault.role == VaultRole::Owner)
+	.ok_or_else(|| AppError::forbidden("Only the vault owner can convert vault type"))?
+    .vault_type;
     if previous_type == input.target_type {
         return Err(AppError::bad_request("Vault is already the requested type"));
     }
 
-    let mut target_team_id = owner_vault.team_id.clone();
-    let mut shared_vault_limit: Option<i64> = None;
-    if previous_type == VaultType::Personal && input.target_type == VaultType::Team {
-        let actor =
-            load_team_billing_entitlement(pool, user_id, "Failed to load team membership").await?;
-        let Some(actor) = actor else {
-            return Err(AppError::bad_request(
-                "You must belong to a team to convert to a shared vault",
-            ));
-        };
-        let Some(team_id) = actor.team_id else {
-            return Err(AppError::bad_request(
-                "You must belong to a team to convert to a shared vault",
-            ));
-        };
-        let Some(plan) = actor.billing_plan else {
-            return Err(AppError::bad_request(
-                "You must belong to a team to convert to a shared vault",
-            ));
-        };
-        let Some(status) = actor.billing_status else {
-            return Err(AppError::bad_request(
-                "You must belong to a team to convert to a shared vault",
-            ));
-        };
-        let entitlement = resolve_vault_sharing_entitlement(deployment_mode, plan, status);
-        if !entitlement.allowed {
-            return Err(AppError::forbidden(
-                "Shared vaults are only available on Family or Team plans with active billing.",
-            ));
-        }
-        target_team_id = Some(team_id);
-        shared_vault_limit = entitlement.shared_vault_limit;
-    }
-
-    let mut transaction = pool
-        .begin()
-        .await
-        .map_err(|error| database_error(error, "Failed to start vault conversion transaction"))?;
-    if previous_type == VaultType::Personal && input.target_type == VaultType::Team {
-        if let (Some(team_id), Some(limit)) = (target_team_id.as_deref(), shared_vault_limit) {
-            assert_shared_vault_quota(&mut transaction, team_id, limit).await?;
-        }
+    if input.target_type == VaultType::Team {
+        let team_id = load_team_id(&mut transaction, user_id)
+            .await?
+            .ok_or_else(|| {
+                AppError::bad_request("You must belong to a team to convert to a shared vault")
+            })?;
         query("UPDATE vault SET type = 'team'::vault_type, team_id = $1, updated_at = $2 WHERE id = $3")
-			.bind(target_team_id.as_deref())
+			.bind(&team_id)
 			.bind(OffsetDateTime::now_utc())
 			.bind(&input.vault_id)
 			.execute(&mut *transaction)
 			.await
 			.map_err(|error| database_error(error, "Failed to convert vault to team"))?;
-    } else if previous_type == VaultType::Team && input.target_type == VaultType::Personal {
-        let member_rows = query_as::<_, DbVaultRoleRow>(
-			"SELECT vault_id, role::text AS role FROM vault_key WHERE vault_id = $1 ORDER BY created_at ASC",
-		)
-		.bind(&input.vault_id)
-		.fetch_all(&mut *transaction)
-		.await
-		.map_err(|error| database_error(error, "Failed to load vault members"))?;
+        insert_vault_updated_audit_log(&mut *transaction, &input.vault_id, user_id).await?;
+    } else {
         let member_count: i64 =
             query_scalar("SELECT COUNT(*)::bigint FROM vault_key WHERE vault_id = $1")
                 .bind(&input.vault_id)
                 .fetch_one(&mut *transaction)
                 .await
                 .map_err(|error| database_error(error, "Failed to count vault members"))?;
-        if member_count != 1 || member_rows.first().map(|row| row.role) != Some(VaultRole::Owner) {
+        if member_count != 1 {
             return Err(AppError::bad_request(
                 "Team vault can only be converted to personal when the owner is the only member",
             ));
         }
+        // The last thing that the Team reads about it.
+        insert_vault_updated_audit_log(&mut *transaction, &input.vault_id, user_id).await?;
         query("UPDATE vault SET type = 'personal'::vault_type, team_id = NULL, updated_at = $1 WHERE id = $2")
 			.bind(OffsetDateTime::now_utc())
 			.bind(&input.vault_id)
 			.execute(&mut *transaction)
 			.await
 			.map_err(|error| database_error(error, "Failed to convert vault to personal"))?;
-        if let Some(personal_key) = input.personal_encrypted_vault_key.as_deref() {
-            query("UPDATE vault_key SET encrypted_vault_key = $1 WHERE vault_id = $2 AND user_id = $3")
-				.bind(personal_key)
-				.bind(&input.vault_id)
-				.bind(user_id)
-				.execute(&mut *transaction)
-				.await
-				.map_err(|error| database_error(error, "Failed to update personal vault key"))?;
-        }
     }
-    insert_vault_updated_sync_event(
+    insert_sync_event(
         &mut transaction,
+        SyncEventType::VaultUpdated,
         &input.vault_id,
+        Some(&input.vault_id),
         user_id,
-        input.client_id.as_deref().or(request_client_id),
     )
     .await?;
-    insert_vault_updated_audit_log(&mut *transaction, &input.vault_id, user_id).await?;
     transaction
         .commit()
         .await
         .map_err(|error| database_error(error, "Failed to commit vault conversion"))?;
 
-    Ok(ConvertVaultTypeResponse {
-        success: true,
-        vault_id: input.vault_id,
-        previous_type,
-        new_type: input.target_type,
-    })
-}
-
-pub(crate) async fn delete_vault(
-    pool: &PgPool,
-    object_storage: &dyn storage::ObjectStorage,
-    user_id: &str,
-    request_client_id: Option<&str>,
-    input: VaultIdInput,
-) -> Result<SuccessResponse, AppError> {
-    let Some(vault) = query_as::<_, DbVaultDeleteRow>(
-		"SELECT v.id, v.name, v.type::text AS vault_type, v.image_key, vk.role::text AS role FROM vault_key vk INNER JOIN vault v ON vk.vault_id = v.id WHERE vk.vault_id = $1 AND vk.user_id = $2 LIMIT 1",
-	)
-	.bind(&input.vault_id)
-	.bind(user_id)
-	.fetch_optional(pool)
-	.await
-	.map_err(|error| database_error(error, "Failed to load vault"))?
-	else {
-		return Err(AppError::forbidden("Only the vault owner can delete the vault"));
-	};
-    if vault.role != VaultRole::Owner {
-        return Err(AppError::forbidden(
-            "Only the vault owner can delete the vault",
-        ));
-    }
-
-    let member_rows = query_as::<_, DbVaultMemberAccessRow>(
-        "SELECT user_id FROM vault_key WHERE vault_id = $1 ORDER BY created_at ASC",
-    )
-    .bind(&input.vault_id)
-    .fetch_all(pool)
-    .await
-    .map_err(|error| database_error(error, "Failed to load vault members"))?;
-
-    let mut transaction = pool
-        .begin()
-        .await
-        .map_err(|error| database_error(error, "Failed to start vault delete transaction"))?;
-    insert_vault_deleted_sync_event(
-        &mut transaction,
-        &input.vault_id,
-        user_id,
-        request_client_id,
-    )
-    .await?;
-    for member in member_rows {
-        if member.user_id == user_id {
-            continue;
-        }
-        insert_vault_access_revoked_sync_event(
-            &mut transaction,
-            &input.vault_id,
-            &member.user_id,
-            request_client_id,
-        )
-        .await?;
-    }
-    query("DELETE FROM item_attachment WHERE vault_id = $1")
-        .bind(&input.vault_id)
-        .execute(&mut *transaction)
-        .await
-        .map_err(|error| database_error(error, "Failed to delete vault attachments"))?;
-    query("DELETE FROM item WHERE vault_id = $1")
-        .bind(&input.vault_id)
-        .execute(&mut *transaction)
-        .await
-        .map_err(|error| database_error(error, "Failed to delete vault items"))?;
-    query("DELETE FROM vault_key WHERE vault_id = $1")
-        .bind(&input.vault_id)
-        .execute(&mut *transaction)
-        .await
-        .map_err(|error| database_error(error, "Failed to delete vault memberships"))?;
-    query("DELETE FROM vault WHERE id = $1")
-        .bind(&input.vault_id)
-        .execute(&mut *transaction)
-        .await
-        .map_err(|error| database_error(error, "Failed to delete vault"))?;
-    insert_vault_deleted_audit_log(&mut *transaction, &input.vault_id, user_id).await?;
-    transaction
-        .commit()
-        .await
-        .map_err(|error| database_error(error, "Failed to commit vault deletion"))?;
-    if let Some(image_key) = vault.image_key {
-        let _ = object_storage.delete(&image_key).await;
-    }
-
-    Ok(SuccessResponse { success: true })
-}
-
-pub(crate) async fn get_vault_stats(
-    pool: &PgPool,
-    user_id: &str,
-) -> Result<VaultStatsResponse, AppError> {
-    let team_count = query_scalar::<_, i64>(
-		"SELECT CASE WHEN team_id IS NULL THEN 0 ELSE 1 END::bigint FROM \"user\" WHERE id = $1 LIMIT 1",
-	)
-	.bind(user_id)
-	.fetch_optional(pool)
-	.await
-	.map_err(|error| database_error(error, "Failed to load user team info"))?
-	.unwrap_or(0) as i32;
-    let vault_count =
-        query_scalar::<_, i64>("SELECT COUNT(*)::bigint FROM vault_key WHERE user_id = $1")
-            .bind(user_id)
-            .fetch_one(pool)
-            .await
-            .map_err(|error| database_error(error, "Failed to count user vaults"))?;
-    let item_count = query_scalar::<_, i64>(
-		"SELECT COUNT(*)::bigint FROM item i INNER JOIN vault_key vk ON vk.vault_id = i.vault_id WHERE vk.user_id = $1 AND i.deleted_at IS NULL",
-	)
-	.bind(user_id)
-	.fetch_one(pool)
-	.await
-	.map_err(|error| database_error(error, "Failed to count vault items"))?;
-
-    Ok(VaultStatsResponse {
-        team_count,
-        vault_count,
-        item_count,
-    })
+    Ok(())
 }
 
 async fn insert_vault(
@@ -674,16 +268,17 @@ async fn insert_vault(
     input: &CreateVaultInput,
 ) -> Result<(), AppError> {
     query(
-		"INSERT INTO vault (id, name, type, icon, image_key, created_by_id, team_id, created_at, updated_at) VALUES ($1, $2, $3::vault_type, $4, $5, $6, $7, $8, $8)",
+		"INSERT INTO vault (id, name, type, icon, created_by_id, team_id, created_at, updated_at, short_form, color) VALUES ($1, $2, $3::vault_type, $4, $5, $6, $7, $7, $8, $9::vault_color)",
 	)
 	.bind(vault_id)
 	.bind(input.name.trim())
 	.bind(input.vault_type)
 	.bind(input.icon.as_deref())
-	.bind(input.image_key.as_deref())
 	.bind(user_id)
 	.bind(team_id)
 	.bind(OffsetDateTime::now_utc())
+	.bind(input.short_form.as_deref())
+	.bind(input.color)
 	.execute(&mut **transaction)
 	.await
 	.map_err(|error| database_error(error, "Failed to create vault"))?;
@@ -703,58 +298,18 @@ async fn insert_vault_key(
     Ok(())
 }
 
-async fn insert_vault_created_sync_event(
-    transaction: &mut Transaction<'_, Postgres>,
-    vault_id: &str,
-    user_id: &str,
-    client_id: Option<&str>,
-) -> Result<(), AppError> {
-    insert_sync_event(
-        &mut **transaction,
-        SyncEventType::VaultCreated,
-        vault_id,
-        SyncEntityType::Vault,
-        vault_id,
-        user_id,
-        1,
-        client_id,
-        None,
-    )
-    .await
-}
-
 async fn insert_vault_created_audit_log<'e>(
     executor: impl sqlx::Executor<'e, Database = Postgres>,
     vault_id: &str,
     user_id: &str,
 ) -> Result<(), AppError> {
-    insert_audit_event(
+    insert_vault_audit_event(
         executor,
-        &generate_resource_id("audit"),
+        vault_id,
         user_id,
         "vault_created",
         "vault",
         vault_id,
-        None,
-    )
-    .await
-}
-
-async fn insert_vault_updated_sync_event(
-    transaction: &mut Transaction<'_, Postgres>,
-    vault_id: &str,
-    user_id: &str,
-    client_id: Option<&str>,
-) -> Result<(), AppError> {
-    insert_sync_event(
-        &mut **transaction,
-        SyncEventType::VaultUpdated,
-        vault_id,
-        SyncEntityType::Vault,
-        vault_id,
-        user_id,
-        1,
-        client_id,
         None,
     )
     .await
@@ -765,9 +320,9 @@ async fn insert_vault_updated_audit_log<'e>(
     vault_id: &str,
     user_id: &str,
 ) -> Result<(), AppError> {
-    insert_audit_event(
+    insert_vault_audit_event(
         executor,
-        &generate_resource_id("audit"),
+        vault_id,
         user_id,
         "vault_updated",
         "vault",
@@ -784,9 +339,9 @@ pub(crate) async fn insert_vault_audit_log_with_metadata<'e>(
     user_id: &str,
     metadata: serde_json::Value,
 ) -> Result<(), AppError> {
-    insert_audit_event(
+    insert_vault_audit_event(
         executor,
-        &generate_resource_id("audit"),
+        vault_id,
         user_id,
         action,
         "vault",
@@ -796,77 +351,14 @@ pub(crate) async fn insert_vault_audit_log_with_metadata<'e>(
     .await
 }
 
-pub(super) async fn insert_vault_member_sync_event(
-    transaction: &mut Transaction<'_, Postgres>,
-    event_type: SyncEventType,
-    entity_id: &str,
-    vault_id: &str,
-    user_id: &str,
-    client_id: Option<&str>,
-    metadata: serde_json::Value,
-) -> Result<(), AppError> {
-    insert_sync_event(
-        &mut **transaction,
-        event_type,
-        entity_id,
-        SyncEntityType::VaultMember,
-        vault_id,
-        user_id,
-        1,
-        client_id,
-        Some(&metadata.to_string()),
-    )
-    .await
-}
-
-async fn insert_vault_deleted_sync_event(
-    transaction: &mut Transaction<'_, Postgres>,
-    vault_id: &str,
-    user_id: &str,
-    client_id: Option<&str>,
-) -> Result<(), AppError> {
-    insert_sync_event(
-        &mut **transaction,
-        SyncEventType::VaultDeleted,
-        vault_id,
-        SyncEntityType::Vault,
-        vault_id,
-        user_id,
-        1,
-        client_id,
-        None,
-    )
-    .await
-}
-
-async fn insert_vault_access_revoked_sync_event(
-    transaction: &mut Transaction<'_, Postgres>,
-    vault_id: &str,
-    user_id: &str,
-    client_id: Option<&str>,
-) -> Result<(), AppError> {
-    insert_sync_event(
-        &mut **transaction,
-        SyncEventType::VaultAccessRevoked,
-        vault_id,
-        SyncEntityType::Vault,
-        vault_id,
-        user_id,
-        1,
-        client_id,
-        Some(&json!({ "reason": "vault_deleted", "vaultId": vault_id }).to_string()),
-    )
-    .await
-}
-
 async fn insert_vault_deleted_audit_log<'e>(
     executor: impl sqlx::Executor<'e, Database = Postgres>,
     vault_id: &str,
     user_id: &str,
 ) -> Result<(), AppError> {
-    insert_audit_event(
+    insert_vault_audit_event(
         executor,
-        &generate_resource_id("audit"),
+        vault_id,
         user_id,
         "vault_deleted",
         "vault",
@@ -874,37 +366,4 @@ async fn insert_vault_deleted_audit_log<'e>(
         None,
     )
     .await
-}
-
-async fn assert_shared_vault_quota(
-    transaction: &mut Transaction<'_, Postgres>,
-    team_id: &str,
-    limit: i64,
-) -> Result<(), AppError> {
-    acquire_advisory_lock(
-        &mut **transaction,
-        &format!("shared-vaults:{team_id}"),
-        "Failed to acquire shared vault limit lock",
-    )
-    .await?;
-    let existing_count: i64 =
-        query_scalar("SELECT COUNT(*)::bigint FROM vault WHERE team_id = $1 AND type = 'team'")
-            .bind(team_id)
-            .fetch_one(&mut **transaction)
-            .await
-            .map_err(|error| database_error(error, "Failed to count shared vaults"))?;
-    if existing_count >= limit {
-        return Err(AppError::forbidden(format!(
-            "Your current plan allows up to {limit} shared vaults. Upgrade to add more.",
-        )));
-    }
-    Ok(())
-}
-
-pub(super) fn resolve_vault_sharing_entitlement(
-    deployment_mode: DeploymentMode,
-    plan: BillingPlan,
-    status: BillingStatus,
-) -> VaultSharingEntitlement {
-    shared_resolve_vault_sharing_entitlement(deployment_mode.as_str(), Some(plan), Some(status))
 }

@@ -10,23 +10,30 @@ import {
 } from "../fixtures/auth";
 import { uiText } from "../fixtures/messages";
 import {
+	addLine,
+	closeItem,
 	createItem,
 	createVault,
 	cssAttributeValue,
+	detailRow,
+	editItem,
+	expectAllSent,
+	itemCard,
 	itemRow,
 	itemRowTitles,
+	moveItem,
+	openAllItems,
 	openItem,
-	openItemMenu,
 	openVault,
 	toastWithText,
+	trashItem,
+	unlock,
 	VAULT_READY_TIMEOUT_MS,
-	vaultNavLink,
 } from "../fixtures/vault";
 
 /**
- * Finding items again once a vault has more than one: search, the category
- * filter, sorting, tags, favorites, the trash round trip, and moving an item to
- * another vault through both affordances the product offers.
+ * Finding items again once a vault has more than one: search, sorting, tags,
+ * favorites, the trash round trip, and moving an item to another vault.
  *
  * One signup for the whole file, on a throwaway context. Every test signs that
  * account back in on a fresh context and seeds its own vault, so one test's
@@ -48,33 +55,64 @@ test.beforeAll(async ({ browser }) => {
 	}
 });
 
-/** The list's search box lives behind a popover trigger. */
-async function openSearch(page: Page): Promise<Locator> {
-	await page
-		.getByRole("button", {
-			name: uiText("vaults_detail_items_list_search_toggle"),
-		})
-		.click();
-	const input = page.getByPlaceholder(
-		uiText("vaults_detail_items_list_search_placeholder"),
-	);
-	await expect(input).toBeVisible();
-	return input;
+test("an open card on a narrow window is all that somebody can reach", async ({
+	browser,
+}) => {
+	test.setTimeout(TEST_BUDGET_MS);
+	const context = await browser.newContext({
+		viewport: { width: 390, height: 800 },
+	});
+	const page = await context.newPage();
+	await signIn(page, user);
+	const tag = nanoid(6);
+	for (const title of [`Bakery ${tag}`, `Cinema ${tag}`, `Doctor ${tag}`]) {
+		await createItem(page, "login", (form) =>
+			form.locator("#title").fill(title),
+		);
+		await closeItem(page);
+	}
+	const hit = (name: string) =>
+		page.getByRole("button", { name: `${name} ${tag}`, exact: true });
+	await hit("Cinema").focus();
+	await page.keyboard.press("Enter");
+	await expect(itemCard(page)).toBeVisible();
+	// A screen reader finds neither the other rows nor the search behind the card.
+	await expect(hit("Doctor")).toHaveCount(0);
+	await expect(page.getByRole("combobox")).toHaveCount(0);
+
+	/** What has the focus behind the card. A message stands above it, and may have the focus. */
+	const behind = () =>
+		page.evaluate(() => {
+			const at = document.activeElement;
+			if (!at?.closest(".app-frame") || at.closest("[data-card]")) return null;
+			const { outerHTML, scrollHeight, clientHeight } = at;
+			return `${outerHTML.slice(0, 300)} (${scrollHeight} in ${clientHeight})`;
+		});
+	for (const key of [
+		...Array.from({ length: 15 }, () => "Tab"),
+		"ControlOrMeta+k",
+	]) {
+		await page.keyboard.press(key);
+		expect(await behind(), key).toBeNull();
+	}
+	await itemCard(page).locator("[data-row-hit]").focus();
+	await page.keyboard.press("ArrowDown");
+	expect(await behind()).toBeNull();
+
+	await page.keyboard.press("Escape");
+	await expect(hit("Cinema")).toBeFocused();
+	await context.close();
+});
+
+/** The search is part of the page, and what it finds stands in place of the list. */
+function searchField(page: Page): Locator {
+	return page.getByRole("combobox", { name: uiText("search") });
 }
 
-/** Pick a sort field and direction from the list's sort menu. */
-async function sortBy(
-	page: Page,
-	fieldLabel: string,
-	directionLabel: string,
-): Promise<void> {
-	const trigger = page.getByRole("button", {
-		name: uiText("vaults_detail_items_list_sort_toggle"),
-	});
-	await trigger.click();
-	await page.getByRole("menuitemradio", { name: fieldLabel }).click();
-	await trigger.click();
-	await page.getByRole("menuitemradio", { name: directionLabel }).click();
+/** Choose how the list is sorted. */
+async function sortBy(page: Page, sorting: string): Promise<void> {
+	await page.getByRole("button", { name: /^Sorted: / }).click();
+	await page.getByRole("menuitemradio", { name: uiText(sorting) }).click();
 }
 
 /** Create a login whose only interesting property is its title. */
@@ -102,70 +140,79 @@ test("search narrows the list to matching items and says so when nothing matches
 	});
 	await expect(page.getByTestId("item-row")).toHaveCount(2);
 
-	const search = await openSearch(page);
+	const search = searchField(page);
 	await search.fill("Alpha");
 	await expect(itemRow(page, alpha)).toBeVisible();
 	await expect(itemRow(page, beta)).toHaveCount(0);
 
-	await search.fill("no-such-item");
+	await search.fill("qqqqqqqq");
 	await expect(page.getByTestId("item-row")).toHaveCount(0);
 	await expect(
-		page.getByText(uiText("vaults_detail_items_list_empty_filtered_title")),
+		page.getByText(uiText("search_nothing", { query: "qqqqqqqq" })),
 	).toBeVisible();
 
-	await search.fill("");
+	// Escape leads back to the list.
+	await search.press("Escape");
 	await expect(page.getByTestId("item-row")).toHaveCount(2);
 });
 
-test("the category filter shows one category at a time", async ({ page }) => {
-	test.setTimeout(TEST_BUDGET_MS);
-	await signIn(page, user);
-	await createVault(page, `Categories ${nanoid(6)}`);
-
-	const suffix = nanoid(6);
-	const login = `Login ${suffix}`;
-	const note = `Note ${suffix}`;
-	await seedLogin(page, login);
-	await createItem(page, "secure-note", async (sheet) => {
-		await sheet.locator("#title").fill(note);
-		await sheet.locator("#note").fill("filtered away");
-	});
-
-	const filter = page.getByRole("combobox");
-	await expect(filter).toHaveText(
-		uiText("vaults_detail_items_list_filter_category_all"),
-	);
-
-	await filter.click();
-	await page
-		.getByRole("option", {
-			name: uiText("vaults_detail_items_list_filter_category_secure_notes"),
-		})
-		.click();
-	await expect(itemRow(page, note)).toBeVisible();
-	await expect(itemRow(page, login)).toHaveCount(0);
-
-	await filter.click();
-	await page
-		.getByRole("option", {
-			name: uiText("vaults_detail_items_list_filter_category_logins"),
-		})
-		.click();
-	await expect(itemRow(page, login)).toBeVisible();
-	await expect(itemRow(page, note)).toHaveCount(0);
-
-	await filter.click();
-	await page
-		.getByRole("option", {
-			name: uiText("vaults_detail_items_list_filter_category_all"),
-		})
-		.click();
-	await expect(page.getByTestId("item-row")).toHaveCount(2);
-});
-
-test("sorting by title reorders the list, and the direction reverses it", async ({
+test("the search opens an item, a tag and a vault from the keyboard", async ({
 	page,
 }) => {
+	test.setTimeout(TEST_BUDGET_MS);
+	await signIn(page, user);
+	const suffix = nanoid(6);
+	const vaultName = `Keyboard ${suffix}`;
+	const vaultId = await createVault(page, vaultName);
+	const title = `Reachable ${suffix}`;
+	await seedLogin(page, title);
+	await openAllItems(page);
+
+	await page.keyboard.press("ControlOrMeta+k");
+	const search = searchField(page);
+	await expect(search).toBeFocused();
+	await search.fill(title);
+	await search.press("Enter");
+	await expect(
+		itemCard(page).getByRole("heading", { name: title }),
+	).toBeVisible();
+
+	// Escape closes the card first, and the search after it.
+	await page.keyboard.press("Escape");
+	await expect(itemCard(page)).toHaveCount(0);
+	await expect(search).toHaveValue(title);
+
+	await search.fill(vaultName);
+	await search.press("Enter");
+	await page.waitForURL(`**/vaults/${vaultId}`);
+	await expect(search).toHaveValue("");
+});
+
+test("closing a card always leads to the list, however many were opened before", async ({
+	page,
+}) => {
+	test.setTimeout(TEST_BUDGET_MS);
+	await signIn(page, user);
+	await createVault(page, `Steps ${nanoid(6)}`);
+	const suffix = nanoid(6);
+	const [first, second] = [`First ${suffix}`, `Second ${suffix}`];
+	await seedLogin(page, first);
+	await seedLogin(page, second);
+
+	// The new one is open. Another one takes its place, and Escape does not bring the new one back.
+	await openItem(page, first);
+	await closeItem(page);
+	await expect(page.getByTestId("item-row")).toHaveCount(2);
+
+	// The back button of the browser does the same.
+	await openItem(page, first);
+	await openItem(page, second);
+	await page.goBack();
+	await expect(itemCard(page)).toHaveCount(0);
+	await expect(page.getByTestId("item-row")).toHaveCount(2);
+});
+
+test("sorting by the last change reorders the list", async ({ page }) => {
 	test.setTimeout(TEST_BUDGET_MS);
 	await signIn(page, user);
 	await createVault(page, `Sorting ${nanoid(6)}`);
@@ -174,29 +221,27 @@ test("sorting by title reorders the list, and the direction reverses it", async 
 	const zulu = `Zulu ${suffix}`;
 	const alpha = `Alpha ${suffix}`;
 	const mike = `Mike ${suffix}`;
-	// Creation order is deliberately not alphabetical: the default sort is most
-	// recently updated first, so this is what "sorted by title" has to change.
-	await seedLogin(page, zulu);
-	await seedLogin(page, alpha);
-	await seedLogin(page, mike);
-	await expect.poll(() => itemRowTitles(page)).toEqual([mike, alpha, zulu]);
+	// A list of four has no choice of the order.
+	const [bravo, tango] = [`Bravo ${suffix}`, `Tango ${suffix}`];
+	// Creation order is deliberately not alphabetical. Nothing was used yet, so the name decides.
+	for (const title of [zulu, alpha, tango, bravo, mike]) {
+		await seedLogin(page, title);
+		// The time of a change is the one of the Server, so the next Item waits for this one.
+		await expectAllSent(page);
+	}
+	const byName = [alpha, bravo, mike, tango, zulu];
+	await expect.poll(() => itemRowTitles(page)).toEqual(byName);
 
-	await sortBy(
-		page,
-		uiText("vaults_detail_items_list_sort_field_title"),
-		uiText("vaults_detail_items_list_sort_direction_asc"),
-	);
-	await expect.poll(() => itemRowTitles(page)).toEqual([alpha, mike, zulu]);
+	await sortBy(page, "sort_by_change");
+	await expect
+		.poll(() => itemRowTitles(page))
+		.toEqual([mike, bravo, tango, alpha, zulu]);
 
-	await sortBy(
-		page,
-		uiText("vaults_detail_items_list_sort_field_title"),
-		uiText("vaults_detail_items_list_sort_direction_desc"),
-	);
-	await expect.poll(() => itemRowTitles(page)).toEqual([zulu, mike, alpha]);
+	await sortBy(page, "sort_by_name");
+	await expect.poll(() => itemRowTitles(page)).toEqual(byName);
 });
 
-test("tagging an item adds a sidebar tag that lists only the tagged items", async ({
+test("tagging an item adds a tag to the column that lists only the tagged items", async ({
 	page,
 }) => {
 	test.setTimeout(TEST_BUDGET_MS);
@@ -210,25 +255,22 @@ test("tagging an item adds a sidebar tag that lists only the tagged items", asyn
 	await seedLogin(page, untagged);
 	await seedLogin(page, tagged);
 
-	const pane = page.getByTestId("item-detail-pane");
-	await pane
-		.getByRole("button", {
-			name: uiText("vaults_detail_items_tag_input_button_default"),
-		})
-		.click();
-	await page
-		.getByPlaceholder(
-			uiText("vaults_detail_items_tag_input_search_placeholder"),
-		)
-		.fill(tagName);
-	await page
-		.getByRole("option", {
-			name: uiText("vaults_detail_items_tag_input_action_create", {
-				tag: tagName,
-			}),
-		})
-		.click();
-	await expect(pane.getByText(tagName)).toBeVisible();
+	await editItem(page, async () => {
+		// The new line opens its list at once.
+		await addLine(page, uiText("tags"));
+		await page
+			.getByRole("combobox", { name: uiText("tag_find") })
+			.fill(tagName);
+		await page
+			.getByRole("button", { name: uiText("tag_new", { tag: tagName }) })
+			.click();
+		await page
+			.getByRole("button", { name: uiText("ui_apply"), exact: true })
+			.click();
+	});
+	await expect(
+		itemCard(page).getByRole("button", { name: tagName }),
+	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 
 	const tagLink = page.locator(
 		`[data-testid="tag-filter"][data-tag-name="${cssAttributeValue(tagName)}"]`,
@@ -236,9 +278,18 @@ test("tagging an item adds a sidebar tag that lists only the tagged items", asyn
 	await expect(tagLink).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 	await tagLink.click();
 
-	await page.waitForURL(`**/vaults/tag/${tagName}**`);
+	await page.waitForURL("**/vaults/tag/**");
 	await expect(itemRow(page, tagged)).toBeVisible();
 	await expect(itemRow(page, untagged)).toHaveCount(0);
+
+	// The address goes to the Server with a reload, and stands on the page to unlock.
+	expect(page.url()).not.toContain(suffix);
+	await page.reload();
+	await unlock(page, user.password);
+	await page.waitForURL((url) => url.pathname === "/vaults");
+	await expect(itemRow(page, untagged)).toBeVisible({
+		timeout: VAULT_READY_TIMEOUT_MS,
+	});
 });
 
 test("starring an item lists it under Favorites, and unstarring empties that list", async ({
@@ -254,23 +305,21 @@ test("starring an item lists it under Favorites, and unstarring empties that lis
 	await seedLogin(page, plain);
 	await seedLogin(page, starred);
 
-	await openItemMenu(page);
-	await page.getByTestId("item-favorite-button").click();
-	await expect(
-		page.getByText(
-			uiText("vaults_detail_items_list_section_favorites", { count: 1 }),
-		),
-	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+	const star = page.getByTestId("item-favorite-button");
+	await star.click();
+	await expect(star).toHaveAttribute("aria-pressed", "true", {
+		timeout: VAULT_READY_TIMEOUT_MS,
+	});
 
-	await page.goto("/vaults/favorites");
+	await page.locator('.app-column a[href="/vaults/favorites"]').click();
+	await expect(page).toHaveURL(/\/vaults\/favorites$/);
 	await expect(itemRow(page, starred)).toBeVisible({
 		timeout: VAULT_READY_TIMEOUT_MS,
 	});
 	await expect(itemRow(page, plain)).toHaveCount(0);
 
 	await openItem(page, starred);
-	await openItemMenu(page);
-	await page.getByTestId("item-favorite-button").click();
+	await star.click();
 	await expect(itemRow(page, starred)).toHaveCount(0, {
 		timeout: VAULT_READY_TIMEOUT_MS,
 	});
@@ -281,24 +330,23 @@ test("a trashed item can be restored, and deleting it forever removes it for goo
 }) => {
 	test.setTimeout(TEST_BUDGET_MS);
 	await signIn(page, user);
-	const vaultId = await createVault(page, `Trash ${nanoid(6)}`);
+	const vaultName = `Trash ${nanoid(6)}`;
+	const vaultId = await createVault(page, vaultName);
 
 	const title = `Trashed ${nanoid(6)}`;
 	const itemId = await seedLogin(page, title);
 
-	await openItemMenu(page);
-	await page.getByTestId("item-delete-button").click();
-	await page.getByTestId("delete-item-confirm-button").click();
-	await expect(itemRow(page, title)).toHaveCount(0);
+	await trashItem(page, title);
 
-	await page.goto("/vaults/trash");
+	await page.locator('a[href="/vaults/trash"]').click();
+	await expect(page).toHaveURL(/\/vaults\/trash$/);
 	const restore = page.locator(
 		`[data-testid="trash-restore-button"][data-item-id="${itemId}"]`,
 	);
 	await expect(restore).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 	await restore.click();
 	await expect(
-		toastWithText(page, uiText("vaults_trash_toast_restore_success")),
+		toastWithText(page, uiText("item_restored", { title, vault: vaultName })),
 	).toBeVisible();
 	await expect(restore).toHaveCount(0);
 
@@ -308,31 +356,23 @@ test("a trashed item can be restored, and deleting it forever removes it for goo
 	});
 
 	await openItem(page, title);
-	await openItemMenu(page);
-	await page.getByTestId("item-delete-button").click();
-	await page.getByTestId("delete-item-confirm-button").click();
-	// Wait for the trashing to land: navigating on the click alone races the
-	// mutation, and Trash then renders its empty state.
-	await expect(
-		toastWithText(page, uiText("vaults_detail_toast_item_moved_to_trash")),
-	).toBeVisible();
+	// The message comes once the Trash has it. Navigating before would race the write.
+	await trashItem(page, title);
 
-	await page.goto("/vaults/trash");
+	await page.locator('a[href="/vaults/trash"]').click();
+	await expect(page).toHaveURL(/\/vaults\/trash$/);
 	const deleteForever = page.locator(
-		`[data-testid="trash-delete-forever-button"][data-item-id="${itemId}"]`,
+		`[data-testid="trash-delete-button"][data-item-id="${itemId}"]`,
 	);
 	await expect(deleteForever).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
 	await deleteForever.click();
-	// The testid marks the trigger; the destructive step is a second dialog.
 	await page
-		.getByRole("dialog")
+		.getByRole("alertdialog")
 		.getByRole("button", {
-			name: uiText("vaults_trash_delete_dialog_action_confirm"),
+			name: uiText("delete_for_good"),
 		})
 		.click();
-	await expect(
-		toastWithText(page, uiText("vaults_trash_toast_permanent_delete_success")),
-	).toBeVisible();
+	await expect(toastWithText(page, uiText("deleted_for_good"))).toBeVisible();
 	await expect(deleteForever).toHaveCount(0);
 
 	await openVault(page, vaultId);
@@ -351,82 +391,77 @@ test("an item moves to another vault through the detail menu", async ({
 	const title = `Moving ${nanoid(6)}`;
 	await seedLogin(page, title);
 
-	await openItemMenu(page);
-	await page.getByTestId("item-move-button").click();
-	const moveDialog = page.getByRole("dialog", {
-		name: uiText("vaults_detail_items_move_dialog_title", { title }),
-	});
-	await expect(moveDialog).toBeVisible();
-	await moveDialog.getByRole("option", { name: targetName }).click();
-	await moveDialog
-		.getByRole("button", {
-			name: uiText("vaults_detail_items_move_dialog_action_move"),
-			exact: true,
-		})
-		.click();
-
+	await moveItem(page, title, { id: targetVaultId, name: targetName });
 	await expect(
-		toastWithText(
-			page,
-			uiText("vaults_detail_items_move_dialog_toast_success"),
-		),
+		toastWithText(page, uiText("item_moved", { title, vault: targetName })),
 	).toBeVisible();
-	await page.waitForURL(`**/vaults/${targetVaultId}**`);
-	await expect(itemRow(page, title)).toBeVisible({
-		timeout: VAULT_READY_TIMEOUT_MS,
-	});
 
 	await openVault(page, sourceVaultId);
 	await expect(itemRow(page, title)).toHaveCount(0);
 });
 
-test("an item moves to another vault when dragged onto it in the sidebar", async ({
+test("the short form of a Vault leads to it, and with a word to an Item in it", async ({
 	page,
 }) => {
 	test.setTimeout(TEST_BUDGET_MS);
 	await signIn(page, user);
-	const targetVaultId = await createVault(page, `Drop target ${nanoid(6)}`);
-	const sourceVaultId = await createVault(page, `Drag source ${nanoid(6)}`);
-
-	const title = `Dragged ${nanoid(6)}`;
+	const suffix = nanoid(6);
+	const shortForm = `Q${Math.floor(Math.random() * 9000 + 1000)}`;
+	const vaultName = `Lindenhof ${suffix}`;
+	const vaultId = await createVault(page, vaultName, { shortForm });
+	const title = `Basic Auth ${suffix}`;
 	await seedLogin(page, title);
+	await createVault(page, `Other ${suffix}`);
+	const elsewhere = `Basic Fit ${suffix}`;
+	await seedLogin(page, elsewhere);
+	await openAllItems(page);
 
-	// @dnd-kit listens for pointer events on the row's drag wrapper, which is the
-	// parent of the row button, and its sensor only starts a drag after 8px of
-	// movement - so Playwright's dragTo() (one move, on the wrong element) never
-	// picks the item up.
-	const dragHandle = itemRow(page, title).locator("xpath=..");
-	const dropTarget = vaultNavLink(page, targetVaultId);
-	await dropTarget.scrollIntoViewIfNeeded();
-	const from = await dragHandle.boundingBox();
-	const to = await dropTarget.boundingBox();
-	if (!from || !to) {
-		throw new Error("The drag source or the drop target is not on screen.");
-	}
+	const search = searchField(page);
+	await search.fill(`${shortForm.toLowerCase()} basic`);
+	await expect(itemRow(page, title)).toBeVisible();
+	await expect(itemRow(page, elsewhere)).toHaveCount(0);
 
-	await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
-	await page.mouse.down();
-	await page.mouse.move(
-		from.x + from.width / 2,
-		from.y + from.height / 2 + 20,
-		{
-			steps: 5,
-		},
+	await search.fill(shortForm.toLowerCase());
+	await expect(page.getByTestId("short-form")).toHaveText(shortForm);
+	await search.press("Enter");
+	await page.waitForURL(`**/vaults/${vaultId}`);
+});
+
+test("what somebody has used moves up the next time they come to the list", async ({
+	page,
+	context,
+}) => {
+	test.setTimeout(TEST_BUDGET_MS);
+	await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+	await signIn(page, user);
+	const vaultId = await createVault(page, `Used ${nanoid(6)}`);
+	const suffix = nanoid(6);
+	const titles = ["Alpha", "Bravo", "Mike", "Tango", "Zulu"].map(
+		(name) => `${name} ${suffix}`,
 	);
-	await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, {
-		steps: 20,
-	});
-	await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2);
-	await page.mouse.up();
+	for (const title of titles) await seedLogin(page, title);
+	await closeItem(page);
+	await expect.poll(() => itemRowTitles(page)).toEqual(titles);
 
-	await expect(
-		toastWithText(page, uiText("vaults_dnd_move_success")),
-	).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
-	await page.waitForURL(`**/vaults/${targetVaultId}**`);
-	await expect(itemRow(page, title)).toBeVisible({
-		timeout: VAULT_READY_TIMEOUT_MS,
-	});
-
-	await openVault(page, sourceVaultId);
-	await expect(itemRow(page, title)).toHaveCount(0);
+	const [alpha, bravo, mike, tango, zulu] = titles as [
+		string,
+		string,
+		string,
+		string,
+		string,
+	];
+	await openItem(page, tango);
+	await detailRow(itemCard(page), uiText("item_step_username"))
+		.getByRole("button", {
+			name: uiText("item_copy_step", { label: uiText("item_step_username") }),
+		})
+		.click();
+	await closeItem(page);
+	// Nothing jumps while somebody works with the list.
+	expect(await itemRowTitles(page)).toEqual(titles);
+	await openAllItems(page);
+	await openVault(page, vaultId);
+	await expect
+		.poll(() => itemRowTitles(page))
+		.toEqual([tango, alpha, bravo, mike, zulu]);
 });

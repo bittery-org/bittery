@@ -1,18 +1,15 @@
+import { isUnlocked } from "@bittery/app";
 import { createFileRoute, redirect } from "@tanstack/react-router";
-import { storage } from "@/lib/storage";
+import { runtimeClient, startRuntime } from "@/lib/runtime";
 
 export const Route = createFileRoute("/")({
-	component: IndexComponent,
+	component: () => null,
 	beforeLoad: async () => {
-		if (!(await storage.isAuthenticated())) {
-			throw redirect({ to: "/login" });
-		}
-
-		// Redirect to vault page as main app view
-		throw redirect({ to: "/home" });
+		// A prerender has no Worker.
+		if (typeof window === "undefined") throw redirect({ to: "/login" });
+		startRuntime();
+		throw redirect({
+			to: (await isUnlocked(runtimeClient)) ? "/vaults" : "/login",
+		});
 	},
 });
-
-function IndexComponent() {
-	return null;
-}

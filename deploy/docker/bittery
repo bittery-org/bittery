@@ -1,0 +1,519 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# What this writes may hold secrets, so it is for its owner alone.
+umask 077
+
+# Looks after this installation of Bittery. It stands beside docker-compose.yml and .env.
+
+REPO_BASE_URL="https://raw.githubusercontent.com/bittery-org/bittery"
+# The files that belong to a release, apart from .env.
+FILES=(docker-compose.yml Caddyfile bittery)
+# Reads and writes the database and the files. The same as in docker-compose.yml.
+TOOLS="postgres:18-alpine"
+cd "$(dirname "${BASH_SOURCE[0]}")"
+
+# The files that the next step works with, on the same disk, so that each takes its place in one move.
+WORK=""
+# What to say, and maybe to do, when something fails from here on.
+ON_FAILURE=""
+BACKUP=""
+APART=()
+COMPOSE=(docker compose)
+
+fail() { echo "$1" >&2; exit 1; }
+
+finish() {
+  local status=$?
+  trap - EXIT
+  go_on_to_the_end
+  set +e
+  if [[ $status -ne 0 && -n "$ON_FAILURE" ]]; then
+    # Docker would end itself at its first word to somebody who is gone.
+    echo "  Stopped before the end. One moment." >&2 2>/dev/null || exec &>/dev/null
+    "$ON_FAILURE"
+  fi
+  [[ -z "$WORK" ]] || rm -rf "$WORK"
+  exit "$status"
+}
+
+# Ctrl+C, `kill` and a lost connection are failures like any other. After a lost connection nobody reads any
+# more, and a word written there would end the script too early.
+can_be_broken_off() {
+  APART=()
+  trap 'exit 1' INT TERM
+  trap 'exec &>/dev/null; exit 1' HUP PIPE
+}
+
+# For steps of which the half would be worse than the whole. Ctrl+C reaches everything that belongs to the same
+# terminal, and Docker listens to it by itself. So from here on it runs apart from that.
+go_on_to_the_end() {
+  trap '' HUP INT TERM PIPE
+  if command -v setsid &>/dev/null; then
+    APART=(setsid)
+  else
+    APART=(perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV')
+  fi
+}
+
+# Two at a time would stop and start the containers of each other. The system lets go of this folder as soon as
+# the script ends, however that happens.
+be_the_only_one() {
+  exec 9< .
+  if command -v flock &>/dev/null; then
+    flock -n 9
+  else
+    perl -MFcntl=:flock -e 'open(my $here, "<&=", 9) or exit 1; exit !flock($here, LOCK_EX | LOCK_NB)'
+  fi || fail "Another ./bittery is at work here. Nothing was changed. Try again once it is done."
+}
+
+# What is started here may outlive the script, and then it must not keep the folder.
+docker() {
+  if [[ ${#APART[@]} -eq 0 ]]; then command docker "$@" 9<&-; else "${APART[@]}" docker "$@" 9<&-; fi
+}
+
+begin_work() {
+  be_the_only_one
+  trap finish EXIT
+  can_be_broken_off
+  WORK="$(mktemp -d "${PWD}/.bittery-XXXXXX")"
+}
+
+# The last line counts, as it does for Docker Compose.
+setting() { sed -n "s/^$1=//p" "${2:-.env}" | tail -n 1; }
+
+usage() {
+  echo "Usage: ./bittery COMMAND"
+  echo ""
+  echo "  address          Show the whole address. Its last part is secret"
+  echo "  check            See whether everything answers, and stop Bittery if a stranger gets in"
+  echo "  backup           Write database, files and settings into one file"
+  echo "  restore FILE     Go back to a backup, with the release that belongs to it"
+  echo "  update VERSION   Change to another release, for example 0.6.0. Makes a backup first"
+}
+
+show_address() {
+  local key
+  key="$(setting BITTERY_DOOR_KEY)"
+  [[ -n "$key" ]] || fail "BITTERY_DOOR_KEY is missing in .env"
+  echo "https://$(setting DOMAIN)/open#${key}"
+}
+
+# ── Does it work? ──────────────────────────────────────────
+
+# What does not answer, or nothing. It asks inside the containers, where no certificate is needed yet. The
+# server has the secret already. It goes through a file, because everybody on this computer can read the
+# arguments of a program.
+find_problem() {
+  local answer
+  if ! docker compose exec -T server wget -q --spider http://localhost:3000/healthz </dev/null &>/dev/null; then
+    echo "The server does not answer. Look at: docker compose logs server"
+    return
+  fi
+  answer="$(docker compose exec -T server sh -c '
+    asked="$(mktemp)"
+    printf "header = Bittery-Door: %s\n" "$BITTERY_DOOR_KEY" > "$asked"
+    wget -qO- --config="$asked" http://localhost:3000/api/v1/auth/registration-status
+    rm "$asked"' </dev/null 2>/dev/null)" || true
+  if [[ "$answer" != *'"allowPublicSignup"'* ]]; then
+    echo "The database does not answer the server. Look at: docker compose logs server postgres"
+  elif ! docker compose exec -T web wget -q --spider http://127.0.0.1:8080/ </dev/null &>/dev/null; then
+    echo "The web app does not answer. Look at: docker compose logs web"
+  fi
+}
+
+# Asks Caddy on this machine what every client asks before a sign-in, without the secret part. Nothing
+# secret is sent, so it does not matter yet whether the certificate is there.
+knock() {
+  local domain
+  domain="$(setting DOMAIN)"
+  curl -sk --max-time 10 --resolve "${domain}:443:127.0.0.1" \
+    "https://${domain}/api/v1/auth/registration-status" || true
+}
+
+# With a number it waits: that many times, two seconds each.
+check() {
+  local problem tries="${1:-1}"
+  while true; do
+    problem="$(find_problem)"
+    if [[ -z "$problem" ]]; then
+      case "$(knock)" in
+        *'"SERVER_CLOSED"'*)
+          echo "  ✓ Server, database and web app answer"
+          echo "  ✓ Without the secret part: closed"
+          return
+          ;;
+        *'"allowPublicSignup"'*)
+          docker compose stop
+          fail "  ✗ Bittery answered without the secret part of its address, so it was stopped.
+    Something in front of the server adds the secret. Look for Bittery-Door in the Caddyfile."
+          ;;
+      esac
+      problem="Server, database and web app work, but Caddy does not answer. It may still wait for its
+    certificate: $(setting DOMAIN) has to lead to this computer, and the ports 80 and 443 have to be open.
+    Look at: docker compose logs caddy"
+    fi
+    tries=$((tries - 1))
+    [[ $tries -gt 0 ]] || break
+    sleep 2
+  done
+  fail "  ✗ ${problem}
+    Then try again with: docker compose up -d && ./bittery check"
+}
+
+# ── Backup ─────────────────────────────────────────────────
+
+# The file in $1 with which somebody changes what runs, or nothing. Docker Compose takes the first of these.
+changes_in() {
+  local name
+  for name in compose.override.yml compose.override.yaml docker-compose.override.yml docker-compose.override.yaml; do
+    if [[ -f "$1/${name}" ]]; then echo "$1/${name}"; return; fi
+  done
+}
+
+# Whether this installation runs a service itself. No answer is not a no.
+runs() {
+  local services
+  services="$("${COMPOSE[@]}" config --services)" || exit 1
+  [[ $'\n'"$services"$'\n' == *$'\n'"$1"$'\n'* ]]
+}
+
+project() { "${COMPOSE[@]}" config | sed -n 's/^name: *//p'; }
+
+storage_volume() {
+  docker volume ls -q --filter "label=com.docker.compose.project=$(project)" \
+    --filter "label=com.docker.compose.volume=storage_data"
+}
+
+# Nobody can write any more, not even straight into the file storage. The database goes on.
+stop_writers() {
+  "${COMPOSE[@]}" stop
+  if runs postgres; then
+    "${COMPOSE[@]}" up -d --wait postgres
+  else
+    "${COMPOSE[@]}" create --no-recreate
+  fi
+  # As the server gets it, also when .env has quotes around it. It is not exported, because Docker Compose would
+  # take it instead of the one in .env.
+  DATABASE="$("${COMPOSE[@]}" run --rm --no-deps -T --entrypoint printenv server DATABASE_URL </dev/null)"
+}
+
+# PostgreSQL keeps the password that it was installed with. From here on it is the one in .env, which the
+# container has got already.
+use_password() {
+  runs postgres || return 0
+  "${COMPOSE[@]}" up -d --wait postgres
+  "${COMPOSE[@]}" exec -T postgres sh -c \
+    'exec psql --no-psqlrc --quiet --set ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB"' <<'SQL'
+\getenv password POSTGRES_PASSWORD
+ALTER USER CURRENT_USER PASSWORD :'password';
+SQL
+}
+
+# Runs a program of PostgreSQL with $url as its database. The password goes another way, because everybody on
+# this computer can read the arguments of a program.
+database_tool() {
+  DATABASE_URL="$DATABASE" docker run --rm -i --network "$(project)_default" -e DATABASE_URL "$TOOLS" sh -euc '
+    url="$DATABASE_URL"
+    who="${url#*://}"
+    case "$who" in *@*) who="${who%%@*}" ;; *) who="" ;; esac
+    case "$who" in *:*)
+      PGPASSWORD="$(printf "%b" "$(printf "%s" "${who#*:}" | sed "s/%/\\\\x/g")")"
+      export PGPASSWORD
+      url="${url%%://*}://${who%%:*}@${url#*@}"
+    esac
+    '"$1"
+}
+
+start() { docker compose up -d || echo "  ✗ Bittery stands still. Start it with: docker compose up -d" >&2; }
+
+backup_is_there() { echo "  ✓ The backup is there. See whether everything works with: ./bittery check" >&2; }
+
+start_again() {
+  start
+  if [[ -f "$BACKUP" ]]; then
+    backup_is_there
+  else
+    echo "  ✗ There is no backup, and nothing has changed." >&2
+  fi
+}
+
+# Sets BACKUP. Bittery stands still afterwards.
+write_backup() {
+  local parts="${WORK}/backup/bittery" name changes
+  mkdir -p "$parts"
+  cp -p .env "${FILES[@]}" "$parts/"
+  changes="$(changes_in .)"
+  [[ -z "$changes" ]] || cp -p "$changes" "$parts/"
+  echo "Making a backup. Bittery stands still meanwhile."
+  stop_writers
+  database_tool 'exec pg_dump --no-owner --no-privileges "$url"' </dev/null > "${parts}/database.sql"
+  is_whole "${parts}/database.sql" || fail "The database could not be read to its end."
+  if runs storage; then
+    docker run --rm -v "${parts}:/bittery:ro" -v "$(storage_volume):/data:ro" "$TOOLS" \
+      tar -cf - -C / bittery data > "${WORK}/backup.tar"
+  else
+    tar -cf "${WORK}/backup.tar" -C "${WORK}/backup" bittery
+  fi
+  tar -tf "${WORK}/backup.tar" > /dev/null
+  rm -rf "${WORK}/backup"
+  mkdir -p backups
+  name="bittery-$(setting BITTERY_RELEASE)-$(date +%Y-%m-%d-%H%M%S).tar"
+  BACKUP="backups/${name}"
+  mv "${WORK}/backup.tar" "$BACKUP"
+  echo "  ✓ Backup: ${BACKUP} ($(du -h "$BACKUP" | cut -f 1 | tr -d ' '))"
+  echo "    It holds the secrets of .env. Copy it to another computer, to a place that only you can read."
+  if ! runs storage && [[ -n "$(setting BITTERY_STORAGE_ENDPOINT)" ]]; then
+    echo "  ! Attachments and pictures lie with your storage provider and are not in it."
+  fi
+}
+
+# The last words of pg_dump.
+is_whole() { [[ "$(tail -n 8 "$1")" == *"PostgreSQL database dump complete"* ]]; }
+
+backup() {
+  begin_work
+  ON_FAILURE=start_again
+  write_backup
+  docker compose up -d
+  ON_FAILURE=backup_is_there
+  check 30
+}
+
+# ── Update ─────────────────────────────────────────────────
+
+nothing_has_changed() { echo "  ✗ The update has stopped, and nothing has changed." >&2; }
+
+nothing_has_changed_and_start() {
+  put_files_back
+  start
+  nothing_has_changed
+}
+
+put_files_back() {
+  local name
+  for name in .env "${FILES[@]}"; do
+    [[ ! -e "${WORK}/before/${name}" ]] || mv -f "${WORK}/before/${name}" "$name"
+  done
+}
+
+start_and_say_the_way_back() {
+  start
+  say_the_way_back
+}
+
+say_the_way_back() {
+  echo "  ✗ The new release is in place, but something does not work yet." >&2
+  echo "    Go back to the one before with: ./bittery restore ${BACKUP}" >&2
+}
+
+download() {
+  curl -fsSL "${REPO_BASE_URL}/v$1/deploy/docker/$2" -o "$3" || fail "Release $1 could not be downloaded."
+}
+
+# Puts what comes next into WORK. A file that somebody changed stays, and the new one goes beside it.
+prepare_file() {
+  local name="$1" old="$2" new="$3"
+  download "$new" "$name" "${WORK}/${name}"
+  if cmp -s "$name" "${WORK}/${name}"; then return; fi
+  if curl -fsSL "${REPO_BASE_URL}/v${old}/deploy/docker/${name}" -o "${WORK}/old" && cmp -s "$name" "${WORK}/old"; then
+    return
+  fi
+  mv "${WORK}/${name}" "${WORK}/beside/${name}.${new}"
+  cp -p "$name" "${WORK}/${name}"
+}
+
+is_older() { [[ "$1" != "$2" && "$(printf '%s\n%s\n' "$1" "$2" | sort -t. -k1,1n -k2,2n -k3,3n | head -n 1)" == "$1" ]]; }
+
+# Each file takes the place of the old one in one move, which needs no room on the disk.
+replace_files() {
+  local name
+  mkdir "${WORK}/before"
+  cp -p .env "${FILES[@]}" "${WORK}/before/"
+  chmod +x "${WORK}/bittery"
+  for name in "${FILES[@]}" .env; do mv -f "${WORK}/${name}" "$name"; done
+}
+
+update() {
+  local new="${1#v}" old name caddyfile
+  [[ "$new" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Name the release, for example: ./bittery update 0.6.0"
+  old="$(setting BITTERY_RELEASE)"
+  [[ -n "$old" ]] || fail "BITTERY_RELEASE is missing in .env"
+  if is_older "$new" "$old"; then
+    fail "${new} is older than ${old}, and an older release cannot read a newer database.
+Go back with a backup from before: ./bittery restore backups/…"
+  fi
+
+  begin_work
+  ON_FAILURE=nothing_has_changed
+  mkdir "${WORK}/beside"
+  for name in "${FILES[@]}"; do prepare_file "$name" "$old" "$new"; done
+  cp -p .env "${WORK}/before.env"
+  sed "s/^BITTERY_RELEASE=.*/BITTERY_RELEASE=${new}/" .env > "${WORK}/.env"
+  [[ "$(setting BITTERY_RELEASE "${WORK}/.env")" == "$new" &&
+    "$(wc -l < "${WORK}/.env")" -eq "$(wc -l < "${WORK}/before.env")" ]] || fail ".env could not be prepared."
+  use_prepared_files "$(changes_in .)"
+  "${COMPOSE[@]}" config --quiet
+  "${COMPOSE[@]}" pull
+  COMPOSE=(docker compose)
+
+  ON_FAILURE=nothing_has_changed_and_start
+  write_backup
+  caddyfile="$(cksum < Caddyfile)"
+  go_on_to_the_end
+  replace_files
+  ON_FAILURE=start_and_say_the_way_back
+  docker compose up -d
+  # Caddy reads its file only when it starts, and a changed one alone does not start it again.
+  if [[ "$caddyfile" != "$(cksum < Caddyfile)" ]]; then
+    docker compose restart caddy
+  fi
+  # The check may stop Bittery on purpose, and then it has to stay so.
+  ON_FAILURE=say_the_way_back
+  can_be_broken_off
+  check 30
+  echo "  ✓ Bittery ${new} is running"
+  for name in "${WORK}"/beside/*; do
+    [[ -e "$name" ]] || continue
+    mv -f "$name" .
+    name="$(basename "$name")"
+    echo "  ! You have changed ${name%".${new}"}. The new one is in ${name}. Compare them."
+  done
+}
+
+# Docker Compose with the files that are not in their place yet, and with $1, in which somebody changes them.
+use_prepared_files() {
+  COMPOSE=(docker compose --project-directory "$PWD" --env-file "${WORK}/.env" --file "${WORK}/docker-compose.yml")
+  [[ -z "$1" ]] || COMPOSE+=(--file "$1")
+}
+
+# ── Restore ────────────────────────────────────────────────
+
+nothing_is_restored() { echo "  ✗ The backup was not restored, and nothing has changed." >&2; }
+
+nothing_is_restored_and_start() {
+  if [[ -n "${FILES_BESIDE:-}" ]]; then
+    docker run --rm -v "${FILES_BESIDE}:/data" "$TOOLS" rm -rf /data/.restored
+  fi
+  if [[ -f .env ]]; then
+    COMPOSE=(docker compose)
+    # On its own, because an error in it must not keep Bittery from starting.
+    (use_password)
+    start
+  fi
+  nothing_is_restored
+}
+
+restored_but() {
+  echo "  ✗ The database is restored, but something after it does not work." >&2
+  echo "    Remove the cause, then repeat the same command." >&2
+}
+
+is_restored() { echo "  ✓ The backup is restored. See whether everything works with: ./bittery check" >&2; }
+
+restored_and_start() {
+  start
+  is_restored
+}
+
+# Everything happens in one transaction. If anything in it fails, the database is as it was before. Its end is the
+# last line here and not left to psql, which would also keep the half of a backup that breaks off.
+restore_database() {
+  {
+    echo 'BEGIN; SET client_min_messages = warning; DROP SCHEMA public CASCADE; CREATE SCHEMA public;'
+    # PostgreSQL has this setting since version 17, and a database of your own can be older.
+    sed "1,40s/^SET transaction_timeout = 0;/SELECT set_config(name, '0', false) FROM pg_settings WHERE name = 'transaction_timeout';/" "$1"
+    # The first helps devices that were away for longer than the server keeps its log to see that it went back
+    # in time. Without a session each device asks for the master password once, also one that was signed out
+    # after the backup.
+    echo 'UPDATE public.sync_history SET id = DEFAULT; DELETE FROM public.session; COMMIT;'
+  } | database_tool \
+    'exec psql "$url" --no-psqlrc --quiet --set ON_ERROR_STOP=1 --output /dev/null --file -'
+}
+
+restore() {
+  local file="${1:-}" answer release name changes here
+  [[ -f "$file" ]] || fail "Name the backup, for example: ./bittery restore backups/bittery-0.6.0-2027-01-31-120000.tar"
+  begin_work
+  ON_FAILURE=nothing_is_restored
+  tar -tf "$file" > "${WORK}/names" || fail "${file} is damaged or no backup."
+  tar -xf "$file" -C "$WORK" bittery
+  mv "${WORK}/bittery" "${WORK}/parts"
+  for name in .env "${FILES[@]}" database.sql; do
+    [[ -s "${WORK}/parts/${name}" ]] || fail "${name} is missing in ${file}."
+    mv "${WORK}/parts/${name}" "${WORK}/${name}"
+  done
+  is_whole "${WORK}/database.sql" || fail "The database in ${file} is not complete."
+  release="$(setting BITTERY_RELEASE "${WORK}/.env")"
+
+  changes="$(changes_in "${WORK}/parts")"
+  here="$(changes_in .)"
+  here="${here##*/}"
+  if [[ "$here" != "" && "$here" != "${changes##*/}" ]]; then
+    fail "${here} changes what runs here, and it is not in the backup. With it this would not be
+the Bittery from the backup. Put it aside, then repeat the same command. If you want to keep it, put it back
+afterwards and run: docker compose up -d"
+  fi
+
+  echo "This replaces everything in this Bittery with the backup, and brings back release ${release}."
+  if [[ -n "$here" ]] && ! cmp -s "$here" "$changes"; then
+    echo "Your ${here} is replaced by the one in the backup."
+  fi
+  if [[ "${2:-}" != --yes ]]; then
+    read -rp "What came later is gone on the server. Type yes to go on: " answer || true
+    [[ "$answer" == yes ]] || fail "Stopped."
+  fi
+  use_prepared_files "$changes"
+  "${COMPOSE[@]}" pull
+  ON_FAILURE=nothing_is_restored_and_start
+  # What runs now can have other services than the backup.
+  [[ ! -f .env ]] || docker compose stop
+  stop_writers
+  use_password
+  if grep -q '^data/' "${WORK}/names"; then
+    "${COMPOSE[@]}" create --no-recreate storage
+    FILES_BESIDE="$(storage_volume)"
+    docker run --rm -i -v "${FILES_BESIDE}:/data" "$TOOLS" \
+      sh -euc 'rm -rf /data/.restored; mkdir /data/.restored; tar -xf - -C /data/.restored data' < "$file"
+  fi
+  go_on_to_the_end
+  restore_database "${WORK}/database.sql"
+
+  ON_FAILURE=restored_but
+  if [[ -n "${FILES_BESIDE:-}" ]]; then
+    docker run --rm -v "${FILES_BESIDE}:/data" "$TOOLS" sh -euc '
+      find /data -mindepth 1 -maxdepth 1 ! -name .restored -exec rm -rf {} +
+      find /data/.restored/data -mindepth 1 -maxdepth 1 -exec mv {} /data/ \;
+      rm -rf /data/.restored'
+  fi
+  chmod +x "${WORK}/bittery"
+  for name in "${FILES[@]}" .env; do mv -f "${WORK}/${name}" "$name"; done
+  [[ -z "$changes" ]] || mv -f "$changes" .
+  ON_FAILURE=restored_and_start
+  docker compose up -d
+  docker compose restart caddy
+  ON_FAILURE=is_restored
+  can_be_broken_off
+  check 30
+  echo "  ✓ Bittery ${release} is running, as it was in the backup"
+  echo "  ! People that you have removed since the backup are back, and so are share links that had ended."
+  echo "    Remove those people and end those links once more."
+  echo "    Every device asks for the master password once. It is the one from the time of the backup."
+}
+
+# In a function, so that the shell has read all of it before an update replaces this file.
+main() {
+  # A new computer has nothing yet. The backup brings it along.
+  [[ -f .env || "${1:-}" == restore ]] || fail ".env is missing beside this script"
+  case "${1:-}" in
+    address) show_address ;;
+    check) check ;;
+    check-new) check 30 ;;
+    backup) backup ;;
+    restore) restore "${2:-}" "${3:-}" ;;
+    update) update "${2:-}" ;;
+    *) usage ;;
+  esac
+}
+
+main "$@"
+exit

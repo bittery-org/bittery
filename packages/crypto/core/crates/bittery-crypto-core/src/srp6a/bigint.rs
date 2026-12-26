@@ -13,10 +13,17 @@ use crate::error::CryptoError;
 use crate::system_rng;
 
 /// SRP integer with optional hex length for padding
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct SrpInt {
     value: BigUint,
     hex_length: Option<usize>,
+}
+
+/// Many of them are secret.
+impl std::fmt::Debug for SrpInt {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("SrpInt([redacted])")
+    }
 }
 
 impl SrpInt {
@@ -36,12 +43,6 @@ impl SrpInt {
         }
     }
 
-    /// Zero value
-    #[allow(dead_code)]
-    pub fn zero() -> Self {
-        Self::new(BigUint::zero())
-    }
-
     /// Parse from hex string (with optional whitespace)
     pub fn from_hex(hex: &str) -> Result<Self, CryptoError> {
         let cleaned: String = hex.chars().filter(|c| !c.is_whitespace()).collect();
@@ -50,7 +51,8 @@ impl SrpInt {
                 "Hex string cannot be empty".to_string(),
             ));
         }
-        if !cleaned.chars().all(|c| c.is_ascii_hexdigit()) {
+        // Whole bytes only, because that is how every number is hashed.
+        if !cleaned.len().is_multiple_of(2) || !cleaned.chars().all(|c| c.is_ascii_hexdigit()) {
             return Err(CryptoError::InvalidInput("Invalid hex string".to_string()));
         }
         let hex_length = cleaned.len();
@@ -75,13 +77,13 @@ impl SrpInt {
     }
 
     /// Get the underlying BigUint
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn value(&self) -> &BigUint {
         &self.value
     }
 
     /// Get hex length for padding
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn hex_length(&self) -> Option<usize> {
         self.hex_length
     }
@@ -100,23 +102,15 @@ impl SrpInt {
         }
     }
 
-    /// Convert to bytes
-    #[allow(dead_code)]
-    pub fn to_bytes(&self) -> Vec<u8> {
-        self.value.to_bytes_be()
-    }
-
-    /// Set padding length
-    pub fn pad(&self, hex_length: usize) -> Self {
-        if let Some(current) = self.hex_length {
-            if hex_length < current {
-                panic!("Cannot pad to shorter length");
-            }
+    /// Set padding length. Fails for a number that is longer, which only somebody else can send.
+    pub fn pad(&self, hex_length: usize) -> Result<Self, CryptoError> {
+        if self.hex_length.is_some_and(|current| hex_length < current) {
+            return Err(CryptoError::InvalidInput("Number is too long".to_string()));
         }
-        Self {
+        Ok(Self {
             value: self.value.clone(),
             hex_length: Some(hex_length),
-        }
+        })
     }
 
     /// Check if zero
@@ -127,19 +121,6 @@ impl SrpInt {
     /// Addition
     pub fn add(&self, other: &SrpInt) -> Self {
         Self::new(&self.value + &other.value)
-    }
-
-    /// Subtraction
-    #[allow(dead_code)]
-    pub fn subtract(&self, other: &SrpInt) -> Self {
-        assert!(
-            self.value >= other.value,
-            "SrpInt::subtract underflow; use subtract_mod for modular subtraction"
-        );
-        Self {
-            value: &self.value - &other.value,
-            hex_length: self.hex_length,
-        }
     }
 
     /// Modular subtraction
@@ -220,12 +201,7 @@ impl SrpInt {
     }
 }
 
-impl From<BigUint> for SrpInt {
-    fn from(value: BigUint) -> Self {
-        Self::new(value)
-    }
-}
-
+#[cfg(test)]
 impl From<u32> for SrpInt {
     fn from(value: u32) -> Self {
         Self::new(BigUint::from(value))
@@ -251,13 +227,15 @@ mod tests {
     #[test]
     fn test_from_hex_invalid_returns_error() {
         assert!(SrpInt::from_hex("ZZZZ").is_err());
+        assert!(SrpInt::from_hex("abc").is_err());
     }
 
     #[test]
     fn test_padding() {
         let int = SrpInt::from_hex("ff").unwrap();
-        let padded = int.pad(8);
+        let padded = int.pad(8).unwrap();
         assert_eq!(padded.to_hex(), "000000ff");
+        assert!(padded.pad(6).is_err());
     }
 
     #[test]
@@ -342,7 +320,7 @@ mod tests {
     fn test_equals_treats_zero_and_empty_encoding_as_equal() {
         // `BigUint::to_bytes_be` yields a single 0x00 byte for zero; make sure
         // the max_len == 0 short-circuit and the padded compare agree.
-        let a = SrpInt::zero();
+        let a = SrpInt::from(0u32);
         let b = SrpInt::from_hex("0000").unwrap();
 
         assert!(a.equals(&b));

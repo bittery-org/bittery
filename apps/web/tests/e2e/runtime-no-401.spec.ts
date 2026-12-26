@@ -1,0 +1,123 @@
+import type { BrowserContext, Locator, Page, Request } from "@playwright/test";
+import {
+	expect,
+	generateTestUser,
+	signIn,
+	signUp,
+	type TestUser,
+	test,
+} from "../fixtures/auth";
+import {
+	gotoRoute,
+	openSetting,
+	settingsPage,
+	VAULT_READY_TIMEOUT_MS,
+} from "../fixtures/vault";
+
+/**
+ * A signed-in session across Dashboard, Settings (Account, Security, Devices), Admin and Team answers
+ * no request with 401. Only Core has the Session, so a screen that asks the Server past it shows up here.
+ *
+ * Only rendering is exercised. The dialogs that change the credentials are not opened here;
+ * `settings.spec.ts` does that.
+ */
+
+const TEST_BUDGET_MS = 300_000;
+
+let owner: TestUser;
+
+test.beforeAll(async ({ browser }) => {
+	test.setTimeout(300_000);
+	const context = await browser.newContext();
+	try {
+		owner = await signUp(await context.newPage(), generateTestUser());
+	} finally {
+		await context.close();
+	}
+});
+
+/** The Sync event stream stays open for the whole session; it never "finishes". */
+const LONG_LIVED_API_PATHS = new Set(["/api/v1/sync/events"]);
+
+/**
+ * Every 401 the app API answers to any page or Worker in the context, as `METHOD /path`,
+ * and the API requests still in flight, so the test can wait for the last reads to answer.
+ */
+function recordApiTraffic(context: BrowserContext) {
+	const unauthorized: string[] = [];
+	const pending = new Set<Request>();
+	const isApi = (url: string) => new URL(url).pathname.startsWith("/api/");
+	context.on("request", (request) => {
+		const { pathname } = new URL(request.url());
+		if (isApi(request.url()) && !LONG_LIVED_API_PATHS.has(pathname))
+			pending.add(request);
+	});
+	const settle = (request: Request) => pending.delete(request);
+	context.on("requestfinished", settle);
+	context.on("requestfailed", settle);
+	context.on("response", (response) => {
+		if (response.status() !== 401 || !isApi(response.url())) return;
+		const { pathname } = new URL(response.url());
+		unauthorized.push(`${response.request().method()} ${pathname}`);
+	});
+	return { unauthorized, pending };
+}
+
+/**
+ * Navigate in-app when the page offers the link, so the process-owned Runtime stays
+ * unlocked (startup restores an Account locked); otherwise load the route.
+ */
+async function openRoute(
+	page: Page,
+	href: string,
+	ready: Locator,
+): Promise<void> {
+	const link = page.locator(`a[href="${href}"]`).first();
+	if (await link.isVisible()) {
+		await link.click();
+		await expect(ready).toBeVisible({ timeout: VAULT_READY_TIMEOUT_MS });
+		return;
+	}
+	await gotoRoute(page, href, ready);
+}
+
+test("a Runtime-signed-in session across every signed-in screen answers no request with 401", async ({
+	page,
+	context,
+}) => {
+	test.setTimeout(TEST_BUDGET_MS);
+	const { unauthorized, pending } = recordApiTraffic(context);
+	await signIn(page, owner);
+
+	// The first page: Items from the Replica, Invitations and the own role through the Runtime.
+	await openRoute(page, "/vaults", page.getByTestId("vault-nav-link").first());
+
+	// Settings: every card that opens there.
+	await openRoute(page, "/settings", settingsPage(page));
+	await expect(settingsPage(page)).toContainText(owner.email);
+	for (const id of [
+		"person",
+		"password",
+		"kit",
+		"import",
+		"export",
+		"travel",
+		"delete",
+		"devices",
+	] as const)
+		await openSetting(page, id);
+	await expect(page.getByTestId("device-row").first()).toBeVisible({
+		timeout: VAULT_READY_TIMEOUT_MS,
+	});
+
+	// Administration reads the events, the Team its people.
+	await openRoute(page, "/admin", page.getByTestId("event-row").first());
+	await openRoute(page, "/team", page.getByTestId("person-row").first());
+
+	// Let every API request the screens started answer before judging, so a late 401
+	// cannot race past the assertion. The Sync event stream is excluded: it never ends.
+	await expect
+		.poll(() => pending.size, { timeout: VAULT_READY_TIMEOUT_MS })
+		.toBe(0);
+	expect(unauthorized).toEqual([]);
+});

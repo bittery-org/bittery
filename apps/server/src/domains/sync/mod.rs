@@ -1,212 +1,285 @@
 use axum::response::sse::Event;
 use rand::random;
 use serde::{Deserialize, Serialize};
-use sqlx::query_as;
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
+use utoipa::ToSchema;
 
 use crate::{
-    config::DeploymentMode,
+    db::enums::{ItemCategory, SyncEntityType, SyncEventType, VaultColor, VaultRole, VaultType},
     db::models::*,
-    domains::billing::entitlements::attachments_enabled_for_user,
     domains::sync::records::{
-        fetch_bootstrap_items, fetch_latest_visible_event_id, fetch_user_vault_ids,
-        fetch_visible_cursor_event, fetch_visible_events_since, load_bootstrap_attachment_rows,
+        begin_consistent_read, fetch_bootstrap_item, fetch_bootstrap_items, fetch_bootstrap_vaults,
+        fetch_user_vault_ids, fetch_visible_events_since, load_bootstrap_attachment_rows,
+        load_sync_history, FoundPlace,
     },
+    domains::vaults::{FormerVaultMember, VaultAttachmentResponse, VaultMemberResponse},
     error::AppError,
+    http::dto::DecimalString,
     integrations::storage,
-    shapes::{
-        attachment_shape, bootstrap_items_shape, bootstrap_vault_summary_shape, item_shape,
-        sync_changes_shape, sync_cursor_shape, sync_event_shape,
-    },
-    shared::{transaction::database_error, validate_resource_id},
+    shared::format_timestamp,
+    shared::validate_resource_id,
 };
 
 pub(crate) const SSE_EVENTS_PATH: &str = "/api/v1/sync/events";
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone)]
 pub struct GetEventsSinceInput {
     pub since_id: Option<String>,
-    pub vault_ids: Option<Vec<String>>,
-    pub limit: Option<i32>,
+    pub limit: u16,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone)]
 pub struct BootstrapItemsInput {
+    pub phase: BootstrapPhase,
     pub cursor: Option<String>,
     pub sync_cursor: Option<String>,
-    pub sync_cursor_captured: bool,
     pub limit: Option<i32>,
 }
 
-sync_event_shape!(service_struct {
-    #[derive(Debug, Clone, Serialize)]
-    #[serde(rename_all = "camelCase")]
-    pub struct SyncEventDto
-}, timestamp = i64);
-
-sync_cursor_shape!(service_struct {
-    #[derive(Debug, Clone, Serialize)]
-    #[serde(rename_all = "camelCase")]
-    pub struct SyncCursorResponse
-});
-
-sync_changes_shape!(service_struct {
-    #[derive(Debug, Clone, Serialize)]
-    #[serde(rename_all = "camelCase")]
-    pub struct GetEventsSinceResponse
-}, event = SyncEventDto);
-
-bootstrap_vault_summary_shape!(service_struct {
-    #[derive(Debug, Clone, Serialize)]
-    #[serde(rename_all = "camelCase")]
-    pub struct BootstrapVaultSummary
-});
-
-attachment_shape! {
-    #[derive(Debug, Clone, Serialize)]
-    #[serde(rename_all = "camelCase")]
-    pub struct BootstrapAttachmentResponse {}
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum BootstrapPhase {
+    Vaults,
+    Items,
 }
 
-item_shape! {
-    #[derive(Debug, Clone, Serialize)]
-    #[serde(rename_all = "camelCase")]
-    pub struct BootstrapItemResponse {
-        attachments: Vec<BootstrapAttachmentResponse>,
-        vault: Option<BootstrapVaultSummary>,
-    }
+// `timestamp` is in milliseconds, which a number in JavaScript cannot always hold.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SyncEventResponse {
+    #[serde(rename = "type")]
+    pub event_type: SyncEventType,
+    pub entity_id: String,
+    pub entity_type: SyncEntityType,
+    pub timestamp: DecimalString,
 }
 
-bootstrap_items_shape!(service_struct {
-    #[derive(Debug, Clone, Serialize)]
-    #[serde(rename_all = "camelCase")]
-    pub struct BootstrapItemsResponse
-});
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SyncCursorResponse {
+    pub id: String,
+}
 
-pub(crate) const DEFAULT_EVENTS_LIMIT: i32 = 100;
+// `requires_full_refresh` reports a cursor that the Server cannot find any more, and the client loads everything
+// again. With `was_restored` the Server was restored from a backup, and the client may have what it has lost. The
+// `cursor` is before the whole log then, which says what has ended since.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SyncChangesResponse {
+    #[schema(max_items = 500)]
+    pub events: Vec<SyncEventResponse>,
+    pub cursor: SyncCursorResponse,
+    pub has_more: bool,
+    pub requires_full_refresh: bool,
+    pub was_restored: bool,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct BootstrapVaultSummary {
+    pub id: String,
+    pub name: String,
+    pub vault_type: VaultType,
+    pub icon: Option<String>,
+    pub image_url: Option<String>,
+    pub short_form: Option<String>,
+    pub color: Option<VaultColor>,
+    pub encrypted_vault_key: String,
+    pub role: VaultRole,
+    #[schema(minimum = 1)]
+    pub key_version: i32,
+    // Somebody lost access since the last new key.
+    pub key_rotation_due: bool,
+    // Everybody who is in the Vault, the reader too.
+    pub members: Vec<VaultMemberResponse>,
+    // Who lost access while others stayed. Only for owners and admins, empty for everybody else.
+    pub former_members: Vec<FormerVaultMember>,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct BootstrapItemResponse {
+    pub id: String,
+    pub vault_id: String,
+    pub category: ItemCategory,
+    pub favorite: bool,
+    pub encrypted_data: String,
+    pub encryption_iv: String,
+    pub encryption_algorithm: String,
+    pub version: i32,
+    pub encryption_version: i32,
+    pub encrypted_by_user_id: String,
+    pub last_modified_by: String,
+    pub created_at: String,
+    pub updated_at: String,
+    pub deleted_at: Option<String>,
+    pub attachments: Vec<VaultAttachmentResponse>,
+    /// When the Item was made in its Vault or moved into it.
+    pub in_vault_since: String,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(tag = "phase", rename_all = "snake_case")]
+pub(crate) enum BootstrapItemsResponse {
+    Vaults {
+        vaults: Vec<BootstrapVaultSummary>,
+        #[serde(rename = "nextCursor")]
+        next_cursor: Option<String>,
+        #[serde(rename = "syncCursor")]
+        sync_cursor: SyncCursorResponse,
+        #[serde(rename = "hasMore")]
+        has_more: bool,
+    },
+    Items {
+        items: Vec<BootstrapItemResponse>,
+        #[serde(rename = "nextCursor")]
+        next_cursor: Option<String>,
+        #[serde(rename = "syncCursor")]
+        sync_cursor: SyncCursorResponse,
+        #[serde(rename = "hasMore")]
+        has_more: bool,
+    },
+}
+
 const DEFAULT_BOOTSTRAP_LIMIT: i32 = 500;
 pub(crate) const SYNC_STREAM_HEARTBEAT_INTERVAL_MS: u64 = 15_000;
+
+/// A history, a number and the ID of an event.
+fn validate_sync_cursor(cursor: &str) -> Result<(), AppError> {
+    let is_sign = |byte: u8| byte.is_ascii_alphanumeric() || b"-_".contains(&byte);
+    if (1..=128).contains(&cursor.len()) && cursor.bytes().all(is_sign) {
+        Ok(())
+    } else {
+        Err(AppError::bad_request("Invalid sync cursor"))
+    }
+}
 
 pub(crate) async fn get_events_since(
     pool: &PgPool,
     user_id: &str,
     input: GetEventsSinceInput,
-) -> Result<GetEventsSinceResponse, AppError> {
-    if let Some(since_id) = &input.since_id {
-        validate_resource_id(since_id)?;
-    }
-    if let Some(vault_ids) = &input.vault_ids {
-        if vault_ids.len() > 200 {
-            return Err(AppError::bad_request("Invalid params"));
+) -> Result<SyncChangesResponse, AppError> {
+    let since_id = input.since_id.as_deref();
+    since_id.map_or(Ok(()), validate_sync_cursor)?;
+    let mut read = begin_consistent_read(pool).await?;
+    let history = load_sync_history(&mut read).await?;
+    let since = match history.find(&mut read, since_id).await? {
+        FoundPlace::Here(since) => since,
+        FoundPlace::Gone { was_restored } => {
+            return Ok(SyncChangesResponse {
+                events: Vec::new(),
+                cursor: if was_restored {
+                    history.beginning()
+                } else {
+                    history.latest()
+                },
+                has_more: false,
+                requires_full_refresh: true,
+                was_restored,
+            });
         }
-        for vault_id in vault_ids {
-            validate_resource_id(vault_id)?;
-        }
-    }
-    let limit = input.limit.unwrap_or(DEFAULT_EVENTS_LIMIT);
-    if !(1..=1000).contains(&limit) {
-        return Err(AppError::bad_request("Invalid params"));
-    }
-    let user_vault_ids = fetch_user_vault_ids(pool, user_id).await?;
-    let target_vault_ids = match input.vault_ids {
-        Some(vault_ids) => vault_ids
-            .into_iter()
-            .filter(|vault_id| user_vault_ids.contains(vault_id))
-            .collect::<Vec<_>>(),
-        None => user_vault_ids,
+    };
+    let vault_ids = fetch_user_vault_ids(&mut read, user_id).await?;
+    let limit = usize::from(input.limit);
+    let mut events =
+        fetch_visible_events_since(&mut read, user_id, &vault_ids, since.seq, limit + 1).await?;
+    let has_more = events.len() > limit;
+    events.truncate(limit);
+    let cursor = match events.last() {
+        Some(event) => history.cursor(event.seq, &event.id),
+        None => history.cursor(since.seq, &since.event_id),
     };
 
-    let cursor_seq = match input.since_id.as_deref() {
-        Some(since_id) => {
-            let cursor_event =
-                fetch_visible_cursor_event(pool, user_id, &target_vault_ids, since_id).await?;
-            let Some(cursor_event) = cursor_event else {
-                let latest_visible_event_id =
-                    fetch_latest_visible_event_id(pool, user_id, &target_vault_ids).await?;
-                return Ok(GetEventsSinceResponse {
-                    events: Vec::new(),
-                    cursor: latest_visible_event_id.map(|id| SyncCursorResponse { id }),
-                    has_more: false,
-                    requires_full_refresh: true,
-                });
-            };
-            cursor_event.seq
-        }
-        None => 0,
-    };
-
-    let events =
-        fetch_visible_events_since(pool, user_id, &target_vault_ids, cursor_seq, limit).await?;
-    let count_has_more = events.rows.len() > limit as usize;
-    let has_more = events.has_more || count_has_more;
-    let result_events = if count_has_more {
-        events
-            .rows
-            .into_iter()
-            .take(limit as usize)
-            .collect::<Vec<_>>()
-    } else {
-        events.rows
-    };
-    let cursor = result_events.last().map(|event| SyncCursorResponse {
-        id: event.id.clone(),
-    });
-    let mapped_events = result_events
-        .into_iter()
-        .map(sync_event_dto)
-        .collect::<Result<Vec<_>, _>>()?;
-
-    Ok(GetEventsSinceResponse {
-        events: mapped_events,
+    Ok(SyncChangesResponse {
+        events: events.into_iter().map(sync_event_dto).collect(),
         cursor,
         has_more,
         requires_full_refresh: false,
+        was_restored: false,
     })
 }
 
 pub(crate) async fn bootstrap_items(
     pool: &PgPool,
     object_storage: &dyn storage::ObjectStorage,
-    deployment_mode: DeploymentMode,
     user_id: &str,
     input: BootstrapItemsInput,
 ) -> Result<BootstrapItemsResponse, AppError> {
     if let Some(cursor) = &input.cursor {
         validate_resource_id(cursor)?;
     }
-    if let Some(sync_cursor) = &input.sync_cursor {
-        validate_resource_id(sync_cursor)?;
-    }
+    let sync_cursor = input.sync_cursor.as_deref();
+    sync_cursor.map_or(Ok(()), validate_sync_cursor)?;
     let limit = input.limit.unwrap_or(DEFAULT_BOOTSTRAP_LIMIT);
     if !(1..=1000).contains(&limit) {
         return Err(AppError::bad_request("Invalid params"));
     }
 
-    let user_vault_ids = fetch_user_vault_ids(pool, user_id).await?;
-    let sync_cursor = match (input.sync_cursor_captured, input.sync_cursor.as_deref()) {
-        (_, Some(sync_cursor)) => {
-            let visible_cursor =
-                fetch_visible_cursor_event(pool, user_id, &user_vault_ids, sync_cursor).await?;
-            let Some(visible_cursor) = visible_cursor else {
-                return Err(AppError::bad_request("Invalid params"));
-            };
-            Some(SyncCursorResponse {
-                id: visible_cursor.id,
-            })
-        }
-        (true, None) => None,
-        (false, None) => fetch_latest_visible_event_id(pool, user_id, &user_vault_ids)
-            .await?
-            .map(|id| SyncCursorResponse { id }),
+    let mut read = begin_consistent_read(pool).await?;
+    let history = load_sync_history(&mut read).await?;
+    let sync_cursor = match sync_cursor {
+        // The pages belong together, so all of them come from before a restore or after it.
+        Some(pinned) => match history.find(&mut read, Some(pinned)).await? {
+            FoundPlace::Here(place) => history.cursor(place.seq, &place.event_id),
+            FoundPlace::Gone { .. } => return Err(AppError::bad_request("Invalid params")),
+        },
+        None => history.latest(),
     };
 
-    let attachments_enabled = attachments_enabled_for_user(pool, user_id, deployment_mode).await?;
-    let paged_items = fetch_bootstrap_items(pool, user_id, input.cursor.as_deref(), limit).await?;
+    match input.phase {
+        BootstrapPhase::Vaults => {
+            let paged_vaults =
+                fetch_bootstrap_vaults(&mut read, user_id, input.cursor.as_deref(), limit).await?;
+            let count_has_more = paged_vaults.rows.len() > limit as usize;
+            let has_more = paged_vaults.has_more || count_has_more;
+            let paged_vaults = paged_vaults.rows;
+            let result_vaults = if has_more {
+                paged_vaults
+                    .into_iter()
+                    .take(limit as usize)
+                    .collect::<Vec<_>>()
+            } else {
+                paged_vaults
+            };
+            let next_cursor = if has_more {
+                result_vaults.last().map(|vault| vault.vault_id.clone())
+            } else {
+                None
+            };
+            let vaults = result_vaults
+                .into_iter()
+                .map(|vault| BootstrapVaultSummary {
+                    id: vault.vault_id,
+                    name: vault.vault_name,
+                    vault_type: vault.vault_type,
+                    icon: vault.vault_icon,
+                    image_url: vault
+                        .vault_image_key
+                        .as_deref()
+                        .and_then(|key| object_storage.public_url(key)),
+                    short_form: vault.short_form,
+                    color: vault.color,
+                    encrypted_vault_key: vault.encrypted_vault_key,
+                    role: vault.role,
+                    key_version: vault.key_version,
+                    key_rotation_due: vault.key_rotation_due,
+                    members: vault.members.0,
+                    former_members: vault.former_members.0,
+                })
+                .collect();
+            return Ok(BootstrapItemsResponse::Vaults {
+                vaults,
+                next_cursor,
+                sync_cursor,
+                has_more,
+            });
+        }
+        BootstrapPhase::Items => {}
+    }
+
+    let paged_items =
+        fetch_bootstrap_items(&mut read, user_id, input.cursor.as_deref(), limit).await?;
     let count_has_more = paged_items.rows.len() > limit as usize;
     let has_more = paged_items.has_more || count_has_more;
     let paged_items = paged_items.rows;
@@ -224,66 +297,65 @@ pub(crate) async fn bootstrap_items(
         None
     };
 
-    let attachments_by_item = if attachments_enabled && !result_items.is_empty() {
-        load_bootstrap_attachments(pool, &result_items).await?
-    } else {
-        std::collections::HashMap::new()
-    };
-    let mut selected_vault_ids: Vec<String> = result_items
-        .iter()
-        .map(|item| item.vault_id.clone())
-        .collect();
-    selected_vault_ids.sort_unstable();
-    selected_vault_ids.dedup();
-    let user_vaults = if selected_vault_ids.is_empty() {
-        Vec::new()
-    } else {
-        query_as::<_, DbBootstrapVaultAccessRow>(
-            "SELECT vk.vault_id, v.name AS vault_name, v.type::text AS vault_type, v.icon AS vault_icon, v.image_key AS vault_image_key, vk.encrypted_vault_key, vk.role::text AS role FROM vault_key vk INNER JOIN vault v ON vk.vault_id = v.id WHERE vk.user_id = $1 AND vk.vault_id = ANY($2)",
-        )
-        .bind(user_id)
-        .bind(&selected_vault_ids)
-        .fetch_all(pool)
-        .await
-        .map_err(|error| database_error(error, "Failed to load user vaults"))?
-    };
-    let vault_map: std::collections::HashMap<String, BootstrapVaultSummary> = user_vaults
-        .into_iter()
-        .map(|vault| {
-            (
-                vault.vault_id.clone(),
-                BootstrapVaultSummary {
-                    id: vault.vault_id,
-                    name: vault.vault_name,
-                    vault_type: vault.vault_type,
-                    icon: vault.vault_icon,
-                    image_url: vault
-                        .vault_image_key
-                        .as_deref()
-                        .and_then(|key| object_storage.public_url(key)),
-                    encrypted_vault_key: vault.encrypted_vault_key,
-                    role: vault.role,
-                },
-            )
-        })
-        .collect();
-
-    Ok(BootstrapItemsResponse {
-        items: result_items
-            .into_iter()
-            .map(|item| {
-                let attachments = attachments_by_item
-                    .get(&item.id)
-                    .cloned()
-                    .unwrap_or_default();
-                let vault = vault_map.get(&item.vault_id).cloned();
-                BootstrapItemResponse::compose(item.into(), attachments, vault)
-            })
-            .collect(),
+    Ok(BootstrapItemsResponse::Items {
+        items: compose_bootstrap_items(&mut read, result_items).await?,
         next_cursor,
         sync_cursor,
         has_more,
     })
+}
+
+/// Complete authority for one changed Item, with the same visibility as Bootstrap.
+pub(crate) async fn item_authority(
+    pool: &PgPool,
+    user_id: &str,
+    item_id: &str,
+) -> Result<BootstrapItemResponse, AppError> {
+    validate_resource_id(item_id)?;
+    let mut read = begin_consistent_read(pool).await?;
+    let item = fetch_bootstrap_item(&mut read, user_id, item_id).await?;
+    compose_bootstrap_items(&mut read, vec![item])
+        .await?
+        .pop()
+        .ok_or_else(|| AppError::not_found("Item not found"))
+}
+
+async fn compose_bootstrap_items(
+    connection: &mut PgConnection,
+    items: Vec<DbBootstrapItemRow>,
+) -> Result<Vec<BootstrapItemResponse>, AppError> {
+    let attachments_by_item = if items.is_empty() {
+        std::collections::HashMap::new()
+    } else {
+        load_bootstrap_attachments(connection, &items).await?
+    };
+    Ok(items
+        .into_iter()
+        .map(|item| {
+            let attachments = attachments_by_item
+                .get(&item.id)
+                .cloned()
+                .unwrap_or_default();
+            BootstrapItemResponse {
+                id: item.id,
+                vault_id: item.vault_id,
+                category: item.category,
+                favorite: item.favorite,
+                encrypted_data: item.encrypted_data,
+                encryption_iv: item.encryption_iv,
+                encryption_algorithm: item.encryption_algorithm,
+                version: item.version,
+                encryption_version: item.encryption_version,
+                encrypted_by_user_id: item.encrypted_by_user_id,
+                last_modified_by: item.last_modified_by,
+                created_at: format_timestamp(item.created_at),
+                updated_at: format_timestamp(item.updated_at),
+                deleted_at: item.deleted_at.map(format_timestamp),
+                attachments,
+                in_vault_since: format_timestamp(item.in_vault_since),
+            }
+        })
+        .collect())
 }
 
 pub(crate) fn timestamp_millis(value: OffsetDateTime) -> i64 {
@@ -298,29 +370,13 @@ pub(crate) fn generate_sync_connection_id() -> String {
     )
 }
 
-fn sync_event_dto(event: DbSyncEventRow) -> Result<SyncEventDto, AppError> {
-    let metadata = match event.metadata {
-        Some(value) => Some(
-            serde_json::from_str::<serde_json::Value>(&value).map_err(|e| {
-                tracing::error!(error = %e, "Failed to parse sync event metadata");
-                AppError::internal("Failed to parse sync event metadata")
-            })?,
-        ),
-        None => None,
-    };
-
-    Ok(SyncEventDto {
-        id: event.id,
+fn sync_event_dto(event: DbSyncEventRow) -> SyncEventResponse {
+    SyncEventResponse {
         event_type: event.event_type,
         entity_id: event.entity_id,
         entity_type: event.entity_type,
-        vault_id: event.vault_id,
-        version: event.version,
-        client_id: event.client_id,
-        user_id: event.user_id,
-        metadata,
-        timestamp: timestamp_millis(event.created_at),
-    })
+        timestamp: timestamp_millis(event.created_at).into(),
+    }
 }
 
 pub(crate) fn sse_json_event<T: Serialize>(
@@ -342,27 +398,28 @@ pub(crate) fn sse_heartbeat_event() -> Result<Event, AppError> {
 }
 
 async fn load_bootstrap_attachments(
-    pool: &PgPool,
+    connection: &mut PgConnection,
     items: &[DbBootstrapItemRow],
-) -> Result<std::collections::HashMap<String, Vec<BootstrapAttachmentResponse>>, AppError> {
+) -> Result<std::collections::HashMap<String, Vec<VaultAttachmentResponse>>, AppError> {
     let item_ids: Vec<String> = items.iter().map(|item| item.id.clone()).collect();
-    let attachment_rows = load_bootstrap_attachment_rows(pool, &item_ids).await?;
+    let attachment_rows = load_bootstrap_attachment_rows(connection, &item_ids).await?;
 
-    let mut grouped = std::collections::HashMap::<String, Vec<BootstrapAttachmentResponse>>::new();
+    let mut grouped = std::collections::HashMap::<String, Vec<VaultAttachmentResponse>>::new();
     for attachment in attachment_rows {
         grouped
             .entry(attachment.item_id.clone())
             .or_default()
-            .push(BootstrapAttachmentResponse::compose(attachment.into()));
+            .push(attachment.into());
     }
 
     Ok(grouped)
 }
 
 pub(crate) mod http;
+#[cfg(test)]
+mod members_tests;
 pub(crate) mod pubsub;
 pub(crate) mod records;
-pub(crate) mod shape;
 pub(crate) mod sse;
 #[cfg(test)]
 #[path = "tests.rs"]

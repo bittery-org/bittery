@@ -1,591 +1,361 @@
 use regex::Regex;
-use serde::{Deserialize, Serialize};
-use sqlx::{query, query_as, query_scalar, PgPool};
+use serde::Serialize;
+use sqlx::{query, query_scalar, PgPool, Postgres, Transaction};
+use utoipa::ToSchema;
 
+use crate::shared::{format_timestamp, validate_token};
 use crate::{
-    config::{format_timestamp, DeploymentMode, ServerConfig},
-    db::events::{generate_resource_id, hash_token, insert_audit_event, load_scoped_item_access},
+    config::ServerConfig,
+    db::events::{begin_sync_event_transaction, insert_vault_audit_event, load_scoped_item_access},
     db::{
-        enums::{ShareLinkAccessMode, ShareLinkStatus, VaultRole},
+        enums::{ShareLinkAccessMode, ShareLinkStatus},
         models::*,
     },
-    domains::auth::verification_code::{
-        LockoutVerificationCodeOutcome, VerificationCodeService, VerificationPurpose,
+    domains::auth::{
+        enforce_window_limit,
+        verification_code::{
+            LockoutVerificationCodeOutcome, VerificationCodeService, VerificationPurpose,
+        },
     },
-    domains::billing::entitlements::{load_team_billing_entitlement, resolve_share_links_policy},
+    domains::sessions::service::RequestMetadata,
     domains::shares::records::{
-        consume_share_link_access, count_active_share_links, load_allowed_emails_for_links,
-        load_public_share_link_by_token, load_share_access_logs, load_share_links_for_item,
-        log_share_access,
+        load_own_open_share_links, load_public_share_link_by_token, load_share_access_logs,
+        load_share_links_for_item, log_share_access, log_share_refusal, open_share_link,
     },
     error::AppError,
-    shapes::{
-        allowed_email_shape, create_share_link_shape, email_verification_shape,
-        public_share_access_shape, public_share_info_shape, share_access_log_shape,
-        share_link_list_entry_shape, share_link_list_shape,
-    },
-    shared::{
-        generate_secure_token, rate_limit,
-        transaction::{acquire_advisory_lock, database_error},
-    },
+    shared::{language::Language, rate_limit, transaction::database_error},
     AppState,
 };
 
-const SHARE_LINKS_UNAVAILABLE_MESSAGE: &str =
-    "Share links are not available on your current plan. Upgrade to continue.";
-const MAX_VERIFICATION_CODES_PER_EMAIL: i64 = 5;
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-#[serde(deny_unknown_fields)]
-pub struct ItemIdInput {
-    pub item_id: String,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-#[serde(deny_unknown_fields)]
-pub struct LinkIdInput {
-    pub link_id: String,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone)]
 pub struct CreateShareLinkInput {
-    pub item_id: String,
     pub access_mode: ShareLinkAccessMode,
-    #[serde(default)]
-    pub is_one_time_use: bool,
     pub expires_in: String,
-    pub allowed_emails: Option<Vec<String>>,
+    pub allowed_email: Option<String>,
     pub encrypted_item_data: String,
     pub encryption_iv: String,
-    pub encrypted_share_key: String,
-    pub share_key_iv: String,
 }
 
-create_share_link_shape!(service_struct {
-    #[derive(Debug, Clone, Serialize)]
-    #[serde(rename_all = "camelCase")]
-    pub struct CreateShareLinkResponse
-});
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ShareLinkListEntryResponse {
+    pub id: String,
+    pub item_id: String,
+    pub status: ShareLinkStatus,
+    pub access_mode: ShareLinkAccessMode,
+    pub is_one_time_use: bool,
+    pub access_count: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_access_count: Option<i32>,
+    /// Whom an email-restricted link is for.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub allowed_email: Option<String>,
+    pub expires_at: String,
+    pub created_at: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_accessed_at: Option<String>,
+}
 
-allowed_email_shape!(service_struct {
-    #[derive(Debug, Clone, Serialize)]
-    #[serde(rename_all = "camelCase")]
-    pub struct ShareAllowedEmailSummary
-});
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ShareLinkListResponse {
+    #[schema(max_items = 100)]
+    pub links: Vec<ShareLinkListEntryResponse>,
+    pub base_share_url: String,
+}
 
-share_link_list_entry_shape!(service_struct {
-    #[derive(Debug, Clone, Serialize)]
-    #[serde(rename_all = "camelCase")]
-    pub struct ShareLinkListEntry
-}, email = ShareAllowedEmailSummary);
-
-share_link_list_shape!(service_struct {
-    #[derive(Debug, Clone, Serialize)]
-    #[serde(rename_all = "camelCase")]
-    pub struct ShareLinkListResponse
-}, link = ShareLinkListEntry);
-
-share_access_log_shape!(service_struct {
-    #[derive(Debug, Clone, Serialize)]
-    #[serde(rename_all = "camelCase")]
-    pub struct ShareAccessLogResponse
-});
-
-#[derive(Debug, Clone, Serialize)]
-pub struct SuccessResponse {
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ShareAccessLogResponse {
+    pub id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub accessed_by_email: Option<String>,
     pub success: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub failure_reason: Option<String>,
+    /// Refusals for the same reason with less than an hour between them are one entry.
+    pub tries: i32,
+    pub accessed_at: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-#[serde(deny_unknown_fields)]
-pub struct PublicTokenInput {
-    pub token: String,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone)]
 pub struct RequestEmailVerificationInput {
     pub token: String,
     pub email: String,
 }
 
-email_verification_shape!(service_struct {
-    #[derive(Debug, Clone, Serialize)]
-    #[serde(rename_all = "camelCase")]
-    pub struct RequestEmailVerificationResponse
-});
-
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-#[serde(deny_unknown_fields)]
+pub(crate) struct EmailVerificationResponse {
+    pub success: bool,
+    pub message: String,
+}
+
+#[derive(Debug, Clone)]
 pub struct VerifyEmailAndAccessInput {
     pub token: String,
     pub email: String,
     pub code: String,
 }
 
-public_share_info_shape!(service_struct {
-    #[derive(Debug, Clone, Serialize)]
-    #[serde(rename_all = "camelCase")]
-    pub struct PublicShareInfoResponse
-});
-
-public_share_access_shape!(service_struct {
-    #[derive(Debug, Clone, Serialize)]
-    #[serde(rename_all = "camelCase")]
-    pub struct PublicShareAccessResponse
-});
-
-struct VisibleShareLink {
-    link: DbShareLinkRow,
-    actor_role: VaultRole,
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PublicShareInfoResponse {
+    pub valid: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    pub access_mode: ShareLinkAccessMode,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub is_one_time_use: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sender_name: Option<String>,
 }
 
-struct PublicShareLinkDetails {
-    link: DbPublicShareLinkRow,
-    allowed_emails: Vec<DbShareLinkAllowedEmailRow>,
-}
-
-struct ShareLinksAccess {
-    enabled: bool,
-    max_active_links: Option<i64>,
-    team_id: Option<String>,
-}
-
-pub(crate) async fn create_share_link(
-    app_state: &AppState,
-    user_id: &str,
-    input: CreateShareLinkInput,
-) -> Result<CreateShareLinkResponse, AppError> {
-    let pool = &app_state.db_pool;
-    let scoped_item = load_scoped_item_access(pool, user_id, &input.item_id).await?;
-    let Some(scoped_item) = scoped_item else {
-        return Err(AppError::not_found("Item not found"));
-    };
-
-    if !scoped_item.role.can_write() {
-        return Err(AppError::forbidden("Read-only users cannot share items"));
-    }
-
-    let share_links_access =
-        assert_share_links_entitlement(pool, app_state.config.server.mode, user_id).await?;
-    validate_create_share_input(&input)?;
-    if app_state
-        .rate_limiter
-        .check_and_increment(
-            rate_limit::SCOPE_SHARE_CREATE_DAILY,
-            user_id,
-            app_state.config.rate_limit.share_link_daily,
-            rate_limit::share_create_daily_limit(&app_state.config.rate_limit).window,
-        )
-        .await?
-        .is_limited()
-    {
-        return Err(AppError::too_many_requests(
-            "Daily share link limit reached",
-        ));
-    }
-
-    let expires_at = calculate_expiration(&input.expires_in)?;
-    let token = generate_secure_token();
-    let share_link_id = generate_resource_id("share_link");
-    let mut transaction = pool
-        .begin()
-        .await
-        .map_err(|error| database_error(error, "Failed to create share link transaction"))?;
-
-    if let Some(max_active_links) = share_links_access.max_active_links {
-        let lock_scope = share_links_access.team_id.as_deref().unwrap_or(user_id);
-        acquire_advisory_lock(
-            &mut *transaction,
-            &format!("share-links:{lock_scope}"),
-            "Failed to lock share link scope",
-        )
-        .await?;
-
-        let active_share_links = count_active_share_links(
-            &mut transaction,
-            share_links_access.team_id.as_deref(),
-            user_id,
-            time::OffsetDateTime::now_utc(),
-        )
-        .await?;
-        if active_share_links >= max_active_links {
-            return Err(AppError::forbidden(format!(
-				"Your plan allows up to {max_active_links} active share links. Revoke a link or upgrade to continue.",
-			)));
-        }
-    }
-
-    // Only the SHA-256 digest is persisted; the raw token leaves the process once,
-    // in this call's response, and is never recoverable from the database.
-    query(
-		"INSERT INTO share_link (id, item_id, created_by_id, token_hash, access_mode, is_one_time_use, encrypted_item_data, encryption_iv, encrypted_share_key, share_key_iv, max_access_count, expires_at) VALUES ($1, $2, $3, $4, $5::share_link_access_mode, $6, $7, $8, $9, $10, $11, $12)",
-	)
-	.bind(&share_link_id)
-	.bind(&scoped_item.item_id)
-	.bind(user_id)
-	.bind(hash_token(&token))
-	.bind(input.access_mode)
-	.bind(input.is_one_time_use)
-	.bind(&input.encrypted_item_data)
-	.bind(&input.encryption_iv)
-	.bind(&input.encrypted_share_key)
-	.bind(&input.share_key_iv)
-	.bind(if input.is_one_time_use { Some(1_i32) } else { None })
-	.bind(expires_at)
-	.execute(&mut *transaction)
-	.await
-	.map_err(|error| database_error(error, "Failed to insert share link"))?;
-
-    if input.access_mode == ShareLinkAccessMode::EmailRestricted {
-        for email in input.allowed_emails.as_ref().into_iter().flatten() {
-            query(
-				"INSERT INTO share_link_allowed_email (id, share_link_id, email) VALUES ($1, $2, $3)",
-			)
-			.bind(generate_resource_id("share_email"))
-			.bind(&share_link_id)
-			.bind(email.to_ascii_lowercase())
-			.execute(&mut *transaction)
-			.await
-			.map_err(|error| database_error(error, "Failed to insert share link allowed email"))?;
-        }
-    }
-
-    transaction
-        .commit()
-        .await
-        .map_err(|error| database_error(error, "Failed to commit share link transaction"))?;
-
-    record_share_audit_event(pool, user_id, "share_created", &share_link_id).await?;
-
-    Ok(CreateShareLinkResponse {
-        id: share_link_id,
-        token,
-        expires_at: format_timestamp(expires_at),
-        base_share_url: base_share_url(&app_state.config.server),
-    })
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PublicShareAccessResponse {
+    pub encrypted_item_data: String,
+    pub encryption_iv: String,
 }
 
 pub(crate) async fn list_share_links_by_item(
     pool: &PgPool,
     server_config: &ServerConfig,
     user_id: &str,
-    input: ItemIdInput,
+    item_id: &str,
 ) -> Result<ShareLinkListResponse, AppError> {
-    assert_share_links_entitlement(pool, server_config.mode, user_id).await?;
-
-    let scoped_item = load_scoped_item_access(pool, user_id, &input.item_id).await?;
+    let scoped_item = load_scoped_item_access(pool, user_id, item_id).await?;
     let Some(scoped_item) = scoped_item else {
         return Err(AppError::not_found("Item not found"));
     };
 
-    let links = load_share_links_for_item(pool, &scoped_item.item_id).await?;
-    let now = time::OffsetDateTime::now_utc();
-    let visible_links = if scoped_item.role.can_manage() {
-        links
-    } else {
-        links
-            .into_iter()
-            .filter(|link| link.created_by_id == user_id)
-            .collect()
-    };
-    let link_ids = visible_links
-        .iter()
-        .map(|link| link.id.clone())
-        .collect::<Vec<_>>();
-    let allowed_emails_by_link = load_allowed_emails_for_links(pool, &link_ids).await?;
-
+    let only_own = (!scoped_item.role.can_manage()).then_some(user_id);
+    let links = load_share_links_for_item(pool, &scoped_item.item_id, only_own).await?;
     Ok(ShareLinkListResponse {
-        links: visible_links
-            .into_iter()
-            .map(|link| {
-                let status = effective_share_link_status(&link, now);
-                let allowed_emails = allowed_emails_by_link
-                    .get(&link.id)
-                    .cloned()
-                    .unwrap_or_default();
-                ShareLinkListEntry {
-                    id: link.id,
-                    status,
-                    access_mode: link.access_mode,
-                    is_one_time_use: link.is_one_time_use,
-                    access_count: link.access_count,
-                    max_access_count: link.max_access_count,
-                    allowed_emails: allowed_emails
-                        .into_iter()
-                        .map(|email| ShareAllowedEmailSummary {
-                            email: email.email,
-                            verified: email.verified,
-                        })
-                        .collect(),
-                    expires_at: format_timestamp(link.expires_at),
-                    created_at: format_timestamp(link.created_at),
-                    last_accessed_at: link.last_accessed_at.map(format_timestamp),
-                }
-            })
-            .collect(),
+        links: list_entries(links),
         base_share_url: base_share_url(server_config),
     })
 }
 
+/// The open links that somebody made, over all Vaults they can see.
+pub(crate) async fn list_own_share_links(
+    pool: &PgPool,
+    user_id: &str,
+    cursor: Option<(time::OffsetDateTime, String)>,
+    limit: i64,
+) -> Result<Vec<ShareLinkListEntryResponse>, AppError> {
+    let links = load_own_open_share_links(pool, user_id, cursor, limit).await?;
+    Ok(list_entries(links))
+}
+
+fn list_entries(links: Vec<DbShareLinkRow>) -> Vec<ShareLinkListEntryResponse> {
+    let now = time::OffsetDateTime::now_utc();
+    links
+        .into_iter()
+        .map(|link| ShareLinkListEntryResponse {
+            status: effective_status(link.status, link.expires_at, now),
+            allowed_email: link.allowed_email,
+            id: link.id,
+            item_id: link.item_id,
+            access_mode: link.access_mode,
+            is_one_time_use: link.is_one_time_use,
+            access_count: link.access_count,
+            max_access_count: link.max_access_count,
+            expires_at: format_timestamp(link.expires_at),
+            created_at: format_timestamp(link.created_at),
+            last_accessed_at: link.last_accessed_at.map(format_timestamp),
+        })
+        .collect()
+}
+
+/// Whoever sees a link may end it: its creator, and every owner or admin of the Vault.
 pub(crate) async fn revoke_share_link(
     pool: &PgPool,
     user_id: &str,
-    input: LinkIdInput,
-) -> Result<SuccessResponse, AppError> {
-    let visible_link = load_visible_share_link(pool, &input.link_id, user_id).await?;
-    let Some(visible_link) = visible_link else {
-        return Err(AppError::not_found("Share link not found"));
-    };
-
-    let creator_role = query_scalar::<_, Option<VaultRole>>(
-        "SELECT role::text AS role FROM vault_key WHERE vault_id = $1 AND user_id = $2 LIMIT 1",
-    )
-    .bind(&visible_link.link.vault_id)
-    .bind(&visible_link.link.created_by_id)
-    .fetch_one(pool)
-    .await
-    .map_err(|error| database_error(error, "Failed to load share link creator role"))?
-    .unwrap_or(VaultRole::Member);
-
-    let revoker_outranks_creator = match visible_link.actor_role {
-        VaultRole::Owner => true,
-        VaultRole::Admin => creator_role != VaultRole::Owner,
-        VaultRole::Member => visible_link.link.created_by_id == user_id,
-        VaultRole::ReadOnly => false,
-    };
-    if !revoker_outranks_creator {
-        return Err(AppError::forbidden(
-            "You do not have permission to revoke this link",
-        ));
-    }
-
-    query("UPDATE share_link SET status = 'revoked' WHERE id = $1")
-        .bind(&input.link_id)
-        .execute(pool)
+    link_id: &str,
+) -> Result<(), AppError> {
+    let mut transaction = begin_sync_event_transaction(pool)
         .await
-        .map_err(|error| database_error(error, "Failed to revoke share link"))?;
+        .map_err(|error| database_error(error, "Failed to start share link revocation"))?;
+    let vault_id = require_visible_share_link(&mut *transaction, link_id, user_id).await?;
+    // A link that ended before keeps its reason.
+    let ended = query("UPDATE share_link SET status = 'revoked', ended_at = now(), encrypted_item_data = NULL, encryption_iv = NULL WHERE id = $1 AND status = 'active'")
+        .bind(link_id)
+        .execute(&mut *transaction)
+        .await
+        .map_err(|error| database_error(error, "Failed to revoke share link"))?
+        .rows_affected();
+    if ended > 0 {
+        insert_vault_audit_event(
+            &mut *transaction,
+            &vault_id,
+            user_id,
+            "share_revoked",
+            "share_link",
+            link_id,
+            None,
+        )
+        .await?;
+    }
+    transaction
+        .commit()
+        .await
+        .map_err(|error| database_error(error, "Failed to commit share link revocation"))?;
 
-    record_share_audit_event(pool, user_id, "share_revoked", &input.link_id).await?;
-
-    Ok(SuccessResponse { success: true })
+    Ok(())
 }
 
 pub(crate) async fn get_share_access_logs(
     pool: &PgPool,
-    deployment_mode: DeploymentMode,
     user_id: &str,
-    input: LinkIdInput,
+    link_id: &str,
     cursor: Option<(time::OffsetDateTime, String)>,
     limit: i64,
 ) -> Result<Vec<ShareAccessLogResponse>, AppError> {
-    assert_share_links_entitlement(pool, deployment_mode, user_id).await?;
-
-    let visible_link = load_visible_share_link(pool, &input.link_id, user_id).await?;
-    if visible_link.is_none() {
-        return Err(AppError::not_found("Share link not found"));
-    }
-
-    let logs = load_share_access_logs(pool, &input.link_id, cursor, limit).await?;
+    require_visible_share_link(pool, link_id, user_id).await?;
+    let logs = load_share_access_logs(pool, link_id, cursor, limit).await?;
 
     Ok(logs
         .into_iter()
         .map(|log| ShareAccessLogResponse {
             id: log.id,
             accessed_by_email: log.accessed_by_email,
-            ip_address: log.ip_address,
-            user_agent: log.user_agent,
             success: log.success,
             failure_reason: log.failure_reason,
+            tries: log.tries,
             accessed_at: format_timestamp(log.accessed_at),
         })
         .collect())
 }
 
+/// Everything that somebody does with a link without an Account counts together, for their address.
+pub(crate) async fn enforce_visitor_limit(
+    app_state: &AppState,
+    request: &RequestMetadata,
+) -> Result<(), AppError> {
+    enforce_window_limit(
+        app_state.rate_limiter.as_ref(),
+        rate_limit::SCOPE_SHARE_LINK_IP,
+        &rate_limit::address_key(request.ip_address.as_deref()),
+        rate_limit::SHARE_LINK_LIMIT,
+    )
+    .await
+}
+
 pub(crate) async fn get_public_info(
     pool: &PgPool,
-    deployment_mode: DeploymentMode,
-    input: PublicTokenInput,
+    token: &str,
 ) -> Result<PublicShareInfoResponse, AppError> {
-    validate_public_token(&input.token)?;
-    let link = load_public_share_link_by_token(pool, &input.token).await?;
+    validate_public_token(token)?;
+    let link = load_public_share_link_by_token(pool, token).await?;
     let Some(link) = link else {
         return Err(AppError::not_found("Share link not found or invalid"));
     };
 
-    let public_state = get_public_share_state(pool, deployment_mode, &link).await?;
-    if !public_state.valid {
-        return Ok(PublicShareInfoResponse {
-            valid: false,
-            reason: public_state.reason,
-            access_mode: link.access_mode,
-            is_one_time_use: None,
-            expires_at: None,
-        });
-    }
-
+    let status = public_status(&link);
+    let open = status == ShareLinkStatus::Active;
     Ok(PublicShareInfoResponse {
-        valid: true,
-        reason: None,
+        valid: open,
+        reason: (!open).then(|| status.as_str().to_string()),
         access_mode: link.access_mode,
-        is_one_time_use: Some(link.is_one_time_use),
-        expires_at: Some(format_timestamp(link.expires_at)),
+        is_one_time_use: open.then_some(link.is_one_time_use),
+        expires_at: open.then(|| format_timestamp(link.expires_at)),
+        sender_name: link.sender_name.filter(|_| open),
     })
 }
 
 pub(crate) async fn access_public(
     pool: &PgPool,
-    deployment_mode: DeploymentMode,
-    input: PublicTokenInput,
+    token: &str,
 ) -> Result<PublicShareAccessResponse, AppError> {
-    validate_public_token(&input.token)?;
-    let link = query_as::<_, DbPublicShareLinkRow>(
-		"SELECT id, created_by_id, status::text AS status, access_mode::text AS access_mode, is_one_time_use, encrypted_item_data, encryption_iv, encrypted_share_key, share_key_iv, access_count, max_access_count, expires_at FROM share_link WHERE token_hash = $1 AND access_mode = 'anyone' LIMIT 1",
-	)
-	.bind(hash_token(&input.token))
-	.fetch_optional(pool)
-	.await
-	.map_err(|error| database_error(error, "Failed to load public share link"))?;
-    let Some(link) = link else {
-        return Err(AppError::not_found("Share link not found"));
+    validate_public_token(token)?;
+    let link = load_public_share_link_by_token(pool, token)
+        .await?
+        .filter(|link| link.access_mode == ShareLinkAccessMode::Anyone)
+        .ok_or_else(|| AppError::not_found("Share link not found"))?;
+
+    let refusal = match public_status(&link) {
+        ShareLinkStatus::Active => None,
+        ShareLinkStatus::Revoked => {
+            Some(("Link status: revoked", "This share link has been revoked"))
+        }
+        ShareLinkStatus::Expired => Some(("Link expired", "This share link has expired")),
+        ShareLinkStatus::Exhausted => {
+            Some(("Access limit reached", "This share link has been exhausted"))
+        }
     };
-
-    let public_state = get_public_share_state(pool, deployment_mode, &link).await?;
-    if !public_state.valid && public_state.reason.as_deref() == Some("disabled") {
-        log_share_access(
-            pool,
-            &link.id,
-            None,
-            false,
-            Some("Share links disabled for creator plan"),
-        )
-        .await?;
-        return Err(AppError::bad_request("This share link is no longer valid"));
-    }
-    if !public_state.valid && public_state.reason.as_deref() == Some("revoked") {
-        log_share_access(
-            pool,
-            &link.id,
-            None,
-            false,
-            Some(&format!("Link status: {}", link.status)),
-        )
-        .await?;
-        return Err(AppError::bad_request(format!(
-            "This share link has been {}",
-            link.status
-        )));
-    }
-    if !public_state.valid && public_state.reason.as_deref() == Some("expired") {
-        log_share_access(pool, &link.id, None, false, Some("Link expired")).await?;
-        return Err(AppError::bad_request("This share link has expired"));
-    }
-    if !public_state.valid && public_state.reason.as_deref() == Some("exhausted") {
-        log_share_access(pool, &link.id, None, false, Some("Access limit reached")).await?;
-        return Err(AppError::bad_request("This share link has been exhausted"));
+    if let Some((logged, message)) = refusal {
+        log_share_refusal(pool, &link.id, None, logged).await?;
+        return Err(AppError::bad_request(message));
     }
 
-    if !consume_share_link_access(pool, &link.id, time::OffsetDateTime::now_utc()).await? {
-        log_share_access(pool, &link.id, None, false, Some("Access limit reached")).await?;
+    let mut transaction = begin_access(pool).await?;
+    let now = time::OffsetDateTime::now_utc();
+    let Some(content) = open_share_link(&mut *transaction, &link.id, now).await? else {
+        drop(transaction);
+        log_share_refusal(pool, &link.id, None, "Access limit reached").await?;
         return Err(AppError::bad_request(
             "This share link has reached its access limit",
         ));
+    };
+
+    log_share_access(&mut *transaction, &link.id, None, None).await?;
+    commit_access(transaction).await?;
+
+    Ok(content.into())
+}
+
+/// Opening may end the link and delete its content, so it only counts together with everything around it.
+async fn begin_access(pool: &PgPool) -> Result<Transaction<'_, Postgres>, AppError> {
+    let begun = pool.begin().await;
+    begun.map_err(|error| database_error(error, "Failed to start share link access"))
+}
+
+async fn commit_access(transaction: Transaction<'_, Postgres>) -> Result<(), AppError> {
+    let committed = transaction.commit().await;
+    committed.map_err(|error| database_error(error, "Failed to commit share link access"))
+}
+
+impl From<DbShareLinkContentRow> for PublicShareAccessResponse {
+    fn from(content: DbShareLinkContentRow) -> Self {
+        Self {
+            encrypted_item_data: content.encrypted_item_data,
+            encryption_iv: content.encryption_iv,
+        }
     }
-
-    log_share_access(pool, &link.id, None, true, None).await?;
-
-    Ok(PublicShareAccessResponse {
-        encrypted_item_data: link.encrypted_item_data,
-        encryption_iv: link.encryption_iv,
-        encrypted_share_key: link.encrypted_share_key,
-        share_key_iv: link.share_key_iv,
-    })
 }
 
 pub(crate) async fn request_email_verification(
     app_state: &AppState,
     input: RequestEmailVerificationInput,
-) -> Result<RequestEmailVerificationResponse, AppError> {
+    language: Language,
+) -> Result<EmailVerificationResponse, AppError> {
     let pool = &app_state.db_pool;
     validate_public_token(&input.token)?;
     validate_email(&input.email)?;
-    let details = load_public_share_link_details_by_token(
-        pool,
-        &input.token,
-        Some(ShareLinkAccessMode::EmailRestricted),
-    )
-    .await?;
-    let Some(details) = details else {
-        return Err(AppError::not_found("Share link not found"));
-    };
+    let link = load_public_share_link_by_token(pool, &input.token)
+        .await?
+        .filter(|link| link.allowed_email.is_some())
+        .ok_or_else(|| AppError::not_found("Share link not found"))?;
 
-    let public_state =
-        get_public_share_state(pool, app_state.config.server.mode, &details.link).await?;
-    if !public_state.valid {
+    if public_status(&link) != ShareLinkStatus::Active {
         return Err(AppError::bad_request("This share link is no longer valid"));
     }
 
-    let now = time::OffsetDateTime::now_utc();
     let normalized_email = input.email.to_ascii_lowercase();
-    let is_allowed = details
-        .allowed_emails
-        .iter()
-        .any(|entry| entry.email.to_ascii_lowercase() == normalized_email);
-    if !is_allowed {
+    if link.allowed_email.as_ref() != Some(&normalized_email) {
         return Err(AppError::forbidden(
             "This email is not authorized to access this link",
         ));
     }
 
-    let total_codes = query_scalar::<_, i64>(
-		"SELECT COUNT(*)::bigint FROM share_email_verification WHERE share_link_id = $1 AND email = $2",
-	)
-	.bind(&details.link.id)
-	.bind(&normalized_email)
-	.fetch_one(pool)
-	.await
-	.map_err(|error| database_error(error, "Failed to count share email verification codes"))?;
-    if total_codes >= MAX_VERIFICATION_CODES_PER_EMAIL {
-        return Err(AppError::too_many_requests(
-            "Too many verification attempts for this email. Contact the link creator.",
-        ));
-    }
-
-    let existing_verification = query_as::<_, DbShareEmailVerificationRow>(
-		"SELECT id, share_link_id, email, code_hash, attempts, max_attempts, expires_at, created_at, used_at FROM share_email_verification WHERE share_link_id = $1 AND email = $2 AND expires_at > $3 AND used_at IS NULL ORDER BY created_at DESC LIMIT 1",
-	)
-	.bind(&details.link.id)
-	.bind(&normalized_email)
-	.bind(now)
-	.fetch_optional(pool)
-	.await
-	.map_err(|error| database_error(error, "Failed to load existing share email verification"))?;
-
-    if let Some(existing_verification) = existing_verification {
-        if (now - existing_verification.created_at) < time::Duration::minutes(1) {
-            return Err(AppError::too_many_requests(
-                "Please wait before requesting another code",
-            ));
-        }
-    }
-
-    VerificationCodeService::new(pool, &app_state.config.auth, &app_state.config.rate_limit)
-        .issue_and_deliver(
-            VerificationPurpose::ShareEmail {
-                share_link_id: &details.link.id,
-            },
-            &normalized_email,
-        )
+    VerificationCodeService::new(pool, &app_state.config)
+        .issue_for_share_link(&link.id, &normalized_email, language)
         .await?;
 
-    Ok(RequestEmailVerificationResponse {
+    Ok(EmailVerificationResponse {
         success: true,
         message: "Verification code sent to your email".to_string(),
     })
@@ -604,49 +374,23 @@ pub(crate) async fn verify_email_and_access(
         ));
     }
 
-    let details = load_public_share_link_details_by_token(pool, &input.token, None).await?;
-    let Some(details) = details else {
-        return Err(AppError::not_found("Share link not found"));
-    };
+    let link = load_public_share_link_by_token(pool, &input.token)
+        .await?
+        .ok_or_else(|| AppError::not_found("Share link not found"))?;
 
-    let public_state =
-        get_public_share_state(pool, app_state.config.server.mode, &details.link).await?;
-    if !public_state.valid && public_state.reason.as_deref() == Some("disabled") {
-        log_share_access(
-            pool,
-            &details.link.id,
-            Some(&input.email),
-            false,
-            Some("Share links disabled for creator plan"),
-        )
-        .await?;
-        return Err(AppError::bad_request("This share link is no longer valid"));
-    }
-    if !public_state.valid {
-        log_share_access(
-            pool,
-            &details.link.id,
-            Some(&input.email),
-            false,
-            Some("Link no longer valid"),
-        )
-        .await?;
+    if public_status(&link) != ShareLinkStatus::Active {
+        log_share_refusal(pool, &link.id, Some(&input.email), "Link no longer valid").await?;
         return Err(AppError::bad_request("This share link is no longer valid"));
     }
 
     let now = time::OffsetDateTime::now_utc();
     let normalized_email = input.email.to_ascii_lowercase();
-    let is_still_allowed = details
-        .allowed_emails
-        .iter()
-        .any(|entry| entry.email.to_ascii_lowercase() == normalized_email);
-    if !is_still_allowed {
-        log_share_access(
+    if link.allowed_email.as_ref() != Some(&normalized_email) {
+        log_share_refusal(
             pool,
-            &details.link.id,
+            &link.id,
             Some(&input.email),
-            false,
-            Some("Email no longer authorized for this link"),
+            "Email not authorized for this link",
         )
         .await?;
         return Err(AppError::forbidden(
@@ -654,12 +398,11 @@ pub(crate) async fn verify_email_and_access(
         ));
     }
 
-    let verification_codes =
-        VerificationCodeService::new(pool, &app_state.config.auth, &app_state.config.rate_limit);
+    let verification_codes = VerificationCodeService::new(pool, &app_state.config);
     let verification_id = match verification_codes
         .verify_with_lockout(
             VerificationPurpose::ShareEmail {
-                share_link_id: &details.link.id,
+                share_link_id: &link.id,
             },
             &normalized_email,
             &input.code,
@@ -668,38 +411,17 @@ pub(crate) async fn verify_email_and_access(
         .await?
     {
         LockoutVerificationCodeOutcome::Valid { verification_id } => verification_id,
-        LockoutVerificationCodeOutcome::Exhausted => {
-            log_share_access(
-                pool,
-                &details.link.id,
-                Some(&input.email),
-                false,
-                Some("Max verification attempts exceeded"),
-            )
-            .await?;
-            return Err(AppError::too_many_requests(
-                "Maximum verification attempts exceeded. Please request a new code.",
-            ));
-        }
-        LockoutVerificationCodeOutcome::Locked
-        | LockoutVerificationCodeOutcome::LockoutTriggered => {
-            log_share_access(
-                pool,
-                &details.link.id,
-                Some(&input.email),
-                false,
-                Some("Verification lockout"),
-            )
-            .await?;
-            return Err(rate_limit::rate_limited_error());
+        LockoutVerificationCodeOutcome::Locked { again_in }
+        | LockoutVerificationCodeOutcome::LockoutTriggered { again_in } => {
+            log_share_refusal(pool, &link.id, Some(&input.email), "Verification lockout").await?;
+            return Err(rate_limit::rate_limited_error(again_in));
         }
         LockoutVerificationCodeOutcome::Invalid => {
-            log_share_access(
+            log_share_refusal(
                 pool,
-                &details.link.id,
+                &link.id,
                 Some(&input.email),
-                false,
-                Some("Invalid or expired verification code"),
+                "Invalid or expired verification code",
             )
             .await?;
             return Err(AppError::bad_request(
@@ -708,295 +430,94 @@ pub(crate) async fn verify_email_and_access(
         }
     };
 
-    if !consume_share_link_access(pool, &details.link.id, now).await? {
-        log_share_access(
-            pool,
-            &details.link.id,
-            Some(&input.email),
-            false,
-            Some("Access limit reached"),
-        )
-        .await?;
-        return Err(AppError::bad_request(
+    let mut transaction = begin_access(pool).await?;
+    let opened = match open_share_link(&mut *transaction, &link.id, now).await? {
+        None => Err((
+            "Access limit reached",
             "This share link has reached its access limit",
-        ));
-    }
-
-    if !verification_codes
-        .consume(
-            VerificationPurpose::ShareEmail {
-                share_link_id: &details.link.id,
-            },
-            &verification_id,
-        )
-        .await?
-    {
-        log_share_access(
-            pool,
-            &details.link.id,
-            Some(&input.email),
-            false,
-            Some("Invalid or expired verification code"),
-        )
-        .await?;
-        return Err(AppError::bad_request(
-            "Invalid or expired verification code",
-        ));
-    }
-
-    query(
-		"UPDATE share_link_allowed_email SET verified = true, verified_at = $1 WHERE share_link_id = $2 AND lower(email) = lower($3)",
-	)
-	.bind(now)
-	.bind(&details.link.id)
-	.bind(&normalized_email)
-	.execute(pool)
-	.await
-	.map_err(|error| database_error(error, "Failed to mark allowed email as verified"))?;
-
-    log_share_access(pool, &details.link.id, Some(&input.email), true, None).await?;
-
-    Ok(PublicShareAccessResponse {
-        encrypted_item_data: details.link.encrypted_item_data,
-        encryption_iv: details.link.encryption_iv,
-        encrypted_share_key: details.link.encrypted_share_key,
-        share_key_iv: details.link.share_key_iv,
-    })
-}
-
-async fn load_visible_share_link(
-    pool: &PgPool,
-    link_id: &str,
-    actor_user_id: &str,
-) -> Result<Option<VisibleShareLink>, AppError> {
-    let link = query_as::<_, DbShareLinkRow>(
-		"SELECT sl.id, sl.item_id, sl.created_by_id, sl.status::text AS status, sl.access_mode::text AS access_mode, sl.is_one_time_use, sl.access_count, sl.max_access_count, sl.expires_at, sl.created_at, sl.last_accessed_at, i.vault_id FROM share_link sl INNER JOIN item i ON i.id = sl.item_id WHERE sl.id = $1 LIMIT 1",
-	)
-	.bind(link_id)
-	.fetch_optional(pool)
-	.await
-	.map_err(|error| database_error(error, "Failed to load share link"))?;
-
-    let Some(link) = link else {
-        return Ok(None);
+        )),
+        Some(content) => verification_codes
+            .consume(&mut *transaction, &verification_id)
+            .await?
+            .then_some(content)
+            .ok_or((
+                "Invalid or expired verification code",
+                "Invalid or expired verification code",
+            )),
     };
-
-    let actor_role = query_scalar::<_, VaultRole>(
-        "SELECT role::text AS role FROM vault_key WHERE vault_id = $1 AND user_id = $2 LIMIT 1",
-    )
-    .bind(&link.vault_id)
-    .bind(actor_user_id)
-    .fetch_optional(pool)
-    .await
-    .map_err(|error| database_error(error, "Failed to load actor vault access"))?;
-
-    let Some(actor_role) = actor_role else {
-        return Ok(None);
-    };
-    let can_view = actor_role.can_manage() || link.created_by_id == actor_user_id;
-    if !can_view {
-        return Ok(None);
-    }
-
-    Ok(Some(VisibleShareLink { link, actor_role }))
-}
-
-/// `token` is the caller-supplied plaintext; both query variants below compare its
-/// digest, because `share_link.token_hash` never holds the token itself.
-async fn load_public_share_link_details_by_token(
-    pool: &PgPool,
-    token: &str,
-    required_access_mode: Option<ShareLinkAccessMode>,
-) -> Result<Option<PublicShareLinkDetails>, AppError> {
-    let token_hash = hash_token(token);
-    let link = match required_access_mode {
-		Some(access_mode) => query_as::<_, DbPublicShareLinkRow>(
-			"SELECT id, created_by_id, status::text AS status, access_mode::text AS access_mode, is_one_time_use, encrypted_item_data, encryption_iv, encrypted_share_key, share_key_iv, access_count, max_access_count, expires_at FROM share_link WHERE token_hash = $1 AND access_mode = $2::share_link_access_mode LIMIT 1",
-		)
-		.bind(&token_hash)
-		.bind(access_mode)
-		.fetch_optional(pool)
-		.await,
-		None => query_as::<_, DbPublicShareLinkRow>(
-			"SELECT id, created_by_id, status::text AS status, access_mode::text AS access_mode, is_one_time_use, encrypted_item_data, encryption_iv, encrypted_share_key, share_key_iv, access_count, max_access_count, expires_at FROM share_link WHERE token_hash = $1 LIMIT 1",
-		)
-		.bind(&token_hash)
-		.fetch_optional(pool)
-		.await,
-	}
-	.map_err(|error| database_error(error, "Failed to load public share link details"))?;
-
-    let Some(link) = link else {
-        return Ok(None);
-    };
-    let allowed_emails = query_as::<_, DbShareLinkAllowedEmailRow>(
-		"SELECT id, share_link_id, email, verified, verified_at, created_at FROM share_link_allowed_email WHERE share_link_id = $1 ORDER BY created_at ASC",
-	)
-	.bind(&link.id)
-	.fetch_all(pool)
-	.await
-	.map_err(|error| database_error(error, "Failed to load public share link allowed emails"))?;
-
-    Ok(Some(PublicShareLinkDetails {
-        link,
-        allowed_emails,
-    }))
-}
-
-async fn assert_share_links_entitlement(
-    pool: &PgPool,
-    deployment_mode: DeploymentMode,
-    user_id: &str,
-) -> Result<ShareLinksAccess, AppError> {
-    let access = resolve_share_links_access(pool, deployment_mode, user_id).await?;
-    if access.enabled {
-        Ok(access)
-    } else {
-        Err(AppError::forbidden(SHARE_LINKS_UNAVAILABLE_MESSAGE))
-    }
-}
-
-async fn has_share_links_entitlement(
-    pool: &PgPool,
-    deployment_mode: DeploymentMode,
-    user_id: &str,
-) -> Result<bool, AppError> {
-    Ok(resolve_share_links_access(pool, deployment_mode, user_id)
-        .await?
-        .enabled)
-}
-
-async fn resolve_share_links_access(
-    pool: &PgPool,
-    deployment_mode: DeploymentMode,
-    user_id: &str,
-) -> Result<ShareLinksAccess, AppError> {
-    let mode = deployment_mode.as_str();
-    if deployment_mode.is_self_hosted() {
-        return Ok(ShareLinksAccess {
-            enabled: true,
-            max_active_links: None,
-            team_id: None,
-        });
-    }
-
-    let actor =
-        load_team_billing_entitlement(pool, user_id, "Failed to load share link entitlements")
-            .await?;
-
-    let Some(actor) = actor else {
-        return Ok(ShareLinksAccess {
-            enabled: false,
-            max_active_links: Some(0),
-            team_id: None,
-        });
-    };
-
-    let policy = resolve_share_links_policy(mode, actor.billing_plan, actor.billing_status);
-    let team_id = actor.team_id;
-
-    if team_id.is_none() {
-        return Ok(ShareLinksAccess {
-            enabled: false,
-            max_active_links: Some(0),
-            team_id: None,
-        });
-    }
-
-    Ok(ShareLinksAccess {
-        enabled: policy.enabled,
-        max_active_links: policy.max_active_links,
-        team_id,
-    })
-}
-
-async fn record_share_audit_event(
-    pool: &PgPool,
-    user_id: &str,
-    action: &str,
-    entity_id: &str,
-) -> Result<(), AppError> {
-    insert_audit_event(
-        pool,
-        &generate_resource_id("audit"),
-        user_id,
-        action,
-        "share_link",
-        entity_id,
-        None,
-    )
-    .await
-}
-
-async fn get_public_share_state(
-    pool: &PgPool,
-    deployment_mode: DeploymentMode,
-    link: &DbPublicShareLinkRow,
-) -> Result<PublicShareState, AppError> {
-    if !has_share_links_entitlement(pool, deployment_mode, &link.created_by_id).await? {
-        return Ok(PublicShareState {
-            valid: false,
-            reason: Some("disabled".to_string()),
-        });
-    }
-    if link.status == ShareLinkStatus::Revoked {
-        return Ok(PublicShareState {
-            valid: false,
-            reason: Some("revoked".to_string()),
-        });
-    }
-    if link.expires_at < time::OffsetDateTime::now_utc() {
-        return Ok(PublicShareState {
-            valid: false,
-            reason: Some("expired".to_string()),
-        });
-    }
-    if let Some(max_access_count) = link.max_access_count {
-        if link.access_count >= max_access_count {
-            return Ok(PublicShareState {
-                valid: false,
-                reason: Some("exhausted".to_string()),
-            });
+    let content = match opened {
+        Ok(content) => content,
+        Err((logged, message)) => {
+            transaction
+                .rollback()
+                .await
+                .map_err(|error| database_error(error, "Failed to refuse share link access"))?;
+            log_share_refusal(pool, &link.id, Some(&input.email), logged).await?;
+            return Err(AppError::bad_request(message));
         }
-    }
+    };
+    log_share_access(&mut *transaction, &link.id, Some(&input.email), None).await?;
+    commit_access(transaction).await?;
 
-    Ok(PublicShareState {
-        valid: true,
-        reason: None,
-    })
+    Ok(content.into())
 }
 
-fn validate_create_share_input(input: &CreateShareLinkInput) -> Result<(), AppError> {
-    if input.encrypted_item_data.is_empty()
-        || input.encryption_iv.is_empty()
-        || input.encrypted_share_key.is_empty()
-        || input.share_key_iv.is_empty()
-    {
+/// Answers the Vault of the link's Item. Refuses unless the User is in it and made the link or manages it.
+async fn require_visible_share_link<'e>(
+    executor: impl sqlx::Executor<'e, Database = Postgres>,
+    link_id: &str,
+    user_id: &str,
+) -> Result<String, AppError> {
+    query_scalar(
+        "SELECT i.vault_id FROM share_link sl INNER JOIN item i ON i.id = sl.item_id INNER JOIN vault_key vk ON vk.vault_id = i.vault_id AND vk.user_id = $2 WHERE sl.id = $1 AND stays_with($2, i.vault_id) AND (sl.created_by_id = $2 OR vk.role IN ('owner', 'admin'))",
+    )
+    .bind(link_id)
+    .bind(user_id)
+    .fetch_optional(executor)
+    .await
+    .map_err(|error| database_error(error, "Failed to load share link"))?
+    .ok_or_else(|| AppError::not_found("Share link not found"))
+}
+
+fn public_status(link: &DbPublicShareLinkRow) -> ShareLinkStatus {
+    effective_status(
+        link.status,
+        link.expires_at,
+        time::OffsetDateTime::now_utc(),
+    )
+}
+
+/// An expired link counts as ended at once, although its content goes with the next clean-up.
+fn effective_status(
+    status: ShareLinkStatus,
+    expires_at: time::OffsetDateTime,
+    now: time::OffsetDateTime,
+) -> ShareLinkStatus {
+    if status == ShareLinkStatus::Active && expires_at <= now {
+        ShareLinkStatus::Expired
+    } else {
+        status
+    }
+}
+
+pub(crate) fn validate_create_share_input(input: &CreateShareLinkInput) -> Result<(), AppError> {
+    if input.encrypted_item_data.is_empty() || input.encryption_iv.is_empty() {
         return Err(AppError::bad_request("Missing encrypted share payload"));
     }
-    if input.access_mode == ShareLinkAccessMode::EmailRestricted {
-        let Some(allowed_emails) = input.allowed_emails.as_ref() else {
+    match (input.access_mode, &input.allowed_email) {
+        (ShareLinkAccessMode::Anyone, None) => {}
+        (ShareLinkAccessMode::EmailRestricted, Some(email)) => validate_email(email)?,
+        _ => {
             return Err(AppError::bad_request(
-                "At least one email address is required for email-restricted sharing",
+                "An email-restricted link needs an address, and no other link has one",
             ));
-        };
-        if allowed_emails.is_empty() {
-            return Err(AppError::bad_request(
-                "At least one email address is required for email-restricted sharing",
-            ));
-        }
-        if allowed_emails.len() > 100 {
-            return Err(AppError::bad_request("Too many allowed emails"));
-        }
-        for email in allowed_emails {
-            validate_email(email)?;
         }
     }
 
     Ok(())
 }
 
-fn calculate_expiration(expires_in: &str) -> Result<time::OffsetDateTime, AppError> {
+pub(crate) fn calculate_expiration(expires_in: &str) -> Result<time::OffsetDateTime, AppError> {
     let duration = match expires_in {
         "1hour" => time::Duration::hours(1),
         "1day" => time::Duration::days(1),
@@ -1009,17 +530,6 @@ fn calculate_expiration(expires_in: &str) -> Result<time::OffsetDateTime, AppErr
     Ok(time::OffsetDateTime::now_utc() + duration)
 }
 
-fn validate_public_token(token: &str) -> Result<(), AppError> {
-    if token.len() != 32
-        || !token
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-')
-    {
-        return Err(AppError::not_found("Share link not found or invalid"));
-    }
-    Ok(())
-}
-
 fn validate_email(email: &str) -> Result<(), AppError> {
     if email_regex().is_match(email) {
         Ok(())
@@ -1030,36 +540,8 @@ fn validate_email(email: &str) -> Result<(), AppError> {
     }
 }
 
-struct PublicShareState {
-    valid: bool,
-    reason: Option<String>,
-}
-
 fn base_share_url(server_config: &ServerConfig) -> String {
-    let web_app_url = server_config
-        .web_app_url
-        .as_deref()
-        .unwrap_or("https://app.bittery.com");
-    format!("{}/share/", web_app_url.trim_end_matches('/'))
-}
-
-fn effective_share_link_status(
-    link: &DbShareLinkRow,
-    now: time::OffsetDateTime,
-) -> ShareLinkStatus {
-    if link.status != ShareLinkStatus::Active {
-        return link.status;
-    }
-    if link.expires_at < now {
-        ShareLinkStatus::Expired
-    } else if link
-        .max_access_count
-        .is_some_and(|maximum| link.access_count >= maximum)
-    {
-        ShareLinkStatus::Exhausted
-    } else {
-        link.status
-    }
+    format!("{}/share/", server_config.web_app_url.trim_end_matches('/'))
 }
 
 fn email_regex() -> &'static Regex {
@@ -1071,7 +553,11 @@ fn email_regex() -> &'static Regex {
 
 pub(crate) mod http;
 pub(crate) mod records;
-pub(crate) mod shape;
+/// Whoever opens a link learns only that it leads nowhere.
+fn validate_public_token(token: &str) -> Result<(), AppError> {
+    validate_token(token).map_err(|_| AppError::not_found("Share link not found or invalid"))
+}
+
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;

@@ -1,0 +1,30 @@
+# `cargo update` skips releases that are younger than a week.
+[registry]
+global-min-publish-age = "7 days"
+
+# Android 15 and later may use memory pages of 16 KB. Older ones with 4 KB load these libraries as well.
+[target.'cfg(target_os = "android")']
+rustflags = [
+	"-C", "link-arg=-Wl,-z,max-page-size=16384",
+	"-C", "link-arg=-Wl,-z,common-page-size=16384",
+]
+
+# Fewer and smaller files, because the virus scanner reads everything a build writes. Backtraces keep
+# file and line; for a debugger, set CARGO_PROFILE_DEV_DEBUG=true.
+[profile.dev]
+debug = "line-tables-only"
+codegen-units = 16
+
+# Tests run the real KDF, SRP and RSA parameters. Unoptimized, PBKDF2 alone is about 24 times slower
+# and dominates the Core suite. These entries cover every workspace in the repository; they do not
+# affect release builds. `bittery-crypto-core` is listed because the generic code is compiled there.
+[profile.dev.package]
+bittery-crypto-core = { opt-level = 3 }
+pbkdf2 = { opt-level = 3 }
+hmac = { opt-level = 3 }
+sha2 = { opt-level = 3 }
+digest = { opt-level = 3 }
+crypto-bigint = { opt-level = 3 }
+num-bigint = { opt-level = 3 }
+crypto-primes = { opt-level = 3 }
+rsa = { opt-level = 3 }

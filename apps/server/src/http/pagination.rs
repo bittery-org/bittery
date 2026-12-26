@@ -1,3 +1,4 @@
+use crate::shared::error_code::ErrorCode;
 use axum::{
     extract::{FromRequestParts, Query},
     http::request::Parts,
@@ -11,7 +12,6 @@ use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 use super::{
     dto::{CursorPage, PageCursor, PageRequest, MAX_PAGE_SIZE},
     error::ApiError,
-    error_code::ErrorCode,
 };
 
 type HmacSha256 = Hmac<Sha256>;
@@ -56,7 +56,8 @@ pub(crate) fn truncate_serialized<T: Serialize>(
             + usize::from(keep > 0);
         if serialized_bytes + item_bytes > maximum_bytes {
             if keep == 0 {
-                return Err(ApiError::payload_too_large(
+                return Err(ApiError::new(
+                    ErrorCode::PayloadTooLarge,
                     "A single response item exceeds the page byte budget.",
                 ));
             }
@@ -81,7 +82,7 @@ where
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
         let Query(request) = Query::<PageRequest>::from_request_parts(parts, state)
             .await
-            .map_err(|error| ApiError::bad_request(ErrorCode::InvalidQuery, error.body_text()))?;
+            .map_err(|error| ApiError::new(ErrorCode::InvalidQuery, error.body_text()))?;
         validate_page_request(&request)?;
         Ok(Self(request))
     }
@@ -162,7 +163,7 @@ fn decode_cursor(
 }
 
 fn invalid_cursor() -> ApiError {
-    ApiError::bad_request(
+    ApiError::new(
         ErrorCode::InvalidCursor,
         "The page cursor is invalid for this request.",
     )
@@ -255,7 +256,7 @@ where
 
 pub(crate) fn validate_page_request(request: &PageRequest) -> Result<(), ApiError> {
     if request.limit == 0 || request.limit > MAX_PAGE_SIZE {
-        return Err(ApiError::bad_request(
+        return Err(ApiError::new(
             ErrorCode::InvalidPageLimit,
             format!("limit must be between 1 and {MAX_PAGE_SIZE}"),
         ));
@@ -305,7 +306,8 @@ where
             + usize::from(!items.is_empty());
         if serialized_bytes + item_bytes > RESPONSE_PAGE_ITEMS_BYTES {
             if items.is_empty() {
-                return Err(ApiError::payload_too_large(
+                return Err(ApiError::new(
+                    ErrorCode::PayloadTooLarge,
                     "A single response item exceeds the page byte budget.",
                 ));
             }
@@ -419,11 +421,16 @@ mod tests {
         let mut tampered = cursor.as_str().as_bytes().to_vec();
         tampered[0] = if tampered[0] == b'a' { b'b' } else { b'a' };
         let tampered = PageCursor::new(String::from_utf8(tampered).unwrap());
+        // `filters` carries everything besides the principal and the scope that decides which
+        // rows a page covers. A composite value — an Item authority page binds its Vault and a
+        // digest of the identities it was issued for — is one string here, and any change to it
+        // invalidates the cursor exactly like a changed state filter does.
         for (candidate, principal, scope, filters) in [
             (tampered, "user-a", "items", "active"),
             (cursor.clone(), "user-b", "items", "active"),
             (cursor.clone(), "user-a", "vaults", "active"),
-            (cursor, "user-a", "items", "trashed"),
+            (cursor.clone(), "user-a", "items", "trashed"),
+            (cursor, "user-a", "items", "active\0digest"),
         ] {
             let error = page_values(
                 rows(),

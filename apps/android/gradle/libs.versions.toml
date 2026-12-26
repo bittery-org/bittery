@@ -1,0 +1,52 @@
+[versions]
+android = "9.5.3"
+kotlin = "2.5.0"
+compose-bom = "2026.12.00"
+activity = "1.13.1"
+lifecycle = "2.11.1"
+navigation3 = "1.2.2"
+serialization = "1.13.0"
+coroutines = "1.11.0"
+junit = "4.13.2"
+jna = "5.19.1"
+camera = "1.7.0"
+zxing = "3.5.4"
+autofill = "1.3.0"
+credentials = "1.6.0"
+# The same as rustls-platform-verifier-android in packages/client-runtime/Cargo.lock.
+rustls-verifier = "0.2.0"
+android-test-runner = "1.7.0"
+android-test-junit = "1.3.0"
+android-test-uiautomator = "2.4.1"
+
+[libraries]
+compose-bom = { module = "androidx.compose:compose-bom", version.ref = "compose-bom" }
+compose-foundation = { module = "androidx.compose.foundation:foundation" }
+compose-material3 = { module = "androidx.compose.material3:material3" }
+activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity" }
+lifecycle-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }
+lifecycle-viewmodel-compose = { module = "androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "lifecycle" }
+lifecycle-viewmodel-navigation3 = { module = "androidx.lifecycle:lifecycle-viewmodel-navigation3", version.ref = "lifecycle" }
+navigation3-ui = { module = "androidx.navigation3:navigation3-ui", version.ref = "navigation3" }
+serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
+coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
+coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
+jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
+camera-camera2 = { module = "androidx.camera:camera-camera2", version.ref = "camera" }
+camera-compose = { module = "androidx.camera:camera-compose", version.ref = "camera" }
+camera-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "camera" }
+autofill = { module = "androidx.autofill:autofill", version.ref = "autofill" }
+credentials = { module = "androidx.credentials:credentials", version.ref = "credentials" }
+zxing = { module = "com.google.zxing:core", version.ref = "zxing" }
+junit = { module = "junit:junit", version.ref = "junit" }
+
+rustls-verifier = { module = "org.rustls:rustls-platform-verifier", version.ref = "rustls-verifier" }
+android-test-runner = { module = "androidx.test:runner", version.ref = "android-test-runner" }
+android-test-junit = { module = "androidx.test.ext:junit", version.ref = "android-test-junit" }
+android-test-uiautomator = { module = "androidx.test.uiautomator:uiautomator", version.ref = "android-test-uiautomator" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "android" }
+android-test = { id = "com.android.test", version.ref = "android" }
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
