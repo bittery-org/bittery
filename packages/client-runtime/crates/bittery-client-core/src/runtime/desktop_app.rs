@@ -5,7 +5,7 @@ use crate::{
     platform_storage::{CurrentSessionDocument, KeptSessionDocument},
     DesktopAppAccount,
 };
-use bittery_crypto_core::{decrypt_with_aad, encrypt_with_aad, AadContext};
+use bittery_crypto_core::AadContext;
 
 fn sealed_as(state: &AccountState) -> AadContext {
     AadContext {
@@ -196,13 +196,8 @@ impl Runtime {
             let Some(session) = self.stored_session(account_id, incarnation).await? else {
                 return Ok(());
             };
-            let key = open.keys.master_unlock_key.as_slice();
-            let session = serde_json::to_string(&session).map(Zeroizing::new);
-            let sealed = session.ok().and_then(|session| {
-                let sealed = encrypt_with_aad(&session, key, &sealed_as(&state)).ok()?;
-                serde_json::to_string(&sealed).ok()
-            });
-            let sealed = sealed.ok_or_else(|| startup_invariant("a Session was not sealed"))?;
+            let key = &open.keys.master_unlock_key;
+            let sealed = sealed_notes::seal_as(&sealed_as(&state), key, &session)?;
             let kept = KeptSessionDocument::new(account_id.clone(), incarnation.clone(), sealed);
             self.platform_storage.store_kept_session(&kept).await
         };
@@ -225,9 +220,7 @@ impl Runtime {
         let storage = &self.platform_storage;
         let kept = storage.load_kept_session(&state.account_id, &state.incarnation);
         Ok(kept.await?.and_then(|kept| {
-            let sealed = serde_json::from_str(&kept.sealed).ok()?;
-            let session = decrypt_with_aad(&sealed, master_unlock_key, &sealed_as(state)).ok()?;
-            serde_json::from_str(&Zeroizing::new(session)).ok()
+            sealed_notes::open_as(&sealed_as(state), master_unlock_key, &kept.sealed)
         }))
     }
 

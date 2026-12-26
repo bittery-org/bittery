@@ -11,7 +11,7 @@ use crate::error::CryptoError;
 use crate::rsa::{rsa_decrypt, rsa_encrypt};
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use serde::{Deserialize, Serialize};
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroizing;
 
 /// Item data for re-encryption
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -37,15 +37,6 @@ pub struct ReEncryptedItem {
     pub encrypted_data: String,
     /// New base64-encoded IV
     pub encryption_iv: String,
-}
-
-/// Member key data for encryption
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct MemberKeyData {
-    /// User ID
-    pub user_id: String,
-    /// PEM-encoded RSA public key
-    pub public_key: String,
 }
 
 /// Fixed entity type for MUK-wrapped vault keys.
@@ -114,10 +105,7 @@ pub fn encrypt_vault_key_for_member(
     vault_key: &[u8],
     member_public_key: &str,
 ) -> Result<String, CryptoError> {
-    let mut vault_key_base64 = BASE64.encode(vault_key);
-    let encrypted = rsa_encrypt(&vault_key_base64, member_public_key);
-    vault_key_base64.zeroize();
-    encrypted
+    rsa_encrypt(&Zeroizing::new(BASE64.encode(vault_key)), member_public_key)
 }
 
 /// Opens the existing RSA member wrapper through its encrypted private-key envelope.
@@ -159,16 +147,9 @@ pub fn encrypt_vault_key_with_muk(
     master_unlock_key: &[u8],
     wrap_context: &VaultKeyWrapContext,
 ) -> Result<String, CryptoError> {
-    let mut vault_key_base64 = BASE64.encode(vault_key);
+    let vault_key_base64 = Zeroizing::new(BASE64.encode(vault_key));
     let aad_context = wrap_context.to_aad_context();
-    let encrypted = match encrypt_with_aad(&vault_key_base64, master_unlock_key, &aad_context) {
-        Ok(value) => value,
-        Err(e) => {
-            vault_key_base64.zeroize();
-            return Err(e);
-        }
-    };
-    vault_key_base64.zeroize();
+    let encrypted = encrypt_with_aad(&vault_key_base64, master_unlock_key, &aad_context)?;
     serde_json::to_string(&WrappedVaultKeyData {
         encrypted,
         context: wrap_context.clone(),
@@ -192,13 +173,12 @@ pub fn decrypt_vault_key_with_muk(
     }
 
     let aad_context = wrapped.context.to_aad_context();
-    let mut decrypted_base64 =
-        decrypt_with_aad(&wrapped.encrypted, master_unlock_key, &aad_context)?;
-    let decrypted = BASE64
-        .decode(decrypted_base64.as_bytes())
-        .map_err(|e| CryptoError::Base64Decode(e.to_string()))?;
-    decrypted_base64.zeroize();
-    Ok(decrypted)
+    let vault_key_base64 = Zeroizing::new(decrypt_with_aad(
+        &wrapped.encrypted,
+        master_unlock_key,
+        &aad_context,
+    )?);
+    Ok(BASE64.decode(vault_key_base64.as_bytes())?)
 }
 
 /// Re-encrypt an item with a new vault key under the same authenticated context.
@@ -221,16 +201,12 @@ pub fn re_encrypt_item(
         algorithm: item.encryption_algorithm.clone(),
     };
 
-    let mut decrypted_data = decrypt_with_aad(&old_encrypted_data, old_vault_key, &item.context)?;
-    let re_encrypted = encrypt_with_aad(&decrypted_data, new_vault_key, &item.context);
-    let new_encrypted_data = match re_encrypted {
-        Ok(value) => value,
-        Err(e) => {
-            decrypted_data.zeroize();
-            return Err(e);
-        }
-    };
-    decrypted_data.zeroize();
+    let decrypted_data = Zeroizing::new(decrypt_with_aad(
+        &old_encrypted_data,
+        old_vault_key,
+        &item.context,
+    )?);
+    let new_encrypted_data = encrypt_with_aad(&decrypted_data, new_vault_key, &item.context)?;
 
     Ok(ReEncryptedItem {
         item_id: item.id.clone(),
@@ -250,32 +226,20 @@ pub fn rewrap_attachment_key(
     old_context: &AadContext,
     new_context: &AadContext,
 ) -> Result<EncryptedData, CryptoError> {
-    let mut encoded_attachment_key =
-        decrypt_with_aad(encrypted_attachment_key, old_vault_key, old_context)?;
-    let mut attachment_key = decode_attachment_key(&mut encoded_attachment_key)?;
-
+    let encoded = Zeroizing::new(decrypt_with_aad(
+        encrypted_attachment_key,
+        old_vault_key,
+        old_context,
+    )?);
+    let attachment_key = Zeroizing::new(BASE64.decode(encoded.as_bytes())?);
     if attachment_key.len() != 32 {
-        let actual = attachment_key.len();
-        attachment_key.zeroize();
         return Err(CryptoError::InvalidKeyLength {
             expected: 32,
-            actual,
+            actual: attachment_key.len(),
         });
     }
-
-    let mut encoded_for_new_envelope = BASE64.encode(&attachment_key);
-    attachment_key.zeroize();
-    let result = encrypt_with_aad(&encoded_for_new_envelope, new_vault_key, new_context);
-    encoded_for_new_envelope.zeroize();
-    result
-}
-
-fn decode_attachment_key(encoded_attachment_key: &mut String) -> Result<Vec<u8>, CryptoError> {
-    let decoded = BASE64
-        .decode(encoded_attachment_key.as_bytes())
-        .map_err(|error| CryptoError::Base64Decode(error.to_string()));
-    encoded_attachment_key.zeroize();
-    decoded
+    let encoded = Zeroizing::new(BASE64.encode(attachment_key.as_slice()));
+    encrypt_with_aad(&encoded, new_vault_key, new_context)
 }
 
 #[cfg(test)]
@@ -283,13 +247,6 @@ mod tests {
     use super::*;
     use crate::encryption::decrypt;
     use crate::rsa::{generate_rsa_key_pair, rsa_decrypt};
-
-    #[test]
-    fn malformed_attachment_key_material_is_zeroized() {
-        let mut encoded = "not-base64!".to_owned();
-        assert!(decode_attachment_key(&mut encoded).is_err());
-        assert!(encoded.is_empty());
-    }
 
     #[test]
     fn test_generate_new_vault_key() {

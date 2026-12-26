@@ -123,8 +123,6 @@ test("each read sends one closed Runtime request", async () => {
 				vaults: [],
 				devices: [],
 				shareLinks: [],
-				shareLinkTotal: 0,
-				activeShareLinkCount: 0,
 			};
 		},
 		readAuditLog: async (input: unknown) => {

@@ -1,4 +1,4 @@
-//! The store of a Runtime that keeps nothing, and of the tests.
+//! The store of the tests, which keeps nothing.
 use super::{
     rows::{ReplicaCommit, RowKey, StoredHead, StoredRow},
     ReplicaPersistence, ReplicaPersistenceRequest, ReplicaPersistenceResponse,

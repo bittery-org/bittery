@@ -15,22 +15,23 @@ use std::{
 mod account;
 #[cfg(test)]
 mod adapter_tests;
+#[cfg(any(test, feature = "binding-test-harness"))]
 mod memory;
 mod rows;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod sqlite;
 mod work;
 
-use account::invariant;
 pub(crate) use account::{
     AccountState, AuthorityAttachmentRecord, AuthorityItemCategory, AuthorityItemRecord,
     AuthorityVaultRecord, AuthorityVaultRole, AuthorityVaultType, DeviceNotesRecord,
     FormerMemberRecord, SyncCursor, TravelPolicy, VaultMember,
 };
+#[cfg(any(test, feature = "binding-test-harness"))]
 pub(crate) use memory::InMemoryReplica;
 #[cfg(feature = "generators")]
 #[doc(hidden)]
-pub use rows::persistence_contract_schema;
+pub(crate) use rows::ReplicaPersistenceContract;
 use rows::{difference, mark, read_head, read_rows, ReplicaCommit, RowKind};
 pub(crate) use rows::{ReplicaPersistenceRequest, ReplicaPersistenceResponse};
 #[cfg(not(target_arch = "wasm32"))]
@@ -40,36 +41,19 @@ pub(crate) use work::{
     SealedUnder, MAX_IMPORT_ITEMS,
 };
 
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) trait PersistenceRequirements: Send + Sync {}
-#[cfg(not(target_arch = "wasm32"))]
-impl<T: Send + Sync> PersistenceRequirements for T {}
-
-#[cfg(target_arch = "wasm32")]
-pub(crate) trait PersistenceRequirements {}
-#[cfg(target_arch = "wasm32")]
-impl<T> PersistenceRequirements for T {}
-
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
-pub(crate) trait ReplicaPersistence: PersistenceRequirements {
+pub(crate) trait ReplicaPersistence: crate::ports::HostPort {
     async fn invoke(
         &self,
         request: ReplicaPersistenceRequest,
     ) -> Result<ReplicaPersistenceResponse, RuntimeError>;
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-#[async_trait]
+#[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
+#[cfg_attr(not(target_arch = "wasm32"), async_trait)]
 #[doc(hidden)]
-pub trait SerializedReplicaExecutor: Send + Sync {
-    async fn invoke(&self, request_json: String) -> Result<String, RuntimeError>;
-}
-
-#[cfg(target_arch = "wasm32")]
-#[async_trait(?Send)]
-#[doc(hidden)]
-pub trait SerializedReplicaExecutor {
+pub trait SerializedReplicaExecutor: crate::ports::HostPort {
     async fn invoke(&self, request_json: String) -> Result<String, RuntimeError>;
 }
 
@@ -90,8 +74,9 @@ impl ReplicaPersistence for SerializedReplicaPersistence {
         &self,
         request: ReplicaPersistenceRequest,
     ) -> Result<ReplicaPersistenceResponse, RuntimeError> {
-        let request = serde_json::to_string(&request)
-            .map_err(|_| invariant("a request to the local store could not be encoded"))?;
+        let request = serde_json::to_string(&request).map_err(|_| {
+            RuntimeError::invariant("a request to the local store could not be encoded")
+        })?;
         let response = self.executor.invoke(request).await?;
         serde_json::from_str(&response).map_err(|_| unexpected_answer())
     }
@@ -166,7 +151,9 @@ impl Replica {
         own_keys: &[EncryptedVaultKeyRequest],
     ) -> Result<Arc<AccountState>, RuntimeError> {
         if account_id.as_str().is_empty() || user_id.is_empty() || incarnation.as_str().is_empty() {
-            return Err(invariant("an installed Account needs its identities"));
+            return Err(RuntimeError::invariant(
+                "an installed Account needs its identities",
+            ));
         }
         let _writing = self.writing.lock().await;
         loop {
@@ -174,7 +161,9 @@ impl Replica {
             let mut next = match &stored {
                 None => AccountState::new(account_id.clone(), user_id.clone(), incarnation.clone()),
                 Some(stored) if stored.user_id != user_id => {
-                    return Err(invariant("an installed Account cannot change its User"));
+                    return Err(RuntimeError::invariant(
+                        "an installed Account cannot change its User",
+                    ));
                 }
                 Some(stored) if stored.incarnation == incarnation => return Ok(stored.clone()),
                 Some(stored) => AccountState {
@@ -420,5 +409,5 @@ pub(crate) fn unreadable_local_data() -> RuntimeError {
 }
 
 fn unexpected_answer() -> RuntimeError {
-    invariant("the local store gave an unexpected answer")
+    RuntimeError::invariant("the local store gave an unexpected answer")
 }

@@ -1,7 +1,6 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/bittery-crypto-api",
     "crates/bittery-crypto-core",
 ]
 
@@ -37,11 +36,6 @@ base64 = "0.23"
 hex = "0.4"
 ciborium = "0.2"
 
-# Bindings
-js-sys = "0.3"
-# The JS backend has to be turned on explicitly for wasm32-unknown-unknown.
-getrandom = { version = "0.4", features = ["wasm_js"] }
-
 # Serialization
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
@@ -51,9 +45,6 @@ thiserror = "2.0"
 subtle = "2"
 zeroize = { version = "1", features = ["derive"] }
 unicode-normalization = "0.1"
-
-# Internal crates
-bittery-crypto-core = { path = "crates/bittery-crypto-core" }
 
 [profile.release]
 lto = true

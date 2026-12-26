@@ -1,44 +1,19 @@
-//! A closed authenticated foreground read for the existing Web Team page.
-use super::foreground_server::{ForegroundServerErrors, ForegroundServerFlow};
+//! Reads the Team page from the Server. It is not stored.
+use super::foreground_server::ForegroundServerFlow;
 use super::give_access::vaults_here;
+use super::worker::session_required;
 use super::*;
 use crate::{
-    auth_http::TeamPageHttpRoute,
+    auth_http::{ServerList, TeamPageHttpRoute},
     platform_storage::AccountMetadataDocument,
     protocol::{
         TeamPageData, TeamPageDetails, TeamPageInvitation, TeamPageLockedAccount, TeamPageMember,
-        TeamPageRole, TeamPageUser,
+        TeamPageUser,
     },
     server_contract,
 };
 
-const ERRORS: ForegroundServerErrors = ForegroundServerErrors {
-    authentication_required,
-    unreachable: RuntimeErrorCode::RetryableTransport,
-};
-
-#[derive(Clone, Copy)]
-pub(super) enum TeamPageListKind {
-    Members,
-    Invitations,
-    LockedAccounts,
-    MyInvitations,
-    DeviceSessions,
-    OwnShareLinks,
-}
-
-impl TeamPageListKind {
-    pub(super) fn route<'r>(self, id: &'r str, cursor: Option<&'r str>) -> TeamPageHttpRoute<'r> {
-        match self {
-            Self::Members => TeamPageHttpRoute::Members(id, cursor),
-            Self::Invitations => TeamPageHttpRoute::Invitations(id, cursor),
-            Self::LockedAccounts => TeamPageHttpRoute::LockedAccounts(id, cursor),
-            Self::MyInvitations => TeamPageHttpRoute::MyInvitations(cursor),
-            Self::DeviceSessions => TeamPageHttpRoute::DeviceSessions(cursor),
-            Self::OwnShareLinks => TeamPageHttpRoute::OwnShareLinks(cursor),
-        }
-    }
-}
+const UNREACHABLE: RuntimeErrorCode = RuntimeErrorCode::RetryableTransport;
 
 impl Runtime {
     pub(super) async fn read_team_page(
@@ -46,11 +21,12 @@ impl Runtime {
         account_id: AccountId,
         cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
-        let flow = ForegroundServerFlow::open(self, &account_id, &cancellation, ERRORS).await?;
+        let flow =
+            ForegroundServerFlow::open(self, &account_id, &cancellation, UNREACHABLE).await?;
         let user: server_contract::MeResponse = flow
             .read(TeamPageHttpRoute::User)
             .await?
-            .ok_or_else(authentication_required)?;
+            .ok_or_else(session_required)?;
         if user.id != flow.expected.user_id {
             return Err(RuntimeError::new(
                 RuntimeErrorCode::AuthenticationUnavailable,
@@ -62,9 +38,7 @@ impl Runtime {
             name: user.name,
             email: user.email,
         };
-        let team: Option<server_contract::TeamSummaryResponse> =
-            flow.read(TeamPageHttpRoute::CurrentTeam).await?;
-        let Some(team) = team else {
+        let Some((details, members)) = flow.current_team().await? else {
             return Ok(RuntimeResponse::TeamPage {
                 page: Box::new(TeamPageData {
                     user,
@@ -75,31 +49,17 @@ impl Runtime {
                 }),
             });
         };
-        let missing = |message| RuntimeError::new(RuntimeErrorCode::AuthorityMissing, message);
-        let details: server_contract::TeamDetailsResponse = flow
-            .read(TeamPageHttpRoute::Details(&team.id))
-            .await?
-            .ok_or_else(|| missing("Team details are missing"))?;
-        if details.id != team.id {
-            return Err(RuntimeError::new(
-                RuntimeErrorCode::AuthenticationUnavailable,
-                "Team page returned another Team",
-            ));
-        }
-        let members: Vec<server_contract::TeamMemberResponse> =
-            flow.pages(&team.id, TeamPageListKind::Members).await?;
         let manages_team = matches!(
             details.user_role,
             server_contract::TeamRole::Owner | server_contract::TeamRole::Admin
         );
         let invitations: Vec<server_contract::InvitationListResponse> = if manages_team {
-            flow.pages(&team.id, TeamPageListKind::Invitations).await?
+            flow.pages(ServerList::Invitations(&details.id)).await?
         } else {
             Vec::new()
         };
         let locked: Vec<server_contract::LockedAccountResponse> = if manages_team {
-            flow.pages(&team.id, TeamPageListKind::LockedAccounts)
-                .await?
+            flow.pages(ServerList::LockedAccounts(&details.id)).await?
         } else {
             Vec::new()
         };
@@ -113,7 +73,7 @@ impl Runtime {
         let invitations = invitations.into_iter().map(|item| TeamPageInvitation {
             id: item.id,
             email: item.email,
-            role: role(item.role),
+            role: item.role,
             status: item.status,
             invited_by: item.invited_by,
             created_at: item.created_at,
@@ -133,6 +93,41 @@ impl Runtime {
     }
 }
 
+impl ForegroundServerFlow<'_> {
+    /// The current Team with its members, unless somebody is in none.
+    pub(super) async fn current_team(
+        &self,
+    ) -> Result<
+        Option<(
+            server_contract::TeamDetailsResponse,
+            Vec<server_contract::TeamMemberResponse>,
+        )>,
+        RuntimeError,
+    > {
+        let team: Option<server_contract::TeamSummaryResponse> =
+            self.read(TeamPageHttpRoute::CurrentTeam).await?;
+        let Some(team) = team else {
+            return Ok(None);
+        };
+        let details: Option<server_contract::TeamDetailsResponse> =
+            self.read(TeamPageHttpRoute::Details(&team.id)).await?;
+        let details = details.ok_or_else(|| {
+            RuntimeError::new(
+                RuntimeErrorCode::AuthorityMissing,
+                "Team details are missing",
+            )
+        })?;
+        if details.id != team.id {
+            return Err(RuntimeError::new(
+                RuntimeErrorCode::AuthenticationUnavailable,
+                "the Server described another Team",
+            ));
+        }
+        let members = self.pages(ServerList::Members(&team.id)).await?;
+        Ok(Some((details, members)))
+    }
+}
+
 pub(super) fn team_details(
     details: server_contract::TeamDetailsResponse,
     account: &AccountMetadataDocument,
@@ -148,10 +143,7 @@ pub(super) fn team_details(
         id: details.id,
         name: details.name,
         image_url,
-        owner_id: details.owner_id,
-        owner_name: details.owner_name,
-        user_role: role(details.user_role),
-        member_count: details.member_count,
+        user_role: details.user_role,
         created_at: details.created_at,
         updated_at: details.updated_at,
         waiting_vault_count: details.waiting_vault_count.unsigned_abs(),
@@ -167,24 +159,10 @@ pub(super) fn team_members(
         user_id: member.user_id,
         name: member.name,
         email: member.email,
-        role: role(member.role),
+        role: member.role,
         joined_at: member.joined_at,
         waiting_vaults: vaults_here(state, member.waiting_vaults),
         can_be_locked: member.can_be_locked,
     });
     members.collect()
-}
-
-pub(super) fn role(role: server_contract::TeamRole) -> TeamPageRole {
-    match role {
-        server_contract::TeamRole::Owner => TeamPageRole::Owner,
-        server_contract::TeamRole::Admin => TeamPageRole::Admin,
-        server_contract::TeamRole::Member => TeamPageRole::Member,
-    }
-}
-fn authentication_required() -> RuntimeError {
-    RuntimeError::new(
-        RuntimeErrorCode::AuthenticationRequired,
-        "Team page requires an unlocked Account and Session",
-    )
 }

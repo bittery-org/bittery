@@ -71,7 +71,6 @@ pub struct LeakProgress {
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PasswordReportProjection {
-    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub account_id: AccountId,
     /// Bittery has looked at every password. Until then some that are easy to guess may be missing, and
     /// that is so again for a moment after somebody has changed one.

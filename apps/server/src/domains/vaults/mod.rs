@@ -37,7 +37,7 @@ pub(crate) use attachments::{
 pub(crate) use catalog::{
     convert_vault_type, delete_vault, execute_create_vault_operation,
     execute_delete_vault_operation, execute_update_vault_operation, get_vault, list_vaults_page,
-    remove_vault_image, set_vault_image, update_vault, CreateVaultOperationInput,
+    remove_vault_image, set_vault_image, update_vault, ConfirmedContent, CreateVaultOperationInput,
     DeleteVaultOperationInput, UpdateVaultOperationInput,
 };
 pub(crate) use favicon::{

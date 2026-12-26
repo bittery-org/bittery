@@ -36,7 +36,6 @@
 	"deleteAccount": ["accountDeletion"],
 	"deleteAttachment": ["attachmentDeleted"],
 	"deleteVault": ["vaultDeletionAccepted"],
-	"deviceSetup": ["deviceSetup"],
 	"disableTravelMode": ["travelMode"],
 	"discardAccountSetup": ["accountSetupDiscarded"],
 	"dismissUnsavedChange": ["unsavedChangeDismissed"],

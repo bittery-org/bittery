@@ -21,7 +21,6 @@ pub struct NewPasskey {
     pub place: PasskeyPlace,
     /// From somebody who just typed it. Only then the website hears that the person was verified.
     #[serde(default)]
-    #[cfg_attr(feature = "generators", schemars(with = "Option<String>"))]
     pub master_password: Option<crate::SecretString>,
 }
 
@@ -52,7 +51,6 @@ pub struct PasskeyUse {
     pub credential_id: String,
     /// See `NewPasskey::master_password`.
     #[serde(default)]
-    #[cfg_attr(feature = "generators", schemars(with = "Option<String>"))]
     pub master_password: Option<crate::SecretString>,
 }
 
@@ -61,7 +59,6 @@ pub struct PasskeyUse {
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PasskeyChoice {
-    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub account_id: AccountId,
     /// Absent when it would be a new Login.
     #[serde(default, skip_serializing_if = "Option::is_none")]

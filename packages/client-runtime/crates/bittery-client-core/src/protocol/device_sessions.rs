@@ -11,7 +11,6 @@ pub struct DeviceSession {
     pub browser_name: Option<String>,
     pub browser_version: Option<String>,
     pub os_name: Option<String>,
-    pub os_version: Option<String>,
     pub ip_address: Option<String>,
     pub last_active_at: String,
     pub created_at: String,

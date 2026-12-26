@@ -1,7 +1,7 @@
 mod mutations;
 pub(crate) use mutations::{
     delete_vault, execute_delete_vault_operation, execute_update_vault_operation,
-    remove_vault_image, set_vault_image, update_vault, DeleteVaultOperationInput,
+    remove_vault_image, set_vault_image, update_vault, ConfirmedContent, DeleteVaultOperationInput,
     UpdateVaultOperationInput,
 };
 use serde_json::json;

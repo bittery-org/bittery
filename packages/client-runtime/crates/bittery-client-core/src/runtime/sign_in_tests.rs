@@ -366,6 +366,62 @@ async fn a_weaker_key_derivation_than_before_is_refused() {
     assert!(!paths.iter().any(|path| path.ends_with("/finish")));
 }
 
+/// Another device made it stronger. This one goes on with that, also without the Server.
+#[tokio::test]
+async fn a_stronger_key_derivation_than_before_is_kept() {
+    let device = device().await;
+    device.lock().await;
+    device.server.change(|state| {
+        state.kdf_iterations = Some(700_000);
+        state.change_password(PASSWORD);
+    });
+    device.enter_password(PASSWORD).await.unwrap();
+    device.settle().await;
+    assert_eq!(device.titles().len(), 1);
+
+    device.lock().await;
+    device.server.state().offline = true;
+    device.enter_password(PASSWORD).await.unwrap();
+    assert_eq!(device.status().access, AccountAccessState::Unlocked);
+}
+
+/// A Recovery Key opens the key that the Server's number of iterations gives.
+#[tokio::test]
+async fn a_new_recovery_key_fits_a_stronger_key_derivation() {
+    let device = device().await;
+    device.server.change(|state| {
+        state.kdf_iterations = Some(700_000);
+        state.change_password(PASSWORD);
+    });
+    let prepare = RuntimeRequest::PrepareAccountKey {
+        account_id: account(),
+        current_master_password: PASSWORD.into(),
+        kind: crate::AccountKeyKind::RecoveryKey,
+    };
+    let RuntimeResponse::AccountKeyPrepared { key, .. } = device.request(prepare).await.unwrap()
+    else {
+        panic!("the key must be answered")
+    };
+    let change = RuntimeRequest::ChangeCredentials {
+        account_id: account(),
+        current_master_password: PASSWORD.into(),
+        change: crate::CredentialChange::RecoveryKey,
+    };
+    device.request(change).await.unwrap();
+
+    let state = device.server.state();
+    let mut sent = state.received.iter();
+    let sent = sent.rfind(|request| request.path.ends_with("/recovery-key"));
+    let sealed = sent.unwrap().json()["encryptedMasterKey"].clone();
+    let sealed = serde_json::from_str(sealed.as_str().unwrap()).unwrap();
+    let master_key = bittery_crypto_core::decrypt_master_key(&sealed, &key, EMAIL).unwrap();
+    let opened = bittery_crypto_core::derive_keys_from_master_key(&master_key, EMAIL).unwrap();
+    assert_eq!(
+        opened.master_unlock_key,
+        state.credentials.master_unlock_key
+    );
+}
+
 #[tokio::test]
 async fn travel_mode_goes_off_only_with_the_password_and_without_a_new_session() {
     let device = device().await;

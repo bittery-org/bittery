@@ -130,7 +130,7 @@ struct PersonPage: View {
 				line(vault.name, VaultSign(vault: vault, size: 18)) {
 					if vault.canChange(member) {
 						if deeds.isBusy(userId) { Spinner() } else {
-							RoleMenu(role: VaultRole(rawValue: member.role.rawValue) ?? .member, name: vault.name, remove: .membersRemoveFrom(vault: vault.name)) { role in
+							RoleMenu(role: member.role, name: vault.name, remove: .membersRemoveFrom(vault: vault.name)) { role in
 								Task {
 									if let role { await deeds.changeRole(of: userId, in: vault.vaultId, to: role) }
 									else { leaving = Leaving(vault: (vault, member), seen: await countSeen([vault])) }

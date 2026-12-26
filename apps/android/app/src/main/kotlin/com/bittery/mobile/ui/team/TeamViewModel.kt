@@ -20,7 +20,6 @@ import com.bittery.mobile.core.protocol.TeamPageData
 import com.bittery.mobile.core.protocol.TeamPageInvitation
 import com.bittery.mobile.core.protocol.TeamPageLockedAccount
 import com.bittery.mobile.core.protocol.TeamPageMember
-import com.bittery.mobile.core.protocol.TeamPageRole
 import com.bittery.mobile.core.protocol.TeamRole
 import com.bittery.mobile.core.protocol.VaultAccess
 import com.bittery.mobile.core.protocol.VaultProjection
@@ -38,7 +37,7 @@ import kotlinx.coroutines.launch
 private const val MOST_FOUND = 5
 
 /** Owners and admins invite people and remove them. */
-val TeamPageData.canManage get() = team?.userRole == TeamPageRole.Owner || team?.userRole == TeamPageRole.Admin
+val TeamPageData.canManage get() = team?.userRole == TeamRole.Owner || team?.userRole == TeamRole.Admin
 
 /**
  * The Team as the Server knows it. Without a connection there is none. Nothing tells this phone when others

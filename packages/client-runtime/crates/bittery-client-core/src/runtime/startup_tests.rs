@@ -49,7 +49,7 @@ impl SerializedReplicaExecutor for MemoryReplicaExecutor {
             self.loads.fetch_add(1, Ordering::SeqCst);
         }
         serde_json::to_string(&self.state.invoke(request).await?)
-            .map_err(|_| startup_invariant("test Replica response could not serialize"))
+            .map_err(|_| RuntimeError::invariant("test Replica response could not serialize"))
     }
 }
 
@@ -99,7 +99,7 @@ impl SerializedPlatformStorageExecutor for MemoryPlatformExecutor {
             "set" => {
                 let key = request["key"].as_str().unwrap().to_owned();
                 if self.fail_next_set.swap(false, Ordering::SeqCst) {
-                    return Err(startup_invariant("injected catalog write failure"));
+                    return Err(RuntimeError::invariant("injected catalog write failure"));
                 }
                 self.values
                     .lock()

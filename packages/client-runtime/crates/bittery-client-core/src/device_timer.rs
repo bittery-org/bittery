@@ -8,19 +8,9 @@
 
 use async_trait::async_trait;
 
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) trait TimerRequirements: Send + Sync {}
-#[cfg(not(target_arch = "wasm32"))]
-impl<T: Send + Sync> TimerRequirements for T {}
-
-#[cfg(target_arch = "wasm32")]
-pub(crate) trait TimerRequirements {}
-#[cfg(target_arch = "wasm32")]
-impl<T> TimerRequirements for T {}
-
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
-pub(crate) trait DeviceTimer: TimerRequirements {
+pub(crate) trait DeviceTimer: crate::ports::HostPort {
     /// Resolves no earlier than `milliseconds` from now. A late wake is always allowed; an early
     /// one only costs one wasted Replica read, because eligibility is re-derived from durable
     /// `not_before_ms` and never from the timer.

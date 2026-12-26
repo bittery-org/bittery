@@ -93,7 +93,7 @@ Your master password and Secret Key are combined into a single input using lengt
    - **Auth Key** (info: `"bittery-auth-key"`) — used for SRP-6a authentication
    - **Master Unlock Key** (info: `"bittery-unlock-key"`) — encrypts your vault keys and RSA private key
 
-The iteration count follows [OWASP recommendations](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) for PBKDF2-SHA256. Intermediate keys are securely erased from memory using the Rust `zeroize` crate.
+The iteration count follows [OWASP recommendations](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) for PBKDF2-SHA256. The keys and intermediate values of this derivation are erased from memory with the Rust `zeroize` crate. Two things are not: the numbers that the SRP-6a proof calculates with, because the library for them has no way to do it, and in a browser the copies of your password and of keys that JavaScript has held. They go when the memory is used again or the page is closed.
 
 ### Secret Key
 
@@ -181,7 +181,7 @@ The client enforces:
 - `algorithm` must be `pbkdf2-sha256`
 - `iterations` must fall within `600,000`–`1,200,000` — the upper bound keeps a tampered challenge from imposing unbounded work
 - `salt` must be valid hex and at least 16 bytes
-- after the first successful login, the client pins the schema, the algorithm and the iterations locally; later logins reject another schema or algorithm and fewer iterations
+- after the first successful login, the client pins the schema, the algorithm and the iterations locally; later logins reject another schema or algorithm and fewer iterations. A higher number replaces the pinned one once the login has succeeded
 
 The salt is not pinned, because a new password brings a new one. It protects only the proof that you know the password: the keys that open your vaults are derived with your email address as the salt, and a different salt from the server makes the login fail.
 
@@ -326,7 +326,7 @@ Each vault that others still use is then due for a new key, because the person m
 3. All items in the vault are re-encrypted with the new key (each with a fresh random IV), and the attachment keys are wrapped again
 4. The server applies everything in one transaction, or nothing if the vault changed in the meantime
 
-Data written under the new key cannot be decrypted with a copy of the old one.
+Data written under the new key cannot be decrypted with a copy of the old one. The files that were already there keep their own key, which is only wrapped again. So if you rename such a file later, somebody who has copied its key and gets hold of the database can read the new name.
 
 Every request that carries something encrypted or wrapped with a vault key names the version of that key, and the server stores nothing under a replaced one. A change that was made offline under the old key is refused once. The app then encrypts it again with the new key, as soon as that key is confirmed.
 
@@ -347,6 +347,7 @@ This does not cover everything:
 - **The first key of a vault that somebody else owns.** A device that gets such a vault for the first time, by an invitation or a new sign-in, has nothing to compare its key with and trusts it. Whose vault it is comes from the server too. So on a new device, a server under somebody else's control could show a vault of yours as one that another person owns. You would see that person as its owner.
 - **Somebody who already knows the old content.** A person who had access before the replacement knows what the items say. Together with the server they could offer a key that passes the comparison.
 - **A replacement that the server does not report.** Your device then goes on with the key it trusts.
+- **The old key of a vault that you own, on a new device.** It takes every key that you have wrapped yourself, and as long as your master password, your email address and your Secret Key stay the same, that includes one from before a replacement. A server under somebody else's control could hand out that one. The person who lost access could then read what this device writes, together with the server.
 - **Your own confirmation.** Bittery cannot check what the manager of the vault told you, so ask through a channel you trust.
 
 ### What a Server Under Somebody Else's Control Could Still Do
@@ -416,7 +417,7 @@ The browser profile keeps what you need to unlock again and to read your items o
 
 It keeps neither your master password nor any copy of the Master Unlock Key, wrapped or not. Unlocking derives that key again from your password and the stored Secret Key. Somebody with a copy of the profile therefore still needs your master password. The Secret Key does not protect it in that case, so its strength matters: every guess costs 600,000 PBKDF2 rounds.
 
-Every app also remembers, on this device only, the last 20 passwords that Bittery made and you took along, for 30 days, so that a password you set on a website is not lost when Bittery locks before you saved it. They are sealed under the Master Unlock Key, never reach the server, and go when you sign out.
+Every app also remembers, on this device only, the last 20 passwords that Bittery made and you took along, and every older one that a login still waits for, so that a password you set on a website is not lost when Bittery locks before you saved it. It shows them for 30 days. They are sealed under the Master Unlock Key, never reach the server, and go when you sign out. One that is older than 30 days is deleted when the next password is made, and stays sealed on the device until then.
 
 What you are writing in the form of an item when Bittery locks is there again after you unlock. In the extension it is also there again after its window has closed. Files that you chose are not. Until then it is only in the memory of the app or the browser, sealed so that it opens with your account alone. It is never written to the disk, and it goes when you save or discard it, sign out, or close the app or the browser.
 

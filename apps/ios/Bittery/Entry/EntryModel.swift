@@ -67,7 +67,7 @@ final class EntryModel {
 			if !isClosed, case .succeeded = await core.request(request) { kept = form }
 		}
 		// The keyboard has a window of its own, and nobody sees a touch there.
-		_ = await core.request(.recordActivity(accountId: accountId, kind: .interaction))
+		_ = await core.request(.recordActivity(accountId: accountId))
 	}
 
 	func close() async {

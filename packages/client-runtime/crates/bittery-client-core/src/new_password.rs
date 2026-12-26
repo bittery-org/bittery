@@ -78,7 +78,6 @@ pub enum NewPasswordStrength {
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NewPassword {
-    #[cfg_attr(feature = "generators", schemars(with = "String"))]
     pub password: SecretString,
     pub strength: NewPasswordStrength,
     /// With everything that the request left out.

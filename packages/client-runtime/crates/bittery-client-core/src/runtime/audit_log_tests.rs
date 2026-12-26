@@ -1,11 +1,8 @@
 use super::operation_fixtures::*;
 use super::*;
 use crate::http_transport::SerializedHttpExecutor;
-use crate::protocol::{
-    AuditActionGroup, AuditActionGroupFilter, AuditEventResult, AuditEventSource, AuditLogData,
-    AuditLogQuery, AuditResultFilter,
-};
-use crate::server_contract::ErrorCode;
+use crate::protocol::{AuditActionGroupFilter, AuditLogData, AuditLogQuery, AuditResultFilter};
+use crate::server_contract::{AuditActionGroup, ErrorCode, EventSource, TeamEventResult};
 use async_trait::async_trait;
 use serde_json::{json, Value};
 
@@ -27,23 +24,9 @@ enum AuditScenario {
     EmptyFinalCursor,
 }
 
-struct AuditServer {
-    requests: Mutex<Vec<Value>>,
-    scenario: AuditScenario,
-    entered: tokio::sync::Semaphore,
-    release: tokio::sync::Semaphore,
-}
+type AuditServer = ScenarioServer<AuditScenario>;
 
 impl AuditServer {
-    fn new(scenario: AuditScenario) -> Arc<Self> {
-        Arc::new(Self {
-            requests: Mutex::new(Vec::new()),
-            scenario,
-            entered: tokio::sync::Semaphore::new(0),
-            release: tokio::sync::Semaphore::new(0),
-        })
-    }
-
     fn pages(&self) -> Vec<Vec<(String, String)>> {
         self.requests
             .lock()
@@ -51,15 +34,6 @@ impl AuditServer {
             .iter()
             .filter(|request| url(request).path() == AUDIT)
             .map(|request| url(request).query_pairs().into_owned().collect())
-            .collect()
-    }
-
-    fn paths(&self) -> Vec<String> {
-        self.requests
-            .lock()
-            .unwrap()
-            .iter()
-            .map(|request| url(request).path().to_owned())
             .collect()
     }
 }
@@ -112,8 +86,7 @@ impl SerializedHttpExecutor for AuditServer {
         let cursor = param(&pairs, "cursor");
         let page_number = self.pages().len();
         if self.scenario == AuditScenario::HoldFirstPage && page_number == 1 {
-            self.entered.add_permits(1);
-            self.release.acquire().await.unwrap().forget();
+            self.hold().await;
         }
         let body = match self.scenario {
             AuditScenario::NetworkFailure => {
@@ -300,9 +273,9 @@ async fn events_are_projected_closed_with_metadata_as_display_text() {
     };
     let first = &log.events[0];
     assert_eq!(first.id, "event-0");
-    assert_eq!(first.source, AuditEventSource::AuditLog);
+    assert_eq!(first.source, EventSource::AuditLog);
     assert_eq!(first.action_group, AuditActionGroup::Item);
-    assert_eq!(first.result, AuditEventResult::Success);
+    assert_eq!(first.result, TeamEventResult::Success);
     assert_eq!(first.actor.user_id.as_deref(), Some(USER));
     assert_eq!(first.actor.name, None);
     assert_eq!(first.entity.id.as_deref(), Some("item-0"));

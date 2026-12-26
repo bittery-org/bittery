@@ -95,16 +95,6 @@ enum class AccountWaitingReason {
 }
 
 @Serializable
-enum class ActivityKind {
-	@SerialName("interaction")
-	Interaction,
-	@SerialName("focus")
-	Focus,
-	@SerialName("blur")
-	Blur,
-}
-
-@Serializable
 data class Address(
 	val city: String,
 	val country: String,
@@ -234,7 +224,7 @@ enum class CardScheme {
 
 @Serializable
 data class CreateShareDraft(
-	val accessMode: ShareAccessMode,
+	val accessMode: ShareLinkAccessMode,
 	val allowedEmail: String? = null,
 	val expiresIn: ShareExpiration,
 	val includeOneTimeSecret: Boolean,
@@ -267,7 +257,6 @@ data class CreatedPasskey(
 @Serializable
 data class CreatedShareLink(
 	val expiresAt: String,
-	val shareLinkId: String,
 	val shareUrl: String,
 ) {
 	override fun toString() = "CreatedShareLink"
@@ -329,7 +318,7 @@ data class CurrentUserData(
 	val kitCheckedAt: String? = null,
 	val passwordChangedAt: String,
 	val recoveryKeyCreatedAt: String? = null,
-	val role: TeamPageRole,
+	val role: TeamRole,
 ) {
 	override fun toString() = "CurrentUserData"
 }
@@ -367,7 +356,6 @@ data class DeviceSession(
 	val isCurrentSession: Boolean,
 	val lastActiveAt: String,
 	val osName: String?,
-	val osVersion: String?,
 	val platform: String,
 ) {
 	override fun toString() = "DeviceSession"
@@ -1599,8 +1587,6 @@ enum class RuntimeErrorCode {
 	Cancelled,
 	@SerialName("ACCOUNT_MISSING")
 	AccountMissing,
-	@SerialName("ACCOUNT_ALREADY_INSTALLED")
-	AccountAlreadyInstalled,
 	@SerialName("AUTHENTICATION_REQUIRED")
 	AuthenticationRequired,
 	@SerialName("AUTHENTICATION_UNAVAILABLE")
@@ -1619,8 +1605,6 @@ enum class RuntimeErrorCode {
 	AccessDenied,
 	@SerialName("READ_ONLY")
 	ReadOnly,
-	@SerialName("QUOTA_EXCEEDED")
-	QuotaExceeded,
 	@SerialName("SIZE_REJECTED")
 	SizeRejected,
 	@SerialName("SOURCE_FAILURE")
@@ -1651,6 +1635,8 @@ enum class RuntimeErrorCode {
 	VaultKeySuperseded,
 	@SerialName("VAULT_MEMBERS_CHANGED")
 	VaultMembersChanged,
+	@SerialName("VAULT_HAS_CHANGED")
+	VaultHasChanged,
 	@SerialName("VAULT_KEY_UNCONFIRMED")
 	VaultKeyUnconfirmed,
 	@SerialName("TRAVEL_MODE_ON")
@@ -2041,14 +2027,6 @@ sealed interface RuntimeRequest {
 	}
 
 	@Serializable
-	@SerialName("readServerAddress")
-	data class ReadServerAddress(
-		val accountId: String,
-	) : RuntimeRequest {
-		override fun toString() = "ReadServerAddress"
-	}
-
-	@Serializable
 	@SerialName("setTeamImage")
 	data class SetTeamImage(
 		val accountId: String,
@@ -2326,7 +2304,6 @@ sealed interface RuntimeRequest {
 	@SerialName("recordActivity")
 	data class RecordActivity(
 		val accountId: String,
-		val kind: ActivityKind,
 	) : RuntimeRequest {
 		override fun toString() = "RecordActivity"
 	}
@@ -2374,14 +2351,6 @@ sealed interface RuntimeRequest {
 	}
 
 	@Serializable
-	@SerialName("signOut")
-	data class SignOut(
-		val accountId: String,
-	) : RuntimeRequest {
-		override fun toString() = "SignOut"
-	}
-
-	@Serializable
 	@SerialName("removeAccount")
 	data class RemoveAccount(
 		val accountId: String,
@@ -2403,6 +2372,8 @@ sealed interface RuntimeRequest {
 	@SerialName("deleteVault")
 	data class DeleteVault(
 		val accountId: String,
+		val items: Long,
+		val trashed: Long,
 		val vaultId: String,
 	) : RuntimeRequest {
 		override fun toString() = "DeleteVault"
@@ -2522,17 +2493,6 @@ sealed interface RuntimeRequest {
 		val wanted: List<PageValue>,
 	) : RuntimeRequest {
 		override fun toString() = "FillIn"
-	}
-
-	@Serializable
-	@SerialName("setLoginAddress")
-	data class SetLoginAddress(
-		val accountId: String,
-		val address: String,
-		val belongs: Boolean,
-		val itemId: String,
-	) : RuntimeRequest {
-		override fun toString() = "SetLoginAddress"
 	}
 
 	@Serializable
@@ -3258,15 +3218,6 @@ sealed interface RuntimeResponse {
 	}
 
 	@Serializable
-	@SerialName("serverAddress")
-	data class ServerAddress(
-		val address: String,
-		val shareLinksOpen: Boolean,
-	) : RuntimeResponse {
-		override fun toString() = "ServerAddress"
-	}
-
-	@Serializable
 	@SerialName("vaultChanged")
 	data class VaultChanged(
 		val vaultId: String,
@@ -3448,8 +3399,7 @@ sealed interface RuntimeResponse {
 	@Serializable
 	@SerialName("recoveryPrepared")
 	data class RecoveryPrepared(
-		val recoveryKey: String,
-		val secretKey: String,
+		val kit: EmergencyKit,
 	) : RuntimeResponse {
 		override fun toString() = "RecoveryPrepared"
 	}
@@ -3890,7 +3840,6 @@ sealed interface ServerSearch {
 data class ShareAccessLog(
 	val accessedAt: String,
 	val accessedByEmail: String?,
-	val failureReason: String?,
 	val id: String,
 	val ipAddress: String?,
 	val success: Boolean,
@@ -3898,14 +3847,6 @@ data class ShareAccessLog(
 	val userAgent: String?,
 ) {
 	override fun toString() = "ShareAccessLog"
-}
-
-@Serializable
-enum class ShareAccessMode {
-	@SerialName("anyone")
-	Anyone,
-	@SerialName("email-restricted")
-	EmailRestricted,
 }
 
 @Serializable
@@ -3923,6 +3864,14 @@ enum class ShareExpiration {
 }
 
 @Serializable
+enum class ShareLinkAccessMode {
+	@SerialName("anyone")
+	Anyone,
+	@SerialName("email-restricted")
+	EmailRestricted,
+}
+
+@Serializable
 enum class ShareLinkStatus {
 	@SerialName("active")
 	Active,
@@ -3937,14 +3886,12 @@ enum class ShareLinkStatus {
 @Serializable
 data class ShareLinkSummary(
 	val accessCount: Int,
-	val accessMode: ShareAccessMode,
+	val accessMode: ShareLinkAccessMode,
 	val allowedEmail: String?,
 	val createdAt: String,
 	val expiresAt: String,
 	val id: String,
 	val isOneTimeUse: Boolean,
-	val lastAccessedAt: String?,
-	val maxAccessCount: Int?,
 	val status: ShareLinkStatus,
 ) {
 	override fun toString() = "ShareLinkSummary"
@@ -3987,9 +3934,7 @@ data class TagLook(
 
 @Serializable
 data class TeamMemberAccess(
-	val activeShareLinkCount: Long,
 	val devices: List<TeamMemberDevice>,
-	val shareLinkTotal: Long,
 	val shareLinks: List<TeamMemberShareLink>,
 	val userId: String,
 	val vaults: List<TeamMemberVaultAccess>,
@@ -4003,7 +3948,6 @@ data class TeamMemberDevice(
 	val deviceName: String?,
 	val id: String,
 	val lastActiveAt: String,
-	val maskedIp: String?,
 	val osName: String?,
 ) {
 	override fun toString() = "TeamMemberDevice"
@@ -4016,26 +3960,13 @@ data class TeamMemberShareLink(
 	val expiresAt: String,
 	val id: String,
 	val isExpired: Boolean,
-	val status: TeamMemberShareLinkStatus,
+	val status: ShareLinkStatus,
 ) {
 	override fun toString() = "TeamMemberShareLink"
 }
 
 @Serializable
-enum class TeamMemberShareLinkStatus {
-	@SerialName("active")
-	Active,
-	@SerialName("expired")
-	Expired,
-	@SerialName("exhausted")
-	Exhausted,
-	@SerialName("revoked")
-	Revoked,
-}
-
-@Serializable
 data class TeamMemberVaultAccess(
-	val grantedAt: String,
 	val id: String,
 	val itemCount: Long,
 	val name: String,
@@ -4061,23 +3992,12 @@ data class TeamPageDetails(
 	val id: String,
 	val imageUrl: String?,
 	val invitedBy: String?,
-	val memberCount: String,
 	val name: String,
-	val ownerId: String,
-	val ownerName: String,
 	val updatedAt: String,
-	val userRole: TeamPageRole,
+	val userRole: TeamRole,
 	val waitingVaultCount: Long,
 ) {
 	override fun toString() = "TeamPageDetails"
-}
-
-@Serializable
-data class TeamPageFieldError(
-	val code: String,
-	val pointer: String,
-) {
-	override fun toString() = "TeamPageFieldError"
 }
 
 @Serializable
@@ -4087,7 +4007,7 @@ data class TeamPageInvitation(
 	val expiresAt: String,
 	val id: String,
 	val invitedBy: String,
-	val role: TeamPageRole,
+	val role: TeamRole,
 	val status: InvitationStatus,
 	val vaults: List<NamedVaultAccess>,
 ) {
@@ -4111,7 +4031,7 @@ data class TeamPageMember(
 	val email: String,
 	val joinedAt: String,
 	val name: String,
-	val role: TeamPageRole,
+	val role: TeamRole,
 	val userId: String,
 	val waitingVaults: List<NamedVaultAccess>,
 ) {
@@ -4121,7 +4041,6 @@ data class TeamPageMember(
 @Serializable
 data class TeamPageProblem(
 	val code: ErrorCode,
-	val fieldErrors: List<TeamPageFieldError>,
 	val message: String,
 	val requestId: String,
 	val retryAfterSeconds: Long?,
@@ -4129,16 +4048,6 @@ data class TeamPageProblem(
 	val status: Long,
 ) {
 	override fun toString() = "TeamPageProblem"
-}
-
-@Serializable
-enum class TeamPageRole {
-	@SerialName("owner")
-	Owner,
-	@SerialName("admin")
-	Admin,
-	@SerialName("member")
-	Member,
 }
 
 @Serializable
@@ -4327,7 +4236,7 @@ data class VaultMemberProjection(
 	val email: String,
 	val isYou: Boolean,
 	val name: String,
-	val role: VaultProjectionRole,
+	val role: VaultRole,
 	val userId: String,
 ) {
 	override fun toString() = "VaultMemberProjection"
@@ -4341,7 +4250,7 @@ data class VaultProjection(
 	val keyRotationDue: Boolean,
 	val members: List<VaultMemberProjection>,
 	val name: String,
-	val role: VaultProjectionRole,
+	val role: VaultRole,
 	val shortForm: String? = null,
 	val unconfirmedKeyId: String? = null,
 	val unconfirmedKeyReason: UnconfirmedKeyReason? = null,
@@ -4349,18 +4258,6 @@ data class VaultProjection(
 	val vaultType: VaultProjectionType,
 ) {
 	override fun toString() = "VaultProjection"
-}
-
-@Serializable
-enum class VaultProjectionRole {
-	@SerialName("owner")
-	Owner,
-	@SerialName("admin")
-	Admin,
-	@SerialName("member")
-	Member,
-	@SerialName("read-only")
-	ReadOnly,
 }
 
 @Serializable
@@ -4466,7 +4363,7 @@ data class WritableVaultProjection(
 	val imageUrl: String? = null,
 	val members: List<VaultMemberProjection>,
 	val name: String,
-	val role: VaultProjectionRole,
+	val role: VaultRole,
 	val shortForm: String? = null,
 	val vaultId: String,
 	val vaultType: VaultProjectionType,
