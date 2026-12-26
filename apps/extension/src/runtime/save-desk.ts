@@ -109,6 +109,25 @@ export function createSaveDesk(
 		{ origin: string; userName: string; until: number }
 	>();
 
+	/**
+	 * The open Accounts, and whether their Vaults have come. After a sign-in, an unlock or a start of the browser
+	 * they are still on the way, and Core would say that there is nothing to save.
+	 */
+	const hasCome = new Map<string, boolean>();
+	const isAllHere = (): boolean => {
+		const { state, accounts } = client.session().getSnapshot();
+		if (state === "loading") return false;
+		const open = accounts.filter(({ access }) => access === "unlocked");
+		for (const { accountId } of open) {
+			if (hasCome.has(accountId)) continue;
+			hasCome.set(accountId, false);
+			void itemsOf(client, accountId).then(
+				() => hasCome.has(accountId) && hasCome.set(accountId, true),
+			);
+		}
+		return open.every(({ accountId }) => hasCome.get(accountId));
+	};
+
 	const forget = (tabId: number) => {
 		const typed = typedIn.get(tabId);
 		clearTimeout(typed?.timer);
@@ -117,14 +136,19 @@ export function createSaveDesk(
 	};
 	client.session().subscribe(() => {
 		const { state, accounts } = client.session().getSnapshot();
-		if (state === "loading" || accounts.length > 0) return;
+		if (state === "loading") return;
+		for (const { accountId, access } of accounts)
+			if (access !== "unlocked") hasCome.delete(accountId);
+		if (accounts.length > 0) return;
+		hasCome.clear();
 		for (const tabId of [...typedIn.keys()]) forget(tabId);
 		names.clear();
 	});
 
 	const watch = (tabId: number, typed: Typed) => {
 		typed.timer = setTimeout(async () => {
-			const isGone = await step(tabId, typed).catch(() => true);
+			// What fails may work the next time, and after some time it is forgotten anyway.
+			const isGone = await step(tabId, typed).catch(() => false);
 			if (typedIn.get(tabId) !== typed) return;
 			if (isGone) forget(tabId);
 			else watch(tabId, typed);
@@ -146,6 +170,7 @@ export function createSaveDesk(
 		if (tab === null) return true;
 		if (tab.hasPasswordField && typed.question === undefined)
 			return age > refusedAfterMs;
+		if (!isAllHere()) return false;
 		const inTime = new Promise((resolve) => setTimeout(resolve, saidAfterMs));
 		const card = await ask(client, typed, tab.address, activeAccount());
 		if (typedIn.get(tabId) !== typed) return false;
@@ -207,6 +232,8 @@ export function createSaveDesk(
 					since: Date.now(),
 				};
 				typedIn.set(tabId, typed);
+				// They come while the page goes on, so usually nobody waits for them.
+				isAllHere();
 				watch(tabId, typed);
 			});
 		},
@@ -232,7 +259,7 @@ async function ask(
 	accountId: string | null,
 ): Promise<
 	| Card
-	/** Another website is open, perhaps only on the way. */
+	/** Another website is open, perhaps only on the way, or a Vault is not here yet. */
 	| "later"
 	| null
 > {
@@ -281,7 +308,8 @@ async function ask(
 				({ vaultId }) => vaultId === answer.vaultId,
 			);
 			const [place] = places.slice(suggested);
-			if (suggested === -1 || place === undefined) return null;
+			// Core has a Vault that has not come here yet.
+			if (suggested === -1 || place === undefined) return "later";
 			const about = { host, userName, places };
 			const login = { origin, userName, password };
 			return {

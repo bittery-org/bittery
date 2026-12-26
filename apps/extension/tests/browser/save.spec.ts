@@ -268,6 +268,24 @@ test("only a password that a person has put there leads to a question, and each 
 	});
 });
 
+test("a login is not lost when the service worker is slow and the page goes on at once", async () => {
+	await withWindow(async ({ page, helper }) => {
+		await expectItems(helper);
+		const { words, answer, signIn } = signingIn(page, helper);
+		await signIn("typed before", "hurry", async () => {
+			const [worker] = browser.serviceWorkers();
+			if (!worker) throw new Error("The service worker is not there.");
+			// It answers nobody until the page is long gone.
+			void worker.evaluate(() => {
+				for (const end = Date.now() + 2_000; Date.now() < end; );
+			});
+			await page.waitForTimeout(200);
+		});
+		await expect.poll(words).toContain("Save login?");
+		await answer("Not now");
+	});
+});
+
 test("somebody new signs in over two pages, and nobody else's login is touched", async () => {
 	await withWindow(async ({ page, helper }) => {
 		const { signIn, words, answer, saved } = signingIn(page, helper);

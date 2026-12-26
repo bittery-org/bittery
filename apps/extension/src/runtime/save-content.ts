@@ -30,6 +30,17 @@ export function noticeLogins(): void {
 		void tell(login).catch(() => {});
 	};
 	document.addEventListener("submit", send, true);
+	document.addEventListener(
+		"input",
+		({ target, isTrusted }) => {
+			if (line || !(target instanceof HTMLInputElement)) return;
+			// Bittery fills in as well.
+			if (looked.has(target) || !(isTrusted || isWritten(target))) return;
+			looked.add(target);
+			if (loginIn(partOf(target))) void openLine().catch(() => {});
+		},
+		true,
+	);
 	// Many pages send without a form.
 	document.addEventListener(
 		"keydown",
@@ -102,8 +113,36 @@ function loginIn(
 		: undefined;
 }
 
+/**
+ * Open from the first letter on. Whoever signs in leaves the page with the same click, and it would be gone
+ * before the service worker has answered.
+ */
+let line: Promise<chrome.runtime.Port> | undefined;
+/** The fields in which somebody has written since then. */
+let looked = new WeakSet<EventTarget>();
+
+function openLine(): Promise<chrome.runtime.Port> {
+	if (line) return line;
+	const mine = connectToRuntime(SAVE_PORT);
+	const over = () => {
+		if (line === mine) hangUp();
+	};
+	mine.then((port) => port.onDisconnect.addListener(over), over);
+	line = mine;
+	return mine;
+}
+
+/** The next letter opens another one. */
+function hangUp(): void {
+	line = undefined;
+	looked = new WeakSet();
+}
+
 async function tell(sent: SentLogin): Promise<void> {
-	(await connectToRuntime(SAVE_PORT)).postMessage(sent);
+	const port = openLine();
+	// The document of the Runtime closes it after one login.
+	hangUp();
+	(await port).postMessage(sent);
 }
 
 const hasPasswordField = () =>
