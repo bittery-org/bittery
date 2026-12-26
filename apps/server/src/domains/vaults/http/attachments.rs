@@ -86,9 +86,7 @@ pub(super) async fn list_attachments(
     let values = vault::list_vault_attachments_page(
         pool,
         &auth.session.user_id,
-        vault::ItemIdInput {
-            item_id: item_id.clone(),
-        },
+        &item_id,
         cursor,
         query_limit(&page)?,
     )

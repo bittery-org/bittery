@@ -45,11 +45,21 @@ async fn put_picture(app: &ApiTestApp, user: &str, path: &str, bytes: &[u8]) -> 
 
 async fn image_url(app: &ApiTestApp, path: &str) -> Option<String> {
     let session = app.issue_session("vault_owner_user").await;
-    let resource = path.trim_end_matches("/image");
     let headers = authenticated_json_headers(&session.token);
+    let resource = match path {
+        VAULT_IMAGE => "/api/v1/sync/bootstrap?phase=vaults",
+        _ => path.trim_end_matches("/image"),
+    };
     let answer = app.api_json(Method::GET, resource, None, headers).await;
     assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
-    answer.body["imageUrl"].as_str().map(str::to_owned)
+    let shown = match answer.body["vaults"].as_array() {
+        Some(vaults) => vaults
+            .iter()
+            .find(|vault| vault["id"] == "vault_main_team_vault")
+            .unwrap(),
+        None => &answer.body,
+    };
+    shown["imageUrl"].as_str().map(str::to_owned)
 }
 
 fn uploads(storage: &RecordingObjectStorage) -> Vec<(String, String)> {
@@ -242,20 +252,23 @@ async fn a_failed_upload_changes_nothing_and_leaves_no_file_behind() {
 #[tokio::test]
 async fn deleting_leaves_no_stored_file_behind() {
     let trash = "UPDATE item SET deleted_at = now() - INTERVAL '100 days', version = 1 WHERE id = 'vault_active_item'";
-    for (path, prepare, files) in [
+    for (request, prepare, files) in [
         (
-            Some("/api/v1/attachments/vault_main_attachment"),
+            Some((Method::DELETE, "/api/v1/attachments/vault_main_attachment")),
             "SELECT 1",
             vec!["attachments/vault_main_attachment"],
         ),
         (
-            Some("/api/v1/items/vault_active_item/permanent"),
+            Some((Method::DELETE, "/api/v1/items/vault_active_item/permanent")),
             trash,
             vec!["attachments/vault_main_attachment"],
         ),
         (None, trash, vec!["attachments/vault_main_attachment"]),
         (
-            Some("/api/v1/vaults/vault_main_team_vault"),
+            Some((
+                Method::POST,
+                "/api/v1/vaults/vault_main_team_vault/deletions",
+            )),
             "UPDATE vault SET image_key = 'vaults/image' WHERE id = 'vault_main_team_vault'",
             vec!["attachments/vault_main_attachment", "vaults/image"],
         ),
@@ -268,13 +281,15 @@ async fn deleting_leaves_no_stored_file_behind() {
             |app| async move {
                 build_vault_router_fixture(&app.pool).await;
                 query(prepare).execute(&app.pool).await.unwrap();
-                match path {
-                    Some(path) => {
+                match request.clone() {
+                    Some((method, path)) => {
                         let session = app.issue_session("vault_owner_user").await;
                         let mut headers = authenticated_json_headers(&session.token);
                         headers.insert("if-match", "\"1\"".parse().unwrap());
                         headers.insert("idempotency-key", "delete".parse().unwrap());
-                        let answer = app.api_json(Method::DELETE, path, None, headers).await;
+                        let body =
+                            (method == Method::POST).then(|| json!({ "items": 2, "trashed": 1 }));
+                        let answer = app.api_json(method, path, body, headers).await;
                         assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
                     }
                     None => {
@@ -286,7 +301,7 @@ async fn deleting_leaves_no_stored_file_behind() {
 
                 run_cleanup(&app.pool, &observed).await;
 
-                assert_eq!(deletions(&observed), files, "{path:?}");
+                assert_eq!(deletions(&observed), files, "{request:?}");
             },
         )
         .await;

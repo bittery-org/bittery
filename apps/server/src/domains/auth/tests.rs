@@ -1744,7 +1744,7 @@ async fn a_shared_vault_survives_its_creators_account() {
         let page = app
             .api_json(
                 Method::GET,
-                "/api/v1/vaults/shared/items",
+                "/api/v1/sync/bootstrap?phase=items",
                 None,
                 authenticated_json_headers(&carol.token),
             )
@@ -2320,10 +2320,10 @@ async fn account_deletion_snapshot_serializes_a_concurrent_team_vault_delete() {
         let mut vault_delete = tokio::spawn(async move {
             vault_app
                 .api_json(
-                    Method::DELETE,
-                    "/api/v1/vaults/vault_delete_snapshot",
-                    None,
-                    authenticated_json_headers(&vault_token),
+                    Method::POST,
+                    "/api/v1/vaults/vault_delete_snapshot/deletions",
+                    Some(json!({ "items": 0, "trashed": 0 })),
+                    account_deletion_headers(&vault_token, "delete-the-vault"),
                 )
                 .await
         });
@@ -2339,7 +2339,7 @@ async fn account_deletion_snapshot_serializes_a_concurrent_team_vault_delete() {
         let vault_delete = vault_delete.await.expect("Vault deletion should join");
         assert_eq!(deletion.status, StatusCode::CONFLICT);
         assert_eq!(deletion.body["code"], json!("ACCOUNT_DELETION_BLOCKED"));
-        assert_eq!(vault_delete.status, StatusCode::OK);
+        assert_eq!(vault_delete.body["result"]["status"], "applied");
         let remaining_vaults = query_scalar::<_, i64>(
             "SELECT COUNT(*)::bigint FROM vault WHERE id = 'vault_delete_snapshot'",
         )

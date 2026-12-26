@@ -7,6 +7,7 @@ use time::OffsetDateTime;
 
 use crate::{
     db::enums::{TeamRole, TeamType, VaultRole, VaultType},
+    db::pages::Page,
     domains::sessions::service::{format_rfc3339, RequestMetadata},
     error::AppError,
     shapes::{me_shape, reset_password_shape},
@@ -157,8 +158,7 @@ pub struct AuthSessionUserResponse {
     pub role: TeamRole,
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub struct AuthVaultKeyResponse {
     pub vault_id: String,
     pub vault_name: String,
@@ -168,27 +168,18 @@ pub struct AuthVaultKeyResponse {
     pub encrypted_vault_key: String,
     pub key_version: i32,
     pub role: VaultRole,
-    #[serde(skip)]
     pub created_at: OffsetDateTime,
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AuthVaultKeyPage {
-    pub items: Vec<AuthVaultKeyResponse>,
-    pub has_more: bool,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SignupResponse {
+#[derive(Debug, Clone)]
+pub(crate) struct SignupResponse {
     pub success: bool,
     pub user_id: String,
     pub token: String,
     pub session_id: String,
     pub expires_at: String,
     pub user: AuthSessionUserResponse,
-    pub vault_keys: AuthVaultKeyPage,
+    pub vault_keys: Page<AuthVaultKeyResponse>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -240,15 +231,14 @@ pub struct LoginUserResponse {
     pub team_avatar_url: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FinishLoginResponse {
+#[derive(Debug, Clone)]
+pub(crate) struct FinishLoginResponse {
     pub token: String,
     pub session_id: String,
     pub expires_at: String,
     pub server_proof: String,
     pub user: LoginUserResponse,
-    pub vault_keys: AuthVaultKeyPage,
+    pub vault_keys: Page<AuthVaultKeyResponse>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]

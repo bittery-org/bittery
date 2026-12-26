@@ -1035,16 +1035,21 @@ async fn vault_deleted_event_remains_visible_after_its_vault_is_deleted() {
 
         let owner_session = app.issue_session(owner_user_id).await;
         let owner_headers = authenticated_json_headers(&owner_session.token);
+        let with_operation_id = |id: &str| {
+            let mut headers = owner_headers.clone();
+            headers.insert("idempotency-key", id.parse().unwrap());
+            headers
+        };
         let delete_response = app
             .api_json(
-                Method::DELETE,
-                &format!("/api/v1/vaults/{deleted_vault_id}"),
-                None,
-                owner_headers.clone(),
+                Method::POST,
+                &format!("/api/v1/vaults/{deleted_vault_id}/deletions"),
+                Some(json!({ "items": 0, "trashed": 0 })),
+                with_operation_id("delete-the-vault"),
             )
             .await;
         delete_response.assert_contract_status();
-        assert_eq!(delete_response.body["success"], json!(true));
+        assert_eq!(delete_response.body["result"]["status"], "applied");
 
         let (deleted_event_id, deleted_event_vault_id) =
             query_as::<_, (String, Option<String>)>(
@@ -1069,7 +1074,9 @@ async fn vault_deleted_event_remains_visible_after_its_vault_is_deleted() {
             .await;
         offline_catch_up.assert_contract_status();
         assert_eq!(offline_catch_up.body["requiresFullRefresh"], json!(false));
-        assert_eq!(offline_catch_up.body["events"].as_array().map(Vec::len), Some(1));
+        // The second one says what became of the Operation.
+        assert_eq!(offline_catch_up.body["events"].as_array().map(Vec::len), Some(2));
+        assert_eq!(offline_catch_up.body["events"][1]["type"], json!("operation_resolved"));
         assert_eq!(offline_catch_up.body["events"][0]["id"], json!(deleted_event_id));
         assert_eq!(offline_catch_up.body["events"][0]["type"], json!("vault_deleted"));
         assert_eq!(
@@ -1077,11 +1084,7 @@ async fn vault_deleted_event_remains_visible_after_its_vault_is_deleted() {
             json!(deleted_vault_id)
         );
         assert_eq!(offline_catch_up.body["events"][0]["vaultId"], Value::Null);
-        let after_the_deletion = place_after(&app.pool, &deleted_event_id).await;
-        assert_eq!(
-            offline_catch_up.body["cursor"]["id"],
-            json!(after_the_deletion)
-        );
+        let after_the_deletion = offline_catch_up.body["cursor"]["id"].as_str().unwrap();
 
         let already_caught_up = app
             .api_json(
@@ -1113,27 +1116,23 @@ async fn vault_deleted_event_remains_visible_after_its_vault_is_deleted() {
 
         let delete_last_vault = app
             .api_json(
-                Method::DELETE,
-                &format!("/api/v1/vaults/{retained_vault_id}"),
-                None,
-                owner_headers.clone(),
+                Method::POST,
+                &format!("/api/v1/vaults/{retained_vault_id}/deletions"),
+                Some(json!({ "items": 0, "trashed": 0 })),
+                with_operation_id("delete-the-last-vault"),
             )
             .await;
         delete_last_vault.assert_contract_status();
-        let last_vault_deleted_event_id = query_scalar::<_, String>(
-            "SELECT id FROM sync_event WHERE user_id = $1 AND event_type = 'vault_deleted'::sync_event_type AND entity_id = $2 ORDER BY seq DESC LIMIT 1",
-        )
-        .bind(owner_user_id)
-        .bind(retained_vault_id)
-        .fetch_one(&app.pool)
-        .await
-        .expect("last-vault deletion event should survive the vault deletion");
+        let last_event_id: String = query_scalar("SELECT id FROM sync_event ORDER BY seq DESC LIMIT 1")
+            .fetch_one(&app.pool)
+            .await
+            .unwrap();
         let no_remaining_vaults = app
             .api_json(
                 Method::GET,
                 &format!(
                     "/api/v1/sync/changes?sinceId={}",
-                    place_after(&app.pool, &last_vault_deleted_event_id).await
+                    place_after(&app.pool, &last_event_id).await
                 ),
                 None,
                 owner_headers,

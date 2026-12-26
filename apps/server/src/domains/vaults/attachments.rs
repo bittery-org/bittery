@@ -4,8 +4,6 @@ pub(crate) use upload_reservation::{
     grant as create_vault_attachment_upload, register as create_vault_attachment,
 };
 
-use std::collections::HashMap;
-
 use sqlx::{query, query_as, query_scalar, PgPool};
 use time::OffsetDateTime;
 
@@ -13,7 +11,7 @@ use super::{
     access::{assert_item_write_access, assert_read_access, insert_item_sync_event, load_item_row},
     key::{is_storable_ciphertext, require_current_vault_key, FILE_NAME_CIPHERTEXT_MAX_BYTES},
     AttachmentDownloadResponse, AttachmentIdInput, CreateAttachmentInput, CreateAttachmentResponse,
-    CreateAttachmentUploadInput, CreateAttachmentUploadResponse, ItemIdInput, SuccessResponse,
+    CreateAttachmentUploadInput, CreateAttachmentUploadResponse, SuccessResponse,
     UpdateAttachmentInput, VaultAttachmentResponse,
 };
 
@@ -102,18 +100,18 @@ async fn insert_registered_attachment(
 pub(crate) async fn list_vault_attachments_page(
     pool: &PgPool,
     user_id: &str,
-    input: ItemIdInput,
+    item_id: &str,
     cursor: Option<(OffsetDateTime, String)>,
     limit: i64,
 ) -> Result<Vec<VaultAttachmentResponse>, AppError> {
-    let scoped_item = load_item_row(pool, &input.item_id, user_id).await?;
+    let scoped_item = load_item_row(pool, item_id, user_id).await?;
     assert_read_access(pool, &scoped_item.vault_id, user_id).await?;
     let cursor_timestamp = cursor.as_ref().map(|(timestamp, _)| *timestamp);
     let cursor_id = cursor.as_ref().map(|(_, id)| id.as_str());
     let attachment_rows = query_as::<_, DbBootstrapAttachmentRow>(
 		"SELECT id, item_id, vault_id, blob_vault_id, storage_key, encrypted_attachment_key, attachment_key_iv, attachment_key_algorithm, envelope_version, encrypted_name, encrypted_content_type, encryption_iv, encrypted_content_type_iv, encryption_algorithm, file_size, uploaded_by, created_at FROM item_attachment WHERE item_id = $1 AND ($2::timestamptz IS NULL OR (created_at, id) > ($2, $3)) ORDER BY created_at ASC, id ASC LIMIT $4",
     )
-    .bind(&input.item_id)
+    .bind(item_id)
     .bind(cursor_timestamp)
     .bind(cursor_id)
     .bind(limit)
@@ -305,31 +303,6 @@ pub(crate) async fn delete_vault_attachment(
 
 fn map_attachment(attachment: DbBootstrapAttachmentRow) -> VaultAttachmentResponse {
     VaultAttachmentResponse::compose(attachment.into())
-}
-pub(super) async fn load_item_attachments(
-    pool: &PgPool,
-    items: &[DbBootstrapItemRow],
-) -> Result<HashMap<String, Vec<VaultAttachmentResponse>>, AppError> {
-    if items.is_empty() {
-        return Ok(HashMap::new());
-    }
-    let item_ids: Vec<String> = items.iter().map(|item| item.id.clone()).collect();
-    let attachment_rows = query_as::<_, DbBootstrapAttachmentRow>(
-		"SELECT id, item_id, vault_id, blob_vault_id, storage_key, encrypted_attachment_key, attachment_key_iv, attachment_key_algorithm, envelope_version, encrypted_name, encrypted_content_type, encryption_iv, encrypted_content_type_iv, encryption_algorithm, file_size, uploaded_by, created_at FROM item_attachment WHERE item_id = ANY($1) ORDER BY created_at ASC",
-	)
-	.bind(&item_ids)
-	.fetch_all(pool)
-	.await
-	.map_err(|error| database_error(error, "Failed to load item attachments"))?;
-
-    let mut grouped = HashMap::<String, Vec<VaultAttachmentResponse>>::new();
-    for attachment in attachment_rows {
-        grouped
-            .entry(attachment.item_id.clone())
-            .or_default()
-            .push(map_attachment(attachment));
-    }
-    Ok(grouped)
 }
 
 pub(super) fn base64_encoded_length(byte_length: i64) -> i64 {

@@ -17,7 +17,7 @@ use crate::{
     },
     http::{
         dto::{
-            CursorPage, DecimalString, PageRequest, PatchField, ProblemDetails, SuccessResponse,
+            CursorPage, PageRequest, PatchField, ProblemDetails, SuccessResponse,
             BULK_IMPORT_BYTES, BULK_IMPORT_ITEMS, ITEM_CIPHERTEXT_BYTES,
         },
         error::ApiError,
@@ -28,14 +28,13 @@ use crate::{
         },
         openapi::ORDINARY_API_BODY_LIMIT_BYTES,
         pagination::{
-            decode_page_key, page_prefetched, page_prefetched_with_more, page_values, query_limit,
-            timestamp_cursor_key, ApiPageQuery, CursorContext,
+            decode_page_key, page_prefetched, query_limit, timestamp_cursor_key, ApiPageQuery,
+            CursorContext,
         },
     },
     shapes::{
         attachment_download_shape, attachment_shape, bulk_import_item_shape,
-        create_attachment_shape, item_shape, update_vault_shape, vault_details_shape,
-        vault_list_entry_shape, vault_member_shape,
+        create_attachment_shape, item_shape, vault_member_shape,
     },
     shared::validate_resource_id,
     AppState,
@@ -72,23 +71,6 @@ struct CreateVaultBody {
     #[schema(min_length = 2, max_length = 5)]
     short_form: Option<String>,
     color: Option<VaultColor>,
-}
-
-#[derive(Debug, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct UpdateVaultBody {
-    #[serde(default)]
-    #[schema(value_type = Option<String>, nullable = true, max_length = 200)]
-    name: PatchField<String>,
-    #[serde(default)]
-    #[schema(value_type = Option<String>, nullable = true)]
-    icon: PatchField<String>,
-    #[serde(default)]
-    #[schema(value_type = Option<String>, nullable = true, min_length = 2, max_length = 5)]
-    short_form: PatchField<String>,
-    #[serde(default)]
-    #[schema(value_type = Option<VaultColor>, nullable = true)]
-    color: PatchField<VaultColor>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -277,13 +259,6 @@ struct UpdateVaultMemberRoleBody {
     role: VaultRole,
 }
 
-update_vault_shape!(wire_struct {
-    #[derive(Debug, Serialize, ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    struct UpdateVaultResponse
-});
-update_vault_shape!(shape_from { vault::UpdateVaultResponse => UpdateVaultResponse });
-
 create_attachment_shape!(wire_struct {
     #[derive(Debug, Serialize, ToSchema)]
     #[serde(rename_all = "camelCase")]
@@ -291,15 +266,6 @@ create_attachment_shape!(wire_struct {
 });
 create_attachment_shape!(shape_from {
     vault::CreateAttachmentResponse => CreateAttachmentResponse
-});
-
-vault_list_entry_shape!(wire_struct {
-    #[derive(Debug, Serialize, ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    struct VaultListEntryResponse
-});
-vault_list_entry_shape!(shape_from {
-    vault::VaultListEntryResponse => VaultListEntryResponse
 });
 
 attachment_shape! {
@@ -311,21 +277,6 @@ attachment_shape! {
 impl From<vault::VaultAttachmentResponse> for VaultAttachmentResponse {
     fn from(value: vault::VaultAttachmentResponse) -> Self {
         Self::compose(value.decompose().0)
-    }
-}
-
-item_shape! {
-    #[derive(Debug, Serialize, ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    struct VaultItemDetailsResponse {
-        attachments: Vec<VaultAttachmentResponse>,
-    }
-}
-
-impl From<vault::VaultItemDetailsResponse> for VaultItemDetailsResponse {
-    fn from(value: vault::VaultItemDetailsResponse) -> Self {
-        let (item, (attachments,)) = value.decompose();
-        Self::compose(item, attachments.into_iter().map(Into::into).collect())
     }
 }
 
@@ -345,26 +296,10 @@ attachment_download_shape!(shape_from {
     vault::AttachmentDownloadResponse => AttachmentDownloadResponse
 });
 
-vault_details_shape!(wire_struct {
-    #[derive(Debug, Serialize, ToSchema)]
-    #[serde(rename_all = "camelCase")]
-    struct VaultDetailsResponseDto
-}, count = DecimalString);
-vault_details_shape!(shape_from {
-    vault::VaultDetailsResponse => VaultDetailsResponseDto
-}, count = DecimalString);
-
 item_shape! {
     #[derive(Debug, Serialize, ToSchema)]
     #[serde(rename_all = "camelCase")]
     struct ItemResponseDto {}
-}
-
-impl From<vault::VaultItemDetailsResponse> for ItemResponseDto {
-    fn from(value: vault::VaultItemDetailsResponse) -> Self {
-        // `GET /items/{itemId}` deliberately omits attachments; `listAttachments` serves them.
-        Self::compose(value.decompose().0)
-    }
 }
 
 /// The Import refusals that are not a retained decision. An Item ID that no client would choose is
@@ -625,19 +560,13 @@ enum ItemMutationOperationErrorResponses {
 
 pub(crate) fn router() -> OpenApiRouter<AppState> {
     let reads = OpenApiRouter::new()
-        .routes(routes!(catalog::list_vaults))
-        .routes(routes!(catalog::get_vault))
-        .routes(routes!(items::list_items))
         .routes(routes!(items::get_item))
-        .routes(routes!(attachments::list_attachments))
-        .routes(routes!(members::list_members));
+        .routes(routes!(attachments::list_attachments));
     let ordinary_writes = OpenApiRouter::new()
         .routes(routes!(catalog::create_vault))
         .routes(routes!(catalog::update_vault_metadata))
         .routes(routes!(catalog::delete_vault_operation))
-        .routes(routes!(catalog::update_vault))
         .routes(routes!(catalog::convert_vault))
-        .routes(routes!(catalog::delete_vault))
         .routes(routes!(catalog::set_image, catalog::remove_image))
         .routes(routes!(items::set_favorite))
         .routes(routes!(items::delete_item))
@@ -678,8 +607,7 @@ mod tests {
 
     use super::{
         check_bulk_import, nullable_patch_value, router, BulkImportBody, BulkImportItemInput,
-        FavoriteBody, ItemCategory, UpdateVaultBody, VaultItemDetailsResponse,
-        ITEM_BODY_LIMIT_BYTES,
+        FavoriteBody, ItemCategory, VaultMetadataUpdateBody, ITEM_BODY_LIMIT_BYTES,
     };
     use crate::http::{dto::PatchField, extractors::ApiJsonBytes};
 
@@ -752,61 +680,17 @@ mod tests {
         .is_err());
     }
 
-    /// The two types now share one field list, so their schemas can no longer drift apart and the
-    /// schema half of this check is gone. Serialization is still worth pinning: the shape does not
-    /// fix `rename_all`, and only the transport side is published.
-    #[test]
-    fn vault_item_wire_dto_preserves_service_serialization() {
-        let service = crate::domains::vaults::VaultItemDetailsResponse {
-            id: "item_test".to_string(),
-            vault_id: "vault_test".to_string(),
-            category: ItemCategory::Login,
-            favorite: true,
-            encrypted_data: "ciphertext".to_string(),
-            encryption_iv: "iv".to_string(),
-            encryption_algorithm: "aes-gcm".to_string(),
-            version: 7,
-            encryption_version: 3,
-            encrypted_by_user_id: "user_test".to_string(),
-            last_modified_by: "user_test".to_string(),
-            created_at: "2026-08-10T00:00:00Z".to_string(),
-            updated_at: "2026-08-10T00:01:00Z".to_string(),
-            deleted_at: None,
-            attachments: vec![crate::domains::vaults::VaultAttachmentResponse {
-                id: "attachment_test".to_string(),
-                item_id: "item_test".to_string(),
-                vault_id: "vault_test".to_string(),
-                blob_vault_id: "vault_test".to_string(),
-                storage_key: "attachments/test".to_string(),
-                encrypted_attachment_key: "attachment-key".to_string(),
-                attachment_key_iv: "attachment-key-iv".to_string(),
-                attachment_key_algorithm: "aes-gcm".to_string(),
-                envelope_version: 1,
-                encrypted_name: "name".to_string(),
-                encrypted_content_type: "type".to_string(),
-                encryption_iv: "attachment-iv".to_string(),
-                encrypted_content_type_iv: "content-type-iv".to_string(),
-                encryption_algorithm: "aes-gcm".to_string(),
-                file_size: 128,
-                uploaded_by: "user_test".to_string(),
-                created_at: "2026-08-10T00:00:00Z".to_string(),
-            }],
-        };
-        let expected_json = serde_json::to_value(&service).unwrap();
-        let wire = VaultItemDetailsResponse::from(service);
-
-        assert_eq!(serde_json::to_value(wire).unwrap(), expected_json);
-    }
-
     #[test]
     fn vault_patch_preserves_absent_null_and_value() {
-        let missing: UpdateVaultBody = serde_json::from_value(json!({})).unwrap();
+        let missing: VaultMetadataUpdateBody = serde_json::from_value(json!({})).unwrap();
         assert!(matches!(missing.icon, PatchField::Missing));
 
-        let null: UpdateVaultBody = serde_json::from_value(json!({ "icon": null })).unwrap();
+        let null: VaultMetadataUpdateBody =
+            serde_json::from_value(json!({ "icon": null })).unwrap();
         assert_eq!(nullable_patch_value(null.icon), Some(None));
 
-        let value: UpdateVaultBody = serde_json::from_value(json!({ "icon": "key" })).unwrap();
+        let value: VaultMetadataUpdateBody =
+            serde_json::from_value(json!({ "icon": "key" })).unwrap();
         assert_eq!(
             nullable_patch_value(value.icon),
             Some(Some("key".to_string()))
@@ -836,7 +720,8 @@ mod tests {
             "deletedAt",
         ];
 
-        for name in ["VaultItemDetailsResponse", "ItemResponseDto"] {
+        {
+            let name = "ItemResponseDto";
             let schema = &openapi["components"]["schemas"][name];
             assert_eq!(
                 schema["type"], "object",
@@ -865,7 +750,7 @@ mod tests {
         let rendered = openapi["paths"].to_string();
         // Counted over `paths` alone: the retained Operation outcome schema carries an
         // `operationId` property of its own, and that is a field name, not a route.
-        assert_eq!(rendered.matches("operationId").count(), 32);
+        assert_eq!(rendered.matches("operationId").count(), 26);
         assert!(!rendered.contains("lookupUser"));
         assert!(rendered.contains("If-Match"));
         assert!(rendered.contains("428"));
