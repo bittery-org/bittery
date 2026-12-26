@@ -97,8 +97,9 @@ test("in large text every button of the question is whole", async () => {
 	const page = await browser.newPage();
 	await page.setViewportSize({ width: 268, height: 700 });
 	const { card, words, signIn } = signingIn(page, helper);
-	await signIn("another secret");
-	await expect.poll(words).toContain("password");
+	// A new login has the most buttons.
+	await signIn("another secret", "cornflower");
+	await expect.poll(words).toContain("Never for this page");
 	await card()?.evaluate(() => {
 		document.documentElement.style.fontSize = "200%";
 	});
@@ -139,7 +140,8 @@ test("in a window too small to read the question no click answers it", async () 
 	await change.hover({ force: true });
 	await page.waitForTimeout(1_000);
 	await clickComes(change, () => change.click({ force: true }));
-	await page.waitForTimeout(1_000);
+	// As long as it may take to save something.
+	await page.waitForTimeout(3_000);
 	expect(await saved()).toEqual(before);
 	expect(await words()).toContain("Change password?");
 	await page.close();
@@ -531,7 +533,7 @@ test("a server that asks before its page gets only what somebody gives it", asyn
 		// By itself from now on, also for another area of the same server.
 		await add("own", "Own", "right");
 		const third = page.goto(at("own"));
-		await expect.poll(text).toContain("Sign in by itself");
+		await expect.poll(text).toContain("Sign in automatically");
 		await helper.evaluate(() => {
 			const [view] = chrome.extension.getViews({ type: "popup" });
 			const byItself =

@@ -311,12 +311,12 @@ test("at the first start one click brings the Account from the app", async () =>
 	await connect.click();
 	await expect(page.getByText("Answer in the desktop app")).toBeVisible();
 	await ask("no", "open");
-	await expect(page.getByText("has handed nothing over")).toBeVisible();
+	await expect(page.getByText("has not shared anything")).toBeVisible();
 	await connect.click();
-	await expect(page.getByText("has handed nothing over")).toBeVisible();
+	await expect(page.getByText("has not shared anything")).toBeVisible();
 	// The app answers this one by itself. The words from before are gone as long as it takes.
 	await page.waitForTimeout(1_000);
-	await expect(page.getByText("has handed nothing over")).toBeVisible();
+	await expect(page.getByText("has not shared anything")).toBeVisible();
 	await expect(connect).toBeEnabled();
 	expect(await session(page)).toBe("signedOut");
 

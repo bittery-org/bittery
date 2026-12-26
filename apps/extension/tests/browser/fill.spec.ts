@@ -408,17 +408,22 @@ test("a click in the list counts once the list has had its own size for half a s
 
 test("nothing that a page does to the element of the list changes how the list looks", async () => {
 	const { page, row, click, style } = await openRow();
-	const before = await page.screenshot();
-	await style({
+	const styles = {
 		opacity: "0.05",
 		display: "block",
 		height: "200px",
 		transform: "translateX(300px)",
 		"mask-image": "linear-gradient(#000 10%, transparent 10%)",
-	});
-	expect((await page.screenshot()).equals(before)).toBe(true);
+	};
+	await style(styles);
 	await click(800);
 	await expect(row).toContainText("Not encrypted");
+	// Only now, because a click has to wait until the browser has drawn the page again after a picture.
+	const styled = await page.screenshot();
+	await style(
+		Object.fromEntries(Object.keys(styles).map((name) => [name, ""])),
+	);
+	expect((await page.screenshot()).equals(styled)).toBe(true);
 	await page.close();
 });
 
