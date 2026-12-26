@@ -2,7 +2,11 @@ import { expect, test } from "bun:test";
 import type { RuntimeClient } from "@bittery/client-runtime/client";
 import type { FillWish, MadeWish } from "../../src/runtime/fill-messages";
 import { createListDesk } from "../../src/runtime/list-desk";
-import type { ListContent, ToListPage } from "../../src/runtime/list-messages";
+import type {
+	ListContent,
+	PageRatio,
+	ToListPage,
+} from "../../src/runtime/list-messages";
 import type { Question } from "../../src/runtime/save-desk";
 import type { SaveAnswer } from "../../src/runtime/save-messages";
 
@@ -157,7 +161,7 @@ function setUp({
 		return { page, id: first?.type === "show" ? first.id : "" };
 	};
 	const frame = async (id: string, tabId = bank.tabId) => {
-		const end = port<ListContent>();
+		const end = port<ListContent | PageRatio>();
 		desk.serveFrame(end.port, tabId);
 		await end.say({ type: "hello", id });
 		return end;
@@ -215,6 +219,16 @@ test("a choice in the frame lets the page ask for this one login", async () => {
 		{ type: "fill" },
 		{ type: "close", isFieldNext: false },
 	]);
+});
+
+test("the frame knows how large the page is, also when somebody zooms", async () => {
+	const { open, frame } = setUp();
+	const { page, id } = await open("login");
+	await page.say({ type: "ratio", ratio: 2 });
+	const list = await frame(id);
+	expect(list.received.slice(1)).toEqual([{ type: "ratio", ratio: 2 }]);
+	await page.say({ type: "ratio", ratio: 3 });
+	expect(list.received.slice(2)).toEqual([{ type: "ratio", ratio: 3 }]);
 });
 
 test("a frame without the right id gets nothing", async () => {

@@ -49,6 +49,17 @@ struct AccountTests {
 		#expect(await KitFile.text(in: file) == code)
 	}
 
+	@Test func whatLiesInTheTrashIsCountedBeforeAnAccountIsDeleted() async {
+		let vaults = ["privat", "kita"].map {
+			VaultProjection(color: .blue, icon: "house", keyRotationDue: false, members: [], name: $0, role: .owner, shortForm: nil, vaultId: $0, vaultType: .personal)
+		}
+		let counted = { RuntimeOutcome.succeeded(.vaultItemsCounted(items: $0, trashed: $1)) }
+		let core = AccountCore(counted(4, 2), counted(1, 0), counted(4, 2), .failed(RuntimeError(code: .accountLocked, message: "")))
+		#expect(await model(core).countItems(in: vaults) == 7)
+		#expect(await core.requests == vaults.map { .countVaultItems(accountId: "lena", vaultId: $0.vaultId) })
+		#expect(await model(core).countItems(in: vaults) == nil)
+	}
+
 	@Test func aChangeWithoutAnAnswerIsNotAFailure() async {
 		let failed = { RuntimeOutcome.failed(RuntimeError(code: $0, message: "")) }
 		let model = model(AccountCore(
