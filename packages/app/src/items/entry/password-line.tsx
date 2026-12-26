@@ -91,7 +91,7 @@ export function PasswordLine({
 								recipe ? m.form_password_another() : m.form_password_generate()
 							}
 							onClick={() => void make(recipe)}
-							className={cn("text-ink-quiet", isShort && "order-last")}
+							className="text-ink-quiet"
 						>
 							<IconRefresh />
 						</IconButton>

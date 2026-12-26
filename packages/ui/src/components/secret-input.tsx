@@ -45,6 +45,8 @@ export function SecretInput({
 	const { m } = useI18n();
 	const [isUncovered, setIsUncovered] = useState(false);
 	const isShown = isOpen || isUncovered;
+	/** A sign beside the eye needs room as well. */
+	const room = children && !isOpen && "pr-17";
 	// An import can bring a secret with several lines. A field of one line would drop their ends.
 	const hasLines = /[\r\n]/.test(value);
 	const hasDots =
@@ -69,6 +71,7 @@ export function SecretInput({
 							wrapping,
 							"h-full resize-none overflow-hidden text-transparent caret-ink placeholder:font-sans placeholder:text-row phone:h-full phone:group-data-word-inside/field:h-full group-data-tall/field:h-full",
 							!isShown && "text-ink-soft [-webkit-text-security:disc]",
+							room,
 							className,
 						)}
 						{...props}
@@ -79,6 +82,7 @@ export function SecretInput({
 							wrapping,
 							"pointer-events-none z-1",
 							!isShown && "invisible",
+							room,
 						)}
 					>
 						<ColoredSecret>{value}</ColoredSecret>
@@ -94,6 +98,7 @@ export function SecretInput({
 						writing,
 						"pr-10 pl-(--secret-edge,0.75rem) placeholder:font-sans placeholder:text-row phone:pr-12",
 						hasDots && "text-transparent caret-ink",
+						room,
 						className,
 					)}
 					{...props}
