@@ -199,16 +199,38 @@ pub(crate) async fn update_vault(
     })
 }
 
-/// Deletes a Vault for its owner. Anybody else gets `false`.
+/// The caller holds the Sync order, so nothing comes in until the Vault is gone.
+/// It compares numbers only: one Item less and another one more look like nothing changed.
+async fn has_more_than(
+    transaction: &mut Transaction<'_, Postgres>,
+    vault_id: &str,
+    confirmed: &ConfirmedContent,
+) -> Result<bool, AppError> {
+    query_scalar("SELECT count(*) FILTER (WHERE deleted_at IS NULL) > $2 OR count(deleted_at) > $3 FROM item WHERE vault_id = $1")
+        .bind(vault_id)
+        .bind(i64::from(confirmed.items))
+        .bind(i64::from(confirmed.trashed))
+        .fetch_one(&mut **transaction)
+        .await
+        .map_err(|error| database_error(error, "Failed to count what goes with the Vault"))
+}
+
+/// Deletes a Vault for its owner, or says why not. Only the direct route confirms nothing.
 async fn apply_delete(
     transaction: &mut Transaction<'_, Postgres>,
     user_id: &str,
     request_client_id: Option<&str>,
     input: &VaultIdInput,
-) -> Result<bool, AppError> {
+    confirmed: Option<&ConfirmedContent>,
+) -> Result<Option<OperationRejectionCode>, AppError> {
     let vault = lock_vault(transaction, user_id, &input.vault_id).await?;
     if vault.is_none_or(|vault| vault.role != VaultRole::Owner) {
-        return Ok(false);
+        return Ok(Some(OperationRejectionCode::VaultAccessDenied));
+    }
+    if let Some(confirmed) = confirmed {
+        if has_more_than(transaction, &input.vault_id, confirmed).await? {
+            return Ok(Some(OperationRejectionCode::VaultHasChanged));
+        }
     }
     let member_rows = query_as::<_, DbVaultMemberAccessRow>(
         "SELECT user_id FROM vault_key WHERE vault_id=$1 ORDER BY created_at ASC FOR UPDATE",
@@ -252,7 +274,7 @@ async fn apply_delete(
         .execute(&mut **transaction)
         .await
         .map_err(|error| database_error(error, "Failed to delete vault"))?;
-    Ok(true)
+    Ok(None)
 }
 
 pub(crate) async fn delete_vault(
@@ -264,7 +286,8 @@ pub(crate) async fn delete_vault(
     let mut transaction = begin_sync_event_transaction(pool)
         .await
         .map_err(|error| database_error(error, "Failed to start Vault deletion"))?;
-    if !apply_delete(&mut transaction, user_id, request_client_id, &input).await? {
+    let refused = apply_delete(&mut transaction, user_id, request_client_id, &input, None).await?;
+    if refused.is_some() {
         return Err(AppError::forbidden(
             "Only the vault owner can delete the vault",
         ));
@@ -280,13 +303,21 @@ pub(crate) struct DeleteVaultOperationInput {
     pub(crate) operation_id: String,
     pub(crate) raw_body: Vec<u8>,
     pub(crate) vault_id: String,
+    pub(crate) confirmed: ConfirmedContent,
     pub(crate) client_id: Option<String>,
+}
+
+/// What the person was told goes with the Vault.
+pub(crate) struct ConfirmedContent {
+    pub(crate) items: u32,
+    pub(crate) trashed: u32,
 }
 
 enum VaultMutation {
     Update(UpdateVaultInput),
     Delete {
         vault: VaultIdInput,
+        confirmed: ConfirmedContent,
         client_id: Option<String>,
     },
 }
@@ -353,6 +384,7 @@ pub(crate) async fn execute_delete_vault_operation(
             vault: VaultIdInput {
                 vault_id: input.vault_id,
             },
+            confirmed: input.confirmed,
             client_id: input.client_id,
         },
     )
@@ -387,26 +419,33 @@ async fn execute_vault_mutation(
         Ok(transaction) => transaction,
         Err(decided) => return Ok(decided),
     };
-    let applied = match &mutation {
+    let refused = match &mutation {
         VaultMutation::Update(input) => apply_update(&mut transaction, user_id, None, input)
             .await?
-            .is_some(),
-        VaultMutation::Delete { vault, client_id } => {
-            apply_delete(&mut transaction, user_id, client_id.as_deref(), vault).await?
+            .is_none()
+            .then_some(OperationRejectionCode::VaultAccessDenied),
+        VaultMutation::Delete {
+            vault,
+            confirmed,
+            client_id,
+        } => {
+            let client_id = client_id.as_deref();
+            apply_delete(&mut transaction, user_id, client_id, vault, Some(confirmed)).await?
         }
     };
-    let decision = if applied {
-        Decision::Applied(json!({ "vaultId": mutation.vault_id() }))
-    } else {
-        reject_operation(
-            &mut transaction,
-            user_id,
-            &operation_id,
-            mutation.vault_id(),
-            mutation.rejected_audit_action(),
-            OperationRejectionCode::VaultAccessDenied,
-        )
-        .await?
+    let decision = match refused {
+        None => Decision::Applied(json!({ "vaultId": mutation.vault_id() })),
+        Some(code) => {
+            reject_operation(
+                &mut transaction,
+                user_id,
+                &operation_id,
+                mutation.vault_id(),
+                mutation.rejected_audit_action(),
+                code,
+            )
+            .await?
+        }
     };
     finish_operation(transaction, &operation, decision).await
 }

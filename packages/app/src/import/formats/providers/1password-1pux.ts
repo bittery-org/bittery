@@ -1,11 +1,12 @@
 import type { Address, PhoneNumber } from "@bittery/shared/identity";
 import type {
+	CustomField,
 	DecryptedItemData,
 	ItemCategory,
-	TotpAlgorithm,
-	TotpDigits,
+	PasswordHistoryEntry,
 } from "@bittery/shared/types";
 import JSZip, { type JSZipObject } from "jszip";
+import { buildCustomFieldId, filled, parseTotpValue } from "../normalize";
 import type {
 	ImportDecryptedItem,
 	ImportPreview,
@@ -22,7 +23,8 @@ const CATEGORY_UUID_MAP: Record<string, ItemCategory> = {
 	"003": "secure-note",
 	"004": "identity",
 	"005": "login",
-	"111": "totp",
+	/** An email account. */
+	"111": "login",
 };
 
 interface ParsedField {
@@ -31,22 +33,31 @@ interface ParsedField {
 	label: string;
 	designation: string;
 	type: string;
+	/** As it stands in the file. */
 	value: string;
+	/** 1Password shows dots for it. */
+	isHidden: boolean;
+	/** Somebody has added it. The others come from the form of a website. */
+	isOwn: boolean;
+	address: Omit<Address, "id"> | null;
 }
+
+/** These places show dots here too. A hidden field goes to no other one. */
+const HIDDEN_PLACES = [
+	isCardNumberField,
+	isCvvField,
+	isPinField,
+	isSsnField,
+	isPassportField,
+	isDriversLicenseField,
+];
 
 interface CategoryResolution {
 	category: ItemCategory;
 	isFallback: boolean;
 }
 
-interface TotpInfo {
-	secret?: string;
-	issuer?: string;
-	accountName?: string;
-	algorithm?: TotpAlgorithm;
-	digits?: TotpDigits;
-	period?: number;
-}
+type TotpInfo = NonNullable<ReturnType<typeof parseTotpValue>>;
 
 interface ParsedVault {
 	vault: ImportSourceVault;
@@ -307,28 +318,25 @@ function parseItem(
 	let category = categoryResolution.category;
 	let data: DecryptedItemData;
 
-	const totp = extractTotpInfo(item, fields, usedFieldIndexes);
+	// Only these two show a code.
+	const totp =
+		category === "login" || category === "totp"
+			? extractTotpInfo(item, fields, usedFieldIndexes)
+			: null;
+	if (fields.some((it) => isTotpField(it) && !usedFieldIndexes.has(it.index)))
+		warnings.push({
+			code: "totp-kept-in-field",
+			params: { title },
+			sourceVaultId: vault.id,
+			sourceItemId: itemId,
+		});
 
 	if (category === "login") {
 		data = buildLoginData(item, fields, title, totp, usedFieldIndexes, itemId);
 	} else if (category === "credit-card") {
-		data = buildCreditCardData(
-			item,
-			fields,
-			title,
-			usedFieldIndexes,
-			itemId,
-			totp,
-		);
+		data = buildCreditCardData(item, fields, title, usedFieldIndexes, itemId);
 	} else if (category === "identity") {
-		data = buildIdentityData(
-			item,
-			fields,
-			title,
-			usedFieldIndexes,
-			itemId,
-			totp,
-		);
+		data = buildIdentityData(item, fields, title, usedFieldIndexes, itemId);
 	} else if (category === "totp") {
 		if (!totp?.secret) {
 			warnings.push({
@@ -346,6 +354,10 @@ function parseItem(
 		data = buildSecureNoteData(item, fields, title, usedFieldIndexes, itemId);
 	}
 
+	const tags = toArray(asRecord(item.overview)?.tags).flatMap(
+		(tag) => readString(tag) ?? [],
+	);
+
 	return {
 		providerId: onePassword1puxImportProvider.id,
 		id: itemId,
@@ -354,7 +366,7 @@ function parseItem(
 		sourceCategory,
 		category,
 		favorite: readFavorite(item),
-		data,
+		data: tags.length > 0 ? { ...data, tags } : data,
 	};
 }
 
@@ -371,6 +383,7 @@ function buildLoginData(
 	const password = consumePrimaryPassword(fields, usedFieldIndexes);
 	const notes = extractNotes(item, fields, usedFieldIndexes);
 	const customFields = buildCustomFields(fields, usedFieldIndexes, itemId);
+	const passwordHistory = readPasswordHistory(item);
 	const [primaryUrl, ...additionalUrls] = urls;
 
 	return {
@@ -381,6 +394,7 @@ function buildLoginData(
 		...(password ? { password } : {}),
 		...(notes ? { notes } : {}),
 		...(customFields.length > 0 ? { customFields } : {}),
+		...(passwordHistory.length > 0 ? { passwordHistory } : {}),
 		...(totp?.secret ? { totpSecret: totp.secret } : {}),
 		...(totp?.issuer ? { totpIssuer: totp.issuer } : {}),
 		...(totp?.accountName ? { totpAccountName: totp.accountName } : {}),
@@ -388,6 +402,16 @@ function buildLoginData(
 		...(totp?.digits ? { totpDigits: totp.digits } : {}),
 		...(totp?.period ? { totpPeriod: totp.period } : {}),
 	};
+}
+
+function readPasswordHistory(
+	item: Record<string, unknown>,
+): PasswordHistoryEntry[] {
+	return toArray(asRecord(item.details)?.passwordHistory).flatMap((entry) => {
+		const { value, time } = asRecord(entry) ?? {};
+		if (typeof value !== "string" || value === "") return [];
+		return [{ password: value, changedAt: momentOf(time) ?? "" }];
+	});
 }
 
 function buildSecureNoteData(
@@ -414,7 +438,6 @@ function buildCreditCardData(
 	title: string,
 	usedFieldIndexes: Set<number>,
 	itemId: string,
-	totp: TotpInfo | null,
 ): DecryptedItemData {
 	const notes = extractNotes(item, fields, usedFieldIndexes);
 	const cardholderName = consumeFieldValue(
@@ -444,12 +467,6 @@ function buildCreditCardData(
 		...(billingAddress ? { billingAddress } : {}),
 		...(notes ? { notes } : {}),
 		...(customFields.length > 0 ? { customFields } : {}),
-		...(totp?.secret ? { totpSecret: totp.secret } : {}),
-		...(totp?.issuer ? { totpIssuer: totp.issuer } : {}),
-		...(totp?.accountName ? { totpAccountName: totp.accountName } : {}),
-		...(totp?.algorithm ? { totpAlgorithm: totp.algorithm } : {}),
-		...(totp?.digits ? { totpDigits: totp.digits } : {}),
-		...(totp?.period ? { totpPeriod: totp.period } : {}),
 	};
 }
 
@@ -459,7 +476,6 @@ function buildIdentityData(
 	title: string,
 	usedFieldIndexes: Set<number>,
 	itemId: string,
-	totp: TotpInfo | null,
 ): DecryptedItemData {
 	const notes = extractNotes(item, fields, usedFieldIndexes);
 	const firstName = consumeFieldValue(
@@ -508,12 +524,6 @@ function buildIdentityData(
 		...(addresses.length > 0 ? { addresses } : {}),
 		...(notes ? { notes } : {}),
 		...(customFields.length > 0 ? { customFields } : {}),
-		...(totp?.secret ? { totpSecret: totp.secret } : {}),
-		...(totp?.issuer ? { totpIssuer: totp.issuer } : {}),
-		...(totp?.accountName ? { totpAccountName: totp.accountName } : {}),
-		...(totp?.algorithm ? { totpAlgorithm: totp.algorithm } : {}),
-		...(totp?.digits ? { totpDigits: totp.digits } : {}),
-		...(totp?.period ? { totpPeriod: totp.period } : {}),
 	};
 }
 
@@ -722,10 +732,10 @@ function extractNotes(
 ): string | undefined {
 	const details = asRecord(item.details);
 	const notes =
-		readString(details?.notesPlain) ??
-		readString(details?.notes) ??
-		readString(item.notesPlain) ??
-		readString(item.notes);
+		filled(details?.notesPlain) ??
+		filled(details?.notes) ??
+		filled(item.notesPlain) ??
+		filled(item.notes);
 	if (notes) {
 		return notes;
 	}
@@ -773,6 +783,16 @@ function extractAddresses(
 	usedFieldIndexes: Set<number>,
 	itemId: string,
 ): Address[] {
+	const whole = consumeAllFields(
+		fields,
+		usedFieldIndexes,
+		({ address }) => address !== null,
+	);
+	if (whole.length > 0)
+		return whole.flatMap(({ address }, index) =>
+			address ? [{ id: `${itemId}-address-${index + 1}`, ...address }] : [],
+		);
+
 	const street =
 		consumeFieldValue(fields, usedFieldIndexes, isStreetField) ??
 		consumeFieldValue(fields, usedFieldIndexes, isAddressField);
@@ -798,127 +818,32 @@ function extractAddresses(
 	];
 }
 
+/** The first code that Bittery can make. The key of every other one stays among the own fields. */
 function extractTotpInfo(
 	item: Record<string, unknown>,
 	fields: ParsedField[],
 	usedFieldIndexes: Set<number>,
 ): TotpInfo | null {
-	const candidates: string[] = [];
-
-	const candidateFields = fields.filter((field) => {
-		return (
-			isTotpField(field) || field.value.toLowerCase().startsWith("otpauth://")
-		);
-	});
-
-	for (const field of candidateFields) {
+	for (const field of fields) {
+		const totp = isTotpField(field) ? parseTotpValue(field.value) : null;
+		if (!totp) continue;
 		usedFieldIndexes.add(field.index);
-		candidates.push(field.value);
+		return totp;
 	}
-
 	const details = asRecord(item.details);
-	const directCandidates = [
-		readString(details?.totp),
-		readString(details?.otp),
-		readString(item.totp),
-		readString(item.otp),
-	];
-	for (const candidate of directCandidates) {
-		if (candidate) {
-			candidates.push(candidate);
-		}
+	for (const value of [details?.totp, details?.otp, item.totp, item.otp]) {
+		const totp = parseTotpValue(readString(value) ?? "");
+		if (totp) return totp;
 	}
-
-	for (const candidate of candidates) {
-		const parsed = parseTotpCandidate(candidate);
-		if (parsed?.secret) {
-			return parsed;
-		}
-	}
-
-	if (candidates.length > 0) {
-		const firstCandidate = candidates[0];
-		if (!firstCandidate) {
-			return null;
-		}
-		const fallback = parseTotpCandidate(firstCandidate);
-		if (fallback) {
-			return fallback;
-		}
-	}
-
 	return null;
-}
-
-function parseTotpCandidate(candidate: string): TotpInfo | null {
-	const trimmed = candidate.trim();
-	if (!trimmed) {
-		return null;
-	}
-
-	if (!trimmed.toLowerCase().startsWith("otpauth://")) {
-		return { secret: trimmed };
-	}
-
-	try {
-		const url = new URL(trimmed);
-		if (url.protocol !== "otpauth:") {
-			return { secret: trimmed };
-		}
-
-		const rawPath = decodeURIComponent(url.pathname.replace(/^\//, ""));
-		const [pathIssuer, pathAccountName] = rawPath.includes(":")
-			? rawPath.split(/:(.+)/)
-			: [undefined, rawPath];
-
-		const secret = url.searchParams.get("secret")?.trim();
-		const issuer = url.searchParams.get("issuer")?.trim() || pathIssuer;
-		const accountName = pathAccountName?.trim();
-		const algorithmRaw = url.searchParams.get("algorithm")?.toUpperCase();
-		const digitsRaw = Number.parseInt(url.searchParams.get("digits") ?? "", 10);
-		const periodRaw = Number.parseInt(url.searchParams.get("period") ?? "", 10);
-		const algorithm: TotpAlgorithm | undefined =
-			algorithmRaw === "SHA1" ||
-			algorithmRaw === "SHA256" ||
-			algorithmRaw === "SHA512"
-				? algorithmRaw
-				: undefined;
-		const digits: TotpDigits | undefined =
-			digitsRaw === 6 || digitsRaw === 7 || digitsRaw === 8
-				? (digitsRaw as TotpDigits)
-				: undefined;
-
-		return {
-			secret: secret ?? trimmed,
-			...(issuer ? { issuer } : {}),
-			...(accountName ? { accountName } : {}),
-			...(algorithm ? { algorithm } : {}),
-			...(digits ? { digits } : {}),
-			...(Number.isFinite(periodRaw) && periodRaw > 0
-				? { period: periodRaw }
-				: {}),
-		};
-	} catch {
-		return { secret: trimmed };
-	}
 }
 
 function buildCustomFields(
 	fields: ParsedField[],
 	usedFieldIndexes: Set<number>,
 	itemId: string,
-): Array<{
-	id: string;
-	label: string;
-	value: string;
-	type: "text" | "password" | "email" | "url";
-}> {
-	const customFields: Array<{
-		id: string;
-		label: string;
-		value: string;
-		type: "text" | "password" | "email" | "url";
-	}> = [];
+): CustomField[] {
+	const customFields: CustomField[] = [];
 
 	for (const field of fields) {
 		if (usedFieldIndexes.has(field.index)) {
@@ -930,7 +855,7 @@ function buildCustomFields(
 		}
 
 		customFields.push({
-			id: `${itemId}-custom-${customFields.length + 1}`,
+			id: buildCustomFieldId(itemId, customFields.length),
 			label: field.label || "Custom Field",
 			value: field.value,
 			type: inferCustomFieldType(field),
@@ -986,7 +911,7 @@ function consumePrimaryPassword(
 		}
 		if (
 			shouldIgnorePasswordField(candidate) ||
-			candidate.value === selected.value
+			(!candidate.isOwn && candidate.value === selected.value)
 		) {
 			usedFieldIndexes.add(candidate.index);
 		}
@@ -1009,8 +934,10 @@ function selectLongestFieldValue(
 	}, undefined);
 }
 
+/** A website asks for the same password twice, or for a tick. What somebody has added is never that. */
 function shouldIgnorePasswordField(field: ParsedField): boolean {
 	return (
+		!field.isOwn &&
 		isPasswordField(field) &&
 		(isLikelyPasswordFlagValue(field.value) ||
 			isPasswordConfirmationField(field))
@@ -1065,7 +992,7 @@ function cleanFieldLabel(label: string): string {
 function inferCustomFieldType(
 	field: ParsedField,
 ): "text" | "password" | "email" | "url" {
-	if (isPasswordField(field)) {
+	if (field.isHidden || isPasswordField(field) || isTotpField(field)) {
 		return "password";
 	}
 	if (isEmailField(field)) {
@@ -1091,11 +1018,12 @@ function consumeFirstField(
 	usedFieldIndexes: Set<number>,
 	predicate: (field: ParsedField) => boolean,
 ): ParsedField | null {
+	const isHiddenPlace = HIDDEN_PLACES.includes(predicate);
 	for (const field of fields) {
 		if (usedFieldIndexes.has(field.index)) {
 			continue;
 		}
-		if (!predicate(field)) {
+		if (!predicate(field) || (field.isHidden && !isHiddenPlace)) {
 			continue;
 		}
 		usedFieldIndexes.add(field.index);
@@ -1111,11 +1039,12 @@ function consumeAllFields(
 ): ParsedField[] {
 	const matched: ParsedField[] = [];
 
+	const isHiddenPlace = HIDDEN_PLACES.includes(predicate);
 	for (const field of fields) {
 		if (usedFieldIndexes.has(field.index)) {
 			continue;
 		}
-		if (!predicate(field)) {
+		if (!predicate(field) || (field.isHidden && !isHiddenPlace)) {
 			continue;
 		}
 		usedFieldIndexes.add(field.index);
@@ -1129,7 +1058,7 @@ function collectFields(item: Record<string, unknown>): ParsedField[] {
 	const parsedFields: ParsedField[] = [];
 	let index = 0;
 
-	const pushField = (rawField: unknown) => {
+	const pushField = (rawField: unknown, isOwn = false) => {
 		const field = asRecord(rawField);
 		if (!field) return;
 
@@ -1161,6 +1090,9 @@ function collectFields(item: Record<string, unknown>): ParsedField[] {
 			designation,
 			type,
 			value: rawValue,
+			isHidden: isHiddenValue(field),
+			isOwn,
+			address: readAddress(field.value),
 		});
 	};
 
@@ -1175,11 +1107,13 @@ function collectFields(item: Record<string, unknown>): ParsedField[] {
 	for (const rawField of toArray(details?.loginFields)) {
 		pushField(rawField);
 	}
+	// A password without a login has no field for it.
+	pushField({ designation: "password", value: details?.password });
 
 	for (const rawSection of toArray(details?.sections)) {
 		const section = asRecord(rawSection);
 		for (const rawField of toArray(section?.fields)) {
-			pushField(rawField);
+			pushField(rawField, true);
 		}
 	}
 
@@ -1206,10 +1140,47 @@ function readFieldValue(field: Record<string, unknown>): string | null {
 	return null;
 }
 
+function isHiddenValue(field: Record<string, unknown>): boolean {
+	const value = asRecord(field.value);
+	return (
+		"concealed" in field ||
+		(value !== null &&
+			["concealed", "totp", "sshKey"].some((kind) => kind in value))
+	);
+}
+
+function readAddress(value: unknown): ParsedField["address"] {
+	const address = asRecord(asRecord(value)?.address);
+	if (!address) return null;
+	const part = (name: string) => filled(address[name]) ?? "";
+	return {
+		street: part("street"),
+		city: part("city"),
+		state: part("state"),
+		zip: part("zip"),
+		country: part("country"),
+	};
+}
+
+/** 1Password writes a moment in seconds. */
+function momentOf(seconds: unknown): string | null {
+	const moment = new Date(
+		typeof seconds === "number" ? seconds * 1000 : Number.NaN,
+	);
+	return Number.isNaN(moment.getTime()) ? null : moment.toISOString();
+}
+
+/** A month is a number like 203208. */
+function readDate({ date, monthYear }: Record<string, unknown>): string | null {
+	if (typeof monthYear !== "number")
+		return momentOf(date)?.slice(0, 10) ?? null;
+	const month = String(monthYear % 100).padStart(2, "0");
+	return `${month}/${Math.floor(monthYear / 100)}`;
+}
+
 function normalizeScalarValue(value: unknown): string | null {
 	if (typeof value === "string") {
-		const trimmed = value.trim();
-		return trimmed.length > 0 ? trimmed : null;
+		return filled(value) ?? null;
 	}
 	if (typeof value === "number" || typeof value === "boolean") {
 		return String(value);
@@ -1218,6 +1189,14 @@ function normalizeScalarValue(value: unknown): string | null {
 		const record = asRecord(value);
 		if (!record) {
 			return null;
+		}
+
+		const date = readDate(record);
+		if (date) return date;
+		const address = readAddress(record);
+		if (address) {
+			const { street, zip, city, state, country } = address;
+			return [street, zip, city, state, country].filter(Boolean).join(", ");
 		}
 
 		const preferredKeys = [
@@ -1397,8 +1376,9 @@ function isUsernameField(field: ParsedField): boolean {
 function isPasswordField(field: ParsedField): boolean {
 	return (
 		field.designation === "password" ||
-		field.type === "p" ||
-		fieldMatches(field, ["password", "passcode"])
+		// "One-time password"
+		(!isTotpField(field) &&
+			(field.type === "p" || fieldMatches(field, ["password", "passcode"])))
 	);
 }
 
@@ -1502,13 +1482,16 @@ function isCountryField(field: ParsedField): boolean {
 }
 
 function isTotpField(field: ParsedField): boolean {
-	return fieldMatches(field, [
-		"totp",
-		"otp",
-		"onetimepassword",
-		"verificationcode",
-		"authenticator",
-	]);
+	return (
+		field.value.trim().toLowerCase().startsWith("otpauth://") ||
+		fieldMatches(field, [
+			"totp",
+			"otp",
+			"onetimepassword",
+			"verificationcode",
+			"authenticator",
+		])
+	);
 }
 
 function fieldMatches(field: ParsedField, normalizedTokens: string[]): boolean {

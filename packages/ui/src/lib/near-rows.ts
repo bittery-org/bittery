@@ -29,7 +29,8 @@ export function useNearRows(
 	list: RefObject<HTMLElement | null>,
 	count: number,
 ): Range {
-	const [range, setRange] = useState<Range>({ from: 0, to: 3 * STEP });
+	// None before the first look, which comes before anything is painted. The list has its height by then.
+	const [range, setRange] = useState<Range>({ from: 0, to: 0 });
 	useLayoutEffect(() => {
 		const look = () => {
 			const element = list.current;

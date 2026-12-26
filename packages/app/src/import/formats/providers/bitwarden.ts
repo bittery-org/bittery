@@ -8,6 +8,8 @@ import type {
 import { buildColumnIndex, parseCsv, readCsvColumn } from "../csv";
 import {
 	buildCustomFieldId,
+	filled,
+	keptTotpField,
 	normalizeExpiryDate,
 	normalizeUrl,
 	parseTotpValue,
@@ -314,18 +316,19 @@ function parseCsvExport(text: string): ImportPreview {
 			.map((candidate) => normalizeUrl(candidate))
 			.filter((candidate): candidate is string => Boolean(candidate));
 
-		const username = readCsvColumn(row, columns, "login_username").trim();
+		const username = filled(readCsvColumn(row, columns, "login_username"));
 		const password = readCsvColumn(row, columns, "login_password");
 
 		const rawTotp = readCsvColumn(row, columns, "login_totp").trim();
 		const totp = rawTotp ? parseTotpValue(rawTotp) : null;
 		if (rawTotp && !totp) {
 			warnings.push({
-				code: "totp-secret-missing",
+				code: "totp-kept-in-field",
 				params: { title },
 				sourceVaultId,
 				sourceItemId: itemId,
 			});
+			customFields.push(keptTotpField(itemId, customFields.length, rawTotp));
 		}
 
 		const data: DecryptedItemData =
@@ -404,29 +407,22 @@ function resolveCsvCategory(sourceCategory: string): ItemCategory | null {
 }
 
 /**
- * The CSV `fields` column packs custom fields as newline-separated
- * `name: value` pairs. CSV cannot express hidden fields, so everything imports
- * as text.
+ * The CSV `fields` column packs custom fields as `name: value`, one below the other. A value can have
+ * several lines. Which fields were hidden it does not say, so all of them are.
  */
 function parseCsvCustomFields(raw: string, itemId: string): CustomField[] {
 	const fields: CustomField[] = [];
 	for (const line of raw.split(/\r\n|\r|\n/)) {
-		if (!line.trim()) {
-			continue;
-		}
-		const separatorIndex = line.indexOf(":");
-		const label =
-			separatorIndex === -1
-				? line.trim()
-				: line.slice(0, separatorIndex).trim();
-		const value =
-			separatorIndex === -1 ? "" : line.slice(separatorIndex + 1).trim();
-		fields.push({
-			id: buildCustomFieldId(itemId, fields.length),
-			label: label || "Custom Field",
-			value,
-			type: "text",
-		});
+		const [, label, value] = /^(.*?): (.*)$/.exec(line) ?? [];
+		const last = fields.at(-1);
+		if (label === undefined && last) last.value += `\n${line}`;
+		else if (line.trim())
+			fields.push({
+				id: buildCustomFieldId(itemId, fields.length),
+				label: (label ?? line).trim() || "Custom Field",
+				value: value ?? "",
+				type: "password",
+			});
 	}
 	return fields;
 }
@@ -701,18 +697,19 @@ function buildJsonLoginData(
 		.map((candidate) => normalizeUrl(candidate))
 		.filter((candidate): candidate is string => Boolean(candidate));
 
-	const username = readString(login?.username)?.trim();
+	const username = filled(login?.username);
 	const password = readString(login?.password);
 
 	const rawTotp = readString(login?.totp)?.trim();
 	const totp = rawTotp ? parseTotpValue(rawTotp) : null;
 	if (rawTotp && !totp) {
 		warnings.push({
-			code: "totp-secret-missing",
+			code: "totp-kept-in-field",
 			params: { title },
 			sourceVaultId,
 			sourceItemId: itemId,
 		});
+		customFields.push(keptTotpField(itemId, customFields.length, rawTotp));
 	}
 
 	if (toArray(login?.fido2Credentials).length > 0) {
@@ -746,9 +743,9 @@ function buildJsonCardData(
 	customFields: CustomField[],
 ): DecryptedItemData {
 	const card = asRecord(item.card);
-	const cardholderName = readString(card?.cardholderName)?.trim();
-	const cardNumber = readString(card?.number)?.trim();
-	const cvv = readString(card?.code)?.trim();
+	const cardholderName = filled(card?.cardholderName);
+	const cardNumber = filled(card?.number);
+	const cvv = filled(card?.code);
 	const expiryDate = normalizeExpiryDate(
 		readString(card?.expMonth) ?? readNumber(card?.expMonth),
 		readString(card?.expYear) ?? readNumber(card?.expYear),
@@ -774,26 +771,21 @@ function buildJsonIdentityData(
 ): DecryptedItemData {
 	const identity = asRecord(item.identity);
 
-	const street = [
-		readString(identity?.address1),
-		readString(identity?.address2),
-		readString(identity?.address3),
-	]
-		.map((line) => line?.trim())
-		.filter((line): line is string => Boolean(line))
+	const street = [identity?.address1, identity?.address2, identity?.address3]
+		.flatMap((line) => filled(line) ?? [])
 		.join("\n");
 
-	const city = readString(identity?.city)?.trim() ?? "";
-	const state = readString(identity?.state)?.trim() ?? "";
-	const zip = readString(identity?.postalCode)?.trim() ?? "";
-	const country = readString(identity?.country)?.trim() ?? "";
+	const city = filled(identity?.city) ?? "";
+	const state = filled(identity?.state) ?? "";
+	const zip = filled(identity?.postalCode) ?? "";
+	const country = filled(identity?.country) ?? "";
 
 	const addresses: Address[] =
 		street || city || state || zip || country
 			? [{ id: `${itemId}-address-1`, street, city, state, zip, country }]
 			: [];
 
-	const phone = readString(identity?.phone)?.trim();
+	const phone = filled(identity?.phone);
 	const phoneNumbers: PhoneNumber[] = phone
 		? [{ id: `${itemId}-phone-1`, label: "Other", number: phone }]
 		: [];
@@ -802,29 +794,28 @@ function buildJsonIdentityData(
 	// rather than being dropped.
 	const extraFields: CustomField[] = [...customFields];
 	for (const [label, value] of [
-		["Title", readString(identity?.title)],
-		["Company", readString(identity?.company)],
-		["Username", readString(identity?.username)],
+		["Title", filled(identity?.title)],
+		["Company", filled(identity?.company)],
+		["Username", filled(identity?.username)],
 	] as const) {
-		const trimmed = value?.trim();
-		if (!trimmed) {
+		if (!value) {
 			continue;
 		}
 		extraFields.push({
 			id: buildCustomFieldId(itemId, extraFields.length),
 			label,
-			value: trimmed,
+			value,
 			type: "text",
 		});
 	}
 
-	const firstName = readString(identity?.firstName)?.trim();
-	const middleName = readString(identity?.middleName)?.trim();
-	const lastName = readString(identity?.lastName)?.trim();
-	const email = readString(identity?.email)?.trim();
-	const ssn = readString(identity?.ssn)?.trim();
-	const passportNumber = readString(identity?.passportNumber)?.trim();
-	const driversLicense = readString(identity?.licenseNumber)?.trim();
+	const firstName = filled(identity?.firstName);
+	const middleName = filled(identity?.middleName);
+	const lastName = filled(identity?.lastName);
+	const email = filled(identity?.email);
+	const ssn = filled(identity?.ssn);
+	const passportNumber = filled(identity?.passportNumber);
+	const driversLicense = filled(identity?.licenseNumber);
 
 	return {
 		title,

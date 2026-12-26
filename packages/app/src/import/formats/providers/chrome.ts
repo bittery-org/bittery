@@ -1,6 +1,6 @@
 import type { DecryptedItemData } from "@bittery/shared/types";
 import { buildColumnIndex, parseCsv, readCsvColumn } from "../csv";
-import { normalizeUrl } from "../normalize";
+import { filled, normalizeUrl } from "../normalize";
 import type {
 	ImportDecryptedItem,
 	ImportPreview,
@@ -125,7 +125,7 @@ function parseCsvExport(text: string): ImportPreview {
 			});
 		}
 
-		const username = readCsvColumn(row, columns, "username").trim();
+		const username = filled(readCsvColumn(row, columns, "username"));
 		const password = readCsvColumn(row, columns, "password");
 		// Absent in the older four-column layout, where this reads as empty.
 		const notes = readCsvColumn(row, columns, "note");

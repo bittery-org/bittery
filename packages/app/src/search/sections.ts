@@ -4,12 +4,18 @@ import { fits, plain } from "@bittery/ui";
 import { useLocation } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { latestFirst } from "../items/arrange";
+import { useItemActions } from "../items/item-actions";
 import { kindName } from "../items/item-kind";
 import { type Item, useItems } from "../items/items-provider";
 import { useArrival } from "../items/sorting";
 import { type TeamPerson, useTeam } from "../team/use-team";
 import { type Command, findCommands, useCommands } from "./commands";
-import { type ItemHit, ItemSearch, readShortForm } from "./find-items";
+import {
+	type ItemHit,
+	ItemSearch,
+	type Reason,
+	readShortForm,
+} from "./find-items";
 
 /** More than this nobody reads. Another letter helps more. */
 const MOST_HITS = 60;
@@ -21,7 +27,13 @@ const MOST_PEOPLE = 5;
 
 /** One row among the hits. */
 export type Entry =
-	| { kind: "item"; id: string; hit: ItemHit; where: "found" | "foundInVault" }
+	| {
+			kind: "item";
+			id: string;
+			item: Item;
+			reason?: Reason;
+			where: "found" | "foundInVault";
+	  }
 	| {
 			kind: "vault";
 			id: string;
@@ -46,15 +58,15 @@ interface Section {
 /** Puts the hits in sections. What somebody probably means stands on top. */
 export function useSections(query: string, vaultId: string | undefined) {
 	const { m } = useI18n();
-	const { items, listedItems, trashedItems, sortedVaults, tags, vaultById } =
+	const { countIn, listedItems, trashedItems, sortedVaults, tags, vaultById } =
 		useItems();
+	const { canWrite } = useItemActions();
 	const commands = useCommands();
 	const people = useTeam().data?.members ?? [];
 	const isOnTeam =
 		useLocation({ select: ({ pathname }) => pathname }) === "/team";
 	const [wideFor, setWideFor] = useState<string | null>(null);
 	const { usedAt } = useArrival(listedItems, "search");
-	// biome-ignore lint/correctness/useExhaustiveDependencies: `usedAt` answers the same for the same Items
 	const search = useMemo(
 		() =>
 			new ItemSearch(listedItems, {
@@ -62,7 +74,7 @@ export function useSections(query: string, vaultId: string | undefined) {
 				vaultName: (item) => vaultById.get(item.vaultId)?.name ?? "",
 				kindName: (item) => kindName[item.category](m),
 			}),
-		[listedItems, vaultById, m],
+		[listedItems, usedAt, vaultById, m],
 	);
 	const { vaultIds: named, rest } = useMemo(
 		() => readShortForm(query, sortedVaults),
@@ -83,9 +95,23 @@ export function useSections(query: string, vaultId: string | undefined) {
 		[search, query, hits],
 	);
 	const small = plain(query);
-	const item =
-		(where: "found" | "foundInVault") =>
-		(hit: ItemHit): Entry => ({ kind: "item", id: hit.item.id, hit, where });
+	const marked = isInNamed ? rest : query;
+	const itemEntry = (item: Item): Entry => ({
+		kind: "item",
+		id: item.id,
+		item,
+		where: "found",
+	});
+	const shownHits = (hits: ItemHit[], where: "found" | "foundInVault") =>
+		hits.slice(0, MOST_HITS).map(
+			(hit): Entry => ({
+				kind: "item",
+				id: hit.item.id,
+				item: hit.item,
+				reason: search.reasonOf(hit, marked),
+				where,
+			}),
+		);
 
 	const vaults = query
 		? sortedVaults
@@ -120,7 +146,7 @@ export function useSections(query: string, vaultId: string | undefined) {
 					id: `vault:${vault.id}`,
 					vault,
 					isNamed: named.has(vault.id),
-					count: items.filter((each) => each.vaultId === vault.id).length,
+					count: countIn.get(vault.id) ?? 0,
 				}),
 			),
 			...foundTags.map(
@@ -193,15 +219,14 @@ export function useSections(query: string, vaultId: string | undefined) {
 								? m.items()
 								: m.search_in({ vault: vaultName(only) })
 							: countWord,
-					entries: away
-						.slice(0, MOST_HITS)
-						.map(item(areInOneVault ? "foundInVault" : "found")),
+					entries: shownHits(away, areInOneVault ? "foundInVault" : "found"),
 					more: away.length - MOST_HITS,
 				};
 	const deleted =
 		small.length > 1
 			? trashedItems
-					.filter((each) => fits(each.title, query))
+					// Whoever only reads a Vault takes nothing out of its Trash.
+					.filter((each) => canWrite(each) && fits(each.title, query))
 					.slice(0, MOST_DELETED)
 			: [];
 	const recent = query
@@ -213,11 +238,11 @@ export function useSections(query: string, vaultId: string | undefined) {
 	const sections: Section[] = [
 		{
 			title: m.used_last(),
-			entries: recent.map((each) => item("found")({ item: each })),
+			entries: recent.map(itemEntry),
 		},
 		{
 			title: m.search_in({ vault: vaultName(vaultId) }),
-			entries: here.slice(0, MOST_HITS).map(item("foundInVault")),
+			entries: shownHits(here, "foundInVault"),
 			more: here.length - MOST_HITS,
 		},
 		...(isOnTeam ? [folk] : []),
@@ -250,13 +275,13 @@ export function useSections(query: string, vaultId: string | undefined) {
 	const isGuess = found.length === 0 && near.length > 0;
 	const guess: Section = {
 		title: m.search_did_you_mean({ query }),
-		entries: near.map((each) => item("found")({ item: each })),
+		entries: near.map(itemEntry),
 	};
 	return {
 		sections: isGuess ? [guess] : found,
 		isGuess,
 		/** What shall be bright in the hits. */
-		marked: isInNamed ? rest : query,
+		marked,
 		widen: () => setWideFor(query),
 	};
 }

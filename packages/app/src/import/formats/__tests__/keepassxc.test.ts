@@ -450,7 +450,7 @@ describe("KeePassXC import provider", () => {
 			expect(warningCodes(preview)).toEqual(["totp-settings-unsupported"]);
 		});
 
-		test("warns and imports no secret when the TOTP value is unusable", async () => {
+		test("warns and keeps the key in a hidden field when the TOTP value is unusable", async () => {
 			const preview = await keepassxcImportProvider.parse(
 				csvFile(
 					exportOf(
@@ -460,7 +460,7 @@ describe("KeePassXC import provider", () => {
 			);
 
 			expect(itemByTitle(preview, "Broken").data.totpSecret).toBeUndefined();
-			expect(warningCodes(preview)).toEqual(["totp-secret-missing"]);
+			expect(warningCodes(preview)).toEqual(["totp-kept-in-field"]);
 		});
 
 		test("an empty TOTP column adds nothing and warns about nothing", async () => {

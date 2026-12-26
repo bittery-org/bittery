@@ -19,7 +19,7 @@ pub(crate) mod shapes {
 
 pub use app::{create_app, AppState, ServerRuntime};
 pub(crate) use domains::auth::request_context_middleware;
-pub use domains::sessions::service::{SeededSession, SessionService};
+pub use domains::sessions::service::SessionService;
 pub use domains::sync::pubsub::SyncPubSub;
 pub use http::dto::{
     ApiLimits, ApiMetadata, ApiVersionMetadata, CursorPage, DecimalString, DecimalStringError,
