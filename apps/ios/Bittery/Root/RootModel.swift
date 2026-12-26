@@ -35,8 +35,7 @@ final class RootModel {
 			if root.openAccount == oldValue.openAccount { return }
 			onLeave()
 			if oldValue.openAccount == nil { return }
-			messages.end()
-			messages = Messages()
+			messages = messages.next()
 		}
 	}
 	/// Those of the Account that is open end with it.
@@ -163,6 +162,21 @@ final class RootModel {
 		guard let identity = account.displayIdentity else { return "" }
 		let hasTwin = accounts.contains { $0.accountId != account.accountId && $0.displayIdentity?.email == identity.email }
 		return hasTwin ? "\(identity.email), \(hostOf(identity.serverUrl))" : identity.email
+	}
+
+	/// It goes on when somebody looks at the other Account meanwhile. Only a Lock ends it.
+	func move(_ item: ItemProjection, to vault: WritableVaultProjection) async {
+		guard let target = accounts.first(where: { $0.accountId == vault.accountId }) else { return }
+		let (title, name) = (item.data.title, label(of: target))
+		messages.say(.itemMovingToAccount(title: title, account: name), stays: true)
+		let request = RuntimeRequest.moveItemToAccount(
+			accountId: item.accountId, itemId: item.itemId, targetAccountId: vault.accountId, targetVaultId: vault.vaultId)
+		switch await core.request(request) {
+		// The page of the lock names no Item.
+		case .succeeded: if root.openAccount != nil { messages.say(.itemMovedToAccount(title: title, vault: vault.name, account: name)) }
+		case .failed(let error) where error.code == .cancelled: messages.problem(.itemMoveInterrupted, namesNothing: true)
+		case .failed(let error): messages.problem(error.text)
+		}
 	}
 
 	func watch() async {

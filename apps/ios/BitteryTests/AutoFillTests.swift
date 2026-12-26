@@ -60,7 +60,9 @@ struct AutoFillTests {
 								ItemHit(item: ListedItem(category: .authenticator, favorite: false, itemId: "codes", status: .authoritative, steps: [.code], title: "Bank codes", vaultId: "v")),
 								ItemHit(item: ListedItem(category: .secureNote, favorite: false, itemId: "note", status: .authoritative, steps: [], title: "Bank note", vaultId: "v")),
 							], hereCount: 2, isPlaceMeant: false, marked: "bank", near: [], tags: [], vaults: [])))
-			default: .succeeded(.languageSet)
+			case .setLoginAddress(_, _, _, let item): .succeeded(.accepted(itemId: item, operationId: "1", replicaRevision: "1"))
+			case .setBiometricEnabled(let account, let isOn): .succeeded(.biometricEnabled(accountId: account, enabled: isOn))
+			default: .failed(RuntimeError(code: .invariantViolation, message: ""))
 			}
 		}
 
@@ -247,7 +249,7 @@ struct AutoFillTests {
 			if case .readLoginSuggestions = request {
 				return .succeeded(.loginSuggestions(suggestions: hasLeft ? [] : [.password(itemId: "shop", userName: "", website: "shop.example")]))
 			}
-			guard case .findLogins = request else { return .succeeded(.languageSet) }
+			guard case .findLogins = request else { return .failed(RuntimeError(code: .invariantViolation, message: "")) }
 			let login = LoginForPage(
 				accountId: "a", address: "http://shop.example", canAddAddress: true, isExact: true, itemId: "shop", losesEncryption: true, otherPeople: 0,
 				title: "Shop", userName: "lena", vaultId: "v", vaultName: "Private")

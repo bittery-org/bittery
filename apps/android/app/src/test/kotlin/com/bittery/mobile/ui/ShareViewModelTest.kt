@@ -26,6 +26,7 @@ import com.bittery.mobile.ui.sharing.Left
 import com.bittery.mobile.ui.sharing.MOST_ADDRESSES
 import com.bittery.mobile.ui.sharing.ShareTime
 import com.bittery.mobile.ui.sharing.ShareViewModel
+import com.bittery.mobile.ui.sharing.addressesIn
 import com.bittery.mobile.ui.sharing.leftUntil
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -123,6 +124,28 @@ class ShareViewModelTest {
 				"Ohm, Lisa <lisa@example.org>; Kern, Tom <tom@example.org>",
 			)) assertEquals(list, listOf("lisa@example.org", "tom@example.org") to "", taken(list))
 		assertEquals(listOf("lisa@example.org") to "tom@example, Mila Brandt", taken("lisa@example.org, tom@example, Mila Brandt"))
+	}
+
+	/** What is pasted, what is taken, and what stays in the field. Web and iOS have the same table. */
+	@Test
+	fun `nothing in a list disappears`() {
+		val cases =
+			listOf(
+				Triple("Ada <ada@example.org> Bob <bob@example.org>", listOf("ada@example.org", "bob@example.org"), ""),
+				Triple("Ada <ada@example> Bob <bob@example.org>", listOf("bob@example.org"), "ada@example"),
+				Triple("tom@example.org Ada <ada@example.org> Mila", listOf("tom@example.org", "ada@example.org"), "Mila"),
+				Triple("Ada <>", emptyList(), "Ada <>"),
+				Triple("Ada <ada@example.org", emptyList(), "Ada <ada@example.org"),
+				Triple("\"tom@example.org\"", listOf("tom@example.org"), ""),
+				Triple("\"tom@example.org\" <ada@example.org>", listOf("ada@example.org"), ""),
+				Triple("tom@example Ada <ada@example.org>", listOf("ada@example.org"), "tom@example"),
+				Triple("\"tom@example.org", listOf("tom@example.org"), ""),
+				Triple("\"Kern, Tom\"", emptyList(), "\"Kern, Tom\""),
+			)
+		for ((pasted, addresses, field) in cases) {
+			val (found, rest) = addressesIn(pasted)
+			assertEquals(pasted, addresses to field, found to rest.joinToString(", "))
+		}
 	}
 
 	@Test

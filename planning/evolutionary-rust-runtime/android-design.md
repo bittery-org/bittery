@@ -82,7 +82,7 @@ Core already. Coming back to the app is `recheckDevice` followed by `networkRetu
 | Certificates | Rust | `rustls-platform-verifier` with the trust store of Android, including authorities the person installed |
 | Temporary files | Rust | SQLite `temp_store = MEMORY`; Android has no `/tmp` |
 | Network and foreground | Host | `ConnectivityManager` and the one Activity |
-| Activity | Host | `Activity.onUserInteraction` → `recordActivity`, at most every 10 s |
+| Activity | Host | `Activity.onUserInteraction` → `recordActivity`, at most every 10 s. A key on the screen is no such interaction, so the form of an Item reports it with each draft |
 | Files | Host | Open file descriptors of the system picker, never a cache directory |
 
 ## 4. Security

@@ -51,6 +51,7 @@ const REQUESTS = [
 	"lock",
 	"makePassword",
 	"moveItem",
+	"moveItemToAccount",
 	"networkReturned",
 	"noteItemUsed",
 	"noteMadePassword",
@@ -128,12 +129,13 @@ const OBSERVED = [
 	"passwordReport",
 	"runtimeStatus",
 	"travelMode",
+	"writableVaultCatalog",
 ];
 
 /** What a phone needs of the protocol. Only that is written for it. */
-export const mobileSurface = ({ requests, observed = [] }) => ({
-	ObservationRequest: [...OBSERVED, ...observed],
-	RuntimeProjection: [...OBSERVED, ...observed],
+export const mobileSurface = ({ requests }) => ({
+	ObservationRequest: OBSERVED,
+	RuntimeProjection: OBSERVED,
 	RuntimeRequest: [...REQUESTS, ...requests],
 });
 

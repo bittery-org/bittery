@@ -134,7 +134,7 @@
 	"error_master_password_wrong": "The master password is wrong.",
 	"error_no_answer": "No answer from the server. Check your connection and try again.",
 	"error_server_problem": "The server cannot be reached or has a problem. Try again in a moment.",
-	"error_too_often": "Too many tries. Wait a few minutes and try again.",
+	"error_too_often": "Too many tries. Try again later.",
 	"error_too_often_until": "Too many tries. You can try again from {time}.",
 	"error_stopped": "Bittery has stopped. Reload it to continue.",
 	"error_interrupted": "This was interrupted. Check whether it worked before you try again.",
