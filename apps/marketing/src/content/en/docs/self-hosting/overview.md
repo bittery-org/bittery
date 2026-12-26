@@ -1,0 +1,51 @@
+---
+title: Host Bittery yourself
+description: See what you need to run Bittery with Docker Compose, on Railway, or in your own containers.
+order: 1
+---
+
+Create the first account on your server, then invite your team. Everyone can share vaults, send share links, and save attachments. Bittery is open source. You get all the features without a license file or subscription.
+
+## Where will you run Bittery?
+
+- **On a Linux server.** [Set up with Docker Compose](/docs/self-hosting/docker-compose) takes you from a single install command to your first account.
+- **On Railway.** The [Railway template](/docs/self-hosting/railway) sets up all the services at once. Railway manages PostgreSQL for you.
+- **In your own containers.** Run the images in Kubernetes, Nomad, or another system you manage. See [Server settings](/docs/self-hosting/configuration) for the environment variables.
+
+## What you need
+
+- At least 1 vCPU and 1 GB of RAM. We recommend 2 vCPUs and 2 GB.
+- A domain with a DNS record pointing to your server.
+- PostgreSQL 15 or later, either bundled or external.
+- Docker and Docker Compose v2 if you’re using Docker.
+
+## What runs on your server
+
+| Service | What it does |
+|---|---|
+| Server | The Rust API handles sign-ins, syncs changes, and stores encrypted items. |
+| Web | nginx serves the web app you use to open your vaults in a browser. |
+| Caddy | This reverse proxy routes requests to the web app and the server. With Docker Compose, it also sets up HTTPS through Let’s Encrypt. |
+
+Docker Compose can run two more services on the same machine. Choose the profiles you want in `COMPOSE_PROFILES` in `.env`. You can also use an external provider for either service.
+
+| Service | Profile | What it does |
+|---|---|---|
+| PostgreSQL | `builtin-db` | Stores accounts, vaults, and encrypted items. |
+| Silo | `storage` | Provides S3-compatible storage for attachments and images. |
+
+## Your first account
+
+1. **Open the full server address.** Include the secret part after the `#`. Without it, outsiders can’t reach the sign-in page. They can still open share links if you allow it.
+2. **[Create your account](/docs/getting-started/create-account).** The first account gets the **Owner** role, which includes all Admin permissions.
+3. **Open Team.** Everyone else needs an invitation link. It includes the full server address. See [Who gets in?](/docs/self-hosting/address) to check access.
+
+## What to protect
+
+Bittery encrypts items on your device. A copy of the database alone won’t open a vault. Bittery needs both your master password and your Secret Key to derive your keys.
+
+When you share a vault, your app asks the server for the other person’s public key. Someone who controls the server could substitute their own key the first time you share and read that vault. You can [compare eight words](/docs/security/zero-knowledge#before-you-share) first.
+
+> **Important:** Always use HTTPS for public addresses. On a private network you secure yourself, you can make an exception for HTTP between machines. It’s off by default. Even if you turn it on, you must also confirm it in the app for each account that uses it. The web app still needs HTTPS.
+
+Pin the server and web app to the same release. [Update them together](/docs/self-hosting/updating).

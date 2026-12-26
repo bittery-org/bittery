@@ -1,0 +1,2282 @@
+/* The films of the first page, on top of site.css.
+
+   Every stage is built like this, from the outside in:
+     .film         the stage, with a vanishing point
+     .tilt         leans back, stands up as you scroll and quietly follows the pointer
+     .world        the camera: place, angle, distance
+     .scaled       everything drawn larger. At rest it is scaled down, so it stays sharp when the camera comes close.
+     .film-window  the window of the app with its real parts, each at its own depth
+   Without scripts and with reduced motion, the final picture stands there. */
+
+.opening {
+	position: relative;
+	padding: 40px 0 130px;
+	margin-bottom: -130px;
+	overflow: clip;
+}
+.opening .frame {
+	margin-top: 44px;
+}
+.opening::after {
+	content: "";
+	position: absolute;
+	z-index: 3;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	height: 96px;
+	background: linear-gradient(transparent, var(--ground));
+	pointer-events: none;
+}
+.opening h1 {
+	font-size: clamp(60px, 6.12vw, 88px);
+	line-height: 1.045;
+	letter-spacing: -0.042em;
+	margin-left: -5px;
+}
+.section > h2,
+.faq > h2,
+.part-encryption > h2 {
+	font-size: clamp(44px, 3.9vw, 56px);
+	line-height: 1.09;
+	letter-spacing: -0.036em;
+	margin-bottom: 48px;
+}
+/* The ground starts above the stage. What comes too close vanishes in it instead of moving through the headline. */
+.opening-text {
+	position: relative;
+	z-index: 3;
+}
+.opening-text::before {
+	content: "";
+	position: absolute;
+	z-index: -1;
+	inset: -180px -50vw -8px;
+	background: var(--ground);
+}
+.opening-text::after {
+	content: "";
+	position: absolute;
+	z-index: -1;
+	left: -50vw;
+	right: -50vw;
+	top: calc(100% + 8px);
+	height: 92px;
+	background: linear-gradient(var(--ground), transparent);
+	pointer-events: none;
+}
+body > main {
+	overflow-x: clip;
+}
+
+.film {
+	position: relative;
+	-webkit-user-select: none;
+	user-select: none;
+}
+/* The whole window fits into the first screen, with its lower edge */
+.opening-stage.film {
+	height: clamp(500px, calc(100svh - 376px), 680px);
+	overflow: visible;
+	background: none;
+	border-radius: 0;
+	-webkit-mask-image: none;
+	mask-image: none;
+	animation: none;
+}
+.opening-stage.film::after {
+	display: none;
+}
+.tilt,
+.world,
+.scaled {
+	position: absolute;
+	left: 0;
+	top: 0;
+}
+.tilt {
+	inset: 0;
+}
+/* --g says how much larger a stage is drawn: as much as its camera comes close, and no more. That saves memory on phones. */
+.film {
+	--g: 2;
+}
+.encryption.film,
+.searching.film {
+	--g: 1.3;
+}
+.terminal.film {
+	--g: 1.5;
+}
+.world {
+	width: calc(var(--g) * 100%);
+	height: calc(var(--g) * 100%);
+	transform: scale(calc(1 / var(--g)));
+	transform-origin: 0 0;
+}
+.scaled {
+	width: 100%;
+	height: 100%;
+	zoom: var(--g);
+}
+.film-window {
+	position: absolute;
+	inset: 0;
+	border-radius: var(--radius);
+	background: var(--app);
+	box-shadow: inset 0 0 0 1px var(--hairline-2);
+}
+/* The stage measures the width of the app. Inside the enlarged area, Safari would measure it twice. */
+.film {
+	container: picture / inline-size;
+}
+.film .excerpt {
+	height: 100%;
+	contain: none;
+	container: none;
+}
+.film .app,
+.film .i-app {
+	background: none !important;
+	overflow: visible !important;
+}
+.film .i-app > .bar,
+.film .i-app > .searchline,
+.film .i-app > .leftcol,
+.film .i-app > .shelf,
+.film .cust h2,
+.film .tabs {
+	position: relative !important;
+	top: auto !important;
+	max-height: none !important;
+}
+.film .cust h2::before,
+.film .i-app > .searchline::before {
+	display: none !important;
+}
+
+/* The layers of the app: list, "w", "wo", open item, open item in the whole list */
+.film .layer {
+	visibility: hidden;
+}
+.film .layer-4 {
+	visibility: visible;
+}
+.film .gone,
+.film .dock,
+.film .end-links {
+	display: none !important;
+}
+html:not(.animated) .opening-stage .film-window {
+	overflow: hidden;
+}
+.film .size-m .layer {
+	grid-row: 2;
+}
+.film .searchline .end {
+	transition: none;
+}
+.film .searchline .end.double {
+	opacity: 0;
+}
+.film .searchline .end.double + .end {
+	position: absolute;
+}
+.animated .film .clipped {
+	visibility: hidden !important;
+}
+
+/* With scripts */
+.animated .film {
+	perspective: 1700px;
+	perspective-origin: 50% 300px;
+}
+.animated
+	.film
+	:is(
+		.tilt,
+		.world,
+		.scaled,
+		.film-window,
+		.excerpt,
+		.app,
+		.i-app,
+		.leftcol,
+		.shelf,
+		.fastcol,
+		.layer,
+		.page,
+		.groups,
+		.cust,
+		.sheet,
+		.found,
+		.website,
+		.choices,
+		.choices > .i-lay
+	) {
+	transform-style: preserve-3d;
+}
+.animated .film .layer {
+	visibility: visible;
+}
+/* Nothing flat and nothing clipped around a part that the camera comes close to, or the browser draws it too coarsely. */
+.animated .film .row.open,
+.animated .film .row.open :is(.fold, .hero, .sg, .val, .do, .val > *) {
+	transform-style: preserve-3d;
+	overflow: visible !important;
+}
+.animated .film .row.open [data-fine] {
+	transform-style: flat;
+}
+.animated .film.filming :is(.world, .tilt, .film-window, [data-part]) {
+	will-change: transform;
+}
+.film .scaled *,
+.film .scaled *::before,
+.film .scaled *::after {
+	transition: none !important;
+}
+
+/* A plate below every part while it flies, so text never stands on text */
+.plate {
+	position: absolute;
+	inset: -4px -12px;
+	z-index: -1;
+	border-radius: 14px;
+	background: var(--sheet);
+	box-shadow: 0 0 0 1px var(--hairline-2);
+	opacity: 0;
+	pointer-events: none;
+}
+.film .row > .plate {
+	inset: 0;
+}
+.film .searchline > .plate,
+.film .bar > .plate {
+	inset: 0;
+	border-radius: var(--radius);
+}
+
+/* The card grows from two halves: the lower one moves, the upper one uncovers. So corners, edge and shadow stay real. */
+.animated .film .row.open > .sf {
+	display: none !important;
+}
+.animated .film .row.open {
+	background: none !important;
+	overflow: visible !important;
+}
+/* The sheet below the list is a part of its own. In the dark it is invisible, in the light it is white paper. */
+.animated .film .paper::before {
+	display: none !important;
+}
+.backing {
+	position: absolute;
+	inset: 0;
+	z-index: -1;
+	border-radius: var(--r-box);
+	background: var(--paper);
+	box-shadow: var(--e-paper);
+	pointer-events: none;
+}
+html:not(.animated) .backing,
+.empty > .backing {
+	display: none;
+}
+.half {
+	position: absolute;
+	left: 0;
+	right: 0;
+	z-index: -1;
+	border-radius: var(--r-box);
+	background: var(--lift), var(--sheet);
+	box-shadow: var(--e-raise);
+	pointer-events: none;
+}
+.half.upper {
+	top: 0;
+	height: 100%;
+}
+.half.lower {
+	bottom: 0;
+	height: 60px;
+	background: var(--base);
+	border-radius: 0 0 var(--r-box) var(--r-box);
+}
+
+.fill {
+	position: absolute;
+	inset: 0;
+	border-radius: inherit;
+	background: var(--done);
+	opacity: 0;
+}
+.film .do .cp {
+	position: relative;
+	transition: none;
+}
+.film .do .cp > :not(.fill) {
+	position: relative;
+}
+.film .cp .roll > span,
+.film .cp .pair .i {
+	transition: none;
+}
+.text-caret {
+	position: absolute;
+	width: 1.5px;
+	height: 20px;
+	margin-top: -10px;
+	border-radius: 2px;
+	background: var(--accent-ink);
+	opacity: 0;
+}
+.film .code b {
+	display: inline-block;
+	height: 1lh;
+	overflow: hidden;
+	vertical-align: top;
+	font-weight: inherit;
+}
+.film .code b i {
+	display: block;
+	height: 1lh;
+	font-style: normal;
+}
+.film .remaining {
+	position: absolute;
+	left: 0;
+	top: 100%;
+	font-size: var(--t-tiny);
+	line-height: 1rem;
+	color: var(--ink-3);
+	white-space: nowrap;
+	opacity: 0;
+	font-feature-settings: "tnum";
+}
+.film .sg .lab {
+	position: relative;
+}
+.film .countdown {
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	height: 2px;
+	border-radius: 0 2px 2px 0;
+	background: var(--accent-ink);
+	transform-origin: 0 50%;
+	opacity: 0;
+}
+/* The pointer lies in the world and grows with the camera. On a phone it is a finger. */
+.pointer {
+	position: absolute;
+	left: 0;
+	top: 0;
+	width: 22px;
+	height: 22px;
+	margin: -3px 0 0 -5px;
+	fill: #fff;
+	stroke: #0b0b10;
+	stroke-width: 1.4;
+	stroke-linejoin: round;
+	opacity: 0;
+}
+[data-theme="light"] .pointer {
+	fill: #14202e;
+	stroke: #fff;
+}
+.finger {
+	position: absolute;
+	left: 0;
+	top: 0;
+	width: 40px;
+	height: 40px;
+	margin: -20px 0 0 -20px;
+	border-radius: 99px;
+	background: color-mix(in oklab, var(--fg), transparent 78%);
+	box-shadow: 0 0 0 1.5px color-mix(in oklab, var(--fg), transparent 40%);
+	opacity: 0;
+}
+
+/* Passphrases: every letter sits on a reel, and word by word clicks into place. One-time code: digits on a drum. */
+.generator .made {
+	overflow: clip;
+}
+.reels {
+	position: absolute !important;
+	margin: 0;
+	pointer-events: none;
+}
+.generator .reels.reels > span {
+	display: inline-block;
+	white-space: nowrap;
+}
+.generator .reels.reels .reel {
+	display: inline-block !important;
+	height: 1lh;
+	overflow: hidden;
+	vertical-align: top;
+}
+.generator .reels.reels .reel i {
+	display: block !important;
+	height: 1lh;
+	font-style: normal;
+	color: inherit;
+}
+.card-code .code {
+	perspective: 320px;
+}
+.card-code .code b {
+	overflow: visible;
+	position: relative;
+	transform-style: preserve-3d;
+}
+.card-code .code b i {
+	backface-visibility: hidden;
+	transform-origin: 50% 50% -0.62em;
+}
+.card-code .code b i + i {
+	position: absolute;
+	inset: 0;
+}
+
+/* Header, buttons, links: text rolls as it does in the app when you copy, and a plate moves like the selection in the list */
+.rollover {
+	display: grid;
+	overflow: clip;
+	overflow-clip-margin: 2px;
+}
+.rollover > span {
+	grid-area: 1 / 1;
+}
+.rollover > span + span {
+	transform: translateY(110%);
+	opacity: 0;
+}
+.header-nav > .trail {
+	position: absolute;
+	inset: 0;
+	z-index: -1;
+	background: var(--hairline);
+	opacity: 0;
+	pointer-events: none;
+	transition:
+		opacity 160ms,
+		clip-path 420ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+@media (min-width: 901px) {
+	.header-nav {
+		position: relative;
+		isolation: isolate;
+	}
+}
+@media (max-width: 900px) {
+	.header-nav > .trail {
+		display: none;
+	}
+}
+@media (prefers-reduced-motion: no-preference) {
+	.rollover > span {
+		transition:
+			transform 420ms cubic-bezier(0.16, 1, 0.3, 1),
+			opacity 200ms;
+	}
+	.button {
+		transition:
+			background 120ms,
+			scale 420ms cubic-bezier(0.3, 1.5, 0.5, 1);
+	}
+	.button:active {
+		scale: 0.955;
+		transition-duration: 120ms, 70ms;
+	}
+	.more-link .i {
+		transition: transform 420ms cubic-bezier(0.16, 1, 0.3, 1);
+	}
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+	:is(a.button, .more-link a, .footer-links a):hover .rollover > span {
+		transform: translateY(-110%);
+		opacity: 0;
+	}
+	:is(a.button, .more-link a, .footer-links a):hover .rollover > span + span {
+		transform: none;
+		opacity: 1;
+	}
+	.more-link a:hover .i {
+		transform: translateX(4px);
+	}
+}
+
+/* Headlines come out of the depth, word by word */
+:is(h1, h2) .word.word {
+	display: inline-block;
+	color: inherit;
+	transform-origin: 50% 100%;
+}
+.animated :is(h1, h2).moving {
+	perspective: 1700px;
+	perspective-origin: 50% 120%;
+}
+.animated :is(h1, h2).moving :is(span:not(.word), .nowrap) {
+	transform-style: preserve-3d;
+}
+.part-encryption > h2 .word.word {
+	margin: 0;
+	font-size: inherit;
+	line-height: inherit;
+	font-weight: inherit;
+	letter-spacing: inherit;
+}
+
+/* Sign-in: a browser window with three pages that flip over like sheets */
+.signin.film {
+	height: 640px;
+	min-height: 0;
+	overflow: visible;
+	background: none;
+}
+.signin.close-up {
+	overflow: clip !important;
+	border-radius: var(--radius);
+	box-shadow: 0 0 0 1px var(--hairline-2);
+}
+.signin .film-window {
+	background: var(--chrome);
+}
+.signin .bar0 {
+	position: relative;
+	height: 56px;
+	padding: 0 20px;
+	gap: 16px;
+	border-radius: var(--radius) var(--radius) 0 0;
+	background: var(--chrome);
+}
+.signin .lights {
+	display: flex;
+	gap: 8px;
+}
+.signin .lights i {
+	width: 11px;
+	height: 11px;
+	border-radius: 99px;
+	background: var(--hairline-2);
+}
+.signin .omni {
+	height: 34px;
+	padding: 0 16px;
+	font-size: 14px;
+}
+.signin .website,
+.signin .website-inside {
+	border-radius: 0 0 var(--radius) var(--radius);
+}
+.signin .website-card {
+	transform-origin: 50% 0;
+	backface-visibility: hidden;
+}
+.signin .choices {
+	position: absolute;
+	left: 50%;
+	top: 60px;
+	width: 440px;
+	margin-left: -220px;
+	zoom: 1.2;
+}
+.signin .choices > .i-lay {
+	inset: 174px 32px auto !important;
+}
+.signin .ls {
+	left: 0;
+	right: 0;
+	top: 0;
+	--pic: 36px;
+	transform-origin: 50% 0;
+}
+.hem {
+	position: absolute;
+	left: 0;
+	right: 0;
+	height: 24px;
+	z-index: 4;
+	border-radius: 0 0 var(--r-box) var(--r-box);
+	background: linear-gradient(transparent, var(--guest) 60%);
+	box-shadow: var(--e-guest);
+	clip-path: inset(10px -40px -60px);
+	opacity: 0;
+	pointer-events: none;
+}
+.signin .ln {
+	background: none !important;
+}
+.signin .ln b {
+	font-size: 15px;
+}
+.signin .ln kbd {
+	color: var(--ink-2);
+}
+.signin .ln .choice {
+	position: absolute;
+	inset: 0;
+	z-index: -1;
+	border-radius: inherit;
+	background: var(--sunk-2);
+}
+.signin .ln {
+	isolation: isolate;
+}
+html:not(.animated) .signin .website-inside {
+	visibility: hidden;
+}
+html:not(.animated) .signin .page1 .value {
+	opacity: 0;
+}
+.signin .website-inside {
+	visibility: visible;
+}
+.signin .code-digits {
+	display: flex;
+}
+.signin .code-digits b {
+	display: block;
+	height: 28px;
+	overflow: hidden;
+	font-weight: inherit;
+	line-height: 28px;
+}
+.signin .code-digits b:nth-child(3) {
+	margin-right: 0.28em;
+}
+.signin .code-digits b i {
+	display: block;
+	font-style: normal;
+}
+.shade {
+	position: absolute;
+	inset: 0;
+	border-radius: inherit;
+	background: linear-gradient(#14202e2e, #14202e14);
+	opacity: 0;
+	pointer-events: none;
+}
+.signin .flying-text {
+	position: absolute;
+	font-size: 16px;
+	font-weight: 400;
+	letter-spacing: -0.006em;
+	color: #14202e;
+	white-space: nowrap;
+	transform-origin: 0 50%;
+	opacity: 0;
+}
+[data-theme="dark"] .signin .flying-text {
+	color: #e8edf5;
+}
+[data-fine] {
+	white-space: nowrap;
+}
+[data-theme="dark"] .shade {
+	background: linear-gradient(#0008, #0004);
+}
+/* The item that arrives from above */
+.film .arrival.app {
+	position: absolute;
+	left: 0;
+	top: 0;
+	display: none;
+	align-items: center;
+	gap: 12px;
+	width: 480px;
+	height: 64px;
+	padding: 0 20px 0 12px;
+	border-radius: 14px;
+	background: var(--lift), var(--sheet) !important;
+	box-shadow: var(--e-raise);
+	font-size: 16px;
+	opacity: 0;
+}
+.animated .arrival.app {
+	display: flex;
+}
+.arrival .logo {
+	width: 36px;
+	height: 36px;
+	flex: none;
+}
+.arrival b {
+	font-weight: 550;
+	letter-spacing: -0.014em;
+}
+.arrival > span:last-child {
+	margin-left: auto;
+	color: var(--ink-2);
+}
+
+/* Search: the search, and behind it the vaults as file drawers */
+.animated .bento {
+	perspective: 1500px;
+	perspective-origin: 50% 40%;
+}
+.card {
+	overflow: clip;
+	transition: rotate 500ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.part-signin > h2 {
+	position: relative;
+	z-index: 4;
+}
+.searching.film {
+	position: absolute;
+	inset: 0 0 0;
+	overflow: clip;
+	border-radius: var(--radius) var(--radius) 0 0;
+}
+.card-search .picture {
+	margin: 20px 0 0;
+}
+.searching .film-window {
+	background: none;
+	box-shadow: none;
+}
+.searching .search-app {
+	width: 100% !important;
+}
+.searching .i-app {
+	padding: 10px 24px 0 !important;
+}
+.searching .layer-st {
+	visibility: visible;
+}
+.searching .layer {
+	grid-area: 6 / 1 / 7 / -1;
+}
+.animated .searching :is(.search-app, .drawers) {
+	transform-style: preserve-3d;
+}
+.searching .row {
+	transform-origin: 50% 50%;
+}
+.searching .row > .plate {
+	box-shadow:
+		0 0 0 1px var(--hairline-2),
+		0 18px 40px -20px #0009;
+}
+.drawers {
+	display: none;
+	position: absolute;
+	left: 0;
+	top: 0;
+	width: 100%;
+	height: 100%;
+}
+.card-search .drawers.app {
+	width: 100%;
+}
+.animated .drawers {
+	display: block;
+}
+.drawer {
+	position: absolute;
+	left: 11%;
+	width: 78%;
+	top: 58%;
+	height: 380px;
+	overflow: hidden;
+	border-radius: 18px;
+	background: linear-gradient(var(--control), var(--control)), var(--ground);
+	box-shadow:
+		0 0 0 1px var(--hairline-2),
+		0 24px 50px -26px #000a;
+	transform-origin: 50% 100%;
+}
+.drawer-head {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	height: 50px;
+	padding: 0 16px;
+	font-size: 16px;
+}
+.drawer-head .vm {
+	width: 18px;
+	height: 18px;
+}
+.drawer-head b {
+	font-weight: 600;
+	letter-spacing: -0.014em;
+}
+.drawer-head small {
+	margin-left: auto;
+	font-size: 14px;
+	color: var(--ink-3);
+}
+.drawer .sheet {
+	padding: 0 8px;
+}
+.drawer .row:nth-child(n + 6) {
+	display: none;
+}
+[data-theme="light"] .drawer {
+	background: #fff;
+}
+
+/* Devices: three flat devices in one space */
+/* The stage reaches from edge to edge of the screen. At the top everything fades into the ground, at the bottom the devices stand on a line. */
+.devices.film {
+	--half: min(600px, 50vw - var(--margin));
+	height: 640px;
+	margin: -40px calc(50% - 50vw) 0;
+	overflow: clip;
+}
+.devices.film::before {
+	content: "";
+	position: absolute;
+	z-index: 3;
+	inset: 0 0 auto;
+	height: 60px;
+	background: linear-gradient(var(--ground), transparent);
+	pointer-events: none;
+}
+.devices .device-window {
+	width: calc(var(--half) + 24px);
+	top: 112px;
+}
+.devices .device-desktop {
+	left: calc(50% - var(--half));
+}
+.devices .device-browser {
+	right: calc(50% - var(--half));
+}
+.devices .device-phone {
+	top: 52px;
+}
+.device-list .tabs button:last-child {
+	display: none;
+}
+.devices .film-window {
+	background: none;
+	box-shadow: none;
+	border-radius: 0;
+}
+.devices .device-window {
+	bottom: -320px;
+	isolation: isolate;
+}
+.devices .device-phone {
+	box-shadow: 0 0 0 12px var(--ground);
+}
+.devices .excerpt {
+	container: picture / inline-size;
+	height: auto;
+}
+.device-inner {
+	position: relative;
+	height: calc(100% - 44px);
+}
+.device-inner > .excerpt {
+	position: absolute;
+	inset: 0;
+}
+.device-list {
+	visibility: hidden;
+}
+.animated .device-list {
+	visibility: visible;
+}
+.device-card {
+	background: var(--app);
+}
+[data-theme="light"] .device-card,
+[data-theme="light"] .device-list {
+	background: #fff;
+}
+.device-list .i-app {
+	padding: 6px 14px 0 !important;
+}
+.device-list .paper::before {
+	display: none;
+}
+.device-desktop .i-view .row {
+	background: var(--app);
+}
+.devices .row {
+	transition: none !important;
+}
+.flying-item.app {
+	display: none;
+	position: absolute;
+	left: 0;
+	top: 0;
+	align-items: center;
+	gap: 12px;
+	width: 330px;
+	height: 60px;
+	padding: 0 14px 0 12px;
+	border-radius: 15px;
+	background: var(--lift), var(--sheet) !important;
+	box-shadow:
+		0 0 0 1px var(--hairline-2),
+		0 26px 60px -20px #000b;
+	opacity: 0;
+}
+.animated .flying-item.app {
+	display: flex;
+}
+[data-theme="light"] .flying-item.app {
+	box-shadow:
+		0 0 0 1px var(--hairline-2),
+		0 26px 60px -22px #1b1b4055;
+}
+.flying-item .logo {
+	width: 36px;
+	height: 36px;
+	flex: none;
+}
+.flying-item > span:not(.logo) {
+	display: grid;
+	min-width: 0;
+	font-size: 15.5px;
+	line-height: 20px;
+	letter-spacing: -0.012em;
+}
+.flying-item b {
+	font-weight: 550;
+}
+.flying-item small {
+	font-size: 13.5px;
+	line-height: 18px;
+	color: var(--ink-2);
+}
+.flying-item em {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin-left: auto;
+	font-size: 13.5px;
+	font-style: normal;
+	color: var(--ink-2);
+}
+.flying-item .vm {
+	width: 16px;
+	height: 16px;
+}
+.spark {
+	position: absolute;
+	left: 0;
+	top: 0;
+	width: 20px;
+	height: 20px;
+	fill: var(--fg);
+	stroke: var(--fg);
+	stroke-width: 1.6;
+	stroke-linejoin: round;
+	opacity: 0;
+}
+.devices .star {
+	fill: currentColor;
+	stroke: currentColor;
+}
+
+/* Recovery */
+.folded {
+	display: none;
+	position: absolute;
+	left: 0;
+	top: 0;
+	zoom: 1.3;
+	perspective: 1500px;
+	perspective-origin: 50% 45%;
+}
+.card-kit .app {
+	position: relative;
+}
+.animated .folded {
+	display: block;
+	transform-style: preserve-3d;
+}
+.animated .card-kit .app .kitp {
+	visibility: hidden;
+}
+.animated .folded .kitp.kitp {
+	visibility: visible;
+	position: absolute;
+	left: 0;
+	zoom: 1;
+	margin: 0;
+	min-height: 0;
+	box-shadow: none;
+	border-radius: 0;
+}
+.third {
+	position: absolute;
+	left: 0;
+	width: 100%;
+	transform-style: preserve-3d;
+}
+.third:nth-child(1) {
+	transform-origin: 50% 100%;
+}
+.third:nth-child(3) {
+	transform-origin: 50% 0;
+}
+.front,
+.rear {
+	position: absolute;
+	inset: 0;
+	overflow: hidden;
+	backface-visibility: hidden;
+	-webkit-backface-visibility: hidden;
+	border-radius: inherit;
+}
+.third:nth-child(1) {
+	border-radius: 14px 14px 0 0;
+}
+.third:nth-child(3) {
+	border-radius: 0 0 14px 14px;
+}
+.third + .third .front::after {
+	content: "";
+	position: absolute;
+	inset: 0 0 auto;
+	height: 1px;
+	background: #1b1b2412;
+}
+.rear {
+	transform: rotateX(180deg);
+	background: #ebe9e3;
+	box-shadow: inset 0 0 0 1px #1b1b2410;
+}
+.card-address .picture {
+	perspective: 1200px;
+}
+.slot {
+	display: inline-grid;
+	height: 1lh;
+	overflow: hidden;
+	vertical-align: top;
+}
+.slot i {
+	grid-area: 1 / 1;
+	font-style: normal;
+}
+.slot i + i {
+	transform: translateY(100%);
+}
+.chunk {
+	white-space: nowrap;
+}
+.animated .picture > .thief {
+	display: block;
+	z-index: 5;
+	opacity: 0;
+}
+.card-leaks .app,
+.card-leaks .i-view,
+.card-leaks .page {
+	transform-style: preserve-3d;
+}
+.card-leaks .excerpt {
+	perspective: 1300px;
+	contain: none;
+}
+.card-leaks .row {
+	transition: none;
+}
+.double {
+	display: inline-grid;
+	overflow: clip;
+	overflow-clip-margin: 3px;
+	vertical-align: bottom;
+}
+.double > span {
+	grid-area: 1 / 1;
+}
+.double > span + span {
+	transform: translateY(110%);
+}
+.card-leaks .us {
+	position: relative;
+}
+.good {
+	position: absolute;
+	left: 0;
+	top: 0;
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	height: 100%;
+	opacity: 0;
+	color: var(--ok, #35b47a);
+	white-space: nowrap;
+}
+.good .i {
+	width: 14px;
+	height: 14px;
+	stroke-width: 2.4;
+}
+.picture > :is(.pointer, .finger),
+.excerpt > :is(.pointer, .finger) {
+	z-index: 9;
+}
+
+/* The statement */
+.statement {
+	padding: 220px 0 100px;
+}
+.statement p {
+	max-width: none;
+	font-size: clamp(56px, 6.95vw, 100px);
+	line-height: 1.07;
+	letter-spacing: -0.044em;
+	font-weight: 600;
+	text-wrap: balance;
+	perspective: 1500px;
+	perspective-origin: 50% 60%;
+}
+.statement p > span:not(.word) {
+	margin-top: 0.12em;
+}
+.statement p > .word {
+	display: inline-block;
+	color: var(--fg);
+}
+.statement p :is(.nowrap, span:not(.word, .outline, .solid)) {
+	transform-style: preserve-3d;
+}
+.statement .word {
+	display: inline-block;
+	position: relative;
+	transform-origin: 50% 100%;
+}
+/* The outline: a filling in the color of the ground covers the inner edges, so only a fine line outside remains */
+.outline,
+.statement .nowrap {
+	color: var(--ground);
+	-webkit-text-stroke: 2.5px color-mix(in oklab, var(--fg), var(--ground) 42%);
+	paint-order: stroke fill;
+}
+.statement .nowrap .word {
+	color: inherit;
+}
+.solid {
+	position: absolute;
+	left: 0;
+	top: 0;
+	white-space: nowrap;
+	color: var(--fg);
+	-webkit-text-stroke: 0;
+	perspective: 900px;
+	perspective-origin: 50% 110%;
+}
+.solid i {
+	display: inline-block;
+	font-style: normal;
+	transform-origin: 50% 82%;
+}
+.statement p > span {
+	color: var(--fg);
+}
+.animated .statement p > span:not(.word) {
+	color: var(--fg-2);
+}
+.bright {
+	position: absolute;
+	left: 0;
+	top: 0;
+	font-style: normal;
+	color: var(--fg);
+}
+
+/* Families and teams: the wheel */
+.wheel {
+	position: relative;
+	height: 620px;
+	margin-top: -20px;
+	overflow-x: visible;
+	overflow-y: clip;
+	-webkit-user-select: none;
+	user-select: none;
+}
+.wheel .band {
+	position: absolute;
+	left: -32px;
+	right: -32px;
+	top: 50%;
+	height: 152px;
+	margin-top: -76px;
+	border-radius: 34px;
+	background: linear-gradient(var(--control), var(--control)), var(--ground);
+	box-shadow:
+		inset 0 0 0 1px var(--hairline-2),
+		0 40px 80px -50px #000;
+}
+.wheel-row.app {
+	position: absolute;
+	left: 0;
+	right: 0;
+	top: 50%;
+	width: auto;
+	height: 104px;
+	margin-top: -52px;
+	display: flex;
+	align-items: center;
+	gap: 26px;
+	background: none !important;
+	backface-visibility: hidden;
+	-webkit-backface-visibility: hidden;
+}
+.wheel-row .logo {
+	width: 80px;
+	height: 80px;
+	flex: none;
+	border-radius: 21px;
+}
+.wheel-row .logo .i {
+	width: 38px;
+	height: 38px;
+}
+.wheel-row .what b {
+	display: block;
+	font-size: 54px;
+	line-height: 60px;
+	font-weight: 600;
+	letter-spacing: -0.042em;
+	color: var(--fg);
+	white-space: nowrap;
+}
+.wheel-row .what span {
+	display: flex;
+	align-items: center;
+	gap: 9px;
+	margin-top: 4px;
+	font-size: 19px;
+	line-height: 26px;
+	letter-spacing: -0.012em;
+	color: var(--fg-2);
+	white-space: nowrap;
+}
+.wheel-row .what .vm {
+	margin: 0;
+	width: 20px;
+	height: 20px;
+}
+.wheel-row .what .vm .i {
+	width: 20px;
+	height: 20px;
+}
+.avatars {
+	position: relative;
+	margin-left: auto;
+	width: 68px;
+	height: 68px;
+	flex: none;
+}
+.wheel-row .avatar {
+	position: absolute;
+	inset: 0;
+	display: grid;
+	place-items: center;
+	border-radius: 99px;
+	background: #3a3843;
+	box-shadow: 0 0 0 5px var(--wheel-ground);
+	color: #fff;
+	font-size: 22px;
+	font-style: normal;
+	font-weight: 600;
+	letter-spacing: -0.01em;
+}
+
+.wheel-row .what em {
+	font-style: normal;
+}
+.wheel-row .what .on-phone {
+	display: none;
+}
+[data-theme="dark"] .wheel,
+.wheel {
+	--wheel-ground: #1b1a20;
+}
+[data-theme="light"] .wheel {
+	--wheel-ground: #fff;
+}
+[data-theme="light"] .wheel-row .avatar {
+	background: #e4e2ea;
+	color: #1b1a20;
+}
+.wheel .wheel-row .avatar.is-you {
+	background: #6d4de0;
+	color: #fff;
+}
+[data-theme="light"] .wheel .band {
+	box-shadow:
+		inset 0 0 0 1px var(--hairline-2),
+		0 24px 48px -36px #1b1b4066;
+}
+.wheel-row .avatar.guest {
+	background: var(--wheel-ground);
+	box-shadow:
+		0 0 0 5px var(--wheel-ground),
+		inset 0 0 0 1.5px var(--hairline-2);
+	color: var(--fg-2);
+}
+.wheel-row .avatar.guest .i {
+	width: 26px;
+	height: 26px;
+}
+.viewers {
+	position: absolute;
+	right: calc(100% + 22px);
+	top: 50%;
+	margin-top: -15px;
+	font-size: 24px;
+	line-height: 30px;
+	letter-spacing: -0.014em;
+	color: var(--fg);
+	white-space: nowrap;
+}
+/* Without motion: fanned out in front, pushed together behind, and only the front row says who sees the item */
+html:not(.animated) .wheel-row {
+	--f: 0.16;
+}
+html:not(.animated) .wheel-row:first-child {
+	--f: 0.8;
+}
+html:not(.animated) .wheel-row .avatar {
+	transform: translateX(calc(-100% * var(--f) * var(--j, 0)));
+}
+html:not(.animated) .wheel-row .viewers {
+	right: calc(100% * (1 + var(--f) * var(--k)) + 22px);
+}
+html:not(.animated) .wheel-row:not(:first-child) .viewers {
+	visibility: hidden;
+}
+/* the wheel fades into the ground at the top and at the bottom */
+.wheel::before,
+.wheel::after {
+	content: "";
+	position: absolute;
+	z-index: 2;
+	left: -40px;
+	right: -40px;
+	height: 150px;
+	pointer-events: none;
+}
+.wheel::before {
+	top: -1px;
+	background: linear-gradient(var(--ground), transparent);
+}
+.wheel::after {
+	bottom: -1px;
+	background: linear-gradient(transparent, var(--ground));
+}
+@media (max-width: 1100px) {
+	.wheel .band {
+		left: -20px;
+		right: -20px;
+	}
+	.wheel-row .what b {
+		font-size: 42px;
+		line-height: 48px;
+	}
+	.wheel-row .logo {
+		width: 68px;
+		height: 68px;
+		border-radius: 18px;
+	}
+	.viewers {
+		font-size: 18px;
+	}
+}
+@media (max-width: 704px) {
+	.wheel {
+		height: 400px;
+		margin-top: -18px;
+	}
+	.wheel .band {
+		left: -10px;
+		right: -10px;
+		height: 100px;
+		margin-top: -50px;
+		border-radius: 26px;
+	}
+	.wheel-row.app {
+		height: 68px;
+		margin-top: -34px;
+		gap: 13px;
+	}
+	.wheel-row .logo {
+		width: 52px;
+		height: 52px;
+		border-radius: 14px;
+	}
+	.wheel-row .logo .i {
+		width: 26px;
+		height: 26px;
+	}
+	.wheel-row .what b {
+		font-size: min(27px, 7vw);
+		line-height: 32px;
+		letter-spacing: -0.034em;
+	}
+	.wheel-row .what span {
+		margin-top: 1px;
+		gap: 6px;
+		font-size: 14.5px;
+		line-height: 20px;
+	}
+	.wheel-row .what .vm,
+	.wheel-row .what .vm .i {
+		width: 15px;
+		height: 15px;
+	}
+	.avatars {
+		width: 42px;
+		height: 42px;
+	}
+	.wheel-row .avatar {
+		font-size: 14.5px;
+		box-shadow: 0 0 0 3px var(--wheel-ground);
+	}
+	.wheel-row .avatar.guest {
+		box-shadow:
+			0 0 0 3px var(--wheel-ground),
+			inset 0 0 0 1.5px var(--hairline-2);
+	}
+	.wheel-row .avatar.guest .i {
+		width: 18px;
+		height: 18px;
+	}
+	.viewers {
+		display: none;
+	}
+	.wheel-row .what .on-phone {
+		display: inline;
+	}
+	.wheel-row .what .on-desktop {
+		display: none;
+	}
+	.wheel::before,
+	.wheel::after {
+		height: 90px;
+	}
+}
+@media (max-width: 359px) {
+	.wheel-row.app {
+		gap: 10px;
+	}
+	.wheel-row .logo {
+		width: 44px;
+		height: 44px;
+		border-radius: 12px;
+	}
+	.avatars {
+		width: 34px;
+		height: 34px;
+	}
+	.wheel-row .avatar {
+		font-size: 12px;
+	}
+	.wheel-row .what b {
+		font-size: 21px;
+		line-height: 27px;
+	}
+	.wheel-row .what span {
+		font-size: 13px;
+		gap: 5px;
+	}
+}
+
+/* Setup */
+.untyped {
+	visibility: hidden;
+}
+.terminal.film {
+	height: 520px;
+	margin-top: 16px;
+	border-radius: var(--radius);
+	overflow: clip;
+	box-shadow: 0 0 0 1px var(--hairline-2);
+	background: #131218;
+}
+.terminal .film-window {
+	background: #131218;
+	box-shadow: none;
+	color: #b9b6c2;
+}
+.term-bar {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	height: 44px;
+	padding: 0 18px;
+	border-radius: var(--radius) var(--radius) 0 0;
+	background: #1e1c25;
+}
+.term-bar i {
+	width: 11px;
+	height: 11px;
+	border-radius: 99px;
+	background: #47434f;
+}
+.term-bar span {
+	margin-left: 8px;
+	font-size: 13px;
+	color: #9b98a5;
+}
+.term-lines {
+	padding: 18px 26px;
+	font:
+		400 16px / 28.5px "Geist Mono",
+		monospace;
+}
+.term-line {
+	display: block;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+.term-white {
+	color: #f6f5f8;
+}
+.term-green {
+	color: #71d3a4;
+}
+.term-dim {
+	color: #9b98a5;
+}
+.term-violet {
+	color: #bdb0ff;
+}
+.term-line.good {
+	position: static;
+	display: block;
+	height: auto;
+	opacity: 1;
+	color: #71d3a4;
+	font-weight: 500;
+}
+.secret-part {
+	display: inline-block;
+	padding: 0 5px;
+	border-radius: 5px;
+	background: #bdb0ff2e;
+	color: #d5ccff;
+}
+.caret {
+	display: none;
+	position: absolute;
+	left: 0;
+	top: 4px;
+	width: 9px;
+	height: 20px;
+	background: #bdb0ff;
+}
+.animated .caret {
+	display: block;
+}
+
+/* Questions, footer */
+.faq details {
+	transform-origin: 50% 0;
+}
+.faq details p {
+	transform-origin: 50% 0;
+}
+.faq summary .i {
+	transition: rotate 420ms cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+.faq .closing summary .i {
+	rotate: 0deg !important;
+}
+.faq summary span {
+	transition: transform 420ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+	.faq summary:hover span {
+		transform: translateX(6px);
+	}
+}
+
+/* Encryption: the diagram as a stage */
+.encryption.film {
+	height: 540px;
+}
+.encryption .film-window {
+	background: none;
+	box-shadow: none;
+}
+.encryption .diagram {
+	position: absolute;
+	inset: 0;
+	grid-template-columns: minmax(0, 1fr) 118px auto 118px minmax(0, 0.92fr);
+	align-content: center;
+	padding: 36px 0 0;
+}
+.animated
+	.encryption
+	:is(.diagram, .diagram-source, .diagram-target, .stolen-copy) {
+	transform-style: preserve-3d;
+}
+.encryption .diagram-row {
+	position: relative;
+	height: 104px;
+	font-size: 25px;
+	letter-spacing: -0.02em;
+}
+.encryption .diagram-row .logo {
+	width: 60px;
+	height: 60px;
+}
+.encryption .diagram-row > b {
+	margin-left: 20px;
+}
+.encryption .diagram-row .masked {
+	gap: 9px;
+	margin-right: 20px;
+	color: var(--fg);
+}
+.encryption .diagram-row .masked i {
+	width: 10px;
+	height: 10px;
+}
+.encryption .diagram-row code {
+	font-size: 22px;
+	line-height: 32px;
+}
+.encryption .diagram-name {
+	font-size: 18px;
+	bottom: calc(100% + 8px);
+}
+.encryption .diagram-lines {
+	height: 208px;
+}
+.encryption .diagram-target .diagram-row {
+	padding-left: 20px;
+}
+.encryption .diagram-target .diagram-name {
+	left: 20px;
+}
+.encryption .diagram-seal {
+	z-index: 2;
+	margin: 0 22px;
+}
+.encryption .diagram-seal svg {
+	width: 124px;
+	height: 124px;
+}
+.encryption .diagram-seal::after {
+	inset: -10px;
+	border-radius: 38px;
+}
+.encryption .diagram-seal::before {
+	inset: -20px;
+	border-radius: 47px;
+}
+.stream {
+	position: absolute;
+	inset: 0;
+	z-index: 1;
+	visibility: hidden;
+}
+.stream > * {
+	position: absolute;
+	left: 0;
+	top: 0;
+}
+.stream i {
+	width: 10px;
+	height: 10px;
+	border-radius: 99px;
+	background: var(--fg);
+}
+.stream u {
+	font:
+		400 22px / 32px "Geist Mono",
+		monospace;
+	text-align: center;
+	text-decoration: none;
+	color: var(--fg);
+}
+.stream u.reel {
+	color: var(--brand-ink);
+}
+.threads {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	overflow: visible;
+	fill: none;
+	stroke: var(--hairline-2);
+}
+.plain {
+	position: absolute;
+	right: 20px;
+	white-space: nowrap;
+	font:
+		400 22px / 32px "Geist Mono",
+		monospace;
+	color: var(--fg);
+}
+.encryption .diagram-row .plain b {
+	display: inline-block;
+	margin: 0;
+	font-weight: inherit;
+}
+.encryption .diagram-row .plain,
+.stolen-copy,
+.thief {
+	display: none;
+}
+.animated .encryption :is(.plain, .stolen-copy, .thief) {
+	display: block;
+}
+html:not(.animated) .encryption .active .plain {
+	display: block;
+}
+html:not(.animated) .encryption .active .masked {
+	visibility: hidden;
+}
+.stolen-copy {
+	position: absolute;
+	transform-origin: 50% 100%;
+	backface-visibility: hidden;
+}
+.stolen-copy > * {
+	backface-visibility: hidden;
+}
+.board {
+	position: absolute;
+	inset: -64px -12px -16px;
+	border-radius: 22px;
+	background: linear-gradient(var(--card), var(--card)), var(--ground);
+	box-shadow:
+		0 0 0 1px var(--hairline-2),
+		0 40px 90px -30px #0008;
+}
+.encryption .stolen-copy .diagram-name {
+	left: 20px;
+	bottom: calc(100% + 14px);
+	color: var(--fg);
+}
+.stolen-copy .diagram-row code {
+	color: var(--fg-2);
+}
+.wall {
+	--half: max(50% + 40px, 258px);
+	position: absolute;
+	left: calc(50% - var(--half));
+	right: calc(50% - var(--half));
+	height: 316px;
+}
+.wall > i {
+	position: absolute;
+	left: 0;
+	right: 0;
+	border-radius: 20px;
+	background: linear-gradient(var(--control), var(--control)), var(--ground);
+	box-shadow:
+		0 0 0 1px var(--hairline-2),
+		0 30px 70px -26px #000a;
+}
+.wall > .upper {
+	top: 0;
+	height: 100%;
+}
+.wall > .lower {
+	bottom: 0;
+	height: 60px;
+	border-radius: 0 0 20px 20px;
+}
+.wall-text {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	font:
+		400 17.5px / 31px "Geist Mono",
+		monospace;
+	text-align: center;
+	color: var(--fg-2);
+}
+.wall-text span {
+	display: block;
+	white-space: nowrap;
+}
+.wall-text i {
+	font-style: normal;
+	color: var(--brand-ink);
+}
+/* The stranger's pointer has a label, as in programs where several people work at once */
+.thief {
+	position: absolute;
+	left: 0;
+	top: 0;
+	transform-origin: 0 0;
+}
+.thief svg {
+	position: absolute;
+	left: -5px;
+	top: -3px;
+	width: 24px;
+	height: 24px;
+	fill: #e5484d;
+	stroke: #fff;
+	stroke-width: 1.4;
+	stroke-linejoin: round;
+}
+.thief b {
+	position: absolute;
+	left: 16px;
+	top: 18px;
+	padding: 0 11px;
+	border-radius: 4px 99px 99px 99px;
+	background: #d13438;
+	color: #fff;
+	font-size: 14px;
+	line-height: 27px;
+	font-weight: 550;
+	letter-spacing: -0.006em;
+	white-space: nowrap;
+}
+
+@media (min-width: 1101px) and (max-width: 1300px) {
+	.encryption .diagram {
+		grid-template-columns: minmax(0, 1.08fr) 84px auto 84px minmax(0, 0.92fr);
+	}
+	.encryption .diagram-row {
+		font-size: 21px;
+	}
+	.encryption .diagram-row .logo {
+		width: 50px;
+		height: 50px;
+	}
+	.encryption .diagram-row > b {
+		margin-left: 15px;
+	}
+	.encryption .diagram-row .masked {
+		gap: 8px;
+	}
+	.encryption .plain {
+		font-size: 18.5px;
+	}
+}
+/* Tablet */
+@media (min-width: 705px) and (max-width: 1100px) {
+	.encryption .diagram {
+		grid-template-columns: minmax(0, 1.1fr) 56px auto 56px minmax(0, 0.9fr);
+	}
+	.encryption .diagram-row {
+		height: 84px;
+		font-size: 18px;
+	}
+	.encryption .diagram-row .logo {
+		width: 40px;
+		height: 40px;
+	}
+	.encryption .diagram-row > b {
+		margin-left: 12px;
+	}
+	.encryption .diagram-row .masked {
+		gap: 6px;
+		margin-right: 10px;
+	}
+	.encryption .diagram-row .masked i,
+	.stream i {
+		width: 8px;
+		height: 8px;
+	}
+	.encryption .diagram-lines {
+		height: 168px;
+	}
+	.encryption .diagram-seal svg {
+		width: 96px;
+		height: 96px;
+	}
+	.encryption .plain {
+		right: 10px;
+		font-size: 16px;
+	}
+	.encryption .diagram-row code,
+	.stream u {
+		font-size: 19px;
+	}
+}
+
+@media (max-width: 704px) {
+	.opening {
+		padding: 20px 0 100px;
+		margin-bottom: -100px;
+	}
+	.opening .frame {
+		margin-top: 32px;
+	}
+	.opening h1 {
+		font-size: min(46px, 11.8vw);
+		line-height: 1.07;
+		margin-left: -2px;
+	}
+	.section > h2,
+	.faq > h2,
+	.part-encryption > h2 {
+		font-size: min(36px, 9.3vw);
+		line-height: 1.12;
+		margin-bottom: 28px;
+	}
+	.opening-stage.film {
+		height: 640px;
+	}
+	.signin.film {
+		height: 492px;
+	}
+	.animated .signin.film {
+		perspective: 1250px;
+	}
+	.signin .bar0 {
+		height: 48px;
+		padding: 0 14px 0 12px;
+	}
+	.signin .lights {
+		display: none;
+	}
+	.signin .website-card {
+		top: 60px;
+	}
+	.signin .choices {
+		left: 12px;
+		right: 12px;
+		top: 60px;
+		width: auto;
+		margin: 0;
+		zoom: 1;
+	}
+	.signin .choices > .i-lay {
+		inset: 158px 16px auto !important;
+	}
+	.signin .ln kbd {
+		display: none;
+	}
+	.devices.film {
+		--g: 1.3;
+		height: 580px;
+		margin-top: -30px;
+	}
+	.devices .device-browser {
+		display: block;
+		left: 356px;
+		right: auto;
+		top: 70px;
+		width: 400px;
+	}
+	.device-card .val {
+		font-size: 14.5px;
+		letter-spacing: -0.02em;
+		white-space: nowrap;
+	}
+	.devices .device-browser .omni {
+		padding-left: 16px;
+	}
+	.devices .device-desktop {
+		left: -470px;
+		top: 36px;
+		width: 900px;
+	}
+	.animated
+		.device-desktop
+		:is(.i-view, .leftcol h2, .leftcol h2 ~ button, .tagnav, .rest) {
+		visibility: visible;
+	}
+	.devices .device-phone {
+		left: 50%;
+		top: 84px;
+		width: 312px;
+		margin-left: -156px;
+	}
+	.devices .device-phone .excerpt {
+		zoom: 1;
+	}
+	.flying-item.app {
+		width: 290px;
+	}
+	.flying-item em {
+		display: none;
+	}
+	.folded {
+		zoom: 1.06;
+	}
+	.statement {
+		padding: 130px 0 60px;
+	}
+	.statement p {
+		font-size: min(50px, 12.9vw);
+		line-height: 1.08;
+		perspective: 900px;
+	}
+	.outline,
+	.statement .nowrap {
+		-webkit-text-stroke-width: 2px;
+	}
+	.terminal.film {
+		--g: 1.25;
+		height: 572px;
+	}
+	.term-lines {
+		padding: 14px 62px 14px 16px;
+		font-size: 11.5px;
+		line-height: 19.5px;
+	}
+	.caret {
+		width: 6px;
+		height: 14px;
+		top: 3px;
+	}
+	.card-search .picture {
+		height: 440px;
+		margin-top: 12px;
+	}
+	.searching .i-app {
+		padding: 8px 16px 0 !important;
+	}
+	.drawer {
+		left: 6%;
+		width: 88%;
+		top: 54%;
+		height: 260px;
+	}
+	.drawer-head {
+		height: 46px;
+	}
+	.encryption.film {
+		--g: 1.15;
+		height: 610px;
+		margin-top: 12px;
+	}
+	.encryption .diagram {
+		grid-template-columns: minmax(0, 1fr);
+		padding: 0;
+	}
+	.encryption .diagram-row {
+		height: 58px;
+		font-size: 19px;
+	}
+	.encryption .diagram-row .logo {
+		width: 40px;
+		height: 40px;
+	}
+	.encryption .diagram-row > b {
+		margin-left: 14px;
+	}
+	.encryption .diagram-row .masked {
+		gap: 7px;
+		margin-right: 0;
+	}
+	.encryption .diagram-row .masked i,
+	.stream i {
+		width: 8px;
+		height: 8px;
+	}
+	.encryption .diagram-name {
+		font-size: 15px;
+	}
+	.encryption .diagram-target .diagram-row {
+		height: 40px;
+		padding: 0;
+	}
+	.encryption .diagram-row code,
+	.stream u {
+		font-size: 17px;
+	}
+	.encryption .diagram-seal svg {
+		width: 92px;
+		height: 92px;
+	}
+	.encryption .diagram-seal::after {
+		inset: -8px;
+		border-radius: 29px;
+	}
+	.encryption .diagram-seal::before {
+		inset: -16px;
+		border-radius: 36px;
+	}
+	.encryption .diagram-lines {
+		height: 40px;
+		margin: 4px 0 22px;
+	}
+	.encryption .diagram-lines.diagram-out {
+		margin: 22px 0 4px;
+	}
+	.animated .encryption .diagram-lines {
+		visibility: hidden;
+	}
+	.plain {
+		right: 0;
+		font-size: 17px;
+	}
+	.board {
+		inset: -44px 2px -14px;
+		border-radius: 20px;
+	}
+	.encryption .stolen-copy .diagram-name {
+		position: absolute;
+		left: 0;
+		right: 0;
+		bottom: calc(100% + 8px);
+		margin: 0;
+	}
+	.wall {
+		left: 0;
+		right: 0;
+		height: 236px;
+	}
+	.wall-text {
+		font-size: 12px;
+		line-height: 23px;
+	}
+	.film .arrival.app {
+		width: 284px;
+		height: 60px;
+		grid-template-columns: 36px 1fr;
+		align-content: center;
+		gap: 0 12px;
+		padding: 0 12px;
+		font-size: 15px;
+		line-height: 20px;
+	}
+	.animated .film .arrival.app {
+		display: grid;
+	}
+	.arrival .logo {
+		grid-row: 1 / 3;
+	}
+	.arrival > span:last-child {
+		margin: 0;
+		font-size: 14px;
+		line-height: 18px;
+	}
+	.film-window {
+		border-radius: 32px;
+	}
+	.film .size-s .layer {
+		grid-row: 2;
+	}
+	.film .size-s .remaining {
+		position: static;
+	}
+	.film .size-s .row.open .sub {
+		flex-wrap: nowrap;
+		white-space: nowrap;
+	}
+	.film .size-s .half {
+		border-radius: 32px;
+	}
+	html:not(.animated) .film .size-s .row.open,
+	html:not(.animated) .film .size-s .row.open > .sf {
+		border-radius: 32px;
+	}
+	.film .size-s .half.lower {
+		border-radius: 0 0 32px 32px;
+	}
+	.animated .film {
+		perspective: 1100px;
+		perspective-origin: 50% 240px;
+	}
+}
+
+/* Safari on iPhone and iPad */
+@supports (-webkit-touch-callout: none) {
+	/* If two parts lie at exactly the same depth, this Safari gets it wrong and puts the surface over the content, all of it or a slanted piece.
+     So every surface lies a touch behind what stands on it. Nobody can see that. */
+	.animated .film .film-window {
+		background: none;
+		box-shadow: none;
+	}
+	.animated .film .film-window::before {
+		content: "";
+		position: absolute;
+		inset: 0;
+		border-radius: inherit;
+		background: var(--app);
+		box-shadow: inset 0 0 0 1px var(--hairline-2);
+		transform: translateZ(-0.5px);
+	}
+	.animated .signin .film-window::before {
+		background: var(--chrome);
+	}
+	.animated .terminal .film-window::before {
+		background: #131218;
+		box-shadow: none;
+	}
+	.animated :is(.devices, .encryption, .searching) .film-window::before {
+		display: none;
+	}
+	.animated .film [data-part] {
+		translate: 0 0 0.5px;
+	}
+	.animated .film :is(.backing, .hl) {
+		translate: 0 0 0.25px;
+	}
+	.animated .film .row.open {
+		translate: 0 0 1px;
+	}
+	.animated .film .row.open > :not(.half),
+	.animated .film .fold .sg,
+	.animated .film .fold .sg > * {
+		translate: 0 0 0.25px;
+	}
+	.animated .devices .device-phone {
+		translate: 0 0 1px;
+	}
+	/* With perspective, overflow and round corners on the same box, this Safari draws without any perspective. clip-path cuts just the same. */
+	.animated :is(.searching, .terminal, .signin.close-up).film {
+		overflow: visible !important;
+		border-radius: 0;
+		clip-path: inset(0 round var(--radius));
+		box-shadow: none;
+	}
+	.animated .searching.film {
+		clip-path: inset(0);
+	}
+	.animated :is(.terminal, .signin.close-up)::after {
+		content: "";
+		position: absolute;
+		inset: 0;
+		z-index: 5;
+		border-radius: var(--radius);
+		box-shadow: inset 0 0 0 1px var(--hairline-2);
+		pointer-events: none;
+	}
+	/* The soft edges above and below the stages need a layer of their own, or in iOS 26 they are sometimes in front of the window and sometimes behind it */
+	.animated .opening-text,
+	.animated .opening::after,
+	.animated .devices.film::before {
+		transform: translateZ(0);
+	}
+	.animated .encryption .stream {
+		translate: 0 0 0.5px;
+	}
+	.animated .stolen-copy > :not(.board) {
+		translate: 0 0 0.5px;
+	}
+	.animated .terminal :is(.term-bar, .term-lines, .caret) {
+		translate: 0 0 0.5px;
+	}
+}
+/* Nothing is drawn larger on an iPhone: text is only right there without zoom, and the screen is fine enough. zoom also enlarges the depth,
+   so --depth gives the camera the value that --g has elsewhere. That keeps the space equally deep. */
+@supports (-webkit-touch-callout: none) {
+	@media (max-width: 500px), (max-height: 500px) {
+		.film.film {
+			--g: 1;
+			--depth: 2;
+		}
+		.film:is(.devices, .searching) {
+			--depth: 1.3;
+		}
+		.film.encryption {
+			--depth: 1.15;
+		}
+		.film.terminal {
+			--depth: 1.25;
+		}
+	}
+}

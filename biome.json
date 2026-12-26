@@ -33,6 +33,7 @@
 			"!**/playwright-report",
 			"!**/paraglide",
 			"!**/project.inlang",
+			"!apps/marketing/src/excerpts",
 			"!packages/app/src/import/formats/__tests__/fixtures",
 			"!apps/extension/tests/lib/forms"
 		]
@@ -115,6 +116,19 @@
 		}
 	},
 	"overrides": [
+		{
+			"includes": ["apps/marketing/src/styles/**"],
+			"linter": {
+				"rules": {
+					"complexity": {
+						"noImportantStyles": "off"
+					},
+					"style": {
+						"noDescendingSpecificity": "off"
+					}
+				}
+			}
+		},
 		{
 			"includes": ["apps/*/public/**/*.svg"],
 			"linter": {

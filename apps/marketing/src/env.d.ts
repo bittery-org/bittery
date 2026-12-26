@@ -1,9 +1,8 @@
 /// <reference types="vite/client" />
+import "react";
 
-interface ImportMetaEnv {
-	readonly VITE_MARKETING_URL: string;
-}
-
-interface ImportMeta {
-	readonly env: ImportMetaEnv;
+declare module "react" {
+	interface CSSProperties {
+		[property: `--${string}`]: string | number | undefined;
+	}
 }
