@@ -327,9 +327,11 @@ impl SerializedHttpExecutor for KeyServer {
             answer(&json!({ "enabled": false, "stayingVaultIds": [] }))
         } else if path.ends_with("/sync/changes") {
             let events = std::mem::take(&mut state.events);
-            let cursor = events
-                .last()
-                .map_or("history_0", |event| event["id"].as_str().unwrap());
+            let cursor = if events.is_empty() {
+                "history_0"
+            } else {
+                "history_1"
+            };
             let cursor = json!({ "id": cursor });
             answer(
                 &json!({ "events": events, "cursor": cursor, "hasMore": false,
@@ -996,10 +998,8 @@ async fn an_item_under_an_unknown_key_asks_for_a_refresh() {
                 .unwrap();
             setup.deliver().await;
         } else {
-            setup.state().events = vec![json!({ "id": "1", "type": "item_updated",
-                "entityType": "item", "entityId": "item-existing", "userId": USER,
-                "vaultId": TEST_VAULT_ID, "clientId": null, "metadata": null,
-                "timestamp": "1700000000000", "version": 1 })];
+            setup.state().events = vec![json!({ "type": "item_updated", "entityType": "item",
+                "entityId": "item-existing", "timestamp": "1700000000000" })];
             setup.refresh().await;
         }
 

@@ -410,7 +410,6 @@ pub(crate) async fn join_team(
         .map_err(|error| database_error(error, "Failed to accept invitation"))?;
     insert_audit_event(
         &mut **transaction,
-        &generate_resource_id("audit"),
         user_id,
         "team_member_joined",
         "team",

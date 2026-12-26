@@ -115,7 +115,6 @@ async fn enable_travel_mode(
     let response = travel_mode::enable_travel_mode(
         &state.db_pool,
         &request.session.user_id,
-        request.effective_client_id().as_deref(),
         body.staying_vault_ids,
     )
     .await
@@ -141,14 +140,10 @@ async fn disable_travel_mode(
         },
     )
     .await?;
-    let response = travel_mode::disable_travel_mode(
-        pool,
-        &request.session.user_id,
-        &proved_verifier,
-        request.effective_client_id().as_deref(),
-    )
-    .await
-    .notify_sync(&state)?;
+    let response =
+        travel_mode::disable_travel_mode(pool, &request.session.user_id, &proved_verifier)
+            .await
+            .notify_sync(&state)?;
     Ok(Json(response.into()))
 }
 

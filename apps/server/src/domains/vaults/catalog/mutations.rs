@@ -96,11 +96,12 @@ async fn apply_update(
         .execute(&mut **transaction)
         .await
         .map_err(|error| database_error(error, "Failed to update Vault metadata"))?;
-    insert_vault_updated_sync_event(
+    insert_sync_event(
         transaction,
+        SyncEventType::VaultUpdated,
         &input.vault_id,
+        Some(&input.vault_id),
         user_id,
-        input.client_id.as_deref(),
     )
     .await?;
     insert_vault_updated_audit_log(&mut **transaction, &input.vault_id, user_id).await?;
@@ -112,7 +113,6 @@ pub(crate) async fn set_vault_image(
     pool: &PgPool,
     object_storage: &dyn storage::ObjectStorage,
     user_id: &str,
-    client_id: Option<&str>,
     vault_id: &str,
     picture: Picture,
 ) -> Result<SuccessResponse, AppError> {
@@ -122,22 +122,20 @@ pub(crate) async fn set_vault_image(
     }
     let folder = format!("vaults/{vault_id}");
     let key = stored_objects::upload(pool, object_storage, &folder, picture).await?;
-    change_vault_image(pool, user_id, client_id, vault_id, Some(&key)).await
+    change_vault_image(pool, user_id, vault_id, Some(&key)).await
 }
 
 pub(crate) async fn remove_vault_image(
     pool: &PgPool,
     user_id: &str,
-    client_id: Option<&str>,
     vault_id: &str,
 ) -> Result<SuccessResponse, AppError> {
-    change_vault_image(pool, user_id, client_id, vault_id, None).await
+    change_vault_image(pool, user_id, vault_id, None).await
 }
 
 async fn change_vault_image(
     pool: &PgPool,
     user_id: &str,
-    client_id: Option<&str>,
     vault_id: &str,
     image_key: Option<&str>,
 ) -> Result<SuccessResponse, AppError> {
@@ -158,7 +156,14 @@ async fn change_vault_image(
         .execute(&mut *transaction)
         .await
         .map_err(|error| database_error(error, "Failed to change Vault image"))?;
-    insert_vault_updated_sync_event(&mut transaction, vault_id, user_id, client_id).await?;
+    insert_sync_event(
+        &mut transaction,
+        SyncEventType::VaultUpdated,
+        vault_id,
+        Some(vault_id),
+        user_id,
+    )
+    .await?;
     insert_vault_updated_audit_log(&mut *transaction, vault_id, user_id).await?;
     transaction
         .commit()
@@ -187,7 +192,6 @@ async fn has_more_than(
 async fn apply_delete(
     transaction: &mut Transaction<'_, Postgres>,
     user_id: &str,
-    client_id: Option<&str>,
     vault_id: &str,
     confirmed: &ConfirmedContent,
 ) -> Result<Option<OperationRejectionCode>, AppError> {
@@ -205,13 +209,26 @@ async fn apply_delete(
     .fetch_all(&mut **transaction)
     .await
     .map_err(|error| database_error(error, "Failed to lock Vault deletion members"))?;
-    insert_vault_deleted_sync_event(transaction, vault_id, user_id, client_id).await?;
+    insert_sync_event(
+        transaction,
+        SyncEventType::VaultDeleted,
+        vault_id,
+        Some(vault_id),
+        user_id,
+    )
+    .await?;
     for member in member_rows {
         if member.user_id == user_id {
             continue;
         }
-        insert_vault_access_revoked_sync_event(transaction, vault_id, &member.user_id, client_id)
-            .await?;
+        insert_sync_event(
+            transaction,
+            SyncEventType::VaultAccessRevoked,
+            vault_id,
+            Some(vault_id),
+            &member.user_id,
+        )
+        .await?;
     }
     insert_vault_deleted_audit_log(&mut **transaction, vault_id, user_id).await?;
     query("DELETE FROM item_attachment WHERE vault_id = $1")
@@ -242,7 +259,6 @@ pub(crate) struct DeleteVaultOperationInput {
     pub(crate) raw_body: Vec<u8>,
     pub(crate) vault_id: String,
     pub(crate) confirmed: ConfirmedContent,
-    pub(crate) client_id: Option<String>,
 }
 
 /// What the person was told goes with the Vault.
@@ -256,7 +272,6 @@ enum VaultMutation {
     Delete {
         vault_id: String,
         confirmed: ConfirmedContent,
-        client_id: Option<String>,
     },
 }
 impl VaultMutation {
@@ -282,12 +297,6 @@ impl VaultMutation {
         match self {
             Self::Update(input) => &input.vault_id,
             Self::Delete { vault_id, .. } => vault_id,
-        }
-    }
-    fn client_id(&self) -> Option<&str> {
-        match self {
-            Self::Update(input) => input.client_id.as_deref(),
-            Self::Delete { client_id, .. } => client_id.as_deref(),
         }
     }
 }
@@ -321,7 +330,6 @@ pub(crate) async fn execute_delete_vault_operation(
         VaultMutation::Delete {
             vault_id: input.vault_id,
             confirmed: input.confirmed,
-            client_id: input.client_id,
         },
     )
     .await
@@ -349,7 +357,6 @@ async fn execute_vault_mutation(
             &raw_body,
             None,
         ),
-        client_id: mutation.client_id(),
     };
     let mut transaction = match begin_operation(transaction, &operation).await? {
         Ok(transaction) => transaction,
@@ -361,11 +368,7 @@ async fn execute_vault_mutation(
         VaultMutation::Delete {
             vault_id,
             confirmed,
-            client_id,
-        } => {
-            let client_id = client_id.as_deref();
-            apply_delete(&mut transaction, user_id, client_id, vault_id, confirmed).await?
-        }
+        } => apply_delete(&mut transaction, user_id, vault_id, confirmed).await?,
     };
     let decision = match refused {
         None => Decision::Applied(json!({ "vaultId": mutation.vault_id() })),

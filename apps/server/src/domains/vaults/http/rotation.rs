@@ -177,14 +177,9 @@ async fn finalize(
     auth: AuthenticatedRequest,
     Path(plan_id): Path<String>,
 ) -> Result<Json<RotationResult>, ApiError> {
-    let result = rotation::finalize_plan(
-        &state.db_pool,
-        &auth.session.user_id,
-        &plan_id,
-        auth.effective_client_id().as_deref(),
-    )
-    .await
-    .notify_sync(&state)?;
+    let result = rotation::finalize_plan(&state.db_pool, &auth.session.user_id, &plan_id)
+        .await
+        .notify_sync(&state)?;
     Ok(Json(result))
 }
 

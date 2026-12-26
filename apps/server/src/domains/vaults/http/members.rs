@@ -11,14 +11,12 @@ pub(super) async fn add_member(
     let result = vault::add_vault_member(
         pool,
         &auth.session.user_id,
-        auth.effective_client_id().as_deref(),
         vault::AddVaultMemberInput {
             vault_id,
             user_id,
             role: body.role,
             encrypted_vault_key: body.encrypted_vault_key,
             vault_key_version: body.vault_key_version,
-            client_id: auth.effective_client_id(),
         },
     )
     .await
@@ -37,7 +35,6 @@ pub(super) async fn update_member_role(
     let result = vault::update_vault_member_role(
         pool,
         &auth.session.user_id,
-        auth.effective_client_id().as_deref(),
         vault::UpdateVaultMemberRoleInput {
             vault_id,
             user_id,
@@ -58,7 +55,6 @@ pub(super) async fn remove_member(
     let result = vault::remove_vault_member(
         &state.db_pool,
         &auth.session.user_id,
-        auth.effective_client_id().as_deref(),
         vault::RemoveVaultMemberInput { vault_id, user_id },
     )
     .await
@@ -84,14 +80,9 @@ pub(super) async fn hide_former_member(
     auth: AuthenticatedRequest,
     Path((vault_id, user_id)): Path<(String, String)>,
 ) -> Result<Json<SuccessResponse>, ApiError> {
-    let result = vault::hide_former_member(
-        &state.db_pool,
-        &auth.session.user_id,
-        auth.effective_client_id().as_deref(),
-        &vault_id,
-        &user_id,
-    )
-    .await
-    .notify_sync(&state)?;
+    let result =
+        vault::hide_former_member(&state.db_pool, &auth.session.user_id, &vault_id, &user_id)
+            .await
+            .notify_sync(&state)?;
     Ok(Json(result.into()))
 }

@@ -5080,20 +5080,6 @@
             }
           },
           {
-            "name": "vaultIds",
-            "in": "query",
-            "description": "Repeat `vaultIds` for each filter value.",
-            "required": false,
-            "schema": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "style": "form",
-            "explode": true
-          },
-          {
             "name": "limit",
             "in": "query",
             "required": false,
@@ -16056,49 +16042,23 @@
       "SyncEventResponse": {
         "type": "object",
         "required": [
-          "id",
           "type",
           "entityId",
           "entityType",
-          "version",
-          "userId",
           "timestamp"
         ],
         "properties": {
-          "clientId": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "entityId": {
             "type": "string"
           },
           "entityType": {
             "$ref": "#/components/schemas/SyncEntityType"
           },
-          "id": {
-            "type": "string"
-          },
-          "metadata": {},
           "timestamp": {
             "$ref": "#/components/schemas/DecimalString"
           },
           "type": {
             "$ref": "#/components/schemas/SyncEventType"
-          },
-          "userId": {
-            "type": "string"
-          },
-          "vaultId": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "version": {
-            "type": "integer",
-            "format": "int32"
           }
         }
       },

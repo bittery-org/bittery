@@ -9,7 +9,7 @@ use sqlx::{query, query_as, query_scalar, FromRow, PgPool, Postgres, Transaction
 use time::{format_description::well_known::Rfc3339, Duration, OffsetDateTime};
 
 use crate::{
-    db::events::{generate_resource_id, hash_token, insert_audit_event},
+    db::events::{hash_token, insert_audit_event},
     domains::auth::sign_in_log,
     error::AppError,
     shapes::{refresh_session_shape, session_shape},
@@ -466,7 +466,6 @@ impl SessionService {
         if !ended.is_empty() {
             insert_audit_event(
                 &mut *transaction,
-                &generate_resource_id("audit"),
                 user_id,
                 "device_revoked",
                 "session",

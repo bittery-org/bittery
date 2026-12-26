@@ -4,16 +4,13 @@ use time::OffsetDateTime;
 
 use super::{
     access::find_vault_access,
-    catalog::{
-        insert_vault_audit_log_with_metadata, insert_vault_member_sync_event,
-        insert_vault_updated_sync_event, DbVaultOwnerAccessRow,
-    },
+    catalog::{insert_vault_audit_log_with_metadata, DbVaultOwnerAccessRow},
     former_members::forget_former_member,
     AddVaultMemberInput, RemoveVaultMemberInput, SuccessResponse, UpdateVaultMemberRoleInput,
 };
 use crate::{
     db::enums::{SyncEventType, VaultRole, VaultType},
-    db::events::{begin_sync_event_transaction, generate_resource_id},
+    db::events::{begin_sync_event_transaction, generate_resource_id, insert_sync_event},
     domains::vaults::{
         departure::end_vault_access,
         key::{require_current_vault_key, validate_encrypted_vault_key},
@@ -25,7 +22,6 @@ use crate::{
 pub(crate) async fn update_vault_member_role(
     pool: &PgPool,
     user_id: &str,
-    request_client_id: Option<&str>,
     input: UpdateVaultMemberRoleInput,
 ) -> Result<SuccessResponse, AppError> {
     let role = validate_vault_member_role(input.role)?;
@@ -41,11 +37,12 @@ pub(crate) async fn update_vault_member_role(
         .execute(&mut *transaction)
         .await
         .map_err(|error| database_error(error, "Failed to update vault member role"))?;
-    insert_vault_updated_sync_event(
+    insert_sync_event(
         &mut transaction,
+        SyncEventType::VaultUpdated,
         &input.vault_id,
+        Some(&input.vault_id),
         user_id,
-        request_client_id,
     )
     .await?;
     insert_vault_audit_log_with_metadata(
@@ -66,7 +63,6 @@ pub(crate) async fn update_vault_member_role(
 pub(crate) async fn add_vault_member(
     pool: &PgPool,
     user_id: &str,
-    request_client_id: Option<&str>,
     input: AddVaultMemberInput,
 ) -> Result<SuccessResponse, AppError> {
     validate_encrypted_vault_key(&input.encrypted_vault_key)?;
@@ -110,14 +106,12 @@ pub(crate) async fn add_vault_member(
         .await
         .map_err(|error| database_error(error, "Failed to settle a waiting Vault"))?;
     forget_former_member(&mut transaction, &input.user_id, &input.vault_id).await?;
-    insert_vault_member_sync_event(
+    insert_sync_event(
         &mut transaction,
         SyncEventType::VaultMemberAdded,
         &input.user_id,
-        &input.vault_id,
+        Some(&input.vault_id),
         user_id,
-        input.client_id.as_deref().or(request_client_id),
-        json!({ "addedUserId": input.user_id, "role": role }),
     )
     .await?;
     insert_vault_audit_log_with_metadata(
@@ -139,7 +133,6 @@ pub(crate) async fn add_vault_member(
 pub(crate) async fn remove_vault_member(
     pool: &PgPool,
     user_id: &str,
-    client_id: Option<&str>,
     input: RemoveVaultMemberInput,
 ) -> Result<SuccessResponse, AppError> {
     if input.user_id == user_id {
@@ -152,7 +145,6 @@ pub(crate) async fn remove_vault_member(
         user_id,
         &input.user_id,
         std::slice::from_ref(&input.vault_id),
-        client_id,
     )
     .await?;
     insert_vault_audit_log_with_metadata(
@@ -175,11 +167,9 @@ pub(crate) async fn remove_vault_member(
 pub(crate) async fn announce_changed_member(
     transaction: &mut Transaction<'_, Postgres>,
     user_id: &str,
-    client_id: Option<&str>,
 ) -> Result<(), AppError> {
-    query("INSERT INTO sync_event (id, event_type, entity_id, entity_type, vault_id, user_id, version, client_id) SELECT 'sync_' || replace(gen_random_uuid()::text, '-', ''), 'vault_updated', vault_id, 'vault', vault_id, $1, 1, $2 FROM vault_key WHERE user_id = $1")
+    query("INSERT INTO sync_event (id, event_type, entity_id, entity_type, vault_id, user_id) SELECT 'sync_' || replace(gen_random_uuid()::text, '-', ''), 'vault_updated', vault_id, 'vault', vault_id, $1 FROM vault_key WHERE user_id = $1")
         .bind(user_id)
-        .bind(client_id)
         .execute(&mut **transaction)
         .await
         .map_err(|error| database_error(error, "Failed to create sync events"))?;

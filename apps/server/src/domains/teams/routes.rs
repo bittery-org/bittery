@@ -356,7 +356,6 @@ async fn remove_member(
         team::RemoveTeamMemberInput {
             team_id,
             user_id: user_id.clone(),
-            client_id: request.effective_client_id(),
             locks_account: query.lock_account,
         },
     )

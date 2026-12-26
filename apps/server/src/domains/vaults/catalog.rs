@@ -15,8 +15,7 @@ use super::{
 };
 use crate::{
     db::enums::{
-        OperationKind, OperationRejectionCode, SyncEntityType, SyncEventType, VaultColor,
-        VaultRole, VaultType,
+        OperationKind, OperationRejectionCode, SyncEventType, VaultColor, VaultRole, VaultType,
     },
     db::events::{
         begin_sync_event_transaction, generate_resource_id, insert_sync_event,
@@ -80,7 +79,6 @@ pub(crate) async fn execute_create_vault_operation(
             &input.raw_body,
             None,
         ),
-        client_id: input.vault.client_id.as_deref(),
     };
     let mut transaction = match begin_operation(transaction, &operation).await? {
         Ok(transaction) => transaction,
@@ -106,10 +104,15 @@ pub(crate) async fn execute_create_vault_operation(
                     &input.vault.encrypted_vault_key,
                 )
                 .await?;
-                let client_id = input.vault.client_id.as_deref();
-                take_along(&mut transaction, user_id, client_id, vault_id).await?;
-                insert_vault_created_sync_event(&mut transaction, vault_id, user_id, client_id)
-                    .await?;
+                take_along(&mut transaction, user_id, vault_id).await?;
+                insert_sync_event(
+                    &mut transaction,
+                    SyncEventType::VaultCreated,
+                    vault_id,
+                    Some(vault_id),
+                    user_id,
+                )
+                .await?;
                 insert_vault_created_audit_log(&mut *transaction, vault_id, user_id).await?;
                 Decision::Applied(json!({ "vaultId": vault_id }))
             }
@@ -186,7 +189,6 @@ fn validate_create_vault_intent(vault_id: &str, input: &CreateVaultInput) -> Res
 pub(crate) async fn convert_vault_type(
     pool: &PgPool,
     user_id: &str,
-    request_client_id: Option<&str>,
     input: ConvertVaultTypeInput,
 ) -> Result<SuccessResponse, AppError> {
     let mut transaction = begin_sync_event_transaction(pool)
@@ -242,11 +244,12 @@ pub(crate) async fn convert_vault_type(
 			.await
 			.map_err(|error| database_error(error, "Failed to convert vault to personal"))?;
     }
-    insert_vault_updated_sync_event(
+    insert_sync_event(
         &mut transaction,
+        SyncEventType::VaultUpdated,
         &input.vault_id,
+        Some(&input.vault_id),
         user_id,
-        input.client_id.as_deref().or(request_client_id),
     )
     .await?;
     transaction
@@ -295,26 +298,6 @@ async fn insert_vault_key(
     Ok(())
 }
 
-async fn insert_vault_created_sync_event(
-    transaction: &mut Transaction<'_, Postgres>,
-    vault_id: &str,
-    user_id: &str,
-    client_id: Option<&str>,
-) -> Result<(), AppError> {
-    insert_sync_event(
-        transaction,
-        SyncEventType::VaultCreated,
-        vault_id,
-        SyncEntityType::Vault,
-        vault_id,
-        user_id,
-        1,
-        client_id,
-        None,
-    )
-    .await
-}
-
 async fn insert_vault_created_audit_log<'e>(
     executor: impl sqlx::Executor<'e, Database = Postgres>,
     vault_id: &str,
@@ -327,26 +310,6 @@ async fn insert_vault_created_audit_log<'e>(
         "vault_created",
         "vault",
         vault_id,
-        None,
-    )
-    .await
-}
-
-pub(super) async fn insert_vault_updated_sync_event(
-    transaction: &mut Transaction<'_, Postgres>,
-    vault_id: &str,
-    user_id: &str,
-    client_id: Option<&str>,
-) -> Result<(), AppError> {
-    insert_sync_event(
-        transaction,
-        SyncEventType::VaultUpdated,
-        vault_id,
-        SyncEntityType::Vault,
-        vault_id,
-        user_id,
-        1,
-        client_id,
         None,
     )
     .await
@@ -384,69 +347,6 @@ pub(crate) async fn insert_vault_audit_log_with_metadata<'e>(
         "vault",
         vault_id,
         Some(metadata),
-    )
-    .await
-}
-
-pub(super) async fn insert_vault_member_sync_event(
-    transaction: &mut Transaction<'_, Postgres>,
-    event_type: SyncEventType,
-    entity_id: &str,
-    vault_id: &str,
-    user_id: &str,
-    client_id: Option<&str>,
-    metadata: serde_json::Value,
-) -> Result<(), AppError> {
-    insert_sync_event(
-        transaction,
-        event_type,
-        entity_id,
-        SyncEntityType::VaultMember,
-        vault_id,
-        user_id,
-        1,
-        client_id,
-        Some(&metadata.to_string()),
-    )
-    .await
-}
-
-async fn insert_vault_deleted_sync_event(
-    transaction: &mut Transaction<'_, Postgres>,
-    vault_id: &str,
-    user_id: &str,
-    client_id: Option<&str>,
-) -> Result<(), AppError> {
-    insert_sync_event(
-        transaction,
-        SyncEventType::VaultDeleted,
-        vault_id,
-        SyncEntityType::Vault,
-        vault_id,
-        user_id,
-        1,
-        client_id,
-        None,
-    )
-    .await
-}
-
-async fn insert_vault_access_revoked_sync_event(
-    transaction: &mut Transaction<'_, Postgres>,
-    vault_id: &str,
-    user_id: &str,
-    client_id: Option<&str>,
-) -> Result<(), AppError> {
-    insert_sync_event(
-        transaction,
-        SyncEventType::VaultAccessRevoked,
-        vault_id,
-        SyncEntityType::Vault,
-        vault_id,
-        user_id,
-        1,
-        client_id,
-        Some(&json!({ "reason": "vault_deleted", "vaultId": vault_id }).to_string()),
     )
     .await
 }

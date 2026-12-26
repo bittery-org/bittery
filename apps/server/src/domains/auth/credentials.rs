@@ -15,7 +15,7 @@ use sqlx::{query, query_as, query_scalar, PgPool, Postgres, Transaction};
 use time::{Duration, OffsetDateTime};
 
 use crate::{
-    db::events::{begin_sync_event_transaction, generate_resource_id, insert_audit_event},
+    db::events::{begin_sync_event_transaction, insert_audit_event},
     domains::{
         sessions::{
             control::{end_sessions, require_session},
@@ -235,7 +235,6 @@ pub(crate) async fn change_name(
     app_state: &AppState,
     session: &VerifiedSession,
     name: &str,
-    client_id: Option<&str>,
 ) -> Result<(), AppError> {
     let name = validated_name(name)?;
     enforce_account_mutation_limit(app_state, session, SCOPE_CHANGE_NAME_USER).await?;
@@ -248,7 +247,7 @@ pub(crate) async fn change_name(
         .map_err(|error| database_error(error, "Failed to change the name"))?
         .rows_affected();
     if renamed > 0 {
-        announce_changed_member(&mut transaction, &session.user_id, client_id).await?;
+        announce_changed_member(&mut transaction, &session.user_id).await?;
     }
     transaction
         .commit()
@@ -318,7 +317,6 @@ async fn log_change(
 ) -> Result<(), AppError> {
     insert_audit_event(
         &mut **transaction,
-        &generate_resource_id("audit"),
         &session.user_id,
         action,
         "user",
@@ -375,7 +373,7 @@ async fn update_user_email_data(
     .execute(transaction.as_mut())
     .await
     .map_err(|error| database_error(error, "Failed to update email"))?;
-    announce_changed_member(&mut transaction, &session.user_id, None).await?;
+    announce_changed_member(&mut transaction, &session.user_id).await?;
     end_sessions(&mut transaction, &session.user_id, None).await?;
     apply_encrypted_vault_key_updates(
         &mut transaction,

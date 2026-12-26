@@ -177,48 +177,18 @@ pub async fn load_sync_history(connection: &mut PgConnection) -> Result<SyncHist
 pub async fn fetch_visible_events_since(
     connection: &mut PgConnection,
     user_id: &str,
-    target_vault_ids: &[String],
-    cursor_seq: i64,
-    limit: i32,
-) -> Result<Page<DbSyncEventRow>, AppError> {
-    let weights = query_as::<_, PageWeight>(AssertSqlSafe(format!(
-        r#"WITH candidates AS (
-            SELECT id, ROW_NUMBER() OVER (ORDER BY seq ASC)::bigint AS position,
-                   (4096 + octet_length(id) + octet_length(event_type::text)
-                    + octet_length(entity_id) + octet_length(entity_type::text)
-                    + coalesce(octet_length(vault_id), 0) + coalesce(octet_length(client_id), 0)
-                    + octet_length(user_id) + coalesce(octet_length(metadata), 0))::bigint AS estimated_bytes
-            FROM sync_event
-            WHERE {VISIBLE} AND seq > $3 ORDER BY seq ASC LIMIT $4
-        ), weighted AS (
-            SELECT id, position, count(*) OVER ()::bigint AS candidate_count,
-                   sum(estimated_bytes) OVER (ORDER BY position)::bigint AS cumulative_bytes
-            FROM candidates
-        )
-        SELECT id, position, candidate_count, cumulative_bytes FROM weighted
-        WHERE cumulative_bytes <= $5 OR position = 1 ORDER BY position"#
-    )))
-    .bind(user_id)
-    .bind(target_vault_ids)
-    .bind(cursor_seq)
-    .bind(limit + 1)
-    .bind(PAGE_QUERY_BYTES)
-    .fetch_all(&mut *connection)
-    .await
-    .map_err(|error| database_error(error, "Failed to size sync event page"))?;
-
-    let Page {
-        rows: event_ids,
-        has_more,
-    } = page_ids(weights)?;
-    let rows = query_as::<_, DbSyncEventRow>(
-        "SELECT id, seq, event_type::text AS event_type, entity_id, entity_type::text AS entity_type, vault_id, version, client_id, user_id, metadata, created_at FROM sync_event WHERE id = ANY($1) ORDER BY array_position($1::text[], id)",
-    )
-    .bind(&event_ids)
-    .fetch_all(&mut *connection)
-    .await
-    .map_err(|error| database_error(error, "Failed to materialize bounded sync event page"))?;
-    Ok(Page { rows, has_more })
+    vault_ids: &[String],
+    since: i64,
+    limit: usize,
+) -> Result<Vec<DbSyncEventRow>, AppError> {
+    query_as(AssertSqlSafe(format!("SELECT id, seq, event_type::text AS event_type, entity_id, entity_type::text AS entity_type, created_at FROM sync_event WHERE {VISIBLE} AND seq > $3 ORDER BY seq LIMIT $4")))
+        .bind(user_id)
+        .bind(vault_ids)
+        .bind(since)
+        .bind(limit as i64)
+        .fetch_all(connection)
+        .await
+        .map_err(|error| database_error(error, "Failed to load sync events"))
 }
 
 pub async fn fetch_bootstrap_items(

@@ -6,9 +6,7 @@ use time::OffsetDateTime;
 
 use super::service::assert_manages_team;
 use crate::{
-    config::format_timestamp,
-    db::events::{generate_resource_id, insert_audit_event},
-    error::AppError,
+    config::format_timestamp, db::events::insert_audit_event, error::AppError,
     shared::transaction::database_error,
 };
 
@@ -146,7 +144,6 @@ async fn record(
         .map_err(|error| database_error(error, "Failed to load the Account"))?;
     insert_audit_event(
         &mut **transaction,
-        &generate_resource_id("audit"),
         actor_id,
         action,
         "user",

@@ -27,7 +27,6 @@ pub(super) async fn create_vault(
                 icon: Some(body.icon),
                 short_form: body.short_form,
                 color: body.color,
-                client_id: auth.effective_client_id(),
             },
         },
     )
@@ -59,7 +58,6 @@ pub(super) async fn update_vault_metadata(
                 icon: nullable_patch_value(body.icon),
                 short_form: nullable_patch_value(body.short_form),
                 color: nullable_patch_value(body.color),
-                client_id: auth.effective_client_id(),
             },
         },
     )
@@ -90,7 +88,6 @@ pub(super) async fn delete_vault_operation(
                 items: body.items,
                 trashed: body.trashed,
             },
-            client_id: auth.effective_client_id(),
         },
     )
     .await?;
@@ -108,11 +105,9 @@ pub(super) async fn convert_vault(
     let result = vault::convert_vault_type(
         pool,
         &auth.session.user_id,
-        auth.effective_client_id().as_deref(),
         vault::ConvertVaultTypeInput {
             vault_id,
             target_type: body.target_type,
-            client_id: auth.effective_client_id(),
         },
     )
     .await
@@ -131,7 +126,6 @@ pub(super) async fn set_image(
         &state.db_pool,
         state.object_storage.as_ref(),
         &auth.session.user_id,
-        auth.effective_client_id().as_deref(),
         &vault_id,
         picture,
     )
@@ -146,13 +140,8 @@ pub(super) async fn remove_image(
     auth: AuthenticatedRequest,
     Path(vault_id): Path<String>,
 ) -> Result<Json<SuccessResponse>, ApiError> {
-    let result = vault::remove_vault_image(
-        &state.db_pool,
-        &auth.session.user_id,
-        auth.effective_client_id().as_deref(),
-        &vault_id,
-    )
-    .await
-    .notify_sync(&state)?;
+    let result = vault::remove_vault_image(&state.db_pool, &auth.session.user_id, &vault_id)
+        .await
+        .notify_sync(&state)?;
     Ok(Json(result.into()))
 }

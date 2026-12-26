@@ -74,7 +74,6 @@ pub(crate) struct CreateItemEffectInput {
     pub(crate) encrypted_data: String,
     pub(crate) encryption_iv: String,
     pub(crate) encryption_algorithm: String,
-    pub(crate) client_id: Option<String>,
     pub(crate) ciphertext_limit: usize,
 }
 
@@ -96,14 +95,12 @@ pub(crate) struct UpdateItemEffectInput {
     pub(crate) encryption_iv: Option<String>,
     pub(crate) encryption_algorithm: Option<String>,
     pub(crate) expected_version: i32,
-    pub(crate) client_id: Option<String>,
     pub(crate) ciphertext_limit: usize,
 }
 
 pub(crate) struct FavoriteItemEffectInput {
     pub(crate) item_id: String,
     pub(crate) favorite: bool,
-    pub(crate) client_id: Option<String>,
 }
 
 /// The input shared by the three Item Operations that carry no body: trash, restore and
@@ -111,7 +108,6 @@ pub(crate) struct FavoriteItemEffectInput {
 pub(crate) struct ItemEffectInput {
     pub(crate) item_id: String,
     pub(crate) expected_version: i32,
-    pub(crate) client_id: Option<String>,
 }
 
 pub(crate) struct MoveItemEffectInput {
@@ -120,7 +116,6 @@ pub(crate) struct MoveItemEffectInput {
     pub(crate) target_vault_id: String,
     pub(crate) target_vault_key_version: i32,
     pub(crate) expected_version: i32,
-    pub(crate) client_id: Option<String>,
     pub(crate) ciphertext_limit: usize,
     pub(crate) encrypted_data: String,
     pub(crate) encryption_iv: String,
@@ -229,7 +224,6 @@ pub struct AddVaultMemberInput {
     pub role: VaultRole,
     pub encrypted_vault_key: String,
     pub vault_key_version: i32,
-    pub client_id: Option<String>,
 }
 
 bulk_import_item_shape!(service_struct {
@@ -244,7 +238,6 @@ pub struct ImportItemsOperationInput {
     pub operation_id: String,
     pub vault_id: String,
     pub vault_key_version: i32,
-    pub client_id: Option<String>,
     pub raw_body: Vec<u8>,
     pub items: Vec<BulkImportItemInput>,
     pub ciphertext_limit: usize,
@@ -261,7 +254,6 @@ pub struct CreateVaultInput {
     pub icon: Option<String>,
     pub short_form: Option<String>,
     pub color: Option<VaultColor>,
-    pub client_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -273,7 +265,6 @@ pub struct UpdateVaultInput {
     pub icon: Option<Option<String>>,
     pub short_form: Option<Option<String>>,
     pub color: Option<Option<VaultColor>>,
-    pub client_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -282,7 +273,6 @@ pub struct UpdateVaultInput {
 pub struct ConvertVaultTypeInput {
     pub vault_id: String,
     pub target_type: VaultType,
-    pub client_id: Option<String>,
 }
 
 success_shape!(service_struct {

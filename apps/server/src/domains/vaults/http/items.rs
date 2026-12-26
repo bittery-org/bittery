@@ -20,7 +20,6 @@ pub(super) async fn create_item(
     ApiJsonBytes { value: body, bytes }: ApiJsonBytes<CreateItemBody, ITEM_BODY_LIMIT_BYTES>,
 ) -> Result<Json<OperationOutcome>, ApiError> {
     validate_resource_id(&item_id)?;
-    let client_id = auth.effective_client_id();
     run_item_operation(
         &state,
         &headers,
@@ -34,7 +33,6 @@ pub(super) async fn create_item(
             encrypted_data: body.encrypted_data,
             encryption_iv: body.encryption_iv,
             encryption_algorithm: body.encryption_algorithm,
-            client_id,
             ciphertext_limit: ITEM_CIPHERTEXT_BYTES as usize,
         }),
     )
@@ -88,7 +86,6 @@ pub(super) async fn bulk_import_items(
             operation_id,
             vault_id,
             vault_key_version: body.vault_key_version,
-            client_id: auth.effective_client_id(),
             raw_body: bytes,
             items: body.items.into_iter().map(Into::into).collect(),
             ciphertext_limit: ITEM_CIPHERTEXT_BYTES as usize,
@@ -114,7 +111,6 @@ pub(super) async fn update_item(
     let encryption_iv = optional_patch_value(body.encryption_iv, "/encryptionIv")?;
     let encryption_algorithm =
         optional_patch_value(body.encryption_algorithm, "/encryptionAlgorithm")?;
-    let client_id = auth.effective_client_id();
     run_item_operation(
         &state,
         &headers,
@@ -128,7 +124,6 @@ pub(super) async fn update_item(
             encryption_iv,
             encryption_algorithm,
             expected_version,
-            client_id,
             ciphertext_limit: ITEM_CIPHERTEXT_BYTES as usize,
         }),
     )
@@ -146,7 +141,6 @@ pub(super) async fn set_favorite(
         ITEM_BODY_LIMIT_BYTES,
     >,
 ) -> Result<Json<OperationOutcome>, ApiError> {
-    let client_id = auth.effective_client_id();
     run_item_operation(
         &state,
         &headers,
@@ -155,7 +149,6 @@ pub(super) async fn set_favorite(
         ItemOperationEffect::SetFavorite(vault::FavoriteItemEffectInput {
             item_id,
             favorite: body.favorite,
-            client_id,
         }),
     )
     .await
@@ -169,7 +162,6 @@ pub(super) async fn delete_item(
     Path(item_id): Path<String>,
 ) -> Result<Json<OperationOutcome>, ApiError> {
     let expected_version = required_item_version(&headers)?;
-    let client_id = auth.effective_client_id();
     run_item_operation(
         &state,
         &headers,
@@ -178,7 +170,6 @@ pub(super) async fn delete_item(
         ItemOperationEffect::Trash(vault::ItemEffectInput {
             item_id,
             expected_version,
-            client_id,
         }),
     )
     .await
@@ -192,7 +183,6 @@ pub(super) async fn restore_item(
     Path(item_id): Path<String>,
 ) -> Result<Json<OperationOutcome>, ApiError> {
     let expected_version = required_item_version(&headers)?;
-    let client_id = auth.effective_client_id();
     run_item_operation(
         &state,
         &headers,
@@ -201,7 +191,6 @@ pub(super) async fn restore_item(
         ItemOperationEffect::Restore(vault::ItemEffectInput {
             item_id,
             expected_version,
-            client_id,
         }),
     )
     .await
@@ -216,7 +205,6 @@ pub(super) async fn move_item(
     ApiJsonBytes { value: body, bytes }: ApiJsonBytes<MoveItemBody, ITEM_BODY_LIMIT_BYTES>,
 ) -> Result<Json<OperationOutcome>, ApiError> {
     let expected_version = required_item_version(&headers)?;
-    let client_id = auth.effective_client_id();
     run_item_operation(
         &state,
         &headers,
@@ -228,7 +216,6 @@ pub(super) async fn move_item(
             target_vault_id: body.target_vault_id,
             target_vault_key_version: body.target_vault_key_version,
             expected_version,
-            client_id,
             ciphertext_limit: ITEM_CIPHERTEXT_BYTES as usize,
             encrypted_data: body.encrypted_data,
             encryption_iv: body.encryption_iv,
@@ -262,7 +249,6 @@ pub(super) async fn permanently_delete_item(
     Path(item_id): Path<String>,
 ) -> Result<Json<OperationOutcome>, ApiError> {
     let expected_version = required_item_version(&headers)?;
-    let client_id = auth.effective_client_id();
     run_item_operation(
         &state,
         &headers,
@@ -271,7 +257,6 @@ pub(super) async fn permanently_delete_item(
         ItemOperationEffect::PermanentlyDelete(vault::ItemEffectInput {
             item_id,
             expected_version,
-            client_id,
         }),
     )
     .await

@@ -3,7 +3,7 @@ use sqlx::{query, query_as, query_scalar, AssertSqlSafe, PgPool, Postgres, Trans
 use time::OffsetDateTime;
 
 use super::{
-    access::{assert_read_access, find_item_row, find_vault_access, insert_item_sync_event},
+    access::{assert_read_access, find_item_row, find_vault_access},
     key::{
         is_current_vault_key, is_storable_ciphertext, ENCRYPTED_VAULT_KEY_MAX_BYTES,
         FILE_NAME_CIPHERTEXT_MAX_BYTES,
@@ -16,7 +16,7 @@ use super::{
 use crate::{
     db::events::{begin_sync_event_transaction, insert_sync_event, insert_vault_audit_event},
     db::{
-        enums::{OperationKind, OperationRejectionCode, SyncEntityType, SyncEventType},
+        enums::{OperationKind, OperationRejectionCode, SyncEventType},
         models::{DbBootstrapItemRow, BOOTSTRAP_ITEM_COLUMNS},
     },
     domains::operations::{
@@ -108,14 +108,12 @@ pub(crate) async fn apply_create_item(
         json!({ "category": input.category }),
     )
     .await?;
-    insert_item_sync_event(
+    insert_sync_event(
         transaction,
         SyncEventType::ItemCreated,
         &input.item_id,
-        &input.vault_id,
+        Some(&input.vault_id),
         user_id,
-        input.client_id.as_deref(),
-        version,
     )
     .await?;
     Ok(ItemEffect::Applied {
@@ -150,7 +148,6 @@ pub(crate) async fn execute_import_items_operation(
             &input.raw_body,
             None,
         ),
-        client_id: input.client_id.as_deref(),
     };
     let mut transaction = match begin_operation(transaction, &operation).await? {
         Ok(transaction) => transaction,
@@ -265,12 +262,12 @@ async fn apply_import_items(
     // no audit row and no event may claim one did.
     if imported_count > 0 {
         let metadata = json!({ "reason": "bulk_import", "importedCount": imported_count });
-        insert_bulk_import_sync_event(
+        insert_sync_event(
             transaction,
+            SyncEventType::ItemsImported,
             &input.vault_id,
+            Some(&input.vault_id),
             user_id,
-            input.client_id.as_deref(),
-            metadata.clone(),
         )
         .await?;
         insert_bulk_import_audit_event(
@@ -390,14 +387,12 @@ pub(crate) async fn apply_update_item(
         )
         .await;
     };
-    insert_item_sync_event(
+    insert_sync_event(
         transaction,
         SyncEventType::ItemUpdated,
         &input.item_id,
-        &existing_item.vault_id,
+        Some(&existing_item.vault_id),
         user_id,
-        input.client_id.as_deref(),
-        new_version,
     )
     .await?;
 
@@ -511,14 +506,12 @@ pub(crate) async fn apply_set_item_favorite(
         .execute(&mut **transaction)
         .await
         .map_err(|error| database_error(error, "Failed to change a Favorite"))?;
-    insert_item_sync_event(
+    insert_sync_event(
         transaction,
         SyncEventType::ItemFavoriteUpdated,
         &item.id,
-        &item.vault_id,
+        Some(&item.vault_id),
         user_id,
-        input.client_id.as_deref(),
-        item.version,
     )
     .await?;
     Ok(ItemEffect::Applied {
@@ -588,14 +581,12 @@ pub(crate) async fn apply_trash_item(
         )
         .await;
     };
-    insert_item_sync_event(
+    insert_sync_event(
         transaction,
         SyncEventType::ItemDeleted,
         &input.item_id,
-        &existing_item.vault_id,
+        Some(&existing_item.vault_id),
         user_id,
-        input.client_id.as_deref(),
-        new_version,
     )
     .await?;
     insert_item_audit_log(
@@ -685,14 +676,12 @@ pub(crate) async fn apply_restore_item(
         )
         .await;
     };
-    insert_item_sync_event(
+    insert_sync_event(
         transaction,
         SyncEventType::ItemRestored,
         &input.item_id,
-        &existing_item.vault_id,
+        Some(&existing_item.vault_id),
         user_id,
-        input.client_id.as_deref(),
-        new_version,
     )
     .await?;
     insert_item_audit_log(
@@ -801,14 +790,12 @@ pub(crate) async fn apply_move_item(
     }
     // Members of only one of the two Vaults get only that Vault's events.
     for vault_id in [&input.source_vault_id, &input.target_vault_id] {
-        insert_item_sync_event(
+        insert_sync_event(
             transaction,
             SyncEventType::ItemMoved,
             &input.item_id,
-            vault_id,
+            Some(vault_id),
             user_id,
-            input.client_id.as_deref(),
-            new_version,
         )
         .await?;
     }
@@ -1017,14 +1004,12 @@ pub(crate) async fn apply_permanently_delete_item(
         )
         .await;
     };
-    insert_item_sync_event(
+    insert_sync_event(
         transaction,
         SyncEventType::ItemPermanentlyDeleted,
         &input.item_id,
-        &existing_item.vault_id,
+        Some(&existing_item.vault_id),
         user_id,
-        input.client_id.as_deref(),
-        deleted_version,
     )
     .await?;
     insert_item_audit_log(
@@ -1041,27 +1026,6 @@ pub(crate) async fn apply_permanently_delete_item(
         item_id: input.item_id,
         version: deleted_version,
     })
-}
-
-async fn insert_bulk_import_sync_event(
-    transaction: &mut Transaction<'_, Postgres>,
-    vault_id: &str,
-    user_id: &str,
-    client_id: Option<&str>,
-    metadata: serde_json::Value,
-) -> Result<(), AppError> {
-    insert_sync_event(
-        transaction,
-        SyncEventType::ItemsImported,
-        vault_id,
-        SyncEntityType::Vault,
-        vault_id,
-        user_id,
-        1,
-        client_id,
-        Some(&metadata.to_string()),
-    )
-    .await
 }
 
 async fn insert_bulk_import_audit_event<'e>(

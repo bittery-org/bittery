@@ -1540,7 +1540,6 @@ async fn create_share_needs_one_connection_only() {
                     allowed_email: None,
                     encrypted_item_data: FIXTURE_ENCRYPTED_ITEM_DATA.to_string(),
                     encryption_iv: FIXTURE_ENCRYPTION_IV.to_string(),
-                    client_id: Some("share-single-connection-client".to_string()),
                     base_share_url: "https://share.example.test/share/".to_string(),
                 },
             ),

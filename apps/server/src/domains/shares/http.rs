@@ -265,7 +265,6 @@ async fn create_share_link(
             return Err(crate::error::AppError::too_many_requests(message, Some(again_in)).into());
         }
     }
-    let client_id = request.effective_client_id();
     let user_id = request.session.user_id.clone();
     let resolution = crate::domains::operations::execute_create_share_operation(
         &state.db_pool,
@@ -282,7 +281,6 @@ async fn create_share_link(
             allowed_email,
             encrypted_item_data: body.encrypted_item_data,
             encryption_iv: body.encryption_iv,
-            client_id,
             base_share_url: share::base_share_url(&state.config.server),
         },
     )

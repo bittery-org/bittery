@@ -497,7 +497,7 @@ async fn a_handover_of_a_personal_vault_is_not_in_the_audit_log() {
 
         let mut transaction = begin_sync_event_transaction(&app.pool).await.unwrap();
         let shared = ["shared".to_owned()];
-        end_vault_access(&mut transaction, "bob", "bob", &shared, None)
+        end_vault_access(&mut transaction, "bob", "bob", &shared)
             .await
             .unwrap();
         transaction.commit().await.unwrap();

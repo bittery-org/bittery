@@ -4,7 +4,10 @@ use super::*;
 use crate::domains::vaults::key::{
     is_storable_ciphertext, ENCRYPTED_VAULT_KEY_MAX_BYTES, FILE_NAME_CIPHERTEXT_MAX_BYTES,
 };
-use crate::{http::limits::FILE_BYTES, shared::rate_limit::rate_limited_error};
+use crate::{
+    db::models::DbBootstrapItemRow, http::limits::FILE_BYTES,
+    shared::rate_limit::rate_limited_error,
+};
 use sqlx::{Postgres, Transaction};
 
 struct UploadAuthority<'a> {
@@ -209,7 +212,6 @@ pub(crate) async fn register(
     pool: &PgPool,
     object_storage: &dyn storage::ObjectStorage,
     user_id: &str,
-    request_client_id: Option<&str>,
     input: CreateAttachmentInput,
 ) -> Result<CreateAttachmentResponse, AppError> {
     let seen = look_at_upload(pool, object_storage, user_id, &input.attachment_id).await?;
@@ -301,7 +303,6 @@ pub(crate) async fn register(
         &input,
         &scope.item,
         user_id,
-        request_client_id,
         &reservation.id,
     )
     .await?;

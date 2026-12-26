@@ -40,7 +40,6 @@ pub(super) async fn create_attachment(
         pool,
         state.object_storage.as_ref(),
         &auth.session.user_id,
-        auth.effective_client_id().as_deref(),
         vault::CreateAttachmentInput {
             item_id,
             vault_id: body.vault_id,
@@ -135,7 +134,6 @@ pub(super) async fn update_attachment(
     let result = vault::update_vault_attachment(
         pool,
         &auth.session.user_id,
-        auth.effective_client_id().as_deref(),
         vault::UpdateAttachmentInput {
             attachment_id,
             vault_id: body.vault_id,
@@ -160,7 +158,6 @@ pub(super) async fn delete_attachment(
     let result = vault::delete_vault_attachment(
         pool,
         &auth.session.user_id,
-        auth.effective_client_id().as_deref(),
         vault::AttachmentIdInput { attachment_id },
     )
     .await

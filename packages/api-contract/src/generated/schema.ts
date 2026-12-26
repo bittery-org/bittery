@@ -2457,17 +2457,10 @@ export interface components {
          */
         readonly SyncEntityType: "item" | "vault" | "vault_member" | "vault_key" | "user" | "operation";
         readonly SyncEventResponse: {
-            readonly clientId?: string | null;
             readonly entityId: string;
             readonly entityType: components["schemas"]["SyncEntityType"];
-            readonly id: string;
-            readonly metadata?: unknown;
             readonly timestamp: components["schemas"]["DecimalString"];
             readonly type: components["schemas"]["SyncEventType"];
-            readonly userId: string;
-            readonly vaultId?: string | null;
-            /** Format: int32 */
-            readonly version: number;
         };
         /**
          * @description Sync event type — maps to PostgreSQL `sync_event_type` enum.
@@ -6521,8 +6514,6 @@ export interface operations {
         readonly parameters: {
             readonly query?: {
                 readonly sinceId?: string;
-                /** @description Repeat `vaultIds` for each filter value. */
-                readonly vaultIds?: readonly string[];
                 readonly limit?: number;
             };
             readonly header?: never;

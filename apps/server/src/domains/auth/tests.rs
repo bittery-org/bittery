@@ -1720,7 +1720,7 @@ async fn a_shared_vault_survives_its_creators_account() {
         )
         .await;
         assign_user_to_team(&app.pool, "bob", "bobs-team", "owner").await;
-        query("INSERT INTO sync_event (id, event_type, entity_id, entity_type, vault_id, user_id, version) VALUES ('event', 'item_updated', 'item-bob', 'item', 'shared', 'bob', 1)")
+        query("INSERT INTO sync_event (id, event_type, entity_id, entity_type, vault_id, user_id) VALUES ('event', 'item_updated', 'item-bob', 'item', 'shared', 'bob')")
             .execute(&app.pool)
             .await
             .unwrap();

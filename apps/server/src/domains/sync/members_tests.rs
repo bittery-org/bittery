@@ -63,7 +63,7 @@ async fn every_member_hears_who_comes_and_goes_and_who_changed() {
         for (user, role) in [("alice", "owner"), ("rita", "read-only")] {
             seed_vault_key(&app.pool, user, "shared_vault", user, "key", role).await;
         }
-        query("INSERT INTO sync_event (id, event_type, entity_id, entity_type, vault_id, user_id, version) VALUES ('sync_before', 'vault_created', 'shared_vault', 'vault', 'shared_vault', 'alice', 1)")
+        query("INSERT INTO sync_event (id, event_type, entity_id, entity_type, vault_id, user_id) VALUES ('sync_before', 'vault_created', 'shared_vault', 'vault', 'shared_vault', 'alice')")
             .execute(&app.pool)
             .await
             .unwrap();
@@ -111,7 +111,6 @@ async fn every_member_hears_who_comes_and_goes_and_who_changed() {
             let changes = send(&app, "rita", Method::GET, &changes, None).await;
             let events = changes.body["events"].as_array().unwrap();
             assert_eq!(events.len(), 1, "{path}: {}", changes.body);
-            assert_eq!(events[0]["vaultId"], "shared_vault");
             assert_ne!(events[0]["entityType"], "item");
             cursor = changes.body["cursor"]["id"].as_str().unwrap().to_owned();
             let mut everybody = vec![

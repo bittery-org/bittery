@@ -323,7 +323,6 @@ pub(crate) mod member_handlers {
         }
         insert_audit_event(
             &mut *transaction,
-            &generate_resource_id("audit"),
             actor_id,
             "team_member_role_changed",
             "user",

@@ -338,6 +338,30 @@ pub enum SyncEventType {
     OperationResolved,
 }
 
+impl SyncEventType {
+    /// What the ID in such an event names.
+    pub(crate) fn entity_type(self) -> SyncEntityType {
+        match self {
+            Self::ItemCreated
+            | Self::ItemUpdated
+            | Self::ItemDeleted
+            | Self::ItemRestored
+            | Self::ItemPermanentlyDeleted
+            | Self::ItemMoved
+            | Self::ItemFavoriteUpdated => SyncEntityType::Item,
+            Self::ItemsImported
+            | Self::VaultCreated
+            | Self::VaultUpdated
+            | Self::VaultDeleted
+            | Self::VaultAccessRevoked => SyncEntityType::Vault,
+            Self::VaultMemberAdded | Self::VaultMemberRemoved => SyncEntityType::VaultMember,
+            Self::VaultKeyRotated => SyncEntityType::VaultKey,
+            Self::TravelModeUpdated => SyncEntityType::User,
+            Self::OperationResolved => SyncEntityType::Operation,
+        }
+    }
+}
+
 closed_enum!(SyncEventType, "sync_event_type", {
     ItemCreated => "item_created",
     ItemUpdated => "item_updated",

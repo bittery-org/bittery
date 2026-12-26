@@ -125,8 +125,8 @@ async fn assert_create_vault_rejection_history(
             .unwrap(),
         0
     );
-    let events = query_as::<_, (String, Option<String>, String, String, Option<String>, i32, Option<String>)>(
-		"SELECT event_type::text, vault_id, entity_id, entity_type::text, client_id, version, metadata FROM sync_event WHERE user_id = $1 AND entity_id = $2",
+    let events = query_as::<_, (String, Option<String>, String, String)>(
+		"SELECT event_type::text, vault_id, entity_id, entity_type::text FROM sync_event WHERE user_id = $1 AND entity_id = $2",
 	)
 	.bind(user_id)
 	.bind(operation_id)
@@ -140,9 +140,6 @@ async fn assert_create_vault_rejection_history(
             None,
             operation_id.into(),
             "operation".into(),
-            Some("integration-test".into()),
-            1,
-            None,
         )]
     );
     assert_eq!(
@@ -1325,61 +1322,6 @@ async fn a_favorite_belongs_to_one_user_and_changes_nothing_about_the_item() {
 }
 
 #[tokio::test]
-async fn favorite_event_retains_the_request_client_id_and_encryption_context() {
-    with_api_test_app("favorite_event_client_and_context", |app| async move {
-        let fixture = build_vault_router_fixture(&app.pool).await;
-        query(
-            "UPDATE item SET encryption_version = 1, encrypted_by_user_id = $1 WHERE id = $2",
-        )
-        .bind(&fixture.owner_user_id)
-        .bind(&fixture.active_item_id)
-        .execute(&app.pool)
-        .await
-        .unwrap();
-        let session = app.issue_session(&fixture.owner_user_id).await;
-        let mut headers =
-            idempotent_item_headers(&session.token, 1, "favorite-client-id-operation");
-        headers.insert(
-            "bittery-client-id",
-            HeaderValue::from_static("favorite-regression-client"),
-        );
-
-        let response = app
-            .api_json(
-                Method::PATCH,
-                &format!("/api/v1/items/{}/favorite", fixture.active_item_id),
-                Some(json!({ "favorite": true })),
-                headers,
-            )
-            .await;
-
-        assert_applied(
-            &response.body,
-            "set_item_favorite",
-            &fixture.active_item_id,
-            1,
-        );
-        let event: (Option<String>, String) = sqlx::query_as(
-            "SELECT client_id, entity_id FROM sync_event WHERE event_type = 'item_favorite_updated'::sync_event_type ORDER BY created_at DESC LIMIT 1",
-        )
-        .fetch_one(&app.pool)
-        .await
-        .unwrap();
-        assert_eq!(event.0.as_deref(), Some("favorite-regression-client"));
-        assert_eq!(event.1, fixture.active_item_id);
-        let context: (Option<i32>, Option<String>) = sqlx::query_as(
-            "SELECT encryption_version, encrypted_by_user_id FROM item WHERE id = $1",
-        )
-        .bind(&fixture.active_item_id)
-        .fetch_one(&app.pool)
-        .await
-        .unwrap();
-        assert_eq!(context, (Some(1), Some(fixture.owner_user_id)));
-    })
-    .await;
-}
-
-#[tokio::test]
 async fn attachment_update_event_names_the_parent_item() {
     with_api_test_app("attachment_update_parent_item_event", |app| async move {
         let fixture = build_vault_router_fixture(&app.pool).await;
@@ -1552,7 +1494,7 @@ async fn a_move_reaches_the_members_of_the_vault_the_item_left() {
     with_api_test_app("move_item_source_members", |app| async move {
         let fixture = build_vault_router_fixture(&app.pool).await;
         let item_id = &fixture.movable_item_id;
-        query("INSERT INTO sync_event (id, event_type, entity_id, entity_type, vault_id, user_id, version) VALUES ('event_seen', 'item_updated', $1, 'item', $2, $3, 1)")
+        query("INSERT INTO sync_event (id, event_type, entity_id, entity_type, vault_id, user_id) VALUES ('event_seen', 'item_updated', $1, 'item', $2, $3)")
             .bind(item_id)
             .bind(&fixture.main_vault_id)
             .bind(&fixture.owner_user_id)
@@ -3022,8 +2964,8 @@ async fn create_vault_operation_commits_every_history_once_and_rejects_identity_
 				None,
 			)
 		);
-		let events = query_as::<_, (String, Option<String>, String, String, Option<String>, i32, Option<String>)>(
-			"SELECT event_type::text, vault_id, entity_id, entity_type::text, client_id, version, metadata FROM sync_event WHERE user_id = $1 AND (entity_id = $2 OR entity_id = $3) ORDER BY event_type::text",
+		let events = query_as::<_, (String, Option<String>, String, String)>(
+			"SELECT event_type::text, vault_id, entity_id, entity_type::text FROM sync_event WHERE user_id = $1 AND (entity_id = $2 OR entity_id = $3) ORDER BY event_type::text",
 		)
 		.bind(&fixture.owner_user_id)
 		.bind("runtime-history-vault")
@@ -3039,18 +2981,12 @@ async fn create_vault_operation_commits_every_history_once_and_rejects_identity_
 					None,
 					operation_id.into(),
 					"operation".into(),
-					Some("integration-test".into()),
-					1,
-					None,
 				),
 				(
 					"vault_created".into(),
 					Some("runtime-history-vault".into()),
 					"runtime-history-vault".into(),
 					"vault".into(),
-					Some("integration-test".into()),
-					1,
-					None,
 				),
 			],
 		);
@@ -3157,7 +3093,6 @@ async fn create_vault_team_authority_is_read_at_its_turn() {
 						icon: Some("users".into()),
 						short_form: None,
 						color: None,
-						client_id: Some("integration-test".into()),
 					},
 				},
 			)
@@ -3316,7 +3251,6 @@ async fn concurrent_distinct_operations_for_one_fresh_vault_id_resolve_apply_the
                             icon: Some("lock".into()),
                             short_form: None,
                             color: None,
-                            client_id: Some("integration-test".into()),
                         },
                     },
                 )
@@ -3429,7 +3363,6 @@ async fn concurrent_distinct_operations_for_one_fresh_vault_id_resolve_apply_the
                         icon: Some("lock".into()),
                         short_form: None,
                         color: None,
-                        client_id: Some("integration-test".into()),
                     },
                 },
             )
@@ -5100,7 +5033,6 @@ fn import_executor_input(
         vault_key_version: 1,
         operation_id: operation_id.into(),
         vault_id: vault_id.into(),
-        client_id: Some("import-acceptance-test".into()),
         raw_body: serde_json::to_vec(&json!({ "vaultKeyVersion": 1, "items": items })).unwrap(),
         items: items
             .iter()

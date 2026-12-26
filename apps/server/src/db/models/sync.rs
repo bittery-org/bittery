@@ -40,11 +40,6 @@ pub struct DbSyncEventRow {
     pub event_type: SyncEventType,
     pub entity_id: String,
     pub entity_type: SyncEntityType,
-    pub vault_id: Option<String>,
-    pub version: i32,
-    pub client_id: Option<String>,
-    pub user_id: String,
-    pub metadata: Option<String>,
     pub created_at: OffsetDateTime,
 }
 

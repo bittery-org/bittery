@@ -21,13 +21,10 @@ use utoipa::ToSchema;
 
 use crate::{
     db::{
-        enums::{
-            OperationKind, OperationOutcomeStatus, OperationRejectionCode, SyncEntityType,
-            SyncEventType,
-        },
+        enums::{OperationKind, OperationOutcomeStatus, OperationRejectionCode, SyncEventType},
         events::{
             begin_sync_event_transaction, generate_resource_id, insert_sync_event,
-            insert_user_sync_event, insert_vault_audit_event,
+            insert_vault_audit_event,
         },
     },
     domains::vaults::{
@@ -104,18 +101,6 @@ impl ItemOperationEffect {
             Self::Restore(input) => Some(input.expected_version),
             Self::Move(input) => Some(input.expected_version),
             Self::PermanentlyDelete(input) => Some(input.expected_version),
-        }
-    }
-
-    fn client_id(&self) -> Option<&str> {
-        match self {
-            Self::Create(input) => input.client_id.as_deref(),
-            Self::Update(input) => input.client_id.as_deref(),
-            Self::SetFavorite(input) => input.client_id.as_deref(),
-            Self::Trash(input) => input.client_id.as_deref(),
-            Self::Restore(input) => input.client_id.as_deref(),
-            Self::Move(input) => input.client_id.as_deref(),
-            Self::PermanentlyDelete(input) => input.client_id.as_deref(),
         }
     }
 }
@@ -391,7 +376,6 @@ pub(crate) struct CreateShareOperationInput {
     pub(crate) allowed_email: Option<String>,
     pub(crate) encrypted_item_data: String,
     pub(crate) encryption_iv: String,
-    pub(crate) client_id: Option<String>,
     pub(crate) base_share_url: String,
 }
 
@@ -400,7 +384,6 @@ struct ShareItemAccessRow {
     item_id: String,
     vault_id: String,
     role: crate::db::enums::VaultRole,
-    version: i32,
 }
 
 #[derive(FromRow)]
@@ -504,7 +487,6 @@ pub(crate) struct Operation<'a> {
     pub(crate) user_id: &'a str,
     pub(crate) kind: OperationKind,
     pub(crate) fingerprint: [u8; 32],
-    pub(crate) client_id: Option<&'a str>,
 }
 
 /// Opens an Operation that has no decision yet, or answers with the one it has.
@@ -548,15 +530,12 @@ pub(crate) async fn finish_operation(
     decision: Decision,
 ) -> Result<OperationResolution, AppError> {
     retain_decision(&mut transaction, operation, &decision).await?;
-    insert_user_sync_event(
+    insert_sync_event(
         &mut transaction,
         SyncEventType::OperationResolved,
         operation.id,
-        SyncEntityType::Operation,
-        operation.user_id,
-        1,
-        operation.client_id,
         None,
+        operation.user_id,
     )
     .await?;
     let outcome = decision.into_outcome(operation.kind, operation.id)?;
@@ -649,7 +628,6 @@ pub(crate) async fn execute_item_operation(
     let transaction = begin_sync_event_transaction(pool)
         .await
         .map_err(|error| database_error(error, "Failed to start Item Operation"))?;
-    let client_id = effect.client_id().map(str::to_owned);
     let operation = Operation {
         id: &operation_id,
         user_id: &user_id,
@@ -661,7 +639,6 @@ pub(crate) async fn execute_item_operation(
             &raw_body,
             effect.precondition(),
         ),
-        client_id: client_id.as_deref(),
     };
     let mut transaction = match begin_operation(transaction, &operation).await? {
         Ok(transaction) => transaction,
@@ -716,7 +693,6 @@ pub(crate) async fn execute_create_share_operation(
             &input.raw_body,
             None,
         ),
-        client_id: input.client_id.as_deref(),
     };
     let mut transaction = match begin_operation(transaction, &operation).await? {
         Ok(transaction) => transaction,
@@ -748,7 +724,7 @@ async fn apply_create_share(
     input: &CreateShareOperationInput,
 ) -> Result<Decision, AppError> {
     let access = query_as::<_, ShareItemAccessRow>(
-        "SELECT i.id AS item_id, i.vault_id, vk.role::text AS role, i.version FROM item i INNER JOIN vault_key vk ON vk.vault_id = i.vault_id AND vk.user_id = $1 WHERE i.id = $2 LIMIT 1",
+        "SELECT i.id AS item_id, i.vault_id, vk.role::text AS role FROM item i INNER JOIN vault_key vk ON vk.vault_id = i.vault_id AND vk.user_id = $1 WHERE i.id = $2 LIMIT 1",
     )
     .bind(&input.user_id)
     .bind(&input.item_id)
@@ -800,12 +776,8 @@ async fn apply_create_share(
         transaction,
         SyncEventType::ItemUpdated,
         &access.item_id,
-        SyncEntityType::Item,
-        &access.vault_id,
+        Some(&access.vault_id),
         &input.user_id,
-        access.version,
-        input.client_id.as_deref(),
-        None,
     )
     .await?;
     Ok(Decision::Applied(json!({

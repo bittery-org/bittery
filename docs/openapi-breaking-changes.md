@@ -212,3 +212,9 @@ Every client reads through Sync and writes through Operations.
 - PATCH /api/v1/vaults/{vaultId} api removed without deprecation
 - GET /api/v1/vaults/{vaultId}/items api path removed without deprecation
 - GET /api/v1/vaults/{vaultId}/members api path removed without deprecation
+
+## What no Client reads
+
+- GET /api/v1/sync/changes removed the required property `events/items/id` from the response with the `200` status
+- GET /api/v1/sync/changes removed the required property `events/items/userId` from the response with the `200` status
+- GET /api/v1/sync/changes removed the required property `events/items/version` from the response with the `200` status

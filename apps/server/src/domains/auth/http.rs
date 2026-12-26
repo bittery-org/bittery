@@ -583,8 +583,7 @@ async fn change_name(
     request: AuthenticatedRequest,
     ApiMergePatch(input): ApiMergePatch<ChangeNameRequest>,
 ) -> Result<Json<SuccessResponse>, ApiError> {
-    let client_id = request.effective_client_id();
-    auth::change_name(&state, &request.session, &input.name, client_id.as_deref())
+    auth::change_name(&state, &request.session, &input.name)
         .await
         .notify_sync(&state)?;
     Ok(Json(SuccessResponse { success: true }))

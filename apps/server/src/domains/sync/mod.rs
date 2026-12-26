@@ -29,8 +29,7 @@ pub(crate) const SSE_EVENTS_PATH: &str = "/api/v1/sync/events";
 #[serde(deny_unknown_fields)]
 pub struct GetEventsSinceInput {
     pub since_id: Option<String>,
-    pub vault_ids: Option<Vec<String>>,
-    pub limit: Option<i32>,
+    pub limit: u16,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -112,7 +111,6 @@ pub enum BootstrapItemsResponse {
     },
 }
 
-pub(crate) const DEFAULT_EVENTS_LIMIT: i32 = 100;
 const DEFAULT_BOOTSTRAP_LIMIT: i32 = 500;
 pub(crate) const SYNC_STREAM_HEARTBEAT_INTERVAL_MS: u64 = 15_000;
 
@@ -133,18 +131,6 @@ pub(crate) async fn get_events_since(
 ) -> Result<GetEventsSinceResponse, AppError> {
     let since_id = input.since_id.as_deref();
     since_id.map_or(Ok(()), validate_sync_cursor)?;
-    if let Some(vault_ids) = &input.vault_ids {
-        if vault_ids.len() > 200 {
-            return Err(AppError::bad_request("Invalid params"));
-        }
-        for vault_id in vault_ids {
-            validate_resource_id(vault_id)?;
-        }
-    }
-    let limit = input.limit.unwrap_or(DEFAULT_EVENTS_LIMIT);
-    if !(1..=1000).contains(&limit) {
-        return Err(AppError::bad_request("Invalid params"));
-    }
     let mut read = begin_consistent_read(pool).await?;
     let history = load_sync_history(&mut read).await?;
     let since = match history.find(&mut read, since_id).await? {
@@ -163,39 +149,19 @@ pub(crate) async fn get_events_since(
             });
         }
     };
-    let user_vault_ids = fetch_user_vault_ids(&mut read, user_id).await?;
-    let target_vault_ids = match input.vault_ids {
-        Some(vault_ids) => vault_ids
-            .into_iter()
-            .filter(|vault_id| user_vault_ids.contains(vault_id))
-            .collect::<Vec<_>>(),
-        None => user_vault_ids,
-    };
-
-    let events =
-        fetch_visible_events_since(&mut read, user_id, &target_vault_ids, since.seq, limit).await?;
-    let count_has_more = events.rows.len() > limit as usize;
-    let has_more = events.has_more || count_has_more;
-    let result_events = if count_has_more {
-        events
-            .rows
-            .into_iter()
-            .take(limit as usize)
-            .collect::<Vec<_>>()
-    } else {
-        events.rows
-    };
-    let cursor = match result_events.last() {
+    let vault_ids = fetch_user_vault_ids(&mut read, user_id).await?;
+    let limit = usize::from(input.limit);
+    let mut events =
+        fetch_visible_events_since(&mut read, user_id, &vault_ids, since.seq, limit + 1).await?;
+    let has_more = events.len() > limit;
+    events.truncate(limit);
+    let cursor = match events.last() {
         Some(event) => history.cursor(event.seq, &event.id),
         None => history.cursor(since.seq, &since.event_id),
     };
-    let mapped_events = result_events
-        .into_iter()
-        .map(sync_event_dto)
-        .collect::<Result<Vec<_>, _>>()?;
 
     Ok(GetEventsSinceResponse {
-        events: mapped_events,
+        events: events.into_iter().map(sync_event_dto).collect(),
         cursor,
         has_more,
         requires_full_refresh: false,
@@ -357,29 +323,13 @@ pub(crate) fn generate_sync_connection_id() -> String {
     )
 }
 
-fn sync_event_dto(event: DbSyncEventRow) -> Result<SyncEventDto, AppError> {
-    let metadata = match event.metadata {
-        Some(value) => Some(
-            serde_json::from_str::<serde_json::Value>(&value).map_err(|e| {
-                tracing::error!(error = %e, "Failed to parse sync event metadata");
-                AppError::internal("Failed to parse sync event metadata")
-            })?,
-        ),
-        None => None,
-    };
-
-    Ok(SyncEventDto {
-        id: event.id,
+fn sync_event_dto(event: DbSyncEventRow) -> SyncEventDto {
+    SyncEventDto {
         event_type: event.event_type,
         entity_id: event.entity_id,
         entity_type: event.entity_type,
-        vault_id: event.vault_id,
-        version: event.version,
-        client_id: event.client_id,
-        user_id: event.user_id,
-        metadata,
         timestamp: timestamp_millis(event.created_at),
-    })
+    }
 }
 
 pub(crate) fn sse_json_event<T: Serialize>(

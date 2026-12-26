@@ -6,9 +6,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::{
-    db::events::{
-        begin_sync_event_transaction, generate_resource_id, hash_token, insert_audit_event,
-    },
+    db::events::{begin_sync_event_transaction, hash_token, insert_audit_event},
     domains::{
         sessions::control::{sign_out_devices, SignedOutBecause},
         vaults::departure::end_vault_access,
@@ -124,7 +122,6 @@ pub(crate) async fn delete_server_account(
     if outcome == AccountDeletionOutcome::Deleted {
         insert_audit_event(
             &mut *transaction,
-            &generate_resource_id("audit"),
             &authority.user_id,
             "account_deleted",
             "user",
@@ -145,7 +142,6 @@ pub(crate) async fn delete_server_account(
             &authority.user_id,
             &authority.user_id,
             &shared,
-            None,
         )
         .await
         .map_err(ApiError::from)?;
