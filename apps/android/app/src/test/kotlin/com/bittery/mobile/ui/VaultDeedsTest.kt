@@ -188,7 +188,7 @@ class VaultDeedsTest {
 	fun `whoever deletes a Vault reads what goes, also from the Trash`() =
 		runTest(UnconfinedTestDispatcher()) {
 			suspend fun said(items: Long, trashed: Long, vararg members: VaultMemberProjection) =
-				deeds(Server { RuntimeResponse.VaultItemsCounted(items = items, trashed = trashed) }).whatGoesWith("lena", vault(*members))
+				deeds(Server { RuntimeResponse.VaultItemsCounted(items = items, trashed = trashed) }).whatGoesWith("lena", vault(*members))?.words
 			fun word(text: Int, vararg parts: Any) = PlainWords.get(text, *parts)
 			assertEquals(word(R.string.vault_delete_empty) + ".", said(0, 0))
 			assertEquals(word(R.string.vault_delete_only_trash_one) + ".", said(0, 1))
@@ -197,5 +197,27 @@ class VaultDeedsTest {
 			assertEquals(word(R.string.vault_delete_one) + ".", said(1, 0))
 			assertEquals(word(R.string.vault_delete_for_all, word(R.string.vault_delete_many, 2), 2), said(2, 0, member("Lena"), member("Jonas")))
 			assertNull(deeds(Server { RuntimeErrorCode.StorageUnavailable }).whatGoesWith("lena", vault()))
+		}
+
+	@Test
+	fun `with more in a Vault by now the person is asked again`() =
+		runTest(UnconfinedTestDispatcher()) {
+			var isMore = true
+			val server = Server { request ->
+				when {
+					request is RuntimeRequest.CountVaultItems -> RuntimeResponse.VaultItemsCounted(items = 2, trashed = 3)
+					isMore -> RuntimeErrorCode.VaultHasChanged
+					else -> RuntimeResponse.VaultDeletionAccepted("operation", "1", "familie")
+				}
+			}
+			val deeds = deeds(server)
+			val goes = deeds.whatGoesWith("lena", vault())!!
+			val said = mutableListOf<String>()
+			deeds.delete("lena", vault(), goes, onRefused = { said += "again" }) { said += "gone" }
+			isMore = false
+			deeds.delete("lena", vault(), goes, onRefused = { said += "again" }) { said += "gone" }
+			assertEquals(listOf("again", "gone"), said)
+			val sent = server.requests.filterIsInstance<RuntimeRequest.DeleteVault>()
+			assertEquals(listOf(2L to 3L, 2L to 3L), sent.map { it.items to it.trashed })
 		}
 }

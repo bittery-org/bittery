@@ -1140,8 +1140,8 @@ describe("Runtime client requests", () => {
 				{ type: "vaultUpdateAccepted", ...accepted },
 			],
 			[
-				() => client.deleteVault(target),
-				{ type: "deleteVault", ...target },
+				() => client.deleteVault({ ...target, items: 2, trashed: 1 }),
+				{ type: "deleteVault", ...target, items: 2, trashed: 1 },
 				{ type: "vaultDeletionAccepted", ...accepted },
 			],
 		] as const) {

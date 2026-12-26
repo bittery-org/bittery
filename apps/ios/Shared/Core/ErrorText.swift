@@ -32,6 +32,7 @@ extension RuntimeErrorCode {
 		case .connectionRequired: .errorNoAnswer
 		case .vaultKeySuperseded: .errorVaultKeyReplaced
 		case .vaultMembersChanged: .errorVaultMembersChanged
+		case .vaultHasChanged: .errorVaultHasChanged
 		case .vaultKeyUnconfirmed: .errorVaultKeyUnconfirmed
 		case .travelModeOn: .errorTravelModeOn
 		}

@@ -639,8 +639,11 @@ impl Runtime {
             Request::DeleteVault {
                 account_id,
                 vault_id,
+                items,
+                trashed,
             } => {
-                self.accept_vault_deletion(account_id, vault_id, cancelled())
+                let confirmed = (items, trashed);
+                self.accept_vault_deletion(account_id, vault_id, confirmed, cancelled())
                     .await
             }
             Request::UpdateVault {

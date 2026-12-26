@@ -13,6 +13,16 @@ fn vaults(runtime: &Runtime, account_id: &AccountId) -> Vec<crate::VaultProjecti
     items.vaults
 }
 
+/// Confirms more than there is in any of these Vaults.
+fn delete(account_id: &AccountId, vault_id: &str) -> RuntimeRequest {
+    RuntimeRequest::DeleteVault {
+        account_id: account_id.clone(),
+        vault_id: vault_id.into(),
+        items: 9,
+        trashed: 9,
+    }
+}
+
 #[tokio::test]
 async fn rename_is_durably_accepted_without_publishing_unconfirmed_vault_authority() {
     let h = seeded(true).await;
@@ -99,10 +109,7 @@ async fn deletion_is_durable_offline_and_does_not_publish_unconfirmed_absence() 
     let response = h
         .runtime
         .request(
-            RuntimeRequest::DeleteVault {
-                account_id: h.account_id.clone(),
-                vault_id: crate::test_fixtures::TEST_VAULT_ID.into(),
-            },
+            delete(&h.account_id, crate::test_fixtures::TEST_VAULT_ID),
             RequestCancellation::new(),
         )
         .await
@@ -112,7 +119,7 @@ async fn deletion_is_durable_offline_and_does_not_publish_unconfirmed_absence() 
     };
     let operation = h.operation().unwrap();
     assert_eq!(operation.operation_id, operation_id);
-    assert_eq!(operation.request.body, b"{}");
+    assert_eq!(operation.request.body, br#"{"items":9,"trashed":9}"#);
     assert_eq!(
         operation.request.path,
         format!(
@@ -131,10 +138,7 @@ async fn pending_deletion_refuses_new_item_import_and_metadata_work_but_keeps_re
     let before = vaults(&h.runtime, &h.account_id);
     h.runtime
         .request(
-            RuntimeRequest::DeleteVault {
-                account_id: h.account_id.clone(),
-                vault_id: crate::test_fixtures::TEST_VAULT_ID.into(),
-            },
+            delete(&h.account_id, crate::test_fixtures::TEST_VAULT_ID),
             RequestCancellation::new(),
         )
         .await
@@ -158,10 +162,7 @@ async fn pending_deletion_refuses_new_item_import_and_metadata_work_but_keeps_re
             short_form: crate::VaultTextPatch::Unchanged,
             color: None,
         },
-        RuntimeRequest::DeleteVault {
-            account_id: h.account_id.clone(),
-            vault_id: crate::test_fixtures::TEST_VAULT_ID.into(),
-        },
+        delete(&h.account_id, crate::test_fixtures::TEST_VAULT_ID),
     ] {
         let error = h
             .runtime
@@ -190,10 +191,7 @@ async fn pending_deletion_refuses_existing_item_and_share_work_only_in_its_vault
     let item_id = "item-existing".to_owned();
     h.runtime
         .request(
-            RuntimeRequest::DeleteVault {
-                account_id: account_id.clone(),
-                vault_id: crate::test_fixtures::TEST_VAULT_ID.into(),
-            },
+            delete(&account_id, crate::test_fixtures::TEST_VAULT_ID),
             RequestCancellation::new(),
         )
         .await
@@ -280,13 +278,7 @@ async fn pending_deletion_refuses_existing_item_and_share_work_only_in_its_vault
 async fn pending_destination_deletion_refuses_move_and_preserves_source_writes() {
     let h = seeded_with_existing_item(true, false).await;
     h.runtime
-        .request(
-            RuntimeRequest::DeleteVault {
-                account_id: h.account_id.clone(),
-                vault_id: "vault-2".into(),
-            },
-            RequestCancellation::new(),
-        )
+        .request(delete(&h.account_id, "vault-2"), RequestCancellation::new())
         .await
         .unwrap();
     let error = h

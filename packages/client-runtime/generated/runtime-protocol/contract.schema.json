@@ -4803,6 +4803,11 @@
           "const": "VAULT_MEMBERS_CHANGED"
         },
         {
+          "description": "There is more in the Vault than the person has confirmed. It is not deleted.",
+          "type": "string",
+          "const": "VAULT_HAS_CHANGED"
+        },
+        {
           "description": "The Vault has a new key that this Device could not check. Nothing is sealed or shared under\nit until the person confirms it.",
           "type": "string",
           "const": "VAULT_KEY_UNCONFIRMED"
@@ -6969,10 +6974,21 @@
           ]
         },
         {
+          "description": "The numbers are those of `VaultItemsCounted` that the person has confirmed. With more in the Vault\nnothing is deleted, here or at the Server.",
           "type": "object",
           "properties": {
             "accountId": {
               "type": "string"
+            },
+            "items": {
+              "type": "integer",
+              "maximum": 4294967295,
+              "minimum": 0
+            },
+            "trashed": {
+              "type": "integer",
+              "maximum": 4294967295,
+              "minimum": 0
             },
             "type": {
               "type": "string",
@@ -6986,7 +7002,9 @@
           "required": [
             "type",
             "accountId",
-            "vaultId"
+            "vaultId",
+            "items",
+            "trashed"
           ]
         },
         {

@@ -49,15 +49,17 @@ export function DeleteVaultQuestion({
 	const what = goes && whatGoes(m, goes);
 	const isEmpty = goes?.items === 0 && goes.trashed === 0;
 	const run = async () => {
+		if (!goes) return;
 		setIsDeleting(true);
 		try {
 			await runtime.deleteVault({
 				vaultId: vault.id,
 				accountId: vault.accountId,
+				...goes,
 			});
 			onClose();
 			await navigate({ to: "/vaults" });
-			toast(m.vault_deleted({ vault: vault.name }));
+			toast(m.vault_will_be_deleted({ vault: vault.name }));
 		} catch (error) {
 			if (!isCancelled(error)) toast.error(errorText(error));
 		} finally {

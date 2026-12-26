@@ -12,6 +12,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -124,23 +125,25 @@ fun VaultHead(
 /** Nobody is asked before Core has counted what goes. */
 @Composable
 private fun DeleteQuestion(vault: VaultProjection, accountId: String, deeds: VaultDeeds, onDeleted: () -> Unit, onLeave: () -> Unit) {
-	var what by remember { mutableStateOf<String?>(null) }
-	LaunchedEffect(vault.vaultId) {
-		what = deeds.whatGoesWith(accountId, vault)
-		if (what == null) onLeave()
+	var goes by remember { mutableStateOf<VaultDeeds.Goes?>(null) }
+	var times by remember { mutableIntStateOf(0) }
+	LaunchedEffect(vault.vaultId, times) {
+		goes = deeds.whatGoesWith(accountId, vault)
+		if (goes == null) onLeave()
 	}
+	val shown = goes ?: return
 	Question(
 		stringResource(R.string.vault_delete_title, vault.name),
 		stringResource(R.string.vault_delete),
 		onConfirm = {
-			deeds.delete(accountId, vault) {
+			deeds.delete(accountId, vault, shown, onRefused = { times++ }) {
 				onLeave()
 				onDeleted()
 			}
 		},
 		onLeave,
 		cancel = stringResource(R.string.cancel),
-		text = (what ?: return) + " " + stringResource(R.string.cannot_be_undone),
+		text = shown.words + " " + stringResource(R.string.cannot_be_undone),
 		isDangerous = true,
 		busy = if (deeds.isBusy(vault.vaultId)) stringResource(R.string.vault_deleting) else null,
 	)

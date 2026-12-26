@@ -823,14 +823,9 @@ impl ServerState {
                     "vault_updated"
                 }),
             ),
-            ("POST", ["vaults", vault_id, "deletions"]) => (
-                "delete_vault",
-                self.change_vault(vault_id, |state, index| {
-                    let vault = state.vaults.remove(index);
-                    state.items.retain(|item| item.vault_id != vault.id);
-                    "vault_deleted"
-                }),
-            ),
+            ("POST", ["vaults", vault_id, "deletions"]) => {
+                ("delete_vault", self.delete_vault(vault_id, &body))
+            }
             ("PATCH", ["items", item_id, "favorite"]) => {
                 ("set_item_favorite", self.star(item_id, &body))
             }
@@ -897,6 +892,20 @@ impl ServerState {
         }
     }
 
+    fn delete_vault(&mut self, vault_id: &str, body: &Value) -> Value {
+        let inside = self.items.iter().filter(|item| item.vault_id == vault_id);
+        let (trashed, items): (Vec<_>, Vec<_>) = inside.partition(|item| item.deleted_at.is_some());
+        let has_more = |now: usize, confirmed: &str| now as u64 > body[confirmed].as_u64().unwrap();
+        if has_more(items.len(), "items") || has_more(trashed.len(), "trashed") {
+            return rejected("vault_has_changed");
+        }
+        self.change_vault(vault_id, |state, index| {
+            let vault = state.vaults.remove(index);
+            state.items.retain(|item| item.vault_id != vault.id);
+            "vault_deleted"
+        })
+    }
+
     fn import(&mut self, vault_id: &str, body: &Value) -> Value {
         let items = body["items"].as_array().unwrap();
         assert!(items.len() <= MAX_IMPORT);
@@ -914,9 +923,7 @@ impl ServerState {
         }
         // No event names the Items.
         if !items.is_empty() {
-            self.event("vault_updated", "vault", vault_id, Some(vault_id));
-            let event = self.events.last_mut().unwrap();
-            event["metadata"] = json!({ "reason": "bulk_import", "importedCount": items.len() });
+            self.event("items_imported", "vault", vault_id, Some(vault_id));
         }
         json!({ "status": "applied", "vaultId": vault_id, "importedCount": items.len() })
     }

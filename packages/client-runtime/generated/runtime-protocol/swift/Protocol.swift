@@ -1432,6 +1432,7 @@ enum RuntimeErrorCode: String, Decodable, Hashable, Sendable {
 	case serverClosed = "SERVER_CLOSED"
 	case vaultKeySuperseded = "VAULT_KEY_SUPERSEDED"
 	case vaultMembersChanged = "VAULT_MEMBERS_CHANGED"
+	case vaultHasChanged = "VAULT_HAS_CHANGED"
 	case vaultKeyUnconfirmed = "VAULT_KEY_UNCONFIRMED"
 	case travelModeOn = "TRAVEL_MODE_ON"
 }
@@ -1553,7 +1554,7 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 	case lock(accountId: String)
 	case removeAccount(accountId: String)
 	case deleteAccount(accountId: String, confirmEmail: String, masterPassword: String)
-	case deleteVault(accountId: String, vaultId: String)
+	case deleteVault(accountId: String, items: Int, trashed: Int, vaultId: String)
 	case updateVault(accountId: String, color: VaultColor? = nil, icon: VaultTextPatch, name: String?, shortForm: VaultTextPatch? = nil, vaultId: String)
 	case createVault(accountId: String, color: VaultColor? = nil, icon: String, name: String, shortForm: String? = nil, vaultType: CreateVaultType)
 	case createItem(accountId: String, draft: EditableItemDraft, vaultId: String)
@@ -1904,9 +1905,11 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 			try fields.encode(accountId, forKey: .accountId)
 			try fields.encode(confirmEmail, forKey: .confirmEmail)
 			try fields.encode(masterPassword, forKey: .masterPassword)
-		case let .deleteVault(accountId, vaultId):
+		case let .deleteVault(accountId, items, trashed, vaultId):
 			try fields.encode("deleteVault", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
+			try fields.encode(items, forKey: .items)
+			try fields.encode(trashed, forKey: .trashed)
 			try fields.encode(vaultId, forKey: .vaultId)
 		case let .updateVault(accountId, color, icon, name, shortForm, vaultId):
 			try fields.encode("updateVault", forKey: .type)
@@ -2136,7 +2139,7 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 	}
 
 	private enum CodingKeys: String, CodingKey {
-		case `guard`, acceptedUnreadable, accountId, accountIds, address, allowed, attachmentId, belongs, caller, category, change, code, color, confirmEmail, content, contentType, currentMasterPassword, deviceName, draft, email, enabled, favorite, fileSize, icon, image, insecureTransportConfirmed, invitationId, isForeign, isHandled, isOn, itemId, keep, keyId, kind, kit, language, lastCharacters, link, linkId, linkToken, lockAccount, masterPassword, name, newEmail, newMasterPassword, operationId, passkey, password, periodMs, place, promptMessage, query, recipe, recoveryKey, removedPasskeys, role, rpId, secretKey, serverUrl, sessionId, shortForm, sourceGuard, sourceItemId, stayingVaultIds, step, targetVaultId, teamId, text, timeoutMs, title, type, userId, userIds, userName, vaultId, vaultIds, vaultType, vaults, waitsFor, wanted, written
+		case `guard`, acceptedUnreadable, accountId, accountIds, address, allowed, attachmentId, belongs, caller, category, change, code, color, confirmEmail, content, contentType, currentMasterPassword, deviceName, draft, email, enabled, favorite, fileSize, icon, image, insecureTransportConfirmed, invitationId, isForeign, isHandled, isOn, itemId, items, keep, keyId, kind, kit, language, lastCharacters, link, linkId, linkToken, lockAccount, masterPassword, name, newEmail, newMasterPassword, operationId, passkey, password, periodMs, place, promptMessage, query, recipe, recoveryKey, removedPasskeys, role, rpId, secretKey, serverUrl, sessionId, shortForm, sourceGuard, sourceItemId, stayingVaultIds, step, targetVaultId, teamId, text, timeoutMs, title, trashed, type, userId, userIds, userName, vaultId, vaultIds, vaultType, vaults, waitsFor, wanted, written
 	}
 }
 

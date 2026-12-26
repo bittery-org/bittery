@@ -183,6 +183,8 @@ pub(super) async fn accept(
         RuntimeRequest::DeleteVault {
             account_id: account.clone(),
             vault_id: vault_id.clone(),
+            items: accepted.len() as u32,
+            trashed: 0,
         },
     )
     .await?

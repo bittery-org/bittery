@@ -601,9 +601,15 @@ pub enum RuntimeRequest {
     },
     /// Irreversibly removes every Runtime-owned Account and Device record.
     Wipe,
+    /// The numbers are those of `VaultItemsCounted` that the person has confirmed. With more in the Vault
+    /// nothing is deleted, here or at the Server.
     DeleteVault {
         account_id: AccountId,
         vault_id: String,
+        #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
+        items: u32,
+        #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
+        trashed: u32,
     },
     UpdateVault {
         account_id: AccountId,
@@ -3747,6 +3753,8 @@ pub enum RuntimeErrorCode {
     VaultKeySuperseded,
     /// Somebody is in the Vault who was not in the list when the person started. Its key stays.
     VaultMembersChanged,
+    /// There is more in the Vault than the person has confirmed. It is not deleted.
+    VaultHasChanged,
     /// The Vault has a new key that this Device could not check. Nothing is sealed or shared under
     /// it until the person confirms it.
     VaultKeyUnconfirmed,

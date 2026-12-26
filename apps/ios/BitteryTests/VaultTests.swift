@@ -54,6 +54,16 @@ struct VaultTests {
 		#expect(words(0, 1) == "vault_delete_only_trash_one" && words(0, 3) == "vault_delete_only_trash" && words(2, 3) == "vault_delete_with_trash")
 	}
 
+	@Test func onlyWhatThePersonHasReadIsDeleted() async {
+		let core = VaultCore([.failed(RuntimeError(code: .vaultHasChanged, message: ""))])
+		let deeds = deeds(core)
+		#expect(await !deeds.delete(vault(), VaultDeeds.Goes(items: 2, trashed: 3)))
+		#expect(await deeds.delete(vault(), VaultDeeds.Goes(items: 4, trashed: 3)))
+		#expect(await core.requests == [
+			.deleteVault(accountId: "lena", items: 2, trashed: 3, vaultId: "haus"), .deleteVault(accountId: "lena", items: 4, trashed: 3, vaultId: "haus")
+		])
+	}
+
 	@Test func onlyWhatSomebodyHasChangedIsSent() async {
 		let core = VaultCore()
 		var look = VaultLook(vault())

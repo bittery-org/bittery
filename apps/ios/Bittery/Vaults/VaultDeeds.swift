@@ -166,8 +166,11 @@ final class VaultDeeds {
 		return nil
 	}
 
-	func delete(_ vault: VaultProjection) async -> Bool {
-		await done(vault.vaultId, .deleteVault(accountId: accountId, vaultId: vault.vaultId)) { messages.say(.vaultDeleted(vault: vault.name)) }
+	/// Only what the person has read goes. It is noted here. The Server may only hear of it later, and can still refuse.
+	func delete(_ vault: VaultProjection, _ goes: Goes) async -> Bool {
+		await done(vault.vaultId, .deleteVault(accountId: accountId, items: goes.items, trashed: goes.trashed, vaultId: vault.vaultId)) {
+			messages.say(.vaultWillBeDeleted(vault: vault.name))
+		}
 	}
 
 	private func done(_ id: String, _ request: RuntimeRequest, _ then: () -> Void) async -> Bool {

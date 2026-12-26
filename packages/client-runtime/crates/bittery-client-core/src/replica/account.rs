@@ -501,6 +501,38 @@ impl AccountState {
         operation.vault_ids().iter().any(|id| !self.stays(id))
     }
 
+    /// How many Items are in a Vault, and how many of it lie in the Trash. Also what waits to be sent and what
+    /// does not open here.
+    pub(crate) fn count_content(&self, vault_id: &str) -> (u32, u32) {
+        // The last change of an Item says where it is.
+        let mut changes: Vec<_> = self.waiting().collect();
+        changes.sort_by_key(|change| change.position);
+        let changes: BTreeMap<_, _> = changes
+            .into_iter()
+            .filter(|change| change.overlay.is_some())
+            .filter_map(|change| Some((change.target.item_id()?, change)))
+            .collect();
+        let settled = self.items.values().filter(|item| item.vault_id == vault_id);
+        let settled = settled
+            .filter(|item| !changes.contains_key(item.id.as_str()))
+            .map(|item| item.deleted_at.is_some());
+        let changed = changes.values().filter(|it| it.vault_id() == vault_id);
+        let changed = changed.filter_map(|change| {
+            let overlay = change.overlay.as_ref()?;
+            (!overlay.permanently_deleted).then_some(overlay.deleted_at.is_some())
+        });
+        let imports = self.waiting().filter(|it| it.vault_id() == vault_id);
+        let imported: u32 = imports
+            .filter_map(|it| it.imported_count().map(u32::from))
+            .sum();
+        let (trashed, items): (Vec<_>, Vec<_>) =
+            settled.chain(changed).partition(|is_trashed| *is_trashed);
+        (
+            u32::try_from(items.len()).unwrap_or(u32::MAX) + imported,
+            u32::try_from(trashed.len()).unwrap_or(u32::MAX),
+        )
+    }
+
     pub(crate) fn require_vault_accepting_work(&self, vault_id: &str) -> Result<(), RuntimeError> {
         if self.waiting().any(|operation| {
             operation.kind == super::OperationKind::DeleteVault && operation.vault_id() == vault_id

@@ -523,8 +523,7 @@ fn changes_the_policy(event: &crate::server_contract::SyncEventResponse) -> bool
 
 /// An Import is one change of its Vault, and no event names its Items.
 fn is_import(event: &crate::server_contract::SyncEventResponse) -> bool {
-    let metadata = event.metadata.as_ref();
-    metadata.is_some_and(|metadata| metadata["reason"] == "bulk_import")
+    event.r#type == SyncEventType::ItemsImported
 }
 
 /// Whether anything about a Vault itself changed, such as its name, its key or who is in it.

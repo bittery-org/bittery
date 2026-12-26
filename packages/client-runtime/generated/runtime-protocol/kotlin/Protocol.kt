@@ -1635,6 +1635,8 @@ enum class RuntimeErrorCode {
 	VaultKeySuperseded,
 	@SerialName("VAULT_MEMBERS_CHANGED")
 	VaultMembersChanged,
+	@SerialName("VAULT_HAS_CHANGED")
+	VaultHasChanged,
 	@SerialName("VAULT_KEY_UNCONFIRMED")
 	VaultKeyUnconfirmed,
 	@SerialName("TRAVEL_MODE_ON")
@@ -2370,6 +2372,8 @@ sealed interface RuntimeRequest {
 	@SerialName("deleteVault")
 	data class DeleteVault(
 		val accountId: String,
+		val items: Long,
+		val trashed: Long,
 		val vaultId: String,
 	) : RuntimeRequest {
 		override fun toString() = "DeleteVault"

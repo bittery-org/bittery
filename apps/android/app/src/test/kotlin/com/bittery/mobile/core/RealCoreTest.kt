@@ -297,7 +297,7 @@ class RealCoreTest {
 		val given = core.answer(RuntimeRequest.GiveAccess(accountId, listOf("nobody"), listOf(VaultAccess(VaultRole.Member, vaultId)))) as RuntimeResponse.AccessGiven
 		assertEquals(RuntimeErrorCode.AuthorityMissing, given.results.single().refused)
 		core.answer(RuntimeRequest.ConvertVaultType(accountId, vaultId, CreateVaultType.Personal))
-		core.answer(RuntimeRequest.DeleteVault(accountId, vaultId))
+		core.answer(RuntimeRequest.DeleteVault(accountId, items = 0, trashed = 0, vaultId = vaultId))
 		core.observe(ObservationRequest.ItemPlaces(accountId)).first { places -> places != null && places.places.vaults.none { it.vaultId == vaultId } }
 	}
 

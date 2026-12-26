@@ -656,19 +656,16 @@ test("Vault mutation bindings keep patches closed and carry no picture", () => {
 		}),
 		false,
 	);
-	assert.equal(validateRuntimeRequest({ ...scope, type: "deleteVault" }), true);
-	assert.equal(
-		validateRuntimeRequest({
-			...scope,
-			type: "deleteVault",
-			sessionToken: "token",
-		}),
-		false,
-	);
-	assert.equal(
-		validateRuntimeRequest({ vaultId: "vault-1", type: "deleteVault" }),
-		false,
-	);
+	const deletion = { ...scope, type: "deleteVault", items: 2, trashed: 0 };
+	assert.equal(validateRuntimeRequest(deletion), true);
+	const { items: _items, ...unconfirmed } = deletion;
+	const { accountId: _accountId, ...ofNobody } = deletion;
+	for (const refused of [
+		{ ...deletion, sessionToken: "token" },
+		unconfirmed,
+		ofNobody,
+	])
+		assert.equal(validateRuntimeRequest(refused), false);
 	for (const type of ["vaultUpdateAccepted", "vaultDeletionAccepted"]) {
 		assert.equal(
 			validateRuntimeOutcome({

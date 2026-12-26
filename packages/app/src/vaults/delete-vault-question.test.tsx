@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { cleanup, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { openAccounts, vault } from "../testing/open-account";
 
 const { DeleteVaultQuestion } = await import("./delete-vault-question");
@@ -45,6 +45,12 @@ test("the question names everything that goes, also what lies in the Trash", asy
 		expect(screen.getByTestId("delete-vault-question").textContent).toContain(
 			said,
 		);
+		// Only what the person has read goes.
+		fireEvent.click(screen.getByTestId("delete-vault-confirm"));
+		await account.settled();
+		expect(account.sent("deleteVault")).toMatchObject([
+			{ accountId: "mine", vaultId: "Home", items, trashed },
+		]);
 		cleanup();
 		await account.runtime.close();
 	}
