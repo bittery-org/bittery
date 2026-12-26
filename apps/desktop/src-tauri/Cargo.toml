@@ -91,7 +91,7 @@ tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"
 # Windows Hello, in the versions that Tauri brings along.
-windows = { version = "0.61", features = [
+windows = { version = "0.62", features = [
 	"Foundation",
 	"Security_Credentials_UI",
 	"Win32_Foundation",
