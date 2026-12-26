@@ -1,3 +1,4 @@
+import { transportErrorCode } from "@bittery/client-runtime/client";
 import {
 	errorText,
 	isCancelled,
@@ -10,18 +11,21 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useEffectEvent, useState } from "react";
 import { useToast } from "../frame/messages";
 import { useItems } from "../items/items-provider";
+import { peopleCount } from "./people";
 
 /** Asks before a Vault is gone for everybody, with everything in it. */
 export function DeleteVaultQuestion({
 	vault,
-	people,
 	isOpen,
+	wasRefused = false,
+	onAccepted,
 	onClose,
 }: {
 	vault: RuntimeVaultOption;
-	/** How many see it, if the Server says so. */
-	people: number;
 	isOpen: boolean;
+	/** The Server has refused it once, because more was in the Vault by then. */
+	wasRefused?: boolean;
+	onAccepted?: () => void;
 	onClose: () => void;
 }) {
 	const { m } = useI18n();
@@ -30,6 +34,8 @@ export function DeleteVaultQuestion({
 	const navigate = useNavigate();
 	const [isDeleting, setIsDeleting] = useState(false);
 	const [goes, setGoes] = useState<{ items: number; trashed: number }>();
+	const [hasMore, setHasMore] = useState(false);
+	const people = peopleCount(vault);
 	const failed = useEffectEvent((error: unknown) => {
 		if (!isCancelled(error)) toast.error(errorText(error));
 		onClose();
@@ -49,7 +55,10 @@ export function DeleteVaultQuestion({
 		};
 	}, [runtime, accountId, vaultId, isOpen, isDeleting, shown]);
 	// The next time nobody sees a number from before.
-	if (!isOpen && goes) setGoes(undefined);
+	if (!isOpen && goes) {
+		setGoes(undefined);
+		setHasMore(false);
+	}
 	const what = goes && whatGoes(m, goes);
 	const isEmpty = goes?.items === 0 && goes.trashed === 0;
 	const run = async () => {
@@ -61,12 +70,15 @@ export function DeleteVaultQuestion({
 				accountId: vault.accountId,
 				...goes,
 			});
+			onAccepted?.();
 			onClose();
 			await navigate({ to: "/vaults" });
 			// It is noted here. The Server may only hear of it later, and can still refuse.
 			toast(m.vault_will_be_deleted({ vault: vault.name }));
 		} catch (error) {
-			if (!isCancelled(error)) toast.error(errorText(error));
+			// The question counts again by itself.
+			if (transportErrorCode(error) === "VAULT_HAS_CHANGED") setHasMore(true);
+			else if (!isCancelled(error)) toast.error(errorText(error));
 		} finally {
 			setIsDeleting(false);
 		}
@@ -77,11 +89,14 @@ export function DeleteVaultQuestion({
 			onOpenChange={(open) => !open && onClose()}
 			title={m.vault_delete_title({ vault: vault.name })}
 			description={[
+				(hasMore || wasRefused) && m.error_vault_has_changed(),
 				people > 1 && !isEmpty
 					? m.vault_delete_for_all({ what: what ?? "", count: people })
 					: `${what}.`,
 				m.cannot_be_undone(),
-			].join(" ")}
+			]
+				.filter(Boolean)
+				.join(" ")}
 			cancelLabel={m.cancel()}
 			confirmLabel={m.vault_delete()}
 			isDangerous

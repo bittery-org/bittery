@@ -215,7 +215,6 @@ export function VaultHead({
 			/>
 			<DeleteVaultQuestion
 				vault={vault}
-				people={people}
 				isOpen={layer === "delete"}
 				onClose={close}
 			/>

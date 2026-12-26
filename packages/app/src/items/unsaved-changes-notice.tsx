@@ -1,5 +1,6 @@
 import {
 	type RuntimeListItem,
+	type RuntimeVaultOption,
 	unsavedChangeText,
 	unsavedReason,
 } from "@bittery/client-runtime/presentation";
@@ -161,7 +162,7 @@ function UnsavedChanges({ wasLeft }: { wasLeft?: boolean }) {
 				key={change.operationId}
 				accountId={accountId}
 				change={change}
-				vaultName={vaultById.get(change.vaultId)?.name}
+				vault={vaultById.get(change.vaultId)}
 				asked={items.find(
 					({ ownVersion }) => ownVersion?.operationId === change.operationId,
 				)}
@@ -199,12 +200,12 @@ const SHOWN_NAMES = 3;
 function UnsavedChangeRow({
 	accountId,
 	change,
-	vaultName,
+	vault,
 	asked,
 }: {
 	accountId: string;
 	change: UnsavedChange;
-	vaultName: string | undefined;
+	vault: RuntimeVaultOption | undefined;
 	/** The Item for which the person has to say which version counts. */
 	asked: RuntimeListItem | undefined;
 }) {
@@ -212,7 +213,7 @@ function UnsavedChangeRow({
 	const count = change.items.length;
 	const isAboutVault = count === 0;
 	const names = isAboutVault
-		? [vaultName]
+		? [vault?.name]
 		: change.items.map(({ title }) => title);
 	const known = names.filter((name) => name != null);
 	const more = known.length - SHOWN_NAMES;
@@ -244,6 +245,9 @@ function UnsavedChangeRow({
 					accountId={accountId}
 					operationId={change.operationId}
 					hasContent={change.hasContent}
+					fuller={
+						change.rejectionCode === "vault_has_changed" ? vault : undefined
+					}
 				/>
 			)}
 		</li>
