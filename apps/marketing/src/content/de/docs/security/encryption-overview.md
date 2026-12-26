@@ -47,20 +47,13 @@ Das **Secure Remote Password**-Verfahren prüft die Anmeldung, ohne dass dein Ge
 
 Der SRP-Prüfwert allein öffnet keinen Tresor. Die Nachweise schützen den Austausch bei der Anmeldung. Sie setzen voraus, dass dein Gerät die unveränderte App ausführt.
 
-## Kein zweiter Faktor beim Anmelden
+## Noch keine Zwei-Faktor-Anmeldung
 
-Bittery hat keine Zwei-Faktor-Anmeldung (2FA). Beim Anmelden fragt es weder nach einem Einmalcode noch nach einem Passkey oder einem Sicherheitsschlüssel. Die Einmalcodes und Passkeys, die du in Bittery speicherst, sind für andere Websites. Bei Bittery selbst kannst du dich damit nicht anmelden.
+Eine Zwei-Faktor-Anmeldung (2FA) hat Bittery noch nicht. Sie kommt später. Die Einmalcodes und Passkeys, die du in Bittery speicherst, sind für andere Websites. Bei Bittery selbst kannst du dich damit nicht anmelden.
 
-Auf einem neuen Gerät brauchst du dein Master-Passwort und deinen Secret Key. Der Secret Key ist zufällig und praktisch nicht zu erraten. Ein gestohlenes oder erratenes Master-Passwort allein reicht dort also nicht.
+Auf einem neuen Gerät brauchst du dein Master-Passwort und deinen Secret Key. Ein gestohlenes oder erratenes Master-Passwort allein reicht dort nicht.
 
-Um die Anmeldung zu erreichen, braucht man außerdem die [ganze Serveradresse](/de/docs/self-hosting/address) mit dem geheimen Teil hinter dem `#`. Das hält Fremde fern, ist aber kein zweiter Faktor. Alle auf deinem Server verwenden dieselbe Adresse, und der Browser speichert sie im Verlauf.
-
-### Was das nicht abdeckt
-
-- **Jemand hat dein Master-Passwort und deinen Secret Key**, zum Beispiel weil du beides auf einer gefälschten Seite eingegeben hast. Eine weitere Abfrage, die dann noch schützt, gibt es nicht.
-- **Jemand hat ein Gerät, auf dem du angemeldet bist.** Der Secret Key ist dort gespeichert. Es fehlt nur noch dein Master-Passwort oder, wenn du es eingeschaltet hast, zum Beispiel deine PIN bei Windows Hello. Ist Bittery gerade entsperrt, fehlt gar nichts mehr.
-- **Jemand kontrolliert dein Gerät**, etwa mit Schadsoftware. Dann kann die Person dein Master-Passwort beim Tippen mitlesen und sehen, was du in Bittery öffnest.
-- **Jemand hat dein Notfall-Kit und kann deine E-Mails lesen.** Mit dem Recovery Key und einem Code per E-Mail lässt sich ein neues Master-Passwort festlegen. Dein bisheriges braucht man dafür nicht.
+Bewahre dein Notfall-Kit gut auf. Wer es hat und deine E-Mails lesen kann, kommt auch ohne dein Master-Passwort in dein Konto.
 
 ## Vorgaben für die Schlüsselableitung
 

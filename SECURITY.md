@@ -184,18 +184,11 @@ Bittery uses the **Secure Remote Password (SRP-6a)** protocol ([RFC 5054](https:
 
 At no point does the server see the password or the Auth Key. The verifier only lets somebody test guesses, and each guess needs the right Secret Key as well.
 
-### No Second Factor
+### No Second Factor Yet
 
-Bittery has no two-factor authentication. A sign-in never asks for a one-time code, a passkey or a security key. The one-time codes and passkeys in a vault are for other websites, and nobody can sign in to Bittery with them.
+Bittery has no two-factor authentication yet. It is planned for later. Until then a sign-in never asks for a one-time code, a passkey or a security key. The one-time codes and passkeys in a vault are for other websites, and nobody can sign in to Bittery with them.
 
-On a new device a sign-in needs the master password and the Secret Key, so a stolen or guessed password alone is not enough there. The [secret part of the address](#who-reaches-the-server) has to be known as well, but it is the same for everybody on the server and no second factor.
-
-This does not stop somebody who:
-
-- **has both**, for example from a fake page that asked for them
-- **has a device that is signed in**, because the Secret Key is stored there. Your master password or, where it is on, the biometric unlock of the system is all that is missing, and nothing is while Bittery is unlocked
-- **controls your device**, and can record what you type and see what you open
-- **has your Emergency Kit and can read your email**. [A recovery](#recovery-key) sets a new master password without the old one
+On a new device a sign-in needs the master password and the Secret Key, so a stolen or guessed password alone is not enough there. Somebody who has both gets in. So does somebody who has your Emergency Kit and can read your email, because [a recovery](#recovery-key) sets a new master password without the old one.
 
 ### Login KDF Policy and Pinning
 
