@@ -180,7 +180,7 @@ export function RecipeFields({
 					hasLines ? "contents" : "flex flex-wrap items-center gap-x-5 gap-y-2"
 				}
 			>
-				<div className={line || "mr-auto"}>
+				<div className={line || "contents"}>
 					<Segmented
 						label={m.form_password_kind()}
 						value={recipe.type}
@@ -189,6 +189,7 @@ export function RecipeFields({
 							{ value: "characters", label: m.form_password_characters() },
 							{ value: "words", label: m.form_password_words() },
 						]}
+						className="mr-auto"
 					/>
 				</div>
 				{recipe.type === "words" ? (
