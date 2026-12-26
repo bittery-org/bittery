@@ -8,21 +8,25 @@ import {
 	Spinner,
 } from "@bittery/ui";
 import { IconCheck, IconCircleAlert, IconMail } from "@bittery/ui/icons";
+import { useLeave } from "../frame/leaving";
 import { useToast } from "../frame/messages";
 import type { Item } from "../items/items-provider";
-import { type CreatedLink, useCreatedLinks } from "./created-link";
+import { type CreatedShare, isOutdated, useCreatedLinks } from "./created-link";
 
 /** One link for each person. They stand here once, and each of them goes to somebody else. */
 export function CreatedLinksList({
 	item,
-	links,
+	share,
 }: {
 	item: Item;
-	links: readonly CreatedLink[];
+	share: CreatedShare;
 }) {
 	const { m } = useI18n();
 	const toast = useToast();
-	const { markCopied, retry } = useCreatedLinks();
+	const leave = useLeave();
+	const { markCopied, retry, shareAnew } = useCreatedLinks();
+	const { links } = share;
+	const isMaking = links.some(({ made, problem }) => !made && !problem);
 	const made = links.flatMap(({ email, made }) =>
 		made && email ? [{ email, url: made.url }] : [],
 	);
@@ -58,7 +62,7 @@ export function CreatedLinksList({
 					size="big"
 					data-first-focus=""
 					data-testid="share-copy-all-button"
-					disabled={links.some(({ made, problem }) => !made && !problem)}
+					disabled={isMaking}
 					onClick={() =>
 						void copy(
 							made,
@@ -121,9 +125,18 @@ export function CreatedLinksList({
 										{m.share_copy()}
 									</CopyButton>
 								) : problem ? (
-									<Button onClick={() => void retry(item, email)}>
-										{m.share_again()}
-									</Button>
+									isOutdated(share, item) ? (
+										<Button
+											disabled={isMaking}
+											onClick={() => leave(() => shareAnew(item))}
+										>
+											{m.share_anew()}
+										</Button>
+									) : (
+										<Button onClick={() => void retry(item, email)}>
+											{m.share_again()}
+										</Button>
+									)
 								) : (
 									<span
 										role="status"

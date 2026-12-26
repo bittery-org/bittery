@@ -1635,6 +1635,7 @@
 	"share_copy_all": "Copy addresses and links",
 	"share_copy_for": "Copy the link for {email}",
 	"share_again": "Try again",
+	"share_anew": "Share new version",
 	"share_says_people": "Only the one person can open each link, with a code from an email.",
 	"share_says_end_many": "They end {moment}.",
 	"share_says_once_each": "Each opens only once.",

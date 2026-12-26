@@ -71,6 +71,11 @@ export interface CreatedShare {
 	links: readonly CreatedLink[];
 }
 
+/** Whether the Item says something else since. A link that is made now would have that in it. */
+export const isOutdated = ({ item: shared }: CreatedShare, item: Item) =>
+	shared.projection.editGuard?.contentId !==
+	item.projection.editGuard?.contentId;
+
 /** The form for one Item, and the links that came of it. */
 interface Sharing {
 	draft: ShareDraft;
@@ -91,8 +96,10 @@ interface CreatedLinks {
 		terms: ShareTerms,
 		emails: readonly string[] | null,
 	) => Promise<void>;
-	/** Tries the one that did not work again. */
+	/** Tries the one that did not work again, as long as the Item is still as the preview shows it. */
 	retry: (item: Item, email: string) => Promise<void>;
+	/** Back to the form, for everybody who has no link yet. */
+	shareAnew: (item: Item) => void;
 	markCopied: (item: Item, emails: readonly (string | null)[]) => void;
 }
 
@@ -242,7 +249,7 @@ export function CreatedLinkProvider({ children }: { children: ReactNode }) {
 		},
 		retry: async (item, email) => {
 			const { share } = nowOf(item);
-			if (!share) return;
+			if (!share || isOutdated(share, item)) return;
 			changeLinks(item, [email], { problem: undefined });
 			try {
 				const { isFinal: _, ...result } = await attempt(
@@ -254,6 +261,12 @@ export function CreatedLinkProvider({ children }: { children: ReactNode }) {
 			} catch {
 				// The Account is gone, and the links with it.
 			}
+		},
+		shareAnew: (item) => {
+			const { draft, share } = nowOf(item);
+			const left = share?.links.filter(({ made }) => !made) ?? [];
+			const addresses = left.flatMap(({ email }) => email ?? []);
+			change(item, { draft: { ...draft, addresses }, share: undefined });
 		},
 		markCopied: (item, emails) => changeLinks(item, emails, { isCopied: true }),
 	};

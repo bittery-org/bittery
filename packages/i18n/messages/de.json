@@ -1635,6 +1635,7 @@
 	"share_copy_all": "Adressen und Links kopieren",
 	"share_copy_for": "Link für {email} kopieren",
 	"share_again": "Noch einmal",
+	"share_anew": "Neuen Stand teilen",
 	"share_says_people": "Jeden Link kann nur die eine Person öffnen, mit einem Code aus einer E‑Mail.",
 	"share_says_end_many": "Sie enden {moment}.",
 	"share_says_once_each": "Jeder geht nur einmal auf.",
