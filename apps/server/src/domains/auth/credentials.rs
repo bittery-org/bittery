@@ -21,8 +21,7 @@ use crate::{
             service::VerifiedSession,
         },
         vaults::{
-            announce_changed_member, key::validate_encrypted_vault_key,
-            rotation::abandon_open_plans,
+            announce_changed_member, key::validate_own_vault_key, rotation::abandon_open_plans,
         },
     },
     error::AppError,
@@ -298,7 +297,7 @@ pub(super) fn validate_encrypted_vault_keys(
 ) -> Result<(), AppError> {
     for entry in encrypted_vault_keys {
         validate_resource_id(&entry.vault_id)?;
-        validate_encrypted_vault_key(&entry.encrypted_vault_key)?;
+        validate_own_vault_key(&entry.encrypted_vault_key)?;
     }
     Ok(())
 }
@@ -469,7 +468,7 @@ pub(super) async fn apply_encrypted_vault_key_updates(
 ) -> Result<(), AppError> {
     abandon_open_plans(transaction, user_id).await?;
     for vault_key in encrypted_vault_keys {
-        validate_encrypted_vault_key(&vault_key.encrypted_vault_key)?;
+        validate_own_vault_key(&vault_key.encrypted_vault_key)?;
     }
     let covered: Vec<&str> = encrypted_vault_keys
         .iter()

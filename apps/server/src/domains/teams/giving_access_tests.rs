@@ -8,7 +8,8 @@ use crate::{
     jobs::sql::cleanup_expired_invitations,
     test_support::{
         assign_user_to_team, authenticated_json_headers, overtaken_by, seed_team, seed_user,
-        seed_vault, seed_vault_key, with_api_test_app, ApiTestApp, ApiTestResponse,
+        seed_vault, seed_vault_key, vault_key_for_member, with_api_test_app, ApiTestApp,
+        ApiTestResponse,
     },
 };
 
@@ -135,7 +136,7 @@ async fn an_invitation_asks_for_vaults_that_then_wait_for_their_managers() {
         // The same list has the key that Alice wraps the Vault key for.
         let public_key = seen(&app, "alice", members, bob, "publicKey").await;
         assert_eq!(public_key, "public-key");
-        let key = json!({ "role": "member", "encryptedVaultKey": "for-bob", "vaultKeyVersion": 1 });
+        let key = json!({ "role": "member", "encryptedVaultKey": vault_key_for_member("for-bob"), "vaultKeyVersion": 1 });
         let path = "/api/v1/vaults/managed/members/bob";
         let added = send(&app, "alice", Method::PUT, path, Some(key)).await;
         assert_eq!(added.status, StatusCode::OK, "{}", added.body);
@@ -144,7 +145,7 @@ async fn an_invitation_asks_for_vaults_that_then_wait_for_their_managers() {
         assert_eq!(team("bob").await.0, 1);
 
         // Once more, with another role: the answer has a code of its own, and nothing changes.
-        let key = json!({ "role": "admin", "encryptedVaultKey": "again", "vaultKeyVersion": 1 });
+        let key = json!({ "role": "admin", "encryptedVaultKey": vault_key_for_member("again"), "vaultKeyVersion": 1 });
         let again = send(&app, "alice", Method::PUT, path, Some(key)).await;
         assert_eq!(again.status, StatusCode::CONFLICT);
         assert_eq!(again.body["code"], "ALREADY_VAULT_MEMBER");
@@ -153,7 +154,7 @@ async fn an_invitation_asks_for_vaults_that_then_wait_for_their_managers() {
             .fetch_one(&app.pool)
             .await
             .unwrap();
-        assert_eq!(held, ("member".into(), "for-bob".into()));
+        assert_eq!(held, ("member".into(), vault_key_for_member("for-bob")));
     })
     .await;
 }

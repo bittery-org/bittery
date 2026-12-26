@@ -58,7 +58,7 @@ request_dto!(SignupRequest {
     recovery_key_hint: String,
     /// Proves the Recovery Key at a recovery. The Server stores only its SHA-256.
     recovery_key_proof: String,
-    #[schema(max_length = 65536)]
+    #[schema(max_length = 2048)]
     encrypted_vault_key: String,
     kdf_params: KdfParamsRequest,
 });
@@ -80,7 +80,7 @@ request_dto!(RecoverySessionRequest {
 });
 request_dto!(EncryptedVaultKeyRequest {
     vault_id: String,
-    #[schema(max_length = 65536)]
+    #[schema(max_length = 2048)]
     encrypted_vault_key: String,
     #[schema(minimum = 1)]
     vault_key_version: i32,
@@ -174,7 +174,7 @@ response_dto!(AuthVaultKeyResponse {
     vault_icon: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     vault_image_url: Option<String>,
-    #[schema(max_length = 65536)]
+    #[schema(max_length = 2048)]
     encrypted_vault_key: String,
     #[schema(minimum = 1)]
     key_version: i32,

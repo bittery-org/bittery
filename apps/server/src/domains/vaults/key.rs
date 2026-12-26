@@ -1,16 +1,26 @@
+use bittery_crypto_core::{is_muk_wrapped_vault_key, is_wrapped_key};
 use sqlx::{query_scalar, Postgres, Transaction};
 
 use crate::{error::AppError, shared::transaction::database_error};
 
-pub(crate) const ENCRYPTED_VAULT_KEY_MAX_BYTES: usize = 64 * 1024;
+/// Room for both forms of a wrapped Vault key, and for the key of a file under one.
+pub(crate) const ENCRYPTED_VAULT_KEY_MAX_BYTES: usize = 2048;
 
-pub(crate) fn validate_encrypted_vault_key(value: &str) -> Result<(), AppError> {
-    // Our own encryption writes JSON or Base64. Other signs would grow when a page is written as JSON.
-    let is_written_by_us = value.bytes().all(|byte| (b' '..=b'~').contains(&byte));
-    if value.trim().is_empty() || value.len() > ENCRYPTED_VAULT_KEY_MAX_BYTES || !is_written_by_us {
-        return Err(AppError::bad_request("Invalid encrypted vault key"));
-    }
-    Ok(())
+fn require(is_valid: bool) -> Result<(), AppError> {
+    is_valid
+        .then_some(())
+        .ok_or_else(|| AppError::bad_request("Invalid encrypted vault key"))
+}
+
+/// A Vault key as its owner keeps it, under their master unlock key.
+pub(crate) fn validate_own_vault_key(value: &str) -> Result<(), AppError> {
+    // The size first, because the IDs in it have any length.
+    require(value.len() <= ENCRYPTED_VAULT_KEY_MAX_BYTES && is_muk_wrapped_vault_key(value))
+}
+
+/// A Vault key that is wrapped for the public key of another person (ADR 0019).
+pub(crate) fn validate_vault_key_for_member(value: &str) -> Result<(), AppError> {
+    require(is_wrapped_key(value))
 }
 
 /// The name of a file, or its kind. A file system allows 255 signs, which fit in here several times.
@@ -67,17 +77,22 @@ pub(crate) async fn require_current_vault_key(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::{own_vault_key, vault_key_for_member};
 
     #[test]
-    fn encrypted_vault_key_limit_is_byte_based_and_inclusive() {
-        assert!(validate_encrypted_vault_key(&"k".repeat(ENCRYPTED_VAULT_KEY_MAX_BYTES)).is_ok());
-        assert!(
-            validate_encrypted_vault_key(&"k".repeat(ENCRYPTED_VAULT_KEY_MAX_BYTES + 1)).is_err()
-        );
-        assert!(validate_encrypted_vault_key("   ").is_err());
-        assert!(validate_encrypted_vault_key("{\"ciphertext\":\"ab+/=\"}").is_ok());
-        assert!(validate_encrypted_vault_key("key\u{1}").is_err());
-        assert!(validate_encrypted_vault_key("schlüssel").is_err());
+    fn a_wrapped_key_counts_only_where_its_form_belongs() {
+        let (own, for_member) = (own_vault_key("key"), vault_key_for_member("key"));
+        assert!(validate_own_vault_key(&own).is_ok());
+        assert!(validate_vault_key_for_member(&for_member).is_ok());
+        assert!(validate_own_vault_key(&for_member).is_err());
+        assert!(validate_vault_key_for_member(&own).is_err());
+        for foreign in ["", "   ", "{}", "wrapped", &for_member[..1564], "schlüssel"] {
+            assert!(validate_own_vault_key(foreign).is_err(), "{foreign}");
+            assert!(validate_vault_key_for_member(foreign).is_err(), "{foreign}");
+        }
+        let long_id = "v".repeat(ENCRYPTED_VAULT_KEY_MAX_BYTES);
+        let long = own.replace("test-vault", &long_id);
+        assert!(validate_own_vault_key(&long).is_err());
     }
 
     #[test]

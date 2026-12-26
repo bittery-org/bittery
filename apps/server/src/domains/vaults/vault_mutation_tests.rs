@@ -1,7 +1,8 @@
 //! Retained Vault mutations exercise the actual router and isolated PostgreSQL transactions.
 
 use crate::test_support::{
-    authenticated_json_headers, seed_item, seed_user, seed_vault, seed_vault_key, with_api_test_app,
+    authenticated_json_headers, own_vault_key, seed_item, seed_user, seed_vault, seed_vault_key,
+    with_api_test_app,
 };
 use axum::http::{Method, StatusCode};
 use serde_json::json;
@@ -566,7 +567,7 @@ async fn a_short_form_and_a_color_belong_to_the_vault_for_everybody_in_it() {
         };
         let new = |short_form: &str| {
             Some(json!({
-                "name": "Lindenhof", "vaultType": "personal", "encryptedVaultKey": "wrapped",
+                "name": "Lindenhof", "vaultType": "personal", "encryptedVaultKey": own_vault_key("wrapped"),
                 "icon": "lock", "shortForm": short_form, "color": "ochre"
             }))
         };

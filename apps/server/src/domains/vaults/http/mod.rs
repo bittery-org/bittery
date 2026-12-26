@@ -63,7 +63,7 @@ struct CreateVaultBody {
     #[schema(min_length = 1, max_length = 200)]
     name: String,
     vault_type: VaultType,
-    #[schema(max_length = 65536)]
+    #[schema(max_length = 2048)]
     encrypted_vault_key: String,
     #[schema(min_length = 1, max_length = 128)]
     icon: String,
@@ -237,7 +237,7 @@ struct UpdateAttachmentBody {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct AddVaultMemberBody {
     role: VaultRole,
-    #[schema(max_length = 65536)]
+    #[schema(max_length = 2048)]
     encrypted_vault_key: String,
     #[schema(minimum = 1)]
     vault_key_version: i32,

@@ -9,8 +9,8 @@ use super::*;
 use crate::db::events::hash_token;
 use crate::shared::error_code::ErrorCode;
 use crate::test_support::{
-    assert_problem, assign_user_to_team, authenticated_json_headers, seed_item, seed_team,
-    seed_user, seed_vault, seed_vault_key, with_api_test_app,
+    assert_problem, assign_user_to_team, authenticated_json_headers, own_vault_key, seed_item,
+    seed_team, seed_user, seed_vault, seed_vault_key, with_api_test_app,
 };
 
 fn sample_member_map() -> HashMap<String, TeamMemberRow> {
@@ -762,7 +762,7 @@ async fn the_log_and_the_links_of_a_member_leave_out_their_personal_vault() {
         send(
             Method::PUT,
             "vaults/diary_vault",
-            json!({ "name": "Diary", "vaultType": "personal", "encryptedVaultKey": "wrapped", "icon": "lock" }),
+            json!({ "name": "Diary", "vaultType": "personal", "encryptedVaultKey": own_vault_key("wrapped"), "icon": "lock" }),
         )
         .await;
         send(
