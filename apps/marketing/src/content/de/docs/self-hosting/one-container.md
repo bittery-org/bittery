@@ -252,6 +252,8 @@ Starte Bittery mit deinem bisherigen Docker-Befehl. Hast du das Installationsskr
 
 ## Aktualisieren
 
+Halte deinen ursprünglichen Startbefehl und die Einstellungen bereit, bevor du den Container entfernst. Hast du eine eigene Datenbank, S3 oder andere Einstellungen ergänzt, übernimm dieselbe `DATABASE_URL`, die `BITTERY_STORAGE_`-Werte, Geheimnisse, eingebundene Ordner und Netzwerkoptionen. Hast du `--env-file` verwendet, bewahre die Datei sicher auf. Die HTTPS-Prüfung bestätigt den Serverschlüssel und die Erreichbarkeit. Sie kann nicht feststellen, welche Datenbank du geöffnet hast.
+
 Lade das neue Image, bevor du den Container stoppst und entfernst. Behalte das Volume.
 
 ```bash
@@ -259,7 +261,7 @@ docker pull ghcr.io/bittery-org/bittery:latest &&
   docker stop bittery && docker rm bittery
 ```
 
-Bei einer manuellen Installation wiederhole deinen ursprünglichen Startbefehl. **Hast du das Skript für einen Container verwendet**, führe stattdessen Folgendes in Bash aus. Ersetze `192.168.1.20` an allen drei Stellen durch die bisherige Adresse. Das Volume enthält die Kennung der Installation und den Serverschlüssel. Der neue Container übernimmt beides, damit du die Verbindung erneut prüfen kannst.
+Bei einer manuellen Installation wiederhole deinen ursprünglichen Startbefehl mit dem neuen Image. **Der folgende Bash-Befehl gilt für die Standardeinstellungen des Installationsskripts.** Hast du den Container angepasst, ergänze vor dem Image-Namen alle bisherigen Optionen, zum Beispiel `--env-file "$HOME/bittery.env"`, wenn du diese Datei verwendet hast. Ersetze `192.168.1.20` an allen drei Stellen durch die bisherige Adresse. Das Volume enthält die Kennung der Installation und den Serverschlüssel. Der neue Container übernimmt beides, damit du die Verbindung erneut prüfen kannst.
 
 ```bash
 if marker=$(docker volume inspect --format '{{index .Labels "org.bittery.install"}}' bittery) &&
@@ -289,7 +291,7 @@ docker run --rm -v bittery:/data ghcr.io/bittery-org/bittery:0.7.0 \
   restore /data/backups/update-0.7.0-to-0.8.0-2027-01-31-030000 --yes
 ```
 
-Starte Bittery mit dem manuellen Befehl. Hast du noch das ursprüngliche Volume des Installationsskripts, nimm unter [Aktualisieren](#aktualisieren) den Befehl, der mit `if marker=` beginnt. Ersetze `:latest` durch `:0.7.0`.
+Starte Bittery mit dem manuellen Befehl. Hast du noch das ursprüngliche Volume des Installationsskripts, nimm unter [Aktualisieren](#aktualisieren) den Befehl, der mit `if marker=` beginnt. Behalte deine eigenen Einstellungen und ersetze `:latest` durch `:0.7.0`.
 
 ## Wenn etwas nicht klappt
 

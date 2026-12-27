@@ -212,7 +212,6 @@ function install(
 		const target = join(directory, "bittery");
 		const options = {
 			env: {
-				...process.env,
 				PATH: `${directory}:${process.env.PATH}`,
 				KNOCKED: knocked,
 				DOCKER_LOG: join(directory, "docker.log"),
@@ -419,6 +418,65 @@ test("--check explains a missing volume without starting anything", () => {
 		},
 		{ failsAt: "volume inspect", expectedStatus: 1 },
 	);
+});
+
+test("the Compose fixture refuses inherited projects before cleanup can run", () => {
+	const dir = mkdtempSync(join(tmpdir(), "bittery-fixture-"));
+	try {
+		const docker = join(dir, "docker");
+		writeFileSync(docker, '#!/bin/sh\necho "$@" >> "$LOG"\n', { mode: 0o755 });
+		const log = join(dir, "commands");
+		const run = (env) =>
+			spawnSync(
+				"/bin/bash",
+				[
+					"-euc",
+					'source "$1"; prepare 90.0.1',
+					"fixture",
+					join(repositoryRoot, "scripts/self-hosting/place.sh"),
+				],
+				{
+					encoding: "utf8",
+					env: {
+						PATH: `${dir}:${process.env.PATH}`,
+						HOME: dir,
+						TMPDIR: dir,
+						LOG: log,
+						...env,
+					},
+				},
+			);
+		for (const name of [
+			"COMPOSE_FILE",
+			"COMPOSE_PROJECT_NAME",
+			"COMPOSE_ENV_FILES",
+		]) {
+			const result = run({ [name]: "other" });
+			assert.equal(result.status, 1);
+			assert.match(result.stderr, new RegExp(name));
+			assert.equal(existsSync(log), false);
+		}
+		const clean = run({});
+		assert.equal(clean.status, 0, clean.stderr);
+		assert.match(
+			readFileSync(log, "utf8"),
+			/compose .*--project-name bittery-try-[a-z0-9]+ .*--file \S+docker-compose.yml .*down --volumes/,
+		);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("the guides cover custom settings before removal and a lost restore record", () => {
+	for (const language of ["en", "de"]) {
+		const folder = `apps/marketing/src/content/${language}/docs/self-hosting`;
+		const beforeRemoval = read(`${folder}/one-container.md`)
+			.split(/^## (?:Update|Aktualisieren)$/m)[1]
+			.split("docker stop bittery")[0];
+		for (const setting of ["--env-file", "DATABASE_URL", "BITTERY_STORAGE_"])
+			assert.ok(beforeRemoval.includes(setting), `${language}: ${setting}`);
+		assert.ok(read(`${folder}/docker-compose.md`).includes(".bittery-restore"));
+	}
 });
 
 test("the documented update retains the volume and the label needed by --check", () => {
@@ -1133,6 +1191,25 @@ test("an existing installation refuses an exported project before restoring", ()
 		assert.equal(result.status, 1);
 		assert.match(result.stderr, /unset COMPOSE_PROJECT_NAME/);
 		assert.equal(docker(), before);
+	});
+});
+
+test("a copied configuration cannot restore over another live Compose project", () => {
+	install(withoutQuestions, ({ target, bittery, withEnvironment, docker }) => {
+		assert.equal(bittery("backup").status, 0);
+		const before = docker().length;
+		const result = withEnvironment(
+			{ CONTAINERS: "dir=/another/installation" },
+			"restore",
+			newestBackup(target),
+			"--yes",
+		);
+		assert.equal(result.status, 1);
+		assert.match(result.stderr, /another directory/);
+		assert.doesNotMatch(
+			docker().slice(before),
+			/ pull| stop| run | up | exec /,
+		);
 	});
 });
 

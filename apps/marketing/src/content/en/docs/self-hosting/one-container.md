@@ -252,6 +252,8 @@ Start Bittery with your original Docker command. If you used the installer, foll
 
 ## Update
 
+Before removing the container, find your original start command and settings. If you added your own database, S3, or other settings, keep the same `DATABASE_URL`, `BITTERY_STORAGE_` values, secrets, mounts, and network options. If you used `--env-file`, keep that private file safe. A successful HTTPS check verifies the server key and health. It cannot tell which database you opened.
+
 Download the new image before you stop and remove the container. Keep the volume.
 
 ```bash
@@ -259,7 +261,7 @@ docker pull ghcr.io/bittery-org/bittery:latest &&
   docker stop bittery && docker rm bittery
 ```
 
-For a manual installation, repeat your original start command. **If you used the one-container installer**, run the following in Bash instead. Replace all three occurrences of `192.168.1.20` with your original address. The volume holds the installation label and the server key. The new container keeps both, so you can repeat the pairing check.
+For a manual installation, repeat your original start command with the new image. **The following Bash command is for the default installer settings.** If you customized the container, add all your original options before the image name, for example `--env-file "$HOME/bittery.env"` if you used that file. Replace all three occurrences of `192.168.1.20` with your original address. The volume holds the installation label and the server key. The new container keeps both, so you can repeat the pairing check.
 
 ```bash
 if marker=$(docker volume inspect --format '{{index .Labels "org.bittery.install"}}' bittery) &&
@@ -289,7 +291,7 @@ docker run --rm -v bittery:/data ghcr.io/bittery-org/bittery:0.7.0 \
   restore /data/backups/update-0.7.0-to-0.8.0-2027-01-31-030000 --yes
 ```
 
-Start Bittery with your manual command or, for the original installer volume, the command starting with `if marker=` under [Update](#update). Replace `:latest` with `:0.7.0`.
+Start Bittery with your manual command or, for the original installer volume, the command starting with `if marker=` under [Update](#update). Keep your custom settings and replace `:latest` with `:0.7.0`.
 
 ## If something doesn’t work
 

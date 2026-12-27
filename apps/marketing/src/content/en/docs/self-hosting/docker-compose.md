@@ -189,7 +189,9 @@ You can also back up the database another way, such as with `pg_dump` or a disk 
 
 Check the destination before confirming. In an existing installation, `docker compose config --volumes` lists the configured volumes and `docker compose ps -a` shows the containers. Keep database and storage settings in `.env`. Remove exported overrides such as `DATABASE_URL` from the shell first. Older backups may contain a helper without these checks.
 
-A fresh directory needs an unused Compose project. For a new installation, changed settings or an override file, the helper uses Python 3 to check the resolved database, writable mounts and default network. Keep HTTPS reachable on port 443 on the server computer for the final check. If a first restore fails, keep the directory and its hidden files. Retry there with the same Docker resources. If Docker was unavailable and the helper could not record them, use another unused project.
+A fresh directory needs an unused Compose project. For a new installation, changed settings or an override file, the helper uses Python 3 to check the resolved database, writable mounts and default network. Keep HTTPS reachable on port 443 on the server computer for the final check. If a first restore fails, keep the directory and its hidden files. The helper records the Docker resources it left in `.bittery-restore` so you can retry in the same directory.
+
+**After a power loss or a forced stop**, that record may be missing. If Docker resources remain and the helper refuses a retry, leave them intact. Check which database and storage the restore reached before trying again. An external database may already have been restored. Start again in a new directory with an unused project only after verifying the intended destinations. Never reuse an external database or bucket for a test restore.
 
 **External database or storage.** The backup brings back its original connection settings. Changing the directory or project does not change an external database or bucket. Restoring can replace the original database. Use an isolated host and separate external resources for a test restore.
 
@@ -213,7 +215,7 @@ ls backups
 
 Install Docker, Docker Compose and Python 3. Point your domain to the new server and copy the archive to your home directory. You don’t need the installer. Use only a backup you trust.
 
-**Custom storage.** If the installation used a fixed volume name, a host folder for the database or a custom default network, prepare a matching, empty installation first. On an isolated replacement host, put the original `.env`, Compose files and Caddyfile in the installation directory. Check every writable path, volume, network and external service before running the restore. Make sure none points at the old installation. The helper compares these settings with the archive. It cannot tell whether an external service is safe to replace.
+**Custom storage.** If the installation used a fixed volume name or a host folder for the database, prepare a matching, empty installation first. On an isolated replacement host, put the original `.env`, Compose files and Caddyfile in the installation directory. Check every writable path, volume, network and external service before running the restore. Make sure none points at the old installation. Keep the default Compose network named `<project>_default` so the database tools can join it. The helper compares the settings with the archive. It cannot tell whether an external service is safe to replace.
 
 These commands extract the program from the archive and start the restore. Replace the filename in both lines.
 

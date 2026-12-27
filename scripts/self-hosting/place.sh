@@ -2,13 +2,20 @@
 # A place for one installation, for try.sh and start.sh. It has names and ports of its own, and nothing is left
 # at the end.
 
+unset CDPATH
+for name in COMPOSE_FILE COMPOSE_ENV_FILES COMPOSE_DISABLE_ENV_FILE COMPOSE_PROJECT_NAME COMPOSE_PROFILES; do
+  if [[ -n "${!name+x}" ]]; then
+    echo "Run unset $name before the isolated Compose test." >&2
+    exit 1
+  fi
+done
+unset DATABASE_URL DB_PASSWORD BITTERY_STORAGE_ENDPOINT BITTERY_STORAGE_BUCKET
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPOSITORY="$(cd "${here}/../.." && pwd)"
 export REPOSITORY
-place="$(mktemp -d "${TMPDIR:-/tmp}/bittery-try-XXXXXX")"
+place="$(mktemp -d "${TMPDIR:-/tmp}/bittery-try-XXXXXXXXXXXX")"
 place="$(cd "$place" && pwd -P)"
-unset COMPOSE_PROJECT_NAME
-project="bittery-try-$$"
+project="$(basename "$place" | tr '[:upper:]' '[:lower:]')"
 export HTTP_PORT=18080 HTTPS_PORT=18443 REAL_CURL REAL_DOCKER NO_PULL=""
 REAL_CURL="$(command -v curl)"
 REAL_DOCKER="$(command -v docker)"
@@ -19,7 +26,11 @@ leave() {
   set +e
   # Broken off between its creation and its start, a container stays and holds the volume.
   docker ps -aq --filter "volume=${project}_storage_data" | xargs docker rm -fv &>/dev/null
-  cd "$place/$project" 2>/dev/null && docker compose --profile '*' down --volumes --timeout 1 &>/dev/null
+  if [[ -f "$place/cleanup.env" ]]; then
+    "$REAL_DOCKER" compose --project-name "$project" --project-directory "$place/$project" \
+      --env-file "$place/cleanup.env" --file "$REPOSITORY/deploy/docker/docker-compose.yml" \
+      --profile '*' down --volumes --timeout 1 &>/dev/null
+  fi
   [[ ${#IMAGES[@]} -eq 0 ]] || docker image rm "${IMAGES[@]}" &>/dev/null
   rm -rf "$place"
   [[ $status -eq 0 ]] && echo "Everything works." || echo "Failed: ${step:-the start}" >&2
@@ -82,4 +93,6 @@ BITTERY_STORAGE_BUCKET=bittery-storage
 BITTERY_STORAGE_ACCESS_KEY_ID=bittery
 BITTERY_STORAGE_SECRET_ACCESS_KEY=invented-secret
 SETTINGS
+  # A failed restore can leave the project directory without its .env or Compose file.
+  cp .env "$place/cleanup.env"
 }

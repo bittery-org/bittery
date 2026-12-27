@@ -485,6 +485,20 @@ check_restore_destination() {
   fi
 }
 
+# A copied .env does not make an existing Compose project in another
+# directory ours. Check stopped containers as well as running ones.
+check_restore_owner() {
+  local name owners owner
+  name=$(project)
+  owners=$(docker container ls --all --filter "label=com.docker.compose.project=$name" \
+    --format 'dir={{.Label "com.docker.compose.project.working_dir"}}') || fail "Could not check the Compose project."
+  [[ -n "$owners" ]] || return 0
+  while IFS= read -r owner; do
+    [[ "$owner" == "dir=$PWD" || "$owner" == "dir=$(pwd -P)" ]] ||
+      fail "Compose project $name belongs to another directory. Check the restore destination."
+  done <<< "$owners"
+}
+
 # Both the main file and an override can refer to an existing volume. Use
 # Compose's resolved model without printing it (it contains secrets).
 check_restore_layout() {
@@ -577,11 +591,15 @@ afterwards and run: docker compose up -d"
   if [[ ! -f .env ]]; then
     destination=$(project)
     check_restore_destination "$destination"
+  else
+    check_restore_owner
   fi
   "${COMPOSE[@]}" pull
   if [[ -n "$destination" ]]; then
     check_restore_destination "$destination"
     FRESH_RESTORE="$destination"
+  else
+    check_restore_owner
   fi
   ON_FAILURE=nothing_is_restored_and_start
   # What runs now can have other services than the backup.

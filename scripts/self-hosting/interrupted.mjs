@@ -146,7 +146,8 @@ exec ./bittery "$@"`;
 		timeout: 60_000,
 		stdio: ["ignore", "pipe", "inherit"],
 		env: {
-			...process.env,
+			HOME: folder,
+			TMPDIR: place,
 			PATH: `${programs}:${process.env.PATH}`,
 			REAL_PATH: process.env.PATH,
 			REPOSITORY: repositoryRoot,
