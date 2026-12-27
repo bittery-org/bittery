@@ -51,7 +51,10 @@ impl Runtime {
             return Err(denied());
         };
         let mut hits = Vec::new();
-        if let Some(q) = query {
+        let opened_vault = vault_id
+            .as_ref()
+            .filter(|_| query.as_ref().is_some_and(|q| q.trim().is_empty()));
+        if let Some(q) = query.filter(|q| !q.trim().is_empty()) {
             let RuntimeResponse::ItemsFound { found } =
                 self.search_items(id, &q, vault_id.as_deref()).outcome?
             else {
@@ -75,6 +78,16 @@ impl Runtime {
             .filter(|it| logins::is_here(it) && stored.vault(&it.vault_id).is_some())
             .collect::<Vec<_>>();
         available.sort_by_key(|it| std::cmp::Reverse(shown.notes.of_item(&it.item_id)));
+        // The popup opens a Vault with an empty search box. Show its most recently used
+        // Items first. Typing still searches the full Vault, including rows beyond this view.
+        if let Some(vault) = opened_vault {
+            hits = available
+                .iter()
+                .filter(|it| &it.vault_id == vault)
+                .take(40)
+                .map(|it| it.item_id.clone())
+                .collect();
+        }
         let mut wanted: std::collections::HashSet<&str> = logins
             .logins
             .iter()

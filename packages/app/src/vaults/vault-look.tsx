@@ -2,6 +2,7 @@ import type { RuntimeVaultOption } from "@bittery/client-runtime/presentation";
 import { useI18n } from "@bittery/i18n/react";
 import { type Choice, ColorSign, cn, type SignColor } from "@bittery/ui";
 import { IconFolder } from "@bittery/ui/icons";
+import { useServerPicture } from "../platform";
 import { peopleCount } from "./people";
 import { vaultIcons } from "./vault-icons";
 
@@ -28,7 +29,7 @@ export function VaultSign({
 		<ColorSign
 			color={vault.color}
 			sign={<Icon />}
-			picture={vault.imageUrl}
+			picture={useServerPicture(vault.imageUrl)}
 			look={look}
 			className={cn("loses-color", className)}
 		/>

@@ -94,7 +94,10 @@ fn the_app_for_the_browser_test() {
         assert!(folder.starts_with(std::env::var("HOME").unwrap()));
         std::fs::create_dir_all(&folder).unwrap();
         let key = TestStore::new(&folder).key().unwrap();
-        let runtime = crate::runtime_host::open(&handle, key).await.unwrap();
+        let client = bittery_client_native::NativeHttpClient::new().unwrap();
+        let runtime = crate::runtime_host::open(&handle, key, client)
+            .await
+            .unwrap();
         let core = runtime.core();
         core.install_biometric_port(Arc::new(Finger));
         let ask = |request| core.request(request, RequestCancellation::new());
@@ -165,6 +168,7 @@ fn the_app_for_the_browser_test() {
         while let Some(order) = orders.recv().await {
             match order.as_str() {
                 "lock" => core.lock_everything().await.unwrap(),
+                "close-window" => core.close_desktop_window().await.unwrap(),
                 "unlock" => {
                     let master_password = person.master_password.clone();
                     let account_id = account_id.clone();

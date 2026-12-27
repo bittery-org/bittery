@@ -42,7 +42,9 @@ Core matches and checks the chosen Login, releases only requested fields, comput
 accepts saves through the ordinary local write path and performs WebAuthn. The wire protocol has
 specific questions and answers. It carries no Server address, Account key, Session credential,
 private key, stored TOTP seed, Vault projection or general Runtime or HTTP request. A Lock from the browser
-locks Desktop too. Desktop owns auto-lock and can continue running with its window hidden.
+locks Desktop too. Desktop owns auto-lock. With a tray or menu bar it discards the window but keeps already unlocked
+Accounts with a browser approval available until Lock, inactivity or Quit. It locks other Accounts
+and cancels pending setup and unlocks. This applies equally to local and remote Servers.
 
 The native host, the approved Extension and the local user account are trusted. A compromised
 Extension can misrepresent choices or origins. A program running as the same user might read the

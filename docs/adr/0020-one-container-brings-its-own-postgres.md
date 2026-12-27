@@ -49,3 +49,16 @@ A container ends everything together and has no other users. The Desktop app has
 Postgres can outlive it. The next start ends one that still answers, but the app has to look for other processes of it as
 well before `postmaster.pid` goes, and to make sure that the folder with the socket is its own.
 Power loss was not tried. PostgreSQL waits for the disk with every write, and that is as good as the disk is honest.
+
+## Desktop alone
+
+With "On this computer" the same Server runs inside Desktop. Core sends requests straight to the
+Server's router, including Sync and file transfers. No port opens for the Server. The address
+`http://127.0.0.1:0` identifies it across starts and never goes over the network. The secret part and
+the normal checks of the Server stay in place. Desktop uses only its own data folder and the programs
+it ships, regardless of the environment variables for a separately installed Server.
+
+On macOS and Linux the database has only a private socket. On Windows the database driver needs TCP.
+There PostgreSQL listens only on 127.0.0.1 and requires a random password with SCRAM. On every system
+the Server holds the folder lock until PostgreSQL stops. After a crash it checks for the old database
+before starting another one and leaves PostgreSQL to decide when its own process file is stale.

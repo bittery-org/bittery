@@ -59,7 +59,27 @@ GitHub keeps a new image private. After the first release with the image `bitter
 
 Then change the release in the template for Railway, see [its README](deploy/railway/README.md#with-every-release).
 
+## PostgreSQL in Desktop
+
+The installers carry PostgreSQL 18. Desktop never downloads it at first start. The build uses the
+[Theseus archives](https://github.com/theseus-rs/postgresql-binaries/releases) for Apple silicon
+(macOS 15 or later), Windows x64 and Linux x64. Windows includes the Visual C++ runtime from the
+build tools. Linux uses the system C++ runtime, as on an up-to-date Ubuntu 22.04.
+
+Before a release, check for PostgreSQL updates. Pin the version and each archive's SHA-256 in
+[`prepare-postgres.mjs`](apps/desktop/scripts/prepare-postgres.mjs) and check the list of libraries
+against the new programs. The release workflow verifies the signed provenance of each archive and
+tests saving a first password and reopening it on each system. It also checks crash recovery and a
+real upgrade from PostgreSQL 17 in a temporary directory with `test-postgres.mjs`. When the major
+version changes, update the test archive pins and bundle the previous version under
+`postgresql/previous` for `pg_upgrade` (ADR 0020). The signing step covers both versions.
+
 ## Signing the desktop app
+
+On macOS and Windows the signing step covers the native messaging host and the PostgreSQL programs
+and libraries before the installer is built. Microsoft's runtime DLLs keep their own signatures.
+For Linux, verify the signed provenance of the whole installer, including PostgreSQL, with
+`gh attestation verify Bittery.AppImage --repo bittery-org/bittery` or the same command for `Bittery.deb`.
 
 Without a certificate the workflow still builds the desktop app, and the GitHub Release says for each system that it is not signed. macOS then refuses to open the app at first, and Windows warns before the installer starts. As soon as the secrets below exist, the next release is signed. If only some of a system's secrets and variables exist, or a signature is not valid, the release stops.
 

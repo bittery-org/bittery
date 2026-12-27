@@ -47,7 +47,11 @@ const items = [
 ];
 
 /** "Cinema" is open, and this button of it was pressed. */
-async function openForm(button = "item-edit-button", shown = items) {
+async function openForm(
+	button: string | null = "item-edit-button",
+	shown = items,
+	serverUrl = "https://mine.example.test",
+) {
 	const account = await openAccounts("mine", "other");
 	for (const id of ["mine", "other"])
 		await account.show([vault("Home"), vault("Office")], shown, id);
@@ -56,7 +60,7 @@ async function openForm(button = "item-edit-button", shown = items) {
 		<PlatformProvider
 			platform={
 				{
-					serverUrl: "https://mine.example.test",
+					serverUrl,
 					publicApi: () => ({
 						meta: { get: async () => ({ capabilities: ["mail"] }) },
 					}),
@@ -84,10 +88,17 @@ async function openForm(button = "item-edit-button", shown = items) {
 	);
 	await account.settled();
 	await account.answerNoDraft();
-	fireEvent.click(screen.getByTestId(button));
+	if (button) fireEvent.click(screen.getByTestId(button));
 	await account.settled();
 	return account;
 }
+
+test("an Item on this computer offers no link that the recipient cannot open", async () => {
+	const account = await openForm(null, items, "http://127.0.0.1:0");
+	expect(screen.getByTestId("item-edit-button")).toBeTruthy();
+	expect(screen.queryByTestId("item-share-button")).toBeNull();
+	await account.runtime.close();
+});
 
 const title = () => document.querySelector<HTMLInputElement>("#title");
 const writeTitle = (text: string) =>

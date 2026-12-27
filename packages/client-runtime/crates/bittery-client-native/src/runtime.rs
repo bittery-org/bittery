@@ -7,6 +7,7 @@ use crate::{
     object_storage::NativeObjectStorage,
     storage::{DeviceSecrets, NativePlatformStorage, OpenedStorage},
     storage_gate::{Gated, StorageGate},
+    NativeHttpClient,
 };
 use bittery_client_core::{
     AuthClientConfig, Runtime, RuntimeError, RuntimeErrorCode, RuntimeRequest,
@@ -43,6 +44,15 @@ impl NativeRuntime {
         secrets: Arc<dyn DeviceSecrets>,
         config: AuthClientConfig,
     ) -> Result<Self, RuntimeError> {
+        Self::open_with_client(directory, secrets, config, NativeHttpClient::new()?).await
+    }
+
+    pub async fn open_with_client(
+        directory: impl AsRef<Path>,
+        secrets: Arc<dyn DeviceSecrets>,
+        config: AuthClientConfig,
+        client: NativeHttpClient,
+    ) -> Result<Self, RuntimeError> {
         let directory = directory.as_ref().to_path_buf();
         let storage_directory = directory.clone();
         let (platform, device_lease) = tokio::task::spawn_blocking(move || {
@@ -69,10 +79,10 @@ impl NativeRuntime {
             gate: gate.clone(),
             storage: databases.replica.clone(),
         });
-        let http = Arc::new(NativeHttpExecutor::new()?);
+        let http = Arc::new(NativeHttpExecutor::with_client(client.clone()));
         let core = Runtime::with_configured_serialized_executors(replica, platform, http, config);
         core.install_local_databases(databases.clone());
-        core.install_object_storage(Arc::new(NativeObjectStorage::new(&directory)?));
+        core.install_object_storage(Arc::new(NativeObjectStorage::new(&directory, client)));
         if startup_error.is_none() {
             startup_error = core.open().await.err();
         }

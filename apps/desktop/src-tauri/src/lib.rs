@@ -6,13 +6,17 @@ mod away;
 mod browsers;
 mod clipboard;
 mod keychain;
+mod local_server;
+mod picture;
 mod runtime_host;
 mod save_file;
 mod server_link;
 mod tauri_api;
+mod tray;
 
 use bittery_client_core::AppColors;
-use bittery_client_native::NativeRuntime;
+use bittery_client_native::{NativeHttpClient, NativeRuntime};
+use local_server::LocalServer;
 use std::{sync::Arc, time::Duration};
 use tauri::{webview::NewWindowResponse, App, Manager, WebviewWindowBuilder};
 use tauri_plugin_deep_link::DeepLinkExt;
@@ -36,6 +40,7 @@ pub fn run() {
         .manage(server_link::WaitingLink::default())
         .plugin(opener())
         .plugin(tauri_plugin_dialog::init())
+        .register_asynchronous_uri_scheme_protocol("bittery-picture", picture::serve)
         .invoke_handler(tauri::generate_handler![
             answer_browser,
             ask_server::ask_server,
@@ -44,13 +49,15 @@ pub fn run() {
             clipboard::copy_to_clipboard,
             connect_browsers,
             has_key,
+            local_server::abandon_local_setup,
+            local_server::resume_local_server,
+            local_server::start_local_server,
             save_file::save_file,
             server_link::take_server_link,
             restart,
             tell_browsers,
         ])
         .manage(clipboard::LastSecret::default())
-        .manage(ask_server::PublicClient::new().expect("the HTTP client has a fixed configuration"))
         .setup(|app| {
             let key = keychain::device_key(&app.config().identifier);
             match tauri::async_runtime::block_on(key) {
@@ -59,7 +66,7 @@ pub fn run() {
                 Err(error) => eprintln!("[keychain] {error}"),
             }
             // Only now, so that a page never asks for a Runtime that is not there yet.
-            open_window(app)?;
+            open_window(app.handle())?;
             let handle = app.handle().clone();
             app.deep_link()
                 .on_open_url(move |event| server_link::receive(&handle, &event.urls()));
@@ -79,27 +86,59 @@ pub fn run() {
         })
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
-        .run(|app, event| {
-            if let tauri::RunEvent::Exit = event {
+        .run(|app, event| match event {
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Reopen { .. } => show_window(app),
+            // The last window was destroyed. Its renderer and pending requests are gone.
+            // A real Quit has an exit code, including Quit from the tray.
+            tauri::RunEvent::ExitRequested {
+                code: None, api, ..
+            } if tray::available(app) => {
+                if let Some(runtime) = app.try_state::<Arc<NativeRuntime>>() {
+                    let browsers = app.try_state::<Arc<Browsers>>();
+                    let enabled = browsers.is_some_and(|browsers| browsers.window_closed());
+                    let result = tauri::async_runtime::block_on(async {
+                        if enabled {
+                            runtime.core().close_desktop_window().await
+                        } else {
+                            runtime.core().lock_everything().await
+                        }
+                    });
+                    if result.is_ok() {
+                        api.prevent_exit();
+                    }
+                }
+            }
+            tauri::RunEvent::Exit => {
                 clipboard::clear_on_quit(app);
                 close_runtime(app);
+                if let Some(server) = app.try_state::<LocalServer>() {
+                    tauri::async_runtime::block_on(server.stop());
+                }
             }
+            _ => {}
         });
 }
 
 fn start_runtime(app: &App, key: keychain::DeviceKey) -> Result<(), Box<dyn std::error::Error>> {
-    let runtime = tauri::async_runtime::block_on(runtime_host::open(app.handle(), key))?;
+    let client = NativeHttpClient::new().map_err(|error| error.message)?;
+    let server = LocalServer::for_app(app.handle(), client.clone())?;
+    app.manage(server);
+    app.manage(ask_server::PublicClient(client.clone()));
+    let runtime = tauri::async_runtime::block_on(runtime_host::open(app.handle(), key, client))?;
     app.manage(runtime.clone());
     if runtime.startup_error().is_none() {
         app.manage(Browsers::start(app.handle(), runtime.core().clone())?);
+        // An existing Server needs the same way back to Desktop as an embedded one.
+        tray::install(app.handle());
     }
     app.handle().plugin(runtime_host::plugin(runtime))?;
     Ok(())
 }
 
-fn open_window(app: &App) -> tauri::Result<()> {
+fn open_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<()> {
     let config = &app.config().app.windows[0];
-    let handle = app.handle().clone();
+    let handle = app.clone();
     let development = runtime_host::development_url(&handle);
     WebviewWindowBuilder::from_config(app, config)?
         // Nothing but the app itself ever loads in its window. A link opens in the browser.
@@ -121,15 +160,22 @@ fn opener<R: tauri::Runtime>() -> impl tauri::plugin::Plugin<R> {
 
 /// Somebody has started Bittery once more, or comes from the browser, and expects to see it.
 fn show_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
-    for window in app.webview_windows().values() {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
-    }
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(window) = handle.get_webview_window("main") {
+            let _ = window.unminimize();
+            let _ = window.show();
+            let _ = window.set_focus();
+        } else if handle.try_state::<LocalServer>().is_some() {
+            if let Err(error) = open_window(&handle) {
+                eprintln!("[window] {error}");
+            }
+        }
+    });
 }
 
 /// The address can be one that somebody saved with an Item, so it must not start anything else.
-fn open_in_browser(app: &tauri::AppHandle, url: &tauri::Url) {
+fn open_in_browser<R: tauri::Runtime>(app: &tauri::AppHandle<R>, url: &tauri::Url) {
     if matches!(url.scheme(), "https" | "http" | "mailto") {
         let _ = app.opener().open_url(url.as_str(), None::<&str>);
     }

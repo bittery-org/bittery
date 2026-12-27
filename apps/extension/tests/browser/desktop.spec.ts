@@ -173,6 +173,7 @@ test("a fresh profile approves and fills from Desktop while the private Server i
 	await click("Connect to the desktop app");
 	await ask("yes");
 	await expect.poll(text).toContain("Private bank");
+	await ask("close-window");
 	expect(await text()).not.toContain("never-shown");
 	await click("Fill in");
 	await expect(page.locator("[name=user]")).toHaveValue("frieda");
@@ -206,9 +207,17 @@ test("the popup searches Desktop without showing passwords and can make a passwo
 	await page.goto(`${website.url}join`);
 	await open();
 	await expect.poll(text).toContain("Make a password");
+	await typeIn("Personal");
+	await click("Personal");
+	await expect.poll(text).toContain("Library");
 	await typeIn("Library");
 	await expect.poll(text).toContain("Library");
 	expect(await text()).not.toContain("outside-the-page");
+	await selectRow("Library");
+	await click("Show Password");
+	await expect.poll(text).toContain("outside-the-page");
+	await click("Hide Password");
+	await expect.poll(text).not.toContain("outside-the-page");
 	await click("Make a password");
 	await click("Use on the page");
 	await expect(page.locator("[name=password]")).not.toHaveValue("");

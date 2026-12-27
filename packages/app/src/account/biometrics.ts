@@ -19,6 +19,8 @@ export function useBiometrics() {
 		queryKey: [...BIOMETRICS, ...accountIds],
 		queryFn: () => runtime.biometricAvailability(accountIds),
 		enabled: accountIds.length > 0,
+		// The system can answer even when this Device has no network.
+		networkMode: "always",
 		// Somebody can switch it on or off in the settings of the system meanwhile.
 		staleTime: 0,
 		meta: { showsOwnError: true },

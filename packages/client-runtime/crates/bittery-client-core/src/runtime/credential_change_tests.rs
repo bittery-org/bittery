@@ -988,3 +988,27 @@ async fn lock_drops_a_prepared_key() {
     assert_eq!(missing.code, RuntimeErrorCode::AuthorityMissing);
     assert_eq!(server.submissions(), 0);
 }
+
+#[tokio::test]
+async fn a_credential_change_invalidates_browser_choices_without_signing_out() {
+    let (_, device, id, _, before) = open_account().await;
+    let core = &device.runtime;
+    let approved = core
+        .approve_browser(
+            std::slice::from_ref(&id),
+            crate::PersonProof::MasterPassword(PASSWORD.into()),
+        )
+        .await
+        .unwrap();
+    let profile = core.connect_browser(approved).await.unwrap();
+    let access = core.browser_access(&profile).await.unwrap();
+    let epoch = runtime_status(core).accounts[0].unlock_epoch;
+    let (change, _) = device.replacing_changes(&id, &before, 0).await;
+    assert_eq!(device.change(&id, PASSWORD, change).await.unwrap(), CHANGED);
+    let now = runtime_status(core);
+    assert_eq!(now.accounts[0].access, AccountAccessState::Unlocked);
+    assert_ne!(now.accounts[0].unlock_epoch, epoch);
+    assert!(!core.browser_still_open(&access, &id));
+    let current = core.browser_access(&profile).await.unwrap();
+    assert!(core.browser_still_open(&current, &id));
+}

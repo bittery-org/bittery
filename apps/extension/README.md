@@ -1,7 +1,9 @@
 # Bittery in the browser
 
 Use Chrome, Edge or Brave based on Chromium 127 or newer. Install Desktop on each computer and
-sign in to your existing Server there. Run the Server only on the computer chosen to host it.
+sign in there. Choose **On this computer** to host a Server on this computer alone. Choose
+**I have an address** on a second computer to use an existing reachable Server. The bundled
+Server does not yet accept connections from other devices.
 Desktop handles the connection and trust in the Server. You can use Web over trusted HTTPS if you
 cannot install Desktop.
 
@@ -17,7 +19,8 @@ cannot install Desktop.
    confirm in Desktop. To add an Account later, open it in Desktop and choose **Add account** in
    the Extension's Account menu.
 
-Keep Desktop running. Both lock together. Quit Desktop to end the connection, or turn off
+You can close the Desktop window when there is a tray or menu bar. Approved Accounts stay
+available until you lock, the inactivity timeout expires or you quit. Both apps lock together. Quit Desktop to end the connection, or turn off
 **Connect to the browser** in Desktop settings to forget approvals. Each browser profile needs
 approval once. If the browser cannot find Desktop, open the installed application, check that
 setting and retry. A disk image or an AppImage cannot register a permanent host.

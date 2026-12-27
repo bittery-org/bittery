@@ -2,6 +2,7 @@ import { useRuntimeServerAddress } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
 import { useEffect, useState } from "react";
 import { type CodeCells, codeOf, pathOf } from "../kit/kit-code";
+import { isLocalServer } from "../local-server";
 import { usePlatform } from "../platform";
 import { SettingText } from "../settings/setting-row";
 import { AddressToCopy } from "./address-to-copy";
@@ -9,6 +10,11 @@ import { OpenInDesktop } from "./open-in-desktop";
 
 /** How one more Device finds the Server. The sign-in there is the same as always. */
 export function AnotherDevice() {
+	if (isLocalServer(usePlatform().serverUrl)) return null;
+	return <ConnectDevice />;
+}
+
+function ConnectDevice() {
 	const { m } = useI18n();
 	const { opensInDesktopApp } = usePlatform();
 	const read = useRuntimeServerAddress();

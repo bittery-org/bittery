@@ -6,8 +6,9 @@ import {
 } from "@bittery/shared/server-address";
 import { isRemoteHttpServer } from "@bittery/shared/server-transport-policy";
 import { type ReactNode, useMemo, useState } from "react";
+import { isLocalServer } from "../local-server";
 import { type AccountServer, AccountServerContext } from "./account-server";
-import { ServerStep } from "./server-step";
+import { ChooseServer, ServerStep } from "./server-step";
 
 export type FoundServer = Omit<AccountServer, "askAgain" | "onClosed">;
 export type ConnectToServer = (
@@ -17,13 +18,15 @@ export type ConnectToServer = (
 ) => FoundServer;
 
 /**
- * A web page comes from its Server and knows the address. Desktop does not and asks for it. So does
- * whoever would send a password over plain HTTP: that needs a yes first.
+ * A web page comes from its Server. Desktop can start one or ask for an address.
+ * Plain HTTP to another computer always needs a yes first.
  */
 export function AccountServerProvider({
 	url,
 	isAllowed = false,
 	platform,
+	startLocalServer,
+	abandonLocalSetup,
 	fetch,
 	suggestion = "",
 	onBack,
@@ -35,6 +38,9 @@ export function AccountServerProvider({
 	/** An Account on this Device belongs to it, so the person has agreed to plain HTTP before. */
 	isAllowed?: boolean;
 	platform: "web" | "desktop";
+	/** On first use, Desktop offers to run a Server on this computer. */
+	startLocalServer?: () => Promise<string>;
+	abandonLocalSetup?: () => Promise<void>;
 	/** How a host asks a Server that the page itself cannot reach. */
 	fetch?: (address: string, insecureTransportConfirmed: boolean) => ApiFetch;
 	/** Stands in the field when the page has to ask. */
@@ -80,10 +86,23 @@ export function AccountServerProvider({
 	);
 	const [found, setFound] = useState<FoundServer | null>(null);
 	const [address, setAddress] = useState(url ?? suggestion);
+	const [hasAddress, setHasAddress] = useState(false);
 
-	const server =
-		(found && { ...found, askAgain: () => setFound(null) }) ?? known;
+	const askAgain = () => {
+		if (found && isLocalServer(found.url)) void abandonLocalSetup?.();
+		setFound(null);
+	};
+	const server = (found && { ...found, askAgain }) ?? known;
 	if (isClosed && closedPage) return closedPage;
+	if (!server && startLocalServer && !hasAddress)
+		return (
+			<ChooseServer
+				onStart={async () => setFound(connect(await startLocalServer(), false))}
+				onAddress={() => setHasAddress(true)}
+				onBack={onBack}
+			/>
+		);
+	const back = startLocalServer ? () => setHasAddress(false) : onBack;
 	if (!server || isClosed)
 		return (
 			<ServerStep
@@ -96,11 +115,12 @@ export function AccountServerProvider({
 					setFound(next);
 				}}
 				onBack={
-					onBack &&
+					back &&
 					(() => {
 						// It was closed for the Account that somebody leaves here.
 						setIsClosed(false);
-						onBack();
+						setFound(null);
+						back();
 					})
 				}
 			/>

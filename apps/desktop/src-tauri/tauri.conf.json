@@ -4,7 +4,7 @@
 	"version": "0.6.0",
 	"identifier": "com.bittery.desktop",
 	"build": {
-		"beforeDevCommand": "pnpm dev:vite",
+		"beforeDevCommand": "node scripts/prepare-postgres.mjs && pnpm dev:vite",
 		"devUrl": "http://localhost:3002",
 		"beforeBuildCommand": "tsc && vite build && node scripts/prepare-native-host.mjs",
 		"frontendDist": "../dist"
@@ -35,7 +35,7 @@
 				"script-src": "'self'",
 				"style-src": "'self' 'unsafe-inline'",
 				"font-src": "'self'",
-				"img-src": "'self' blob: data: https: http:",
+				"img-src": "'self' blob: data: https: http: bittery-picture:",
 				"connect-src": "ipc: http://ipc.localhost",
 				"base-uri": "'none'",
 				"form-action": "'none'",

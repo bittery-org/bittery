@@ -1,5 +1,10 @@
 import { expect, test } from "bun:test";
-import { PDFDocument } from "pdf-lib";
+import {
+	decodePDFRawStream,
+	PDFArray,
+	PDFDocument,
+	PDFRawStream,
+} from "pdf-lib";
 import decodeQR from "qr/decode.js";
 import { codeOf } from "./kit-code";
 import { makeKitFile } from "./kit-file";
@@ -14,6 +19,27 @@ const kit = {
 const text = `bittery:emergency-kit?v=1&server=https%3A%2F%2Fbittery.brandt.example&email=lena%40brandt.example&secretKey=${kit.secretKey}&recoveryKey=${kit.recoveryKey}`;
 const asFile = ({ bytes, name }: { bytes: Uint8Array; name: string }) =>
 	new File([bytes.slice()], name);
+
+test("the printed sheet includes the login even when the name can be printed", async () => {
+	const { bytes } = await makeKitFile({ kit, name: "Lena Brandt", text: null });
+	const pdf = await PDFDocument.load(bytes);
+	const contents = pdf.getPage(0).node.Contents();
+	if (!(contents instanceof PDFArray)) throw new Error("Missing printed sheet");
+	const shown = contents
+		.asArray()
+		.map((entry) => {
+			const stream = pdf.context.lookup(entry);
+			if (!(stream instanceof PDFRawStream))
+				throw new Error("Missing print data");
+			return new TextDecoder().decode(decodePDFRawStream(stream).decode());
+		})
+		.join("");
+	// PDF text operators contain hex-encoded characters. Metadata and QR codes do not count.
+	const printed = Array.from(shown.matchAll(/<([a-f0-9]+)> Tj/gi), ([, hex]) =>
+		Buffer.from(hex ?? "", "hex").toString("latin1"),
+	);
+	expect(printed.join(" ")).toContain(kit.email);
+});
 
 test("the kit is one page of a PDF, whatever letters a name has", async () => {
 	for (const name of ["Lena Brandt", "Łukasz Żak", "山田 花子"]) {

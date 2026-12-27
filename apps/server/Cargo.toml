@@ -47,6 +47,13 @@ url = "2"
 lettre = { version = "0.11.26", default-features = false, features = ["aws-lc-rs", "builder", "rustls-platform-verifier", "smtp-transport", "tokio1-rustls"] }
 jsonwebtoken = { version = "12", default-features = false, features = ["aws_lc_rs"] }
 bittery-crypto-core = { path = "../../packages/crypto/core/crates/bittery-crypto-core" }
+sysinfo = { version = "0.39", default-features = false, features = ["system"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading"] }
 
 [dev-dependencies]
 tokio = { version = "1.44", features = ["test-util"] }

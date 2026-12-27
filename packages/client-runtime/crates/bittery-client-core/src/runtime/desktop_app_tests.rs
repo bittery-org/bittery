@@ -428,3 +428,172 @@ async fn locking_from_the_browser_ends_a_pending_unlock_of_a_second_account() {
     assert!(unlock.await.unwrap().is_err());
     assert!(device.runtime.unlocked_accounts().is_empty());
 }
+
+#[tokio::test]
+async fn closing_desktop_forgets_a_kit_even_before_the_first_account() {
+    let device = TestRuntime::empty(&TestServer::new()).await;
+    device.request(RuntimeRequest::PrepareSignup).await.unwrap();
+    assert!(device.runtime.holds_account_setup());
+    device.runtime.close_desktop_window().await.unwrap();
+    assert!(!device.runtime.holds_account_setup());
+}
+
+#[tokio::test]
+async fn closing_desktop_cancels_an_unlock_already_under_way() {
+    let device = TestRuntime::start(&TestServer::new()).await;
+    device.lock().await;
+    let steps = &device.server.steps;
+    steps.stop_after(0);
+    let unlock = device.begin(quick_unlock(PASSWORD), None);
+    steps.reached().await;
+    let runtime = device.runtime.clone();
+    let closing = tokio::spawn(async move { runtime.close_desktop_window().await });
+    for _ in 0..20 {
+        tokio::task::yield_now().await;
+    }
+    steps.go_on();
+    closing.await.unwrap().unwrap();
+    assert!(unlock.await.unwrap().is_err());
+    assert_eq!(device.status().access, AccountAccessState::Locked);
+}
+
+#[tokio::test]
+async fn closing_the_window_keeps_only_approved_accounts_available_until_lock() {
+    let first = TestServer::new();
+    let other = TestServer::new();
+    let device = TestRuntime::start_with_two_accounts(&first, &other).await;
+    let core = &device.runtime;
+    let grant = core
+        .approve_browser(&[account()], PersonProof::MasterPassword(PASSWORD.into()))
+        .await
+        .unwrap();
+    let token = core.connect_browser(grant).await.unwrap();
+    let scope = core.browser_access(&token).await.unwrap();
+    core.close_desktop_window().await.unwrap();
+    assert!(core.browser_still_open(&scope, &account()));
+    assert_eq!(core.unlocked_accounts(), vec![account()]);
+    core.lock_everything().await.unwrap();
+    assert!(core.unlocked_accounts().is_empty());
+}
+
+#[tokio::test]
+async fn choosing_a_login_for_a_passkey_does_not_authorize_its_new_vault() {
+    let server = TestServer::new();
+    server.add_vault("private", Holds::AsOwner);
+    server.add_vault("work", Holds::AsOwner);
+    let request = passkeys_tests::wanted(passkeys_tests::at_the_shop());
+    let mut shop = login("Shop");
+    if let crate::ItemDraft::Login(login) = &mut shop {
+        login.url = Some(request.origin.clone());
+        login.username = Some(request.user_name.clone());
+    }
+    server.add_item("private", "shop", &shop);
+    let device = TestRuntime::start(&server).await;
+    let core = &device.runtime;
+    let approved = core
+        .approve_browser(&[account()], PersonProof::MasterPassword(PASSWORD.into()))
+        .await
+        .unwrap();
+    let token = core.connect_browser(approved).await.unwrap();
+    let access = core.browser_access(&token).await.unwrap();
+    let page = BrowserPage {
+        origin: request.origin,
+        tab_id: 7,
+        frame_id: 0,
+        document_id: "doc".into(),
+    };
+    let act = |action| {
+        core.browser_action(
+            &access,
+            account(),
+            page.clone(),
+            action,
+            None,
+            RequestCancellation::new(),
+        )
+    };
+    let question = crate::BrowserPasskey::Create {
+        challenge: request.challenge,
+        rp_id: request.rp_id,
+        must_verify: false,
+        rp_name: request.rp_name,
+        user_id: request.user_id,
+        user_name: request.user_name,
+        user_display_name: request.user_display_name,
+        excluded: vec![],
+    };
+    let BrowserAnswer::Choices { choices } = act(BrowserAction::Passkeys {
+        question: question.clone(),
+    })
+    .await
+    .unwrap() else {
+        panic!()
+    };
+    let choice = choices
+        .into_iter()
+        .find(|it| it.place.guard.is_some())
+        .unwrap();
+    assert_eq!(choice.place.vault_id, "private");
+    device.accept(move_item("shop", "work")).await;
+    device.settle().await;
+    assert!(act(BrowserAction::ChoosePasskey {
+        question,
+        choice: Box::new(choice)
+    })
+    .await
+    .is_err());
+    let crate::PublicItemDraft::Login(login) = &device.items()[0].data else {
+        panic!()
+    };
+    assert!(login.passkeys.is_empty());
+}
+
+#[tokio::test]
+async fn opening_a_vault_before_typing_and_matching_the_page_are_separate_choices() {
+    let server = TestServer::new();
+    server.add_vault("private", Holds::AsOwner);
+    server.add_vault("work", Holds::AsOwner);
+    let mut shop = login("Shop");
+    if let crate::ItemDraft::Login(login) = &mut shop {
+        login.url = Some("http://shop.example/login".into());
+    }
+    server.add_item("private", "shop", &shop);
+    server.add_item("work", "other", &login("Another"));
+    let device = TestRuntime::start(&server).await;
+    let core = &device.runtime;
+    let grant = core
+        .approve_browser(&[account()], PersonProof::MasterPassword(PASSWORD.into()))
+        .await
+        .unwrap();
+    let token = core.connect_browser(grant).await.unwrap();
+    let access = core.browser_access(&token).await.unwrap();
+    let page = BrowserPage {
+        origin: "https://www.shop.example".into(),
+        tab_id: 7,
+        frame_id: 0,
+        document_id: "shown".into(),
+    };
+    let action = BrowserAction::Browse {
+        query: Some(String::new()),
+        vault_id: Some("work".into()),
+        include: None,
+        category: None,
+    };
+    let BrowserAnswer::Rows { hits, logins, .. } = core
+        .browser_action(
+            &access,
+            account(),
+            page,
+            action,
+            None,
+            RequestCancellation::new(),
+        )
+        .await
+        .unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(hits, ["other"]);
+    assert_eq!(logins.logins.len(), 1);
+    assert_eq!(logins.logins[0].item_id, "shop");
+}

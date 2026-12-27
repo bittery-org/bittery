@@ -36,7 +36,10 @@ export function createQueryClient(): QueryClient {
 			},
 		}),
 		defaultOptions: {
+			// Core and the Server on this computer still work when the OS reports no network.
+			mutations: { networkMode: "always" },
 			queries: {
+				networkMode: "always",
 				staleTime: 60 * 1000,
 				// Core has already waited for the Server as long as it makes sense. Asking again on its
 				// own would only keep the person waiting before they learn of it.

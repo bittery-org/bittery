@@ -119,6 +119,14 @@ impl<R: tauri::Runtime> Browsers<R> {
         }
     }
 
+    /// Closing a confirmation dialog cannot leave a pending decision for the next window.
+    pub(crate) fn window_closed(&self) -> bool {
+        if let Some(shown) = self.questions.shown() {
+            self.questions.refuse(&shown.id);
+        }
+        self.is_on()
+    }
+
     fn is_on(&self) -> bool {
         self.off().is_ok_and(|off| !off.exists())
     }

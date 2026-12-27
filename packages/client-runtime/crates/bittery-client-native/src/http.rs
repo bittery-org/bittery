@@ -1,5 +1,6 @@
 //! Native execution of Core's closed HTTP capability. Core retains all network policy.
 
+use crate::NativeHttpClient;
 use async_trait::async_trait;
 use bittery_client_core::{
     HttpHeader, HttpMethod, HttpRequest, HttpResponse, HttpStreamCommand, HttpStreamResponse,
@@ -12,7 +13,7 @@ use std::{
 use zeroize::Zeroizing;
 
 pub struct NativeHttpExecutor {
-    client: reqwest::Client,
+    client: NativeHttpClient,
     active: Mutex<HashMap<String, Arc<Dispatch>>>,
 }
 
@@ -52,10 +53,14 @@ impl Drop for DispatchLease<'_> {
 
 impl NativeHttpExecutor {
     pub fn new() -> Result<Self, RuntimeError> {
-        Ok(Self {
-            client: exact_http_client()?,
+        Ok(Self::with_client(NativeHttpClient::new()?))
+    }
+
+    pub(crate) fn with_client(client: NativeHttpClient) -> Self {
+        Self {
+            client,
             active: Mutex::new(HashMap::new()),
-        })
+        }
     }
 
     fn register(&self, id: &str, max_chunk_bytes: u32) -> Result<DispatchLease<'_>, RuntimeError> {
@@ -116,7 +121,7 @@ impl NativeHttpExecutor {
         prepared: reqwest::Request,
         max_response_bytes: u32,
     ) -> Result<HttpResponse, RuntimeError> {
-        let Ok(mut response) = self.client.execute(prepared).await else {
+        let Some(mut response) = self.client.execute(prepared).await else {
             return Ok(HttpResponse::NetworkFailure);
         };
         let status = response.status().as_u16();
@@ -161,7 +166,7 @@ impl NativeHttpExecutor {
             () = lease.dispatch.cancellation.cancelled() => return Ok(HttpStreamResponse::Cancelled),
             response = self.client.execute(prepared) => response,
         };
-        let Ok(response) = response else {
+        let Some(response) = response else {
             return Ok(HttpStreamResponse::NetworkFailure);
         };
         let result = HttpStreamResponse::Opened {

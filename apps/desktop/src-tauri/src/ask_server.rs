@@ -4,7 +4,7 @@
 
 use crate::tauri_api::{AskServerArgs, ServerAnswer};
 use bittery_client_core::server_and_door;
-use bittery_client_native::{exact_http_client, exact_http_url, NativeRuntime};
+use bittery_client_native::{exact_http_url, NativeHttpClient, NativeRuntime};
 use std::{sync::Arc, time::Duration};
 use tauri::State;
 
@@ -18,15 +18,16 @@ const QUESTIONS: [(&str, &str); 4] = [
 const MOST_BYTES: usize = 64 * 1024;
 const TIME: Duration = Duration::from_secs(30);
 
-pub(crate) struct PublicClient(reqwest::Client);
+pub(crate) struct PublicClient(pub(crate) NativeHttpClient);
 
 impl PublicClient {
-    pub(crate) fn new() -> Result<Self, String> {
-        let client = exact_http_client().map_err(|error| error.message)?;
+    #[cfg(test)]
+    fn new() -> Result<Self, String> {
+        let client = NativeHttpClient::new().map_err(|error| error.message)?;
         Ok(Self(client))
     }
 
-    async fn ask(&self, args: AskServerArgs) -> Result<ServerAnswer, String> {
+    pub(crate) async fn ask(&self, args: AskServerArgs) -> Result<ServerAnswer, String> {
         let question = QUESTIONS
             .iter()
             .find(|(method, path)| *method == args.method && *path == args.path);
@@ -37,8 +38,11 @@ impl PublicClient {
         let url = format!("{}{path}", server.as_str().trim_end_matches('/'));
         let url = exact_http_url(&url).map_err(|_| "This is no address of a Server")?;
         let mut request = match *method {
-            "POST" => self.0.post(url).body(args.body.unwrap_or_default()),
-            _ => self.0.get(url),
+            "POST" => self
+                .0
+                .request(reqwest::Method::POST, url)
+                .body(args.body.unwrap_or_default()),
+            _ => self.0.request(reqwest::Method::GET, url),
         };
         for (name, value) in [
             ("accept", "application/json"),
@@ -51,14 +55,20 @@ impl PublicClient {
         if let Some((name, secret)) = door.filter(|_| !args.as_stranger) {
             request = request.header(name, &*secret);
         }
-        let answer = tokio::time::timeout(TIME, read(request)).await;
+        let answer = tokio::time::timeout(TIME, read(&self.0, request)).await;
         answer.map_err(|_| "The Server took too long")?
     }
 }
 
-async fn read(request: reqwest::RequestBuilder) -> Result<ServerAnswer, String> {
+async fn read(
+    client: &NativeHttpClient,
+    request: reqwest::RequestBuilder,
+) -> Result<ServerAnswer, String> {
     let unreachable = |_| "The Server could not be reached";
-    let mut response = request.send().await.map_err(unreachable)?;
+    let mut response = client
+        .send(request)
+        .await
+        .ok_or("The Server could not be reached")?;
     let content_type = response.headers().get(reqwest::header::CONTENT_TYPE);
     let content_type = content_type.and_then(|value| value.to_str().ok());
     let content_type = content_type.unwrap_or_default().to_owned();

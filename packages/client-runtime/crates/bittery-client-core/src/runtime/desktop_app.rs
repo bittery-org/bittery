@@ -42,14 +42,58 @@ fn denied() -> RuntimeError {
 }
 
 impl Runtime {
+    /// Opening a setup page is not a lasting choice. Only an Account here needs a Server at startup.
+    pub fn has_local_account(&self) -> bool {
+        self.access().accounts.values().any(|account| {
+            account
+                .identity
+                .as_ref()
+                .is_some_and(|identity| identity.server_url == crate::LOCAL_ORIGIN)
+        })
+    }
+
     pub async fn lock_everything(&self) -> Result<(), RuntimeError> {
-        let (accounts, signing_in) = {
+        self.end_window(false).await
+    }
+
+    /// The tray replaces the window. An approval keeps an already open Account available
+    /// until its normal inactivity deadline. A pending unlock or first signup still ends.
+    pub async fn close_desktop_window(&self) -> Result<(), RuntimeError> {
+        self.end_window(true).await
+    }
+
+    async fn end_window(&self, keep_approved: bool) -> Result<(), RuntimeError> {
+        let (accounts, signing_in, generation) = {
             let mut access = self.access();
             let ended = access.end_sign_ins();
-            let accounts: Vec<_> = access.accounts.keys().cloned().collect();
-            (accounts, ended)
+            let accounts: Vec<_> = access
+                .accounts
+                .keys()
+                .map(|id| (id.clone(), access.session(id).map(|s| s.scope.clone())))
+                .collect();
+            (accounts, ended, access.browser_generation)
         };
-        let result = self.lock_all(&accounts.iter().collect::<Vec<_>>()).await;
+        let mut lock = Vec::new();
+        for (id, scope) in &accounts {
+            if let Some(scope) = scope.as_ref().filter(|_| keep_approved) {
+                let approved = self
+                    .platform_storage
+                    .load_browser_approvals(id, &scope.incarnation)
+                    .await
+                    .ok()
+                    .flatten()
+                    .is_some_and(|list| !list.profiles.is_empty());
+                let access = self.access();
+                if approved
+                    && generation == access.browser_generation
+                    && access.session(id).is_some_and(|s| s.scope == *scope)
+                {
+                    continue;
+                }
+            }
+            lock.push(id);
+        }
+        let result = self.lock_all(&lock).await;
         signing_in.gone().await;
         result
     }

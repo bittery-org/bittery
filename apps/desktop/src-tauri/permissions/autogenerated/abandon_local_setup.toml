@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-abandon-local-setup"
+description = "Enables the abandon_local_setup command without any pre-configured scope."
+commands.allow = ["abandon_local_setup"]
+
+[[permission]]
+identifier = "deny-abandon-local-setup"
+description = "Denies the abandon_local_setup command without any pre-configured scope."
+commands.deny = ["abandon_local_setup"]

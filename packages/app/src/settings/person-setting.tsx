@@ -18,6 +18,7 @@ import { IconChevronDown, IconGlobe } from "@bittery/ui/icons";
 import { useState } from "react";
 import { useToast } from "../frame/messages";
 import { useItems } from "../items/items-provider";
+import { serverLabel } from "../local-server";
 import { isEmail } from "../outside/email";
 import { useAttempt } from "../outside/use-attempt";
 import { useIsTravelling } from "./journey-first";
@@ -52,7 +53,7 @@ export function PersonSetting() {
 					{me && (
 						<span className="ml-3.5 inline-flex items-center gap-1.5 align-top phone:ml-0 phone:flex">
 							<IconGlobe className="size-3.5" />
-							{new URL(me.serverUrl).host}
+							{serverLabel(me.serverUrl)}
 						</span>
 					)}
 				</>

@@ -1,0 +1,458 @@
+//! Desktop's native parts with the PostgreSQL from the bundle. Each run has its own files and
+//! uses the same Core requests as a page. No window and no access to the person's keychain.
+use super::*;
+use crate::{
+    ask_server::PublicClient, keychain::tests::TestStore, runtime_host, tauri_api::AskServerArgs,
+};
+use bittery_client_core::{
+    AccountId, BrowserAction, BrowserAnswer, BrowserPage, ImportItemDraft, ItemDraft,
+    ItemsProjection, LoginItemData, ObservationRequest, ObservationSink, OperationResolution,
+    PersonProof, PublicItemDraft, RequestCancellation, RuntimeProjection, RuntimeRequest,
+    RuntimeResponse, ServerSearch, LOCAL_ORIGIN,
+};
+use bittery_client_native::NativeRuntime;
+use std::{
+    path::Path,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+const PASSWORD: &str = "Only in a new temporary profile 782!";
+const EMAIL: &str = "alice@example.test";
+
+fn bundled() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/bundle-resources/postgresql/bin")
+}
+
+fn server(root: &Path) -> LocalServer {
+    LocalServer::new(
+        root.join("Local Server"),
+        bundled(),
+        NativeHttpClient::new().unwrap(),
+    )
+}
+
+async fn open(server: &LocalServer, path: &Path) -> Arc<NativeRuntime> {
+    std::fs::create_dir_all(path).unwrap();
+    let key = TestStore::new(path).key().unwrap();
+    runtime_host::open_in(path.into(), key, server.client.clone())
+        .await
+        .unwrap()
+}
+
+async fn ask(runtime: &NativeRuntime, request: RuntimeRequest) -> RuntimeResponse {
+    runtime
+        .core()
+        .request(request, RequestCancellation::new())
+        .await
+        .unwrap()
+}
+
+#[derive(Default)]
+struct Shown(std::sync::Mutex<Option<RuntimeProjection>>);
+
+impl ObservationSink for Shown {
+    fn publish(&self, projection: RuntimeProjection) {
+        *self.0.lock().unwrap() = Some(projection);
+    }
+    fn retract(&self) {}
+}
+
+fn look(runtime: &NativeRuntime, request: ObservationRequest) -> RuntimeProjection {
+    let sink = Arc::new(Shown::default());
+    let _handle = runtime.core().observe(request, sink.clone()).unwrap();
+    let shown = sink.0.lock().unwrap().take();
+    shown.unwrap()
+}
+
+fn items(runtime: &NativeRuntime, id: &AccountId) -> ItemsProjection {
+    let RuntimeProjection::Items(items) = look(
+        runtime,
+        ObservationRequest::Items {
+            account_id: id.clone(),
+        },
+    ) else {
+        panic!("no Items")
+    };
+    items
+}
+
+/// The same browser request works for the embedded Server and for an existing address.
+async fn browser_fill(device: &NativeRuntime, id: &AccountId) -> bittery_client_core::SecretString {
+    let core = device.core();
+    let proof = core
+        .approve_browser(
+            std::slice::from_ref(id),
+            PersonProof::MasterPassword(PASSWORD.into()),
+        )
+        .await
+        .unwrap();
+    let profile = core.connect_browser(proof).await.unwrap();
+    let scope = core.browser_access(&profile).await.unwrap();
+    assert_eq!(core.browser_accounts(&scope).len(), 1);
+    core.close_desktop_window().await.unwrap();
+    let page = BrowserPage {
+        tab_id: 7,
+        frame_id: 0,
+        document_id: "current".into(),
+        origin: "https://example.test".into(),
+    };
+    let act = |action| {
+        core.browser_action(
+            &scope,
+            id.clone(),
+            page.clone(),
+            action,
+            None,
+            RequestCancellation::new(),
+        )
+    };
+    let BrowserAnswer::Rows { rows, .. } = act(BrowserAction::Browse {
+        query: Some("First".into()),
+        vault_id: None,
+        include: None,
+        category: None,
+    })
+    .await
+    .unwrap() else {
+        panic!()
+    };
+    let first = rows
+        .into_iter()
+        .find(|row| row.item.title == "First")
+        .unwrap();
+    let BrowserAnswer::FilledIn { values, .. } = act(BrowserAction::FillFields {
+        guard: first.guard,
+        shown_origin: page.origin.clone(),
+        confirmed_for: None,
+        place: None,
+        wanted: serde_json::from_str(r#"["password"]"#).unwrap(),
+    })
+    .await
+    .unwrap() else {
+        panic!()
+    };
+    assert_eq!(values.len(), 1);
+    assert_eq!(values[0].text, "a test password");
+    profile
+}
+
+fn login(title: String) -> ItemDraft {
+    ItemDraft::Login(LoginItemData {
+        title,
+        username: Some("Alice".into()),
+        password: Some("a test password".into()),
+        url: Some("https://example.test".into()),
+        ..Default::default()
+    })
+}
+
+/// Report the native test process and the database separately. A sum of resident sizes counts
+/// shared pages more than once. The measurement does not include a WebView.
+async fn idle_memory(pid_file: &Path) {
+    use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let file = std::fs::read_to_string(pid_file).unwrap();
+    let postgres = Pid::from_u32(file.lines().next().unwrap().parse().unwrap());
+    let mut system = System::new();
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::All,
+        true,
+        ProcessRefreshKind::nothing().without_tasks().with_memory(),
+    );
+    let app = system.process(Pid::from_u32(std::process::id())).unwrap();
+    let database: u64 = system
+        .processes()
+        .values()
+        .filter(|process| process.pid() == postgres || process.parent() == Some(postgres))
+        .map(|process| process.memory())
+        .sum();
+    println!(
+        "Idle resident bytes, Core and Server: {}, PostgreSQL with workers: {database}",
+        app.memory()
+    );
+}
+
+async fn applied(runtime: &NativeRuntime, id: &AccountId, count: usize) {
+    tokio::time::timeout(Duration::from_secs(180), async {
+        loop {
+            let RuntimeProjection::Operations(shown) = look(
+                runtime,
+                ObservationRequest::Operations {
+                    account_id: id.clone(),
+                },
+            ) else {
+                panic!("no Operations")
+            };
+            assert!(shown
+                .operations
+                .iter()
+                .all(|op| op.resolution != OperationResolution::Rejected));
+            if shown
+                .operations
+                .iter()
+                .filter(|op| op.resolution == OperationResolution::Applied)
+                .count()
+                >= count
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("the Server did not confirm every Operation");
+}
+
+async fn registration(local: &LocalServer, address: &str) -> Result<u16, String> {
+    let args = AskServerArgs {
+        server_url: address.into(),
+        insecure_transport_confirmed: false,
+        as_stranger: false,
+        method: "GET".into(),
+        path: "/api/v1/auth/registration-status".into(),
+        body: None,
+    };
+    PublicClient(local.client.clone())
+        .ask(args)
+        .await
+        .map(|response| response.status)
+}
+
+#[tokio::test]
+async fn a_remote_setup_never_creates_a_server_or_uses_a_bare_local_address() {
+    let root = tempfile::tempdir().unwrap();
+    let local = server(root.path());
+    let device = open(&local, root.path()).await;
+    assert!(!local.resume(&device).await.unwrap());
+    device.shutdown().await.unwrap();
+    assert!(registration(&local, LOCAL_ORIGIN).await.is_err());
+    assert!(!local.folder.exists());
+    local.stop().await;
+    assert!(local.start().await.is_err());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "run after node scripts/prepare-postgres.mjs in apps/desktop"]
+async fn local_first_password() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    let local = server(root);
+    let pid = local.folder.join("postgres/postmaster.pid");
+    let started = Instant::now();
+    let device = open(&local, root).await;
+    assert!(!local.resume(&device).await.unwrap());
+    let address = local.start().await.unwrap();
+    println!(
+        "Desktop Core and Server, first start: {:?}",
+        started.elapsed()
+    );
+    assert!(address.starts_with(&format!("{LOCAL_ORIGIN}/open#")));
+    assert!(local.start().await.unwrap() == address);
+    assert!(pid.exists());
+
+    assert!(server(root).start().await.is_err(), "two owners");
+    assert_ne!(registration(&local, LOCAL_ORIGIN).await.unwrap(), 200);
+    assert_eq!(registration(&local, &address).await.unwrap(), 200);
+    let found = ask(
+        &device,
+        RuntimeRequest::FindServer {
+            address: address.clone(),
+            insecure_transport_confirmed: false,
+        },
+    )
+    .await;
+    assert!(matches!(
+        found,
+        RuntimeResponse::ServerSearched {
+            answer: ServerSearch::Found {
+                sends_mail: false,
+                ..
+            }
+        }
+    ));
+    let RuntimeResponse::SignupPrepared { secret_key, .. } =
+        ask(&device, RuntimeRequest::PrepareSignup).await
+    else {
+        panic!("no Emergency Kit")
+    };
+    let signup = RuntimeRequest::CompleteSignup {
+        server_url: address.clone(),
+        email: EMAIL.into(),
+        name: "Alice".into(),
+        master_password: PASSWORD.into(),
+        vault_name: "Personal".into(),
+        invitation_token: None,
+        insecure_transport_confirmed: false,
+    };
+    let RuntimeResponse::SignupCompleted {
+        account_id: Some(id),
+    } = ask(&device, signup).await
+    else {
+        panic!("the Account did not open")
+    };
+    let vault = items(&device, &id).vaults[0].vault_id.clone();
+    let save = |title: &str| RuntimeRequest::CreateItem {
+        account_id: id.clone(),
+        vault_id: vault.clone(),
+        draft: login(title.into()),
+    };
+    assert!(matches!(
+        ask(&device, save("First")).await,
+        RuntimeResponse::Accepted { .. }
+    ));
+    applied(&device, &id, 1).await;
+    let profile = browser_fill(&device, &id).await;
+    device.core().lock_everything().await.unwrap();
+    assert_eq!(
+        device
+            .core()
+            .browser_access(&profile)
+            .await
+            .unwrap()
+            .locked_accounts(),
+        std::slice::from_ref(&id)
+    );
+    assert_eq!(registration(&local, &address).await.unwrap(), 200);
+    let unlock = || RuntimeRequest::QuickUnlock {
+        account_id: id.clone(),
+        master_password: PASSWORD.into(),
+    };
+    ask(&device, unlock()).await;
+    // Quit immediately after the second local commit. Its delivery may still be under way.
+    assert!(matches!(
+        ask(&device, save("At quit")).await,
+        RuntimeResponse::Accepted { .. }
+    ));
+    device.shutdown().await.unwrap();
+    local.stop().await;
+
+    assert!(!pid.exists());
+    assert!(registration(&local, &address).await.is_err());
+    drop(device);
+
+    let started = Instant::now();
+    let second = server(root);
+    let device = open(&second, root).await;
+    assert!(second.resume(&device).await.unwrap());
+    println!(
+        "Desktop Core and Server, second start: {:?}",
+        started.elapsed()
+    );
+    assert!(second.start().await.unwrap() == address);
+    ask(&device, unlock()).await;
+    assert_eq!(items(&device, &id).items.len(), 2);
+    applied(&device, &id, 2).await;
+
+    let mut total = 2;
+    if std::env::var_os("BITTERY_MEASURE_IMPORT").is_some() {
+        idle_memory(&pid).await;
+        let start = Instant::now();
+        for batch in 0..25 {
+            let items = (0..200)
+                .map(|row| ImportItemDraft {
+                    draft: login(format!("Imported {}", batch * 200 + row)),
+                    favorite: false,
+                    sealed_passkeys: None,
+                })
+                .collect();
+            let import = RuntimeRequest::ImportItems {
+                account_id: id.clone(),
+                reservation: None,
+                vault_id: vault.clone(),
+                items,
+            };
+            assert!(matches!(
+                ask(&device, import).await,
+                RuntimeResponse::ImportBatchAccepted { .. }
+            ));
+        }
+        println!("5,000 Logins accepted by Core: {:?}", start.elapsed());
+        applied(&device, &id, 27).await;
+        println!(
+            "5,000 Logins confirmed by the Server: {:?}",
+            start.elapsed()
+        );
+        total += 5000;
+    }
+    device.shutdown().await.unwrap();
+
+    // A fresh Replica can only get these Items from the Server's database.
+    let fresh = open(&second, &root.join("empty")).await;
+    let sign_in = |server_url| RuntimeRequest::SignIn {
+        server_url,
+        email: EMAIL.into(),
+        master_password: PASSWORD.into(),
+        secret_key: secret_key.to_string(),
+        insecure_transport_confirmed: false,
+    };
+    let RuntimeResponse::SignedIn { account_id, .. } = ask(&fresh, sign_in(address)).await else {
+        panic!("could not sign in")
+    };
+    let shown = items(&fresh, &account_id);
+    assert_eq!(shown.items.len(), total);
+    for title in ["First", "At quit"] {
+        assert!(shown
+            .items
+            .iter()
+            .any(|item| matches!(&item.data, PublicItemDraft::Login(login)
+            if login.title == title && login.password.as_deref() == Some("a test password"))));
+    }
+    fresh.shutdown().await.unwrap();
+    second.stop().await;
+    assert!(!pid.exists());
+
+    // Serve the test database as a standalone Server. An existing address on a real
+    // loopback port must still work in a Desktop profile that never chose local setup.
+    let (standalone, address) = ServerRuntime::on_this_computer(second.folder, second.bin)
+        .await
+        .unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let address = address.replacen(LOCAL_ORIGIN, &origin, 1);
+    let (stop, closed) = tokio::sync::oneshot::channel();
+    let task = tokio::spawn(standalone.serve(listener, async move {
+        let _ = closed.await;
+    }));
+    let profile = root.join("remote");
+    let remote = server(&profile);
+    let device = open(&remote, &profile).await;
+    assert_eq!(registration(&remote, &address).await.unwrap(), 200);
+    let RuntimeResponse::SignedIn { account_id, .. } = ask(&device, sign_in(address)).await else {
+        panic!("could not sign in to the existing Server")
+    };
+    assert_eq!(items(&device, &account_id).items.len(), total);
+    let profile = browser_fill(&device, &account_id).await;
+    device.core().lock_everything().await.unwrap();
+    assert_eq!(
+        device
+            .core()
+            .browser_access(&profile)
+            .await
+            .unwrap()
+            .locked_accounts(),
+        [account_id]
+    );
+    assert!(!remote.resume(&device).await.unwrap());
+    assert!(!remote.folder.exists());
+    device.shutdown().await.unwrap();
+    stop.send(()).unwrap();
+    task.await.unwrap().unwrap();
+    assert!(!pid.exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the PostgreSQL prepared for Desktop"]
+async fn abandoned_local_setup_stops_and_does_not_resume() {
+    let root = tempfile::tempdir().unwrap();
+    let local = server(root.path());
+    let device = open(&local, root.path()).await;
+    local.start().await.unwrap();
+    let pid = local.folder.join("postgres/postmaster.pid");
+    assert!(pid.exists());
+    local.end().await;
+    assert!(!pid.exists());
+    assert!(!local.resume(&device).await.unwrap());
+    assert!(!pid.exists());
+    device.shutdown().await.unwrap();
+}
