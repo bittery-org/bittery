@@ -50,6 +50,8 @@ describe("web CSP rendering", () => {
 		);
 		expect(headers["X-Frame-Options"]).toBe("DENY");
 		expect(headers["Cross-Origin-Opener-Policy"]).toBe("same-origin");
-		expect(() => renderHeaders(config, "add_header X-New $other always;")).toThrow();
+		expect(() =>
+			renderHeaders(config, "add_header X-New $other always;"),
+		).toThrow();
 	});
 });
