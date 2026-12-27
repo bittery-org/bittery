@@ -529,3 +529,128 @@ async fn additional_routes_need_both_native_tls_and_a_pairing() {
         assert_eq!(device.server.calls(), calls);
     }
 }
+
+#[tokio::test]
+async fn a_reassigned_address_does_not_lock_a_phone_out_of_its_pending_work() {
+    let server = TestServer::new();
+    server.add_vault(VAULT, Holds::AsOwner);
+    server.add_item(VAULT, "bank", &login("Bank"));
+    let phone = TestRuntime::on_a_phone(&server).await;
+    server.state().tls_key = Some([0xab; 32]);
+    phone
+        .request(sign_in_with(&format!("{DOOR}?pin={}", "ab".repeat(32))))
+        .await
+        .unwrap();
+    phone.settle().await;
+    server.state().offline = true;
+    phone.accept(phone.edit("bank", "Waiting")).await;
+    phone.settle().await;
+    phone.lock().await;
+    server.state().offline = false;
+    server.state().tls_key = Some([0xcd; 32]);
+    assert!(phone
+        .enter_password("not the local password")
+        .await
+        .is_err());
+    phone.enter_password(PASSWORD).await.unwrap();
+    phone.settle().await;
+    assert_eq!(phone.status().unsent_changes, 1);
+    assert_eq!(
+        phone.status().waiting_reason,
+        Some(AccountWaitingReason::ServerKeyMismatch)
+    );
+    assert!(matches!(
+        phone
+            .request(RuntimeRequest::ReadServerRoutes {
+                account_id: account()
+            })
+            .await
+            .unwrap(),
+        RuntimeResponse::ServerRoutes { origins: Some(_) }
+    ));
+}
+
+#[tokio::test]
+async fn accounts_on_the_same_pinned_server_keep_separate_routes_and_file_trust() {
+    let a = TestServer::new();
+    let b = TestServer::new();
+    let device = TestRuntime::start_with_two_accounts(&a, &b).await;
+    let runtime = &device.runtime;
+    let mut accounts = vec![];
+    for (id, route) in [
+        (account(), "https://one.test"),
+        (other_account(), "https://two.test"),
+    ] {
+        let state = runtime.require_snapshot(&id).unwrap();
+        let mut metadata = runtime
+            .platform_storage
+            .load_account_metadata(&id, &state.incarnation)
+            .await
+            .unwrap()
+            .unwrap();
+        metadata.normalized_server_url = HOME_SERVER.into();
+        let mut door = DoorSecret::parse(DOOR).unwrap();
+        door.pin = Some([0xab; 32]);
+        metadata.door = Some(door);
+        metadata.routes = vec![route.into()];
+        runtime.access().account(&id).describe(&metadata);
+        accounts.push(metadata);
+    }
+    for metadata in &accounts {
+        let client = runtime.account_http(metadata).unwrap();
+        let url = url::Url::parse(&format!("{HOME_SERVER}/api/test")).unwrap();
+        let routes = client.routes.candidates(&url);
+        assert_eq!(routes[1].origin().ascii_serialization(), metadata.routes[0]);
+        for method in ["upload", "download"] {
+            let grant = format!(
+                "{}/{method}?signature=fixture",
+                routes[1].origin().ascii_serialization()
+            );
+            assert_eq!(client.pin_for_file(&grant), Some([0xab; 32]));
+        }
+        let mut removed = metadata.clone();
+        removed.routes.clear();
+        runtime
+            .access()
+            .account(&removed.account_id)
+            .describe(&removed);
+        assert!(client.routes.candidates(&url).is_empty());
+        let fresh = runtime.account_http(&removed).unwrap();
+        assert_eq!(fresh.routes.candidates(&url), [url]);
+    }
+}
+
+#[tokio::test]
+async fn a_discovered_ip_pins_signed_files_and_stores_only_stable_team_and_vault_pictures() {
+    let device = device().await;
+    let runtime = &device.runtime;
+    let state = runtime.require_snapshot(&account()).unwrap();
+    let mut metadata = runtime
+        .platform_storage
+        .load_account_metadata(&account(), &state.incarnation)
+        .await
+        .unwrap()
+        .unwrap();
+    metadata.normalized_server_url = "https://192.168.0.4:48220".into();
+    metadata.uses_desktop_server = Some(true);
+    metadata.door.as_mut().unwrap().pin = Some([0xab; 32]);
+    runtime.access().account(&account()).describe(&metadata);
+    let http = runtime.account_http(&metadata).unwrap();
+    let original = url::Url::parse(&metadata.normalized_server_url).unwrap();
+    let new = url::Url::parse("https://192.168.0.5:48220").unwrap();
+    assert!(http.routes.discover(&original));
+    assert!(!http
+        .routes
+        .discover(&url::Url::parse("https://vault.example.test").unwrap()));
+    http.routes.answered(&original, &new);
+    assert_eq!(http.routes.candidates(&original)[0], new);
+    for kind in ["vaults", "teams"] {
+        let mut address = Some(format!("{new}cdn/{kind}/one/icon"));
+        http.stable_picture(&mut address);
+        assert_eq!(address.unwrap(), format!("{original}cdn/{kind}/one/icon"));
+    }
+    assert_eq!(
+        http.pin_for_file(&format!("{new}files/one")),
+        Some([0xab; 32])
+    );
+}

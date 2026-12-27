@@ -1,5 +1,9 @@
 import SwiftUI
 
+extension EnvironmentValues {
+	@Entry var usesDesktopServer = false
+}
+
 /// Everything behind the gate: the place that is open, and the bar below it.
 struct MainView: View {
 	let core: any CoreClient
@@ -92,6 +96,7 @@ struct MainView: View {
 		// Sheets need them, too.
 		.environment(copier)
 		.environment(\.pictures, pictures)
+		.environment(\.usesDesktopServer, account.displayIdentity?.usesDesktopServer == true)
 		.onChange(of: account.iconServer) { _, server in pictures = Pictures(core: core, iconServer: server) }
 		.task(id: ObjectIdentifier(items)) { await items.watchPlaces() }
 		.task { await security.watch() }
@@ -188,7 +193,7 @@ struct MainView: View {
 	/// Nothing is sent before somebody has done this.
 	private var waiting: WaitingNotice? {
 		switch account.waitingReason {
-		case .serverKeyMismatch: WaitingNotice(text: .errorServerKeyMismatch, action: .doorNewAddressAction) { root.enterAddress() }
+		case .serverKeyMismatch: WaitingNotice(text: .errorServerKeyMismatch, action: .privateRoutes) { places.open(.settings) }
 		case .serverClosed: WaitingNotice(text: .doorNewAddress, action: .doorNewAddressAction) { root.enterAddress() }
 		case .reauthenticationRequired: WaitingNotice(text: .sessionEndedNotice, action: .sessionEndedAction) { isSigningIn = true }
 		case .deviceSignedOut, .removedFromTeam, .accountDeleted, nil: nil

@@ -72,3 +72,11 @@ cannot change an existing pin. Replacing a key still needs the pairing ceremony 
 Only a connection failure before sending a request permits trying it on another route. Once an
 HTTP request may have reached the Server, the usual rules for that operation decide how to recover.
 A new route changes no Account identity, KDF profile, Session or known keys.
+
+The issuing Account owns the route set for the whole operation, including its file grants.
+Changing the set cancels outstanding attempts and its event stream. Store Server pictures under
+the paired origin. A private Desktop address may also be rediscovered over local DNS. Treat a
+discovered IP as an untrusted hint and check the same key and the IP in the certificate. If a
+reassigned address presents a different key, local master-password verification can still open
+the existing offline copy. Leave the key warning in place until the paired Server is verified.
+No local unlock changes a pin or sends credentials to the reassigned address.

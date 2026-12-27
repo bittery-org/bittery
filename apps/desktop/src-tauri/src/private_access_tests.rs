@@ -232,6 +232,25 @@ async fn private_routes_offline_work_and_revoke() {
     let mobile = phone(&mobile_path).await;
     let id = sign_in(&mobile, &lan, &secret_key).await;
     assert_eq!(items(&mobile, &id).items.len(), 1);
+    for device in [&owner, &desktop, &mobile] {
+        assert_eq!(
+            status(device).display_identity.unwrap().uses_desktop_server,
+            Some(true)
+        );
+        let invitation = RuntimeRequest::CreateTeamInvitation {
+            account_id: status(device).account_id,
+            team_id: "not-needed".into(),
+            email: "friend@example.test".into(),
+            role: bittery_client_core::server_contract::TeamRole::Member,
+            vaults: vec![],
+        };
+        let rejected = device
+            .core()
+            .request(invitation, RequestCancellation::new())
+            .await
+            .unwrap_err();
+        assert_eq!(rejected.code, RuntimeErrorCode::AccessDenied);
+    }
     ask(&desktop, route(&remote, origin(&vpn))).await;
     ask(&mobile, route(&id, &vpn)).await;
     for value in [
@@ -292,11 +311,38 @@ async fn private_routes_offline_work_and_revoke() {
         reqwest::Method::GET,
         bittery_client_native::exact_http_url(&picture).unwrap(),
     );
-    let response = other.client.send(request, pin).await.unwrap().unwrap();
+    let response = other
+        .client
+        .send_picture(request, pin)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(
         response.bytes().await.unwrap().as_ref(),
         b"\x89PNG\r\n\x1a\nfixture"
     );
+
+    // Withdrawing a healthy alternative must drop the stream that is keeping this
+    // phone online. The picture in its Replica already belongs to the stable origin.
+    ask(
+        &mobile,
+        RuntimeRequest::ChangeServerRoute {
+            account_id: id.clone(),
+            address: origin(&vpn).into(),
+            remove: true,
+        },
+    )
+    .await;
+    assert!(items(&mobile, &id).vaults[0]
+        .image_url
+        .as_ref()
+        .unwrap()
+        .starts_with(origin(&lan)));
+    until("offline after route withdrawal", || {
+        status(&mobile).offline.is_some()
+    })
+    .await;
+    assert_eq!(registration(&other, &vpn).await.unwrap(), 200);
 
     // Local writes survive a restart and an address change, including an edit at both ends.
     let vpn_socket = origin(&vpn).trim_start_matches("https://");
@@ -354,7 +400,12 @@ async fn private_routes_offline_work_and_revoke() {
     else {
         panic!()
     };
-    assert_eq!(saved, [origin(&vpn)]);
+    assert!(saved.is_empty());
+    assert!(items(&mobile, &id).vaults[0]
+        .image_url
+        .as_ref()
+        .unwrap()
+        .starts_with(origin(&lan)));
     allowed.store(true, Ordering::Release);
     let fresh = entrance(&access, &allowed).await;
     ask(&mobile, route(&id, &fresh)).await;

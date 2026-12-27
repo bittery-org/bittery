@@ -180,7 +180,11 @@ impl Entrance {
                 _ = check.tick() => if !(self.allowed)(local) { return; },
                 Some(()) = connections.next(), if !connections.is_empty() => {}
                 accepted = self.socket.accept(), if connections.len() < 128 => {
-                    let Ok((socket, peer)) = accepted else { return };
+                    let Ok((socket, peer)) = accepted else {
+                        // A cancelled connection or temporary resource limit must not revoke a grant.
+                        tokio::time::sleep(Duration::from_millis(100)).await;
+                        continue;
+                    };
                     if !(self.allowed)(peer) { continue; }
                     let now = OffsetDateTime::now_utc();
                     if now >= renew || tls.is_none() {
@@ -235,10 +239,35 @@ mod tests {
         let folder = TestFolder::ready();
         let _lock = folder.take().unwrap();
         let (secrets, _) = folder.take_secrets().unwrap();
-        let config = Config::desktop(&folder, &secrets).unwrap();
+        let desktop = crate::data_folder::DataFolder::desktop(
+            folder.path().to_path_buf(),
+            std::path::PathBuf::new(),
+        );
+        let config = Config::desktop(&desktop, &secrets).unwrap();
         let mut state = AppState::database_free_test();
         state.object_storage = object_storage_from_config(&config.storage).unwrap();
         state.config = Arc::new(config);
+        let edge = EdgeHttpConfig::from_server_config(&state.config.server).unwrap();
+        let mut request = axum::http::Request::builder()
+            .uri("/api/meta")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        request.extensions_mut().insert(ConnectInfo(
+            "127.0.0.1:57222".parse::<SocketAddr>().unwrap(),
+        ));
+        let reply = create_app(state.clone(), edge)
+            .oneshot(request)
+            .await
+            .unwrap();
+        let bytes = axum::body::to_bytes(reply.into_body(), 65536)
+            .await
+            .unwrap();
+        let metadata: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert!(metadata["capabilities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry == "desktop-server"));
         let server = PrivateServer::new(state);
         let access = server.access.clone();
         let task = tokio::spawn(server.run());

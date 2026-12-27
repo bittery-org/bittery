@@ -61,13 +61,26 @@ impl Runtime {
                 secret_key: &secret_key,
                 pinned_kdf_profile: pinned.as_ref(),
             };
-            authenticate(&http, input, cancellation.clone()).await
+            // The address and port alone cannot distinguish a paired container from
+            // Desktop. Only the authenticated Server can report this capability.
+            let desktop = http.tls_pin().is_some()
+                && http
+                    .server_metadata(cancellation.clone())
+                    .await?
+                    .capabilities
+                    .iter()
+                    .any(|name| name == "desktop-server");
+            Ok((
+                authenticate(&http, input, cancellation.clone()).await?,
+                desktop,
+            ))
         });
-        let verified = verified.await?;
-        let evidence = AuthenticationInstallationEvidence::new(
+        let (verified, desktop) = verified.await?;
+        let mut evidence = AuthenticationInstallationEvidence::new(
             std::mem::take(&mut *secret_key),
             insecure_transport_confirmed,
         );
+        evidence.uses_desktop_server = desktop;
         let user_id = verified.user.id.clone();
         let account_id = self.install(alive, verified, evidence).await?;
         Ok(RuntimeResponse::SignedIn {

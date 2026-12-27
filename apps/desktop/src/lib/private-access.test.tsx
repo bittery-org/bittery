@@ -16,11 +16,13 @@ const local = "http://127.0.0.1:0";
 const origin = "https://192.168.1.20:48220";
 let serverUrl = local;
 let on = false;
+let suspended = false;
 let routes: string[] | null = [];
 const start = mock(async ({ networkId }: StartPrivateAccessArgs) => {
 	on = networkId === "this connection";
 });
 const stop = mock(async () => {
+	suspended = false;
 	on = false;
 });
 const change = mock(
@@ -32,8 +34,10 @@ const change = mock(
 	},
 );
 mock.module("./native", () => ({
-	privateAccessStatus: async () => ({
-		networks: [{ origin, name: "Wi-Fi", id: "this connection" }],
+	requestPrivateNetworks: async () => {},
+	privateAccessStatus: async (scan: boolean) => ({
+		enabled: on || suspended,
+		networks: scan ? [{ origin, name: "Wi-Fi", id: "this connection" }] : [],
 		addresses: on ? [`${origin}/open#fixture`] : [],
 	}),
 	startPrivateAccess: start,
@@ -72,6 +76,7 @@ afterEach(() => {
 	serverUrl = local;
 	routes = [];
 	on = false;
+	suspended = false;
 	start.mockClear();
 	stop.mockClear();
 	change.mockClear();
@@ -79,6 +84,9 @@ afterEach(() => {
 
 test("no listener or pairing code before a network choice and a separate switch", async () => {
 	show();
+	fireEvent.click(
+		await screen.findByRole("button", { name: "Find private networks" }),
+	);
 	const network = await screen.findByRole("radio");
 	expect(screen.getByText(/firewall/i)).toBeTruthy();
 	expect(screen.queryByTestId("qr") === null).toBe(true);
@@ -110,4 +118,19 @@ test("an existing Account sends only a route change to Core and starts no second
 		[{ accountId: "account", address, remove: true }],
 	]);
 	expect(start).not.toHaveBeenCalled();
+});
+
+test("network identity lookup waits for permission and a suspended choice can be switched off", async () => {
+	suspended = true;
+	show();
+	const button = await screen.findByRole("button", {
+		name: "Find private networks",
+	});
+	expect(screen.queryByRole("radio")).toBeNull();
+	expect(screen.getByText(/location permission/i)).toBeTruthy();
+	expect(screen.getByText(/waiting for the approved/i)).toBeTruthy();
+	fireEvent.click(screen.getByRole("switch"));
+	await waitFor(() => expect(stop).toHaveBeenCalledTimes(1));
+	fireEvent.click(button);
+	expect(await screen.findByRole("radio")).toBeTruthy();
 });

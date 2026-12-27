@@ -11,8 +11,8 @@ Closing the window keeps unlocked Accounts that you approved for a browser avail
 or the inactivity timeout expires. It locks other Accounts. **Show Bittery** in the menu bar or tray
 opens a fresh window.
 **Quit Bittery** ends the app, its Server and PostgreSQL. On Linux desktops without a tray, closing the
-last window quits the app. This Server has no network address for a browser
-or another device. Its database, files and secrets live together in `server` under the app's local data
+last window quits the app. By default the Server has no network listener. [Private access](../marketing/src/content/en/docs/self-hosting/desktop.md)
+is an explicit choice on the computer running Desktop. Its database, files and secrets live together in `server` under the app's local data
 directory, separate from the encrypted copy in `runtime`. Keep that folder on a local disk. The Emergency
 Kit holds keys and cannot replace a lost database.
 
@@ -82,3 +82,16 @@ Across three release-mode runs the median first start was 5.02 s and the second 
 process used 39.3 MiB idle and the database processes together reported 83.8 MiB. Core accepted
 the import in 0.14 s and the Server confirmed it in 0.49 s from the start. First starts ranged
 from 4.32 to 7.27 s.
+
+### Debug measurements on CI
+
+The [Linux run](https://github.com/bittery-org/bittery/actions/runs/52179115736/job/161352076591)
+and [Windows run](https://github.com/bittery-org/bittery/actions/runs/52179115736/job/161352076642)
+each measured one debug run of `local_first_password` with the bundled PostgreSQL. These times
+include the 5,000-Login import described above. The release measurements on Apple silicon use a
+different build profile.
+
+| Runner | First start | Second start | Native idle (bytes) | Database idle (bytes) | Accepted | Confirmed |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Linux | 1.970 s | 0.399 s | 47,550,464 | 184,602,624 | 3.268 s | 5.486 s |
+| Windows | 0.757 s | 0.188 s | 86,020,096 | 177,250,304 | 1.583 s | 5.175 s |

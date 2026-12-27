@@ -2,6 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSLocationUsageDescription</key>
+	<string>Bittery checks your Wi-Fi access point to keep your server off other networks. It never requests your location.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Bittery checks your Wi-Fi access point to keep your server off other networks. It never requests your location.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Bittery connects to your server and lets your devices sync over private networks you choose.</string>
 	<key>NSCameraUsageDescription</key>

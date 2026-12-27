@@ -18,6 +18,7 @@
     "allow-resume-local-server",
     "allow-start-private-access",
     "allow-private-access-status",
+    "allow-request-private-networks",
     "allow-stop-private-access",
     "allow-restart",
     "allow-save-file",

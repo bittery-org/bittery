@@ -58,10 +58,20 @@ struct ApiDoc;
     )
 )]
 async fn get_meta(State(state): State<AppState>) -> Json<ApiMetadata> {
-    Json(ApiMetadata::current(
+    let mut metadata = ApiMetadata::current(
         state.config.server.allow_insecure_http,
         state.config.sends_mail(),
-    ))
+    );
+    if state
+        .config
+        .storage
+        .folder
+        .as_ref()
+        .is_some_and(|storage| storage.folder.is_desktop())
+    {
+        metadata.capabilities.push("desktop-server".into());
+    }
+    Json(metadata)
 }
 
 pub(crate) fn openapi_router() -> OpenApiRouter<AppState> {

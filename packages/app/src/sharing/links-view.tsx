@@ -11,6 +11,7 @@ import { useState } from "react";
 import { useToast } from "../frame/messages";
 import { useItemActions } from "../items/item-actions";
 import type { Item } from "../items/items-provider";
+import { useDesktopServer } from "../platform";
 import { useRuntimeShareHistory } from "../runtime/use-runtime-share-history";
 import { useRevoke } from "./revoke-question";
 import { openedWord, validityOf, whoMay } from "./share-moment";
@@ -23,7 +24,9 @@ export function LinksView({ item }: { item: Item }) {
 	const { askToRevoke, question } = useRevoke(({ id }: ShareLinkSummary) =>
 		history.revoke(id),
 	);
-	const newLink = (
+	const newLink = useDesktopServer() ? (
+		<p role="status">{m.private_links_unavailable()}</p>
+	) : (
 		<Button onClick={() => show("share", item)} data-first-focus="">
 			<IconLink />
 			{m.share_new_link()}

@@ -57,7 +57,7 @@ async fn read(
 ) -> Option<Response<Vec<u8>>> {
     let url = bittery_client_native::exact_http_url(address).ok()?;
     let request = client.request(reqwest::Method::GET, url);
-    let mut answer = client.send(request, pin).await.ok()??;
+    let mut answer = client.send_picture(request, pin).await.ok()??;
     let kind = answer.headers().get(reqwest::header::CONTENT_TYPE)?.clone();
     if answer.status() != 200 || !kind.to_str().ok()?.starts_with("image/") {
         return None;

@@ -43,6 +43,7 @@ struct AccountDisplayIdentity: Decodable, Hashable, Sendable, Unprinted {
 	var serverUrl: String
 	var teamAvatarUrl: String?
 	var teamName: String?
+	var usesDesktopServer: Bool? = nil
 }
 
 enum AccountKeyKind: String, Encodable, Hashable, Sendable {
@@ -1529,6 +1530,7 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 	case readServerCode(text: String)
 	case readEmergencyKit(text: String)
 	case readServerRoutes(accountId: String)
+	case inspectServerRoute(accountId: String, address: String)
 	case changeServerRoute(accountId: String, address: String, remove: Bool)
 	case readDeviceSessions(accountId: String)
 	case renameDeviceSession(accountId: String, deviceName: String, sessionId: String)
@@ -1753,6 +1755,10 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 		case let .readServerRoutes(accountId):
 			try fields.encode("readServerRoutes", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
+		case let .inspectServerRoute(accountId, address):
+			try fields.encode("inspectServerRoute", forKey: .type)
+			try fields.encode(accountId, forKey: .accountId)
+			try fields.encode(address, forKey: .address)
 		case let .changeServerRoute(accountId, address, remove):
 			try fields.encode("changeServerRoute", forKey: .type)
 			try fields.encode(accountId, forKey: .accountId)
@@ -2231,6 +2237,7 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 	case emergencyKitWritten(text: String)
 	case serverCodeRead(address: String?)
 	case emergencyKitRead(kit: EmergencyKit?)
+	case serverRouteHost(host: String)
 	case serverRoutes(origins: [String]?)
 	case deviceSessions(sessions: [DeviceSession])
 	case deviceSessionRenamed(deviceName: String, sessionId: String)
@@ -2346,6 +2353,7 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 		case "emergencyKitWritten": self = try .emergencyKitWritten(text: fields.decode(String.self, forKey: .text))
 		case "serverCodeRead": self = try .serverCodeRead(address: fields.decodeIfPresent(String.self, forKey: .address))
 		case "emergencyKitRead": self = try .emergencyKitRead(kit: fields.decodeIfPresent(EmergencyKit.self, forKey: .kit))
+		case "serverRouteHost": self = try .serverRouteHost(host: fields.decode(String.self, forKey: .host))
 		case "serverRoutes": self = try .serverRoutes(origins: fields.decodeIfPresent([String].self, forKey: .origins))
 		case "deviceSessions": self = try .deviceSessions(sessions: fields.decode([DeviceSession].self, forKey: .sessions))
 		case "deviceSessionRenamed": self = try .deviceSessionRenamed(deviceName: fields.decode(String.self, forKey: .deviceName), sessionId: fields.decode(String.self, forKey: .sessionId))
@@ -2429,7 +2437,7 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 	}
 
 	private enum CodingKeys: String, CodingKey {
-		case accepted, access, accountId, accounts, action, address, answer, assertion, attachmentId, baseShareUrl, choices, code, codeRequired, count, created, currentTeamId, deviceName, draft, enabled, failures, field, found, hardware, hasMore, hint, icon, inactivityTimeoutMs, invitationId, invitations, isRight, itemId, itemIds, items, key, kit, left, link, linkId, links, locksInMs, logins, logs, made, masterPasswordReentryPeriodMs, membersChanged, operationId, origins, outcome, page, passwords, pending, periodMs, reason, rejectionCode, replicaRevision, restartRequired, result, results, role, saved, scope, sessionId, sessions, setup, status, strength, suggestions, teamId, teamName, text, trashed, type, unlocked, user, userId, value, values, vaultId, vaultIdsDue, vaultsDueForOthers, words
+		case accepted, access, accountId, accounts, action, address, answer, assertion, attachmentId, baseShareUrl, choices, code, codeRequired, count, created, currentTeamId, deviceName, draft, enabled, failures, field, found, hardware, hasMore, hint, host, icon, inactivityTimeoutMs, invitationId, invitations, isRight, itemId, itemIds, items, key, kit, left, link, linkId, links, locksInMs, logins, logs, made, masterPasswordReentryPeriodMs, membersChanged, operationId, origins, outcome, page, passwords, pending, periodMs, reason, rejectionCode, replicaRevision, restartRequired, result, results, role, saved, scope, sessionId, sessions, setup, status, strength, suggestions, teamId, teamName, text, trashed, type, unlocked, user, userId, value, values, vaultId, vaultIdsDue, vaultsDueForOthers, words
 	}
 }
 

@@ -251,6 +251,8 @@ jobs:
           BITTERY_MEASURE_IMPORT: "1"
         run: |
           node apps/desktop/scripts/prepare-postgres.mjs
+          cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --lib private_access::
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets local_server::tests -- --ignored --nocapture --test-threads=1
 
   # Building the native app takes long, so it runs only when the app or something it is made from has

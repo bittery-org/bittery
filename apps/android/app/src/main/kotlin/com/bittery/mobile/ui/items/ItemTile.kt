@@ -18,6 +18,7 @@ import com.bittery.mobile.ui.components.Tile
 import com.bittery.mobile.ui.theme.Sizes
 
 /** The Server of the Account that is open. */
+val LocalDesktopServer = staticCompositionLocalOf { false }
 val LocalServerUrl = staticCompositionLocalOf { "" }
 
 /** The picture of an Item: the mark of its website, the sign of its kind, or its first letter. */

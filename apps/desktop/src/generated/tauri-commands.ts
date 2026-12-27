@@ -65,9 +65,11 @@ export type CopyToClipboardArgs = { text: string,
  */
 isSecret: boolean, };
 
-export type PrivateAccessStatus = { networks: Array<PrivateNetwork>, addresses: Array<string>, };
+export type PrivateAccessStatus = { enabled: boolean, networks: Array<PrivateNetwork>, addresses: Array<string>, };
 
-export type PrivateNetwork = { id: string, name: string, origin: string, };
+export type PrivateAccessStatusArgs = { scan: boolean, };
+
+export type PrivateNetwork = { wifi: boolean, id: string, name: string, origin: string, };
 
 /**
  * A renderer attachment identifies callers, never a Runtime owner.

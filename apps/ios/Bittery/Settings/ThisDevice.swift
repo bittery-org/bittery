@@ -152,16 +152,20 @@ private struct ServerRoutes: View {
 						.bitteryButton(.quiet)
 				}
 			}
-			Field(label: .serverStepAddress, text: $address, placeholder: .privateRouteExample, isSecret: address.contains("#"))
-				.keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-			HStack {
-				Button { scanning = true } label: { Text(.kitScan) }.bitteryButton(.quiet)
-				Spacer()
-				Button {
-					Task { if await model.changeRoute(address, remove: false) { address = "" } }
-				} label: { Text(.privateRouteCheck) }
-				.bitteryButton(.normal, busy: model.isWorking ? .serverStepBusy : nil)
-				.disabled(address.isEmpty)
+			if routes.count >= 4 {
+				Text(.privateRouteLimit).writing(.small).foregroundStyle(look.inkSoft)
+			} else {
+				Field(label: .serverStepAddress, text: $address, placeholder: .privateRouteExample, isSecret: address.contains("#"))
+					.keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+				HStack {
+					Button { scanning = true } label: { Text(.kitScan) }.bitteryButton(.quiet)
+					Spacer()
+					Button {
+						Task { if await model.changeRoute(address, remove: false) { address = "" } }
+					} label: { Text(.privateRouteCheck) }
+					.bitteryButton(.normal, busy: model.isWorking ? .serverStepBusy : nil)
+					.disabled(address.isEmpty)
+				}
 			}
 		}
 		.disabled(model.isWorking)

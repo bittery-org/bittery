@@ -13,6 +13,7 @@ struct TeamPage: View {
 	@State private var link: InvitationLink?
 	@State private var changed: Asked?
 	@State private var withdrawn: Asked?
+	@Environment(\.usesDesktopServer) private var usesDesktopServer
 	@Environment(\.look) private var look
 	@Environment(\.dynamicTypeSize) private var typeSize
 
@@ -73,8 +74,8 @@ struct TeamPage: View {
 			Button { onPerson(person.userId) } label: { row(person, isMe: person.userId == page.user.id) }.buttonStyle(PressedStyle())
 		}
 		if isAlone {
-			EmptyPlace(sign: .lucideUsers, title: .teamAlone, text: .teamAloneText) { if model.canManage { inviteButton(.main) } }
-		} else if model.canManage {
+			EmptyPlace(sign: .lucideUsers, title: .teamAlone, text: .teamAloneText) { if model.canManage && !usesDesktopServer { inviteButton(.main) } }
+		} else if model.canManage && !usesDesktopServer {
 			inviteButton(.normal).padding(.top, 14)
 		}
 		if model.canManage, let team = page.team {
@@ -196,9 +197,11 @@ struct TeamPage: View {
 						.bitteryButton()
 						.accessibilityLabel(Text(.invitationVaultsFor(email: invitation.email)))
 					}
-					Button { Task { link = await model.newLink(for: invitation) } } label: { Text(.invitationNewLink) }
-						.bitteryButton().disabled(model.isBusy(invitation.id))
-						.accessibilityLabel(Text(.invitationNewLinkFor(email: invitation.email)))
+					if !usesDesktopServer {
+						Button { Task { link = await model.newLink(for: invitation) } } label: { Text(.invitationNewLink) }
+							.bitteryButton().disabled(model.isBusy(invitation.id))
+							.accessibilityLabel(Text(.invitationNewLinkFor(email: invitation.email)))
+					}
 				}
 				.padding(.leading, Sizes.spacingInset + 36 + Sizes.spacingMid)
 				.padding(.bottom, 8)

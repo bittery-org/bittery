@@ -152,7 +152,9 @@ struct OpenItemView: View {
 					Button { above = .form(item.content) } label: { Image(.lucidePencil) }.accessibilityLabel(Text(.itemEdit))
 				}
 				Menu {
-					Button { above = .link(item.content) } label: { Label { Text(.itemShareWithLink) } icon: { Image(.lucideShare) } }
+					if account.displayIdentity?.usesDesktopServer != true {
+						Button { above = .link(item.content) } label: { Label { Text(.itemShareWithLink) } icon: { Image(.lucideShare) } }
+					}
 					Button { above = .links(item.content) } label: { Label { Text(.itemShareHistory) } icon: { Image(.lucideLink) } }
 					if canWrite(item.content) {
 						Divider()

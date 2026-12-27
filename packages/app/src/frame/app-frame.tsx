@@ -6,8 +6,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { ItemActionsProvider, useItemActions } from "../items/item-actions";
 import { ItemsProvider, useItems } from "../items/items-provider";
 import { useOpenItem } from "../items/open-item";
-import { isLocalServer } from "../local-server";
-import { usePlatform } from "../platform";
+import { useDesktopServer } from "../platform";
 import { type ResultKeys, SearchResults } from "../search/search-results";
 import { type Query, useQuery } from "../search/use-query";
 import { PasswordReportProvider } from "../security/password-reports";
@@ -84,7 +83,7 @@ function Frame({ notices, children }: AppFrameProps) {
 		if (activeElement?.closest(".app-header nav, .app-dock")) toContent();
 	}, [pathname]);
 
-	const local = isLocalServer(usePlatform().serverUrl);
+	const local = useDesktopServer();
 	const frame = useMemo(
 		() => ({
 			focusSearch: () => input.current?.focus(),

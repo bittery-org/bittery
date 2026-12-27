@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-request-private-networks"
+description = "Enables the request_private_networks command without any pre-configured scope."
+commands.allow = ["request_private_networks"]
+
+[[permission]]
+identifier = "deny-request-private-networks"
+description = "Denies the request_private_networks command without any pre-configured scope."
+commands.deny = ["request_private_networks"]

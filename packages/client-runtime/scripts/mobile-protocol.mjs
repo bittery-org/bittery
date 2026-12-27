@@ -68,6 +68,7 @@ const REQUESTS = [
 	"ratePassword",
 	"readCurrentUser",
 	"readServerRoutes",
+	"inspectServerRoute",
 	"changeServerRoute",
 	"readDeviceSessions",
 	"readDraft",

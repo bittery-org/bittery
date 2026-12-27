@@ -23,6 +23,7 @@ const NANOS_PER_MILLISECOND: i128 = 1_000_000;
 /// The local evidence a full Sign-in must commit after remote authentication succeeds.
 /// Master password is intentionally not representable here.
 pub(crate) struct AuthenticationInstallationEvidence {
+    pub(crate) uses_desktop_server: bool,
     pub(crate) secret_key: Zeroizing<String>,
     pub(crate) insecure_transport_confirmed: bool,
     /// The Vault keys that this Device made or opened with the credentials, before it asked the Server
@@ -36,6 +37,7 @@ impl AuthenticationInstallationEvidence {
             secret_key: Zeroizing::new(secret_key),
             insecure_transport_confirmed,
             own_keys: Vec::new(),
+            uses_desktop_server: false,
         }
     }
 
@@ -233,6 +235,9 @@ pub(crate) fn prepare_authenticated_installation(
     )?;
     // The Server has just let somebody in with it, so it counts from now on.
     metadata.door = authenticated.door.clone();
+    metadata.uses_desktop_server = (evidence.uses_desktop_server
+        || metadata.normalized_server_url == crate::LOCAL_ORIGIN)
+        .then_some(true);
     if let Some(known) = previous_metadata.filter(|prior| prior.door == metadata.door) {
         metadata.routes.clone_from(&known.routes);
     }
@@ -296,6 +301,7 @@ pub(crate) fn prepare_quick_unlock(
     )?;
     updated_metadata.door = metadata.door;
     updated_metadata.routes = metadata.routes;
+    updated_metadata.uses_desktop_server = metadata.uses_desktop_server;
     let updated_quick_unlock = quick_unlock.record_master_password_entry(authenticated.now_ms)?;
     authenticated.prepare(updated_metadata, updated_quick_unlock, biometric_unlock)
 }

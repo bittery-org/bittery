@@ -86,15 +86,20 @@ before starting another one and leaves PostgreSQL to decide when its own process
 ## Private access from other Devices
 
 Only a choice in Desktop opens private HTTPS. The person sees the firewall implications and names
-each local interface and private IPv4 address. A grant lasts for this connection to the network.
-Losing the address, a change of network, a gap in monitoring or a restart requires a fresh choice.
-An address or a subnet alone cannot distinguish home from a café. Fail closed if the system cannot
-identify the connection. Turning access off drops the sockets, including handshakes and Sync streams.
-Locking a Vault does not end a grant.
+each adapter and its current private IPv4 address. On Wi-Fi the choice is for the current access
+point on that adapter until Desktop quits or the person switches access off. Stop serving whenever
+its identity is missing or different. After sleep or a change of address, resume only on a fresh
+positive match. On a private tunnel the choice is for that live connection only. A gap in monitoring
+ends it. An adapter, an address or a subnet alone cannot distinguish home from a café. Fail closed
+if the system cannot identify or isolate the connection. Off cancels pending choices, suspended
+grants, discovery, handshakes and Sync streams. Locking a Vault does not end a grant.
 
 The private listener uses the same Server, folder lock, PostgreSQL, Sync notifications and
 `tls-key.der`. It serves the API and signed files at its own HTTPS address. Desktop still uses the
-in-process router. There is no port forwarding, discovery broadcast or public sharing in this choice.
+in-process router. On the approved Wi-Fi Desktop can answer a link-local multicast DNS question
+about its current address. The name is derived from the public key. The answer has no authority
+over Server identity and contains no Account data or secret. There is no port forwarding or
+public sharing in this choice.
 
 A person who changes networks can see the new address in Desktop. On an already paired Device they
 can add it or another direct address, including one over their own VPN. Core keeps the original

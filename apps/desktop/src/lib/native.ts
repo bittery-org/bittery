@@ -14,6 +14,7 @@ import type {
 	ConnectBrowsersArgs,
 	CopyToClipboardArgs,
 	PrivateAccessStatus,
+	PrivateAccessStatusArgs,
 	RuntimeBridgeAttachment,
 	RuntimeBridgeCallArgs,
 	RuntimeBridgeCancelArgs,
@@ -32,8 +33,12 @@ export const askServer = (question: AskServerArgs) =>
 /** Starts the Server, or returns its whole address if it is already running. */
 export const startLocalServer = () => invoke<string>("start_local_server");
 
-export const privateAccessStatus = () =>
-	invoke<PrivateAccessStatus>("private_access_status");
+export const privateAccessStatus = (scan: boolean) =>
+	invoke<PrivateAccessStatus>("private_access_status", {
+		scan,
+	} satisfies PrivateAccessStatusArgs);
+export const requestPrivateNetworks = () =>
+	invoke<void>("request_private_networks");
 export const startPrivateAccess = (args: StartPrivateAccessArgs) =>
 	invoke<void>("start_private_access", { ...args });
 export const stopPrivateAccess = () => invoke<void>("stop_private_access");

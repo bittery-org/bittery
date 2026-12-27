@@ -7,6 +7,7 @@ import com.bittery.mobile.core.protocol.RuntimeErrorCode
 import com.bittery.mobile.core.protocol.RuntimeOutcome
 import com.bittery.mobile.core.protocol.RuntimeRequest
 import com.bittery.mobile.core.protocol.RuntimeResponse
+import com.bittery.mobile.platform.LocalNetwork
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -55,6 +56,23 @@ class SettingsViewModel(private val core: CoreClient, private val accountId: Str
 	suspend fun scannedRoute(code: String): String? {
 		val outcome = core.request(RuntimeRequest.ReadServerCode(code))
 		return ((outcome as? RuntimeOutcome.Succeeded)?.value as? RuntimeResponse.ServerCodeRead)?.address
+	}
+
+	// This can contain the door. Hold it only until the permission answer, outside saved state.
+	internal class Candidate(val address: String, val needsPermission: Boolean)
+
+	internal suspend fun prepareRoute(address: String, network: LocalNetwork): Candidate? {
+		val outcome = core.request(RuntimeRequest.InspectServerRoute(accountId, address))
+		val host = ((outcome as? RuntimeOutcome.Succeeded)?.value as? RuntimeResponse.ServerRouteHost)?.host
+		if (host == null) {
+			val code = (outcome as? RuntimeOutcome.Failed)?.value?.code
+			state.update {
+				if (code == RuntimeErrorCode.AuthenticationUnavailable) it.copy(routeInvalid = true)
+				else it.copy(problem = code)
+			}
+			return null
+		}
+		return Candidate(address, network.isClosedFor(host))
 	}
 
 	suspend fun changeRoute(address: String, remove: Boolean): Boolean {

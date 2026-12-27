@@ -224,7 +224,7 @@ pub(crate) struct AuthHttpClient<'transport> {
     transport: &'transport HttpTransport,
     base_url: Url,
     door: Option<DoorSecret>,
-    pub(crate) routes: Vec<String>,
+    pub(crate) routes: crate::DirectRoutes,
     config: AuthClientConfig,
 }
 
@@ -265,7 +265,7 @@ impl<'transport> AuthHttpClient<'transport> {
             transport,
             base_url: url,
             door,
-            routes: Vec::new(),
+            routes: crate::DirectRoutes::default(),
             config,
         })
     }
@@ -280,6 +280,15 @@ impl<'transport> AuthHttpClient<'transport> {
 
     pub(crate) fn tls_pin(&self) -> Option<crate::TlsPin> {
         self.door()?.pin
+    }
+
+    pub(crate) fn stable_picture(&self, picture: &mut Option<String>) {
+        crate::server_address::account_picture(
+            picture,
+            &self.normalized_server_url(),
+            &self.routes.origins(),
+            None,
+        );
     }
 
     /// The one container serves files itself. A separate S3 origin uses its own certificate.
@@ -590,7 +599,10 @@ impl<'transport> AuthHttpClient<'transport> {
             HttpDispatch::new(HttpMethod::Get, url.into(), headers, Vec::new(), 64 * 1024);
         match self
             .transport
-            .open_stream(request.with_tls_pin(self.tls_pin()), cancellation)
+            .open_stream(
+                request.with_tls_pin(self.tls_pin(), &self.routes),
+                cancellation,
+            )
             .await?
         {
             HttpStreamOpening::Opened {

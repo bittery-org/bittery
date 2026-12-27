@@ -283,6 +283,11 @@ pub enum RuntimeRequest {
     ReadServerRoutes {
         account_id: AccountId,
     },
+    /// Only the hostname can go to the operating system for a local network permission check.
+    InspectServerRoute {
+        account_id: AccountId,
+        address: crate::SecretString,
+    },
     ChangeServerRoute {
         account_id: AccountId,
         address: crate::SecretString,
@@ -1210,6 +1215,7 @@ impl RuntimeRequest {
             | Self::ChangeName { account_id, .. }
             | Self::CheckEmergencyKit { account_id, .. } => Some(account_id),
             Self::ReadServerRoutes { account_id }
+            | Self::InspectServerRoute { account_id, .. }
             | Self::ChangeServerRoute { account_id, .. }
             | Self::ReadDeviceSessions { account_id }
             | Self::RenameDeviceSession { account_id, .. }
@@ -2393,6 +2399,9 @@ pub enum RuntimeResponse {
     /// `None` when the text is no Emergency Kit.
     EmergencyKitRead {
         kit: Option<EmergencyKit>,
+    },
+    ServerRouteHost {
+        host: String,
     },
     ServerRoutes {
         origins: Option<Vec<String>>,
@@ -3678,6 +3687,9 @@ pub struct AccountDisplayIdentity {
     /// `AccountStatus::hides_website_icons` is set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub picture_key: Option<String>,
+    /// This Server has no public Web origin for Invitations or sharing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uses_desktop_server: Option<bool>,
     pub secret_key_hint: String,
 }
 

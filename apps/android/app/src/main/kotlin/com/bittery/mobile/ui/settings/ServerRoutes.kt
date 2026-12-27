@@ -43,7 +43,7 @@ internal fun ServerRoutes(model: SettingsViewModel, routes: List<String>, settin
 	// A pasted link can contain the door. Never put it in saved state.
 	val address = remember(model) { TextFieldState() }
 	var scanning by remember { mutableStateOf(false) }
-	var asking by remember { mutableStateOf(false) }
+	var asking by remember(model) { mutableStateOf<String?>(null) }
 	var refused by remember { mutableStateOf(false) }
 	fun change(origin: String, remove: Boolean) {
 		scope.launch {
@@ -60,6 +60,10 @@ internal fun ServerRoutes(model: SettingsViewModel, routes: List<String>, settin
 			QuietLink(stringResource(R.string.private_route_remove), { change(route, true) }, isEnabled = !busy)
 		}
 	}
+	if (routes.size >= 4) {
+		Text(stringResource(R.string.private_route_limit), color = look.inkSoft, style = Type.small)
+		return
+	}
 	Field(
 		address,
 		stringResource(R.string.server_step_address),
@@ -75,16 +79,19 @@ internal fun ServerRoutes(model: SettingsViewModel, routes: List<String>, settin
 		onClick = {
 			scope.launch {
 				val text = address.text.toString()
-				if (AndroidLocalNetwork(context).isClosedFor(text)) asking = true else change(text, false)
+				val candidate = model.prepareRoute(text, AndroidLocalNetwork(context)) ?: return@launch
+				if (candidate.needsPermission) asking = candidate.address else change(candidate.address, false)
 			}
 		},
 		isEnabled = !busy && address.text.isNotBlank(),
 		busy = if (busy) stringResource(R.string.server_step_busy) else null,
 	)
-	if (asking) LocalNetworkQuestion { allowed ->
-		asking = false
-		refused = !allowed
-		if (allowed) change(address.text.toString(), false)
+	asking?.let { candidate ->
+		LocalNetworkQuestion { allowed ->
+			asking = null
+			refused = !allowed
+			if (allowed) change(candidate, false)
+		}
 	}
 	if (refused) QuietLink(stringResource(R.string.mobile_open_settings), context::openAppSettings)
 	if (scanning) {

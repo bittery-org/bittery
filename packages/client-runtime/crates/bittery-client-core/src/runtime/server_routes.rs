@@ -46,7 +46,7 @@ impl Runtime {
     pub(super) async fn server_routes(
         &self,
         id: AccountId,
-        change: Option<(crate::SecretString, bool)>,
+        change: Option<(crate::SecretString, Option<bool>)>,
     ) -> Result<RuntimeResponse, RuntimeError> {
         let state = self.require_snapshot(&id)?;
         let storage = &self.platform_storage;
@@ -76,6 +76,12 @@ impl Runtime {
         if route == metadata.normalized_server_url {
             return Err(invalid());
         }
+        let Some(remove) = remove else {
+            let url = Url::parse(&route).map_err(|_| invalid())?;
+            return Ok(RuntimeResponse::ServerRouteHost {
+                host: url.host().ok_or_else(invalid)?.to_string(),
+            });
+        };
         if !remove {
             // This probe has no door or Account headers, follows no redirects and cannot
             // fall back to another address. Never accept a key from the candidate itself.
@@ -111,51 +117,111 @@ impl Runtime {
         })
     }
 
-    /// The native transport asks again on every request, even on a long-lived Sync worker.
-    /// No origin inherits another's secrets from a pasted address or a shared DNS name.
-    pub fn direct_routes(&self, url: &Url, pin: TlsPin) -> Vec<Url> {
-        let source = url.origin().ascii_serialization();
+    /// A picture carries no Account identity. Refuse to guess between different route sets.
+    pub fn picture_routes(&self, url: &Url, pin: TlsPin) -> Option<DirectRoutes> {
         let access = self.access();
-        let Some(account) = access.accounts.values().find(|account| {
+        let mut sources = access.accounts.values().filter(|account| {
             account.door.as_ref().and_then(|door| door.pin) == Some(pin)
-                && account
-                    .identity
-                    .as_ref()
-                    .is_some_and(|identity| identity.server_url == source)
-                && !account.routes.is_empty()
-        }) else {
-            return Vec::new();
+                && account.identity.as_ref().is_some_and(|identity| {
+                    crate::server_address::is_picture(url, &identity.server_url)
+                })
+        });
+        let first = sources.next()?;
+        sources.next().is_none().then(|| first.routes.clone())
+    }
+}
+
+/// One snapshot shared by the issuing Account's HTTP requests, files and event stream.
+/// Never serialized or passed to the Web executor. Withdrawal ends this snapshot for good.
+#[derive(Clone, Default)]
+pub struct DirectRoutes {
+    pub(crate) saved: Vec<String>,
+    pub(crate) withdrawn: RequestCancellation,
+    desktop: bool,
+    known: Arc<std::sync::Mutex<Reachable>>,
+}
+
+#[derive(Default)]
+struct Reachable {
+    last: Option<String>,
+    discovered: Vec<String>,
+}
+
+impl DirectRoutes {
+    pub(crate) fn replace(&mut self, saved: &[String], desktop: bool) {
+        self.withdrawn.cancel();
+        *self = Self {
+            saved: saved.to_owned(),
+            desktop,
+            ..Self::default()
         };
+    }
+
+    pub(crate) fn contains(&self, origin: &String) -> bool {
+        self.saved.contains(origin)
+            || self
+                .known
+                .lock()
+                .expect("route lock poisoned")
+                .discovered
+                .contains(origin)
+    }
+
+    pub(crate) fn origins(&self) -> Vec<String> {
+        let mut origins = self.saved.clone();
+        origins.extend_from_slice(&self.known.lock().expect("route lock poisoned").discovered);
+        origins
+    }
+
+    pub fn private(&self) -> bool {
+        self.desktop || !self.saved.is_empty()
+    }
+
+    /// The public name is only for local discovery. It never authenticates a Server.
+    pub fn local_name(pin: TlsPin) -> String {
+        format!("bittery-{}.local", hex::encode(&pin[..12]))
+    }
+
+    pub fn discover(&self, url: &Url) -> bool {
+        self.desktop
+            && url.port() == Some(48220)
+            && matches!(url.host(),Some(url::Host::Ipv4(ip)) if ip.is_private())
+    }
+
+    pub async fn ended(&self) {
+        self.withdrawn.cancelled().await
+    }
+
+    pub fn candidates(&self, url: &Url) -> Vec<Url> {
+        if self.withdrawn.is_cancelled() {
+            return vec![];
+        }
         let mut routes = vec![url.clone()];
         routes.extend(
-            account
-                .routes
+            self.origins()
                 .iter()
-                .take(MOST_ROUTES)
+                .take(MOST_ROUTES + 1)
                 .filter_map(|route| origin(route))
                 .filter_map(|route| {
                     Url::parse(&format!("{}{}", route, &url[url::Position::BeforePath..])).ok()
                 }),
         );
-        if let Some(last) = &account.responding {
+        if let Some(last) = &self.known.lock().expect("route lock poisoned").last {
             routes.sort_by_key(|route| route.origin().ascii_serialization() != *last);
         }
         routes
     }
 
-    pub fn route_answered(&self, source: &Url, pin: TlsPin, answered: &Url) {
-        let source = source.origin().ascii_serialization();
-        let destination = answered.origin().ascii_serialization();
-        for account in self.access().accounts.values_mut() {
-            if account.door.as_ref().and_then(|door| door.pin) == Some(pin)
-                && account
-                    .identity
-                    .as_ref()
-                    .is_some_and(|identity| identity.server_url == source)
-                && (destination == source || account.routes.contains(&destination))
-            {
-                account.responding = Some(destination.clone());
-            }
+    pub fn answered(&self, source: &Url, answered: &Url) {
+        let origin = answered.origin().ascii_serialization();
+        let mut known = self.known.lock().expect("route lock poisoned");
+        if self.discover(source)
+            && source.origin() != answered.origin()
+            && !self.saved.contains(&origin)
+        {
+            known.discovered.retain(|route| *route != origin);
+            known.discovered.insert(0, origin.clone());
         }
+        known.last = Some(origin);
     }
 }

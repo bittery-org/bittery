@@ -67,7 +67,9 @@ impl Runtime {
         };
         let opened = match alive.run(cancellation, checked).await {
             Ok(Checked::Verified(verified)) => self.open_verified(&alive, &scope, *verified).await,
-            Err(silence) if is_silence(&silence) => {
+            Err(silence)
+                if is_silence(&silence) || silence.code == RuntimeErrorCode::ServerKeyMismatch =>
+            {
                 self.open_without_connection(&alive, &scope, master_password, silence)
                     .await
             }
@@ -188,7 +190,11 @@ impl Runtime {
             {
                 Ok(Checked::Deleted)
             }
-            verified => Ok(Checked::Verified(Box::new(verified?))),
+            verified => {
+                let mut verified = verified?;
+                http.stable_picture(&mut verified.user.team_avatar_url);
+                Ok(Checked::Verified(Box::new(verified)))
+            }
         }
     }
 

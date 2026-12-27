@@ -44,6 +44,7 @@ data class AccountDisplayIdentity(
 	val serverUrl: String,
 	val teamAvatarUrl: String?,
 	val teamName: String?,
+	val usesDesktopServer: Boolean? = null,
 ) {
 	override fun toString() = "AccountDisplayIdentity"
 }
@@ -2009,6 +2010,15 @@ sealed interface RuntimeRequest {
 	}
 
 	@Serializable
+	@SerialName("inspectServerRoute")
+	data class InspectServerRoute(
+		val accountId: String,
+		val address: String,
+	) : RuntimeRequest {
+		override fun toString() = "InspectServerRoute"
+	}
+
+	@Serializable
 	@SerialName("changeServerRoute")
 	data class ChangeServerRoute(
 		val accountId: String,
@@ -3249,6 +3259,14 @@ sealed interface RuntimeResponse {
 		val kit: EmergencyKit?,
 	) : RuntimeResponse {
 		override fun toString() = "EmergencyKitRead"
+	}
+
+	@Serializable
+	@SerialName("serverRouteHost")
+	data class ServerRouteHost(
+		val host: String,
+	) : RuntimeResponse {
+		override fun toString() = "ServerRouteHost"
 	}
 
 	@Serializable

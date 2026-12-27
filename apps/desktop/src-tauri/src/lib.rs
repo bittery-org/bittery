@@ -55,6 +55,7 @@ pub fn run() {
             local_server::start_local_server,
             private_access::start_private_access,
             private_access::private_access_status,
+            private_access::request_private_networks,
             private_access::stop_private_access,
             save_file::save_file,
             server_link::take_server_link,

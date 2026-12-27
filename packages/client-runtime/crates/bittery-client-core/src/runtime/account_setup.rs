@@ -190,7 +190,14 @@ impl Runtime {
             &metadata.whole_address(),
             metadata.insecure_transport_confirmed,
         )?;
-        http.routes.clone_from(&metadata.routes);
+        if http.tls_pin().is_some() {
+            let access = self.access();
+            if let Some(account) = access.accounts.get(&metadata.account_id) {
+                if account.door == metadata.door {
+                    http.routes = account.routes.clone();
+                }
+            }
+        }
         Ok(http)
     }
 

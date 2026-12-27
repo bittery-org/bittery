@@ -407,6 +407,44 @@ impl Runtime {
                 }
                 continue;
             }
+            // A DHCP lease can first point to somebody else. While the key warning
+            // stays visible, only re-check the already paired Desktop, without
+            // a Session or a password. Wake or a successful match resumes Sync.
+            let repair = self
+                .access()
+                .accounts
+                .get(&account_id)
+                .is_some_and(|account| {
+                    account.waiting_reason == Some(AccountWaitingReason::ServerKeyMismatch)
+                        && account
+                            .identity
+                            .as_ref()
+                            .is_some_and(|identity| identity.uses_desktop_server == Some(true))
+                });
+            if repair && self.is_unlocked(&account_id) {
+                let retry = async {
+                    let state = self.require_snapshot(&account_id)?;
+                    let stored = self
+                        .platform_storage
+                        .load_account_metadata(&account_id, &state.incarnation)
+                        .await?
+                        .ok_or_else(session_required)?;
+                    let http = self.account_http(&stored)?;
+                    http.server_metadata(RequestCancellation::new()).await
+                };
+                if retry.await.is_ok() {
+                    let mut access = self.access();
+                    let account = access.account(&account_id);
+                    if account.waiting_reason == Some(AccountWaitingReason::ServerKeyMismatch) {
+                        account.waiting_reason = None;
+                    }
+                    drop(access);
+                    self.publish_change();
+                } else {
+                    tokio::select! { _=self.rest(30_000)=>{}, _=wake.as_mut()=>{} }
+                    continue;
+                }
+            }
             let link = self.link(&account_id).await;
             if matches!(&link, Err(Failure::Refused { .. })) && self.is_unlocked(&account_id) {
                 let reason = AccountWaitingReason::ReauthenticationRequired;
@@ -427,6 +465,7 @@ impl Runtime {
             tokio::select! {
                 biased;
                 () = link.alive.over() => {}
+                () = link.http.routes.ended() => {}
                 () = self.until_paused(&account_id) => {}
                 () = self.send_and_fetch(&link, &hints) => {}
                 () = self.listen(&link, &hints) => {}

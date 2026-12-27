@@ -79,6 +79,7 @@ import com.bittery.mobile.ui.components.rememberLeavingPageDecorator
 import com.bittery.mobile.ui.items.Copying
 import com.bittery.mobile.ui.items.ItemsScreen
 import com.bittery.mobile.ui.items.ItemsViewModel
+import com.bittery.mobile.ui.items.LocalDesktopServer
 import com.bittery.mobile.ui.items.LocalServerUrl
 import com.bittery.mobile.ui.items.MoveChooser
 import com.bittery.mobile.ui.items.OpenItem
@@ -158,6 +159,7 @@ fun MainScreen(graph: AppGraph, root: RootViewModel, shown: Root.Main, places: N
 		LocalViewModelStoreOwner provides rememberViewModelStoreOwner(),
 		LocalMessages provides messages,
 		LocalServerUrl provides account.displayIdentity?.serverUrl.orEmpty(),
+		LocalDesktopServer provides (account.displayIdentity?.usesDesktopServer == true),
 		LocalIconServer provides account.iconServer,
 	) {
 		val items = viewModel { ItemsViewModel(graph.core, accountId, graph.settings) }
@@ -195,7 +197,7 @@ when {
 				account.shownName,
 				onPerson = { isAccountOpen = true },
 				notice = {
-					Waiting(graph.core, account, root)
+					Waiting(graph.core, account, root) { places.open(Place.Settings) }
 					UnsavedNotice(ways?.unsaved.orEmpty(), accountId, graph.deeds) { wasLeft -> places.open(Place.Unsaved(wasLeft)) }
 				},
 			) {
@@ -398,11 +400,11 @@ when {
 
 /** Why nothing is sent at the moment, and what somebody can do about it. */
 @Composable
-private fun Waiting(core: CoreClient, account: AccountStatus, root: RootViewModel) {
+private fun Waiting(core: CoreClient, account: AccountStatus, root: RootViewModel, repair: () -> Unit) {
 	var isAsking by remember { mutableStateOf(false) }
 	when (account.waitingReason) {
 		AccountWaitingReason.ServerKeyMismatch ->
-			WaitingNotice(stringResource(R.string.error_server_key_mismatch), stringResource(R.string.door_new_address_action)) { root.enterNewAddress(account.accountId) }
+			WaitingNotice(stringResource(R.string.error_server_key_mismatch), stringResource(R.string.private_routes)) { repair() }
 		AccountWaitingReason.ServerClosed ->
 			WaitingNotice(stringResource(R.string.door_new_address), stringResource(R.string.door_new_address_action)) { root.enterNewAddress(account.accountId) }
 		AccountWaitingReason.ReauthenticationRequired -> WaitingNotice(stringResource(R.string.session_ended_notice), stringResource(R.string.session_ended_action)) { isAsking = true }

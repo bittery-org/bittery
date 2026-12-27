@@ -203,6 +203,7 @@ pub struct TellBrowsersArgs {
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../../src/generated/tauri-commands.ts")]
 pub struct PrivateNetwork {
+    pub wifi: bool,
     pub id: String,
     pub name: String,
     pub origin: String,
@@ -212,6 +213,7 @@ pub struct PrivateNetwork {
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../../src/generated/tauri-commands.ts")]
 pub struct PrivateAccessStatus {
+    pub enabled: bool,
     pub networks: Vec<PrivateNetwork>,
     pub addresses: Vec<String>,
 }
@@ -221,4 +223,11 @@ pub struct PrivateAccessStatus {
 #[ts(export, export_to = "../../src/generated/tauri-commands.ts")]
 pub struct StartPrivateAccessArgs {
     pub network_id: String,
+}
+
+#[derive(Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/generated/tauri-commands.ts")]
+pub struct PrivateAccessStatusArgs {
+    pub scan: bool,
 }

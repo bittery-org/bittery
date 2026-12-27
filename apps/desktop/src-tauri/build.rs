@@ -36,6 +36,7 @@ fn main() {
         "resume_local_server",
         "start_private_access",
         "private_access_status",
+        "request_private_networks",
         "stop_private_access",
         "restart",
         "save_file",

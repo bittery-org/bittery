@@ -24,7 +24,9 @@ export function NewAddressNotice() {
 						: null}
 			</p>
 			{isClosed && onNewAddress && (
-				<Button onClick={onNewAddress}>{m.door_new_address_action()}</Button>
+				<Button onClick={() => onNewAddress(reason === "serverKeyMismatch")}>
+					{m.door_new_address_action()}
+				</Button>
 			)}
 		</div>
 	);

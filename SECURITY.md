@@ -418,29 +418,44 @@ rotate its key there. See [the pairing decision](docs/adr/0018-the-address-opens
 
 ## Private access on a laptop
 
-Desktop starts without a network listener. An unlocked local Account can grant access to a
-specific active private IPv4 interface and address. The grant belongs to the running process.
-The operating system supplies the connection identity, including the link change time on macOS,
-the carrier change count on Linux and the network ID and address creation time on Windows.
-Desktop checks again before accepting TLS and serving HTTP and once a second while idle. A
-different connection, a missing address, a failed check or a monitoring gap of five seconds ends
-access. Switching it off drops all private sockets, including handshakes and Sync streams. A write
-may already have committed. Sync reconciles it using its original Operation ID.
+Desktop starts with private access off. An unlocked local Account can grant access on a selected
+private IPv4 address. The page sees the adapter name and address. The OS may require location
+permission to read the current Wi-Fi access point identifier (BSSID). Bittery never requests a
+location fix. It compares identifiers locally and keeps the choice only until Off or quit.
 
-These checks reduce accidental exposure. A network name, address or OS connection identifier
-cannot authenticate a network against an attacker. Only enable access on a trusted network.
-Limit inbound TCP 48220 to your private interfaces in the firewall. Never forward or publish
-that port. Other devices on the selected network can reach the TLS endpoint, see the certificate
-and ask for public metadata. PostgreSQL and the in-process Desktop address stay private.
+On Wi-Fi the BSSID comes from CoreWLAN on macOS, the wireless driver on Linux or WLAN on Windows.
+A missing, redacted or ambiguous identity cannot grant access. Changing access points, even within
+one mesh, suspends access. After a sleep, DHCP change or interruption, Desktop checks the adapter
+and approved access point again before binding. A separate point-to-point tunnel grant is for a
+single continuous connection. An address or interface change, failed check or gap of five seconds
+ends that grant. A tunnel with a /32 address may receive private peers outside its own subnet.
 
-Pair directly from the trusted laptop. The code contains the door secret and the TLS pin.
-A new address for the same Account must first answer a credential-free HTTPS check with
-the saved key and a certificate valid for that host. Added origins are stored with local
-Account metadata. Native requests use the same pin for each direct route, including the
-Server's own files and pictures. A failed connection may try another address before any HTTP
-request is sent. Redirects never select a route. A different key requires the separate pairing
-procedure above. Revocation affects the Session as soon as the device reaches the Server.
-See [private network setup](apps/marketing/src/content/en/docs/self-hosting/desktop.md).
+On macOS and Linux the listening socket is bound to the selected interface. On Windows Desktop
+requires a unique local address, a network GUID and IPv4 strong-host reception on all interfaces.
+Bittery checks before TLS, on HTTP requests and once a second while idle. Switching off invalidates
+pending choices and cancels reconnection before it closes private sockets, including handshakes
+and Sync streams. A write may have committed. Sync reconciles it using its original Operation ID.
+
+These safeguards reduce accidental exposure. An attacker can imitate an access point. Neither a
+network identifier nor the checks between packets authenticate a network. Keep the firewall
+restricted to trusted private interfaces. Never publish or forward TCP 48220. Devices there can
+see the TLS certificate and public metadata. PostgreSQL and Desktop's in-process address stay private.
+
+For automatic rediscovery, an approved Wi-Fi adapter answers multicast DNS questions on UDP 5353
+for a local name derived from a public TLS fingerprint. Queries and answers can reveal the presence
+of the app and link visits to the same Server. A native client with a paired private Desktop
+address tries its saved routes first. If none connects, it asks the OS for this local name and
+treats a private IPv4 answer only as a candidate. The original pin and the IP in the certificate
+must both match before HTTP. A resolver that cannot use multicast DNS, a firewall or an exclusive
+system DNS listener may make discovery unavailable. The owner can still scan a fresh code.
+
+The pairing code contains the door secret and TLS pin. A manually added address must first pass
+a credential-free HTTPS check. Each Account owns its routes. A route change cancels pending
+attempts and the event stream. Store Server pictures under the original origin and check the same
+pin when transferring Server files. Do not retry on another route after HTTP may have been sent.
+A reassigned address does not prevent local master-password verification. A different key still
+requires the separate pairing procedure above. Revocation affects the Session as soon as the
+device reaches the Server. See [private network setup](apps/marketing/src/content/en/docs/self-hosting/desktop.md).
 
 ## Desktop App
 

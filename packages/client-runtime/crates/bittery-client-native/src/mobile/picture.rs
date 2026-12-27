@@ -31,7 +31,7 @@ impl Pictures {
         request: reqwest::RequestBuilder,
         pin: Option<bittery_client_core::TlsPin>,
     ) -> Option<Vec<u8>> {
-        let mut answer = self.0.send(request, pin).await.ok()??;
+        let mut answer = self.0.send_picture(request, pin).await.ok()??;
         let kind = answer.headers().get(reqwest::header::CONTENT_TYPE)?;
         if answer.status() != 200 || !kind.to_str().ok()?.starts_with("image/") {
             return None;

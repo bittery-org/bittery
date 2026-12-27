@@ -322,7 +322,7 @@ fn open_pictures(
             crate::server_address::account_picture(
                 picture,
                 &identity.server_url,
-                &account.routes,
+                &account.routes.saved,
                 identity.picture_key.as_deref(),
             );
         }

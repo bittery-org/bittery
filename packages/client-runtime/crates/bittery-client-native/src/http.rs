@@ -106,13 +106,17 @@ impl NativeHttpExecutor {
         builder.build().map_err(|_| invocation_error())
     }
 
-    async fn execute(&self, mut request: HttpRequest) -> Result<HttpResponse, RuntimeError> {
+    async fn execute(
+        &self,
+        mut request: HttpRequest,
+        routes: Option<&bittery_client_core::DirectRoutes>,
+    ) -> Result<HttpResponse, RuntimeError> {
         let prepared = self.prepare(&mut request)?;
         let lease = self.register(&request.dispatch_id, 0)?;
         tokio::select! {
             biased;
             () = lease.dispatch.cancellation.cancelled() => Ok(HttpResponse::Cancelled),
-            response = self.read_response(prepared, request.tls_pin, request.max_response_bytes) => response,
+            response = self.read_response(prepared, request.tls_pin, request.max_response_bytes,routes) => response,
         }
     }
 
@@ -121,8 +125,9 @@ impl NativeHttpExecutor {
         prepared: reqwest::Request,
         pin: Option<bittery_client_core::TlsPin>,
         max_response_bytes: u32,
+        routes: Option<&bittery_client_core::DirectRoutes>,
     ) -> Result<HttpResponse, RuntimeError> {
-        let Some(mut response) = self.client.execute(prepared, pin).await? else {
+        let Some(mut response) = self.client.execute(prepared, pin, routes).await? else {
             return Ok(HttpResponse::NetworkFailure);
         };
         let status = response.status().as_u16();
@@ -156,6 +161,7 @@ impl NativeHttpExecutor {
     async fn open_stream(
         &self,
         mut request: HttpRequest,
+        routes: Option<&bittery_client_core::DirectRoutes>,
     ) -> Result<HttpStreamResponse, RuntimeError> {
         let prepared = self.prepare(&mut request)?;
         if request.max_response_bytes == 0 {
@@ -165,7 +171,7 @@ impl NativeHttpExecutor {
         let response = tokio::select! {
             biased;
             () = lease.dispatch.cancellation.cancelled() => return Ok(HttpStreamResponse::Cancelled),
-            response = self.client.execute(prepared, request.tls_pin) => response?,
+            response = self.client.execute(prepared, request.tls_pin,routes) => response?,
         };
         let Some(response) = response else {
             return Ok(HttpStreamResponse::NetworkFailure);
@@ -282,6 +288,14 @@ impl SerializedHttpExecutor for NativeHttpExecutor {
         &self,
         request_json: zeroize::Zeroizing<String>,
     ) -> Result<String, RuntimeError> {
+        self.invoke_on(request_json, None).await
+    }
+
+    async fn invoke_on(
+        &self,
+        request_json: zeroize::Zeroizing<String>,
+        routes: Option<&bittery_client_core::DirectRoutes>,
+    ) -> Result<String, RuntimeError> {
         // Read only a borrowed discriminator before typed decoding. A serde Value would retain
         // another unprotected body array beside the zeroizing wire and typed request.
         #[derive(serde::Deserialize)]
@@ -295,7 +309,9 @@ impl SerializedHttpExecutor for NativeHttpExecutor {
             let command = serde_json::from_str(&request_json).map_err(|_| invocation_error())?;
             drop(request_json);
             let response = match command {
-                HttpStreamCommand::OpenStream { request } => self.open_stream(request).await?,
+                HttpStreamCommand::OpenStream { request } => {
+                    self.open_stream(request, routes).await?
+                }
                 HttpStreamCommand::ReadStream { dispatch_id } => {
                     self.read_stream(dispatch_id).await?
                 }
@@ -304,7 +320,8 @@ impl SerializedHttpExecutor for NativeHttpExecutor {
         } else {
             let request = serde_json::from_str(&request_json).map_err(|_| invocation_error())?;
             drop(request_json);
-            serde_json::to_string(&self.execute(request).await?).map_err(|_| invocation_error())
+            serde_json::to_string(&self.execute(request, routes).await?)
+                .map_err(|_| invocation_error())
         }
     }
 
@@ -487,7 +504,7 @@ mod tests {
                     .unwrap();
                 Some(bytes)
             };
-            let (answer, received) = tokio::join!(client.execute(dispatch), receiving);
+            let (answer, received) = tokio::join!(client.execute(dispatch, None), receiving);
             assert_eq!(received.is_some(), works, "case {index}: {answer:?}");
             if works {
                 assert!(matches!(

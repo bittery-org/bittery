@@ -61,6 +61,8 @@ pub use http_transport::{
     HttpHeader, HttpMethod, HttpRequest, HttpResponse, HttpStreamCommand, HttpStreamResponse,
 };
 #[doc(hidden)]
+pub use runtime::DirectRoutes;
+#[doc(hidden)]
 pub use server_address::{ServerAddress, TlsPin, LOCAL_ORIGIN};
 
 #[doc(hidden)]

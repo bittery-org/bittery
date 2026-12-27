@@ -124,6 +124,8 @@ impl ForegroundServerFlow<'_> {
             ));
         }
         let members = self.pages(ServerList::Members(&team.id)).await?;
+        let mut details = details;
+        self.http.stable_picture(&mut details.image_url);
         Ok(Some((details, members)))
     }
 }

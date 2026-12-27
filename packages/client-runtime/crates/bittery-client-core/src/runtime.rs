@@ -81,6 +81,7 @@ mod rotation;
 mod sealed_notes;
 mod server_logins;
 mod server_routes;
+pub use server_routes::DirectRoutes;
 mod session;
 mod share_management;
 mod shown_forms;
@@ -487,7 +488,7 @@ impl Runtime {
         let (identity, base) = access.accounts.values().find_map(|account| {
             let identity = account.identity.as_ref()?;
             let base = std::iter::once(&identity.server_url)
-                .chain(&account.routes)
+                .chain(&account.routes.saved)
                 .find(|base| crate::server_address::is_picture(&url, base))?;
             Some((identity, base))
         })?;
@@ -932,6 +933,23 @@ impl Runtime {
             Ok(session) => session,
             Err(error) => return Answer::from(Err(error)),
         };
+        if matches!(
+            request,
+            RuntimeRequest::CreateShare { .. }
+                | RuntimeRequest::CreateTeamInvitation { .. }
+                | RuntimeRequest::ResendTeamInvitation { .. }
+        ) && self
+            .access()
+            .account(account_id)
+            .identity
+            .as_ref()
+            .is_some_and(|identity| identity.uses_desktop_server == Some(true))
+        {
+            return Answer::from(Err(RuntimeError::new(
+                RuntimeErrorCode::AccessDenied,
+                "Desktop has no public link origin",
+            )));
+        }
         let mut belongs_to = vec![session.alive.clone()];
         let uses_content = matches!(
             request,
@@ -956,7 +974,25 @@ impl Runtime {
                 RuntimeRequest::UsePhonePasskey { .. } | RuntimeRequest::FillInApp { .. }
             );
         belongs_to.extend(uses_content.then(|| session.transfers()));
-        let work = Box::pin(self.work_with(&session, request, file, cancellation));
+        // A signed grant and its transfer use one route snapshot. Withdrawing
+        // that route also drops a pending file read or upload before dispatch.
+        let routes = matches!(
+            request,
+            RuntimeRequest::UploadAttachment { .. } | RuntimeRequest::DownloadAttachment { .. }
+        )
+        .then(|| self.access().account(account_id).routes.clone());
+        let work = Box::pin(async {
+            let action = self.work_with(&session, request, file, cancellation);
+            if let Some(routes) = routes {
+                tokio::select! {
+                    biased;
+                    ()=routes.ended()=>Err(RuntimeError::new(RuntimeErrorCode::Cancelled,"route withdrawn")),
+                    result=action=>result,
+                }
+            } else {
+                action.await
+            }
+        });
         let outcome = match &belongs_to[..] {
             [alive, transfers] => {
                 alive
@@ -1217,12 +1253,16 @@ impl Runtime {
                     .await
             }
             Request::ReadServerRoutes { account_id } => self.server_routes(account_id, None).await,
+            Request::InspectServerRoute {
+                account_id,
+                address,
+            } => self.server_routes(account_id, Some((address, None))).await,
             Request::ChangeServerRoute {
                 account_id,
                 address,
                 remove,
             } => {
-                self.server_routes(account_id, Some((address, remove)))
+                self.server_routes(account_id, Some((address, Some(remove))))
                     .await
             }
             request @ (Request::ReadDeviceSessions { .. }
@@ -1308,6 +1348,7 @@ fn account_presentation(
         team_avatar_url,
         server_url: server_url.clone(),
         picture_key,
+        uses_desktop_server: metadata.uses_desktop_server,
         secret_key_hint: metadata.secret_key_hint.clone(),
     }
 }

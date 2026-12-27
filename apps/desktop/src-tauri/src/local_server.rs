@@ -17,7 +17,7 @@ pub(crate) struct LocalServer {
 }
 
 struct Running {
-    access: bittery_server::PrivateAccess,
+    access: Arc<crate::private_access::Controller>,
     address: String,
     stop: oneshot::Sender<()>,
     task: JoinHandle<()>,
@@ -66,7 +66,9 @@ impl LocalServer {
             result = start => result.map_err(|error| eprintln!("[server] {error}"))?,
             _ = quit.wait_for(|quitting| *quitting) => return Err(()),
         };
-        let access = server.private_access().ok_or(())?;
+        let access = Arc::new(crate::private_access::Controller::new(
+            server.private_access().ok_or(())?,
+        ));
         let client = self.client.clone();
         client.set_local_server(Some(server.app()));
         let (stop, stopped) = oneshot::channel();
@@ -89,7 +91,11 @@ impl LocalServer {
         Ok(address)
     }
 
+    #[cfg(test)]
     pub(crate) async fn private_access(&self) -> Result<bittery_server::PrivateAccess, ()> {
+        Ok(self.controller().await?.access.clone())
+    }
+    pub(crate) async fn controller(&self) -> Result<Arc<crate::private_access::Controller>, ()> {
         self.running
             .lock()
             .await
@@ -106,6 +112,7 @@ impl LocalServer {
     async fn end(&self) {
         let mut running = self.running.lock().await;
         if let Some(server) = running.take() {
+            let _ = server.access.off().await;
             let _ = server.stop.send(());
             if let Err(error) = server.task.await {
                 eprintln!("[server] {error}");

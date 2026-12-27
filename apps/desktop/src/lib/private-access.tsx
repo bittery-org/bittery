@@ -19,6 +19,7 @@ import { useEffect, useState } from "react";
 import type { PrivateAccessStatus } from "../generated/tauri-commands";
 import {
 	privateAccessStatus,
+	requestPrivateNetworks,
 	startPrivateAccess,
 	stopPrivateAccess,
 } from "./native";
@@ -46,6 +47,7 @@ export function PrivateAccessSetting() {
 function Networks() {
 	const { m } = useI18n();
 	const [status, setStatus] = useState<PrivateAccessStatus>();
+	const [scan, setScan] = useState(false);
 	const [selection, select] = useState("");
 	const [busy, setBusy] = useState(false);
 	const [failed, fail] = useState(false);
@@ -55,8 +57,11 @@ function Networks() {
 		let timer: ReturnType<typeof setTimeout>;
 		const read = async () => {
 			try {
-				const next = await privateAccessStatus();
-				if (current) setStatus(next);
+				const next = await privateAccessStatus(scan);
+				if (current) {
+					setStatus(next);
+					fail(false);
+				}
 			} catch {
 				if (current) {
 					setStatus(undefined);
@@ -70,16 +75,18 @@ function Networks() {
 			current = false;
 			clearTimeout(timer);
 		};
-	}, [busy]);
-	const choices =
-		status?.networks.filter(
-			(network) =>
-				!status.addresses.some((address) =>
-					address.startsWith(`${network.origin}/`),
-				),
-		) ?? [];
+	}, [busy, scan]);
+	const choices = status?.networks ?? [];
 	const selected = choices.find((network) => network.id === selection);
-	const enabled = !!status?.addresses.length;
+	const enabled = !!status?.enabled;
+	async function findNetworks() {
+		try {
+			await requestPrivateNetworks();
+			setScan(true);
+		} catch {
+			fail(true);
+		}
+	}
 	async function change(on: boolean) {
 		if (busy || (on && !selected)) return;
 		setBusy(true);
@@ -88,7 +95,7 @@ function Networks() {
 			if (on) await startPrivateAccess({ networkId: selection });
 			else await stopPrivateAccess();
 			select("");
-			setStatus(await privateAccessStatus());
+			setStatus(await privateAccessStatus(scan));
 			announce(on ? m.private_access_on() : m.private_access_off());
 		} catch {
 			fail(true);
@@ -100,6 +107,17 @@ function Networks() {
 		<div className="grid gap-3 pb-2">
 			<SettingText>{m.private_access_consent()}</SettingText>
 			<SettingText>{m.private_access_firewall()}</SettingText>
+			{!scan && (
+				<>
+					<SettingText>{m.private_access_location()}</SettingText>
+					<Button disabled={busy} onClick={() => void findNetworks()}>
+						{m.private_access_find()}
+					</Button>
+				</>
+			)}
+			{enabled && !status?.addresses.length && (
+				<SettingText role="status">{m.private_access_waiting()}</SettingText>
+			)}
 			{choices.length > 0 && (
 				<fieldset className="grid gap-2" disabled={busy}>
 					<legend className="mb-1 font-medium">
@@ -114,12 +132,15 @@ function Networks() {
 								checked={selection === network.id}
 								onChange={() => select(network.id)}
 							/>
-							{network.name} · {network.origin}
+							{network.wifi
+								? m.private_access_wifi()
+								: m.private_access_tunnel()}{" "}
+							· {network.name} · {network.origin}
 						</label>
 					))}
 				</fieldset>
 			)}
-			{status && !enabled && choices.length === 0 && (
+			{scan && status && !enabled && choices.length === 0 && (
 				<SettingText role="status">{m.private_access_none()}</SettingText>
 			)}
 			<div className="flex items-center justify-between gap-3">
@@ -146,7 +167,7 @@ function Networks() {
 					)}
 				</div>
 			)}
-			{enabled && (
+			{!!status?.addresses.length && (
 				<>
 					<SettingText>{m.private_access_pair()}</SettingText>
 					<SettingText>{m.private_access_kit()}</SettingText>
@@ -246,25 +267,31 @@ function RouteForm({
 					</Button>
 				</div>
 			))}
-			<Input
-				aria-label={m.server_step_address()}
-				type={typed.includes("#") ? "password" : "text"}
-				maxLength={2048}
-				autoComplete="off"
-				spellCheck={false}
-				value={typed}
-				onChange={(event) => write(event.target.value)}
-				disabled={busy}
-				placeholder={m.private_route_example()}
-			/>
+			{origins.length >= 4 ? (
+				<SettingText role="status">{m.private_route_limit()}</SettingText>
+			) : (
+				<>
+					<Input
+						aria-label={m.server_step_address()}
+						type={typed.includes("#") ? "password" : "text"}
+						maxLength={2048}
+						autoComplete="off"
+						spellCheck={false}
+						value={typed}
+						onChange={(event) => write(event.target.value)}
+						disabled={busy}
+						placeholder={m.private_route_example()}
+					/>
+					<Button type="submit" variant="main" disabled={!typed.trim() || busy}>
+						{m.private_route_check()}
+					</Button>
+				</>
+			)}
 			{problem && (
 				<p role="alert" className="text-danger-ink">
 					{problem}
 				</p>
 			)}
-			<Button type="submit" variant="main" disabled={!typed.trim() || busy}>
-				{m.private_route_check()}
-			</Button>
 		</form>
 	);
 }

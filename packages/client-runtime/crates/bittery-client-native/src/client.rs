@@ -56,7 +56,7 @@ impl NativeHttpClient {
             message: "cannot verify this Server address".into(),
             team_page_problem: None,
         };
-        let client = self.network.for_request(Some(pin))?;
+        let client = self.network.client(Some(pin), true)?;
         match client
             .get(format!("{origin}/api/meta"))
             .timeout(Duration::from_secs(6))
@@ -78,14 +78,26 @@ impl NativeHttpClient {
         request: RequestBuilder,
         pin: Option<TlsPin>,
     ) -> Result<Option<Response>, RuntimeError> {
-        self.execute(request.build().map_err(|_| invocation_error())?, pin)
+        self.execute(request.build().map_err(|_| invocation_error())?, pin, None)
             .await
+    }
+
+    pub async fn send_picture(
+        &self,
+        request: RequestBuilder,
+        pin: Option<TlsPin>,
+    ) -> Result<Option<Response>, RuntimeError> {
+        let request = request.build().map_err(|_| invocation_error())?;
+        let runtime = self.routes.lock().expect("route lock poisoned").upgrade();
+        let routes = pin.and_then(|key| runtime?.picture_routes(request.url(), key));
+        self.execute(request, pin, routes.as_ref()).await
     }
 
     pub(crate) async fn execute(
         &self,
         request: Request,
         pin: Option<TlsPin>,
+        routes: Option<&bittery_client_core::DirectRoutes>,
     ) -> Result<Option<Response>, RuntimeError> {
         #[cfg(feature = "desktop")]
         if request.url().origin().ascii_serialization() == bittery_client_core::LOCAL_ORIGIN {
@@ -94,19 +106,27 @@ impl NativeHttpClient {
             }
             return Ok(self.local_response(request).await);
         }
-        let client = self.network.for_request(pin)?;
-        let runtime = self.routes.lock().expect("route lock poisoned").upgrade();
-        // Streaming uploads use the exact signed address from their successful grant.
-        // Only a reusable request can be handed to another connection.
-        if let (Some(pin), Some(runtime)) = (pin, runtime) {
-            let routes = runtime.direct_routes(request.url(), pin);
-            if !routes.is_empty() && request.body().is_none_or(|body| body.as_bytes().is_some()) {
-                let response = try_routes(&client, &request, routes).await?;
-                if let Some(answer) = &response {
-                    runtime.route_answered(request.url(), pin, answer.url());
-                }
-                return Ok(response);
+        let local = request.url().port() == Some(48220)
+            && request
+                .url()
+                .host_str()
+                .and_then(|host| host.parse::<std::net::Ipv4Addr>().ok())
+                .is_some_and(|ip| ip.is_private());
+        let client = self
+            .network
+            .client(pin, local || routes.is_some_and(|it| it.private()))?;
+        // Object storage uses the exact signed address from its grant. Only a
+        // reusable Account request or a picture may try another connection.
+        if let (Some(key), Some(routes)) = (pin, routes) {
+            let response = tokio::select! {
+                biased;
+                ()=routes.ended()=>return Ok(None),
+                result=try_routes(&client,&request,routes.candidates(request.url()), rediscover(routes,request.url(),key))=>result?,
+            };
+            if let Some(answer) = &response {
+                routes.answered(request.url(), answer.url());
             }
+            return Ok(response);
         }
         match client.execute(request).await {
             Ok(response) => Ok(Some(response)),
@@ -138,9 +158,25 @@ async fn try_routes(
     client: &reqwest::Client,
     request: &Request,
     routes: Vec<reqwest::Url>,
+    discovery: impl std::future::Future<Output = Option<reqwest::Url>>,
 ) -> Result<Option<Response>, RuntimeError> {
     let mut silent = false;
-    for route in routes {
+    let mut attempts = routes.iter().cloned();
+    let mut discovery = Some(discovery);
+    loop {
+        let route = if let Some(next) = attempts.next() {
+            next
+        } else if let Some(find) = discovery.take() {
+            let Some(found) = find.await else {
+                break;
+            };
+            if routes.contains(&found) {
+                break;
+            }
+            found
+        } else {
+            break;
+        };
         let mut attempt = request.try_clone().ok_or_else(invocation_error)?;
         *attempt.url_mut() = route;
         match client.execute(attempt).await {
@@ -158,11 +194,36 @@ async fn try_routes(
     }
 }
 
+/// Only query the OS resolver for the local name of an already paired Desktop.
+/// Take just a private IP, preserving port and path. The ordinary pinned TLS
+/// verifier will check the IP SAN and key before any request can be sent.
+async fn rediscover(
+    routes: &bittery_client_core::DirectRoutes,
+    url: &reqwest::Url,
+    key: TlsPin,
+) -> Option<reqwest::Url> {
+    if !routes.discover(url) {
+        return None;
+    }
+    let host = format!("{}.", bittery_client_core::DirectRoutes::local_name(key));
+    let resolve = tokio::net::lookup_host((host.as_str(), 48220));
+    let found = tokio::time::timeout(Duration::from_secs(3), resolve)
+        .await
+        .ok()?
+        .ok()?;
+    let ip = found
+        .map(|s| s.ip())
+        .find(|ip| matches!(ip,std::net::IpAddr::V4(addr) if addr.is_private()))?;
+    let mut result = url.clone();
+    result.set_ip_host(ip).ok()?;
+    Some(result)
+}
+
 /// Never reuse a system-trusted connection for a pinned request or across a key change.
 /// Keep only the most recent pinned pool. A succession of scans cannot grow the cache.
 pub(crate) struct HttpClients {
     system: reqwest::Client,
-    pinned: Mutex<Option<(TlsPin, reqwest::Client)>>,
+    pinned: Mutex<Option<(TlsPin, bool, reqwest::Client)>>,
 }
 
 impl HttpClients {
@@ -174,7 +235,12 @@ impl HttpClients {
         })
     }
 
+    #[cfg(test)]
     pub(crate) fn for_request(&self, pin: Option<TlsPin>) -> Result<reqwest::Client, RuntimeError> {
+        self.client(pin, false)
+    }
+
+    fn client(&self, pin: Option<TlsPin>, direct: bool) -> Result<reqwest::Client, RuntimeError> {
         let Some(pin) = pin else {
             return Ok(self.system.clone());
         };
@@ -182,18 +248,24 @@ impl HttpClients {
             .pinned
             .lock()
             .unwrap_or_else(|error| error.into_inner());
-        if let Some((_, client)) = cached.as_ref().filter(|(key, _)| key == &pin) {
+        if let Some((_, _, client)) = cached
+            .as_ref()
+            .filter(|(key, scope, _)| key == &pin && *scope == direct)
+        {
             return Ok(client.clone());
         }
         let tls = crate::tls::config(pin).map_err(|_| invocation_error())?;
-        let client = exact_builder()
-            .https_only(true)
-            .no_proxy()
-            .connect_timeout(Duration::from_secs(3))
+        let builder = exact_builder().https_only(true);
+        let builder = if direct {
+            builder.no_proxy().connect_timeout(Duration::from_secs(3))
+        } else {
+            builder
+        };
+        let client = builder
             .tls_backend_preconfigured(tls)
             .build()
             .map_err(|_| invocation_error())?;
-        *cached = Some((pin, client.clone()));
+        *cached = Some((pin, direct, client.clone()));
         Ok(client)
     }
 }
@@ -316,9 +388,27 @@ mod tests {
                 RuntimeErrorCode::ServerKeyMismatch
             );
             assert!(bytes.is_empty());
+            // The old IP has been reassigned. A discovery answer has no more
+            // authority than an explicit candidate. Neither wrong peer sees HTTP.
+            let (response, old, found) = tokio::join!(
+                try_routes(&client, &request, vec![wrong_key.url()], async {
+                    Some(wrong_name.url())
+                }),
+                wrong_key.received(false),
+                wrong_name.received(false)
+            );
+            assert!(response.unwrap().is_none() && old.is_empty() && found.is_empty());
+            let (response, old, found) = tokio::join!(
+                try_routes(&client, &request, vec![wrong_key.url()], async {
+                    Some(home.url())
+                }),
+                wrong_key.received(false),
+                home.received(true)
+            );
+            assert!(response.unwrap().is_some() && old.is_empty() && !found.is_empty());
             let attempts = vec![wrong_key.url(), wrong_name.url(), home.url()];
             let (result, key_bytes, name_bytes, home_bytes) = tokio::join!(
-                try_routes(&client, &request, attempts),
+                try_routes(&client, &request, attempts, async { None }),
                 wrong_key.received(false),
                 wrong_name.received(false),
                 home.received(true)
@@ -331,7 +421,12 @@ mod tests {
                     && sent.contains("authorization: bearer fixture")
             );
             let (result, sent) = tokio::join!(
-                try_routes(&client, &request, vec![home.url(), wrong_key.url()]),
+                try_routes(
+                    &client,
+                    &request,
+                    vec![home.url(), wrong_key.url()],
+                    async { panic!("a lost reply must not cause discovery") }
+                ),
                 home.received(false)
             );
             assert!(!sent.is_empty());

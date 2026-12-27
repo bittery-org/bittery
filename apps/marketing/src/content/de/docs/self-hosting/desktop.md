@@ -9,14 +9,18 @@ Wählst du **Auf diesem Computer**, startet der Server in der Desktop-App. Für 
 ## Ein weiteres Gerät verbinden
 
 1. Verbinde den Laptop und das andere Gerät mit deinem vertrauten WLAN. Das geht auch ohne Internet, Domain oder VPN.
-2. Entsperre dein Konto auf dem Laptop und öffne **Einstellungen → Zugriff für andere Geräte**. Wähle dein privates Netzwerk anhand des Namens und der IPv4-Adresse. Lass den Zugriff in Gastnetzen und Cafés ausgeschaltet.
+2. Öffne auf dem Laptop **Einstellungen → Zugriff für andere Geräte** und wähle **Private Netzwerke suchen**. Dein System fragt eventuell nach der Standortberechtigung, um den WLAN-Zugangspunkt zu erkennen. Bittery ruft deinen Standort nicht ab. Wähle den vertrauten Adapter anhand seines Namens und seiner IPv4-Adresse. Lass den Zugriff in Cafés und Gastnetzen ausgeschaltet.
 3. Schalte den Zugriff ein. Fragt die Firewall nach eingehenden Verbindungen, erlaube Bittery nur in deinem privaten Netzwerk. Halte den TCP-Port 48220 zum Internet hin geschlossen. Leite ihn nie am Router weiter.
 4. Scanne den Code auf deinem Handy in der Bittery-App. Auf einem weiteren Computer wählst du in der Desktop-App **Ich habe eine Adresse** und fügst den ganzen Link ein. Halte ihn geheim. Er enthält den geheimen Teil der Adresse und kennzeichnet deinen Server durch seinen Schlüssel. Verwende nur einen Code von einem Laptop, dem du vertraust.
 5. Gib deine E-Mail-Adresse, den **Secret Key** aus deinem Notfall-Kit und dein Master-Passwort ein. Nimm die Adresse vom Laptop, auch wenn auf deinem Kit eine lokale Adresse steht. Du musst dein Kit niemandem schicken.
 
 Erlaube die Browser-Erweiterung in der Desktop-App auf dem Computer, auf dem du den Browser verwendest. Sie nutzt die dort gespeicherten Tresore. Für die Web-App brauchst du weiterhin HTTPS mit einem Zertifikat, dem dein Browser vertraut.
 
-## Den Laptop wiederfinden
+Solange Desktop läuft, setzt Bittery den Zugriff nach dem Ruhezustand oder einem Adresswechsel nur am freigegebenen WLAN-Zugangspunkt fort. Verbundene Geräte suchen den Laptop über lokales Multicast-DNS. Andere Geräte in der Nähe können die Suche sehen. Schaltest du den Zugriff aus, endet auch die automatische Verbindung. Nach dem Beenden von Desktop musst du das Netzwerk erneut auswählen.
+
+Ein anderer Zugangspunkt unterbricht den Zugriff, auch in einem Mesh mit demselben WLAN-Namen. Prüfe **Zugriff für andere Geräte**. Kann Bittery den Zugangspunkt nicht erkennen, bleibt der Zugriff aus. Manche WLAN-Treiber liefern diese Information nicht. Unter Windows ist auch ein Netzwerk nicht verfügbar, das Pakete für einen anderen Adapter akzeptiert.
+
+Blockieren Firewall, Router oder System die lokale Suche, öffne auf jedem verbundenen Gerät **Einstellungen → Serveradressen**. Scanne den aktuellen Code aus Desktop oder füge die neue Adresse ein. Wähle **Prüfen und hinzufügen**. Behalte das bestehende Konto mit seinen ungesendeten Änderungen. Das Zertifikat gilt nur für die angezeigte IP-Adresse. Du kannst vier zusätzliche Adressen speichern. Entferne bei Bedarf eine davon.
 
 Prüfe **Zugriff für andere Geräte** nach einem Neustart, nach dem Ruhezustand oder nach einem Netzwerkwechsel. Ist der Zugriff aus, wähle das Netzwerk erneut. Hat sich die Adresse geändert, öffne auf jedem verbundenen Gerät **Einstellungen → Serveradressen**. Scanne den neuen Code oder füge die neue Adresse ein und wähle **Prüfen und hinzufügen**. Behalte das bestehende Konto, damit ungesendete Änderungen erhalten bleiben. Zusätzliche Adressen kannst du jederzeit entfernen.
 
@@ -25,6 +29,8 @@ Stimmt der gespeicherte Serverschlüssel nicht überein, brich ab. Prüfe, ob La
 ## Unterwegs mit deinem eigenen VPN
 
 Du kannst zum Beispiel ein eigenes WireGuard-VPN auf deinem Router zu Hause betreiben. Gib jedem Gerät eine eigene VPN-Konfiguration und eine Adresse in einem privaten Teilnetz. Erlaube im Tunnel nur deinen Geräten, einander zu erreichen. Halte den VPN-Zugang von Bittery getrennt.
+
+Der Laptop muss das VPN als eigenen Tunnel anzeigen. Manche Adapter melden keine überprüfbare Verbindung und lassen sich deshalb nicht auswählen. Nach einer Unterbrechung oder dem Ruhezustand musst du den Tunnel erneut auswählen. Privater Zugriff allein ermöglicht keine Einladungs- oder Freigabelinks. Leite den privaten Port nie weiter.
 
 Verbinde den Laptop mit dem VPN. Erlaube in der Desktop-App zusätzlich die VPN-Verbindung. Verbinde dein Handy mit demselben VPN und füge unter **Serveradressen** die VPN-Adresse des Laptops hinzu, zum Beispiel `https://10.12.0.2:48220`. Teste die Verbindung, während beide Geräte im VPN sind. Bittery prüft auf jedem Weg denselben Serverschlüssel und probiert die Adressen automatisch. HTTPS muss durch den Tunnel bis zum Laptop reichen.
 
