@@ -208,6 +208,7 @@ test("the popup searches Desktop without showing passwords and can make a passwo
 	await open();
 	await expect.poll(text).toContain("Make a password");
 	await typeIn("Personal");
+	await expect.poll(text).toContain("Vault, 4 items");
 	await click("Personal");
 	await expect.poll(text).toContain("Library");
 	await typeIn("Library");

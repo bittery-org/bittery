@@ -107,6 +107,11 @@ impl Runtime {
                     .map(|it| it.item_id.as_str()),
             );
         }
+        // A Vault's total includes Items outside the limited set of display rows.
+        let mut counts = std::collections::HashMap::new();
+        for item in &available {
+            *counts.entry(&item.vault_id).or_insert(0_u32) += 1;
+        }
         let rows = available
             .into_iter()
             .filter(|item| wanted.contains(item.item_id.as_str()))
@@ -139,6 +144,7 @@ impl Runtime {
                 role: v.role,
                 unconfirmed_key_id: v.unconfirmed_key_id.clone(),
                 people: v.members.len() as u32,
+                item_count: counts.get(&v.vault_id).copied().unwrap_or_default(),
             })
             .collect();
         Ok(BrowserAnswer::Rows {

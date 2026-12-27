@@ -558,6 +558,9 @@ async fn opening_a_vault_before_typing_and_matching_the_page_are_separate_choice
         login.url = Some("http://shop.example/login".into());
     }
     server.add_item("private", "shop", &shop);
+    for i in 0..15 {
+        server.add_item("private", &format!("unrelated-{i}"), &login("Outside"));
+    }
     server.add_item("work", "other", &login("Another"));
     let device = TestRuntime::start(&server).await;
     let core = &device.runtime;
@@ -579,7 +582,12 @@ async fn opening_a_vault_before_typing_and_matching_the_page_are_separate_choice
         include: None,
         category: None,
     };
-    let BrowserAnswer::Rows { hits, logins, .. } = core
+    let BrowserAnswer::Rows {
+        hits,
+        logins,
+        rows,
+        vaults,
+    } = core
         .browser_action(
             &access,
             account(),
@@ -594,6 +602,9 @@ async fn opening_a_vault_before_typing_and_matching_the_page_are_separate_choice
         panic!()
     };
     assert_eq!(hits, ["other"]);
+    assert!(rows.len() < 17);
+    let vault = vaults.iter().find(|it| it.vault_id == "private").unwrap();
+    assert_eq!(vault.item_count, 16);
     assert_eq!(logins.logins.len(), 1);
     assert_eq!(logins.logins[0].item_id, "shop");
 }

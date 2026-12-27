@@ -370,14 +370,13 @@ function VaultDoor({
 	isChosen,
 	onEnter,
 }: {
-	vault: RuntimeVaultOption;
+	vault: RuntimeVaultOption & { itemCount: number };
 	query: string;
 	isChosen: boolean;
 	onEnter: () => void;
 }) {
 	const { m } = useI18n();
-	const { items } = useItems();
-	const count = items.filter((item) => item.vaultId === vault.id).length;
+	const count = vault.itemCount;
 	const row = useRef<HTMLButtonElement>(null);
 	useEffect(() => {
 		if (isChosen) row.current?.scrollIntoView({ block: "nearest" });

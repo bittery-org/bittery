@@ -420,4 +420,6 @@ pub struct BrowserVault {
     pub unconfirmed_key_id: Option<String>,
     #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
     pub people: u32,
+    #[cfg_attr(feature = "generators", schemars(schema_with = "plain_u32_schema"))]
+    pub item_count: u32,
 }

@@ -22,6 +22,10 @@ type Ask = (
 	where?: Partial<Website>,
 	signal?: AbortSignal,
 ) => Promise<BrowserAnswer>;
+export type WindowSearch = {
+	hits: string[];
+	counts: Record<string, number>;
+};
 export type WindowRequest =
 	| { type: "searchWindow"; accountId: string; query: string; vaultId?: string }
 	| { type: "detailsWindow"; accountId: string; guard: ItemEditGuard }
@@ -214,15 +218,20 @@ export function createPanel(state: State, ask: Ask) {
 			return answer;
 		};
 		switch (q.type) {
-			case "searchWindow":
-				return (
-					await browse(
-						id,
-						undefined,
-						{ query: q.query, vaultId: q.vaultId ?? null },
-						signal,
-					)
-				).hits;
+			case "searchWindow": {
+				const { hits, vaults } = await browse(
+					id,
+					undefined,
+					{ query: q.query, vaultId: q.vaultId ?? null },
+					signal,
+				);
+				return {
+					hits,
+					counts: Object.fromEntries(
+						vaults.map((v) => [v.vaultId, v.itemCount]),
+					),
+				} satisfies WindowSearch;
+			}
 			case "detailsWindow":
 				return call({ type: "details", guard: q.guard });
 			case "editWindow":

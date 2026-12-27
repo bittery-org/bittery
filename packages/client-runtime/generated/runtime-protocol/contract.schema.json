@@ -2316,6 +2316,11 @@
             "null"
           ]
         },
+        "itemCount": {
+          "type": "integer",
+          "maximum": 4294967295,
+          "minimum": 0
+        },
         "name": {
           "type": "string"
         },
@@ -2356,7 +2361,8 @@
         "icon",
         "role",
         "unconfirmedKeyId",
-        "people"
+        "people",
+        "itemCount"
       ]
     },
     "CardScheme": {

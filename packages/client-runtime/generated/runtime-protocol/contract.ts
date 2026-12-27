@@ -2015,6 +2015,7 @@ website?: (string | null)
 export interface BrowserVault {
 color: VaultColor
 icon: (string | null)
+itemCount: number
 name: string
 people: number
 role: VaultRole
