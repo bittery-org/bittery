@@ -206,3 +206,30 @@ test("an approved profile can request the additional Accounts shown in Desktop",
 	});
 	expect(app.state?.accounts.map((it) => it.accountId)).toEqual(["a", "b"]);
 });
+
+test("Try again starts a fresh handshake when the previous host has not answered", () => {
+	const stalled = native();
+	const available = native();
+	let starts = 0;
+	const link = createAppLink(
+		() => (++starts === 1 ? stalled : available).port,
+		{ read: async () => null, keep: async () => {} },
+		() => {},
+	);
+	link.start();
+	link.retry();
+	expect(starts).toBe(2);
+	const state = {
+		type: "state" as const,
+		epoch: "current",
+		approved: false,
+		accounts: [],
+		colors: "system" as const,
+		biometrics: false,
+	};
+	available.send(state);
+	stalled.send({ ...state, epoch: "stale" });
+	expect(link.state?.epoch).toBe("current");
+	link.retry();
+	expect(starts).toBe(2);
+});

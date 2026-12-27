@@ -204,6 +204,7 @@ async fn offline_browser_writes_are_desktop_operations_even_after_a_lost_reply()
         let save = match place.guard {
             Some(guard) => BrowserAction::ChangePassword { guard, password },
             None => BrowserAction::CreateLogin {
+                automatic: false,
                 vault_id: place.vault_id,
                 data: Box::new(crate::protocol::EditableLoginItemData::from(
                     &crate::LoginItemData {
@@ -607,4 +608,342 @@ async fn opening_a_vault_before_typing_and_matching_the_page_are_separate_choice
     assert_eq!(vault.item_count, 16);
     assert_eq!(logins.logins.len(), 1);
     assert_eq!(logins.logins[0].item_id, "shop");
+}
+
+fn shop_page() -> BrowserPage {
+    BrowserPage {
+        origin: "https://shop.example".into(),
+        tab_id: 7,
+        frame_id: 0,
+        document_id: "shop-document".into(),
+    }
+}
+
+async fn approve(core: &Runtime, accounts: &[AccountId]) -> BrowserAccess {
+    let grant = core
+        .approve_browser(accounts, PersonProof::MasterPassword(PASSWORD.into()))
+        .await
+        .unwrap();
+    let token = core.connect_browser(grant).await.unwrap();
+    core.browser_access(&token).await.unwrap()
+}
+
+fn shopper(password: &str) -> crate::ItemDraft {
+    let mut shop = login("Shop");
+    if let crate::ItemDraft::Login(data) = &mut shop {
+        data.url = Some(shop_page().origin);
+        data.password = Some(password.into());
+    }
+    shop
+}
+
+#[tokio::test]
+async fn each_continuation_uses_only_the_chosen_account_in_the_tab() {
+    let first = TestServer::new();
+    let second = TestServer::new();
+    for (server, name) in [(&first, "first"), (&second, "second")] {
+        server.add_vault(name, Holds::AsOwner);
+        server.add_item(name, name, &shopper(name));
+    }
+    let device = TestRuntime::start_with_two_accounts(&first, &second).await;
+    let core = &device.runtime;
+    let access = approve(core, &[account(), other_account()]).await;
+    let act = |id, action| {
+        core.browser_action(
+            &access,
+            id,
+            shop_page(),
+            action,
+            None,
+            RequestCancellation::new(),
+        )
+    };
+    let mut choices = Vec::new();
+    for (id, name) in [(account(), "first"), (other_account(), "second")] {
+        let BrowserAnswer::Rows { rows, .. } = act(
+            id.clone(),
+            BrowserAction::Browse {
+                query: None,
+                vault_id: None,
+                include: None,
+                category: None,
+            },
+        )
+        .await
+        .unwrap() else {
+            panic!()
+        };
+        let guard = rows[0].guard.clone();
+        let reply = act(
+            id.clone(),
+            BrowserAction::FillFields {
+                guard: guard.clone(),
+                shown_origin: shop_page().origin,
+                confirmed_for: None,
+                place: Some("7".into()),
+                wanted: vec![PageValue::UserName],
+            },
+        )
+        .await
+        .unwrap();
+        assert!(matches!(
+            reply,
+            BrowserAnswer::FilledIn { has_more: true, .. }
+        ));
+        choices.push((id, name, guard));
+    }
+    for (id, name, guard) in choices.into_iter().rev() {
+        let BrowserAnswer::FilledIn { values, .. } = act(
+            id,
+            BrowserAction::ContinueFill {
+                guard,
+                place: "7".into(),
+                wanted: vec![PageValue::Password],
+                user_name: None,
+            },
+        )
+        .await
+        .unwrap() else {
+            panic!()
+        };
+        assert_eq!(values[0].text, name);
+    }
+}
+
+#[tokio::test]
+async fn a_new_revision_wins_while_a_browser_mutation_waits_for_the_item() {
+    let server = TestServer::new();
+    server.add_vault("private", Holds::AsOwner);
+    server.add_vault("work", Holds::AsOwner);
+    server.add_item("private", "shop", &shopper("original"));
+    let device = TestRuntime::start(&server).await;
+    let core = &device.runtime;
+    let access = approve(core, &[account()]).await;
+    let act = |action| {
+        core.browser_action(
+            &access,
+            account(),
+            shop_page(),
+            action,
+            None,
+            RequestCancellation::new(),
+        )
+    };
+    let BrowserAnswer::Rows { rows, .. } = act(BrowserAction::Browse {
+        query: None,
+        vault_id: None,
+        category: None,
+        include: None,
+    })
+    .await
+    .unwrap() else {
+        panic!()
+    };
+    let guard = rows[0].guard.clone();
+    let turn = core
+        .item_turn(&account(), "shop", &RequestCancellation::new())
+        .await
+        .unwrap();
+    let mut waiting = Vec::new();
+    for action in [
+        BrowserAction::SetLoginAddress {
+            guard: guard.clone(),
+            address: shop_page().origin,
+            belongs: true,
+        },
+        BrowserAction::SetLoginCode {
+            guard: guard.clone(),
+            link: "otpauth://totp/Shop?secret=GEZDGNBVGY3TQOJQ".into(),
+        },
+        BrowserAction::MoveItem {
+            guard: guard.clone(),
+            target_vault_id: "work".into(),
+        },
+        BrowserAction::TrashItem { guard },
+    ] {
+        let mut future = Box::pin(act(action));
+        tokio::select! { biased; _=&mut future=>panic!("a mutation skipped the Item writer"), ()=tokio::task::yield_now()=>{} }
+        waiting.push(future);
+    }
+    server.edit_item("shop", &shopper("updated"));
+    device.deliver().await;
+    drop(turn);
+    for pending in waiting {
+        assert!(
+            pending.await.is_err(),
+            "a choice wrote to a different revision"
+        );
+    }
+    assert!(!device.has_pending_work());
+}
+
+#[tokio::test]
+async fn an_exact_match_takes_precedence_only_if_its_account_is_approved() {
+    let first = TestServer::new();
+    let second = TestServer::new();
+    first.add_vault("private", Holds::AsOwner);
+    second.add_vault("work", Holds::AsOwner);
+    let mut other = shopper("sibling");
+    if let crate::ItemDraft::Login(login) = &mut other {
+        login.url = Some("https://accounts.shop.example".into());
+    }
+    first.add_item("private", "alternate", &other);
+    second.add_item("work", "exact", &shopper("exact"));
+    let device = TestRuntime::start_with_two_accounts(&first, &second).await;
+    let core = &device.runtime;
+    for ids in [vec![account()], vec![account(), other_account()]] {
+        let access = approve(core, &ids).await;
+        for id in &ids {
+            let BrowserAnswer::Rows { logins, .. } = core
+                .browser_action(
+                    &access,
+                    id.clone(),
+                    shop_page(),
+                    BrowserAction::Browse {
+                        query: None,
+                        vault_id: None,
+                        category: None,
+                        include: None,
+                    },
+                    None,
+                    RequestCancellation::new(),
+                )
+                .await
+                .unwrap()
+            else {
+                panic!()
+            };
+            assert_eq!(
+                logins.logins.len(),
+                usize::from(ids.len() == 1 || *id == other_account())
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_passkey_assertion_is_bound_to_the_login_until_the_final_release() {
+    let device = passkeys_tests::device().await;
+    let passkey = passkeys_tests::wanted(passkeys_tests::at_the_shop());
+    let RuntimeResponse::PasskeyCreated { created } = device
+        .request(RuntimeRequest::CreatePasskey {
+            account_id: account(),
+            passkey: passkey.clone(),
+        })
+        .await
+        .unwrap()
+    else {
+        panic!()
+    };
+    device.settle().await;
+    let core = &device.runtime;
+    let access = approve(core, &[account()]).await;
+    let page = BrowserPage {
+        origin: passkey.origin,
+        ..shop_page()
+    };
+    let act = |action| {
+        core.browser_action(
+            &access,
+            account(),
+            page.clone(),
+            action,
+            None,
+            RequestCancellation::new(),
+        )
+    };
+    let question = crate::BrowserPasskey::Use {
+        challenge: passkey.challenge,
+        rp_id: passkey.rp_id,
+        must_verify: false,
+        allowed: vec![created.credential_id],
+    };
+    let BrowserAnswer::Choices { mut choices } = act(BrowserAction::Passkeys {
+        question: question.clone(),
+    })
+    .await
+    .unwrap() else {
+        panic!()
+    };
+    let action = BrowserAction::ChoosePasskey {
+        question,
+        choice: Box::new(choices.remove(0)),
+    };
+    let answer = act(action.clone()).await.unwrap();
+    assert!(matches!(answer, BrowserAnswer::Used { .. }));
+    device
+        .accept(RuntimeRequest::TrashItem {
+            account_id: account(),
+            item_id: "shop".into(),
+        })
+        .await;
+    device.settle().await;
+    assert!(
+        !core.release_browser_answer(&access, &account(), action.selected_item(), |valid| valid)
+    );
+}
+
+#[tokio::test]
+async fn saving_without_a_prompt_requires_a_personal_vault_at_acceptance() {
+    let server = TestServer::new();
+    server.add_vault("private", Holds::AsOwner);
+    server.add_vault("converted", Holds::AsOwner);
+    let device = TestRuntime::start(&server).await;
+    let core = &device.runtime;
+    let access = approve(core, &[account()]).await;
+    let act = |action| {
+        core.browser_action(
+            &access,
+            account(),
+            shop_page(),
+            action,
+            None,
+            RequestCancellation::new(),
+        )
+    };
+    let generated = "only here";
+    act(BrowserAction::NoteMadePassword {
+        password: generated.into(),
+        address: Some(shop_page().origin),
+        waits_for: None,
+    })
+    .await
+    .unwrap();
+    let BrowserAnswer::Places { places, .. } = act(BrowserAction::SavePlaces {
+        user_name: "mira".into(),
+        password: generated.into(),
+    })
+    .await
+    .unwrap() else {
+        panic!()
+    };
+    assert!(places.iter().all(|p| !p.shared));
+    server.change(|state| {
+        state.vault_mut("converted").shared = true;
+        state.event("vault_updated", "vault", "converted", Some("converted"));
+    });
+    device.deliver().await;
+    let save = |vault: &str, password: &str, automatic| BrowserAction::CreateLogin {
+        automatic,
+        vault_id: vault.into(),
+        data: Box::new(crate::protocol::EditableLoginItemData::from(
+            &crate::LoginItemData {
+                title: "Shop".into(),
+                username: Some("mira".into()),
+                password: Some(password.into()),
+                url: Some(shop_page().origin),
+                ..Default::default()
+            },
+        )),
+    };
+    assert!(act(save("converted", generated, true)).await.is_err());
+    assert!(act(save("private", "typed", true)).await.is_err());
+    assert!(matches!(
+        act(save("private", generated, true)).await.unwrap(),
+        BrowserAnswer::Accepted { .. }
+    ));
+    assert!(matches!(
+        act(save("converted", "selected", false)).await.unwrap(),
+        BrowserAnswer::Accepted { .. }
+    ));
 }

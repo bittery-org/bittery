@@ -50,7 +50,11 @@ export interface AskTab {
 }
 
 /** `null` when the tab is gone or shows nothing that Bittery can talk to. */
-export type TabAnswer = { address: string; answer: unknown } | null;
+export type TabAnswer = {
+	address: string;
+	documentId: string;
+	answer: unknown;
+} | null;
 
 /** Opens a Port to the offscreen document, and starts that document if it is gone. */
 export async function connectToRuntime(name: string) {

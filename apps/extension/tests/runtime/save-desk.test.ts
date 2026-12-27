@@ -8,7 +8,14 @@ const typed = { userName: "mira", password: "typed secret" };
 const NEW = { type: "new", accountId: "a", vaultId: "home" };
 const vault = { color: "teal", icon: "house", imageUrl: null };
 const VAULTS = [
-	{ ...vault, vaultId: "home", name: "Private", role: "owner", members: [{}] },
+	{
+		...vault,
+		vaultType: "personal",
+		vaultId: "home",
+		name: "Private",
+		role: "owner",
+		members: [{}],
+	},
 	{
 		...vault,
 		vaultId: "read",
@@ -19,6 +26,7 @@ const VAULTS = [
 	{
 		...vault,
 		vaultId: "team",
+		vaultType: "team",
 		name: "Team",
 		role: "member",
 		members: [{}, {}, {}],
@@ -40,6 +48,8 @@ function setUp({ saidAfterMs = 0 } = {}) {
 	const asked: unknown[] = [];
 	const state = {
 		answer: NEW as object,
+		documentId: undefined as string | undefined,
+		vaults: VAULTS,
 		hasPasswordField: false,
 		isThere: true,
 		accounts: [{ accountId: "a", access: "unlocked" }],
@@ -75,7 +85,7 @@ function setUp({ saidAfterMs = 0 } = {}) {
 			getSnapshot: () => ({
 				state: state.waitsFor.includes(accountId) ? "loading" : "ready",
 				value: {
-					vaults: VAULTS,
+					vaults: state.vaults,
 					items: [
 						{
 							itemId: "old",
@@ -113,7 +123,11 @@ function setUp({ saidAfterMs = 0 } = {}) {
 				if (state.failures-- > 0) throw new Error("Nobody answers.");
 				const { isThere, hasPasswordField } = state;
 				return isThere
-					? { address: `${origin}/account`, hasPasswordField }
+					? {
+							address: `${origin}/account`,
+							documentId: state.documentId,
+							hasPasswordField,
+						}
 					: null;
 			},
 			wasGenerated: async (_, password, site) =>
@@ -141,7 +155,7 @@ function setUp({ saidAfterMs = 0 } = {}) {
 	/** The question in the tab, once there is one. */
 	const question = (type?: string) =>
 		until(() => {
-			const now = desk.questionFor(7);
+			const now = desk.questionFor(7, undefined, state.documentId);
 			return (type === undefined || now?.content.type === type) && now;
 		});
 	return {
@@ -210,8 +224,22 @@ test("it asks once the page has gone on, and never says the password", async () 
 		host: "kornblume.example",
 		userName: "mira",
 		places: [
-			{ accountId: "a", vaultId: "home", name: "Private", vault, people: 1 },
-			{ accountId: "a", vaultId: "team", name: "Team", vault, people: 3 },
+			{
+				accountId: "a",
+				vaultId: "home",
+				name: "Private",
+				vault,
+				isPersonal: true,
+				people: 1,
+			},
+			{
+				accountId: "a",
+				vaultId: "team",
+				name: "Team",
+				vault,
+				isPersonal: false,
+				people: 3,
+			},
 		],
 		suggested: 0,
 	});
@@ -489,4 +517,24 @@ test("how long Core looks says nothing about what is saved", async () => {
 	answer();
 	await wait(0);
 	expect(slow.shownIn).toEqual([7]);
+});
+
+test("a Team Vault with one member still needs a decision", async () => {
+	const { state, send, question, done } = setUp();
+	state.answer = { ...NEW, vaultId: "team" };
+	state.vaults = VAULTS.map((v) => ({ ...v, members: [{}] }));
+	state.made = [{ password: typed.password, website: origin }];
+	send(typed);
+	expect((await question()).content.type).toBe("save");
+	expect(done).toEqual([]);
+});
+
+test("reloading the same address invalidates an inline save choice", async () => {
+	const { state, send, question, done } = setUp();
+	state.documentId = "first";
+	send(typed);
+	const offer = await question();
+	state.documentId = "replacement";
+	await expect(offer.answer({ type: "save", place: 0 })).rejects.toThrow();
+	expect(done).toEqual([]);
 });

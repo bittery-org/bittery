@@ -98,7 +98,11 @@ export function createListDesk(
 		closeWindow: () => void;
 		/** Opens the list at the same field, if the page still has it. */
 		listAgain: (tabId: number) => Promise<boolean>;
-		questionFor: (tabId: number, origin: string) => Question | undefined;
+		questionFor: (
+			tabId: number,
+			origin: string,
+			documentId?: string,
+		) => Question | undefined;
 		prepare?: (where: Website, kind: ListKind) => Promise<void>;
 		/** What somebody sees of this page now. */
 		takePicture: (tabId: number, origin: string) => Promise<string | null>;
@@ -258,7 +262,12 @@ export function createListDesk(
 				list.isBusy = true;
 				const { accountId, itemId } = target;
 				try {
-					await client.setLoginCode({ accountId, itemId, link });
+					await client.setLoginCode({
+						accountId,
+						itemId,
+						link,
+						...(target.guard && { guard: target.guard, website: list.website }),
+					});
 				} catch {
 					list.isBusy = false;
 					list.frame?.postMessage({ type: "failed" } satisfies SaveFailed);
@@ -416,7 +425,7 @@ export function createListDesk(
 					values: wantedOf(message),
 					isCode: Object(message).isCode === true,
 				};
-				const question = questionFor(tabId, origin);
+				const question = questionFor(tabId, origin, website.documentId);
 				const shows = asked === "point" ? pointing(website) : undefined;
 				const found: Shows | null = shows
 					? {

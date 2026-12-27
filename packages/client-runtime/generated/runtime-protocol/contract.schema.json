@@ -901,6 +901,10 @@
         {
           "type": "object",
           "properties": {
+            "automatic": {
+              "description": "Only a password generated for this website can be saved without a prompt.",
+              "type": "boolean"
+            },
             "data": {
               "$ref": "#/$defs/EditableLoginItemData"
             },
@@ -915,6 +919,7 @@
           "additionalProperties": false,
           "required": [
             "type",
+            "automatic",
             "vaultId",
             "data"
           ]

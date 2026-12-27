@@ -19,6 +19,7 @@ export interface VaultFace {
 }
 
 export interface PlaceToSave {
+	isPersonal?: boolean;
 	accountId: string;
 	vaultId: string;
 	name: string;

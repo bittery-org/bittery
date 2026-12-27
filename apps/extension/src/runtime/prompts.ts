@@ -7,6 +7,7 @@ import type {
 import type { createAppLink, State } from "./app-link";
 import { activePage, samePage, type Target, website } from "./page";
 import { type PasskeyOutcome, readQuestion } from "./passkey-messages";
+import { accountLabel } from "./whose";
 import type { Choice, PromptView } from "./window-messages";
 
 interface Prompt {
@@ -66,9 +67,7 @@ export function createPrompts(
 			accountId: string;
 		}) {
 			const { title, userName, vaultName, shared, guard } = place;
-			const label = state.accounts.find(
-				(account) => account.accountId === accountId,
-			)?.label;
+			const label = accountLabel(state.accounts, accountId);
 			return {
 				title,
 				userName,

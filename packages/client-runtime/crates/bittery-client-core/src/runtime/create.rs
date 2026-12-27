@@ -183,11 +183,9 @@ pub(super) enum ExistingItemIntent {
     },
     AddPasskey {
         passkey: Zeroizing<crate::Passkey>,
-        browser: Option<Box<crate::ItemEditGuard>>,
     },
     SetPassword {
         password: crate::SecretString,
-        browser: Option<Box<crate::ItemEditGuard>>,
     },
     SetCode {
         link: crate::SecretString,
@@ -215,6 +213,7 @@ pub(super) struct ItemChange {
     account_id: AccountId,
     item_id: String,
     intent: ExistingItemIntent,
+    browser: Option<Box<crate::ItemEditGuard>>,
 }
 
 impl ItemChange {
@@ -223,6 +222,7 @@ impl ItemChange {
             account_id,
             item_id,
             intent: ExistingItemIntent::Trash,
+            browser: None,
         }
     }
 
@@ -231,6 +231,7 @@ impl ItemChange {
             account_id,
             item_id,
             intent: ExistingItemIntent::Restore,
+            browser: None,
         }
     }
 
@@ -243,23 +244,14 @@ impl ItemChange {
         Self {
             account_id,
             item_id,
-            intent: ExistingItemIntent::AddPasskey { passkey, browser },
+            intent: ExistingItemIntent::AddPasskey { passkey },
+            browser,
         }
     }
 
-    pub(super) fn browser_password(
-        account_id: AccountId,
-        guard: crate::ItemEditGuard,
-        password: crate::SecretString,
-    ) -> Self {
-        Self {
-            account_id,
-            item_id: guard.item_id.clone(),
-            intent: ExistingItemIntent::SetPassword {
-                password,
-                browser: Some(Box::new(guard)),
-            },
-        }
+    pub(super) fn for_browser(mut self, guard: crate::ItemEditGuard) -> Self {
+        self.browser = Some(Box::new(guard));
+        self
     }
 
     /// Gives a request back that is none.
@@ -299,10 +291,7 @@ impl ItemChange {
             } => (
                 account_id,
                 item_id,
-                ExistingItemIntent::SetPassword {
-                    password,
-                    browser: None,
-                },
+                ExistingItemIntent::SetPassword { password },
             ),
             Request::SetLoginCode {
                 account_id,
@@ -338,6 +327,7 @@ impl ItemChange {
             account_id,
             item_id,
             intent,
+            browser: None,
         })
     }
 }
@@ -348,6 +338,7 @@ impl Runtime {
         account_id: AccountId,
         vault_id: String,
         draft: ItemDraft,
+        automatic_for: Option<&str>,
         cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
         if matches!(&draft, ItemDraft::Login(login) if !login.passkeys.is_empty()) {
@@ -360,7 +351,26 @@ impl Runtime {
         if let Some(field) = item_form::wrong_line(&draft, None) {
             return Ok(RuntimeResponse::ItemDraftRefused { field });
         }
-        self.accept_new_item(account_id, cancellation, |_, _| {
+        self.accept_new_item(account_id, cancellation, |state, session| {
+            // The Vault can change from personal to Team after the page submits.
+            if let Some(origin) = automatic_for {
+                let vault = writable_vault(state, &vault_id)?;
+                let personal = vault.vault_type == crate::replica::AuthorityVaultType::Personal
+                    && vault
+                        .members
+                        .iter()
+                        .all(|member| member.user_id == state.user_id);
+                let made_here = matches!(&draft, ItemDraft::Login(login)
+                    if login.url.as_deref() == Some(origin) &&
+                        made_passwords::made_here(state, session, self.clock.now_ms()?,
+                            origin, login.password.as_deref().unwrap_or_default()));
+                if !personal || !made_here {
+                    return Err(RuntimeError::new(
+                        RuntimeErrorCode::AccessDenied,
+                        "saving this Login requires a choice",
+                    ));
+                }
+            }
             Ok((vault_id.clone(), draft.clone()))
         })
         .await
@@ -417,6 +427,7 @@ impl Runtime {
             account_id,
             item_id,
             mut intent,
+            browser,
         } = change;
         let _item = self.item_turn(&account_id, &item_id, &cancellation).await?;
         if let ExistingItemIntent::Update { draft, guard, .. } = &mut intent {
@@ -428,6 +439,19 @@ impl Runtime {
         let work = self
             .accept_work(&account_id, &cancellation, |state, session, now| {
                 let (keys, intent) = (&session.keys, intent.clone());
+                // Check the version inside the writer, including when a competing Sync
+                // makes us retry. Only the exact Item and Vault shown may be changed.
+                if let Some(guard) = browser.as_deref() {
+                    let current = state.current_item(&item_id);
+                    if guard.item_id != item_id
+                        || edit_conflict(state, keys, current.as_ref(), guard)?.is_some()
+                    {
+                        return Err(RuntimeError::new(
+                            RuntimeErrorCode::AccessDenied,
+                            "the selected Login changed",
+                        ));
+                    }
+                }
                 let operation =
                     self.prepare_existing_item_operation(state, keys, &item_id, intent, now)?;
                 if operation.kind == OperationKind::MoveItem {
@@ -519,26 +543,6 @@ impl Runtime {
         accepted_at: &str,
     ) -> Result<OperationRecord, RuntimeError> {
         let current = state.current_item(item_id);
-        // Browser choices are for the exact Login the person saw. A change that won the
-        // write turn must not receive somebody else's password or a new Passkey.
-        if let ExistingItemIntent::SetPassword {
-            browser: Some(guard),
-            ..
-        }
-        | ExistingItemIntent::AddPasskey {
-            browser: Some(guard),
-            ..
-        } = &intent
-        {
-            if guard.item_id != item_id
-                || edit_conflict(state, material, current.as_ref(), guard)?.is_some()
-            {
-                return Err(RuntimeError::new(
-                    RuntimeErrorCode::AccessDenied,
-                    "the selected Login changed",
-                ));
-            }
-        }
         let intent = match intent {
             ExistingItemIntent::Update {
                 mut draft,
@@ -651,7 +655,7 @@ impl Runtime {
                     draft: Box::new(ItemDraft::Login(login)),
                 }
             }
-            ExistingItemIntent::SetPassword { password, .. } => {
+            ExistingItemIntent::SetPassword { password } => {
                 let mut login = open_login()?;
                 let previous = login.password.replace(password.to_string());
                 let previous = previous.map(Zeroizing::new);
@@ -681,7 +685,7 @@ impl Runtime {
                     draft: Box::new(ItemDraft::Login(login)),
                 }
             }
-            ExistingItemIntent::AddPasskey { passkey, .. } => {
+            ExistingItemIntent::AddPasskey { passkey } => {
                 let mut login = open_login()?;
                 login.passkeys.push(crate::Passkey::clone(&passkey));
                 ExistingItemIntent::PrivateUpdate {

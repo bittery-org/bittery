@@ -16,6 +16,10 @@ impl BrowserAction {
 
     pub fn selected_item(&self) -> Option<&ItemEditGuard> {
         match self {
+            B::ChoosePasskey {
+                question: BrowserPasskey::Use { .. },
+                choice,
+            } => choice.place.guard.as_ref(),
             B::Details { guard }
             | B::EditLogin { guard }
             | B::FillFields { guard, .. }
@@ -35,21 +39,32 @@ impl BrowserAction {
     }
 }
 
+impl BrowserAnswer {
+    /// Changes create a new revision themselves. Reads must still match at serialization.
+    pub fn reads_selected_item(&self) -> bool {
+        matches!(
+            self,
+            Self::FilledIn { .. }
+                | Self::Details { .. }
+                | Self::LoginEditor { .. }
+                | Self::ItemValueRead { .. }
+                | Self::ItemTotp { .. }
+                | Self::Used { .. }
+        )
+    }
+}
+
 impl Runtime {
     fn browser_rows(
         &self,
         session: &Session,
-        origin: &str,
+        logins: crate::protocol::LoginsForPage,
         query: Option<String>,
         vault_id: Option<String>,
         category: Option<ItemCategory>,
         include: Option<String>,
     ) -> Result<BrowserAnswer, RuntimeError> {
         let id = &session.scope.account_id;
-        let RuntimeResponse::LoginsFound { logins } = self.logins_in(origin, Some(id)).outcome?
-        else {
-            return Err(denied());
-        };
         let mut hits = Vec::new();
         let opened_vault = vault_id
             .as_ref()
@@ -158,6 +173,7 @@ impl Runtime {
     pub(super) async fn browser_panel(
         &self,
         session: &Session,
+        allowed: &BrowserAccess,
         page: &BrowserPage,
         action: B,
         cancel: &RequestCancellation,
@@ -210,15 +226,27 @@ impl Runtime {
             } if !address_matches(address) => return Err(denied()),
             _ => {}
         }
-        let change =
-            |guard, password| create::ItemChange::browser_password(id.clone(), guard, password);
+        let selected = action.selected_item().cloned();
         let request = match action {
             B::Browse {
                 query,
                 vault_id,
                 category,
                 include,
-            } => return self.browser_rows(session, origin, query, vault_id, category, include),
+            } => {
+                // Core ranks the matches across the approved Accounts before providing
+                // just the rows belonging to this Account.
+                let RuntimeResponse::LoginsFound { mut logins } = self
+                    .logins_in(origin, |scope| allowed.open.contains(scope))
+                    .outcome?
+                else {
+                    return Err(denied());
+                };
+                logins.logins.retain(|login| login.account_id == id);
+                logins.same_host.retain(|login| login.account_id == id);
+                logins.similar = logins.similar.filter(|it| it.login.account_id == id);
+                return self.browser_rows(session, logins, query, vault_id, category, include);
+            }
             B::Details { guard } => {
                 let shown = session.shown();
                 let mut data = shown
@@ -261,11 +289,22 @@ impl Runtime {
                     data: Box::new(login.editable.clone()),
                 });
             }
-            B::CreateLogin { data, vault_id } => R::CreateItem {
-                account_id: id,
+            B::CreateLogin {
+                data,
                 vault_id,
-                draft: crate::ItemDraft::Login(data.into_private()),
-            },
+                automatic,
+            } => {
+                return panel_answer(
+                    self.accept_create_login_item(
+                        id,
+                        vault_id,
+                        crate::ItemDraft::Login(data.into_private()),
+                        automatic.then_some(origin.as_str()),
+                        cancel.clone(),
+                    )
+                    .await?,
+                );
+            }
             B::UpdateLogin {
                 guard,
                 data,
@@ -326,15 +365,18 @@ impl Runtime {
                 wanted,
                 user_name,
             } => {
-                if !session.steps.is_for(&place, &guard.item_id, origin) {
-                    return Err(denied());
+                let answer = self.next_values(
+                    session,
+                    &place,
+                    origin,
+                    user_name.as_deref(),
+                    &wanted,
+                    Some(&guard),
+                );
+                if !matches!(answer, Ok(Some(_))) {
+                    session.steps.end(&place);
                 }
-                R::FillInNext {
-                    place,
-                    address: origin.clone(),
-                    user_name,
-                    wanted,
-                }
+                return panel_answer(answer?.ok_or_else(denied)?);
             }
             B::FindServerLogins => {
                 let RuntimeResponse::ServerLogins { mut answer } =
@@ -368,12 +410,11 @@ impl Runtime {
             B::FindShownForms { address } => {
                 return panel_answer(self.forms_from(&address, vec![id])?)
             }
-            B::ChangePassword { guard, password } => {
-                return panel_answer(
-                    self.accept_item_change(change(guard, password), cancel.clone())
-                        .await?,
-                )
-            }
+            B::ChangePassword { guard, password } => R::SetLoginPassword {
+                account_id: id,
+                item_id: guard.item_id,
+                password,
+            },
             B::UndoPassword { guard } => {
                 let password = {
                     let shown = session.shown();
@@ -392,20 +433,22 @@ impl Runtime {
                         .password
                         .clone()
                 };
-                return panel_answer(
-                    self.accept_item_change(change(guard, password.into()), cancel.clone())
-                        .await?,
-                );
+                R::SetLoginPassword {
+                    account_id: id,
+                    item_id: guard.item_id,
+                    password: password.into(),
+                }
             }
             B::WasGenerated { password } => {
-                let RuntimeResponse::MadePasswords { passwords } = self.made_passwords(session)?
-                else {
-                    return Err(denied());
-                };
+                let state = self.require_snapshot(&id)?;
                 return Ok(BrowserAnswer::Generated {
-                    matches: passwords
-                        .iter()
-                        .any(|it| it.password == password && it.website.as_ref() == Some(origin)),
+                    matches: made_passwords::made_here(
+                        &state,
+                        session,
+                        self.clock.now_ms()?,
+                        origin,
+                        &password,
+                    ),
                 });
             }
             B::MakePassword { recipe } => R::MakePassword { recipe },
@@ -501,6 +544,19 @@ impl Runtime {
             },
 
             _ => return Err(denied()),
+        };
+        let request = if let Some(guard) = selected {
+            match create::ItemChange::of(request) {
+                Ok(change) => {
+                    return panel_answer(
+                        self.accept_item_change(change.for_browser(guard), cancel.clone())
+                            .await?,
+                    )
+                }
+                Err(read) => *read,
+            }
+        } else {
+            request
         };
         panel_answer(self.request(request, cancel.clone()).await?)
     }

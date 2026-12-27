@@ -5,6 +5,7 @@ import type {
 	RuntimeClient,
 } from "@bittery/client-runtime/client";
 import type {
+	ItemEditGuard,
 	ItemProjection,
 	VaultProjection,
 } from "@bittery/client-runtime/protocol";
@@ -19,6 +20,7 @@ type Client = Pick<
 
 /** A login that has no codes yet, and that this person may change. */
 export interface CodeTarget extends CodeLogin {
+	guard?: ItemEditGuard | null;
 	accountId: string;
 	itemId: string;
 }
@@ -65,6 +67,7 @@ export async function targetsFor(
 			const { accountId, itemId } = login;
 			const { title, username } = item.data.data;
 			const target: Omit<CodeTarget, "account"> = {
+				guard: item.editGuard,
 				accountId,
 				itemId,
 				title,

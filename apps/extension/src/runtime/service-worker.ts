@@ -90,7 +90,7 @@ function showPopup(port: chrome.runtime.Port) {
 		}
 		if (!state)
 			return show({ type: "missing" }, (choice) => {
-				if (choice.type === "retry") app.start();
+				if (choice.type === "retry") app.retry();
 			});
 		if (!state.approved)
 			return show({ type: "connect", asking: app.connecting }, (choice) => {
@@ -211,12 +211,13 @@ const showHint = ({ tabId, isThere }: ShowHint) =>
 	chrome.action.setBadgeText({ tabId, text: isThere ? "!" : "" });
 
 async function askTab({ tabId, question }: AskTab): Promise<TabAnswer> {
-	const { url: address } = await chrome.tabs.get(tabId);
-	if (!address) return null;
+	const frame = await chrome.webNavigation.getFrame({ tabId, frameId: 0 });
+	if (!frame?.documentId || frame.documentLifecycle !== "active") return null;
+	const { url: address, documentId } = frame;
 	const answer = await chrome.tabs
-		.sendMessage(tabId, question, { frameId: 0 })
+		.sendMessage(tabId, question, { documentId })
 		.catch(() => null);
-	return { address, answer };
+	return { address, documentId, answer };
 }
 
 /** Passes on what the desktop app and the document of the Runtime say. Keys in it are sealed. */

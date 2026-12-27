@@ -342,7 +342,9 @@ impl Runtime {
         let selected = action.selected_item().cloned();
         let acting = async {
             if action.for_panel() {
-                return self.browser_panel(&session, &page, action, &cancel).await;
+                return self
+                    .browser_panel(&session, allowed, &page, action, &cancel)
+                    .await;
             }
             self.act_for_page(&session, &page.origin, action, proof, &cancel)
                 .await
@@ -368,14 +370,10 @@ impl Runtime {
         {
             return Err(denied());
         }
-        if matches!(
-            answer,
-            Ok(BrowserAnswer::FilledIn { .. }
-                | BrowserAnswer::Details { .. }
-                | BrowserAnswer::LoginEditor { .. }
-                | BrowserAnswer::ItemValueRead { .. }
-                | BrowserAnswer::ItemTotp { .. })
-        ) && !self.release_browser_answer(allowed, &id, selected.as_ref(), |current| current)
+        if answer
+            .as_ref()
+            .is_ok_and(BrowserAnswer::reads_selected_item)
+            && !self.release_browser_answer(allowed, &id, selected.as_ref(), |current| current)
         {
             return Err(denied());
         }
@@ -568,7 +566,8 @@ impl Runtime {
                     vault_name: choice.vault_name,
                     color: vault.color,
                     icon: vault.icon.clone(),
-                    shared: vault.members.iter().any(|member| !member.is_you),
+                    shared: vault.vault_type == crate::protocol::VaultProjectionType::Team
+                        || vault.members.iter().any(|member| !member.is_you),
                 },
             });
         }
@@ -622,7 +621,8 @@ fn save_places(
             vault_name: vault.name.clone(),
             color: vault.color,
             icon: vault.icon.clone(),
-            shared: vault.members.iter().any(|m| !m.is_you),
+            shared: vault.vault_type == crate::protocol::VaultProjectionType::Team
+                || vault.members.iter().any(|m| !m.is_you),
             guard: None,
             user_name: name.to_owned(),
             title: site.host_str().ok_or_else(denied)?.into(),

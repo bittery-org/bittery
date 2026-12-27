@@ -46,6 +46,8 @@ pub enum BrowserAction {
         guard: ItemEditGuard,
     },
     CreateLogin {
+        /// Only a password generated for this website can be saved without a prompt.
+        automatic: bool,
         vault_id: String,
         data: Box<EditableLoginItemData>,
     },

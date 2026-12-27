@@ -674,7 +674,7 @@ impl Runtime {
                 vault_id,
                 draft,
             } => {
-                self.accept_create_login_item(account_id, vault_id, draft, cancelled())
+                self.accept_create_login_item(account_id, vault_id, draft, None, cancelled())
                     .await
             }
             Request::PlanImportBatch {

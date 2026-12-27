@@ -4,6 +4,7 @@
  */
 
 import type { RuntimeClient } from "@bittery/client-runtime/client";
+import type { ItemEditGuard } from "@bittery/client-runtime/protocol";
 import { hasEncryption } from "../lib/address";
 import { targetsFor, withCodes } from "./code-desk";
 import type { FillWish } from "./fill-messages";
@@ -69,6 +70,7 @@ export function createShortcutDesk(
 				accountId,
 				itemId,
 				isForeign: false,
+				...("guard" in login && { guard: login.guard as ItemEditGuard }),
 				only,
 				...(documentId && { documentId, url: address }),
 			});

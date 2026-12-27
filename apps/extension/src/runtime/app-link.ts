@@ -84,6 +84,14 @@ export function createAppLink(
 	}
 	return {
 		start,
+		retry() {
+			if (state) return;
+			// A port can still be waiting on a host that Chrome failed to launch.
+			const previous = port;
+			port = undefined;
+			previous?.disconnect();
+			start();
+		},
 		get state() {
 			return state;
 		},

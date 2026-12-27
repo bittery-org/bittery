@@ -536,6 +536,14 @@ test("losing Desktop during verification ends the request even after reconnectio
 test("a website cannot unlock Desktop or leave a pending save for the next unlock", async () => {
 	await ask("lock", "locked");
 	await page.goto(`${website.url}login`);
+	await page.locator("[name=user]").click();
+	await expect.poll(cardText).toContain("Bittery is locked");
+	await answerCard("Unlock");
+	await expect.poll(text).toContain("Unlock in the desktop app");
+	await ask("look", "locked");
+	await helper.evaluate(() =>
+		chrome.extension.getViews({ type: "popup" })[0]?.close(),
+	);
 	await page.locator("[name=user]").fill("locked-user");
 	await page.locator("[name=password]").pressSequentially("do-not-save");
 	await page.getByText("Sign in").last().click();

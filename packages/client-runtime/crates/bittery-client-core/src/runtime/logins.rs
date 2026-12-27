@@ -20,6 +20,7 @@ use url::Url;
 /// A Login of an open Account that is neither in the Trash nor a change that was not saved.
 pub(super) struct OpenLogin<'a> {
     pub(super) account_id: &'a AccountId,
+    pub(super) scope: &'a changes::AccountScope,
     pub(super) item: &'a ItemProjection,
     pub(super) data: &'a PublicLoginItemData,
     pub(super) vault: &'a VaultProjection,
@@ -198,6 +199,7 @@ impl Runtime {
                     continue;
                 };
                 look(OpenLogin {
+                    scope: &session.scope,
                     account_id,
                     item,
                     data,
@@ -404,10 +406,14 @@ impl Runtime {
     }
 
     pub(super) fn find_logins(&self, address: &str) -> Answer {
-        self.logins_in(address, None)
+        self.logins_in(address, |_| true)
     }
 
-    pub(super) fn logins_in(&self, address: &str, account: Option<&AccountId>) -> Answer {
+    pub(super) fn logins_in(
+        &self,
+        address: &str,
+        approved: impl Fn(&changes::AccountScope) -> bool,
+    ) -> Answer {
         let mut fitting = Vec::new();
         let mut similar = Vec::new();
         // A page that is no website simply has no login.
@@ -415,7 +421,7 @@ impl Runtime {
         let is_port_open = self.leaves_port_open(address);
         let mut same_host = Vec::new();
         let looked = self.each_login(|login| {
-            if account.is_some_and(|id| login.account_id != id) {
+            if !approved(login.scope) {
                 return;
             }
             let Some(page) = &page else { return };

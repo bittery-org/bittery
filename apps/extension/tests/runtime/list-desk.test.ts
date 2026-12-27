@@ -593,3 +593,14 @@ test("where a page wants only a code, only logins that have one are there", asyn
 	expect(await rows(["with-code"])).toEqual(["karla"]);
 	expect(await rows([])).toBe("nothing");
 });
+
+test("choosing an inline row keeps the version displayed when it opened", async () => {
+	const guard = { itemId: "bank", vaultId: "home", contentId: "original" };
+	const login = { ...LOGIN, guard };
+	const { open, frame, allowed } = setUp({ logins: [login] });
+	const list = await frame((await open("login")).id);
+	expect(JSON.stringify(list.received)).not.toContain("original");
+	login.guard = { ...guard, contentId: "different" };
+	await list.say({ type: "choose", row: 0 });
+	expect(allowed[0]).toMatchObject({ guard });
+});

@@ -144,3 +144,70 @@ test("the popup can turn off locally cached icons for just this Account without 
 	await next.transport.close();
 	expect(actions).toEqual([]);
 });
+
+test("an exact shortcut choice is bound to the returned version even after another browse", async () => {
+	const entry = {
+		accountId: "home",
+		vaultId: "personal",
+		itemId: "shop",
+		title: "Shop",
+		userName: "mira",
+		vaultName: "Home",
+		address: "https://shop.example",
+		isExact: true,
+		losesEncryption: false,
+		otherPeople: 0,
+		canAddAddress: true,
+	};
+	const actions: BrowserAction[] = [];
+	const { transport, browse } = createPanel(state, async (_, action) => {
+		actions.push(action);
+		if (action.type === "browse")
+			return actions.length === 1
+				? { ...rows, logins: { logins: [entry] } }
+				: { ...rows, rows: [] };
+		return { type: "filledIn", values: [], hasMore: false };
+	});
+	const client = createRuntimeClient({ transport });
+	const { logins } = await client.findLogins(entry.address);
+	expect(logins[0]).toMatchObject({ guard });
+	await browse("home");
+	const chosen = {
+		accountId: "home",
+		itemId: "shop",
+		address: entry.address,
+		guard: (logins[0] as typeof entry & { guard: typeof guard }).guard,
+		isForeign: false,
+		wanted: ["password" as const],
+		place: "7",
+	};
+	await client.fillIn(chosen);
+	expect(actions.at(-1)).toMatchObject({ type: "fillFields", guard });
+	await transport.close();
+});
+
+test("matching Account labels stay distinct without disclosing a Server URL", async () => {
+	const { transport } = createPanel(
+		{
+			...state,
+			accounts: ["one", "two"].map((accountId) => ({
+				accountId,
+				label: "same@example.com",
+			})),
+		},
+		async () => ({ type: "refused" }),
+	);
+	let names: string[] = [];
+	await transport.observe(
+		"status",
+		JSON.stringify({ type: "runtimeStatus" }),
+		(json) => {
+			names = JSON.parse(json).value.accounts.map(
+				(a: { displayIdentity: { email: string } }) => a.displayIdentity.email,
+			);
+		},
+	);
+	expect(names).toHaveLength(2);
+	expect(names[0]).not.toBe(names[1]);
+	await transport.close();
+});

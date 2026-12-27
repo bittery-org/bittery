@@ -300,15 +300,7 @@ pub(super) async fn serve<
                     if cancel.is_cancelled() {
                         continue;
                     }
-                    let reads_item = matches!(
-                        &answer,
-                        BrowserAnswer::FilledIn { .. }
-                            | BrowserAnswer::Details { .. }
-                            | BrowserAnswer::LoginEditor { .. }
-                            | BrowserAnswer::ItemValueRead { .. }
-                            | BrowserAnswer::ItemTotp { .. }
-                    );
-                    let guard = selected.as_ref().filter(|_| reads_item);
+                    let guard = selected.as_ref().filter(|_| answer.reads_selected_item());
                     let bytes =
                         core.release_browser_answer(&access, &account, guard, |current| {
                             let answer = if current {

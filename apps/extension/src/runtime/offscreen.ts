@@ -73,7 +73,7 @@ worker.onMessage.addListener((message: PanelReply) => {
 	if (message.type === "answer")
 		return pending.get(message.id)?.(message.answer);
 	clear();
-	if (message.state?.accounts.length) start(message.state);
+	if (message.state?.approved) start(message.state);
 });
 
 function start(state: State) {

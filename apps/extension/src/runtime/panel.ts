@@ -14,6 +14,7 @@ import type {
 } from "@bittery/client-runtime/protocol";
 import type { State } from "./app-link";
 import type { Website } from "./page";
+import { accountLabel } from "./whose";
 
 type Rows = Extract<BrowserAnswer, { type: "rows" }>;
 type Ask = (
@@ -145,22 +146,25 @@ export function createPanel(
 				revision: String(revision),
 				closed: !live,
 				accounts: live
-					? state.accounts.map(({ accountId, label, offline }) => ({
-							offline,
-							accountId,
-							access: "unlocked",
-							replicaRevision: String(revision),
-							hidesWebsiteIcons:
-								preferences?.getItem(iconsKey(accountId)) === "off",
-							displayIdentity: {
-								email: label ?? "",
-								name: label ?? "",
-								serverUrl: "",
-								secretKeyHint: "",
-								teamAvatarUrl: null,
-								teamName: null,
-							},
-						}))
+					? state.accounts.map(({ accountId, offline }) => {
+							const label = accountLabel(state.accounts, accountId);
+							return {
+								offline,
+								accountId,
+								access: "unlocked",
+								replicaRevision: String(revision),
+								hidesWebsiteIcons:
+									preferences?.getItem(iconsKey(accountId)) === "off",
+								displayIdentity: {
+									email: label ?? "",
+									name: label ?? "",
+									serverUrl: "",
+									secretKeyHint: "",
+									teamAvatarUrl: null,
+									teamName: null,
+								},
+							};
+						})
 					: [],
 			},
 		};
@@ -214,9 +218,13 @@ export function createPanel(
 		if (!live || signal?.aborted) throw unavailable();
 		const id = ("accountId" in q ? q.accountId : null) ?? ids[0];
 		if (!id || !ids.includes(id)) throw unavailable();
+		const website = "website" in q ? (q.website as Website) : undefined;
 		const call = (action: BrowserAction, where?: Partial<Website>) =>
-			ask(id, action, where, signal);
-		const item = (itemId: string) => guardOf(id, itemId);
+			ask(id, action, where ?? website, signal);
+		const item = (itemId: string) =>
+			"guard" in q && q.guard
+				? (q.guard as ItemEditGuard)
+				: guardOf(id, itemId);
 		const write = async (action: BrowserAction, where?: Partial<Website>) => {
 			const answer = await call(action, where);
 			if (answer.type === "accepted")
@@ -266,7 +274,14 @@ export function createPanel(
 								value: viewOf(account, result, String(++revision)),
 							});
 						}
-						return result.logins;
+						const versions = new Map(
+							result.rows.map((row) => [row.item.itemId, row.guard]),
+						);
+						const logins = result.logins.logins.flatMap((login) => {
+							const guard = versions.get(login.itemId);
+							return guard ? [{ ...login, guard }] : [];
+						});
+						return { ...result.logins, logins };
 					}),
 				);
 				const logins = found.flatMap((v) => v.logins);
@@ -281,15 +296,11 @@ export function createPanel(
 				};
 			}
 			case "fillIn": {
-				const guard =
-					"guard" in q && q.guard ? (q.guard as ItemEditGuard) : item(q.itemId);
-				const where =
-					"website" in q
-						? (q.website as Website)
-						: {
-								origin: q.address,
-								...(q.place ? { tabId: Number(q.place) } : {}),
-							};
+				const guard = item(q.itemId);
+				const where = website ?? {
+					origin: q.address,
+					...(q.place ? { tabId: Number(q.place) } : {}),
+				};
 				const result = await call(
 					{
 						type: "fillFields",
@@ -301,8 +312,11 @@ export function createPanel(
 					},
 					where,
 				);
-				if (q.place && result.type === "filledIn" && result.hasMore)
-					next.set(q.place, { accountId: id, guard });
+				if (q.place) {
+					if (result.type === "filledIn" && result.hasMore)
+						next.set(q.place, { accountId: id, guard });
+					else next.delete(q.place);
+				}
 				return result;
 			}
 			case "fillInNext": {
@@ -374,10 +388,7 @@ export function createPanel(
 				return call(
 					{
 						type: q.type,
-						guard:
-							"guard" in q && q.guard
-								? (q.guard as ItemEditGuard)
-								: item(q.itemId),
+						guard: item(q.itemId),
 					},
 					{ origin: new URL(q.address).origin },
 				);
@@ -438,6 +449,7 @@ export function createPanel(
 				if (q.draft.category !== "login") throw unavailable();
 				return write({
 					type: "createLogin",
+					automatic: "automatic" in q && q.automatic === true,
 					vaultId: q.vaultId,
 					data: q.draft.data,
 				});
@@ -457,8 +469,7 @@ export function createPanel(
 					data: q.draft.data,
 				});
 			case "setLoginPassword": {
-				const guard =
-					"guard" in q && q.guard ? (q.guard as ItemEditGuard) : item(q.itemId);
+				const guard = item(q.itemId);
 				return write(
 					q.password
 						? { type: "changePassword", guard, password: q.password }

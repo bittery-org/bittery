@@ -45,9 +45,11 @@ export const UNDO_FOR_MS = 8_000;
 const MOST_CHARACTERS = 1_000;
 
 /** What the tab shows now. `null` when it is gone. */
-export type LookAtTab = (
-	tabId: number,
-) => Promise<{ address: string; hasPasswordField: boolean } | null>;
+export type LookAtTab = (tabId: number) => Promise<{
+	address: string;
+	documentId?: string;
+	hasPasswordField: boolean;
+} | null>;
 
 export interface Question {
 	content: SaveContent;
@@ -68,7 +70,11 @@ export interface Card {
 export interface SaveDesk {
 	serveWebsite(port: Port, website: Website): void;
 	/** What to ask in this tab. */
-	questionFor(tabId: number, origin?: string): Question | undefined;
+	questionFor(
+		tabId: number,
+		origin?: string,
+		documentId?: string,
+	): Question | undefined;
 	/** Says in this tab what was saved, with the way back. */
 	tell(tabId: number, card: Card): void;
 }
@@ -104,6 +110,7 @@ export function createSaveDesk(
 		since: number;
 		timer?: ReturnType<typeof setTimeout>;
 		question?: Question;
+		shown?: Website;
 		over?: AbortController;
 		/** It was saved without a question. */
 		savedAt?: number;
@@ -175,12 +182,26 @@ export function createSaveDesk(
 		if (typed.password === "") return false;
 		const tab = await look(tabId);
 		if (tab === null) return true;
+		if (
+			typed.shown &&
+			(tab.documentId !== typed.shown.documentId ||
+				tab.address !== typed.shown.url)
+		)
+			return true;
 		if (tab.hasPasswordField && typed.question === undefined)
 			return age > refusedAfterMs;
 		if (!isAllHere()) return false;
 		const inTime = new Promise((resolve) => setTimeout(resolve, saidAfterMs));
+		const website = tab.documentId
+			? {
+					tabId,
+					documentId: tab.documentId,
+					url: tab.address,
+					origin: typed.origin,
+				}
+			: undefined;
 		const card = await ask(
-			client,
+			website ? onPage(client, website) : client,
 			typed,
 			tab.address,
 			activeAccount(),
@@ -192,6 +213,7 @@ export function createSaveDesk(
 		const isSame =
 			JSON.stringify(card.content) === JSON.stringify(typed.question?.content);
 		if (!isSame) {
+			typed.shown = website;
 			const saved = (await card.byItself?.().catch(() => null)) ?? null;
 			if (saved) typed.savedAt = Date.now();
 			if (typedIn.get(tabId) !== typed) return false;
@@ -212,7 +234,13 @@ export function createSaveDesk(
 			answer: async (answer) => {
 				if (typed.origin && answer.type !== "notNow") {
 					const tab = await look(tabId);
-					if (!tab || new URL(tab.address).origin !== typed.origin)
+					if (
+						!tab ||
+						new URL(tab.address).origin !== typed.origin ||
+						(typed.shown &&
+							(tab.documentId !== typed.shown.documentId ||
+								tab.address !== typed.shown.url))
+					)
 						throw nothingChosen();
 				}
 				const next = answer.type === "notNow" ? null : await card.act(answer);
@@ -256,8 +284,9 @@ export function createSaveDesk(
 				watch(tabId, typed);
 			});
 		},
-		questionFor: (tabId, origin) => {
+		questionFor: (tabId, origin, documentId) => {
 			const typed = typedIn.get(tabId);
+			if (typed?.shown && typed.shown.documentId !== documentId) return;
 			return origin && typed?.origin && origin !== typed.origin
 				? undefined
 				: typed?.question;
@@ -277,6 +306,20 @@ export function createSaveDesk(
 
 /** The signs of the Vaults in the question. Nobody has to read all Items again with every look at the page. */
 type Faces = Map<string, VaultFace>;
+
+/** Scope the original offer and its follow-up actions to the document that displayed it.
+ * The offscreen adapter takes this context off before sending a named action to Desktop. */
+function onPage(client: Client, website: Website): Client {
+	const bound = <T>(input: T) => ({ ...input, website });
+	return {
+		...client,
+		createItem: (input) => client.createItem(bound(input)),
+		setLoginPassword: (input) => client.setLoginPassword(bound(input)),
+		trashItem: (input) => client.trashItem(bound(input)),
+		moveItem: (input) => client.moveItem(bound(input)),
+		setQuietWebsite: (input) => client.setQuietWebsite(bound(input)),
+	};
+}
 
 const nothingChosen = () => new Error("Nothing was chosen.");
 
@@ -372,10 +415,10 @@ async function ask(
 				},
 				byItself: async () => {
 					// Where other people would see it, somebody has to say so.
-					if (place.people !== 1) return null;
+					if (!place.isPersonal || place.people !== 1) return null;
 					const isMade = await wasGenerated(place.accountId, password, origin);
 					if (!isMade) return null;
-					const itemId = await create(client, login, place);
+					const itemId = await create(client, login, place, true);
 					return saved(place.name, "move", async () =>
 						askWhere(client, about, place, itemId),
 					);
@@ -453,6 +496,7 @@ async function create(
 	client: Pick<Client, "suggestItemValues" | "createItem">,
 	{ origin, userName, password }: { origin: string } & SentLogin,
 	{ accountId, vaultId }: PlaceToSave,
+	automatic = false,
 ): Promise<string> {
 	const { hostname: host } = new URL(origin);
 	const { title } = await client.suggestItemValues({
@@ -461,6 +505,7 @@ async function create(
 		written: { line: "website", text: host },
 	});
 	const { itemId } = await client.createItem({
+		...(automatic && { automatic }),
 		accountId,
 		vaultId,
 		draft: {
@@ -555,6 +600,7 @@ export async function placesIn(
 			vaultId: vault.vaultId,
 			name: vault.name,
 			vault: faceOf(vault),
+			isPersonal: vault.vaultType === "personal",
 			people: Math.max(vault.members.length, 1),
 		}));
 }

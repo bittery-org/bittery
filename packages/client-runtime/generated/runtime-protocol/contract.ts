@@ -1748,6 +1748,10 @@ type: "details"
 guard: ItemEditGuard
 type: "editLogin"
 } | {
+/**
+ * Only a password generated for this website can be saved without a prompt.
+ */
+automatic: boolean
 data: EditableLoginItemData
 type: "createLogin"
 vaultId: string

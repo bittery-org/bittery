@@ -102,7 +102,10 @@ impl<R: tauri::Runtime> Browsers<R> {
             _observation: observation.map_err(|error| error.message)?,
         });
         if browsers.is_on() {
-            browsers.listen();
+            if let Err(error) = browsers.listen() {
+                // A missing installation must not prevent use of Desktop.
+                eprintln!("[browsers] there is no connection: {error}");
+            }
         }
         Ok(browsers)
     }
@@ -140,9 +143,14 @@ impl<R: tauri::Runtime> Browsers<R> {
                     .await
                     .map_err(|_| io::Error::other("could not forget browser approvals"))?;
             }
-            match std::fs::remove_file(off) {
+            match std::fs::remove_file(&off) {
                 Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
-                _ => self.listen(),
+                _ => {
+                    if let Err(error) = self.listen() {
+                        std::fs::write(off, [])?;
+                        return Err(error);
+                    }
+                }
             }
         } else {
             std::fs::write(off, [])?;
@@ -201,29 +209,28 @@ impl<R: tauri::Runtime> Browsers<R> {
         })
     }
 
-    fn listen(self: &Arc<Self>) {
+    // Returning from Settings means Chrome can already find the host. A retry in
+    // the popup can arrive before a newly spawned listener task has run once.
+    fn listen(self: &Arc<Self>) -> io::Result<()> {
         let mut listening = self.listening.lock().expect("listener poisoned");
         if listening.is_some() {
-            return;
+            return Ok(());
         }
-        self.state.send_modify(|state| state.is_goodbye = false);
-        let browsers = self.clone();
-        *listening = Some(tauri::async_runtime::spawn(async move {
-            if let Err(error) = browsers.serve().await {
-                // Without it everything but the extension works.
-                eprintln!("[browsers] there is no connection: {error}");
-            }
-        }));
-    }
-
-    async fn serve(self: Arc<Self>) -> io::Result<()> {
         let native_host = self.native_host()?;
         if !place::is_lasting(&native_host, place::is_app_image()) {
             entries::remove_stale(&self.home()?);
             return Err(io::Error::other("the app is not installed for good"));
         }
-        let mut listener = endpoint::Listener::open(&native_host)?;
+        let runtime = tauri::async_runtime::handle();
+        let _entered = runtime.inner().enter();
+        let listener = endpoint::Listener::open(&native_host)?;
         entries::write(&self.home()?, &native_host)?;
+        self.state.send_modify(|state| state.is_goodbye = false);
+        *listening = Some(tauri::async_runtime::spawn(self.clone().serve(listener)));
+        Ok(())
+    }
+
+    async fn serve(self: Arc<Self>, mut listener: endpoint::Listener) {
         // They end together with this task.
         let mut connections = JoinSet::new();
         let mut goodbye = self.state.subscribe();
@@ -257,7 +264,6 @@ impl<R: tauri::Runtime> Browsers<R> {
         }
         drop(listener);
         while connections.join_next().await.is_some() {}
-        Ok(())
     }
 
     /// The sensor and the locked Accounts that it opens now, if there are any.

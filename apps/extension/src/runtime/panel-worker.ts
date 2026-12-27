@@ -28,9 +28,12 @@ export function connectPanel(
 	panels: Set<() => void>,
 ) {
 	let scope: State | undefined;
-	const ongoing = new Map<string, AbortController>();
+	const ongoing = new Map<
+		string,
+		{ controller: AbortController; tabId?: number }
+	>();
 	const cancel = () => {
-		for (const pending of ongoing.values()) pending.abort();
+		for (const pending of ongoing.values()) pending.controller.abort();
 		ongoing.clear();
 	};
 	const update = () => {
@@ -42,28 +45,53 @@ export function connectPanel(
 			state: scope ?? null,
 		} satisfies PanelReply);
 	};
+	// Notify Core while the operation can still be cancelled. A late reply check
+	// alone cannot prevent an outstanding save from being accepted.
+	const invalidate = (tabId?: number) => {
+		for (const pending of ongoing.values()) {
+			if (tabId === undefined || pending.tabId === tabId)
+				pending.controller.abort();
+		}
+	};
+	const moved = ({ tabId, frameId }: { tabId: number; frameId: number }) => {
+		if (frameId === 0) invalidate(tabId);
+	};
+	const switched = () => invalidate();
+	const navigation = [
+		chrome.webNavigation.onBeforeNavigate,
+		chrome.webNavigation.onHistoryStateUpdated,
+		chrome.webNavigation.onReferenceFragmentUpdated,
+	];
+	for (const event of navigation) event.addListener(moved);
+	chrome.tabs.onActivated.addListener(switched);
+	chrome.tabs.onRemoved.addListener(invalidate);
 	panels.add(update);
 	update();
 	port.onDisconnect.addListener(() => {
 		panels.delete(update);
+		for (const event of navigation) event.removeListener(moved);
+		chrome.tabs.onActivated.removeListener(switched);
+		chrome.tabs.onRemoved.removeListener(invalidate);
 		cancel();
 	});
 	port.onMessage.addListener(
 		async (message: PanelRequest | { cancel: string }) => {
 			if ("cancel" in message) {
-				ongoing.get(message.cancel)?.abort();
+				ongoing.get(message.cancel)?.controller.abort();
 				return;
 			}
 			const { epoch, id, accountId, action } = message;
 			const controller = new AbortController();
-			ongoing.set(id, controller);
+			const pending = { controller, tabId: message.tabId };
+			ongoing.set(id, pending);
 			const state = scope;
 			let answer: BrowserAnswer = { type: "refused" };
 			try {
 				if (state && state.epoch === epoch)
-					answer = await act(state, message, controller.signal, (page) =>
-						app.act(state, page, accountId, action, controller.signal),
-					);
+					answer = await act(state, message, controller.signal, (page) => {
+						pending.tabId = page.tabId;
+						return app.act(state, page, accountId, action, controller.signal);
+					});
 			} catch {
 				/* A closed or replaced tab refuses the action. */
 			}
