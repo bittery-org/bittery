@@ -56,7 +56,11 @@ Use this formula to find the upper limit per server with a provider such as Rail
 
 Bittery emails verification codes for account recovery and for share links restricted to specific email addresses. When you change your email, it sends a code to the new address and a notice to the old one.
 
-Without SMTP settings, Bittery sends no email. You can’t recover an account with a code or restrict a share link to specific addresses. You can still change your email address without a code.
+Without SMTP settings, Bittery sends no email. You still enter an email address when you create an account. You sign in with it, but nothing is ever sent to it. You can change it without a code. You can’t restrict a share link to specific addresses.
+
+> **Important:** Without email, the Recovery Key alone is enough to recover an account. Anyone who finds an Emergency Kit and can reach your server can get into that account. With email, they’d also need access to the inbox.
+
+If you add SMTP settings later, make sure every account has an address that can receive email first. From then on, a recovery needs a code as well.
 
 ### Set up and test email
 
@@ -113,7 +117,7 @@ You can adjust the number of attempts and both lockout periods. The other time w
 | `RATE_LIMIT_SIGNUP_IP` | `10` | Sign-ups per IP address per hour |
 | `RATE_LIMIT_SIGNUP_EMAIL` | `5` | Sign-ups per email address per hour |
 | `RATE_LIMIT_RECOVERY_REQUEST` | `5` | Recovery requests per hour, counted separately by email address and IP address |
-| `RATE_LIMIT_RECOVERY_VERIFY_MAX` | `5` | Incorrect codes before a lockout during account recovery or an email change |
+| `RATE_LIMIT_RECOVERY_VERIFY_MAX` | `5` | Incorrect codes before a lockout during account recovery or an email change. Without email, incorrect Recovery Keys |
 | `RATE_LIMIT_RECOVERY_LOCK_MINUTES` | `15` | Minutes before you can try a code again for that action |
 | `RATE_LIMIT_SHARE_EMAIL_VERIFY_MAX` | `5` | Incorrect email codes before a lockout on a share link |
 | `RATE_LIMIT_SHARE_EMAIL_VERIFY_LOCK_MINUTES` | `15` | Minutes before you can try another code for the share link |

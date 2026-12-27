@@ -29,13 +29,13 @@ Nach der Anmeldung kannst du deine ersten Einträge im Tresor speichern. Dein No
 | Master-Passwort | Damit entsperrst du Bittery auf einem bekannten Gerät. | Ja, unter [Master-Passwort ändern](/de/docs/account/change-password). |
 | Secret Key | Zusammen mit dem Master-Passwort brauchst du ihn auf jedem neuen Gerät. | Ja, du kannst einen neuen erzeugen. |
 | E-Mail-Adresse | Sie bezeichnet dein Konto und fließt in die Berechnung deiner Schlüssel ein. | Ja. |
-| Recovery Key | Mit ihm und einem Code aus deinem Postfach kannst du dein Konto wiederherstellen, wenn dein Server E-Mails versendet. | Ja, mit einem neuen Notfall-Kit. |
+| Recovery Key | Mit ihm kannst du dein Konto wiederherstellen. Versendet dein Server E-Mails, brauchst du zusätzlich einen Code aus deinem Postfach. | Ja, mit einem neuen Notfall-Kit. |
 
 Aus Master-Passwort, Secret Key und E-Mail-Adresse berechnet dein Gerät mit PBKDF2 in 600.000 Durchläufen einen Schlüssel. Daraus entstehen zwei getrennte Schlüssel. Einer dient der Anmeldung, der andere öffnet die Schlüssel deiner Tresore. Unter [Wie die Verschlüsselung funktioniert](/de/docs/security/encryption-overview) findest du die Einzelheiten.
 
 ## Wenn du dein Master-Passwort vergisst
 
-Wer den Server betreibt, kann es nicht für dich zurücksetzen. Du kannst aber selbst ein neues festlegen. Wähle beim Anmelden **Passwort vergessen?**. Du brauchst den Recovery Key vom aktuellen Notfall-Kit und einen Code per E-Mail. Dafür muss dein Server [E-Mails versenden](/de/docs/self-hosting/configuration#e-mail) können. Lege ein neues Master-Passwort fest und sichere das neue Notfall-Kit. Bittery ersetzt dabei Secret Key und Recovery Key und beendet alle bisherigen Sitzungen. Jeder Recovery Key funktioniert nur einmal.
+Wer den Server betreibt, kann es nicht für dich zurücksetzen. Du kannst aber selbst ein neues festlegen. Wähle beim Anmelden **Passwort vergessen?**. Du brauchst den Recovery Key vom aktuellen Notfall-Kit. Wenn dein Server [E-Mails versendet](/de/docs/self-hosting/configuration#e-mail), brauchst du zusätzlich einen Code aus deinem Postfach. Lege ein neues Master-Passwort fest und sichere das neue Notfall-Kit. Bittery ersetzt dabei Secret Key und Recovery Key und beendet alle bisherigen Sitzungen. Jeder Recovery Key funktioniert nur einmal.
 
 ## Die ersten Einträge
 

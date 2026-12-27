@@ -1059,8 +1059,8 @@ export function Home({ lang }: { lang: Lang }) {
 						</summary>
 						<p>
 							{t(
-								"Use the Recovery Key on your Emergency Kit and a code sent by email to set a new master password. This only works if your server can send email. Save the new kit. Both keys on the old one stop working.",
-								"Nimm den Recovery Key von deinem Notfall-Kit und den Code aus der E-Mail. Damit legst du ein neues Master-Passwort fest. Dein Server muss dafür E-Mails senden können. Sichere das neue Kit. Beide Schlüssel auf dem alten sind danach ungültig.",
+								"Use the Recovery Key on your Emergency Kit to set a new master password. If your server sends email, you also need a code from your inbox. Save the new kit. Both keys on the old one stop working.",
+								"Mit dem Recovery Key von deinem Notfall-Kit legst du ein neues Master-Passwort fest. Versendet dein Server E-Mails, brauchst du zusätzlich einen Code aus deinem Postfach. Sichere das neue Kit. Beide Schlüssel auf dem alten sind danach ungültig.",
 							)}
 						</p>
 					</details>

@@ -90,7 +90,8 @@ lives in one slot in memory. After a submission Core always signs in with the ne
 answered and a lost reply take the same installation path as Sign-in. `account_keys.rs` creates keys and
 seals existing ones for new credentials.
 
-A recovery replaces the master password and both keys. `PrepareRecovery` checks the Recovery Key and answers
+A recovery replaces the master password and both keys. It begins with a code from an email, or on a Server
+that sends none with the proof of the Recovery Key, which Core sends by itself. `PrepareRecovery` checks the Recovery Key and answers
 with the two new ones, the person saves them, and `RecoverAccount` makes them count. The old ones open
 nothing from then on, so one of the two sheets always opens the Account.
 

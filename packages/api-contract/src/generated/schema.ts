@@ -2214,6 +2214,11 @@ export interface components {
         readonly RecoveryVerificationRequest: {
             readonly email: string;
         };
+        readonly RecoveryVerificationResponse: {
+            /** @description False on a Server that sends no mail. The proof of the Recovery Key then takes the place of the code. */
+            readonly codeRequired: boolean;
+            readonly success: boolean;
+        };
         readonly RefreshSessionResponse: {
             readonly expiresAt: string;
             readonly sessionId: string;
@@ -2607,6 +2612,7 @@ export interface components {
          */
         readonly VaultType: "personal" | "team";
         readonly VerifyRecoveryRequest: {
+            /** @description The code from the email. On a Server that sends no mail it is the proof of the Recovery Key. */
             readonly code: string;
             readonly email: string;
         };
@@ -2982,7 +2988,7 @@ export interface operations {
                     readonly [name: string]: unknown;
                 };
                 content: {
-                    readonly "application/json": components["schemas"]["SuccessResponse"];
+                    readonly "application/json": components["schemas"]["RecoveryVerificationResponse"];
                 };
             };
             /** @description Refused. `code` says why, and `Retry-After` when it works again, if that is known */

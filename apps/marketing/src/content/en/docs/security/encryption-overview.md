@@ -53,7 +53,7 @@ Bittery doesn’t have two-factor authentication (2FA) yet. It’s coming later.
 
 On a new device, you need your master password and your Secret Key. A stolen or guessed master password isn’t enough there on its own.
 
-Keep your Emergency Kit safe. Anyone who has it and can read your email can get into your account without your master password.
+Keep your Emergency Kit safe. Anyone who has it can get into your account without your master password. If your server [sends email](/docs/self-hosting/configuration#email), they also need access to your inbox.
 
 ## Key derivation rules
 

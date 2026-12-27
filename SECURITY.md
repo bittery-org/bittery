@@ -118,7 +118,9 @@ Format: `R1-XXXXXX-XXXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX`, with the character set
 
 **A recovery** needs a code from your email and the Recovery Key. The code alone changes nothing: whoever sets a new master password has to send the proof, and the server compares it in constant time. A wrong one counts like a wrong code. Your device opens the master key itself and sends neither it nor the Recovery Key.
 
-**A Recovery Key counts once.** You save a new kit with a new Secret Key and a new Recovery Key first. The new password and both keys then replace the old ones in one step, every session ends, and you get an email that it happened. A new master password, email address or Secret Key ends the Recovery Key as well.
+**On a server that sends no email the Recovery Key alone is enough.** The proof takes the place of the code, with the same limit for wrong tries, and before the right one the server hands out nothing. The key is random and too long to guess, but your Emergency Kit is then all that somebody needs who reaches the server. Keep it where nobody else finds it, or set up email. A server that sends email never accepts the Recovery Key without the code.
+
+**A Recovery Key counts once.** You save a new kit with a new Secret Key and a new Recovery Key first. The new password and both keys then replace the old ones in one step, every session ends, and you get an email that it happened, if the server sends any. A new master password, email address or Secret Key ends the Recovery Key as well.
 
 ### Symmetric Encryption
 
@@ -189,7 +191,7 @@ At no point does the server see the password or the Auth Key. The verifier only 
 
 Bittery has no two-factor authentication yet. It is planned for later. Until then a sign-in never asks for a one-time code, a passkey or a security key. The one-time codes and passkeys in a vault are for other websites, and nobody can sign in to Bittery with them.
 
-On a new device a sign-in needs the master password and the Secret Key, so a stolen or guessed password alone is not enough there. Somebody who has both gets in. So does somebody who has your Emergency Kit and can read your email, because [a recovery](#recovery-key) sets a new master password without the old one.
+On a new device a sign-in needs the master password and the Secret Key, so a stolen or guessed password alone is not enough there. Somebody who has both gets in. So does somebody who has your Emergency Kit and can read your email, because [a recovery](#recovery-key) sets a new master password without the old one. On a server that sends no email the Emergency Kit alone is enough.
 
 ### Login KDF Policy and Pinning
 
@@ -256,7 +258,7 @@ A program that keeps a history of the clipboard may keep a copy. The desktop app
 
 For a journey you name the vaults that stay with you. The server then leaves every other vault out of everything it sends you, and your devices delete theirs as soon as Bittery runs there and is online, together with the passwords that Bittery made before the journey. A new sign-in does not bring them back, and neither does somebody who shares a vault with you on the way. Only your master password ends it. While it is on you cannot change your master password, your email or your Secret Key, because that has to reach every vault.
 
-A recovery is the exception. It needs a code from your email and your Recovery Key, and replaces every vault key that you have wrapped yourself. So the server then sends the ID and the wrapped key of every vault whose key you have wrapped yourself, also of those at home, but neither their names nor what is in them. Travel Mode stays on. Leave your Recovery Key at home if that matters.
+A recovery is the exception. It needs your Recovery Key and, if the server sends email, a code from your email. It replaces every vault key that you have wrapped yourself. So the server then sends the ID and the wrapped key of every vault whose key you have wrapped yourself, also of those at home, but neither their names nor what is in them. Travel Mode stays on. Leave your Recovery Key at home if that matters.
 
 The app does not show that something is missing. Somebody who reads the files of the device with special tools can still see that Travel Mode is on, which vaults stay, and an ID and the checksum of an encrypted key for each vault the device has had. These say nothing about what a vault is called or what is in it, but there are as many as there were vaults. The device keeps them to check the keys of the vaults that come back. Names and stored items are deleted, and so is the number of items. Changes that the server has not taken stay, encrypted.
 
@@ -272,7 +274,7 @@ The last number is high on purpose. Everybody who knows your email address can u
 
 A sign-in counts as refused before the server looks at it, and is taken back if it was right. So many tries at the same moment are no more than one after the other. An IPv6 address counts together with all others of its /64 network. The server stores the email address as a SHA-256 hash for this, and the IP address as it is. It deletes both two days after the last try.
 
-**A recovery** can be blocked in the same way, but only for one person an hour from one address: whoever knows your email address and the address of the server can ask for five codes in your name, and until the hour is over you get none. Each new code also ends the one before.
+**A recovery** can be blocked in the same way, but only for one person an hour from one address: whoever knows your email address and the address of the server can ask for five codes in your name, and until the hour is over you get none. Each new code also ends the one before. On a server that sends no email five wrong Recovery Keys block it for 15 minutes instead, unless the settings of the server say otherwise.
 
 **Codes from an email** take five tries. The server counts each before it compares the code. A share link for one email address gets five codes in its life. Everything that somebody does with share links without an account is limited to 300 requests in 15 minutes for each address.
 

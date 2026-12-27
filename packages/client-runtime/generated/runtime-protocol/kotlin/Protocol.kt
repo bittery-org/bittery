@@ -3427,8 +3427,12 @@ sealed interface RuntimeResponse {
 	}
 
 	@Serializable
-	@SerialName("recoveryCodeSent")
-	data object RecoveryCodeSent : RuntimeResponse
+	@SerialName("recoveryBegun")
+	data class RecoveryBegun(
+		val codeRequired: Boolean,
+	) : RuntimeResponse {
+		override fun toString() = "RecoveryBegun"
+	}
 
 	@Serializable
 	@SerialName("recoveryCodeChecked")

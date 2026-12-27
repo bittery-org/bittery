@@ -124,7 +124,7 @@ The `storage` profile starts [Silo](https://github.com/pgsty/silo), a fork of Mi
 
 ## Email
 
-To recover an account with a code, your server needs to send email. Add your provider’s SMTP settings to `.env`. Single quotes preserve any `$` in the password.
+Bittery works without email. With it, recovering an account also needs a code from the inbox, and you can restrict share links to specific addresses. [Read what changes](/docs/self-hosting/configuration#email). Add your provider’s SMTP settings to `.env`. Single quotes preserve any `$` in the password.
 
 ```bash
 SMTP_HOST=smtp.example.com

@@ -504,7 +504,7 @@ async fn auth_recovery_flow_verifies_codes_returns_data_and_resets_password() {
                 )
                 .await;
             request_recovery.assert_contract_status();
-            assert_eq!(request_recovery.body["success"], json!(true));
+            assert_eq!(request_recovery.body, json!({ "success": true, "codeRequired": true }));
 
             let code = latest_recovery_code(&app.pool, &fixture.email).await;
 
@@ -2724,6 +2724,163 @@ async fn a_recovery_needs_the_current_recovery_key() {
     .await;
 }
 
+/// What the page of a recovery sends where the code would be.
+async fn enter(app: &ApiTestApp, email: &str, code: &str) -> crate::test_support::ApiTestResponse {
+    let path = "/api/v1/auth/recovery-verifications/verify";
+    let body = json!({ "email": email, "code": code });
+    let headers = unauthenticated_json_headers();
+    app.api_json(Method::POST, path, Some(body), headers).await
+}
+
+#[tokio::test]
+async fn without_mail_the_recovery_key_alone_recovers_the_account() {
+    let without_mail = |state| {
+        let settings = [
+            ("BITTERY_ENABLE_DEV_AUTH_STUBS", "false"),
+            ("RATE_LIMIT_RECOVERY_VERIFY_MAX", "3"),
+        ];
+        with_test_config(state, &settings)
+    };
+    with_api_test_app_state("recovery_without_mail", without_mail, |app| async move {
+        let fixture = build_seeded_auth_account_fixture(&app.pool, "kim").await;
+        let locked = build_seeded_auth_account_fixture(&app.pool, "locked").await;
+        seed_team(&app.pool, "home", "Home", &fixture.user_id, "organization").await;
+        query("INSERT INTO account_lock (user_id, team_id, locked_by_name) VALUES ($1, 'home', 'Kim')")
+            .bind(&locked.user_id)
+            .execute(&app.pool)
+            .await
+            .unwrap();
+        let right = recovery_key_proof("kim");
+
+        // Somebody else's key, no key at all, and the right key of an Account that is locked or not there.
+        let refused = [
+            (&*fixture.email, recovery_key_proof("another")),
+            (&*fixture.email, "123456".to_owned()),
+            (&*locked.email, recovery_key_proof("locked")),
+            ("nobody@example.com", right.clone()),
+        ];
+        for (email, proof) in refused {
+            let answer = enter(&app, email, &proof).await;
+            answer.assert_contract_status();
+            assert_eq!(answer.body, json!({ "success": false }), "{email}");
+        }
+        // No try leaves anything behind that a Server with mail could take for a code later.
+        let waiting: i64 = query_scalar("SELECT COUNT(*) FROM verification_code")
+            .fetch_one(&app.pool)
+            .await
+            .unwrap();
+        assert_eq!(waiting, 0);
+
+        let begun = enter(&app, &fixture.email, &right).await;
+        begun.assert_contract_status();
+        let token = begun.body["recoveryToken"].as_str().unwrap();
+        let reset = recover(&app, &fixture, token, "kim", "new").await;
+        assert_eq!(reset.status, StatusCode::OK, "{}", reset.body);
+
+        // The new kit counts, and the old one does not any more.
+        let old = enter(&app, &fixture.email, &right).await;
+        assert_eq!(old.body, json!({ "success": false }));
+        let new = enter(&app, &fixture.email, &recovery_key_proof("new")).await;
+        assert_eq!(new.body["success"], true);
+
+        // Guessing ends as it does with codes, for every address.
+        for email in [&*fixture.email, "someone@example.com"] {
+            let mut seen = Vec::new();
+            for _ in 0..4 {
+                let wrong = enter(&app, email, &recovery_key_proof("another")).await;
+                seen.push(wrong.status.as_u16());
+            }
+            assert_eq!(seen, [200, 200, 429, 429], "{email}");
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_recovery_without_a_code_ends_when_the_server_starts_to_send_mail() {
+    const WITHOUT_MAIL: &[(&str, &str)] = &[("BITTERY_ENABLE_DEV_AUTH_STUBS", "false")];
+    with_api_test_app("recovery_mail_begins", |with_mail| async move {
+        let fixture = build_seeded_auth_account_fixture(&with_mail.pool, "kim").await;
+        let without_mail = with_mail.restarted_with(WITHOUT_MAIL);
+        let proof = recovery_key_proof("kim");
+        let begun = enter(&without_mail, &fixture.email, &proof).await;
+        let token = begun.body["recoveryToken"].as_str().unwrap();
+
+        let data = async |app: &ApiTestApp| {
+            let path = "/api/v1/auth/recovery-sessions/data";
+            let body = json!({ "recoveryToken": token });
+            let headers = unauthenticated_json_headers();
+            app.api_json(Method::POST, path, Some(body), headers).await
+        };
+        assert_eq!(data(&without_mail).await.status, StatusCode::OK);
+        assert_eq!(data(&with_mail).await.status, StatusCode::UNAUTHORIZED);
+        let reset = recover(&with_mail, &fixture, token, "kim", "new").await;
+        assert_problem(&reset.body, "UNAUTHORIZED", "Invalid recovery session");
+        let again = enter(&with_mail, &fixture.email, &proof).await;
+        assert_eq!(again.status, StatusCode::BAD_REQUEST);
+
+        // The other way round as well: each Server knows only the recoveries that began its way.
+        let with_code = begin_recovery(&with_mail, &fixture.email).await;
+        let path = "/api/v1/auth/recovery-sessions/data";
+        let body = json!({ "recoveryToken": with_code });
+        let headers = unauthenticated_json_headers();
+        let refused = without_mail.api_json(Method::POST, path, Some(body), headers);
+        assert_eq!(refused.await.status, StatusCode::UNAUTHORIZED);
+
+        // A new Recovery Key ends what began with the one before.
+        let count_only = async |label: &str| {
+            query("UPDATE \"user\" SET recovery_key_proof_hash = $1 WHERE id = $2")
+                .bind(hash_token(&recovery_key_proof(label)))
+                .bind(&fixture.user_id)
+                .execute(&with_mail.pool)
+                .await
+                .unwrap();
+        };
+        count_only("newer").await;
+        assert_eq!(data(&without_mail).await.status, StatusCode::UNAUTHORIZED);
+        count_only("kim").await;
+        assert_eq!(data(&without_mail).await.status, StatusCode::OK);
+
+        // The address belongs to somebody else by now.
+        let other = build_seeded_auth_account_fixture(&with_mail.pool, "robin").await;
+        for (user_id, email) in [
+            (&fixture.user_id, "moved@example.com"),
+            (&other.user_id, &*fixture.email),
+        ] {
+            query("UPDATE \"user\" SET email = $1 WHERE id = $2")
+                .bind(email)
+                .bind(user_id)
+                .execute(&with_mail.pool)
+                .await
+                .unwrap();
+        }
+        assert_eq!(data(&without_mail).await.status, StatusCode::UNAUTHORIZED);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn with_mail_the_recovery_key_never_takes_the_place_of_the_code() {
+    with_api_test_app("recovery_key_is_no_code", |app| async move {
+        let fixture = build_seeded_auth_account_fixture(&app.pool, "kim").await;
+        let proof = recovery_key_proof("kim");
+        // The answer is the same for an address without an Account.
+        for email in [&*fixture.email, "nobody@example.com"] {
+            let before = enter(&app, email, &proof).await;
+            before.assert_contract_status();
+            assert_problem(
+                &before.body,
+                "BAD_REQUEST",
+                "This server asks for a code from an email",
+            );
+        }
+        begin_recovery(&app, &fixture.email).await;
+        let after = enter(&app, &fixture.email, &proof).await;
+        assert_eq!(after.status, StatusCode::BAD_REQUEST);
+    })
+    .await;
+}
+
 #[test]
 fn auth_email_normalization_uses_nfkc() {
     assert_eq!(
@@ -3117,7 +3274,7 @@ async fn recovery_verification_code_is_stored_hashed_and_still_verifies() {
         let request = app
             .api_json(Method::POST, "/api/v1/auth/recovery-verifications", Some(json!({ "email": fixture.email })), unauthenticated_json_headers())
             .await;
-        assert_eq!(request.body["success"], json!(true));
+        assert_eq!(request.body, json!({ "success": true, "codeRequired": true }));
 
         let code = latest_recovery_code(&app.pool, &fixture.email).await;
         let stored = query_scalar::<_, String>(
@@ -3134,7 +3291,7 @@ async fn recovery_verification_code_is_stored_hashed_and_still_verifies() {
         let replayed = app
             .api_json(Method::POST, "/api/v1/auth/recovery-verifications/verify", Some(json!({ "email": fixture.email, "code": stored })), unauthenticated_json_headers())
             .await;
-        assert_eq!(replayed.body["success"], json!(false));
+        assert_eq!(replayed.status, StatusCode::BAD_REQUEST);
 
         let verified = app
             .api_json(Method::POST, "/api/v1/auth/recovery-verifications/verify", Some(json!({ "email": fixture.email, "code": code })), unauthenticated_json_headers())
@@ -3456,7 +3613,7 @@ async fn request_recovery_verification_is_rate_limited() {
                         headers_with_ip("192.0.2.55"),
                     )
                     .await;
-                assert_eq!(response.body["success"], json!(true));
+                assert_eq!(response.body["codeRequired"], json!(true));
             }
 
             let blocked = app
@@ -3496,7 +3653,7 @@ async fn request_recovery_verification_limits_one_email_across_rotating_ips() {
                         headers_with_ip(ip),
                     )
                     .await;
-                assert_eq!(response.body["success"], json!(true));
+                assert_eq!(response.body["codeRequired"], json!(true));
             }
 
             // A third, previously unseen IP still hits the per-email counter.
@@ -3539,7 +3696,7 @@ async fn request_recovery_verification_limits_one_ip_across_rotating_emails() {
                         headers_with_ip("203.0.113.9"),
                     )
                     .await;
-                assert_eq!(response.body["success"], json!(true));
+                assert_eq!(response.body["codeRequired"], json!(true));
             }
 
             // A third, previously unseen email still hits the per-IP counter.

@@ -29,13 +29,13 @@ Once you’re signed in, you can start saving items in your vault. Your Emergenc
 | Master password | Unlock Bittery on a device you’ve used before. | Yes. See [Change your master password](/docs/account/change-password). |
 | Secret Key | Sign in on a new device with this key and your master password. | Yes, you can generate a new one. |
 | Email address | Identifies your account and helps your device derive your keys. | Yes. |
-| Recovery Key | Recover your account with this key and a code from your inbox if your server sends email. | Yes, with a new Emergency Kit. |
+| Recovery Key | Recover your account with this key. If your server sends email, you also need a code from your inbox. | Yes, with a new Emergency Kit. |
 
 Your device uses your master password, Secret Key, and email address to derive a key with 600,000 rounds of PBKDF2. From that key it derives two more. One is for signing in. The other unlocks your vault keys. See [How encryption works](/docs/security/encryption-overview) for details.
 
 ## Forgot your master password?
 
-Whoever runs your server can’t reset it for you, but you can set a new one yourself. Choose **Forgot your password?** when you sign in. You need the Recovery Key from your current Emergency Kit and a code sent by email. Your server must be able to [send email](/docs/self-hosting/configuration#email). Choose a new master password and save the new Emergency Kit. Bittery replaces both your Secret Key and Recovery Key and ends all existing sessions. Each Recovery Key works only once.
+Whoever runs your server can’t reset it for you, but you can set a new one yourself. Choose **Forgot your password?** when you sign in. You need the Recovery Key from your current Emergency Kit. If your server [sends email](/docs/self-hosting/configuration#email), you also need a code from your inbox. Choose a new master password and save the new Emergency Kit. Bittery replaces both your Secret Key and Recovery Key and ends all existing sessions. Each Recovery Key works only once.
 
 ## Your first items
 

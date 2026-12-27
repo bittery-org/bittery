@@ -39,7 +39,7 @@ A database copy can’t open a vault. Someone who controls the running server co
 
 ## Email
 
-Check whether Railway [allows outbound SMTP](https://docs.railway.com/networking/outbound-networking#email-delivery) for your project. If it does, set the [SMTP variables](/docs/self-hosting/configuration#email) on **Server**. Without email, you can’t recover an account with a code or restrict share links to specific email addresses.
+Check whether Railway [allows outbound SMTP](https://docs.railway.com/networking/outbound-networking#email-delivery) for your project. If it does, set the [SMTP variables](/docs/self-hosting/configuration#email) on **Server**. Without email, [the Recovery Key alone recovers an account](/docs/self-hosting/configuration#email), and you can’t restrict share links to specific email addresses.
 
 ## Backups
 

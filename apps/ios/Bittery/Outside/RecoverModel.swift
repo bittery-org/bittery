@@ -37,7 +37,10 @@ final class RecoverModel {
 	private(set) var isNotTheSame = false
 	private(set) var isSentAgain = false
 	private(set) var isWorking = false
-	private(set) var sendsMail = true
+	/// Nobody reads about a mail before it is certain that this Server sends any.
+	private(set) var sendsMail = false
+	/// The address of the recovery that Core knows of. Nothing before the first one.
+	private var begunFor: String?
 	private(set) var ended: NotRecovered?
 	/// The new sheet. It does not count yet.
 	private(set) var kit: EmergencyKit?
@@ -55,32 +58,51 @@ final class RecoverModel {
 
 	var address: String { email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
 
-	/// Without mail there is no code, and nobody should learn that at the end.
+	/// Where a step is among all of them. A Server that sends no mail skips the code.
+	func place(of step: RecoverStep) -> (Int, of: Int) {
+		let steps = RecoverStep.allCases.filter { sendsMail || $0 != .code }
+		return ((steps.firstIndex(of: step) ?? 0) + 1, of: steps.count)
+	}
+
+	/// Whoever needs no code should not read about one.
 	func open() async {
 		let request = RuntimeRequest.findServer(address: who.serverUrl, insecureTransportConfirmed: who.allowsPlainHttp)
-		if case .succeeded(.serverSearched(.found(let sendsMail, _))) = await core.request(request) { self.sendsMail = sendsMail }
+		guard case .succeeded(.serverSearched(.found(let sendsMail, _))) = await core.request(request), begunFor == nil else { return }
+		self.sendsMail = sendsMail
 	}
 
 	func sendCode() async {
 		guard isEmail(address) else { return problem = .signInEmailInvalid }
 		await work {
-			guard await send() else { return }
+			guard let isCodeNeeded = await send() else { return }
 			ended = nil
-			steps = [.code]
+			steps = [isCodeNeeded ? .code : .recoveryKey]
 		}
 	}
 
 	func sendAgain() async {
 		isSentAgain = false
-		await work { isSentAgain = await send() }
+		await work {
+			guard let isCodeNeeded = await send() else { return }
+			// Otherwise the Server sends no mail any more.
+			if isCodeNeeded { isSentAgain = true } else { steps = [.recoveryKey] }
+		}
 	}
 
-	/// The Server never says whether there is an Account for this address.
-	private func send() async -> Bool {
+	/// Begins a recovery. Whether the person has to enter a code, or nothing if it went wrong. The Server never says
+	/// whether there is an Account for this address.
+	private func send() async -> Bool? {
 		let request = RuntimeRequest.sendRecoveryCode(email: address, insecureTransportConfirmed: who.allowsPlainHttp, serverUrl: who.serverUrl)
-		guard case .failed(let error) = await core.request(request) else { return true }
-		problem = error.code == .authenticationUnavailable ? .recoverEmailRefused : error.text
-		return false
+		switch await core.request(request) {
+		case .succeeded(.recoveryBegun(let isCodeNeeded)):
+			// What somebody wrote belongs to the address. Core has forgotten the keys of the kit in every case.
+			if begunFor != address { forget() }
+			(begunFor, sendsMail, kit, isSaved) = (address, isCodeNeeded, nil, false)
+			return isCodeNeeded
+		case .succeeded: break
+		case .failed(let error): problem = error.code == .authenticationUnavailable ? .recoverEmailRefused : error.text
+		}
+		return nil
 	}
 
 	func checkCode() async {

@@ -10,7 +10,7 @@ Someone who copies your server’s database can’t use it to read your items. Y
 
 Bittery encrypts and decrypts passwords, notes, and other items on your device. Your master password, full Secret Key, and master unlock key stay on that device. Even when you sign in, Bittery uses SRP-6a to verify your credentials without sending your master password to the server.
 
-The person running the server can’t reset your master password for you. If you forget it, you’ll need the Recovery Key on your Emergency Kit and a code sent by email.
+The person running the server can’t reset your master password for you. If you forget it, you’ll need the Recovery Key on your Emergency Kit. If your server sends email, you’ll also need a code from your inbox.
 
 ## How your device opens a vault
 

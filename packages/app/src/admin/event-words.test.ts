@@ -58,7 +58,7 @@ test("many failed tries are told with their number", () => {
 		"Could not sign in, 30 times",
 	);
 	expect(word("recovery_code_failed", "mila", { tries: 4 })).toBe(
-		"Entered a wrong code for the recovery, 4 times",
+		"Failed to recover the account, 4 times",
 	);
 });
 

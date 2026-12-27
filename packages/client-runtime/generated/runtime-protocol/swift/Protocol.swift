@@ -2240,7 +2240,7 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 	case serverSearched(answer: ServerSearch)
 	case secretKeyHintRead(hint: String?)
 	case signedIn(accountId: String, userId: String)
-	case recoveryCodeSent
+	case recoveryBegun(codeRequired: Bool)
 	case recoveryCodeChecked(accepted: Bool)
 	case recoveryKeyRejected
 	case recoveryPrepared(kit: EmergencyKit)
@@ -2353,7 +2353,7 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 		case "serverSearched": self = try .serverSearched(answer: fields.decode(ServerSearch.self, forKey: .answer))
 		case "secretKeyHintRead": self = try .secretKeyHintRead(hint: fields.decodeIfPresent(String.self, forKey: .hint))
 		case "signedIn": self = try .signedIn(accountId: fields.decode(String.self, forKey: .accountId), userId: fields.decode(String.self, forKey: .userId))
-		case "recoveryCodeSent": self = .recoveryCodeSent
+		case "recoveryBegun": self = try .recoveryBegun(codeRequired: fields.decode(Bool.self, forKey: .codeRequired))
 		case "recoveryCodeChecked": self = try .recoveryCodeChecked(accepted: fields.decode(Bool.self, forKey: .accepted))
 		case "recoveryKeyRejected": self = .recoveryKeyRejected
 		case "recoveryPrepared": self = try .recoveryPrepared(kit: fields.decode(EmergencyKit.self, forKey: .kit))

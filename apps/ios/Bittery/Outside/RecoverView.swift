@@ -16,7 +16,7 @@ struct RecoverView: View {
 
 	var body: some View {
 		NavigationStack(path: $model.steps) {
-			Group { if model.sendsMail { email } else { withoutMail } }
+			email
 				.toolbar {
 					ToolbarItem(placement: .topBarLeading) { Button(action: onLeave) { Text(.cancel) }.disabled(model.isWorking) }
 				}
@@ -44,19 +44,13 @@ struct RecoverView: View {
 		OutsidePage(serverHost: hostOf(model.who.serverUrl)) {
 			if step == .recoveryKey { KitPicture(asked: .recovery).padding(.horizontal, -36).padding(.top, -24).padding(.bottom, 12) }
 			if step == .email, let ended = model.ended { WhatHappened(title: ended.title, text: ended.text) }
-			PageHead(title: title, text: text, step: (step.rawValue + 1, of: RecoverStep.allCases.count))
+			PageHead(title: title, text: text, step: model.place(of: step))
 			content()
 		}
 	}
 
-	private var withoutMail: some View {
-		MessagePage(sign: .lucideMail, title: .recoverNoMailTitle, text: .recoverNoMailText) {
-			Button(action: onLeave) { Text(.uiBack) }.mainButton()
-		}
-	}
-
 	private var email: some View {
-		page(.email, .masterPasswordForgot, .recoverEmailText) {
+		page(.email, .masterPasswordForgot, model.sendsMail ? .recoverEmailText : .recoverEmailTextNoMail) {
 			Field(label: .signInEmail, text: $model.email, error: model.problem)
 				.keyboardType(.emailAddress)
 				.textContentType(.emailAddress)
@@ -64,7 +58,8 @@ struct RecoverView: View {
 				.submitLabel(.send)
 				.onSubmit(sendCode)
 				.disabled(model.isWorking)
-			main(.recoverEmailAction, busy: .recoverEmailBusy, sendCode)
+			main(
+				model.sendsMail ? .recoverEmailAction : .outsideContinue, busy: model.sendsMail ? .recoverEmailBusy : .outsideWaiting, sendCode)
 		}
 	}
 

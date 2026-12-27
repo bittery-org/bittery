@@ -10,7 +10,7 @@ Wer die Datenbank deines Servers kopiert, kann damit deine Einträge nicht lesen
 
 Bittery verschlüsselt und öffnet Passwörter, Notizen und andere Einträge auf deinem Gerät. Das Master-Passwort, der vollständige Secret Key und der Schlüssel zum Entsperren bleiben auf deinem Gerät. Auch für die Anmeldung mit SRP-6a sendet Bittery dein Master-Passwort nicht an den Server.
 
-Wer den Server betreibt, kann dein Master-Passwort nicht für dich zurücksetzen. Hast du es vergessen, brauchst du zur Wiederherstellung deinen Recovery Key aus dem Notfall-Kit und einen Code per E-Mail.
+Wer den Server betreibt, kann dein Master-Passwort nicht für dich zurücksetzen. Hast du es vergessen, brauchst du zur Wiederherstellung deinen Recovery Key aus dem Notfall-Kit. Versendet dein Server E-Mails, brauchst du zusätzlich einen Code aus deinem Postfach.
 
 ## Wie dein Gerät den Tresor öffnet
 

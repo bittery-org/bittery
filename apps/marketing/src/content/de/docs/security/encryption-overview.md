@@ -53,7 +53,7 @@ Eine Zwei-Faktor-Anmeldung (2FA) hat Bittery noch nicht. Sie kommt später. Die 
 
 Auf einem neuen Gerät brauchst du dein Master-Passwort und deinen Secret Key. Ein gestohlenes oder erratenes Master-Passwort allein reicht dort nicht.
 
-Bewahre dein Notfall-Kit gut auf. Wer es hat und deine E-Mails lesen kann, kommt auch ohne dein Master-Passwort in dein Konto.
+Bewahre dein Notfall-Kit gut auf. Wer es hat, kommt auch ohne dein Master-Passwort in dein Konto. Nur wenn dein Server [E-Mails versendet](/de/docs/self-hosting/configuration#e-mail), ist dafür zusätzlich Zugriff auf dein Postfach nötig.
 
 ## Vorgaben für die Schlüsselableitung
 

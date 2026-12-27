@@ -105,7 +105,7 @@ Läuft dein Proxy auf einem anderen Rechner oder in einem eigenen Container, err
 
 ## Weitere Einstellungen
 
-Jede Einstellung hängst du mit `-e` an, zum Beispiel `-e SMTP_HOST=smtp.example.com` für [E-Mails](/de/docs/self-hosting/configuration#e-mail). Alle [Einstellungen des Servers](/de/docs/self-hosting/configuration) funktionieren auch hier. Keine davon ist Pflicht, denn Datenbank, `JWT_SECRET` und `BITTERY_DOOR_KEY` legt Bittery selbst an.
+Jede Einstellung hängst du mit `-e` an, zum Beispiel `-e SMTP_HOST=smtp.example.com` für [E-Mails](/de/docs/self-hosting/configuration#e-mail). Bittery funktioniert auch ohne E-Mail, dann reicht aber das Notfall-Kit allein zum Wiederherstellen eines Kontos. Alle [Einstellungen des Servers](/de/docs/self-hosting/configuration) funktionieren auch hier. Keine davon ist Pflicht, denn Datenbank, `JWT_SECRET` und `BITTERY_DOOR_KEY` legt Bittery selbst an.
 ### Eigene Datenbank oder eigener S3-Speicher
 
 Du kannst dein eigenes PostgreSQL verwenden, deinen eigenen S3-Speicher oder beides. Setze `DATABASE_URL` für die [Datenbank](/de/docs/self-hosting/configuration#pflichtangaben) und die Werte mit `BITTERY_STORAGE_` für die [Dateien](/de/docs/self-hosting/configuration#dateispeicher). Entscheide das vor dem ersten Konto, denn Bittery zieht nichts um, was schon da ist.

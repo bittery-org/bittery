@@ -435,7 +435,8 @@ pub enum RuntimeRequest {
         invitation_token: Option<crate::SecretString>,
         insecure_transport_confirmed: bool,
     },
-    /// Sends the code that `VerifyRecovery` asks for. The answer never says whether there is an Account.
+    /// Begins a recovery. The Server sends the code that `VerifyRecovery` asks for, if it sends mail. The
+    /// answer never says whether there is an Account.
     SendRecoveryCode {
         server_url: String,
         email: String,
@@ -2576,7 +2577,11 @@ pub enum RuntimeResponse {
     SignupCompleted {
         account_id: Option<AccountId>,
     },
-    RecoveryCodeSent,
+    /// Without `code_required` the Server sends no mail, and `PrepareRecovery` is next: the Recovery Key
+    /// alone proves who asks.
+    RecoveryBegun {
+        code_required: bool,
+    },
     RecoveryCodeChecked {
         accepted: bool,
     },
