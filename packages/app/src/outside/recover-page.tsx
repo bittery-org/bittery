@@ -92,6 +92,12 @@ export function RecoverPage() {
 		[runtime],
 	);
 
+	/** Core forgets what it had as soon as it is asked for something new, whatever comes of that. */
+	const leaveBehind = () => {
+		setKit(null);
+		setIsBegun(false);
+	};
+
 	const begin = (address: string, isCodeNeeded: boolean) => {
 		if (address !== email) {
 			setRecoveryKey("");
@@ -101,16 +107,13 @@ export function RecoverPage() {
 		setEnded(null);
 		setIsCodeNeeded(isCodeNeeded);
 		setIsBegun(!isCodeNeeded);
-		// Core has forgotten its keys.
-		setKit(null);
 	};
 
 	const startAgain = (how: Ended) => {
+		leaveBehind();
 		setEnded(how);
-		setIsBegun(false);
 		setRecoveryKey("");
 		setMasterPassword("");
-		setKit(null);
 		goTo("email");
 	};
 
@@ -121,6 +124,7 @@ export function RecoverPage() {
 					email={email}
 					ended={ended}
 					sendsMail={sendsMail}
+					onAsk={leaveBehind}
 					onBegun={(address, isCodeNeeded) => {
 						begin(address, isCodeNeeded);
 						goTo(isCodeNeeded ? "code" : "recoveryKey");
@@ -131,6 +135,7 @@ export function RecoverPage() {
 			return (
 				<CodeStep
 					email={email}
+					onAsk={leaveBehind}
 					onProved={() => {
 						setIsBegun(true);
 						goTo("recoveryKey");
@@ -151,6 +156,7 @@ export function RecoverPage() {
 					step={place("recoveryKey", sendsMail)}
 					value={recoveryKey}
 					onChange={setRecoveryKey}
+					onAsk={() => setKit(null)}
 					onPrepared={(kit) => {
 						setKit(kit);
 						goTo("password");
@@ -227,6 +233,7 @@ function RecoveryKeyStep({
 	step,
 	value,
 	onChange,
+	onAsk,
 	onPrepared,
 	onEnded,
 	onBack,
@@ -235,6 +242,8 @@ function RecoveryKeyStep({
 	step: [number, number];
 	value: string;
 	onChange: (value: string) => void;
+	/** From here on Core may have other keys than those of an earlier kit. */
+	onAsk: () => void;
 	onPrepared: (kit: EmergencyKit) => void;
 	onEnded: (how: Ended) => void;
 	onBack: () => void;
@@ -246,6 +255,7 @@ function RecoveryKeyStep({
 	const isGone = useIsGone();
 	const check = () =>
 		checking.run(async () => {
+			onAsk();
 			try {
 				const kit = await runtime.prepareRecovery(value);
 				if (isGone()) return;
@@ -354,11 +364,13 @@ function EmailStep({
 	email,
 	ended,
 	sendsMail,
+	onAsk,
 	onBegun,
 }: {
 	email: string;
 	ended: Ended | null;
 	sendsMail: boolean;
+	onAsk: () => void;
 	onBegun: (email: string, isCodeNeeded: boolean) => void;
 }) {
 	const { m } = useI18n();
@@ -398,6 +410,7 @@ function EmailStep({
 					void sending.run(async () => {
 						const address = value.trim().toLowerCase();
 						if (!isEmail(address)) return setError(m.sign_in_email_invalid());
+						onAsk();
 						const sent = await sendCode(address);
 						if (isGone()) return;
 						if (typeof sent === "string") setError(sent);
@@ -442,11 +455,13 @@ function EmailStep({
 
 function CodeStep({
 	email,
+	onAsk,
 	onProved,
 	onSentAgain,
 	onBack,
 }: {
 	email: string;
+	onAsk: () => void;
 	onProved: () => void;
 	/** Whether there is a new code, or the Server needs none any more. */
 	onSentAgain: (isCodeNeeded: boolean) => void;
@@ -465,6 +480,7 @@ function CodeStep({
 	const check = () =>
 		checking.run(async () => {
 			if (code.length !== 6) return;
+			onAsk();
 			try {
 				const isRight = await runtime.verifyRecovery({
 					serverUrl,
@@ -510,6 +526,7 @@ function CodeStep({
 					disabled={sending.isRunning}
 					onClick={() =>
 						void sending.run(async () => {
+							onAsk();
 							const sent = await sendCode(email);
 							if (isGone()) return;
 							if (typeof sent === "string") toast.error(sent);

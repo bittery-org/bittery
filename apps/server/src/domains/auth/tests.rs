@@ -2827,6 +2827,20 @@ async fn a_recovery_without_a_code_ends_when_the_server_starts_to_send_mail() {
         let refused = without_mail.api_json(Method::POST, path, Some(body), headers);
         assert_eq!(refused.await.status, StatusCode::UNAUTHORIZED);
 
+        // A new Recovery Key ends what began with the one before.
+        let count_only = async |label: &str| {
+            query("UPDATE \"user\" SET recovery_key_proof_hash = $1 WHERE id = $2")
+                .bind(hash_token(&recovery_key_proof(label)))
+                .bind(&fixture.user_id)
+                .execute(&with_mail.pool)
+                .await
+                .unwrap();
+        };
+        count_only("newer").await;
+        assert_eq!(data(&without_mail).await.status, StatusCode::UNAUTHORIZED);
+        count_only("kim").await;
+        assert_eq!(data(&without_mail).await.status, StatusCode::OK);
+
         // The address belongs to somebody else by now.
         let other = build_seeded_auth_account_fixture(&with_mail.pool, "robin").await;
         for (user_id, email) in [

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, mock, test } from "bun:test";
-import { useState } from "react";
+import { act, useState } from "react";
 import {
 	cleanup,
 	fireEvent,
@@ -7,6 +7,8 @@ import {
 	screen,
 } from "../testing/open-account";
 
+/** The button of the browser that leads to a step somebody has seen before. */
+let goForward: (step: string) => void;
 // The steps without the history of a browser.
 mock.module("./use-step", () => ({
 	useStep: (
@@ -15,6 +17,7 @@ mock.module("./use-step", () => ({
 	) => {
 		const [past, setPast] = useState([steps[0] ?? ""]);
 		const step = past.at(-1) ?? "";
+		goForward = (next) => setPast([...past, next]);
 		return {
 			step: isReachable(step) ? step : steps[0],
 			goTo: (next: string) => setPast([...past, next]),
@@ -39,6 +42,12 @@ beforeEach(() => {
 afterEach(cleanup);
 
 const field = (id: string) => document.getElementById(id) as HTMLInputElement;
+
+const RECOVERY_KEY = "R1-ABCDEF-GHIJKL-MNOPQ-RSTUV-WXYZ2-BCDEF-GHIJK";
+const enterKey = () => {
+	fireEvent.change(field("recoveryKey"), { target: { value: RECOVERY_KEY } });
+	fireEvent.submit(field("recoveryKey").closest("form") as HTMLFormElement);
+};
 
 async function open(isRecovery: boolean) {
 	const account = await openAccounts();
@@ -150,10 +159,7 @@ test("an answer about the address before does not disturb the next one", async (
 		await send("recover-email-form");
 	};
 	await beginAs("ada@example.test");
-	fireEvent.change(field("recoveryKey"), {
-		target: { value: "R1-ABCDEF-GHIJKL-MNOPQ-RSTUV-WXYZ2-BCDEF-GHIJK" },
-	});
-	fireEvent.submit(field("recoveryKey").closest("form") as HTMLFormElement);
+	enterKey();
 	await settled();
 	await goBack();
 	await beginAs("ben@example.test");
@@ -161,5 +167,45 @@ test("an answer about the address before does not disturb the next one", async (
 	await settled();
 	expect(screen.queryByTestId("recover-ended")).toBeNull();
 	expect(field("recoveryKey").value).toBe("");
+	await runtime.close();
+});
+
+test("a kit is worth nothing any more once its keys are made again", async () => {
+	sendsMail = false;
+	const { runtime, send, goBack, settled } = await open(true);
+	Object.assign(runtime, {
+		prepareRecovery: async () => ({ email: "", serverUrl: "" }),
+	});
+	fireEvent.change(field("email"), { target: { value: "kim@example.test" } });
+	await send("recover-email-form");
+	enterKey();
+	await settled();
+	expect(screen.queryByTestId("recover-password-form")).not.toBeNull();
+	await goBack();
+	// Core makes other keys now, whoever still waits for the answer.
+	Object.assign(runtime, { prepareRecovery: () => new Promise(() => {}) });
+	enterKey();
+	await settled();
+	act(() => goForward("password"));
+	expect(screen.queryByTestId("recover-password-form")).toBeNull();
+	expect(field("email").value).toBe("kim@example.test");
+	await runtime.close();
+});
+
+test("whoever begins again has left the recovery before, also without an answer", async () => {
+	sendsMail = false;
+	const { runtime, send, goBack } = await open(true);
+	fireEvent.change(field("email"), { target: { value: "kim@example.test" } });
+	await send("recover-email-form");
+	expect(field("recoveryKey")).not.toBeNull();
+	await goBack();
+	Object.assign(runtime, {
+		sendRecoveryCode: async () => {
+			throw new Error("no connection");
+		},
+	});
+	await send("recover-email-form");
+	act(() => goForward("recoveryKey"));
+	expect(field("recoveryKey")).toBeNull();
 	await runtime.close();
 });

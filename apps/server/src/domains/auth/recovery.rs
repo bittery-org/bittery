@@ -203,6 +203,7 @@ pub(crate) async fn get_recovery_data(
         .ok_or_else(|| AppError::unauthorized("Invalid recovery session"))?;
     let recovery_data = load_recovery_data(
         pool,
+        app_state.config.sends_mail(),
         &recovery_claims.verification_id,
         &recovery_claims.user_id,
     )
@@ -305,18 +306,21 @@ async fn require_recovery_key(
     Err(AppError::unauthorized("Invalid Recovery Key"))
 }
 
+/// Without mail the row holds the proof of the Recovery Key, and a new key ends what began with the one before.
 async fn load_recovery_data(
     pool: &PgPool,
+    sends_mail: bool,
     verification_id: &str,
     user_id: &str,
 ) -> Result<Option<DbRecoveryUserDataRow>, AppError> {
     let now = OffsetDateTime::now_utc();
     query_as::<_, DbRecoveryUserDataRow>(
-        "SELECT u.id, u.encrypted_master_key, u.encrypted_private_key, u.secret_key_hint, u.recovery_key_hint FROM verification_code rv INNER JOIN \"user\" u ON LOWER(u.email) = LOWER(rv.email) WHERE rv.id = $1 AND rv.purpose = 'recovery' AND rv.expires_at > $2 AND rv.used_at IS NOT NULL AND rv.attempts < rv.max_attempts AND u.id = $3 AND u.encrypted_master_key IS NOT NULL AND NOT EXISTS (SELECT 1 FROM account_lock WHERE user_id = u.id) LIMIT 1",
+        "SELECT u.id, u.encrypted_master_key, u.encrypted_private_key, u.secret_key_hint, u.recovery_key_hint FROM verification_code rv INNER JOIN \"user\" u ON LOWER(u.email) = LOWER(rv.email) WHERE rv.id = $1 AND rv.purpose = 'recovery' AND rv.expires_at > $2 AND rv.used_at IS NOT NULL AND rv.attempts < rv.max_attempts AND u.id = $3 AND ($4 OR rv.code_hash = u.recovery_key_proof_hash) AND u.encrypted_master_key IS NOT NULL AND NOT EXISTS (SELECT 1 FROM account_lock WHERE user_id = u.id) LIMIT 1",
     )
     .bind(verification_id)
     .bind(now)
     .bind(user_id)
+    .bind(sends_mail)
     .fetch_optional(pool)
     .await
     .map_err(|error| database_error(error, "Failed to load recovery account"))
