@@ -351,9 +351,28 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # The code of others runs in this step and the next one, so it comes before any secret.
+      # Finish compiling and testing everything before the certificates for signing are there.
       - name: Build desktop app
         run: pnpm --filter desktop exec tauri build --no-bundle --target ${{ matrix.target }}
+
+      - name: Check the signed PostgreSQL archive
+        shell: bash
+        run: |
+          cd apps/desktop/src-tauri/target/archives
+          for file in postgresql-*-${{ matrix.target }}.tar.gz; do
+            version="${file#postgresql-}"
+            curl -fsSL --retry 3 -o "$file.provenance.json" \
+              "https://github.com/theseus-rs/postgresql-binaries/releases/download/${version%%-*}/$file.provenance.json"
+            gh attestation verify "$file" --bundle "$file.provenance.json" --repo theseus-rs/postgresql-binaries
+          done
+
+      - name: Save and reopen the first password with the bundled PostgreSQL
+        env:
+          BITTERY_MEASURE_IMPORT: "1"
+        run: cargo test --locked --release --target ${{ matrix.target }} --manifest-path apps/desktop/src-tauri/Cargo.toml --lib local_first_password -- --ignored --nocapture
+
+      - name: Check database recovery and upgrades
+        run: node apps/desktop/scripts/test-postgres.mjs ${{ matrix.target }}
 
       - name: Install what signs for Windows
         if: runner.os == 'Windows'
@@ -432,7 +451,7 @@ jobs:
             echo "WINDOWS_SIGNING_PROFILE=$PROFILE"
           } >> "$GITHUB_ENV"
 
-      # Everything is compiled already. This signs the native host and puts it into the bundle.
+      # Sign the native host and PostgreSQL before sealing the bundle around them.
       - name: Bundle desktop app
         shell: bash
         run: |
@@ -448,6 +467,9 @@ jobs:
           state=unsigned
           if [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
             app="$(find "apps/desktop/src-tauri/target/${{ matrix.target }}/release/bundle/macos" -maxdepth 1 -name '*.app' | head -n 1)"
+            for file in "$app"/Contents/Resources/postgresql/{,previous/}{bin,lib}/*; do
+              if [ -f "$file" ]; then codesign --verify --strict "$file"; fi
+            done
             codesign --verify --deep --strict --verbose=2 "$app"
             xcrun stapler validate "$app"
             spctl --assess --type execute --verbose=2 "$app"
@@ -462,7 +484,8 @@ jobs:
           $state = "unsigned"
           if ($env:WINDOWS_SIGNING_ACCOUNT) {
             $files = @(Get-ChildItem "apps/desktop/src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*-setup.exe") +
-              @(Get-Item "apps/desktop/src-tauri/target/bundle-resources/bittery-native-host.exe")
+              @(Get-Item "apps/desktop/src-tauri/target/bundle-resources/bittery-native-host.exe") +
+              @(Get-ChildItem "apps/desktop/src-tauri/target/bundle-resources/postgresql" -File -Recurse -Include *.dll,*.exe)
             foreach ($file in $files) {
               $signature = Get-AuthenticodeSignature $file
               if ($signature.Status -ne "Valid") { throw "$($file.Name): $($signature.Status)" }
@@ -485,6 +508,7 @@ jobs:
               cp "$bundle"/appimage/*.AppImage assets/Bittery.AppImage
               ;;
           esac
+          wc -c assets/*
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

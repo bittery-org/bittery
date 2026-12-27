@@ -67,7 +67,9 @@ async function search(
 	const account = await openAccounts("mine");
 	await account.show(vaults, items);
 	account.render(
-		<PlatformProvider platform={{} as never}>
+		<PlatformProvider
+			platform={{ serverUrl: "https://mine.example.test" } as never}
+		>
 			<ItemsProvider>
 				<LeavingProvider>
 					<VaultKeyTalkProvider>

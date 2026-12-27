@@ -3,16 +3,26 @@
 use super::connection::RuntimeConnection;
 use crate::keychain::DeviceKey;
 use bittery_client_core::{AuthClientConfig, RuntimeError};
-use bittery_client_native::NativeRuntime;
+use bittery_client_native::{NativeHttpClient, NativeRuntime};
 use std::{path::Path, sync::Arc};
 
+#[cfg(test)]
 pub(super) async fn open(
     directory: impl AsRef<Path>,
     key: DeviceKey,
     config: AuthClientConfig,
 ) -> Result<NativeRuntime, RuntimeError> {
+    open_with_client(directory, key, config, NativeHttpClient::new()?).await
+}
+
+pub(super) async fn open_with_client(
+    directory: impl AsRef<Path>,
+    key: DeviceKey,
+    config: AuthClientConfig,
+    client: NativeHttpClient,
+) -> Result<NativeRuntime, RuntimeError> {
     let secrets = key.open(directory.as_ref())?;
-    NativeRuntime::open(directory, Arc::new(secrets), config).await
+    NativeRuntime::open_with_client(directory, Arc::new(secrets), config, client).await
 }
 
 pub(super) fn connection(runtime: &NativeRuntime) -> RuntimeConnection {

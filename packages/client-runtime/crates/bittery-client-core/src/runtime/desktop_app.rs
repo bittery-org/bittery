@@ -19,9 +19,37 @@ fn sealed_as(state: &AccountState) -> AadContext {
 
 /// In the app. Only its native part calls these.
 impl Runtime {
+    /// Opening a setup page is not a lasting choice. Only an Account here needs a Server at startup.
+    pub fn has_local_account(&self) -> bool {
+        self.access().accounts.values().any(|account| {
+            account
+                .identity
+                .as_ref()
+                .is_some_and(|identity| identity.server_url == crate::LOCAL_ORIGIN)
+        })
+    }
+
     /// The whole state for the extension. An Account that is signed out here is no business of the app.
     /// `None` when the Runtime ends: then it has no Accounts any more, but the computer still does.
     pub fn accounts_for_extension(&self) -> Option<Vec<DesktopAppAccount>> {
+        Some(
+            self.extension_accounts()?
+                .into_iter()
+                .map(|(_, account)| account)
+                .collect(),
+        )
+    }
+
+    /// The browser's biometric prompt must only open Accounts that the browser can use.
+    pub fn locked_accounts_for_extension(&self) -> Vec<AccountId> {
+        self.extension_accounts()
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|(id, account)| (!account.is_open).then_some(id))
+            .collect()
+    }
+
+    fn extension_accounts(&self) -> Option<Vec<(AccountId, DesktopAppAccount)>> {
         let access = self.access();
         if self.is_closed() {
             return None;
@@ -30,20 +58,35 @@ impl Runtime {
             let account = access.accounts.get(&state.account_id)?;
             let access = account.state();
             (access != AccountAccessState::SignedOut).then_some(())?;
-            Some(DesktopAppAccount {
-                server_url: account.identity.as_ref()?.server_url.clone(),
-                user_id: state.user_id.clone(),
-                is_open: access == AccountAccessState::Unlocked,
+            let server_url = &account.identity.as_ref()?.server_url;
+            // Only Desktop can talk to its own Server. A browser cannot use an Account there.
+            (server_url != crate::LOCAL_ORIGIN).then(|| {
+                (
+                    state.account_id.clone(),
+                    DesktopAppAccount {
+                        server_url: server_url.clone(),
+                        user_id: state.user_id.clone(),
+                        is_open: access == AccountAccessState::Unlocked,
+                    },
+                )
             })
         };
         let states = self.replica.snapshots().into_iter();
         Some(states.filter_map(account).collect())
     }
 
-    /// The person has locked the extension, and that means Bittery as a whole.
+    /// The window closed or the person locked the Extension. A pending unlock loses too.
+    /// A first signup can already hold keys before there is an Account to lock.
     pub async fn lock_everything(&self) -> Result<(), RuntimeError> {
-        let unlocked = self.unlocked_accounts();
-        self.lock_all(&unlocked.iter().collect::<Vec<_>>()).await
+        let (accounts, signing_in) = {
+            let mut access = self.access();
+            let ended = access.end_sign_ins();
+            let accounts: Vec<_> = access.accounts.keys().cloned().collect();
+            (accounts, ended)
+        };
+        let result = self.lock_all(&accounts.iter().collect::<Vec<_>>()).await;
+        signing_in.gone().await;
+        result
     }
 }
 

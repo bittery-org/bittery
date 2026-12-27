@@ -8,9 +8,13 @@ description = "What the Client Runtime needs from a native system: HTTP, SQLite 
 [features]
 # The bindings for the apps in Kotlin and Swift. Desktop links the crate without them.
 mobile = ["dep:uniffi", "bittery-client-core/mobile"]
+# Desktop can reach the Server's HTTP routes without a listening socket.
+desktop = ["dep:axum", "dep:tower"]
 
 [dependencies]
 async-trait.workspace = true
+axum = { version = "0.8", default-features = false, features = ["tokio"], optional = true }
+tower = { version = "0.5", features = ["util"], optional = true }
 bittery-client-core.workspace = true
 bittery-crypto-core.workspace = true
 bytes = "1"

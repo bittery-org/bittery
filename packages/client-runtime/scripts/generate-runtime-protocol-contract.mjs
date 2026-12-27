@@ -8,6 +8,9 @@ await generateContract("runtime-protocol", {
 	schema: withoutMobile(whole),
 	title: "RuntimeProtocolContract",
 	more: {
+		"local-origin.ts": `// Generated from the Rust Runtime.
+export const LOCAL_ORIGIN = ${JSON.stringify(await schemaOf("local-origin"))};
+`,
 		"limits.ts": `// Generated from the Rust Runtime.
 export const importLimits = ${JSON.stringify(await schemaOf("import-limits"))} as const;
 `,

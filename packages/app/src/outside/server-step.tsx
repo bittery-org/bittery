@@ -10,6 +10,7 @@ import {
 	isRemoteHttpServer,
 } from "@bittery/shared/server-transport-policy";
 import { Button, Field, Input, Switch } from "@bittery/ui";
+import { IconGlobe, IconLaptop } from "@bittery/ui/icons";
 import { useRef, useState } from "react";
 import { textInKitFile } from "../kit/read-kit";
 import type { ConnectToServer, FoundServer } from "./account-server-provider";
@@ -22,7 +23,66 @@ import {
 } from "./outside-page";
 import { useAttempt } from "./use-attempt";
 
-/** The first question of an app that did not come from a Server: where is it? */
+/** Nothing is installed or contacted before the person chooses. */
+export function ChooseServer({
+	onStart,
+	onAddress,
+	onBack,
+}: {
+	onStart: () => Promise<void>;
+	onAddress: () => void;
+	onBack?: () => void;
+}) {
+	const { m } = useI18n();
+	const starting = useAttempt();
+	const [failed, setFailed] = useState(false);
+	return (
+		<OutsidePage>
+			<PageHead title={m.desktop_setup_title()} hasFocus>
+				{m.desktop_setup_text()}
+			</PageHead>
+			<div className="grid gap-3">
+				<Button
+					size="wide"
+					variant="main"
+					busy={starting.isRunning && m.desktop_setup_busy()}
+					onClick={() =>
+						starting.run(async () => {
+							setFailed(false);
+							await onStart().catch(() => setFailed(true));
+						})
+					}
+				>
+					<IconLaptop />
+					{m.desktop_on_this_computer()}
+				</Button>
+				{failed && (
+					<p role="alert" className="text-danger-ink text-small">
+						{m.desktop_setup_failed()}
+					</p>
+				)}
+				<Button size="wide" disabled={starting.isRunning} onClick={onAddress}>
+					<IconGlobe />
+					{m.desktop_existing_server()}
+				</Button>
+			</div>
+			{onBack && (
+				<QuietLinks>
+					<button
+						type="button"
+						className={quietLink}
+						disabled={starting.isRunning}
+						onClick={onBack}
+					>
+						{m.ui_back()}
+					</button>
+				</QuietLinks>
+			)}
+		</OutsidePage>
+	);
+}
+
+/** Connect to an existing Server with its whole address. */
 export function ServerStep({
 	address,
 	onAddressChange,

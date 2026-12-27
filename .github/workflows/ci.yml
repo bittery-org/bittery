@@ -186,6 +186,16 @@ jobs:
       - name: Desktop tests
         run: cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
 
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+
+      - name: Fresh Desktop with its own PostgreSQL
+        run: |
+          node apps/desktop/scripts/prepare-postgres.mjs
+          cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --lib local_server::tests -- --ignored --nocapture --test-threads=1
+
       # The other tests have a store of their own. This one keeps a key in a real GNOME Keyring.
       - name: Desktop key in the Secret Service
         run: |
@@ -212,12 +222,8 @@ jobs:
             exit 1
           fi
 
-  # The IPC layer has a substantial #[cfg(windows)] surface (pipe security
-  # descriptor, peer process identity) that no other job compiles — the release
-  # workflow was previously the first thing to build it. A compile-only check is
-  # enough here: the Windows-specific logic that can be unit tested (SDDL
-  # construction, access masks, error mapping) is deliberately not cfg-gated, so
-  # desktop-rust already exercises it on Linux.
+  # Compile the Windows IPC code too. Only here can we exercise the bundled DLLs
+  # and PostgreSQL on loopback with the password kept in LocalAppData.
   desktop-rust-windows:
     if: github.event_name != 'schedule'
     runs-on: windows-latest
@@ -231,8 +237,15 @@ jobs:
           workspaces: apps/desktop/src-tauri
           save-if: ${{ env.IS_MAIN }}
 
-      - name: Desktop check (Windows)
-        run: cargo check --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+
+      - name: Desktop and its own PostgreSQL (Windows)
+        run: |
+          node apps/desktop/scripts/prepare-postgres.mjs
+          cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets local_server::tests -- --ignored --nocapture --test-threads=1
 
   # Building the native app takes long, so it runs only when the app or something it is made from has
   # changed. Started by hand it always runs.

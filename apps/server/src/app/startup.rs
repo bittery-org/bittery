@@ -3,6 +3,7 @@ use std::{
     fs::File,
     future::{Future, IntoFuture},
     net::SocketAddr,
+    path::PathBuf,
     sync::Arc,
     time::Duration,
 };
@@ -48,7 +49,7 @@ impl Own {
         // Before the database answers. Nobody makes a backup of one that is empty yet, half restored or half changed.
         let alone = folder.work_alone()?;
         folder.make_ready()?;
-        let postgres = if is_set("DATABASE_URL") {
+        let postgres = if !folder.is_desktop() && is_set("DATABASE_URL") {
             None
         } else {
             Some(OwnPostgres::start(&folder).await?)
@@ -76,16 +77,29 @@ impl ServerRuntime {
         let Some(folder) = DataFolder::from_env() else {
             return Self::start(Config::from_env()?, None).await;
         };
+        Self::open_folder(folder).await.map(|(server, _)| server)
+    }
+
+    /// The Server that lives inside Desktop, and the whole address that opens it.
+    /// No environment, no device outside this process and no address in the log.
+    pub async fn on_this_computer(
+        folder: PathBuf,
+        postgres_bin: PathBuf,
+    ) -> Result<(Self, String), RuntimeError> {
+        Self::open_folder(DataFolder::desktop(folder, postgres_bin)).await
+    }
+
+    async fn open_folder(folder: DataFolder) -> Result<(Self, String), RuntimeError> {
         let mut own = Own::open(folder).await?;
         let started = Self::start_in_folder(&own).await;
         own.alone = None;
         match started {
-            Ok(mut runtime) => {
+            Ok((mut runtime, address)) => {
                 if own.postgres.is_some() {
                     runtime.shutdown_grace = SHUTDOWN_GRACE_WITH_DATABASE;
                 }
                 runtime.own = Some(own);
-                Ok(runtime)
+                Ok((runtime, address))
             }
             Err(error) => {
                 if let Some(postgres) = own.postgres.take() {
@@ -96,17 +110,22 @@ impl ServerRuntime {
         }
     }
 
-    async fn start_in_folder(own: &Own) -> Result<Self, RuntimeError> {
+    async fn start_in_folder(own: &Own) -> Result<(Self, String), RuntimeError> {
         // It brings its secrets along, so it comes before them.
         if own.postgres.is_some() {
             backup::take_over(&own.folder).await?;
         }
         let (secrets, are_new) = own.folder.take_secrets()?;
-        let config = Config::from_env_and_folder(&own.folder, &secrets)?;
+        let desktop = own.folder.is_desktop();
+        let config = if desktop {
+            Config::desktop(&own.folder, &secrets)?
+        } else {
+            Config::from_env_and_folder(&own.folder, &secrets)?
+        };
         let address = door::whole_address(&config.server);
         let is_only_here = config.server.web_app_url == ADDRESS_ON_THIS_COMPUTER;
         // A secret of the environment is known already, and a host may keep this log for long.
-        let shows_address = are_new && config.server.door.opens(&secrets.door_key);
+        let shows_address = !desktop && are_new && config.server.door.opens(&secrets.door_key);
         let runtime = Self::start(config, own.postgres.is_some().then_some(&own.folder)).await?;
         // Only once. Whoever reads the log later needs the command, and so the right to give it.
         if shows_address {
@@ -116,7 +135,7 @@ impl ServerRuntime {
         if is_only_here {
             println!("Bittery answers only on this computer until WEB_APP_URL names its address for other devices.");
         }
-        Ok(runtime)
+        Ok((runtime, address))
     }
 
     /// With `own_database`, a backup goes there before a new release changes the database.
@@ -170,6 +189,19 @@ impl ServerRuntime {
         &self.bind_address
     }
 
+    /// The app uses `app()` directly. The same background work and database live until it quits.
+    pub async fn run_in_desktop(
+        mut self,
+        shutdown: impl Future<Output = ()> + Send,
+    ) -> Result<Ended, RuntimeError> {
+        let result = tokio::select! {
+            () = shutdown => Ok(Ended::AsAsked),
+            ended = own_ended(self.own.as_mut()) => ended,
+        };
+        self.finish().await;
+        result
+    }
+
     pub async fn serve<F>(
         mut self,
         listener: TcpListener,
@@ -178,7 +210,6 @@ impl ServerRuntime {
     where
         F: Future<Output = ()> + Send,
     {
-        let mut own = self.own.take();
         let result = {
             let app = self.app();
             let (http_shutdown_tx, http_shutdown_rx) = oneshot::channel();
@@ -195,7 +226,7 @@ impl ServerRuntime {
             let (ended, still_serves) = tokio::select! {
                 result = &mut server => (result.map(|()| Ended::AsAsked).map_err(Into::into), false),
                 () = shutdown_signal => (Ok(Ended::AsAsked), true),
-                ended = own_ended(own.as_mut()) => (ended, true),
+                ended = own_ended(self.own.as_mut()) => (ended, true),
             };
             self.begin_shutdown();
             let _ = http_shutdown_tx.send(());
@@ -208,11 +239,15 @@ impl ServerRuntime {
             ended
         };
 
+        self.finish().await;
+        result
+    }
+
+    async fn finish(&mut self) {
         self.shutdown_background_tasks().await;
-        if let Some(postgres) = own.as_mut().and_then(|own| own.postgres.take()) {
+        if let Some(postgres) = self.own.as_mut().and_then(|own| own.postgres.take()) {
             postgres.stop().await;
         }
-        result
     }
 
     fn begin_shutdown(&self) {

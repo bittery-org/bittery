@@ -128,6 +128,9 @@ impl Runtime {
 
     fn session_at(&self, server_url: &str, user_id: &str) -> Result<Arc<Session>, RuntimeError> {
         self.ensure_open()?;
+        if server_url == crate::LOCAL_ORIGIN {
+            return Err(opens_nothing());
+        }
         let access = self.access();
         let is_it = |account_id: &AccountId, account: &super::session::AccountAccess| {
             let identity = account.identity.as_ref();

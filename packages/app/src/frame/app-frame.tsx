@@ -6,6 +6,8 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { ItemActionsProvider, useItemActions } from "../items/item-actions";
 import { ItemsProvider, useItems } from "../items/items-provider";
 import { useOpenItem } from "../items/open-item";
+import { isLocalServer } from "../local-server";
+import { usePlatform } from "../platform";
 import { type ResultKeys, SearchResults } from "../search/search-results";
 import { type Query, useQuery } from "../search/use-query";
 import { PasswordReportProvider } from "../security/password-reports";
@@ -82,13 +84,14 @@ function Frame({ notices, children }: AppFrameProps) {
 		if (activeElement?.closest(".app-header nav, .app-dock")) toContent();
 	}, [pathname]);
 
+	const local = isLocalServer(usePlatform().serverUrl);
 	const frame = useMemo(
 		() => ({
 			focusSearch: () => input.current?.focus(),
 			newVault: () => setIsMakingVault(true),
-			invite: () => setIsInviting(true),
+			invite: local ? undefined : () => setIsInviting(true),
 		}),
-		[],
+		[local],
 	);
 	const changeQuery = (next: Query) =>
 		leave(() => {
@@ -142,7 +145,7 @@ function Frame({ notices, children }: AppFrameProps) {
 				<Dock isHidden={query !== null && query !== ""} />
 			</div>
 			<NewVaultDialog open={isMakingVault} onOpenChange={setIsMakingVault} />
-			<InviteDialog isOpen={isInviting} onChange={setIsInviting} />
+			{!local && <InviteDialog isOpen={isInviting} onChange={setIsInviting} />}
 			<TipLayer />
 		</FrameContext.Provider>
 	);

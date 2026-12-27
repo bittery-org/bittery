@@ -5,7 +5,7 @@ export interface Frame {
 	focusSearch: () => void;
 	newVault: () => void;
 	/** Opens the dialog for a new person in the Team. */
-	invite: () => void;
+	invite?: (() => void) | undefined;
 }
 
 export const FrameContext = createContext<Frame | null>(null);

@@ -3,6 +3,7 @@ import { useRuntimeAccountIdentity } from "@bittery/client-runtime/react";
 import { createApiClientForServer } from "@bittery/shared/api-client-factory";
 import { RELEASES_PAGE_URL } from "@bittery/shared/releases";
 import { createFileRoute, Outlet, useNavigate } from "@tanstack/react-router";
+import { convertFileSrc } from "@tauri-apps/api/core";
 import { useMemo } from "react";
 import { askServer } from "@/lib/ask-server";
 import { restart, saveFile } from "@/lib/native";
@@ -37,6 +38,7 @@ function AppLayout() {
 					fetch: askServer(serverUrl, allowed),
 				}),
 			pictureKey: identity?.pictureKey ?? undefined,
+			localPicture: (address) => convertFileSrc(address, "bittery-picture"),
 			knock: () =>
 				knockAt(
 					serverUrl,

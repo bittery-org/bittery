@@ -32,6 +32,8 @@ import {
 } from "@bittery/ui/icons";
 import { useState } from "react";
 import { useToast } from "../frame/messages";
+import { isLocalServer } from "../local-server";
+import { usePlatform } from "../platform";
 import { DeleteVaultQuestion } from "./delete-vault-question";
 import { DownloadVaultDialog } from "./download-vault-dialog";
 import { EditVaultDialog } from "./edit-vault-dialog";
@@ -58,6 +60,8 @@ export function VaultHead({
 	const isOwner = vault.role === "owner";
 	const canManage = isOwner || vault.role === "admin";
 	const isShared = vault.type === "team";
+	const local = isLocalServer(usePlatform().serverUrl);
+	const canShare = isOwner && !isShared && !local;
 	const people = peopleCount(vault);
 	const close = () => setLayer(null);
 	const showMembers = () => setLayer("members");
@@ -138,7 +142,7 @@ export function VaultHead({
 								<IconUsers />
 								{m.members()}
 							</MenuItem>
-							{isOwner && !isShared && (
+							{canShare && (
 								<MenuItem
 									onClick={() => setLayer("share")}
 									data-testid="make-shared-button"
@@ -208,7 +212,7 @@ export function VaultHead({
 				<MembersDialog
 					vault={vault}
 					onClose={close}
-					onShare={isOwner && !isShared ? () => setLayer("share") : undefined}
+					onShare={canShare ? () => setLayer("share") : undefined}
 				/>
 			</Dialog>
 			<Dialog

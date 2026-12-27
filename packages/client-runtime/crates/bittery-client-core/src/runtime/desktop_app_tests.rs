@@ -406,3 +406,31 @@ async fn the_lock_of_the_extension_locks_the_app() {
     both.app.runtime.lock_everything().await.unwrap();
     assert_eq!(both.app.status().access, AccountAccessState::Locked);
 }
+
+#[tokio::test]
+async fn closing_desktop_forgets_a_kit_even_before_the_first_account() {
+    let device = TestRuntime::empty(&TestServer::new()).await;
+    device.request(RuntimeRequest::PrepareSignup).await.unwrap();
+    assert!(device.runtime.holds_account_setup());
+    device.runtime.lock_everything().await.unwrap();
+    assert!(!device.runtime.holds_account_setup());
+}
+
+#[tokio::test]
+async fn closing_desktop_cancels_an_unlock_already_under_way() {
+    let device = TestRuntime::start(&TestServer::new()).await;
+    device.lock().await;
+    let steps = &device.server.steps;
+    steps.stop_after(0);
+    let unlock = device.begin(quick_unlock(PASSWORD), None);
+    steps.reached().await;
+    let runtime = device.runtime.clone();
+    let closing = tokio::spawn(async move { runtime.lock_everything().await });
+    for _ in 0..20 {
+        tokio::task::yield_now().await;
+    }
+    steps.go_on();
+    closing.await.unwrap().unwrap();
+    assert!(unlock.await.unwrap().is_err());
+    assert_eq!(device.status().access, AccountAccessState::Locked);
+}

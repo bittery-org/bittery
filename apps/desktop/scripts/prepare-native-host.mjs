@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { cpSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { preparePostgres } from "./prepare-postgres.mjs";
 
 const desktopDir = join(dirname(fileURLToPath(import.meta.url)), "..");
 const tauriDir = join(desktopDir, "src-tauri");
@@ -13,6 +14,8 @@ const target =
 if (!target) {
 	throw new Error("Could not determine the Rust target triple");
 }
+
+await preparePostgres(target);
 
 execFileSync(
 	"cargo",

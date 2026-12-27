@@ -18,9 +18,9 @@ mod question;
 
 use crate::tauri_api::{AnswerBrowserArgs, BrowserLink, BrowserQuestion, BrowserRefusal};
 use bittery_client_core::{
-    AccountAccessState, AccountId, AccountsRequest, AppColors, BiometricFailure, BiometricHardware,
-    DesktopAppAccount, HandedAccounts, ObservationHandle, ObservationRequest, ObservationSink,
-    PersonProof, RequestCancellation, Runtime, RuntimeErrorCode, RuntimeProjection, RuntimeRequest,
+    AccountId, AccountsRequest, AppColors, BiometricFailure, BiometricHardware, DesktopAppAccount,
+    HandedAccounts, ObservationHandle, ObservationRequest, ObservationSink, PersonProof,
+    RequestCancellation, Runtime, RuntimeErrorCode, RuntimeProjection, RuntimeRequest,
     RuntimeResponse,
 };
 use link::State;
@@ -50,7 +50,7 @@ pub(crate) struct Browsers<R: tauri::Runtime> {
     app: AppHandle<R>,
     core: Arc<Runtime>,
     state: watch::Sender<State>,
-    locked: Arc<Locked>,
+    changes: Arc<Changes>,
     /// What the prompt of the system says, in the language of the page.
     prompt_message: Mutex<Option<String>>,
     /// The person sees one question at a time.
@@ -61,23 +61,13 @@ pub(crate) struct Browsers<R: tauri::Runtime> {
     _observation: Arc<ObservationHandle>,
 }
 
-/// The Accounts that wait for an unlock, from the last thing the Runtime said.
+/// Wake the browser connection. Only Core chooses which Accounts it may see.
 #[derive(Default)]
-struct Locked {
-    accounts: Mutex<Vec<AccountId>>,
-    changed: tokio::sync::Notify,
-}
+struct Changes(tokio::sync::Notify);
 
-impl ObservationSink for Locked {
-    fn publish(&self, projection: RuntimeProjection) {
-        let RuntimeProjection::RuntimeStatus(status) = projection else {
-            return;
-        };
-        let accounts = status.accounts.into_iter();
-        let locked = accounts.filter(|account| account.access == AccountAccessState::Locked);
-        let locked = locked.map(|account| account.account_id).collect();
-        *self.accounts.lock().expect("locked Accounts poisoned") = locked;
-        self.changed.notify_one();
+impl ObservationSink for Changes {
+    fn publish(&self, _: RuntimeProjection) {
+        self.0.notify_one();
     }
 
     fn retract(&self) {}
@@ -85,14 +75,14 @@ impl ObservationSink for Locked {
 
 impl<R: tauri::Runtime> Browsers<R> {
     pub(crate) fn start(app: &AppHandle<R>, core: Arc<Runtime>) -> Result<Arc<Self>, String> {
-        let locked = Arc::new(Locked::default());
+        let changes = Arc::new(Changes::default());
         let request = ObservationRequest::RuntimeStatus { account_id: None };
-        let observation = core.observe(request, locked.clone());
+        let observation = core.observe(request, changes.clone());
         let browsers = Arc::new(Self {
             app: app.clone(),
             core,
             state: watch::Sender::default(),
-            locked,
+            changes,
             prompt_message: Mutex::default(),
             asking: tokio::sync::Mutex::default(),
             questions: Questions::default(),
@@ -242,13 +232,15 @@ impl<R: tauri::Runtime> Browsers<R> {
     async fn follow_core(self: Arc<Self>) {
         let sensor = || async { self.biometrics().await.map(|(hardware, _)| hardware) };
         let accounts = || self.core.accounts_for_extension();
-        follow(&self.state, &self.locked.changed, accounts, sensor).await;
+        follow(&self.state, &self.changes.0, accounts, sensor).await;
     }
 
     /// The sensor and the locked Accounts that it opens now, if there are any.
     async fn biometrics(&self) -> Option<(BiometricHardware, Vec<AccountId>)> {
-        let locked = self.locked.accounts.lock();
-        let account_ids = locked.expect("locked Accounts poisoned").clone();
+        let account_ids = self.core.locked_accounts_for_extension();
+        if account_ids.is_empty() {
+            return None;
+        }
         let request = RuntimeRequest::BiometricAvailability { account_ids };
         let answer = self.core.request(request, RequestCancellation::new()).await;
         let Ok(RuntimeResponse::BiometricAvailability {

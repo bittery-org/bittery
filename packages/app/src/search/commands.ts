@@ -59,7 +59,7 @@ export function useCommands(): Command[] {
 			words: m.command_words_new_vault(),
 			run: newVault,
 		},
-		...(canInvite
+		...(canInvite && invite
 			? [
 					{
 						id: "invite",

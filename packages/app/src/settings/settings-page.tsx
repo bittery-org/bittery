@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { useFrame } from "../frame/frame-context";
 import { NewerAppLink, useNewerApp } from "../frame/old-app-notice";
 import { useImport } from "../import/use-import";
+import { isLocalServer } from "../local-server";
 import { usePlatform } from "../platform";
 import { DeleteSetting } from "./delete-setting";
 import { DevicesSetting } from "./devices-setting";
@@ -41,6 +42,7 @@ export function SettingsPage({
 
 function Page({ deviceLines }: { deviceLines: ReactNode }) {
 	const { m } = useI18n();
+	const { serverUrl } = usePlatform();
 	const { openId, view, close } = useSettings();
 	const { focusSearch } = useFrame();
 	const importing = useImport();
@@ -69,7 +71,7 @@ function Page({ deviceLines }: { deviceLines: ReactNode }) {
 				<LanguageLine />
 				<LockLine />
 				<BiometricLines />
-				<WebsiteIconsLine />
+				{!isLocalServer(serverUrl) && <WebsiteIconsLine />}
 				{deviceLines}
 			</SettingGroup>
 			<SettingGroup id={settingParts.data} heading={m.settings_data()}>

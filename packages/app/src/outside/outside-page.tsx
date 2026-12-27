@@ -2,6 +2,7 @@ import { useI18n } from "@bittery/i18n/react";
 import { cn, Spinner, StepMarks, Wordmark } from "@bittery/ui";
 import { useHydrated } from "@tanstack/react-router";
 import { type ReactNode, useContext, useEffect, useRef } from "react";
+import { serverLabel } from "../local-server";
 import { AccountServerContext } from "./account-server";
 
 /** The same table as in the app, with one lamp over it where the person sits. */
@@ -69,7 +70,7 @@ export function OutsideFoot({ className }: { className?: string }) {
 				className,
 			)}
 		>
-			{server && <span>{new URL(server.url).host}</span>}
+			{server && <span>{serverLabel(server.url)}</span>}
 			<OtherLanguage />
 		</footer>
 	);

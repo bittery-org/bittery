@@ -83,7 +83,8 @@ function Team({
 	const [leaving, setLeaving] = useState<TeamPerson | null>(null);
 	const isAlone = members.length + invitations.length < 2;
 	const inviteButton = (look: "main" | "normal") =>
-		canManage && (
+		canManage &&
+		invite && (
 			<Button
 				variant={look}
 				size={look === "main" ? "big" : "normal"}
@@ -149,7 +150,7 @@ function Team({
 					/>
 				))}
 			</Paper>
-			{isAlone && (
+			{isAlone && invite && (
 				<EmptyPlace
 					title={m.team_alone()}
 					hasPeople

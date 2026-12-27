@@ -95,6 +95,7 @@ function main() {
 	for (const [path, packageName] of [
 		["apps/server/Cargo.lock", "bittery-server"],
 		["apps/desktop/src-tauri/Cargo.lock", "Bittery"],
+		["apps/desktop/src-tauri/Cargo.lock", "bittery-server"],
 	]) {
 		replace(
 			path,

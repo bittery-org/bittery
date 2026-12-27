@@ -27,6 +27,15 @@ import type {
 export const askServer = (question: AskServerArgs) =>
 	invoke<ServerAnswer>("ask_server", { question });
 
+/** Starts the Server, or returns its whole address if it is already running. */
+export const startLocalServer = () => invoke<string>("start_local_server");
+
+/** Stop a temporary Server when the person goes back before completing signup. */
+export const abandonLocalSetup = () => invoke<void>("abandon_local_setup");
+
+/** Start in the background if Core has a local Account. */
+export const resumeLocalServer = () => invoke<void>("resume_local_server");
+
 /** A Server that a link in a browser named, once. Nothing was sent to it yet. */
 export const takeServerLink = () =>
 	invoke<ServerLink | null>("take_server_link");

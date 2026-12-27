@@ -1,8 +1,9 @@
 //! What can be tried without the programs of PostgreSQL. `scripts/self-hosting/one-container.sh` has the rest, with the image.
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 use std::{
     fs,
     ops::Deref,
-    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
 };
 
@@ -38,6 +39,7 @@ impl Drop for TestFolder {
     }
 }
 
+#[cfg(unix)]
 fn mode(path: &Path) -> u32 {
     fs::metadata(path).unwrap().permissions().mode() & 0o777
 }
@@ -68,6 +70,7 @@ fn a_start_throws_away_what_was_not_finished_and_keeps_the_rest() {
     assert!(folder.files().join("whole").exists());
 }
 
+#[cfg(unix)]
 #[test]
 fn a_folder_of_somebody_else_says_what_to_do() {
     let folder = TestFolder::ready();
@@ -91,8 +94,11 @@ fn the_secrets_are_made_once_and_only_their_owner_can_read_them() {
     assert!(are_new);
     assert_eq!(made.jwt_secret.len(), 64);
     assert!(crate::domains::door::DoorKey::parse(&made.door_key).is_some());
-    assert_eq!(mode(&folder.secrets()), 0o600);
-    assert_eq!(mode(folder.path()), 0o700);
+    #[cfg(unix)]
+    {
+        assert_eq!(mode(&folder.secrets()), 0o600);
+        assert_eq!(mode(folder.path()), 0o700);
+    }
 
     let (again, are_new) = folder.take_secrets().unwrap();
     assert!(!are_new);

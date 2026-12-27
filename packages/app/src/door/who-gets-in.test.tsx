@@ -6,8 +6,10 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { PlatformProvider } from "../platform";
 
 const { toast } = await import("@bittery/ui");
+const runtime = await import("@bittery/client-runtime/react");
 mock.module("../frame/messages", () => ({ useToast: () => toast }));
 mock.module("@bittery/client-runtime/react", () => ({
+	...runtime,
 	useRuntimeServerAddress: () => ({
 		status: "ready",
 		data: {
@@ -18,8 +20,31 @@ mock.module("@bittery/client-runtime/react", () => ({
 	useRuntimeSetShareLinksOpen: () => ({ isPending: false, mutate: () => {} }),
 }));
 const { WhoGetsIn } = await import("./who-gets-in");
+const { AnotherDevice } = await import("./another-device");
 
 afterEach(cleanup);
+
+test("the Server in Desktop offers no address or code for other devices", () => {
+	render(
+		<I18nProvider>
+			<QueryClientProvider client={new QueryClient()}>
+				<PlatformProvider
+					platform={{
+						serverUrl: "http://127.0.0.1:0",
+						publicApi: () => ({}) as ApiClient,
+						openFile: async () => {},
+						onLogOut: () => {},
+					}}
+				>
+					<WhoGetsIn />
+					<AnotherDevice />
+				</PlatformProvider>
+			</QueryClientProvider>
+		</I18nProvider>,
+	);
+	expect(screen.queryByTestId("who-gets-in")).toBeNull();
+	expect(screen.queryByTestId("another-device")).toBeNull();
+});
 
 test("an administrator hears when the Server is set up with another address", () => {
 	const show = (serverUrl: string) => {
