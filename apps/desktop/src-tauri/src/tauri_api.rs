@@ -198,3 +198,18 @@ pub struct TellBrowsersArgs {
     /// What the system says when somebody in a browser wants to unlock with a finger.
     pub prompt_message: String,
 }
+
+#[derive(Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/generated/tauri-commands.ts")]
+pub struct OutsideLinks {
+    pub url: Option<String>,
+    pub listening: bool,
+}
+
+#[derive(Clone, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/generated/tauri-commands.ts")]
+pub struct SetOutsideLinksArgs {
+    pub url: Option<String>,
+}

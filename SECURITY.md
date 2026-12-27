@@ -400,6 +400,32 @@ Items can be shared via encrypted links:
 - **Log**: Whoever made the link, and whoever manages the vault, sees when it was opened or refused and why, and the email address that somebody typed for it. Refusals for the same reason within an hour are one entry with their number. The log has neither an IP address nor a browser
 - **Rate limiting**: 50 new links per user per day, unless the settings of the server say something else
 
+### Links for people outside
+
+By default share links use the private Web address. Desktop’s local Server cannot create a
+link until you configure a reachable HTTPS address for it. To publish links, use a separate
+hostname with a browser-trusted certificate. A pairing code cannot establish browser trust.
+Bittery opens a separate HTTP listener for your proxy, on loopback only in Desktop. Publish
+only that listener. Keep the main Server private.
+
+That port has its own router for the share page, its script, styles, fonts and decryption
+module, and four operations under `/api/v1/public/share-links/{token}`. They check the link,
+open it, request a verification code or open it with a code. The page loads everything
+from its own origin. Neither Host, a door cookie, the secret header nor a Session can reach
+a private route. There is no sign-in, Sync, health check, API metadata or file storage here.
+
+All live links work at either address. Publishing makes even previously created links usable
+on the new host. Unpublishing preserves private access. Revocation, expiry, one-time use,
+rate limits and the administrator switch apply across both. Closing links also stops people
+who know the whole address. A recipient who already saw the Item can keep it.
+
+The proxy sees the token in the path. Suppress request logs and caching. A compromised proxy
+can change the page to steal the key from the fragment, even though browsers never send
+it in HTTP. Trust only a proxy you control, restrict access to its upstream port and have
+it replace visitor headers. Only the configured peer can supply the last forwarded visitor
+address. Desktop trusts its loopback proxy, so another local process can supply that address
+too. There is no relay. See [the setup guide](apps/marketing/src/content/en/docs/self-hosting/share-links.md).
+
 ## Connecting to a private server
 
 Treat the entire pairing code as confidential. Obtain it from your own terminal or an administrator
@@ -421,7 +447,7 @@ rotate its key there. See [the pairing decision](docs/adr/0018-the-address-opens
 The app has two halves. The page in its window shows what you see. The process behind it, written in Rust, owns the accounts, the keys, the local database and every request to the server.
 
 - **The page never holds a key or a session token.** It sends typed requests and gets back what it shows. Only the page that came with the app can send them, and it cannot load anything from another address into its window.
-- **What the page may do is a closed list** (`capabilities/default.json`): ask the runtime, copy, save a file where you choose, connect the browsers of this computer, start the app again when it cannot open its data, and move the window. A web link opens in the browser.
+- **What the page may do is a closed list** (`capabilities/default.json`): ask the runtime, copy, save a file where you choose, connect the browsers of this computer, configure the separate share listener, start the app again when it cannot open its data, and move the window. A web link opens in the browser.
 - **A link from a website** (`bittery-app:open`) can only name a server. The app shows its host and sends and changes nothing before you agree.
 - **Before you sign in**, the page has a few questions for a server, for example whether it is there at all. They go through the process as well, to the address you typed and nowhere else, and never carry anything of an account.
 - **Its content security policy** allows no script but its own and no connection but the one to the process. Pictures may come from any address, because every server has its own.

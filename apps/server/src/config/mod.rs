@@ -1,5 +1,8 @@
 use std::{fmt, path::PathBuf, time::Duration};
 
+pub(crate) mod share_links;
+use share_links::ShareLinks;
+
 use lettre::message::Mailbox;
 
 use crate::{
@@ -92,6 +95,7 @@ pub struct ServerConfig {
     pub trust_proxy_mode: TrustProxyMode,
     pub cors_origin: Option<String>,
     pub web_app_url: String,
+    pub(crate) share_links: ShareLinks,
     /// The Web app with its headers, if this Server serves it as well.
     pub(crate) web_dir: Option<PathBuf>,
     pub(crate) door: DoorKey,
@@ -189,7 +193,7 @@ impl Config {
     /// Desktop calls the router directly. A Server that happens to be configured in the
     /// environment must never supply its database, bucket, secrets, mail or development options.
     pub(crate) fn desktop(folder: &DataFolder, secrets: &Secrets) -> Result<Self, ConfigError> {
-        Self::with_folder(
+        let mut config = Self::with_folder(
             |name| match name {
                 "WEB_APP_URL" => Some("http://127.0.0.1:0".into()),
                 "HOST" => Some("127.0.0.1".into()),
@@ -197,7 +201,9 @@ impl Config {
             },
             folder,
             secrets,
-        )
+        )?;
+        config.server.share_links = ShareLinks::Desktop(Default::default());
+        Ok(config)
     }
 
     fn with_folder(
@@ -248,6 +254,38 @@ impl Config {
                 "WEB_APP_URL is required. It is the address people open in the browser, for example https://bittery.example.com",
             )
         })?;
+        let port = optional(&mut lookup, "PORT")
+            .map(|value| parse_positive(&value, "PORT"))
+            .transpose()?
+            .unwrap_or(3000);
+        let web_dir = optional(&mut lookup, "BITTERY_WEB_DIR").map(PathBuf::from);
+        let share_links = match optional(&mut lookup, "SHARE_LINK_URL") {
+            None => ShareLinks::Private,
+            Some(value) => {
+                let origin = share_links::origin(&value, &web_app_url)?;
+                let share_port = optional(&mut lookup, "SHARE_LINK_PORT")
+                    .map(|value| parse_positive(&value, "SHARE_LINK_PORT"))
+                    .transpose()?
+                    .unwrap_or(3031);
+                if share_port == port || web_dir.is_none() {
+                    return Err(ConfigError::new(
+                        "SHARE_LINK_URL needs the one container and a separate SHARE_LINK_PORT",
+                    ));
+                }
+                let proxy = optional(&mut lookup, "SHARE_LINK_PROXY_IP")
+                    .map(|value| {
+                        value.parse().map_err(|_| {
+                            invalid("SHARE_LINK_PROXY_IP", "the IP address of the proxy")
+                        })
+                    })
+                    .transpose()?;
+                ShareLinks::Proxy {
+                    origin,
+                    port: share_port,
+                    proxy,
+                }
+            }
+        };
         let tls_spki_sha256 = optional(&mut lookup, "BITTERY_TLS_SPKI_SHA256");
         if direct_https || tls_spki_sha256.is_some() {
             let valid = url::Url::parse(&web_app_url).is_ok_and(|url| {
@@ -358,10 +396,8 @@ impl Config {
             },
             server: ServerConfig {
                 host: optional(&mut lookup, "HOST").unwrap_or_else(|| "0.0.0.0".to_string()),
-                port: optional(&mut lookup, "PORT")
-                    .map(|value| parse_positive(&value, "PORT"))
-                    .transpose()?
-                    .unwrap_or(3000),
+                port,
+                share_links,
                 allow_insecure_http: boolean(
                     optional(&mut lookup, "BITTERY_ALLOW_INSECURE_HTTP"),
                     "BITTERY_ALLOW_INSECURE_HTTP",
@@ -386,7 +422,7 @@ impl Config {
                 },
                 cors_origin: optional(&mut lookup, "CORS_ORIGIN"),
                 web_app_url,
-                web_dir: optional(&mut lookup, "BITTERY_WEB_DIR").map(PathBuf::from),
+                web_dir,
                 door: door_key(&mut lookup, production)?,
                 direct_https,
                 tls_spki_sha256,
@@ -653,6 +689,42 @@ mod tests {
             ("WEB_APP_URL", "https://bittery.test"),
             ("BITTERY_DOOR_KEY", "k7qm-x2pd-9rtw-h4vz-c3nb"),
         ]
+    }
+
+    #[test]
+    fn only_a_configured_share_origin_opens_the_second_listener() {
+        let mut settings = required_values();
+        settings.push(("SHARE_LINK_PORT", "57251"));
+        assert!(matches!(
+            parse(&settings).unwrap().server.share_links,
+            ShareLinks::Private
+        ));
+        settings.push(("SHARE_LINK_URL", "https://share.example"));
+        assert!(parse(&settings).is_err());
+        settings.push(("BITTERY_WEB_DIR", "web"));
+        settings.push(("SHARE_LINK_PROXY_IP", "127.0.0.1"));
+        settings.push(("BITTERY_HTTPS_URL", "https://private.example"));
+        let config = parse(&settings).unwrap();
+        assert_eq!(config.server.web_app_url, "https://private.example");
+        assert_eq!(config.server.trust_proxy_mode, TrustProxyMode::None);
+        assert!(matches!(
+            config.server.share_links,
+            ShareLinks::Proxy {
+                port: 57251,
+                proxy: Some(_),
+                ..
+            }
+        ));
+        for bad in [
+            ("SHARE_LINK_PORT", "0"),
+            ("SHARE_LINK_PORT", "3000"),
+            ("SHARE_LINK_PROXY_IP", "anything"),
+            ("SHARE_LINK_URL", "https://private.example"),
+        ] {
+            settings.push(bad);
+            assert!(parse(&settings).is_err());
+            settings.pop();
+        }
     }
 
     #[test]

@@ -15,6 +15,9 @@ export function shareLinkApi(): ApiClient {
 	const serverUrl = getServerUrl();
 	return createApiClient({
 		serverUrl,
+		// A recipient never needs a door cookie, even on the private Web address.
+		fetch: (request) =>
+			globalThis.fetch(request, { credentials: "omit", redirect: "error" }),
 		// Nobody can confirm plain HTTP to another computer here, so a request fails and the page says so.
 		authorizeInsecureTransport: () =>
 			resolveInsecureTransportPolicy({ serverUrl, accountConfirmed: false }),

@@ -541,7 +541,20 @@ fn validate_email(email: &str) -> Result<(), AppError> {
 }
 
 fn base_share_url(server_config: &ServerConfig) -> String {
-    format!("{}/share/", server_config.web_app_url.trim_end_matches('/'))
+    use crate::config::share_links::ShareLinks;
+    let origin = match &server_config.share_links {
+        ShareLinks::Private => &server_config.web_app_url,
+        ShareLinks::Proxy { origin, .. } => origin,
+        ShareLinks::Desktop(current) => {
+            return current
+                .read()
+                .unwrap()
+                .as_ref()
+                .map(|origin| format!("{origin}/share/"))
+                .unwrap_or_default();
+        }
+    };
+    format!("{}/share/", origin.trim_end_matches('/'))
 }
 
 fn email_regex() -> &'static Regex {

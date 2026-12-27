@@ -145,6 +145,7 @@ async fn create_share_link(
     if body.access_mode == ShareLinkAccessMode::EmailRestricted && !state.config.sends_mail() {
         return Err(crate::error::AppError::bad_request("This server does not send mail").into());
     }
+    let base_share_url = share::base_share_url(&state.config.server);
     let expires_at = share::calculate_expiration(&validation.expires_in)?;
     let already_decided = crate::domains::operations::get_operation_outcome(
         &state.db_pool,
@@ -154,6 +155,12 @@ async fn create_share_link(
     .await?
     .is_some();
     if !already_decided {
+        // A replay still returns the retained answer for the original address.
+        if base_share_url.is_empty()
+            || !crate::domains::door::are_share_links_open(&state.db_pool).await?
+        {
+            return Err(crate::error::AppError::bad_request("Share links are turned off").into());
+        }
         let limit = crate::shared::rate_limit::share_create_daily_limit(&state.config.rate_limit);
         let outcome = state.rate_limiter.check_and_increment(
             crate::shared::rate_limit::SCOPE_SHARE_CREATE_DAILY,
@@ -182,7 +189,7 @@ async fn create_share_link(
             allowed_email,
             encrypted_item_data: body.encrypted_item_data,
             encryption_iv: body.encryption_iv,
-            base_share_url: share::base_share_url(&state.config.server),
+            base_share_url,
         },
     )
     .await;
@@ -361,13 +368,6 @@ pub(crate) fn router() -> OpenApiRouter<AppState> {
     let create = OpenApiRouter::new()
         .routes(routes!(create_share_link))
         .route_layer(DefaultBodyLimit::max(ITEM_BODY_LIMIT_BYTES));
-    // They send an email address and a code at most, and nobody has checked who they are.
-    let for_visitors = OpenApiRouter::new()
-        .routes(routes!(public_info))
-        .routes(routes!(access_public))
-        .routes(routes!(request_email_verification))
-        .routes(routes!(verify_email_and_access))
-        .route_layer(DefaultBodyLimit::max(4 * 1024));
     OpenApiRouter::new()
         .routes(routes!(list_share_links))
         .routes(routes!(list_own_share_links))
@@ -375,7 +375,17 @@ pub(crate) fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(access_logs))
         .route_layer(DefaultBodyLimit::max(ORDINARY_API_BODY_LIMIT_BYTES))
         .merge(create)
-        .merge(for_visitors)
+        .merge(for_visitors())
+}
+
+pub(crate) fn for_visitors() -> OpenApiRouter<AppState> {
+    // They send an email address and a code at most, and nobody has checked who they are.
+    OpenApiRouter::new()
+        .routes(routes!(public_info))
+        .routes(routes!(access_public))
+        .routes(routes!(request_email_verification))
+        .routes(routes!(verify_email_and_access))
+        .route_layer(DefaultBodyLimit::max(4 * 1024))
 }
 
 #[cfg(test)]

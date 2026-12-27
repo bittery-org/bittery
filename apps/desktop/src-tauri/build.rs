@@ -34,6 +34,8 @@ fn main() {
         "has_key",
         "abandon_local_setup",
         "resume_local_server",
+        "outside_links",
+        "set_outside_links",
         "restart",
         "save_file",
         "start_local_server",

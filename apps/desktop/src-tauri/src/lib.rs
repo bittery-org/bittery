@@ -11,6 +11,7 @@ mod picture;
 mod runtime_host;
 mod save_file;
 mod server_link;
+mod share_links;
 mod tauri_api;
 mod tray;
 
@@ -54,6 +55,8 @@ pub fn run() {
             local_server::start_local_server,
             save_file::save_file,
             server_link::take_server_link,
+            share_links::outside_links,
+            share_links::set_outside_links,
             restart,
             tell_browsers,
         ])

@@ -60,3 +60,30 @@ Web always needs HTTPS the browser trusts. A QR code cannot change a browser's t
 An approved Extension can use a paired Account through Desktop (ADR 0004). Desktop's Core
 checks the Server key and owns the Session. The Extension never receives the pairing address
 or connects to the Server, so the browser does not need to trust the Server's certificate.
+
+## Links for people outside
+
+An operator may give recipients their own HTTPS origin on a different host. Only this
+address goes into new share links. Invitations, pairing, sign-in, storage and Sync keep
+their private address. Without this setting an ordinary Server keeps using WEB_APP_URL
+for links and opens no other port. On this computer in Desktop, there is no usable
+private Web address, so creating links waits until the person turns this on.
+
+The operator terminates browser-trusted HTTPS and forwards only to a separate HTTP
+listener. Desktop binds it only on loopback. A pairing code cannot confer browser trust.
+There is no hosted copy or relay. The proxy must be trusted with the page that opens the
+Item and must replace forwarding headers with the visitor's address. Proxy trust for
+this listener is independent of the private one.
+
+The listener has its own router with just the share page, its own build of the assets
+and four recipient operations. It has no Web fallback, door, Session handling or metadata
+endpoint. The browser uses Web’s WASM module to open the Item. Desktop bundles that
+page alongside its Server resources, outside the window’s files. The window still
+uses native Core. Changing Host or presenting the secret part can never select another router.
+Both addresses use the same database, rate limits and administrator switch. Closing
+links now stops every recipient, even someone with a door cookie.
+
+Existing links still work at their private address. Either host accepts any live link,
+including one made before publication. Turning publication off removes that listener.
+It does not revoke a link. Revoke links that should stay closed before publishing again
+or moving to a different host.

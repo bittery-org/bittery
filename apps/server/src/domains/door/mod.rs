@@ -170,31 +170,27 @@ pub(crate) async fn door_middleware(
     request: Request<Body>,
     next: Next,
 ) -> Response {
-    let door = &state.config.server.door;
-    let has_cookie = cookies(request.headers()).any(|secret| door.opens(secret));
-    let knows_secret = has_cookie || header(request.headers()).is_some_and(|it| door.opens(it));
     let route = request
         .extensions()
         .get::<MatchedPath>()
         .map(MatchedPath::as_str);
 
-    if !knows_secret {
-        let is_open = match outside(request.method(), route) {
-            Outside::Everybody => true,
-            Outside::ShareLinks => match are_share_links_open(&state.db_pool).await {
-                Ok(is_open) => is_open,
-                Err(error) => return ApiError::from(error).into_response(),
-            },
-            Outside::Pictures => request
-                .uri()
-                .query()
-                .is_some_and(|query| door.opens_pictures(query)),
-            Outside::SignedFiles => files::signed_until(&state, &request).is_some(),
-            Outside::Nobody => false,
-        };
-        if !is_open {
-            return closed();
-        }
+    let door = &state.config.server.door;
+    let has_cookie = cookies(request.headers()).any(|secret| door.opens(secret));
+    let knows_secret = has_cookie || header(request.headers()).is_some_and(|it| door.opens(it));
+    let is_open = match outside(request.method(), route) {
+        Outside::ShareLinks => return admit_recipient(State(state), request, next).await,
+        _ if knows_secret => true,
+        Outside::Everybody => true,
+        Outside::Pictures => request
+            .uri()
+            .query()
+            .is_some_and(|query| door.opens_pictures(query)),
+        Outside::SignedFiles => files::signed_until(&state, &request).is_some(),
+        Outside::Nobody => false,
+    };
+    if !is_open {
+        return closed();
     }
 
     // A browser that somebody uses never forgets the Server.
@@ -204,6 +200,26 @@ pub(crate) async fn door_middleware(
         response.headers_mut().append(SET_COOKIE, door.cookie());
     }
     response
+}
+
+/// Both addresses check the same switch. A door cookie or header cannot open a closed link.
+pub(crate) async fn admit_recipient(
+    State(state): State<AppState>,
+    request: Request<Body>,
+    next: Next,
+) -> Response {
+    let route = request
+        .extensions()
+        .get::<MatchedPath>()
+        .map(MatchedPath::as_str);
+    if !matches!(outside(request.method(), route), Outside::ShareLinks) {
+        return axum::http::StatusCode::NOT_FOUND.into_response();
+    }
+    match are_share_links_open(&state.db_pool).await {
+        Ok(true) => next.run(request).await,
+        Ok(false) => closed(),
+        Err(error) => ApiError::from(error).into_response(),
+    }
 }
 
 /// The same for every route and for paths that do not exist.

@@ -68,12 +68,18 @@ mock.module("../items/open-item", () => ({
 	useOpenItem: () => ({ openId: card.openId }),
 }));
 mock.module("../items/move-chooser", () => ({ MoveChooser: () => null }));
-mock.module("../platform", () => ({ usePlatform: () => ({}) }));
+let local = false;
+let baseShareUrl = "";
+mock.module("../platform", () => ({
+	usePlatform: () => ({
+		serverUrl: local ? "http://127.0.0.1:0" : "https://private.example",
+	}),
+}));
 mock.module("../runtime/use-server-meta", () => ({
 	useServerSendsMail: () => true,
 }));
 mock.module("../runtime/use-runtime-share-history", () => ({
-	useRuntimeShareHistory: () => ({ links: [] }),
+	useRuntimeShareHistory: () => ({ links: [], baseShareUrl }),
 }));
 mock.module("../frame/leaving", () => ({
 	useLoss: (loss: Loss | (() => Loss)) => {
@@ -98,6 +104,8 @@ afterEach(() => {
 	card = { view: "share", openId: "a" };
 	more = {};
 	offline = null;
+	local = false;
+	baseShareUrl = "";
 });
 
 let more: Partial<Item> = {};
@@ -460,4 +468,25 @@ test("the preview shows what is in the link, also after somebody has changed the
 	more = { password: "a new one" } as Partial<Item>;
 	rerender(page());
 	expect(screen.getByTestId("preview").textContent).toBe("as shared");
+});
+
+test("on this computer the explanation replaces creation until a share address is set", async () => {
+	local = true;
+	const { rerender } = render(page());
+	expect(screen.getByRole("status").textContent).toContain(
+		"outside_links_needed",
+	);
+	expect(screen.queryByTestId("share-create-button")).toBeNull();
+	baseShareUrl = "https://share.example/share/";
+	rerender(page());
+	expect(
+		screen.queryByRole("radio", { name: "share_certain_people" }),
+	).toBeNull();
+	expect(screen.getByTestId("share-create-button")).toBeTruthy();
+	createShare.mockImplementationOnce(async () =>
+		link("https://share.example/share/synthetic"),
+	);
+	submit();
+	await act(async () => {});
+	expect(shownLink()).toBe("https://share.example/share/synthetic");
 });

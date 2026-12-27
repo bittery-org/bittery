@@ -1,6 +1,6 @@
 //! A Server belongs to the app, independently of its window, the renderer and any open Account.
 use bittery_client_native::{NativeHttpClient, NativeRuntime};
-use bittery_server::ServerRuntime;
+use bittery_server::{DesktopShareLinks, ServerRuntime};
 use std::{path::PathBuf, sync::Arc};
 use tauri::{AppHandle, Manager, State};
 use tokio::{
@@ -18,6 +18,7 @@ pub(crate) struct LocalServer {
 
 struct Running {
     address: String,
+    shares: Arc<DesktopShareLinks>,
     stop: oneshot::Sender<()>,
     task: JoinHandle<()>,
 }
@@ -65,6 +66,16 @@ impl LocalServer {
             result = start => result.map_err(|error| eprintln!("[server] {error}"))?,
             _ = quit.wait_for(|quitting| *quitting) => return Err(()),
         };
+        let resources = self.bin.parent().and_then(|path| path.parent()).ok_or(())?;
+        let shares = Arc::new(
+            server
+                .desktop_share_links(resources.join("recipient"))
+                .ok_or(())?,
+        );
+        // Keep private access available even if the proxy port is in use. Settings shows the failure.
+        if shares.resume().await.is_err() {
+            eprintln!("[server] Could not start the share listener");
+        }
         let client = self.client.clone();
         client.set_local_server(Some(server.app()));
         let (stop, stopped) = oneshot::channel();
@@ -80,10 +91,21 @@ impl LocalServer {
         });
         *running = Some(Running {
             address: address.clone(),
+            shares,
             stop,
             task,
         });
         Ok(address)
+    }
+
+    pub(crate) async fn share_links(&self) -> Result<Arc<DesktopShareLinks>, ()> {
+        self.running
+            .lock()
+            .await
+            .as_ref()
+            .filter(|server| !server.task.is_finished())
+            .map(|server| server.shares.clone())
+            .ok_or(())
     }
 
     pub(crate) async fn stop(&self) {

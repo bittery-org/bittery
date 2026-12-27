@@ -3,6 +3,7 @@ use std::{
     time::Duration,
 };
 
+use super::share_listener::{DesktopShareLinks, ShareService};
 use crate::data_folder::https::{Https, Identity};
 use axum::{serve::ListenerExt, Router};
 use tokio::{net::TcpListener, sync::oneshot, time::timeout};
@@ -62,6 +63,7 @@ impl Own {
 /// Owns the complete production server lifetime behind one startup interface.
 pub struct ServerRuntime {
     app: Router,
+    shares: Option<ShareService>,
     bind_address: String,
     https: Option<Identity>,
     shutdown_grace: Duration,
@@ -138,7 +140,7 @@ impl ServerRuntime {
             println!("It is shown again by: bittery address\n");
         }
         if is_only_here {
-            println!("Bittery answers only on this computer until you set BITTERY_HTTPS_URL for direct access or WEB_APP_URL behind a proxy.");
+            println!("The private Server address works only on this computer until you set BITTERY_HTTPS_URL for direct access or WEB_APP_URL behind a proxy.");
         }
         Ok((runtime, address))
     }
@@ -175,10 +177,12 @@ impl ServerRuntime {
             .with_object_storage(object_storage);
 
         let app = web_app::around(create_app(state.clone(), edge_config), &config)?;
+        let shares = ShareService::start(&state).await?;
         let job_runner = JobRunner::start(pool, state.object_storage, state.remote_documents);
 
         Ok(Self {
             app,
+            shares,
             bind_address,
             https: None,
             shutdown_grace: SHUTDOWN_GRACE,
@@ -189,6 +193,12 @@ impl ServerRuntime {
 
     pub fn app(&self) -> Router {
         self.app.clone()
+    }
+
+    pub fn desktop_share_links(&self, assets: PathBuf) -> Option<DesktopShareLinks> {
+        let folder = &self.own.as_ref()?.folder;
+        let service = self.shares.as_ref()?;
+        folder.is_desktop().then(|| service.desktop(folder, assets))
     }
 
     pub fn bind_address(&self) -> &str {
@@ -266,6 +276,9 @@ impl ServerRuntime {
     }
 
     async fn finish(&mut self) {
+        if let Some(shares) = self.shares.take() {
+            shares.shutdown().await;
+        }
         self.shutdown_background_tasks().await;
         if let Some(postgres) = self.own.as_mut().and_then(|own| own.postgres.take()) {
             postgres.stop().await;
@@ -355,6 +368,7 @@ mod tests {
             https: None,
             shutdown_grace: Duration::from_secs(1),
             job_runner: Some(job_runner),
+            shares: None,
             own: None,
         };
         let (shutdown_tx, shutdown_rx) = oneshot::channel();
@@ -401,6 +415,7 @@ mod tests {
             https: None,
             shutdown_grace: Duration::from_millis(20),
             job_runner: Some(job_runner),
+            shares: None,
             own: None,
         };
         let (shutdown_tx, shutdown_rx) = oneshot::channel();

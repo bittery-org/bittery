@@ -19,6 +19,7 @@ export type SettingId =
 	| "kit"
 	| "words"
 	| "devices"
+	| "outside-links"
 	| "import"
 	| "export"
 	| "travel"

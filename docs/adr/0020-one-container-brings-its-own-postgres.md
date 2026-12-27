@@ -73,7 +73,7 @@ Power loss was not tried. PostgreSQL waits for the disk with every write, and th
 ## Desktop alone
 
 With "On this computer" the same Server runs inside Desktop. Core sends requests straight to the
-Server's router, including Sync and file transfers. No port opens for the Server. The address
+Server's router, including Sync and file transfers. By default no port opens. The optional share listener is separate (ADR 0018). The address
 `http://127.0.0.1:0` identifies it across starts and never goes over the network. The secret part and
 the normal checks of the Server stay in place. Desktop uses only its own data folder and the programs
 it ships, regardless of the environment variables for a separately installed Server.

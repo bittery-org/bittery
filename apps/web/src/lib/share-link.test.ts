@@ -42,3 +42,16 @@ test("the code comes in the language of the page, not of the browser", async () 
 	}
 	expect(spoken).toEqual(["de", "en"]);
 });
+
+test("recipient operations never carry cookies or follow redirects to a different host", async () => {
+	serverUrl = "https://share.example";
+	let options: RequestInit | undefined;
+	globalThis.fetch = mock(
+		async (_request: RequestInfo | URL, init?: RequestInit) => {
+			options = init;
+			return Response.json({ valid: false, accessMode: "anyone" });
+		},
+	) as unknown as typeof fetch;
+	await shareLinkApi().share.public("token");
+	expect(options).toMatchObject({ credentials: "omit", redirect: "error" });
+});

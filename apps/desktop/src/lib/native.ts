@@ -13,6 +13,7 @@ import type {
 	BrowserQuestion,
 	ConnectBrowsersArgs,
 	CopyToClipboardArgs,
+	OutsideLinks,
 	RuntimeBridgeAttachment,
 	RuntimeBridgeCallArgs,
 	RuntimeBridgeCancelArgs,
@@ -20,6 +21,7 @@ import type {
 	RuntimeBridgeMessage,
 	ServerAnswer,
 	ServerLink,
+	SetOutsideLinksArgs,
 	TellBrowsersArgs,
 } from "../generated/tauri-commands";
 
@@ -35,6 +37,10 @@ export const abandonLocalSetup = () => invoke<void>("abandon_local_setup");
 
 /** Start in the background if Core has a local Account. */
 export const resumeLocalServer = () => invoke<void>("resume_local_server");
+
+export const outsideLinks = () => invoke<OutsideLinks>("outside_links");
+export const setOutsideLinks = (args: SetOutsideLinksArgs) =>
+	invoke<void>("set_outside_links", { ...args });
 
 /** A Server that a link in a browser named, once. Nothing was sent to it yet. */
 export const takeServerLink = () =>

@@ -65,6 +65,8 @@ export type CopyToClipboardArgs = { text: string,
  */
 isSecret: boolean, };
 
+export type OutsideLinks = { url: string | null, listening: boolean, };
+
 /**
  * A renderer attachment identifies callers, never a Runtime owner.
  */
@@ -98,6 +100,8 @@ address: string,
  * What the person has to recognise, in ASCII, so that no letter can look like another one.
  */
 host: string, };
+
+export type SetOutsideLinksArgs = { url: string | null, };
 
 /**
  * `tell_browsers(colors, promptMessage)`

@@ -22,6 +22,12 @@ export { useAnswerInvitation } from "./runtime/use-answer-invitation";
 export { useServerSendsMail } from "./runtime/use-server-meta";
 export { SecurityPage } from "./security/security-page";
 export { SettingLine } from "./settings/setting-line";
+export {
+	SettingEnd,
+	SettingForm,
+	SettingRow,
+	SettingText,
+} from "./settings/setting-row";
 export { SettingsPage } from "./settings/settings-page";
 export { AppProviders } from "./start/app-providers";
 export { isUnlocked, requireTeamManager, requireUnlocked } from "./start/guard";
