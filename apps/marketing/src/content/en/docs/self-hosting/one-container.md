@@ -105,7 +105,7 @@ If your proxy runs on another computer or in a container of its own, it can’t 
 
 ## More settings
 
-Add each setting with `-e`, such as `-e SMTP_HOST=smtp.example.com` for [email](/docs/self-hosting/configuration#email). All of the [server settings](/docs/self-hosting/configuration) work here. None of them is required, because Bittery makes its own database, `JWT_SECRET`, and `BITTERY_DOOR_KEY`.
+Add each setting with `-e`, such as `-e SMTP_HOST=smtp.example.com` for [email](/docs/self-hosting/configuration#email). Bittery works without email too, but then the Emergency Kit alone is enough to recover an account. All of the [server settings](/docs/self-hosting/configuration) work here. None of them is required, because Bittery makes its own database, `JWT_SECRET`, and `BITTERY_DOOR_KEY`.
 ### Your own database or S3 storage
 
 You can use your own PostgreSQL, your own S3 storage, or both. Set `DATABASE_URL` for the [database](/docs/self-hosting/configuration#required) and the `BITTERY_STORAGE_` values for the [files](/docs/self-hosting/configuration#file-storage). Decide this before your first account, because Bittery doesn’t move anything that’s already there.

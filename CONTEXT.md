@@ -33,7 +33,7 @@ A machine or browser profile holding accounts. In the UI, the device list is rea
 _Avoid_: client, installation
 
 **Verification code**:
-A short code emailed to prove control of an address, used when a User changes their email, at account recovery, and by a recipient opening an email-restricted share link. A Server that sends no mail changes an email without one. Unrelated to TOTP.
+A short code emailed to prove control of an address, used when a User changes their email, at account recovery, and by a recipient opening an email-restricted share link. A Server that sends no mail changes an email without one, and at account recovery the Recovery Key alone is enough there. Unrelated to TOTP.
 _Avoid_: OTP, 2FA code, confirmation code
 
 ### Keys

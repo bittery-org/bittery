@@ -56,7 +56,11 @@ So berechnest du die Obergrenze je Server, etwa bei Railway Postgres.
 
 Bittery verschickt Codes zur Wiederherstellung eines Kontos und zum Öffnen eines Freigabelinks, der auf bestimmte E-Mail-Adressen beschränkt ist. Beim Ändern der E-Mail-Adresse geht ein Code an die neue Adresse und ein Hinweis an die alte.
 
-Ohne SMTP-Einstellungen versendet Bittery keine E-Mails. Dann kann niemand ein Konto mit einem Code wiederherstellen oder einen Freigabelink auf E-Mail-Adressen beschränken. Die E-Mail-Adresse lässt sich ohne Code ändern.
+Ohne SMTP-Einstellungen versendet Bittery keine E-Mails. Beim Anlegen eines Kontos gibst du trotzdem eine E-Mail-Adresse an. Sie ist dann nur dein Anmeldename, und niemand schickt etwas dorthin. Du kannst sie ohne Code ändern. Freigabelinks lassen sich nicht auf bestimmte E-Mail-Adressen beschränken.
+
+> **Wichtig:** Ohne E-Mail reicht der Recovery Key allein, um ein Konto wiederherzustellen. Wer ein Notfall-Kit findet und deinen Server erreicht, kommt in dieses Konto. Mit E-Mail bräuchte er zusätzlich Zugriff auf das Postfach.
+
+Wenn du später SMTP-Einstellungen einträgst, sorge vorher dafür, dass jedes Konto eine Adresse hat, die E-Mails empfangen kann. Ab dann gehört zur Wiederherstellung auch ein Code.
 
 ### Versand einrichten und testen
 
@@ -113,7 +117,7 @@ Du kannst die Anzahl der Versuche und die beiden Sperrzeiten ändern. Die übrig
 | `RATE_LIMIT_SIGNUP_IP` | `10` | Registrierungen je IP-Adresse pro Stunde |
 | `RATE_LIMIT_SIGNUP_EMAIL` | `5` | Registrierungen je E-Mail-Adresse pro Stunde |
 | `RATE_LIMIT_RECOVERY_REQUEST` | `5` | Anfragen zur Wiederherstellung pro Stunde, getrennt je E-Mail-Adresse und je IP-Adresse |
-| `RATE_LIMIT_RECOVERY_VERIFY_MAX` | `5` | Falsche Codes bis zur Sperre bei Wiederherstellung oder Änderung der E-Mail-Adresse |
+| `RATE_LIMIT_RECOVERY_VERIFY_MAX` | `5` | Falsche Codes bis zur Sperre bei Wiederherstellung oder Änderung der E-Mail-Adresse. Ohne E-Mail falsche Recovery Keys |
 | `RATE_LIMIT_RECOVERY_LOCK_MINUTES` | `15` | Sperrzeit in Minuten für die jeweilige Codeprüfung |
 | `RATE_LIMIT_SHARE_EMAIL_VERIFY_MAX` | `5` | Falsche E-Mail-Codes bei einem Freigabelink bis zur Sperre |
 | `RATE_LIMIT_SHARE_EMAIL_VERIFY_LOCK_MINUTES` | `15` | Minuten, die die Codeprüfung für den Freigabelink gesperrt bleibt |

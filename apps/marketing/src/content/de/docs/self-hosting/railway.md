@@ -39,7 +39,7 @@ Eine Kopie der Datenbank öffnet keinen Tresor. Wer den laufenden Server kontrol
 
 ## E-Mail
 
-Prüfe, ob Railway [ausgehende SMTP-Verbindungen erlaubt](https://docs.railway.com/networking/outbound-networking#email-delivery). Wenn ja, trage die [SMTP-Einstellungen](/de/docs/self-hosting/configuration#e-mail) bei **Server** ein. Ohne E-Mail kannst du kein Konto mit einem Code wiederherstellen und Freigabelinks nicht auf bestimmte E-Mail-Adressen beschränken.
+Prüfe, ob Railway [ausgehende SMTP-Verbindungen erlaubt](https://docs.railway.com/networking/outbound-networking#email-delivery). Wenn ja, trage die [SMTP-Einstellungen](/de/docs/self-hosting/configuration#e-mail) bei **Server** ein. Ohne E-Mail [reicht der Recovery Key allein zum Wiederherstellen](/de/docs/self-hosting/configuration#e-mail), und Freigabelinks lassen sich nicht auf bestimmte E-Mail-Adressen beschränken.
 
 ## Sicherungen
 

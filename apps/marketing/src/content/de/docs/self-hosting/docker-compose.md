@@ -124,7 +124,7 @@ Das Profil `storage` startet [Silo](https://github.com/pgsty/silo), eine weitere
 
 ## E-Mail
 
-Damit du ein Konto mit einem Code wiederherstellen kannst, muss dein Server E-Mails verschicken können. Übernimm die SMTP-Daten deines Anbieters in `.env`. Einfache Anführungszeichen sorgen dafür, dass ein `$` im Passwort erhalten bleibt.
+Bittery funktioniert auch ohne E-Mail. Mit E-Mail braucht man zum Wiederherstellen eines Kontos zusätzlich einen Code aus dem Postfach, und Freigabelinks lassen sich auf bestimmte Adressen beschränken. [Das ändert sich](/de/docs/self-hosting/configuration#e-mail). Übernimm die SMTP-Daten deines Anbieters in `.env`. Einfache Anführungszeichen sorgen dafür, dass ein `$` im Passwort erhalten bleibt.
 
 ```bash
 SMTP_HOST=smtp.example.com
