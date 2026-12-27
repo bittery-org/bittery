@@ -109,6 +109,29 @@ test("every workflow finds the Rust caches that ci.yml fills", () => {
 	}
 });
 
+test("whatever is part of Core builds the apps and the WASM again", () => {
+	const places = {
+		"the key of the WASM": read("../.github/actions/wasm/action.yml"),
+		"the key of Core for iOS": /ios-core-[^}]+/.exec(job("ci", "ios"))[0],
+		"the changes for iOS": job("ci", "ios-changes"),
+		"the changes for Android": job("ci", "android-changes"),
+	};
+	for (const [place, text] of Object.entries(places))
+		for (const part of [
+			"packages/client-runtime",
+			"packages/crypto/core",
+			"packages/crypto/kdf-policy.json",
+			"rust-toolchain.toml",
+			".cargo",
+		])
+			assert.ok(text.includes(part), `${place}: ${part}`);
+	// Not before the tests, or a Core that the app does not work with would stay there.
+	const ios = job("ci", "ios");
+	assert.ok(
+		ios.indexOf("test-without-building") < ios.indexOf("actions/cache/save@"),
+	);
+});
+
 test("a release builds the WASM once, and the desktop app does without it", () => {
 	const release = read("../.github/workflows/release.yml");
 	assert.equal(release.match(/build:crypto-wasm|build-wasm\.sh/g).length, 1);

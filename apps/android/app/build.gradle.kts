@@ -179,6 +179,7 @@ val nativeCrates = files(
 		include("Cargo.*", "crates/**/*.rs", "crates/**/*.toml", "crates/**/*.dat", "crates/**/*.txt")
 	},
 	fileTree(repository.resolve("packages/crypto/core/crates")) { include("**/*.rs", "**/*.toml") },
+	repository.resolve("packages/crypto/kdf-policy.json"),
 )
 
 val hostCore = tasks.register<HostCore>("hostCore") {

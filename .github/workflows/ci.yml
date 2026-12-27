@@ -257,7 +257,7 @@ jobs:
           esac
           if git diff --quiet "$before...HEAD" -- \
             apps/android apps/extension/tests/lib/login-fields.json packages/client-runtime packages/crypto/core \
-            packages/i18n/messages packages/ui/src packages/ui/package.json \
+            packages/crypto/kdf-policy.json packages/i18n/messages packages/ui/src packages/ui/package.json \
             scripts/generate-mobile-resources.mjs scripts/check-android-page-size.mjs \
             .cargo rust-toolchain.toml .github/workflows/ci.yml
           then
@@ -389,7 +389,7 @@ jobs:
             *) echo "found=true" >> "$GITHUB_OUTPUT"; exit 0 ;;
           esac
           if git diff --quiet "$before...HEAD" -- \
-            apps/ios packages/client-runtime packages/crypto/core \
+            apps/ios packages/client-runtime packages/crypto/core packages/crypto/kdf-policy.json \
             packages/i18n/messages packages/ui/src packages/ui/package.json \
             scripts/generate-mobile-resources.mjs scripts/generate-ios-resources.mjs \
             .cargo rust-toolchain.toml .github/workflows/ci.yml
@@ -416,8 +416,8 @@ jobs:
             apps/ios/Generated/Core
             apps/ios/Generated/BitteryCore.xcframework
           key: >-
-            ios-core-${{ hashFiles('packages/client-runtime/**', 'packages/crypto/core/**', 'apps/ios/prepare.sh',
-            'rust-toolchain.toml', '.cargo/config.toml') }}
+            ios-core-${{ hashFiles('packages/client-runtime/**', 'packages/crypto/core/**', 'packages/crypto/kdf-policy.json',
+            'apps/ios/prepare.sh', 'rust-toolchain.toml', '.cargo/config.toml') }}
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
@@ -444,14 +444,6 @@ jobs:
       - name: Core, texts, colours and signs
         run: apps/ios/prepare.sh ${{ steps.core.outputs.cache-hit == 'true' && '--resources' || '' }}
 
-      - if: env.IS_MAIN == 'true' && steps.core.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            apps/ios/Generated/Core
-            apps/ios/Generated/BitteryCore.xcframework
-          key: ${{ steps.core.outputs.cache-primary-key }}
-
       # Nothing is signed: a simulator needs no team.
       - name: Build
         working-directory: apps/ios
@@ -472,6 +464,15 @@ jobs:
         run: >-
           xcodebuild test-without-building -project Bittery.xcodeproj -scheme Bittery
           -destination "id=$SIMULATOR" -derivedDataPath Derived
+
+      # Only here, so that nobody gets a Core out of it that the app does not work with.
+      - if: env.IS_MAIN == 'true' && steps.core.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            apps/ios/Generated/Core
+            apps/ios/Generated/BitteryCore.xcframework
+          key: ${{ steps.core.outputs.cache-primary-key }}
 
   js-static:
     if: github.event_name != 'schedule'
