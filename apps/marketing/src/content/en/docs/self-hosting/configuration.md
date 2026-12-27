@@ -1,12 +1,14 @@
 ---
 title: Server settings
 description: Find the environment variables for your server, database, email, and file storage.
-order: 5
+order: 6
 ---
 
 The web app connects to the server at the address it loaded from, so it needs no variables of its own. Set most values on the `server` service. Docker Compose reads `.env` and uses `docker-compose.yml` to decide which values each service gets.
 
 ## Required
+
+[One container](/docs/self-hosting/one-container) needs none of these. It makes them itself, and you only add `WEB_APP_URL` to reach Bittery from other devices.
 
 | Variable | What to enter |
 |---|---|
@@ -129,7 +131,7 @@ When you remove a member, a separate key rotation starts for each affected vault
 
 ## File storage
 
-Attachments and images need S3-compatible storage. Browsers and apps upload and download files directly, so use an address they can reach. An address inside the Docker network won’t work on its own. See [File storage](/docs/self-hosting/docker-compose#file-storage) for both setups.
+[One container](/docs/self-hosting/one-container) keeps attachments and images in its volume and needs none of this. With Docker Compose and on Railway, they need S3-compatible storage. Browsers and apps upload and download files directly, so use an address they can reach. An address inside the Docker network won’t work on its own. See [File storage](/docs/self-hosting/docker-compose#file-storage) for both setups.
 
 Set the first four variables together or leave them all unset.
 
@@ -141,7 +143,7 @@ Set the first four variables together or leave them all unset.
 | `BITTERY_STORAGE_SECRET_ACCESS_KEY` | S3 secret access key |
 | `BITTERY_STORAGE_REGION` | S3 region. Defaults to `auto`. |
 | `BITTERY_STORAGE_URL_STYLE` | Defaults to `path`. Use `virtual` if the bucket name is a subdomain, as in `bucket.s3.example.com`. |
-| `BITTERY_STORAGE_CDN_URL` | Public base URL for team and vault images. Use your own domain in `https://<your domain>/cdn` to serve the images through Bittery. |
+| `BITTERY_STORAGE_CDN_URL` | Public base URL for team and vault images. Without it, Bittery serves them itself at `https://<your domain>/cdn`. The web app shows images only from your own domain. |
 | `FILE_LIMIT_PER_USER_MB` | Total space for one person’s files, in megabytes. Defaults to `5120`, which is 5 GB. |
 
 A single file can be up to 100 MB. It counts toward the limit of the person who uploaded it, even in a shared vault or while its item is in the trash. After you delete a file for good, it can take 15 minutes to free up the space. For files uploaded less than two hours ago, it can take longer.

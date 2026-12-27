@@ -1177,6 +1177,13 @@ jobs:
           for image in images/*.tar; do docker load --input "$image"; done
           scripts/self-hosting/start.sh 0.0.0
 
+      - name: Put them into the one container and use it as somebody does at home
+        run: |
+          docker build --tag bittery-one:ci --file deploy/container/Dockerfile \
+            --build-arg SERVER=ghcr.io/bittery-org/bittery-server:0.0.0 \
+            --build-arg WEB=ghcr.io/bittery-org/bittery-web:0.0.0 .
+          scripts/self-hosting/one-container.sh bittery-one:ci
+
   # `docker` is the required status check, but a matrix job reports one context
   # per leg (`docker (server, ., apps/server/Dockerfile)`), so the bare name was
   # never reported and the requirement sat pending on every PR. This job owns

@@ -63,6 +63,22 @@ test("both images build with the Rust version of rust-toolchain.toml, from bases
 	}
 });
 
+test("the one container is made of the two images and takes PostgreSQL from its signed packages", () => {
+	const dockerfile = read("deploy/container/Dockerfile");
+	const bases = [...dockerfile.matchAll(/^FROM (\S+)/gm)].map(([, it]) => it);
+	assert.deepEqual(bases, ["${WEB}", "${SERVER}"]);
+	assert.doesNotMatch(
+		dockerfile,
+		/curl|deb.* http:|trusted=yes|unauthenticated/i,
+	);
+	assert.match(dockerfile, /signed-by=\/usr\/share\/keyrings\/postgresql\.asc/);
+	// Nobody works as root in it.
+	assert.equal(dockerfile.match(/^USER .*$/gm).at(-1), "USER 10001:10001");
+	// The database in the folder and the programs for it are of the same version, and a new one needs a way there.
+	assert.match(dockerfile, /postgresql-18 /);
+	assert.match(dockerfile, /\/usr\/lib\/postgresql\/18\/bin/);
+});
+
 test("installer persists the exact coordinated release", () => {
 	const installer = read("deploy/install.sh");
 	assert.match(installer, /--release/);

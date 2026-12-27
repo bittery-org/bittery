@@ -1,5 +1,6 @@
 use std::{
     error::Error,
+    fs::File,
     future::{Future, IntoFuture},
     net::SocketAddr,
     sync::Arc,
@@ -10,25 +11,120 @@ use axum::Router;
 use tokio::{net::TcpListener, sync::oneshot, time::timeout};
 use tracing::warn;
 
-use crate::config::{Config, SmtpTls};
+use crate::config::{Config, SmtpTls, ADDRESS_ON_THIS_COMPUTER};
+use crate::data_folder::{backup, is_set, postgres::OwnPostgres, DataFolder};
+use crate::domains::door;
+use crate::http::web_app;
 use crate::integrations::storage::object_storage_from_config;
 use crate::{create_app, db, AppState, EdgeHttpConfig, JobRunner};
 
 type RuntimeError = Box<dyn Error + Send + Sync>;
-const JOB_SHUTDOWN_GRACE: Duration = Duration::from_secs(30);
-const HTTP_SHUTDOWN_GRACE: Duration = Duration::from_secs(30);
+const SHUTDOWN_GRACE: Duration = Duration::from_secs(30);
+/// Docker ends a container ten seconds after it has asked for the end, and the database needs the last of them. The
+/// connections for Sync stay open until somebody ends them, so this is waited for each time.
+const SHUTDOWN_GRACE_WITH_DATABASE: Duration = Duration::from_secs(2);
+
+/// Why a Server has ended.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Ended {
+    AsAsked,
+    /// A backup lies ready, and the next start takes it over.
+    ForRestore,
+}
+
+/// What a Server has that keeps everything in one folder.
+struct Own {
+    folder: DataFolder,
+    postgres: Option<OwnPostgres>,
+    /// Until the Server has started.
+    alone: Option<File>,
+    /// Closed after the database has ended.
+    _taken: File,
+}
+
+impl Own {
+    async fn open(folder: DataFolder) -> Result<Self, RuntimeError> {
+        let taken = folder.take()?;
+        // Before the database answers. Nobody makes a backup of one that is empty yet, half restored or half changed.
+        let alone = folder.work_alone()?;
+        folder.make_ready()?;
+        let postgres = if is_set("DATABASE_URL") {
+            None
+        } else {
+            Some(OwnPostgres::start(&folder).await?)
+        };
+        Ok(Self {
+            folder,
+            postgres,
+            alone: Some(alone),
+            _taken: taken,
+        })
+    }
+}
 
 /// Owns the complete production server lifetime behind one startup interface.
 pub struct ServerRuntime {
     app: Router,
     bind_address: String,
-    http_shutdown_grace: Duration,
+    shutdown_grace: Duration,
     job_runner: Option<JobRunner>,
+    own: Option<Own>,
 }
 
 impl ServerRuntime {
     pub async fn from_env() -> Result<Self, RuntimeError> {
-        let config = Arc::new(Config::from_env()?);
+        let Some(folder) = DataFolder::from_env() else {
+            return Self::start(Config::from_env()?, None).await;
+        };
+        let mut own = Own::open(folder).await?;
+        let started = Self::start_in_folder(&own).await;
+        own.alone = None;
+        match started {
+            Ok(mut runtime) => {
+                if own.postgres.is_some() {
+                    runtime.shutdown_grace = SHUTDOWN_GRACE_WITH_DATABASE;
+                }
+                runtime.own = Some(own);
+                Ok(runtime)
+            }
+            Err(error) => {
+                if let Some(postgres) = own.postgres.take() {
+                    postgres.stop().await;
+                }
+                Err(error)
+            }
+        }
+    }
+
+    async fn start_in_folder(own: &Own) -> Result<Self, RuntimeError> {
+        // It brings its secrets along, so it comes before them.
+        if own.postgres.is_some() {
+            backup::take_over(&own.folder).await?;
+        }
+        let (secrets, are_new) = own.folder.take_secrets()?;
+        let config = Config::from_env_and_folder(&own.folder, &secrets)?;
+        let address = door::whole_address(&config.server);
+        let is_only_here = config.server.web_app_url == ADDRESS_ON_THIS_COMPUTER;
+        // A secret of the environment is known already, and a host may keep this log for long.
+        let shows_address = are_new && config.server.door.opens(&secrets.door_key);
+        let runtime = Self::start(config, own.postgres.is_some().then_some(&own.folder)).await?;
+        // Only once. Whoever reads the log later needs the command, and so the right to give it.
+        if shows_address {
+            println!("\nBittery is ready. Open this address. Its last part is secret:\n\n    {address}\n");
+            println!("It is shown again by: bittery address\n");
+        }
+        if is_only_here {
+            println!("Bittery answers only on this computer until WEB_APP_URL names its address for other devices.");
+        }
+        Ok(runtime)
+    }
+
+    /// With `own_database`, a backup goes there before a new release changes the database.
+    async fn start(
+        config: Config,
+        own_database: Option<&DataFolder>,
+    ) -> Result<Self, RuntimeError> {
+        let config = Arc::new(config);
         let edge_config =
             EdgeHttpConfig::from_server_config(&config.server).map_err(std::io::Error::other)?;
         if config
@@ -42,24 +138,27 @@ impl ServerRuntime {
         let pool = db::connect_with_config(&config.database)
             .await
             .map_err(db::does_not_open)?;
+        if let Some(folder) = own_database {
+            backup::make_before_migrations(folder, &pool).await?;
+        }
         db::run_migrations(&pool).await?;
+        if let Some(folder) = own_database {
+            folder.note_release()?;
+        }
 
         let object_storage = object_storage_from_config(&config.storage)?;
         let state = AppState::from_pool_with_config(pool.clone(), Arc::clone(&config))
             .with_object_storage(object_storage);
 
-        let job_runner = JobRunner::start(
-            pool,
-            state.object_storage.clone(),
-            state.remote_documents.clone(),
-        );
-        let app = create_app(state, edge_config);
+        let app = web_app::around(create_app(state.clone(), edge_config), &config)?;
+        let job_runner = JobRunner::start(pool, state.object_storage, state.remote_documents);
 
         Ok(Self {
             app,
             bind_address,
-            http_shutdown_grace: HTTP_SHUTDOWN_GRACE,
+            shutdown_grace: SHUTDOWN_GRACE,
             job_runner: Some(job_runner),
+            own: None,
         })
     }
 
@@ -75,10 +174,11 @@ impl ServerRuntime {
         mut self,
         listener: TcpListener,
         shutdown_signal: F,
-    ) -> Result<(), std::io::Error>
+    ) -> Result<Ended, RuntimeError>
     where
         F: Future<Output = ()> + Send,
     {
+        let mut own = self.own.take();
         let result = {
             let app = self.app();
             let (http_shutdown_tx, http_shutdown_rx) = oneshot::channel();
@@ -92,26 +192,26 @@ impl ServerRuntime {
             .into_future();
             tokio::pin!(server);
 
-            tokio::select! {
-                result = &mut server => result,
-                () = shutdown_signal => {
-                    self.begin_shutdown();
-                    let _ = http_shutdown_tx.send(());
-                    match timeout(self.http_shutdown_grace, &mut server).await {
-                        Ok(result) => result,
-                        Err(_) => {
-                            warn!(
-                                grace_seconds = self.http_shutdown_grace.as_secs_f64(),
-                                "HTTP connections exceeded the graceful shutdown period and were terminated"
-                            );
-                            Ok(())
-                        }
-                    }
-                }
+            let (ended, still_serves) = tokio::select! {
+                result = &mut server => (result.map(|()| Ended::AsAsked).map_err(Into::into), false),
+                () = shutdown_signal => (Ok(Ended::AsAsked), true),
+                ended = own_ended(own.as_mut()) => (ended, true),
+            };
+            self.begin_shutdown();
+            let _ = http_shutdown_tx.send(());
+            if still_serves && timeout(self.shutdown_grace, &mut server).await.is_err() {
+                warn!(
+                    grace_seconds = self.shutdown_grace.as_secs_f64(),
+                    "HTTP connections exceeded the graceful shutdown period and were terminated"
+                );
             }
+            ended
         };
 
         self.shutdown_background_tasks().await;
+        if let Some(postgres) = own.as_mut().and_then(|own| own.postgres.take()) {
+            postgres.stop().await;
+        }
         result
     }
 
@@ -124,13 +224,30 @@ impl ServerRuntime {
     async fn shutdown_background_tasks(&mut self) {
         self.begin_shutdown();
         if let Some(job_runner) = self.job_runner.take() {
-            if !job_runner.shutdown(JOB_SHUTDOWN_GRACE).await {
+            if !job_runner.shutdown(self.shutdown_grace).await {
                 warn!(
-                    grace_seconds = JOB_SHUTDOWN_GRACE.as_secs(),
+                    grace_seconds = self.shutdown_grace.as_secs(),
                     "scheduled jobs exceeded the graceful shutdown period and were cancelled"
                 );
             }
         }
+    }
+}
+
+/// Never, for a Server without a folder. A Server without its database has nothing to say, and whoever started the
+/// container starts it anew.
+async fn own_ended(own: Option<&mut Own>) -> Result<Ended, RuntimeError> {
+    let Some(Own {
+        folder,
+        postgres: Some(postgres),
+        ..
+    }) = own
+    else {
+        return std::future::pending().await;
+    };
+    tokio::select! {
+        status = postgres.ended() => Err(format!("PostgreSQL has ended by itself ({})", status?).into()),
+        () = backup::is_asked_for(folder) => Ok(Ended::ForRestore),
     }
 }
 
@@ -178,8 +295,9 @@ mod tests {
         let runtime = ServerRuntime {
             app: Router::new().route("/", get(|| async { "OK" })),
             bind_address: listener.local_addr().unwrap().to_string(),
-            http_shutdown_grace: Duration::from_secs(1),
+            shutdown_grace: Duration::from_secs(1),
             job_runner: Some(job_runner),
+            own: None,
         };
         let (shutdown_tx, shutdown_rx) = oneshot::channel();
 
@@ -222,8 +340,9 @@ mod tests {
                 }),
             ),
             bind_address: address.to_string(),
-            http_shutdown_grace: Duration::from_millis(20),
+            shutdown_grace: Duration::from_millis(20),
             job_runner: Some(job_runner),
+            own: None,
         };
         let (shutdown_tx, shutdown_rx) = oneshot::channel();
         let server = tokio::spawn(runtime.serve(listener, async move {

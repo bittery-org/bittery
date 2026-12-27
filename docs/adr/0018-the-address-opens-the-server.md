@@ -20,6 +20,8 @@ installs or pays for anything.
 - **It is configuration, like `JWT_SECRET`,** and not a token in the sense of ADR 0003: the Server has to show it to
   whoever came in with it, so it cannot keep only a digest. That needs no Session, because a kit is written before its
   Account is there. It never reaches the database.
+- **In one container the Server makes it** at the first start (ADR 0020) and keeps it in the data folder. Its log shows the
+  whole address that one time, because there is nobody else to say it. `bittery address` shows it later.
 - **There is no switch to turn it off.** Share links can be closed as well.
 
 **Rejected.** The secret in the path: simpler, because pictures and every client would work as they are, but every proxy
@@ -32,8 +34,8 @@ secret for each person: it needs a database query before the lock, and removing 
 their Sessions and their access to shared Vaults.
 
 **Consequences.** The machine stays visible, and strangers reach the code that reads requests and the operations of a
-share link. A mistake in the lock has nothing behind it, so a test walks every route. The bundled object storage is
-protected only by its signed addresses. Browser histories keep the whole address, and a proxy that logs headers keeps
+share link. A mistake in the lock has nothing behind it, so a test walks every route. The bundled object storage and
+the attachments in a data folder are protected only by their signed addresses. Browser histories keep the whole address, and a proxy that logs headers keeps
 the secret; the bundled Caddy leaves it out. A program that cuts a link at the `#` breaks it, so the page says so and
 takes a pasted address. Pictures in Desktop and the Extension cannot send a header and use a derived key that opens only
 them. Until clients can change the secret by themselves, a new one means that everybody opens the new address and signs

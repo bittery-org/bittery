@@ -16,6 +16,7 @@ fn service() -> std::sync::Arc<dyn ObjectStorage> {
             is_bucket_in_host: std::env::var("BITTERY_STORAGE_URL_STYLE")
                 .is_ok_and(|style| style == "virtual"),
         }),
+        folder: None,
         cdn_url: None,
     })
     .unwrap()

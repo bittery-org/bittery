@@ -1,5 +1,6 @@
 pub(crate) mod app;
 pub(crate) mod config;
+mod data_folder;
 pub mod db;
 pub(crate) mod domains;
 pub(crate) mod http;
@@ -9,8 +10,9 @@ pub(crate) mod shared;
 #[cfg(test)]
 pub(crate) mod test_support;
 
-pub use app::ServerRuntime;
 pub(crate) use app::{create_app, AppState};
+pub use app::{Ended, ServerRuntime};
+pub use data_folder::commands::run as run_command;
 pub(crate) use domains::auth::request_context_middleware;
 pub(crate) use http::middleware::{
     catch_panic_layer, edge_http_middleware, http_trace_layer, EdgeHttpConfig,

@@ -33,6 +33,14 @@ impl Picture {
             bytes,
         })
     }
+
+    pub(crate) fn content_type(&self) -> &'static str {
+        self.content_type
+    }
+
+    pub(crate) fn into_bytes(self) -> Bytes {
+        self.bytes
+    }
 }
 
 /// AVIF names itself in the first box: its length, `ftyp`, the main brand, a version and further

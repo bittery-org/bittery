@@ -35,3 +35,19 @@ export function renderNginxConfig(template, scriptHashes) {
 		.replace("__CSP_SCRIPT_HASHES__", scriptHashes.join(" "))
 		.replace("__CSP_CONNECT_SRC__", `'self' ${LEAK_SERVICE}`);
 }
+
+/** The same headers for a Server that serves the web app itself, read from what nginx gets. */
+export function renderHeaders(nginxConfig, nginxHeaders) {
+	const policy = nginxConfig.match(/set \$csp_policy "([^"]+)";/)?.[1];
+	if (!policy) throw new Error("nginx.conf sets no $csp_policy");
+	const headers = {};
+	for (const line of nginxHeaders.split("\n")) {
+		if (!line.trim() || line.startsWith("#")) continue;
+		const [, name, text, variable] =
+			line.match(/^add_header ([\w-]+) (?:"([^"]+)"|\$(\w+)) always;$/) ?? [];
+		if (!name || (variable && variable !== "csp_policy"))
+			throw new Error(`nginx-headers.conf: ${line}`);
+		headers[name] = text ?? policy;
+	}
+	return headers;
+}

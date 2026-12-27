@@ -19,6 +19,7 @@ use tracing::Span;
 use url::Url;
 
 use super::error::ApiError;
+use crate::integrations::folder_storage::FILES_PATH;
 
 type HttpTraceClassifier =
     tower_http::classify::SharedClassifier<tower_http::classify::ServerErrorsAsFailures>;
@@ -313,6 +314,7 @@ pub async fn edge_http_middleware(
     apply_security_headers(&path, &mut response);
     apply_cors_headers(&config, origin.as_deref(), &mut response);
     apply_public_asset_cors(&path, &mut response);
+    apply_file_cors(&path, &mut response);
     response
 }
 
@@ -390,6 +392,26 @@ fn apply_public_asset_cors(path: &str, response: &mut Response) {
     response
         .headers_mut()
         .insert(ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
+}
+
+/// As a bucket for Bittery has it: any website may ask, and only a signed address gets something. No cookie belongs to
+/// these requests, and a browser sends none for `*`.
+fn apply_file_cors(path: &str, response: &mut Response) {
+    if !path.starts_with(FILES_PATH) {
+        return;
+    }
+    for (name, value) in [
+        (ACCESS_CONTROL_ALLOW_ORIGIN, "*"),
+        (ACCESS_CONTROL_ALLOW_METHODS, "GET, PUT"),
+        (
+            ACCESS_CONTROL_ALLOW_HEADERS,
+            "Content-Type, X-Amz-Checksum-Sha256",
+        ),
+    ] {
+        response
+            .headers_mut()
+            .insert(name, HeaderValue::from_static(value));
+    }
 }
 
 fn is_public_asset_path(path: &str) -> bool {

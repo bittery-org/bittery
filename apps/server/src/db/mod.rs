@@ -47,7 +47,7 @@ pub async fn run_migrations(pool: &PgPool) -> Result<(), Box<dyn Error + Send + 
 
 const BEFORE_THE_FIRST_MIGRATION: &str = "This database is from a Bittery before its first release, and this version cannot read it. Nothing in it was changed. To keep what is in it, start the version that made it, export your items there and import them into a Bittery with a new, empty database. To begin again, name an empty database in DATABASE_URL.";
 
-const FROM_A_NEWER_RELEASE: &str = "A newer release of Bittery has changed this database, and this one cannot read it. Start the newer release, or go back with a backup from before: ./bittery restore backups/…";
+const FROM_A_NEWER_RELEASE: &str = "A newer release of Bittery has changed this database, and this one cannot read it. Start the newer release, or go back with a backup from before the update. How to do that stands here: https://bittery.com/docs/self-hosting/updating";
 
 pub(crate) fn does_not_open(error: sqlx::Error) -> Box<dyn Error + Send + Sync> {
     match error {

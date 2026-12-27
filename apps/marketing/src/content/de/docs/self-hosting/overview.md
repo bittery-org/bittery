@@ -1,6 +1,6 @@
 ---
 title: Bittery selbst betreiben
-description: Wähle zwischen Docker Compose, Railway und eigenen Containern und prüfe, was dein Server braucht.
+description: Wähle zwischen einem Container, Docker Compose und Railway und prüfe, was dein Server braucht.
 order: 1
 ---
 
@@ -8,18 +8,21 @@ Auf deinem Server legst du das erste Konto an und lädst dein Team ein. Ihr kön
 
 ## Wie möchtest du Bittery betreiben?
 
-- **Du hast einen Linux-Server.** [Server mit Docker Compose einrichten](/de/docs/self-hosting/docker-compose) führt dich von einem Installationsbefehl bis zum ersten Konto.
+- **Du hast ein NAS oder einen kleinen Server zu Hause.** [Mit einem Container](/de/docs/self-hosting/one-container) startest du alles mit einem Befehl. Deine Daten liegen in einem Volume.
+- **Du hast einen Linux-Server mit Domain.** [Server mit Docker Compose einrichten](/de/docs/self-hosting/docker-compose) führt dich von einem Installationsbefehl bis zum ersten Konto.
 - **Du nutzt Railway.** Mit der [Railway-Vorlage](/de/docs/self-hosting/railway) legst du die Dienste auf einmal an. Railway betreibt die PostgreSQL-Datenbank für dich.
 - **Du verwaltest die Container selbst.** Binde die Images zum Beispiel in Kubernetes oder Nomad ein. Unter [Server konfigurieren](/de/docs/self-hosting/configuration) findest du die Umgebungsvariablen.
 
 ## Was du brauchst
 
 - Mindestens 1 vCPU und 1 GB Arbeitsspeicher. Wir empfehlen 2 vCPUs und 2 GB.
-- Eine Domain, die im DNS auf den Server zeigt.
-- PostgreSQL ab Version 15, mitgeliefert oder extern.
+- Eine Domain, die im DNS auf den Server zeigt. Mit einem Container geht es über Tailscale auch ohne.
+- PostgreSQL ab Version 15, mitgeliefert oder extern. Der eine Container bringt es mit.
 - Für die Installation mit Docker benötigst du Docker und Docker Compose v2.
 
 ## Was auf dem Server läuft
+
+Bei einem Container steckt das alles darin. An die Stelle von Caddy tritt dein Reverse Proxy oder Tailscale. Bei Docker Compose hat jeder Teil einen eigenen Container.
 
 | Dienst | Aufgabe |
 |---|---|

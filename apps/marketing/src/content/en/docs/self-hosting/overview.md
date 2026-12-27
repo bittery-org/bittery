@@ -1,6 +1,6 @@
 ---
 title: Host Bittery yourself
-description: See what you need to run Bittery with Docker Compose, on Railway, or in your own containers.
+description: See what you need to run Bittery in one container, with Docker Compose, or on Railway.
 order: 1
 ---
 
@@ -8,18 +8,21 @@ Create the first account on your server, then invite your team. Everyone can sha
 
 ## Where will you run Bittery?
 
-- **On a Linux server.** [Set up with Docker Compose](/docs/self-hosting/docker-compose) takes you from a single install command to your first account.
+- **At home, on a NAS or a small server.** [Set up with one container](/docs/self-hosting/one-container) starts everything with one command and keeps it in one volume.
+- **On a Linux server with a domain.** [Set up with Docker Compose](/docs/self-hosting/docker-compose) takes you from a single install command to your first account.
 - **On Railway.** The [Railway template](/docs/self-hosting/railway) sets up all the services at once. Railway manages PostgreSQL for you.
 - **In your own containers.** Run the images in Kubernetes, Nomad, or another system you manage. See [Server settings](/docs/self-hosting/configuration) for the environment variables.
 
 ## What you need
 
 - At least 1 vCPU and 1 GB of RAM. We recommend 2 vCPUs and 2 GB.
-- A domain with a DNS record pointing to your server.
-- PostgreSQL 15 or later, either bundled or external.
+- A domain with a DNS record pointing to your server. With one container, Tailscale works without one.
+- PostgreSQL 15 or later, either bundled or external. The one container brings its own.
 - Docker and Docker Compose v2 if you’re using Docker.
 
 ## What runs on your server
+
+With one container, all of this is in it, and your reverse proxy or Tailscale takes the place of Caddy. With Docker Compose, each part has its own container.
 
 | Service | What it does |
 |---|---|

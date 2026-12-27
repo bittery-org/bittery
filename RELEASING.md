@@ -51,9 +51,11 @@ The **Tag release** workflow checks out the exact merge commit and verifies that
 
 It then creates an annotated `vX.Y.Z` tag on the merge commit and dispatches the **Release** workflow for that tag.
 
-The release workflow validates the tag against the repository before building anything. It then builds the server and web container images for Intel, AMD and ARM processors, the desktop installers and the browser extension, all without a cache. Only when every file is there do the images get their names. The GitHub Release comes last, with the installer for people who run Bittery themselves, checksums and provenance attestations.
+The release workflow validates the tag against the repository before building anything. It then builds the server and web container images for Intel, AMD and ARM processors, the desktop installers and the browser extension, all without a cache. The image `bittery` for one container is put together from those two and gets the newest PostgreSQL 18. Only when every file is there do the images get their names. The GitHub Release comes last, with the installer for people who run Bittery themselves, checksums and provenance attestations.
 
 It does not build the apps for Android and iOS. They carry the same version, and CI builds and tests them when they or Core have changed, but nobody publishes them anywhere yet. Who signs them and where they go is not decided.
+
+GitHub keeps a new image private. After the first release with the image `bittery`, open it under **Packages** of the organization and make it public, or nobody can load it.
 
 Then change the release in the template for Railway, see [its README](deploy/railway/README.md#with-every-release).
 

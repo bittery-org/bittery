@@ -2,11 +2,16 @@ use std::{fmt, path::PathBuf, time::Duration};
 
 use lettre::message::Mailbox;
 
-use crate::domains::door::DoorKey;
+use crate::{
+    data_folder::{postgres, DataFolder, Secrets},
+    domains::door::DoorKey,
+};
 
 const DEFAULT_DATABASE_MAX_CONNECTIONS: u32 = 5;
 const DEFAULT_DATABASE_ACQUIRE_TIMEOUT_SECONDS: u64 = 5;
 const DEFAULT_REQUEST_TIMEOUT_SECONDS: u64 = 30;
+/// What the image sets. Browsers trust it without HTTPS, so somebody can try Bittery before anything else is set up.
+pub(crate) const ADDRESS_ON_THIS_COMPUTER: &str = "http://localhost:3000";
 
 #[derive(Clone)]
 pub struct Config {
@@ -54,7 +59,18 @@ pub(crate) enum SmtpTls {
 #[derive(Clone)]
 pub struct StorageConfig {
     pub s3: Option<S3Config>,
+    /// Used when there is no S3 service.
+    pub(crate) folder: Option<FolderConfig>,
     pub cdn_url: Option<String>,
+}
+
+#[derive(Clone)]
+pub(crate) struct FolderConfig {
+    pub(crate) folder: DataFolder,
+    /// Where clients reach this Server.
+    pub(crate) address: String,
+    /// What the key for the signatures is made from.
+    pub(crate) secret: String,
 }
 
 #[derive(Clone)]
@@ -76,6 +92,8 @@ pub struct ServerConfig {
     pub trust_proxy_mode: TrustProxyMode,
     pub cors_origin: Option<String>,
     pub web_app_url: String,
+    /// The Web app with its headers, if this Server serves it as well.
+    pub(crate) web_dir: Option<PathBuf>,
     pub(crate) door: DoorKey,
     pub request_timeout: Duration,
     /// How much the files of one person can have together.
@@ -150,6 +168,37 @@ impl Config {
         Self::from_lookup(|name| std::env::var(name).ok())
     }
 
+    /// Whatever the environment leaves open comes from the data folder.
+    pub(crate) fn from_env_and_folder(
+        folder: &DataFolder,
+        secrets: &Secrets,
+    ) -> Result<Self, ConfigError> {
+        Self::with_folder(|name| std::env::var(name).ok(), folder, secrets)
+    }
+
+    fn with_folder(
+        lookup: impl Fn(&str) -> Option<String>,
+        folder: &DataFolder,
+        secrets: &Secrets,
+    ) -> Result<Self, ConfigError> {
+        let mut config = Self::from_lookup(|name| {
+            lookup(name)
+                .filter(|value| !value.trim().is_empty())
+                .or_else(|| match name {
+                    "DATABASE_URL" => Some(postgres::url(folder)),
+                    "JWT_SECRET" => Some(secrets.jwt_secret.clone()),
+                    "BITTERY_DOOR_KEY" => Some(secrets.door_key.clone()),
+                    _ => None,
+                })
+        })?;
+        config.storage.folder = Some(FolderConfig {
+            folder: folder.clone(),
+            address: config.server.web_app_url.clone(),
+            secret: config.auth.jwt_secret.clone(),
+        });
+        Ok(config)
+    }
+
     fn from_lookup(mut lookup: impl FnMut(&str) -> Option<String>) -> Result<Self, ConfigError> {
         let production = optional(&mut lookup, "NODE_ENV")
             .is_some_and(|environment| environment.eq_ignore_ascii_case("production"));
@@ -168,6 +217,11 @@ impl Config {
             DEFAULT_DATABASE_ACQUIRE_TIMEOUT_SECONDS,
         )?;
 
+        let web_app_url = optional(&mut lookup, "WEB_APP_URL").ok_or_else(|| {
+            ConfigError::new(
+                "WEB_APP_URL is required. It is the address people open in the browser, for example https://bittery.example.com",
+            )
+        })?;
         let jwt_secret = required_secret(&mut lookup, "JWT_SECRET")?;
         let s3_values = [
             optional(&mut lookup, "BITTERY_STORAGE_ENDPOINT"),
@@ -228,8 +282,13 @@ impl Config {
             },
             smtp: smtp_config(&mut lookup)?,
             storage: StorageConfig {
+                // The Server shows pictures itself, so nobody has to name an address for them.
+                cdn_url: optional(&mut lookup, "BITTERY_STORAGE_CDN_URL").or_else(|| {
+                    s3.as_ref()
+                        .map(|_| format!("{}/cdn", web_app_url.trim_end_matches('/')))
+                }),
                 s3,
-                cdn_url: optional(&mut lookup, "BITTERY_STORAGE_CDN_URL"),
+                folder: None,
             },
             server: ServerConfig {
                 host: optional(&mut lookup, "HOST").unwrap_or_else(|| "0.0.0.0".to_string()),
@@ -257,11 +316,8 @@ impl Config {
                     }
                 },
                 cors_origin: optional(&mut lookup, "CORS_ORIGIN"),
-                web_app_url: optional(&mut lookup, "WEB_APP_URL").ok_or_else(|| {
-                    ConfigError::new(
-                        "WEB_APP_URL is required. It is the address people open in the browser, for example https://bittery.example.com",
-                    )
-                })?,
+                web_app_url,
+                web_dir: optional(&mut lookup, "BITTERY_WEB_DIR").map(PathBuf::from),
                 door: door_key(&mut lookup, production)?,
                 request_timeout: positive_seconds(
                     optional(&mut lookup, "REQUEST_TIMEOUT_SECONDS"),
@@ -729,6 +785,51 @@ mod tests {
     }
 
     #[test]
+    fn a_data_folder_gives_what_the_environment_leaves_open() {
+        let folder = DataFolder::at("/data");
+        let secrets = Secrets {
+            jwt_secret: "from-the-folder".to_owned(),
+            door_key: crate::test_support::TEST_DOOR_KEY.to_owned(),
+        };
+        let with = |values: &[(&str, &str)]| {
+            let value = |name: &str| {
+                let found = values.iter().find(|(each, _)| *each == name);
+                found.map(|(_, value)| (*value).to_owned())
+            };
+            Config::with_folder(value, &folder, &secrets).unwrap()
+        };
+
+        // The image sets these, and somebody who starts it sets nothing.
+        let image = [
+            ("NODE_ENV", "production"),
+            ("DATABASE_MAX_CONNECTIONS", "5"),
+            ("WEB_APP_URL", ADDRESS_ON_THIS_COMPUTER),
+        ];
+        let nothing = with(&image);
+        assert_eq!(nothing.auth.jwt_secret, "from-the-folder");
+        assert!(nothing
+            .server
+            .door
+            .opens(crate::test_support::TEST_DOOR_KEY));
+        assert_eq!(nothing.server.web_app_url, ADDRESS_ON_THIS_COMPUTER);
+        assert_eq!(nothing.database.url, postgres::url(&folder));
+        assert!(nothing.storage.s3.is_none() && nothing.storage.folder.is_some());
+
+        let named = with(&[
+            ("DATABASE_URL", "postgres://elsewhere/bittery"),
+            ("JWT_SECRET", "own"),
+            ("BITTERY_DOOR_KEY", "k7qm-x2pd-9rtw-h4vz-c3nb"),
+            ("WEB_APP_URL", "https://bittery.example.com"),
+        ]);
+        assert_eq!(named.database.url, "postgres://elsewhere/bittery");
+        assert_eq!(named.auth.jwt_secret, "own");
+        assert!(named.server.door.opens("k7qm-x2pd-9rtw-h4vz-c3nb"));
+        let files = named.storage.folder.unwrap();
+        assert_eq!(files.address, "https://bittery.example.com");
+        assert_eq!(files.secret, "own");
+    }
+
+    #[test]
     fn storage_configuration_is_all_or_nothing() {
         let mut partial = required_values();
         partial.push(("BITTERY_STORAGE_ENDPOINT", "https://storage.example.com"));
@@ -741,10 +842,15 @@ mod tests {
             ("BITTERY_STORAGE_ACCESS_KEY_ID", "access"),
             ("BITTERY_STORAGE_SECRET_ACCESS_KEY", "secret"),
         ]);
-        assert!(parse(&complete)
-            .expect("complete storage config should parse")
-            .storage
-            .s3
-            .is_some());
+        let storage = parse(&complete).unwrap().storage;
+        assert!(storage.s3.is_some());
+        let address = parse(&complete).unwrap().server.web_app_url;
+        assert_eq!(storage.cdn_url, Some(format!("{address}/cdn")));
+        complete.push(("BITTERY_STORAGE_CDN_URL", "https://pictures.example.com"));
+        let storage = parse(&complete).unwrap().storage;
+        assert_eq!(
+            storage.cdn_url.as_deref(),
+            Some("https://pictures.example.com")
+        );
     }
 }

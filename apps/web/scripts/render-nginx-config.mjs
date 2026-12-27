@@ -1,7 +1,11 @@
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { collectInlineScriptHashes, renderNginxConfig } from "./csp.js";
+import {
+	collectInlineScriptHashes,
+	renderHeaders,
+	renderNginxConfig,
+} from "./csp.js";
 
 async function findHtmlFiles(directory) {
 	const entries = await readdir(directory, { withFileTypes: true });
@@ -27,6 +31,7 @@ const repoRoot = resolve(currentDir, "../../..");
 const templatePath = resolve(repoRoot, "apps/web/nginx.conf");
 const distDirectory = resolve(repoRoot, "apps/web/dist/client");
 const outputPath = resolve(repoRoot, "apps/web/.generated/nginx.conf");
+const headersPath = resolve(repoRoot, "apps/web/nginx-headers.conf");
 
 const htmlFiles = await findHtmlFiles(distDirectory);
 if (htmlFiles.length === 0) {
@@ -42,3 +47,12 @@ const renderedConfig = renderNginxConfig(template, scriptHashes);
 
 await mkdir(dirname(outputPath), { recursive: true });
 await writeFile(outputPath, renderedConfig);
+
+const headers = renderHeaders(
+	renderedConfig,
+	await readFile(headersPath, "utf8"),
+);
+await writeFile(
+	join(dirname(outputPath), "headers.json"),
+	JSON.stringify(headers, null, "\t"),
+);

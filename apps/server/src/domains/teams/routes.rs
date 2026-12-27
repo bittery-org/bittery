@@ -315,7 +315,11 @@ async fn send_invitation(
 fn invitation_link(state: &AppState, invitation: team::MadeInvitation) -> InvitationLinkResponse {
     InvitationLinkResponse {
         invitation_id: invitation.id,
-        link: format!("{}/{}", whole_address(state), invitation.token),
+        link: format!(
+            "{}/{}",
+            whole_address(&state.config.server),
+            invitation.token
+        ),
     }
 }
 

@@ -1,7 +1,7 @@
 ---
 title: Set up on Railway
 description: Use the Railway template to set up the services, connect your domain, and create your first account.
-order: 2
+order: 4
 ---
 
 The Railway template sets up Bittery in your own project. It starts four services and adds a bucket for files. The web app and API share one public HTTPS address.

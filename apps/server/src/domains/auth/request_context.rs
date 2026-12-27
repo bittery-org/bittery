@@ -150,9 +150,15 @@ pub(crate) fn client_ip_address(
     }
 
     if mode != TrustProxyMode::None {
-        if let Some(forwarded) = header_value(request, "x-forwarded-for")
-            .map(|v| v.split(',').next().unwrap_or("").trim().to_owned())
-            .filter(|v| !v.is_empty())
+        // Many proxies add the address they see to what they were sent. So only the last one is from the proxy.
+        let forwarded = request.headers().get_all("x-forwarded-for");
+        if let Some(forwarded) = forwarded
+            .iter()
+            .next_back()
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.rsplit(',').next())
+            .map(|value| value.trim().to_owned())
+            .filter(|value| !value.is_empty())
             .or_else(|| header_value(request, "x-real-ip"))
         {
             return Some(forwarded);
@@ -184,7 +190,33 @@ mod tests {
 
     use crate::AppState;
 
-    use super::request_context_middleware;
+    use super::{client_ip_address, request_context_middleware};
+    use crate::config::TrustProxyMode;
+
+    #[test]
+    fn the_address_of_a_visitor_is_the_one_that_the_proxy_has_seen() {
+        let address = |mode, headers: &[(&str, &str)]| {
+            let mut request = Request::builder();
+            for (name, value) in headers {
+                request = request.header(*name, *value);
+            }
+            client_ip_address(mode, &request.body(Body::empty()).unwrap())
+        };
+        let seen = Some("203.0.113.7".to_owned());
+        for headers in [
+            // Caddy and Tailscale replace it, nginx adds to it, and some write a line of their own.
+            &[("x-forwarded-for", "203.0.113.7")][..],
+            &[("x-forwarded-for", "192.0.2.1, 203.0.113.7")],
+            &[
+                ("x-forwarded-for", "192.0.2.1"),
+                ("x-forwarded-for", "203.0.113.7"),
+            ],
+            &[("x-real-ip", "203.0.113.7")],
+        ] {
+            assert_eq!(address(TrustProxyMode::Forwarded, headers), seen);
+            assert_eq!(address(TrustProxyMode::None, headers), None);
+        }
+    }
 
     #[tokio::test]
     async fn session_store_failure_returns_internal_error_instead_of_unauthorized() {
