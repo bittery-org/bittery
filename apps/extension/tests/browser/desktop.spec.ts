@@ -32,7 +32,17 @@ const ask = async (order: string, said = "open") => {
 	app.tell(order);
 	await expectApp(`${order}: ${said}`);
 };
-const open = () => helper.evaluate(() => chrome.action.openPopup());
+const open = async () => {
+	// The page can see a fill before Chrome has closed the old popup.
+	await expect
+		.poll(() =>
+			helper.evaluate(
+				() => chrome.extension.getViews({ type: "popup" }).length,
+			),
+		)
+		.toBe(0);
+	await helper.evaluate(() => chrome.action.openPopup());
+};
 const text = () =>
 	helper.evaluate(
 		() =>
@@ -47,7 +57,7 @@ const click = async (name: string) => {
 					const [view] = chrome.extension.getViews({ type: "popup" });
 					const buttons = [
 						...(view?.document.querySelectorAll(
-							'button:enabled,[role="menuitem"]',
+							'button:enabled,[role="menuitem"],[role="switch"]:not([aria-disabled="true"])',
 						) ?? []),
 					];
 					const button = buttons
@@ -224,6 +234,37 @@ test("the popup searches Desktop without showing passwords and can make a passwo
 	await expect(page.locator("[name=password]")).not.toHaveValue("");
 	expect(await page.locator("[name=again]").inputValue()).toBe(
 		await page.locator("[name=password]").inputValue(),
+	);
+});
+
+test("the popup keeps the website icon setting for this browser while Desktop is offline", async () => {
+	await page.goto(website.url);
+	await open();
+	const settings = async () => {
+		await click("frieda@example.com, account and settings");
+		await click("Settings");
+		await expect.poll(text).toContain("Load icons of websites");
+	};
+	const enabled = () =>
+		helper.evaluate(() =>
+			chrome.extension
+				.getViews({ type: "popup" })[0]
+				?.document.querySelector('[data-testid="website-icons"]')
+				?.getAttribute("aria-checked"),
+		);
+	await settings();
+	await expect.poll(enabled).toBe("true");
+	await click("Load icons of websites");
+	await expect.poll(enabled).toBe("false");
+	await click("Back");
+	await settings();
+	await expect.poll(enabled).toBe("false");
+	await click("Load icons of websites");
+	await expect.poll(enabled).toBe("true");
+	await click("Back");
+	await expect.poll(text).toContain("Private bank");
+	await helper.evaluate(() =>
+		chrome.extension.getViews({ type: "popup" })[0]?.close(),
 	);
 });
 

@@ -73,9 +73,11 @@ The address of a server has a secret part behind the `#`, made at the installati
 
 ### Website Icons
 
-The apps show the icon of a website beside a login. They ask your server for it with the name of the website, such as `example.com`, and never with the rest of the address, your user name or who you are. The server fetches the icon from the website, keeps it for everybody and renews it after 30 days. So the server knows which websites its users have logins for. The list does not say whose they are, but whoever runs the server can see in its requests which address asked. The websites themselves only hear from the server.
+Web and Desktop can show the icon of a website beside a login. They ask your server for it with the name of the website, such as `example.com`, and never with the rest of the address, your user name or who you are. The server fetches the icon from the website, keeps it for everybody and renews it after 30 days. So the server knows which websites its users have logins for. The list does not say whose they are, but whoever runs the server can see in its requests which address asked. The websites themselves only hear from the server.
 
 Whoever does not want that turns off "Load icons of websites" in the settings. It counts for one account on one device. The app then asks for no icon on any page and shows a letter instead.
+
+The Extension uses the browser’s [local favicon API](https://developer.chrome.com/docs/extensions/how-to/ui/favicons) for this setting. The popup asks for the origin alone and never sends an icon request to the Server. You can turn icons off separately for each Account in that browser profile.
 
 ### Data Leaks
 

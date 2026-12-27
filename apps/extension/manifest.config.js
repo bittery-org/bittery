@@ -21,6 +21,8 @@ export default defineManifest({
 	permissions: [
 		"clipboardWrite",
 		"contextMenus",
+		// Read a site's saved picture in the popup, without contacting any Server.
+		"favicon",
 		"nativeMessaging",
 		"offscreen",
 		"storage",

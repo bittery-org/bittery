@@ -109,7 +109,12 @@ function viewOf(
 }
 
 /** This adapter is local to the Extension. It only ever sends named browser actions to Desktop. */
-export function createPanel(state: State, ask: Ask) {
+export function createPanel(
+	state: State,
+	ask: Ask,
+	preferences?: Pick<Storage, "getItem" | "setItem">,
+) {
+	const iconsKey = (id: string) => `bittery-site-icons:${id}`;
 	const ids = state.accounts.map((a) => a.accountId);
 	const observers = new Map<
 		string,
@@ -145,7 +150,8 @@ export function createPanel(state: State, ask: Ask) {
 							accountId,
 							access: "unlocked",
 							replicaRevision: String(revision),
-							hidesWebsiteIcons: true,
+							hidesWebsiteIcons:
+								preferences?.getItem(iconsKey(accountId)) === "off",
 							displayIdentity: {
 								email: label ?? "",
 								name: label ?? "",
@@ -508,6 +514,12 @@ export function createPanel(state: State, ask: Ask) {
 			case "readServerSignIns":
 			case "recordActivity":
 				return call({ type: q.type });
+			case "setWebsiteIcons":
+				if (!preferences) throw unavailable();
+				preferences.setItem(iconsKey(id), q.isOn ? "on" : "off");
+				revision++;
+				publish(status());
+				return { type: "noted" };
 			case "setQuietWebsite":
 				return call({ type: q.type, address: q.address, isQuiet: q.isQuiet });
 			case "setServerSignIn":

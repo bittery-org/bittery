@@ -96,3 +96,51 @@ test("a request for a different Account, key, Session or arbitrary URL never rea
 	}
 	expect(actions).toEqual([]);
 });
+
+test("the popup can turn off locally cached icons for just this Account without contacting Desktop", async () => {
+	const values = new Map<string, string>();
+	const preferences = {
+		getItem: (key: string) => values.get(key) ?? null,
+		setItem: (key: string, value: string) => {
+			values.set(key, value);
+		},
+	};
+	const actions: BrowserAction[] = [];
+	const open = async () => {
+		const { transport } = createPanel(
+			{
+				...state,
+				accounts: [...state.accounts, { accountId: "work", label: "Work" }],
+			},
+			async (_, action) => {
+				actions.push(action);
+				return { type: "refused" };
+			},
+			preferences,
+		);
+		let hidden: boolean[] = [];
+		await transport.observe(
+			"status",
+			JSON.stringify({ type: "runtimeStatus" }),
+			(json) => {
+				hidden = JSON.parse(json).value.accounts.map(
+					(a: { hidesWebsiteIcons: boolean }) => a.hidesWebsiteIcons,
+				);
+			},
+		);
+		return {
+			client: createRuntimeClient({ transport }),
+			hidden: () => hidden,
+			transport,
+		};
+	};
+	const first = await open();
+	expect(first.hidden()).toEqual([false, false]);
+	await first.client.setWebsiteIcons("home", false);
+	expect(first.hidden()).toEqual([true, false]);
+	await first.transport.close();
+	const next = await open();
+	expect(next.hidden()).toEqual([true, false]);
+	await next.transport.close();
+	expect(actions).toEqual([]);
+});

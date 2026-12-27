@@ -38,6 +38,7 @@ import {
 	MenuItem,
 	MenuTrigger,
 	Secret,
+	Tile,
 	toast,
 	useCopied,
 } from "@bittery/ui";
@@ -67,6 +68,14 @@ import {
 	NoEncryption,
 	UnclearFields,
 } from "./warnings";
+
+/** Look up just the origin in this browser profile. No path, user name or query. */
+function browserIcon(href: string) {
+	const icon = new URL(chrome.runtime.getURL("/_favicon/"));
+	icon.searchParams.set("pageUrl", new URL(href).origin);
+	icon.searchParams.set("size", "32");
+	return icon.href;
+}
 
 type Fill = (item: Item, isForeign: boolean) => Promise<boolean>;
 type Point = (item: Item) => Promise<void>;
@@ -113,7 +122,7 @@ export function Entry({
 	onToggle: () => void;
 }) {
 	const { m } = useI18n();
-	const { vaultById } = useItems();
+	const { vaultById, hidesWebsiteIcons } = useItems();
 	const vault = vaultById.get(item.vaultId);
 	const account = accountOf(item);
 	const row = useRef<HTMLLIElement>(null);
@@ -121,7 +130,8 @@ export function Entry({
 	useEffect(() => {
 		if (isOpen || isChosen) row.current?.scrollIntoView({ block: "nearest" });
 	}, [isOpen, isChosen]);
-	const website = login?.isExact ? null : websiteOf(item);
+	const site = websiteOf(item);
+	const website = login?.isExact ? null : site;
 	return (
 		// biome-ignore lint/a11y/useFocusableInteractive: the focus stays in the search field
 		// biome-ignore lint/a11y/useSemanticElements: a row opens here, and no table can do that
@@ -166,6 +176,8 @@ export function Entry({
 				/>
 				{words && isHere && vault && !isOpen ? (
 					<VaultSign vault={vault} look="tile" className="size-tile" />
+				) : site && !hidesWebsiteIcons ? (
+					<Tile name={item.title} picture={browserIcon(site.href)} />
 				) : (
 					<ItemTile item={item} />
 				)}

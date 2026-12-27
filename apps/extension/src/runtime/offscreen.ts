@@ -103,6 +103,7 @@ function start(state: State) {
 					...where,
 				} satisfies PanelRequest);
 			}),
+		localStorage,
 	);
 	const runtime = panel.transport;
 	const client = createRuntimeClient({ transport: runtime });

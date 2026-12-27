@@ -2,6 +2,7 @@ import {
 	LanguageLine,
 	SettingLine,
 	useItems,
+	WebsiteIconsLine,
 } from "@bittery/app/for-extension";
 import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
@@ -29,6 +30,7 @@ export function Settings({ onBack }: { onBack: () => void }) {
 					<Below>{m.window_app_lock()}</Below>
 				</SettingLine>
 				<LanguageLine />
+				<WebsiteIconsLine />
 			</Lines>
 			<OwnWebsites />
 			<Button
