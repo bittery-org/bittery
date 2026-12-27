@@ -75,6 +75,7 @@ import com.bittery.mobile.ui.account.TravelViewModel
 import com.bittery.mobile.ui.account.WordsPage
 import com.bittery.mobile.ui.components.LocalMessages
 import com.bittery.mobile.ui.components.MessageLine
+import com.bittery.mobile.ui.components.rememberLeavingPageDecorator
 import com.bittery.mobile.ui.items.Copying
 import com.bittery.mobile.ui.items.ItemsScreen
 import com.bittery.mobile.ui.items.ItemsViewModel
@@ -224,8 +225,9 @@ when {
 		Box(Modifier.fillMaxSize().appGround(look)) {
 			NavDisplay(
 				places,
+				onBack = places::goBack,
 				sceneStrategies = listOf(remember(isWide) { TwoPanes(isWide) }),
-				entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator(), rememberViewModelStoreNavEntryDecorator()),
+				entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator(), rememberViewModelStoreNavEntryDecorator(), rememberLeavingPageDecorator()),
 				entryProvider =
 					entryProvider {
 						entry<Place.Items>(metadata = asList) { 
@@ -271,7 +273,7 @@ when {
 								onEdit = { places.open(Place.EditItem(place.itemId)) },
 								onShare = { places.open(Place.ShareItem(place.itemId)) },
 								more = moreActions(graph.deeds, accountId, model, places) { moving = it },
-								onBack = { places.removeLastOrNull() },
+								onBack = { places.goBack() },
 							)
 						}
 						entry<Place.ShareItem> { place ->
@@ -295,7 +297,7 @@ when {
 										places.open(Place.Links)
 									},
 									onShareWithTeam = if (hasTeam) ({ moving = shared?.listed }) else null,
-									onBack = { places.removeLastOrNull() },
+									onBack = { places.goBack() },
 								),
 							)
 						}
@@ -303,23 +305,23 @@ when {
 							LinksScreen(
 								viewModel { LinksViewModel(graph.core, accountId, place.itemId) },
 								onNew = {
-									places.removeLastOrNull()
+									places.goBack()
 									places.open(Place.ShareItem(place.itemId))
 								},
-								onBack = { places.removeLastOrNull() },
+								onBack = { places.goBack() },
 							)
 						}
 						entry<Place.NewItem> { place -> ItemForm(graph, account, itemId = null, place.vaultId, ways, isTravelling = travel, places, newTitle, onNew = items.query::clearText) }
 						entry<Place.EditItem> { place -> ItemForm(graph, account, place.itemId, vaultId = null, ways, isTravelling = travel, places) }
-						entry<Place.Unsaved> { place -> ways?.let { UnsavedScreen(it, accountId, account.shownName, place.wasLeft, graph.deeds, graph.vaultDeeds, onOpen = { id -> places.open(Place.Item(id)) }) { places.removeLastOrNull() } } }
+						entry<Place.Unsaved> { place -> ways?.let { UnsavedScreen(it, accountId, account.shownName, place.wasLeft, graph.deeds, graph.vaultDeeds, onOpen = { id -> places.open(Place.Item(id)) }) { places.goBack() } } }
 						entry<Place.NewVault> { VaultForm(graph, accountId, vaultId = null, items.places, team, places, onNew = { items.goTo(ItemPlace.Vault(it)) }) }
 						entry<Place.EditVault> { place -> VaultForm(graph, accountId, place.vaultId, items.places, team, places) }
 						entry<Place.Members> { place ->
 							// Somebody else may take it away meanwhile.
 							val vault = ways?.vaults?.find { it.vaultId == place.vaultId }
 							if (vault != null)
-								MembersScreen(team, vault, accountId, graph.vaultDeeds, { FormerMembers(security, ways?.vaults.orEmpty(), places, place.vaultId) }) { places.removeLastOrNull() }
-							else if (ways != null) LaunchedEffect(Unit) { places.removeLastOrNull() }
+								MembersScreen(team, vault, accountId, graph.vaultDeeds, { FormerMembers(security, ways?.vaults.orEmpty(), places, place.vaultId) }) { places.goBack() }
+							else if (ways != null) LaunchedEffect(Unit) { places.goBack() }
 						}
 						entry<Place.Security> {
 							frame { SecurityScreen(security, ways?.vaults.orEmpty(), onOpen = { places.open(Place.NewPassword(it)) }, onDevices = { places.open(Place.Setting(AccountSetting.Devices)) }) }
@@ -331,17 +333,17 @@ when {
 						entry<Place.Team> { frame { TeamScreen(graph.core, team, ways?.vaults.orEmpty(), graph.vaultDeeds, accountId, teamWays(places, graph.copying)) { FormerMembers(security, ways?.vaults.orEmpty(), places) } } }
 						entry<Place.Person> { place ->
 							val person = team.page?.members?.find { it.userId == place.userId }
-							OnlyWith(person, team, places) { PersonScreen(graph.core, team, it, ways ?: return@OnlyWith, graph.vaultDeeds, accountId) { places.removeLastOrNull() } }
+							OnlyWith(person, team, places) { PersonScreen(graph.core, team, it, ways ?: return@OnlyWith, graph.vaultDeeds, accountId) { places.goBack() } }
 						}
 						entry<Place.Invite> {
 							val copied by graph.copying.copied.collectAsStateWithLifecycle()
-							InviteScreen(viewModel { InviteViewModel(team) }, ways?.vaults.orEmpty(), copied, { graph.copying.copyLink(INVITATION, it) }) { places.removeLastOrNull() }
+							InviteScreen(viewModel { InviteViewModel(team) }, ways?.vaults.orEmpty(), copied, { graph.copying.copyLink(INVITATION, it) }) { places.goBack() }
 						}
 						entry<Place.InvitationVaults> { place ->
 							val invitation = team.page?.invitations?.find { it.id == place.invitationId }
-							OnlyWith(invitation, team, places) { InvitationVaultsScreen(team, it, ways?.vaults ?: return@OnlyWith) { places.removeLastOrNull() } }
+							OnlyWith(invitation, team, places) { InvitationVaultsScreen(team, it, ways?.vaults ?: return@OnlyWith) { places.goBack() } }
 						}
-						entry<Place.TeamLook> { OnlyWith(team.page?.team, team, places) { TeamLookScreen(team, it) { places.removeLastOrNull() } } }
+						entry<Place.TeamLook> { OnlyWith(team.page?.team, team, places) { TeamLookScreen(team, it) { places.goBack() } } }
 						entry<Place.Links> { frame { OwnLinksScreen(viewModel { OwnLinksViewModel(graph.core, accountId) }) } }
 						entry<Place.Trash> { frame { TrashScreen(viewModel { TrashViewModel(graph.core, accountId) }, account.offline, ways?.vaults.orEmpty()) { item, vault -> graph.deeds.restore(accountId, item, vault) } } }
 						entry<Place.Settings> {
@@ -418,7 +420,7 @@ private fun vaultHere(items: ItemsViewModel, ways: ItemPlacesProjection?): Vault
 @Composable
 private fun <T : Any> OnlyWith(what: T?, team: TeamViewModel, places: NavBackStack<NavKey>, content: @Composable (T) -> Unit) {
 	if (what != null) return content(what)
-	LaunchedEffect(team.page) { if (team.page == null) team.load() else places.removeLastOrNull() }
+	LaunchedEffect(team.page) { if (team.page == null) team.load() else places.goBack() }
 }
 
 private fun teamWays(places: NavBackStack<NavKey>, copying: Copying) =
@@ -438,9 +440,9 @@ private fun teamWays(places: NavBackStack<NavKey>, copying: Copying) =
 @Composable
 private fun Setting(which: AccountSetting, core: CoreClient, account: AccountViewModel, me: AccountDisplayIdentity, isTravelling: Boolean, ways: ItemPlacesProjection?, places: NavBackStack<NavKey>) {
 	val vaults = (ways ?: return).vaults
-	val back: () -> Unit = { places.removeLastOrNull() }
+	val back: () -> Unit = { places.goBack() }
 	fun turnTo(next: AccountSetting) {
-		places.removeLastOrNull()
+		places.goBack()
 		places.open(Place.Setting(next))
 	}
 	// Whoever has just got a new sheet sees it at once.
@@ -495,14 +497,14 @@ private fun NewPassword(place: Place.NewPassword, graph: AppGraph, accountId: St
 private fun VaultForm(graph: AppGraph, accountId: String, vaultId: String?, shown: StateFlow<ItemPlacesProjection?>, team: TeamViewModel, places: NavBackStack<NavKey>, onNew: (vaultId: String) -> Unit = {}) {
 	val ways = shown.collectAsStateWithLifecycle().value ?: return
 	val vault = ways.vaults.find { it.vaultId == vaultId }
-	if (vaultId != null && vault == null) return LaunchedEffect(Unit) { places.removeLastOrNull() }
+	if (vaultId != null && vault == null) return LaunchedEffect(Unit) { places.goBack() }
 	LaunchedEffect(Unit) { if (vaultId == null) team.load() }
 	VaultFormScreen(
 		viewModel { VaultFormViewModel(graph.core, graph.vaultDeeds, accountId, vault, shown, team) },
 		ways.vaults,
-		onBack = { places.removeLastOrNull() },
+		onBack = { places.goBack() },
 		onSaved = {
-			places.removeLastOrNull()
+			places.goBack()
 			if (vaultId == null) onNew(it)
 		},
 	)
