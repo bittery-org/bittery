@@ -432,7 +432,10 @@ impl SetupServer {
                     }),
                 )
             }
-            "auth/recovery-verifications" => (202, json!({ "codeRequired": !state.sends_no_mail })),
+            "auth/recovery-verifications" => (
+                202,
+                json!({ "success": true, "codeRequired": !state.sends_no_mail }),
+            ),
             "auth/recovery-verifications/verify" => {
                 let right = match state.sends_no_mail {
                     true => state.users[EMAIL].recovery_key_proof.clone(),

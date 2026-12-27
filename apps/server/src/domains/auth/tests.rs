@@ -504,7 +504,7 @@ async fn auth_recovery_flow_verifies_codes_returns_data_and_resets_password() {
                 )
                 .await;
             request_recovery.assert_contract_status();
-            assert_eq!(request_recovery.body, json!({ "codeRequired": true }));
+            assert_eq!(request_recovery.body, json!({ "success": true, "codeRequired": true }));
 
             let code = latest_recovery_code(&app.pool, &fixture.email).await;
 
@@ -3197,7 +3197,7 @@ async fn recovery_verification_code_is_stored_hashed_and_still_verifies() {
         let request = app
             .api_json(Method::POST, "/api/v1/auth/recovery-verifications", Some(json!({ "email": fixture.email })), unauthenticated_json_headers())
             .await;
-        assert_eq!(request.body, json!({ "codeRequired": true }));
+        assert_eq!(request.body, json!({ "success": true, "codeRequired": true }));
 
         let code = latest_recovery_code(&app.pool, &fixture.email).await;
         let stored = query_scalar::<_, String>(

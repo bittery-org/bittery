@@ -316,7 +316,10 @@ async fn a_server_without_mail_says_so() {
         for email in ["alice@example.com", "nobody@example.com"] {
             let begun = request_recovery(&app, email).await;
             assert_eq!(begun.status, StatusCode::ACCEPTED);
-            assert_eq!(begun.body, json!({ "codeRequired": false }));
+            assert_eq!(
+                begun.body,
+                json!({ "success": true, "codeRequired": false })
+            );
         }
         let test = post(&app, Some("alice"), "test-mails", json!({}), "en").await;
         assert_eq!(test.body, json!({ "outcome": "notSetUp" }));

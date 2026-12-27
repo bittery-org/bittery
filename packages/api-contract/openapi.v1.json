@@ -8621,12 +8621,16 @@
       "RecoveryVerificationResponse": {
         "type": "object",
         "required": [
+          "success",
           "codeRequired"
         ],
         "properties": {
           "codeRequired": {
             "type": "boolean",
             "description": "False on a Server that sends no mail. The proof of the Recovery Key then takes the place of the code."
+          },
+          "success": {
+            "type": "boolean"
           }
         }
       },

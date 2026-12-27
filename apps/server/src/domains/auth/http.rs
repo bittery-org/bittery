@@ -185,6 +185,7 @@ response_dto!(AuthVaultKeyResponse {
     cursor_key: String,
 });
 response_dto!(RecoveryVerificationResponse {
+    success: bool,
     /// False on a Server that sends no mail. The proof of the Recovery Key then takes the place of the code.
     code_required: bool,
 });
@@ -355,7 +356,10 @@ async fn request_recovery_verification(
         auth::request_recovery_verification(&state, &request.metadata, &input.email).await?;
     Ok((
         axum::http::StatusCode::ACCEPTED,
-        Json(RecoveryVerificationResponse { code_required }),
+        Json(RecoveryVerificationResponse {
+            success: true,
+            code_required,
+        }),
     ))
 }
 

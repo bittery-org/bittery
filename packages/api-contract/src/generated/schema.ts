@@ -2217,6 +2217,7 @@ export interface components {
         readonly RecoveryVerificationResponse: {
             /** @description False on a Server that sends no mail. The proof of the Recovery Key then takes the place of the code. */
             readonly codeRequired: boolean;
+            readonly success: boolean;
         };
         readonly RefreshSessionResponse: {
             readonly expiresAt: string;
