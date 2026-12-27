@@ -131,7 +131,7 @@ Entfernst du ein Mitglied, beginnt für jeden betroffenen Tresor, den du verwalt
 
 ## Dateispeicher
 
-Für Anhänge und Bilder brauchst du einen S3-kompatiblen Speicher. Browser und Apps laden Dateien direkt hoch und herunter. Gib deshalb eine für sie erreichbare Adresse an. Eine Adresse im internen Docker-Netz reicht nicht. Die Einrichtung für beide Varianten steht unter [Dateispeicher](/de/docs/self-hosting/docker-compose#dateispeicher).
+[Ein Container](/de/docs/self-hosting/one-container) behält Anhänge und Bilder in seinem Volume und braucht nichts davon. Bei Docker Compose und auf Railway brauchst du dafür einen S3-kompatiblen Speicher. Browser und Apps laden Dateien direkt hoch und herunter. Gib deshalb eine für sie erreichbare Adresse an. Eine Adresse im internen Docker-Netz reicht nicht. Die Einrichtung für beide Varianten steht unter [Dateispeicher](/de/docs/self-hosting/docker-compose#dateispeicher).
 
 Setze die ersten vier Variablen gemeinsam oder lass alle vier weg.
 
@@ -143,7 +143,7 @@ Setze die ersten vier Variablen gemeinsam oder lass alle vier weg.
 | `BITTERY_STORAGE_SECRET_ACCESS_KEY` | Geheimer Teil des S3-Zugangsschlüssels |
 | `BITTERY_STORAGE_REGION` | S3-Region, standardmäßig `auto` |
 | `BITTERY_STORAGE_URL_STYLE` | Standard ist `path`. Verwende `virtual`, wenn der Bucket als Subdomain in der Adresse steht, etwa `bucket.s3.example.com`. |
-| `BITTERY_STORAGE_CDN_URL` | Öffentliche Basisadresse für Team- und Tresorbilder. Setze in `https://<your domain>/cdn` deine Domain ein, damit der Server die Bilder ausliefert. |
+| `BITTERY_STORAGE_CDN_URL` | Öffentliche Basisadresse für die Bilder von Teams und Tresoren. Ohne sie liefert Bittery die Bilder selbst unter `https://<your domain>/cdn` aus. Die Web-App zeigt nur Bilder von deiner eigenen Domain. |
 | `FILE_LIMIT_PER_USER_MB` | Platz für alle Dateien einer Person zusammen, in Megabyte. Standard ist `5120`, also 5 GB. |
 
 Eine einzelne Datei darf bis zu 100 MB groß sein. Sie zählt bei der Person, die sie hochgeladen hat, auch in einem geteilten Tresor und solange ihr Eintrag im Papierkorb liegt. Nach dem endgültigen Löschen kann es 15 Minuten dauern, bis der Platz wieder frei ist. Bei Dateien, die vor weniger als zwei Stunden hochgeladen wurden, kann es länger dauern.

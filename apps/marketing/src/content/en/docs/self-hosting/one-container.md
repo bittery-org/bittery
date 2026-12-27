@@ -22,7 +22,7 @@ One container has everything: the server, the web app, the database, and your fi
      ghcr.io/bittery-org/bittery:latest
    ```
 
-2. **Show the full address.** The part after the `#` is secret. [Only people who have it](/docs/self-hosting/address) can reach the sign-in page.
+2. **Show the full address.** The first start takes a moment, and the command waits for it. The part after the `#` is secret. [Only people who have it](/docs/self-hosting/address) can reach the sign-in page.
 
    ```bash
    docker exec bittery bittery address
@@ -105,7 +105,19 @@ If your proxy runs on another computer or in a container of its own, it can’t 
 
 ## More settings
 
-Add each setting with `-e`, such as `-e SMTP_HOST=smtp.example.com` for [email](/docs/self-hosting/configuration#email). All of the [server settings](/docs/self-hosting/configuration) work here. None of them is required, because Bittery makes its own database, `JWT_SECRET`, and `BITTERY_DOOR_KEY`. If you set `DATABASE_URL` or an S3 storage, Bittery uses those instead of the volume.
+Add each setting with `-e`, such as `-e SMTP_HOST=smtp.example.com` for [email](/docs/self-hosting/configuration#email). All of the [server settings](/docs/self-hosting/configuration) work here. None of them is required, because Bittery makes its own database, `JWT_SECRET`, and `BITTERY_DOOR_KEY`.
+### Your own database or S3 storage
+
+You can use your own PostgreSQL, your own S3 storage, or both. Set `DATABASE_URL` for the [database](/docs/self-hosting/configuration#required) and the `BITTERY_STORAGE_` values for the [files](/docs/self-hosting/configuration#file-storage). Decide this before your first account, because Bittery doesn’t move anything that’s already there.
+
+| What you set | Database | Files | What `bittery backup` saves |
+|---|---|---|---|
+| Nothing | In the volume | In the volume | Everything |
+| S3 storage | In the volume | Your S3 storage | Everything except the files. Back those up with your provider. |
+| `DATABASE_URL` | Your database | In the volume | Nothing. Back up your database and the volume together. |
+| Both | Your database | Your S3 storage | Nothing. Back up your database and your S3 storage together. |
+
+With `DATABASE_URL`, Bittery also makes no backup before an update. Make one yourself first. Keep the volume in every case, because the secrets that Bittery made are in it. You only don’t need it if you set `JWT_SECRET` and `BITTERY_DOOR_KEY` yourself as well.
 
 ### A folder instead of a volume
 
@@ -118,11 +130,13 @@ docker run -d --name bittery --restart unless-stopped \
   ghcr.io/bittery-org/bittery:latest
 ```
 
+If you’re signed in as `root`, as on some NAS systems, leave out `--user` and run `chown 10001:10001` on the folder instead. The database doesn’t run as root.
+
 The folder has to be on a disk of this computer. A database on a network share can break.
 
 ## Backups
 
-This command writes the database, your files, and the secrets into one file. Bittery keeps running.
+This command writes the database, your files, and the secrets into one file. Bittery keeps running. With [your own database or S3 storage](#your-own-database-or-s3-storage), you back those up yourself.
 
 ```bash
 docker exec bittery bittery backup
@@ -151,7 +165,7 @@ docker exec bittery ls /data/backups
 docker exec -it bittery bittery restore /data/backups/bittery-0.7.0-2027-01-31-030000.tar
 ```
 
-Bittery asks before it starts, and comes back after a few seconds. If the backup is damaged, nothing changes. Every device then asks for the master password once. Read [what else a restore changes](/docs/self-hosting/docker-compose#restore-a-backup), such as for people you have removed since the backup.
+Bittery asks before it starts, and comes back after a few seconds. If the backup is damaged or incomplete, nothing changes. Every device then asks for the master password once. Read [what else a restore changes](/docs/self-hosting/docker-compose#restore-a-backup), such as for people you have removed since the backup.
 
 ### On a new computer
 
@@ -175,17 +189,17 @@ docker pull ghcr.io/bittery-org/bittery:latest
 docker stop bittery && docker rm bittery
 ```
 
-If the new release changes the database, Bittery saves the database first. The newest three of these files stay in `/data/backups`. Their names start with `update-` and show both releases, such as `update-0.7.0-to-0.8.0-2027-01-31-030000.tar`. They don’t contain your attachments, which an update never changes.
+If the new release changes the database, Bittery makes a backup first. The newest three stay in `/data/backups`. Each one is a folder whose name starts with `update-` and shows both releases, such as `update-0.7.0-to-0.8.0-2027-01-31-030000`. Your files are in it too, and on most disks they don’t take up space twice. A file you delete for good stays in these backups until three newer ones have replaced them.
 
 ### Go back to an earlier release
 
-An older release can’t read a database that a newer one has changed. So it needs the backup from before the update. Changes since then will be lost on the server. Use the release that comes first in the name of the file, in both commands.
+An older release can’t read a database that a newer one has changed. So it needs the backup from before the update. Changes since then will be lost on the server. Use the release that comes first in the name of the backup, in both commands.
 
 ```bash
 docker exec bittery ls /data/backups
 docker stop bittery && docker rm bittery
 docker run --rm -v bittery:/data ghcr.io/bittery-org/bittery:0.7.0 \
-  restore /data/backups/update-0.7.0-to-0.8.0-2027-01-31-030000.tar --yes
+  restore /data/backups/update-0.7.0-to-0.8.0-2027-01-31-030000 --yes
 ```
 
 Then start Bittery with your usual command, but with `:0.7.0` instead of `:latest`.

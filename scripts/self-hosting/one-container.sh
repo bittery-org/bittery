@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Tries the image that brings everything along, as somebody uses it at home: the first start, a crash, a backup, an
-# update and a restore. Everything has names and a port of its own, and nothing is left at the end.
+# Tries the image that brings everything along, as somebody uses it at home: the first start, a crash, a backup, a
+# restore and an update, and with a database and a file storage somewhere else. Everything has names and a port of its own, and nothing is left at the end.
 #
 #     scripts/self-hosting/one-container.sh IMAGE
 
@@ -19,6 +19,7 @@ leave() {
   [[ $status -eq 0 ]] || docker logs --tail 40 "$name" >&2
   docker ps -aq --filter "name=$name" | xargs docker rm -fv &>/dev/null
   docker volume ls -q --filter "name=$name" | xargs docker volume rm &>/dev/null
+  docker network rm "$name" &>/dev/null
   rm -rf "$place"
   [[ $status -eq 0 ]] && echo "Everything works." || echo "Failed: $step" >&2
   exit "$status"
@@ -49,6 +50,23 @@ refused docker run --rm --name "$name-lost" "$image"
 has "$(cat "$place/said")" "-v bittery:/data"
 
 step="the start"
+# Somebody with a Team, a Vault and a picture of it.
+person() {
+  sql "INSERT INTO \"user\" (id, name, email, srp_salt, srp_verifier, kdf_algorithm, kdf_iterations, kdf_schema_version, public_key, encrypted_private_key) VALUES ('user_$1', '$1', '$1@example.com', 'x', 'x', 'pbkdf2-sha256', 600000, 1, 'x', 'x')"
+  sql "INSERT INTO team (id, name, owner_id) VALUES ('team_$1', '$1', 'user_$1')"
+  sql "INSERT INTO vault (id, name, team_id, created_by_id, image_key) VALUES ('vault_$1', 'of $1', 'team_$1', 'user_$1', 'vaults/vault_$1/picture')"
+  write_file "vaults/vault_$1/picture" "a picture of $1"
+}
+people() { sql "SELECT string_agg(name || ' ' || image_key, ', ' ORDER BY name) FROM vault"; }
+only_lena() {
+  same "$(people)" "of Lena vaults/vault_Lena/picture"
+  same "$(files)" "a picture of Lena"
+}
+both() {
+  same "$(people)" "of Lena vaults/vault_Lena/picture, of Tom vaults/vault_Tom/picture"
+  same "$(files)" $'a picture of Lena\na picture of Tom'
+}
+
 # No setting at all, and as closed as Docker allows.
 closed=(--read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges)
 start "${closed[@]}" -v "$name:/data"
@@ -88,12 +106,11 @@ has "$(cat "$place/said")" "Another Bittery already uses /data"
 ask /healthz > /dev/null
 
 step="a crash"
-sql "CREATE TABLE person (name text)"
-sql "INSERT INTO person VALUES ('Lena')"
+person Lena
 docker kill -s KILL "$name" > /dev/null
 docker start "$name" > /dev/null
 ready
-same "$(sql "SELECT name FROM person")" Lena
+only_lena
 same "$(bittery address)" "$address"
 
 step="the database ends by itself"
@@ -113,28 +130,37 @@ docker start "$name" > /dev/null
 ready
 
 step="a backup"
-write_file vaults/one "a file of Lena"
 before="$(sql "SELECT id FROM sync_history")"
-bittery backup | tee "$place/said"
+bittery backup > "$place/said"
 backup="$(grep -oE '/data/backups/[^ ]+\.tar' "$place/said")"
 docker cp "$name:$backup" "$place/backup.tar" > /dev/null
 same "$(docker exec "$name" stat -c %a "$backup")" 600
-sql "INSERT INTO person VALUES ('Tom')"
-write_file vaults/two "a file of Tom"
+[[ "$(bittery backup)" != *"$backup"* ]]
+person Tom
 
 step="a backup that is damaged changes nothing"
-head -c 60000 "$place/backup.tar" > "$place/half.tar"
 mkdir "$place/parts"
 tar -xf "$place/backup.tar" -C "$place/parts"
+head -c "$(($(wc -c < "$place/backup.tar") - 4096))" "$place/backup.tar" > "$place/half.tar"
+# This one is as Bittery saved it, but the database does not take it.
 sed -i.before '1,/^CREATE TABLE/s/^CREATE TABLE.*/SELECT nothing FROM nowhere;/' "$place/parts/database.sql"
 rm "$place/parts/database.sql.before"
-tar -cf "$place/wrong.tar" -C "$place/parts" about.json database.sql secrets.env files
-for damaged in half wrong; do
-  docker exec -i "$name" sh -c 'cat > /data/given.tar' < "$place/$damaged.tar"
+python3 - "$place/parts" "$place/wrong.tar" <<'PYTHON'
+import hashlib, json, pathlib, sys, tarfile
+parts = pathlib.Path(sys.argv[1])
+about = json.loads((parts / "about.json").read_text())
+about["contents"]["database.sql"] = hashlib.sha256((parts / "database.sql").read_bytes()).hexdigest()
+(parts / "about.json").write_text(json.dumps(about))
+with tarfile.open(sys.argv[2], "w", format=tarfile.GNU_FORMAT) as tar:
+    for name in [*about["contents"], "about.json"]:
+        tar.add(parts / name, name)
+PYTHON
+for damaged in half:"no backup" wrong:"could not be read"; do
+  docker exec -i "$name" sh -c 'cat > /data/given.tar' < "$place/${damaged%%:*}.tar"
   refused bittery restore /data/given.tar --yes
+  has "$(cat "$place/said")" "${damaged#*:}"
   ready
-  same "$(sql "SELECT string_agg(name, ' ' ORDER BY name) FROM person")" "Lena Tom"
-  same "$(files)" $'a file of Lena\na file of Tom'
+  both
   same "$(sql "SELECT id FROM sync_history")" "$before"
 done
 refused bittery restore "$backup"
@@ -144,10 +170,25 @@ step="a restore"
 bittery restore "$backup" --yes > "$place/said"
 ready
 has "$(cat "$place/said")" "People that you have removed since the backup are back"
-same "$(sql "SELECT string_agg(name, ' ') FROM person")" Lena
-same "$(files)" "a file of Lena"
+only_lena
 [[ "$(sql "SELECT id FROM sync_history")" != "$before" ]]
 same "$(bittery address)" "$address"
+
+step="a restore that ended right after the database"
+person Tom
+sql "COMMENT ON SCHEMA public IS 'of-this-one'"
+docker exec "$name" sh -c '
+  mkdir /data/unfinished/ready && cd /data/unfinished/ready && tar -xf "$1"
+  printf of-this-one > id && echo "SELECT nothing FROM nowhere;" > database.sql
+  mv /data/unfinished/ready /data/restore' sh "$backup"
+for _ in $(seq 1 60); do docker exec "$name" test -e /data/restore || break; sleep 0.25; done
+ready
+# The database stays as it is, and the files come to it.
+same "$(files)" "a picture of Lena"
+has "$(people)" "of Tom"
+bittery restore "$backup" --yes > /dev/null
+ready
+only_lena
 
 step="a new computer"
 docker rm -f "$name" > /dev/null
@@ -156,38 +197,62 @@ cp "$place/backup.tar" "$place/data/"
 chmod 777 "$place/data"
 # In a folder of somebody whom the image does not know.
 docker run --rm -v "$place/data:/data" --user 0 --entrypoint chown "$image" -R 4321:4321 /data
-docker run --rm -v "$place/data:/data" --user 4321:4321 "$image" restore /data/backup.tar --yes
-start -v "$place/data:/data" --user 4321:4321 "${closed[@]}" -e WEB_APP_URL=https://bittery.example.com
+own=(-v "$place/data:/data" --user 4321:4321)
+docker run --rm "${own[@]}" "$image" restore /data/backup.tar --yes > /dev/null
+start "${own[@]}" "${closed[@]}" -e WEB_APP_URL=https://bittery.example.com
 same "$(docker exec "$name" id -u)" 4321
-same "$(sql "SELECT string_agg(name, ' ') FROM person")" Lena
-same "$(files)" "a file of Lena"
+only_lena
 same "$(bittery address)" "https://bittery.example.com/open#${address#*#}"
-bittery backup > /dev/null
 
 step="an update that changes the database"
 first="$(find "$repository/apps/server/migrations" -name '*.sql' | sort | head -n 1)"
-version="$(basename "$first" | cut -d _ -f 1)"
 checksum="$(python3 -c 'import hashlib, sys; print(hashlib.sha384(open(sys.argv[1], "rb").read()).hexdigest())' "$first")"
+# As an earlier release had it: only the first step is done. An index of the next one is there already, so that fails.
 {
   echo "SET client_min_messages = warning; DROP SCHEMA public CASCADE; CREATE SCHEMA public;"
   cat "$first"
   echo "CREATE TABLE _sqlx_migrations (version BIGINT PRIMARY KEY, description TEXT NOT NULL, installed_on TIMESTAMPTZ NOT NULL DEFAULT now(), success BOOLEAN NOT NULL, checksum BYTEA NOT NULL, execution_time BIGINT NOT NULL);"
-  echo "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time) VALUES ($version, 'first', true, '\\x$checksum', 1);"
+  echo "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time) VALUES ($(basename "$first" | cut -d _ -f 1), 'first', true, '\\x$checksum', 1);"
+  echo "CREATE INDEX item_attachment_uploaded_by_idx ON item_attachment (uploaded_by);"
 } | docker exec -i "$name" sh -c 'psql -h /tmp/bittery-* -U bittery -d postgres -v ON_ERROR_STOP=1 -q --single-transaction'
+person Lena
 docker exec "$name" sh -c 'echo 0.5.9 > /data/release'
-docker restart "$name" > /dev/null
-ready
-same "$(docker exec "$name" sh -c 'ls /data/backups | grep -c "^update-0.5.9-to-"')" 1
-has "$(sql "SELECT count(*) > 1 FROM _sqlx_migrations")" t
-# Back to it, as somebody does whose new release does not work. The folder stands still meanwhile.
 docker stop "$name" > /dev/null
-docker run --rm -v "$place/data:/data" --user 4321:4321 --entrypoint sh "$image" -c 'bittery restore /data/backups/update-* --yes' > "$place/said"
-has "$(cat "$place/said")" "The backup from Bittery 0.5.9 lies ready"
+without_index() {
+  docker run --rm "${own[@]}" --entrypoint sh "$image" -c '
+    pg_ctl start --silent --wait --pgdata /data/postgres --log /tmp/log --options "-c listen_addresses= -c unix_socket_directories=/tmp"
+    psql -h /tmp -U bittery -d postgres -qc "DROP INDEX item_attachment_uploaded_by_idx"
+    pg_ctl stop --silent --wait --pgdata /data/postgres'
+}
+automatic() { docker run --rm "${own[@]}" --entrypoint sh "$image" -c 'cd /data/backups && ls -d update-0.5.9-to-*'; }
+for _ in 1 2 3 4; do docker start -a "$name" > "$place/said" 2>&1 || true; done
+has "$(cat "$place/said")" "item_attachment_uploaded_by_idx"
+kept="$(automatic)"
+same "$(wc -l <<< "$kept" | tr -d ' ')" 1
+# Somebody finds the reason, and the update goes on.
+without_index
 docker start "$name" > /dev/null
 ready
 has "$(sql "SELECT count(*) > 1 FROM _sqlx_migrations")" t
-# This image is the newer one, so the database was changed and saved once more.
-same "$(docker exec "$name" sh -c 'ls /data/backups | grep -c "^update-0.5.9-to-"')" 2
+same "$(automatic)" "$kept"
+only_lena
+
+step="the way back to the release before"
+# Since the update there is another picture, and the old one is deleted.
+write_file vaults/vault_Lena/new "a new picture"
+sql "UPDATE vault SET image_key = 'vaults/vault_Lena/new'"
+docker exec "$name" rm /data/files/vaults/vault_Lena/picture
+docker stop "$name" > /dev/null
+docker run --rm "${own[@]}" "$image" restore "/data/backups/$kept" --yes > "$place/said"
+has "$(cat "$place/said")" "The backup from Bittery 0.5.9 lies ready"
+# This image is the newer one, so it restores the backup and then begins the update once more, with a backup of its own.
+docker start -a "$name" > "$place/said" 2>&1 || true
+has "$(cat "$place/said")" "The backup is restored"
+without_index
+docker start "$name" > /dev/null
+ready
+only_lena
+same "$(automatic | wc -l | tr -d ' ')" 2
 
 step="a folder that belongs to somebody else"
 mkdir "$place/of-root"
@@ -197,6 +262,61 @@ if [[ "$(docker run --rm -v "$place/of-root:/data" --entrypoint stat "$image" -c
   has "$(cat "$place/said")" "may not write into /data. Give the folder to it"
   has "$(cat "$place/said")" 10001
 fi
+
+step="a storage service and the database of the container"
+docker rm -f "$name" > /dev/null
+s3=(-e BITTERY_STORAGE_ENDPOINT=https://s3.example.com -e BITTERY_STORAGE_BUCKET=bittery -e BITTERY_STORAGE_ACCESS_KEY_ID=x -e BITTERY_STORAGE_SECRET_ACCESS_KEY=x)
+start "${closed[@]}" -v "$name-s3:/data" "${s3[@]}"
+has "$(ask / -D - -o /dev/null)" "connect-src 'self' https://s3.example.com"
+sql "INSERT INTO \"user\" (id, name, email, srp_salt, srp_verifier, kdf_algorithm, kdf_iterations, kdf_schema_version, public_key, encrypted_private_key) VALUES ('user_Lena', 'Lena', 'lena@example.com', 'x', 'x', 'pbkdf2-sha256', 600000, 1, 'x', 'x')"
+bittery backup > "$place/said"
+has "$(cat "$place/said")" "Attachments and pictures lie with your storage service"
+docker cp "$name:$(grep -oE '/data/backups/[^ ]+\.tar' "$place/said")" "$place/s3.tar" > /dev/null
+[[ "$(tar -tf "$place/s3.tar")" != *files* ]]
+# A backup with files in it does not fit here, and this one does not fit to a Bittery with a folder.
+docker exec -i "$name" sh -c 'cat > /data/given.tar' < "$place/backup.tar"
+refused bittery restore /data/given.tar --yes
+has "$(cat "$place/said")" "This backup has its files in it"
+same "$(sql 'SELECT name FROM "user"')" Lena
+docker rm -f "$name" > /dev/null
+start "${own[@]}"
+docker exec -i "$name" sh -c 'cat > /data/given.tar' < "$place/s3.tar"
+refused bittery restore /data/given.tar --yes
+has "$(cat "$place/said")" "lie with a storage service"
+only_lena
+# Laid ready by somebody else, it stops the start and waits for the right settings.
+docker stop "$name" > /dev/null
+docker run --rm "${own[@]}" "$image" restore /data/given.tar --yes > /dev/null
+docker start -a "$name" > "$place/said" 2>&1 || true
+has "$(cat "$place/said")" "Start Bittery with the BITTERY_STORAGE_ settings"
+docker rm -f "$name" > /dev/null
+
+step="a database of one's own"
+docker network create "$name" > /dev/null
+docker run -d --name "$name-database" --network "$name" -e POSTGRES_USER=bittery -e POSTGRES_PASSWORD=invented postgres:18-alpine > /dev/null
+for _ in $(seq 1 120); do docker exec "$name-database" pg_isready -q -h 127.0.0.1 -U bittery && break; sleep 0.5; done
+database=(--network "$name" -e "DATABASE_URL=postgres://bittery:invented@$name-database/bittery")
+# The files and the secrets are still here.
+refused docker run --rm --name "$name-lost" "${database[@]}" "$image"
+has "$(cat "$place/said")" "-v bittery:/data"
+refused docker run --rm --name "$name-lost" -e DATABASE_URL=" " "$image"
+start "${closed[@]}" -v "$name-database:/data" "${database[@]}"
+address="$(bittery address)"
+same "$(docker exec "$name" sh -c 'ls -d /data/postgres 2> /dev/null || echo none')" none
+refused bittery backup
+has "$(cat "$place/said")" "DATABASE_URL names a database of your own"
+docker restart "$name" > /dev/null
+ready
+same "$(bittery address)" "$address"
+docker rm -f "$name" > /dev/null
+
+step="nothing in the container"
+key=test-test-test-test-test
+start "${closed[@]}" "${database[@]}" "${s3[@]}" -e JWT_SECRET=invented -e BITTERY_DOOR_KEY=$key -e WEB_APP_URL=https://bittery.example.com
+same "$(bittery address)" "https://bittery.example.com/open#$key"
+has "$(ask "$question" -H "Bittery-Door: $key")" '"allowPublicSignup":true'
+has "$(ask / -D - -o /dev/null)" "connect-src 'self' https://s3.example.com"
+same "$(docker exec "$name" ls /data)" ""
 
 # Whoever runs this may not delete what belongs to others.
 docker rm -f "$name" > /dev/null

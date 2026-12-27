@@ -7,20 +7,25 @@ PostgreSQL 18 itself, as a second process beside it, and keeps everything in one
     /data/postgres      the database
     /data/files         attachments and pictures
     /data/secrets.env   what the first start has made: JWT_SECRET and BITTERY_DOOR_KEY
-    /data/backups       one file for each backup
+    /data/backups       one file or folder for each backup
     /data/release       the release that worked with it last
 
 - **The Server owns this Postgres.** It makes the database, starts it, waits for it and ends it. If one of the two ends,
   the other one does as well. Nothing reaches it over a network, only over a socket that belongs to the same user.
 - **The Server locks the folder.** Two containers with the same one would destroy the database, and Postgres cannot see
   that by itself because each container counts its processes anew.
-- **The environment wins.** With `DATABASE_URL` or an S3 storage the Server uses those, so the same image fits Railway.
+- **The environment wins.** With `DATABASE_URL` or an S3 storage the Server uses those, each alone or both, so the same
+  image fits Railway. What lies elsewhere is saved elsewhere. As long as anything is in the folder, it has to be a volume.
   Docker Compose with its separate images stays for teams and larger servers.
 - **The Server also serves the Web app,** with the headers of the nginx image. Both read them from one source.
 - **Files in the folder have signed addresses,** as with S3. The Server signs method, name, type, size and end, and ADR
   0018 treats such an address like the ones of the bundled object storage.
-- **A backup is one file, and the Server makes one by itself** before a new release changes the database. The newest three
-  of those stay.
+- **A backup is one file, and it proves that it is whole.** Its last entry is a list of everything in it with its hash.
+  The Server makes one by itself before a new release changes the database, and the newest three of those stay. They are
+  folders, so that the stored files can be in there under a second name without taking their room twice. They have to be
+  in there: after the update somebody may delete a file that the older database still names.
+- **A restore can end anywhere and goes on.** It lies ready in the folder until it is done. The database notes in the
+  same transaction which restore it is from, so nobody has to guess. Backups, restores and updates wait for each other.
 - **The container speaks HTTP.** HTTPS belongs to a reverse proxy or to Tailscale, and the guide shows both.
 
 **What was measured** (27 December 2026, arm64). With PostgreSQL 18.7 all 573 tests of the Server pass. Five times all

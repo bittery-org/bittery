@@ -22,7 +22,7 @@ In einem Container steckt alles: der Server, die Web-App, die Datenbank und dein
      ghcr.io/bittery-org/bittery:latest
    ```
 
-2. **Lass dir die ganze Adresse zeigen.** Der Teil hinter dem `#` ist geheim. [Nur wer ihn hat](/de/docs/self-hosting/address), kommt zur Anmeldung.
+2. **Lass dir die ganze Adresse zeigen.** Der erste Start dauert einen Moment, der Befehl wartet darauf. Der Teil hinter dem `#` ist geheim. [Nur wer ihn hat](/de/docs/self-hosting/address), kommt zur Anmeldung.
 
    ```bash
    docker exec bittery bittery address
@@ -105,7 +105,19 @@ Läuft dein Proxy auf einem anderen Rechner oder in einem eigenen Container, err
 
 ## Weitere Einstellungen
 
-Jede Einstellung hängst du mit `-e` an, zum Beispiel `-e SMTP_HOST=smtp.example.com` für [E-Mails](/de/docs/self-hosting/configuration#e-mail). Alle [Einstellungen des Servers](/de/docs/self-hosting/configuration) funktionieren auch hier. Keine davon ist Pflicht, denn Datenbank, `JWT_SECRET` und `BITTERY_DOOR_KEY` legt Bittery selbst an. Setzt du `DATABASE_URL` oder einen S3-Speicher, verwendet Bittery diese statt des Volumes.
+Jede Einstellung hängst du mit `-e` an, zum Beispiel `-e SMTP_HOST=smtp.example.com` für [E-Mails](/de/docs/self-hosting/configuration#e-mail). Alle [Einstellungen des Servers](/de/docs/self-hosting/configuration) funktionieren auch hier. Keine davon ist Pflicht, denn Datenbank, `JWT_SECRET` und `BITTERY_DOOR_KEY` legt Bittery selbst an.
+### Eigene Datenbank oder eigener S3-Speicher
+
+Du kannst dein eigenes PostgreSQL verwenden, deinen eigenen S3-Speicher oder beides. Setze `DATABASE_URL` für die [Datenbank](/de/docs/self-hosting/configuration#pflichtangaben) und die Werte mit `BITTERY_STORAGE_` für die [Dateien](/de/docs/self-hosting/configuration#dateispeicher). Entscheide das vor dem ersten Konto, denn Bittery zieht nichts um, was schon da ist.
+
+| Was du setzt | Datenbank | Dateien | Was `bittery backup` sichert |
+|---|---|---|---|
+| Nichts | Im Volume | Im Volume | Alles |
+| S3-Speicher | Im Volume | Dein S3-Speicher | Alles außer den Dateien. Sichere sie bei deinem Anbieter. |
+| `DATABASE_URL` | Deine Datenbank | Im Volume | Nichts. Sichere deine Datenbank und das Volume zusammen. |
+| Beides | Deine Datenbank | Dein S3-Speicher | Nichts. Sichere deine Datenbank und deinen S3-Speicher zusammen. |
+
+Mit `DATABASE_URL` legt Bittery auch vor einem Update keine Sicherung an. Mach dann vorher selbst eine. Behalte das Volume in jedem Fall, denn darin liegen die geheimen Werte, die Bittery angelegt hat. Nur wenn du auch `JWT_SECRET` und `BITTERY_DOOR_KEY` selbst setzt, brauchst du es nicht.
 
 ### Ein Ordner statt eines Volumes
 
@@ -118,11 +130,13 @@ docker run -d --name bittery --restart unless-stopped \
   ghcr.io/bittery-org/bittery:latest
 ```
 
+Bist du als `root` angemeldet, wie auf manchen NAS-Systemen, lass `--user` weg und führe für den Ordner stattdessen `chown 10001:10001` aus. Als root läuft die Datenbank nicht.
+
 Der Ordner muss auf einer Festplatte dieses Rechners liegen. Auf einer Netzwerkfreigabe kann eine Datenbank kaputtgehen.
 
 ## Sicherungen
 
-Dieser Befehl schreibt die Datenbank, deine Dateien und die geheimen Werte in eine Datei. Bittery läuft dabei weiter.
+Dieser Befehl schreibt die Datenbank, deine Dateien und die geheimen Werte in eine Datei. Bittery läuft dabei weiter. [Eine eigene Datenbank oder einen eigenen S3-Speicher](#eigene-datenbank-oder-eigener-s3-speicher) sicherst du selbst.
 
 ```bash
 docker exec bittery bittery backup
@@ -151,7 +165,7 @@ docker exec bittery ls /data/backups
 docker exec -it bittery bittery restore /data/backups/bittery-0.7.0-2027-01-31-030000.tar
 ```
 
-Bittery fragt vorher nach und ist nach ein paar Sekunden wieder da. Ist die Sicherung beschädigt, ändert sich nichts. Danach fragt jedes Gerät einmal nach dem Master-Passwort. Lies auch, [was sich dabei noch ändert](/de/docs/self-hosting/docker-compose#sicherung-wiederherstellen), etwa für Personen, die du seit der Sicherung entfernt hast.
+Bittery fragt vorher nach und ist nach ein paar Sekunden wieder da. Ist die Sicherung beschädigt oder unvollständig, ändert sich nichts. Danach fragt jedes Gerät einmal nach dem Master-Passwort. Lies auch, [was sich dabei noch ändert](/de/docs/self-hosting/docker-compose#sicherung-wiederherstellen), etwa für Personen, die du seit der Sicherung entfernt hast.
 
 ### Auf einem neuen Rechner
 
@@ -175,17 +189,17 @@ docker pull ghcr.io/bittery-org/bittery:latest
 docker stop bittery && docker rm bittery
 ```
 
-Ändert die neue Version die Datenbank, sichert Bittery sie vorher. Die neuesten drei dieser Dateien bleiben in `/data/backups`. Ihr Name beginnt mit `update-` und nennt beide Versionen, zum Beispiel `update-0.7.0-to-0.8.0-2027-01-31-030000.tar`. Deine Anhänge sind nicht darin, denn ein Update ändert sie nie.
+Ändert die neue Version die Datenbank, legt Bittery vorher eine Sicherung an. Die neuesten drei bleiben in `/data/backups`. Jede ist ein Ordner. Der Name beginnt mit `update-` und nennt beide Versionen, zum Beispiel `update-0.7.0-to-0.8.0-2027-01-31-030000`. Auch deine Dateien sind darin. Auf den meisten Festplatten belegen sie dabei keinen doppelten Platz. Eine Datei, die du endgültig löschst, bleibt in diesen Sicherungen, bis drei neuere sie abgelöst haben.
 
 ### Wieder mit der alten Version starten
 
-Eine ältere Version kann eine inzwischen geänderte Datenbank nicht lesen. Sie braucht deshalb die Sicherung von vor dem Update. Alles, was danach auf dem Server hinzugekommen ist, geht dort verloren. Verwende in beiden Befehlen die Version, die im Dateinamen zuerst steht.
+Eine ältere Version kann eine inzwischen geänderte Datenbank nicht lesen. Sie braucht deshalb die Sicherung von vor dem Update. Alles, was danach auf dem Server hinzugekommen ist, geht dort verloren. Verwende in beiden Befehlen die Version, die im Namen der Sicherung zuerst steht.
 
 ```bash
 docker exec bittery ls /data/backups
 docker stop bittery && docker rm bittery
 docker run --rm -v bittery:/data ghcr.io/bittery-org/bittery:0.7.0 \
-  restore /data/backups/update-0.7.0-to-0.8.0-2027-01-31-030000.tar --yes
+  restore /data/backups/update-0.7.0-to-0.8.0-2027-01-31-030000 --yes
 ```
 
 Starte Bittery danach mit deinem gewohnten Befehl, aber mit `:0.7.0` statt `:latest`.
