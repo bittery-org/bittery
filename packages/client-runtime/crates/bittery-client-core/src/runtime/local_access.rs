@@ -279,12 +279,14 @@ impl Runtime {
         }
         let answer = http.server_address(RequestCancellation::new()).await?;
         let door = ServerAddress::parse(&answer.address, insecure_transport_confirmed)?.door;
-        let door = door.ok_or_else(|| {
+        let mut door = door.ok_or_else(|| {
             RuntimeError::new(
                 RuntimeErrorCode::AuthenticationUnavailable,
                 "the Server does not say what opens it",
             )
         })?;
+        // A reply may supply a door secret, never a new trust decision for the address we used.
+        door.pin = None;
         Ok(whole_address(&http.normalized_server_url(), Some(&door)))
     }
 }

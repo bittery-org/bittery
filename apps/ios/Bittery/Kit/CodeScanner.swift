@@ -1,9 +1,10 @@
 @preconcurrency import AVFoundation
 import SwiftUI
 
-/// Looks for the code of a kit with the camera. Nothing of the picture is kept or sent. The camera is on only
+/// Looks for the code of a server or kit with the camera. Nothing of the picture is kept or sent. The camera is on only
 /// while this sheet is open and somebody looks at the app.
 struct CodeScanner: View {
+	var readsAddress = false
 	/// Answers whether this was what somebody looks for. If not, the camera goes on.
 	let onRead: (String) async -> Bool
 	@State private var camera = Camera.asking
@@ -20,14 +21,14 @@ struct CodeScanner: View {
 			Text(title).writing(.lead).accessibilityAddTraits(.isHeader)
 			switch camera {
 			case .refused:
-				said(.mobileCameraRefusedText)
+				said(readsAddress ? .serverScanRefused : .mobileCameraRefusedText)
 				Button {
 					if let settings = URL(string: UIApplication.openSettingsURLString) { openURL(settings) }
 					dismiss()
 				} label: { Text(.mobileOpenSettings) }
 				.bitteryButton(.normal, .wide)
 				.padding(.top, 16)
-			case .missing: said(.kitScanMissingText)
+			case .missing: said(readsAddress ? .serverScanMissing : .kitScanMissingText)
 			case .asking, .on:
 				ZStack {
 					Spinner(size: 20)
@@ -39,7 +40,8 @@ struct CodeScanner: View {
 				.clipShape(.inner)
 				.accessibilityHidden(true)
 				.padding(.top, 14)
-				said(isOther ? .kitScanOther : .kitScanText)
+				if readsAddress { said(isOther ? .serverScanOther : .serverScanText) }
+				else { said(isOther ? .kitScanOther : .kitScanText) }
 			}
 		}
 		.task { camera = await ask() }

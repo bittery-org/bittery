@@ -274,6 +274,10 @@ pub enum RuntimeRequest {
     WriteEmergencyKit {
         kit: EmergencyKit,
     },
+    /// The Server's code or an Emergency Kit. Reading a code alone never makes a connection.
+    ReadServerCode {
+        text: crate::SecretString,
+    },
     ReadEmergencyKit {
         text: crate::SecretString,
     },
@@ -397,6 +401,10 @@ pub enum RuntimeRequest {
     /// The sign that suits a new Vault with this name. Needs no Account.
     SuggestVaultIcon {
         name: String,
+    },
+    /// The person verified a replacement pairing code. This only permits trying that exact address.
+    ConfirmServerKey {
+        address: crate::SecretString,
     },
     /// Looks whether a Bittery answers at what somebody typed as its address.
     ///
@@ -1269,6 +1277,7 @@ impl RuntimeRequest {
             | Self::UsePhonePasskey { account_id, .. }
             | Self::CreatePhonePasskey { account_id, .. } => Some(account_id),
             Self::SignIn { .. }
+            | Self::ConfirmServerKey { .. }
             | Self::FindServer { .. }
             | Self::ReadSecretKeyHint { .. }
             | Self::PrepareSignup
@@ -1276,6 +1285,7 @@ impl RuntimeRequest {
             | Self::SuggestVaultIcon { .. }
             | Self::WriteEmergencyKit { .. }
             | Self::ReadEmergencyKit { .. }
+            | Self::ReadServerCode { .. }
             | Self::CompleteSignup { .. }
             | Self::SendRecoveryCode { .. }
             | Self::VerifyRecovery { .. }
@@ -2402,6 +2412,9 @@ pub enum RuntimeResponse {
     },
     EmergencyKitWritten {
         text: crate::SecretString,
+    },
+    ServerCodeRead {
+        address: Option<crate::SecretString>,
     },
     /// `None` when the text is no Emergency Kit.
     EmergencyKitRead {
@@ -3717,6 +3730,8 @@ pub enum AccountWaitingReason {
     /// The Server wants the secret part of its address, which is a new one now. Everything here stays,
     /// and a sign-in with the whole address goes on.
     ServerClosed,
+    /// No request went out. Ask for the Server code again.
+    ServerKeyMismatch,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -3824,6 +3839,8 @@ pub enum RuntimeErrorCode {
     AccessDenied,
     /// The Server answers only people who have its whole address. It looked at nothing else.
     ServerClosed,
+    /// No request went out. Ask for the Server code again.
+    ServerKeyMismatch,
     ReadOnly,
     /// The Server holds a newer key of the Vault. It changed nothing.
     VaultKeySuperseded,
@@ -3881,7 +3898,9 @@ impl RuntimeError {
     pub(crate) fn proves_nothing_was_done(&self) -> bool {
         matches!(
             self.code,
-            RuntimeErrorCode::RateLimited | RuntimeErrorCode::ServerClosed
+            RuntimeErrorCode::RateLimited
+                | RuntimeErrorCode::ServerClosed
+                | RuntimeErrorCode::ServerKeyMismatch
         )
     }
 }

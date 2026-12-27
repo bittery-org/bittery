@@ -146,7 +146,9 @@ impl Runtime {
         let mut opened = Vec::new();
         for account_id in account_ids {
             let flow = ForegroundServerFlow::open(self, account_id, &never, UNREACHABLE).await?;
-            if flow.metadata.normalized_server_url == crate::LOCAL_ORIGIN {
+            if flow.metadata.normalized_server_url == crate::LOCAL_ORIGIN
+                || flow.http.tls_pin().is_some()
+            {
                 return Err(nothing_asked());
             }
             let storage = &self.platform_storage;

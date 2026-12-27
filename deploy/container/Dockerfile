@@ -37,7 +37,7 @@ USER 10001:10001
 
 # A new database or the repair of one after a crash can take a while on a small computer.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5m --start-interval=2s --retries=3 \
-	CMD ["sh", "-c", "wget -q --spider http://127.0.0.1:${PORT:-3000}/healthz || exit 1"]
+	CMD ["sh", "-c", "if [ -n \"${BITTERY_HTTPS_URL:-}\" ]; then wget -q --no-check-certificate --spider https://127.0.0.1:${PORT:-3000}/healthz; else wget -q --spider http://127.0.0.1:${PORT:-3000}/healthz; fi"]
 
 ENTRYPOINT ["tini", "--", "start-bittery"]
 CMD []

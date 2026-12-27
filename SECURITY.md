@@ -399,6 +399,22 @@ Items can be shared via encrypted links:
 - **Log**: Whoever made the link, and whoever manages the vault, sees when it was opened or refused and why, and the email address that somebody typed for it. Refusals for the same reason within an hour are one entry with their number. The log has neither an IP address nor a browser
 - **Rate limiting**: 50 new links per user per day, unless the settings of the server say something else
 
+## Connecting to a private server
+
+Treat the entire pairing code as confidential. Obtain it from your own terminal or an administrator
+you trust. A substituted code could send you to a different server. The code includes the secret
+part of the server address and, for paired HTTPS, the SHA-256 fingerprint of the leaf public key
+(DER SubjectPublicKeyInfo). It contains no account credentials. Android, iOS and Desktop use that
+key as the trust anchor for the named endpoint. They still verify the name, certificate validity,
+key usage and TLS handshake signature. They do not consult the issuer or its revocation service
+for a pinned key. Web needs a certificate the browser trusts.
+
+A different key stops requests before any HTTP data leaves the device. Verify a planned change
+through a separate trusted channel before accepting a new code and signing in again. Without a pin
+at first setup, the operating system decides which issuers to trust. Protect the server's private
+`tls-key.der` separately from the built-in backup archive. For a terminating proxy, protect and
+rotate its key there. See [the pairing decision](docs/adr/0018-the-address-opens-the-server.md).
+
 ## Desktop App
 
 The app has two halves. The page in its window shows what you see. The process behind it, written in Rust, owns the accounts, the keys, the local database and every request to the server.

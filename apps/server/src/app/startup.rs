@@ -1,14 +1,10 @@
 use std::{
-    error::Error,
-    fs::File,
-    future::{Future, IntoFuture},
-    net::SocketAddr,
-    path::PathBuf,
-    sync::Arc,
+    error::Error, fs::File, future::Future, net::SocketAddr, path::PathBuf, sync::Arc,
     time::Duration,
 };
 
-use axum::Router;
+use crate::data_folder::https::{Https, Identity};
+use axum::{serve::ListenerExt, Router};
 use tokio::{net::TcpListener, sync::oneshot, time::timeout};
 use tracing::warn;
 
@@ -67,6 +63,7 @@ impl Own {
 pub struct ServerRuntime {
     app: Router,
     bind_address: String,
+    https: Option<Identity>,
     shutdown_grace: Duration,
     job_runner: Option<JobRunner>,
     own: Option<Own>,
@@ -117,23 +114,31 @@ impl ServerRuntime {
         }
         let (secrets, are_new) = own.folder.take_secrets()?;
         let desktop = own.folder.is_desktop();
-        let config = if desktop {
+        let mut config = if desktop {
             Config::desktop(&own.folder, &secrets)?
         } else {
             Config::from_env_and_folder(&own.folder, &secrets)?
         };
+        let https = Identity::start(&own.folder, &mut config.server)?;
         let address = door::whole_address(&config.server);
         let is_only_here = config.server.web_app_url == ADDRESS_ON_THIS_COMPUTER;
         // A secret of the environment is known already, and a host may keep this log for long.
+        let pairing = config.server.tls_spki_sha256.is_some();
         let shows_address = !desktop && are_new && config.server.door.opens(&secrets.door_key);
-        let runtime = Self::start(config, own.postgres.is_some().then_some(&own.folder)).await?;
+        let mut runtime =
+            Self::start(config, own.postgres.is_some().then_some(&own.folder)).await?;
+        runtime.https = https;
         // Only once. Whoever reads the log later needs the command, and so the right to give it.
-        if shows_address {
+        if pairing {
+            println!(
+                "For a private pairing link and QR code, run bittery address in the container."
+            );
+        } else if shows_address {
             println!("\nBittery is ready. Open this address. Its last part is secret:\n\n    {address}\n");
             println!("It is shown again by: bittery address\n");
         }
         if is_only_here {
-            println!("Bittery answers only on this computer until WEB_APP_URL names its address for other devices.");
+            println!("Bittery answers only on this computer until you set BITTERY_HTTPS_URL for direct access or WEB_APP_URL behind a proxy.");
         }
         Ok((runtime, address))
     }
@@ -175,6 +180,7 @@ impl ServerRuntime {
         Ok(Self {
             app,
             bind_address,
+            https: None,
             shutdown_grace: SHUTDOWN_GRACE,
             job_runner: Some(job_runner),
             own: None,
@@ -213,14 +219,30 @@ impl ServerRuntime {
         let result = {
             let app = self.app();
             let (http_shutdown_tx, http_shutdown_rx) = oneshot::channel();
-            let server = axum::serve(
-                listener,
-                app.into_make_service_with_connect_info::<SocketAddr>(),
-            )
-            .with_graceful_shutdown(async move {
+            let shutdown = async move {
                 let _ = http_shutdown_rx.await;
-            })
-            .into_future();
+            };
+            let service = app.into_make_service_with_connect_info::<SocketAddr>();
+            let https = self.https.take();
+            let server = async move {
+                match https {
+                    Some(identity) => {
+                        let socket =
+                            Https::new(listener, identity).map_err(std::io::Error::other)?;
+                        let socket = socket.tap_io(|stream| {
+                            let _ = stream.get_ref().0.set_nodelay(true);
+                        });
+                        axum::serve(socket, service)
+                            .with_graceful_shutdown(shutdown)
+                            .await
+                    }
+                    None => {
+                        axum::serve(listener, service)
+                            .with_graceful_shutdown(shutdown)
+                            .await
+                    }
+                }
+            };
             tokio::pin!(server);
 
             let (ended, still_serves) = tokio::select! {
@@ -330,6 +352,7 @@ mod tests {
         let runtime = ServerRuntime {
             app: Router::new().route("/", get(|| async { "OK" })),
             bind_address: listener.local_addr().unwrap().to_string(),
+            https: None,
             shutdown_grace: Duration::from_secs(1),
             job_runner: Some(job_runner),
             own: None,
@@ -375,6 +398,7 @@ mod tests {
                 }),
             ),
             bind_address: address.to_string(),
+            https: None,
             shutdown_grace: Duration::from_millis(20),
             job_runner: Some(job_runner),
             own: None,

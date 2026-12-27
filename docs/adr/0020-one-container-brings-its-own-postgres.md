@@ -28,7 +28,26 @@ PostgreSQL 18 itself, as a second process beside it, and keeps everything in one
 - **A restore can end anywhere and goes on.** It lies ready in the folder until it is done. The database notes in the
   same transaction which restore it is from, and it is asked only after that transaction has come to its end. Backups,
   restores and updates wait for each other.
-- **The container speaks HTTP.** HTTPS belongs to a reverse proxy or to Tailscale, and the guide shows both.
+- **The container speaks HTTP behind a proxy or HTTPS directly.** The operator publishes the port.
+
+## HTTPS for paired devices
+
+Setting `BITTERY_HTTPS_URL` names the reachable origin and enables HTTPS on the existing listener.
+A container cannot infer the host's LAN address. The Server opens no extra port and needs no hosted
+DNS, VPN, relay or provider account. The trusted terminal prints the first code with `bittery address`.
+The in-process Desktop Server stays local until a person can explicitly enable access from other devices.
+
+The Server creates a private key under the data folder lock, writes it atomically as `tls-key.der`
+(owner only on Unix), and refuses a damaged key. It issues a fresh certificate at startup and renews
+it with the same key after 180 days. A changed hostname gets a new certificate for that name.
+The operator must protect the key with a stopped-volume backup or separately. Current backup archives
+omit it. Automated backup and recovery belong to #217. Loss requires re-pairing as in ADR 0018.
+
+TLS passthrough keeps the Server's key. When a reverse proxy ends TLS, `WEB_APP_URL` keeps the HTTP
+backend. The operator can supply `BITTERY_TLS_SPKI_SHA256` from the proxy certificate to pin that
+endpoint. We never probe the network to learn a key. Web requires browser trust independently.
+
+## Measurements and trade-offs
 
 **What was measured** (27 December 2026, arm64). With PostgreSQL 18.7 all 573 tests of the Server pass. Five times all
 processes were killed while four connections wrote, and none of 8,000 confirmed writes was lost. One image is a download

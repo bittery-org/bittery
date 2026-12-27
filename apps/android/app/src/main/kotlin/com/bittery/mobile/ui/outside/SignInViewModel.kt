@@ -23,7 +23,6 @@ import com.bittery.mobile.platform.LocalNetwork
 import com.bittery.mobile.ui.components.Secret
 import com.bittery.mobile.ui.kit.KeyEntry
 import com.bittery.mobile.ui.kit.PrintedKey
-import com.bittery.mobile.ui.kit.kitIn
 import com.bittery.mobile.ui.sharing.EMAIL
 import com.bittery.mobile.ui.text
 import java.net.URI
@@ -48,6 +47,8 @@ data class SignIn(
 	/** The way to the Server is not encrypted, and the person has to agree. */
 	val needsConsent: Boolean = false,
 	val allowsPlainHttp: Boolean = false,
+	val needsKeyConfirmation: Boolean = false,
+	val confirmsKey: Boolean = false,
 	/** The Server is in the network of the person, and Android asks before the app may reach it. */
 	val asksForLocalNetwork: Boolean = false,
 	/** The answer was no. Only the settings of Android change that. */
@@ -78,8 +79,9 @@ class SignInViewModel(
 ) : ViewModel() {
 	val address = TextFieldState(known?.serverUrl?.removePrefix("https://").orEmpty())
 
-	/** From a kit: what the field shows, and the whole address behind it. */
-	private var fromKit: Pair<String, String>? = null
+	/** From a code or kit: what the field shows, and the whole address behind it. */
+	private var fromCode: Pair<String, String>? = null
+	private var replacement: String? = null
 	val email = TextFieldState(known?.email.orEmpty())
 
 	private val state = MutableStateFlow(SignIn())
@@ -98,9 +100,11 @@ class SignInViewModel(
 				.collect { state.update { it.copy(problem = null) } }
 		}
 		viewModelScope.launch {
-			snapshotFlow { address.text }.drop(1).collect { state.update { it.copy(needsConsent = false, allowsPlainHttp = false, isLocalNetworkRefused = false) } }
+			snapshotFlow { address.text }.drop(1).collect { state.update { it.copy(needsConsent = false, allowsPlainHttp = false, isLocalNetworkRefused = false, needsKeyConfirmation = false, confirmsKey = false) } }
 		}
 	}
+
+	fun confirmKey(confirmed: Boolean) = state.update { it.copy(confirmsKey = confirmed) }
 
 	fun allowPlainHttp(isAllowed: Boolean) = state.update { it.copy(allowsPlainHttp = isAllowed) }
 
@@ -128,12 +132,14 @@ class SignInViewModel(
 		}
 	}
 
-	/** The kit has the whole address. Its keys come later, and nothing of them is kept here. */
+	/** Only the address comes back from Core, even for an Emergency Kit. */
 	suspend fun readAddress(text: String): Boolean {
-		val kit = core.kitIn(text) ?: return false
-		val name = nameOfServer(kit.serverUrl)
-		val shown = if (kit.serverUrl.startsWith("http://")) "http://$name" else name
-		fromKit = shown to kit.serverUrl
+		val server = (core.answer(RuntimeRequest.ReadServerCode(text)) as? RuntimeResponse.ServerCodeRead)?.address ?: return false
+		val name = nameOfServer(server)
+		val shown = if (server.startsWith("http://")) "http://$name" else name
+		replacement = null
+		state.update { it.copy(needsKeyConfirmation = false, confirmsKey = false) }
+		fromCode = shown to server
 		address.setTextAndPlaceCursorAtEnd(shown)
 		return true
 	}
@@ -143,7 +149,7 @@ class SignInViewModel(
 		if (text == null || !readAddress(text)) refuse(R.string.kit_read_no_kit)
 	}
 
-	private fun writtenAddress() = address.text.toString().let { written -> fromKit?.takeIf { it.first == written }?.second ?: written }
+	private fun writtenAddress() = address.text.toString().let { written -> fromCode?.takeIf { it.first == written }?.second ?: written }
 
 	/** For somebody who has the kit, but not the password. */
 	fun forgotten() = state.value.let { Forgotten(it.serverUrl.orEmpty(), writtenEmail(), it.allowsPlainHttp, it.sendsMail) }
@@ -152,7 +158,10 @@ class SignInViewModel(
 
 	private fun findServer() = work {
 		if (localNetwork.isClosedFor(writtenAddress())) return@work state.update { it.copy(asksForLocalNetwork = true) }
-		val request = RuntimeRequest.FindServer(writtenAddress(), state.value.allowsPlainHttp)
+		val target = writtenAddress()
+		val request = if (state.value.needsKeyConfirmation && state.value.confirmsKey && replacement == target) {
+			RuntimeRequest.ConfirmServerKey(target)
+		} else RuntimeRequest.FindServer(target, state.value.allowsPlainHttp)
 		when (val answer = core.request(request)) {
 			is RuntimeOutcome.Failed -> refuse(answer.value.code.text)
 			is RuntimeOutcome.Succeeded ->
@@ -170,6 +179,10 @@ class SignInViewModel(
 								else -> R.string.closed_part_missing
 							},
 						)
+					ServerSearch.KeyChanged -> {
+						replacement = target
+						state.update { it.copy(needsKeyConfirmation = true, confirmsKey = false) }
+					}
 					ServerSearch.NotEncrypted -> state.update { it.copy(needsConsent = true) }
 					ServerSearch.NoBittery -> refuse(R.string.server_step_nobody)
 					ServerSearch.Silent -> refuse(R.string.mobile_server_silent)

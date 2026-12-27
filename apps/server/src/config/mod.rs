@@ -95,6 +95,10 @@ pub struct ServerConfig {
     /// The Web app with its headers, if this Server serves it as well.
     pub(crate) web_dir: Option<PathBuf>,
     pub(crate) door: DoorKey,
+    /// Only the one container can serve TLS. Other deployments already have a proxy.
+    pub(crate) direct_https: bool,
+    /// Fingerprint of the key presented to a paired device, whether here or at a proxy.
+    pub(crate) tls_spki_sha256: Option<String>,
     pub request_timeout: Duration,
     /// How much the files of one person can have together.
     pub file_limit_megabytes: u32,
@@ -165,7 +169,13 @@ impl Config {
     }
 
     pub fn from_env() -> Result<Self, ConfigError> {
-        Self::from_lookup(|name| std::env::var(name).ok())
+        let config = Self::from_lookup(|name| std::env::var(name).ok())?;
+        if config.server.direct_https {
+            return Err(ConfigError::new(
+                "BITTERY_HTTPS_URL needs a persistent BITTERY_DATA_DIR",
+            ));
+        }
+        Ok(config)
     }
 
     /// Whatever the environment leaves open comes from the data folder.
@@ -231,11 +241,53 @@ impl Config {
             DEFAULT_DATABASE_ACQUIRE_TIMEOUT_SECONDS,
         )?;
 
-        let web_app_url = optional(&mut lookup, "WEB_APP_URL").ok_or_else(|| {
+        let direct = optional(&mut lookup, "BITTERY_HTTPS_URL");
+        let direct_https = direct.is_some();
+        let web_app_url = direct.or_else(|| optional(&mut lookup, "WEB_APP_URL")).ok_or_else(|| {
             ConfigError::new(
                 "WEB_APP_URL is required. It is the address people open in the browser, for example https://bittery.example.com",
             )
         })?;
+        let tls_spki_sha256 = optional(&mut lookup, "BITTERY_TLS_SPKI_SHA256");
+        if direct_https || tls_spki_sha256.is_some() {
+            let valid = url::Url::parse(&web_app_url).is_ok_and(|url| {
+                url.scheme() == "https"
+                    && url.username().is_empty()
+                    && url.password().is_none()
+                    && url.query().is_none()
+                    && url.fragment().is_none()
+                    && url.path() == "/"
+                    && url.port() != Some(0)
+                    && url.host().is_some_and(|host| match host {
+                        url::Host::Ipv4(ip) => !ip.is_unspecified() && !ip.is_loopback(),
+                        url::Host::Ipv6(ip) => {
+                            let ip = std::net::IpAddr::V6(ip).to_canonical();
+                            !ip.is_unspecified() && !ip.is_loopback()
+                        }
+                        url::Host::Domain(name) => {
+                            let name = name.trim_end_matches('.');
+                            !name.is_empty()
+                                && name != "localhost"
+                                && !name.ends_with(".localhost")
+                                && !name.contains('*')
+                        }
+                    })
+            });
+            if direct_https && (!valid || tls_spki_sha256.is_some()) {
+                return Err(ConfigError::new("BITTERY_HTTPS_URL needs a reachable HTTPS origin such as https://192.168.1.20:3000 and no proxy fingerprint"));
+            }
+            if !valid
+                || tls_spki_sha256.as_ref().is_some_and(|value| {
+                    value.len() != 64 || !value.bytes().all(|c| c.is_ascii_hexdigit())
+                })
+            {
+                return Err(invalid(
+                    "BITTERY_TLS_SPKI_SHA256",
+                    "64 hexadecimal digits and a reachable HTTPS WEB_APP_URL",
+                ));
+            }
+        }
+        let tls_spki_sha256 = tls_spki_sha256.map(|pin| pin.to_ascii_lowercase());
         let jwt_secret = required_secret(&mut lookup, "JWT_SECRET")?;
         let s3_values = [
             optional(&mut lookup, "BITTERY_STORAGE_ENDPOINT"),
@@ -320,6 +372,9 @@ impl Config {
                     .as_deref()
                 {
                     None | Some("none") => TrustProxyMode::None,
+                    Some(_) if direct_https => {
+                        return Err(invalid("TRUST_PROXY_MODE", "none for direct HTTPS"))
+                    }
                     Some("cloudflare") => TrustProxyMode::Cloudflare,
                     Some("forwarded") | Some("proxy") => TrustProxyMode::Forwarded,
                     Some(_) => {
@@ -333,6 +388,8 @@ impl Config {
                 web_app_url,
                 web_dir: optional(&mut lookup, "BITTERY_WEB_DIR").map(PathBuf::from),
                 door: door_key(&mut lookup, production)?,
+                direct_https,
+                tls_spki_sha256,
                 request_timeout: positive_seconds(
                     optional(&mut lookup, "REQUEST_TIMEOUT_SECONDS"),
                     "REQUEST_TIMEOUT_SECONDS",
@@ -596,6 +653,63 @@ mod tests {
             ("WEB_APP_URL", "https://bittery.test"),
             ("BITTERY_DOOR_KEY", "k7qm-x2pd-9rtw-h4vz-c3nb"),
         ]
+    }
+
+    #[test]
+    fn only_a_whole_public_key_digest_and_https_make_a_pinned_device_link() {
+        let digest = "AB".repeat(32);
+        let mut values = required_values();
+        let ordinary = parse(&values).unwrap();
+        let address = crate::domains::door::whole_address(&ordinary.server);
+        assert_eq!(
+            crate::domains::door::device_address(&ordinary.server),
+            address
+        );
+        values.push(("BITTERY_TLS_SPKI_SHA256", &digest));
+        let pinned = parse(&values).unwrap();
+        assert_eq!(
+            crate::domains::door::device_address(&pinned.server),
+            format!("{address}?pin={}", digest.to_lowercase())
+        );
+        assert_eq!(crate::domains::door::whole_address(&pinned.server), address);
+        for bad in ["abcd", &"G".repeat(64), &"1".repeat(65)] {
+            let mut values = required_values();
+            values.push(("BITTERY_TLS_SPKI_SHA256", bad));
+            assert!(parse(&values).is_err());
+        }
+        values.push(("WEB_APP_URL", "http://bittery.test"));
+        assert!(parse(&values).is_err());
+    }
+
+    #[test]
+    fn direct_https_needs_one_reachable_origin_and_uses_the_peer_address() {
+        for bad in [
+            "http://home.test",
+            "https://localhost.",
+            "https://local.localhost",
+            "https://127.0.0.1",
+            "https://[::1]",
+            "https://[::ffff:127.0.0.1]",
+            "https://0.0.0.0",
+            "https://home.test:0",
+            "https://home.test/open#secret",
+            "https://person@home.test",
+            "https://home.test?other",
+            "https://*.test",
+        ] {
+            let mut values = required_values();
+            values.push(("BITTERY_HTTPS_URL", bad));
+            assert!(parse(&values).is_err(), "{bad}");
+        }
+        let mut values = required_values();
+        values.push(("BITTERY_HTTPS_URL", "https://192.168.1.20:3000"));
+        assert!(parse(&values).unwrap().server.direct_https);
+        values.push(("TRUST_PROXY_MODE", "forwarded"));
+        assert!(parse(&values).is_err());
+        values.pop();
+        let fingerprint = "ab".repeat(32);
+        values.push(("BITTERY_TLS_SPKI_SHA256", &fingerprint));
+        assert!(parse(&values).is_err());
     }
 
     #[test]

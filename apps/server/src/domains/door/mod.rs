@@ -125,6 +125,16 @@ pub(crate) fn whole_address(server: &ServerConfig) -> String {
     format!("{base}/open#{}", server.door.shown())
 }
 
+/// The trusted terminal and the admin page can pair devices. Invitations have their own suffix.
+pub(crate) fn device_address(server: &ServerConfig) -> String {
+    let mut address = whole_address(server);
+    if let Some(pin) = &server.tls_spki_sha256 {
+        address.push_str("?pin=");
+        address.push_str(pin);
+    }
+    address
+}
+
 /// Who may come in without the secret.
 enum Outside {
     Everybody,

@@ -528,6 +528,7 @@ export interface RuntimeClient {
 	writeEmergencyKit(kit: EmergencyKit): Promise<string>;
 	/** What a camera or a file found, or `null` when that is no Emergency Kit. */
 	readEmergencyKit(text: string): Promise<EmergencyKit | null>;
+	readServerCode(text: string): Promise<string | null>;
 	/** Works without an Account. The strength follows from how the password was made. */
 	makePassword(recipe: PasswordRecipe): Promise<NewPassword>;
 	readDeviceSessions(
@@ -560,6 +561,10 @@ export interface RuntimeClient {
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeTeamUpdated>;
 	/** Whether a Bittery answers at what somebody typed. What it finds goes to every other request. */
+	confirmServerKey(
+		address: string,
+		options?: RuntimeCallOptions,
+	): Promise<RuntimeServerSearch>;
 	findServer(
 		input: AskFor<"findServer">,
 		options?: RuntimeCallOptions,
@@ -1398,6 +1403,14 @@ export function createRuntimeClient(
 			);
 			return { teamId };
 		},
+		confirmServerKey: async (address, options) =>
+			(
+				await call(
+					{ type: "confirmServerKey", address },
+					"serverSearched",
+					options,
+				)
+			).answer,
 		findServer: async (input, options) =>
 			(await call({ type: "findServer", ...input }, "serverSearched", options))
 				.answer,
@@ -1569,6 +1582,14 @@ export function createRuntimeClient(
 				undefined,
 			);
 			return text;
+		},
+		async readServerCode(text) {
+			const { address } = await call(
+				{ type: "readServerCode", text },
+				"serverCodeRead",
+				undefined,
+			);
+			return address ?? null;
 		},
 		async readEmergencyKit(text) {
 			const { kit } = await call(

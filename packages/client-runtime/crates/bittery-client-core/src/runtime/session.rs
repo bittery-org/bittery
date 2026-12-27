@@ -295,6 +295,10 @@ pub(super) struct Access {
     sign_in: Lifetime,
     /// What waits for the next request of a signup, a recovery or a new key.
     pub(super) setup: Option<AccountSetup>,
+    /// Only the exact address that prompted the question can be approved.
+    pub(super) pending_address: Option<crate::SecretString>,
+    /// A replacement key approved for one sign-in. Cleared on Lock and never used by existing Sessions.
+    pub(super) approved_address: Option<crate::SecretString>,
     /// What waits for the answer of the desktop app.
     pub(super) asked_accounts: Option<super::account_handover::AskedAccounts>,
     /// The person was here a moment ago.
@@ -345,6 +349,8 @@ impl Access {
 
     pub(super) fn end_sign_ins(&mut self) -> Ended {
         self.setup = None;
+        self.pending_address = None;
+        self.approved_address = None;
         self.asked_accounts = None;
         self.sign_in.end()
     }

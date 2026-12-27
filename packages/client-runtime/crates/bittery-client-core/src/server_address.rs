@@ -18,31 +18,66 @@ const ALPHABET: &[u8] = b"23456789abcdefghjkmnpqrstuvwxyz";
 const LENGTH: usize = 20;
 const PICTURES: &[u8] = b"bittery-door-pictures-v1";
 
-/// Twenty signs without hyphens, in lower case.
+/// SHA-256 of the DER SubjectPublicKeyInfo of the leaf certificate.
+pub type TlsPin = [u8; 32];
+
+/// Keep the fragment together in Account storage. Only the twenty signs open the door.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(transparent)]
-pub(crate) struct DoorSecret(SecretString);
+#[serde(try_from = "SecretString", into = "SecretString")]
+pub(crate) struct DoorSecret {
+    secret: SecretString,
+    pub(crate) pin: Option<TlsPin>,
+}
+
+impl TryFrom<SecretString> for DoorSecret {
+    type Error = &'static str;
+
+    fn try_from(value: SecretString) -> Result<Self, Self::Error> {
+        Self::parse(&value).ok_or("invalid Server address fragment")
+    }
+}
+
+impl From<DoorSecret> for SecretString {
+    fn from(door: DoorSecret) -> Self {
+        match door.pin {
+            Some(pin) => format!("{}?pin={}", &*door.secret, hex::encode(pin)).into(),
+            None => door.secret,
+        }
+    }
+}
 
 impl DoorSecret {
     pub(crate) fn parse(text: &str) -> Option<Self> {
+        let (text, pin) = match text.split_once('?') {
+            Some((secret, options)) => {
+                let key = options.strip_prefix("pin=")?;
+                let mut pin = [0; 32];
+                hex::decode_to_slice(key, &mut pin).ok()?;
+                (secret, Some(pin))
+            }
+            None => (text, None),
+        };
         let signs = text.trim().bytes().filter(|byte| *byte != b'-');
         let signs: Vec<u8> = signs.map(|byte| byte.to_ascii_lowercase()).collect();
         let is_secret = signs.len() == LENGTH && signs.iter().all(|it| ALPHABET.contains(it));
         let secret = String::from_utf8(signs).ok().filter(|_| is_secret)?;
-        Some(Self(secret.into()))
+        Some(Self {
+            secret: secret.into(),
+            pin,
+        })
     }
 
     /// As people see it and as a request carries it: `k7qm-x2pd-9rtw-h4vz-c3nb`.
     pub(crate) fn shown(&self) -> String {
         let groups: Vec<_> = (0..LENGTH)
             .step_by(4)
-            .map(|at| &self.0[at..at + 4])
+            .map(|at| &self.secret[at..at + 4])
             .collect();
         groups.join("-")
     }
 
     fn picture_key(&self) -> String {
-        let mut key = Hmac::<Sha256>::new_from_slice(self.0.as_bytes())
+        let mut key = Hmac::<Sha256>::new_from_slice(self.secret.as_bytes())
             .expect("HMAC takes a key of any length");
         key.update(PICTURES);
         hex::encode(key.finalize().into_bytes())
@@ -50,41 +85,75 @@ impl DoorSecret {
 }
 
 /// What somebody typed or pasted, taken apart.
-pub(crate) struct ServerAddress {
-    pub(crate) url: Url,
+pub struct ServerAddress {
+    pub url: Url,
     pub(crate) door: Option<DoorSecret>,
 }
 
 impl ServerAddress {
     /// Also reads the link of an Invitation, whose token stands behind the secret.
-    pub(crate) fn parse(text: &str, insecure_confirmed: bool) -> Result<Self, RuntimeError> {
+    pub fn parse(text: &str, insecure_confirmed: bool) -> Result<Self, RuntimeError> {
         let (place, behind) = text.trim().split_once('#').unwrap_or((text, ""));
         let mut url = normalize_server_url(place, insecure_confirmed)?;
         if let Some(prefix) = url.path().strip_suffix(PAGE).map(str::to_owned) {
             url.set_path(if prefix.is_empty() { "/" } else { &prefix });
         }
         let door = DoorSecret::parse(behind.split('/').next().unwrap_or_default());
+        // Never reinterpret a damaged pairing link as an ordinary, system-trusted address.
+        if behind.contains('?')
+            && (url.scheme() != "https"
+                || door.as_ref().and_then(|it| it.pin).is_none()
+                || behind.contains('/'))
+        {
+            return Err(RuntimeError::new(
+                crate::RuntimeErrorCode::AuthenticationUnavailable,
+                "invalid Server key or address",
+            ));
+        }
         Ok(Self { url, door })
+    }
+
+    pub fn whole(&self) -> String {
+        whole_address(self.url.as_str(), self.door.as_ref())
+    }
+
+    pub fn header(&self) -> Option<(&'static str, SecretString)> {
+        self.door
+            .as_ref()
+            .map(|door| (DOOR_HEADER, door.shown().into()))
+    }
+
+    pub fn tls_pin(&self) -> Option<TlsPin> {
+        self.door.as_ref()?.pin
     }
 }
 
-/// The name and the value of the header that opens a Server.
-pub type DoorHeader = (&'static str, SecretString);
-
-/// For a host that asks a Server before there is an Account: where it is, and what opens it.
-pub fn server_and_door(
-    text: &str,
-    insecure_confirmed: bool,
-) -> Result<(Url, Option<DoorHeader>), RuntimeError> {
-    let ServerAddress { url, door } = ServerAddress::parse(text, insecure_confirmed)?;
-    Ok((url, door.map(|door| (DOOR_HEADER, door.shown().into()))))
+/// Only the address leaves this step, even when the code was on an Emergency Kit.
+pub(crate) fn read_code(text: &str) -> Option<SecretString> {
+    let text = text.trim();
+    if let Some(kit) = crate::emergency_kit::read(text) {
+        return Some(kit.server_url.into());
+    }
+    if text.len() > 2048 || !text.starts_with("https://") || !text.contains("/open#") {
+        return None;
+    }
+    let address = ServerAddress::parse(text, false).ok()?;
+    address.door.as_ref()?;
+    Some(address.whole().into())
 }
 
 /// The two halves put together again, or only the first one when this Device knows no secret.
 pub(crate) fn whole_address(server_url: &str, door: Option<&DoorSecret>) -> String {
     let base = server_url.trim_end_matches('/');
     match door {
-        Some(door) => format!("{base}{PAGE}#{}", door.shown()),
+        Some(door) => {
+            let mut address = format!("{base}{PAGE}#{}", door.shown());
+            if let Some(pin) = door.pin {
+                address.push_str("?pin=");
+                address.push_str(&hex::encode(pin));
+            }
+            address
+        }
         None => base.to_owned(),
     }
 }
@@ -94,20 +163,23 @@ pub(crate) fn picture_key(door: Option<&DoorSecret>) -> Option<String> {
     door.map(DoorSecret::picture_key)
 }
 
+pub(crate) fn is_picture(url: &Url, server_url: &str) -> bool {
+    let server = server_url.trim_end_matches('/');
+    ["/cdn/", "/favicon/"]
+        .iter()
+        .any(|path| url.as_str().starts_with(&format!("{server}{path}")))
+}
+
 /// Adds the key to a picture that comes from this Server, and to no address of anybody else. The storage
 /// may stand below the same name, so the path counts as well.
 pub(crate) fn open_picture(picture: &mut Option<String>, server_url: &str, key: Option<&str>) {
     let Some((address, key)) = picture.as_mut().zip(key) else {
         return;
     };
-    let server = server_url.trim_end_matches('/');
     let Ok(mut url) = Url::parse(address) else {
         return;
     };
-    let is_picture = ["/cdn/", "/favicon/"]
-        .iter()
-        .any(|path| url.as_str().starts_with(&format!("{server}{path}")));
-    if is_picture && url.query_pairs().all(|(name, _)| name != "k") {
+    if is_picture(&url, server_url) && url.query_pairs().all(|(name, _)| name != "k") {
         url.query_pairs_mut().append_pair("k", key);
         *address = url.into();
     }

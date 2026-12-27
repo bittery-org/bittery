@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>NSCameraUsageDescription</key>
-	<string>Bittery reads the code on your Emergency Kit.</string>
+	<string>Bittery scans the code for your server or Emergency Kit.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Bittery opens your items.</string>
 </dict>

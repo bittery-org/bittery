@@ -10,7 +10,7 @@ Someone who knows only your domain can’t reach the sign-in page. They need the
 https://bittery.example.com/open#k7qm-x2pd-9rtw-h4vz-c3nb
 ```
 
-Open your own address once in a browser. The browser remembers it with a cookie. The desktop app, browser extension, and mobile apps also need the full address. The extension can get it from the desktop app.
+In a browser that trusts your server, open the full address once. The browser remembers it with a cookie. For [direct connections](/docs/self-hosting/one-container), start in Desktop or the mobile app. The pairing code includes a public key fingerprint after `?pin=`. Get it from the server terminal or reveal the address under **Administration → Who gets in?** in a trusted browser. A code from a stranger could direct you to their server. The code contains no account Secret Key, session or private key.
 
 ## Find and share the address
 

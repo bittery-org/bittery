@@ -14,7 +14,7 @@ pub(super) enum Reaction {
     /// The Server work of this Account rests until somebody signs in. Everything local goes on.
     SignIn,
     /// The same until somebody signs in with the whole address. Nothing of the Account is given up.
-    NeedsAddress,
+    NeedsAddress(AccountWaitingReason),
     /// This Device must not keep anything of the Account.
     GiveUp(AccountWaitingReason),
 }
@@ -33,7 +33,7 @@ pub(super) enum About {
 pub(super) fn end_of_session(failure: &Failure) -> Option<AccountWaitingReason> {
     match react(failure, About::Everything) {
         Reaction::SignIn => Some(AccountWaitingReason::ReauthenticationRequired),
-        Reaction::NeedsAddress => Some(AccountWaitingReason::ServerClosed),
+        Reaction::NeedsAddress(reason) => Some(reason),
         Reaction::GiveUp(reason) => Some(reason),
         _ => None,
     }
@@ -43,9 +43,9 @@ pub(super) fn end_of_session(failure: &Failure) -> Option<AccountWaitingReason> 
 /// cannot delete anything by accident.
 pub(super) fn leaves_nothing_here(reason: AccountWaitingReason) -> bool {
     match reason {
-        AccountWaitingReason::ReauthenticationRequired | AccountWaitingReason::ServerClosed => {
-            false
-        }
+        AccountWaitingReason::ReauthenticationRequired
+        | AccountWaitingReason::ServerClosed
+        | AccountWaitingReason::ServerKeyMismatch => false,
         AccountWaitingReason::DeviceSignedOut
         | AccountWaitingReason::RemovedFromTeam
         | AccountWaitingReason::AccountDeleted => true,
@@ -54,6 +54,9 @@ pub(super) fn leaves_nothing_here(reason: AccountWaitingReason) -> bool {
 
 pub(super) fn react(failure: &Failure, about: About) -> Reaction {
     let (status, code) = match failure {
+        Failure::Local(error) if error.code == crate::RuntimeErrorCode::ServerKeyMismatch => {
+            return Reaction::NeedsAddress(AccountWaitingReason::ServerKeyMismatch);
+        }
         Failure::Refused { status, code } => (*status, code),
         Failure::TooLarge if matches!(about, About::Item | About::Changes) => {
             return Reaction::Refetch
@@ -63,7 +66,7 @@ pub(super) fn react(failure: &Failure, about: About) -> Reaction {
         }
     };
     if *code == ErrorCode::ServerClosed {
-        return Reaction::NeedsAddress;
+        return Reaction::NeedsAddress(AccountWaitingReason::ServerClosed);
     }
     match (status, about) {
         (401, _) => match code {
@@ -147,7 +150,10 @@ mod tests {
     fn a_closed_server_rejects_no_change_and_gives_nothing_up() {
         for about in EVERYTHING {
             let closed = refused(403, ErrorCode::ServerClosed);
-            assert_eq!(react(&closed, about), Reaction::NeedsAddress);
+            assert_eq!(
+                react(&closed, about),
+                Reaction::NeedsAddress(AccountWaitingReason::ServerClosed)
+            );
         }
         for (reason, gives_up) in [
             (AccountWaitingReason::ReauthenticationRequired, false),

@@ -266,7 +266,7 @@ use crate::{
         AccountState, OperationRecord, Replica, ReplicaPersistence, SerializedReplicaExecutor,
         SerializedReplicaPersistence,
     },
-    server_address::{open_picture, picture_key, whole_address, ServerAddress},
+    server_address::{open_picture, picture_key, ServerAddress, TlsPin},
     AccountAccessState, AccountDisplayIdentity, AccountId, AccountWaitingReason, ItemProjection,
     ItemProjectionStatus, ObservationRequest, ObservationSink, OfflineStatus, RequestCancellation,
     RuntimeError, RuntimeErrorCode, RuntimeProjection, RuntimeRequest, RuntimeResponse,
@@ -436,36 +436,70 @@ impl Runtime {
     }
 
     fn known_address_in(&self, access: &session::Access, address: &str) -> String {
-        let is_whole = |it: &ServerAddress| it.door.is_some();
-        let Some(typed) = ServerAddress::parse(address, true)
-            .ok()
-            .filter(|it| !is_whole(it))
-        else {
+        let Ok(mut typed) = ServerAddress::parse(address, true) else {
             return address.to_owned();
         };
+        if typed.tls_pin().is_some() {
+            return address.to_owned();
+        }
         let url = typed.url.as_str().trim_end_matches('/');
-        let mut accounts = access.accounts.values();
-        let door = accounts.find_map(|account| {
-            let server = account.identity.as_ref()?.server_url.as_str();
-            account.door.as_ref().filter(|_| server == url)
-        });
-        door.map_or_else(|| address.to_owned(), |door| whole_address(url, Some(door)))
-    }
-
-    /// The address of a picture as a request without a header can load it, when it comes from the Server
-    /// of an Account on this Device. For hosts that load pictures themselves.
-    pub fn picture_address(&self, address: String) -> String {
-        let access = self.access();
-        let mut picture = Some(address);
-        for identity in access
+        let known = access
             .accounts
             .values()
-            .filter_map(|it| it.identity.as_ref())
-        {
-            let key = identity.picture_key.as_deref();
-            open_picture(&mut picture, &identity.server_url, key);
+            .filter_map(|account| {
+                let server = &account.identity.as_ref()?.server_url;
+                account.door.as_ref().filter(|_| server == url)
+            })
+            .max_by_key(|door| door.pin.is_some());
+        // A pasted address can change the door. Omitting the pin cannot turn off a previous scan.
+        match (typed.door.as_mut(), known) {
+            (Some(door), Some(known)) => door.pin = known.pin,
+            (None, Some(known)) => typed.door = Some(known.clone()),
+            (_, None) => return address.to_owned(),
         }
-        picture.unwrap_or_default()
+        typed.whole()
+    }
+
+    /// Accounts can be paired again one at a time. While they disagree, never guess which
+    /// key to use for a request without an Account. Existing Sessions keep their own keys.
+    fn server_pin(
+        access: &session::Access,
+        url: &url::Url,
+    ) -> Result<Option<TlsPin>, RuntimeError> {
+        let origin = url.origin();
+        let mut pins = access.accounts.values().filter_map(|account| {
+            let pin = account.door.as_ref()?.pin?;
+            let server = url::Url::parse(&account.identity.as_ref()?.server_url).ok()?;
+            (server.origin() == origin).then_some(pin)
+        });
+        let first = pins.next();
+        if pins.any(|pin| Some(pin) != first) {
+            return Err(RuntimeError::new(
+                RuntimeErrorCode::ServerKeyMismatch,
+                "pair again to choose the Server key",
+            ));
+        }
+        Ok(first)
+    }
+
+    /// Keep a picture and its trust decision together even if the Account signs out meanwhile.
+    /// Hosts can only read pictures from an Account's Server through this interface.
+    pub fn server_picture(&self, address: String) -> Option<(String, Option<TlsPin>)> {
+        let access = self.access();
+        let url = url::Url::parse(&address).ok()?;
+        let pin = Self::server_pin(&access, &url).ok()?;
+        let identity = access
+            .accounts
+            .values()
+            .filter_map(|a| a.identity.as_ref())
+            .find(|it| crate::server_address::is_picture(&url, &it.server_url))?;
+        let mut picture = Some(address);
+        open_picture(
+            &mut picture,
+            &identity.server_url,
+            identity.picture_key.as_deref(),
+        );
+        Some((picture?, pin))
     }
 
     /// What does not depend on the next Lock, and what only this Device takes part in.
@@ -484,11 +518,14 @@ impl Runtime {
         }
         let cancelled = || cancellation.clone();
         let outcome = match request {
+            Request::ConfirmServerKey { address } => {
+                self.find_server(&address, false, true, cancelled()).await
+            }
             Request::FindServer {
                 address,
                 insecure_transport_confirmed,
             } => {
-                self.find_server(&address, insecure_transport_confirmed, cancelled())
+                self.find_server(&address, insecure_transport_confirmed, false, cancelled())
                     .await
             }
             Request::ReadSecretKeyHint {
@@ -591,6 +628,9 @@ impl Runtime {
                 }),
                 None => Err(RuntimeError::invariant("this is no Emergency Kit")),
             },
+            Request::ReadServerCode { text } => Ok(RuntimeResponse::ServerCodeRead {
+                address: crate::server_address::read_code(&text),
+            }),
             Request::ReadEmergencyKit { text } => Ok(RuntimeResponse::EmergencyKitRead {
                 kit: crate::emergency_kit::read(&text),
             }),

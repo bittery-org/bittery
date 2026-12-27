@@ -1,4 +1,5 @@
 import type { ApiFetch } from "@bittery/api-contract";
+import { RuntimeRequestError } from "@bittery/client-runtime/client";
 import * as native from "./native";
 
 /**
@@ -29,6 +30,8 @@ export function askServer(
 			})
 			// What `fetch` throws when nobody answers.
 			.catch((reason) => {
+				if (reason === "SERVER_KEY_MISMATCH")
+					throw new RuntimeRequestError(reason, "Server key changed");
 				throw new TypeError(String(reason));
 			});
 		return new Response(answer.body || null, {

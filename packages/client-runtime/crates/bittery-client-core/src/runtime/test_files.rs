@@ -154,20 +154,28 @@ impl Drop for Transfer {
 
 #[async_trait]
 impl ObjectStorage for Arc<Objects> {
-    async fn download(&self, url: &str) -> Result<Box<dyn ObjectDownload>, TransferFailed> {
+    async fn download(
+        &self,
+        url: &str,
+        _: Option<crate::TlsPin>,
+    ) -> Result<Box<dyn ObjectDownload>, TransferFailed> {
         self.pass().await;
         if !self.used.lock().unwrap().insert(url.into()) {
-            return Err(TransferFailed);
+            return Err(TransferFailed::Unavailable);
         }
         let stored = self.stored.lock().unwrap().clone();
         let mut asked = stored.iter();
         let asked = asked.find(|(id, _)| url.contains(id.as_str()));
-        let (id, content) = asked.ok_or(TransferFailed)?;
+        let (id, content) = asked.ok_or(TransferFailed::Unavailable)?;
         let content = content.clone();
         Ok(Box::new(Transfer::new(Arc::clone(self), id, content)))
     }
 
-    async fn upload(&self, url: &str) -> Result<Box<dyn ObjectUpload>, TransferFailed> {
+    async fn upload(
+        &self,
+        url: &str,
+        _: Option<crate::TlsPin>,
+    ) -> Result<Box<dyn ObjectUpload>, TransferFailed> {
         self.uploads.fetch_add(1, Ordering::SeqCst);
         if let Some(meanwhile) = &*self.meanwhile.lock().unwrap() {
             meanwhile();
@@ -208,7 +216,7 @@ impl ObjectUpload for Transfer {
         match answer {
             Answer::Stores => Ok(ObjectUploadOutcome::Uploaded),
             Answer::IsNotHeard => Ok(ObjectUploadOutcome::Unanswered),
-            Answer::Refuses => Err(TransferFailed),
+            Answer::Refuses => Err(TransferFailed::Unavailable),
         }
     }
 }

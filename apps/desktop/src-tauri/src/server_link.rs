@@ -4,7 +4,7 @@
 //! the host, and nothing is sent or changed before the person agrees.
 
 use crate::tauri_api::ServerLink;
-use bittery_client_core::server_and_door;
+use bittery_client_core::ServerAddress;
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, State, Url};
 
@@ -27,18 +27,15 @@ fn read(url: &Url) -> Option<ServerLink> {
         return None;
     }
     // Plain HTTP to another computer needs a yes of its own, which a link cannot give.
-    let (server, door) = server_and_door(&address, false).ok()?;
-    let base = server.as_str().trim_end_matches('/');
+    let address = ServerAddress::parse(&address, false).ok()?;
+    let server = &address.url;
     Some(ServerLink {
         // The parser of the address writes a host in ASCII.
         host: match server.port() {
             Some(port) => format!("{}:{port}", server.host_str()?),
             None => server.host_str()?.to_owned(),
         },
-        address: match door {
-            Some((_, secret)) => format!("{base}/open#{}", &*secret),
-            None => base.to_owned(),
-        },
+        address: address.whole(),
     })
 }
 

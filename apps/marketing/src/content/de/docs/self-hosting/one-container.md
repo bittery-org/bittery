@@ -10,9 +10,31 @@ In einem Container steckt alles: der Server, die Web-App, die Datenbank und dein
 
 - Einen Rechner, der an bleibt, mit einem Prozessor von Intel, AMD oder ARM (64 Bit).
 - [Docker](https://docs.docker.com/engine/install/).
-- Eine Adresse mit HTTPS, wenn du die Web-App auf anderen Geräten nutzen willst. [Tailscale](#mit-tailscale) gibt dir eine kostenlos. Oder du nimmst den [Reverse Proxy](#mit-einem-reverse-proxy), den du schon hast.
+- Die private IP-Adresse des Servers oder einen Namen, den deine Geräte erreichen. Wähle **eine** der beiden Startmöglichkeiten unten.
 
 ## Bittery starten
+
+### Desktop und Telefon direkt verbinden
+
+Ersetze `192.168.1.20` an beiden Stellen durch die Adresse des Rechners mit Docker. Reserviere sie möglichst im Router. Gib Port 3000 nur im privaten Netz frei. Docker kann nicht erkennen, unter welcher Adresse dein Telefon den Rechner erreicht.
+
+```bash
+docker run -d --name bittery --restart unless-stopped \
+  -p 192.168.1.20:3000:3000 -v bittery:/data \
+  -e BITTERY_HTTPS_URL=https://192.168.1.20:3000 \
+  ghcr.io/bittery-org/bittery:latest
+docker exec bittery bittery address
+```
+
+1. **In der Desktop-App** wählst du **Ich habe eine Adresse** und fügst den ganzen Link aus dem Terminal ein. [Lege dein Konto an](/de/docs/getting-started/create-account) und bewahre dein Notfall-Kit auf. Das erste Konto erhält die Rolle **Inhaber**.
+2. **Auf Android oder iOS** scannst du den QR-Code in Bittery oder fügst den Link ein. Melde dich mit deinem Konto, deinem Secret Key und deinem Master-Passwort an. Der zweite Befehl zeigt den Code jederzeit wieder an.
+3. **Halte den Code geheim.** Hol ihn aus deinem eigenen Terminal oder von einer Person, der du die Verwaltung des Servers anvertraust. Er enthält den geheimen Teil der Adresse und den Fingerabdruck des öffentlichen Schlüssels. Bittery prüft den Schlüssel, bevor es vertrauliche Daten sendet. Du brauchst weder eine öffentliche Domain noch ein VPN-Konto oder einen Reverse Proxy und musst kein Zertifikat installieren.
+
+Der Server spricht HTTPS auf dem einen freigegebenen Port. Ein Browser braucht weiterhin ein Zertifikat, dem er vertraut. Für die Web-App und Freigabelinks im Browser nimm die Einrichtung unten. Übergehe keine Zertifikatswarnung.
+
+### Für die Web-App oder einen Reverse Proxy starten
+
+Starte nur diesen Container. [Dein Reverse Proxy](#mit-einem-reverse-proxy) oder auf Wunsch [Tailscale](#mit-tailscale) übernimmt HTTPS. Die voreingestellte Adresse funktioniert nur auf dem Server selbst.
 
 1. **Führe diesen Befehl aus.** Docker lädt das Image und startet es. Bittery legt seine Datenbank und seine geheimen Werte selbst an.
 
@@ -62,6 +84,14 @@ In einem Container steckt alles: der Server, die Web-App, die Datenbank und dein
    ```
 
 ## Mit einem Reverse Proxy
+
+Leitet dein Proxy TLS unverändert durch, nimm die direkte Einrichtung oben mit dem Namen und Port, die deine Geräte erreichen. Endet TLS am Proxy, lass `BITTERY_HTTPS_URL` weg. Bei einem privaten Firmenzertifikat gibst du Bittery den Fingerabdruck des **öffentlichen Schlüssels im Serverzertifikat des Proxys**. Verwende eine vertrauenswürdige Kopie des Zertifikats auf dem Proxy.
+
+```bash
+openssl x509 -in proxy.pem -noout -pubkey | openssl pkey -pubin -outform DER | openssl dgst -sha256
+```
+
+Setze `BITTERY_TLS_SPKI_SHA256` neben `WEB_APP_URL` im Befehl unten auf die 64 Hexadezimalstellen hinter `=`. Übernimm den Fingerabdruck nie aus einer ungeprüften Verbindung. Hol dir den Code mit `docker exec bittery bittery address`. Ohne Fingerabdruck vertrauen die Apps bei der ersten Einrichtung den Zertifikaten des Systems. Im Browser gelten immer dessen Regeln.
 
 Dein Proxy kümmert sich um HTTPS und leitet alle Anfragen für eine Domain oder Subdomain an Bittery weiter. Regeln für einzelne Pfade brauchst du nicht.
 
@@ -117,7 +147,7 @@ Du kannst dein eigenes PostgreSQL verwenden, deinen eigenen S3-Speicher oder bei
 | `DATABASE_URL` | Deine Datenbank | Im Volume | Nichts. Sichere deine Datenbank und das Volume zusammen. |
 | Beides | Deine Datenbank | Dein S3-Speicher | Nichts. Sichere deine Datenbank und deinen S3-Speicher zusammen. |
 
-Mit `DATABASE_URL` legt Bittery auch vor einem Update keine Sicherung an. Mach dann vorher selbst eine. Behalte das Volume, solange etwas darin liegt: die Datenbank, deine Dateien oder die geheimen Werte, die Bittery angelegt hat. Du brauchst es nur dann nicht, wenn alles zusammenkommt: eigene Datenbank, eigener S3-Speicher und eigene Werte für `JWT_SECRET` und `BITTERY_DOOR_KEY`.
+Mit `DATABASE_URL` legt Bittery auch vor einem Update keine Sicherung an. Mach dann vorher selbst eine. Behalte das Volume, solange etwas darin liegt: die Datenbank, deine Dateien oder die geheimen Werte, die Bittery angelegt hat. Ohne direktes HTTPS kannst du nur dann auf das Volume verzichten, wenn alles zusammenkommt: eigene Datenbank, eigener S3-Speicher und eigene Werte für `JWT_SECRET` und `BITTERY_DOOR_KEY`.
 
 ### Ein Ordner statt eines Volumes
 
@@ -137,6 +167,10 @@ Verwende dasselbe `-v` und `--user` in jedem anderen Befehl auf dieser Seite, in
 Der Ordner muss auf einer Festplatte dieses Rechners liegen. Auf einer Netzwerkfreigabe kann eine Datenbank kaputtgehen.
 
 ## Sicherungen
+
+Sichere bei direktem HTTPS zusätzlich `/data/tls-key.der`. Bewahre eine getrennte verschlüsselte Kopie auf oder sichere bei gestopptem Container das ganze Volume. Im Archiv von `bittery backup` fehlt dieser private Schlüssel. Stelle ihn vor dem ersten Start auf einem anderen Rechner mit demselben Eigentümer und denselben Rechten (`0600`) wieder her. Wer den Schlüssel besitzt, kann sich als dein Server ausgeben.
+
+Ein neues Zertifikat mit demselben Schlüssel braucht keinen neuen Code. Bei einem anderen Schlüssel stoppen gekoppelte Geräte die Verbindung. Prüfe die Änderung unabhängig und aktualisiere bei einem Schlüsselwechsel am Proxy den Fingerabdruck. Hol dann einen neuen Code aus dem vertrauenswürdigen Terminal. Scanne ihn oder füge den Link ein, bestätige den Wechsel und melde dich auf jedem Gerät erneut an. Ersetze einen bekannt gewordenen Schlüssel, statt ihn wiederherzustellen.
 
 Dieser Befehl schreibt die Datenbank, deine Dateien und die geheimen Werte in eine Datei. Bittery läuft dabei weiter. [Eine eigene Datenbank oder einen eigenen S3-Speicher](#eigene-datenbank-oder-eigener-s3-speicher) sicherst du selbst.
 

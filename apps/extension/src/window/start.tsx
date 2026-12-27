@@ -140,6 +140,7 @@ function SignIn({
 	const next = () =>
 		attempt.run(async () => {
 			if (step === 1) {
+				if (typed?.pin) return setError(m.server_pair_in_desktop());
 				const answer = await runtime
 					.findServer({ address, insecureTransportConfirmed: allowsHttp })
 					.catch(() => null);

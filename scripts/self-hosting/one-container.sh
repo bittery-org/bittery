@@ -333,3 +333,44 @@ same "$(bittery address)" "http://localhost:3000/open#$key"
 has "$(ask "$question" -H "Bittery-Door: $key")" '"allowPublicSignup":true'
 has "$(ask / -D - -o /dev/null)" "connect-src 'self' https://s3.example.com"
 same "$(docker exec "$name" ls /data)" ""
+
+step="pairing from a terminal on a private network"
+docker rm -f "$name" > /dev/null
+# Keep the address of the database and storage private. Only this test process reaches the new Server.
+origin="https://home.test:$port"
+for attempt in first restart; do
+  docker run -d --name "$name" -p "127.0.0.1:$port:3000" "${closed[@]}" \
+    -v "$name-https:/data" -e BITTERY_HTTPS_URL="$origin" "$image" > /dev/null
+  for _ in $(seq 1 90); do
+    [[ "$(docker inspect -f '{{.State.Health.Status}}' "$name")" == healthy ]] && break
+    sleep 1
+  done
+  same "$(docker inspect -f '{{.State.Health.Status}}' "$name")" healthy
+  [[ "$(docker logs "$name" 2>&1)" != *"/open#"* ]]
+  code="$(bittery address 2> "$place/qr")"
+  grep -q 'Scan in Bittery' "$place/qr"
+  [[ "$code" == "$origin/open#"* && "$code" =~ \?pin=[0-9a-f]{64}$ ]]
+  if [[ "$attempt" == first ]]; then first_code="$code"; else [[ "$code" == "$first_code" ]]; fi
+  same "$(docker exec "$name" stat -c %a /data/tls-key.der)" 600
+
+  # Check the leaf key against the trusted terminal before sending even the door header.
+  openssl s_client -connect "127.0.0.1:$port" -servername home.test </dev/null 2>/dev/null \
+    | openssl x509 -out "$place/server.pem"
+  digest="$(openssl x509 -in "$place/server.pem" -pubkey -noout | openssl pkey -pubin -outform DER | openssl dgst -sha256)"
+  same "${digest##* }" "${code##*=}"
+  door="${code#*#}"
+  printf 'Bittery-Door: %s\n' "${door%%\?*}" > "$place/header"
+  curl -fsS --noproxy '*' --cacert "$place/server.pem" --resolve "home.test:$port:127.0.0.1" \
+    -H "@$place/header" "$origin$question" | grep -q '"allowPublicSignup":true'
+  docker stop "$name" > /dev/null
+  docker rm "$name" > /dev/null
+done
+
+step="a terminating company proxy keeps its HTTP backend"
+fingerprint="$(printf 'ab%.0s' {1..32})"
+start "${closed[@]}" -v "$name-proxy:/data" -e WEB_APP_URL=https://office.test -e BITTERY_TLS_SPKI_SHA256="$fingerprint"
+code="$(bittery address 2> "$place/qr")"
+[[ "$code" == "https://office.test/open#"*"?pin=$fingerprint" ]]
+grep -q 'Scan in Bittery' "$place/qr"
+docker exec "$name" test ! -e /data/tls-key.der
+has "$(ask "$question")" SERVER_CLOSED

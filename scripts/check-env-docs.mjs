@@ -220,6 +220,8 @@ const composeDefaults = new Map(
 	),
 );
 for (const name of [...documentedVars].sort()) {
+	// Direct TLS requires the one container's persistent data folder. Compose terminates TLS at Caddy.
+	if (name === "BITTERY_HTTPS_URL") continue;
 	if (serverVars.has(name) && !composeDefaults.has(name)) {
 		errors.push(
 			`${name} is documented, but ${COMPOSE_FILE} does not hand it to the server, so it does nothing there.`,

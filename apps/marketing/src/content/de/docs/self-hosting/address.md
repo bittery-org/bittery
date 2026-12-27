@@ -10,7 +10,7 @@ Wer nur deine Domain kennt, kommt nicht bis zur Anmeldung. Dazu braucht man die 
 https://bittery.example.com/open#k7qm-x2pd-9rtw-h4vz-c3nb
 ```
 
-Öffne deine eigene Adresse einmal im Browser. Er merkt sich den Zugang in einem Cookie. Die Desktop-App, die Browser-Erweiterung und die Apps auf dem Telefon brauchen ebenfalls die ganze Adresse. Die Erweiterung kann sie von der Desktop-App übernehmen.
+Vertraut dein Browser dem Server, öffne die ganze Adresse einmal. Er merkt sich den Zugang in einem Cookie. Für [direkte Verbindungen](/de/docs/self-hosting/one-container) beginnst du in der Desktop-App oder auf dem Telefon. Der QR-Code enthält hinter `?pin=` den Fingerabdruck des öffentlichen Schlüssels. Hol ihn aus dem Serverterminal oder blende in einem vertrauenswürdigen Browser unter **Verwaltung → Wer kommt herein?** die Adresse ein. Ein fremder Code könnte dich zu einem fremden Server führen. Der Code enthält weder den Secret Key deines Kontos noch eine Sitzung oder einen privaten Schlüssel.
 
 ## Adresse finden und weitergeben
 

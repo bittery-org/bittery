@@ -12,9 +12,18 @@ struct OtherKit: Equatable {
 
 @MainActor @Observable
 final class SignInModel {
-	var address: String { didSet { if address != oldValue { (problem, needsConsent, allowsPlainHttp, addressOfKit) = (nil, false, false, nil) } } }
-	/// The whole address, as a kit says it. The page shows only its host.
-	private var addressOfKit: String?
+	var address: String {
+		didSet {
+			if address != oldValue {
+				(problem, needsConsent, allowsPlainHttp, addressFromCode) = (nil, false, false, nil)
+				(needsKeyConfirmation, confirmsKey) = (false, false)
+			}
+		}
+	}
+	private(set) var needsKeyConfirmation = false
+	var confirmsKey = false
+	/// The whole address from a code or kit. The page shows only its host.
+	private var addressFromCode: String?
 	var email: String { didSet { corrected(oldValue, email) } }
 	/// Both only here, and only until this page is left.
 	var secretKey = "" { didSet { corrected(oldValue, secretKey) } }
@@ -81,21 +90,22 @@ final class SignInModel {
 	/// The first page needs only the address of the kit. Its keys are asked for later, and nothing of them stays.
 	func readAddress(in file: URL) async {
 		await work {
-			guard let text = await KitFile.text(in: file), await findServer(onKit: text) else { return problem = .kitReadNoKit }
+			guard let text = await KitFile.text(in: file), await findServer(inCode: text) else { return problem = .kitReadNoKit }
 		}
 	}
 
-	/// From the camera. Answers whether the text is a kit.
+	/// The server code or the code of an Emergency Kit.
 	func readAddress(ofCode text: String) async -> Bool {
-		var isKit = false
-		await work { isKit = await findServer(onKit: text) }
-		return isKit
+		var hasAddress = false
+		await work { hasAddress = await findServer(inCode: text) }
+		return hasAddress
 	}
 
-	private func findServer(onKit text: String) async -> Bool {
-		guard case .succeeded(.emergencyKitRead(let kit?)) = await core.request(.readEmergencyKit(text: text)) else { return false }
-		address = hostOf(kit.serverUrl)
-		addressOfKit = kit.serverUrl
+	private func findServer(inCode text: String) async -> Bool {
+		guard case .succeeded(.serverCodeRead(let server?)) = await core.request(.readServerCode(text: text)) else { return false }
+		address = hostOf(server)
+		(needsKeyConfirmation, confirmsKey) = (false, false)
+		addressFromCode = server
 		await findServer()
 		return true
 	}
@@ -117,13 +127,19 @@ final class SignInModel {
 	}
 
 	private func findServer() async {
-		let answer = await core.request(.findServer(address: addressOfKit ?? address, insecureTransportConfirmed: allowsPlainHttp))
+		let target = addressFromCode ?? address
+		let request: RuntimeRequest = needsKeyConfirmation && confirmsKey
+			? .confirmServerKey(address: target)
+			: .findServer(address: target, insecureTransportConfirmed: allowsPlainHttp)
+		let answer = await core.request(request)
+		guard target == (addressFromCode ?? address) else { return }
 		switch answer {
 		case .failed(let error): problem = error.text
 		case .succeeded(.serverSearched(.found(_, let url))):
 			serverUrl = url
 			steps.append(.email)
 		case .succeeded(.serverSearched(.notEncrypted)): needsConsent = true
+		case .succeeded(.serverSearched(.keyChanged)): (needsKeyConfirmation, confirmsKey) = (true, false)
 		case .succeeded(.serverSearched(.closed(let hasSecret))):
 			problem = hasSecret ? .closedRefused : address.contains("#") ? .closedCutOff : .closedPartMissing
 		case .succeeded(.serverSearched(.silent)): problem = .mobileServerSilent

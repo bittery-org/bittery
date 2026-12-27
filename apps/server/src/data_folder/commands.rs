@@ -12,7 +12,7 @@ const USAGE: &str = "Usage: bittery [COMMAND]
 
 Without a command it starts the Server.
 
-  address               Show the whole address. Its last part is secret
+  address               Show the private address and pairing QR code when pinned
   backup                Write the database, the files and the secrets into one file
   restore NAME [--yes]  Go back to a backup, a file or a folder. --yes asks nothing";
 
@@ -44,11 +44,29 @@ async fn address() -> Result<(), Failure> {
     let config = match DataFolder::from_env() {
         Some(folder) => {
             let secrets = secrets_of_a_start(&folder).await?;
-            Config::from_env_and_folder(&folder, &secrets)?
+            let mut config = Config::from_env_and_folder(&folder, &secrets)?;
+            if config.server.direct_https {
+                config.server.tls_spki_sha256 = Some(super::https::public_pin(&folder).await?);
+            }
+            config
         }
         None => Config::from_env()?,
     };
-    println!("{}", door::whole_address(&config.server));
+    let address = door::device_address(&config.server);
+    if config.server.tls_spki_sha256.is_some() {
+        use qrcode::{render::unicode::Dense1x2, QrCode};
+        // Explicit black on white also works in a dark terminal.
+        let code = QrCode::new(address.as_bytes())?
+            .render::<Dense1x2>()
+            .build();
+        eprintln!("Scan in Bittery. Keep this code and the link private.");
+        for row in code.lines() {
+            eprintln!("\x1b[30;47m{row}\x1b[0m");
+        }
+    } else if config.server.web_app_url == crate::config::ADDRESS_ON_THIS_COMPUTER {
+        eprintln!("This address only works on this computer. For other devices, set BITTERY_HTTPS_URL to the reachable address (for example https://192.168.1.20:3000) and publish the port on that private network.");
+    }
+    println!("{address}");
     Ok(())
 }
 

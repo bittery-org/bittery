@@ -274,6 +274,11 @@
           "description": "The Server wants the secret part of its address, which is a new one now. Everything here stays,\nand a sign-in with the whole address goes on.",
           "type": "string",
           "const": "serverClosed"
+        },
+        {
+          "description": "No request went out. Ask for the Server code again.",
+          "type": "string",
+          "const": "serverKeyMismatch"
         }
       ]
     },
@@ -5170,6 +5175,11 @@
           "const": "SERVER_CLOSED"
         },
         {
+          "description": "No request went out. Ask for the Server code again.",
+          "type": "string",
+          "const": "SERVER_KEY_MISMATCH"
+        },
+        {
           "description": "The Server holds a newer key of the Vault. It changed nothing.",
           "type": "string",
           "const": "VAULT_KEY_SUPERSEDED"
@@ -6002,6 +6012,24 @@
           ]
         },
         {
+          "description": "The Server's code or an Emergency Kit. Reading a code alone never makes a connection.",
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "readServerCode"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "text"
+          ]
+        },
+        {
           "type": "object",
           "properties": {
             "text": {
@@ -6582,6 +6610,24 @@
           "required": [
             "type",
             "name"
+          ]
+        },
+        {
+          "description": "The person verified a replacement pairing code. This only permits trying that exact address.",
+          "type": "object",
+          "properties": {
+            "address": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "confirmServerKey"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "address"
           ]
         },
         {
@@ -9740,6 +9786,26 @@
           ]
         },
         {
+          "type": "object",
+          "properties": {
+            "address": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "type": "string",
+              "const": "serverCodeRead"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "address"
+          ]
+        },
+        {
           "description": "`None` when the text is no Emergency Kit.",
           "type": "object",
           "properties": {
@@ -11844,6 +11910,20 @@
             "type": {
               "type": "string",
               "const": "notEncrypted"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "This code names a different key than the one the Device knows. No connection has been made.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "keyChanged"
             }
           },
           "additionalProperties": false,

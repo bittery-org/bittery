@@ -38,7 +38,7 @@ function AppLayout() {
 					fetch: askServer(serverUrl, allowed),
 				}),
 			pictureKey: identity?.pictureKey ?? undefined,
-			localPicture: (address) => convertFileSrc(address, "bittery-picture"),
+			serverPicture: (address) => convertFileSrc(address, "bittery-picture"),
 			knock: () =>
 				knockAt(
 					serverUrl,

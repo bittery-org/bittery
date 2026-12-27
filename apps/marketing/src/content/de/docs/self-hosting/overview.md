@@ -16,13 +16,13 @@ Auf deinem Server legst du das erste Konto an und lädst dein Team ein. Ihr kön
 ## Was du brauchst
 
 - Mindestens 1 vCPU und 1 GB Arbeitsspeicher. Wir empfehlen 2 vCPUs und 2 GB.
-- Eine Domain, die im DNS auf den Server zeigt. Mit einem Container geht es über Tailscale auch ohne.
+- Für Desktop und Telefon im privaten Netz reicht eine erreichbare IP-Adresse. Für eine öffentliche Website brauchst du eine Domain, die auf den Server zeigt.
 - PostgreSQL ab Version 15, mitgeliefert oder extern. Der eine Container bringt es mit.
 - Für die Installation mit Docker benötigst du Docker und Docker Compose v2.
 
 ## Was auf dem Server läuft
 
-Bei einem Container steckt das alles darin. An die Stelle von Caddy tritt dein Reverse Proxy oder Tailscale. Bei Docker Compose hat jeder Teil einen eigenen Container.
+Ein Container kann Desktop und Telefon direkt über HTTPS verbinden. Für die Web-App kannst du deinen Reverse Proxy davorschalten. Bei Docker Compose hat jeder Teil einen eigenen Container.
 
 | Dienst | Aufgabe |
 |---|---|

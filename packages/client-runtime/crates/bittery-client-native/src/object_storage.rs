@@ -28,11 +28,21 @@ impl NativeObjectStorage {
     }
 }
 
+fn transfer_error(error: bittery_client_core::RuntimeError) -> TransferFailed {
+    match error.code {
+        bittery_client_core::RuntimeErrorCode::ServerKeyMismatch => {
+            TransferFailed::ServerKeyMismatch
+        }
+        _ => TransferFailed::Unavailable,
+    }
+}
+
 struct Download(reqwest::Response);
 
 struct Upload {
     client: NativeHttpClient,
     url: reqwest::Url,
+    pin: Option<bittery_client_core::TlsPin>,
     /// Has no name, so the system deletes it even when the app crashes.
     content: File,
     length: u64,
@@ -40,22 +50,39 @@ struct Upload {
 
 #[async_trait]
 impl ObjectStorage for NativeObjectStorage {
-    async fn download(&self, url: &str) -> Result<Box<dyn ObjectDownload>, TransferFailed> {
-        let url = exact_http_url(url).map_err(|_| TransferFailed)?;
+    async fn download(
+        &self,
+        url: &str,
+        pin: Option<bittery_client_core::TlsPin>,
+    ) -> Result<Box<dyn ObjectDownload>, TransferFailed> {
+        let url = exact_http_url(url).map_err(|_| TransferFailed::Unavailable)?;
         let request = self.client.request(reqwest::Method::GET, url);
-        let response = self.client.send(request).await.ok_or(TransferFailed)?;
-        let response = response.error_for_status().map_err(|_| TransferFailed)?;
+        let response = self
+            .client
+            .send(request, pin)
+            .await
+            .map_err(transfer_error)?
+            .ok_or(TransferFailed::Unavailable)?;
+        let response = response
+            .error_for_status()
+            .map_err(|_| TransferFailed::Unavailable)?;
         if response.status().is_redirection() {
-            return Err(TransferFailed);
+            return Err(TransferFailed::Unavailable);
         }
         Ok(Box::new(Download(response)))
     }
 
-    async fn upload(&self, url: &str) -> Result<Box<dyn ObjectUpload>, TransferFailed> {
-        let content = tempfile::tempfile_in(&self.directory).map_err(|_| TransferFailed)?;
+    async fn upload(
+        &self,
+        url: &str,
+        pin: Option<bittery_client_core::TlsPin>,
+    ) -> Result<Box<dyn ObjectUpload>, TransferFailed> {
+        let content =
+            tempfile::tempfile_in(&self.directory).map_err(|_| TransferFailed::Unavailable)?;
         Ok(Box::new(Upload {
             client: self.client.clone(),
-            url: exact_http_url(url).map_err(|_| TransferFailed)?,
+            pin,
+            url: exact_http_url(url).map_err(|_| TransferFailed::Unavailable)?,
             content: File::from_std(content),
             length: 0,
         }))
@@ -65,7 +92,11 @@ impl ObjectStorage for NativeObjectStorage {
 #[async_trait]
 impl ObjectDownload for Download {
     async fn next_chunk(&mut self) -> Result<Option<Vec<u8>>, TransferFailed> {
-        let chunk = self.0.chunk().await.map_err(|_| TransferFailed)?;
+        let chunk = self
+            .0
+            .chunk()
+            .await
+            .map_err(|_| TransferFailed::Unavailable)?;
         Ok(chunk.map(|chunk| chunk.to_vec()))
     }
 }
@@ -75,22 +106,37 @@ impl ObjectUpload for Upload {
     async fn write(&mut self, bytes: &[u8]) -> Result<(), TransferFailed> {
         self.length += bytes.len() as u64;
         let written = self.content.write_all(bytes).await;
-        written.map_err(|_| TransferFailed)
+        written.map_err(|_| TransferFailed::Unavailable)
     }
 
     async fn finish(&mut self) -> Result<ObjectUploadOutcome, TransferFailed> {
-        self.content.flush().await.map_err(|_| TransferFailed)?;
-        self.content.rewind().await.map_err(|_| TransferFailed)?;
-        let content = self.content.try_clone().await.map_err(|_| TransferFailed)?;
+        self.content
+            .flush()
+            .await
+            .map_err(|_| TransferFailed::Unavailable)?;
+        self.content
+            .rewind()
+            .await
+            .map_err(|_| TransferFailed::Unavailable)?;
+        let content = self
+            .content
+            .try_clone()
+            .await
+            .map_err(|_| TransferFailed::Unavailable)?;
         let request = self
             .client
             .request(reqwest::Method::PUT, self.url.clone())
             .header(CONTENT_TYPE, "application/octet-stream")
             .header(CONTENT_LENGTH, self.length)
             .body(reqwest::Body::wrap_stream(ReaderStream::new(content)));
-        match self.client.send(request).await {
+        match self
+            .client
+            .send(request, self.pin)
+            .await
+            .map_err(transfer_error)?
+        {
             Some(response) if response.status().is_success() => Ok(ObjectUploadOutcome::Uploaded),
-            Some(_) => Err(TransferFailed),
+            Some(_) => Err(TransferFailed::Unavailable),
             None => Ok(ObjectUploadOutcome::Unanswered),
         }
     }
@@ -137,7 +183,7 @@ mod tests {
             NativeObjectStorage::new(&std::env::temp_dir(), NativeHttpClient::new().unwrap());
         let content = b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\nConnection: close\r\n\r\nsealed";
         let (url, asked) = storage(content, 0).await;
-        let mut download = objects.download(&url).await.unwrap();
+        let mut download = objects.download(&url, None).await.unwrap();
         let mut received = Vec::new();
         while let Some(chunk) = download.next_chunk().await.unwrap() {
             received.extend(chunk);
@@ -151,7 +197,7 @@ mod tests {
             b"HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:1/\r\nContent-Length: 0\r\n\r\n",
         ] {
             let (url, _asked) = storage(refusal, 0).await;
-            assert!(objects.download(&url).await.is_err());
+            assert!(objects.download(&url, None).await.is_err());
         }
     }
 
@@ -166,12 +212,12 @@ mod tests {
             ),
             (
                 b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n",
-                Err(TransferFailed),
+                Err(TransferFailed::Unavailable),
             ),
             (b"", Ok(ObjectUploadOutcome::Unanswered)),
         ] {
             let (url, asked) = storage(answer, 6).await;
-            let mut upload = objects.upload(&url).await.unwrap();
+            let mut upload = objects.upload(&url, None).await.unwrap();
             upload.write(b"sea").await.unwrap();
             upload.write(b"led").await.unwrap();
             assert_eq!(upload.finish().await, expected);

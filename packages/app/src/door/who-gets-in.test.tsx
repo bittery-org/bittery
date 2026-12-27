@@ -2,7 +2,7 @@ import { afterEach, expect, mock, test } from "bun:test";
 import type { ApiClient } from "@bittery/api-contract";
 import { I18nProvider } from "@bittery/i18n/react/browser";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { PlatformProvider } from "../platform";
 
 const { toast } = await import("@bittery/ui");
@@ -46,25 +46,38 @@ test("the Server in Desktop offers no address or code for other devices", () => 
 	expect(screen.queryByTestId("another-device")).toBeNull();
 });
 
+function showAdmin(serverUrl: string) {
+	render(
+		<I18nProvider>
+			<QueryClientProvider client={new QueryClient()}>
+				<PlatformProvider
+					platform={{
+						serverUrl,
+						publicApi: () => ({}) as ApiClient,
+						knock: async () => "closed",
+						openFile: async () => {},
+						onLogOut: () => {},
+					}}
+				>
+					<WhoGetsIn />
+				</PlatformProvider>
+			</QueryClientProvider>
+		</I18nProvider>,
+	);
+}
+
+test("the pairing code is visible only while the administrator reveals the address", async () => {
+	showAdmin("https://bittery.example");
+	expect(screen.queryByTestId("address-code")).toBeNull();
+	fireEvent.click(screen.getByRole("button", { name: "Show the secret part" }));
+	expect(await screen.findByTestId("address-code")).toBeTruthy();
+	fireEvent.click(screen.getByRole("button", { name: "Hide the secret part" }));
+	expect(screen.queryByTestId("address-code")).toBeNull();
+});
+
 test("an administrator hears when the Server is set up with another address", () => {
 	const show = (serverUrl: string) => {
-		render(
-			<I18nProvider>
-				<QueryClientProvider client={new QueryClient()}>
-					<PlatformProvider
-						platform={{
-							serverUrl,
-							publicApi: () => ({}) as ApiClient,
-							knock: async () => "closed",
-							openFile: async () => {},
-							onLogOut: () => {},
-						}}
-					>
-						<WhoGetsIn />
-					</PlatformProvider>
-				</QueryClientProvider>
-			</I18nProvider>,
-		);
+		showAdmin(serverUrl);
 		const note = screen.queryByTestId("other-address")?.textContent;
 		cleanup();
 		return note;

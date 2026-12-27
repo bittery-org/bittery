@@ -72,7 +72,10 @@ impl AuthHttpClient<'_> {
         request: HttpDispatch,
         cancellation: RequestCancellation,
     ) -> Result<HttpResponse, RuntimeError> {
-        let answer = self.transport.execute(request, cancellation).await?;
+        let answer = self
+            .transport
+            .execute(request.with_tls_pin(self.tls_pin()), cancellation)
+            .await?;
         if let HttpResponse::Completed {
             status: 403,
             headers,

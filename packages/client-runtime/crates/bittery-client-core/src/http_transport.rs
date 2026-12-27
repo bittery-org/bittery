@@ -39,6 +39,8 @@ pub struct HttpRequest {
     pub dispatch_id: String,
     pub method: HttpMethod,
     pub url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls_pin: Option<crate::TlsPin>,
     pub headers: Vec<HttpHeader>,
     pub body: Vec<u8>,
     pub max_response_bytes: u32,
@@ -56,6 +58,7 @@ impl Drop for HttpRequest {
 pub(crate) struct HttpDispatch {
     method: HttpMethod,
     url: String,
+    tls_pin: Option<crate::TlsPin>,
     headers: Vec<HttpHeader>,
     body: Zeroizing<Vec<u8>>,
     max_response_bytes: u32,
@@ -63,6 +66,11 @@ pub(crate) struct HttpDispatch {
 }
 
 impl HttpDispatch {
+    pub(crate) fn with_tls_pin(mut self, pin: Option<crate::TlsPin>) -> Self {
+        self.tls_pin = pin;
+        self
+    }
+
     pub(crate) fn outliving_the_page(mut self) -> Self {
         self.outlives_page = true;
         self
@@ -86,6 +94,7 @@ impl HttpDispatch {
         Self {
             method,
             url,
+            tls_pin: None,
             headers,
             body: Zeroizing::new(body),
             max_response_bytes,
@@ -98,6 +107,7 @@ impl HttpDispatch {
             dispatch_id,
             method: self.method,
             url: self.url,
+            tls_pin: self.tls_pin,
             headers: self.headers,
             body: std::mem::take(&mut *self.body),
             max_response_bytes: self.max_response_bytes,
@@ -245,6 +255,13 @@ pub trait SerializedHttpExecutor: crate::ports::HostPort {
     fn cancel(&self, dispatch_id: &str);
 }
 
+fn invocation_failure(error: RuntimeError) -> RuntimeError {
+    if error.code == RuntimeErrorCode::ServerKeyMismatch {
+        return RuntimeError::new(error.code, "the Server key does not match");
+    }
+    RuntimeError::invariant("HTTP executor invocation failed")
+}
+
 /// Owns response validation, cancellation and the deadline behind the primitive host seam.
 pub(crate) struct HttpTransport {
     executor: Arc<dyn SerializedHttpExecutor>,
@@ -371,9 +388,7 @@ impl HttpTransport {
                 let Some(result) = result else {
                     return Ok(HttpResponse::NetworkFailure);
                 };
-                let response_json = result.map_err(|_| {
-                    RuntimeError::invariant("HTTP executor invocation failed")
-                })?;
+                let response_json = result.map_err(invocation_failure)?;
                 let response: HttpResponse = serde_json::from_str(&response_json)
                     .map_err(|_| RuntimeError::invariant("HTTP executor response is invalid"))?;
                 response.validate(max_response_bytes)?;

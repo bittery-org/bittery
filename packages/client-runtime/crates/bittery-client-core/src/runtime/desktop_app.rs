@@ -59,8 +59,10 @@ impl Runtime {
             let access = account.state();
             (access != AccountAccessState::SignedOut).then_some(())?;
             let server_url = &account.identity.as_ref()?.server_url;
-            // Only Desktop can talk to its own Server. A browser cannot use an Account there.
-            (server_url != crate::LOCAL_ORIGIN).then(|| {
+            // Browser fetch can neither reach the in-process Server nor verify a scanned key.
+            (server_url != crate::LOCAL_ORIGIN
+                && account.door.as_ref().is_none_or(|door| door.pin.is_none()))
+            .then(|| {
                 (
                     state.account_id.clone(),
                     DesktopAppAccount {

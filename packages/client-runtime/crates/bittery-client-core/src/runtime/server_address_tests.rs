@@ -162,13 +162,232 @@ async fn a_host_gets_the_address_of_a_picture_that_opens() {
     let device = device().await;
     let key = picture_key(DoorSecret::parse(DOOR).as_ref()).unwrap();
     let sign = format!("{HOME_SERVER}/favicon/example.com");
-    let opened = device.runtime.picture_address(sign.clone());
+    let opened = device.runtime.server_picture(sign.clone()).unwrap().0;
     assert_eq!(opened, format!("{sign}?k={key}"));
-    assert_eq!(device.runtime.picture_address(opened.clone()), opened);
+    assert_eq!(
+        device.runtime.server_picture(opened.clone()),
+        Some((opened, None))
+    );
     for foreign in [
+        "https://vault.example.test/cdn/../api/meta",
+        "https://vault.example.test/api/meta",
         "https://example.com/favicon/a",
         "https://vault.example.test.evil/cdn/a/b/c",
     ] {
-        assert_eq!(device.runtime.picture_address(foreign.into()), foreign);
+        assert!(device.runtime.server_picture(foreign.into()).is_none());
+    }
+}
+
+#[tokio::test]
+async fn a_scanned_key_covers_discovery_sign_in_and_restarts_until_a_new_scan_and_sign_in() {
+    let device = device().await;
+    let fragment = format!("{DOOR}?pin={}", "ab".repeat(32));
+    let link = format!("{HOME_SERVER}/open#{fragment}");
+    let scan = RuntimeRequest::ReadServerCode {
+        text: link.clone().into(),
+    };
+    let RuntimeResponse::ServerCodeRead {
+        address: Some(address),
+    } = device.request(scan).await.unwrap()
+    else {
+        panic!("no address")
+    };
+    assert_eq!(&*address, link);
+    device.server.state().tls_key = Some([0xab; 32]);
+    let find = |address: &str| RuntimeRequest::FindServer {
+        address: address.into(),
+        insecure_transport_confirmed: false,
+    };
+    let found = device.request(find(&address)).await.unwrap();
+    assert!(
+        matches!(found, RuntimeResponse::ServerSearched { answer: crate::protocol::ServerSearch::Found {server_url, ..} } if server_url == link)
+    );
+    device.request(sign_in_with(&fragment)).await.unwrap();
+    device.lock().await;
+    let device = device.crash_and_restart().await;
+    assert_eq!(device.runtime.known_address(HOME_SERVER), link);
+    assert_eq!(
+        device
+            .runtime
+            .known_address(&format!("{HOME_SERVER}/open#{DOOR}")),
+        link
+    );
+    for other in [
+        "https://vault.example.test:8443",
+        "https://vault.example.test.evil",
+        "http://vault.example.test",
+    ] {
+        assert_eq!(device.runtime.known_address(other), other);
+    }
+    let (_, pin) = device
+        .runtime
+        .server_picture(format!("{HOME_SERVER}/cdn/vaults/one/sign.png"))
+        .unwrap();
+    assert_eq!(pin, Some([0xab; 32]));
+    let alternate = format!("{HOME_SERVER}/different/open#{DOOR}");
+    assert_eq!(
+        device.runtime.setup_address(&alternate).unwrap_err().code,
+        RuntimeErrorCode::ServerKeyMismatch
+    );
+    device.enter_password(PASSWORD).await.unwrap();
+    device.observe(ObservationRequest::Items {
+        account_id: account(),
+    });
+    device.settle().await;
+    assert_eq!(passed_on(&device).await.unwrap(), link);
+
+    device.server.state().tls_key = Some([0xcd; 32]);
+    device.accept(device.edit("bank", "Waiting")).await;
+    device.advance(60_000).await;
+    assert_eq!(
+        device.status().waiting_reason,
+        Some(AccountWaitingReason::ServerKeyMismatch)
+    );
+    assert_eq!(device.status().unsent_changes, 1);
+    for request in [find(&link), sign_in_with(DOOR)] {
+        assert_eq!(
+            device.request(request).await.unwrap_err().code,
+            RuntimeErrorCode::ServerKeyMismatch
+        );
+    }
+    let next = format!("{DOOR}?pin={}", "cd".repeat(32));
+    let replacement = format!("{HOME_SERVER}/open#{next}");
+    let calls = device.server.calls();
+    let confirm = |address: &str| RuntimeRequest::ConfirmServerKey {
+        address: address.into(),
+    };
+    assert!(matches!(
+        device.request(confirm(&replacement)).await.unwrap(),
+        RuntimeResponse::ServerSearched {
+            answer: crate::protocol::ServerSearch::NoBittery
+        }
+    ));
+    assert!(matches!(
+        device.request(find(&replacement)).await.unwrap(),
+        RuntimeResponse::ServerSearched {
+            answer: crate::protocol::ServerSearch::KeyChanged
+        }
+    ));
+    assert!(matches!(
+        device
+            .request(confirm(&replacement.replace("cdcd", "eeee")))
+            .await
+            .unwrap(),
+        RuntimeResponse::ServerSearched {
+            answer: crate::protocol::ServerSearch::NoBittery
+        }
+    ));
+    assert!(matches!(
+        device.request(find(&replacement)).await.unwrap(),
+        RuntimeResponse::ServerSearched {
+            answer: crate::protocol::ServerSearch::KeyChanged
+        }
+    ));
+    assert_eq!(
+        device.request(sign_in_with(&next)).await.unwrap_err().code,
+        RuntimeErrorCode::ServerKeyMismatch
+    );
+    assert_eq!(
+        device.server.calls(),
+        calls,
+        "a scan alone never contacts the replacement"
+    );
+    // If the operator has not switched over yet, the same confirmed code can be retried.
+    device.server.state().tls_key = Some([0xab; 32]);
+    assert_eq!(
+        device
+            .request(confirm(&replacement))
+            .await
+            .unwrap_err()
+            .code,
+        RuntimeErrorCode::ServerKeyMismatch
+    );
+    assert_eq!(device.runtime.known_address(HOME_SERVER), link);
+    device.server.state().tls_key = Some([0xcd; 32]);
+    let pair = confirm(&replacement);
+    assert!(matches!(
+        device.request(pair).await.unwrap(),
+        RuntimeResponse::ServerSearched {
+            answer: crate::protocol::ServerSearch::Found { .. }
+        }
+    ));
+    assert_eq!(device.runtime.known_address(HOME_SERVER), link);
+    device.request(sign_in_with(&next)).await.unwrap();
+    device.deliver().await;
+    assert_eq!(device.status().waiting_reason, None);
+    assert_eq!(device.status().unsent_changes, 0);
+    assert_eq!(
+        device.runtime.known_address(HOME_SERVER),
+        format!("{HOME_SERVER}/open#{next}")
+    );
+}
+
+#[tokio::test]
+async fn the_standalone_browser_cannot_take_a_paired_account_or_its_session() {
+    let device = device().await;
+    device.server.state().tls_key = Some([0xab; 32]);
+    let fragment = format!("{DOOR}?pin={}", "ab".repeat(32));
+    device.request(sign_in_with(&fragment)).await.unwrap();
+    assert!(device.runtime.accounts_for_extension().unwrap().is_empty());
+    let extension = TestRuntime::empty(&device.server).await;
+    let RuntimeResponse::AccountsRequested { request } = extension
+        .request(RuntimeRequest::RequestAccounts {
+            asker: "extension".into(),
+            user_agent: "Chrome".into(),
+        })
+        .await
+        .unwrap()
+    else {
+        panic!("no request")
+    };
+    let calls = device.server.calls();
+    assert!(device
+        .runtime
+        .hand_over_accounts(
+            "extension",
+            &request,
+            &[account()],
+            PersonProof::MasterPassword(PASSWORD.into())
+        )
+        .await
+        .is_err());
+    assert_eq!(device.server.calls(), calls);
+}
+
+#[tokio::test]
+async fn broken_pins_and_pins_over_http_never_reach_the_server() {
+    let device = device().await;
+    let pin = "12".repeat(32);
+    for address in [
+        format!("{HOME_SERVER}/open#{DOOR}?pin="),
+        format!("{HOME_SERVER}/open#{DOOR}?pin={pin}&pin={pin}"),
+        format!("{HOME_SERVER}/open#{DOOR}?pin={pin}/token"),
+        format!("{HOME_SERVER}/open#{DOOR}?pin={}", "gg".repeat(32)),
+        format!("http://vault.example.test/open#{DOOR}?pin={pin}"),
+        format!("{HOME_SERVER}/open#bad?pin={pin}"),
+    ] {
+        let response = device
+            .request(RuntimeRequest::ReadServerCode {
+                text: address.clone().into(),
+            })
+            .await
+            .unwrap();
+        assert!(matches!(
+            response,
+            RuntimeResponse::ServerCodeRead { address: None }
+        ));
+        let response = device
+            .request(RuntimeRequest::FindServer {
+                address,
+                insecure_transport_confirmed: true,
+            })
+            .await
+            .unwrap();
+        assert!(matches!(
+            response,
+            RuntimeResponse::ServerSearched {
+                answer: crate::protocol::ServerSearch::NoBittery
+            }
+        ));
     }
 }

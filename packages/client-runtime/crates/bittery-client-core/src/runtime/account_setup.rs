@@ -183,7 +183,7 @@ impl Runtime {
         config.language = *self.language.lock().expect("language lock poisoned");
         AuthHttpClient::new(
             &self.http_transport,
-            &self.known_address(server_url),
+            &self.setup_address(server_url)?,
             insecure_transport_confirmed,
             config,
         )
@@ -487,6 +487,7 @@ impl Runtime {
                 | RuntimeErrorCode::RetryableTransport
                 | RuntimeErrorCode::RateLimited
                 | RuntimeErrorCode::ServerClosed
+                | RuntimeErrorCode::ServerKeyMismatch
         )) {
             self.keep_recovery(alive, recovery.clone());
         }
@@ -527,7 +528,12 @@ pub(super) async fn settle_submission(
         (Ok(Some(verified)), _) if verified.user.id == submitted.user_id => Ok(Some(verified)),
         (_, SubmissionAnswer::Accepted) => Ok(None),
         // However often it was delivered, it always came to a closed door.
-        (_, SubmissionAnswer::Refused(error)) if error.code == RuntimeErrorCode::ServerClosed => {
+        (_, SubmissionAnswer::Refused(error))
+            if matches!(
+                error.code,
+                RuntimeErrorCode::ServerClosed | RuntimeErrorCode::ServerKeyMismatch
+            ) =>
+        {
             Err(error)
         }
         (Ok(None), SubmissionAnswer::Refused(error)) => Err(error),
