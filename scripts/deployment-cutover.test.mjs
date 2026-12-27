@@ -703,6 +703,9 @@ for (const name of [
 	"COMPOSE_PROJECT_NAME",
 	"DATABASE_URL",
 	"BITTERY_STORAGE_ENDPOINT",
+	"BITTERY_RELEASE",
+	"JWT_SECRET",
+	"BITTERY_STORAGE_SECRET_ACCESS_KEY",
 ])
 	test(`an exported ${name} cannot silently redirect later maintenance`, () => {
 		install(
@@ -715,6 +718,43 @@ for (const name of [
 			{ env: { [name]: "another" }, expectedStatus: 1 },
 		);
 	});
+
+test("the helper refuses inherited release and credential settings before maintenance", () => {
+	install(withoutQuestions, ({ withEnvironment, docker }) => {
+		const before = docker();
+		for (const name of [
+			"BITTERY_RELEASE",
+			"DOMAIN",
+			"JWT_SECRET",
+			"BITTERY_DOOR_KEY",
+			"BITTERY_TLS_SPKI_SHA256",
+			"BITTERY_STORAGE_SECRET_ACCESS_KEY",
+			"BITTERY_STORAGE_ACCESS_KEY_ID",
+			"SMTP_PASSWORD",
+		]) {
+			const result = withEnvironment({ [name]: "synthetic-override" }, "check");
+			assert.equal(result.status, 1, name);
+			assert.ok(result.stderr.includes(`unset ${name}`));
+			assert.doesNotMatch(result.stdout + result.stderr, /synthetic-override/);
+		}
+		assert.equal(docker(), before);
+	});
+});
+
+test("the first Compose update warns about the rollback prerequisite before the command", () => {
+	for (const file of [
+		".github/workflows/release.yml",
+		...["en", "de"].map(
+			(lang) =>
+				`apps/marketing/src/content/${lang}/docs/self-hosting/updating.md`,
+		),
+	]) {
+		const text = read(file);
+		const offset = text.indexOf("./bittery update");
+		assert.ok(offset > 0, file);
+		assert.match(text.slice(0, offset), /Python 3/, file);
+	}
+});
 
 test("an empty exported profile cannot suppress the installer's database", () => {
 	install(

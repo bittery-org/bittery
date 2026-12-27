@@ -610,7 +610,7 @@ jobs:
 
           To update one container, keep your data volume and settings and [recreate the container](https://github.com/${GITHUB_REPOSITORY}/blob/v${VERSION}/apps/marketing/src/content/en/docs/self-hosting/one-container.md#update) with \`ghcr.io/${GITHUB_REPOSITORY_OWNER}/bittery:${VERSION}\`.
 
-          For an existing Docker Compose installation, run \`./bittery update ${VERSION}\` in its directory.
+          For Docker Compose, install Python 3 before updating. Rollback uses it to check the restore destination, and older installers do not check for it. Then run \`./bittery update ${VERSION}\` in the installation directory.
 
           The images \`ghcr.io/${GITHUB_REPOSITORY_OWNER}/bittery-server:${VERSION}\` and \`bittery-web:${VERSION}\` are for computers with an Intel or AMD processor and for those with ARM.
 

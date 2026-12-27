@@ -10,6 +10,8 @@ Read the [release notes](https://github.com/bittery-org/bittery/releases) first.
 
 ## Docker Compose
 
+Install Python 3 before updating. The restore command uses it to check the destination if you need to roll back. The helper shipped with 0.6.0 does not check for it before the update.
+
 1. **Run the update from your install directory.** Substitute your own path and release number.
 
    ```bash
