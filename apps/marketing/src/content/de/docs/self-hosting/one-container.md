@@ -117,7 +117,7 @@ Du kannst dein eigenes PostgreSQL verwenden, deinen eigenen S3-Speicher oder bei
 | `DATABASE_URL` | Deine Datenbank | Im Volume | Nichts. Sichere deine Datenbank und das Volume zusammen. |
 | Beides | Deine Datenbank | Dein S3-Speicher | Nichts. Sichere deine Datenbank und deinen S3-Speicher zusammen. |
 
-Mit `DATABASE_URL` legt Bittery auch vor einem Update keine Sicherung an. Mach dann vorher selbst eine. Behalte das Volume in jedem Fall, denn darin liegen die geheimen Werte, die Bittery angelegt hat. Nur wenn du auch `JWT_SECRET` und `BITTERY_DOOR_KEY` selbst setzt, brauchst du es nicht.
+Mit `DATABASE_URL` legt Bittery auch vor einem Update keine Sicherung an. Mach dann vorher selbst eine. Behalte das Volume, solange etwas darin liegt: die Datenbank, deine Dateien oder die geheimen Werte, die Bittery angelegt hat. Du brauchst es nur dann nicht, wenn alles zusammenkommt: eigene Datenbank, eigener S3-Speicher und eigene Werte für `JWT_SECRET` und `BITTERY_DOOR_KEY`.
 
 ### Ein Ordner statt eines Volumes
 
@@ -131,6 +131,8 @@ docker run -d --name bittery --restart unless-stopped \
 ```
 
 Bist du als `root` angemeldet, wie auf manchen NAS-Systemen, lass `--user` weg und führe für den Ordner stattdessen `chown 10001:10001` aus. Als root läuft die Datenbank nicht.
+
+Verwende dasselbe `-v` und `--user` in jedem anderen Befehl auf dieser Seite, in dem `-v bittery:/data` steht.
 
 Der Ordner muss auf einer Festplatte dieses Rechners liegen. Auf einer Netzwerkfreigabe kann eine Datenbank kaputtgehen.
 
@@ -148,7 +150,7 @@ Die Ausgabe nennt den Namen der Datei. Kopiere sie aus dem Volume und dann auf e
 docker cp bittery:/data/backups/bittery-0.7.0-2027-01-31-030000.tar .
 ```
 
-> **Wichtig:** Die Datei enthält die geheimen Werte deines Servers. Verwahre sie so, dass nur du sie lesen kannst. Die Einträge bleiben verschlüsselt. Bewahre auch die Notfall-Kits auf, die zur Sicherung gehören.
+> **Wichtig:** Die Datei enthält die geheimen Werte deines Servers. Verwahre sie so, dass nur du sie lesen kannst. Die Einträge bleiben verschlüsselt. Was du mit `-e` setzt, ist nicht darin, zum Beispiel ein eigener `BITTERY_DOOR_KEY`. Hebe deshalb auch deinen Startbefehl auf. Bewahre auch die Notfall-Kits auf, die zur Sicherung gehören.
 
 Für eine tägliche Sicherung um 3 Uhr öffne `crontab -e` und füge diese Zeile ein. Nach jeder neuen Sicherung löscht sie deine eigenen, die älter als 30 Tage sind.
 
@@ -169,7 +171,7 @@ Bittery fragt vorher nach und ist nach ein paar Sekunden wieder da. Ist die Sich
 
 ### Auf einem neuen Rechner
 
-Kopiere die Datei auf den neuen Rechner und stelle sie vor dem ersten Start wieder her. Verwende nur eine eigene, vertrauenswürdige Sicherung.
+Kopiere die Datei auf den neuen Rechner und stelle sie vor dem ersten Start wieder her. Verwende nur eine eigene, vertrauenswürdige Sicherung. Liegen deine Daten in [einem Ordner](#ein-ordner-statt-eines-volumes), verwende auch hier dessen `-v` und `--user`.
 
 ```bash
 docker run --rm -i -v bittery:/data --entrypoint sh \
@@ -193,11 +195,12 @@ docker stop bittery && docker rm bittery
 
 ### Wieder mit der alten Version starten
 
-Eine ältere Version kann eine inzwischen geänderte Datenbank nicht lesen. Sie braucht deshalb die Sicherung von vor dem Update. Alles, was danach auf dem Server hinzugekommen ist, geht dort verloren. Verwende in beiden Befehlen die Version, die im Namen der Sicherung zuerst steht.
+Eine ältere Version kann eine inzwischen geänderte Datenbank nicht lesen. Sie braucht deshalb die Sicherung von vor dem Update. Alles, was danach auf dem Server hinzugekommen ist, geht dort verloren. Der zweite Befehl zeigt die Sicherungen, auch wenn die neue Version nicht startet. Verwende die Version, die im Namen der Sicherung zuerst steht.
 
 ```bash
-docker exec bittery ls /data/backups
 docker stop bittery && docker rm bittery
+docker run --rm -v bittery:/data --entrypoint ls \
+  ghcr.io/bittery-org/bittery:0.7.0 /data/backups
 docker run --rm -v bittery:/data ghcr.io/bittery-org/bittery:0.7.0 \
   restore /data/backups/update-0.7.0-to-0.8.0-2027-01-31-030000 --yes
 ```

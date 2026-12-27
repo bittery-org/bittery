@@ -117,7 +117,7 @@ You can use your own PostgreSQL, your own S3 storage, or both. Set `DATABASE_URL
 | `DATABASE_URL` | Your database | In the volume | Nothing. Back up your database and the volume together. |
 | Both | Your database | Your S3 storage | Nothing. Back up your database and your S3 storage together. |
 
-With `DATABASE_URL`, Bittery also makes no backup before an update. Make one yourself first. Keep the volume in every case, because the secrets that Bittery made are in it. You only don’t need it if you set `JWT_SECRET` and `BITTERY_DOOR_KEY` yourself as well.
+With `DATABASE_URL`, Bittery also makes no backup before an update. Make one yourself first. Keep the volume as long as anything is in it: the database, your files, or the secrets that Bittery made. You only don’t need it with your own database, your own S3 storage, and your own `JWT_SECRET` and `BITTERY_DOOR_KEY`, all of them together.
 
 ### A folder instead of a volume
 
@@ -131,6 +131,8 @@ docker run -d --name bittery --restart unless-stopped \
 ```
 
 If you’re signed in as `root`, as on some NAS systems, leave out `--user` and run `chown 10001:10001` on the folder instead. The database doesn’t run as root.
+
+Use the same `-v` and `--user` in every other command on this page that has `-v bittery:/data`.
 
 The folder has to be on a disk of this computer. A database on a network share can break.
 
@@ -148,7 +150,7 @@ The output shows the name of the file. Copy it out of the volume, then to anothe
 docker cp bittery:/data/backups/bittery-0.7.0-2027-01-31-030000.tar .
 ```
 
-> **Important:** The file contains the secrets of your server. Store it where only you can read it. Items stay encrypted. Keep the Emergency Kits that go with your backups.
+> **Important:** The file contains the secrets of your server. Store it where only you can read it. Items stay encrypted. What you set with `-e` isn’t in it, such as a `BITTERY_DOOR_KEY` of your own. So keep your start command as well. Keep the Emergency Kits that go with your backups.
 
 For a daily backup at 3 AM, run `crontab -e` and add this line. After each new backup, it deletes your own ones that are more than 30 days old.
 
@@ -169,7 +171,7 @@ Bittery asks before it starts, and comes back after a few seconds. If the backup
 
 ### On a new computer
 
-Copy the file to the new computer and restore it before the first start. Use only a backup you trust.
+Copy the file to the new computer and restore it before the first start. Use only a backup you trust. If you keep the data in [a folder](#a-folder-instead-of-a-volume), use its `-v` and `--user` here too.
 
 ```bash
 docker run --rm -i -v bittery:/data --entrypoint sh \
@@ -193,11 +195,12 @@ If the new release changes the database, Bittery makes a backup first, unless yo
 
 ### Go back to an earlier release
 
-An older release can’t read a database that a newer one has changed. So it needs the backup from before the update. Changes since then will be lost on the server. Use the release that comes first in the name of the backup, in both commands.
+An older release can’t read a database that a newer one has changed. So it needs the backup from before the update. Changes since then will be lost on the server. The second command lists the backups, even if the new release doesn’t start. Use the release that comes first in the name of the backup.
 
 ```bash
-docker exec bittery ls /data/backups
 docker stop bittery && docker rm bittery
+docker run --rm -v bittery:/data --entrypoint ls \
+  ghcr.io/bittery-org/bittery:0.7.0 /data/backups
 docker run --rm -v bittery:/data ghcr.io/bittery-org/bittery:0.7.0 \
   restore /data/backups/update-0.7.0-to-0.8.0-2027-01-31-030000 --yes
 ```

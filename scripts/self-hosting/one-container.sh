@@ -20,6 +20,8 @@ leave() {
   docker ps -aq --filter "name=$name" | xargs docker rm -fv &>/dev/null
   docker volume ls -q --filter "name=$name" | xargs docker volume rm &>/dev/null
   docker network rm "$name" &>/dev/null
+  # Whoever runs this may not delete what belongs to others.
+  docker run --rm -v "$place:/place" --user 0 --entrypoint sh "$image" -c 'rm -rf /place/data /place/of-root' &>/dev/null
   rm -rf "$place"
   [[ $status -eq 0 ]] && echo "Everything works." || echo "Failed: $step" >&2
   exit "$status"
@@ -87,10 +89,12 @@ for expected in "200 OK" "content-encoding: gzip" "immutable" "script-src 'self'
 done
 # Every script inside the page has its hash in the policy.
 policy="$(ask / -D - -o /dev/null)"
-while read -r hash; do has "$policy" "'sha256-$hash'"; done < <(ask / | python3 -c '
+hashes="$(ask / | python3 -c '
 import base64, hashlib, re, sys
 for text in re.findall(r"<script(?![^>]*\bsrc=)[^>]*>(.+?)</script>", sys.stdin.read(), re.S):
-    print(base64.b64encode(hashlib.sha256(text.encode()).digest()).decode())')
+    print(base64.b64encode(hashlib.sha256(text.encode()).digest()).decode())')"
+[[ -n "$hashes" ]]
+while read -r hash; do has "$policy" "'sha256-$hash'"; done <<< "$hashes"
 
 step="a secret of one's own is not in the log"
 docker run -d --name "$name-own" -v "$name-own:/data" -e BITTERY_DOOR_KEY=test-test-test-test-test "$image" > /dev/null
@@ -99,6 +103,15 @@ has "$(docker logs "$name-own" 2>&1)" "server listening"
 [[ "$(docker logs "$name-own" 2>&1)" != *"/open#"* ]]
 same "$(docker exec "$name-own" bittery address)" "http://localhost:3000/open#test-test-test-test-test"
 docker rm -f "$name-own" > /dev/null
+
+step="an end in the middle of the first start"
+docker run -d --name "$name-early" -v "$name-early:/data" "$image" > /dev/null
+for _ in $(seq 1 200); do docker exec "$name-early" test -e /data/postgres/postmaster.pid 2> /dev/null && break; done
+docker stop "$name-early" > /dev/null
+same "$(docker inspect -f '{{.State.ExitCode}}' "$name-early")" 0
+docker start "$name-early" > /dev/null
+[[ "$(docker exec "$name-early" bittery address)" == http://localhost:3000/open#* ]]
+docker rm -f "$name-early" > /dev/null
 
 step="nobody else in the same folder"
 refused docker run --rm --name "$name-second" -v "$name:/data" "$image"
@@ -320,7 +333,3 @@ same "$(bittery address)" "http://localhost:3000/open#$key"
 has "$(ask "$question" -H "Bittery-Door: $key")" '"allowPublicSignup":true'
 has "$(ask / -D - -o /dev/null)" "connect-src 'self' https://s3.example.com"
 same "$(docker exec "$name" ls /data)" ""
-
-# Whoever runs this may not delete what belongs to others.
-docker rm -f "$name" > /dev/null
-docker run --rm -v "$place:/place" --user 0 --entrypoint sh "$image" -c 'rm -rf /place/data /place/of-root'

@@ -105,10 +105,28 @@ impl OwnPostgres {
 
     /// Everything that was confirmed is on the disk anyway. This only spares the next start the repair.
     pub(crate) async fn stop(mut self) {
-        if !stop(&self.folder).await {
+        if stop(&self.folder).await {
+            let _ = self.process.wait().await;
+        } else {
             warn!("PostgreSQL did not end in time. It repairs itself at the next start");
         }
-        let _ = self.process.try_wait();
+    }
+}
+
+impl Drop for OwnPostgres {
+    /// Also when a start is broken off. Nobody else may take the folder while it still runs.
+    fn drop(&mut self) {
+        if matches!(self.process.try_wait(), Ok(None)) {
+            let stopped = std::process::Command::new("pg_ctl")
+                .args(["stop", "--silent", "--mode=immediate"])
+                .args(["--timeout", STOP_SECONDS, "--pgdata"])
+                .arg(&self.folder)
+                .status();
+            // In its first moment it cannot be asked yet.
+            if !stopped.is_ok_and(|status| status.success()) {
+                let _ = self.process.start_kill();
+            }
+        }
     }
 }
 
@@ -135,6 +153,7 @@ async fn create(folder: &DataFolder) -> Result<(), Failure> {
         // The order of texts is part of PostgreSQL itself and does not change with the system around it.
         .args(["--locale-provider=builtin", "--builtin-locale=C.UTF-8"])
         .stdin(Stdio::null())
+        .kill_on_drop(true)
         .output()
         .await
         .map_err(not_there)?;
@@ -173,6 +192,7 @@ pub(crate) fn tool(name: &str, folder: &DataFolder) -> Command {
         .env("PGHOST", socket_folder(folder))
         .env("PGUSER", USER)
         .env("PGDATABASE", DATABASE)
-        .stdin(Stdio::null());
+        .stdin(Stdio::null())
+        .kill_on_drop(true);
     command
 }

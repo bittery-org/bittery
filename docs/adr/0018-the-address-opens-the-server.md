@@ -35,7 +35,7 @@ their Sessions and their access to shared Vaults.
 
 **Consequences.** The machine stays visible, and strangers reach the code that reads requests and the operations of a
 share link. A mistake in the lock has nothing behind it, so a test walks every route. The bundled object storage and
-the files in a data folder are protected only by their signed addresses. Browser histories keep the whole address, and a proxy that logs headers keeps
+the attachments in a data folder are protected only by their signed addresses. Browser histories keep the whole address, and a proxy that logs headers keeps
 the secret; the bundled Caddy leaves it out. A program that cuts a link at the `#` breaks it, so the page says so and
 takes a pasted address. Pictures in Desktop and the Extension cannot send a header and use a derived key that opens only
 them. Until clients can change the secret by themselves, a new one means that everybody opens the new address and signs

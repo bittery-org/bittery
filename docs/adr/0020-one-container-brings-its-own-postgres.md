@@ -18,8 +18,9 @@ PostgreSQL 18 itself, as a second process beside it, and keeps everything in one
   image fits Railway. What lies elsewhere is saved elsewhere. As long as anything is in the folder, it has to be a volume.
   Docker Compose with its separate images stays for teams and larger servers.
 - **The Server also serves the Web app,** with the headers of the nginx image. Both read them from one source.
-- **Files in the folder have signed addresses,** as with S3. The Server signs method, name, type, size and end, and ADR
-  0018 treats such an address like the ones of the bundled object storage.
+- **Files in the folder have signed addresses,** as with S3. The Server signs method, name and end, and for an
+  upload also type and size. ADR 0018 treats such an address like the ones of the bundled object storage. Pictures of
+  Teams and Vaults still come from `/cdn`.
 - **A backup is one file, and it proves that it is whole.** Its last entry is a list of everything in it with its hash.
   The Server makes one by itself before a new release changes the database, and the newest three of those stay. They are
   folders, so that the stored files can be in there under a second name without taking their room twice. They have to be
@@ -44,6 +45,7 @@ serve the Desktop app. *SQLite:* a second dialect for about 300 queries, 16 type
 image with both versions and `pg_upgrade` took four seconds, and a dump into the new one worked as well. It is built when
 it is needed. The folder has to be on a disk of the same computer, because a database on a network share is not safe. A
 backup from Docker Compose does not fit into the one container, because its files are in the format of the object storage.
-A container ends everything together and has no other users. The Desktop app has neither: a Postgres can outlive its
-Server, and the next start ends it first, but the app still has to make sure that the folder with the socket is its own.
+A container ends everything together and has no other users. The Desktop app has neither. If its Server is killed, a
+Postgres can outlive it. The next start ends one that still answers, but the app has to look for other processes of it as
+well before `postmaster.pid` goes, and to make sure that the folder with the socket is its own.
 Power loss was not tried. PostgreSQL waits for the disk with every write, and that is as good as the disk is honest.
