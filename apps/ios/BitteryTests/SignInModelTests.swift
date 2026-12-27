@@ -94,6 +94,11 @@ struct SignInModelTests {
 		await model.next()
 		#expect(await core.requests.last == .confirmServerKey(address: link))
 		#expect(model.steps == [.email])
+
+		let recovery = RecoverModel(core: core, who: model.forgotten) { _ in }
+		await recovery.open()
+		#expect(await core.requests.last == .confirmServerKey(address: link))
+		#expect(recovery.who.serverUrl == link)
 	}
 
 	@Test func aServerCodeKeepsThePinForTheFirstRequest() async {

@@ -1213,10 +1213,16 @@ async fn a_recovery_that_nobody_waits_for_any_more_does_not_begin() {
     let asked = device.runtime.until_any_lock().unwrap();
     let discarded = device.request(RuntimeRequest::DiscardAccountSetup).await;
     assert_eq!(discarded.unwrap(), RuntimeResponse::AccountSetupDiscarded);
-    assert!(device.runtime.instead_of_others(&asked).is_err());
+    assert!(device
+        .runtime
+        .start_recovery(&asked, WHOLE_ADDRESS)
+        .is_err());
 
     let asked = device.runtime.until_any_lock().unwrap();
-    let begun = device.runtime.instead_of_others(&asked).unwrap();
+    let begun = device
+        .runtime
+        .start_recovery(&asked, WHOLE_ADDRESS)
+        .unwrap();
     assert!(asked.is_over() && !begun.is_over());
 }
 

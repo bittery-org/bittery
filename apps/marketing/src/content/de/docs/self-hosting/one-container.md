@@ -85,7 +85,13 @@ Starte nur diesen Container. [Dein Reverse Proxy](#mit-einem-reverse-proxy) oder
 
 ## Mit einem Reverse Proxy
 
-Leitet dein Proxy TLS unverändert durch, nimm die direkte Einrichtung oben mit dem Namen und Port, die deine Geräte erreichen. Endet TLS am Proxy, lass `BITTERY_HTTPS_URL` weg. Bei einem privaten Firmenzertifikat gibst du Bittery den Fingerabdruck des **öffentlichen Schlüssels im Serverzertifikat des Proxys**. Verwende eine vertrauenswürdige Kopie des Zertifikats auf dem Proxy.
+### Der Proxy leitet TLS unverändert weiter
+
+Nimm die direkte Einrichtung oben. Leitet dein Proxy zum Beispiel TCP von `vault.example.com:443` an den Docker-Rechner unter `192.168.1.20:3000` weiter, behalte `-p 192.168.1.20:3000:3000` bei und setze `BITTERY_HTTPS_URL=https://vault.example.com`. Erlaube den Zugriff auf diesen Port nur dem Proxy. Bittery zeigt sein eigenes Zertifikat. Verbinde deine Geräte über den Link oder den QR-Code aus dem Terminal.
+
+### TLS endet am Proxy
+
+Lass `BITTERY_HTTPS_URL` weg und setze `WEB_APP_URL` auf die HTTPS-Adresse, unter der deine Geräte den Proxy erreichen. Bei einem privaten Firmenzertifikat gibst du Bittery den Fingerabdruck des **öffentlichen Schlüssels im Serverzertifikat des Proxys**. Verwende eine vertrauenswürdige Kopie des Zertifikats auf dem Proxy.
 
 ```bash
 openssl x509 -in proxy.pem -noout -pubkey | openssl pkey -pubin -outform DER | openssl dgst -sha256

@@ -38,6 +38,7 @@ final class SignInModel {
 	var allowsPlainHttp = false
 	/// With its secret part, so it goes to Core and to no page.
 	private var serverUrl: String?
+	private var sendsMail: Bool?
 	/// What a page may show of it.
 	var serverHost: String { hostOf(serverUrl ?? "") }
 	/// How the Secret Key begins. Whoever has two kits sees which one is meant.
@@ -60,7 +61,7 @@ final class SignInModel {
 
 	var writtenEmail: String { email.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-	var forgotten: Forgotten { Forgotten(serverUrl: serverUrl ?? "", email: writtenEmail, allowsPlainHttp: allowsPlainHttp) }
+	var forgotten: Forgotten { Forgotten(serverUrl: serverUrl ?? "", email: writtenEmail, allowsPlainHttp: allowsPlainHttp, sendsMail: sendsMail) }
 
 	func next() async {
 		if isWorking { return }
@@ -135,8 +136,8 @@ final class SignInModel {
 		guard target == (addressFromCode ?? address) else { return }
 		switch answer {
 		case .failed(let error): problem = error.text
-		case .succeeded(.serverSearched(.found(_, let url))):
-			serverUrl = url
+		case .succeeded(.serverSearched(.found(let sendsMail, let url))):
+			(self.sendsMail, serverUrl) = (sendsMail, url)
 			steps.append(.email)
 		case .succeeded(.serverSearched(.notEncrypted)): needsConsent = true
 		case .succeeded(.serverSearched(.keyChanged)): (needsKeyConfirmation, confirmsKey) = (true, false)

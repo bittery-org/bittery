@@ -84,7 +84,7 @@ impl Runtime {
                 return answer(ServerSearch::KeyChanged);
             }
         }
-        let http = self.sessionless_http(address, insecure_transport_confirmed)?;
+        let http = self.setup_http(address, insecure_transport_confirmed)?;
         let has_secret = http.door().is_some();
         let found = async {
             // Everybody may ask this one, so it says whether a Bittery is there.
@@ -116,7 +116,7 @@ impl Runtime {
         cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
         self.ensure_open()?;
-        let http = self.sessionless_http(server_url, insecure_transport_confirmed)?;
+        let http = self.setup_http(server_url, insecure_transport_confirmed)?;
         let email = normalize_email(email);
         let hint = http.secret_key_hint(&email, cancellation).await?;
         let hint = Some(hint).filter(|hint| !hint.is_empty());

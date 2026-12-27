@@ -43,9 +43,10 @@ it with the same key after 180 days. A changed hostname gets a new certificate f
 The operator must protect the key with a stopped-volume backup or separately. Current backup archives
 omit it. Automated backup and recovery belong to #217. Loss requires re-pairing as in ADR 0018.
 
-TLS passthrough keeps the Server's key. When a reverse proxy ends TLS, `WEB_APP_URL` keeps the HTTP
-backend. The operator can supply `BITTERY_TLS_SPKI_SHA256` from the proxy certificate to pin that
-endpoint. We never probe the network to learn a key. Web requires browser trust independently.
+TLS passthrough keeps the Server's key. When a reverse proxy ends TLS, `WEB_APP_URL` names the public
+HTTPS origin of the proxy. Leaving `BITTERY_HTTPS_URL` unset keeps the Server listener on HTTP.
+The operator can supply `BITTERY_TLS_SPKI_SHA256` from the proxy certificate to pin that endpoint.
+We never probe the network to learn a key. Web requires browser trust independently.
 
 ## Measurements and trade-offs
 

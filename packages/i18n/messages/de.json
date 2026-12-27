@@ -561,6 +561,7 @@
 	"server_confirm_key": "Ich habe den neuen Serverschlüssel geprüft",
 	"server_confirm_key_text": "Dieser Schlüssel weicht vom gespeicherten ab. Prüfe den Code oder Link mit der Person, die den Server betreibt. Bei der Anmeldung wird der gespeicherte Schlüssel ersetzt.",
 	"door_pinned": "Android, iOS und Desktop prüfen den Serverschlüssel in diesem Code oder Link. Gib ihn nur vertraulich weiter. Die Web-App braucht weiter ein Zertifikat, dem dein Browser vertraut.",
+	"door_http": "HTTP verschlüsselt diese Verbindung nicht und prüft den Server nicht. Richte HTTPS ein, bevor du den Link an ein anderes Gerät weitergibst.",
 	"door_unpinned": "Für diesen Link gilt die normale Zertifikatsprüfung. Nutze für ein privates Zertifikat das integrierte HTTPS oder hinterlege den Schlüssel des Proxys auf dem Server.",
 	"server_step_from_kit": "Vom Notfall-Kit lesen",
 	"server_step_address": "Adresse",

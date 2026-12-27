@@ -85,7 +85,13 @@ Use this command on its own. [Your reverse proxy](#with-a-reverse-proxy) or opti
 
 ## With a reverse proxy
 
-If your proxy passes TLS through unchanged, use the direct setup above with the name and port people reach. If the proxy ends TLS, leave `BITTERY_HTTPS_URL` unset. For a private company certificate, give Bittery the fingerprint of the **proxy’s leaf public key**. Use a trusted copy of its certificate on the proxy.
+### TLS passthrough
+
+Use the direct setup above. For example, if the proxy listens on `vault.example.com:443` and forwards TCP to the Docker host at `192.168.1.20:3000`, keep `-p 192.168.1.20:3000:3000` and set `BITTERY_HTTPS_URL=https://vault.example.com`. Allow only the proxy to reach that port. Bittery presents its own certificate. Pair using the terminal link or QR code.
+
+### TLS termination
+
+If the proxy ends TLS, leave `BITTERY_HTTPS_URL` unset and set `WEB_APP_URL` to the HTTPS address people open on the proxy. For a private company certificate, give Bittery the fingerprint of the **proxy’s leaf public key**. Use a trusted copy of its certificate on the proxy.
 
 ```bash
 openssl x509 -in proxy.pem -noout -pubkey | openssl pkey -pubin -outform DER | openssl dgst -sha256

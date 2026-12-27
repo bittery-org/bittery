@@ -561,6 +561,7 @@
 	"server_confirm_key": "I verified the new server key",
 	"server_confirm_key_text": "This key differs from the saved one. Check the code or link with the person who runs the server. Signing in will replace the saved key.",
 	"door_pinned": "Android, iOS and Desktop check the server key in this code or link. Share it privately. Web still needs a certificate your browser trusts.",
+	"door_http": "HTTP does not encrypt this connection or verify the server. Set up HTTPS before sharing this link with another device.",
 	"door_unpinned": "This link uses normal certificate checks. For a private certificate, use built-in HTTPS or configure the proxy key on the server.",
 	"server_step_from_kit": "Read it from the Emergency Kit",
 	"server_step_address": "Address",

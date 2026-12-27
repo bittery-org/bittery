@@ -65,10 +65,7 @@ impl<'a> ForegroundServerFlow<'a> {
             .load_account_metadata(account_id, &expected.incarnation)
             .await?
             .ok_or_else(session_required)?;
-        let http = runtime.sessionless_http(
-            &metadata.whole_address(),
-            metadata.insecure_transport_confirmed,
-        )?;
+        let http = runtime.account_http(&metadata)?;
         Ok(Self {
             runtime,
             session,

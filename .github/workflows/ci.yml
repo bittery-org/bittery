@@ -115,6 +115,8 @@ jobs:
       - name: Runtime format, lint, tests, and generated contracts
         run: |
           pnpm --filter @bittery/client-runtime check:rust
+          # Exercise the native mobile host as well as Core. Its file descriptors require Unix.
+          cargo test --locked --manifest-path packages/client-runtime/Cargo.toml -p bittery-client-native --features mobile --lib mobile::tests
           pnpm --filter @bittery/client-runtime test:generator
           pnpm --filter @bittery/client-runtime check:contracts
 

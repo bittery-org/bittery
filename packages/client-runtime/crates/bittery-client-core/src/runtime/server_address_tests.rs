@@ -391,3 +391,117 @@ async fn broken_pins_and_pins_over_http_never_reach_the_server() {
         ));
     }
 }
+
+#[tokio::test]
+async fn each_account_uses_its_own_pin_while_the_other_is_still_on_the_old_key() {
+    let server = TestServer::new();
+    server.add_vault(VAULT, Holds::AsOwner);
+    server.add_item(VAULT, "bank", &login("Bank"));
+    let device = TestRuntime::start_with_two_accounts(&server, &TestServer::new()).await;
+    // Simulate the disk after one of two Accounts on this origin has paired again.
+    for (id, key) in [(account(), 0xcd), (other_account(), 0xab)] {
+        let state = device.runtime.require_snapshot(&id).unwrap();
+        let storage = &device.runtime.platform_storage;
+        let mut metadata = storage
+            .load_account_metadata(&id, &state.incarnation)
+            .await
+            .unwrap()
+            .unwrap();
+        metadata.normalized_server_url = HOME_SERVER.into();
+        metadata.door = DoorSecret::parse(DOOR);
+        metadata.door.as_mut().unwrap().pin = Some([key; 32]);
+        storage.store_account_metadata(&metadata).await.unwrap();
+    }
+    server.state().tls_key = Some([0xcd; 32]);
+    let device = device.crash_and_restart().await;
+    assert_eq!(
+        device.runtime.setup_address(HOME_SERVER).unwrap_err().code,
+        RuntimeErrorCode::ServerKeyMismatch
+    );
+    assert!(device
+        .runtime
+        .server_picture(format!("{HOME_SERVER}/favicon/example.com"))
+        .is_none());
+    device.enter_password(PASSWORD).await.unwrap();
+    device.observe(ObservationRequest::Items {
+        account_id: account(),
+    });
+    device.settle().await;
+    assert_eq!(
+        passed_on(&device).await.unwrap(),
+        format!("{HOME_SERVER}/open#{DOOR}?pin={}", "cd".repeat(32))
+    );
+    device.accept(device.edit("bank", "Changed")).await;
+    device.deliver().await;
+    assert_eq!(device.status().unsent_changes, 0);
+}
+
+#[tokio::test]
+async fn recovery_keeps_only_the_confirmed_replacement_until_lock() {
+    let device = device().await;
+    device.server.state().tls_key = Some([0xab; 32]);
+    device
+        .request(sign_in_with(&format!("{DOOR}?pin={}", "ab".repeat(32))))
+        .await
+        .unwrap();
+    device.server.state().tls_key = Some([0xcd; 32]);
+    let address = format!("{HOME_SERVER}/open#{DOOR}?pin={}", "cd".repeat(32));
+    let found = device
+        .request(RuntimeRequest::FindServer {
+            address: address.clone(),
+            insecure_transport_confirmed: false,
+        })
+        .await
+        .unwrap();
+    assert!(matches!(
+        found,
+        RuntimeResponse::ServerSearched {
+            answer: crate::protocol::ServerSearch::KeyChanged
+        }
+    ));
+    let confirmed = device
+        .request(RuntimeRequest::ConfirmServerKey {
+            address: address.clone().into(),
+        })
+        .await
+        .unwrap();
+    assert!(matches!(
+        confirmed,
+        RuntimeResponse::ServerSearched {
+            answer: crate::protocol::ServerSearch::Found { .. }
+        }
+    ));
+    device.server.state().strange = Some((
+        "recovery-verifications".into(),
+        completed(
+            202,
+            &serde_json::json!({"success": true, "codeRequired": true}),
+        ),
+    ));
+    let begin = || RuntimeRequest::SendRecoveryCode {
+        server_url: address.clone(),
+        email: "user-1@example.com".into(),
+        insecure_transport_confirmed: false,
+    };
+    for _ in 0..2 {
+        assert!(matches!(
+            device.request(begin()).await.unwrap(),
+            RuntimeResponse::RecoveryBegun {
+                code_required: true
+            }
+        ));
+    }
+    assert_eq!(
+        device
+            .runtime
+            .setup_address(&address.replace(DOOR, NEW_DOOR))
+            .unwrap_err()
+            .code,
+        RuntimeErrorCode::ServerKeyMismatch
+    );
+    device.lock().await;
+    assert_eq!(
+        device.request(begin()).await.unwrap_err().code,
+        RuntimeErrorCode::ServerKeyMismatch
+    );
+}

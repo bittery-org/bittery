@@ -171,10 +171,7 @@ impl Runtime {
         let metadata = metadata.await?.ok_or_else(sign_in_required)?;
         let quick_unlock = storage.load_quick_unlock_for_authentication(account_id, incarnation);
         let quick_unlock = quick_unlock.await?.ok_or_else(sign_in_required)?;
-        let http = self.sessionless_http(
-            &metadata.whole_address(),
-            metadata.insecure_transport_confirmed,
-        )?;
+        let http = self.account_http(&metadata)?;
         let email = bittery_crypto_core::normalize_email(&metadata.email);
         let input = AuthenticationInput {
             email: &email,
@@ -264,20 +261,20 @@ impl Runtime {
         }
         Ok(())
     }
+}
 
+impl AuthHttpClient<'_> {
     /// The Server under the address that opened it here, which is not always the one it calls its own.
     /// Where a browser has a cookie, only the Server knows the secret part. It tells everybody who came in
     /// with it. Without that part nobody gets in, so there is no address then.
     pub(super) async fn address_to_pass_on(
         &self,
-        server_url: &str,
         insecure_transport_confirmed: bool,
     ) -> Result<String, RuntimeError> {
-        let http = self.sessionless_http(server_url, insecure_transport_confirmed)?;
-        if http.door().is_some() {
-            return Ok(http.whole_address());
+        if self.door().is_some() {
+            return Ok(self.whole_address());
         }
-        let answer = http.server_address(RequestCancellation::new()).await?;
+        let answer = self.server_address(RequestCancellation::new()).await?;
         let door = ServerAddress::parse(&answer.address, insecure_transport_confirmed)?.door;
         let mut door = door.ok_or_else(|| {
             RuntimeError::new(
@@ -287,7 +284,7 @@ impl Runtime {
         })?;
         // A reply may supply a door secret, never a new trust decision for the address we used.
         door.pin = None;
-        Ok(whole_address(&http.normalized_server_url(), Some(&door)))
+        Ok(whole_address(&self.normalized_server_url(), Some(&door)))
     }
 }
 

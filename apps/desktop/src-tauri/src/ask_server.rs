@@ -3,7 +3,7 @@
 //! through, they carry nothing that belongs to an Account, and everything else goes through Core.
 
 use crate::tauri_api::{AskServerArgs, ServerAnswer};
-use bittery_client_core::{RuntimeErrorCode, ServerAddress, TlsPin};
+use bittery_client_core::{Runtime, RuntimeErrorCode, ServerAddress, TlsPin};
 use bittery_client_native::{exact_http_url, NativeHttpClient, NativeRuntime};
 use std::{sync::Arc, time::Duration};
 use tauri::State;
@@ -98,17 +98,22 @@ pub(crate) async fn ask_server(
     runtime: State<'_, Arc<NativeRuntime>>,
     question: AskServerArgs,
 ) -> Result<ServerAnswer, String> {
-    // A page of an Account knows only the first half of the address. Core has the other one.
-    let server_url = runtime
-        .core()
-        .setup_address(&question.server_url)
-        .map_err(|_| "SERVER_KEY_MISMATCH")?;
+    let server_url = public_address(runtime.core(), &question.server_url)?;
     client
         .ask(AskServerArgs {
             server_url,
             ..question
         })
         .await
+}
+
+// A page of an Account knows only the first half of the address. Core has the other one.
+fn public_address(core: &Runtime, address: &str) -> Result<String, &'static str> {
+    core.setup_address(address)
+        .map_err(|error| match error.code {
+            RuntimeErrorCode::ServerKeyMismatch => "SERVER_KEY_MISMATCH",
+            _ => "This is no address of a Server",
+        })
 }
 
 #[cfg(test)]
@@ -118,6 +123,15 @@ mod tests {
         io::{AsyncReadExt, AsyncWriteExt},
         net::TcpListener,
     };
+
+    #[test]
+    fn an_invalid_address_is_not_a_changed_key() {
+        let core = Runtime::new();
+        assert_eq!(
+            public_address(&core, "file:///etc/passwd").unwrap_err(),
+            "This is no address of a Server"
+        );
+    }
 
     fn question(server_url: &str, method: &str, path: &str) -> AskServerArgs {
         AskServerArgs {

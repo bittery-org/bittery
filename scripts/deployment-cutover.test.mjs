@@ -636,3 +636,24 @@ test("on Railway the Server gets the address of the visitor from the header Rail
 	for (const block of toServer)
 		assert.match(block, /header_up X-Forwarded-For \{header\.X-Real-IP\}/);
 });
+
+test("the container checks HTTPS only for a configured origin", () => {
+	const dockerfile = read("deploy/container/Dockerfile");
+	const [, command] = dockerfile.match(/HEALTHCHECK[^\n]*\n\s*CMD (\[.*\])/);
+	const [shell, flag, probe] = JSON.parse(command);
+	for (const [setting, scheme] of [
+		["", "http"],
+		[" \t ", "http"],
+		[" https://home.test ", "https"],
+	]) {
+		const result = spawnSync(shell, [flag, `wget() { echo "$@"; }\n${probe}`], {
+			env: { BITTERY_HTTPS_URL: setting, PORT: "3131" },
+			encoding: "utf8",
+		});
+		assert.equal(result.status, 0, result.stderr);
+		assert.ok(
+			result.stdout.trim().endsWith(`${scheme}://127.0.0.1:3131/healthz`),
+			result.stdout,
+		);
+	}
+});

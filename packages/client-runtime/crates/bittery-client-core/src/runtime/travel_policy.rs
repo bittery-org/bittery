@@ -35,10 +35,7 @@ impl Runtime {
             .load_account_metadata(&session.account_id, &session.incarnation)
             .await?
             .ok_or_else(super::local_access::sign_in_required)?;
-        let http = self.sessionless_http(
-            &metadata.whole_address(),
-            metadata.insecure_transport_confirmed,
-        )?;
+        let http = self.account_http(&metadata)?;
         let answer = http.get_travel_mode(&session.token, RequestCancellation::new());
         Ok(answer.await?.into())
     }

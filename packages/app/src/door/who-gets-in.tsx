@@ -116,7 +116,12 @@ function ServerAccess() {
 					/>
 					<p className="mt-2.5 max-w-xl text-pretty text-ink-quiet text-small">
 						{m.door_address_text()}{" "}
-						{official?.pin ? m.door_pinned() : m.door_unpinned()}
+						{official &&
+							(official.pin
+								? m.door_pinned()
+								: official.url.startsWith("https://")
+									? m.door_unpinned()
+									: m.door_http())}
 					</p>
 					{official && official.url !== readServerAddress(serverUrl)?.url && (
 						<p
