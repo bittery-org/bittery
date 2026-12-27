@@ -221,6 +221,37 @@ async fn half_a_file_never_counts() {
     }
 }
 
+/// Otherwise one signed address could fill the disk with halves.
+#[tokio::test]
+async fn one_file_is_sent_only_once_at_a_time() {
+    let folder = TestFolder::ready();
+    let storage = storage(&folder);
+    let server = server(&storage);
+    let address = upload_address(&storage).await;
+    let length = FILE.len().to_string();
+
+    let (first_part, goes_on) = tokio::sync::oneshot::channel();
+    let slow = Body::from_stream(async_stream::stream! {
+        yield Ok::<_, std::io::Error>(Bytes::from_static(b"the encrypted "));
+        goes_on.await.unwrap();
+        yield Ok(Bytes::from_static(b"file"));
+    });
+    let first = put(&server, &address, TYPE, &length, slow);
+    let second = async {
+        while unfinished(&folder) == 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        let answer = put(&server, &address, TYPE, &length, FILE.into()).await;
+        first_part.send(()).unwrap();
+        answer
+    };
+    let answers = tokio::join!(first, second);
+    assert_eq!(answers, (StatusCode::OK, StatusCode::CONFLICT));
+    assert_eq!(unfinished(&folder), 0);
+    let again = put(&server, &address, TYPE, &length, FILE.into()).await;
+    assert_eq!(again, StatusCode::OK);
+}
+
 /// Somebody who sends one byte an hour must not keep a place for ever.
 #[tokio::test]
 async fn an_upload_ends_with_its_address() {

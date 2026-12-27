@@ -3,8 +3,10 @@
 //! It gives out signed addresses as S3 does, and they lead to `/files` of this Server. A signature holds for one
 //! method, name, type, size and end. Whoever asks for anything else has no signature.
 use std::{
+    collections::HashSet,
     io,
     path::{Path, PathBuf},
+    sync::Mutex,
     time::Duration,
 };
 
@@ -40,14 +42,27 @@ pub struct FolderStorage {
     files: PathBuf,
     /// Files that are not complete yet. On the same disk, so that a complete one moves in one step.
     unfinished: PathBuf,
+    /// The names that something is being sent for. Each takes room for one file, however often it is sent.
+    arriving: Mutex<HashSet<String>>,
     address: String,
     signing_key: Vec<u8>,
+}
+
+struct Arriving<'a>(&'a FolderStorage, String);
+
+impl Drop for Arriving<'_> {
+    fn drop(&mut self) {
+        let mut arriving = self.0.arriving.lock().unwrap_or_else(|it| it.into_inner());
+        arriving.remove(&self.1);
+    }
 }
 
 #[derive(Debug)]
 pub(crate) enum UploadError {
     /// It came too late, was cut off or is not what its hash says.
     NotWhole,
+    /// The same file is on its way already.
+    Twice,
     Disk(io::Error),
 }
 
@@ -62,6 +77,7 @@ impl FolderStorage {
         Self {
             files: config.folder.files(),
             unfinished: config.folder.unfinished(),
+            arriving: Mutex::default(),
             address: config.address.trim_end_matches('/').to_owned(),
             signing_key: mac(config.secret.as_bytes(), SIGNING_KEY),
         }
@@ -153,6 +169,7 @@ impl FolderStorage {
     ) -> Result<(), UploadError> {
         let key = path.strip_prefix(FILES_PATH).unwrap_or_default();
         let target = self.known_place(key)?;
+        let _arriving = self.announce(key).ok_or(UploadError::Twice)?;
         let length: u64 = header(headers, CONTENT_LENGTH.as_str())
             .and_then(|length| length.parse().ok())
             .ok_or(UploadError::NotWhole)?;
@@ -198,6 +215,13 @@ impl FolderStorage {
             let _ = fs::remove_file(&incoming).await;
         }
         result
+    }
+
+    fn announce(&self, key: &str) -> Option<Arriving<'_>> {
+        let mut arriving = self.arriving.lock().unwrap_or_else(|it| it.into_inner());
+        arriving
+            .insert(key.to_owned())
+            .then(|| Arriving(self, key.to_owned()))
     }
 
     fn incoming(&self) -> PathBuf {

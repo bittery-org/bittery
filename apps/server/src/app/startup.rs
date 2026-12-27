@@ -99,9 +99,11 @@ impl ServerRuntime {
         let config = Config::from_env_and_folder(&own.folder, &secrets)?;
         let address = door::whole_address(&config.server);
         let is_only_here = config.server.web_app_url == ADDRESS_ON_THIS_COMPUTER;
+        // A secret of the environment is known already, and a host may keep this log for long.
+        let shows_address = are_new && config.server.door.opens(&secrets.door_key);
         let runtime = Self::start(config, own.postgres.is_some().then_some(&own.folder)).await?;
         // Only once. Whoever reads the log later needs the command, and so the right to give it.
-        if are_new {
+        if shows_address {
             println!("\nBittery is ready. Open this address. Its last part is secret:\n\n    {address}\n");
             println!("It is shown again by: bittery address\n");
         }
@@ -184,14 +186,14 @@ impl ServerRuntime {
             .into_future();
             tokio::pin!(server);
 
-            let ended = tokio::select! {
-                result = &mut server => return Ok(result.map(|()| Ended::AsAsked)?),
-                () = shutdown_signal => Ok(Ended::AsAsked),
-                ended = own_ended(own.as_mut()) => ended,
+            let (ended, still_serves) = tokio::select! {
+                result = &mut server => (result.map(|()| Ended::AsAsked).map_err(Into::into), false),
+                () = shutdown_signal => (Ok(Ended::AsAsked), true),
+                ended = own_ended(own.as_mut()) => (ended, true),
             };
             self.begin_shutdown();
             let _ = http_shutdown_tx.send(());
-            if timeout(self.shutdown_grace, &mut server).await.is_err() {
+            if still_serves && timeout(self.shutdown_grace, &mut server).await.is_err() {
                 warn!(
                     grace_seconds = self.shutdown_grace.as_secs_f64(),
                     "HTTP connections exceeded the graceful shutdown period and were terminated"

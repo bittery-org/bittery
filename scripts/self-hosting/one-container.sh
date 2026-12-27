@@ -74,6 +74,14 @@ import base64, hashlib, re, sys
 for text in re.findall(r"<script(?![^>]*\bsrc=)[^>]*>(.+?)</script>", sys.stdin.read(), re.S):
     print(base64.b64encode(hashlib.sha256(text.encode()).digest()).decode())')
 
+step="a secret of one's own is not in the log"
+docker run -d --name "$name-own" -v "$name-own:/data" -e BITTERY_DOOR_KEY=test-test-test-test-test "$image" > /dev/null
+for _ in $(seq 1 100); do docker logs "$name-own" 2>&1 | grep -q "server listening" && break; sleep 0.2; done
+has "$(docker logs "$name-own" 2>&1)" "server listening"
+[[ "$(docker logs "$name-own" 2>&1)" != *"/open#"* ]]
+same "$(docker exec "$name-own" bittery address)" "http://localhost:3000/open#test-test-test-test-test"
+docker rm -f "$name-own" > /dev/null
+
 step="nobody else in the same folder"
 refused docker run --rm --name "$name-second" -v "$name:/data" "$image"
 has "$(cat "$place/said")" "Another Bittery already uses /data"

@@ -35,9 +35,9 @@ serve the Desktop app. *SQLite:* a second dialect for about 300 queries, 16 type
 *PostgreSQL 19:* passes all tests too, but it was five weeks old and had no bug-fix release yet.
 
 **Consequences.** PostgreSQL 18 gets updates until November 2030. The move to a later one was tried with this schema: an
-image with both versions and `pg_upgrade` took four seconds, and so did a dump into the new one. It is built when it is
-needed. The folder has to be on a disk of the same computer, because a database on a network share is not safe. A backup
-from Docker Compose does not fit into the one container, because its files are in the format of the object storage. A
-container ends everything together. Without one, a Postgres can outlive its Server, and the next start ends it first.
-Power loss was not tried. PostgreSQL waits for the disk with every
-write, and that is as good as the disk is honest.
+image with both versions and `pg_upgrade` took four seconds, and a dump into the new one worked as well. It is built when
+it is needed. The folder has to be on a disk of the same computer, because a database on a network share is not safe. A
+backup from Docker Compose does not fit into the one container, because its files are in the format of the object storage.
+A container ends everything together and has no other users. The Desktop app has neither: a Postgres can outlive its
+Server, and the next start ends it first, but the app still has to make sure that the folder with the socket is its own.
+Power loss was not tried. PostgreSQL waits for the disk with every write, and that is as good as the disk is honest.
