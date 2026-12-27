@@ -198,3 +198,27 @@ pub struct TellBrowsersArgs {
     /// What the system says when somebody in a browser wants to unlock with a finger.
     pub prompt_message: String,
 }
+
+#[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/generated/tauri-commands.ts")]
+pub struct PrivateNetwork {
+    pub id: String,
+    pub name: String,
+    pub origin: String,
+}
+
+#[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/generated/tauri-commands.ts")]
+pub struct PrivateAccessStatus {
+    pub networks: Vec<PrivateNetwork>,
+    pub addresses: Vec<String>,
+}
+
+#[derive(Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/generated/tauri-commands.ts")]
+pub struct StartPrivateAccessArgs {
+    pub network_id: String,
+}

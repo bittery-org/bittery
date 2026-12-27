@@ -97,6 +97,8 @@
 	"ratePassword": ["passwordRated"],
 	"readAuditLog": ["auditLog"],
 	"readCurrentUser": ["currentUser"],
+	"readServerRoutes": ["serverRoutes"],
+	"changeServerRoute": ["serverRoutes"],
 	"readDeviceSessions": ["deviceSessions"],
 	"readDraft": ["draftRead"],
 	"readEmergencyKit": ["emergencyKitRead"],

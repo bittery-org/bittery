@@ -119,6 +119,10 @@ fun SettingsScreen(model: SettingsViewModel, account: AccountViewModel, me: Acco
 			}
 			Between()
 			SwitchLine(stringResource(R.string.website_icons), loadsIcons, model::loadIcons)
+			settings.routes?.let { routes ->
+				Between()
+				Line(stringResource(R.string.private_routes)) { ServerRoutes(model, routes, settings) }
+			}
 		}
 		FillingSettings()
 		DataSettings(isTravelling, onOpen)

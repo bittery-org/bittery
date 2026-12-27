@@ -1,3 +1,4 @@
+pub(crate) mod private_access;
 pub(crate) mod router;
 pub(crate) mod startup;
 pub(crate) mod state;

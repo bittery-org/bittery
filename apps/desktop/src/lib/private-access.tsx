@@ -1,0 +1,270 @@
+import {
+	AddressCode,
+	AddressToCopy,
+	isLocalServer,
+	SettingRow,
+	SettingText,
+} from "@bittery/app";
+import { errorText } from "@bittery/client-runtime/presentation";
+import {
+	useRuntimeAccountIdentity,
+	useRuntimeClient,
+	useRuntimeSession,
+} from "@bittery/client-runtime/react";
+import { useI18n } from "@bittery/i18n/react";
+import { announce, Button, Input, Switch } from "@bittery/ui";
+import { IconNetwork } from "@bittery/ui/icons";
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import type { PrivateAccessStatus } from "../generated/tauri-commands";
+import {
+	privateAccessStatus,
+	startPrivateAccess,
+	stopPrivateAccess,
+} from "./native";
+
+export function PrivateAccessSetting() {
+	const { m } = useI18n();
+	const identity = useRuntimeAccountIdentity();
+	const { accountId } = useRuntimeSession();
+	if (!accountId || !identity) return null;
+	if (!isLocalServer(identity.serverUrl))
+		return <Routes key={accountId} accountId={accountId} />;
+	return (
+		<SettingRow
+			id="privateAccess"
+			sign={<IconNetwork />}
+			name={m.private_access()}
+			state={m.private_access_what()}
+		>
+			<Networks />
+		</SettingRow>
+	);
+}
+
+// The whole addresses stay with the open card. Never put them into a query or mutation cache.
+function Networks() {
+	const { m } = useI18n();
+	const [status, setStatus] = useState<PrivateAccessStatus>();
+	const [selection, select] = useState("");
+	const [busy, setBusy] = useState(false);
+	const [failed, fail] = useState(false);
+	useEffect(() => {
+		if (busy) return;
+		let current = true;
+		let timer: ReturnType<typeof setTimeout>;
+		const read = async () => {
+			try {
+				const next = await privateAccessStatus();
+				if (current) setStatus(next);
+			} catch {
+				if (current) {
+					setStatus(undefined);
+					fail(true);
+				}
+			}
+			if (current) timer = setTimeout(read, 2000);
+		};
+		void read();
+		return () => {
+			current = false;
+			clearTimeout(timer);
+		};
+	}, [busy]);
+	const choices =
+		status?.networks.filter(
+			(network) =>
+				!status.addresses.some((address) =>
+					address.startsWith(`${network.origin}/`),
+				),
+		) ?? [];
+	const selected = choices.find((network) => network.id === selection);
+	const enabled = !!status?.addresses.length;
+	async function change(on: boolean) {
+		if (busy || (on && !selected)) return;
+		setBusy(true);
+		fail(false);
+		try {
+			if (on) await startPrivateAccess({ networkId: selection });
+			else await stopPrivateAccess();
+			select("");
+			setStatus(await privateAccessStatus());
+			announce(on ? m.private_access_on() : m.private_access_off());
+		} catch {
+			fail(true);
+		} finally {
+			setBusy(false);
+		}
+	}
+	return (
+		<div className="grid gap-3 pb-2">
+			<SettingText>{m.private_access_consent()}</SettingText>
+			<SettingText>{m.private_access_firewall()}</SettingText>
+			{choices.length > 0 && (
+				<fieldset className="grid gap-2" disabled={busy}>
+					<legend className="mb-1 font-medium">
+						{m.private_access_choose()}
+					</legend>
+					{choices.map((network) => (
+						<label key={network.id} className="flex items-center gap-2">
+							<input
+								type="radio"
+								name="network"
+								value={network.id}
+								checked={selection === network.id}
+								onChange={() => select(network.id)}
+							/>
+							{network.name} · {network.origin}
+						</label>
+					))}
+				</fieldset>
+			)}
+			{status && !enabled && choices.length === 0 && (
+				<SettingText role="status">{m.private_access_none()}</SettingText>
+			)}
+			<div className="flex items-center justify-between gap-3">
+				<span className="font-medium">{m.private_access()}</span>
+				<Switch
+					aria-label={m.private_access()}
+					checked={enabled}
+					disabled={busy || (!enabled && !selected)}
+					onCheckedChange={(next) => void change(next)}
+				/>
+			</div>
+			{enabled && selected && (
+				<Button disabled={busy} onClick={() => void change(true)}>
+					{m.private_access_also()}
+				</Button>
+			)}
+			{failed && (
+				<div role="alert" className="grid gap-2 text-danger-ink">
+					{m.private_access_failed()}
+					{!status && (
+						<Button disabled={busy} onClick={() => void change(false)}>
+							{m.private_access_stop()}
+						</Button>
+					)}
+				</div>
+			)}
+			{enabled && (
+				<>
+					<SettingText>{m.private_access_pair()}</SettingText>
+					<SettingText>{m.private_access_kit()}</SettingText>
+					{status?.addresses.map((address) => (
+						<div
+							key={address}
+							className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-4"
+						>
+							<AddressCode address={address} />
+							<AddressToCopy
+								address={address}
+								place="private-access"
+								label={m.address_yours()}
+							/>
+						</div>
+					))}
+					<SettingText>{m.private_access_devices()}</SettingText>
+				</>
+			)}
+			<SettingText>{m.private_access_change()}</SettingText>
+		</div>
+	);
+}
+
+function Routes({ accountId }: { accountId: string }) {
+	const { m } = useI18n();
+	const runtime = useRuntimeClient();
+	const read = useQuery({
+		queryKey: ["server-routes", accountId],
+		queryFn: () => runtime.readServerRoutes({ accountId }),
+		networkMode: "always",
+	});
+	if (!read.data) return null;
+	return (
+		<SettingRow
+			id="privateAccess"
+			name={m.private_routes()}
+			state={m.private_routes_what()}
+			sign={<IconNetwork />}
+		>
+			<RouteForm
+				accountId={accountId}
+				origins={read.data}
+				reload={read.refetch}
+			/>
+		</SettingRow>
+	);
+}
+
+function RouteForm({
+	accountId,
+	origins,
+	reload,
+}: {
+	accountId: string;
+	origins: string[];
+	reload: () => Promise<unknown>;
+}) {
+	const { m } = useI18n();
+	const runtime = useRuntimeClient();
+	const [typed, write] = useState("");
+	const [busy, setBusy] = useState(false);
+	const [problem, setProblem] = useState("");
+	async function change(address: string, remove: boolean) {
+		if (busy) return;
+		setBusy(true);
+		setProblem("");
+		try {
+			await runtime.changeServerRoute({ accountId, address, remove });
+			if (!remove) write("");
+			await reload();
+			announce(remove ? m.private_route_removed() : m.private_route_verified());
+		} catch (error) {
+			setProblem(errorText(error, m.private_route_invalid()));
+		} finally {
+			setBusy(false);
+		}
+	}
+	return (
+		<form
+			className="grid gap-3 pb-2"
+			onSubmit={(event) => {
+				event.preventDefault();
+				void change(typed, false);
+			}}
+		>
+			<SettingText>{m.private_routes_text()}</SettingText>
+			{origins.map((origin) => (
+				<div key={origin} className="flex items-center justify-between gap-2">
+					<span className="break-all">{origin}</span>
+					<Button
+						type="button"
+						disabled={busy}
+						onClick={() => void change(origin, true)}
+					>
+						{m.private_route_remove()}
+					</Button>
+				</div>
+			))}
+			<Input
+				aria-label={m.server_step_address()}
+				type={typed.includes("#") ? "password" : "text"}
+				maxLength={2048}
+				autoComplete="off"
+				spellCheck={false}
+				value={typed}
+				onChange={(event) => write(event.target.value)}
+				disabled={busy}
+				placeholder={m.private_route_example()}
+			/>
+			{problem && (
+				<p role="alert" className="text-danger-ink">
+					{problem}
+				</p>
+			)}
+			<Button type="submit" variant="main" disabled={!typed.trim() || busy}>
+				{m.private_route_check()}
+			</Button>
+		</form>
+	);
+}

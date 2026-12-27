@@ -2001,6 +2001,24 @@ sealed interface RuntimeRequest {
 	}
 
 	@Serializable
+	@SerialName("readServerRoutes")
+	data class ReadServerRoutes(
+		val accountId: String,
+	) : RuntimeRequest {
+		override fun toString() = "ReadServerRoutes"
+	}
+
+	@Serializable
+	@SerialName("changeServerRoute")
+	data class ChangeServerRoute(
+		val accountId: String,
+		val address: String,
+		val remove: Boolean,
+	) : RuntimeRequest {
+		override fun toString() = "ChangeServerRoute"
+	}
+
+	@Serializable
 	@SerialName("readDeviceSessions")
 	data class ReadDeviceSessions(
 		val accountId: String,
@@ -3231,6 +3249,14 @@ sealed interface RuntimeResponse {
 		val kit: EmergencyKit?,
 	) : RuntimeResponse {
 		override fun toString() = "EmergencyKitRead"
+	}
+
+	@Serializable
+	@SerialName("serverRoutes")
+	data class ServerRoutes(
+		val origins: List<String>?,
+	) : RuntimeResponse {
+		override fun toString() = "ServerRoutes"
 	}
 
 	@Serializable

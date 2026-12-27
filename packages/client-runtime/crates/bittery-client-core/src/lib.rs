@@ -93,7 +93,7 @@ pub use protocol::{
     TotpDigits, TravelModeCommandResult, TravelModeProjection, UnconfirmedKeyReason,
     UnreadableItem, UnsavedChange, UnsavedItem, UnsavedMark, VaultAccess, VaultExport,
     VaultExportItem, VaultMemberProjection, VaultProjection, VaultProjectionType, VaultTextPatch,
-    WritableVaultCatalogProjection, WritableVaultProjection,
+    VersionToKeep, WritableVaultCatalogProjection, WritableVaultProjection,
 };
 
 #[doc(hidden)]

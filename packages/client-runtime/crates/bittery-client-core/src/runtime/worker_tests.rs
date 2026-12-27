@@ -1922,3 +1922,40 @@ async fn what_arrives_while_the_account_is_locked_stays_in_view() {
     assert_eq!(device.server.state().effects.len(), 6);
     assert!(device.unsaved().is_empty());
 }
+
+#[tokio::test]
+async fn a_week_away_with_lost_replies_catches_up_each_accepted_change_once() {
+    let server = server();
+    server.state().session_ms = 30 * 24 * HOUR;
+    let device = TestRuntime::on_a_phone(&server).await;
+    server.state().offline = true;
+    let mut changes = Vec::new();
+    for day in 1..=7 {
+        changes.push(device.accept(create(HOME, &format!("Day {day}"))).await);
+        device.settle().await;
+        device.advance(24 * HOUR).await;
+        if device.status().access == AccountAccessState::Locked {
+            device.unlock().await;
+        }
+    }
+    assert_eq!(device.status().unsent_changes, 7);
+    assert!(device
+        .status()
+        .offline
+        .and_then(|status| status.complete_at)
+        .is_some());
+    server.change(|state| {
+        state.offline = false;
+        state.lose_replies = 2;
+    });
+    device
+        .request(RuntimeRequest::NetworkReturned)
+        .await
+        .unwrap();
+    device.deliver().await;
+    assert!(changes.iter().all(|change| applied(&device, change)));
+    assert_eq!(server.state().effects.len(), changes.len());
+    assert_eq!(device.items().len(), 9);
+    assert_eq!(device.status().unsent_changes, 0);
+    assert!(device.status().offline.is_none());
+}

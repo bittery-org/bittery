@@ -7613,6 +7613,48 @@
             },
             "type": {
               "type": "string",
+              "const": "readServerRoutes"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "address": {
+              "type": "string"
+            },
+            "remove": {
+              "type": "boolean"
+            },
+            "type": {
+              "type": "string",
+              "const": "changeServerRoute"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "accountId",
+            "address",
+            "remove"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
               "const": "readDeviceSessions"
             }
           },
@@ -11279,6 +11321,29 @@
           "required": [
             "type",
             "kit"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "origins": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "items": {
+                "type": "string"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "serverRoutes"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "origins"
           ]
         },
         {

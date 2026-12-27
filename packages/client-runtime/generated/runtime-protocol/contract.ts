@@ -362,6 +362,9 @@ type: "serverCodeRead"
 kit: (EmergencyKit | null)
 type: "emergencyKitRead"
 } | {
+origins: (string[] | null)
+type: "serverRoutes"
+} | {
 sessions: DeviceSession[]
 type: "deviceSessions"
 } | {
@@ -1026,6 +1029,14 @@ type: "readServerCode"
 } | {
 text: string
 type: "readEmergencyKit"
+} | {
+accountId: string
+type: "readServerRoutes"
+} | {
+accountId: string
+address: string
+remove: boolean
+type: "changeServerRoute"
 } | {
 accountId: string
 type: "readDeviceSessions"

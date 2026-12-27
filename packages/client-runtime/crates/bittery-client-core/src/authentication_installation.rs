@@ -233,6 +233,9 @@ pub(crate) fn prepare_authenticated_installation(
     )?;
     // The Server has just let somebody in with it, so it counts from now on.
     metadata.door = authenticated.door.clone();
+    if let Some(known) = previous_metadata.filter(|prior| prior.door == metadata.door) {
+        metadata.routes.clone_from(&known.routes);
+    }
     let quick_unlock = QuickUnlockDocument::new(
         account_id,
         incarnation,
@@ -292,6 +295,7 @@ pub(crate) fn prepare_quick_unlock(
         authenticated.kdf_profile.clone(),
     )?;
     updated_metadata.door = metadata.door;
+    updated_metadata.routes = metadata.routes;
     let updated_quick_unlock = quick_unlock.record_master_password_entry(authenticated.now_ms)?;
     authenticated.prepare(updated_metadata, updated_quick_unlock, biometric_unlock)
 }

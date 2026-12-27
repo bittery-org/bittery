@@ -456,3 +456,6 @@ async fn abandoned_local_setup_stops_and_does_not_resume() {
     assert!(!pid.exists());
     device.shutdown().await.unwrap();
 }
+
+#[path = "private_access_tests.rs"]
+mod private_access;

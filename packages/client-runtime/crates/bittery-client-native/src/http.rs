@@ -270,6 +270,14 @@ fn response_headers(response: &reqwest::Response) -> Result<Vec<HttpHeader>, Run
 
 #[async_trait]
 impl SerializedHttpExecutor for NativeHttpExecutor {
+    async fn verify_route(
+        &self,
+        origin: &str,
+        pin: bittery_client_core::TlsPin,
+    ) -> Result<(), RuntimeError> {
+        self.client.verify_route(origin, pin).await
+    }
+
     async fn invoke(
         &self,
         request_json: zeroize::Zeroizing<String>,

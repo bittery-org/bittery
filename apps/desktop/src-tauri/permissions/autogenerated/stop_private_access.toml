@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-stop-private-access"
+description = "Enables the stop_private_access command without any pre-configured scope."
+commands.allow = ["stop_private_access"]
+
+[[permission]]
+identifier = "deny-stop-private-access"
+description = "Denies the stop_private_access command without any pre-configured scope."
+commands.deny = ["stop_private_access"]

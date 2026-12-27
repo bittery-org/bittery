@@ -280,6 +280,14 @@ pub enum RuntimeRequest {
     ReadEmergencyKit {
         text: crate::SecretString,
     },
+    ReadServerRoutes {
+        account_id: AccountId,
+    },
+    ChangeServerRoute {
+        account_id: AccountId,
+        address: crate::SecretString,
+        remove: bool,
+    },
     ReadDeviceSessions {
         account_id: AccountId,
     },
@@ -1201,7 +1209,9 @@ impl RuntimeRequest {
             Self::ReadCurrentUser { account_id }
             | Self::ChangeName { account_id, .. }
             | Self::CheckEmergencyKit { account_id, .. } => Some(account_id),
-            Self::ReadDeviceSessions { account_id }
+            Self::ReadServerRoutes { account_id }
+            | Self::ChangeServerRoute { account_id, .. }
+            | Self::ReadDeviceSessions { account_id }
             | Self::RenameDeviceSession { account_id, .. }
             | Self::RevokeDeviceSession { account_id, .. } => Some(account_id),
             Self::ReadTeamAdmin { account_id }
@@ -2383,6 +2393,9 @@ pub enum RuntimeResponse {
     /// `None` when the text is no Emergency Kit.
     EmergencyKitRead {
         kit: Option<EmergencyKit>,
+    },
+    ServerRoutes {
+        origins: Option<Vec<String>>,
     },
     DeviceSessions {
         sessions: Vec<DeviceSession>,

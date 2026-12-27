@@ -52,6 +52,18 @@ impl Runtime {
         })
     }
 
+    /// Only an open Account on this computer may show a code or allow a network.
+    pub fn local_account_is_open(&self) -> bool {
+        let access = self.access();
+        access.accounts.iter().any(|(id, account)| {
+            account
+                .identity
+                .as_ref()
+                .is_some_and(|identity| identity.server_url == crate::LOCAL_ORIGIN)
+                && access.session(id).is_some()
+        })
+    }
+
     pub async fn lock_everything(&self) -> Result<(), RuntimeError> {
         self.end_window(false).await
     }

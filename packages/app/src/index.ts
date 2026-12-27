@@ -1,5 +1,7 @@
 export { useBiometrics, wayOf } from "./account/biometrics";
 export { AdminPage } from "./admin/admin-page";
+export { AddressCode } from "./door/address-code";
+export { AddressToCopy } from "./door/address-to-copy";
 export { knockAt } from "./door/knock";
 export type { VaultExportPayload } from "./export/archive-format";
 export { ItemTile } from "./items/item-tile";
@@ -22,6 +24,7 @@ export { useAnswerInvitation } from "./runtime/use-answer-invitation";
 export { useServerSendsMail } from "./runtime/use-server-meta";
 export { SecurityPage } from "./security/security-page";
 export { SettingLine } from "./settings/setting-line";
+export { SettingRow, SettingText } from "./settings/setting-row";
 export { SettingsPage } from "./settings/settings-page";
 export { AppProviders } from "./start/app-providers";
 export { isUnlocked, requireTeamManager, requireUnlocked } from "./start/guard";

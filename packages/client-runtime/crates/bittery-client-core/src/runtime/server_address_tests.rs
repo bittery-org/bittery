@@ -498,3 +498,34 @@ async fn recovery_keeps_only_the_confirmed_replacement_until_lock() {
         RuntimeErrorCode::ServerKeyMismatch
     );
 }
+
+#[tokio::test]
+async fn additional_routes_need_both_native_tls_and_a_pairing() {
+    let web = device().await;
+    web.server.state().tls_key = Some([0xab; 32]);
+    web.request(sign_in_with(&format!("{DOOR}?pin={}", "ab".repeat(32))))
+        .await
+        .unwrap();
+    let phone = TestRuntime::on_a_phone(&TestServer::new()).await;
+    for device in [web, phone] {
+        device.settle().await;
+        let calls = device.server.calls();
+        let routes = device
+            .request(RuntimeRequest::ReadServerRoutes {
+                account_id: account(),
+            })
+            .await
+            .unwrap();
+        assert!(matches!(
+            routes,
+            RuntimeResponse::ServerRoutes { origins: None }
+        ));
+        let add = RuntimeRequest::ChangeServerRoute {
+            account_id: account(),
+            address: "https://127.0.0.1:48220".into(),
+            remove: false,
+        };
+        assert!(device.request(add).await.is_err());
+        assert_eq!(device.server.calls(), calls);
+    }
+}

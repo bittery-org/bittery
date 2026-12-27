@@ -134,7 +134,7 @@ impl BitteryCore {
             .build()
             .map_err(|_| failure(RuntimeErrorCode::InvariantViolation))?;
         let pictures = Arc::new(Pictures::new()?);
-        let opening = workers.spawn(open_native(config, keys));
+        let opening = workers.spawn(open_native(config, keys, pictures.0.clone()));
         let native = opening
             .await
             .map_err(|_| failure(RuntimeErrorCode::InvariantViolation))?;
@@ -314,6 +314,7 @@ fn spelled(outcome: RuntimeOutcome) -> Zeroizing<String> {
 async fn open_native(
     config: CoreConfig,
     keys: Arc<dyn DeviceKeys>,
+    http: crate::NativeHttpClient,
 ) -> Result<NativeRuntime, RuntimeError> {
     let unavailable = || failure(RuntimeErrorCode::StorageUnavailable);
     let directory = PathBuf::from(config.data_dir);
@@ -336,7 +337,8 @@ async fn open_native(
         true => client.only_for_answers(),
         false => client,
     };
-    let native = NativeRuntime::open(directory, Arc::new(secrets), client).await?;
+    let native =
+        NativeRuntime::open_with_client(directory, Arc::new(secrets), client, http).await?;
     let biometrics = Arc::new(BoundBiometrics::new(keys));
     native.core().install_biometric_port(biometrics);
     Ok(native)

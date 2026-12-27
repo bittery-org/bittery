@@ -253,6 +253,14 @@ pub(crate) struct HttpTransportContract {
 pub trait SerializedHttpExecutor: crate::ports::HostPort {
     async fn invoke(&self, request_json: Zeroizing<String>) -> Result<String, RuntimeError>;
     fn cancel(&self, dispatch_id: &str);
+
+    /// Only native TLS can check the pinned leaf at this exact origin.
+    async fn verify_route(&self, _origin: &str, _pin: crate::TlsPin) -> Result<(), RuntimeError> {
+        Err(RuntimeError::new(
+            RuntimeErrorCode::AccessDenied,
+            "native TLS required",
+        ))
+    }
 }
 
 fn invocation_failure(error: RuntimeError) -> RuntimeError {
@@ -329,6 +337,14 @@ impl HttpTransport {
         timer: Arc<dyn DeviceTimer>,
     ) -> Self {
         Self { executor, timer }
+    }
+
+    pub(crate) async fn verify_route(
+        &self,
+        origin: &str,
+        pin: crate::TlsPin,
+    ) -> Result<(), RuntimeError> {
+        self.executor.verify_route(origin, pin).await
     }
 
     /// Measures the deadline of everything that goes over the network.

@@ -13,6 +13,7 @@ import type {
 	BrowserQuestion,
 	ConnectBrowsersArgs,
 	CopyToClipboardArgs,
+	PrivateAccessStatus,
 	RuntimeBridgeAttachment,
 	RuntimeBridgeCallArgs,
 	RuntimeBridgeCancelArgs,
@@ -20,6 +21,7 @@ import type {
 	RuntimeBridgeMessage,
 	ServerAnswer,
 	ServerLink,
+	StartPrivateAccessArgs,
 	TellBrowsersArgs,
 } from "../generated/tauri-commands";
 
@@ -29,6 +31,12 @@ export const askServer = (question: AskServerArgs) =>
 
 /** Starts the Server, or returns its whole address if it is already running. */
 export const startLocalServer = () => invoke<string>("start_local_server");
+
+export const privateAccessStatus = () =>
+	invoke<PrivateAccessStatus>("private_access_status");
+export const startPrivateAccess = (args: StartPrivateAccessArgs) =>
+	invoke<void>("start_private_access", { ...args });
+export const stopPrivateAccess = () => invoke<void>("stop_private_access");
 
 /** Stop a temporary Server when the person goes back before completing signup. */
 export const abandonLocalSetup = () => invoke<void>("abandon_local_setup");

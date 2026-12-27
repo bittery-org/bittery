@@ -8,6 +8,7 @@ Create the first account on your server, then invite your team. Everyone can sha
 
 ## Where will you run Bittery?
 
+- **On your laptop.** [Use Desktop as your server](/docs/self-hosting/desktop) and pair other devices over your home Wi-Fi.
 - **At home, on a NAS or a small server.** [Set up with one container](/docs/self-hosting/one-container) starts everything with one command and keeps it in one volume.
 - **On a Linux server with a domain.** [Set up with Docker Compose](/docs/self-hosting/docker-compose) takes you from a single install command to your first account.
 - **On Railway.** The [Railway template](/docs/self-hosting/railway) sets up all the services at once. Railway manages PostgreSQL for you.

@@ -6,7 +6,7 @@ use std::{
     collections::HashSet,
     io,
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{Arc, Mutex},
     time::Duration,
 };
 
@@ -38,13 +38,14 @@ const SIGNING_KEY: &[u8] = b"bittery-files-v1";
 /// Clients that know the hash of what they send name it here, as they do for S3.
 const CHECKSUM_HEADER: &str = "x-amz-checksum-sha256";
 
+#[derive(Clone)]
 pub struct FolderStorage {
     files: PathBuf,
     /// Files that are not complete yet. On the same disk, so that a complete one moves in one step.
     unfinished: PathBuf,
     work_lock: PathBuf,
     /// The names that something is being sent for. Each takes room for one file, however often it is sent.
-    arriving: Mutex<HashSet<String>>,
+    arriving: Arc<Mutex<HashSet<String>>>,
     address: String,
     signing_key: Vec<u8>,
 }
@@ -74,12 +75,19 @@ impl From<io::Error> for UploadError {
 }
 
 impl FolderStorage {
+    pub(crate) fn at(&self, address: String) -> Self {
+        Self {
+            address,
+            ..self.clone()
+        }
+    }
+
     pub(crate) fn open(config: &FolderConfig) -> Self {
         Self {
             files: config.folder.files(),
             unfinished: config.folder.unfinished(),
             work_lock: config.folder.work_lock(),
-            arriving: Mutex::default(),
+            arriving: Arc::default(),
             address: config.address.trim_end_matches('/').to_owned(),
             signing_key: mac(config.secret.as_bytes(), SIGNING_KEY),
         }

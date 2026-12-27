@@ -65,6 +65,10 @@ export type CopyToClipboardArgs = { text: string,
  */
 isSecret: boolean, };
 
+export type PrivateAccessStatus = { networks: Array<PrivateNetwork>, addresses: Array<string>, };
+
+export type PrivateNetwork = { id: string, name: string, origin: string, };
+
 /**
  * A renderer attachment identifies callers, never a Runtime owner.
  */
@@ -98,6 +102,8 @@ address: string,
  * What the person has to recognise, in ASCII, so that no letter can look like another one.
  */
 host: string, };
+
+export type StartPrivateAccessArgs = { networkId: string, };
 
 /**
  * `tell_browsers(colors, promptMessage)`

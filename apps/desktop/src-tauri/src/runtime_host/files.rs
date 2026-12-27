@@ -16,26 +16,26 @@ struct Given {
 
 /// The file of a download. Nothing is in here until Core hands over its answer.
 #[derive(Clone, Default)]
-pub(super) struct Opened(Arc<Mutex<Option<Bytes>>>);
+pub(crate) struct Opened(Arc<Mutex<Option<Bytes>>>);
 
 struct Opening {
     bytes: Bytes,
     opened: Opened,
 }
 
-pub(super) fn given(bytes: Bytes) -> RequestFile {
+pub(crate) fn given(bytes: Bytes) -> RequestFile {
     RequestFile::Source(Box::new(Given { bytes, read: 0 }))
 }
 
 impl Opened {
-    pub(super) fn target(&self) -> RequestFile {
+    pub(crate) fn target(&self) -> RequestFile {
         RequestFile::Target(Box::new(Opening {
             bytes: Bytes::default(),
             opened: self.clone(),
         }))
     }
 
-    pub(super) fn take(&self) -> Option<Bytes> {
+    pub(crate) fn take(&self) -> Option<Bytes> {
         self.0.lock().expect("Opened file poisoned").take()
     }
 }

@@ -416,12 +416,38 @@ at first setup, the operating system decides which issuers to trust. Protect the
 `tls-key.der` separately from the built-in backup archive. For a terminating proxy, protect and
 rotate its key there. See [the pairing decision](docs/adr/0018-the-address-opens-the-server.md).
 
+## Private access on a laptop
+
+Desktop starts without a network listener. An unlocked local Account can grant access to a
+specific active private IPv4 interface and address. The grant belongs to the running process.
+The operating system supplies the connection identity, including the link change time on macOS,
+the carrier change count on Linux and the network ID and address creation time on Windows.
+Desktop checks again before accepting TLS and serving HTTP and once a second while idle. A
+different connection, a missing address, a failed check or a monitoring gap of five seconds ends
+access. Switching it off drops all private sockets, including handshakes and Sync streams. A write
+may already have committed. Sync reconciles it using its original Operation ID.
+
+These checks reduce accidental exposure. A network name, address or OS connection identifier
+cannot authenticate a network against an attacker. Only enable access on a trusted network.
+Limit inbound TCP 48220 to your private interfaces in the firewall. Never forward or publish
+that port. Other devices on the selected network can reach the TLS endpoint, see the certificate
+and ask for public metadata. PostgreSQL and the in-process Desktop address stay private.
+
+Pair directly from the trusted laptop. The code contains the door secret and the TLS pin.
+A new address for the same Account must first answer a credential-free HTTPS check with
+the saved key and a certificate valid for that host. Added origins are stored with local
+Account metadata. Native requests use the same pin for each direct route, including the
+Server's own files and pictures. A failed connection may try another address before any HTTP
+request is sent. Redirects never select a route. A different key requires the separate pairing
+procedure above. Revocation affects the Session as soon as the device reaches the Server.
+See [private network setup](apps/marketing/src/content/en/docs/self-hosting/desktop.md).
+
 ## Desktop App
 
 The app has two halves. The page in its window shows what you see. The process behind it, written in Rust, owns the accounts, the keys, the local database and every request to the server.
 
 - **The page never holds a key or a session token.** It sends typed requests and gets back what it shows. Only the page that came with the app can send them, and it cannot load anything from another address into its window.
-- **What the page may do is a closed list** (`capabilities/default.json`): ask the runtime, copy, save a file where you choose, connect the browsers of this computer, start the app again when it cannot open its data, and move the window. A web link opens in the browser.
+- **What the page may do is a closed list** (`capabilities/default.json`): ask the runtime, copy, save a file where you choose, connect the browsers of this computer, allow or stop private access, start the app again when it cannot open its data, and move the window. A web link opens in the browser.
 - **A link from a website** (`bittery-app:open`) can only name a server. The app shows its host and sends and changes nothing before you agree.
 - **Before you sign in**, the page has a few questions for a server, for example whether it is there at all. They go through the process as well, to the address you typed and nowhere else, and never carry anything of an account.
 - **Its content security policy** allows no script but its own and no connection but the one to the process. Pictures may come from any address, because every server has its own.

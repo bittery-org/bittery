@@ -186,10 +186,12 @@ impl Runtime {
         &self,
         metadata: &crate::platform_storage::AccountMetadataDocument,
     ) -> Result<AuthHttpClient<'_>, RuntimeError> {
-        self.http_at(
+        let mut http = self.http_at(
             &metadata.whole_address(),
             metadata.insecure_transport_confirmed,
-        )
+        )?;
+        http.routes.clone_from(&metadata.routes);
+        Ok(http)
     }
 
     /// Only for an address already checked by setup or saved with this Account.

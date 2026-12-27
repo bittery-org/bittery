@@ -225,6 +225,8 @@ pub(super) struct AccountAccess {
     pub(super) identity: Option<AccountDisplayIdentity>,
     /// What opens its Server. No host sees it here.
     pub(super) door: Option<DoorSecret>,
+    pub(super) routes: Vec<String>,
+    pub(super) responding: Option<String>,
     pub(super) waiting_reason: Option<AccountWaitingReason>,
     /// The Server refused a password that fits here, so somebody has changed it elsewhere.
     pub(super) has_other_password: bool,
@@ -244,6 +246,8 @@ impl Default for AccountAccess {
             closed_as: AccountAccessState::SignedOut,
             identity: None,
             door: None,
+            routes: Vec::new(),
+            responding: None,
             waiting_reason: None,
             has_other_password: false,
             contact: Default::default(),
@@ -264,6 +268,7 @@ impl AccountAccess {
     pub(super) fn describe(&mut self, metadata: &AccountMetadataDocument) {
         self.identity = Some(account_presentation(metadata));
         self.door = metadata.door.clone();
+        self.routes.clone_from(&metadata.routes);
     }
 
     pub(super) fn state(&self) -> AccountAccessState {

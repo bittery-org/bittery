@@ -67,6 +67,8 @@ const REQUESTS = [
 	"quickUnlockAccounts",
 	"ratePassword",
 	"readCurrentUser",
+	"readServerRoutes",
+	"changeServerRoute",
 	"readDeviceSessions",
 	"readDraft",
 	"readEmergencyKit",

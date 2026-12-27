@@ -315,6 +315,8 @@ dependencies = [
  "futures-util",
  "hex",
  "hmac",
+ "hyper",
+ "hyper-util",
  "jsonwebtoken",
  "lettre",
  "libc",

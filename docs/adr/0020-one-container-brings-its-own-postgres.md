@@ -35,7 +35,7 @@ PostgreSQL 18 itself, as a second process beside it, and keeps everything in one
 Setting `BITTERY_HTTPS_URL` names the reachable origin and enables HTTPS on the existing listener.
 A container cannot infer the host's LAN address. The Server opens no extra port and needs no hosted
 DNS, VPN, relay or provider account. The trusted terminal prints the first code with `bittery address`.
-The in-process Desktop Server stays local until a person can explicitly enable access from other devices.
+The in-process Desktop Server starts without a listener.
 
 The Server creates a private key under the data folder lock, writes it atomically as `tls-key.der`
 (owner only on Unix), and refuses a damaged key. It issues a fresh certificate at startup and renews
@@ -73,7 +73,7 @@ Power loss was not tried. PostgreSQL waits for the disk with every write, and th
 ## Desktop alone
 
 With "On this computer" the same Server runs inside Desktop. Core sends requests straight to the
-Server's router, including Sync and file transfers. No port opens for the Server. The address
+Server's router, including Sync and file transfers. No port opens for the Server by default. The address
 `http://127.0.0.1:0` identifies it across starts and never goes over the network. The secret part and
 the normal checks of the Server stay in place. Desktop uses only its own data folder and the programs
 it ships, regardless of the environment variables for a separately installed Server.
@@ -82,3 +82,21 @@ On macOS and Linux the database has only a private socket. On Windows the databa
 There PostgreSQL listens only on 127.0.0.1 and requires a random password with SCRAM. On every system
 the Server holds the folder lock until PostgreSQL stops. After a crash it checks for the old database
 before starting another one and leaves PostgreSQL to decide when its own process file is stale.
+
+## Private access from other Devices
+
+Only a choice in Desktop opens private HTTPS. The person sees the firewall implications and names
+each local interface and private IPv4 address. A grant lasts for this connection to the network.
+Losing the address, a change of network, a gap in monitoring or a restart requires a fresh choice.
+An address or a subnet alone cannot distinguish home from a café. Fail closed if the system cannot
+identify the connection. Turning access off drops the sockets, including handshakes and Sync streams.
+Locking a Vault does not end a grant.
+
+The private listener uses the same Server, folder lock, PostgreSQL, Sync notifications and
+`tls-key.der`. It serves the API and signed files at its own HTTPS address. Desktop still uses the
+in-process router. There is no port forwarding, discovery broadcast or public sharing in this choice.
+
+A person who changes networks can see the new address in Desktop. On an already paired Device they
+can add it or another direct address, including one over their own VPN. Core keeps the original
+Account, first address, trusted key and Replica. An additional address is only a way to reach that
+same key. Public links and moving to another computer are separate decisions.

@@ -24,6 +24,9 @@ data class DeviceSettings(
 	val reentryAfter: Duration? = null,
 	/** What Core has refused last. */
 	val problem: RuntimeErrorCode? = null,
+	val routes: List<String>? = null,
+	val isCheckingRoute: Boolean = false,
+	val routeInvalid: Boolean = false,
 )
 
 enum class Fingerprint { NotSetUp, Off, On }
@@ -37,6 +40,7 @@ class SettingsViewModel(private val core: CoreClient, private val accountId: Str
 		viewModelScope.launch {
 			show(core.request(RuntimeRequest.LocalSecuritySettings(accountId)))
 			show(core.request(RuntimeRequest.BiometricAvailability(listOf(accountId))))
+			show(core.request(RuntimeRequest.ReadServerRoutes(accountId)))
 		}
 	}
 
@@ -47,6 +51,30 @@ class SettingsViewModel(private val core: CoreClient, private val accountId: Str
 	fun useFingerprint(isWanted: Boolean) = change(RuntimeRequest.SetBiometricEnabled(accountId, isWanted))
 
 	fun loadIcons(isWanted: Boolean) = change(RuntimeRequest.SetWebsiteIcons(accountId, isWanted))
+
+	suspend fun scannedRoute(code: String): String? {
+		val outcome = core.request(RuntimeRequest.ReadServerCode(code))
+		return ((outcome as? RuntimeOutcome.Succeeded)?.value as? RuntimeResponse.ServerCodeRead)?.address
+	}
+
+	suspend fun changeRoute(address: String, remove: Boolean): Boolean {
+		if (state.value.isCheckingRoute) return false
+		state.update { it.copy(isCheckingRoute = true, routeInvalid = false) }
+		try {
+			val outcome = core.request(RuntimeRequest.ChangeServerRoute(accountId, address, remove))
+			if (outcome is RuntimeOutcome.Failed) {
+				state.update {
+					if (outcome.value.code == RuntimeErrorCode.AuthenticationUnavailable) it.copy(routeInvalid = true)
+					else it.copy(problem = outcome.value.code)
+				}
+				return false
+			}
+			show(outcome)
+			return true
+		} finally {
+			state.update { it.copy(isCheckingRoute = false) }
+		}
+	}
 
 	fun forgetProblem() = state.update { it.copy(problem = null) }
 
@@ -60,6 +88,7 @@ class SettingsViewModel(private val core: CoreClient, private val accountId: Str
 
 	private fun show(outcome: RuntimeOutcome) {
 		when (val answer = (outcome as? RuntimeOutcome.Succeeded)?.value) {
+			is RuntimeResponse.ServerRoutes -> state.update { it.copy(routes = answer.origins) }
 			is RuntimeResponse.LocalSecuritySettings ->
 				state.update {
 					it.copy(

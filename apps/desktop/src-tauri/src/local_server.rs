@@ -17,6 +17,7 @@ pub(crate) struct LocalServer {
 }
 
 struct Running {
+    access: bittery_server::PrivateAccess,
     address: String,
     stop: oneshot::Sender<()>,
     task: JoinHandle<()>,
@@ -65,6 +66,7 @@ impl LocalServer {
             result = start => result.map_err(|error| eprintln!("[server] {error}"))?,
             _ = quit.wait_for(|quitting| *quitting) => return Err(()),
         };
+        let access = server.private_access().ok_or(())?;
         let client = self.client.clone();
         client.set_local_server(Some(server.app()));
         let (stop, stopped) = oneshot::channel();
@@ -79,11 +81,21 @@ impl LocalServer {
             }
         });
         *running = Some(Running {
+            access,
             address: address.clone(),
             stop,
             task,
         });
         Ok(address)
+    }
+
+    pub(crate) async fn private_access(&self) -> Result<bittery_server::PrivateAccess, ()> {
+        self.running
+            .lock()
+            .await
+            .as_ref()
+            .map(|server| server.access.clone())
+            .ok_or(())
     }
 
     pub(crate) async fn stop(&self) {

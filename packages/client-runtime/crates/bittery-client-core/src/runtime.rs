@@ -80,6 +80,7 @@ mod reseal;
 mod rotation;
 mod sealed_notes;
 mod server_logins;
+mod server_routes;
 mod session;
 mod share_management;
 mod shown_forms;
@@ -464,7 +465,8 @@ impl Runtime {
         let mut pins = access.accounts.values().filter_map(|account| {
             let pin = account.door.as_ref()?.pin?;
             let server = url::Url::parse(&account.identity.as_ref()?.server_url).ok()?;
-            (server.origin() == origin).then_some(pin)
+            (server.origin() == origin || account.routes.contains(&origin.ascii_serialization()))
+                .then_some(pin)
         });
         let first = pins.next();
         if pins.any(|pin| Some(pin) != first) {
@@ -482,12 +484,14 @@ impl Runtime {
         let access = self.access();
         let url = url::Url::parse(&address).ok()?;
         let pin = Self::server_pin(&access, &url).ok()?;
-        let identity = access
-            .accounts
-            .values()
-            .filter_map(|a| a.identity.as_ref())
-            .find(|it| crate::server_address::is_picture(&url, &it.server_url))?;
-        let mut picture = Some(address);
+        let (identity, base) = access.accounts.values().find_map(|account| {
+            let identity = account.identity.as_ref()?;
+            let base = std::iter::once(&identity.server_url)
+                .chain(&account.routes)
+                .find(|base| crate::server_address::is_picture(&url, base))?;
+            Some((identity, base))
+        })?;
+        let mut picture = Some(address.replacen(base, &identity.server_url, 1));
         open_picture(
             &mut picture,
             &identity.server_url,
@@ -1212,6 +1216,15 @@ impl Runtime {
                 self.check_emergency_kit(account_id, &last_characters, cancelled())
                     .await
             }
+            Request::ReadServerRoutes { account_id } => self.server_routes(account_id, None).await,
+            Request::ChangeServerRoute {
+                account_id,
+                address,
+                remove,
+            } => {
+                self.server_routes(account_id, Some((address, remove)))
+                    .await
+            }
             request @ (Request::ReadDeviceSessions { .. }
             | Request::RenameDeviceSession { .. }
             | Request::RevokeDeviceSession { .. }) => {
@@ -1282,7 +1295,12 @@ fn account_presentation(
     let picture_key = picture_key(metadata.door.as_ref());
     let mut team_avatar_url = metadata.team_avatar_url.clone();
     let server_url = &metadata.normalized_server_url;
-    open_picture(&mut team_avatar_url, server_url, picture_key.as_deref());
+    crate::server_address::account_picture(
+        &mut team_avatar_url,
+        server_url,
+        &metadata.routes,
+        picture_key.as_deref(),
+    );
     AccountDisplayIdentity {
         email: metadata.email.clone(),
         name: metadata.name.clone(),

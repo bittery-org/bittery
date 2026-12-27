@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Bittery connects to your server and lets your devices sync over private networks you choose.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Bittery scans the code for your server or Emergency Kit.</string>
 	<key>NSFaceIDUsageDescription</key>

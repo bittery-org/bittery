@@ -1,4 +1,4 @@
-//! Only a container with an explicit, reachable HTTPS address terminates TLS.
+//! A container or a private Desktop listener with an explicit HTTPS address.
 //! The private key stays in the volume. A fresh certificate can name a different LAN address.
 use super::{write_whole, DataFolder, Failure};
 use crate::config::ServerConfig;
@@ -49,7 +49,7 @@ impl Identity {
         Ok(Some(Self { key, host }))
     }
 
-    fn issue(&self, now: OffsetDateTime) -> Result<TlsAcceptor, Failure> {
+    pub(crate) fn issue(&self, now: OffsetDateTime) -> Result<TlsAcceptor, Failure> {
         let mut params = CertificateParams::new(vec![self.host.clone()])?;
         params.not_before = now - time::Duration::days(1);
         params.not_after = now + time::Duration::days(365);

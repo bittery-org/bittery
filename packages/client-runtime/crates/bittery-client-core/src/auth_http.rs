@@ -224,6 +224,7 @@ pub(crate) struct AuthHttpClient<'transport> {
     transport: &'transport HttpTransport,
     base_url: Url,
     door: Option<DoorSecret>,
+    pub(crate) routes: Vec<String>,
     config: AuthClientConfig,
 }
 
@@ -264,6 +265,7 @@ impl<'transport> AuthHttpClient<'transport> {
             transport,
             base_url: url,
             door,
+            routes: Vec::new(),
             config,
         })
     }
@@ -282,8 +284,11 @@ impl<'transport> AuthHttpClient<'transport> {
 
     /// The one container serves files itself. A separate S3 origin uses its own certificate.
     pub(crate) fn pin_for_file(&self, address: &str) -> Option<crate::TlsPin> {
-        self.tls_pin()
-            .filter(|_| Url::parse(address).is_ok_and(|url| url.origin() == self.base_url.origin()))
+        let url = Url::parse(address).ok()?;
+        self.tls_pin().filter(|_| {
+            url.origin() == self.base_url.origin()
+                || self.routes.contains(&url.origin().ascii_serialization())
+        })
     }
 
     pub(crate) fn whole_address(&self) -> String {

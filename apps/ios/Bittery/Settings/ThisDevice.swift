@@ -73,6 +73,10 @@ struct ThisDevice: View {
 			.frame(minHeight: 52)
 			divider
 			AutoFillSetting(onChange: onSuggestions)
+			if let routes = model.routes {
+				divider
+				ServerRoutes(model: model, routes: routes)
+			}
 		}
 	}
 
@@ -127,5 +131,47 @@ struct SettingLine<Content: View>: View {
 		}
 		.frame(maxWidth: .infinity, alignment: .leading)
 		.padding(.init(top: 12, leading: Sizes.spacingInset, bottom: 14, trailing: Sizes.spacingInset))
+	}
+}
+
+private struct ServerRoutes: View {
+	let model: DeviceSettingsModel
+	let routes: [String]
+	@State private var address = ""
+	@State private var scanning = false
+	@Environment(\.look) private var look
+
+	var body: some View {
+		SettingLine(name: .privateRoutes) {
+			Text(.privateRoutesText).writing(.small).foregroundStyle(look.inkSoft)
+			ForEach(routes, id: \.self) { route in
+				HStack {
+					Text(verbatim: route).writing(.small)
+					Spacer()
+					Button { Task { _ = await model.changeRoute(route, remove: true) } } label: { Text(.privateRouteRemove) }
+						.bitteryButton(.quiet)
+				}
+			}
+			Field(label: .serverStepAddress, text: $address, placeholder: .privateRouteExample, isSecret: address.contains("#"))
+				.keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+			HStack {
+				Button { scanning = true } label: { Text(.kitScan) }.bitteryButton(.quiet)
+				Spacer()
+				Button {
+					Task { if await model.changeRoute(address, remove: false) { address = "" } }
+				} label: { Text(.privateRouteCheck) }
+				.bitteryButton(.normal, busy: model.isWorking ? .serverStepBusy : nil)
+				.disabled(address.isEmpty)
+			}
+		}
+		.disabled(model.isWorking)
+		.question(isPresented: $scanning) {
+			CodeScanner(readsAddress: true) { code in
+				guard let candidate = await model.route(from: code) else { return false }
+				address = candidate
+				scanning = false
+				return true
+			}
+		}
 	}
 }

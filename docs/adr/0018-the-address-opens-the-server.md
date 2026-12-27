@@ -51,7 +51,7 @@ gets the code from a trusted source. It conveys no Account Secret Key, Session o
 Core keeps the pin with the Account's address. Native TLS checks the key, host, validity, usage and
 handshake signature before the first HTTP byte. A scan replaces CA trust for this endpoint, even
 for a publicly trusted certificate. Connections with different trust never share a pool. A plain
-first address uses system trust. Omitting the pin later cannot clear one. Another origin cannot
+first address uses system trust. Omitting the pin later cannot clear one. Typing another origin cannot
 inherit the door secret. A replacement needs the exact new code, confirmation and successful sign-in.
 Existing Sessions retain their own trust until then. Separate object storage uses its own system trust.
 
@@ -60,3 +60,15 @@ Web always needs HTTPS the browser trusts. A QR code cannot change a browser's t
 An approved Extension can use a paired Account through Desktop (ADR 0004). Desktop's Core
 checks the Server key and owns the Session. The Extension never receives the pairing address
 or connects to the Server, so the browser does not need to trust the Server's certificate.
+
+## Additional direct routes for a paired Account
+
+An unlocked native Account can explicitly add an HTTPS origin. A fresh pairing link must agree
+with the stored key and secret part. A bare route supplies neither. Verify the destination host
+and the stored key before HTTP, including when adding a route, on fallback, and for pictures and
+folder transfers. Never teach trust from a response, a redirect or discovery. An incorrect key
+cannot change an existing pin. Replacing a key still needs the pairing ceremony above.
+
+Only a connection failure before sending a request permits trying it on another route. Once an
+HTTP request may have reached the Server, the usual rules for that operation decide how to recover.
+A new route changes no Account identity, KDF profile, Session or known keys.
