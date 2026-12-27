@@ -1,4 +1,4 @@
-import { afterEach, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, expect, mock, test } from "bun:test";
 import { useState } from "react";
 import {
 	cleanup,
@@ -25,13 +25,17 @@ mock.module("./use-step", () => ({
 mock.module("./use-sign-up-is-open", () => ({
 	useSignUpIsOpen: () => ({ isOpen: false, isSilent: false }),
 }));
+let sendsMail: boolean;
 mock.module("../runtime/use-server-meta", () => ({
-	useServerSendsMail: () => true,
+	useServerSendsMail: () => sendsMail,
 }));
 const { AccountServerContext } = await import("./account-server");
 const { SignInSteps } = await import("./sign-in-steps");
 const { RecoverPage } = await import("./recover-page");
 
+beforeEach(() => {
+	sendsMail = true;
+});
 afterEach(cleanup);
 
 const field = (id: string) => document.getElementById(id) as HTMLInputElement;
@@ -39,7 +43,7 @@ const field = (id: string) => document.getElementById(id) as HTMLInputElement;
 async function open(isRecovery: boolean) {
 	const account = await openAccounts();
 	Object.assign(account.runtime, {
-		sendRecoveryCode: async () => {},
+		sendRecoveryCode: async () => sendsMail,
 		verifyRecovery: async () => true,
 		discardAccountSetup: async () => {},
 	});
@@ -98,5 +102,19 @@ test("a Recovery Key belongs to its address as well", async () => {
 	await goBack();
 	await proveAs("ben@example.test");
 	expect(field("recoveryKey").value).toBe("");
+	await runtime.close();
+});
+
+test("a Server without mail asks for the Recovery Key and for no code", async () => {
+	sendsMail = false;
+	const { runtime, send, goBack } = await open(true);
+	expect(screen.queryByText("Send code")).toBeNull();
+	expect(document.body.textContent).not.toContain("a code from an email");
+	fireEvent.change(field("email"), { target: { value: "kim@example.test" } });
+	await send("recover-email-form");
+	expect(screen.queryByTestId("code-input")).toBeNull();
+	expect(field("recoveryKey").value).toBe("");
+	await goBack();
+	expect(field("email").value).toBe("kim@example.test");
 	await runtime.close();
 });

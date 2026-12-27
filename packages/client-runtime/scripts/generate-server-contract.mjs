@@ -78,6 +78,7 @@ export const ROOT_ALLOWLIST = Object.freeze([
 	"TestMailResponse",
 	"SignupRequest",
 	"RecoveryVerificationRequest",
+	"RecoveryVerificationResponse",
 	"VerifyRecoveryRequest",
 	"VerifyRecoveryResponse",
 	"RecoverySessionRequest",

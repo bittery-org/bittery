@@ -7,7 +7,7 @@ use crate::{
     config::{Config, RateLimitConfig},
     db::events::{generate_resource_id, hash_token},
     db::models::DbVerificationCodeRow,
-    domains::auth::email::deliver_code,
+    domains::auth::{email::deliver_code, recovery_key_proof_hash},
     error::AppError,
     shared::rate_limit::{
         self, recovery_verify_lock_duration, recovery_verify_max_attempts, RateLimiter,
@@ -139,6 +139,22 @@ impl<'a> VerificationCodeService<'a> {
         commit(transaction).await
     }
 
+    /// On a Server without mail the proof of the Recovery Key takes the place of the code, so the same tries
+    /// count for it. Without a hash nothing is right.
+    pub(crate) async fn expect_recovery_key(
+        &self,
+        email: &str,
+        proof_hash: Option<String>,
+    ) -> Result<(), AppError> {
+        let purpose = VerificationPurpose::Recovery;
+        let nobodys = || hash_token(&generate_resource_id("nobody"));
+        let proof_hash = proof_hash.unwrap_or_else(nobodys);
+        let mut transaction = self.begin(purpose, email).await?;
+        self.store(&mut transaction, purpose, email, &proof_hash)
+            .await?;
+        commit(transaction).await
+    }
+
     /// Two requests for a code of the same address follow each other.
     async fn begin(
         &self,
@@ -183,11 +199,24 @@ impl<'a> VerificationCodeService<'a> {
         if !self.config.sends_mail() {
             return Err(AppError::bad_request("This server does not send mail"));
         }
+        let code = generate_code();
+        let hash = hash_token(&code);
+        let verification_id = self.store(transaction, purpose, email, &hash).await?;
+        Ok((verification_id, code))
+    }
+
+    /// Only the digest of what somebody has to enter.
+    async fn store(
+        &self,
+        transaction: &mut Transaction<'_, Postgres>,
+        purpose: VerificationPurpose<'_>,
+        email: &str,
+        code_hash: &str,
+    ) -> Result<String, AppError> {
         // Somebody who opens a share link may still use an earlier code.
         if !matches!(purpose, VerificationPurpose::ShareEmail { .. }) {
             invalidate_pending_codes(&mut **transaction, purpose, email).await?;
         }
-        let code = generate_code();
         let verification_id = generate_resource_id("verification");
         query("INSERT INTO verification_code (id, purpose, share_link_id, user_id, email, code_hash, expires_at) VALUES ($1, $2, $3, $4, $5, $6, $7)")
             .bind(&verification_id)
@@ -195,12 +224,19 @@ impl<'a> VerificationCodeService<'a> {
             .bind(purpose.share_link_id())
             .bind(purpose.user_id())
             .bind(email)
-            .bind(hash_token(&code))
+            .bind(code_hash)
             .bind(OffsetDateTime::now_utc() + VERIFICATION_CODE_TTL)
             .execute(&mut **transaction)
             .await
             .map_err(|error| database_error(error, "Failed to create a verification code"))?;
-        Ok((verification_id, code))
+        Ok(verification_id)
+    }
+
+    /// Whether this could be right at all. Anything else is no try.
+    fn could_be_right(purpose: VerificationPurpose<'_>, code: &str) -> bool {
+        Self::is_valid_code(code)
+            || matches!(purpose, VerificationPurpose::Recovery)
+                && recovery_key_proof_hash(code).is_ok()
     }
 
     /// Checks a code. It stays unused until [`Self::consume`].
@@ -213,7 +249,7 @@ impl<'a> VerificationCodeService<'a> {
         email: &str,
         code: &str,
     ) -> Result<VerificationCodeOutcome, AppError> {
-        if !Self::is_valid_code(code) {
+        if !Self::could_be_right(purpose, code) {
             return Ok(VerificationCodeOutcome::Invalid);
         }
         let failed = |error| database_error(error, "Failed to count a try of a code");
@@ -267,7 +303,7 @@ impl<'a> VerificationCodeService<'a> {
             return Ok(LockoutVerificationCodeOutcome::Locked { again_in });
         }
 
-        if !Self::is_valid_code(code) {
+        if !Self::could_be_right(purpose, code) {
             return Ok(LockoutVerificationCodeOutcome::Invalid);
         }
 

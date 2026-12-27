@@ -8,13 +8,15 @@ struct RecoverTests {
 	private actor RecoverCore: CoreClient {
 		private(set) var requests: [RuntimeRequest] = []
 		private let (prepared, recovered): (RuntimeOutcome, RuntimeOutcome)
+		private let sendsMail: Bool
 		private var isReachable = true
 
 		init(
 			prepared: RuntimeOutcome = .succeeded(.recoveryPrepared(kit: RecoverTests.newKit)),
-			recovered: RuntimeOutcome = .succeeded(.accountRecovered(accountId: "lena"))
+			recovered: RuntimeOutcome = .succeeded(.accountRecovered(accountId: "lena")),
+			sendsMail: Bool = true
 		) {
-			(self.prepared, self.recovered) = (prepared, recovered)
+			(self.prepared, self.recovered, self.sendsMail) = (prepared, recovered, sendsMail)
 		}
 
 		func reach(_ isReachable: Bool) { self.isReachable = isReachable }
@@ -23,11 +25,11 @@ struct RecoverTests {
 			requests.append(request)
 			return switch request {
 			case .findServer where !isReachable, .prepareRecovery where !isReachable: .failed(RuntimeError(code: .connectionRequired, message: ""))
-			case .sendRecoveryCode: .succeeded(.recoveryCodeSent)
+			case .sendRecoveryCode: .succeeded(.recoveryBegun(codeRequired: sendsMail))
 			case .verifyRecovery(let code, _, _, _): .succeeded(.recoveryCodeChecked(accepted: code == "123456"))
 			case .prepareRecovery: prepared
 			case .recoverAccount: recovered
-			case .findServer: .succeeded(.serverSearched(answer: .found(sendsMail: false, serverUrl: "https://closed.example/open#secret")))
+			case .findServer: .succeeded(.serverSearched(answer: .found(sendsMail: sendsMail, serverUrl: "https://closed.example/open#secret")))
 			case .readEmergencyKit(let text):
 				.succeeded(.emergencyKitRead(kit: EmergencyKit(email: "lena@brandt.example", recoveryKey: text == "both" ? RecoverTests.key : nil, secretKey: "A3-OLD", serverUrl: "https://closed.example")))
 			case .discardAccountSetup: .succeeded(.accountSetupDiscarded)
@@ -160,9 +162,16 @@ struct RecoverTests {
 		#expect(model.problem?.key == LocalizedStringResource.recoverKeyOther.key)
 	}
 
-	@Test func aServerWithoutMailSaysSoAtTheBeginning() async {
-		let model = RecoverModel(core: RecoverCore(), who: who) { _ in }
+	@Test func aServerWithoutMailAsksForTheRecoveryKeyAndForNoCode() async {
+		let core = RecoverCore(sendsMail: false)
+		let model = RecoverModel(core: core, who: who) { _ in }
 		await model.open()
-		#expect(!model.sendsMail)
+		#expect(model.place(of: .email) == (1, of: 4) && model.place(of: .recoveryKey) == (2, of: 4) && model.place(of: .kit) == (4, of: 4))
+		await model.sendCode()
+		#expect(model.steps == [.recoveryKey])
+		model.recoveryKey = Self.key
+		await model.takeKey()
+		#expect(model.kit == Self.newKit && model.steps == [.recoveryKey, .password])
+		#expect(await !core.requests.contains { if case .verifyRecovery = $0 { true } else { false } })
 	}
 }

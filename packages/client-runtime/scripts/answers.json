@@ -140,7 +140,7 @@
 	"saveNewerItems": ["newerItemsSaved"],
 	"saveUnsavedChange": ["importBatchAccepted"],
 	"searchItems": ["itemsFound"],
-	"sendRecoveryCode": ["recoveryCodeSent"],
+	"sendRecoveryCode": ["recoveryBegun"],
 	"sendTestMail": ["testMail"],
 	"setBiometricEnabled": ["biometricEnabled"],
 	"setInactivityTimeout": ["localSecuritySettings"],

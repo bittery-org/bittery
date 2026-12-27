@@ -37,11 +37,15 @@ use crate::{
     AppState,
 };
 
+/// Answers whether the recovery needs a code from an email.
 pub(crate) async fn request_recovery_verification(
     app_state: &AppState,
     request: &RequestMetadata,
     email: &str,
-) -> Result<(), AppError> {
+) -> Result<bool, AppError> {
+    if !app_state.config.sends_mail() {
+        return Ok(false);
+    }
     let pool = &app_state.db_pool;
     let normalized_email = validated_email(email)?;
 
@@ -84,7 +88,7 @@ pub(crate) async fn request_recovery_verification(
         codes.issue_for_nobody(purpose, &normalized_email).await?;
     }
 
-    Ok(())
+    Ok(true)
 }
 
 pub(crate) async fn verify_recovery_code(
@@ -107,6 +111,12 @@ pub(crate) async fn verify_recovery_code(
     .await?;
 
     let codes = VerificationCodeService::new(pool, &app_state.config);
+    if !app_state.config.sends_mail() {
+        let proof_hash = load_proof_hash_by_email(pool, &normalized_email).await?;
+        codes
+            .expect_recovery_key(&normalized_email, proof_hash)
+            .await?;
+    }
     let outcome = codes
         .verify_with_lockout(
             VerificationPurpose::Recovery,
@@ -148,6 +158,20 @@ pub(crate) async fn verify_recovery_code(
         success: recovery_token.is_some(),
         recovery_token,
     })
+}
+
+/// Nothing where nobody can recover anything: without an Account, with a locked one, or with one that has
+/// no Recovery Key.
+async fn load_proof_hash_by_email(
+    pool: &PgPool,
+    normalized_email: &str,
+) -> Result<Option<String>, AppError> {
+    let proof_hash = query_scalar::<_, Option<String>>("SELECT recovery_key_proof_hash FROM \"user\" u WHERE LOWER(email) = $1 AND NOT EXISTS (SELECT 1 FROM account_lock WHERE user_id = u.id) LIMIT 1")
+        .bind(normalized_email)
+        .fetch_optional(pool)
+        .await
+        .map_err(|error| database_error(error, "Failed to load recovery account"))?;
+    Ok(proof_hash.flatten())
 }
 
 async fn load_user_id_by_email(

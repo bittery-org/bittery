@@ -544,7 +544,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SuccessResponse"
+                  "$ref": "#/components/schemas/RecoveryVerificationResponse"
                 }
               }
             }
@@ -8618,6 +8618,18 @@
         },
         "additionalProperties": false
       },
+      "RecoveryVerificationResponse": {
+        "type": "object",
+        "required": [
+          "codeRequired"
+        ],
+        "properties": {
+          "codeRequired": {
+            "type": "boolean",
+            "description": "False on a Server that sends no mail. The proof of the Recovery Key then takes the place of the code."
+          }
+        }
+      },
       "RefreshSessionResponse": {
         "type": "object",
         "required": [
@@ -10049,7 +10061,8 @@
         ],
         "properties": {
           "code": {
-            "type": "string"
+            "type": "string",
+            "description": "The code from the email. On a Server that sends no mail it is the proof of the Recovery Key."
           },
           "email": {
             "type": "string"

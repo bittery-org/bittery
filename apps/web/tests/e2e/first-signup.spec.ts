@@ -2,6 +2,8 @@ import type { BrowserContext, Page } from "@playwright/test";
 import {
 	expect,
 	finishSignup,
+	saveEmergencyKit,
+	showKit,
 	signIn,
 	type TestUser,
 	test,
@@ -132,15 +134,61 @@ test("the first person becomes the administrator and closes the signup", async (
 			}),
 		);
 		await expect(secondPage.getByTestId("signup-form")).toHaveCount(0);
-
-		await gotoRoute(
-			secondPage,
-			"/recover",
-			secondPage.getByText(uiText("recover_no_mail_text")),
-		);
-		await expect(secondPage.locator("#email")).toHaveCount(0);
 	} finally {
 		await second.close();
+	}
+});
+
+test("without mail the Recovery Key alone brings somebody back who forgot the master password", async ({
+	page,
+	browser,
+	testUser,
+}) => {
+	test.setTimeout(SIGNUP_BUDGET_MS * 2);
+	const user = await signUpFirst(page, testUser);
+	const vaultId = await createVault(page, "Household");
+	await createItem(page, "login", (sheet) =>
+		sheet.locator("#title").fill("Bank"),
+	);
+	await closeItem(page);
+	await expectAllSent(page);
+
+	const another = await browser.newContext();
+	try {
+		await useEmptyServer(another);
+		const page = await another.newPage();
+		await gotoRoute(page, "/recover", page.locator("#email"));
+		// Nothing here speaks of a code that never comes.
+		await expect(page.getByTestId("recover-email-form")).toContainText(
+			uiText("outside_continue"),
+		);
+		await expect(
+			page.getByText(uiText("recover_email_text_no_mail")),
+		).toBeVisible();
+		await page.locator("#email").fill(user.email);
+		await page.keyboard.press("Enter");
+
+		const key = page.locator("#recoveryKey");
+		await key.fill("R1-ABCDEF-GHIJKL-MNOPQ-RSTUV-WXYZ2-BCDEF-GHIJK");
+		await page.keyboard.press("Enter");
+		await expect(page.getByRole("alert")).toHaveText(
+			uiText("recover_key_rejected"),
+		);
+		await key.fill(user.recoveryKey ?? "");
+		await page.keyboard.press("Enter");
+		await page.locator("#password").fill(`${user.password}-new`);
+		await page.keyboard.press("Enter");
+		const kit = await saveEmergencyKit(page);
+		expect(kit.recoveryKey).not.toBe(user.recoveryKey);
+		await showKit(page, kit.secretKey);
+		await page.waitForURL("**/vaults", { timeout: VAULT_READY_TIMEOUT_MS });
+		await waitForAppReady(page);
+		await openVault(page, vaultId);
+		await expect(itemRow(page, "Bank")).toBeVisible({
+			timeout: VAULT_READY_TIMEOUT_MS,
+		});
+	} finally {
+		await another.close();
 	}
 });
 

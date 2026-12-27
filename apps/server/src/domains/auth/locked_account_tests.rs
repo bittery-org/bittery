@@ -99,7 +99,7 @@ async fn lock(app: &ApiTestApp, person: &Invited) -> ApiTestResponse {
 async fn ask_for_code(app: &ApiTestApp, email: &str) {
     let path = "/api/v1/auth/recovery-verifications";
     let asked = post(app, path, json!({ "email": email })).await;
-    assert_eq!(asked.body["success"], json!(true), "{}", asked.body);
+    assert_eq!(asked.body["codeRequired"], json!(true), "{}", asked.body);
 }
 
 #[tokio::test]

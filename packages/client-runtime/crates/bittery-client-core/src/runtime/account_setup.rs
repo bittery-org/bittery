@@ -42,13 +42,14 @@ pub(super) enum AccountSetup {
     },
 }
 
-/// A recovery whose email address is proved.
+/// A recovery that the Server has begun.
 #[derive(Clone)]
 pub(super) struct Recovery {
     server_url: String,
     insecure_transport_confirmed: bool,
     email: String,
-    recovery_token: Zeroizing<String>,
+    /// Nothing until a Server without mail has seen the proof of the Recovery Key.
+    recovery_token: Option<Zeroizing<String>>,
     keys: Option<RecoveryKeys>,
 }
 
@@ -89,8 +90,18 @@ impl Runtime {
                 let email = normalize_email(&email);
                 let http = self.sessionless_http(&server_url, insecure_transport_confirmed)?;
                 let sent = http.send_recovery_code(&email, cancellation.clone());
-                alive.run(&cancellation, sent).await?;
-                Ok(RuntimeResponse::RecoveryCodeSent)
+                let code_required = alive.run(&cancellation, sent).await?;
+                if !code_required {
+                    let recovery = Recovery {
+                        server_url,
+                        insecure_transport_confirmed,
+                        email,
+                        recovery_token: None,
+                        keys: None,
+                    };
+                    self.keep_recovery(&alive, recovery);
+                }
+                Ok(RuntimeResponse::RecoveryBegun { code_required })
             }
             RuntimeRequest::VerifyRecovery {
                 server_url,
@@ -110,7 +121,7 @@ impl Runtime {
                             server_url,
                             insecure_transport_confirmed,
                             email,
-                            recovery_token,
+                            recovery_token: Some(recovery_token),
                             keys: None,
                         })
                     });
@@ -277,6 +288,10 @@ impl Runtime {
         cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
         let mut recovery = self.take_recovery()?;
+        if recovery.recovery_token.is_none() {
+            let proved = self.prove_recovery_key(&alive, &recovery, &recovery_key, &cancellation);
+            recovery.recovery_token = proved.await?;
+        }
         let opened = self.open_recovery(&alive, &recovery, &recovery_key, &cancellation);
         if opened.await?.is_none() {
             self.keep_recovery(&alive, recovery);
@@ -315,7 +330,7 @@ impl Runtime {
         cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
         let recovery = self.take_recovery()?;
-        let Some(keys) = &recovery.keys else {
+        let (Some(keys), Some(recovery_token)) = (&recovery.keys, &recovery.recovery_token) else {
             return Err(setup_missing());
         };
         let http =
@@ -332,7 +347,7 @@ impl Runtime {
         let credentials =
             AccountCredentials::create(email, new_master_password, &keys.new_secret_key)?;
         let mut request = ResetPasswordRequest {
-            recovery_token: recovery.recovery_token.to_string(),
+            recovery_token: recovery_token.to_string(),
             encrypted_private_key: String::new(),
             encrypted_vault_keys: Vec::new(),
             encrypted_master_key: credentials.seal_for_recovery(&keys.new_recovery_key, email)?,
@@ -396,12 +411,35 @@ impl Runtime {
         }
     }
 
-    /// While the Server changed nothing, the person tries again with the same emailed code.
+    /// While the Server changed nothing, the person tries again without a new code.
     fn keep_recovery(&self, alive: &Alive, recovery: Recovery) {
         let mut access = self.access();
         if !alive.is_over() {
             access.setup = Some(AccountSetup::Recovery(recovery));
         }
+    }
+
+    /// Where the Server sends no mail, the proof of the Recovery Key takes the place of the code. `None`
+    /// means that it is not the one of this Account.
+    async fn prove_recovery_key(
+        &self,
+        alive: &Alive,
+        recovery: &Recovery,
+        recovery_key: &str,
+        cancellation: &RequestCancellation,
+    ) -> Result<Option<Zeroizing<String>>, RuntimeError> {
+        let ask = async {
+            if !validate_recovery_key(recovery_key) {
+                return Ok(None);
+            }
+            let http =
+                self.sessionless_http(&recovery.server_url, recovery.insecure_transport_confirmed)?;
+            let proof = recovery_key_proof(recovery_key)?;
+            http.verify_recovery(&recovery.email, proof, cancellation.clone())
+                .await
+        };
+        self.ask_for_recovery(alive, recovery, cancellation, ask)
+            .await
     }
 
     /// The Account's keys as they are now, and the master unlock key that opens them. `None` means that
@@ -414,19 +452,34 @@ impl Runtime {
         cancellation: &RequestCancellation,
     ) -> Result<Option<(RecoveryDataResponse, MasterUnlockKey)>, RuntimeError> {
         let read = async {
+            let Some(recovery_token) = &recovery.recovery_token else {
+                return Ok(None);
+            };
             if !validate_recovery_key(recovery_key) {
                 return Ok(None);
             }
             let http =
                 self.sessionless_http(&recovery.server_url, recovery.insecure_transport_confirmed)?;
-            let data = http.recovery_data(&recovery.recovery_token, cancellation.clone());
+            let data = http.recovery_data(recovery_token, cancellation.clone());
             let data = data.await?;
             let sealed = &data.encrypted_master_key;
             let opened = open_with_recovery_key(sealed, recovery_key, &recovery.email)?;
             Ok(opened.map(|master_unlock_key| (data, master_unlock_key)))
         };
-        let opened = alive.run(cancellation, read).await;
-        if matches!(&opened, Err(error) if matches!(
+        self.ask_for_recovery(alive, recovery, cancellation, read)
+            .await
+    }
+
+    /// Asks the Server something that changes nothing. The recovery stays if it can be asked again.
+    async fn ask_for_recovery<T>(
+        &self,
+        alive: &Alive,
+        recovery: &Recovery,
+        cancellation: &RequestCancellation,
+        ask: impl std::future::Future<Output = Result<T, RuntimeError>>,
+    ) -> Result<T, RuntimeError> {
+        let answer = alive.run(cancellation, ask).await;
+        if matches!(&answer, Err(error) if matches!(
             error.code,
             RuntimeErrorCode::ConnectionRequired
                 | RuntimeErrorCode::RetryableTransport
@@ -435,7 +488,7 @@ impl Runtime {
         )) {
             self.keep_recovery(alive, recovery.clone());
         }
-        opened
+        answer
     }
 
     /// `None` means that the Server has the new credentials and this Device could not open the Account

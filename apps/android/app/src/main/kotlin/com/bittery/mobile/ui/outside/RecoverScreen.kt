@@ -50,12 +50,6 @@ import kotlinx.coroutines.CoroutineScope
 @Composable
 fun RecoverScreen(core: CoreClient, scope: CoroutineScope, who: Forgotten, onLeave: () -> Unit, onDone: (accountId: String?) -> Unit) {
 	val model = viewModel(rememberViewModelStoreOwner()) { RecoverViewModel(core, who, scope, onLeave, onDone) }
-	if (!model.sendsMail) {
-		BackHandler(onBack = onLeave)
-		return MessagePage(R.drawable.lucide_mail, R.string.recover_no_mail_title, R.string.recover_no_mail_text) {
-			Button(stringResource(R.string.ui_back), onLeave, size = ButtonSize.Wide)
-		}
-	}
 	BackHandler(model.steps.size == 1, model::back)
 	NavDisplay(
 		model.steps,
@@ -66,7 +60,7 @@ fun RecoverScreen(core: CoreClient, scope: CoroutineScope, who: Forgotten, onLea
 				entry(RecoverStep.Email) { EmailStep(model, who.serverUrl) }
 				entry(RecoverStep.Code) { CodeStep(model, who.serverUrl) }
 				entry(RecoverStep.RecoveryKey) {
-					Step(RecoverStep.RecoveryKey, who.serverUrl, R.string.recover_key_title, stringResource(R.string.recover_key_text), sheet = { KitPicture(null, asked = PrintedKey.Recovery) }) {
+					Step(model.place(RecoverStep.RecoveryKey), who.serverUrl, R.string.recover_key_title, stringResource(R.string.recover_key_text), sheet = { KitPicture(null, asked = PrintedKey.Recovery) }) {
 						KeyForm(model.recoveryKey, onDone = model::checkKey, onBack = model::back, busy = if (model.isWorking) stringResource(R.string.recover_key_busy) else null)
 					}
 				}
@@ -82,7 +76,7 @@ private fun rememberSaver(core: CoreClient, model: RecoverViewModel, kit: Emerge
 
 @Composable
 private fun Step(
-	step: RecoverStep,
+	place: Pair<Int, Int>,
 	serverUrl: String?,
 	@StringRes title: Int,
 	text: String,
@@ -92,17 +86,17 @@ private fun Step(
 ) =
 	OutsidePage(serverUrl, sheet = sheet) {
 		before()
-		PageHead(stringResource(title), text, step = step.number to RecoverStep.Check.number)
+		PageHead(stringResource(title), text, step = place)
 		content()
 	}
 
 @Composable
 private fun EmailStep(model: RecoverViewModel, serverUrl: String) =
 	Step(
-		RecoverStep.Email,
+		model.place(RecoverStep.Email),
 		serverUrl,
 		R.string.master_password_forgot,
-		stringResource(R.string.recover_email_text),
+		stringResource(if (model.sendsMail) R.string.recover_email_text else R.string.recover_email_text_no_mail),
 		before = { model.ended?.let { Trouble(R.drawable.lucide_circle_alert, stringResource(it.title), stringResource(it.text), Modifier.padding(bottom = 24.dp)) } },
 	) {
 		Field(
@@ -113,13 +107,14 @@ private fun EmailStep(model: RecoverViewModel, serverUrl: String) =
 			keyboard = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Email, imeAction = ImeAction.Go),
 			onDone = { model.sendCode() },
 		)
-		MainButton(R.string.recover_email_action, model::sendCode, model.isWorking, R.string.recover_email_busy)
+		if (model.sendsMail) MainButton(R.string.recover_email_action, model::sendCode, model.isWorking, R.string.recover_email_busy)
+		else MainButton(R.string.outside_continue, model::sendCode, model.isWorking, R.string.outside_waiting)
 		QuietLinks { QuietLink(stringResource(R.string.ui_back), model::back, isEnabled = !model.isWorking) }
 	}
 
 @Composable
 private fun CodeStep(model: RecoverViewModel, serverUrl: String) =
-	Step(RecoverStep.Code, serverUrl, R.string.recover_code_title, stringResource(R.string.recover_code_text, model.address())) {
+	Step(model.place(RecoverStep.Code), serverUrl, R.string.recover_code_title, stringResource(R.string.recover_code_text, model.address())) {
 		CodeField(
 			model.code,
 			model.problem?.let { stringResource(it) },
@@ -135,7 +130,7 @@ private fun CodeStep(model: RecoverViewModel, serverUrl: String) =
 
 @Composable
 private fun PasswordStep(model: RecoverViewModel, serverUrl: String) =
-	Step(RecoverStep.Password, serverUrl, R.string.recover_password_title, stringResource(R.string.recover_password_text)) {
+	Step(model.place(RecoverStep.Password), serverUrl, R.string.recover_password_title, stringResource(R.string.recover_password_text)) {
 		MasterPasswordField(model.password.text, model.problem?.let { stringResource(it) }, hint = model.password.hint(R.string.password_strength_least))
 		// Nobody can look at a hidden field, so a slip has to be found in another way.
 		MasterPasswordField(
@@ -152,7 +147,7 @@ private fun PasswordStep(model: RecoverViewModel, serverUrl: String) =
 /** The only time that the new keys are shown. */
 @Composable
 private fun KitStep(model: RecoverViewModel, kit: EmergencyKit, onSave: () -> Unit) =
-	Step(RecoverStep.Kit, null, R.string.kit_title_new, stringResource(R.string.kit_text_new)) {
+	Step(model.place(RecoverStep.Kit), null, R.string.kit_title_new, stringResource(R.string.kit_text_new)) {
 		KitKeys(kit)
 		model.problem?.let { Problem(stringResource(it)) }
 		Button(stringResource(R.string.kit_download), onSave, Modifier.padding(top = 16.dp), ButtonKind.Main, ButtonSize.Wide, R.drawable.lucide_download)
@@ -162,7 +157,7 @@ private fun KitStep(model: RecoverViewModel, kit: EmergencyKit, onSave: () -> Un
 
 @Composable
 private fun CheckStep(model: RecoverViewModel, onSaveAgain: () -> Unit) =
-	Step(RecoverStep.Check, null, R.string.kit_check_title, stringResource(R.string.kit_check_text)) {
+	Step(model.place(RecoverStep.Check), null, R.string.kit_check_title, stringResource(R.string.kit_check_text)) {
 		LastCharactersField(model.lastCharacters, model.problem, model::check)
 		MainButton(R.string.kit_open, model::check, model.isWorking, R.string.recover_password_busy)
 		QuietLinks {

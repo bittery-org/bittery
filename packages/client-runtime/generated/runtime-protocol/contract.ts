@@ -341,7 +341,8 @@ type: "signupPrepared"
 accountId: (string | null)
 type: "signupCompleted"
 } | {
-type: "recoveryCodeSent"
+codeRequired: boolean
+type: "recoveryBegun"
 } | {
 accepted: boolean
 type: "recoveryCodeChecked"

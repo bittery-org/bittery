@@ -6727,7 +6727,7 @@
           ]
         },
         {
-          "description": "Sends the code that `VerifyRecovery` asks for. The answer never says whether there is an Account.",
+          "description": "Begins a recovery. The Server sends the code that `VerifyRecovery` asks for, if it sends mail. The\nanswer never says whether there is an Account.",
           "type": "object",
           "properties": {
             "email": {
@@ -10511,16 +10511,21 @@
           ]
         },
         {
+          "description": "Without `code_required` the Server sends no mail, and `PrepareRecovery` is next: the Recovery Key\nalone proves who asks.",
           "type": "object",
           "properties": {
+            "codeRequired": {
+              "type": "boolean"
+            },
             "type": {
               "type": "string",
-              "const": "recoveryCodeSent"
+              "const": "recoveryBegun"
             }
           },
           "additionalProperties": false,
           "required": [
-            "type"
+            "type",
+            "codeRequired"
           ]
         },
         {

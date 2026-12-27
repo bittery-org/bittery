@@ -618,11 +618,14 @@ export interface RuntimeClient {
 		input: CompleteSignupInput,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeSignupCompleted>;
-	/** Sends the code of a recovery. Nobody learns from it whether there is an Account. */
+	/**
+	 * Begins a recovery and answers whether a code is on its way. A Server that sends no mail needs none:
+	 * `prepareRecovery` is next there. Nobody learns from it whether there is an Account.
+	 */
 	sendRecoveryCode(
 		input: SendRecoveryCodeInput,
 		options?: RuntimeCallOptions,
-	): Promise<void>;
+	): Promise<boolean>;
 	/** Whether the emailed code was right. */
 	verifyRecovery(
 		input: VerifyRecoveryInput,
@@ -1492,11 +1495,12 @@ export function createRuntimeClient(
 			return { accountId };
 		},
 		async sendRecoveryCode(input, callOptions) {
-			await call(
+			const { codeRequired } = await call(
 				{ type: "sendRecoveryCode", ...input },
-				"recoveryCodeSent",
+				"recoveryBegun",
 				callOptions,
 			);
+			return codeRequired;
 		},
 		async verifyRecovery(input, callOptions) {
 			const { accepted } = await call(

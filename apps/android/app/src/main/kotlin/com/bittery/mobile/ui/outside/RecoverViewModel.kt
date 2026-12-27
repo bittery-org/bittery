@@ -44,7 +44,7 @@ class Forgotten(
 	val sendsMail: Boolean? = null,
 )
 
-enum class RecoverStep(val number: Int) { Email(1), Code(2), RecoveryKey(3), Password(4), Kit(5), Check(5) }
+enum class RecoverStep { Email, Code, RecoveryKey, Password, Kit, Check }
 
 /** How the last try ended without new credentials that this page knows of. */
 enum class NotRecovered(@StringRes val title: Int, @StringRes val text: Int) {
@@ -111,6 +111,12 @@ class RecoverViewModel(
 		return outcome?.answer as? ServerSearch.Found
 	}
 
+	/** Where a step is among all of them. A Server that sends no mail skips the code, and the check belongs to the kit. */
+	fun place(step: RecoverStep): Pair<Int, Int> {
+		val steps = RecoverStep.entries.filter { it != RecoverStep.Check && (sendsMail || it != RecoverStep.Code) }
+		return (if (step == RecoverStep.Check) steps.size else steps.indexOf(step) + 1) to steps.size
+	}
+
 	fun address() = email.text.trim().toString().lowercase()
 
 	fun back() {
@@ -124,22 +130,26 @@ class RecoverViewModel(
 
 	fun sendCode() = work {
 		if (!EMAIL.matches(address())) return@work fail(R.string.sign_in_email_invalid)
-		if (!send()) return@work
+		val isCodeNeeded = send() ?: return@work
 		ended = null
-		steps += RecoverStep.Code
+		kit = null
+		steps += if (isCodeNeeded) RecoverStep.Code else RecoverStep.RecoveryKey
 	}
 
 	fun sendAgain() = work {
 		isSentAgain = false
-		isSentAgain = send()
+		isSentAgain = send() != null
 	}
 
-	/** The Server never says whether there is an Account for this address. */
-	private suspend fun send(): Boolean {
+	/**
+	 * Whether the person has to enter a code, or nothing if it went wrong. The Server never says whether there is an
+	 * Account for this address.
+	 */
+	private suspend fun send(): Boolean? {
 		val outcome = core.request(RuntimeRequest.SendRecoveryCode(email = address(), insecureTransportConfirmed = who.allowsPlainHttp, serverUrl = who.serverUrl))
 		if (outcome is RuntimeOutcome.Failed)
 			fail(if (outcome.value.code == RuntimeErrorCode.AuthenticationUnavailable) R.string.recover_email_refused else outcome.value.code.text)
-		return outcome is RuntimeOutcome.Succeeded
+		return ((outcome as? RuntimeOutcome.Succeeded)?.value as? RuntimeResponse.RecoveryBegun)?.codeRequired
 	}
 
 	fun checkCode() = work {

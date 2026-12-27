@@ -285,7 +285,7 @@ async fn recovery_answers_the_same_for_every_address() {
         let mut answers = Vec::new();
         for email in ["nobody@example.com", "alice@example.com"] {
             let requested = request_recovery(&app, email).await;
-            let mut seen = vec![(requested.status, requested.body["success"].clone())];
+            let mut seen = vec![(requested.status, requested.body)];
             for _ in 0..4 {
                 let body = json!({ "email": email, "code": "000000" });
                 let path = "auth/recovery-verifications/verify";
@@ -303,7 +303,7 @@ async fn recovery_answers_the_same_for_every_address() {
 }
 
 #[tokio::test]
-async fn a_server_without_mail_says_so_and_refuses_for_every_address() {
+async fn a_server_without_mail_says_so() {
     let settings = |state| with_test_config(state, &[("BITTERY_ENABLE_DEV_AUTH_STUBS", "false")]);
     with_api_test_app_state("mail_none", settings, |app| async move {
         seed(&app.pool).await;
@@ -314,8 +314,9 @@ async fn a_server_without_mail_says_so_and_refuses_for_every_address() {
         assert!(!capabilities.contains(&json!("mail")));
 
         for email in ["alice@example.com", "nobody@example.com"] {
-            let refused = request_recovery(&app, email).await;
-            assert_eq!(refused.status, StatusCode::BAD_REQUEST);
+            let begun = request_recovery(&app, email).await;
+            assert_eq!(begun.status, StatusCode::ACCEPTED);
+            assert_eq!(begun.body, json!({ "codeRequired": false }));
         }
         let test = post(&app, Some("alice"), "test-mails", json!({}), "en").await;
         assert_eq!(test.body, json!({ "outcome": "notSetUp" }));

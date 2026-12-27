@@ -73,6 +73,7 @@ request_dto!(FinishLoginRequest {
 request_dto!(RecoveryVerificationRequest { email: String });
 request_dto!(VerifyRecoveryRequest {
     email: String,
+    /// The code from the email. On a Server that sends no mail it is the proof of the Recovery Key.
     code: String,
 });
 request_dto!(RecoverySessionRequest {
@@ -182,6 +183,10 @@ response_dto!(AuthVaultKeyResponse {
     #[serde(skip)]
     #[schema(ignore)]
     cursor_key: String,
+});
+response_dto!(RecoveryVerificationResponse {
+    /// False on a Server that sends no mail. The proof of the Recovery Key then takes the place of the code.
+    code_required: bool,
 });
 response_dto!(EmailChangeCodeResponse {
     /// False on a Server that sends no mail. The change then needs no code.
@@ -340,16 +345,17 @@ async fn list_vault_keys(
     )?))
 }
 
-#[utoipa::path(post, path = "/auth/recovery-verifications", operation_id = "requestRecoveryVerification", request_body = RecoveryVerificationRequest, responses((status = 202, body = SuccessResponse)))]
+#[utoipa::path(post, path = "/auth/recovery-verifications", operation_id = "requestRecoveryVerification", request_body = RecoveryVerificationRequest, responses((status = 202, body = RecoveryVerificationResponse)))]
 async fn request_recovery_verification(
     State(state): State<AppState>,
     request: PublicRequest,
     ApiJson(input): ApiJson<RecoveryVerificationRequest>,
-) -> Result<(axum::http::StatusCode, Json<SuccessResponse>), ApiError> {
-    auth::request_recovery_verification(&state, &request.metadata, &input.email).await?;
+) -> Result<(axum::http::StatusCode, Json<RecoveryVerificationResponse>), ApiError> {
+    let code_required =
+        auth::request_recovery_verification(&state, &request.metadata, &input.email).await?;
     Ok((
         axum::http::StatusCode::ACCEPTED,
-        Json(SuccessResponse { success: true }),
+        Json(RecoveryVerificationResponse { code_required }),
     ))
 }
 

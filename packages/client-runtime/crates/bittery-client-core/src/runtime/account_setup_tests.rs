@@ -100,6 +100,8 @@ struct SetupState {
     is_closed: bool,
     /// Says where it is and not what opens it.
     hides_its_secret: bool,
+    /// So a recovery needs the Recovery Key and no code.
+    sends_no_mail: bool,
     /// The next request with this end comes too soon.
     too_often: Option<&'static str>,
     /// Sign-ins are answered, and what follows them is not.
@@ -430,9 +432,13 @@ impl SetupServer {
                     }),
                 )
             }
-            "auth/recovery-verifications" => (202, json!({ "success": true })),
+            "auth/recovery-verifications" => (202, json!({ "codeRequired": !state.sends_no_mail })),
             "auth/recovery-verifications/verify" => {
-                if text("code") != CODE {
+                let right = match state.sends_no_mail {
+                    true => state.users[EMAIL].recovery_key_proof.clone(),
+                    false => CODE.to_owned(),
+                };
+                if text("code") != right {
                     return (200, json!({ "success": false }));
                 }
                 state.recovery_token = Some("recovery-token-secret".into());
@@ -679,6 +685,15 @@ impl Device {
             panic!("the signup must open the Account")
         };
         (device, kit, account_id)
+    }
+
+    async fn begin_recovery(&self) -> Result<RuntimeResponse, RuntimeError> {
+        self.request(RuntimeRequest::SendRecoveryCode {
+            server_url: "https://vault.example.com".into(),
+            email: " Alice@Example.com ".into(),
+            insecure_transport_confirmed: false,
+        })
+        .await
     }
 
     async fn verify(&self, code: &str) -> RuntimeResponse {
@@ -1004,15 +1019,14 @@ async fn a_closed_server_has_certainly_not_made_the_account() {
 async fn a_recovery_code_is_sent_without_a_word_about_the_account() {
     let server = SetupServer::new();
     let device = Device::new(&server).await;
-    let send = || {
-        device.request(RuntimeRequest::SendRecoveryCode {
-            server_url: "https://vault.example.com".into(),
-            email: " Alice@Example.com ".into(),
-            insecure_transport_confirmed: false,
-        })
-    };
+    let send = || device.begin_recovery();
     // Nobody has an Account here.
-    assert_eq!(send().await.unwrap(), RuntimeResponse::RecoveryCodeSent);
+    assert_eq!(
+        send().await.unwrap(),
+        RuntimeResponse::RecoveryBegun {
+            code_required: true
+        }
+    );
     assert_eq!(
         server.sent("auth/recovery-verifications"),
         [json!({ "email": EMAIL })]
@@ -1153,6 +1167,53 @@ async fn recovery_replaces_the_password_and_both_keys() {
         RuntimeResponse::RecoveryKeyRejected
     );
     other.prepare_recovery(&new_kit).await;
+}
+
+/// Whoever runs Bittery on a laptop has no mail server, and only the kit is left.
+#[tokio::test]
+async fn without_mail_the_recovery_key_alone_brings_the_person_back() {
+    let server = SetupServer::new();
+    let (_, kit, _) = Device::signed_up(&server).await;
+    server.state.lock().unwrap().sends_no_mail = true;
+    let device = Device::new(&server).await;
+
+    assert_eq!(
+        device.begin_recovery().await.unwrap(),
+        RuntimeResponse::RecoveryBegun {
+            code_required: false
+        }
+    );
+    // Nothing that fails here ends the recovery, wherever it happens.
+    let another = bittery_crypto_core::generate_recovery_key();
+    for wrong in ["R1-ABC", &another] {
+        assert_eq!(
+            device.try_recovery_key(wrong).await.unwrap(),
+            RuntimeResponse::RecoveryKeyRejected
+        );
+    }
+    assert!(server.sent("auth/recovery-sessions/data").is_empty());
+    for request in ["recovery-verifications/verify", "recovery-sessions/data"] {
+        server.state.lock().unwrap().too_often = Some(request);
+        let too_often = device.try_recovery_key(&kit.recovery_key).await;
+        assert_eq!(too_often.unwrap_err().code, RuntimeErrorCode::RateLimited);
+    }
+    let new_kit = device.prepare_recovery(&kit).await;
+    open_as_the_person(&server.user(), PASSWORD, &kit);
+
+    device.recover().await.unwrap();
+    assert_eq!(device.access(), [AccountAccessState::Unlocked]);
+    open_as_the_person(&server.user(), NEW_PASSWORD, &new_kit);
+    // The key itself never leaves the Device.
+    let requests = server.state.lock().unwrap().requests.clone();
+    let sent = serde_json::to_string(&requests).unwrap();
+    assert!(!sent.contains(&kit.recovery_key) && !sent.contains(&new_kit.recovery_key));
+
+    // The old sheet is worth nothing from now on.
+    device.begin_recovery().await.unwrap();
+    assert_eq!(
+        device.try_recovery_key(&kit.recovery_key).await.unwrap(),
+        RuntimeResponse::RecoveryKeyRejected
+    );
 }
 
 #[tokio::test]

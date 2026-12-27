@@ -5,8 +5,9 @@ use crate::server_contract::{
     ApiMetadata, DeleteAccountRequest, DeleteAccountResponse, EmailChangeCodeRequest,
     EmailChangeCodeResponse, EmailChangeRequest, EmailCheckRequest, EmailCheckResponse, ErrorCode,
     PasswordChangeRequest, RecoveryDataResponse, RecoveryKeyRequest, RecoverySessionRequest,
-    RecoveryVerificationRequest, ResetPasswordRequest, SecretKeyRotationRequest,
-    ServerAddressResponse, SignupRequest, VerifyRecoveryRequest, VerifyRecoveryResponse,
+    RecoveryVerificationRequest, RecoveryVerificationResponse, ResetPasswordRequest,
+    SecretKeyRotationRequest, ServerAddressResponse, SignupRequest, VerifyRecoveryRequest,
+    VerifyRecoveryResponse,
 };
 use zeroize::{Zeroize, Zeroizing};
 
@@ -182,25 +183,28 @@ impl AuthHttpClient<'_> {
         Ok(answer.secret_key_hint)
     }
 
-    /// The Server answers the same whether or not somebody has an Account with this address.
+    /// Answers whether a code is on its way. The Server answers the same whether or not somebody has an
+    /// Account with this address.
     pub(crate) async fn send_recovery_code(
         &self,
         email: &str,
         cancellation: RequestCancellation,
-    ) -> Result<(), RuntimeError> {
-        self.account_read(
-            &["api", "v1", "auth", "recovery-verifications"],
-            None,
-            &RecoveryVerificationRequest {
-                email: email.to_owned(),
-            },
-            cancellation,
-        )
-        .await
-        .map(|serde::de::IgnoredAny| ())
+    ) -> Result<bool, RuntimeError> {
+        let answer: RecoveryVerificationResponse = self
+            .account_read(
+                &["api", "v1", "auth", "recovery-verifications"],
+                None,
+                &RecoveryVerificationRequest {
+                    email: email.to_owned(),
+                },
+                cancellation,
+            )
+            .await?;
+        Ok(answer.code_required)
     }
 
-    /// `None` means that the code is wrong or has expired.
+    /// The code is the one from the email, or the proof of the Recovery Key where the Server asks for none.
+    /// `None` means that it is wrong or has expired.
     pub(crate) async fn verify_recovery(
         &self,
         email: &str,

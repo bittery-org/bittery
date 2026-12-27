@@ -13,7 +13,7 @@ import {
 } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
 import { Button, Field, Input, Notice, toast } from "@bittery/ui";
-import { IconCircleAlert, IconMail } from "@bittery/ui/icons";
+import { IconCircleAlert } from "@bittery/ui/icons";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { RECOVERY_KEY } from "../kit/keys";
@@ -25,7 +25,6 @@ import { CodeInput } from "./code-input";
 import { isEmail } from "./email";
 import { KeyForm } from "./key-form";
 import { KitStep } from "./kit-step";
-import { MessagePage } from "./message-page";
 import { NewPasswordStep } from "./new-password-field";
 import {
 	OutsideForm,
@@ -43,6 +42,15 @@ const STEPS = ["email", "code", "recoveryKey", "password", "kit"] as const;
 /** How the last try ended without new credentials that this page knows of. */
 type Ended = "notChanged" | "unknown";
 
+/** Where a step is among all of them. A Server that sends no mail skips the code. */
+const place = (
+	step: (typeof STEPS)[number],
+	sendsMail: boolean,
+): [number, number] => {
+	const steps = STEPS.filter((each) => sendsMail || each !== "code");
+	return [steps.indexOf(step) + 1, steps.length];
+};
+
 /**
  * Forgot the master password: email, code, Recovery Key, a new password, a new kit. Nothing changes before
  * the new kit is saved, so one of the two sheets always opens the Account.
@@ -55,11 +63,12 @@ export function RecoverPage() {
 	const { api, url } = useAccountServer();
 	// Whoever lost the password should hear at once if this browser is not let in.
 	useSignUpIsOpen();
-	const sendsMail = useServerSendsMail(() => api, url);
+	const sendsMail = useServerSendsMail(() => api, url) !== false;
 	const [email, setEmail] = useState(
 		() => deriveActiveAccountDisplayIdentity(session)?.email ?? "",
 	);
-	const [isProved, setIsProved] = useState(false);
+	/** The code was right, or the Server needs none. */
+	const [isBegun, setIsBegun] = useState(false);
 	const [recoveryKey, setRecoveryKey] = useState("");
 	const [kit, setKit] = useState<EmergencyKit | null>(null);
 	const [masterPassword, setMasterPassword] = useState("");
@@ -67,7 +76,7 @@ export function RecoverPage() {
 	const { step, goTo, goBack } = useStep(STEPS, (step) => {
 		if (step === "email") return true;
 		if (step === "code") return email !== "";
-		if (step === "recoveryKey") return isProved;
+		if (step === "recoveryKey") return isBegun;
 		return kit !== null && (step === "password" || masterPassword !== "");
 	});
 
@@ -79,22 +88,9 @@ export function RecoverPage() {
 		[runtime],
 	);
 
-	if (sendsMail === false)
-		return (
-			<MessagePage
-				sign={<IconMail />}
-				title={m.recover_no_mail_title()}
-				text={m.recover_no_mail_text()}
-			>
-				<Button size="wide" render={<Link to="/login" />}>
-					{m.ui_back()}
-				</Button>
-			</MessagePage>
-		);
-
 	const startAgain = (how: Ended) => {
 		setEnded(how);
-		setIsProved(false);
+		setIsBegun(false);
 		setRecoveryKey("");
 		setMasterPassword("");
 		setKit(null);
@@ -107,16 +103,17 @@ export function RecoverPage() {
 				<EmailStep
 					email={email}
 					ended={ended}
-					onSent={(address) => {
+					sendsMail={sendsMail}
+					onBegun={(address, isCodeNeeded) => {
 						if (address !== email) {
 							setRecoveryKey("");
 							setMasterPassword("");
 						}
 						setEmail(address);
 						setEnded(null);
-						setIsProved(false);
+						setIsBegun(!isCodeNeeded);
 						setKit(null);
-						goTo("code");
+						goTo(isCodeNeeded ? "code" : "recoveryKey");
 					}}
 				/>
 			);
@@ -125,7 +122,7 @@ export function RecoverPage() {
 				<CodeStep
 					email={email}
 					onProved={() => {
-						setIsProved(true);
+						setIsBegun(true);
 						goTo("recoveryKey");
 					}}
 					onBack={goBack}
@@ -135,6 +132,7 @@ export function RecoverPage() {
 			return (
 				<RecoveryKeyStep
 					email={email}
+					step={place("recoveryKey", sendsMail)}
 					value={recoveryKey}
 					onChange={setRecoveryKey}
 					onPrepared={(kit) => {
@@ -149,7 +147,10 @@ export function RecoverPage() {
 			return (
 				<NewPasswordStep
 					head={
-						<PageHead title={m.recover_password_title()} step={[4, 5]}>
+						<PageHead
+							title={m.recover_password_title()}
+							step={place("password", sendsMail)}
+						>
 							{m.recover_password_text()}
 						</PageHead>
 					}
@@ -167,6 +168,7 @@ export function RecoverPage() {
 				kit && (
 					<NewKitStep
 						kit={kit}
+						step={place("kit", sendsMail)}
 						newMasterPassword={masterPassword}
 						onRecovered={(accountId) => {
 							toast.success(m.recover_done());
@@ -194,6 +196,7 @@ function canTryAgain(error: unknown): boolean {
 
 function RecoveryKeyStep({
 	email,
+	step,
 	value,
 	onChange,
 	onPrepared,
@@ -201,6 +204,7 @@ function RecoveryKeyStep({
 	onBack,
 }: {
 	email: string;
+	step: [number, number];
 	value: string;
 	onChange: (value: string) => void;
 	onPrepared: (kit: EmergencyKit) => void;
@@ -224,7 +228,7 @@ function RecoveryKeyStep({
 		});
 	return (
 		<OutsidePage beside={<KitPicture asked="recoveryKey" />}>
-			<PageHead title={m.recover_key_title()} step={[3, 5]}>
+			<PageHead title={m.recover_key_title()} step={step}>
 				{m.recover_key_text()}
 			</PageHead>
 			<KeyForm
@@ -247,11 +251,13 @@ function RecoveryKeyStep({
 /** The keys on the sheet count once somebody has saved it. */
 function NewKitStep({
 	kit,
+	step,
 	newMasterPassword,
 	onRecovered,
 	onEnded,
 }: {
 	kit: EmergencyKit;
+	step: [number, number];
 	newMasterPassword: string;
 	/** `null` if this Device could not open the Account. */
 	onRecovered: (accountId: string | null) => void;
@@ -283,7 +289,7 @@ function NewKitStep({
 		<KitStep
 			title={m.kit_title_new()}
 			text={m.kit_text_new()}
-			step={[5, 5]}
+			step={step}
 			kit={kit}
 			name={kit.email}
 			busy={setting.isRunning && m.recover_password_busy()}
@@ -292,19 +298,21 @@ function NewKitStep({
 	);
 }
 
-/** Has a code sent. The Server never says whether there is an Account for this address. */
+/**
+ * Has a code sent, if this Server sends mail. It never says whether there is an Account for this address.
+ * Answers whether the person has to enter one, or what went wrong.
+ */
 function useSendCode() {
 	const { m } = useI18n();
 	const runtime = useRuntimeClient();
 	const { url: serverUrl, insecureTransportConfirmed } = useAccountServer();
-	return async (email: string): Promise<string | null> => {
+	return async (email: string): Promise<boolean | string> => {
 		try {
-			await runtime.sendRecoveryCode({
+			return await runtime.sendRecoveryCode({
 				serverUrl,
 				insecureTransportConfirmed,
 				email,
 			});
-			return null;
 		} catch (error) {
 			return errorText(error, m.recover_email_refused());
 		}
@@ -314,11 +322,13 @@ function useSendCode() {
 function EmailStep({
 	email,
 	ended,
-	onSent,
+	sendsMail,
+	onBegun,
 }: {
 	email: string;
 	ended: Ended | null;
-	onSent: (email: string) => void;
+	sendsMail: boolean;
+	onBegun: (email: string, isCodeNeeded: boolean) => void;
 }) {
 	const { m } = useI18n();
 	const [value, setValue] = useState(email);
@@ -344,8 +354,11 @@ function EmailStep({
 						: m.recover_not_changed_text()}
 				</Notice>
 			)}
-			<PageHead title={m.master_password_forgot()} step={[1, 5]}>
-				{m.recover_email_text()}
+			<PageHead
+				title={m.master_password_forgot()}
+				step={place("email", sendsMail)}
+			>
+				{sendsMail ? m.recover_email_text() : m.recover_email_text_no_mail()}
 			</PageHead>
 			<OutsideForm
 				testId="recover-email-form"
@@ -353,9 +366,9 @@ function EmailStep({
 					void sending.run(async () => {
 						const address = value.trim().toLowerCase();
 						if (!isEmail(address)) return setError(m.sign_in_email_invalid());
-						const problem = await sendCode(address);
-						if (problem) setError(problem);
-						else onSent(address);
+						const sent = await sendCode(address);
+						if (typeof sent === "string") setError(sent);
+						else onBegun(address, sent);
 					})
 				}
 			>
@@ -377,9 +390,12 @@ function EmailStep({
 					type="submit"
 					variant="main"
 					size="wide"
-					busy={sending.isRunning && m.recover_email_busy()}
+					busy={
+						sending.isRunning &&
+						(sendsMail ? m.recover_email_busy() : m.outside_waiting())
+					}
 				>
-					{m.recover_email_action()}
+					{sendsMail ? m.recover_email_action() : m.outside_continue()}
 				</Button>
 			</OutsideForm>
 			<QuietLinks>
@@ -428,7 +444,7 @@ function CodeStep({
 
 	return (
 		<OutsidePage>
-			<PageHead title={m.recover_code_title()} step={[2, 5]}>
+			<PageHead title={m.recover_code_title()} step={place("code", true)}>
 				{m.recover_code_text({ email })}
 			</PageHead>
 			<OutsideForm testId="recover-code-form" onSubmit={check}>
@@ -456,8 +472,8 @@ function CodeStep({
 					disabled={sending.isRunning}
 					onClick={() =>
 						void sending.run(async () => {
-							const problem = await sendCode(email);
-							if (problem) toast.error(problem);
+							const sent = await sendCode(email);
+							if (typeof sent === "string") toast.error(sent);
 							else toast.success(m.recover_code_sent_again());
 						})
 					}
