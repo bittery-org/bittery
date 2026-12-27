@@ -21,6 +21,7 @@ use tracing::warn;
 use crate::{
     domains::{
         auth::{client_ip_address, enforce_window_limit},
+        stored_objects::Picture,
         vaults::{fetch_and_store_favicon, get_fetched_favicon, FaviconImage},
     },
     http::error::ApiError,
@@ -67,6 +68,19 @@ async fn cdn_asset(Path(key): Path<String>, State(app_state): State<AppState>) -
         return json_error(StatusCode::NOT_FOUND, "Not Found");
     }
 
+    if let Some(folder) = app_state.object_storage.folder() {
+        return match folder.read(&key).await {
+            Ok(bytes) => match bytes.and_then(Picture::from_bytes) {
+                Some(picture) => picture_response(picture),
+                None => json_error(StatusCode::NOT_FOUND, "Not Found"),
+            },
+            Err(error) => {
+                warn!(%error, key, "failed to read a stored picture");
+                json_error(StatusCode::INTERNAL_SERVER_ERROR, "Failed to read asset")
+            }
+        };
+    }
+
     let signed_url = match app_state.object_storage.presign_download(&key, None).await {
         Ok(signed_url) => signed_url,
         Err(error) => {
@@ -110,6 +124,16 @@ async fn cdn_asset(Path(key): Path<String>, State(app_state): State<AppState>) -
     *result.status_mut() = status;
     *result.headers_mut() = headers;
     result
+}
+
+fn picture_response(picture: Picture) -> Response {
+    let headers = [
+        (CONTENT_TYPE, picture.content_type()),
+        (CACHE_CONTROL, CDN_CACHE_CONTROL),
+        (CONTENT_SECURITY_POLICY, FAVICON_CONTENT_SECURITY),
+        (X_CONTENT_TYPE_OPTIONS, "nosniff"),
+    ];
+    (headers, picture.into_bytes()).into_response()
 }
 
 /// An SVG that somebody opens on its own shows its picture and does nothing else.
@@ -326,6 +350,7 @@ mod tests {
                 secret_access_key: "secret".to_owned(),
                 is_bucket_in_host: false,
             }),
+            folder: None,
             cdn_url: None,
         });
         // The first answer breaks off in the middle, and after it nobody answers any more.

@@ -18,7 +18,11 @@ use crate::{
     domains::{
         door::door_middleware, sync::SSE_EVENTS_PATH, vaults::travel_mode::travel_mode_middleware,
     },
-    edge_http_middleware, http_trace_layer, request_context_middleware, AppState, EdgeHttpConfig,
+    edge_http_middleware,
+    http::files,
+    http_trace_layer,
+    integrations::folder_storage::FILES_PATH,
+    request_context_middleware, AppState, EdgeHttpConfig,
 };
 
 pub fn create_app(state: AppState, edge_config: EdgeHttpConfig) -> Router {
@@ -43,6 +47,7 @@ pub fn create_app(state: AppState, edge_config: EdgeHttpConfig) -> Router {
             get(|| async { Json(json!({ "status": "ok" })) }),
         )
         .merge(public_http_routes)
+        .merge(files::router().with_state(state.clone()))
         .merge(api_routes)
         // Around every route above and around paths that do not exist.
         .layer(middleware::from_fn_with_state(state, door_middleware));
@@ -73,7 +78,9 @@ async fn request_timeout_middleware(
     request: Request<Body>,
     next: Next,
 ) -> Response {
-    if request.uri().path() == SSE_EVENTS_PATH {
+    let path = request.uri().path();
+    // A stream stays open, and a large file takes as long as its signed address holds.
+    if path == SSE_EVENTS_PATH || path.starts_with(FILES_PATH) {
         return next.run(request).await;
     }
 

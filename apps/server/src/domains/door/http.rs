@@ -41,7 +41,7 @@ async fn server_address(
     State(state): State<AppState>,
 ) -> Result<Json<ServerAddressResponse>, ApiError> {
     Ok(Json(ServerAddressResponse {
-        address: door::whole_address(&state),
+        address: door::whole_address(&state.config.server),
         share_links_open: door::are_share_links_open(&state.db_pool).await?,
     }))
 }

@@ -19,15 +19,16 @@ axum = "0.8"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 sqlx = { version = "0.9", features = ["macros", "postgres", "runtime-tokio", "time", "tls-rustls-aws-lc-rs"] }
-tokio = { version = "1.44", features = ["macros", "rt-multi-thread", "net", "signal", "sync", "time"] }
+tokio = { version = "1.44", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
 tower = { version = "0.5", features = ["util"] }
-tower-http = { version = "0.7", features = ["catch-panic", "timeout", "trace"] }
+tower-http = { version = "0.7", features = ["catch-panic", "fs", "timeout", "trace"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 time = { version = "0.3", features = ["formatting", "macros", "parsing"] }
 utoipa = "6"
 utoipa-axum = "0.3"
 dotenvy = "0.15"
+futures-util = "0.3"
 base64 = "0.23"
 uuid = { version = "1", features = ["v4"] }
 hex = "0.4"
@@ -41,6 +42,7 @@ reqwest = { version = "0.13", default-features = false, features = ["form", "que
 sha2 = "0.11"
 hmac = "0.13"
 subtle = "2"
+tar = { version = "0.4", default-features = false }
 url = "2"
 lettre = { version = "0.11.26", default-features = false, features = ["aws-lc-rs", "builder", "rustls-platform-verifier", "smtp-transport", "tokio1-rustls"] }
 jsonwebtoken = { version = "12", default-features = false, features = ["aws_lc_rs"] }
@@ -48,4 +50,3 @@ bittery-crypto-core = { path = "../../packages/crypto/core/crates/bittery-crypto
 
 [dev-dependencies]
 tokio = { version = "1.44", features = ["test-util"] }
-futures-util = "0.3"

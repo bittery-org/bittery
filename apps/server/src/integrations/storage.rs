@@ -7,6 +7,7 @@ use sha2::{Digest, Sha256};
 use time::OffsetDateTime;
 use url::Url;
 
+use super::folder_storage::FolderStorage;
 use crate::config::S3Config;
 
 type HmacSha256 = Hmac<Sha256>;
@@ -45,6 +46,10 @@ pub trait ObjectStorage: Send + Sync {
     /// lost responses and cancellation are not completion; callers must conserve that uncertainty.
     async fn delete(&self, key: &str) -> Result<(), StorageError>;
     fn public_url(&self, key: &str) -> Option<String>;
+    /// The files themselves, if this Server keeps them in a folder.
+    fn folder(&self) -> Option<&FolderStorage> {
+        None
+    }
 }
 
 pub struct S3CompatibleStorage {
@@ -93,12 +98,13 @@ impl UnavailableObjectStorage {
 pub fn object_storage_from_config(
     settings: &crate::config::StorageConfig,
 ) -> Result<std::sync::Arc<dyn ObjectStorage>, StorageError> {
-    match &settings.s3 {
-        Some(config) => Ok(std::sync::Arc::new(S3CompatibleStorage::new(
+    match (&settings.s3, &settings.folder) {
+        (Some(config), _) => Ok(std::sync::Arc::new(S3CompatibleStorage::new(
             config.clone(),
             settings.cdn_url.clone(),
         )?)),
-        None => Ok(std::sync::Arc::new(UnavailableObjectStorage::new(
+        (None, Some(config)) => Ok(std::sync::Arc::new(FolderStorage::open(config))),
+        (None, None) => Ok(std::sync::Arc::new(UnavailableObjectStorage::new(
             settings.cdn_url.clone(),
         ))),
     }
@@ -110,12 +116,17 @@ fn normalize_cdn_url(value: Option<String>) -> Option<String> {
         .filter(|value| !value.is_empty())
 }
 
-fn resolve_public_url(cdn_url: Option<&str>, key: &str) -> Option<String> {
+pub(super) fn resolve_public_url(cdn_url: Option<&str>, key: &str) -> Option<String> {
     let key = key.trim().trim_start_matches('/');
     if key.is_empty() || !(key.starts_with("teams/") || key.starts_with("vaults/")) {
         return None;
     }
     Some(format!("{}/{key}", cdn_url?))
+}
+
+/// Where browsers send and fetch files. The Web app may only connect there if its page says so.
+pub(crate) fn storage_origin(config: &S3Config) -> Result<String, StorageError> {
+    Ok(object_url(config, "")?.origin().ascii_serialization())
 }
 
 fn object_url(config: &S3Config, key: &str) -> Result<Url, StorageError> {
@@ -533,6 +544,7 @@ mod tests {
                 secret_access_key: "test-secret-key".to_string(),
                 is_bucket_in_host: false,
             }),
+            folder: None,
             cdn_url: None,
         })
         .expect("storage configuration should be valid")
@@ -541,6 +553,7 @@ mod tests {
     fn unavailable_storage(cdn_url: Option<&str>) -> std::sync::Arc<dyn ObjectStorage> {
         object_storage_from_config(&StorageConfig {
             s3: None,
+            folder: None,
             cdn_url: cdn_url.map(str::to_string),
         })
         .expect("absent object storage is intentional")
@@ -688,6 +701,7 @@ mod tests {
                 secret_access_key: "test-secret-key".to_string(),
                 is_bucket_in_host: false,
             }),
+            folder: None,
             cdn_url: None,
         };
         assert!(matches!(

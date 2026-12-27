@@ -15,14 +15,19 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use hmac::{Hmac, KeyInit, Mac};
+use rand::RngExt;
 use sha2::Sha256;
 use sqlx::{query, query_scalar, PgPool};
 use subtle::ConstantTimeEq;
 
 use crate::shared::error_code::ErrorCode;
 use crate::{
-    domains::teams::admin::authorize_server_admin, error::AppError, http::error::ApiError,
-    shared::transaction::database_error, AppState,
+    config::ServerConfig,
+    domains::teams::admin::authorize_server_admin,
+    error::AppError,
+    http::{error::ApiError, files},
+    shared::transaction::database_error,
+    AppState,
 };
 
 pub(crate) mod http;
@@ -57,6 +62,17 @@ impl DoorKey {
             secret,
             pictures: hex::encode(pictures.finalize().into_bytes()),
         })
+    }
+
+    /// For a Server that has none yet, as people see it.
+    pub(crate) fn new_secret() -> String {
+        let mut signs = rand::rng();
+        let secret = std::array::from_fn(|_| ALPHABET[signs.random_range(0..ALPHABET.len())]);
+        Self {
+            secret,
+            pictures: String::new(),
+        }
+        .shown()
     }
 
     pub(crate) fn opens(&self, text: &str) -> bool {
@@ -104,8 +120,7 @@ fn canonical(text: &str) -> Option<[u8; LENGTH]> {
 }
 
 /// The whole address of this Server, as people pass it on.
-pub(crate) fn whole_address(state: &AppState) -> String {
-    let server = &state.config.server;
+pub(crate) fn whole_address(server: &ServerConfig) -> String {
     let base = server.web_app_url.trim_end_matches('/');
     format!("{base}/open#{}", server.door.shown())
 }
@@ -117,6 +132,8 @@ enum Outside {
     ShareLinks,
     /// A picture whose address carries the key for pictures.
     Pictures,
+    /// Whoever has an address that this Server has signed for exactly this request.
+    SignedFiles,
     Nobody,
 }
 
@@ -132,6 +149,7 @@ fn outside(method: &Method, route: Option<&str>) -> Outside {
             | "/api/v1/public/share-links/{token}/email-accesses",
         ) if *method == Method::POST => Outside::ShareLinks,
         Some("/cdn/{*key}" | "/favicon/{domain}") if reads => Outside::Pictures,
+        Some(files::ROUTE) => Outside::SignedFiles,
         _ => Outside::Nobody,
     }
 }
@@ -161,6 +179,7 @@ pub(crate) async fn door_middleware(
                 .uri()
                 .query()
                 .is_some_and(|query| door.opens_pictures(query)),
+            Outside::SignedFiles => files::signed_until(&state, &request).is_some(),
             Outside::Nobody => false,
         };
         if !is_open {

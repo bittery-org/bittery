@@ -1,0 +1,197 @@
+//! One folder with everything that a Server keeps if it has nothing beside it (ADR 0020).
+//!
+//! `BITTERY_DATA_DIR` names it. The environment wins, so a Server with a database or secrets of its own takes from here
+//! only what is left.
+use std::{
+    fs::{self, File},
+    io::{self, Write},
+    path::{Path, PathBuf},
+};
+
+use crate::domains::door::DoorKey;
+
+pub(crate) mod backup;
+pub(crate) mod commands;
+pub(crate) mod postgres;
+
+type Failure = Box<dyn std::error::Error + Send + Sync>;
+
+/// Where each thing is in the folder.
+#[derive(Clone)]
+pub(crate) struct DataFolder(PathBuf);
+
+impl DataFolder {
+    pub(crate) fn at(path: impl Into<PathBuf>) -> Self {
+        Self(path.into())
+    }
+    /// The folder that the environment names.
+    pub(crate) fn from_env() -> Option<Self> {
+        std::env::var_os("BITTERY_DATA_DIR")
+            .filter(|path| !path.is_empty())
+            .map(Self::at)
+    }
+    pub(crate) fn path(&self) -> &Path {
+        &self.0
+    }
+    pub(crate) fn postgres(&self) -> PathBuf {
+        self.0.join("postgres")
+    }
+    pub(crate) fn files(&self) -> PathBuf {
+        self.0.join("files")
+    }
+    pub(crate) fn backups(&self) -> PathBuf {
+        self.0.join("backups")
+    }
+    pub(crate) fn secrets(&self) -> PathBuf {
+        self.0.join("secrets.env")
+    }
+    /// What is not complete yet. The next start throws it away.
+    pub(crate) fn unfinished(&self) -> PathBuf {
+        self.0.join("unfinished")
+    }
+    fn lock(&self) -> PathBuf {
+        self.0.join("lock")
+    }
+
+    /// Takes the folder for this process alone, until the file is closed. Two databases in one folder destroy it.
+    pub(crate) fn take(&self) -> Result<File, Failure> {
+        private_folder(&self.0).map_err(|error| self.not_usable(&error))?;
+        let lock = File::create(self.lock()).map_err(|error| self.not_usable(&error))?;
+        match lock.try_lock() {
+            Ok(()) => {}
+            Err(fs::TryLockError::WouldBlock) => {
+                return Err(format!(
+                    "Another Bittery already uses {}. Two in one folder would destroy the database, so this one stops.",
+                    self.0.display()
+                )
+                .into())
+            }
+            Err(fs::TryLockError::Error(error)) => {
+                return Err(format!(
+                    "{} cannot be locked ({error}). A database is not safe on a network share. Choose a folder on a disk of this computer.",
+                    self.0.display()
+                )
+                .into())
+            }
+        }
+        if self.unfinished().exists() {
+            fs::remove_dir_all(self.unfinished())?;
+        }
+        for folder in [self.unfinished(), self.files(), self.backups()] {
+            private_folder(&folder)?;
+        }
+        Ok(lock)
+    }
+
+    /// Whether a Server works with this folder right now.
+    pub(crate) fn is_in_use(&self) -> bool {
+        File::open(self.lock())
+            .is_ok_and(|lock| matches!(lock.try_lock(), Err(fs::TryLockError::WouldBlock)))
+    }
+
+    fn not_usable(&self, error: &io::Error) -> Failure {
+        let path = self.0.display();
+        if error.kind() != io::ErrorKind::PermissionDenied {
+            return format!("{path} cannot be used: {error}").into();
+        }
+        let user = own_user().map_or_else(String::new, |user| {
+            format!(" Give the folder to it, for example with: sudo chown -R {user} YOUR-FOLDER.")
+        });
+        format!("Bittery may not write into {path}.{user} Or use a volume of Docker, which needs no rights.").into()
+    }
+
+    /// `JWT_SECRET` and `BITTERY_DOOR_KEY`, made at the first start, and whether that was now.
+    pub(crate) fn take_secrets(&self) -> Result<(Secrets, bool), Failure> {
+        if let Some(secrets) = self.read_secrets()? {
+            return Ok((secrets, false));
+        }
+        let secrets = Secrets {
+            jwt_secret: hex::encode(rand::random::<[u8; 32]>()),
+            door_key: DoorKey::new_secret(),
+        };
+        let text = format!(
+            "# Made by Bittery at its first start. It belongs to the database beside it.\nJWT_SECRET={}\nBITTERY_DOOR_KEY={}\n",
+            secrets.jwt_secret, secrets.door_key
+        );
+        write_whole(&self.secrets(), &self.unfinished(), text.as_bytes())?;
+        Ok((secrets, true))
+    }
+
+    /// `None` before the first start. A file that lacks something is an error, because a new secret would lock
+    /// everybody out.
+    pub(crate) fn read_secrets(&self) -> Result<Option<Secrets>, Failure> {
+        let path = self.secrets();
+        if !path.exists() {
+            return Ok(None);
+        }
+        let mut found = std::collections::HashMap::new();
+        for line in dotenvy::from_path_iter(&path)? {
+            let (name, value) = line?;
+            found.insert(name, value);
+        }
+        let mut one = |name: &str| {
+            found
+                .remove(name)
+                .filter(|value| !value.is_empty())
+                .ok_or_else(|| format!("{name} is missing in {}", path.display()))
+        };
+        Ok(Some(Secrets {
+            jwt_secret: one("JWT_SECRET")?,
+            door_key: one("BITTERY_DOOR_KEY")?,
+        }))
+    }
+}
+
+/// They are in no log, so they have no `Debug`.
+pub(crate) struct Secrets {
+    pub(crate) jwt_secret: String,
+    pub(crate) door_key: String,
+}
+
+/// The number of the user that this process runs as. Only Linux says it without a library.
+fn own_user() -> Option<u32> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        Some(fs::metadata("/proc/self").ok()?.uid())
+    }
+    #[cfg(not(unix))]
+    None
+}
+
+/// Only its owner may look into it.
+fn private_folder(path: &Path) -> io::Result<()> {
+    let mut folder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut folder, 0o700);
+    folder.recursive(true).create(path)
+}
+
+/// Afterwards the whole file is there, also when the power fails now, and only its owner can read it.
+fn write_whole(to: &Path, unfinished: &Path, bytes: &[u8]) -> io::Result<()> {
+    let part = unfinished.join(format!("{:032x}", rand::random::<u128>()));
+    let mut file = private_file(&part)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    fs::rename(&part, to)?;
+    sync_folder(to.parent().expect("a file is in a folder"))
+}
+
+fn private_file(path: &Path) -> io::Result<File> {
+    let mut options = File::options();
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.write(true).create_new(true).open(path)
+}
+
+/// The names in a folder reach the disk apart from the files. Windows has no such step.
+pub(crate) fn sync_folder(folder: &Path) -> io::Result<()> {
+    if cfg!(unix) {
+        File::open(folder)?.sync_all()?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "folder_tests.rs"]
+pub(crate) mod tests;
