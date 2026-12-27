@@ -69,7 +69,7 @@ mock.module("../items/open-item", () => ({
 }));
 mock.module("../items/move-chooser", () => ({ MoveChooser: () => null }));
 let local = false;
-let baseShareUrl = "";
+let baseShareUrl = "https://private.example/share/";
 mock.module("../platform", () => ({
 	usePlatform: () => ({
 		serverUrl: local ? "http://127.0.0.1:0" : "https://private.example",
@@ -105,7 +105,7 @@ afterEach(() => {
 	more = {};
 	offline = null;
 	local = false;
-	baseShareUrl = "";
+	baseShareUrl = "https://private.example/share/";
 });
 
 let more: Partial<Item> = {};
@@ -472,6 +472,7 @@ test("the preview shows what is in the link, also after somebody has changed the
 
 test("on this computer the explanation replaces creation until a share address is set", async () => {
 	local = true;
+	baseShareUrl = "";
 	const { rerender } = render(page());
 	expect(screen.getByRole("status").textContent).toContain(
 		"outside_links_needed",
@@ -489,4 +490,13 @@ test("on this computer the explanation replaces creation until a share address i
 	submit();
 	await act(async () => {});
 	expect(shownLink()).toBe("https://share.example/share/synthetic");
+});
+
+test("an administrator can turn off creation without hiding link history", () => {
+	baseShareUrl = "";
+	render(page());
+	expect(screen.queryByTestId("share-create-button")).toBeNull();
+	expect(screen.getByRole("status").textContent).toContain(
+		"share_admin_disabled",
+	);
 });

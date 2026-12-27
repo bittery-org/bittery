@@ -71,7 +71,8 @@ both() {
 
 # No setting at all, and as closed as Docker allows.
 closed=(--read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges)
-start "${closed[@]}" -v "$name:/data"
+start "${closed[@]}" -v "$name:/data" -p "127.0.0.1:18091:3031"
+refused curl -sS --max-time 3 http://127.0.0.1:18091/api/meta
 address="$(bittery address)"
 [[ "$address" =~ ^http://localhost:3000/open#([2-9a-z]{4}-){4}[2-9a-z]{4}$ ]]
 has "$(docker logs "$name" 2>&1)" "$address"
@@ -97,10 +98,20 @@ for text in re.findall(r"<script(?![^>]*\bsrc=)[^>]*>(.+?)</script>", sys.stdin.
 while read -r hash; do has "$policy" "'sha256-$hash'"; done <<< "$hashes"
 
 step="a secret of one's own is not in the log"
-docker run -d --name "$name-own" -v "$name-own:/data" -e BITTERY_DOOR_KEY=test-test-test-test-test "$image" > /dev/null
+docker run -d --name "$name-own" -v "$name-own:/data" -e BITTERY_DOOR_KEY=test-test-test-test-test \
+  -e SHARE_LINK_URL=https://share.example.test -p 127.0.0.1:18092:3031 "$image" > /dev/null
 for _ in $(seq 1 100); do [[ "$(docker logs "$name-own" 2>&1)" != *"server listening"* ]] || break; sleep 0.2; done
 has "$(docker logs "$name-own" 2>&1)" "server listening"
 [[ "$(docker logs "$name-own" 2>&1)" != *"/open#"* ]]
+
+step="the packaged recipient page on its own port"
+recipient=http://127.0.0.1:18092
+has "$(curl -fsS "$recipient/share/abcdefghijklmnopqrstuvwxyzABCDEF")" '/recipient/recipient.js'
+for file in recipient.js recipient.css index_bg.wasm InterVariable.woff2 GeistMono-Latin.woff2 GeistMono-LatinExt.woff2; do
+  curl -fsS "$recipient/recipient/$file" -o "$place/asset"
+  [[ -s "$place/asset" ]]
+done
+same "$(curl -sS -o /dev/null -w '%{http_code}' -H 'Bittery-Door: test-test-test-test-test' "$recipient/api/meta")" 404
 same "$(docker exec "$name-own" bittery address)" "http://localhost:3000/open#test-test-test-test-test"
 docker rm -f "$name-own" > /dev/null
 

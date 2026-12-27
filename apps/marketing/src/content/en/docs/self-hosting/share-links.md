@@ -8,6 +8,8 @@ By default the [one container](/docs/self-hosting/one-container) uses the privat
 
 **Publish only the share port.** Keep the main server, usually port 3000, private. Never route a public hostname to that port, even with a path filter. The share listener serves only the recipient page, its files and four requests to check a link, open it, send a code or open it with a code. Changing the Host header cannot open sign-in there.
 
+**Before you publish**, review all live links. Even links created earlier will work on both addresses. Revoke any that should stay private before you turn this on.
+
 ## One container
 
 1. Choose a separate hostname you control. Point it at your reverse proxy. Serve HTTPS with a certificate the recipient’s browser trusts. A pairing QR code only works with Bittery apps. Never ask someone to dismiss a certificate warning.
@@ -19,12 +21,13 @@ By default the [one container](/docs/self-hosting/one-container) uses the privat
    -p 127.0.0.1:3031:3031 \
    ```
 
-3. Send this host’s requests to `http://127.0.0.1:3031` unchanged. The connection to this port is plain HTTP. Restrict it to your trusted proxy. Replace incoming `X-Forwarded-For` with the visitor’s IP. Keep paths, headers and request bodies out of logs, and disable caching. Anyone who controls this proxy can change the code a browser loads.
+3. Send this host’s requests to `http://127.0.0.1:3031` unchanged. The connection to this port is plain HTTP. Restrict it to your trusted proxy. Replace incoming `X-Forwarded-For` with the visitor’s IP. Enable compression for the page files to save upload bandwidth. Keep paths, headers and request bodies out of logs, and disable caching. Anyone who controls this proxy can change the code a browser loads.
 
    For example, with Caddy on the same computer, use this site in your Caddyfile. The default reverse proxy sets the visitor address. Leave access logging off.
 
    ```caddyfile
    share.example.com {
+       encode gzip
        reverse_proxy 127.0.0.1:3031
    }
    ```
@@ -39,12 +42,12 @@ By default the [one container](/docs/self-hosting/one-container) uses the privat
 
 ## On this computer in Desktop
 
-Set up the same HTTPS proxy on the laptop, forwarding only to `127.0.0.1:3031`. Desktop listens there only when you enter the HTTPS address in **Settings → Links for people outside** and turn it on. The proxy must replace forwarding headers. Keep other local processes you run trustworthy. The switch tells you the local listener is on. Check outside access yourself.
+Set up the same HTTPS proxy on the laptop, forwarding only to `127.0.0.1:3031`. Desktop listens there only when you enter the HTTPS address in **Settings → Links for people outside** and confirm with the master password of an unlocked local account. The proxy must replace forwarding headers. Keep other local processes you run trustworthy. The switch tells you the local listener is on. Check outside access yourself.
 
-Until then you cannot create links. Keep the computer awake, connected and running Bittery. Locking your Vaults leaves links available. Quitting stops them. Bittery runs no relay and hosts no copy. Links for a specific email address need a mail server. Desktop’s local server sends no mail.
+Until then you cannot create links. Keep the computer awake, connected and running Bittery. Locking your Vaults leaves links available. Quitting stops them. Removing the last local account turns off the listener and clears the saved address. Bittery runs no relay and hosts no copy. Links for a specific email address need a mail server. Desktop’s local server sends no mail.
 
 ## Turn off access
 
-Remove the public proxy route and the container’s share settings and port mapping, or turn off the Desktop switch. Existing links still work on the private Web address. Any live link works on either host while both are available, even one made before publication. Revoke links that should stay closed before you publish again.
+Remove the public proxy route and the container’s share settings and port mapping, or turn off the Desktop switch. Existing links still work on the private Web address.
 
 **Administration → Who gets in? → Share links** stops all links on both addresses, even for someone who knows the whole server address. The same expiry, one-time use, revocation and visitor limits apply on both. The share key after `#` stays in the browser. Always send the complete link privately.

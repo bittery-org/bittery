@@ -19,6 +19,7 @@ pub(crate) struct LocalServer {
 struct Running {
     address: String,
     shares: Arc<DesktopShareLinks>,
+    _accounts: Arc<bittery_client_core::ObservationHandle>,
     stop: oneshot::Sender<()>,
     task: JoinHandle<()>,
 }
@@ -49,10 +50,10 @@ impl LocalServer {
         if !runtime.core().has_local_account() {
             return Ok(false);
         }
-        self.start().await.map(|_| true)
+        self.start(runtime).await.map(|_| true)
     }
 
-    async fn start(&self) -> Result<String, ()> {
+    async fn start(&self, runtime: &NativeRuntime) -> Result<String, ()> {
         let mut running = self.running.lock().await;
         if *self.quitting.borrow() {
             return Err(());
@@ -69,13 +70,16 @@ impl LocalServer {
         let resources = self.bin.parent().and_then(|path| path.parent()).ok_or(())?;
         let shares = Arc::new(
             server
-                .desktop_share_links(resources.join("recipient"))
+                .desktop_share_links(
+                    resources.join("recipient"),
+                    if cfg!(test) { 57252 } else { 3031 },
+                )
                 .ok_or(())?,
         );
-        // Keep private access available even if the proxy port is in use. Settings shows the failure.
-        if shares.resume().await.is_err() {
-            eprintln!("[server] Could not start the share listener");
-        }
+        let Ok(accounts) = crate::share_links::watch_accounts(runtime, shares.clone()).await else {
+            let _ = server.run_in_desktop(async {}).await;
+            return Err(());
+        };
         let client = self.client.clone();
         client.set_local_server(Some(server.app()));
         let (stop, stopped) = oneshot::channel();
@@ -92,6 +96,7 @@ impl LocalServer {
         *running = Some(Running {
             address: address.clone(),
             shares,
+            _accounts: accounts,
             stop,
             task,
         });
@@ -146,8 +151,11 @@ pub(crate) async fn abandon_local_setup(
 
 /// No paths, executable names or configuration come from the page.
 #[tauri::command]
-pub(crate) async fn start_local_server(server: State<'_, LocalServer>) -> Result<String, ()> {
-    server.start().await
+pub(crate) async fn start_local_server(
+    server: State<'_, LocalServer>,
+    runtime: State<'_, Arc<NativeRuntime>>,
+) -> Result<String, ()> {
+    server.start(&runtime).await
 }
 
 #[cfg(test)]

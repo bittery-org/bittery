@@ -24,6 +24,7 @@ const read = mock(async () => setting);
 mock.module("./native", () => ({ outsideLinks: read, setOutsideLinks: set }));
 mock.module("@bittery/client-runtime/react", () => ({
 	useRuntimeAccountIdentity: () => ({ serverUrl }),
+	useRuntimeSession: () => ({ accountId: "alice" }),
 }));
 mock.module("@bittery/app", () => ({
 	isLocalServer: (url: string) => url === "http://127.0.0.1:0",
@@ -80,15 +81,31 @@ test("only explicit opt-in enables the share listener and a failed save stays of
 	type("http://share.example");
 	expect(set).not.toHaveBeenCalled();
 	fireEvent.click(toggle);
+	expect(set).not.toHaveBeenCalled();
+	const password = () =>
+		screen.getByLabelText("Master password") as HTMLInputElement;
+	fireEvent.change(password(), { target: { value: "test proof" } });
+	fireEvent.click(toggle);
 	await screen.findByRole("alert");
+	expect(password().value).toBe("");
 	expect(toggle.getAttribute("aria-checked")).toBe("false");
 	type("https://share.example");
+	fireEvent.change(password(), { target: { value: "test proof" } });
 	fireEvent.click(toggle);
+	expect(set).toHaveBeenLastCalledWith({
+		url: "https://share.example",
+		accountId: "alice",
+		masterPassword: "test proof",
+	});
 	await screen.findByText("On · https://share.example");
 	expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe("true");
 	fireEvent.click(screen.getByRole("switch"));
 	await waitFor(() =>
-		expect(set).toHaveBeenLastCalledWith({ url: null }, expect.anything()),
+		expect(set).toHaveBeenLastCalledWith({
+			url: null,
+			masterPassword: null,
+			accountId: "alice",
+		}),
 	);
 	await waitFor(() =>
 		expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe(

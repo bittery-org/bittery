@@ -8837,7 +8837,7 @@
           },
           "shareLinksOpen": {
             "type": "boolean",
-            "description": "Whether share links open without the secret part."
+            "description": "Whether anyone can open share links on this Server, at either address."
           }
         }
       },

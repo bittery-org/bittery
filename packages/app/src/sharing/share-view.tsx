@@ -80,7 +80,7 @@ function LinkForm({ item }: { item: Item }) {
 	const { offline } = useRuntimeSession();
 	const validMs = DURATIONS[duration].ms;
 
-	if (local && !history.baseShareUrl)
+	if (history.baseShareUrl === "" || (local && !history.baseShareUrl))
 		return (
 			<div className={formLook}>
 				<p className="text-pretty text-ink-soft" role="status">
@@ -88,7 +88,9 @@ function LinkForm({ item }: { item: Item }) {
 						? m.share_offline()
 						: history.isLoading
 							? m.door_checking()
-							: m.outside_links_needed()}
+							: local
+								? m.outside_links_needed()
+								: m.share_admin_disabled()}
 				</p>
 				<OpenLinks item={item} history={history} />
 				<DialogFooter>

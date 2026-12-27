@@ -2266,7 +2266,7 @@ export interface components {
         readonly ServerAddressResponse: {
             /** @description With its secret part. */
             readonly address: string;
-            /** @description Whether share links open without the secret part. */
+            /** @description Whether anyone can open share links on this Server, at either address. */
             readonly shareLinksOpen: boolean;
         };
         readonly SessionResponse: {

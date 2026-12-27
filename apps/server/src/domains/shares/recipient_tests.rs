@@ -166,11 +166,34 @@ async fn recipient_access_is_one_decision_for_both_addresses() {
         crate::domains::door::set_share_links_open(&app.pool, &links.owner_user_id, false)
             .await
             .unwrap();
+        let session = app.issue_session(&links.owner_user_id).await;
+        let history = app
+            .api_json(
+                Method::GET,
+                &format!("/api/v1/items/{}/share-links", links.item_id),
+                None,
+                authenticated_json_headers(&session.token),
+            )
+            .await;
+        assert_eq!(history.body["baseShareUrl"], "");
+        assert!(!history.body["links"].as_array().unwrap().is_empty());
+        let actor = ShareActorFixture {
+            user_id: links.owner_user_id.clone(),
+            item_id: links.item_id.clone(),
+        };
+        assert_eq!(
+            create(&app, &actor, "off").await.status,
+            StatusCode::BAD_REQUEST
+        );
         for router in [&private, &public] {
             for action in ["", "/accesses", "/email-accesses", "/email-verifications"] {
                 let (status, error) = ask(router, &active, action).await;
                 assert_eq!(status, StatusCode::FORBIDDEN);
                 assert_eq!(error["code"], "SERVER_CLOSED");
+                assert_eq!(
+                    error["detail"],
+                    "Share links are turned off on this server."
+                );
             }
         }
         crate::domains::door::set_share_links_open(&app.pool, &links.owner_user_id, true)
@@ -258,7 +281,7 @@ async fn recipient_creation_requires_an_active_listener_in_desktop() {
 /// pnpm --filter web build:recipient
 /// cargo test --manifest-path apps/server/Cargo.toml recipient_behind_caddy -- --ignored --nocapture
 #[tokio::test]
-#[ignore = "needs the recipient build, Caddy, openssl and Playwright Chromium"]
+#[ignore = "needs the recipient build, Caddy, openssl, NSS certutil and Playwright Firefox"]
 async fn recipient_behind_caddy() {
     use crate::app::share_listener::ShareService;
     use base64::{engine::general_purpose::STANDARD, Engine};

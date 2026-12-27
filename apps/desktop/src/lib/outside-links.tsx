@@ -4,18 +4,22 @@ import {
 	SettingRow,
 	SettingText,
 } from "@bittery/app";
-import { useRuntimeAccountIdentity } from "@bittery/client-runtime/react";
+import {
+	useRuntimeAccountIdentity,
+	useRuntimeSession,
+} from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
 import {
 	announce,
 	Button,
 	Field,
 	Input,
+	SecretInput,
 	Still,
 	SwitchField,
 } from "@bittery/ui";
 import { IconLink } from "@bittery/ui/icons";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import type { OutsideLinks } from "../generated/tauri-commands";
 import { outsideLinks, setOutsideLinks } from "./native";
@@ -24,10 +28,13 @@ const queryKey = ["outside-links"];
 
 export function OutsideLinksSetting() {
 	const me = useRuntimeAccountIdentity();
-	return me && isLocalServer(me.serverUrl) ? <LocalSetting /> : null;
+	const { accountId } = useRuntimeSession();
+	return accountId && me && isLocalServer(me.serverUrl) ? (
+		<LocalSetting key={accountId} accountId={accountId} />
+	) : null;
 }
 
-function LocalSetting() {
+function LocalSetting({ accountId }: { accountId: string }) {
 	const { m } = useI18n();
 	const { data, isError, refetch } = useQuery({
 		queryKey,
@@ -48,7 +55,7 @@ function LocalSetting() {
 			state={state}
 		>
 			{data ? (
-				<Form key={data.url} setting={data} />
+				<Form key={data.url} accountId={accountId} setting={data} />
 			) : isError ? (
 				<Button onClick={() => void refetch()}>{m.door_check_again()}</Button>
 			) : (
@@ -58,31 +65,55 @@ function LocalSetting() {
 	);
 }
 
-function Form({ setting }: { setting: OutsideLinks }) {
+function Form({
+	setting,
+	accountId,
+}: {
+	setting: OutsideLinks;
+	accountId: string;
+}) {
 	const { m } = useI18n();
 	const [url, setUrl] = useState(setting.url ?? "");
 	const client = useQueryClient();
-	const change = useMutation({
-		mutationFn: setOutsideLinks,
-		onSuccess: (_, { url }) =>
-			announce(url ? m.outside_links_on({ url }) : m.outside_links_off()),
-		onSettled: () => client.invalidateQueries({ queryKey }),
-	});
-	const turn = (on: boolean) => {
-		if (change.isPending || (on && !url.trim())) return;
-		change.mutate({ url: on ? url.trim() : null });
+	const [password, setPassword] = useState("");
+	const [pending, setPending] = useState(false);
+	const [problem, setProblem] = useState<string | null>(null);
+	const canTurnOn = url.trim() && password;
+	const turn = async (on: boolean) => {
+		if (pending || (on && !canTurnOn)) return;
+		setPending(true);
+		setProblem(null);
+		// Keep the proof out of the query and mutation caches.
+		setPassword("");
+		try {
+			await setOutsideLinks({
+				accountId,
+				url: on ? url.trim() : null,
+				masterPassword: on ? password : null,
+			});
+			announce(
+				on ? m.outside_links_on({ url: url.trim() }) : m.outside_links_off(),
+			);
+		} catch (error) {
+			setProblem(
+				error === "denied"
+					? m.outside_links_denied()
+					: m.outside_links_problem(),
+			);
+		} finally {
+			await client.invalidateQueries({ queryKey });
+			setPending(false);
+		}
 	};
 	return (
 		<SettingForm
 			onSubmit={() => {}}
-			lost={
-				url !== (setting.url ?? "") && !change.isSuccess && m.outside_links()
-			}
+			lost={url !== (setting.url ?? "") && m.outside_links()}
 		>
 			<SettingText>{m.outside_links_reachable()}</SettingText>
 			<SettingText>{m.outside_links_proxy()}</SettingText>
 			<SettingText>{m.outside_links_existing()}</SettingText>
-			<Still isStill={change.isPending}>
+			<Still isStill={pending}>
 				<Field label={m.outside_links_address()}>
 					<Input
 						type="url"
@@ -94,16 +125,25 @@ function Form({ setting }: { setting: OutsideLinks }) {
 						readOnly={setting.listening}
 						onValueChange={(value) => {
 							setUrl(value);
-							change.reset();
+							setProblem(null);
 						}}
 					/>
 				</Field>
+				{!setting.listening && (
+					<Field label={m.master_password()} hint={m.outside_links_confirm()}>
+						<SecretInput
+							autoComplete="current-password"
+							value={password}
+							onValueChange={setPassword}
+						/>
+					</Field>
+				)}
 				<SwitchField
 					label={m.outside_links()}
 					note={m.outside_links_mail()}
 					checked={setting.listening}
-					disabled={!url.trim()}
-					onCheckedChange={turn}
+					disabled={!setting.listening && !canTurnOn}
+					onCheckedChange={(on) => void turn(on)}
 				/>
 				{!setting.listening && setting.url && (
 					<Button onClick={() => turn(false)}>
@@ -111,9 +151,9 @@ function Form({ setting }: { setting: OutsideLinks }) {
 					</Button>
 				)}
 			</Still>
-			{(change.isError || (setting.url && !setting.listening)) && (
+			{(problem || (setting.url && !setting.listening)) && (
 				<p className="text-danger-ink" role="alert">
-					{m.outside_links_problem()}
+					{problem ?? m.outside_links_problem()}
 				</p>
 			)}
 		</SettingForm>

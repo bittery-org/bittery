@@ -69,6 +69,11 @@ their private address. Without this setting an ordinary Server keeps using WEB_A
 for links and opens no other port. On this computer in Desktop, there is no usable
 private Web address, so creating links waits until the person turns this on.
 
+An address controls where every new link opens. In Desktop, Core checks the master
+password of an unlocked local Account before enabling or changing it. Lock and restart
+preserve this choice. Removing the last local Account closes the listener and clears
+the choice. A temporary setup cannot resume publication.
+
 The operator terminates browser-trusted HTTPS and forwards only to a separate HTTP
 listener. Desktop binds it only on loopback. A pairing code cannot confer browser trust.
 There is no hosted copy or relay. The proxy must be trusted with the page that opens the

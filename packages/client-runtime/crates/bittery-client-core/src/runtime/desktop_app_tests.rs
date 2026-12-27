@@ -1047,3 +1047,16 @@ async fn saving_matches_filling_and_suggests_the_neighbour_named_or_last_vault()
         BrowserAnswer::Accepted { .. }
     ));
 }
+
+#[tokio::test]
+async fn outside_links_cannot_be_published_by_an_unlocked_remote_account() {
+    let server = TestServer::new();
+    let device = TestRuntime::start(&server).await;
+    assert!(device
+        .runtime
+        .publish_outside_links(&account(), PASSWORD.into(), async {
+            panic!("a remote Account cannot publish links");
+        })
+        .await
+        .is_err());
+}

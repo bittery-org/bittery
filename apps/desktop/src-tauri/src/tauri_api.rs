@@ -211,5 +211,7 @@ pub struct OutsideLinks {
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../../src/generated/tauri-commands.ts")]
 pub struct SetOutsideLinksArgs {
+    pub account_id: String,
+    pub master_password: Option<String>,
     pub url: Option<String>,
 }

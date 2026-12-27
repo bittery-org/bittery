@@ -229,7 +229,7 @@ async fn a_remote_setup_never_creates_a_server_or_uses_a_bare_local_address() {
     assert!(registration(&local, LOCAL_ORIGIN).await.is_err());
     assert!(!local.folder.exists());
     local.stop().await;
-    assert!(local.start().await.is_err());
+    assert!(local.start(&device).await.is_err());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -242,16 +242,16 @@ async fn local_first_password() {
     let started = Instant::now();
     let device = open(&local, root).await;
     assert!(!local.resume(&device).await.unwrap());
-    let address = local.start().await.unwrap();
+    let address = local.start(&device).await.unwrap();
     println!(
         "Desktop Core and Server, first start: {:?}",
         started.elapsed()
     );
     assert!(address.starts_with(&format!("{LOCAL_ORIGIN}/open#")));
-    assert!(local.start().await.unwrap() == address);
+    assert!(local.start(&device).await.unwrap() == address);
     assert!(pid.exists());
 
-    assert!(server(root).start().await.is_err(), "two owners");
+    assert!(server(root).start(&device).await.is_err(), "two owners");
     assert_ne!(registration(&local, LOCAL_ORIGIN).await.unwrap(), 200);
     assert_eq!(registration(&local, &address).await.unwrap(), 200);
     let found = ask(
@@ -339,7 +339,7 @@ async fn local_first_password() {
         "Desktop Core and Server, second start: {:?}",
         started.elapsed()
     );
-    assert!(second.start().await.unwrap() == address);
+    assert!(second.start(&device).await.unwrap() == address);
     ask(&device, unlock()).await;
     assert_eq!(items(&device, &id).items.len(), 2);
     applied(&device, &id, 2).await;
@@ -447,7 +447,7 @@ async fn abandoned_local_setup_stops_and_does_not_resume() {
     let root = tempfile::tempdir().unwrap();
     let local = server(root.path());
     let device = open(&local, root.path()).await;
-    local.start().await.unwrap();
+    local.start(&device).await.unwrap();
     let pid = local.folder.join("postgres/postmaster.pid");
     assert!(pid.exists());
     local.end().await;
@@ -455,4 +455,170 @@ async fn abandoned_local_setup_stops_and_does_not_resume() {
     assert!(!local.resume(&device).await.unwrap());
     assert!(!pid.exists());
     device.shutdown().await.unwrap();
+}
+
+async fn new_local_account(local: &LocalServer, device: &NativeRuntime) -> AccountId {
+    let address = local.start(device).await.unwrap();
+    ask(device, RuntimeRequest::PrepareSignup).await;
+    let signup = RuntimeRequest::CompleteSignup {
+        server_url: address,
+        email: EMAIL.into(),
+        name: "Alice".into(),
+        master_password: PASSWORD.into(),
+        vault_name: "Personal".into(),
+        invitation_token: None,
+        insecure_transport_confirmed: false,
+    };
+    let RuntimeResponse::SignupCompleted {
+        account_id: Some(id),
+    } = ask(device, signup).await
+    else {
+        panic!("no local Account")
+    };
+    id
+}
+
+fn publication(id: &AccountId, url: &str) -> crate::tauri_api::SetOutsideLinksArgs {
+    crate::tauri_api::SetOutsideLinksArgs {
+        account_id: id.as_str().into(),
+        master_password: Some(PASSWORD.into()),
+        url: Some(url.into()),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the PostgreSQL and recipient page prepared for Desktop"]
+async fn recipient_publication_requires_the_person_at_an_unlocked_local_account() {
+    use crate::share_links::change;
+    let root = tempfile::tempdir().unwrap();
+    let local = server(root.path());
+    let device = open(&local, root.path()).await;
+    let id = new_local_account(&local, &device).await;
+    let approved = "https://share.example.test:57253";
+    let next = "https://elsewhere.example";
+    let links = local.share_links().await.unwrap();
+    change(&local, &device, publication(&id, approved))
+        .await
+        .unwrap();
+    check_packaged_link(&device, &id).await;
+    device.core().lock_everything().await.unwrap();
+    let locked = change(&local, &device, publication(&id, next)).await;
+    let status = links.status().await.unwrap();
+    local.end().await;
+    assert!(locked.is_err());
+    assert_eq!(status, (Some(approved.into()), true));
+    assert!(local.resume(&device).await.unwrap());
+    let links = local.share_links().await.unwrap();
+    assert_eq!(links.status().await.unwrap(), (Some(approved.into()), true));
+    ask(
+        &device,
+        RuntimeRequest::QuickUnlock {
+            account_id: id.clone(),
+            master_password: PASSWORD.into(),
+        },
+    )
+    .await;
+    assert!(change(
+        &local,
+        &device,
+        publication(&"different-account".into(), next)
+    )
+    .await
+    .is_err());
+    let mut missing = publication(&id, next);
+    missing.master_password = None;
+    assert!(change(&local, &device, missing).await.is_err());
+    let mut wrong = publication(&id, next);
+    wrong.master_password = Some("incorrect".into());
+    assert!(change(&local, &device, wrong).await.is_err());
+    assert_eq!(links.status().await.unwrap(), (Some(approved.into()), true));
+    ask(&device, RuntimeRequest::RemoveAccount { account_id: id }).await;
+    let forgotten = tokio::time::timeout(Duration::from_secs(5), async {
+        while links.status().await.unwrap() != (None, false) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await;
+    local.end().await;
+    assert!(!local.resume(&device).await.unwrap());
+    local.start(&device).await.unwrap();
+    let (_, listening) = local.share_links().await.unwrap().status().await.unwrap();
+    device.shutdown().await.unwrap();
+    local.stop().await;
+    assert!(!listening);
+    assert!(forgotten.is_ok());
+}
+
+/// Create the link through Desktop's Core. With BITTERY_TEST_RECIPIENT_BROWSER=1
+/// the same packaged resources also have to open it in a fresh Firefox profile.
+async fn check_packaged_link(device: &NativeRuntime, id: &AccountId) {
+    use bittery_client_core::{
+        server_contract::ShareLinkAccessMode, CreateShareDraft, ShareExpiration,
+    };
+    use tokio::{io::AsyncWriteExt, process::Command};
+    let vault_id = items(device, id).vaults[0].vault_id.clone();
+    ask(
+        device,
+        RuntimeRequest::CreateItem {
+            account_id: id.clone(),
+            vault_id,
+            draft: login("Synthetic login".into()),
+        },
+    )
+    .await;
+    applied(device, id, 1).await;
+    let item_id = items(device, id).items[0].item_id.clone();
+    let share = RuntimeRequest::CreateShare {
+        account_id: id.clone(),
+        item_id,
+        draft: CreateShareDraft {
+            access_mode: ShareLinkAccessMode::Anyone,
+            expires_in: ShareExpiration::OneDay,
+            is_one_time_use: true,
+            allowed_email: None,
+            show_sender_name: false,
+            include_one_time_secret: false,
+        },
+    };
+    let RuntimeResponse::ShareLinkCreated { link, .. } = ask(device, share).await else {
+        panic!("no link")
+    };
+    assert!(link
+        .share_url
+        .starts_with("https://share.example.test:57253/share/"));
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    for file in [
+        "recipient.js",
+        "recipient.css",
+        "index_bg.wasm",
+        "InterVariable.woff2",
+        "GeistMono-Latin.woff2",
+        "GeistMono-LatinExt.woff2",
+    ] {
+        let response = client
+            .get(format!("http://127.0.0.1:57252/recipient/{file}"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 200);
+        assert!(response.content_length().unwrap() > 0);
+    }
+    if std::env::var("BITTERY_TEST_RECIPIENT_BROWSER").as_deref() == Ok("1") {
+        let web = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web");
+        let mut browser = Command::new("node")
+            .current_dir(web)
+            .args(["scripts/recipient-browser.mjs", "57252"])
+            .stdin(std::process::Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        browser
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(link.share_url.as_bytes())
+            .await
+            .unwrap();
+        assert!(browser.wait().await.unwrap().success());
+    }
 }

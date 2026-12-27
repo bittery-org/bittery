@@ -17,7 +17,7 @@ Die Web-App verbindet sich mit dem Server unter derselben Adresse. Sie braucht k
 | `DATABASE_URL` | Verbindung zu PostgreSQL. Für die eingebaute Datenbank setzt Compose `postgresql://bittery:${DB_PASSWORD}@postgres:5432/bittery` ein. |
 | `JWT_SECRET` | Geheimer Schlüssel für kurzlebige Tokens, etwa für die Wiederherstellung und für Uploads. Erzeuge ihn mit `openssl rand -hex 32`. |
 | `BITTERY_DOOR_KEY` | [Geheimer Teil der Serveradresse](/de/docs/self-hosting/address). Er besteht aus 20 Zeichen aus `23456789abcdefghjkmnpqrstuvwxyz`. Bindestriche trennen die Gruppen der lesbaren Adresse. |
-| `WEB_APP_URL` | Öffentliche Adresse der Web-App, zu der auch Freigabelinks führen. Compose setzt `https://${DOMAIN}` ein. Lass den geheimen Teil weg. |
+| `WEB_APP_URL` | Adresse der Web-App. Freigabelinks führen hierhin, solange du keine [eigene Adresse](/de/docs/self-hosting/share-links) einrichtest. Compose setzt `https://${DOMAIN}` ein. Lass den geheimen Teil weg. |
 | `BITTERY_HTTPS_URL` | Für [direkte Verbindungen](/de/docs/self-hosting/one-container) die erreichbare HTTPS-Adresse, etwa `https://192.168.1.20:3000`. Ersetzt `WEB_APP_URL`, schaltet TLS auf dem vorhandenen Port ein und braucht dauerhaften Speicher. Lass `TRUST_PROXY_MODE` weg. |
 | `BITTERY_TLS_SPKI_SHA256` | Nur wenn HTTPS am Proxy endet. SHA-256 über die DER-kodierte SubjectPublicKeyInfo seines Serverzertifikats in 64 Hexadezimalstellen. Ergänzt den Fingerabdruck im Gerätecode. Der Server selbst spricht weiter HTTP. |
 

@@ -8,6 +8,8 @@ Standardmäßig verwendet der [einzelne Container](/de/docs/self-hosting/one-con
 
 **Gib nur den Port für Freigabelinks frei.** Der Server selbst, meist auf Port 3000, bleibt privat. Leite keine öffentliche Adresse dorthin, auch mit einem Filter für einzelne Pfade. Auf dem Freigabeport gibt es nur die Seite für Empfänger, ihre Dateien und vier Anfragen, um einen Link zu prüfen, ihn zu öffnen, einen Code zu schicken oder mit einem Code zu öffnen. Auch mit einem anderen Host-Header kommt man dort nicht zur Anmeldung.
 
+**Prüfe vor der Freigabe alle aktiven Links.** Auch früher erstellte Links funktionieren dann unter beiden Adressen. Widerrufe vor dem Einschalten alle Links, die privat bleiben sollen.
+
 ## Ein Container
 
 1. Wähle einen eigenen Hostnamen, den du kontrollierst. Lass ihn auf deinen Reverse-Proxy zeigen. Richte HTTPS mit einem Zertifikat ein, dem der Browser des Empfängers vertraut. Der QR-Code zum Verbinden funktioniert nur mit den Bittery-Apps. Bitte niemanden, eine Zertifikatswarnung zu übergehen.
@@ -19,12 +21,13 @@ Standardmäßig verwendet der [einzelne Container](/de/docs/self-hosting/one-con
    -p 127.0.0.1:3031:3031 \
    ```
 
-3. Leite alle Anfragen für diesen Host unverändert an `http://127.0.0.1:3031` weiter. Dort läuft unverschlüsseltes HTTP. Nur dein vertrauenswürdiger Proxy darf diesen Port erreichen. Überschreibe `X-Forwarded-For` mit der IP-Adresse des Besuchers. Protokolliere weder Pfade noch Header oder Inhalte der Anfragen. Schalte den Cache aus. Wer den Proxy kontrolliert, kann den Code ändern, den der Browser lädt.
+3. Leite alle Anfragen für diesen Host unverändert an `http://127.0.0.1:3031` weiter. Dort läuft unverschlüsseltes HTTP. Nur dein vertrauenswürdiger Proxy darf diesen Port erreichen. Überschreibe `X-Forwarded-For` mit der IP-Adresse des Besuchers. Schalte die Komprimierung der Seitendateien ein, um beim Hochladen Bandbreite zu sparen. Protokolliere weder Pfade noch Header oder Inhalte der Anfragen. Schalte den Cache aus. Wer den Proxy kontrolliert, kann den Code ändern, den der Browser lädt.
 
    Für Caddy auf demselben Rechner genügt zum Beispiel dieser Eintrag im Caddyfile. Caddy setzt die Besucheradresse standardmäßig selbst. Lass das Zugriffsprotokoll ausgeschaltet.
 
    ```caddyfile
    share.example.com {
+       encode gzip
        reverse_proxy 127.0.0.1:3031
    }
    ```
@@ -39,12 +42,12 @@ Standardmäßig verwendet der [einzelne Container](/de/docs/self-hosting/one-con
 
 ## Auf diesem Computer in der Desktop-App
 
-Richte denselben HTTPS-Proxy auf dem Laptop ein und leite nur an `127.0.0.1:3031` weiter. Erst wenn du unter **Einstellungen → Links für Außenstehende** die HTTPS-Adresse einträgst und die Option einschaltest, öffnet Bittery diesen Port. Der Proxy muss die Header zur Weiterleitung überschreiben. Führe auf dem Computer nur vertrauenswürdige Programme aus. Der Schalter zeigt, ob der lokale Port offen ist. Prüfe selbst, ob die Adresse von außen erreichbar ist.
+Richte denselben HTTPS-Proxy auf dem Laptop ein und leite nur an `127.0.0.1:3031` weiter. Erst wenn du unter **Einstellungen → Links für Außenstehende** die HTTPS-Adresse einträgst und mit dem Masterpasswort eines entsperrten lokalen Kontos bestätigst, öffnet Bittery diesen Port. Der Proxy muss die Header zur Weiterleitung überschreiben. Führe auf dem Computer nur vertrauenswürdige Programme aus. Der Schalter zeigt, ob der lokale Port offen ist. Prüfe selbst, ob die Adresse von außen erreichbar ist.
 
-Bis dahin kannst du keine Links erstellen. Der Computer muss wach und verbunden sein und Bittery muss laufen. Wenn du die Tresore sperrst, bleiben die Links erreichbar. Wenn du Bittery beendest, schließt sich der Port. Bittery betreibt keinen Vermittlungsdienst und speichert keine Kopie für dich. Links für bestimmte E-Mail-Adressen brauchen einen Mailserver. Der lokale Server in der Desktop-App versendet keine E-Mails.
+Bis dahin kannst du keine Links erstellen. Der Computer muss wach und verbunden sein und Bittery muss laufen. Wenn du die Tresore sperrst, bleiben die Links erreichbar. Wenn du Bittery beendest, schließt sich der Port. Entfernst du das letzte lokale Konto, schaltet Bittery die Freigabe aus und löscht die gespeicherte Adresse. Bittery betreibt keinen Vermittlungsdienst und speichert keine Kopie für dich. Links für bestimmte E-Mail-Adressen brauchen einen Mailserver. Der lokale Server in der Desktop-App versendet keine E-Mails.
 
 ## Zugang abschalten
 
-Entferne die öffentliche Weiterleitung, die Freigabeeinstellungen und die Portfreigabe des Containers oder schalte die Option in der Desktop-App aus. Bisherige Links funktionieren weiterhin unter der privaten Webadresse. Solange beide Adressen erreichbar sind, gilt jeder aktive Link auf beiden, auch ein früher erstellter. Widerrufe Links, die geschlossen bleiben sollen, bevor du den Port wieder öffnest.
+Entferne die öffentliche Weiterleitung, die Freigabeeinstellungen und die Portfreigabe des Containers oder schalte die Option in der Desktop-App aus. Bisherige Links funktionieren weiterhin unter der privaten Webadresse.
 
 Unter **Verwaltung → Wer kommt herein? → Links nach draußen** kannst du alle Links auf beiden Adressen abschalten, auch für Personen mit der ganzen Serveradresse. Ablaufzeit, einmalige Nutzung, Widerruf und Anfragelimits gelten für beide gemeinsam. Der Schlüssel hinter dem `#` bleibt im Browser. Gib den vollständigen Link immer vertraulich weiter.

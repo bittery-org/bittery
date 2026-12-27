@@ -5,19 +5,24 @@ import type { SharedItemPayload } from "@bittery/shared/types";
 import { nanoid } from "nanoid";
 import { getServerUrl } from "./auth-server";
 
-/**
- * What the page of a share link needs. Whoever opens one has no Account, so nothing here starts the
- * Runtime or stores anything in the browser.
- */
+/** The private app exchanges the secret for a same-origin cookie at /open. */
+export function webApi(): ApiClient {
+	return pageApi("same-origin");
+}
 
+/** A recipient never needs a door cookie, even on the private Web address. */
 export function shareLinkApi(): ApiClient {
+	return pageApi("omit");
+}
+
+function pageApi(credentials: RequestCredentials): ApiClient {
 	const id = nanoid();
 	const serverUrl = getServerUrl();
 	return createApiClient({
 		serverUrl,
-		// A recipient never needs a door cookie, even on the private Web address.
+
 		fetch: (request) =>
-			globalThis.fetch(request, { credentials: "omit", redirect: "error" }),
+			globalThis.fetch(request, { credentials, redirect: "error" }),
 		// Nobody can confirm plain HTTP to another computer here, so a request fails and the page says so.
 		authorizeInsecureTransport: () =>
 			resolveInsecureTransportPolicy({ serverUrl, accountConfirmed: false }),

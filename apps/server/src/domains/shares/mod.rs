@@ -135,7 +135,12 @@ pub(crate) async fn list_share_links_by_item(
     let links = load_share_links_for_item(pool, &scoped_item.item_id, only_own).await?;
     Ok(ShareLinkListResponse {
         links: list_entries(links),
-        base_share_url: base_share_url(server_config),
+        // An empty base keeps creation unavailable while history and revocation still work.
+        base_share_url: if crate::domains::door::are_share_links_open(pool).await? {
+            base_share_url(server_config)
+        } else {
+            String::new()
+        },
     })
 }
 

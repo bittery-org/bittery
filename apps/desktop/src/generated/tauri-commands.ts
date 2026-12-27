@@ -101,7 +101,7 @@ address: string,
  */
 host: string, };
 
-export type SetOutsideLinksArgs = { url: string | null, };
+export type SetOutsideLinksArgs = { accountId: string, masterPassword: string | null, url: string | null, };
 
 /**
  * `tell_browsers(colors, promptMessage)`

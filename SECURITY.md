@@ -408,6 +408,11 @@ hostname with a browser-trusted certificate. A pairing code cannot establish bro
 Bittery opens a separate HTTP listener for your proxy, on loopback only in Desktop. Publish
 only that listener. Keep the main Server private.
 
+In Desktop, enabling publication or changing the address requires an unlocked local
+Account and its master password. Core checks both. Locking leaves approved links
+available. Desktop resumes an approved address only while a local Account remains.
+Removing the last one closes the listener and clears the address.
+
 That port has its own router for the share page, its script, styles, fonts and decryption
 module, and four operations under `/api/v1/public/share-links/{token}`. They check the link,
 open it, request a verification code or open it with a code. The page loads everything

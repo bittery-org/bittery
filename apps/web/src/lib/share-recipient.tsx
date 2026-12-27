@@ -1,4 +1,8 @@
-import { ApiError, isApiErrorStatus } from "@bittery/api-contract";
+import {
+	ApiError,
+	isApiErrorStatus,
+	isServerClosed,
+} from "@bittery/api-contract";
 import {
 	BrokenLink,
 	ClosedLink,
@@ -89,8 +93,8 @@ export function SharedLink({
 	};
 	/** The link may have been used up or taken back while this page was open. Then the page says so itself. */
 	const wordFor = async (refused: unknown) => {
-		const { data } = await query.refetch();
-		return data?.valid ? refusal(refused) : null;
+		const { data, error } = await query.refetch();
+		return !error && data?.valid ? refusal(refused) : null;
 	};
 	const openForAnybody = async () => {
 		const refused = await open(() => api.share.access(token));
@@ -192,6 +196,7 @@ function problemOf(
 	error: unknown,
 	failure: Failure | null,
 ): LinkProblem {
+	if (isServerClosed(error)) return "disabled";
 	if (stage === "missing-key") return "cut";
 	if (stage === "email-verification") return "noMail";
 	if (failure) return failure;

@@ -217,18 +217,18 @@ pub(crate) async fn admit_recipient(
     }
     match are_share_links_open(&state.db_pool).await {
         Ok(true) => next.run(request).await,
-        Ok(false) => closed(),
+        Ok(false) => refusal("Share links are turned off on this server."),
         Err(error) => ApiError::from(error).into_response(),
     }
 }
 
 /// The same for every route and for paths that do not exist.
 fn closed() -> Response {
-    let mut response = ApiError::new(
-        ErrorCode::ServerClosed,
-        "This server answers only people who have its whole address.",
-    )
-    .into_response();
+    refusal("This server answers only people who have its whole address.")
+}
+
+fn refusal(detail: &'static str) -> Response {
+    let mut response = ApiError::new(ErrorCode::ServerClosed, detail).into_response();
     let headers = response.headers_mut();
     headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
     // The router adds the methods of the path behind this, unless there is an answer already.

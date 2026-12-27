@@ -195,10 +195,12 @@ impl ServerRuntime {
         self.app.clone()
     }
 
-    pub fn desktop_share_links(&self, assets: PathBuf) -> Option<DesktopShareLinks> {
+    pub fn desktop_share_links(&self, assets: PathBuf, port: u16) -> Option<DesktopShareLinks> {
         let folder = &self.own.as_ref()?.folder;
         let service = self.shares.as_ref()?;
-        folder.is_desktop().then(|| service.desktop(folder, assets))
+        folder
+            .is_desktop()
+            .then(|| service.desktop(folder, assets, port))
     }
 
     pub fn bind_address(&self) -> &str {

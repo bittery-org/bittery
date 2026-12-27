@@ -22,7 +22,7 @@ use tokio::{
 
 use crate::{
     config::share_links::{origin, ShareLinks},
-    data_folder::{write_whole, DataFolder},
+    data_folder::{sync_folder, write_whole, DataFolder},
     http::recipient,
     AppState,
 };
@@ -97,12 +97,17 @@ impl ShareService {
         })))))
     }
 
-    pub(super) fn desktop(&self, folder: &DataFolder, assets: PathBuf) -> DesktopShareLinks {
+    pub(super) fn desktop(
+        &self,
+        folder: &DataFolder,
+        assets: PathBuf,
+        port: u16,
+    ) -> DesktopShareLinks {
         DesktopShareLinks {
             service: Arc::downgrade(&self.0),
             folder: folder.clone(),
             assets,
-            port: 3031,
+            port,
         }
     }
 
@@ -169,11 +174,54 @@ impl DesktopShareLinks {
         }
         let service = self.service.upgrade().ok_or("Server stopped")?;
         let mut publication = service.lock().await;
+        self.save(None)?;
         publication.stop().await;
+        Ok(())
+    }
+
+    /// Losing the last Account always closes the socket, even on a read-only disk.
+    pub async fn forget(&self) -> Result<(), Failure> {
+        let service = self.service.upgrade().ok_or("Server stopped")?;
+        let mut publication = service.lock().await;
+        publication.stop().await;
+        self.remove()?;
+        Ok(())
+    }
+
+    fn remove(&self) -> io::Result<()> {
         match fs::remove_file(self.setting()) {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error.into()),
-            _ => Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error),
+            Ok(()) => sync_folder(self.folder.path()),
         }
+    }
+
+    /// write_whole can fail after rename, as can the directory sync after unlink.
+    /// Keep a rollback copy on the same volume until both the change and its sync succeed.
+    fn save(&self, value: Option<&str>) -> io::Result<()> {
+        let file = self.setting();
+        let unfinished = self.folder.unfinished();
+        let previous = unfinished.join(format!("share-{:032x}", rand::random::<u128>()));
+        let saved = match fs::copy(&file, &previous) {
+            Ok(_) => true,
+            Err(error) if error.kind() == io::ErrorKind::NotFound && !file.try_exists()? => false,
+            Err(error) => return Err(error),
+        };
+        let result = match value {
+            Some(url) => write_whole(&file, &unfinished, url.as_bytes()),
+            None => self.remove(),
+        };
+        if result.is_err() {
+            if saved {
+                fs::rename(previous, file)?;
+                sync_folder(self.folder.path())?;
+            } else {
+                self.remove()?;
+            }
+        } else if saved {
+            let _ = fs::remove_file(previous);
+        }
+        result
     }
 
     async fn enable(&self, value: &str, save: bool) -> Result<(), Failure> {
@@ -201,7 +249,7 @@ impl DesktopShareLinks {
             None
         };
         if save {
-            write_whole(&self.setting(), &self.folder.unfinished(), url.as_bytes())?;
+            self.save(Some(&url))?;
         }
         // If saving failed, the new socket drops without serving even one request.
         let running = listener.map(|(socket, routes)| Listener::serve(socket, routes));
@@ -269,8 +317,7 @@ mod tests {
         let state = with_test_config_value(AppState::database_free_test(), config);
         let start = async || {
             let service = ShareService::start(&state).await.unwrap().unwrap();
-            let mut handle = service.desktop(&folder, assets.clone());
-            handle.port = address.port();
+            let handle = service.desktop(&folder, assets.clone(), address.port());
             (service, handle)
         };
         let (service, handle) = start().await;
@@ -303,6 +350,68 @@ mod tests {
         handle.set(None).await.unwrap();
         assert!(client.get(&path).send().await.is_err());
         handle.resume().await.unwrap();
+        assert_eq!(handle.status().await.unwrap(), (None, false));
+        service.shutdown().await;
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn recipient_failed_setting_changes_do_not_take_effect_on_restart() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = recipient::fixture();
+        let mode =
+            |value| fs::set_permissions(folder.path(), fs::Permissions::from_mode(value)).unwrap();
+        let port = TcpListener::bind("127.0.0.1:0")
+            .await
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let start = async || {
+            let mut config = Config::for_test_with(&[("WEB_APP_URL", "http://127.0.0.1:0")]);
+            config.server.share_links = ShareLinks::Desktop(Default::default());
+            let state = with_test_config_value(AppState::database_free_test(), config);
+            let service = ShareService::start(&state).await.unwrap().unwrap();
+            let handle = service.desktop(&folder, folder.path().join("recipient"), port);
+            handle.resume().await.unwrap();
+            (service, handle)
+        };
+
+        // Rename and unlink work, but opening the directory for sync fails.
+        let (service, handle) = start().await;
+        mode(0o300);
+        let result = handle.set(Some("https://first.example")).await;
+        mode(0o700);
+        assert!(result.is_err());
+        service.shutdown().await;
+        let (service, handle) = start().await;
+        assert_eq!(handle.status().await.unwrap(), (None, false));
+
+        let approved = "https://approved.example";
+        handle.set(Some(approved)).await.unwrap();
+        for (next, permissions) in [
+            (Some("https://second.example"), 0o300),
+            (None, 0o300),
+            (None, 0o500),
+        ] {
+            mode(permissions);
+            let result = handle.set(next).await;
+            mode(0o700);
+            assert!(result.is_err());
+            assert_eq!(
+                handle.status().await.unwrap(),
+                (Some(approved.into()), true)
+            );
+        }
+        service.shutdown().await;
+        let (service, handle) = start().await;
+        assert_eq!(
+            handle.status().await.unwrap(),
+            (Some(approved.into()), true)
+        );
+        handle.set(None).await.unwrap();
+        service.shutdown().await;
+        let (service, handle) = start().await;
         assert_eq!(handle.status().await.unwrap(), (None, false));
         service.shutdown().await;
     }

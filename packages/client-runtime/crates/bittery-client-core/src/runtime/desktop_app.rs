@@ -52,6 +52,39 @@ impl Runtime {
         })
     }
 
+    /// Publishing an address changes where every person's links go. Prove presence
+    /// on the named local Account and finish the change within this unlock.
+    pub async fn publish_outside_links<T>(
+        &self,
+        id: &AccountId,
+        password: SecretString,
+        publish: impl std::future::Future<Output = T>,
+    ) -> Result<T, RuntimeError> {
+        self.evaluate_inactivity().await?;
+        let session = self.session(id)?;
+        let local = self
+            .access()
+            .accounts
+            .get(id)
+            .and_then(|account| account.identity.as_ref())
+            .is_some_and(|identity| identity.server_url == crate::LOCAL_ORIGIN);
+        if !local {
+            return Err(RuntimeError::new(
+                RuntimeErrorCode::AccessDenied,
+                "Choose an Account on this computer",
+            ));
+        }
+        let cancel = RequestCancellation::new();
+        session
+            .alive
+            .run(&cancel, self.require_password(&session, &password))
+            .await?;
+        session
+            .alive
+            .run(&cancel, async { Ok(publish.await) })
+            .await
+    }
+
     pub async fn lock_everything(&self) -> Result<(), RuntimeError> {
         self.end_window(false).await
     }

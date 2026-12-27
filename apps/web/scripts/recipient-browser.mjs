@@ -2,13 +2,21 @@
 // the key trusted by the disposable browser and the Caddy data belong to this run.
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { createHash, X509Certificate } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+
+import {
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { chromium } from "@playwright/test";
+import { firefox } from "@playwright/test";
 
+const upstream = process.argv[2] ?? "57251";
+assert.ok(["57251", "57252"].includes(upstream));
 const link = readFileSync(0, "utf8");
 const { origin, pathname } = new URL(link);
 assert.equal(origin, "https://share.example.test:57253");
@@ -17,31 +25,80 @@ let proxy;
 let browser;
 let stage = "preparing the temporary certificate";
 try {
-	execFileSync(
+	const run = (binary, ...args) =>
+		execFileSync(binary, args, { cwd: work, stdio: "ignore" });
+	run(
 		"openssl",
-		[
-			"req",
-			"-x509",
-			"-newkey",
-			"rsa:2048",
-			"-nodes",
-			"-days",
-			"1",
-			"-subj",
-			"/CN=share.example.test",
-			"-addext",
-			"subjectAltName=DNS:share.example.test",
-			"-keyout",
-			"key.pem",
-			"-out",
-			"cert.pem",
-		],
-		{ cwd: work, stdio: "ignore" },
+		"req",
+		"-x509",
+		"-newkey",
+		"rsa:2048",
+		"-nodes",
+		"-days",
+		"1",
+		"-subj",
+		"/CN=Bittery temporary test root",
+		"-addext",
+		"basicConstraints=critical,CA:TRUE",
+		"-keyout",
+		"root.key",
+		"-out",
+		"root.pem",
 	);
-	const cert = new X509Certificate(readFileSync(join(work, "cert.pem")));
-	const pin = createHash("sha256")
-		.update(cert.publicKey.export({ type: "spki", format: "der" }))
-		.digest("base64");
+	run(
+		"openssl",
+		"req",
+		"-new",
+		"-newkey",
+		"rsa:2048",
+		"-nodes",
+		"-subj",
+		"/CN=share.example.test",
+		"-keyout",
+		"key.pem",
+		"-out",
+		"site.csr",
+	);
+	writeFileSync(
+		join(work, "extensions"),
+		"subjectAltName=DNS:share.example.test\nbasicConstraints=critical,CA:FALSE\nextendedKeyUsage=serverAuth\n",
+	);
+	run(
+		"openssl",
+		"x509",
+		"-req",
+		"-in",
+		"site.csr",
+		"-CA",
+		"root.pem",
+		"-CAkey",
+		"root.key",
+		"-CAcreateserial",
+		"-days",
+		"1",
+		"-extfile",
+		"extensions",
+		"-out",
+		"cert.pem",
+	);
+	stage = "trusting only the test root in a fresh Firefox profile";
+	const profile = join(work, "firefox");
+	mkdirSync(profile);
+	const certutil = process.env.NSS_CERTUTIL ?? "certutil";
+	const database = `sql:${profile}`;
+	run(certutil, "-N", "-d", database, "--empty-password");
+	run(
+		certutil,
+		"-A",
+		"-d",
+		database,
+		"-n",
+		"Test CA",
+		"-t",
+		"C,,",
+		"-i",
+		"root.pem",
+	);
 	writeFileSync(
 		join(work, "Caddyfile"),
 		`{
@@ -52,7 +109,8 @@ try {
 https://share.example.test:57253 {
     bind 127.0.0.1
     tls cert.pem key.pem
-    reverse_proxy 127.0.0.1:57251
+    encode gzip
+    reverse_proxy 127.0.0.1:${upstream}
 }
 `,
 	);
@@ -78,7 +136,7 @@ https://share.example.test:57253 {
 					"--noproxy",
 					"*",
 					"--cacert",
-					"cert.pem",
+					"root.pem",
 					"--resolve",
 					"share.example.test:57253:127.0.0.1",
 					"-o",
@@ -97,14 +155,25 @@ https://share.example.test:57253 {
 		}
 	}
 	stage = "launching the test browser";
-	browser = await chromium.launch({
-		args: [
-			"--no-proxy-server",
-			"--host-resolver-rules=MAP share.example.test 127.0.0.1, MAP * ~NOTFOUND",
-			`--ignore-certificate-errors-spki-list=${pin}`,
-		],
+	browser = await firefox.launchPersistentContext(profile, {
+		locale: "en-US",
+		firefoxUserPrefs: {
+			"network.dns.localDomains": "share.example.test",
+			"network.trr.mode": 5,
+			"network.proxy.type": 1,
+			"network.proxy.no_proxies_on": "share.example.test",
+			"network.proxy.http": "127.0.0.1",
+			"network.proxy.http_port": 57258,
+			"network.proxy.ssl": "127.0.0.1",
+			"network.proxy.ssl_port": 57258,
+		},
 	});
-	const page = await browser.newPage({ locale: "en-US" });
+	const page = await browser.newPage();
+	let compressed = false;
+	page.on("response", (response) => {
+		if (new URL(response.url()).pathname === "/recipient/index_bg.wasm")
+			compressed = response.headers()["content-encoding"] === "gzip";
+	});
 	const seen = new Set();
 	let unexpected = false;
 	page.on("pageerror", () => {
@@ -150,6 +219,7 @@ https://share.example.test:57253 {
 			),
 			"unnecessary recipient request",
 		);
+	assert.ok(compressed, "the proxy did not compress the recipient WASM");
 	assert.ok(!unexpected, "unexpected origin, credentials or page error");
 	console.log(
 		"Recipient decrypted a one-time link through Caddy, saw it closed on reload and used only the share origin.",
