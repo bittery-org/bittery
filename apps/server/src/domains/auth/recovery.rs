@@ -109,11 +109,19 @@ pub(crate) async fn verify_recovery_code(
     )
     .await?;
 
+    let sends_mail = app_state.config.sends_mail();
+    if sends_mail && recovery_key_proof_hash(&input.code).is_ok() {
+        // This Server sent no mail when the recovery began. The key may be right, so nobody hears that it is wrong.
+        return Err(AppError::bad_request(
+            "This server asks for a code from an email",
+        ));
+    }
+
     let codes = VerificationCodeService::new(pool, &app_state.config);
     // Asked in every case, so that nobody learns from the time whether there is an Account.
     let user = load_user_by_email(pool, &normalized_email).await?;
     let (user_id, proof_hash) = user.unzip();
-    let outcome = if app_state.config.sends_mail() {
+    let outcome = if sends_mail {
         codes
             .verify_with_lockout(
                 VerificationPurpose::Recovery,

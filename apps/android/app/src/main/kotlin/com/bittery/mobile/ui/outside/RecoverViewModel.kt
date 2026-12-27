@@ -84,7 +84,8 @@ class RecoverViewModel(
 		private set
 	var isWorking by mutableStateOf(false)
 		private set
-	var sendsMail by mutableStateOf(who.sendsMail ?: true)
+	/** Nobody reads about a mail before it is certain that this Server sends any. */
+	var sendsMail by mutableStateOf(who.sendsMail ?: false)
 		private set
 	var ended by mutableStateOf<NotRecovered?>(null)
 		private set
@@ -96,6 +97,9 @@ class RecoverViewModel(
 	/** The old key that [kit] takes the place of. */
 	private var replacedKey: String? = null
 
+	/** The address of the recovery that Core knows of. Nothing before the first one. */
+	private var begunFor: String? = null
+
 	init {
 		viewModelScope.launch {
 			snapshotFlow { listOf(email, code, password.text, again, lastCharacters).map { it.text.toString() } }.drop(1).collect {
@@ -103,7 +107,7 @@ class RecoverViewModel(
 				isNotTheSame = false
 			}
 		}
-		if (who.sendsMail == null) viewModelScope.launch { findServer()?.let { sendsMail = it.sendsMail } }
+		if (who.sendsMail == null) viewModelScope.launch { findServer()?.let { if (begunFor == null) sendsMail = it.sendsMail } }
 	}
 
 	private suspend fun findServer(): ServerSearch.Found? {
@@ -130,30 +134,33 @@ class RecoverViewModel(
 
 	fun sendCode() = work {
 		if (!EMAIL.matches(address())) return@work fail(R.string.sign_in_email_invalid)
-		sendsMail = send() ?: return@work
+		val isCodeNeeded = send() ?: return@work
 		ended = null
-		kit = null
-		steps += if (sendsMail) RecoverStep.Code else RecoverStep.RecoveryKey
+		steps += if (isCodeNeeded) RecoverStep.Code else RecoverStep.RecoveryKey
 	}
 
 	fun sendAgain() = work {
 		isSentAgain = false
 		isSentAgain = send() ?: return@work
-		if (isSentAgain) return@work
-		// Meanwhile the Server sends no mail any more.
-		sendsMail = false
-		steps[steps.lastIndex] = RecoverStep.RecoveryKey
+		// Otherwise the Server sends no mail any more.
+		if (!isSentAgain) steps[steps.lastIndex] = RecoverStep.RecoveryKey
 	}
 
 	/**
-	 * Whether the person has to enter a code, or nothing if it went wrong. The Server never says whether there is an
-	 * Account for this address.
+	 * Begins a recovery. Whether the person has to enter a code, or nothing if it went wrong. The Server never says
+	 * whether there is an Account for this address.
 	 */
 	private suspend fun send(): Boolean? {
 		val outcome = core.request(RuntimeRequest.SendRecoveryCode(email = address(), insecureTransportConfirmed = who.allowsPlainHttp, serverUrl = who.serverUrl))
 		if (outcome is RuntimeOutcome.Failed)
 			fail(if (outcome.value.code == RuntimeErrorCode.AuthenticationUnavailable) R.string.recover_email_refused else outcome.value.code.text)
-		return ((outcome as? RuntimeOutcome.Succeeded)?.value as? RuntimeResponse.RecoveryBegun)?.codeRequired
+		val begun = (outcome as? RuntimeOutcome.Succeeded)?.value as? RuntimeResponse.RecoveryBegun ?: return null
+		// What somebody wrote belongs to the address. Core has forgotten the keys of the kit in every case.
+		if (begunFor != address()) forgetWords()
+		kit = null
+		begunFor = address()
+		sendsMail = begun.codeRequired
+		return begun.codeRequired
 	}
 
 	fun checkCode() = work {

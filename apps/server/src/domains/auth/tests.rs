@@ -2817,7 +2817,30 @@ async fn a_recovery_without_a_code_ends_when_the_server_starts_to_send_mail() {
         let reset = recover(&with_mail, &fixture, token, "kim", "new").await;
         assert_problem(&reset.body, "UNAUTHORIZED", "Invalid recovery session");
         let again = enter(&with_mail, &fixture.email, &proof).await;
-        assert_eq!(again.body, json!({ "success": false }));
+        assert_eq!(again.status, StatusCode::BAD_REQUEST);
+
+        // The other way round as well: each Server knows only the recoveries that began its way.
+        let with_code = begin_recovery(&with_mail, &fixture.email).await;
+        let path = "/api/v1/auth/recovery-sessions/data";
+        let body = json!({ "recoveryToken": with_code });
+        let headers = unauthenticated_json_headers();
+        let refused = without_mail.api_json(Method::POST, path, Some(body), headers);
+        assert_eq!(refused.await.status, StatusCode::UNAUTHORIZED);
+
+        // The address belongs to somebody else by now.
+        let other = build_seeded_auth_account_fixture(&with_mail.pool, "robin").await;
+        for (user_id, email) in [
+            (&fixture.user_id, "moved@example.com"),
+            (&other.user_id, &*fixture.email),
+        ] {
+            query("UPDATE \"user\" SET email = $1 WHERE id = $2")
+                .bind(email)
+                .bind(user_id)
+                .execute(&with_mail.pool)
+                .await
+                .unwrap();
+        }
+        assert_eq!(data(&without_mail).await.status, StatusCode::UNAUTHORIZED);
     })
     .await;
 }
@@ -2827,11 +2850,19 @@ async fn with_mail_the_recovery_key_never_takes_the_place_of_the_code() {
     with_api_test_app("recovery_key_is_no_code", |app| async move {
         let fixture = build_seeded_auth_account_fixture(&app.pool, "kim").await;
         let proof = recovery_key_proof("kim");
-        let before = enter(&app, &fixture.email, &proof).await;
-        assert_eq!(before.body, json!({ "success": false }));
+        // The answer is the same for an address without an Account.
+        for email in [&*fixture.email, "nobody@example.com"] {
+            let before = enter(&app, email, &proof).await;
+            before.assert_contract_status();
+            assert_problem(
+                &before.body,
+                "BAD_REQUEST",
+                "This server asks for a code from an email",
+            );
+        }
         begin_recovery(&app, &fixture.email).await;
         let after = enter(&app, &fixture.email, &proof).await;
-        assert_eq!(after.body, json!({ "success": false }));
+        assert_eq!(after.status, StatusCode::BAD_REQUEST);
     })
     .await;
 }
@@ -3246,7 +3277,7 @@ async fn recovery_verification_code_is_stored_hashed_and_still_verifies() {
         let replayed = app
             .api_json(Method::POST, "/api/v1/auth/recovery-verifications/verify", Some(json!({ "email": fixture.email, "code": stored })), unauthenticated_json_headers())
             .await;
-        assert_eq!(replayed.body["success"], json!(false));
+        assert_eq!(replayed.status, StatusCode::BAD_REQUEST);
 
         let verified = app
             .api_json(Method::POST, "/api/v1/auth/recovery-verifications/verify", Some(json!({ "email": fixture.email, "code": code })), unauthenticated_json_headers())

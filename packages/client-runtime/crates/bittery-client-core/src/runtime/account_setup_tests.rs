@@ -443,6 +443,9 @@ impl SetupServer {
                     true => state.users[EMAIL].recovery_key_proof.clone(),
                     false => CODE.to_owned(),
                 };
+                if !state.sends_no_mail && text("code").len() == 64 {
+                    return (400, problem(400, "A code is needed"));
+                }
                 if text("code") != right {
                     return (200, json!({ "success": false }));
                 }
@@ -1181,6 +1184,42 @@ async fn recovery_replaces_the_password_and_both_keys() {
     other.prepare_recovery(&new_kit).await;
 }
 
+/// The key is right, so nobody may say that it is not. The person has to begin again.
+#[tokio::test]
+async fn a_recovery_without_a_code_is_over_once_the_server_sends_mail() {
+    let server = SetupServer::new();
+    let (_, kit, _) = Device::signed_up(&server).await;
+    server.state.lock().unwrap().sends_no_mail = true;
+    let device = Device::new(&server).await;
+    device.begin_recovery(EMAIL).await.unwrap();
+    server.state.lock().unwrap().sends_no_mail = false;
+
+    assert!(device.try_recovery_key(&kit.recovery_key).await.is_err());
+    assert!(!device.runtime.holds_account_setup());
+    assert_eq!(
+        device.begin_recovery(EMAIL).await.unwrap(),
+        RuntimeResponse::RecoveryBegun {
+            code_required: true
+        }
+    );
+    device.verify(CODE).await;
+    device.prepare_recovery(&kit).await;
+}
+
+/// The page can close before the recovery that it asked for has begun.
+#[tokio::test]
+async fn a_recovery_that_nobody_waits_for_any_more_does_not_begin() {
+    let device = Device::new(&SetupServer::new()).await;
+    let asked = device.runtime.until_any_lock().unwrap();
+    let discarded = device.request(RuntimeRequest::DiscardAccountSetup).await;
+    assert_eq!(discarded.unwrap(), RuntimeResponse::AccountSetupDiscarded);
+    assert!(device.runtime.instead_of_others(&asked).is_err());
+
+    let asked = device.runtime.until_any_lock().unwrap();
+    let begun = device.runtime.instead_of_others(&asked).unwrap();
+    assert!(asked.is_over() && !begun.is_over());
+}
+
 /// Somebody notices the wrong address while its key is still being checked.
 #[tokio::test]
 async fn a_recovery_that_began_later_is_the_one_that_counts() {
@@ -1202,7 +1241,9 @@ async fn a_recovery_that_began_later_is_the_one_that_counts() {
         let_go.notify_one();
     };
     let another = bittery_crypto_core::generate_recovery_key();
-    let (earlier, ()) = tokio::join!(device.try_recovery_key(&another), begin_again);
+    let both = async { tokio::join!(device.try_recovery_key(&another), begin_again) };
+    let limit = std::time::Duration::from_secs(5);
+    let (earlier, ()) = tokio::time::timeout(limit, both).await.unwrap();
     assert!(earlier.is_err());
     device.prepare_recovery(&kit).await;
 }

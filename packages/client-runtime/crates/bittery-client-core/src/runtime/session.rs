@@ -504,6 +504,17 @@ impl Runtime {
         Ok(access.sign_in())
     }
 
+    /// The same for work that takes the place of every sign-in, signup and recovery before it. Whatever ended
+    /// `begun` came later than this work, and ends it as well.
+    pub(super) fn instead_of_others(&self, begun: &SigningIn) -> Result<SigningIn, RuntimeError> {
+        let mut access = self.access();
+        if begun.is_over() {
+            return Err(ended_meanwhile());
+        }
+        let _ = access.end_sign_ins();
+        Ok(access.sign_in())
+    }
+
     pub(super) fn is_leaving(&self, account_id: &AccountId) -> bool {
         self.access().is_leaving(Some(account_id))
     }

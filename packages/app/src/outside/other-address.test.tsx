@@ -120,7 +120,7 @@ test("a Server without mail asks for the Recovery Key and for no code", async ()
 });
 
 test("whoever waits for a code that never comes goes on without it", async () => {
-	const { runtime, send, settled } = await open(true);
+	const { runtime, send, goBack, settled } = await open(true);
 	fireEvent.change(field("email"), { target: { value: "kim@example.test" } });
 	await send("recover-email-form");
 	sendsMail = false;
@@ -128,5 +128,38 @@ test("whoever waits for a code that never comes goes on without it", async () =>
 	await settled();
 	expect(field("recoveryKey").value).toBe("");
 	expect(screen.queryByTestId("code-input")).toBeNull();
+	// The way back does not lead to the code either.
+	await goBack();
+	expect(screen.queryByTestId("code-input")).toBeNull();
+	expect(field("email").value).toBe("kim@example.test");
+	await runtime.close();
+});
+
+test("an answer about the address before does not disturb the next one", async () => {
+	sendsMail = false;
+	const { runtime, send, goBack, settled } = await open(true);
+	let refuse = (_: Error) => {};
+	Object.assign(runtime, {
+		prepareRecovery: () =>
+			new Promise((_, reject) => {
+				refuse = reject;
+			}),
+	});
+	const beginAs = async (email: string) => {
+		fireEvent.change(field("email"), { target: { value: email } });
+		await send("recover-email-form");
+	};
+	await beginAs("ada@example.test");
+	fireEvent.change(field("recoveryKey"), {
+		target: { value: "R1-ABCDEF-GHIJKL-MNOPQ-RSTUV-WXYZ2-BCDEF-GHIJK" },
+	});
+	fireEvent.submit(field("recoveryKey").closest("form") as HTMLFormElement);
+	await settled();
+	await goBack();
+	await beginAs("ben@example.test");
+	refuse(new Error("ended meanwhile"));
+	await settled();
+	expect(screen.queryByTestId("recover-ended")).toBeNull();
+	expect(field("recoveryKey").value).toBe("");
 	await runtime.close();
 });

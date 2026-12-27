@@ -621,7 +621,7 @@
 	"kit_file_password": "Master-Passwort",
 	"kit_file_password_use": "Nur von Hand, und nur, wenn das Blatt eingeschlossen liegt.",
 	"kit_file_keep": "Leg das Blatt zu deinen wichtigen Papieren.",
-	"kit_file_danger": "Wer es hat und deine E‑Mails lesen kann, kommt in dein Konto. Darum gehört es nicht in einen Chat, eine E‑Mail oder einen geteilten Ordner.",
+	"kit_file_danger": "Wer es hat, kann damit in dein Konto kommen. Darum gehört es nicht in einen Chat, eine E‑Mail oder einen geteilten Ordner.",
 	"kit_file_lost": "Ohne dieses Blatt und ohne dein Master-Passwort kann niemand deine Einträge öffnen, auch nicht die Person, die den Server betreibt.",
 	"kit_check_title": "Hast du es wirklich?",
 	"kit_check_text": "Öffne die Datei oder nimm das Blatt. Tipp die letzten fünf Zeichen des Secret Key ein.",

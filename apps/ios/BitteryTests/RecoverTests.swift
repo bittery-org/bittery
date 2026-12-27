@@ -8,15 +8,16 @@ struct RecoverTests {
 	private actor RecoverCore: CoreClient {
 		private(set) var requests: [RuntimeRequest] = []
 		private let (prepared, recovered): (RuntimeOutcome, RuntimeOutcome)
-		private let sendsMail: Bool
+		private let (sendsMail, seemsToSendMail): (Bool, Bool)
 		private var isReachable = true
 
 		init(
 			prepared: RuntimeOutcome = .succeeded(.recoveryPrepared(kit: RecoverTests.newKit)),
 			recovered: RuntimeOutcome = .succeeded(.accountRecovered(accountId: "lena")),
-			sendsMail: Bool = true
+			sendsMail: Bool = true, seemsToSendMail: Bool? = nil
 		) {
-			(self.prepared, self.recovered, self.sendsMail) = (prepared, recovered, sendsMail)
+			(self.prepared, self.recovered) = (prepared, recovered)
+			(self.sendsMail, self.seemsToSendMail) = (sendsMail, seemsToSendMail ?? sendsMail)
 		}
 
 		func reach(_ isReachable: Bool) { self.isReachable = isReachable }
@@ -29,7 +30,7 @@ struct RecoverTests {
 			case .verifyRecovery(let code, _, _, _): .succeeded(.recoveryCodeChecked(accepted: code == "123456"))
 			case .prepareRecovery: prepared
 			case .recoverAccount: recovered
-			case .findServer: .succeeded(.serverSearched(answer: .found(sendsMail: sendsMail, serverUrl: "https://closed.example/open#secret")))
+			case .findServer: .succeeded(.serverSearched(answer: .found(sendsMail: seemsToSendMail, serverUrl: "https://closed.example/open#secret")))
 			case .readEmergencyKit(let text):
 				.succeeded(.emergencyKitRead(kit: EmergencyKit(email: "lena@brandt.example", recoveryKey: text == "both" ? RecoverTests.key : nil, secretKey: "A3-OLD", serverUrl: "https://closed.example")))
 			case .discardAccountSetup: .succeeded(.accountSetupDiscarded)
@@ -162,6 +163,19 @@ struct RecoverTests {
 		#expect(model.problem?.key == LocalizedStringResource.recoverKeyOther.key)
 	}
 
+	@Test func aKeyAndAPasswordBelongToTheAddressThatTheyWereWrittenFor() async {
+		let model = await prepared(RecoverCore())
+		model.noteSaved()
+		model.steps = []
+		// Whoever only looks at the address again keeps them. The kit is gone, because Core has forgotten its keys.
+		await model.sendCode()
+		#expect(model.recoveryKey == Self.key && model.password == "correct horse" && model.kit == nil && !model.isSaved)
+		model.steps = []
+		model.email = "ben@brandt.example"
+		await model.sendCode()
+		#expect(model.recoveryKey.isEmpty && model.password.isEmpty && model.again.isEmpty)
+	}
+
 	@Test func aServerWithoutMailAsksForTheRecoveryKeyAndForNoCode() async {
 		let core = RecoverCore(sendsMail: false)
 		let model = RecoverModel(core: core, who: who) { _ in }
@@ -173,6 +187,11 @@ struct RecoverTests {
 		let unknown = RecoverModel(core: core, who: who) { _ in }
 		await unknown.sendCode()
 		#expect(unknown.place(of: .recoveryKey) == (2, of: 4))
+		// What comes later about the Server does not count any more.
+		let late = RecoverModel(core: RecoverCore(sendsMail: false, seemsToSendMail: true), who: who) { _ in }
+		await late.sendCode()
+		await late.open()
+		#expect(late.place(of: .recoveryKey) == (2, of: 4))
 		model.recoveryKey = Self.key
 		await model.takeKey()
 		#expect(model.kit == Self.newKit && model.steps == [.recoveryKey, .password])

@@ -15,7 +15,7 @@ import { useI18n } from "@bittery/i18n/react";
 import { Button, Field, Input, Notice, toast } from "@bittery/ui";
 import { IconCircleAlert } from "@bittery/ui/icons";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { RECOVERY_KEY } from "../kit/keys";
 import { KitPicture } from "../kit/kit-sheet";
 import { useCheckKit } from "../kit/use-check-kit";
@@ -63,7 +63,8 @@ export function RecoverPage() {
 	const { api, url } = useAccountServer();
 	// Whoever lost the password should hear at once if this browser is not let in.
 	useSignUpIsOpen();
-	const seemsToSendMail = useServerSendsMail(() => api, url) !== false;
+	// Nobody reads about a mail before it is certain that this Server sends any.
+	const seemsToSendMail = useServerSendsMail(() => api, url) === true;
 	/** Whether this recovery needs a code, once the Server has said so. */
 	const [isCodeNeeded, setIsCodeNeeded] = useState<boolean>();
 	const sendsMail = isCodeNeeded ?? seemsToSendMail;
@@ -78,7 +79,7 @@ export function RecoverPage() {
 	const [ended, setEnded] = useState<Ended | null>(null);
 	const { step, goTo, goBack } = useStep(STEPS, (step) => {
 		if (step === "email") return true;
-		if (step === "code") return email !== "";
+		if (step === "code") return isCodeNeeded === true;
 		if (step === "recoveryKey") return isBegun;
 		return kit !== null && (step === "password" || masterPassword !== "");
 	});
@@ -100,8 +101,8 @@ export function RecoverPage() {
 		setEnded(null);
 		setIsCodeNeeded(isCodeNeeded);
 		setIsBegun(!isCodeNeeded);
+		// Core has forgotten its keys.
 		setKit(null);
-		goTo(isCodeNeeded ? "code" : "recoveryKey");
 	};
 
 	const startAgain = (how: Ended) => {
@@ -120,7 +121,10 @@ export function RecoverPage() {
 					email={email}
 					ended={ended}
 					sendsMail={sendsMail}
-					onBegun={begin}
+					onBegun={(address, isCodeNeeded) => {
+						begin(address, isCodeNeeded);
+						goTo(isCodeNeeded ? "code" : "recoveryKey");
+					}}
 				/>
 			);
 		case "code":
@@ -131,7 +135,12 @@ export function RecoverPage() {
 						setIsBegun(true);
 						goTo("recoveryKey");
 					}}
-					onNoCodeNeeded={() => begin(email, false)}
+					onSentAgain={(isCodeNeeded) => {
+						begin(email, isCodeNeeded);
+						if (isCodeNeeded) toast.success(m.recover_code_sent_again());
+						// The Server sends no mail any more.
+						else goTo("recoveryKey");
+					}}
 					onBack={goBack}
 				/>
 			);
@@ -201,6 +210,18 @@ function canTryAgain(error: unknown): boolean {
 	);
 }
 
+/** Whether somebody has left this step. An answer that comes later must not move them from where they are. */
+function useIsGone() {
+	const isGone = useRef(false);
+	useEffect(() => {
+		isGone.current = false;
+		return () => {
+			isGone.current = true;
+		};
+	}, []);
+	return () => isGone.current;
+}
+
 function RecoveryKeyStep({
 	email,
 	step,
@@ -222,13 +243,16 @@ function RecoveryKeyStep({
 	const runtime = useRuntimeClient();
 	const [error, setError] = useState<string>();
 	const checking = useAttempt();
+	const isGone = useIsGone();
 	const check = () =>
 		checking.run(async () => {
 			try {
 				const kit = await runtime.prepareRecovery(value);
+				if (isGone()) return;
 				if (kit) onPrepared(kit);
 				else setError(m.recover_key_rejected());
 			} catch (cause) {
+				if (isGone()) return;
 				if (canTryAgain(cause)) setError(errorText(cause));
 				else onEnded("notChanged");
 			}
@@ -341,6 +365,7 @@ function EmailStep({
 	const [value, setValue] = useState(email);
 	const [error, setError] = useState<string>();
 	const sending = useAttempt();
+	const isGone = useIsGone();
 	const sendCode = useSendCode();
 	return (
 		<OutsidePage>
@@ -374,6 +399,7 @@ function EmailStep({
 						const address = value.trim().toLowerCase();
 						if (!isEmail(address)) return setError(m.sign_in_email_invalid());
 						const sent = await sendCode(address);
+						if (isGone()) return;
 						if (typeof sent === "string") setError(sent);
 						else onBegun(address, sent);
 					})
@@ -417,12 +443,13 @@ function EmailStep({
 function CodeStep({
 	email,
 	onProved,
-	onNoCodeNeeded,
+	onSentAgain,
 	onBack,
 }: {
 	email: string;
 	onProved: () => void;
-	onNoCodeNeeded: () => void;
+	/** Whether there is a new code, or the Server needs none any more. */
+	onSentAgain: (isCodeNeeded: boolean) => void;
 	onBack: () => void;
 }) {
 	const { m } = useI18n();
@@ -432,6 +459,7 @@ function CodeStep({
 	const [error, setError] = useState<string>();
 	const checking = useAttempt();
 	const sending = useAttempt();
+	const isGone = useIsGone();
 	const sendCode = useSendCode();
 
 	const check = () =>
@@ -444,6 +472,7 @@ function CodeStep({
 					email,
 					code,
 				});
+				if (isGone()) return;
 				if (isRight) onProved();
 				else setError(m.recover_code_wrong());
 			} catch (cause) {
@@ -482,10 +511,9 @@ function CodeStep({
 					onClick={() =>
 						void sending.run(async () => {
 							const sent = await sendCode(email);
+							if (isGone()) return;
 							if (typeof sent === "string") toast.error(sent);
-							else if (sent) toast.success(m.recover_code_sent_again());
-							// Meanwhile the Server sends no mail any more.
-							else onNoCodeNeeded();
+							else onSentAgain(sent);
 						})
 					}
 					className={quietLink}

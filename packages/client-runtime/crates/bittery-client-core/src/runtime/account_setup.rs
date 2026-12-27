@@ -88,8 +88,7 @@ impl Runtime {
                 insecure_transport_confirmed,
             } => {
                 // What an earlier recovery still waits for must not take the place of this one.
-                let _ = self.access().end_sign_ins();
-                let alive = self.until_any_lock()?;
+                let alive = self.instead_of_others(&alive)?;
                 let email = normalize_email(&email);
                 let http = self.sessionless_http(&server_url, insecure_transport_confirmed)?;
                 let sent = http.send_recovery_code(&email, cancellation.clone());

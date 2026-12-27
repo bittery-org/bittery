@@ -621,7 +621,7 @@
 	"kit_file_password": "Master password",
 	"kit_file_password_use": "Only by hand, and only if you keep the sheet locked away.",
 	"kit_file_keep": "Keep this sheet with your important papers.",
-	"kit_file_danger": "Whoever has it and can read your emails gets into your account. So it does not belong in a chat, an email or a shared folder.",
+	"kit_file_danger": "Whoever has it can get into your account with it. So it does not belong in a chat, an email or a shared folder.",
 	"kit_file_lost": "Without this sheet and without your master password nobody can open your items, not even the person who runs the server.",
 	"kit_check_title": "Do you really have it?",
 	"kit_check_text": "Open the file or take the sheet. Type the last five characters of the Secret Key.",
