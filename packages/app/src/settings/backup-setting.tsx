@@ -66,19 +66,7 @@ function BackupForm({
 	const attempt = useAttempt();
 	if (session.state !== "unlocked" || !session.accountId) return null;
 	const id = session.accountId;
-	const pending = session.accounts
-		.filter(
-			({ displayIdentity }) =>
-				displayIdentity && isLocalServer(displayIdentity.serverUrl),
-		)
-		.reduce(
-			(n, a) =>
-				n +
-				(a.unsentChanges ?? 0) +
-				(a.unsavedChanges ?? 0) +
-				(a.lostChanges ?? 0),
-			0,
-		);
+	const pending = session.pendingLocalChanges;
 	const run = (work: () => Promise<void>) =>
 		void attempt.run(async () => {
 			setError(false);
@@ -96,7 +84,10 @@ function BackupForm({
 			<SettingText role="status">
 				{attempt.isRunning ? m.backup_working() : detail}
 			</SettingText>
-			{pending > 0 && (
+			{pending == null && (
+				<SettingText role="status">{m.backup_check_changes()}</SettingText>
+			)}
+			{pending != null && pending > 0 && (
 				<SettingText role="status">
 					{m.backup_pending({ count: String(pending) })}
 				</SettingText>
@@ -112,7 +103,7 @@ function BackupForm({
 					{enabled && (
 						<Button
 							type="button"
-							disabled={!available || pending > 0}
+							disabled={!available || pending !== 0}
 							onClick={() => run(() => actions.move(id))}
 						>
 							{m.backup_move()}

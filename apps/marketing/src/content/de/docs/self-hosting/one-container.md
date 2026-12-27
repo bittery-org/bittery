@@ -148,8 +148,8 @@ Du kannst dein eigenes PostgreSQL verwenden, deinen eigenen S3-Speicher oder bei
 
 | Was du setzt | Datenbank | Dateien | Was `bittery backup` sichert |
 |---|---|---|---|
-| Nichts | Im Volume | Im Volume | Alles |
-| S3-Speicher | Im Volume | Dein S3-Speicher | Alles außer den Dateien. Sichere sie bei deinem Anbieter. |
+| Nichts | Im Volume | Im Volume | Datenbank und Dateien |
+| S3-Speicher | Im Volume | Dein S3-Speicher | Nur die Datenbank. Sichere die Dateien bei deinem Anbieter. |
 | `DATABASE_URL` | Deine Datenbank | Im Volume | Nichts. Sichere deine Datenbank und das Volume zusammen. |
 | Beides | Deine Datenbank | Dein S3-Speicher | Nichts. Sichere deine Datenbank und deinen S3-Speicher zusammen. |
 
@@ -184,7 +184,7 @@ docker exec -it bittery bittery backup setup /backup
 
 Schreibe den ganzen **Sicherungsschlüssel** auf Papier und gib ihn erneut ein. Bewahre ihn offline und getrennt vom Laufwerk auf. Der Server kann ihn nicht erneut anzeigen. Behalte auch das Notfall-Kit und das Master-Passwort aus der Zeit der jeweiligen Sicherung. Wenn du Ordner oder Schlüssel änderst, beginnt eine neue Reihe. Für ältere Dateien brauchst du weiter den alten Schlüssel.
 
-Bittery prüft die erste Datei sofort. Solange der Server läuft, prüft er täglich, ob sich etwas geändert hat. Dann schreibt er eine verschlüsselte `.bittery`-Datei. Die letzten drei automatischen Sicherungen bleiben erhalten. **Jetzt sichern** oder `docker exec bittery bittery backup` erstellt eine zusätzliche Kopie, die du selbst löschst. Die letzte Sicherung und Warnungen siehst du in der Desktop-App und in der Verwaltung. Lass die versteckte Markierung im Ordner. Verbinde ein fehlendes Laufwerk wieder und versuche es erneut. Eine Datei mit der Endung `.part` ist unvollständig.
+Bittery prüft die erste Datei sofort. Solange der Server läuft, prüft er täglich, ob sich etwas geändert hat. Dann schreibt er eine verschlüsselte `.bittery`-Datei. Die letzten drei geprüften automatischen Sicherungen bleiben erhalten. Nur die letzte Umzugsdatei enthält die Servergeheimnisse und den direkten HTTPS-Schlüssel. **Jetzt sichern** oder `docker exec bittery bittery backup` erstellt eine zusätzliche Kopie, die du selbst löschst. Die letzte Sicherung und Warnungen siehst du in der Desktop-App und in der Verwaltung. Lass die versteckte Markierung im Ordner. Verbinde ein fehlendes Laufwerk wieder und versuche es erneut. Eine Datei mit der Endung `.part` ist unvollständig.
 
 Nur was den Server erreicht hat, kommt mit. Sichere externe Datenbanken, S3-Dateien, Proxy-Schlüssel und Umgebungsvariablen separat. Die privaten Update-Ordner unter `/data/backups` sind unverschlüsselt. Synchronisiere niemals das Datenvolume selbst.
 
@@ -198,6 +198,8 @@ docker run --rm -it -v recovered:/data -v /mnt/usb/bittery:/backup:ro \
 ```
 
 Starte den Container mit `-v recovered:/data`. Um einen laufenden Server zu ersetzen, verwende `docker exec -it bittery bittery restore /backup/FILE.bittery`. Das ersetzt die Daten. Spätere Änderungen auf dem Server gehen verloren. Bei einem falschen Schlüssel oder einer beschädigten oder unvollständigen Datei bricht Bittery ab. Scheitert der Datenbankimport nach der Prüfung, bleibt der Server aus. Behebe die Ursache, etwa zu wenig Speicherplatz. Starte dann den Container neu oder wähle in der Desktop-App erneut die Wiederherstellung. Die geprüfte Sicherung liegt schon bereit. Verwende bei Missbrauch eine vertrauenswürdige Sicherung aus der Zeit davor. Entferne vorher eigene Werte für `JWT_SECRET` und `BITTERY_DOOR_KEY`. Verwende für externen Speicher dieselben Einstellungen wie bei der Sicherung.
+
+Scheitert die Wiederherstellung dauerhaft, lass die betroffene Installation ausgeschaltet und bewahre ihren gesamten Datenordner auf. Verwende eine ältere, intakte Sicherung in einem **neuen, leeren Volume** oder starte die Desktop-App unter einem anderen Benutzerkonto des Betriebssystems. Lösche niemals einen vorbereiteten Umzug und verwende seine Datei kein zweites Mal. Schließe ihn auf dem ursprünglichen Zielcomputer ab.
 
 Bittery ersetzt den direkten HTTPS-Schlüssel und die Servergeheimnisse, meldet alle Geräte ab und beendet Freigabelinks, offene Einladungen und Prüfcodes. Ersetze einen betroffenen Proxy-Schlüssel am Proxy. Prüfe Mitglieder, frühere Anmeldedaten und Wiederherstellungsschlüssel vor der Freigabe. Prüfe den neuen Code von `docker exec bittery bittery address`, kopple jedes Gerät ausdrücklich neu und melde dich wieder an. Verwende die alte Adresse nicht mehr. Richte Sicherungen mit einem neuen Schlüssel ein.
 
@@ -244,7 +246,7 @@ docker run --rm -v bittery:/data ghcr.io/bittery-org/bittery:0.7.0 \
   restore /data/backups/update-0.7.0-to-0.8.0-2027-01-31-030000 --yes
 ```
 
-Starte Bittery danach mit deinem gewohnten Befehl, aber mit `:0.7.0` statt `:latest`.
+Starte Bittery danach mit deinem gewohnten Befehl, aber mit `:0.7.0` statt `:latest`. Bei der Rückkehr zur älteren Version behält Bittery die aktuellen Servergeheimnisse, meldet alle Geräte ab und beendet aktive Freigabelinks, offene Einladungen und Prüfcodes.
 
 ## Wenn etwas nicht klappt
 

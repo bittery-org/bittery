@@ -37,6 +37,7 @@ async fn admin(runtime: &NativeRuntime, id: String) -> Result<(), ()> {
 impl LocalServer {
     pub(super) async fn restore(
         &self,
+        runtime: &NativeRuntime,
         file: PathBuf,
         key: zeroize::Zeroizing<String>,
         moving: bool,
@@ -47,7 +48,7 @@ impl LocalServer {
         desktop_restore(self.folder.clone(), self.bin.clone(), file, key, moving)
             .await
             .map_err(|_| ())?;
-        self.start().await
+        self.start_for_setup(runtime).await
     }
 
     pub(super) async fn backups(&self) -> Result<BackupControl, ()> {
@@ -263,7 +264,7 @@ pub(crate) async fn restore_backup(
             .buttons(MessageDialogButtons::OkCancel)
             .blocking_show()
         {
-            server.start().await.map(Some)
+            server.start_for_setup(&runtime).await.map(Some)
         } else {
             Ok(None)
         };
@@ -298,5 +299,8 @@ pub(crate) async fn restore_backup(
     if runtime.core().has_local_account() {
         return Err(());
     }
-    server.restore(file, key, args.moving).await.map(Some)
+    server
+        .restore(&runtime, file, key, args.moving)
+        .await
+        .map(Some)
 }

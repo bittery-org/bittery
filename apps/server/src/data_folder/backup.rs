@@ -215,8 +215,8 @@ async fn gather(
         tokio::task::spawn_blocking(move || {
             // Cancellation can drop the async owner while this filesystem task is still running.
             let _gathering = gathering;
-            // A Server with secrets in its environment may have none here.
-            if purpose != Purpose::Update && folder.secrets().try_exists()? {
+            // Only a deliberate move needs the old identity. Recovery generates a new one.
+            if purpose == Purpose::Move {
                 fs::copy(folder.secrets(), parts.join(SECRETS))?;
             }
             let has_files = has_files(&folder);
@@ -417,7 +417,8 @@ fn stage(
     if waits
         && (is_for_running
             || folder.restore().join(HAS_BEGUN).try_exists()?
-            || read_about(&folder.restore())?.purpose == Purpose::Move)
+            || purpose != Purpose::Update
+            || read_about(&folder.restore())?.purpose != Purpose::Update)
     {
         return Err("Bittery is restoring another backup. Let it come to its end, then repeat this command.".into());
     }
@@ -426,9 +427,10 @@ fn stage(
         .join(format!("restore-{:016x}", rand::random::<u64>()));
     private_folder(&parts)?;
     let prepared = (|| {
+        let mut received = None;
         if let Some(key) = key {
             let tar = parts.join("whole.tar");
-            protection::decrypt(backup, key, &tar)?;
+            received = Some(protection::decrypt(backup, key, &tar)?);
             unpack(&tar, &parts)?;
             fs::remove_file(tar)?;
         } else if backup.starts_with(folder.backups()) && backup.is_dir() {
@@ -453,7 +455,11 @@ fn stage(
         // to this destination alone, so a second computer cannot finish its own restore with it.
         if purpose == Purpose::Move {
             let from = backup.canonicalize()?;
-            let proof = (from, schedule::checksum(backup)?);
+            let expected = received.ok_or("Missing authenticated move file.")?;
+            if !fs::symlink_metadata(backup)?.is_file() || schedule::checksum(&from)? != expected {
+                return Err("The move file changed during the transfer.".into());
+            }
+            let proof = (from, expected);
             fs::write(parts.join(CLAIM), serde_json::to_vec(&proof)?)?;
         }
         sync_everything(&parts)?;
@@ -484,10 +490,10 @@ fn stage(
 /// handoff is still usable and the unclaimed staging area must never become a running Server.
 fn finish_claim(folder: &DataFolder, id: &str) -> Result<(), Failure> {
     let claim = folder.restore().join(CLAIM);
-    if !claim.try_exists()? {
+    let (from, expected): (Option<PathBuf>, String) = serde_json::from_slice(&fs::read(&claim)?)?;
+    let Some(from) = from else {
         return Ok(());
-    }
-    let (from, expected): (PathBuf, String) = serde_json::from_slice(&fs::read(&claim)?)?;
+    };
     let used = from.with_extension(format!("{id}.used"));
     if !used.try_exists()? {
         if !from.try_exists()? || schedule::checksum(&from)? != expected {
@@ -499,8 +505,12 @@ fn finish_claim(folder: &DataFolder, id: &str) -> Result<(), Failure> {
         return Err("The move file changed during the transfer.".into());
     }
     sync_folder(used.parent().ok_or("Missing move folder")?)?;
-    fs::remove_file(claim)?;
-    sync_folder(&folder.restore())?;
+    // Completion is positive evidence. A missing receipt is never success.
+    write_whole(
+        &claim,
+        &folder.unfinished(),
+        &serde_json::to_vec(&(None::<PathBuf>, expected))?,
+    )?;
     Ok(())
 }
 
@@ -543,6 +553,9 @@ pub(super) fn look_through(parts: &Path) -> Result<About, Failure> {
     let mut contents = hashes(parts)?;
     for own in [ABOUT, ID, HAS_BEGUN] {
         contents.remove(own);
+    }
+    if about.purpose == Purpose::Move {
+        contents.remove(CLAIM);
     }
     let has_other_files = !about.has_files && parts.join(FILES).exists();
     if contents != about.contents || !contents.contains_key(DATABASE) || has_other_files {
@@ -715,8 +728,7 @@ async fn restore_database(
 ) -> io::Result<()> {
     let end_access = match purpose {
         Purpose::Move => "SELECT 1",
-        Purpose::Update => "DELETE FROM public.session",
-        Purpose::Recovery => {
+        Purpose::Update | Purpose::Recovery => {
             "DELETE FROM public.session;
             DELETE FROM public.login_attempt;
             DELETE FROM public.verification_code;

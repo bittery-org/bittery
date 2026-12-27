@@ -70,7 +70,7 @@ impl Protection {
         io::copy(&mut File::open(tar)?, &mut output)?;
         output.finish()?.sync_all()?;
 
-        let (stored, mut data) = open(to, &verifier)?;
+        let (stored, mut data) = open(File::open(to)?, &verifier)?;
         if stored != tag.as_slice() {
             return Err(INVALID.into());
         }
@@ -79,8 +79,8 @@ impl Protection {
     }
 }
 
-fn open(path: &Path, key: &pq::Identity) -> Result<([u8; 32], impl Read), Failure> {
-    let source = BufReader::new(File::open(path)?);
+fn open(source: impl Read, key: &pq::Identity) -> Result<([u8; 32], impl Read), Failure> {
+    let source = BufReader::new(source);
     let mut data =
         Decryptor::new_buffered(source)?.decrypt(std::iter::once(key as &dyn age::Identity))?;
     let mut tag = [0; 32];
@@ -88,22 +88,43 @@ fn open(path: &Path, key: &pq::Identity) -> Result<([u8; 32], impl Read), Failur
     Ok((tag, data))
 }
 
+/// Hash the ciphertext as age reads it. A sync service can replace a pathname
+/// at any time, so a second open cannot identify the stream we authenticated.
+struct Received {
+    file: File,
+    digest: Sha256,
+}
+
+impl Read for Received {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let n = self.file.read(buf)?;
+        self.digest.update(&buf[..n]);
+        Ok(n)
+    }
+}
+
 /// Read through the authenticated end, including bytes after the tar terminator, before unpacking.
-pub(super) fn decrypt(file: &Path, key: &str, to: &Path) -> Result<(), Failure> {
-    let (tag, mut input) = open(file, &identity(key)?).map_err(|_| INVALID)?;
+pub(super) fn decrypt(file: &Path, key: &str, to: &Path) -> Result<String, Failure> {
+    let mut received = Received {
+        file: File::open(file)?,
+        digest: Sha256::new(),
+    };
+    let (tag, mut input) = open(&mut received, &identity(key)?).map_err(|_| INVALID)?;
     let mut output = crate::data_folder::private_file(to)?;
     io::copy(&mut input, &mut output).map_err(|_| INVALID)?;
+    drop(input);
     drop(output);
     Protection::from_key(key)?
         .authenticate(&mut File::open(to)?)?
         .verify_slice(&tag)
-        .map_err(|_| INVALID.into())
+        .map_err(|_| INVALID)?;
+    Ok(hex::encode(received.digest.finalize()))
 }
 
 /// Setup and handoff must be decryptable with the actual paper copy. Verify the
 /// whole stream without producing a second, plaintext copy of the archive.
 pub(super) fn verify_with_key(file: &Path, key: &str) -> Result<(), Failure> {
-    let (tag, mut stream) = open(file, &identity(key)?).map_err(|_| INVALID)?;
+    let (tag, mut stream) = open(File::open(file)?, &identity(key)?).map_err(|_| INVALID)?;
     Protection::from_key(key)?
         .authenticate(&mut stream)?
         .verify_slice(&tag)

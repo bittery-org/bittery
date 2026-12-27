@@ -48,9 +48,17 @@ impl LocalServer {
 
     /// Before either the window or the browser bridge can unlock an offline Account.
     pub(crate) fn guard_retired(&self, runtime: &NativeRuntime) {
-        if bittery_server::is_retired(&self.folder) {
-            runtime.core().retire_local_server();
-        }
+        runtime
+            .core()
+            .set_local_server_retired(bittery_server::is_retired(&self.folder));
+    }
+
+    /// A successful start may have finished a deliberate recovery, including
+    /// after a retry. Only then can new local Accounts sign in here again.
+    async fn start_for_setup(&self, runtime: &NativeRuntime) -> Result<String, ()> {
+        let address = self.start().await?;
+        self.guard_retired(runtime);
+        Ok(address)
     }
 
     /// The migration marker can exist even if someone chose Back on the first signup page.
@@ -140,8 +148,11 @@ pub(crate) async fn abandon_local_setup(
 
 /// No paths, executable names or configuration come from the page.
 #[tauri::command]
-pub(crate) async fn start_local_server(server: State<'_, LocalServer>) -> Result<String, ()> {
-    server.start().await
+pub(crate) async fn start_local_server(
+    server: State<'_, LocalServer>,
+    runtime: State<'_, Arc<NativeRuntime>>,
+) -> Result<String, ()> {
+    server.start_for_setup(&runtime).await
 }
 
 #[cfg(test)]

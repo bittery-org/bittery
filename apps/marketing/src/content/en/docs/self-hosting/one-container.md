@@ -148,8 +148,8 @@ You can use your own PostgreSQL, your own S3 storage, or both. Set `DATABASE_URL
 
 | What you set | Database | Files | What `bittery backup` saves |
 |---|---|---|---|
-| Nothing | In the volume | In the volume | Everything |
-| S3 storage | In the volume | Your S3 storage | Everything except the files. Back those up with your provider. |
+| Nothing | In the volume | In the volume | Database and files |
+| S3 storage | In the volume | Your S3 storage | Database only. Back up files with your provider. |
 | `DATABASE_URL` | Your database | In the volume | Nothing. Back up your database and the volume together. |
 | Both | Your database | Your S3 storage | Nothing. Back up your database and your S3 storage together. |
 
@@ -184,7 +184,7 @@ docker exec -it bittery bittery backup setup /backup
 
 Write the entire **backup key** on paper and enter it again. Keep it offline, separately from the drive. The Server cannot show it again. Keep the Emergency Kit and master password that go with each backup too. Changing the folder or key starts a new set. Old files still need their old key.
 
-Bittery verifies the first file right away. While the Server runs, it checks daily and writes a new encrypted `.bittery` file after changes. It keeps the last three automatic copies. **Back up now** or `docker exec bittery bittery backup` saves an extra copy that you remove yourself. Check the last backup and any warning in Desktop or Administration. Keep the hidden marker in the folder. Reconnect a missing drive and retry. A `.part` file is unfinished.
+Bittery verifies the first file right away. While the Server runs, it checks daily and writes a new encrypted `.bittery` file after changes. It keeps the last three verified automatic copies. Only a final move includes the Server secrets and direct HTTPS key. **Back up now** or `docker exec bittery bittery backup` saves an extra copy that you remove yourself. Check the last backup and any warning in Desktop or Administration. Keep the hidden marker in the folder. Reconnect a missing drive and retry. A `.part` file is unfinished.
 
 Only changes that reached the Server are included. Back up external databases, S3 files, proxy keys and environment settings separately. The private update folders under `/data/backups` are unencrypted. Never sync the data volume itself.
 
@@ -198,6 +198,8 @@ docker run --rm -it -v recovered:/data -v /mnt/usb/bittery:/backup:ro \
 ```
 
 Start the container with `-v recovered:/data`. To replace a running Server instead, use `docker exec -it bittery bittery restore /backup/FILE.bittery`. This replaces its data. Later changes on the Server are lost. A wrong key, incomplete file or damaged archive stops the restore. If the database import fails after verification, the Server stays stopped. Correct the problem, for example by making space, and restart the container or choose Restore again in Desktop. The verified file is already staged. Use a known good file from before a compromise. Remove `JWT_SECRET` and `BITTERY_DOOR_KEY` overrides first. Keep external storage settings consistent with the backup.
+
+If recovery keeps failing, keep that installation offline and preserve its entire data folder. Restore an older good backup in a **new, empty volume** or use Desktop in a different operating system user account. Never delete a staged move or reuse its file. Finish that move on its original destination.
 
 Bittery replaces the direct HTTPS key and Server secrets, signs out every device and ends share links, pending invitations and verification codes. Replace a compromised proxy key at the proxy. Recheck members, older credentials and recovery keys before allowing access. Verify a fresh code from `docker exec bittery bittery address`, pair every device explicitly and sign in again. Stop using old addresses and set up automatic backups again with a new paper key.
 
@@ -244,7 +246,7 @@ docker run --rm -v bittery:/data ghcr.io/bittery-org/bittery:0.7.0 \
   restore /data/backups/update-0.7.0-to-0.8.0-2027-01-31-030000 --yes
 ```
 
-Then start Bittery with your usual command, but with `:0.7.0` instead of `:latest`.
+Then start Bittery with your usual command, but with `:0.7.0` instead of `:latest`. A rollback keeps the current Server secrets, signs out every device and ends active share links, pending invitations and verification codes.
 
 ## If something doesn’t work
 

@@ -122,11 +122,7 @@ impl Drive {
 
     // The destination may have consumed the drive copy before the source recorded completion.
     pub fn previous_handoff(&self, target: &Path) -> io::Result<Option<PathBuf>> {
-        match self.dir.symlink_metadata(target) {
-            Ok(_) => return Ok(Some(target.to_owned())),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error),
-        }
+        // A receipt takes precedence even if a sync service recreated the original name.
         for entry in self.dir.entries()? {
             let name = PathBuf::from(entry?.file_name());
             if name.extension().is_some_and(|ext| ext == "used")
@@ -135,6 +131,10 @@ impl Drive {
                 return Ok(Some(name));
             }
         }
-        Ok(None)
+        match self.dir.symlink_metadata(target) {
+            Ok(_) => Ok(Some(target.to_owned())),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error),
+        }
     }
 }

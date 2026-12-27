@@ -42,10 +42,10 @@ fn denied() -> RuntimeError {
 }
 
 impl Runtime {
-    /// Desktop calls this on cold start before it enables either host. Preserve the
-    /// Accounts, their keys and every Operation for a verified change of address.
-    pub fn retire_local_server(&self) {
-        self.access().local_server_retired = true;
+    /// Desktop checks retirement before enabling either host and after opening
+    /// a restored Server. The Accounts and their Operations stay on the Device.
+    pub fn set_local_server_retired(&self, retired: bool) {
+        self.access().local_server_retired = retired;
     }
 
     /// Opening a setup page is not a lasting choice. Only an Account here needs a Server at startup.
@@ -59,8 +59,8 @@ impl Runtime {
     }
 
     /// Every local Account, including locked Accounts and rejected Operations. Unknown means stop.
-    fn local_accounts_for_move(&self) -> Vec<AccountId> {
-        self.access()
+    fn local_accounts_for_move(access: &Access) -> Vec<AccountId> {
+        access
             .accounts
             .iter()
             .filter(|(_, account)| {
@@ -101,17 +101,21 @@ impl Runtime {
     }
 
     pub fn is_local_account(&self, id: &AccountId) -> bool {
-        self.local_accounts_for_move().contains(id)
+        Self::local_accounts_for_move(&self.access()).contains(id)
     }
 
     pub fn pending_local_changes(&self) -> Option<u32> {
-        self.changes_before_move(&self.local_accounts_for_move())
+        self.pending_local_changes_in(&self.access())
+    }
+
+    pub(super) fn pending_local_changes_in(&self, access: &Access) -> Option<u32> {
+        self.changes_before_move(&Self::local_accounts_for_move(access))
     }
 
     /// The final check happens *after* the same barrier as Quit. An accepted edit from a
     /// second window or the browser cannot slip between this check and the last dump.
     pub async fn close_for_server_move(&self) -> bool {
-        let accounts = self.local_accounts_for_move();
+        let accounts = Self::local_accounts_for_move(&self.access());
         self.close().await;
         self.changes_before_move(&accounts) == Some(0)
     }

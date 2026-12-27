@@ -3317,6 +3317,11 @@ export interface RuntimeStatusProjection {
 accountId: (string | null)
 accounts: AccountStatus[]
 closed: boolean
+/**
+ * Device-wide readiness for a local Server move. Only an explicit zero permits moving.
+ * Omit the count if an Account cannot be checked or Travel mode hides pending work.
+ */
+pendingLocalChanges?: (number | null)
 revision: string
 }
 export interface AccountStatus {

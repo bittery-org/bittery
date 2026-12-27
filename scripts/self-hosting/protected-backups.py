@@ -136,7 +136,7 @@ def next_day(source, changed, correction=False):
     stop()
     settings = source / "backup.json"
     plan = json.loads(settings.read_text())
-    plan["last"]["at"] += 315360000 if correction else -86401
+    plan["scheduled"][-1]["at"] += 315360000 if correction else -86401
     plan["checked"] += 315360000 if correction else -86401
     settings.write_text(json.dumps(plan))
     before = len(list(drive.glob("bittery-daily-*.bittery")))
@@ -185,7 +185,7 @@ def safety_checks(source, key, backup):
         plan = json.loads(saved)
         plan["protection"]["authentication"][0] ^= 1
         plan["checked"] -= 86401
-        plan["last"]["at"] -= 86401
+        plan["scheduled"][-1]["at"] -= 86401
         settings.write_text(json.dumps(plan))
         present = set(drive.iterdir())
         start(case)
@@ -245,6 +245,32 @@ exec {shlex.quote(str(pg / 'pg_dump'))} "$@"
     (root / "detached").rename(drive)
     env.update(original)
     print("Verified rollback and retry, configuration integrity, external coverage and drive replacement", flush=True)
+
+
+def replaced_during_restore(move, backup, key):
+    # A synced folder replaces the pathname after the decryptor has opened
+    # the move. Never consume the unrelated file or serve the first identity.
+    probe = root / "swapped"
+    alternate = move.with_suffix(".incoming")
+    alternate.write_bytes(backup.read_bytes())
+    original = move.with_suffix(".original")
+    with sp.Popen([binary, "restore", move, "--move", "--yes", "--key-stdin"],
+                  env={**env, "BITTERY_DATA_DIR": str(probe)}, cwd=root,
+                  stdin=sp.PIPE, stdout=sp.PIPE, stderr=sp.PIPE) as restore:
+        restore.stdin.write(key)
+        restore.stdin.flush()
+        while restore.poll() is None:
+            if any((probe / "unfinished").glob("restore-*/whole.tar")):
+                move.rename(original)
+                alternate.rename(move)
+                break
+            time.sleep(.001)
+        out, err = restore.communicate(timeout=120)
+        assert original.exists(), "The file must be replaced while decrypting"
+        assert restore.returncode != 0 and key.strip() not in out + err
+        assert move.read_bytes() == backup.read_bytes()
+        assert not (probe / "restore").exists()
+        original.replace(move)
 
 
 def exercise():
@@ -316,6 +342,8 @@ def exercise():
     safety_checks(source, key, backup)
     command("move", "--yes", "--key-stdin", key=b"wrong\n", refused=True)
     assert not (source / "move.ready").exists() and not (source / "moved").exists()
+    # Keep the authenticated stream open long enough to replace its name.
+    (source / "files" / "large").write_bytes(b"x" * (8 * 1024 * 1024))
     command("move", "--yes", "--key-stdin", key=key)
     move = next(drive.glob("*-move-*.bittery"))
     command(refused=True)
@@ -341,6 +369,25 @@ def exercise():
     move = replacement_drive / move.name
     assert move.read_bytes() == original
     (root / "old-drive").rename(drive)
+
+    # A complete or already claimed move forbids a redirect. A failed
+    # publication with damaged bytes and no claim must allow a retry.
+    (source / "move.ready").write_bytes(original)
+    (source / "moved").unlink()
+    final = root / "final-drive"
+    final.mkdir()
+    redirect = ("move", "--to", final, "--yes", "--key-stdin")
+    command(*redirect, key=key, refused=True)
+    used = move.with_suffix(".receipt.used")
+    move.rename(used)
+    move.write_bytes(original[:350])
+    command(*redirect, key=key, refused=True)
+    used.unlink()
+    command(*redirect, key=key)
+    move = final / move.name
+    assert move.read_bytes() == original
+    replaced_during_restore(move, backup, key)
+    print("Verified damaged publication retry and authenticated move receipt", flush=True)
     env["BITTERY_DATA_DIR"] = str(root / "new")
     command("restore", backup, "--yes", "--move", "--key-stdin", key=key, refused=True)
     command("restore", move, "--yes", "--key-stdin", key=key, refused=True)
@@ -375,6 +422,9 @@ def exercise():
     lost = root / "lost"
     env["BITTERY_DATA_DIR"] = str(lost)
     command("restore", backup, "--yes", "--key-stdin", key=key)
+    assert not (lost / "restore" / "secrets.env").exists()
+    assert not (lost / "restore" / "tls-key.der").exists()
+    command("restore", backup, "--yes", "--key-stdin", key=key, refused=True)
     # Restart after staging and marking the start of the transaction, before it committed.
     (lost / "restore" / "has-begun").touch()
     start(lost)
@@ -413,6 +463,12 @@ def exercise():
     # Roll back a private update folder made before the incident. Its old door and
     # signing secret must never come back, even if they are intact in the snapshot.
     current = (lost / "secrets.env").read_bytes()
+    sql("""INSERT INTO verification_code (id,purpose,email,code_hash,expires_at)
+            VALUES ('code','recovery','alice@example.test','hash',now()+interval '1 day');
+        INSERT INTO team_invitation (id,team_id,email,invited_by_id,token_hash,expires_at)
+            VALUES ('invite','t','test@example.test','a','hash',now()+interval '1 day');
+        UPDATE share_link SET status='active', ended_at=NULL, token_hash='hash',
+            encrypted_item_data='data', encryption_iv='iv'""")
     private = lost / "backups" / "update-previous"
     private.mkdir()
     socket_dir = Path((Path(env["BITTERY_DATA_DIR"]) / "postgres" / "postmaster.pid").read_text().splitlines()[4])
@@ -426,6 +482,9 @@ def exercise():
     command("restore", private, "--yes")
     assert (lost / "secrets.env").read_bytes() == current and current != secrets
     assert command("address") == replacement
+    assert sql("SELECT count(*) FROM verification_code") == "0"
+    assert sql("SELECT count(*) FROM team_invitation") == "0"
+    assert sql("SELECT status FROM share_link") == "revoked"
     stop()
     assert key.strip() not in log.read_bytes()
     print("Verified compromise recovery, revoked grants and no backup key in logs", flush=True)

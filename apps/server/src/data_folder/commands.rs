@@ -219,9 +219,8 @@ async fn restore(folder: &DataFolder, file: &Path, options: &[&str]) -> Result<(
     };
     if !file.exists() {
         return Err(format!(
-            "There is no file {}. The backups are in {}.",
-            file.display(),
-            folder.backups().display()
+            "There is no file {}. Check the path and reconnect the drive with the backup.",
+            file.display()
         )
         .into());
     }

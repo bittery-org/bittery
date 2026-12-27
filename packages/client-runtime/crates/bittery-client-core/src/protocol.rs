@@ -3577,6 +3577,14 @@ pub struct RuntimeStatusProjection {
     )]
     pub revision: u64,
     pub accounts: Vec<AccountStatus>,
+    /// Device-wide readiness for a local Server move. Only an explicit zero permits moving.
+    /// Omit the count if an Account cannot be checked or Travel mode hides pending work.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(
+        feature = "generators",
+        schemars(schema_with = "optional_plain_u32_schema")
+    )]
+    pub pending_local_changes: Option<u32>,
     pub closed: bool,
 }
 

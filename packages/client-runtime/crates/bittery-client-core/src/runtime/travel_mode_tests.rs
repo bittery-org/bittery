@@ -494,3 +494,37 @@ async fn a_move_waits_for_a_rejected_edit_even_when_travel_hides_it() {
     assert_ne!(device.runtime.pending_local_changes(), Some(0));
     assert!(!device.runtime.close_for_server_move().await);
 }
+
+#[tokio::test]
+async fn move_readiness_hides_pending_work_during_travel() {
+    let device = device().await;
+    device.server.state().stalled = Some("/items/wiki".into());
+    device.accept(device.edit("wiki", "Mine")).await;
+    device.settle().await;
+    let pending = || {
+        let runtime = &device.runtime;
+        runtime
+            .access()
+            .accounts
+            .get_mut(&account())
+            .unwrap()
+            .identity
+            .as_mut()
+            .unwrap()
+            .server_url = crate::LOCAL_ORIGIN.to_owned();
+        let seen = runtime
+            .shown(&ObservationRequest::RuntimeStatus { account_id: None })
+            .unwrap();
+        let RuntimeProjection::RuntimeStatus(status) = seen else {
+            panic!()
+        };
+        serde_json::to_value(status).unwrap()["pendingLocalChanges"].as_u64()
+    };
+    assert_eq!(pending(), Some(1));
+    device.server.hide_vaults(&[WORK]);
+    device.wait_a_while().await;
+    assert_eq!(titles(&device), ["Bank"]);
+    assert!(device.has_pending_work());
+    assert_eq!(pending(), None);
+    assert_eq!(device.runtime.pending_local_changes(), None);
+}

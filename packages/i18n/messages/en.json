@@ -25,6 +25,7 @@
 	"backup_setup_here": "Choose a folder in Desktop settings.",
 	"backup_setup_terminal": "Mount a second volume and run bittery backup setup DIR in the container terminal.",
 	"backup_explain": "Choose a folder on another drive or a USB stick. Bittery saves what has reached the Server, at most once a day after changes. It keeps three verified automatic backups.",
+	"backup_check_changes": "Cannot confirm that all changes reached the Server. Check every Account outside Travel mode before moving.",
 	"backup_pending": "Before moving, sync or resolve the remaining changes on this computer ({count}).",
 	"backup_action_failed": "Could not finish. Check your copy of the key, the drive and pending changes. Try again.",
 	"backup_key": "Backup key",

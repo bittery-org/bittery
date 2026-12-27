@@ -616,19 +616,51 @@ async fn protected_backup_recovers_a_laptop_and_only_a_final_move_keeps_access()
         .await;
     assert!(unlock.is_err() && write.is_err() && browser.is_err() && !scope.approved());
     assert_eq!(device.core().pending_local_changes(), Some(0));
+
+    // An explicit recovery after removing the old Account replaces this installation.
+    // The person must be able to sign in on the same Desktop process.
+    ask(&device, RuntimeRequest::RemoveAccount { account_id: id }).await;
+    assert!(!device.core().has_local_account());
+    let recovered = restarted
+        .restore(&device, backup.clone(), key.clone(), false)
+        .await
+        .unwrap();
+    assert_ne!(recovered, address);
+    let response = ask(
+        &device,
+        RuntimeRequest::SignIn {
+            server_url: recovered,
+            email: EMAIL.into(),
+            master_password: PASSWORD.into(),
+            secret_key: secret_key.to_string(),
+            insecure_transport_confirmed: false,
+        },
+    )
+    .await;
+    let RuntimeResponse::SignedIn { account_id, .. } = response else {
+        panic!()
+    };
+    assert_eq!(items(&device, &account_id).items.len(), 1);
+    restarted.stop().await;
     device.shutdown().await.unwrap();
     drop(device);
 
     for (moving, file, count) in [(false, backup, 1), (true, handoff, 2)] {
         let target = tempfile::tempdir().unwrap();
         let other = server(target.path());
+        let fresh = open(&other, target.path()).await;
         // The person chose On this computer and went Back before creating an Account.
         other.start().await.unwrap();
         if moving {
             other.end().await;
         }
         assert!(other
-            .restore(file.clone(), bittery_server::new_backup_key(), moving)
+            .restore(
+                &fresh,
+                file.clone(),
+                bittery_server::new_backup_key(),
+                moving
+            )
             .await
             .is_err());
         assert!(!other.folder.join("restore").exists());
@@ -655,17 +687,19 @@ async fn protected_backup_recovers_a_laptop_and_only_a_final_move_keeps_access()
             fs::set_permissions(&psql, fs::Permissions::from_mode(0o700)).unwrap();
             let failing = LocalServer::new(other.folder.clone(), bin, other.client.clone());
             assert!(failing
-                .restore(file.clone(), key.clone(), moving)
+                .restore(&fresh, file.clone(), key.clone(), moving)
                 .await
                 .is_err());
             assert!(other.folder.join("restore/database.sql").is_file());
             assert_eq!(file.exists(), !moving);
-            other.start().await.unwrap()
+            other.start_for_setup(&fresh).await.unwrap()
         };
         #[cfg(not(unix))]
-        let other_address = other.restore(file, key.clone(), moving).await.unwrap();
+        let other_address = other
+            .restore(&fresh, file, key.clone(), moving)
+            .await
+            .unwrap();
         assert_eq!(address == other_address, moving);
-        let fresh = open(&other, target.path()).await;
         let RuntimeResponse::SignedIn { account_id, .. } = ask(
             &fresh,
             RuntimeRequest::SignIn {

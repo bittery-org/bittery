@@ -25,6 +25,7 @@
 	"backup_setup_here": "Wähle in den Einstellungen der Desktop-App einen Ordner.",
 	"backup_setup_terminal": "Binde ein zweites Volume ein und führe im Container-Terminal bittery backup setup DIR aus.",
 	"backup_explain": "Wähle einen Ordner auf einem zweiten Laufwerk oder USB-Stick. Bittery sichert nach Änderungen höchstens einmal täglich, was den Server erreicht hat. Drei geprüfte automatische Sicherungen bleiben erhalten.",
+	"backup_check_changes": "Es ist unklar, ob alle Änderungen den Server erreicht haben. Prüfe vor dem Umzug jedes Konto außerhalb des Reisemodus.",
 	"backup_pending": "Synchronisiere oder kläre vor dem Umzug die restlichen Änderungen auf diesem Computer ({count}).",
 	"backup_action_failed": "Vorgang fehlgeschlagen. Prüfe den abgeschriebenen Schlüssel, das Laufwerk und ausstehende Änderungen. Versuche es erneut.",
 	"backup_key": "Sicherungsschlüssel",

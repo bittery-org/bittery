@@ -59,12 +59,15 @@ Like direct HTTPS, the portable archive format lives in the Rust Server shared b
 No client implements it or changes how an Account or Vault is encrypted.
 Neither a web administrator nor a cloud folder gets to choose a recipient or a Server path.
 The operator chooses an existing directory at the terminal or in the native Desktop picker.
-The Server checks a completed file before publication and keeps three scheduled copies.
+The Server checks a completed file before publication. Before pruning it verifies the saved
+checksums of the three newer scheduled copies. Changes of storage coverage require a new copy.
 Desktop takes the paper key only through a native secure input. Setup and the final move verify the
 file with that key. Daily runs check the saved protection settings against the proof from setup.
 The chosen drive is held open during a write. The last running Server records whether it used
 external data or secrets, so an offline command cannot accidentally claim coverage by omitting settings.
-A private rollback keeps the current Server identity and secrets. A daily check ignores changes
+Only a final move includes the Server secrets and direct HTTPS key. A private rollback keeps
+the current Server identity and secrets and revokes the same grants as recovery.
+A daily check ignores changes
 to transient authentication rows when comparing dumps. The archived database stays complete.
 
 Normal recovery assumes the computer may be lost. It replaces the door, file signing secret and
@@ -75,7 +78,11 @@ A planned move is different. After Sync the old Server stops. Holding both folde
 makes a final snapshot with the direct HTTPS key, saves its verified digest and retires the source
 before releasing the file. A retired Desktop keeps its local Accounts and blocks access to them
 until an explicitly verified address change or deliberate recovery. No address is trusted by a move.
+Core supplies the move readiness on Desktop. If work is hidden, the move stays blocked
+and the host receives no count. The move receipt identifies the exact authenticated input.
 An interrupted or failed portable restore stays staged and prevents service until it succeeds.
+If an ordinary recovery cannot finish, keep that installation offline and restore an older good
+file into a separate empty volume or Desktop profile. Never discard a staged move.
 If a drive fails after retirement, the operator can explicitly redirect the same verified file
 to another drive after ruling out an earlier transfer.
 Only explicit move mode accepts this handoff. Its recipient must keep the old Server off and transfer

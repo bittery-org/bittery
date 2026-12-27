@@ -1,5 +1,6 @@
 import { afterEach, expect, mock, test } from "bun:test";
 import { LOCAL_ORIGIN } from "@bittery/client-runtime/local-origin";
+import { act } from "@testing-library/react";
 import {
 	cleanup,
 	fireEvent,
@@ -49,10 +50,21 @@ test("a move waits for pending changes in every local Account and setup never se
 			unsentChanges: a.accountId === "another" ? 2 : 0,
 			unsavedChanges: a.accountId === "mine" ? 1 : 0,
 		}));
-	account.transport.publish({
-		type: "runtimeStatus",
-		value: { accountId: null, revision: "12", closed: false, accounts },
-	});
+	const publish = (revision: string, pendingLocalChanges?: number) =>
+		act(async () => {
+			account.transport.publish({
+				type: "runtimeStatus",
+				value: {
+					accountId: null,
+					revision,
+					closed: false,
+					accounts,
+					pendingLocalChanges,
+				},
+			});
+			await account.transport.settled();
+		});
+	await publish("12", 3);
 	const move = mock(async () => {});
 	const choose = mock(async () => {
 		status.enabled = true;
@@ -79,5 +91,18 @@ test("a move waits for pending changes in every local Account and setup never se
 	expect(transfer.disabled).toBe(true);
 	fireEvent.click(transfer);
 	expect(move).not.toHaveBeenCalled();
+	// During Travel mode Core withholds the count for a hidden Operation.
+	// The per-Account counters serve other workflows and must not be added here.
+	await publish("13");
+	await screen.findByText(/Check every Account outside Travel mode/);
+	expect(screen.queryByText(/remaining changes on this computer/)).toBeNull();
+	expect(transfer.disabled).toBe(true);
+	fireEvent.click(transfer);
+	expect(move).not.toHaveBeenCalled();
+	await publish("14", 0);
+	expect(transfer.disabled).toBe(false);
+	fireEvent.click(transfer);
+	await account.settled();
+	expect(move).toHaveBeenCalledWith("mine");
 	await account.runtime.close();
 });

@@ -38,9 +38,8 @@ struct Plan {
     protection: Protection,
     proof: String,
     checked: Option<i64>,
-    last: Option<Saved>,
     manual: Option<Saved>,
-    scheduled: Vec<String>,
+    scheduled: Vec<Saved>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -93,7 +92,7 @@ pub(crate) fn status(folder: Option<&DataFolder>, external_storage: bool) -> Bac
                     .manual
                     .as_ref()
                     .filter(|saved| plan.regular(&saved.name))
-                    .or(plan.last.as_ref())
+                    .or(plan.scheduled.last())
                     .and_then(|saved| OffsetDateTime::from_unix_timestamp(saved.at).ok())
                     .map(crate::shared::format_timestamp);
                 status.failed = folder.path().join(FAILED).exists() || !plan.available();
@@ -126,7 +125,15 @@ impl Plan {
         match fs::read(folder.path().join(SETTINGS)) {
             Ok(bytes) => {
                 let plan: Self = serde_json::from_slice(&bytes)?;
-                if plan.last.is_none() || plan.proof != proof(&plan.protection)? {
+                let mut names = std::collections::HashSet::new();
+                if plan.scheduled.is_empty()
+                    || plan.proof != proof(&plan.protection)?
+                    || plan.scheduled.iter().any(|saved| {
+                        Path::new(&saved.name).file_name() != Some(saved.name.as_ref())
+                            || !saved.name.starts_with("bittery-daily-")
+                            || !names.insert(&saved.name)
+                    })
+                {
                     return Err("Damaged backup settings. Set up backups again.".into());
                 }
                 Ok(Some(plan))
@@ -153,8 +160,8 @@ impl Plan {
     fn available(&self) -> bool {
         self.regular(&self.marker)
             && self
-                .last
-                .as_ref()
+                .scheduled
+                .last()
                 .is_some_and(|saved| self.regular(&saved.name))
     }
 
@@ -176,7 +183,7 @@ impl Plan {
         let about = look_through(parts)?;
         let fingerprint = fingerprint(parts, &about)?;
         if kind == Kind::Scheduled {
-            if let Some(saved) = &self.last {
+            if let Some(saved) = self.scheduled.last() {
                 if saved.fingerprint == fingerprint
                     && drive.checksum(Path::new(&saved.name)).ok().as_ref() == Some(&saved.checksum)
                 {
@@ -219,41 +226,51 @@ impl Plan {
         let target = drive.publish(&ready, Path::new(&name), &checksum)?;
         let saved = Saved {
             at,
-            name: name.clone(),
+            name,
             fingerprint,
             checksum,
         };
         if kind == Kind::Scheduled {
             self.checked = Some(at);
-            self.last = Some(saved);
             self.manual = None;
-            self.scheduled.push(name);
+            self.scheduled.push(saved);
         } else {
             // Extra files can be removed at will. They never replace a scheduled copy.
             self.manual = Some(saved);
         }
         self.save(folder)?;
-        // Only our recorded daily files. Manual files, moves and other installations are untouched.
-        if self.scheduled.len() > KEEP {
-            while self.scheduled.len() > KEEP {
-                let old = &self.scheduled[0];
-                if Path::new(old).file_name() != Some(old.as_ref())
-                    || !old.starts_with("bittery-daily-")
-                {
-                    return Err("Invalid backup record.".into());
-                }
-                drive.check()?;
-                match drive.remove(old) {
-                    Ok(()) => {}
-                    Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                    Err(error) => return Err(error.into()),
-                }
-                self.scheduled.remove(0);
-            }
+        if kind == Kind::Scheduled && self.scheduled.len() > KEEP {
+            self.prune(drive)?;
             self.save(folder)?;
         }
         Ok(Some(target))
     }
+
+    /// Count intact copies newest first. A changed file may belong to somebody
+    /// else now. Forget it without deleting it or spending a retention slot.
+    fn prune(&mut self, drive: &Drive) -> Result<(), Failure> {
+        let mut intact = 0;
+        for index in (0..self.scheduled.len()).rev() {
+            let saved = &self.scheduled[index];
+            drive.check()?;
+            match drive.checksum(Path::new(&saved.name)) {
+                Ok(checksum) if checksum == saved.checksum => {
+                    if intact < KEEP {
+                        intact += 1;
+                        continue;
+                    }
+                    drive.check()?;
+                    drive.remove(&saved.name)?;
+                }
+                Ok(_) => {}
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error.into()),
+            }
+            self.scheduled.remove(index);
+        }
+        Ok(())
+    }
+
     fn deliver_handoff(&self, folder: &DataFolder, drive: &Drive) -> Result<PathBuf, Failure> {
         let ready = folder.path().join("move.ready");
         let expected = fs::read_to_string(folder.path().join("move.digest"))?;
@@ -288,6 +305,7 @@ pub(super) fn checksum_reader(mut input: impl io::Read) -> io::Result<String> {
 /// reuse a predictable guard. Include settings, secrets, file paths and their content hashes.
 fn fingerprint(parts: &Path, about: &About) -> Result<String, Failure> {
     let mut hash = Sha256::new();
+    hash.update([u8::from(about.has_files)]);
     for (name, value) in &about.contents {
         if name != DATABASE {
             hash.update(name);
@@ -346,7 +364,6 @@ pub(super) async fn configure(
         marker,
         proof: proof(&protection)?,
         protection,
-        last: None,
         manual: None,
         checked: None,
         scheduled: Vec::new(),
@@ -372,8 +389,12 @@ pub(super) fn redirect(folder: &DataFolder, directory: &Path, key: &str) -> Resu
     verify_with_key(&ready, key)?;
     let name = PathBuf::from(format!("bittery-move-{expected}.bittery"));
     if let Ok(previous) = Drive::open(&plan.destination, &plan.marker, false) {
-        if previous.previous_handoff(&name)?.is_some() {
-            return Err("The original drive has the move already. Use that drive.".into());
+        if let Some(file) = previous.previous_handoff(&name)? {
+            // A receipt always blocks a second delivery. An incomplete,
+            // unclaimed publication must not strand the retired Server.
+            if file != name || previous.checksum(&file)? == expected {
+                return Err("The original drive has the move already. Use that drive.".into());
+            }
         }
     }
     let destination = directory.canonicalize()?;
@@ -412,7 +433,7 @@ async fn run(
     if folder.restore().try_exists()? || folder.update().try_exists()? {
         return Err("Finish the restore or update first.".into());
     }
-    let drive = Drive::open(&plan.destination, &plan.marker, plan.last.is_none())?;
+    let drive = Drive::open(&plan.destination, &plan.marker, plan.scheduled.is_empty())?;
     if kind == Kind::Move {
         let key = key.ok_or("A move needs the backup key.")?;
         plan.check_key(key)?;
@@ -500,6 +521,27 @@ mod tests {
     use crate::data_folder::{backup, tests::TestFolder};
 
     #[test]
+    fn a_storage_change_needs_a_compatible_backup_even_if_no_files_exist() {
+        let root = TestFolder::ready();
+        let parts = root.unfinished().join("parts");
+        fs::create_dir(&parts).unwrap();
+        fs::write(parts.join(DATABASE), "SELECT 1;").unwrap();
+        let snapshot = |has_files| {
+            fs::remove_file(parts.join(super::super::ABOUT)).ok();
+            backup::seal_for(
+                &parts,
+                THIS_RELEASE.into(),
+                newest_migration(),
+                has_files,
+                Purpose::Recovery,
+            )
+            .unwrap();
+            fingerprint(&parts, &look_through(&parts).unwrap()).unwrap()
+        };
+        assert_ne!(snapshot(false), snapshot(true));
+    }
+
+    #[test]
     fn only_a_verified_change_gets_a_day_and_replaces_the_oldest_daily_file() {
         let root = TestFolder::ready();
         let drive = TestFolder::ready();
@@ -509,7 +551,6 @@ mod tests {
             marker: "present".into(),
             protection: Protection::from_key(&key).unwrap(),
             proof: proof(&Protection::from_key(&key).unwrap()).unwrap(),
-            last: None,
             manual: None,
             checked: None,
             scheduled: vec![],
@@ -555,7 +596,7 @@ mod tests {
             "the clock was corrected after a future backup"
         );
         assert!(save(&mut plan, 1, 2, "unchanged").unwrap().is_none());
-        assert_eq!(plan.last.as_ref().unwrap().at, DAY);
+        assert_eq!(plan.scheduled.last().unwrap().at, DAY);
         assert!(status(Some(&root), false).stale);
         let second = save(&mut plan, 2, 3, "two").unwrap().unwrap();
         let third = save(&mut plan, 3, 4, "three").unwrap().unwrap();
@@ -574,6 +615,12 @@ mod tests {
         assert!(!bytes.windows(key.len()).any(|part| part == key.as_bytes()));
         // At the next check a corrupted copy never counts as a successful unchanged backup.
         fs::write(&fourth, &good[..good.len() - 1]).unwrap();
-        assert!(save(&mut plan, 4, 6, "repair").unwrap().is_some());
+        let repaired = save(&mut plan, 4, 6, "repair").unwrap().unwrap();
+        for path in [&second, &third, &repaired] {
+            verify_with_key(path, &key).expect("three intact backups remain");
+        }
+        let fifth = save(&mut plan, 5, 7, "five").unwrap().unwrap();
+        assert!(!second.exists());
+        assert!(third.exists() && repaired.exists() && fifth.exists() && unrelated.exists());
     }
 }
