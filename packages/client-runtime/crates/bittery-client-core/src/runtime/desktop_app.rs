@@ -42,6 +42,12 @@ fn denied() -> RuntimeError {
 }
 
 impl Runtime {
+    /// Desktop calls this on cold start before it enables either host. Preserve the
+    /// Accounts, their keys and every Operation for a verified change of address.
+    pub fn retire_local_server(&self) {
+        self.access().local_server_retired = true;
+    }
+
     /// Opening a setup page is not a lasting choice. Only an Account here needs a Server at startup.
     pub fn has_local_account(&self) -> bool {
         self.access().accounts.values().any(|account| {
@@ -73,11 +79,19 @@ impl Runtime {
         }
         accounts.iter().try_fold(0_u32, |total, id| {
             let state = self.replica.snapshot(id)?;
-            let pending = state
-                .waiting()
-                .filter(|op| !op.applied && !state.waits_for_a_key(op))
-                .count();
-            let unresolved = u32::try_from(pending + state.undecided().count()).ok()?;
+            // The projections deliberately omit a rejected edit during Travel mode.
+            // Count the durable queue instead and disclose no count for hidden work.
+            let mut unresolved = 0u32;
+            for operation in state
+                .operations
+                .values()
+                .filter(|op| !op.applied || op.rejected.is_some())
+            {
+                if state.is_hidden(operation) {
+                    return None;
+                }
+                unresolved = unresolved.saturating_add(1);
+            }
             Some(
                 total
                     .saturating_add(unresolved)
@@ -260,6 +274,9 @@ impl Runtime {
         };
         for state in self.replica.snapshots() {
             let id = &state.account_id;
+            if self.access().retired_local_account(id) {
+                continue;
+            }
             let _guard = self.storage_of(id).await?;
             let list = self
                 .platform_storage

@@ -462,3 +462,35 @@ async fn an_item_between_two_refused_vaults_stays_until_somebody_decides() {
         ["Train ticket", "Map of the city"]
     );
 }
+
+#[tokio::test]
+async fn a_move_waits_for_a_rejected_edit_even_when_travel_hides_it() {
+    let device = device().await;
+    device.server.state().stalled = Some("/items/wiki".into());
+    device.accept(device.edit("wiki", "Mine")).await;
+    device.settle().await;
+    device.server.edit_item("wiki", &login("Theirs"));
+    device.server.change(|state| state.stalled = None);
+    device.wait_a_while().await;
+    assert_eq!(device.unsaved().len(), 1);
+    assert_eq!(
+        travel(&device, &[HOME]).await,
+        TravelModeCommandResult::Confirmed
+    );
+    assert!(device.unsaved().is_empty());
+    // The test transport uses an HTTPS origin. Give the local Account the Desktop origin
+    // for the handoff check after the online part of this test.
+    device
+        .runtime
+        .access()
+        .accounts
+        .get_mut(&account())
+        .unwrap()
+        .identity
+        .as_mut()
+        .unwrap()
+        .server_url = crate::LOCAL_ORIGIN.to_owned();
+    assert!(device.runtime.has_local_account());
+    assert_ne!(device.runtime.pending_local_changes(), Some(0));
+    assert!(!device.runtime.close_for_server_move().await);
+}

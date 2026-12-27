@@ -117,6 +117,8 @@ impl ServerRuntime {
         // It brings its secrets along, so it comes before them.
         if own.postgres.is_some() {
             backup::take_over(&own.folder).await?;
+        } else if own.folder.restore().try_exists()? {
+            return Err("A restore is pending. Start with the Server's own database.".into());
         }
         if backup::is_retired(own.folder.path()) {
             return Err("This Server has moved and must stay stopped.".into());
@@ -134,8 +136,15 @@ impl ServerRuntime {
         // A secret of the environment is known already, and a host may keep this log for long.
         let pairing = config.server.tls_spki_sha256.is_some();
         let shows_address = !desktop && are_new && config.server.door.opens(&secrets.door_key);
-        let mut runtime =
-            Self::start(config, own.postgres.is_some().then_some(&own.folder)).await?;
+        let mut runtime = Self::start(
+            config,
+            own.postgres
+                .as_ref()
+                .and(own.alone.as_ref())
+                .map(|lock| (&own.folder, lock)),
+        )
+        .await?;
+        backup::record_coverage(&own.folder, own.postgres.is_some())?;
         runtime.https = https;
         // Only once. Whoever reads the log later needs the command, and so the right to give it.
         if pairing {
@@ -155,7 +164,7 @@ impl ServerRuntime {
     /// With `own_database`, a backup goes there before a new release changes the database.
     async fn start(
         config: Config,
-        own_database: Option<&DataFolder>,
+        own_database: Option<(&DataFolder, &File)>,
     ) -> Result<Self, RuntimeError> {
         let config = Arc::new(config);
         let edge_config =
@@ -171,9 +180,10 @@ impl ServerRuntime {
         let pool = db::connect_with_config(&config.database)
             .await
             .map_err(db::does_not_open)?;
-        if let Some(folder) = own_database {
-            backup::make_before_migrations(folder, &pool).await?;
+        if let Some((folder, lock)) = own_database {
+            backup::make_before_migrations(folder, &pool, lock).await?;
         }
+        let own_database = own_database.map(|(folder, _)| folder);
         db::run_migrations(&pool).await?;
         if let Some(folder) = own_database {
             folder.note_release()?;

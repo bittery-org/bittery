@@ -15,7 +15,6 @@
     "allow-copy-to-clipboard",
     "allow-has-key",
     "allow-choose-backup-folder",
-    "allow-confirm-backup",
     "allow-back-up-now",
     "allow-move-server",
     "allow-restore-backup",

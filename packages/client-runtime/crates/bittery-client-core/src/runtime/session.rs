@@ -285,6 +285,7 @@ struct Observer {
 
 #[derive(Default)]
 pub(super) struct Access {
+    pub(super) local_server_retired: bool,
     pub(super) accounts: HashMap<AccountId, AccountAccess>,
     /// Revoking browser access also invalidates any grant still held by the native host.
     pub(super) browser_generation: u64,
@@ -312,6 +313,15 @@ pub(super) struct Access {
 }
 
 impl Access {
+    pub(super) fn retired_local_account(&self, id: &AccountId) -> bool {
+        self.local_server_retired
+            && self
+                .accounts
+                .get(id)
+                .and_then(|account| account.identity.as_ref())
+                .is_some_and(|identity| identity.server_url == crate::LOCAL_ORIGIN)
+    }
+
     /// Something changed that a host may see.
     pub(super) fn touch(&mut self) {
         self.revision += 1;
@@ -486,6 +496,12 @@ impl Runtime {
         self.require_snapshot(account_id)?;
         let mut access = self.access();
         require_staying(&access, Some(account_id))?;
+        if access.retired_local_account(account_id) {
+            return Err(RuntimeError::new(
+                RuntimeErrorCode::AccessDenied,
+                "The local Server has moved.",
+            ));
+        }
         Ok(access.account(account_id).until_lock.alive())
     }
 
@@ -589,7 +605,7 @@ impl Runtime {
         let _ = session.show(state);
         self.note_unlock(account_id);
         let mut access = self.access();
-        if session.alive.is_over() || self.is_closed() {
+        if session.alive.is_over() || self.is_closed() || access.retired_local_account(account_id) {
             return Err(ended_meanwhile());
         }
         let account = access.account(account_id);

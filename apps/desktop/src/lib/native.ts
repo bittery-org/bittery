@@ -12,7 +12,6 @@ import type {
 	BackupAccountArgs,
 	BrowserLink,
 	BrowserQuestion,
-	ConfirmBackupArgs,
 	ConnectBrowsersArgs,
 	CopyToClipboardArgs,
 	RestoreBackupArgs,
@@ -35,8 +34,6 @@ export const startLocalServer = () => invoke<string>("start_local_server");
 
 export const chooseBackupFolder = (args: BackupAccountArgs) =>
 	invoke<boolean>("choose_backup_folder", { args });
-export const confirmBackup = (args: ConfirmBackupArgs) =>
-	invoke<void>("confirm_backup", { args });
 export const backUpNow = (args: BackupAccountArgs) =>
 	invoke<void>("back_up_now", { args });
 export const moveServer = (args: BackupAccountArgs) =>

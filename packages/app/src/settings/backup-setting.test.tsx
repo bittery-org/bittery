@@ -22,7 +22,7 @@ afterEach(() => {
 	page.search = {};
 });
 
-test("a move waits for pending changes in every local Account and setup forgets the typed key", async () => {
+test("a move waits for pending changes in every local Account and setup never sees the paper key", async () => {
 	page.search = { setting: "backups" };
 	const account = await openAccounts("mine", "another");
 	const status = {
@@ -54,20 +54,16 @@ test("a move waits for pending changes in every local Account and setup forgets 
 		value: { accountId: null, revision: "12", closed: false, accounts },
 	});
 	const move = mock(async () => {});
-	const confirm = mock(async () => {
+	const choose = mock(async () => {
 		status.enabled = true;
 		status.lastBackup = new Date().toISOString();
+		return true;
 	});
 	account.render(
 		<LeavingProvider>
 			<SettingsProvider>
 				<ul>
-					<BackupSetting
-						choose={async () => true}
-						confirm={confirm}
-						save={async () => {}}
-						move={move}
-					/>
+					<BackupSetting choose={choose} save={async () => {}} move={move} />
 				</ul>
 			</SettingsProvider>
 		</LeavingProvider>,
@@ -75,14 +71,10 @@ test("a move waits for pending changes in every local Account and setup forgets 
 	await account.settled();
 	await screen.findByText(/remaining changes on this computer \(3\)/);
 	fireEvent.click(await screen.findByRole("button", { name: "Choose folder" }));
-	const key = await screen.findByLabelText<HTMLInputElement>("Backup key");
-	expect(key.type).toBe("password");
-	fireEvent.input(key, { target: { value: "paper copy" } });
-	fireEvent.click(screen.getByRole("button", { name: "Save first backup" }));
 	const transfer = await screen.findByRole<HTMLButtonElement>("button", {
 		name: "Move Server",
 	});
-	expect(confirm).toHaveBeenCalledWith("mine", "paper copy");
+	expect(choose).toHaveBeenCalledWith("mine");
 	expect(screen.queryByLabelText("Backup key")).toBeNull();
 	expect(transfer.disabled).toBe(true);
 	fireEvent.click(transfer);

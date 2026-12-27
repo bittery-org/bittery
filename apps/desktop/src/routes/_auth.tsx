@@ -72,9 +72,7 @@ function OutsideLayout() {
 				platform="desktop"
 				startLocalServer={canChooseLocal ? startLocalServer : undefined}
 				restoreBackup={
-					canChooseLocal
-						? (key, moving) => restoreBackup({ key, moving })
-						: undefined
+					canChooseLocal ? (moving) => restoreBackup({ moving }) : undefined
 				}
 				abandonLocalSetup={abandonLocalSetup}
 				fetch={(address, insecureTransportConfirmed) =>

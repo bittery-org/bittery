@@ -24,10 +24,12 @@ use super::{
 };
 use crate::db::MIGRATIONS;
 
+mod drive;
 mod protection;
 mod schedule;
 mod transfer;
-pub use protection::{new_backup_key, BackupConfirmation};
+pub use protection::new_backup_key;
+pub(crate) use schedule::record_coverage;
 pub(crate) use schedule::{scheduled, status, BackupStatus};
 use transfer::{check_mode, install_identity};
 pub(super) use transfer::{configure, manual, move_stopped, prepare_file, prepare_update};
@@ -128,6 +130,7 @@ impl DataFolder {
 pub(crate) async fn make_before_migrations(
     folder: &DataFolder,
     pool: &PgPool,
+    lock: &File,
 ) -> Result<(), Failure> {
     let is_new: bool = query_scalar("SELECT to_regclass('_sqlx_migrations') IS NULL")
         .fetch_one(pool)
@@ -151,7 +154,7 @@ pub(crate) async fn make_before_migrations(
     info!("A new release changes the database. Making a backup first");
     let release = folder.last_release();
     let backup = async {
-        let parts = gather(folder, &release, *newest, Purpose::Update).await?;
+        let parts = gather(folder, &release, *newest, Purpose::Update, lock).await?;
         let name = format!("{AUTOMATIC_PREFIX}{release}-to-{THIS_RELEASE}");
         publish(folder, &parts, &name, "").await
     };
@@ -189,6 +192,7 @@ async fn gather(
     release: &str,
     database: i64,
     purpose: Purpose,
+    lock: &File,
 ) -> Result<PathBuf, Failure> {
     let parts = folder
         .unfinished()
@@ -207,9 +211,12 @@ async fn gather(
             ));
         }
         let (folder, parts, release) = (folder.clone(), parts.clone(), release.to_owned());
+        let gathering = lock.try_clone()?;
         tokio::task::spawn_blocking(move || {
+            // Cancellation can drop the async owner while this filesystem task is still running.
+            let _gathering = gathering;
             // A Server with secrets in its environment may have none here.
-            if folder.secrets().exists() {
+            if purpose != Purpose::Update && folder.secrets().try_exists()? {
                 fs::copy(folder.secrets(), parts.join(SECRETS))?;
             }
             let has_files = has_files(&folder);
@@ -406,8 +413,12 @@ fn stage(
     key: Option<&str>,
 ) -> Result<About, Failure> {
     let _alone = folder.work_alone()?;
-    let waits = folder.restore().exists();
-    if waits && (is_for_running || folder.restore().join(HAS_BEGUN).exists()) {
+    let waits = folder.restore().try_exists()?;
+    if waits
+        && (is_for_running
+            || folder.restore().join(HAS_BEGUN).try_exists()?
+            || read_about(&folder.restore())?.purpose == Purpose::Move)
+    {
         return Err("Bittery is restoring another backup. Let it come to its end, then repeat this command.".into());
     }
     let parts = folder
@@ -601,7 +612,7 @@ pub(crate) async fn is_asked_for(folder: &DataFolder) {
 /// settings, and if nobody can say how far it came.
 pub(crate) async fn take_over(folder: &DataFolder) -> Result<(), Failure> {
     let parts = folder.restore();
-    if !parts.exists() {
+    if !parts.try_exists()? {
         return Ok(());
     }
     let about = read_about(&parts)?;
@@ -615,14 +626,18 @@ pub(crate) async fn take_over(folder: &DataFolder) -> Result<(), Failure> {
         info!("Restoring a backup");
         // It may have waited here for long.
         if let Err(error) = look_through(&parts) {
-            return give_up(folder, &error.to_string());
+            return give_up(folder, about.purpose, &error.to_string());
         }
         fs::write(parts.join(HAS_BEGUN), "")?;
         sync_folder(&parts)?;
         restore_database(folder, &parts, &id, about.purpose).await?;
         // Whatever the program has said, the database knows.
         if restored_last(folder).await?.as_deref() != Some(&*id) {
-            return give_up(folder, "The database in the backup could not be restored.");
+            return give_up(
+                folder,
+                about.purpose,
+                "The database in the backup could not be restored.",
+            );
         }
     }
 
@@ -652,7 +667,12 @@ pub(crate) async fn take_over(folder: &DataFolder) -> Result<(), Failure> {
     Ok(())
 }
 
-fn give_up(folder: &DataFolder, why: &str) -> Result<(), Failure> {
+fn give_up(folder: &DataFolder, purpose: Purpose, why: &str) -> Result<(), Failure> {
+    // The operator may have isolated a compromised installation or already consumed a
+    // move. Only the private pre-update rollback can return to the previous Server.
+    if purpose != Purpose::Update {
+        return Err(format!("{why} The Server stays stopped. Correct the problem and restart to retry the staged restore.").into());
+    }
     let why = format!("{why} Nothing was changed.");
     error!("{why}");
     let unfinished = folder.unfinished();

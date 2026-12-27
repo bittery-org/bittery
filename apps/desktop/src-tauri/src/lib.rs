@@ -50,7 +50,6 @@ pub fn run() {
             connect_browsers,
             has_key,
             local_server::backups::choose_backup_folder,
-            local_server::backups::confirm_backup,
             local_server::backups::back_up_now,
             local_server::backups::move_server,
             local_server::backups::restore_backup,
@@ -62,7 +61,6 @@ pub fn run() {
             restart,
             tell_browsers,
         ])
-        .manage(local_server::backups::Setup::default())
         .manage(clipboard::LastSecret::default())
         .setup(|app| {
             let key = keychain::device_key(&app.config().identifier);
@@ -129,9 +127,10 @@ pub fn run() {
 fn start_runtime(app: &App, key: keychain::DeviceKey) -> Result<(), Box<dyn std::error::Error>> {
     let client = NativeHttpClient::new().map_err(|error| error.message)?;
     let server = LocalServer::for_app(app.handle(), client.clone())?;
-    app.manage(server);
     app.manage(ask_server::PublicClient(client.clone()));
     let runtime = tauri::async_runtime::block_on(runtime_host::open(app.handle(), key, client))?;
+    server.guard_retired(&runtime);
+    app.manage(server);
     app.manage(runtime.clone());
     if runtime.startup_error().is_none() {
         app.manage(Browsers::start(app.handle(), runtime.core().clone())?);

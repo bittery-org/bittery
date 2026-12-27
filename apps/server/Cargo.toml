@@ -14,7 +14,9 @@ path = "src/bin/write-openapi.rs"
 
 [dependencies]
 async-stream = "0.3"
-age = { version = "0.11", default-features = false }
+cap-std = "4"
+fs4 = "1"
+age = { version = "0.13", default-features = false }
 rpassword = "7"
 zeroize = "1"
 async-trait = "0.1"

@@ -46,6 +46,13 @@ impl LocalServer {
         }
     }
 
+    /// Before either the window or the browser bridge can unlock an offline Account.
+    pub(crate) fn guard_retired(&self, runtime: &NativeRuntime) {
+        if bittery_server::is_retired(&self.folder) {
+            runtime.core().retire_local_server();
+        }
+    }
+
     /// The migration marker can exist even if someone chose Back on the first signup page.
     async fn resume(&self, runtime: &NativeRuntime) -> Result<bool, ()> {
         if !runtime.core().has_local_account() || bittery_server::is_retired(&self.folder) {

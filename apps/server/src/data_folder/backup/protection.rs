@@ -1,7 +1,7 @@
 //! age authenticates the stream, but anyone knowing a public recipient can encrypt SQL to it.
 //! Authenticate the producer as well. A separate MAC key stays on the Server, never the identity.
 use super::{Failure, HashWriter};
-use age::{secrecy::ExposeSecret, x25519, Decryptor, Encryptor};
+use age::{pq, secrecy::ExposeSecret, Decryptor, Encryptor};
 use hmac::{Hmac, KeyInit, Mac};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -23,14 +23,14 @@ pub(super) struct Protection {
 /// Shown once in a trusted terminal or a native dialog. No Debug, logs, arguments or environment.
 pub fn new_backup_key() -> Zeroizing<String> {
     Zeroizing::new(
-        x25519::Identity::generate()
+        pq::Identity::generate()
             .to_string()
             .expose_secret()
             .to_owned(),
     )
 }
 
-fn identity(key: &str) -> Result<x25519::Identity, Failure> {
+fn identity(key: &str) -> Result<pq::Identity, Failure> {
     key.trim().parse().map_err(|_| INVALID.into())
 }
 
@@ -55,9 +55,9 @@ impl Protection {
     }
 
     pub(super) fn encrypt(&self, tar: &Path, to: &Path) -> Result<(), Failure> {
-        let recipient: x25519::Recipient = self.recipient.parse()?;
+        let recipient: pq::Recipient = self.recipient.parse()?;
         // A fresh verifier for this write alone. Nothing retained by the scheduler can open a backup.
-        let verifier = x25519::Identity::generate();
+        let verifier = pq::Identity::generate();
         let check = verifier.to_public();
         let recipients: [&dyn age::Recipient; 2] = [&recipient, &check];
         let encrypt = Encryptor::with_recipients(recipients.into_iter())?;
@@ -79,7 +79,7 @@ impl Protection {
     }
 }
 
-fn open(path: &Path, key: &x25519::Identity) -> Result<([u8; 32], impl Read), Failure> {
+fn open(path: &Path, key: &pq::Identity) -> Result<([u8; 32], impl Read), Failure> {
     let source = BufReader::new(File::open(path)?);
     let mut data =
         Decryptor::new_buffered(source)?.decrypt(std::iter::once(key as &dyn age::Identity))?;
@@ -100,18 +100,14 @@ pub(super) fn decrypt(file: &Path, key: &str, to: &Path) -> Result<(), Failure> 
         .map_err(|_| INVALID.into())
 }
 
-/// Nothing retained while the person copies the paper key can decrypt a file.
-pub struct BackupConfirmation([u8; 32]);
-
-impl BackupConfirmation {
-    pub fn new(key: &str) -> Self {
-        Self(Sha256::digest(key.trim().as_bytes()).into())
-    }
-
-    pub fn matches(self, key: &str) -> bool {
-        use subtle::ConstantTimeEq;
-        bool::from(self.0.ct_eq(&Self::new(key).0))
-    }
+/// Setup and handoff must be decryptable with the actual paper copy. Verify the
+/// whole stream without producing a second, plaintext copy of the archive.
+pub(super) fn verify_with_key(file: &Path, key: &str) -> Result<(), Failure> {
+    let (tag, mut stream) = open(file, &identity(key)?).map_err(|_| INVALID)?;
+    Protection::from_key(key)?
+        .authenticate(&mut stream)?
+        .verify_slice(&tag)
+        .map_err(|_| INVALID.into())
 }
 
 #[cfg(test)]

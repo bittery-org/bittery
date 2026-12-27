@@ -1,6 +1,6 @@
 import { useRuntimeSession } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
-import { Button, Field, Input, Still } from "@bittery/ui";
+import { Button, Still } from "@bittery/ui";
 import { IconFileLock } from "@bittery/ui/icons";
 import { useState } from "react";
 import { useBackups } from "../admin/backup-row";
@@ -16,7 +16,6 @@ import {
 
 interface Actions {
 	choose: (accountId: string) => Promise<boolean>;
-	confirm: (accountId: string, key: string) => Promise<void>;
 	save: (accountId: string) => Promise<void>;
 	move: (accountId: string) => Promise<void>;
 }
@@ -63,8 +62,6 @@ function BackupForm({
 }) {
 	const { m } = useI18n();
 	const session = useRuntimeSession();
-	const [confirming, setConfirming] = useState(false);
-	const [key, setKey] = useState("");
 	const [error, setError] = useState(false);
 	const attempt = useAttempt();
 	if (session.state !== "unlocked" || !session.accountId) return null;
@@ -93,16 +90,8 @@ function BackupForm({
 				await refresh();
 			}
 		});
-	const confirm = () => {
-		if (!confirming || !key.trim()) return;
-		run(async () => {
-			setConfirming(false);
-			setKey("");
-			await actions.confirm(id, key);
-		});
-	};
 	return (
-		<SettingForm onSubmit={confirm}>
+		<SettingForm onSubmit={() => {}}>
 			<SettingText>{m.backup_explain()}</SettingText>
 			<SettingText role="status">
 				{attempt.isRunning ? m.backup_working() : detail}
@@ -118,67 +107,38 @@ function BackupForm({
 				</p>
 			)}
 			<Still isStill={attempt.isRunning}>
-				{confirming ? (
-					<>
-						<Field label={m.backup_key()}>
-							<Input
-								autoFocus
-								type="password"
-								autoComplete="off"
-								value={key}
-								onValueChange={setKey}
-							/>
-						</Field>
-						<SettingText>{m.backup_confirm_copy()}</SettingText>
-						<SettingEnd>
-							<Button
-								type="button"
-								onClick={() => {
-									setConfirming(false);
-									setKey("");
-								}}
-							>
-								{m.ui_back()}
-							</Button>
-							<Button type="submit" variant="main" disabled={!key.trim()}>
-								{m.backup_enable()}
-							</Button>
-						</SettingEnd>
-					</>
-				) : (
-					<>
-						{enabled && <SettingText>{m.backup_move_explain()}</SettingText>}
-						<SettingEnd>
-							{enabled && (
-								<Button
-									type="button"
-									disabled={!available || pending > 0}
-									onClick={() => run(() => actions.move(id))}
-								>
-									{m.backup_move()}
-								</Button>
-							)}
-							<Button
-								type="button"
-								variant={enabled ? "quiet" : "main"}
-								onClick={() =>
-									run(async () => setConfirming(await actions.choose(id)))
-								}
-							>
-								{enabled ? m.backup_change() : m.backup_choose()}
-							</Button>
-							{enabled && (
-								<Button
-									type="button"
-									variant="main"
-									onClick={() => run(() => actions.save(id))}
-								>
-									{m.backup_now()}
-								</Button>
-							)}
-						</SettingEnd>
-					</>
-				)}
+				{enabled && <SettingText>{m.backup_move_explain()}</SettingText>}
+				<SettingEnd>
+					{enabled && (
+						<Button
+							type="button"
+							disabled={!available || pending > 0}
+							onClick={() => run(() => actions.move(id))}
+						>
+							{m.backup_move()}
+						</Button>
+					)}
+					<Button
+						type="button"
+						variant={enabled ? "quiet" : "main"}
+						onClick={() =>
+							run(async () => {
+								await actions.choose(id);
+							})
+						}
+					>
+						{enabled ? m.backup_change() : m.backup_choose()}
+					</Button>
+					{enabled && (
+						<Button
+							type="button"
+							variant="main"
+							onClick={() => run(() => actions.save(id))}
+						>
+							{m.backup_now()}
+						</Button>
+					)}
+				</SettingEnd>
 			</Still>
 		</SettingForm>
 	);

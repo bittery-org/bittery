@@ -17,6 +17,7 @@ Without a command it starts the Server.
   backup setup DIR      Choose an existing folder and save the first encrypted backup
   backup                Save another encrypted backup now
   move                  With the Server stopped, retire it and export its final snapshot
+  move --to DIR         Retry an interrupted move on a replacement drive
   restore FILE          Recover with new secrets and HTTPS identity
   restore FILE --move   Take over a final move file on a new computer
   restore DIR           Roll back to a private pre-update folder
@@ -38,10 +39,26 @@ pub async fn run(arguments: &[String]) -> Result<(), Failure> {
         ["backup", "setup", path, "--key-stdin"] => {
             setup(&own_folder()?, Path::new(path), true).await
         }
-        ["move"] | ["move", "--yes"] => {
+        ["move", args @ ..] => {
+            let (replacement, options) = match args {
+                ["--to", directory, rest @ ..] => (Some(Path::new(directory)), rest),
+                _ => (None, args),
+            };
+            if !options
+                .iter()
+                .all(|arg| matches!(*arg, "--yes" | "--key-stdin"))
+            {
+                return Err(USAGE.into());
+            }
             let folder = own_folder()?;
-            confirm(arguments.len() == 2, "Sync every Device and resolve pending changes first. This permanently stops the old Server. Transfer to ONE new computer only.")?;
-            let file = backup::move_stopped(&folder).await?;
+            let warning = if replacement.is_some() {
+                "Only retry here if the original transfer never reached another Server. Destroy any original copy. Never restore twice."
+            } else {
+                "Sync every Device and resolve pending changes first. This permanently stops the old Server. Transfer to ONE new computer only."
+            };
+            confirm(options.contains(&"--yes"), warning)?;
+            let key = read_key(options.contains(&"--key-stdin"))?;
+            let file = backup::move_stopped(&folder, &key, replacement).await?;
             if file.extension().is_some_and(|ext| ext == "used") {
                 println!("Server retired. The new computer already claimed this move. Finish there and verify its new address on each Device.");
             } else {
@@ -152,8 +169,15 @@ async fn setup(folder: &DataFolder, directory: &Path, from_stdin: bool) -> Resul
         }
         let key = backup::new_backup_key();
         eprintln!("Write this backup key on paper. Keep it separate from the files and your Emergency Kit. It cannot be shown again. Clear the terminal history afterwards.\n{}", key.as_str());
-        if read_key(false)?.trim() != key.as_str() {
-            return Err("The copy did not match. Start again.".into());
+        loop {
+            let copy = read_key(false)?;
+            if copy.trim() == key.as_str() {
+                break;
+            }
+            if copy.trim().is_empty() {
+                return Err("Setup cancelled.".into());
+            }
+            eprintln!("The copy did not match. Try again or leave the answer empty to cancel.");
         }
         key
     };

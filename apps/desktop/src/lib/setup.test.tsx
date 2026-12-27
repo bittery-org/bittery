@@ -23,9 +23,7 @@ globalThis.scrollTo = () => {};
 const LOCAL = "http://127.0.0.1:0";
 const ADDRESS = `${LOCAL}/open#k7qm-x2pd-9rtw-h4vz-c3nb`;
 const start = mock(async () => ADDRESS);
-const restore = mock(
-	async (_input: { key: string; moving: boolean }) => ADDRESS,
-);
+const restore = mock(async (_input: { moving: boolean }) => ADDRESS);
 const abandon = mock(async () => {});
 const takeLink = mock(
 	async (): Promise<{ address: string; host: string } | null> => null,
@@ -333,27 +331,28 @@ test("a known remote Account bypasses setup and keeps its Server", async () => {
 	expect(start).not.toHaveBeenCalled();
 });
 
-test("recovery asks for the paper key and an explicit choice before restoring a move", async () => {
+test("only native code asks for the paper key and a move requires an explicit choice", async () => {
 	allowPublicSignup = false;
 	restore.mockRejectedValueOnce(new Error("private diagnostic"));
 	const { history } = await open();
 	await click("Restore a Server backup");
-	await write("Backup key", "wrong");
+	expect(screen.queryByLabelText("Backup key")).toBeNull();
 	await click("Choose backup file");
-	expect(restore).toHaveBeenCalledWith({ key: "wrong", moving: false });
-	expect(
-		(await screen.findByLabelText<HTMLInputElement>("Backup key")).value,
-	).toBe("");
+	expect(restore).toHaveBeenCalledWith({ moving: false });
+	expect(screen.queryByLabelText("Backup key")).toBeNull();
 	expect(screen.queryByText("private diagnostic")).toBeNull();
+	expect((await screen.findByRole("alert")).textContent).toContain(
+		"Retry to resume",
+	);
 	expect(start).not.toHaveBeenCalled();
 	fireEvent.click(
 		screen.getByRole("switch", {
 			name: "Planned move from a trusted computer",
 		}),
 	);
-	await write("Backup key", "paper copy");
+
 	await click("Choose backup file");
-	expect(restore).toHaveBeenCalledWith({ key: "paper copy", moving: true });
+	expect(restore).toHaveBeenCalledWith({ moving: true });
 	await screen.findByLabelText("Email");
 	expect(start).not.toHaveBeenCalled();
 	expect(history.location.href).not.toContain("paper");

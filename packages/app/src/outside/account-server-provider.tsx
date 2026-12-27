@@ -102,8 +102,8 @@ export function AccountServerProvider({
 		return (
 			<RestoreServer
 				onBack={() => setRestoring(false)}
-				restore={async (key, moving) => {
-					const whole = await restoreBackup(key, moving);
+				restore={async (moving) => {
+					const whole = await restoreBackup(moving);
 					if (whole) {
 						setFound(connect(whole, false));
 						setRestoring(false);

@@ -8,8 +8,8 @@ set -euo pipefail
 
 image="$1"
 repository="$(cd "$(dirname "$0")/../.." && pwd)"
-name="bittery-one-$$"
-port=18090
+name="bittery-one-$$-$RANDOM"
+port="${BITTERY_TEST_PORT:-18090}"
 place="$(mktemp -d "${TMPDIR:-/tmp}/bittery-one-XXXXXX")"
 step="the start"
 
@@ -21,7 +21,7 @@ leave() {
   docker volume ls -q --filter "name=$name" | xargs docker volume rm &>/dev/null
   docker network rm "$name" &>/dev/null
   # Whoever runs this may not delete what belongs to others.
-  docker run --rm -v "$place:/place" --user 0 --entrypoint sh "$image" -c 'rm -rf /place/data /place/of-root' &>/dev/null
+  docker run --rm -v "$place:/place" --user 0 --entrypoint sh "$image" -c 'rm -rf /place/of-root' &>/dev/null
   rm -rf "$place"
   [[ $status -eq 0 ]] && echo "Everything works." || echo "Failed: $step" >&2
   exit "$status"
@@ -143,14 +143,15 @@ docker start "$name" > /dev/null
 ready
 
 # Public age test vector, never used for real data. Only stdin carries the test key.
-test_key() { printf '%s\n' 'AGE-SECRET-KEY-1GQ9778VQXMMJVE8SK7J6VT8UJ4HDQAJUVSFCWCM02D8GEWQ72PVQ2Y5J33'; }
+test_key() { printf '%s\n' 'AGE-SECRET-KEY-PQ-1XX76JRALNLXDMEW0CRK45QMCCH4X06SE84UN3VPM33W6HWDX0H3SK3ZQFR'; }
 protected() { test_key | docker exec -i "$name" bittery "$@" --key-stdin; }
 
 step="a backup"
 before="$(sql "SELECT id FROM sync_history")"
-protected backup setup /tmp > "$place/said"
-backup="$(grep -oE '/tmp/[^ ]+\.bittery' "$place/said")"
-docker cp "$name:$backup" "$place/backup.bittery" > /dev/null
+docker exec "$name" mkdir /tmp/backups
+protected backup setup /tmp/backups > "$place/said"
+backup="$(grep -oE '/tmp/backups/[^ ]+\.bittery' "$place/said")"
+docker exec "$name" cat "$backup" > "$place/backup.bittery"
 same "$(docker exec "$name" stat -c %a "$backup")" 600
 [[ "$(bittery backup)" != *"$backup"* ]]
 person Tom
@@ -205,12 +206,11 @@ only_lena
 
 step="a new computer"
 docker rm -f "$name" > /dev/null
-mkdir "$place/data"
-cp "$place/backup.bittery" "$place/data/"
-chmod 777 "$place/data"
-# In a folder of somebody whom the image does not know.
-docker run --rm -v "$place/data:/data" --user 0 --entrypoint chown "$image" -R 4321:4321 /data
-own=(-v "$place/data:/data" --user 4321:4321)
+# Restore as a user unknown to the image. Keep the database on a local Docker
+# volume even on hosts where a bind mount would cross a network filesystem.
+docker run --rm -i -v "$name-recovery:/data" --user 0 --entrypoint sh "$image" \
+  -c 'cat > /data/backup.bittery && chown -R 4321:4321 /data' < "$place/backup.bittery"
+own=(-v "$name-recovery:/data" --user 4321:4321)
 test_key | docker run --rm -i "${own[@]}" "$image" restore /data/backup.bittery --yes --key-stdin > /dev/null
 start "${own[@]}" "${closed[@]}" -e WEB_APP_URL=https://bittery.example.com
 same "$(docker exec "$name" id -u)" 4321
@@ -282,9 +282,10 @@ s3=(-e BITTERY_STORAGE_ENDPOINT=https://s3.example.com -e BITTERY_STORAGE_BUCKET
 start "${closed[@]}" -v "$name-s3:/data" "${s3[@]}"
 has "$(ask / -D - -o /dev/null)" "connect-src 'self' https://s3.example.com"
 sql "INSERT INTO \"user\" (id, name, email, srp_salt, srp_verifier, kdf_algorithm, kdf_iterations, kdf_schema_version, public_key, encrypted_private_key) VALUES ('user_Lena', 'Lena', 'lena@example.com', 'x', 'x', 'pbkdf2-sha256', 600000, 1, 'x', 'x')"
-protected backup setup /tmp > "$place/said"
+docker exec "$name" mkdir /tmp/backups
+protected backup setup /tmp/backups > "$place/said"
 has "$(cat "$place/said")" "Attachments and pictures lie with your storage service"
-docker cp "$name:$(grep -oE '/tmp/[^ ]+\.bittery' "$place/said")" "$place/s3.bittery" > /dev/null
+docker exec "$name" cat "$(grep -oE '/tmp/backups/[^ ]+\.bittery' "$place/said")" > "$place/s3.bittery"
 
 # A backup with files in it does not fit here, and this one does not fit to a Bittery with a folder.
 docker exec -i "$name" sh -c 'cat > /data/given.bittery' < "$place/backup.bittery"

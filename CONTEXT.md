@@ -69,6 +69,10 @@ _Avoid_: local key, machine key
 A separately generated key (`R1-…`) holding a second wrapping of the master key, so a forgotten master password can be reset without losing vault data. Optional, and invalidated whenever the password, Secret Key or email changes. It counts once: a recovery gives a new one.
 _Avoid_: recovery code, reset code, backup key
 
+**Backup key**:
+The independent paper key that opens a Server backup or verifies a planned move. It belongs to the Server operator. It cannot reset a master password or decrypt a Vault.
+_Avoid_: Recovery Key, Secret Key, Emergency Kit
+
 **Emergency Kit**:
 The client-generated document holding a user's Secret Key and Recovery Key, shown once and never uploaded.
 _Avoid_: Recovery Kit, backup file

@@ -1,14 +1,10 @@
 //! Native pickers are the only source of paths. No key, path or executable comes from an address.
 use super::*;
-use crate::tauri_api::{BackupAccountArgs, ConfirmBackupArgs, RestoreBackupArgs};
+use crate::tauri_api::{BackupAccountArgs, RestoreBackupArgs};
 use bittery_client_core::{AccountId, RequestCancellation, RuntimeRequest};
 use bittery_server::{desktop_restore, finish_move, new_backup_key, BackupControl};
 use tauri::WebviewWindow;
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
-use zeroize::Zeroizing;
-
-#[derive(Default)]
-pub(crate) struct Setup(Mutex<Option<(PathBuf, bittery_server::BackupConfirmation)>>);
 
 macro_rules! message {
     ($name:literal) => {
@@ -19,6 +15,8 @@ macro_rules! message {
         }
     };
 }
+
+mod paper;
 
 async fn admin(runtime: &NativeRuntime, id: String) -> Result<(), ()> {
     let account_id = AccountId::from(id);
@@ -37,6 +35,21 @@ async fn admin(runtime: &NativeRuntime, id: String) -> Result<(), ()> {
 }
 
 impl LocalServer {
+    pub(super) async fn restore(
+        &self,
+        file: PathBuf,
+        key: zeroize::Zeroizing<String>,
+        moving: bool,
+    ) -> Result<String, ()> {
+        // A signed-out person can still have a running, locked Server. This is
+        // reached only after the native picker and explicit replacement warning.
+        self.end().await;
+        desktop_restore(self.folder.clone(), self.bin.clone(), file, key, moving)
+            .await
+            .map_err(|_| ())?;
+        self.start().await
+    }
+
     pub(super) async fn backups(&self) -> Result<BackupControl, ()> {
         self.running
             .lock()
@@ -46,12 +59,24 @@ impl LocalServer {
             .ok_or(())
     }
 
-    pub(super) async fn retire(&self, runtime: &NativeRuntime) -> Result<PathBuf, ()> {
-        if !runtime.core().close_for_server_move().await {
+    pub(super) async fn retire(
+        &self,
+        runtime: &NativeRuntime,
+        id: String,
+        key: &str,
+    ) -> Result<PathBuf, ()> {
+        // The native prompts can stay open across Lock or a change of administrator.
+        admin(runtime, id).await?;
+        self.backups().await?.check_move_key(key).map_err(|_| ())?;
+        if runtime.core().pending_local_changes() != Some(0) {
             return Err(());
         }
+        let drained = runtime.core().close_for_server_move().await;
         self.stop().await;
-        finish_move(self.folder.clone(), self.bin.clone())
+        if !drained {
+            return Err(());
+        }
+        finish_move(self.folder.clone(), self.bin.clone(), key, None)
             .await
             .map_err(|_| ())
     }
@@ -61,10 +86,10 @@ impl LocalServer {
 pub(crate) async fn choose_backup_folder(
     window: WebviewWindow,
     runtime: State<'_, Arc<NativeRuntime>>,
-    setup: State<'_, Setup>,
+    server: State<'_, LocalServer>,
     args: BackupAccountArgs,
 ) -> Result<bool, ()> {
-    admin(&runtime, args.account_id).await?;
+    admin(&runtime, args.account_id.clone()).await?;
     let Some(path) = window
         .dialog()
         .file()
@@ -75,41 +100,45 @@ pub(crate) async fn choose_backup_folder(
     };
     let folder = path.into_path().map_err(|_| ())?;
     let key = new_backup_key();
-    let proof = bittery_server::BackupConfirmation::new(&key);
-    let shown = window
-        .dialog()
-        .message(format!(
-            "{}\n\n{}",
-            message!("backup_write_key"),
-            key.as_str()
-        ))
-        .parent(&window)
-        .buttons(MessageDialogButtons::OkCancel)
-        .blocking_show();
-    *setup.0.lock().await = shown.then_some((folder, proof));
-    Ok(shown)
-}
-
-#[tauri::command]
-pub(crate) async fn confirm_backup(
-    server: State<'_, LocalServer>,
-    runtime: State<'_, Arc<NativeRuntime>>,
-    setup: State<'_, Setup>,
-    args: ConfirmBackupArgs,
-) -> Result<(), ()> {
-    let key = Zeroizing::new(args.key);
-    admin(&runtime, args.account_id).await?;
-    let (path, proof) = setup.0.lock().await.take().ok_or(())?;
-    if !proof.matches(&key) {
-        return Err(());
+    loop {
+        if !window
+            .dialog()
+            .message(format!(
+                "{}\n\n{}",
+                message!("backup_write_key"),
+                key.as_str()
+            ))
+            .parent(&window)
+            .buttons(MessageDialogButtons::OkCancel)
+            .blocking_show()
+        {
+            return Ok(false);
+        }
+        let Some(confirmation) = paper::ask(&window, message!("backup_confirm_copy")).await? else {
+            return Ok(false);
+        };
+        if confirmation.trim() == key.as_str() {
+            break;
+        }
+        if !window
+            .dialog()
+            .message(message!("backup_recheck"))
+            .parent(&window)
+            .buttons(MessageDialogButtons::OkCancel)
+            .blocking_show()
+        {
+            return Ok(false);
+        }
+        admin(&runtime, args.account_id.clone()).await?;
     }
+    admin(&runtime, args.account_id).await?;
     server
         .backups()
         .await?
-        .configure(&path, &key)
+        .configure(&folder, &key)
         .await
-        .map(|_| ())
-        .map_err(|_| ())
+        .map_err(|_| ())?;
+    Ok(true)
 }
 
 #[tauri::command]
@@ -135,7 +164,7 @@ pub(crate) async fn move_server(
     runtime: State<'_, Arc<NativeRuntime>>,
     args: BackupAccountArgs,
 ) -> Result<(), ()> {
-    admin(&runtime, args.account_id).await?;
+    admin(&runtime, args.account_id.clone()).await?;
     if runtime.core().pending_local_changes() != Some(0) {
         return Err(());
     }
@@ -148,7 +177,13 @@ pub(crate) async fn move_server(
     {
         return Ok(());
     }
-    let result = server.retire(&runtime).await;
+    let Some(key) = paper::ask(&window, message!("backup_key")).await? else {
+        return Ok(());
+    };
+    let result = server.retire(&runtime, args.account_id, &key).await;
+    if result.is_err() && !*server.quitting.borrow() {
+        return Err(());
+    }
     show_result(&window, result);
     window.app_handle().exit(0);
     Ok(())
@@ -168,11 +203,42 @@ fn show_result(window: &WebviewWindow, result: Result<PathBuf, ()>) {
 /// An interrupted copy is still a retired Server. Finish the same export without reopening it.
 pub(super) async fn resume_move(server: &LocalServer, window: &WebviewWindow) -> bool {
     if !bittery_server::move_pending(&server.folder) {
+        if bittery_server::is_retired(&server.folder) {
+            window
+                .dialog()
+                .message(message!("backup_retired"))
+                .parent(window)
+                .blocking_show();
+            return true;
+        }
         return false;
     }
-    let result = finish_move(server.folder.clone(), server.bin.clone())
+    let Ok(Some(key)) = paper::ask(window, message!("backup_retry_move")).await else {
+        return true;
+    };
+    let mut result = finish_move(server.folder.clone(), server.bin.clone(), &key, None)
         .await
         .map_err(|_| ());
+    if result.is_err()
+        && window
+            .dialog()
+            .message(message!("backup_replace_drive"))
+            .parent(window)
+            .buttons(MessageDialogButtons::OkCancel)
+            .blocking_show()
+    {
+        if let Some(path) = window
+            .dialog()
+            .file()
+            .set_parent(window)
+            .blocking_pick_folder()
+            .and_then(|path| path.into_path().ok())
+        {
+            result = finish_move(server.folder.clone(), server.bin.clone(), &key, Some(&path))
+                .await
+                .map_err(|_| ());
+        }
+    }
     show_result(window, result);
     true
 }
@@ -184,9 +250,23 @@ pub(crate) async fn restore_backup(
     runtime: State<'_, Arc<NativeRuntime>>,
     args: RestoreBackupArgs,
 ) -> Result<Option<String>, ()> {
-    let key = Zeroizing::new(args.key);
     if runtime.core().has_local_account() {
         return Err(());
+    }
+    // A previous attempt has already verified the file and may have consumed
+    // the move. Never ask for a second copy, or replace its staging directory.
+    if server.folder.join("restore").try_exists().map_err(|_| ())? {
+        return if window
+            .dialog()
+            .message(message!("backup_retry_restore"))
+            .parent(&window)
+            .buttons(MessageDialogButtons::OkCancel)
+            .blocking_show()
+        {
+            server.start().await.map(Some)
+        } else {
+            Ok(None)
+        };
     }
     let Some(file) = window
         .dialog()
@@ -212,11 +292,11 @@ pub(crate) async fn restore_backup(
     {
         return Ok(None);
     }
-    let folder = server.folder.clone();
-    let bin = server.bin.clone();
-    tokio::task::spawn_blocking(move || desktop_restore(folder, bin, &file, &key, args.moving))
-        .await
-        .map_err(|_| ())?
-        .map_err(|_| ())?;
-    server.start().await.map(Some)
+    let Some(key) = paper::ask(&window, message!("backup_key")).await? else {
+        return Ok(None);
+    };
+    if runtime.core().has_local_account() {
+        return Err(());
+    }
+    server.restore(file, key, args.moving).await.map(Some)
 }

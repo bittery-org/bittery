@@ -35,9 +35,11 @@ fn server(root: &Path) -> LocalServer {
 async fn open(server: &LocalServer, path: &Path) -> Arc<NativeRuntime> {
     std::fs::create_dir_all(path).unwrap();
     let key = TestStore::new(path).key().unwrap();
-    runtime_host::open_in(path.into(), key, server.client.clone())
+    let runtime = runtime_host::open_in(path.into(), key, server.client.clone())
         .await
-        .unwrap()
+        .unwrap();
+    server.guard_retired(&runtime);
+    runtime
 }
 
 async fn ask(runtime: &NativeRuntime, request: RuntimeRequest) -> RuntimeResponse {
@@ -536,7 +538,47 @@ async fn protected_backup_recovers_a_laptop_and_only_a_final_move_keeps_access()
     .await;
     applied(&device, &id, 2).await;
     assert_eq!(device.core().pending_local_changes(), Some(0));
-    let handoff = local.retire(&device).await.unwrap();
+    let profile = device
+        .core()
+        .connect_browser(
+            device
+                .core()
+                .approve_browser(
+                    std::slice::from_ref(&id),
+                    PersonProof::MasterPassword(PASSWORD.into()),
+                )
+                .await
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    // The person locks Desktop while a move confirmation is open.
+    device.core().lock_everything().await.unwrap();
+    assert!(local
+        .retire(&device, id.as_str().to_owned(), &key)
+        .await
+        .is_err());
+    assert!(!bittery_server::is_retired(&local.folder));
+    ask(
+        &device,
+        RuntimeRequest::QuickUnlock {
+            account_id: id.clone(),
+            master_password: PASSWORD.into(),
+        },
+    )
+    .await;
+    assert!(local
+        .retire(
+            &device,
+            id.as_str().to_owned(),
+            &bittery_server::new_backup_key()
+        )
+        .await
+        .is_err());
+    let handoff = local
+        .retire(&device, id.as_str().to_owned(), &key)
+        .await
+        .unwrap();
     device.shutdown().await.unwrap();
     drop(device);
     let restarted = server(source.path());
@@ -544,25 +586,84 @@ async fn protected_backup_recovers_a_laptop_and_only_a_final_move_keeps_access()
     assert!(device.core().has_local_account());
     assert!(!restarted.resume(&device).await.unwrap());
     assert!(restarted.start().await.is_err());
+    let ask_retired = |request| device.core().request(request, RequestCancellation::new());
+    let unlock = ask_retired(RuntimeRequest::QuickUnlock {
+        account_id: id.clone(),
+        master_password: PASSWORD.into(),
+    })
+    .await;
+    let write = ask_retired(save("After retirement")).await;
+    let scope = device.core().browser_access(&profile).await.unwrap();
+    let page = BrowserPage {
+        tab_id: 7,
+        frame_id: 0,
+        document_id: "current".into(),
+        origin: "https://example.test".into(),
+    };
+    let browser = device
+        .core()
+        .browser_action(
+            &scope,
+            id.clone(),
+            page,
+            BrowserAction::SetQuietWebsite {
+                address: "https://example.test".into(),
+                is_quiet: true,
+            },
+            None,
+            RequestCancellation::new(),
+        )
+        .await;
+    assert!(unlock.is_err() && write.is_err() && browser.is_err() && !scope.approved());
+    assert_eq!(device.core().pending_local_changes(), Some(0));
     device.shutdown().await.unwrap();
     drop(device);
 
     for (moving, file, count) in [(false, backup, 1), (true, handoff, 2)] {
         let target = tempfile::tempdir().unwrap();
         let other = server(target.path());
-        let restore = |value: &str| {
-            bittery_server::desktop_restore(
-                other.folder.clone(),
-                other.bin.clone(),
-                &file,
-                value,
-                moving,
-            )
-        };
-        assert!(restore(&bittery_server::new_backup_key()).is_err());
+        // The person chose On this computer and went Back before creating an Account.
+        other.start().await.unwrap();
+        if moving {
+            other.end().await;
+        }
+        assert!(other
+            .restore(file.clone(), bittery_server::new_backup_key(), moving)
+            .await
+            .is_err());
         assert!(!other.folder.join("restore").exists());
-        restore(&key).unwrap();
-        let other_address = other.start().await.unwrap();
+        // A failed SQL transaction must keep the staged restore and the previous
+        // installation off, even after the only move file has been consumed.
+        #[cfg(unix)]
+        let other_address = {
+            use std::{
+                fs,
+                os::unix::fs::{symlink, PermissionsExt},
+            };
+            let bin = target.path().join("commands");
+            fs::create_dir(&bin).unwrap();
+            for name in ["postgres", "pg_ctl", "initdb", "pg_controldata"] {
+                symlink(bundled().join(name), bin.join(name)).unwrap();
+            }
+            let psql = bin.join("psql");
+            symlink(bundled().join("psql"), bin.join("real-psql")).unwrap();
+            fs::write(
+                &psql,
+                "#!/bin/sh\nexec \"$(dirname \"$0\")/real-psql\" \"$@\" --command 'SELECT 1 / 0'\n",
+            )
+            .unwrap();
+            fs::set_permissions(&psql, fs::Permissions::from_mode(0o700)).unwrap();
+            let failing = LocalServer::new(other.folder.clone(), bin, other.client.clone());
+            assert!(failing
+                .restore(file.clone(), key.clone(), moving)
+                .await
+                .is_err());
+            assert!(other.folder.join("restore/database.sql").is_file());
+            assert_eq!(file.exists(), !moving);
+            other.start().await.unwrap()
+        };
+        #[cfg(not(unix))]
+        let other_address = other.restore(file, key.clone(), moving).await.unwrap();
         assert_eq!(address == other_address, moving);
         let fresh = open(&other, target.path()).await;
         let RuntimeResponse::SignedIn { account_id, .. } = ask(

@@ -53,8 +53,6 @@ export type BrowserRefusal = "over" | "wrongPassword" | "tooManyTries" | "cancel
 
 export type BrowserVerification = { accountId: string, origin: string, creating: boolean, };
 
-export type ConfirmBackupArgs = { accountId: string, key: string, };
-
 /**
  * `connect_browsers(isOn)`
  */
@@ -69,7 +67,7 @@ export type CopyToClipboardArgs = { text: string,
  */
 isSecret: boolean, };
 
-export type RestoreBackupArgs = { key: string, moving: boolean, };
+export type RestoreBackupArgs = { moving: boolean, };
 
 /**
  * A renderer attachment identifies callers, never a Runtime owner.

@@ -190,20 +190,20 @@ Nur was den Server erreicht hat, kommt mit. Sichere externe Datenbanken, S3-Date
 
 ### Nach Verlust oder bei Verdacht auf Missbrauch wiederherstellen
 
-Auf einem neuen Computer wählst du in der Desktop-App **Serversicherung wiederherstellen**. Lass den geplanten Umzug ausgeschaltet, gib den Schlüssel vom Papier ein und wähle die Datei. Dieselbe Datei funktioniert im Container. Passe Dateinamen und Volume an.
+Auf einem neuen Computer wählst du in der Desktop-App **Serversicherung wiederherstellen**. Lass den geplanten Umzug ausgeschaltet, wähle die Datei und gib den Schlüssel vom Papier im Systemdialog ein. Dieselbe Datei funktioniert im Container. Passe Dateinamen und Volume an.
 
 ```bash
 docker run --rm -it -v recovered:/data -v /mnt/usb/bittery:/backup:ro \
   ghcr.io/bittery-org/bittery:latest restore /backup/FILE.bittery
 ```
 
-Starte den Container mit `-v recovered:/data`. Um einen laufenden Server zu ersetzen, verwende `docker exec -it bittery bittery restore /backup/FILE.bittery`. Das ersetzt die Daten. Spätere Änderungen auf dem Server gehen verloren. Bei einem falschen Schlüssel oder einer beschädigten oder unvollständigen Datei bricht Bittery ab. Verwende bei Missbrauch eine vertrauenswürdige Sicherung aus der Zeit davor. Entferne vorher eigene Werte für `JWT_SECRET` und `BITTERY_DOOR_KEY`. Verwende für externen Speicher dieselben Einstellungen wie bei der Sicherung.
+Starte den Container mit `-v recovered:/data`. Um einen laufenden Server zu ersetzen, verwende `docker exec -it bittery bittery restore /backup/FILE.bittery`. Das ersetzt die Daten. Spätere Änderungen auf dem Server gehen verloren. Bei einem falschen Schlüssel oder einer beschädigten oder unvollständigen Datei bricht Bittery ab. Scheitert der Datenbankimport nach der Prüfung, bleibt der Server aus. Behebe die Ursache, etwa zu wenig Speicherplatz. Starte dann den Container neu oder wähle in der Desktop-App erneut die Wiederherstellung. Die geprüfte Sicherung liegt schon bereit. Verwende bei Missbrauch eine vertrauenswürdige Sicherung aus der Zeit davor. Entferne vorher eigene Werte für `JWT_SECRET` und `BITTERY_DOOR_KEY`. Verwende für externen Speicher dieselben Einstellungen wie bei der Sicherung.
 
 Bittery ersetzt den direkten HTTPS-Schlüssel und die Servergeheimnisse, meldet alle Geräte ab und beendet Freigabelinks, offene Einladungen und Prüfcodes. Ersetze einen betroffenen Proxy-Schlüssel am Proxy. Prüfe Mitglieder, frühere Anmeldedaten und Wiederherstellungsschlüssel vor der Freigabe. Prüfe den neuen Code von `docker exec bittery bittery address`, kopple jedes Gerät ausdrücklich neu und melde dich wieder an. Verwende die alte Adresse nicht mehr. Richte Sicherungen mit einem neuen Schlüssel ein.
 
 ### Mit einem vertrauenswürdigen Server umziehen
 
-1. Synchronisiere alle Geräte. Kläre ausstehende und ungespeicherte Änderungen. Prüfe, ob du den passenden Sicherungsschlüssel hast. Wähle in der Desktop-App **Server umziehen**. Bei einem Container mit eigener Datenbank, eigenen Dateien und eigenen Geheimnissen stoppst du das Original und startest dasselbe Image mit den beiden Volumes.
+1. Synchronisiere alle Geräte. Kläre ausstehende und ungespeicherte Änderungen. Prüfe jedes Konto außerhalb des Reisemodus. Halte den Sicherungsschlüssel bereit. Wähle in der Desktop-App **Server umziehen** und gib den Schlüssel im Systemdialog ein. Bei einem Container mit eigener Datenbank, eigenen Dateien und eigenen Geheimnissen stoppst du das Original und startest dasselbe Image mit den beiden Volumes.
 
    ```bash
    docker stop bittery
@@ -211,14 +211,14 @@ Bittery ersetzt den direkten HTTPS-Schlüssel und die Servergeheimnisse, meldet 
      ghcr.io/bittery-org/bittery:latest move
    ```
 
-2. Lass den alten Server ausgeschaltet. Bei einer Unterbrechung verbindest du das Laufwerk wieder und wiederholst den Umzugsbefehl oder öffnest die Desktop-App erneut. Übertrage die letzte Datei `bittery-move-….bittery` einmal. Wähle auf dem neuen Computer **Geplanter Umzug** oder verwende ein leeres Datenvolume und eine beschreibbare Sicherungsablage.
+2. Lass den alten Server ausgeschaltet. Bei einer Unterbrechung verbindest du das Laufwerk wieder und wiederholst den Umzugsbefehl oder öffnest die Desktop-App erneut. Ist das Laufwerk nach der Stilllegung verloren oder voll, wähle in der Desktop-App einen Ersatzordner oder binde einen anderen Ordner als `/backup` ein und verwende `move --to /backup`. Tue das nur, wenn der Umzug noch keinen neuen Server erreicht hat. Vernichte frühere Kopien. Übertrage die letzte Datei `bittery-move-….bittery` einmal. Wähle auf dem neuen Computer **Geplanter Umzug** oder verwende ein leeres Datenvolume und eine beschreibbare Sicherungsablage.
 
    ```bash
    docker run --rm -it -v new-server:/data -v /mnt/usb/bittery:/backup \
      ghcr.io/bittery-org/bittery:latest restore /backup/FILE.bittery --move
    ```
 
-3. Starte mit `-v new-server:/data`. Der direkte HTTPS-Schlüssel, der geheime Teil der Adresse und die Sitzungen bleiben erhalten. Der alte Server verweigert den Neustart. Die Datei erhält die Endung `.used`. Dupliziere sie nicht. Eine Offline-Datei kann nicht verhindern, dass jemand eine Kopie anderswo startet. Lösche sie sicher, sobald du den neuen Server geprüft hast.
+3. Starte mit `-v new-server:/data`. Der direkte HTTPS-Schlüssel, der geheime Teil der Adresse und die Sitzungen bleiben erhalten. Der alte Server verweigert den Neustart. Seine lokalen Konten bleiben gesperrt, auch in der Browsererweiterung. Behalte die gespeicherten Daten, bis du die neue Adresse geprüft hast. Die Datei erhält die Endung `.used`. Dupliziere sie nicht. Eine Offline-Datei kann nicht verhindern, dass jemand eine Kopie anderswo startet. Lösche sie sicher, sobald du den neuen Server geprüft hast.
 4. Gib die neue Adresse aus dem vertrauenswürdigen Terminal vertraulich weiter. Ein gespeicherter Schlüssel verrät dem Handy die neue Adresse nicht. Prüfe Adresse und Kopplungscode auf jedem Gerät anhand des Terminals, auch wenn ein Gerät beim Umzug ausgeschaltet war. Brich ab, wenn der Schlüssel unerwartet abweicht. Ein Proxy behält seinen eigenen Schlüssel. Richte die Sicherungen auf dem neuen Computer wieder ein.
 
 ## Aktualisieren

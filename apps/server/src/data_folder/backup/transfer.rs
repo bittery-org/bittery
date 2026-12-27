@@ -14,6 +14,10 @@ use std::{
 pub struct BackupControl(pub(crate) DataFolder);
 
 impl BackupControl {
+    pub fn check_move_key(&self, key: &str) -> Result<(), Failure> {
+        schedule::check_move_key(&self.0, key)
+    }
+
     pub async fn configure(&self, directory: &Path, key: &str) -> Result<PathBuf, Failure> {
         configure(&self.0, directory, key).await
     }
@@ -39,7 +43,7 @@ pub(in crate::data_folder) async fn manual(folder: &DataFolder) -> Result<PathBu
         return Err("Start the Server first.".into());
     }
     let alone = folder.work_alone()?;
-    let result = schedule::make(folder, Kind::Manual, &alone).await;
+    let result = schedule::make(folder, Kind::Manual, &alone, None).await;
     schedule::note_result(folder, &result);
     result?.ok_or_else(|| "No backup made.".into())
 }
@@ -54,19 +58,31 @@ pub fn is_retired(path: &Path) -> bool {
         .any(|name| path.join(name).try_exists().unwrap_or(true))
 }
 
-pub async fn finish_move(path: PathBuf, bin: PathBuf) -> Result<PathBuf, Failure> {
-    move_stopped(&DataFolder::desktop(path, bin)).await
+pub async fn finish_move(
+    path: PathBuf,
+    bin: PathBuf,
+    key: &str,
+    replacement: Option<&Path>,
+) -> Result<PathBuf, Failure> {
+    move_stopped(&DataFolder::desktop(path, bin), key, replacement).await
 }
 
 /// Neither an HTTP server nor the Desktop router exists here. No last-minute client write or
 /// maintenance job can race the dump. A crash after retirement can only re-export the same snapshot.
-pub(in crate::data_folder) async fn move_stopped(folder: &DataFolder) -> Result<PathBuf, Failure> {
+pub(in crate::data_folder) async fn move_stopped(
+    folder: &DataFolder,
+    key: &str,
+    replacement: Option<&Path>,
+) -> Result<PathBuf, Failure> {
     let _taken = folder.take()?;
     let alone = folder.work_alone()?;
     if folder.path().join("moved").try_exists()? {
         return Err("This Server has already moved.".into());
     }
-    if schedule::external_secrets(folder) || !super::has_files(folder) {
+    if schedule::external_secrets(folder)
+        || !super::has_files(folder)
+        || !schedule::fully_local(folder)?
+    {
         return Err(
             "A move needs the Server's own secrets and storage. Save external services separately."
                 .into(),
@@ -77,12 +93,15 @@ pub(in crate::data_folder) async fn move_stopped(folder: &DataFolder) -> Result<
     }
     folder.make_ready()?;
     let pending = folder.path().join("move.ready");
+    if let Some(directory) = replacement {
+        schedule::redirect(folder, directory, key)?;
+    }
     let postgres = if pending.try_exists()? {
         None
     } else {
         Some(OwnPostgres::start(folder).await?)
     };
-    let result = schedule::make(folder, Kind::Move, &alone).await;
+    let result = schedule::make(folder, Kind::Move, &alone, Some(key)).await;
     if let Some(pg) = postgres {
         pg.stop().await;
     }
@@ -97,21 +116,59 @@ pub(in crate::data_folder) async fn move_stopped(folder: &DataFolder) -> Result<
     Ok(file)
 }
 
-pub fn desktop_restore(
+pub async fn desktop_restore(
     path: PathBuf,
     bin: PathBuf,
-    file: &Path,
-    key: &str,
+    file: PathBuf,
+    key: zeroize::Zeroizing<String>,
     moving: bool,
 ) -> Result<(), Failure> {
     let folder = DataFolder::desktop(path, bin);
-    let _taken = folder.take()?;
+    let taken = folder.take()?;
     {
         let _alone = folder.work_alone()?;
         folder.make_ready()?;
+        // Choosing On this computer starts PostgreSQL even if the person then goes
+        // Back. Inspect the database under both locks. Never infer emptiness from
+        // the absence of a signed-in Account in the Desktop profile.
+        if moving {
+            if is_retired(folder.path())
+                || folder.restore().try_exists()?
+                || folder.path().join(KEY).try_exists()?
+                || folder.files().read_dir()?.next().is_some()
+                || folder.backups().read_dir()?.next().is_some()
+                || folder.path().join("backup.json").try_exists()?
+            {
+                return Err("The destination already holds a Server.".into());
+            }
+            if folder.postgres().try_exists()? {
+                let pg = OwnPostgres::start(&folder).await?;
+                let empty = no_accounts(&folder).await;
+                pg.stop().await;
+                if !empty? {
+                    return Err("The destination already holds Accounts.".into());
+                }
+            } else if folder.secrets().try_exists()? {
+                return Err("The destination already holds Server secrets.".into());
+            }
+        }
     }
-    prepare_file(&folder, file, key, moving, true)?;
-    Ok(())
+    tokio::task::spawn_blocking(move || {
+        let _taken = taken;
+        prepare_file(&folder, &file, &key, moving, true)?;
+        Ok(())
+    })
+    .await?
+}
+
+async fn no_accounts(folder: &DataFolder) -> Result<bool, Failure> {
+    use sqlx::{Connection, PgConnection};
+    let mut db = PgConnection::connect(&crate::data_folder::postgres::url(folder)).await?;
+    let empty = sqlx::query_scalar(r#"SELECT NOT EXISTS (SELECT 1 FROM public."user")"#)
+        .fetch_one(&mut db)
+        .await?;
+    db.close().await?;
+    Ok(empty)
 }
 
 pub(in crate::data_folder) fn prepare_file(
@@ -126,8 +183,8 @@ pub(in crate::data_folder) fn prepare_file(
     }
     let purpose = if moving {
         if folder.restore().try_exists()?
-            || folder.secrets().try_exists()?
-            || folder.postgres().try_exists()?
+            || (!folder.is_desktop()
+                && (folder.secrets().try_exists()? || folder.postgres().try_exists()?))
             || folder.path().join(KEY).try_exists()?
             || is_retired(folder.path())
         {
@@ -185,14 +242,15 @@ pub(super) fn install_identity(
                 &folder.unfinished(),
                 key.serialized_der(),
             )?;
-            for name in ["move.ready", "moved"] {
+            for name in ["move.ready", "move.digest", "moved"] {
                 let path = folder.path().join(name);
                 if path.try_exists()? {
                     fs::remove_file(path)?;
                 }
             }
         }
-        Purpose::Move | Purpose::Update => {
+        Purpose::Update => {} // A rollback must never reinstall compromised secrets.
+        Purpose::Move => {
             for name in [SECRETS, KEY] {
                 if let Some(expected) = about.contents.get(name) {
                     let bytes = fs::read(parts.join(name))?;

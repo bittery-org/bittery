@@ -1,5 +1,5 @@
 import { useI18n } from "@bittery/i18n/react";
-import { Button, Field, Input, Switch } from "@bittery/ui";
+import { Button, Switch } from "@bittery/ui";
 import { useState } from "react";
 import {
 	OutsideForm,
@@ -10,10 +10,7 @@ import {
 } from "./outside-page";
 import { useAttempt } from "./use-attempt";
 
-export type RestoreBackup = (
-	key: string,
-	moving: boolean,
-) => Promise<string | null>;
+export type RestoreBackup = (moving: boolean) => Promise<string | null>;
 
 export function RestoreServer({
 	restore,
@@ -24,18 +21,15 @@ export function RestoreServer({
 }) {
 	const { m } = useI18n();
 	const [moving, setMoving] = useState(false);
-	const [key, setKey] = useState("");
 	const [failed, setFailed] = useState(false);
 	const attempt = useAttempt();
 	const choose = () =>
 		attempt.run(async () => {
 			setFailed(false);
 			try {
-				await restore(key, moving);
+				await restore(moving);
 			} catch {
 				setFailed(true);
-			} finally {
-				setKey("");
 			}
 		});
 	return (
@@ -44,19 +38,11 @@ export function RestoreServer({
 				{moving ? m.backup_take_move() : m.backup_recover()}
 			</PageHead>
 			<OutsideForm testId="restore-backup" onSubmit={choose}>
-				<Field
-					label={m.backup_key()}
-					error={failed ? m.backup_restore_failed() : undefined}
-					isTall
-				>
-					<Input
-						type="password"
-						autoComplete="off"
-						disabled={attempt.isRunning}
-						value={key}
-						onValueChange={setKey}
-					/>
-				</Field>
+				{failed && (
+					<p role="alert" className="text-danger-ink">
+						{m.backup_restore_failed()}
+					</p>
+				)}
 				<div className="flex items-center justify-between gap-4">
 					{m.backup_use_move()}
 					<Switch
@@ -70,7 +56,6 @@ export function RestoreServer({
 					type="submit"
 					variant="main"
 					size="wide"
-					disabled={!key.trim()}
 					busy={attempt.isRunning && m.desktop_setup_busy()}
 				>
 					{m.backup_choose_file()}

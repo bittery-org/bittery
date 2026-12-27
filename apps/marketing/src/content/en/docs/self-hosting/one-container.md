@@ -190,20 +190,20 @@ Only changes that reached the Server are included. Back up external databases, S
 
 ### Restore after loss or suspected compromise
 
-On a new computer, choose **Restore a Server backup** in Desktop. Leave planned move off, enter the paper key and choose the file. The same file works in one container. Replace the filename and volume name as needed.
+On a new computer, choose **Restore a Server backup** in Desktop. Leave planned move off, choose the file and enter the paper key in the system dialog. The same file works in one container. Replace the filename and volume name as needed.
 
 ```bash
 docker run --rm -it -v recovered:/data -v /mnt/usb/bittery:/backup:ro \
   ghcr.io/bittery-org/bittery:latest restore /backup/FILE.bittery
 ```
 
-Start the container with `-v recovered:/data`. To replace a running Server instead, use `docker exec -it bittery bittery restore /backup/FILE.bittery`. This replaces its data. Later changes on the Server are lost. A wrong key, incomplete file or damaged archive stops the restore. Use a known good file from before a compromise. Remove `JWT_SECRET` and `BITTERY_DOOR_KEY` overrides first. Keep external storage settings consistent with the backup.
+Start the container with `-v recovered:/data`. To replace a running Server instead, use `docker exec -it bittery bittery restore /backup/FILE.bittery`. This replaces its data. Later changes on the Server are lost. A wrong key, incomplete file or damaged archive stops the restore. If the database import fails after verification, the Server stays stopped. Correct the problem, for example by making space, and restart the container or choose Restore again in Desktop. The verified file is already staged. Use a known good file from before a compromise. Remove `JWT_SECRET` and `BITTERY_DOOR_KEY` overrides first. Keep external storage settings consistent with the backup.
 
 Bittery replaces the direct HTTPS key and Server secrets, signs out every device and ends share links, pending invitations and verification codes. Replace a compromised proxy key at the proxy. Recheck members, older credentials and recovery keys before allowing access. Verify a fresh code from `docker exec bittery bittery address`, pair every device explicitly and sign in again. Stop using old addresses and set up automatic backups again with a new paper key.
 
 ### Move a trusted Server
 
-1. Sync every device and resolve pending and unsaved changes. Check that you have the right backup key. Choose **Move Server** in Desktop. For one container with its own database, storage and secrets, stop the original and run the same image with its data and backup mounts.
+1. Sync every device and resolve pending and unsaved changes. Check every Account outside Travel mode. Have the paper key ready. Choose **Move Server** in Desktop and enter the key in the system dialog. For one container with its own database, storage and secrets, stop the original and run the same image with its data and backup mounts.
 
    ```bash
    docker stop bittery
@@ -211,14 +211,14 @@ Bittery replaces the direct HTTPS key and Server secrets, signs out every device
      ghcr.io/bittery-org/bittery:latest move
    ```
 
-2. Keep the old Server off. If interrupted, reconnect the drive and repeat the move command or reopen Desktop. Transfer the final `bittery-move-….bittery` file once. On the new computer, choose **Planned move** when restoring, or use a new empty volume and a writable backup mount.
+2. Keep the old Server off. If interrupted, reconnect the drive and repeat the move command or reopen Desktop. If the drive is lost or full after retirement, choose a replacement folder in Desktop or mount another directory as `/backup` and use `move --to /backup`. Only do this if the original transfer never reached a new Server. Destroy any earlier copy. Transfer the final `bittery-move-….bittery` file once. On the new computer, choose **Planned move** when restoring, or use a new empty volume and a writable backup mount.
 
    ```bash
    docker run --rm -it -v new-server:/data -v /mnt/usb/bittery:/backup \
      ghcr.io/bittery-org/bittery:latest restore /backup/FILE.bittery --move
    ```
 
-3. Start with `-v new-server:/data`. The final file keeps the direct HTTPS key, door secret and Sessions. The original Server refuses to restart. The move file is marked `.used`. Don’t duplicate it. No offline file can prevent an owner from running a copy elsewhere. Remove it securely after checking the new Server.
+3. Start with `-v new-server:/data`. The final file keeps the direct HTTPS key, door secret and Sessions. The original Server refuses to restart. Its local Accounts stay locked, including in the browser Extension. Keep the saved data while you verify the new address. The move file is marked `.used`. Don’t duplicate it. No offline file can prevent an owner from running a copy elsewhere. Remove it securely after checking the new Server.
 4. Share the new address from the trusted terminal privately. A saved key cannot tell a phone that the address changed. On each device, including any that missed the move, check the address and pairing code against that terminal. If the key unexpectedly differs, stop. A proxy keeps its own key. Set up backups again on the new computer.
 
 ## Update

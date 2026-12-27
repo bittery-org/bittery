@@ -51,7 +51,8 @@ We never probe the network to learn a key. Web requires browser trust independen
 ## Saving the Server and moving it
 
 The private update folders above stay inside the locked data directory. Every portable file uses
-age authenticated streaming encryption. Setup generates an independent X25519 identity, asks the
+age authenticated streaming encryption. Setup generates an independent hybrid age identity using
+the library's current default recipient type (ML-KEM-768 and X25519), asks the
 person to confirm the paper copy and keeps the public recipient and a separate HMAC authentication key in the Server folder.
 Neither can decrypt the file. The MAC prevents someone who knows only the public recipient from supplying SQL.
 Like direct HTTPS, the portable archive format lives in the Rust Server shared by both hosts.
@@ -59,13 +60,24 @@ No client implements it or changes how an Account or Vault is encrypted.
 Neither a web administrator nor a cloud folder gets to choose a recipient or a Server path.
 The operator chooses an existing directory at the terminal or in the native Desktop picker.
 The Server checks a completed file before publication and keeps three scheduled copies.
+Desktop takes the paper key only through a native secure input. Setup and the final move verify the
+file with that key. Daily runs check the saved protection settings against the proof from setup.
+The chosen drive is held open during a write. The last running Server records whether it used
+external data or secrets, so an offline command cannot accidentally claim coverage by omitting settings.
+A private rollback keeps the current Server identity and secrets. A daily check ignores changes
+to transient authentication rows when comparing dumps. The archived database stays complete.
 
 Normal recovery assumes the computer may be lost. It replaces the door, file signing secret and
 direct HTTPS key, ends Sessions and outstanding grants, and requires explicit pairing and sign-in.
 No backup contains a proxy key. Environment secrets and external storage remain the operator's work.
 
 A planned move is different. After Sync the old Server stops. Holding both folder locks, Bittery
-makes a final snapshot with the direct HTTPS key and retires the source before releasing the file.
+makes a final snapshot with the direct HTTPS key, saves its verified digest and retires the source
+before releasing the file. A retired Desktop keeps its local Accounts and blocks access to them
+until an explicitly verified address change or deliberate recovery. No address is trusted by a move.
+An interrupted or failed portable restore stays staged and prevents service until it succeeds.
+If a drive fails after retirement, the operator can explicitly redirect the same verified file
+to another drive after ruling out an earlier transfer.
 Only explicit move mode accepts this handoff. Its recipient must keep the old Server off and transfer
 once. An offline file cannot prevent its owner from copying it. The new address still needs a trusted
 channel and the existing verification in ADR 0018.
