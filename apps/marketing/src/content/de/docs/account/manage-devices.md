@@ -39,7 +39,7 @@ Melde alle Geräte ab, auf die andere Zugriff haben könnten. [Ändere sofort de
 
 ## Gültigkeit und Entsperren
 
-Eine Sitzung gilt in der Web-App 24 Stunden, in der Browser-Erweiterung 7 Tage und in den Apps für Desktop und Telefon 30 Tage. Bei Nutzung erneuert die App die Sitzung nach der halben Zeit. Jeder Browser-Tab hat eine eigene Sitzung. Auf dem Server liegt nur ein Prüfwert des Sitzungstokens. Läuft eine Sitzung ab, kannst du dich auf einem bekannten Gerät mit dem Master-Passwort erneut anmelden.
+Eine Sitzung gilt in der Web-App 24 Stunden und in den Apps für Desktop und Telefon 30 Tage. Bei Nutzung erneuert die App die Sitzung nach der halben Zeit. Jeder Tab der Web-App hat eine eigene Sitzung. Die Browser-Erweiterung verwendet die Desktop-App auf diesem Computer. Auf dem Server liegt nur ein Prüfwert des Sitzungstokens. Läuft eine Sitzung ab, kannst du dich auf einem bekannten Gerät mit dem Master-Passwort erneut anmelden.
 
 Der **Master Unlock Key** liegt im Klartext nur im Arbeitsspeicher. Wenn dein Gerät es unterstützt, kannst du Bittery zum Beispiel mit deinem Fingerabdruck oder über Windows Hello mit deiner PIN entsperren.
 

@@ -8,7 +8,6 @@
 	],
 	"exports": {
 		".": "./src/index.ts",
-		"./for-extension": "./src/for-extension.ts",
 		"./keep-current": "./src/start/keep-current.ts",
 		"./shared-link": "./src/shared-link/index.ts",
 		"./testing": "./src/testing/open-account.tsx"

@@ -59,7 +59,6 @@ export const ROOT_ALLOWLIST = Object.freeze([
 	"RotationResult",
 	"RemoveTeamMemberResponse",
 	"RefreshSessionResponse",
-	"CreateExtensionSessionRequest",
 	"StartLoginRequest",
 	"StageRequest",
 	"SyncChangesResponse",

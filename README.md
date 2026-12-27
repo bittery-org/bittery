@@ -14,7 +14,7 @@
 
 - **True zero-knowledge** — Your master password and Secret Key never leave your device. The server only stores encrypted data.
 - **Two-key protection** — Your master password plus a unique Secret Key. Guessing one isn't enough.
-- **Everywhere you are** — Web, desktop (macOS, Windows, Linux), and an extension for Chrome, Edge and Brave. Native apps for Android and iOS are in this repository and not released yet. Syncs across every device in seconds.
+- **Everywhere you are** — Web, desktop (macOS, Windows, Linux), and a [browser extension](apps/extension/README.md) for Chrome, Edge and Brave that requires Desktop on the same computer. Native apps for Android and iOS are in this repository and not released yet. Syncs across every device in seconds.
 - **Share safely** — Encrypted vault sharing for families and teams, plus expiring secure links.
 - **Your own server** — [Host it yourself](https://bittery.com/docs/self-hosting/overview) with Docker. Every feature is included, without a subscription.
 - **Transparent by design** — Source code is public. Anyone can verify how encryption works — or run their own instance.
@@ -86,7 +86,7 @@ Every client runs on one shared Rust core, `packages/client-runtime`. It signs i
 | Web | React, TanStack Router, Vite |
 | Server | Rust, Axum |
 | Desktop | Tauri 2 |
-| Extension | Chrome Manifest V3 |
+| Extension | Chrome Manifest V3, native messaging to Desktop |
 | Android | Kotlin, Jetpack Compose |
 | iOS | Swift, SwiftUI |
 

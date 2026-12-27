@@ -10,7 +10,7 @@ Wer nur deine Domain kennt, kommt nicht bis zur Anmeldung. Dazu braucht man die 
 https://bittery.example.com/open#k7qm-x2pd-9rtw-h4vz-c3nb
 ```
 
-Öffne deine eigene Adresse einmal im Browser. Er merkt sich den Zugang in einem Cookie. Die Desktop-App, die Browser-Erweiterung und die Apps auf dem Telefon brauchen ebenfalls die ganze Adresse. Die Erweiterung kann sie von der Desktop-App übernehmen.
+Öffne deine eigene Adresse einmal im Browser. Er merkt sich den Zugang in einem Cookie. Die Desktop-App und die Apps auf dem Telefon brauchen ebenfalls die ganze Adresse. Verbinde die Browser-Erweiterung mit der Desktop-App auf demselben Computer. Nur die Desktop-App muss dem Server vertrauen.
 
 ## Adresse finden und weitergeben
 

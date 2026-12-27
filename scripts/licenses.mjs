@@ -35,7 +35,7 @@ const PROGRAMS = {
 		also: [WEBSITES],
 	},
 	web: { texts: [GPL, ...FONTS, WASM], npm: "web" },
-	extension: { texts: [GPL, ...FONTS, WASM], npm: "extension" },
+	extension: { texts: [GPL, ...FONTS], npm: "extension" },
 	desktop: {
 		texts: [GPL, ...FONTS],
 		cargo: "apps/desktop/src-tauri",

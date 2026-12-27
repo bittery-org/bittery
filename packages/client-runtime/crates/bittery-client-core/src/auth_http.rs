@@ -150,7 +150,6 @@ pub enum ClientPlatform {
     Web,
     Desktop,
     Mobile,
-    Extension,
 }
 
 impl ClientPlatform {
@@ -159,7 +158,6 @@ impl ClientPlatform {
             Self::Web => "web",
             Self::Desktop => "desktop",
             Self::Mobile => "mobile",
-            Self::Extension => "extension",
         }
     }
 }

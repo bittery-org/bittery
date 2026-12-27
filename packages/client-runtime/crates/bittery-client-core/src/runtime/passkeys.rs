@@ -244,14 +244,27 @@ impl Runtime {
         asked: NewPasskey,
         cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
+        let verified = self
+            .is_verified(session, asked.master_password.as_ref())
+            .await?;
+        self.create_verified_passkey(account_id, asked, verified, cancellation, |_| true)
+            .await
+    }
+
+    pub(super) async fn create_verified_passkey(
+        &self,
+        account_id: AccountId,
+        asked: NewPasskey,
+        is_verified: bool,
+        cancellation: RequestCancellation,
+        can_see: impl Fn(&AccountId) -> bool,
+    ) -> Result<RuntimeResponse, RuntimeError> {
         let party = party_of(&asked.origin, asked.rp_id.as_deref())?;
         let client_data = ClientDataOf::core(true, &asked.challenge, &party.origin)?;
         let user_id = user_of(&asked)?;
-        if self.knows_one_of(&party, &asked.excluded)? {
+        if self.knows_one_of_in(&party, &asked.excluded, can_see)? {
             return Ok(RuntimeResponse::PasskeyExists);
         }
-        let password = asked.master_password.as_ref();
-        let is_verified = self.is_verified(session, password).await?;
         let making = Making {
             party: &party,
             user_id: &user_id,
@@ -263,17 +276,27 @@ impl Runtime {
     }
 
     /// Whether one of the passkeys that the website knows is here.
+    #[cfg(feature = "mobile")]
     pub(super) fn knows_one_of(
         &self,
         party: &RelyingParty,
         excluded: &[String],
+    ) -> Result<bool, RuntimeError> {
+        self.knows_one_of_in(party, excluded, |_| true)
+    }
+
+    fn knows_one_of_in(
+        &self,
+        party: &RelyingParty,
+        excluded: &[String],
+        can_see: impl Fn(&AccountId) -> bool,
     ) -> Result<bool, RuntimeError> {
         if excluded.is_empty() {
             return Ok(false);
         }
         let known = self.find_passkeys(&party.origin, Some(&party.id), excluded);
         Ok(
-            matches!(known.outcome?, RuntimeResponse::PasskeyChoices { choices } if !choices.is_empty()),
+            matches!(known.outcome?, RuntimeResponse::PasskeyChoices { choices } if choices.iter().any(|choice| can_see(&choice.account_id))),
         )
     }
 

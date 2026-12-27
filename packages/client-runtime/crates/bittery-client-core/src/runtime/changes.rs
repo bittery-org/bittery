@@ -106,6 +106,8 @@ impl Runtime {
         let session = self.session(account_id)?;
         let now = super::create::rfc3339(self.clock.now_ms()?)?;
         let work = self.change_account(&session.scope, |state| {
+            // Another change can hold the Replica writer while this one is cancelled.
+            require_not_cancelled(cancellation, "caller cancelled before durable acceptance")?;
             let (operation, value) = prepare(state, &session, &now)?;
             let operation_id = operation.operation_id.clone();
             state.accept(operation)?;

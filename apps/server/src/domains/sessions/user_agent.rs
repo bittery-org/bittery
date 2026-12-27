@@ -164,7 +164,6 @@ pub(super) fn detect_platform(ua: &str, app_platform: Option<&str>) -> String {
         Some("desktop") => return "desktop".to_string(),
         Some("ios") => return "ios".to_string(),
         Some("android") => return "android".to_string(),
-        Some("extension") => return "extension".to_string(),
         _ => {}
     }
     if ua.contains("iphone") || ua.contains("ipad") || (ua.contains("ios") && ua.contains("mobile"))
@@ -190,11 +189,6 @@ pub(super) fn build_device_name(
             } else {
                 "Bittery Desktop".to_string()
             }
-        }
-        "extension" => {
-            let browser_label = browser_name.unwrap_or("Browser");
-            let os_label = os_name.map(|os| format!(" on {os}")).unwrap_or_default();
-            format!("Bittery Extension ({browser_label}{os_label})")
         }
         "ios" => {
             let os_label = os_name.unwrap_or("iOS");

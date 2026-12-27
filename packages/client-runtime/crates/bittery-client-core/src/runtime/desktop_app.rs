@@ -1,240 +1,599 @@
-//! What the desktop app and the browser extension have in common while they can reach each other
-//! (ADR 0004). The app says which of its Accounts are open. Core in the extension follows it.
+//! Browser approval lives beside the Account it covers. The Extension never opens a Session.
 use super::*;
 use crate::{
-    platform_storage::{CurrentSessionDocument, KeptSessionDocument},
-    DesktopAppAccount,
+    platform_storage::BrowserApprovalsDocument,
+    protocol::{NewPasskey, PageValue, PasskeyChoice, PasskeyPlace},
+    websites, BrowserAction, BrowserAnswer, BrowserLogin, BrowserPage, BrowserPasskey, SavePlace,
+    SecretString,
 };
-use bittery_crypto_core::AadContext;
+use sha2::{Digest, Sha256};
 
-fn sealed_as(state: &AccountState) -> AadContext {
-    AadContext {
-        vault_id: String::new(),
-        entity_id: state.incarnation.as_str().into(),
-        entity_type: "kept_session".into(),
-        version: 1,
-        user_id: state.user_id.clone(),
+pub enum PersonProof {
+    MasterPassword(SecretString),
+    Biometrics { prompt_message: String },
+}
+
+/// The Account generations for which the person has proved presence, on this connection only.
+pub struct BrowserGrant {
+    scopes: Vec<changes::AccountScope>,
+    password_checked: bool,
+}
+
+/// The approval is durable. A choice only lasts for this particular unlock.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct BrowserAccess {
+    generation: u64,
+    locked: Vec<AccountId>,
+    open: Vec<changes::AccountScope>,
+}
+
+impl BrowserAccess {
+    pub fn approved(&self) -> bool {
+        !self.open.is_empty() || !self.locked.is_empty()
+    }
+
+    pub fn locked_accounts(&self) -> &[AccountId] {
+        &self.locked
     }
 }
 
-/// In the app. Only its native part calls these.
-impl Runtime {
-    /// The whole state for the extension. An Account that is signed out here is no business of the app.
-    /// `None` when the Runtime ends: then it has no Accounts any more, but the computer still does.
-    pub fn accounts_for_extension(&self) -> Option<Vec<DesktopAppAccount>> {
-        let access = self.access();
-        if self.is_closed() {
-            return None;
-        }
-        let account = |state: Arc<AccountState>| {
-            let account = access.accounts.get(&state.account_id)?;
-            let access = account.state();
-            (access != AccountAccessState::SignedOut).then_some(())?;
-            Some(DesktopAppAccount {
-                server_url: account.identity.as_ref()?.server_url.clone(),
-                user_id: state.user_id.clone(),
-                is_open: access == AccountAccessState::Unlocked,
-            })
-        };
-        let states = self.replica.snapshots().into_iter();
-        Some(states.filter_map(account).collect())
-    }
+fn denied() -> RuntimeError {
+    RuntimeError::new(RuntimeErrorCode::AccessDenied, "Browser action unavailable")
+}
 
-    /// The person has locked the extension, and that means Bittery as a whole.
+impl Runtime {
     pub async fn lock_everything(&self) -> Result<(), RuntimeError> {
         let unlocked = self.unlocked_accounts();
         self.lock_all(&unlocked.iter().collect::<Vec<_>>()).await
     }
-}
 
-/// Who opened an Account in the extension.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum OpenedBy {
-    ThisDevice,
-    DesktopApp,
-}
-
-/// What the extension knows of the app about one Account.
-#[derive(Default)]
-pub(super) struct InDesktopApp {
-    /// See `AccountStatus::in_desktop_app`.
-    pub(super) access: Option<AccountAccessState>,
-    /// The key came from the app, so the Account closes together with it.
-    pub(super) has_opened: bool,
-    /// The person locked it here. Until the app has locked as well, its "open" means nothing.
-    pub(super) is_locked_by_hand: bool,
-    /// One request is enough for as long as it is open there. The next would fail in the same way.
-    was_asked: bool,
-}
-
-impl InDesktopApp {
-    pub(super) fn allow(&self, opened_by: OpenedBy) -> Result<(), RuntimeError> {
-        let is_allowed = match self.access {
-            Some(AccountAccessState::Unlocked) => true,
-            None => opened_by == OpenedBy::ThisDevice,
-            Some(_) => false,
+    /// The Desktop renderer can only answer the outstanding question. No profile credential or
+    /// sealed material goes through it. This proof works offline.
+    pub async fn approve_browser(
+        &self,
+        accounts: &[AccountId],
+        proof: PersonProof,
+    ) -> Result<BrowserGrant, RuntimeError> {
+        self.evaluate_inactivity().await?;
+        let first = accounts.first().ok_or_else(denied)?;
+        let sessions = accounts
+            .iter()
+            .map(|id| self.session(id))
+            .collect::<Result<Vec<_>, _>>()?;
+        let session = &sessions[0];
+        let password = matches!(proof, PersonProof::MasterPassword(_));
+        let prove = async {
+            match proof {
+                PersonProof::MasterPassword(password) => {
+                    self.require_password(session, &password).await
+                }
+                PersonProof::Biometrics { prompt_message } => {
+                    self.prove_with_biometrics(first, &prompt_message).await
+                }
+            }
         };
-        is_allowed.then_some(()).ok_or_else(|| {
-            RuntimeError::new(
-                RuntimeErrorCode::AccessDenied,
-                "the desktop app does not have the Account open",
-            )
+        session
+            .alive
+            .run(&RequestCancellation::new(), prove)
+            .await?;
+        if sessions.iter().any(|session| session.alive.is_over()) {
+            return Err(denied());
+        }
+        Ok(BrowserGrant {
+            scopes: sessions
+                .iter()
+                .map(|session| session.scope.clone())
+                .collect(),
+            password_checked: password,
         })
     }
 
-    /// Somebody has signed out here and comes back. What was asked before counts no more.
-    pub(super) fn begin_anew(&mut self) {
-        self.is_locked_by_hand = false;
-        self.was_asked = false;
-    }
-
-    pub(super) fn note_opened(&mut self, opened_by: OpenedBy, was_open: bool) {
-        self.is_locked_by_hand = false;
-        self.has_opened = match opened_by {
-            OpenedBy::ThisDevice => false,
-            OpenedBy::DesktopApp => self.has_opened || !was_open,
-        };
-    }
-
-    /// Answers whether to ask for the key.
-    fn hear(&mut self, access: Option<AccountAccessState>, is_open: bool) -> bool {
-        self.access = access;
-        if access != Some(AccountAccessState::Unlocked) {
-            self.was_asked = false;
-            self.is_locked_by_hand &= access.is_none();
-            return false;
+    /// Issued after consent and only to the same live native connection. A failed delivery leaves
+    /// at most a digest for a random credential nobody has.
+    pub async fn connect_browser(&self, grant: BrowserGrant) -> Result<SecretString, RuntimeError> {
+        let profile = SecretString::from(format!(
+            "{}{}",
+            bittery_crypto_core::generate_uuid(),
+            bittery_crypto_core::generate_uuid()
+        ));
+        let digest: [u8; 32] = Sha256::digest(profile.as_bytes()).into();
+        for scope in &grant.scopes {
+            let id = &scope.account_id;
+            let _guard = self.storage_of(id).await?;
+            let store = &self.platform_storage;
+            let mut list = store
+                .load_browser_approvals(id, &scope.incarnation)
+                .await?
+                .unwrap_or_else(|| {
+                    BrowserApprovalsDocument::new(id.clone(), scope.incarnation.clone())
+                });
+            if list.profiles.len() >= 64 || self.session(id)?.scope != *scope {
+                return Err(denied());
+            }
+            list.profiles.push(digest);
+            store.store_browser_approvals(&list).await?;
         }
-        let asks = !is_open && !self.is_locked_by_hand && !self.was_asked;
-        self.was_asked |= asks;
-        asks
+        for scope in grant.scopes {
+            if self.session(&scope.account_id)?.scope != scope {
+                return Err(denied());
+            }
+        }
+        Ok(profile)
+    }
+
+    pub async fn forget_browsers(&self) -> Result<(), RuntimeError> {
+        self.access().browser_generation += 1;
+        for state in self.replica.snapshots() {
+            let _guard = self.storage_of(&state.account_id).await?;
+            self.platform_storage
+                .remove_browser_approvals(&state.account_id, &state.incarnation)
+                .await?;
+        }
+        Ok(())
+    }
+
+    pub async fn browser_access(
+        &self,
+        profile: &SecretString,
+    ) -> Result<BrowserAccess, RuntimeError> {
+        self.ensure_open()?;
+        let digest: [u8; 32] = Sha256::digest(profile.as_bytes()).into();
+        let mut result = BrowserAccess {
+            generation: self.access().browser_generation,
+            ..Default::default()
+        };
+        for state in self.replica.snapshots() {
+            let id = &state.account_id;
+            let _guard = self.storage_of(id).await?;
+            let list = self
+                .platform_storage
+                .load_browser_approvals(id, &state.incarnation)
+                .await?;
+            if !list.is_some_and(|list| list.profiles.contains(&digest)) {
+                continue;
+            }
+            let access = self.access();
+            let Some(account) = access.accounts.get(id) else {
+                continue;
+            };
+            if account.state() == AccountAccessState::Locked {
+                result.locked.push(id.clone());
+            }
+            if let Some(session) = access
+                .session(id)
+                .filter(|s| s.scope.incarnation == state.incarnation)
+            {
+                result.open.push(session.scope.clone());
+            }
+        }
+        Ok(result)
+    }
+
+    /// Only approved, currently open Accounts can be named to a browser.
+    pub fn browser_accounts(&self, allowed: &BrowserAccess) -> Vec<crate::BrowserAccount> {
+        let access = self.access();
+        if allowed.generation != access.browser_generation {
+            return Vec::new();
+        }
+        allowed
+            .open
+            .iter()
+            .filter_map(|scope| {
+                let id = &scope.account_id;
+                if access.session(id)?.scope != *scope {
+                    return None;
+                }
+                let label = if allowed.open.len() > 1 {
+                    access
+                        .accounts
+                        .get(id)?
+                        .identity
+                        .as_ref()
+                        .map(|identity| identity.email.clone())
+                } else {
+                    None
+                };
+                Some(crate::BrowserAccount {
+                    account_id: id.clone(),
+                    label,
+                })
+            })
+            .collect()
+    }
+
+    pub fn browser_still_open(&self, allowed: &BrowserAccess, id: &AccountId) -> bool {
+        let access = self.access();
+        allowed.generation == access.browser_generation
+            && access
+                .session(id)
+                .is_some_and(|session| allowed.open.contains(&session.scope))
+    }
+
+    pub async fn browser_action(
+        &self,
+        allowed: &BrowserAccess,
+        id: AccountId,
+        page: BrowserPage,
+        action: BrowserAction,
+        proof: Option<BrowserGrant>,
+        cancel: RequestCancellation,
+    ) -> Result<BrowserAnswer, RuntimeError> {
+        if cancel.is_cancelled() || !self.browser_still_open(allowed, &id) {
+            return Err(denied());
+        }
+        if matches!(
+            action,
+            BrowserAction::Matches
+                | BrowserAction::Passkeys { .. }
+                | BrowserAction::SavePlaces { .. }
+        ) {
+            self.evaluate_inactivity().await?;
+        } else {
+            self.note_use_in_extension().await?;
+        }
+        let session = self.session(&id)?;
+        let site = websites::page(&page.origin).ok_or_else(denied)?;
+        if allowed.generation != self.access().browser_generation
+            || !allowed.open.contains(&session.scope)
+            || page.frame_id != 0
+            || page.document_id.is_empty()
+            || websites::website(&site) != page.origin
+            || cancel.is_cancelled()
+        {
+            return Err(denied());
+        }
+        let transfers = session.transfers();
+        let acting = self.act_for_page(&session, &page.origin, action, proof, &cancel);
+        // Local writes check cancellation before dispatch and after durable acceptance.
+        // Dropping one between those checks would leave Desktop unaware of its own commit.
+        let mut acting = std::pin::pin!(acting);
+        let answer = tokio::select! {
+            biased;
+            () = session.alive.over() => None,
+            () = transfers.over() => None,
+            result = &mut acting => Some(result),
+        };
+        let Some(answer) = answer else {
+            cancel.cancel();
+            let _ = acting.await;
+            return Err(denied());
+        };
+        if session.alive.is_over()
+            || transfers.is_over()
+            || cancel.is_cancelled()
+            || !self.browser_still_open(allowed, &id)
+        {
+            return Err(denied());
+        }
+        answer
+    }
+
+    async fn act_for_page(
+        &self,
+        session: &Session,
+        origin: &str,
+        action: BrowserAction,
+        proof: Option<BrowserGrant>,
+        cancel: &RequestCancellation,
+    ) -> Result<BrowserAnswer, RuntimeError> {
+        use PageValue::{OneTimeCode, Password, UserName};
+        let id = session.scope.account_id.clone();
+        let site = websites::page(origin).ok_or_else(denied)?;
+        let answer = match action {
+            BrowserAction::Matches => BrowserAnswer::Matches {
+                logins: browser_logins(session, &site),
+            },
+            BrowserAction::Fill { item_id, wanted } => {
+                if wanted.is_empty()
+                    || wanted.len() > 3
+                    || !wanted
+                        .iter()
+                        .all(|v| matches!(v, UserName | Password | OneTimeCode))
+                {
+                    return Err(denied());
+                }
+                let values = {
+                    let shown = session.shown();
+                    let item = shown
+                        .items
+                        .iter()
+                        .find(|it| it.item_id == item_id && belongs(it, &site))
+                        .ok_or_else(denied)?;
+                    logins::values_of(&shown, session, item, &wanted, self.moment()?.clock_ms)
+                };
+                let _ = self.note_item_used(id, &item_id).await;
+                BrowserAnswer::Filled { values }
+            }
+            BrowserAction::SavePlaces {
+                user_name,
+                password,
+            } => {
+                let (places, known) = save_places(session, &site, &user_name, &password)?;
+                BrowserAnswer::Places { places, known }
+            }
+            BrowserAction::Save {
+                user_name,
+                password,
+                place,
+            } => {
+                let (places, known) = save_places(session, &site, &user_name, &password)?;
+                if known || !places.contains(&place) {
+                    return Err(denied());
+                }
+                let answer = if let Some(item_id) = place.item_id {
+                    let change = create::ItemChange::browser_password(
+                        id,
+                        item_id,
+                        password,
+                        site,
+                        user_name,
+                        place.vault_id,
+                    );
+                    self.accept_item_change(change, cancel.clone()).await?
+                } else {
+                    let draft = crate::ItemDraft::Login(crate::LoginItemData {
+                        title: place.title,
+                        url: Some(origin.into()),
+                        username: Some(user_name).filter(|s| !s.is_empty()),
+                        password: Some(password.to_string()),
+                        ..Default::default()
+                    });
+                    self.accept_create_login_item(id, place.vault_id, draft, cancel.clone())
+                        .await?
+                };
+                if !matches!(answer, RuntimeResponse::Accepted { .. }) {
+                    return Err(denied());
+                }
+                BrowserAnswer::Saved
+            }
+            BrowserAction::Passkeys { question } => BrowserAnswer::Choices {
+                choices: self.browser_choices(&id, origin, &question)?,
+            },
+            BrowserAction::ChoosePasskey { question, choice } => {
+                if !self
+                    .browser_choices(&id, origin, &question)?
+                    .contains(&choice)
+                {
+                    return Err(denied());
+                }
+                let verified = proof.is_some_and(|grant| {
+                    grant.password_checked
+                        && grant.scopes.as_slice() == std::slice::from_ref(&session.scope)
+                });
+                if question.needs_verification() && !verified {
+                    return Err(denied());
+                }
+                let response = match question {
+                    BrowserPasskey::Use {
+                        challenge, rp_id, ..
+                    } => {
+                        let party = passkeys::party_of(origin, rp_id.as_deref())?;
+                        let data = passkeys::ClientDataOf::core(false, &challenge, origin)?;
+                        let which = (
+                            choice.item_id.as_deref().ok_or_else(denied)?,
+                            choice.credential_id.as_deref().ok_or_else(denied)?,
+                        );
+                        self.sign_in_with_passkey(session, id, &party, which, data, verified)
+                            .await?
+                    }
+                    BrowserPasskey::Create {
+                        challenge,
+                        rp_id,
+                        rp_name,
+                        user_id,
+                        user_name,
+                        user_display_name,
+                        excluded,
+                        ..
+                    } => {
+                        let place = match choice.item_id {
+                            Some(item_id) => PasskeyPlace::Login { item_id },
+                            None => PasskeyPlace::NewLogin {
+                                vault_id: choice.vault_id,
+                            },
+                        };
+                        let asked = NewPasskey {
+                            origin: origin.to_owned(),
+                            challenge,
+                            rp_id,
+                            rp_name,
+                            user_id,
+                            user_name,
+                            user_display_name,
+                            excluded,
+                            place,
+                            master_password: None,
+                        };
+                        self.create_verified_passkey(
+                            id.clone(),
+                            asked,
+                            verified,
+                            cancel.clone(),
+                            |candidate| candidate == &id,
+                        )
+                        .await?
+                    }
+                };
+                match response {
+                    RuntimeResponse::PasskeyCreated { created } => {
+                        BrowserAnswer::Created { created }
+                    }
+                    RuntimeResponse::PasskeyUsed { assertion } => BrowserAnswer::Used { assertion },
+                    RuntimeResponse::PasskeyExists => BrowserAnswer::Exists,
+                    _ => return Err(denied()),
+                }
+            }
+        };
+        Ok(answer)
     }
 }
 
-/// In the extension.
 impl Runtime {
-    /// Takes over what the app says, or `None` when it cannot be reached any more. Whoever unlocks one of
-    /// them has unlocked both, so this asks for the key of whatever is open there.
-    pub(super) async fn follow_desktop_app(
+    fn browser_choices(
         &self,
-        asker: &str,
-        said: Option<Vec<DesktopAppAccount>>,
-    ) -> Result<RuntimeResponse, RuntimeError> {
-        self.ensure_open()?;
-        let mut to_lock = Vec::new();
-        let mut to_ask = Vec::new();
-        let mut to_forget = Vec::new();
-        // Somebody who only starts the app or the browser again still has the Account in both.
-        let is_there = said.is_some();
+        id: &AccountId,
+        origin: &str,
+        question: &BrowserPasskey,
+    ) -> Result<Vec<PasskeyChoice>, RuntimeError> {
+        let answer = match question {
+            BrowserPasskey::Use { rp_id, allowed, .. } => {
+                self.find_passkeys(origin, rp_id.as_deref(), allowed)
+            }
+            BrowserPasskey::Create {
+                rp_id, user_name, ..
+            } => self.find_passkey_places(origin, rp_id.as_deref(), user_name),
+        };
+        let RuntimeResponse::PasskeyChoices { mut choices } = answer.outcome? else {
+            return Err(denied());
+        };
+        choices.retain(|choice| &choice.account_id == id);
+        // RP IDs may span subdomains. A website creating a Passkey must not learn which
+        // password Logins exist on a different origin, even for the same relying party.
+        if matches!(question, BrowserPasskey::Create { .. }) {
+            let session = self.session(id)?;
+            let shown = session.shown();
+            let site = websites::page(origin).ok_or_else(denied)?;
+            choices.retain(|choice| {
+                choice.item_id.as_ref().is_none_or(|item_id| {
+                    shown
+                        .items
+                        .iter()
+                        .any(|item| &item.item_id == item_id && belongs(item, &site))
+                })
+            });
+        }
+        Ok(choices)
+    }
+}
+
+fn here(site: &url::Url, address: &str) -> bool {
+    websites::is_same_server(address, site)
+        && !websites::loses_encryption(address, site)
+        && websites::page(address).is_none_or(|saved| saved.origin() == site.origin())
+}
+
+fn belongs(item: &crate::ItemProjection, site: &url::Url) -> bool {
+    let crate::PublicItemDraft::Login(login) = &item.data else {
+        return false;
+    };
+    logins::is_here(item)
+        && login
+            .url
+            .iter()
+            .chain(&login.urls)
+            .any(|address| here(site, address))
+}
+
+fn browser_logins(session: &Session, site: &url::Url) -> Vec<BrowserLogin> {
+    let shown = session.shown();
+    let mut matches = Vec::new();
+    for item in shown.items.iter().filter(|item| belongs(item, site)) {
+        let crate::PublicItemDraft::Login(login) = &item.data else {
+            continue;
+        };
+        let Some(vault) = shown
+            .vaults
+            .list
+            .iter()
+            .find(|vault| vault.vault_id == item.vault_id)
+        else {
+            continue;
+        };
+        matches.push(BrowserLogin {
+            item_id: item.item_id.clone(),
+            title: login.title.clone(),
+            user_name: login.username.clone().unwrap_or_default(),
+            vault_name: vault.name.clone(),
+            has_code: item.has_totp,
+        });
+    }
+    matches.sort_by_key(|login| std::cmp::Reverse(shown.notes.of_item(&login.item_id)));
+    matches
+}
+
+fn same_name(entered: &str, saved: Option<&str>) -> bool {
+    entered.is_empty()
+        || entered.trim().to_lowercase() == saved.unwrap_or_default().trim().to_lowercase()
+}
+
+/// Checked again on the current ciphertext under the write lock, even if an edit or Sync won the race.
+#[derive(Clone)]
+pub(super) struct LoginTarget {
+    pub site: url::Url,
+    pub user_name: String,
+    pub vault_id: String,
+}
+impl LoginTarget {
+    pub(super) fn check(
+        &self,
+        login: &crate::LoginItemData,
+        vault: &str,
+        deleted: bool,
+    ) -> Result<(), RuntimeError> {
+        if deleted
+            || self.vault_id != vault
+            || !same_name(&self.user_name, login.username.as_deref())
+            || !login
+                .url
+                .iter()
+                .chain(&login.urls)
+                .any(|address| here(&self.site, address))
         {
-            let mut access = self.access();
-            for state in self.replica.snapshots() {
-                let account = access.account(&state.account_id);
-                let server_url = account.identity.as_ref().map(|it| it.server_url.as_str());
-                let mut said = said.iter().flatten();
-                let said = said.find(|said| {
-                    said.user_id == state.user_id && Some(said.server_url.as_str()) == server_url
-                });
-                let said = said.map(|said| match said.is_open {
-                    true => AccountAccessState::Unlocked,
-                    false => AccountAccessState::Locked,
-                });
-                let is_open = account.state() == AccountAccessState::Unlocked;
-                let may_ask = account.state() != AccountAccessState::SignedOut;
-                if account.desktop_app.hear(said, is_open) && may_ask {
-                    to_ask.push(state.account_id.clone());
-                }
-                let is_over = said == Some(AccountAccessState::Locked)
-                    || (said.is_none() && account.desktop_app.has_opened);
-                if is_open && is_over {
-                    to_lock.push(state.account_id.clone());
-                }
-                if is_there && said.is_none() {
-                    to_forget.push(state.account_id.clone());
-                }
-            }
-            access.touch();
+            return Err(denied());
         }
-        let locked = self.lock_all(&to_lock.iter().collect::<Vec<_>>()).await;
-        self.publish_all();
-        // The clock of the app has counted for these, or it does from now on.
-        self.inactivity.wake.notify_waiters();
-        let mut forgotten = Ok(());
-        for account_id in &to_forget {
-            forgotten = forgotten.and(self.forget_kept_session(account_id).await);
-        }
-        locked.and(forgotten)?;
-        for account_id in self.unlocked_accounts() {
-            self.keep_session(&account_id).await;
-        }
-        let mut requests = Vec::new();
-        for account_id in &to_ask {
-            let asked = self.ask_for_unlock_key(account_id, asker, false);
-            requests.extend(asked.await.ok());
-        }
-        Ok(RuntimeResponse::UnlockKeysRequested { requests })
+        Ok(())
     }
+}
 
-    /// A browser forgets the Session at its end, and then the key from the app would open an Account that
-    /// nobody is signed in to. So as long as the app has the Account, its Session also stays here, sealed
-    /// under that key. Without it the person types the password once more, so a failure is none.
-    pub(super) async fn keep_session(&self, account_id: &AccountId) {
-        let Some(open) = self.opened(account_id) else {
-            return;
+fn save_places(
+    session: &Session,
+    site: &url::Url,
+    name: &str,
+    password: &str,
+) -> Result<(Vec<SavePlace>, bool), RuntimeError> {
+    if password.is_empty() || password.len() > 4096 || name.len() > 1024 {
+        return Err(denied());
+    }
+    let shown = session.shown();
+    let mut updates = Vec::new();
+    let mut new = Vec::new();
+    for vault in &shown.vaults.list {
+        let can_write = vault.role != crate::server_contract::VaultRole::ReadOnly
+            && vault.unconfirmed_key_id.is_none();
+        let place = SavePlace {
+            vault_id: vault.vault_id.clone(),
+            vault_name: vault.name.clone(),
+            shared: vault.members.iter().any(|m| !m.is_you),
+            item_id: None,
+            title: site.host_str().ok_or_else(denied)?.into(),
         };
-        let keep = async {
-            let _storage = self.storage_of(account_id).await?;
-            let is_in_app = {
-                let access = self.access();
-                let account = access.accounts.get(account_id);
-                account.is_some_and(|account| account.desktop_app.access.is_some())
+        for item in shown
+            .items
+            .iter()
+            .filter(|item| item.vault_id == vault.vault_id && belongs(item, site))
+        {
+            let crate::PublicItemDraft::Login(login) = &item.data else {
+                continue;
             };
-            if !is_in_app {
-                return Ok(());
+            if !same_name(name, login.username.as_deref()) {
+                continue;
             }
-            let state = self.require_snapshot(account_id)?;
-            let incarnation = &open.scope.incarnation;
-            let Some(session) = self.stored_session(account_id, incarnation).await? else {
-                return Ok(());
-            };
-            let key = &open.keys.master_unlock_key;
-            let sealed = sealed_notes::seal_as(&sealed_as(&state), key, &session)?;
-            let kept = KeptSessionDocument::new(account_id.clone(), incarnation.clone(), sealed);
-            self.platform_storage.store_kept_session(&kept).await
-        };
-        let _ = open.alive.run(&RequestCancellation::new(), keep).await;
-    }
-
-    /// The app does not have the Account any more, or it says goodbye.
-    async fn forget_kept_session(&self, account_id: &AccountId) -> Result<(), RuntimeError> {
-        let _storage = self.storage_of(account_id).await?;
-        let incarnation = self.require_snapshot(account_id)?.incarnation.clone();
-        let storage = &self.platform_storage;
-        storage.remove_kept_session(account_id, &incarnation).await
-    }
-
-    pub(super) async fn kept_session(
-        &self,
-        state: &AccountState,
-        master_unlock_key: &[u8; 32],
-    ) -> Result<Option<CurrentSessionDocument>, RuntimeError> {
-        let storage = &self.platform_storage;
-        let kept = storage.load_kept_session(&state.account_id, &state.incarnation);
-        Ok(kept.await?.and_then(|kept| {
-            sealed_notes::open_as(&sealed_as(state), master_unlock_key, &kept.sealed)
-        }))
-    }
-
-    pub(super) fn note_locked_by_hand(&self, account_id: &AccountId) {
-        if let Some(account) = self.access().accounts.get_mut(account_id) {
-            account.desktop_app.is_locked_by_hand = true;
+            if login.password.as_deref() == Some(password) {
+                return Ok((Vec::new(), true));
+            }
+            if can_write {
+                updates.push(SavePlace {
+                    item_id: Some(item.item_id.clone()),
+                    title: login.title.clone(),
+                    ..place.clone()
+                });
+            }
+        }
+        if can_write {
+            new.push(place);
         }
     }
-
-    /// Only the clock of the app counts for what is open there.
-    pub(super) fn counts_in_desktop_app(&self, account_id: &AccountId) -> bool {
-        let access = self.access();
-        let account = access.accounts.get(account_id);
-        account
-            .is_some_and(|account| account.desktop_app.access == Some(AccountAccessState::Unlocked))
-    }
+    new.sort_by_key(|place| place.shared);
+    updates.extend(new);
+    Ok((updates, false))
 }

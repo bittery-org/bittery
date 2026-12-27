@@ -1,5 +1,4 @@
 mod account_deletion;
-mod account_handover;
 mod account_setup;
 #[cfg(feature = "mobile")]
 mod answering;
@@ -96,7 +95,6 @@ mod teardown;
 mod totp_link;
 mod travel_commands;
 mod travel_policy;
-mod unlock_handover;
 mod unsaved_changes;
 #[cfg(test)]
 mod vault_count_tests;
@@ -108,7 +106,6 @@ mod without_host;
 mod worker;
 
 #[cfg(test)]
-mod account_handover_tests;
 #[cfg(test)]
 mod account_page_tests;
 #[cfg(test)]
@@ -222,7 +219,6 @@ mod test_team;
 #[cfg(test)]
 mod travel_mode_tests;
 #[cfg(test)]
-mod unlock_handover_tests;
 #[cfg(test)]
 mod vault_look_tests;
 #[cfg(test)]
@@ -234,13 +230,13 @@ mod versions_tests;
 #[cfg(test)]
 mod worker_tests;
 
-pub use account_handover::{HandedAccounts, PersonProof};
 pub use attachment::{
     FileSource, FileTarget, ObjectDownload, ObjectStorage, ObjectUpload, ObjectUploadOutcome,
     RequestFile, TransferFailed,
 };
 pub use biometric::{BiometricPort, BiometricPromptResult};
 pub use create_share::open_shared_item;
+pub use desktop_app::{BrowserAccess, BrowserGrant, PersonProof};
 pub use local_data::{LocalDatabases, Turn};
 pub use session::ObservationHandle;
 
@@ -536,19 +532,7 @@ impl Runtime {
             | Request::SetMasterPasswordReentryPeriod { .. }) => {
                 self.request_biometric(request, cancelled()).await
             }
-            Request::FollowDesktopApp { asker, accounts } => {
-                self.follow_desktop_app(&asker, accounts).await
-            }
-            Request::RequestUnlockKey { account_id, asker } => {
-                self.request_unlock_key(&account_id, &asker).await
-            }
-            Request::UnlockWithKey { answer } => self.unlock_with_key(answer, cancellation).await,
-            Request::RequestAccounts { asker, user_agent } => {
-                self.request_accounts(asker, user_agent)
-            }
-            Request::TakeAccounts { answer } => self.take_accounts(answer).await,
             Request::Lock { account_id } => {
-                self.note_locked_by_hand(&account_id);
                 let access = self.lock(&account_id).await;
                 access.map(|access| RuntimeResponse::AccessChanged { account_id, access })
             }

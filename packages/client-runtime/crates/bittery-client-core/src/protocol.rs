@@ -38,12 +38,12 @@ mod shown_forms;
 mod suggestions;
 mod team_admin;
 mod team_page;
-mod unlock_handover;
 #[cfg(feature = "mobile")]
 pub use app_logins::{AppOfLogin, PhoneApp};
 pub use current_user::{CurrentUserData, EmergencyKit};
 pub use desktop_app::{
-    AccountsRequest, AppColors, DesktopAppAccount, FromDesktopApp, SealedAccounts, ToDesktopApp,
+    AppColors, BrowserAccount, BrowserAction, BrowserAnswer, BrowserLogin, BrowserPage,
+    BrowserPasskey, FromDesktopApp, SavePlace, ToDesktopApp,
 };
 pub use device_sessions::DeviceSession;
 pub use form_draft::{DraftPlace, FormDraft};
@@ -84,7 +84,6 @@ pub use team_page::{
     TeamPageData, TeamPageDetails, TeamPageInvitation, TeamPageLockedAccount, TeamPageMember,
     TeamPageProblem, TeamPageUser,
 };
-pub use unlock_handover::{SealedUnlockKey, UnlockKeyRequest};
 
 macro_rules! string_id {
     ($name:ident) => {
@@ -500,36 +499,6 @@ pub enum RuntimeRequest {
     BiometricUnlockAccounts {
         account_ids: Vec<AccountId>,
         prompt_message: String,
-    },
-    /// In the browser extension: what the desktop app says about its Accounts, always all of it. `None`
-    /// means that it cannot be reached any more. The answer is `UnlockKeysRequested` for what is open
-    /// there and may open here by itself. `asker` is what the app verifies this program as.
-    FollowDesktopApp {
-        asker: String,
-        accounts: Option<Vec<DesktopAppAccount>>,
-    },
-    /// The same for one Account after a click of the person. What the app answers goes into
-    /// `UnlockWithKey` within 30 seconds.
-    RequestUnlockKey {
-        account_id: AccountId,
-        asker: String,
-    },
-    /// Answers `AccessChanged`. `AccessDenied` means that the answer opens nothing, and
-    /// `AuthenticationRequired` that this Device needs the password.
-    UnlockWithKey {
-        answer: SealedUnlockKey,
-    },
-    /// In a browser extension without an Account, after a click of the person: asks the desktop app for
-    /// its Accounts. The answer is `AccountsRequested`, and what the app answers goes into
-    /// `TakeAccounts` within 90 seconds.
-    RequestAccounts {
-        asker: String,
-        user_agent: String,
-    },
-    /// Answers `AccountsTaken` with those that were not here yet. `AccessDenied` means that nothing was
-    /// stored.
-    TakeAccounts {
-        answer: SealedAccounts,
     },
     SetMasterPasswordReentryPeriod {
         #[serde(with = "decimal_i64")]
@@ -1298,14 +1267,9 @@ impl RuntimeRequest {
             | Self::QuickUnlockAccounts { .. }
             | Self::BiometricAvailability { .. }
             | Self::BiometricUnlockAccounts { .. }
-            | Self::FollowDesktopApp { .. }
-            | Self::UnlockWithKey { .. }
-            | Self::RequestAccounts { .. }
-            | Self::TakeAccounts { .. }
             | Self::SetMasterPasswordReentryPeriod { .. } => None,
             Self::SetBiometricEnabled { account_id, .. }
-            | Self::BiometricUnlock { account_id, .. }
-            | Self::RequestUnlockKey { account_id, .. } => Some(account_id),
+            | Self::BiometricUnlock { account_id, .. } => Some(account_id),
             Self::QuickUnlock { account_id, .. } => Some(account_id),
             Self::Lock { account_id } | Self::SignOut { account_id } => Some(account_id),
             Self::RemoveAccount { account_id } => Some(account_id),
@@ -2515,16 +2479,6 @@ pub enum RuntimeResponse {
     BiometricUnlock {
         accounts: Vec<BiometricAccountUnlock>,
     },
-    /// The host passes these on to the desktop app.
-    UnlockKeysRequested {
-        requests: Vec<UnlockKeyRequest>,
-    },
-    AccountsRequested {
-        request: AccountsRequest,
-    },
-    AccountsTaken {
-        account_ids: Vec<AccountId>,
-    },
     MasterPasswordReentryPeriod {
         #[serde(with = "decimal_i64")]
         #[cfg_attr(
@@ -3638,10 +3592,6 @@ pub struct AccountStatus {
     /// them comes at all.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub offline: Option<OfflineStatus>,
-    /// Set in the browser extension while the desktop app has this Account and can be reached. Then the
-    /// app decides whether it is open, and nobody types a master password here.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub in_desktop_app: Option<AccountAccessState>,
     /// The person has turned the icons of websites off on this Device, so the host asks the Server for none.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hides_website_icons: bool,

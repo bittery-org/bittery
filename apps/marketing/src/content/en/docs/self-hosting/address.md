@@ -10,7 +10,7 @@ Someone who knows only your domain can’t reach the sign-in page. They need the
 https://bittery.example.com/open#k7qm-x2pd-9rtw-h4vz-c3nb
 ```
 
-Open your own address once in a browser. The browser remembers it with a cookie. The desktop app, browser extension, and mobile apps also need the full address. The extension can get it from the desktop app.
+Open your own address once in a browser. The browser remembers it with a cookie. The desktop and mobile apps also need the full address. Connect the browser extension to Desktop on the same computer. Only Desktop needs to trust the Server.
 
 ## Find and share the address
 

@@ -1,6 +1,5 @@
 //! The connection to the browser extension (ADR 0004). The browser starts the native host, which meets
-//! the app at `endpoint`. The app then says which Accounts are open, and hands the key of an open one
-//! over as Core has sealed it.
+//! the app at a private endpoint. Desktop alone owns the Accounts and answers approved actions.
 //!
 //! While it is switched off, no browser has an entry and nothing listens.
 
@@ -18,15 +17,13 @@ mod question;
 
 use crate::tauri_api::{AnswerBrowserArgs, BrowserLink, BrowserQuestion, BrowserRefusal};
 use bittery_client_core::{
-    AccountAccessState, AccountId, AccountsRequest, AppColors, BiometricFailure, BiometricHardware,
-    DesktopAppAccount, HandedAccounts, ObservationHandle, ObservationRequest, ObservationSink,
-    PersonProof, RequestCancellation, Runtime, RuntimeErrorCode, RuntimeProjection, RuntimeRequest,
-    RuntimeResponse,
+    AccountAccessState, AccountId, AppColors, BiometricFailure, BiometricHardware, BrowserGrant,
+    ObservationHandle, ObservationRequest, ObservationSink, PersonProof, RequestCancellation,
+    Runtime, RuntimeErrorCode, RuntimeProjection, RuntimeRequest, RuntimeResponse,
 };
 use link::State;
 use question::{Questions, Refused, What};
 use std::{
-    future::Future,
     io,
     path::PathBuf,
     sync::{Arc, Mutex},
@@ -50,62 +47,60 @@ pub(crate) struct Browsers<R: tauri::Runtime> {
     app: AppHandle<R>,
     core: Arc<Runtime>,
     state: watch::Sender<State>,
-    locked: Arc<Locked>,
     /// What the prompt of the system says, in the language of the page.
     prompt_message: Mutex<Option<String>>,
     /// The person sees one question at a time.
     asking: tokio::sync::Mutex<()>,
-    /// Which browser wants the Accounts.
+    /// One browser approval or WebAuthn verification at a time.
     questions: Questions,
     listening: Mutex<Option<JoinHandle<()>>>,
     _observation: Arc<ObservationHandle>,
 }
 
-/// The Accounts that wait for an unlock, from the last thing the Runtime said.
-#[derive(Default)]
-struct Locked {
-    accounts: Mutex<Vec<AccountId>>,
-    changed: tokio::sync::Notify,
-}
-
-impl ObservationSink for Locked {
+/// Called synchronously under Core's lock. A rapid lock and unlock must still cancel older actions.
+struct AccessChanges(watch::Sender<State>);
+impl ObservationSink for AccessChanges {
     fn publish(&self, projection: RuntimeProjection) {
         let RuntimeProjection::RuntimeStatus(status) = projection else {
             return;
         };
-        let accounts = status.accounts.into_iter();
-        let locked = accounts.filter(|account| account.access == AccountAccessState::Locked);
-        let locked = locked.map(|account| account.account_id).collect();
-        *self.accounts.lock().expect("locked Accounts poisoned") = locked;
-        self.changed.notify_one();
+        let accounts: Vec<_> = status
+            .accounts
+            .into_iter()
+            .map(|account| (account.account_id, account.access))
+            .collect();
+        self.0.send_if_modified(|state| {
+            if state.accounts == accounts {
+                return false;
+            }
+            if state.accounts.iter().any(|(id, access)| {
+                *access == AccountAccessState::Unlocked
+                    && !accounts.contains(&(id.clone(), *access))
+            }) {
+                state.locks += 1;
+            }
+            state.accounts = accounts;
+            true
+        });
     }
-
     fn retract(&self) {}
 }
 
 impl<R: tauri::Runtime> Browsers<R> {
     pub(crate) fn start(app: &AppHandle<R>, core: Arc<Runtime>) -> Result<Arc<Self>, String> {
-        let locked = Arc::new(Locked::default());
+        let state = watch::Sender::default();
         let request = ObservationRequest::RuntimeStatus { account_id: None };
-        let observation = core.observe(request, locked.clone());
+        let observation = core.observe(request, Arc::new(AccessChanges(state.clone())));
         let browsers = Arc::new(Self {
             app: app.clone(),
             core,
-            state: watch::Sender::default(),
-            locked,
+            state,
             prompt_message: Mutex::default(),
             asking: tokio::sync::Mutex::default(),
             questions: Questions::default(),
             listening: Mutex::default(),
             _observation: observation.map_err(|error| error.message)?,
         });
-        // Before anybody listens: a state without its Accounts would mean that the app has none.
-        let accounts = browsers.core.accounts_for_extension();
-        let accounts = accounts.ok_or("the Runtime has ended")?;
-        browsers
-            .state
-            .send_modify(|state| state.accounts = accounts);
-        tauri::async_runtime::spawn(browsers.clone().follow_core());
         if browsers.is_on() {
             browsers.listen();
         }
@@ -131,6 +126,12 @@ impl<R: tauri::Runtime> Browsers<R> {
     pub(crate) async fn turn(self: &Arc<Self>, is_on: bool) -> io::Result<()> {
         let off = self.off()?;
         if is_on {
+            if off.exists() {
+                self.core
+                    .forget_browsers()
+                    .await
+                    .map_err(|_| io::Error::other("could not forget browser approvals"))?;
+            }
             match std::fs::remove_file(off) {
                 Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
                 _ => self.listen(),
@@ -138,7 +139,7 @@ impl<R: tauri::Runtime> Browsers<R> {
         } else {
             std::fs::write(off, [])?;
             entries::remove(&self.home()?);
-            // The extension locks what the app has opened there and keeps nothing for it.
+            // Stop every connection before deleting the approvals.
             self.state.send_modify(|state| state.is_goodbye = true);
             let listening = self.listening.lock().expect("listener poisoned").take();
             if let Some(mut listening) = listening {
@@ -146,6 +147,10 @@ impl<R: tauri::Runtime> Browsers<R> {
                     listening.abort();
                 }
             }
+            self.core
+                .forget_browsers()
+                .await
+                .map_err(|_| io::Error::other("could not forget browser approvals"))?;
         }
         Ok(())
     }
@@ -225,10 +230,18 @@ impl<R: tauri::Runtime> Browsers<R> {
                     let browsers = self.clone();
                     connections.spawn(async move {
                         let state = browsers.state.subscribe();
-                        let ask = |with_biometrics| browsers.ask_to_unlock(with_biometrics);
-                        let accounts =
-                            |browser, request| browsers.ask_for_accounts(browser, request);
-                        let _ = link::serve(stream, &browsers.core, state, ask, accounts).await;
+                        let unlock = browsers.clone();
+                        let ask = move |accounts| {
+                            let unlock = unlock.clone();
+                            async move { unlock.ask_to_unlock(accounts).await }
+                        };
+                        let asking = browsers.clone();
+                        let question = move |what| {
+                            let asking = asking.clone();
+                            async move { asking.ask_person(what).await }
+                        };
+                        let _ =
+                            link::serve(stream, browsers.core.clone(), state, ask, question).await;
                     });
                 }
                 _ => tokio::time::sleep(PAUSE).await,
@@ -239,16 +252,11 @@ impl<R: tauri::Runtime> Browsers<R> {
         Ok(())
     }
 
-    async fn follow_core(self: Arc<Self>) {
-        let sensor = || async { self.biometrics().await.map(|(hardware, _)| hardware) };
-        let accounts = || self.core.accounts_for_extension();
-        follow(&self.state, &self.locked.changed, accounts, sensor).await;
-    }
-
     /// The sensor and the locked Accounts that it opens now, if there are any.
-    async fn biometrics(&self) -> Option<(BiometricHardware, Vec<AccountId>)> {
-        let locked = self.locked.accounts.lock();
-        let account_ids = locked.expect("locked Accounts poisoned").clone();
+    async fn biometrics(
+        &self,
+        account_ids: Vec<AccountId>,
+    ) -> Option<(BiometricHardware, Vec<AccountId>)> {
         let request = RuntimeRequest::BiometricAvailability { account_ids };
         let answer = self.core.request(request, RequestCancellation::new()).await;
         let Ok(RuntimeResponse::BiometricAvailability {
@@ -263,42 +271,45 @@ impl<R: tauri::Runtime> Browsers<R> {
     }
 
     /// The window comes to the front, and the person decides there. A locked app shows its lock first.
-    async fn ask_for_accounts(
-        &self,
-        browser: Option<&'static str>,
-        request: AccountsRequest,
-    ) -> Option<HandedAccounts> {
-        let accounts = self.core.accounts_for_extension()?;
-        if accounts.is_empty() {
-            return None;
-        }
+    async fn ask_person(&self, what: What) -> Option<BrowserGrant> {
         let changed = || {
             let _ = self.app.emit(ASKS, ());
             if self.questions.shown().is_some() {
                 crate::show_window(&self.app);
             }
         };
-        self.questions
-            .ask(browser, request, changed, question::OPEN_FOR)
-            .await
+        self.questions.ask(what, changed, question::OPEN_FOR).await
     }
 
     pub(crate) fn question(&self) -> Option<BrowserQuestion> {
         self.questions.shown().map(|shown| {
-            let (browser, two_asked) = match shown.what {
-                What::Asks(browser) => (browser, false),
-                What::TwoAsked => (None, true),
+            let (browser, two_asked, passkey) = match shown.what {
+                What::Asks(browser) => (browser, false, None),
+                What::TwoAsked => (None, true, None),
+                What::Verify {
+                    account_id,
+                    origin,
+                    creating,
+                } => (
+                    None,
+                    false,
+                    Some(crate::tauri_api::BrowserVerification {
+                        account_id,
+                        origin,
+                        creating,
+                    }),
+                ),
             };
             BrowserQuestion {
                 id: shown.id,
                 browser: browser.map(Into::into),
                 two_asked,
+                passkey,
             }
         })
     }
 
-    /// The page only says yes or no, and whose password it is. It gets neither the Sessions nor what is
-    /// sealed.
+    /// The renderer answers one outstanding question and never receives the browser credential.
     pub(crate) async fn answer(&self, answer: AnswerBrowserArgs) -> Result<(), BrowserRefusal> {
         let AnswerBrowserArgs {
             id,
@@ -314,19 +325,19 @@ impl<R: tauri::Runtime> Browsers<R> {
                 return Ok(());
             }
         };
-        let account_ids: Vec<_> = account_ids.into_iter().map(AccountId::from).collect();
-        let handing = self.questions.agree(&id, |request| async move {
-            let asker = extension::EXTENSION;
-            let core = &self.core;
-            core.hand_over_accounts(asker, &request, &account_ids, proof)
-                .await
-        });
-        match handing.await {
-            Ok(None) => Ok(()),
-            Ok(Some(nobody_waits)) => {
-                self.core.take_back_accounts(nobody_waits).await;
-                Err(BrowserRefusal::Over)
+        if let Some(shown) = self.questions.shown().filter(|shown| shown.id == id) {
+            if let What::Verify { account_id, .. } = shown.what {
+                if account_ids != [account_id] || !matches!(proof, PersonProof::MasterPassword(_)) {
+                    return Err(BrowserRefusal::Cancelled);
+                }
             }
+        }
+        let account_ids: Vec<_> = account_ids.into_iter().map(AccountId::from).collect();
+        let granting = self
+            .questions
+            .agree(&id, || self.core.approve_browser(&account_ids, proof));
+        match granting.await {
+            Ok(()) => Ok(()),
             Err(Refused::Over) => Err(BrowserRefusal::Over),
             Err(Refused::TooEarly) => Err(BrowserRefusal::Cancelled),
             Err(Refused::Core(error)) => Err(match error.code {
@@ -339,23 +350,20 @@ impl<R: tauri::Runtime> Browsers<R> {
         }
     }
 
-    fn ask_to_unlock(self: &Arc<Self>, with_biometrics: bool) {
-        let browsers = self.clone();
-        tauri::async_runtime::spawn(async move {
-            let Ok(_only_one) = browsers.asking.try_lock() else {
-                return;
-            };
-            if !with_biometrics || !browsers.prompt().await {
-                crate::show_window(&browsers.app);
-            }
-        });
+    async fn ask_to_unlock(&self, accounts: Vec<AccountId>) {
+        let Ok(_only_one) = self.asking.try_lock() else {
+            return;
+        };
+        if accounts.is_empty() || !self.prompt(accounts).await {
+            crate::show_window(&self.app);
+        }
     }
 
     /// Answers whether that was enough. Somebody who takes their finger away does not want the window.
-    async fn prompt(&self) -> bool {
+    async fn prompt(&self, accounts: Vec<AccountId>) -> bool {
         let prompt_message = self.prompt_message.lock().expect("prompt poisoned").clone();
         let (Some(prompt_message), Some((_, account_ids))) =
-            (prompt_message, self.biometrics().await)
+            (prompt_message, self.biometrics(accounts).await)
         else {
             return false;
         };
@@ -369,101 +377,5 @@ impl<R: tauri::Runtime> Browsers<R> {
         };
         let is_done = |failure| matches!(failure, None | Some(BiometricFailure::Cancelled));
         accounts.iter().any(|account| is_done(account.failure))
-    }
-}
-
-/// Every browser hears of a change as soon as Core has it. The sensor may take its time, so what it can do
-/// comes after that. Ends with the Runtime.
-async fn follow<Sensor: Future<Output = Option<BiometricHardware>>>(
-    state: &watch::Sender<State>,
-    changed: &tokio::sync::Notify,
-    accounts: impl Fn() -> Option<Vec<DesktopAppAccount>>,
-    sensor: impl Fn() -> Sensor,
-) {
-    let mut heard = None;
-    while let Some(accounts) = accounts() {
-        // Core says something new for every changed Item as well.
-        let is_new = heard.as_ref() != Some(&accounts);
-        let is_locked = accounts.iter().any(|account| !account.is_open);
-        if is_new {
-            heard = Some(accounts.clone());
-            state.send_modify(|state| {
-                state.accounts = accounts;
-                state.biometrics = None;
-            });
-        }
-        let look = async {
-            if is_locked && state.borrow().biometrics.is_none() {
-                let biometrics = sensor().await;
-                if biometrics.is_some() {
-                    state.send_modify(|state| state.biometrics = biometrics);
-                }
-            }
-            std::future::pending::<()>().await;
-        };
-        tokio::select! {
-            () = changed.notified() => {}
-            () = look => {}
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn a_lock_is_told_at_once_and_what_the_sensor_says_after_it() {
-        let account = |is_open| DesktopAppAccount {
-            server_url: "https://vault.example.test".into(),
-            user_id: "user-1".into(),
-            is_open,
-        };
-        let (state, mut told) = watch::channel(State::default());
-        let changed = tokio::sync::Notify::new();
-        let is_open = std::sync::atomic::AtomicBool::new(true);
-        let accounts = || {
-            Some(vec![account(
-                is_open.load(std::sync::atomic::Ordering::SeqCst),
-            )])
-        };
-        let finger = tokio::sync::Semaphore::new(0);
-        let sensor = || async {
-            finger.acquire().await.unwrap().forget();
-            Some(BiometricHardware {
-                has_hardware: true,
-                is_enrolled: true,
-                kind: None,
-            })
-        };
-        let person = async {
-            told.changed().await.unwrap();
-            assert!(told.borrow_and_update().accounts[0].is_open);
-            is_open.store(false, std::sync::atomic::Ordering::SeqCst);
-            changed.notify_one();
-            // Nobody has answered for the sensor yet.
-            told.changed().await.unwrap();
-            assert!(!told.borrow().accounts[0].is_open);
-            assert!(told.borrow_and_update().biometrics.is_none());
-            // A change meanwhile does not wait for it either.
-            is_open.store(true, std::sync::atomic::Ordering::SeqCst);
-            changed.notify_one();
-            told.changed().await.unwrap();
-            assert!(told.borrow_and_update().accounts[0].is_open);
-            is_open.store(false, std::sync::atomic::Ordering::SeqCst);
-            changed.notify_one();
-            told.changed().await.unwrap();
-            told.borrow_and_update();
-            finger.add_permits(1);
-            told.changed().await.unwrap();
-            assert!(told.borrow().biometrics.is_some());
-        };
-        let within = tokio::time::timeout(Duration::from_secs(5), async {
-            tokio::select! {
-                () = follow(&state, &changed, accounts, sensor) => panic!("it goes on"),
-                () = person => {}
-            }
-        });
-        within.await.unwrap();
     }
 }

@@ -7,8 +7,8 @@ sell more of it.
 
 The first person who signs up on a new Server becomes its administrator. Everybody else needs an
 Invitation; there is no other way to get an Account. A client therefore never has a Server to suggest:
-Web uses the Server it was loaded from, and Desktop, the Extension and the native apps ask for the
-address first and remember it.
+Web uses the Server it was loaded from, and Desktop and the native apps ask for the
+address first and remember it. The Extension connects to Desktop on this computer and never asks for a Server address or makes its own trust decision (ADR 0004).
 
 **Consequences.** Code does not ask what kind of Server it runs on, and it keeps no switch for a
 hosted service that might return. Offering one again means deciding anew how signup, limits and

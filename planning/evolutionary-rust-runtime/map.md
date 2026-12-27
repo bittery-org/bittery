@@ -21,9 +21,9 @@ Finished tickets and older specifications are in Git under the tag `planning-arc
 | Hosting | Self-hosted only, without plans ([ADR 0016](../../docs/adr/0016-bittery-is-only-self-hosted.md)). The hosted service is still to be switched off: [135](issues/135-self-hosted-only.md). |
 | Web | Runtime and crypto share one Worker with IndexedDB. Each tab has its own Session; locking one tab locks all. |
 | Desktop | One Runtime in the Tauri process with SQLite and the OS keychain. The renderer never holds keys. |
-| Extension | Chrome 127+, because before that it cannot open its own window. One offscreen document owns the Runtime; the service worker only passes messages. Firefox and Safari are later work. |
+| Extension | Chrome 127+, because before that it cannot open its own window. The service worker binds choices to the active document and asks Desktop through native messaging. Firefox and Safari are later work. |
 | Mobile | Native apps: Kotlin with Compose, and Swift with SwiftUI. No Tauri app. |
-| Desktop and Extension | Desktop decides the lock state and hands keys to the connected Extension. The Extension keeps its own data and pending work. |
+| Desktop and Extension | Desktop owns the only Session, keys, Replica, writes and Sync. A browser profile needs approval in Desktop (ADR 0004). Both lock together. |
 | Writes to Items and Vaults | Stored locally first, then sent until the Server gives a final answer; exactly one Server effect. The Server keeps that answer until the Account is deleted. |
 | Rejected changes | Stay visible as "Not saved" until the person saves them as a new Item or discards them. |
 | Online only, never queued | Team, settings, Vault images, share links, Key rotation, and moving an Item to another Account. |
@@ -38,7 +38,7 @@ Finished tickets and older specifications are in Git under the tag `planning-arc
 | Without a connection | The master password opens a Device that has the Account already. |
 | Data leaks | Each Device asks the service itself, with five characters of a hash, and only after the person agreed. |
 | Last used | Stays on each Device; the Server learns nothing about use. |
-| List and search | The phones ask Core. Web, Desktop and Extension arrange and search by themselves, because they hold every Item anyway: with 5,000 Items one key press takes 4 ms there and 45 ms through Core. Both sides read `packages/client-runtime/item-list-cases.json` in their tests, so they show the same. Words are made of the letters of every script; where one has no spaces, a word begins at every sign. |
+| List and search | The phones ask Core. Web and Desktop arrange and search by themselves, because they hold every Item anyway: with 5,000 Items one key press takes 4 ms there and 45 ms through Core. Both sides read `packages/client-runtime/item-list-cases.json` in their tests, so they show the same. Words are made of the letters of every script; where one has no spaces, a word begins at every sign. |
 | Copied secrets | Passwords, codes, card numbers, PINs, keys and links leave the clipboard after 30 seconds, on every client and without a setting. Desktop also keeps them out of the history of the system. |
 | Choosing another kind | A new Item keeps everything somebody typed until it is saved, and the form says when some of it has no place in this kind. |
 | Passwords made lately | Core keeps the last 20 for 30 days on this Device, sealed, and every one that a login still waits for. |
@@ -55,7 +55,7 @@ Finished tickets and older specifications are in Git under the tag `planning-arc
 2. Done: review fixes and a simpler Core. The rest of [124](issues/124-simplify-core.md) can wait.
 3. Web: done, also in the new look. [136](issues/136-new-design.md) is what the maintainer still has to look at.
 4. Desktop runs on the Runtime. [73](issues/73-desktop-acceptance.md) is what a person has to try.
-5. Done: the Extension runs on the Runtime and is connected to Desktop. What is left is in 153 below.
+5. The Extension uses Desktop’s Runtime through specific browser actions. What is left is in 153 below.
 6. Clean up: [131](issues/131-one-cargo-workspace.md)
 7. The native apps read, write, fill in and use passkeys. [128](issues/128-android-app.md) and
    [129](issues/129-ios-app.md) say what is missing before somebody can install them.

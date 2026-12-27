@@ -16,7 +16,7 @@ struct Person {
     server_url: String,
     email: String,
     master_password: String,
-    secret_key: String,
+    website: String,
 }
 
 /// A finger that is always there.
@@ -91,6 +91,7 @@ fn the_app_for_the_browser_test() {
     tauri::async_runtime::block_on(async move {
         // As the store of a system it outlives the app, or the second start could open nothing of the first one.
         let folder = handle.path().app_data_dir().unwrap();
+        assert!(folder.starts_with(std::env::var("HOME").unwrap()));
         std::fs::create_dir_all(&folder).unwrap();
         let key = TestStore::new(&folder).key().unwrap();
         let runtime = crate::runtime_host::open(&handle, key).await.unwrap();
@@ -107,16 +108,38 @@ fn the_app_for_the_browser_test() {
             println!("stored: {}", titles(core, &account_id));
             account_id
         } else {
-            let signed_in = ask(RuntimeRequest::SignIn {
+            ask(RuntimeRequest::PrepareSignup).await.unwrap();
+            let signed_in = ask(RuntimeRequest::CompleteSignup {
                 server_url: person.server_url,
                 email: person.email,
-                master_password: person.master_password.clone(),
-                secret_key: person.secret_key,
+                name: "Frieda Holm".into(),
+                vault_name: "Personal".into(),
+                master_password: person.master_password.clone().into(),
+                invitation_token: None,
                 insecure_transport_confirmed: true,
             });
-            let RuntimeResponse::SignedIn { account_id, .. } = signed_in.await.unwrap() else {
+            let RuntimeResponse::SignupCompleted {
+                account_id: Some(account_id),
+            } = signed_in.await.unwrap()
+            else {
                 panic!("nobody is signed in")
             };
+            let vault_id = loop {
+                let request = ObservationRequest::Items {
+                    account_id: account_id.clone(),
+                };
+                if let Some(RuntimeProjection::Items(items)) = look_at(core, request) {
+                    if let Some(vault) = items.vaults.first() {
+                        break vault.vault_id.clone();
+                    }
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            };
+            let create = serde_json::from_value(serde_json::json!({
+                "type":"createItem","accountId":account_id,"vaultId":vault_id,
+                "draft":{"category":"login","data":{"title":"Private bank","url":person.website.clone(),"username":"frieda","password":"never-shown","customFields":[],"tags":[],"totpSecret":"GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"}}
+            })).unwrap();
+            ask(create).await.unwrap();
             ask(RuntimeRequest::SetBiometricEnabled {
                 account_id: account_id.clone(),
                 enabled: true,
@@ -143,6 +166,28 @@ fn the_app_for_the_browser_test() {
                 "off" => browsers.turn(false).await.unwrap(),
                 "on" => browsers.turn(true).await.unwrap(),
                 "look" => {}
+                "sync" => {
+                    ask(RuntimeRequest::NetworkReturned).await.unwrap();
+                }
+                "pending" => {
+                    let request = ObservationRequest::RuntimeStatus {
+                        account_id: Some(account_id.clone()),
+                    };
+                    let Some(RuntimeProjection::RuntimeStatus(status)) = look_at(core, request)
+                    else {
+                        panic!()
+                    };
+                    println!("unsent: {}", status.accounts[0].unsent_changes);
+                }
+                "waiting" | "dismissed" => {
+                    tokio::time::timeout(Duration::from_secs(8), async {
+                        while browsers.question().is_some() != (order == "waiting") {
+                            tokio::time::sleep(Duration::from_millis(20)).await;
+                        }
+                    })
+                    .await
+                    .unwrap();
+                }
                 "read" => println!("read: {}", titles(core, &account_id)),
                 "settings" => {
                     browsers.link();
@@ -154,7 +199,15 @@ fn the_app_for_the_browser_test() {
                         }
                         tokio::time::sleep(Duration::from_millis(20)).await;
                     };
-                    assert_eq!(question.browser.as_deref(), Some("Google Chrome"));
+                    if let Some(verify) = question.passkey {
+                        assert_eq!(verify.account_id, account_id.as_str());
+                        assert_eq!(verify.origin, person.website.trim_end_matches('/'));
+                    } else {
+                        assert!(matches!(
+                            question.browser.as_deref(),
+                            Some("Google Chrome" | "Chromium")
+                        ));
+                    }
                     tokio::time::sleep(question::READABLE_AFTER).await;
                     let password = (order == "yes").then(|| person.master_password.clone());
                     let answer = AnswerBrowserArgs {
@@ -167,7 +220,12 @@ fn the_app_for_the_browser_test() {
                 }
                 other => panic!("nobody knows {other}"),
             }
-            let is_open = core.accounts_for_extension().unwrap()[0].is_open;
+            let is_open = browsers
+                .state
+                .borrow()
+                .accounts
+                .iter()
+                .any(|(_, access)| *access == AccountAccessState::Unlocked);
             println!("{order}: {}", if is_open { "open" } else { "locked" });
         }
     });

@@ -49,14 +49,9 @@ test("the parts of the browser tests are all of them", () => {
 		/--shard=\$\{\{ matrix\.shard \}\}\/\$\{\{ strategy\.job-total \}\} /,
 	);
 	const extension = job("e2e", "extension-e2e-run");
-	assert.deepEqual(
-		[...extension.matchAll(/^ {10}- tests: (.+)$/gm)].map(([, tests]) => tests),
-		["test:e2e --shard=1/2", "test:e2e --shard=2/2", "test:e2e:desktop"],
-	);
-	assert.match(
-		extension,
-		/pnpm --filter extension run \$\{\{ matrix\.tests \}\}/,
-	);
+	assert.match(extension, /pnpm --filter extension run test:e2e:desktop/);
+	assert.match(extension, /libwebkit2gtk/);
+	assert.doesNotMatch(extension, /uses: .*actions\/wasm/);
 });
 
 test("main builds the Android app as people get it, because no release does", () => {

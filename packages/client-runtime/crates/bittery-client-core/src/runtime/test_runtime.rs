@@ -109,6 +109,8 @@ pub(super) struct TestDisk {
     steps: Arc<Steps>,
     rows: Arc<dyn SerializedReplicaExecutor>,
     pub(super) documents: Arc<MemoryPlatform>,
+    /// The caller goes away after the write reaches disk but before the Runtime hears back.
+    pub(super) cancel_after_commit: Mutex<Option<RequestCancellation>>,
     /// How many more writes happen before the power goes out.
     writes_left: Mutex<Option<usize>>,
     /// How many more writes work before the disk is full.
@@ -281,7 +283,16 @@ impl SerializedReplicaExecutor for TestDisk {
             self.write().await?;
         }
         self.steps.pass(Step::Local).await;
-        self.rows.invoke(request).await
+        let committing = request.contains("\"type\":\"commit\"");
+        let answer = self.rows.invoke(request).await;
+        if committing {
+            let cancel = self.cancel_after_commit.lock().unwrap().take();
+            if let Some(cancel) = cancel {
+                cancel.cancel();
+                tokio::task::yield_now().await;
+            }
+        }
+        answer
     }
 }
 
@@ -554,6 +565,7 @@ async fn installed_disk(
         steps: steps.clone(),
         rows,
         documents: MemoryPlatform::new(),
+        cancel_after_commit: Mutex::default(),
         writes_left: Mutex::new(None),
         room: Mutex::new(None),
         is_full_once: Default::default(),

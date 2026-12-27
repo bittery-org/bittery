@@ -164,17 +164,6 @@
           "description": "The person has turned the icons of websites off on this Device, so the host asks the Server for none.",
           "type": "boolean"
         },
-        "inDesktopApp": {
-          "description": "Set in the browser extension while the desktop app has this Account and can be reached. Then the\napp decides whether it is open, and nobody types a master password here.",
-          "anyOf": [
-            {
-              "$ref": "#/$defs/AccountAccessState"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "lostChanges": {
           "description": "Unsent changes that could not be read any more, until the person has seen the notice.",
           "type": "integer",
@@ -275,33 +264,6 @@
           "type": "string",
           "const": "serverClosed"
         }
-      ]
-    },
-    "AccountsRequest": {
-      "description": "Whom the Accounts are for. Nothing in it proves who asks.",
-      "type": "object",
-      "properties": {
-        "clientId": {
-          "description": "What the Server will know the extension as, and the browser that it is in.",
-          "type": "string"
-        },
-        "publicKey": {
-          "description": "The answer can only be opened with the other half of this.",
-          "type": "string"
-        },
-        "requestId": {
-          "type": "string"
-        },
-        "userAgent": {
-          "type": "string"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "requestId",
-        "publicKey",
-        "clientId",
-        "userAgent"
       ]
     },
     "Address": {
@@ -825,6 +787,459 @@
         "other"
       ]
     },
+    "BrowserAccount": {
+      "type": "object",
+      "properties": {
+        "accountId": {
+          "type": "string"
+        },
+        "label": {
+          "description": "To tell otherwise identical choices apart when several Accounts are open.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "accountId",
+        "label"
+      ]
+    },
+    "BrowserAction": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "password": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "savePlaces"
+            },
+            "userName": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "userName",
+            "password"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "password": {
+              "type": "string"
+            },
+            "place": {
+              "$ref": "#/$defs/SavePlace"
+            },
+            "type": {
+              "type": "string",
+              "const": "save"
+            },
+            "userName": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "userName",
+            "password",
+            "place"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "question": {
+              "$ref": "#/$defs/BrowserPasskey"
+            },
+            "type": {
+              "type": "string",
+              "const": "passkeys"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "question"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "choice": {
+              "$ref": "#/$defs/PasskeyChoice"
+            },
+            "question": {
+              "$ref": "#/$defs/BrowserPasskey"
+            },
+            "type": {
+              "type": "string",
+              "const": "choosePasskey"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "question",
+            "choice"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "matches"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "itemId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "fill"
+            },
+            "wanted": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/PageValue"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "itemId",
+            "wanted"
+          ]
+        }
+      ]
+    },
+    "BrowserAnswer": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "known": {
+              "type": "boolean"
+            },
+            "places": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/SavePlace"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "places"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "places",
+            "known"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "saved"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "choices": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/PasskeyChoice"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "choices"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "choices"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "created": {
+              "$ref": "#/$defs/CreatedPasskey"
+            },
+            "type": {
+              "type": "string",
+              "const": "created"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "created"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "assertion": {
+              "$ref": "#/$defs/PasskeyAssertion"
+            },
+            "type": {
+              "type": "string",
+              "const": "used"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "assertion"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "exists"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "logins": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/BrowserLogin"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "matches"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "logins"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "filled"
+            },
+            "values": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FilledValue"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "values"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "refused"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        }
+      ]
+    },
+    "BrowserLogin": {
+      "type": "object",
+      "properties": {
+        "hasCode": {
+          "type": "boolean"
+        },
+        "itemId": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "userName": {
+          "type": "string"
+        },
+        "vaultName": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "itemId",
+        "title",
+        "userName",
+        "vaultName",
+        "hasCode"
+      ]
+    },
+    "BrowserPage": {
+      "description": "Only Chrome supplies this identity. The URL beyond the origin stays in the browser.",
+      "type": "object",
+      "properties": {
+        "documentId": {
+          "type": "string"
+        },
+        "frameId": {
+          "type": "integer",
+          "maximum": 4294967295,
+          "minimum": 0
+        },
+        "origin": {
+          "type": "string"
+        },
+        "tabId": {
+          "type": "integer",
+          "maximum": 4294967295,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "tabId",
+        "frameId",
+        "documentId",
+        "origin"
+      ]
+    },
+    "BrowserPasskey": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "allowed": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "challenge": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "use"
+            },
+            "mustVerify": {
+              "type": "boolean"
+            },
+            "rpId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "challenge",
+            "rpId",
+            "mustVerify",
+            "allowed"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "challenge": {
+              "type": "string"
+            },
+            "excluded": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "kind": {
+              "type": "string",
+              "const": "create"
+            },
+            "mustVerify": {
+              "type": "boolean"
+            },
+            "rpId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "rpName": {
+              "type": "string"
+            },
+            "userDisplayName": {
+              "type": "string"
+            },
+            "userId": {
+              "type": "string"
+            },
+            "userName": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "challenge",
+            "rpId",
+            "mustVerify",
+            "rpName",
+            "userId",
+            "userName",
+            "userDisplayName",
+            "excluded"
+          ]
+        }
+      ]
+    },
     "CardScheme": {
       "description": "The two schemes that most cards belong to.",
       "type": "string",
@@ -1184,27 +1599,6 @@
         "password",
         "email",
         "url"
-      ]
-    },
-    "DesktopAppAccount": {
-      "description": "An Account of the desktop app, as the browser extension hears of it (ADR 0004). Every Device has its\nown `AccountId`, so the Server and the user say which one it is.",
-      "type": "object",
-      "properties": {
-        "isOpen": {
-          "type": "boolean"
-        },
-        "serverUrl": {
-          "type": "string"
-        },
-        "userId": {
-          "type": "string"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "serverUrl",
-        "userId",
-        "isOpen"
       ]
     },
     "DeviceSession": {
@@ -1723,31 +2117,70 @@
       ]
     },
     "FromDesktopApp": {
-      "description": "What the desktop app sends to the browser extension.",
       "oneOf": [
         {
-          "description": "Always all of it, so that nothing can get lost.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "ready"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "profile": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "approved"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "profile"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "declined"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
           "type": "object",
           "properties": {
             "accounts": {
               "type": "array",
               "items": {
-                "$ref": "#/$defs/DesktopAppAccount"
+                "$ref": "#/$defs/BrowserAccount"
               }
             },
+            "approved": {
+              "type": "boolean"
+            },
             "biometrics": {
-              "description": "Set when a finger or a face would open an Account there now.",
-              "anyOf": [
-                {
-                  "$ref": "#/$defs/BiometricHardware"
-                },
-                {
-                  "type": "null"
-                }
-              ]
+              "type": "boolean"
             },
             "colors": {
               "$ref": "#/$defs/AppColors"
+            },
+            "epoch": {
+              "type": "string"
             },
             "type": {
               "type": "string",
@@ -1757,6 +2190,8 @@
           "additionalProperties": false,
           "required": [
             "type",
+            "epoch",
+            "approved",
             "accounts",
             "colors",
             "biometrics"
@@ -1766,52 +2201,25 @@
           "type": "object",
           "properties": {
             "answer": {
-              "$ref": "#/$defs/SealedUnlockKey"
+              "$ref": "#/$defs/BrowserAnswer"
             },
-            "type": {
-              "type": "string",
-              "const": "unlockKey"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "answer"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "answer": {
-              "$ref": "#/$defs/SealedAccounts"
+            "epoch": {
+              "type": "string"
             },
-            "type": {
-              "type": "string",
-              "const": "accounts"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "answer"
-          ]
-        },
-        {
-          "description": "The person said no, or nobody has answered.",
-          "type": "object",
-          "properties": {
-            "requestId": {
+            "id": {
               "type": "string"
             },
             "type": {
               "type": "string",
-              "const": "accountsRefused"
+              "const": "answer"
             }
           },
           "additionalProperties": false,
           "required": [
             "type",
-            "requestId"
+            "id",
+            "epoch",
+            "answer"
           ]
         }
       ]
@@ -6997,114 +7405,6 @@
           ]
         },
         {
-          "description": "In the browser extension: what the desktop app says about its Accounts, always all of it. `None`\nmeans that it cannot be reached any more. The answer is `UnlockKeysRequested` for what is open\nthere and may open here by itself. `asker` is what the app verifies this program as.",
-          "type": "object",
-          "properties": {
-            "accounts": {
-              "type": [
-                "array",
-                "null"
-              ],
-              "items": {
-                "$ref": "#/$defs/DesktopAppAccount"
-              }
-            },
-            "asker": {
-              "type": "string"
-            },
-            "type": {
-              "type": "string",
-              "const": "followDesktopApp"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "asker",
-            "accounts"
-          ]
-        },
-        {
-          "description": "The same for one Account after a click of the person. What the app answers goes into\n`UnlockWithKey` within 30 seconds.",
-          "type": "object",
-          "properties": {
-            "accountId": {
-              "type": "string"
-            },
-            "asker": {
-              "type": "string"
-            },
-            "type": {
-              "type": "string",
-              "const": "requestUnlockKey"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "accountId",
-            "asker"
-          ]
-        },
-        {
-          "description": "Answers `AccessChanged`. `AccessDenied` means that the answer opens nothing, and\n`AuthenticationRequired` that this Device needs the password.",
-          "type": "object",
-          "properties": {
-            "answer": {
-              "$ref": "#/$defs/SealedUnlockKey"
-            },
-            "type": {
-              "type": "string",
-              "const": "unlockWithKey"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "answer"
-          ]
-        },
-        {
-          "description": "In a browser extension without an Account, after a click of the person: asks the desktop app for\nits Accounts. The answer is `AccountsRequested`, and what the app answers goes into\n`TakeAccounts` within 90 seconds.",
-          "type": "object",
-          "properties": {
-            "asker": {
-              "type": "string"
-            },
-            "type": {
-              "type": "string",
-              "const": "requestAccounts"
-            },
-            "userAgent": {
-              "type": "string"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "asker",
-            "userAgent"
-          ]
-        },
-        {
-          "description": "Answers `AccountsTaken` with those that were not here yet. `AccessDenied` means that nothing was\nstored.",
-          "type": "object",
-          "properties": {
-            "answer": {
-              "$ref": "#/$defs/SealedAccounts"
-            },
-            "type": {
-              "type": "string",
-              "const": "takeAccounts"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "answer"
-          ]
-        },
-        {
           "type": "object",
           "properties": {
             "periodMs": {
@@ -10218,64 +10518,6 @@
           ]
         },
         {
-          "description": "The host passes these on to the desktop app.",
-          "type": "object",
-          "properties": {
-            "requests": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/UnlockKeyRequest"
-              }
-            },
-            "type": {
-              "type": "string",
-              "const": "unlockKeysRequested"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "requests"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "request": {
-              "$ref": "#/$defs/AccountsRequest"
-            },
-            "type": {
-              "type": "string",
-              "const": "accountsRequested"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "request"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "accountIds": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "type": {
-              "type": "string",
-              "const": "accountsTaken"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "accountIds"
-          ]
-        },
-        {
           "type": "object",
           "properties": {
             "periodMs": {
@@ -11659,46 +11901,35 @@
         "closed"
       ]
     },
-    "SealedAccounts": {
-      "description": "Address, Secret Key and a Session of each Account, sealed for the extension.",
+    "SavePlace": {
       "type": "object",
       "properties": {
-        "publicKey": {
+        "itemId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "shared": {
+          "type": "boolean"
+        },
+        "title": {
           "type": "string"
         },
-        "requestId": {
+        "vaultId": {
           "type": "string"
         },
-        "sealed": {
+        "vaultName": {
           "type": "string"
         }
       },
       "additionalProperties": false,
       "required": [
-        "requestId",
-        "publicKey",
-        "sealed"
-      ]
-    },
-    "SealedUnlockKey": {
-      "description": "The answer. It opens once, for the one that asked and only for a short time.",
-      "type": "object",
-      "properties": {
-        "publicKey": {
-          "type": "string"
-        },
-        "requestId": {
-          "type": "string"
-        },
-        "sealed": {
-          "type": "string"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "requestId",
-        "publicKey",
-        "sealed"
+        "itemId",
+        "title",
+        "vaultId",
+        "vaultName",
+        "shared"
       ]
     },
     "SecureNoteItemData": {
@@ -12622,10 +12853,41 @@
       ]
     },
     "ToDesktopApp": {
-      "description": "What the browser extension sends to the desktop app.",
       "oneOf": [
         {
-          "description": "The person clicked and wants to unlock the app: with a finger where they are, or with the password\nin the window of the app.",
+          "type": "object",
+          "properties": {
+            "profile": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "type": "string",
+              "const": "hello"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "profile"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "connect"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
           "type": "object",
           "properties": {
             "type": {
@@ -12645,60 +12907,6 @@
         {
           "type": "object",
           "properties": {
-            "request": {
-              "$ref": "#/$defs/UnlockKeyRequest"
-            },
-            "type": {
-              "type": "string",
-              "const": "requestUnlockKey"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "request"
-          ]
-        },
-        {
-          "description": "The person has no Account here yet and clicked to get the ones of the app. The app asks them, every\ntime and in its own window.",
-          "type": "object",
-          "properties": {
-            "request": {
-              "$ref": "#/$defs/AccountsRequest"
-            },
-            "type": {
-              "type": "string",
-              "const": "requestAccounts"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "request"
-          ]
-        },
-        {
-          "description": "Everything of `Accounts` is stored. Without this the app ends the Sessions again.",
-          "type": "object",
-          "properties": {
-            "requestId": {
-              "type": "string"
-            },
-            "type": {
-              "type": "string",
-              "const": "accountsTaken"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "requestId"
-          ]
-        },
-        {
-          "description": "The person has locked the extension.",
-          "type": "object",
-          "properties": {
             "type": {
               "type": "string",
               "const": "lock"
@@ -12710,17 +12918,53 @@
           ]
         },
         {
-          "description": "Somebody uses the extension, so the app does not lock itself.",
           "type": "object",
           "properties": {
+            "id": {
+              "type": "string"
+            },
             "type": {
               "type": "string",
-              "const": "noteUse"
+              "const": "cancel"
             }
           },
           "additionalProperties": false,
           "required": [
-            "type"
+            "type",
+            "id"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "accountId": {
+              "type": "string"
+            },
+            "action": {
+              "$ref": "#/$defs/BrowserAction"
+            },
+            "epoch": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "page": {
+              "$ref": "#/$defs/BrowserPage"
+            },
+            "type": {
+              "type": "string",
+              "const": "act"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "id",
+            "epoch",
+            "accountId",
+            "page",
+            "action"
           ]
         }
       ]
@@ -12882,31 +13126,6 @@
           "type": "string",
           "const": "notMadeByYou"
         }
-      ]
-    },
-    "UnlockKeyRequest": {
-      "description": "The browser extension asks the desktop app for the Master Unlock Key of one Account (ADR 0004).\nWhoever passes this on learns nothing from it.",
-      "type": "object",
-      "properties": {
-        "publicKey": {
-          "type": "string"
-        },
-        "requestId": {
-          "type": "string"
-        },
-        "serverUrl": {
-          "type": "string"
-        },
-        "userId": {
-          "type": "string"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "requestId",
-        "serverUrl",
-        "userId",
-        "publicKey"
       ]
     },
     "UnreadableItem": {

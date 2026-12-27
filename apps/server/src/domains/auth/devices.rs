@@ -7,14 +7,14 @@ use crate::{
     db::enums::{TeamRole, TeamType},
     db::events::hash_token,
     domains::sessions::service::{
-        is_grouped_client_session, RefreshSessionResponse, RenameDeviceInput, RequestMetadata,
-        SessionResponse, VerifiedSession,
+        is_grouped_client_session, RefreshSessionResponse, RenameDeviceInput, SessionResponse,
+        VerifiedSession,
     },
     error::AppError,
     shared::{
         rate_limit::{
-            account_mutation_limit, device_rename_limit, device_revoke_limit,
-            SCOPE_EXTENSION_SESSION_USER, SCOPE_RENAME_SESSION_ACTOR, SCOPE_REVOKE_SESSION_ACTOR,
+            device_rename_limit, device_revoke_limit, SCOPE_RENAME_SESSION_ACTOR,
+            SCOPE_REVOKE_SESSION_ACTOR,
         },
         transaction::database_error,
     },
@@ -166,48 +166,6 @@ pub(crate) async fn do_refresh_session(
     session: &VerifiedSession,
 ) -> Result<RefreshSessionResponse, AppError> {
     app_state.sessions.refresh_session(session).await
-}
-
-/// The app signs the browser extension on the same computer in. Only the app can: a Session that came
-/// from here makes no other one.
-pub(crate) async fn create_extension_session(
-    app_state: &AppState,
-    session: &VerifiedSession,
-    request: &RequestMetadata,
-    client_id: String,
-    user_agent: String,
-) -> Result<RefreshSessionResponse, AppError> {
-    if session.platform != "desktop" {
-        return Err(AppError::forbidden(
-            "Only the desktop app can sign the browser extension in",
-        ));
-    }
-    enforce_window_limit(
-        app_state.rate_limiter.as_ref(),
-        SCOPE_EXTENSION_SESSION_USER,
-        &session.user_id,
-        account_mutation_limit(&app_state.config.rate_limit),
-    )
-    .await?;
-    let extension = RequestMetadata {
-        auth_token: None,
-        client_id: Some(client_id),
-        client_tab: None,
-        app_platform: Some("extension".to_owned()),
-        user_agent: Some(user_agent),
-        ..request.clone()
-    };
-    let created = app_state
-        .sessions
-        .create_extension_session(session, &extension)
-        .await?;
-    // It replaced the one that the extension had before.
-    app_state.notify_sessions_ended(&session.user_id);
-    Ok(RefreshSessionResponse {
-        token: created.token,
-        session_id: created.session_id,
-        expires_at: format_timestamp(created.expires_at),
-    })
 }
 
 pub(super) fn device_rate_limit_key(session: &VerifiedSession) -> String {

@@ -363,15 +363,9 @@ importers:
 
   apps/extension:
     dependencies:
-      '@bittery/app':
-        specifier: workspace:*
-        version: link:../../packages/app
       '@bittery/client-runtime':
         specifier: workspace:*
         version: link:../../packages/client-runtime
-      '@bittery/crypto-wasm':
-        specifier: workspace:*
-        version: link:../../packages/crypto/wasm
       '@bittery/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
@@ -381,9 +375,6 @@ importers:
       '@bittery/ui':
         specifier: workspace:*
         version: link:../../packages/ui
-      '@tanstack/react-query':
-        specifier: 'catalog:'
-        version: 5.108.9(@types/react@19.3.4)(react@19.3.1)
       qr:
         specifier: ^0.7.2
         version: 0.7.2

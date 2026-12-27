@@ -39,7 +39,7 @@ Sign out any device someone else might have access to. [Change your master passw
 
 ## Sessions and unlocking
 
-Sessions last 24 hours on the web, 7 days in the browser extension, and 30 days in desktop and mobile apps. An active app renews the session halfway through. Each browser tab has its own session. The server stores only a hash of the session token. When a session expires, you can sign back in with your master password on a device you’ve used before.
+Sessions last 24 hours on the web and 30 days in desktop and mobile apps. An active app renews the session halfway through. Each Web tab has its own session. The browser extension uses the desktop app on this computer. The server stores only a hash of the session token. When a session expires, you can sign back in with your master password on a device you’ve used before.
 
 Your **master unlock key** exists in plain text only in memory. Depending on your device, you can unlock Bittery with a fingerprint or a Windows Hello PIN.
 

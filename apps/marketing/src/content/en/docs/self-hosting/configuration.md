@@ -122,7 +122,7 @@ You can adjust the number of attempts and both lockout periods. The other time w
 | `RATE_LIMIT_SHARE_EMAIL_VERIFY_MAX` | `5` | Incorrect email codes before a lockout on a share link |
 | `RATE_LIMIT_SHARE_EMAIL_VERIFY_LOCK_MINUTES` | `15` | Minutes before you can try another code for the share link |
 | `RATE_LIMIT_AUTH_IP` | `30` | Other authentication requests per IP address in 15 minutes |
-| `RATE_LIMIT_ACCOUNT_MUTATION` | `5` | Attempts per person per action per hour. This covers changes to your name, email, master password, and Secret Key, deleting your account, and signing the extension in through the desktop app. |
+| `RATE_LIMIT_ACCOUNT_MUTATION` | `5` | Attempts per person per action per hour. This covers changes to your name, email, master password, and Secret Key and deleting your account. |
 | `RATE_LIMIT_KEY_ROTATION` | `100` | Vault key rotations started per person per hour |
 | `RATE_LIMIT_DEVICE_REVOKE` | `10` | Sign-outs per signed-in device in 15 minutes |
 | `RATE_LIMIT_DEVICE_RENAME` | `30` | Device renames per signed-in device in 15 minutes |

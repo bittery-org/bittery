@@ -14,7 +14,7 @@ function asking(
 		authorizeInsecureTransport: async () => undefined,
 		getClientMetadata: () => ({
 			id: "client-123",
-			platform: "extension",
+			platform: "desktop",
 			version: "0.5.1",
 			language: "de",
 		}),
@@ -45,7 +45,7 @@ describe("the questions that need no Account", () => {
 		expect(await request?.json()).toEqual({ email: "lena@example.test" });
 		const header = (name: string) => request?.headers.get(name);
 		expect(header("Bittery-Client-Id")).toBe("client-123");
-		expect(header("Bittery-Client-Platform")).toBe("extension");
+		expect(header("Bittery-Client-Platform")).toBe("desktop");
 		expect(header("Bittery-Client-Version")).toBe("0.5.1");
 		expect(header("Accept-Language")).toBe("de");
 		expect(header("Authorization")).toBeNull();

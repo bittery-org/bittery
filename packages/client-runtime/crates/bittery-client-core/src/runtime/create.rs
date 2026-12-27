@@ -186,6 +186,7 @@ pub(super) enum ExistingItemIntent {
     },
     SetPassword {
         password: crate::SecretString,
+        browser: Option<Box<super::desktop_app::LoginTarget>>,
     },
     SetCode {
         link: crate::SecretString,
@@ -244,6 +245,26 @@ impl ItemChange {
         }
     }
 
+    pub(super) fn browser_password(
+        account_id: AccountId,
+        item_id: String,
+        password: crate::SecretString,
+        site: url::Url,
+        user_name: String,
+        vault_id: String,
+    ) -> Self {
+        let browser = Some(Box::new(super::desktop_app::LoginTarget {
+            site,
+            user_name,
+            vault_id,
+        }));
+        Self {
+            account_id,
+            item_id,
+            intent: ExistingItemIntent::SetPassword { password, browser },
+        }
+    }
+
     /// Gives a request back that is none.
     pub(super) fn of(request: RuntimeRequest) -> Result<Self, Box<RuntimeRequest>> {
         use RuntimeRequest as Request;
@@ -281,7 +302,10 @@ impl ItemChange {
             } => (
                 account_id,
                 item_id,
-                ExistingItemIntent::SetPassword { password },
+                ExistingItemIntent::SetPassword {
+                    password,
+                    browser: None,
+                },
             ),
             Request::SetLoginCode {
                 account_id,
@@ -610,8 +634,11 @@ impl Runtime {
                     draft: Box::new(ItemDraft::Login(login)),
                 }
             }
-            ExistingItemIntent::SetPassword { password } => {
+            ExistingItemIntent::SetPassword { password, browser } => {
                 let mut login = open_login()?;
+                if let Some(target) = browser {
+                    target.check(&login, &item.vault_id, item.deleted_at.is_some())?;
+                }
                 let previous = login.password.replace(password.to_string());
                 let previous = previous.map(Zeroizing::new);
                 let previous = previous.as_ref().map(|password| password.as_str());

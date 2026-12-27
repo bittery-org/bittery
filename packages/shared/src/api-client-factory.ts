@@ -45,7 +45,7 @@ function resolveClientId(clientId?: string): string {
 }
 
 function normalizePlatform(value?: string): ApiClientPlatform {
-	if (value === "desktop" || value === "extension" || value === "web") {
+	if (value === "desktop" || value === "web") {
 		return value;
 	}
 	return "web";

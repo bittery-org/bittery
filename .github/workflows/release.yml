@@ -41,7 +41,7 @@ jobs:
             fi
           fi
 
-  # The Runtime for the browser, once for the web app and the extension. The desktop app has it built in.
+  # The Runtime for Web. Desktop runs it natively and the Extension connects there.
   build-wasm:
     needs: validate-release
     runs-on: ubuntu-latest
@@ -502,15 +502,9 @@ jobs:
           if-no-files-found: error
 
   build-extension:
-    needs: build-wasm
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: wasm
-          path: packages/crypto/wasm/generated
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:

@@ -10,10 +10,6 @@ fn session_platform_helpers_normalize_inputs_and_web_client_ids() {
     assert_eq!(normalize_session_platform(Some("unknown")), "desktop");
 
     assert_eq!(session_duration_for_platform("web"), Duration::hours(24));
-    assert_eq!(
-        session_duration_for_platform("extension"),
-        Duration::days(7)
-    );
     assert_eq!(session_duration_for_platform("desktop"), Duration::days(30));
 
     assert_eq!(
@@ -51,17 +47,13 @@ fn an_app_is_named_after_its_system() {
 #[test]
 fn device_helpers_prefer_explicit_platform_and_build_expected_labels() {
     assert_eq!(
-        detect_platform("mozilla/5.0 (iphone)", Some("extension")),
-        "extension"
+        detect_platform("mozilla/5.0 (iphone)", Some("desktop")),
+        "desktop"
     );
     assert_eq!(detect_platform("mozilla/5.0 (iphone)", None), "ios");
     assert_eq!(detect_platform("mozilla/5.0 (android)", None), "android");
     assert_eq!(detect_platform("mozilla/5.0 (macintosh)", None), "web");
 
-    assert_eq!(
-        build_device_name("extension", Some("macOS"), None, Some("Safari")),
-        "Bittery Extension (Safari on macOS)",
-    );
     assert_eq!(
         build_device_name("ios", Some("iOS"), Some("17.5"), None),
         "Bittery on iOS 17.5",
@@ -115,14 +107,14 @@ async fn is_live(sessions: &SessionService, token: &str) -> bool {
 async fn a_renewal_keeps_the_device_and_an_expired_session_has_none() {
     with_sessions("session_renewal", |pool, sessions| async move {
         let current = sessions
-            .issue_session_for_tests("alice", "extension", Some("extension-1"))
+            .issue_session_for_tests("alice", "desktop", Some("desktop-1"))
             .await;
         let next = sessions.refresh_session(&current).await.unwrap();
         let renewed = sessions.verify_token(&next.token).await.unwrap().unwrap();
-        assert_eq!(renewed.platform, "extension");
-        assert_eq!(renewed.client_id.as_deref(), Some("extension-1"));
+        assert_eq!(renewed.platform, "desktop");
+        assert_eq!(renewed.client_id.as_deref(), Some("desktop-1"));
         let days = (renewed.expires_at - OffsetDateTime::now_utc()).whole_days();
-        assert_eq!(days, 6, "seven days, less the moment since");
+        assert_eq!(days, 29, "thirty days, less the moment since");
 
         query("UPDATE session SET expires_at = NOW() - INTERVAL '1 minute'")
             .execute(&pool)

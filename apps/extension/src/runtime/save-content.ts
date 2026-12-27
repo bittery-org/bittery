@@ -4,25 +4,12 @@ import {
 	type RecognizedField,
 	recognizeFields,
 } from "../lib/field-detection/recognize";
-import { brightnessInCorner } from "../lib/ground";
-import {
-	fitInto,
-	type OpenFrame,
-	openFrame,
-	placeOnTop,
-	standOnTop,
-} from "./frame";
-import {
-	HAS_PASSWORD_FIELD,
-	type SentLogin,
-	SHOW_QUESTION,
-} from "./save-messages";
-import { connectToRuntime, SAVE_PORT } from "./wake";
 import { isWritten, watchWriting } from "./written";
 
-const EDGE_PX = 14;
-const WIDTH_PX = 344;
-const HEIGHT_PX = 276;
+interface SentLogin {
+	userName: string;
+	password: string;
+}
 
 export function noticeLogins(): void {
 	watchWriting();
@@ -35,20 +22,12 @@ export function noticeLogins(): void {
 		const { login, field } = loginIn(partOf(target)) ?? {};
 		if (!login || (field && !isWritten(field))) return;
 		hasActed = false;
-		void tell(login).catch(() => {});
+		if (login.password)
+			void chrome.runtime
+				.sendMessage({ type: "submitted", ...login })
+				.catch(() => {});
 	};
 	document.addEventListener("submit", send, true);
-	document.addEventListener(
-		"input",
-		({ target, isTrusted }) => {
-			if (line || !(target instanceof HTMLInputElement)) return;
-			// Bittery fills in as well.
-			if (looked.has(target) || !(isTrusted || isWritten(target))) return;
-			looked.add(target);
-			if (loginIn(partOf(target))) void openLine().catch(() => {});
-		},
-		true,
-	);
 	// Many pages send without a form.
 	document.addEventListener(
 		"keydown",
@@ -74,10 +53,6 @@ export function noticeLogins(): void {
 		},
 		true,
 	);
-	chrome.runtime.onMessage.addListener((message, _sender, answer) => {
-		if (message === HAS_PASSWORD_FIELD) answer(hasPasswordField());
-		if (message === SHOW_QUESTION) void showQuestion();
-	});
 }
 
 function partOf(target: EventTarget | null): RecognizedField[] {
@@ -119,83 +94,4 @@ function loginIn(
 	return userName || password
 		? { login: { userName, password }, field }
 		: undefined;
-}
-
-/**
- * Open from the first letter on. Whoever signs in leaves the page with the same click, and it would be gone
- * before the service worker has answered.
- */
-let line: Promise<chrome.runtime.Port> | undefined;
-/** The fields in which somebody has written since then. */
-let looked = new WeakSet<EventTarget>();
-
-function openLine(): Promise<chrome.runtime.Port> {
-	if (line) return line;
-	const mine = connectToRuntime(SAVE_PORT);
-	const over = () => {
-		if (line === mine) hangUp();
-	};
-	mine.then((port) => port.onDisconnect.addListener(over), over);
-	line = mine;
-	return mine;
-}
-
-/** The next letter opens another one. */
-function hangUp(): void {
-	line = undefined;
-	looked = new WeakSet();
-}
-
-async function tell(sent: SentLogin): Promise<void> {
-	const port = openLine();
-	// The document of the Runtime closes it after one login.
-	hangUp();
-	(await port).postMessage(sent);
-}
-
-const hasPasswordField = () =>
-	recognizeFields(document).some(
-		({ meaning: { value } }) =>
-			value === "currentPassword" || value === "newPassword",
-	);
-
-/** The question that stands there, or is on its way. */
-let asking: { host: HTMLElement; frame?: OpenFrame } | undefined;
-
-/** The document of the Runtime says it again and again, for as long as nobody has answered. */
-async function showQuestion(): Promise<void> {
-	if (asking) {
-		// The page may have opened or closed a dialog since. The question goes to where somebody can reach it.
-		if (!asking.frame || asking.host.parentElement === placeOnTop()) return;
-		asking.frame.close();
-	}
-	const brightness = brightnessInCorner(WIDTH_PX, HEIGHT_PX);
-	const { host, layer } = standOnTop();
-	const mine: typeof asking = { host };
-	asking = mine;
-	layer.style.top = `${EDGE_PX}px`;
-	layer.style.right = `${EDGE_PX}px`;
-	const width = fitInto(innerWidth - 2 * EDGE_PX, WIDTH_PX, "width");
-	layer.style.width = `${width}px`;
-	const closed = () => {
-		if (asking === mine) asking = undefined;
-		host.remove();
-	};
-	try {
-		const frame: OpenFrame = await openFrame(
-			{ type: "open", kind: "question" },
-			layer,
-			brightness,
-			{
-				height: (px) => {
-					frame.element.style.width = `${width}px`;
-					frame.element.style.height = `${fitInto(innerHeight - 2 * EDGE_PX, px, "height")}px`;
-				},
-				closed,
-			},
-		);
-		mine.frame = frame;
-	} catch {
-		closed();
-	}
 }

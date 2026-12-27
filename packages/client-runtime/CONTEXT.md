@@ -210,21 +210,12 @@ one table of examples. A page gets the Logins for exactly its address, or if the
 domain. Only if nothing fits, Core says whether the address looks like a saved one. `websites.rs` knows where a domain ends, from the Public Suffix List that comes
 with each release (`scripts/update-public-suffix-list.mjs`).
 
-The Extension has one Runtime for the whole browser, in an offscreen document (`apps/extension/src/runtime`).
-It is the host of the Web without tabs: `offscreen.ts` owns the Worker, `service-worker.ts` only opens the
-document, and whoever asks connects to the document itself. So no answer passes the service worker, and
-its restart interrupts nobody. `callers.ts` is the one place that decides who may ask what. It believes
-only what the browser says about a sender. When the document is gone, everything is locked.
-
-A website gets only what a person has chosen for it. In the small window: the window
-names the Login and the tab to `fill-desk.ts`, `fill-content.ts` in the page opens a Port, and Core looks at the
-origin of that Port before it hands out a value. The list at a field works in the same way
-(`list-desk.ts`). It stands in a frame of the Extension, which the page cannot read, and so does the question whether to
-save (`save-desk.ts`). The keys and the right mouse button come from the browser, and `shortcut-desk.ts` decides
-whether they fill in at once. For a passkey, `passkey-page.iife.ts` stands before `navigator.credentials`,
-`passkey-content.iife.ts` opens a Port, and `passkey-desk.ts` holds the one open question until the person
-decides in the window at the icon. The origin is the one of the Port. Without a click, in an embedded page
-or with nothing to choose the browser asks as always.
+The Extension uses Desktop’s Runtime. Desktop asks the person before approving a browser profile.
+`runtime/desktop_app.rs` checks the approved Accounts and their current unlock, matches the website,
+and handles only the browser actions in `protocol/desktop_app.rs`. The service worker takes the tab,
+frame, document and origin from Chrome. A page cannot choose the Account or authorise the action.
+The toolbar window shows choices and never receives a Vault projection. The browser has no Runtime,
+Session or pending Operations of its own. See [ADR 0004](../../docs/adr/0004-reachable-desktop-app-owns-lock-state.md).
 
 `runtime/device_notes.rs` keeps what only this Device knows: when this person used an Item or a Vault, which
 passwords are in a data leak, and which ones they ticked off after somebody lost access. Each Vault has one

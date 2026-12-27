@@ -18,8 +18,7 @@ use crate::{
 };
 
 use super::control::{
-    hold_user, require_current_verifier, require_session, require_unlocked_account,
-    sign_out_devices, SignedOutBecause,
+    require_current_verifier, require_unlocked_account, sign_out_devices, SignedOutBecause,
 };
 use super::user_agent::parse_user_agent;
 #[cfg(test)]
@@ -285,22 +284,6 @@ impl SessionService {
         .await
     }
 
-    /// A Session of the browser extension that the Session `by` of the app asks for. Nobody proves a
-    /// password here, so the new one does not count as a recent sign-in.
-    pub(crate) async fn create_extension_session(
-        &self,
-        by: &VerifiedSession,
-        request: &RequestMetadata,
-    ) -> Result<CreatedSession, AppError> {
-        let mut transaction = self.begin().await?;
-        // Whatever ends all Sessions of the User holds this row. So it either ends the new one as well,
-        // or `by` is over here.
-        hold_user(&mut transaction, &by.user_id).await?;
-        require_session(&mut transaction, &by.session_id).await?;
-        require_unlocked_account(&mut transaction, &by.user_id).await?;
-        store_session(transaction, &by.user_id, request, None, Some("sign_in")).await
-    }
-
     async fn begin(&self) -> Result<Transaction<'_, Postgres>, AppError> {
         self.pool
             .begin()
@@ -563,7 +546,6 @@ impl SessionService {
 fn session_duration_for_platform(platform: &str) -> Duration {
     match platform {
         "web" => Duration::hours(24),
-        "extension" => Duration::days(7),
         _ => Duration::days(30),
     }
 }
@@ -573,10 +555,7 @@ fn normalize_session_platform(platform: Option<&str>) -> String {
         None => "desktop".to_string(),
         Some(normalized) if normalized == "ios" || normalized == "android" => "mobile".to_string(),
         Some(normalized)
-            if normalized == "web"
-                || normalized == "desktop"
-                || normalized == "mobile"
-                || normalized == "extension" =>
+            if normalized == "web" || normalized == "desktop" || normalized == "mobile" =>
         {
             normalized
         }

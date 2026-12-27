@@ -1,6 +1,6 @@
 # 600k KDF benchmark protocol
 
-Record extension and Android results separately. Do not substitute desktop Node
+Record Desktop and Android results separately. Do not substitute desktop Node
 timings for either environment.
 
 Use this fixed vector for every run:
@@ -18,11 +18,10 @@ cross-platform vector before accepting timings:
 - Auth key: `ZceGVJ8qMMsFI+KQQBwCkK36+s1tZcnalkgD5HX8JCk=`
 - Master unlock key: `o3TQ32pQg8cRvihBOAZxiA+Hz+7+o4wqWSlt4s0McNo=`
 
-## Extension
+## Desktop
 
-Run the measurement inside the Worker of the installed extension's offscreen document,
-using the packaged WASM artifact and `performance.now()`. Record the browser version,
-extension build revision, operating system, CPU, median, and maximum.
+Measure the native Runtime in the packaged Desktop app. The Extension delegates to Desktop and does
+no key derivation. Record the build revision, operating system, CPU, median and maximum.
 
 ## Low-end Android
 
@@ -31,11 +30,11 @@ named low-end physical device. Use `SystemClock.elapsedRealtimeNanos()` around t
 keep the device unplugged from thermal throttling or record its thermal state.
 Record device model, Android version, ABI, build revision, median, and maximum.
 
-Extension packaging, native builds, and physical-device execution are manual
+Desktop packaging, native builds, and physical-device execution are manual
 gates and must be explicitly authorized. Results belong below once those gates
 are run; leaving them blank is preferable to recording desktop proxy evidence.
 
 | Target | Environment | Median (ms) | Maximum (ms) |
 | --- | --- | ---: | ---: |
-| Extension | Pending authorized packaged run | — | — |
+| Desktop | Pending authorized packaged run | — | — |
 | Low-end Android | Pending authorized run on a phone | — | — |

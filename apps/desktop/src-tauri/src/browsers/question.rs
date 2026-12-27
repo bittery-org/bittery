@@ -1,12 +1,8 @@
-//! The first start of the extension: a browser asks for the Accounts of the app, and the person answers in
-//! its window (ADR 0004). Only their "yes", with a finger or the master password, hands something over.
-//!
-//! Nothing proves that the extension asks and not another program of this person. So there is one question
-//! at a time, and it is there for a minute. A second one meanwhile ends both, and the app says so. After
-//! any end but a "yes" no browser asks again until the person does something in the app: they look into
-//! the settings, or they have read that two have asked.
+//! The Desktop window answers one connection request or one Passkey verification (ADR 0004).
+//! Two simultaneous questions cancel one another. After declining a connection request, the
+//! person must open Desktop settings before a browser may request a new connection.
 
-use bittery_client_core::{elapsed_ms, AccountsRequest, HandedAccounts, RuntimeError};
+use bittery_client_core::{elapsed_ms, BrowserGrant, RuntimeError};
 use std::{
     future::Future,
     sync::{Arc, Mutex, MutexGuard},
@@ -28,10 +24,15 @@ pub(crate) struct Shown {
     pub(crate) what: What,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum What {
     /// `None` for a browser that nobody knows.
     Asks(Option<&'static str>),
+    Verify {
+        account_id: String,
+        origin: String,
+        creating: bool,
+    },
     TwoAsked,
 }
 
@@ -42,10 +43,7 @@ struct Now {
     waiting: Option<Waiting>,
 }
 
-struct Waiting {
-    request: AccountsRequest,
-    answer: oneshot::Sender<HandedAccounts>,
-}
+type Waiting = oneshot::Sender<BrowserGrant>;
 
 #[derive(Default)]
 struct State {
@@ -101,15 +99,14 @@ impl Questions {
     /// answer at all, so that nobody can wear a person down.
     pub(super) async fn ask(
         &self,
-        browser: Option<&'static str>,
-        request: AccountsRequest,
+        what: What,
         changed: impl Fn(),
         open_for: Duration,
-    ) -> Option<HandedAccounts> {
+    ) -> Option<BrowserGrant> {
         let (answer, mut answered) = oneshot::channel();
         let id = {
             let mut state = self.state();
-            if state.is_quiet {
+            if state.is_quiet && matches!(what, What::Asks(_)) {
                 return None;
             }
             if state.now.is_some() {
@@ -120,7 +117,7 @@ impl Questions {
                 changed();
                 return None;
             }
-            state.show(What::Asks(browser), Some(Waiting { request, answer }))
+            state.show(what, Some(answer))
         };
         let _asking = Asking {
             questions: self,
@@ -143,7 +140,7 @@ impl Questions {
         let mut state = self.state();
         // Without its sender whoever waits hears a "no".
         if let Some(now) = state.now.take_if(|now| now.shown.id == id) {
-            state.is_quiet = now.waiting.is_some();
+            state.is_quiet = matches!(now.shown.what, What::Asks(_));
         }
     }
 
@@ -152,32 +149,32 @@ impl Questions {
         self.state().is_quiet = false;
     }
 
-    /// `hand_over` asks for the finger or checks the password, and can fail. Then the question stays.
-    /// Answers what nobody waits for any more, so that it can be taken back.
-    pub(super) async fn agree<Handing>(
+    /// Only the same live question can receive the proof.
+    pub(super) async fn agree<F: Future<Output = Result<BrowserGrant, RuntimeError>>>(
         &self,
         id: &str,
-        hand_over: impl FnOnce(AccountsRequest) -> Handing,
-    ) -> Result<Option<HandedAccounts>, Refused>
-    where
-        Handing: Future<Output = Result<HandedAccounts, RuntimeError>>,
-    {
-        let request = {
+        prove: impl FnOnce() -> F,
+    ) -> Result<(), Refused> {
+        {
             let state = self.state();
             let now = state.now.as_ref().filter(|now| now.shown.id == id);
             let now = now.ok_or(Refused::Over)?;
-            let waiting = now.waiting.as_ref().ok_or(Refused::Over)?;
-            if Duration::from_millis(elapsed_ms() - now.since_ms) < READABLE_AFTER {
+            now.waiting.as_ref().ok_or(Refused::Over)?;
+            let age = Duration::from_millis(elapsed_ms() - now.since_ms);
+            if age >= OPEN_FOR {
+                return Err(Refused::Over);
+            }
+            if age < READABLE_AFTER {
                 return Err(Refused::TooEarly);
             }
-            waiting.request.clone()
-        };
-        let handed = hand_over(request).await.map_err(Refused::Core)?;
+        }
+        let grant = prove().await.map_err(Refused::Core)?;
         let now = self.state().now.take_if(|now| now.shown.id == id);
-        Ok(match now.and_then(|now| now.waiting) {
-            Some(waiting) => waiting.answer.send(handed).err(),
-            None => Some(handed),
-        })
+        let waiting = now
+            .filter(|now| Duration::from_millis(elapsed_ms() - now.since_ms) < OPEN_FOR)
+            .and_then(|now| now.waiting)
+            .ok_or(Refused::Over)?;
+        waiting.send(grant).map_err(|_| Refused::Over)
     }
 }
 
@@ -197,22 +194,12 @@ mod tests {
 
     const CHROME: Option<&str> = Some("Google Chrome");
 
-    fn request(id: &str) -> AccountsRequest {
-        AccountsRequest {
-            request_id: id.into(),
-            public_key: "key".into(),
-            client_id: "client".into(),
-            user_agent: "Chrome".into(),
-        }
-    }
-
     /// What Core says to somebody who does not prove who they are.
-    async fn refused(request: AccountsRequest) -> Result<HandedAccounts, RuntimeError> {
+    async fn refused() -> Result<BrowserGrant, RuntimeError> {
         let proof = PersonProof::MasterPassword("wrong".to_owned().into());
         let core = Runtime::new();
         let nobody = [AccountId::from("nobody")];
-        core.hand_over_accounts("extension", &request, &nobody, proof)
-            .await
+        core.approve_browser(&nobody, proof).await
     }
 
     fn counting(changes: &AtomicUsize) -> impl Fn() + Copy + '_ {
@@ -226,7 +213,7 @@ mod tests {
         let questions = Questions::default();
         let changes = AtomicUsize::new(0);
         let changed = counting(&changes);
-        let ask = |browser| questions.ask(browser, request("r"), changed, OPEN_FOR);
+        let ask = |browser| questions.ask(What::Asks(browser), changed, OPEN_FOR);
         let person = async {
             let shown = questions.shown().unwrap();
             assert_eq!(shown.what, What::Asks(CHROME));
@@ -258,7 +245,7 @@ mod tests {
         let changes = AtomicUsize::new(0);
         let changed = counting(&changes);
         for number in 1..=2 {
-            let ask = |open_for| questions.ask(CHROME, request("r"), changed, open_for);
+            let ask = |open_for| questions.ask(What::Asks(CHROME), changed, open_for);
             if number == 1 {
                 let gone = tokio::time::timeout(short, ask(OPEN_FOR));
                 assert!(gone.await.is_err());
@@ -276,8 +263,8 @@ mod tests {
     #[tokio::test]
     async fn two_at_once_both_hear_a_no_and_somebody_who_has_read_that_can_try_again() {
         let questions = Questions::default();
-        let never = |_: AccountsRequest| async { panic!("nothing may be handed over") };
-        let ask = |browser| questions.ask(browser, request("the same"), || {}, OPEN_FOR);
+        let never = || async { panic!("nothing may be handed over") };
+        let ask = |browser| questions.ask(What::Asks(browser), || {}, OPEN_FOR);
         let person = async {
             let first = questions.shown().unwrap();
             assert!(ask(Some("Brave")).await.is_none());
@@ -317,23 +304,23 @@ mod tests {
         let person = async {
             let first = questions.shown().unwrap();
             tokio::time::sleep(READABLE_AFTER).await;
-            let slow = |given: AccountsRequest| async {
-                let second = questions.ask(None, given, || {}, OPEN_FOR);
+            let slow = || async {
+                let second = questions.ask(What::Asks(None), || {}, OPEN_FOR);
                 assert!(second.await.is_none());
-                refused(request("r")).await
+                refused().await
             };
             let yes = questions.agree(&first.id, slow).await;
             assert!(matches!(yes, Err(Refused::Core(_))));
             assert_eq!(questions.shown().unwrap().what, What::TwoAsked);
         };
-        let asking = questions.ask(CHROME, request("r"), || {}, OPEN_FOR);
+        let asking = questions.ask(What::Asks(CHROME), || {}, OPEN_FOR);
         assert!(tokio::join!(asking, person).0.is_none());
     }
 
     #[tokio::test]
     async fn a_yes_that_comes_too_early_or_without_the_person_hands_nothing_over() {
         let questions = Questions::default();
-        let never = |_: AccountsRequest| async { panic!("nothing may be handed over") };
+        let never = || async { panic!("nothing may be handed over") };
         let person = async {
             let early = questions.agree("1", never).await;
             assert!(matches!(early, Err(Refused::TooEarly)));
@@ -345,7 +332,7 @@ mod tests {
             assert!(questions.shown().is_some(), "they can try again");
             questions.refuse("1");
         };
-        let asking = questions.ask(CHROME, request("1"), || {}, OPEN_FOR);
+        let asking = questions.ask(What::Asks(CHROME), || {}, OPEN_FOR);
         tokio::join!(asking, person);
     }
 }

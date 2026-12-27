@@ -26,3 +26,10 @@ On Linux, a Secret Service has to run, such as GNOME Keyring or KWallet. An
 unsigned build has a new signature each time, so macOS asks before it opens the entry of the build before it.
 
 After a change in `src-tauri/src/tauri_api.rs`, run `pnpm --filter desktop generate:bindings`.
+
+## Using the browser extension
+
+Install Desktop on each computer where you use the [Extension](../extension/README.md).
+Sign in to the existing Server here. Confirm only a connection you just requested from the Bittery
+toolbar button. Disable **Connect to the browser** in settings to forget all profiles.
+Web works separately over trusted HTTPS.

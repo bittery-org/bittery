@@ -5,21 +5,18 @@
 	"type": "module",
 	"scripts": {
 		"check-types": "tsc --noEmit",
-		"test": "node ../../packages/config/run-tests.mjs tests/lib tests/runtime tests/window",
+		"test": "node ../../packages/config/run-tests.mjs tests/lib tests/runtime",
 		"dev": "node ./scripts/generate-manifest-locales.mjs && vite dev",
 		"build:release": "node ./scripts/generate-manifest-locales.mjs && vite build && node ./scripts/check-service-worker-bundle.mjs && node ./scripts/check-package-pages.mjs && node ../../scripts/licenses.mjs extension > dist/licenses.txt",
 		"preview": "vite preview",
 		"test:e2e": "playwright test",
-		"test:e2e:desktop": "BITTERY_DESKTOP=1 playwright test"
+		"test:e2e:desktop": "playwright test desktop.spec.ts"
 	},
 	"dependencies": {
-		"@bittery/app": "workspace:*",
 		"@bittery/client-runtime": "workspace:*",
-		"@bittery/crypto-wasm": "workspace:*",
 		"@bittery/i18n": "workspace:*",
 		"@bittery/shared": "workspace:*",
 		"@bittery/ui": "workspace:*",
-		"@tanstack/react-query": "catalog:",
 		"qr": "^0.7.2",
 		"react": "catalog:",
 		"react-dom": "catalog:",

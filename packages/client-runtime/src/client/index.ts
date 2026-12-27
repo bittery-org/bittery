@@ -6,11 +6,9 @@
  */
 
 import type {
-	AccountsRequest,
 	AccountUnlockResult,
 	CreatedPasskey,
 	CreateShareDraft,
-	DesktopAppAccount,
 	FilledValue,
 	FormDraft,
 	ItemDraftField,
@@ -29,14 +27,11 @@ import type {
 	RuntimeRequest,
 	RuntimeResponse,
 	RuntimeStatusProjection,
-	SealedAccounts,
-	SealedUnlockKey,
 	ServerLogins,
 	ServerSignIn,
 	ShownForm,
 	TotpSetup,
 	TravelModeProjection,
-	UnlockKeyRequest,
 	VaultAccess,
 	VaultExport,
 	WhatToSave,
@@ -62,14 +57,12 @@ import {
 } from "./transport";
 
 export type {
-	AccountsRequest,
 	Address,
 	AuthenticatorItemData,
 	BiometricHardware,
 	CreatedPasskey,
 	CreateVaultType,
 	CreditCardItemData,
-	DesktopAppAccount,
 	DuplicateSourceGuard,
 	EditableItemDraft,
 	EditableLoginItemData,
@@ -103,8 +96,6 @@ export type {
 	PublicItemDraft,
 	PublicLoginItemData,
 	PublicPasskey,
-	SealedAccounts,
-	SealedUnlockKey,
 	SecureNoteItemData,
 	ServerLogins,
 	ServerSignIn,
@@ -115,7 +106,6 @@ export type {
 	TotpAlgorithm,
 	TotpDigits,
 	TotpSetup,
-	UnlockKeyRequest,
 	VaultAccess,
 	VaultColor,
 	VaultExport,
@@ -749,30 +739,6 @@ export interface RuntimeClient {
 		input: { accountIds: string[]; promptMessage: string },
 		options?: RuntimeCallOptions,
 	): Promise<readonly RuntimeBiometricUnlock[]>;
-	/**
-	 * In the browser extension: what the desktop app says about its Accounts, or `null` when it is out of
-	 * reach. The answers go to the app. `asker` is the id of the extension.
-	 */
-	followDesktopApp(
-		asker: string,
-		accounts: DesktopAppAccount[] | null,
-		options?: RuntimeCallOptions,
-	): Promise<readonly UnlockKeyRequest[]>;
-	/** The same for one Account after a click. */
-	requestUnlockKey(
-		asker: string,
-		accountId: string,
-		options?: RuntimeCallOptions,
-	): Promise<readonly UnlockKeyRequest[]>;
-	/** Opens an Account with what the desktop app has answered. */
-	/** At the first start. The answer of the app goes into `takeAccounts`, once. */
-	requestAccounts(input: AskFor<"requestAccounts">): Promise<AccountsRequest>;
-	/** Those that were not here yet. They stay locked until the app opens them. */
-	takeAccounts(answer: SealedAccounts): Promise<readonly string[]>;
-	unlockWithKey(
-		answer: SealedUnlockKey,
-		options?: RuntimeCallOptions,
-	): Promise<void>;
 	/** Needs an open Account to switch on. Answers how it is afterwards. */
 	setBiometricEnabled(
 		accountId: string,
@@ -1648,45 +1614,6 @@ export function createRuntimeClient(
 				callOptions,
 			);
 			return accounts;
-		},
-		async followDesktopApp(asker, accounts, callOptions) {
-			const { requests } = await call(
-				{ type: "followDesktopApp", asker, accounts },
-				"unlockKeysRequested",
-				callOptions,
-			);
-			return requests;
-		},
-		async requestUnlockKey(asker, accountId, callOptions) {
-			const { requests } = await call(
-				{ type: "requestUnlockKey", asker, accountId },
-				"unlockKeysRequested",
-				callOptions,
-			);
-			return requests;
-		},
-		async requestAccounts(input) {
-			const { request } = await call(
-				{ type: "requestAccounts", ...input },
-				"accountsRequested",
-				undefined,
-			);
-			return request;
-		},
-		async takeAccounts(answer) {
-			const { accountIds } = await call(
-				{ type: "takeAccounts", answer },
-				"accountsTaken",
-				undefined,
-			);
-			return accountIds;
-		},
-		async unlockWithKey(answer, callOptions) {
-			await call(
-				{ type: "unlockWithKey", answer },
-				"accessChanged",
-				callOptions,
-			);
 		},
 		async setBiometricEnabled(accountId, enabled, callOptions) {
 			const answer = await call(

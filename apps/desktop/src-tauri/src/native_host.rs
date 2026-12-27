@@ -1,5 +1,5 @@
 //! The program that a browser starts for the extension. It passes messages between the two and
-//! understands none of them. What is secret in them is sealed (ADR 0004).
+//! understands none of them. The host is a trusted part of Desktop (ADR 0004).
 //!
 //! It waits for the app if that does not run yet, and ends with either side. So the extension knows from
 //! the end of this program that the app is gone, and starts the next one.

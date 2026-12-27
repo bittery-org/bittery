@@ -79,7 +79,7 @@ Your device saves the profile after your first successful sign-in. It then rejec
 
 Someone could copy a database today and wait for a quantum computer. ML-KEM is designed to withstand one, but it’s still young. That’s why X25519 works alongside it. The vault key stays secret as long as one of the two holds.
 
-This protects the keys of shared vaults. It doesn’t make everything in Bittery safe from a quantum computer. Sign-in, passkeys, and the connection between the desktop app and the browser extension use older methods.
+This protects the keys of shared vaults. It doesn’t make everything in Bittery safe from a quantum computer. Sign-in and passkeys use older methods.
 
 ## When someone loses access
 
@@ -89,6 +89,6 @@ The app encrypts the items again with the new key. For files, it only needs to r
 
 ## Source
 
-The shared Rust code in `packages/crypto/core/` implements these cryptographic operations. The web app and browser extension use it as WebAssembly (WASM). The desktop app, Android and iOS apps, and server run the Rust code natively. Bittery doesn’t need a separate JavaScript implementation of these operations.
+The shared Rust code in `packages/crypto/core/` implements these cryptographic operations. The web app uses it as WebAssembly (WASM). The browser extension asks the desktop app. The desktop app, Android and iOS apps, and server run the Rust code natively. Bittery doesn’t need a separate JavaScript implementation of these operations.
 
 [Read the source on GitHub](https://github.com/bittery-org/bittery).

@@ -299,7 +299,6 @@ impl Runtime {
                     u32::try_from(unsent.count()).unwrap_or(u32::MAX)
                 },
                 offline: account.and_then(|account| account.contact.offline(&state)),
-                in_desktop_app: account.and_then(|account| account.desktop_app.access),
                 hides_website_icons: state.hides_website_icons,
             }
         };

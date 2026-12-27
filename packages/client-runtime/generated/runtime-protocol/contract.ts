@@ -1,29 +1,57 @@
 /* eslint-disable */
 /* This file is generated. Do not edit. */
 
-/**
- * What the desktop app sends to the browser extension.
- */
 export type FromDesktopApp = ({
-accounts: DesktopAppAccount[]
-/**
- * Set when a finger or a face would open an Account there now.
- */
-biometrics: (BiometricHardware | null)
+type: "ready"
+} | {
+profile: string
+type: "approved"
+} | {
+type: "declined"
+} | {
+accounts: BrowserAccount[]
+approved: boolean
+biometrics: boolean
 colors: AppColors
+epoch: string
 type: "state"
 } | {
-answer: SealedUnlockKey
-type: "unlockKey"
-} | {
-answer: SealedAccounts
-type: "accounts"
-} | {
-requestId: string
-type: "accountsRefused"
+answer: BrowserAnswer
+epoch: string
+id: string
+type: "answer"
 })
-export type BiometricKind = ("touchId" | "faceId" | "windowsHello" | "fingerprint" | "face" | "other")
 export type AppColors = ("light" | "dark" | "system")
+export type BrowserAnswer = ({
+known: boolean
+places: SavePlace[]
+type: "places"
+} | {
+type: "saved"
+} | {
+choices: PasskeyChoice[]
+type: "choices"
+} | {
+created: CreatedPasskey
+type: "created"
+} | {
+assertion: PasskeyAssertion
+type: "used"
+} | {
+type: "exists"
+} | {
+logins: BrowserLogin[]
+type: "matches"
+} | {
+type: "filled"
+values: FilledValue[]
+} | {
+type: "refused"
+})
+/**
+ * What a page has a field for. The first three are in a Login, then come cards and identities.
+ */
+export type PageValue = (("userName" | "password" | "oneTimeCode" | "cardNumber" | "cardName" | "cardCvv" | "name" | "firstName" | "lastName" | "email" | "phone" | "street" | "city" | "state" | "postalCode" | "country" | "dateOfBirth") | "cardExpiry")
 export type ObservationRequest = ({
 accountId: string
 type: "travelMode"
@@ -289,15 +317,6 @@ type: "biometricEnabled"
 } | {
 accounts: BiometricAccountUnlock[]
 type: "biometricUnlock"
-} | {
-requests: UnlockKeyRequest[]
-type: "unlockKeysRequested"
-} | {
-request: AccountsRequest
-type: "accountsRequested"
-} | {
-accountIds: string[]
-type: "accountsTaken"
 } | {
 periodMs: string
 type: "masterPasswordReentryPeriod"
@@ -597,6 +616,7 @@ export type VaultColor = ("teal" | "blue" | "green" | "ochre" | "orange" | "red"
 export type UnconfirmedKeyReason = ("replaced" | "notMadeByYou")
 export type VaultProjectionType = ("personal" | "team")
 export type BiometricFailure = (("unavailable" | "notEnrolled" | "notEnabled" | "passwordRequired" | "cancelled" | "failed" | "lockedOut" | "accountChanged" | "travelUnverified" | "storageUnavailable") | "enrollmentChanged")
+export type BiometricKind = ("touchId" | "faceId" | "windowsHello" | "fingerprint" | "face" | "other")
 /**
  * What is at an address that somebody typed.
  */
@@ -666,10 +686,6 @@ export type ImportErrorCode = ("unsupported-file-type" | "archive-read-failed" |
 export type ImportBatchAction = ("send" | "follow" | "unclear")
 export type ShareRefusal = (("itemMissing" | "readOnly") | "nothingToShare")
 export type ShareLinkAccessMode = ("anyone" | "email-restricted")
-/**
- * What a page has a field for. The first three are in a Login, then come cards and identities.
- */
-export type PageValue = (("userName" | "password" | "oneTimeCode" | "cardNumber" | "cardName" | "cardCvv" | "name" | "firstName" | "lastName" | "email" | "phone" | "street" | "city" | "state" | "postalCode" | "country" | "dateOfBirth") | "cardExpiry")
 /**
  * The two schemes that most cards belong to.
  */
@@ -1126,24 +1142,6 @@ type: "biometricUnlock"
 accountIds: string[]
 promptMessage: string
 type: "biometricUnlockAccounts"
-} | {
-accounts: (DesktopAppAccount[] | null)
-asker: string
-type: "followDesktopApp"
-} | {
-accountId: string
-asker: string
-type: "requestUnlockKey"
-} | {
-answer: SealedUnlockKey
-type: "unlockWithKey"
-} | {
-asker: string
-type: "requestAccounts"
-userAgent: string
-} | {
-answer: SealedAccounts
-type: "takeAccounts"
 } | {
 periodMs: string
 type: "setMasterPasswordReentryPeriod"
@@ -1651,25 +1649,66 @@ lastName: string
 line: "personName"
 })
 export type ShareExpiration = ("1hour" | "1day" | "7days" | "14days" | "30days")
-/**
- * What the browser extension sends to the desktop app.
- */
 export type ToDesktopApp = ({
+profile: (string | null)
+type: "hello"
+} | {
+type: "connect"
+} | {
 type: "askToUnlock"
 withBiometrics: boolean
 } | {
-request: UnlockKeyRequest
-type: "requestUnlockKey"
-} | {
-request: AccountsRequest
-type: "requestAccounts"
-} | {
-requestId: string
-type: "accountsTaken"
-} | {
 type: "lock"
 } | {
-type: "noteUse"
+id: string
+type: "cancel"
+} | {
+accountId: string
+action: BrowserAction
+epoch: string
+id: string
+page: BrowserPage
+type: "act"
+})
+export type BrowserAction = ({
+password: string
+type: "savePlaces"
+userName: string
+} | {
+password: string
+place: SavePlace
+type: "save"
+userName: string
+} | {
+question: BrowserPasskey
+type: "passkeys"
+} | {
+choice: PasskeyChoice
+question: BrowserPasskey
+type: "choosePasskey"
+} | {
+type: "matches"
+} | {
+itemId: string
+type: "fill"
+wanted: PageValue[]
+})
+export type BrowserPasskey = ({
+allowed: string[]
+challenge: string
+kind: "use"
+mustVerify: boolean
+rpId: (string | null)
+} | {
+challenge: string
+excluded: string[]
+kind: "create"
+mustVerify: boolean
+rpId: (string | null)
+rpName: string
+userDisplayName: string
+userId: string
+userName: string
 })
 
 export interface RuntimeProtocolContract {
@@ -1680,35 +1719,72 @@ projection: RuntimeProjection
 request: RuntimeRequest
 to_desktop_app: ToDesktopApp
 }
+export interface BrowserAccount {
+accountId: string
 /**
- * An Account of the desktop app, as the browser extension hears of it (ADR 0004). Every Device has its
- * own `AccountId`, so the Server and the user say which one it is.
+ * To tell otherwise identical choices apart when several Accounts are open.
  */
-export interface DesktopAppAccount {
-isOpen: boolean
-serverUrl: string
-userId: string
+label: (string | null)
 }
-export interface BiometricHardware {
-hasHardware: boolean
-isEnrolled: boolean
-kind: (BiometricKind | null)
+export interface SavePlace {
+itemId: (string | null)
+shared: boolean
+title: string
+vaultId: string
+vaultName: string
 }
 /**
- * The answer. It opens once, for the one that asked and only for a short time.
+ * A Login that a person can choose, with a passkey of it or as the place for a new one.
  */
-export interface SealedUnlockKey {
+export interface PasskeyChoice {
+accountId: string
+/**
+ * Absent for a place.
+ */
+credentialId?: (string | null)
+/**
+ * Absent when it would be a new Login.
+ */
+itemId?: (string | null)
+title: string
+userName: string
+vaultId: string
+vaultName: string
+}
+/**
+ * What the website gets. All of it is public.
+ */
+export interface CreatedPasskey {
+attestationObject: string
+authenticatorData: string
+clientDataJson: string
+credentialId: string
+/**
+ * As a SubjectPublicKeyInfo. The algorithm is always ES256.
+ */
 publicKey: string
-requestId: string
-sealed: string
+transports: string[]
+}
+export interface PasskeyAssertion {
+authenticatorData: string
+clientDataJson: string
+credentialId: string
+signature: string
+userHandle: string
+}
+export interface BrowserLogin {
+hasCode: boolean
+itemId: string
+title: string
+userName: string
+vaultName: string
 }
 /**
- * Address, Secret Key and a Session of each Account, sealed for the extension.
+ * One value that goes into a page.
  */
-export interface SealedAccounts {
-publicKey: string
-requestId: string
-sealed: string
+export interface FilledValue {
+text: string
+value: PageValue
 }
 /**
  * What became of one person and one Vault.
@@ -2170,37 +2246,17 @@ accountId: string
 enabled: boolean
 failure: (BiometricFailure | null)
 }
+export interface BiometricHardware {
+hasHardware: boolean
+isEnrolled: boolean
+kind: (BiometricKind | null)
+}
 export interface BiometricAccountUnlock {
 accountId: string
 /**
  * None means the explicitly requested Account unlocked successfully.
  */
 failure: (BiometricFailure | null)
-}
-/**
- * The browser extension asks the desktop app for the Master Unlock Key of one Account (ADR 0004).
- * Whoever passes this on learns nothing from it.
- */
-export interface UnlockKeyRequest {
-publicKey: string
-requestId: string
-serverUrl: string
-userId: string
-}
-/**
- * Whom the Accounts are for. Nothing in it proves who asks.
- */
-export interface AccountsRequest {
-/**
- * What the Server will know the extension as, and the browser that it is in.
- */
-clientId: string
-/**
- * The answer can only be opened with the other half of this.
- */
-publicKey: string
-requestId: string
-userAgent: string
 }
 /**
  * One Account as "Reset local data" names it.
@@ -2378,13 +2434,6 @@ accountId: string
 vaultId: string
 }
 /**
- * One value that goes into a page.
- */
-export interface FilledValue {
-text: string
-value: PageValue
-}
-/**
  * The best hits come first everywhere, and among equals what was used last.
  */
 export interface ItemSearchResult {
@@ -2529,45 +2578,6 @@ export interface SimilarLogin {
  */
 isSuspicious: boolean
 login: LoginForPage
-}
-/**
- * A Login that a person can choose, with a passkey of it or as the place for a new one.
- */
-export interface PasskeyChoice {
-accountId: string
-/**
- * Absent for a place.
- */
-credentialId?: (string | null)
-/**
- * Absent when it would be a new Login.
- */
-itemId?: (string | null)
-title: string
-userName: string
-vaultId: string
-vaultName: string
-}
-export interface PasskeyAssertion {
-authenticatorData: string
-clientDataJson: string
-credentialId: string
-signature: string
-userHandle: string
-}
-/**
- * What the website gets. All of it is public.
- */
-export interface CreatedPasskey {
-attestationObject: string
-authenticatorData: string
-clientDataJson: string
-credentialId: string
-/**
- * As a SubjectPublicKeyInfo. The algorithm is always ES256.
- */
-publicKey: string
-transports: string[]
 }
 /**
  * An open link that this person made, with what only this Device can say about its Item.
@@ -3055,11 +3065,6 @@ displayIdentity?: (AccountDisplayIdentity | null)
  */
 hidesWebsiteIcons?: boolean
 /**
- * Set in the browser extension while the desktop app has this Account and can be reached. Then the
- * app decides whether it is open, and nobody types a master password here.
- */
-inDesktopApp?: (AccountAccessState | null)
-/**
  * Unsent changes that could not be read any more, until the person has seen the notice.
  */
 lostChanges?: number
@@ -3229,4 +3234,13 @@ deflated: boolean
 isShared: boolean
 retry: boolean
 size: number
+}
+/**
+ * Only Chrome supplies this identity. The URL beyond the origin stays in the browser.
+ */
+export interface BrowserPage {
+documentId: string
+frameId: number
+origin: string
+tabId: number
 }

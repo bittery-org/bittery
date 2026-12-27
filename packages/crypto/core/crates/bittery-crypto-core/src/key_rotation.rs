@@ -10,7 +10,6 @@ use crate::encryption::{
 };
 use crate::error::CryptoError;
 use crate::sharing_key::{unwrap_key, wrap_key};
-use crate::unlock_handover::joined;
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
@@ -251,6 +250,19 @@ pub fn rewrap_attachment_key(
     }
     let encoded = Zeroizing::new(BASE64.encode(attachment_key.as_slice()));
     encrypt_with_aad(&encoded, new_vault_key, new_context)
+}
+
+/// Each part after its length, so that nothing can move from one part to the next.
+fn joined(parts: &[&[u8]]) -> Result<Vec<u8>, CryptoError> {
+    // In one piece, because a vector that grows leaves copies behind.
+    let mut joined = Vec::with_capacity(parts.iter().map(|part| 4 + part.len()).sum());
+    for part in parts {
+        let length = u32::try_from(part.len());
+        let length = length.map_err(|_| CryptoError::InvalidInput("too long".into()))?;
+        joined.extend_from_slice(&length.to_be_bytes());
+        joined.extend_from_slice(part);
+    }
+    Ok(joined)
 }
 
 #[cfg(test)]

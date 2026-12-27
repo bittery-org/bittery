@@ -6,7 +6,6 @@
 use rand::rand_core::UnwrapErr;
 use rand::rngs::SysRng;
 
-pub mod account_handover;
 pub mod attachment_blob;
 #[cfg(feature = "bitwarden-import")]
 pub mod bitwarden_export;
@@ -24,10 +23,8 @@ pub mod secret_key;
 pub mod sharing_key;
 pub mod srp6a;
 pub mod totp;
-pub mod unlock_handover;
 pub mod uuid;
 
-pub use account_handover::{open_account, seal_account};
 pub use encryption::{
     decrypt, decrypt_with_aad, encrypt, encrypt_with_aad, generate_encryption_key, AadContext,
     EncryptedData,
@@ -64,7 +61,6 @@ pub use sharing_key::{
 };
 pub use srp6a::{SrpClient, SrpServer};
 pub use totp::generate_totp_at;
-pub use unlock_handover::{open_unlock_key, seal_unlock_key, Handover, HandoverKey};
 pub use uuid::generate_uuid;
 
 /// The system CSPRNG used by every randomised primitive in this crate.

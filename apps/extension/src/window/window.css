@@ -22,11 +22,6 @@ html {
 	scrollbar-width: none;
 }
 
-/* Leave the search field and the tools at the bottom in sight while moving through the results. */
-html:has(#results) {
-	scroll-padding-block: 4rem 4.5rem;
-}
-
 body {
 	width: 24.25rem;
 	margin: 0;

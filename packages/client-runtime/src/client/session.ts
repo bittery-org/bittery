@@ -8,8 +8,7 @@
  * reconciled against the observed catalog on every read, so a pointer the Runtime no longer
  * recognises can never decide which Account a password unlocks.
  *
- * Nothing here reads a browser global. Persistence arrives injected, so `localStorage` on
- * Web and `chrome.storage.local` in an Extension are the same seam.
+ * Nothing here reads a browser global. The host supplies storage for the active Account.
  */
 
 import type {

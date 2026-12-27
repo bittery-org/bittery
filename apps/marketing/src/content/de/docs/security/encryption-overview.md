@@ -79,7 +79,7 @@ Nach der ersten erfolgreichen Anmeldung speichert das Gerät das Profil. Danach 
 
 Jemand könnte heute eine Datenbank kopieren und auf einen Quantencomputer warten. ML-KEM ist dafür gemacht, auch einem Quantencomputer standzuhalten, aber noch jung. Deshalb arbeitet X25519 mit. Der Tresorschlüssel bleibt geheim, solange eines der beiden Verfahren hält.
 
-Das schützt die Schlüssel geteilter Tresore. Es macht nicht alles in Bittery sicher vor einem Quantencomputer. Die Anmeldung, Passkeys und die Verbindung zwischen Desktop-App und Browser-Erweiterung verwenden ältere Verfahren.
+Das schützt die Schlüssel geteilter Tresore. Es macht nicht alles in Bittery sicher vor einem Quantencomputer. Die Anmeldung und Passkeys verwenden ältere Verfahren.
 
 ## Wenn jemand den Zugriff verliert
 
@@ -89,6 +89,6 @@ Die App verschlüsselt die Einträge mit dem neuen Schlüssel. Bei Dateien versc
 
 ## Quelltext
 
-Die kryptografischen Verfahren stehen im gemeinsamen Rust-Code unter `packages/crypto/core/`. Web-App und Browser-Erweiterung verwenden ihn als WebAssembly (WASM). Auf dem Desktop, unter Android und iOS sowie auf dem Server läuft der Rust-Code nativ. Für diese Verfahren braucht Bittery keine eigene JavaScript-Implementierung.
+Die kryptografischen Verfahren stehen im gemeinsamen Rust-Code unter `packages/crypto/core/`. Die Web-App verwendet ihn als WebAssembly (WASM). Die Browser-Erweiterung fragt die Desktop-App. Auf dem Desktop, unter Android und iOS sowie auf dem Server läuft der Rust-Code nativ. Für diese Verfahren braucht Bittery keine eigene JavaScript-Implementierung.
 
 Du kannst den [Quelltext auf GitHub](https://github.com/bittery-org/bittery) einsehen.

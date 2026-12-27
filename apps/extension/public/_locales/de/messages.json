@@ -3,21 +3,9 @@
 		"message": "Bittery"
 	},
 	"extDescription": {
-		"message": "Passwörter und Passkeys, auf deinem Gerät verschlüsselt. Zero-Knowledge-Autofill."
+		"message": "Mit der Bittery-Desktop-App Anmeldungen im Browser ausfüllen und speichern und Passkeys verwenden."
 	},
 	"menuLogin": {
-		"message": "Login ausfüllen"
-	},
-	"menuUserName": {
-		"message": "Nur Benutzername"
-	},
-	"menuPassword": {
-		"message": "Nur Passwort"
-	},
-	"menuCode": {
-		"message": "Nur Code"
-	},
-	"menuNewPassword": {
-		"message": "Starkes Passwort"
+		"message": "Login zum Ausfüllen auswählen"
 	}
 }

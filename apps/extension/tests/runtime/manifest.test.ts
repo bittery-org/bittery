@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import manifest from "../../manifest.config.js";
 
 /** Whoever opens one of these is taken for a person who uses Bittery itself, or for the Runtime. */
-const TRUSTED_PAGES = ["popup.html", "offscreen.html"];
+const TRUSTED_PAGES = ["popup.html"];
 
 test("no website can open a trusted page of the Extension", () => {
 	const { web_accessible_resources: opened = [] } = manifest as {
@@ -39,4 +39,19 @@ test("the desktop app knows the id that Chrome makes of the key", () => {
 		import.meta.url,
 	);
 	expect(readFileSync(known, "utf8")).toContain(`"${id}"`);
+});
+
+test("the companion has no browser Runtime or network permission for a Server client", () => {
+	const spec = manifest as {
+		permissions: string[];
+		content_security_policy: { extension_pages: string };
+	};
+	expect(spec.content_security_policy.extension_pages).toContain(
+		"connect-src 'none'",
+	);
+	expect(spec.permissions).not.toContain("offscreen");
+	expect(spec.permissions).not.toContain("unlimitedStorage");
+	expect(spec.content_security_policy.extension_pages).not.toContain(
+		"wasm-unsafe-eval",
+	);
 });
