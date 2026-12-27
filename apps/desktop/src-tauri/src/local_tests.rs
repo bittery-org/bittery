@@ -456,3 +456,137 @@ async fn abandoned_local_setup_stops_and_does_not_resume() {
     assert!(!pid.exists());
     device.shutdown().await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the PostgreSQL prepared for Desktop"]
+async fn protected_backup_recovers_a_laptop_and_only_a_final_move_keeps_access() {
+    let source = tempfile::tempdir().unwrap();
+    let local = server(source.path());
+    let device = open(&local, source.path()).await;
+    let address = local.start().await.unwrap();
+    let RuntimeResponse::SignupPrepared { secret_key, .. } =
+        ask(&device, RuntimeRequest::PrepareSignup).await
+    else {
+        panic!()
+    };
+    let RuntimeResponse::SignupCompleted {
+        account_id: Some(id),
+    } = ask(
+        &device,
+        RuntimeRequest::CompleteSignup {
+            server_url: address.clone(),
+            email: EMAIL.into(),
+            name: "Alice".into(),
+            master_password: PASSWORD.into(),
+            vault_name: "Personal".into(),
+            invitation_token: None,
+            insecure_transport_confirmed: false,
+        },
+    )
+    .await
+    else {
+        panic!()
+    };
+    let vault = items(&device, &id).vaults[0].vault_id.clone();
+    let save = |title: &str| RuntimeRequest::CreateItem {
+        account_id: id.clone(),
+        vault_id: vault.clone(),
+        draft: login(title.into()),
+    };
+    ask(&device, save("Before the loss")).await;
+    applied(&device, &id, 1).await;
+    let usb = tempfile::tempdir().unwrap();
+    let key = bittery_server::new_backup_key();
+    let backup = local
+        .backups()
+        .await
+        .unwrap()
+        .configure(usb.path(), &key)
+        .await
+        .unwrap();
+    let RuntimeResponse::BackupStatus { status } = ask(
+        &device,
+        RuntimeRequest::ReadBackupStatus {
+            account_id: id.clone(),
+        },
+    )
+    .await
+    else {
+        panic!()
+    };
+    assert!(status.enabled && status.last_backup.is_some() && !status.failed);
+
+    // Cut the actual in-process connection. A local save cannot disappear into the handoff.
+    local.client.set_local_server(None);
+    ask(&device, save("At the move")).await;
+    assert_eq!(device.core().pending_local_changes(), Some(1));
+    device.shutdown().await.unwrap();
+    local.stop().await;
+    drop(device);
+    let local = server(source.path());
+    let device = open(&local, source.path()).await;
+    assert!(local.resume(&device).await.unwrap());
+    ask(
+        &device,
+        RuntimeRequest::QuickUnlock {
+            account_id: id.clone(),
+            master_password: PASSWORD.into(),
+        },
+    )
+    .await;
+    applied(&device, &id, 2).await;
+    assert_eq!(device.core().pending_local_changes(), Some(0));
+    let handoff = local.retire(&device).await.unwrap();
+    device.shutdown().await.unwrap();
+    drop(device);
+    let restarted = server(source.path());
+    let device = open(&restarted, source.path()).await;
+    assert!(device.core().has_local_account());
+    assert!(!restarted.resume(&device).await.unwrap());
+    assert!(restarted.start().await.is_err());
+    device.shutdown().await.unwrap();
+    drop(device);
+
+    for (moving, file, count) in [(false, backup, 1), (true, handoff, 2)] {
+        let target = tempfile::tempdir().unwrap();
+        let other = server(target.path());
+        let restore = |value: &str| {
+            bittery_server::desktop_restore(
+                other.folder.clone(),
+                other.bin.clone(),
+                &file,
+                value,
+                moving,
+            )
+        };
+        assert!(restore(&bittery_server::new_backup_key()).is_err());
+        assert!(!other.folder.join("restore").exists());
+        restore(&key).unwrap();
+        let other_address = other.start().await.unwrap();
+        assert_eq!(address == other_address, moving);
+        let fresh = open(&other, target.path()).await;
+        let RuntimeResponse::SignedIn { account_id, .. } = ask(
+            &fresh,
+            RuntimeRequest::SignIn {
+                server_url: other_address,
+                email: EMAIL.into(),
+                master_password: PASSWORD.into(),
+                secret_key: secret_key.to_string(),
+                insecure_transport_confirmed: false,
+            },
+        )
+        .await
+        else {
+            panic!()
+        };
+        let shown = items(&fresh, &account_id);
+        assert_eq!(shown.items.len(), count);
+        assert!(shown
+            .items
+            .iter()
+            .all(|row| matches!(&row.data,PublicItemDraft::Login(login)
+            if login.password.as_deref()==Some("a test password"))));
+        fresh.shutdown().await.unwrap();
+        other.stop().await;
+    }
+}

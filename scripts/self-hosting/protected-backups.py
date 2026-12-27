@@ -1,0 +1,280 @@
+"""Public CLI and direct HTTPS flow, Unix only, using temporary data and PostgreSQL 18.
+
+python3 scripts/self-hosting/protected-backups.py apps/server/target/debug/bittery-server \
+    apps/desktop/src-tauri/target/bundle-resources/postgresql/bin
+"""
+import errno
+import hashlib
+import json
+import os
+from pathlib import Path
+import pty
+import re
+import select
+import socket
+import ssl
+import subprocess as sp
+import sys
+import tempfile
+import time
+
+binary, pg = (Path(arg).resolve() for arg in sys.argv[1:])
+server = None
+
+
+def command(*args, key=None, refused=False):
+    live = sp.run([binary, *args], env=env, cwd=root, input=key, capture_output=True, timeout=120)
+    if key:
+        assert key.strip() not in live.stdout + live.stderr
+    if (live.returncode != 0) != refused:
+        raise AssertionError(f"Unexpected result from {args[:1]}: {live.returncode}")
+    return live.stdout.decode().strip()
+
+
+def start(folder):
+    global server, port
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    env.update(BITTERY_DATA_DIR=str(folder), PORT=str(port),
+               BITTERY_HTTPS_URL=f"https://home.test:{port}")
+    with log.open("ab") as out:
+        server = sp.Popen([binary], env=env, cwd=root, stdout=out, stderr=out)
+    for _ in range(1200):
+        if server.poll() is not None:
+            raise AssertionError("Server startup failed: " + "\n".join(line for line in log.read_text().splitlines() if "ERROR" in line or "FATAL" in line)[-1000:])
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=1):
+                return
+        except OSError:
+            time.sleep(.1)
+    raise AssertionError("Server startup timed out")
+
+
+def stop():
+    global server
+    if server is not None and server.poll() is None:
+        server.terminate()
+        assert server.wait(timeout=45) == 0
+    server = None
+
+
+def sql(statement):
+    socket_dir = next(p.parent for p in root.glob("bittery-*/.s.PGSQL.5432"))
+    return sp.check_output([pg / "psql", "-XAtq", "-v", "ON_ERROR_STOP=1",
+                            "-h", socket_dir, "-U", "bittery", "-d", "postgres", "-c", statement],
+                           env=env, cwd=root).decode().strip()
+
+
+def setup():
+    # The paper key is generated at the real terminal. Never echo it or write it to disk.
+    child, terminal = pty.fork()
+    if child == 0:
+        os.chdir(root)
+        os.execve(binary, [binary, "backup", "setup", drive], env)
+    output = b""
+    try:
+        while b"(hidden): " not in output:
+            assert select.select([terminal], [], [], 30)[0]
+            output += os.read(terminal, 4096)
+        key = re.search(rb"AGE-SECRET-KEY-1[A-Z0-9]+", output)[0] + b"\n"
+        time.sleep(.1)
+        os.write(terminal, key)
+        # On macOS, exit waits until the pseudo-terminal has drained.
+        while select.select([terminal], [], [], 120)[0]:
+            try:
+                if not os.read(terminal, 4096):
+                    break
+            except OSError as error:
+                if error.errno != errno.EIO:
+                    raise
+                break
+        assert os.waitpid(child, 0)[1] == 0
+        return key
+    finally:
+        os.close(terminal)
+
+
+def status(address, token, expected=200):
+    # Only the trusted terminal supplies the pin. Verify the actual peer before sending HTTP.
+    cert = ssl.get_server_certificate(("127.0.0.1", port))
+    ctx = ssl.create_default_context(cadata=cert)
+    ctx.verify_flags &= ~getattr(ssl, "VERIFY_X509_STRICT", 0)
+    with socket.create_connection(("127.0.0.1", port), timeout=10) as raw:
+        with ctx.wrap_socket(raw, server_hostname="home.test") as peer:
+            public = sp.check_output(["openssl", "x509", "-inform", "DER", "-pubkey", "-noout"],
+                                     input=peer.getpeercert(binary_form=True))
+            spki = sp.check_output(["openssl", "pkey", "-pubin", "-outform", "DER"], input=public)
+            if hashlib.sha256(spki).hexdigest() != address.split("?pin=")[1]:
+                raise ConnectionRefusedError("The Server identity changed")
+            secret = address.split("#")[1].split("?")[0]
+            peer.sendall((f"GET /api/v1/backups HTTP/1.1\r\nHost: home.test:{port}\r\n"
+                          f"Bittery-Door: {secret}\r\nAuthorization: Bearer {token}\r\n"
+                          "Connection: close\r\n\r\n").encode())
+            header, data = peer.makefile("rb").read().split(b"\r\n\r\n", 1)
+            assert int(header.split()[1]) == expected, header.split()[1]
+            return json.loads(data)
+
+
+def next_day(source, changed):
+    # Advance only this job's saved schedule. No host clock changes or special Server modes.
+    stop()
+    settings = source / "backup.json"
+    plan = json.loads(settings.read_text())
+    plan["last"]["at"] -= 86401
+    plan["checked"] -= 86401
+    settings.write_text(json.dumps(plan))
+    before = len(list(drive.glob("bittery-daily-*.bittery")))
+    start(source)
+    for _ in range(1200):
+        if json.loads(settings.read_text())["checked"] != plan["checked"]:
+            break
+        time.sleep(.1)
+    else:
+        raise AssertionError("Scheduled check did not run")
+    assert len(list(drive.glob("bittery-daily-*.bittery"))) == before + int(changed)
+
+
+def exercise():
+    source = root / "source"
+    start(source)
+    address = command("address")
+    assert "?pin=" in address
+    tls = (source / "tls-key.der").read_bytes()
+    secrets = (source / "secrets.env").read_bytes()
+    token = "synthetic-session-only"
+    digest = hashlib.sha256(token.encode()).hexdigest()
+    sql(f"""INSERT INTO "user" (id, name, email, srp_salt, srp_verifier, kdf_algorithm, kdf_iterations,
+    kdf_schema_version, public_key, encrypted_private_key) VALUES
+    ('a', 'Alice', 'alice@example.test', 'x', 'x', 'pbkdf2-sha256', 600000, 1, 'x', 'x');
+    INSERT INTO team (id,name,owner_id,type) VALUES ('t','Test','a','organization');
+    UPDATE "user" SET team_id='t';
+    INSERT INTO session (id,user_id,expires_at) VALUES ('{digest}','a',now()+interval '1 day');
+    INSERT INTO vault (id,name,created_by_id) VALUES ('v','Test','a');
+    INSERT INTO item (id,vault_id,encrypted_data,encryption_iv,encrypted_by_user_id,encryption_version,last_modified_by)
+        VALUES ('i','v','synthetic-data','iv','a',1,'a');
+    INSERT INTO share_link (id,item_id,created_by_id,token_hash,encrypted_item_data,encryption_iv,expires_at)
+        VALUES ('s','i','a','hash','data','iv',now()+interval '1 day');
+    INSERT INTO team_invitation (id,team_id,email,invited_by_id,token_hash,expires_at)
+        VALUES ('invite','t','test@example.test','a','hash',now()+interval '1 day')""")
+    (source / "files" / "test").write_bytes(b"synthetic attachment" * 10000)
+    assert not status(address, token)["enabled"]
+    key = setup()
+    backup = next(drive.glob("*.bittery"))
+    saved = backup.read_bytes()
+    assert all(value not in saved for value in (secrets, tls, b"synthetic-data", b"alice@example.test"))
+    assert key.strip() not in (source / "backup.json").read_bytes()
+    checked = status(address, token)
+    assert checked["enabled"] and checked["lastBackup"].endswith("Z") and not checked["failed"]
+    assert str(drive) not in str(checked)
+    drive.rename(root / "removed")
+    command("backup", refused=True)
+    assert status(address, token)["failed"] and not drive.exists()
+    (root / "removed").rename(drive)
+    command("backup")
+    assert not status(address, token)["failed"]
+    command("backup")
+    next_day(source, False)
+    sql("UPDATE item SET encrypted_data='first-change'")
+    next_day(source, True)
+    sql("UPDATE item SET encrypted_data='last-write'")
+    print("Verified scheduled restart, unchanged day and one new daily backup", flush=True)
+    broken = drive / "broken.bittery"
+    for content in [saved[:-1], saved[:350], saved[:500] + bytes([saved[500] ^ 1]) + saved[501:]]:
+        broken.write_bytes(content)
+        command("restore", broken, "--key-stdin", "--yes", key=key, refused=True)
+        assert not (source / "restore").exists()
+        assert sql("SELECT encrypted_data FROM item") == "last-write"
+    command("restore", backup, "--yes", "--key-stdin", key=b"wrong\n", refused=True)
+    command("move", "--yes", refused=True)
+    stop()
+    print("Verified setup, lost drive, failed writes, damage, truncation and live move refusal", flush=True)
+
+    command("move", "--yes")
+    move = next(drive.glob("*-move-*.bittery"))
+    command(refused=True)
+    # Interrupt the handoff after the source retired but before the drive received the copy.
+    move.rename(source / "move.ready")
+    (source / "moved").unlink()
+    command(refused=True)
+    command("move", "--yes")
+    assert move.exists()
+    env["BITTERY_DATA_DIR"] = str(root / "new")
+    command("restore", backup, "--yes", "--move", "--key-stdin", key=key, refused=True)
+    command("restore", move, "--yes", "--key-stdin", key=key, refused=True)
+    command("restore", move, "--move", "--yes", "--key-stdin", key=key)
+    assert not move.exists()
+    # Simulate interruption just before the drive rename. The new Server must finish
+    # consuming its own handoff before it can serve the preserved identity.
+    staged = root / "new" / "restore"
+    receipt = move.with_suffix("." + (staged / "id").read_text() + ".used")
+    receipt.rename(move)
+    (staged / "claim").write_text(json.dumps([str(move), hashlib.sha256(move.read_bytes()).hexdigest()]))
+    start(root / "new")
+    assert receipt.exists() and not move.exists()
+    new = command("address")
+    assert new.split("#")[1] == address.split("#")[1]
+    assert sql("SELECT encrypted_data FROM item") == "last-write"
+    assert not status(new, token)["enabled"]
+    stop()
+    # A source interrupted between completing its copy and writing the retirement
+    # marker must see the destination's receipt, never issue a second live move.
+    env["BITTERY_DATA_DIR"] = str(source)
+    (source / "move.ready").write_bytes(receipt.read_bytes())
+    (source / "moved").unlink()
+    assert "already claimed" in command("move", "--yes")
+    assert receipt.exists() and not move.exists() and (source / "moved").exists()
+    command(refused=True)
+    print("Verified final write, source retirement, pin, door, Session and consumed move", flush=True)
+
+    # A new computer after loss. Restore with just the USB folder and the paper key.
+    lost = root / "lost"
+    env["BITTERY_DATA_DIR"] = str(lost)
+    command("restore", backup, "--yes", "--key-stdin", key=key)
+    # Restart after staging and marking the start of the transaction, before it committed.
+    (lost / "restore" / "has-begun").touch()
+    start(lost)
+    assert sql("SELECT encrypted_data FROM item") == "synthetic-data"
+    assert (lost / "files" / "test").read_bytes() == b"synthetic attachment" * 10000
+    assert (lost / "tls-key.der").read_bytes() != tls
+    assert (lost / "secrets.env").read_bytes() != secrets
+    print("Verified recovery on an empty computer", flush=True)
+
+    # Separately replace an existing, potentially compromised installation, while running.
+    previous = command("address")
+    sql(f"INSERT INTO session (id,user_id,expires_at) VALUES ('{digest}','a',now()+interval '1 day')")
+    command("restore", backup, "--yes", "--key-stdin", key=key)
+    for _ in range(600):
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=1):
+                break
+        except OSError:
+            time.sleep(.1)
+    replacement = command("address")
+    assert previous.split("?pin=")[1] != replacement.split("?pin=")[1]
+    assert previous.split("#")[1].split("?")[0] != replacement.split("#")[1].split("?")[0]
+    assert sql("SELECT count(*) FROM session") == "0"
+    assert sql("SELECT count(*) FROM team_invitation") == "0"
+    assert sql("SELECT status FROM share_link") == "revoked"
+    try:
+        status(previous, token)
+    except ConnectionRefusedError:
+        pass
+    else:
+        raise AssertionError("An unverified replacement received a request")
+    status(replacement, token, 401)
+    stop()
+    assert key.strip() not in log.read_bytes()
+    print("Verified compromise recovery, revoked grants and no backup key in logs", flush=True)
+
+
+with tempfile.TemporaryDirectory(prefix="b217-", dir="/tmp") as work:
+    root = Path(work)
+    drive = root / "USB backups"
+    drive.mkdir()
+    log = root / "server.log"
+    env = {"PATH": f"{pg}:/usr/bin:/bin", "HOST": "127.0.0.1", "TMPDIR": work}
+    try:
+        exercise()
+    finally:
+        stop()

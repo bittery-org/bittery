@@ -24,6 +24,16 @@ use super::{
 };
 use crate::db::MIGRATIONS;
 
+mod protection;
+mod schedule;
+mod transfer;
+pub use protection::{new_backup_key, BackupConfirmation};
+pub(crate) use schedule::{scheduled, status, BackupStatus};
+use transfer::{check_mode, install_identity};
+pub(super) use transfer::{configure, manual, move_stopped, prepare_file, prepare_update};
+pub use transfer::{desktop_restore, finish_move, is_retired, move_pending, BackupControl};
+
+const KEY: &str = super::https::KEY;
 const DATABASE: &str = "database.sql";
 const SECRETS: &str = "secrets.env";
 const FILES: &str = "files";
@@ -32,6 +42,7 @@ const ABOUT: &str = "about.json";
 /// Only in a restore that lies ready.
 const ID: &str = "id";
 const HAS_BEGUN: &str = "has-begun";
+const CLAIM: &str = "claim";
 /// So many of those that the Server makes by itself stay.
 const AUTOMATIC: usize = 3;
 const AUTOMATIC_PREFIX: &str = "update-";
@@ -39,8 +50,16 @@ const AUTOMATIC_PREFIX: &str = "update-";
 const RESTORING: i64 = 20_261_227;
 const THIS_RELEASE: &str = env!("CARGO_PKG_VERSION");
 
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+enum Purpose {
+    Recovery,
+    Move,
+    Update,
+}
+
 #[derive(Serialize, Deserialize)]
 pub(crate) struct About {
+    purpose: Purpose,
     /// The release that worked with the database.
     pub(crate) release: String,
     /// The newest change of the database that is in it.
@@ -104,25 +123,6 @@ impl DataFolder {
 
 // ── Make ───────────────────────────────────────────────────
 
-/// The database has to run. People go on working meanwhile.
-pub(crate) async fn make(folder: &DataFolder) -> Result<PathBuf, Failure> {
-    let _alone = folder.work_alone()?;
-    if folder.restore().exists() {
-        return Err("Bittery is restoring a backup. Repeat this command once it is done.".into());
-    }
-    let parts = gather(folder, THIS_RELEASE, newest_migration()).await?;
-    let result = async {
-        // In there, so it goes together with the parts if the disk is full.
-        let (from, whole) = (parts.clone(), parts.join("whole.tar"));
-        let to = whole.clone();
-        tokio::task::spawn_blocking(move || pack(&from, &to)).await??;
-        publish(folder, &whole, &format!("bittery-{THIS_RELEASE}"), ".tar").await
-    }
-    .await;
-    let _ = fs::remove_dir_all(&parts);
-    result
-}
-
 /// Before a new release changes a database that has something in it. If this fails, nothing is changed. Whoever calls
 /// it works alone.
 pub(crate) async fn make_before_migrations(
@@ -151,7 +151,7 @@ pub(crate) async fn make_before_migrations(
     info!("A new release changes the database. Making a backup first");
     let release = folder.last_release();
     let backup = async {
-        let parts = gather(folder, &release, *newest).await?;
+        let parts = gather(folder, &release, *newest, Purpose::Update).await?;
         let name = format!("{AUTOMATIC_PREFIX}{release}-to-{THIS_RELEASE}");
         publish(folder, &parts, &name, "").await
     };
@@ -161,6 +161,7 @@ pub(crate) async fn make_before_migrations(
     let name = backup.file_name().unwrap_or_default().to_string_lossy();
     write_whole(&folder.update(), &folder.unfinished(), name.as_bytes())?;
     info!(backup = %backup.display(), "The backup is there");
+    look_through(&backup)?;
     keep_the_newest(folder, &backup)?;
     Ok(())
 }
@@ -183,7 +184,12 @@ pub(super) fn backup_of_this_update(folder: &DataFolder) -> Result<Option<PathBu
 }
 
 /// Everything that belongs to a backup, in a folder that is complete and on the disk.
-async fn gather(folder: &DataFolder, release: &str, database: i64) -> Result<PathBuf, Failure> {
+async fn gather(
+    folder: &DataFolder,
+    release: &str,
+    database: i64,
+    purpose: Purpose,
+) -> Result<PathBuf, Failure> {
     let parts = folder
         .unfinished()
         .join(format!("backup-{:016x}", rand::random::<u64>()));
@@ -210,7 +216,11 @@ async fn gather(folder: &DataFolder, release: &str, database: i64) -> Result<Pat
             if has_files {
                 link_all(&folder.files(), &parts.join(FILES))?;
             }
-            seal(&parts, release, database, has_files)
+            if purpose == Purpose::Move && folder.path().join(KEY).try_exists()? {
+                let key = super::https::read_key(&folder).map_err(io::Error::other)?;
+                fs::write(parts.join(KEY), key.serialized_der())?;
+            }
+            seal_for(&parts, release, database, has_files, purpose)
         })
         .await??;
         Ok(())
@@ -224,13 +234,25 @@ async fn gather(folder: &DataFolder, release: &str, database: i64) -> Result<Pat
 }
 
 /// Writes the list. Nothing comes into the backup after it.
+#[cfg(test)]
 pub(super) fn seal(
     parts: &Path,
     release: String,
     database: i64,
     has_files: bool,
 ) -> io::Result<()> {
+    seal_for(parts, release, database, has_files, Purpose::Update)
+}
+
+fn seal_for(
+    parts: &Path,
+    release: String,
+    database: i64,
+    has_files: bool,
+    purpose: Purpose,
+) -> io::Result<()> {
     let about = About {
+        purpose,
         release,
         database,
         has_files,
@@ -281,7 +303,8 @@ fn hashes(folder: &Path) -> io::Result<BTreeMap<String, String>> {
             io::copy(&mut File::open(&path)?, &mut HashWriter(&mut hash))?;
             let name = path.strip_prefix(root).expect("it is below the root");
             found.insert(
-                name.to_string_lossy().into_owned(),
+                name.to_string_lossy()
+                    .replace(std::path::MAIN_SEPARATOR, "/"),
                 hex::encode(hash.finalize()),
             );
         }
@@ -366,10 +389,21 @@ pub(super) fn keep_the_newest(folder: &DataFolder, newest: &Path) -> io::Result<
 
 /// Looks through a backup and lays it ready. The Server takes it over at its next start. A Server that runs has the
 /// same settings as this process, so then it is known already whether the backup fits.
-pub(crate) fn prepare(
+#[cfg(test)]
+pub(super) fn prepare(
     folder: &DataFolder,
     backup: &Path,
     is_for_running: bool,
+) -> Result<About, Failure> {
+    stage(folder, backup, is_for_running, Purpose::Update, None)
+}
+
+fn stage(
+    folder: &DataFolder,
+    backup: &Path,
+    is_for_running: bool,
+    purpose: Purpose,
+    key: Option<&str>,
 ) -> Result<About, Failure> {
     let _alone = folder.work_alone()?;
     let waits = folder.restore().exists();
@@ -381,7 +415,12 @@ pub(crate) fn prepare(
         .join(format!("restore-{:016x}", rand::random::<u64>()));
     private_folder(&parts)?;
     let prepared = (|| {
-        if backup.starts_with(folder.backups()) && backup.is_dir() {
+        if let Some(key) = key {
+            let tar = parts.join("whole.tar");
+            protection::decrypt(backup, key, &tar)?;
+            unpack(&tar, &parts)?;
+            fs::remove_file(tar)?;
+        } else if backup.starts_with(folder.backups()) && backup.is_dir() {
             link_all(backup, &parts)?;
         } else if backup.is_dir() {
             // Nobody knows who writes into this one later.
@@ -390,11 +429,22 @@ pub(crate) fn prepare(
             unpack(backup, &parts)?;
         }
         let about = look_through(&parts)?;
+        if purpose != about.purpose {
+            return Err("Only a final move file can transfer identity. For that file choose Move explicitly.".into());
+        }
+        check_mode(folder, &about)?;
         if is_for_running {
             assert_fits(&about, has_files(folder))?;
         }
         let id = format!("{:032x}", rand::random::<u128>());
-        fs::write(parts.join(ID), id)?;
+        fs::write(parts.join(ID), &id)?;
+        // A crash cannot leave a consumed handoff with no staged restore. The receipt belongs
+        // to this destination alone, so a second computer cannot finish its own restore with it.
+        if purpose == Purpose::Move {
+            let from = backup.canonicalize()?;
+            let proof = (from, schedule::checksum(backup)?);
+            fs::write(parts.join(CLAIM), serde_json::to_vec(&proof)?)?;
+        }
         sync_everything(&parts)?;
         // Nobody has started Bittery since the other one, and somebody has decided anew.
         if waits {
@@ -403,6 +453,14 @@ pub(crate) fn prepare(
         let _ = fs::remove_file(folder.restore_failed());
         fs::rename(&parts, folder.restore())?;
         sync_folder(folder.path())?;
+        if purpose == Purpose::Move {
+            let used = backup.with_extension(format!("{id}.used"));
+            if let Err(error) = fs::rename(backup, &used) {
+                put_away(folder)?;
+                return Err(error.into());
+            }
+            finish_claim(folder, &id)?;
+        }
         Ok(about)
     })();
     if prepared.is_err() {
@@ -411,11 +469,36 @@ pub(crate) fn prepare(
     prepared
 }
 
+/// A restart after the drive rename can complete the receipt. Before the rename the original
+/// handoff is still usable and the unclaimed staging area must never become a running Server.
+fn finish_claim(folder: &DataFolder, id: &str) -> Result<(), Failure> {
+    let claim = folder.restore().join(CLAIM);
+    if !claim.try_exists()? {
+        return Ok(());
+    }
+    let (from, expected): (PathBuf, String) = serde_json::from_slice(&fs::read(&claim)?)?;
+    let used = from.with_extension(format!("{id}.used"));
+    if !used.try_exists()? {
+        if !from.try_exists()? || schedule::checksum(&from)? != expected {
+            return Err("Reconnect the drive with the original move file before starting.".into());
+        }
+        fs::rename(from, &used)?;
+    }
+    if schedule::checksum(&used)? != expected {
+        return Err("The move file changed during the transfer.".into());
+    }
+    sync_folder(used.parent().ok_or("Missing move folder")?)?;
+    fs::remove_file(claim)?;
+    sync_folder(&folder.restore())?;
+    Ok(())
+}
+
 fn unpack(backup: &Path, to: &Path) -> Result<(), Failure> {
     let file = File::open(backup).map_err(|error| format!("{}: {error}", backup.display()))?;
     let damaged =
         |error: io::Error| format!("{} is damaged or no backup. {error}", backup.display());
     let mut tar = tar::Archive::new(BufReader::new(file));
+    tar.set_overwrite(false);
     tar.set_preserve_permissions(false);
     tar.set_preserve_mtime(false);
     for entry in tar.entries().map_err(damaged)? {
@@ -423,7 +506,7 @@ fn unpack(backup: &Path, to: &Path) -> Result<(), Failure> {
         let path = entry.path().map_err(damaged)?.into_owned();
         let is_expected = match path.components().next() {
             Some(Component::Normal(first)) if first == FILES => true,
-            Some(Component::Normal(_)) => [ABOUT, DATABASE, SECRETS]
+            Some(Component::Normal(_)) => [ABOUT, DATABASE, SECRETS, KEY]
                 .iter()
                 .any(|name| path == Path::new(name)),
             _ => false,
@@ -453,6 +536,12 @@ pub(super) fn look_through(parts: &Path) -> Result<About, Failure> {
     let has_other_files = !about.has_files && parts.join(FILES).exists();
     if contents != about.contents || !contents.contains_key(DATABASE) || has_other_files {
         return Err("This backup is damaged. What is in it is not what was saved.".into());
+    }
+    if contents.contains_key(KEY) {
+        if about.purpose != Purpose::Move {
+            return Err("Unexpected HTTPS key.".into());
+        }
+        rcgen::KeyPair::try_from(fs::read(parts.join(KEY))?.as_slice())?;
     }
     let secrets = parts.join(SECRETS);
     if secrets.exists() {
@@ -516,8 +605,12 @@ pub(crate) async fn take_over(folder: &DataFolder) -> Result<(), Failure> {
         return Ok(());
     }
     let about = read_about(&parts)?;
+    check_mode(folder, &about)?;
     assert_fits(&about, has_files(folder))?;
     let id = fs::read_to_string(parts.join(ID))?;
+    if about.purpose == Purpose::Move {
+        finish_claim(folder, &id)?;
+    }
     if restored_last(folder).await?.as_deref() != Some(&*id) {
         info!("Restoring a backup");
         // It may have waited here for long.
@@ -526,7 +619,7 @@ pub(crate) async fn take_over(folder: &DataFolder) -> Result<(), Failure> {
         }
         fs::write(parts.join(HAS_BEGUN), "")?;
         sync_folder(&parts)?;
-        restore_database(folder, &parts, &id).await?;
+        restore_database(folder, &parts, &id, about.purpose).await?;
         // Whatever the program has said, the database knows.
         if restored_last(folder).await?.as_deref() != Some(&*id) {
             return give_up(folder, "The database in the backup could not be restored.");
@@ -552,10 +645,7 @@ pub(crate) async fn take_over(folder: &DataFolder) -> Result<(), Failure> {
             sync_folder(folder.path())?;
         }
     }
-    if parts.join(SECRETS).exists() {
-        let secrets = fs::read(parts.join(SECRETS))?;
-        write_whole(&folder.secrets(), &folder.unfinished(), &secrets)?;
-    }
+    install_identity(folder, &parts, &about)?;
     folder.write_release(&about.release)?;
     put_away(folder)?;
     info!("The backup is restored");
@@ -597,7 +687,24 @@ async fn restored_last(folder: &DataFolder) -> Result<Option<String>, Failure> {
 /// Everything in one transaction. Without a session each device asks for the master password once, also one that was
 /// signed out after the backup. The new history helps devices that were away for long to see that the Server went back
 /// in time.
-async fn restore_database(folder: &DataFolder, parts: &Path, id: &str) -> io::Result<()> {
+async fn restore_database(
+    folder: &DataFolder,
+    parts: &Path,
+    id: &str,
+    purpose: Purpose,
+) -> io::Result<()> {
+    let end_access = match purpose {
+        Purpose::Move => "SELECT 1",
+        Purpose::Update => "DELETE FROM public.session",
+        Purpose::Recovery => {
+            "DELETE FROM public.session;
+            DELETE FROM public.login_attempt;
+            DELETE FROM public.verification_code;
+            DELETE FROM public.team_invitation WHERE status = 'pending';
+            UPDATE public.share_link SET status = 'revoked', ended_at = now(), token_hash = NULL,
+                encrypted_item_data = NULL, encryption_iv = NULL WHERE status = 'active';"
+        }
+    };
     tool("psql", folder)
         .args(["--no-psqlrc", "--quiet", "--single-transaction"])
         .args(["--set", "ON_ERROR_STOP=1"])
@@ -610,7 +717,7 @@ async fn restore_database(folder: &DataFolder, parts: &Path, id: &str) -> io::Re
         .arg("--file")
         .arg(parts.join(DATABASE))
         .args(["--command", "UPDATE public.sync_history SET id = DEFAULT"])
-        .args(["--command", "DELETE FROM public.session"])
+        .args(["--command", end_access])
         .arg("--command")
         .arg(format!("COMMENT ON SCHEMA public IS '{id}'"))
         .status()

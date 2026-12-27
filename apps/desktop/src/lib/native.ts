@@ -9,10 +9,13 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import type {
 	AnswerBrowserArgs,
 	AskServerArgs,
+	BackupAccountArgs,
 	BrowserLink,
 	BrowserQuestion,
+	ConfirmBackupArgs,
 	ConnectBrowsersArgs,
 	CopyToClipboardArgs,
+	RestoreBackupArgs,
 	RuntimeBridgeAttachment,
 	RuntimeBridgeCallArgs,
 	RuntimeBridgeCancelArgs,
@@ -29,6 +32,17 @@ export const askServer = (question: AskServerArgs) =>
 
 /** Starts the Server, or returns its whole address if it is already running. */
 export const startLocalServer = () => invoke<string>("start_local_server");
+
+export const chooseBackupFolder = (args: BackupAccountArgs) =>
+	invoke<boolean>("choose_backup_folder", { args });
+export const confirmBackup = (args: ConfirmBackupArgs) =>
+	invoke<void>("confirm_backup", { args });
+export const backUpNow = (args: BackupAccountArgs) =>
+	invoke<void>("back_up_now", { args });
+export const moveServer = (args: BackupAccountArgs) =>
+	invoke<void>("move_server", { args });
+export const restoreBackup = (args: RestoreBackupArgs) =>
+	invoke<string | null>("restore_backup", { args });
 
 /** Stop a temporary Server when the person goes back before completing signup. */
 export const abandonLocalSetup = () => invoke<void>("abandon_local_setup");

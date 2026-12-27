@@ -16,7 +16,12 @@ import {
 	useNavigate,
 } from "@tanstack/react-router";
 import { askServer } from "@/lib/ask-server";
-import { abandonLocalSetup, restart, startLocalServer } from "@/lib/native";
+import {
+	abandonLocalSetup,
+	restart,
+	restoreBackup,
+	startLocalServer,
+} from "@/lib/native";
 import { useOfferedAddress } from "@/lib/offered-address";
 
 interface OutsideSearch {
@@ -66,6 +71,11 @@ function OutsideLayout() {
 				isAllowed
 				platform="desktop"
 				startLocalServer={canChooseLocal ? startLocalServer : undefined}
+				restoreBackup={
+					canChooseLocal
+						? (key, moving) => restoreBackup({ key, moving })
+						: undefined
+				}
 				abandonLocalSetup={abandonLocalSetup}
 				fetch={(address, insecureTransportConfirmed) =>
 					askServer(address, { insecureTransportConfirmed })

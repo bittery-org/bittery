@@ -44,6 +44,12 @@ impl Own {
         let taken = folder.take()?;
         // Before the database answers. Nobody makes a backup of one that is empty yet, half restored or half changed.
         let alone = folder.work_alone()?;
+        if backup::is_retired(folder.path()) && !folder.restore().try_exists()? {
+            return Err(
+                "This Server has moved. Keep it stopped. If interrupted, repeat the move command."
+                    .into(),
+            );
+        }
         folder.make_ready()?;
         let postgres = if !folder.is_desktop() && is_set("DATABASE_URL") {
             None
@@ -112,6 +118,9 @@ impl ServerRuntime {
         if own.postgres.is_some() {
             backup::take_over(&own.folder).await?;
         }
+        if backup::is_retired(own.folder.path()) {
+            return Err("This Server has moved and must stay stopped.".into());
+        }
         let (secrets, are_new) = own.folder.take_secrets()?;
         let desktop = own.folder.is_desktop();
         let mut config = if desktop {
@@ -171,11 +180,15 @@ impl ServerRuntime {
         }
 
         let object_storage = object_storage_from_config(&config.storage)?;
-        let state = AppState::from_pool_with_config(pool.clone(), Arc::clone(&config))
+        let mut state = AppState::from_pool_with_config(pool.clone(), Arc::clone(&config))
             .with_object_storage(object_storage);
 
+        state.backups = own_database.cloned();
         let app = web_app::around(create_app(state.clone(), edge_config), &config)?;
-        let job_runner = JobRunner::start(pool, state.object_storage, state.remote_documents);
+        let mut job_runner = JobRunner::start(pool, state.object_storage, state.remote_documents);
+        if let Some(folder) = own_database {
+            job_runner.backups(folder.clone());
+        }
 
         Ok(Self {
             app,
@@ -185,6 +198,13 @@ impl ServerRuntime {
             job_runner: Some(job_runner),
             own: None,
         })
+    }
+
+    pub fn backups(&self) -> Option<backup::BackupControl> {
+        self.own
+            .as_ref()
+            .filter(|o| o.postgres.is_some())
+            .map(|o| backup::BackupControl(o.folder.clone()))
     }
 
     pub fn app(&self) -> Router {

@@ -8,6 +8,7 @@ import { isRemoteHttpServer } from "@bittery/shared/server-transport-policy";
 import { type ReactNode, useMemo, useState } from "react";
 import { isLocalServer } from "../local-server";
 import { type AccountServer, AccountServerContext } from "./account-server";
+import { type RestoreBackup, RestoreServer } from "./restore-backup";
 import { ChooseServer, ServerStep } from "./server-step";
 
 export type FoundServer = Omit<AccountServer, "askAgain" | "onClosed">;
@@ -26,6 +27,7 @@ export function AccountServerProvider({
 	isAllowed = false,
 	platform,
 	startLocalServer,
+	restoreBackup,
 	abandonLocalSetup,
 	fetch,
 	suggestion = "",
@@ -39,6 +41,7 @@ export function AccountServerProvider({
 	isAllowed?: boolean;
 	platform: "web" | "desktop";
 	/** On first use, Desktop offers to run a Server on this computer. */
+	restoreBackup?: RestoreBackup;
 	startLocalServer?: () => Promise<string>;
 	abandonLocalSetup?: () => Promise<void>;
 	/** How a host asks a Server that the page itself cannot reach. */
@@ -86,6 +89,7 @@ export function AccountServerProvider({
 	);
 	const [found, setFound] = useState<FoundServer | null>(null);
 	const [address, setAddress] = useState(url ?? suggestion);
+	const [restoring, setRestoring] = useState(false);
 	const [hasAddress, setHasAddress] = useState(false);
 
 	const askAgain = () => {
@@ -94,11 +98,26 @@ export function AccountServerProvider({
 	};
 	const server = (found && { ...found, askAgain }) ?? known;
 	if (isClosed && closedPage) return closedPage;
+	if (!server && restoreBackup && restoring)
+		return (
+			<RestoreServer
+				onBack={() => setRestoring(false)}
+				restore={async (key, moving) => {
+					const whole = await restoreBackup(key, moving);
+					if (whole) {
+						setFound(connect(whole, false));
+						setRestoring(false);
+					}
+					return whole;
+				}}
+			/>
+		);
 	if (!server && startLocalServer && !hasAddress)
 		return (
 			<ChooseServer
 				onStart={async () => setFound(connect(await startLocalServer(), false))}
 				onAddress={() => setHasAddress(true)}
+				onRestore={restoreBackup ? () => setRestoring(true) : undefined}
 				onBack={onBack}
 			/>
 		);

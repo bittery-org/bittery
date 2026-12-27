@@ -1,0 +1,153 @@
+//! age authenticates the stream, but anyone knowing a public recipient can encrypt SQL to it.
+//! Authenticate the producer as well. A separate MAC key stays on the Server, never the identity.
+use super::{Failure, HashWriter};
+use age::{secrecy::ExposeSecret, x25519, Decryptor, Encryptor};
+use hmac::{Hmac, KeyInit, Mac};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{
+    fs::File,
+    io::{self, BufReader, Read, Write},
+    path::Path,
+};
+use zeroize::Zeroizing;
+
+const INVALID: &str = "Wrong backup key or damaged backup. Nothing was changed.";
+
+#[derive(Deserialize, Serialize)]
+pub(super) struct Protection {
+    recipient: String,
+    authentication: [u8; 32],
+}
+
+/// Shown once in a trusted terminal or a native dialog. No Debug, logs, arguments or environment.
+pub fn new_backup_key() -> Zeroizing<String> {
+    Zeroizing::new(
+        x25519::Identity::generate()
+            .to_string()
+            .expose_secret()
+            .to_owned(),
+    )
+}
+
+fn identity(key: &str) -> Result<x25519::Identity, Failure> {
+    key.trim().parse().map_err(|_| INVALID.into())
+}
+
+impl Protection {
+    pub(super) fn from_key(key: &str) -> Result<Self, Failure> {
+        let private = identity(key)?;
+        let mut mac =
+            Hmac::<Sha256>::new_from_slice(private.to_string().expose_secret().as_bytes())?;
+        mac.update(b"bittery-backup-authentication-v1");
+        Ok(Self {
+            recipient: private.to_public().to_string(),
+            authentication: mac.finalize().into_bytes().into(),
+        })
+    }
+
+    fn authenticate(&self, input: &mut impl Read) -> Result<Hmac<Sha256>, Failure> {
+        let mut hash = Sha256::new();
+        io::copy(input, &mut HashWriter(&mut hash))?;
+        let mut mac = Hmac::<Sha256>::new_from_slice(&self.authentication)?;
+        mac.update(&hash.finalize());
+        Ok(mac)
+    }
+
+    pub(super) fn encrypt(&self, tar: &Path, to: &Path) -> Result<(), Failure> {
+        let recipient: x25519::Recipient = self.recipient.parse()?;
+        // A fresh verifier for this write alone. Nothing retained by the scheduler can open a backup.
+        let verifier = x25519::Identity::generate();
+        let check = verifier.to_public();
+        let recipients: [&dyn age::Recipient; 2] = [&recipient, &check];
+        let encrypt = Encryptor::with_recipients(recipients.into_iter())?;
+        let mut output = encrypt.wrap_output(crate::data_folder::private_file(to)?)?;
+        let tag = self
+            .authenticate(&mut File::open(tar)?)?
+            .finalize()
+            .into_bytes();
+        output.write_all(&tag)?;
+        io::copy(&mut File::open(tar)?, &mut output)?;
+        output.finish()?.sync_all()?;
+
+        let (stored, mut data) = open(to, &verifier)?;
+        if stored != tag.as_slice() {
+            return Err(INVALID.into());
+        }
+        self.authenticate(&mut data)?.verify_slice(&tag)?;
+        Ok(())
+    }
+}
+
+fn open(path: &Path, key: &x25519::Identity) -> Result<([u8; 32], impl Read), Failure> {
+    let source = BufReader::new(File::open(path)?);
+    let mut data =
+        Decryptor::new_buffered(source)?.decrypt(std::iter::once(key as &dyn age::Identity))?;
+    let mut tag = [0; 32];
+    data.read_exact(&mut tag)?;
+    Ok((tag, data))
+}
+
+/// Read through the authenticated end, including bytes after the tar terminator, before unpacking.
+pub(super) fn decrypt(file: &Path, key: &str, to: &Path) -> Result<(), Failure> {
+    let (tag, mut input) = open(file, &identity(key)?).map_err(|_| INVALID)?;
+    let mut output = crate::data_folder::private_file(to)?;
+    io::copy(&mut input, &mut output).map_err(|_| INVALID)?;
+    drop(output);
+    Protection::from_key(key)?
+        .authenticate(&mut File::open(to)?)?
+        .verify_slice(&tag)
+        .map_err(|_| INVALID.into())
+}
+
+/// Nothing retained while the person copies the paper key can decrypt a file.
+pub struct BackupConfirmation([u8; 32]);
+
+impl BackupConfirmation {
+    pub fn new(key: &str) -> Self {
+        Self(Sha256::digest(key.trim().as_bytes()).into())
+    }
+
+    pub fn matches(self, key: &str) -> bool {
+        use subtle::ConstantTimeEq;
+        bool::from(self.0.ct_eq(&Self::new(key).0))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::data_folder::{backup, tests::TestFolder};
+    use std::fs;
+    #[test]
+    fn a_recipient_alone_cannot_author_sql_and_a_partial_file_never_stages() {
+        let root = TestFolder::ready();
+        let key = backup::new_backup_key();
+        let source = root.path().join("data");
+        let archive = root.path().join("test.bittery");
+        fs::write(&source, vec![7; 160_000]).unwrap();
+        let mut protection = Protection::from_key(&key).unwrap();
+        protection.authentication = [0; 32];
+        protection.encrypt(&source, &archive).unwrap();
+        let refused = backup::prepare_file(&root, &archive, &key, false, false)
+            .err()
+            .unwrap();
+        assert_eq!(refused.to_string(), INVALID);
+        assert!(!root.restore().exists());
+        fs::remove_file(&archive).unwrap();
+        Protection::from_key(&key)
+            .unwrap()
+            .encrypt(&source, &archive)
+            .unwrap();
+        let bytes = fs::read(&archive).unwrap();
+        for boundary in [0, 1, 128, 4096, 65_536, bytes.len() - 1] {
+            fs::write(&archive, &bytes[..boundary]).unwrap();
+            let why = backup::prepare_file(&root, &archive, &key, false, false)
+                .err()
+                .unwrap();
+            assert!(why.to_string().contains("damaged backup"));
+            assert!(!root.restore().exists());
+            assert_eq!(root.unfinished().read_dir().unwrap().count(), 0);
+        }
+    }
+}

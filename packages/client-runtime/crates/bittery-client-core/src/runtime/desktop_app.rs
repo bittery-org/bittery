@@ -52,6 +52,56 @@ impl Runtime {
         })
     }
 
+    /// Every local Account, including locked Accounts and rejected Operations. Unknown means stop.
+    fn local_accounts_for_move(&self) -> Vec<AccountId> {
+        self.access()
+            .accounts
+            .iter()
+            .filter(|(_, account)| {
+                account
+                    .identity
+                    .as_ref()
+                    .is_some_and(|identity| identity.server_url == crate::LOCAL_ORIGIN)
+            })
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+
+    fn changes_before_move(&self, accounts: &[AccountId]) -> Option<u32> {
+        if accounts.is_empty() {
+            return None;
+        }
+        accounts.iter().try_fold(0_u32, |total, id| {
+            let state = self.replica.snapshot(id)?;
+            let pending = state
+                .waiting()
+                .filter(|op| !op.applied && !state.waits_for_a_key(op))
+                .count();
+            let unresolved = u32::try_from(pending + state.undecided().count()).ok()?;
+            Some(
+                total
+                    .saturating_add(unresolved)
+                    .saturating_add(state.lost_changes),
+            )
+        })
+    }
+
+    pub fn is_local_account(&self, id: &AccountId) -> bool {
+        self.local_accounts_for_move().contains(id)
+    }
+
+    pub fn pending_local_changes(&self) -> Option<u32> {
+        self.changes_before_move(&self.local_accounts_for_move())
+    }
+
+    /// The final check happens *after* the same barrier as Quit. An accepted edit from a
+    /// second window or the browser cannot slip between this check and the last dump.
+    pub async fn close_for_server_move(&self) -> bool {
+        let accounts = self.local_accounts_for_move();
+        self.close().await;
+        self.changes_before_move(&accounts) == Some(0)
+    }
+
     pub async fn lock_everything(&self) -> Result<(), RuntimeError> {
         self.end_window(false).await
     }

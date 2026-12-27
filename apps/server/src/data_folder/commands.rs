@@ -7,18 +7,26 @@ use std::{
 
 use super::{backup, is_set, DataFolder, Failure, Secrets};
 use crate::{config::Config, domains::door};
+use zeroize::Zeroizing;
 
 const USAGE: &str = "Usage: bittery [COMMAND]
 
 Without a command it starts the Server.
 
   address               Show the private address and pairing QR code when pinned
-  backup                Write the database, the files and the secrets into one file
-  restore NAME [--yes]  Go back to a backup, a file or a folder. --yes asks nothing";
+  backup setup DIR      Choose an existing folder and save the first encrypted backup
+  backup                Save another encrypted backup now
+  move                  With the Server stopped, retire it and export its final snapshot
+  restore FILE          Recover with new secrets and HTTPS identity
+  restore FILE --move   Take over a final move file on a new computer
+  restore DIR           Roll back to a private pre-update folder
+
+For automation, --yes confirms replacement or retirement. Supply the backup key
+on standard input with --key-stdin, never on the command line.";
 
 pub async fn run(arguments: &[String]) -> Result<(), Failure> {
     let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
-    match arguments[..] {
+    match arguments.as_slice() {
         ["address"] => address().await,
         // `deploy/container/start.sh` asks this, so that the answer is the one of the Server.
         ["keeps-nothing"] => match DataFolder::from_env() {
@@ -26,8 +34,28 @@ pub async fn run(arguments: &[String]) -> Result<(), Failure> {
             None => Ok(()),
         },
         ["backup"] => backup(&own_folder()?).await,
-        ["restore", file] => restore(&own_folder()?, Path::new(file), false).await,
-        ["restore", file, "--yes"] => restore(&own_folder()?, Path::new(file), true).await,
+        ["backup", "setup", path] => setup(&own_folder()?, Path::new(path), false).await,
+        ["backup", "setup", path, "--key-stdin"] => {
+            setup(&own_folder()?, Path::new(path), true).await
+        }
+        ["move"] | ["move", "--yes"] => {
+            let folder = own_folder()?;
+            confirm(arguments.len() == 2, "Sync every Device and resolve pending changes first. This permanently stops the old Server. Transfer to ONE new computer only.")?;
+            let file = backup::move_stopped(&folder).await?;
+            if file.extension().is_some_and(|ext| ext == "used") {
+                println!("Server retired. The new computer already claimed this move. Finish there and verify its new address on each Device.");
+            } else {
+                println!("Server retired. Run bittery restore FILE --move on the new computer with {}. Verify its new address on each Device.", file.display());
+            }
+            Ok(())
+        }
+        ["restore", file, options @ ..]
+            if options
+                .iter()
+                .all(|arg| matches!(*arg, "--move" | "--yes" | "--key-stdin")) =>
+        {
+            restore(&own_folder()?, Path::new(file), options).await
+        }
         _ => Err(USAGE.into()),
     }
 }
@@ -81,25 +109,80 @@ async fn secrets_of_a_start(folder: &DataFolder) -> Result<Secrets, Failure> {
     Err("Bittery has not come to its first start yet. Look at its log.".into())
 }
 
-async fn backup(folder: &DataFolder) -> Result<(), Failure> {
-    if !folder.is_in_use() {
-        return Err("Bittery does not run. Start it, then repeat this command. While it stands still, a copy of the whole data folder is a backup as well.".into());
+fn read_key(from_stdin: bool) -> Result<Zeroizing<String>, Failure> {
+    if from_stdin {
+        if std::io::stdin().is_terminal() {
+            return Err("Omit --key-stdin at a terminal.".into());
+        }
+        let mut key = Zeroizing::new(String::new());
+        std::io::stdin().read_line(&mut key)?;
+        Ok(key)
+    } else {
+        Ok(Zeroizing::new(rpassword::prompt_password(
+            "Backup key (hidden): ",
+        )?))
     }
-    let file = backup::make(folder)
-        .await
-        .map_err(|error| format!("There is no new backup. {error}"))?;
-    println!("The backup is there: {}", file.display());
-    println!("Whoever has it can reach this Bittery. Keep a copy on another computer, where only you can read it.");
+}
+
+fn confirm(yes: bool, warning: &str) -> Result<(), Failure> {
+    if yes {
+        return Ok(());
+    }
+    eprintln!("{warning}");
+    if !std::io::stdin().is_terminal() {
+        return Err("Nothing was changed. Add --yes to confirm.".into());
+    }
+    eprint!("Type yes to continue: ");
+    std::io::stderr().flush()?;
+    let mut answer = String::new();
+    std::io::stdin().read_line(&mut answer)?;
+    if answer.trim() == "yes" {
+        Ok(())
+    } else {
+        Err("Nothing was changed.".into())
+    }
+}
+
+async fn setup(folder: &DataFolder, directory: &Path, from_stdin: bool) -> Result<(), Failure> {
+    let key = if from_stdin {
+        read_key(true)?
+    } else {
+        if !std::io::stderr().is_terminal() || !std::io::stdin().is_terminal() {
+            return Err("Use a trusted interactive terminal (docker exec -it).".into());
+        }
+        let key = backup::new_backup_key();
+        eprintln!("Write this backup key on paper. Keep it separate from the files and your Emergency Kit. It cannot be shown again. Clear the terminal history afterwards.\n{}", key.as_str());
+        if read_key(false)?.trim() != key.as_str() {
+            return Err("The copy did not match. Start again.".into());
+        }
+        key
+    };
+    let file = backup::configure(folder, directory, &key).await?;
+    println!(
+        "Automatic backups enabled. First verified file: {}",
+        file.display()
+    );
+    coverage();
+    Ok(())
+}
+
+async fn backup(folder: &DataFolder) -> Result<(), Failure> {
+    let file = backup::manual(folder).await?;
+    println!("Verified encrypted backup: {}", file.display());
+    coverage();
+    Ok(())
+}
+
+fn coverage() {
     if is_set("BITTERY_STORAGE_ENDPOINT") {
         println!("Attachments and pictures lie with your storage service and are not in it.");
     }
     if is_set("JWT_SECRET") || is_set("BITTERY_DOOR_KEY") {
         println!("The secrets that you have set yourself are not in it. Keep them as well.");
     }
-    Ok(())
 }
 
-async fn restore(folder: &DataFolder, file: &Path, is_sure: bool) -> Result<(), Failure> {
+async fn restore(folder: &DataFolder, file: &Path, options: &[&str]) -> Result<(), Failure> {
     let runs = folder.is_in_use();
     // Without a Server nobody has made the folder ready.
     let _taken = if runs {
@@ -118,20 +201,30 @@ async fn restore(folder: &DataFolder, file: &Path, is_sure: bool) -> Result<(), 
         )
         .into());
     }
-    if !is_sure {
-        println!("This replaces everything in this Bittery with the backup. What came later is gone on the Server.");
-        if !std::io::stdin().is_terminal() {
-            return Err("Nothing was changed. Add --yes if you want that.".into());
+    let moving = options.contains(&"--move");
+    let update = file.is_dir();
+    let warning = if moving {
+        "Only continue after the old Server has stopped forever. This consumes the move file and preserves access."
+    } else if update {
+        "This rolls back the database and files. Later changes are lost."
+    } else {
+        "This replaces the Server. Later changes are lost. Secrets and HTTPS identity change. Pair each Device again from a trusted source."
+    };
+    confirm(options.contains(&"--yes"), warning)?;
+    let about = if update && !moving {
+        backup::prepare_update(folder, file, runs)?
+    } else {
+        let key = read_key(options.contains(&"--key-stdin"))?;
+        backup::prepare_file(folder, file, &key, moving, runs)?
+    };
+    if !update {
+        if moving {
+            println!("Keep the old Server off. Verify the new address on every Device.");
+        } else {
+            println!("Use bittery address after startup. Verify, pair again and sign in on every Device. Review accounts and memberships before opening access.");
         }
-        print!("Type yes to go on: ");
-        std::io::stdout().flush()?;
-        let mut answer = String::new();
-        std::io::stdin().read_line(&mut answer)?;
-        if answer.trim() != "yes" {
-            return Err("Nothing was changed.".into());
-        }
+        println!("Set up automatic backups again on this computer.");
     }
-    let about = backup::prepare(folder, file, runs)?;
     if !runs {
         println!(
             "The backup from Bittery {} lies ready. Start Bittery now, and it takes it over.",
@@ -143,13 +236,23 @@ async fn restore(folder: &DataFolder, file: &Path, is_sure: bool) -> Result<(), 
         "Bittery starts anew with the backup from Bittery {}.",
         about.release
     );
+    let mut absent = 0;
     while folder.restore().exists() {
+        if folder.is_in_use() {
+            absent = 0;
+        } else {
+            absent += 1;
+        }
+        if absent >= 25 {
+            return Err("The restore is staged but the Server stopped. Check its settings and start it again to finish.".into());
+        }
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
     if let Ok(why) = std::fs::read_to_string(folder.restore_failed()) {
         return Err(why.into());
     }
-    println!("The backup is restored. Every device asks for the master password once.");
-    println!("People that you have removed since the backup are back, and so are share links that had ended. Remove those people and end those links once more.");
+    println!(
+        "The backup is restored. Review people removed since the backup before opening access."
+    );
     Ok(())
 }

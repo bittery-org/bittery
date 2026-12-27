@@ -261,10 +261,8 @@ fn a_backup_of_a_newer_release_or_with_its_files_elsewhere_does_not_fit() {
         assert!(backup::assert_fits(&about, has_files).is_ok());
         let why = backup::assert_fits(&about, !has_files).unwrap_err();
         assert!(why.to_string().contains("BITTERY_STORAGE_"), "{why}");
-        let about = backup::About {
-            database: 20_991_231_000_000,
-            ..about
-        };
+        let mut about = about;
+        about.database = 20_991_231_000_000;
         assert!(backup::assert_fits(&about, has_files).is_err());
     }
 }

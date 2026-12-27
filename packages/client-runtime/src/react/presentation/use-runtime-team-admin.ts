@@ -164,6 +164,15 @@ export function useRuntimeRemoveVaultMember(
 	});
 }
 
+export function useRuntimeBackupStatus() {
+	return useRuntimeServerRead(
+		"backups",
+		(runtime, accountId, signal) =>
+			runtime.readBackupStatus(accountId, { signal }),
+		{ rereadOnOpen: true, showsOwnError: true },
+	);
+}
+
 const SERVER_ADDRESS = "serverAddress";
 
 /** The whole address of the Server, with its secret part, and whether share links open without it. */

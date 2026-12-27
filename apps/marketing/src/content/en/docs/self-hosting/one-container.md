@@ -174,53 +174,52 @@ The folder has to be on a disk of this computer. A database on a network share c
 
 ## Backups
 
-With direct HTTPS, also protect `/data/tls-key.der`. Keep a separate encrypted copy or back up the entire volume while the container is stopped. The `bittery backup` archive omits this private key. Restore it with the same owner and permissions (`0600`) before starting on another machine. Anyone with the key could impersonate your server.
+**On this computer** in Desktop, open **Settings → Server backups → Choose folder**. Choose an existing folder on another disk, a USB stick or a synced drive. If you keep the only copy on the laptop, losing it costs you both copies.
 
-Renewing a certificate with the same key needs no new code. A new key stops paired connections. Verify the change independently, update the fingerprint if a proxy changed keys, then get a fresh code from the trusted terminal. Scan or paste it, confirm the change and sign in again on each device. If a key has leaked, replace it instead of restoring it.
-
-This command writes the database, your files, and the secrets into one file. Bittery keeps running. With [your own database or S3 storage](#your-own-database-or-s3-storage), you back those up yourself.
+**In one container**, add a writable mount such as `-v /mnt/usb/bittery:/backup` alongside `-v bittery:/data` in your start command. Recreate an existing container with the same data volume and settings to add the mount. Give the container user write access to the folder. Run this in a private terminal without recording the session.
 
 ```bash
-docker exec bittery bittery backup
+docker exec -it bittery bittery backup setup /backup
 ```
 
-The output shows the name of the file. Copy it out of the volume, then to another computer or drive.
+Write the entire **backup key** on paper and enter it again. Keep it offline, separately from the drive. The Server cannot show it again. Keep the Emergency Kit and master password that go with each backup too. Changing the folder or key starts a new set. Old files still need their old key.
+
+Bittery verifies the first file right away. While the Server runs, it checks daily and writes a new encrypted `.bittery` file after changes. It keeps the last three automatic copies. **Back up now** or `docker exec bittery bittery backup` saves an extra copy that you remove yourself. Check the last backup and any warning in Desktop or Administration. Keep the hidden marker in the folder. Reconnect a missing drive and retry. A `.part` file is unfinished.
+
+Only changes that reached the Server are included. Back up external databases, S3 files, proxy keys and environment settings separately. The private update folders under `/data/backups` are unencrypted. Never sync the data volume itself.
+
+### Restore after loss or suspected compromise
+
+On a new computer, choose **Restore a Server backup** in Desktop. Leave planned move off, enter the paper key and choose the file. The same file works in one container. Replace the filename and volume name as needed.
 
 ```bash
-docker cp bittery:/data/backups/bittery-0.7.0-2027-01-31-030000.tar .
+docker run --rm -it -v recovered:/data -v /mnt/usb/bittery:/backup:ro \
+  ghcr.io/bittery-org/bittery:latest restore /backup/FILE.bittery
 ```
 
-> **Important:** The file contains the secrets of your server. Store it where only you can read it. Items stay encrypted. What you set with `-e` isn’t in it, such as a `BITTERY_DOOR_KEY` of your own. So keep your start command as well. Keep the Emergency Kits that go with your backups.
+Start the container with `-v recovered:/data`. To replace a running Server instead, use `docker exec -it bittery bittery restore /backup/FILE.bittery`. This replaces its data. Later changes on the Server are lost. A wrong key, incomplete file or damaged archive stops the restore. Use a known good file from before a compromise. Remove `JWT_SECRET` and `BITTERY_DOOR_KEY` overrides first. Keep external storage settings consistent with the backup.
 
-For a daily backup at 3 AM, run `crontab -e` and add this line. After each new backup, it deletes your own ones that are more than 30 days old.
+Bittery replaces the direct HTTPS key and Server secrets, signs out every device and ends share links, pending invitations and verification codes. Replace a compromised proxy key at the proxy. Recheck members, older credentials and recovery keys before allowing access. Verify a fresh code from `docker exec bittery bittery address`, pair every device explicitly and sign in again. Stop using old addresses and set up automatic backups again with a new paper key.
 
-```text
-0 3 * * * docker exec bittery sh -c "bittery backup && find /data/backups -name 'bittery-*.tar' -mtime +30 -delete"
-```
+### Move a trusted Server
 
-### Restore a backup
+1. Sync every device and resolve pending and unsaved changes. Check that you have the right backup key. Choose **Move Server** in Desktop. For one container with its own database, storage and secrets, stop the original and run the same image with its data and backup mounts.
 
-> **Important:** Restoring a backup replaces the data on your server. Later changes on the server will be lost. Back up the current state first if you need to keep it.
+   ```bash
+   docker stop bittery
+   docker run --rm -it -v bittery:/data -v /mnt/usb/bittery:/backup \
+     ghcr.io/bittery-org/bittery:latest move
+   ```
 
-```bash
-docker exec bittery ls /data/backups
-docker exec -it bittery bittery restore /data/backups/bittery-0.7.0-2027-01-31-030000.tar
-```
+2. Keep the old Server off. If interrupted, reconnect the drive and repeat the move command or reopen Desktop. Transfer the final `bittery-move-….bittery` file once. On the new computer, choose **Planned move** when restoring, or use a new empty volume and a writable backup mount.
 
-Bittery asks before it starts, and comes back after a few seconds. If the backup is damaged or incomplete, nothing changes. Every device then asks for the master password once. Read [what else a restore changes](/docs/self-hosting/docker-compose#restore-a-backup), such as for people you have removed since the backup.
+   ```bash
+   docker run --rm -it -v new-server:/data -v /mnt/usb/bittery:/backup \
+     ghcr.io/bittery-org/bittery:latest restore /backup/FILE.bittery --move
+   ```
 
-### On a new computer
-
-Copy the file to the new computer and restore it before the first start. Use only a backup you trust. If you keep the data in [a folder](#a-folder-instead-of-a-volume), use its `-v` and `--user` here too.
-
-```bash
-docker run --rm -i -v bittery:/data --entrypoint sh \
-  ghcr.io/bittery-org/bittery:latest -c 'cat > /data/backup.tar' < bittery-0.7.0-2027-01-31-030000.tar
-docker run --rm -v bittery:/data \
-  ghcr.io/bittery-org/bittery:latest restore /data/backup.tar --yes
-```
-
-Then start Bittery with the same command as before. The secret part of the address stays the same.
+3. Start with `-v new-server:/data`. The final file keeps the direct HTTPS key, door secret and Sessions. The original Server refuses to restart. The move file is marked `.used`. Don’t duplicate it. No offline file can prevent an owner from running a copy elsewhere. Remove it securely after checking the new Server.
+4. Share the new address from the trusted terminal privately. A saved key cannot tell a phone that the address changed. On each device, including any that missed the move, check the address and pairing code against that terminal. If the key unexpectedly differs, stop. A proxy keeps its own key. Set up backups again on the new computer.
 
 ## Update
 

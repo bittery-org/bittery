@@ -198,3 +198,26 @@ pub struct TellBrowsersArgs {
     /// What the system says when somebody in a browser wants to unlock with a finger.
     pub prompt_message: String,
 }
+
+#[derive(Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "../../src/generated/tauri-commands.ts")]
+pub struct BackupAccountArgs {
+    pub account_id: String,
+}
+
+#[derive(Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "../../src/generated/tauri-commands.ts")]
+pub struct ConfirmBackupArgs {
+    pub account_id: String,
+    pub key: String,
+}
+
+#[derive(Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "../../src/generated/tauri-commands.ts")]
+pub struct RestoreBackupArgs {
+    pub key: String,
+    pub moving: bool,
+}

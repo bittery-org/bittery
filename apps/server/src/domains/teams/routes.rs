@@ -1,3 +1,4 @@
+use crate::data_folder::backup::{self, BackupStatus};
 use crate::shared::error_code::ErrorCode;
 use axum::{
     extract::{DefaultBodyLimit, Path, State},
@@ -490,6 +491,20 @@ async fn member_access(
     ))
 }
 
+#[utoipa::path(get, path = "/backups", operation_id = "getBackupStatus", tag = "teams", description = "Last verified backup and coverage, for Server administrators only.", responses((status = 200, body = BackupStatus)))]
+async fn backup_status(
+    State(state): State<AppState>,
+    request: AuthenticatedRequest,
+) -> Result<Json<BackupStatus>, ApiError> {
+    team::admin::authorize_server_admin(&state.db_pool, &request.session.user_id).await?;
+    let storage = state.config.storage.s3.is_some();
+    let status =
+        tokio::task::spawn_blocking(move || backup::status(state.backups.as_ref(), storage))
+            .await
+            .map_err(|_| crate::error::AppError::internal("Cannot read backup status"))?;
+    Ok(Json(status))
+}
+
 #[utoipa::path(post, path = "/test-mails", operation_id = "sendTestMail", tag = "teams", description = "Sends a mail to the admin's own address and answers with what the mail server said.", responses((status = 200, body = TestMailResponse)))]
 async fn send_test_mail(
     State(state): State<AppState>,
@@ -523,6 +538,7 @@ pub(crate) fn router() -> OpenApiRouter<AppState> {
         .routes(routes!(resend_invitation))
         .routes(routes!(list_members))
         .routes(routes!(member_access))
+        .routes(routes!(backup_status))
         .routes(routes!(send_test_mail))
         .route_layer(DefaultBodyLimit::max(ORDINARY_API_BODY_LIMIT_BYTES))
 }

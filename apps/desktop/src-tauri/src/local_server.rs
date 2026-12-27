@@ -8,6 +8,8 @@ use tokio::{
     task::JoinHandle,
 };
 
+pub(crate) mod backups;
+
 pub(crate) struct LocalServer {
     folder: PathBuf,
     bin: PathBuf,
@@ -17,6 +19,7 @@ pub(crate) struct LocalServer {
 }
 
 struct Running {
+    backups: bittery_server::BackupControl,
     address: String,
     stop: oneshot::Sender<()>,
     task: JoinHandle<()>,
@@ -45,7 +48,7 @@ impl LocalServer {
 
     /// The migration marker can exist even if someone chose Back on the first signup page.
     async fn resume(&self, runtime: &NativeRuntime) -> Result<bool, ()> {
-        if !runtime.core().has_local_account() {
+        if !runtime.core().has_local_account() || bittery_server::is_retired(&self.folder) {
             return Ok(false);
         }
         self.start().await.map(|_| true)
@@ -65,6 +68,7 @@ impl LocalServer {
             result = start => result.map_err(|error| eprintln!("[server] {error}"))?,
             _ = quit.wait_for(|quitting| *quitting) => return Err(()),
         };
+        let backups = server.backups().ok_or(())?;
         let client = self.client.clone();
         client.set_local_server(Some(server.app()));
         let (stop, stopped) = oneshot::channel();
@@ -79,6 +83,7 @@ impl LocalServer {
             }
         });
         *running = Some(Running {
+            backups,
             address: address.clone(),
             stop,
             task,
@@ -105,9 +110,13 @@ impl LocalServer {
 /// The window is already open and Core can use the encrypted copy during crash recovery.
 #[tauri::command]
 pub(crate) async fn resume_local_server(
+    window: tauri::WebviewWindow,
     server: State<'_, LocalServer>,
     runtime: State<'_, Arc<NativeRuntime>>,
 ) -> Result<(), ()> {
+    if backups::resume_move(&server, &window).await {
+        return Ok(());
+    }
     server.resume(&runtime).await.map(|_| ())
 }
 

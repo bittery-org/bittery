@@ -316,3 +316,34 @@ async fn member_access_returns_empty_for_users_outside_the_team() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn backup_status_belongs_only_to_server_admins_and_excludes_secrets_and_paths() {
+    use crate::test_support::authenticated_json_headers;
+    use axum::http::{Method, StatusCode};
+    with_api_test_app("backup_admin", |app| async move {
+        seed_team_fixture(&app.pool).await;
+        for (person, expected) in [
+            (MEMBER_ID, StatusCode::FORBIDDEN),
+            (ADMIN_ID, StatusCode::OK),
+        ] {
+            let session = app.issue_session(person).await;
+            let response = app
+                .api_json(
+                    Method::GET,
+                    "/api/v1/backups",
+                    None,
+                    authenticated_json_headers(&session.token),
+                )
+                .await;
+            assert_eq!(response.status, expected);
+            if person == ADMIN_ID {
+                assert_eq!(response.body["externalDatabase"], true);
+                assert_eq!(response.body["enabled"], false);
+                assert!(response.body["lastBackup"].is_null());
+                assert_eq!(response.body.as_object().unwrap().len(), 7);
+            }
+        }
+    })
+    .await;
+}

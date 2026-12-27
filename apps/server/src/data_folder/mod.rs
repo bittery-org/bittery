@@ -156,6 +156,10 @@ impl DataFolder {
         if let Some(secrets) = self.read_secrets()? {
             return Ok((secrets, false));
         }
+        Ok((self.replace_secrets()?, true))
+    }
+
+    fn replace_secrets(&self) -> Result<Secrets, Failure> {
         let secrets = Secrets {
             jwt_secret: hex::encode(rand::random::<[u8; 32]>()),
             door_key: DoorKey::new_secret(),
@@ -165,7 +169,7 @@ impl DataFolder {
             secrets.jwt_secret, secrets.door_key
         );
         write_whole(&self.secrets(), &self.unfinished(), text.as_bytes())?;
-        Ok((secrets, true))
+        Ok(secrets)
     }
 
     /// `None` before the first start. A file that lacks something is an error, because a new secret would lock

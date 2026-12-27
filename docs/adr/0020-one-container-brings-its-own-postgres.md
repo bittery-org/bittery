@@ -7,7 +7,8 @@ PostgreSQL 18 itself, as a second process beside it, and keeps everything in one
     /data/postgres      the database
     /data/files         attachments and pictures
     /data/secrets.env   what the first start has made: JWT_SECRET and BITTERY_DOOR_KEY
-    /data/backups       one file or folder for each backup
+    /data/backups       private pre-update folders
+    /data/backup.json   chosen destination, recipient, authentication key and verified history
     /data/release       the release that worked with it last
 
 - **The Server owns this Postgres.** It makes the database, starts it, waits for it and ends it. If one of the two ends,
@@ -40,13 +41,34 @@ The in-process Desktop Server stays local until a person can explicitly enable a
 The Server creates a private key under the data folder lock, writes it atomically as `tls-key.der`
 (owner only on Unix), and refuses a damaged key. It issues a fresh certificate at startup and renews
 it with the same key after 180 days. A changed hostname gets a new certificate for that name.
-The operator must protect the key with a stopped-volume backup or separately. Current backup archives
-omit it. Automated backup and recovery belong to #217. Loss requires re-pairing as in ADR 0018.
+Only a planned move carries this key to another machine. Loss requires re-pairing as in ADR 0018.
 
 TLS passthrough keeps the Server's key. When a reverse proxy ends TLS, `WEB_APP_URL` names the public
 HTTPS origin of the proxy. Leaving `BITTERY_HTTPS_URL` unset keeps the Server listener on HTTP.
 The operator can supply `BITTERY_TLS_SPKI_SHA256` from the proxy certificate to pin that endpoint.
 We never probe the network to learn a key. Web requires browser trust independently.
+
+## Saving the Server and moving it
+
+The private update folders above stay inside the locked data directory. Every portable file uses
+age authenticated streaming encryption. Setup generates an independent X25519 identity, asks the
+person to confirm the paper copy and keeps the public recipient and a separate HMAC authentication key in the Server folder.
+Neither can decrypt the file. The MAC prevents someone who knows only the public recipient from supplying SQL.
+Like direct HTTPS, the portable archive format lives in the Rust Server shared by both hosts.
+No client implements it or changes how an Account or Vault is encrypted.
+Neither a web administrator nor a cloud folder gets to choose a recipient or a Server path.
+The operator chooses an existing directory at the terminal or in the native Desktop picker.
+The Server checks a completed file before publication and keeps three scheduled copies.
+
+Normal recovery assumes the computer may be lost. It replaces the door, file signing secret and
+direct HTTPS key, ends Sessions and outstanding grants, and requires explicit pairing and sign-in.
+No backup contains a proxy key. Environment secrets and external storage remain the operator's work.
+
+A planned move is different. After Sync the old Server stops. Holding both folder locks, Bittery
+makes a final snapshot with the direct HTTPS key and retires the source before releasing the file.
+Only explicit move mode accepts this handoff. Its recipient must keep the old Server off and transfer
+once. An offline file cannot prevent its owner from copying it. The new address still needs a trusted
+channel and the existing verification in ADR 0018.
 
 ## Measurements and trade-offs
 

@@ -49,6 +49,11 @@ pub fn run() {
             clipboard::copy_to_clipboard,
             connect_browsers,
             has_key,
+            local_server::backups::choose_backup_folder,
+            local_server::backups::confirm_backup,
+            local_server::backups::back_up_now,
+            local_server::backups::move_server,
+            local_server::backups::restore_backup,
             local_server::abandon_local_setup,
             local_server::resume_local_server,
             local_server::start_local_server,
@@ -57,6 +62,7 @@ pub fn run() {
             restart,
             tell_browsers,
         ])
+        .manage(local_server::backups::Setup::default())
         .manage(clipboard::LastSecret::default())
         .setup(|app| {
             let key = keychain::device_key(&app.config().identifier);

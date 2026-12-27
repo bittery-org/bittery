@@ -391,6 +391,9 @@ address: string
 shareLinksOpen: boolean
 type: "serverAddress"
 } | {
+status: BackupStatus
+type: "backupStatus"
+} | {
 type: "shareLinksOpenSet"
 } | {
 outcome: TestMailOutcome
@@ -1060,6 +1063,9 @@ role: VaultRole
 type: "updateVaultMemberRole"
 userId: string
 vaultId: string
+} | {
+accountId: string
+type: "readBackupStatus"
 } | {
 accountId: string
 type: "readServerAddress"
@@ -2560,6 +2566,15 @@ fullIp: (string | null)
 fullUserAgent: (string | null)
 maskedIp: (string | null)
 maskedUserAgent: (string | null)
+}
+export interface BackupStatus {
+enabled: boolean
+externalDatabase: boolean
+externalSecrets: boolean
+externalStorage: boolean
+failed: boolean
+lastBackup: (string | null)
+stale: boolean
 }
 /**
  * Everything in some Vaults in the clear.
