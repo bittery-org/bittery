@@ -8,7 +8,7 @@ Once Bittery is running, you can create your first account at your own domain. C
 
 ## What you need
 
-- A Linux server with Docker, Docker Compose v2, Bash, curl, and OpenSSL. Ports 80 and 443 must be free and reachable so Caddy can use them.
+- A Linux server with Docker, Docker Compose v2, Bash, curl, and OpenSSL. Install Python 3 before updating so you can restore the previous release if needed. Ports 80 and 443 must be free and reachable so Caddy can use them.
 - A domain. Create a DNS A record pointing to your server’s public IPv4 address. Once the record takes effect, Caddy can get the certificate.
 - The examples use `bittery.example.com` and version `0.6.0`. Substitute your own domain and release.
 

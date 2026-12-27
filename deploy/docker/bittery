@@ -346,6 +346,11 @@ replace_files() {
   for name in "${FILES[@]}" .env; do mv -f "${WORK}/${name}" "$name"; done
 }
 
+check_restore_tools() {
+  python3 -IS -c 'import json' >/dev/null 2>&1 ||
+    fail "Install Python 3 to verify the restore destination before updating or restoring Compose."
+}
+
 update() {
   local new="${1#v}" old name caddyfile
   [[ "$new" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Name the release, for example: ./bittery update 0.6.0"
@@ -356,6 +361,8 @@ update() {
 Go back with a backup from before: ./bittery restore backups/…"
   fi
 
+  # A rollback compares the new settings with those in the backup.
+  check_restore_tools
   begin_work
   ON_FAILURE=nothing_has_changed
   mkdir "${WORK}/beside"
@@ -507,7 +514,7 @@ check_restore_layout() {
     mode=fresh
     original+=(--project-directory "$PWD" --env-file "$WORK/.env" --file "$WORK/docker-compose.yml")
   fi
-  command -v python3 >/dev/null || fail "Install Python 3 to check the Compose restore destination."
+  check_restore_tools
   {
     "${original[@]}" config --format json &&
       printf '\0' && "${COMPOSE[@]}" config --format json
@@ -524,12 +531,23 @@ def external_database(services):
 
 def destination(config):
     services = config["services"]
+    volumes = dict(config.get("volumes", {}))
     mounts = [(name, m) for name, service in sorted(services.items())
               for m in service.get("volumes", []) if not m.get("read_only")]
     environment = services["server"]["environment"]
-    storage = environment.get("BITTERY_STORAGE_ENDPOINT"), environment.get("BITTERY_STORAGE_BUCKET")
+    storage = environment.get("BITTERY_STORAGE_ENDPOINT", ""), environment.get("BITTERY_STORAGE_BUCKET", "")
+    # A backup can predate enabling the bundled storage profile. Ignore only
+    # its own standard volume and endpoint. Custom storage must still match.
+    if (volumes.get("storage_data") == {"name": config["name"] + "_storage_data"}
+            and storage == (environment.get("WEB_APP_URL"), "bittery-storage")
+            and "storage" in services):
+        del volumes["storage_data"]
+        mounts = [(name, m) for name, m in mounts
+                  if not (name == "storage" and m["type"] == "volume"
+                          and m["source"] == "storage_data" and m["target"] == "/data")]
+        storage = "", ""
     network = config.get("networks", {}).get("default")
-    return config["name"], config.get("volumes"), network, mounts, external_database(services), storage
+    return config["name"], volumes, network, mounts, external_database(services), storage
 
 def project_storage(config):
     project = config["name"]

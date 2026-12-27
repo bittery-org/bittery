@@ -8,7 +8,7 @@ Nach der Installation kannst du unter deiner eigenen Domain das erste Konto anle
 
 ## Was du brauchst
 
-- Einen Linux-Server mit Docker, Docker Compose v2, Bash, curl und OpenSSL. Für Caddy müssen die Ports 80 und 443 frei und erreichbar sein.
+- Einen Linux-Server mit Docker, Docker Compose v2, Bash, curl und OpenSSL. Installiere vor einem Update Python 3, damit du bei Bedarf die vorherige Version wiederherstellen kannst. Für Caddy müssen die Ports 80 und 443 frei und erreichbar sein.
 - Eine Domain. Lege für sie einen A-Eintrag im DNS an, der auf die öffentliche IPv4-Adresse deines Servers zeigt. Sobald der Eintrag wirksam ist, kann Caddy das Zertifikat beziehen.
 - Die Beispiele verwenden `bittery.example.com` als Domain und `0.6.0` als Versionsnummer. Setze deine eigenen Werte ein.
 

@@ -1213,6 +1213,42 @@ test("a copied configuration cannot restore over another live Compose project", 
 	});
 });
 
+test("the project can restore a backup from before built-in storage was enabled", () => {
+	install(withoutQuestions, ({ target, read, bittery, withEnvironment }) => {
+		const original = read(".env");
+		assert.equal(bittery("backup").status, 0);
+		const storage = original
+			.replace(
+				"COMPOSE_PROFILES=builtin-db",
+				"COMPOSE_PROFILES=builtin-db,storage",
+			)
+			.replace(/^# BITTERY_STORAGE_/gm, "BITTERY_STORAGE_");
+		assert.match(storage, /^BITTERY_STORAGE_BUCKET=bittery-storage$/m);
+		writeFileSync(join(target, ".env"), storage);
+		const result = withEnvironment(
+			{ CONFIG_PATH: process.env.PATH },
+			"restore",
+			newestBackup(target),
+			"--yes",
+		);
+		assert.equal(result.status, 0, result.stderr);
+		assert.equal(read(".env"), original);
+	});
+});
+
+test("an update checks that rollback is available before stopping services", () => {
+	install(withoutQuestions, ({ target, bittery, docker }) => {
+		const before = docker();
+		writeFileSync(join(target, "..", "python3"), "#!/bin/sh\nexit 1\n", {
+			mode: 0o755,
+		});
+		const result = bittery("update", "0.7.0");
+		assert.equal(result.status, 1);
+		assert.match(result.stderr, /Python 3/);
+		assert.equal(docker(), before);
+	});
+});
+
 test("an archive cannot replace an existing installation's storage settings", () => {
 	install(withoutQuestions, ({ target, bittery, withEnvironment, docker }) => {
 		const file = join(target, OVERRIDES[0]);
