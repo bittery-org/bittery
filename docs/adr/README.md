@@ -34,3 +34,4 @@ those rather than restating them.
 - [0017 — The Server is trusted for the keys of other people](0017-the-server-is-trusted-for-the-keys-of-other-people.md)
 - [0018 — The address opens the Server](0018-the-address-opens-the-server.md)
 - [0019 — Vault keys for people are wrapped with X25519 and ML-KEM together](0019-vault-keys-for-people-use-x25519-and-ml-kem.md)
+- [0020 — One container brings its own Postgres](0020-one-container-brings-its-own-postgres.md)
