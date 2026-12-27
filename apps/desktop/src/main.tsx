@@ -18,6 +18,7 @@ import { type ReactNode, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserAsks } from "./lib/browser-question";
 import { TellBrowsers } from "./lib/browsers";
+import { LocalServerNotice } from "./lib/local-server-notice";
 import { MissingKey } from "./lib/missing-key";
 import { copyToClipboard, hasKey, listenAway, saveFile } from "./lib/native";
 import { connectDesktopRuntime } from "./lib/runtime-transport";
@@ -69,6 +70,7 @@ async function start() {
 		<Themed>
 			<AppProviders queryClient={queryClient} runtimeClient={runtimeClient}>
 				<TellBrowsers />
+				<LocalServerNotice />
 				<BrowserAsks />
 				<RouterProvider router={createDesktopRouter(runtimeClient)} />
 			</AppProviders>

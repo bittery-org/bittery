@@ -9,6 +9,7 @@ import { Button, Field, Input, Notice, toast } from "@bittery/ui";
 import { IconCircleAlert, IconKey, IconRefresh } from "@bittery/ui/icons";
 import { useEffect, useState } from "react";
 import { useCheckKit } from "../kit/use-check-kit";
+import { isLocalServer } from "../local-server";
 import { useAccountServer } from "./account-server";
 import { isEmail } from "./email";
 import { KitStep } from "./kit-step";
@@ -34,19 +35,23 @@ export const INVITED_SIGN_UP_STEPS = ["person", "kit"] as const;
 
 interface SignUpEnd {
 	/** The Account is there and open. */
-	onOpen: () => void;
+	onOpen: (accountId: string) => void;
 	/** The Account is there, but this Device could not open it. */
 	onSignIn: () => void;
 }
 
 /** The first person on a new Server. Everybody after that comes with an Invitation. */
-export function FirstSignUp(end: SignUpEnd) {
+export function FirstSignUp({
+	onBack,
+	...end
+}: SignUpEnd & { onBack?: () => void }) {
 	const { m } = useI18n();
+	const local = isLocalServer(useAccountServer().url);
 	const [name, setName] = useState("");
 	const [email, setEmail] = useState("");
 	const [masterPassword, setMasterPassword] = useState("");
 	const { step, goTo, goBack } = useStep(
-		["begin", "name", "password", "kit"],
+		local ? ["name", "password", "kit"] : ["begin", "name", "password", "kit"],
 		(step) =>
 			step === "begin" ||
 			step === "name" ||
@@ -70,6 +75,7 @@ export function FirstSignUp(end: SignUpEnd) {
 			<NameStep
 				name={name}
 				email={email}
+				onBack={onBack}
 				onDone={(person) => {
 					setName(person.name);
 					setEmail(person.email);
@@ -204,10 +210,12 @@ export function InvitedSignUp({
 function NameStep({
 	name,
 	email,
+	onBack,
 	onDone,
 }: {
 	name: string;
 	email: string;
+	onBack?: () => void;
 	onDone: (person: { name: string; email: string }) => void;
 }) {
 	const { m } = useI18n();
@@ -268,6 +276,13 @@ function NameStep({
 					{m.outside_continue()}
 				</Button>
 			</OutsideForm>
+			{onBack && (
+				<QuietLinks>
+					<button type="button" onClick={onBack} className={quietLink}>
+						{m.ui_back()}
+					</button>
+				</QuietLinks>
+			)}
 		</OutsidePage>
 	);
 }
@@ -338,7 +353,7 @@ function AccountStep({
 					void checkKit(accountId, lastCharacters).catch(() => undefined);
 				if (account.invitationToken === null) toast.success(m.sign_up_done());
 				else toast.success(m.sign_up_done_invited(), { duration: 8000 });
-				onOpen();
+				onOpen(accountId);
 			} catch (error) {
 				const isUnknown = mayHaveBeenApplied(error);
 				if (!isUnknown) toast.error(errorText(error, m.sign_up_refused()));
@@ -369,7 +384,7 @@ function AccountStep({
 		<KitStep
 			key={attempt}
 			title={m.kit_title()}
-			text={m.kit_text()}
+			text={isLocalServer(serverUrl) ? m.desktop_setup_kit() : m.kit_text()}
 			step={step}
 			kit={kit}
 			name={account.name}

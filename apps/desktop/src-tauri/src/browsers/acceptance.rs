@@ -93,7 +93,10 @@ fn the_app_for_the_browser_test() {
         let folder = handle.path().app_data_dir().unwrap();
         std::fs::create_dir_all(&folder).unwrap();
         let key = TestStore::new(&folder).key().unwrap();
-        let runtime = crate::runtime_host::open(&handle, key).await.unwrap();
+        let client = bittery_client_native::NativeHttpClient::new().unwrap();
+        let runtime = crate::runtime_host::open(&handle, key, client)
+            .await
+            .unwrap();
         let core = runtime.core();
         core.install_biometric_port(Arc::new(Finger));
         let ask = |request| core.request(request, RequestCancellation::new());

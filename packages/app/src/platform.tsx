@@ -1,5 +1,6 @@
 import type { ApiClient } from "@bittery/api-contract";
 import { createContext, type ReactNode, useContext } from "react";
+import { isLocalServer } from "./local-server";
 
 /** What a stranger gets: the answer of the lock, an ordinary one, or something else. */
 export type Knocked = "closed" | "open" | "unclear";
@@ -16,6 +17,8 @@ export interface Platform {
 	publicApi: () => ApiClient;
 	/** Behind the address of a picture that comes from the Server, where no cookie opens it. */
 	pictureKey?: string;
+	/** Where an image element reaches a picture stored inside Desktop. */
+	localPicture?: (address: string) => string;
 	/** Asks the Server like a stranger, without the secret part of its address. For the administration. */
 	knock?: () => Promise<Knocked>;
 	/** Leads to where somebody enters the whole address, because the Server has a new one. */
@@ -31,6 +34,11 @@ export interface Platform {
 }
 
 const PlatformContext = createContext<Platform | null>(null);
+
+export function useServerPicture(address?: string | null) {
+	const local = useContext(PlatformContext)?.localPicture;
+	return local && address && isLocalServer(address) ? local(address) : address;
+}
 
 export function PlatformProvider({
 	platform,

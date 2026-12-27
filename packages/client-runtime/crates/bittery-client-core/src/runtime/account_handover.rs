@@ -146,6 +146,9 @@ impl Runtime {
         let mut opened = Vec::new();
         for account_id in account_ids {
             let flow = ForegroundServerFlow::open(self, account_id, &never, UNREACHABLE).await?;
+            if flow.metadata.normalized_server_url == crate::LOCAL_ORIGIN {
+                return Err(nothing_asked());
+            }
             let storage = &self.platform_storage;
             let quick_unlock = storage.load_quick_unlock(account_id, &flow.expected.incarnation);
             let quick_unlock = quick_unlock.await?.ok_or_else(sign_in_required)?;

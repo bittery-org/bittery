@@ -37,7 +37,8 @@ function Sheet({
 						isShort && "phone:invisible phone:my-0 phone:h-3",
 					)}
 				>
-					{owner && <span>{owner}</span>}
+					{owner && owner !== kit?.email && <span>{owner}</span>}
+					{kit && <span>{kit.email}</span>}
 					<span>{kit ? addressOnKit(kit.serverUrl) : serverOnKit(url)}</span>
 				</p>
 				{children}

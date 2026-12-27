@@ -1,9 +1,9 @@
 //! The storage for the encrypted content of files.
 
-use crate::http::{exact_http_client, exact_http_url};
+use crate::{http::exact_http_url, NativeHttpClient};
 use async_trait::async_trait;
 use bittery_client_core::{
-    ObjectDownload, ObjectStorage, ObjectUpload, ObjectUploadOutcome, RuntimeError, TransferFailed,
+    ObjectDownload, ObjectStorage, ObjectUpload, ObjectUploadOutcome, TransferFailed,
 };
 use reqwest::header::{CONTENT_LENGTH, CONTENT_TYPE};
 use std::path::{Path, PathBuf};
@@ -14,24 +14,24 @@ use tokio::{
 use tokio_util::io::ReaderStream;
 
 pub(crate) struct NativeObjectStorage {
-    client: reqwest::Client,
+    client: NativeHttpClient,
     /// Uploads wait here. Android has no folder of the system for that.
     directory: PathBuf,
 }
 
 impl NativeObjectStorage {
-    pub(crate) fn new(directory: &Path) -> Result<Self, RuntimeError> {
-        Ok(Self {
-            client: exact_http_client()?,
+    pub(crate) fn new(directory: &Path, client: NativeHttpClient) -> Self {
+        Self {
+            client,
             directory: directory.to_path_buf(),
-        })
+        }
     }
 }
 
 struct Download(reqwest::Response);
 
 struct Upload {
-    client: reqwest::Client,
+    client: NativeHttpClient,
     url: reqwest::Url,
     /// Has no name, so the system deletes it even when the app crashes.
     content: File,
@@ -42,9 +42,9 @@ struct Upload {
 impl ObjectStorage for NativeObjectStorage {
     async fn download(&self, url: &str) -> Result<Box<dyn ObjectDownload>, TransferFailed> {
         let url = exact_http_url(url).map_err(|_| TransferFailed)?;
-        let response = self.client.get(url).send().await;
-        let response = response.and_then(reqwest::Response::error_for_status);
-        let response = response.map_err(|_| TransferFailed)?;
+        let request = self.client.request(reqwest::Method::GET, url);
+        let response = self.client.send(request).await.ok_or(TransferFailed)?;
+        let response = response.error_for_status().map_err(|_| TransferFailed)?;
         if response.status().is_redirection() {
             return Err(TransferFailed);
         }
@@ -84,14 +84,14 @@ impl ObjectUpload for Upload {
         let content = self.content.try_clone().await.map_err(|_| TransferFailed)?;
         let request = self
             .client
-            .put(self.url.clone())
+            .request(reqwest::Method::PUT, self.url.clone())
             .header(CONTENT_TYPE, "application/octet-stream")
             .header(CONTENT_LENGTH, self.length)
             .body(reqwest::Body::wrap_stream(ReaderStream::new(content)));
-        match request.send().await {
-            Ok(response) if response.status().is_success() => Ok(ObjectUploadOutcome::Uploaded),
-            Ok(_) => Err(TransferFailed),
-            Err(_) => Ok(ObjectUploadOutcome::Unanswered),
+        match self.client.send(request).await {
+            Some(response) if response.status().is_success() => Ok(ObjectUploadOutcome::Uploaded),
+            Some(_) => Err(TransferFailed),
+            None => Ok(ObjectUploadOutcome::Unanswered),
         }
     }
 }
@@ -133,7 +133,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_download_gives_the_content_and_nothing_after_a_refusal() {
-        let objects = NativeObjectStorage::new(&std::env::temp_dir()).unwrap();
+        let objects =
+            NativeObjectStorage::new(&std::env::temp_dir(), NativeHttpClient::new().unwrap());
         let content = b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\nConnection: close\r\n\r\nsealed";
         let (url, asked) = storage(content, 0).await;
         let mut download = objects.download(&url).await.unwrap();
@@ -156,7 +157,8 @@ mod tests {
 
     #[tokio::test]
     async fn an_upload_arrives_whole_and_says_what_the_storage_answered() {
-        let objects = NativeObjectStorage::new(&std::env::temp_dir()).unwrap();
+        let objects =
+            NativeObjectStorage::new(&std::env::temp_dir(), NativeHttpClient::new().unwrap());
         for (answer, expected) in [
             (
                 &b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"[..],

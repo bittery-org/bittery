@@ -5,6 +5,7 @@
 	"type": "module",
 	"exports": {
 		"./import-limits": "./generated/runtime-protocol/limits.ts",
+		"./local-origin": "./generated/runtime-protocol/local-origin.ts",
 		"./protocol": {
 			"default": "./generated/runtime-protocol/contract.ts"
 		},

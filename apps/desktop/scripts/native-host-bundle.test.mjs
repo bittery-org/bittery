@@ -14,7 +14,7 @@ const platformResources = [
 	["windows", "bittery-native-host.exe"],
 ];
 
-test("desktop bundles the native messaging host and all licences at the resource root", async () => {
+test("desktop bundles PostgreSQL, the native messaging host and the licences at the resource root", async () => {
 	for (const [platform, binaryName] of platformResources) {
 		const configPath = join(
 			desktopDir,
@@ -24,6 +24,7 @@ test("desktop bundles the native messaging host and all licences at the resource
 		const config = JSON.parse(await readFile(configPath, "utf8"));
 
 		assert.deepEqual(config.bundle?.resources, {
+			"target/bundle-resources/postgresql": "postgresql",
 			[`target/bundle-resources/${binaryName}`]: binaryName,
 			"target/bundle-resources/licenses.txt": "licenses.txt",
 		});
@@ -53,6 +54,12 @@ test("a release compiles everything before the secrets for signing are there", a
 	].map((step) => workflow.indexOf(step));
 
 	assert.ok(-1 < compiles && compiles < signs && signs < bundles);
+	const built = workflow.slice(compiles, signs);
+	assert.match(
+		built,
+		/gh attestation verify .*--repo theseus-rs\/postgresql-binaries/,
+	);
+	assert.match(built, /cargo test .* local_first_password -- --ignored/);
 	assert.doesNotMatch(
 		workflow.slice(workflow.indexOf("  build-desktop:"), signs),
 		/secrets\.\w+ \}\}/,

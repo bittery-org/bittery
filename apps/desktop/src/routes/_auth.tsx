@@ -1,5 +1,6 @@
 import {
 	AccountServerProvider,
+	isLocalServer,
 	returnPathSearch,
 	StorageAvailabilityBoundary,
 } from "@bittery/app";
@@ -15,7 +16,7 @@ import {
 	useNavigate,
 } from "@tanstack/react-router";
 import { askServer } from "@/lib/ask-server";
-import { restart } from "@/lib/native";
+import { abandonLocalSetup, restart, startLocalServer } from "@/lib/native";
 import { useOfferedAddress } from "@/lib/offered-address";
 
 interface OutsideSearch {
@@ -25,7 +26,7 @@ interface OutsideSearch {
 	isAdding?: true | undefined;
 }
 
-/** The pages before the app. An Account knows its Server, and everybody else is asked for it. */
+/** An Account already knows its Server and a link names one. */
 export const Route = createFileRoute("/_auth")({
 	validateSearch: (search: Record<string, unknown>): OutsideSearch => ({
 		...returnPathSearch(search),
@@ -42,6 +43,16 @@ function OutsideLayout() {
 	const navigate = useNavigate();
 	const offered = useOfferedAddress();
 	const serverUrl = deriveActiveAccountDisplayIdentity(session)?.serverUrl;
+	const suggestion = serverUrl && isLocalServer(serverUrl) ? "" : serverUrl;
+	const canChooseLocal =
+		!offered &&
+		(isAdding ||
+			(!serverUrl &&
+				(session.state === "signedOut" || session.state === "missing"))) &&
+		!session.accounts.some(
+			({ displayIdentity }) =>
+				displayIdentity && isLocalServer(displayIdentity.serverUrl),
+		);
 	/** Whoever cannot go on here goes on with an Account that somebody can still open. */
 	const other = session.accounts.find(
 		({ accountId, access }) =>
@@ -54,13 +65,15 @@ function OutsideLayout() {
 				url={isAdding ? null : (serverUrl ?? null)}
 				isAllowed
 				platform="desktop"
+				startLocalServer={canChooseLocal ? startLocalServer : undefined}
+				abandonLocalSetup={abandonLocalSetup}
 				fetch={(address, insecureTransportConfirmed) =>
 					askServer(address, { insecureTransportConfirmed })
 				}
 				onAskAgain={() =>
 					void navigate({ to: "/login", search: { isAdding: true } })
 				}
-				suggestion={offered ?? serverUrl ?? import.meta.env.VITE_SERVER_URL}
+				suggestion={offered ?? suggestion ?? import.meta.env.VITE_SERVER_URL}
 				onBack={
 					isAdding
 						? () =>

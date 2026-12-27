@@ -14,11 +14,17 @@ import {
 } from "@bittery/ui/icons";
 import { useQuery } from "@tanstack/react-query";
 import { useToast } from "../frame/messages";
+import { isLocalServer } from "../local-server";
 import { usePlatform } from "../platform";
 import { AddressToCopy } from "./address-to-copy";
 
 /** For administrators: whether strangers stay outside, the address, and the one way in without it. */
 export function WhoGetsIn() {
+	if (isLocalServer(usePlatform().serverUrl)) return null;
+	return <ServerAccess />;
+}
+
+function ServerAccess() {
 	const { m } = useI18n();
 	const toast = useToast();
 	const { knock, serverUrl } = usePlatform();

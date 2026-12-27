@@ -86,7 +86,8 @@ function writeKit({ kit, name, text }: KitFile): string {
 	return [
 		`Bittery – ${m.kit()}`,
 		"",
-		name,
+		...(name === kit.email ? [] : [name]),
+		kit.email,
 		addressOnKit(kit.serverUrl),
 		madeOn(),
 		"",
@@ -162,8 +163,15 @@ async function printKit({
 	write(m.kit(), { font: bold, size: 22, x: SIDE + sign, line: sign - 6 });
 	y -= 14;
 	const server = addressOnKit(kit.serverUrl);
-	const owner = [name, kit.email].find((word) => canWrite(word, regular));
-	for (const line of [owner ?? "", server, madeOn()])
+	if (
+		name !== kit.email &&
+		canWrite(name, regular) &&
+		regular.widthOfTextAtSize(name, 11) <= width
+	)
+		write(name, { size: 11, color: gray });
+	// The login must be readable even on a printout without the code. An address the
+	// PDF font cannot represent is kept intact by makeKitFile's text fallback.
+	for (const line of [kit.email, server, madeOn()])
 		write(line, { size: 11, color: gray });
 	y -= 22;
 

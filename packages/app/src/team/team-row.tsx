@@ -22,6 +22,7 @@ import { IconChevronDown, IconImage } from "@bittery/ui/icons";
 import { useRef, useState } from "react";
 import { useChangeLoss } from "../frame/leaving";
 import { useToast } from "../frame/messages";
+import { useServerPicture } from "../platform";
 import { isPictureFine, type Picture, usePictureUrl } from "../vaults/picture";
 import { TEAM_KEYS } from "./use-team";
 
@@ -56,7 +57,7 @@ export function TeamRow({
 					picture={
 						<Avatar
 							name={team.name}
-							picture={team.imageUrl}
+							picture={useServerPicture(team.imageUrl)}
 							className="rounded-mark"
 						/>
 					}
@@ -104,7 +105,7 @@ function TeamForm({
 	const file = useRef<HTMLInputElement>(null);
 	const [name, setName] = useState(team.name);
 	const [picture, setPicture] = useState<Picture>(team.imageUrl);
-	const pictureUrl = usePictureUrl(picture);
+	const pictureUrl = useServerPicture(usePictureUrl(picture));
 	const rename = useRuntimeUpdateTeam(TEAM_KEYS);
 	const setImage = useRuntimeSetTeamImage(TEAM_KEYS);
 	const isSaving = rename.isPending || setImage.isPending;

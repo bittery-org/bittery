@@ -82,9 +82,10 @@ const UNDOCUMENTED_SERVER_VARS = new Map([
 // Matches the accessors the server reads environment variables through:
 // `std::env::var("X")`, `env::var_os("X")`, and the `env_*` helpers
 // (`env_i64`, `env_flag`, ...). A new accessor must either follow that naming
-// or be added here, otherwise its variable is invisible to check 2.
+// or be added here, otherwise its variable is invisible to check 2. Command::env_remove
+// keeps a variable out of a child process and never reads it.
 const ENV_ACCESSOR =
-	/\benv(?:::var(?:_os)?|_[a-z0-9_]+)\s*\(\s*"([A-Z][A-Z0-9_]*)"/g;
+	/\benv(?:::var(?:_os)?|_(?!remove\b)[a-z0-9_]+)\s*\(\s*"([A-Z][A-Z0-9_]*)"/g;
 
 // Some variables are reached indirectly, so the name and the `env::var` call sit
 // in different places. Any env-var-shaped literal in the server that
@@ -113,7 +114,11 @@ function matchAll(content, pattern) {
 // Test modules set and read variables purely to exercise the code under test;
 // documenting those would be noise.
 function isTestFile(fileName) {
-	return fileName.endsWith("_tests.rs") || fileName === "test_support.rs";
+	return (
+		fileName.endsWith("_tests.rs") ||
+		fileName === "tests.rs" ||
+		fileName === "test_support.rs"
+	);
 }
 
 const exampleVars = new Set(

@@ -18,12 +18,35 @@ type Failure = Box<dyn std::error::Error + Send + Sync>;
 
 /// Where each thing is in the folder.
 #[derive(Clone)]
-pub(crate) struct DataFolder(PathBuf);
+pub(crate) struct DataFolder {
+    path: PathBuf,
+    /// Only the container looks for PostgreSQL in PATH.
+    bin: Option<PathBuf>,
+    #[cfg(windows)]
+    database: std::sync::OnceLock<postgres::WindowsDatabase>,
+}
 
 impl DataFolder {
     pub(crate) fn at(path: impl Into<PathBuf>) -> Self {
-        Self(path.into())
+        Self {
+            path: path.into(),
+            bin: None,
+            #[cfg(windows)]
+            database: std::sync::OnceLock::new(),
+        }
     }
+
+    pub(crate) fn desktop(path: PathBuf, bin: PathBuf) -> Self {
+        Self {
+            bin: Some(bin),
+            ..Self::at(path)
+        }
+    }
+
+    pub(crate) fn is_desktop(&self) -> bool {
+        self.bin.is_some()
+    }
+
     /// The folder that the environment names, if anything is left for it.
     pub(crate) fn from_env() -> Option<Self> {
         let is_all_elsewhere = [
@@ -39,29 +62,29 @@ impl DataFolder {
             .map(Self::at)
     }
     pub(crate) fn path(&self) -> &Path {
-        &self.0
+        &self.path
     }
     pub(crate) fn postgres(&self) -> PathBuf {
-        self.0.join("postgres")
+        self.path.join("postgres")
     }
     pub(crate) fn files(&self) -> PathBuf {
-        self.0.join("files")
+        self.path.join("files")
     }
     pub(crate) fn backups(&self) -> PathBuf {
-        self.0.join("backups")
+        self.path.join("backups")
     }
     pub(crate) fn secrets(&self) -> PathBuf {
-        self.0.join("secrets.env")
+        self.path.join("secrets.env")
     }
     /// What is not complete yet. The next start throws it away.
     pub(crate) fn unfinished(&self) -> PathBuf {
-        self.0.join("unfinished")
+        self.path.join("unfinished")
     }
     fn lock(&self) -> PathBuf {
-        self.0.join("lock")
+        self.path.join("lock")
     }
     pub(crate) fn work_lock(&self) -> PathBuf {
-        self.0.join("work.lock")
+        self.path.join("work.lock")
     }
 
     /// Waits until nobody else makes a backup, lays one ready or changes the database for a new release. Nothing is
@@ -74,21 +97,24 @@ impl DataFolder {
 
     /// Takes the folder for this process alone, until the file is closed. Two databases in one folder destroy it.
     pub(crate) fn take(&self) -> Result<File, Failure> {
-        private_folder(&self.0).map_err(|error| self.not_usable(&error))?;
+        private_folder(&self.path).map_err(|error| self.not_usable(&error))?;
+        if self.is_desktop() {
+            check_private(&self.path)?;
+        }
         let lock = File::create(self.lock()).map_err(|error| self.not_usable(&error))?;
         match lock.try_lock() {
             Ok(()) => {}
             Err(fs::TryLockError::WouldBlock) => {
                 return Err(format!(
                     "Another Bittery already uses {}. Two in one folder would destroy the database, so this one stops.",
-                    self.0.display()
+                    self.path.display()
                 )
                 .into())
             }
             Err(fs::TryLockError::Error(error)) => {
                 return Err(format!(
                     "{} cannot be locked ({error}). A database is not safe on a network share. Choose a folder on a disk of this computer.",
-                    self.0.display()
+                    self.path.display()
                 )
                 .into())
             }
@@ -114,7 +140,7 @@ impl DataFolder {
     }
 
     fn not_usable(&self, error: &io::Error) -> Failure {
-        let path = self.0.display();
+        let path = self.path.display();
         if error.kind() != io::ErrorKind::PermissionDenied {
             return format!("{path} cannot be used: {error}").into();
         }
@@ -185,15 +211,40 @@ pub(crate) struct Secrets {
     pub(crate) door_key: String,
 }
 
-/// The number of the user that this process runs as. Only Linux says it without a library.
+/// The number of the user that this process runs as.
 fn own_user() -> Option<u32> {
     #[cfg(unix)]
     {
-        use std::os::unix::fs::MetadataExt;
-        Some(fs::metadata("/proc/self").ok()?.uid())
+        // SAFETY: geteuid has no preconditions and always succeeds.
+        Some(unsafe { libc::geteuid() })
     }
     #[cfg(not(unix))]
     None
+}
+
+/// Creating with mode 0700 says nothing about a directory that was there already.
+fn check_private(path: &Path) -> io::Result<()> {
+    let metadata = fs::symlink_metadata(path)?;
+    let mut is_private = metadata.is_dir();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        is_private &= Some(metadata.uid()) == own_user() && metadata.mode() & 0o077 == 0;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        // The folder inherits the rights of LocalAppData. Never follow a junction out of it.
+        const REPARSE_POINT: u32 = 0x400;
+        is_private &= metadata.file_attributes() & REPARSE_POINT == 0;
+    }
+    if !is_private {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!("{} is not a private folder of this user", path.display()),
+        ));
+    }
+    Ok(())
 }
 
 /// Only its owner may look into it.

@@ -1,4 +1,5 @@
 import { afterEach, expect, mock, test } from "bun:test";
+import { isLocalServer } from "@bittery/app";
 import { I18nProvider } from "@bittery/i18n/react/browser";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -17,11 +18,20 @@ import type {
 const person = (accountId: string, access = "unlocked") => ({
 	accountId,
 	access,
-	displayIdentity: { email: `${accountId}@brandt.example` },
+	displayIdentity: {
+		email: `${accountId}@brandt.example`,
+		serverUrl:
+			accountId === "local" ? "http://127.0.0.1:0" : "https://brandt.example",
+	},
 });
 const session = {
 	accountId: "lena",
-	accounts: [person("work"), person("lena"), person("old", "locked")],
+	accounts: [
+		person("work"),
+		person("lena"),
+		person("local"),
+		person("old", "locked"),
+	],
 };
 const app = {
 	question: null as BrowserQuestion | null,
@@ -46,6 +56,7 @@ mock.module("@bittery/client-runtime/react", () => ({
 	useRuntimeClient: () => ({}),
 }));
 mock.module("@bittery/app", () => ({
+	isLocalServer,
 	useBiometrics: () => ({
 		data: {
 			hardware: { kind: "touchId" },
@@ -85,7 +96,7 @@ test("it says who asks and what that means, and the yes waits for the person", a
 	const question = await show();
 	expect(question.textContent).toContain("Connect Google Chrome");
 	expect(question.textContent).toContain("Connect only if you did");
-	// Only what is open goes over, and the one that the app shows comes first.
+	// Only open Accounts on Servers the browser can reach go over. The active one comes first.
 	const shown = screen.getAllByRole("listitem").map((it) => it.textContent);
 	expect(shown).toEqual(["lena@brandt.example", "work@brandt.example"]);
 	expect(question.textContent).toContain("sees everything in these 2 accounts");

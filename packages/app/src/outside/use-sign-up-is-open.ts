@@ -1,6 +1,6 @@
 import { isServerClosed } from "@bittery/api-contract";
 import { apiQueryKeys } from "@bittery/shared/api-query";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useEffectEvent } from "react";
 import { useAccountServer } from "./account-server";
 
@@ -10,8 +10,10 @@ import { useAccountServer } from "./account-server";
  */
 export function useSignUpIsOpen() {
 	const { api, url } = useAccountServer();
+	const queryClient = useQueryClient();
+	const queryKey = [...apiQueryKeys.auth.registrationStatus, url];
 	const { data, error, isError, isFetching, refetch } = useQuery({
-		queryKey: [...apiQueryKeys.auth.registrationStatus, url],
+		queryKey,
 		queryFn: async () =>
 			(await api.auth.registrationStatus()).data.allowPublicSignup,
 		// Whoever waits for the page would rather hear at once that nobody answers.
@@ -25,6 +27,8 @@ export function useSignUpIsOpen() {
 		isSilent: isError && data === undefined && !isClosed,
 		isAsking: isFetching,
 		askAgain: () => void refetch(),
+		// If the first signup needs a separate sign-in, a cached "yes" would lead back to signup.
+		onCreated: () => queryClient.setQueryData(queryKey, false),
 	};
 }
 

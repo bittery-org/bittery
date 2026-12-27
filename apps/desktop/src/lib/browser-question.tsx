@@ -1,4 +1,4 @@
-import { useBiometrics, wayOf } from "@bittery/app";
+import { isLocalServer, useBiometrics, wayOf } from "@bittery/app";
 import { useRuntimeSession } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
 import { Field, Question, SecretInput } from "@bittery/ui";
@@ -29,7 +29,13 @@ export function BrowserAsks() {
 		return () => void listening.then((stop) => stop());
 	}, [look]);
 	const open = accounts
-		.filter(({ access }) => access === "unlocked")
+		// The browser cannot reach a Server that runs inside Desktop.
+		.filter(
+			({ access, displayIdentity }) =>
+				access === "unlocked" &&
+				displayIdentity &&
+				!isLocalServer(displayIdentity.serverUrl),
+		)
 		.sort(
 			(one, other) =>
 				Number(other.accountId === accountId) -

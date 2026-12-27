@@ -12,7 +12,7 @@ pub(crate) use renderer::{development_url, is_app_url, plugin};
 use crate::keychain::DeviceKey;
 use biometry::NativeBiometricPort;
 use bittery_client_core::{AuthClientConfig, ClientPlatform};
-use bittery_client_native::{device_id, NativeRuntime};
+use bittery_client_native::{device_id, NativeHttpClient, NativeRuntime};
 use std::sync::Arc;
 use tauri::{AppHandle, Manager, Runtime};
 
@@ -30,8 +30,17 @@ const SYSTEM: &str = if cfg!(target_os = "macos") {
 pub(crate) async fn open<R: Runtime>(
     app: &AppHandle<R>,
     key: DeviceKey,
+    client: NativeHttpClient,
 ) -> Result<Arc<NativeRuntime>, Box<dyn std::error::Error>> {
     let directory = app.path().app_data_dir()?;
+    open_in(directory, key, client).await
+}
+
+pub(crate) async fn open_in(
+    directory: std::path::PathBuf,
+    key: DeviceKey,
+    client: NativeHttpClient,
+) -> Result<Arc<NativeRuntime>, Box<dyn std::error::Error>> {
     std::fs::create_dir_all(&directory)?;
     let config = AuthClientConfig::new(
         device_id(&directory)?,
@@ -42,7 +51,7 @@ pub(crate) async fn open<R: Runtime>(
     .map_err(|error| error.message)?;
     let directory = directory.join("runtime");
     std::fs::create_dir_all(&directory)?;
-    let runtime = native::open(directory, key, config).await;
+    let runtime = native::open_with_client(directory, key, config, client).await;
     let runtime = runtime.map_err(|error| error.message)?;
     let biometrics = Arc::new(NativeBiometricPort::new());
     runtime.core().install_biometric_port(biometrics);

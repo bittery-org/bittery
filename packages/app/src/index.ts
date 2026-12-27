@@ -5,6 +5,7 @@ export type { VaultExportPayload } from "./export/archive-format";
 export { ItemTile } from "./items/item-tile";
 export { phoneLabel } from "./items/phone-label";
 export { saveFile, setHostSaveFile } from "./items/save-file";
+export { isLocalServer } from "./local-server";
 export * from "./outside";
 export { FormerMemberPage } from "./pages/former-member-page";
 export {

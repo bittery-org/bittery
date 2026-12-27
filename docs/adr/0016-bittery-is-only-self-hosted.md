@@ -6,9 +6,15 @@ person may do depends only on their Role and membership. Limits exist to protect
 sell more of it.
 
 The first person who signs up on a new Server becomes its administrator. Everybody else needs an
-Invitation; there is no other way to get an Account. A client therefore never has a Server to suggest:
-Web uses the Server it was loaded from, and Desktop, the Extension and the native apps ask for the
+Invitation. Web uses the Server it was loaded from. The Extension and the native apps ask for the
 address first and remember it.
+
+Desktop offers "On this computer" or the address of an existing Server. With "On this computer"
+Desktop starts the same Server with its own PostgreSQL and data folder (ADR 0020). Signup uses
+the person's email address as on any Server. No mail has to be sent. Only Desktop can reach this
+Server. It stays up when the Vaults lock or the window closes to the menu bar or tray, and ends
+when Desktop quits. Where the desktop has no tray, closing the last window quits the app.
+Connecting to an existing Server needs no local Server.
 
 **Consequences.** Code does not ask what kind of Server it runs on, and it keeps no switch for a
 hosted service that might return. Offering one again means deciding anew how signup, limits and

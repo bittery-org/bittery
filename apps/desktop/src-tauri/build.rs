@@ -1,4 +1,15 @@
 fn main() {
+    // The menu is available before the page loads. Include just its two labels.
+    for locale in ["en", "de"] {
+        let path = format!("../../../packages/i18n/messages/{locale}.json");
+        println!("cargo:rerun-if-changed={path}");
+        let messages = std::fs::read(path).expect("read app messages");
+        let messages: serde_json::Value = serde_json::from_slice(&messages).expect("app messages");
+        for key in ["desktop_tray_show", "desktop_tray_quit"] {
+            let label = messages[key].as_str().expect("tray label");
+            println!("cargo:rustc-env={key}_{locale}={label}");
+        }
+    }
     println!("cargo:rerun-if-changed=src/native_host.rs");
     let runtime = tauri_build::InlinedPlugin::new()
         .commands(&[
@@ -21,8 +32,11 @@ fn main() {
         "connect_browsers",
         "copy_to_clipboard",
         "has_key",
+        "abandon_local_setup",
+        "resume_local_server",
         "restart",
         "save_file",
+        "start_local_server",
         "take_server_link",
         "tell_browsers",
     ]);

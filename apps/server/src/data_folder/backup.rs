@@ -56,8 +56,8 @@ fn newest_migration() -> i64 {
     versions.max().expect("there are migrations")
 }
 
-fn has_files() -> bool {
-    !is_set("BITTERY_STORAGE_ENDPOINT")
+fn has_files(folder: &DataFolder) -> bool {
+    folder.is_desktop() || !is_set("BITTERY_STORAGE_ENDPOINT")
 }
 
 impl DataFolder {
@@ -206,7 +206,7 @@ async fn gather(folder: &DataFolder, release: &str, database: i64) -> Result<Pat
             if folder.secrets().exists() {
                 fs::copy(folder.secrets(), parts.join(SECRETS))?;
             }
-            let has_files = has_files();
+            let has_files = has_files(&folder);
             if has_files {
                 link_all(&folder.files(), &parts.join(FILES))?;
             }
@@ -391,7 +391,7 @@ pub(crate) fn prepare(
         }
         let about = look_through(&parts)?;
         if is_for_running {
-            assert_fits(&about, has_files())?;
+            assert_fits(&about, has_files(folder))?;
         }
         let id = format!("{:032x}", rand::random::<u128>());
         fs::write(parts.join(ID), id)?;
@@ -487,7 +487,12 @@ fn sync_everything(folder: &Path) -> io::Result<()> {
         if entry.file_type()?.is_dir() {
             sync_everything(&entry.path())?;
         } else {
-            File::open(entry.path())?.sync_all()?;
+            // FlushFileBuffers on Windows also needs the right to write.
+            File::options()
+                .read(true)
+                .write(cfg!(windows))
+                .open(entry.path())?
+                .sync_all()?;
         }
     }
     sync_folder(folder)
@@ -511,7 +516,7 @@ pub(crate) async fn take_over(folder: &DataFolder) -> Result<(), Failure> {
         return Ok(());
     }
     let about = read_about(&parts)?;
-    assert_fits(&about, has_files())?;
+    assert_fits(&about, has_files(folder))?;
     let id = fs::read_to_string(parts.join(ID))?;
     if restored_last(folder).await?.as_deref() != Some(&*id) {
         info!("Restoring a backup");
@@ -595,7 +600,8 @@ async fn restored_last(folder: &DataFolder) -> Result<Option<String>, Failure> {
 async fn restore_database(folder: &DataFolder, parts: &Path, id: &str) -> io::Result<()> {
     tool("psql", folder)
         .args(["--no-psqlrc", "--quiet", "--single-transaction"])
-        .args(["--set", "ON_ERROR_STOP=1", "--output", "/dev/null"])
+        .args(["--set", "ON_ERROR_STOP=1"])
+        .stdout(std::process::Stdio::null())
         .arg("--command")
         .arg(format!("SELECT pg_advisory_xact_lock({RESTORING})"))
         .args(["--command", "SET client_min_messages = warning"])

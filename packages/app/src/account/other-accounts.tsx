@@ -6,6 +6,7 @@ import { useI18n } from "@bittery/i18n/react";
 import { Avatar, MenuItem, MenuLabel } from "@bittery/ui";
 import { IconLock, IconPlus } from "@bittery/ui/icons";
 import { useQueryClient } from "@tanstack/react-query";
+import { serverLabel } from "../local-server";
 
 type Account = ReturnType<typeof useRuntimeSession>["accounts"][number];
 
@@ -18,7 +19,7 @@ export function labelOf(account: Account, all: readonly Account[]): string {
 			other.displayIdentity?.email === email,
 	);
 	const serverUrl = account.displayIdentity?.serverUrl;
-	return hasTwin && serverUrl ? `${email}, ${new URL(serverUrl).host}` : email;
+	return hasTwin && serverUrl ? `${email}, ${serverLabel(serverUrl)}` : email;
 }
 
 /** In a menu: whoever else has an Account on this Device, and the way to one more. */

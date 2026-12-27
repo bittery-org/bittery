@@ -9,6 +9,8 @@ use sha2::Sha256;
 use url::Url;
 
 pub(crate) const DOOR_HEADER: &str = "Bittery-Door";
+/// A Server inside Desktop. This origin has no listener that another client could reach.
+pub const LOCAL_ORIGIN: &str = "http://127.0.0.1:0";
 /// The page of Web that takes the secret.
 const PAGE: &str = "/open";
 /// The Server has the same three, see `domains/door` there.

@@ -37,7 +37,7 @@ const PROGRAMS = {
 	web: { texts: [GPL, ...FONTS, WASM], npm: "web" },
 	extension: { texts: [GPL, ...FONTS, WASM], npm: "extension" },
 	desktop: {
-		texts: [GPL, ...FONTS],
+		texts: [GPL, ["Bittery Server", "apps/server/LICENSE"], ...FONTS],
 		cargo: "apps/desktop/src-tauri",
 		npm: "desktop",
 		also: [WEBSITES],

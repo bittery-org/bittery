@@ -176,6 +176,20 @@ impl Config {
         Self::with_folder(|name| std::env::var(name).ok(), folder, secrets)
     }
 
+    /// Desktop calls the router directly. A Server that happens to be configured in the
+    /// environment must never supply its database, bucket, secrets, mail or development options.
+    pub(crate) fn desktop(folder: &DataFolder, secrets: &Secrets) -> Result<Self, ConfigError> {
+        Self::with_folder(
+            |name| match name {
+                "WEB_APP_URL" => Some("http://127.0.0.1:0".into()),
+                "HOST" => Some("127.0.0.1".into()),
+                _ => None,
+            },
+            folder,
+            secrets,
+        )
+    }
+
     fn with_folder(
         lookup: impl Fn(&str) -> Option<String>,
         folder: &DataFolder,

@@ -25,6 +25,8 @@ import {
 } from "@bittery/ui/icons";
 import { useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
+import { isLocalServer } from "../local-server";
+import { usePlatform } from "../platform";
 import { LinksView } from "../sharing/links-view";
 import { ShareView } from "../sharing/share-view";
 import { peopleCount } from "../vaults/people";
@@ -138,6 +140,7 @@ function Tools({ item }: { item: Item }) {
 	const { m } = useI18n();
 	const actions = useItemActions();
 	const canWrite = actions.canWrite(item);
+	const local = isLocalServer(usePlatform().serverUrl);
 	const wordButton = "px-2 phone:size-tap phone:px-0 phone:[&>span]:sr-only";
 	return (
 		<>
@@ -149,16 +152,18 @@ function Tools({ item }: { item: Item }) {
 			>
 				<IconStar />
 			</IconButton>
-			<Button
-				variant="quiet"
-				onClick={() => actions.show("share", item)}
-				data-opens="share"
-				data-testid="item-share-button"
-				className={wordButton}
-			>
-				<IconShare />
-				<span>{m.item_share()}</span>
-			</Button>
+			{!local && (
+				<Button
+					variant="quiet"
+					onClick={() => actions.show("share", item)}
+					data-opens="share"
+					data-testid="item-share-button"
+					className={wordButton}
+				>
+					<IconShare />
+					<span>{m.item_share()}</span>
+				</Button>
+			)}
 			{canWrite && (
 				<Button
 					variant="quiet"
