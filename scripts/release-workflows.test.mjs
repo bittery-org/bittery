@@ -25,16 +25,43 @@ test("the browser tests run for releases, every week and by hand, and a red one 
 	const isAsked =
 		"github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/v'))";
 	const inOneLine = (text) => text.replaceAll(/\s+/g, " ");
-	for (const suite of ["web-e2e", "extension-e2e"]) {
-		const run = inOneLine(job("ci", `${suite}-run`));
-		assert.ok(run.includes(`if: >- ${isAsked} needs:`), suite);
-		const result = inOneLine(job("ci", suite));
-		assert.ok(
-			result.includes(`E2E_REQUIRED: >- \${{ ${isAsked} }} run:`),
-			suite,
+	assert.ok(inOneLine(job("ci", "e2e")).includes(`if: >- ${isAsked} needs:`));
+	assert.match(job("ci", "e2e"), /uses: \.\/\.github\/workflows\/e2e\.yml\n/);
+	const result = inOneLine(job("ci", "web-e2e"));
+	assert.ok(result.includes(`E2E_REQUIRED: >- \${{ ${isAsked} }} run:`));
+	assert.ok(result.includes("needs.e2e.result"));
+	// One that is skipped would count as green.
+	for (const suite of ["web-e2e-run", "extension-e2e-run"])
+		assert.doesNotMatch(job("e2e", suite), /^ {4}if:/m, suite);
+});
+
+test("only main fills the large caches, so that they do not push each other out", () => {
+	const actions = [
+		...readdirSync(workflows).map((name) => `workflows/${name}`),
+		"actions/wasm/action.yml",
+	];
+	for (const name of actions) {
+		const [, ...caches] = read(`../.github/${name}`).split(
+			"uses: Swatinem/rust-cache@",
 		);
-		assert.ok(result.includes(`needs.${suite}-run.result`), suite);
+		for (const cache of caches)
+			assert.match(
+				cache.split(/^\s*- /m)[0],
+				/save-if: (false|\$\{\{ (env\.IS_MAIN|github\.ref == 'refs\/heads\/main') \}\})\n/,
+				name,
+			);
 	}
+	assert.match(
+		read("../.github/workflows/ci.yml"),
+		/^ {2}IS_MAIN: \$\{\{ github\.ref == 'refs\/heads\/main' \}\}$/m,
+	);
+});
+
+test("a release builds the WASM once, and the desktop app does without it", () => {
+	const release = read("../.github/workflows/release.yml");
+	assert.equal(release.match(/build:crypto-wasm|build-wasm\.sh/g).length, 1);
+	assert.match(job("release", "build-wasm"), /pnpm run build:crypto-wasm/);
+	assert.doesNotMatch(job("release", "build-desktop"), /wasm/i);
 });
 
 test("nothing is tagged before CI is green, and nothing is published before everything is built", () => {
@@ -112,7 +139,10 @@ test("a release has every file that the website links to", () => {
 
 test("a release takes nothing out of a cache, and each job says what it may do", () => {
 	const release = read("../.github/workflows/release.yml");
-	assert.doesNotMatch(release, /rust-cache|cache-from|sccache|cache: pnpm/);
+	assert.doesNotMatch(
+		release,
+		/rust-cache|cache-from|sccache|cache: pnpm|actions\/(cache|wasm)/,
+	);
 	assert.match(release, /^permissions:\n {2}contents: read$/m);
 });
 
@@ -120,14 +150,17 @@ const workflows = new URL("../.github/workflows/", import.meta.url);
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 
 test("every action is pinned to a commit and says which version that is", () => {
-	for (const name of readdirSync(workflows)) {
+	for (const name of [
+		...readdirSync(workflows),
+		"../actions/wasm/action.yml",
+	]) {
 		const uses = read(`../.github/workflows/${name}`).matchAll(
 			/^\s*(?:- )?uses: (.+)$/gm,
 		);
 		for (const [, action] of uses)
 			assert.match(
 				action,
-				/^(\S+@[0-9a-f]{40} # v\S+|docker:\/\/\S+@sha256:[0-9a-f]{64})$/,
+				/^(\.\/\.github\/\S+|\S+@[0-9a-f]{40} # v\S+|docker:\/\/\S+@sha256:[0-9a-f]{64})$/,
 				name,
 			);
 	}

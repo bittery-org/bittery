@@ -1,0 +1,68 @@
+name: WASM of the Runtime
+description: >-
+  Puts packages/crypto/wasm/generated in place, out of the cache if these sources have been built and tested before.
+  Use it right after the checkout, because what a build leaves behind would change the key.
+
+inputs:
+  build:
+    description: Whether to build it if the cache does not have it
+    default: "true"
+
+outputs:
+  is-cached:
+    description: Whether it came out of the cache
+    value: ${{ steps.made.outputs.cache-hit == 'true' }}
+
+runs:
+  using: composite
+  steps:
+    # Everything that the build, its lint and its tests read. The release builds its own and takes nothing from here.
+    - id: made
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: packages/crypto/wasm/generated
+        key: >-
+          wasm-${{ hashFiles('packages/client-runtime/**', 'packages/crypto/core/**', 'packages/crypto/kdf-policy.json',
+          'packages/crypto/wasm/package.json', 'scripts/licenses.mjs', 'rust-toolchain.toml', '.cargo/config.toml',
+          '.github/actions/wasm/action.yml') }}
+
+    - id: build
+      if: inputs.build == 'true' && steps.made.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        rustup toolchain install
+        echo "is-needed=true" >> "$GITHUB_OUTPUT"
+
+    - if: steps.build.outputs.is-needed
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        workspaces: packages/client-runtime
+        shared-key: wasm
+        save-if: ${{ github.ref == 'refs/heads/main' }}
+
+    # The version is the one in package.json.
+    - if: steps.build.outputs.is-needed
+      uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+    - if: steps.build.outputs.is-needed
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: 26
+        cache: pnpm
+
+    - name: Lint, build and test the WASM
+      if: steps.build.outputs.is-needed
+      shell: bash
+      run: |
+        pnpm install --frozen-lockfile
+        cargo clippy --locked --manifest-path packages/client-runtime/Cargo.toml \
+          --package bittery-client-bindings --lib --target wasm32-unknown-unknown -- -D warnings
+        packages/crypto/core/build-wasm.sh
+        node --test packages/client-runtime/scripts/combined-web-bindings.test.mjs
+
+    # Small, so each branch may keep its own.
+    - if: steps.build.outputs.is-needed
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: packages/crypto/wasm/generated
+        key: ${{ steps.made.outputs.cache-primary-key }}

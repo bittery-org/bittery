@@ -15,13 +15,17 @@ concurrency:
   # `github.event_name` is part of the group so the weekly sweep on main cannot
   # cancel a real push build of the same ref.
   group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+  # A run of main fills the caches, so the next one waits for it.
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 permissions:
   contents: read
 
 env:
   PNPM_VERSION: "12.29.0"
+  # Only main fills the large caches, and every branch reads them. There is room for 10 GB, and when each pull
+  # request kept its own, they pushed out the ones that everybody needs.
+  IS_MAIN: ${{ github.ref == 'refs/heads/main' }}
   CARGO_DENY_VERSION: "0.22.3"
   CARGO_DENY_SHA256: "f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c"
 
@@ -64,6 +68,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: packages/crypto/core
+          save-if: ${{ env.IS_MAIN }}
 
       - name: Crypto fmt
         run: cargo fmt --all --check --manifest-path packages/crypto/core/Cargo.toml
@@ -93,6 +98,7 @@ jobs:
           workspaces: |
             packages/client-runtime
             packages/crypto/core
+          save-if: ${{ env.IS_MAIN }}
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
@@ -112,77 +118,22 @@ jobs:
           pnpm --filter @bittery/client-runtime test:generator
           pnpm --filter @bittery/client-runtime check:contracts
 
-  # Only every week and by hand, and not for a release. On a busy computer with four processors it came close to
-  # its time limit and once beyond. Once it has been green here for a while, it belongs to every pull request.
-  client-runtime-chromium:
-    if: >-
-      github.event_name == 'schedule' ||
-      (github.event_name == 'workflow_dispatch' && !startsWith(github.ref_name, 'release/v'))
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - run: rustup toolchain install
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: packages/client-runtime
-          key: chromium
-
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          version: ${{ env.PNPM_VERSION }}
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 26
-          cache: pnpm
-
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.5
-
-      - run: pnpm install --frozen-lockfile
-
-      - name: Runtime in Chromium
-        run: |
-          pnpm --filter @bittery/client-runtime exec playwright install --with-deps chromium
-          pnpm --filter @bittery/client-runtime test:chromium
-
   crypto-bindings:
     name: crypto-bindings-wasm
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - run: rustup toolchain install
+      - uses: ./.github/actions/wasm
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          workspaces: packages/client-runtime
-          key: bindings-wasm
+          bun-version: 1.4.5
 
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          version: ${{ env.PNPM_VERSION }}
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 26
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
-
-      - name: Lint WASM binding
-        run: >-
-          cargo clippy --locked --manifest-path packages/client-runtime/Cargo.toml
-          --package bittery-client-bindings --lib --target wasm32-unknown-unknown -- -D warnings
-
-      - name: Build crypto WASM
-        run: packages/crypto/core/build-wasm.sh
-
-      - name: Test the Runtime in the WASM
-        run: node --test packages/client-runtime/scripts/combined-web-bindings.test.mjs
+      # The only test of a package that needs the WASM. So js-tests does not wait for it.
+      - name: Load the WASM
+        working-directory: packages/crypto/wasm
+        run: bun test runtime.test.ts
 
       # The wasm-bindgen output above is committed (only the .wasm binary is
       # gitignored), so a source change that regenerates it differently than what's
@@ -197,12 +148,6 @@ jobs:
             echo "::error::Generated bindings under $bindings are out of date. Re-run \`pnpm run build:crypto-wasm\` locally and commit the updated files."
             exit 1
           fi
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: crypto-wasm
-          path: packages/crypto/wasm
-          if-no-files-found: error
 
   desktop-rust:
     if: github.event_name != 'schedule'
@@ -228,6 +173,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: apps/desktop/src-tauri
+          save-if: ${{ env.IS_MAIN }}
 
       - name: Desktop fmt
         run: cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml --check
@@ -281,6 +227,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: apps/desktop/src-tauri
+          save-if: ${{ env.IS_MAIN }}
 
       - name: Desktop check (Windows)
         run: cargo check --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets
@@ -345,6 +292,7 @@ jobs:
           distribution: temurin
           java-version: 17
           cache: gradle
+          cache-read-only: ${{ env.IS_MAIN != 'true' }}
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
@@ -366,6 +314,7 @@ jobs:
             packages/client-runtime
             apps/server
           key: android
+          save-if: ${{ env.IS_MAIN }}
 
       - run: cargo install cargo-ndk --version "$CARGO_NDK_VERSION" --locked
 
@@ -434,10 +383,11 @@ jobs:
         with:
           version: ${{ env.PNPM_VERSION }}
 
+      # No cache: here it takes longer to unpack the packages than to load them again.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
-          cache: pnpm
+          package-manager-cache: false
 
       - run: pnpm install --frozen-lockfile
 
@@ -447,6 +397,7 @@ jobs:
         with:
           workspaces: packages/client-runtime
           key: ios
+          save-if: ${{ env.IS_MAIN }}
 
       - name: Core, texts, colours and signs
         run: apps/ios/prepare.sh
@@ -463,17 +414,11 @@ jobs:
 
   js-static:
     if: github.event_name != 'schedule'
-    needs: crypto-bindings
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: crypto-wasm
-          path: packages/crypto/wasm
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
@@ -572,15 +517,9 @@ jobs:
 
   js-types:
     if: github.event_name != 'schedule'
-    needs: crypto-bindings
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: crypto-wasm
-          path: packages/crypto/wasm
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
@@ -611,15 +550,9 @@ jobs:
 
   js-tests:
     if: github.event_name != 'schedule'
-    needs: crypto-bindings
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: crypto-wasm
-          path: packages/crypto/wasm
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
@@ -647,6 +580,7 @@ jobs:
       # with tests cannot silently go unrun. The Rust packages are excluded
       # because they have dedicated jobs (server, crypto) - this runner has no
       # Rust toolchain, and their `test` scripts all shell out to `cargo test`.
+      # crypto-bindings has the WASM and tests its package.
       - name: Package tests
         shell: bash
         run: |
@@ -654,7 +588,8 @@ jobs:
           start="$(date +%s)"
           pnpm exec turbo run test --continue \
             --filter='!server' \
-            --filter='!@bittery/crypto-core'
+            --filter='!@bittery/crypto-core' \
+            --filter='!@bittery/crypto-wasm'
           elapsed="$(( $(date +%s) - start ))"
           echo "package tests: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
 
@@ -697,6 +632,9 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: apps/server
+          # e2e.yml reads it too.
+          shared-key: server
+          save-if: ${{ env.IS_MAIN }}
 
       - name: Server fmt
         run: cargo fmt --check --manifest-path apps/server/Cargo.toml
@@ -760,308 +698,24 @@ jobs:
         if: always()
         run: sccache --show-stats
 
-  # The Playwright suite is the only check that drives the real client crypto
-  # against a real server through a browser, and no workflow ever referenced it,
-  # which is exactly why it rotted. It builds `bittery-server` and `migrate`
-  # from source (apps/web/tests/e2e-launch.mjs), so it carries the server job's
-  # Rust toolchain and cache alongside the JS toolchain.
-  #
-  # Takes the crypto WASM artifact from crypto-bindings like js-static / js-types / js-tests:
-  # the web app does not resolve without it, and rebuilding it here would mean a
-  # another copy of the same build for no gain.
-  web-e2e-run:
-    name: web-e2e-run (${{ matrix.name }})
+  # The tests in a real browser build the Server from source, which is not what an ordinary pull request should wait
+  # for. On a branch start them alone, with `gh workflow run e2e.yml`.
+  e2e:
     if: >-
       github.event_name == 'schedule' ||
       github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/v'))
     needs: crypto-bindings
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: 1/2
-            shard: --shard=1/2
-            artifact: 1-of-2
-          - name: 2/2
-            shard: --shard=2/2
-            artifact: 2-of-2
-    runs-on: ubuntu-latest
-    # A cache-cold debug build of the server is many minutes before a single
-    # spec runs, and CI runs 2 workers with 2 retries, so a bad-luck run can be
-    # several times the median. A false timeout costs more than a slow job.
-    timeout-minutes: 60
-    services:
-      postgres:
-        image: postgres:18-alpine
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: password
-          POSTGRES_DB: postgres
-        ports:
-          # 5436, not the 5432 the server job uses:
-          # apps/web/tests/fixtures/e2e-database.ts holds the only copy of this
-          # URL and points at the port apps/server/docker-compose.yml publishes
-          # locally. Publishing the same port here keeps that single copy true in
-          # both places.
-          - 5436:5432
-        options: >-
-          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-    env:
-      RUSTC_WRAPPER: sccache
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+    uses: ./.github/workflows/e2e.yml
 
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: crypto-wasm
-          path: packages/crypto/wasm
-
-      - run: rustup toolchain install
-
-      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: apps/server
-          key: e2e-${{ matrix.artifact }}
-
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          version: ${{ env.PNPM_VERSION }}
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 26
-          cache: pnpm
-
-      - name: Install dependencies
-        shell: bash
-        run: |
-          set -euo pipefail
-          start="$(date +%s)"
-          pnpm install --frozen-lockfile
-          elapsed="$(( $(date +%s) - start ))"
-          echo "pnpm install: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
-
-      # e2e-launch.mjs builds these on demand, but it does so inside Playwright's
-      # webServer timeout and with both API servers contending for the same cargo
-      # target lock. Building once, up front, keeps a cold build in its own step.
-      - name: Build server binaries
-        shell: bash
-        run: |
-          set -euo pipefail
-          start="$(date +%s)"
-          cargo build --locked --manifest-path apps/server/Cargo.toml --bin bittery-server --bin migrate
-          elapsed="$(( $(date +%s) - start ))"
-          echo "e2e server build: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
-
-      # tests/fixtures/e2e-database.ts drives psql over the same DATABASE_URL the
-      # servers use (locally it falls back to `docker exec bittery-postgres`,
-      # which no runner has). The runner image ships psql today, but not by
-      # contract, so install it when it is absent.
-      - name: Ensure psql
-        shell: bash
-        run: |
-          set -euo pipefail
-          if ! command -v psql >/dev/null; then
-            sudo apt-get update
-            sudo apt-get install -y --no-install-recommends postgresql-client
-          fi
-          psql --version
-
-      # `playwright` is a dependency of `web` only, so it is not on the root bin
-      # path.
-      - name: Install Chromium
-        shell: bash
-        run: |
-          set -euo pipefail
-          start="$(date +%s)"
-          pnpm --filter web exec playwright install --with-deps chromium
-          elapsed="$(( $(date +%s) - start ))"
-          echo "playwright install: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
-
-      # Chromium runs with --disable-dev-shm-usage, so its shared-memory segments
-      # land in TMPDIR; a RAM-backed one filled at 2 workers locally and killed
-      # renderers. playwright.config.ts points TMPDIR at the workspace disk, so
-      # this only has to confirm the runner matches what `workers` assumes.
-      - name: Runner capacity
-        shell: bash
-        run: |
-          set -euo pipefail
-          {
-            echo "### Runner capacity"
-            echo '```'
-            echo "nproc: $(nproc)"
-            df -hT /tmp /dev/shm "$GITHUB_WORKSPACE"
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Web E2E tests
-        shell: bash
-        env:
-          E2E_SERVER_BINARIES_READY: "1"
-        run: |
-          set -euo pipefail
-          start="$(date +%s)"
-          pnpm --filter web exec playwright test \
-            ${{ matrix.shard }} \
-            --reporter=blob
-          elapsed="$(( $(date +%s) - start ))"
-          echo "web E2E (${{ matrix.name }}): ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: playwright-blob-${{ matrix.artifact }}
-          path: apps/web/blob-report/
-          retention-days: 7
-          if-no-files-found: error
-
-      - name: sccache stats
-        if: always()
-        run: sccache --show-stats
-
-  # Report aggregation stays separate so the required `web-e2e` check remains
-  # stable as the shard implementation changes.
-  # 531 LOC of Playwright covering the "not saved while locked" invariant was
-  # wired to no workflow at all, which is worse than having no suite: it looked
-  # covered and never ran. Gated exactly like web-e2e-run - schedule, manual
-  # dispatch, and release/v* PRs - because it builds the server from source and
-  # boots two dev servers, which is not ordinary-PR cost.
-  #
-  # Single job, no sharding: the cases use one browser with one Account, one after the other.
-  extension-e2e-run:
-    if: >-
-      github.event_name == 'schedule' ||
-      github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/v'))
-    needs: crypto-bindings
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    services:
-      postgres:
-        image: postgres:18-alpine
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: password
-          POSTGRES_DB: postgres
-        ports:
-          # 5436, matching web-e2e-run and apps/server/docker-compose.yml.
-          - 5436:5432
-        options: >-
-          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-    env:
-      RUSTC_WRAPPER: sccache
-      E2E_SERVER_BINARIES_READY: "1"
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: crypto-wasm
-          path: packages/crypto/wasm
-
-      - run: rustup toolchain install
-
-      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
-
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: apps/server
-          key: extension-e2e
-
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          version: ${{ env.PNPM_VERSION }}
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 26
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
-
-      - name: Build server binaries
-        run: cargo build --locked --manifest-path apps/server/Cargo.toml --bin bittery-server --bin migrate
-
-      - name: Install what the desktop app is built with
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libwebkit2gtk-4.1-dev \
-            build-essential \
-            libxdo-dev \
-            libssl-dev \
-            libayatana-appindicator3-dev \
-            librsvg2-dev
-
-      - name: Install Chromium
-        run: pnpm --filter extension exec playwright install --with-deps chromium
-
-      - name: Extension E2E tests
-        shell: bash
-        run: |
-          set -euo pipefail
-          start="$(date +%s)"
-          pnpm --filter extension run test:e2e
-          pnpm --filter extension run test:e2e:desktop
-          elapsed="$(( $(date +%s) - start ))"
-          echo "extension e2e: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
-
-  web-e2e-report:
-    if: always() && needs.web-e2e-run.result != 'skipped' && needs.web-e2e-run.result != 'cancelled'
-    needs: web-e2e-run
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          version: ${{ env.PNPM_VERSION }}
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 26
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
-
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: playwright-blob-*
-          path: blob-report
-          merge-multiple: true
-
-      - name: Merge Playwright reports
-        run: pnpm --filter web test:e2e:merge-reports -- "$GITHUB_WORKSPACE/blob-report"
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: playwright-report
-          path: apps/web/playwright-report/
-          retention-days: 7
-          if-no-files-found: error
-
-  # Stable branch-protection context: matrix leg names may change as the suite
-  # grows, while this check remains exactly `web-e2e`.
+  # Branch protection asks for this name on every pull request, and `e2e` is skipped on most of them. It stands for
+  # the web app and the Extension.
   web-e2e:
     if: always()
-    needs:
-      - web-e2e-run
-      - web-e2e-report
+    needs: e2e
     runs-on: ubuntu-latest
     steps:
-      - name: Check Web E2E suite
+      - name: Check the browser tests
         shell: bash
         env:
           E2E_REQUIRED: >-
@@ -1071,44 +725,12 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$E2E_REQUIRED" != "true" ]; then
-            echo "Web E2E is required only for releases, scheduled runs, and manual verification."
+            echo "The browser tests are required only for releases, scheduled runs, and manual verification."
             exit 0
           fi
-          run_result="${{ needs.web-e2e-run.result }}"
-          report_result="${{ needs.web-e2e-report.result }}"
-          if [ "$run_result" != "success" ] || [ "$report_result" != "success" ]; then
-            echo "web-e2e-run: $run_result"
-            echo "web-e2e-report: $report_result"
-            exit 1
-          fi
-
-  # Mirrors the web-e2e gate: a job skipped by its own `if` reports "skipped",
-  # which branch protection reads as passing, so the stable required check has to
-  # be this aggregate rather than extension-e2e-run itself.
-  extension-e2e:
-    if: always()
-    needs:
-      - extension-e2e-run
-    runs-on: ubuntu-latest
-    steps:
-      - name: Check extension E2E suite
-        shell: bash
-        env:
-          E2E_REQUIRED: >-
-            ${{ github.event_name == 'schedule' ||
-            github.event_name == 'workflow_dispatch' ||
-            (github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/v')) }}
-        run: |
-          set -euo pipefail
-          if [ "$E2E_REQUIRED" != "true" ]; then
-            echo "Extension E2E is required only for releases, scheduled runs, and manual verification."
-            exit 0
-          fi
-          run_result="${{ needs.extension-e2e-run.result }}"
-          if [ "$run_result" != "success" ]; then
-            echo "extension-e2e-run: $run_result"
-            exit 1
-          fi
+          result="${{ needs.e2e.result }}"
+          echo "e2e: $result"
+          [ "$result" = "success" ]
 
   # The images as a release builds them. What can break them lies partly outside the repository, such as the
   # packages of Debian, so this also runs every week.
@@ -1124,6 +746,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # Without it the image builds its own, and nobody has to wait for crypto-bindings.
+      - id: wasm
+        if: matrix.name == 'web'
+        uses: ./.github/actions/wasm
+        with:
+          build: false
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
@@ -1135,10 +764,12 @@ jobs:
         with:
           context: .
           file: apps/${{ matrix.name }}/Dockerfile
+          build-contexts: ${{ steps.wasm.outputs.is-cached == 'true' && 'wasm=./packages/crypto/wasm/generated' || '' }}
           tags: ghcr.io/bittery-org/bittery-${{ matrix.name }}:0.0.0
           outputs: type=docker,dest=${{ runner.temp }}/${{ matrix.name }}.tar
           cache-from: type=gha,scope=${{ matrix.name }}-${{ runner.arch }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.name }}-${{ runner.arch }}
+          # To write it takes more than a minute.
+          cache-to: ${{ env.IS_MAIN == 'true' && format('type=gha,mode=max,scope={0}-{1}', matrix.name, runner.arch) || '' }}
 
       - name: Report timing
         if: always()

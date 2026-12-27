@@ -32,6 +32,8 @@ hosts.
 - Android, in `apps/android`: `./gradlew -Pabis=arm64-v8a :app:testDebugUnitTest :app:lintDebug`. iOS:
   `apps/ios/prepare.sh` before the first build and after a change of Core, then the scheme `Bittery` in
   Xcode. `.github/workflows/ci.yml` has both in full.
+- All browser tests for a pushed branch: `gh workflow run e2e.yml --ref <branch>`. Not `ci.yml`, which would
+  repeat everything that the pull request checks.
 - Format: `pnpm exec biome check --write <files>`.
 - Before a ticket is done: `pnpm check:ci`, and `pnpm check:ci:rust` if Rust changed.
 

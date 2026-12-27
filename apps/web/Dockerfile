@@ -27,6 +27,10 @@ RUN pnpm install --frozen-lockfile --ignore-scripts --filter @bittery/crypto-was
 
 RUN CI=true packages/crypto/core/build-wasm.sh
 
+# Who has built it already passes the folder on: --build-context wasm=packages/crypto/wasm/generated
+FROM scratch AS wasm
+COPY --from=wasm-builder /build/packages/crypto/wasm/generated /
+
 # ============================================================
 # Stage 2: JS builder — install deps and build Vite SPA
 # ============================================================
@@ -43,7 +47,7 @@ RUN mkdir -p packages/crypto/core && echo '{"name":"@bittery/crypto-core","versi
 RUN pnpm install --frozen-lockfile --ignore-scripts
 
 # Copy WASM build output from stage 1 (overwrites stub)
-COPY --from=wasm-builder /build/packages/crypto/wasm packages/crypto/wasm
+COPY --from=wasm / packages/crypto/wasm/generated
 
 # Fail fast if translation keys drift across locales.
 RUN pnpm run i18n:check
