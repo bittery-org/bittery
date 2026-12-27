@@ -17,14 +17,15 @@ runs:
   using: composite
   steps:
     # Everything that the build, its lint and its tests read. The release builds its own and takes nothing from here.
+    # The tools have exact versions in package.json, and only pnpm-workspace.yaml could override them.
     - id: made
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: packages/crypto/wasm/generated
         key: >-
           wasm-${{ hashFiles('packages/client-runtime/**', 'packages/crypto/core/**', 'packages/crypto/kdf-policy.json',
-          'packages/crypto/wasm/package.json', 'scripts/licenses.mjs', 'rust-toolchain.toml', '.cargo/config.toml',
-          '.github/actions/wasm/action.yml') }}
+          'packages/crypto/wasm/package.json', 'pnpm-workspace.yaml', 'scripts/licenses.mjs', 'rust-toolchain.toml',
+          '.cargo/config.toml', '.github/actions/wasm/action.yml') }}
 
     - id: build
       if: inputs.build == 'true' && steps.made.outputs.cache-hit != 'true'
