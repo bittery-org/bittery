@@ -26,8 +26,8 @@ env:
   # Only main fills the large caches, and every branch reads them. There is room for 10 GB, and when each pull
   # request kept its own, they pushed out the ones that everybody needs.
   IS_MAIN: ${{ github.ref == 'refs/heads/main' }}
-  CARGO_DENY_VERSION: "0.22.3"
-  CARGO_DENY_SHA256: "f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c"
+  # Nothing that begins with CARGO or RUST belongs here: it would be part of the key of every Rust cache, and
+  # e2e.yml would look for another one.
 
 jobs:
   migrations:
@@ -173,6 +173,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: apps/desktop/src-tauri
+          # e2e.yml reads it too.
+          shared-key: desktop-rust
           save-if: ${{ env.IS_MAIN }}
 
       - name: Desktop fmt
@@ -255,7 +257,7 @@ jobs:
           esac
           if git diff --quiet "$before...HEAD" -- \
             apps/android apps/extension/tests/lib/login-fields.json packages/client-runtime packages/crypto/core \
-            packages/i18n/messages packages/ui/src packages/ui/package.json \
+            packages/crypto/kdf-policy.json packages/i18n/messages packages/ui/src packages/ui/package.json \
             scripts/generate-mobile-resources.mjs scripts/check-android-page-size.mjs \
             .cargo rust-toolchain.toml .github/workflows/ci.yml
           then
@@ -267,6 +269,10 @@ jobs:
   android:
     needs: android-changes
     if: needs.android-changes.outputs.found == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [tests, release]
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -282,8 +288,6 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
-    env:
-      CARGO_NDK_VERSION: "4.1.2"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -310,34 +314,58 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: |
-            packages/client-runtime
-            apps/server
-          key: android
+          workspaces: packages/client-runtime
+          key: ${{ matrix.part }}
           save-if: ${{ env.IS_MAIN }}
 
-      - run: cargo install cargo-ndk --version "$CARGO_NDK_VERSION" --locked
+      # The Server for the tests comes out of the cache of the job `server`. Its key says that it uses sccache.
+      - if: matrix.part == 'tests'
+        uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+
+      - if: matrix.part == 'tests'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        env:
+          RUSTC_WRAPPER: sccache
+        with:
+          workspaces: apps/server
+          shared-key: server
+          save-if: false
+
+      - if: matrix.part == 'release'
+        run: cargo install cargo-ndk --version 4.1.2 --locked
 
       # Gradle fetches the other parts of the SDK by itself, but not this one, because only Rust uses it.
       - name: NDK
+        if: matrix.part == 'release'
         run: |
           version="$(sed -n 's/.*ndkVersion = "\(.*\)".*/\1/p' apps/android/app/build.gradle.kts)"
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$version" > /dev/null
 
-      - name: Tests, lint and a release that nobody has signed
+      - name: Tests and lint
+        if: matrix.part == 'tests'
         working-directory: apps/android
-        run: ./gradlew -Pabis=arm64-v8a :app:testDebugUnitTest :app:lintDebug :app:assembleRelease
+        run: ./gradlew -Pabis=arm64-v8a :app:testDebugUnitTest :app:lintDebug
 
       - name: A whole Account with a real Server
+        if: matrix.part == 'tests'
         run: apps/android/scripts/test-with-server.sh -Pabis=arm64-v8a
 
+      # Nothing else builds the app as people get it, so main does it in full.
+      - name: A release that nobody has signed
+        if: matrix.part == 'release'
+        working-directory: apps/android
+        run: ./gradlew -Pabis=arm64-v8a ${{ env.IS_MAIN != 'true' && '-Pquick' || '' }} :app:assembleRelease
+
       - name: Other apps can start only what they should
+        if: matrix.part == 'release'
         run: node apps/android/scripts/check-exported.mjs
 
       - name: The libraries fit phones with large memory pages
+        if: matrix.part == 'release'
         run: node scripts/check-android-page-size.mjs apps/android/app/build/outputs/apk/release/*.apk
 
       - name: The app does not say where it was built
+        if: matrix.part == 'release'
         run: node apps/android/scripts/check-plain-paths.mjs apps/android/app/build/outputs/apk/release/*.apk
 
   # The same for iOS. A macOS runner is slow and scarce.
@@ -361,7 +389,7 @@ jobs:
             *) echo "found=true" >> "$GITHUB_OUTPUT"; exit 0 ;;
           esac
           if git diff --quiet "$before...HEAD" -- \
-            apps/ios packages/client-runtime packages/crypto/core \
+            apps/ios packages/client-runtime packages/crypto/core packages/crypto/kdf-policy.json \
             packages/i18n/messages packages/ui/src packages/ui/package.json \
             scripts/generate-mobile-resources.mjs scripts/generate-ios-resources.mjs \
             .cargo rust-toolchain.toml .github/workflows/ci.yml
@@ -379,6 +407,18 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # Most changes of the app leave Core as it is. The key says from what it was built, so this has to come before
+      # something is installed into these folders.
+      - id: core
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            apps/ios/Generated/Core
+            apps/ios/Generated/BitteryCore.xcframework
+          key: >-
+            ios-core-${{ hashFiles('packages/client-runtime/**', 'packages/crypto/core/**', 'packages/crypto/kdf-policy.json',
+            'apps/ios/prepare.sh', 'rust-toolchain.toml', '.cargo/config.toml') }}
+
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: ${{ env.PNPM_VERSION }}
@@ -391,16 +431,18 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      - run: rustup toolchain install && rustup target add aarch64-apple-ios-sim
+      - if: steps.core.outputs.cache-hit != 'true'
+        run: rustup toolchain install && rustup target add aarch64-apple-ios-sim
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - if: steps.core.outputs.cache-hit != 'true'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: packages/client-runtime
           key: ios
           save-if: ${{ env.IS_MAIN }}
 
       - name: Core, texts, colours and signs
-        run: apps/ios/prepare.sh
+        run: apps/ios/prepare.sh ${{ steps.core.outputs.cache-hit == 'true' && '--resources' || '' }}
 
       # On a fresh runner Xcode sometimes knows no simulator until somebody has asked for them.
       - run: xcrun simctl list devices available
@@ -411,6 +453,15 @@ jobs:
         run: >-
           xcodebuild test -project Bittery.xcodeproj -scheme Bittery
           -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath Derived -quiet
+
+      # Only here, so that nobody gets a Core out of it that the app does not work with.
+      - if: env.IS_MAIN == 'true' && steps.core.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            apps/ios/Generated/Core
+            apps/ios/Generated/BitteryCore.xcframework
+          key: ${{ steps.core.outputs.cache-primary-key }}
 
   js-static:
     if: github.event_name != 'schedule'
@@ -869,6 +920,9 @@ jobs:
   # Never silence a finding here.
   cargo-deny:
     runs-on: ubuntu-latest
+    env:
+      CARGO_DENY_VERSION: "0.22.3"
+      CARGO_DENY_SHA256: "f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

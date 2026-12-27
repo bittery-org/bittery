@@ -8,12 +8,6 @@ description = "What the Client Runtime needs from a native system: HTTP, SQLite 
 [features]
 # The bindings for the apps in Kotlin and Swift. Desktop links the crate without them.
 mobile = ["dep:uniffi", "bittery-client-core/mobile"]
-bindgen = ["mobile", "uniffi/cli"]
-
-[[bin]]
-name = "uniffi-bindgen"
-path = "src/bin/uniffi_bindgen.rs"
-required-features = ["bindgen"]
 
 [dependencies]
 async-trait.workspace = true
@@ -27,7 +21,7 @@ serde_json.workspace = true
 tempfile = "3"
 tokio = { workspace = true, features = ["fs", "io-util", "rt-multi-thread"] }
 tokio-util = { version = "0.7", features = ["io"] }
-uniffi = { version = "0.33", optional = true }
+uniffi = { workspace = true, optional = true }
 zeroize.workspace = true
 
 [dev-dependencies]

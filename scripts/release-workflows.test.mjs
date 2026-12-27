@@ -35,6 +35,41 @@ test("the browser tests run for releases, every week and by hand, and a red one 
 		assert.doesNotMatch(job("e2e", suite), /^ {4}if:/m, suite);
 });
 
+test("the parts of the browser tests are all of them", () => {
+	const web = job("e2e", "web-e2e-run");
+	const [, parts] = /^ {8}shard: \[(.+)\]$/m.exec(web);
+	const numbers = parts.split(", ").map(Number);
+	assert.deepEqual(
+		numbers,
+		numbers.map((_, index) => index + 1),
+	);
+	// Then the number of jobs is the number of parts.
+	assert.match(
+		web,
+		/--shard=\$\{\{ matrix\.shard \}\}\/\$\{\{ strategy\.job-total \}\} /,
+	);
+	const extension = job("e2e", "extension-e2e-run");
+	assert.deepEqual(
+		[...extension.matchAll(/^ {10}- tests: (.+)$/gm)].map(([, tests]) => tests),
+		["test:e2e --shard=1/2", "test:e2e --shard=2/2", "test:e2e:desktop"],
+	);
+	assert.match(
+		extension,
+		/pnpm --filter extension run \$\{\{ matrix\.tests \}\}/,
+	);
+});
+
+test("main builds the Android app as people get it, because no release does", () => {
+	const android = job("ci", "android");
+	assert.match(android, /^ {8}part: \[tests, release\]$/m);
+	assert.match(
+		android,
+		/\$\{\{ env\.IS_MAIN != 'true' && '-Pquick' \|\| '' \}\} :app:assembleRelease$/m,
+	);
+	assert.equal(android.match(/-Pquick/g).length, 1);
+	assert.doesNotMatch(read("../.github/workflows/release.yml"), /gradlew/);
+});
+
 test("only main fills the large caches, so that they do not push each other out", () => {
 	const actions = [
 		...readdirSync(workflows).map((name) => `workflows/${name}`),
@@ -51,9 +86,49 @@ test("only main fills the large caches, so that they do not push each other out"
 				name,
 			);
 	}
+	const [, ...saved] = job("ci", "ios").split("uses: actions/cache/save@");
+	assert.equal(saved.length, 1);
+	assert.match(
+		job("ci", "ios"),
+		/- if: env\.IS_MAIN == 'true' && [^\n]+\n\s+uses: actions\/cache\/save@/,
+	);
 	assert.match(
 		read("../.github/workflows/ci.yml"),
 		/^ {2}IS_MAIN: \$\{\{ github\.ref == 'refs\/heads\/main' \}\}$/m,
+	);
+});
+
+test("every workflow finds the Rust caches that ci.yml fills", () => {
+	// rust-cache takes each variable with such a name into the key.
+	const isInTheKey = /^ {2}(CARGO|CC|CFLAGS|CXX|CMAKE|RUST)\w*:/m;
+	for (const name of ["ci", "e2e"]) {
+		const [, env] = /^env:\n((?: {2}.*\n)+)/m.exec(
+			read(`../.github/workflows/${name}.yml`),
+		);
+		assert.doesNotMatch(env, isInTheKey, name);
+	}
+});
+
+test("whatever is part of Core builds the apps and the WASM again", () => {
+	const places = {
+		"the key of the WASM": read("../.github/actions/wasm/action.yml"),
+		"the key of Core for iOS": /ios-core-[^}]+/.exec(job("ci", "ios"))[0],
+		"the changes for iOS": job("ci", "ios-changes"),
+		"the changes for Android": job("ci", "android-changes"),
+	};
+	for (const [place, text] of Object.entries(places))
+		for (const part of [
+			"packages/client-runtime",
+			"packages/crypto/core",
+			"packages/crypto/kdf-policy.json",
+			"rust-toolchain.toml",
+			".cargo",
+		])
+			assert.ok(text.includes(part), `${place}: ${part}`);
+	// Not before the tests, or a Core that the app does not work with would stay there.
+	const ios = job("ci", "ios");
+	assert.ok(
+		ios.indexOf("xcodebuild test") < ios.indexOf("actions/cache/save@"),
 	);
 });
 

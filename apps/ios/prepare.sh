@@ -38,7 +38,7 @@ for target in $targets; do
 	built="target/$target/$folder/$library"
 done
 
-cargo run --quiet --package bittery-client-native --features bindgen --bin uniffi-bindgen -- \
+cargo run --quiet --package uniffi-bindgen -- \
 	generate "$built" --language swift --no-format --out-dir "$work/bindings"
 # Clang looks for this name, and the folder keeps it apart from the modules of others.
 mkdir -p "$work/headers/BitteryCoreFFI"
