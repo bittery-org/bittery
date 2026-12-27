@@ -160,8 +160,7 @@ abstract class HostCore : DefaultTask() {
 
 	@TaskAction
 	fun build() {
-		val crate = arrayOf("--package", "bittery-client-native", "--features", "bindgen")
-		cargo("rustc", *crate, "--lib", "--crate-type", "cdylib")
+		cargo("rustc", "--package", "bittery-client-native", "--features", "mobile", "--lib", "--crate-type", "cdylib")
 		val name = System.mapLibraryName("bittery_client_native")
 		val built = runtime.get().file("target/debug/$name")
 		files.copy {
@@ -169,20 +168,22 @@ abstract class HostCore : DefaultTask() {
 			into(library)
 		}
 		cargo(
-			"run", *crate, "--bin", "uniffi-bindgen", "--",
+			"run", "--package", "uniffi-bindgen", "--",
 			"generate", built.asFile.path, "--language", "kotlin", "--no-format", "--out-dir", kotlin.get().asFile.path,
 		)
 	}
 }
 
+val nativeCrates = files(
+	fileTree(repository.resolve("packages/client-runtime")) {
+		include("Cargo.*", "crates/**/*.rs", "crates/**/*.toml", "crates/**/*.dat", "crates/**/*.txt")
+	},
+	fileTree(repository.resolve("packages/crypto/core/crates")) { include("**/*.rs", "**/*.toml") },
+)
+
 val hostCore = tasks.register<HostCore>("hostCore") {
 	runtime = repository.resolve("packages/client-runtime")
-	crates.from(
-		fileTree(repository.resolve("packages/client-runtime")) {
-			include("Cargo.*", "crates/**/*.rs", "crates/**/*.toml", "crates/**/*.dat", "crates/**/*.txt")
-		},
-		fileTree(repository.resolve("packages/crypto/core/crates")) { include("**/*.rs", "**/*.toml") },
-	)
+	crates.from(nativeCrates)
 	library = layout.buildDirectory.dir("host-core")
 }
 
@@ -199,6 +200,13 @@ abstract class PhoneCore : DefaultTask() {
 
 	@get:Input
 	abstract val abis: ListProperty<String>
+
+	/**
+	 * For a check and not for people: built in much less time, and larger. The crates of others stay as they
+	 * are, so both ways take them out of the same cache.
+	 */
+	@get:Input
+	abstract val quick: Property<Boolean>
 
 	@get:Internal
 	abstract val runtime: DirectoryProperty
@@ -219,6 +227,9 @@ abstract class PhoneCore : DefaultTask() {
 			commandLine("sh", plainPaths.get())
 			standardOutput = flags
 		}
+		val quickly = listOf("bittery-client-core", "bittery-crypto-core")
+			.flatMap { listOf("--config", "profile.mobile.package.$it.codegen-units=16") } +
+			listOf("--", "-C", "lto=thin", "-C", "codegen-units=16")
 		exec.exec {
 			workingDir(runtime.get())
 			environment("ANDROID_NDK_HOME", ndk.get().asFile.path)
@@ -228,7 +239,8 @@ abstract class PhoneCore : DefaultTask() {
 				listOf("cargo", "ndk", "--platform", "30", "--output-dir", libraries.get().asFile.path) +
 					abis.get().flatMap { listOf("--target", it) } +
 					listOf("rustc", "--package", "bittery-client-native", "--features", "mobile") +
-					listOf("--lib", "--crate-type", "cdylib", "--profile", "mobile"),
+					listOf("--lib", "--crate-type", "cdylib", "--profile", "mobile") +
+					(if (quick.get()) quickly else emptyList()),
 			)
 		}
 	}
@@ -236,9 +248,10 @@ abstract class PhoneCore : DefaultTask() {
 
 val phoneCore = tasks.register<PhoneCore>("phoneCore") {
 	runtime = repository.resolve("packages/client-runtime")
-	crates.from(hostCore.map { it.crates }, repository.resolve(".cargo/config.toml"))
+	crates.from(nativeCrates, repository.resolve(".cargo/config.toml"))
 	plainPaths = repository.resolve("packages/crypto/core/plain-paths.sh")
 	abis.set(phoneAbis)
+	quick = providers.gradleProperty("quick").isPresent
 	ndk = androidComponents.sdkComponents.ndkDirectory
 }
 

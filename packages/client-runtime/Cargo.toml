@@ -4,6 +4,7 @@ members = [
     "crates/bittery-client-bindings",
     "crates/bittery-client-core",
     "crates/bittery-client-native",
+    "crates/uniffi-bindgen",
 ]
 
 [workspace.package]
@@ -27,6 +28,7 @@ subtle = "2"
 thiserror = "2"
 time = { version = "0.3", default-features = false, features = ["formatting", "parsing"] }
 tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
+uniffi = "0.33"
 url = "2"
 wasm-bindgen = "=0.2.130"
 zeroize = { version = "1", features = ["derive", "serde"] }
