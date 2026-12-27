@@ -492,6 +492,32 @@ check_restore_destination() {
   fi
 }
 
+# After compose down the volume names survive, but the containers with the
+# working-directory labels do not. Show only volumes this restore would use.
+confirm_retained_volumes() {
+  local retained answer=""
+  check_restore_tools
+  retained=$({
+    "${COMPOSE[@]}" config --format json && printf '\0' && docker volume ls --quiet
+  } | python3 -IS -c '
+import json, sys
+model, existing = sys.stdin.buffer.read().split(b"\0", 1)
+names = {v["name"] for v in json.loads(model).get("volumes", {}).values()}
+print(" ".join(sorted(names.intersection(existing.decode().splitlines()))))
+') || fail "Could not check the volumes for this restore."
+  if [[ -f "$WORK/confirmed-volumes" ]]; then
+    [[ "$retained" == "$(< "$WORK/confirmed-volumes")" ]] || fail "The volumes changed. Check the destination again."
+    return
+  fi
+  if [[ -n "$retained" ]]; then
+    echo "No containers identify this installation. The restore would reuse these volumes: $retained" >&2
+    [[ "$1" != --yes ]] || fail "Verify the volumes, then repeat without --yes to confirm their names."
+    read -rp "Type the volume names as shown, separated by spaces: " answer || true
+    [[ "$answer" == "$retained" ]] || fail "Stopped. The volume names did not match."
+  fi
+  printf '%s\n' "$retained" > "$WORK/confirmed-volumes"
+}
+
 # A copied .env does not make an existing Compose project in another
 # directory ours. Check stopped containers as well as running ones.
 check_restore_owner() {
@@ -499,7 +525,10 @@ check_restore_owner() {
   name=$(project)
   owners=$(docker container ls --all --filter "label=com.docker.compose.project=$name" \
     --format 'dir={{.Label "com.docker.compose.project.working_dir"}}') || fail "Could not check the Compose project."
-  [[ -n "$owners" ]] || return 0
+  if [[ -z "$owners" ]]; then
+    confirm_retained_volumes "$1"
+    return
+  fi
   while IFS= read -r owner; do
     [[ "$owner" == "dir=$PWD" || "$owner" == "dir=$(pwd -P)" ]] ||
       fail "Compose project $name belongs to another directory. Check the restore destination."
@@ -610,14 +639,14 @@ afterwards and run: docker compose up -d"
     destination=$(project)
     check_restore_destination "$destination"
   else
-    check_restore_owner
+    check_restore_owner "${2:-}"
   fi
   "${COMPOSE[@]}" pull
   if [[ -n "$destination" ]]; then
     check_restore_destination "$destination"
     FRESH_RESTORE="$destination"
   else
-    check_restore_owner
+    check_restore_owner "${2:-}"
   fi
   ON_FAILURE=nothing_is_restored_and_start
   # What runs now can have other services than the backup.

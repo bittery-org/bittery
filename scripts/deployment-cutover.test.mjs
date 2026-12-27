@@ -255,6 +255,12 @@ function install(
 					...options,
 					env: { ...options.env, ...env },
 				}),
+			confirmRestore: (archive, env, input) =>
+				spawnSync(join(target, "bittery"), ["restore", archive], {
+					...options,
+					input,
+					env: { ...options.env, ...env },
+				}),
 			restoreAt(directory, archive, env) {
 				mkdirSync(directory, { recursive: true });
 				const unpack = spawnSync("tar", [
@@ -1211,6 +1217,36 @@ test("a copied configuration cannot restore over another live Compose project", 
 			/ pull| stop| run | up | exec /,
 		);
 	});
+});
+
+test("after Compose down, retained volumes require confirmation before restore", () => {
+	install(
+		withoutQuestions,
+		({ target, bittery, withEnvironment, confirmRestore, docker }) => {
+			assert.equal(bittery("backup").status, 0);
+			const archive = newestBackup(target);
+			const env = {
+				CONFIG_PATH: process.env.PATH,
+				VOLUMES: "unrelated\nbittery_postgres_data",
+			};
+			const before = docker().length;
+			const unattended = withEnvironment(env, "restore", archive, "--yes");
+			assert.equal(unattended.status, 1);
+			assert.match(unattended.stderr, /bittery_postgres_data/);
+			assert.doesNotMatch(unattended.stderr, /unrelated/);
+			assert.equal(confirmRestore(archive, env, "yes\nother\n").status, 1);
+			assert.doesNotMatch(
+				docker().slice(before),
+				/ pull| stop| run | up | exec /,
+			);
+			const confirmed = confirmRestore(
+				archive,
+				env,
+				"yes\nbittery_postgres_data\n",
+			);
+			assert.equal(confirmed.status, 0, confirmed.stderr);
+		},
+	);
 });
 
 test("the project can restore a backup from before built-in storage was enabled", () => {
