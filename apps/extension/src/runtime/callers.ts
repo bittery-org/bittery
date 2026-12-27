@@ -132,7 +132,7 @@ export function serveCallers(
 		if (
 			name !== LIST_FRAME_PORT &&
 			name !== SERVER_PORT &&
-			name !== SHORTCUT_PORT &&
+			!name.startsWith(`${SHORTCUT_PORT}:`) &&
 			!Object.hasOwn({ ...forWindow, ...forWebsite }, name)
 		)
 			return;
@@ -141,7 +141,7 @@ export function serveCallers(
 			list.serveFrame(port, caller.tabId);
 		else if (caller?.kind === "browser" && name === SERVER_PORT)
 			servers.serveBrowser(port);
-		else if (caller?.kind === "browser" && name === SHORTCUT_PORT)
+		else if (caller?.kind === "browser" && name === `${SHORTCUT_PORT}:${epoch}`)
 			shortcuts.serveBrowser(port);
 		else if (caller?.kind === "window" && Object.hasOwn(forWindow, name))
 			forWindow[name]?.(port);

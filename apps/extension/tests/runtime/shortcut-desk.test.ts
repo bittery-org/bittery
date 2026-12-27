@@ -2,8 +2,51 @@ import { expect, test } from "bun:test";
 import type { RuntimeClient } from "@bittery/client-runtime/client";
 import { createShortcutDesk } from "../../src/runtime/shortcut-desk";
 import type { Shortcut } from "../../src/runtime/shortcut-messages";
+import { listenToShortcuts } from "../../src/runtime/shortcuts";
 
 const origin = "https://leine-bank.example";
+
+test("a shortcut cannot cross a reconnect while the browser wakes the UI", async () => {
+	const tab = { active: true, id: 7, url: origin };
+	let command = (_command: string, _tab: typeof tab) => {};
+	const opened: string[] = [];
+	const ignore = { addListener() {} };
+	Object.assign(globalThis, {
+		chrome: {
+			commands: {
+				onCommand: {
+					addListener: (run: typeof command) => {
+						command = run;
+					},
+				},
+			},
+			contextMenus: { onClicked: ignore },
+			webNavigation: {
+				getFrame: async () => ({ documentId: "doc", url: origin }),
+			},
+			runtime: {
+				onInstalled: ignore,
+				connect: ({ name }: { name: string }) => ({
+					postMessage: () => opened.push(name),
+				}),
+			},
+		},
+	});
+	let epoch = "old";
+	listenToShortcuts(
+		async () => {
+			epoch = "new";
+		},
+		() => epoch,
+	);
+	command("fill-in", tab);
+	await Bun.sleep(0);
+	expect(opened).toEqual([]);
+	command("fill-in", tab);
+	await Bun.sleep(0);
+	expect(opened).toEqual(["bittery:shortcut:new"]);
+});
+
 const login = (itemId: string, losesEncryption = false, isExact = true) => ({
 	accountId: "a",
 	itemId,

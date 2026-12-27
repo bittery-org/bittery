@@ -258,4 +258,6 @@ chrome.runtime.onMessage.addListener((message, sender, answer) => {
 });
 
 answerServers(wake, () => app.state?.epoch);
-listenToShortcuts(wake);
+listenToShortcuts(wake, () =>
+	app.state?.approved ? app.state.epoch : undefined,
+);

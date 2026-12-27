@@ -589,7 +589,13 @@ test("losing Desktop during verification ends the request even after reconnectio
 	app = start();
 	await expectApp("ready");
 	await ask("dismissed");
+	// Desktop can be ready before the native host has reconnected.
+	await open();
+	await expect.poll(text).toContain("Private bank");
 	await expect(page.locator("output")).not.toContainText("signedIn");
+	await helper.evaluate(() =>
+		chrome.extension.getViews({ type: "popup" })[0]?.close(),
+	);
 });
 
 test("a website cannot unlock Desktop or leave a pending save for the next unlock", async () => {
@@ -635,9 +641,17 @@ test("locks apply both ways and quitting Desktop clears the popup", async () => 
 	await app.kill();
 	await expect.poll(text).toContain("Open the desktop app");
 	expect(await text()).not.toContain("Private bank");
+	await helper.evaluate(() =>
+		chrome.extension.getViews({ type: "popup" })[0]?.close(),
+	);
+	await expect.poll(text).toBe("");
+	// A disconnected shortcut can show how to connect, never queue a fill.
+	await shortcut();
+	await expect.poll(text).toContain("Open the desktop app");
 	app = start();
 	await expectApp("ready");
 	await expect.poll(text).toContain("Private bank");
+	await expect(page.locator("[name=password]")).toHaveValue("");
 	await ask("off");
 	await expect.poll(text).toContain("Open the desktop app");
 	await ask("on");
