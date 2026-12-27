@@ -187,7 +187,9 @@ Du kannst die Datenbank auch anders sichern, zum Beispiel mit `pg_dump` oder ein
 
 ### Sicherung wiederherstellen
 
-Prüfe vor der Bestätigung das Ziel. Bei einer bestehenden Installation zeigt `docker compose config --volumes` die konfigurierten Volumes und `docker compose ps -a` die Container. Ein neuer Ordner braucht ein unbenutztes Compose-Projekt. Bei älteren Sicherungen prüft das Skript im Archiv eventuell keine vorhandenen Ressourcen.
+Prüfe vor der Bestätigung das Ziel. Bei einer bestehenden Installation zeigt `docker compose config --volumes` die konfigurierten Volumes und `docker compose ps -a` die Container. Lege die Einstellungen für Datenbank und Speicher in `.env` ab. Entferne vorher exportierte Variablen wie `DATABASE_URL` aus der Shell. Ältere Sicherungen können ein Skript ohne diese Prüfungen enthalten.
+
+Ein neuer Ordner braucht ein unbenutztes Compose-Projekt. Enthält die Sicherung eine eigene Compose-Datei mit Änderungen, vergleicht das Skript die ermittelten Ziele mit Python 3. Andere Ports sind erlaubt. Ändert die Datei Datenbank, Speicher oder Netzwerk, prüfe das Ziel und stelle die Sicherung in der ursprünglichen Installation wieder her. Scheitert die erste Wiederherstellung, behalte den Ordner samt versteckten Dateien und versuche es dort mit denselben Docker-Ressourcen erneut.
 
 **Externe Datenbank oder externer Speicher.** Die Sicherung bringt die ursprünglichen Verbindungsdaten mit. Ein anderer Ordner oder Projektname ändert weder die externe Datenbank noch den Bucket. Die Wiederherstellung kann die ursprüngliche Datenbank überschreiben. Verwende für einen Test einen isolierten Rechner und getrennte externe Dienste.
 

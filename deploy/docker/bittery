@@ -477,6 +477,30 @@ check_restore_destination() {
   fi
 }
 
+# An archived override can name a different project's volume even when the
+# directory is new. Compare Compose's resolved settings without printing the
+# configuration (it contains secrets). Allow port changes and read-only files.
+check_restore_override() {
+  command -v python3 >/dev/null || fail "Install Python 3 to check the restore destination of a Compose override."
+  {
+    docker compose --project-directory "$PWD" --env-file "$WORK/.env" --file "$WORK/docker-compose.yml" config --format json &&
+      printf '\0' && "${COMPOSE[@]}" config --format json
+  } | python3 -IS -c '
+import json, sys
+
+def destination(config):
+    services = config["services"]
+    mounts = {name: [m for m in service.get("volumes", []) if not m.get("read_only")]
+              for name, service in services.items()}
+    environment = services["server"]["environment"]
+    storage = {k: v for k, v in environment.items() if k == "DATABASE_URL" or k.startswith("BITTERY_STORAGE_")}
+    return config["name"], config.get("volumes"), config.get("networks"), mounts, storage
+
+original, changed = map(json.loads, sys.stdin.buffer.read().split(b"\0"))
+sys.exit(destination(original) != destination(changed))
+' || fail "Cannot verify the original restore destination. Check the database, volume and network settings of the archived override."
+}
+
 restore() {
   local file="${1:-}" answer release name changes here destination=""
   [[ -f "$file" ]] || fail "Name the backup, for example: ./bittery restore backups/bittery-0.6.0-2027-01-31-120000.tar"
@@ -511,6 +535,7 @@ afterwards and run: docker compose up -d"
   fi
   use_prepared_files "$changes"
   if [[ ! -f .env ]]; then
+    [[ -z "$changes" ]] || check_restore_override
     destination=$(project)
     check_restore_destination "$destination"
   fi
@@ -558,6 +583,12 @@ afterwards and run: docker compose up -d"
 
 # In a function, so that the shell has read all of it before an update replaces this file.
 main() {
+  local name
+  # Compose prefers the caller's exported settings to the installation's
+  # .env, even when restoring from an archive with --env-file.
+  for name in DATABASE_URL DB_PASSWORD BITTERY_STORAGE_ENDPOINT BITTERY_STORAGE_BUCKET COMPOSE_FILE COMPOSE_ENV_FILES COMPOSE_DISABLE_ENV_FILE COMPOSE_PROFILES; do
+    [[ -z "${!name:-}" ]] || fail "Run unset $name first. Keep the installation settings in .env."
+  done
   # A new computer has nothing yet. The backup brings it along.
   [[ -f .env || "${1:-}" == restore ]] || fail ".env is missing beside this script"
   case "${1:-}" in

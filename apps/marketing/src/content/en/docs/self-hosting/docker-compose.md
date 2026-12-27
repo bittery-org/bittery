@@ -187,7 +187,9 @@ You can also back up the database another way, such as with `pg_dump` or a disk 
 
 ### Restore a backup
 
-Check the destination before confirming. In an existing installation, `docker compose config --volumes` lists the configured volumes and `docker compose ps -a` shows the containers. A fresh directory needs an unused Compose project. If you have an older backup, the helper inside the archive may not check for existing resources.
+Check the destination before confirming. In an existing installation, `docker compose config --volumes` lists the configured volumes and `docker compose ps -a` shows the containers. Keep database and storage settings in `.env`. Remove exported overrides such as `DATABASE_URL` from the shell first. Older backups may contain a helper without these checks.
+
+A fresh directory needs an unused Compose project. If the backup includes a Compose override, the helper uses Python 3 to compare the resolved destinations. Port changes are fine. If the override changes the database, storage or network, restore in the original installation after checking the destination. After a failed first restore, keep the directory and its hidden files. Retry there with the same Docker resources.
 
 **External database or storage.** The backup brings back its original connection settings. Changing the directory or project does not change an external database or bucket. Restoring can replace the original database. Use an isolated host and separate external resources for a test restore.
 

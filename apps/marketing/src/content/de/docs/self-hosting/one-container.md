@@ -248,7 +248,7 @@ docker run --rm -v bittery:/data \
   ghcr.io/bittery-org/bittery:latest restore /data/backup.tar --yes
 ```
 
-Starte Bittery mit deinem bisherigen Docker-Befehl. Hast du das Installationsskript verwendet, folge auf dem neuen Computer der Anleitung [Von Hand mit direktem HTTPS starten](#von-hand-mit-direktem-https-starten). Das wiederhergestellte Volume hat keine Installationskennung. Verwende den manuellen Befehl auch für spätere Updates. Der geheime Teil der Adresse bleibt gleich, aber der neue Computer erzeugt einen neuen HTTPS-Schlüssel. Prüfe die Adresse im vertrauenswürdigen Terminal und verbinde deine Geräte erneut.
+Starte Bittery mit deinem bisherigen Docker-Befehl. Hast du das Installationsskript verwendet, folge auf dem neuen Computer der Anleitung [Von Hand mit direktem HTTPS starten](#von-hand-mit-direktem-https-starten). Das wiederhergestellte Volume hat keine Installationskennung. Verwende den manuellen Befehl auch für spätere Updates. Der geheime Teil der Adresse bleibt gleich. Konntest du den bisherigen HTTPS-Schlüssel nicht sicher wiederherstellen, erzeugt der neue Computer einen neuen. Prüfe die Änderung im vertrauenswürdigen Terminal und verbinde deine Geräte erneut.
 
 ## Aktualisieren
 

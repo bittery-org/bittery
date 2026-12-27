@@ -10,6 +10,10 @@ log() { printf '[bittery] %s\n' "$1"; }
 fail() { log "$1" >&2; exit 1; }
 
 # Environment settings for another installation must not select a release or a database here.
+compose_override=""
+for name in COMPOSE_PROJECT_NAME COMPOSE_FILE COMPOSE_ENV_FILES COMPOSE_DISABLE_ENV_FILE COMPOSE_PROFILES DATABASE_URL DB_PASSWORD BITTERY_STORAGE_ENDPOINT BITTERY_STORAGE_BUCKET; do
+  if [[ -n "${!name:-}" ]]; then compose_override="$name"; break; fi
+done
 unset DOMAIN DATABASE_URL BITTERY_RELEASE INSTALL_DIR JWT_SECRET DB_PASSWORD STORAGE_SECRET DOOR_KEY
 unset BITTERY_DOOR_KEY BITTERY_TLS_SPKI_SHA256 output address
 DOMAIN=""
@@ -364,13 +368,11 @@ compose() {
 }
 
 main() {
-  local endpoint name
+  local endpoint
   options "$@"
   # A later ./bittery command would inherit the same overrides from the caller.
-  if [[ -n "$DOMAIN" ]]; then
-    for name in COMPOSE_PROJECT_NAME COMPOSE_FILE COMPOSE_ENV_FILES COMPOSE_DISABLE_ENV_FILE COMPOSE_PROFILES; do
-      [[ -z "${!name:-}" ]] || fail "Run unset $name before installing and managing this Compose project."
-    done
+  if [[ -n "$DOMAIN" && -n "$compose_override" ]]; then
+    fail "Run unset $compose_override before installing and managing this Compose project."
   fi
   command -v docker >/dev/null || fail "Install Docker first."
   command -v curl >/dev/null || fail "Install curl first."

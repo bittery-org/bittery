@@ -154,7 +154,7 @@ case "$*" in
   "exec ${container} "*"bittery address"*) printf '\\033[30;47mPRIVATE_QR\\033[0m\\n'; echo "$PAIRING" ;;
   *registration-status*) echo '{"allowPublicSignup":true}' ;;
   *"config --services") printf 'caddy\\nserver\\nweb\\npostgres\\n' ;;
-  "compose "*" config")
+  "compose "*" config"|"compose "*" config --format json")
     if [ -n "$CONFIG_PATH" ]; then
       exec env -i PATH="$CONFIG_PATH" HOME="$CONFIG_HOME" COMPOSE_PROJECT_NAME="$COMPOSE_PROJECT_NAME" docker "$@"
     fi
@@ -626,17 +626,22 @@ test("the installer refuses what is no domain and changes nothing", () => {
 		);
 });
 
-test("an exported Compose project cannot silently redirect later maintenance", () => {
-	install(
-		withoutQuestions,
-		({ target, docker, stderr }) => {
-			assert.equal(existsSync(target), false);
-			assert.doesNotMatch(docker(), /pull|create|run |stop|up -d/);
-			assert.match(stderr, /unset COMPOSE_PROJECT_NAME/);
-		},
-		{ env: { COMPOSE_PROJECT_NAME: "another" }, expectedStatus: 1 },
-	);
-});
+for (const name of [
+	"COMPOSE_PROJECT_NAME",
+	"DATABASE_URL",
+	"BITTERY_STORAGE_ENDPOINT",
+])
+	test(`an exported ${name} cannot silently redirect later maintenance`, () => {
+		install(
+			withoutQuestions,
+			({ target, docker, stderr }) => {
+				assert.equal(existsSync(target), false);
+				assert.doesNotMatch(docker(), /pull|create|run |stop|up -d/);
+				assert.ok(stderr.includes(`unset ${name}`));
+			},
+			{ env: { [name]: "another" }, expectedStatus: 1 },
+		);
+	});
 
 test("only an explicit domain chooses Compose, also with piped input", () => {
 	install(inTerminal("--domain", "bittery.example.com"), ({ read, stdout }) => {
@@ -1055,6 +1060,64 @@ test("a fresh restore refuses a project that resolves to an occupied name", () =
 				/ pull| stop| run | up | exec /,
 			);
 		}
+	});
+});
+
+test("a restore refuses a database URL inherited from the operator's shell", () => {
+	install(withoutQuestions, ({ target, bittery, docker, restoreAt }) => {
+		assert.equal(bittery("backup").status, 0);
+		const archive = join(target, newestBackup(target));
+		const before = docker().length;
+		const result = restoreAt(join(target, "other"), archive, {
+			DATABASE_URL: "postgresql://wrong.example/unrelated",
+		});
+		assert.equal(result.status, 1);
+		assert.match(result.stderr, /unset DATABASE_URL/);
+		assert.doesNotMatch(
+			result.stderr + result.stdout + docker().slice(before),
+			/wrong\.example| pull| stop| run | up | exec /,
+		);
+	});
+});
+
+test("an archived override must not redirect a fresh restore to other storage", () => {
+	for (const override of [
+		"volumes: { postgres_data: { name: other_postgres_data, external: true } }",
+		"services: { postgres: { volumes: [./other:/var/lib/postgresql] } }",
+		"services: { server: { environment: { DATABASE_URL: 'postgresql://wrong.example/unrelated' } } }",
+	]) {
+		install(withoutQuestions, ({ target, bittery, docker, restoreAt }) => {
+			writeFileSync(join(target, OVERRIDES[0]), `${override}\n`);
+			assert.equal(bittery("backup").status, 0);
+			const before = docker().length;
+			const result = restoreAt(
+				join(target, "other"),
+				join(target, newestBackup(target)),
+				{},
+			);
+			assert.equal(result.status, 1);
+			assert.match(result.stderr, /restore destination/i);
+			assert.doesNotMatch(
+				result.stderr + result.stdout + docker().slice(before),
+				/wrong\.example| pull| stop| run | up | exec /,
+			);
+		});
+	}
+});
+
+test("a fresh restore accepts a change to the proxy port", () => {
+	install(withoutQuestions, ({ target, bittery, restoreAt }) => {
+		writeFileSync(
+			join(target, OVERRIDES[0]),
+			'services:\n  caddy:\n    ports: !override ["127.0.0.1:18080:80"]\n',
+		);
+		assert.equal(bittery("backup").status, 0);
+		const result = restoreAt(
+			join(target, "other"),
+			join(target, newestBackup(target)),
+			{},
+		);
+		assert.equal(result.status, 0, result.stderr);
 	});
 });
 

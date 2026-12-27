@@ -248,7 +248,7 @@ docker run --rm -v bittery:/data \
   ghcr.io/bittery-org/bittery:latest restore /data/backup.tar --yes
 ```
 
-Start Bittery with your original Docker command. If you used the installer, follow [Manual start for direct HTTPS](#manual-start-for-direct-https) on the new computer. The restored volume has no installer label. Keep using the manual command for updates. The secret part of the address stays the same, but the new computer creates a new HTTPS key. Verify its address in the trusted terminal and pair again.
+Start Bittery with your original Docker command. If you used the installer, follow [Manual start for direct HTTPS](#manual-start-for-direct-https) on the new computer. The restored volume has no installer label. Keep using the manual command for updates. The secret part of the address stays the same. If you could not safely restore the original HTTPS key, the new computer creates one. Verify the change in the trusted terminal and pair again.
 
 ## Update
 
