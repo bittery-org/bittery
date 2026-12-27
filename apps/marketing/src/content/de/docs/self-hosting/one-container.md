@@ -18,7 +18,7 @@ In einem Container steckt alles: der Server, die Web-App, die Datenbank und dein
 
 Das Skript für einen Container kommt mit der nächsten Version nach 0.6.0. Version 0.6.0 installiert noch Docker Compose.
 
-Führe diesen Befehl auf einem **neuen Linux-Server** in einem vertrauenswürdigen Terminal aus. Du brauchst Bash, curl, iproute2 und Docker auf diesem Rechner. Gib Port 3000 nur im privaten Netz frei und reserviere die Adresse des Servers im Router. Dein Telefon muss sie über WLAN erreichen können.
+Führe diesen Befehl auf einem **neuen Linux-Server** in einem vertrauenswürdigen Terminal aus. Du brauchst Bash, curl, iproute2 und Docker auf diesem Rechner. Gib Port 3000 nur im privaten Netz frei und reserviere die Adresse des Servers im Router. Dein Telefon muss sie über WLAN erreichen können. Die private Adresse eines Cloud-Servers ist oft nur im Netz des Anbieters erreichbar. Verwende für eine öffentliche Domain [Docker Compose mit `--domain`](/de/docs/self-hosting/docker-compose).
 
 ```bash
 curl -fsSL https://github.com/bittery-org/bittery/releases/latest/download/install.sh | bash
@@ -48,7 +48,7 @@ Der Server spricht HTTPS auf dem einen freigegebenen Port. Ein Browser braucht w
 
 #### Von Hand mit direktem HTTPS starten
 
-Für die manuelle Installation oder nach dem [Aktualisieren](#aktualisieren) verwende dieselbe Adresse und dasselbe Volume. Ersetze `192.168.1.20` an beiden Stellen. Statt `latest` kannst du eine genaue Versionsnummer einsetzen.
+Für die manuelle Installation ersetze `192.168.1.20` an beiden Stellen. Statt `latest` kannst du eine genaue Versionsnummer einsetzen. Hast du das Skript verwendet, folge den Schritten unter [Aktualisieren](#aktualisieren).
 
 ```bash
 docker run -d --name bittery --restart unless-stopped --log-driver local \
@@ -250,11 +250,24 @@ Starte Bittery danach mit demselben Befehl wie bisher. Der geheime Teil der Adre
 
 ## Aktualisieren
 
-Lade das neue Image und entferne den Container. Hast du das Skript verwendet, [starte den Container von Hand](#von-hand-mit-direktem-https-starten) mit derselben Adresse und demselben Volume. Sonst wiederhole deinen ursprünglichen Startbefehl.
+Lade das neue Image, bevor du den Container stoppst und entfernst. Behalte das Volume.
 
 ```bash
-docker pull ghcr.io/bittery-org/bittery:latest
-docker stop bittery && docker rm bittery
+docker pull ghcr.io/bittery-org/bittery:latest &&
+  docker stop bittery && docker rm bittery
+```
+
+Bei einer manuellen Installation wiederhole deinen ursprünglichen Startbefehl. **Hast du das Skript für einen Container verwendet**, führe stattdessen Folgendes in Bash aus. Ersetze `192.168.1.20` an allen drei Stellen durch die bisherige Adresse. Das Volume enthält die Kennung der Installation und den Serverschlüssel. Der neue Container übernimmt beides, damit du die Verbindung erneut prüfen kannst.
+
+```bash
+marker=$(docker volume inspect --format '{{index .Labels "org.bittery.install"}}' bittery) &&
+  [[ "$marker" =~ ^[0-9a-f]{32}$ ]] &&
+  docker run -d --name bittery --restart unless-stopped --log-driver local \
+    --label "org.bittery.install=$marker" \
+    -p 192.168.1.20:3000:3000 -v bittery:/data \
+    -e BITTERY_HTTPS_URL=https://192.168.1.20:3000 \
+    ghcr.io/bittery-org/bittery:latest &&
+  curl -fsSL https://github.com/bittery-org/bittery/releases/latest/download/install.sh | bash -s -- --check --host 192.168.1.20
 ```
 
 Ändert die neue Version die Datenbank, legt Bittery vorher eine Sicherung an, außer bei einer [eigenen Datenbank](#eigene-datenbank-oder-eigener-s3-speicher). Die neuesten drei bleiben in `/data/backups`. Jede ist ein Ordner. Der Name beginnt mit `update-` und nennt beide Versionen, zum Beispiel `update-0.7.0-to-0.8.0-2027-01-31-030000`. Auch deine Dateien sind darin, nur die in deinem eigenen S3-Speicher nicht. Auf den meisten Festplatten belegen sie dabei keinen doppelten Platz. Eine Datei, die du endgültig löschst, bleibt in diesen Sicherungen, bis drei neuere sie abgelöst haben.

@@ -148,6 +148,11 @@ case "$*" in
   "exec ${container} "*"bittery address"*) printf '\\033[30;47mPRIVATE_QR\\033[0m\\n'; echo "$PAIRING" ;;
   *registration-status*) echo '{"allowPublicSignup":true}' ;;
   *"config --services") printf 'caddy\\nserver\\nweb\\npostgres\\n' ;;
+  "compose "*" config")
+    if [ -n "$CONFIG_PATH" ]; then
+      exec env -i PATH="$CONFIG_PATH" HOME="$CONFIG_HOME" COMPOSE_PROJECT_NAME="$COMPOSE_PROJECT_NAME" docker "$@"
+    fi
+    echo "name: bittery" ;;
   *config) echo "name: bittery" ;;
   *printenv*) echo "postgresql://bittery@postgres/bittery" ;;
   *pg_dump*) echo "-- PostgreSQL database dump complete" ;;
@@ -210,6 +215,8 @@ function install(
 				CONTAINERS: "",
 				VOLUMES: "",
 				NETWORKS: "",
+				CONFIG_PATH: "",
+				CONFIG_HOME: process.env.HOME,
 				STATE: "running healthy",
 				PAIRING: pairing,
 				ENDPOINT: "unix:///var/run/docker.sock",
@@ -234,6 +241,23 @@ function install(
 			read: (name) => readFileSync(join(target, name), "utf8"),
 			stderr,
 			bittery: (...args) => spawnSync(join(target, "bittery"), args, options),
+			restoreAt(directory, archive, env) {
+				mkdirSync(directory);
+				const unpack = spawnSync("tar", [
+					"-xf",
+					archive,
+					"-C",
+					directory,
+					"--strip-components=1",
+					"bittery/bittery",
+				]);
+				assert.equal(unpack.status, 0);
+				return spawnSync("./bittery", ["restore", archive, "--yes"], {
+					...options,
+					cwd: directory,
+					env: { ...options.env, CONFIG_PATH: process.env.PATH, ...env },
+				});
+			},
 			/** Docker fails at every call with these words from now on. */
 			failAt: (words) => {
 				options.env.DOCKER_FAILS_AT = words;
@@ -368,6 +392,36 @@ test("after an interruption --check verifies the installed Server without starti
 			},
 			{ expectedStatus: 1, env: { ...installed, ...env } },
 		);
+	}
+});
+
+test("--check explains a missing volume without starting anything", () => {
+	install(
+		direct("--check"),
+		({ docker, stderr }) => {
+			assert.match(stderr, /installer volume/);
+			assert.doesNotMatch(docker(), /exec |create|run |pull/);
+		},
+		{ failsAt: "volume inspect", expectedStatus: 1 },
+	);
+});
+
+test("the documented update retains the volume and the label needed by --check", () => {
+	for (const language of ["en", "de"]) {
+		const guide = read(
+			`apps/marketing/src/content/${language}/docs/self-hosting/one-container.md`,
+		);
+		const update = guide
+			.split(/^## (?:Update|Aktualisieren)$/m)[1]
+			.split(/^### /m)[0];
+		assert.ok(
+			update.includes(
+				"docker volume inspect --format '{{index .Labels \"org.bittery.install\"}}' bittery",
+			),
+		);
+		assert.ok(update.includes('--label "org.bittery.install=$marker"'));
+		assert.ok(update.includes("-v bittery:/data"));
+		assert.ok(update.includes("bash -s -- --check"));
 	}
 });
 
@@ -825,6 +879,7 @@ test("the installer calls it a success only when everything answers", () => {
 			({ stdout, stderr }) => {
 				assert.doesNotMatch(stdout, /Bittery is running/);
 				assert.match(stderr, problem);
+				assert.match(stderr, /\.\/bittery address/);
 			},
 			{ failsAt, expectedStatus: 1 },
 		);
@@ -917,6 +972,43 @@ test("a Compose backup uses the destination directory's database volume on resto
 			JSON.parse(config.stdout).volumes.postgres_data.name,
 			"destination_postgres_data",
 		);
+	});
+});
+
+test("valid Compose names still work when the configuration quotes them", () => {
+	for (const name of ["2026", "off"]) {
+		install(
+			(target, options) => withoutQuestions(join(target, name), options),
+			({ docker }) => {
+				assert.ok(
+					docker().includes(`label=com.docker.compose.project=${name}\n`),
+				);
+			},
+			{ env: { CONFIG_PATH: process.env.PATH } },
+		);
+	}
+});
+
+test("a fresh restore refuses a project that resolves to an occupied name", () => {
+	install(withoutQuestions, ({ target, bittery, docker, restoreAt }) => {
+		assert.equal(bittery("backup").status, 0);
+		const archive = join(target, newestBackup(target));
+		for (const [folder, project] of [
+			["Bit.tery", ""],
+			["another", "bittery"],
+		]) {
+			const before = docker().length;
+			const result = restoreAt(join(target, folder), archive, {
+				COMPOSE_PROJECT_NAME: project,
+				VOLUMES: "bittery_postgres_data",
+			});
+			assert.equal(result.status, 1, result.stderr);
+			assert.match(result.stderr, /project bittery /);
+			assert.doesNotMatch(
+				docker().slice(before),
+				/ pull| stop| run | up | exec /,
+			);
+		}
 	});
 });
 

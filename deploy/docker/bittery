@@ -182,7 +182,13 @@ runs() {
   [[ $'\n'"$services"$'\n' == *$'\n'"$1"$'\n'* ]]
 }
 
-project() { "${COMPOSE[@]}" config | sed -n 's/^name: *//p'; }
+# Compose quotes some names (for example 2026) in its YAML output.
+project() {
+  local name
+  name=$("${COMPOSE[@]}" config | sed -n 's/^name: *//p' | tr -d "\"'") || return 1
+  [[ "$name" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || fail "Could not determine the Compose project."
+  printf '%s\n' "$name"
+}
 
 storage_volume() {
   docker volume ls -q --filter "label=com.docker.compose.project=$(project)" \
@@ -435,6 +441,18 @@ restore_database() {
     'exec psql "$url" --no-psqlrc --quiet --set ON_ERROR_STOP=1 --output /dev/null --file -'
 }
 
+# With only the helper and an archive here, no existing project belongs to this
+# directory. Compose normalizes names and also accepts COMPOSE_PROJECT_NAME.
+check_restore_destination() {
+  local name containers volumes networks
+  name=$(project)
+  containers=$(docker container ls --all --quiet --filter "label=com.docker.compose.project=$name")
+  volumes=$(docker volume ls --quiet --filter "name=^${name}_(postgres_data|storage_data|caddy_data|caddy_config)$")
+  networks=$(docker network ls --quiet --filter "name=^${name}_default$")
+  [[ -z "$containers$volumes$networks" ]] ||
+    fail "Compose project $name already has resources. Restore in the original installation or choose an unused project for this directory."
+}
+
 restore() {
   local file="${1:-}" answer release name changes here
   [[ -f "$file" ]] || fail "Name the backup, for example: ./bittery restore backups/bittery-0.6.0-2027-01-31-120000.tar"
@@ -468,6 +486,7 @@ afterwards and run: docker compose up -d"
     [[ "$answer" == yes ]] || fail "Stopped."
   fi
   use_prepared_files "$changes"
+  if [[ ! -f .env ]]; then check_restore_destination; fi
   "${COMPOSE[@]}" pull
   ON_FAILURE=nothing_is_restored_and_start
   # What runs now can have other services than the backup.

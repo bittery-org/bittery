@@ -68,10 +68,22 @@ terminal=$(PATH="$place:$PATH" timeout 420 script --quiet --return \
 [[ "$(docker inspect --format '{{range .Mounts}}{{.Name}}:{{.Destination}}{{end}}' "$TEST_NAME")" == "$TEST_NAME:/data" ]]
 expected=$(docker exec "$TEST_NAME" sh -c 'exec bittery address 2>&1')
 [[ "$expected" == *'Scan in Bittery.'* && "$terminal" == *"$expected"* ]]
+[[ "$(docker logs "$TEST_NAME" 2>&1)" != *'/open#'* ]]
 id=$(docker container inspect --format '{{.Id}}' "$TEST_NAME")
 checked=$(PATH="$place:$PATH" timeout 60 script --quiet --return \
   --command 'cat deploy/install.sh | bash -s -- --check' /dev/null </dev/null | tr -d '\r')
 [[ "$checked" == *"$expected"* && "$(docker container inspect --format '{{.Id}}' "$TEST_NAME")" == "$id" ]]
+# Recreate the container as in the update guide, keeping only the volume.
+marker=$(docker volume inspect --format '{{index .Labels "org.bittery.install"}}' "$TEST_NAME")
+[[ "$marker" =~ ^[0-9a-f]{32}$ ]]
+docker stop "$id" >/dev/null
+docker rm "$id" >/dev/null
+docker run -d --name "$TEST_NAME" --label "org.bittery.install=$marker" \
+  -p 127.0.0.1:57235:3000 -v "$TEST_NAME:/data" \
+  -e BITTERY_HTTPS_URL=https://192.168.1.20:3000 "$TEST_IMAGE" >/dev/null
+updated=$(PATH="$place:$PATH" timeout 420 script --quiet --return \
+  --command 'cat deploy/install.sh | bash -s -- --check --host 192.168.1.20' /dev/null </dev/null | tr -d '\r')
+[[ "$updated" == *"$expected"* ]]
 address="${expected##*$'\n'}"
 [[ "$address" == https://192.168.1.20:3000/open#* && "$address" =~ \?pin=[0-9a-f]{64}$ ]]
 [[ "$(docker logs "$TEST_NAME" 2>&1)" != *'/open#'* ]]

@@ -42,7 +42,7 @@ curl -fsSLO https://github.com/bittery-org/bittery/releases/latest/download/inst
 bash install.sh --domain bittery.example.com --release 0.6.0 --install-dir /opt/bittery
 ```
 
-Choose a new directory or an empty one you own. Compose names its resources after the last part of the path. Use a distinct directory name for each installation on the same Docker host, including when you restore a backup elsewhere.
+Choose a new directory or an empty one you own. Each installation on the same Docker host needs a distinct Compose project. Compose normally uses the last part of the path, lowercases it and removes characters such as dots. For example, `Tenant.One` and `tenantone` use the same project. An exported `COMPOSE_PROJECT_NAME` overrides the directory name. Unset it before you begin.
 
 To use your own PostgreSQL database, add `--database-url` followed by the connection string. Command arguments can appear in shell history and process lists. For credentials, use the manual setup below and enter the connection string in the private `.env` file. If you redirect installer output, run `./bittery address` in the install directory to see the full address privately.
 
@@ -186,6 +186,10 @@ For a daily backup at 3 AM, run `crontab -e` and add this line. Adjust the path 
 You can also back up the database another way, such as with `pg_dump` or a disk snapshot. Keep a copy of `.env` with it. Only `./bittery restore` signs out every device, though. With any other method, devices that someone signed out after the backup are signed in again. Sign them out once more.
 
 ### Restore a backup
+
+Check the destination before confirming. In an existing installation, `docker compose config --volumes` lists the configured volumes and `docker compose ps -a` shows the containers. A fresh directory needs an unused Compose project. If you have an older backup, the helper inside the archive may not check for existing resources.
+
+**External database or storage.** The backup brings back its original connection settings. Changing the directory or project does not change an external database or bucket. Restoring can replace the original database. Use an isolated host and separate external resources for a test restore.
 
 > **Important:** Restoring a backup replaces the data on your server and brings back the release that made the backup. Later changes on the server will be lost. Back up the current state first if you need to keep it.
 

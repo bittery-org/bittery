@@ -18,7 +18,7 @@ One container has everything: the server, the web app, the database, and your fi
 
 The one-container installer ships with the next release after 0.6.0. Version 0.6.0 still installs Docker Compose.
 
-On a **new Linux server**, run this in a trusted terminal. You need Bash, curl, iproute2 and local Docker. Keep port 3000 private and reserve the server’s address on your router. Your phone must be able to reach it over Wi-Fi.
+On a **new Linux server**, run this in a trusted terminal. You need Bash, curl, iproute2 and local Docker. Keep port 3000 private and reserve the server’s address on your router. Your phone must be able to reach it over Wi-Fi. A cloud server’s private address may only work inside the provider’s network. For a public domain, use [Docker Compose with `--domain`](/docs/self-hosting/docker-compose).
 
 ```bash
 curl -fsSL https://github.com/bittery-org/bittery/releases/latest/download/install.sh | bash
@@ -48,7 +48,7 @@ The server uses HTTPS on the one port you published. A browser still needs a cer
 
 #### Manual start for direct HTTPS
 
-For a manual install or after an [update](#update), use the same address and volume. Replace `192.168.1.20` in both places. You can replace `latest` with an exact release.
+For a manual install, replace `192.168.1.20` in both places. You can replace `latest` with an exact release. For an installation made by the script, follow [Update](#update) instead.
 
 ```bash
 docker run -d --name bittery --restart unless-stopped --log-driver local \
@@ -250,11 +250,24 @@ Then start Bittery with the same command as before. The secret part of the addre
 
 ## Update
 
-Download the new image and remove the container. If you used the installer, [start the container manually](#manual-start-for-direct-https) with the same address and volume. Otherwise repeat your original start command.
+Download the new image before you stop and remove the container. Keep the volume.
 
 ```bash
-docker pull ghcr.io/bittery-org/bittery:latest
-docker stop bittery && docker rm bittery
+docker pull ghcr.io/bittery-org/bittery:latest &&
+  docker stop bittery && docker rm bittery
+```
+
+For a manual installation, repeat your original start command. **If you used the one-container installer**, run the following in Bash instead. Replace all three occurrences of `192.168.1.20` with your original address. The volume holds the installation label and the server key. The new container keeps both, so you can repeat the pairing check.
+
+```bash
+marker=$(docker volume inspect --format '{{index .Labels "org.bittery.install"}}' bittery) &&
+  [[ "$marker" =~ ^[0-9a-f]{32}$ ]] &&
+  docker run -d --name bittery --restart unless-stopped --log-driver local \
+    --label "org.bittery.install=$marker" \
+    -p 192.168.1.20:3000:3000 -v bittery:/data \
+    -e BITTERY_HTTPS_URL=https://192.168.1.20:3000 \
+    ghcr.io/bittery-org/bittery:latest &&
+  curl -fsSL https://github.com/bittery-org/bittery/releases/latest/download/install.sh | bash -s -- --check --host 192.168.1.20
 ```
 
 If the new release changes the database, Bittery makes a backup first, unless you use [your own database](#your-own-database-or-s3-storage). The newest three stay in `/data/backups`. Each one is a folder whose name starts with `update-` and shows both releases, such as `update-0.7.0-to-0.8.0-2027-01-31-030000`. Your files are in it too, except those in your own S3 storage. On most disks they don’t take up space twice. A file you delete for good stays in these backups until three newer ones have replaced them.

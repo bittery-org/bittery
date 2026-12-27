@@ -161,7 +161,8 @@ one_container() {
   choose_host
   if [[ "$CHECK_ONLY" == true ]]; then
     # Never run the address command just because a container has the right name.
-    marker=$(docker volume inspect --format '{{index .Labels "org.bittery.install"}}' bittery)
+    marker=$(docker volume inspect --format '{{index .Labels "org.bittery.install"}}' bittery) ||
+      fail "Could not find the bittery installer volume on this Docker host."
     [[ "$marker" =~ ^[0-9a-f]{32}$ ]] || fail "The installer did not create this volume."
     id=$(docker container ls --no-trunc --all --filter 'name=^/bittery$' --filter "label=org.bittery.install=$marker" \
       --filter 'volume=bittery' --format '{{.ID}}')
@@ -175,7 +176,7 @@ one_container() {
 
   existing=$(docker container ls --all --filter 'name=^/bittery$' --format '{{.Names}}') ||
     fail "Could not check existing containers."
-  [[ -z "$existing" ]] || fail "A container named bittery already exists. Nothing was changed. Use --check to repeat pairing verification."
+  [[ -z "$existing" ]] || fail "A container named bittery already exists. Nothing was changed. If you used this installer, repeat verification with --check."
   existing=$(docker volume ls --filter 'name=^bittery$' --format '{{.Name}}') ||
     fail "Could not check existing volumes."
   [[ -z "$existing" ]] || fail "The bittery volume already exists. Keep it safe and follow the update guide."
@@ -326,7 +327,7 @@ EOF
 check_project() {
   local project containers volumes networks
   project=$(docker compose --project-directory "$INSTALL_DIR" --env-file "$1/.env" \
-    --file "$1/docker-compose.yml" config | sed -n 's/^name: *//p')
+    --file "$1/docker-compose.yml" config | sed -n 's/^name: *//p' | tr -d "\"'")
   [[ "$project" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || fail "Could not determine the Compose project."
   containers=$(docker container ls --all --quiet --filter "label=com.docker.compose.project=$project")
   volumes=$(docker volume ls --quiet --filter "name=^${project}_(postgres_data|storage_data|caddy_data|caddy_config)$")
@@ -350,7 +351,7 @@ compose() {
   local started=true
   docker compose up -d || started=false
   # A partial start can still leave a reachable Server.
-  ./bittery check-new || fail "Bittery is installed in ${INSTALL_DIR}, but it does not work yet. See above what is missing."
+  ./bittery check-new || fail "Bittery is installed in ${INSTALL_DIR}, but it does not work yet. Once the checks pass, run ./bittery address there in a trusted terminal."
   [[ "$started" == true ]] || fail "Some services did not start in ${INSTALL_DIR}. Check docker compose ps."
 
   log "Bittery is running! The first person becomes the administrator."

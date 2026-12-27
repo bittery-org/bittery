@@ -42,7 +42,7 @@ curl -fsSLO https://github.com/bittery-org/bittery/releases/latest/download/inst
 bash install.sh --domain bittery.example.com --release 0.6.0 --install-dir /opt/bittery
 ```
 
-Wähle einen neuen Ordner oder einen leeren, der dir gehört. Compose benennt seine Ressourcen nach dem letzten Teil des Pfads. Wähle auf demselben Docker-Host für jede Installation einen eigenen Ordnernamen, auch wenn du ein Backup an einem anderen Ort wiederherstellst.
+Wähle einen neuen Ordner oder einen leeren, der dir gehört. Jede Installation auf demselben Docker-Host braucht ein eigenes Compose-Projekt. Compose nimmt normalerweise den letzten Teil des Pfads, schreibt ihn klein und entfernt Zeichen wie Punkte. So verwenden `Tenant.One` und `tenantone` dasselbe Projekt. Eine exportierte Variable `COMPOSE_PROJECT_NAME` hat Vorrang vor dem Ordnernamen. Entferne sie vor dem Start mit `unset COMPOSE_PROJECT_NAME`.
 
 Für deine eigene PostgreSQL-Datenbank ergänze `--database-url` mit der Verbindungsadresse. Argumente können im Befehlsverlauf und in Prozesslisten stehen. Für Zugangsdaten verwende die manuelle Einrichtung unten und trage die Verbindungsadresse in die private Datei `.env` ein. Hast du die Ausgabe umgeleitet, zeigt dir `./bittery address` im Installationsordner die ganze Adresse im eigenen Terminal.
 
@@ -186,6 +186,10 @@ Für eine tägliche Sicherung um 3 Uhr öffne `crontab -e` und füge diese Zeile
 Du kannst die Datenbank auch anders sichern, zum Beispiel mit `pg_dump` oder einem Snapshot der Festplatte. Bewahre dazu eine Kopie von `.env` auf. Alle Geräte abmelden kann aber nur `./bittery restore`. Nach jedem anderen Weg sind Geräte, die jemand seit der Sicherung abgemeldet hat, wieder angemeldet. Melde sie noch einmal ab.
 
 ### Sicherung wiederherstellen
+
+Prüfe vor der Bestätigung das Ziel. Bei einer bestehenden Installation zeigt `docker compose config --volumes` die konfigurierten Volumes und `docker compose ps -a` die Container. Ein neuer Ordner braucht ein unbenutztes Compose-Projekt. Bei älteren Sicherungen prüft das Skript im Archiv eventuell keine vorhandenen Ressourcen.
+
+**Externe Datenbank oder externer Speicher.** Die Sicherung bringt die ursprünglichen Verbindungsdaten mit. Ein anderer Ordner oder Projektname ändert weder die externe Datenbank noch den Bucket. Die Wiederherstellung kann die ursprüngliche Datenbank überschreiben. Verwende für einen Test einen isolierten Rechner und getrennte externe Dienste.
 
 > **Wichtig:** Die Wiederherstellung ersetzt den Stand auf dem Server durch die Sicherung und bringt die damalige Version zurück. Alles, was seitdem auf dem Server hinzugekommen ist, geht dort verloren. Sichere den aktuellen Stand vorher, wenn du ihn noch brauchst.
 
