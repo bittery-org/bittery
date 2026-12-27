@@ -189,7 +189,7 @@ You can also back up the database another way, such as with `pg_dump` or a disk 
 
 Check the destination before confirming. In an existing installation, `docker compose config --volumes` lists the configured volumes and `docker compose ps -a` shows the containers. Keep database and storage settings in `.env`. Remove exported overrides such as `DATABASE_URL` from the shell first. Older backups may contain a helper without these checks.
 
-After `docker compose down`, volumes can remain without a container that identifies their installation. Check the displayed names against your original project. If they belong to it, run the restore without `--yes` and type the names exactly as shown. If you are unsure, stop and leave the volumes intact.
+After `docker compose down`, volumes and host folders can remain without a container that identifies their installation. Check the displayed names and paths against your original project. If they belong to it, run the restore without `--yes` and type them exactly as shown. If you are unsure, stop and leave the data intact.
 
 If you moved or renamed the installation directory, existing containers may still name the old path. Use the original directory for the restore if possible. Otherwise, verify that the containers and volumes belong to this installation before recreating the containers from the new location. Keep the same Compose project name. Restore the original external database and object storage settings before retrying.
 

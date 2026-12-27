@@ -129,15 +129,18 @@ same "$(backups)" "$count"
 same "$(backups)" "$((count + 1))"
 
 step="a new computer"
-docker compose down --volumes --timeout 1 &>/dev/null
-mkdir "$place/other"
+# Leave the original project's volumes and containers in place. Interrupted
+# operations can leave a volume in use even after a successful Compose down.
+docker compose stop --timeout 1 &>/dev/null
 cp "$backup" "$place/backup.tar"
-rm -rf "$place/$project"/{*,.env}
+mkdir "$place/$replacement"
+cd "$place/$replacement"
 tar -xf "$place/backup.tar" --strip-components=1 bittery/bittery
 # A failed transaction leaves the new PostgreSQL container here. A retry
 # must recognize its own project even though .env is not installed yet.
 refused ./bittery restore "$damaged" --yes
-[[ ! -f .env ]]
+grep -q 'nowhere' "$place/said"
+[[ ! -f .env && -s .bittery-restore ]]
 ./bittery restore "$place/backup.tar" --yes
 same "$(sql "SELECT string_agg(name, ' ') FROM person")" "Lena"
 same "$(files)" "a file of Lena"

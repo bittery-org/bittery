@@ -189,7 +189,7 @@ Du kannst die Datenbank auch anders sichern, zum Beispiel mit `pg_dump` oder ein
 
 Prüfe vor der Bestätigung das Ziel. Bei einer bestehenden Installation zeigt `docker compose config --volumes` die konfigurierten Volumes und `docker compose ps -a` die Container. Lege die Einstellungen für Datenbank und Speicher in `.env` ab. Entferne vorher exportierte Variablen wie `DATABASE_URL` aus der Shell. Ältere Sicherungen können ein Skript ohne diese Prüfungen enthalten.
 
-Nach `docker compose down` können Volumes übrig sein, deren Zugehörigkeit kein Container mehr belegt. Vergleiche die angezeigten Namen mit denen deines ursprünglichen Projekts. Gehören die Volumes dazu, starte die Wiederherstellung ohne `--yes` und gib die Namen genau wie angezeigt ein. Bist du unsicher, brich ab und lass die Volumes unangetastet.
+Nach `docker compose down` können Volumes und Ordner übrig sein, deren Zugehörigkeit kein Container mehr belegt. Vergleiche die angezeigten Namen und Pfade mit denen deines ursprünglichen Projekts. Gehören sie dazu, starte die Wiederherstellung ohne `--yes` und gib sie genau wie angezeigt ein. Bist du unsicher, brich ab und lass die Daten unangetastet.
 
 Nach dem Verschieben oder Umbenennen des Installationsordners können Container noch auf den alten Pfad verweisen. Verwende zur Wiederherstellung möglichst den ursprünglichen Ordner. Prüfe andernfalls, ob die Container und Volumes wirklich zu dieser Installation gehören, bevor du die Container am neuen Ort neu erstellst. Behalte den Namen des Compose-Projekts bei. Stelle vor einem neuen Versuch die ursprünglichen Einstellungen für externe Datenbank und Objektspeicher wieder her.
 

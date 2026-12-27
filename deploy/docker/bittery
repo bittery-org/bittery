@@ -10,7 +10,10 @@ REPO_BASE_URL="https://raw.githubusercontent.com/bittery-org/bittery"
 FILES=(docker-compose.yml Caddyfile bittery)
 # Reads and writes the database and the files. The same as in docker-compose.yml.
 TOOLS="postgres:18-alpine"
-cd "$(dirname "${BASH_SOURCE[0]}")"
+# Compose resolves an implicit project directory to its physical path. Use
+# the same path for the staged configuration, including through a symlink.
+unset CDPATH
+cd -P -- "$(dirname "${BASH_SOURCE[0]}")"
 
 # The files that the next step works with, on the same disk, so that each takes its place in one move.
 WORK=""
@@ -18,6 +21,7 @@ WORK=""
 ON_FAILURE=""
 BACKUP=""
 FRESH_RESTORE=""
+FILES_BESIDE=""
 APART=()
 COMPOSE=(docker compose)
 
@@ -461,11 +465,11 @@ restore_database() {
 # name alone can refer to an entirely different installation.
 restore_resources() {
   local name=$1 volumes volume
-  docker container ls --all --no-trunc --quiet --filter "label=com.docker.compose.project=$name" || return 1
-  docker network ls --no-trunc --quiet --filter "name=^${name}_default$" || return 1
+  docker container ls --all --no-trunc --filter "label=com.docker.compose.project=$name" --format 'Container {{.Names}} {{.ID}}' || return 1
+  docker network ls --no-trunc --filter "name=^${name}_default$" --format 'Network {{.Name}} {{.ID}}' || return 1
   volumes=$(docker volume ls --quiet --filter "name=^${name}_(postgres_data|storage_data|caddy_data|caddy_config)$") || return 1
   while IFS= read -r volume; do
-    [[ -z "$volume" ]] || docker volume inspect --format '{{.Name}} {{.CreatedAt}}' "$volume" || return 1
+    [[ -z "$volume" ]] || docker volume inspect --format 'Volume {{.Name}} {{.CreatedAt}}' "$volume" || return 1
   done <<< "$volumes"
 }
 
@@ -487,33 +491,41 @@ check_restore_destination() {
   local name=$1
   restore_record "$name" > "$WORK/before" || fail "Could not check the restore destination."
   if [[ -s "$WORK/before" ]]; then
-    [[ -f .bittery-restore && ! -L .bittery-restore ]] && cmp -s .bittery-restore "$WORK/before" ||
+    if [[ ! -f .bittery-restore || -L .bittery-restore ]] || ! cmp -s .bittery-restore "$WORK/before"; then
+      sed '1,2d' "$WORK/before" >&2
       fail "Compose project $name already has resources. Restore in the original installation or choose an unused project for this directory."
+    fi
   fi
 }
 
 # After compose down the volume names survive, but the containers with the
-# working-directory labels do not. Show only volumes this restore would use.
+# working-directory labels do not. Include writable host paths as well.
 confirm_retained_volumes() {
   local retained answer=""
   check_restore_tools
   retained=$({
     "${COMPOSE[@]}" config --format json && printf '\0' && docker volume ls --quiet
   } | python3 -IS -c '
-import json, sys
+import json, os, sys
 model, existing = sys.stdin.buffer.read().split(b"\0", 1)
-names = {v["name"] for v in json.loads(model).get("volumes", {}).values()}
-print(" ".join(sorted(names.intersection(existing.decode().splitlines()))))
+config = json.loads(model)
+names = {v["name"] for v in config.get("volumes", {}).values()}
+retained = names.intersection(existing.decode().splitlines())
+for service in config["services"].values():
+    for mount in service.get("volumes", []):
+        if mount["type"] == "bind" and not mount.get("read_only") and os.path.lexists(mount["source"]):
+            retained.add(mount["source"])
+print(" ".join(sorted(retained)))
 ') || fail "Could not check the volumes for this restore."
   if [[ -f "$WORK/confirmed-volumes" ]]; then
     [[ "$retained" == "$(< "$WORK/confirmed-volumes")" ]] || fail "The volumes changed. Check the destination again."
     return
   fi
   if [[ -n "$retained" ]]; then
-    echo "No containers identify this installation. The restore would reuse these volumes: $retained" >&2
-    [[ "$1" != --yes ]] || fail "Verify the volumes, then repeat without --yes to confirm their names."
-    read -rp "Type the volume names as shown, separated by spaces: " answer || true
-    [[ "$answer" == "$retained" ]] || fail "Stopped. The volume names did not match."
+    echo "No containers identify this installation. The restore would reuse these volumes or paths: $retained" >&2
+    [[ "$1" != --yes ]] || fail "Verify the destinations, then repeat without --yes to confirm their names."
+    read -rp "Type the names and paths as shown, separated by spaces: " answer || true
+    [[ "$answer" == "$retained" ]] || fail "Stopped. The names or paths did not match."
   fi
   printf '%s\n' "$retained" > "$WORK/confirmed-volumes"
 }
@@ -692,7 +704,8 @@ main() {
   # .env, even when restoring from an archive with --env-file.
   for name in COMPOSE_PROJECT_NAME COMPOSE_FILE COMPOSE_ENV_FILES COMPOSE_DISABLE_ENV_FILE COMPOSE_PROFILES \
     DOMAIN BITTERY_RELEASE DATABASE_URL DB_PASSWORD JWT_SECRET BITTERY_DOOR_KEY BITTERY_TLS_SPKI_SHA256 \
-    "${!BITTERY_STORAGE_@}" "${!SMTP_@}" MAIL_FROM; do
+    BITTERY_ALLOW_INSECURE_HTTP TRUST_PROXY_MODE CORS_ORIGIN SHARE_LINK_DAILY_LIMIT \
+    "${!RATE_LIMIT_@}" "${!BITTERY_STORAGE_@}" "${!SMTP_@}" MAIL_FROM; do
     [[ -z "${!name+x}" ]] || fail "Run unset $name first. Keep the installation settings in .env."
   done
   # A new computer has nothing yet. The backup brings it along.

@@ -10,28 +10,31 @@ for name in COMPOSE_FILE COMPOSE_ENV_FILES COMPOSE_DISABLE_ENV_FILE COMPOSE_PROJ
   fi
 done
 unset DOMAIN BITTERY_RELEASE DATABASE_URL DB_PASSWORD JWT_SECRET BITTERY_DOOR_KEY BITTERY_TLS_SPKI_SHA256
-unset "${!BITTERY_STORAGE_@}" "${!SMTP_@}" MAIL_FROM
+unset BITTERY_ALLOW_INSECURE_HTTP TRUST_PROXY_MODE CORS_ORIGIN SHARE_LINK_DAILY_LIMIT
+unset "${!RATE_LIMIT_@}" "${!BITTERY_STORAGE_@}" "${!SMTP_@}" MAIL_FROM
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPOSITORY="$(cd "${here}/../.." && pwd)"
 export REPOSITORY
 place="$(mktemp -d "${TMPDIR:-/tmp}/bittery-try-XXXXXXXXXXXX")"
 place="$(cd "$place" && pwd -P)"
 project="$(basename "$place" | tr '[:upper:]' '[:lower:]')"
+replacement="${project}-replacement"
 export HTTP_PORT=18080 HTTPS_PORT=18443 REAL_CURL REAL_DOCKER NO_PULL=""
 REAL_CURL="$(command -v curl)"
 REAL_DOCKER="$(command -v docker)"
 IMAGES=()
 
 leave() {
-  local status=$?
+  local status=$? isolated
   set +e
-  # Broken off between its creation and its start, a container stays and holds the volume.
-  docker ps -aq --filter "volume=${project}_storage_data" | xargs docker rm -fv &>/dev/null
-  if [[ -f "$place/cleanup.env" ]]; then
-    "$REAL_DOCKER" compose --project-name "$project" --project-directory "$place/$project" \
+  for isolated in "$project" "$replacement"; do
+    [[ -d "$place/$isolated" && -f "$place/cleanup.env" ]] || continue
+    # Broken off between its creation and its start, a container stays and holds the volume.
+    "$REAL_DOCKER" ps -aq --filter "volume=${isolated}_storage_data" | xargs "$REAL_DOCKER" rm -fv &>/dev/null
+    "$REAL_DOCKER" compose --project-name "$isolated" --project-directory "$place/$isolated" \
       --env-file "$place/cleanup.env" --file "$REPOSITORY/deploy/docker/docker-compose.yml" \
-      --profile '*' down --volumes --timeout 1 &>/dev/null
-  fi
+      --profile '*' down --volumes --remove-orphans --timeout 1 &>/dev/null
+  done
   [[ ${#IMAGES[@]} -eq 0 ]] || docker image rm "${IMAGES[@]}" &>/dev/null
   rm -rf "$place"
   [[ $status -eq 0 ]] && echo "Everything works." || echo "Failed: ${step:-the start}" >&2

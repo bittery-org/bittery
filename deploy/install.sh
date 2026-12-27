@@ -13,7 +13,8 @@ fail() { log "$1" >&2; exit 1; }
 compose_override=""
 for name in COMPOSE_PROJECT_NAME COMPOSE_FILE COMPOSE_ENV_FILES COMPOSE_DISABLE_ENV_FILE COMPOSE_PROFILES \
   DOMAIN BITTERY_RELEASE DATABASE_URL DB_PASSWORD JWT_SECRET BITTERY_DOOR_KEY BITTERY_TLS_SPKI_SHA256 \
-  "${!BITTERY_STORAGE_@}" "${!SMTP_@}" MAIL_FROM; do
+  BITTERY_ALLOW_INSECURE_HTTP TRUST_PROXY_MODE CORS_ORIGIN SHARE_LINK_DAILY_LIMIT \
+  "${!RATE_LIMIT_@}" "${!BITTERY_STORAGE_@}" "${!SMTP_@}" MAIL_FROM; do
   if [[ -n "${!name+x}" ]]; then compose_override="$name"; break; fi
 done
 unset DOMAIN DATABASE_URL BITTERY_RELEASE INSTALL_DIR JWT_SECRET DB_PASSWORD STORAGE_SECRET DOOR_KEY
@@ -211,7 +212,7 @@ one_container() {
   id=$(docker run --detach --name bittery --restart unless-stopped --log-driver local \
     --label "org.bittery.install=$marker" \
     --publish "$LAN_IP:3000:3000" --volume bittery:/data --env "BITTERY_HTTPS_URL=https://$LAN_IP:3000" \
-    --pull=never "$image") || fail "Could not start Bittery. Check port 3000 and docker ps -a. Keep the volume. If Docker created no container, use the restart command in the Update guide. Otherwise repeat verification with --check --host $LAN_IP."
+    --pull=never "$image") || fail "Could not start Bittery. Check port 3000 and docker ps -a. Keep the volume. If Docker created no container, use the restart command in the Update guide with $image. Otherwise repeat verification with --check --host $LAN_IP."
   [[ "$id" =~ ^[0-9a-f]{64}$ ]] || fail "Docker returned no container ID."
   log "If interrupted, repeat verification with --check --host $LAN_IP. Docker keeps the container and its data."
   check_pairing "$id" "https://$LAN_IP:3000"
@@ -320,6 +321,11 @@ EOF
     echo "DB_PASSWORD=${DB_PASSWORD}" >> "$settings"
   fi
   check_project "$stage"
+  # Pull before publishing any files. A retry goes through all checks again.
+  log "Pulling Docker images..."
+  docker compose --project-directory "$INSTALL_DIR" --env-file "$settings" \
+    --file "$stage/docker-compose.yml" pull ||
+    fail "The images could not be loaded. Fix the problem and repeat the installer command."
   if [[ "$parent" != "$INSTALL_DIR" ]]; then
     mkdir -- "$INSTALL_DIR" || fail "Could not create a new installation directory."
   fi
@@ -348,12 +354,10 @@ compose() {
   cd -- "$INSTALL_DIR"
   INSTALL_DIR=$(pwd -P)
 
-  log "Pulling Docker images..."
-  docker compose pull || fail "The images could not be loaded. Once the cause is gone:
-  cd $(printf '%q' "$INSTALL_DIR")
-  docker compose up -d && ./bittery check"
   log "Starting Bittery..."
   local started=true
+  # A second installation may have claimed this project during the pull.
+  check_project "$INSTALL_DIR"
   docker compose up -d || started=false
   # A partial start can still leave a reachable Server.
   ./bittery check-new || fail "Bittery is installed in ${INSTALL_DIR}, but it does not work yet. Once the checks pass, run ./bittery address there in a trusted terminal."

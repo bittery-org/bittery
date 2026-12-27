@@ -34,7 +34,7 @@ curl -fsSL https://github.com/bittery-org/bittery/releases/latest/download/insta
 
 Once the server is healthy, the installer checks its HTTPS key and shows the full address and QR code. It omits both from redirected output. The command `docker exec bittery bittery address` displays them again without checking the network connection.
 
-If Docker created the volume but `docker ps -a` shows no `bittery` container, keep the volume. Use the command starting with `if marker=` under [Update](#update). Skip the stop and removal steps. Only reuse a volume you know belongs to this installation.
+If Docker created the volume but `docker ps -a` shows no `bittery` container, keep the volume. Use the command starting with `if marker=` under [Update](#update). Replace the image ending in `:latest` with the exact image printed by the failed installer. Skip the stop and removal steps. Only reuse a volume you know belongs to this installation.
 
 If setup stops after Docker starts the container, the server may still be running. Keep the volume. In a trusted terminal, repeat the health and HTTPS key checks for that installation with the command below. Add `--host 192.168.1.20` with your original address if needed. This leaves the container and data unchanged. If verification fails, check the address and port before pairing.
 

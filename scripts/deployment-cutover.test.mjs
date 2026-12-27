@@ -144,7 +144,8 @@ case "$*" in
   *"$DOCKER_FAILS_AT"*) touch "$DOCKER_LOG.failed"; exit 1 ;;
   "context inspect"*) echo "$ENDPOINT" ;;
   "container ls --no-trunc "*"label=org.bittery.install=$MARKER"*) echo "$INSTALLED_ID" ;;
-  "container ls"*) echo "$CONTAINERS" ;;
+  "container ls"*) if [ -e "$DOCKER_LOG.occupied" ]; then echo another; else echo "$CONTAINERS"; fi ;;
+  "compose "*" pull"|"compose pull") if [ "$OCCUPIED_DURING_PULL" = yes ]; then touch "$DOCKER_LOG.occupied"; fi ;;
   "volume ls"*) echo "$VOLUMES" ;;
   "network ls"*) echo "$NETWORKS" ;;
   "volume create"*) echo "$*" | sed 's/.*org.bittery.install=\\([^ ]*\\).*/\\1/' > "$DOCKER_LOG.label" ;;
@@ -590,6 +591,7 @@ test("a failed container creation explains how to keep and reuse the reserved vo
 			assert.match(docker(), /volume create/);
 			assert.doesNotMatch(docker(), /volume rm|container rm|exec /);
 			assert.match(stderr, /no container.*Update/);
+			assert.ok(stderr.includes("ghcr.io/bittery-org/bittery:0.7.0"));
 		},
 		{ failsAt: "run --detach", expectedStatus: 1 },
 	);
@@ -706,6 +708,10 @@ for (const name of [
 	"BITTERY_RELEASE",
 	"JWT_SECRET",
 	"BITTERY_STORAGE_SECRET_ACCESS_KEY",
+	"TRUST_PROXY_MODE",
+	"BITTERY_ALLOW_INSECURE_HTTP",
+	"CORS_ORIGIN",
+	"RATE_LIMIT_LOGIN_IP",
 ])
 	test(`an exported ${name} cannot silently redirect later maintenance`, () => {
 		install(
@@ -731,6 +737,10 @@ test("the helper refuses inherited release and credential settings before mainte
 			"BITTERY_STORAGE_SECRET_ACCESS_KEY",
 			"BITTERY_STORAGE_ACCESS_KEY_ID",
 			"SMTP_PASSWORD",
+			"TRUST_PROXY_MODE",
+			"BITTERY_ALLOW_INSECURE_HTTP",
+			"CORS_ORIGIN",
+			"RATE_LIMIT_LOGIN_IP",
 		]) {
 			const result = withEnvironment({ [name]: "synthetic-override" }, "check");
 			assert.equal(result.status, 1, name);
@@ -785,16 +795,47 @@ test("the password of an own database keeps its $", () => {
 	);
 });
 
-test("images that cannot be loaded do not leave somebody without a next step", () => {
+test("the installer rechecks project ownership after pulling images", () => {
 	install(
 		withoutQuestions,
-		({ target, stderr }) => {
-			assert.match(stderr, /could not be loaded/);
-			assert.ok(stderr.includes(`cd ${realpathSync(target)}`));
-			assert.match(stderr, /docker compose up -d && \.\/bittery check/);
+		({ docker, stderr }) => {
+			assert.match(stderr, /already has resources/);
+			assert.doesNotMatch(docker(), / up -d| stop| exec /);
 		},
-		{ failsAt: "compose pull", expectedStatus: 1 },
+		{ env: { OCCUPIED_DURING_PULL: "yes" }, expectedStatus: 1 },
 	);
+});
+
+test("a failed Compose pull can be retried through all installer checks", () => {
+	install(
+		(target, options) => {
+			const failed = withoutQuestions(target, {
+				...options,
+				env: { ...options.env, DOCKER_FAILS_AT: " pull" },
+			});
+			assert.equal(failed.status, 1);
+			assert.match(failed.stderr, /could not be loaded/);
+			assert.doesNotMatch(failed.stderr, /docker compose up/);
+			assert.equal(existsSync(target), false);
+			return withoutQuestions(target, options);
+		},
+		({ docker }) => assert.match(docker(), /compose up -d/),
+	);
+});
+
+test("database-only restores ignore inherited file destinations", () => {
+	install(withoutQuestions, ({ target, docker, bittery, withEnvironment }) => {
+		assert.equal(bittery("backup").status, 0);
+		const before = docker().length;
+		const result = withEnvironment(
+			{ FILES_BESIDE: "unrelated-volume" },
+			"restore",
+			newestBackup(target),
+			"--yes",
+		);
+		assert.equal(result.status, 0, result.stderr);
+		assert.doesNotMatch(docker().slice(before), /unrelated-volume|\.restored/);
+	});
 });
 
 test("a slow computer gets time for its first start, and no log grows without an end", () => {
@@ -1174,6 +1215,7 @@ test("a fresh restore refuses a project that resolves to an occupied name", () =
 			});
 			assert.equal(result.status, 1, result.stderr);
 			assert.match(result.stderr, /project bittery /);
+			assert.match(result.stderr, /bittery_postgres_data/);
 			assert.doesNotMatch(
 				docker().slice(before),
 				/ pull| stop| run | up | exec /,
@@ -1343,6 +1385,31 @@ test("an archive cannot replace an existing installation's storage settings", ()
 		);
 		assert.equal(result.status, 1);
 		assert.match(result.stderr, /restore destination/i);
+		assert.doesNotMatch(
+			docker().slice(before),
+			/ pull| stop| run | up | exec /,
+		);
+	});
+});
+
+test("after Compose down, a mounted database folder requires confirmation", () => {
+	install(withoutQuestions, ({ target, bittery, withEnvironment, docker }) => {
+		writeFileSync(
+			join(target, OVERRIDES[0]),
+			"services: { postgres: { volumes: [./pgdata:/var/lib/postgresql] } }\n",
+		);
+		mkdirSync(join(target, "pgdata"));
+		writeFileSync(join(target, "pgdata", "example"), "local");
+		assert.equal(bittery("backup").status, 0);
+		const before = docker().length;
+		const result = withEnvironment(
+			{ CONFIG_PATH: process.env.PATH },
+			"restore",
+			newestBackup(target),
+			"--yes",
+		);
+		assert.equal(result.status, 1);
+		assert.match(result.stderr, /pgdata/);
 		assert.doesNotMatch(
 			docker().slice(before),
 			/ pull| stop| run | up | exec /,

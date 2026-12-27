@@ -34,7 +34,7 @@ curl -fsSL https://github.com/bittery-org/bittery/releases/latest/download/insta
 
 Sobald der Server bereit ist, prüft das Skript seinen HTTPS-Schlüssel und zeigt die ganze Adresse und den QR-Code an. Bei umgeleiteter Ausgabe lässt es beides weg. Der Befehl `docker exec bittery bittery address` zeigt beides erneut an, ohne die Netzwerkverbindung zu prüfen.
 
-Hat Docker das Volume angelegt, aber `docker ps -a` zeigt keinen Container namens `bittery`, behalte das Volume. Verwende unter [Aktualisieren](#aktualisieren) den Befehl, der mit `if marker=` beginnt. Überspringe die Schritte zum Stoppen und Entfernen. Verwende das Volume nur, wenn du sicher bist, dass es zu dieser Installation gehört.
+Hat Docker das Volume angelegt, aber `docker ps -a` zeigt keinen Container namens `bittery`, behalte das Volume. Verwende unter [Aktualisieren](#aktualisieren) den Befehl, der mit `if marker=` beginnt. Ersetze das Image mit der Endung `:latest` durch das genaue Image aus der Fehlermeldung des Installationsskripts. Überspringe die Schritte zum Stoppen und Entfernen. Verwende das Volume nur, wenn du sicher bist, dass es zu dieser Installation gehört.
 
 Bricht die Einrichtung nach dem Start des Containers ab, kann der Server weiterlaufen. Behalte das Volume. Mit dem folgenden Befehl prüfst du in einem vertrauenswürdigen Terminal erneut, ob der Server bereit ist und sein HTTPS-Schlüssel stimmt. Ergänze bei Bedarf `--host 192.168.1.20` mit deiner ursprünglichen Adresse. Container und Daten bleiben unverändert. Schlägt die Prüfung fehl, prüfe Adresse und Port, bevor du Geräte verbindest.
 
