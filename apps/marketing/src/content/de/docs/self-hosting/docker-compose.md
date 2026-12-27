@@ -42,7 +42,9 @@ curl -fsSLO https://github.com/bittery-org/bittery/releases/latest/download/inst
 bash install.sh --domain bittery.example.com --release 0.6.0 --install-dir /opt/bittery
 ```
 
-Wähle einen Ordner, der noch nicht existiert. Für deine eigene PostgreSQL-Datenbank ergänze `--database-url` mit der Verbindungsadresse. Argumente können im Befehlsverlauf und in Prozesslisten stehen. Für Zugangsdaten verwende die manuelle Einrichtung unten und trage die Verbindungsadresse in die private Datei `.env` ein. Hast du die Ausgabe umgeleitet, zeigt dir `./bittery address` im Installationsordner die ganze Adresse im eigenen Terminal.
+Wähle einen neuen Ordner oder einen leeren, der dir gehört. Compose benennt seine Ressourcen nach dem letzten Teil des Pfads. Wähle auf demselben Docker-Host für jede Installation einen eigenen Ordnernamen, auch wenn du ein Backup an einem anderen Ort wiederherstellst.
+
+Für deine eigene PostgreSQL-Datenbank ergänze `--database-url` mit der Verbindungsadresse. Argumente können im Befehlsverlauf und in Prozesslisten stehen. Für Zugangsdaten verwende die manuelle Einrichtung unten und trage die Verbindungsadresse in die private Datei `.env` ein. Hast du die Ausgabe umgeleitet, zeigt dir `./bittery address` im Installationsordner die ganze Adresse im eigenen Terminal.
 
 ## Von Hand installieren
 

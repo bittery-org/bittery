@@ -18,19 +18,22 @@ DATABASE_URL=""
 INSTALL_DIR=""
 BITTERY_RELEASE=""
 LAN_IP=""
+CHECK_ONLY=false
 
 usage() {
   cat <<'HELP'
 Usage: install.sh [--host IP] [--release VERSION]
+       install.sh --check [--host IP]
        install.sh --domain DOMAIN [--install-dir DIR] [--database-url URL] [--release VERSION]
 
 By default, start one container on this Linux server's private network.
   --host IP            Choose a private IPv4 address on this computer for HTTPS on port 3000
   --release VERSION    An exact release (X.Y.Z), otherwise the newest stable release
+  --check              Repeat pairing verification for a running installation without changing it
 
 For a public domain, use Docker Compose and Caddy on ports 80 and 443 instead.
   --domain DOMAIN      Your domain name (e.g. bittery.example.com)
-  --install-dir DIR    New directory for Compose (default: ~/bittery)
+  --install-dir DIR    New or empty directory for Compose (default: ~/bittery)
   --database-url URL   External PostgreSQL connection string instead of the bundled database
 HELP
 }
@@ -40,6 +43,11 @@ options() {
   while [[ $# -gt 0 ]]; do
     case $1 in
       -h|--help) usage; exit 0 ;;
+      --check)
+        [[ "$CHECK_ONLY" == false ]] || fail "Specify --check only once."
+        CHECK_ONLY=true
+        shift
+        continue ;;
       --domain|--database-url|--install-dir|--release|--host)
         [[ -n "${2:-}" && "$2" != --* && ! "$2" =~ [[:cntrl:]] ]] || fail "Supply a value for $1."
         [[ "$seen" != *" $1 "* ]] || fail "Specify $1 only once."
@@ -56,7 +64,9 @@ options() {
     esac
     shift 2
   done
-  if [[ -z "$DOMAIN" ]]; then
+  if [[ "$CHECK_ONLY" == true ]]; then
+    [[ -z "$DOMAIN$DATABASE_URL$INSTALL_DIR$BITTERY_RELEASE" ]] || fail "Only --host can accompany --check."
+  elif [[ -z "$DOMAIN" ]]; then
     [[ -z "$DATABASE_URL$INSTALL_DIR" ]] || fail "--database-url and --install-dir require --domain."
   else
     [[ -z "$LAN_IP" ]] || fail "Choose either --host or --domain."
@@ -92,16 +102,16 @@ choose_host() {
     case "$interface" in lo|docker*|veth*|podman*|cni*|virbr*) continue ;; esac
     [[ ! "$interface" =~ ^br-[0-9a-f]{12}$ ]] || continue
     ip="${cidr%/*}"
-    private_ipv4 "$ip" || continue
     [[ -z "$LAN_IP" || "$ip" == "$LAN_IP" ]] || continue
-    # Count other networks too, but never guess that a tunnel or an unfamiliar interface is the LAN.
+    # A private address beside a public one may be a hosting provider's internal network.
     count=$((count + 1))
+    private_ipv4 "$ip" || continue
     if [[ -n "$LAN_IP" || "$interface" =~ ^(eth[0-9]|en|wl)[a-z0-9._-]*$ ]]; then
       candidate="$ip"
     fi
   done <<< "$addresses"
   if [[ $count -ne 1 || -z "$candidate" ]]; then
-    fail "Choose this computer's private IPv4 address from 'ip -4 addr'. Add --host 192.168.1.20 (with your address) or pipe to bash -s -- --host 192.168.1.20."
+    fail "Choose this computer's private IPv4 address from 'ip -4 addr'. Add --host 192.168.1.20 (with your address) or pipe to bash -s -- --host 192.168.1.20. For a public domain, use --domain instead."
   fi
   LAN_IP="$candidate"
 }
@@ -109,18 +119,20 @@ choose_host() {
 wait_for_health() {
   local state attempt
   for ((attempt=0; attempt<180; attempt++)); do
-    state=$(docker inspect --format '{{.State.Status}} {{.State.Health.Status}}' "$1") || return 1
+    state=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' "$1") || return 1
     case "$state" in
       'running healthy') return 0 ;;
       'running starting') sleep 2 ;;
+      created\ *|exited\ *) fail "Bittery is stopped. Check port 3000, run docker start $1, then repeat --check." ;;
       *) return 1 ;;
     esac
   done
   return 1
 }
 
-show_pairing() {
+check_pairing() {
   local id="$1" origin="$2" output address pin encoded i status
+  wait_for_health "$id" || fail "Bittery is not healthy. Check docker logs bittery in a private terminal."
   # The QR goes to stderr, the link to stdout. Keep them together and private until both are ready.
   output=$(docker exec "$id" sh -c 'exec bittery address 2>&1' 2>/dev/null) ||
     fail "Could not read the pairing code from Bittery."
@@ -134,7 +146,10 @@ show_pairing() {
   status=$(curl -q --noproxy '*' --insecure --pinnedpubkey "sha256//$encoded" --max-time 10 \
     -fsS -o /dev/null -w '%{http_code}' "$origin/healthz") && [[ "$status" == 200 ]] ||
     fail "Could not verify the Server key and health at $origin."
-  log "Bittery is running! Create the first account in Desktop to become the administrator."
+  log "Bittery is running! The HTTPS key matches the container."
+  if [[ "$CHECK_ONLY" == false ]]; then
+    log "Create the first account in Desktop to become the administrator."
+  fi
   if [[ -t 1 ]]; then
     printf '%s\n' "$output"
   fi
@@ -144,16 +159,36 @@ show_pairing() {
 one_container() {
   local existing image marker owner id
   choose_host
+  if [[ "$CHECK_ONLY" == true ]]; then
+    # Never run the address command just because a container has the right name.
+    marker=$(docker volume inspect --format '{{index .Labels "org.bittery.install"}}' bittery)
+    [[ "$marker" =~ ^[0-9a-f]{32}$ ]] || fail "The installer did not create this volume."
+    id=$(docker container ls --no-trunc --all --filter 'name=^/bittery$' --filter "label=org.bittery.install=$marker" \
+      --filter 'volume=bittery' --format '{{.ID}}')
+    [[ "$id" =~ ^[0-9a-f]{64}$ ]] || fail "No Bittery container matches this installation."
+    check_pairing "$id" "https://$LAN_IP:3000"
+    return
+  fi
   release
   [[ ! "$BITTERY_RELEASE" =~ ^0\.([0-5]\.|6\.0$) ]] || fail "One container requires a release newer than 0.6.0."
   image="ghcr.io/bittery-org/bittery:$BITTERY_RELEASE"
 
   existing=$(docker container ls --all --filter 'name=^/bittery$' --format '{{.Names}}') ||
     fail "Could not check existing containers."
-  [[ -z "$existing" ]] || fail "A container named bittery already exists. Nothing was changed."
+  [[ -z "$existing" ]] || fail "A container named bittery already exists. Nothing was changed. Use --check to repeat pairing verification."
   existing=$(docker volume ls --filter 'name=^bittery$' --format '{{.Name}}') ||
     fail "Could not check existing volumes."
   [[ -z "$existing" ]] || fail "The bittery volume already exists. Keep it safe and follow the update guide."
+
+  # Reserve no names when an existing service already needs the port.
+  local listeners bind
+  listeners=$(ss -H -ltn 'sport = :3000') || fail "Install iproute2 to check port 3000."
+  while read -r _ _ _ bind _; do
+    case "$bind" in
+      "$LAN_IP:3000"|0.0.0.0:3000|'*:3000'|'[::]:3000')
+        fail "Port 3000 is already in use. Free the port and repeat the same command." ;;
+    esac
+  done <<< "$listeners"
 
   log "Publishing HTTPS on $LAN_IP:3000. Keep this port on your private network."
   docker pull "$image" || fail "Could not load $image. Check the release and your Docker setup."
@@ -168,11 +203,12 @@ one_container() {
 
   log "Starting Bittery..."
   id=$(docker run --detach --name bittery --restart unless-stopped --log-driver local \
+    --label "org.bittery.install=$marker" \
     --publish "$LAN_IP:3000:3000" --volume bittery:/data --env "BITTERY_HTTPS_URL=https://$LAN_IP:3000" \
-    --pull=never "$image") || fail "Could not start Bittery. Check port 3000 and docker ps -a. The bittery volume was kept."
+    --pull=never "$image") || fail "Could not start Bittery. Check port 3000 and docker ps -a. The volume was kept. Run the installer with --check --host $LAN_IP to check the container."
   [[ "$id" =~ ^[0-9a-f]{64}$ ]] || fail "Docker returned no container ID."
-  wait_for_health "$id" || fail "Bittery is not healthy. Check docker logs bittery in a private terminal."
-  show_pairing "$id" "https://$LAN_IP:3000"
+  log "If interrupted, repeat verification with --check --host $LAN_IP. Docker keeps the container and its data."
+  check_pairing "$id" "https://$LAN_IP:3000"
 }
 
 # Docker Compose is an explicit choice for a domain and browser-trusted HTTPS.
@@ -191,7 +227,10 @@ compose_settings() {
   [[ "$DATABASE_URL" != *"'"* && "$DATABASE_URL" != *\\* ]] || fail "URL-encode quotes and backslashes in --database-url."
   INSTALL_DIR="${INSTALL_DIR:-$HOME/bittery}"
   if [[ -e "$INSTALL_DIR" || -L "$INSTALL_DIR" ]]; then
-    fail "The directory already exists, so nothing was changed. Use a new directory. For an existing installation, use ./bittery update VERSION or ./bittery address there."
+    [[ -d "$INSTALL_DIR" && ! -L "$INSTALL_DIR" && -O "$INSTALL_DIR" && -r "$INSTALL_DIR" && -w "$INSTALL_DIR" ]] ||
+      fail "Choose a new directory or an empty directory you own."
+    [[ -z "$(ls -A -- "$INSTALL_DIR")" ]] ||
+      fail "The directory is not empty, so nothing was changed. For an existing installation, use ./bittery update VERSION or ./bittery address there."
   fi
   release
 }
@@ -212,34 +251,37 @@ generate_secrets() {
 
 # ── Download and configure ─────────────────────────────────
 
-setup_files() {
+setup_files() (
   log "Setting up installation directory: $INSTALL_DIR"
-  mkdir -- "$INSTALL_DIR" || fail "Could not create a new installation directory."
-  cd -- "$INSTALL_DIR"
-  INSTALL_DIR=$(pwd -P)
+  # A prepared directory may be writable even if its parent is not.
+  local stage parent
+  if [[ -d "$INSTALL_DIR" ]]; then
+    parent="$INSTALL_DIR"
+  else
+    parent=$(dirname -- "$INSTALL_DIR")
+    mkdir -p -- "$parent"
+  fi
+  stage=$(mktemp -d "$parent/.bittery-XXXXXXXX")
+  trap 'rm -rf -- "$stage"' EXIT
 
   log "Downloading configuration files..."
   local release_source="https://raw.githubusercontent.com/bittery-org/bittery/v${BITTERY_RELEASE}"
-  local name project
-  # The same directory name elsewhere must not attach to this project's containers or volumes.
-  project=$(openssl rand -hex 12)
+  local name
   for name in docker-compose.yml Caddyfile bittery; do
-    curl -q -fsSL --proto '=https' "${release_source}/deploy/docker/${name}" -o "${INSTALL_DIR}/${name}" ||
+    curl -q -fsSL --proto '=https' "${release_source}/deploy/docker/${name}" -o "$stage/$name" ||
       fail "${name} of release ${BITTERY_RELEASE} could not be downloaded. Nothing was started."
   done
-  chmod +x "${INSTALL_DIR}/bittery"
+  chmod +x "$stage/bittery"
 
   COMPOSE_PROFILES=""
   if [[ -z "$DATABASE_URL" ]]; then
     COMPOSE_PROFILES="builtin-db"
   fi
 
-  # Only a complete .env gets its name, because it says that Bittery is installed here.
   log "Writing configuration..."
-  local settings="${INSTALL_DIR}/.env.new"
+  local settings="$stage/.env"
   cat > "$settings" <<EOF
 # Bittery configuration — generated by installer
-COMPOSE_PROJECT_NAME=bittery-${project}
 DOMAIN=${DOMAIN}
 BITTERY_RELEASE=${BITTERY_RELEASE}
 JWT_SECRET=${JWT_SECRET}
@@ -271,21 +313,45 @@ EOF
   else
     echo "DB_PASSWORD=${DB_PASSWORD}" >> "$settings"
   fi
-  mv "$settings" "${INSTALL_DIR}/.env"
+  check_project "$stage"
+  if [[ "$parent" != "$INSTALL_DIR" ]]; then
+    mkdir -- "$INSTALL_DIR" || fail "Could not create a new installation directory."
+  fi
+  # Never replace a file that appeared during the download.
+  ln -- "$stage"/{docker-compose.yml,Caddyfile,bittery,.env} "$INSTALL_DIR/"
+)
+
+# Compose uses the destination directory on restore. A project name in .env would
+# travel with the backup and could direct that restore at the original database.
+check_project() {
+  local project containers volumes networks
+  project=$(docker compose --project-directory "$INSTALL_DIR" --env-file "$1/.env" \
+    --file "$1/docker-compose.yml" config | sed -n 's/^name: *//p')
+  [[ "$project" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || fail "Could not determine the Compose project."
+  containers=$(docker container ls --all --quiet --filter "label=com.docker.compose.project=$project")
+  volumes=$(docker volume ls --quiet --filter "name=^${project}_(postgres_data|storage_data|caddy_data|caddy_config)$")
+  networks=$(docker network ls --quiet --filter "name=^${project}_default$")
+  [[ -z "$containers$volumes$networks" ]] ||
+    fail "Docker already has resources for $project. Choose another directory name with --install-dir."
 }
 
 compose() {
   compose_settings
   generate_secrets
   setup_files
+  cd -- "$INSTALL_DIR"
+  INSTALL_DIR=$(pwd -P)
 
   log "Pulling Docker images..."
   docker compose pull || fail "The images could not be loaded. Once the cause is gone:
   cd $(printf '%q' "$INSTALL_DIR")
   docker compose up -d && ./bittery check"
   log "Starting Bittery..."
-  docker compose up -d || fail "Could not start Bittery in ${INSTALL_DIR}. Check docker compose ps."
+  local started=true
+  docker compose up -d || started=false
+  # A partial start can still leave a reachable Server.
   ./bittery check-new || fail "Bittery is installed in ${INSTALL_DIR}, but it does not work yet. See above what is missing."
+  [[ "$started" == true ]] || fail "Some services did not start in ${INSTALL_DIR}. Check docker compose ps."
 
   log "Bittery is running! The first person becomes the administrator."
   if [[ -t 1 ]]; then

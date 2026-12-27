@@ -32,7 +32,13 @@ If the installer can’t pick a network, check `ip -4 addr` on the server. Repla
 curl -fsSL https://github.com/bittery-org/bittery/releases/latest/download/install.sh | bash -s -- --host 192.168.1.20
 ```
 
-Once the server is healthy, the installer checks its HTTPS key and shows the full address and QR code. It omits both from redirected output. To see them again, run `docker exec bittery bittery address` in a trusted terminal.
+Once the server is healthy, the installer checks its HTTPS key and shows the full address and QR code. It omits both from redirected output. The command `docker exec bittery bittery address` displays them again without checking the network connection.
+
+If setup stops after Docker starts the container, the server may still be running. Keep the volume. In a trusted terminal, repeat the health and HTTPS key checks for that installation with the command below. Add `--host 192.168.1.20` with your original address if needed. This leaves the container and data unchanged. If verification fails, check the address and port before pairing.
+
+```bash
+curl -fsSL https://github.com/bittery-org/bittery/releases/latest/download/install.sh | bash -s -- --check
+```
 
 1. **In Desktop**, choose **I have an address** and paste the entire link from the terminal. [Create your account](/docs/getting-started/create-account) and keep your Emergency Kit. The first account becomes the Owner.
 2. **On Android or iOS**, scan the QR code in Bittery or paste the link. Sign in with your account, including your Secret Key and master password.

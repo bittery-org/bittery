@@ -42,7 +42,9 @@ curl -fsSLO https://github.com/bittery-org/bittery/releases/latest/download/inst
 bash install.sh --domain bittery.example.com --release 0.6.0 --install-dir /opt/bittery
 ```
 
-Choose a directory that doesn’t exist yet. To use your own PostgreSQL database, add `--database-url` followed by the connection string. Command arguments can appear in shell history and process lists. For credentials, use the manual setup below and enter the connection string in the private `.env` file. If you redirect installer output, run `./bittery address` in the install directory to see the full address privately.
+Choose a new directory or an empty one you own. Compose names its resources after the last part of the path. Use a distinct directory name for each installation on the same Docker host, including when you restore a backup elsewhere.
+
+To use your own PostgreSQL database, add `--database-url` followed by the connection string. Command arguments can appear in shell history and process lists. For credentials, use the manual setup below and enter the connection string in the private `.env` file. If you redirect installer output, run `./bittery address` in the install directory to see the full address privately.
 
 ## Install manually
 

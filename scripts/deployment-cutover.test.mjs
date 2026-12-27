@@ -137,10 +137,12 @@ echo "$@" >> "$DOCKER_LOG"
 case "$*" in
   *"$DOCKER_FAILS_AT"*) exit 1 ;;
   "context inspect"*) echo "$ENDPOINT" ;;
+  "container ls --no-trunc "*"label=org.bittery.install=$MARKER"*) echo "$INSTALLED_ID" ;;
   "container ls"*) echo "$CONTAINERS" ;;
   "volume ls"*) echo "$VOLUMES" ;;
+  "network ls"*) echo "$NETWORKS" ;;
   "volume create"*) echo "$*" | sed 's/.*org.bittery.install=\\([^ ]*\\).*/\\1/' > "$DOCKER_LOG.label" ;;
-  "volume inspect"*) if [ "$RACED" = yes ]; then echo another; else cat "$DOCKER_LOG.label"; fi ;;
+  "volume inspect"*) if [ "$RACED" = yes ]; then echo another; elif [ -n "$MARKER" ]; then echo "$MARKER"; else cat "$DOCKER_LOG.label"; fi ;;
   "run --detach "*) echo "${container}" ;;
   "inspect "*) if [ -e "$DOCKER_LOG.started" ]; then echo "$STATE"; else touch "$DOCKER_LOG.started"; echo 'running starting'; fi ;;
   "exec ${container} "*"bittery address"*) printf '\\033[30;47mPRIVATE_QR\\033[0m\\n'; echo "$PAIRING" ;;
@@ -162,6 +164,7 @@ for each in "$@"; do case "$each" in
   *"/v$NEVER_RELEASED/"*) exit 22;;
 esac; done
 while [ "$1" != -o ]; do from="$1"; shift; done
+if [ "$(basename "$from")" = "$FAILED_DOWNLOAD" ]; then echo partial > "$2"; exit 22; fi
 cat "${repositoryRoot}/deploy/docker/$(basename "$from")" > "$2"
 case "$from" in *"/v$CHANGED_IN/"*/Caddyfile) echo "# new" >> "$2";; esac
 `;
@@ -184,6 +187,7 @@ function install(
 			["docker", DOCKER],
 			["curl", CURL],
 			["ip", '#!/bin/sh\necho "$INTERFACES"\n'],
+			["ss", '#!/bin/sh\necho "$LISTENERS"\n'],
 			// Nobody waits in a test.
 			["sleep", "#!/bin/sh\n"],
 		]) {
@@ -202,8 +206,10 @@ function install(
 				NEVER_RELEASED: "0.9.0",
 				DOCKER_FAILS_AT: failsAt,
 				INTERFACES: interfaces,
+				LISTENERS: "",
 				CONTAINERS: "",
 				VOLUMES: "",
+				NETWORKS: "",
 				STATE: "running healthy",
 				PAIRING: pairing,
 				ENDPOINT: "unix:///var/run/docker.sock",
@@ -324,10 +330,52 @@ test("an explicit local address selects one network and a pinned release needs n
 	);
 });
 
+test("after an interruption --check verifies the installed Server without starting another", () => {
+	const installed = {
+		MARKER: "a".repeat(32),
+		INSTALLED_ID: container,
+		LATEST: "invalid",
+	};
+	install(
+		inTerminal("--check", "--host", ip),
+		({ docker, stdout }) => {
+			assert.ok(stdout.includes(pairing));
+			assert.match(stdout, /PRIVATE_QR/);
+			assert.ok(docker().includes(`https://${ip}:3000/healthz`));
+			assert.match(docker(), /--pinnedpubkey/);
+			assert.doesNotMatch(
+				docker(),
+				/pull|create|run |stop|start | rm |test-test/,
+			);
+		},
+		{ env: { ...installed, INTERFACES: twoNetworks } },
+	);
+	for (const env of [
+		{ VERIFY: "90" },
+		{ INSTALLED_ID: "" },
+		{ STATE: "exited unhealthy" },
+		{ MARKER: "unknown" },
+	]) {
+		install(
+			inTerminal("--check"),
+			({ docker, stdout, stderr }) => {
+				assert.doesNotMatch(
+					stdout + stderr,
+					/PRIVATE_QR|open#|pin=|Bittery is running/,
+				);
+				assert.doesNotMatch(docker(), /pull|create|run |stop|start | rm /);
+				if (!env.VERIFY) assert.doesNotMatch(docker(), /exec /);
+			},
+			{ expectedStatus: 1, env: { ...installed, ...env } },
+		);
+	}
+});
+
 test("ambiguous, unknown and non-private hosts never publish a port", () => {
 	const noLan = interfaces.split("\n").slice(0, -1).join("\n");
 	for (const [addresses, ...args] of [
 		[twoNetworks],
+		[twoNetworks.replace("10.1.2.3", "203.0.113.7")],
 		[interfaces.replace("eth0", "eth0@if2")],
 		[interfaces.replace(ip, "203.0.113.1")],
 		[twoNetworks.replace("10.1.2.3", ip), "--host", ip],
@@ -360,6 +408,30 @@ test("ambiguous, unknown and non-private hosts never publish a port", () => {
 			},
 			{ expectedStatus: 1, env: { INTERFACES: addresses } },
 		);
+});
+
+test("a busy HTTPS port can be freed and retried without leaving Docker resources", () => {
+	for (const bind of ["0.0.0.0", ip, "[::]", "*"]) {
+		install(
+			(target, options) => {
+				const busy = explicit(target, {
+					...options,
+					env: {
+						...options.env,
+						LISTENERS: `LISTEN 0 128 ${bind}:3000 0.0.0.0:*`,
+					},
+				});
+				assert.equal(busy.status, 1);
+				assert.match(busy.stderr, /3000/);
+				assert.doesNotMatch(
+					readFileSync(options.env.DOCKER_LOG, "utf8"),
+					/pull|create|run | rm /,
+				);
+				return explicit(target, options);
+			},
+			({ stdout }) => assert.match(stdout, /Bittery is running/),
+		);
+	}
 });
 
 test("the installer refuses a remote daemon, existing resources and failed checks", () => {
@@ -417,6 +489,8 @@ test("bad options cannot silently switch modes, releases or inject settings", ()
 		["--release", "1.2.3/other"],
 		["--release", "1.2.3", "--release", "2.0.0"],
 		["--host"],
+		["--check", "--domain", "here.test"],
+		["--check", "--release", "0.7.1"],
 		["--domain", ""],
 		["--install-dir", "here"],
 		["--database-url", "private"],
@@ -467,7 +541,7 @@ test("the installer refuses what is no domain and changes nothing", () => {
 test("only an explicit domain chooses Compose, also with piped input", () => {
 	install(inTerminal("--domain", "bittery.example.com"), ({ read, stdout }) => {
 		assert.match(read(".env"), /^COMPOSE_PROFILES=builtin-db$/m);
-		assert.match(read(".env"), /^COMPOSE_PROJECT_NAME=bittery-[0-9a-f]{24}$/m);
+		assert.doesNotMatch(read(".env"), /^COMPOSE_PROJECT_NAME=/m);
 		assert.doesNotMatch(stdout, /Choose/);
 		assert.match(stdout, /https:\/\/bittery\.example\.com\/open#/);
 	});
@@ -524,6 +598,62 @@ test("Compose keeps the secret out of redirected output and ./bittery address sh
 				assert.equal(statSync(join(target, name)).mode & 0o077, 0, name);
 		});
 	assert.equal(seen.size, 2);
+});
+
+test("after a failed Compose download the same command can start again", () => {
+	for (const file of ["docker-compose.yml", "Caddyfile", "bittery"]) {
+		install(
+			(target, options) => {
+				const failed = withoutQuestions(target, {
+					...options,
+					env: { ...options.env, FAILED_DOWNLOAD: file },
+				});
+				assert.equal(failed.status, 1);
+				assert.equal(existsSync(target), false);
+				return withoutQuestions(target, options);
+			},
+			({ read }) =>
+				assert.equal(
+					read(file),
+					readFileSync(join(repositoryRoot, "deploy/docker", file), "utf8"),
+				),
+		);
+	}
+});
+
+test("a fresh directory cannot adopt another Compose installation on the same host", () => {
+	for (const env of [
+		{ CONTAINERS: "bittery-postgres-1" },
+		{ VOLUMES: "bittery_postgres_data" },
+		{ NETWORKS: "bittery_default" },
+		{ DOCKER_FAILS_AT: "volume ls" },
+	])
+		install(
+			withoutQuestions,
+			({ docker }) => {
+				assert.doesNotMatch(docker(), /compose (pull|up|stop)/);
+			},
+			{ expectedStatus: 1, env },
+		);
+});
+
+test("Compose accepts a prepared empty directory or creates missing parents", () => {
+	for (const prepared of [true, false]) {
+		install(
+			(target, options) => {
+				if (prepared) mkdirSync(target);
+				return withoutQuestions(
+					prepared ? target : join(target, "new", "nested"),
+					options,
+				);
+			},
+			({ target }) => {
+				const directory = prepared ? target : join(target, "new", "nested");
+				assert.deepEqual(readdirSync(directory).sort(), [...FILES].sort());
+				assert.equal(statSync(join(directory, ".env")).mode & 0o077, 0);
+			},
+		);
+	}
 });
 
 test("Compose cannot overwrite files in a directory without .env", () => {
@@ -670,6 +800,20 @@ test("an update starts Caddy again only when its file is another one", () => {
 	});
 });
 
+test("a partial Compose start still checks access and never claims success", () => {
+	for (const knocked of [CLOSED, '{"allowPublicSignup":true}']) {
+		install(
+			withoutQuestions,
+			({ docker, stdout }) => {
+				assert.match(docker(), /compose exec -T server/);
+				if (knocked !== CLOSED) assert.match(docker(), /^compose stop$/m);
+				assert.doesNotMatch(stdout, /Bittery is running/);
+			},
+			{ failsAt: "compose up -d", knocked, expectedStatus: 1 },
+		);
+	}
+});
+
 test("the installer calls it a success only when everything answers", () => {
 	for (const [failsAt, problem] of [
 		["healthz", /The server does not answer/],
@@ -735,6 +879,46 @@ const OVERRIDES = [
 ];
 const newestBackup = (target) =>
 	`backups/${readdirSync(join(target, "backups")).sort().at(-1)}`;
+
+test("a Compose backup uses the destination directory's database volume on restore", () => {
+	install(withoutQuestions, ({ target, bittery }) => {
+		assert.equal(bittery("backup").status, 0);
+		const destination = join(target, "destination");
+		mkdirSync(destination);
+		const archive = join(target, newestBackup(target));
+		assert.equal(
+			spawnSync("tar", ["-xf", archive, "-C", destination]).status,
+			0,
+		);
+		const files = join(destination, "bittery");
+		// Resolve exactly the files the restore prepares, without starting or stopping anything.
+		const config = spawnSync(
+			"docker",
+			[
+				"compose",
+				"--project-directory",
+				destination,
+				"--env-file",
+				join(files, ".env"),
+				"--file",
+				join(files, "docker-compose.yml"),
+				"config",
+				"--format",
+				"json",
+			],
+			{
+				cwd: destination,
+				encoding: "utf8",
+				env: { PATH: process.env.PATH, HOME: process.env.HOME },
+			},
+		);
+		assert.equal(config.status, 0, config.stderr);
+		assert.equal(
+			JSON.parse(config.stdout).volumes.postgres_data.name,
+			"destination_postgres_data",
+		);
+	});
+});
 
 test("a restore stops before anything if a file here would change what comes back", () => {
 	for (const name of OVERRIDES)

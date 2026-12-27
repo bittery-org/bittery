@@ -36,6 +36,7 @@ for arg in "$@"; do
   case "$arg" in
     'name=^/bittery$') arg="name=^/$TEST_NAME$" ;;
     'name=^bittery$') arg="name=^$TEST_NAME$" ;;
+    volume=bittery) arg="volume=$TEST_NAME" ;;
     bittery) arg="$TEST_NAME" ;;
     bittery:/data) arg="$TEST_NAME:/data" ;;
     192.168.1.20:3000:3000) arg=127.0.0.1:57235:3000 ;;
@@ -67,6 +68,10 @@ terminal=$(PATH="$place:$PATH" timeout 420 script --quiet --return \
 [[ "$(docker inspect --format '{{range .Mounts}}{{.Name}}:{{.Destination}}{{end}}' "$TEST_NAME")" == "$TEST_NAME:/data" ]]
 expected=$(docker exec "$TEST_NAME" sh -c 'exec bittery address 2>&1')
 [[ "$expected" == *'Scan in Bittery.'* && "$terminal" == *"$expected"* ]]
+id=$(docker container inspect --format '{{.Id}}' "$TEST_NAME")
+checked=$(PATH="$place:$PATH" timeout 60 script --quiet --return \
+  --command 'cat deploy/install.sh | bash -s -- --check' /dev/null </dev/null | tr -d '\r')
+[[ "$checked" == *"$expected"* && "$(docker container inspect --format '{{.Id}}' "$TEST_NAME")" == "$id" ]]
 address="${expected##*$'\n'}"
 [[ "$address" == https://192.168.1.20:3000/open#* && "$address" =~ \?pin=[0-9a-f]{64}$ ]]
 [[ "$(docker logs "$TEST_NAME" 2>&1)" != *'/open#'* ]]

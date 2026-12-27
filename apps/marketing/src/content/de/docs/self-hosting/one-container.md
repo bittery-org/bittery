@@ -32,7 +32,13 @@ Kann das Skript kein Netz auswählen, schau auf dem Server mit `ip -4 addr` nach
 curl -fsSL https://github.com/bittery-org/bittery/releases/latest/download/install.sh | bash -s -- --host 192.168.1.20
 ```
 
-Sobald der Server bereit ist, prüft das Skript seinen HTTPS-Schlüssel und zeigt die ganze Adresse und den QR-Code an. Bei umgeleiteter Ausgabe lässt es beides weg. Mit `docker exec bittery bittery address` kannst du beides in einem vertrauenswürdigen Terminal erneut anzeigen.
+Sobald der Server bereit ist, prüft das Skript seinen HTTPS-Schlüssel und zeigt die ganze Adresse und den QR-Code an. Bei umgeleiteter Ausgabe lässt es beides weg. Der Befehl `docker exec bittery bittery address` zeigt beides erneut an, ohne die Netzwerkverbindung zu prüfen.
+
+Bricht die Einrichtung nach dem Start des Containers ab, kann der Server weiterlaufen. Behalte das Volume. Mit dem folgenden Befehl prüfst du in einem vertrauenswürdigen Terminal erneut, ob der Server bereit ist und sein HTTPS-Schlüssel stimmt. Ergänze bei Bedarf `--host 192.168.1.20` mit deiner ursprünglichen Adresse. Container und Daten bleiben unverändert. Schlägt die Prüfung fehl, prüfe Adresse und Port, bevor du Geräte verbindest.
+
+```bash
+curl -fsSL https://github.com/bittery-org/bittery/releases/latest/download/install.sh | bash -s -- --check
+```
 
 1. **In der Desktop-App** wählst du **Ich habe eine Adresse** und fügst den ganzen Link aus dem Terminal ein. [Lege dein Konto an](/de/docs/getting-started/create-account) und bewahre dein Notfall-Kit auf. Das erste Konto erhält die Rolle **Inhaber**.
 2. **Auf Android oder iOS** scannst du den QR-Code in Bittery oder fügst den Link ein. Melde dich mit deinem Konto, deinem Secret Key und deinem Master-Passwort an.

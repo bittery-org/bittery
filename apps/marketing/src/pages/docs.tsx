@@ -44,8 +44,8 @@ export function Docs({ lang }: { lang: Lang }) {
 							</h2>{" "}
 							<p>
 								{t(
-									"Run one container and pair your devices from the terminal.",
-									"Starte einen Container und verbinde deine Geräte über das Terminal.",
+									"After 0.6.0, one command starts a container and shows the pairing code. Version 0.6.0 installs Docker Compose.",
+									"Nach 0.6.0 startet ein Befehl den Container und zeigt den QR-Code. Version 0.6.0 richtet Docker Compose ein.",
 								)}
 							</p>
 						</div>
