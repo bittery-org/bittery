@@ -20,6 +20,11 @@ pub async fn run(arguments: &[String]) -> Result<(), Failure> {
     let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
     match arguments[..] {
         ["address"] => address().await,
+        // `deploy/container/start.sh` asks this, so that the answer is the one of the Server.
+        ["keeps-nothing"] => match DataFolder::from_env() {
+            Some(folder) => Err(format!("{} keeps data", folder.path().display()).into()),
+            None => Ok(()),
+        },
         ["backup"] => backup(&own_folder()?).await,
         ["restore", file] => restore(&own_folder()?, Path::new(file), false).await,
         ["restore", file, "--yes"] => restore(&own_folder()?, Path::new(file), true).await,
@@ -62,7 +67,9 @@ async fn backup(folder: &DataFolder) -> Result<(), Failure> {
     if !folder.is_in_use() {
         return Err("Bittery does not run. Start it, then repeat this command. While it stands still, a copy of the whole data folder is a backup as well.".into());
     }
-    let file = backup::make(folder).await?;
+    let file = backup::make(folder)
+        .await
+        .map_err(|error| format!("There is no new backup. {error}"))?;
     println!("The backup is there: {}", file.display());
     println!("Whoever has it can reach this Bittery. Keep a copy on another computer, where only you can read it.");
     if is_set("BITTERY_STORAGE_ENDPOINT") {
@@ -77,7 +84,14 @@ async fn backup(folder: &DataFolder) -> Result<(), Failure> {
 async fn restore(folder: &DataFolder, file: &Path, is_sure: bool) -> Result<(), Failure> {
     let runs = folder.is_in_use();
     // Without a Server nobody has made the folder ready.
-    let _taken = if runs { None } else { Some(folder.take()?) };
+    let _taken = if runs {
+        None
+    } else {
+        let taken = folder.take()?;
+        let _alone = folder.work_alone()?;
+        folder.make_ready()?;
+        Some(taken)
+    };
     if !file.exists() {
         return Err(format!(
             "There is no file {}. The backups are in {}.",

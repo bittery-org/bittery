@@ -189,7 +189,7 @@ docker pull ghcr.io/bittery-org/bittery:latest
 docker stop bittery && docker rm bittery
 ```
 
-Ändert die neue Version die Datenbank, legt Bittery vorher eine Sicherung an. Die neuesten drei bleiben in `/data/backups`. Jede ist ein Ordner. Der Name beginnt mit `update-` und nennt beide Versionen, zum Beispiel `update-0.7.0-to-0.8.0-2027-01-31-030000`. Auch deine Dateien sind darin. Auf den meisten Festplatten belegen sie dabei keinen doppelten Platz. Eine Datei, die du endgültig löschst, bleibt in diesen Sicherungen, bis drei neuere sie abgelöst haben.
+Ändert die neue Version die Datenbank, legt Bittery vorher eine Sicherung an, außer bei einer [eigenen Datenbank](#eigene-datenbank-oder-eigener-s3-speicher). Die neuesten drei bleiben in `/data/backups`. Jede ist ein Ordner. Der Name beginnt mit `update-` und nennt beide Versionen, zum Beispiel `update-0.7.0-to-0.8.0-2027-01-31-030000`. Auch deine Dateien sind darin, nur die in deinem eigenen S3-Speicher nicht. Auf den meisten Festplatten belegen sie dabei keinen doppelten Platz. Eine Datei, die du endgültig löschst, bleibt in diesen Sicherungen, bis drei neuere sie abgelöst haben.
 
 ### Wieder mit der alten Version starten
 

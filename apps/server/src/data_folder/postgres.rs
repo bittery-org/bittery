@@ -11,7 +11,7 @@ use sqlx::{Connection, PgConnection};
 use tokio::process::{Child, Command};
 use tracing::{info, warn};
 
-use super::{private_folder, sync_folder, DataFolder, Failure};
+use super::{own_user, private_folder, sync_folder, DataFolder, Failure};
 
 const USER: &str = "bittery";
 /// `initdb` makes it, so there is no step of our own that could be missing.
@@ -27,6 +27,9 @@ pub(crate) struct OwnPostgres {
 impl OwnPostgres {
     /// Whoever calls this has taken the folder. Makes the database at the first start and answers once it does.
     pub(crate) async fn start(folder: &DataFolder) -> Result<Self, Failure> {
+        if own_user() == Some(0) {
+            return Err("Bittery does not run its database as root, and PostgreSQL would refuse that. Leave out --user, or name the user that owns your folder, for example: --user 1000:1000".into());
+        }
         let data = folder.postgres();
         if !data.exists() {
             create(folder).await?;

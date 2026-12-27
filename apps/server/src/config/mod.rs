@@ -10,7 +10,7 @@ use crate::{
 const DEFAULT_DATABASE_MAX_CONNECTIONS: u32 = 5;
 const DEFAULT_DATABASE_ACQUIRE_TIMEOUT_SECONDS: u64 = 5;
 const DEFAULT_REQUEST_TIMEOUT_SECONDS: u64 = 30;
-/// Browsers trust it without HTTPS, so somebody can try Bittery before anything else is set up.
+/// What the image sets. Browsers trust it without HTTPS, so somebody can try Bittery before anything else is set up.
 pub(crate) const ADDRESS_ON_THIS_COMPUTER: &str = "http://localhost:3000";
 
 #[derive(Clone)]
@@ -188,7 +188,6 @@ impl Config {
                     "DATABASE_URL" => Some(postgres::url(folder)),
                     "JWT_SECRET" => Some(secrets.jwt_secret.clone()),
                     "BITTERY_DOOR_KEY" => Some(secrets.door_key.clone()),
-                    "WEB_APP_URL" => Some(ADDRESS_ON_THIS_COMPUTER.to_owned()),
                     _ => None,
                 })
         })?;
@@ -804,6 +803,7 @@ mod tests {
         let image = [
             ("NODE_ENV", "production"),
             ("DATABASE_MAX_CONNECTIONS", "5"),
+            ("WEB_APP_URL", ADDRESS_ON_THIS_COMPUTER),
         ];
         let nothing = with(&image);
         assert_eq!(nothing.auth.jwt_secret, "from-the-folder");

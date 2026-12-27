@@ -24,7 +24,7 @@ impl DataFolder {
     pub(crate) fn at(path: impl Into<PathBuf>) -> Self {
         Self(path.into())
     }
-    /// The folder that the environment names, if anything is left for it. `deploy/container/start.sh` asks the same.
+    /// The folder that the environment names, if anything is left for it.
     pub(crate) fn from_env() -> Option<Self> {
         let is_all_elsewhere = [
             "DATABASE_URL",
@@ -93,13 +93,18 @@ impl DataFolder {
                 .into())
             }
         }
+        Ok(lock)
+    }
+
+    /// For whoever has taken the folder and works alone, because it throws away what others have not finished.
+    pub(crate) fn make_ready(&self) -> io::Result<()> {
         if self.unfinished().exists() {
             fs::remove_dir_all(self.unfinished())?;
         }
         for folder in [self.unfinished(), self.files(), self.backups()] {
             private_folder(&folder)?;
         }
-        Ok(lock)
+        Ok(())
     }
 
     /// Whether a Server works with this folder right now.
@@ -202,10 +207,16 @@ fn private_folder(path: &Path) -> io::Result<()> {
 /// Afterwards the whole file is there, also when the power fails now, and only its owner can read it.
 fn write_whole(to: &Path, unfinished: &Path, bytes: &[u8]) -> io::Result<()> {
     let part = unfinished.join(format!("{:032x}", rand::random::<u128>()));
-    let mut file = private_file(&part)?;
-    file.write_all(bytes)?;
-    file.sync_all()?;
-    fs::rename(&part, to)?;
+    let write = || {
+        let mut file = private_file(&part)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        fs::rename(&part, to)
+    };
+    write().inspect_err(|_| {
+        // The disk may be full, and then every bit helps.
+        let _ = fs::remove_file(&part);
+    })?;
     sync_folder(to.parent().expect("a file is in a folder"))
 }
 

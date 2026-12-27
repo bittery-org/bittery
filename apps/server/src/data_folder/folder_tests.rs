@@ -20,6 +20,7 @@ impl TestFolder {
     pub(crate) fn ready() -> Self {
         let folder = Self::new();
         drop(folder.take().unwrap());
+        folder.make_ready().unwrap();
         folder
     }
 }
@@ -62,7 +63,7 @@ fn a_start_throws_away_what_was_not_finished_and_keeps_the_rest() {
     let folder = TestFolder::ready();
     fs::write(folder.unfinished().join("half"), "x").unwrap();
     fs::write(folder.files().join("whole"), "x").unwrap();
-    folder.take().unwrap();
+    folder.make_ready().unwrap();
     assert_eq!(fs::read_dir(folder.unfinished()).unwrap().count(), 0);
     assert!(folder.files().join("whole").exists());
 }
@@ -263,6 +264,14 @@ fn a_backup_of_a_newer_release_or_with_its_files_elsewhere_does_not_fit() {
 }
 
 #[test]
+fn a_backup_with_files_elsewhere_brings_no_folder_for_them() {
+    let folder = TestFolder::ready();
+    let parts = sealed(&folder, PRESENT, false, &WHOLE[..2]);
+    fs::create_dir(parts.join("files")).unwrap();
+    assert!(refused(&folder, &parts).contains("damaged"));
+}
+
+#[test]
 fn a_restore_that_has_begun_comes_to_its_end_before_another_one() {
     let folder = TestFolder::ready();
     let parts = sealed(&folder, PRESENT, true, &WHOLE);
@@ -277,41 +286,72 @@ fn a_restore_that_has_begun_comes_to_its_end_before_another_one() {
 }
 
 #[test]
+fn a_backup_that_waits_stays_when_the_next_one_is_damaged() {
+    let folder = TestFolder::ready();
+    let good = sealed(&folder, PRESENT, true, &WHOLE);
+    backup::prepare(&folder, &good, false).unwrap();
+    let damaged = sealed(&folder, PRESENT, true, &WHOLE);
+    fs::write(damaged.join("database.sql"), "DROP").unwrap();
+    assert!(backup::prepare(&folder, &damaged, false).is_err());
+    assert!(backup::look_through(&folder.restore()).is_ok());
+}
+
+/// The folder that somebody names may still change while the backup waits for the next start.
+#[test]
+fn what_waits_is_apart_from_what_it_was_made_of() {
+    let folder = TestFolder::ready();
+    let parts = sealed(&folder, PRESENT, true, &WHOLE);
+    backup::prepare(&folder, &parts, false).unwrap();
+    let picture = "files/vaults/vault_1/picture";
+    fs::write(parts.join(picture), "another").unwrap();
+    assert!(backup::look_through(&folder.restore()).is_ok());
+    // And if it does change, the Server that takes it over sees it.
+    fs::write(folder.restore().join(picture), "another").unwrap();
+    assert!(backup::look_through(&folder.restore()).is_err());
+}
+
+#[test]
 fn a_second_try_of_an_update_keeps_the_backup_from_before_the_first() {
     let folder = TestFolder::ready();
-    assert!(!backup::is_from_before_this_update(&folder));
+    let backup = || backup::backup_of_this_update(&folder);
+    assert!(backup().unwrap().is_none());
     let name = "update-0.7.0-to-0.8.0-2027-01-31-030000";
-    let made = sealed(&folder, PRESENT, true, &WHOLE);
-    fs::rename(made, folder.backups().join(name)).unwrap();
+    let made = folder.backups().join(name);
+    fs::rename(sealed(&folder, PRESENT, true, &WHOLE), &made).unwrap();
     fs::write(folder.path().join("update"), name).unwrap();
-    assert!(backup::is_from_before_this_update(&folder));
-    folder.note_release().unwrap();
-    assert!(!backup::is_from_before_this_update(&folder));
+    assert_eq!(backup().unwrap(), Some(made.clone()));
 
-    // Somebody has deleted it.
-    fs::write(folder.path().join("update"), "update-gone").unwrap();
-    assert!(!backup::is_from_before_this_update(&folder));
+    // Without it nobody could go back any more, so the update does not go on.
+    fs::remove_file(made.join("database.sql")).unwrap();
+    let why = backup().unwrap_err().to_string();
+    assert!(why.contains("delete the file"), "{why}");
+
+    folder.note_release().unwrap();
+    assert!(backup().unwrap().is_none());
 }
 
 #[test]
 fn the_newest_three_automatic_backups_stay_and_all_others() {
     let folder = TestFolder::ready();
-    let names = [
-        "update-0.9.0-to-0.10.0-2027-01-01-030000",
-        "update-0.10.0-to-0.11.0-2027-02-01-030000",
-        "update-0.11.0-to-0.12.0-2027-03-01-030000",
-        "update-0.7.0-to-0.12.0-2027-04-01-030000",
+    let made = |name: &str| {
+        let path = folder.backups().join(name);
+        fs::create_dir(&path).unwrap();
+        path
+    };
+    let old = made("update-0.9.0-to-0.10.0-2027-01-01-030000");
+    let others = [
+        made("update-0.10.0-to-0.11.0-2027-02-01-030000"),
+        // The clock was wrong.
+        made("update-0.11.0-to-0.12.0-2099-03-01-030000"),
     ];
-    for name in names {
-        fs::create_dir(folder.backups().join(name)).unwrap();
-    }
-    for name in ["bittery-0.6.0-2026-12-27-030000.tar", "update-notes.txt"] {
+    let older = made("update-0.8.0-to-0.9.0-2026-12-01-030000");
+    let newest = made("update-0.12.0-to-0.13.0-2025-01-01-030000");
+    let own = ["bittery-0.6.0-2026-12-27-030000.tar", "update-notes.txt"];
+    for name in own {
         fs::write(folder.backups().join(name), "").unwrap();
     }
-    backup::keep_the_newest(&folder).unwrap();
-    assert!(!folder.backups().join(names[0]).exists());
-    for name in &names[1..] {
-        assert!(folder.backups().join(name).exists(), "{name}");
-    }
-    assert_eq!(fs::read_dir(folder.backups()).unwrap().count(), 5);
+    backup::keep_the_newest(&folder, &newest).unwrap();
+    assert!(newest.exists() && others.iter().all(|path| path.exists()));
+    assert!(!old.exists() && !older.exists());
+    assert!(own.iter().all(|name| folder.backups().join(name).exists()));
 }

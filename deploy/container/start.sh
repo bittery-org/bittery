@@ -1,21 +1,14 @@
 #!/bin/sh
 set -eu
 
-# Whether each of these is set. The Server takes blanks for nothing, too.
-are_set() {
-	for name in "$@"; do
-		[ -n "$(printenv "$name" | tr -d '[:space:]')" ] || return 1
-	done
-}
-
-# Docker would throw away together with the container what is not somewhere else, for example at an update.
-if ! are_set DATABASE_URL BITTERY_STORAGE_ENDPOINT JWT_SECRET BITTERY_DOOR_KEY && ! mountpoint -q /data; then
-	echo "Bittery needs a place that stays for its data. Start it with a volume or a folder, for example: -v bittery:/data" >&2
+if [ "$BITTERY_DATA_DIR" != /data ]; then
+	echo "In this image the data is always in /data. Choose the place for it with a volume, for example: -v bittery:/data" >&2
 	exit 1
 fi
 
-if [ "$(id -u)" = 0 ] && ! are_set DATABASE_URL; then
-	echo "Bittery and its database do not run as root. Leave out --user, or name the user that owns your folder, for example: --user 1000:1000" >&2
+# Docker would throw away together with the container what is not somewhere else, for example at an update.
+if ! mountpoint -q /data && ! bittery keeps-nothing 2> /dev/null; then
+	echo "Bittery needs a place that stays for its data. Start it with a volume or a folder, for example: -v bittery:/data" >&2
 	exit 1
 fi
 

@@ -25,7 +25,8 @@ PostgreSQL 18 itself, as a second process beside it, and keeps everything in one
   folders, so that the stored files can be in there under a second name without taking their room twice. They have to be
   in there: after the update somebody may delete a file that the older database still names.
 - **A restore can end anywhere and goes on.** It lies ready in the folder until it is done. The database notes in the
-  same transaction which restore it is from, so nobody has to guess. Backups, restores and updates wait for each other.
+  same transaction which restore it is from, and it is asked only after that transaction has come to its end. Backups,
+  restores and updates wait for each other.
 - **The container speaks HTTP.** HTTPS belongs to a reverse proxy or to Tailscale, and the guide shows both.
 
 **What was measured** (27 December 2026, arm64). With PostgreSQL 18.7 all 573 tests of the Server pass. Five times all

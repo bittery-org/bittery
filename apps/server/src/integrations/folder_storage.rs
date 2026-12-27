@@ -234,11 +234,18 @@ impl FolderStorage {
     async fn write(&self, key: &str, bytes: &[u8]) -> io::Result<()> {
         let target = self.known_place(key)?;
         let incoming = self.incoming();
-        let mut file = File::create_new(&incoming).await?;
-        file.write_all(bytes).await?;
-        file.flush().await?;
-        file.sync_all().await?;
-        self.move_into_place(&incoming, &target).await
+        let write = async {
+            let mut file = File::create_new(&incoming).await?;
+            file.write_all(bytes).await?;
+            file.flush().await?;
+            file.sync_all().await?;
+            self.move_into_place(&incoming, &target).await
+        };
+        let result = write.await;
+        if result.is_err() {
+            let _ = fs::remove_file(&incoming).await;
+        }
+        result
     }
 
     /// After this a loss of power does not take the file away again.

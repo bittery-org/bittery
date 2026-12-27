@@ -13,7 +13,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use sqlx::{query_scalar, Connection, PgConnection, PgPool};
+use sqlx::{query, query_scalar, Connection, PgConnection, PgPool};
 use time::{macros::format_description, OffsetDateTime};
 use tracing::{error, info};
 
@@ -35,6 +35,8 @@ const HAS_BEGUN: &str = "has-begun";
 /// So many of those that the Server makes by itself stay.
 const AUTOMATIC: usize = 3;
 const AUTOMATIC_PREFIX: &str = "update-";
+/// Whoever holds this lock of PostgreSQL restores the database. It ends together with the transaction.
+const RESTORING: i64 = 20_261_227;
 const THIS_RELEASE: &str = env!("CARGO_PKG_VERSION");
 
 #[derive(Serialize, Deserialize)]
@@ -110,7 +112,8 @@ pub(crate) async fn make(folder: &DataFolder) -> Result<PathBuf, Failure> {
     }
     let parts = gather(folder, THIS_RELEASE, newest_migration()).await?;
     let result = async {
-        let (from, whole) = (parts.clone(), parts.with_extension("tar"));
+        // In there, so it goes together with the parts if the disk is full.
+        let (from, whole) = (parts.clone(), parts.join("whole.tar"));
         let to = whole.clone();
         tokio::task::spawn_blocking(move || pack(&from, &to)).await??;
         publish(folder, &whole, &format!("bittery-{THIS_RELEASE}"), ".tar").await
@@ -141,8 +144,8 @@ pub(crate) async fn make_before_migrations(
     let Some(newest) = done.last().filter(|_| changes_something) else {
         return Ok(());
     };
-    if is_from_before_this_update(folder) {
-        info!("The update goes on. Its backup is there already");
+    if let Some(backup) = backup_of_this_update(folder)? {
+        info!(backup = %backup.display(), "The update goes on. Its backup is there already");
         return Ok(());
     }
     info!("A new release changes the database. Making a backup first");
@@ -158,15 +161,25 @@ pub(crate) async fn make_before_migrations(
     let name = backup.file_name().unwrap_or_default().to_string_lossy();
     write_whole(&folder.update(), &folder.unfinished(), name.as_bytes())?;
     info!(backup = %backup.display(), "The backup is there");
-    keep_the_newest(folder)?;
+    keep_the_newest(folder, &backup)?;
     Ok(())
 }
 
-/// A try that failed may have done some of its changes. A backup of that would push out the one that helps.
-pub(super) fn is_from_before_this_update(folder: &DataFolder) -> bool {
-    fs::read_to_string(folder.update()).is_ok_and(|name| {
-        name.starts_with(AUTOMATIC_PREFIX) && folder.backups().join(name).join(ABOUT).is_file()
-    })
+/// A try that failed may have done some of its changes, so only the backup from before the first one helps. Without it
+/// nobody could go back any more, and that is for a person to decide.
+pub(super) fn backup_of_this_update(folder: &DataFolder) -> Result<Option<PathBuf>, Failure> {
+    let Ok(name) = fs::read_to_string(folder.update()) else {
+        return Ok(None);
+    };
+    let backup = folder.backups().join(name.trim());
+    look_through(&backup).map_err(|error| {
+        format!(
+            "An update has not come to its end, and the backup from before it, {}, is not usable: {error} Nothing was changed. To go on without it, delete the file {}. Bittery then makes a backup of the database as it is now.",
+            backup.display(),
+            folder.update().display()
+        )
+    })?;
+    Ok(Some(backup))
 }
 
 /// Everything that belongs to a backup, in a folder that is complete and on the disk.
@@ -184,7 +197,7 @@ async fn gather(folder: &DataFolder, release: &str, database: i64) -> Result<Pat
             .await?;
         if !dump.success() {
             return Err(Failure::from(
-                "The database could not be read. Does Bittery run?",
+                "The database could not be written into a file. Does Bittery run, and is there room on the disk?",
             ));
         }
         let (folder, parts, release) = (folder.clone(), parts.clone(), release.to_owned());
@@ -227,9 +240,15 @@ pub(super) fn seal(
     sync_everything(parts)
 }
 
-/// Stored files never change, a new one only takes the place of another. So a second name for one is as good as a copy
-/// and takes no room. Some disks know no second names.
+/// The files of Bittery never change, a new one only takes the place of another. So a second name for one is as good as
+/// a copy and takes no room. Some disks know no second names.
 fn link_all(from: &Path, to: &Path) -> io::Result<()> {
+    take_all(from, to, |from, to| {
+        fs::hard_link(from, to).or_else(|_| fs::copy(from, to).map(|_| ()))
+    })
+}
+
+fn take_all(from: &Path, to: &Path, take: fn(&Path, &Path) -> io::Result<()>) -> io::Result<()> {
     private_folder(to)?;
     for entry in fs::read_dir(from)? {
         let entry = entry?;
@@ -240,9 +259,9 @@ fn link_all(from: &Path, to: &Path) -> io::Result<()> {
             continue;
         }
         if kind.is_dir() {
-            link_all(&entry.path(), &target)?;
-        } else if fs::hard_link(entry.path(), &target).is_err() {
-            fs::copy(entry.path(), &target)?;
+            take_all(&entry.path(), &target, take)?;
+        } else {
+            take(&entry.path(), &target)?;
         }
     }
     Ok(())
@@ -319,12 +338,14 @@ async fn publish(
     }
 }
 
-pub(super) fn keep_the_newest(folder: &DataFolder) -> io::Result<()> {
+/// `newest` stays, whatever its name says: the clock may have been wrong before, or is now.
+pub(super) fn keep_the_newest(folder: &DataFolder, newest: &Path) -> io::Result<()> {
     let mut automatic = Vec::new();
     for entry in fs::read_dir(folder.backups())? {
         let entry = entry?;
         let name = entry.file_name().to_string_lossy().into_owned();
-        if name.starts_with(AUTOMATIC_PREFIX) && entry.file_type()?.is_dir() {
+        let is_automatic = name.starts_with(AUTOMATIC_PREFIX) && entry.file_type()?.is_dir();
+        if is_automatic && entry.path() != newest {
             // Its last part is the time.
             let time = name.len().saturating_sub("2027-01-31-030000".len());
             automatic.push((
@@ -334,7 +355,7 @@ pub(super) fn keep_the_newest(folder: &DataFolder) -> io::Result<()> {
         }
     }
     automatic.sort();
-    let too_many = automatic.len().saturating_sub(AUTOMATIC);
+    let too_many = automatic.len().saturating_sub(AUTOMATIC - 1);
     for (_, path) in &automatic[..too_many] {
         fs::remove_dir_all(path)?;
     }
@@ -351,20 +372,20 @@ pub(crate) fn prepare(
     is_for_running: bool,
 ) -> Result<About, Failure> {
     let _alone = folder.work_alone()?;
-    if folder.restore().exists() {
-        if is_for_running || folder.restore().join(HAS_BEGUN).exists() {
-            return Err("Bittery is restoring another backup. Let it come to its end, then repeat this command.".into());
-        }
-        // Nobody has started Bittery since, and somebody has decided anew.
-        put_away(folder)?;
+    let waits = folder.restore().exists();
+    if waits && (is_for_running || folder.restore().join(HAS_BEGUN).exists()) {
+        return Err("Bittery is restoring another backup. Let it come to its end, then repeat this command.".into());
     }
     let parts = folder
         .unfinished()
         .join(format!("restore-{:016x}", rand::random::<u64>()));
     private_folder(&parts)?;
     let prepared = (|| {
-        if backup.is_dir() {
+        if backup.starts_with(folder.backups()) && backup.is_dir() {
             link_all(backup, &parts)?;
+        } else if backup.is_dir() {
+            // Nobody knows who writes into this one later.
+            take_all(backup, &parts, |from, to| fs::copy(from, to).map(|_| ()))?;
         } else {
             unpack(backup, &parts)?;
         }
@@ -375,15 +396,18 @@ pub(crate) fn prepare(
         let id = format!("{:032x}", rand::random::<u128>());
         fs::write(parts.join(ID), id)?;
         sync_everything(&parts)?;
+        // Nobody has started Bittery since the other one, and somebody has decided anew.
+        if waits {
+            put_away(folder)?;
+        }
+        let _ = fs::remove_file(folder.restore_failed());
+        fs::rename(&parts, folder.restore())?;
+        sync_folder(folder.path())?;
         Ok(about)
     })();
     if prepared.is_err() {
         let _ = fs::remove_dir_all(&parts);
-        return prepared;
     }
-    let _ = fs::remove_file(folder.restore_failed());
-    fs::rename(&parts, folder.restore())?;
-    sync_folder(folder.path())?;
     prepared
 }
 
@@ -418,22 +442,21 @@ fn read_about(parts: &Path) -> io::Result<About> {
 }
 
 /// Everything that the list names has to be there as it was, and nothing else.
-fn look_through(parts: &Path) -> Result<About, Failure> {
+pub(super) fn look_through(parts: &Path) -> Result<About, Failure> {
     let about = read_about(parts)
         .map_err(|_| "This is no backup of a Bittery in one container, or it is not complete.")?;
     assert_not_newer(&about)?;
     let mut contents = hashes(parts)?;
-    contents.remove(ABOUT);
-    if contents != about.contents || !contents.contains_key(DATABASE) {
+    for own in [ABOUT, ID, HAS_BEGUN] {
+        contents.remove(own);
+    }
+    let has_other_files = !about.has_files && parts.join(FILES).exists();
+    if contents != about.contents || !contents.contains_key(DATABASE) || has_other_files {
         return Err("This backup is damaged. What is in it is not what was saved.".into());
     }
     let secrets = parts.join(SECRETS);
     if secrets.exists() {
         super::read_secrets(&secrets)?;
-    }
-    // A Bittery without any file.
-    if about.has_files {
-        private_folder(&parts.join(FILES))?;
     }
     Ok(about)
 }
@@ -492,31 +515,37 @@ pub(crate) async fn take_over(folder: &DataFolder) -> Result<(), Failure> {
     let id = fs::read_to_string(parts.join(ID))?;
     if restored_last(folder).await?.as_deref() != Some(&*id) {
         info!("Restoring a backup");
+        // It may have waited here for long.
+        if let Err(error) = look_through(&parts) {
+            return give_up(folder, &error.to_string());
+        }
         fs::write(parts.join(HAS_BEGUN), "")?;
         sync_folder(&parts)?;
         restore_database(folder, &parts, &id).await?;
         // Whatever the program has said, the database knows.
         if restored_last(folder).await?.as_deref() != Some(&*id) {
-            let why = "The database in the backup could not be read. Nothing was changed.";
-            error!("{why} The lines above say more");
-            let unfinished = folder.unfinished();
-            write_whole(&folder.restore_failed(), &unfinished, why.as_bytes())?;
-            return put_away(folder);
+            return give_up(folder, "The database in the backup could not be restored.");
         }
     }
 
     let (new, old) = (parts.join(FILES), parts.join("files-before"));
-    if new.exists() {
+    if about.has_files {
+        // The backup of a Bittery without any file has no folder for them.
+        if !new.exists() && !old.exists() {
+            private_folder(&new)?;
+        }
         if folder.files().exists() && !old.exists() {
             fs::rename(folder.files(), &old)?;
             sync_folder(&parts)?;
         }
-        // The start has made an empty one.
-        if folder.files().exists() {
-            fs::remove_dir_all(folder.files())?;
+        if new.exists() {
+            // The start has made an empty one.
+            if folder.files().exists() {
+                fs::remove_dir_all(folder.files())?;
+            }
+            fs::rename(&new, folder.files())?;
+            sync_folder(folder.path())?;
         }
-        fs::rename(&new, folder.files())?;
-        sync_folder(folder.path())?;
     }
     if parts.join(SECRETS).exists() {
         let secrets = fs::read(parts.join(SECRETS))?;
@@ -526,6 +555,14 @@ pub(crate) async fn take_over(folder: &DataFolder) -> Result<(), Failure> {
     put_away(folder)?;
     info!("The backup is restored");
     Ok(())
+}
+
+fn give_up(folder: &DataFolder, why: &str) -> Result<(), Failure> {
+    let why = format!("{why} Nothing was changed.");
+    error!("{why}");
+    let unfinished = folder.unfinished();
+    write_whole(&folder.restore_failed(), &unfinished, why.as_bytes())?;
+    put_away(folder)
 }
 
 /// In one step, so that nobody finds half of it.
@@ -540,6 +577,11 @@ fn put_away(folder: &DataFolder) -> Result<(), Failure> {
 /// The restore that this database is from. It stands in the comment of the schema, which every restore makes anew.
 async fn restored_last(folder: &DataFolder) -> Result<Option<String>, Failure> {
     let mut database = PgConnection::connect(&postgres::url(folder)).await?;
+    // The program can be gone while its transaction still comes to its end. This waits for that.
+    query("SELECT pg_advisory_lock($1)")
+        .bind(RESTORING)
+        .execute(&mut database)
+        .await?;
     let id = query_scalar("SELECT obj_description('public'::regnamespace, 'pg_namespace')")
         .fetch_one(&mut database)
         .await?;
@@ -554,6 +596,8 @@ async fn restore_database(folder: &DataFolder, parts: &Path, id: &str) -> io::Re
     tool("psql", folder)
         .args(["--no-psqlrc", "--quiet", "--single-transaction"])
         .args(["--set", "ON_ERROR_STOP=1", "--output", "/dev/null"])
+        .arg("--command")
+        .arg(format!("SELECT pg_advisory_xact_lock({RESTORING})"))
         .args(["--command", "SET client_min_messages = warning"])
         .args(["--command", "DROP SCHEMA public CASCADE"])
         .args(["--command", "CREATE SCHEMA public"])

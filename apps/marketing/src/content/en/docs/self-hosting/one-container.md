@@ -189,7 +189,7 @@ docker pull ghcr.io/bittery-org/bittery:latest
 docker stop bittery && docker rm bittery
 ```
 
-If the new release changes the database, Bittery makes a backup first. The newest three stay in `/data/backups`. Each one is a folder whose name starts with `update-` and shows both releases, such as `update-0.7.0-to-0.8.0-2027-01-31-030000`. Your files are in it too, and on most disks they don’t take up space twice. A file you delete for good stays in these backups until three newer ones have replaced them.
+If the new release changes the database, Bittery makes a backup first, unless you use [your own database](#your-own-database-or-s3-storage). The newest three stay in `/data/backups`. Each one is a folder whose name starts with `update-` and shows both releases, such as `update-0.7.0-to-0.8.0-2027-01-31-030000`. Your files are in it too, except those in your own S3 storage. On most disks they don’t take up space twice. A file you delete for good stays in these backups until three newer ones have replaced them.
 
 ### Go back to an earlier release
 

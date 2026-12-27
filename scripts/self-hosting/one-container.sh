@@ -94,7 +94,7 @@ for text in re.findall(r"<script(?![^>]*\bsrc=)[^>]*>(.+?)</script>", sys.stdin.
 
 step="a secret of one's own is not in the log"
 docker run -d --name "$name-own" -v "$name-own:/data" -e BITTERY_DOOR_KEY=test-test-test-test-test "$image" > /dev/null
-for _ in $(seq 1 100); do docker logs "$name-own" 2>&1 | grep -q "server listening" && break; sleep 0.2; done
+for _ in $(seq 1 100); do [[ "$(docker logs "$name-own" 2>&1)" != *"server listening"* ]] || break; sleep 0.2; done
 has "$(docker logs "$name-own" 2>&1)" "server listening"
 [[ "$(docker logs "$name-own" 2>&1)" != *"/open#"* ]]
 same "$(docker exec "$name-own" bittery address)" "http://localhost:3000/open#test-test-test-test-test"
@@ -155,7 +155,7 @@ with tarfile.open(sys.argv[2], "w", format=tarfile.GNU_FORMAT) as tar:
     for name in [*about["contents"], "about.json"]:
         tar.add(parts / name, name)
 PYTHON
-for damaged in half:"no backup" wrong:"could not be read"; do
+for damaged in half:"no backup" wrong:"could not be restored"; do
   docker exec -i "$name" sh -c 'cat > /data/given.tar' < "$place/${damaged%%:*}.tar"
   refused bittery restore /data/given.tar --yes
   has "$(cat "$place/said")" "${damaged#*:}"
@@ -299,7 +299,10 @@ database=(--network "$name" -e "DATABASE_URL=postgres://bittery:invented@$name-d
 # The files and the secrets are still here.
 refused docker run --rm --name "$name-lost" "${database[@]}" "$image"
 has "$(cat "$place/said")" "-v bittery:/data"
-refused docker run --rm --name "$name-lost" -e DATABASE_URL=" " "$image"
+refused docker run --rm --name "$name-lost" -e DATABASE_URL=$'\xc2\xa0' "${s3[@]}" -e JWT_SECRET=x -e BITTERY_DOOR_KEY=x "$image"
+has "$(cat "$place/said")" "-v bittery:/data"
+refused docker run --rm --name "$name-lost" -v "$name-lost:/data" -e BITTERY_DATA_DIR=/tmp/other "$image"
+has "$(cat "$place/said")" "always in /data"
 start "${closed[@]}" -v "$name-database:/data" "${database[@]}"
 address="$(bittery address)"
 same "$(docker exec "$name" sh -c 'ls -d /data/postgres 2> /dev/null || echo none')" none
@@ -312,8 +315,8 @@ docker rm -f "$name" > /dev/null
 
 step="nothing in the container"
 key=test-test-test-test-test
-start "${closed[@]}" "${database[@]}" "${s3[@]}" -e JWT_SECRET=invented -e BITTERY_DOOR_KEY=$key -e WEB_APP_URL=https://bittery.example.com
-same "$(bittery address)" "https://bittery.example.com/open#$key"
+start "${closed[@]}" "${database[@]}" "${s3[@]}" -e JWT_SECRET=invented -e BITTERY_DOOR_KEY=$key
+same "$(bittery address)" "http://localhost:3000/open#$key"
 has "$(ask "$question" -H "Bittery-Door: $key")" '"allowPublicSignup":true'
 has "$(ask / -D - -o /dev/null)" "connect-src 'self' https://s3.example.com"
 same "$(docker exec "$name" ls /data)" ""

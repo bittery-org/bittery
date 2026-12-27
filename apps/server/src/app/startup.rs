@@ -36,6 +36,8 @@ pub enum Ended {
 struct Own {
     folder: DataFolder,
     postgres: Option<OwnPostgres>,
+    /// Until the Server has started.
+    alone: Option<File>,
     /// Closed after the database has ended.
     _taken: File,
 }
@@ -43,6 +45,9 @@ struct Own {
 impl Own {
     async fn open(folder: DataFolder) -> Result<Self, RuntimeError> {
         let taken = folder.take()?;
+        // Before the database answers. Nobody makes a backup of one that is empty yet, half restored or half changed.
+        let alone = folder.work_alone()?;
+        folder.make_ready()?;
         let postgres = if is_set("DATABASE_URL") {
             None
         } else {
@@ -51,6 +56,7 @@ impl Own {
         Ok(Self {
             folder,
             postgres,
+            alone: Some(alone),
             _taken: taken,
         })
     }
@@ -71,10 +77,8 @@ impl ServerRuntime {
             return Self::start(Config::from_env()?, None).await;
         };
         let mut own = Own::open(folder).await?;
-        // Nobody makes a backup of a database that is only half restored or changed.
-        let alone = own.folder.work_alone()?;
         let started = Self::start_in_folder(&own).await;
-        drop(alone);
+        own.alone = None;
         match started {
             Ok(mut runtime) => {
                 if own.postgres.is_some() {
