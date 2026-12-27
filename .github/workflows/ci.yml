@@ -444,26 +444,15 @@ jobs:
       - name: Core, texts, colours and signs
         run: apps/ios/prepare.sh ${{ steps.core.outputs.cache-hit == 'true' && '--resources' || '' }}
 
+      # On a fresh runner Xcode sometimes knows no simulator until somebody has asked for them.
+      - run: xcrun simctl list devices available
+
       # Nothing is signed: a simulator needs no team.
-      - name: Build
+      - name: Build and test
         working-directory: apps/ios
         run: >-
-          xcodebuild build-for-testing -project Bittery.xcodeproj -scheme Bittery
-          -destination 'generic/platform=iOS Simulator' -derivedDataPath Derived -quiet COMPILER_INDEX_STORE_ENABLE=NO
-
-      # A new simulator keeps a runner busy for minutes. So it starts only when the build is done, and not by
-      # xcodebuild, whose tests would wait for several times as long.
-      - name: Start a simulator
-        run: |
-          simulator="$(xcrun simctl create CI 'iPhone 17')"
-          echo "SIMULATOR=$simulator" >> "$GITHUB_ENV"
-          xcrun simctl bootstatus "$simulator" -b
-
-      - name: Test
-        working-directory: apps/ios
-        run: >-
-          xcodebuild test-without-building -project Bittery.xcodeproj -scheme Bittery
-          -destination "id=$SIMULATOR" -derivedDataPath Derived
+          xcodebuild test -project Bittery.xcodeproj -scheme Bittery
+          -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath Derived -quiet
 
       # Only here, so that nobody gets a Core out of it that the app does not work with.
       - if: env.IS_MAIN == 'true' && steps.core.outputs.cache-hit != 'true'

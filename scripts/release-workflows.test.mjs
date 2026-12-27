@@ -128,7 +128,7 @@ test("whatever is part of Core builds the apps and the WASM again", () => {
 	// Not before the tests, or a Core that the app does not work with would stay there.
 	const ios = job("ci", "ios");
 	assert.ok(
-		ios.indexOf("test-without-building") < ios.indexOf("actions/cache/save@"),
+		ios.indexOf("xcodebuild test") < ios.indexOf("actions/cache/save@"),
 	);
 });
 
