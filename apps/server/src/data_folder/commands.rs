@@ -55,6 +55,9 @@ async fn backup(folder: &DataFolder) -> Result<(), Failure> {
     let file = backup::make(folder).await?;
     println!("The backup is there: {}", file.display());
     println!("It holds the secrets of this Bittery. Keep a copy on another computer, where only you can read it.");
+    if std::env::var("BITTERY_STORAGE_ENDPOINT").is_ok_and(|url| !url.trim().is_empty()) {
+        println!("Attachments and pictures lie with your storage provider and are not in it.");
+    }
     Ok(())
 }
 

@@ -221,7 +221,7 @@ async fn half_a_file_never_counts() {
     }
 }
 
-/// Otherwise one signed address could fill the disk with halves.
+/// Each address takes room for one file.
 #[tokio::test]
 async fn one_file_is_sent_only_once_at_a_time() {
     let folder = TestFolder::ready();
