@@ -100,6 +100,11 @@ fun NavBackStack<NavKey>.open(place: Place) {
 	add(place)
 }
 
+/** One page back. A second touch can come before the page has changed, and the Items have nothing behind them. */
+fun NavBackStack<NavKey>.goBack() {
+	if (size > 1) removeAt(lastIndex)
+}
+
 /** Whether somebody has closed the form of an Item on the way from [before] to here, in whatever way. */
 fun List<NavKey>.closesItemForm(before: List<NavKey>) = before.any(NavKey::isItemForm) && none(NavKey::isItemForm)
 

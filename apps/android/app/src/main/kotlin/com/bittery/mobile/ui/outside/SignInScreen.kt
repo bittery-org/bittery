@@ -39,6 +39,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.entryProvider
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import com.bittery.mobile.R
 import com.bittery.mobile.core.CoreClient
@@ -53,6 +54,7 @@ import com.bittery.mobile.ui.components.Question
 import com.bittery.mobile.ui.components.QuietLink
 import com.bittery.mobile.ui.components.SheetEntry
 import com.bittery.mobile.ui.components.Switch
+import com.bittery.mobile.ui.components.rememberLeavingPageDecorator
 import com.bittery.mobile.ui.items.address
 import com.bittery.mobile.ui.kit.CodeScanner
 import com.bittery.mobile.ui.kit.KeyForm
@@ -94,6 +96,7 @@ fun SignInScreen(
 	NavDisplay(
 		model.steps,
 		onBack = model::back,
+		entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator(), rememberLeavingPageDecorator()),
 		entryProvider =
 			entryProvider {
 				entry(SignInStep.Server) { ServerStep(model, now, known?.waitingReason, refusal, onLeave, onOtherAccount) }

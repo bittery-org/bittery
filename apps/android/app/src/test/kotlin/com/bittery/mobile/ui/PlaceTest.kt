@@ -6,6 +6,7 @@ import com.bittery.mobile.ui.root.MainPlace
 import com.bittery.mobile.ui.root.Place
 import com.bittery.mobile.ui.root.closesItemForm
 import com.bittery.mobile.ui.root.endsSearch
+import com.bittery.mobile.ui.root.goBack
 import com.bittery.mobile.ui.root.goOnWriting
 import com.bittery.mobile.ui.root.goTo
 import com.bittery.mobile.ui.root.open
@@ -63,6 +64,13 @@ class PlaceTest {
 		places.goTo(MainPlace.Security)
 		assertEquals(listOf(Place.Items, Place.Security), places.toList())
 		places.goTo(MainPlace.Items)
+		assertEquals(listOf<NavKey>(Place.Items), places.toList())
+	}
+
+	@Test
+	fun `whoever goes back twice at once still has the Items`() {
+		val places = NavBackStack<NavKey>(Place.Items, Place.Item("bank"))
+		repeat(2) { places.goBack() }
 		assertEquals(listOf<NavKey>(Place.Items), places.toList())
 	}
 }

@@ -59,7 +59,7 @@ fun moreActions(deeds: ItemDeeds, accountId: String, model: OpenItemViewModel, p
 
 		override fun trash() {
 			deeds.trash(accountId, item?.listed ?: return)
-			places.removeLastOrNull()
+			places.goBack()
 		}
 	}
 

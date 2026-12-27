@@ -29,12 +29,9 @@ class SmokeTest {
 
 	private fun press(name: String) = see(By.text(name).enabled(true)).click()
 
-	/** The page before has a field as well, so [sign] says that this one is there. */
-	private fun write(sign: String, text: String) {
-		see(By.text(sign))
-		// The one before fades away for a moment.
-		phone.waitForIdle()
-		see(By.clazz("android.widget.EditText")).text = text
+	/** The page before has a field as well and may still fade away, so [name] says which one is meant. */
+	private fun write(name: String, text: String) {
+		see(By.clazz("android.widget.EditText").hasDescendant(By.desc(name))).text = text
 	}
 
 	@Test
@@ -44,34 +41,35 @@ class SmokeTest {
 		val password = checkNotNull(given.getString("password"))
 		phone.executeShellCommand("am start -W -n com.bittery.mobile/.MainActivity")
 
-		write("Where is your Bittery?", checkNotNull(server))
+		write("Address", checkNotNull(server))
 		press("Continue")
 		// Only somebody whose Server is another machine is asked.
 		phone.wait(Until.findObject(By.text("Allow insecure HTTP for this account")), QUESTION_MS)?.let { consent ->
 			consent.click()
 			press("Continue")
 		}
-		write("Welcome back", checkNotNull(given.getString("email")))
+		write("Email", checkNotNull(given.getString("email")))
 		press("Continue")
-		write("Your Secret Key", checkNotNull(given.getString("secretKey")))
+		write("Secret Key", checkNotNull(given.getString("secretKey")))
 		press("Continue")
-		write("Finally, your password", password)
+		write("Master password", password)
 		press("Sign in")
 
 		val title = "Smoke ${System.currentTimeMillis()}"
 		see(By.desc("New item")).click()
-		write("Save", title)
+		write("Name", title)
 		// It comes with the first answer of the Server.
 		check(phone.wait(Until.gone(By.text("Choose a vault")), PATIENCE_MS)) { "No Vault came" }
 		press("Save")
 		see(By.textContains(title))
 		// The new one is open, and the rest lies behind it.
 		see(By.desc("Edit"))
-		phone.pressBack()
+		// Not the one of the phone: on a new phone the keyboard may come only now, and Android gives it that press.
+		press("Back")
 
 		see(By.descContains("account and settings")).click()
 		press("Lock Bittery")
-		write("Unlock", password)
+		write("Master password", password)
 		press("Unlock")
 		see(By.textContains(title))
 	}

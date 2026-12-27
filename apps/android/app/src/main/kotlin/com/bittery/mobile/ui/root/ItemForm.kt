@@ -29,7 +29,7 @@ import kotlinx.coroutines.flow.firstOrNull
 @Composable
 fun LeavesWith(vaultId: String?, isTravelling: Boolean, ways: ItemPlacesProjection?, places: NavBackStack<NavKey>) {
 	val isLeftBehind = isTravelling && vaultId != null && ways != null && ways.vaults.none { it.vaultId == vaultId }
-	LaunchedEffect(isLeftBehind) { if (isLeftBehind) places.removeLastOrNull() }
+	LaunchedEffect(isLeftBehind) { if (isLeftBehind) places.goBack() }
 }
 
 /** The form of an Item. When it is saved, the Item itself is there again. */
@@ -60,8 +60,8 @@ fun ItemForm(
 	}
 	LeavesWith(model.listed?.vaultId, isTravelling, ways, places)
 	LaunchedEffect(into?.vaultId) { into?.let { model.offerVault(it.vaultId) } }
-	EntryScreen(model, ways, onNewVault = { name -> graph.vaultDeeds.make(account.accountId, name) }, onBack = { places.removeLastOrNull() }) { saved ->
-		if (saved !is Saved.Problem && saved !is Saved.FilesMissing) places.removeLastOrNull()
+	EntryScreen(model, ways, onNewVault = { name -> graph.vaultDeeds.make(account.accountId, name) }, onBack = { places.goBack() }) { saved ->
+		if (saved !is Saved.Problem && saved !is Saved.FilesMissing) places.goBack()
 		when (saved) {
 			is Saved.Problem -> messages.say(Message(saved.text.from(words), isProblem = true))
 			is Saved.FilesMissing -> {
