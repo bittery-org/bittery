@@ -458,10 +458,7 @@ impl Runtime {
             .load_account_metadata(account_id, &scope.incarnation)
             .await?
             .ok_or_else(session_required)?;
-        let http = self.sessionless_http(
-            &metadata.whole_address(),
-            metadata.insecure_transport_confirmed,
-        )?;
+        let http = self.account_http(&metadata)?;
         let link = Link {
             scope,
             http,

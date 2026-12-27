@@ -79,6 +79,7 @@ private struct Ended: View {
 		case .deviceSignedOut: (.signedOutTitle, .signedOutText)
 		case .removedFromTeam: (.leftTeamTitle, .leftTeamText)
 		case .accountDeleted: (.goneAccountTitle, .goneAccountText)
+		case .serverKeyMismatch: (nil, .errorServerKeyMismatch)
 		case .reauthenticationRequired, .serverClosed, nil: nil
 		}
 	}
@@ -114,10 +115,10 @@ private struct ServerStep: View {
 	var body: some View {
 		page
 			.question(isPresented: $isScanning) {
-				CodeScanner { code in
-					let isKit = await model.readAddress(ofCode: code)
-					if isKit { isScanning = false }
-					return isKit
+				CodeScanner(readsAddress: true) { code in
+					let hasAddress = await model.readAddress(ofCode: code)
+					if hasAddress { isScanning = false }
+					return hasAddress
 				}
 			}
 			.fileImporter(isPresented: $isChoosing, allowedContentTypes: [.pdf, .plainText]) { file in
@@ -133,9 +134,10 @@ private struct ServerStep: View {
 				.submitLabel(.continue)
 				.onSubmit { Task { await model.next() } }
 				.disabled(model.isWorking)
-			if model.needsConsent { PlainHttpConsent(isAllowed: $model.allowsPlainHttp).padding(.top, 12) }
+			if model.needsConsent { ServerConsent(isAllowed: $model.allowsPlainHttp).padding(.top, 12) }
+			if model.needsKeyConfirmation { ServerConsent(isAllowed: $model.confirmsKey, keyChange: true).padding(.top, 12) }
 			NextButton(text: .outsideContinue, model: model, busy: .serverStepBusy)
-				.disabled(model.needsConsent && !model.allowsPlainHttp)
+				.disabled((model.needsConsent && !model.allowsPlainHttp) || (model.needsKeyConfirmation && !model.confirmsKey))
 			HStack {
 				QuietLink(.kitScan) { isScanning = true }
 				Spacer()
@@ -147,15 +149,16 @@ private struct ServerStep: View {
 	}
 }
 
-private struct PlainHttpConsent: View {
+private struct ServerConsent: View {
 	@Binding var isAllowed: Bool
+	var keyChange = false
 	@Environment(\.look) private var look
 
 	var body: some View {
 		Toggle(isOn: $isAllowed) {
 			VStack(alignment: .leading, spacing: 0) {
-				Text(.authInsecureHttpConfirmationLabel).writing(.row.medium)
-				Text(.authInsecureHttpConfirmationDescription).writing(.small).foregroundStyle(look.inkSoft)
+				Text(keyChange ? LocalizedStringResource.serverConfirmKey : .authInsecureHttpConfirmationLabel).writing(.row.medium)
+				Text(keyChange ? LocalizedStringResource.serverConfirmKeyText : .authInsecureHttpConfirmationDescription).writing(.small).foregroundStyle(look.inkSoft)
 			}
 		}
 		.tint(look.main)

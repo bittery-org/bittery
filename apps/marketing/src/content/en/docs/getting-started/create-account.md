@@ -12,9 +12,9 @@ Once you’re signed in, you can start saving items in your vault. Your Emergenc
 - **An email address** with an inbox you can access.
 - **A safe place for your Emergency Kit**, such as a locked drawer for a printed copy.
 
-## Sign up online
+## Create your account
 
-1. **Open the link in your browser.** If someone invited you, use the link in your invitation. If you’re setting up a new server, open the [full server address](/docs/self-hosting/address), including the part after the `#`, and select **Let’s go**. The first account gets the **Owner** role and can manage the server. Everyone else needs an invitation.
+1. **Connect to the server.** For a new server with [built-in HTTPS](/docs/self-hosting/one-container), choose **I have an address** in Desktop. Paste the entire link from the server terminal, choose **Continue**, then **Let’s go**. Finish the steps below in Desktop. If your browser trusts the server’s certificate, you can also open the [full server address](/docs/self-hosting/address) in Web. The first account becomes the **Owner**. If someone invited you, open your invitation link instead.
 2. **Enter your name and email address.** If you have an invitation, your email address is already filled in. You’ll use it to sign in and recover your account.
 3. **Choose a master password.** Try a long sentence only you know and don’t use anywhere else. Bittery requires at least eight characters. We recommend at least 14. Bittery never stores your master password or sends it to the server.
 4. **Save your Emergency Kit.** Select **Download** before you create the account. Open the PDF or print it. Your full server address is at the top. Below it you’ll find your Secret Key, in the format `A3-XXXXXX-XXXXXX-XXXXX-XXXXX-XXXXX`, followed by your Recovery Key.

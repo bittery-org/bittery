@@ -3,6 +3,7 @@ import { CopyButton, copyText, IconButton } from "@bittery/ui";
 import { IconEye, IconEyeOff } from "@bittery/ui/icons";
 import { type ReactNode, useState } from "react";
 import { useToast } from "../frame/messages";
+import { AddressCode } from "./address-code";
 
 const HIDDEN = "•••• •••• •••• •••• ••••";
 
@@ -29,11 +30,13 @@ export function AddressToCopy({
 	address,
 	place,
 	label,
+	showCode = false,
 }: {
 	address: string;
 	/** The same as in `copyText`. */
 	place: string;
 	label: ReactNode;
+	showCode?: boolean;
 }) {
 	const { m } = useI18n();
 	const [isShown, setIsShown] = useState(false);
@@ -76,6 +79,11 @@ export function AddressToCopy({
 					{m.address_copy()}
 				</CopyButton>
 			</div>
+			{showCode && isShown && (
+				<div className="col-span-full mt-3">
+					<AddressCode key={address} address={address} />
+				</div>
+			)}
 		</div>
 	);
 }

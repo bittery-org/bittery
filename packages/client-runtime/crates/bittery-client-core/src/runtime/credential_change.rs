@@ -176,9 +176,8 @@ impl Runtime {
             AccountKeyKind::RecoveryKey => generate_recovery_key(),
         });
         let new_key = SecretString::from(key.as_str());
-        let metadata = &installed.metadata;
-        let address = metadata.whole_address();
-        let address = self.address_to_pass_on(&address, metadata.insecure_transport_confirmed);
+        let http = installed.http(self)?;
+        let address = http.address_to_pass_on(installed.metadata.insecure_transport_confirmed);
         let kit = EmergencyKit {
             server_url: address.await?,
             email: normalize_email(&installed.metadata.email),
@@ -499,10 +498,7 @@ impl Installed {
         &self,
         runtime: &'a Runtime,
     ) -> Result<AuthHttpClient<'a>, RuntimeError> {
-        runtime.sessionless_http(
-            &self.metadata.whole_address(),
-            self.metadata.insecure_transport_confirmed,
-        )
+        runtime.account_http(&self.metadata)
     }
 }
 

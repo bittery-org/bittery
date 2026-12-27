@@ -12,6 +12,7 @@ use crate::domains::door::DoorKey;
 
 pub(crate) mod backup;
 pub(crate) mod commands;
+pub(crate) mod https;
 pub(crate) mod postgres;
 
 type Failure = Box<dyn std::error::Error + Send + Sync>;
@@ -58,7 +59,7 @@ impl DataFolder {
         .into_iter()
         .all(is_set);
         std::env::var_os("BITTERY_DATA_DIR")
-            .filter(|path| !path.is_empty() && !is_all_elsewhere)
+            .filter(|path| !path.is_empty() && (!is_all_elsewhere || is_set("BITTERY_HTTPS_URL")))
             .map(Self::at)
     }
     pub(crate) fn path(&self) -> &Path {

@@ -199,8 +199,9 @@ impl BitteryCore {
     pub async fn picture(&self, url: String) -> Option<Vec<u8>> {
         let (native, workers) = self.parts();
         let pictures = self.pictures.clone();
-        let url = native.core().picture_address(url);
-        let loading = workers.spawn(async move { pictures.load(&url).await });
+        let (address, pin) = native.core().server_picture(url)?;
+        let url = crate::exact_http_url(&address).ok()?;
+        let loading = workers.spawn(async move { pictures.load(url, pin).await });
         loading.await.ok()?
     }
 

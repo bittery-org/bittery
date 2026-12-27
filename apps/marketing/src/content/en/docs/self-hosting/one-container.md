@@ -10,9 +10,31 @@ One container has everything: the server, the web app, the database, and your fi
 
 - A computer that stays on, with an Intel, AMD, or 64-bit ARM processor.
 - [Docker](https://docs.docker.com/engine/install/).
-- An HTTPS address if you want to use the web app on other devices. [Tailscale](#with-tailscale) gives you one for free, or use the [reverse proxy](#with-a-reverse-proxy) you already have.
+- The server’s private IP address or a name your devices can reach. Choose **one** of the two ways to start below.
 
 ## Start Bittery
+
+### Connect Desktop and phones directly
+
+Replace `192.168.1.20` in both places with the address of the computer running Docker. Reserve it on your router if possible. Allow port 3000 only on your private network. Docker cannot tell which address your phone can reach.
+
+```bash
+docker run -d --name bittery --restart unless-stopped \
+  -p 192.168.1.20:3000:3000 -v bittery:/data \
+  -e BITTERY_HTTPS_URL=https://192.168.1.20:3000 \
+  ghcr.io/bittery-org/bittery:latest
+docker exec bittery bittery address
+```
+
+1. **In Desktop**, choose **I have an address** and paste the entire link from the terminal. [Create your account](/docs/getting-started/create-account) and keep your Emergency Kit. The first account becomes the Owner.
+2. **On Android or iOS**, scan the QR code in Bittery or paste the link. Sign in with your account, including your Secret Key and master password. You can run the second command again whenever you need the code.
+3. **Keep the code private.** Get it from your own terminal or an administrator you trust. It contains the secret part of the server address and the public key fingerprint. Bittery checks the key before sending anything private. You need no public domain, VPN account, reverse proxy or certificate installation.
+
+The server uses HTTPS on the one port you published. A browser still needs a certificate it trusts. For Web or browser share links, choose the setup below. Never click through a certificate warning.
+
+### Start for Web or a reverse proxy
+
+Use this command on its own. [Your reverse proxy](#with-a-reverse-proxy) or optionally [Tailscale](#with-tailscale) handles HTTPS. The default address works only on the server computer.
 
 1. **Run this command.** Docker downloads the image and starts it. Bittery makes its database and its secrets by itself.
 
@@ -62,6 +84,20 @@ One container has everything: the server, the web app, the database, and your fi
    ```
 
 ## With a reverse proxy
+
+### TLS passthrough
+
+Use the direct setup above. For example, if the proxy listens on `vault.example.com:443` and forwards TCP to the Docker host at `192.168.1.20:3000`, keep `-p 192.168.1.20:3000:3000` and set `BITTERY_HTTPS_URL=https://vault.example.com`. Allow only the proxy to reach that port. Bittery presents its own certificate. Pair using the terminal link or QR code.
+
+### TLS termination
+
+If the proxy ends TLS, leave `BITTERY_HTTPS_URL` unset and set `WEB_APP_URL` to the HTTPS address people open on the proxy. For a private company certificate, give Bittery the fingerprint of the **proxy’s leaf public key**. Use a trusted copy of its certificate on the proxy.
+
+```bash
+openssl x509 -in proxy.pem -noout -pubkey | openssl pkey -pubin -outform DER | openssl dgst -sha256
+```
+
+Set `BITTERY_TLS_SPKI_SHA256` to the 64 hexadecimal digits after `=` alongside `WEB_APP_URL` in the command below. Never take the fingerprint from an unverified connection. Run `docker exec bittery bittery address` to pair. Without a fingerprint, the apps use normal system trust on first setup. Web always uses browser trust.
 
 Your proxy handles HTTPS and sends every request for one domain or subdomain to Bittery. You don’t need rules for single paths.
 
@@ -117,7 +153,7 @@ You can use your own PostgreSQL, your own S3 storage, or both. Set `DATABASE_URL
 | `DATABASE_URL` | Your database | In the volume | Nothing. Back up your database and the volume together. |
 | Both | Your database | Your S3 storage | Nothing. Back up your database and your S3 storage together. |
 
-With `DATABASE_URL`, Bittery also makes no backup before an update. Make one yourself first. Keep the volume as long as anything is in it: the database, your files, or the secrets that Bittery made. You only don’t need it with your own database, your own S3 storage, and your own `JWT_SECRET` and `BITTERY_DOOR_KEY`, all of them together.
+With `DATABASE_URL`, Bittery also makes no backup before an update. Make one yourself first. Keep the volume as long as anything is in it: the database, your files, or the secrets that Bittery made. You can omit the volume only if you use your own database, S3 storage, `JWT_SECRET` and `BITTERY_DOOR_KEY` together and leave direct HTTPS disabled.
 
 ### A folder instead of a volume
 
@@ -137,6 +173,10 @@ Use the same `-v` and `--user` in every other command on this page that has `-v 
 The folder has to be on a disk of this computer. A database on a network share can break.
 
 ## Backups
+
+With direct HTTPS, also protect `/data/tls-key.der`. Keep a separate encrypted copy or back up the entire volume while the container is stopped. The `bittery backup` archive omits this private key. Restore it with the same owner and permissions (`0600`) before starting on another machine. Anyone with the key could impersonate your server.
+
+Renewing a certificate with the same key needs no new code. A new key stops paired connections. Verify the change independently, update the fingerprint if a proxy changed keys, then get a fresh code from the trusted terminal. Scan or paste it, confirm the change and sign in again on each device. If a key has leaked, replace it instead of restoring it.
 
 This command writes the database, your files, and the secrets into one file. Bittery keeps running. With [your own database or S3 storage](#your-own-database-or-s3-storage), you back those up yourself.
 

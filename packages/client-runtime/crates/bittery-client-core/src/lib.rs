@@ -61,7 +61,7 @@ pub use http_transport::{
     HttpHeader, HttpMethod, HttpRequest, HttpResponse, HttpStreamCommand, HttpStreamResponse,
 };
 #[doc(hidden)]
-pub use server_address::{server_and_door, DoorHeader, LOCAL_ORIGIN};
+pub use server_address::{ServerAddress, TlsPin, LOCAL_ORIGIN};
 
 #[doc(hidden)]
 pub use platform_storage::SerializedPlatformStorageExecutor;

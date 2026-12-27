@@ -32,6 +32,7 @@ const TEXTS: Record<RuntimeErrorCode, () => string> = {
 	AUTHORITY_MISSING: m.error_gone,
 	ACCESS_DENIED: m.error_not_allowed,
 	SERVER_CLOSED: m.error_server_closed,
+	SERVER_KEY_MISMATCH: m.error_server_key_mismatch,
 	READ_ONLY: m.error_read_only,
 	VAULT_KEY_SUPERSEDED: m.error_vault_key_replaced,
 	VAULT_KEY_UNCONFIRMED: m.error_vault_key_unconfirmed,

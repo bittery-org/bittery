@@ -210,6 +210,7 @@ pub(super) struct ServerState {
     pub(super) offline: bool,
     /// The secret part of its address.
     pub(super) door: String,
+    pub(super) tls_key: Option<crate::TlsPin>,
     /// The transport is a browser with the cookie, so the secret is in no header.
     pub(super) has_cookie: bool,
     /// Accepted work gets no answer, everything else does.
@@ -1310,8 +1311,14 @@ impl ServerState {
         if self.offline {
             return network_failure();
         }
+        if request.path == "/api/meta" {
+            return completed(200, &super::find_server_tests::metadata());
+        }
         if !self.has_cookie && request.header("bittery-door") != Some(&self.door) {
             return problem(403, "SERVER_CLOSED");
+        }
+        if request.path == "/api/v1/auth/registration-status" {
+            return completed(200, &json!({ "allowPublicSignup": false }));
         }
         if request.path == "/api/v1/door" {
             // Its own name is not the one that this Device uses.
@@ -1531,6 +1538,7 @@ impl TestServer {
                 received: Vec::new(),
                 offline: false,
                 door: DOOR.into(),
+                tls_key: None,
                 has_cookie: false,
                 writes_fail: false,
                 lose_replies: 0,
@@ -1934,6 +1942,20 @@ impl SerializedHttpExecutor for TestServer {
         self.calls.fetch_add(1, Ordering::SeqCst);
         let request: Value = serde_json::from_str(&request).unwrap();
         let url = request["url"].as_str().unwrap_or_default();
+        let opening = request.get("request").unwrap_or(&request);
+        if opening["url"]
+            .as_str()
+            .is_some_and(|url| url.starts_with("https://vault.example.test/"))
+        {
+            if let Some(key) = self.state().tls_key {
+                if opening["tlsPin"] != json!(key) {
+                    return Err(RuntimeError::new(
+                        crate::RuntimeErrorCode::ServerKeyMismatch,
+                        "key changed",
+                    ));
+                }
+            }
+        }
         let has_door = request.to_string().to_lowercase().contains("bittery-door");
         if has_door && request["type"].is_null() {
             assert!(

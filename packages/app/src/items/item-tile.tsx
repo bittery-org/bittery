@@ -8,7 +8,7 @@ import {
 	IconSmartphone,
 } from "@bittery/ui/icons";
 import { isLocalServer } from "../local-server";
-import { usePlatform } from "../platform";
+import { usePlatform, useServerPicture } from "../platform";
 import { cardMark } from "./card-mark";
 import { type Item, useItems } from "./items-provider";
 
@@ -37,11 +37,14 @@ export function ItemTile({
 		hidesWebsiteIcons || isLocalServer(serverUrl)
 			? null
 			: getFaviconUrl(url, serverUrl, pictureKey);
+	const picture = useServerPicture(
+		item.url ? mark(item.url) : cardMark(item.cardNumber),
+	);
 	const Sign = itemSigns[item.category];
 	return (
 		<Tile
 			name={item.title}
-			picture={item.url ? mark(item.url) : cardMark(item.cardNumber)}
+			picture={picture}
 			sign={Sign && <Sign />}
 			className={className}
 		/>

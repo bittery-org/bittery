@@ -6,6 +6,7 @@ struct Forgotten: Equatable {
 	let serverUrl: String
 	let email: String
 	let allowsPlainHttp: Bool
+	var sendsMail: Bool? = nil
 }
 
 enum RecoverStep: Int, CaseIterable { case email, code, recoveryKey, password, kit }
@@ -54,6 +55,7 @@ final class RecoverModel {
 	/// `onDone` comes without an Account if this Device could not open it.
 	init(core: any CoreClient, who: Forgotten, onDone: @escaping (_ accountId: String?) -> Void) {
 		(self.core, self.who, self.onDone, email) = (core, who, onDone, who.email)
+		sendsMail = who.sendsMail ?? false
 	}
 
 	var address: String { email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
@@ -66,6 +68,8 @@ final class RecoverModel {
 
 	/// Whoever needs no code should not read about one.
 	func open() async {
+		// Sign-in already checked the address. Searching again would discard a confirmed replacement key.
+		guard who.sendsMail == nil, begunFor == nil else { return }
 		let request = RuntimeRequest.findServer(address: who.serverUrl, insecureTransportConfirmed: who.allowsPlainHttp)
 		guard case .succeeded(.serverSearched(.found(let sendsMail, _))) = await core.request(request), begunFor == nil else { return }
 		self.sendsMail = sendsMail

@@ -3,7 +3,7 @@
 //! through, they carry nothing that belongs to an Account, and everything else goes through Core.
 
 use crate::tauri_api::{AskServerArgs, ServerAnswer};
-use bittery_client_core::server_and_door;
+use bittery_client_core::{Runtime, RuntimeErrorCode, ServerAddress, TlsPin};
 use bittery_client_native::{exact_http_url, NativeHttpClient, NativeRuntime};
 use std::{sync::Arc, time::Duration};
 use tauri::State;
@@ -33,9 +33,9 @@ impl PublicClient {
             .find(|(method, path)| *method == args.method && *path == args.path);
         let (method, path) = question.ok_or("This is no public question")?;
         // The rules of Core: plain HTTP to another computer needs the yes of the person.
-        let (server, door) = server_and_door(&args.server_url, args.insecure_transport_confirmed)
+        let server = ServerAddress::parse(&args.server_url, args.insecure_transport_confirmed)
             .map_err(|_| "This is no address of a Server")?;
-        let url = format!("{}{path}", server.as_str().trim_end_matches('/'));
+        let url = format!("{}{path}", server.url.as_str().trim_end_matches('/'));
         let url = exact_http_url(&url).map_err(|_| "This is no address of a Server")?;
         let mut request = match *method {
             "POST" => self
@@ -52,10 +52,10 @@ impl PublicClient {
         ] {
             request = request.header(name, value);
         }
-        if let Some((name, secret)) = door.filter(|_| !args.as_stranger) {
+        if let Some((name, secret)) = server.header().filter(|_| !args.as_stranger) {
             request = request.header(name, &*secret);
         }
-        let answer = tokio::time::timeout(TIME, read(&self.0, request)).await;
+        let answer = tokio::time::timeout(TIME, read(&self.0, request, server.tls_pin())).await;
         answer.map_err(|_| "The Server took too long")?
     }
 }
@@ -63,11 +63,16 @@ impl PublicClient {
 async fn read(
     client: &NativeHttpClient,
     request: reqwest::RequestBuilder,
+    pin: Option<TlsPin>,
 ) -> Result<ServerAnswer, String> {
     let unreachable = |_| "The Server could not be reached";
     let mut response = client
-        .send(request)
+        .send(request, pin)
         .await
+        .map_err(|error| match error.code {
+            RuntimeErrorCode::ServerKeyMismatch => "SERVER_KEY_MISMATCH",
+            _ => "The Server could not be reached",
+        })?
         .ok_or("The Server could not be reached")?;
     let content_type = response.headers().get(reqwest::header::CONTENT_TYPE);
     let content_type = content_type.and_then(|value| value.to_str().ok());
@@ -93,14 +98,22 @@ pub(crate) async fn ask_server(
     runtime: State<'_, Arc<NativeRuntime>>,
     question: AskServerArgs,
 ) -> Result<ServerAnswer, String> {
-    // A page of an Account knows only the first half of the address. Core has the other one.
-    let server_url = runtime.core().known_address(&question.server_url);
+    let server_url = public_address(runtime.core(), &question.server_url)?;
     client
         .ask(AskServerArgs {
             server_url,
             ..question
         })
         .await
+}
+
+// A page of an Account knows only the first half of the address. Core has the other one.
+fn public_address(core: &Runtime, address: &str) -> Result<String, &'static str> {
+    core.setup_address(address)
+        .map_err(|error| match error.code {
+            RuntimeErrorCode::ServerKeyMismatch => "SERVER_KEY_MISMATCH",
+            _ => "This is no address of a Server",
+        })
 }
 
 #[cfg(test)]
@@ -110,6 +123,15 @@ mod tests {
         io::{AsyncReadExt, AsyncWriteExt},
         net::TcpListener,
     };
+
+    #[test]
+    fn an_invalid_address_is_not_a_changed_key() {
+        let core = Runtime::new();
+        assert_eq!(
+            public_address(&core, "file:///etc/passwd").unwrap_err(),
+            "This is no address of a Server"
+        );
+    }
 
     fn question(server_url: &str, method: &str, path: &str) -> AskServerArgs {
         AskServerArgs {

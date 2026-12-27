@@ -40,3 +40,23 @@ the secret; the bundled Caddy leaves it out. A program that cuts a link at the `
 takes a pasted address. Pictures in Desktop cannot send a header and use a derived key that opens only
 them. Until clients can change the secret by themselves, a new one means that everybody opens the new address and signs
 in again in apps. A client that asks for the address of a Server, as in ADR 0016, asks for the whole one.
+
+## Pairing a native Device
+
+The terminal and the admin page can show `/open#<secret>?pin=<hex>` as a link and QR code. Both
+parts stay in the fragment. Only the secret goes into the door header. The pin is SHA-256 of the
+leaf certificate's DER SubjectPublicKeyInfo. It authenticates the endpoint only when the person
+gets the code from a trusted source. It conveys no Account Secret Key, Session or private key.
+
+Core keeps the pin with the Account's address. Native TLS checks the key, host, validity, usage and
+handshake signature before the first HTTP byte. A scan replaces CA trust for this endpoint, even
+for a publicly trusted certificate. Connections with different trust never share a pool. A plain
+first address uses system trust. Omitting the pin later cannot clear one. Another origin cannot
+inherit the door secret. A replacement needs the exact new code, confirmation and successful sign-in.
+Existing Sessions retain their own trust until then. Separate object storage uses its own system trust.
+
+Web always needs HTTPS the browser trusts. A QR code cannot change a browser's trust store.
+
+An approved Extension can use a paired Account through Desktop (ADR 0004). Desktop's Core
+checks the Server key and owns the Session. The Extension never receives the pairing address
+or connects to the Server, so the browser does not need to trust the Server's certificate.

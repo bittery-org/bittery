@@ -172,7 +172,7 @@ async fn invoke_stream(
         biased;
         () = cancellation.cancelled() => Ok(HttpStreamResponse::Cancelled),
         result = lease.executor.invoke(request) => {
-            let response = result.map_err(|_| RuntimeError::invariant("HTTP stream executor invocation failed"))?;
+            let response = result.map_err(super::invocation_failure)?;
             serde_json::from_str(&response).map_err(|_| RuntimeError::invariant("HTTP stream executor response is invalid"))
         }
     }

@@ -57,6 +57,11 @@ method: HttpMethod
  * It still has to arrive when the page closes or loads again. Then nobody hears the answer.
  */
 outlivesPage: boolean
+/**
+ * @minItems 32
+ * @maxItems 32
+ */
+tlsPin?: ([number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number, number] | null)
 url: string
 }
 export interface HttpHeader {

@@ -94,6 +94,7 @@ enum AccountWaitingReason: String, Decodable, Hashable, Sendable {
 	case removedFromTeam
 	case accountDeleted
 	case serverClosed
+	case serverKeyMismatch
 }
 
 struct Address: Encodable, Decodable, Hashable, Sendable, Unprinted {
@@ -1442,6 +1443,7 @@ enum RuntimeErrorCode: String, Decodable, Hashable, Sendable {
 	case rateLimited = "RATE_LIMITED"
 	case connectionRequired = "CONNECTION_REQUIRED"
 	case serverClosed = "SERVER_CLOSED"
+	case serverKeyMismatch = "SERVER_KEY_MISMATCH"
 	case vaultKeySuperseded = "VAULT_KEY_SUPERSEDED"
 	case vaultMembersChanged = "VAULT_MEMBERS_CHANGED"
 	case vaultHasChanged = "VAULT_HAS_CHANGED"
@@ -1524,6 +1526,7 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 	case makePassword(recipe: PasswordRecipe)
 	case ratePassword(password: String)
 	case writeEmergencyKit(kit: EmergencyKit)
+	case readServerCode(text: String)
 	case readEmergencyKit(text: String)
 	case readDeviceSessions(accountId: String)
 	case renameDeviceSession(accountId: String, deviceName: String, sessionId: String)
@@ -1545,6 +1548,7 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 	case saveNewerItems(accountId: String, vaultId: String? = nil)
 	case chooseVersion(accountId: String, guard: ItemEditGuard, keep: VersionToKeep, operationId: String)
 	case suggestVaultIcon(name: String)
+	case confirmServerKey(address: String)
 	case findServer(address: String, insecureTransportConfirmed: Bool)
 	case readSecretKeyHint(email: String, insecureTransportConfirmed: Bool, serverUrl: String)
 	case signIn(email: String, insecureTransportConfirmed: Bool, masterPassword: String, secretKey: String, serverUrl: String)
@@ -1738,6 +1742,9 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 		case let .writeEmergencyKit(kit):
 			try fields.encode("writeEmergencyKit", forKey: .type)
 			try fields.encode(kit, forKey: .kit)
+		case let .readServerCode(text):
+			try fields.encode("readServerCode", forKey: .type)
+			try fields.encode(text, forKey: .text)
 		case let .readEmergencyKit(text):
 			try fields.encode("readEmergencyKit", forKey: .type)
 			try fields.encode(text, forKey: .text)
@@ -1825,6 +1832,9 @@ enum RuntimeRequest: Encodable, Hashable, Sendable, Unprinted {
 		case let .suggestVaultIcon(name):
 			try fields.encode("suggestVaultIcon", forKey: .type)
 			try fields.encode(name, forKey: .name)
+		case let .confirmServerKey(address):
+			try fields.encode("confirmServerKey", forKey: .type)
+			try fields.encode(address, forKey: .address)
 		case let .findServer(address, insecureTransportConfirmed):
 			try fields.encode("findServer", forKey: .type)
 			try fields.encode(address, forKey: .address)
@@ -2209,6 +2219,7 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 	case itemTotp(code: String)
 	case itemMovedToAccount(accountId: String, itemId: String)
 	case emergencyKitWritten(text: String)
+	case serverCodeRead(address: String?)
 	case emergencyKitRead(kit: EmergencyKit?)
 	case deviceSessions(sessions: [DeviceSession])
 	case deviceSessionRenamed(deviceName: String, sessionId: String)
@@ -2322,6 +2333,7 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 		case "itemTotp": self = try .itemTotp(code: fields.decode(String.self, forKey: .code))
 		case "itemMovedToAccount": self = try .itemMovedToAccount(accountId: fields.decode(String.self, forKey: .accountId), itemId: fields.decode(String.self, forKey: .itemId))
 		case "emergencyKitWritten": self = try .emergencyKitWritten(text: fields.decode(String.self, forKey: .text))
+		case "serverCodeRead": self = try .serverCodeRead(address: fields.decodeIfPresent(String.self, forKey: .address))
 		case "emergencyKitRead": self = try .emergencyKitRead(kit: fields.decodeIfPresent(EmergencyKit.self, forKey: .kit))
 		case "deviceSessions": self = try .deviceSessions(sessions: fields.decode([DeviceSession].self, forKey: .sessions))
 		case "deviceSessionRenamed": self = try .deviceSessionRenamed(deviceName: fields.decode(String.self, forKey: .deviceName), sessionId: fields.decode(String.self, forKey: .sessionId))
@@ -2405,7 +2417,7 @@ enum RuntimeResponse: Decodable, Hashable, Sendable, Unprinted {
 	}
 
 	private enum CodingKeys: String, CodingKey {
-		case accepted, access, accountId, accounts, action, answer, assertion, attachmentId, baseShareUrl, choices, code, codeRequired, count, created, currentTeamId, deviceName, draft, enabled, failures, field, found, hardware, hasMore, hint, icon, inactivityTimeoutMs, invitationId, invitations, isRight, itemId, itemIds, items, key, kit, left, link, linkId, links, locksInMs, logins, logs, made, masterPasswordReentryPeriodMs, membersChanged, operationId, outcome, page, passwords, pending, periodMs, reason, rejectionCode, replicaRevision, restartRequired, result, results, role, saved, scope, sessionId, sessions, setup, status, strength, suggestions, teamId, teamName, text, trashed, type, unlocked, user, userId, value, values, vaultId, vaultIdsDue, vaultsDueForOthers, words
+		case accepted, access, accountId, accounts, action, address, answer, assertion, attachmentId, baseShareUrl, choices, code, codeRequired, count, created, currentTeamId, deviceName, draft, enabled, failures, field, found, hardware, hasMore, hint, icon, inactivityTimeoutMs, invitationId, invitations, isRight, itemId, itemIds, items, key, kit, left, link, linkId, links, locksInMs, logins, logs, made, masterPasswordReentryPeriodMs, membersChanged, operationId, outcome, page, passwords, pending, periodMs, reason, rejectionCode, replicaRevision, restartRequired, result, results, role, saved, scope, sessionId, sessions, setup, status, strength, suggestions, teamId, teamName, text, trashed, type, unlocked, user, userId, value, values, vaultId, vaultIdsDue, vaultsDueForOthers, words
 	}
 }
 
@@ -2448,6 +2460,7 @@ enum ServerSearch: Decodable, Hashable, Sendable, Unprinted {
 	case found(sendsMail: Bool, serverUrl: String)
 	case closed(hasSecret: Bool)
 	case notEncrypted
+	case keyChanged
 	case noBittery
 	case silent
 
@@ -2457,6 +2470,7 @@ enum ServerSearch: Decodable, Hashable, Sendable, Unprinted {
 		case "found": self = try .found(sendsMail: fields.decode(Bool.self, forKey: .sendsMail), serverUrl: fields.decode(String.self, forKey: .serverUrl))
 		case "closed": self = try .closed(hasSecret: fields.decode(Bool.self, forKey: .hasSecret))
 		case "notEncrypted": self = .notEncrypted
+		case "keyChanged": self = .keyChanged
 		case "noBittery": self = .noBittery
 		case "silent": self = .silent
 		default: throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "ServerSearch"))

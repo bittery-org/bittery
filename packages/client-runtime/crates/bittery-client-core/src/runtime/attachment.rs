@@ -68,8 +68,16 @@ pub trait FileTarget: HostObject {
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
 pub trait ObjectStorage: HostPort {
-    async fn download(&self, url: &str) -> Result<Box<dyn ObjectDownload>, TransferFailed>;
-    async fn upload(&self, url: &str) -> Result<Box<dyn ObjectUpload>, TransferFailed>;
+    async fn download(
+        &self,
+        url: &str,
+        pin: Option<TlsPin>,
+    ) -> Result<Box<dyn ObjectDownload>, TransferFailed>;
+    async fn upload(
+        &self,
+        url: &str,
+        pin: Option<TlsPin>,
+    ) -> Result<Box<dyn ObjectUpload>, TransferFailed>;
 }
 
 /// Dropping it ends the download.
@@ -95,9 +103,24 @@ pub enum ObjectUploadOutcome {
     Unanswered,
 }
 
-/// The content did not get through. Whatever the reason is, the person can only try again.
+/// Only a change of Server key calls for a different action than trying again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TransferFailed;
+pub enum TransferFailed {
+    Unavailable,
+    ServerKeyMismatch,
+}
+
+impl TransferFailed {
+    fn explain(self, message: &'static str) -> RuntimeError {
+        match self {
+            Self::Unavailable => retryable(message),
+            Self::ServerKeyMismatch => RuntimeError::new(
+                RuntimeErrorCode::ServerKeyMismatch,
+                "the Server key does not match",
+            ),
+        }
+    }
+}
 
 const UNREACHABLE: RuntimeErrorCode = RuntimeErrorCode::RetryableTransport;
 
@@ -140,7 +163,7 @@ impl Runtime {
         let file_size = u64::try_from(source.file_size)
             .map_err(|_| size_rejected("Attachment size authority is invalid"))?;
         let most = sealed_size(file_size)?;
-        let mut checked = Arriving::open(self, &*storage, &url, most).await?;
+        let mut checked = Arriving::open(&flow, &*storage, &url, most).await?;
         let mut scanner = AttachmentEnvelopeScanner::new();
         while let Some(content) = checked.next().await? {
             for chunk in content.chunks(MAX_ATTACHMENT_ENVELOPE_INPUT_CHUNK) {
@@ -166,7 +189,7 @@ impl Runtime {
         let not_authentic = |_| retryable("Attachment ciphertext authentication failed");
         // On a slow line the first address is over by now.
         let url = download_address(&flow, &source).await?;
-        let mut sealed = Arriving::open(self, &*storage, &url, most).await?;
+        let mut sealed = Arriving::open(&flow, &*storage, &url, most).await?;
         while let Some(content) = sealed.next().await? {
             for chunk in content.chunks(MAX_ATTACHMENT_ENVELOPE_INPUT_CHUNK) {
                 let plaintext = decryptor.push(chunk).map_err(not_authentic)?;
@@ -273,8 +296,10 @@ impl Runtime {
             AttachmentBlobEncryptor::new(*target.attachment_key, scope).map_err(|_| {
                 RuntimeError::invariant("Attachment blob encryptor could not be created")
             })?;
-        let failed = |TransferFailed| retryable("Attachment binary upload failed");
-        let sending = storage.upload(&grant.upload_url).await;
+        let failed = |error: TransferFailed| error.explain("Attachment binary upload failed");
+        let sending = storage
+            .upload(&grant.upload_url, flow.http.pin_for_file(&grant.upload_url))
+            .await;
         let mut sending = sending.map_err(failed)?;
         let mut read_bytes = 0_u64;
         loop {
@@ -565,12 +590,13 @@ struct Arriving<'a> {
 
 impl<'a> Arriving<'a> {
     async fn open(
-        runtime: &'a Runtime,
+        flow: &ForegroundServerFlow<'a>,
         storage: &dyn ObjectStorage,
         url: &str,
         most: u64,
     ) -> Result<Self, RuntimeError> {
-        let download = in_time(runtime, storage.download(url)).await?;
+        let runtime = flow.runtime;
+        let download = in_time(runtime, storage.download(url, flow.http.pin_for_file(url))).await?;
         Ok(Self {
             runtime,
             download,
@@ -594,8 +620,8 @@ async fn in_time<T>(
 ) -> Result<T, RuntimeError> {
     within(runtime.http_transport.timer(), REQUEST_MS, part)
         .await
-        .unwrap_or(Err(TransferFailed))
-        .map_err(|TransferFailed| retryable("Attachment binary download failed"))
+        .unwrap_or(Err(TransferFailed::Unavailable))
+        .map_err(|error| error.explain("Attachment binary download failed"))
 }
 
 /// The plaintext of a download on its way to the host. It never gets longer than the Server said.

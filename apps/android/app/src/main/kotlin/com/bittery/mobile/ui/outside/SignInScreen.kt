@@ -29,7 +29,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.error
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -48,11 +47,9 @@ import com.bittery.mobile.core.protocol.AccountWaitingReason
 import com.bittery.mobile.core.protocol.RuntimeErrorCode
 import com.bittery.mobile.platform.AndroidLocalNetwork
 import com.bittery.mobile.platform.openAppSettings
-import com.bittery.mobile.ui.components.BottomSheet
 import com.bittery.mobile.ui.components.Field
 import com.bittery.mobile.ui.components.Question
 import com.bittery.mobile.ui.components.QuietLink
-import com.bittery.mobile.ui.components.SheetEntry
 import com.bittery.mobile.ui.components.Switch
 import com.bittery.mobile.ui.components.rememberLeavingPageDecorator
 import com.bittery.mobile.ui.items.address
@@ -155,10 +152,10 @@ private fun ServerStep(
 			AccountWaitingReason.DeviceSignedOut -> R.string.signed_out_title to R.string.signed_out_text
 			AccountWaitingReason.RemovedFromTeam -> R.string.left_team_title to R.string.left_team_text
 			AccountWaitingReason.AccountDeleted -> R.string.gone_account_title to R.string.gone_account_text
+			AccountWaitingReason.ServerKeyMismatch -> R.string.server_step_title to R.string.error_server_key_mismatch
 			AccountWaitingReason.ServerClosed -> R.string.closed_title to R.string.closed_text_refused
 			else -> R.string.server_step_title to R.string.server_step_text
 		}
-	var isReading by remember { mutableStateOf(false) }
 	var isScanning by rememberSaveable { mutableStateOf(false) }
 	val files = LocalContext.current.contentResolver
 	val pickFile = rememberLauncherForActivityResult(OpenDocument()) { file ->
@@ -174,47 +171,31 @@ private fun ServerStep(
 			keyboard = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
 			onDone = { model.next() },
 		)
-		if (now.needsConsent) PlainHttpConsent(now.allowsPlainHttp, model::allowPlainHttp)
+		if (now.needsConsent) ServerConsent(now.allowsPlainHttp, model::allowPlainHttp)
+		if (now.needsKeyConfirmation) ServerConsent(now.confirmsKey, model::confirmKey, keyChange = true)
 		MainButton(
 			R.string.outside_continue,
 			model::next,
 			now.isWorking,
 			R.string.server_step_busy,
-			isEnabled = !now.needsConsent || now.allowsPlainHttp,
+			isEnabled = (!now.needsConsent || now.allowsPlainHttp) && (!now.needsKeyConfirmation || now.confirmsKey),
 		)
 		if (now.asksForLocalNetwork) LocalNetworkQuestion(model::answerLocalNetwork)
 		val context = LocalContext.current
 		QuietLinks {
 			if (now.isLocalNetworkRefused) QuietLink(stringResource(R.string.mobile_open_settings), context::openAppSettings)
-			QuietLink(stringResource(R.string.server_step_from_kit), { isReading = true }, isEnabled = !now.isWorking)
+			QuietLink(stringResource(R.string.kit_scan), { isScanning = true }, isEnabled = !now.isWorking)
+			QuietLink(stringResource(R.string.kit_open_file), { pickFile.launch(arrayOf("application/pdf", "text/plain")) }, isEnabled = !now.isWorking)
 			if (onLeave != null) QuietLink(stringResource(R.string.ui_back), onLeave)
 			if (onOtherAccount != null) QuietLink(stringResource(R.string.unlock_other_account), onOtherAccount)
 		}
 	}
-	if (isReading)
-		KitSheet(onScan = { isScanning = true }, onFile = { pickFile.launch(arrayOf("application/pdf", "text/plain")) }, onLeave = { isReading = false })
 	if (isScanning)
-		CodeScanner(Scanned.Kit, onRead = { code -> model.readAddress(code).also { if (it) isScanning = false } }, onLeave = { isScanning = false })
-}
-
-/** With the camera or from the file that Bittery has made. */
-@Composable
-private fun KitSheet(onScan: () -> Unit, onFile: () -> Unit, onLeave: () -> Unit) {
-	BottomSheet(onLeave) {
-		Text(stringResource(R.string.server_step_from_kit), Modifier.padding(start = 10.dp, bottom = 8.dp).semantics { heading() }, style = Type.lead)
-		SheetEntry(R.drawable.lucide_camera, R.string.kit_scan_sheet, {
-			onLeave()
-			onScan()
-		})
-		SheetEntry(R.drawable.lucide_file_up, R.string.kit_open_file, {
-			onLeave()
-			onFile()
-		})
-	}
+		CodeScanner(Scanned.Server, onRead = { code -> model.readAddress(code).also { if (it) isScanning = false } }, onLeave = { isScanning = false })
 }
 
 @Composable
-private fun PlainHttpConsent(isAllowed: Boolean, onChange: (Boolean) -> Unit) {
+private fun ServerConsent(isAllowed: Boolean, onChange: (Boolean) -> Unit, keyChange: Boolean = false) {
 	Row(
 		Modifier.padding(top = 12.dp)
 			.surface(Shapes.inner, look.quiet)
@@ -224,9 +205,9 @@ private fun PlainHttpConsent(isAllowed: Boolean, onChange: (Boolean) -> Unit) {
 		Arrangement.spacedBy(12.dp),
 	) {
 		Column(Modifier.weight(1f)) {
-			Text(stringResource(R.string.auth_insecure_http_confirmation_label), style = Type.row.medium)
+			Text(stringResource(if (keyChange) R.string.server_confirm_key else R.string.auth_insecure_http_confirmation_label), style = Type.row.medium)
 			Text(
-				stringResource(R.string.auth_insecure_http_confirmation_description),
+				stringResource(if (keyChange) R.string.server_confirm_key_text else R.string.auth_insecure_http_confirmation_description),
 				color = look.inkSoft,
 				style = Type.small,
 			)

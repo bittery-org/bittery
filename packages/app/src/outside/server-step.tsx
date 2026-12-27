@@ -1,4 +1,6 @@
 import { isServerClosed } from "@bittery/api-contract";
+import { RuntimeRequestError } from "@bittery/client-runtime/client";
+import { errorText } from "@bittery/client-runtime/presentation";
 import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
 import {
@@ -108,13 +110,18 @@ export function ServerStep({
 		isClosed ? m.closed_refused() : undefined,
 	);
 	const [allowsHttp, setAllowsHttp] = useState(false);
+	const [newKey, setNewKey] = useState<string>();
+	const [confirmed, setConfirmed] = useState(false);
 	const typed = readServerAddress(address);
+	const needsKey = newKey === address;
 	const needsConsent = typed !== null && isRemoteHttpServer(typed.url);
 
 	const write = (next: string) => {
 		setError(undefined);
 		// Whoever said yes meant the address that stood there.
 		setAllowsHttp(false);
+		setNewKey(undefined);
+		setConfirmed(false);
 		onAddressChange(next);
 	};
 	/** The kit has the whole address. Its keys come later, and nothing of them is kept here. */
@@ -130,13 +137,40 @@ export function ServerStep({
 	const look = () =>
 		search.run(async () => {
 			if (typed === null) return setError(m.server_step_nobody());
-			const server = connect(wholeAddress(typed.url, typed.secret), allowsHttp);
+			const target = wholeAddress(typed.url, typed.secret, typed.pin);
+			if (typed.pin) {
+				if (needsKey && !confirmed) return;
+				try {
+					const answer = needsKey
+						? await runtime.confirmServerKey(target)
+						: await runtime.findServer({
+								address: target,
+								insecureTransportConfirmed: false,
+							});
+					if (answer.type === "keyChanged") {
+						setConfirmed(false);
+						return setNewKey(address);
+					}
+					if (answer.type === "found")
+						return onFound(connect(answer.serverUrl, false));
+					return setError(
+						answer.type === "closed"
+							? m.closed_refused()
+							: m.server_step_nobody(),
+					);
+				} catch (cause) {
+					return setError(errorText(cause));
+				}
+			}
+			const server = connect(target, allowsHttp);
 			try {
 				// Everybody may ask this, so it says whether a Bittery is there. The next one opens only
 				// with the whole address.
 				await server.api.meta.get();
 				await server.api.auth.registrationStatus();
 			} catch (cause) {
+				if (cause instanceof RuntimeRequestError)
+					return setError(errorText(cause));
 				if (isServerClosed(cause))
 					return setError(
 						typed.secret !== null
@@ -169,23 +203,28 @@ export function ServerStep({
 						autoCapitalize="off"
 						placeholder={m.server_step_placeholder()}
 						value={address}
+						disabled={search.isRunning}
 						onValueChange={write}
 					/>
 				</Field>
-				{needsConsent && (
+				{(needsConsent || needsKey) && (
 					// biome-ignore lint/a11y/noLabelWithoutControl: the switch inside is one
 					<label className="flex cursor-pointer items-start gap-3 rounded-in bg-quiet px-4 py-3">
 						<span className="flex-1">
 							<b className="block font-medium">
-								{m.auth_insecure_http_confirmation_label()}
+								{needsKey
+									? m.server_confirm_key()
+									: m.auth_insecure_http_confirmation_label()}
 							</b>
 							<span className="text-pretty text-ink-soft text-small">
-								{m.auth_insecure_http_confirmation_description()}
+								{needsKey
+									? m.server_confirm_key_text()
+									: m.auth_insecure_http_confirmation_description()}
 							</span>
 						</span>
 						<Switch
-							checked={allowsHttp}
-							onCheckedChange={setAllowsHttp}
+							checked={needsKey ? confirmed : allowsHttp}
+							onCheckedChange={needsKey ? setConfirmed : setAllowsHttp}
 							className="mt-0.5"
 						/>
 					</label>
@@ -196,7 +235,7 @@ export function ServerStep({
 					variant="main"
 					size="wide"
 					busy={search.isRunning && m.server_step_busy()}
-					disabled={needsConsent && !allowsHttp}
+					disabled={(needsConsent && !allowsHttp) || (needsKey && !confirmed)}
 				>
 					{m.outside_continue()}
 				</Button>

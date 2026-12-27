@@ -22,6 +22,8 @@ pub enum ServerSearch {
     Closed { has_secret: bool },
     /// The way there is not encrypted. Nobody asked it anything yet, because the person decides that.
     NotEncrypted,
+    /// This code names a different key than the one the Device knows. No connection has been made.
+    KeyChanged,
     /// This is no address, or something else answers there.
     NoBittery,
     /// Nothing answers. Perhaps the phone has no connection.

@@ -14,11 +14,12 @@ mod runtime;
 mod sealed_secrets;
 mod storage;
 mod storage_gate;
+mod tls;
 
 pub use client::NativeHttpClient;
 pub use device_id::device_id;
 pub use device_lease::{DeviceLeaseMode, NativeDeviceLease};
-pub use http::{exact_http_client, exact_http_url, NativeHttpExecutor};
+pub use http::{exact_http_url, NativeHttpExecutor};
 pub use runtime::{works_without_storage, NativeRuntime};
 pub use sealed_secrets::{SealedSecrets, SealingKey};
 pub use storage::{DeviceSecrets, NativePlatformStorage};

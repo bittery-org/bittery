@@ -26,7 +26,7 @@ fn json_answer(body: &Value) -> Value {
     completed(200, serde_json::to_vec(body).unwrap())
 }
 
-fn metadata() -> Value {
+pub(super) fn metadata() -> Value {
     metadata_with(&[])
 }
 

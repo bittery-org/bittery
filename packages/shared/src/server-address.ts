@@ -12,6 +12,8 @@ export interface ServerAddress {
 	/** Something stands behind the `#`, whether it is whole or not. */
 	hasSecondPart: boolean;
 	invitationToken: string | null;
+	/** Used only by native clients. Never send this in the door header. */
+	pin?: string;
 }
 
 const PAGE = /\/open$/;
@@ -24,11 +26,14 @@ function readServerSecret(text: string): string | null {
 
 /** What stands behind the `#`, in the address bar as in a pasted address. */
 export function readSecondPart(hash: string): Omit<ServerAddress, "url"> {
-	const [secret = "", token] = hash.replace(/^#/, "").trim().split("/", 2);
+	const fragment = hash.replace(/^#/, "").trim();
+	const pinned = /^([^/?]+)\?pin=([a-fA-F0-9]{64})$/.exec(fragment);
+	const [secret = "", token] = pinned ? [pinned[1]] : fragment.split("/", 2);
 	return {
 		secret: readServerSecret(secret),
 		hasSecondPart: secret !== "",
 		invitationToken: token || null,
+		...(pinned ? { pin: pinned[2]?.toLowerCase() } : {}),
 	};
 }
 
@@ -40,11 +45,20 @@ export function readServerAddress(text: string): ServerAddress | null {
 		accountConfirmed: true,
 	});
 	if (url === null) return null;
-	return {
-		url: url.replace(PAGE, ""),
-		...readSecondPart(at < 0 ? "" : text.slice(at)),
-	};
+	const hash = at < 0 ? "" : text.slice(at);
+	const part = readSecondPart(hash);
+	// A damaged pairing code must never turn into an ordinary unpinned request.
+	if (
+		hash.includes("?") &&
+		(!part.secret || !part.pin || !url.startsWith("https://"))
+	)
+		return null;
+	return { url: url.replace(PAGE, ""), ...part };
 }
 
-export const wholeAddress = (url: string, secret: string | null): string =>
-	secret === null ? url : `${url}/open#${secret}`;
+export const wholeAddress = (
+	url: string,
+	secret: string | null,
+	pin?: string,
+): string =>
+	secret === null ? url : `${url}/open#${secret}${pin ? `?pin=${pin}` : ""}`;

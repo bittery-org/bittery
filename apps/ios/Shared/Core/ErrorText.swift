@@ -17,6 +17,7 @@ extension RuntimeErrorCode {
 		case .authorityMissing: .mobileErrorGone
 		case .accessDenied: .errorNotAllowed
 		case .serverClosed: .errorServerClosed
+		case .serverKeyMismatch: .errorServerKeyMismatch
 		case .accountLocked: .errorAccountLocked
 		case .readOnly: .errorReadOnly
 		case .fileTooLarge: .errorFileTooLarge

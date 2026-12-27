@@ -27,6 +27,7 @@ val RuntimeErrorCode.text: Int
 			RuntimeErrorCode.AuthorityMissing -> R.string.mobile_error_gone
 			RuntimeErrorCode.AccessDenied -> R.string.error_not_allowed
 			RuntimeErrorCode.ServerClosed -> R.string.error_server_closed
+			RuntimeErrorCode.ServerKeyMismatch -> R.string.error_server_key_mismatch
 			RuntimeErrorCode.AccountLocked -> R.string.error_account_locked
 			RuntimeErrorCode.ReadOnly -> R.string.error_read_only
 			RuntimeErrorCode.FileTooLarge -> R.string.error_file_too_large

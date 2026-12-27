@@ -292,6 +292,10 @@ pub(super) struct Access {
     sign_in: Lifetime,
     /// What waits for the next request of a signup, a recovery or a new key.
     pub(super) setup: Option<AccountSetup>,
+    /// Only the exact address that prompted the question can be approved.
+    pub(super) pending_address: Option<crate::SecretString>,
+    /// A replacement key approved for one sign-in. Cleared on Lock and never used by existing Sessions.
+    pub(super) approved_address: Option<crate::SecretString>,
     /// The person was here a moment ago.
     #[cfg(feature = "mobile")]
     pub(super) person: Option<super::phone_passkeys::Person>,
@@ -339,7 +343,13 @@ impl Access {
     }
 
     pub(super) fn end_sign_ins(&mut self) -> Ended {
+        self.approved_address = None;
+        self.cancel_setup()
+    }
+
+    fn cancel_setup(&mut self) -> Ended {
         self.setup = None;
+        self.pending_address = None;
         self.sign_in.end()
     }
 
@@ -497,12 +507,21 @@ impl Runtime {
 
     /// The same for work that takes the place of every sign-in, signup and recovery before it. Whatever ended
     /// `begun` came later than this work, and ends it as well.
-    pub(super) fn instead_of_others(&self, begun: &SigningIn) -> Result<SigningIn, RuntimeError> {
+    pub(super) fn start_recovery(
+        &self,
+        begun: &SigningIn,
+        server_url: &str,
+    ) -> Result<SigningIn, RuntimeError> {
         let mut access = self.access();
         if begun.is_over() {
             return Err(ended_meanwhile());
         }
-        let _ = access.end_sign_ins();
+        // Recovery continues discovery on the exact address the person confirmed.
+        // Keep no approval from a different setup.
+        if access.approved_address.as_deref() != Some(server_url) {
+            access.approved_address = None;
+        }
+        let _ = access.cancel_setup();
         Ok(access.sign_in())
     }
 

@@ -43,3 +43,21 @@ test("a link that was cut off says which part is missing", () => {
 	expect(readServerAddress("not an address")).toBeNull();
 	expect(readServerAddress("ftp://bittery.example.com")).toBeNull();
 });
+
+test("the pairing key stays in the fragment and separate from the door header", () => {
+	const pin = "ab".repeat(32);
+	const link = `${URL}/open#${SECRET}?pin=${pin}`;
+	const parsed = readServerAddress(link);
+	expect(parsed?.secret).toBe(SECRET);
+	expect(parsed?.pin).toBe(pin);
+	expect(parsed?.invitationToken).toBeNull();
+	expect(wholeAddress(URL, parsed?.secret ?? null, parsed?.pin)).toBe(link);
+	for (const bad of [
+		link.slice(0, -1),
+		`${link}/token`,
+		`${link}&pin=${pin}`,
+		link.replace("https:", "http:"),
+	]) {
+		expect(readServerAddress(bad)).toBeNull();
+	}
+});

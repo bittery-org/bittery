@@ -32,6 +32,9 @@ futures-util = "0.3"
 base64 = "0.23"
 uuid = { version = "1", features = ["v4"] }
 hex = "0.4"
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12"] }
+qrcode = { version = "0.14", default-features = false }
 # `unbiased` restores rand 0.8's rejection-sampling guarantee for `random_range`.
 # rand 0.9 made the default single-value sampler Canon's method, which is
 # documented as biased; this is used to generate share-link tokens and
