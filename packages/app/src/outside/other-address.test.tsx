@@ -118,3 +118,15 @@ test("a Server without mail asks for the Recovery Key and for no code", async ()
 	expect(field("email").value).toBe("kim@example.test");
 	await runtime.close();
 });
+
+test("whoever waits for a code that never comes goes on without it", async () => {
+	const { runtime, send, settled } = await open(true);
+	fireEvent.change(field("email"), { target: { value: "kim@example.test" } });
+	await send("recover-email-form");
+	sendsMail = false;
+	fireEvent.click(screen.getByText("Send again"));
+	await settled();
+	expect(field("recoveryKey").value).toBe("");
+	expect(screen.queryByTestId("code-input")).toBeNull();
+	await runtime.close();
+});

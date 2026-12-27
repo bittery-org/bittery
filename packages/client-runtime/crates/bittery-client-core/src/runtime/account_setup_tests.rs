@@ -102,6 +102,8 @@ struct SetupState {
     hides_its_secret: bool,
     /// So a recovery needs the Recovery Key and no code.
     sends_no_mail: bool,
+    /// The next request with this end is answered only once somebody lets it go.
+    held: Option<(&'static str, Arc<tokio::sync::Notify>)>,
     /// The next request with this end comes too soon.
     too_often: Option<&'static str>,
     /// Sign-ins are answered, and what follows them is not.
@@ -540,6 +542,13 @@ impl SerializedHttpExecutor for SetupServer {
         let token =
             header("Authorization").map(|it| it.strip_prefix("Bearer ").unwrap().to_owned());
         let request_id = header("Idempotency-Key").unwrap_or_default();
+        let held = {
+            let mut state = self.state.lock().unwrap();
+            state.held.take_if(|(end, _)| path.ends_with(*end))
+        };
+        if let Some((_, let_go)) = held {
+            let_go.notified().await;
+        }
         let mut state = self.state.lock().unwrap();
         if state.offline {
             return lost();
@@ -690,10 +699,10 @@ impl Device {
         (device, kit, account_id)
     }
 
-    async fn begin_recovery(&self) -> Result<RuntimeResponse, RuntimeError> {
+    async fn begin_recovery(&self, email: &str) -> Result<RuntimeResponse, RuntimeError> {
         self.request(RuntimeRequest::SendRecoveryCode {
             server_url: "https://vault.example.com".into(),
-            email: " Alice@Example.com ".into(),
+            email: email.into(),
             insecure_transport_confirmed: false,
         })
         .await
@@ -1022,7 +1031,7 @@ async fn a_closed_server_has_certainly_not_made_the_account() {
 async fn a_recovery_code_is_sent_without_a_word_about_the_account() {
     let server = SetupServer::new();
     let device = Device::new(&server).await;
-    let send = || device.begin_recovery();
+    let send = || device.begin_recovery(" Alice@Example.com ");
     // Nobody has an Account here.
     assert_eq!(
         send().await.unwrap(),
@@ -1172,6 +1181,32 @@ async fn recovery_replaces_the_password_and_both_keys() {
     other.prepare_recovery(&new_kit).await;
 }
 
+/// Somebody notices the wrong address while its key is still being checked.
+#[tokio::test]
+async fn a_recovery_that_began_later_is_the_one_that_counts() {
+    let server = SetupServer::new();
+    let (_, kit, _) = Device::signed_up(&server).await;
+    let let_go = Arc::new(tokio::sync::Notify::new());
+    {
+        let mut state = server.state.lock().unwrap();
+        state.sends_no_mail = true;
+        state.held = Some(("recovery-verifications/verify", let_go.clone()));
+    }
+    let device = Device::new(&server).await;
+    device.begin_recovery("bob@example.com").await.unwrap();
+    let begin_again = async {
+        while server.state.lock().unwrap().held.is_some() {
+            tokio::task::yield_now().await;
+        }
+        device.begin_recovery(EMAIL).await.unwrap();
+        let_go.notify_one();
+    };
+    let another = bittery_crypto_core::generate_recovery_key();
+    let (earlier, ()) = tokio::join!(device.try_recovery_key(&another), begin_again);
+    assert!(earlier.is_err());
+    device.prepare_recovery(&kit).await;
+}
+
 /// Whoever runs Bittery on a laptop has no mail server, and only the kit is left.
 #[tokio::test]
 async fn without_mail_the_recovery_key_alone_brings_the_person_back() {
@@ -1181,7 +1216,7 @@ async fn without_mail_the_recovery_key_alone_brings_the_person_back() {
     let device = Device::new(&server).await;
 
     assert_eq!(
-        device.begin_recovery().await.unwrap(),
+        device.begin_recovery(EMAIL).await.unwrap(),
         RuntimeResponse::RecoveryBegun {
             code_required: false
         }
@@ -1212,7 +1247,7 @@ async fn without_mail_the_recovery_key_alone_brings_the_person_back() {
     assert!(!sent.contains(&kit.recovery_key) && !sent.contains(&new_kit.recovery_key));
 
     // The old sheet is worth nothing from now on.
-    device.begin_recovery().await.unwrap();
+    device.begin_recovery(EMAIL).await.unwrap();
     assert_eq!(
         device.try_recovery_key(&kit.recovery_key).await.unwrap(),
         RuntimeResponse::RecoveryKeyRejected

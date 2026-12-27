@@ -71,14 +71,19 @@ final class RecoverModel {
 		guard isEmail(address) else { return problem = .signInEmailInvalid }
 		await work {
 			guard let isCodeNeeded = await send() else { return }
-			ended = nil
+			(ended, sendsMail) = (nil, isCodeNeeded)
 			steps = [isCodeNeeded ? .code : .recoveryKey]
 		}
 	}
 
 	func sendAgain() async {
 		isSentAgain = false
-		await work { isSentAgain = await send() != nil }
+		await work {
+			guard let isCodeNeeded = await send() else { return }
+			if isCodeNeeded { return isSentAgain = true }
+			// Meanwhile the Server sends no mail any more.
+			(sendsMail, steps) = (false, [.recoveryKey])
+		}
 	}
 
 	/// Whether the person has to enter a code, or nothing if it went wrong. The Server never says whether there is an

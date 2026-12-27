@@ -1,6 +1,7 @@
 use rand::RngExt;
 use sha2::{Digest, Sha256};
 use sqlx::{query, query_as, query_scalar, PgPool, Postgres, Transaction};
+use subtle::ConstantTimeEq;
 use time::{Duration, OffsetDateTime};
 
 use crate::{
@@ -139,22 +140,6 @@ impl<'a> VerificationCodeService<'a> {
         commit(transaction).await
     }
 
-    /// On a Server without mail the proof of the Recovery Key takes the place of the code, so the same tries
-    /// count for it. Without a hash nothing is right.
-    pub(crate) async fn expect_recovery_key(
-        &self,
-        email: &str,
-        proof_hash: Option<String>,
-    ) -> Result<(), AppError> {
-        let purpose = VerificationPurpose::Recovery;
-        let nobodys = || hash_token(&generate_resource_id("nobody"));
-        let proof_hash = proof_hash.unwrap_or_else(nobodys);
-        let mut transaction = self.begin(purpose, email).await?;
-        self.store(&mut transaction, purpose, email, &proof_hash)
-            .await?;
-        commit(transaction).await
-    }
-
     /// Two requests for a code of the same address follow each other.
     async fn begin(
         &self,
@@ -199,44 +184,47 @@ impl<'a> VerificationCodeService<'a> {
         if !self.config.sends_mail() {
             return Err(AppError::bad_request("This server does not send mail"));
         }
-        let code = generate_code();
-        let hash = hash_token(&code);
-        let verification_id = self.store(transaction, purpose, email, &hash).await?;
-        Ok((verification_id, code))
-    }
-
-    /// Only the digest of what somebody has to enter.
-    async fn store(
-        &self,
-        transaction: &mut Transaction<'_, Postgres>,
-        purpose: VerificationPurpose<'_>,
-        email: &str,
-        code_hash: &str,
-    ) -> Result<String, AppError> {
         // Somebody who opens a share link may still use an earlier code.
         if !matches!(purpose, VerificationPurpose::ShareEmail { .. }) {
             invalidate_pending_codes(&mut **transaction, purpose, email).await?;
         }
-        let verification_id = generate_resource_id("verification");
-        query("INSERT INTO verification_code (id, purpose, share_link_id, user_id, email, code_hash, expires_at) VALUES ($1, $2, $3, $4, $5, $6, $7)")
-            .bind(&verification_id)
-            .bind(purpose.slug())
-            .bind(purpose.share_link_id())
-            .bind(purpose.user_id())
-            .bind(email)
-            .bind(code_hash)
-            .bind(OffsetDateTime::now_utc() + VERIFICATION_CODE_TTL)
-            .execute(&mut **transaction)
-            .await
-            .map_err(|error| database_error(error, "Failed to create a verification code"))?;
-        Ok(verification_id)
+        let code = generate_code();
+        let verification_id =
+            store_code(&mut **transaction, purpose, email, &hash_token(&code)).await?;
+        Ok((verification_id, code))
     }
 
-    /// Whether this could be right at all. Anything else is no try.
-    fn could_be_right(purpose: VerificationPurpose<'_>, code: &str) -> bool {
-        Self::is_valid_code(code)
-            || matches!(purpose, VerificationPurpose::Recovery)
-                && recovery_key_proof_hash(code).is_ok()
+    /// On a Server without mail the proof of the Recovery Key takes the place of the code, and the same
+    /// tries count for it. Nothing waits for it before it is right, so there is nothing to find once the
+    /// Server sends mail.
+    pub(crate) async fn verify_recovery_key(
+        &self,
+        email: &str,
+        proof: &str,
+        expected_hash: Option<&str>,
+        limiter: &dyn RateLimiter,
+    ) -> Result<LockoutVerificationCodeOutcome, AppError> {
+        let purpose = VerificationPurpose::Recovery;
+        let (scope, max_attempts, lock_duration) =
+            lockout_settings(&self.config.rate_limit, purpose);
+        let lockout_key = lockout_key(purpose, email);
+        if let Some(again_in) = limiter.is_locked(scope, &lockout_key).await?.again_in() {
+            return Ok(LockoutVerificationCodeOutcome::Locked { again_in });
+        }
+        let Ok(hash) = recovery_key_proof_hash(proof) else {
+            return Ok(LockoutVerificationCodeOutcome::Invalid);
+        };
+        let is_right = |expected: &str| bool::from(expected.as_bytes().ct_eq(hash.as_bytes()));
+        if !expected_hash.is_some_and(is_right) {
+            let failure = limiter.record_failure(scope, &lockout_key, max_attempts, lock_duration);
+            return Ok(match failure.await?.again_in() {
+                Some(again_in) => LockoutVerificationCodeOutcome::LockoutTriggered { again_in },
+                None => LockoutVerificationCodeOutcome::Invalid,
+            });
+        }
+        limiter.clear(scope, &lockout_key).await?;
+        let verification_id = store_code(self.pool, purpose, email, &hash).await?;
+        Ok(LockoutVerificationCodeOutcome::Valid { verification_id })
     }
 
     /// Checks a code. It stays unused until [`Self::consume`].
@@ -249,7 +237,7 @@ impl<'a> VerificationCodeService<'a> {
         email: &str,
         code: &str,
     ) -> Result<VerificationCodeOutcome, AppError> {
-        if !Self::could_be_right(purpose, code) {
+        if !Self::is_valid_code(code) {
             return Ok(VerificationCodeOutcome::Invalid);
         }
         let failed = |error| database_error(error, "Failed to count a try of a code");
@@ -303,7 +291,7 @@ impl<'a> VerificationCodeService<'a> {
             return Ok(LockoutVerificationCodeOutcome::Locked { again_in });
         }
 
-        if !Self::could_be_right(purpose, code) {
+        if !Self::is_valid_code(code) {
             return Ok(LockoutVerificationCodeOutcome::Invalid);
         }
 
@@ -375,6 +363,28 @@ impl<'a> VerificationCodeService<'a> {
 async fn commit(transaction: Transaction<'_, Postgres>) -> Result<(), AppError> {
     let committed = transaction.commit().await;
     committed.map_err(|error| database_error(error, "Failed to create a verification code"))
+}
+
+/// Keeps the digest of a code, and answers how the row is called.
+async fn store_code<'e>(
+    executor: impl sqlx::Executor<'e, Database = Postgres>,
+    purpose: VerificationPurpose<'_>,
+    email: &str,
+    code_hash: &str,
+) -> Result<String, AppError> {
+    let verification_id = generate_resource_id("verification");
+    query("INSERT INTO verification_code (id, purpose, share_link_id, user_id, email, code_hash, expires_at) VALUES ($1, $2, $3, $4, $5, $6, $7)")
+        .bind(&verification_id)
+        .bind(purpose.slug())
+        .bind(purpose.share_link_id())
+        .bind(purpose.user_id())
+        .bind(email)
+        .bind(code_hash)
+        .bind(OffsetDateTime::now_utc() + VERIFICATION_CODE_TTL)
+        .execute(executor)
+        .await
+        .map_err(|error| database_error(error, "Failed to create a verification code"))?;
+    Ok(verification_id)
 }
 
 /// The newest code that can still be used, or the newest one with this hash.

@@ -353,6 +353,18 @@ pub(crate) struct ApiTestApp {
     router: Router,
 }
 
+impl ApiTestApp {
+    /// The same Server after somebody has changed its settings.
+    pub(crate) fn restarted_with(&self, settings: &[(&str, &str)]) -> Self {
+        let state = with_test_config(self.state.clone(), settings);
+        Self {
+            pool: self.pool.clone(),
+            router: create_test_router(state.clone()),
+            state,
+        }
+    }
+}
+
 pub(crate) const TEST_DOOR_KEY: &str = "test-test-test-test-test";
 
 /// The whole Server for somebody who knows its address. `door_tests.rs` has those who do not.

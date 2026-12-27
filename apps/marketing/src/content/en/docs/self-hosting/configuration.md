@@ -56,7 +56,7 @@ Use this formula to find the upper limit per server with a provider such as Rail
 
 Bittery emails verification codes for account recovery and for share links restricted to specific email addresses. When you change your email, it sends a code to the new address and a notice to the old one.
 
-Without SMTP settings, Bittery sends no email. You still enter an email address when you create an account, but it’s only your sign-in name, and nothing is ever sent to it. You can change it without a code. You can’t restrict a share link to specific addresses.
+Without SMTP settings, Bittery sends no email. You still enter an email address when you create an account. You sign in with it, but nothing is ever sent to it. You can change it without a code. You can’t restrict a share link to specific addresses.
 
 > **Important:** Without email, the Recovery Key alone is enough to recover an account. Anyone who finds an Emergency Kit and can reach your server can get into that account. With email, they’d also need access to the inbox.
 

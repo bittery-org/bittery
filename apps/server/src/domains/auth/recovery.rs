@@ -16,11 +16,10 @@ use subtle::ConstantTimeEq;
 use time::{Duration, OffsetDateTime};
 use tracing::info;
 
-const RECOVERY_JWT_AUDIENCE: &str = "bittery-recovery";
 const RECOVERY_VERIFICATION_TTL_MINUTES: i64 = 15;
 
 use crate::{
-    config::AuthConfig,
+    config::Config,
     db::events::begin_sync_event_transaction,
     db::models::DbVerificationCodeRow,
     domains::{
@@ -111,23 +110,29 @@ pub(crate) async fn verify_recovery_code(
     .await?;
 
     let codes = VerificationCodeService::new(pool, &app_state.config);
-    if !app_state.config.sends_mail() {
-        let proof_hash = load_proof_hash_by_email(pool, &normalized_email).await?;
-        codes
-            .expect_recovery_key(&normalized_email, proof_hash)
-            .await?;
-    }
-    let outcome = codes
-        .verify_with_lockout(
-            VerificationPurpose::Recovery,
-            &normalized_email,
-            &input.code,
-            limiter,
-        )
-        .await?;
-
     // Asked in every case, so that nobody learns from the time whether there is an Account.
-    let user_id = load_user_id_by_email(pool, &normalized_email).await?;
+    let user = load_user_by_email(pool, &normalized_email).await?;
+    let (user_id, proof_hash) = user.unzip();
+    let outcome = if app_state.config.sends_mail() {
+        codes
+            .verify_with_lockout(
+                VerificationPurpose::Recovery,
+                &normalized_email,
+                &input.code,
+                limiter,
+            )
+            .await?
+    } else {
+        let proof_hash = proof_hash.flatten();
+        codes
+            .verify_recovery_key(
+                &normalized_email,
+                &input.code,
+                proof_hash.as_deref(),
+                limiter,
+            )
+            .await?
+    };
     let verification_id = match outcome {
         LockoutVerificationCodeOutcome::Valid { verification_id } => {
             use_recovery_code(&codes, pool, request, &verification_id, user_id.as_deref())
@@ -150,9 +155,9 @@ pub(crate) async fn verify_recovery_code(
             recovery_token: None,
         });
     };
-    let auth = &app_state.config.auth;
+    let config = &app_state.config;
     let recovery_token = user_id
-        .map(|user_id| create_recovery_token(auth, &verification_id, &user_id, &normalized_email))
+        .map(|user_id| create_recovery_token(config, &verification_id, &user_id, &normalized_email))
         .transpose()?;
     Ok(VerifyRecoveryResponse {
         success: recovery_token.is_some(),
@@ -160,25 +165,12 @@ pub(crate) async fn verify_recovery_code(
     })
 }
 
-/// Nothing where nobody can recover anything: without an Account, with a locked one, or with one that has
-/// no Recovery Key.
-async fn load_proof_hash_by_email(
+/// Who has this address, and the hash of the proof of their Recovery Key. Nobody whose Account is locked.
+async fn load_user_by_email(
     pool: &PgPool,
     normalized_email: &str,
-) -> Result<Option<String>, AppError> {
-    let proof_hash = query_scalar::<_, Option<String>>("SELECT recovery_key_proof_hash FROM \"user\" u WHERE LOWER(email) = $1 AND NOT EXISTS (SELECT 1 FROM account_lock WHERE user_id = u.id) LIMIT 1")
-        .bind(normalized_email)
-        .fetch_optional(pool)
-        .await
-        .map_err(|error| database_error(error, "Failed to load recovery account"))?;
-    Ok(proof_hash.flatten())
-}
-
-async fn load_user_id_by_email(
-    pool: &PgPool,
-    normalized_email: &str,
-) -> Result<Option<String>, AppError> {
-    query_scalar::<_, String>("SELECT id FROM \"user\" u WHERE LOWER(email) = $1 AND NOT EXISTS (SELECT 1 FROM account_lock WHERE user_id = u.id) LIMIT 1")
+) -> Result<Option<(String, Option<String>)>, AppError> {
+    query_as("SELECT id, recovery_key_proof_hash FROM \"user\" u WHERE LOWER(email) = $1 AND NOT EXISTS (SELECT 1 FROM account_lock WHERE user_id = u.id) LIMIT 1")
         .bind(normalized_email)
         .fetch_optional(pool)
         .await
@@ -198,7 +190,7 @@ pub(crate) async fn get_recovery_data(
         generic_ip_limit(&app_state.config.rate_limit),
     )
     .await?;
-    let recovery_claims = verify_recovery_token(&app_state.config.auth.jwt_secret, recovery_token)
+    let recovery_claims = verify_recovery_token(&app_state.config, recovery_token)
         .await
         .ok_or_else(|| AppError::unauthorized("Invalid recovery session"))?;
     let recovery_data = load_recovery_data(
@@ -242,10 +234,9 @@ pub(crate) async fn reset_password(
         generic_ip_limit(&app_state.config.rate_limit),
     )
     .await?;
-    let recovery_claims =
-        verify_recovery_token(&app_state.config.auth.jwt_secret, &input.recovery_token)
-            .await
-            .ok_or_else(|| AppError::unauthorized("Invalid recovery session"))?;
+    let recovery_claims = verify_recovery_token(&app_state.config, &input.recovery_token)
+        .await
+        .ok_or_else(|| AppError::unauthorized("Invalid recovery session"))?;
     require_recovery_key(app_state, &recovery_claims, &current_proof_hash).await?;
     let user_id = reset_user_password_with_recovery(
         app_state,
@@ -424,8 +415,18 @@ async fn reset_user_password_with_recovery(
 
     Ok(user_id)
 }
+
+/// A recovery that began without a code ends when the Server starts to send mail.
+fn recovery_audience(config: &Config) -> &'static str {
+    if config.sends_mail() {
+        "bittery-recovery"
+    } else {
+        "bittery-recovery-without-mail"
+    }
+}
+
 fn create_recovery_token(
-    auth_config: &AuthConfig,
+    config: &Config,
     verification_id: &str,
     user_id: &str,
     email: &str,
@@ -440,17 +441,17 @@ fn create_recovery_token(
         email: email.to_string(),
         token_type: "recovery".to_string(),
         iss: JWT_ISSUER.to_string(),
-        aud: RECOVERY_JWT_AUDIENCE.to_string(),
+        aud: recovery_audience(config).to_string(),
         exp: expires_at,
         iat: issued_at,
     };
 
     let token = encode_hs256_token(
         &claims,
-        &auth_config.jwt_secret,
+        &config.auth.jwt_secret,
         "Failed to create recovery token",
     )?;
-    if auth_config.dev_stubs_enabled {
+    if config.auth.dev_stubs_enabled {
         info!(
             email = %email,
             token = %token,
@@ -460,12 +461,12 @@ fn create_recovery_token(
     Ok(token)
 }
 
-async fn verify_recovery_token(jwt_secret: &str, token: &str) -> Option<RecoveryTokenClaims> {
+async fn verify_recovery_token(config: &Config, token: &str) -> Option<RecoveryTokenClaims> {
     let mut validation = Validation::new(Algorithm::HS256);
-    validation.set_audience(&[RECOVERY_JWT_AUDIENCE]);
+    validation.set_audience(&[recovery_audience(config)]);
     validation.set_issuer(&[JWT_ISSUER]);
 
-    let key = DecodingKey::from_secret(jwt_secret.as_bytes()).ok()?;
+    let key = DecodingKey::from_secret(config.auth.jwt_secret.as_bytes()).ok()?;
     decode::<RecoveryTokenClaims>(token, &key, &validation)
         .ok()
         .and_then(|data| (data.claims.token_type == "recovery").then_some(data.claims))

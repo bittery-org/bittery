@@ -169,6 +169,10 @@ struct RecoverTests {
 		#expect(model.place(of: .email) == (1, of: 4) && model.place(of: .recoveryKey) == (2, of: 4) && model.place(of: .kit) == (4, of: 4))
 		await model.sendCode()
 		#expect(model.steps == [.recoveryKey])
+		// Also if nobody could say before how the Server is set up.
+		let unknown = RecoverModel(core: core, who: who) { _ in }
+		await unknown.sendCode()
+		#expect(unknown.place(of: .recoveryKey) == (2, of: 4))
 		model.recoveryKey = Self.key
 		await model.takeKey()
 		#expect(model.kit == Self.newKit && model.steps == [.recoveryKey, .password])

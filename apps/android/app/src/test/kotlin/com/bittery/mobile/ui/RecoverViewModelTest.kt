@@ -117,6 +117,17 @@ class RecoverViewModelTest {
 	}
 
 	@Test
+	fun `whoever waits for a code that never comes goes on without it`() {
+		model.sendCode()
+		model.sendAgain()
+		assertTrue(model.isSentAgain)
+		sendsMail = false
+		model.sendAgain()
+		assertEquals(listOf(RecoverStep.Email, RecoverStep.RecoveryKey), model.steps.toList())
+		assertEquals(false to (2 to 4), model.isSentAgain to model.place(RecoverStep.RecoveryKey))
+	}
+
+	@Test
 	fun `whoever goes back keeps the new kit, because it may be saved already`() {
 		toTheKit()
 		model.noteSaved(true)

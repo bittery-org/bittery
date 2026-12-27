@@ -274,7 +274,7 @@ The last number is high on purpose. Everybody who knows your email address can u
 
 A sign-in counts as refused before the server looks at it, and is taken back if it was right. So many tries at the same moment are no more than one after the other. An IPv6 address counts together with all others of its /64 network. The server stores the email address as a SHA-256 hash for this, and the IP address as it is. It deletes both two days after the last try.
 
-**A recovery** can be blocked in the same way, but only for one person an hour from one address: whoever knows your email address and the address of the server can ask for five codes in your name, and until the hour is over you get none. Each new code also ends the one before. On a server that sends no email five wrong Recovery Keys block it for 15 minutes instead.
+**A recovery** can be blocked in the same way, but only for one person an hour from one address: whoever knows your email address and the address of the server can ask for five codes in your name, and until the hour is over you get none. Each new code also ends the one before. On a server that sends no email five wrong Recovery Keys block it for 15 minutes instead, unless the settings of the server say otherwise.
 
 **Codes from an email** take five tries. The server counts each before it compares the code. A share link for one email address gets five codes in its life. Everything that somebody does with share links without an account is limited to 300 requests in 15 minutes for each address.
 

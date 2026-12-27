@@ -63,7 +63,10 @@ export function RecoverPage() {
 	const { api, url } = useAccountServer();
 	// Whoever lost the password should hear at once if this browser is not let in.
 	useSignUpIsOpen();
-	const sendsMail = useServerSendsMail(() => api, url) !== false;
+	const seemsToSendMail = useServerSendsMail(() => api, url) !== false;
+	/** Whether this recovery needs a code, once the Server has said so. */
+	const [isCodeNeeded, setIsCodeNeeded] = useState<boolean>();
+	const sendsMail = isCodeNeeded ?? seemsToSendMail;
 	const [email, setEmail] = useState(
 		() => deriveActiveAccountDisplayIdentity(session)?.email ?? "",
 	);
@@ -88,6 +91,19 @@ export function RecoverPage() {
 		[runtime],
 	);
 
+	const begin = (address: string, isCodeNeeded: boolean) => {
+		if (address !== email) {
+			setRecoveryKey("");
+			setMasterPassword("");
+		}
+		setEmail(address);
+		setEnded(null);
+		setIsCodeNeeded(isCodeNeeded);
+		setIsBegun(!isCodeNeeded);
+		setKit(null);
+		goTo(isCodeNeeded ? "code" : "recoveryKey");
+	};
+
 	const startAgain = (how: Ended) => {
 		setEnded(how);
 		setIsBegun(false);
@@ -104,17 +120,7 @@ export function RecoverPage() {
 					email={email}
 					ended={ended}
 					sendsMail={sendsMail}
-					onBegun={(address, isCodeNeeded) => {
-						if (address !== email) {
-							setRecoveryKey("");
-							setMasterPassword("");
-						}
-						setEmail(address);
-						setEnded(null);
-						setIsBegun(!isCodeNeeded);
-						setKit(null);
-						goTo(isCodeNeeded ? "code" : "recoveryKey");
-					}}
+					onBegun={begin}
 				/>
 			);
 		case "code":
@@ -125,6 +131,7 @@ export function RecoverPage() {
 						setIsBegun(true);
 						goTo("recoveryKey");
 					}}
+					onNoCodeNeeded={() => begin(email, false)}
 					onBack={goBack}
 				/>
 			);
@@ -410,10 +417,12 @@ function EmailStep({
 function CodeStep({
 	email,
 	onProved,
+	onNoCodeNeeded,
 	onBack,
 }: {
 	email: string;
 	onProved: () => void;
+	onNoCodeNeeded: () => void;
 	onBack: () => void;
 }) {
 	const { m } = useI18n();
@@ -474,7 +483,9 @@ function CodeStep({
 						void sending.run(async () => {
 							const sent = await sendCode(email);
 							if (typeof sent === "string") toast.error(sent);
-							else toast.success(m.recover_code_sent_again());
+							else if (sent) toast.success(m.recover_code_sent_again());
+							// Meanwhile the Server sends no mail any more.
+							else onNoCodeNeeded();
 						})
 					}
 					className={quietLink}

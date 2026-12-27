@@ -56,7 +56,7 @@ So berechnest du die Obergrenze je Server, etwa bei Railway Postgres.
 
 Bittery verschickt Codes zur Wiederherstellung eines Kontos und zum Öffnen eines Freigabelinks, der auf bestimmte E-Mail-Adressen beschränkt ist. Beim Ändern der E-Mail-Adresse geht ein Code an die neue Adresse und ein Hinweis an die alte.
 
-Ohne SMTP-Einstellungen versendet Bittery keine E-Mails. Beim Anlegen eines Kontos gibst du trotzdem eine E-Mail-Adresse an. Sie ist dann nur dein Anmeldename, und niemand schickt etwas dorthin. Du kannst sie ohne Code ändern. Freigabelinks lassen sich nicht auf bestimmte E-Mail-Adressen beschränken.
+Ohne SMTP-Einstellungen versendet Bittery keine E-Mails. Beim Anlegen eines Kontos gibst du trotzdem eine E-Mail-Adresse an. Du meldest dich damit an, aber Bittery schickt nichts dorthin. Du kannst sie ohne Code ändern. Freigabelinks lassen sich nicht auf bestimmte E-Mail-Adressen beschränken.
 
 > **Wichtig:** Ohne E-Mail reicht der Recovery Key allein, um ein Konto wiederherzustellen. Wer ein Notfall-Kit findet und deinen Server erreicht, kommt in dieses Konto. Mit E-Mail bräuchte er zusätzlich Zugriff auf das Postfach.
 

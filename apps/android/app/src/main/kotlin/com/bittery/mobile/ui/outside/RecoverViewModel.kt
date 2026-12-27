@@ -130,15 +130,19 @@ class RecoverViewModel(
 
 	fun sendCode() = work {
 		if (!EMAIL.matches(address())) return@work fail(R.string.sign_in_email_invalid)
-		val isCodeNeeded = send() ?: return@work
+		sendsMail = send() ?: return@work
 		ended = null
 		kit = null
-		steps += if (isCodeNeeded) RecoverStep.Code else RecoverStep.RecoveryKey
+		steps += if (sendsMail) RecoverStep.Code else RecoverStep.RecoveryKey
 	}
 
 	fun sendAgain() = work {
 		isSentAgain = false
-		isSentAgain = send() != null
+		isSentAgain = send() ?: return@work
+		if (isSentAgain) return@work
+		// Meanwhile the Server sends no mail any more.
+		sendsMail = false
+		steps[steps.lastIndex] = RecoverStep.RecoveryKey
 	}
 
 	/**

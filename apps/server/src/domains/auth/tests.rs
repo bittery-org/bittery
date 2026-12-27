@@ -2764,6 +2764,12 @@ async fn without_mail_the_recovery_key_alone_recovers_the_account() {
             answer.assert_contract_status();
             assert_eq!(answer.body, json!({ "success": false }), "{email}");
         }
+        // No try leaves anything behind that a Server with mail could take for a code later.
+        let waiting: i64 = query_scalar("SELECT COUNT(*) FROM verification_code")
+            .fetch_one(&app.pool)
+            .await
+            .unwrap();
+        assert_eq!(waiting, 0);
 
         let begun = enter(&app, &fixture.email, &right).await;
         begun.assert_contract_status();
@@ -2786,6 +2792,32 @@ async fn without_mail_the_recovery_key_alone_recovers_the_account() {
             }
             assert_eq!(seen, [200, 200, 429, 429], "{email}");
         }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_recovery_without_a_code_ends_when_the_server_starts_to_send_mail() {
+    const WITHOUT_MAIL: &[(&str, &str)] = &[("BITTERY_ENABLE_DEV_AUTH_STUBS", "false")];
+    with_api_test_app("recovery_mail_begins", |with_mail| async move {
+        let fixture = build_seeded_auth_account_fixture(&with_mail.pool, "kim").await;
+        let without_mail = with_mail.restarted_with(WITHOUT_MAIL);
+        let proof = recovery_key_proof("kim");
+        let begun = enter(&without_mail, &fixture.email, &proof).await;
+        let token = begun.body["recoveryToken"].as_str().unwrap();
+
+        let data = async |app: &ApiTestApp| {
+            let path = "/api/v1/auth/recovery-sessions/data";
+            let body = json!({ "recoveryToken": token });
+            let headers = unauthenticated_json_headers();
+            app.api_json(Method::POST, path, Some(body), headers).await
+        };
+        assert_eq!(data(&without_mail).await.status, StatusCode::OK);
+        assert_eq!(data(&with_mail).await.status, StatusCode::UNAUTHORIZED);
+        let reset = recover(&with_mail, &fixture, token, "kim", "new").await;
+        assert_problem(&reset.body, "UNAUTHORIZED", "Invalid recovery session");
+        let again = enter(&with_mail, &fixture.email, &proof).await;
+        assert_eq!(again.body, json!({ "success": false }));
     })
     .await;
 }
