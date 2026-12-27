@@ -10,10 +10,9 @@ REPO_BASE_URL="https://raw.githubusercontent.com/bittery-org/bittery"
 FILES=(docker-compose.yml Caddyfile bittery)
 # Reads and writes the database and the files. The same as in docker-compose.yml.
 TOOLS="postgres:18-alpine"
-# Compose resolves an implicit project directory to its physical path. Use
-# the same path for the staged configuration, including through a symlink.
+# Compose uses the directory name in PWD, including through a symlink.
 unset CDPATH
-cd -P -- "$(dirname "${BASH_SOURCE[0]}")"
+cd -- "$(dirname "${BASH_SOURCE[0]}")"
 
 # The files that the next step works with, on the same disk, so that each takes its place in one move.
 WORK=""
@@ -509,8 +508,10 @@ confirm_retained_volumes() {
 import json, os, sys
 model, existing = sys.stdin.buffer.read().split(b"\0", 1)
 config = json.loads(model)
-names = {v["name"] for v in config.get("volumes", {}).values()}
-retained = names.intersection(existing.decode().splitlines())
+names = set(existing.decode().splitlines())
+# Driver options can point at data that survives removal of the volume.
+retained = {v["name"] for v in config.get("volumes", {}).values()
+            if v["name"] in names or v.get("driver_opts")}
 for service in config["services"].values():
     for mount in service.get("volumes", []):
         if mount["type"] == "bind" and not mount.get("read_only") and os.path.lexists(mount["source"]):
@@ -542,7 +543,7 @@ check_restore_owner() {
     return
   fi
   while IFS= read -r owner; do
-    [[ "$owner" == "dir=$PWD" || "$owner" == "dir=$(pwd -P)" ]] ||
+    [[ "$owner" == dir=/* && "${owner#dir=}" -ef . ]] ||
       fail "Compose project $name belongs to another directory. Check the restore destination."
   done <<< "$owners"
 }

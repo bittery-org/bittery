@@ -326,6 +326,8 @@ EOF
   docker compose --project-directory "$INSTALL_DIR" --env-file "$settings" \
     --file "$stage/docker-compose.yml" pull ||
     fail "The images could not be loaded. Fix the problem and repeat the installer command."
+  # A second installation may have claimed this project during the pull.
+  check_project "$stage"
   if [[ "$parent" != "$INSTALL_DIR" ]]; then
     mkdir -- "$INSTALL_DIR" || fail "Could not create a new installation directory."
   fi
@@ -356,9 +358,7 @@ compose() {
 
   log "Starting Bittery..."
   local started=true
-  # A second installation may have claimed this project during the pull.
-  check_project "$INSTALL_DIR"
-  docker compose up -d || started=false
+  docker compose --file docker-compose.yml --env-file .env up -d || started=false
   # A partial start can still leave a reachable Server.
   ./bittery check-new || fail "Bittery is installed in ${INSTALL_DIR}, but it does not work yet. Once the checks pass, run ./bittery address there in a trusted terminal."
   [[ "$started" == true ]] || fail "Some services did not start in ${INSTALL_DIR}. Check docker compose ps."

@@ -8,8 +8,10 @@ import {
 	readdirSync,
 	readFileSync,
 	realpathSync,
+	renameSync,
 	rmSync,
 	statSync,
+	symlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -156,9 +158,9 @@ case "$*" in
   "exec ${container} "*"bittery address"*) printf '\\033[30;47mPRIVATE_QR\\033[0m\\n'; echo "$PAIRING" ;;
   *registration-status*) echo '{"allowPublicSignup":true}' ;;
   *"config --services") printf 'caddy\\nserver\\nweb\\npostgres\\n' ;;
-  "compose "*" config"|"compose "*" config --format json"|"compose config --format json")
+  "compose "*" config"|"compose "*" config --format json"|"compose config --format json"|"compose config")
     if [ -n "$CONFIG_PATH" ]; then
-      exec env -i PATH="$CONFIG_PATH" HOME="$CONFIG_HOME" COMPOSE_PROJECT_NAME="$COMPOSE_PROJECT_NAME" docker "$@"
+      exec env -i PATH="$CONFIG_PATH" HOME="$CONFIG_HOME" PWD="$PWD" COMPOSE_PROJECT_NAME="$COMPOSE_PROJECT_NAME" docker "$@"
     fi
     case "$*" in
       *"config --format json") echo '{"name":"bittery","services":{"server":{"environment":{}}}}' ;;
@@ -798,9 +800,10 @@ test("the password of an own database keeps its $", () => {
 test("the installer rechecks project ownership after pulling images", () => {
 	install(
 		withoutQuestions,
-		({ docker, stderr }) => {
+		({ docker, stderr, target }) => {
 			assert.match(stderr, /already has resources/);
 			assert.doesNotMatch(docker(), / up -d| stop| exec /);
+			assert.equal(existsSync(target), false);
 		},
 		{ env: { OCCUPIED_DURING_PULL: "yes" }, expectedStatus: 1 },
 	);
@@ -819,7 +822,11 @@ test("a failed Compose pull can be retried through all installer checks", () => 
 			assert.equal(existsSync(target), false);
 			return withoutQuestions(target, options);
 		},
-		({ docker }) => assert.match(docker(), /compose up -d/),
+		({ docker }) =>
+			assert.match(
+				docker(),
+				/compose --file docker-compose\.yml --env-file \.env up -d/,
+			),
 	);
 });
 
@@ -1078,7 +1085,7 @@ test("a partial Compose start still checks access and never claims success", () 
 				if (knocked !== CLOSED) assert.match(docker(), /^compose stop$/m);
 				assert.doesNotMatch(stdout, /Bittery is running/);
 			},
-			{ failsAt: "compose up -d", knocked, expectedStatus: 1 },
+			{ failsAt: " up -d", knocked, expectedStatus: 1 },
 		);
 	}
 });
@@ -1282,6 +1289,32 @@ test("an existing installation refuses an exported project before restoring", ()
 	});
 });
 
+test("backup and restore keep the Compose project through directory symlinks", () => {
+	install(withoutQuestions, ({ target, docker, withEnvironment }) => {
+		const data = `${target}-data`;
+		renameSync(target, data);
+		symlinkSync(data, target);
+		// The containers were started through a symlink to the parent folder.
+		const home = `${target}-home`;
+		symlinkSync(".", home);
+		const env = {
+			CONFIG_PATH: process.env.PATH,
+			CONTAINERS: `dir=${join(home, "bittery")}`,
+		};
+		const backup = withEnvironment(env, "backup");
+		assert.equal(backup.status, 0, backup.stderr);
+		assert.match(docker(), /--network bittery_default /);
+		const restore = withEnvironment(
+			env,
+			"restore",
+			newestBackup(target),
+			"--yes",
+		);
+		assert.equal(restore.status, 0, restore.stderr);
+		assert.doesNotMatch(docker(), /--network bittery-data_default /);
+	});
+});
+
 test("a copied configuration cannot restore over another live Compose project", () => {
 	install(withoutQuestions, ({ target, bittery, withEnvironment, docker }) => {
 		assert.equal(bittery("backup").status, 0);
@@ -1392,30 +1425,43 @@ test("an archive cannot replace an existing installation's storage settings", ()
 	});
 });
 
-test("after Compose down, a mounted database folder requires confirmation", () => {
-	install(withoutQuestions, ({ target, bittery, withEnvironment, docker }) => {
-		writeFileSync(
-			join(target, OVERRIDES[0]),
-			"services: { postgres: { volumes: [./pgdata:/var/lib/postgresql] } }\n",
-		);
-		mkdirSync(join(target, "pgdata"));
-		writeFileSync(join(target, "pgdata", "example"), "local");
-		assert.equal(bittery("backup").status, 0);
-		const before = docker().length;
-		const result = withEnvironment(
-			{ CONFIG_PATH: process.env.PATH },
-			"restore",
-			newestBackup(target),
-			"--yes",
-		);
-		assert.equal(result.status, 1);
-		assert.match(result.stderr, /pgdata/);
-		assert.doesNotMatch(
-			docker().slice(before),
-			/ pull| stop| run | up | exec /,
+for (const [mount, override, destination] of [
+	[
+		"bind mount",
+		"services: { postgres: { volumes: [./pgdata:/var/lib/postgresql] } }",
+		/pgdata/,
+	],
+	[
+		"named volume with driver options",
+		"volumes: { postgres_data: { driver: local, driver_opts: { type: none, o: bind, device: ./pgdata } } }",
+		/bittery_postgres_data/,
+	],
+]) {
+	test(`after Compose down, a database on a ${mount} requires confirmation`, () => {
+		install(
+			withoutQuestions,
+			({ target, bittery, withEnvironment, docker }) => {
+				writeFileSync(join(target, OVERRIDES[0]), `${override}\n`);
+				mkdirSync(join(target, "pgdata"));
+				writeFileSync(join(target, "pgdata", "example"), "local");
+				assert.equal(bittery("backup").status, 0);
+				const before = docker().length;
+				const result = withEnvironment(
+					{ CONFIG_PATH: process.env.PATH },
+					"restore",
+					newestBackup(target),
+					"--yes",
+				);
+				assert.equal(result.status, 1);
+				assert.match(result.stderr, destination);
+				assert.doesNotMatch(
+					docker().slice(before),
+					/ pull| stop| run | up | exec /,
+				);
+			},
 		);
 	});
-});
+}
 
 test("a prepared replacement can restore to its own custom database folder", () => {
 	install(withoutQuestions, ({ target, read, bittery, restoreAt }) => {
