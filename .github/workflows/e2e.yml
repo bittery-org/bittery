@@ -35,18 +35,12 @@ jobs:
   #
   # The web app does not resolve without the WASM, which the job `wasm` has left in the cache.
   web-e2e-run:
-    name: web-e2e-run (${{ matrix.name }})
     needs: wasm
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: 1/2
-            shard: --shard=1/2
-            artifact: 1-of-2
-          - name: 2/2
-            shard: --shard=2/2
-            artifact: 2-of-2
+        # One more number is one more part. Playwright never divides a file, and the longest takes four minutes.
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     runs-on: ubuntu-latest
     # A cache-cold debug build of the server is many minutes before a single
     # spec runs, and CI runs 2 workers with 2 retries, so a bad-luck run can be
@@ -168,15 +162,15 @@ jobs:
           set -euo pipefail
           start="$(date +%s)"
           pnpm --filter web exec playwright test \
-            ${{ matrix.shard }} \
+            --shard=${{ matrix.shard }}/${{ strategy.job-total }} \
             --reporter=blob
           elapsed="$(( $(date +%s) - start ))"
-          echo "web E2E (${{ matrix.name }}): ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
+          echo "web E2E (${{ matrix.shard }}): ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: playwright-blob-${{ matrix.artifact }}
+          name: playwright-blob-${{ matrix.shard }}
           path: apps/web/blob-report/
           retention-days: 7
           if-no-files-found: error
@@ -262,9 +256,16 @@ jobs:
   # wired to no workflow at all, which is worse than having no suite: it looked
   # covered and never ran.
   #
-  # Single job, no sharding: the cases use one browser with one Account, one after the other.
+  # A file is never divided: its cases use one browser with one Account, one after the other.
   extension-e2e-run:
     needs: wasm
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - tests: test:e2e --shard=1/2
+          - tests: test:e2e --shard=2/2
+          - tests: test:e2e:desktop
     runs-on: ubuntu-latest
     timeout-minutes: 60
     services:
@@ -301,6 +302,16 @@ jobs:
           shared-key: server
           save-if: false
 
+      # The job `desktop-rust` in ci.yml fills it. It has no sccache, and that is part of the key.
+      - if: matrix.tests == 'test:e2e:desktop'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        env:
+          RUSTC_WRAPPER: ""
+        with:
+          workspaces: apps/desktop/src-tauri
+          shared-key: desktop-rust
+          save-if: false
+
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: ${{ env.PNPM_VERSION }}
@@ -316,6 +327,7 @@ jobs:
         run: cargo build --locked --manifest-path apps/server/Cargo.toml --bin bittery-server --bin migrate
 
       - name: Install what the desktop app is built with
+        if: matrix.tests == 'test:e2e:desktop'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
@@ -334,7 +346,6 @@ jobs:
         run: |
           set -euo pipefail
           start="$(date +%s)"
-          pnpm --filter extension run test:e2e
-          pnpm --filter extension run test:e2e:desktop
+          pnpm --filter extension run ${{ matrix.tests }}
           elapsed="$(( $(date +%s) - start ))"
-          echo "extension e2e: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
+          echo "extension ${{ matrix.tests }}: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
