@@ -11,6 +11,10 @@ const MANIFEST_MESSAGE_KEYS = {
 	extName: "MSG_extName",
 	extDescription: "MSG_extDescription",
 	menuLogin: "menu_login",
+	menuUserName: "menu_user_name",
+	menuPassword: "menu_password",
+	menuCode: "menu_code",
+	menuNewPassword: "menu_new_password",
 };
 
 const locales = ["en", "de"];

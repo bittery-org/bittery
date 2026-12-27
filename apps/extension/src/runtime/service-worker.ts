@@ -1,9 +1,10 @@
-import type { PageValue } from "@bittery/client-runtime/protocol";
 import { createAppLink } from "./app-link";
-import { activePage, isPopup, samePage, type Target } from "./page";
+import { activePage, isPopup, type Target } from "./page";
+import { connectPanel } from "./panel-worker";
 import { createPrompts } from "./prompts";
-import type { Choice, Login, Screen, View } from "./window-messages";
+import type { Choice, Screen, View } from "./window-messages";
 
+const panels = new Set<() => void>();
 const windows = new Set<() => void>();
 const storage = chrome.storage.local;
 const privateStore = storage.setAccessLevel({
@@ -30,6 +31,7 @@ const app = createAppLink(
 	},
 	() => {
 		prompts.cancel();
+		for (const notify of panels) notify();
 		for (const redraw of windows) redraw();
 	},
 );
@@ -37,13 +39,8 @@ const app = createAppLink(
 const prompts = createPrompts(app, () => windows.size > 0);
 chrome.runtime.onStartup.addListener(() => app.start());
 
-function inPage({ page, url }: Target, message: object) {
-	return chrome.tabs.sendMessage(
-		page.tabId,
-		{ ...message, url },
-		{ documentId: page.documentId },
-	);
-}
+chrome.runtime.onInstalled.addListener(() => app.start());
+app.start();
 
 function showPopup(port: chrome.runtime.Port) {
 	const prompt = prompts.take();
@@ -103,74 +100,14 @@ function showPopup(port: chrome.runtime.Port) {
 			return show({ type: "locked" }, (choice) => {
 				if (choice.type === "unlock") app.unlock();
 			});
-		const current = async (where: Target) =>
-			samePage(where, await activePage()) &&
-			!signal.aborted &&
-			state === app.state;
-		show({ type: "busy" });
-		const failed = () => {
-			if (!signal.aborted) show({ type: "failed" });
-		};
-		try {
-			const here = await activePage();
-			if (signal.aborted) return;
-			target = here;
-			const logins: Login[] = [];
-			if (here)
-				for (const { accountId, label } of state.accounts) {
-					const result = await app.act(
-						state,
-						here.page,
-						accountId,
-						{ type: "matches" },
-						signal,
-					);
-					if (result.type !== "matches") return failed();
-					for (const login of result.logins)
-						logins.push({ ...login, accountId, label });
-				}
-			if (here && !(await current(here))) return failed();
-			const fill = async (login: Login, where: Target) => {
-				if (!(await current(where))) return failed();
-				const nonce = crypto.randomUUID();
-				const values: unknown = await inPage(where, { type: "fields", nonce });
-				const allowed: PageValue[] = ["userName", "password", "oneTimeCode"];
-				const wanted = allowed.filter(
-					(value) => Array.isArray(values) && values.includes(value),
-				);
-				if (!wanted.length || !(await current(where))) return failed();
-				const { itemId, accountId } = login;
-				const result = await app.act(
-					state,
-					where.page,
-					accountId,
-					{ type: "fill", itemId, wanted },
-					signal,
-				);
-				if (result.type !== "filled" || !(await current(where)))
-					return failed();
-				const done = await inPage(where, {
-					type: "fill",
-					nonce,
-					values: result.values,
-				});
-				if (!signal.aborted) show({ type: done === true ? "close" : "failed" });
-			};
-			show({ type: "ready", origin: here?.page.origin, logins }, (choice) => {
-				if (choice.type !== "fill" || !here) return;
-				const login = logins[choice.index];
-				if (!login) return;
-				show({ type: "busy" });
-				void fill(login, here).catch(failed);
-			});
-		} catch {
-			failed();
-		}
-	};
-	const close = () =>
-		show({
-			type: prompt?.signal.reason === "saveFailed" ? "saveFailed" : "close",
+		target = await activePage().catch(() => undefined);
+		if (signal.aborted || app.state !== state) return;
+		show({ type: "ready", epoch: state.epoch }, (choice) => {
+			if (choice.type === "open") app.show();
+			if (choice.type === "connect") app.connect();
 		});
+	};
+	const close = () => show({ type: "close" });
 	prompt?.signal.addEventListener("abort", close);
 	windows.add(refresh);
 	port.onDisconnect.addListener(() => {
@@ -197,8 +134,120 @@ chrome.runtime.onConnect.addListener((port) => {
 	)
 		showPopup(port);
 	else if (port.name === "passkey") prompts.passkey(port);
-	else port.disconnect();
+	else if (
+		port.name === "desktop-ui" &&
+		!port.sender?.tab &&
+		port.sender?.url === chrome.runtime.getURL(OFFSCREEN_PAGE)
+	)
+		connectPanel(port, app, panels);
 });
-chrome.commands.onCommand.addListener((command) => {
-	if (command === "fill-in") void chrome.action.openPopup();
+
+import { answerServers } from "./ask-server";
+import { listenToShortcuts } from "./shortcuts";
+import {
+	type AskTab,
+	OFFSCREEN_PAGE,
+	type OpenWindow,
+	type ShowHint,
+	type TabAnswer,
+	type TakePicture,
+	WAKE,
+} from "./wake";
+
+let opening: Promise<void> | undefined;
+
+async function isOpen(): Promise<boolean> {
+	const documents = await chrome.runtime.getContexts({
+		contextTypes: [chrome.runtime.ContextType.OFFSCREEN_DOCUMENT],
+	});
+	return documents.length > 0;
+}
+
+async function open(): Promise<void> {
+	if (await isOpen()) return;
+	try {
+		await chrome.offscreen.createDocument({
+			url: OFFSCREEN_PAGE,
+			reasons: [chrome.offscreen.Reason.CLIPBOARD],
+			justification: "Clears copied secrets even after the popup has closed.",
+		});
+	} catch (error) {
+		// The service worker before this one may have opened it. Chrome allows only one.
+		if (!(await isOpen())) throw error;
+	}
+}
+
+const wake = () => {
+	opening ??= open().finally(() => {
+		opening = undefined;
+	});
+	return opening;
+};
+
+/** The small window at the sign of Bittery. A website can neither cover nor move it. */
+async function openWindow({ tabId }: OpenWindow): Promise<void> {
+	const { active, windowId } = await chrome.tabs.get(tabId);
+	if (!active) throw new Error("Nobody looks at this tab.");
+	await chrome.action.openPopup({ windowId });
+}
+
+async function takePicture({ tabId, origin }: TakePicture): Promise<string> {
+	const look = async () => {
+		const { active, windowId, url } = await chrome.tabs.get(tabId);
+		if (!active || !url || new URL(url).origin !== origin)
+			throw new Error("Nobody looks at this page.");
+		return windowId;
+	};
+	const windowId = await look();
+	const picture = await chrome.tabs.captureVisibleTab(windowId, {
+		format: "png",
+	});
+	// Somebody may have gone to another tab meanwhile.
+	await look();
+	return picture;
+}
+
+const showHint = ({ tabId, isThere }: ShowHint) =>
+	chrome.action.setBadgeText({ tabId, text: isThere ? "!" : "" });
+
+async function askTab({ tabId, question }: AskTab): Promise<TabAnswer> {
+	const { url: address } = await chrome.tabs.get(tabId);
+	if (!address) return null;
+	const answer = await chrome.tabs
+		.sendMessage(tabId, question, { frameId: 0 })
+		.catch(() => null);
+	return { address, answer };
+}
+
+/** Passes on what the desktop app and the document of the Runtime say. Keys in it are sealed. */
+function workFor(
+	message: unknown,
+	sender: chrome.runtime.MessageSender,
+): Promise<unknown> | undefined {
+	if (message === WAKE) return wake();
+	const { type } = Object(message) as Partial<
+		OpenWindow | AskTab | TakePicture | ShowHint
+	>;
+	const isFromRuntime =
+		!sender.tab && sender.url === chrome.runtime.getURL(OFFSCREEN_PAGE);
+	if (type === "bittery:open-window" && isFromRuntime)
+		return openWindow(message as OpenWindow);
+	if (type === "bittery:take-picture" && isFromRuntime)
+		return takePicture(message as TakePicture);
+	if (type === "bittery:show-hint" && isFromRuntime)
+		return showHint(message as ShowHint);
+	if (type === "bittery:ask-tab" && isFromRuntime)
+		return askTab(message as AskTab);
+}
+
+chrome.runtime.onMessage.addListener((message, sender, answer) => {
+	const work = workFor(message, sender);
+	work?.then(
+		(result) => answer(result === undefined ? true : result),
+		() => answer(false),
+	);
+	return work !== undefined;
 });
+
+answerServers(wake);
+listenToShortcuts(wake);

@@ -49,7 +49,7 @@ test("the companion has no browser Runtime or network permission for a Server cl
 	expect(spec.content_security_policy.extension_pages).toContain(
 		"connect-src 'none'",
 	);
-	expect(spec.permissions).not.toContain("offscreen");
+	expect(spec.permissions).toContain("offscreen");
 	expect(spec.permissions).not.toContain("unlimitedStorage");
 	expect(spec.content_security_policy.extension_pages).not.toContain(
 		"wasm-unsafe-eval",

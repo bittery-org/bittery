@@ -3,8 +3,8 @@
 use super::{extension, frames, program, question::What};
 use bittery_client_core::{
     AccountAccessState, AccountId, AppColors, BrowserAccess, BrowserAction, BrowserAnswer,
-    BrowserGrant, BrowserPasskey, FromDesktopApp as Out, RequestCancellation, Runtime,
-    ToDesktopApp as In,
+    BrowserGrant, BrowserPasskey, FromDesktopApp as Out, ItemEditGuard, RequestCancellation,
+    Runtime, ToDesktopApp as In,
 };
 use bittery_crypto_core::generate_uuid;
 use std::{collections::HashMap, future::Future, io, sync::Arc, time::Duration};
@@ -20,7 +20,7 @@ const WAITING: usize = 8;
 
 #[derive(Clone, Default)]
 pub(super) struct State {
-    pub accounts: Vec<(AccountId, AccountAccessState)>,
+    pub accounts: Vec<(AccountId, AccountAccessState, u64)>,
     pub locks: u64,
     pub colors: AppColors,
     pub is_goodbye: bool,
@@ -50,13 +50,19 @@ impl Drop for Pending {
     }
 }
 
-type Completed = (String, String, AccountId, BrowserAnswer);
+type Completed = (
+    String,
+    String,
+    AccountId,
+    Option<ItemEditGuard>,
+    BrowserAnswer,
+);
 enum Event {
     Changed,
     Unlocked,
     Approval(Option<BrowserGrant>),
     Message(In),
-    Completed(Result<Completed, tokio::task::JoinError>),
+    Completed(Box<Result<Completed, tokio::task::JoinError>>),
 }
 
 async fn waited<F: Future>(waiting: std::pin::Pin<&mut Option<F>>) -> F::Output {
@@ -121,7 +127,7 @@ pub(super) async fn serve<
                 ()=waited(unlocking.as_mut())=>Event::Unlocked,
                 answer=waited(asking.as_mut())=>Event::Approval(answer),
                 Some(message)=messages.recv()=>Event::Message(message),
-                Some(result)=pending.actions.join_next(), if !pending.actions.is_empty()=>Event::Completed(result),
+                Some(result)=pending.actions.join_next(), if !pending.actions.is_empty()=>Event::Completed(Box::new(result)),
             };
             match event {
                 Event::Changed => {
@@ -165,7 +171,7 @@ pub(super) async fn serve<
                 Event::Approval(grant) => {
                     asking.set(None);
                     let issued = match grant {
-                        Some(grant) => core.connect_browser(grant).await.ok(),
+                        Some(grant) => core.approve_profile(grant, profile.as_ref()).await.ok(),
                         None => None,
                     };
                     if let Some(token) = issued {
@@ -183,8 +189,9 @@ pub(super) async fn serve<
                     }
                 }
                 Event::Message(message) => match message {
-                    In::Connect if asking.is_none() && !access.approved() => {
-                        asking.set(Some(ask(What::Asks(browser))))
+                    In::Connect if asking.is_none() => asking.set(Some(ask(What::Asks(browser)))),
+                    In::Open if access.approved() => {
+                        unlocking.set(Some(ask_to_unlock(Vec::new())));
                     }
                     In::AskToUnlock { with_biometrics } if access.approved() => {
                         if unlocking.is_none() {
@@ -228,6 +235,7 @@ pub(super) async fn serve<
                         let core = core.clone();
                         let allowed = access.clone();
                         let action = *action;
+                        let selected = action.selected_item().cloned();
                         let verify = match &action {
                             BrowserAction::ChoosePasskey { question, .. }
                                 if question.needs_verification() =>
@@ -260,7 +268,7 @@ pub(super) async fn serve<
                                 )
                                 .await
                                 .unwrap_or(BrowserAnswer::Refused);
-                            (id, asked, account_id, answer)
+                            (id, asked, account_id, selected, answer)
                         });
                     }
                     In::Act { id, epoch, .. } => {
@@ -269,7 +277,7 @@ pub(super) async fn serve<
                             Out::Answer {
                                 id,
                                 epoch,
-                                answer: BrowserAnswer::Refused,
+                                answer: Box::new(BrowserAnswer::Refused),
                             },
                         )
                         .await?
@@ -277,8 +285,8 @@ pub(super) async fn serve<
                     _ => return Err(io::ErrorKind::PermissionDenied.into()),
                 },
                 Event::Completed(done) => {
-                    let Ok((id, asked, account, answer)) = done else {
-                        if done.is_err_and(|e| e.is_cancelled()) {
+                    let Ok((id, asked, account, selected, answer)) = *done else {
+                        if (*done).is_err_and(|e| e.is_cancelled()) {
                             continue;
                         }
                         return Err(io::ErrorKind::ConnectionAborted.into());
@@ -289,17 +297,36 @@ pub(super) async fn serve<
                     let Some(cancel) = pending.requests.remove(&id) else {
                         continue;
                     };
-                    if !cancel.is_cancelled() && core.browser_still_open(&access, &account) {
-                        send(
-                            &mut output,
-                            Out::Answer {
+                    if cancel.is_cancelled() {
+                        continue;
+                    }
+                    let reads_item = matches!(
+                        &answer,
+                        BrowserAnswer::FilledIn { .. }
+                            | BrowserAnswer::Details { .. }
+                            | BrowserAnswer::LoginEditor { .. }
+                            | BrowserAnswer::ItemValueRead { .. }
+                            | BrowserAnswer::ItemTotp { .. }
+                    );
+                    let guard = selected.as_ref().filter(|_| reads_item);
+                    let bytes =
+                        core.release_browser_answer(&access, &account, guard, |current| {
+                            let answer = if current {
+                                answer
+                            } else {
+                                BrowserAnswer::Refused
+                            };
+                            serde_json::to_vec(&Out::Answer {
                                 id,
                                 epoch: asked,
-                                answer,
-                            },
-                        )
-                        .await?;
+                                answer: Box::new(answer),
+                            })
+                            .map(Zeroizing::new)
+                        })?;
+                    if bytes.len() > frames::MOST_FROM_APP {
+                        return Err(io::ErrorKind::InvalidData.into());
                     }
+                    frames::write(&mut output, &bytes).await?;
                 }
             }
         }

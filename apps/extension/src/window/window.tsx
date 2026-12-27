@@ -1,11 +1,37 @@
+import {
+	ItemsProvider,
+	PlatformProvider,
+	TellLanguage,
+} from "@bittery/app/for-extension";
+import {
+	createRuntimeClient,
+	createWebActiveAccountStorage,
+} from "@bittery/client-runtime/client";
+import {
+	RuntimeProvider,
+	useRuntimeSession,
+} from "@bittery/client-runtime/react";
+import { Chooser, Tile, Toaster } from "@bittery/ui";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { FaceSign } from "../look/vault";
+import { connectToRuntime } from "../runtime/wake";
+import { createWindowTransport, WINDOW_PORT } from "../runtime/window-port";
+import { onCommand, tellApp, useIsReadable, WindowContext } from "./app";
+import { ChosenRow } from "./chosen-row";
+import { goOnCopying } from "./copy";
+import { Inside } from "./inside";
+import {
+	type OpenServerQuestion,
+	openServerQuestion,
+	ServerQuestionPage,
+} from "./server-question";
 import "./window.css";
 import { I18nProvider, useI18n } from "@bittery/i18n/react/browser";
-import { Button, cn, Spinner, Wordmark } from "@bittery/ui";
-import { IconKey, IconLaptop, IconLock } from "@bittery/ui/icons";
+import { Button, Spinner } from "@bittery/ui";
+import { IconLaptop, IconLock } from "@bittery/ui/icons";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { applyTheme, chooseTheme } from "../lib/theme";
-import { RowWords, rowLine, rowLook } from "../look/row";
 import type { Choice, Screen } from "../runtime/window-messages";
 import { Asking } from "./frame";
 
@@ -20,6 +46,9 @@ export function openWindow(port: chrome.runtime.Port) {
 			return;
 		}
 		chooseTheme(screen.colors);
+		onCommand((command) =>
+			port.postMessage({ ...command, version: screen.version }),
+		);
 		root.render(
 			<I18nProvider>
 				<Popup
@@ -37,12 +66,6 @@ export function openWindow(port: chrome.runtime.Port) {
 	});
 }
 
-function httpWarning(origin?: string) {
-	if (!origin?.startsWith("http://")) return false;
-	const { hostname } = new URL(origin);
-	return hostname !== "localhost" && !hostname.endsWith(".localhost");
-}
-
 function Popup({
 	screen: { view, version },
 	send,
@@ -52,11 +75,8 @@ function Popup({
 }) {
 	const { m } = useI18n();
 	// A site may time a WebAuthn request to coincide with another click.
-	const [ready, setReady] = useState(false);
-	useEffect(() => {
-		const timer = setTimeout(() => setReady(true), 500);
-		return () => clearTimeout(timer);
-	}, []);
+	const ready = useIsReadable();
+	const [chosen, setChosen] = useState(0);
 	if (view.type === "missing")
 		return (
 			<Asking
@@ -124,37 +144,66 @@ function Popup({
 				</Button>
 			</Asking>
 		);
-	if (view.type === "passkey")
+	if (view.type === "passkey") {
+		const word = view.creating
+			? m.ext_passkey_ask_place()
+			: m.ext_passkey_ask_account();
+		const options = view.choices.map(
+			(
+				{ userName, title, existing, vaultName, label, color, icon },
+				index,
+			) => ({
+				value: String(index),
+				label:
+					existing || !view.creating
+						? userName || title
+						: m.ext_passkey_ask_new_login(),
+				detail: [vaultName, existing && title, label]
+					.filter(Boolean)
+					.join(" · "),
+				sign: <FaceSign vault={{ icon, color, imageUrl: null }} look="tile" />,
+				isTall: true,
+			}),
+		);
 		return (
 			<Asking
+				picture={
+					<Tile
+						name={new URL(view.origin).host}
+						className="size-16 text-secret"
+					/>
+				}
 				title={
 					view.creating ? m.ext_passkey_ask_create() : m.ext_passkey_ask_use()
 				}
 				host={view.origin}
 				text={view.verify ? m.window_app_password() : undefined}
 			>
-				{view.choices.map(
-					({ userName, title, vaultName, itemId, label }, index) => (
-						<button
-							type="button"
-							className={cn(rowLine, rowLook)}
-							key={index}
-							disabled={!ready}
-							onClick={() => send({ type: "choose", index, version })}
-						>
-							<IconKey />
-							<RowWords
-								title={userName || title}
-								note={[
-									itemId ? title : m.ext_passkey_ask_new_login(),
-									vaultName,
-								].join(" · ")}
-							>
-								{label && <small className="block break-all">{label}</small>}
-							</RowWords>
-						</button>
-					),
-				)}
+				<div className="grid gap-3">
+					<Chooser
+						title={word}
+						ask={word}
+						options={options}
+						value={String(chosen)}
+						onChoose={(value) => setChosen(Number(value))}
+						trigger={<ChosenRow label={word} choice={options[chosen]} />}
+					/>
+					{view.creating && view.choices[chosen]?.shared && (
+						<p className="text-balance text-ink-soft">
+							{m.window_shared_passkey()}
+						</p>
+					)}
+					<Button
+						size="wide"
+						variant="main"
+						disabled={!ready || !view.choices[chosen]}
+						onClick={() => send({ type: "choose", index: chosen, version })}
+					>
+						{view.creating
+							? m.vaults_detail_items_form_action_create()
+							: m.vaults_signed_out_action_sign_in()}
+					</Button>
+				</div>
 				<Button
 					variant="quiet"
 					disabled={!ready}
@@ -170,115 +219,108 @@ function Popup({
 				</Button>
 			</Asking>
 		);
-	if (view.type === "save") {
-		const changes = view.places.some((it) => it.itemId);
-		return (
-			<Asking
-				title={changes ? m.save_change_title() : m.save_title()}
-				host={view.origin}
-				text={view.userName}
-			>
-				{view.places.map(
-					({ itemId, vaultName, title, shared, label }, index) => (
-						<button
-							type="button"
-							className={cn(rowLine, rowLook)}
-							disabled={!ready}
-							key={index}
-							onClick={() => send({ type: "choose", index, version })}
-						>
-							<IconKey />
-							<RowWords
-								title={itemId ? title : m.ext_passkey_ask_new_login()}
-								note={vaultName}
-							>
-								{label && <small className="block break-all">{label}</small>}
-								{shared && <small>{m.window_shared_warning()}</small>}
-							</RowWords>
-							<span className="text-brand">
-								{itemId ? m.save_change() : m.save()}
-							</span>
-						</button>
-					),
-				)}
-				{changes && <small className="mt-2">{m.save_change_history()}</small>}
-				<Button
-					variant="quiet"
-					className="mt-2"
-					onClick={() => send({ type: "dismiss", version })}
-				>
-					{m.save_not_now()}
-				</Button>
-			</Asking>
-		);
 	}
+
+	if (view.type === "ready") return <Connected epoch={view.epoch} />;
 	return (
-		<main className="ground flex min-h-60 flex-col p-3 [--row-edge:0.625rem]">
-			<header className="flex items-center justify-between px-2 py-1">
-				<Wordmark className="h-5 w-auto text-brand" />
-				<Button variant="quiet" onClick={() => send({ type: "lock", version })}>
-					<IconLock />
-					{m.window_lock()}
-				</Button>
-			</header>
-			{view.type === "ready" ? (
-				<>
-					<h1 className="my-3 break-all px-2 text-small text-ink-soft">
-						{view.origin ?? m.window_app_connected()}
-					</h1>
-					{!!view.logins.length && httpWarning(view.origin) && (
-						<p role="alert" className="mb-3 px-2 text-small text-danger-ink">
-							{m.window_http_title()} {m.window_http_text()}
-						</p>
-					)}
-					{!view.logins.length && (
-						<p className="m-auto text-balance px-6 text-center text-ink-soft">
-							{m.window_empty()}
-						</p>
-					)}
-					{view.logins.map(
-						(
-							{ title, userName, itemId, accountId, vaultName, label, hasCode },
-							index,
-						) => (
-							<button
-								key={accountId + itemId}
-								type="button"
-								className={cn(rowLine, rowLook)}
-								disabled={!ready}
-								onClick={() => send({ type: "fill", index, version })}
-							>
-								<IconKey className="size-tile p-2 text-ink-soft" />
-								<RowWords
-									title={title}
-									note={[
-										userName,
-										hasCode && m.item_step_code_short(),
-										vaultName,
-									]
-										.filter(Boolean)
-										.join(" · ")}
-								>
-									{label && <small className="block break-all">{label}</small>}
-								</RowWords>
-								<span className="text-brand text-small">{m.window_fill()}</span>
-							</button>
-						),
-					)}
-				</>
+		<main
+			className="ground grid min-h-94 place-items-center text-ink-soft"
+			role="status"
+		>
+			{view.type === "busy" ? (
+				<Spinner />
+			) : view.type === "changed" ? (
+				m.window_changed()
 			) : (
-				<div role="status" className="m-auto text-center text-ink-soft">
-					{view.type === "busy" ? (
-						<Spinner />
-					) : view.type === "changed" ? (
-						m.window_changed()
-					) : view.type === "saveFailed" ? (
-						m.save_failed()
-					) : (
-						m.window_fill_nothing()
-					)}
-				</div>
+				m.window_fill_nothing()
 			)}
 		</main>
+	);
+}
+
+const platform = {
+	serverUrl: "",
+	publicApi: (): never => {
+		throw new Error("The browser has no Server connection.");
+	},
+	invitationUrl: () => "",
+	openFile: async () => {},
+	onLogOut: () => {},
+};
+
+function Connected({ epoch }: { epoch: string }) {
+	const [query] = useState(() => new QueryClient());
+	const [transport] = useState(() =>
+		createWindowTransport(
+			() => connectToRuntime(`${WINDOW_PORT}:${epoch}`),
+			() => window.close(),
+		),
+	);
+	const [client] = useState(() =>
+		createRuntimeClient({
+			transport,
+			activeAccount: createWebActiveAccountStorage(localStorage),
+		}),
+	);
+	const [question, setQuestion] = useState<OpenServerQuestion | null>();
+	useEffect(() => {
+		let live = true;
+		void Promise.all([openServerQuestion(), goOnCopying()])
+			.then(([server]) => {
+				if (live) setQuestion(server);
+			})
+			.catch(() => window.close());
+		let last = 0;
+		const report = () => {
+			const { accountId } = client.session().getSnapshot();
+			if (accountId && Date.now() - last > 5000) {
+				last = Date.now();
+				void client.recordActivity(accountId).catch(() => {});
+			}
+		};
+		const events = ["keydown", "pointerdown", "wheel"];
+		for (const type of events)
+			window.addEventListener(type, report, { passive: true, capture: true });
+		return () => {
+			live = false;
+			for (const type of events) window.removeEventListener(type, report, true);
+			query.clear();
+			void transport.close();
+		};
+	}, [query, client, transport]);
+	return (
+		<WindowContext.Provider value={transport}>
+			<QueryClientProvider client={query}>
+				<RuntimeProvider client={client}>
+					<TellLanguage />
+					{question === undefined ? (
+						<Spinner />
+					) : question ? (
+						<ServerQuestionPage {...question} />
+					) : (
+						<Pages />
+					)}
+					<Toaster />
+				</RuntimeProvider>
+			</QueryClientProvider>
+		</WindowContext.Provider>
+	);
+}
+function Pages() {
+	const session = useRuntimeSession();
+	const identity = session.accounts.find(
+		(it) => it.accountId === session.accountId,
+	)?.displayIdentity;
+	if (session.state !== "unlocked") return <Spinner />;
+	return (
+		<PlatformProvider platform={platform}>
+			<ItemsProvider>
+				<Inside
+					key={session.accountId}
+					name={identity?.name || identity?.email || ""}
+					onAddAccount={() => tellApp({ type: "connect" })}
+				/>
+			</ItemsProvider>
+		</PlatformProvider>
 	);
 }

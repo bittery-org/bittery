@@ -94,7 +94,14 @@ export function useCopy() {
 		try {
 			const { accountId, id: itemId } = item;
 			const text =
-				step.value ?? (await runtime.itemTotp({ accountId, itemId }));
+				step.value ??
+				(step.name === "code"
+					? await runtime.itemTotp({ accountId, itemId })
+					: await runtime.readItemValue({
+							accountId,
+							itemId,
+							step: step.name,
+						}));
 			const isCopied = await copyValue(
 				item,
 				text,

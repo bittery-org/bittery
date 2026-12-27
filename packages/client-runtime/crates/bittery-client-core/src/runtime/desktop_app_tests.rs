@@ -40,12 +40,36 @@ async fn approved_browser_fills_only_matching_fields_offline_until_lock() {
         )
     };
     let bank = "https://bank.example";
-    let BrowserAnswer::Matches { logins } = ask(bank, BrowserAction::Matches).await.unwrap() else {
+    let BrowserAnswer::Rows { rows: logins, .. } = ask(
+        bank,
+        BrowserAction::Browse {
+            query: None,
+            vault_id: None,
+            include: None,
+            category: None,
+        },
+    )
+    .await
+    .unwrap() else {
         panic!()
     };
     assert_eq!(logins.len(), 1);
-    let fill = BrowserAction::Fill {
-        item_id: logins[0].item_id.clone(),
+    let list = serde_json::to_string(&logins).unwrap();
+    assert!(!list.contains("secret"));
+    let details = ask(
+        bank,
+        BrowserAction::Details {
+            guard: logins[0].guard.clone(),
+        },
+    )
+    .await
+    .unwrap();
+    assert!(!serde_json::to_string(&details).unwrap().contains("secret"));
+    let fill = BrowserAction::FillFields {
+        shown_origin: "https://bank.example".into(),
+        confirmed_for: None,
+        place: None,
+        guard: logins[0].guard.clone(),
         wanted: vec![PageValue::Password],
     };
     for elsewhere in [
@@ -56,12 +80,14 @@ async fn approved_browser_fills_only_matching_fields_offline_until_lock() {
     ] {
         assert!(ask(elsewhere, fill.clone()).await.is_err());
     }
-    let BrowserAnswer::Filled { values } = ask(bank, fill.clone()).await.unwrap() else {
+    let BrowserAnswer::FilledIn { values, .. } = ask(bank, fill.clone()).await.unwrap() else {
         panic!()
     };
     assert_eq!(values.len(), 1);
     assert_eq!(values[0].text, "secret");
+    assert!(core.release_browser_answer(&allowed, &account(), fill.selected_item(), |valid| valid));
     core.lock_everything().await.unwrap();
+    assert!(!core.release_browser_answer(&allowed, &account(), fill.selected_item(), |valid| valid));
     assert!(ask(bank, fill.clone()).await.is_err());
     device.unlock().await;
     assert!(ask(bank, fill).await.is_err());
@@ -99,7 +125,7 @@ async fn an_approval_covers_only_the_accounts_shown_and_ends_on_sign_out() {
     let shown = core.browser_accounts(&allowed);
     assert_eq!(shown.len(), 1);
     assert_eq!(shown[0].account_id, account());
-    assert!(shown[0].label.is_none());
+    assert!(shown[0].label.is_some());
     assert!(!core.browser_still_open(&allowed, &other_account()));
     let both = core
         .approve_browser(
@@ -108,7 +134,8 @@ async fn an_approval_covers_only_the_accounts_shown_and_ends_on_sign_out() {
         )
         .await
         .unwrap();
-    let both = core.connect_browser(both).await.unwrap();
+    let both = core.approve_profile(both, Some(&profile)).await.unwrap();
+    assert!(both == profile);
     let both = core.browser_access(&both).await.unwrap();
     let choices = core.browser_accounts(&both);
     assert_eq!(choices.len(), 2);
@@ -120,7 +147,7 @@ async fn an_approval_covers_only_the_accounts_shown_and_ends_on_sign_out() {
             .await
             .unwrap()
             .locked_accounts(),
-        &[account()]
+        &[account(), other_account()]
     );
     device
         .request(RuntimeRequest::SignOut {
@@ -128,7 +155,13 @@ async fn an_approval_covers_only_the_accounts_shown_and_ends_on_sign_out() {
         })
         .await
         .unwrap();
-    assert!(!core.browser_access(&profile).await.unwrap().approved());
+    assert_eq!(
+        core.browser_access(&profile)
+            .await
+            .unwrap()
+            .locked_accounts(),
+        &[other_account()]
+    );
     assert!(!core.browser_still_open(&allowed, &account()));
 }
 
@@ -167,11 +200,21 @@ async fn offline_browser_writes_are_desktop_operations_even_after_a_lost_reply()
             panic!()
         };
         let place = places[0].clone();
-        assert_eq!(place.item_id.is_some(), number == 1);
-        let save = BrowserAction::Save {
-            place,
-            user_name,
-            password,
+        assert_eq!(place.guard.is_some(), number == 1);
+        let save = match place.guard {
+            Some(guard) => BrowserAction::ChangePassword { guard, password },
+            None => BrowserAction::CreateLogin {
+                vault_id: place.vault_id,
+                data: Box::new(crate::protocol::EditableLoginItemData::from(
+                    &crate::LoginItemData {
+                        title: place.title,
+                        username: Some(user_name),
+                        password: Some(password.to_string()),
+                        url: Some(page.origin.clone()),
+                        ..Default::default()
+                    },
+                )),
+            },
         };
         let cancel = RequestCancellation::new();
         cancel.cancel();
@@ -183,7 +226,7 @@ async fn offline_browser_writes_are_desktop_operations_even_after_a_lost_reply()
         } else {
             assert!(matches!(
                 act(save, RequestCancellation::new()).await,
-                Ok(BrowserAnswer::Saved)
+                Ok(BrowserAnswer::Accepted { .. })
             ));
         }
         device.settle().await;
@@ -271,10 +314,117 @@ async fn passkey_creation_does_not_disclose_a_sibling_site_or_an_unapproved_acco
     };
     assert_eq!(choices.len(), 1);
     let choice = choices.into_iter().next().unwrap();
-    assert!(choice.item_id.is_none());
+    assert!(choice.place.guard.is_none());
     assert_eq!(choice.account_id, account());
-    let answer = act(BrowserAction::ChoosePasskey { question, choice })
+    let answer = act(BrowserAction::ChoosePasskey {
+        question,
+        choice: Box::new(choice),
+    })
+    .await
+    .unwrap();
+    assert!(matches!(answer, BrowserAnswer::Created { .. }));
+}
+
+#[tokio::test]
+async fn stale_browser_choices_cannot_fill_or_overwrite_a_changed_login() {
+    let server = TestServer::new();
+    server.add_vault("home", Holds::AsOwner);
+    let mut item = login("Bank");
+    if let crate::ItemDraft::Login(data) = &mut item {
+        data.url = Some("https://bank.example/login".into());
+    }
+    server.add_item("home", "bank", &item);
+    let device = TestRuntime::start(&server).await;
+    server.state().offline = true;
+    let core = &device.runtime;
+    let grant = core
+        .approve_browser(&[account()], PersonProof::MasterPassword(PASSWORD.into()))
         .await
         .unwrap();
-    assert!(matches!(answer, BrowserAnswer::Created { .. }));
+    let token = core.connect_browser(grant).await.unwrap();
+    let allowed = core.browser_access(&token).await.unwrap();
+    let act = |action| {
+        core.browser_action(
+            &allowed,
+            account(),
+            BrowserPage {
+                origin: "https://bank.example".into(),
+                tab_id: 5,
+                frame_id: 0,
+                document_id: "doc".into(),
+            },
+            action,
+            None,
+            RequestCancellation::new(),
+        )
+    };
+    let BrowserAnswer::Rows { rows: logins, .. } = act(BrowserAction::Browse {
+        query: None,
+        vault_id: None,
+        include: None,
+        category: None,
+    })
+    .await
+    .unwrap() else {
+        panic!()
+    };
+    let BrowserAnswer::Places { places, .. } = act(BrowserAction::SavePlaces {
+        user_name: "user".into(),
+        password: "submitted".into(),
+    })
+    .await
+    .unwrap() else {
+        panic!()
+    };
+    assert!(places[0].guard.is_some());
+    if let crate::ItemDraft::Login(data) = &mut item {
+        data.password = Some("updated in Desktop".into());
+    }
+    device.accept(device.edit_to("bank", item)).await;
+    device.settle().await;
+    let fill = BrowserAction::FillFields {
+        shown_origin: "https://bank.example".into(),
+        confirmed_for: None,
+        place: None,
+        guard: logins[0].guard.clone(),
+        wanted: vec![PageValue::Password],
+    };
+    let save = BrowserAction::ChangePassword {
+        guard: places[0].guard.clone().unwrap(),
+        password: "submitted".into(),
+    };
+    assert!(!core.release_browser_answer(&allowed, &account(), fill.selected_item(), |valid| valid));
+    assert!(
+        act(fill).await.is_err(),
+        "the original choice must not release the new password"
+    );
+    assert!(
+        act(save).await.is_err(),
+        "the save prompt must not overwrite the new password"
+    );
+}
+
+#[tokio::test]
+async fn locking_from_the_browser_ends_a_pending_unlock_of_a_second_account() {
+    let first = TestServer::new();
+    let device = TestRuntime::start_with_two_accounts(&first, &TestServer::new()).await;
+    device
+        .request(RuntimeRequest::Lock {
+            account_id: account(),
+        })
+        .await
+        .unwrap();
+    device.settle().await;
+    first.steps.hold_one_after(0);
+    let unlock = device.begin(quick_unlock(PASSWORD), None);
+    first.steps.reached().await;
+    let core = device.runtime.clone();
+    let locking = tokio::spawn(async move { core.lock_everything().await });
+    for _ in 0..20 {
+        tokio::task::yield_now().await;
+    }
+    first.steps.go_on();
+    locking.await.unwrap().unwrap();
+    assert!(unlock.await.unwrap().is_err());
+    assert!(device.runtime.unlocked_accounts().is_empty());
 }

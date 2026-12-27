@@ -799,6 +799,16 @@
             "string",
             "null"
           ]
+        },
+        "offline": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OfflineStatus"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false,
@@ -809,6 +819,712 @@
     },
     "BrowserAction": {
       "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "category": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ItemCategory"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "include": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "query": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "type": "string",
+              "const": "browse"
+            },
+            "vaultId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "include",
+            "query",
+            "vaultId",
+            "category"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "guard": {
+              "$ref": "#/$defs/ItemEditGuard"
+            },
+            "type": {
+              "type": "string",
+              "const": "details"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "guard"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "guard": {
+              "$ref": "#/$defs/ItemEditGuard"
+            },
+            "type": {
+              "type": "string",
+              "const": "editLogin"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "guard"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/EditableLoginItemData"
+            },
+            "type": {
+              "type": "string",
+              "const": "createLogin"
+            },
+            "vaultId": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "vaultId",
+            "data"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/EditableLoginItemData"
+            },
+            "guard": {
+              "$ref": "#/$defs/ItemEditGuard"
+            },
+            "targetVaultId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "type": "string",
+              "const": "updateLogin"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "guard",
+            "data",
+            "targetVaultId"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "confirmedFor": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "guard": {
+              "$ref": "#/$defs/ItemEditGuard"
+            },
+            "place": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "shownOrigin": {
+              "description": "The origin shown with the choice. Navigation invalidates it even within a domain.",
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "fillFields"
+            },
+            "wanted": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/PageValue"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "guard",
+            "wanted",
+            "shownOrigin",
+            "confirmedFor",
+            "place"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "guard": {
+              "$ref": "#/$defs/ItemEditGuard"
+            },
+            "place": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "continueFill"
+            },
+            "userName": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "wanted": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/PageValue"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "guard",
+            "place",
+            "wanted",
+            "userName"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "findServerLogins"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "guard": {
+              "$ref": "#/$defs/ItemEditGuard"
+            },
+            "type": {
+              "type": "string",
+              "const": "useServerLogin"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "guard"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "address": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "findShownForms"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "address"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "guard": {
+              "$ref": "#/$defs/ItemEditGuard"
+            },
+            "password": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "changePassword"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "guard",
+            "password"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "guard": {
+              "$ref": "#/$defs/ItemEditGuard"
+            },
+            "type": {
+              "type": "string",
+              "const": "undoPassword"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "guard"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "password": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "wasGenerated"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "password"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "recipe": {
+              "$ref": "#/$defs/PasswordRecipe"
+            },
+            "type": {
+              "type": "string",
+              "const": "makePassword"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "recipe"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "readQuietWebsites"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "address": {
+              "type": "string"
+            },
+            "isQuiet": {
+              "type": "boolean"
+            },
+            "type": {
+              "type": "string",
+              "const": "setQuietWebsite"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "address",
+            "isQuiet"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "readServerSignIns"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "address": {
+              "type": "string"
+            },
+            "itemId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "type": "string",
+              "const": "setServerSignIn"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "address",
+            "itemId"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "address": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
+            },
+            "password": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "noteMadePassword"
+            },
+            "waitsFor": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "default": null
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "password",
+            "address",
+            "waitsFor"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "readMadePasswords"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "guard": {
+              "$ref": "#/$defs/ItemEditGuard"
+            },
+            "type": {
+              "type": "string",
+              "const": "itemTotp"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "guard"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "guard": {
+              "$ref": "#/$defs/ItemEditGuard"
+            },
+            "type": {
+              "type": "string",
+              "const": "noteItemUsed"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "guard"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "guard": {
+              "$ref": "#/$defs/ItemEditGuard"
+            },
+            "step": {
+              "$ref": "#/$defs/ItemStep"
+            },
+            "type": {
+              "type": "string",
+              "const": "readItemValue"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "guard",
+            "step"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "link": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "readTotpLink"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "link"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "suggestItemValues"
+            },
+            "vaultId": {
+              "type": "string"
+            },
+            "written": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WrittenLine"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "vaultId",
+            "written"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "category": {
+              "$ref": "#/$defs/ItemCategory"
+            },
+            "title": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "countTwins"
+            },
+            "vaultId": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "vaultId",
+            "category",
+            "title"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "recordActivity"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/EditableLoginItemData"
+            },
+            "guard": {
+              "$ref": "#/$defs/ItemEditGuard"
+            },
+            "type": {
+              "type": "string",
+              "const": "checkItemDraft"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "guard",
+            "data"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "address": {
+              "type": "string"
+            },
+            "form": {
+              "$ref": "#/$defs/ShownForm"
+            },
+            "type": {
+              "type": "string",
+              "const": "noteShownForm"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "address",
+            "form"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "address": {
+              "type": "string"
+            },
+            "belongs": {
+              "type": "boolean"
+            },
+            "guard": {
+              "$ref": "#/$defs/ItemEditGuard"
+            },
+            "type": {
+              "type": "string",
+              "const": "setLoginAddress"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "guard",
+            "address",
+            "belongs"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "guard": {
+              "$ref": "#/$defs/ItemEditGuard"
+            },
+            "type": {
+              "type": "string",
+              "const": "trashItem"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "guard"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "guard": {
+              "$ref": "#/$defs/ItemEditGuard"
+            },
+            "targetVaultId": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "moveItem"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "guard",
+            "targetVaultId"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "guard": {
+              "$ref": "#/$defs/ItemEditGuard"
+            },
+            "link": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "setLoginCode"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "guard",
+            "link"
+          ]
+        },
         {
           "type": "object",
           "properties": {
@@ -833,31 +1549,6 @@
         {
           "type": "object",
           "properties": {
-            "password": {
-              "type": "string"
-            },
-            "place": {
-              "$ref": "#/$defs/SavePlace"
-            },
-            "type": {
-              "type": "string",
-              "const": "save"
-            },
-            "userName": {
-              "type": "string"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "userName",
-            "password",
-            "place"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
             "question": {
               "$ref": "#/$defs/BrowserPasskey"
             },
@@ -876,7 +1567,7 @@
           "type": "object",
           "properties": {
             "choice": {
-              "$ref": "#/$defs/PasskeyChoice"
+              "$ref": "#/$defs/BrowserPasskeyChoice"
             },
             "question": {
               "$ref": "#/$defs/BrowserPasskey"
@@ -892,13 +1583,106 @@
             "question",
             "choice"
           ]
+        }
+      ]
+    },
+    "BrowserAnswer": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "hits": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "logins": {
+              "$ref": "#/$defs/LoginsForPage"
+            },
+            "rows": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/BrowserRow"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "rows"
+            },
+            "vaults": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/BrowserVault"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "hits",
+            "rows",
+            "vaults",
+            "logins"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/PublicItemDraft"
+            },
+            "type": {
+              "type": "string",
+              "const": "details"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "data"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "data": {
+              "$ref": "#/$defs/EditableLoginItemData"
+            },
+            "type": {
+              "type": "string",
+              "const": "loginEditor"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "data"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "matches": {
+              "type": "boolean"
+            },
+            "type": {
+              "type": "string",
+              "const": "generated"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "matches"
+          ]
         },
         {
           "type": "object",
           "properties": {
             "type": {
               "type": "string",
-              "const": "matches"
+              "const": "noted"
             }
           },
           "additionalProperties": false,
@@ -909,31 +1693,332 @@
         {
           "type": "object",
           "properties": {
-            "itemId": {
+            "made": {
+              "$ref": "#/$defs/NewPassword"
+            },
+            "type": {
+              "type": "string",
+              "const": "passwordMade"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "made"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "passwords": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/MadePassword"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "madePasswords"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "passwords"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "code": {
               "type": "string"
             },
             "type": {
               "type": "string",
-              "const": "fill"
+              "const": "itemTotp"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "code"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "quietWebsites"
             },
-            "wanted": {
+            "websites": {
               "type": "array",
               "items": {
-                "$ref": "#/$defs/PageValue"
+                "type": "string"
               }
             }
           },
           "additionalProperties": false,
           "required": [
             "type",
-            "itemId",
-            "wanted"
+            "websites"
           ]
-        }
-      ]
-    },
-    "BrowserAnswer": {
-      "oneOf": [
+        },
+        {
+          "type": "object",
+          "properties": {
+            "forms": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ShownForm"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "shownForms"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "forms"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "own": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ServerSignIn"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "serverSignIns"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "own"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "answer": {
+              "$ref": "#/$defs/ServerLogins"
+            },
+            "guards": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ItemEditGuard"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "serverLogins"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "guards",
+            "answer"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "hasMore": {
+              "type": "boolean"
+            },
+            "type": {
+              "type": "string",
+              "const": "filledIn"
+            },
+            "values": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/FilledValue"
+              }
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "values",
+            "hasMore"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "itemValueRead"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "value"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "suggestions": {
+              "$ref": "#/$defs/ItemSuggestions"
+            },
+            "type": {
+              "type": "string",
+              "const": "itemValuesSuggested"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "suggestions"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "setup": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/TotpSetup"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": {
+              "type": "string",
+              "const": "totpLinkRead"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "setup"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "count": {
+              "type": "integer",
+              "maximum": 4294967295,
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "twinsCounted"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "count"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "itemId": {
+              "type": "string"
+            },
+            "operationId": {
+              "type": "string"
+            },
+            "replicaRevision": {
+              "type": "string",
+              "pattern": "^(?:0|[1-9][0-9]{0,18}|(?:1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]{1}|1844674407370955161[0-4][0-9]{0}|18446744073709551615))$"
+            },
+            "type": {
+              "type": "string",
+              "const": "accepted"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "operationId",
+            "itemId",
+            "replicaRevision"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "field": {
+              "$ref": "#/$defs/ItemDraftField"
+            },
+            "type": {
+              "type": "string",
+              "const": "itemDraftRefused"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "field"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "itemDraftFits"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operationId": {
+              "type": "string"
+            },
+            "rejectionCode": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "itemEditNotSaved"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "operationId",
+            "rejectionCode"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "activityRecorded"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
         {
           "type": "object",
           "properties": {
@@ -961,23 +2046,10 @@
         {
           "type": "object",
           "properties": {
-            "type": {
-              "type": "string",
-              "const": "saved"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
             "choices": {
               "type": "array",
               "items": {
-                "$ref": "#/$defs/PasskeyChoice"
+                "$ref": "#/$defs/BrowserPasskeyChoice"
               }
             },
             "type": {
@@ -1041,46 +2113,6 @@
         {
           "type": "object",
           "properties": {
-            "logins": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/BrowserLogin"
-              }
-            },
-            "type": {
-              "type": "string",
-              "const": "matches"
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "logins"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "type": {
-              "type": "string",
-              "const": "filled"
-            },
-            "values": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/FilledValue"
-              }
-            }
-          },
-          "additionalProperties": false,
-          "required": [
-            "type",
-            "values"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
             "type": {
               "type": "string",
               "const": "refused"
@@ -1091,34 +2123,6 @@
             "type"
           ]
         }
-      ]
-    },
-    "BrowserLogin": {
-      "type": "object",
-      "properties": {
-        "hasCode": {
-          "type": "boolean"
-        },
-        "itemId": {
-          "type": "string"
-        },
-        "title": {
-          "type": "string"
-        },
-        "userName": {
-          "type": "string"
-        },
-        "vaultName": {
-          "type": "string"
-        }
-      },
-      "additionalProperties": false,
-      "required": [
-        "itemId",
-        "title",
-        "userName",
-        "vaultName",
-        "hasCode"
       ]
     },
     "BrowserPage": {
@@ -1238,6 +2242,121 @@
             "excluded"
           ]
         }
+      ]
+    },
+    "BrowserPasskeyChoice": {
+      "type": "object",
+      "properties": {
+        "accountId": {
+          "type": "string"
+        },
+        "credentialId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "place": {
+          "$ref": "#/$defs/SavePlace"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "accountId",
+        "place",
+        "credentialId"
+      ]
+    },
+    "BrowserRow": {
+      "type": "object",
+      "properties": {
+        "address": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "guard": {
+          "$ref": "#/$defs/ItemEditGuard"
+        },
+        "item": {
+          "$ref": "#/$defs/ListedItem"
+        },
+        "usedAt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "username": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "item",
+        "guard",
+        "username",
+        "address",
+        "usedAt"
+      ]
+    },
+    "BrowserVault": {
+      "type": "object",
+      "properties": {
+        "color": {
+          "$ref": "#/$defs/VaultColor"
+        },
+        "icon": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "people": {
+          "type": "integer",
+          "maximum": 4294967295,
+          "minimum": 0
+        },
+        "role": {
+          "$ref": "#/$defs/VaultRole"
+        },
+        "shortForm": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "unconfirmedKeyId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "vaultId": {
+          "type": "string"
+        },
+        "vaultType": {
+          "$ref": "#/$defs/VaultProjectionType"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "vaultId",
+        "name",
+        "shortForm",
+        "color",
+        "vaultType",
+        "icon",
+        "role",
+        "unconfirmedKeyId",
+        "people"
       ]
     },
     "CardScheme": {
@@ -11904,7 +13023,20 @@
     "SavePlace": {
       "type": "object",
       "properties": {
-        "itemId": {
+        "color": {
+          "$ref": "#/$defs/VaultColor"
+        },
+        "guard": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ItemEditGuard"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "icon": {
           "type": [
             "string",
             "null"
@@ -11916,6 +13048,9 @@
         "title": {
           "type": "string"
         },
+        "userName": {
+          "type": "string"
+        },
         "vaultId": {
           "type": "string"
         },
@@ -11925,11 +13060,14 @@
       },
       "additionalProperties": false,
       "required": [
-        "itemId",
+        "guard",
+        "userName",
         "title",
         "vaultId",
         "vaultName",
-        "shared"
+        "shared",
+        "color",
+        "icon"
       ]
     },
     "SecureNoteItemData": {
@@ -12880,6 +14018,19 @@
             "type": {
               "type": "string",
               "const": "connect"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "open"
             }
           },
           "additionalProperties": false,

@@ -42,8 +42,8 @@ mod team_page;
 pub use app_logins::{AppOfLogin, PhoneApp};
 pub use current_user::{CurrentUserData, EmergencyKit};
 pub use desktop_app::{
-    AppColors, BrowserAccount, BrowserAction, BrowserAnswer, BrowserLogin, BrowserPage,
-    BrowserPasskey, FromDesktopApp, SavePlace, ToDesktopApp,
+    AppColors, BrowserAccount, BrowserAction, BrowserAnswer, BrowserPage, BrowserPasskey,
+    BrowserPasskeyChoice, BrowserRow, BrowserVault, FromDesktopApp, SavePlace, ToDesktopApp,
 };
 pub use device_sessions::DeviceSession;
 pub use form_draft::{DraftPlace, FormDraft};
@@ -3563,6 +3563,9 @@ pub struct RuntimeStatusProjection {
 #[cfg_attr(feature = "generators", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct AccountStatus {
+    /// Local observers must distinguish replacing an unlocked Session from continued use.
+    #[serde(skip)]
+    pub unlock_epoch: u64,
     pub account_id: AccountId,
     #[serde(with = "decimal_u64")]
     #[cfg_attr(

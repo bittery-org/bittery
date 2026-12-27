@@ -7,5 +7,17 @@
 	},
 	"menuLogin": {
 		"message": "Login zum Ausfüllen auswählen"
+	},
+	"menuUserName": {
+		"message": "Nur Benutzername"
+	},
+	"menuPassword": {
+		"message": "Nur Passwort"
+	},
+	"menuCode": {
+		"message": "Nur Code"
+	},
+	"menuNewPassword": {
+		"message": "Starkes Passwort"
 	}
 }

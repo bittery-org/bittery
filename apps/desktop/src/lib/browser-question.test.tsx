@@ -17,7 +17,11 @@ import type {
 const person = (accountId: string, access = "unlocked") => ({
 	accountId,
 	access,
-	displayIdentity: { email: `${accountId}@brandt.example` },
+	displayIdentity: {
+		email: `${accountId}@brandt.example`,
+		serverUrl:
+			accountId === "work" ? "http://127.0.0.1:0" : "https://brandt.example",
+	},
 });
 const session = {
 	accountId: "lena",
@@ -46,6 +50,10 @@ mock.module("@bittery/client-runtime/react", () => ({
 	useRuntimeClient: () => ({}),
 }));
 mock.module("@bittery/app", () => ({
+	useAttempt: () => ({
+		isRunning: false,
+		run: (work: () => Promise<void>) => work(),
+	}),
 	useBiometrics: () => ({
 		data: {
 			hardware: { kind: "touchId" },
@@ -86,7 +94,7 @@ test("it says who asks and what that means, and the yes waits for the person", a
 	const question = await show();
 	expect(question.textContent).toContain("Connect Google Chrome");
 	expect(question.textContent).toContain("Did you ask to connect");
-	// Only what is open goes over, and the one that the app shows comes first.
+	// An Account on the in-process Server is eligible too. The active Account comes first.
 	const shown = screen.getAllByRole("listitem").map((it) => it.textContent);
 	expect(shown).toEqual(["lena@brandt.example", "work@brandt.example"]);
 	expect(question.textContent).toContain(

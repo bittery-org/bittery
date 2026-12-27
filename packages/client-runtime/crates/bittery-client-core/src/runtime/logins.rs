@@ -404,6 +404,10 @@ impl Runtime {
     }
 
     pub(super) fn find_logins(&self, address: &str) -> Answer {
+        self.logins_in(address, None)
+    }
+
+    pub(super) fn logins_in(&self, address: &str, account: Option<&AccountId>) -> Answer {
         let mut fitting = Vec::new();
         let mut similar = Vec::new();
         // A page that is no website simply has no login.
@@ -411,6 +415,9 @@ impl Runtime {
         let is_port_open = self.leaves_port_open(address);
         let mut same_host = Vec::new();
         let looked = self.each_login(|login| {
+            if account.is_some_and(|id| login.account_id != id) {
+                return;
+            }
             let Some(page) = &page else { return };
             let found = |address, is_exact| Found {
                 login: login.for_page(page, address, is_exact),

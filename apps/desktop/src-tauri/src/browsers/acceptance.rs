@@ -140,6 +140,17 @@ fn the_app_for_the_browser_test() {
                 "draft":{"category":"login","data":{"title":"Private bank","url":person.website.clone(),"username":"frieda","password":"never-shown","customFields":[],"tags":[],"totpSecret":"GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"}}
             })).unwrap();
             ask(create).await.unwrap();
+            for draft in [
+                serde_json::json!({"category":"credit-card","data":{"title":"Holiday card","cardNumber":"4111111111111111","cvv":"439","expiryDate":"07/28"}}),
+                serde_json::json!({"category":"identity","data":{"title":"Shipping address","firstName":"Frieda","lastName":"Fischer","addresses":[{"id":"home","street":"Uferweg 3","city":"Berlin","zip":"10557","country":"DE","state":""}]}}),
+                serde_json::json!({"category":"login","data":{"title":"Library","url":"https://library.example","username":"reader","password":"outside-the-page"}}),
+            ] {
+                let create = serde_json::from_value(serde_json::json!({"type":"createItem","accountId":account_id,"vaultId":vault_id,"draft":draft})).unwrap();
+                assert!(matches!(
+                    ask(create).await.unwrap(),
+                    RuntimeResponse::Accepted { .. }
+                ));
+            }
             ask(RuntimeRequest::SetBiometricEnabled {
                 account_id: account_id.clone(),
                 enabled: true,
@@ -225,7 +236,7 @@ fn the_app_for_the_browser_test() {
                 .borrow()
                 .accounts
                 .iter()
-                .any(|(_, access)| *access == AccountAccessState::Unlocked);
+                .any(|(_, access, _)| *access == AccountAccessState::Unlocked);
             println!("{order}: {}", if is_open { "open" } else { "locked" });
         }
     });

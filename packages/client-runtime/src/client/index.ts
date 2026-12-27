@@ -1065,6 +1065,11 @@ export interface RuntimeClient {
 		input: DeleteAttachmentInput,
 		options?: RuntimeCallOptions,
 	): Promise<RuntimeAttachmentDeleted>;
+	/** One selected value, for a host displaying a list without plaintext. */
+	readItemValue(
+		input: AskFor<"readItemValue">,
+		options?: RuntimeCallOptions,
+	): Promise<string>;
 	/** The one-time code of this moment. */
 	itemTotp(
 		input: { accountId: string; itemId: string },
@@ -2157,6 +2162,14 @@ export function createRuntimeClient(
 				callOptions,
 			);
 			return { accountId, attachmentId };
+		},
+		async readItemValue(input, callOptions) {
+			const { value } = await call(
+				{ type: "readItemValue", ...input },
+				"itemValueRead",
+				callOptions,
+			);
+			return value;
 		},
 		async itemTotp(input, callOptions) {
 			const { code } = await call(

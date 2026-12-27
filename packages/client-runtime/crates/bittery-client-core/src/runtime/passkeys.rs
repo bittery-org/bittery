@@ -247,7 +247,7 @@ impl Runtime {
         let verified = self
             .is_verified(session, asked.master_password.as_ref())
             .await?;
-        self.create_verified_passkey(account_id, asked, verified, cancellation, |_| true)
+        self.create_verified_passkey(account_id, asked, verified, cancellation, None)
             .await
     }
 
@@ -257,12 +257,14 @@ impl Runtime {
         asked: NewPasskey,
         is_verified: bool,
         cancellation: RequestCancellation,
-        can_see: impl Fn(&AccountId) -> bool,
+        browser: Option<crate::SavePlace>,
     ) -> Result<RuntimeResponse, RuntimeError> {
         let party = party_of(&asked.origin, asked.rp_id.as_deref())?;
         let client_data = ClientDataOf::core(true, &asked.challenge, &party.origin)?;
         let user_id = user_of(&asked)?;
-        if self.knows_one_of_in(&party, &asked.excluded, can_see)? {
+        if self.knows_one_of_in(&party, &asked.excluded, |candidate| {
+            browser.is_none() || candidate == &account_id
+        })? {
             return Ok(RuntimeResponse::PasskeyExists);
         }
         let making = Making {
@@ -271,8 +273,14 @@ impl Runtime {
             client_data,
             is_verified,
         };
-        self.store_new_passkey(account_id, making, asked, cancellation)
-            .await
+        self.store_new_passkey(
+            account_id,
+            making,
+            asked,
+            cancellation,
+            browser.and_then(|place| place.guard).map(Box::new),
+        )
+        .await
     }
 
     /// Whether one of the passkeys that the website knows is here.
@@ -306,13 +314,14 @@ impl Runtime {
         making: Making<'_>,
         asked: NewPasskey,
         cancellation: RequestCancellation,
+        browser: Option<Box<crate::ItemEditGuard>>,
     ) -> Result<RuntimeResponse, RuntimeError> {
         let now = rfc3339(self.clock.now_ms()?)?;
         let (passkey, created) = make(&making, &asked, now)?;
         // The website hears of it only once it is stored.
         match asked.place {
             PasskeyPlace::Login { item_id } => {
-                let change = ItemChange::add_passkey(account_id, item_id, passkey);
+                let change = ItemChange::add_passkey(account_id, item_id, passkey, browser);
                 self.accept_item_change(change, cancellation).await?;
             }
             PasskeyPlace::NewLogin { vault_id } => {

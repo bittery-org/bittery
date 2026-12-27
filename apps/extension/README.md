@@ -9,8 +9,13 @@ cannot install Desktop.
 2. Click Bittery in the browser toolbar. Choose **Connect to the desktop app**.
 3. Check the browser and the Accounts in Desktop. Approve with your master password or biometrics.
    Say no to a request you didn't start. Open Desktop settings to allow another attempt after a refusal.
-4. Choose a matching Login at the toolbar icon or press Ctrl+Shift+L (⌘⇧L on Mac) to open the
-   chooser. Use the same window for one-time codes, saving or updating a Login, and Passkeys.
+4. Choose a Login at the field or in the toolbar window. Ctrl+Shift+L (⌘⇧L on Mac) fills a
+   clear match or opens the choices. Search across Vaults in the popup, copy individual values,
+   generate a password or create and edit a Login. You can also choose a card or identity at
+   checkout. After signing in, use the inline question to save, update or choose **Never for this page**.
+5. For a Passkey, choose the Login or Vault in the toolbar window. If the site needs verification,
+   confirm in Desktop. To add an Account later, open it in Desktop and choose **Add account** in
+   the Extension's Account menu.
 
 Keep Desktop running. Both lock together. Quit Desktop to end the connection, or turn off
 **Connect to the browser** in Desktop settings to forget approvals. Each browser profile needs
@@ -20,8 +25,10 @@ setting and retry. A disk image or an AppImage cannot register a permanent host.
 ## Working on it
 
 The service worker in `src/runtime` checks the caller and the active document, owns the native
-Port, and discards every pending action when the connection changes. Only the toolbar popup in
-`src/window` can choose an action. Core in Desktop handles the requests in
+Port, and discards pending actions when the connection changes. The toolbar popup in
+`src/window` is the only surface that can ask Desktop to connect or unlock. The offscreen document
+coordinates inline choices and clears the clipboard. It never opens a Session. Desktop Core handles
+the specific actions in
 `protocol/desktop_app.rs`. See [ADR 0004](../../docs/adr/0004-reachable-desktop-app-owns-lock-state.md)
 and [the security notes](../../SECURITY.md#the-browser-extension).
 

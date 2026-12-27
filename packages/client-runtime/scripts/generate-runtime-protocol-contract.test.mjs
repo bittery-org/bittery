@@ -36,7 +36,14 @@ test("native messaging accepts only scoped browser actions and no key or Session
 		documentId: "doc",
 		origin: "https://bank.example",
 	};
-	const action = { type: "fill", itemId: "login", wanted: ["password"] };
+	const action = {
+		type: "fillFields",
+		shownOrigin: page.origin,
+		confirmedFor: null,
+		place: null,
+		guard: { itemId: "login", vaultId: "private", contentId: "current" },
+		wanted: ["password"],
+	};
 	const request = {
 		type: "act",
 		id: "request",

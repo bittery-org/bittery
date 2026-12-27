@@ -55,6 +55,12 @@ impl Chosen {
 }
 
 impl FillSteps {
+    pub(super) fn is_for(&self, place: &str, item: &str, origin: &str) -> bool {
+        self.chosen().get(place).is_some_and(|choice| {
+            choice.item_id == item && crate::websites::website(&choice.first) == origin
+        })
+    }
+
     fn chosen(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, Chosen>> {
         self.0.lock().expect("fill steps lock poisoned")
     }

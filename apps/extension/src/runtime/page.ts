@@ -68,3 +68,10 @@ export function website(
 		return;
 	return { page: { tabId, frameId, documentId, origin }, url };
 }
+
+export interface Website {
+	origin: string;
+	tabId: number;
+	documentId?: string;
+	url?: string;
+}

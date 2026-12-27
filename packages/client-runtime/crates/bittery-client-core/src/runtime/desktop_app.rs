@@ -2,10 +2,10 @@
 use super::*;
 use crate::{
     platform_storage::BrowserApprovalsDocument,
-    protocol::{NewPasskey, PageValue, PasskeyChoice, PasskeyPlace},
-    websites, BrowserAction, BrowserAnswer, BrowserLogin, BrowserPage, BrowserPasskey, SavePlace,
-    SecretString,
+    protocol::{BrowserPasskeyChoice, NewPasskey, PasskeyPlace},
+    websites, BrowserAction, BrowserAnswer, BrowserPage, BrowserPasskey, SavePlace, SecretString,
 };
+mod panel;
 use sha2::{Digest, Sha256};
 
 pub enum PersonProof {
@@ -43,8 +43,15 @@ fn denied() -> RuntimeError {
 
 impl Runtime {
     pub async fn lock_everything(&self) -> Result<(), RuntimeError> {
-        let unlocked = self.unlocked_accounts();
-        self.lock_all(&unlocked.iter().collect::<Vec<_>>()).await
+        let (accounts, signing_in) = {
+            let mut access = self.access();
+            let ended = access.end_sign_ins();
+            let accounts: Vec<_> = access.accounts.keys().cloned().collect();
+            (accounts, ended)
+        };
+        let result = self.lock_all(&accounts.iter().collect::<Vec<_>>()).await;
+        signing_in.gone().await;
+        result
     }
 
     /// The Desktop renderer can only answer the outstanding question. No profile credential or
@@ -91,11 +98,23 @@ impl Runtime {
     /// Issued after consent and only to the same live native connection. A failed delivery leaves
     /// at most a digest for a random credential nobody has.
     pub async fn connect_browser(&self, grant: BrowserGrant) -> Result<SecretString, RuntimeError> {
-        let profile = SecretString::from(format!(
-            "{}{}",
-            bittery_crypto_core::generate_uuid(),
-            bittery_crypto_core::generate_uuid()
-        ));
+        self.approve_profile(grant, None).await
+    }
+
+    /// Adding another Account must leave prior grants (including locked ones) intact.
+    pub async fn approve_profile(
+        &self,
+        grant: BrowserGrant,
+        prior: Option<&SecretString>,
+    ) -> Result<SecretString, RuntimeError> {
+        let profile = match prior {
+            Some(token) if self.browser_access(token).await?.approved() => token.clone(),
+            _ => SecretString::from(format!(
+                "{}{}",
+                bittery_crypto_core::generate_uuid(),
+                bittery_crypto_core::generate_uuid()
+            )),
+        };
         let digest: [u8; 32] = Sha256::digest(profile.as_bytes()).into();
         for scope in &grant.scopes {
             let id = &scope.account_id;
@@ -107,6 +126,9 @@ impl Runtime {
                 .unwrap_or_else(|| {
                     BrowserApprovalsDocument::new(id.clone(), scope.incarnation.clone())
                 });
+            if list.profiles.contains(&digest) {
+                continue;
+            }
             if list.profiles.len() >= 64 || self.session(id)?.scope != *scope {
                 return Err(denied());
             }
@@ -183,19 +205,19 @@ impl Runtime {
                 if access.session(id)?.scope != *scope {
                     return None;
                 }
-                let label = if allowed.open.len() > 1 {
-                    access
-                        .accounts
-                        .get(id)?
-                        .identity
-                        .as_ref()
-                        .map(|identity| identity.email.clone())
-                } else {
-                    None
-                };
+                let label = access
+                    .accounts
+                    .get(id)?
+                    .identity
+                    .as_ref()
+                    .map(|identity| identity.email.clone());
                 Some(crate::BrowserAccount {
                     account_id: id.clone(),
                     label,
+                    offline: self
+                        .require_snapshot(id)
+                        .ok()
+                        .and_then(|state| access.accounts.get(id)?.contact.offline(&state)),
                 })
             })
             .collect()
@@ -207,6 +229,32 @@ impl Runtime {
             && access
                 .session(id)
                 .is_some_and(|session| allowed.open.contains(&session.scope))
+    }
+
+    /// Hand off an answer while the same Session and the selected version are still current.
+    /// The callback may serialize the answer but must never wait on the browser or call Core.
+    pub fn release_browser_answer<T>(
+        &self,
+        allowed: &BrowserAccess,
+        id: &AccountId,
+        guard: Option<&crate::ItemEditGuard>,
+        release: impl FnOnce(bool) -> T,
+    ) -> T {
+        let access = self.access();
+        let Some(session) = access.session(id).filter(|session| {
+            allowed.generation == access.browser_generation && allowed.open.contains(&session.scope)
+        }) else {
+            return release(false);
+        };
+        let Some(guard) = guard else {
+            return release(true);
+        };
+        let shown = session.shown();
+        let current = shown
+            .items
+            .iter()
+            .any(|it| it.edit_guard.as_ref() == Some(guard) && logins::is_here(it));
+        release(current)
     }
 
     pub async fn browser_action(
@@ -223,7 +271,10 @@ impl Runtime {
         }
         if matches!(
             action,
-            BrowserAction::Matches
+            BrowserAction::Browse { .. }
+                | BrowserAction::FindServerLogins
+                | BrowserAction::FindShownForms { .. }
+                | BrowserAction::WasGenerated { .. }
                 | BrowserAction::Passkeys { .. }
                 | BrowserAction::SavePlaces { .. }
         ) {
@@ -232,18 +283,26 @@ impl Runtime {
             self.note_use_in_extension().await?;
         }
         let session = self.session(&id)?;
-        let site = websites::page(&page.origin).ok_or_else(denied)?;
+        let site = websites::page(&page.origin);
         if allowed.generation != self.access().browser_generation
             || !allowed.open.contains(&session.scope)
             || page.frame_id != 0
             || page.document_id.is_empty()
-            || websites::website(&site) != page.origin
+            || (!page.origin.is_empty()
+                && site.as_ref().map(websites::website).as_ref() != Some(&page.origin))
             || cancel.is_cancelled()
         {
             return Err(denied());
         }
         let transfers = session.transfers();
-        let acting = self.act_for_page(&session, &page.origin, action, proof, &cancel);
+        let selected = action.selected_item().cloned();
+        let acting = async {
+            if action.for_panel() {
+                return self.browser_panel(&session, &page, action, &cancel).await;
+            }
+            self.act_for_page(&session, &page.origin, action, proof, &cancel)
+                .await
+        };
         // Local writes check cancellation before dispatch and after durable acceptance.
         // Dropping one between those checks would leave Desktop unaware of its own commit.
         let mut acting = std::pin::pin!(acting);
@@ -265,6 +324,17 @@ impl Runtime {
         {
             return Err(denied());
         }
+        if matches!(
+            answer,
+            Ok(BrowserAnswer::FilledIn { .. }
+                | BrowserAnswer::Details { .. }
+                | BrowserAnswer::LoginEditor { .. }
+                | BrowserAnswer::ItemValueRead { .. }
+                | BrowserAnswer::ItemTotp { .. })
+        ) && !self.release_browser_answer(allowed, &id, selected.as_ref(), |current| current)
+        {
+            return Err(denied());
+        }
         answer
     }
 
@@ -276,80 +346,28 @@ impl Runtime {
         proof: Option<BrowserGrant>,
         cancel: &RequestCancellation,
     ) -> Result<BrowserAnswer, RuntimeError> {
-        use PageValue::{OneTimeCode, Password, UserName};
         let id = session.scope.account_id.clone();
         let site = websites::page(origin).ok_or_else(denied)?;
         let answer = match action {
-            BrowserAction::Matches => BrowserAnswer::Matches {
-                logins: browser_logins(session, &site),
-            },
-            BrowserAction::Fill { item_id, wanted } => {
-                if wanted.is_empty()
-                    || wanted.len() > 3
-                    || !wanted
-                        .iter()
-                        .all(|v| matches!(v, UserName | Password | OneTimeCode))
-                {
-                    return Err(denied());
-                }
-                let values = {
-                    let shown = session.shown();
-                    let item = shown
-                        .items
-                        .iter()
-                        .find(|it| it.item_id == item_id && belongs(it, &site))
-                        .ok_or_else(denied)?;
-                    logins::values_of(&shown, session, item, &wanted, self.moment()?.clock_ms)
-                };
-                let _ = self.note_item_used(id, &item_id).await;
-                BrowserAnswer::Filled { values }
-            }
             BrowserAction::SavePlaces {
                 user_name,
                 password,
             } => {
+                if matches!(self.quiet_websites(session)?,RuntimeResponse::QuietWebsites{websites} if websites.iter().any(|w|w==origin))
+                {
+                    return Ok(BrowserAnswer::Places {
+                        places: vec![],
+                        known: true,
+                    });
+                }
                 let (places, known) = save_places(session, &site, &user_name, &password)?;
                 BrowserAnswer::Places { places, known }
-            }
-            BrowserAction::Save {
-                user_name,
-                password,
-                place,
-            } => {
-                let (places, known) = save_places(session, &site, &user_name, &password)?;
-                if known || !places.contains(&place) {
-                    return Err(denied());
-                }
-                let answer = if let Some(item_id) = place.item_id {
-                    let change = create::ItemChange::browser_password(
-                        id,
-                        item_id,
-                        password,
-                        site,
-                        user_name,
-                        place.vault_id,
-                    );
-                    self.accept_item_change(change, cancel.clone()).await?
-                } else {
-                    let draft = crate::ItemDraft::Login(crate::LoginItemData {
-                        title: place.title,
-                        url: Some(origin.into()),
-                        username: Some(user_name).filter(|s| !s.is_empty()),
-                        password: Some(password.to_string()),
-                        ..Default::default()
-                    });
-                    self.accept_create_login_item(id, place.vault_id, draft, cancel.clone())
-                        .await?
-                };
-                if !matches!(answer, RuntimeResponse::Accepted { .. }) {
-                    return Err(denied());
-                }
-                BrowserAnswer::Saved
             }
             BrowserAction::Passkeys { question } => BrowserAnswer::Choices {
                 choices: self.browser_choices(&id, origin, &question)?,
             },
             BrowserAction::ChoosePasskey { question, choice } => {
+                let choice = *choice;
                 if !self
                     .browser_choices(&id, origin, &question)?
                     .contains(&choice)
@@ -370,7 +388,13 @@ impl Runtime {
                         let party = passkeys::party_of(origin, rp_id.as_deref())?;
                         let data = passkeys::ClientDataOf::core(false, &challenge, origin)?;
                         let which = (
-                            choice.item_id.as_deref().ok_or_else(denied)?,
+                            choice
+                                .place
+                                .guard
+                                .as_ref()
+                                .ok_or_else(denied)?
+                                .item_id
+                                .as_str(),
                             choice.credential_id.as_deref().ok_or_else(denied)?,
                         );
                         self.sign_in_with_passkey(session, id, &party, which, data, verified)
@@ -386,10 +410,12 @@ impl Runtime {
                         excluded,
                         ..
                     } => {
-                        let place = match choice.item_id {
-                            Some(item_id) => PasskeyPlace::Login { item_id },
+                        let place = match &choice.place.guard {
+                            Some(guard) => PasskeyPlace::Login {
+                                item_id: guard.item_id.clone(),
+                            },
                             None => PasskeyPlace::NewLogin {
-                                vault_id: choice.vault_id,
+                                vault_id: choice.place.vault_id.clone(),
                             },
                         };
                         let asked = NewPasskey {
@@ -405,11 +431,11 @@ impl Runtime {
                             master_password: None,
                         };
                         self.create_verified_passkey(
-                            id.clone(),
+                            id,
                             asked,
                             verified,
                             cancel.clone(),
-                            |candidate| candidate == &id,
+                            Some(choice.place),
                         )
                         .await?
                     }
@@ -423,6 +449,7 @@ impl Runtime {
                     _ => return Err(denied()),
                 }
             }
+            _ => return Err(denied()),
         };
         Ok(answer)
     }
@@ -434,7 +461,7 @@ impl Runtime {
         id: &AccountId,
         origin: &str,
         question: &BrowserPasskey,
-    ) -> Result<Vec<PasskeyChoice>, RuntimeError> {
+    ) -> Result<Vec<BrowserPasskeyChoice>, RuntimeError> {
         let answer = match question {
             BrowserPasskey::Use { rp_id, allowed, .. } => {
                 self.find_passkeys(origin, rp_id.as_deref(), allowed)
@@ -443,26 +470,65 @@ impl Runtime {
                 rp_id, user_name, ..
             } => self.find_passkey_places(origin, rp_id.as_deref(), user_name),
         };
-        let RuntimeResponse::PasskeyChoices { mut choices } = answer.outcome? else {
+        let RuntimeResponse::PasskeyChoices { choices } = answer.outcome? else {
             return Err(denied());
         };
-        choices.retain(|choice| &choice.account_id == id);
-        // RP IDs may span subdomains. A website creating a Passkey must not learn which
-        // password Logins exist on a different origin, even for the same relying party.
-        if matches!(question, BrowserPasskey::Create { .. }) {
-            let session = self.session(id)?;
-            let shown = session.shown();
-            let site = websites::page(origin).ok_or_else(denied)?;
-            choices.retain(|choice| {
-                choice.item_id.as_ref().is_none_or(|item_id| {
-                    shown
-                        .items
-                        .iter()
-                        .any(|item| &item.item_id == item_id && belongs(item, &site))
-                })
+        let session = self.session(id)?;
+        let shown = session.shown();
+        let site = websites::page(origin).ok_or_else(denied)?;
+        let creating = matches!(question, BrowserPasskey::Create { .. });
+        let mut result = Vec::new();
+        for choice in choices
+            .into_iter()
+            .filter(|choice| &choice.account_id == id)
+        {
+            let Some(vault) = shown
+                .vaults
+                .list
+                .iter()
+                .find(|vault| vault.vault_id == choice.vault_id)
+            else {
+                continue;
+            };
+            if creating && !can_save(vault) {
+                continue;
+            }
+            let guard = if let Some(item_id) = choice.item_id {
+                // A relying party may cover subdomains. A password Login may only be
+                // offered as a destination for a new Passkey on its exact site.
+                let Some(item) = shown.items.iter().find(|item| {
+                    item.item_id == item_id
+                        && item.vault_id == vault.vault_id
+                        && logins::is_here(item)
+                }) else {
+                    continue;
+                };
+                if creating && !belongs(item, &site) {
+                    continue;
+                }
+                let Some(guard) = item.edit_guard.clone() else {
+                    continue;
+                };
+                Some(guard)
+            } else {
+                None
+            };
+            result.push(BrowserPasskeyChoice {
+                account_id: choice.account_id,
+                credential_id: choice.credential_id,
+                place: SavePlace {
+                    guard,
+                    user_name: choice.user_name,
+                    title: choice.title,
+                    vault_id: choice.vault_id,
+                    vault_name: choice.vault_name,
+                    color: vault.color,
+                    icon: vault.icon.clone(),
+                    shared: vault.members.iter().any(|member| !member.is_you),
+                },
             });
         }
-        Ok(choices)
+        Ok(result)
     }
 }
 
@@ -484,65 +550,13 @@ fn belongs(item: &crate::ItemProjection, site: &url::Url) -> bool {
             .any(|address| here(site, address))
 }
 
-fn browser_logins(session: &Session, site: &url::Url) -> Vec<BrowserLogin> {
-    let shown = session.shown();
-    let mut matches = Vec::new();
-    for item in shown.items.iter().filter(|item| belongs(item, site)) {
-        let crate::PublicItemDraft::Login(login) = &item.data else {
-            continue;
-        };
-        let Some(vault) = shown
-            .vaults
-            .list
-            .iter()
-            .find(|vault| vault.vault_id == item.vault_id)
-        else {
-            continue;
-        };
-        matches.push(BrowserLogin {
-            item_id: item.item_id.clone(),
-            title: login.title.clone(),
-            user_name: login.username.clone().unwrap_or_default(),
-            vault_name: vault.name.clone(),
-            has_code: item.has_totp,
-        });
-    }
-    matches.sort_by_key(|login| std::cmp::Reverse(shown.notes.of_item(&login.item_id)));
-    matches
-}
-
 fn same_name(entered: &str, saved: Option<&str>) -> bool {
     entered.is_empty()
         || entered.trim().to_lowercase() == saved.unwrap_or_default().trim().to_lowercase()
 }
 
-/// Checked again on the current ciphertext under the write lock, even if an edit or Sync won the race.
-#[derive(Clone)]
-pub(super) struct LoginTarget {
-    pub site: url::Url,
-    pub user_name: String,
-    pub vault_id: String,
-}
-impl LoginTarget {
-    pub(super) fn check(
-        &self,
-        login: &crate::LoginItemData,
-        vault: &str,
-        deleted: bool,
-    ) -> Result<(), RuntimeError> {
-        if deleted
-            || self.vault_id != vault
-            || !same_name(&self.user_name, login.username.as_deref())
-            || !login
-                .url
-                .iter()
-                .chain(&login.urls)
-                .any(|address| here(&self.site, address))
-        {
-            return Err(denied());
-        }
-        Ok(())
-    }
+fn can_save(vault: &crate::VaultProjection) -> bool {
+    vault.role != crate::server_contract::VaultRole::ReadOnly && vault.unconfirmed_key_id.is_none()
 }
 
 fn save_places(
@@ -558,13 +572,15 @@ fn save_places(
     let mut updates = Vec::new();
     let mut new = Vec::new();
     for vault in &shown.vaults.list {
-        let can_write = vault.role != crate::server_contract::VaultRole::ReadOnly
-            && vault.unconfirmed_key_id.is_none();
+        let can_write = can_save(vault);
         let place = SavePlace {
             vault_id: vault.vault_id.clone(),
             vault_name: vault.name.clone(),
+            color: vault.color,
+            icon: vault.icon.clone(),
             shared: vault.members.iter().any(|m| !m.is_you),
-            item_id: None,
+            guard: None,
+            user_name: name.to_owned(),
             title: site.host_str().ok_or_else(denied)?.into(),
         };
         for item in shown
@@ -582,8 +598,12 @@ fn save_places(
                 return Ok((Vec::new(), true));
             }
             if can_write {
+                let Some(guard) = item.edit_guard.clone() else {
+                    continue;
+                };
                 updates.push(SavePlace {
-                    item_id: Some(item.item_id.clone()),
+                    guard: Some(guard),
+                    user_name: login.username.clone().unwrap_or_default(),
                     title: login.title.clone(),
                     ..place.clone()
                 });

@@ -286,6 +286,7 @@ impl Runtime {
         let status = |state: Arc<AccountState>| {
             let account = access.accounts.get(&state.account_id);
             AccountStatus {
+                unlock_epoch: state.lock_epoch,
                 account_id: state.account_id.clone(),
                 replica_revision: state.revision,
                 access: account.map_or(AccountAccessState::SignedOut, |account| account.state()),

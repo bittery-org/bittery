@@ -6,8 +6,12 @@
 @custom-variant phone (@media (width <= 1rem));
 
 @source "../../../../packages/ui/src";
+@source "../../../../packages/app/src";
 
-/* The toolbar window uses smaller controls than Desktop. */
+/*
+ * What the Extension has differently from the app. Everything else comes from `tokens.css`, and all pieces of the
+ * Extension take their values from here: the small window, the list and the cards on a website, the questions.
+ */
 :root {
 	--text-tiny: 0.75rem;
 	--text-small: 0.8125rem;
@@ -34,12 +38,16 @@
 	--color-dot: var(--color-ink);
 	--color-off: var(--color-quiet);
 	--shadow-off: 0 0 #0000;
+	/* The search always has the focus, so its ring is quiet, and it stays while a menu is open. */
+	--shadow-search: inset 0 0 0 1.5px var(--color-ink-rest);
+	--shadow-search-on: var(--shadow-search);
 	--shadow-edge: 0 0 #0000; /* light on the edge of the window */
 	/* Shorter than in the app: what is raised here lies on a small ground. */
 	--shadow-raise:
 		0 0 0 1px oklch(0.2 0.03 285 / 0.12), 0 1px 1px oklch(0.2 0.03 285 / 0.06),
 		0 3px 6px -1px oklch(0.2 0.04 285 / 0.08),
 		0 14px 28px -8px oklch(0.2 0.05 285 / 0.16);
+	--shadow-guest: 0 0 #0000; /* light on the edge of a list or a card on a website */
 	/* The line that the browser draws around the small window. It follows the browser, not Bittery. */
 	--color-browser: #e1e3e1;
 }
@@ -53,6 +61,7 @@
 	--color-key: oklch(0.33 0.0115 285);
 	--color-well: oklch(0.2 0.0082 285);
 	--color-search: oklch(0.158 0.0068 285);
+	--shadow-search: inset 0 0 0 1.5px var(--color-ink-rest);
 	--color-ink-soft: oklch(0.775 0.009 285);
 	--color-ink-quiet: oklch(0.69 0.011 285);
 	--background-image-lift: linear-gradient(
@@ -67,6 +76,8 @@
 		inset 0 1px 2px oklch(0 0 0 / 0.35), inset 0 0 0 1px oklch(0 0 0 / 0.22),
 		0 1px 0 oklch(1 0 0 / 0.05);
 	--shadow-edge: inset 0 0 0 1px oklch(1 0 0 / 0.1);
+	--shadow-guest:
+		inset 0 1px 0 oklch(1 0 0 / 0.13), inset 0 0 0 1px oklch(1 0 0 / 0.085);
 }
 
 @media (prefers-color-scheme: dark) {

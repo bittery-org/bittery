@@ -91,10 +91,13 @@ export function createAppLink(
 			return connecting;
 		},
 		connect() {
-			if (!state || state.approved || connecting === "asking") return;
+			if (!state || connecting === "asking") return;
 			connecting = "asking";
 			send({ type: "connect" });
 			changed();
+		},
+		show() {
+			if (state?.approved) send({ type: "open" });
 		},
 		unlock() {
 			if (state?.approved)

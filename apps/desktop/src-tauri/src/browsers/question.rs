@@ -140,7 +140,9 @@ impl Questions {
         let mut state = self.state();
         // Without its sender whoever waits hears a "no".
         if let Some(now) = state.now.take_if(|now| now.shown.id == id) {
-            state.is_quiet = matches!(now.shown.what, What::Asks(_));
+            if !matches!(now.shown.what, What::Verify { .. }) {
+                state.is_quiet = matches!(now.shown.what, What::Asks(_));
+            }
         }
     }
 
@@ -295,6 +297,34 @@ mod tests {
             questions.refuse(&shown.id);
         };
         tokio::join!(ask(CHROME), person);
+    }
+
+    #[tokio::test]
+    async fn passkey_verification_does_not_reset_a_connection_refusal() {
+        let questions = Questions::default();
+        for what in [
+            What::Asks(CHROME),
+            What::Verify {
+                account_id: "one".into(),
+                origin: "https://shop.example".into(),
+                creating: false,
+            },
+        ] {
+            let asked = questions.ask(what, || {}, OPEN_FOR);
+            let refuse = async {
+                let shown = questions.shown().unwrap();
+                questions.refuse(&shown.id);
+            };
+            assert!(tokio::join!(asked, refuse).0.is_none());
+        }
+        let changes = AtomicUsize::new(0);
+        let asked = questions.ask(
+            What::Asks(CHROME),
+            counting(&changes),
+            Duration::from_millis(5),
+        );
+        assert!(asked.await.is_none());
+        assert_eq!(changes.load(Ordering::SeqCst), 0);
     }
 
     /// The person may be about to say yes to the first one.

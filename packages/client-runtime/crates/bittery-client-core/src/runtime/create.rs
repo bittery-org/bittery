@@ -183,10 +183,11 @@ pub(super) enum ExistingItemIntent {
     },
     AddPasskey {
         passkey: Zeroizing<crate::Passkey>,
+        browser: Option<Box<crate::ItemEditGuard>>,
     },
     SetPassword {
         password: crate::SecretString,
-        browser: Option<Box<super::desktop_app::LoginTarget>>,
+        browser: Option<Box<crate::ItemEditGuard>>,
     },
     SetCode {
         link: crate::SecretString,
@@ -237,31 +238,27 @@ impl ItemChange {
         account_id: AccountId,
         item_id: String,
         passkey: Zeroizing<crate::Passkey>,
+        browser: Option<Box<crate::ItemEditGuard>>,
     ) -> Self {
         Self {
             account_id,
             item_id,
-            intent: ExistingItemIntent::AddPasskey { passkey },
+            intent: ExistingItemIntent::AddPasskey { passkey, browser },
         }
     }
 
     pub(super) fn browser_password(
         account_id: AccountId,
-        item_id: String,
+        guard: crate::ItemEditGuard,
         password: crate::SecretString,
-        site: url::Url,
-        user_name: String,
-        vault_id: String,
     ) -> Self {
-        let browser = Some(Box::new(super::desktop_app::LoginTarget {
-            site,
-            user_name,
-            vault_id,
-        }));
         Self {
             account_id,
-            item_id,
-            intent: ExistingItemIntent::SetPassword { password, browser },
+            item_id: guard.item_id.clone(),
+            intent: ExistingItemIntent::SetPassword {
+                password,
+                browser: Some(Box::new(guard)),
+            },
         }
     }
 
@@ -522,6 +519,26 @@ impl Runtime {
         accepted_at: &str,
     ) -> Result<OperationRecord, RuntimeError> {
         let current = state.current_item(item_id);
+        // Browser choices are for the exact Login the person saw. A change that won the
+        // write turn must not receive somebody else's password or a new Passkey.
+        if let ExistingItemIntent::SetPassword {
+            browser: Some(guard),
+            ..
+        }
+        | ExistingItemIntent::AddPasskey {
+            browser: Some(guard),
+            ..
+        } = &intent
+        {
+            if guard.item_id != item_id
+                || edit_conflict(state, material, current.as_ref(), guard)?.is_some()
+            {
+                return Err(RuntimeError::new(
+                    RuntimeErrorCode::AccessDenied,
+                    "the selected Login changed",
+                ));
+            }
+        }
         let intent = match intent {
             ExistingItemIntent::Update {
                 mut draft,
@@ -634,11 +651,8 @@ impl Runtime {
                     draft: Box::new(ItemDraft::Login(login)),
                 }
             }
-            ExistingItemIntent::SetPassword { password, browser } => {
+            ExistingItemIntent::SetPassword { password, .. } => {
                 let mut login = open_login()?;
-                if let Some(target) = browser {
-                    target.check(&login, &item.vault_id, item.deleted_at.is_some())?;
-                }
                 let previous = login.password.replace(password.to_string());
                 let previous = previous.map(Zeroizing::new);
                 let previous = previous.as_ref().map(|password| password.as_str());
@@ -667,7 +681,7 @@ impl Runtime {
                     draft: Box::new(ItemDraft::Login(login)),
                 }
             }
-            ExistingItemIntent::AddPasskey { passkey } => {
+            ExistingItemIntent::AddPasskey { passkey, .. } => {
                 let mut login = open_login()?;
                 login.passkeys.push(crate::Passkey::clone(&passkey));
                 ExistingItemIntent::PrivateUpdate {

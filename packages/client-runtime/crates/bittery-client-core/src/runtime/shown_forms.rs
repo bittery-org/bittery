@@ -59,9 +59,17 @@ impl Runtime {
 
     /// From every open Account, because the page does not know yet whose Login it gets.
     pub(super) fn shown_forms(&self, address: &str) -> Result<RuntimeResponse, RuntimeError> {
+        self.forms_from(address, self.unlocked_accounts())
+    }
+
+    pub(super) fn forms_from(
+        &self,
+        address: &str,
+        accounts: Vec<AccountId>,
+    ) -> Result<RuntimeResponse, RuntimeError> {
         self.ensure_open()?;
         let address = websites::page(address).map(|page| address_of(&page));
-        let accounts = self.unlocked_accounts().into_iter();
+        let accounts = accounts.into_iter();
         let forms = accounts.filter_map(|account_id| {
             let session = self.opened(&account_id)?;
             let state = self.require_snapshot(&account_id).ok()?;

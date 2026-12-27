@@ -18,7 +18,17 @@ export default defineManifest({
 	description: "__MSG_extDescription__",
 	// 127 is the first one that opens the window by itself, for a passkey.
 	minimum_chrome_version: "127",
-	permissions: ["nativeMessaging", "storage", "webNavigation"],
+	permissions: [
+		"clipboardWrite",
+		"contextMenus",
+		"nativeMessaging",
+		"offscreen",
+		"storage",
+		"webNavigation",
+		// For servers that ask for a login before they show a page.
+		"webRequest",
+		"webRequestAuthProvider",
+	],
 	host_permissions: ["<all_urls>"],
 	action: {
 		default_popup: "popup.html",
@@ -66,6 +76,14 @@ export default defineManifest({
 	},
 	content_security_policy: {
 		extension_pages:
-			"script-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+			"script-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'",
 	},
+	web_accessible_resources: [
+		{
+			resources: ["list.html", "assets/*"],
+			matches: ["<all_urls>"],
+			// So that no website can look whether Bittery is there. Chrome 127 does not do it yet.
+			use_dynamic_url: true,
+		},
+	],
 });

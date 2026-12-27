@@ -67,15 +67,15 @@ impl ObservationSink for AccessChanges {
         let accounts: Vec<_> = status
             .accounts
             .into_iter()
-            .map(|account| (account.account_id, account.access))
+            .map(|account| (account.account_id, account.access, account.unlock_epoch))
             .collect();
         self.0.send_if_modified(|state| {
             if state.accounts == accounts {
                 return false;
             }
-            if state.accounts.iter().any(|(id, access)| {
+            if state.accounts.iter().any(|(id, access, epoch)| {
                 *access == AccountAccessState::Unlocked
-                    && !accounts.contains(&(id.clone(), *access))
+                    && !accounts.contains(&(id.clone(), *access, *epoch))
             }) {
                 state.locks += 1;
             }

@@ -7,5 +7,17 @@
 	},
 	"menuLogin": {
 		"message": "Choose a login to fill in"
+	},
+	"menuUserName": {
+		"message": "Only the username"
+	},
+	"menuPassword": {
+		"message": "Only the password"
+	},
+	"menuCode": {
+		"message": "Only the code"
+	},
+	"menuNewPassword": {
+		"message": "Strong password"
 	}
 }

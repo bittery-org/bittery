@@ -96,7 +96,14 @@ test("a lost connection, cancellation or a lock ends each outstanding choice", a
 			scope,
 			page,
 			"account",
-			{ type: "fill", itemId: "login", wanted: ["password"] },
+			{
+				type: "fillFields",
+				shownOrigin: page.origin,
+				confirmedFor: null,
+				place: null,
+				guard: { itemId: "login", vaultId: "private", contentId: "current" },
+				wanted: ["password"],
+			},
 			controller.signal,
 		);
 		const sent = host.heard[0];
@@ -119,7 +126,11 @@ test("a lost connection, cancellation or a lock ends each outstanding choice", a
 			type: "answer",
 			id: sent.id,
 			epoch: "one",
-			answer: { type: "filled", values: [{ value: "password", text: "old" }] },
+			answer: {
+				type: "filledIn",
+				hasMore: false,
+				values: [{ value: "password", text: "old" }],
+			},
 		});
 		expect(await asking).toEqual({ type: "refused" });
 		expect(
@@ -127,7 +138,13 @@ test("a lost connection, cancellation or a lock ends each outstanding choice", a
 				scope,
 				page,
 				"account",
-				{ type: "matches" },
+				{
+					type: "browse",
+					query: null,
+					category: null,
+					vaultId: null,
+					include: null,
+				},
 				new AbortController().signal,
 			),
 		).toEqual({ type: "refused" });
@@ -155,4 +172,37 @@ test("a content message cannot substitute its own frame, document or origin", as
 	]) {
 		expect(website({ ...sender, ...invalid })).toBeUndefined();
 	}
+});
+
+test("an approved profile can request the additional Accounts shown in Desktop", () => {
+	const host = native();
+	const app = createAppLink(
+		() => host.port,
+		{ read: async () => "profile", keep: async () => {} },
+		() => {},
+	);
+	app.start();
+	host.send({
+		type: "state",
+		epoch: "first",
+		accounts: [{ accountId: "a", label: "One" }],
+		approved: true,
+		biometrics: false,
+		colors: "system",
+	});
+	app.connect();
+	app.connect();
+	expect(host.heard).toEqual([{ type: "connect" }]);
+	host.send({
+		type: "state",
+		epoch: "second",
+		accounts: [
+			{ accountId: "a", label: "One" },
+			{ accountId: "b", label: "Two" },
+		],
+		approved: true,
+		biometrics: false,
+		colors: "system",
+	});
+	expect(app.state?.accounts.map((it) => it.accountId)).toEqual(["a", "b"]);
 });

@@ -26,7 +26,13 @@ connection off stops listening, removes the browser registrations and revokes ap
 
 ## Using it
 
-Only the Extension's own window offers choices. The service worker gets the active tab, top frame,
+The popup, the Extension frame at a field and browser shortcuts offer the same actions as before.
+Only the popup can request approval or unlock. Inline choices require a live list in the same tab.
+An offscreen document coordinates the browser UI and clears the clipboard. It holds no Session or
+Replica. Core searches the approved Account and returns display rows for the current view. An explicit
+copy reads one value. Editing opens one Login. Adding an Account extends the same profile approval.
+
+The service worker gets the active tab, top frame,
 document and origin from Chrome. A page may report fields, a submitted Login or a WebAuthn request.
 It cannot approve anything. A choice belongs to the shown page and connection. Navigation, cancellation,
 a lock or loss of the connection ends outstanding choices. A reconnect starts with fresh state.
@@ -35,7 +41,7 @@ The worker checks the page again before delivery and addresses the original docu
 Core matches and checks the chosen Login, releases only requested fields, computes one-time codes,
 accepts saves through the ordinary local write path and performs WebAuthn. The wire protocol has
 specific questions and answers. It carries no Server address, Account key, Session credential,
-private key, TOTP seed, Vault projection or general Runtime or HTTP request. A Lock from the browser
+private key, stored TOTP seed, Vault projection or general Runtime or HTTP request. A Lock from the browser
 locks Desktop too. Desktop owns auto-lock and can continue running with its window hidden.
 
 The native host, the approved Extension and the local user account are trusted. A compromised

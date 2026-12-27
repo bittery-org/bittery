@@ -17,7 +17,7 @@ export type StepName =
 
 export interface Step {
 	name: StepName;
-	/** Nothing for a code, which changes by itself. */
+	/** Absent for a changing code or a value requested on demand. */
 	value: string | null;
 	isSecret: boolean;
 	/** The keys that copy it, the same as in other password managers. */
@@ -36,6 +36,22 @@ const step = (
 
 /** In the order in which they are asked for. The first is what the main button copies. */
 export function stepsOf(item: Item): Step[] {
+	// A browser row describes available steps. It has no password, code or full card number.
+	const listed =
+		item.projection && "availableSteps" in item.projection
+			? item.projection.availableSteps
+			: undefined;
+	if (Array.isArray(listed))
+		return listed.map((name: StepName, index) => {
+			const step = {
+				name,
+				value: name === "username" ? (item.username ?? null) : null,
+				isSecret: !["address", "username", "expiry", "postalAddress"].includes(
+					name,
+				),
+			};
+			return { ...step, keys: keysOf(step, index) };
+		});
 	const code: Step[] = item.hasTotp
 		? [{ name: "code", value: null, isSecret: true }]
 		: [];

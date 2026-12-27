@@ -1,4 +1,4 @@
-import { useBiometrics, wayOf } from "@bittery/app";
+import { useAttempt, useBiometrics, wayOf } from "@bittery/app";
 import { useRuntimeSession } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
 import { Field, Question, SecretInput } from "@bittery/ui";
@@ -25,8 +25,9 @@ export function BrowserAsks() {
 		const listening = listenBrowserAsks(() => void look());
 		return () => void listening.then((stop) => stop());
 	}, [look]);
+	// Even an in-process Server works. Only Desktop needs to reach it.
 	const open = accounts
-		.filter(({ access }) => access === "unlocked")
+		.filter((account) => account.access === "unlocked")
 		.sort(
 			(one, other) =>
 				Number(other.accountId === accountId) -
@@ -88,7 +89,7 @@ function Ask({
 	const { m } = useI18n();
 	const { data: biometrics } = useBiometrics();
 	const isReadable = useIsReadable();
-	const [isBusy, setIsBusy] = useState(false);
+	const attempt = useAttempt();
 	const [password, setPassword] = useState("");
 	const [refusal, setRefusal] = useState<BrowserRefusal | null>(null);
 	const accountIds = accounts.map(({ accountId }) => accountId);
@@ -107,23 +108,21 @@ function Ask({
 		noFinger: m.browser_asks_no_finger(),
 		failed: m.browser_asks_failed(),
 	};
-	const say = async (isYes: boolean) => {
-		setIsBusy(isYes);
-		setRefusal(null);
-		try {
-			await answerBrowser({
-				id,
-				accountIds,
-				masterPassword: isYes && !way ? password : null,
-				promptMessage: isYes && way ? m.browser_asks_prompt() : null,
-			});
-		} catch (refusal) {
-			setRefusal(refusal as BrowserRefusal);
-			setPassword("");
-		} finally {
-			setIsBusy(false);
-		}
-	};
+	const say = (isYes: boolean) =>
+		attempt.run(async () => {
+			setRefusal(null);
+			try {
+				await answerBrowser({
+					id,
+					accountIds,
+					masterPassword: isYes && !way ? password : null,
+					promptMessage: isYes && way ? m.browser_asks_prompt() : null,
+				});
+			} catch (refusal) {
+				setRefusal(refusal as BrowserRefusal);
+				setPassword("");
+			}
+		});
 	const problem = refusal ? words[refusal] : undefined;
 	return (
 		<Question
@@ -157,7 +156,10 @@ function Ask({
 						: m.browser_asks_yes()
 			}
 			isConfirmDisabled={!isReadable || (!way && password === "")}
-			busy={isBusy && (passkey ? m.outside_continue() : m.browser_asks_busy())}
+			busy={
+				attempt.isRunning &&
+				(passkey ? m.outside_continue() : m.browser_asks_busy())
+			}
 			staysOpen
 			onConfirm={() => void say(true)}
 		>

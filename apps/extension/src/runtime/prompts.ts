@@ -1,7 +1,7 @@
 import type {
 	BrowserAction,
 	BrowserAnswer,
-	PasskeyChoice,
+	BrowserPasskeyChoice,
 	SavePlace,
 } from "@bittery/client-runtime/protocol";
 import type { createAppLink, State } from "./app-link";
@@ -16,7 +16,7 @@ interface Prompt {
 	closed(): void;
 }
 
-/** One question at a time. Only the worker sees the submitted password and the WebAuthn challenge. */
+/** One question at a time. Only the worker sees the WebAuthn challenge. */
 export function createPrompts(
 	app: ReturnType<typeof createAppLink>,
 	hasWindow: () => boolean,
@@ -24,11 +24,7 @@ export function createPrompts(
 	let current: AbortController | undefined;
 	let waiting: Prompt | undefined;
 	let tab: number | undefined;
-	let submission = 0;
-	let timer: ReturnType<typeof setTimeout> | undefined;
 	function cancel() {
-		clearTimeout(timer);
-		submission++;
 		current?.abort();
 	}
 	const moved = ({ tabId, frameId }: { tabId: number; frameId: number }) => {
@@ -62,6 +58,28 @@ export function createPrompts(
 			}
 			reply?.({ type: "refused" });
 		});
+		function destination({
+			place,
+			accountId,
+		}: {
+			place: SavePlace;
+			accountId: string;
+		}) {
+			const { title, userName, vaultName, shared, guard } = place;
+			const label = state.accounts.find(
+				(account) => account.accountId === accountId,
+			)?.label;
+			return {
+				title,
+				userName,
+				vaultName,
+				shared,
+				existing: !!guard,
+				label,
+				color: place.color,
+				icon: place.icon,
+			};
+		}
 		function finish(outcome?: PasskeyOutcome) {
 			if (signal.aborted) return;
 			const answer = reply;
@@ -101,10 +119,6 @@ export function createPrompts(
 						inDesktop = view.type === "passkey" && view.verify;
 						const result = await action(choice.index);
 						if (!(await stillHere())) return controller.abort();
-						if (view.type === "save") {
-							if (result.type === "saved") return finish();
-							return controller.abort("saveFailed");
-						}
 						if (
 							result.type === "created" ||
 							result.type === "used" ||
@@ -113,7 +127,7 @@ export function createPrompts(
 							return finish(result);
 						finish({ type: "refused" });
 					} catch {
-						controller.abort(view.type === "save" ? "saveFailed" : undefined);
+						controller.abort();
 					}
 				},
 			};
@@ -123,6 +137,7 @@ export function createPrompts(
 			}, 5000);
 		};
 		return {
+			destination,
 			signal,
 			finish,
 			stillHere,
@@ -165,7 +180,7 @@ export function createPrompts(
 			abort = task.abort;
 			try {
 				if (!(await task.stillHere())) return task.abort();
-				const choices: PasskeyChoice[] = [];
+				const choices: BrowserPasskeyChoice[] = [];
 				for (const { accountId } of state.accounts) {
 					const result = await task.act(accountId, {
 						type: "passkeys",
@@ -180,12 +195,7 @@ export function createPrompts(
 						origin: source.page.origin,
 						creating: question.kind === "create",
 						verify: question.mustVerify,
-						choices: choices.map((choice) => ({
-							...choice,
-							label: state.accounts.find(
-								(account) => account.accountId === choice.accountId,
-							)?.label,
-						})),
+						choices: choices.map(task.destination),
 					},
 					async (index) => {
 						const choice = choices[index];
@@ -203,89 +213,6 @@ export function createPrompts(
 		});
 	}
 
-	// A successful submission often loads the next document. A fresh question may be offered
-	// there, only in the same tab and origin. Once shown, it never follows another navigation.
-	chrome.runtime.onMessage.addListener((message, sender) => {
-		const source = website(sender);
-		const state = app.state;
-		if (
-			!source ||
-			current ||
-			hasWindow() ||
-			!state?.accounts.length ||
-			message?.type !== "submitted"
-		)
-			return;
-		const { userName, password } = message;
-		if (
-			typeof userName !== "string" ||
-			userName.length > 1024 ||
-			typeof password !== "string" ||
-			!password ||
-			password.length > 4096
-		)
-			return;
-		clearTimeout(timer);
-		const number = ++submission;
-		timer = setTimeout(async () => {
-			if (
-				number !== submission ||
-				state !== app.state ||
-				current ||
-				hasWindow()
-			)
-				return;
-			const destination = await activePage().catch(() => undefined);
-			if (
-				!destination ||
-				destination.page.tabId !== source.page.tabId ||
-				destination.page.origin !== source.page.origin ||
-				number !== submission ||
-				current ||
-				state !== app.state
-			)
-				return;
-			const task = begin(destination, state);
-			try {
-				const places: { accountId: string; place: SavePlace }[] = [];
-				for (const { accountId } of state.accounts) {
-					const result = await task.act(accountId, {
-						type: "savePlaces",
-						userName,
-						password,
-					});
-					if (result.type !== "places" || result.known) return task.abort();
-					for (const place of result.places) places.push({ accountId, place });
-				}
-				if (!places.length) return task.abort();
-				await task.show(
-					{
-						type: "save",
-						origin: source.page.origin,
-						userName,
-						places: places.map(({ place, accountId }) => ({
-							...place,
-							label: state.accounts.find(
-								(account) => account.accountId === accountId,
-							)?.label,
-						})),
-					},
-					async (index) => {
-						const selected = places[index];
-						if (!selected) return { type: "refused" };
-						return task.act(selected.accountId, {
-							type: "save",
-							userName,
-							password,
-							place: selected.place,
-						});
-					},
-				);
-			} catch {
-				task.abort();
-			}
-		}, 650);
-	});
 	return {
 		cancel,
 		passkey,
