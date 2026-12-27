@@ -339,8 +339,7 @@ async fn nothing_is_deleted_while_a_backup_reads_the_files() {
     let storage = storage(&folder);
     storage.put(KEY, TYPE, FILE.into()).await.unwrap();
 
-    let backup = std::fs::File::open(folder.files()).unwrap();
-    backup.lock().unwrap();
+    let backup = folder.work_alone().unwrap();
     assert!(storage.delete(KEY).await.is_err());
     assert_eq!(storage.head(KEY).await.unwrap(), Some(FILE.len() as i64));
 

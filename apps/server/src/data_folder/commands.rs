@@ -5,7 +5,7 @@ use std::{
     time::Duration,
 };
 
-use super::{backup, DataFolder, Failure};
+use super::{backup, is_set, DataFolder, Failure, Secrets};
 use crate::{config::Config, domains::door};
 
 const USAGE: &str = "Usage: bittery [COMMAND]
@@ -14,12 +14,12 @@ Without a command it starts the Server.
 
   address               Show the whole address. Its last part is secret
   backup                Write the database, the files and the secrets into one file
-  restore FILE [--yes]  Go back to a backup. --yes asks nothing";
+  restore NAME [--yes]  Go back to a backup, a file or a folder. --yes asks nothing";
 
 pub async fn run(arguments: &[String]) -> Result<(), Failure> {
     let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
     match arguments[..] {
-        ["address"] => address(),
+        ["address"] => address().await,
         ["backup"] => backup(&own_folder()?).await,
         ["restore", file] => restore(&own_folder()?, Path::new(file), false).await,
         ["restore", file, "--yes"] => restore(&own_folder()?, Path::new(file), true).await,
@@ -29,17 +29,16 @@ pub async fn run(arguments: &[String]) -> Result<(), Failure> {
 
 /// The folder, if the database is in it as well.
 fn own_folder() -> Result<DataFolder, Failure> {
-    if std::env::var("DATABASE_URL").is_ok_and(|url| !url.trim().is_empty()) {
+    if is_set("DATABASE_URL") {
         return Err("DATABASE_URL names a database of your own. Back it up and restore it there, together with your file storage.".into());
     }
     DataFolder::from_env().ok_or_else(|| "BITTERY_DATA_DIR names no folder.".into())
 }
 
-fn address() -> Result<(), Failure> {
+async fn address() -> Result<(), Failure> {
     let config = match DataFolder::from_env() {
         Some(folder) => {
-            let secrets = folder.read_secrets()?;
-            let secrets = secrets.ok_or("Bittery has not been started with this folder yet.")?;
+            let secrets = secrets_of_a_start(&folder).await?;
             Config::from_env_and_folder(&folder, &secrets)?
         }
         None => Config::from_env()?,
@@ -48,15 +47,29 @@ fn address() -> Result<(), Failure> {
     Ok(())
 }
 
+/// Right after `docker run` the first start is still at work.
+async fn secrets_of_a_start(folder: &DataFolder) -> Result<Secrets, Failure> {
+    for _ in 0..300 {
+        if let Some(secrets) = folder.read_secrets()? {
+            return Ok(secrets);
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    Err("Bittery has not come to its first start yet. Look at its log.".into())
+}
+
 async fn backup(folder: &DataFolder) -> Result<(), Failure> {
     if !folder.is_in_use() {
         return Err("Bittery does not run. Start it, then repeat this command. While it stands still, a copy of the whole data folder is a backup as well.".into());
     }
     let file = backup::make(folder).await?;
     println!("The backup is there: {}", file.display());
-    println!("It holds the secrets of this Bittery. Keep a copy on another computer, where only you can read it.");
-    if std::env::var("BITTERY_STORAGE_ENDPOINT").is_ok_and(|url| !url.trim().is_empty()) {
-        println!("Attachments and pictures lie with your storage provider and are not in it.");
+    println!("Whoever has it can reach this Bittery. Keep a copy on another computer, where only you can read it.");
+    if is_set("BITTERY_STORAGE_ENDPOINT") {
+        println!("Attachments and pictures lie with your storage service and are not in it.");
+    }
+    if is_set("JWT_SECRET") || is_set("BITTERY_DOOR_KEY") {
+        println!("The secrets that you have set yourself are not in it. Keep them as well.");
     }
     Ok(())
 }
@@ -65,7 +78,7 @@ async fn restore(folder: &DataFolder, file: &Path, is_sure: bool) -> Result<(), 
     let runs = folder.is_in_use();
     // Without a Server nobody has made the folder ready.
     let _taken = if runs { None } else { Some(folder.take()?) };
-    if !file.is_file() {
+    if !file.exists() {
         return Err(format!(
             "There is no file {}. The backups are in {}.",
             file.display(),
@@ -86,7 +99,7 @@ async fn restore(folder: &DataFolder, file: &Path, is_sure: bool) -> Result<(), 
             return Err("Nothing was changed.".into());
         }
     }
-    let about = backup::prepare(folder, file)?;
+    let about = backup::prepare(folder, file, runs)?;
     if !runs {
         println!(
             "The backup from Bittery {} lies ready. Start Bittery now, and it takes it over.",

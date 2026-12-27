@@ -4,7 +4,6 @@ use std::{
     ops::Deref,
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
-    time::{Duration, SystemTime},
 };
 
 use super::{backup, DataFolder};
@@ -113,95 +112,124 @@ fn damaged_secrets_are_never_replaced_by_new_ones() {
     assert_eq!(text, "JWT_SECRET=kept\n");
 }
 
-const DUMP: &str = "CREATE TABLE vault ();\n--\n-- PostgreSQL database dump complete\n--\n";
+const PRESENT: i64 = 20_261_226_000_000;
+const SECRETS: &str = "JWT_SECRET=x\nBITTERY_DOOR_KEY=k7qm-x2pd-9rtw-h4vz-c3nb\n";
 
-/// A backup with these parts.
-fn packed(folder: &DataFolder, parts: &[(&str, &str)]) -> PathBuf {
-    let path = folder.path().join("some.tar");
-    let mut tar = tar::Builder::new(fs::File::create(&path).unwrap());
+/// A backup of this content, as a folder.
+fn sealed(folder: &DataFolder, database: i64, has_files: bool, parts: &[(&str, &str)]) -> PathBuf {
+    let path = folder
+        .path()
+        .join(format!("made-{:016x}", rand::random::<u64>()));
+    fs::create_dir(&path).unwrap();
     for (name, text) in parts {
-        let mut header = tar::Header::new_gnu();
-        header.set_size(text.len() as u64);
-        header.set_mode(0o644);
-        // Past the check of the library, which refuses to write such names.
-        header.as_mut_bytes()[..name.len()].copy_from_slice(name.as_bytes());
-        header.set_cksum();
-        tar.append(&header, text.as_bytes()).unwrap();
+        let file = path.join(name);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
     }
-    tar.finish().unwrap();
+    backup::seal(&path, "0.7.0".to_owned(), database, has_files).unwrap();
     path
 }
 
-fn about(database: i64, has_files: bool) -> String {
-    format!(r#"{{"release":"0.7.0","database":{database},"has_files":{has_files}}}"#)
+const WHOLE: [(&str, &str); 4] = [
+    ("database.sql", "CREATE TABLE vault ();"),
+    ("secrets.env", SECRETS),
+    ("files/vaults/vault_1/picture", "a picture"),
+    ("files/attachments/user_1/item_1/file", "an attachment"),
+];
+
+fn as_file(folder: &DataFolder, parts: &Path) -> PathBuf {
+    let file = folder.path().join("some.tar");
+    let _ = fs::remove_file(&file);
+    backup::pack(parts, &file).unwrap();
+    file
+}
+
+fn refused(folder: &DataFolder, backup: &Path) -> String {
+    let why = backup::prepare(folder, backup, false).err();
+    let why = why.unwrap_or_else(|| panic!("{} was taken", backup.display()));
+    assert!(!folder.restore().exists());
+    assert_eq!(fs::read_dir(folder.unfinished()).unwrap().count(), 0);
+    why.to_string()
 }
 
 #[test]
-fn a_whole_backup_lies_ready() {
+fn a_whole_backup_lies_ready_from_a_file_and_from_a_folder() {
     let folder = TestFolder::ready();
-    let about = about(20_261_226_000_000, true);
-    let whole = [
-        ("about.json", &*about),
-        ("database.sql", DUMP),
-        ("secrets.env", "JWT_SECRET=x\nBITTERY_DOOR_KEY=y\n"),
-        ("files/vaults/vault_1/picture", "a picture"),
-    ];
-    let file = packed(&folder, &whole);
-    assert_eq!(backup::prepare(&folder, &file).unwrap().release, "0.7.0");
-    let ready = folder.restore();
-    assert_eq!(
-        fs::read_to_string(ready.join("database.sql")).unwrap(),
-        DUMP
-    );
-    assert!(ready.join("files/vaults/vault_1/picture").exists());
-    // A second one takes its place.
-    backup::prepare(&folder, &file).unwrap();
-}
-
-#[test]
-fn what_is_no_whole_backup_changes_nothing() {
-    let folder = TestFolder::ready();
-    let present = about(20_261_226_000_000, false);
-    let with_files = about(20_261_226_000_000, true);
-    let newer = about(20_991_231_000_000, false);
-    for (parts, why) in [
-        (&[("database.sql", DUMP)][..], "no backup"),
-        (&[("about.json", &*present)], "not complete"),
-        (
-            &[("about.json", &*present), ("database.sql", "CREATE TABLE")],
-            "not complete",
-        ),
-        (
-            &[("about.json", &*with_files), ("database.sql", DUMP)],
-            "not complete",
-        ),
-        (
-            &[("about.json", &*newer), ("database.sql", DUMP)],
-            "Update Bittery first",
-        ),
-        (&[("../outside", "x")], "no backup of Bittery"),
-        (&[("files/../../outside", "x")], "no backup of Bittery"),
-        (&[("/tmp/outside", "x")], "no backup of Bittery"),
-        (&[("postgres/pg_hba.conf", "x")], "no backup of Bittery"),
-    ] {
-        let file = packed(&folder, parts);
-        let refused = backup::prepare(&folder, &file).err().unwrap().to_string();
-        assert!(refused.contains(why), "{parts:?}: {refused}");
-        assert!(!folder.restore().exists());
-        assert_eq!(fs::read_dir(folder.unfinished()).unwrap().count(), 0);
+    let parts = sealed(&folder, PRESENT, true, &WHOLE);
+    for backup in [&parts, &as_file(&folder, &parts)] {
+        let about = backup::prepare(&folder, backup, false).unwrap();
+        assert_eq!(about.release, "0.7.0");
+        for (name, text) in WHOLE {
+            let ready = folder.restore().join(name);
+            assert_eq!(fs::read_to_string(ready).unwrap(), text);
+        }
+        // The backup is still one afterwards.
+        assert!(!parts.join("id").exists());
     }
-    assert!(!folder.path().join("../outside").exists());
+}
+
+/// Wherever a download or a full disk ends it. The database and the folder of the files come first, so for long it
+/// looks like a backup of a Bittery without files.
+#[test]
+fn a_backup_that_breaks_off_anywhere_is_refused() {
+    let folder = TestFolder::ready();
+    let file = as_file(&folder, &sealed(&folder, PRESENT, true, &WHOLE));
+    let bytes = fs::read(&file).unwrap();
+    // The last two blocks are empty.
+    for end in (0..bytes.len() - 1024).step_by(256) {
+        fs::write(&file, &bytes[..end]).unwrap();
+        refused(&folder, &file);
+    }
 }
 
 #[test]
-fn a_backup_that_breaks_off_or_has_a_link_is_refused() {
+fn a_backup_with_other_content_than_was_saved_is_refused() {
     let folder = TestFolder::ready();
-    let about = about(20_261_226_000_000, false);
-    let file = packed(&folder, &[("about.json", &about), ("database.sql", DUMP)]);
-    let bytes = fs::read(&file).unwrap();
-    fs::write(&file, &bytes[..1100]).unwrap();
-    assert!(backup::prepare(&folder, &file).is_err());
+    let change = |what: &dyn Fn(&Path)| {
+        let parts = sealed(&folder, PRESENT, true, &WHOLE);
+        what(&parts);
+        refused(&folder, &parts)
+    };
+    let picture = "files/vaults/vault_1/picture";
+    for why in [
+        change(&|parts| fs::write(parts.join(picture), "another").unwrap()),
+        change(&|parts| fs::remove_file(parts.join(picture)).unwrap()),
+        change(&|parts| fs::remove_dir_all(parts.join("files")).unwrap()),
+        change(&|parts| fs::write(parts.join("files/more"), "x").unwrap()),
+        change(&|parts| fs::write(parts.join("secrets.env"), "JWT_SECRET=").unwrap()),
+        change(&|parts| fs::write(parts.join("database.sql"), "DROP").unwrap()),
+    ] {
+        assert!(why.contains("damaged"), "{why}");
+    }
+    let nothing = sealed(&folder, PRESENT, false, &[("secrets.env", SECRETS)]);
+    assert!(refused(&folder, &nothing).contains("damaged"));
+    let half = [WHOLE[0], ("secrets.env", "JWT_SECRET=x\n")];
+    let half = sealed(&folder, PRESENT, false, &half);
+    assert!(refused(&folder, &half).contains("BITTERY_DOOR_KEY is missing"));
+}
 
+#[test]
+fn nothing_foreign_comes_out_of_a_backup() {
+    let folder = TestFolder::ready();
+    let file = folder.path().join("foreign.tar");
+    for name in [
+        "../outside",
+        "files/../../outside",
+        "/tmp/outside",
+        "postgres/pg_hba.conf",
+        "id",
+    ] {
+        let mut tar = tar::Builder::new(fs::File::create(&file).unwrap());
+        let mut header = tar::Header::new_gnu();
+        header.set_size(1);
+        header.set_mode(0o644);
+        // Past the library, which refuses to write such names.
+        header.as_mut_bytes()[..name.len()].copy_from_slice(name.as_bytes());
+        header.set_cksum();
+        tar.append(&header, &b"x"[..]).unwrap();
+        tar.finish().unwrap();
+        assert!(refused(&folder, &file).contains("no backup"), "{name}");
+    }
     let mut tar = tar::Builder::new(fs::File::create(&file).unwrap());
     let mut header = tar::Header::new_gnu();
     header.set_entry_type(tar::EntryType::Symlink);
@@ -209,43 +237,81 @@ fn a_backup_that_breaks_off_or_has_a_link_is_refused() {
     tar.append_link(&mut header, "files", "/etc").unwrap();
     tar.finish().unwrap();
     drop(tar);
-    assert!(backup::prepare(&folder, &file).is_err());
-    assert!(!folder.restore().exists());
+    assert!(refused(&folder, &file).contains("no backup"));
+    assert!(!folder.path().join("../outside").exists());
+}
+
+#[test]
+fn a_backup_of_a_newer_release_or_with_its_files_elsewhere_does_not_fit() {
+    let folder = TestFolder::ready();
+    let newer = sealed(&folder, 20_991_231_000_000, false, &WHOLE[..2]);
+    assert!(refused(&folder, &newer).contains("newer than this one"));
+
+    // Whoever prepares it may be another image with other settings than the Server that takes it over.
+    for has_files in [true, false] {
+        let parts = sealed(&folder, PRESENT, has_files, &WHOLE[..2]);
+        let about = backup::prepare(&folder, &parts, false).unwrap();
+        assert!(backup::assert_fits(&about, has_files).is_ok());
+        let why = backup::assert_fits(&about, !has_files).unwrap_err();
+        assert!(why.to_string().contains("BITTERY_STORAGE_"), "{why}");
+        let about = backup::About {
+            database: 20_991_231_000_000,
+            ..about
+        };
+        assert!(backup::assert_fits(&about, has_files).is_err());
+    }
+}
+
+#[test]
+fn a_restore_that_has_begun_comes_to_its_end_before_another_one() {
+    let folder = TestFolder::ready();
+    let parts = sealed(&folder, PRESENT, true, &WHOLE);
+    backup::prepare(&folder, &parts, false).unwrap();
+    // The Server that runs is about to take it over.
+    assert!(backup::prepare(&folder, &parts, true).is_err());
+    // Nobody has started Bittery since.
+    backup::prepare(&folder, &parts, false).unwrap();
+    fs::write(folder.restore().join("has-begun"), "").unwrap();
+    let why = backup::prepare(&folder, &parts, false).err().unwrap();
+    assert!(why.to_string().contains("restoring another"), "{why}");
+}
+
+#[test]
+fn a_second_try_of_an_update_keeps_the_backup_from_before_the_first() {
+    let folder = TestFolder::ready();
+    assert!(!backup::is_from_before_this_update(&folder));
+    let name = "update-0.7.0-to-0.8.0-2027-01-31-030000";
+    let made = sealed(&folder, PRESENT, true, &WHOLE);
+    fs::rename(made, folder.backups().join(name)).unwrap();
+    fs::write(folder.path().join("update"), name).unwrap();
+    assert!(backup::is_from_before_this_update(&folder));
+    folder.note_release().unwrap();
+    assert!(!backup::is_from_before_this_update(&folder));
+
+    // Somebody has deleted it.
+    fs::write(folder.path().join("update"), "update-gone").unwrap();
+    assert!(!backup::is_from_before_this_update(&folder));
 }
 
 #[test]
 fn the_newest_three_automatic_backups_stay_and_all_others() {
     let folder = TestFolder::ready();
-    let start = SystemTime::now() - Duration::from_secs(1000);
-    for (age, name) in [
-        "bittery-0.6.0-a.tar",
-        "update-0.10.0-to-1.0.0-b.tar",
-        "update-0.7.0-to-1.0.0-c.tar",
-        "update-0.8.0-to-1.0.0-d.tar",
-        "update-0.9.0-to-1.0.0-e.tar",
-        "notes.txt",
-    ]
-    .iter()
-    .enumerate()
-    {
-        let file = fs::File::create(folder.backups().join(name)).unwrap();
-        file.set_modified(start + Duration::from_secs(age as u64))
-            .unwrap();
+    let names = [
+        "update-0.9.0-to-0.10.0-2027-01-01-030000",
+        "update-0.10.0-to-0.11.0-2027-02-01-030000",
+        "update-0.11.0-to-0.12.0-2027-03-01-030000",
+        "update-0.7.0-to-0.12.0-2027-04-01-030000",
+    ];
+    for name in names {
+        fs::create_dir(folder.backups().join(name)).unwrap();
+    }
+    for name in ["bittery-0.6.0-2026-12-27-030000.tar", "update-notes.txt"] {
+        fs::write(folder.backups().join(name), "").unwrap();
     }
     backup::keep_the_newest(&folder).unwrap();
-    let mut left: Vec<_> = fs::read_dir(folder.backups())
-        .unwrap()
-        .map(|file| file.unwrap().file_name().into_string().unwrap())
-        .collect();
-    left.sort();
-    assert_eq!(
-        left,
-        [
-            "bittery-0.6.0-a.tar",
-            "notes.txt",
-            "update-0.7.0-to-1.0.0-c.tar",
-            "update-0.8.0-to-1.0.0-d.tar",
-            "update-0.9.0-to-1.0.0-e.tar",
-        ]
-    );
+    assert!(!folder.backups().join(names[0]).exists());
+    for name in &names[1..] {
+        assert!(folder.backups().join(name).exists(), "{name}");
+    }
+    assert_eq!(fs::read_dir(folder.backups()).unwrap().count(), 5);
 }

@@ -24,10 +24,18 @@ impl DataFolder {
     pub(crate) fn at(path: impl Into<PathBuf>) -> Self {
         Self(path.into())
     }
-    /// The folder that the environment names.
+    /// The folder that the environment names, if anything is left for it. `deploy/container/start.sh` asks the same.
     pub(crate) fn from_env() -> Option<Self> {
+        let is_all_elsewhere = [
+            "DATABASE_URL",
+            "BITTERY_STORAGE_ENDPOINT",
+            "JWT_SECRET",
+            "BITTERY_DOOR_KEY",
+        ]
+        .into_iter()
+        .all(is_set);
         std::env::var_os("BITTERY_DATA_DIR")
-            .filter(|path| !path.is_empty())
+            .filter(|path| !path.is_empty() && !is_all_elsewhere)
             .map(Self::at)
     }
     pub(crate) fn path(&self) -> &Path {
@@ -51,6 +59,17 @@ impl DataFolder {
     }
     fn lock(&self) -> PathBuf {
         self.0.join("lock")
+    }
+    pub(crate) fn work_lock(&self) -> PathBuf {
+        self.0.join("work.lock")
+    }
+
+    /// Waits until nobody else makes a backup, lays one ready or changes the database for a new release. Nothing is
+    /// deleted from the files either, until this is closed.
+    pub(crate) fn work_alone(&self) -> io::Result<File> {
+        let lock = File::create(self.work_lock())?;
+        lock.lock()?;
+        Ok(lock)
     }
 
     /// Takes the folder for this process alone, until the file is closed. Two databases in one folder destroy it.
@@ -124,22 +143,35 @@ impl DataFolder {
         if !path.exists() {
             return Ok(None);
         }
-        let mut found = std::collections::HashMap::new();
-        for line in dotenvy::from_path_iter(&path)? {
-            let (name, value) = line?;
-            found.insert(name, value);
-        }
-        let mut one = |name: &str| {
-            found
-                .remove(name)
-                .filter(|value| !value.is_empty())
-                .ok_or_else(|| format!("{name} is missing in {}", path.display()))
-        };
-        Ok(Some(Secrets {
-            jwt_secret: one("JWT_SECRET")?,
-            door_key: one("BITTERY_DOOR_KEY")?,
-        }))
+        read_secrets(&path).map(Some)
     }
+}
+
+fn read_secrets(path: &Path) -> Result<Secrets, Failure> {
+    let mut found = std::collections::HashMap::new();
+    for line in dotenvy::from_path_iter(path)? {
+        let (name, value) = line?;
+        found.insert(name, value);
+    }
+    let mut one = |name: &str| {
+        found
+            .remove(name)
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| format!("{name} is missing in {}", path.display()))
+    };
+    let secrets = Secrets {
+        jwt_secret: one("JWT_SECRET")?,
+        door_key: one("BITTERY_DOOR_KEY")?,
+    };
+    if DoorKey::parse(&secrets.door_key).is_none() {
+        return Err(format!("BITTERY_DOOR_KEY in {} is damaged", path.display()).into());
+    }
+    Ok(secrets)
+}
+
+/// Whether the environment says something for this. Docker Compose passes what nobody has set as an empty text.
+pub(crate) fn is_set(name: &str) -> bool {
+    std::env::var(name).is_ok_and(|value| !value.trim().is_empty())
 }
 
 /// They are in no log, so they have no `Debug`.

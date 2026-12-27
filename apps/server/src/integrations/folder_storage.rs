@@ -42,6 +42,7 @@ pub struct FolderStorage {
     files: PathBuf,
     /// Files that are not complete yet. On the same disk, so that a complete one moves in one step.
     unfinished: PathBuf,
+    work_lock: PathBuf,
     /// The names that something is being sent for. Each takes room for one file, however often it is sent.
     arriving: Mutex<HashSet<String>>,
     address: String,
@@ -77,6 +78,7 @@ impl FolderStorage {
         Self {
             files: config.folder.files(),
             unfinished: config.folder.unfinished(),
+            work_lock: config.folder.work_lock(),
             arriving: Mutex::default(),
             address: config.address.trim_end_matches('/').to_owned(),
             signing_key: mac(config.secret.as_bytes(), SIGNING_KEY),
@@ -256,10 +258,9 @@ impl FolderStorage {
 
     async fn remove(&self, key: &str) -> io::Result<()> {
         let place = self.known_place(key)?;
-        // A backup holds the folder for itself, so that no file goes that its database still names.
-        let files = std::fs::File::open(&self.files)?;
-        files
-            .try_lock_shared()
+        // No file goes that the database of a backup still names.
+        let lock = std::fs::File::create(&self.work_lock)?;
+        lock.try_lock_shared()
             .map_err(|_| io::Error::other("a backup is reading the files"))?;
         if unless_missing(fs::remove_file(&place)).await?.is_some() {
             sync(place.parent().expect("a file is in a folder")).await?;

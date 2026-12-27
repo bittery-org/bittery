@@ -12,7 +12,7 @@ use tokio::{net::TcpListener, sync::oneshot, time::timeout};
 use tracing::warn;
 
 use crate::config::{Config, SmtpTls, ADDRESS_ON_THIS_COMPUTER};
-use crate::data_folder::{backup, postgres::OwnPostgres, DataFolder};
+use crate::data_folder::{backup, is_set, postgres::OwnPostgres, DataFolder};
 use crate::domains::door;
 use crate::http::web_app;
 use crate::integrations::storage::object_storage_from_config;
@@ -43,8 +43,7 @@ struct Own {
 impl Own {
     async fn open(folder: DataFolder) -> Result<Self, RuntimeError> {
         let taken = folder.take()?;
-        let has_database = std::env::var("DATABASE_URL").is_ok_and(|url| !url.trim().is_empty());
-        let postgres = if has_database {
+        let postgres = if is_set("DATABASE_URL") {
             None
         } else {
             Some(OwnPostgres::start(&folder).await?)
@@ -72,7 +71,10 @@ impl ServerRuntime {
             return Self::start(Config::from_env()?, None).await;
         };
         let mut own = Own::open(folder).await?;
+        // Nobody makes a backup of a database that is only half restored or changed.
+        let alone = own.folder.work_alone()?;
         let started = Self::start_in_folder(&own).await;
+        drop(alone);
         match started {
             Ok(mut runtime) => {
                 if own.postgres.is_some() {

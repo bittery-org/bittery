@@ -30,6 +30,7 @@ COPY deploy/container/start.sh /usr/local/bin/start-bittery
 ENV PATH=/usr/lib/postgresql/18/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 ENV BITTERY_DATA_DIR=/data
 ENV BITTERY_WEB_DIR=/app/web
+ENV DATABASE_MAX_CONNECTIONS=5
 
 USER 10001:10001
 

@@ -186,9 +186,6 @@ impl Config {
                 .filter(|value| !value.trim().is_empty())
                 .or_else(|| match name {
                     "DATABASE_URL" => Some(postgres::url(folder)),
-                    "DATABASE_MAX_CONNECTIONS" => {
-                        Some(DEFAULT_DATABASE_MAX_CONNECTIONS.to_string())
-                    }
                     "JWT_SECRET" => Some(secrets.jwt_secret.clone()),
                     "BITTERY_DOOR_KEY" => Some(secrets.door_key.clone()),
                     "WEB_APP_URL" => Some(ADDRESS_ON_THIS_COMPUTER.to_owned()),
@@ -221,6 +218,11 @@ impl Config {
             DEFAULT_DATABASE_ACQUIRE_TIMEOUT_SECONDS,
         )?;
 
+        let web_app_url = optional(&mut lookup, "WEB_APP_URL").ok_or_else(|| {
+            ConfigError::new(
+                "WEB_APP_URL is required. It is the address people open in the browser, for example https://bittery.example.com",
+            )
+        })?;
         let jwt_secret = required_secret(&mut lookup, "JWT_SECRET")?;
         let s3_values = [
             optional(&mut lookup, "BITTERY_STORAGE_ENDPOINT"),
@@ -281,9 +283,13 @@ impl Config {
             },
             smtp: smtp_config(&mut lookup)?,
             storage: StorageConfig {
+                // The Server shows pictures itself, so nobody has to name an address for them.
+                cdn_url: optional(&mut lookup, "BITTERY_STORAGE_CDN_URL").or_else(|| {
+                    s3.as_ref()
+                        .map(|_| format!("{}/cdn", web_app_url.trim_end_matches('/')))
+                }),
                 s3,
                 folder: None,
-                cdn_url: optional(&mut lookup, "BITTERY_STORAGE_CDN_URL"),
             },
             server: ServerConfig {
                 host: optional(&mut lookup, "HOST").unwrap_or_else(|| "0.0.0.0".to_string()),
@@ -311,11 +317,7 @@ impl Config {
                     }
                 },
                 cors_origin: optional(&mut lookup, "CORS_ORIGIN"),
-                web_app_url: optional(&mut lookup, "WEB_APP_URL").ok_or_else(|| {
-                    ConfigError::new(
-                        "WEB_APP_URL is required. It is the address people open in the browser, for example https://bittery.example.com",
-                    )
-                })?,
+                web_app_url,
                 web_dir: optional(&mut lookup, "BITTERY_WEB_DIR").map(PathBuf::from),
                 door: door_key(&mut lookup, production)?,
                 request_timeout: positive_seconds(
@@ -798,8 +800,12 @@ mod tests {
             Config::with_folder(value, &folder, &secrets).unwrap()
         };
 
-        // The image sets this, and somebody who starts it sets nothing.
-        let nothing = with(&[("NODE_ENV", "production")]);
+        // The image sets these, and somebody who starts it sets nothing.
+        let image = [
+            ("NODE_ENV", "production"),
+            ("DATABASE_MAX_CONNECTIONS", "5"),
+        ];
+        let nothing = with(&image);
         assert_eq!(nothing.auth.jwt_secret, "from-the-folder");
         assert!(nothing
             .server
@@ -836,10 +842,15 @@ mod tests {
             ("BITTERY_STORAGE_ACCESS_KEY_ID", "access"),
             ("BITTERY_STORAGE_SECRET_ACCESS_KEY", "secret"),
         ]);
-        assert!(parse(&complete)
-            .expect("complete storage config should parse")
-            .storage
-            .s3
-            .is_some());
+        let storage = parse(&complete).unwrap().storage;
+        assert!(storage.s3.is_some());
+        let address = parse(&complete).unwrap().server.web_app_url;
+        assert_eq!(storage.cdn_url, Some(format!("{address}/cdn")));
+        complete.push(("BITTERY_STORAGE_CDN_URL", "https://pictures.example.com"));
+        let storage = parse(&complete).unwrap().storage;
+        assert_eq!(
+            storage.cdn_url.as_deref(),
+            Some("https://pictures.example.com")
+        );
     }
 }
