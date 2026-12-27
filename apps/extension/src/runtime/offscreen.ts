@@ -43,6 +43,7 @@ import type { BrowserAnswer } from "@bittery/client-runtime/protocol";
 import type { State } from "./app-link";
 import { createPanel } from "./panel";
 import type { PanelReply, PanelRequest } from "./panel-worker";
+import { WINDOW_PORT } from "./window-port";
 
 const activeAccount = createWebActiveAccountStorage(localStorage);
 const worker = chrome.runtime.connect({ name: "desktop-ui" });
@@ -50,8 +51,10 @@ const callers = new Set<chrome.runtime.Port>();
 const pending = new Map<string, (result: BrowserAnswer) => void>();
 let accept: ((port: chrome.runtime.Port) => void) | undefined;
 let end: (() => void) | undefined;
+let current: ReturnType<typeof createPanel> | undefined;
 function clear() {
 	accept = undefined;
+	current = undefined;
 	end?.();
 	end = undefined;
 	for (const finish of pending.values()) finish({ type: "refused" });
@@ -62,6 +65,10 @@ chrome.runtime.onConnect.addListener((port) => {
 	if (!port.name.startsWith("bittery:")) return;
 	if (!accept) return port.disconnect();
 	callers.add(port);
+	if (port.name.startsWith(`${WINDOW_PORT}:`)) {
+		const panel = current;
+		port.onDisconnect.addListener(() => panel?.clearSearch());
+	}
 	port.onDisconnect.addListener(() => callers.delete(port));
 	accept(port);
 });
@@ -72,6 +79,7 @@ worker.onDisconnect.addListener(() => {
 worker.onMessage.addListener((message: PanelReply) => {
 	if (message.type === "answer")
 		return pending.get(message.id)?.(message.answer);
+	if (message.state && current?.refreshContact(message.state)) return;
 	clear();
 	if (message.state?.approved) start(message.state);
 });
@@ -105,6 +113,7 @@ function start(state: State) {
 			}),
 		localStorage,
 	);
+	current = panel;
 	const runtime = panel.transport;
 	const client = createRuntimeClient({ transport: runtime });
 	const stop = client.session().subscribe(() => {});

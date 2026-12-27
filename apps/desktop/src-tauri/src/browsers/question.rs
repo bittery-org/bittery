@@ -109,9 +109,12 @@ impl Questions {
             if state.is_quiet && matches!(what, What::Asks(_)) {
                 return None;
             }
-            if state.now.is_some() {
-                // Nobody can tell which of the two is the browser of the person.
-                state.is_quiet = true;
+            if let Some(now) = &state.now {
+                // A collision blocks new questions until dismissed. It does not change
+                // a previous refusal, which only opening Settings can clear.
+                if matches!(now.shown.what, What::TwoAsked) {
+                    return None;
+                }
                 state.show(What::TwoAsked, None);
                 drop(state);
                 changed();
@@ -140,8 +143,8 @@ impl Questions {
         let mut state = self.state();
         // Without its sender whoever waits hears a "no".
         if let Some(now) = state.now.take_if(|now| now.shown.id == id) {
-            if !matches!(now.shown.what, What::Verify { .. }) {
-                state.is_quiet = matches!(now.shown.what, What::Asks(_));
+            if matches!(now.shown.what, What::Asks(_)) {
+                state.is_quiet = true;
             }
         }
     }
@@ -317,6 +320,22 @@ mod tests {
             };
             assert!(tokio::join!(asked, refuse).0.is_none());
         }
+        let verify = || {
+            questions.ask(
+                What::Verify {
+                    account_id: "one".into(),
+                    origin: "https://shop.example".into(),
+                    creating: false,
+                },
+                || {},
+                OPEN_FOR,
+            )
+        };
+        let (one, two) = tokio::join!(verify(), verify());
+        assert!(one.is_none() && two.is_none());
+        let shown = questions.shown().unwrap();
+        assert_eq!(shown.what, What::TwoAsked);
+        questions.refuse(&shown.id);
         let changes = AtomicUsize::new(0);
         let asked = questions.ask(
             What::Asks(CHROME),

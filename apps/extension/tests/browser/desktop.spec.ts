@@ -32,6 +32,17 @@ const ask = async (order: string, said = "open") => {
 	app.tell(order);
 	await expectApp(`${order}: ${said}`);
 };
+const shortcut = () =>
+	browser.serviceWorkers()[0]?.evaluate(async () => {
+		const [tab] = await chrome.tabs.query({
+			active: true,
+			lastFocusedWindow: true,
+		});
+		const { onCommand } = chrome.commands as unknown as {
+			onCommand: { dispatch(command: string, tab?: chrome.tabs.Tab): void };
+		};
+		onCommand.dispatch("fill-in", tab);
+	});
 const open = async () => {
 	// The page can see a fill before Chrome has closed the old popup.
 	await expect
@@ -218,7 +229,7 @@ test("the popup searches Desktop without showing passwords and can make a passwo
 	await open();
 	await expect.poll(text).toContain("Make a password");
 	await typeIn("Personal");
-	await expect.poll(text).toContain("Vault, 4 items");
+	await expect.poll(text).toContain("Vault, 18 items");
 	await click("Personal");
 	await expect.poll(text).toContain("Library");
 	await typeIn("Library");
@@ -268,6 +279,12 @@ test("the popup keeps the website icon setting for this browser while Desktop is
 	);
 });
 
+test("the keyboard shortcut fills a Login absent from the previous page and the recent rows", async () => {
+	const { port } = new URL(website.url);
+	await page.goto(`http://older.localhost:${port}/login`);
+	await shortcut();
+	await expect(page.locator("[name=password]")).toHaveValue("old-choice");
+});
 test("cards and identities fill their own fields after selection", async () => {
 	await page.goto(`${website.url}checkout`);
 	await open();
@@ -315,26 +332,58 @@ test("the popup editor creates, fills and edits a Login through Desktop", async 
 	await ask("read");
 	expect(app.said.join(" ")).toContain("Workshop");
 });
-test("the browser can answer a server challenge with the selected Desktop Login", async () => {
+test("HTTP sign-in remembers a correction and keeps the original sign-in separate on redirect", async () => {
 	const { port } = new URL(website.url);
-	const site = `http://staff.localhost:${port}`;
-	await page.goto(`${site}/login`);
-	await open();
-	await click("Create login");
-	await typeIn("Staff", "#title");
-	await typeIn("agency", "#username");
-	await typeIn("right", "#password");
-	await click("Save and fill in");
-	await expect(page.locator("[name=password]")).toHaveValue("right");
-	const load = page.goto(`${site}/staff`).catch(() => null);
+	const site = (host: string) => `http://${host}.localhost:${port}`;
+	const create = async (host: string, password: string) => {
+		await page.goto(`${site(host)}/login`);
+		await open();
+		await click("Create login");
+		await typeIn(host, "#title");
+		await typeIn("agency", "#username");
+		await typeIn(password, "#password");
+		await click("Save and fill in");
+		await expect(page.locator("[name=password]")).toHaveValue(password);
+		await expect.poll(text).toBe("");
+	};
+	const accepted = page.getByRole("heading", { name: "Only for staff" });
+	await create("stage", "obsolete");
+	const first = page.goto(`${site("stage")}/staff`).catch(() => null);
 	await expect.poll(text).toContain("before it shows the page");
 	expect(await text()).toContain("agency");
-	expect(await text()).not.toContain("right");
+	expect(await text()).not.toContain("obsolete");
 	await click("Sign in");
-	await load;
-	await expect(
-		page.getByRole("heading", { name: "Only for staff" }),
-	).toBeVisible();
+	await expect.poll(text).toContain("This login no longer works");
+	await typeIn("right", "[name=password]");
+	await click("Change and sign in");
+	await first;
+	await expect(accepted).toBeVisible();
+	await expect.poll(cardText).toContain("Saved in Personal");
+	await page.goto(`${site("stage")}/login`);
+	await shortcut();
+	await expect(page.locator("[name=password]")).toHaveValue("right");
+
+	await create("next", "right");
+	await create("own", "right");
+	const signIn = page
+		.goto(`${site("own")}/staff/moved?to=next`)
+		.catch(() => null);
+	await expect.poll(text).toContain("Sign in automatically");
+	await helper.evaluate(() =>
+		chrome.extension
+			.getViews({ type: "popup" })[0]
+			?.document.querySelector<HTMLElement>("[role=switch]")
+			?.click(),
+	);
+	await click("Sign in");
+	await expect.poll(text).toContain("next.localhost");
+	await click("Sign in");
+	await signIn;
+	await expect(accepted).toBeVisible();
+	expect(page.url()).toBe(`${site("next")}/staff`);
+	await page.goto(`${site("own")}/staff/again`, { timeout: 15000 });
+	await expect(accepted).toBeVisible();
+	await expect.poll(text).toBe("");
 });
 test("Never for this page suppresses later offers on that site", async () => {
 	const { port } = new URL(website.url);
@@ -500,6 +549,11 @@ test("aborting the site's request dismisses a verification already waiting in De
 });
 
 test("Desktop syncs the offline operations when the same private Server returns", async () => {
+	await page.goto(`${website.url}login`);
+	await open();
+	await expect.poll(text).toContain("Offline.");
+	await typeIn("Library");
+	await expect.poll(text).toContain("Library");
 	await ask("pending");
 	expect(app.said.join(" ")).toMatch(/unsent: [1-9]/);
 	stop = await startServer(server, home, false);
@@ -513,6 +567,11 @@ test("Desktop syncs the offline operations when the same private Server returns"
 			{ timeout: 40_000 },
 		)
 		.toContain("unsent: 0");
+	await expect.poll(text).not.toContain("Offline.");
+	expect(await text()).toContain("Library");
+	await helper.evaluate(() =>
+		chrome.extension.getViews({ type: "popup" })[0]?.close(),
+	);
 	await ask("read");
 	expect(app.said.join(" ")).toContain("Private bank");
 });
@@ -536,7 +595,8 @@ test("losing Desktop during verification ends the request even after reconnectio
 test("a website cannot unlock Desktop or leave a pending save for the next unlock", async () => {
 	await ask("lock", "locked");
 	await page.goto(`${website.url}login`);
-	await page.locator("[name=user]").click();
+	await page.locator("[name=user]").focus();
+	await shortcut();
 	await expect.poll(cardText).toContain("Bittery is locked");
 	await answerCard("Unlock");
 	await expect.poll(text).toContain("Unlock in the desktop app");

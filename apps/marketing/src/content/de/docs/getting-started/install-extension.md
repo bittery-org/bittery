@@ -22,7 +22,7 @@ Du bestätigst jedes Browserprofil einmal. Die Erweiterung fragt dich nie nach d
 
 ## Bittery auf einer Website nutzen
 
-Klicke in der Symbolleiste auf Bittery oder drücke **Strg+Umschalt+L** (auf dem Mac **⌘⇧L**). Prüfe die angezeigte Adresse und wähle eine passende Anmeldung. Bittery füllt nur die Felder auf dieser Seite aus. Auf einer eigenen Seite für den Einmalcode wählst du die Anmeldung erneut.
+Klicke in der Symbolleiste auf Bittery oder drücke **Strg+Umschalt+L** (auf dem Mac **⌘⇧L**). Prüfe die angezeigte Adresse und wähle eine passende Anmeldung. Geht die Anmeldung im selben Tab auf derselben Website weiter, kann Bittery bis zu drei Minuten lang das Passwort oder den Einmalcode im nächsten Schritt ausfüllen. Ändert sich der Hostname, das Protokoll oder der Port, wählst du die Anmeldung erneut.
 
 Wenn du dich mit einem neuen Passwort anmeldest, prüfe die Website und wähle einen Tresor für die neue Anmeldung oder die Anmeldung, die du ändern möchtest. In einem geteilten Tresor können auch andere die Anmeldung sehen. Deine Änderungen erscheinen sofort in der Desktop-App, auch offline. Sobald der Server wieder erreichbar ist, werden sie synchronisiert.
 

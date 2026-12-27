@@ -38,6 +38,16 @@ It cannot approve anything. A choice belongs to the shown page and connection. N
 a lock or loss of the connection ends outstanding choices. A reconnect starts with fresh state.
 The worker checks the page again before delivery and addresses the original document.
 
+A sign-in can span several documents. Each navigation cancels pending requests. After a successful
+fill, Core remembers the chosen Login for up to three minutes in the same tab and origin. Each
+remaining step is a fresh request for a field that has not been filled yet. Core checks the same
+approved Account, Login version and username. A different origin requires another choice.
+
+A submitted password can be offered for saving after a redirect within the same site. The Extension
+names the original site, asks explicitly after an origin change and binds the offer to the new
+document. Nothing is filled into the destination. An HTTP authentication response can confirm a
+previously chosen save on the original challenge only, even when the response redirects elsewhere.
+
 Core matches and checks the chosen Login, releases only requested fields, computes one-time codes,
 accepts saves through the ordinary local write path and performs WebAuthn. The wire protocol has
 specific questions and answers. It carries no Server address, Account key, Session credential,

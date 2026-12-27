@@ -237,7 +237,7 @@ export function useFound(query: string, vaultId: string | undefined): Part[] {
 	const transport = useWindowTransport();
 	const [found, setFound] = useState<WindowSearch>();
 	useEffect(() => {
-		if (!accountId || (!query.trim() && !vaultId)) {
+		if (!accountId) {
 			setFound(undefined);
 			return;
 		}

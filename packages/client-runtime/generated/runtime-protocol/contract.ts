@@ -94,6 +94,8 @@ type: "itemEditNotSaved"
 } | {
 type: "activityRecorded"
 } | {
+type: "elsewhere"
+} | {
 known: boolean
 places: SavePlace[]
 type: "places"
@@ -1807,7 +1809,7 @@ type: "setQuietWebsite"
 type: "readServerSignIns"
 } | {
 address: string
-itemId: (string | null)
+guard: (ItemEditGuard | null)
 type: "setServerSignIn"
 } | {
 address: (string | null)
@@ -1866,6 +1868,7 @@ link: string
 type: "setLoginCode"
 } | {
 password: string
+submittedOrigin: string
 type: "savePlaces"
 userName: string
 } | {

@@ -21,6 +21,7 @@ const WAITING: usize = 8;
 #[derive(Clone, Default)]
 pub(super) struct State {
     pub accounts: Vec<(AccountId, AccountAccessState, u64)>,
+    pub offline: Vec<(AccountId, bittery_client_core::OfflineStatus)>,
     pub locks: u64,
     pub colors: AppColors,
     pub is_goodbye: bool,
@@ -112,6 +113,7 @@ pub(super) async fn serve<
         let mut asking = std::pin::pin!(None::<Asking>);
         let mut unlocking = std::pin::pin!(None::<Unlock>);
         let mut locks = 0;
+        let mut published = None::<State>;
         let mut pending = Pending::default();
         let mut access = BrowserAccess::default();
         let mut epoch = String::new();
@@ -143,18 +145,30 @@ pub(super) async fn serve<
                         }
                         unlocking.set(None);
                     }
-                    pending = Pending::default();
-                    epoch = generate_uuid();
-                    access = match &profile {
-                        Some(token) => core
-                            .browser_access(token)
-                            .await
-                            .map_err(|_| io::ErrorKind::PermissionDenied)?,
-                        None => BrowserAccess::default(),
-                    };
+                    // Contact with the Server can change during a prompt. It changes
+                    // the offline notice, never the consent or lifetime of an action.
+                    let contact_only = published.as_ref().is_some_and(|last| {
+                        last.locks == current.locks
+                            && last.accounts == current.accounts
+                            && last.colors == current.colors
+                            && last.offline != current.offline
+                    });
+                    if !contact_only {
+                        pending = Pending::default();
+                        epoch = generate_uuid();
+                        access = match &profile {
+                            Some(token) => core
+                                .browser_access(token)
+                                .await
+                                .map_err(|_| io::ErrorKind::PermissionDenied)?,
+                            None => BrowserAccess::default(),
+                        };
+                    }
                     if state.has_changed().unwrap_or(true) {
+                        published = None;
                         continue;
                     }
+                    published = Some(current.clone());
                     send(
                         &mut output,
                         Out::State {
@@ -183,13 +197,18 @@ pub(super) async fn serve<
                         )
                         .await?;
                         profile = Some(token);
+                        published = None;
                         state.mark_changed();
                     } else {
                         send(&mut output, Out::Declined).await?;
                     }
                 }
                 Event::Message(message) => match message {
-                    In::Connect if asking.is_none() => asking.set(Some(ask(What::Asks(browser)))),
+                    In::Connect => {
+                        if asking.is_none() {
+                            asking.set(Some(ask(What::Asks(browser))));
+                        }
+                    }
                     In::Open if access.approved() => {
                         unlocking.set(Some(ask_to_unlock(Vec::new())));
                     }

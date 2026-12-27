@@ -154,6 +154,29 @@ fn the_app_for_the_browser_test() {
                     RuntimeResponse::Accepted { .. }
                 ));
             }
+            // The shortcut must work for a Login outside the twelve recent rows.
+            for index in 0..14 {
+                let address = if index == 0 {
+                    let mut site = tauri::Url::parse(&person.website).unwrap();
+                    site.set_host(Some("older.localhost")).unwrap();
+                    site.to_string()
+                } else {
+                    format!("https://recent-{index}.example")
+                };
+                let create = serde_json::from_value(serde_json::json!({
+                    "type":"createItem","accountId":account_id,"vaultId":vault_id,
+                    "draft":{"category":"login","data":{"title":format!("Recent {index}"),"url":address,"username":"older","password":"old-choice"}}
+                })).unwrap();
+                let RuntimeResponse::Accepted { item_id, .. } = ask(create).await.unwrap() else {
+                    panic!()
+                };
+                ask(RuntimeRequest::NoteItemUsed {
+                    account_id: account_id.clone(),
+                    item_id,
+                })
+                .await
+                .unwrap();
+            }
             ask(RuntimeRequest::SetBiometricEnabled {
                 account_id: account_id.clone(),
                 enabled: true,

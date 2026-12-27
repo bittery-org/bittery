@@ -4,7 +4,7 @@ import type {
 	BrowserPage,
 } from "@bittery/client-runtime/protocol";
 import type { createAppLink, State } from "./app-link";
-import { challenge } from "./ask-server";
+import { challenge, takeResponse } from "./ask-server";
 import { activePage, samePage } from "./page";
 
 /** Only the Extension's offscreen UI can send these. A site never gets this port. */
@@ -13,6 +13,7 @@ export type PanelRequest = {
 	epoch: string;
 	accountId: string;
 	action: BrowserAction;
+	receipt?: string;
 	origin?: string;
 	tabId?: number;
 	documentId?: string;
@@ -37,7 +38,11 @@ export function connectPanel(
 		ongoing.clear();
 	};
 	const update = () => {
-		if (scope === app.state) return;
+		if (scope === app.state) {
+			if (scope)
+				port.postMessage({ type: "state", state: scope } satisfies PanelReply);
+			return;
+		}
 		cancel();
 		scope = app.state;
 		port.postMessage({
@@ -111,6 +116,22 @@ async function act(
 ): Promise<BrowserAnswer> {
 	const denied: BrowserAnswer = { type: "refused" };
 	const { origin, action, tabId, documentId, url } = where;
+	if (where.receipt) {
+		const response = takeResponse(where.receipt, state.epoch);
+		if (!response || signal.aborted) return denied;
+		const { tabId, origin, requestId } = response;
+		const allowed =
+			action.type === "changePassword" ||
+			(action.type === "setServerSignIn" &&
+				action.guard &&
+				action.address === origin) ||
+			(action.type === "createLogin" &&
+				!action.automatic &&
+				action.data.url === origin);
+		if (!allowed || !(await chrome.tabs.get(tabId)).active || signal.aborted)
+			return denied;
+		return perform({ tabId, origin, frameId: 0, documentId: requestId });
+	}
 	if (action.type === "findServerLogins" || action.type === "useServerLogin") {
 		const [tab] = await chrome.tabs.query({
 			active: true,

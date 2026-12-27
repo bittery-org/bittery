@@ -221,7 +221,22 @@ function Popup({
 		);
 	}
 
-	if (view.type === "ready") return <Connected epoch={view.epoch} />;
+	if (view.type === "ready")
+		return (
+			<>
+				{view.asking && (
+					<p
+						className="ground px-4 pt-3 text-small text-ink-soft"
+						role={view.asking === "declined" ? "alert" : "status"}
+					>
+						{view.asking === "declined"
+							? m.window_connect_refused()
+							: m.window_connect_asks()}
+					</p>
+				)}
+				<Connected epoch={view.epoch} />
+			</>
+		);
 	return (
 		<main
 			className="ground grid min-h-94 place-items-center text-ink-soft"

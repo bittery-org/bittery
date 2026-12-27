@@ -1202,10 +1202,14 @@
             "address": {
               "type": "string"
             },
-            "itemId": {
-              "type": [
-                "string",
-                "null"
+            "guard": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ItemEditGuard"
+                },
+                {
+                  "type": "null"
+                }
               ]
             },
             "type": {
@@ -1217,7 +1221,7 @@
           "required": [
             "type",
             "address",
-            "itemId"
+            "guard"
           ]
         },
         {
@@ -1536,6 +1540,9 @@
             "password": {
               "type": "string"
             },
+            "submittedOrigin": {
+              "type": "string"
+            },
             "type": {
               "type": "string",
               "const": "savePlaces"
@@ -1547,6 +1554,7 @@
           "additionalProperties": false,
           "required": [
             "type",
+            "submittedOrigin",
             "userName",
             "password"
           ]
@@ -2017,6 +2025,19 @@
             "type": {
               "type": "string",
               "const": "activityRecorded"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "elsewhere"
             }
           },
           "additionalProperties": false,

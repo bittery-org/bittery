@@ -133,6 +133,7 @@ impl Runtime {
         session: &Session,
         address: &str,
         item_id: Option<String>,
+        guard: Option<&crate::ItemEditGuard>,
     ) -> Result<RuntimeResponse, RuntimeError> {
         let page = websites::page(address).ok_or_else(no_server)?;
         if item_id.is_some() && !has_encryption(&page) {
@@ -140,6 +141,12 @@ impl Runtime {
         }
         let website = websites::website(&page);
         self.change_account(&session.scope, |state| {
+            if let Some(guard) = guard {
+                let current = state.current_item(&guard.item_id);
+                if create::edit_conflict(state, &session.keys, current.as_ref(), guard)?.is_some() {
+                    return Err(no_server());
+                }
+            }
             let mut own = open(state, &session.keys);
             own.retain(|own| own.website != website);
             if let Some(item_id) = &item_id {

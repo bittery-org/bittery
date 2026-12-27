@@ -20,6 +20,7 @@ impl BrowserAction {
                 question: BrowserPasskey::Use { .. },
                 choice,
             } => choice.place.guard.as_ref(),
+            B::SetServerSignIn { guard, .. } => guard.as_ref(),
             B::Details { guard }
             | B::EditLogin { guard }
             | B::FillFields { guard, .. }
@@ -201,12 +202,14 @@ impl Runtime {
             {
                 return Err(denied());
             }
+            if matches!(action, B::ChangePassword { .. } | B::UndoPassword { .. })
+                && save_fit(it, &websites::page(origin).ok_or_else(denied)?).is_none()
+            {
+                return Err(denied());
+            }
             if matches!(
                 action,
-                B::ChangePassword { .. }
-                    | B::UndoPassword { .. }
-                    | B::SetLoginCode { .. }
-                    | B::UseServerLogin { .. }
+                B::SetLoginCode { .. } | B::UseServerLogin { .. } | B::SetServerSignIn { .. }
             ) && !belongs(it, &websites::page(origin).ok_or_else(denied)?)
             {
                 return Err(denied());
@@ -218,12 +221,14 @@ impl Runtime {
             | B::FindShownForms { address }
             | B::SetServerSignIn {
                 address,
-                item_id: Some(_),
-            }
-            | B::SetQuietWebsite {
+                guard: Some(_),
+            } if !address_matches(address) => return Err(denied()),
+            B::SetQuietWebsite {
                 address,
                 is_quiet: true,
-            } if !address_matches(address) => return Err(denied()),
+            } if !save_site(address, &websites::page(origin).ok_or_else(denied)?) => {
+                return Err(denied())
+            }
             _ => {}
         }
         let selected = action.selected_item().cloned();
@@ -459,11 +464,13 @@ impl Runtime {
                 is_quiet,
             },
             B::ReadServerSignIns => R::ReadServerSignIns { account_id: id },
-            B::SetServerSignIn { address, item_id } => R::SetServerSignIn {
-                account_id: id,
-                address,
-                item_id,
-            },
+            B::SetServerSignIn { address, guard } => {
+                let item_id = guard.as_ref().map(|it| it.item_id.clone());
+                return panel_answer(
+                    self.set_server_sign_in(session, &address, item_id, guard.as_ref())
+                        .await?,
+                );
+            }
             B::NoteMadePassword {
                 password,
                 address,

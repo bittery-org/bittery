@@ -191,6 +191,7 @@ async fn offline_browser_writes_are_desktop_operations_even_after_a_lost_reply()
         let user_name = "shopper".to_string();
         let password = crate::SecretString::from(password);
         let offer = BrowserAction::SavePlaces {
+            submitted_origin: page.origin.clone(),
             user_name: user_name.clone(),
             password: password.clone(),
         };
@@ -370,6 +371,7 @@ async fn stale_browser_choices_cannot_fill_or_overwrite_a_changed_login() {
         panic!()
     };
     let BrowserAnswer::Places { places, .. } = act(BrowserAction::SavePlaces {
+        submitted_origin: "https://bank.example".into(),
         user_name: "user".into(),
         password: "submitted".into(),
     })
@@ -910,6 +912,7 @@ async fn saving_without_a_prompt_requires_a_personal_vault_at_acceptance() {
     .await
     .unwrap();
     let BrowserAnswer::Places { places, .. } = act(BrowserAction::SavePlaces {
+        submitted_origin: shop_page().origin,
         user_name: "mira".into(),
         password: generated.into(),
     })
@@ -944,6 +947,103 @@ async fn saving_without_a_prompt_requires_a_personal_vault_at_acceptance() {
     ));
     assert!(matches!(
         act(save("converted", "selected", false)).await.unwrap(),
+        BrowserAnswer::Accepted { .. }
+    ));
+}
+
+#[tokio::test]
+async fn saving_matches_filling_and_suggests_the_neighbour_named_or_last_vault() {
+    let server = TestServer::new();
+    for (id, name) in [("a", "Private"), ("b", "Office"), ("c", "Books")] {
+        server.add_vault(id, Holds::AsOwner);
+        server.state().rename_vault(id, name);
+    }
+    server.add_item("c", "shop", &shopper("saved"));
+    let device = TestRuntime::start(&server).await;
+    device
+        .request(RuntimeRequest::NoteVaultOpened {
+            account_id: account(),
+            vault_id: "b".into(),
+        })
+        .await
+        .unwrap();
+    device.settle().await;
+    let core = &device.runtime;
+    let access = approve(core, &[account()]).await;
+    let act = |origin: &str, action| {
+        core.browser_action(
+            &access,
+            account(),
+            BrowserPage {
+                origin: origin.into(),
+                ..shop_page()
+            },
+            action,
+            None,
+            RequestCancellation::new(),
+        )
+    };
+    let offer = |origin: &str, name: &str, password: &str| {
+        act(
+            origin,
+            BrowserAction::SavePlaces {
+                submitted_origin: origin.into(),
+                user_name: name.into(),
+                password: password.into(),
+            },
+        )
+    };
+    let redirect = || BrowserAction::SavePlaces {
+        submitted_origin: shop_page().origin,
+        user_name: "user".into(),
+        password: "saved".into(),
+    };
+    assert!(matches!(
+        act("https://other.example", redirect()).await.unwrap(),
+        BrowserAnswer::Elsewhere
+    ));
+    assert!(matches!(
+        act("https://accounts.shop.example", redirect())
+            .await
+            .unwrap(),
+        BrowserAnswer::Places { known: true, .. }
+    ));
+    for origin in ["https://www.shop.example", "https://accounts.shop.example"] {
+        assert!(matches!(
+            offer(origin, "USER ", "saved").await.unwrap(),
+            BrowserAnswer::Places { known: true, .. }
+        ));
+        let BrowserAnswer::Places { places, .. } = offer(origin, "user", "changed").await.unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(places[0].guard.as_ref().unwrap().item_id, "shop");
+    }
+    for (origin, vault) in [
+        ("https://www.shop.example", "c"),
+        ("https://books.example", "c"),
+        ("https://unrelated.example", "b"),
+    ] {
+        let BrowserAnswer::Places { places, .. } = offer(origin, "new", "typed").await.unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(places[0].vault_id, vault);
+    }
+    let origin = "https://www.shop.example";
+    let BrowserAnswer::Places { places, .. } = offer(origin, "user", "changed").await.unwrap()
+    else {
+        panic!()
+    };
+    let change = BrowserAction::ChangePassword {
+        guard: places[0].guard.clone().unwrap(),
+        password: "changed".into(),
+    };
+    assert!(act("https://unrelated.example", change.clone())
+        .await
+        .is_err());
+    assert!(matches!(
+        act(origin, change).await.unwrap(),
         BrowserAnswer::Accepted { .. }
     ));
 }

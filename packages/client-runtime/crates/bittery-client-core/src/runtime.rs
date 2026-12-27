@@ -977,7 +977,10 @@ impl Runtime {
             }
             Request::SetServerSignIn {
                 address, item_id, ..
-            } => self.set_server_sign_in(session, &address, item_id).await,
+            } => {
+                self.set_server_sign_in(session, &address, item_id, None)
+                    .await
+            }
             Request::ReadServerSignIns { .. } => self.server_sign_ins(session),
             request @ Request::FillIn { .. } => self.fill_in(session, request).await,
             #[cfg(feature = "mobile")]

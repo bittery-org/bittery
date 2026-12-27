@@ -392,10 +392,15 @@ impl Runtime {
         let site = websites::page(origin).ok_or_else(denied)?;
         let answer = match action {
             BrowserAction::SavePlaces {
+                submitted_origin,
                 user_name,
                 password,
             } => {
-                if matches!(self.quiet_websites(session)?,RuntimeResponse::QuietWebsites{websites} if websites.iter().any(|w|w==origin))
+                if !save_site(&submitted_origin, &site) {
+                    return Ok(BrowserAnswer::Elsewhere);
+                }
+                let site = websites::page(&submitted_origin).ok_or_else(denied)?;
+                if matches!(self.quiet_websites(session)?,RuntimeResponse::QuietWebsites{websites} if websites.iter().any(|w|w==&submitted_origin))
                 {
                     return Ok(BrowserAnswer::Places {
                         places: vec![],
@@ -593,6 +598,25 @@ fn belongs(item: &crate::ItemProjection, site: &url::Url) -> bool {
             .any(|address| here(site, address))
 }
 
+// A related site can lead to a save offer. A fill, a Passkey and HTTP
+// authentication each have their own, stricter checks before releasing data.
+fn save_site(address: &str, site: &url::Url) -> bool {
+    websites::fit(address, site).is_some() && !websites::loses_encryption(address, site)
+}
+
+fn save_fit(item: &crate::ItemProjection, site: &url::Url) -> Option<websites::Fit> {
+    let crate::PublicItemDraft::Login(login) = &item.data else {
+        return None;
+    };
+    login
+        .url
+        .iter()
+        .chain(&login.urls)
+        .filter(|address| !websites::loses_encryption(address, site))
+        .filter_map(|address| websites::fit(address, site))
+        .min()
+}
+
 fn same_name(entered: &str, saved: Option<&str>) -> bool {
     entered.is_empty()
         || entered.trim().to_lowercase() == saved.unwrap_or_default().trim().to_lowercase()
@@ -614,6 +638,7 @@ fn save_places(
     let shown = session.shown();
     let mut updates = Vec::new();
     let mut new = Vec::new();
+    let mut neighbours = std::collections::BTreeSet::new();
     for vault in &shown.vaults.list {
         let can_write = can_save(vault);
         let place = SavePlace {
@@ -630,11 +655,17 @@ fn save_places(
         for item in shown
             .items
             .iter()
-            .filter(|item| item.vault_id == vault.vault_id && belongs(item, site))
+            .filter(|item| item.vault_id == vault.vault_id && logins::is_here(item))
         {
             let crate::PublicItemDraft::Login(login) = &item.data else {
                 continue;
             };
+            let Some(fit) = save_fit(item, site) else {
+                continue;
+            };
+            if can_write && fit == websites::Fit::Exact {
+                neighbours.insert(vault.vault_id.as_str());
+            }
             if !same_name(name, login.username.as_deref()) {
                 continue;
             }
@@ -657,7 +688,14 @@ fn save_places(
             new.push(place);
         }
     }
-    new.sort_by_key(|place| place.shared);
+    let suggested = if neighbours.len() == 1 {
+        neighbours.first().map(|name| name.to_string())
+    } else {
+        let mut suggestions = logins::VaultSuggestions::default();
+        suggestions.include(&session.scope.account_id, &shown, Some(site));
+        suggestions.preferred().map(|(_, vault)| vault)
+    };
+    new.sort_by_key(|place| (Some(&place.vault_id) != suggested.as_ref(), place.shared));
     updates.extend(new);
     Ok((updates, false))
 }

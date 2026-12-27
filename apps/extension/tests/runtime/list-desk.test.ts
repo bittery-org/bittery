@@ -604,3 +604,24 @@ test("choosing an inline row keeps the version displayed when it opened", async 
 	await list.say({ type: "choose", row: 0 });
 	expect(allowed[0]).toMatchObject({ guard });
 });
+
+test("two same-email Accounts in the companion can be chosen without a Server address", async () => {
+	const accounts = ["local", "remote"].map((accountId) => ({
+		accountId,
+		access: "unlocked",
+		displayIdentity: { email: "mira@example.com", serverUrl: "" },
+	}));
+	const { open, frame, allowed } = setUp({
+		accounts,
+		logins: accounts.map(({ accountId }) => ({ ...LOGIN, accountId })),
+	});
+	const list = await frame((await open("login")).id);
+	const [content] = list.received;
+	if (content?.type !== "rows") throw new Error("Missing Login choices");
+	expect(content.rows.map((it) => it.note)).toEqual([
+		"Private · mira@example.com · 1",
+		"Private · mira@example.com · 2",
+	]);
+	await list.say({ type: "choose", row: 1 });
+	expect(allowed[0]).toMatchObject({ accountId: "remote" });
+});

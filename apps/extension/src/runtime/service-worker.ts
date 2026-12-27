@@ -29,7 +29,11 @@ const app = createAppLink(
 			await storage.set({ profile });
 		},
 	},
-	() => {
+	(contactOnly) => {
+		if (contactOnly) {
+			for (const notify of panels) notify();
+			return;
+		}
 		prompts.cancel();
 		for (const notify of panels) notify();
 		for (const redraw of windows) redraw();
@@ -102,10 +106,13 @@ function showPopup(port: chrome.runtime.Port) {
 			});
 		target = await activePage().catch(() => undefined);
 		if (signal.aborted || app.state !== state) return;
-		show({ type: "ready", epoch: state.epoch }, (choice) => {
-			if (choice.type === "open") app.show();
-			if (choice.type === "connect") app.connect();
-		});
+		show(
+			{ type: "ready", epoch: state.epoch, asking: app.connecting },
+			(choice) => {
+				if (choice.type === "open") app.show();
+				if (choice.type === "connect") app.connect();
+			},
+		);
 	};
 	const close = () => show({ type: "close" });
 	prompt?.signal.addEventListener("abort", close);
@@ -250,5 +257,5 @@ chrome.runtime.onMessage.addListener((message, sender, answer) => {
 	return work !== undefined;
 });
 
-answerServers(wake);
+answerServers(wake, () => app.state?.epoch);
 listenToShortcuts(wake);

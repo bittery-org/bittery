@@ -20,7 +20,7 @@ type Rows = Extract<BrowserAnswer, { type: "rows" }>;
 type Ask = (
 	accountId: string,
 	action: BrowserAction,
-	where?: Partial<Website>,
+	where?: Partial<Website> & { receipt?: string },
 	signal?: AbortSignal,
 ) => Promise<BrowserAnswer>;
 export type WindowSearch = {
@@ -122,6 +122,7 @@ export function createPanel(
 		{ request: ObservationRequest; show: (json: string) => void }
 	>();
 	const views = new Map<string, Rows>();
+	let search: Extract<WindowRequest, { type: "searchWindow" }> | undefined;
 	const drafts = new Map<string, FormDraft>();
 	const next = new Map<string, { accountId: string; guard: ItemEditGuard }>();
 	let revision = 0;
@@ -182,12 +183,15 @@ export function createPanel(
 		options: Partial<Extract<BrowserAction, { type: "browse" }>> = {},
 		signal?: AbortSignal,
 	) {
+		// A save offer or an inline list can also refresh these rows. Keep
+		// asking for the visible search until the popup clears or closes it.
+		const visible = search?.accountId === accountId ? search : undefined;
 		const result = await ask(
 			accountId,
 			{
 				type: "browse",
-				query: null,
-				vaultId: null,
+				query: visible?.query ?? null,
+				vaultId: visible?.vaultId ?? null,
 				include: null,
 				category: null,
 				...options,
@@ -196,6 +200,8 @@ export function createPanel(
 			signal,
 		);
 		if (result.type !== "rows" || !live || signal?.aborted) throw unavailable();
+		if ((search?.accountId === accountId ? search : undefined) !== visible)
+			throw unavailable();
 		const previous = views.get(accountId);
 		if (
 			JSON.stringify(previous?.rows) !== JSON.stringify(result.rows) ||
@@ -220,7 +226,14 @@ export function createPanel(
 		if (!id || !ids.includes(id)) throw unavailable();
 		const website = "website" in q ? (q.website as Website) : undefined;
 		const call = (action: BrowserAction, where?: Partial<Website>) =>
-			ask(id, action, where ?? website, signal);
+			ask(
+				id,
+				action,
+				"receipt" in q && typeof q.receipt === "string"
+					? { receipt: q.receipt }
+					: (where ?? website),
+				signal,
+			);
 		const item = (itemId: string) =>
 			"guard" in q && q.guard
 				? (q.guard as ItemEditGuard)
@@ -233,6 +246,7 @@ export function createPanel(
 		};
 		switch (q.type) {
 			case "searchWindow": {
+				search = q.query.trim() || q.vaultId ? q : undefined;
 				const { hits, vaults } = await browse(
 					id,
 					undefined,
@@ -394,17 +408,18 @@ export function createPanel(
 				);
 			case "findWhatToSave": {
 				const { address: origin, userName, password } = q.typed;
-				if (new URL(q.page).origin !== origin)
-					return { type: "whatToSave", answer: { type: "elsewhere" } };
+				const landing = new URL(q.page).origin;
 				const logins: (LoginForPage & { guard: ItemEditGuard })[] = [];
 				let destination: { accountId: string; vaultId: string } | undefined;
 				for (const accountId of all(q.accountId)) {
 					const answer = await ask(
 						accountId,
-						{ type: "savePlaces", userName, password },
-						{ origin },
+						{ type: "savePlaces", submittedOrigin: origin, userName, password },
+						{ origin: landing },
 						signal,
 					);
+					if (answer.type === "elsewhere")
+						return { type: "whatToSave", answer: { type: "elsewhere" } };
 					if (answer.type !== "places") throw unavailable();
 					if (answer.known)
 						return { type: "whatToSave", answer: { type: "nothing" } };
@@ -534,7 +549,11 @@ export function createPanel(
 			case "setQuietWebsite":
 				return call({ type: q.type, address: q.address, isQuiet: q.isQuiet });
 			case "setServerSignIn":
-				return call({ type: q.type, address: q.address, itemId: q.itemId });
+				return call({
+					type: q.type,
+					address: q.address,
+					guard: q.itemId ? item(q.itemId) : null,
+				});
 			case "keepDraft":
 				drafts.set(id, {
 					place: q.place,
@@ -590,6 +609,7 @@ export function createPanel(
 			observers.clear();
 			drafts.clear();
 			views.clear();
+			search = undefined;
 			next.clear();
 		},
 	};
@@ -597,6 +617,15 @@ export function createPanel(
 		transport,
 		browse,
 		guardOf,
+		clearSearch() {
+			search = undefined;
+		},
+		refreshContact(next: State) {
+			if (!live || next.epoch !== state.epoch) return false;
+			state.accounts = next.accounts;
+			publish(status());
+			return true;
+		},
 		async wasGenerated(accountId: string, password: string, origin: string) {
 			const answer = await ask(
 				accountId,

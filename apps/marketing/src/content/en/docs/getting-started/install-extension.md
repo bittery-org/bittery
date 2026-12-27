@@ -22,7 +22,7 @@ You only need to approve this profile once. You never enter a Server address, Se
 
 ## Use Bittery on a website
 
-Click Bittery in the toolbar or press **Ctrl+Shift+L** (**⌘⇧L** on Mac). Check the displayed origin and choose a matching Login. Bittery fills only the fields on that page. On a separate page for a one-time code, choose the Login again.
+Click Bittery in the toolbar or press **Ctrl+Shift+L** (**⌘⇧L** on Mac). Check the displayed origin and choose a matching Login. When sign-in continues in the same tab on the same origin, Bittery can fill the next password or one-time code for up to three minutes. If the host, scheme or port changes, choose the Login again.
 
 After you sign in with a new password, check the website and choose the Vault for a new Login or the existing Login to update. People with access to a shared Vault can also see what you save there. Changes appear in Desktop even offline and Sync resumes when the Server returns.
 

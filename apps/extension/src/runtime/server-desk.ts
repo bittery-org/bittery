@@ -148,7 +148,7 @@ export function createServerDesk(
 				| {
 						login?: LoginForPage;
 						isNew?: { userName: string; saves: boolean; place: number };
-						after?: () => Promise<Card | null>;
+						after?: (confirmed: Client) => Promise<Card | null>;
 				  }
 				| undefined;
 			let tabId = -1;
@@ -201,7 +201,7 @@ export function createServerDesk(
 					const { password } = answer;
 					given = {
 						login,
-						after: () => changePassword(client, login, password),
+						after: (confirmed) => changePassword(confirmed, login, password),
 					};
 					return { username: login.userName, password };
 				}
@@ -219,9 +219,10 @@ export function createServerDesk(
 					const isOwn = answer.byItself && about.hasEncryption;
 					given = {
 						login,
-						after: async () => {
+						after: async (confirmed) => {
 							if (isOwn)
-								await client.setServerSignIn({
+								await confirmed.setServerSignIn({
+									...("guard" in login && { guard: login.guard }),
 									accountId,
 									address: origin,
 									itemId,
@@ -247,10 +248,10 @@ export function createServerDesk(
 				const goesTo = places[answer.place];
 				given = {
 					isNew: { userName: username, saves, place: answer.place },
-					after: async () =>
+					after: async (confirmed) =>
 						saves && goesTo
 							? saveLogin(
-									client,
+									confirmed,
 									{ origin, userName: username, password },
 									goesTo,
 								)
@@ -265,8 +266,22 @@ export function createServerDesk(
 					const { after } = given ?? {};
 					given = undefined;
 					waiting.delete(tabId);
-					const card = await after?.().catch(() => null);
-					if (card) tell(tabId, card);
+					if (!after || gone.signal.aborted) return;
+					// Undo is a separate choice. Only the write the person already
+					// approved can use this response.
+					let receipt: string | undefined = message.receipt;
+					const attach = <T>(input: T) => {
+						const token = receipt;
+						receipt = undefined;
+						return token ? { ...input, receipt: token } : input;
+					};
+					const card = await after({
+						...client,
+						createItem: (input) => client.createItem(attach(input)),
+						setServerSignIn: (input) => client.setServerSignIn(attach(input)),
+						setLoginPassword: (input) => client.setLoginPassword(attach(input)),
+					}).catch(() => null);
+					if (card && !message.redirected) tell(tabId, card);
 					return;
 				}
 				tabId = message.tabId;

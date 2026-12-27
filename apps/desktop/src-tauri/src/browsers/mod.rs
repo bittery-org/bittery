@@ -64,15 +64,21 @@ impl ObservationSink for AccessChanges {
         let RuntimeProjection::RuntimeStatus(status) = projection else {
             return;
         };
+        let offline: Vec<_> = status
+            .accounts
+            .iter()
+            .filter_map(|account| Some((account.account_id.clone(), account.offline.clone()?)))
+            .collect();
         let accounts: Vec<_> = status
             .accounts
             .into_iter()
             .map(|account| (account.account_id, account.access, account.unlock_epoch))
             .collect();
         self.0.send_if_modified(|state| {
-            if state.accounts == accounts {
+            if state.accounts == accounts && state.offline == offline {
                 return false;
             }
+            state.offline = offline;
             if state.accounts.iter().any(|(id, access, epoch)| {
                 *access == AccountAccessState::Unlocked
                     && !accounts.contains(&(id.clone(), *access, *epoch))

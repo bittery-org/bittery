@@ -233,3 +233,75 @@ test("Try again starts a fresh handshake when the previous host has not answered
 	link.retry();
 	expect(starts).toBe(2);
 });
+
+test("Desktop contact changes do not replace the connection or cancel a choice", async () => {
+	const host = native();
+	const app = createAppLink(
+		() => host.port,
+		{ read: async () => null, keep: async () => {} },
+		() => {},
+	);
+	app.start();
+	const initial = {
+		type: "state" as const,
+		epoch: "current",
+		approved: true,
+		accounts: [{ accountId: "a", label: "One" }],
+		colors: "system" as const,
+		biometrics: false,
+	};
+	host.send(initial);
+	const connection = app.state;
+	if (!connection) throw new Error("no connection");
+	const result = app.act(
+		connection,
+		page,
+		"a",
+		{ type: "recordActivity" },
+		new AbortController().signal,
+	);
+	const request = host.heard[0];
+	if (request?.type !== "act") throw new Error("no request");
+	host.send({
+		...initial,
+		accounts: [{ accountId: "a", label: "One", offline: { completeAt: null } }],
+	});
+	expect(app.state).toBe(connection);
+	expect(app.state?.accounts[0]?.offline).toEqual({ completeAt: null });
+	host.send({
+		type: "answer",
+		epoch: "current",
+		id: request.id,
+		answer: { type: "noted" },
+	});
+	expect(await result).toEqual({ type: "noted" });
+});
+
+test("adding another Account stays pending when an Account opens and reports a refusal", () => {
+	const host = native();
+	const app = createAppLink(
+		() => host.port,
+		{ read: async () => null, keep: async () => {} },
+		() => {},
+	);
+	app.start();
+	const initial = {
+		type: "state" as const,
+		epoch: "one",
+		approved: true,
+		accounts: [{ accountId: "a", label: "One" }],
+		colors: "system" as const,
+		biometrics: false,
+	};
+	host.send(initial);
+	app.connect();
+	host.send({ ...initial, epoch: "two" });
+	app.connect();
+	expect(host.heard).toEqual([{ type: "connect" }]);
+	host.send({ type: "declined" });
+	expect(app.connecting).toBe("declined");
+	app.connect();
+	host.send({ type: "approved", profile: "same" });
+	host.send({ ...initial, epoch: "three" });
+	expect(app.connecting).toBeUndefined();
+});

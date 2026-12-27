@@ -6,6 +6,7 @@ import type {
 } from "@bittery/client-runtime/protocol";
 import type { State } from "../../src/runtime/app-link";
 import { createPanel } from "../../src/runtime/panel";
+import { until } from "../until";
 
 const state: State = {
 	type: "state",
@@ -210,4 +211,50 @@ test("matching Account labels stay distinct without disclosing a Server URL", as
 	expect(names).toHaveLength(2);
 	expect(names[0]).not.toBe(names[1]);
 	await transport.close();
+});
+
+test("a background refresh does not remove a search hit outside the recent rows", async () => {
+	const { transport, browse } = createPanel(state, async (_, action) => {
+		if (action.type !== "browse") throw new Error("expected browse");
+		return action.query === "shop" ? rows : { ...rows, hits: [], rows: [] };
+	});
+	let latest = "";
+	await transport.observe(
+		"items",
+		JSON.stringify({ type: "items", accountId: "home" }),
+		(value) => {
+			latest = value;
+		},
+	);
+	await transport.request(
+		"search",
+		JSON.stringify({ type: "searchWindow", accountId: "home", query: "shop" }),
+	);
+	expect(latest).toContain("Shop");
+	await browse("home");
+	expect(latest).toContain("Shop");
+	await transport.close();
+});
+
+test("the popup keeps a search and reports Desktop contact changes within the same connection", async () => {
+	const connected = { ...state };
+	const panel = createPanel(connected, async () => rows);
+	const client = createRuntimeClient({ transport: panel.transport });
+	const session = client.session();
+	const stop = session.subscribe(() => {});
+	await until(() => session.getSnapshot().accountId === "home");
+	const offline = { completeAt: "2026-12-27T18:00:00Z" };
+	const changed = {
+		...state,
+		accounts: [{ ...state.accounts[0], accountId: "home", offline }],
+	};
+	expect(panel.refreshContact({ ...changed, epoch: "other" })).toBe(false);
+	expect(session.getSnapshot().offline).toBeNull();
+	expect(panel.refreshContact(changed)).toBe(true);
+	await until(() => session.getSnapshot().offline);
+	expect(session.getSnapshot().offline).toEqual(offline);
+	panel.refreshContact(state);
+	await until(() => !session.getSnapshot().offline);
+	stop();
+	await panel.transport.close();
 });

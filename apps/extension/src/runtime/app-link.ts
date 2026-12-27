@@ -21,7 +21,7 @@ export function createAppLink(
 		read(): Promise<string | null>;
 		keep(token: string): Promise<void>;
 	},
-	changed: () => void,
+	changed: (contactOnly?: boolean) => void,
 ) {
 	let port: Port | undefined;
 	let state: State | undefined;
@@ -29,7 +29,7 @@ export function createAppLink(
 	const pending = new Map<string, Request>();
 	function clear(next?: State) {
 		state = next;
-		if (!next || next.approved) connecting = undefined;
+		if (!next) connecting = undefined;
 		for (const request of pending.values()) request.finish(refused);
 		changed();
 	}
@@ -59,6 +59,7 @@ export function createAppLink(
 					break;
 				}
 				case "approved":
+					connecting = undefined;
 					try {
 						await profile.keep(message.profile);
 					} catch {
@@ -71,6 +72,13 @@ export function createAppLink(
 					changed();
 					break;
 				case "state":
+					if (state && state.epoch === message.epoch) {
+						// Only the offline notice changes within an epoch. Preserve the
+						// connection object to which pending fills and prompts belong.
+						state.accounts = message.accounts;
+						changed(true);
+						break;
+					}
 					clear(message);
 					break;
 				case "answer": {

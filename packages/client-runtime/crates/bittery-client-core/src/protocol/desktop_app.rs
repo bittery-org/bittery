@@ -98,7 +98,7 @@ pub enum BrowserAction {
     ReadServerSignIns,
     SetServerSignIn {
         address: String,
-        item_id: Option<String>,
+        guard: Option<ItemEditGuard>,
     },
     NoteMadePassword {
         password: crate::SecretString,
@@ -157,6 +157,7 @@ pub enum BrowserAction {
     },
 
     SavePlaces {
+        submitted_origin: String,
         user_name: String,
         password: crate::SecretString,
     },
@@ -253,6 +254,7 @@ pub enum BrowserAnswer {
     },
     ActivityRecorded,
 
+    Elsewhere,
     Places {
         places: Vec<SavePlace>,
         known: bool,

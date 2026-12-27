@@ -76,6 +76,41 @@ fn may_write(vault: &VaultProjection) -> bool {
     vault.role != VaultRole::ReadOnly && vault.unconfirmed_key_id.is_none()
 }
 
+/// A name in the address wins only if it identifies one writable Vault. Otherwise
+/// prefer the most recently used private Vault of the preferred Account.
+#[derive(Default)]
+pub(super) struct VaultSuggestions {
+    named: Vec<(AccountId, String)>,
+    own: Option<(AccountId, String)>,
+}
+
+impl VaultSuggestions {
+    pub(super) fn include(
+        &mut self,
+        account: &AccountId,
+        shown: &shown_items::ShownItems,
+        page: Option<&Url>,
+    ) {
+        let place = |vault: &VaultProjection| (account.clone(), vault.vault_id.clone());
+        let writable = || vaults_in_order(&shown.vaults.list).filter(|vault| may_write(vault));
+        self.named.extend(
+            writable()
+                .filter(|vault| page.is_some_and(|page| is_named(page, &vault.name)))
+                .map(place),
+        );
+        let mine = writable().filter(|vault| vault.members.iter().all(|member| member.is_you));
+        let last = mine.min_by_key(|vault| Reverse(shown.last_used.vaults.get(&vault.vault_id)));
+        self.own = self.own.take().or(last.map(place));
+    }
+
+    pub(super) fn preferred(self) -> Option<(AccountId, String)> {
+        match self.named.as_slice() {
+            [only] => Some(only.clone()),
+            _ => self.own,
+        }
+    }
+}
+
 pub(super) struct Found {
     pub(super) login: LoginForPage,
     pub(super) used: Option<u64>,
@@ -380,29 +415,13 @@ impl Runtime {
     ) -> Option<(AccountId, String)> {
         let mut accounts = self.unlocked_accounts();
         accounts.sort_by_key(|id| (Some(id) != preferred, id.as_str().to_owned()));
-        let mut named = Vec::new();
-        let mut own = None;
+        let mut suggestions = VaultSuggestions::default();
         for account_id in accounts {
-            let Some(session) = self.opened(&account_id) else {
-                continue;
-            };
-            let shown = session.shown();
-            let place = |vault: &VaultProjection| (account_id.clone(), vault.vault_id.clone());
-            let writable = || vaults_in_order(&shown.vaults.list).filter(|vault| may_write(vault));
-            named.extend(
-                writable()
-                    .filter(|vault| page.is_some_and(|page| is_named(page, &vault.name)))
-                    .map(place),
-            );
-            let mine = writable().filter(|vault| vault.members.iter().all(|member| member.is_you));
-            let last =
-                mine.min_by_key(|vault| Reverse(shown.last_used.vaults.get(&vault.vault_id)));
-            own = own.or(last.map(place));
+            if let Some(session) = self.opened(&account_id) {
+                suggestions.include(&account_id, &session.shown(), page);
+            }
         }
-        match named.as_slice() {
-            [only] => Some(only.clone()),
-            _ => own,
-        }
+        suggestions.preferred()
     }
 
     pub(super) fn find_logins(&self, address: &str) -> Answer {

@@ -17,7 +17,7 @@ export type FromBrowser =
 	/** The first time, and again each time the server has refused the last answer. */
 	| { type: "asked"; tabId: number; address: string; realm: string }
 	/** The server shows its page. */
-	| { type: "letIn" };
+	| { type: "letIn"; receipt: string; redirected: boolean };
 
 /** `null` leaves it to the browser, which asks in its own way. */
 export type ToBrowser =

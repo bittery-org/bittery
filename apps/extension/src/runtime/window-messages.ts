@@ -17,7 +17,7 @@ export type View =
 	| { type: "missing" }
 	| { type: "connect"; asking?: "asking" | "declined" }
 	| { type: "locked" }
-	| { type: "ready"; epoch: string }
+	| { type: "ready"; epoch: string; asking?: "asking" | "declined" }
 	| { type: "busy" | "failed" | "close" | "changed" };
 export type Screen = { view: View; version: string; colors: State["colors"] };
 export type Choice = { version: string } & (

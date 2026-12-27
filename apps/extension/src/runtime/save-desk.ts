@@ -197,7 +197,7 @@ export function createSaveDesk(
 					tabId,
 					documentId: tab.documentId,
 					url: tab.address,
-					origin: typed.origin,
+					origin: new URL(tab.address).origin,
 				}
 			: undefined;
 		const card = await ask(
@@ -236,7 +236,8 @@ export function createSaveDesk(
 					const tab = await look(tabId);
 					if (
 						!tab ||
-						new URL(tab.address).origin !== typed.origin ||
+						new URL(tab.address).origin !==
+							(typed.shown?.origin ?? typed.origin) ||
 						(typed.shown &&
 							(tab.documentId !== typed.shown.documentId ||
 								tab.address !== typed.shown.url))
@@ -287,7 +288,9 @@ export function createSaveDesk(
 		questionFor: (tabId, origin, documentId) => {
 			const typed = typedIn.get(tabId);
 			if (typed?.shown && typed.shown.documentId !== documentId) return;
-			return origin && typed?.origin && origin !== typed.origin
+			return origin &&
+				typed?.origin &&
+				origin !== (typed.shown?.origin ?? typed.origin)
 				? undefined
 				: typed?.question;
 		},
@@ -415,7 +418,12 @@ async function ask(
 				},
 				byItself: async () => {
 					// Where other people would see it, somebody has to say so.
-					if (!place.isPersonal || place.people !== 1) return null;
+					if (
+						new URL(page).origin !== origin ||
+						!place.isPersonal ||
+						place.people !== 1
+					)
+						return null;
 					const isMade = await wasGenerated(place.accountId, password, origin);
 					if (!isMade) return null;
 					const itemId = await create(client, login, place, true);
