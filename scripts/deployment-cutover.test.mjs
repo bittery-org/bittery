@@ -134,14 +134,20 @@ const interfaces = `1: lo    inet 127.0.0.1/8 scope host lo
 const container = "c".repeat(64);
 const DOCKER = `#!/bin/sh
 echo "$@" >> "$DOCKER_LOG"
+if [ -e "$DOCKER_LOG.failed" ] && [ -n "$PARTIAL" ]; then
+  VOLUMES=fresh_postgres_data
+  NETWORKS=fresh_default
+  if [ "$PARTIAL" = container ]; then CONTAINERS=postgres; fi
+fi
 case "$*" in
-  *"$DOCKER_FAILS_AT"*) exit 1 ;;
+  *"$DOCKER_FAILS_AT"*) touch "$DOCKER_LOG.failed"; exit 1 ;;
   "context inspect"*) echo "$ENDPOINT" ;;
   "container ls --no-trunc "*"label=org.bittery.install=$MARKER"*) echo "$INSTALLED_ID" ;;
   "container ls"*) echo "$CONTAINERS" ;;
   "volume ls"*) echo "$VOLUMES" ;;
   "network ls"*) echo "$NETWORKS" ;;
   "volume create"*) echo "$*" | sed 's/.*org.bittery.install=\\([^ ]*\\).*/\\1/' > "$DOCKER_LOG.label" ;;
+  "volume inspect"*"CreatedAt"*) echo "$VOLUMES $CREATED" ;;
   "volume inspect"*) if [ "$RACED" = yes ]; then echo another; elif [ -n "$MARKER" ]; then echo "$MARKER"; else cat "$DOCKER_LOG.label"; fi ;;
   "run --detach "*) echo "${container}" ;;
   "inspect "*) if [ -e "$DOCKER_LOG.started" ]; then echo "$STATE"; else touch "$DOCKER_LOG.started"; echo 'running starting'; fi ;;
@@ -242,7 +248,7 @@ function install(
 			stderr,
 			bittery: (...args) => spawnSync(join(target, "bittery"), args, options),
 			restoreAt(directory, archive, env) {
-				mkdirSync(directory);
+				mkdirSync(directory, { recursive: true });
 				const unpack = spawnSync("tar", [
 					"-xf",
 					archive,
@@ -422,6 +428,22 @@ test("the documented update retains the volume and the label needed by --check",
 		assert.ok(update.includes('--label "org.bittery.install=$marker"'));
 		assert.ok(update.includes("-v bittery:/data"));
 		assert.ok(update.includes("bash -s -- --check"));
+		const restart = update.split("```bash\n")[2].split("```")[0];
+		const missing = spawnSync(
+			"/bin/bash",
+			[
+				"--noprofile",
+				"--norc",
+				"-c",
+				`
+			docker() { [[ "$1 $2" == "volume inspect" ]] || exit 99; }
+			${restart}
+		`,
+			],
+			{ encoding: "utf8", env: { PATH: "/no-external-programs" } },
+		);
+		assert.match(missing.stderr, /manual|manuell/i);
+		assert.notEqual(missing.status, 99);
 	}
 });
 
@@ -486,6 +508,18 @@ test("a busy HTTPS port can be freed and retried without leaving Docker resource
 			({ stdout }) => assert.match(stdout, /Bittery is running/),
 		);
 	}
+});
+
+test("a failed container creation explains how to keep and reuse the reserved volume", () => {
+	install(
+		explicit,
+		({ docker, stderr }) => {
+			assert.match(docker(), /volume create/);
+			assert.doesNotMatch(docker(), /volume rm|container rm|exec /);
+			assert.match(stderr, /no container.*Update/);
+		},
+		{ failsAt: "run --detach", expectedStatus: 1 },
+	);
 });
 
 test("the installer refuses a remote daemon, existing resources and failed checks", () => {
@@ -590,6 +624,18 @@ test("the installer refuses what is no domain and changes nothing", () => {
 			},
 			{ expectedStatus: 1 },
 		);
+});
+
+test("an exported Compose project cannot silently redirect later maintenance", () => {
+	install(
+		withoutQuestions,
+		({ target, docker, stderr }) => {
+			assert.equal(existsSync(target), false);
+			assert.doesNotMatch(docker(), /pull|create|run |stop|up -d/);
+			assert.match(stderr, /unset COMPOSE_PROJECT_NAME/);
+		},
+		{ env: { COMPOSE_PROJECT_NAME: "another" }, expectedStatus: 1 },
+	);
 });
 
 test("only an explicit domain chooses Compose, also with piped input", () => {
@@ -1011,6 +1057,51 @@ test("a fresh restore refuses a project that resolves to an occupied name", () =
 		}
 	});
 });
+
+for (const partial of ["volume", "container"]) {
+	test(`a fresh restore can retry with a leftover ${partial} from the failed attempt`, () => {
+		install(withoutQuestions, ({ target, bittery, docker, restoreAt }) => {
+			assert.equal(bittery("backup").status, 0);
+			const archive = join(target, newestBackup(target));
+			const here = join(realpathSync(target), "fresh");
+			const fail = restoreAt(here, archive, {
+				DOCKER_FAILS_AT:
+					partial === "volume"
+						? "up -d --wait postgres"
+						: "printenv server DATABASE_URL",
+				PARTIAL: partial,
+				CREATED: "yesterday",
+			});
+			assert.equal(fail.status, 1);
+			assert.match(docker(), /up -d --wait postgres/);
+			assert.equal(existsSync(join(here, ".env")), false);
+			const resources = {
+				VOLUMES: "fresh_postgres_data",
+				NETWORKS: "fresh_default",
+				CREATED: "yesterday",
+				CONTAINERS: partial === "container" ? "postgres" : "",
+			};
+			for (const other of [
+				{ CONTAINERS: "someone-else" },
+				{ CREATED: "today" },
+				{ NETWORKS: "another" },
+			]) {
+				const before = docker().length;
+				assert.equal(
+					restoreAt(here, archive, { ...resources, ...other }).status,
+					1,
+				);
+				assert.doesNotMatch(
+					docker().slice(before),
+					/ pull| stop| run | up | exec /,
+				);
+			}
+			const retried = restoreAt(here, archive, resources);
+			assert.equal(retried.status, 0, retried.stderr);
+			assert.equal(existsSync(join(here, ".bittery-restore")), false);
+		});
+	});
+}
 
 test("a restore stops before anything if a file here would change what comes back", () => {
 	for (const name of OVERRIDES)

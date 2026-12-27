@@ -12,7 +12,6 @@ fail() { log "$1" >&2; exit 1; }
 # Environment settings for another installation must not select a release or a database here.
 unset DOMAIN DATABASE_URL BITTERY_RELEASE INSTALL_DIR JWT_SECRET DB_PASSWORD STORAGE_SECRET DOOR_KEY
 unset BITTERY_DOOR_KEY BITTERY_TLS_SPKI_SHA256 output address
-unset COMPOSE_FILE COMPOSE_ENV_FILES COMPOSE_DISABLE_ENV_FILE COMPOSE_PROJECT_NAME COMPOSE_PROFILES
 DOMAIN=""
 DATABASE_URL=""
 INSTALL_DIR=""
@@ -206,7 +205,7 @@ one_container() {
   id=$(docker run --detach --name bittery --restart unless-stopped --log-driver local \
     --label "org.bittery.install=$marker" \
     --publish "$LAN_IP:3000:3000" --volume bittery:/data --env "BITTERY_HTTPS_URL=https://$LAN_IP:3000" \
-    --pull=never "$image") || fail "Could not start Bittery. Check port 3000 and docker ps -a. The volume was kept. Run the installer with --check --host $LAN_IP to check the container."
+    --pull=never "$image") || fail "Could not start Bittery. Check port 3000 and docker ps -a. Keep the volume. If Docker created no container, use the restart command in the Update guide. Otherwise repeat verification with --check --host $LAN_IP."
   [[ "$id" =~ ^[0-9a-f]{64}$ ]] || fail "Docker returned no container ID."
   log "If interrupted, repeat verification with --check --host $LAN_IP. Docker keeps the container and its data."
   check_pairing "$id" "https://$LAN_IP:3000"
@@ -365,8 +364,14 @@ compose() {
 }
 
 main() {
-  local endpoint
+  local endpoint name
   options "$@"
+  # A later ./bittery command would inherit the same overrides from the caller.
+  if [[ -n "$DOMAIN" ]]; then
+    for name in COMPOSE_PROJECT_NAME COMPOSE_FILE COMPOSE_ENV_FILES COMPOSE_DISABLE_ENV_FILE COMPOSE_PROFILES; do
+      [[ -z "${!name:-}" ]] || fail "Run unset $name before installing and managing this Compose project."
+    done
+  fi
   command -v docker >/dev/null || fail "Install Docker first."
   command -v curl >/dev/null || fail "Install curl first."
   endpoint=$(docker context inspect --format '{{.Endpoints.docker.Host}}') || fail "Could not check the Docker context."

@@ -34,6 +34,8 @@ curl -fsSL https://github.com/bittery-org/bittery/releases/latest/download/insta
 
 Sobald der Server bereit ist, prüft das Skript seinen HTTPS-Schlüssel und zeigt die ganze Adresse und den QR-Code an. Bei umgeleiteter Ausgabe lässt es beides weg. Der Befehl `docker exec bittery bittery address` zeigt beides erneut an, ohne die Netzwerkverbindung zu prüfen.
 
+Hat Docker das Volume angelegt, aber `docker ps -a` zeigt keinen Container namens `bittery`, behalte das Volume. Verwende unter [Aktualisieren](#aktualisieren) den Befehl, der mit `if marker=` beginnt. Überspringe die Schritte zum Stoppen und Entfernen. Verwende das Volume nur, wenn du sicher bist, dass es zu dieser Installation gehört.
+
 Bricht die Einrichtung nach dem Start des Containers ab, kann der Server weiterlaufen. Behalte das Volume. Mit dem folgenden Befehl prüfst du in einem vertrauenswürdigen Terminal erneut, ob der Server bereit ist und sein HTTPS-Schlüssel stimmt. Ergänze bei Bedarf `--host 192.168.1.20` mit deiner ursprünglichen Adresse. Container und Daten bleiben unverändert. Schlägt die Prüfung fehl, prüfe Adresse und Port, bevor du Geräte verbindest.
 
 ```bash
@@ -48,7 +50,7 @@ Der Server spricht HTTPS auf dem einen freigegebenen Port. Ein Browser braucht w
 
 #### Von Hand mit direktem HTTPS starten
 
-Für die manuelle Installation ersetze `192.168.1.20` an beiden Stellen. Statt `latest` kannst du eine genaue Versionsnummer einsetzen. Hast du das Skript verwendet, folge den Schritten unter [Aktualisieren](#aktualisieren).
+Für die manuelle Installation oder ein wiederhergestelltes Volume auf einem neuen Computer ersetze `192.168.1.20` an beiden Stellen. Statt `latest` kannst du eine genaue Versionsnummer einsetzen. Hast du noch das ursprüngliche Volume des Installationsskripts, folge den Schritten unter [Aktualisieren](#aktualisieren).
 
 ```bash
 docker run -d --name bittery --restart unless-stopped --log-driver local \
@@ -246,7 +248,7 @@ docker run --rm -v bittery:/data \
   ghcr.io/bittery-org/bittery:latest restore /data/backup.tar --yes
 ```
 
-Starte Bittery danach mit demselben Befehl wie bisher. Der geheime Teil der Adresse bleibt gleich.
+Starte Bittery mit deinem bisherigen Docker-Befehl. Hast du das Installationsskript verwendet, folge auf dem neuen Computer der Anleitung [Von Hand mit direktem HTTPS starten](#von-hand-mit-direktem-https-starten). Das wiederhergestellte Volume hat keine Installationskennung. Verwende den manuellen Befehl auch für spätere Updates. Der geheime Teil der Adresse bleibt gleich, aber der neue Computer erzeugt einen neuen HTTPS-Schlüssel. Prüfe die Adresse im vertrauenswürdigen Terminal und verbinde deine Geräte erneut.
 
 ## Aktualisieren
 
@@ -260,14 +262,17 @@ docker pull ghcr.io/bittery-org/bittery:latest &&
 Bei einer manuellen Installation wiederhole deinen ursprünglichen Startbefehl. **Hast du das Skript für einen Container verwendet**, führe stattdessen Folgendes in Bash aus. Ersetze `192.168.1.20` an allen drei Stellen durch die bisherige Adresse. Das Volume enthält die Kennung der Installation und den Serverschlüssel. Der neue Container übernimmt beides, damit du die Verbindung erneut prüfen kannst.
 
 ```bash
-marker=$(docker volume inspect --format '{{index .Labels "org.bittery.install"}}' bittery) &&
-  [[ "$marker" =~ ^[0-9a-f]{32}$ ]] &&
+if marker=$(docker volume inspect --format '{{index .Labels "org.bittery.install"}}' bittery) &&
+  [[ "$marker" =~ ^[0-9a-f]{32}$ ]]; then
   docker run -d --name bittery --restart unless-stopped --log-driver local \
     --label "org.bittery.install=$marker" \
     -p 192.168.1.20:3000:3000 -v bittery:/data \
     -e BITTERY_HTTPS_URL=https://192.168.1.20:3000 \
     ghcr.io/bittery-org/bittery:latest &&
   curl -fsSL https://github.com/bittery-org/bittery/releases/latest/download/install.sh | bash -s -- --check --host 192.168.1.20
+else
+  echo 'Keine Installationskennung. Prüfe das Volume. Verwende für ein wiederhergestelltes Volume den manuellen Startbefehl.' >&2
+fi
 ```
 
 Ändert die neue Version die Datenbank, legt Bittery vorher eine Sicherung an, außer bei einer [eigenen Datenbank](#eigene-datenbank-oder-eigener-s3-speicher). Die neuesten drei bleiben in `/data/backups`. Jede ist ein Ordner. Der Name beginnt mit `update-` und nennt beide Versionen, zum Beispiel `update-0.7.0-to-0.8.0-2027-01-31-030000`. Auch deine Dateien sind darin, nur die in deinem eigenen S3-Speicher nicht. Auf den meisten Festplatten belegen sie dabei keinen doppelten Platz. Eine Datei, die du endgültig löschst, bleibt in diesen Sicherungen, bis drei neuere sie abgelöst haben.
@@ -284,7 +289,7 @@ docker run --rm -v bittery:/data ghcr.io/bittery-org/bittery:0.7.0 \
   restore /data/backups/update-0.7.0-to-0.8.0-2027-01-31-030000 --yes
 ```
 
-Starte Bittery danach mit deinem gewohnten Befehl, aber mit `:0.7.0` statt `:latest`.
+Starte Bittery mit dem manuellen Befehl. Hast du noch das ursprüngliche Volume des Installationsskripts, nimm unter [Aktualisieren](#aktualisieren) den Befehl, der mit `if marker=` beginnt. Ersetze `:latest` durch `:0.7.0`.
 
 ## Wenn etwas nicht klappt
 

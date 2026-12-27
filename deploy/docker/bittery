@@ -17,6 +17,7 @@ WORK=""
 # What to say, and maybe to do, when something fails from here on.
 ON_FAILURE=""
 BACKUP=""
+FRESH_RESTORE=""
 APART=()
 COMPOSE=(docker compose)
 
@@ -31,6 +32,7 @@ finish() {
     # Docker would end itself at its first word to somebody who is gone.
     echo "  Stopped before the end. One moment." >&2 2>/dev/null || exec &>/dev/null
     "$ON_FAILURE"
+    if [[ -n "$FRESH_RESTORE" && ! -f .env ]]; then remember_restore; fi
   fi
   [[ -z "$WORK" ]] || rm -rf "$WORK"
   exit "$status"
@@ -441,20 +443,42 @@ restore_database() {
     'exec psql "$url" --no-psqlrc --quiet --set ON_ERROR_STOP=1 --output /dev/null --file -'
 }
 
-# With only the helper and an archive here, no existing project belongs to this
-# directory. Compose normalizes names and also accepts COMPOSE_PROJECT_NAME.
+# A failed first restore can leave a network, volumes or PostgreSQL before
+# installing .env. Record exactly what it left here. A normalized project
+# name alone can refer to an entirely different installation.
+restore_resources() {
+  local name=$1 volumes volume
+  docker container ls --all --no-trunc --quiet --filter "label=com.docker.compose.project=$name" || return 1
+  docker network ls --no-trunc --quiet --filter "name=^${name}_default$" || return 1
+  volumes=$(docker volume ls --quiet --filter "name=^${name}_(postgres_data|storage_data|caddy_data|caddy_config)$") || return 1
+  while IFS= read -r volume; do
+    [[ -z "$volume" ]] || docker volume inspect --format '{{.Name}} {{.CreatedAt}}' "$volume" || return 1
+  done <<< "$volumes"
+}
+
+restore_record() {
+  local resources
+  resources=$(restore_resources "$1" | LC_ALL=C sort | sed '/^$/d') || return 1
+  [[ -z "$resources" ]] || printf '%s\n' "$PWD" "$1" "$resources"
+}
+
+remember_restore() {
+  if restore_record "$FRESH_RESTORE" > "$WORK/left" && [[ -s "$WORK/left" ]] && mv -f "$WORK/left" .bittery-restore; then
+    echo "  Docker resources may remain here. Keep this directory and repeat the restore after fixing the error." >&2
+  fi
+}
+
 check_restore_destination() {
-  local name containers volumes networks
-  name=$(project)
-  containers=$(docker container ls --all --quiet --filter "label=com.docker.compose.project=$name")
-  volumes=$(docker volume ls --quiet --filter "name=^${name}_(postgres_data|storage_data|caddy_data|caddy_config)$")
-  networks=$(docker network ls --quiet --filter "name=^${name}_default$")
-  [[ -z "$containers$volumes$networks" ]] ||
-    fail "Compose project $name already has resources. Restore in the original installation or choose an unused project for this directory."
+  local name=$1
+  restore_record "$name" > "$WORK/before" || fail "Could not check the restore destination."
+  if [[ -s "$WORK/before" ]]; then
+    [[ -f .bittery-restore && ! -L .bittery-restore ]] && cmp -s .bittery-restore "$WORK/before" ||
+      fail "Compose project $name already has resources. Restore in the original installation or choose an unused project for this directory."
+  fi
 }
 
 restore() {
-  local file="${1:-}" answer release name changes here
+  local file="${1:-}" answer release name changes here destination=""
   [[ -f "$file" ]] || fail "Name the backup, for example: ./bittery restore backups/bittery-0.6.0-2027-01-31-120000.tar"
   begin_work
   ON_FAILURE=nothing_is_restored
@@ -486,8 +510,15 @@ afterwards and run: docker compose up -d"
     [[ "$answer" == yes ]] || fail "Stopped."
   fi
   use_prepared_files "$changes"
-  if [[ ! -f .env ]]; then check_restore_destination; fi
+  if [[ ! -f .env ]]; then
+    destination=$(project)
+    check_restore_destination "$destination"
+  fi
   "${COMPOSE[@]}" pull
+  if [[ -n "$destination" ]]; then
+    check_restore_destination "$destination"
+    FRESH_RESTORE="$destination"
+  fi
   ON_FAILURE=nothing_is_restored_and_start
   # What runs now can have other services than the backup.
   [[ ! -f .env ]] || docker compose stop
@@ -512,6 +543,7 @@ afterwards and run: docker compose up -d"
   chmod +x "${WORK}/bittery"
   for name in "${FILES[@]}" .env; do mv -f "${WORK}/${name}" "$name"; done
   [[ -z "$changes" ]] || mv -f "$changes" .
+  if [[ -n "$FRESH_RESTORE" ]]; then rm -f .bittery-restore; fi
   ON_FAILURE=restored_and_start
   docker compose up -d
   docker compose restart caddy

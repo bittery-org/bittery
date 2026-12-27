@@ -134,6 +134,10 @@ mkdir "$place/other"
 cp "$backup" "$place/backup.tar"
 rm -rf "$place/bittery"/{*,.env}
 tar -xf "$place/backup.tar" --strip-components=1 bittery/bittery
+# A failed transaction leaves the new PostgreSQL container here. A retry
+# must recognize its own project even though .env is not installed yet.
+refused ./bittery restore "$damaged" --yes
+[[ ! -f .env ]]
 ./bittery restore "$place/backup.tar" --yes
 same "$(sql "SELECT string_agg(name, ' ') FROM person")" "Lena"
 same "$(files)" "a file of Lena"
