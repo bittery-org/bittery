@@ -21,13 +21,13 @@ const FILES: &str = "files";
 const ABOUT: &str = "about.json";
 /// So many of those that the Server makes by itself stay.
 const AUTOMATIC: usize = 3;
-const AUTOMATIC_PREFIX: &str = "before-";
+const AUTOMATIC_PREFIX: &str = "update-";
 /// The last words of `pg_dump`.
 const END_OF_DUMP: &str = "PostgreSQL database dump complete";
 
 #[derive(Serialize, Deserialize)]
 pub(crate) struct About {
-    /// The release that made the backup.
+    /// The release that worked with the database.
     pub(crate) release: String,
     /// The newest change of the database that is in it.
     database: i64,
@@ -39,7 +39,27 @@ fn newest_migration() -> i64 {
     versions.max().expect("there are migrations")
 }
 
+const THIS_RELEASE: &str = env!("CARGO_PKG_VERSION");
+
 impl DataFolder {
+    fn release(&self) -> PathBuf {
+        self.path().join("release")
+    }
+    /// The release that worked with this folder last. Whoever goes back to a backup needs its image.
+    fn last_release(&self) -> String {
+        let written = fs::read_to_string(self.release()).unwrap_or_default();
+        let is_release = |text: &str| {
+            text.bytes()
+                .all(|sign| sign.is_ascii_alphanumeric() || b".-".contains(&sign))
+        };
+        match written.trim() {
+            release if !release.is_empty() && is_release(release) => release.to_owned(),
+            _ => "older".to_owned(),
+        }
+    }
+    pub(crate) fn note_release(&self) -> io::Result<()> {
+        write_whole(&self.release(), &self.unfinished(), THIS_RELEASE.as_bytes())
+    }
     /// A restore that waits for the next start.
     pub(crate) fn restore(&self) -> PathBuf {
         self.path().join("restore")
@@ -55,7 +75,12 @@ pub(crate) async fn make(folder: &DataFolder) -> Result<PathBuf, Failure> {
     // From here on no file is deleted, so every one that the database names is in the backup.
     let files = File::open(folder.files())?;
     files.lock()?;
-    write(folder, "bittery-", newest_migration(), true).await
+    let about = About {
+        release: THIS_RELEASE.to_owned(),
+        database: newest_migration(),
+        has_files: true,
+    };
+    write(folder, &format!("bittery-{THIS_RELEASE}"), about).await
 }
 
 /// Before a new release changes a database that has something in it. If this fails, nothing is changed.
@@ -79,22 +104,21 @@ pub(crate) async fn make_before_migrations(
         return Ok(());
     };
     info!("A new release changes the database. Making a backup first");
-    let backup = write(folder, AUTOMATIC_PREFIX, *newest, false)
-        .await
-        .map_err(|error| {
-            format!("The backup before the update failed, so the database was not changed. {error}")
-        })?;
+    let about = About {
+        release: folder.last_release(),
+        database: *newest,
+        has_files: false,
+    };
+    let name = format!("{AUTOMATIC_PREFIX}{}-to-{THIS_RELEASE}", about.release);
+    let backup = write(folder, &name, about).await.map_err(|error| {
+        format!("The backup before the update failed, so the database was not changed. {error}")
+    })?;
     info!(backup = %backup.display(), "The backup is there");
     keep_the_newest(folder)?;
     Ok(())
 }
 
-async fn write(
-    folder: &DataFolder,
-    prefix: &str,
-    database: i64,
-    has_files: bool,
-) -> Result<PathBuf, Failure> {
+async fn write(folder: &DataFolder, name: &str, about: About) -> Result<PathBuf, Failure> {
     let parts = folder
         .unfinished()
         .join(format!("backup-{:016x}", rand::random::<u64>()));
@@ -108,18 +132,12 @@ async fn write(
         if !dump.success() {
             return Err("The database could not be read. Does Bittery run?".into());
         }
-        let about = About {
-            release: env!("CARGO_PKG_VERSION").to_owned(),
-            database,
-            has_files,
-        };
         let now = OffsetDateTime::now_utc()
             .format(format_description!(
                 "[year]-[month]-[day]-[hour][minute][second]"
             ))
             .expect("a fixed format");
-        let name = format!("{prefix}{}-{now}.tar", about.release);
-        let target = folder.backups().join(name);
+        let target = folder.backups().join(format!("{name}-{now}.tar"));
         let (folder, parts, to) = (folder.clone(), parts.clone(), target.clone());
         tokio::task::spawn_blocking(move || pack(&folder, &parts, &about, &to)).await??;
         Ok(target)
@@ -228,8 +246,7 @@ fn look_through(parts: &Path) -> Result<About, Failure> {
     if about.database > newest_migration() {
         return Err(format!(
             "This backup is from Bittery {}, which is newer than this one ({}). Update Bittery first.",
-            about.release,
-            env!("CARGO_PKG_VERSION")
+            about.release, THIS_RELEASE
         )
         .into());
     }
@@ -318,7 +335,12 @@ pub(crate) async fn take_over(folder: &DataFolder) -> Result<(), Failure> {
         let secrets = fs::read(parts.join(SECRETS))?;
         write_whole(&folder.secrets(), &folder.unfinished(), &secrets)?;
     }
-    sync_folder(folder.path())?;
+    let about: About = serde_json::from_slice(&fs::read(parts.join(ABOUT))?)?;
+    write_whole(
+        &folder.release(),
+        &folder.unfinished(),
+        about.release.as_bytes(),
+    )?;
     fs::remove_dir_all(&parts)?;
     sync_folder(folder.path())?;
     info!("The backup is restored");

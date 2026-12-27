@@ -134,6 +134,9 @@ impl ServerRuntime {
             backup::make_before_migrations(folder, &pool).await?;
         }
         db::run_migrations(&pool).await?;
+        if let Some(folder) = own_database {
+            folder.note_release()?;
+        }
 
         let object_storage = object_storage_from_config(&config.storage)?;
         let state = AppState::from_pool_with_config(pool.clone(), Arc::clone(&config))

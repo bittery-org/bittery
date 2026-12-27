@@ -88,7 +88,8 @@ pub(crate) async fn sync_events(
         }
     };
 
-    Sse::new(stream).into_response()
+    // nginx would keep the events until it has a whole buffer of them.
+    ([("x-accel-buffering", "no")], Sse::new(stream)).into_response()
 }
 
 /// Also when nobody can say. The client connects again and hears what is true then.

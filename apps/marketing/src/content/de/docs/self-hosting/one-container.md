@@ -1,0 +1,205 @@
+---
+title: Mit einem Container einrichten
+description: Starte Bittery mit einem Befehl auf deinem Heimserver oder NAS, erreiche es von allen Geräten und sichere deine Daten.
+order: 2
+---
+
+In einem Container steckt alles: der Server, die Web-App, die Datenbank und deine Dateien. Alles liegt in einem Volume. Das ist der einfachste Weg für einen Heimserver, ein NAS oder einen Raspberry Pi mit 64-Bit-System. Hast du einen öffentlichen Server mit eigener Domain, holt [Docker Compose](/de/docs/self-hosting/docker-compose) dir auch das Zertifikat für HTTPS.
+
+## Was du brauchst
+
+- Einen Rechner, der an bleibt, mit einem Prozessor von Intel, AMD oder ARM (64 Bit).
+- [Docker](https://docs.docker.com/engine/install/).
+- Eine Adresse mit HTTPS, wenn du die Web-App auf anderen Geräten nutzen willst. [Tailscale](#mit-tailscale) gibt dir eine kostenlos. Oder du nimmst den [Reverse Proxy](#mit-einem-reverse-proxy), den du schon hast.
+
+## Bittery starten
+
+1. **Führe diesen Befehl aus.** Docker lädt das Image und startet es. Bittery legt seine Datenbank und seine geheimen Werte selbst an.
+
+   ```bash
+   docker run -d --name bittery --restart unless-stopped \
+     -p 127.0.0.1:3000:3000 -v bittery:/data \
+     ghcr.io/bittery-org/bittery:latest
+   ```
+
+2. **Lass dir die ganze Adresse zeigen.** Der Teil hinter dem `#` ist geheim. [Nur wer ihn hat](/de/docs/self-hosting/address), kommt zur Anmeldung.
+
+   ```bash
+   docker exec bittery bittery address
+   ```
+
+3. **Gib Bittery eine Adresse mit HTTPS.** Folge einem der nächsten beiden Abschnitte. Willst du Bittery nur auf diesem Rechner ausprobieren, kannst du das überspringen: Öffne die Adresse in Chrome oder Firefox. Safari braucht auch hier HTTPS.
+4. **[Lege dein Konto an](/de/docs/getting-started/create-account).** Das erste Konto erhält die Rolle **Inhaber** und kann den Server verwalten.
+
+> **Wichtig:** Lass `-v bittery:/data` in jedem Befehl stehen. In diesem Volume liegen deine Passwörter. Ohne einen Platz dafür startet Bittery nicht.
+
+## Mit Tailscale
+
+[Tailscale](https://tailscale.com) verbindet deine Geräte in einem privaten Netz. Fremde erreichen deinen Server dann gar nicht. Alle, die Bittery nutzen, brauchen Tailscale auf ihren Geräten. Freigabelinks funktionieren nur innerhalb dieses Netzes.
+
+1. **Installiere Tailscale** auf dem Server und auf deinen Geräten und melde dich an.
+2. **Schalte HTTPS für Bittery ein.** Der Befehl zeigt dir deine Adresse, zum Beispiel `https://nas.tail1234.ts.net`. Zeigt er zuerst einen Link, öffne ihn, erlaube HTTPS und führe den Befehl noch einmal aus.
+
+   ```bash
+   tailscale serve --bg 3000
+   ```
+
+3. **Nenne Bittery seine Adresse.** Ersetze das Beispiel durch deine. Die Daten bleiben im Volume, wenn du den Container entfernst.
+
+   ```bash
+   docker stop bittery && docker rm bittery
+   docker run -d --name bittery --restart unless-stopped \
+     -p 127.0.0.1:3000:3000 -v bittery:/data \
+     -e WEB_APP_URL=https://nas.tail1234.ts.net \
+     -e TRUST_PROXY_MODE=forwarded \
+     ghcr.io/bittery-org/bittery:latest
+   ```
+
+4. **Öffne die ganze Adresse** auf einem deiner Geräte.
+
+   ```bash
+   docker exec bittery bittery address
+   ```
+
+## Mit einem Reverse Proxy
+
+Dein Proxy kümmert sich um HTTPS und leitet alle Anfragen für eine Domain oder Subdomain an Bittery weiter. Regeln für einzelne Pfade brauchst du nicht.
+
+1. **Trage Bittery in deinem Proxy ein.** Bei Caddy genügen diese Zeilen.
+
+   ```text
+   bittery.example.com {
+       reverse_proxy 127.0.0.1:3000
+   }
+   ```
+
+   Bei nginx gehört das in den `server`-Block deiner Domain. Die erste Zeile erlaubt große Anhänge.
+
+   ```text
+   client_max_body_size 200m;
+   location / {
+       proxy_pass http://127.0.0.1:3000;
+       proxy_set_header X-Forwarded-For $remote_addr;
+       proxy_read_timeout 90s;
+   }
+   ```
+
+   Im Nginx Proxy Manager legst du einen **Proxy Host** mit dem Schema `http`, der IP-Adresse deines Servers und dem Port `3000` an. Fordere danach unter **SSL** ein Zertifikat an.
+
+2. **Nenne Bittery seine Adresse.** Setze deine Domain ein.
+
+   ```bash
+   docker stop bittery && docker rm bittery
+   docker run -d --name bittery --restart unless-stopped \
+     -p 127.0.0.1:3000:3000 -v bittery:/data \
+     -e WEB_APP_URL=https://bittery.example.com \
+     -e TRUST_PROXY_MODE=forwarded \
+     ghcr.io/bittery-org/bittery:latest
+   ```
+
+3. **Öffne die ganze Adresse.** `docker exec bittery bittery address` zeigt sie dir.
+
+Läuft dein Proxy auf einem anderen Rechner oder in einem eigenen Container, erreicht er `127.0.0.1` nicht. Verwende dann `-p 3000:3000` und erlaube Port 3000 in deiner Firewall nur für den Proxy. Zwei Container können sich auch ein Docker-Netz teilen. Dann brauchst du kein `-p`, und der Proxy findet Bittery unter `http://bittery:3000`.
+
+> **Wichtig:** Setze `TRUST_PROXY_MODE=forwarded` nur, wenn alle durch den Proxy müssen. Er sagt Bittery dann, wer anfragt, und die [Limits für Anmeldeversuche](/de/docs/self-hosting/configuration#anfragelimits) gelten für jeden Besucher einzeln. Lies auch, worauf es bei einem [eigenen Proxy](/de/docs/self-hosting/address#eigener-proxy) sonst ankommt.
+
+## Weitere Einstellungen
+
+Jede Einstellung hängst du mit `-e` an, zum Beispiel `-e SMTP_HOST=smtp.example.com` für [E-Mails](/de/docs/self-hosting/configuration#e-mail). Alle [Einstellungen des Servers](/de/docs/self-hosting/configuration) funktionieren auch hier. Keine davon ist Pflicht, denn Datenbank, `JWT_SECRET` und `BITTERY_DOOR_KEY` legt Bittery selbst an. Setzt du `DATABASE_URL` oder einen S3-Speicher, verwendet Bittery diese statt des Volumes.
+
+### Ein Ordner statt eines Volumes
+
+Willst du die Daten als normale Dateien sehen, nimm einen Ordner und lass Bittery als dessen Besitzer laufen. `id -u` und `id -g` sind deine eigenen Nummern.
+
+```bash
+mkdir -p ~/bittery
+docker run -d --name bittery --restart unless-stopped \
+  -p 127.0.0.1:3000:3000 -v ~/bittery:/data --user "$(id -u):$(id -g)" \
+  ghcr.io/bittery-org/bittery:latest
+```
+
+Der Ordner muss auf einer Festplatte dieses Rechners liegen. Auf einer Netzwerkfreigabe kann eine Datenbank kaputtgehen.
+
+## Sicherungen
+
+Dieser Befehl schreibt die Datenbank, deine Dateien und die geheimen Werte in eine Datei. Bittery läuft dabei weiter.
+
+```bash
+docker exec bittery bittery backup
+```
+
+Die Ausgabe nennt den Namen der Datei. Kopiere sie aus dem Volume und dann auf einen anderen Rechner oder Datenträger.
+
+```bash
+docker cp bittery:/data/backups/bittery-0.7.0-2027-01-31-030000.tar .
+```
+
+> **Wichtig:** Die Datei enthält die geheimen Werte deines Servers. Verwahre sie so, dass nur du sie lesen kannst. Die Einträge bleiben verschlüsselt. Bewahre auch die Notfall-Kits auf, die zur Sicherung gehören.
+
+Für eine tägliche Sicherung um 3 Uhr öffne `crontab -e` und füge diese Zeile ein. Nach jeder neuen Sicherung löscht sie deine eigenen, die älter als 30 Tage sind.
+
+```text
+0 3 * * * docker exec bittery sh -c "bittery backup && find /data/backups -name 'bittery-*.tar' -mtime +30 -delete"
+```
+
+### Sicherung wiederherstellen
+
+> **Wichtig:** Die Wiederherstellung ersetzt den Stand auf dem Server durch die Sicherung. Alles, was seitdem auf dem Server hinzugekommen ist, geht dort verloren. Sichere den aktuellen Stand vorher, wenn du ihn noch brauchst.
+
+```bash
+docker exec bittery ls /data/backups
+docker exec -it bittery bittery restore /data/backups/bittery-0.7.0-2027-01-31-030000.tar
+```
+
+Bittery fragt vorher nach und ist nach ein paar Sekunden wieder da. Ist die Sicherung beschädigt, ändert sich nichts. Danach fragt jedes Gerät einmal nach dem Master-Passwort. Lies auch, [was sich dabei noch ändert](/de/docs/self-hosting/docker-compose#sicherung-wiederherstellen), etwa für Personen, die du seit der Sicherung entfernt hast.
+
+### Auf einem neuen Rechner
+
+Kopiere die Datei auf den neuen Rechner und stelle sie vor dem ersten Start wieder her. Verwende nur eine eigene, vertrauenswürdige Sicherung.
+
+```bash
+docker run --rm -i -v bittery:/data --entrypoint sh \
+  ghcr.io/bittery-org/bittery:latest -c 'cat > /data/backup.tar' < bittery-0.7.0-2027-01-31-030000.tar
+docker run --rm -v bittery:/data \
+  ghcr.io/bittery-org/bittery:latest restore /data/backup.tar --yes
+```
+
+Starte Bittery danach mit demselben Befehl wie bisher. Der geheime Teil der Adresse bleibt gleich.
+
+## Aktualisieren
+
+Lade das neue Image, entferne den Container und starte ihn mit demselben Befehl und denselben Einstellungen wieder.
+
+```bash
+docker pull ghcr.io/bittery-org/bittery:latest
+docker stop bittery && docker rm bittery
+```
+
+Ändert die neue Version die Datenbank, sichert Bittery sie vorher. Die neuesten drei dieser Dateien bleiben in `/data/backups`. Ihr Name beginnt mit `update-` und nennt beide Versionen, zum Beispiel `update-0.7.0-to-0.8.0-2027-01-31-030000.tar`. Deine Anhänge sind nicht darin, denn ein Update ändert sie nie.
+
+### Wieder mit der alten Version starten
+
+Eine ältere Version kann eine inzwischen geänderte Datenbank nicht lesen. Sie braucht deshalb die Sicherung von vor dem Update. Alles, was danach auf dem Server hinzugekommen ist, geht dort verloren. Verwende in beiden Befehlen die Version, die im Dateinamen zuerst steht.
+
+```bash
+docker exec bittery ls /data/backups
+docker stop bittery && docker rm bittery
+docker run --rm -v bittery:/data ghcr.io/bittery-org/bittery:0.7.0 \
+  restore /data/backups/update-0.7.0-to-0.8.0-2027-01-31-030000.tar --yes
+```
+
+Starte Bittery danach mit deinem gewohnten Befehl, aber mit `:0.7.0` statt `:latest`.
+
+## Wenn etwas nicht klappt
+
+```bash
+docker logs --tail 50 bittery
+```
+
+| Was du siehst | Was hilft |
+|---|---|
+| Der Browser sagt, der Server ist geschlossen | Öffne die ganze Adresse mit dem Teil hinter dem `#`. |
+| Die Seite verlangt HTTPS | Richte [Tailscale](#mit-tailscale) oder einen [Reverse Proxy](#mit-einem-reverse-proxy) ein. |
+| `Bittery may not write into /data` | Lass Bittery als Besitzer [deines Ordners](#ein-ordner-statt-eines-volumes) laufen oder nimm ein Volume. |
+| `Another Bittery already uses /data` | Ein zweiter Container hat dasselbe Volume. Halte einen davon an. |
+| Anhänge lassen sich nicht hochladen | `WEB_APP_URL` muss die Adresse sein, die in deinem Browser steht. Prüfe bei nginx auch `client_max_body_size`. |

@@ -219,10 +219,10 @@ fn the_newest_three_automatic_backups_stay_and_all_others() {
     let start = SystemTime::now() - Duration::from_secs(1000);
     for (age, name) in [
         "bittery-0.6.0-a.tar",
-        "before-0.10.0-b.tar",
-        "before-0.7.0-c.tar",
-        "before-0.8.0-d.tar",
-        "before-0.9.0-e.tar",
+        "update-0.10.0-to-1.0.0-b.tar",
+        "update-0.7.0-to-1.0.0-c.tar",
+        "update-0.8.0-to-1.0.0-d.tar",
+        "update-0.9.0-to-1.0.0-e.tar",
         "notes.txt",
     ]
     .iter()
@@ -241,11 +241,11 @@ fn the_newest_three_automatic_backups_stay_and_all_others() {
     assert_eq!(
         left,
         [
-            "before-0.7.0-c.tar",
-            "before-0.8.0-d.tar",
-            "before-0.9.0-e.tar",
             "bittery-0.6.0-a.tar",
-            "notes.txt"
+            "notes.txt",
+            "update-0.7.0-to-1.0.0-c.tar",
+            "update-0.8.0-to-1.0.0-d.tar",
+            "update-0.9.0-to-1.0.0-e.tar",
         ]
     );
 }

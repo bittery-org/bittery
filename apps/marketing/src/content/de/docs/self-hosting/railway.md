@@ -1,7 +1,7 @@
 ---
 title: Server auf Railway einrichten
 description: Lege die Dienste mit der Railway-Vorlage an, verbinde deine Domain und erstelle das erste Konto.
-order: 2
+order: 4
 ---
 
 Mit der Railway-Vorlage richtest du Bittery in deinem eigenen Projekt ein. Sie startet vier Dienste und legt einen Speicher für Dateien an. Die Web-App und die API haben dieselbe öffentliche HTTPS-Adresse.

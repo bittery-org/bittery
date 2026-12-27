@@ -8,6 +8,7 @@ PostgreSQL 18 itself, as a second process beside it, and keeps everything in one
     /data/files         attachments and pictures
     /data/secrets.env   what the first start has made: JWT_SECRET and BITTERY_DOOR_KEY
     /data/backups       one file for each backup
+    /data/release       the release that worked with it last
 
 - **The Server owns this Postgres.** It makes the database, starts it, waits for it and ends it. If one of the two ends,
   the other one does as well. Nothing reaches it over a network, only over a socket that belongs to the same user.

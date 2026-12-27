@@ -1,7 +1,7 @@
 ---
 title: Who gets in?
 description: Find your full server address, check access, and change the secret part if you need to.
-order: 4
+order: 5
 ---
 
 Someone who knows only your domain can’t reach the sign-in page. They need the full address, including the secret part after the `#`. Here’s an example.
@@ -19,6 +19,7 @@ Send an invitation from **Team**. It includes the full address. If you need it l
 - On your **Emergency Kit**.
 - Under **Settings → Access → Devices → Another device**, where you can also scan a code with your phone.
 - Under **Administration → Who gets in?** if you’re an Owner or Admin.
+- With one container, run `docker exec bittery bittery address`.
 - With Docker Compose, run `./bittery address` in the install directory.
 - On Railway, look for `BITTERY_ADDRESS` under **Server → Variables**.
 
@@ -77,13 +78,17 @@ Change the address if it falls into the wrong hands. Everyone will need to open 
    ./bittery address
    ```
 
+### Change it with one container
+
+Generate 20 characters as in the first step above. Remove the container and start it again with your usual command, plus `-e BITTERY_DOOR_KEY=` and the new characters. Keep this setting from then on.
+
 Existing Emergency Kits still show the old address. The keys on them remain valid.
 
 ## Your proxy
 
 - Pass the `Bittery-Door` header and cookies through unchanged. The proxy must never add the header itself.
 - Keep request headers and cookies out of your logs. The bundled Caddy configuration filters out the secret header and the key in image URLs. Caddy omits cookies by default.
-- With `TRUST_PROXY_MODE=forwarded`, the proxy must overwrite `X-Forwarded-For` on every request. Only the proxy should be able to reach the server directly. See [Rate limits](/docs/self-hosting/configuration#rate-limits).
+- With `TRUST_PROXY_MODE=forwarded`, the proxy must write the visitor’s address into `X-Forwarded-For` on every request. If there are several in it, the last one counts. Only the proxy should be able to reach the server directly. See [Rate limits](/docs/self-hosting/configuration#rate-limits).
 
 You don’t need proxy rules to allow or block individual paths. The server decides which requests to allow. A proxy may interpret the same path differently.
 

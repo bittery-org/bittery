@@ -1,12 +1,14 @@
 ---
 title: Server settings
 description: Find the environment variables for your server, database, email, and file storage.
-order: 5
+order: 6
 ---
 
 The web app connects to the server at the address it loaded from, so it needs no variables of its own. Set most values on the `server` service. Docker Compose reads `.env` and uses `docker-compose.yml` to decide which values each service gets.
 
 ## Required
+
+[One container](/docs/self-hosting/one-container) needs none of these. It makes them itself, and you only add `WEB_APP_URL` to reach Bittery from other devices.
 
 | Variable | What to enter |
 |---|---|

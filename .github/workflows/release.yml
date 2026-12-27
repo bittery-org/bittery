@@ -99,19 +99,107 @@ jobs:
         if: env.PUSH == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: digest-${{ matrix.name }}-${{ runner.arch }}
+          name: digest-bittery-${{ matrix.name }}-${{ runner.arch }}
+          path: digests/*
+          if-no-files-found: error
+
+  # The one container, made of exactly the two images above. Without a tag they are nowhere to be found, and CI has
+  # tried it already.
+  build-container:
+    needs: build-images
+    if: startsWith(github.ref, 'refs/tags/v')
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/bittery
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Download the digests of the server
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: digest-bittery-server-${{ runner.arch }}
+          path: made/server
+
+      - name: Download the digests of the web app
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: digest-bittery-web-${{ runner.arch }}
+          path: made/web
+
+      - name: Name the two images
+        id: made
+        run: |
+          for name in server web; do
+            echo "${name}=${IMAGE}-${name}@sha256:$(ls "made/${name}")" >> "$GITHUB_OUTPUT"
+          done
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          cache-binary: false
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract labels
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.IMAGE }}
+
+      - name: Build and push the image
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: deploy/container/Dockerfile
+          build-args: |
+            SERVER=${{ steps.made.outputs.server }}
+            WEB=${{ steps.made.outputs.web }}
+          labels: ${{ steps.meta.outputs.labels }}
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+
+      - name: Write down which image it is
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          mkdir digests
+          touch "digests/${DIGEST#sha256:}"
+
+      - name: Upload the digest
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: digest-bittery-${{ runner.arch }}
           path: digests/*
           if-no-files-found: error
 
   # Both kinds under one name, so that Docker takes the right one by itself. Only once there is everything else.
   publish-images:
     needs:
-      - build-images
+      - build-container
       - assemble
     if: startsWith(github.ref, 'refs/tags/v')
     strategy:
       matrix:
-        name: [server, web]
+        include:
+          - image: bittery-server
+            digests: digest-bittery-server-*
+          - image: bittery-web
+            digests: digest-bittery-web-*
+          - image: bittery
+            # Not the ones above, whose names go on.
+            digests: digest-bittery-{X64,ARM64}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -119,12 +207,12 @@ jobs:
       id-token: write
       attestations: write
     env:
-      IMAGE: ghcr.io/${{ github.repository_owner }}/bittery-${{ matrix.name }}
+      IMAGE: ghcr.io/${{ github.repository_owner }}/${{ matrix.image }}
     steps:
       - name: Download the digests
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: digest-${{ matrix.name }}-*
+          pattern: ${{ matrix.digests }}
           path: digests
           merge-multiple: true
 

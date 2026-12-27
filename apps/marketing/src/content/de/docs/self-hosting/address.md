@@ -1,7 +1,7 @@
 ---
 title: Wer kommt herein?
 description: Finde die ganze Serveradresse, prüfe den Zugang und ändere den geheimen Teil bei Bedarf.
-order: 4
+order: 5
 ---
 
 Wer nur deine Domain kennt, kommt nicht bis zur Anmeldung. Dazu braucht man die ganze Adresse mit dem geheimen Teil hinter dem `#`. So sieht sie zum Beispiel aus.
@@ -19,6 +19,7 @@ Verschicke eine Einladung über **Team**. Sie enthält die ganze Adresse. Wenn d
 - Auf deinem **Notfall-Kit**.
 - Unter **Einstellungen → Zugang → Geräte → Noch ein Gerät**, auch als Code zum Scannen mit dem Telefon.
 - Als Inhaber oder Admin unter **Verwaltung → Wer kommt herein?**.
+- Mit einem Container mit `docker exec bittery bittery address`.
 - Bei Docker Compose im Installationsordner mit `./bittery address`.
 - Bei Railway unter **Server → Variables** in `BITTERY_ADDRESS`.
 
@@ -77,13 +78,17 @@ Bei Docker Compose kannst du im Installationsordner `./bittery check` ausführen
    ./bittery address
    ```
 
+### Adresse bei einem Container wechseln
+
+Erzeuge 20 Zeichen wie im ersten Schritt oben. Entferne den Container und starte ihn mit deinem gewohnten Befehl neu, ergänzt um `-e BITTERY_DOOR_KEY=` und die neuen Zeichen. Behalte diese Einstellung von da an bei.
+
 Auf vorhandenen Notfall-Kits steht noch die alte Adresse. Die Schlüssel darauf bleiben gültig.
 
 ## Eigener Proxy
 
 - Reiche den Header `Bittery-Door` und die Cookies unverändert weiter. Der Proxy darf den Header nie selbst hinzufügen.
 - Schreibe keine Anfrageheader oder Cookies ins Protokoll. Der mitgelieferte Caddy filtert den geheimen Header und den Schlüssel aus Bildadressen. Cookies lässt Caddy standardmäßig weg.
-- Bei `TRUST_PROXY_MODE=forwarded` muss der Proxy `X-Forwarded-For` bei jeder Anfrage überschreiben. Nur der Proxy darf den Server direkt erreichen. Siehe [Anfragelimits](/de/docs/self-hosting/configuration#anfragelimits).
+- Bei `TRUST_PROXY_MODE=forwarded` muss der Proxy bei jeder Anfrage die Adresse des Besuchers in `X-Forwarded-For` schreiben. Stehen dort mehrere, zählt die letzte. Nur der Proxy darf den Server direkt erreichen. Siehe [Anfragelimits](/de/docs/self-hosting/configuration#anfragelimits).
 
 Du brauchst keine Regeln, die einzelne Pfade öffnen oder sperren. Der Server entscheidet selbst, welche Anfragen er zulässt. Ein Proxy kann denselben Pfad anders verstehen.
 

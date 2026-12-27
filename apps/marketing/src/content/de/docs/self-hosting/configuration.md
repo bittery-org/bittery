@@ -1,12 +1,14 @@
 ---
 title: Server konfigurieren
 description: Finde die Umgebungsvariablen für den Server, die Datenbank, den E-Mail-Versand und den Dateispeicher.
-order: 5
+order: 6
 ---
 
 Die Web-App verbindet sich mit dem Server unter derselben Adresse. Sie braucht keine eigenen Variablen. Die meisten Werte setzt du beim Dienst `server`. Docker Compose liest die Werte aus `.env`. Welche davon an welchen Dienst gehen, steht in `docker-compose.yml`.
 
 ## Pflichtangaben
+
+[Ein Container](/de/docs/self-hosting/one-container) braucht keine davon. Er legt sie selbst an. Nur `WEB_APP_URL` ergänzt du, damit andere Geräte Bittery erreichen.
 
 | Variable | Was du einträgst |
 |---|---|

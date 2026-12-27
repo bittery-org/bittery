@@ -47,8 +47,9 @@ test("nothing is tagged before CI is green, and nothing is published before ever
 	);
 	assert.match(
 		job("release", "publish-images"),
-		/needs:\n\s+- build-images\n\s+- assemble\n\s+if: startsWith\(github\.ref, 'refs\/tags\/v'\)/,
+		/needs:\n\s+- build-container\n\s+- assemble\n\s+if: startsWith\(github\.ref, 'refs\/tags\/v'\)/,
 	);
+	assert.match(job("release", "build-container"), /needs: build-images\n/);
 	assert.match(
 		job("release", "publish-release"),
 		/if: startsWith\(github\.ref, 'refs\/tags\/v'\)\n\s+needs:\n\s+- assemble\n\s+- publish-images\n/,

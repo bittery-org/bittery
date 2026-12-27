@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { collectInlineScriptHashes, renderNginxConfig } from "./csp.js";
+import {
+	collectInlineScriptHashes,
+	renderHeaders,
+	renderNginxConfig,
+} from "./csp.js";
 
 describe("web CSP rendering", () => {
 	test("hashes inline bootstrap scripts", () => {
@@ -30,5 +34,22 @@ describe("web CSP rendering", () => {
 		);
 		expect(rendered).not.toContain("__CSP_SCRIPT_HASHES__");
 		expect(rendered).not.toContain("__CSP_CONNECT_SRC__");
+	});
+
+	test("a Server that serves the web app gets every header of nginx", () => {
+		const read = (name) =>
+			readFileSync(resolve(import.meta.dir, "..", name), "utf8");
+		const config = renderNginxConfig(read("nginx.conf"), ["'sha256-hash'"]);
+		const headers = renderHeaders(config, read("nginx-headers.conf"));
+
+		const names = read("nginx-headers.conf").match(/^add_header \S+/gm);
+		expect(Object.keys(headers)).toHaveLength(names?.length ?? 0);
+		expect(headers["Content-Security-Policy"]).toContain("'sha256-hash'");
+		expect(headers["Content-Security-Policy"]).toContain(
+			"connect-src 'self' https://",
+		);
+		expect(headers["X-Frame-Options"]).toBe("DENY");
+		expect(headers["Cross-Origin-Opener-Policy"]).toBe("same-origin");
+		expect(() => renderHeaders(config, "add_header X-New $other;")).toThrow();
 	});
 });
