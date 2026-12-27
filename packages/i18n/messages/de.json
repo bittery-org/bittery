@@ -1817,6 +1817,7 @@
 	"window_vault_count": "Tresor, {count} Einträge",
 	"window_vault_count_one": "Tresor, 1 Eintrag",
 	"window_lock": "Sperren",
+	"window_sign_in_title": "Melde dich an",
 	"window_stopped": "Bittery antwortet nicht. Schließ das Fenster und öffne es noch einmal.",
 	"window_open_in_bittery": "In Bittery öffnen",
 	"window_fill": "Ausfüllen",

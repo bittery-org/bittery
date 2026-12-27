@@ -1817,6 +1817,7 @@
 	"window_vault_count": "Vault, {count} items",
 	"window_vault_count_one": "Vault, 1 item",
 	"window_lock": "Lock",
+	"window_sign_in_title": "Sign in",
 	"window_stopped": "Bittery does not answer. Close this window and open it again.",
 	"window_open_in_bittery": "Open in Bittery",
 	"window_fill": "Fill in",

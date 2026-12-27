@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import de from "../packages/i18n/messages/de.json" with { type: "json" };
+import en from "../packages/i18n/messages/en.json" with { type: "json" };
 import {
 	appleText,
 	logo,
@@ -10,6 +12,26 @@ import {
 } from "./generate-ios-resources.mjs";
 
 const ui = new URL("../packages/ui/src/", import.meta.url);
+
+test("iOS AutoFill keeps the texts it shares with the browser popup", async () => {
+	const view = await readFile(
+		new URL("../apps/ios/BitteryAutoFill/AutoFillView.swift", import.meta.url),
+		"utf8",
+	);
+	const { strings } = JSON.parse(stringCatalog({ en, de }));
+	for (const [, symbol] of view.matchAll(/\.(window[A-Z]\w*)/g)) {
+		const key = symbol.replace(
+			/[A-Z]/g,
+			(letter) => `_${letter.toLowerCase()}`,
+		);
+		for (const locale of ["en", "de"]) {
+			assert.ok(
+				strings[key]?.localizations[locale].stringUnit.value,
+				`${key} (${locale})`,
+			);
+		}
+	}
+});
 
 test("values keep their names and the order of the English text", () => {
 	const catalog = JSON.parse(
