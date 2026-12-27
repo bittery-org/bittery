@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import settings from "../project.inlang/settings.json";
 
 /**
  * Paraglide's generated `messages.js` is a barrel over one module per message — 5000-odd
@@ -51,3 +52,12 @@ describe("the paraglide entry points", () => {
 		},
 	);
 });
+
+test.each(settings.modules)(
+	"translation plugin %s is available offline",
+	(plugin) => {
+		const file = new URL(plugin, new URL("../", import.meta.url));
+		expect(file.protocol).toBe("file:");
+		expect(statSync(file).isFile()).toBe(true);
+	},
+);
