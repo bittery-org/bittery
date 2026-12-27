@@ -159,11 +159,6 @@ impl Runtime {
             }
             if let Err(error) = self.open_session(alive.clone(), &state, keys) {
                 self.publish_all();
-                // The desktop app has it locked. Somebody is signed in all the same, and it opens together
-                // with the app.
-                if error.code == RuntimeErrorCode::AccessDenied {
-                    return Ok(account_id);
-                }
                 return Err(error);
             }
             account_id
@@ -195,49 +190,6 @@ impl Runtime {
         access.touch();
         drop(access);
         Ok(state)
-    }
-
-    /// Stores a sign-in that somebody else has made, and leaves the Account locked. `None` for one that is
-    /// here already.
-    pub(super) async fn install_locked(
-        &self,
-        mut installation: Installation,
-    ) -> Result<Option<AccountId>, RuntimeError> {
-        let sign_in = self.until_any_lock()?;
-        let _catalog = self.catalog().await;
-        self.ensure_open()?;
-        let catalog = self.installed_accounts().await?;
-        let metadata = &installation.metadata;
-        let who = (&*metadata.normalized_server_url, &*metadata.user_id);
-        let previous = self.installed_before(catalog.as_ref(), who).await?;
-        if let Some((state, before)) = &previous {
-            let access = self.access().account(&state.account_id).state();
-            // Changes that were not sent yet belong to a sign-in with the password.
-            let is_over =
-                access == AccountAccessState::SignedOut && state.waiting().next().is_none();
-            if !is_over || before.pinned_kdf_profile != metadata.pinned_kdf_profile {
-                return Ok(None);
-            }
-            installation.metadata.account_id = state.account_id.clone();
-            installation.quick_unlock.account_id = state.account_id.clone();
-            installation.current_session.account_id = state.account_id.clone();
-        }
-        let metadata = &installation.metadata;
-        let account_id = metadata.account_id.clone();
-        let (_alive, ended) = self.sign_in_to(&sign_in, &account_id)?;
-        ended.gone().await;
-        let _sign_in = self.sign_in_of(&account_id).await?;
-        let installed = self
-            .store_installation(
-                catalog.as_ref(),
-                previous.as_ref().map(|it| &*it.0),
-                &installation,
-                &[],
-            )
-            .await;
-        self.show_installed(installed, metadata)?;
-        self.access().account(&account_id).desktop_app.begin_anew();
-        Ok(Some(account_id))
     }
 
     /// The Account on this Device that the sign-in is for.

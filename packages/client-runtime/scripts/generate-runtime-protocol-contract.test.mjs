@@ -28,6 +28,44 @@ const validateRuntimeOutcome = validatorOf("RuntimeOutcome");
 const validateRuntimeProjection = validatorOf("RuntimeProjection");
 const validateRuntimeRequest = validatorOf("RuntimeRequest");
 
+test("native messaging accepts only scoped browser actions and no key or Session handoff", () => {
+	const validate = validatorOf("ToDesktopApp");
+	const page = {
+		tabId: 4,
+		frameId: 0,
+		documentId: "doc",
+		origin: "https://bank.example",
+	};
+	const action = {
+		type: "fillFields",
+		shownOrigin: page.origin,
+		confirmedFor: null,
+		place: null,
+		guard: { itemId: "login", vaultId: "private", contentId: "current" },
+		wanted: ["password"],
+	};
+	const request = {
+		type: "act",
+		id: "request",
+		accountId: "account",
+		epoch: "connection",
+		page,
+		action,
+	};
+	assert.ok(validate(request));
+	for (const invalid of [
+		{ ...request, epoch: undefined },
+		{ ...request, page: { ...page, documentId: undefined } },
+		{ ...request, page: { ...page, tabId: -1 } },
+		{ ...request, action: { ...action, isForeign: true } },
+		{ ...request, action: { type: "exportVaults" } },
+		{ ...request, action: { type: "http", url: page.origin } },
+		{ type: "requestAccounts" },
+		{ type: "requestUnlockKey" },
+	])
+		assert.equal(validate(invalid), false);
+});
+
 test("generated Operations projections accept only the closed resolutions", () => {
 	const projection = (resolution) => ({
 		type: "operations",

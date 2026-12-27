@@ -25,6 +25,7 @@ import { connectToRuntime, FILL_WINDOW_PORT } from "../runtime/wake";
 
 /** The page below the window, with the Logins that belong to it. */
 export interface PageBelow {
+	documentId?: string;
 	tabId: number;
 	address: string;
 	/** What there are fields for. */
@@ -92,13 +93,24 @@ export function usePageBelow(items: unknown): PageBelow | null {
 			});
 			const { id: tabId, url: address } = tab ?? {};
 			if (!tabId || !address || !/^https?:/.test(address)) return;
+			const frame = await chrome.webNavigation.getFrame({ tabId, frameId: 0 });
+			if (
+				!frame?.documentId ||
+				frame.url !== address ||
+				frame.documentLifecycle !== "active"
+			)
+				return;
 			const found = await runtime.findLogins(address);
 			const { host } = new URL(address);
 			const serverWaits = await waitsForServer(tabId, address);
 			// The page may still load, or show its form later.
 			let before: string | undefined;
 			while (isCurrent) {
-				const answer = await askPage<PageFields>(tabId, LOOK_FOR_FIELDS);
+				const answer = await askPage<PageFields>(
+					tabId,
+					LOOK_FOR_FIELDS,
+					frame.documentId,
+				);
 				const fields = answer ?? {
 					kinds: [],
 					values: {},
@@ -110,6 +122,7 @@ export function usePageBelow(items: unknown): PageBelow | null {
 				if (isCurrent && now !== before)
 					setPage({
 						tabId,
+						documentId: frame.documentId,
 						address,
 						host,
 						found,
@@ -138,9 +151,10 @@ export function openWebsite(address: string): void {
 const askPage = <Answer>(
 	tabId: number,
 	message: string | PointAtFields,
+	documentId?: string,
 ): Promise<Answer | undefined> =>
 	chrome.tabs
-		.sendMessage(tabId, message, { frameId: 0 })
+		.sendMessage(tabId, message, documentId ? { documentId } : { frameId: 0 })
 		.catch(() => undefined);
 
 /** Whether something was filled in. The values never come through here. */
@@ -149,7 +163,11 @@ export async function fillIn(wish: FillWish | MadeWish): Promise<boolean> {
 	return new Promise((resolve) => {
 		port.onMessage.addListener((outcome: ToFillWindow) => {
 			if (outcome === "ready")
-				return void askPage(wish.tabId, "made" in wish ? FILL_NEW : FILL_IN);
+				return void askPage(
+					wish.tabId,
+					"made" in wish ? FILL_NEW : FILL_IN,
+					wish.documentId,
+				);
 			port.disconnect();
 			resolve(outcome === "filled");
 		});
@@ -158,7 +176,7 @@ export async function fillIn(wish: FillWish | MadeWish): Promise<boolean> {
 	});
 }
 
-/** Says one thing to the document of the Runtime, and waits for what it answers. */
+/** Says one thing to the offscreen document, and waits for what it answers. */
 async function askServers(message: FromServerWindow): Promise<ToServerWindow> {
 	const port = await connectToRuntime(SERVER_WINDOW_PORT);
 	try {
@@ -206,9 +224,13 @@ export async function pointAtFields(
 		port.onDisconnect.addListener(() => reject(new Error("Nobody answers.")));
 		port.postMessage({ ...wish, points: true } satisfies FillWish);
 	});
-	const isThere = await askPage<true>(wish.tabId, {
-		type: POINT_AT_FIELDS,
-		values,
-	});
+	const isThere = await askPage<true>(
+		wish.tabId,
+		{
+			type: POINT_AT_FIELDS,
+			values,
+		},
+		wish.documentId,
+	);
 	if (!isThere) throw new Error("The page does not answer.");
 }

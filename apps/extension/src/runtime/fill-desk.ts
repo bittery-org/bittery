@@ -12,7 +12,7 @@ import {
 	type ToFillPage,
 	type ToFillWindow,
 } from "./fill-messages";
-import type { Website } from "./passkey-desk";
+import type { Website } from "./page";
 
 type Port = Pick<
 	chrome.runtime.Port,
@@ -137,7 +137,8 @@ export function createFillDesk(
 			});
 			port.onDisconnect.addListener(forget);
 		},
-		serveWebsite(port, { origin, tabId }) {
+		serveWebsite(port, website) {
+			const { origin, tabId, documentId, url } = website;
 			const wish = open;
 			if (wish?.tabId !== tabId) {
 				// Nobody chose anything for this page, or for one before it.
@@ -158,13 +159,24 @@ export function createFillDesk(
 			}
 			// One choice fills in one page once.
 			open = undefined;
-			if (wish.origin !== origin) {
+			if (
+				wish.origin !== origin ||
+				(wish.documentId !== undefined && wish.documentId !== documentId) ||
+				(wish.url !== undefined && wish.url !== url)
+			) {
 				port.disconnect();
 				return wish.tell("nothing");
 			}
-			port.onDisconnect.addListener(() => wish.tell("nothing"));
+			let used = false;
+			const cancelled = new AbortController();
+			port.onDisconnect.addListener(() => {
+				cancelled.abort();
+				wish.tell("nothing");
+			});
 			port.onMessage.addListener(async (message: FromFillPage) => {
 				if (Object(message).type === "done") return wish.tell("filled");
+				if (used) return port.disconnect();
+				used = true;
 				if ("made" in wish) {
 					const { values }: { values?: unknown } = Object(message);
 					if (Array.isArray(values) && values.includes("newPassword"))
@@ -183,14 +195,19 @@ export function createFillDesk(
 					if (wanted.length === 0) throw new Error("There is no field.");
 					const { accountId, itemId, isForeign } = wish;
 					const address = origin;
-					const { values, hasMore } = await client.fillIn({
-						accountId,
-						itemId,
-						isForeign,
-						address,
-						wanted,
-						place: only ? null : String(tabId),
-					});
+					const { values, hasMore } = await client.fillIn(
+						{
+							accountId,
+							itemId,
+							isForeign,
+							address,
+							wanted,
+							place: only ? null : String(tabId),
+							...(documentId && { website, guard: wish.guard }),
+						},
+						{ signal: cancelled.signal },
+					);
+					if (cancelled.signal.aborted) return;
 					if (values.length === 0) throw new Error("It has nothing for them.");
 					port.postMessage(values satisfies ToFillPage);
 					// The rest of a Login comes by itself, on the pages after this one.

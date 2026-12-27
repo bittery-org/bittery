@@ -245,11 +245,15 @@ async function askFor(
 	fields: readonly Field[],
 	question: (values: WantedValue[]) => FromFillPage,
 ): Promise<boolean> {
+	const address = location.href;
 	const port = await connectToRuntime(FILL_PORT);
 	return new Promise((resolve) => {
 		port.onDisconnect.addListener(() => resolve(false));
 		port.onMessage.addListener((values: ToFillPage) => {
-			const isFilled = fillFields(fields, values);
+			const isFilled =
+				address === location.href &&
+				fields.every(({ input }) => input.isConnected) &&
+				fillFields(fields, values);
 			if (isFilled) port.postMessage({ type: "done" } satisfies FromFillPage);
 			else port.disconnect();
 			resolve(isFilled);

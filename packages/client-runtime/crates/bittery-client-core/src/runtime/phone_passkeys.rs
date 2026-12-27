@@ -176,7 +176,7 @@ impl Runtime {
             client_data,
             is_verified,
         };
-        self.store_new_passkey(account_id, making, new, cancellation)
+        self.store_new_passkey(account_id, making, new, cancellation, None)
             .await
     }
 }

@@ -73,9 +73,11 @@ The address of a server has a secret part behind the `#`, made at the installati
 
 ### Website Icons
 
-The apps show the icon of a website beside a login. They ask your server for it with the name of the website, such as `example.com`, and never with the rest of the address, your user name or who you are. The server fetches the icon from the website, keeps it for everybody and renews it after 30 days. So the server knows which websites its users have logins for. The list does not say whose they are, but whoever runs the server can see in its requests which address asked. The websites themselves only hear from the server.
+Web and Desktop can show the icon of a website beside a login. They ask your server for it with the name of the website, such as `example.com`, and never with the rest of the address, your user name or who you are. The server fetches the icon from the website, keeps it for everybody and renews it after 30 days. So the server knows which websites its users have logins for. The list does not say whose they are, but whoever runs the server can see in its requests which address asked. The websites themselves only hear from the server.
 
 Whoever does not want that turns off "Load icons of websites" in the settings. It counts for one account on one device. The app then asks for no icon on any page and shows a letter instead.
+
+The Extension uses the browser’s [local favicon API](https://developer.chrome.com/docs/extensions/how-to/ui/favicons) for this setting. The popup asks for the origin alone and never sends an icon request to the Server. You can turn icons off separately for each Account in that browser profile.
 
 ### Data Leaks
 
@@ -147,7 +149,6 @@ Each user has a key pair that joins **X25519** and **ML-KEM-768**. Others use it
 
 - The sign-in (SRP-6a) encrypts nothing. Somebody who has the database and such a computer could sign in as you, and would get what is encrypted, but not the keys for it.
 - Whether the connection to your server uses a method of this kind depends on the browser, the system and the proxy.
-- The [connection between the desktop app and the extension](#the-browser-extension) uses P-256 on one and the same computer. Passkeys use what the websites support.
 - X-Wing and its use in HPKE are still drafts, and nobody has audited the libraries for them independently.
 
 The decision, the formats and what speaks against it are in [ADR 0019](docs/adr/0019-vault-keys-for-people-use-x25519-and-ml-kem.md).
@@ -158,7 +159,7 @@ All cryptographic operations are implemented in a single Rust codebase (`package
 
 | Platform | Binding |
 |----------|---------|
-| Web and browser extension | WebAssembly (WASM) |
+| Web | WebAssembly (WASM) |
 | Server | Native Rust |
 | Desktop, Android and iOS | Native Rust |
 
@@ -213,7 +214,7 @@ The client bounds come from `packages/crypto/kdf-policy.json`, which the crypto 
 ### Session Management
 
 - **Session token**: 256 random bits without any content. The server stores the SHA-256 hash and looks it up on every request, so a copy of the database holds no usable token
-- **Session duration**: 24 hours on the web, 7 days in the browser extension, and 30 days in the apps for desktop and phones. An app that is in use renews its session when half of that is over
+- **Session duration**: 24 hours on the web and 30 days in the apps for desktop and phones. An app that is in use renews its session when half of that is over
 - **Device tracking**: Each session records platform, browser, system, device name and IP address. You see your devices in the settings
 - **Revocation**: You can sign out each of your other devices. A new master password or email address ends every session, and a new Secret Key every other one
 
@@ -248,7 +249,7 @@ If you choose suggestions above the keyboard on iOS, the system learns for which
 
 What you copy can be read by every program on the device. A password, a code and any other secret should not stay there, so Bittery clears the clipboard after 30 seconds. A user name or an address stays. How sure that is depends on the app:
 
-- **The desktop app and the extension** clear it themselves, also while their window is closed.
+- **The desktop app** clears it even when its window is closed.
 - **The phone apps** do the same. On iOS the system does it, even if the app is gone.
 - **The web app** can only try. The browser may refuse while you are in another window, and then Bittery tries again when you come back. If you close the page before that, the secret stays until you copy something else.
 
@@ -427,23 +428,16 @@ The app has two halves. The page in its window shows what you see. The process b
 
 ### The Browser Extension
 
-While both run, the extension follows the app: what is locked in one is locked in the other, and whoever unlocks the app has unlocked the extension. "Connect to the browser" in the settings of the app turns this off. Then no browser has an entry for the app and nothing listens.
+Use the [Extension with Desktop](docs/adr/0004-reachable-desktop-app-owns-lock-state.md) on the same computer. Where you cannot install Desktop, open Web over HTTPS with a certificate your browser trusts.
 
-- **What goes over** is which accounts the app has, whether each is open, whether Touch ID would open them now, the look of the app, and, for an account that is open there and signed in to in the extension, its Master Unlock Key. No session token, no password and no Secret Key does, except once at the first start.
-- **The first start** can take the open accounts over from the app. Then the address of the server, the full Secret Key and the token of a new session go over, sealed from one Rust core to the other with a new P-256 key pair on both sides. Your Master Unlock Key is not part of it. The app asks you every time, and "Connect" needs Touch ID or your master password. Nothing proves that the request comes from the extension and not from another program that runs with your rights. When two ask at the same time, neither gets anything and the app tells you. Say no when you did not click "Connect to the desktop app" in the browser yourself: whoever gets a yes has everything that is in the account.
-- **The key is sealed from one Rust core to the other.** Each request has a new P-256 key pair. HKDF-SHA256 over the shared secret and the Secret Key of the account gives the key for AES-256-GCM. The browser, the service worker of the extension and the native messaging host pass on what they cannot open. An answer counts once, for 30 seconds, and is never stored.
-- **A server that asks for a login before it shows its page** (HTTP Basic Auth) gets one only for exactly its host and port. The browser takes that answer only from the service worker of the extension, so this one password passes it, once and without being stored.
-- **A card or an address** goes into a page only after a click, and only what the row names: "Name, Postal code, Phone". A page that wants more gets no more. Neither goes into a page without encryption. A page with fields for them can tell from the height of the list whether you have saved any, and roughly how many. It learns nothing else about them.
-- **The list at a field** follows what you type, and only what you press on the keyboard counts, not what a page writes there. It finds only logins of this website, and without one nothing opens. The page sees that the list is there and how large it is, and nothing that is in it, with one exception: from the list it can tell whether what you type is part of one of your logins of this website, with its title and its vault. After a letter that fits none, only your own Backspace or Delete brings the list back. A page that lets only some of your letters into its field, and begins again and again, can still learn a few letters of a login that way while you write a long text. A login that was saved for another address of the same website says for which one, and Enter in the empty field does not take it. While Bittery is locked, every page sees the same list, so a page can tell whether it is locked.
-- **A click or a key in the list, or in the question whether to save a login,** counts only after you had half a second to see what stands there: uncovered, in its own size and at its own place. The half second begins anew when a page moves the list, when a warning or something else to read appears in it, and with every press that comes too early. So whoever clicks on and on without looking chooses nothing. A key that is held down counts once, and not at all if it was down before. The browser looks only ten times a second whether something covers the list, so it can miss a cover that comes and goes faster. Where the end of a row is cut off, the first click only shows it. A login that was saved for an encrypted address says so before it goes into a page without encryption, and wants a second click.
-- **Whether the list and the question are light or dark** follows from what the page looks like around them, decided once when they open. So the page learns nothing by it. Where that is not clear, the setting of Bittery decides, and that stays in the frame, where the page cannot read it. Both always have a ground of their own, so a page can make neither of them unreadable or see-through.
-- **An address that looks like one of yours**, or another service of the same computer, gets an exclamation mark at the icon of Bittery in the toolbar. No page can see that. The window behind it shows both addresses.
-- **The question whether to save a login** comes only for a password that you typed or pasted, or that the browser or Bittery filled in, and once for each click or Enter. A password that a page writes into its field itself leads to none. It can put another user name beside yours, and then tells from a missing question that you have saved exactly this name with this password. The page sees that a question is there, and it is always equally large. It cannot see whether the login is new or has another password. If Bittery was unlocked only a moment before, the question waits until your vaults are there, so it can come later. That says something about the moment, and nothing about what is saved. Only for a password that Bittery made itself a small note can stand there instead, because a new login with it is saved at once. Without a question it can tell that there was nothing to ask, for example because you have saved exactly this login already.
-- **The keys and the right mouse button** fill in at once only a login for exactly this address, with encryption. Everything else opens the list or the window first.
-- **One-time codes from a QR code:** after your click the extension takes a picture of the visible part of the page and reads it on your computer. The picture is never stored or sent. Only a code for one-time codes counts, and you see which login gets it before it is saved.
-- **The extension keeps its own session.** While the app has the account, the session token of the extension also lies in the browser profile, sealed under the Master Unlock Key. Without unlocking the account it opens nothing. It is deleted when you sign out, when the app no longer has the account and when you turn the connection off.
-- **Who may connect:** the browser starts the native messaging host (`bittery-native-host`) only for the extension of Bittery. The app and the host meet at a socket in a private folder, or at a named pipe that only the person can open, and each checks that the other end is the program that was installed with it.
-- **What this does not stop** is another program that runs with your rights. The extension keeps your full Secret Key in the browser profile, where such a program can read it, and it can start the native messaging host itself. While the app is open and connected to the browser, it can then ask for the Master Unlock Key of your account and get it, without reading the memory of the app or changing its files. With your encrypted copy it can read your vaults. Locking the app or turning the connection off closes this way. The public key in the manifest of the extension only gives it the same id everywhere. It proves nothing about the code that uses this id.
+**Approve only a connection you just requested.** Check the browser and the Accounts shown in Desktop. A fresh browser profile has no access to them. Desktop asks you to confirm with your master password or biometrics. Two simultaneous requests cancel one another. A request expires after a minute or when the connection ends. After a refusal, open Desktop settings before trying again.
+
+- Chrome starts the installed native messaging host for the allowed Extension ID. The host and Desktop verify each other's executable and local user at a private socket or local pipe. The host forwards length-limited messages. Treat both the host and the Extension as trusted code. They see the fields you choose to fill. After you submit a form, Desktop checks the submitted username and password locally to avoid offering to save an existing login. A generated password used to create a Login can be saved automatically in a personal Vault. Otherwise, choose whether to save or change it in the Extension.
+- Desktop creates a random local credential for this profile. Chrome stores it in local Extension storage restricted to trusted contexts. Desktop stores only its SHA-256 digest under each approved Account generation in protected Device storage. An approved profile can request a Desktop unlock prompt. Only Desktop can verify the person and open an Account. The Account menu identifies approved, unlocked Accounts by email. You can grant the same browser access to another Account through that menu. Signing out removes the grant. Disable **Connect to the browser** in Desktop to revoke all profiles.
+- The Extension has no Server transport, Session, Vault database or Sync. Only Desktop decides Server trust. Offline writes go into the same local Replica as Desktop edits. Only the requested values cross the connection for a fill. Desktop computes the current one-time code and performs WebAuthn without exporting a seed or private key.
+- Use the toolbar window, the inline list at a field, or a browser shortcut. A web page cannot approve a browser or request an unlock. Only the popup can request those actions. The inline list requires an identifier for the current tab and list. Chrome identifies the active tab and top-level document. The worker checks them and the address again before delivery. Navigation cancels pending requests. After a successful fill, a multi-page sign-in can request the remaining password or code once in the same tab and origin for up to three minutes. Each step checks the chosen Login again. Crossing an origin requires another fill choice. A redirect within the same site can still show a save prompt for the original site. No password is passed to the destination by that prompt. A new connection or a change to Account access invalidates outstanding requests. A lock in either app locks both. With a tray or menu bar, closing the Desktop window leaves approved Accounts unlocked until auto-lock, explicit Lock or Quit. Other Accounts lock on close.
+- Search runs in Desktop. The Extension holds display rows in memory and requests an individual value for copy or reveal, one Item for details or one Login to edit. It discards the view and unfinished forms when access ends. Its offscreen document clears copied secrets after 30 seconds or on loss of access. Chrome cannot tell whether you have since copied something else, so this may clear a newer clipboard entry.
+- A website can read values you fill into it. Locking cannot recall values already delivered or undo a write already accepted in Desktop. A compromised Extension can lie about where you clicked. The fixed Extension ID alone does not authenticate code. A program running as you may be able to read your browser profile, replace the native host or read process memory. Keep the computer and profile private.
 
 ## Data Storage
 
@@ -451,7 +445,7 @@ While both run, the extension follows the app: what is locked in one is locked i
 
 The browser profile keeps what you need to unlock again and to read your items offline:
 
-- your email address, the server address and your **full Secret Key**. This holds for the web app and the browser extension
+- your email address, the server address and your **full Secret Key**
 - a cookie with the secret part of the address
 - your vaults and items as the server stores them, encrypted, with the wrapped vault keys
 - the session token, until the tab is closed
@@ -460,7 +454,7 @@ It keeps neither your master password nor any copy of the Master Unlock Key, wra
 
 Every app also remembers, on this device only, the last 20 passwords that Bittery made and you took along, and every older one that a login still waits for, so that a password you set on a website is not lost when Bittery locks before you saved it. It shows them for 30 days. They are sealed under the Master Unlock Key, never reach the server, and go when you sign out. One that is older than 30 days is deleted when the next password is made, and stays sealed on the device until then.
 
-What you are writing in the form of an item when Bittery locks is there again after you unlock. In the extension it is also there again after its window has closed. Files that you chose are not. Until then it is only in the memory of the app or the browser, sealed so that it opens with your account alone. It is never written to the disk, and it goes when you save or discard it, sign out, or close the app or the browser.
+Except in the Extension, what you are writing in the form of an item when Bittery locks is there again after you unlock. Files that you chose are not. Until then it is only in the memory of the app or the browser, sealed so that it opens with your account alone. It is never written to the disk, and it goes when you save or discard it, sign out, or close the app or the browser.
 
 Where an app offers biometric unlock through the shared Rust runtime, a wrapped copy of the Master Unlock Key and the key that opens it are stored only while biometric unlock is on for the account. Turning it off, signing out, removing the account and wiping the device delete both.
 
@@ -505,7 +499,7 @@ An entry is deleted after one year. That an account was deleted stays, with its 
 | SRP hash | SHA-256 |
 | Secret Key entropy | 135 bits |
 | Session token | 256 random bits, stored as a SHA-256 hash |
-| Session duration | Web 24 hours, browser extension 7 days, desktop and phones 30 days |
+| Session duration | Web 24 hours, desktop and phones 30 days |
 
 ## Third-Party Audits
 

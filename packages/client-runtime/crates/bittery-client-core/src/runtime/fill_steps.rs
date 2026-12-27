@@ -88,7 +88,7 @@ impl FillSteps {
         has_more
     }
 
-    fn end(&self, place: &str) {
+    pub(super) fn end(&self, place: &str) {
         self.chosen().remove(place);
     }
 }
@@ -112,7 +112,7 @@ impl Runtime {
         let Some(session) = session else {
             return Answer::from(Ok(nothing));
         };
-        let outcome = self.next_values(&session, place, address, user_name, wanted);
+        let outcome = self.next_values(&session, place, address, user_name, wanted, None);
         let outcome = match outcome {
             Ok(Some(filled)) => Ok(filled),
             other => {
@@ -127,13 +127,14 @@ impl Runtime {
     }
 
     /// `None` when it ends here.
-    fn next_values(
+    pub(super) fn next_values(
         &self,
         session: &Session,
         place: &str,
         address: &str,
         user_name: Option<&str>,
         wanted: &[PageValue],
+        selected: Option<&crate::ItemEditGuard>,
     ) -> Result<Option<RuntimeResponse>, RuntimeError> {
         let now = self.moment()?;
         let shown = session.shown();
@@ -146,6 +147,13 @@ impl Runtime {
         let (Some(item), Some(page)) = (item, page(address)) else {
             return Ok(None);
         };
+        // Match the exact choice while holding the same lock used to take the next step.
+        if selected.is_some_and(|guard| {
+            item.edit_guard.as_ref() != Some(guard)
+                || crate::websites::website(&chosen.first) != address
+        }) {
+            return Err(logins::not_here());
+        }
         let PublicItemDraft::Login(login) = &item.data else {
             return Ok(None);
         };

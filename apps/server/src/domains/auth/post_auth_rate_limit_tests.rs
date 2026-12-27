@@ -6,9 +6,8 @@ use time::OffsetDateTime;
 
 use crate::{
     shared::rate_limit::{
-        SCOPE_CHANGE_PASSWORD_USER, SCOPE_DELETE_ACCOUNT_USER, SCOPE_EXTENSION_SESSION_USER,
-        SCOPE_REGENERATE_SECRET_KEY_USER, SCOPE_RENAME_SESSION_ACTOR, SCOPE_REVOKE_SESSION_ACTOR,
-        SCOPE_UPDATE_EMAIL_USER,
+        SCOPE_CHANGE_PASSWORD_USER, SCOPE_DELETE_ACCOUNT_USER, SCOPE_REGENERATE_SECRET_KEY_USER,
+        SCOPE_RENAME_SESSION_ACTOR, SCOPE_REVOKE_SESSION_ACTOR, SCOPE_UPDATE_EMAIL_USER,
     },
     test_support::{authenticated_json_headers, seed_user, with_api_test_app_state, ApiTestApp},
 };
@@ -127,12 +126,6 @@ async fn sensitive_account_operations_have_independent_per_user_limits() {
                     "/api/v1/users/me",
                     Some(json!({ "confirmEmail": "wrong@example.com" })),
                     SCOPE_DELETE_ACCOUNT_USER,
-                ),
-                (
-                    Method::POST,
-                    "/api/v1/sessions/current/extension",
-                    Some(json!({ "clientId": "chrome", "userAgent": "Chrome" })),
-                    SCOPE_EXTENSION_SESSION_USER,
                 ),
             ] {
                 assert_first_allowed_then_limited(&app, method, path, payload, &session_a.token)

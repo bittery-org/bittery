@@ -4,14 +4,13 @@ import {
 	NewAddressNotice,
 	NothingHereYet,
 	OfflineLine,
+	stepsOf,
 	useCopyKeys,
 	useHasNothingYet,
 	useItems,
-	usePlatform,
 	VaultSign,
 } from "@bittery/app/for-extension";
 import type { RuntimeVaultOption } from "@bittery/client-runtime/presentation";
-import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
 import {
 	Avatar,
@@ -43,14 +42,12 @@ import { EnterSign, RowWords, rowLine, rowLook } from "@/look/row";
 import { surface } from "@/look/surface";
 import { AccountMenu } from "./account-menu";
 import { tellApp } from "./app";
-import { attempt } from "./attempt";
 import { Entry } from "./entry";
 import { Foot, Heading } from "./frame";
 import {
 	fillIn,
 	givesTo,
 	hasFieldsFor,
-	openWebsite,
 	type PageBelow,
 	pointAtFields,
 } from "./page";
@@ -75,9 +72,7 @@ export function Home({
 	onAddAccount: () => void;
 }) {
 	const { m } = useI18n();
-	const runtime = useRuntimeClient();
 	const { listedItems, state, vaultById } = useItems();
-	const { serverUrl } = usePlatform();
 	const [query, setQuery] = useState("");
 	const [vaultId, setVaultId] = useState<string>();
 	const [openId, setOpenId] = useState<string | null>();
@@ -126,14 +121,24 @@ export function Home({
 		setChosen(-1);
 	};
 	const wishFor = (
-		{ tabId, address }: PageBelow,
+		{ tabId, address, documentId }: PageBelow,
 		item: Item,
 		isForeign: boolean,
 	) => {
 		const { origin } = new URL(address);
 		const { accountId, id: itemId } = item;
 		const only = givesTo(page, item);
-		return { tabId, origin, accountId, itemId, isForeign, only };
+		return {
+			tabId,
+			origin,
+			accountId,
+			itemId,
+			isForeign,
+			only,
+			documentId,
+			url: address,
+			guard: item.projection.editGuard,
+		};
 	};
 	const fill = async (item: Item, isForeign: boolean): Promise<boolean> => {
 		if (page === null) return false;
@@ -146,7 +151,9 @@ export function Home({
 		if (page === null || item.category !== "login") return;
 		const values = [
 			...(item.username ? (["userName"] as const) : []),
-			...(item.password ? (["password"] as const) : []),
+			...(stepsOf(item).some((it) => it.name === "password")
+				? (["password"] as const)
+				: []),
 		];
 		await pointAtFields(wishFor(page, item, false), values);
 		window.close();
@@ -195,9 +202,6 @@ export function Home({
 	};
 	/** Every open Account of this browser, as in the other apps. */
 	const lock = () => {
-		for (const { accountId, access } of runtime.session().getSnapshot()
-			.accounts)
-			if (access === "unlocked") void attempt(() => runtime.lock(accountId));
 		void tellApp({ type: "lock" });
 	};
 	const vault = vaultId === undefined ? undefined : vaultById.get(vaultId);
@@ -228,7 +232,7 @@ export function Home({
 						<IconSettings />
 						{m.settings()}
 					</MenuItem>
-					<MenuItem onClick={() => openWebsite(serverUrl)}>
+					<MenuItem onClick={() => tellApp({ type: "open" })}>
 						<IconArrowUpRight />
 						{m.window_open_in_bittery()}
 					</MenuItem>
@@ -366,14 +370,13 @@ function VaultDoor({
 	isChosen,
 	onEnter,
 }: {
-	vault: RuntimeVaultOption;
+	vault: RuntimeVaultOption & { itemCount: number };
 	query: string;
 	isChosen: boolean;
 	onEnter: () => void;
 }) {
 	const { m } = useI18n();
-	const { items } = useItems();
-	const count = items.filter((item) => item.vaultId === vault.id).length;
+	const count = vault.itemCount;
 	const row = useRef<HTMLButtonElement>(null);
 	useEffect(() => {
 		if (isChosen) row.current?.scrollIntoView({ block: "nearest" });

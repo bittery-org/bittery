@@ -148,7 +148,7 @@ function hangUp(): void {
 
 async function tell(sent: SentLogin): Promise<void> {
 	const port = openLine();
-	// The document of the Runtime closes it after one login.
+	// The offscreen document closes it after one login.
 	hangUp();
 	(await port).postMessage(sent);
 }
@@ -162,7 +162,7 @@ const hasPasswordField = () =>
 /** The question that stands there, or is on its way. */
 let asking: { host: HTMLElement; frame?: OpenFrame } | undefined;
 
-/** The document of the Runtime says it again and again, for as long as nobody has answered. */
+/** The offscreen document says it again and again, for as long as nobody has answered. */
 async function showQuestion(): Promise<void> {
 	if (asking) {
 		// The page may have opened or closed a dialog since. The question goes to where somebody can reach it.

@@ -2,7 +2,6 @@
 
 import {
 	type Item,
-	ItemSearch,
 	labelOf,
 	latestFirst,
 	readShortForm,
@@ -16,9 +15,11 @@ import {
 import { useI18n } from "@bittery/i18n/react";
 import { Button, cn, fits } from "@bittery/ui";
 import { IconChevronDown, IconPlus } from "@bittery/ui/icons";
-import { type ReactNode, useMemo } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { hostOf } from "@/lib/address";
 import { Surface } from "@/look/surface";
+import type { WindowSearch } from "../runtime/panel";
+import { useWindowTransport, windowRequest } from "./app";
 import { hasFieldsFor, type PageBelow } from "./page";
 import { SimilarPage } from "./warnings";
 
@@ -34,7 +35,11 @@ export type Part =
 	| { kind: "heading"; key: string; children: ReactNode }
 	| { kind: "place"; key: string; children: ReactNode }
 	| { kind: "items"; key: string; items: Item[]; isHere?: boolean }
-	| { kind: "vaults"; key: string; vaults: RuntimeVaultOption[] };
+	| {
+			kind: "vaults";
+			key: string;
+			vaults: (RuntimeVaultOption & { itemCount: number })[];
+	  };
 
 /** Before anybody types: what belongs to the page below, and what was used last. */
 export function useStart(
@@ -228,33 +233,44 @@ export function useStart(
 /** Vaults first: whoever types a customer wants the customer. Inside a Vault only what is in it. */
 export function useFound(query: string, vaultId: string | undefined): Part[] {
 	const { m } = useI18n();
-	const { listedItems, sortedVaults, vaultById } = useItems();
-	const search = useMemo(
-		() =>
-			new ItemSearch(listedItems, {
-				usedAt: ({ lastUsedAt }) => lastUsedAt,
-				vaultName: (item) => vaultById.get(item.vaultId)?.name ?? "",
-			}),
-		[listedItems, vaultById],
-	);
+	const { accountId, listedItems, sortedVaults } = useItems();
+	const transport = useWindowTransport();
+	const [found, setFound] = useState<WindowSearch>();
+	useEffect(() => {
+		if (!accountId) {
+			setFound(undefined);
+			return;
+		}
+		const cancel = new AbortController();
+		windowRequest(
+			transport,
+			{ type: "searchWindow", accountId, query, vaultId },
+			cancel.signal,
+		).then(
+			(result: WindowSearch) => {
+				if (!cancel.signal.aborted) setFound(result);
+			},
+			() => {
+				if (!cancel.signal.aborted) setFound(undefined);
+			},
+		);
+		return () => cancel.abort();
+	}, [accountId, query, vaultId, transport]);
 	const isShort = query.trim().length < 2;
 	const { vaultIds: named } = readShortForm(query, sortedVaults);
 	const vaults =
-		vaultId !== undefined || isShort
+		vaultId !== undefined || isShort || !found
 			? []
 			: sortedVaults
 					.filter(({ id, name }) => named.has(id) || fits(name, query))
-					.slice(0, MOST_VAULTS);
-	const items = useMemo(() => {
-		const { vaultIds, rest } = readShortForm(query, sortedVaults);
-		const hits =
-			vaultId !== undefined
-				? search.find(query, new Set([vaultId]))
-				: vaultIds.size > 0
-					? search.find(rest, vaultIds)
-					: search.find(query);
-		return hits.slice(0, MOST_FOUND).map(({ item }) => item);
-	}, [search, query, vaultId, sortedVaults]);
+					.slice(0, MOST_VAULTS)
+					.map((vault) => ({
+						...vault,
+						itemCount: found.counts[vault.id] ?? 0,
+					}));
+	const items = (found?.hits ?? [])
+		.slice(0, MOST_FOUND)
+		.flatMap((id) => listedItems.find((it) => it.id === id) ?? []);
 	const parts: Part[] = [];
 	if (vaults.length > 0) parts.push({ kind: "vaults", key: "vaults", vaults });
 	if (items.length > 0) parts.push({ kind: "items", key: "found", items });

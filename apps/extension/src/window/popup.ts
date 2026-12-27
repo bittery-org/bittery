@@ -1,3 +1,3 @@
-import { connectWindow, openWindow } from "./open";
+import { openWindow } from "./window";
 
-await openWindow(connectWindow());
+openWindow(chrome.runtime.connect({ name: "popup" }));

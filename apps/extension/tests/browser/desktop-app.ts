@@ -14,7 +14,7 @@ export interface Person {
 	serverUrl: string;
 	email: string;
 	masterPassword: string;
-	secretKey: string;
+	website: string;
 }
 
 /** Where a browser looks for the entry that the app writes. */

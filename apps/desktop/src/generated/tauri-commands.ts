@@ -32,7 +32,7 @@ insecureTransportConfirmed: boolean, method: string, path: string, body: string 
 export type BrowserLink = "on" | "off" | "notInstalled";
 
 /**
- * A browser wants the Accounts of the app. Only one asks at a time.
+ * One browser asks for approval or for verification of a Passkey choice.
  */
 export type BrowserQuestion = { id: string, 
 /**
@@ -42,12 +42,14 @@ browser: string | null,
 /**
  * Two have asked at once, and neither has got anything. A "no" says that somebody has read that.
  */
-twoAsked: boolean, };
+twoAsked: boolean, passkey: BrowserVerification | null, };
 
 /**
  * Why a "yes" did not count.
  */
 export type BrowserRefusal = "over" | "wrongPassword" | "tooManyTries" | "cancelled" | "noFinger" | "failed";
+
+export type BrowserVerification = { accountId: string, origin: string, creating: boolean, };
 
 /**
  * `connect_browsers(isOn)`

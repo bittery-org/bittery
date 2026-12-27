@@ -21,9 +21,12 @@ export default defineManifest({
 	permissions: [
 		"clipboardWrite",
 		"contextMenus",
+		// Read a site's saved picture in the popup, without contacting any Server.
+		"favicon",
 		"nativeMessaging",
 		"offscreen",
-		"unlimitedStorage",
+		"storage",
+		"webNavigation",
 		// For servers that ask for a login before they show a page.
 		"webRequest",
 		"webRequestAuthProvider",
@@ -75,7 +78,7 @@ export default defineManifest({
 	},
 	content_security_policy: {
 		extension_pages:
-			"script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'; form-action 'none'",
+			"script-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'",
 	},
 	web_accessible_resources: [
 		{

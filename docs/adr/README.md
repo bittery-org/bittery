@@ -18,7 +18,7 @@ those rather than restating them.
 - [0001 — All cryptography lives in one Rust core](0001-single-rust-crypto-core-for-every-platform.md)
 - [0002 — Server domain services own their SQL](0002-server-services-own-their-sql.md)
 - [0003 — Every out-of-band secret is stored only as a digest](0003-secret-tokens-are-stored-only-as-digests.md)
-- [0004 — A reachable desktop app decides about locking](0004-reachable-desktop-app-owns-lock-state.md)
+- [0004 — The browser uses Desktop’s open Accounts](0004-reachable-desktop-app-owns-lock-state.md)
 - [0005 — The extension vault session is a pure reducer](0005-vault-session-is-a-pure-reducer-that-imports-nothing.md): superseded by 0014
 - [0006 — Reading the vault session re-evaluates it](0006-reading-the-vault-session-re-evaluates-it.md): superseded by 0014
 - [0007 — The session manager stays as a facade](0007-session-manager-stays-as-a-facade.md): superseded by 0014

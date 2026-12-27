@@ -17,6 +17,7 @@ export type OnlyValue = Exclude<Shortcut, "login" | "newPassword">;
 
 /** From the service worker. The browser names the page, and no website can send this. */
 export interface FromKeys {
+	documentId?: string;
 	shortcut: Shortcut;
 	tabId: number;
 	address: string;

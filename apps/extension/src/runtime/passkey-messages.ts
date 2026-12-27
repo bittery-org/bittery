@@ -1,57 +1,16 @@
 /**
  * What a website asks about passkeys, on its way through the Extension.
  *
- * page script <-> content script (window messages) <-> document of the Runtime (a Port) <-> small window
+ * page script <-> content script (window messages) <-> service worker (a Port) <-> small window
  */
 
 import type {
-	CreatedPasskey,
-	PasskeyAssertion,
-	PasskeyChoice,
-} from "@bittery/client-runtime/client";
-
-/** Bytes are base64url. Where it comes from is not in it: only the browser says that. */
-export type PasskeyQuestion = {
-	challenge: string;
-	rpId: string | null;
-	/** The website demands that the person proves who they are. */
-	mustVerify: boolean;
-} & (
-	| { kind: "use"; allowed: string[] }
-	| {
-			kind: "create";
-			rpName: string;
-			userId: string;
-			userName: string;
-			userDisplayName: string;
-			excluded: string[];
-	  }
-);
-
+	BrowserAnswer,
+	BrowserPasskey,
+} from "@bittery/client-runtime/protocol";
+export type PasskeyQuestion = BrowserPasskey;
 export type PasskeyOutcome =
-	| { type: "used"; assertion: PasskeyAssertion }
-	| { type: "created"; created: CreatedPasskey }
-	/** The website knows a passkey that is here already. */
-	| { type: "exists" }
-	/** The person said no. */
-	| { type: "refused" }
-	/** Bittery has nothing to say, or the person wants another device. The browser asks as always. */
-	| { type: "browser" };
-
-export const PASSKEY_WINDOW_PORT = "bittery:passkey-window";
-
-/** What the small window shows. */
-export interface AskedPasskey {
-	origin: string;
-	question: PasskeyQuestion;
-}
-
-export type ToPasskeyWindow =
-	/** `null` when no website asks. */
-	{ type: "asked"; asked: AskedPasskey | null } | { type: "wrongPassword" };
-
-export type PasskeyDecision =
-	| { type: "choose"; choice: PasskeyChoice; masterPassword: string | null }
+	| Extract<BrowserAnswer, { type: "used" | "created" | "exists" | "refused" }>
 	| { type: "browser" };
 
 /** Both ends of the window messages. Everything on the page can read and send them. */

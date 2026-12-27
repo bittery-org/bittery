@@ -16,14 +16,25 @@ const MENU: Record<Shortcut, string> = {
 	newPassword: "menuNewPassword",
 };
 
-export function listenToShortcuts(wake: () => Promise<void>): void {
+export function listenToShortcuts(
+	wake: () => Promise<void>,
+	connection: () => string | undefined,
+): void {
 	const say = async (shortcut: Shortcut, tab: chrome.tabs.Tab | undefined) => {
 		const { id: tabId, url: address } = tab ?? {};
-		if (tabId === undefined || !/^https?:/.test(address ?? "")) return;
+		if (!tab?.active || tabId === undefined || !/^https?:/.test(address ?? ""))
+			return;
+		// A choice made while disconnected cannot carry over to the next unlock.
+		const epoch = connection();
+		if (!epoch) return chrome.action.openPopup({ windowId: tab.windowId });
+		const frame = await chrome.webNavigation.getFrame({ tabId, frameId: 0 });
+		if (!frame?.documentId || frame.url !== address) return;
 		await wake();
-		const port = chrome.runtime.connect({ name: SHORTCUT_PORT });
+		if (connection() !== epoch) return;
+		const port = chrome.runtime.connect({ name: `${SHORTCUT_PORT}:${epoch}` });
 		port.postMessage({
 			shortcut,
+			documentId: frame.documentId,
 			tabId,
 			address: address ?? "",
 		} satisfies FromKeys);

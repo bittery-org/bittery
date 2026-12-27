@@ -4,7 +4,7 @@ description: Richte Bittery in Chrome, Edge oder Brave ein, um Passwörter direk
 order: 2
 ---
 
-Mit der Erweiterung füllst du Anmeldungen aus und speicherst neue Passwörter direkt auf der Website. Du brauchst ein [Bittery-Konto](/de/docs/getting-started/create-account) und Chrome, Edge oder Brave mit Chromium ab Version 127.
+Mit der Erweiterung füllst du Anmeldungen aus und speicherst neue Passwörter direkt auf der Website. Du brauchst ein [Bittery-Konto](/de/docs/getting-started/create-account), die [Desktop-App](https://github.com/bittery-org/bittery/releases/latest) auf diesem Computer und Chrome, Edge oder Brave mit Chromium ab Version 127.
 
 ## Die Erweiterung installieren
 
@@ -12,57 +12,22 @@ Mit der Erweiterung füllst du Anmeldungen aus und speicherst neue Passwörter d
 2. **Öffne die Erweiterungen des Browsers.** In Chrome erreichst du sie unter `chrome://extensions`. Schalte den **Entwicklermodus** ein und wähle **Entpackte Erweiterung laden**. Öffne den Ordner der Erweiterung.
 3. **Aktualisiere diese Fassung von Hand.** Ersetze bei einer neuen Version die Dateien im Ordner. Klicke dann auf der Seite der Erweiterungen bei Bittery auf den Pfeil zum Neuladen.
 
-## Zum ersten Mal anmelden
+## Diesen Browser verbinden
 
-1. **Hefte Bittery an.** Wähle in der Symbolleiste das Puzzleteil und dann die Pinnnadel neben Bittery. Klicke auf das Bittery-Symbol.
-2. **Melde dich an.** Gib die [ganze Serveradresse](/de/docs/self-hosting/address) mit dem Teil hinter dem `#` ein. Du brauchst deine E-Mail-Adresse, deinen Secret Key und dein Master-Passwort. Den Secret Key findest du auf dem Notfall-Kit.
+1. Öffne die Desktop-App. Melde dich dort mit der [ganzen Adresse des Servers](/de/docs/self-hosting/address) an und entsperre die Konten, die du nutzen möchtest. Auf einem zweiten Computer installierst du die Desktop-App und verbindest sie mit demselben Server. Der Server läuft nur auf dem dafür gewählten Computer.
+2. Hefte Bittery an die Symbolleiste des Browsers. Klicke auf das Symbol und wähle **Mit der Desktop-App verbinden**.
+3. Prüfe den Browser und die Konten im Fenster der Desktop-App. Bestätige mit Biometrie oder deinem Master-Passwort. Lehne Anfragen ab, die du nicht selbst gestellt hast. Öffne nach einer Ablehnung die Einstellungen der Desktop-App, bevor du es erneut versuchst.
 
-Bist du auf demselben Rechner schon in der Desktop-App angemeldet, wähle stattdessen **Mit der Desktop-App verbinden**. Bestätige es dort mit deinem Fingerabdruck oder deinem Master-Passwort. Damit verbindest du alle Konten, die in der Desktop-App offen sind. Solange beide laufen, sperren und entsperren sie sich gemeinsam. Unter **Mit dem Browser verbinden** in den Einstellungen der Desktop-App kannst du die Verbindung ausschalten.
+Du bestätigst jedes Browserprofil einmal. Die Erweiterung fragt dich nie nach der Serveradresse, dem Secret Key oder dem Master-Passwort. Kannst du die Desktop-App nicht installieren, nutze die Web-App über HTTPS mit einem Zertifikat, dem dein Browser vertraut.
 
-> **Wichtig:** Bestätige nur eine Verbindung, die du gerade selbst im Browser angefordert hast. Wer sich verbindet, bekommt Zugriff auf diese Konten.
+## Bittery auf einer Website nutzen
 
-## Anmeldungen ausfüllen
+Klicke in der Symbolleiste auf Bittery oder drücke **Strg+Umschalt+L** (auf dem Mac **⌘⇧L**). Prüfe die angezeigte Adresse und wähle eine passende Anmeldung. Geht die Anmeldung im selben Tab auf derselben Website weiter, kann Bittery bis zu drei Minuten lang das Passwort oder den Einmalcode im nächsten Schritt ausfüllen. Ändert sich der Hostname, das Protokoll oder der Port, wählst du die Anmeldung erneut.
 
-Klicke in das Feld für den Benutzernamen oder das Passwort. Bittery zeigt die Anmeldungen, die zur Website passen. Ein Klick füllt sie aus. Passt keine, öffnet sich nichts. Ist Bittery gesperrt, kannst du es in der Liste entsperren.
+Wenn du dich mit einem neuen Passwort anmeldest, prüfe die Website und wähle einen Tresor für die neue Anmeldung oder die Anmeldung, die du ändern möchtest. In einem geteilten Tresor können auch andere die Anmeldung sehen. Deine Änderungen erscheinen sofort in der Desktop-App, auch offline. Sobald der Server wieder erreichbar ist, werden sie synchronisiert.
 
-- **Tippen zum Suchen.** Hast du mehrere Anmeldungen, tippe im Feld für den Benutzernamen einen Teil des Benutzernamens oder des Titels.
-- **Mit der Tastatur.** Im leeren Feld nimmt die **Eingabetaste** die markierte Anmeldung. Mit der Pfeiltaste nach unten kommst du in die Liste, mit **Escape** schließt du sie.
-- **Eine andere Anmeldung.** Am Ende der Liste führt **Anderer Login** zu allen übrigen.
+Fragt die Website nach einem Passkey, wähle aus, wo du ihn speichern oder welchen du verwenden möchtest. Verlangt die Website eine Bestätigung, gib dein Master-Passwort in der Desktop-App ein. Du kannst auch abbrechen oder ein anderes Gerät wählen.
 
-Eine Anmeldung, die für eine andere Adresse derselben Website gespeichert ist, zeigt diese Adresse. Bittery markiert sie nie, du wählst sie immer selbst.
+## Sperren oder trennen
 
-Auch über das Bittery-Symbol in der Symbolleiste kannst du ausfüllen. Ein **Ausrufezeichen** am Symbol heißt: Es passt keine Anmeldung, aber du hast eine für eine ähnlich aussehende Adresse. Öffne Bittery und vergleiche die beiden Adressen.
-
-Für Karten und Adressen gibt es ebenfalls eine Liste. In jeder Zeile steht, was Bittery einträgt.
-
-Die Erweiterung entschlüsselt das Passwort auf deinem Gerät. Dein Server erfährt nicht, wo du etwas ausfüllst.
-
-### Mit einem Tastenkürzel
-
-Drücke `⌘⇧L` auf dem Mac oder `Ctrl+Shift+L` unter Windows und Linux. Bittery trägt die Anmeldung ein, die du auf dieser Seite zuletzt benutzt hast. Das klappt sofort, wenn sie für genau diese Adresse gespeichert und die Seite verschlüsselt ist. Sonst wählst du aus der Liste. Unter `chrome://extensions/shortcuts` kannst du das Kürzel ändern.
-
-### Mit der rechten Maustaste
-
-Klicke mit der rechten Maustaste in ein Feld und wähle **Bittery**.
-
-- **Login ausfüllen** trägt Benutzername und Passwort ein.
-- **Nur Benutzername**, **Nur Passwort** oder **Nur Code** füllt nur dieses eine Feld.
-- **Starkes Passwort** erzeugt ein neues.
-
-Die letzten vier gehen auch in Textfeldern, die Bittery nicht erkennt.
-
-### Einmalcodes einrichten
-
-Zeigt eine Website einen QR-Code, klicke in das Feld für den ersten Code und wähle **Einmalcode einrichten**. Bittery liest den QR-Code aus dem sichtbaren Teil der Seite und zeigt, welche Anmeldung ihn bekommt. Nach **Einrichten** trägt es den ersten Code ein. Die Seite muss verschlüsselt sein, und du brauchst eine Anmeldung für genau diese Adresse, die noch keine Codes hat.
-
-## Neues Passwort speichern
-
-Wenn du ein Konto anlegst oder dein Passwort änderst, schlägt Bittery ein starkes vor. Nach dem Anmelden mit etwas Neuem fragt es, ob du es speichern möchtest. Klicke auf den Tresor, um einen anderen zu wählen.
-
-Siehst nur du den Tresor, speichert Bittery eine Anmeldung mit einem selbst erzeugten Passwort ohne Frage und sagt dir, wo sie liegt. Um selbst einen Eintrag anzulegen, öffne Bittery in der Symbolleiste und wähle **Neu**.
-
-## Wenn ein Feld leer bleibt
-
-1. **Prüfe, ob Bittery entsperrt ist.** Lade die Website neu, wenn sie bei der Installation schon offen war.
-2. **Öffne die Erweiterung.** Wähle **Felder zeigen**, wenn der Knopf erscheint. Zeige Bittery die Felder auf der Seite.
-3. **Kopiere bei Bedarf die Zugangsdaten** aus dem Eintrag und füge sie selbst ein. Ein kopiertes Passwort löscht Bittery nach 30 Sekunden aus der Zwischenablage.
+Lass die Desktop-App laufen. Sperrst du eine der beiden Apps, sind beide gesperrt. Beendest du die Desktop-App, endet die Verbindung. Schalte die Verbindung zum Browser in den Einstellungen der Desktop-App aus, um alle Freigaben zu löschen. Falls die Erweiterung keine Verbindung findet, öffne die installierte Desktop-App, aktiviere die Verbindung und versuche es erneut. Verwende unter Linux das installierte Paket statt eines AppImage.

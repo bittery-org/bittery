@@ -45,16 +45,71 @@ interface Request {
 	end(): void;
 }
 
-export function answerServers(wake: () => Promise<void>): void {
+const pending = new Map<string, { tabId: number; url: string }>();
+export function challenge(tabId: number, origin: string) {
+	for (const [requestId, here] of pending) {
+		if (here.tabId === tabId && new URL(here.url).origin === origin)
+			return { requestId, ...here };
+	}
+}
+
+// Authentication can succeed before a document exists, or redirect to a new
+// origin. The response permits one follow-up write for the original challenge.
+const accepted = new Map<
+	string,
+	{ requestId: string; epoch: string; tabId: number; origin: string }
+>();
+export function takeResponse(receipt: string, epoch: string) {
+	const response = accepted.get(receipt);
+	accepted.delete(receipt);
+	return response?.epoch === epoch ? response : undefined;
+}
+
+export function answerServers(
+	wake: () => Promise<void>,
+	connection: () => string | undefined,
+): void {
 	const requests = new Map<string, Request>();
 
 	const begin = async (requestId: string): Promise<Request> => {
 		await wake();
 		const port = chrome.runtime.connect({ name: SERVER_PORT });
+		const epoch = connection();
+		let answered = false;
 		// The server shows a page, or sends somebody on to one.
-		const arrived = (it: { requestId: string; statusCode: number }) => {
+		const arrived = (it: {
+			requestId: string;
+			statusCode: number;
+			tabId: number;
+			url: string;
+			redirectUrl?: string;
+		}) => {
 			if (it.requestId !== requestId || it.statusCode === 401) return;
-			port.postMessage({ type: "letIn" } satisfies FromBrowser);
+			const original = pending.get(requestId);
+			if (
+				!answered ||
+				!epoch ||
+				epoch !== connection() ||
+				!original ||
+				original.tabId !== it.tabId ||
+				new URL(original.url).origin !== new URL(it.url).origin ||
+				it.statusCode < 200 ||
+				it.statusCode >= 400
+			)
+				return end();
+			const receipt = crypto.randomUUID();
+			accepted.set(receipt, {
+				requestId,
+				epoch,
+				tabId: it.tabId,
+				origin: new URL(it.url).origin,
+			});
+			setTimeout(() => accepted.delete(receipt), 15000);
+			port.postMessage({
+				type: "letIn",
+				receipt,
+				redirected: !!it.redirectUrl,
+			} satisfies FromBrowser);
 			// The next server on the way is a question of its own.
 			leave();
 			// The document has more to say to the page than this worker has to wait for.
@@ -66,6 +121,7 @@ export function answerServers(wake: () => Promise<void>): void {
 		const { onBeforeRedirect, onResponseStarted, onErrorOccurred } =
 			chrome.webRequest;
 		const leave = () => {
+			if (requests.get(requestId) === request) pending.delete(requestId);
 			onBeforeRedirect.removeListener(arrived);
 			onResponseStarted.removeListener(arrived);
 			onErrorOccurred.removeListener(ended);
@@ -85,6 +141,7 @@ export function answerServers(wake: () => Promise<void>): void {
 			const { answer } = request;
 			request.answer = undefined;
 			const { credentials } = message;
+			answered = !!answer && !!credentials;
 			answer?.(credentials ? { authCredentials: credentials } : {});
 		});
 		port.onDisconnect.addListener(end);
@@ -100,6 +157,7 @@ export function answerServers(wake: () => Promise<void>): void {
 				const { active } = await chrome.tabs.get(tabId);
 				if (!active) return answer?.({});
 				const request = requests.get(requestId) ?? (await begin(requestId));
+				pending.set(requestId, { tabId, url });
 				request.answer = answer;
 				request.port.postMessage({
 					type: "asked",

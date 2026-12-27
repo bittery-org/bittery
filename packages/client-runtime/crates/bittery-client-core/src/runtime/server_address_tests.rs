@@ -323,34 +323,27 @@ async fn a_scanned_key_covers_discovery_sign_in_and_restarts_until_a_new_scan_an
 }
 
 #[tokio::test]
-async fn the_standalone_browser_cannot_take_a_paired_account_or_its_session() {
+async fn the_browser_uses_a_paired_account_without_receiving_its_address_or_opening_a_session() {
     let device = device().await;
     device.server.state().tls_key = Some([0xab; 32]);
     let fragment = format!("{DOOR}?pin={}", "ab".repeat(32));
     device.request(sign_in_with(&fragment)).await.unwrap();
-    assert!(device.runtime.accounts_for_extension().unwrap().is_empty());
-    let extension = TestRuntime::empty(&device.server).await;
-    let RuntimeResponse::AccountsRequested { request } = extension
-        .request(RuntimeRequest::RequestAccounts {
-            asker: "extension".into(),
-            user_agent: "Chrome".into(),
-        })
-        .await
-        .unwrap()
-    else {
-        panic!("no request")
-    };
+    device.server.state().offline = true;
     let calls = device.server.calls();
-    assert!(device
-        .runtime
-        .hand_over_accounts(
-            "extension",
-            &request,
-            &[account()],
-            PersonProof::MasterPassword(PASSWORD.into())
-        )
-        .await
-        .is_err());
+
+    let core = &device.runtime;
+    let proof = PersonProof::MasterPassword(PASSWORD.into());
+    let grant = core.approve_browser(&[account()], proof).await.unwrap();
+    let profile = core.connect_browser(grant).await.unwrap();
+    core.close_desktop_window().await.unwrap();
+    let access = core.browser_access(&profile).await.unwrap();
+    let shown = core.browser_accounts(&access);
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].account_id, account());
+    let wire = serde_json::to_string(&shown).unwrap();
+    assert!(!wire.contains(HOME_SERVER));
+    assert!(!wire.contains(DOOR));
+    assert!(!wire.contains(&"ab".repeat(32)));
     assert_eq!(device.server.calls(), calls);
 }
 

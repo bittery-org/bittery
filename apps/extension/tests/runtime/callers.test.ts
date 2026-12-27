@@ -8,21 +8,29 @@ const own = (page: string) => ({
 	origin: EXTENSION,
 	url: `${EXTENSION}/${page}`,
 });
-const tab = { id: 7 } as chrome.tabs.Tab;
+const tab = { id: 7, active: true } as chrome.tabs.Tab;
 
 test("only the window itself is the window", () => {
-	expect(asks(own("popup.html#/vault"))).toEqual({ kind: "window" });
-	expect(asks({ ...own("popup.html"), tab, frameId: 0 })).toEqual({
-		kind: "window",
-	});
+	expect(asks(own("popup.html"))).toEqual({ kind: "window" });
+	expect(asks(own("popup.html#/vault"))).toBeUndefined();
+	expect(asks({ ...own("popup.html"), tab, frameId: 0 })).toBeUndefined();
 	expect(asks(own("offscreen.html"))).toBeUndefined();
 });
 
 test("a website is known by what the browser says", () => {
 	const url = `https://shop.example/popup.html?${EXTENSION}/popup.html`;
-	const website = { origin: "https://shop.example", url, tab, frameId: 0 };
+	const website = {
+		origin: "https://shop.example",
+		url,
+		tab,
+		frameId: 0,
+		documentId: "doc",
+		documentLifecycle: "active",
+	};
 	expect(asks(website)).toEqual({
 		kind: "website",
+		documentId: "doc",
+		url,
 		origin: "https://shop.example",
 		tabId: 7,
 	});
@@ -52,7 +60,13 @@ test("only the service worker speaks for the browser", () => {
 	expect(asks({ url, tab, frameId: 0 })).toBeUndefined();
 	expect(asks({ url: `${url}?` })).toBeUndefined();
 	const origin = "https://shop.example";
-	const fake = { origin, url: `${origin}/service-worker-loader.js`, tab };
+	const fake = {
+		origin,
+		url: `${origin}/service-worker-loader.js`,
+		tab,
+		documentId: "doc",
+		documentLifecycle: "active",
+	};
 	expect(asks({ ...fake, frameId: 0 })).toMatchObject({ kind: "website" });
 	expect(asks({ url: fake.url })).toBeUndefined();
 });

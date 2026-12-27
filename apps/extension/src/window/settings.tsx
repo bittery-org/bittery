@@ -1,10 +1,7 @@
 import {
-	ColorsChoice,
 	LanguageLine,
-	LockLine,
 	SettingLine,
 	useItems,
-	usePlatform,
 	WebsiteIconsLine,
 } from "@bittery/app/for-extension";
 import { useRuntimeClient } from "@bittery/client-runtime/react";
@@ -13,55 +10,32 @@ import { Button, cn, IconButton } from "@bittery/ui";
 import { IconArrowUpRight, IconCheck, IconX } from "@bittery/ui/icons";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { hostOf } from "@/lib/address";
-import {
-	chooseTheme,
-	readStoredThemePreference,
-	type ThemePreference,
-} from "@/lib/theme";
 import { surface } from "@/look/surface";
-import { useIsInApp } from "./app";
+import { tellApp } from "./app";
 import { attempt } from "./attempt";
 import { Heading, Page } from "./frame";
-import { openWebsite } from "./page";
 
 /** What belongs to this browser. Everything else is in Bittery itself. */
 export function Settings({ onBack }: { onBack: () => void }) {
 	const { m } = useI18n();
-	const { serverUrl } = usePlatform();
-	/** Then it looks like the app and locks with it. */
-	const isInApp = useIsInApp();
-	const [theme, setTheme] = useState(readStoredThemePreference);
-	const choose = (next: ThemePreference) => {
-		setTheme(next);
-		chooseTheme(next);
-	};
 	return (
 		<Page title={m.settings()} onBack={onBack}>
 			{/* There is no room for a name and all its choices in one line. */}
 			<Lines className="[&>li>span:first-child]:font-normal [&>li]:flex-wrap [&>li]:gap-x-3 [&>li]:gap-y-3 [&>li]:min-h-12 [&>li]:py-2 [&>li:has([role=radio]~[role=radio]~[role=radio])>span:first-child]:basis-full">
-				{isInApp ? (
-					<>
-						<SettingLine name={m.window_app_connected()}>
-							<IconCheck className="text-good" />
-							<Below>{m.window_app_connected_text()}</Below>
-						</SettingLine>
-						<SettingLine name={m.lock_by_itself()}>
-							<Below>{m.window_app_lock()}</Below>
-						</SettingLine>
-					</>
-				) : (
-					<>
-						<LockLine noteForNever={m.window_lock_never()} />
-						<ColorsChoice value={theme} onChange={choose} />
-					</>
-				)}
+				<SettingLine name={m.window_app_connected()}>
+					<IconCheck className="text-good" />
+					<Below>{m.window_app_connected_text()}</Below>
+				</SettingLine>
+				<SettingLine name={m.lock_by_itself()}>
+					<Below>{m.window_app_lock()}</Below>
+				</SettingLine>
 				<LanguageLine />
 				<WebsiteIconsLine />
 			</Lines>
 			<OwnWebsites />
 			<Button
 				variant="quiet"
-				onClick={() => openWebsite(`${serverUrl}/settings`)}
+				onClick={() => tellApp({ type: "open" })}
 				className="mx-3.25 my-2.5 self-start"
 			>
 				<IconArrowUpRight />

@@ -45,7 +45,6 @@ pub const SCOPE_CHANGE_PASSWORD_USER: &str = "auth_change_password_user";
 pub const SCOPE_REGENERATE_SECRET_KEY_USER: &str = "auth_regenerate_secret_key_user";
 pub const SCOPE_DELETE_ACCOUNT_USER: &str = "auth_delete_account_user";
 pub const SCOPE_REVOKE_SESSION_ACTOR: &str = "auth_revoke_session_actor";
-pub const SCOPE_EXTENSION_SESSION_USER: &str = "auth_extension_session_user";
 pub const SCOPE_RENAME_SESSION_ACTOR: &str = "auth_rename_session_actor";
 pub const SCOPE_KEY_ROTATION_USER: &str = "key_rotation_user";
 

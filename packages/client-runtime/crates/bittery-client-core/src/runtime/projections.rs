@@ -286,6 +286,7 @@ impl Runtime {
         let status = |state: Arc<AccountState>| {
             let account = access.accounts.get(&state.account_id);
             AccountStatus {
+                unlock_epoch: state.lock_epoch,
                 account_id: state.account_id.clone(),
                 replica_revision: state.revision,
                 access: account.map_or(AccountAccessState::SignedOut, |account| account.state()),
@@ -299,7 +300,6 @@ impl Runtime {
                     u32::try_from(unsent.count()).unwrap_or(u32::MAX)
                 },
                 offline: account.and_then(|account| account.contact.offline(&state)),
-                in_desktop_app: account.and_then(|account| account.desktop_app.access),
                 hides_website_icons: state.hides_website_icons,
             }
         };

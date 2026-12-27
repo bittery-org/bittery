@@ -1,29 +1,180 @@
 /* eslint-disable */
 /* This file is generated. Do not edit. */
 
-/**
- * What the desktop app sends to the browser extension.
- */
 export type FromDesktopApp = ({
-accounts: DesktopAppAccount[]
-/**
- * Set when a finger or a face would open an Account there now.
- */
-biometrics: (BiometricHardware | null)
+type: "ready"
+} | {
+profile: string
+type: "approved"
+} | {
+type: "declined"
+} | {
+accounts: BrowserAccount[]
+approved: boolean
+biometrics: boolean
 colors: AppColors
+epoch: string
 type: "state"
 } | {
-answer: SealedUnlockKey
-type: "unlockKey"
-} | {
-answer: SealedAccounts
-type: "accounts"
-} | {
-requestId: string
-type: "accountsRefused"
+answer: BrowserAnswer
+epoch: string
+id: string
+type: "answer"
 })
-export type BiometricKind = ("touchId" | "faceId" | "windowsHello" | "fingerprint" | "face" | "other")
 export type AppColors = ("light" | "dark" | "system")
+export type BrowserAnswer = ({
+hits: string[]
+logins: LoginsForPage
+rows: BrowserRow[]
+type: "rows"
+vaults: BrowserVault[]
+} | {
+data: PublicItemDraft
+type: "details"
+} | {
+data: EditableLoginItemData
+type: "loginEditor"
+} | {
+matches: boolean
+type: "generated"
+} | {
+type: "noted"
+} | {
+made: NewPassword
+type: "passwordMade"
+} | {
+passwords: MadePassword[]
+type: "madePasswords"
+} | {
+code: string
+type: "itemTotp"
+} | {
+type: "quietWebsites"
+websites: string[]
+} | {
+forms: ShownForm[]
+type: "shownForms"
+} | {
+own: ServerSignIn[]
+type: "serverSignIns"
+} | {
+answer: ServerLogins
+guards: ItemEditGuard[]
+type: "serverLogins"
+} | {
+hasMore: boolean
+type: "filledIn"
+values: FilledValue[]
+} | {
+type: "itemValueRead"
+value: string
+} | {
+suggestions: ItemSuggestions
+type: "itemValuesSuggested"
+} | {
+setup: (TotpSetup | null)
+type: "totpLinkRead"
+} | {
+count: number
+type: "twinsCounted"
+} | {
+itemId: string
+operationId: string
+replicaRevision: string
+type: "accepted"
+} | {
+field: ItemDraftField
+type: "itemDraftRefused"
+} | {
+type: "itemDraftFits"
+} | {
+operationId: string
+rejectionCode: string
+type: "itemEditNotSaved"
+} | {
+type: "activityRecorded"
+} | {
+type: "elsewhere"
+} | {
+known: boolean
+places: SavePlace[]
+type: "places"
+} | {
+choices: BrowserPasskeyChoice[]
+type: "choices"
+} | {
+created: CreatedPasskey
+type: "created"
+} | {
+assertion: PasskeyAssertion
+type: "used"
+} | {
+type: "exists"
+} | {
+type: "refused"
+})
+/**
+ * The two schemes that most cards belong to.
+ */
+export type CardScheme = ("visa" | "mastercard")
+export type ItemCategory = ("login" | "secure-note" | "credit-card" | "identity" | "authenticator")
+/**
+ * The second line of a row: whose Item it is.
+ */
+export type ItemDetail = ({
+type: "text"
+value: string
+} | {
+type: "cardEnd"
+value: string
+} | {
+type: "secureNote"
+})
+export type ItemProjectionStatus = ("pending" | "authoritative" | "failed")
+/**
+ * What a website or a form asks for, in this order.
+ */
+export type ItemStep = (("username" | "password" | "code" | "number" | "expiry" | "cvv" | "note" | "postalAddress") | "address")
+export type VaultColor = ("teal" | "blue" | "green" | "ochre" | "orange" | "red" | "pink" | "gray")
+export type VaultRole = ("owner" | "admin" | "member" | "read-only")
+export type VaultProjectionType = ("personal" | "team")
+/**
+ * The ordinary Item surface. Credential metadata is visible, but signing material is not.
+ */
+export type PublicItemDraft = ({
+category: "login"
+data: PublicLoginItemData
+} | {
+category: "secure-note"
+data: SecureNoteItemData
+} | {
+category: "credit-card"
+data: CreditCardItemData
+} | {
+category: "identity"
+data: IdentityItemData
+} | {
+category: "authenticator"
+data: AuthenticatorItemData
+})
+export type CustomFieldKind = ("text" | "password" | "email" | "url")
+export type PasskeyStatus = ("active" | "suspect")
+export type PasskeyStatusReason = ("manual" | "unknown-credential" | "signing-error" | "other")
+export type TotpAlgorithm = ("SHA1" | "SHA256" | "SHA512")
+export type TotpDigits = (6 | 7 | 8)
+export type WordLanguage = ("en" | "de")
+/**
+ * How good a password is. For one that Bittery made it follows from the recipe.
+ */
+export type NewPasswordStrength = ("weak" | "fair" | "strong")
+/**
+ * What a page has a field for. The first three are in a Login, then come cards and identities.
+ */
+export type PageValue = (("userName" | "password" | "oneTimeCode" | "cardNumber" | "cardName" | "cardCvv" | "name" | "firstName" | "lastName" | "email" | "phone" | "street" | "city" | "state" | "postalCode" | "country" | "dateOfBirth") | "cardExpiry")
+/**
+ * A line in which something stands that cannot be right.
+ */
+export type ItemDraftField = ("title" | "cardNumber" | "expiryDate" | "dateOfBirth" | "totpSecret")
 export type ObservationRequest = ({
 accountId: string
 type: "travelMode"
@@ -293,15 +444,6 @@ type: "biometricEnabled"
 accounts: BiometricAccountUnlock[]
 type: "biometricUnlock"
 } | {
-requests: UnlockKeyRequest[]
-type: "unlockKeysRequested"
-} | {
-request: AccountsRequest
-type: "accountsRequested"
-} | {
-accountIds: string[]
-type: "accountsTaken"
-} | {
 periodMs: string
 type: "masterPasswordReentryPeriod"
 } | {
@@ -557,12 +699,6 @@ export type TeamRole = ("owner" | "admin" | "member")
 export type MyInvitationAction = ("accept" | "decline")
 export type InvitationAdminAction = ("cancel" | "resend")
 export type InvitationStatus = ("pending" | "accepted" | "declined" | "expired")
-export type VaultRole = ("owner" | "admin" | "member" | "read-only")
-export type WordLanguage = ("en" | "de")
-/**
- * How good a password is. For one that Bittery made it follows from the recipe.
- */
-export type NewPasswordStrength = ("weak" | "fair" | "strong")
 export type ShareLinkStatus = ("active" | "expired" | "exhausted" | "revoked")
 export type AuditActionGroup = ("auth" | "team" | "vault" | "item" | "share" | "other")
 export type TeamEventResult = ("success" | "failure")
@@ -591,15 +727,9 @@ data: IdentityItemData
 category: "authenticator"
 data: AuthenticatorItemData
 })
-export type CustomFieldKind = ("text" | "password" | "email" | "url")
-export type PasskeyStatus = ("active" | "suspect")
-export type PasskeyStatusReason = ("manual" | "unknown-credential" | "signing-error" | "other")
-export type TotpAlgorithm = ("SHA1" | "SHA256" | "SHA512")
-export type TotpDigits = (6 | 7 | 8)
-export type VaultColor = ("teal" | "blue" | "green" | "ochre" | "orange" | "red" | "pink" | "gray")
 export type UnconfirmedKeyReason = ("replaced" | "notMadeByYou")
-export type VaultProjectionType = ("personal" | "team")
 export type BiometricFailure = (("unavailable" | "notEnrolled" | "notEnabled" | "passwordRequired" | "cancelled" | "failed" | "lockedOut" | "accountChanged" | "travelUnverified" | "storageUnavailable") | "enrollmentChanged")
+export type BiometricKind = ("touchId" | "faceId" | "windowsHello" | "fingerprint" | "face" | "other")
 /**
  * What is at an address that somebody typed.
  */
@@ -638,10 +768,6 @@ type: "blocked"
  * Closed, bounded failure vocabulary. It deliberately carries no host detail or identity.
  */
 export type TeardownPhase = ("platformStorage" | "replica")
-/**
- * A line in which something stands that cannot be right.
- */
-export type ItemDraftField = ("title" | "cardNumber" | "expiryDate" | "dateOfBirth" | "totpSecret")
 export type OpenedImport = ({
 hash: string
 isShared: boolean
@@ -671,32 +797,6 @@ export type ImportErrorCode = ("unsupported-file-type" | "archive-read-failed" |
 export type ImportBatchAction = ("send" | "follow" | "unclear")
 export type ShareRefusal = (("itemMissing" | "readOnly") | "nothingToShare")
 export type ShareLinkAccessMode = ("anyone" | "email-restricted")
-/**
- * What a page has a field for. The first three are in a Login, then come cards and identities.
- */
-export type PageValue = (("userName" | "password" | "oneTimeCode" | "cardNumber" | "cardName" | "cardCvv" | "name" | "firstName" | "lastName" | "email" | "phone" | "street" | "city" | "state" | "postalCode" | "country" | "dateOfBirth") | "cardExpiry")
-/**
- * The two schemes that most cards belong to.
- */
-export type CardScheme = ("visa" | "mastercard")
-export type ItemCategory = ("login" | "secure-note" | "credit-card" | "identity" | "authenticator")
-/**
- * The second line of a row: whose Item it is.
- */
-export type ItemDetail = ({
-type: "text"
-value: string
-} | {
-type: "cardEnd"
-value: string
-} | {
-type: "secureNote"
-})
-export type ItemProjectionStatus = ("pending" | "authoritative" | "failed")
-/**
- * What a website or a form asks for, in this order.
- */
-export type ItemStep = (("username" | "password" | "code" | "number" | "expiry" | "cvv" | "note" | "postalAddress") | "address")
 /**
  * The form that a draft belongs to.
  */
@@ -773,25 +873,6 @@ name: string
 type: "member"
 } | {
 type: "formerMember"
-})
-/**
- * The ordinary Item surface. Credential metadata is visible, but signing material is not.
- */
-export type PublicItemDraft = ({
-category: "login"
-data: PublicLoginItemData
-} | {
-category: "secure-note"
-data: SecureNoteItemData
-} | {
-category: "credit-card"
-data: CreditCardItemData
-} | {
-category: "identity"
-data: IdentityItemData
-} | {
-category: "authenticator"
-data: AuthenticatorItemData
 })
 export type DuplicateSourceGuard = ({
 itemVersion: number
@@ -1137,24 +1218,6 @@ type: "biometricUnlock"
 accountIds: string[]
 promptMessage: string
 type: "biometricUnlockAccounts"
-} | {
-accounts: (DesktopAppAccount[] | null)
-asker: string
-type: "followDesktopApp"
-} | {
-accountId: string
-asker: string
-type: "requestUnlockKey"
-} | {
-answer: SealedUnlockKey
-type: "unlockWithKey"
-} | {
-asker: string
-type: "requestAccounts"
-userAgent: string
-} | {
-answer: SealedAccounts
-type: "takeAccounts"
 } | {
 periodMs: string
 type: "setMasterPasswordReentryPeriod"
@@ -1662,25 +1725,187 @@ lastName: string
 line: "personName"
 })
 export type ShareExpiration = ("1hour" | "1day" | "7days" | "14days" | "30days")
-/**
- * What the browser extension sends to the desktop app.
- */
 export type ToDesktopApp = ({
+profile: (string | null)
+type: "hello"
+} | {
+type: "connect"
+} | {
+type: "open"
+} | {
 type: "askToUnlock"
 withBiometrics: boolean
 } | {
-request: UnlockKeyRequest
-type: "requestUnlockKey"
-} | {
-request: AccountsRequest
-type: "requestAccounts"
-} | {
-requestId: string
-type: "accountsTaken"
-} | {
 type: "lock"
 } | {
-type: "noteUse"
+id: string
+type: "cancel"
+} | {
+accountId: string
+action: BrowserAction
+epoch: string
+id: string
+page: BrowserPage
+type: "act"
+})
+export type BrowserAction = ({
+category: (ItemCategory | null)
+include: (string | null)
+query: (string | null)
+type: "browse"
+vaultId: (string | null)
+} | {
+guard: ItemEditGuard
+type: "details"
+} | {
+guard: ItemEditGuard
+type: "editLogin"
+} | {
+/**
+ * Only a password generated for this website can be saved without a prompt.
+ */
+automatic: boolean
+data: EditableLoginItemData
+type: "createLogin"
+vaultId: string
+} | {
+data: EditableLoginItemData
+guard: ItemEditGuard
+targetVaultId: (string | null)
+type: "updateLogin"
+} | {
+confirmedFor: (string | null)
+guard: ItemEditGuard
+place: (string | null)
+/**
+ * The origin shown with the choice. Navigation invalidates it even within a domain.
+ */
+shownOrigin: string
+type: "fillFields"
+wanted: PageValue[]
+} | {
+guard: ItemEditGuard
+place: string
+type: "continueFill"
+userName: (string | null)
+wanted: PageValue[]
+} | {
+type: "findServerLogins"
+} | {
+guard: ItemEditGuard
+type: "useServerLogin"
+} | {
+address: string
+type: "findShownForms"
+} | {
+guard: ItemEditGuard
+password: string
+type: "changePassword"
+} | {
+guard: ItemEditGuard
+type: "undoPassword"
+} | {
+password: string
+type: "wasGenerated"
+} | {
+recipe: PasswordRecipe
+type: "makePassword"
+} | {
+type: "readQuietWebsites"
+} | {
+address: string
+isQuiet: boolean
+type: "setQuietWebsite"
+} | {
+type: "readServerSignIns"
+} | {
+address: string
+guard: (ItemEditGuard | null)
+type: "setServerSignIn"
+} | {
+address: (string | null)
+password: string
+type: "noteMadePassword"
+waitsFor: (string | null)
+} | {
+type: "readMadePasswords"
+} | {
+guard: ItemEditGuard
+type: "itemTotp"
+} | {
+guard: ItemEditGuard
+type: "noteItemUsed"
+} | {
+guard: ItemEditGuard
+step: ItemStep
+type: "readItemValue"
+} | {
+link: string
+type: "readTotpLink"
+} | {
+type: "suggestItemValues"
+vaultId: string
+written: (WrittenLine | null)
+} | {
+category: ItemCategory
+title: string
+type: "countTwins"
+vaultId: string
+} | {
+type: "recordActivity"
+} | {
+data: EditableLoginItemData
+guard: ItemEditGuard
+type: "checkItemDraft"
+} | {
+address: string
+form: ShownForm
+type: "noteShownForm"
+} | {
+address: string
+belongs: boolean
+guard: ItemEditGuard
+type: "setLoginAddress"
+} | {
+guard: ItemEditGuard
+type: "trashItem"
+} | {
+guard: ItemEditGuard
+targetVaultId: string
+type: "moveItem"
+} | {
+guard: ItemEditGuard
+link: string
+type: "setLoginCode"
+} | {
+password: string
+submittedOrigin: string
+type: "savePlaces"
+userName: string
+} | {
+question: BrowserPasskey
+type: "passkeys"
+} | {
+choice: BrowserPasskeyChoice
+question: BrowserPasskey
+type: "choosePasskey"
+})
+export type BrowserPasskey = ({
+allowed: string[]
+challenge: string
+kind: "use"
+mustVerify: boolean
+rpId: (string | null)
+} | {
+challenge: string
+excluded: string[]
+kind: "create"
+mustVerify: boolean
+rpId: (string | null)
+rpName: string
+userDisplayName: string
+userId: string
+userName: string
 })
 
 export interface RuntimeProtocolContract {
@@ -1691,35 +1916,422 @@ projection: RuntimeProjection
 request: RuntimeRequest
 to_desktop_app: ToDesktopApp
 }
+export interface BrowserAccount {
+accountId: string
 /**
- * An Account of the desktop app, as the browser extension hears of it (ADR 0004). Every Device has its
- * own `AccountId`, so the Server and the user say which one it is.
+ * To tell otherwise identical choices apart when several Accounts are open.
  */
-export interface DesktopAppAccount {
-isOpen: boolean
-serverUrl: string
-userId: string
-}
-export interface BiometricHardware {
-hasHardware: boolean
-isEnrolled: boolean
-kind: (BiometricKind | null)
+label: (string | null)
+offline?: (OfflineStatus | null)
 }
 /**
- * The answer. It opens once, for the one that asked and only for a short time.
+ * The person sees what was complete at some time. A change after that may be missing.
  */
-export interface SealedUnlockKey {
+export interface OfflineStatus {
+/**
+ * `None` when this Device never had everything.
+ */
+completeAt: (string | null)
+}
+/**
+ * The logins for a page. When none fits, `similar` says whether its address looks like a saved one.
+ */
+export interface LoginsForPage {
+/**
+ * A phone named a page at home without its port, so nobody knows which service is open there. Then
+ * nothing fits, and nothing may be offered beforehand. Every choice needs `is_foreign`, and no Login
+ * can keep the address.
+ */
+isPortOpen?: boolean
+/**
+ * Only those for exactly this address, or if there is none, those of the same domain. The one that
+ * was used last comes first.
+ */
+logins: LoginForPage[]
+/**
+ * When none fits: those at the same host in a network at home, each with its own port. They need a
+ * question that shows the address.
+ */
+sameHost?: LoginForPage[]
+similar?: (SimilarLogin | null)
+}
+/**
+ * A Login in the list for a page. It carries no secret.
+ */
+export interface LoginForPage {
+accountId: string
+/**
+ * The saved address that was compared with the page.
+ */
+address: string
+/**
+ * Whether the person may add an address to it.
+ */
+canAddAddress: boolean
+isExact: boolean
+itemId: string
+/**
+ * It was saved with https and the page has no encryption. Nothing may be chosen beforehand.
+ */
+losesEncryption: boolean
+/**
+ * How many other people see the Login, and so every address that is added to it.
+ */
+otherPeople: number
+title: string
+userName: string
+vaultId: string
+vaultName: string
+}
+export interface SimilarLogin {
+/**
+ * Perhaps the page is a fake. Otherwise it only has the same name somewhere else.
+ */
+isSuspicious: boolean
+login: LoginForPage
+}
+export interface BrowserRow {
+address: (string | null)
+guard: ItemEditGuard
+item: ListedItem
+usedAt: (string | null)
+username: (string | null)
+}
+/**
+ * What a form showed when it was opened. An edit builds on this and on nothing else.
+ *
+ * The number of a version is not enough: two people can both have a version 2. So this names the
+ * content itself, which is also the same when the Vault gets a new key or somebody marks the Item.
+ */
+export interface ItemEditGuard {
+contentId: string
+itemId: string
+vaultId: string
+}
+export interface ListedItem {
+/**
+ * The scheme of a card, for its picture.
+ */
+card?: (CardScheme | null)
+category: ItemCategory
+deletedAt?: (string | null)
+detail?: (ItemDetail | null)
+favorite: boolean
+itemId: string
+status: ItemProjectionStatus
+/**
+ * What can be copied from it. The values stay here until somebody asks for one.
+ */
+steps: ItemStep[]
+title: string
+vaultId: string
+/**
+ * The host of its website.
+ */
+website?: (string | null)
+}
+export interface BrowserVault {
+color: VaultColor
+icon: (string | null)
+itemCount: number
+name: string
+people: number
+role: VaultRole
+shortForm: (string | null)
+unconfirmedKeyId: (string | null)
+vaultId: string
+vaultType: VaultProjectionType
+}
+/**
+ * Ordinary callers can edit the Login fields shown in the UI, never its credentials or its earlier
+ * passwords.
+ */
+export interface PublicLoginItemData {
+customFields?: CustomField[]
+note?: (string | null)
+notes?: (string | null)
+passkeys?: PublicPasskey[]
+password?: (string | null)
+passwordHistory?: PasswordHistoryEntry[]
+tags?: string[]
+title: string
+totpAccountName?: (string | null)
+totpAlgorithm?: (TotpAlgorithm | null)
+totpDigits?: (TotpDigits | null)
+totpIssuer?: (string | null)
+totpPeriod?: (number | null)
+totpSecret?: (string | null)
+url?: (string | null)
+urls?: string[]
+username?: (string | null)
+}
+export interface CustomField {
+id: string
+label: string
+type: CustomFieldKind
+value: string
+}
+export interface PublicPasskey {
+algorithm: number
+createdAt: string
+credentialId: string
+lastUsedAt?: (string | null)
 publicKey: string
-requestId: string
-sealed: string
+rpId: string
+rpName: string
+signCount: number
+status?: (PasskeyStatus | null)
+statusReason?: (PasskeyStatusReason | null)
+statusUpdatedAt?: (string | null)
+transports: string[]
+userDisplayName: string
+userHandle: string
+userName: string
+}
+export interface PasswordHistoryEntry {
+changedAt: string
+password: string
+}
+export interface SecureNoteItemData {
+customFields?: CustomField[]
+note: string
+notes?: (string | null)
+tags?: string[]
+title: string
+}
+export interface CreditCardItemData {
+billingAddress?: (string | null)
+cardNumber?: (string | null)
+cardholderName?: (string | null)
+customFields?: CustomField[]
+cvv?: (string | null)
+expiryDate?: (string | null)
+notes?: (string | null)
+pin?: (string | null)
+tags?: string[]
+title: string
+totpAccountName?: (string | null)
+totpAlgorithm?: (TotpAlgorithm | null)
+totpDigits?: (TotpDigits | null)
+totpIssuer?: (string | null)
+totpPeriod?: (number | null)
+totpSecret?: (string | null)
+}
+export interface IdentityItemData {
+addresses?: Address[]
+customFields?: CustomField[]
+dateOfBirth?: (string | null)
+driversLicense?: (string | null)
+email?: (string | null)
+firstName?: (string | null)
+identityCardNumber?: (string | null)
+lastName?: (string | null)
+middleName?: (string | null)
+notes?: (string | null)
+passportNumber?: (string | null)
+phoneNumbers?: PhoneNumber[]
+ssn?: (string | null)
+tags?: string[]
+title: string
+totpAccountName?: (string | null)
+totpAlgorithm?: (TotpAlgorithm | null)
+totpDigits?: (TotpDigits | null)
+totpIssuer?: (string | null)
+totpPeriod?: (number | null)
+totpSecret?: (string | null)
+}
+export interface Address {
+city: string
+country: string
+id: string
+state: string
+street: string
+zip: string
+}
+export interface PhoneNumber {
+id: string
+label: string
+number: string
+}
+export interface AuthenticatorItemData {
+customFields?: CustomField[]
+linkedItemId?: (string | null)
+notes?: (string | null)
+tags?: string[]
+title: string
+totpAccountName?: (string | null)
+totpAlgorithm?: (TotpAlgorithm | null)
+totpDigits?: (TotpDigits | null)
+totpIssuer?: (string | null)
+totpPeriod?: (number | null)
+totpSecret: string
 }
 /**
- * Address, Secret Key and a Session of each Account, sealed for the extension.
+ * Ordinary callers can edit the Login fields shown in the UI, never its credentials or its earlier
+ * passwords.
  */
-export interface SealedAccounts {
+export interface EditableLoginItemData {
+customFields?: CustomField[]
+note?: (string | null)
+notes?: (string | null)
+password?: (string | null)
+tags?: string[]
+title: string
+totpAccountName?: (string | null)
+totpAlgorithm?: (TotpAlgorithm | null)
+totpDigits?: (TotpDigits | null)
+totpIssuer?: (string | null)
+totpPeriod?: (number | null)
+totpSecret?: (string | null)
+url?: (string | null)
+urls?: string[]
+username?: (string | null)
+}
+export interface NewPassword {
+password: string
+/**
+ * With everything that the request left out.
+ */
+recipe: ({
+digits: boolean
+length: number
+symbols: boolean
+type: "characters"
+} | {
+count: number
+language: WordLanguage
+type: "words"
+})
+strength: NewPasswordStrength
+}
+/**
+ * A password that Bittery made lately and somebody took along. It is on this Device only.
+ */
+export interface MadePassword {
+password: string
+/**
+ * When somebody took it along last.
+ */
+usedAt: string
+/**
+ * The Item that still has its old password. The website may have this one already, so the person has
+ * to save it.
+ */
+waitsFor?: (string | null)
+website?: (string | null)
+}
+/**
+ * One form of a page where somebody showed the fields for a Login. Only places, never what was in them.
+ */
+export interface ShownForm {
+/**
+ * What it looked like, in the words of the host. When it looks different, the places mean nothing.
+ */
+form: string
+password: (number | null)
+/**
+ * Which field it is, counted from the top.
+ */
+userName: (number | null)
+}
+export interface ServerSignIn {
+accountId: string
+itemId: string
+website: string
+}
+/**
+ * The Logins for exactly this server, and what goes by itself.
+ */
+export interface ServerLogins {
+/**
+ * The one that was used last comes first.
+ */
+logins: LoginForPage[]
+/**
+ * One of them, if the person wants to be signed in with it here by itself.
+ */
+own?: (ServerSignIn | null)
+/**
+ * Where a new one would go. `None` when the person may write nowhere.
+ */
+place?: (VaultPlace | null)
+}
+export interface VaultPlace {
+accountId: string
+vaultId: string
+}
+/**
+ * One value that goes into a page.
+ */
+export interface FilledValue {
+text: string
+value: PageValue
+}
+/**
+ * What one line says about the others. An empty text means that there is no guess any more. A line that
+ * is not named here has nothing to do with what was written. Nothing takes the place of what somebody
+ * wrote themselves.
+ */
+export interface ItemSuggestions {
+firstName?: (string | null)
+lastName?: (string | null)
+/**
+ * Also for a login whose title is a website. It then takes the place of that title, but only once
+ * somebody has left the line.
+ */
+title?: (string | null)
+/**
+ * The addresses that somebody signs in with most.
+ */
+usernames: string[]
+website?: (string | null)
+}
+/**
+ * What a link or a QR code for one-time codes says.
+ */
+export interface TotpSetup {
+accountName?: (string | null)
+algorithm: TotpAlgorithm
+digits: TotpDigits
+issuer?: (string | null)
+period: number
+secret: string
+}
+export interface SavePlace {
+color: VaultColor
+guard: (ItemEditGuard | null)
+icon: (string | null)
+shared: boolean
+title: string
+userName: string
+vaultId: string
+vaultName: string
+}
+export interface BrowserPasskeyChoice {
+accountId: string
+credentialId: (string | null)
+place: SavePlace
+}
+/**
+ * What the website gets. All of it is public.
+ */
+export interface CreatedPasskey {
+attestationObject: string
+authenticatorData: string
+clientDataJson: string
+credentialId: string
+/**
+ * As a SubjectPublicKeyInfo. The algorithm is always ES256.
+ */
 publicKey: string
-requestId: string
-sealed: string
+transports: string[]
+}
+export interface PasskeyAssertion {
+authenticatorData: string
+clientDataJson: string
+credentialId: string
+signature: string
+userHandle: string
 }
 /**
  * What became of one person and one Vault.
@@ -1844,23 +2456,6 @@ passwordChangedAt: string
  */
 recoveryKeyCreatedAt?: (string | null)
 role: TeamRole
-}
-export interface NewPassword {
-password: string
-/**
- * With everything that the request left out.
- */
-recipe: ({
-digits: boolean
-length: number
-symbols: boolean
-type: "characters"
-} | {
-count: number
-language: WordLanguage
-type: "words"
-})
-strength: NewPasswordStrength
 }
 /**
  * What stands on an Emergency Kit. A sheet for one new key has only that one.
@@ -2012,12 +2607,6 @@ url?: (string | null)
 urls?: string[]
 username?: (string | null)
 }
-export interface CustomField {
-id: string
-label: string
-type: CustomFieldKind
-value: string
-}
 export interface Passkey {
 algorithm: number
 createdAt: string
@@ -2035,84 +2624,6 @@ transports: string[]
 userDisplayName: string
 userHandle: string
 userName: string
-}
-export interface PasswordHistoryEntry {
-changedAt: string
-password: string
-}
-export interface SecureNoteItemData {
-customFields?: CustomField[]
-note: string
-notes?: (string | null)
-tags?: string[]
-title: string
-}
-export interface CreditCardItemData {
-billingAddress?: (string | null)
-cardNumber?: (string | null)
-cardholderName?: (string | null)
-customFields?: CustomField[]
-cvv?: (string | null)
-expiryDate?: (string | null)
-notes?: (string | null)
-pin?: (string | null)
-tags?: string[]
-title: string
-totpAccountName?: (string | null)
-totpAlgorithm?: (TotpAlgorithm | null)
-totpDigits?: (TotpDigits | null)
-totpIssuer?: (string | null)
-totpPeriod?: (number | null)
-totpSecret?: (string | null)
-}
-export interface IdentityItemData {
-addresses?: Address[]
-customFields?: CustomField[]
-dateOfBirth?: (string | null)
-driversLicense?: (string | null)
-email?: (string | null)
-firstName?: (string | null)
-identityCardNumber?: (string | null)
-lastName?: (string | null)
-middleName?: (string | null)
-notes?: (string | null)
-passportNumber?: (string | null)
-phoneNumbers?: PhoneNumber[]
-ssn?: (string | null)
-tags?: string[]
-title: string
-totpAccountName?: (string | null)
-totpAlgorithm?: (TotpAlgorithm | null)
-totpDigits?: (TotpDigits | null)
-totpIssuer?: (string | null)
-totpPeriod?: (number | null)
-totpSecret?: (string | null)
-}
-export interface Address {
-city: string
-country: string
-id: string
-state: string
-street: string
-zip: string
-}
-export interface PhoneNumber {
-id: string
-label: string
-number: string
-}
-export interface AuthenticatorItemData {
-customFields?: CustomField[]
-linkedItemId?: (string | null)
-notes?: (string | null)
-tags?: string[]
-title: string
-totpAccountName?: (string | null)
-totpAlgorithm?: (TotpAlgorithm | null)
-totpDigits?: (TotpDigits | null)
-totpIssuer?: (string | null)
-totpPeriod?: (number | null)
-totpSecret: string
 }
 /**
  * One Vault as an Items reader needs it: enough to label it and to know what may be written.
@@ -2181,37 +2692,17 @@ accountId: string
 enabled: boolean
 failure: (BiometricFailure | null)
 }
+export interface BiometricHardware {
+hasHardware: boolean
+isEnrolled: boolean
+kind: (BiometricKind | null)
+}
 export interface BiometricAccountUnlock {
 accountId: string
 /**
  * None means the explicitly requested Account unlocked successfully.
  */
 failure: (BiometricFailure | null)
-}
-/**
- * The browser extension asks the desktop app for the Master Unlock Key of one Account (ADR 0004).
- * Whoever passes this on learns nothing from it.
- */
-export interface UnlockKeyRequest {
-publicKey: string
-requestId: string
-serverUrl: string
-userId: string
-}
-/**
- * Whom the Accounts are for. Nothing in it proves who asks.
- */
-export interface AccountsRequest {
-/**
- * What the Server will know the extension as, and the browser that it is in.
- */
-clientId: string
-/**
- * The answer can only be opened with the other half of this.
- */
-publicKey: string
-requestId: string
-userAgent: string
 }
 /**
  * One Account as "Reset local data" names it.
@@ -2305,97 +2796,6 @@ isOneTimeUse: boolean
 status: ShareLinkStatus
 }
 /**
- * A password that Bittery made lately and somebody took along. It is on this Device only.
- */
-export interface MadePassword {
-password: string
-/**
- * When somebody took it along last.
- */
-usedAt: string
-/**
- * The Item that still has its old password. The website may have this one already, so the person has
- * to save it.
- */
-waitsFor?: (string | null)
-website?: (string | null)
-}
-/**
- * One form of a page where somebody showed the fields for a Login. Only places, never what was in them.
- */
-export interface ShownForm {
-/**
- * What it looked like, in the words of the host. When it looks different, the places mean nothing.
- */
-form: string
-password: (number | null)
-/**
- * Which field it is, counted from the top.
- */
-userName: (number | null)
-}
-/**
- * The Logins for exactly this server, and what goes by itself.
- */
-export interface ServerLogins {
-/**
- * The one that was used last comes first.
- */
-logins: LoginForPage[]
-/**
- * One of them, if the person wants to be signed in with it here by itself.
- */
-own?: (ServerSignIn | null)
-/**
- * Where a new one would go. `None` when the person may write nowhere.
- */
-place?: (VaultPlace | null)
-}
-/**
- * A Login in the list for a page. It carries no secret.
- */
-export interface LoginForPage {
-accountId: string
-/**
- * The saved address that was compared with the page.
- */
-address: string
-/**
- * Whether the person may add an address to it.
- */
-canAddAddress: boolean
-isExact: boolean
-itemId: string
-/**
- * It was saved with https and the page has no encryption. Nothing may be chosen beforehand.
- */
-losesEncryption: boolean
-/**
- * How many other people see the Login, and so every address that is added to it.
- */
-otherPeople: number
-title: string
-userName: string
-vaultId: string
-vaultName: string
-}
-export interface ServerSignIn {
-accountId: string
-itemId: string
-website: string
-}
-export interface VaultPlace {
-accountId: string
-vaultId: string
-}
-/**
- * One value that goes into a page.
- */
-export interface FilledValue {
-text: string
-value: PageValue
-}
-/**
  * The best hits come first everywhere, and among equals what was used last.
  */
 export interface ItemSearchResult {
@@ -2425,28 +2825,6 @@ near: ListedItem[]
 tags: string[]
 vaults: VaultHit[]
 }
-export interface ListedItem {
-/**
- * The scheme of a card, for its picture.
- */
-card?: (CardScheme | null)
-category: ItemCategory
-deletedAt?: (string | null)
-detail?: (ItemDetail | null)
-favorite: boolean
-itemId: string
-status: ItemProjectionStatus
-/**
- * What can be copied from it. The values stay here until somebody asks for one.
- */
-steps: ItemStep[]
-title: string
-vaultId: string
-/**
- * The host of its website.
- */
-website?: (string | null)
-}
 export interface ItemHit {
 item: ListedItem
 /**
@@ -2471,25 +2849,6 @@ isNamed: boolean
 itemCount: number
 vaultId: string
 }
-/**
- * What one line says about the others. An empty text means that there is no guess any more. A line that
- * is not named here has nothing to do with what was written. Nothing takes the place of what somebody
- * wrote themselves.
- */
-export interface ItemSuggestions {
-firstName?: (string | null)
-lastName?: (string | null)
-/**
- * Also for a login whose title is a website. It then takes the place of that title, but only once
- * somebody has left the line.
- */
-title?: (string | null)
-/**
- * The addresses that somebody signs in with most.
- */
-usernames: string[]
-website?: (string | null)
-}
 export interface FormDraft {
 /**
  * As the host has kept it.
@@ -2500,46 +2859,6 @@ place: DraftPlace
  * The Vault that somebody has chosen in the form.
  */
 vaultId: string
-}
-/**
- * What a link or a QR code for one-time codes says.
- */
-export interface TotpSetup {
-accountName?: (string | null)
-algorithm: TotpAlgorithm
-digits: TotpDigits
-issuer?: (string | null)
-period: number
-secret: string
-}
-/**
- * The logins for a page. When none fits, `similar` says whether its address looks like a saved one.
- */
-export interface LoginsForPage {
-/**
- * A phone named a page at home without its port, so nobody knows which service is open there. Then
- * nothing fits, and nothing may be offered beforehand. Every choice needs `is_foreign`, and no Login
- * can keep the address.
- */
-isPortOpen?: boolean
-/**
- * Only those for exactly this address, or if there is none, those of the same domain. The one that
- * was used last comes first.
- */
-logins: LoginForPage[]
-/**
- * When none fits: those at the same host in a network at home, each with its own port. They need a
- * question that shows the address.
- */
-sameHost?: LoginForPage[]
-similar?: (SimilarLogin | null)
-}
-export interface SimilarLogin {
-/**
- * Perhaps the page is a fake. Otherwise it only has the same name somewhere else.
- */
-isSuspicious: boolean
-login: LoginForPage
 }
 /**
  * A Login that a person can choose, with a passkey of it or as the place for a new one.
@@ -2558,27 +2877,6 @@ title: string
 userName: string
 vaultId: string
 vaultName: string
-}
-export interface PasskeyAssertion {
-authenticatorData: string
-clientDataJson: string
-credentialId: string
-signature: string
-userHandle: string
-}
-/**
- * What the website gets. All of it is public.
- */
-export interface CreatedPasskey {
-attestationObject: string
-authenticatorData: string
-clientDataJson: string
-credentialId: string
-/**
- * As a SubjectPublicKeyInfo. The algorithm is always ES256.
- */
-publicKey: string
-transports: string[]
 }
 /**
  * An open link that this person made, with what only this Device can say about its Item.
@@ -2744,46 +3042,6 @@ updatedAt: string
 vaultId: string
 }
 /**
- * Ordinary callers can edit the Login fields shown in the UI, never its credentials or its earlier
- * passwords.
- */
-export interface PublicLoginItemData {
-customFields?: CustomField[]
-note?: (string | null)
-notes?: (string | null)
-passkeys?: PublicPasskey[]
-password?: (string | null)
-passwordHistory?: PasswordHistoryEntry[]
-tags?: string[]
-title: string
-totpAccountName?: (string | null)
-totpAlgorithm?: (TotpAlgorithm | null)
-totpDigits?: (TotpDigits | null)
-totpIssuer?: (string | null)
-totpPeriod?: (number | null)
-totpSecret?: (string | null)
-url?: (string | null)
-urls?: string[]
-username?: (string | null)
-}
-export interface PublicPasskey {
-algorithm: number
-createdAt: string
-credentialId: string
-lastUsedAt?: (string | null)
-publicKey: string
-rpId: string
-rpName: string
-signCount: number
-status?: (PasskeyStatus | null)
-statusReason?: (PasskeyStatusReason | null)
-statusUpdatedAt?: (string | null)
-transports: string[]
-userDisplayName: string
-userHandle: string
-userName: string
-}
-/**
  * Selection evidence for same-Vault Duplicate. This names either one confirmed Item version
  * or one exact locally accepted encrypted overlay, never a synthetic confirmed authority row.
  */
@@ -2793,17 +3051,6 @@ incarnationId: string
 lockEpoch: string
 source: DuplicateSourceGuard
 sourceItemId: string
-vaultId: string
-}
-/**
- * What a form showed when it was opened. An edit builds on this and on nothing else.
- *
- * The number of a version is not enough: two people can both have a version 2. So this names the
- * content itself, which is also the same when the Vault gets a new key or somebody marks the Item.
- */
-export interface ItemEditGuard {
-contentId: string
-itemId: string
 vaultId: string
 }
 /**
@@ -3066,11 +3313,6 @@ displayIdentity?: (AccountDisplayIdentity | null)
  */
 hidesWebsiteIcons?: boolean
 /**
- * Set in the browser extension while the desktop app has this Account and can be reached. Then the
- * app decides whether it is open, and nobody types a master password here.
- */
-inDesktopApp?: (AccountAccessState | null)
-/**
  * Unsent changes that could not be read any more, until the person has seen the notice.
  */
 lostChanges?: number
@@ -3090,15 +3332,6 @@ unsavedChanges?: number
  */
 unsentChanges?: number
 waitingReason?: (AccountWaitingReason | null)
-}
-/**
- * The person sees what was complete at some time. A change after that may be missing.
- */
-export interface OfflineStatus {
-/**
- * `None` when this Device never had everything.
- */
-completeAt: (string | null)
 }
 /**
  * A Vault that somebody gets, and their role in it.
@@ -3131,27 +3364,6 @@ result: AuditResultFilter
  */
 search: (string | null)
 to: (string | null)
-}
-/**
- * Ordinary callers can edit the Login fields shown in the UI, never its credentials or its earlier
- * passwords.
- */
-export interface EditableLoginItemData {
-customFields?: CustomField[]
-note?: (string | null)
-notes?: (string | null)
-password?: (string | null)
-tags?: string[]
-title: string
-totpAccountName?: (string | null)
-totpAlgorithm?: (TotpAlgorithm | null)
-totpDigits?: (TotpDigits | null)
-totpIssuer?: (string | null)
-totpPeriod?: (number | null)
-totpSecret?: (string | null)
-url?: (string | null)
-urls?: string[]
-username?: (string | null)
 }
 export interface ImportSource {
 name: string
@@ -3240,4 +3452,13 @@ deflated: boolean
 isShared: boolean
 retry: boolean
 size: number
+}
+/**
+ * Only Chrome supplies this identity. The URL beyond the origin stays in the browser.
+ */
+export interface BrowserPage {
+documentId: string
+frameId: number
+origin: string
+tabId: number
 }

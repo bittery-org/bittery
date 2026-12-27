@@ -12,6 +12,8 @@ https://bittery.example.com/open#k7qm-x2pd-9rtw-h4vz-c3nb
 
 Vertraut dein Browser dem Server, öffne die ganze Adresse einmal. Er merkt sich den Zugang in einem Cookie. Für [direkte Verbindungen](/de/docs/self-hosting/one-container) beginnst du in der Desktop-App oder auf dem Telefon. Der QR-Code enthält hinter `?pin=` den Fingerabdruck des öffentlichen Schlüssels. Hol ihn aus dem Serverterminal oder blende in einem vertrauenswürdigen Browser unter **Verwaltung → Wer kommt herein?** die Adresse ein. Ein fremder Code könnte dich zu einem fremden Server führen. Der Code enthält weder den Secret Key deines Kontos noch eine Sitzung oder einen privaten Schlüssel.
 
+Verbinde die Browser-Erweiterung mit der Desktop-App auf demselben Computer und bestätige die Verbindung dort. Die Desktop-App prüft den Serverschlüssel. Die Erweiterung funktioniert auch dann, wenn dein Browser dem Zertifikat des Servers nicht vertraut.
+
 ## Adresse finden und weitergeben
 
 Verschicke eine Einladung über **Team**. Sie enthält die ganze Adresse. Wenn du sie später für ein anderes Gerät brauchst, findest du sie hier wieder.

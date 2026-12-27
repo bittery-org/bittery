@@ -229,7 +229,7 @@ pub(crate) enum PlatformStorageValue {
     KnownKeys(AccountId),
     AccountQuickUnlock(AccountId, Incarnation),
     BiometricUnlock(AccountId, Incarnation),
-    KeptSession(AccountId, Incarnation),
+    BrowserApprovals(AccountId, Incarnation),
     CurrentSessionCredentials(AccountId, Incarnation),
 }
 
@@ -243,9 +243,9 @@ impl PlatformStorageValue {
             | Self::WrongPasswords(..)
             | Self::KnownKeys(..)
             | Self::AccountMetadata(..) => PlatformStorageArea::DevicePlain,
-            Self::AccountQuickUnlock(..) | Self::BiometricUnlock(..) | Self::KeptSession(..) => {
-                PlatformStorageArea::DeviceSecret
-            }
+            Self::AccountQuickUnlock(..)
+            | Self::BiometricUnlock(..)
+            | Self::BrowserApprovals(..) => PlatformStorageArea::DeviceSecret,
             Self::CurrentSessionCredentials(..) if session_survives_restart => {
                 PlatformStorageArea::DeviceSecret
             }
@@ -274,8 +274,8 @@ impl PlatformStorageValue {
             Self::BiometricUnlock(account_id, incarnation) => {
                 account_key(account_id, incarnation, "biometric-unlock")
             }
-            Self::KeptSession(account_id, incarnation) => {
-                account_key(account_id, incarnation, "kept-session")
+            Self::BrowserApprovals(account_id, incarnation) => {
+                account_key(account_id, incarnation, "browser-approvals")
             }
             Self::CurrentSessionCredentials(account_id, incarnation) => {
                 account_key(account_id, incarnation, "current-session")
@@ -762,32 +762,31 @@ map_only_serde!(
     BiometricUnlockDocument,
     QuickUnlockDocument,
     CurrentSessionDocument,
-    KeptSessionDocument,
+    BrowserApprovalsDocument,
 );
 
-/// The Session of a browser that ends, sealed under the master unlock key. So it is of use only to
-/// whoever unlocks the Account.
+/// Local approvals for this Account only. Stored in the protected area.
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(remote = "Self", rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct KeptSessionDocument {
+pub(crate) struct BrowserApprovalsDocument {
     version: u32,
     account_id: AccountId,
     incarnation: Incarnation,
-    pub(crate) sealed: String,
+    pub(crate) profiles: Vec<[u8; 32]>,
 }
 
-impl KeptSessionDocument {
-    pub(crate) fn new(account_id: AccountId, incarnation: Incarnation, sealed: String) -> Self {
+impl BrowserApprovalsDocument {
+    pub(crate) fn new(account_id: AccountId, incarnation: Incarnation) -> Self {
         Self {
             version: DOCUMENT_VERSION,
             account_id,
             incarnation,
-            sealed,
+            profiles: Vec::new(),
         }
     }
 
     fn validate(&self) -> Result<(), RuntimeError> {
-        require_version(self.version, "Kept Session")
+        require_version(self.version, "Browser approvals")
     }
 }
 
@@ -1486,36 +1485,40 @@ impl PlatformStorage {
         let biometric_unlock = self.remove_biometric_unlock(account_id, incarnation).await;
         let quick_unlock = self.remove_quick_unlock(account_id, incarnation).await;
         let session = self.remove_current_session(account_id, incarnation).await;
-        let kept = self.remove_kept_session(account_id, incarnation).await;
-        biometric_unlock.and(quick_unlock).and(session).and(kept)
+        let approvals = self.remove_browser_approvals(account_id, incarnation).await;
+        biometric_unlock
+            .and(quick_unlock)
+            .and(session)
+            .and(approvals)
     }
 
-    pub(crate) async fn remove_kept_session(
+    pub(crate) async fn remove_browser_approvals(
         &self,
         account_id: &AccountId,
         incarnation: &Incarnation,
     ) -> Result<(), RuntimeError> {
-        let kept = PlatformStorageValue::KeptSession(account_id.clone(), incarnation.clone());
-        self.delete(kept).await
+        let approvals =
+            PlatformStorageValue::BrowserApprovals(account_id.clone(), incarnation.clone());
+        self.delete(approvals).await
     }
 
-    pub(crate) async fn store_kept_session(
+    pub(crate) async fn store_browser_approvals(
         &self,
-        document: &KeptSessionDocument,
+        document: &BrowserApprovalsDocument,
     ) -> Result<(), RuntimeError> {
         let (account_id, incarnation) = (&document.account_id, &document.incarnation);
-        let value = PlatformStorageValue::KeptSession(account_id.clone(), incarnation.clone());
+        let value = PlatformStorageValue::BrowserApprovals(account_id.clone(), incarnation.clone());
         self.store_document(value, document).await
     }
 
-    pub(crate) async fn load_kept_session(
+    pub(crate) async fn load_browser_approvals(
         &self,
         account_id: &AccountId,
         incarnation: &Incarnation,
-    ) -> Result<Option<KeptSessionDocument>, RuntimeError> {
+    ) -> Result<Option<BrowserApprovalsDocument>, RuntimeError> {
         self.load_document(
-            PlatformStorageValue::KeptSession(account_id.clone(), incarnation.clone()),
-            |value: &KeptSessionDocument| value.validate_for(account_id, incarnation),
+            PlatformStorageValue::BrowserApprovals(account_id.clone(), incarnation.clone()),
+            |value: &BrowserApprovalsDocument| value.validate_for(account_id, incarnation),
         )
         .await
     }
@@ -1748,7 +1751,7 @@ belongs_to_a_sign_in!(
     BiometricUnlockDocument: "Biometric-unlock",
     QuickUnlockDocument: "Quick-unlock",
     CurrentSessionDocument: "Current Session",
-    KeptSessionDocument: "Kept Session",
+    BrowserApprovalsDocument: "Browser approvals",
 );
 
 fn unavailable_quick_unlock_material() -> RuntimeError {
@@ -2121,10 +2124,6 @@ mod tests {
         for (platform, expected_area) in [
             (
                 crate::ClientPlatform::Web,
-                PlatformStorageArea::SessionSecret,
-            ),
-            (
-                crate::ClientPlatform::Extension,
                 PlatformStorageArea::SessionSecret,
             ),
             (

@@ -9,7 +9,7 @@ import {
 	reachingServer,
 } from "./transport.ts";
 
-export type ApiClientPlatform = "web" | "desktop" | "extension";
+export type ApiClientPlatform = "web" | "desktop";
 
 export interface ApiClientMetadata {
 	id: string;

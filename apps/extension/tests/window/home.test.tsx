@@ -15,6 +15,7 @@ import {
 import type { LoginForPage } from "@bittery/client-runtime/client";
 import { setHostClipboard } from "@bittery/ui";
 import type { ComponentProps } from "react";
+import { WindowContext } from "../../src/window/app";
 import { Home } from "../../src/window/home";
 
 type Page = NonNullable<ComponentProps<typeof Home>["page"]>;
@@ -64,17 +65,27 @@ async function open(page: Page | null, ...others: string[]) {
 				onLogOut: nothing,
 			}}
 		>
-			<ItemsProvider>
-				<Home
-					name="Mira"
-					page={page}
-					onNew={nothing}
-					onEdit={nothing}
-					onMakePassword={nothing}
-					onSettings={nothing}
-					onAddAccount={nothing}
-				/>
-			</ItemsProvider>
+			<WindowContext.Provider
+				value={{
+					request: async () => ({
+						json: JSON.stringify({
+							value: { type: "loginEditor", data: { title: "Bakery" } },
+						}),
+					}),
+				}}
+			>
+				<ItemsProvider>
+					<Home
+						name="Mira"
+						page={page}
+						onNew={nothing}
+						onEdit={nothing}
+						onMakePassword={nothing}
+						onSettings={nothing}
+						onAddAccount={nothing}
+					/>
+				</ItemsProvider>
+			</WindowContext.Provider>
 		</PlatformProvider>,
 	);
 	return { ...account, container, unmount };

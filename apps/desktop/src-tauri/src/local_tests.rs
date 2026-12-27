@@ -5,9 +5,10 @@ use crate::{
     ask_server::PublicClient, keychain::tests::TestStore, runtime_host, tauri_api::AskServerArgs,
 };
 use bittery_client_core::{
-    AccountId, ImportItemDraft, ItemDraft, ItemsProjection, LoginItemData, ObservationRequest,
-    ObservationSink, OperationResolution, PublicItemDraft, RequestCancellation, RuntimeProjection,
-    RuntimeRequest, RuntimeResponse, ServerSearch, LOCAL_ORIGIN,
+    AccountId, BrowserAction, BrowserAnswer, BrowserPage, ImportItemDraft, ItemDraft,
+    ItemsProjection, LoginItemData, ObservationRequest, ObservationSink, OperationResolution,
+    PersonProof, PublicItemDraft, RequestCancellation, RuntimeProjection, RuntimeRequest,
+    RuntimeResponse, ServerSearch, LOCAL_ORIGIN,
 };
 use bittery_client_native::NativeRuntime;
 use std::{
@@ -74,6 +75,66 @@ fn items(runtime: &NativeRuntime, id: &AccountId) -> ItemsProjection {
         panic!("no Items")
     };
     items
+}
+
+/// The same browser request works for the embedded Server and for an existing address.
+async fn browser_fill(device: &NativeRuntime, id: &AccountId) -> bittery_client_core::SecretString {
+    let core = device.core();
+    let proof = core
+        .approve_browser(
+            std::slice::from_ref(id),
+            PersonProof::MasterPassword(PASSWORD.into()),
+        )
+        .await
+        .unwrap();
+    let profile = core.connect_browser(proof).await.unwrap();
+    let scope = core.browser_access(&profile).await.unwrap();
+    assert_eq!(core.browser_accounts(&scope).len(), 1);
+    core.close_desktop_window().await.unwrap();
+    let page = BrowserPage {
+        tab_id: 7,
+        frame_id: 0,
+        document_id: "current".into(),
+        origin: "https://example.test".into(),
+    };
+    let act = |action| {
+        core.browser_action(
+            &scope,
+            id.clone(),
+            page.clone(),
+            action,
+            None,
+            RequestCancellation::new(),
+        )
+    };
+    let BrowserAnswer::Rows { rows, .. } = act(BrowserAction::Browse {
+        query: Some("First".into()),
+        vault_id: None,
+        include: None,
+        category: None,
+    })
+    .await
+    .unwrap() else {
+        panic!()
+    };
+    let first = rows
+        .into_iter()
+        .find(|row| row.item.title == "First")
+        .unwrap();
+    let BrowserAnswer::FilledIn { values, .. } = act(BrowserAction::FillFields {
+        guard: first.guard,
+        shown_origin: page.origin.clone(),
+        confirmed_for: None,
+        place: None,
+        wanted: serde_json::from_str(r#"["password"]"#).unwrap(),
+    })
+    .await
+    .unwrap() else {
+        panic!()
+    };
+    assert_eq!(values.len(), 1);
+    assert_eq!(values[0].text, "a test password");
+    profile
 }
 
 fn login(title: String) -> ItemDraft {
@@ -230,7 +291,6 @@ async fn local_first_password() {
     else {
         panic!("the Account did not open")
     };
-    assert!(device.core().accounts_for_extension().unwrap().is_empty());
     let vault = items(&device, &id).vaults[0].vault_id.clone();
     let save = |title: &str| RuntimeRequest::CreateItem {
         account_id: id.clone(),
@@ -242,8 +302,17 @@ async fn local_first_password() {
         RuntimeResponse::Accepted { .. }
     ));
     applied(&device, &id, 1).await;
+    let profile = browser_fill(&device, &id).await;
     device.core().lock_everything().await.unwrap();
-    assert!(device.core().locked_accounts_for_extension().is_empty());
+    assert_eq!(
+        device
+            .core()
+            .browser_access(&profile)
+            .await
+            .unwrap()
+            .locked_accounts(),
+        std::slice::from_ref(&id)
+    );
     assert_eq!(registration(&local, &address).await.unwrap(), 200);
     let unlock = || RuntimeRequest::QuickUnlock {
         account_id: id.clone(),
@@ -353,11 +422,17 @@ async fn local_first_password() {
         panic!("could not sign in to the existing Server")
     };
     assert_eq!(items(&device, &account_id).items.len(), total);
-    let accounts = device.core().accounts_for_extension().unwrap();
-    assert_eq!(accounts.len(), 1);
-    assert_eq!(accounts[0].server_url, origin);
+    let profile = browser_fill(&device, &account_id).await;
     device.core().lock_everything().await.unwrap();
-    assert_eq!(device.core().locked_accounts_for_extension(), [account_id]);
+    assert_eq!(
+        device
+            .core()
+            .browser_access(&profile)
+            .await
+            .unwrap()
+            .locked_accounts(),
+        [account_id]
+    );
     assert!(!remote.resume(&device).await.unwrap());
     assert!(!remote.folder.exists());
     device.shutdown().await.unwrap();

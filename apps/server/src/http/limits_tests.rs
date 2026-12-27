@@ -85,8 +85,6 @@ fn registered_bounds() -> BTreeSet<u64> {
         VAULT_SHORT_FORM_MAX_CHARS as u64,
         MAX_BATCH_ITEMS,
         MAX_CAPABILITIES,
-        CLIENT_ID_MAX_BYTES as u64,
-        USER_AGENT_MAX_BYTES as u64,
         SUPPORTED_MAJORS,
         u64::from(MAX_AUDIT_EVENTS),
         MAX_AUDIT_SEARCH_BYTES as u64,

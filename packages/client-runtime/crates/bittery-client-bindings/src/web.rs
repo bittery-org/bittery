@@ -486,7 +486,6 @@ fn client_platform(platform: &str) -> Result<core::ClientPlatform, JsValue> {
         "web" => Ok(core::ClientPlatform::Web),
         "desktop" => Ok(core::ClientPlatform::Desktop),
         "mobile" => Ok(core::ClientPlatform::Mobile),
-        "extension" => Ok(core::ClientPlatform::Extension),
         _ => Err(JsValue::from_str(
             "authentication client platform is invalid",
         )),

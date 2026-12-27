@@ -306,3 +306,18 @@ test("whoever wants a single value gets only this one, here and later", async ()
 	await new Promise((resolve) => setTimeout(resolve, 20));
 	expect(tab.looks).toBe(0);
 });
+
+test("neither a reload nor a history change inherits a fill for the same origin", async () => {
+	const url = `${bank.origin}/sign-in`;
+	for (const changed of [
+		{ documentId: "replacement", url },
+		{ documentId: "shown", url: `${bank.origin}/new` },
+	]) {
+		const { window, asked, page } = setUp();
+		await window.say({ ...wish, documentId: "shown", url });
+		const tab = page({ ...bank, ...changed });
+		await tab.say(wanted);
+		expect(tab.end.isClosed).toBe(true);
+		expect(asked).toEqual([]);
+	}
+});

@@ -58,7 +58,12 @@ export interface PageFields {
 }
 
 /** What somebody chose in the small window. */
-export interface FillWish {
+interface Place {
+	documentId?: string;
+	url?: string;
+}
+export interface FillWish extends Place {
+	guard?: import("@bittery/client-runtime/protocol").ItemEditGuard | null;
 	tabId: number;
 	/** Of the page that the window showed them. The tab may have gone on since. */
 	origin: string;
@@ -73,7 +78,7 @@ export interface FillWish {
 }
 
 /** A new password that Bittery made for this page. */
-export interface MadeWish {
+export interface MadeWish extends Place {
 	tabId: number;
 	origin: string;
 	made: string;

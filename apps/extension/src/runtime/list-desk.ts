@@ -10,7 +10,6 @@ import type {
 	BiometricHardware,
 	RuntimeClient,
 } from "@bittery/client-runtime/client";
-import type { AppLink } from "./app-link";
 import { readCode } from "./code-desk";
 import { type FillDesk, wantedOf } from "./fill-desk";
 import type { FillKind, FillWish, MadeWish } from "./fill-messages";
@@ -33,7 +32,7 @@ import type {
 	TakeMarked,
 	ToListPage,
 } from "./list-messages";
-import type { Website } from "./passkey-desk";
+import type { Website } from "./page";
 import type { Question } from "./save-desk";
 import { UNDO_FOR_MS } from "./save-desk";
 import type { SaveContent, SaveFailed } from "./save-messages";
@@ -87,10 +86,10 @@ export function createListDesk(
 		closeWindow,
 		listAgain,
 		questionFor,
+		prepare,
 		takePicture,
 		hint,
 		activeAccount,
-		app,
 	}: {
 		/** Lets the page ask for the values of this one Item. */
 		allow: (wish: FillWish | MadeWish) => void;
@@ -99,17 +98,18 @@ export function createListDesk(
 		closeWindow: () => void;
 		/** Opens the list at the same field, if the page still has it. */
 		listAgain: (tabId: number) => Promise<boolean>;
-		questionFor: (tabId: number) => Question | undefined;
+		questionFor: (
+			tabId: number,
+			origin: string,
+			documentId?: string,
+		) => Question | undefined;
+		prepare?: (where: Website, kind: ListKind) => Promise<void>;
 		/** What somebody sees of this page now. */
 		takePicture: (tabId: number, origin: string) => Promise<string | null>;
 		/** Says at the sign of Bittery whether the window has something to say about this page. */
 		hint: (tabId: number, isThere: boolean) => void;
 		/** The one that the small window shows. */
 		activeAccount: () => string | null;
-		app: Pick<
-			AppLink,
-			"unlock" | "noteUse" | "look" | "biometrics" | "settled"
-		>;
 	},
 ): ListDesk {
 	interface Open extends Shows {
@@ -145,12 +145,14 @@ export function createListDesk(
 		hint(tabId, isThere);
 	};
 	const findFor = async (
-		{ origin, tabId }: Website,
+		website: Website,
 		kind: ListKind,
 		biometrics: BiometricHardware | null,
 		wanted: Wanted,
 		isGone: () => boolean,
 	): Promise<Found | null> => {
+		const { tabId, origin } = website;
+		await prepare?.(website, kind);
 		const found = await find(client, kind, origin, biometrics, wanted);
 		if (kind === "login" && !isGone()) hintAt(tabId, found === "hint");
 		return found === "hint" ? null : found;
@@ -207,8 +209,6 @@ export function createListDesk(
 			case "choose": {
 				const choice = list.choices[message.row];
 				if (choice === undefined) return;
-				app.noteUse();
-				if (isLocked()) await app.settled();
 				if (!lists.has(list.id)) return;
 				// Of a card or a person only what the row says goes over.
 				const { content, only: single } = list;
@@ -216,7 +216,7 @@ export function createListDesk(
 					content.type === "rows" && content.kind !== "login"
 						? content.gives
 						: single && [single];
-				allow({ ...choice, tabId, origin, isForeign: false, only });
+				allow({ ...choice, ...list.website, isForeign: false, only });
 				list.page.postMessage({ type: "fill" } satisfies ToListPage);
 				return close(list);
 			}
@@ -226,7 +226,7 @@ export function createListDesk(
 				try {
 					const password = await makePassword(list.website, message);
 					if (!lists.has(list.id)) return;
-					allow({ tabId, origin, made: password });
+					allow({ ...list.website, made: password });
 					list.page.postMessage({ type: "fill" } satisfies ToListPage);
 				} catch {
 					// Without a note nobody would have it once the page is gone.
@@ -237,7 +237,6 @@ export function createListDesk(
 				const { targets, content } = list;
 				if (!targets || content.type !== "code" || list.isBusy) return;
 				list.isBusy = true;
-				app.noteUse();
 				const height = (height: number) =>
 					list.page.postMessage({
 						type: "height",
@@ -263,7 +262,12 @@ export function createListDesk(
 				list.isBusy = true;
 				const { accountId, itemId } = target;
 				try {
-					await client.setLoginCode({ accountId, itemId, link });
+					await client.setLoginCode({
+						accountId,
+						itemId,
+						link,
+						...(target.guard && { guard: target.guard, website: list.website }),
+					});
 				} catch {
 					list.isBusy = false;
 					list.frame?.postMessage({ type: "failed" } satisfies SaveFailed);
@@ -272,14 +276,13 @@ export function createListDesk(
 				if (!lists.has(list.id)) return;
 				// The website wants to see the first code at once.
 				const only = ["oneTimeCode"] as const;
-				allow({ tabId, origin, accountId, itemId, isForeign: false, only });
+				allow({ ...list.website, accountId, itemId, isForeign: false, only });
 				list.page.postMessage({ type: "fill" } satisfies ToListPage);
 				return close(list);
 			}
 			case "openWindow":
 				return goToWindow(list);
 			case "unlock": {
-				if (await app.unlock()) return;
 				return goToWindow(list);
 			}
 			case "answer": {
@@ -320,7 +323,6 @@ export function createListDesk(
 		const account =
 			open.find(({ accountId }) => accountId === active) ?? open[0];
 		if (!account) throw new Error("Bittery is locked.");
-		app.noteUse();
 		const { password } = await client.makePassword({
 			type: "characters",
 			length: Math.min(Math.max(Math.trunc(wish.length), SHORTEST), LONGEST),
@@ -337,13 +339,6 @@ export function createListDesk(
 		return password;
 	};
 
-	const isLocked = () => {
-		const { state, accounts } = client.session().getSnapshot();
-		return (
-			state !== "loading" &&
-			!accounts.some(({ access }) => access === "unlocked")
-		);
-	};
 	/** A list goes with its Account. One that was locked shows what is in it as soon as it is open. */
 	client.session().subscribe(() => {
 		const { accounts } = client.session().getSnapshot();
@@ -420,8 +415,6 @@ export function createListDesk(
 						}, SAID_FOR_MS);
 					return;
 				}
-				app.look();
-				if (isLocked()) await app.settled();
 				const asked = Object(message).kind;
 				const kind =
 					asked === "newPassword"
@@ -432,7 +425,7 @@ export function createListDesk(
 					values: wantedOf(message),
 					isCode: Object(message).isCode === true,
 				};
-				const question = questionFor(tabId);
+				const question = questionFor(tabId, origin, website.documentId);
 				const shows = asked === "point" ? pointing(website) : undefined;
 				const found: Shows | null = shows
 					? {
@@ -447,13 +440,9 @@ export function createListDesk(
 					: asked === "question" && question
 						? { content: question.content, choices: [], question }
 						: kind
-							? await findFor(
-									website,
-									kind,
-									app.biometrics(),
-									wanted,
-									() => isGone,
-								).catch(() => null)
+							? await findFor(website, kind, null, wanted, () => isGone).catch(
+									() => null,
+								)
 							: null;
 				if (isGone) return;
 				const content =

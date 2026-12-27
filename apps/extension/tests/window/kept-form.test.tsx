@@ -8,6 +8,7 @@ import {
 	screen,
 	vault,
 } from "@bittery/app/testing";
+import { WindowContext } from "../../src/window/app";
 
 const page = await import("../../src/window/page");
 mock.module("../../src/window/page", () => ({
@@ -54,9 +55,19 @@ async function open(draft: Kept) {
 				onLogOut: nothing,
 			}}
 		>
-			<ItemsProvider>
-				<Inside name="Mira" onAddAccount={nothing} />
-			</ItemsProvider>
+			<WindowContext.Provider
+				value={{
+					request: async () => ({
+						json: JSON.stringify({
+							value: { type: "loginEditor", data: { title: "Bakery" } },
+						}),
+					}),
+				}}
+			>
+				<ItemsProvider>
+					<Inside name="Mira" onAddAccount={nothing} />
+				</ItemsProvider>
+			</WindowContext.Provider>
 		</PlatformProvider>,
 	);
 	await account.show([vault("Private")], [login("Bakery", "Private")]);

@@ -1348,18 +1348,6 @@ impl ServerState {
             self.signed_out.push(token);
             return completed(200, &json!({ "success": true }));
         }
-        if request.path == "/api/v1/sessions/current/extension" {
-            let wanted = request.json();
-            assert!(
-                !text(&wanted, "clientId").is_empty() && !text(&wanted, "userAgent").is_empty()
-            );
-            let (token, ends_at_ms) = self.sign_in();
-            let answer = json!({
-                "expiresAt": super::create::rfc3339(ends_at_ms).unwrap(),
-                "sessionId": format!("session-of-{token}"), "token": token,
-            });
-            return completed(201, &answer);
-        }
         if let (Some(token), "DELETE") = (
             request.path.strip_prefix("/api/v1/sessions/session-of-"),
             request.method.as_str(),

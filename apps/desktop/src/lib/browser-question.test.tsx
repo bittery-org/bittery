@@ -1,5 +1,4 @@
 import { afterEach, expect, mock, test } from "bun:test";
-import { isLocalServer } from "@bittery/app";
 import { I18nProvider } from "@bittery/i18n/react/browser";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -21,17 +20,12 @@ const person = (accountId: string, access = "unlocked") => ({
 	displayIdentity: {
 		email: `${accountId}@brandt.example`,
 		serverUrl:
-			accountId === "local" ? "http://127.0.0.1:0" : "https://brandt.example",
+			accountId === "work" ? "http://127.0.0.1:0" : "https://brandt.example",
 	},
 });
 const session = {
 	accountId: "lena",
-	accounts: [
-		person("work"),
-		person("lena"),
-		person("local"),
-		person("old", "locked"),
-	],
+	accounts: [person("work"), person("lena"), person("old", "locked")],
 };
 const app = {
 	question: null as BrowserQuestion | null,
@@ -56,7 +50,10 @@ mock.module("@bittery/client-runtime/react", () => ({
 	useRuntimeClient: () => ({}),
 }));
 mock.module("@bittery/app", () => ({
-	isLocalServer,
+	useAttempt: () => ({
+		isRunning: false,
+		run: (work: () => Promise<void>) => work(),
+	}),
 	useBiometrics: () => ({
 		data: {
 			hardware: { kind: "touchId" },
@@ -76,8 +73,9 @@ afterEach(() => {
 async function show(
 	browser: string | null = "Google Chrome",
 	twoAsked = false,
+	passkey: BrowserQuestion["passkey"] = null,
 ) {
-	app.question = { id: "1", browser, twoAsked };
+	app.question = { id: "1", browser, twoAsked, passkey };
 	render(
 		<I18nProvider>
 			<QueryClientProvider client={new QueryClient()}>
@@ -95,11 +93,13 @@ const OPEN = ["lena", "work"];
 test("it says who asks and what that means, and the yes waits for the person", async () => {
 	const question = await show();
 	expect(question.textContent).toContain("Connect Google Chrome");
-	expect(question.textContent).toContain("Connect only if you did");
-	// Only open Accounts on Servers the browser can reach go over. The active one comes first.
+	expect(question.textContent).toContain("Did you ask to connect");
+	// An Account on the in-process Server is eligible too. The active Account comes first.
 	const shown = screen.getAllByRole("listitem").map((it) => it.textContent);
 	expect(shown).toEqual(["lena@brandt.example", "work@brandt.example"]);
-	expect(question.textContent).toContain("sees everything in these 2 accounts");
+	expect(question.textContent).toContain(
+		"for these 2 accounts while they are unlocked",
+	);
 	expect(document.activeElement === button("Connect")).toBe(false);
 
 	const field = screen.getByLabelText("Master password");
@@ -163,4 +163,24 @@ test("the question goes when nobody waits for it any more", async () => {
 	// Not the element itself: whatever does not fit is written out whole, with everything that hangs on it.
 	const isThere = () => screen.queryByTestId("browser-question") !== null;
 	await waitFor(() => expect(isThere()).toBe(false));
+});
+
+test("passkey verification names only the chosen Account and site and needs its password", async () => {
+	app.hasFinger = true;
+	const prompt = await show(null, false, {
+		origin: "https://shop.example",
+		accountId: "work",
+		creating: false,
+	});
+	expect(prompt.textContent).toContain("https://shop.example");
+	expect(prompt.textContent).toContain("work@brandt.example");
+	expect(prompt.textContent).not.toContain("lena@brandt.example");
+	fireEvent.input(screen.getByLabelText("Master password"), {
+		target: { value: "proof" },
+	});
+	await waitFor(() => expect(button("Continue").disabled).toBe(false));
+	fireEvent.click(button("Continue"));
+	expect(app.answers).toEqual([
+		{ ...NO, accountIds: ["work"], masterPassword: "proof" },
+	]);
 });

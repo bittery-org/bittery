@@ -139,7 +139,7 @@ pub struct ConnectBrowsersArgs {
     pub is_on: bool,
 }
 
-/// A browser wants the Accounts of the app. Only one asks at a time.
+/// One browser asks for approval or for verification of a Passkey choice.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "../../src/generated/tauri-commands.ts")]
@@ -149,6 +149,16 @@ pub struct BrowserQuestion {
     pub browser: Option<String>,
     /// Two have asked at once, and neither has got anything. A "no" says that somebody has read that.
     pub two_asked: bool,
+    pub passkey: Option<BrowserVerification>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "../../src/generated/tauri-commands.ts")]
+pub struct BrowserVerification {
+    pub account_id: String,
+    pub origin: String,
+    pub creating: bool,
 }
 
 /// `answer_browser(answer)`. Without a password and without a message for the finger it is a "no".

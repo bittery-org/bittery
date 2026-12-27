@@ -213,6 +213,7 @@ pub(super) struct ItemChange {
     account_id: AccountId,
     item_id: String,
     intent: ExistingItemIntent,
+    browser: Option<Box<crate::ItemEditGuard>>,
 }
 
 impl ItemChange {
@@ -221,6 +222,7 @@ impl ItemChange {
             account_id,
             item_id,
             intent: ExistingItemIntent::Trash,
+            browser: None,
         }
     }
 
@@ -229,6 +231,7 @@ impl ItemChange {
             account_id,
             item_id,
             intent: ExistingItemIntent::Restore,
+            browser: None,
         }
     }
 
@@ -236,12 +239,19 @@ impl ItemChange {
         account_id: AccountId,
         item_id: String,
         passkey: Zeroizing<crate::Passkey>,
+        browser: Option<Box<crate::ItemEditGuard>>,
     ) -> Self {
         Self {
             account_id,
             item_id,
             intent: ExistingItemIntent::AddPasskey { passkey },
+            browser,
         }
+    }
+
+    pub(super) fn for_browser(mut self, guard: crate::ItemEditGuard) -> Self {
+        self.browser = Some(Box::new(guard));
+        self
     }
 
     /// Gives a request back that is none.
@@ -317,6 +327,7 @@ impl ItemChange {
             account_id,
             item_id,
             intent,
+            browser: None,
         })
     }
 }
@@ -327,6 +338,7 @@ impl Runtime {
         account_id: AccountId,
         vault_id: String,
         draft: ItemDraft,
+        automatic_for: Option<&str>,
         cancellation: RequestCancellation,
     ) -> Result<RuntimeResponse, RuntimeError> {
         if matches!(&draft, ItemDraft::Login(login) if !login.passkeys.is_empty()) {
@@ -339,7 +351,26 @@ impl Runtime {
         if let Some(field) = item_form::wrong_line(&draft, None) {
             return Ok(RuntimeResponse::ItemDraftRefused { field });
         }
-        self.accept_new_item(account_id, cancellation, |_, _| {
+        self.accept_new_item(account_id, cancellation, |state, session| {
+            // The Vault can change from personal to Team after the page submits.
+            if let Some(origin) = automatic_for {
+                let vault = writable_vault(state, &vault_id)?;
+                let personal = vault.vault_type == crate::replica::AuthorityVaultType::Personal
+                    && vault
+                        .members
+                        .iter()
+                        .all(|member| member.user_id == state.user_id);
+                let made_here = matches!(&draft, ItemDraft::Login(login)
+                    if login.url.as_deref() == Some(origin) &&
+                        made_passwords::made_here(state, session, self.clock.now_ms()?,
+                            origin, login.password.as_deref().unwrap_or_default()));
+                if !personal || !made_here {
+                    return Err(RuntimeError::new(
+                        RuntimeErrorCode::AccessDenied,
+                        "saving this Login requires a choice",
+                    ));
+                }
+            }
             Ok((vault_id.clone(), draft.clone()))
         })
         .await
@@ -396,6 +427,7 @@ impl Runtime {
             account_id,
             item_id,
             mut intent,
+            browser,
         } = change;
         let _item = self.item_turn(&account_id, &item_id, &cancellation).await?;
         if let ExistingItemIntent::Update { draft, guard, .. } = &mut intent {
@@ -407,6 +439,19 @@ impl Runtime {
         let work = self
             .accept_work(&account_id, &cancellation, |state, session, now| {
                 let (keys, intent) = (&session.keys, intent.clone());
+                // Check the version inside the writer, including when a competing Sync
+                // makes us retry. Only the exact Item and Vault shown may be changed.
+                if let Some(guard) = browser.as_deref() {
+                    let current = state.current_item(&item_id);
+                    if guard.item_id != item_id
+                        || edit_conflict(state, keys, current.as_ref(), guard)?.is_some()
+                    {
+                        return Err(RuntimeError::new(
+                            RuntimeErrorCode::AccessDenied,
+                            "the selected Login changed",
+                        ));
+                    }
+                }
                 let operation =
                     self.prepare_existing_item_operation(state, keys, &item_id, intent, now)?;
                 if operation.kind == OperationKind::MoveItem {

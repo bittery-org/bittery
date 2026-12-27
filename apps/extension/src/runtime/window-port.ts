@@ -1,6 +1,6 @@
 /**
- * The Runtime over a Port, for the small window. The window has the same client as the Web, and this is
- * its transport. When the window closes, the browser ends the Port, and with it everything it waited for.
+ * The popup uses the shared UI client. This Port ends in the offscreen UI adapter, which
+ * translates supported interactions into specific Desktop actions. When the window closes, the browser ends the Port, and with it everything it waited for.
  */
 
 import {
@@ -26,7 +26,7 @@ type Port = Pick<
 	"postMessage" | "disconnect" | "onMessage" | "onDisconnect"
 >;
 
-/** The end in the document that runs the Runtime. */
+/** The offscreen end of a single popup session. */
 export function serveWindow(port: Port, runtime: RuntimeTransport): void {
 	// Every window counts from one, and the Runtime knows all of them.
 	const window = crypto.randomUUID();

@@ -8,7 +8,6 @@
 //! Session, so nothing that was opened reaches it once a Lock has begun.
 use super::account_setup::AccountSetup;
 use super::changes::AccountScope;
-use super::desktop_app::OpenedBy;
 #[cfg(feature = "mobile")]
 use super::password_report::Ratings;
 use super::projections::{is_empty_update, SeenParts};
@@ -230,8 +229,6 @@ pub(super) struct AccountAccess {
     /// The Server refused a password that fits here, so somebody has changed it elsewhere.
     pub(super) has_other_password: bool,
     pub(super) contact: super::freshness::Contact,
-    pub(super) asked_unlock: Option<super::unlock_handover::AskedUnlock>,
-    pub(super) desktop_app: super::desktop_app::InDesktopApp,
     /// A Lock leaves it. Whoever signs out or removes the Account takes it away.
     pub(super) draft: Option<super::form_drafts::KeptDraft>,
     /// It is being removed. Nothing starts for it any more.
@@ -250,8 +247,6 @@ impl Default for AccountAccess {
             waiting_reason: None,
             has_other_password: false,
             contact: Default::default(),
-            asked_unlock: None,
-            desktop_app: Default::default(),
             draft: None,
             is_leaving: false,
         }
@@ -291,6 +286,8 @@ struct Observer {
 #[derive(Default)]
 pub(super) struct Access {
     pub(super) accounts: HashMap<AccountId, AccountAccess>,
+    /// Revoking browser access also invalidates any grant still held by the native host.
+    pub(super) browser_generation: u64,
     /// Sign-ins, signups and recoveries. Their Account may not be known yet, so every Lock ends them.
     sign_in: Lifetime,
     /// What waits for the next request of a signup, a recovery or a new key.
@@ -299,8 +296,6 @@ pub(super) struct Access {
     pub(super) pending_address: Option<crate::SecretString>,
     /// A replacement key approved for one sign-in. Cleared on Lock and never used by existing Sessions.
     pub(super) approved_address: Option<crate::SecretString>,
-    /// What waits for the answer of the desktop app.
-    pub(super) asked_accounts: Option<super::account_handover::AskedAccounts>,
     /// The person was here a moment ago.
     #[cfg(feature = "mobile")]
     pub(super) person: Option<super::phone_passkeys::Person>,
@@ -355,7 +350,6 @@ impl Access {
     fn cancel_setup(&mut self) -> Ended {
         self.setup = None;
         self.pending_address = None;
-        self.asked_accounts = None;
         self.sign_in.end()
     }
 
@@ -368,7 +362,6 @@ impl Access {
         let mut ended = Ended::default();
         for (account_id, account) in &mut self.accounts {
             if account.session.is_none() && locked.contains(account_id) {
-                account.asked_unlock = None;
                 ended = ended.and(account.until_lock.end());
             }
         }
@@ -390,8 +383,6 @@ impl Access {
         }
         let account = self.account(account_id);
         account.session = None;
-        account.asked_unlock = None;
-        account.desktop_app.has_opened = false;
         account.closed_as = closed_as.unwrap_or(account.closed_as);
         if closed_as == Some(AccountAccessState::SignedOut) {
             account.draft = None;
@@ -592,17 +583,6 @@ impl Runtime {
         state: &Arc<AccountState>,
         keys: VaultKeyMaterial,
     ) -> Result<(), RuntimeError> {
-        self.open_session_by(OpenedBy::ThisDevice, alive, state, keys)
-    }
-
-    /// The one place that opens an Account.
-    pub(super) fn open_session_by(
-        &self,
-        opened_by: OpenedBy,
-        alive: Alive,
-        state: &Arc<AccountState>,
-        keys: VaultKeyMaterial,
-    ) -> Result<(), RuntimeError> {
         let account_id = &state.account_id;
         let session = Session::new(AccountScope::from(state), keys, alive);
         // What is here already is readable at once, also without a connection.
@@ -613,7 +593,6 @@ impl Runtime {
             return Err(ended_meanwhile());
         }
         let account = access.account(account_id);
-        account.desktop_app.allow(opened_by)?;
         account.waiting_reason = None;
         account.has_other_password = false;
         account.closed_as = AccountAccessState::Locked;
@@ -629,8 +608,6 @@ impl Runtime {
             }
             access.show_items_again(account_id);
         }
-        let desktop_app = &mut access.account(account_id).desktop_app;
-        desktop_app.note_opened(opened_by, is_open);
         access.touch();
         self.publish_in(&mut access);
         drop(access);

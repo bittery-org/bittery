@@ -4,7 +4,7 @@
  */
 
 import type { RuntimeClient } from "@bittery/client-runtime/client";
-import type { Website } from "./passkey-desk";
+import type { Website } from "./page";
 import type {
 	LoginToChange,
 	PlaceToSave,
@@ -30,7 +30,6 @@ type Client = Pick<
 	| "setLoginPassword"
 	| "trashItem"
 	| "moveItem"
-	| "madePasswords"
 	| "setQuietWebsite"
 >;
 
@@ -46,9 +45,11 @@ export const UNDO_FOR_MS = 8_000;
 const MOST_CHARACTERS = 1_000;
 
 /** What the tab shows now. `null` when it is gone. */
-export type LookAtTab = (
-	tabId: number,
-) => Promise<{ address: string; hasPasswordField: boolean } | null>;
+export type LookAtTab = (tabId: number) => Promise<{
+	address: string;
+	documentId?: string;
+	hasPasswordField: boolean;
+} | null>;
 
 export interface Question {
 	content: SaveContent;
@@ -69,7 +70,11 @@ export interface Card {
 export interface SaveDesk {
 	serveWebsite(port: Port, website: Website): void;
 	/** What to ask in this tab. */
-	questionFor(tabId: number): Question | undefined;
+	questionFor(
+		tabId: number,
+		origin?: string,
+		documentId?: string,
+	): Question | undefined;
 	/** Says in this tab what was saved, with the way back. */
 	tell(tabId: number, card: Card): void;
 }
@@ -78,10 +83,16 @@ export function createSaveDesk(
 	client: Client,
 	{
 		look,
+		wasGenerated,
 		show,
 		activeAccount,
 	}: {
 		look: LookAtTab;
+		wasGenerated: (
+			id: string,
+			password: string,
+			origin: string,
+		) => Promise<boolean>;
 		/** Only says that there is a question. */
 		show: (tabId: number) => Promise<unknown>;
 		activeAccount: () => string | null;
@@ -99,6 +110,7 @@ export function createSaveDesk(
 		since: number;
 		timer?: ReturnType<typeof setTimeout>;
 		question?: Question;
+		shown?: Website;
 		over?: AbortController;
 		/** It was saved without a question. */
 		savedAt?: number;
@@ -170,17 +182,38 @@ export function createSaveDesk(
 		if (typed.password === "") return false;
 		const tab = await look(tabId);
 		if (tab === null) return true;
+		if (
+			typed.shown &&
+			(tab.documentId !== typed.shown.documentId ||
+				tab.address !== typed.shown.url)
+		)
+			return true;
 		if (tab.hasPasswordField && typed.question === undefined)
 			return age > refusedAfterMs;
 		if (!isAllHere()) return false;
 		const inTime = new Promise((resolve) => setTimeout(resolve, saidAfterMs));
-		const card = await ask(client, typed, tab.address, activeAccount());
+		const website = tab.documentId
+			? {
+					tabId,
+					documentId: tab.documentId,
+					url: tab.address,
+					origin: new URL(tab.address).origin,
+				}
+			: undefined;
+		const card = await ask(
+			website ? onPage(client, website) : client,
+			typed,
+			tab.address,
+			activeAccount(),
+			wasGenerated,
+		);
 		if (typedIn.get(tabId) !== typed) return false;
 		if (card === null) return true;
 		if (card === "later") return false;
 		const isSame =
 			JSON.stringify(card.content) === JSON.stringify(typed.question?.content);
 		if (!isSame) {
+			typed.shown = website;
 			const saved = (await card.byItself?.().catch(() => null)) ?? null;
 			if (saved) typed.savedAt = Date.now();
 			if (typedIn.get(tabId) !== typed) return false;
@@ -199,6 +232,18 @@ export function createSaveDesk(
 			content: first.content,
 			isOver: over.signal,
 			answer: async (answer) => {
+				if (typed.origin && answer.type !== "notNow") {
+					const tab = await look(tabId);
+					if (
+						!tab ||
+						new URL(tab.address).origin !==
+							(typed.shown?.origin ?? typed.origin) ||
+						(typed.shown &&
+							(tab.documentId !== typed.shown.documentId ||
+								tab.address !== typed.shown.url))
+					)
+						throw nothingChosen();
+				}
 				const next = answer.type === "notNow" ? null : await card.act(answer);
 				if (next) card = next;
 				if (typedIn.get(tabId) === typed) forget(tabId);
@@ -240,7 +285,15 @@ export function createSaveDesk(
 				watch(tabId, typed);
 			});
 		},
-		questionFor: (tabId) => typedIn.get(tabId)?.question,
+		questionFor: (tabId, origin, documentId) => {
+			const typed = typedIn.get(tabId);
+			if (typed?.shown && typed.shown.documentId !== documentId) return;
+			return origin &&
+				typed?.origin &&
+				origin !== (typed.shown?.origin ?? typed.origin)
+				? undefined
+				: typed?.question;
+		},
 		tell(tabId, card) {
 			forget(tabId);
 			const now = Date.now();
@@ -257,6 +310,20 @@ export function createSaveDesk(
 /** The signs of the Vaults in the question. Nobody has to read all Items again with every look at the page. */
 type Faces = Map<string, VaultFace>;
 
+/** Scope the original offer and its follow-up actions to the document that displayed it.
+ * The offscreen adapter takes this context off before sending a named action to Desktop. */
+function onPage(client: Client, website: Website): Client {
+	const bound = <T>(input: T) => ({ ...input, website });
+	return {
+		...client,
+		createItem: (input) => client.createItem(bound(input)),
+		setLoginPassword: (input) => client.setLoginPassword(bound(input)),
+		trashItem: (input) => client.trashItem(bound(input)),
+		moveItem: (input) => client.moveItem(bound(input)),
+		setQuietWebsite: (input) => client.setQuietWebsite(bound(input)),
+	};
+}
+
 const nothingChosen = () => new Error("Nothing was chosen.");
 
 async function ask(
@@ -269,6 +336,11 @@ async function ask(
 	}: { origin: string; faces: Faces } & SentLogin,
 	page: string,
 	accountId: string | null,
+	wasGenerated: (
+		id: string,
+		password: string,
+		origin: string,
+	) => Promise<boolean>,
 ): Promise<
 	| Card
 	/** Another website is open, perhaps only on the way, or a Vault is not here yet. */
@@ -346,13 +418,15 @@ async function ask(
 				},
 				byItself: async () => {
 					// Where other people would see it, somebody has to say so.
-					if (place.people !== 1) return null;
-					const made = await client.madePasswords(place.accountId);
-					const isMade = made.some(
-						(it) => it.password === password && it.website === origin,
-					);
+					if (
+						new URL(page).origin !== origin ||
+						!place.isPersonal ||
+						place.people !== 1
+					)
+						return null;
+					const isMade = await wasGenerated(place.accountId, password, origin);
 					if (!isMade) return null;
-					const itemId = await create(client, login, place);
+					const itemId = await create(client, login, place, true);
 					return saved(place.name, "move", async () =>
 						askWhere(client, about, place, itemId),
 					);
@@ -381,11 +455,34 @@ export async function changePassword(
 		accountId,
 		itemId,
 		vaultName,
-	}: { accountId: string; itemId: string; vaultName: string },
+		guard,
+	}: {
+		accountId: string;
+		itemId: string;
+		vaultName: string;
+		guard?: import("@bittery/client-runtime/protocol").ItemEditGuard;
+	},
 	password: string,
 ): Promise<Card> {
 	const before = await passwordOf(client, accountId, itemId);
-	await client.setLoginPassword({ accountId, itemId, password });
+	await client.setLoginPassword({
+		accountId,
+		itemId,
+		password,
+		...(guard && { guard }),
+	});
+	if (guard) {
+		const changed = (await itemsOf(client, accountId))?.items.find(
+			(it) => it.itemId === itemId,
+		)?.editGuard;
+		if (!changed || guard.contentId === changed.contentId)
+			return saved(vaultName, null);
+		return saved(vaultName, "undo", async () => {
+			const undo = { accountId, itemId, guard: changed, password: "" };
+			await client.setLoginPassword(undo);
+			return null;
+		});
+	}
 	if (!before) return saved(vaultName, null);
 	return saved(vaultName, "undo", async () => {
 		const old = { accountId, itemId, password: before };
@@ -407,6 +504,7 @@ async function create(
 	client: Pick<Client, "suggestItemValues" | "createItem">,
 	{ origin, userName, password }: { origin: string } & SentLogin,
 	{ accountId, vaultId }: PlaceToSave,
+	automatic = false,
 ): Promise<string> {
 	const { hostname: host } = new URL(origin);
 	const { title } = await client.suggestItemValues({
@@ -415,6 +513,7 @@ async function create(
 		written: { line: "website", text: host },
 	});
 	const { itemId } = await client.createItem({
+		...(automatic && { automatic }),
 		accountId,
 		vaultId,
 		draft: {
@@ -509,6 +608,7 @@ export async function placesIn(
 			vaultId: vault.vaultId,
 			name: vault.name,
 			vault: faceOf(vault),
+			isPersonal: vault.vaultType === "personal",
 			people: Math.max(vault.members.length, 1),
 		}));
 }

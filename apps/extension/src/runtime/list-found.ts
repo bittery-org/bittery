@@ -5,7 +5,10 @@ import type {
 	PageValue,
 	RuntimeClient,
 } from "@bittery/client-runtime/client";
-import type { ItemsProjection } from "@bittery/client-runtime/protocol";
+import type {
+	ItemEditGuard,
+	ItemsProjection,
+} from "@bittery/client-runtime/protocol";
 import { hasEncryption, hostOf } from "../lib/address";
 import { type CodeTarget, targetsFor, withCodes } from "./code-desk";
 import { type FillKind, KIND_OF } from "./fill-messages";
@@ -37,6 +40,7 @@ export interface Wanted {
 }
 
 export interface Choice {
+	guard?: ItemEditGuard | null;
 	accountId: string;
 	itemId: string;
 }
@@ -69,7 +73,8 @@ export async function find(
 	);
 	const open = accounts.filter(({ access }) => access === "unlocked");
 	if (open.length === 0)
-		return accounts.some(({ access }) => access === "locked")
+		return accounts.length === 0 ||
+			accounts.some(({ access }) => access === "locked")
 			? { content: { type: "locked", biometrics }, choices: [] }
 			: null;
 	if (kind === "newPassword") return newPassword(wanted);
@@ -117,7 +122,9 @@ async function findLogins(
 			content: {
 				type: "code",
 				host: new URL(origin).host,
-				logins: targets.map(({ accountId: _, itemId: __, ...login }) => login),
+				logins: targets.map(
+					({ accountId: _, itemId: __, guard: _guard, ...login }) => login,
+				),
 				step: { type: "offer" },
 			},
 			choices: [],
@@ -154,7 +161,7 @@ function findEntries(
 	const entries = [...shown].flatMap(([accountId, items]) =>
 		(items?.items ?? [])
 			.filter((it) => !it.deletedAt && !it.unsaved)
-			.flatMap(({ itemId, vaultId, data }) => {
+			.flatMap(({ itemId, vaultId, data, editGuard }) => {
 				if (data.category !== category) return [];
 				const { title } = data.data;
 				const note =
@@ -164,7 +171,9 @@ function findEntries(
 							? (data.data.addresses?.[0]?.street ?? "")
 							: "";
 				const usedAt = items?.lastUsed.items[itemId] ?? "";
-				return [{ accountId, itemId, vaultId, title, note, usedAt }];
+				return [
+					{ accountId, itemId, vaultId, title, note, usedAt, guard: editGuard },
+				];
 			}),
 	);
 	if (entries.length === 0) return null;
@@ -206,7 +215,11 @@ function listOf(
 	});
 	return {
 		all,
-		choices: entries.map(({ accountId, itemId }) => ({ accountId, itemId })),
+		choices: entries.map(({ accountId, itemId, guard }) => ({
+			accountId,
+			itemId,
+			...(guard && { guard }),
+		})),
 		content: {
 			type: "rows",
 			kind,

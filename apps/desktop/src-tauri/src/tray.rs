@@ -1,4 +1,4 @@
-//! Closing the window keeps the local Server available. Quit still ends the entire app.
+//! Closing the window keeps Desktop available to browsers. Quit still ends the entire app.
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
@@ -34,10 +34,6 @@ fn has_host() -> bool {
     .and_then(|proxy| proxy.cached_property("IsStatusNotifierHostRegistered"))
     .and_then(|value| value.get::<bool>())
     .unwrap_or(false)
-}
-
-pub(crate) fn remove(app: &AppHandle) {
-    app.remove_tray_by_id(TRAY);
 }
 
 pub(crate) fn install(app: &AppHandle) {

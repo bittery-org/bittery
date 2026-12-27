@@ -4,6 +4,7 @@
  */
 
 import type { RuntimeClient } from "@bittery/client-runtime/client";
+import type { ItemEditGuard } from "@bittery/client-runtime/protocol";
 import { hasEncryption } from "../lib/address";
 import { targetsFor, withCodes } from "./code-desk";
 import type { FillWish } from "./fill-messages";
@@ -29,13 +30,11 @@ export function createShortcutDesk(
 		allow,
 		tellPage,
 		openWindow,
-		app,
 	}: {
 		allow: (wish: FillWish) => void;
 		/** Whether the page has a field for it. */
 		tellPage: (tabId: number, message: AtField) => Promise<boolean>;
 		openWindow: (tabId: number) => Promise<boolean>;
-		app: { noteUse(): void; settled(): Promise<void> };
 	},
 ): ShortcutDesk {
 	const isLocked = () =>
@@ -44,9 +43,7 @@ export function createShortcutDesk(
 			.getSnapshot()
 			.accounts.some(({ access }) => access === "unlocked");
 
-	const act = async ({ shortcut, tabId, address }: FromKeys) => {
-		app.noteUse();
-		if (isLocked()) await app.settled();
+	const act = async ({ shortcut, tabId, address, documentId }: FromKeys) => {
 		const { origin } = new URL(address);
 		const show = (how: AtField["how"]) =>
 			tellPage(tabId, { type: AT_FIELD, shortcut, how });
@@ -67,7 +64,16 @@ export function createShortcutDesk(
 		if (isClear && hasEncryption(origin)) {
 			const { accountId, itemId } = login;
 			const only = shortcut === "login" ? undefined : [shortcut];
-			allow({ tabId, origin, accountId, itemId, isForeign: false, only });
+			allow({
+				tabId,
+				origin,
+				accountId,
+				itemId,
+				isForeign: false,
+				...("guard" in login && { guard: login.guard as ItemEditGuard }),
+				only,
+				...(documentId && { documentId, url: address }),
+			});
 			if (await show("fill")) return;
 		} else if (logins.length > 0 || canSetUp) {
 			if (await show("list")) return;

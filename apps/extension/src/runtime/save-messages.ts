@@ -6,7 +6,7 @@ export interface SentLogin {
 	password: string;
 }
 
-/** What the document of the Runtime asks a page, through the service worker. */
+/** What the offscreen document asks a page, through the service worker. */
 export const HAS_PASSWORD_FIELD = "bittery:has-password-field";
 /** There is a question for the person. What it is stands in a frame, not in this message. */
 export const SHOW_QUESTION = "bittery:show-question";
@@ -19,6 +19,7 @@ export interface VaultFace {
 }
 
 export interface PlaceToSave {
+	isPersonal?: boolean;
 	accountId: string;
 	vaultId: string;
 	name: string;

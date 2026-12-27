@@ -29,7 +29,7 @@ on the way writes it down. A private network such as Tailscale as the default: i
 find nothing, but every person needs one more app and account on every device, and companies pay for each person. The
 guide explains it for those who want it, and the lock stays on. A tunnel with a sign-in in front, such as Cloudflare
 Access: the connection ends at the provider, who could change the Web app, and our own clients would have to learn its
-sign-in. Client certificates: people cannot be expected to install them in a browser, an extension and on a phone. A
+sign-in. Client certificates: people cannot be expected to install them in a browser and on a phone. A
 secret for each person: it needs a database query before the lock, and removing somebody from the Team already ends
 their Sessions and their access to shared Vaults.
 
@@ -37,7 +37,7 @@ their Sessions and their access to shared Vaults.
 share link. A mistake in the lock has nothing behind it, so a test walks every route. The bundled object storage and
 the attachments in a data folder are protected only by their signed addresses. Browser histories keep the whole address, and a proxy that logs headers keeps
 the secret; the bundled Caddy leaves it out. A program that cuts a link at the `#` breaks it, so the page says so and
-takes a pasted address. Pictures in Desktop and the Extension cannot send a header and use a derived key that opens only
+takes a pasted address. Pictures in Desktop cannot send a header and use a derived key that opens only
 them. Until clients can change the secret by themselves, a new one means that everybody opens the new address and signs
 in again in apps. A client that asks for the address of a Server, as in ADR 0016, asks for the whole one.
 
@@ -57,5 +57,6 @@ Existing Sessions retain their own trust until then. Separate object storage use
 
 Web always needs HTTPS the browser trusts. A QR code cannot change a browser's trust store.
 
-The standalone Extension cannot check a pin, so Desktop excludes paired Accounts from Session
-and unlock handover.
+An approved Extension can use a paired Account through Desktop (ADR 0004). Desktop's Core
+checks the Server key and owns the Session. The Extension never receives the pairing address
+or connects to the Server, so the browser does not need to trust the Server's certificate.

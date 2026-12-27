@@ -8,7 +8,9 @@ const pages = readdirSync(dist).filter((file) => file.endsWith(".html"));
 
 const missing = [
 	manifest.action.default_popup,
-	...manifest.web_accessible_resources.flatMap(({ resources }) => resources),
+	...(manifest.web_accessible_resources ?? []).flatMap(
+		({ resources }) => resources,
+	),
 ]
 	.filter((file) => !file.includes("*") && !existsSync(join(dist, file)))
 	.map((file) => `manifest.json -> ${file}`);

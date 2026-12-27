@@ -1,62 +1,37 @@
-/** What the small window has to do with the desktop app. */
-
-import type { RuntimeSessionSnapshot } from "@bittery/client-runtime/client";
-import { useRuntimeSession } from "@bittery/client-runtime/react";
+import type { RuntimeTransport } from "@bittery/client-runtime/client";
 import { createContext, useContext, useEffect, useState } from "react";
-import type { FromAppWindow, ToAppWindow } from "../runtime/app-link";
-import { APP_WINDOW_PORT, connectToRuntime } from "../runtime/wake";
+import type { WindowRequest } from "../runtime/panel";
 
-type AccountStatus = RuntimeSessionSnapshot["accounts"][number];
-
-let connecting: Promise<chrome.runtime.Port> | undefined;
-
-function connected(): Promise<chrome.runtime.Port> {
-	connecting ??= connectToRuntime(APP_WINDOW_PORT);
-	return connecting;
+export const WindowContext = createContext<Pick<
+	RuntimeTransport,
+	"request"
+> | null>(null);
+export function useWindowTransport() {
+	const transport = useContext(WindowContext);
+	if (!transport) throw new Error("Missing browser connection");
+	return transport;
 }
-
-export async function tellApp(message: FromAppWindow): Promise<void> {
-	(await connected()).postMessage(message);
-}
-
-/** `null` until it is known whether the app opens it by itself. */
-const AppContext = createContext<ToAppWindow | null>(null);
-export const AppProvider = AppContext.Provider;
-export const useApp = () => useContext(AppContext);
-
-/** Listens for as long as the window is there. */
-export function useAppState(): ToAppWindow | null {
-	const [app, setApp] = useState<ToAppWindow | null>(null);
-	useEffect(() => {
-		let isHere = true;
-		const listen = (message: ToAppWindow) => {
-			if (isHere) setApp(message);
-		};
-		void connected().then((port) => port.onMessage.addListener(listen));
-		return () => {
-			isHere = false;
-		};
-	}, []);
-	return app;
-}
-
-/** Whether the app has the Account of this window. Then both lock and open together. */
-export function useIsInApp(): boolean {
-	const { accounts, accountId } = useRuntimeSession();
-	return accounts.some((it) => it.accountId === accountId && it.inDesktopApp);
-}
-
-/** Whether the desktop app opens this Account, and not the master password. */
-export function useIsOpenedByApp(account: AccountStatus | undefined): boolean {
-	const app = useApp();
-	if (!account?.inDesktopApp) return false;
-	const { inDesktopApp, waitingReason } = account;
-	return (
-		inDesktopApp !== "unlocked" ||
-		!(app?.hasRefused || waitingReason === "reauthenticationRequired")
+export async function windowRequest(
+	transport: Pick<RuntimeTransport, "request">,
+	request: WindowRequest,
+	signal?: AbortSignal,
+) {
+	const { json } = await transport.request(
+		crypto.randomUUID(),
+		JSON.stringify(request),
+		{ signal },
 	);
+	return JSON.parse(json).value;
 }
 
+type Command = { type: "lock" | "connect" | "open" };
+let send: ((command: Command) => void) | undefined;
+export function onCommand(handler: typeof send) {
+	send = handler;
+}
+export function tellApp(message: Command) {
+	send?.(message);
+}
 const READABLE_AFTER_MS = 500;
 
 /**

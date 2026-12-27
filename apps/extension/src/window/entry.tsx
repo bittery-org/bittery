@@ -16,12 +16,14 @@ import {
 	useItems,
 	useNextStep,
 	useOneTimeCode,
-	usePlatform,
 	VaultSign,
 	websiteOf,
 } from "@bittery/app/for-extension";
 import type { LoginForPage } from "@bittery/client-runtime/client";
 import type { RuntimeVaultOption } from "@bittery/client-runtime/presentation";
+import { mapRuntimeItemsProjection } from "@bittery/client-runtime/presentation";
+import type { BrowserAnswer } from "@bittery/client-runtime/protocol";
+import { useRuntimeClient } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
 import {
 	Button,
@@ -36,6 +38,7 @@ import {
 	MenuItem,
 	MenuTrigger,
 	Secret,
+	Tile,
 	toast,
 	useCopied,
 } from "@bittery/ui";
@@ -51,6 +54,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { namesOf } from "@/lib/value-names";
 import { EnterSign, RowWords, rowLine, rowLook } from "@/look/row";
 import { surface } from "@/look/surface";
+import { tellApp, useWindowTransport, windowRequest } from "./app";
 import {
 	givesTo,
 	hasFieldsFor,
@@ -64,6 +68,14 @@ import {
 	NoEncryption,
 	UnclearFields,
 } from "./warnings";
+
+/** Look up just the origin in this browser profile. No path, user name or query. */
+function browserIcon(href: string) {
+	const icon = new URL(chrome.runtime.getURL("/_favicon/"));
+	icon.searchParams.set("pageUrl", new URL(href).origin);
+	icon.searchParams.set("size", "32");
+	return icon.href;
+}
 
 type Fill = (item: Item, isForeign: boolean) => Promise<boolean>;
 type Point = (item: Item) => Promise<void>;
@@ -110,7 +122,7 @@ export function Entry({
 	onToggle: () => void;
 }) {
 	const { m } = useI18n();
-	const { vaultById } = useItems();
+	const { vaultById, hidesWebsiteIcons } = useItems();
 	const vault = vaultById.get(item.vaultId);
 	const account = accountOf(item);
 	const row = useRef<HTMLLIElement>(null);
@@ -118,7 +130,8 @@ export function Entry({
 	useEffect(() => {
 		if (isOpen || isChosen) row.current?.scrollIntoView({ block: "nearest" });
 	}, [isOpen, isChosen]);
-	const website = login?.isExact ? null : websiteOf(item);
+	const site = websiteOf(item);
+	const website = login?.isExact ? null : site;
 	return (
 		// biome-ignore lint/a11y/useFocusableInteractive: the focus stays in the search field
 		// biome-ignore lint/a11y/useSemanticElements: a row opens here, and no table can do that
@@ -163,6 +176,8 @@ export function Entry({
 				/>
 				{words && isHere && vault && !isOpen ? (
 					<VaultSign vault={vault} look="tile" className="size-tile" />
+				) : site && !hidesWebsiteIcons ? (
+					<Tile name={item.title} picture={browserIcon(site.href)} />
 				) : (
 					<ItemTile item={item} />
 				)}
@@ -272,7 +287,6 @@ function More({
 	onEdit: (item: Item) => void;
 }) {
 	const { m } = useI18n();
-	const { serverUrl } = usePlatform();
 	return (
 		<Menu>
 			<MenuTrigger
@@ -290,7 +304,7 @@ function More({
 						{m.item_edit()}
 					</MenuItem>
 				)}
-				<MenuItem onClick={() => openWebsite(serverUrl)}>
+				<MenuItem onClick={() => tellApp({ type: "open" })}>
 					<IconArrowUpRight />
 					{m.window_open_in_bittery()}
 				</MenuItem>
@@ -321,11 +335,44 @@ function Open({
 	const attempt = useAttempt();
 	const vault = useItems().vaultById.get(item.vaultId);
 	const steps = stepsOf(item);
+	const transport = useWindowTransport();
+	const [details, setDetails] = useState<Item>();
+	useEffect(() => {
+		const { accountId, projection } = item;
+		const guard = projection.editGuard;
+		if (!guard || !("availableSteps" in projection)) return;
+		const controller = new AbortController();
+		void windowRequest(
+			transport,
+			{ type: "detailsWindow", accountId, guard },
+			controller.signal,
+		)
+			.then((reply: BrowserAnswer) => {
+				if (reply.type !== "details" || controller.signal.aborted) return;
+				const [current] = mapRuntimeItemsProjection({
+					accountId,
+					items: [{ ...projection, data: reply.data }],
+					lastUsed: { items: {}, vaults: {} },
+					vaults: [],
+					nextVaultColor: "teal",
+					replicaRevision: "0",
+				});
+				setDetails(current);
+			})
+			.catch(() => {});
+		return () => controller.abort();
+	}, [transport, item]);
+	const shown =
+		details?.projection.editGuard === item.projection.editGuard && details
+			? details
+			: item;
 	const canFill = hasFieldsFor(page, item);
 	const isLogin = item.category === "login";
 	const gives = givesTo(page, item);
 	const unclear =
-		login && !canFill && (item.username || item.password)
+		login &&
+		!canFill &&
+		(item.username || steps.some((it) => it.name === "password"))
 			? page?.unclear
 			: null;
 	const isWaitedFor = login?.isExact && page?.serverWaits;
@@ -421,9 +468,9 @@ function Open({
 			<div className="px-inset [--color-ink-quiet:var(--color-ink-soft)] not-first:-mt-5.5 has-[>div:empty]:hidden [&>*>*]:pr-1.75">
 				<ItemValues
 					item={{
-						...item,
+						...shown,
 						// The first one stands above, or is the page itself.
-						urls: item.urls.filter(
+						urls: shown.urls.filter(
 							(url) => url !== item.url || !(login?.isExact || websiteOf(item)),
 						),
 						attachments: [],
@@ -455,6 +502,32 @@ function StepRow({
 	const isNext = nextStep === step.name;
 	const isCode = step.name === "code";
 	const hides = step.isSecret && !isCode;
+	const runtime = useRuntimeClient();
+	const [value, setValue] = useState(step.value);
+	useEffect(() => {
+		setValue(step.value);
+		if (isCode || (hides && !isShown) || step.value !== null) return;
+		const controller = new AbortController();
+		void runtime
+			.readItemValue(
+				{ accountId: item.accountId, itemId: item.id, step: step.name },
+				{ signal: controller.signal },
+			)
+			.then((text) => {
+				if (!controller.signal.aborted) setValue(text);
+			})
+			.catch(() => {});
+		return () => controller.abort();
+	}, [
+		runtime,
+		item.accountId,
+		item.id,
+		step.value,
+		step.name,
+		isCode,
+		hides,
+		isShown,
+	]);
 	return (
 		<li className="group/value relative flex min-h-value items-center py-1.5 pr-1.75 pl-inset before:absolute before:inset-x-inset before:top-0 before:h-px before:bg-line first:before:hidden hover:bg-hover">
 			<button
@@ -471,9 +544,9 @@ function StepRow({
 				{isCode ? (
 					<Code item={item} />
 				) : !hides ? (
-					step.value
+					value
 				) : isShown ? (
-					<Secret className="text-small leading-5">{step.value ?? ""}</Secret>
+					<Secret className="text-small leading-5">{value ?? ""}</Secret>
 				) : (
 					<HiddenSecret />
 				)}

@@ -553,23 +553,6 @@ export interface paths {
         readonly patch?: never;
         readonly trace?: never;
     };
-    readonly "/api/v1/sessions/current/extension": {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path?: never;
-            readonly cookie?: never;
-        };
-        readonly get?: never;
-        readonly put?: never;
-        /** @description The desktop app signs the browser extension on the same computer in. The extension gets a Session of its own, which does not count as a recent sign-in. */
-        readonly post: operations["createExtensionSession"];
-        readonly delete?: never;
-        readonly options?: never;
-        readonly head?: never;
-        readonly patch?: never;
-        readonly trace?: never;
-    };
     readonly "/api/v1/sessions/current/refresh": {
         readonly parameters: {
             readonly query?: never;
@@ -1537,12 +1520,6 @@ export interface components {
         };
         readonly CreateAttachmentResponse: {
             readonly attachmentId: string;
-        };
-        readonly CreateExtensionSessionRequest: {
-            /** @description The `bittery-client-id` that the extension sends itself. */
-            readonly clientId: string;
-            /** @description The browser that the extension is in. */
-            readonly userAgent: string;
         };
         readonly CreateItemBody: {
             readonly category: components["schemas"]["ItemCategory"];
@@ -3988,39 +3965,6 @@ export interface operations {
                 };
                 content: {
                     readonly "application/json": components["schemas"]["SuccessResponse"];
-                };
-            };
-            /** @description Refused. `code` says why, and `Retry-After` when it works again, if that is known */
-            readonly default: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/problem+json": components["schemas"]["ProblemDetails"];
-                };
-            };
-        };
-    };
-    readonly createExtensionSession: {
-        readonly parameters: {
-            readonly query?: never;
-            readonly header?: never;
-            readonly path?: never;
-            readonly cookie?: never;
-        };
-        readonly requestBody: {
-            readonly content: {
-                readonly "application/json": components["schemas"]["CreateExtensionSessionRequest"];
-            };
-        };
-        readonly responses: {
-            /** @description Created */
-            readonly 201: {
-                headers: {
-                    readonly [name: string]: unknown;
-                };
-                content: {
-                    readonly "application/json": components["schemas"]["RefreshSessionResponse"];
                 };
             };
             /** @description Refused. `code` says why, and `Retry-After` when it works again, if that is known */

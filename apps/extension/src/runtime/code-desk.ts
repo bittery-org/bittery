@@ -5,6 +5,7 @@ import type {
 	RuntimeClient,
 } from "@bittery/client-runtime/client";
 import type {
+	ItemEditGuard,
 	ItemProjection,
 	VaultProjection,
 } from "@bittery/client-runtime/protocol";
@@ -19,6 +20,7 @@ type Client = Pick<
 
 /** A login that has no codes yet, and that this person may change. */
 export interface CodeTarget extends CodeLogin {
+	guard?: ItemEditGuard | null;
 	accountId: string;
 	itemId: string;
 }
@@ -65,6 +67,7 @@ export async function targetsFor(
 			const { accountId, itemId } = login;
 			const { title, username } = item.data.data;
 			const target: Omit<CodeTarget, "account"> = {
+				guard: item.editGuard,
 				accountId,
 				itemId,
 				title,
@@ -106,7 +109,10 @@ export async function readCode(
 
 async function readPicture(picture: string): Promise<string | null> {
 	const { default: decodeQR } = await import("qr/decode.js");
-	const image = await createImageBitmap(await (await fetch(picture)).blob());
+	const encoded = picture.split(",")[1];
+	if (!encoded) throw new Error("The browser returned no picture.");
+	const bytes = Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0));
+	const image = await createImageBitmap(new Blob([bytes]));
 	const { width, height } = image;
 	const context = new OffscreenCanvas(width, height).getContext("2d");
 	if (!context) return null;

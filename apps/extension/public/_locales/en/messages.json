@@ -3,10 +3,10 @@
 		"message": "Bittery"
 	},
 	"extDescription": {
-		"message": "Passwords and passkeys, encrypted on your device. Zero-knowledge autofill."
+		"message": "Use Bittery for desktop to fill and save logins and use passkeys in this browser."
 	},
 	"menuLogin": {
-		"message": "Fill in the login"
+		"message": "Choose a login to fill in"
 	},
 	"menuUserName": {
 		"message": "Only the username"

@@ -62,7 +62,6 @@ data class AccountStatus(
 	val accountId: String,
 	val displayIdentity: AccountDisplayIdentity? = null,
 	val hidesWebsiteIcons: Boolean = false,
-	val inDesktopApp: AccountAccessState? = null,
 	val lostChanges: Long = 0,
 	val offline: OfflineStatus? = null,
 	val replicaRevision: String,

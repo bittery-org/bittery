@@ -5,7 +5,7 @@
 
 import type { RuntimeClient, ShownForm } from "@bittery/client-runtime/client";
 import type { FillDesk } from "./fill-desk";
-import type { Website } from "./passkey-desk";
+import type { Website } from "./page";
 
 type Port = Pick<
 	chrome.runtime.Port,

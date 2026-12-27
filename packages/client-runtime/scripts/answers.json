@@ -61,7 +61,6 @@
 	"findShownForms": ["shownForms"],
 	"findWhatToSave": ["whatToSave"],
 	"findWhatToSaveForApp": ["whatToSave"],
-	"followDesktopApp": ["unlockKeysRequested"],
 	"forgetLoginApp": ["noted"],
 	"giveAccess": ["accessGiven"],
 	"hideFormerMember": ["formerMemberHidden"],
@@ -126,8 +125,6 @@
 	"renameAttachment": ["attachmentRenamed"],
 	"renameDeviceSession": ["deviceSessionRenamed"],
 	"replaceVaultKey": ["vaultKeyLeavesUnreadable", "vaultKeyReplaced"],
-	"requestAccounts": ["accountsRequested"],
-	"requestUnlockKey": ["unlockKeysRequested"],
 	"resendTeamInvitation": [
 		"teamInvitationAdminUncertain",
 		"teamInvitationResent"
@@ -167,10 +164,8 @@
 	"signOut": ["accessChanged"],
 	"suggestItemValues": ["itemValuesSuggested"],
 	"suggestVaultIcon": ["vaultIconSuggested"],
-	"takeAccounts": ["accountsTaken"],
 	"trashItem": ["accepted"],
 	"unlockAccount": ["accountUnlocked"],
-	"unlockWithKey": ["accessChanged"],
 	"updateItem": ["accepted", "itemDraftRefused", "itemEditNotSaved"],
 	"updateTeam": ["teamUpdated"],
 	"updateTeamMemberRole": ["teamMemberRoleUpdated"],

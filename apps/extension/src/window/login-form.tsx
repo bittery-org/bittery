@@ -12,7 +12,6 @@ import {
 	useItems,
 	useLeave,
 	useNewItemLoss,
-	useWithCodeKey,
 	type Writing,
 } from "@bittery/app/for-extension";
 import { creatableVaults } from "@bittery/client-runtime/presentation";
@@ -106,7 +105,13 @@ export function NewLogin({
 					if (isForPage) {
 						const { tabId, address } = page;
 						const { origin } = new URL(address);
-						const place = { tabId, origin, isForeign: false };
+						const place = {
+							tabId,
+							origin,
+							isForeign: false,
+							documentId: page.documentId,
+							url: address,
+						};
 						if (
 							await fillIn({ ...place, accountId, itemId }).catch(() => false)
 						)
@@ -123,7 +128,7 @@ export function NewLogin({
 
 /** What it does goes on after the form is gone, so it is done where the form comes from. */
 export function EditLogin(props: EditLoginProps) {
-	const whole = useWithCodeKey(props.item);
+	const whole = props.item;
 	return whole && <EditForm {...props} item={whole} opened={props.item} />;
 }
 

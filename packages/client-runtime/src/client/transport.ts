@@ -5,8 +5,7 @@ import type {
 } from "../../generated/runtime-protocol/contract";
 
 /**
- * The one seam every host substitutes: a Worker channel on Web, a Tauri bridge on Desktop,
- * an MV3 port in the Extension. It carries strings, and the file of an
+ * The one seam every host substitutes: a Worker channel on Web and a Tauri bridge on Desktop. It carries strings, and the file of an
  * upload or a download next to them.
  */
 export interface RuntimeTransport {

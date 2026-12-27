@@ -1,4 +1,4 @@
-import { isLocalServer, useBiometrics, wayOf } from "@bittery/app";
+import { useAttempt, useBiometrics, wayOf } from "@bittery/app";
 import { useRuntimeSession } from "@bittery/client-runtime/react";
 import { useI18n } from "@bittery/i18n/react";
 import { Field, Question, SecretInput } from "@bittery/ui";
@@ -12,10 +12,7 @@ import { answerBrowser, browserQuestion, listenBrowserAsks } from "./native";
 /** What comes earlier was meant for something else. The app checks it as well. */
 const READABLE_AFTER_MS = 700;
 
-/**
- * A browser wants the Accounts of the app, at the first start of the extension (ADR 0004). Whoever says yes
- * gives it everything in them, so they prove themselves. While the app is locked, its lock comes first.
- */
+/** Only Desktop asks for proof of presence, for pairing or a particular WebAuthn request. */
 export function BrowserAsks() {
 	const [question, setQuestion] = useState<BrowserQuestion | null>(null);
 	const { accounts, accountId } = useRuntimeSession();
@@ -28,14 +25,9 @@ export function BrowserAsks() {
 		const listening = listenBrowserAsks(() => void look());
 		return () => void listening.then((stop) => stop());
 	}, [look]);
+	// Even an in-process Server works. Only Desktop needs to reach it.
 	const open = accounts
-		// The browser cannot reach a Server that runs inside Desktop.
-		.filter(
-			({ access, displayIdentity }) =>
-				access === "unlocked" &&
-				displayIdentity &&
-				!isLocalServer(displayIdentity.serverUrl),
-		)
+		.filter((account) => account.access === "unlocked")
 		.sort(
 			(one, other) =>
 				Number(other.accountId === accountId) -
@@ -43,7 +35,11 @@ export function BrowserAsks() {
 		);
 	if (question === null || open.length === 0) return null;
 	if (question.twoAsked) return <TwoAsked key={question.id} id={question.id} />;
-	return <Ask key={question.id} question={question} accounts={open} />;
+	const shown = question.passkey
+		? open.filter((it) => it.accountId === question.passkey?.accountId)
+		: open;
+	if (!shown.length) return null;
+	return <Ask key={question.id} question={question} accounts={shown} />;
 }
 
 /** So that a click that was meant for something else does not count. */
@@ -84,7 +80,7 @@ function TwoAsked({ id }: { id: string }) {
 type Accounts = ReturnType<typeof useRuntimeSession>["accounts"];
 
 function Ask({
-	question: { id, browser },
+	question: { id, browser, passkey },
 	accounts,
 }: {
 	question: BrowserQuestion;
@@ -93,7 +89,7 @@ function Ask({
 	const { m } = useI18n();
 	const { data: biometrics } = useBiometrics();
 	const isReadable = useIsReadable();
-	const [isBusy, setIsBusy] = useState(false);
+	const attempt = useAttempt();
 	const [password, setPassword] = useState("");
 	const [refusal, setRefusal] = useState<BrowserRefusal | null>(null);
 	const accountIds = accounts.map(({ accountId }) => accountId);
@@ -101,7 +97,10 @@ function Ask({
 		({ accountId }) => accountId === accountIds[0],
 	);
 	const hasFinger =
-		first?.enabled === true && !first.failure && refusal !== "noFinger";
+		!passkey &&
+		first?.enabled === true &&
+		!first.failure &&
+		refusal !== "noFinger";
 	const way = biometrics && hasFinger ? wayOf(biometrics.hardware, m) : null;
 	const words: Partial<Record<BrowserRefusal, string>> = {
 		wrongPassword: m.error_master_password_wrong(),
@@ -109,23 +108,21 @@ function Ask({
 		noFinger: m.browser_asks_no_finger(),
 		failed: m.browser_asks_failed(),
 	};
-	const say = async (isYes: boolean) => {
-		setIsBusy(isYes);
-		setRefusal(null);
-		try {
-			await answerBrowser({
-				id,
-				accountIds,
-				masterPassword: isYes && !way ? password : null,
-				promptMessage: isYes && way ? m.browser_asks_prompt() : null,
-			});
-		} catch (refusal) {
-			setRefusal(refusal as BrowserRefusal);
-			setPassword("");
-		} finally {
-			setIsBusy(false);
-		}
-	};
+	const say = (isYes: boolean) =>
+		attempt.run(async () => {
+			setRefusal(null);
+			try {
+				await answerBrowser({
+					id,
+					accountIds,
+					masterPassword: isYes && !way ? password : null,
+					promptMessage: isYes && way ? m.browser_asks_prompt() : null,
+				});
+			} catch (refusal) {
+				setRefusal(refusal as BrowserRefusal);
+				setPassword("");
+			}
+		});
 	const problem = refusal ? words[refusal] : undefined;
 	return (
 		<Question
@@ -134,24 +131,44 @@ function Ask({
 				if (!isOpen) void say(false);
 			}}
 			testId="browser-question"
-			title={m.browser_asks_title({
-				browser: browser ?? m.browser_asks_unknown(),
-			})}
+			title={
+				passkey
+					? passkey.creating
+						? m.ext_passkey_ask_create()
+						: m.ext_passkey_ask_use()
+					: m.browser_asks_title({
+							browser: browser ?? m.browser_asks_unknown(),
+						})
+			}
 			description={
-				accounts.length === 1
-					? m.browser_asks_text()
-					: m.browser_asks_text_many({ count: accounts.length })
+				passkey
+					? m.ext_passkey_ask_verify()
+					: accounts.length === 1
+						? m.browser_asks_text()
+						: m.browser_asks_text_many({ count: accounts.length })
 			}
 			cancelLabel={m.browser_asks_no()}
 			confirmLabel={
-				way ? m.browser_asks_yes_with({ way }) : m.browser_asks_yes()
+				passkey
+					? m.outside_continue()
+					: way
+						? m.browser_asks_yes_with({ way })
+						: m.browser_asks_yes()
 			}
 			isConfirmDisabled={!isReadable || (!way && password === "")}
-			busy={isBusy && m.browser_asks_busy()}
+			busy={
+				attempt.isRunning &&
+				(passkey ? m.outside_continue() : m.browser_asks_busy())
+			}
 			staysOpen
 			onConfirm={() => void say(true)}
 		>
 			<div className="grid gap-3">
+				{passkey && (
+					<strong dir="ltr" className="break-all">
+						{passkey.origin}
+					</strong>
+				)}
 				<ul className="rounded-in bg-well px-3 py-2 text-small shadow-well">
 					{accounts.map(({ accountId, displayIdentity }) => (
 						<li key={accountId} className="truncate py-0.5">

@@ -35,8 +35,10 @@
 		"test": "bun test ./src"
 	},
 	"devDependencies": {
-		"@inlang/paraglide-js": "^3.5.1",
 		"@bittery/config": "workspace:*",
+		"@inlang/paraglide-js": "^3.5.1",
+		"@inlang/plugin-m-function-matcher": "2.4.6",
+		"@inlang/plugin-message-format": "4.6.4",
 		"@types/react": "catalog:",
 		"react": "catalog:",
 		"typescript": "catalog:"

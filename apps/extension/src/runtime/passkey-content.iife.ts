@@ -10,7 +10,6 @@ import {
 	TO_PAGE,
 	type ToPage,
 } from "./passkey-messages";
-import { connectToRuntime, PASSKEY_PORT } from "./wake";
 
 /** Ends a question without an answer to the page. */
 const waiting = new Map<string, () => void>();
@@ -33,7 +32,7 @@ async function ask({ id, question }: FromPage): Promise<void> {
 	// Only somebody who just did something here may be asked. The browser knows that, not the page.
 	if (!navigator.userActivation.isActive) return answer({ type: "browser" });
 	try {
-		port = await connectToRuntime(PASSKEY_PORT);
+		port = chrome.runtime.connect({ name: "passkey" });
 	} catch {
 		// The Extension was updated or removed. This page still has its old scripts.
 		return answer({ type: "browser" });

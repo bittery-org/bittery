@@ -247,3 +247,11 @@ A key is 1,565 characters long, or an envelope of a few hundred ([ADR 0019](adr/
 - POST /api/v1/users/me/secret-key-rotations the `encryptedVaultKeys/items/encryptedVaultKey` request property's maxLength was decreased to `2048`
 - PUT /api/v1/vaults/{vaultId} the `encryptedVaultKey` request property's maxLength was decreased to `2048`
 - PUT /api/v1/vaults/{vaultId}/members/{userId} the `encryptedVaultKey` request property's maxLength was decreased to `2048`
+
+## Desktop owns the browser connection
+
+The Extension now uses the approved Account in Desktop ([ADR 0004](adr/0004-reachable-desktop-app-owns-lock-state.md)).
+It no longer needs a Session of its own. Desktop and the Extension ship together, so the Server
+no longer issues Sessions for the old handoff.
+
+- POST /api/v1/sessions/current/extension api path removed without deprecation

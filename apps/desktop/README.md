@@ -7,7 +7,9 @@ Save the Emergency Kit. Your email address is the login on the kit. The local Se
 and needs no internet connection. If the operating system offers biometric unlock, Desktop asks
 whether to use it.
 
-Closing the window locks the Vaults. **Show Bittery** in the menu bar or tray opens a fresh window.
+Closing the window keeps unlocked Accounts that you approved for a browser available until you lock
+or the inactivity timeout expires. It locks other Accounts. **Show Bittery** in the menu bar or tray
+opens a fresh window.
 **Quit Bittery** ends the app, its Server and PostgreSQL. On Linux desktops without a tray, closing the
 last window quits the app. This Server has no network address for a browser
 or another device. Its database, files and secrets live together in `server` under the app's local data
@@ -46,6 +48,13 @@ On Linux, a Secret Service has to run, such as GNOME Keyring or KWallet. An
 unsigned build has a new signature each time, so macOS asks before it opens the entry of the build before it.
 
 After a change in `src-tauri/src/tauri_api.rs`, run `pnpm --filter desktop generate:bindings`.
+
+## Using the browser extension
+
+Install Desktop on each computer where you use the [Extension](../extension/README.md).
+Choose **On this computer** or sign in to an existing Server here. Confirm only a connection you just requested from the Bittery
+toolbar button. Disable **Connect to the browser** in settings to forget all profiles.
+Web works separately over trusted HTTPS.
 
 ## Checking a clean installation
 

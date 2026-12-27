@@ -95,8 +95,16 @@ pub fn run() {
                 code: None, api, ..
             } if tray::available(app) => {
                 if let Some(runtime) = app.try_state::<Arc<NativeRuntime>>() {
-                    // Finish locking before another event can create a fresh window.
-                    if tauri::async_runtime::block_on(runtime.core().lock_everything()).is_ok() {
+                    let browsers = app.try_state::<Arc<Browsers>>();
+                    let enabled = browsers.is_some_and(|browsers| browsers.window_closed());
+                    let result = tauri::async_runtime::block_on(async {
+                        if enabled {
+                            runtime.core().close_desktop_window().await
+                        } else {
+                            runtime.core().lock_everything().await
+                        }
+                    });
+                    if result.is_ok() {
                         api.prevent_exit();
                     }
                 }
@@ -121,6 +129,8 @@ fn start_runtime(app: &App, key: keychain::DeviceKey) -> Result<(), Box<dyn std:
     app.manage(runtime.clone());
     if runtime.startup_error().is_none() {
         app.manage(Browsers::start(app.handle(), runtime.core().clone())?);
+        // An existing Server needs the same way back to Desktop as an embedded one.
+        tray::install(app.handle());
     }
     app.handle().plugin(runtime_host::plugin(runtime))?;
     Ok(())

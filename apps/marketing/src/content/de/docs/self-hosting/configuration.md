@@ -124,7 +124,7 @@ Du kannst die Anzahl der Versuche und die beiden Sperrzeiten ändern. Die übrig
 | `RATE_LIMIT_SHARE_EMAIL_VERIFY_MAX` | `5` | Falsche E-Mail-Codes bei einem Freigabelink bis zur Sperre |
 | `RATE_LIMIT_SHARE_EMAIL_VERIFY_LOCK_MINUTES` | `15` | Minuten, die die Codeprüfung für den Freigabelink gesperrt bleibt |
 | `RATE_LIMIT_AUTH_IP` | `30` | Sonstige Anfragen zur Anmeldung je IP-Adresse in 15 Minuten |
-| `RATE_LIMIT_ACCOUNT_MUTATION` | `5` | Versuche je Person und Vorgang pro Stunde. Dazu zählen Änderungen an Name, E-Mail-Adresse, Master-Passwort und Secret Key, das Löschen des Kontos und das Anmelden der Erweiterung über die Desktop-App. |
+| `RATE_LIMIT_ACCOUNT_MUTATION` | `5` | Versuche je Person und Vorgang pro Stunde. Dazu zählen Änderungen an Name, E-Mail-Adresse, Master-Passwort und Secret Key und das Löschen des Kontos. |
 | `RATE_LIMIT_KEY_ROTATION` | `100` | Begonnene Wechsel von Tresorschlüsseln je Person pro Stunde |
 | `RATE_LIMIT_DEVICE_REVOKE` | `10` | Abmeldungen je angemeldetem Gerät in 15 Minuten |
 | `RATE_LIMIT_DEVICE_RENAME` | `30` | Umbenennungen je angemeldetem Gerät in 15 Minuten |

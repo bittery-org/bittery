@@ -62,7 +62,6 @@ impl Runtime {
         }
         storage.store_current_session(&renewed).await?;
         drop(storage_held);
-        self.keep_session(account_id).await;
         Ok(renewed.renew_at_ms)
     }
 

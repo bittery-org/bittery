@@ -144,7 +144,6 @@ function setUp({
 				return opens;
 			},
 			tell: (_tabId, card) => told.push(card),
-			noteUse: () => {},
 			activeAccount: () => "a",
 		},
 		{ windowAppearsMs },

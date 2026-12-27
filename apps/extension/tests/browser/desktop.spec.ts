@@ -1,10 +1,6 @@
-/**
- * The Extension and the desktop app: a real browser, the real native host and the real Core on both
- * sides. `pnpm --filter extension test:e2e:desktop` builds the app for it.
- */
-
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { localeStorageKey } from "@bittery/i18n";
 import { wholeAddress } from "@bittery/shared/server-address";
 import {
 	type BrowserContext,
@@ -15,350 +11,651 @@ import {
 } from "@playwright/test";
 import { E2E_DOOR_KEY } from "../../../web/tests/fixtures/door";
 import { browserData, buildDesktopApp, DesktopApp } from "./desktop-app";
-import { addLogin, startServer } from "./extension";
+import { serverAddress, startServer } from "./extension";
 import { BUILT_EXTENSION } from "./vite.config";
 import { openWebsite, type Website } from "./website";
 
-const PERSON = {
-	serverUrl: wholeAddress("http://localhost:3020", E2E_DOOR_KEY),
-	email: "frieda@example.com",
-	masterPassword: "correct horse battery staple",
-};
-
 test.describe.configure({ mode: "serial" });
-
-let home: string;
-let program: string;
 let browser: BrowserContext;
-let website: Website;
-let windowUrl: string;
+let helper: Page;
+let page: Page;
+let home: string;
 let app: DesktopApp;
+let website: Website;
+let server: string;
+let stop: (() => Promise<void>) | undefined;
 let start: () => DesktopApp;
-let stopServer: (() => Promise<void>) | undefined;
-
+const expectApp = (said: string) =>
+	expect.poll(() => app.said, { timeout: 45_000 }).toContain(said);
+const ask = async (order: string, said = "open") => {
+	app.said.length = 0;
+	app.tell(order);
+	await expectApp(`${order}: ${said}`);
+};
+const shortcut = () =>
+	browser.serviceWorkers()[0]?.evaluate(async () => {
+		const [tab] = await chrome.tabs.query({
+			active: true,
+			lastFocusedWindow: true,
+		});
+		const { onCommand } = chrome.commands as unknown as {
+			onCommand: { dispatch(command: string, tab?: chrome.tabs.Tab): void };
+		};
+		onCommand.dispatch("fill-in", tab);
+	});
+const open = async () => {
+	// The page can see a fill before Chrome has closed the old popup.
+	await expect
+		.poll(() =>
+			helper.evaluate(
+				() => chrome.extension.getViews({ type: "popup" }).length,
+			),
+		)
+		.toBe(0);
+	await helper.evaluate(() => chrome.action.openPopup());
+};
+const text = () =>
+	helper.evaluate(
+		() =>
+			chrome.extension.getViews({ type: "popup" })[0]?.document.body
+				?.textContent ?? "",
+	);
+const click = async (name: string) => {
+	await expect
+		.poll(
+			() =>
+				helper.evaluate((name) => {
+					const [view] = chrome.extension.getViews({ type: "popup" });
+					const buttons = [
+						...(view?.document.querySelectorAll(
+							'button:enabled,[role="menuitem"],[role="switch"]:not([aria-disabled="true"])',
+						) ?? []),
+					];
+					const button = buttons
+						.filter((it) => it.checkVisibility())
+						.find(
+							(it) =>
+								it.textContent?.includes(name) ||
+								it.getAttribute("aria-label") === name,
+						) as HTMLButtonElement | undefined;
+					button?.click();
+					return button ? "clicked" : buttons.map((it) => it.textContent);
+				}, name),
+			{ message: `Click ${name}` },
+		)
+		.toBe("clicked");
+};
+const card = () => page.frames().find((it) => it.url().endsWith("/list.html"));
+const cardText = async () =>
+	(await card()
+		?.locator("body")
+		.innerText()
+		.catch(() => "")) ?? "";
+async function answerCard(name: string) {
+	const button = card()?.getByRole("button", { name, exact: true });
+	if (!button) throw new Error("Missing inline prompt");
+	await button.hover();
+	await page.waitForTimeout(800);
+	await button.click();
+}
+const selectRow = async (name: string) => {
+	await expect
+		.poll(() =>
+			helper.evaluate((name) => {
+				const [view] = chrome.extension.getViews({ type: "popup" });
+				const row = [
+					...(view?.document.querySelectorAll<HTMLElement>(
+						"[data-testid=window-entry]",
+					) ?? []),
+				].find((el) => el.textContent?.includes(name));
+				if (!row) return false;
+				if (row.getAttribute("aria-expanded") !== "true")
+					row
+						.querySelector<HTMLButtonElement>("button[aria-expanded]")
+						?.click();
+				return true;
+			}, name),
+		)
+		.toBe(true);
+};
 test.beforeAll(async () => {
 	test.setTimeout(900_000);
-	stopServer = await startServer();
-	// The app takes only a place where nobody else can write, and that is no folder for temporary files.
 	const cache = path.dirname(BUILT_EXTENSION);
 	mkdirSync(cache, { recursive: true });
 	home = mkdtempSync(path.join(cache, "desktop-"));
-	program = buildDesktopApp(home);
+	const program = buildDesktopApp(home);
 	website = await openWebsite();
+	server = await serverAddress();
+	stop = await startServer(server, home);
 	const profile = browserData(home);
 	mkdirSync(profile, { recursive: true });
+	start = () =>
+		new DesktopApp(program, home, {
+			serverUrl: wholeAddress(server, E2E_DOOR_KEY),
+			email: "frieda@example.com",
+			masterPassword: "correct horse battery staple",
+			website: website.url,
+		});
+	app = start();
+	await expectApp("ready");
+	writeFileSync(
+		path.join(BUILT_EXTENSION, "helper.html"),
+		"<!doctype html><title>Test helper</title>",
+	);
 	browser = await chromium.launchPersistentContext(profile, {
 		channel: "chromium",
+		locale: "en-US",
 		args: [
 			`--disable-extensions-except=${BUILT_EXTENSION}`,
 			`--load-extension=${BUILT_EXTENSION}`,
 		],
 	});
+	await browser.route(`${server}/**`, (route) => route.abort());
 	const [worker = await browser.waitForEvent("serviceworker")] =
 		browser.serviceWorkers();
-	windowUrl = new URL("/popup.html", worker.url()).href;
-
-	const page = await openWindow();
-	const { secretKey } = await page.evaluate(async (person) => {
-		const kit = await window.client.prepareSignup();
-		await window.client.completeSignup({
-			...person,
-			name: "Frieda Holm",
-			vaultName: "Personal",
-			invitationToken: null,
-			insecureTransportConfirmed: true,
-		});
-		return kit;
-	}, PERSON);
-	await page.close();
-	start = () => new DesktopApp(program, home, { ...PERSON, secretKey });
+	helper = await browser.newPage();
+	await helper.goto(new URL("/helper.html", worker.url()).href);
+	await helper.evaluate(
+		(key) => localStorage.setItem(key, "en"),
+		localeStorageKey,
+	);
+	page = await browser.newPage();
+	await page.goto(`${website.url}login`);
+	await page.bringToFront();
 });
-
 test.afterAll(async () => {
 	await app?.kill();
 	await browser?.close();
 	website?.close();
-	await stopServer?.();
+	await stop?.();
 	if (home) rmSync(home, { recursive: true, force: true });
 });
-
-async function openWindow(): Promise<Page> {
-	const page = await browser.newPage();
-	await page.goto(windowUrl);
-	return page;
-}
-
-const session = (page: Page) =>
-	page.evaluate(() => window.client.session().getSnapshot().state);
-const inApp = (page: Page) =>
-	page.evaluate(
-		() =>
-			window.client.session().getSnapshot().accounts[0]?.inDesktopApp ?? null,
-	);
-const expectSession = (page: Page, state: string) =>
-	expect.poll(() => session(page), { timeout: 20_000 }).toBe(state);
-const expectApp = (said: string) =>
-	expect.poll(() => app.said, { timeout: 20_000 }).toContain(said);
-/** The window waits a moment, because a website can choose when it opens. */
-const clickCalmly = async (page: Page, name: string) => {
-	await expect(page.getByRole("button", { name })).toBeVisible();
-	await page.waitForTimeout(700);
-	await page.getByRole("button", { name }).click();
-};
-const ask = async (order: string, said: string) => {
-	app.said.length = 0;
-	app.tell(order);
-	await expectApp(`${order}: ${said}`);
-};
-
-test("whoever has unlocked the app has unlocked the extension", async () => {
-	const page = await openWindow();
-	await expectSession(page, "unlocked");
-	await page.evaluate(() => {
-		const { accountId } = window.client.session().getSnapshot();
-		return window.client.lock(accountId ?? "");
-	});
-	await expectSession(page, "locked");
-	await expect(page.getByPlaceholder("Master password")).toBeVisible();
-
-	app = start();
-	await expectApp("ready");
-	// Somebody has locked the extension by hand, so it waits for a click or for the app to lock.
-	await page.reload();
-	await expect(page.getByText("opens together with")).toBeVisible();
-	await clickCalmly(page, "Unlock");
-	await expectSession(page, "unlocked");
-	await expect.poll(() => inApp(page)).toBe("unlocked");
-
-	await ask("lock", "locked");
-	await expectSession(page, "locked");
-	await expect(page.getByPlaceholder("Master password")).toHaveCount(0);
-	await expect(page.locator("html")).toHaveClass(/dark/);
-	await ask("unlock", "open");
-	await expectSession(page, "unlocked");
-	await page.close();
+test("a fresh profile approves and fills from Desktop while the private Server is down", async () => {
+	expect(
+		await helper.evaluate(
+			(url) =>
+				fetch(`${url}/healthz`).then(
+					() => true,
+					() => false,
+				),
+			server,
+		),
+	).toBe(false);
+	await stop?.();
+	stop = undefined;
+	await open();
+	await expect.poll(text).toContain("Connect to the desktop app");
+	expect(await text()).not.toContain("Private bank");
+	await click("Connect to the desktop app");
+	await ask("no");
+	await expect.poll(text).toContain("has not shared anything");
+	expect(await text()).not.toContain("Private bank");
+	await ask("settings");
+	await click("Connect to the desktop app");
+	await ask("yes");
+	await expect.poll(text).toContain("Private bank");
+	await ask("close-window");
+	expect(await text()).not.toContain("never-shown");
+	await click("Fill in");
+	await expect(page.locator("[name=user]")).toHaveValue("frieda");
+	await expect(page.locator("[name=password]")).toHaveValue("never-shown");
 });
 
-test("a finger opens both, and the lock closes both", async () => {
-	const page = await openWindow();
-	await page.getByRole("button", { name: "Lock", exact: true }).click();
-	await expectSession(page, "locked");
-	await ask("look", "locked");
-
-	// What comes too early was meant for something else.
-	await page.reload();
-	await page.getByRole("button", { name: "Touch ID" }).click();
-	await page.keyboard.press("Enter");
-	await ask("look", "locked");
-	expect(app.said).not.toContain("finger");
-	await clickCalmly(page, "Touch ID");
-	await expectApp("finger");
-	await expectSession(page, "unlocked");
-	await ask("look", "open");
-	await page.close();
-});
-
-test("a passkey also asks for the app while that has locked, and not for a password", async () => {
-	await ask("lock", "locked");
-	// The real window closes as soon as another tab opens, so another page looks into it.
-	const helper = await openWindow();
-	const page = await browser.newPage();
-	await page.goto(website.url);
-	const look = () =>
-		helper.evaluate(() => {
-			const [view] = chrome.extension.getViews({ type: "popup" });
-			return {
-				text: view?.document.body.textContent ?? "",
-				passwords:
-					view?.document.querySelectorAll("[type=password]").length ?? 0,
-			};
-		});
-	const press = (name: string) =>
-		helper.evaluate((name) => {
-			const [view] = chrome.extension.getViews({ type: "popup" });
-			const buttons = [...(view?.document.querySelectorAll("button") ?? [])];
-			const button = buttons.find((it) => it.textContent === name);
-			button?.click();
-			return button !== undefined && !button.disabled;
-		}, name);
-	await page.click("#create");
-	await expect.poll(async () => (await look()).text).toContain("Touch ID");
-	expect((await look()).text).toContain("Create a passkey?");
-	expect((await look()).passwords).toBe(0);
-	await page.waitForTimeout(700);
-	expect(await press("Touch ID")).toBe(true);
-	await expectApp("finger");
-	await expect.poll(() => press("Create")).toBe(true);
-	await expect(page.locator("output")).toContainText("made");
-	await page.close();
-	await helper.close();
-});
-
-test("the list at a field opens with a finger, and a website cannot do that", async () => {
-	await ask("lock", "locked");
-	const page = await browser.newPage();
-	await page.goto(`http://localhost:${new URL(website.url).port}/login`);
-	await page.click("[name=user]");
-	// The website cannot reach into it, and so neither can a selector.
-	const listOf = () =>
-		page.frames().find((it) => it.url().endsWith("/list.html"));
-	await expect.poll(() => listOf() !== undefined).toBe(true);
-	const list = listOf();
-	if (!list) throw new Error("no list");
-	const button = list.getByRole("button", { name: "Touch ID" });
-	await expect(button).toBeVisible();
-	// What a script does is no click.
-	await page.evaluate(() => {
-		for (const host of document.querySelectorAll("html > div"))
-			host.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-	});
-	await ask("look", "locked");
-	// Nobody clicks what has just come under the pointer.
-	await button.hover();
-	await page.waitForTimeout(800);
-	await button.click();
-	await expectApp("finger");
-	const window = await openWindow();
-	await expectSession(window, "unlocked");
-	await window.close();
-	await page.close();
-});
-
-test("the extension closes with the app, and opens with the next one", async () => {
-	const page = await openWindow();
-	await expectSession(page, "unlocked");
-	await addLogin(page, {
-		title: "Bakery",
-		url: "https://bakery.example",
-		username: "frieda",
-	});
-	// The app hears of it from the Server and keeps it in its files, beside the passkey from before.
-	await expect
-		.poll(() => {
-			app.tell("read");
-			return app.said;
-		})
-		.toContainEqual(expect.stringMatching(/^read: .*Bakery/));
-	await app.kill();
-	await expectSession(page, "locked");
-	await expect(page.getByPlaceholder("Master password")).toBeVisible();
-
-	app = start();
-	await expectApp("ready");
-	expect(app.said).toContainEqual(expect.stringMatching(/^stored: .*Bakery/));
-	await expectSession(page, "unlocked");
-
-	// Chrome ends the service worker, and with it the connection. It is back so soon that asking now and then
-	// could miss that the extension was locked.
-	const states = await page.evaluateHandle(() => {
-		const session = window.client.session();
-		const all: string[] = [];
-		session.subscribe(() => all.push(session.getSnapshot().state));
-		return all;
-	});
-	const devtools = await browser.newCDPSession(page);
-	await devtools.send("ServiceWorker.enable");
-	await devtools.send("ServiceWorker.stopAllWorkers");
+const typeIn = async (query: string, selector = "input[role=combobox]") => {
 	await expect
 		.poll(() =>
-			states.evaluate(
-				(all) => all.includes("locked") && all.at(-1) === "unlocked",
+			helper.evaluate(
+				({ query, selector }) => {
+					const [view] = chrome.extension.getViews({ type: "popup" });
+					const input =
+						view?.document.querySelector<HTMLInputElement>(selector);
+					if (!input || !view) return false;
+					Object.getOwnPropertyDescriptor(
+						Object.getPrototypeOf(input),
+						"value",
+					)?.set?.call(input, query);
+					const event = view.document.createEvent("Event");
+					event.initEvent("input", true, true);
+					input.dispatchEvent(event);
+					return true;
+				},
+				{ query, selector },
 			),
 		)
 		.toBe(true);
-	await page.close();
-});
-
-/** The document that runs the Runtime. Each one that is opened has another id. */
-const runtimeDocument = (page: Page) =>
-	page.evaluate(async () => {
-		const [document] = await chrome.runtime.getContexts({
-			contextTypes: [chrome.runtime.ContextType.OFFSCREEN_DOCUMENT],
-		});
-		return document?.contextId;
-	});
-
-test("a Runtime that has just started follows the app by itself", async () => {
-	const page = await openWindow();
-	await expectSession(page, "unlocked");
-	const before = await runtimeDocument(page);
-	expect(before).toBeDefined();
-	// The window goes with it, so nobody may be left to say that it is closed.
-	await page.evaluate(() => chrome.offscreen.closeDocument()).catch(() => {});
-	await page.close().catch(() => {});
-	const next = await openWindow();
-	await expectSession(next, "unlocked");
-	expect(await runtimeDocument(next)).not.toBe(before);
-	await expect(next.getByPlaceholder("Master password")).toHaveCount(0);
-	await next.close();
-});
-
-test("at the first start one click brings the Account from the app", async () => {
-	const page = await openWindow();
-	await expectSession(page, "unlocked");
-	await page.evaluate(() => {
-		const { accountId } = window.client.session().getSnapshot();
-		return window.client.signOut(accountId ?? "");
-	});
-	await expect(page.getByText("Welcome to Bittery")).toBeVisible();
-
-	const connect = page.getByRole("button", {
-		name: "Connect to the desktop app",
-	});
-	// Nobody types anything, but the app asks. Whoever says no is not asked again.
-	await connect.click();
-	await expect(page.getByText("Answer in the desktop app")).toBeVisible();
-	await ask("no", "open");
-	await expect(page.getByText("has not shared anything")).toBeVisible();
-	await connect.click();
-	await expect(page.getByText("has not shared anything")).toBeVisible();
-	// The app answers this one by itself. The words from before are gone as long as it takes.
-	await page.waitForTimeout(1_000);
-	await expect(page.getByText("has not shared anything")).toBeVisible();
-	await expect(connect).toBeEnabled();
-	expect(await session(page)).toBe("signedOut");
-
-	await ask("settings", "open");
-	await connect.click();
-	await ask("yes", "open");
-	// The app opens it like every other Account that both have.
-	await expectSession(page, "unlocked");
-	await expect.poll(() => inApp(page)).toBe("unlocked");
-	const devices = await page.evaluate(async () => {
-		const { accountId } = window.client.session().getSnapshot();
-		const sessions = await window.client.readDeviceSessions({
-			accountId: accountId ?? "",
-		});
-		return sessions.map((it) => [it.platform, it.isCurrentSession]);
-	});
-	expect(devices.sort()).toEqual([
-		["desktop", false],
-		["extension", true],
-	]);
-	await page.close();
-});
-
-test("switched off, the browser has no way to the app any more", async () => {
-	const entry = path.join(
-		browserData(home),
-		"NativeMessagingHosts/com.bittery.desktop.json",
+};
+test("the popup searches Desktop without showing passwords and can make a password", async () => {
+	await page.goto(`${website.url}join`);
+	await open();
+	await expect.poll(text).toContain("Make a password");
+	await typeIn("Personal");
+	await expect.poll(text).toContain("Vault, 18 items");
+	await click("Personal");
+	await expect.poll(text).toContain("Library");
+	await typeIn("Library");
+	await expect.poll(text).toContain("Library");
+	expect(await text()).not.toContain("outside-the-page");
+	await selectRow("Library");
+	await click("Show Password");
+	await expect.poll(text).toContain("outside-the-page");
+	await click("Hide Password");
+	await expect.poll(text).not.toContain("outside-the-page");
+	await click("Make a password");
+	await click("Use on the page");
+	await expect(page.locator("[name=password]")).not.toHaveValue("");
+	expect(await page.locator("[name=again]").inputValue()).toBe(
+		await page.locator("[name=password]").inputValue(),
 	);
-	expect(existsSync(entry)).toBe(true);
-	const page = await openWindow();
-	await expectSession(page, "unlocked");
-	const hasKeptSession = () =>
-		page.evaluate(() =>
-			Object.keys(localStorage).some((key) => key.endsWith(":kept-session")),
+});
+
+test("the popup keeps the website icon setting for this browser while Desktop is offline", async () => {
+	await page.goto(website.url);
+	await open();
+	const settings = async () => {
+		await click("frieda@example.com, account and settings");
+		await click("Settings");
+		await expect.poll(text).toContain("Load icons of websites");
+	};
+	const enabled = () =>
+		helper.evaluate(() =>
+			chrome.extension
+				.getViews({ type: "popup" })[0]
+				?.document.querySelector('[data-testid="website-icons"]')
+				?.getAttribute("aria-checked"),
 		);
-	expect(await hasKeptSession()).toBe(true);
-	await ask("off", "open");
-	await expectSession(page, "locked");
-	await expect.poll(hasKeptSession).toBe(false);
-	expect(existsSync(entry)).toBe(false);
-	await page.reload();
-	await page.getByPlaceholder("Master password").fill(PERSON.masterPassword);
-	await page.keyboard.press("Enter");
-	await expectSession(page, "unlocked");
-	expect(await inApp(page)).toBeNull();
-	await page.close();
+	await settings();
+	await expect.poll(enabled).toBe("true");
+	await click("Load icons of websites");
+	await expect.poll(enabled).toBe("false");
+	await click("Back");
+	await settings();
+	await expect.poll(enabled).toBe("false");
+	await click("Load icons of websites");
+	await expect.poll(enabled).toBe("true");
+	await click("Back");
+	await expect.poll(text).toContain("Private bank");
+	await helper.evaluate(() =>
+		chrome.extension.getViews({ type: "popup" })[0]?.close(),
+	);
+});
+
+test("the keyboard shortcut fills a Login absent from the previous page and the recent rows", async () => {
+	const { port } = new URL(website.url);
+	await page.goto(`http://older.localhost:${port}/login`);
+	await shortcut();
+	await expect(page.locator("[name=password]")).toHaveValue("old-choice");
+});
+test("cards and identities fill their own fields after selection", async () => {
+	await page.goto(`${website.url}checkout`);
+	await open();
+	await selectRow("Holiday card");
+	expect(await text()).not.toContain("4111111111111111");
+	await click("Fill in");
+	await expect(page.locator("[name=number]")).toHaveValue("4111111111111111");
+	await expect(page.locator("[name=street]")).toHaveValue("");
+	await open();
+	await selectRow("Shipping address");
+	await click("Fill in");
+	await expect(page.locator("[name=street]")).toHaveValue("Uferweg 3");
+});
+
+test("the inline menu offers the matching Login without revealing its contents to the page", async () => {
+	await page.goto(`${website.url}login`);
+	await page.locator("[name=user]").click();
+	await expect.poll(cardText).toContain("frieda");
+	expect(await page.content()).not.toContain("never-shown");
+	const option = card()?.getByRole("menuitem").first();
+	if (!option) throw new Error("Missing inline option");
+	await option.hover();
+	await page.waitForTimeout(700);
+	await option.click();
+	await expect(page.locator("[name=password]")).toHaveValue("never-shown");
+});
+test("the popup editor creates, fills and edits a Login through Desktop", async () => {
+	const { port } = new URL(website.url);
+	await page.goto(`http://workshop.localhost:${port}/login`);
+	await open();
+	await click("Create login");
+	await typeIn("Workshop", "#title");
+	await typeIn("lin", "#username");
+	await typeIn("first-one", "#password");
+	await click("Save and fill in");
+	await expect(page.locator("[name=password]")).toHaveValue("first-one");
+	await open();
+	await expect.poll(text).toContain("Workshop");
+	await click("More actions");
+	await click("Edit");
+	await typeIn("second-one", "#password");
+	await click("Save");
+	await click("Fill in");
+	await expect(page.locator("[name=password]")).toHaveValue("second-one");
+	await ask("read");
+	expect(app.said.join(" ")).toContain("Workshop");
+});
+test("HTTP sign-in remembers a correction and keeps the original sign-in separate on redirect", async () => {
+	const { port } = new URL(website.url);
+	const site = (host: string) => `http://${host}.localhost:${port}`;
+	const create = async (host: string, password: string) => {
+		await page.goto(`${site(host)}/login`);
+		await open();
+		await click("Create login");
+		await typeIn(host, "#title");
+		await typeIn("agency", "#username");
+		await typeIn(password, "#password");
+		await click("Save and fill in");
+		await expect(page.locator("[name=password]")).toHaveValue(password);
+		await expect.poll(text).toBe("");
+	};
+	const accepted = page.getByRole("heading", { name: "Only for staff" });
+	await create("stage", "obsolete");
+	const first = page.goto(`${site("stage")}/staff`).catch(() => null);
+	await expect.poll(text).toContain("before it shows the page");
+	expect(await text()).toContain("agency");
+	expect(await text()).not.toContain("obsolete");
+	await click("Sign in");
+	await expect.poll(text).toContain("This login no longer works");
+	await typeIn("right", "[name=password]");
+	await click("Change and sign in");
+	await first;
+	await expect(accepted).toBeVisible();
+	await expect.poll(cardText).toContain("Saved in Personal");
+	await page.goto(`${site("stage")}/login`);
+	await shortcut();
+	await expect(page.locator("[name=password]")).toHaveValue("right");
+
+	await create("next", "right");
+	await create("own", "right");
+	const signIn = page
+		.goto(`${site("own")}/staff/moved?to=next`)
+		.catch(() => null);
+	await expect.poll(text).toContain("Sign in automatically");
+	await helper.evaluate(() =>
+		chrome.extension
+			.getViews({ type: "popup" })[0]
+			?.document.querySelector<HTMLElement>("[role=switch]")
+			?.click(),
+	);
+	await click("Sign in");
+	await expect.poll(text).toContain("next.localhost");
+	await click("Sign in");
+	await signIn;
+	await expect(accepted).toBeVisible();
+	expect(page.url()).toBe(`${site("next")}/staff`);
+	await page.goto(`${site("own")}/staff/again`, { timeout: 15000 });
+	await expect(accepted).toBeVisible();
+	await expect.poll(text).toBe("");
+});
+test("Never for this page suppresses later offers on that site", async () => {
+	const { port } = new URL(website.url);
+	const submit = async () => {
+		await page.goto(`http://quiet.localhost:${port}/login`);
+		await page.fill("[name=user]", "quiet");
+		await page.locator("[name=password]").pressSequentially("do-not-save");
+		await page.keyboard.press("Escape");
+		await page.click("button");
+		await page.waitForURL("**/session*");
+	};
+	await submit();
+	await expect.poll(cardText).toContain("Save login?");
+	await answerCard("Never for this page");
+	await expect.poll(cardText).toBe("");
+	await submit();
+	await page.waitForTimeout(2400);
+	expect(await cardText()).toBe("");
+});
+test("another origin in the same tab cannot receive a matching fill", async () => {
+	const other = await openWebsite();
+	try {
+		await page.goto(`${other.url}login`);
+		await open();
+		await expect
+			.poll(text)
+			.toMatch(/another service on this device|Nothing for this page/);
+		expect(await text()).not.toContain("Fill in");
+		expect(await text()).not.toContain("never-shown");
+		await expect(page.locator("[name=password]")).toHaveValue("");
+		await helper.evaluate(() =>
+			chrome.extension.getViews({ type: "popup" })[0]?.close(),
+		);
+	} finally {
+		other.close();
+	}
+});
+
+test("the selected login supplies only the current code on a code page", async () => {
+	await page.goto(`${website.url}steps/code`);
+	await open();
+	await click("Fill in");
+	await expect(page.locator("[name=code]")).toHaveValue(/^\d{6}$/);
+});
+
+test("an offline save and password change are immediately visible in Desktop and in the next fill", async () => {
+	for (const password of ["first-site-password", "second-site-password"]) {
+		await page.goto(`${website.url}login`);
+		await page.locator("[name=user]").fill("other");
+		await page.locator("[name=password]").pressSequentially(password);
+		await page.getByText("Sign in").last().click();
+		await expect
+			.poll(cardText)
+			.toContain(
+				password.startsWith("first") ? "Save login?" : "Change password?",
+			);
+		expect(await cardText()).not.toContain(password);
+		await answerCard(password.startsWith("first") ? "Save" : "Change");
+		await expect.poll(cardText).toContain("Saved in");
+		await ask("read");
+		expect(app.said.join(" ")).toContain("localhost");
+		await page.goto(`${website.url}login`);
+		await open();
+		await expect.poll(text).toContain("other");
+		await selectRow("other");
+		await click("Fill in");
+		await expect(page.locator("[name=password]")).toHaveValue(password);
+	}
+});
+
+test("a slow sign-in can finish before the Extension offers to save", async () => {
+	await page.goto(`${website.url}login`);
+	await page.evaluate(() =>
+		document.querySelector("form")?.addEventListener("submit", (event) => {
+			event.preventDefault();
+			setTimeout(() => location.assign("/session"), 1400);
+		}),
+	);
+	await page.fill("[name=user]", "slower");
+	await page.locator("[name=password]").pressSequentially("temporary");
+	await page.keyboard.press("Escape");
+	await page.click("button");
+	await page.waitForTimeout(900);
+	expect(await cardText()).not.toContain("Save login?");
+	await page.waitForURL("**/session");
+	await expect.poll(cardText).toContain("Save login?");
+	await answerCard("Not now");
+});
+test("a rejected login does not ask to save and a two-page change keeps the username", async () => {
+	await page.goto(`${website.url}login`);
+	await page.evaluate(() =>
+		document
+			.querySelector("form")
+			?.addEventListener("submit", (event) => event.preventDefault()),
+	);
+	await page.fill("[name=user]", "other");
+	await page.locator("[name=password]").pressSequentially("rejected");
+	await page.keyboard.press("Escape");
+	await page.click("button");
+	await page.waitForTimeout(1700);
+	expect(await cardText()).not.toMatch(/Change password|Save login/);
+	await page.goto(`${website.url}steps/name`);
+	await page.locator("[name=user]").pressSequentially("other");
+	await page.keyboard.press("Escape");
+	await page.click("button");
+	await page.waitForURL("**/steps/password*");
+	await page.locator("[name=password]").pressSequentially("changed-again");
+	await page.keyboard.press("Escape");
+	await page.click("button");
+	await expect.poll(cardText).toContain("Change password?");
+	expect(await cardText()).toContain("other");
+	expect(await cardText()).not.toContain("frieda");
+	await answerCard("Not now");
+});
+test("the website verifies the passkey created and used through Desktop", async () => {
+	await page.goto(website.url);
+	await page.locator("#create").click();
+	await expect.poll(text).toContain("Create a passkey?");
+	await click("Create");
+	await expect(page.locator("output")).toContainText('"isPresent":true');
+	await page.goto(`${website.url}?verify=required`);
+	await page.locator("#use").click();
+	await expect.poll(text).toContain("Sign in with a passkey?");
+	await expect.poll(text).toContain("mira");
+	await click("Sign in");
+	await ask("yes");
+	await expect(page.locator("output")).toContainText('"signedIn":"user-7"');
+	await expect(page.locator("output")).toContainText('"isVerified":true');
+});
+
+test("cancelling the website prompt gives it no assertion", async () => {
+	await page.goto(website.url);
+	await page.locator("#use").click();
+	await expect.poll(text).toContain("Sign in with a passkey?");
+	await click("Cancel");
+	await expect(page.locator("output")).toContainText("NotAllowedError");
+	await expect(page.locator("output")).not.toContainText("signedIn");
+});
+
+test("a history change invalidates a choice even when the origin and document stay the same", async () => {
+	await page.goto(`${website.url}login`);
+	await open();
+	await expect.poll(text).toContain("Private bank");
+	await page.evaluate(() => history.replaceState(null, "", "/another-page"));
+	await expect.poll(text).not.toContain("Private bank");
+	await expect(page.locator("[name=password]")).toHaveValue("");
+	await helper.evaluate(() =>
+		chrome.extension.getViews({ type: "popup" })[0]?.close(),
+	);
+});
+
+test("aborting the site's request dismisses a verification already waiting in Desktop", async () => {
+	await page.goto(`${website.url}?verify=required`);
+	await page.locator("#use").click();
+	await expect.poll(text).toContain("Sign in with a passkey?");
+	await expect.poll(text).toContain("mira");
+	await click("Sign in");
+	await ask("waiting");
+	await page.evaluate("controller.abort()");
+	await ask("dismissed");
+	await expect(page.locator("output")).toContainText("AbortError");
+	await expect.poll(text).toBe("");
+});
+
+test("Desktop syncs the offline operations when the same private Server returns", async () => {
+	await page.goto(`${website.url}login`);
+	await open();
+	await expect.poll(text).toContain("Offline.");
+	await typeIn("Library");
+	await expect.poll(text).toContain("Library");
+	await ask("pending");
+	expect(app.said.join(" ")).toMatch(/unsent: [1-9]/);
+	stop = await startServer(server, home, false);
+	await ask("sync");
+	await expect
+		.poll(
+			async () => {
+				await ask("pending");
+				return app.said;
+			},
+			{ timeout: 40_000 },
+		)
+		.toContain("unsent: 0");
+	await expect.poll(text).not.toContain("Offline.");
+	expect(await text()).toContain("Library");
+	await helper.evaluate(() =>
+		chrome.extension.getViews({ type: "popup" })[0]?.close(),
+	);
+	await ask("read");
+	expect(app.said.join(" ")).toContain("Private bank");
+});
+
+test("losing Desktop during verification ends the request even after reconnection", async () => {
+	await page.goto(`${website.url}?verify=required`);
+	await page.locator("#use").click();
+	await expect.poll(text).toContain("Sign in with a passkey?");
+	await expect.poll(text).toContain("mira");
+	await click("Sign in");
+	await ask("waiting");
+	await app.kill();
+	await expect(page.locator("output")).toContainText("NotAllowedError");
+	await expect.poll(text).toBe("");
+	app = start();
+	await expectApp("ready");
+	await ask("dismissed");
+	// Desktop can be ready before the native host has reconnected.
+	await open();
+	await expect.poll(text).toContain("Private bank");
+	await expect(page.locator("output")).not.toContainText("signedIn");
+	await helper.evaluate(() =>
+		chrome.extension.getViews({ type: "popup" })[0]?.close(),
+	);
+});
+
+test("a website cannot unlock Desktop or leave a pending save for the next unlock", async () => {
+	await ask("lock", "locked");
+	await page.goto(`${website.url}login`);
+	await page.locator("[name=user]").focus();
+	await shortcut();
+	await expect.poll(cardText).toContain("Bittery is locked");
+	await answerCard("Unlock");
+	await expect.poll(text).toContain("Unlock in the desktop app");
+	await ask("look", "locked");
+	await helper.evaluate(() =>
+		chrome.extension.getViews({ type: "popup" })[0]?.close(),
+	);
+	await page.locator("[name=user]").fill("locked-user");
+	await page.locator("[name=password]").pressSequentially("do-not-save");
+	await page.getByText("Sign in").last().click();
+	await page.waitForURL("**/session*");
+	await ask("look", "locked");
+	await ask("unlock");
+	await page.goto(`${website.url}login`);
+	await open();
+	await expect.poll(text).toContain("Private bank");
+	expect(await text()).not.toContain("locked-user");
+	await helper.evaluate(() =>
+		chrome.extension.getViews({ type: "popup" })[0]?.close(),
+	);
+});
+
+test("locks apply both ways and quitting Desktop clears the popup", async () => {
+	await page.goto(`${website.url}login`);
+	await open();
+	await expect.poll(text).toContain("Private bank");
+	await click("Lock");
+	await expect.poll(text).toContain("Bittery is locked");
+	await ask("look", "locked");
+	await click("Unlock in the desktop app");
+	await expect.poll(text).toContain("Private bank");
+	await ask("lock", "locked");
+	await expect.poll(text).toContain("Bittery is locked");
+	await ask("unlock");
+	await expect.poll(text).toContain("Private bank");
+	await app.kill();
+	await expect.poll(text).toContain("Open the desktop app");
+	expect(await text()).not.toContain("Private bank");
+	await helper.evaluate(() =>
+		chrome.extension.getViews({ type: "popup" })[0]?.close(),
+	);
+	await expect.poll(text).toBe("");
+	// A disconnected shortcut can show how to connect, never queue a fill.
+	await shortcut();
+	await expect.poll(text).toContain("Open the desktop app");
+	app = start();
+	await expectApp("ready");
+	await expect.poll(text).toContain("Private bank");
+	await expect(page.locator("[name=password]")).toHaveValue("");
+	await ask("off");
+	await expect.poll(text).toContain("Open the desktop app");
+	await ask("on");
+	await click("Try again");
+	await expect.poll(text).toContain("Connect to the desktop app");
+	expect(await text()).not.toContain("Private bank");
 });

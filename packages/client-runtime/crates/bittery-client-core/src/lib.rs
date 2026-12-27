@@ -71,26 +71,26 @@ pub use platform_storage::{
 };
 pub use protocol::{
     AccountAccessState, AccountDeletionOutcome, AccountDisplayIdentity, AccountId, AccountKeyKind,
-    AccountStatus, AccountUnlockResult, AccountWaitingReason, AccountsRequest, Address, AppColors,
+    AccountStatus, AccountUnlockResult, AccountWaitingReason, Address, AppColors,
     AttachmentProjection, AuthenticatorItemData, BiometricAccountAvailability,
-    BiometricAccountUnlock, BiometricFailure, BiometricHardware, BiometricKind, CreateShareDraft,
-    CreateVaultType, CreatedShareLink, CredentialChange, CreditCardItemData, CustomField,
-    CustomFieldKind, DesktopAppAccount, DuplicateSourceGuard, EditableItemDraft,
-    EditableLoginItemData, EmergencyKit, EndedAccess, FormerMember, FromDesktopApp, GivenAccess,
-    IdentityItemData, ImportItemDraft, Incarnation, InvitationAdminAction, ItemAuthor,
-    ItemCategory, ItemDetail, ItemDraft, ItemDuplicateGuard, ItemEditGuard, ItemHeading,
-    ItemListProjection, ItemPlace, ItemProjection, ItemProjectionStatus, ItemSection, ItemSorting,
-    ItemStep, ItemsProjection, ItemsUpdate, KeyWords, LastUsed, LeakCheck, ListedItem,
-    LocalDataAccount, LoginItemData, MyInvitationAction, MyTeamInvitation, NamedVaultAccess,
-    ObservationRequest, ObservationSink, OfflineStatus, OperationProjection,
-    OperationProjectionKind, OperationResolution, OperationsProjection, OwnShareLink, Passkey,
-    PasskeyStatus, PasskeyStatusReason, PasswordHistoryEntry, PhoneNumber, PublicItemDraft,
-    PublicLoginItemData, PublicPasskey, RequestCancellation, RuntimeError, RuntimeErrorCode,
-    RuntimeOutcome, RuntimeProjection, RuntimeRequest, RuntimeResponse, RuntimeStatusProjection,
-    SealedAccounts, SealedUnlockKey, SecureNoteItemData, SeenPassword, ServerSearch,
-    ShareAccessLog, ShareExpiration, ShareLinkSummary, ShareRefusal, SharedItemName, TeardownPhase,
-    TeardownScope, TeardownStatus, ToDesktopApp, TotpAlgorithm, TotpDigits,
-    TravelModeCommandResult, TravelModeProjection, UnconfirmedKeyReason, UnlockKeyRequest,
+    BiometricAccountUnlock, BiometricFailure, BiometricHardware, BiometricKind, BrowserAccount,
+    BrowserAction, BrowserAnswer, BrowserPage, BrowserPasskey, BrowserPasskeyChoice,
+    CreateShareDraft, CreateVaultType, CreatedShareLink, CredentialChange, CreditCardItemData,
+    CustomField, CustomFieldKind, DuplicateSourceGuard, EditableItemDraft, EditableLoginItemData,
+    EmergencyKit, EndedAccess, FormerMember, FromDesktopApp, GivenAccess, IdentityItemData,
+    ImportItemDraft, Incarnation, InvitationAdminAction, ItemAuthor, ItemCategory, ItemDetail,
+    ItemDraft, ItemDuplicateGuard, ItemEditGuard, ItemHeading, ItemListProjection, ItemPlace,
+    ItemProjection, ItemProjectionStatus, ItemSection, ItemSorting, ItemStep, ItemsProjection,
+    ItemsUpdate, KeyWords, LastUsed, LeakCheck, ListedItem, LocalDataAccount, LoginItemData,
+    MyInvitationAction, MyTeamInvitation, NamedVaultAccess, ObservationRequest, ObservationSink,
+    OfflineStatus, OperationProjection, OperationProjectionKind, OperationResolution,
+    OperationsProjection, OwnShareLink, Passkey, PasskeyStatus, PasskeyStatusReason,
+    PasswordHistoryEntry, PhoneNumber, PublicItemDraft, PublicLoginItemData, PublicPasskey,
+    RequestCancellation, RuntimeError, RuntimeErrorCode, RuntimeOutcome, RuntimeProjection,
+    RuntimeRequest, RuntimeResponse, RuntimeStatusProjection, SavePlace, SecureNoteItemData,
+    SeenPassword, ServerSearch, ShareAccessLog, ShareExpiration, ShareLinkSummary, ShareRefusal,
+    SharedItemName, TeardownPhase, TeardownScope, TeardownStatus, ToDesktopApp, TotpAlgorithm,
+    TotpDigits, TravelModeCommandResult, TravelModeProjection, UnconfirmedKeyReason,
     UnreadableItem, UnsavedChange, UnsavedItem, UnsavedMark, VaultAccess, VaultExport,
     VaultExportItem, VaultMemberProjection, VaultProjection, VaultProjectionType, VaultTextPatch,
     WritableVaultCatalogProjection, WritableVaultProjection,
@@ -108,7 +108,7 @@ pub use runtime::{
     ObjectUploadOutcome, RequestFile, TransferFailed, Turn,
 };
 
-pub use runtime::{BiometricPort, BiometricPromptResult, HandedAccounts, PersonProof};
+pub use runtime::{BiometricPort, BiometricPromptResult, BrowserAccess, BrowserGrant, PersonProof};
 
 mod known_keys;
 

@@ -52,6 +52,18 @@ fn open(state: &AccountState, keys: &VaultKeyMaterial, now: u64) -> Vec<Note> {
     notes
 }
 
+pub(super) fn made_here(
+    state: &AccountState,
+    session: &Session,
+    now: u64,
+    origin: &str,
+    password: &str,
+) -> bool {
+    open(state, &session.keys, now)
+        .iter()
+        .any(|note| note.website.as_deref() == Some(origin) && *note.password == *password)
+}
+
 impl Runtime {
     /// For one that somebody takes along. The others were only tried. `waits_for` is the Item that it is
     /// meant for, and without it nothing waits, also not any more.

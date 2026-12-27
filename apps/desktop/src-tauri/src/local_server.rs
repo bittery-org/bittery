@@ -105,24 +105,18 @@ impl LocalServer {
 /// The window is already open and Core can use the encrypted copy during crash recovery.
 #[tauri::command]
 pub(crate) async fn resume_local_server(
-    app: AppHandle,
     server: State<'_, LocalServer>,
     runtime: State<'_, Arc<NativeRuntime>>,
 ) -> Result<(), ()> {
-    if server.resume(&runtime).await? {
-        crate::tray::install(&app);
-    }
-    Ok(())
+    server.resume(&runtime).await.map(|_| ())
 }
 
 #[tauri::command]
 pub(crate) async fn abandon_local_setup(
-    app: AppHandle,
     server: State<'_, LocalServer>,
     runtime: State<'_, Arc<NativeRuntime>>,
 ) -> Result<(), ()> {
     if !runtime.core().has_local_account() {
-        crate::tray::remove(&app);
         server.end().await;
     }
     Ok(())
@@ -130,13 +124,8 @@ pub(crate) async fn abandon_local_setup(
 
 /// No paths, executable names or configuration come from the page.
 #[tauri::command]
-pub(crate) async fn start_local_server(
-    app: AppHandle,
-    server: State<'_, LocalServer>,
-) -> Result<String, ()> {
-    let address = server.start().await?;
-    crate::tray::install(&app);
-    Ok(address)
+pub(crate) async fn start_local_server(server: State<'_, LocalServer>) -> Result<String, ()> {
+    server.start().await
 }
 
 #[cfg(test)]

@@ -1,3 +1,4 @@
+import { type Website, website } from "./page";
 /**
  * Who may ask the Runtime, and what. This is the only place that decides it.
  *
@@ -6,12 +7,9 @@
  */
 
 import type { RuntimeTransport } from "@bittery/client-runtime/client";
-import type { AppLink } from "./app-link";
 import type { createClipboardDesk } from "./clipboard-desk";
 import type { FillDesk } from "./fill-desk";
 import type { ListDesk } from "./list-desk";
-import type { PasskeyDesk, Website } from "./passkey-desk";
-import { PASSKEY_WINDOW_PORT } from "./passkey-messages";
 import type { SaveDesk } from "./save-desk";
 import type { ServerDesk } from "./server-desk";
 import { SERVER_PORT, SERVER_WINDOW_PORT } from "./server-messages";
@@ -19,14 +17,12 @@ import type { ShortcutDesk } from "./shortcut-desk";
 import { SHORTCUT_PORT } from "./shortcut-messages";
 import type { ShownDesk } from "./shown-desk";
 import {
-	APP_WINDOW_PORT,
 	CLIPBOARD_PORT,
 	FILL_PORT,
 	FILL_WINDOW_PORT,
 	LIST_FRAME_PORT,
 	LIST_PAGE,
 	LIST_PORT,
-	PASSKEY_PORT,
 	SAVE_PORT,
 	SHOWN_PORT,
 } from "./wake";
@@ -40,7 +36,13 @@ export type Caller =
 	/** The service worker, which passes on what the browser asks. */
 	| { kind: "browser" }
 	/** A website, or the content script that runs in it. */
-	| { kind: "website"; origin: string; tabId: number };
+	| {
+			kind: "website";
+			origin: string;
+			tabId: number;
+			documentId?: string;
+			url?: string;
+	  };
 
 const WINDOW_PAGE = "/popup.html";
 const SERVICE_WORKER = "/service-worker-loader.js";
@@ -66,48 +68,52 @@ export function whoAsks(
 			: undefined;
 	}
 	if (origin === extensionOrigin)
-		return new URL(url).pathname === WINDOW_PAGE
+		return !tab && url === extensionOrigin + WINDOW_PAGE
 			? { kind: "window" }
 			: undefined;
-	return tab?.id === undefined
-		? undefined
-		: { kind: "website", origin, tabId: tab.id };
+	const target = website(sender);
+	if (target)
+		return {
+			kind: "website",
+			origin,
+			tabId: target.page.tabId,
+			documentId: target.page.documentId,
+			url,
+		};
 }
 
 interface Desks {
+	epoch: string;
 	runtime: RuntimeTransport;
-	passkeys: PasskeyDesk;
 	fill: FillDesk;
 	list: ListDesk;
 	save: SaveDesk;
 	shown: ShownDesk;
 	clipboard: ReturnType<typeof createClipboardDesk>;
-	app: AppLink;
 	servers: ServerDesk;
 	shortcuts: ShortcutDesk;
 }
 
 export function serveCallers(
-	onConnect: Pick<typeof chrome.runtime.onConnect, "addListener">,
+	onConnect: {
+		addListener(handler: (port: chrome.runtime.Port) => void): void;
+	},
 	{
+		epoch,
 		runtime,
-		passkeys,
 		fill,
 		list,
 		save,
 		shown,
 		clipboard,
-		app,
 		servers,
 		shortcuts,
 	}: Desks,
 ): void {
 	const forWindow: Record<string, (port: chrome.runtime.Port) => void> = {
-		[WINDOW_PORT]: (port) => serveWindow(port, runtime),
-		[PASSKEY_WINDOW_PORT]: passkeys.serveWindow,
+		[`${WINDOW_PORT}:${epoch}`]: (port) => serveWindow(port, runtime),
 		[FILL_WINDOW_PORT]: fill.serveWindow,
 		[CLIPBOARD_PORT]: clipboard.serveWindow,
-		[APP_WINDOW_PORT]: app.serveWindow,
 		[SERVER_WINDOW_PORT]: servers.serveWindow,
 	};
 	/** All that a website may ask. */
@@ -115,7 +121,6 @@ export function serveCallers(
 		string,
 		(port: chrome.runtime.Port, website: Website) => void
 	> = {
-		[PASSKEY_PORT]: passkeys.serveWebsite,
 		[FILL_PORT]: fill.serveWebsite,
 		[LIST_PORT]: list.serveWebsite,
 		[SAVE_PORT]: save.serveWebsite,
@@ -127,7 +132,7 @@ export function serveCallers(
 		if (
 			name !== LIST_FRAME_PORT &&
 			name !== SERVER_PORT &&
-			name !== SHORTCUT_PORT &&
+			!name.startsWith(`${SHORTCUT_PORT}:`) &&
 			!Object.hasOwn({ ...forWindow, ...forWebsite }, name)
 		)
 			return;
@@ -136,7 +141,7 @@ export function serveCallers(
 			list.serveFrame(port, caller.tabId);
 		else if (caller?.kind === "browser" && name === SERVER_PORT)
 			servers.serveBrowser(port);
-		else if (caller?.kind === "browser" && name === SHORTCUT_PORT)
+		else if (caller?.kind === "browser" && name === `${SHORTCUT_PORT}:${epoch}`)
 			shortcuts.serveBrowser(port);
 		else if (caller?.kind === "window" && Object.hasOwn(forWindow, name))
 			forWindow[name]?.(port);

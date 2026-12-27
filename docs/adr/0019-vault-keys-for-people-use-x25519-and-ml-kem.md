@@ -129,8 +129,8 @@ from a quantum computer. These stay as they are:
   still get only what is encrypted.
 - **The connection.** Whether TLS uses `X25519MLKEM768` is up to the client and the proxy. On 26 December 2026 the Caddy that we ship
   (2.11) agreed on it with Chromium, and the HTTP client of our apps offers it first, all without a setting of ours.
-- **The handover from the desktop app to the extension,** which uses P-256 on one and the same computer. That of the unlocked state also
-  needs the Secret Key. That of a whole Account at the first start does not, so somebody who records it there could open it later.
+- **The browser connection.** Desktop keeps the keys and performs the selected action locally
+  ([ADR 0004](0004-reachable-desktop-app-owns-lock-state.md)). The former key handoff has been removed.
 - **Passkeys,** whose algorithm the websites choose.
 - **The RSA key in the Android Keystore.** It wraps what only this phone stores, never leaves the phone, and is no part of any format that
   somebody else reads.

@@ -71,7 +71,6 @@ function setUp({
 	similar = undefined as unknown,
 	sameHost = undefined as unknown,
 	question = undefined as Question | undefined,
-	appHelps = false,
 	isPointing = false,
 	canNote = true,
 	accounts = undefined as { accountId: string; access: string }[] | undefined,
@@ -140,13 +139,6 @@ function setUp({
 		questionFor: () => question,
 		hint: (tabId, isThere) => hints.push([tabId, isThere]),
 		activeAccount: () => "a",
-		app: {
-			unlock: async () => appHelps,
-			noteUse: () => {},
-			look: () => {},
-			biometrics: () => null,
-			settled: async () => {},
-		},
 	});
 	const open = async (kind: string, website = bank, more = {}) => {
 		const page = port<ToListPage>();
@@ -415,25 +407,13 @@ test("what was refused is never called saved, and can be tried again", async () 
 	expect(page.received).toEqual([{ type: "show", id }]);
 });
 
-test("a list that the desktop app opens shows its rows, and only then can somebody choose", async () => {
-	const { allowed, windows, open, frame, change } = setUp({
-		access: "locked",
-		appHelps: true,
-	});
-	const { page, id } = await open("login");
+test("the list cannot request Desktop unlock", async () => {
+	const { windows, allowed, open, frame } = setUp({ access: "locked" });
+	const { id } = await open("login");
 	const list = await frame(id);
 	await list.say({ type: "unlock" });
-	expect(windows).toEqual([]);
-	await list.say({ type: "choose", row: 0 });
+	expect(windows).toEqual([7]);
 	expect(allowed).toEqual([]);
-
-	await change("unlocked");
-	expect(list.received.slice(1)).toMatchObject([
-		{ type: "rows", rows: [{ title: "mira" }] },
-	]);
-	await list.say({ type: "choose", row: 0 });
-	expect(allowed).toHaveLength(1);
-	expect(page.received.at(-1)).toEqual({ type: "close", isFieldNext: false });
 });
 
 test("the frame says which field comes next, and its end is the end of it", async () => {
@@ -612,4 +592,36 @@ test("where a page wants only a code, only logins that have one are there", asyn
 	};
 	expect(await rows(["with-code"])).toEqual(["karla"]);
 	expect(await rows([])).toBe("nothing");
+});
+
+test("choosing an inline row keeps the version displayed when it opened", async () => {
+	const guard = { itemId: "bank", vaultId: "home", contentId: "original" };
+	const login = { ...LOGIN, guard };
+	const { open, frame, allowed } = setUp({ logins: [login] });
+	const list = await frame((await open("login")).id);
+	expect(JSON.stringify(list.received)).not.toContain("original");
+	login.guard = { ...guard, contentId: "different" };
+	await list.say({ type: "choose", row: 0 });
+	expect(allowed[0]).toMatchObject({ guard });
+});
+
+test("two same-email Accounts in the companion can be chosen without a Server address", async () => {
+	const accounts = ["local", "remote"].map((accountId) => ({
+		accountId,
+		access: "unlocked",
+		displayIdentity: { email: "mira@example.com", serverUrl: "" },
+	}));
+	const { open, frame, allowed } = setUp({
+		accounts,
+		logins: accounts.map(({ accountId }) => ({ ...LOGIN, accountId })),
+	});
+	const list = await frame((await open("login")).id);
+	const [content] = list.received;
+	if (content?.type !== "rows") throw new Error("Missing Login choices");
+	expect(content.rows.map((it) => it.note)).toEqual([
+		"Private · mira@example.com · 1",
+		"Private · mira@example.com · 2",
+	]);
+	await list.say({ type: "choose", row: 1 });
+	expect(allowed[0]).toMatchObject({ accountId: "remote" });
 });

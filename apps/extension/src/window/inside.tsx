@@ -9,10 +9,15 @@ import {
 	useTrash,
 	type Writing,
 } from "@bittery/app/for-extension";
-import { creatableVaults } from "@bittery/client-runtime/presentation";
+import {
+	creatableVaults,
+	mapRuntimeItemsProjection,
+} from "@bittery/client-runtime/presentation";
+import type { BrowserAnswer } from "@bittery/client-runtime/protocol";
 import { useI18n } from "@bittery/i18n/react";
 import { toast } from "@bittery/ui";
 import { Activity, useState } from "react";
+import { useWindowTransport, windowRequest } from "./app";
 import { Generator } from "./generator";
 import { Home } from "./home";
 import { EditLogin, NewLogin } from "./login-form";
@@ -32,6 +37,30 @@ export function Inside({
 	const page = usePageBelow(listedItems);
 	const editor = useItemEditor(accountId);
 	const { trash } = useTrash();
+	const transport = useWindowTransport();
+	const edit = (item: Item, written: Writing | null = null) => {
+		const guard = item.projection.editGuard;
+		if (!guard || !accountId) return;
+		void windowRequest(transport, { type: "editWindow", guard, accountId })
+			.then((reply: BrowserAnswer) => {
+				if (reply.type !== "loginEditor") return;
+				const [opened] = mapRuntimeItemsProjection({
+					accountId,
+					replicaRevision: "0",
+					items: [
+						{
+							...item.projection,
+							data: { category: "login", data: reply.data },
+						},
+					],
+					vaults: [],
+					lastUsed: { items: {}, vaults: {} },
+					nextVaultColor: "teal",
+				});
+				if (opened) editor.open({ ...opened, vault: item.vault }, written);
+			})
+			.catch(() => toast.error(m.window_changed()));
+	};
 	const [newIn, setNewIn] = useState<{
 		vaultId?: string;
 		written?: Writing;
@@ -43,7 +72,7 @@ export function Inside({
 	useKeptForm({
 		isBusy: Boolean(editor.item || newIn || makesPassword || setsUp),
 		newVaultId: creatableVaults(sortedVaults)[0]?.id,
-		onEdit: editor.open,
+		onEdit: edit,
 		onNew: (written) => setNewIn({ written }),
 	});
 
@@ -78,7 +107,7 @@ export function Inside({
 					name={name}
 					page={page}
 					onNew={(vaultId) => setNewIn({ vaultId })}
-					onEdit={editor.open}
+					onEdit={edit}
 					onMakePassword={() => setMakesPassword(true)}
 					onSettings={() => setSetsUp(true)}
 					onAddAccount={onAddAccount}

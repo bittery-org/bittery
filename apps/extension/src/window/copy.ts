@@ -18,7 +18,7 @@ async function ask(message: FromCopyWindow): Promise<ToCopyWindow> {
 	return answer;
 }
 
-/** The document of the Runtime copies, because it is still there when a secret has to go again. */
+/** The offscreen document copies, because it is still there when a secret has to go again. */
 async function copyInRuntime(copy: Copy): Promise<void> {
 	const answer = await ask({ type: "copy", ...copy });
 	if (answer !== "copied") throw new Error("The browser refused to copy.");

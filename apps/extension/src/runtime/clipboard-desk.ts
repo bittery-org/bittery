@@ -38,10 +38,22 @@ export function createClipboardDesk(
 	const copy = ({ text, isSecret }: Copy): ToCopyWindow => {
 		if (!write(text)) return "refused";
 		clearTimeout(clearing);
-		if (isSecret) clearing = setTimeout(() => write(""), clearAfterMs);
+		if (isSecret)
+			clearing = setTimeout(() => {
+				clearing = undefined;
+				write("");
+			}, clearAfterMs);
 		return "copied";
 	};
 	return {
+		clear() {
+			if (clearing !== undefined) {
+				clearTimeout(clearing);
+				write("");
+			}
+			clearTimeout(forgetting);
+			last = null;
+		},
 		serveWindow(
 			port: Pick<chrome.runtime.Port, "onMessage" | "postMessage">,
 		): void {

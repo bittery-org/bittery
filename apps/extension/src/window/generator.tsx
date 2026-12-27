@@ -69,7 +69,16 @@ export function Generator({
 			await note(password);
 			const { tabId, address } = page;
 			const { origin } = new URL(address);
-			if (await fillIn({ tabId, origin, made: password })) window.close();
+			if (
+				await fillIn({
+					tabId,
+					origin,
+					made: password,
+					documentId: page.documentId,
+					url: page.address,
+				})
+			)
+				window.close();
 			else toast.error(m.window_fill_nothing());
 		} catch {
 			toast.error(m.window_fill_nothing());

@@ -26,11 +26,8 @@ pub const MAX_PAGE_SIZE: u16 = 500;
 pub const ENCRYPTED_VAULT_KEY_BYTES: usize =
     crate::domains::vaults::key::ENCRYPTED_VAULT_KEY_MAX_BYTES;
 
-/// The name that a browser extension has among the devices of a User.
+/// Maximum length of the client identifier header.
 pub const CLIENT_ID_MAX_BYTES: usize = 128;
-
-/// What a browser says about itself. The log of a Team keeps no more of it either.
-pub const USER_AGENT_MAX_BYTES: usize = 512;
 
 /// Largest audit page a request may ask for, matching
 /// [`MAX_LIMIT`](crate::domains::teams::audit::MAX_LIMIT).
