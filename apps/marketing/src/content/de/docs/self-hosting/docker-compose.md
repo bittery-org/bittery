@@ -189,7 +189,7 @@ Du kannst die Datenbank auch anders sichern, zum Beispiel mit `pg_dump` oder ein
 
 Prüfe vor der Bestätigung das Ziel. Bei einer bestehenden Installation zeigt `docker compose config --volumes` die konfigurierten Volumes und `docker compose ps -a` die Container. Lege die Einstellungen für Datenbank und Speicher in `.env` ab. Entferne vorher exportierte Variablen wie `DATABASE_URL` aus der Shell. Ältere Sicherungen können ein Skript ohne diese Prüfungen enthalten.
 
-Ein neuer Ordner braucht ein unbenutztes Compose-Projekt. Enthält die Sicherung eine eigene Compose-Datei mit Änderungen, vergleicht das Skript die ermittelten Ziele mit Python 3. Andere Ports sind erlaubt. Ändert die Datei Datenbank, Speicher oder Netzwerk, prüfe das Ziel und stelle die Sicherung in der ursprünglichen Installation wieder her. Scheitert die erste Wiederherstellung, behalte den Ordner samt versteckten Dateien und versuche es dort mit denselben Docker-Ressourcen erneut.
+Ein neuer Ordner braucht ein unbenutztes Compose-Projekt. Bei einer neuen Installation, geänderten Einstellungen oder einer Override-Datei prüft das Skript mit Python 3 die Datenbank, beschreibbare Speicherorte und das Standardnetzwerk. Für die Abschlussprüfung muss HTTPS auf dem Serverrechner über Port 443 erreichbar sein. Scheitert die erste Wiederherstellung, behalte den Ordner samt versteckten Dateien und versuche es dort mit denselben Docker-Ressourcen erneut. War Docker nicht erreichbar und konnte das Skript die Ressourcen deshalb nicht erfassen, verwende ein anderes unbenutztes Projekt.
 
 **Externe Datenbank oder externer Speicher.** Die Sicherung bringt die ursprünglichen Verbindungsdaten mit. Ein anderer Ordner oder Projektname ändert weder die externe Datenbank noch den Bucket. Die Wiederherstellung kann die ursprüngliche Datenbank überschreiben. Verwende für einen Test einen isolierten Rechner und getrennte externe Dienste.
 
@@ -211,7 +211,11 @@ ls backups
 
 ### Auf einem neuen Rechner
 
-Installiere Docker und Docker Compose, richte die Domain auf den neuen Rechner und kopiere das Archiv in deinen persönlichen Ordner. Das Installationsskript brauchst du dafür nicht. Hast du es schon benutzt, ersetzt die Sicherung, was dort liegt. Verwende nur eine eigene, vertrauenswürdige Sicherung. Die folgenden Befehle holen das Programm aus dem Archiv und starten die Wiederherstellung. Passe den Dateinamen in beiden Zeilen an.
+Installiere Docker, Docker Compose und Python 3. Richte die Domain auf den neuen Rechner und kopiere das Archiv in deinen persönlichen Ordner. Das Installationsskript brauchst du dafür nicht. Verwende nur eine eigene, vertrauenswürdige Sicherung.
+
+**Eigene Speicherorte.** Hast du einen festen Volume-Namen, einen Ordner auf dem Rechner für die Datenbank oder ein eigenes Standardnetzwerk verwendet, bereite zuerst eine passende, leere Installation vor. Lege auf einem isolierten Ersatzrechner die ursprüngliche `.env`, die Compose-Dateien und das Caddyfile im Installationsordner ab. Prüfe vor der Wiederherstellung alle beschreibbaren Pfade, Volumes, Netzwerke und externen Dienste. Keines der Ziele darf auf die alte Installation verweisen. Das Skript vergleicht die Einstellungen mit dem Archiv. Ob du die Daten eines externen Dienstes überschreiben kannst, musst du selbst prüfen.
+
+Die folgenden Befehle holen das Programm aus dem Archiv und starten die Wiederherstellung. Passe den Dateinamen in beiden Zeilen an.
 
 ```bash
 mkdir -p ~/bittery && cd ~/bittery

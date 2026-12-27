@@ -57,6 +57,7 @@ case "$*" in
   *healthz*|*nginx-health*|*8080*) [ -f "$STATE/running" ] ;;
   *registration-status*) [ -f "$STATE/running" ] && echo '{"allowPublicSignup":true}' ;;
   *"config --services") printf 'caddy\\nserver\\nweb\\npostgres\\nstorage\\n' ;;
+  *"config --format json") echo '{"name":"bittery","services":{"server":{"environment":{}}}}' ;;
   *" config") echo "name: bittery" ;;
   "volume ls"*) echo bittery_storage_data ;;
   *printenv*) echo "postgresql://bittery@postgres/bittery" ;;

@@ -401,7 +401,13 @@ use_prepared_files() {
 
 # ── Restore ────────────────────────────────────────────────
 
-nothing_is_restored() { echo "  ✗ The backup was not restored, and nothing has changed." >&2; }
+nothing_is_restored() {
+  if [[ -n "$FRESH_RESTORE" ]]; then
+    echo "  ✗ The backup was not restored. Docker may have created resources here." >&2
+  else
+    echo "  ✗ The backup was not restored, and nothing has changed." >&2
+  fi
+}
 
 nothing_is_restored_and_start() {
   if [[ -n "${FILES_BESIDE:-}" ]]; then
@@ -463,8 +469,10 @@ restore_record() {
 }
 
 remember_restore() {
-  if restore_record "$FRESH_RESTORE" > "$WORK/left" && [[ -s "$WORK/left" ]] && mv -f "$WORK/left" .bittery-restore; then
-    echo "  Docker resources may remain here. Keep this directory and repeat the restore after fixing the error." >&2
+  if restore_record "$FRESH_RESTORE" > "$WORK/left" && mv -f "$WORK/left" .bittery-restore; then
+    echo "  Keep this directory and repeat the restore after fixing the error." >&2
+  else
+    echo "  Could not record Docker resources. Keep them intact and retry in a new directory with an unused project." >&2
   fi
 }
 
@@ -477,28 +485,57 @@ check_restore_destination() {
   fi
 }
 
-# An archived override can name a different project's volume even when the
-# directory is new. Compare Compose's resolved settings without printing the
-# configuration (it contains secrets). Allow port changes and read-only files.
-check_restore_override() {
-  command -v python3 >/dev/null || fail "Install Python 3 to check the restore destination of a Compose override."
+# Both the main file and an override can refer to an existing volume. Use
+# Compose's resolved model without printing it (it contains secrets).
+check_restore_layout() {
+  local original=(docker compose) mode=existing
+  if [[ ! -f .env ]]; then
+    mode=fresh
+    original+=(--project-directory "$PWD" --env-file "$WORK/.env" --file "$WORK/docker-compose.yml")
+  fi
+  command -v python3 >/dev/null || fail "Install Python 3 to check the Compose restore destination."
   {
-    docker compose --project-directory "$PWD" --env-file "$WORK/.env" --file "$WORK/docker-compose.yml" config --format json &&
+    "${original[@]}" config --format json &&
       printf '\0' && "${COMPOSE[@]}" config --format json
   } | python3 -IS -c '
 import json, sys
 
+def external_database(services):
+    database = services["server"]["environment"].get("DATABASE_URL")
+    if "postgres" in services:
+        password = services["postgres"]["environment"]["POSTGRES_PASSWORD"]
+        if database == "postgresql://bittery:" + password + "@postgres:5432/bittery":
+            return None
+    return database
+
 def destination(config):
     services = config["services"]
-    mounts = {name: [m for m in service.get("volumes", []) if not m.get("read_only")]
-              for name, service in services.items()}
+    mounts = [(name, m) for name, service in sorted(services.items())
+              for m in service.get("volumes", []) if not m.get("read_only")]
     environment = services["server"]["environment"]
-    storage = {k: v for k, v in environment.items() if k == "DATABASE_URL" or k.startswith("BITTERY_STORAGE_")}
-    return config["name"], config.get("volumes"), config.get("networks"), mounts, storage
+    storage = environment.get("BITTERY_STORAGE_ENDPOINT"), environment.get("BITTERY_STORAGE_BUCKET")
+    network = config.get("networks", {}).get("default")
+    return config["name"], config.get("volumes"), network, mounts, external_database(services), storage
+
+def project_storage(config):
+    project = config["name"]
+    allowed = {"postgres_data", "storage_data", "caddy_data", "caddy_config"}
+    for key, volume in config.get("volumes", {}).items():
+        if key not in allowed or volume != {"name": project + "_" + key}:
+            return False
+    network = config.get("networks", {}).get("default", {})
+    if network.get("name") != project + "_default" or network.get("external"):
+        return False
+    services = config["services"]
+    for service in services.values():
+        for mount in service.get("volumes", []):
+            if not mount.get("read_only") and (mount["type"] != "volume" or mount["source"] not in allowed):
+                return False
+    return "postgres" not in services or external_database(services) is None
 
 original, changed = map(json.loads, sys.stdin.buffer.read().split(b"\0"))
-sys.exit(destination(original) != destination(changed))
-' || fail "Cannot verify the original restore destination. Check the database, volume and network settings of the archived override."
+sys.exit(destination(original) != destination(changed) or (sys.argv[1] == "fresh" and not project_storage(changed)))
+' "$mode" || fail "Cannot verify the restore destination. Check the database, volumes and network. For custom storage, prepare the matching destination first."
 }
 
 restore() {
@@ -534,8 +571,10 @@ afterwards and run: docker compose up -d"
     [[ "$answer" == yes ]] || fail "Stopped."
   fi
   use_prepared_files "$changes"
+  if [[ ! -f .env || -n "$changes" ]] || ! cmp -s docker-compose.yml "$WORK/docker-compose.yml" || ! cmp -s .env "$WORK/.env"; then
+    check_restore_layout
+  fi
   if [[ ! -f .env ]]; then
-    [[ -z "$changes" ]] || check_restore_override
     destination=$(project)
     check_restore_destination "$destination"
   fi
@@ -586,8 +625,8 @@ main() {
   local name
   # Compose prefers the caller's exported settings to the installation's
   # .env, even when restoring from an archive with --env-file.
-  for name in DATABASE_URL DB_PASSWORD BITTERY_STORAGE_ENDPOINT BITTERY_STORAGE_BUCKET COMPOSE_FILE COMPOSE_ENV_FILES COMPOSE_DISABLE_ENV_FILE COMPOSE_PROFILES; do
-    [[ -z "${!name:-}" ]] || fail "Run unset $name first. Keep the installation settings in .env."
+  for name in DATABASE_URL DB_PASSWORD BITTERY_STORAGE_ENDPOINT BITTERY_STORAGE_BUCKET COMPOSE_PROJECT_NAME COMPOSE_FILE COMPOSE_ENV_FILES COMPOSE_DISABLE_ENV_FILE COMPOSE_PROFILES; do
+    [[ -z "${!name+x}" ]] || fail "Run unset $name first. Keep the installation settings in .env."
   done
   # A new computer has nothing yet. The backup brings it along.
   [[ -f .env || "${1:-}" == restore ]] || fail ".env is missing beside this script"

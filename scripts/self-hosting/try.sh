@@ -132,7 +132,7 @@ step="a new computer"
 docker compose down --volumes --timeout 1 &>/dev/null
 mkdir "$place/other"
 cp "$backup" "$place/backup.tar"
-rm -rf "$place/bittery"/{*,.env}
+rm -rf "$place/$project"/{*,.env}
 tar -xf "$place/backup.tar" --strip-components=1 bittery/bittery
 # A failed transaction leaves the new PostgreSQL container here. A retry
 # must recognize its own project even though .env is not installed yet.

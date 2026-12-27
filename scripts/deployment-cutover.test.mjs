@@ -135,6 +135,7 @@ const container = "c".repeat(64);
 const DOCKER = `#!/bin/sh
 echo "$@" >> "$DOCKER_LOG"
 if [ -e "$DOCKER_LOG.failed" ] && [ -n "$PARTIAL" ]; then
+  if [ "$PARTIAL" = offline ]; then exit 1; fi
   VOLUMES=fresh_postgres_data
   NETWORKS=fresh_default
   if [ "$PARTIAL" = container ]; then CONTAINERS=postgres; fi
@@ -154,11 +155,14 @@ case "$*" in
   "exec ${container} "*"bittery address"*) printf '\\033[30;47mPRIVATE_QR\\033[0m\\n'; echo "$PAIRING" ;;
   *registration-status*) echo '{"allowPublicSignup":true}' ;;
   *"config --services") printf 'caddy\\nserver\\nweb\\npostgres\\n' ;;
-  "compose "*" config"|"compose "*" config --format json")
+  "compose "*" config"|"compose "*" config --format json"|"compose config --format json")
     if [ -n "$CONFIG_PATH" ]; then
       exec env -i PATH="$CONFIG_PATH" HOME="$CONFIG_HOME" COMPOSE_PROJECT_NAME="$COMPOSE_PROJECT_NAME" docker "$@"
     fi
-    echo "name: bittery" ;;
+    case "$*" in
+      *"config --format json") echo '{"name":"bittery","services":{"server":{"environment":{}}}}' ;;
+      *) echo "name: bittery" ;;
+    esac ;;
   *config) echo "name: bittery" ;;
   *printenv*) echo "postgresql://bittery@postgres/bittery" ;;
   *pg_dump*) echo "-- PostgreSQL database dump complete" ;;
@@ -247,6 +251,11 @@ function install(
 			read: (name) => readFileSync(join(target, name), "utf8"),
 			stderr,
 			bittery: (...args) => spawnSync(join(target, "bittery"), args, options),
+			withEnvironment: (env, ...args) =>
+				spawnSync(join(target, "bittery"), args, {
+					...options,
+					env: { ...options.env, ...env },
+				}),
 			restoreAt(directory, archive, env) {
 				mkdirSync(directory, { recursive: true });
 				const unpack = spawnSync("tar", [
@@ -642,6 +651,16 @@ for (const name of [
 			{ env: { [name]: "another" }, expectedStatus: 1 },
 		);
 	});
+
+test("an empty exported profile cannot suppress the installer's database", () => {
+	install(
+		withoutQuestions,
+		({ stderr }) => {
+			assert.match(stderr, /unset COMPOSE_PROFILES/);
+		},
+		{ env: { COMPOSE_PROFILES: "" }, expectedStatus: 1 },
+	);
+});
 
 test("only an explicit domain chooses Compose, also with piped input", () => {
 	install(inTerminal("--domain", "bittery.example.com"), ({ read, stdout }) => {
@@ -1044,13 +1063,9 @@ test("a fresh restore refuses a project that resolves to an occupied name", () =
 	install(withoutQuestions, ({ target, bittery, docker, restoreAt }) => {
 		assert.equal(bittery("backup").status, 0);
 		const archive = join(target, newestBackup(target));
-		for (const [folder, project] of [
-			["Bit.tery", ""],
-			["another", "bittery"],
-		]) {
+		for (const folder of ["Bit.tery", "B.ittery"]) {
 			const before = docker().length;
 			const result = restoreAt(join(target, folder), archive, {
-				COMPOSE_PROJECT_NAME: project,
 				VOLUMES: "bittery_postgres_data",
 			});
 			assert.equal(result.status, 1, result.stderr);
@@ -1105,11 +1120,117 @@ test("an archived override must not redirect a fresh restore to other storage", 
 	}
 });
 
-test("a fresh restore accepts a change to the proxy port", () => {
+test("an existing installation refuses an exported project before restoring", () => {
+	install(withoutQuestions, ({ target, bittery, withEnvironment, docker }) => {
+		assert.equal(bittery("backup").status, 0);
+		const before = docker();
+		const result = withEnvironment(
+			{ COMPOSE_PROJECT_NAME: "another" },
+			"restore",
+			newestBackup(target),
+			"--yes",
+		);
+		assert.equal(result.status, 1);
+		assert.match(result.stderr, /unset COMPOSE_PROJECT_NAME/);
+		assert.equal(docker(), before);
+	});
+});
+
+test("an archive cannot replace an existing installation's storage settings", () => {
+	install(withoutQuestions, ({ target, bittery, withEnvironment, docker }) => {
+		const file = join(target, OVERRIDES[0]);
+		writeFileSync(
+			file,
+			"volumes: { postgres_data: { name: original_db, external: true } }\n",
+		);
+		assert.equal(bittery("backup").status, 0);
+		rmSync(file);
+		const before = docker().length;
+		const result = withEnvironment(
+			{ CONFIG_PATH: process.env.PATH },
+			"restore",
+			newestBackup(target),
+			"--yes",
+		);
+		assert.equal(result.status, 1);
+		assert.match(result.stderr, /restore destination/i);
+		assert.doesNotMatch(
+			docker().slice(before),
+			/ pull| stop| run | up | exec /,
+		);
+	});
+});
+
+test("a prepared replacement can restore to its own custom database folder", () => {
+	install(withoutQuestions, ({ target, read, bittery, restoreAt }) => {
+		writeFileSync(
+			join(target, OVERRIDES[0]),
+			"services: { postgres: { volumes: [./pgdata:/var/lib/postgresql] } }\n",
+		);
+		assert.equal(bittery("backup").status, 0);
+		const replacement = join(target, "replacement");
+		mkdirSync(replacement);
+		for (const name of [
+			".env",
+			"docker-compose.yml",
+			"Caddyfile",
+			OVERRIDES[0],
+		]) {
+			writeFileSync(join(replacement, name), read(name));
+		}
+		const result = restoreAt(
+			replacement,
+			join(target, newestBackup(target)),
+			{},
+		);
+		assert.equal(result.status, 0, result.stderr);
+	});
+});
+
+test("a fresh restore refuses a fixed volume in the main Compose file", () => {
+	install(withoutQuestions, ({ target, read, bittery, restoreAt, docker }) => {
+		writeFileSync(
+			join(target, "docker-compose.yml"),
+			read("docker-compose.yml").replace(
+				"  postgres_data:\n",
+				"  postgres_data:\n    name: original_db\n",
+			),
+		);
+		assert.equal(bittery("backup").status, 0);
+		const before = docker().length;
+		const result = restoreAt(
+			join(target, "other"),
+			join(target, newestBackup(target)),
+			{},
+		);
+		assert.equal(result.status, 1);
+		assert.match(result.stderr, /restore destination/i);
+		assert.doesNotMatch(
+			docker().slice(before),
+			/ pull| stop| run | up | exec /,
+		);
+	});
+});
+
+test("a failed fresh restore explains what to do if Docker stopped answering", () => {
+	install(withoutQuestions, ({ target, bittery, restoreAt }) => {
+		assert.equal(bittery("backup").status, 0);
+		const result = restoreAt(
+			join(target, "other"),
+			join(target, newestBackup(target)),
+			{ DOCKER_FAILS_AT: "printenv server DATABASE_URL", PARTIAL: "offline" },
+		);
+		assert.equal(result.status, 1);
+		assert.doesNotMatch(result.stderr, /nothing has changed/i);
+		assert.match(result.stderr, /unused project/i);
+	});
+});
+
+test("a fresh restore accepts another service without storage and keeps HTTPS on port 443", () => {
 	install(withoutQuestions, ({ target, bittery, restoreAt }) => {
 		writeFileSync(
 			join(target, OVERRIDES[0]),
-			'services:\n  caddy:\n    ports: !override ["127.0.0.1:18080:80"]\n',
+			'services:\n  extra: { image: alpine }\n  caddy:\n    ports: !override ["127.0.0.1:80:80", "127.0.0.1:443:443"]\n',
 		);
 		assert.equal(bittery("backup").status, 0);
 		const result = restoreAt(
