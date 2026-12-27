@@ -16,21 +16,41 @@ In einem Container steckt alles: der Server, die Web-App, die Datenbank und dein
 
 ### Desktop und Telefon direkt verbinden
 
-Ersetze `192.168.1.20` an beiden Stellen durch die Adresse des Rechners mit Docker. Reserviere sie möglichst im Router. Gib Port 3000 nur im privaten Netz frei. Docker kann nicht erkennen, unter welcher Adresse dein Telefon den Rechner erreicht.
+Das Skript für einen Container kommt mit der nächsten Version nach 0.6.0. Version 0.6.0 installiert noch Docker Compose.
+
+Führe diesen Befehl auf einem **neuen Linux-Server** in einem vertrauenswürdigen Terminal aus. Du brauchst Bash, curl, iproute2 und Docker auf diesem Rechner. Gib Port 3000 nur im privaten Netz frei und reserviere die Adresse des Servers im Router. Dein Telefon muss sie über WLAN erreichen können.
 
 ```bash
-docker run -d --name bittery --restart unless-stopped \
+curl -fsSL https://github.com/bittery-org/bittery/releases/latest/download/install.sh | bash
+```
+
+Das Skript wählt eine eindeutige private IPv4-Adresse und gibt HTTPS nur auf dieser Adresse frei. Es startet die neueste stabile Version ohne Rückfragen. Der Container und das lokale Volume unter `/data` heißen beide `bittery`. Ist einer der Namen belegt, bricht das Skript ab. Läuft Bittery schon, lies [Aktualisieren](#aktualisieren).
+
+Kann das Skript kein Netz auswählen, schau auf dem Server mit `ip -4 addr` nach. Ersetze die Beispieladresse durch die private Adresse, die deine Geräte erreichen. Für eine bestimmte Version ergänze hinter der Adresse `--release X.Y.Z`.
+
+```bash
+curl -fsSL https://github.com/bittery-org/bittery/releases/latest/download/install.sh | bash -s -- --host 192.168.1.20
+```
+
+Sobald der Server bereit ist, prüft das Skript seinen HTTPS-Schlüssel und zeigt die ganze Adresse und den QR-Code an. Bei umgeleiteter Ausgabe lässt es beides weg. Mit `docker exec bittery bittery address` kannst du beides in einem vertrauenswürdigen Terminal erneut anzeigen.
+
+1. **In der Desktop-App** wählst du **Ich habe eine Adresse** und fügst den ganzen Link aus dem Terminal ein. [Lege dein Konto an](/de/docs/getting-started/create-account) und bewahre dein Notfall-Kit auf. Das erste Konto erhält die Rolle **Inhaber**.
+2. **Auf Android oder iOS** scannst du den QR-Code in Bittery oder fügst den Link ein. Melde dich mit deinem Konto, deinem Secret Key und deinem Master-Passwort an.
+3. **Halte den Code geheim.** Hol ihn aus deinem eigenen Terminal oder von einer Person, der du die Verwaltung des Servers anvertraust. Er enthält den geheimen Teil der Adresse und den Fingerabdruck des öffentlichen Schlüssels. Bittery prüft den Schlüssel, bevor es vertrauliche Daten sendet. Du brauchst weder eine öffentliche Domain noch ein VPN-Konto oder einen Reverse Proxy und musst kein Zertifikat installieren.
+
+Der Server spricht HTTPS auf dem einen freigegebenen Port. Ein Browser braucht weiterhin ein Zertifikat, dem er vertraut. Für die Web-App und Freigabelinks im Browser nimm die Einrichtung unten. Übergehe keine Zertifikatswarnung.
+
+#### Von Hand mit direktem HTTPS starten
+
+Für die manuelle Installation oder nach dem [Aktualisieren](#aktualisieren) verwende dieselbe Adresse und dasselbe Volume. Ersetze `192.168.1.20` an beiden Stellen. Statt `latest` kannst du eine genaue Versionsnummer einsetzen.
+
+```bash
+docker run -d --name bittery --restart unless-stopped --log-driver local \
   -p 192.168.1.20:3000:3000 -v bittery:/data \
   -e BITTERY_HTTPS_URL=https://192.168.1.20:3000 \
   ghcr.io/bittery-org/bittery:latest
 docker exec bittery bittery address
 ```
-
-1. **In der Desktop-App** wählst du **Ich habe eine Adresse** und fügst den ganzen Link aus dem Terminal ein. [Lege dein Konto an](/de/docs/getting-started/create-account) und bewahre dein Notfall-Kit auf. Das erste Konto erhält die Rolle **Inhaber**.
-2. **Auf Android oder iOS** scannst du den QR-Code in Bittery oder fügst den Link ein. Melde dich mit deinem Konto, deinem Secret Key und deinem Master-Passwort an. Der zweite Befehl zeigt den Code jederzeit wieder an.
-3. **Halte den Code geheim.** Hol ihn aus deinem eigenen Terminal oder von einer Person, der du die Verwaltung des Servers anvertraust. Er enthält den geheimen Teil der Adresse und den Fingerabdruck des öffentlichen Schlüssels. Bittery prüft den Schlüssel, bevor es vertrauliche Daten sendet. Du brauchst weder eine öffentliche Domain noch ein VPN-Konto oder einen Reverse Proxy und musst kein Zertifikat installieren.
-
-Der Server spricht HTTPS auf dem einen freigegebenen Port. Ein Browser braucht weiterhin ein Zertifikat, dem er vertraut. Für die Web-App und Freigabelinks im Browser nimm die Einrichtung unten. Übergehe keine Zertifikatswarnung.
 
 ### Für die Web-App oder einen Reverse Proxy starten
 
@@ -224,7 +244,7 @@ Starte Bittery danach mit demselben Befehl wie bisher. Der geheime Teil der Adre
 
 ## Aktualisieren
 
-Lade das neue Image, entferne den Container und starte ihn mit demselben Befehl und denselben Einstellungen wieder.
+Lade das neue Image und entferne den Container. Hast du das Skript verwendet, [starte den Container von Hand](#von-hand-mit-direktem-https-starten) mit derselben Adresse und demselben Volume. Sonst wiederhole deinen ursprünglichen Startbefehl.
 
 ```bash
 docker pull ghcr.io/bittery-org/bittery:latest

@@ -881,6 +881,9 @@ jobs:
             --build-arg WEB=ghcr.io/bittery-org/bittery-web:0.0.0 .
           scripts/self-hosting/one-container.sh bittery-one:ci
 
+      - name: Install from a pipe and verify the private pairing code
+        run: scripts/self-hosting/installer.sh bittery-one:ci
+
   # `docker` is the required status check, but a matrix job reports one context
   # per leg (`docker (server, ., apps/server/Dockerfile)`), so the bare name was
   # never reported and the requirement sat pending on every PR. This job owns

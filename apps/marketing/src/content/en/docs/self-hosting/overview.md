@@ -10,7 +10,7 @@ Create the first account on your server, then invite your team. Everyone can sha
 
 - **At home, on a NAS or a small server.** [Set up with one container](/docs/self-hosting/one-container) starts everything with one command and keeps it in one volume.
 - **On a Linux server with a domain.** [Set up with Docker Compose](/docs/self-hosting/docker-compose) takes you from a single install command to your first account.
-- **On Railway.** The [Railway template](/docs/self-hosting/railway) sets up all the services at once. Railway manages PostgreSQL for you.
+- **With a hosting provider.** The [Railway template](/docs/self-hosting/railway) is in preparation. If you find a one-click listing on a service such as PikaPods, check who maintains it, which image and version it runs, and how to export your data. For one container, you need persistent local storage at `/data`, HTTPS and a private way to run `bittery address`. You choose and pay the provider yourself. Bittery doesn’t provision hosting or manage DNS.
 - **In your own containers.** Run the images in Kubernetes, Nomad, or another system you manage. See [Server settings](/docs/self-hosting/configuration) for the environment variables.
 
 ## What you need
@@ -18,7 +18,7 @@ Create the first account on your server, then invite your team. Everyone can sha
 - At least 1 vCPU and 1 GB of RAM. We recommend 2 vCPUs and 2 GB.
 - For Desktop and phones on a private network, a reachable IP address is enough. For a public website, point a domain at your server.
 - PostgreSQL 15 or later, either bundled or external. The one container brings its own.
-- Docker and Docker Compose v2 if you’re using Docker.
+- Docker for the one container. Only the multi-container setup needs Docker Compose v2.
 
 ## What runs on your server
 

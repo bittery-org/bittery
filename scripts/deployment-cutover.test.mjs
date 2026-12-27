@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import {
 	chmodSync,
 	existsSync,
+	mkdirSync,
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
@@ -103,22 +104,46 @@ test("the Compose server counts sign-ins for each address behind its Caddy", () 
 	assert.doesNotMatch(server, /^ {4}ports:/m);
 });
 
-// Docker, the downloads and the look at open ports are stand-ins. The person types into a terminal of their own.
+// A terminal for stdout and stderr, with the script itself on stdin as in curl … | bash.
+// Never supply answers. Waiting for one must fail the test.
 const IN_A_TERMINAL = `
 import os, pty, sys
 pid, terminal = pty.fork()
 if pid == 0:
-    os.execvp("bash", ["bash", "-c", 'cat "$1" | bash', "bash", sys.argv[1]])
-os.write(terminal, sys.argv[2].encode())
+    os.execvp("bash", ["bash", "-c", 'cat "$0" | bash -s -- "$@"', *sys.argv[1:]])
 try:
-    while os.read(terminal, 4096): pass
+    while data := os.read(terminal, 4096):
+        os.write(1, data)
 except OSError: pass
 sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))
 `;
+const installer = resolve(repositoryRoot, "deploy/install.sh");
+const inTerminal =
+	(...flags) =>
+	(_, options) =>
+		spawnSync("python3", ["-c", IN_A_TERMINAL, installer, ...flags], {
+			...options,
+			timeout: 30_000,
+		});
+const ip = "192.168.1.20";
+const pairing = `https://${ip}:3000/open#test-test-test-test-test?pin=${"ab".repeat(32)}`;
+const interfaces = `1: lo    inet 127.0.0.1/8 scope host lo
+2: docker0    inet 172.17.0.1/16 scope global docker0
+3: br-123456abcdef    inet 172.18.0.1/16 scope global br-123456abcdef
+4: eth0    inet ${ip}/24 scope global eth0`;
+const container = "c".repeat(64);
 const DOCKER = `#!/bin/sh
 echo "$@" >> "$DOCKER_LOG"
 case "$*" in
   *"$DOCKER_FAILS_AT"*) exit 1 ;;
+  "context inspect"*) echo "$ENDPOINT" ;;
+  "container ls"*) echo "$CONTAINERS" ;;
+  "volume ls"*) echo "$VOLUMES" ;;
+  "volume create"*) echo "$*" | sed 's/.*org.bittery.install=\\([^ ]*\\).*/\\1/' > "$DOCKER_LOG.label" ;;
+  "volume inspect"*) if [ "$RACED" = yes ]; then echo another; else cat "$DOCKER_LOG.label"; fi ;;
+  "run --detach "*) echo "${container}" ;;
+  "inspect "*) if [ -e "$DOCKER_LOG.started" ]; then echo "$STATE"; else touch "$DOCKER_LOG.started"; echo 'running starting'; fi ;;
+  "exec ${container} "*"bittery address"*) printf '\\033[30;47mPRIVATE_QR\\033[0m\\n'; echo "$PAIRING" ;;
   *registration-status*) echo '{"allowPublicSignup":true}' ;;
   *"config --services") printf 'caddy\\nserver\\nweb\\npostgres\\n' ;;
   *config) echo "name: bittery" ;;
@@ -127,12 +152,13 @@ case "$*" in
 esac
 exit 0
 `;
-const FINDS_NOTHING = "#!/bin/sh\nexit 1\n";
+
 /** Downloads come from this checkout. A knock hears what the test says. */
 const CURL = `#!/bin/sh
 for each in "$@"; do case "$each" in
+  */healthz) echo "$@" >> "$DOCKER_LOG"; echo "$HTTP_STATUS"; exit "$VERIFY" ;;
   *registration-status) echo "$KNOCKED"; exit 0;;
-  */releases/latest) echo "https://github.com/bittery-org/bittery/releases/tag/v0.6.0"; exit 0;;
+  */releases/latest) echo "https://github.com/bittery-org/bittery/releases/tag/v$LATEST"; exit 0;;
   *"/v$NEVER_RELEASED/"*) exit 22;;
 esac; done
 while [ "$1" != -o ]; do from="$1"; shift; done
@@ -145,15 +171,19 @@ const CLOSED = '{"code":"SERVER_CLOSED"}';
 function install(
 	run,
 	look,
-	{ knocked = CLOSED, failsAt = "nothing fails", expectedStatus = 0 } = {},
+	{
+		knocked = CLOSED,
+		failsAt = "nothing fails",
+		expectedStatus = 0,
+		env = {},
+	} = {},
 ) {
 	const directory = mkdtempSync(join(tmpdir(), "bittery-install-"));
 	try {
 		for (const [name, text] of [
 			["docker", DOCKER],
 			["curl", CURL],
-			["ss", FINDS_NOTHING],
-			["lsof", FINDS_NOTHING],
+			["ip", '#!/bin/sh\necho "$INTERFACES"\n'],
 			// Nobody waits in a test.
 			["sleep", "#!/bin/sh\n"],
 		]) {
@@ -171,13 +201,26 @@ function install(
 				CHANGED_IN: "0.8.0",
 				NEVER_RELEASED: "0.9.0",
 				DOCKER_FAILS_AT: failsAt,
+				INTERFACES: interfaces,
+				CONTAINERS: "",
+				VOLUMES: "",
+				STATE: "running healthy",
+				PAIRING: pairing,
+				ENDPOINT: "unix:///var/run/docker.sock",
+				LATEST: "0.6.0",
+				VERIFY: "0",
+				HTTP_STATUS: "200",
+				HOME: directory,
+				DOCKER_HOST: "",
+				...env,
 			},
 			cwd: directory,
 			// It starts hundreds of small programs, and that takes long on a busy computer.
 			timeout: 60_000,
 			encoding: "utf8",
 		};
-		const { status, stdout, stderr } = run(target, options);
+		const { status, stdout, stderr, error } = run(target, options);
+		assert.ifError(error);
 		assert.equal(status, expectedStatus, stderr);
 		look({
 			target,
@@ -194,7 +237,10 @@ function install(
 				options.env.KNOCKED = answer;
 			},
 			again: () => run(target, options),
-			docker: () => readFileSync(options.env.DOCKER_LOG, "utf8"),
+			docker: () =>
+				existsSync(options.env.DOCKER_LOG)
+					? readFileSync(options.env.DOCKER_LOG, "utf8")
+					: "",
 		});
 	} finally {
 		rmSync(directory, { recursive: true, force: true });
@@ -215,19 +261,177 @@ const installWith =
 		);
 const withoutQuestions = installWith("bittery.example.com");
 
-test("the documented one-line command asks its questions in the terminal", () => {
-	const script = resolve(repositoryRoot, "deploy/install.sh");
+test("the piped installer starts one private container and shows its verified code in the terminal", () => {
 	install(
-		(target, options) => {
-			const answers = `bittery.example.com\n\n${target}\n`;
-			const program = ["-c", IN_A_TERMINAL, script, answers];
-			return spawnSync("python3", program, options);
+		inTerminal(),
+		({ docker, stdout, target }) => {
+			const log = docker();
+			assert.equal(existsSync(target), false);
+			assert.doesNotMatch(
+				log,
+				/compose|:latest|0\.0\.0\.0|127\.0\.0\.1|test-test/,
+			);
+			assert.match(log, /^pull ghcr\.io\/bittery-org\/bittery:0\.7\.1$/m);
+			const run = log.split("\n").find((line) => line.startsWith("run "));
+			assert.ok(run.endsWith(" ghcr.io/bittery-org/bittery:0.7.1"));
+			assert.ok(run.includes("--name bittery "));
+			assert.ok(run.includes("--restart unless-stopped "));
+			assert.ok(run.includes("--volume bittery:/data "));
+			assert.ok(run.includes(`--env BITTERY_HTTPS_URL=https://${ip}:3000 `));
+			assert.deepEqual(run.match(/--publish \S+/g), [
+				`--publish ${ip}:3000:3000`,
+			]);
+			assert.match(
+				log,
+				new RegExp(
+					`inspect .*${container}\\ninspect .*${container}\\nexec ${container} `,
+				),
+			);
+			assert.ok(
+				log.includes(
+					`--pinnedpubkey sha256//${Buffer.from("ab".repeat(32), "hex").toString("base64")}`,
+				),
+			);
+			assert.ok(log.includes(`https://${ip}:3000/healthz`));
+			assert.ok(stdout.includes(pairing));
+			assert.match(stdout, /PRIVATE_QR/);
 		},
-		({ read }) => {
-			assert.match(read(".env"), /^DOMAIN=bittery\.example\.com$/m);
-			assert.match(read(".env"), /^BITTERY_RELEASE=0\.6\.0$/m);
-		},
+		{ env: { LATEST: "0.7.1" } },
 	);
+});
+
+const direct =
+	(...flags) =>
+	(_, options) =>
+		spawnSync("bash", [installer, ...flags], {
+			...options,
+			input: "",
+			detached: true,
+		});
+const explicit = direct("--release", "v0.7.0");
+const twoNetworks = `${interfaces}\n5: wlan0    inet 10.1.2.3/24 scope global wlan0`;
+
+test("an explicit local address selects one network and a pinned release needs no lookup", () => {
+	install(
+		direct("--host", ip, "--release", "v0.7.0"),
+		({ docker, stdout, stderr }) => {
+			assert.match(docker(), /--publish 192\.168\.1\.20:3000:3000 /);
+			assert.match(docker(), /bittery:0\.7\.0/);
+			assert.doesNotMatch(stdout + stderr, /PRIVATE_QR|open#|pin=/);
+			assert.match(stdout, /docker exec bittery bittery address/);
+		},
+		{ env: { INTERFACES: twoNetworks, LATEST: "invalid" } },
+	);
+});
+
+test("ambiguous, unknown and non-private hosts never publish a port", () => {
+	const noLan = interfaces.split("\n").slice(0, -1).join("\n");
+	for (const [addresses, ...args] of [
+		[twoNetworks],
+		[interfaces.replace("eth0", "eth0@if2")],
+		[interfaces.replace(ip, "203.0.113.1")],
+		[twoNetworks.replace("10.1.2.3", ip), "--host", ip],
+		[noLan],
+		[""],
+		[noLan.replace("docker0", "wg0")],
+		...[
+			"127.0.0.1",
+			"0.0.0.0",
+			"203.0.113.1",
+			"172.32.0.5",
+			"169.254.1.3",
+			"10.0.0.999",
+			"192.168.1.05",
+			"192.168.1.20:3001",
+			"10.0.0.1;exit",
+		].map((host) => [
+			`1: eth0 inet ${host}/24 scope global eth0`,
+			"--host",
+			host,
+		]),
+		[interfaces, "--host", "10.1.2.3"],
+		[interfaces, "--host", "172.17.0.1"],
+	])
+		install(
+			direct("--release", "0.7.0", ...args),
+			({ docker, stderr }) => {
+				assert.match(stderr, /--host/);
+				assert.doesNotMatch(docker(), /pull|create|run |exec /);
+			},
+			{ expectedStatus: 1, env: { INTERFACES: addresses } },
+		);
+});
+
+test("the installer refuses a remote daemon, existing resources and failed checks", () => {
+	for (const env of [
+		{ ENDPOINT: "ssh://server" },
+		{ DOCKER_HOST: "tcp://server" },
+		{ CONTAINERS: "bittery" },
+		{ VOLUMES: "bittery" },
+		{ DOCKER_FAILS_AT: "volume ls" },
+		{ DOCKER_FAILS_AT: "container ls" },
+		{ DOCKER_FAILS_AT: "pull" },
+	])
+		install(
+			explicit,
+			({ docker }) => assert.doesNotMatch(docker(), /create|run |exec | rm /),
+			{ expectedStatus: 1, env },
+		);
+	for (const env of [{ DOCKER_FAILS_AT: "volume inspect" }, { RACED: "yes" }])
+		install(
+			explicit,
+			({ docker }) => assert.doesNotMatch(docker(), /run |exec /),
+			{ expectedStatus: 1, env },
+		);
+});
+
+test("neither failed startup nor a wrong endpoint reveals the code, even on a terminal", () => {
+	for (const env of [
+		{ STATE: "exited unhealthy" },
+		{ STATE: "running unhealthy" },
+		{ DOCKER_FAILS_AT: "inspect --format {{.State" },
+		{ DOCKER_FAILS_AT: "exec " },
+		{ VERIFY: "90" },
+		{ HTTP_STATUS: "302" },
+		{ PAIRING: pairing.replace(ip, "127.0.0.1") },
+		{ PAIRING: pairing.split("?")[0] },
+	])
+		install(
+			inTerminal("--release", "0.7.0"),
+			({ stdout, stderr, docker }) => {
+				assert.doesNotMatch(
+					stdout + stderr,
+					/PRIVATE_QR|open#|pin=|Bittery is running/,
+				);
+				if (env.STATE) assert.doesNotMatch(docker(), /exec /);
+			},
+			{ expectedStatus: 1, env },
+		);
+});
+
+test("bad options cannot silently switch modes, releases or inject settings", () => {
+	for (const flags of [
+		["--release", "0.6.0"],
+		["--release", "latest"],
+		["--release", "v"],
+		["--release", "1.2.3/other"],
+		["--release", "1.2.3", "--release", "2.0.0"],
+		["--host"],
+		["--domain", ""],
+		["--install-dir", "here"],
+		["--database-url", "private"],
+		["--domain", "here.test", "--host", ip],
+		["--domain", "here.test", "--database-url", "private\nCOMPOSE_FILE=other"],
+	])
+		install(
+			direct(...flags),
+			({ target, docker, stdout, stderr }) => {
+				assert.equal(existsSync(target), false);
+				assert.doesNotMatch(docker(), /pull|create|run |exec /);
+				assert.doesNotMatch(stdout + stderr, /private\nCOMPOSE_FILE|private$/m);
+			},
+			{ expectedStatus: 1 },
+		);
 });
 
 test("a domain that was copied from the browser is taken as it is meant", () => {
@@ -242,7 +446,14 @@ test("a domain that was copied from the browser is taken as it is meant", () => 
 });
 
 test("the installer refuses what is no domain and changes nothing", () => {
-	for (const typed of ["https://", "bittery.example.com:8443", "my server"])
+	for (const typed of [
+		"https://",
+		"bittery.example.com:8443",
+		"my server",
+		"127.0.0.1",
+		"localhost",
+		"local.localhost",
+	])
 		install(
 			installWith(typed),
 			({ target, stderr }) => {
@@ -253,21 +464,13 @@ test("the installer refuses what is no domain and changes nothing", () => {
 		);
 });
 
-test("the installer asks nothing when the domain is named", () => {
-	const script = resolve(repositoryRoot, "deploy/install.sh");
-	install(
-		(target, options) => {
-			const flags = `--domain bittery.example.com --install-dir ${target}`;
-			const command = `bash ${script} ${flags}`;
-			// Whoever asks here waits for an answer that never comes.
-			const program = ["-c", IN_A_TERMINAL.replace('cat "$1" | bash', command)];
-			return spawnSync("python3", [...program, script, ""], options);
-		},
-		({ read, stdout }) => {
-			assert.match(read(".env"), /^COMPOSE_PROFILES=builtin-db$/m);
-			assert.doesNotMatch(stdout, /Choose/);
-		},
-	);
+test("only an explicit domain chooses Compose, also with piped input", () => {
+	install(inTerminal("--domain", "bittery.example.com"), ({ read, stdout }) => {
+		assert.match(read(".env"), /^COMPOSE_PROFILES=builtin-db$/m);
+		assert.match(read(".env"), /^COMPOSE_PROJECT_NAME=bittery-[0-9a-f]{24}$/m);
+		assert.doesNotMatch(stdout, /Choose/);
+		assert.match(stdout, /https:\/\/bittery\.example\.com\/open#/);
+	});
 });
 
 test("the password of an own database keeps its $", () => {
@@ -285,7 +488,7 @@ test("images that cannot be loaded do not leave somebody without a next step", (
 		withoutQuestions,
 		({ target, stderr }) => {
 			assert.match(stderr, /could not be loaded/);
-			assert.ok(stderr.includes(`cd ${target}`));
+			assert.ok(stderr.includes(`cd ${realpathSync(target)}`));
 			assert.match(stderr, /docker compose up -d && \.\/bittery check/);
 		},
 		{ failsAt: "compose pull", expectedStatus: 1 },
@@ -306,7 +509,7 @@ test("a slow computer gets time for its first start, and no log grows without an
 	}
 });
 
-test("the installer makes the secret part of the address and shows the whole one", () => {
+test("Compose keeps the secret out of redirected output and ./bittery address shows it", () => {
 	const seen = new Set();
 	for (let run = 0; run < 2; run++)
 		install(withoutQuestions, ({ target, read, stdout, bittery }) => {
@@ -314,13 +517,28 @@ test("the installer makes the secret part of the address and shows the whole one
 			assert.match(key, /^([2-9a-hjkmnp-z]{4}-){4}[2-9a-hjkmnp-z]{4}$/);
 			seen.add(key);
 			const address = `https://bittery.example.com/open#${key}`;
-			assert.ok(stdout.includes(address));
+			assert.doesNotMatch(stdout, /open#/);
 			assert.equal(bittery("address").stdout.trim(), address);
 			assert.match(stdout, /Without the secret part: closed/);
 			for (const name of FILES)
 				assert.equal(statSync(join(target, name)).mode & 0o077, 0, name);
 		});
 	assert.equal(seen.size, 2);
+});
+
+test("Compose cannot overwrite files in a directory without .env", () => {
+	install(
+		(target, options) => {
+			mkdirSync(target);
+			writeFileSync(join(target, "Caddyfile"), "mine");
+			return withoutQuestions(target, options);
+		},
+		({ read, docker }) => {
+			assert.equal(read("Caddyfile"), "mine");
+			assert.doesNotMatch(docker(), /pull|up -d/);
+		},
+		{ expectedStatus: 1 },
+	);
 });
 
 test("a second run of the installer changes nothing", () => {
@@ -331,7 +549,10 @@ test("a second run of the installer changes nothing", () => {
 		assert.equal(status, 1);
 		assert.deepEqual(FILES.map(read), before);
 		// Only the look whether Docker is there.
-		assert.equal(docker(), `${calls}compose version\n`);
+		assert.match(
+			docker().slice(calls.length),
+			/^context inspect [^\n]+\ncompose version\n$/,
+		);
 		assert.match(stderr, /nothing was changed/);
 		assert.match(stderr, /\.\/bittery update/);
 		assert.match(stderr, /\.\/bittery address/);
@@ -486,8 +707,7 @@ test("the installer knows its address also for a folder that is named from here"
 		return spawnSync("bash", [script, ...flags], { ...options, ...rest });
 	};
 	install(intoAFolder, ({ stdout, read, target }) => {
-		const key = /^BITTERY_DOOR_KEY=(.*)$/m.exec(read(".env"))?.[1];
-		assert.ok(stdout.includes(`https://bittery.example.com/open#${key}`));
+		assert.doesNotMatch(stdout, /open#/);
 		assert.ok(stdout.includes(`Install dir: ${realpathSync(target)}`));
 		// Nobody named a release, so it is the newest one.
 		assert.match(read(".env"), /^BITTERY_RELEASE=0\.6\.0$/m);

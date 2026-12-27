@@ -14,13 +14,13 @@ Once Bittery is running, you can create your first account at your own domain. C
 
 ## Run the installer
 
-1. **Run this command on your server.** The installer downloads the latest release, generates secrets, and starts the services.
+1. **Replace the domain and run this command on your server.** The `--domain` option selects Compose. Without it, the new installer sets up [one container](/docs/self-hosting/one-container) on a private network.
 
    ```bash
-   curl -fsSL https://github.com/bittery-org/bittery/releases/latest/download/install.sh | bash
+   curl -fsSL https://github.com/bittery-org/bittery/releases/latest/download/install.sh | bash -s -- --domain bittery.example.com
    ```
 
-2. **Answer the three prompts.** Enter your domain. Choose the built-in PostgreSQL database or enter the connection string for your own. Accept `~/bittery` or choose another directory.
+2. **Let the installer finish.** It creates a new directory at `~/bittery`, generates secrets and starts the latest stable release with PostgreSQL. It asks no questions.
 3. **Check the output.** The installer checks the server, database, and web app. It stops Bittery if anyone can reach sign-in without the secret part of the address.
 4. **Open the full address.** Copy it from the output, including the part after the `#`. [Create your account](/docs/getting-started/create-account) before you invite anyone. The first account gets the **Owner** role and can manage the server.
 
@@ -42,7 +42,7 @@ curl -fsSLO https://github.com/bittery-org/bittery/releases/latest/download/inst
 bash install.sh --domain bittery.example.com --release 0.6.0 --install-dir /opt/bittery
 ```
 
-If you omit `--release`, the script picks the latest release. It still asks which database to use. Press Enter for the built-in PostgreSQL database. To use an external database and skip the prompt, add `--database-url` followed by the connection string.
+Choose a directory that doesn’t exist yet. To use your own PostgreSQL database, add `--database-url` followed by the connection string. Command arguments can appear in shell history and process lists. For credentials, use the manual setup below and enter the connection string in the private `.env` file. If you redirect installer output, run `./bittery address` in the install directory to see the full address privately.
 
 ## Install manually
 

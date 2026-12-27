@@ -38,14 +38,14 @@ export function Docs({ lang }: { lang: Lang }) {
 					<article className="card">
 						<div className="card-text">
 							<h2>
-								<a href={guidePath(lang, "self-hosting/docker-compose")}>
+								<a href={guidePath(lang, "self-hosting/one-container")}>
 									{t("Set up a server.", "Server einrichten.")}
 								</a>
 							</h2>{" "}
 							<p>
 								{t(
-									"Run one command and answer a few questions to get Bittery running.",
-									"Ein Befehl, ein paar Fragen, und Bittery läuft.",
+									"Run one container and pair your devices from the terminal.",
+									"Starte einen Container und verbinde deine Geräte über das Terminal.",
 								)}
 							</p>
 						</div>

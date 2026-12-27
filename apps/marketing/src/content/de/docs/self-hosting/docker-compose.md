@@ -14,13 +14,13 @@ Nach der Installation kannst du unter deiner eigenen Domain das erste Konto anle
 
 ## Mit dem Skript installieren
 
-1. **Starte das Skript auf dem Server.** Es lädt die Dateien der neuesten Version, erzeugt die geheimen Werte und startet die Dienste.
+1. **Ersetze die Domain und starte das Skript auf dem Server.** Mit `--domain` wählst du Compose. Ohne diese Option richtet das neue Skript [einen Container](/de/docs/self-hosting/one-container) im privaten Netz ein.
 
    ```bash
-   curl -fsSL https://github.com/bittery-org/bittery/releases/latest/download/install.sh | bash
+   curl -fsSL https://github.com/bittery-org/bittery/releases/latest/download/install.sh | bash -s -- --domain bittery.example.com
    ```
 
-2. **Beantworte die drei Fragen.** Gib deine Domain an. Wähle das mitgelieferte PostgreSQL oder gib die Verbindung zu deiner eigenen Datenbank an. Bestätige den Ordner `~/bittery` oder gib einen anderen an.
+2. **Warte, bis das Skript fertig ist.** Es legt den Ordner `~/bittery` neu an, erzeugt die geheimen Werte und startet die neueste stabile Version mit PostgreSQL. Es stellt keine Fragen.
 3. **Prüfe die Ausgabe.** Das Skript prüft Server, Datenbank und Web-App. Es stoppt Bittery, falls der Server die Anmeldung ohne den geheimen Teil der Adresse zulässt.
 4. **Öffne die ganze Adresse.** Kopiere sie aus der Ausgabe, einschließlich des Teils hinter dem `#`. [Lege dein Konto an](/de/docs/getting-started/create-account), bevor du jemanden einlädst. Das erste Konto erhält die Rolle **Inhaber** und kann den Server verwalten.
 
@@ -42,7 +42,7 @@ curl -fsSLO https://github.com/bittery-org/bittery/releases/latest/download/inst
 bash install.sh --domain bittery.example.com --release 0.6.0 --install-dir /opt/bittery
 ```
 
-Ohne `--release` wählt das Skript die neueste Version. Im Terminal fragt es noch nach der Datenbank. Drücke die Eingabetaste für das mitgelieferte PostgreSQL. Für eine externe Datenbank übergib zusätzlich `--database-url` mit der Verbindungsadresse. Dann entfällt die Frage.
+Wähle einen Ordner, der noch nicht existiert. Für deine eigene PostgreSQL-Datenbank ergänze `--database-url` mit der Verbindungsadresse. Argumente können im Befehlsverlauf und in Prozesslisten stehen. Für Zugangsdaten verwende die manuelle Einrichtung unten und trage die Verbindungsadresse in die private Datei `.env` ein. Hast du die Ausgabe umgeleitet, zeigt dir `./bittery address` im Installationsordner die ganze Adresse im eigenen Terminal.
 
 ## Von Hand installieren
 
